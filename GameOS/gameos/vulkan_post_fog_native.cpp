@@ -175,12 +175,37 @@ struct FroxelParams {
     float invViewProj[16];
     int32_t grid[4];
     float medium[4];
-    int32_t shaft[4];                      // x = lights in shaftLights
+    int32_t shaft[4];                      // x = lights in shaftLights, y = shaft tile mask row stride
     uint32_t shaftLights[kMaxShaftLights];  // uvec4[8]
     ShaftCone cone[kMaxShaftLights];       // per listed light, same order as shaftLights
 };
 static_assert(sizeof(FroxelParams) == 240 + 48 * kMaxShaftLights, "FroxelParams std140 offsets drifted");
 constexpr VkExtent3D kFroxelExtent{96, 54, 25};
+constexpr int kShaftTilePx = 16;
+inline uint32_t shaftTilesX(int w) { return static_cast<uint32_t>((w + kShaftTilePx - 1) / kShaftTilePx); }
+inline uint32_t shaftTileCount(int w, int h) { return shaftTilesX(w) * static_cast<uint32_t>((h + kShaftTilePx - 1) / kShaftTilePx); }
+
+// Bit k of a tile's word is set when lamp slot k's NDC rect (minx, miny, maxx, maxy) can contain a pixel of the tile.
+// Conservative: the tile is widened by 2 px and a NaN bound counts as overlapping, so every pixel the shader's own
+// rect test passes lies in a tile whose bit is set (the shader keeps that test; the mask only skips lamps it would reject).
+void buildShaftTileMasks(const ShaftCone* cones, int count, int w, int h, uint32_t* out) {
+    const uint32_t tx = shaftTilesX(w), ty = static_cast<uint32_t>((h + kShaftTilePx - 1) / kShaftTilePx);
+    for (uint32_t y = 0; y < ty; ++y) {
+        const float y0 = (static_cast<float>(y * kShaftTilePx) - 2.0f) / static_cast<float>(h) * 2.0f - 1.0f;
+        const float y1 = (static_cast<float>((y + 1) * kShaftTilePx) + 2.0f) / static_cast<float>(h) * 2.0f - 1.0f;
+        for (uint32_t x = 0; x < tx; ++x) {
+            const float x0 = (static_cast<float>(x * kShaftTilePx) - 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
+            const float x1 = (static_cast<float>((x + 1) * kShaftTilePx) + 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
+            uint32_t bits = 0;
+            for (int k = 0; k < count; ++k) {
+                const float* r = cones[k].rect;
+                const bool outside = r[2] < x0 || r[0] > x1 || r[3] < y0 || r[1] > y1;
+                if (!outside) bits |= 1u << k;
+            }
+            out[y * tx + x] = bits;
+        }
+    }
+}
 
 // The coned pool lights whose reach meets the view, nearest first: the composite integrates each one along every
 // pixel's ray, so the list is culled here to the four side planes of the frustum (column-major viewProj, world MC2
@@ -328,6 +353,8 @@ struct gosPostProcess::VkPostFogNative {
         mc2vk::OwnedBuffer edgeUbo, oobUbo, valleyUbo;
         VkDescriptorSet froxelSet = VK_NULL_HANDLE;
         mc2vk::OwnedBuffer froxelUbo;
+        mc2vk::OwnedBuffer shaftTileMasks;   // one uint per 16x16 tile: the lamp slots whose rect reaches it
+        uint32_t* shaftTileMapped = nullptr;
         mc2vk::OwnedImage froxels;
         mc2vk::OwnedImageView froxelView;
         mc2vk::OwnedBuffer atmosphereLuts;
@@ -563,6 +590,7 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         frame.edgeSet = setsOut[0]; frame.oobSet = setsOut[1]; frame.valleySet = setsOut[2];
         frame.froxelSet = setsOut[3];
         if (!make_buffer(s, sizeof(FroxelParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, frame.froxelUbo, "postfog.froxelUbo")) return false;
+        if (!make_buffer(s, sizeof(uint32_t) * shaftTileCount(s->width, s->height), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, frame.shaftTileMasks, "postfog.shaftTileMasks")) return false;
         VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         image.imageType = VK_IMAGE_TYPE_3D;
         image.extent = kFroxelExtent;
@@ -588,7 +616,8 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         VkDescriptorBufferInfo oobUboInfo { frame.oobUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo valleyUboInfo { frame.valleyUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo lutInfo{frame.atmosphereLuts.get(), 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet writes[11]{};
+        VkWriteDescriptorSet writes[12]{};
+        const VkDescriptorBufferInfo tileInfo{frame.shaftTileMasks.get(), 0, VK_WHOLE_SIZE};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = frame.edgeSet; writes[0].dstBinding = 0; writes[0].descriptorCount = 1;
         writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -623,7 +652,9 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         writes[9] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.froxelSet, 5, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &sampled};
         writes[10] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.oobSet, 2, 0, 1,
                       VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &lutInfo, nullptr};
-        vkUpdateDescriptorSets(s->device, 11, writes, 0, nullptr);
+        writes[11] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.froxelSet, 2, 0, 1,
+                      VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &tileInfo, nullptr};
+        vkUpdateDescriptorSets(s->device, 12, writes, 0, nullptr);
     }
 
     // Pipelines over one fullscreen-triangle vertex shader (edge_fog.vert) — fixed-function state IDENTICAL to the subgraph's
@@ -1044,6 +1075,12 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
             const auto* pool = gos_terrain_lighting::GetLightPoolCpu(&poolCount);
             for (int32_t k = 0; pool && k < froxel.shaft[0]; ++k)
                 if (froxel.shaftLights[k] < poolCount) buildShaftCone(pool[froxel.shaftLights[k]], viewProj_, froxel.cone[k]);
+        }
+        froxel.shaft[1] = static_cast<int32_t>(shaftTilesX(s->width));
+        if (void* tiles = frame.shaftTileMasks.map()) {
+            auto* words = static_cast<uint32_t*>(tiles);
+            buildShaftTileMasks(froxel.cone, froxel.shaft[0], s->width, s->height, words);
+            frame.shaftTileMasks.unmap();
         }
         if (void* mapped = frame.froxelUbo.map()) {
             std::memcpy(mapped, &froxel, sizeof(froxel));
