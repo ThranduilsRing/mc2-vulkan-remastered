@@ -10,6 +10,7 @@
 #include "objective_text.h"
 #include "package_chassis.h"
 #include "logistics_component_cap.h"
+#include "utils/mc2log.h"
 #include "logistics_save_version.h"
 #include "purchase_catalog.h"
 
@@ -810,7 +811,7 @@ void LogisticsVehicle::init( FitIniFile& file )
 		return true;
 	}, truncated );
 	if ( truncated )
-		SPEWALWAYS(( nullptr, "LogisticsVehicle: more than %d components in FIT, extras ignored\n", mc2::logistics_cap::kMaxComponents ));
+		MC2_LOG(Core, Warn, "logistics: vehicle FIT lists more than {} components, extras ignored", mc2::logistics_cap::kMaxComponents);
 }
 
 int LogisticsVehicle::getComponents( long& count, LogisticsComponent** array )
