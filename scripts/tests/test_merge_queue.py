@@ -66,3 +66,90 @@ def test_inventory_dispatch_and_latency_share_the_parser(tmp_path):
     flipped = ml.flip_done(tmp_path, ["lane-a", "lane-b:cccc3333"], "0123456789abcdef")   # latency flips READY and CLAIMED alike
     assert flipped == ["lane-a", "lane-b"] and dp.merge_inventory(q) == 0
     assert lines(tmp_path)[0].startswith("DONE(0123456789ab) 12-13 lane-a")
+
+
+# ------------------------------------------------------------------------------------------------------------- `ready` (lane hand-back)
+import subprocess  # noqa: E402
+
+
+def _git(wt, *a):
+    subprocess.run(["git", "-C", str(wt), *a], check=True, capture_output=True)
+
+
+def _repo(tmp, branch="claude/lane-x", commits=1):
+    wt = tmp / "wt"
+    wt.mkdir()
+    _git(wt, "init", "-q", "-b", "main")
+    _git(wt, "config", "user.email", "t@t")
+    _git(wt, "config", "user.name", "t")
+    (wt / "a.txt").write_text("a")
+    _git(wt, "add", "a.txt")
+    _git(wt, "commit", "-qm", "base")
+    _git(wt, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(wt, "checkout", "-qb", branch)
+    for i in range(commits):
+        (wt / "a.txt").write_text(f"a{i}")
+        _git(wt, "commit", "-qam", f"c{i}")
+    return wt
+
+
+def _report(tmp, wt, lint="0"):
+    sha = subprocess.run(["git", "-C", str(wt), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    rows = tmp / "proofs" / wt.name / sha[:8] / "n1" / "rows.tsv"
+    rows.parent.mkdir(parents=True)
+    rows.write_text(f"unit\t0\nlint\t{lint}\n")
+    return sha, rows
+
+
+def test_ready_writes_ready_from_head_with_lint_report_and_finishes_the_brief(tmp_path):
+    ops = tmp_path / "ops"
+    ops.mkdir()
+    wt = _repo(tmp_path)
+    sha, rows = _report(tmp_path, wt)
+    done = []
+    code, line = mq.ready(ops, "lane-x", "did it", str(wt), proofs=str(tmp_path / "proofs"), finish=lambda o, i: done.append(i))
+    assert code == 0 and done == ["lane-x"]
+    e = mq.parse_line(lines(ops)[-1])
+    assert (e.state, e.item, e.branch, e.sha) == ("READY", "lane-x", "claude/lane-x", sha) and e.launchable
+    assert rows.as_posix() in line and "MEASURED" in line
+
+
+def test_ready_refuses_dirty_tree_missing_or_failed_lint(tmp_path):
+    ops = tmp_path / "ops"
+    ops.mkdir()
+    wt = _repo(tmp_path)
+    nofin = lambda o, i: (_ for _ in ()).throw(AssertionError("finished"))   # noqa: E731
+    code, why = mq.ready(ops, "lane-x", "s", str(wt), proofs=str(tmp_path / "proofs"), finish=nofin)
+    assert code == 1 and "lint PASS" in why
+    _report(tmp_path, wt, lint="1")
+    assert mq.ready(ops, "lane-x", "s", str(wt), proofs=str(tmp_path / "proofs"), finish=nofin)[0] == 1
+    (wt / "a.txt").write_text("dirty")
+    code, why = mq.ready(ops, "lane-x", "s", str(wt), proofs=str(tmp_path / "proofs"), finish=nofin)
+    assert code == 1 and "dirty" in why and not (ops / "merge-queue.txt").exists()
+
+
+def test_ready_zero_commit_branch_is_no_op_and_never_open(tmp_path):
+    ops = tmp_path / "ops"
+    ops.mkdir()
+    wt = _repo(tmp_path, commits=0)
+    code, line = mq.ready(ops, "lane-x", "", str(wt), proofs=str(tmp_path / "none"), finish=lambda o, i: None)
+    e = mq.parse_line(lines(ops)[-1])
+    assert code == 0 and e.state == "NO-OP" and not e.open and not e.launchable
+
+
+def test_ready_holds_not_for_main_briefs_and_mc1_port_branches(tmp_path):
+    ops = tmp_path / "ops"
+    (ops / "queue" / "running").mkdir(parents=True)
+    (ops / "queue" / "running" / "lane-x.md").write_text("status: READY\n\nNOT FOR MAIN: look sheet only\n")
+    wt = _repo(tmp_path)
+    _report(tmp_path, wt)
+    assert mq.ready(ops, "lane-x", "s", str(wt), proofs=str(tmp_path / "proofs"), finish=lambda o, i: None)[0] == 0
+    assert mq.parse_line(lines(ops)[-1]).state == "HOLD-OWNER-LOOK" and not mq.parse_line(lines(ops)[-1]).open
+    ops2 = tmp_path / "ops2"
+    ops2.mkdir()
+    wt2 = tmp_path / "wt2"
+    wt2.mkdir()
+    wt2 = _repo(wt2, branch="claude/mc1-port-wave9")
+    _report(tmp_path, wt2)
+    assert mq.ready(ops2, "mc1", "s", str(wt2), proofs=str(tmp_path / "proofs"), finish=lambda o, i: None)[0] == 0
+    assert mq.parse_line(lines(ops2)[-1]).state == "HOLD-OWNER-LOOK"

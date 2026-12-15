@@ -143,7 +143,10 @@ def test_auto_wakes_without_a_cli_login_and_launches_with_one(tmp_path):
     argv, cwd = calls[0]
     assert argv[1:6] == ["-p", "--model", "sonnet", "--permission-mode", "auto"] and cwd == str(slot)
     assert "queue/running/01-a.md" in argv[-1]
-    assert "HAND-BACK" in argv[-1] and "merge-queue.txt" in argv[-1] and " 01-a " in argv[-1] and "READY <MM-DD>" in argv[-1]   # lanes 11/84/90 exited with no READY line
+    assert "HAND-BACK" in argv[-1] and "merge-queue.txt" in argv[-1] and "merge_queue.py ready" in argv[-1] and " 01-a`" in argv[-1]   # lanes 11/84/90 exited with no READY line
+    for must in ("never push", "STEP 0", "--kind NO-OP", "detached_job.py", "DON'T use Bash run_in_background"):
+        assert must in argv[-1], must
+    assert "echo \"READY" not in argv[-1]
     r = (tmp_path / "queue" / "running" / "01-a.md").read_text()
     assert r.startswith("slot: slot03\npid: 777\n") and not (tmp_path / "queue" / "ready" / "01-a.md").exists()
     assert "DISPATCH LAUNCHED 01-a slot slot03 pid 777" in (tmp_path / "W135-queue.txt").read_text()
@@ -170,6 +173,22 @@ def test_off_mode_does_nothing_and_cli_started_finish_move_briefs(tmp_path, monk
     assert (tmp_path / "queue" / "running" / "01-a.md").read_text().startswith("slot: slot03\npid: manual\n")
     assert dp.main(["--ops-dir", str(tmp_path), "finish", "01-a"]) == 0
     assert (tmp_path / "queue" / "done" / "01-a.md").exists() and not (tmp_path / "queue" / "running" / "01-a.md").exists()
+
+
+def test_finish_matches_the_file_name_and_a_second_finish_is_a_clean_noop(tmp_path, capsys):
+    brief(tmp_path, "01-a")
+    assert dp.main(["--ops-dir", str(tmp_path), "started", "01-a", "--slot", "slot03"]) == 0
+    run_path = tmp_path / "queue" / "running" / "01-a.md"
+    assert dp.main(["--ops-dir", str(tmp_path), "finish", str(run_path)]) == 0   # a full path works: matched by Path(brief).name
+    assert "FINISHED 01-a" in capsys.readouterr().out
+    assert dp.main(["--ops-dir", str(tmp_path), "finish", str(run_path)]) == 0
+    assert "ALREADY-FINISHED" in capsys.readouterr().out
+    assert dp.main(["--ops-dir", str(tmp_path), "finish", "nope"]) == 1
+
+
+def test_class_limits_table_drives_the_wip_limits():
+    assert dp.LIMITS == {"impl": 3, "integration": 1, "urgent": 1, "flex": 1} and set(dp.CLASS_LIMITS) == set(dp.LIMITS)
+    assert all(v["claim_s"] > 0 for v in dp.CLASS_LIMITS.values())
 
 
 def test_watchdog_act_dispatch_reuses_its_slot_reading_and_honours_the_switch(tmp_path, monkeypatch):

@@ -10,7 +10,7 @@ Claude-specific machinery to plain commands.
 | CLAUDE.md says | You do |
 |---|---|
 | build | `py -3 scripts/ninja_build.py` |
-| deploy | `py -3 scripts/deploy_payload.py <assigned install> --ninja --allow-new-target` (commit first; the install is a positional argument, never v0.4) |
+| deploy | `py -3 scripts/deploy_payload.py <assigned install> --ninja --allow-new-target` (ORDER: git commit -> ninja_build.py -> deploy_payload.py, exe sha must equal HEAD; DON'T build, then commit, then deploy; the install is a positional argument, never v0.4) |
 | smoke | `py -3 scripts/run_smoke.py --lite --keep-logs --exe <assigned install>/mc2.exe`, or `py -3 tools/witness_smoke.py --install <dir> --mission mc2_01 --expect "<regex>"` |
 | repo state | `py -3 tools/repo_intel/repo_query.py preflight --expect-branch <assigned branch> --expect-root <assigned worktree>` |
 | render state | read `debug_state/latest_render_state.json` in the install after running with `MC2_DEBUG_STATE_DUMP=1` |
