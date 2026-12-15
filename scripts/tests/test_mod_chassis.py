@@ -111,6 +111,12 @@ def test_ini_import_block_and_lod_names():
     assert "ShadowName" not in ini and ini.index("[Import]") < ini.index("[TGLData]")
 
 
+def test_ini_walk_clip_line_only_when_asked():
+    stock = 'FITini \r\n\r\n[TGLData]\r\nst FileName0 = "Werewolf"\r\n'
+    assert "WalkClip" not in mk.make_ini(stock, "werewolf")
+    assert 'st AnimHost = "werewolf"\r\nst WalkClip = "howto_walk"\r\n\r\n' in mk.make_ini(stock, "werewolf", "howto_walk")
+
+
 def test_csv_rename_and_unhide():
     raw = ("MechName,Werewolf\r\nVariantInfo\r\nIdentification,Hidden\r\nVariantID,0000\r\nVariantName,Razorback Prime\r\n").encode()
     out = mk.make_csv(raw, "Box Walker").decode().splitlines()

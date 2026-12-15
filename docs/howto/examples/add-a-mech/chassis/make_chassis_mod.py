@@ -33,6 +33,7 @@ import generate_rigged_box_mech as gen  # noqa: E402
 
 STEM = "howto_boxwalker"
 MESH = "howto_box"
+WALK_CLIP = "howto_walk"
 
 
 def extract(game, members):
@@ -40,14 +41,15 @@ def extract(game, members):
     return {m: z.read(m) for m in members}
 
 
-def make_ini(text, host):
+def make_ini(text, host, walk_clip=None):
     # The host's gesture timing stays as it is. Only the shape names change: the mesh comes from
     # [Import], lower LODs and the shadow come from our own glb files (or are dropped).
     text = re.sub(r'(?im)^(st\s+FileName0\s*=\s*)".*"', rf'\1"{MESH}"', text)
     text = re.sub(r'(?im)^(st\s+FileName1\s*=\s*)".*"', rf'\1"{MESH}_lod1"', text)
     text = re.sub(r'(?im)^st\s+ShadowName\s*=.*\r?\n', "", text)
     block = ('// Imported chassis: LOD0 from data/tgl/%s.glb, clips from the host mech "%s".\r\n[Import]\r\n'
-             'st Source = "%s"\r\nst AnimHost = "%s"\r\n\r\n') % (MESH, host, MESH, host)
+             'st Source = "%s"\r\nst AnimHost = "%s"\r\n%s\r\n') % (
+                 MESH, host, MESH, host, 'st WalkClip = "%s"\r\n' % walk_clip if walk_clip else "")
     return re.sub(r"(?i)^(FITini[^\r\n]*\r?\n)", lambda m: m.group(1) + "\r\n" + block, text, count=1)
 
 
@@ -169,7 +171,7 @@ FITend
 
 
 def write_own_walk(out, rig_glb, tools):
-    """Author a Walk clip for the rig, convert it to .agl, and declare the remap in anims.json."""
+    """Author a Walk clip for the rig and convert it to data/tgl/<WALK_CLIP>.agl (the .ini's WalkClip names it)."""
     root = pathlib.Path(tools) if tools else pathlib.Path(__file__).resolve().parents[5]
     sys.path.insert(0, str(root / "tools" / "mech_import"))
     import gltf_to_agl
@@ -180,13 +182,8 @@ def write_own_walk(out, rig_glb, tools):
     make_walk_clip.write_glb(work, doc, blob)
     d, b = gltf_to_agl.load_glb(work)
     data, n, names, _ = gltf_to_agl.build_agl(d, b, "Walk", 30.0, 31)
-    anim = out / "data" / "anim_overrides"
-    anim.mkdir(parents=True, exist_ok=True)
-    (anim / "howto_walk.agl").write_bytes(data)
-    (anim / "anims.json").write_text(json.dumps({"overrides": [
-        {"type": "anim", "replaces": f"mech:{STEM}", "gesture": "Walk", "source": "howto_walk.agl", "fallback": "stock"}]},
-        indent=2) + "\n", encoding="ascii")
-    print(f"wrote data/anim_overrides/howto_walk.agl ({len(names)} node tracks, {n} frames) and anims.json")
+    (out / "data" / "tgl" / f"{WALK_CLIP}.agl").write_bytes(data)
+    print(f"wrote data/tgl/{WALK_CLIP}.agl ({len(names)} node tracks, {n} frames); the .ini names it as WalkClip")
 
 
 def main():
@@ -195,7 +192,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--host", default="werewolf")
     ap.add_argument("--own-walk", action="store_true",
-                    help="also ship an original Walk clip (made with make_walk_clip.py + gltf_to_agl.py) and an anims.json that points the Walk gesture at it")
+                    help="also ship an original Walk clip (made with make_walk_clip.py + gltf_to_agl.py) that the .ini names as WalkClip")
     ap.add_argument("--tools", help="folder holding tools/mech_import (default: found above this script)")
     a = ap.parse_args()
     out = pathlib.Path(a.out)
@@ -211,7 +208,8 @@ def main():
         doc, binblob, nnodes, nmeshes = gen.build(work_tgl, lod)
         gen.write_glb(tgl / f"{name}.glb", doc, binblob)
         print(f"wrote data/tgl/{name}.glb ({nnodes} nodes, {nmeshes} meshes)")
-    (tgl / f"{STEM}.ini").write_bytes(make_ini(files[f"data/tgl/{host}.ini"].decode("latin-1"), host).encode("latin-1"))
+    (tgl / f"{STEM}.ini").write_bytes(make_ini(files[f"data/tgl/{host}.ini"].decode("latin-1"), host,
+                                               WALK_CLIP if a.own_walk else None).encode("latin-1"))
 
     (out / "data" / "objects").mkdir(parents=True, exist_ok=True)
     (out / "data" / "objects" / f"{STEM}.csv").write_bytes(make_csv(files[f"data/objects/{host}.csv"], "Box Walker"))
