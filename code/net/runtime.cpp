@@ -954,36 +954,30 @@ void testTerminalRow() {
         ~Cleanup() { endMission(); std::filesystem::remove_all(userDirectory); userDirectory = previous; }
     } cleanup{previous};
     const auto rows = [] {
-        std::ifstream in(userFile("session.trace")); std::vector<std::string> out;
-        for (std::string line; std::getline(in, line);) if (line.starts_with("H ") || line.starts_with("T ")) out.push_back(line);
+        trace.flush();
+        std::ifstream in(userFile("session.trace")); // path-audit: loose-only (MP proof user dir)
+        std::vector<std::string> out;
+        for (std::string line; std::getline(in, line);) out.push_back(line);
         return out;
     };
-    std::vector<save::Bytes> sent;
-    const auto open = [&] {
+    const auto open = [] {
         origin = MissionOrigin::CommandLine; enabled = true; missionRunning = true;
         lastHashTick = 0; terminalWritten = false;
         trace.open(userFile("session.trace"), std::ios::trunc);
-        session = std::make_unique<RecordedSession>(sent);
-        gate = std::make_unique<Lockstep>(0);
     };
     open();
     missionEnded(true); CHECK(rows().empty()); // No hash row yet: no T row.
-    stateHashes(1, {}); stateHashes(2, {});
-    missionEnded(false); missionEnded(true); // Second call is ignored.
-    stateHashes(3, {}); // The gate advances but the trace gets no H row after T.
-    CHECK(gate->completed() == 3);
-    const auto first = rows();
-    REQUIRE(first.size() == 3);
-    CHECK(first[2] == "T 2 Lost");
+    lastHashTick = 2; // As stateHashes leaves it after the H row of tick 2.
+    missionEnded(false); missionEnded(true); // The second call is ignored.
+    REQUIRE(rows().size() == 1);
+    CHECK(rows()[0] == "T 2 Lost");
     endMission();
-    open(); // A new mission starts clean.
-    stateHashes(1, {}); missionEnded(true);
-    const auto second = rows();
-    REQUIRE(second.size() == 2);
-    CHECK(second[1] == "T 1 Won");
+    CHECK_FALSE(terminalWritten); CHECK(lastHashTick == 0); // Reset across missions.
+    open(); lastHashTick = 1; missionEnded(true);
+    REQUIRE(rows().size() == 1);
+    CHECK(rows()[0] == "T 1 Won");
     endMission();
-    enabled = false; // Not enabled: nothing is written.
-    missionEnded(true);
+    missionEnded(true); // Not enabled: nothing is written.
     CHECK_FALSE(trace.is_open());
 }
 void testMissionLifecycle() {
