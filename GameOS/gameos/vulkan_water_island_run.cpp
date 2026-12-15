@@ -887,8 +887,10 @@ static int run_water(
             }
         } else {
             if (mc2::options::current().shorelineLook == 1) {
+                MC2_VK_GPU_SCOPE(absorbScope, cb, "VKIsl.Water.Absorb");   // PERF-55: absorb vs colour split
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->absorption.get());
                 vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
+                absorbScope.end();
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, shadePipe);
             }
             mc2::battlebench::add(mc2::battlebench::DrawWater), vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
