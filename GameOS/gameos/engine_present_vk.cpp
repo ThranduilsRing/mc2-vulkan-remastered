@@ -373,6 +373,7 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
             reason = "per-image render semaphore create failed"; return false;
         }
     }
+    ++s.swapchainGeneration;
     plog("swapchain OK images=%u extent=%ux%u format=%d mode=%s",
          n, extent.width, extent.height, static_cast<int>(chosen.format), presentModeName(s.presentMode));
     return true;
@@ -2621,13 +2622,26 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         })) return true;
 
     if (!s.offscreen && s.requestedVsync != mc2::options::current().vsync) {
+        // Live apply, transactional: rebuildSwapchain idles the device, builds the new chain from the old one and destroys the old chain last
+        // (the composite descriptors name the shared scene image, not a swapchain image, so they stay valid). If the new mode cannot be built,
+        // rebuild once more in the previous mode so the player keeps a working chain; the option stays unapplied and is logged.
+        const VkPresentModeKHR previousMode = s.presentMode;
+        const uint32_t previousGen = s.swapchainGeneration;
         std::string reason;
-        if (!chooseQueuesAndPresentMode(s, reason) || !rebuildSwapchain(s, drawableW, drawableH, health_, reason)) {
-            health_.fallback_reason = reason;
-            return false;
+        bool ok = chooseQueuesAndPresentMode(s, reason) && rebuildSwapchain(s, drawableW, drawableH, health_, reason);
+        if (!ok) {
+            plog("[PRESENT_GEN v1] gen=%u apply FAILED (%s); reverting to mode=%s", previousGen, reason.c_str(), presentModeName(previousMode));
+            s.presentMode = previousMode;
+            std::string revertReason;
+            if (!rebuildSwapchain(s, drawableW, drawableH, health_, revertReason)) {
+                health_.fallback_reason = reason + "; revert failed: " + revertReason;
+                return false;
+            }
         }
         health_.present_mode = static_cast<int>(s.presentMode);
         health_.present_mode_name = presentModeName(s.presentMode);
+        plog("[PRESENT_GEN v1] gen=%u->%u mode=%s option_vsync=%d applied=%d", previousGen, s.swapchainGeneration, presentModeName(s.presentMode),
+             mc2::options::current().vsync, ok ? 1 : 0);
     }
 
     // WSI results are consumed only after main has transferred the next frame.
