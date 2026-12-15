@@ -25,6 +25,10 @@ from smoke_lib import host_lease, nofocus, deploy_lease
 from smoke_lib.runner import FORCED_ENV, SOFT_ENV, POPPED_ENV, unregistered_ambient
 
 
+COMPLETE_TICK_CAP = 108000  # 1 h at 30 Hz: a failure limit for --complete-mission, never a target
+COMPLETE_TIMEOUT = 5400
+
+
 def read_trace(path: Path) -> tuple[dict[int, tuple[str, ...]], list[str]]:
     hashes, orders = {}, []
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -39,7 +43,7 @@ def read_trace(path: Path) -> tuple[dict[int, tuple[str, ...]], list[str]]:
 
 
 def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat: bool = False,
-                   max_extra: int = 2) -> dict:
+                   max_extra: int = 2, require_commands: bool = True) -> dict:
     a, commands_a = read_trace(host / "session.trace")
     b, commands_b = read_trace(client / "session.trace")
     expected = forced or ticks
@@ -52,7 +56,7 @@ def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat
         raise ValueError(f"first divergent tick: {different[:1]}; expected {forced or 'none'}")
     commands_a = [line for line in commands_a if int(line.split()[1]) <= common]
     commands_b = [line for line in commands_b if int(line.split()[1]) <= common]
-    if commands_a != commands_b or not commands_a:
+    if commands_a != commands_b or (require_commands and not commands_a):
         raise ValueError("peer command traces differ or no scripted orders were applied")
     for peer in (host, client):
         text = (peer / "session.trace").read_text(encoding="utf-8", errors="replace")
@@ -225,17 +229,26 @@ def parser():
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--ticks", type=int)
     ap.add_argument("--port", type=int)
-    ap.add_argument("--timeout", type=int, default=1200)
+    ap.add_argument("--timeout", type=int, default=None, help="wall seconds (default 1200; 5400 with --complete-mission)")
     ap.add_argument("--render", choices=("none", "host", "client", "both"), default="none")
     ap.add_argument("--force-desync", type=int, default=0)
     ap.add_argument("--win-after-sec", type=float, default=0,
                     help="Linux pair: both peers end the mission (deterministic soak win) after this much scenario time; --ticks is only the cap")
+    ap.add_argument("--complete-mission", action="store_true",
+                    help="Linux pair: run to a natural mission end with strict terminal evaluation; --ticks and --timeout are failure caps only")
+    ap.add_argument("--host-orders", type=Path, help="orders file for the host peer (--complete-mission)")
+    ap.add_argument("--client-orders", type=Path, help="orders file for the client peer (--complete-mission)")
+    ap.add_argument("--seed", type=int, default=12345, help="MC2_RNG_SEED for both peers")
     return ap
 
 
 def arguments(argv=None, *, combat_ticks=18000, lobby_ticks=18000):
     ap = parser()
     args = ap.parse_args(argv)
+    if args.timeout is None:
+        args.timeout = COMPLETE_TIMEOUT if args.complete_mission else 1200
+    if args.ticks is None and args.complete_mission:
+        args.ticks = COMPLETE_TICK_CAP
     if args.ticks is None:
         args.ticks = lobby_ticks if args.lobby else combat_ticks if args.combat else 18000
     if args.port is None:

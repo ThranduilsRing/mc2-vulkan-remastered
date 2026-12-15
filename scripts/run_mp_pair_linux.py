@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from run_mp_loopback_proof import ClientShim, LobbyDriver, arguments, compare_traces, fixture_orders, read_trace
+from run_mp_loopback_proof import COMPLETE_TICK_CAP, COMPLETE_TIMEOUT, ClientShim, LobbyDriver, arguments, compare_traces, fixture_orders, read_trace
 from smoke_lib.runner import FORCED_ENV, SOFT_ENV, POPPED_ENV, unregistered_ambient
 
 def _cc_kw(redirected=False):
@@ -43,7 +43,7 @@ def peer_command(args, root, slot):
     # Developer mode: a player-run exe ignores every non-player MC2_* gate (Gates/gate_env_policy).
     env["MC2_DEV"] = "1"
     env.update(MC2_SMOKE_FIXED_TIMESTEP="1", MC2_SIM_IDENTITY_TRACE="1",
-               MC2_FORCE_ALL_VISIBLE="0", MC2_DETERMINISTIC_RNG="1", MC2_RNG_SEED="12345",
+               MC2_FORCE_ALL_VISIBLE="0", MC2_DETERMINISTIC_RNG="1", MC2_RNG_SEED=str(getattr(args, "seed", 12345)),
                MC2_DIAGNOSTIC_TRACE_FILE=str(root / "diagnostic.jsonl"),
                MC2_SAVE_DIR=str(root / "saves"),
                MC2_CAMERA_PARK=("2450,-2100,0,60,1200@30" if slot == 0
@@ -70,6 +70,45 @@ def peer_command(args, root, slot):
     return argv, env
 
 
+def require_same_seed(envs):
+    seeds = {env.get("MC2_RNG_SEED") for env in envs}
+    if len(seeds) != 1 or None in seeds:
+        raise RuntimeError(f"peers must share one MC2_RNG_SEED, got {sorted(map(str, seeds))}")
+
+
+def stale_mc2_processes(proc_root=Path("/proc")):
+    """Pids of running processes named mc2 (a leftover peer would hold the ports or the user dir)."""
+    found = []
+    for entry in proc_root.glob("[0-9]*"):
+        try:
+            if (entry / "comm").read_text(encoding="utf-8", errors="replace").strip() == "mc2":
+                found.append(int(entry.name))
+        except OSError:
+            pass
+    return found
+
+
+def preflight_complete(args):
+    """Refuse a complete-mission run when ports port and port+1 are taken or an mc2 process is already running."""
+    for port in (args.port, args.port + 1):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError as exc:
+                raise RuntimeError(f"port {port} is not free: {exc}") from exc
+    stale = stale_mc2_processes()
+    if stale:
+        raise RuntimeError(f"stale mc2 processes running: {stale}")
+
+
+def peer_orders(args, slot):
+    """Orders text for one peer: the --complete-mission order files, else the movement/combat fixture."""
+    if getattr(args, "complete_mission", False):
+        path = (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot] or COMPLETE_FIXTURE[slot]
+        return Path(path).read_text(encoding="utf-8")
+    return "\n".join(fixture_orders(slot, args.ticks, 0, args.combat)) + "\n"
+
+
 def text(path):
     return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
@@ -77,6 +116,8 @@ def text(path):
 # The engine logs no terminal outcome row yet (code/net/runtime.cpp writes IDENTITY/NETWORK/C/H/B only);
 # strict mode reads "T <tick> <outcome...>" and this is the one place that prefix is defined.
 TERMINAL_ROW = "T"
+COMPLETE_FIXTURE = tuple(Path(__file__).resolve().parents[1] / "tests" / "unit" / "fixtures" / "mp_complete_mc2_01" / name
+                         for name in ("host_orders.txt", "client_orders.txt"))
 
 
 def strict_terminal_errors(peers):
@@ -161,7 +202,7 @@ def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2
         errors.append(result["desync_lines"][0])
         result["classification"] = "desync"
     try:
-        result["comparison"] = compare_traces(*peers, ticks, combat=False, max_extra=max_extra)
+        result["comparison"] = compare_traces(*peers, ticks, combat=False, max_extra=max_extra, require_commands=not strict)
     except (OSError, ValueError, IndexError) as exc:
         errors.append(f"{type(exc).__name__}: {exc}")
     try:
@@ -233,14 +274,17 @@ def stop(processes):
 def run_pair(args):
     if sys.platform != "linux":
         raise RuntimeError("Linux only")
+    complete = getattr(args, "complete_mission", False)
     args.install = args.install.resolve()
     args.out = args.out.resolve()
+    if complete:
+        preflight_complete(args)
     args.out.mkdir(parents=True, exist_ok=False)
     peers = [args.out / "session" / name for name in ("host", "client")]
     for slot, peer in enumerate(peers):
         peer.mkdir(parents=True)
         (peer / "saves").mkdir()
-        (peer / "orders.txt").write_text("\n".join(fixture_orders(slot, args.ticks, 0, args.combat)) + "\n", encoding="utf-8")
+        (peer / "orders.txt").write_text(peer_orders(args, slot), encoding="utf-8")
     processes, peak, network, offsets = [], [0, 0], [None, None], [0, 0]
     started = time.monotonic()
     failure = None
@@ -255,8 +299,10 @@ def run_pair(args):
             relay = logs.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
             relay.bind(("127.0.0.1", args.port + 1))
             upstream, client = ("127.0.0.1", args.port), None
-            for slot, peer in enumerate(peers):
-                argv, env = peer_command(args, peer, slot)
+            commands = [peer_command(args, peer, slot) for slot, peer in enumerate(peers)]
+            if complete:
+                require_same_seed([env for _, env in commands])
+            for (argv, env), peer in zip(commands, peers):
                 log = logs.enter_context((peer / "launcher.log").open("w", encoding="utf-8"))
                 err = logs.enter_context((peer / "launcher.err.log").open("w", encoding="utf-8"))
                 # background-launch: allow Linux headless peers under slot.sh --game; only owned PIDs are stopped
@@ -292,7 +338,7 @@ def run_pair(args):
                             transport_exit = elapsed if transport_exit is None else transport_exit
                         elif proc.returncode != 0 and not (args.kill_peer or args.stall_ms):
                             raise RuntimeError(f"{peer.name} exited {proc.returncode}")
-                        if proc.returncode != 3 and ticks[slot] < args.ticks and not (args.kill_peer or args.stall_ms or getattr(args, "win_after_sec", 0)):
+                        if proc.returncode != 3 and ticks[slot] < args.ticks and not (args.kill_peer or args.stall_ms or getattr(args, "win_after_sec", 0) or complete):
                             raise RuntimeError(f"{peer.name} exited before tick target")
                 if all(value is not None for value in exits):
                     break
@@ -363,10 +409,16 @@ def evaluate_run(args, peers, codes, ticks, receipt):
                    if e["event"] == "kill" and e["peer"] == args.kill_peer), None)
     stopped_stall = args.stall_ms and codes == [3, 3]
     expected = codes if killed is not None or stopped_stall else None
-    compared = min(ticks) if expected or getattr(args, "win_after_sec", 0) else args.ticks
+    complete = getattr(args, "complete_mission", False)
+    compared = min(ticks) if expected or complete or getattr(args, "win_after_sec", 0) else args.ticks
     result = evaluate(peers, compared, codes, args.combat, expected, args.ticks if expected else 2,
-                      args.loss, args.latency, cleanup, killed)
+                      args.loss, args.latency, cleanup, killed, strict=complete)
     errors = result["errors"]
+    if complete:
+        # The tick and wall caps are failure limits: the mission must end by itself below them.
+        if min(ticks) >= args.ticks:
+            errors.append("mission end was not reached before the tick cap")
+        result["mission_end_tick"] = min(ticks)
     if getattr(args, "win_after_sec", 0):
         # The mission must end on its own, before the tick cap, on both peers.
         for peer in peers:
@@ -409,6 +461,8 @@ def main(argv=None):
             or args.render != ("both" if args.lobby else "none") or args.wall_clock or args.force_desync
             or args.client_install != args.install or args.kill_peer == "both"):
         raise SystemExit("Linux pair supports headless or --lobby --render both loopback peers")
+    if args.complete_mission and (args.lobby or args.kill_peer or args.stall_ms or args.win_after_sec or args.combat):
+        raise SystemExit("--complete-mission runs headless without lobby, fault injection, combat policy or --win-after-sec")
     if args.lobby and (args.loss or args.latency or args.jitter or args.stall_ms or args.kill_peer):
         raise SystemExit("Lobby peers connect directly on 23460; fault injection requires headless peers")
     if args.compare_only:

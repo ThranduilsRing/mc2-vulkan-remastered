@@ -548,3 +548,98 @@ def test_crash_precedence_with_disconnect(tmp_path, codes, cleanup, kill, record
     verdict = pair.evaluate_run(options(tmp_path, kill_peer=kill), peers, codes, [64, 64], receipt)
     assert verdict["classification"] == classification
     assert verdict["result"] == ("PASS" if classification == "transport stop" else "FAIL")
+
+
+def test_complete_mission_flags_and_caps():
+    base = ["--install", ".", "--out", "o"]
+    off = pair.arguments(base)
+    assert (off.complete_mission, off.ticks, off.timeout, off.seed) == (False, 18000, 1200, 12345)
+    on = pair.arguments([*base, "--complete-mission"])
+    assert (on.ticks, on.timeout) == (pair.COMPLETE_TICK_CAP, pair.COMPLETE_TIMEOUT)
+    capped = pair.arguments([*base, "--complete-mission", "--ticks", "900", "--timeout", "60"])
+    assert (capped.ticks, capped.timeout) == (900, 60)
+
+
+def test_complete_mission_refuses_fault_modes():
+    for extra in (["--kill-peer", "host"], ["--stall-ms", "50"], ["--combat"], ["--win-after-sec", "5"]):
+        with pytest.raises(SystemExit):
+            pair.main(["--install", ".", "--out", "o", "--complete-mission", *extra])
+
+
+def test_peer_orders_fixture_and_override(tmp_path):
+    assert pair.peer_orders(options(tmp_path), 0).splitlines() == pair.fixture_orders(0, 64, 0, False)
+    assert pair.peer_orders(options(tmp_path, complete_mission=True), 1) == ""
+    custom = tmp_path / "mine.txt"
+    custom.write_text("5 1 move\n")
+    args = options(tmp_path, complete_mission=True, host_orders=custom)
+    assert pair.peer_orders(args, 0) == "5 1 move\n" and pair.peer_orders(args, 1) == ""
+
+
+def test_complete_mission_run_uses_strict_and_order_files(tmp_path, monkeypatch, fake_peer):
+    seen = {}
+    real = pair.evaluate
+    monkeypatch.setattr(pair, "evaluate", lambda *a, **k: seen.update(k) or real(*a, **k))
+    monkeypatch.setattr(pair, "stale_mc2_processes", lambda: [])
+    custom = tmp_path / "host.txt"
+    custom.write_text("7 1 move\n")
+    args = options(tmp_path, complete_mission=True, host_orders=custom, seed=12345)
+    verdict = pair.run_pair(args)
+    assert seen["strict"] is True
+    assert (args.out / "session" / "host" / "orders.txt").read_text() == "7 1 move\n"
+    assert (args.out / "session" / "client" / "orders.txt").read_text() == ""
+    # The fake peers never write a terminal row and reach the tick cap: a strict failure, not a pass.
+    assert verdict["result"] == "FAIL" and "mission end was not reached before the tick cap" in verdict["errors"]
+
+
+def test_flag_off_does_not_use_strict(tmp_path, monkeypatch, fake_peer):
+    seen = {}
+    real = pair.evaluate
+    monkeypatch.setattr(pair, "evaluate", lambda *a, **k: seen.update(k) or real(*a, **k))
+    assert pair.run_pair(options(tmp_path))["result"] == "PASS"
+    assert seen["strict"] is False
+
+
+def test_caps_are_failure_limits_only(tmp_path):
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for peer in peers:
+        trace(peer)
+        with (peer / "session.trace").open("a", encoding="utf-8") as f:
+            f.write("T 64 win\n")
+    receipt = dict(events=[], cleanup_kill=[False, False], exit_wall_seconds=[1, 1], faults=dict(dropped=0))
+    below = pair.evaluate_run(options(tmp_path, complete_mission=True, ticks=1000), peers, [0, 0], [64, 64], receipt)
+    assert below["result"] == "PASS" and below["mission_end_tick"] == 64
+    at_cap = pair.evaluate_run(options(tmp_path, complete_mission=True, ticks=64), peers, [0, 0], [64, 64], receipt)
+    assert at_cap["result"] == "FAIL"
+
+
+def test_seed_mismatch_refused(tmp_path, monkeypatch, fake_peer):
+    pair.require_same_seed([{"MC2_RNG_SEED": "1"}, {"MC2_RNG_SEED": "1"}])
+    with pytest.raises(RuntimeError):
+        pair.require_same_seed([{"MC2_RNG_SEED": "1"}, {"MC2_RNG_SEED": "2"}])
+    real = pair.peer_command
+    monkeypatch.setattr(pair, "stale_mc2_processes", lambda: [])
+    monkeypatch.setattr(pair, "peer_command", lambda a, r, s: (lambda c: (c[0], {**c[1], "MC2_RNG_SEED": str(s)}))(real(a, r, s)))
+    verdict = pair.run_pair(options(tmp_path, complete_mission=True))
+    assert verdict["runner_error"].startswith("RuntimeError: peers must share one MC2_RNG_SEED")
+    assert fake_peer == []
+
+
+def test_preflight_refuses_busy_port_and_stale_process(tmp_path, monkeypatch):
+    args = options(tmp_path, complete_mission=True)
+    monkeypatch.setattr(pair, "stale_mc2_processes", lambda: [])
+    pair.preflight_complete(args)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as busy:
+        busy.bind(("127.0.0.1", args.port + 1))
+        with pytest.raises(RuntimeError, match="not free"):
+            pair.preflight_complete(args)
+    monkeypatch.setattr(pair, "stale_mc2_processes", lambda: [4242])
+    with pytest.raises(RuntimeError, match="stale mc2"):
+        pair.preflight_complete(args)
+
+
+def test_stale_mc2_scan(tmp_path):
+    for pid, name in ((11, "mc2"), (12, "python3")):
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "comm").write_text(name + "\n")
+    (tmp_path / "self").mkdir()
+    assert pair.stale_mc2_processes(tmp_path) == [11]
