@@ -52,11 +52,11 @@ FIELDS = ["date", "sha", "label", "mission", "pose", "run", "scope", "windows", 
 
 PARK_AT, PARK_SETTLE = 60, 200
 POSES = {  # pose name -> (mission, park string or None, duration s)
-    "mc2_01/run30": ("mc2_01", None, 30), "mc2_10/run30": ("mc2_10", None, 100),
-    "mc2_01/p12": ("mc2_01", "3604.4360,648.5728,-174.5,12,1729.8385", 45),
-    "mc2_01/p25": ("mc2_01", "3604.4360,648.5728,-174.5,25,1729.8385", 45),
-    "mc2_10/p12": ("mc2_10", "-2880,2752,0,12,6000", 100),
-    "mc2_10/p25": ("mc2_10", "-2880,2752,0,25,6000", 100),
+    "mc2_01/run30": ("mc2_01", None, 60), "mc2_10/run30": ("mc2_10", None, 130),
+    "mc2_01/p12": ("mc2_01", "3604.4360,648.5728,-174.5,12,1729.8385", 75),
+    "mc2_01/p25": ("mc2_01", "3604.4360,648.5728,-174.5,25,1729.8385", 75),
+    "mc2_10/p12": ("mc2_10", "-2880,2752,0,12,6000", 130),
+    "mc2_10/p25": ("mc2_10", "-2880,2752,0,25,6000", 130),
 }
 MIN_WINDOWS = 3
 SLOW = {"mc2_10": 1}   # ~1 s/frame on the Mac (night, 120-frame windows never fill): every window incl. the shutdown flush counts, 1 sample is enough
@@ -118,7 +118,7 @@ SDK=~/mc2/sdk/macOS; G=~/Games/MC2-Remastered; SEED=~/mc2-lanes/mac-main-check-1
 [ -d $W/src/.git ] || git init -q $W/src
 cd $W/src || exit 1
 git config filter.lfs.required false; git config filter.lfs.smudge cat; git config filter.lfs.process ""; git config filter.lfs.clean cat
-{ git cat-file -e $SHA^{commit} 2>/dev/null || git fetch -q $P/in-$S.bundle "+refs/perf/$S:refs/perf/$S"; } && git checkout -q -f --detach $SHA || { echo FAIL-checkout; exit 1; }
+{ git cat-file -e $SHA^{commit} 2>/dev/null || git fetch -q $P/in-$S.bundle "+refs/perf/${S}:refs/perf/${S}"; } && git checkout -q -f --detach $SHA || { echo FAIL-checkout; exit 1; }
 CXXI="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 {
 cmake --preset macos-arm64 -B ../build -DCMAKE_CXX_FLAGS="$CXXI" -DCMAKE_OBJCXX_FLAGS="$CXXI" -DMC2_BUILD_TESTS=OFF -DMC2_DXC=$SDK/bin/dxc -DMC2_GLSLANG_VALIDATOR=$SDK/bin/glslangValidator -DMC2_GLSLC=$SDK/bin/glslc -DMC2_SLANGC=$SDK/bin/slangc -DMC2_SPIRV_CROSS=$SDK/bin/spirv-cross -DMC2_SPIRV_OPT=$SDK/bin/spirv-opt -DVulkan_INCLUDE_DIR=$SDK/include -DVulkan_LIBRARY=$SDK/lib/libvulkan.dylib -DVulkan_GLSLC_EXECUTABLE=$SDK/bin/glslc -DVulkan_GLSLANG_VALIDATOR_EXECUTABLE=$SDK/bin/glslangValidator \
@@ -264,6 +264,9 @@ def measure_set(plan, passes, label, poses=None):
     """plan = [(sha, label)] ; runs interleaved per pass, per pose. -> rows"""
     date = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     rows = []
+    for sha, _ in plan:   # untimed warm-up: fills the shader/pipeline caches, kept across the timed runs and dropped at the end
+        one_run(sha, "mc2_01/run30")
+        print(f"[mac_perf] {sha[:8]} warm-up done", flush=True)
     for p in range(1, passes + 1):
         for key in (poses or POSES):
             for sha, lab in plan:
@@ -276,6 +279,7 @@ def measure_set(plan, passes, label, poses=None):
                 span = res["scopes"].get("Frame.span") or [0]
                 print(f"[mac_perf] {sha[:8]} {lab} {key} pass{p}: rc={res['rc']} windows={len(span)} span_med={statistics.median(span):.3f} ms ({dt:.0f}s)", flush=True)
     append_csv(rows)
+    mac("rm -rf ~/.local/share/mechcommander2/cache ~/.cache/mechcommander2\n", 60)   # farm junk filled the Mac once
     return rows
 
 
@@ -335,7 +339,8 @@ def cmd_ab(a):
         ok, why = mac_build(s)
         if not ok:
             raise SystemExit(f"build failed {s[:8]}: {why}")
-    rows = measure_set([(base, "ab-base"), (br, "ab-" + a.branch.split("/")[-1])], a.passes, "ab")
+    rows = measure_set([(base, "ab-base"), (br, "ab-" + a.branch.split("/")[-1])], a.passes, "ab",
+                       poses=["mc2_01/run30", "mc2_01/p12", "mc2_01/p25", "mc2_10/p25"])
     mb, mt = medians(rows, sha=base), medians(rows, sha=br)
     nb = noise_band()
     print(f"A/B {base[:8]} -> {br[:8]} ({a.branch}); delta = branch - base, median of {a.passes} passes; band = max(A/A noise, {MIN_DELTA_MS} ms)")
