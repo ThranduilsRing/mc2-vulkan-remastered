@@ -240,6 +240,9 @@ def merge_in_progress(root: str) -> bool:
     return _git_util.merge_in_progress(root)
 
 
+pin_missions, declared_repins = _git_util.pin_missions, _git_util.declared_repins
+
+
 REVIEWED_PINS: dict[str, str] = {}   # tip ref -> the SHA it was reviewed at (set by require_merge_receipts; 090-04)
 
 
@@ -264,11 +267,16 @@ def plan(root: str, ref: str, head_ref: str = "HEAD") -> dict:
     reverted = contained and tip_reverted(root, sha, head)
     base = git_out(root, "merge-base", head, sha) if not contained else sha
     lane_files = lines(git_out(root, "diff", "--name-only", base, sha))
+    touched = pin_missions(lane_files)
+    declared = declared_repins(root, f"{base}..{sha}") if touched else set()
+    if touched - declared:
+        raise Stop(5, f"UNDECLARED SIM RE-PIN: {sha[:10]} changes pins for {', '.join(sorted(touched - declared))} without a Repin-Sim: trailer naming them; "
+                     "lanes declare, the merge re-pins (lane-rules 7). Fix: git commit --allow-empty -m declare --trailer 'Repin-Sim: <mission> -- <why>'")
     nifty_files = lines(git_out(root, "diff", "--name-only", base, head))
     dirty = {p for _, p in entries}
     overlap = sorted(set(lane_files) & dirty)
     return {"sha": sha, "head": head, "base": base, "contained": contained and not reverted, "reverted": reverted, "lane_files": lane_files,
-            "nifty_files": nifty_files, "overlap": overlap}
+            "nifty_files": nifty_files, "overlap": overlap, "declared": sorted(declared)}
 
 
 def predicted_conflicts(root: str, sha: str, head_ref: str = "HEAD") -> list[str] | None:

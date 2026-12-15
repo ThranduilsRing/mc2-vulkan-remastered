@@ -372,3 +372,30 @@ def test_concurrent_records_keep_every_entry(tmp_path):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert len(mra.load(rec)) == 12
+
+
+def _commit_pin(repo, trailer=None):
+    d = repo / "tests" / "smoke" / "sim_determinism"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "mc2_10.json").write_text(os.urandom(6).hex(), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "pin", *(["--trailer", trailer] if trailer else []))
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def test_guard_flags_untrailered_pin_commit(tmp_path):
+    work, gated = _clone_pair(tmp_path)
+    bad = _commit_pin(work)
+    _commit_pin(work, "Repin-Sim: mc2_10 -- AI change")
+    wrong = _commit_pin(work, "Repin-Sim: mc2_24 -- wrong mission")
+    problems = mra.guard(str(work), "HEAD", "HEAD", since=gated)
+    assert [p.split(":")[0] for p in problems] == [f"undeclared sim re-pin in {wrong[:9]}", f"undeclared sim re-pin in {bad[:9]}"]
+
+
+def test_guard_since_defaults_to_newest_pass_ancestor(tmp_path):
+    work, gated = _clone_pair(tmp_path)
+    rec = str(tmp_path / "verify.json")
+    mra.record(gated, "PASS", path=rec)
+    mra.record(_commit_pin(work, "Repin-Sim: mc2_10 -- x"), "FAIL", path=rec)
+    assert mra.default_since(str(work), "HEAD", rec) == gated
+    assert mra.default_since(str(work), "HEAD", str(tmp_path / "none.json")) is None

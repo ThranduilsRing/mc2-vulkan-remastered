@@ -9,6 +9,7 @@ place that rule is written down.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 
@@ -99,3 +100,25 @@ def commit_paths(root: str, paths: list[str], message: str, trailer: str | None 
     if c.returncode != 0:
         raise GitError("git commit failed: " + c.stdout.strip())
     return git_out(root, "rev-parse", "--short=9", "HEAD")
+
+
+#: Sim/save pin files (tests/smoke/sim_determinism/<m>.json, tests/saveload/baselines[/linux]/<m>.json and .text.txt) -> mission stem.
+_PIN_RE = re.compile(r"^tests/(?:smoke/sim_determinism|saveload/baselines(?:/linux)?)/([^/]+?)(?:\.text\.txt|\.json)$")
+
+
+def pin_missions(paths) -> set[str]:
+    """Mission stems whose sim/save pin files `paths` touch (data_overlay.json maps to 'data_overlay')."""
+    return {m.group(1) for p in paths if (m := _PIN_RE.match(p.replace("\\", "/")))}
+
+
+def parse_repin_trailers(values: str) -> set[str]:
+    """Missions named by `Repin-Sim: <m>[,<m>] -- <reason>` trailer values (\x1f- or newline-separated)."""
+    out: set[str] = set()
+    for v in re.split(r"[\x1f\n]", values):
+        out |= {m.strip() for m in v.split(" -- ", 1)[0].split(",") if m.strip()}
+    return out
+
+
+def declared_repins(root: str, rng: str) -> set[str]:
+    """Missions declared by Repin-Sim trailers on any commit in the git range `rng`."""
+    return parse_repin_trailers(git_out(root, "log", "--format=%(trailers:key=Repin-Sim,valueonly,separator=%x1f)", rng))
