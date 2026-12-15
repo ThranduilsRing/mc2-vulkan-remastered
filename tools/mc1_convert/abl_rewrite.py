@@ -4,7 +4,8 @@ Rules: getTerrainObjectPartID(block, vertex) -> (cell row, cell col) through the
 manifest; isDeadOrFled -> mc1IsDeadOrFled (module-local port of the stock library function);
 setCaptureable -> setCapturable; setPotentialContact -> mc1SetPotentialContact (MC2 has no
 such native, the helper is a no-op); setSalvage -> no-op helper (the native's stub unbalances the
-ABL stack at runtime; salvage is out of v1 scope); #include_ names -> naming.include_name.
+ABL stack at runtime; salvage is out of v1 scope); NumVehicleType -> mc1NumVehicleType (counts
+the force's placed vehicles: stand-ins never carry the MC1 *_TYPE ids); #include_ names -> naming.include_name.
 """
 
 from __future__ import annotations
@@ -41,6 +42,44 @@ function mc1IsDeadOrFled(integer Unit) : boolean;
 		else
 			return(TRUE);
 		endif;
+
+endfunction;
+
+function mc1NumVehicleType(integer VehicleType, integer Force, @integer Dead) : integer;
+
+	var
+
+		integer x;
+		integer Start;
+		integer Stop;
+		integer NumType;
+
+	code
+
+		// Stand-in vehicles carry MC2 type ids, never the MC1 *_TYPE constant, so VehicleType is
+		// unused: every placed unit in the force's vehicle slots counts.
+		Start = PLAYER_VEHICLE0_LANCE0;
+		if (Force == CLAN_FORCE) then
+			Start = CLAN_VEHICLE0_STAR0;
+		endif;
+		if (Force == ALLIED_FORCE) then
+			Start = ALLIED_VEHICLE0_LANCE0;
+		endif;
+		Stop = Start + (MAX_MOVER_GROUP_COUNT * MAX_MOVER_GROUPS) - 1;
+
+		NumType = 0;
+		Dead = 0;
+
+		for x = Start to Stop do
+			if (objectTypeId(x) > 0) then
+				NumType = NumType + 1;
+				if (isdead(x)) then
+					Dead = Dead + 1;
+				endif;
+			endif;
+		endfor;
+
+		return(NumType);
 
 endfunction;
 
@@ -185,7 +224,7 @@ endfunction;
 
 _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
             "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage",
-            "settrainspeed": "mc1SetTrainSpeed"}
+            "settrainspeed": "mc1SetTrainSpeed", "numvehicletype": "mc1NumVehicleType"}
 _INT = re.compile(r"^\s*(\d+)\s*$")
 
 
