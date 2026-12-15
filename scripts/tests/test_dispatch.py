@@ -311,3 +311,54 @@ def test_farm_host_lane_is_outside_the_pc_cap(tmp_path):
     brief(tmp_path, "00-urgent", cls="urgent")
     d = decide(tmp_path, sl=five_plus_port)
     assert d["action"] == "launch" and d["brief"]["name"] == "00-urgent"    # 6 busy slots, one of them the laptop lane: 5 PC lanes < cap
+
+
+def merge_slot(slot, window, merged=True):
+    return {"slot": slot, "free": False, "retiring": False, "stale": False, "clean": True, "merged": merged, "branch": f"claude/{window}", "claim": f"claude/{window} (4h)"}
+
+
+def test_due_merge_holds_lanes_even_when_it_cannot_start_this_pass(tmp_path):
+    (tmp_path / "merge-queue.txt").write_text("READY 12-14 01-a claude/01-a abc123 (x)\n", encoding="utf-8")
+    brief(tmp_path, "05-lane")
+    boom = lambda b: (_ for _ in ()).throw(AssertionError("a lane claimed the slot the merge needs"))  # noqa: E731
+    r = dp.step(tmp_path, "auto", NOW, slots(), False, logged_in=lambda: False, claim=boom, trigger=lambda: (False, "no schtasks"))
+    assert r == (None, "") and (tmp_path / "queue" / "ready" / "05-lane.md").exists()
+    got = []   # logged in: the merge takes the free slot and the lane waits for the next pass
+    ok, txt = dp.step(tmp_path, "launch", NOW + 1, slots(), False, claim=lambda b: got.append(b) or (True, str(tmp_path / "slot03")), start=lambda argv, cwd, log: 4242)
+    assert ok and got[0].startswith("claude/merge-") and (tmp_path / "queue" / "ready" / "05-lane.md").exists()
+
+
+def test_finished_merge_slots_are_released_on_the_next_pass(tmp_path):
+    hb = tmp_path / "state" / "hb"
+    hb.mkdir(parents=True)
+    for name, age in (("merge-1214-1118", 7200), ("merge-1214-185627", 60)):   # dead for 2 h / live
+        (hb / name).write_text("{}", encoding="utf-8")
+        os.utime(hb / name, (NOW - age, NOW - age))
+    sl = slots(free=("slot03",), busy=("slot01",), stale=()) + [merge_slot("slot07", "merge-1214-1118"), merge_slot("slot08", "merge-1214-185627"),
+                                                                  merge_slot("slot09", "merge-1214-1726"), merge_slot("slot10", "merge-1214-0900", merged=False)]
+    q = dp.Q(tmp_path)
+    assert dp.finished_merge_slots(q, sl, NOW, lambda p: False) == ["slot07", "slot09"]   # slot09: no heartbeat = done; slot10 has unmerged work
+    freed = []
+    out = dp.release_finished_merges(q, sl, NOW, lambda p: False, freed.append)
+    assert freed == ["slot07", "slot09"] and {s["slot"] for s in out if s["free"]} >= {"slot03", "slot07", "slot09"}
+    assert "released slot07" in (tmp_path / "W135-queue.txt").read_text()
+    dp.save_meta(q, merge_window="merge-1214-1118", merge_pid=99)
+    assert "slot07" not in dp.finished_merge_slots(q, sl, NOW, lambda p: True)   # its own pid still alive: not finished
+
+
+def test_parse_slots_carries_branch_and_claim():
+    rows = {r["slot"]: r for r in dp.parse_slots(STATUS)}
+    assert rows["slot01"]["claim"].startswith("claude/cw-dispatch-1212") and rows["slot01"]["merged"] and rows["slot04"]["clean"]
+
+
+def test_farm_lane_takes_a_pool_worktree_and_no_pc_slot(tmp_path):
+    brief(tmp_path, "14-mac", cls="flex", extra="host: mac", branch="claude/mac-x")
+    brief(tmp_path, "05-pc")
+    d = decide(tmp_path, sl=slots(free=()))   # no free PC slot: the farm lane still launches, the PC lane waits
+    assert d["action"] == "launch" and d["brief"]["name"] == "14-mac" and any("05-pc: no free slot" in x for x in d["skipped"])
+    claimed = {}
+    ok, txt = dp.step(tmp_path, "launch", NOW, slots(free=()), False, claim=lambda b: (_ for _ in ()).throw(AssertionError("PC slot claimed")),
+                      claim_pool=lambda b, n: claimed.update(b=b, n=n) or (True, str(tmp_path / "wt-pool-03")), start=lambda argv, cwd, log: 777)
+    assert ok and claimed == {"b": "claude/mac-x", "n": "14-mac"} and "slot: wt-pool-03" in (tmp_path / "queue" / "running" / "14-mac.md").read_text()
+    six = slots(free=("slot07",), busy=("slot01", "slot02", "slot03", "slot04", "slot05", "slot06"), stale=())
+    assert decide(tmp_path, sl=six)["action"] == "idle"   # the pool-root lane made no room: 6 live PC lanes

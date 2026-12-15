@@ -55,6 +55,7 @@ INVENTORY_CAPPED = ("impl", "flex")   # urgent and integration lanes are never h
 NEVER = re.compile(r"^(await|draft|look|hold)", re.I)
 DONE_SKIP = re.compile(r"\b(DONE|SKIP|MERGED)\b")
 OWNER_HOLD = re.compile(r"\bLOOK\b")
+MERGE_WINDOW = re.compile(r"merge-\d{4}-\d{4,6}\b")   # a merge session's branch/claim: claude/merge-1214-185627 (dispatcher) or merge-1214-1726 (hand-started)
 SLOT_ROW = re.compile(r"^(slot\d+)\s+(\S.*?)\s{2,}(True|False)\s+(True|False)\s+(True|False)\s+(yes|no)\b(.*)$")
 PY = ["py", "-3"] if os.name == "nt" and shutil.which("py") else [sys.executable]
 NT_FLAGS = 0x08000000 | 0x00000008 | 0x00000200  # no window, detached, new process group
@@ -105,6 +106,10 @@ def is_tooling(b: dict) -> bool:
     return (h.get("tooling") or "").lower() in ("yes", "true", "1") or (h.get("kind") or "").lower() == "tooling"
 
 
+def is_pool_root(slot) -> bool:
+    return "wt-pool" in str(slot or "")
+
+
 def farm_host(b: dict) -> str:
     """`host: laptop|mac` header -> that host (the lane's work runs there, so it is outside the PC cap), else ''."""
     h = (b["header"].get("host") or "").strip().lower()
@@ -142,7 +147,7 @@ def parse_slots(text: str) -> list[dict]:
         if m:
             rest = m[7]
             rows.append({"slot": m[1], "free": m[6] == "yes" and "RETIRING" not in m[2], "retiring": "RETIRING" in m[2],
-                         "stale": "STALE:" in rest})
+                         "stale": "STALE:" in rest, "clean": m[3] == "True", "merged": m[5] == "True", "branch": m[2].strip(), "claim": rest.strip()})
     return rows
 
 
@@ -220,13 +225,11 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
     live = [r for r in running if not str(r["header"].get("pid") or "").isdigit() or alive(int(r["header"]["pid"]))]   # hand-started (pid "manual") counts until `finish`
     farm_live = {farm_host(r) for r in live if farm_host(r)}
     pc_live = [r for r in live if not farm_host(r)]
-    pc_busy = len(busy) - sum(1 for r in live if farm_host(r))
+    pc_busy = len(busy) - sum(1 for r in live if farm_host(r) and not is_pool_root(r["header"].get("slot")))   # a farm lane on a pool root holds no PC slot
     by_class = {c: sum(1 for r in pc_live if r["class"] == c) for c in LIMITS}
     by_class["impl"] += max(0, pc_busy - len(pc_live) - (1 if merge_leased else 0))   # busy slots the dispatcher did not start are the orchestrator's impl lanes (the merge session's slot is not)
     if merge_leased and not by_class["integration"]:
         by_class["integration"] = 1   # an automated or hand-started merge holds the integration slot even though it has no running brief
-    if not free:
-        return idle("no free slot")
     skipped = []
     for b in ready:
         ok, why = launchable(b)
@@ -234,11 +237,14 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
             skipped.append(f"{b['name']}: {why}")
             continue
         host = farm_host(b)
-        if host:   # farm lane: outside the PC cap, WIP limits and merge inventory; one live lane per host
+        if host:   # farm lane: outside the PC cap, WIP limits and merge inventory, takes a pool worktree (no PC slot); one live lane per host
             if host in farm_live:
                 skipped.append(f"{b['name']}: {host} already has a live lane")
                 continue
-            return {"action": "launch", "brief": b, "why": f"slot free + READY {host} lane (outside the PC cap)", "free": free, "skipped": skipped}
+            return {"action": "launch", "brief": b, "why": f"READY {host} lane (pool worktree, no PC slot)", "free": free, "skipped": skipped}
+        if not free:
+            skipped.append(f"{b['name']}: no free slot")
+            continue
         if pc_busy >= CAP:
             skipped.append(f"{b['name']}: {pc_busy} live PC lanes >= cap {CAP}")
             continue
@@ -254,6 +260,10 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
             skipped.append(f"{b['name']}: {inventory} tips ready to merge (max {MERGE_INVENTORY_MAX}); feed the merge agent first")
         else:
             return {"action": "launch", "brief": b, "why": "slot free + READY brief", "free": free, "skipped": skipped}
+    if not free and not skipped:
+        return idle("no free slot")
+    if not free and all(x.endswith("no free slot") for x in skipped):
+        return idle("no free slot", free, skipped)
     return idle("no launchable READY brief" + (f" ({'; '.join(skipped)})" if skipped else ""), free, skipped)
 
 
@@ -327,6 +337,37 @@ def decide_merge(open_seen: dict, hb_age: float | None, merge_pid_live: bool, ru
     if len(busy) >= CAP:
         return idle(f"{len(busy)} live busy slots >= cap {CAP}", free)
     return {"action": "launch", "why": f"{len(open_seen)} READY line(s), oldest {int(oldest / 60)} min, no live merge", "free": free}
+
+
+def finished_merge_slots(q: Q, slots: list[dict] | None, now: float, alive=pid_alive) -> list[str]:
+    """Slots still claimed by a merge session that is over: its window's heartbeat is gone (`lanes.py hb <w> done` removes it) or older than
+    MERGE_HB_LIVE_S, and its pid is not alive, the merge lease is not its, and the slot is clean and merged (nothing to lose). Pure."""
+    meta = load_meta(q)
+    lease = merge_lease.held(str(q.ops), now) or {}
+    out = []
+    for s in slots or []:
+        m = MERGE_WINDOW.search(f"{s.get('claim', '')} {s.get('branch', '')}")
+        if s.get("free") or s.get("retiring") or not m or not (s.get("clean") and s.get("merged")):
+            continue
+        w = m[0]
+        if w in str(lease.get("window") or "") or (meta.get("merge_window") == w and isinstance(meta.get("merge_pid"), int) and alive(meta["merge_pid"])):
+            continue
+        try:
+            if now - (q.state / "hb" / w).stat().st_mtime < MERGE_HB_LIVE_S:
+                continue
+        except OSError:
+            pass   # no heartbeat file = done
+        out.append(s["slot"])
+    return out
+
+
+def release_finished_merges(q: Q, slots: list[dict] | None, now: float, alive, release) -> list[dict] | None:
+    """Release the slots of finished merge sessions (a session that reported kept its slot for hours, 12-14); -> slots with those marked free."""
+    done = finished_merge_slots(q, slots, now, alive)
+    for sl in done:
+        release(sl)
+        w135(q, f"DISPATCH released {sl}: its merge session is finished", now)
+    return [{**s, "free": True, "stale": False} if s["slot"] in done else s for s in slots] if done else slots
 
 
 def merge_prompt(window: str, ops: Path) -> str:
@@ -452,6 +493,14 @@ def real_claim(branch: str) -> tuple[bool, str]:
     return rc == 0 and bool(lines), (lines[-1] if lines else (out or "no output")[-160:])
 
 
+def real_claim_pool(branch: str, name: str = "") -> tuple[bool, str]:
+    """A pool worktree (G:/mc2-tmp/wt-pool-NN) for a farm-host lane: its builds and games run on the laptop or Mac, so it takes no PC slot."""
+    name = name or branch.split("/")[-1]
+    rc, out = run(PY + [str(MAIN_ROOT / "tools" / "make_wt.py"), "claim", "--name", name, "--branch", branch, *branch_base_args(branch)], 900, cwd=str(MAIN_ROOT))
+    lines = [x.strip() for x in (out or "").splitlines() if x.strip()]
+    return rc == 0 and bool(lines), (lines[-1] if lines else (out or "no output")[-160:])
+
+
 def real_start(argv: list[str], cwd: str, log: Path) -> int:
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as lf:
@@ -470,11 +519,11 @@ def lane_prompt(run_path: Path, branch: str, name: str) -> str:
             f"release your slot, and end with the report. A lane that exits without that line is treated as failed.")
 
 
-def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start) -> tuple[bool, str]:
+def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, claim_pool=real_claim_pool) -> tuple[bool, str]:
     b = d["brief"]
     h = b["header"]
     q.state.mkdir(parents=True, exist_ok=True)
-    ok, slot_path = claim(h["branch"])
+    ok, slot_path = (claim_pool(h["branch"], b["name"]) if farm_host(b) else claim(h["branch"]))
     if not ok:
         q.refused.write_text(f"claim failed for {b['name']}: {slot_path}\n", encoding="utf-8")
         w135(q, f"REFUSED {b['name']}: slot claim failed: {slot_path[:120]}", now)
@@ -519,7 +568,7 @@ def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_i
                 save_meta(q, trig_at=now)
                 w135(q, f"TRIGGERED merge: schtasks /Run {TASK_NAME} ({d['why']}; CLI not logged in here)", now)
                 return True, f"triggered {TASK_NAME}: merge"
-            return None
+            return None, ""   # the merge is due: hold lanes this pass (a lane would take the slot the merge needs)
     if mode == "dry":
         w135(q, f"DRY-RUN would launch a merge session ({d['why']})", now)
         return True, "dry-run: would launch a merge session"
@@ -528,7 +577,7 @@ def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_i
     return None
 
 
-def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger) -> tuple[bool | None, str]:
+def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool) -> tuple[bool | None, str]:
     """One dispatcher pass. -> (None, '') when nothing worth reporting (idle, or the same wake already announced), else (ok, text)."""
     now = now or time.time()
     mode = (mode or os.environ.get("MC2_CW_DISPATCH") or "auto").lower()
@@ -538,6 +587,8 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
     q = Q(ops)
     slots = read_slots() if slots is None else slots
     blocked = q.blocked.exists() if blocked is None else blocked
+    if mode in ("auto", "launch"):
+        slots = release_finished_merges(q, slots, now, alive, release)
     mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger, blocked)
     if mres is not None:
         return mres
@@ -574,7 +625,7 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
             return True, f"wake: {b['name']} ready, slot free"
         return None, ""
     if mode == "launch":
-        ok, txt = do_launch(q, d, now, claim, start)
+        ok, txt = do_launch(q, d, now, claim, start, claim_pool)
         return ok, txt
     return False, f"unknown mode {mode}"
 
