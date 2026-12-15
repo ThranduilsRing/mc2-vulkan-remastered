@@ -96,7 +96,7 @@ def _repo(tmp, branch="claude/lane-x", commits=1):
 def _report(tmp, wt, lint="0"):
     sha = subprocess.run(["git", "-C", str(wt), "rev-parse", "HEAD"], **mq.console_child.child_kwargs(capture_output=True, text=True)).stdout.strip()
     rows = tmp / "proofs" / wt.name / sha[:8] / "n1" / "rows.tsv"
-    rows.parent.mkdir(parents=True)
+    rows.parent.mkdir(parents=True, exist_ok=True)
     rows.write_text(f"unit\t0\nlint\t{lint}\n")
     return sha, rows
 
