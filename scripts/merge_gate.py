@@ -1085,6 +1085,7 @@ def affected_plan(steps, paths, full=False):
                 reason = "docs/tooling-only diff has no runtime inputs"
             elif name == "harnesses" and not sim:
                 reason = "diff has no C++ harness inputs"
+                env["MC2_GATE_NA"] = "1"   # not applicable: N/A for the verdict (verdict_of), never PARTIAL
         if name == "editor":
             verdict, detail = gate_hosts.editor_stage()
             reason = detail if verdict != "RUN" else (None if editor else "diff has no editor build inputs")
@@ -1725,8 +1726,9 @@ def publish_revoked(head, mark):
 def verdict_of(result, steps, failed=None):
     """(verdict, skipped): PASS only when every row ran green; a skipped required row is PARTIAL, host-only reds are INFRA."""
     failed = FAILED_STAGES if failed is None else failed
-    skipped = [n for n, _, e in steps if e.get("MC2_GATE_SKIP_REASON") and not e.get("MC2_GATE_REUSE_STAGE")]
-    skipped += [n for n, row in ROW_RESULTS.items() if row["status"].startswith("SKIP") and n not in skipped]
+    na = {n for n, _, e in steps if e.get("MC2_GATE_NA")}   # diff-not-applicable rows: N/A, not skipped
+    skipped = [n for n, _, e in steps if e.get("MC2_GATE_SKIP_REASON") and not e.get("MC2_GATE_REUSE_STAGE") and n not in na]
+    skipped += [n for n, row in ROW_RESULTS.items() if row["status"].startswith("SKIP") and n not in skipped and n not in na]
     infra_only = bool(result and failed and all(s.startswith("INFRA") for _, s in failed))
     return ("INFRA" if infra_only else "FAIL" if result else ("PARTIAL" if skipped else "PASS")), skipped
 

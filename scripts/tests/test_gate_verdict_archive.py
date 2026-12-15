@@ -43,3 +43,20 @@ def test_gate_final_line_includes_first_error():
     assert error == "error: missing GPU"
     assert merge_gate.gate_verdict_line("FAIL", [("mission-load", error)], 1) == (
         "[merge_gate] FAIL wall=1.0s | mission-load: error: missing GPU")
+
+
+def test_not_applicable_harness_row_is_na_not_partial(monkeypatch):
+    monkeypatch.setattr(merge_gate, "ROW_RESULTS", {})
+    na = ("harnesses", ["x"], {"MC2_GATE_SKIP_REASON": "diff has no C++ harness inputs", "MC2_GATE_NA": "1"})
+    ok = ("contracts", ["x"], {})
+    assert merge_gate.verdict_of(0, [ok, na], failed=[]) == ("PASS", [])
+    # a row skipped for any other reason stays PARTIAL
+    other = ("determinism-x", ["x"], {"MC2_GATE_SKIP_REASON": "host down"})
+    assert merge_gate.verdict_of(0, [ok, na, other], failed=[]) == ("PARTIAL", ["determinism-x"])
+
+
+def test_affected_plan_marks_harness_na_for_docs_diff():
+    steps = [(n, ["x"], {}) for n in ("contracts", "pytest", "harnesses")]
+    out = merge_gate.affected_plan(steps, ["docs/a.md"])
+    env = dict((n, e) for n, _, e in out)["harnesses"]
+    assert env.get("MC2_GATE_NA") == "1" and env.get("MC2_GATE_SKIP_REASON")
