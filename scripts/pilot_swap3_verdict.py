@@ -7,7 +7,7 @@ import sys
 
 EVENT = re.compile(r"\[PILOT v1\] tick=(\d+) event=(\w+)(.*)")
 LANCE = re.compile(r"at=(\w+) part=(-?\d+) cur=(-?\d+) last=(-?\d+)")
-CRASH = re.compile(r"assertion failed|assert\(|access violation|unhandled exception|fatal error|EXCEPTION_|crash dump", re.I)
+CRASH = re.compile(r"assertion failed|(?<!\w)assert\(|access violation|unhandled exception|fatal error|EXCEPTION_|crash dump", re.I)
 SWAPS = 3
 
 
