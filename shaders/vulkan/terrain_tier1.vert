@@ -41,6 +41,7 @@ layout(set = 0, binding = 10, std430) readonly buffer TerrainVisualHeightBuf {
     float heightsFine[];
 };
 
+invariant gl_Position;   // PERF-54 A1: the depth-only pre-pass and the colour pass (depth EQUAL) must produce bit-identical depth
 layout(location = 0) out vec3 v_worldPos;
 
 const float TERRAIN_DEPTH_FUDGE = 0.0;  // LOCKSTEP-MIRROR: terrain_depth_bias.hglsl (lockstep with terrain_lod_chunk.vert)

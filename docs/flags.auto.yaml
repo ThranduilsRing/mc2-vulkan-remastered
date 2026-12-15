@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 429
+gate_count: 430
 registry_entry_count: 120
-verified_count: 416
+verified_count: 417
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2552,6 +2552,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_TERRAIN_CONTROLMAP_FILE, kind: Feature, order: -1, default_on: false}
+  - name: MC2_TERRAIN_DEPTH_PREPASS
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: terrain
+    doc: "PERF-54 A1: terrain depth-only pre-pass over the main-view patches and skirts, then the colour pass at depth EQUAL with no depth write. Default off."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_INDIRECT
     kind: Bool
     default: true

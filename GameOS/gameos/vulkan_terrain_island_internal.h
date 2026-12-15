@@ -220,6 +220,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // IDENTICAL (double-sided, reverse-Z GEQUAL, opaque), matching GL's skirt draw
     // which reuses the same terrain program + GL state, just a different VAO/attribs.
     mc2vk::OwnedPipeline        skirtPipe;
+    mc2vk::OwnedPipeline        depthPipe, skirtDepthPipe;   // PERF-54 A1: the depth-only twins of pipe / skirtPipe (empty with the gate off)
     mc2vk::OwnedShaderModule    skirtVert;
 
     // VK-owned snapshot of the GL height SSBO (binding 23 -> here binding 1).
@@ -459,6 +460,8 @@ struct TerrainPipelineRecipe {
     bool planar = false, skirt = false;
     uint64_t frame = UINT64_MAX;
     bool cache = false;
+    // PERF-54 A1 (gate MC2_TERRAIN_DEPTH_PREPASS): depthOnly = vertex stage only, colour masked, depth written; depthEqual = the colour pipeline at depth EQUAL, no write.
+    bool depthOnly = false, depthEqual = false;
 };
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
     const mc2::terrain::TerrainSpecKey* key = nullptr);
