@@ -107,12 +107,14 @@ def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem
 
 
 def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_missions: Path,
-                    stand_ins: dict | None = None) -> dict:
-    """Write mc1_<nnnn>.{fit,pak,abl}, mc1_*.abi and warriors/mc1_*.abl under out_missions."""
+                    stand_ins: dict | None = None, stem: str | None = None) -> dict:
+    """Write mc1_<nnnn>.{fit,pak,abl}, mc1_*.abi and warriors/mc1_*.abl under out_missions.
+
+    ``stem`` overrides the output stem (the Desperate Measures campaign uses mc1dm_<nn>)."""
     stand_ins = stand_ins or json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
     mfst = Mc1Fst.open(mc1_root / "MISSION.FST")
     tfst = Mc1Fst.open(mc1_root / "TERRAIN.FST")
-    stem = naming.mission_stem(scenario)
+    stem = stem or naming.mission_stem(scenario)
     mission = read_mission(parse_fit(_read_text(mfst, f"data/missions/{scenario.lower()}.fit")))
     terrain = mission.map_file.lower()
     dat = read_dat(tfst.read(f"data/terrain/{terrain}.dat"))
