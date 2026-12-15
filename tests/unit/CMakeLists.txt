@@ -1105,6 +1105,17 @@ if(TARGET glm::glm)
         CONTENT "${height_valid}")
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_height_runtime.inc"
         CONTENT "${height_runtime}")
+    mc2_height_slice(angle_query_a mclib/mapdata.cpp
+        "float MapData::terrainAngle (" "float MapData::terrainLight (")
+    mc2_height_slice(angle_query_b mclib/mapdata.cpp
+        "glm::vec3 MapData::terrainNormal (" "//--- CPU-side terrain displacement helpers")
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_angle_queries.inc"
+        CONTENT "${angle_query_a}
+${angle_query_b}")
+    target_sources(mc2_tests PRIVATE test_terrain_angle_cache.cpp)
+    set_source_files_properties(test_terrain_angle_cache.cpp PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
+        COMPILE_OPTIONS "$<$<BOOL:${MSVC}>:/fp:precise>")
     target_sources(mc2_tests PRIVATE test_terrain_height_compat.cpp)
     set_source_files_properties(test_terrain_height_compat.cpp PROPERTIES
         INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
