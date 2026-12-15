@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <vector>
 #include <stuff/stuff.hpp>
+#include "dstd.h"
 #include "mathfunc.h"
 #include "doctest.h"
 
