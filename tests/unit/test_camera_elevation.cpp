@@ -157,7 +157,7 @@ TEST_CASE("CameraElevation/view file NOCLAMP token lifts the altitude ceiling on
     CHECK(open.valid);
     CHECK_FALSE(open.clamp);
     CHECK_FALSE(mc2cam::parseSavedView("X=0 Y=5").valid);
-    CHECK_FALSE(mc2cam::parseSavedView(nullptr).valid);
+    CHECK_FALSE(mc2cam::parseSavedView("").valid);
     CHECK(mc2cam::altitudeCeiling(true, 6200.0f, 10.0f, 27000.0f) == 6200.0f);
     CHECK(mc2cam::altitudeCeiling(false, 6200.0f, 10.0f, 27000.0f) == 27000.0f);
     float velocity = 0;

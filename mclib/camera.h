@@ -313,7 +313,6 @@ class Camera
 		float					cameraAltitudeDesired;	//What would I like the camera to be at!  Maybe smaller due to low angle!
 		float                   altitudeVelocity = 0.0f, altitudeLast = 0.0f;
 		bool                    altitudeNoClamp = false;   // capture-only: MC2_HZB_VIEW_FILE NOCLAMP=1 lifts the per-angle altitude ceiling
-		bool                    altitudeNoClamp = false;   // capture-only: MC2_HZB_VIEW_FILE NOCLAMP=1 lifts the per-angle altitude ceiling
 		float                   pitchGoal = 0.0f, pitchVelocity = 0.0f, pitchLast = 0.0f;
 		bool                    pitchActive = false;
 		bool                    scriptedFocusMoved = false;	// a scripted setPosition moved the focus in the current command batch
