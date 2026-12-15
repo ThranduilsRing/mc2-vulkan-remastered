@@ -51,3 +51,7 @@ def test_lancemate_drift():
 
 def test_crash_token():
     assert any("crash" in f for f in v.verdict(_log(extra=["Assertion failed: x"])))
+
+
+def test_crashed_asset_name_is_not_a_crash():
+    assert v.verdict(_log(extra=["[CONTENT_COOK] source=data/tgl/lifeboatcrashed.tgl cache=miss"])) == []
