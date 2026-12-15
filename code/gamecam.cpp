@@ -1263,15 +1263,19 @@ long GameCamera::update (void)
 	// When set, read the file once and pin the camera to those exact coords.
 	static const std::string s_hzbViewFileText = mc2::gate::str<"MC2_HZB_VIEW_FILE">();   // "" when unset or empty
 	static const char* s_hzbViewFile = s_hzbViewFileText.c_str();
-	struct HzbSavedView { float x, y, z, rot, angle, alt; bool valid; };
+	struct HzbSavedView { float x, y, z, rot, angle, alt; bool valid; bool clamp; };
 	static HzbSavedView s_hzbSavedView = [&]() -> HzbSavedView {
-		HzbSavedView v{}; v.valid = false;
+		HzbSavedView v{}; v.valid = false; v.clamp = true;
 		if (!s_hzbViewFile || !s_hzbViewFile[0]) return v;
 		FILE* f = fopen(s_hzbViewFile, "r");
 		if (!f) { mc2::fmt::print_err("[HZB_VIEW_FILE] cannot open '{}'\n", s_hzbViewFile); fflush(stderr); return v; }
-		int n = fscanf(f, "X=%f Y=%f Z=%f ROT=%f ANGLE=%f ALT=%f",
-		               &v.x, &v.y, &v.z, &v.rot, &v.angle, &v.alt);
+		char text[512] = {};
+		const size_t got = fread(text, 1, sizeof(text) - 1, f);
+		text[got] = 0;
 		fclose(f);
+		const mc2cam::SavedView pv = mc2cam::parseSavedView(text);
+		const int n = pv.valid ? 6 : 0;
+		v.x = pv.x; v.y = pv.y; v.z = pv.z; v.rot = pv.rot; v.angle = pv.angle; v.alt = pv.alt; v.clamp = pv.clamp;
 		if (n == 6) {
 			v.valid = true;
 			mc2::fmt::print_err("[HZB_VIEW_FILE] loaded X={:.4f} Y={:.4f} Z={:.4f} ROT={:.4f} ANGLE={:.4f} ALT={:.4f}\n",
@@ -1319,6 +1323,8 @@ long GameCamera::update (void)
 		cameraAltitudeDesired = s_hzbSavedView.alt;
 		anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
 		testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
+		altitudeNoClamp = !s_hzbSavedView.clamp;   // NOCLAMP=1 in the view file: Camera::update's altitude ease keeps the replayed altitude
+		if (altitudeNoClamp) testMax = std::max(testMax, cameraAltitude);   // near/far planes stay inside their range
 		hzbPinCamera();
 	}
 	else if (s_hzbForceHorizon)
