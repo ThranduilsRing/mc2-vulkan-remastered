@@ -1139,7 +1139,7 @@ static void updateWaterOcc(State& s, float floorZ) {
         if (!(instance.mask & (kMaskSunProp | kMaskCutout))) continue;
         SunCasterBox box{{-inf, -inf, -inf}, {inf, inf, inf}};
         if (const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference); it != s.sunCasterBounds.end()) {
-            const auto& local = it->second;
+            const auto& [address, local] = *it;
             for (int axis = 0; axis < 3; ++axis) {
                 const auto& row = instance.transform.matrix[axis];
                 float lo = row[3], hi = row[3];
