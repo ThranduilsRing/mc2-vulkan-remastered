@@ -216,6 +216,7 @@ def single_sheet(panels, out, thumb_w=960):
 
 def capture(exe, mission, mech_index, out_dir, runner=None):
     """Run both zoom sweeps, validate, publish sheet + receipt. Returns (exit code, receipt)."""
+    import console_child
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     runner = runner or str(Path(__file__).with_name("run_visual_capture.py"))
@@ -228,7 +229,7 @@ def capture(exe, mission, mech_index, out_dir, runner=None):
             shutil.rmtree(sub)   # this tool's own previous sweep dir: panels must be fresh
         rc = subprocess.run([sys.executable, runner, "--exe", str(exe), "--mission", mission, "--bookmarks", str(bm),
                              "--out-dir", str(sub), "--focus", f"mech:{mech_index}", "--focus-zoom", str(zoom),
-                             "--no-kill"]).returncode
+                             "--no-kill"], **console_child.child_kwargs()).returncode
         if rc:
             problems.append(f"sweep zoom {zoom}: run_visual_capture exit {rc}")
         p, m = validate_panels(collect_focus(sub), mech_index, zoom)
