@@ -9011,6 +9011,20 @@
    "keys": [
     "tick",
     "event",
+    "at",
+    "part",
+    "cur",
+    "last"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
     "collider",
     "class",
     "pos",
@@ -9207,13 +9221,8 @@
    "keys": [
     "tick",
     "event",
-    "part",
-    "jets",
-    "canRun",
-    "maxMps",
-    "walkMps",
-    "runMps",
-    "wupm"
+    "pos",
+    "speed"
    ],
    "count": 1
   },
@@ -9224,8 +9233,13 @@
    "keys": [
     "tick",
     "event",
-    "pos",
-    "speed"
+    "possesspart",
+    "jets",
+    "canRun",
+    "maxMps",
+    "walkMps",
+    "runMps",
+    "wupm"
    ],
    "count": 1
   },
@@ -15356,6 +15370,21 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "VK_RT_SCENE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "casters",
+    "cells",
+    "set",
+    "words",
+    "sun",
+    "floor",
+    "ms"
+   ],
    "count": 1
   },
   {
