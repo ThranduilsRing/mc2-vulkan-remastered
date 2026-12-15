@@ -200,3 +200,47 @@ TEST_CASE("battle_value/v2 ecm and sensors raise defense and offense, sensors ca
     CHECK(mc2bv::compute(l, {}, sensor, p) > plain);
     CHECK(mc2bv::compute(l, {}, capped, p) == mc2bv::compute(l, {}, sensor, p));
 }
+
+namespace {
+// Canon profile v3 through the same readProfile path as a mod's battle_value.fit (the shipped sample file).
+mc2bv::Profile canonProfile() {
+    std::ifstream file(MC2_REPO_ROOT + "/data/defs/rules/battle_value.canon.sample.fit");
+    const auto p = mc2bv::readProfile(file);
+    REQUIRE(p.has_value());
+    REQUIRE(p->version == 3);
+    return *p;
+}
+}
+
+// Synthetic loads, tabletop terms (Sarna "Battle Value 2" rules): defense = (armor*2.5 + structure*1.5 + equipment) * (1 + TMM/10),
+// offense = weapon BV (heat-ordered, half past the heat efficiency) * speed factor round2((1 + (MP - 5)/10)^1.2), total round half up.
+// Weapon BV and heat from the Sarna equipment tables: Medium Laser 46/3, Large Laser 123/8, AC/10 123/3, PPC 176/10.
+// Expected values hand-computed from those rules (no MW5/BT data extracted).
+TEST_CASE("battle_value/v3 canon reproduces three tabletop vectors exactly") {
+    const auto p = canonProfile();
+    const auto load = [](std::initializer_list<mc2bv::Weapon> w, double equipment = 0) {
+        mc2bv::Components c; c.weapons = w; c.defensiveEquipment = equipment; return c;
+    };
+    // A: 100 armor, 50 structure, run 5 (TMM 2 -> 1.2, speed factor 1.00), two Medium Lasers within 14 heat:
+    //    defense 325*1.2 = 390, offense 92*1.00 = 92 -> 482.
+    CHECK(mc2bv::compute({100, 50}, {5, 0, 14}, load({{46, 3}, {46, 3}}), p) == 482);
+    // B: 200/100, run 4 (TMM 1 -> 1.1, SF round2(0.9^1.2 = 0.8812) = 0.88), PPC, AC/10, LL, ML at 14 heat:
+    //    sorted 176(10) 123(3) 123(8) 46(3): cumulative 10, 13 full; 21, 24 half -> 176+123+61.5+23 = 383.5;
+    //    defense 650*1.1 = 715, offense 383.5*0.88 = 337.48 -> 1052.48 -> 1052.
+    CHECK(mc2bv::compute({200, 100}, {4, 0, 14}, load({{46, 3}, {123, 8}, {176, 10}, {123, 3}}), p) == 1052);
+    // C: 150/75 + 10 equipment, run 6 jump 5 (TMM max(2, 2+1) = 3 -> 1.3; MP 6+3 = 9, SF round2(1.4^1.2 = 1.4974) = 1.50),
+    //    2 Large Lasers + Medium Laser at 12 heat: 123 + 61.5 + 23 = 207.5; defense 497.5*1.3 = 646.75, offense 311.25 -> 958.
+    CHECK(mc2bv::compute({150, 75}, {6, 5, 12}, load({{123, 8}, {46, 3}, {123, 8}}, 10), p) == 958);
+    // Repeat run and weapon order are identical.
+    const auto a = load({{176, 10}, {123, 8}, {123, 3}, {46, 3}});
+    auto b = a; std::reverse(b.weapons.begin(), b.weapons.end());
+    CHECK(mc2bv::compute({200, 100}, {4, 0, 14}, a, p) == mc2bv::compute({200, 100}, {4, 0, 14}, b, p));
+    CHECK(mc2bv::compute({200, 100}, {4, 0, 14}, a, p) == 1052);
+}
+
+// Without a canon file the shipped v2 profile is selected and its results are unchanged (pinned totals above, plus this fixture).
+TEST_CASE("battle_value/legacy profile results are untouched by the canon mode") {
+    const auto p = profile();
+    CHECK(p.version == 2);
+    CHECK(mc2bv::compute({100, 50}, {19, 0, 10}, {{{1000, 10, std::nullopt}}}, p) == 1482);
+}
