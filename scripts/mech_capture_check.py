@@ -4,6 +4,9 @@
   gen      --mission M --count N --out bookmarks.json [--pos x,y --empty-ground]
            N walk bookmarks (bookmark k frames the kth live mech); poses are placeholders, the engine
            moves each onto its mech. --empty-ground appends one extra bookmark at a fixed bare spot.
+  capture  --exe EXE [--mission mc2_01] [--mech-index 0] --out-dir DIR
+           one sheet + receipt for ONE mech: azimuth 45/135, zoom 200/500, pitch 15 (4 panels) through
+           run_visual_capture.py; exit 1 on any missing/corrupt/mixed-identity panel.
   check    <capture_dir> [--empty-ref PNG] [--sheet OUT.png] [--out captures.json]
            reads every sidecar *.json with a focus_walk object plus its PNG, runs the pixel check,
            writes the manifest list consumed by campaign_roster.py --captures.
@@ -14,6 +17,8 @@ focused mech sits. A mech is a dense, high-detail object; bare ground is smooth.
 Hidden-mech proof: the same check on the empty-ground capture must FAIL (nothing drawn there).
 """
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -107,8 +112,139 @@ def contact_sheet(rows, out, cols=4, thumb=240):
     return True
 
 
+AZIMUTHS = (45, 135)
+ZOOMS = (200, 500)
+PITCH = 15.0
+FRAME_SIZE = (3840, 2160)
+TOL_ANGLE = 0.1
+TOL_ALT = 1.0
+
+
+def panel_name(az):
+    return f"az{az}"
+
+
+def single_bookmarks(mission):
+    """One bookmark per azimuth; the engine moves each onto the focused mech and --focus-zoom sets the altitude."""
+    return {"schema_v": 1, "mission": mission, "bookmarks": [
+        {"name": panel_name(a), "pos": [0.0, 0.0, 0.0], "rot": float(a), "proj": PITCH, "alt": 1200.0,
+         "covers": ["mech_single"]} for a in AZIMUTHS]}
+
+
+def collect_focus(capture_dir):
+    """Single-mech `focus` sidecars (focus_walk not needed) -> {stem: (doc, png path)}; unreadable json is skipped."""
+    out = {}
+    for js in sorted(Path(capture_dir).rglob("*.json")):
+        try:
+            doc = json.loads(js.read_text(encoding="utf-8", errors="replace"))
+        except ValueError:
+            continue
+        if isinstance(doc, dict) and isinstance(doc.get("focus"), dict):
+            out[js.stem] = (doc, js.with_suffix(".png"))
+    return out
+
+
+def validate_panels(found, mech_index, zoom):
+    """found: collect_focus() of one zoom sweep. Returns (panels, problems); any problem fails capture mode."""
+    from PIL import Image
+    panels, problems = [], []
+    for az in AZIMUTHS:
+        label = f"{panel_name(az)}_z{zoom}"
+        row = {"panel": label, "az": az, "zoom": zoom, "ok": False}
+        panels.append(row)
+        hit = next((k for k in found if k.endswith(panel_name(az))), None)
+        if hit is None:
+            problems.append(f"{label}: sidecar missing")
+            continue
+        doc, png = found[hit]
+        row["png"] = str(png)
+        try:
+            with Image.open(png) as im:
+                im.load()
+                size = im.size
+        except FileNotFoundError:
+            problems.append(f"{label}: png missing")
+            continue
+        except Exception as e:  # corrupt or truncated image
+            problems.append(f"{label}: png corrupt ({type(e).__name__})")
+            continue
+        f, b = doc["focus"], doc.get("build") or {}
+        row["size"] = list(size)
+        row["identity"] = [b.get("sha"), b.get("dirty"), doc.get("mission"), f.get("target")]
+        bad = []
+        if size != FRAME_SIZE:
+            bad.append(f"size {size}")
+        if not f.get("found"):
+            bad.append("focus not found")
+        if f.get("target") != f"mech:{mech_index}":
+            bad.append(f"target {f.get('target')}")
+        if doc.get("backend") != "vulkan":
+            bad.append(f"backend {doc.get('backend')}")
+        if doc.get("deterministic") is not True:
+            bad.append("clock not deterministic")
+        if abs(doc.get("cap_rot", -999) - az) > TOL_ANGLE or abs(doc.get("cap_proj", -999) - PITCH) > TOL_ANGLE:
+            bad.append(f"pose rot {doc.get('cap_rot')} proj {doc.get('cap_proj')}")
+        if abs(doc.get("cap_alt", -999) - zoom) > TOL_ALT:
+            bad.append(f"alt {doc.get('cap_alt')}")
+        if bad:
+            problems.append(f"{label}: " + "; ".join(bad))
+        else:
+            row["ok"] = True
+    return panels, problems
+
+
+def mixed_identity(panels):
+    return len({tuple(p["identity"]) for p in panels if p.get("identity")}) > 1
+
+
+def single_sheet(panels, out, thumb_w=960):
+    """2x2 full-frame sheet: rows = zoom, columns = azimuth. Aspect is kept; missing panels stay blank."""
+    from PIL import Image, ImageDraw
+    th = thumb_w * FRAME_SIZE[1] // FRAME_SIZE[0]
+    sheet = Image.new("RGB", (len(AZIMUTHS) * thumb_w, len(ZOOMS) * (th + 16)), (20, 20, 20))
+    dr = ImageDraw.Draw(sheet)
+    for p in panels:
+        x, y = AZIMUTHS.index(p["az"]) * thumb_w, ZOOMS.index(p["zoom"]) * (th + 16)
+        dr.text((x + 2, y + 2), f"{'OK ' if p['ok'] else 'FAIL '}{p['panel']} az{p['az']} zoom{p['zoom']} pitch{PITCH:g}",
+                fill=(0, 255, 0) if p["ok"] else (255, 60, 60))
+        try:
+            sheet.paste(Image.open(p["png"]).convert("RGB").resize((thumb_w, th), Image.LANCZOS), (x, y + 16))
+        except Exception:
+            pass   # missing/corrupt panel stays blank and is already a problem row
+    sheet.save(out)
+
+
+def capture(exe, mission, mech_index, out_dir, runner=None):
+    """Run both zoom sweeps, validate, publish sheet + receipt. Returns (exit code, receipt)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    runner = runner or str(Path(__file__).with_name("run_visual_capture.py"))
+    bm = out_dir / "bookmarks_single.json"
+    bm.write_text(json.dumps(single_bookmarks(mission), indent=2))
+    panels, problems = [], []
+    for zoom in ZOOMS:
+        sub = out_dir / f"z{zoom}"
+        if sub.exists():
+            shutil.rmtree(sub)   # this tool's own previous sweep dir: panels must be fresh
+        rc = subprocess.run([sys.executable, runner, "--exe", str(exe), "--mission", mission, "--bookmarks", str(bm),
+                             "--out-dir", str(sub), "--focus", f"mech:{mech_index}", "--focus-zoom", str(zoom),
+                             "--no-kill"]).returncode
+        if rc:
+            problems.append(f"sweep zoom {zoom}: run_visual_capture exit {rc}")
+        p, m = validate_panels(collect_focus(sub), mech_index, zoom)
+        panels += p
+        problems += m
+    if mixed_identity(panels):
+        problems.append("mixed identities (exe build, mission or target differ between panels)")
+    single_sheet(panels, out_dir / "sheet.png")
+    receipt = {"mission": mission, "mech_index": mech_index, "exe": str(exe), "pitch": PITCH,
+               "panels": panels, "problems": problems, "ok": not problems}
+    (out_dir / "receipt.json").write_text(json.dumps(receipt, indent=2))
+    return (0 if receipt["ok"] else 1), receipt
+
+
 def main(argv):
-    if not argv or argv[0] not in ("gen", "check"):
+    if not argv or argv[0] not in ("gen", "check", "capture"):
         print(__doc__)
         return 2
     a = argv[1:]
@@ -121,6 +257,16 @@ def main(argv):
             return v
         return default
 
+    if argv[0] == "capture":
+        exe, out = opt("--exe"), opt("--out-dir")
+        if not exe or not out:
+            print(__doc__)
+            return 2
+        rc, rec = capture(exe, opt("--mission", "mc2_01"), int(opt("--mech-index", "0")), out)
+        for pr in rec["problems"]:
+            print("PROBLEM:", pr)
+        print(f"{sum(p['ok'] for p in rec['panels'])}/{len(rec['panels'])} panels ok; sheet {Path(out) / 'sheet.png'}")
+        return rc
     if argv[0] == "gen":
         mission, count, out = opt("--mission"), int(opt("--count", "0")), opt("--out")
         pos = tuple(float(v) for v in opt("--pos", "0,0").split(","))
