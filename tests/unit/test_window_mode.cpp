@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "window_mode.h"
+#include "Platform/WindowCounters.hpp"
 
 // Trigger paths: window_mode.h, gameos_graphics_capi.cpp, gos_render.cpp.
 TEST_CASE("window_mode: briefing canvas and focus cycle retain fullscreen") {
@@ -27,4 +28,25 @@ TEST_CASE("window_mode: only an unattended run defers full screen") {
     }
     CHECK(should_defer_fullscreen(true, false, true));
     CHECK_FALSE(should_defer_fullscreen(true, true, true));
+}
+
+TEST_CASE("window_mode: a fullscreen request never re-asks for the current state") {
+    using graphics::needs_fullscreen_change;
+    CHECK_FALSE(needs_fullscreen_change(true, true));
+    CHECK_FALSE(needs_fullscreen_change(false, false));
+    CHECK(needs_fullscreen_change(false, true));
+    CHECK(needs_fullscreen_change(true, false));
+}
+
+TEST_CASE("window_mode: request counters increment per kind") {
+    using mc2::platform::WindowRequest;
+    mc2::platform::WindowRequestCounts c;
+    mc2::platform::CountRequest(c, WindowRequest::Fullscreen);
+    mc2::platform::CountRequest(c, WindowRequest::Grab);
+    mc2::platform::CountRequest(c, WindowRequest::Grab);
+    mc2::platform::CountRequest(c, WindowRequest::Position);
+    CHECK(c.fullscreen == 1u);
+    CHECK(c.size == 0u);
+    CHECK(c.position == 1u);
+    CHECK(c.grab == 2u);
 }
