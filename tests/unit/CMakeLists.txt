@@ -1092,6 +1092,16 @@ mc2_height_slice(terrain_light_stage GameOS/gameos/vulkan_terrain_island_run.cpp
     "bool stage_light_pool(" "// Fill one TerrainFrameUBO")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_light_stage.inc" CONTENT "${terrain_light_stage}")
 target_sources(mc2_tests PRIVATE test_light_list_recovery.cpp)
+mc2_height_slice(froxel_shaft_cone GameOS/gameos/vulkan_post_fog_native.cpp
+    "struct ShaftCone {" "struct FroxelParams {")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/froxel_shaft_cone.inc" CONTENT "${froxel_shaft_cone}")
+mc2_height_slice(froxel_tile_mask GameOS/gameos/vulkan_post_fog_native.cpp
+    "constexpr int kShaftTilePx" "// The coned pool lights whose reach meets the view")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/froxel_tile_mask.inc" CONTENT "${froxel_tile_mask}")
+target_sources(mc2_tests PRIVATE test_froxel_tile_mask.cpp)
+set_source_files_properties(test_froxel_tile_mask.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
+    COMPILE_DEFINITIONS "MC2_FROXEL_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_light_list_recovery.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 if(TARGET glm::glm)
     mc2_height_slice(height_index mclib/mapdata.cpp
