@@ -362,9 +362,9 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 					else if (!warned)
 					{
 						warned = true;
-						fprintf(stderr, "[MODCLIP] mech '%s': %s '%s' %s; keeping the stock clip\n", fileName,
-							isWalk ? "WalkClip" : "IdleClip", modClip->c_str(),
-							why.empty() ? "not found (need data/tgl/<name>.agl or .ase)" : why.c_str());
+						mc2::content::error(mc2::content::Kind::Shape, fileName, std::format(
+							"[MODCLIP] {} '{}' {}; keeping the stock clip", isWalk ? "WalkClip" : "IdleClip", *modClip,
+							why.empty() ? "not found (need data/tgl/<name>.agl or .ase)" : why));
 					}
 				}
 			}
