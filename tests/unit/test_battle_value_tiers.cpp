@@ -3,6 +3,7 @@
 #include "battle_value_tiers.h"
 #include "difficulty_estimate.h"
 
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -113,6 +114,28 @@ TEST_CASE("battle_value_tiers/loader rejects malformed tables") {
     unsorted = replaced(unsorted, "f MinRatio = 1.2", "f MinRatio = 1.8");
     unsorted = replaced(unsorted, "f MinRatio = 9.9", "f MinRatio = 1.2");
     CHECK_FALSE(accepts(unsorted));
+}
+
+TEST_CASE("battle_value_tiers/loader rejects duplicate mission ids and unknown tiers") {
+    const std::string text = stockText();
+    CHECK_FALSE(accepts(replaced(text, "st Id = \"mc2_02\"", "st Id = \"mc2_01\"")));
+    CHECK_FALSE(accepts(replaced(text, "st Tier = \"Green\"", "st Tier = \"Purple\"")));
+}
+
+// A comma-decimal locale must not change how the table's '.' numbers parse.
+TEST_CASE("battle_value_tiers/loader ignores the C locale decimal separator") {
+    const std::string saved = std::setlocale(LC_NUMERIC, nullptr);
+    const char* candidates[] = {"de_DE.UTF-8", "de_DE", "German_Germany.1252", "fr_FR.UTF-8", "fr_FR"};
+    bool commaLocale = false;
+    for (const char* name : candidates)
+        if (std::setlocale(LC_NUMERIC, name) && std::localeconv()->decimal_point[0] == ',') {
+            commaLocale = true;
+            break;
+        }
+    const bool ok = accepts(stockText());
+    std::setlocale(LC_NUMERIC, saved.c_str());
+    if (!commaLocale) MESSAGE("no comma-decimal locale installed; locale case not exercised");
+    CHECK(ok);
 }
 
 // The shipped table must not drift from the live estimator it mirrors: same mission rows,
