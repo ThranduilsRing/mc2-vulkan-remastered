@@ -191,3 +191,41 @@ def test_seed_snapshot_is_off_unless_opted_in(tmp_path, monkeypatch):
     monkeypatch.setenv(gr.SEED_SNAPSHOT_ENV, "1")
     gr.save_deployed(tmp_path / "inst", Path(__file__).resolve().parents[2], "h1", cache_root=tmp_path / "cache")
     assert calls and calls[-1] == ("seed",)                    # opted in: the snapshot path runs (here: seed already current)
+
+
+def _save_world(tmp_path, monkeypatch, current):
+    monkeypatch.setenv(gr.SEED_SNAPSHOT_ENV, "1")
+    monkeypatch.setattr(gr, "install_current", lambda *a, **k: current)
+    monkeypatch.setattr(gr, "payload_key", lambda *a, **k: {"k": 1})
+    monkeypatch.setattr(gr, "deployed_seed", lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: calls.append(a))
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    return root, calls
+
+
+@pytest.mark.parametrize("current", [True, False])
+@pytest.mark.parametrize("layout", ["same", "seed_inside_install", "install_inside_seed"])
+def test_save_deployed_never_removes_the_install(tmp_path, monkeypatch, current, layout):
+    root, calls = _save_world(tmp_path, monkeypatch, current)
+    cache = tmp_path / "cache"
+    seed = cache / "deployed"
+    install = {"same": seed, "seed_inside_install": tmp_path / "inst", "install_inside_seed": seed / "inst"}[layout]
+    if layout == "seed_inside_install":
+        cache = install / "cache"
+        seed = cache / "deployed"
+    install.mkdir(parents=True, exist_ok=True)
+    (install / "mc2.exe").write_bytes(b"exe")
+    seed.mkdir(parents=True, exist_ok=True)
+    (seed / "keep.bin").write_bytes(b"x")
+    gr.save_deployed(install, root, "h1", cache_root=cache)
+    assert (install / "mc2.exe").read_bytes() == b"exe" and (seed / "keep.bin").exists() and not calls
+
+
+def test_save_deployed_disjoint_install_snapshots(tmp_path, monkeypatch):
+    root, calls = _save_world(tmp_path, monkeypatch, True)
+    install = tmp_path / "inst"
+    install.mkdir()
+    gr.save_deployed(install, root, "h1", cache_root=tmp_path / "cache")
+    assert len(calls) == 1  # the faked snapshot makes no seed dir; the key write then fails and is only logged
