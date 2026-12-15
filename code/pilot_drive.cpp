@@ -167,7 +167,7 @@ BattleMech* pickLanceMech() {
 }
 
 // Proof line: the tac-order codes of every own mech but the piloted one, so a swap script can check the lance orders survive.
-void logLanceOrders(const char* at, const BattleMech* skip) {
+void logLanceOrders(std::string_view at, const BattleMech* skip) {
 	MechCand c[128]; BattleMech* mechs[128];
 	const int n = gatherCands(c, 128, mechs);
 	for (int i = 0; i < n; ++i) {
