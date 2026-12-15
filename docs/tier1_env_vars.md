@@ -15,7 +15,7 @@ Features ship ON. An `MC2_*` gate is only a temporary kill-switch for a risky ch
 3. Run `py -3 tools/gate_gen.py --sync-verified` (marks rows verified iff a `gate::get<>` reader exists, rebuilds `gate_dump` and rewrites `Gates/gate_table.json` and the derived files), then `py -3 tools/gate_gen.py --check`. `--write` alone only re-derives from the committed JSON, so a new row would never reach `gate_index.gen.h`.
 4. Mark the gate `passthrough` in its `Gates/gate_table.cpp` row; `scripts/run_smoke.py` generates its passthrough list from those rows (the parent environment is inherited anyway, see below).
 5. Document it here in `docs/tier1_env_vars.md`: default value, polarity, one-line effect.
-6. Prove it with the one cheapest check that shows the change, and a single smoke-lite run if only runtime pixels can show it: `py -3 scripts/run_smoke.py --lite ...` (agent runs are off-screen). Merge readiness is `py -3 scripts/lane_finish_check.py` (`CONTRIBUTING.md`, "Before you merge").
+6. Prove it with the one cheapest check that shows the change, and a single smoke-lite run if only runtime pixels can show it: `py -3 scripts/run_smoke.py --lite ...` (agent runs are off-screen). Merge readiness is SLIM PROOF (lane-rules §7) and `lane_merge.py --lint HEAD`.
 
 ## Player-path harness input (PLAYER-PATH-1)
 

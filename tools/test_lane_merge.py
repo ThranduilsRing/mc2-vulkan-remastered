@@ -1175,28 +1175,16 @@ def test_rebuild_if_head_moved_fails_loudly(env):
     assert not ok and "still differs" in msg
 
 
-def test_batch_refuses_without_finish_receipt(env, tmp_path, monkeypatch, capsys):
+def test_batch_does_not_require_finish_receipt(env, tmp_path, monkeypatch, capsys):
     repo, tools = env
     import lane_finish_check as finish
     _branch(repo, "lane_a", "a.txt", "from a\n", "lane a")
-    head = git(repo, "rev-parse", "HEAD")
     lm = _load_module()
     monkeypatch.setattr(lm, "PRECHECK_RECEIPTS", str(tmp_path / "receipts"))
-    sha = git(repo, "rev-parse", "lane_a")
-    path = finish.receipt_path(sha)
-    doc = json.loads(path.read_text())
-    path.unlink()
-    assert lm.main(["--batch", "lane_a", "--root", str(repo), "--tools-dir", str(tools)]) == 5
-    out = capsys.readouterr()
-    assert "lane_finish_check" in out.err and git(repo, "rev-parse", "HEAD") == head
-    finish.write_json(path, doc)
-    assert lm.missing_receipts(str(repo), ["lane_a"]) == []
-    finish.write_json(path, {**doc, 'verdict': 'FAIL'})
-    assert lm.missing_receipts(str(repo), ["lane_a"]) == [sha]       # only a PASS receipt counts
-    path.write_text("{")
-    assert lm.missing_receipts(str(repo), ["lane_a"]) == [sha]       # corrupt receipt counts as missing
-
-
+    finish.receipt_path(git(repo, "rev-parse", "lane_a")).unlink()
+    rc = lm.main(["--batch", "lane_a", "--dry-run", "--root", str(repo), "--tools-dir", str(tools)])
+    assert rc != 5
+    assert "lane_finish_check" not in capsys.readouterr().err
 
 
 def test_ensure_precheck_tree_recreates_tree_that_lost_its_git(env, monkeypatch, tmp_path):
