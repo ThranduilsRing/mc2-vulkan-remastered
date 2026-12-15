@@ -18,6 +18,7 @@ import csv
 import json
 import os
 import re
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -314,7 +315,10 @@ def ember_runner_pids(self_pid=None):
         import subprocess  # noqa: PLC0415
         ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'ember_runner\\.py' -and $_.Name -match '^py' } "
               "| ForEach-Object { $_.ProcessId }")
-        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=30)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+        import console_child  # noqa: PLC0415  (windowless console children)
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], text=True, timeout=30,
+                           **console_child.child_kwargs(redirected=True, capture_output=True))
         out = [int(x) for x in r.stdout.split() if x.isdigit()]
     return [p for p in out if p != (self_pid or os.getpid())]
 
