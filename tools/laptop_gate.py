@@ -391,6 +391,8 @@ PORT_GPU = "1050"
 PORT_CONTROL = "mc2_01"
 PORT_BOOKMARK = "mc2_01_saved_205644"
 PORT_INSTALL = G + "/port-install"
+PC_PORT_MISSIONS = Path("G:/mc2-installs/claude-mc1-port/data/missions")   # converted MC1 data on the PC (tools/mc1_convert output)
+PORT_STAGE_TAR = G + "/tmp/port-missions.tar"
 VALIDATION_RX = re.compile(r"\[VK_VALIDATION v1\] severity=error|Validation Error: \[")   # info (canary) and warning lines are not errors
 
 
@@ -403,6 +405,36 @@ def png_nonblank(path, min_std=2.0):
     with Image.open(p) as im:
         sd = max(ImageStat.Stat(im.convert("RGB")).stddev)
     return (sd >= min_std), f"stddev {sd:.1f} (min {min_std})"
+
+
+def port_stage_files(src, specs):
+    """Names under src to stage for the converted MC1 missions: every <stem>.* file plus the shared mc1_*.abi scripts.
+    specs: stems and/or 'all' (every mc1_* stem that has a .fit). A stem with no .fit raises SystemExit."""
+    src = Path(src)
+    have = {p.stem for p in src.glob("mc1_*.fit")}
+    stems = sorted(have) if "all" in specs else list(dict.fromkeys(specs))
+    for st in stems:
+        if st not in have:
+            sys.exit(f"port-smoke: no converted mission {st}.fit in {src}")
+    names = {p.name for p in src.glob("mc1_*.abi")}
+    for st in stems:
+        names |= {p.name for p in src.glob(st + ".*")}
+    return stems, sorted(names)
+
+
+def port_stage_extract(tar_path, dest):
+    """Extract the staged mission tar into dest (flat names only); returns the file count. Replaces, never rewrites in place."""
+    n = 0
+    with tarfile.open(tar_path) as t:
+        for m in t.getmembers():
+            if not m.isfile() or "/" in m.name or "\\" in m.name or m.name.startswith("."):
+                continue
+            target = Path(dest, m.name)
+            target.unlink(missing_ok=True)
+            with t.extractfile(m) as f, open(target, "wb") as o:
+                shutil.copyfileobj(f, o)
+            n += 1
+    return n
 
 
 def port_smoke_verdict(rows):
@@ -479,6 +511,13 @@ def _r_port_smoke(window, tokens):
     rc, _ = run([sys.executable, "scripts/deploy_payload.py", PORT_INSTALL, "--ninja", "--allow-new-target"], blog, env=e)
     if not row("deploy", rc == 0, f"rc={rc}"):
         return finish()
+    if "--staged" in tokens:
+        try:
+            n = port_stage_extract(PORT_STAGE_TAR, PORT_INSTALL + "/data/missions")
+        except (OSError, tarfile.TarError) as ex:
+            n, why = 0, ex
+        if not row("stage", n > 0, f"{n} files into {PORT_INSTALL}/data/missions" if n else why):
+            return finish()
     # 4. missions (stock control first, then any converted one): mission ready, clean exit; the harness fails the row on validation errors
     for stem in [PORT_CONTROL, *missions]:
         slog = out / f"smoke-{stem}.log"
@@ -1604,7 +1643,26 @@ def port_smoke_main(a):
     if r.returncode:
         print("port-smoke INFRA: push to the laptop clone failed", flush=True)
         return INFRA_RC
-    toks = [branch, head] + [x for m in a.mission for x in ("--mission", m)] + (["--clean-build"] if a.clean_build else [])
+    stage = []
+    if a.missions or a.mission:
+        specs = [x for x in a.missions.split(",") if x] + [m for m in a.mission if m.startswith("mc1_")]
+        stems, names = port_stage_files(a.missions_src, specs) if specs else ([], [])
+        if names:
+            PC_TMP.mkdir(parents=True, exist_ok=True)
+            local = PC_TMP / "port-missions.tar"
+            lst = PC_TMP / "port-missions.lst"
+            try:
+                lst.write_text("\n".join(names) + "\n", encoding="utf-8", newline="\n")
+                if console_child.run_console(subprocess.run, ["tar", "-cf", str(local), "-C", str(a.missions_src), "-T", str(lst)]).returncode:
+                    sys.exit("port-smoke: mission tar failed")
+                scp(local, f"{HOST}:{PORT_STAGE_TAR}")
+            finally:
+                local.unlink(missing_ok=True)
+                lst.unlink(missing_ok=True)
+            print(f"port-smoke: staged {len(names)} files for {len(stems)} missions", flush=True)
+            stage = ["--staged"]
+            a.mission = list(dict.fromkeys([*a.mission, *stems]))
+    toks = [branch, head] + stage + [x for m in a.mission for x in ("--mission", m)] + (["--clean-build"] if a.clean_build else [])
     rc, _ = ssh(remote_py("port-smoke", w, *toks), check=False, stream=True)
     dest = PROOFS.parent / "port-smoke" / head[:8]
     shutil.rmtree(dest, ignore_errors=True)
@@ -1629,6 +1687,8 @@ def main():
                     help="scheduled run: never fall back to the PC; 3 ssh tries, then an INFRA verdict with ssh's error, exit 3")
     ap.add_argument("--clean-build", action="store_true", help="port-smoke: delete the laptop build tree first (cold build)")
     ap.add_argument("--branch", help="port-smoke: the lane branch to stage and test")
+    ap.add_argument("--missions", default="", help="port-smoke: comma list of converted MC1 stems, or 'all' (staged to the laptop install, then smoked)")
+    ap.add_argument("--missions-src", default=str(PC_PORT_MISSIONS), help="port-smoke: converter output dir holding mc1_*.fit/.pak/.abl/.abi")
     ap.add_argument("--mission", action="append", default=[], help="port-smoke: converted mission stem (repeatable)")
     ap.add_argument("--no-sim", action="store_true", help="gate only: skip diff-triggered sim rows after a PASS")
     ap.add_argument("--attached", action="store_true", help=argparse.SUPPRESS)   # set on the detached child: run in this process
