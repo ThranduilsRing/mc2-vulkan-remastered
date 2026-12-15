@@ -55,6 +55,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402
+import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
 from smoke_lib import host_lease  # noqa: E402
@@ -732,6 +733,8 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         for d in clones:
             if d.name.startswith(ctx.install.name + "-sim-") and d != ctx.install:
                 shutil.rmtree(d, ignore_errors=True)
+        if clones:
+            seed_restamp.restamp(log=lambda m: print(m, flush=True))  # clone deletes bumped the seed's ChangeTime
     results = [(s.row, done[id(s)]) for s in steps]
     (out / "rows.tsv").write_text("".join(f"{r}\t{c}\n" for r, c in results))
     bad = [c for _, c in results if c]

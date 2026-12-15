@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import console_child
 import gate_reuse
+import seed_restamp
 
 ROOT = Path(__file__).resolve().parents[1]
 #: Drive holding installs and proofs. The laptop gate overrides this with a local folder.
@@ -1229,6 +1230,7 @@ def stock_copy(install, parent=None, keep=False):
                 _rmtree_retry(mod_stage)
             _rmtree_retry(target)
             print(f"[merge_gate] removed {target}", flush=True)
+            seed_restamp.restamp()  # our install delete bumped the seed's ChangeTime: re-stamp so the next deploy does not re-hash 18 GB
 
 
 def _rmtree_retry(path: Path, attempts: int = 20) -> None:

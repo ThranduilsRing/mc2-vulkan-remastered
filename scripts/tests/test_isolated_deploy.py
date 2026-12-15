@@ -691,3 +691,33 @@ def test_lean_install_root_binaries_are_private_copies(tmp_path, monkeypatch):
     assert (lane / 'SDL3.dll').read_bytes() == b'fixture'
     assert not (seed / 'SDL3.dll').samefile(lane / 'SDL3.dll')
     assert (lane / 'SDL3.dll').stat().st_nlink == 1
+
+
+def test_seed_restamp_helper_avoids_rehash_after_install_delete_and_stays_strict(tmp_path, monkeypatch):
+    import seed_restamp
+    iso = lean_tool()
+    lean_fixture(tmp_path)
+    iso.verified_seed(tmp_path, use_cache=True)
+    victim = tmp_path / 'bin' / 'runtime.dll'
+    other = tmp_path / 'install-copy.dll'
+    os.link(victim, other)
+    other.unlink()  # an install delete bumps the seed inode's ChangeTime
+    messages = []
+    assert seed_restamp.restamp(tmp_path, log=messages.append) > 0
+    assert 'seed_restamp' in messages[0]
+    calls = []
+    sha = iso.file_sha
+    monkeypatch.setattr(iso, 'file_sha', lambda p: (calls.append(p), sha(p))[1])
+    iso.verified_seed(tmp_path, use_cache=True)
+    assert calls == []  # every member confirmed from the receipt: no hashing
+    _rewrite_preserving_mtime(victim, b'corrupt')  # same-size edit with restored mtime is still caught
+    with pytest.raises(SystemExit):
+        iso.verified_seed(tmp_path, use_cache=True)
+
+
+def test_seed_restamp_never_raises(tmp_path):
+    import seed_restamp
+    messages = []
+    assert seed_restamp.restamp(tmp_path / 'absent', log=messages.append) == -1  # no manifest: skipped
+    (tmp_path / '.deployed_manifest.csv').write_text('garbage')
+    assert seed_restamp.restamp(tmp_path, log=messages.append) in (0, -1)
