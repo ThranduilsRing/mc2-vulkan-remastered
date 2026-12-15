@@ -117,6 +117,33 @@ def test_verdict_synthetic_traces(tmp_path, case):
         assert verdict["equal_ticks"] == 16
 
 
+@pytest.mark.parametrize("case", ["clean", "missing-terminal", "terminal-not-last", "outcome-mismatch",
+                                  "extra-h-after-terminal", "unequal-lengths", "two-terminals"])
+def test_strict_terminal_rows(tmp_path, case):
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for peer in peers:
+        trace(peer)
+        with (peer / "session.trace").open("a", encoding="utf-8") as f:
+            f.write("T 64 win\n")
+    path = peers[1] / "session.trace"
+    content = path.read_text()
+    if case == "missing-terminal":
+        content = content.replace("T 64 win\n", "")
+    elif case == "terminal-not-last":
+        content = content.replace("T 64 win", "T 63 win")
+    elif case == "outcome-mismatch":
+        content = content.replace("T 64 win", "T 64 loss")
+    elif case == "extra-h-after-terminal":
+        content += "H 65 a b c d 41\n"
+    elif case == "unequal-lengths":
+        content = content.replace("H 64 a b c d 40\n", "").replace("T 64 win", "T 63 win")
+    elif case == "two-terminals":
+        content += "T 64 win\n"
+    path.write_text(content)
+    assert pair.evaluate(peers, 64, [0, 0], strict=True)["result"] == ("PASS" if case == "clean" else "FAIL")
+    assert pair.evaluate(peers, 64, [0, 0])["result"] == ("FAIL" if case in ("unequal-lengths",) else "PASS")
+
+
 @pytest.mark.parametrize("case", ["gapped-tick", "unequal-row"])
 def test_evaluate_irregular_hash_rows(tmp_path, monkeypatch, case):
     peers = [tmp_path / "host", tmp_path / "client"]

@@ -74,8 +74,38 @@ def text(path):
     return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
 
+# The engine logs no terminal outcome row yet (code/net/runtime.cpp writes IDENTITY/NETWORK/C/H/B only);
+# strict mode reads "T <tick> <outcome...>" and this is the one place that prefix is defined.
+TERMINAL_ROW = "T"
+
+
+def strict_terminal_errors(peers):
+    """Complete-mission check: equal H and C rows 1..T, one identical terminal row at the last H tick."""
+    lines = [text(peer / "session.trace").splitlines() for peer in peers]
+    hashes = [[l for l in rows if l.startswith("H ")] for rows in lines]
+    terminals = [[(i, l.split()) for i, l in enumerate(rows) if l.split()[:1] == [TERMINAL_ROW]] for rows in lines]
+    errors = []
+    if hashes[0] != hashes[1]:
+        errors.append(f"strict: H rows differ or unequal lengths ({len(hashes[0])} vs {len(hashes[1])})")
+    if [[l for l in rows if l.startswith("C ")] for rows in lines][0] != [l for l in lines[1] if l.startswith("C ")]:
+        errors.append("strict: C rows differ")
+    for peer, found, rows, hs in zip(peers, terminals, lines, hashes):
+        if len(found) != 1:
+            errors.append(f"strict: {peer.name}: {len(found)} terminal rows, need exactly 1")
+            continue
+        index, fields = found[0]
+        last = int(hs[-1].split()[1]) if hs else 0
+        if len(fields) < 3 or not fields[1].isdigit() or int(fields[1]) != last:
+            errors.append(f"strict: {peer.name}: terminal row {' '.join(fields)!r} not at last H tick {last}")
+        if any(l.startswith("H ") for l in rows[index + 1:]):
+            errors.append(f"strict: {peer.name}: H rows after the terminal row")
+    if all(len(found) == 1 for found in terminals) and terminals[0][0][1][2:] != terminals[1][0][1][2:]:
+        errors.append("strict: terminal outcomes differ between peers")
+    return errors
+
+
 def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2,
-             loss=0, latency=0, cleanup=None, killed=None):
+             loss=0, latency=0, cleanup=None, killed=None, strict=False):
     result = dict(result="FAIL", ticks_reached=[], peer_exit_codes=codes,
                   first_divergent_tick=None, first_divergent_field=None,
                   equal_ticks=0, handshake=[], desync_lines=[], first_failing_line=None)
@@ -153,6 +183,8 @@ def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2
                 raise ValueError("combat requires firing and damage from both owned groups")
     except (OSError, ValueError, IndexError) as exc:
         errors.append(f"{type(exc).__name__}: {exc}")
+    if strict:
+        errors.extend(strict_terminal_errors(peers))
     if result["first_divergent_tick"] is not None:
         errors.insert(0, f"first divergent tick={result['first_divergent_tick']} field={result['first_divergent_field']}")
         result["classification"] = "desync"
