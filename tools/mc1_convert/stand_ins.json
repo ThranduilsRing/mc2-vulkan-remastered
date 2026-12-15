@@ -1980,20 +1980,628 @@
   ]
  },
  "profiles": {
-  "PM200400": {
-   "object_number": 45,
-   "profile": "PM207300",
-   "csv": "Werewolf"
-  },
   "PM100100": {
-   "object_number": 45,
+   "object_number": 943,
    "profile": "PM207300",
-   "csv": "Werewolf"
+   "csv": "commando",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM100300": {
+   "object_number": 943,
+   "profile": "PM207300",
+   "csv": "commando",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM100400": {
+   "object_number": 943,
+   "profile": "PM207300",
+   "csv": "commando",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM101100": {
+   "object_number": 449,
+   "profile": "PM207300",
+   "csv": "firestarter",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM101300": {
+   "object_number": 449,
+   "profile": "PM207300",
+   "csv": "firestarter",
+   "variant": 0,
+   "pool": "mco"
   },
   "PM101400": {
-   "object_number": 246,
-   "profile": "PM101100",
-   "csv": "UrbanMech"
+   "object_number": 449,
+   "profile": "PM207300",
+   "csv": "firestarter",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM102100": {
+   "object_number": 48,
+   "profile": "PM207300",
+   "csv": "raven",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM102300": {
+   "object_number": 48,
+   "profile": "PM207300",
+   "csv": "raven",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM102400": {
+   "object_number": 48,
+   "profile": "PM207300",
+   "csv": "raven",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM103100": {
+   "object_number": 649,
+   "profile": "PM207300",
+   "csv": "assassin",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM103300": {
+   "object_number": 47,
+   "profile": "PM207300",
+   "csv": "hollander",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM103400": {
+   "object_number": 105,
+   "profile": "PM207300",
+   "csv": "panther",
+   "variant": 1,
+   "pool": "mc2x-REAP3"
+  },
+  "PM104100": {
+   "object_number": 16,
+   "profile": "PM207300",
+   "csv": "hunchback",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM104300": {
+   "object_number": 16,
+   "profile": "PM207300",
+   "csv": "hunchback",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM104400": {
+   "object_number": 16,
+   "profile": "PM207300",
+   "csv": "hunchback",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM105100": {
+   "object_number": 645,
+   "profile": "PM207300",
+   "csv": "centurion",
+   "variant": 1,
+   "pool": "mco"
+  },
+  "PM105300": {
+   "object_number": 645,
+   "profile": "PM207300",
+   "csv": "centurion",
+   "variant": 1,
+   "pool": "mco"
+  },
+  "PM105400": {
+   "object_number": 645,
+   "profile": "PM207300",
+   "csv": "centurion",
+   "variant": 1,
+   "pool": "mco"
+  },
+  "PM106100": {
+   "object_number": 18,
+   "profile": "PM207300",
+   "csv": "catapult",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM106300": {
+   "object_number": 18,
+   "profile": "PM207300",
+   "csv": "catapult",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM106400": {
+   "object_number": 18,
+   "profile": "PM207300",
+   "csv": "catapult",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM107100": {
+   "object_number": 50,
+   "profile": "PM207300",
+   "csv": "jaegermech",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM107300": {
+   "object_number": 50,
+   "profile": "PM207300",
+   "csv": "jaegermech",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM107400": {
+   "object_number": 50,
+   "profile": "PM207300",
+   "csv": "jaegermech",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM108100": {
+   "object_number": 923,
+   "profile": "PM207300",
+   "csv": "awesome",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM108101": {
+   "object_number": 923,
+   "profile": "PM207300",
+   "csv": "awesome",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM108300": {
+   "object_number": 923,
+   "profile": "PM207300",
+   "csv": "awesome",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM108400": {
+   "object_number": 923,
+   "profile": "PM207300",
+   "csv": "awesome",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM109100": {
+   "object_number": 51,
+   "profile": "PM207300",
+   "csv": "atlas",
+   "variant": 2,
+   "pool": "stock"
+  },
+  "PM109150": {
+   "object_number": 51,
+   "profile": "PM207300",
+   "csv": "atlas",
+   "variant": 2,
+   "pool": "stock"
+  },
+  "PM109300": {
+   "object_number": 51,
+   "profile": "PM207300",
+   "csv": "atlas",
+   "variant": 2,
+   "pool": "stock"
+  },
+  "PM109400": {
+   "object_number": 51,
+   "profile": "PM207300",
+   "csv": "atlas",
+   "variant": 2,
+   "pool": "stock"
+  },
+  "PM110100": {
+   "object_number": 649,
+   "profile": "PM207300",
+   "csv": "assassin",
+   "variant": 2,
+   "pool": "mc2x-REAP3"
+  },
+  "PM110300": {
+   "object_number": 47,
+   "profile": "PM207300",
+   "csv": "hollander",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM110400": {
+   "object_number": 47,
+   "profile": "PM207300",
+   "csv": "hollander",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM111100": {
+   "object_number": 874,
+   "profile": "PM207300",
+   "csv": "bushwacker",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM111300": {
+   "object_number": 874,
+   "profile": "PM207300",
+   "csv": "bushwacker",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM111400": {
+   "object_number": 874,
+   "profile": "PM207300",
+   "csv": "bushwacker",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM112100": {
+   "object_number": 90,
+   "profile": "PM207300",
+   "csv": "mauler",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM112300": {
+   "object_number": 90,
+   "profile": "PM207300",
+   "csv": "mauler",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM112400": {
+   "object_number": 90,
+   "profile": "PM207300",
+   "csv": "mauler",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM200100": {
+   "object_number": 15,
+   "profile": "PM207300",
+   "csv": "uller",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM200150": {
+   "object_number": 15,
+   "profile": "PM207300",
+   "csv": "uller",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM200160": {
+   "object_number": 15,
+   "profile": "PM207300",
+   "csv": "uller",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM200170": {
+   "object_number": 15,
+   "profile": "PM207300",
+   "csv": "uller",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM200300": {
+   "object_number": 15,
+   "profile": "PM207300",
+   "csv": "uller",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM200400": {
+   "object_number": 15,
+   "profile": "PM207300",
+   "csv": "uller",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM201100": {
+   "object_number": 630,
+   "profile": "PM207300",
+   "csv": "cougar",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM201300": {
+   "object_number": 630,
+   "profile": "PM207300",
+   "csv": "cougar",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM201350": {
+   "object_number": 630,
+   "profile": "PM207300",
+   "csv": "cougar",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM201400": {
+   "object_number": 630,
+   "profile": "PM207300",
+   "csv": "cougar",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM203100": {
+   "object_number": 7,
+   "profile": "PM207300",
+   "csv": "hunchbackIIC",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM203300": {
+   "object_number": 7,
+   "profile": "PM207300",
+   "csv": "hunchbackIIC",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM203400": {
+   "object_number": 7,
+   "profile": "PM207300",
+   "csv": "hunchbackIIC",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM204100": {
+   "object_number": 54,
+   "profile": "PM207300",
+   "csv": "vulture",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM204101": {
+   "object_number": 54,
+   "profile": "PM207300",
+   "csv": "vulture",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM204300": {
+   "object_number": 54,
+   "profile": "PM207300",
+   "csv": "vulture",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM204350": {
+   "object_number": 54,
+   "profile": "PM207300",
+   "csv": "vulture",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM204400": {
+   "object_number": 54,
+   "profile": "PM207300",
+   "csv": "vulture",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM205100": {
+   "object_number": 926,
+   "profile": "PM207300",
+   "csv": "loki",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM205300": {
+   "object_number": 926,
+   "profile": "PM207300",
+   "csv": "loki",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM205400": {
+   "object_number": 926,
+   "profile": "PM207300",
+   "csv": "loki",
+   "variant": 1,
+   "pool": "mco"
+  },
+  "PM206100": {
+   "object_number": 631,
+   "profile": "PM207300",
+   "csv": "thor",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM206300": {
+   "object_number": 631,
+   "profile": "PM207300",
+   "csv": "thor",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM206400": {
+   "object_number": 631,
+   "profile": "PM207300",
+   "csv": "thor",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM206401": {
+   "object_number": 631,
+   "profile": "PM207300",
+   "csv": "thor",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM207100": {
+   "object_number": 52,
+   "profile": "PM207300",
+   "csv": "madcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM207300": {
+   "object_number": 52,
+   "profile": "PM207300",
+   "csv": "madcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM207350": {
+   "object_number": 52,
+   "profile": "PM207300",
+   "csv": "madcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM207360": {
+   "object_number": 52,
+   "profile": "PM207300",
+   "csv": "madcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM207400": {
+   "object_number": 52,
+   "profile": "PM207300",
+   "csv": "madcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM208100": {
+   "object_number": 935,
+   "profile": "PM207300",
+   "csv": "warhawk",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM208150": {
+   "object_number": 935,
+   "profile": "PM207300",
+   "csv": "warhawk",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM208300": {
+   "object_number": 935,
+   "profile": "PM207300",
+   "csv": "warhawk",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM208350": {
+   "object_number": 935,
+   "profile": "PM207300",
+   "csv": "warhawk",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM208400": {
+   "object_number": 935,
+   "profile": "PM207300",
+   "csv": "warhawk",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM209100": {
+   "object_number": 876,
+   "profile": "PM207300",
+   "csv": "shadowcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM209150": {
+   "object_number": 876,
+   "profile": "PM207300",
+   "csv": "shadowcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM209300": {
+   "object_number": 876,
+   "profile": "PM207300",
+   "csv": "shadowcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM209400": {
+   "object_number": 876,
+   "profile": "PM207300",
+   "csv": "shadowcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM209450": {
+   "object_number": 876,
+   "profile": "PM207300",
+   "csv": "shadowcat",
+   "variant": 0,
+   "pool": "stock"
+  },
+  "PM210100": {
+   "object_number": 43,
+   "profile": "PM207300",
+   "csv": "novacat",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM210300": {
+   "object_number": 43,
+   "profile": "PM207300",
+   "csv": "novacat",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM210400": {
+   "object_number": 43,
+   "profile": "PM207300",
+   "csv": "novacat",
+   "variant": 2,
+   "pool": "mco"
+  },
+  "PM211100": {
+   "object_number": 646,
+   "profile": "PM207300",
+   "csv": "turkina",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM211300": {
+   "object_number": 646,
+   "profile": "PM207300",
+   "csv": "turkina",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM211350": {
+   "object_number": 646,
+   "profile": "PM207300",
+   "csv": "turkina",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM211400": {
+   "object_number": 646,
+   "profile": "PM207300",
+   "csv": "turkina",
+   "variant": 0,
+   "pool": "mco"
+  },
+  "PM211450": {
+   "object_number": 646,
+   "profile": "PM207300",
+   "csv": "turkina",
+   "variant": 1,
+   "pool": "mco"
   },
   "PV20600": {
    "object_number": 201,
@@ -2064,5 +2672,52 @@
    "csv": "Harasser"
   }
  },
- "anchor_fallback_type": 33
+ "anchor_fallback_type": 33,
+ "profile_overrides": {
+  "PV20600": {
+   "object_number": 201,
+   "profile": "pv20500",
+   "csv": "LRMC"
+  },
+  "PV20300": {
+   "object_number": 118,
+   "profile": "pv20500",
+   "csv": "Harasser"
+  },
+  "PV22700": {
+   "object_number": 241,
+   "profile": "pv20500",
+   "csv": "Infantry"
+  },
+  "PV22701": {
+   "object_number": 241,
+   "profile": "pv20500",
+   "csv": "Infantry"
+  },
+  "PV30400": {
+   "object_number": 328,
+   "profile": "pv20500",
+   "csv": "Centipede"
+  },
+  "PV30500": {
+   "object_number": 328,
+   "profile": "pv20500",
+   "csv": "Centipede"
+  },
+  "PV30900": {
+   "object_number": 118,
+   "profile": "pv20500",
+   "csv": "Harasser"
+  },
+  "PV31700": {
+   "object_number": 118,
+   "profile": "pv20500",
+   "csv": "Harasser"
+  },
+  "PV21900": {
+   "object_number": 118,
+   "profile": "pv20500",
+   "csv": "Harasser"
+  }
+ }
 }
