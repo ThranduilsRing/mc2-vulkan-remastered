@@ -391,7 +391,7 @@ PORT_GPU = "1050"
 PORT_CONTROL = "mc2_01"
 PORT_BOOKMARK = "mc2_01_saved_205644"
 PORT_INSTALL = G + "/port-install"
-PC_PORT_MISSIONS = Path(os.environ.get("MC2_PORT_MISSIONS", "G:/mc2-installs/claude-mc1-port/data/missions"))  # drive-path: ok PC-side default for the converted MC1 data (env override)   # converted MC1 data on the PC (tools/mc1_convert output)
+PC_PORT_MISSIONS = Path(os.environ.get("MC2_PORT_INSTALL", "G:/mc2-installs/claude-mc1-port")) / "data" / "missions"  # drive-path: ok PC-side default install of the converted MC1 data (env override)
 PORT_STAGE_TAR = G + "/tmp/port-missions.tar"
 VALIDATION_RX = re.compile(r"\[VK_VALIDATION v1\] severity=error|Validation Error: \[")   # info (canary) and warning lines are not errors
 
