@@ -166,7 +166,7 @@ set MC2_ACTIVE_MOD=howto-chassis-mission
 mc2.exe -mission howto_chassis_01 >stderr.log 2>&1
 ```
 
-### Part 3: your own walk clip (not yet proven)
+### Part 3: your own walk clip (loads; not yet proven on screen)
 
 `tools/mech_import/gltf_to_agl.py` turns a glTF animation into a stock-format `.agl` clip. Build the chassis mod with an original walk cycle:
 
@@ -174,23 +174,13 @@ mc2.exe -mission howto_chassis_01 >stderr.log 2>&1
 py -3 docs/howto/examples/add-a-mech/chassis/make_chassis_mod.py .. ..\mods\howto-chassis --own-walk
 ```
 
-It also prints `wrote data/anim_overrides/howto_walk.agl (8 node tracks, 31 frames) and anims.json`. The `anims.json` it writes points the `Walk` gesture of the new mech at the clip:
+It prints `wrote data/tgl/howto_walk.agl (8 node tracks, 31 frames); the .ini names it as WalkClip`, and the chassis `.ini` gets one more line in its `[Import]` block:
 
-```json
-{
-  "overrides": [
-    {
-      "type": "anim",
-      "replaces": "mech:howto_boxwalker",
-      "gesture": "Walk",
-      "source": "howto_walk.agl",
-      "fallback": "stock"
-    }
-  ]
-}
+```
+st WalkClip = "howto_walk"
 ```
 
-The frame count must match what the `.ini`'s gesture block expects (31 for `Walk`). The full override format is in [modding-animations.md](https://github.com/ThranduilsRing/mc2-vulkan-remastered/blob/main/docs/modding-animations.md) (source repository).
+`WalkClip` and `IdleClip` name a clip file in `data/tgl/` (`<name>.agl` or `<name>.ase`), no path. They replace the walk (and reverse) or idle gesture; every other gesture keeps the host's clip. A name that is not a bare file name, or a file that is not there, prints one `[MODCLIP] mech '<stem>': WalkClip '<name>' ...; keeping the stock clip` line to `stderr.log` and the host clip plays. The frame count must match what the `.ini`'s gesture block expects (31 for `Walk`). To remap one gesture of an existing mech, use `anims.json` ([modding-animations.md](https://github.com/ThranduilsRing/mc2-vulkan-remastered/blob/main/docs/modding-animations.md), source repository).
 
 ## How it works
 
@@ -202,7 +192,7 @@ The frame count must match what the `.ini`'s gesture block expects (31 for `Walk
 
 - **Variant**: with `set MC2_LOG_FILE_RESOLVE=1`, the run of the example mission prints `[mod-hit] [howto-werewolf] data/objects/werewolf.csv -> ...` and the test harness report says `Content errors: howto_01=0`.
 - **Chassis**: `stderr.log` prints `[PACKAGE_CHASSIS] registered howto:boxwalker stem=howto_boxwalker objType=1188 ...` and the Box Walker stands and walks in the mission, as in the picture above.
-- **Own clip**: `stderr.log` prints `[ANIMOVERRIDE] base registry: 1 override(s)`.
+- **Own clip**: `stderr.log` has no `[MODCLIP]` line.
 
 ## Best practices
 
@@ -234,7 +224,7 @@ The frame count must match what the `.ini`'s gesture block expects (31 for `Walk
 - Part 1 ran on a 0.1.2-era test install: the example mission loads with 0 content errors, `werewolf.csv` comes from the mod, and the picture above is that run.
 - Part 2 ran in game on a build that draws `baseColorFactor`: `[PACKAGE_CHASSIS] registered howto:boxwalker`, 0 content errors, and the Box Walker walks (picture above). `scripts/tests/test_mod_chassis.py` (source repository) tests the scripts offline.
 - The mech lab and a stock mission were run with Part 2's mod (2026-12-11, build b44d6be181; repeated 2026-12-14 on 45f749f41a with the same result; in that lab picture the chassis dropdown shows the host's chassis name and the 3D viewport is blank, so it proves the variant label, not the model): the log shows one `[PACKAGE_CHASSIS] registered howto:boxwalker stem=howto_boxwalker objType=1188`, the bay lists "Box Walker Prime", an auto-purchase buys and deploys it (`pilot=1 deployed=slot1`), and the mech lab opens on it with no "undefined" label. Launching stock mission `mc2_03` from that bay spawns it (`[SPAWN_COST v1] obj=1188`, printed with `MC2_DIAG_TAGS=SUPPORT_PRELOAD_LATE`) and the mission loads without a crash. A mission file that names it still needs its `ObjectNumber` (see Limits). To repeat: set `MECH_PREVIEW_CHASSIS=howto_boxwalker` and `MC2_MOD_DEPS=howto-chassis`, then run `run_visual_capture.py --screen loadout@30` (source repository) (lab) or `run_smoke.py --via-menu --via-bay mc2_03` (source repository) (mission).
-- Part 3 loads (`[ANIMOVERRIDE] base registry: 1 override(s)`, 0 content errors, the mech walks), but a capture of the walk looked the same as with the stock clip, so the new clip is not proven to play. A likely cause, read in the code and not yet tried: the clip loader (`mclib/msl_anim.cpp`) looks for the `.agl` under `data/tgl/`, not beside `anims.json`, so a copy at `data/tgl/howto_walk.agl` in the mod may be needed.
+- Part 3: `WalkClip` binds the clip by name from `data/tgl/` (the earlier `anims.json` route did not show the clip playing; read in code, its `.agl` is looked up under `data/tgl/`, not beside the manifest). Unit-tested offline (`scripts/tests/test_mod_chassis.py`, `tests/unit/test_mod_clip_fields.cpp`); the on-screen walk is not yet captured.
 - All the scripts on this page were re-run on 2026-12-08 against the released `stock.mc2pak` and print what is quoted here.
 - The `mc2.exe -mission` start is read from the code (`code/mechcmd2_cmdline.cpp`); the recorded runs used the test harness.
 

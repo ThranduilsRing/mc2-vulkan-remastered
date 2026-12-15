@@ -278,6 +278,7 @@ add_executable(mc2_tests
     test_purchase_catalog.cpp
     test_inventory_restore.cpp  # GULAG-SAVE-1: saved inventory mechs restore by chassis stem, fall back to stock loadout, never vanish silently
     test_dropweight_rules.cpp
+    test_mod_clip_fields.cpp  # MODDING-12.1: WalkClip/IdleClip gesture binding + name rules (offline)
     test_mech_clip_state.cpp  # BT2018-FIRST-CLASS P9: imported-mech clip state machine + stride matching (offline)
     test_mech_wreck.cpp
     test_getweaponnode_adapter.cpp  # GETWEAPONNODE-HARDPOINT-ADAPTER-1: chooseWeaponNode() authoritative-with-fallback (offline)
