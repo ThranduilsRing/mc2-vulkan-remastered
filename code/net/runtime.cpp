@@ -693,8 +693,7 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
 void missionEnded(bool won) {
     if (!enabled || !trace.is_open() || terminalWritten || lastHashTick == 0) return;
     terminalWritten = true;
-    trace << "T " << lastHashTick << (won ? " Won" : " Lost") << '
-' << std::flush;
+    trace << "T " << lastHashTick << (won ? " Won" : " Lost") << '\n' << std::flush;
 }
 #ifdef MC2_NET_RUNTIME_TESTS
 namespace {
