@@ -1,6 +1,6 @@
 # PRECOOK-03 slice 1: skinned-mech aiScene read contract
 
-Audit only; no C++ changes. Anchors verified against origin/main e97156a252 (HEAD of this branch). Line numbers are
+Audit; the only C++ change is the shared flag constant (S1 correction). Anchors verified against origin/main e97156a252 (HEAD of this branch). Line numbers are
 `mclib/assimp_importer.cpp` (AI) and `mclib/mech_skel_import.cpp` (MS) at that sha.
 
 ## S0: state of main
@@ -10,10 +10,20 @@ Audit only; no C++ changes. Anchors verified against origin/main e97156a252 (HEA
   The skinned path always runs `Assimp::Importer::ReadFile` (AI:2369).
 
 ## Assimp post-processing (exact)
-`aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_JoinIdenticalVertices | aiProcess_ValidateDataStructure | aiProcess_SortByPType` (AI:2369-2374).
-A cooked blob must store the post-processed data (JoinIdenticalVertices merges verts, GenSmoothNormals fills mNormals,
-Triangulate makes every face 3 indices, SortByPType drops point/line prims). Cooking therefore runs the same ReadFile once and
-serializes the result; the flag set and Assimp version are part of the blob key.
+`mc2mechanim::kImportPostProcessFlags` (mclib/assimp_import_flags.h, used by AI:~2369): `aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_JoinIdenticalVertices | aiProcess_ValidateDataStructure | aiProcess_SortByPType`.
+A cooked blob must store the post-processed data (JoinIdenticalVertices merges verts, GenSmoothNormals fills mNormals on triangle meshes).
+Triangulate only splits polygons: it does NOT drop points or lines, and SortByPType only SEPARATES meshes by primitive type
+(each aiMesh carries one type); nothing removes them because `AI_CONFIG_PP_SBP_REMOVE` is never set. So after ReadFile a scene may hold
+point meshes (faces of 1 index) and line meshes (2 indices) next to the triangle meshes, and only triangle meshes have 3-index faces.
+Cooker rule: filter nontriangle meshes EXPLICITLY (test `mPrimitiveTypes`), and keep the scene-mesh index mapping: node `mMeshes[]`,
+`skelMeshDropped` and Part `meshIndex` refer to scene mesh indices, so filtering must not renumber meshes (keep a placeholder entry)
+or must record a scene-index to blob-index remap that every consumer applies. Today's consumers already skip nontriangle faces
+(skin_rig_extract.cpp keeps node mesh indices and per-mesh parts). Cooking runs the same ReadFile once and serializes the result;
+the flag set and Assimp version are part of the blob key.
+Fixture: tests/unit/test_precook_scene_contract.cpp imports an in-memory glTF (triangles + line + point) through the shared flag set and
+asserts separate meshes with 3/2/1-index faces. Limit: the glTF importer already emits one mesh per primitive, so this fixture proves the
+contract but is NOT sensitive to dropping Triangulate/SortByPType (mutation run: still passes). Polygon (quad) input needs an importer
+not enabled here (OBJ), so flag-sensitivity is NOT RUN.
 Also part of the key: the IO dependency digests (`ContentIO::dependencies`, AI:80-100), because a glTF can pull sidecar .bin/images.
 
 ## (a) Field table (skinned path)
