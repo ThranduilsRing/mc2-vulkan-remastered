@@ -307,7 +307,11 @@ def ember_runner_pids(self_pid=None):
     try:
         import psutil  # noqa: PLC0415
         # name first (cheap, no handle): only python images pay for a cmdline read, so a hung GUI process is never opened
+        import time as _t  # noqa: PLC0415
+        deadline = _t.monotonic() + 5.0   # a wedged foreign python can never hold the scan: partial result after 5 s
         for pr in psutil.process_iter(["pid", "name"]):
+            if _t.monotonic() > deadline:
+                break
             nm = (pr.info.get("name") or "").lower()
             if not (nm.startswith("python") or nm.startswith("py")):
                 continue
