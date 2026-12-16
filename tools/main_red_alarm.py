@@ -303,16 +303,18 @@ def quick_check(root: str, tip: str, files: list[str]) -> tuple[int, str]:
 def _quick_checkout(root: str, tip: str) -> str:
     """Detached worktree of tip with the repo's hooks off (the post-checkout hook copies 222 MB of 3rdparty/ per worktree; tooling tests need none
     of it) and LFS smudge skipped (pointer files only)."""
+    import shutil  # noqa: PLC0415
     import tempfile  # noqa: PLC0415
-    tmp = os.environ.get("MC2_VERIFY_TMP")
+    from smoke_lib.paths import SCRATCH_ROOT  # noqa: PLC0415
+    tmp = os.environ.get("MC2_VERIFY_TMP") or (SCRATCH_ROOT if os.path.isdir(SCRATCH_ROOT) else None)   # never C: (owner C: rule)
     wt = tempfile.mkdtemp(prefix=f"main-quick-{tip[:8]}-", dir=tmp)
     os.rmdir(wt)
-    hooks = tempfile.mkdtemp(prefix="main-quick-nohooks-", dir=tmp)
+    hooks = tempfile.mkdtemp(prefix="main-quick-nohooks-", dir=tmp)   # git-lfs writes its own hook stubs here: removed whole below
     env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1")
     try:
         rc, out = git(root, "-c", f"core.hooksPath={hooks}", "worktree", "add", "--detach", wt, tip, timeout=600, env=env)
     finally:
-        os.rmdir(hooks)
+        shutil.rmtree(hooks, ignore_errors=True)
     if rc:
         git(root, "worktree", "remove", "--force", wt, timeout=300)
         raise RuntimeError(f"git worktree add failed: {out}")
