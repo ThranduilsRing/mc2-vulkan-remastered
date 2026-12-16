@@ -87,20 +87,42 @@ TEST_CASE("persistent tier slots equal the per-feed map across lifecycle sequenc
     }
 }
 
-TEST_CASE("persistent tier slots: reset leaves nothing, duplicates dedupe, ids beyond extent grow, cap refused") {
-    Vec e{1}, b{2};
+TEST_CASE("persistent tier slots preserve overflow order and map equivalence") {
+    Vec e{1, 3}, b{2}, replacement{7, 8, 9};
     Slots s;
-    CHECK(s.find(5) == nullptr);
-    CHECK(s.set(5, &e, &b));
-    CHECK(s.set(5, &b, &e));                    // duplicate: last wins
-    int n = 0; s.forEach([&](uint32_t, const Slots::Tier& t) { ++n; CHECK(t.exact == &b); });
-    CHECK(n == 1);
-    CHECK(s.set(300, &e, &b));                  // beyond current extent
-    CHECK(s.find(300) != nullptr);
+    Ref ref;
+    const Vec order{Slots::kMaxTypeId, 5, Slots::kMaxTypeId - 1,
+                    Slots::kMaxTypeId + 1, 300};
+    auto assign = [&](uint32_t tid, const Vec* exact, const Vec* blend) {
+        ref[tid] = {exact, blend};
+        CHECK(s.set(tid, exact, blend));
+    };
+    auto verify = [&](const Vec& expectedOrder) {
+        Vec visited;
+        s.forEach([&](uint32_t tid, const Slots::Tier&) { visited.push_back(tid); });
+        CHECK(visited == expectedOrder);
+        for (uint32_t tid : expectedOrder) {
+            const auto* t = s.find(tid);
+            CHECK(t != nullptr);
+            if (t) {
+                CHECK(t->exact == ref.at(tid).exact);
+                CHECK(t->blend == ref.at(tid).blend);
+            }
+        }
+        CHECK(viaSlots(s) == viaRef(ref));
+    };
+    for (uint32_t tid : order) {
+        CHECK(s.find(tid) == nullptr);
+        assign(tid, &e, &b);
+    }
+    verify(order);
+    for (uint32_t tid : order) assign(tid, &replacement, &e);
+    verify(order); // last assignment wins without changing first-touch order
     s.reset();
-    CHECK(s.find(5) == nullptr);
-    CHECK(s.find(300) == nullptr);
-    n = 0; s.forEach([&](uint32_t, const Slots::Tier&) { ++n; });
-    CHECK(n == 0);
-    CHECK(!s.set(Slots::kMaxTypeId, &e, &b));
+    ref.clear();
+    for (uint32_t tid : order) CHECK(s.find(tid) == nullptr);
+    verify(Vec{});
+    const Vec reused(order.rbegin(), order.rend());
+    for (uint32_t tid : reused) assign(tid, &b, &replacement);
+    verify(reused);
 }
