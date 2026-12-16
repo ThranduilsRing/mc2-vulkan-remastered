@@ -462,3 +462,36 @@ def test_status_lists_holder_and_ordered_waiters(queued_builds, tmp_path, monkey
     assert f"Holder pid={os.getpid()} worktree={os.getcwd()} tokens=3 held for " in result.stdout
     for index, (process, _, _) in enumerate(children, 1):
         assert f"Waiter {index} pid={process.pid} worktree={os.getcwd()} requested=3 waiting for " in result.stdout
+
+
+def test_elastic_lane_build_alone_bursts_to_half_pool_but_never_when_shared(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_ELASTIC_JOBS", raising=False)
+    d = str(tmp_path)
+    with build_tokens.acquire(4, total=12, directory=d, elastic=True) as alone:
+        assert len(alone) == 6   # half the pool: the next lane still finds 6 free
+        with build_tokens.acquire(4, total=12, directory=d, elastic=True, timeout_s=0, poll_s=0.01) as second:
+            assert len(second) == 4   # not alone: no burst
+    with build_tokens.acquire(4, total=12, directory=d) as plain:
+        assert len(plain) == 4   # elastic is opt-in
+
+
+def test_elastic_width_bounds(monkeypatch):
+    monkeypatch.delenv("MC2_ELASTIC_JOBS", raising=False)
+    assert build_tokens.elastic_width(12, 4) == 6
+    assert build_tokens.elastic_width(12, 8) == 8            # never below the request
+    assert build_tokens.elastic_width(12, 4, edges=5) == 5   # never more than the edges to run
+    assert build_tokens.elastic_width(12, 4, edges=2) == 4
+    monkeypatch.setenv("MC2_ELASTIC_JOBS", "0")
+    assert build_tokens.elastic_width(12, 4) == 4
+    monkeypatch.setenv("MC2_ELASTIC_JOBS", "9")
+    assert build_tokens.elastic_width(12, 4) == 9
+
+
+def test_elastic_never_applies_to_owner_or_warm(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_ELASTIC_JOBS", raising=False)
+    d = str(tmp_path)
+    with build_tokens.acquire(4, total=12, directory=d, elastic=True, owner=True) as owner:
+        assert len(owner) == 4
+    monkeypatch.setenv("_MC2_WARM_BUILD", "1")
+    with build_tokens.acquire(4, total=12, directory=d, elastic=True) as warm:
+        assert len(warm) == 4

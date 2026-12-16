@@ -236,13 +236,13 @@ def pool_jobs(argv, owner=False, edges=None, tree=None):
             sys.exit("warm: yielded the tree to a foreground build")
 
     tokens = build_tokens.acquire(
-        want, owner=owner, timeout_s=warm_queue_wait_s() if warm_run else None, edges=edges, tree=tree,
+        want, owner=owner, timeout_s=warm_queue_wait_s() if warm_run else None, edges=edges, tree=tree, elastic=not (owner or warm_run),
         **({"sleep": warm_wait} if warm_run else {}),
         on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; "
                                     f"queued ({'warm' if warm_run else 'owner' if owner else 'lane'})", flush=True))
     if not len(tokens):
         sys.exit('warm: skipped because build pool stayed busy')
-    width = max(1, min(want, len(tokens)))
+    width = max(1, len(tokens) if getattr(tokens, "burst", False) else min(want, len(tokens)))   # a burst (alone elastic lane build) keeps the wider grant
     if tokens.waited_s >= 1:
         print(f"[build-tokens] waited {tokens.waited_s:.0f}s, running -j{width}", flush=True)
     argv = list(argv)

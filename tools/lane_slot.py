@@ -9,6 +9,7 @@ each slot keeps its warm Ninja tree between lanes.
   py -3 tools/lane_slot.py release <slot|slot03|path> [--discard]   # refuses a dirty slot (--discard archives the diff to
         # G:/mc2-proofs/stray-diffs first); drops the claim and detaches; retains install/scratch
   py -3 tools/lane_slot.py gc [--hours 6] [--dry-run]              # unclaimed merged/aged installs and slot scratch (transient installs 2 h, never protected/in-use); archives crashes first
+  py -3 tools/lane_slot.py refresh-free [--limit 3]                 # after a main push: detach free slots at origin/main, warm their ninja + unit trees
   py -3 tools/lane_slot.py status                                   # shows each claiming lane and its age
   py -3 tools/lane_slot.py doctor                                   # reports slots with invalid HEAD and their last reflog entry
   py -3 tools/lane_slot.py retire <slot>                            # remove a free, detached, play-merged retiring slot
@@ -556,10 +557,47 @@ def _warm_slot(path, no_warm):
     return path
 
 
-def _start_warm(path):
-    """Start the background incremental build of the slot's tree at its current HEAD (pid in <tree>/warm.pid)."""
-    r = subprocess.run([sys.executable, f"{path}/scripts/ninja_build.py", "--warm"], cwd=path, stdin=subprocess.DEVNULL,
-                       capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+UNIT_TREE = "build-cc-tests"   # the doctest tree `pc_run unit` / build_contract_harnesses --compile-cache builds (never pruned; cold it costs ~25 min)
+
+
+def unit_warm_argv(path, jobs=None):
+    """argv of the build-only unit-tree warm (no --run: it builds mc2_tests and stops)."""
+    import pc_profile  # noqa: PLC0415
+    return [sys.executable, f"{path}/tools/build_contract_harnesses.py", "--unit", "--unit-only", "--compile-cache", f"-j{jobs or pc_profile.jobs()}"]
+
+
+def _start_unit_warm(path, popen=subprocess.Popen):
+    """Detached, below-normal incremental build of the slot's unit tree at its HEAD, so a lane's first `unit` row does not compile mc2_tests
+    cold (lowest pool class via _MC2_WARM_BUILD). Log: <path>/build-cc-tests/warm-unit.log. Skipped when the tree does not exist yet: a
+    never-built tree is one lane's own first build, not a refresh. Returns the pid or None."""
+    tree = Path(path, UNIT_TREE)
+    if not (tree / "CMakeCache.txt").is_file():
+        return None
+    flags = 0x00000008 | 0x00000200 | 0x00004000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | BELOW_NORMAL_PRIORITY_CLASS
+    with open(tree / "warm-unit.log", "w") as out:
+        # background-launch: allow detached console build (ninja), not the game; DETACHED_PROCESS is in `flags`
+        child = popen(unit_warm_argv(path), cwd=path, env=dict(os.environ, _MC2_WARM_BUILD="1"), stdin=subprocess.DEVNULL, stdout=out,
+                      stderr=subprocess.STDOUT, creationflags=flags if os.name == "nt" else 0)
+    print(f"[lane_slot] unit-tree warm: pid {child.pid}; log {tree / 'warm-unit.log'}")
+    return child.pid
+
+
+def _start_warm(path, base=None, unit=True):
+    """Start the background incremental build of the slot's tree at its current HEAD (pid in <tree>/warm.pid), or at `base` (ninja_build takes the
+    tree lock, then detaches the clean slot there), then the unit tree's. A failed unit warm never blocks acquire/release."""
+    try:
+        _start_warm_ninja(path, base)
+    finally:
+        if unit and not base:
+            try:
+                _start_unit_warm(path)
+            except Exception as e:  # noqa: BLE001
+                print(f"[lane_slot] WARNING: unit-tree warm not started: {e}", file=sys.stderr)
+
+
+def _start_warm_ninja(path, base=None):
+    r = subprocess.run([sys.executable, f"{path}/scripts/ninja_build.py", "--warm", *(["--base", base] if base else [])], cwd=path,
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     sys.stdout.write(r.stdout)
     m = re.search(r"warm: pid (\d+) building (\S+)", r.stdout)
     if m:
@@ -708,6 +746,46 @@ def release(path, discard=False, warm=False):
         except Exception as e:  # noqa: BLE001 -- a failed warm never blocks a release
             print(f"[lane_slot] WARNING: warm build not started: {e}", file=sys.stderr)
     return []
+
+
+def refresh_free(target=None, limit=3, root=None):
+    """Keep idle slots warm AT origin/main (review merge-and-lane-speed-1216 S9/S11): after a main push every free (clean, unclaimed, merged)
+    pool slot is detached at the new tip and its build64-ninja and unit trees are warmed (lowest pool class, behind every lane build), so the
+    next lane's first build is incremental from main, not from whatever the previous lane left. No per-slot copies (SSD-wear rule): each warm
+    is the slot's OWN tree plus the shared sccache. Never touches a claimed or dirty slot. Returns the slot paths refreshed (at most `limit`)."""
+    root = root or MAIN_ROOT
+    tip = target or integration(root)
+    rc, sha, _ = git(root, "rev-parse", "--verify", "-q", tip + "^{commit}")
+    if rc:
+        print(f"[lane_slot] refresh-free: {tip} does not resolve; nothing refreshed")
+        return []
+    claimed = claimed_worktrees()
+    done = []
+    for path in SLOT_PATHS:
+        if len(done) >= limit:
+            break
+        try:
+            info = slot_info(path, claimed)
+        except BrokenSlot:
+            continue
+        if not is_free(info):
+            continue
+        with _slot_lock("refresh"):   # acquire() takes the same lock: a slot handed to a lane meanwhile is not switched
+            if not is_free(slot_info(path, claimed_worktrees())):
+                continue
+            rc, head, _ = git(path, "rev-parse", "HEAD")
+            if rc == 0 and head == sha:
+                _start_warm(path)    # already at the tip: only top up the trees (an up-to-date tree is a few-second no-op); not counted against `limit`
+                continue
+            try:
+                _start_warm(path, base=sha)
+            except SystemExit as e:   # ninja_build.py refused (host busy / tree locked): leave the slot as it is
+                print(f"[lane_slot] refresh-free: {path} left at {head[:10]}: {e}", file=sys.stderr)
+                continue
+        _start_unit_warm(path)
+        done.append(path)
+    print(f"[lane_slot] refresh-free: {len(done)} free slot(s) at {sha[:10]}: {', '.join(os.path.basename(norm(p)) for p in done) or 'none'}")
+    return done
 
 
 def gc(hours=install_gc.LANE_TTL_H, dry_run=False):
@@ -1017,6 +1095,8 @@ def main(argv=None):
     r.add_argument("slot")
     r.add_argument("--discard", action="store_true", help="drop uncommitted changes after saving their diff to " + STRAY_DIR)
     r.add_argument("--no-warm", action="store_true", help="do not start the background warm build at the detached tip")
+    f = sub.add_parser("refresh-free", help="detach every free pool slot at origin/main and warm its trees (run after each main push)")
+    f.add_argument("--limit", type=int, default=3, help="refresh at most this many free slots per call")
     sub.add_parser("status")
     sub.add_parser("doctor", help="inspect broken slot refs and show the last HEAD reflog entry")
     t = sub.add_parser("retire", help="remove a free, detached retiring slot whose HEAD is contained in play")
@@ -1025,12 +1105,14 @@ def main(argv=None):
     g.add_argument("--hours", type=float, default=install_gc.LANE_TTL_H, help="TTL for released lane installs (transient ones use min(2, hours))")
     g.add_argument("--dry-run", action="store_true", help="print what would be deleted and the GB; delete nothing")
     args = ap.parse_args(argv)
-    if args.cmd in ("acquire", "release", "status", "retire", "gc"):
+    if args.cmd in ("acquire", "release", "status", "retire", "gc", "refresh-free"):
         refresh_integration()   # CLI only: ancestry checks must see what was just pushed to origin/main
     if args.cmd == "acquire":
         acquire(args.branch, args.base, args.reset_branch, args.no_warm)
     elif args.cmd == "release":
         release(args.slot, args.discard, warm=not args.no_warm)
+    elif args.cmd == "refresh-free":
+        refresh_free(limit=args.limit)
     elif args.cmd == "gc":
         gc(args.hours, args.dry_run)
     elif args.cmd == "retire":

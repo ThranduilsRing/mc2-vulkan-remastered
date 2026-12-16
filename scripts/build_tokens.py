@@ -95,6 +95,7 @@ class Tokens:
     def __init__(self, handles, waited_s: float, total: int, ticket=None):
         self.handles, self.waited_s, self.total = handles, waited_s, total
         self.ticket = ticket
+        self.burst = False   # True when an alone elastic lane build was granted more than it asked for
 
     def __len__(self):
         return len(self.handles)
@@ -243,6 +244,19 @@ def count_edges(tree: str, targets=(), timeout: float = 120.0) -> int | None:
     return int(steps[-1]) if steps else None
 
 
+def elastic_width(total: int, want: int, edges: int | None = None) -> int:
+    """Width an ALONE lane build may burst to: half the pool (never below its request), never more than the edges it has to run.
+    MC2_ELASTIC_JOBS=0 turns it off; =N sets the cap. Half, not all: the next lane to arrive still gets 6 of 12 tokens at once."""
+    raw = os.environ.get("MC2_ELASTIC_JOBS", "").strip()
+    if raw == "0":
+        return want
+    cap = int(raw) if raw.isdigit() else total // 2
+    cap = min(cap, total)
+    if edges:
+        cap = min(cap, max(want, edges))
+    return max(want, cap)
+
+
 def _take(directory, total, limit):
     held = []
     for i in range(total):
@@ -256,10 +270,12 @@ def _take(directory, total, limit):
 
 def acquire(want: int, total: int | None = None, directory: str | None = None, poll_s: float = 2.0, timeout_s: float | None = None,
             on_wait=None, sleep=time.sleep, clock=time.monotonic, *, owner=False, minimum=None, edges=None, tree=None,
-            full_wait_s: float | None = None, backfill_age_s: float | None = None, quiet_wait: bool = True) -> Tokens:
+            full_wait_s: float | None = None, backfill_age_s: float | None = None, quiet_wait: bool = True, elastic: bool = False) -> Tokens:
     """Admit this ticket when tokens are free. The head of the queue takes its full width, or after full_wait_s whatever is free (at
     least the floor). A ticket behind the head may take its full width at once while the head is younger than backfill_age_s.
     A timeout returns an empty set and abandons the ticket. quiet_wait=False skips the quiet-XTX lease wait (the ssh pool: an ssh call is not an XTX build).
+    elastic=True: a lane build that is ALONE in the pool (no other holder or waiter) also takes free tokens up to elastic_width(total, want, edges),
+    so an idle host is not left at -j4 of 12 while one cold build runs; any later arrival still finds at least half the pool free.
     """
     total = total or pool_size()
     directory = directory or token_dir()
@@ -281,12 +297,16 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
             path, ticket = _new_ticket(directory, record)
         while True:
             with _queue_lock(directory):
-                waiters = _ordered_waiters(_live_tickets(directory))
+                live = _live_tickets(directory)
+                waiters = _ordered_waiters(live)
                 position = next((i for i, (p, _) in enumerate(waiters) if p == path), None)
                 if position == 0:
                     head_since = clock() if head_since is None else head_since
                     held = _take(directory, total, want)
                     ok = len(held) >= want or (clock() - head_since >= full_wait_s and len(held) >= floor)
+                    burst = elastic_width(total, want, edges) if elastic and not warm and not owner else want
+                    if ok and burst > len(held) and not any(p != path and rec["state"] in ("holder", "waiter") for p, rec in live):
+                        held += _take(directory, total, burst - len(held))
                 elif position is not None and not warm and time.time() - waiters[0][1]["created"] < backfill_age_s:
                     # Backfill only while the head cannot start with what is free right now; never jump a head that could.
                     head_since = None
@@ -301,6 +321,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
                     record.update(state="holder", tokens=len(held), admitted=time.time())
                     _write_ticket(ticket, record)
                     result = Tokens(held, clock() - start, total, ticket)
+                    result.burst = len(held) > want
                     ticket, held = None, []  # ownership transferred to Tokens
                     return result
                 for fh in held:

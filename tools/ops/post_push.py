@@ -7,7 +7,7 @@ longer waits the 4-5 min of whose_mc2 + deploy_payload (owner 12-14: deploy v0.4
   py -3 tools/detached_job.py start --name post-push-<sha12> -- py -3 tools/ops/post_push.py --sha <push sha> --verdict <ABS gate-verdict.json> [--tree <gated worktree> --head <stack tip>]
 
 Steps: whose_mc2 (exit 3 = owner game running: no deploy), then `deploy_payload.py <v0.4> --target game --ninja --verdict V` run from the GATED tree.
-A skipped or failed deploy appends `DEPLOY-PENDING <sha12> <reason>` to W135-queue.txt (the orchestrator / dispatcher retries it). exit 0 deployed, 1 pending.
+Then `lane_slot.py refresh-free` (free slots to the new main + warm). A skipped or failed deploy appends `DEPLOY-PENDING <sha12> <reason>` to W135-queue.txt (the orchestrator / dispatcher retries it). exit 0 deployed, 1 pending.
 """
 from __future__ import annotations
 
@@ -63,6 +63,31 @@ def run(sha: str, verdict: str, tree: str, ops: Path = OPS, runner=_run, target:
     return 0
 
 
+DISPATCH_TASK = "mc2-dispatch"   # owner-approved on-demand Windows task (runs as Joe; how the dispatcher is launched)
+
+
+def trigger_dispatch(runner=_run, ops: Path = OPS) -> int:
+    """Start the dispatcher NOW so the next merge window launches within ~1 min of this push, not at the next scheduled trigger (12-16: a merge pushed
+    11:16, the next one launched 11:29). post_push is started after the merge wrote `hb done`, so the dispatcher sees the finished merge. Best effort."""
+    rc, out = runner(["schtasks", "/Run", "/TN", DISPATCH_TASK], timeout=60)
+    if rc != 0:
+        with (Path(ops) / "W135-queue.txt").open("ab") as f:
+            f.write(f"{time.strftime('%H:%M')} post_push: schtasks /Run /TN {DISPATCH_TASK} rc={rc}: {(out.splitlines() or [''])[-1][:160]}\n".encode("utf-8"))
+    return rc
+
+
+def refresh_slots(ops: Path = OPS, runner=_run, py: str | None = None, lane_slot: str | None = None) -> int:
+    """After every main push: detach each FREE lane slot at the new origin/main and warm its ninja + unit trees (lane_slot.py refresh-free), so the next
+    lane's first build is incremental from main (review merge-and-lane-speed-1216 S9). Best effort: a failure is logged to W135, never changes the deploy rc."""
+    py = py or sys.executable
+    lane_slot = lane_slot or str(Path(__file__).resolve().parents[1] / "lane_slot.py")
+    rc, out = runner([py, lane_slot, "refresh-free"], timeout=600)
+    if rc != 0:
+        with (Path(ops) / "W135-queue.txt").open("ab") as f:
+            f.write(f"{time.strftime('%H:%M')} post_push: lane_slot refresh-free rc={rc}: {(out.splitlines() or [''])[-1][:160]}\n".encode("utf-8"))
+    return rc
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sha", required=True)
@@ -71,7 +96,10 @@ def main(argv=None) -> int:
     ap.add_argument("--head", default="", help="the stack tip the gate ran on; the deploy is refused when --tree no longer sits on it")
     ap.add_argument("--ops-dir", default=str(OPS))
     a = ap.parse_args(argv)
-    return run(a.sha, a.verdict, a.tree, Path(a.ops_dir), head=a.head)
+    trigger_dispatch(ops=Path(a.ops_dir))   # first: the deploy below is off the critical path, the next merge window is not
+    rc = run(a.sha, a.verdict, a.tree, Path(a.ops_dir), head=a.head)
+    refresh_slots(Path(a.ops_dir))   # after the deploy: warm builds are the lowest pool class and never delay it
+    return rc
 
 
 if __name__ == "__main__":
