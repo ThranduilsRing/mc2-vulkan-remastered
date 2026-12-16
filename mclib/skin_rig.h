@@ -35,13 +35,11 @@ inline constexpr uint32_t kMaxString = 4096;    // longest stored string (Assimp
 inline constexpr uint32_t kMaxMetaDepth = 8;    // aiMetadata nesting (vectors are depth 1)
 inline constexpr size_t kMaxBlobBytes = size_t{1} << 30;
 
-enum InterpMode : uint8_t { kInterpStep = 0, kInterpLinear = 1, kInterpSlerp = 2, kInterpCubic = 3 };
+inline constexpr uint8_t kInterpStep = 0, kInterpLinear = 1, kInterpSlerp = 2, kInterpCubic = 3;
 
 // aiMetadataType values, kept as the stable on-disk tags.
-enum MetaKind : uint8_t {
-    kMetaBool = 0, kMetaInt32 = 1, kMetaUInt64 = 2, kMetaFloat = 3, kMetaDouble = 4, kMetaString = 5,
-    kMetaVec3 = 6, kMetaMeta = 7, kMetaInt64 = 8, kMetaUInt32 = 9, kMetaKindCount = 10
-};
+inline constexpr uint8_t kMetaBool = 0, kMetaInt32 = 1, kMetaUInt64 = 2, kMetaFloat = 3, kMetaDouble = 4, kMetaString = 5,
+                         kMetaVec3 = 6, kMetaMeta = 7, kMetaInt64 = 8, kMetaUInt32 = 9, kMetaKindCount = 10;
 
 struct MetaProp;
 struct MetaValue {
@@ -128,15 +126,15 @@ struct Rig {
 // Structural validation shared by the writer and the reader: references, topology, shapes, tags, caps.
 bool validateRig(const Rig& rig);
 
-bool writeRig(const Rig& rig, std::vector<uint8_t>& out);
+std::optional<std::vector<uint8_t>> writeRig(const Rig& rig);
 namespace detail {
 // Encoder without validateRig: test seam so the reader's own validation can be exercised on structurally bad blobs.
-bool encodeRigUnchecked(const Rig& rig, std::vector<uint8_t>& out);
+std::optional<std::vector<uint8_t>> encodeRigUnchecked(const Rig& rig);
 }
 std::optional<Rig> readRig(std::span<const uint8_t> blob);
 
-// First clip with this name, nullptr if none (SkelPlan::animByName emplace semantics).
-const ClipRec* findClip(const Rig& rig, std::string_view name);
+// Index of the first clip with this name (SkelPlan::animByName emplace semantics).
+std::optional<size_t> findClipIndex(const Rig& rig, std::string_view name);
 // The texture path the importer would pick: BASE_COLOR, else DIFFUSE, with an embedded "*N" already resolved.
 // Empty when the material has no texture.
 std::string chosenTexturePath(const MaterialRec& m);

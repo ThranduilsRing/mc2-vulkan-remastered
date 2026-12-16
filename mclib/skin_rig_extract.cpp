@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <span>
 #include <string_view>
 #include <type_traits>
 
@@ -41,9 +42,10 @@ void flatten(const aiNode* n, int32_t parent, std::vector<const aiNode*>& order,
 
 MetaValue dumpValue(const aiMetadataEntry& e) {
     MetaValue v;
-    v.kind = static_cast<uint8_t>(e.mType);
+    const aiMetadataType tag = e.mType;
+    v.kind = static_cast<uint8_t>(tag);
     if (!e.mData) return v;
-    switch (e.mType) {
+    switch (tag) {
         case AI_BOOL: v.i = *static_cast<const bool*>(e.mData) ? 1 : 0; break;
         case AI_INT32: v.i = *static_cast<const int32_t*>(e.mData); break;
         case AI_UINT32: v.i = *static_cast<const uint32_t*>(e.mData); break;
@@ -79,8 +81,8 @@ bool isSocketKey(std::string_view k) {
     return false;
 }
 
-void copyKeys(const aiVectorKey* keys, unsigned n, std::vector<KeyV3>& out) {
-    out.resize(keys ? n : 0);
+void copyKeys(std::span<const aiVectorKey> keys, std::vector<KeyV3>& out) {
+    out.resize(keys.size());
     for (size_t i = 0; i < out.size(); ++i) {
         out[i].time = keys[i].mTime;
         out[i].interp = static_cast<uint8_t>(keys[i].mInterpolation);
@@ -88,8 +90,8 @@ void copyKeys(const aiVectorKey* keys, unsigned n, std::vector<KeyV3>& out) {
     }
 }
 
-void copyKeys(const aiQuatKey* keys, unsigned n, std::vector<KeyQ>& out) {
-    out.resize(keys ? n : 0);
+void copyKeys(std::span<const aiQuatKey> keys, std::vector<KeyQ>& out) {
+    out.resize(keys.size());
     for (size_t i = 0; i < out.size(); ++i) {
         out[i].time = keys[i].mTime;
         out[i].interp = static_cast<uint8_t>(keys[i].mInterpolation);
@@ -98,9 +100,9 @@ void copyKeys(const aiQuatKey* keys, unsigned n, std::vector<KeyQ>& out) {
     }
 }
 
-std::string resolveEmbedded(const aiScene& scene, const std::string& raw) {
+std::string resolveEmbedded(const aiScene& scene, std::string_view raw) {
     if (raw.empty() || raw[0] != '*') return {};
-    const unsigned idx = static_cast<unsigned>(std::atoi(raw.c_str() + 1));
+    const unsigned idx = static_cast<unsigned>(std::atoi(std::string(raw.substr(1)).c_str()));
     if (idx < scene.mNumTextures && scene.mTextures[idx] && scene.mTextures[idx]->mFilename.length > 0)
         return scene.mTextures[idx]->mFilename.C_Str();
     return {};
@@ -163,8 +165,10 @@ Rig extractRig(const aiScene& scene) {
             BoneRec rec;
             rec.name = nm;
             copyM16(bone->mOffsetMatrix, rec.offset16);
-            const auto it = nodeByName.find(nm);
-            rec.node = it != nodeByName.end() ? it->second : -1;
+            if (const auto it = nodeByName.find(nm); it != nodeByName.end()) {
+                const auto& [name, node] = *it;
+                rec.node = node;
+            }
             rig.bones.push_back(std::move(rec));
         }
     }
@@ -205,16 +209,18 @@ Rig extractRig(const aiScene& scene) {
             const aiNodeAnim* na = an->mChannels[ch];
             ChannelRec rec;
             rec.nodeName = na->mNodeName.C_Str();
-            copyKeys(na->mPositionKeys, na->mNumPositionKeys, rec.pos);
-            copyKeys(na->mRotationKeys, na->mNumRotationKeys, rec.rot);
-            copyKeys(na->mScalingKeys, na->mNumScalingKeys, rec.scl);
+            copyKeys({na->mPositionKeys, na->mPositionKeys ? na->mNumPositionKeys : 0}, rec.pos);
+            copyKeys({na->mRotationKeys, na->mRotationKeys ? na->mNumRotationKeys : 0}, rec.rot);
+            copyKeys({na->mScalingKeys, na->mScalingKeys ? na->mNumScalingKeys : 0}, rec.scl);
             winner[rec.nodeName] = static_cast<int32_t>(c.channels.size());
             c.channels.push_back(std::move(rec));
         }
         c.nodeChannel.assign(rig.nodes.size(), -1);
         for (size_t i = 0; i < rig.nodes.size(); ++i) {
-            const auto it = winner.find(rig.nodes[i].name);
-            if (it != winner.end()) c.nodeChannel[i] = it->second;
+            if (const auto it = winner.find(rig.nodes[i].name); it != winner.end()) {
+                const auto& [name, channel] = *it;
+                c.nodeChannel[i] = channel;
+            }
         }
         rig.clips.push_back(std::move(c));
     }

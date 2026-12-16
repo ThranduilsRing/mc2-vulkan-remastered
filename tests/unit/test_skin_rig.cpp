@@ -16,9 +16,9 @@ using namespace mc2::skin;
 namespace {
 
 std::vector<uint8_t> encode(const Rig& r) {
-    std::vector<uint8_t> b;
-    REQUIRE(writeRig(r, b));
-    return b;
+    auto b = writeRig(r);
+    REQUIRE(b.has_value());
+    return *b;
 }
 
 float m16at(int seed, int i) { return static_cast<float>(seed * 100 + i); }
@@ -157,12 +157,10 @@ TEST_CASE("skin rig: reader validates references, topology, shapes and tags inde
     auto expectBad = [](const char* what, auto&& mutate) {
         Rig r = handRig();
         mutate(r);
-        std::vector<uint8_t> raw;
         INFO(what);
         CHECK_FALSE(validateRig(r));
-        std::vector<uint8_t> refused;
-        CHECK_FALSE(writeRig(r, refused));
-        if (mc2::skin::detail::encodeRigUnchecked(r, raw)) CHECK_FALSE(readRig(raw).has_value());
+        CHECK_FALSE(writeRig(r).has_value());
+        if (const auto raw = mc2::skin::detail::encodeRigUnchecked(r)) CHECK_FALSE(readRig(*raw).has_value());
     };
     REQUIRE(validateRig(handRig()));
     expectBad("parent after child", [](Rig& r) { r.nodes[1].parent = 2; });
@@ -191,15 +189,15 @@ TEST_CASE("skin rig: reader validates references, topology, shapes and tags inde
     expectBad("string cap", [](Rig& r) { r.nodes[1].name.assign(kMaxString + 1, 'x'); });
 }
 
-TEST_CASE("skin rig: findClip returns the first clip with a name")
+TEST_CASE("skin rig: findClipIndex returns the first clip with a name")
 {
     Rig r = handRig();
     r.clips.push_back(r.clips[0]);
     r.clips.back().duration = 99;
-    const ClipRec* c = findClip(r, "walk");
-    REQUIRE(c != nullptr);
-    CHECK(c == &r.clips[0]);
-    CHECK(findClip(r, "nope") == nullptr);
+    const auto c = findClipIndex(r, "walk");
+    REQUIRE(c.has_value());
+    CHECK(*c == 0);
+    CHECK_FALSE(findClipIndex(r, "nope").has_value());
 }
 
 // ------------------------------------------------------------------------------------------ extractor vs aiScene
@@ -454,8 +452,7 @@ TEST_CASE("skin rig: extractor output equals the aiScene field by field after a 
     CHECK(walk.ticksPerSecond == 25);
     REQUIRE(walk.channels.size() == 3);
     CHECK(walk.nodeChannel == std::vector<int32_t>{-1, 2, -1, 2, 1});
-    CHECK(findClip(rig, "walk") == &rig.clips[0]);
-    CHECK(findClip(rig, "walk")->duration == 40);
+    CHECK(findClipIndex(rig, "walk") == 0);
     CHECK(rig.clips[1].duration == 99);
     CHECK(rig.clips[1].nodeChannel == std::vector<int32_t>{-1, -1, -1, -1, -1});
     for (unsigned c = 0; c < 3; ++c) {
