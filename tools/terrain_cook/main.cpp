@@ -1,4 +1,5 @@
 #include "terrain_surface_cook.h"
+#include "terrain_gi.h"
 
 #include <algorithm>
 #include <cstring>
@@ -33,7 +34,9 @@ float scalar(const char* text) {
 int main(int argc, char** argv) {
     if (argc < 6) {
         std::cerr << "terrain_cook source.rgba width height world_span output.tsf [--srgb] [--origin x y] "
-                     "[--shore grid.f32 width height water] [--shore-bounds x y width height] [--breakup]\n";
+                     "[--shore grid.f32 width height water] [--shore-bounds x y width height] [--breakup]\n"
+                     "GI mode: terrain_cook atlas.rgba width height atlas_span lighting.mc2gi --origin x y "
+                     "--gi heights.f32 vertices [resolution rays]\n";
         return 2;
     }
     try {
@@ -42,6 +45,27 @@ int main(int argc, char** argv) {
         in.worldSpan = scalar(argv[4]); in.topLeftY = in.worldSpan;
         in.outputWidth = std::min(in.colorWidth * 2, mc2terrain::SurfaceAsset::kMaxSide);
         in.outputHeight = std::min(in.colorHeight * 2, mc2terrain::SurfaceAsset::kMaxSide);
+        // Cook/pack handoff: write lighting.mc2gi beside gameplay_height.sig in
+        // <mission>.beauty before pack_assets groups that directory as one unit.
+        // Input is the decoded RGBA8 atlas and row-major gameplay vertex heights.
+        if (argc >= 10 && std::string(argv[6]) == "--origin" && std::string(argv[9]) == "--gi") {
+            if (argc != 12 && argc != 14) throw std::runtime_error("expected grid, vertices and optional resolution rays");
+            const auto n = side(argv[11]);
+            if (n < 2 || n > 4096) throw std::runtime_error("invalid vertex count");
+            auto raw = read(argv[10], size_t(n)*n*sizeof(float));
+            std::vector<float> grid(size_t(n)*n);
+            std::memcpy(grid.data(), raw.data(), raw.size());
+            auto rgba = read(argv[1], size_t(in.colorWidth)*in.colorHeight*4);
+            mc2terrain::gi::Source src{grid, n, n*64.f, rgba, in.colorWidth, in.colorHeight,
+                                       scalar(argv[7]), scalar(argv[8]), in.worldSpan};
+            auto bytes = mc2terrain::gi::bake(src, argc == 14 ? side(argv[12]) : 1024,
+                                              argc == 14 ? side(argv[13]) : 32);
+            std::ofstream out(argv[5], std::ios::binary | std::ios::trunc);
+            out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+            out.close();
+            if (!out) throw std::runtime_error("GI write failed");
+            return 0;
+        }
         bool customShoreBounds = false;
         std::vector<float> shore;
         for (int i = 6; i < argc; ++i) {
