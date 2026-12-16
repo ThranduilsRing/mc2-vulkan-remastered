@@ -538,7 +538,9 @@ def test_pass_lock_reclaim_rechecks_under_mutex(tmp_path, monkeypatch):
     lock.write_text(json.dumps(live), encoding="utf-8")            # the replacement is already in place
     assert dp._reclaim_stale_pass_lock(q, lock, NOW) is False
     assert json.loads(lock.read_text(encoding="utf-8"))["session"] == "live"
-    assert not lock.with_name(lock.name + ".reclaim").exists()     # mutex released
+    fd = dp._os_lock(lock.with_name(lock.name + ".reclaim"))
+    assert fd is not None                                          # mutex released (re-lockable)
+    dp._os_unlock(fd)
 
 
 def test_pass_lock_busy_reclaim_mutex_and_fresh_partial_lock_are_not_taken(tmp_path):
@@ -547,9 +549,31 @@ def test_pass_lock_busy_reclaim_mutex_and_fresh_partial_lock_are_not_taken(tmp_p
     q = dp.Q(tmp_path)
     lock.write_text("", encoding="utf-8")                          # creator mid-write
     assert dp.take_pass_lock(q, NOW) is None and lock.exists()
-    lock.with_name(lock.name + ".reclaim").write_text("", encoding="utf-8")   # another reclaimer is active
+    held = dp._os_lock(lock.with_name(lock.name + ".reclaim"))   # another reclaimer is active
+    assert held is not None
     os.utime(lock, (1, 1))
-    assert dp._reclaim_stale_pass_lock(q, lock, NOW) is False and lock.exists()
+    try:
+        assert dp._reclaim_stale_pass_lock(q, lock, NOW) is False and lock.exists()
+    finally:
+        dp._os_unlock(held)
+
+
+def test_reclaim_mutex_cannot_be_stolen_by_an_old_mtime(tmp_path):
+    """facdaf8b91 review: a contender that saw an expired mutex used to unlink the replacement another reclaimer had just taken.
+    The mutex is an OS lock now: an ancient mtime on the held file changes nothing, and a second reclaimer is refused until release."""
+    (tmp_path / "state").mkdir(exist_ok=True)
+    lock = tmp_path / "state" / "dispatch.pass.lock"
+    mutex = lock.with_name(lock.name + ".reclaim")
+    q = dp.Q(tmp_path)
+    lock.write_text("", encoding="utf-8")
+    os.utime(lock, (1, 1))                                         # an old unreadable lock: reclaimable
+    first = dp._os_lock(mutex)                                     # reclaimer A is inside
+    assert first is not None
+    os.utime(mutex, (1, 1))                                        # "expired" by the old 60 s rule
+    assert dp._os_lock(mutex) is None                              # B cannot enter (old code unlinked and re-created here)
+    assert dp._reclaim_stale_pass_lock(q, lock, NOW) is False and lock.exists() and mutex.exists()
+    dp._os_unlock(first)                                           # A done: only now may B reclaim
+    assert dp._reclaim_stale_pass_lock(q, lock, NOW) is True and not lock.exists()
 
 
 def test_pass_lock_released_after_launch(tmp_path):
@@ -572,3 +596,8 @@ def test_failed_unlink_does_not_leave_a_running_copy(tmp_path, monkeypatch):
     assert ok is False and "brief move failed" in txt
     assert not (tmp_path / "queue" / "running" / "01-a.md").exists() and (tmp_path / "queue" / "ready" / "01-a.md").exists()
     assert (tmp_path / "state" / "DISPATCH-REFUSED").exists()
+
+
+def test_merge_prompt_binds_runs_to_the_slot_worktree_and_forbids_duplicate_contracts(tmp_path):
+    p = dp.merge_prompt("merge-x", tmp_path)
+    assert "--repo <your slot worktree> --expect-head <stack tip>" in p and "EACH CONTRACT ROW ONCE PER SHA" in p

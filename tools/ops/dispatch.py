@@ -408,7 +408,11 @@ def merge_prompt(window: str, ops: Path, in_main=None) -> str:
                 f"If the branch or sha no longer resolves, say so and fall back to the oldest-3 claim below. ")
     return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. {take}{"Otherwise t" if take else "T"}ake the OLDEST 3 runtime READY lines (tooling/docs-only tips ride free) of "
             f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}` (its default is the oldest 3 runtime tips; batch gate once, bisect only on a failure). "
-            f"Right after the stack is built record it: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py freeze --window {window} --branch <stack branch> --sha <stack tip> --report-dir <dir>` (and `unfreeze` after the push). Write the heartbeat "
+            f"Right after the stack is built record it: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py freeze --window {window} --branch <stack branch> --sha <stack tip> --report-dir <dir>` (and `unfreeze` after the push). "
+            f"BIND EVERY RUN TO YOUR CHECKOUT: run pc_run and merge_gate from YOUR slot worktree (the cwd you started in; never A:/Games/mc2-maintools, which is only the tool tree) and always pass "
+            f"`--repo <your slot worktree> --expect-head <stack tip>` to `py -3 tools/pc_run.py` (MC2_BOX_MERGE=1 refuses without them) and `--expect-head <stack tip>` to merge_gate. "
+            f"RUN EACH CONTRACT ROW ONCE PER SHA: merge_gate's contracts stage is the one contracts run; do not also run an unscoped `pc_run contracts` on the same stack sha (044127 lost 21 min doing both); pc_run rows are build, lint, unit and the game rows. "
+            f"Write the heartbeat "
             f"(`py -3 A:/Games/mc2-ops/lanes.py hb {window} \"<note>\"`) at EVERY step. After the push log READY->pushed latency per lane with "
             f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_latency.py finish --sha <push sha> <item>...` (it also flips your READY lines to DONE). Do NOT re-read the queue or add tips once claimed (later lines wait for the next window). ONE stack only: push, run the POST-PUSH ORDER "
             f"including the v0.4 deploy, `lanes.py hb {window} done`, and EXIT. No extra rounds; a session older than 45 min is killed by the dispatcher.")
@@ -680,22 +684,41 @@ def lane_prompt(run_path: Path, branch: str, name: str) -> str:
             f"DON'T use Bash run_in_background for them.")
 
 
-def _reclaim_stale_pass_lock(q: Q, path: Path, now: float) -> bool:
-    """Remove a dead/unreadable dispatch.pass.lock. False when a live owner holds it or another contender is reclaiming.
-    Reclaim is serialized by an O_EXCL mutex and the lock is re-read under it, so a lock replaced by a live owner after our
-    first read is never taken (rename-by-name could steal that replacement)."""
-    mutex = path.with_name(path.name + ".reclaim")
+def _os_lock(path: Path):
+    """Non-blocking exclusive OS lock on `path` (created if absent). -> fd, or None when another live process holds it."""
     try:
-        if time.time() - mutex.stat().st_mtime > 60:   # a reclaimer that died holding the mutex
-            mutex.unlink()
+        fd = os.open(str(path), os.O_CREAT | os.O_RDWR)
+    except OSError:
+        return None
+    try:
+        if os.name == "nt":
+            import msvcrt  # noqa: PLC0415
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl  # noqa: PLC0415
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def _os_unlock(fd: int) -> None:
+    try:
+        os.close(fd)   # closing releases the lock
     except OSError:
         pass
-    try:
-        mfd = os.open(str(mutex), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except OSError:
+
+
+def _reclaim_stale_pass_lock(q: Q, path: Path, now: float) -> bool:
+    """Remove a dead/unreadable dispatch.pass.lock. False when a live owner holds it or another contender is reclaiming.
+    Reclaim is serialized by an OS-held lock on the .reclaim file and the lock is re-read under it, so a lock replaced by a live owner after our
+    first read is never taken (rename-by-name could steal that replacement)."""
+    mutex = path.with_name(path.name + ".reclaim")
+    mfd = _os_lock(mutex)   # OS-held byte lock: released by the OS when the holder dies, so there is no staleness check to race (review facdaf8b91)
+    if mfd is None:
         return False
     try:
-        os.close(mfd)
         try:
             d = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -717,10 +740,7 @@ def _reclaim_stale_pass_lock(q: Q, path: Path, now: float) -> bool:
             return False
         return True
     finally:
-        try:
-            mutex.unlink()
-        except OSError:
-            pass
+        _os_unlock(mfd)   # the mutex file is never deleted: unlinking is what let a contender steal a replacement
 
 
 def take_pass_lock(q: Q, now: float) -> dict | None:
