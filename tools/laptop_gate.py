@@ -217,6 +217,7 @@ def gate_env():
                 MC2_NO_CPU_PIN="1",   # CPU_SPLIT is the PC's 16-CPU split; on the 8-thread laptop it would pin 7 jobs to 4 CPUs
                 # the laptop's only fixed drive is C: (its E: is a card reader): every E:-rooted gate path lives under drv/E
                 MC2_GATE_REUSE_ROOT=G + "/drv/E/mc2-installs/_gate-reuse", MC2_STAGE_BASE=G + "/drv/E/mc2-installs",
+                MC2_GATE_SEED_SNAPSHOT="1",   # laptop --sim reads the deployed seed this gate saves (gate_reuse: off by default on the PC, SSD-WEAR-1215)
                 MC2_ISO_ALLOW_SYSTEM_DRIVE="1", MC2_STOCK_MISSIONS_DIR=STOCK_MISSIONS,
                 MC2_GATE_HOST="laptop",   # tools/gate_hosts.json: mfc=no (CMake leaves EditRel out of the default build, the editor stage is SKIPPED)
                 FXTEST_INSTALL_DATA=INSTALL + "/data",   # the seeded install's data/ carries the package .glb files (seed_glbs); the nightly package-chassis scan reads them

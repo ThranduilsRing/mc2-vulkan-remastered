@@ -178,3 +178,16 @@ def test_stage_seal_verify_and_tamper_wipes(tmp_path):
     (stage / "_cache/layers/a.bin").write_bytes(b"onetwo")
     assert gr.stage_verify(stage, cache) is False
     assert not (stage / "_cache").exists()
+
+
+def test_seed_snapshot_is_off_unless_opted_in(tmp_path, monkeypatch):
+    """SSD-WEAR-1215: save_deployed writes ~9 GB per call and the merge flow never reads it, so it is opt-in."""
+    calls = []
+    monkeypatch.setattr(gr, "install_current", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(gr, "deployed_seed", lambda *a: calls.append(("seed",)) or "already")
+    monkeypatch.delenv(gr.SEED_SNAPSHOT_ENV, raising=False)
+    gr.save_deployed(tmp_path / "inst", tmp_path, "h1", cache_root=tmp_path / "cache")
+    assert calls == [] and not (tmp_path / "cache").exists()   # nothing checked, nothing written
+    monkeypatch.setenv(gr.SEED_SNAPSHOT_ENV, "1")
+    gr.save_deployed(tmp_path / "inst", Path(__file__).resolve().parents[2], "h1", cache_root=tmp_path / "cache")
+    assert calls and calls[-1] == ("seed",)                    # opted in: the snapshot path runs (here: seed already current)
