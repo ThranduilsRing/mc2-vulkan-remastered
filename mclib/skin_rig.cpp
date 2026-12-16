@@ -8,7 +8,28 @@
 #include <utility>
 
 namespace mc2::skin {
+namespace detail {
+// Decoded-memory ceiling shared by writer and reader (bytes of objects the reader allocates, strings included).
+// Sized above any plausible rig: legitimate blobs are mostly 1:1 float/index arrays, so a blob at the 1 GiB
+// kMaxBlobBytes decodes to about 1 GiB; no extracted rig is checked into the repo to measure (synthetic fixtures only).
+extern const uint64_t kMaxDecodedBytes;
+const uint64_t kMaxDecodedBytes = uint64_t{1} << 31;
+
+// Test observation hook (declared only in tests; not in skin_rig.h). Per thread, reset by the test.
+struct ReadStats {
+    uint64_t attempts = 0;          // charge() calls, counted before enforcement
+    uint64_t largestAttempt = 0;    // largest single requested allocation (bytes)
+    uint64_t largestPerformed = 0;  // largest single allocation actually carried out (bytes)
+    uint64_t charged = 0;           // total bytes charged against the budget
+};
+std::optional<Rig> readRigWithLimits(std::span<const uint8_t> blob, uint64_t maxBlobBytes, uint64_t maxDecodedBytes);
+std::optional<std::vector<uint8_t>> writeRigWithLimits(const Rig& rig, uint64_t maxBlobBytes, uint64_t maxDecodedBytes);
+void measureRig(const Rig& rig, uint64_t& encoded, uint64_t& decoded);
+ReadStats& readStats() { static thread_local ReadStats s; return s; }
+}  // namespace detail
+
 namespace {
+
 
 constexpr size_t kU32Max = std::numeric_limits<uint32_t>::max();
 
@@ -61,6 +82,7 @@ struct Reader {
     std::span<const uint8_t> d;
     size_t pos = 0;
     bool ok = true;
+    uint64_t budget = detail::kMaxDecodedBytes;  // decoded bytes still allowed
     size_t left() const { return d.size() - pos; }
     bool take(size_t n) { if (!ok || n > left()) { ok = false; return false; } return true; }
     uint8_t u8() { if (!take(1)) return 0; return d[pos++]; }
@@ -84,9 +106,24 @@ struct Reader {
         if (ok && static_cast<size_t>(n) > left() / minBytes) ok = false;
         return ok ? n : 0;
     }
+    // Charge `n` objects of `elem` bytes against the decoded budget BEFORE they are allocated.
+    bool charge(uint64_t n, size_t elem) {
+        if (!ok) return false;
+        const uint64_t bytes = n * elem;  // n < 2^32, elem < 2^8
+        detail::ReadStats& st = detail::readStats();
+        ++st.attempts;
+        if (bytes > st.largestAttempt) st.largestAttempt = bytes;
+        if (bytes > budget) { ok = false; return false; }
+        budget = bytes > budget ? 0 : budget - bytes;
+        st.charged += bytes;
+        if (bytes > st.largestPerformed) st.largestPerformed = bytes;
+        return true;
+    }
+    template <class V>
+    void grow(V& v, uint32_t n) { if (charge(n, sizeof(typename V::value_type))) v.resize(n); }
     std::string str() {
         const uint32_t n = u32();
-        if (!ok || n > kMaxString || !take(n)) { ok = false; return {}; }
+        if (!ok || n > kMaxString || !take(n) || !charge(n, 1)) { ok = false; return {}; }
         std::string s(reinterpret_cast<const char*>(d.data() + pos), n);
         pos += n;
         return s;
@@ -111,8 +148,8 @@ void readMeta(Reader& r, MetaValue& v, uint32_t depth) {
         case kMetaMeta: {
             if (depth >= kMaxMetaDepth) { r.ok = false; return; }
             const uint32_t n = r.count(kMinProp);
-            v.children.resize(n);
-            for (uint32_t i = 0; i < n && r.ok; ++i) { v.children[i].key = r.str(); readMeta(r, v.children[i].value, depth + 1); }
+            r.grow(v.children, n);
+            for (uint32_t i = 0; i < n && r.ok && i < v.children.size(); ++i) { v.children[i].key = r.str(); readMeta(r, v.children[i].value, depth + 1); }
             break;
         }
     }
@@ -254,69 +291,150 @@ std::optional<std::vector<uint8_t>> encodeRigUnchecked(const Rig& rig) {
 }
 }  // namespace detail
 
-std::optional<std::vector<uint8_t>> writeRig(const Rig& rig) {
+namespace {
+// Saturating accumulation: a sum that would overflow sticks at UINT64_MAX (always over any limit).
+void add(uint64_t& a, uint64_t b) { a = b > std::numeric_limits<uint64_t>::max() - a ? std::numeric_limits<uint64_t>::max() : a + b; }
+
+struct Measure {
+    uint64_t enc = 0, dec = 0;
+    void table(size_t n, size_t decElem) { add(dec, static_cast<uint64_t>(n) * decElem); }
+    void str(const std::string& s) { add(enc, 4 + uint64_t{s.size()}); add(dec, s.size()); }
+    void meta(const MetaValue& v) {
+        add(enc, 1);
+        switch (v.kind) {
+            case kMetaBool: add(enc, 1); break;
+            case kMetaInt32: case kMetaUInt32: case kMetaFloat: add(enc, 4); break;
+            case kMetaInt64: case kMetaUInt64: case kMetaDouble: add(enc, 8); break;
+            case kMetaString: str(v.s); break;
+            case kMetaVec3: add(enc, 12); break;
+            case kMetaMeta:
+                add(enc, 4); table(v.children.size(), sizeof(MetaProp));
+                for (const MetaProp& p : v.children) { str(p.key); meta(p.value); }
+                break;
+            default: break;
+        }
+    }
+};
+}  // namespace
+
+namespace detail {
+// Exact encoded size and the reader's decoded-byte charge for a structurally valid rig (mirrors encodeRigUnchecked
+// and readRig; the tests pin the agreement).
+void measureRig(const Rig& rig, uint64_t& encoded, uint64_t& decoded) {
+    Measure m;
+    add(m.enc, 8 + 4 + 12 + 4 + 4);
+    m.table(rig.header.sources.size(), sizeof(SourceDigest));
+    for (const SourceDigest& s : rig.header.sources) { m.str(s.path); m.str(s.digest); }
+    add(m.enc, 4); m.table(rig.nodes.size(), sizeof(NodeRec));
+    for (const NodeRec& n : rig.nodes) {
+        m.str(n.name); add(m.enc, 64 + 4 + 4 + 4 * uint64_t{n.meshes.size()}); m.table(n.meshes.size(), 4);
+    }
+    add(m.enc, 4); m.table(rig.meta.size(), sizeof(MetaRec));
+    for (const MetaRec& r : rig.meta) { add(m.enc, 4); m.str(r.key); m.meta(r.value); }
+    add(m.enc, 4); m.table(rig.clips.size(), sizeof(ClipRec));
+    for (const ClipRec& c : rig.clips) {
+        m.str(c.name); add(m.enc, 16 + 4); m.table(c.channels.size(), sizeof(ChannelRec));
+        for (const ChannelRec& ch : c.channels) {
+            m.str(ch.nodeName);
+            add(m.enc, 12 + 21 * uint64_t{ch.pos.size()} + 25 * uint64_t{ch.rot.size()} + 21 * uint64_t{ch.scl.size()});
+            m.table(ch.pos.size(), sizeof(KeyV3)); m.table(ch.rot.size(), sizeof(KeyQ)); m.table(ch.scl.size(), sizeof(KeyV3));
+        }
+        add(m.enc, 4 + 4 * uint64_t{c.nodeChannel.size()}); m.table(c.nodeChannel.size(), 4);
+    }
+    add(m.enc, 4); m.table(rig.bones.size(), sizeof(BoneRec));
+    for (const BoneRec& b : rig.bones) { m.str(b.name); add(m.enc, 64 + 4); }
+    add(m.enc, 4); m.table(rig.parts.size(), sizeof(PartRec));
+    for (const PartRec& p : rig.parts) {
+        m.str(p.meshName); add(m.enc, 12 + 64 + 16);
+        add(m.enc, 4 * (uint64_t{p.pos.size()} + p.nrm.size() + p.uv0.size() + p.idx.size()));
+        m.table(p.pos.size(), 4); m.table(p.nrm.size(), 4); m.table(p.uv0.size(), 4); m.table(p.idx.size(), 4);
+    }
+    add(m.enc, 4); m.table(rig.materials.size(), sizeof(MaterialRec));
+    for (const MaterialRec& r : rig.materials) {
+        m.str(r.name); m.str(r.alphaMode); m.str(r.baseTex); m.str(r.diffTex); m.str(r.baseTexEmbedded); m.str(r.diffTexEmbedded);
+        add(m.enc, 4 + 34);
+    }
+    encoded = m.enc;
+    decoded = m.dec;
+}
+
+std::optional<std::vector<uint8_t>> writeRigWithLimits(const Rig& rig, uint64_t maxBlobBytes, uint64_t maxDecodedBytes) {
     if (!validateRig(rig)) return std::nullopt;
-    return detail::encodeRigUnchecked(rig);
+    uint64_t enc = 0, dec = 0;
+    measureRig(rig, enc, dec);
+    if (enc > maxBlobBytes || dec > maxDecodedBytes) return std::nullopt;  // the reader would refuse this blob
+    return encodeRigUnchecked(rig);
+}
+}  // namespace detail
+
+std::optional<std::vector<uint8_t>> writeRig(const Rig& rig) {
+    return detail::writeRigWithLimits(rig, kMaxBlobBytes, detail::kMaxDecodedBytes);
 }
 
 std::optional<Rig> readRig(std::span<const uint8_t> blob) {
-    if (blob.size() > kMaxBlobBytes || blob.size() < sizeof kMagic + 4) return std::nullopt;
+    return detail::readRigWithLimits(blob, kMaxBlobBytes, detail::kMaxDecodedBytes);
+}
+
+namespace detail {
+std::optional<Rig> readRigWithLimits(std::span<const uint8_t> blob, uint64_t maxBlobBytes, uint64_t maxDecodedBytes) {
+    if (blob.size() > maxBlobBytes || blob.size() < sizeof kMagic + 4) return std::nullopt;
     if (std::memcmp(blob.data(), kMagic, sizeof kMagic) != 0) return std::nullopt;
     try {
         Reader r{blob, sizeof kMagic};
+        r.budget = maxDecodedBytes;
         if (r.u32() != kSchemaVersion) return std::nullopt;
         Rig rig;
         rig.header.assimpMajor = r.u32(); rig.header.assimpMinor = r.u32(); rig.header.assimpRevision = r.u32();
         rig.header.postProcessFlags = r.u32();
-        rig.header.sources.resize(r.count(kMinSource));
+        r.grow(rig.header.sources, r.count(kMinSource));
         for (SourceDigest& s : rig.header.sources) { s.path = r.str(); s.digest = r.str(); if (!r.ok) return std::nullopt; }
 
-        rig.nodes.resize(r.count(kMinNode));
+        r.grow(rig.nodes, r.count(kMinNode));
         for (NodeRec& n : rig.nodes) {
             n.name = r.str(); r.m16(n.rest16); n.parent = r.i32();
-            n.meshes.resize(r.count(kMinU32));
+            r.grow(n.meshes, r.count(kMinU32));
             for (uint32_t& m : n.meshes) m = r.u32();
             if (!r.ok) return std::nullopt;
         }
-        rig.meta.resize(r.count(kMinMeta));
+        r.grow(rig.meta, r.count(kMinMeta));
         for (MetaRec& m : rig.meta) {
             m.node = r.i32(); m.key = r.str(); readMeta(r, m.value, 0);
             if (!r.ok) return std::nullopt;
         }
 
-        rig.clips.resize(r.count(kMinClip));
+        r.grow(rig.clips, r.count(kMinClip));
         for (ClipRec& c : rig.clips) {
             c.name = r.str(); c.duration = r.f64(); c.ticksPerSecond = r.f64();
-            c.channels.resize(r.count(kMinChannel));
+            r.grow(c.channels, r.count(kMinChannel));
             for (ChannelRec& ch : c.channels) {
                 ch.nodeName = r.str();
-                ch.pos.resize(r.count(kMinKeyV3));
+                r.grow(ch.pos, r.count(kMinKeyV3));
                 for (KeyV3& k : ch.pos) { k.time = r.f64(); k.interp = r.u8(); for (float& x : k.v) x = r.f32(); }
-                ch.rot.resize(r.count(kMinKeyQ));
+                r.grow(ch.rot, r.count(kMinKeyQ));
                 for (KeyQ& k : ch.rot) { k.time = r.f64(); k.interp = r.u8(); for (float& x : k.q) x = r.f32(); }
-                ch.scl.resize(r.count(kMinKeyV3));
+                r.grow(ch.scl, r.count(kMinKeyV3));
                 for (KeyV3& k : ch.scl) { k.time = r.f64(); k.interp = r.u8(); for (float& x : k.v) x = r.f32(); }
                 if (!r.ok) return std::nullopt;
             }
-            c.nodeChannel.resize(r.count(kMinU32));
+            r.grow(c.nodeChannel, r.count(kMinU32));
             for (int32_t& ci : c.nodeChannel) ci = r.i32();
             if (!r.ok) return std::nullopt;
         }
 
-        rig.bones.resize(r.count(kMinBone));
+        r.grow(rig.bones, r.count(kMinBone));
         for (BoneRec& b : rig.bones) { b.name = r.str(); r.m16(b.offset16); b.node = r.i32(); if (!r.ok) return std::nullopt; }
 
-        rig.parts.resize(r.count(kMinPart));
+        r.grow(rig.parts, r.count(kMinPart));
         for (PartRec& p : rig.parts) {
             p.meshName = r.str(); p.boneIdx = r.i32(); p.numBones = r.u32(); p.materialIdx = r.u32(); r.m16(p.offset16);
-            p.pos.resize(r.count(kMinU32)); for (float& f : p.pos) f = r.f32();
-            p.nrm.resize(r.count(kMinU32)); for (float& f : p.nrm) f = r.f32();
-            p.uv0.resize(r.count(kMinU32)); for (float& f : p.uv0) f = r.f32();
-            p.idx.resize(r.count(kMinU32)); for (uint32_t& i : p.idx) i = r.u32();
+            r.grow(p.pos, r.count(kMinU32)); for (float& f : p.pos) f = r.f32();
+            r.grow(p.nrm, r.count(kMinU32)); for (float& f : p.nrm) f = r.f32();
+            r.grow(p.uv0, r.count(kMinU32)); for (float& f : p.uv0) f = r.f32();
+            r.grow(p.idx, r.count(kMinU32)); for (uint32_t& i : p.idx) i = r.u32();
             if (!r.ok) return std::nullopt;
         }
 
-        rig.materials.resize(r.count(kMinMaterial));
+        r.grow(rig.materials, r.count(kMinMaterial));
         for (MaterialRec& m : rig.materials) {
             auto flag = [&r] { const uint8_t b = r.u8(); if (b > 1) r.ok = false; return b == 1; };
             m.name = r.str(); m.hasName = flag();
@@ -339,6 +457,7 @@ std::optional<Rig> readRig(std::span<const uint8_t> blob) {
         return std::nullopt;
     }
 }
+}  // namespace detail
 
 std::optional<size_t> findClipIndex(const Rig& rig, std::string_view name) {
     for (size_t i = 0; i < rig.clips.size(); ++i)
