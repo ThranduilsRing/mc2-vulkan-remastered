@@ -306,10 +306,16 @@ def ember_runner_pids(self_pid=None):
     out = []
     try:
         import psutil  # noqa: PLC0415
-        for pr in psutil.process_iter(["pid", "name", "cmdline"]):
-            cl = " ".join(pr.info.get("cmdline") or [])
+        # name first (cheap, no handle): only python images pay for a cmdline read, so a hung GUI process is never opened
+        for pr in psutil.process_iter(["pid", "name"]):
             nm = (pr.info.get("name") or "").lower()
-            if "ember_runner.py" in cl and (nm.startswith("python") or nm.startswith("py")):
+            if not (nm.startswith("python") or nm.startswith("py")):
+                continue
+            try:
+                cl = " ".join(pr.cmdline() or [])
+            except (psutil.Error, OSError):
+                continue
+            if "ember_runner.py" in cl:
                 out.append(pr.info["pid"])
     except ImportError:
         import subprocess  # noqa: PLC0415
