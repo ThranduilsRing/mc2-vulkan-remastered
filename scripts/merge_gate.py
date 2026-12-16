@@ -1652,6 +1652,12 @@ def execute_window(steps, head, dry_run=False, keep_going=False, farm_determinis
                 on_result(rc)
             return rc
         steps = [s for s in steps if s not in pre_gate]
+    if not dry_run and install is not None and all(e.get("MC2_GATE_SKIP_REASON") for _, _, e in steps):
+        # Only skipped stages remain (an offline-only partial gate, e.g. merge_run's `--stages contracts` beside the build): nothing will
+        # run on the install, so it is not staged (stage_published cooks/prunes into it while the window's full gate may be using it).
+        if on_result:
+            on_result(0)
+        return 0
     if not dry_run:
         steps = settle_capture_reference(steps, restore=True)
     if install is not None:

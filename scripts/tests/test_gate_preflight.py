@@ -249,3 +249,14 @@ def test_offline_only_partial_gate_skips_exe_and_install_identity(tmp_path, monk
     assert gate.preflight('a' * 40, tmp_path / 'install', 92, steps, seed=tmp_path / 'install') == int(fails)
     out = capsys.readouterr().out
     assert ('stale or dirty' in out and 'published identity' in out) if fails else 'preflight PASS' in out
+
+
+def test_offline_only_partial_gate_never_stages_the_install(tmp_path, monkeypatch):
+    """`--stages contracts --install X` beside the window's build must not cook/prune into X (the full gate may be using it)."""
+    monkeypatch.setattr(gate, 'stage_published', lambda *a, **k: pytest.fail('staged the install'))
+    monkeypatch.setattr(gate, 'settle_capture_reference', lambda *a, **k: pytest.fail('touched capture reference'))
+    monkeypatch.setattr(gate, 'execute', lambda steps, *a, **k: 0)
+    got = []
+    steps = [('contracts', ['c'], {}), ('deploy', ['d'], {'MC2_GATE_SKIP_REASON': 'operator stage filter; partial gate'}),
+             ('tier1', ['t'], {'MC2_GATE_SKIP_REASON': 'operator stage filter; partial gate'})]
+    assert gate.execute_window(steps, 'h' * 40, install=tmp_path, on_result=got.append) == 0 and got == [0]
