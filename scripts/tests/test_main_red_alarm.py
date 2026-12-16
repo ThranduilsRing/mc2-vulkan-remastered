@@ -399,3 +399,98 @@ def test_guard_since_defaults_to_newest_pass_ancestor(tmp_path):
     mra.record(_commit_pin(work, "Repin-Sim: mc2_10 -- x"), "FAIL", path=rec)
     assert mra.default_since(str(work), "HEAD", rec) == gated
     assert mra.default_since(str(work), "HEAD", str(tmp_path / "none.json")) is None
+
+
+
+# ---- tooling-only fast path (owner 12-16) -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("paths,light", [
+    (["tools/ops/x.py", "scripts/tests/test_x.py", "docs/a.md", "NOTES.md", ".claude/agents/m.md"], True),
+    (["tools/main_red_alarm.py"], True),
+    (["code/foo.cpp"], False),
+    (["mclib/camera.h"], False),
+    (["shaders/a.frag"], False),
+    (["CMakeLists.txt"], False),
+    (["tools/mc2_launcher/CMakeLists.txt"], False),
+    (["scripts/merge_gate.py"], False),
+    (["tools/box_run.py"], False),
+    (["tools/ops/x.cpp"], False),
+    (["data/mission.fit"], False),
+    (["tools/ops/x.py", "GameOS/a.cpp"], False),
+    ([], False),
+])
+def test_light_paths(paths, light):
+    assert mra.light_paths(paths)[0] is light
+
+
+def _tooling_repo(tmp_path, touch):
+    work, gated = _clone_pair(tmp_path)
+    rec = str(tmp_path / "rec.json")
+    mra.record(gated, "PASS", path=rec)
+    (work / "tools").mkdir(exist_ok=True)
+    (work / "code").mkdir(exist_ok=True)
+    tip = gated
+    for name in touch:
+        tip = _commit(work, name, "x = 1\n")
+    _git(work, "push", "-q", "origin", "main")
+    return work, gated, tip, rec
+
+
+def test_tooling_only_tip_inherits_green_after_quick_check(tmp_path, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: calls.append(cmd) or 0)
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 0
+    r = mra.load(rec)[tip]
+    assert r["status"] == "PASS" and r["note"].startswith("inherited")
+    assert len(calls) <= 1 and all("pytest" in c for c in map(" ".join, calls))   # only the quick pytest ran, never the box gate
+
+
+def test_quick_check_failure_is_fail(tmp_path, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+    (work / "scripts" / "tests").mkdir(parents=True)
+    _commit(work, "scripts/tests/test_q.py", "def test_q():\n    assert True\n")
+    _git(work, "push", "-q", "origin", "main")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 1)
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 1
+    assert mra.load(rec)[mra.rev(str(work), "origin/main")]["status"] == "FAIL"
+
+
+def test_syntax_error_in_changed_py_fails_quick_check(tmp_path, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, [])
+    (work / "tools").mkdir(exist_ok=True)
+    _commit(work, "tools/bad.py", "def (:\n")
+    _git(work, "push", "-q", "origin", "main")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 0)
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 1
+
+
+def test_runtime_tip_still_gets_the_full_gate(tmp_path, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py", "code/b.cpp"])
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: calls.append(cmd) or 0)
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 0
+    assert "box_run.py" in " ".join(calls[0]) and not mra.load(rec)[tip]["note"].startswith("inherited")
+
+
+def test_inherited_pass_is_not_a_base_so_the_diff_stays_cumulative(tmp_path):
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+    mra.record(tip, "PASS", "inherited green from x", rec)
+    assert mra.full_pass_base(str(work), "HEAD", rec) == gated
+
+
+def test_check_never_blocks_a_pending_tooling_only_tip(tmp_path, monkeypatch, capsys):
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+    monkeypatch.setenv("MC2_QUICK_KICK", "0")
+    rc = mra.main(["--root", str(work), "--record-file", rec, "check", "--max-age-min", "0"])
+    assert rc == 0 and "PENDING" in capsys.readouterr().out
+
+
+def test_check_still_flags_unverified_runtime_tip(tmp_path, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["code/b.cpp"])
+    monkeypatch.setenv("MC2_QUICK_KICK", "0")
+    assert mra.main(["--root", str(work), "--record-file", rec, "check", "--max-age-min", "0"]) == 1
