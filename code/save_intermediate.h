@@ -6,6 +6,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 #include "../mclib/file.h"
@@ -22,9 +23,10 @@ struct IntermediateHooks {
 // create() opens the scratch file and returns true on success; fill() writes it; closeOk() closes it and returns true when every
 // write and the close took (check writeFailed AFTER close: the footer is written by close).
 template <class Create, class Fill, class CloseOk>
-std::optional<std::vector<std::uint8_t>> writeIntermediate(const std::string& path, Create&& create, Fill&& fill, CloseOk&& closeOk,
+std::optional<std::vector<std::uint8_t>> writeIntermediate(std::string_view pathView, Create&& create, Fill&& fill, CloseOk&& closeOk,
     const IntermediateHooks& hooks = {})
 {
+    const std::string path(pathView);
     struct Scratch {
         const std::string& path;
         ~Scratch() { std::error_code ec; std::filesystem::remove(path, ec); }
