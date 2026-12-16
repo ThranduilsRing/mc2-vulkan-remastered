@@ -1,3 +1,4 @@
+#include "code/atomic_text_write.h"
 #include "../../mclib/campaign_mod_catalogue.h"
 // Trigger: code/game_rules.h, the [GameRules] campaign save block (LogisticsMissionInfo::save/load) and the options.cfg GameRules keys.
 // rules-core: nothing reads the rules for gameplay yet, so these pin the defaults, the descriptor table, validation, persistence and the
@@ -1127,7 +1128,7 @@ TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save c
 
     // A ruleset file on disk: save, read back, load; the knobs come back and the file is also a valid mod rules file.
     const std::string rsPath = "game_rules_adv_ruleset.cfg";
-    { std::ofstream out(rsPath, std::ios::binary); out << rulesetText(custom); }
+    REQUIRE(mc2::io::writeRulesetFile(rsPath, rulesetText(custom)) == nullptr);
     GameRules loadedRules; std::vector<std::string> changed, problems;
     applyModRulesText(loadedRules, fileText(rsPath), changed, problems);
     std::remove(rsPath.c_str());

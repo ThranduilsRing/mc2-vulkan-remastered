@@ -4,6 +4,7 @@
 #define GAMERULESDIALOG_CPP
 // GameRulesDialog: see gamerulesdialog.h. Rows are generated from mc2::rules::kRules; the page (mcl_gamerules.fit) supplies kPageRows slots.
 #include "gamerulesdialog.h"
+#include "atomic_text_write.h"
 #include "mainmenu.h"
 #include "imgui.h"
 #include "net/user_paths.h"
@@ -871,9 +872,8 @@ void GameRulesDialog::drawAdvanced()
 			std::error_code ec;
 			std::filesystem::create_directories( rulesetFolder(), ec );
 			const auto path = rulesetFolder() / ( name + ".cfg" );
-			std::ofstream out( path, std::ios::binary );
-			out << rules::rulesetText( working );
-			advancedNotice = out ? "Saved " + path.string() : "Could not write " + path.string();
+			const char* failed = mc2::io::writeRulesetFile( path, rules::rulesetText( working ) );
+			advancedNotice = !failed ? "Saved " + path.string() : "Could not write " + path.string() + " (" + failed + "); the old file is untouched";
 		}
 	}
 	ImGui::Text( "Saved rulesets (click to load):" );
