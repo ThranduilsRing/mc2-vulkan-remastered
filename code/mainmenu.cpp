@@ -45,6 +45,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "net/runtime.h"
 #include "diagnostic_trace.h"
 #include "utils/mc2log.h"
+#include "menu_save.h"
 #include <map>
 #include <set>
 #include <optional>
@@ -1016,23 +1017,14 @@ void MainMenu::update()
 				mc2::platform::CreateSaveDirectory( savePath );
 
 				// Written beside the target and moved over it only when complete: a failed write never costs the player the save it replaces.
-				const std::string scratchName = std::string( name ) + ".tmp";
 				bool saveOk = false;
 				if ( !nameFits )
 					MC2_LOG(Io, Error, "save: the file name is too long, nothing was saved");
-				else if ( NO_ERR != file.createWithCase( scratchName.c_str() ) )
-					MC2_LOG(Io, Error, "save: couldn't open {}; the previous save is untouched", mc2::fmt::safe(scratchName.c_str()));
 				else
-				{
-					const long saved = LogisticsData::instance->save( file );
-					file.close();
-					saveOk = saved == 0 && mc2::platform::ReplaceNativeFile( scratchName, name );
-					if ( !saveOk )
-					{
-						MC2_LOG(Io, Error, "save: writing {} failed (code {}); the previous save is untouched", mc2::fmt::safe(name), saved);
-						mc2::platform::RemovePath( scratchName.c_str() );
-					}
-				}
+					saveOk = mc2::saveLogisticsFile( name, file,
+						[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
+						[]( const std::string& from, const std::string& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+						[]( const std::string& s ) { mc2::platform::RemovePath( s.c_str() ); } );
 				LogisticsSaveDialog::instance()->end();
 				bSave = bLoad = 0;
 				if ( saveOk )
