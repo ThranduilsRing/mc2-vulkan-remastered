@@ -168,6 +168,13 @@ bool Image::loadPNG(const unsigned char* mem, size_t len)
 	return loadWICFromMemory(mem, len);
 }
 
+// RLE: type 10 at any supported depth, type 11 (grayscale) only at 8 bpp.
+static bool isRleTga(const TGAHeader& header)
+{
+	if (header.imageType == static_cast<unsigned char>(TGADataType::kRLERGB)) return true;
+	return header.imageType == static_cast<unsigned char>(TGADataType::kCompressedBlackAndWhite) && header.bpp == 8;
+}
+
 // Pixel bytes a TGA header claims; false for a header the loaders cannot decode safely
 // (zero dimension, unsupported depth, or an image over the 1 GiB allocation cap).
 static bool tgaPixelBytes(const TGAHeader& header, size_t& bytes)
@@ -210,7 +217,7 @@ bool Image::loadTGA(FILE* file)
 		if (fread(readPixels, claimedBytes, 1, file) == 1)
 			rv = loadTGA(&header, readPixels);
 	}
-	else if(header.imageType == static_cast<unsigned char>(TGADataType::kRLERGB)) {
+	else if(isRleTga(header)) {
 
 		size_t fpos = ftell(file);
 		fseek(file, 0, SEEK_END);
@@ -262,7 +269,7 @@ bool Image::loadTGA(const unsigned char* mem, size_t len)
 		rv = loadTGA(&header, readPixels);
 		readPixelsOwner.reset();
 	}
-	else if(header.imageType == static_cast<unsigned char>(TGADataType::kRLERGB)) {
+	else if(isRleTga(header)) {
 		rv = loadCompressedTGA(&header, mem, len);
 	}
 
