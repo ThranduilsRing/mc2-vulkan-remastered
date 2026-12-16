@@ -29,19 +29,64 @@ struct MechBucketRun {
     uint32_t count;   // entries sharing one key
 };
 
-// Sort `entries` by (key, si) in place and rebuild `runs` (cleared, capacity kept).
+// Group `entries` (emitted in ascending si) by key: hash the keys to dense ids, sort only the distinct keys, then
+// stable-scatter the entries into key order. Result: entries sorted by (key, si) and `runs` of equal keys (cleared,
+// capacity kept). Cost is O(n) hashing + O(u log u) over the u distinct keys (a few dozen per flush), not O(n log n).
 inline void groupMechBuckets(std::vector<MechBucketEntry>& entries, std::vector<MechBucketRun>& runs) {
-    std::sort(entries.begin(), entries.end(), [](const MechBucketEntry& a, const MechBucketEntry& b) {
-        if (a.key < b.key) return true;
-        if (b.key < a.key) return false;
-        return a.si < b.si;
-    });
-    runs.clear();
+    static std::vector<uint32_t> table;        // open addressing: slot -> distinct id + 1 (0 = empty)
+    static std::vector<MechBucketKey> uniq;    // distinct keys in first-seen order
+    static std::vector<uint32_t> ids, order, rankOf, cursor;
+    static std::vector<MechBucketEntry> out;
     const uint32_t n = static_cast<uint32_t>(entries.size());
-    for (uint32_t i = 0; i < n;) {
-        uint32_t j = i + 1;
-        while (j < n && !(entries[i].key < entries[j].key)) ++j;
-        runs.push_back({i, j - i});
-        i = j;
+    runs.clear();
+    if (n == 0u) return;
+    uint32_t cap = 16u;
+    while (cap < n * 2u) cap <<= 1;
+    table.assign(cap, 0u);
+    uniq.clear();
+    ids.resize(n);
+    const uint32_t mask = cap - 1u;
+    for (uint32_t i = 0; i < n; ++i) {
+        const MechBucketKey& k = entries[i].key;
+        uint64_t h = (uint64_t(k.typeLodIdx) << 32 | k.globalPacketIdx) * 0x9E3779B97F4A7C15ull;
+        h ^= (uint64_t(k.texHandle) << 32 | k.materialFlags) * 0xC2B2AE3D27D4EB4Full;
+        h ^= h >> 29;
+        uint32_t slot = static_cast<uint32_t>(h) & mask;
+        for (;;) {
+            const uint32_t t = table[slot];
+            if (t == 0u) {
+                uniq.push_back(k);
+                table[slot] = static_cast<uint32_t>(uniq.size());
+                ids[i] = static_cast<uint32_t>(uniq.size()) - 1u;
+                break;
+            }
+            const MechBucketKey& u = uniq[t - 1u];
+            if (u.typeLodIdx == k.typeLodIdx && u.globalPacketIdx == k.globalPacketIdx && u.texHandle == k.texHandle &&
+                u.materialFlags == k.materialFlags) {
+                ids[i] = t - 1u;
+                break;
+            }
+            slot = (slot + 1u) & mask;
+        }
     }
+    const uint32_t u = static_cast<uint32_t>(uniq.size());
+    order.resize(u);
+    for (uint32_t d = 0; d < u; ++d) order[d] = d;
+    std::sort(order.begin(), order.end(), [](uint32_t a, uint32_t b) { return uniq[a] < uniq[b]; });
+    rankOf.resize(u);
+    cursor.resize(u);
+    for (uint32_t r = 0; r < u; ++r) {
+        rankOf[order[r]] = r;
+        runs.push_back({0u, 0u});
+    }
+    for (uint32_t i = 0; i < n; ++i) ++runs[rankOf[ids[i]]].count;
+    uint32_t pos = 0;
+    for (uint32_t r = 0; r < u; ++r) {
+        runs[r].begin = pos;
+        cursor[r] = pos;
+        pos += runs[r].count;
+    }
+    out.resize(n);
+    for (uint32_t i = 0; i < n; ++i) out[cursor[rankOf[ids[i]]]++] = entries[i];
+    entries.swap(out);
 }
