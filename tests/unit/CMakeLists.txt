@@ -155,6 +155,7 @@ add_executable(mc2_tests
     test_skin_rig.cpp  # PRECOOK-03 S2: MC2PSKN1 rig schema, round trip, reader validation, aiScene extractor (links Assimp unconditionally in mc2_tests)
     ${MC2_WORKTREE_ROOT}/mclib/skin_rig.cpp
     ${MC2_WORKTREE_ROOT}/mclib/skin_rig_extract.cpp
+    test_skin_rebake.cpp  # PRECOOK-03 S4b: exact scene rebake parity
     test_rig_plan.cpp  # PRECOOK-03 S3a: RigPlan tables equal production BuildPlan (synthetic aiScene)
     ${MC2_WORKTREE_ROOT}/mclib/rig_plan.cpp
     test_height_sig.cpp  # gameplay_height.sig hash equals the Python writer's test vector (header-only)
