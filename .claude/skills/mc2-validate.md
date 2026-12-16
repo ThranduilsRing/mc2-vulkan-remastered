@@ -11,6 +11,8 @@ Run the deployed mc2.exe in validation mode for autonomous build-test iteration.
 
 Build and deploy first using `/mc2-build-deploy`.
 
+Lanes never launch mc2.exe directly (lane-rules.md section 1: harness only, off-screen); this recipe is for the orchestrator on an installed build while the owner is not playing (`py -3 A:/Games/mc2-ops/whose_mc2.py` exit 0).
+
 ## Steps
 
 1. **Run validation**:

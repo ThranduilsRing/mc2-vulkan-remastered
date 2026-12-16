@@ -6,13 +6,13 @@ Standing goal (owner 12-02, do not remove): approach the theoretical maximum fra
 ## Integration and tools
 - Integration branch is `origin/main` (name in `A:/Games/mc2-ops/INTEGRATION_REF`). Lanes branch from it; merges push to it.
 - Run tools (`tools/box_run.py`, `lane_slot.py`, `lane_merge.py`) from `A:/Games/mc2-maintools`, a worktree kept at origin/main. `A:/Games/mc2-main` is parked on an old branch: not main, not a source of tools.
-- Lane rules for every agent and model: `A:/Games/mc2-ops/lane-rules.md` (current text only). Models: lanes Sonnet, reviews GLM 5.4; Opus only owner-named or RCA-CRASH.
+- Lane rules for every agent and model: `A:/Games/mc2-ops/lane-rules.md` (current text only; merge policy `lane-rules-merge.md`, procedure `.claude/agents/mc2-merge.md`; authority, WIP and intake `OPERATING-MODEL.md`). Model choices live in operational config (OPERATING-MODEL section 6; MEMORY STANDING: Sonnet implements and merges, GLM 5.4 reviews, Opus only owner-named or RCA-CRASH).
 
 ## Invariants
 - One writer per worktree. Lanes commit locally on their own branch, stage by explicit path, never push; merges push. Never touch `README.md`.
 - Vulkan only (the GL backend is gone). Features ship ON; an `MC2_*` gate is a temporary kill-switch (`docs/flags.auto.yaml`).
 - Never trade looks for speed unless the owner agrees: optimize first, win looks back on the fast path.
-- Proof: offline checks first (SLIM PROOF, lane-rules §7: one build + the one cheapest check at the final commit, plus `lane_merge.py --lint HEAD`); a game run only for what pixels or runtime alone can show. Visual change: open the montage yourself. "Delivered" = rendering in the owner's install.
+- Proof: SLIM PROOF, lane-rules §7 (offline first; a game run only for what pixels or runtime alone can show). Visual change: open the montage yourself. "Delivered" = rendering in the owner's install.
 - The owner's installs (`A:/Games/mc2-opengl/`, golden `mc2-win64-v0.4c/`) are never overwritten or deployed to while the owner plays.
 
 ## Build and deploy
