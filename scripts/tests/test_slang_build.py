@@ -165,7 +165,15 @@ def test_absolute_vulkan_indices_and_specialization_abi():
     from vk_shader_reload import abi
 
     for path in (Path(ROOT) / "shaders/vulkan").rglob("*.slang"):
-        assert not re.search(r"\bSV_(Vertex|Instance)ID\b", path.read_text(encoding="utf-8"), re.I), path
+        relative = re.findall(r"\bSV_(Vertex|Instance)ID\b", path.read_text(encoding="utf-8"), re.I)
+        if path.name == "terrain_cache_bake.vert.slang":
+            # Main's procedural cache grid deliberately starts every draw at zero.
+            # Keep its relative ID semantics; a nonzero firstVertex must revisit this exception.
+            assert relative == ["Vertex"]
+            host = (Path(ROOT) / "GameOS/gameos/vulkan_terrain_cache.cpp").read_text(encoding="utf-8")
+            assert "vkCmdDraw(cb, static_cast<uint32_t>(t.grid * t.grid) * 6u, 1, 0, 0);" in host
+        else:
+            assert not relative, path
 
     def spec(**changes):
         record = dict(id=3, variable_id=14, type="uint", default_value=1)
