@@ -172,3 +172,11 @@ def test_tick_shows_glm_effort_and_raises_alarm(tmp_path, monkeypatch):
     line = (tmp_path / "state" / "USAGE.txt").read_text()
     assert "glm runs today 2 (high x1 max x1; avg effort 4.5; 11.0 min/run; 24h avg 4.5)" in line
     assert dict((c, b) for c, b, _ in results)["glm_effort_high"] == "ALARM"
+
+
+def test_effort_stats_excludes_codex_rows(tmp_path):
+    f = _calls(tmp_path, [
+        "2026-12-13T16:00:00Z,2026-12-13T16:10:00Z,zai,m,medium,a,0",
+        "2026-12-13T16:20:00Z,2026-12-13T16:40:00Z,codex,m,max,b,0"])
+    st = uw.effort_stats(uw.read_calls(f), NOW_OFF)
+    assert st["runs_today"] == 1 and st["n_24h"] == 1 and uw.effort_high(st) is None

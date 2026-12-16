@@ -27,6 +27,9 @@ WARM_DONE = r"\[warm\] done rc=0\b"
 WARM_FAIL = r"\[warm\] done rc=(?!0\b)\d+|^Traceback|warm: (?:skipped|yielded|tracked changes|host busy)"
 
 
+GATE_PARSE_FAIL = r"^usage: merge_gate\.py(?:\s|$)|^merge_gate\.py: error:"
+
+
 def pid_alive(pid: int) -> bool:
     from smoke_lib.child_registry import pid_alive as probe   # the one liveness probe: never os.kill on Windows
     return probe(pid)
@@ -47,6 +50,9 @@ def check(args, now=None):
     """(verdict, detail) with verdict in DONE / FAILED / WAITING."""
     text = read_tail(args.log) if args.log else ""
     if args.log:
+        # argparse exits before merge_gate opens its own log or prints a verdict.
+        if m := re.search(GATE_PARSE_FAIL, text, re.M):
+            return "FAILED", f"{args.log}: {m.group(0).strip()[:160]}"
         if args.fail and (m := re.search(args.fail, text, re.M)):
             return "FAILED", f"{args.log}: {m.group(0).strip()[:160]}"
         if args.done and (m := re.search(args.done, text, re.M)):
