@@ -58,7 +58,7 @@ split_path_contracts: @CPP tools/split scripts/check-split-path-contracts.py
 data_path_seam: @CPP Platform scripts/check-data-path-seam.py scripts/data-path-seam-baseline.txt
 capture_provenance: tests/visual tools/visual_verify scripts/run_visual_capture.py scripts/check-capture-provenance.py
 gate_farm: tools/box tools/gate_hosts.py tools/laptop_gate.py scripts/merge_gate.py scripts/tests/test_gate_farm.py scripts/tests/test_box_queue.py
-mod_smoke: mods examples/mods data tools/mod_smoke.py scripts/tests/test_mod_smoke.py scripts/tests/test_stage_root.py tests/smoke/test_mod_smoke_staging.py
+mod_smoke: mods data tools/mod_smoke.py scripts/tests/test_mod_smoke.py scripts/tests/test_stage_root.py tests/smoke/test_mod_smoke_staging.py
 logistics_art: tools/cook_logistics_art.py tools/test_cook_logistics_art.py release_assets_src/logistics release_assets/logistics
 
 # Python modules whose source directory differs from the test directory.

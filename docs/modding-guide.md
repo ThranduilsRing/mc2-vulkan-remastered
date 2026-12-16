@@ -25,7 +25,7 @@ If you want to play downloaded Magic, Omnitech or Wolfman campaigns, read [Impor
 | Use the editors and debug tools | [howto/editors/README.md](howto/editors/README.md) |
 | Read every effect field, or replace animation clips | [modding-effects.md](modding-effects.md), [modding-animations.md](modding-animations.md), [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) |
 | Read every weapon definition field | [modding-weapons.md](modding-weapons.md) |
-| Try the example unit and equipment mods | [examples/mods/README.md](../examples/mods/README.md) |
+| Try the example unit and equipment mods | [examples/mods/README.md](../mods/examples/README.md) |
 | Know the `.mc2mod` package and `package.json` format | [mod-package-format.md](mod-package-format.md) |
 
 ## Switching a mod on
@@ -47,18 +47,18 @@ All of these are off by default. With them off, stock data plays as shipped.
 | Goal | Set before `mc2.exe` | Worked example |
 |---|---|---|
 | Add a weapon by replacing the whole component table | none | [howto/add-a-weapon.md](howto/add-a-weapon.md) |
-| Add a new spawnable mech variant by replacing a chassis `.csv` | none | `sample_new_variant` in [examples/mods](../examples/mods/README.md) |
+| Add a new spawnable mech variant by replacing a chassis `.csv` | none | `sample_new_variant` in [examples/mods](../mods/examples/README.md) |
 | Add a new weapon as an equipment definition on a free row | `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_ADD=1` | `sample_equipment` |
 | Make a dormant stock weapon purchasable | `MC2_UNIT_PROFILE_DATA=1` | `core_unlocks` |
 | Change the stats of an existing stock weapon from a definition | `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_DEFINITION_SOURCE=generated` | none |
 
 The **Generated unit/equipment definitions** checkbox under **Player settings** in Graphics Options (Ctrl+Shift+G) saves `GeneratedDefinitions=1` in `options.cfg`. At the next start it sets `MC2_UNIT_PROFILE_DATA=1`, `MC2_UNIT_DEFINITION_SOURCE=generated` and `MC2_EQUIPMENT_DEFINITION_SOURCE=generated`. It does not set `MC2_EQUIPMENT_ADD`.
 
-The offline checker for these definitions, `mc2_modlint` (`tools/mc2_modlint/`), is not in the release. It is built from source as part of the developer unit-test build. See [examples/mods/README.md](../examples/mods/README.md#check-it-worked).
+The offline checker for these definitions, `mc2_modlint` (`tools/mc2_modlint/`), is not in the release. It is built from source as part of the developer unit-test build. See [examples/mods/README.md](../mods/examples/README.md#check-it-worked).
 
 ## Example mods
 
-The release has five small example mods in `examples/mods/` in the game folder: `sample_equipment`, `sample_variant`, `sample_new_variant`, `core_unlocks` and `sample_bad_mod`. They sit outside `mods/`, so they never change a game until you copy one into `mods/`. [examples/mods/README.md](../examples/mods/README.md) says what each one shows and how to run it.
+The release has five small example mods in `examples/mods/` in the game folder: `sample_equipment`, `sample_variant`, `sample_new_variant`, `core_unlocks` and `sample_bad_mod`. They sit outside `mods/`, so they never change a game until you copy one into `mods/`. [examples/mods/README.md](../mods/examples/README.md) says what each one shows and how to run it.
 
 The release also ships three mods in `mods/`:
 

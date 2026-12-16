@@ -148,7 +148,7 @@ def deploy_phase(name, timeout=600):
 
 def deploy_inputs(src_root):
     """Hash authored inputs, never the multi-GB kit store or cooked outputs."""
-    roots = ["data", "mods", "examples", "assets", "scripts", "tools", "cmake", "CMakeLists.txt",
+    roots = ["data", "mods", "assets", "scripts", "tools", "cmake", "CMakeLists.txt",
              "3rdparty/smaa", "3rdparty/cmaa2"]
     result = console_child.run_console(subprocess.run, ["git", "-C", str(src_root), "ls-files", "-z", "--cached",
                              "--others", "--exclude-standard", "--", *roots],
@@ -986,11 +986,11 @@ def ensure_beach_sand(src_root, cooker=subprocess.run):
     _ensure_cooked_normal(src_root, BEACH_SAND_COOK, BEACH_SAND_REL, "beach sand normal", cooker)
 
 # EXAMPLE-MODS-1: worked example checkbox mods, source-tracked under
-# examples/mods/. Ship to <target>/mods/<id>/ so the launcher enumerates them
+# mods/examples/. Ship to <target>/mods/<id>/ so the launcher enumerates them
 # as add-on checkboxes (a mods/ folder needs mod.json AND a data/ overlay dir
 # to count as a stackable add-on; data-less examples like sample_bad_mod /
 # core_unlocks are lint/doc fixtures and are NOT shipped).
-EXAMPLE_MODS_SRC = "examples/mods"
+EXAMPLE_MODS_SRC = "mods/examples"
 
 # UNIT/EQUIPMENT-DEFS deploy: generated definition sidecars consumed by the
 # source-flip loaders (MC2_UNIT_DEFINITION_SOURCE=generated reads
@@ -1065,7 +1065,7 @@ def generate_defs_payload(src_root, build64_root):
 
 def example_mods_payload(src_root):
     """Enumerate shippable example mods (mod.json + data/ overlay) from
-    examples/mods/ -> <target>/mods/<id>/ payload items."""
+    mods/examples/ -> <target>/mods/<id>/ payload items."""
     root = os.path.join(src_root, EXAMPLE_MODS_SRC)
     items = []
     if not os.path.isdir(root):

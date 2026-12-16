@@ -363,7 +363,6 @@ def candidate_mismatches(ma, mb, commit, install_b=None, baseline=None, install_
     baseline = Path(baseline) if baseline else asset_parity.default_ref()
     remaining = []
     for rel, line in _data_mismatch_entries(ma, mb, target, changed, report=True):
-        source_rel = "examples/" + rel if rel.startswith("mods/") else rel
         equivalent = None
         if (Path(rel).suffix.lower() in EOL_TEXT_EXTS and rel in ma and rel in mb
                 and all(root is None or ((Path(root) / rel).is_file()
@@ -371,7 +370,7 @@ def candidate_mismatches(ma, mb, commit, install_b=None, baseline=None, install_
                         for root, manifest in ((install_a, ma), (install_b, mb)))):
             equivalent = eol_equivalence(rel, ma.get(rel), mb.get(rel), install_a, install_b, baseline)
             if equivalent is None:
-                equivalent = eol_equivalence(source_rel, ma.get(rel), mb.get(rel), ROOT)
+                equivalent = eol_equivalence_from_source(rel, ma.get(rel), mb.get(rel), ROOT)
         if equivalent:
             equivalent["path"] = rel
             print(f"[ab] EOL-ONLY {rel} sha256_A={ma[rel]} sha256_B={mb[rel]} "
@@ -458,15 +457,37 @@ def cooked_payload(diff_files, commit):
     return out
 
 
-EXAMPLE_MODS_SRC = "examples/mods"  # scripts/deploy_payload.py EXAMPLE_MODS_SRC: ships to <install>/mods/<id>/
+EXAMPLE_MODS_SRC = "mods/examples"  # scripts/deploy_payload.py EXAMPLE_MODS_SRC: ships to <install>/mods/<id>/
+LEGACY_EXAMPLE_MODS_SRC = "examples/mods"  # where older commits (the A side of a window) kept them
 
 
 def repo_path_to_install(path):
     """A repo-relative git path -> the install-relative manifest path deploy_payload ships it as. Payload paths are the repo
-    paths themselves except example mods (examples/mods/<id>/... -> mods/<id>/...); the rest is unchanged."""
-    if path.startswith(EXAMPLE_MODS_SRC + "/"):
-        return "mods/" + path[len(EXAMPLE_MODS_SRC) + 1:]
+    paths themselves except example mods (mods/examples/<id>/... and, in older commits, examples/mods/<id>/... ->
+    mods/<id>/...); the rest is unchanged."""
+    for prefix in (EXAMPLE_MODS_SRC, LEGACY_EXAMPLE_MODS_SRC):
+        if path.startswith(prefix + "/"):
+            return "mods/" + path[len(prefix) + 1:]
     return path
+
+
+def example_source_candidates(rel):
+    """Repo paths that can hold an install-relative mods/<id>/... file: the example-mod source (current, then historical
+    layout) for mods/..., the path itself otherwise."""
+    if rel.startswith("mods/"):
+        tail = rel[len("mods/"):]
+        return [EXAMPLE_MODS_SRC + "/" + tail, LEGACY_EXAMPLE_MODS_SRC + "/" + tail]
+    return [rel]
+
+
+def eol_equivalence_from_source(rel, sha_a, sha_b, root):
+    """eol_equivalence witnessed from the repo source of an install-relative path (example mods live under mods/examples/,
+    or examples/mods/ in older checkouts)."""
+    for source_rel in example_source_candidates(rel):
+        proof = eol_equivalence(source_rel, sha_a, sha_b, root)
+        if proof:
+            return proof
+    return None
 
 
 LANE_BASE_BRANCH = "claude/nifty-mendeleev"

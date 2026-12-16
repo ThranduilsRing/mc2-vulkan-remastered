@@ -1275,7 +1275,7 @@ run_check "data_path_seam"         "py -3 scripts/check-data-path-seam.py --quie
 # only shrink (RULE B generated ratchet), and the four #45/#49/HUD-RES-CLAMP
 # fix sites survive (RULE C anchors). Runtime sibling: MC2_RES_ASSERT.
 run_nightly "res_aspect_contract"    "py -3 scripts/check-res-aspect-contract.py --quiet"
-# LAUNCHER-ENCODING-1: launcher-facing manifest strings (mods/ + examples/mods/
+# LAUNCHER-ENCODING-1: launcher-facing manifest strings (mods/ + mods/examples/
 # mod.json) are ASCII-only — the launcher UI is Win32 ANSI, so UTF-8 typography
 # (em-dash, curly quotes) renders as mojibake. Self-test proves a synthetic
 # em-dash manifest still fails.

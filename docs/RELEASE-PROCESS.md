@@ -79,7 +79,7 @@ release" — never listed as shipped until re-verified against the merged tree.
    the script verifies nothing leaked between zips and that INSTALL.txt, RELEASE_README.md
    and SHA256SUMS.txt name exactly the files produced (scripts/check_release_docs.py); the April 4x burn-in overlay is not shipped).
    Launch mc2.exe directly; the standalone launcher is retired. Example
-   mods come from examples/mods/ and ship outside active mods/ so they
+   mods come from mods/examples/ and ship outside active mods/ so they
    cannot alter stock missions. No local deploy mods belong in the release.
    The cut archives the matching PDBs alongside the release evidence.
    No tree models ship (owner 12-05): build_release.sh empties data/model_overrides/ to a

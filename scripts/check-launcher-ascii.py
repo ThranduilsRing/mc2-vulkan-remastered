@@ -8,7 +8,7 @@ a mod manifest must be plain 7-bit ASCII. The launcher is a Win32 ANSI app
 fail-softs by converting UTF-8->ACP at read time, but shipped manifests must
 not rely on the ACP having a mapping -- ASCII-only is the contract.
 
-Scans every mod.json under mods/ and examples/mods/ (the two launcher-visible
+Scans every mod.json under mods/ and mods/examples/ (the two launcher-visible
 manifest sources in the repo) for ANY byte >= 0x80, anywhere in the file.
 Whole-file scan on purpose: JsonGetString is a dumb byte extractor, so a
 non-ASCII byte in any field can reach the UI.
@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Manifest globs the launcher (or its deploy) reads for display strings.
 MANIFEST_GLOBS = [
     "mods/*/mod.json",
-    "examples/mods/*/mod.json",
+    "mods/examples/*/mod.json",
 ]
 
 # Suggested ASCII replacements for the usual suspects (typography that word
