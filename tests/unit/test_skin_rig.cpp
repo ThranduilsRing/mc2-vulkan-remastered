@@ -541,3 +541,87 @@ TEST_CASE("skin rig: extractor output equals the aiScene field by field after a 
     CHECK(m2.baseColor[3] == 0.5f);
     CHECK_FALSE(m2.hasAlphaMode);
 }
+
+// ---- PRECOOK-03 decoded-memory budget (lane 132). The seam below is defined in skin_rig.cpp, deliberately not in skin_rig.h.
+namespace mc2::skin::detail {
+struct ReadStats { uint64_t attempts, largestAttempt, largestPerformed, charged; };
+ReadStats& readStats();
+extern const uint64_t kMaxDecodedBytes;
+std::optional<Rig> readRigWithLimits(std::span<const uint8_t> blob, uint64_t maxBlobBytes, uint64_t maxDecodedBytes);
+std::optional<std::vector<uint8_t>> writeRigWithLimits(const Rig& rig, uint64_t maxBlobBytes, uint64_t maxDecodedBytes);
+void measureRig(const Rig& rig, uint64_t& encoded, uint64_t& decoded);
+}  // namespace mc2::skin::detail
+
+namespace {
+constexpr uint64_t kNoLimit = uint64_t{1} << 40;
+
+void resetStats() { mc2::skin::detail::readStats() = {}; }
+
+// Metadata-heavy synthetic rig: kids x kids nested aiMetadata under one node (wire ~6 B per leaf, decoded ~hundreds).
+Rig metaHeavyRig(int kids) {
+    Rig r = minimalRig();
+    MetaRec m; m.node = 0; m.key = "heavy"; m.value.kind = kMetaMeta;
+    for (int a = 0; a < kids; ++a) {
+        MetaProp pa; pa.key = "a"; pa.value.kind = kMetaMeta;
+        for (int b = 0; b < kids; ++b) { MetaProp pb; pb.key = "b"; pb.value.kind = kMetaBool; pb.value.i = b & 1; pa.value.children.push_back(pb); }
+        m.value.children.push_back(pa);
+    }
+    r.meta.push_back(m);
+    return r;
+}
+}  // namespace
+
+TEST_CASE("skin rig budget: decoded size beyond the ceiling is refused before the large resize")
+{
+    using namespace mc2::skin::detail;
+    // Wire-cheap, decode-expensive: 3000 one-byte-tag children (~6 wire bytes each) decode to 3000 * sizeof(MetaProp).
+    Rig flat = minimalRig();
+    MetaRec m; m.node = 0; m.key = "k"; m.value.kind = kMetaMeta;
+    for (int i = 0; i < 3000; ++i) { MetaProp p; p.value.kind = kMetaBool; m.value.children.push_back(p); }
+    flat.meta.push_back(m);
+    const auto blob = encode(flat);
+    const uint64_t ceiling = 64 * 1024;
+    REQUIRE(blob.size() < ceiling / 2);  // the wire-size check alone would accept this
+
+    resetStats();
+    CHECK_FALSE(readRigWithLimits(blob, kNoLimit, ceiling).has_value());
+    CHECK(readStats().largestAttempt > ceiling);      // the hook saw the oversized request ...
+    CHECK(readStats().largestPerformed <= ceiling);   // ... and no allocation past the budget was carried out
+    CHECK(readStats().charged <= ceiling);
+}
+
+TEST_CASE("skin rig budget: nested metadata is charged cumulatively")
+{
+    using namespace mc2::skin::detail;
+    const Rig rig = metaHeavyRig(40);
+    const auto blob = encode(rig);
+    uint64_t enc = 0, dec = 0;
+    measureRig(rig, enc, dec);
+    resetStats();
+    CHECK_FALSE(readRigWithLimits(blob, kNoLimit, dec - 1).has_value());
+    CHECK(readStats().largestAttempt <= dec - 1);     // every single table fits; only the running total overflows
+    CHECK(readStats().charged <= dec - 1);
+    CHECK(readStats().largestPerformed <= dec - 1);
+}
+
+TEST_CASE("skin rig budget: valid rigs (handRig, minimalRig, metadata-heavy) round trip and measureRig matches reader and writer")
+{
+    using namespace mc2::skin::detail;
+    for (const Rig& rig : {handRig(), minimalRig(), metaHeavyRig(40)}) {
+        const auto blob = encode(rig);
+        uint64_t enc = 0, dec = 0;
+        measureRig(rig, enc, dec);
+        CHECK(enc == blob.size());
+        resetStats();
+        const auto back = readRig(blob);
+        REQUIRE(back.has_value());
+        CHECK(readStats().charged == dec);
+        CHECK(dec < kMaxDecodedBytes);
+        CHECK(readRigWithLimits(blob, blob.size(), dec).has_value());          // exact boundary accepted
+        CHECK_FALSE(readRigWithLimits(blob, blob.size(), dec - 1).has_value());
+        CHECK_FALSE(readRigWithLimits(blob, blob.size() - 1, dec).has_value());
+        CHECK(writeRigWithLimits(rig, enc, dec).has_value());                  // writer uses the same boundary
+        CHECK_FALSE(writeRigWithLimits(rig, enc, dec - 1).has_value());
+        CHECK_FALSE(writeRigWithLimits(rig, enc - 1, dec).has_value());
+    }
+}
