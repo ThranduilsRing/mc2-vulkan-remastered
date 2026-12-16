@@ -15,6 +15,7 @@ MAINMENU_SAVE = r"scratchName.*const long saved = LogisticsData::instance->save\
 DELETE_PROMPT = r"save_delete::resolve\( tmpName, listed \);\s*if \( !resolved \)\s*return 0;.*deleteTargetName = \*resolved;.*const std::string promptString"
 LOAD_FAILS = r"!restored\) \{.*f\.incompatibleSave = true;.*return;"
 LOAD_CALLER = r"loadLogistics\(f\);\s*if \(f\.incompatibleSave\) \{.*destroy\(\);"
+AUTOSAVE_STAGED = r"mc2::saveStaged\(.*file\.createWithCase\(.*ReplaceNativeFile"
 SAVE_VOLUME = r"parent_path\(\)\.string\(\);.*gos_GetDriveFreeSpace\(saveDir\.empty\(\) \? currentPath : saveDir\.data\(\)\)"
 
 ROWS = [
@@ -24,6 +25,8 @@ ROWS = [
     ("code/saveload_load.cpp", LOAD_FAILS, "MC2_LOG(Io, Error, \"in-mission save: the logistics data could not be fully restored (code {}), continuing\""),
     ("code/saveload.cpp", LOAD_CALLER, "loadInterface(f);\n\tloadLogistics(f);\n\tloadActivateAndFinalize();"),
     ("code/saveload.cpp", SAVE_VOLUME, "gos_GetDriveFreeSpace(currentPath);"),
+    ("code/missionresults.cpp", AUTOSAVE_STAGED, "if ( NO_ERR == file.create( path ) )\n\t\t\tLogisticsData::instance->save( file );"),
+    ("code/logistics.cpp", AUTOSAVE_STAGED, "file.create( path );\n\t\t\t\t\tLogisticsData::instance->save(file);"),
 ]
 
 

@@ -25,6 +25,9 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "mission_shot.h"
+#include "save_staged.h"
+#include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 
 void mc2MissionStartShot(std::string_view missionName)
 {
@@ -142,8 +145,13 @@ void MissionResults::end()
 		sprintf( fullName, name, pMissionName.c_str() );
 		FullPathFileName path;
 		path.init( savePath, fullName, ".fit" );
-		if ( NO_ERR == file.create( path ) )
-			LogisticsData::instance->save( file );
+		mc2::platform::CreateSaveDirectory( savePath );
+		mc2::saveStaged( std::string( path ),
+			[&]( const std::string& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
+			[&]() { return LogisticsData::instance->save( file ); },
+			[&]() { file.close(); },
+			[]( const std::string& from, const std::string& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+			[]( const std::string& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
 	}
 }
 
