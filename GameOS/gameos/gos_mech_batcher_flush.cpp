@@ -144,13 +144,19 @@ struct DrawCall {
     bool operator==(const DrawCall&) const = default;
 };
 
-// Locals the flush phases hand to each other: the bucketed submits, the bone bases and the draw-call list.
+// The flush's draw-call list, retained across flushes (cleared, capacity kept) instead of a fresh heap block every
+// populated flush; MechFlushFrame::drawCalls refers to it. flush() has two callers, both on the main thread and never
+// overlapping: mc2::VkSceneRenderer::renderListsDynamicShadowPass (mclib/vk_scene_renderer_passes.cpp) and the mech-lab
+// preview postMechPreviewGpu (code/simplecamera.cpp). The internal linkage is not synchronization: a flush from another
+// thread would need its own list.
+static std::vector<DrawCall> s_drawCalls;
+
+// Locals the flush phases hand to each other: the bucketed submits, the draw-call list and the counts.
 struct MechFlushFrame {
     size_t totalBones = 0;
     size_t totalInstances = 0;
     uint32_t totalLeaves = 0;
-    std::vector<uint32_t> actorBoneBase;
-    std::vector<DrawCall> drawCalls;
+    std::vector<DrawCall>& drawCalls = s_drawCalls;
     uint32_t drawnCalls = 0;
 
     void buildBuckets();
@@ -267,14 +273,11 @@ void MechFlushFrame::buildBuckets() {
     totalInstances = s_bucketEntries.size();
 }
 
-// Append each actor bone palette to the bone snapshot and record its base offset.
+// Publish the staged bone palettes as the bone snapshot.
 void MechFlushFrame::writeBones() {
     ZoneScopedN("DSP.MechPack.Bones");
-    // Step 4: Write the bone feed once per actor; record each actor's boneBase offset.
-    actorBoneBase.assign(s_pendingSubmits.size(), 0u);
-    for (uint32_t si = 0; si < static_cast<uint32_t>(s_pendingSubmits.size()); ++si)
-        actorBoneBase[si] = s_pendingSubmits[si].boneOffset;
-    // Publish by swap: the snapshot takes this frame's stream, the pending side gets the old storage back.
+    // Step 4: Publish by swap: the snapshot takes this frame's stream, the pending side gets the old storage back.
+    // An actor's base offset is its PendingSubmit::boneOffset, read by writeInstances; no copy is made here.
     std::swap(s_vkMechBoneSnapshot, s_pendingBones);
     s_pendingBones.clear();
 }
@@ -329,7 +332,7 @@ void MechFlushFrame::buildMaterialTable() {
 void MechFlushFrame::writeInstances() {
     ZoneScopedN("DSP.MechPack.Instances");
     // Step 5: Write the instance feed in bucket order; collect draw calls.
-    drawCalls.reserve(s_bucketRuns.size());
+    beginMechRetained(drawCalls, s_bucketRuns.size());
     s_vkMechInstSnapshot.clear();
     s_vkMechInstSnapshot.reserve(totalInstances);
     s_vkMechMotionKeys.clear();
@@ -364,7 +367,7 @@ void MechFlushFrame::writeInstances() {
             const GpuMechSubmitDesc& d = ps.desc;
             GpuMechInstance inst{};
             inst.typeLodRecordIndex = ps.typeLodIdx;
-            inst.baseBoneOffset     = actorBoneBase[si];
+            inst.baseBoneOffset     = ps.boneOffset;
             inst.lightDataIndex     = d.lightDataIndex;
             inst.renderFlags        = d.renderFlags;
             // BT2018-MECH-MATERIAL-GAMMA-1: tag imported BT mechs (renderFlags bit 3)

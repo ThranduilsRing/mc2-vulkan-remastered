@@ -1,6 +1,8 @@
 #include "doctest.h"
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <random>
 #include <vector>
@@ -231,21 +233,32 @@ uint32_t newStage(Stream& stream, const FakeSubmit& s) {
 // One frame through both paths; rejected submits stage nothing (they return before staging).
 void checkFrame(const std::vector<FakeSubmit>& frame, std::vector<TBone>& pending, std::vector<TBone>& snapshot) {
     std::vector<TBone> oldSnap;
-    std::vector<uint32_t> oldBase, newBase;
+    std::vector<uint32_t> oldBase, newBase, boneOffset;
     pending.clear();
     for (const auto& s : frame) {
         if (!s.accepted) continue;
         const std::vector<TBone> bones = oldStage(s);
         oldBase.push_back(static_cast<uint32_t>(oldSnap.size()));
         oldSnap.insert(oldSnap.end(), bones.begin(), bones.end());
+        boneOffset.push_back(static_cast<uint32_t>(pending.size()));   // submitActor: ps.boneOffset = s_pendingBones.size()
         newBase.push_back(newStage(pending, s));
     }
     REQUIRE(pending.size() == oldSnap.size());
     CHECK(newBase == oldBase);
+    // writeBones: the retired actorBoneBase copy of the per-submit offsets, then the publish swap.
+    std::vector<uint32_t> actorBoneBase(boneOffset.size(), 0u);
+    for (uint32_t si = 0; si < boneOffset.size(); ++si) actorBoneBase[si] = boneOffset[si];
     std::swap(snapshot, pending);          // writeBones publish
     pending.clear();
     REQUIRE(snapshot.size() == oldSnap.size());
     for (size_t i = 0; i < oldSnap.size(); ++i) REQUIRE(sameBone(snapshot[i], oldSnap[i]));
+    // writeInstances reads ps.boneOffset after the publish: the old copy's value, and it still addresses the actor's
+    // first bone in the published snapshot.
+    for (uint32_t si = 0; si < boneOffset.size(); ++si) {
+        const uint32_t base = boneOffset[si];
+        CHECK(base == actorBoneBase[si]);
+        CHECK(sameBone(snapshot[base], oldSnap[oldBase[si]]));
+    }
 }
 }  // namespace
 
@@ -289,4 +302,67 @@ TEST_CASE("mech bone staging allocates nothing after warm-up; the per-actor vect
             for (uint32_t b = 0; b < s.numBones; ++b) perActor.push_back(TBone{});
         }
     CHECK(g_boneAllocs >= 400);
+}
+
+// ---- beginMechRetained: the flush draw-call list, retained vs the old vector per flush ----
+namespace {
+// The fields of the flush's DrawCall (file-local in gos_mech_batcher_flush.cpp).
+struct TDrawCall {
+    uint32_t globalPacketIdx;
+    uint32_t texHandle;
+    uint32_t materialFlags;
+    uint32_t instanceBase;
+    uint32_t instanceCount;
+    uint32_t aoTexHandle;
+    uint32_t normalTexHandle;
+    bool operator==(const TDrawCall&) const = default;
+};
+using CDrawCalls = std::vector<TDrawCall, CountingAlloc<TDrawCall>>;
+
+// Draw runs per frame: populated -> empty -> populated, and shrinking frames (5 -> 2, 7 -> 3, 7 -> 1).
+constexpr size_t kRuns[] = {5, 0, 2, 7, 0, 3, 7, 1};
+constexpr size_t kPopulatedFrames = 6;
+constexpr size_t kGrowthFrames    = 2;   // the frames whose run count tops every earlier one: the 5, then the 7
+
+// The k-th draw call of `frame`, in the order writeInstances pushes them.
+TDrawCall makeCall(uint32_t frame, size_t k) {
+    return {frame, 10u + static_cast<uint32_t>(k), 0x11u, static_cast<uint32_t>(k), 2u + static_cast<uint32_t>(k), 0u, 0u};
+}
+}  // namespace
+
+TEST_CASE("mech flush draw calls: beginMechRetained allocates only when the list grows; a vector per flush allocates every populated flush") {
+    // OLD body: MechFlushFrame's own list, fresh every flush; writeInstances reserves, then pushes one call per run.
+    g_boneAllocs = 0;
+    for (uint32_t frame = 0; frame < std::size(kRuns); ++frame) {
+        CDrawCalls drawCalls;
+        drawCalls.reserve(kRuns[frame]);
+        for (size_t k = 0; k < kRuns[frame]; ++k) drawCalls.push_back(makeCall(frame, k));
+    }
+    CHECK(g_boneAllocs == kPopulatedFrames);
+
+    // NEW body: one list for every flush; writeInstances begins it with beginMechRetained, then pushes one call per
+    // run; the whole list is read back and compared to a reference every populated flush.
+    CDrawCalls drawCalls;
+    const TDrawCall* data = nullptr;
+    size_t capacity = 0, growths = 0;
+    g_boneAllocs = 0;
+    for (uint32_t frame = 0; frame < std::size(kRuns); ++frame) {
+        const size_t want = kRuns[frame];
+        std::vector<TDrawCall> ref;
+        for (size_t k = 0; k < want; ++k) ref.push_back(makeCall(frame, k));
+        beginMechRetained(drawCalls, want);
+        REQUIRE(drawCalls.empty());
+        for (size_t k = 0; k < want; ++k) drawCalls.push_back(makeCall(frame, k));
+        REQUIRE(drawCalls.size() == ref.size());
+        CHECK(std::equal(drawCalls.begin(), drawCalls.end(), ref.begin(), ref.end()));
+        if (drawCalls.capacity() != capacity) {   // a growth frame: new storage
+            ++growths;
+            capacity = drawCalls.capacity();
+            data = drawCalls.data();
+        } else {
+            CHECK(drawCalls.data() == data);      // every other frame keeps the storage
+        }
+    }
+    CHECK(growths == kGrowthFrames);
+    CHECK(g_boneAllocs == kGrowthFrames);
 }
