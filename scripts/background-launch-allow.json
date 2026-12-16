@@ -240,6 +240,8 @@
     "tools/mc2fx/dist/mc2fx-preview.py": "Owner interactive gosFX previewer; never an unattended game run.",
     "tools/mc2weapon_gui/dist/mc2weapon-gui.py": "Owner interactive weapon editor; never an unattended game run.",
     "scripts/build_release_macos.py": "macOS-only release bundler: runs otool, install_name_tool and codesign to completion on a Mac; never the game, no Windows window.",
+    "scripts/launch/run-mc2.py": "User-facing install-root launcher (deployed as run-mc2.py): starts the game the player asked for, from the install folder; the repo copy lives here only so the repo root stays small.",
+    "scripts/launch/run-editor.py": "User-facing install-root launcher (deployed as run-editor.py): starts the editor the player asked for, from the install folder; the repo copy lives here only so the repo root stays small.",
     "scripts/test_linux_clean_install.py": "Linux-only clean-install check: unzips the release and runs ./run-mc2 headless under xvfb-run on the box (ssh/scp from the operator shell); never a Windows desktop window."
   },
   "input_injection": {
