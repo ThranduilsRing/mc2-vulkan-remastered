@@ -1,0 +1,11 @@
+{
+ "_doc": "Per-scenario values that the MC1 mission data does not carry, or where the owner's reference wins over the install (owner ruling 2026-12-16: follow G:/mc2-assets/ref/mc1/mis0101_original_briefing_owner_1214.webp where it differs from A:/Games/MechCommander). lance: player pilots in player-part order (the FIT's player parts keep their mechs: COM-A, FS9-W, COM-A = 85 t).",
+ "mis0101": {
+  "_source": "owner reference screenshot mis0101_original_briefing_owner_1214.webp: lance Beast (Commando-A) / Hunter / Lynx",
+  "lance": [
+   {"pilot": "PMW00051", "callsign": "Beast"},
+   {"pilot": "PMW00065", "callsign": "Hunter"},
+   {"pilot": "PMW00066", "callsign": "Lynx"}
+  ]
+ }
+}
