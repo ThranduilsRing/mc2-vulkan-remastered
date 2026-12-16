@@ -105,7 +105,11 @@ def collect_md_files():
 
 def resolve(target, containing_dir):
     """True if target exists relative to the file's dir or the repo root."""
-    for base in (containing_dir, REPO_ROOT):
+    bases = [containing_dir, REPO_ROOT]
+    rel_dir = os.path.relpath(containing_dir, REPO_ROOT).replace(os.sep, "/")
+    if rel_dir == "release/notices" or rel_dir.startswith("release/notices/"):
+        bases.append(os.path.join(REPO_ROOT, "release"))   # shipped notice texts link zip-relative names (licenses/x.txt)
+    for base in bases:
         if os.path.exists(os.path.normpath(os.path.join(base, target))):
             return True
     return False
