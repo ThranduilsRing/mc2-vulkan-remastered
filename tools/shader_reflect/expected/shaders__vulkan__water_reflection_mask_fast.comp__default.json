@@ -1,0 +1,75 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_reflection_mask_fast.comp",
+  "ssbos": [
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "horizontal",
+          "offset": 0,
+          "type": "float"
+        }
+      ],
+      "name": "Horizontal"
+    },
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "depth",
+          "offset": 0,
+          "type": "float"
+        }
+      ],
+      "name": "Depth"
+    },
+    {
+      "binding": 3,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "horizontalRef",
+          "offset": 0,
+          "type": "float"
+        }
+      ],
+      "name": "HorizontalRef"
+    },
+    {
+      "binding": 4,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "depthRef",
+          "offset": 0,
+          "type": "float"
+        }
+      ],
+      "name": "DepthRef"
+    },
+    {
+      "binding": 5,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "counters",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "Counters"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [],
+  "variant": "default"
+}

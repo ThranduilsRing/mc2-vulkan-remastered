@@ -61,7 +61,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_10564"
+          "type": "_10611"
         }
       ],
       "name": "poolLights"
@@ -935,7 +935,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_1376"
+          "type": "_1388"
         }
       ],
       "name": "MoverShadowFrame_std140"
@@ -948,7 +948,7 @@
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "_820"
+          "type": "_828"
         },
         {
           "array_stride": null,
@@ -976,7 +976,7 @@
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "_823"
+          "type": "_831"
         },
         {
           "array_stride": null,

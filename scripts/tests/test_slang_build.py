@@ -192,6 +192,34 @@ def test_mech_invariant_position(tmp_path):
         assert out.read_bytes() == header + instance + invariant + position
 
 
+@sdk
+@pytest.mark.parametrize("name", ["terrain_tier1.vert", "terrain_tier1_skirt.vert"])
+def test_terrain_depth_equal_position_is_invariant(tmp_path, name):
+    src = Path(ROOT) / "shaders/vulkan" / (name + ".slang")
+    spv = tmp_path / (name + ".spv")
+    ok, diag = slang_compile.bake(src, spv, spirv_opt=shader_common.find_tool("spirv-opt"))
+    assert ok, diag
+    text = subprocess.check_output([shader_common.find_tool("spirv-dis"), str(spv)], text=True,
+                                   **console_child.child_kwargs(redirected=True))
+    position = re.search(r"OpDecorate (%\w+) BuiltIn Position", text)[1]
+    assert f"OpDecorate {position} Invariant" in text
+
+
+@sdk
+def test_water_occupancy_uses_runtime_ssbo_length(tmp_path):
+    src = Path(ROOT) / "shaders/vulkan/water_geom_rt.frag.slang"
+    spv = tmp_path / "water.spv"
+    ok, diag = slang_compile.bake(src, spv, spirv_opt=shader_common.find_tool("spirv-opt"))
+    assert ok, diag
+    subprocess.run([shader_common.find_tool("spirv-val"), "--target-env", "vulkan1.2", str(spv)],
+                   check=True, **console_child.child_kwargs(redirected=True))
+    text = subprocess.check_output([shader_common.find_tool("spirv-dis"), str(spv)], text=True,
+                                   **console_child.child_kwargs(redirected=True))
+    assert re.search(r"OpArrayLength %uint %sunParams 7\b", text)
+    record = re.search(r'OpMemberName (%\w+) 7 "sunWaterOcc"', text)[1]
+    assert re.search(r"OpMemberDecorate " + record + r" 7 Offset 32\b", text)
+
+
 def test_defines_entries_and_column_major_reach_slangc(tmp_path, monkeypatch):
     src, out = tmp_path / 'probe.slang', tmp_path / 'out.spv'
     out.write_bytes(b'stale')

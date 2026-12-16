@@ -22,7 +22,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_1118"
+          "type": "_1137"
         }
       ],
       "name": "sunRows"
@@ -91,6 +91,13 @@
           "name": "sunLampMoverMask",
           "offset": 28,
           "type": "uint"
+        },
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "sunWaterOcc",
+          "offset": 32,
+          "type": "uint"
         }
       ],
       "name": "SunVboParams"
@@ -116,7 +123,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_2383"
+          "type": "_2406"
         }
       ],
       "name": "poolLights"
@@ -1016,7 +1023,7 @@
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "_1024"
+          "type": "_1043"
         },
         {
           "array_stride": null,
@@ -1044,7 +1051,7 @@
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "_1027"
+          "type": "_1046"
         },
         {
           "array_stride": null,
