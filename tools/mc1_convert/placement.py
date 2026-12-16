@@ -42,6 +42,15 @@ def place(records: list[ObjRecord], side: int, stand_ins: dict, referenced: set[
 
     placements: list[Placement] = []
     anchors: dict[tuple[int, int], Anchor] = {}
+    # Reserve occupied source tiles before spilling: later anchors must never
+    # collide with an earlier tile's overflow (part IDs identify one cell).
+    reserved = set()
+    for block, vertex in by_vertex:
+        vr, vc = vertex_of(block, vertex, bps)
+        reserved.update((3 * vr + dr, 3 * vc + dc) for dr in range(3) for dc in range(3))
+    for block, vertex in referenced:
+        reserved.add(anchor_cell(*vertex_of(block, vertex, bps)))
+    overflow = set()
     for key in sorted(by_vertex):
         block, vertex = key
         row, col = vertex_of(block, vertex, bps)
@@ -58,12 +67,24 @@ def place(records: list[ObjRecord], side: int, stand_ins: dict, referenced: set[
             else:
                 free = next((o for o in _FREE_ORDER if o not in used), None)
                 if free is None:
-                    warnings.append(f"tile {key}: no free cell for object {r.obj_id}; dropped")
-                    continue
-                used.add(free)
-                cell, anchored = (ar - 1 + free[0], ac - 1 + free[1]), False
+                    candidates = sorted(
+                        ((ar + dr, ac + dc) for dr in range(-6, 7) for dc in range(-6, 7)
+                         if dr * dr + dc * dc <= 36),
+                        key=lambda c: ((c[0] - ar) ** 2 + (c[1] - ac) ** 2, c))
+                    cell = next((c for c in candidates if 0 <= c[0] < cell_width
+                                 and 0 <= c[1] < cell_width
+                                 and c not in reserved and c not in overflow), None)
+                    if cell is None:
+                        raise ConvertError(f"tile {key}: no free cell within six cells for object {r.obj_id}")
+                    overflow.add(cell)
+                    anchored = False
+                else:
+                    used.add(free)
+                    cell, anchored = (ar - 1 + free[0], ac - 1 + free[1]), False
             x, y = cell_center_world(cell[0], cell[1], side)
             pid = terrain_part_id(cell[0], cell[1], cell_width)
+            # <hhhHBBB has no identified rotation field; do not reinterpret the
+            # unknown byte as an angle. Pixel scale remains uncalibrated.
             placements.append(Placement(r.obj_id, objects[r.obj_id], cell, x, y, 0.0, r.damage, 0, pid, anchored))
             if anchored:
                 anchors[key] = Anchor(block, vertex, cell, pid, r.obj_id, x, y)

@@ -28,10 +28,20 @@ def test_collision_winner_takes_centre_loser_first_free():
     assert loser.cell == (144, 186) and not loser.anchored and not warns
 
 
-def test_tile_full_drops_with_warning():
+def test_tile_full_spills_without_dropping():
     recs = [rec(488, 15, 162)] + [rec(269, 15, 162)] * 9
     p, _, warns = place(recs, 120, STAND_INS, set(), RANK)
-    assert len(p) == 9 and len(warns) == 1
+    assert len(p) == 10 and not warns
+    assert len({x.cell for x in p}) == 10
+
+
+def test_overflow_reserves_later_tiles_and_empty_script_anchors():
+    recs = [rec(488, 0, 0)] * 20 + [rec(488, 0, 1)]
+    p, anchors, _ = place(recs, 120, STAND_INS, {(0, 20)}, RANK)
+    assert len(p) == 21 and len({x.cell for x in p}) == 21
+    assert anchors[(0, 1)].cell == (1, 4)
+    assert anchors[(0, 20)].cell not in {x.cell for x in p}
+    assert all(0 <= x.cell[0] < 360 and 0 <= x.cell[1] < 360 for x in p)
 
 
 def test_wrong_class_anchor_is_an_error_without_a_fallback():
@@ -68,4 +78,10 @@ def test_m0101_anchors():
     assert {k: anchors[k].mc1_id for k in want} == want
     a = anchors[(15, 183)]
     assert (a.cell, a.part_id, a.x, a.y) == ((148, 190), 110846, 448.0, 1344.0)
-    assert len(records) == 1250 and len(p) <= 1250
+    assert len(records) == len(p) == 1250
+    assert len({x.cell for x in p}) == 1250
+
+
+def test_literal_anchors_are_tile_ids_not_world_positions():
+    from tools.mc1_convert.abl_rewrite import literal_anchor_refs
+    assert literal_anchor_refs('x = getTerrainObjectPartId(15,183); getObjectPosition(x,p);') == {(15, 183)}
