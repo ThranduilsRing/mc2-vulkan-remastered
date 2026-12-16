@@ -396,8 +396,8 @@ def release_finished_merges(q: Q, slots: list[dict] | None, now: float, alive, r
     return [{**s, "free": True, "stale": False} if s["slot"] in done else s for s in slots] if done else slots
 
 
-def merge_prompt(window: str, ops: Path) -> str:
-    frozen = merge_queue.resumable_frozen(ops)
+def merge_prompt(window: str, ops: Path, in_main=None) -> str:
+    frozen = merge_queue.resumable_frozen(ops, in_main or real_in_main)
     take = ""
     if frozen:
         rd = f" (report dir {frozen['report_dir']})" if frozen.get("report_dir") else ""
@@ -469,7 +469,7 @@ def reap_dead_merge(q: Q, now: float, pid: int, window: str, at: float, lease: d
             s["free"] = True
     txt = (f"MERGE DIED {window} pid {pid} gone (dead {int((now - dead_since) // 60)} min, merge age {int((now - at) // 60)} min): {len(back)} CLAIMED line(s) back to READY "
            f"{MERGE_DIED_NOTE} ({', '.join(back) or 'none'}), {len(landed)} already in origin/main -> DONE ({', '.join(landed) or 'none'}); lease and slot released; starting a fresh merge")
-    fz = merge_queue.orphan_frozen(q.ops, window)
+    fz = merge_queue.orphan_frozen(q.ops, window, in_main, len(back))
     if fz:
         txt += f"; frozen stack {fz['branch']}@{fz['sha'][:12]} kept for the next merge to gate as-is"
     w135(q, txt, now)
@@ -492,6 +492,24 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
         return reap_dead_merge(q, now, pid, window, at, lease, release, slots, in_main)
     if now - at <= MERGE_MAX_AGE_S or not lease_ours:
         return None   # alive and young, or the pid is not provably ours (reused)
+    in_main = in_main or real_in_main
+    if not any(e.state == "CLAIMED" and e.detail == window for e in merge_queue.entries(q.ops)):
+        # every line of this window is already flipped (its push landed): finished, not a timeout; never kill its post-push work
+        save_meta(q, merge_expired=window)
+        merge_queue.orphan_frozen(q.ops, window, in_main, 0)
+        if lease.get("session"):
+            merge_lease.release(str(q.ops), lease["session"])
+        try:
+            (q.state / "hb" / window).unlink()
+        except OSError:
+            pass
+        for s in slots or []:
+            if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}":
+                release(s["slot"])
+                s["free"] = True
+        txt = f"MERGE FINISHED {window} pid {pid} past {MERGE_MAX_AGE_S // 60} min but holds no CLAIMED lines (push landed): not killed, not a timeout; lease and slot released; starting a fresh merge"
+        w135(q, txt, now)
+        return txt
     killed = kill(pid)
     save_meta(q, merge_expired=window)
     back = []
@@ -510,7 +528,7 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
             release(s["slot"])
             s["free"] = True
     txt = f"MERGE TIMEOUT {window} pid {pid} older than {MERGE_MAX_AGE_S // 60} min: {'killed' if killed else 'kill FAILED'}; {len(back)} CLAIMED line(s) back to READY {MERGE_TIMEOUT_NOTE} ({', '.join(back) or 'none'}); starting a fresh merge"
-    fz = merge_queue.orphan_frozen(q.ops, window)
+    fz = merge_queue.orphan_frozen(q.ops, window, in_main, len(back))
     if fz:
         txt += f"; frozen stack {fz['branch']}@{fz['sha'][:12]} kept for the next merge to gate as-is"
     w135(q, txt, now)
