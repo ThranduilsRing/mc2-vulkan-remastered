@@ -183,7 +183,7 @@ void Logistics::start (long startMode)
 					mc2::saveStaged( std::string( path ),
 						[&]( const auto& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
 						[&]() { return LogisticsData::instance->save( file ); },
-						[&]() { file.close(); },
+						[&]() { file.close(); return !file.writeFailed(); },
 						[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
 						[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
 					active = true;

@@ -9,7 +9,7 @@
 
 namespace mc2 {
 
-// create(scratch) -> true when the scratch file is open; write() -> 0 on success; close(); replace(scratch, final) -> true on
+// create(scratch) -> true when the scratch file is open; write() -> 0 on success; close() -> true when every write and the close took (File::writeFailed); replace(scratch, final) -> true on
 // success; remove(scratch) deletes the scratch file. Returns true when the target now holds the new save.
 template <class Create, class Write, class Close, class Replace, class Remove>
 bool saveStaged(std::string_view finalPath, Create&& create, Write&& write, Close&& close, Replace&& replace, Remove&& remove)
@@ -21,10 +21,10 @@ bool saveStaged(std::string_view finalPath, Create&& create, Write&& write, Clos
         return false;
     }
     const long rc = write();
-    close();
-    if (rc == 0 && replace(scratch, std::string(finalPath)))
+    const bool closeOk = close();
+    if (rc == 0 && closeOk && replace(scratch, std::string(finalPath)))
         return true;
-    MC2_LOG(Io, Error, "save: writing {} failed (code {}); the previous save is untouched", mc2::fmt::safe(std::string(finalPath).c_str()), rc);
+    MC2_LOG(Io, Error, "save: writing {} failed (code {}, close {}); the previous save is untouched", mc2::fmt::safe(std::string(finalPath).c_str()), rc, closeOk ? "ok" : "failed");
     remove(scratch);
     return false;
 }

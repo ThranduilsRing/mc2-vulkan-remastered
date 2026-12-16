@@ -18,7 +18,7 @@ def body(rel, signature):
 
 
 STAGED_CLOSE = r"const bool closeOk = close\(\);.*rc == 0 && closeOk && replace\("
-LOGISTICS_SAVE = r"long\tLogisticsData::save\( FitIniFile& file \).*file\.writeFailed\(\)\) return BAD_WRITE_ERR;"
+LOGISTICS_SAVE = r"long\tLogisticsData::save\( FitIniFile& file \).*file\.writeFailed\(\) \) return BAD_WRITE_ERR;"
 CALLER_CLOSE = r"\[&\]\(\) \{ file\.close\(\); return !file\.writeFailed\(\); \}"
 MISSION_SAVE = r"mc2::saveStaged\( saveFileName,.*saveFile\.createWithCase\(.*saveFile\.close\(\); return !saveFile\.writeFailed\(\)"
 
