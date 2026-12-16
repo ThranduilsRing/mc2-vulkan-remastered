@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SOFT_CAP, HARD_CAP, AGENT_REQS = 850, 1000, 4   # mirror ember_runner.py
+EMBER_REJECTED = {"429", "529", "exc"}   # mirror ember_runner.REJECTED: rejected calls are not counted in 'sent' (owner 12-16)
 IDLE_S, STARVE_FRAC, STARVE_HOURS, BEHIND_PTS, CACHE_S, REGRACE_S = 1800, 0.5, 6.0, 15.0, 600, 180
 OFFPEAK_TZ, OFFPEAK_HOURS = timezone(timedelta(hours=-6), "CST"), (8, 18)   # owner 12-13 22:20: GLM off-peak = our daytime, 08:00-18:00 CST
 EFFORT = {"minimal": 1, "low": 2, "medium": 3, "high": 4, "max": 5}
@@ -165,7 +166,8 @@ def usage_line(ember, glm, codex, now, effort=None):
     parts = []
     if ember:
         alive = "runner up" if ember["alive"] else "runner DOWN"
-        parts.append(f"ember {ember['sent']}/{SOFT_CAP} today ({alive}, {ember['queued']} queued, {ember['running']} running)")
+        parts.append(f"ember {ember['sent']}/{SOFT_CAP} today ({alive}, {ember['queued']} queued, {ember['running']} running, "
+                     f"{ember['sent']} accepted/{ember.get('attempted', ember['sent'])} attempted)")
     else:
         parts.append("ember n/a")
     if glm and glm.get("week"):
@@ -195,10 +197,10 @@ def usage_line(ember, glm, codex, now, effort=None):
 def ember_reading(now, ember=None, pid_alive=None):
     ember = Path(ember or EMBER)
     log = Path(os.environ.get("MC2_EMBER_RATE_LOG", "A:/Games/mc2-ops/reviews/ember/rate.log"))
-    day0, sent, req30, last = utc_day_start(now), 0, 0, None
+    day0, sent, attempted, req30, last = utc_day_start(now), 0, 0, 0, None
     try:
         for ln in log.read_text(encoding="utf-8", errors="replace").splitlines()[1:]:
-            p = ln.split(",", 2)
+            p = ln.split(",", 4)
             if len(p) < 2 or p[1] != "job":
                 continue
             try:
@@ -206,8 +208,11 @@ def ember_reading(now, ember=None, pid_alive=None):
             except ValueError:
                 continue
             last = t
-            if t >= day0:
-                sent += AGENT_REQS if "mode=agent" in ln else 1
+            if t >= day0:   # 'sent' = ACCEPTED (the runner's daily count); 429/529/exc only count as attempted
+                w = AGENT_REQS if "mode=agent" in ln else 1
+                attempted += w
+                if len(p) < 4 or p[3].strip() not in EMBER_REJECTED:
+                    sent += w
             if t >= now - IDLE_S:
                 req30 += 1
     except OSError:
@@ -223,7 +228,7 @@ def ember_reading(now, ember=None, pid_alive=None):
         except OSError:
             alive = False
     count = lambda d: len(list((ember / d).glob("*.md"))) if (ember / d).is_dir() else 0  # noqa: E731
-    return {"alive": alive, "sent": sent, "req30": req30, "queued": count("queue"), "running": count("running"), "last": last}
+    return {"alive": alive, "sent": sent, "attempted": attempted, "req30": req30, "queued": count("queue"), "running": count("running"), "last": last}
 
 
 def glm_reading(run, py=None):
