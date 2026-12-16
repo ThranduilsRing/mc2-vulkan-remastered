@@ -3,6 +3,7 @@
 #include "doctest.h"
 #include "../../code/durable_replace.h"
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -15,8 +16,8 @@ struct Ops {
 
     bool run() {
         return mc2::durableReplace("a.tmp", "a.fit",
-            [&](const std::string&) { calls.push_back("flush"); return flushOk; },
-            [&](const std::string&, const std::string&, unsigned& err) {
+            [&](std::string_view) { calls.push_back("flush"); return flushOk; },
+            [&](std::string_view, std::string_view, unsigned& err) {
                 calls.push_back("move");
                 if (moveFailures > 0) { --moveFailures; err = moveError; return false; }
                 return true; },
