@@ -215,7 +215,8 @@ def tree_entries(root: Path, skip: set[str] = frozenset()) -> list[Entry]:
 
 def notice_entries(repo: Path = REPO) -> list[Entry]:
     entries = [Entry(name, notice_source(repo, name)) for name in NOTICE_FILES]
-    entries += [Entry(p.relative_to(repo).as_posix(), p) for p in sorted(p for p in (repo / "licenses").rglob("*") if p.is_file())]
+    licenses = repo / "release" / "licenses"
+    entries += [Entry("licenses/" + p.relative_to(licenses).as_posix(), p) for p in sorted(p for p in licenses.rglob("*") if p.is_file())]
     return entries
 
 

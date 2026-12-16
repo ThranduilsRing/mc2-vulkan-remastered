@@ -122,7 +122,7 @@ def test_every_shipped_script_and_launcher_has_lf_endings(tmp_path, monkeypatch)
         src = linux.REPO / name if name == "license.txt" else linux.REPO / "release" / "notices" / name
         (fake / "release" / "notices" / name if name != "license.txt" else fake / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, fake / "release" / "notices" / name if name != "license.txt" else fake / name)
-    shutil.copytree(linux.REPO / "licenses", fake / "licenses")
+    shutil.copytree(linux.REPO / "release" / "licenses", fake / "release" / "licenses")
     shutil.copytree(linux.REPO / "res" / "icons", fake / "res" / "icons")
     for rel in ("scripts/run-mc2-linux.sh", "release/INSTALL-LINUX.txt", "scripts/linux/LLVM-libcxx.txt"):
         (fake / rel).parent.mkdir(parents=True, exist_ok=True)

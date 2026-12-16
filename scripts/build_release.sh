@@ -67,7 +67,7 @@ if [ "$(uname -s)" = Darwin ]; then
     cp "$REPO/release/RELEASE_README_MACOS.md" "$STAGE/README.md"
     cp "$REPO/license.txt" "$REPO/release/notices/CREDITS.txt" "$REPO/release/notices/EULA.txt" \
        "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$STAGE/"
-    cp -r "$REPO/licenses" "$STAGE/"
+    cp -r "$REPO/release/licenses" "$STAGE/licenses"
     ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
     exit 0
 fi
