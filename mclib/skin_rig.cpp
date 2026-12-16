@@ -294,7 +294,7 @@ std::optional<std::vector<uint8_t>> encodeRigUnchecked(const Rig& rig) {
 
 namespace {
 // Saturating accumulation: a sum that would overflow sticks at UINT64_MAX (always over any limit).
-void add(uint64_t& a, uint64_t b) { a += std::min(b, std::numeric_limits<uint64_t>::max() - a); }
+void add(uint64_t& a, uint64_t b) { const uint64_t sum = a + b; a = sum | (0 - uint64_t{sum < a}); }
 
 struct Measure {
     uint64_t enc = 0, dec = 0;
