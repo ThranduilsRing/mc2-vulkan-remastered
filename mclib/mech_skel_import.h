@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 struct aiScene;  // fwd; full def only in the .cpp
@@ -69,6 +70,24 @@ void EvaluateRestGpuBones(const aiScene* scene,
 // scene-based overloads above, which build a throwaway plan per call.
 struct SkelPlan;
 std::shared_ptr<const SkelPlan> BuildPlan(const aiScene* scene, const std::vector<std::string>& boneNames);
+
+// Owning plain-values description of a SkelPlan (PRECOOK-03 S3a parity oracle; not for game paths). Channel values
+// are indices into scene->mAnimations[anim]->mChannels, -1 = none. The scene passed to BuildPlan must outlive the
+// plan while it is described (channel pointers are mapped back to indices through the scene).
+struct SkelPlanDesc {
+    struct Node {
+        std::string name;
+        int parent = -1;
+        std::array<float, 16> rest{};                 // row-major mTransformation
+        float scl[3] = {}, rot[4] = {}, pos[3] = {};  // Decompose of rest; rot is w,x,y,z
+    };
+    std::vector<Node> nodes;
+    std::vector<int> boneNode;
+    std::vector<std::vector<int>> chanByNode;         // [anim][node]
+    std::vector<std::pair<std::string, int>> animByName;  // sorted by name, first scene index wins
+    float anchorX = 0.0f, anchorZ = 0.0f;
+};
+SkelPlanDesc DescribePlan(const SkelPlan& plan);
 
 // Skin bones that carry a rig node's part. `bone` poses in the node's place: the skin bone at the node, else a skin
 // bone one node below it that sits at the node's origin (an installed MW5 pack animates the j_LFoot node and skins

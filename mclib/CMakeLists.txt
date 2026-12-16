@@ -197,6 +197,8 @@ if(ENABLE_ASSIMP_IMPORTER)
     list(APPEND SOURCES mech_skel_import.cpp)
     # PRECOOK-03 slice 2: plain-data skinned rig schema + extractor (nothing in the game includes it yet).
     list(APPEND SOURCES skin_rig.cpp skin_rig_extract.cpp)
+    # PRECOOK-03 slice 3a: SkelPlan tables built from a Rig (nothing in the game builds one yet).
+    list(APPEND SOURCES rig_plan.cpp)
 endif()
 
 include_directories(${COMMON_INCLUDE_DIRS} "./mclib" "../Editor" "../DirectX8/include" "./" "../code")
