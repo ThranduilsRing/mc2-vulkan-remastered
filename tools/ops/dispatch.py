@@ -58,6 +58,8 @@ IMPL_NIGHT_WIP = 4          # owner 12-15 07:58: impl limit 4 between 22:00 and 
 NIGHT_START_H, NIGHT_END_H = 22, 8
 MERGE_MAX_AGE_S = 45 * 60   # owner 12-15 07:58 ("No merge should take that long"): a dispatcher-started merge session older than this is killed (own pid/tree) and restarted
 MERGE_TIMEOUT_NOTE = "(merge timeout 45m)"
+MERGE_FINISH_GRACE_S = 3 * 60   # S1 (12-16 review): a merge whose heartbeat is gone (`hb done`) and whose CLAIMED lines are all flipped is FINISHED; its lingering claude pid is killed after this
+MERGE_FINISH_MIN_AGE_S = 10 * 60   # ...but never in the first minutes (before its first claim/heartbeat there is nothing to tell "finished" from "starting")
 MERGE_DEAD_GRACE_S = 5 * 60   # a merge pid seen dead this long (or a merge older than MERGE_MAX_AGE_S) has its CLAIMED lines, lease and slot reaped
 MERGE_DIED_NOTE = "(merge died unpushed)"
 
@@ -481,6 +483,13 @@ def reap_dead_merge(q: Q, now: float, pid: int, window: str, at: float, lease: d
     return txt
 
 
+def _merge_finished(q: Q, window: str) -> bool:
+    """True when the window's heartbeat file is gone (`lanes.py hb <w> done` removes it) and no CLAIMED(<window>) line is left in the queue."""
+    if (q.state / "hb" / window).exists():
+        return False
+    return not any(e.state == "CLAIMED" and e.detail == window for e in merge_queue.entries(q.ops))
+
+
 def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slots: list[dict] | None = None, in_main=None) -> str | None:
     """Merge time cap (owner 12-15): the dispatcher-started merge session recorded in state/dispatch.json (merge_pid/merge_at) that is older than
     MERGE_MAX_AGE_S while alive AND still holding the merge lease under that same pid (never a reused pid) is killed (its own process tree), its
@@ -495,9 +504,29 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
     lease_ours = lease.get("pid") == pid and (lease.get("pid_start") is None or merge_lease.pid_start(pid) == lease["pid_start"])
     if not alive(pid) or (lease.get("pid") == pid and not lease_ours):   # pid gone, or reused by another process (start time differs)
         return reap_dead_merge(q, now, pid, window, at, lease, release, slots, in_main)
+    in_main = in_main or real_in_main
+    if lease_ours and now - at > MERGE_FINISH_MIN_AGE_S and _merge_finished(q, window):
+        # `hb done` + no CLAIMED line left: the merge is over, only its claude -p process lingers (082817 idled 21 min with READY work waiting).
+        # Grace first (post-push bookkeeping may still be writing), then kill its OWN pid tree and free lease + slot so the next window starts in this pass.
+        if meta.get("merge_fin_window") != window:
+            save_meta(q, merge_fin_window=window, merge_fin_at=now)
+            return None
+        if now - meta.get("merge_fin_at", now) < MERGE_FINISH_GRACE_S:
+            return None
+        killed = kill(pid)
+        save_meta(q, merge_expired=window)
+        merge_queue.orphan_frozen(q.ops, window, in_main, 0)
+        if lease.get("session"):
+            merge_lease.release(str(q.ops), lease["session"])
+        for s in slots or []:
+            if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}":
+                release(s["slot"])
+                s["free"] = True
+        txt = f"MERGE FINISHED {window} pid {pid} (hb done, no CLAIMED lines) but the process lingered {int((now - meta.get('merge_fin_at', now)) // 60)} min: {'killed' if killed else 'kill FAILED'}; lease and slot released; starting a fresh merge"
+        w135(q, txt, now)
+        return txt
     if now - at <= MERGE_MAX_AGE_S or not lease_ours:
         return None   # alive and young, or the pid is not provably ours (reused)
-    in_main = in_main or real_in_main
     if not any(e.state == "CLAIMED" and e.detail == window for e in merge_queue.entries(q.ops)):
         # every line of this window is already flipped (its push landed): finished, not a timeout; never kill its post-push work
         save_meta(q, merge_expired=window)
