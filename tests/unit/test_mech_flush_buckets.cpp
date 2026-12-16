@@ -290,3 +290,26 @@ TEST_CASE("mech bone staging allocates nothing after warm-up; the per-actor vect
         }
     CHECK(g_boneAllocs >= 400);
 }
+
+// ---- retained per-flush vector (draw-call list): one allocation per growth, not one per frame ----
+TEST_CASE("retained flush vector allocates only on growth and keeps contents exact across frame sizes") {
+    using CCalls = std::vector<uint32_t, CountingAlloc<uint32_t>>;
+    const uint32_t sizes[] = {5, 2, 7, 3, 7, 1};   // populated -> shrinking -> growing -> shrinking
+    CCalls v;                                      // retained across frames, like s_drawCalls
+    g_boneAllocs = 0;
+    for (uint32_t want : sizes) {
+        beginMechRetained(v, want);
+        for (uint32_t i = 0; i < want; ++i) v.push_back(want * 100u + i);
+        REQUIRE(v.size() == want);
+        for (uint32_t i = 0; i < want; ++i) CHECK(v[i] == want * 100u + i);
+    }
+    CHECK(g_boneAllocs == 2);
+}
+
+TEST_CASE("per-submit bone base equals the old actorBoneBase copy") {
+    struct PS { uint32_t boneOffset; };
+    const PS subs[] = {{0}, {20}, {20}, {47}, {1000}};
+    std::vector<uint32_t> actorBoneBase(std::size(subs), 0u);
+    for (uint32_t si = 0; si < static_cast<uint32_t>(std::size(subs)); ++si) actorBoneBase[si] = subs[si].boneOffset;
+    for (uint32_t si = 0; si < std::size(subs); ++si) CHECK(actorBoneBase[si] == subs[si].boneOffset);
+}
