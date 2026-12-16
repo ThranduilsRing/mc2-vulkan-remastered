@@ -516,6 +516,42 @@ def test_pass_lock_blocks_a_second_launch_pass(tmp_path):
     assert not (tmp_path / "state" / "DISPATCH-REFUSED").exists()
 
 
+def test_pass_lock_reclaims_only_a_dead_owner(tmp_path):
+    import json
+    (tmp_path / "state").mkdir(exist_ok=True)
+    lock = tmp_path / "state" / "dispatch.pass.lock"
+    lock.write_text(json.dumps({"pid": 2 ** 22 + 12345, "pid_start": 1.0, "at": NOW, "session": "dead"}), encoding="utf-8")
+    q = dp.Q(tmp_path)
+    mine = dp.take_pass_lock(q, NOW)
+    assert mine and json.loads(lock.read_text(encoding="utf-8"))["session"] == mine["session"]
+    assert dp.take_pass_lock(q, NOW) is None                       # now live: not reclaimable
+
+
+def test_pass_lock_reclaim_rechecks_under_mutex(tmp_path, monkeypatch):
+    """A contender that read a stale lock must not take the live replacement another contender installed meanwhile."""
+    import json
+    (tmp_path / "state").mkdir(exist_ok=True)
+    lock = tmp_path / "state" / "dispatch.pass.lock"
+    q = dp.Q(tmp_path)
+    pid = os.getpid()
+    live = {"pid": pid, "pid_start": dp.merge_lease.pid_start(pid), "at": NOW, "session": "live"}
+    lock.write_text(json.dumps(live), encoding="utf-8")            # the replacement is already in place
+    assert dp._reclaim_stale_pass_lock(q, lock, NOW) is False
+    assert json.loads(lock.read_text(encoding="utf-8"))["session"] == "live"
+    assert not lock.with_name(lock.name + ".reclaim").exists()     # mutex released
+
+
+def test_pass_lock_busy_reclaim_mutex_and_fresh_partial_lock_are_not_taken(tmp_path):
+    (tmp_path / "state").mkdir(exist_ok=True)
+    lock = tmp_path / "state" / "dispatch.pass.lock"
+    q = dp.Q(tmp_path)
+    lock.write_text("", encoding="utf-8")                          # creator mid-write
+    assert dp.take_pass_lock(q, NOW) is None and lock.exists()
+    lock.with_name(lock.name + ".reclaim").write_text("", encoding="utf-8")   # another reclaimer is active
+    os.utime(lock, (1, 1))
+    assert dp._reclaim_stale_pass_lock(q, lock, NOW) is False and lock.exists()
+
+
 def test_pass_lock_released_after_launch(tmp_path):
     brief(tmp_path, "01-a")
     ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (True, str(tmp_path / "slot03")), start=lambda a, c, l: 5)

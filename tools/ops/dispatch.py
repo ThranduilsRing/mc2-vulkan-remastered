@@ -680,6 +680,49 @@ def lane_prompt(run_path: Path, branch: str, name: str) -> str:
             f"DON'T use Bash run_in_background for them.")
 
 
+def _reclaim_stale_pass_lock(q: Q, path: Path, now: float) -> bool:
+    """Remove a dead/unreadable dispatch.pass.lock. False when a live owner holds it or another contender is reclaiming.
+    Reclaim is serialized by an O_EXCL mutex and the lock is re-read under it, so a lock replaced by a live owner after our
+    first read is never taken (rename-by-name could steal that replacement)."""
+    mutex = path.with_name(path.name + ".reclaim")
+    try:
+        if time.time() - mutex.stat().st_mtime > 60:   # a reclaimer that died holding the mutex
+            mutex.unlink()
+    except OSError:
+        pass
+    try:
+        mfd = os.open(str(mutex), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except OSError:
+        return False
+    try:
+        os.close(mfd)
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return True
+        except (OSError, ValueError):
+            d = None
+            try:   # a creator may still be writing its pid: only an old unreadable lock is dead
+                if time.time() - path.stat().st_mtime < 30:
+                    return False
+            except OSError:
+                pass
+        if isinstance(d, dict) and not merge_lease.stale_reason(d, str(q.ops), now):
+            return False
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        return True
+    finally:
+        try:
+            mutex.unlink()
+        except OSError:
+            pass
+
+
 def take_pass_lock(q: Q, now: float) -> dict | None:
     """Exclusive dispatch.pass.lock around the launch branch (two passes must not launch one brief twice). None when a live pass holds it."""
     path = q.state / "dispatch.pass.lock"
@@ -690,16 +733,8 @@ def take_pass_lock(q: Q, now: float) -> dict | None:
         try:
             fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            try:
-                d = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                d = None
-            if isinstance(d, dict) and not merge_lease.stale_reason(d, str(q.ops), now):
+            if not _reclaim_stale_pass_lock(q, path, now):
                 return None
-            try:   # stale or unreadable: one contender wins the rename, then everyone retries the exclusive create
-                os.rename(path, path.with_name(f"dispatch.pass.lock.stale-{uuid.uuid4().hex[:8]}"))
-            except OSError:
-                pass
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(mine, f)
