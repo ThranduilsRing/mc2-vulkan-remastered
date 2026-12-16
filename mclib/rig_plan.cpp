@@ -43,7 +43,10 @@ std::shared_ptr<const RigPlan> BuildRigPlan(std::shared_ptr<const Rig> rig, cons
     for (size_t i = 0; i < n; ++i) nodeByName[rig->nodes[i].name] = static_cast<int>(i);
     p->boneNode.assign(boneNames.size(), -1);
     for (size_t b = 0; b < boneNames.size(); ++b)
-        if (const auto it = nodeByName.find(boneNames[b]); it != nodeByName.end()) p->boneNode[b] = it->second;
+        if (const auto it = nodeByName.find(boneNames[b]); it != nodeByName.end()) {
+            const auto& [name, node] = *it;
+            p->boneNode[b] = node;
+        }
 
     for (size_t b = 0; b < boneNames.size(); ++b) {   // the first bone with no bone ancestor is the skeleton root
         if (p->boneNode[b] < 0) continue;
@@ -66,7 +69,10 @@ std::shared_ptr<const RigPlan> BuildRigPlan(std::shared_ptr<const Rig> rig, cons
         auto& tbl = p->chanByNode[c];
         tbl.assign(n, -1);
         for (size_t i = 0; i < n; ++i)
-            if (const auto it = winner.find(rig->nodes[i].name); it != winner.end()) tbl[i] = it->second;
+            if (const auto it = winner.find(rig->nodes[i].name); it != winner.end()) {
+                const auto& [name, channel] = *it;
+                tbl[i] = channel;
+            }
     }
     return p;
 }
