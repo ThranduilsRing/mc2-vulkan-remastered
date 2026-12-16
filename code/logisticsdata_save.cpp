@@ -514,12 +514,23 @@ std::expected<void, long> LogisticsData::loadVariant(FitIniFile& file)
 	return readSavedVariant(file, variants, layoutNotes);
 }
 
+// Rejects (rather than clamps) a VariantCount outside 0..kMaxSavedCount; a zero or missing key stays 0.
+static bool variantCountInRange(long count)
+{
+	if (mc2::logistics_save::variantCountValid(count))
+		return true;
+	MC2_LOG(Io, Error, "logistics: save VariantCount = {} is outside 0..{}; refusing the file", count, mc2::logistics_save::kMaxSavedVariants);
+	return false;
+}
+
 std::expected<void, long> LogisticsData::readSavedVariants(
 	FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes)
 {
 	long count = 0;
 	file.seekBlock("General");
 	file.readIdLong("VariantCount", count);
+	if (!variantCountInRange(count))
+		return std::unexpected(INVALID_FILE_NAME);
 	for (long i = 0; i < count; ++i)
 	{
 		const auto block = std::format("Variant{}", i);
@@ -538,7 +549,9 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	long count = 0;
 	file.seekBlock("General");
 	file.readIdLong("VariantCount", count);
-	if (count <= 0)
+	if (!variantCountInRange(count))
+		return std::unexpected(INVALID_FILE_NAME);
+	if (count == 0)
 		return {};
 
 	auto* previous = std::exchange(instance, nullptr);

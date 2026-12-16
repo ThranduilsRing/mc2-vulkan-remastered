@@ -3,6 +3,7 @@
 #include "logisticsdata_internal.h"
 #include <algorithm>
 #include "dropweight_rules.h"
+#include "logistics_var_codec.h"
 
 namespace {
 std::map<long, long> weaponCounts(LogisticsVariant* variant) {
@@ -319,51 +320,32 @@ void encryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
 	free(LZData);
 }
 
-void decryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
+bool decryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
 {
     PAUSE((""));
 
 	//Now we decrypt this by lz deCompressing the zlib file created.
 	// Then zlib deCompressing the resulting zlib data into the raw File again.
 	// Since our LZ compression is pretty much non-standard, that should be enough.
-	MemoryPtr rawData = nullptr;
-	MemoryPtr zlibData = nullptr;
-	MemoryPtr LZData = nullptr;
-
+	// Malformed input (bad lengths, truncated payload, decode mismatch) returns false: no STOP, no output written.
 	File dataFile;
-	long result = dataFile.open(inputFile);
-	if (result == NO_ERR) 
+	if (dataFile.open(inputFile) != NO_ERR)
+		return false;
+	auto raw = mc2::logistics_save::decodeVarImage(dataFile);
+	dataFile.close();
+	if (!raw)
 	{
-		long lzSize = dataFile.readInt();
-		long zlibSize = dataFile.readInt();
-		long fileSize = dataFile.readInt();
-	
-		rawData = static_cast<MemoryPtr>(malloc(fileSize));
-		zlibData = static_cast<MemoryPtr>(malloc(zlibSize));
-		LZData = static_cast<MemoryPtr>(malloc(lzSize));
-	
-		dataFile.read(LZData,lzSize);
-	
-		unsigned long testSize = fileSize;
-		size_t test2Size = LZDecomp(zlibData, LZData, lzSize, zlibSize);
-		if (test2Size != zlibSize) 
-			STOP(("Didn't Decompress to same size as started with!!"));
-	
-		uncompress(rawData,&testSize,zlibData,zlibSize);
-		if (testSize != fileSize) 
-			STOP(("Didn't Decompress to correct format"));
-	
-		dataFile.close();
-	
-		File binFile;
-		binFile.create(outputFile);
-		binFile.write(rawData,fileSize);
-		binFile.close();
-	
-		free(rawData);
-		free(zlibData);
-		free(LZData);
+		MC2_LOG(Io, Error, "logistics: variant file {} is malformed (code 0x{:x}); skipped", inputFile, static_cast<unsigned long>(raw.error()));
+		return false;
 	}
+
+	File binFile;
+	if (binFile.create(outputFile) != NO_ERR)
+		return false;
+	const long want = static_cast<long>(raw->size());
+	const bool wrote = binFile.write(raw->data(), raw->size()) == want;
+	binFile.close();
+	return wrote;
 }
 
 const char* LogisticsData::mechLabSaveRefusal() const
