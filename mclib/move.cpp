@@ -12,6 +12,7 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "packet_exact.h"
 #include "logistics_save_version.h"
+#include "special_area_packets.h"
 #include <memory>
 
 
@@ -615,39 +616,30 @@ long MOVE_readData (PacketFile* packetFile, long whichPacket, bool restoreSavedC
 		GlobalMoveMap[2]->releasePathExistsTable();
 
 		const long specialAreaPkt = mc2::globalmap::advanceCursor(map2Start, numGlobalMap2Packets);
-		long numBytes = packetFile->readPacket(specialAreaPkt, reinterpret_cast<unsigned char*>(&tempNumSpecialAreas));
-		if (numBytes <= 0)
-			Fatal(numBytes, " MOVE_readData: Unable to read num special areas ");
-		{
-			// The count sizes the footprint malloc: a negative or huge value in a damaged file reads no special areas.
-			const auto clamped = mc2::logistics_save::clampSavedCount(tempNumSpecialAreas, mc2::logistics_save::kMaxSavedSpecialAreas);
-			if (clamped.outOfRange)
-			{
-				MC2_LOG(Io, Error, "move: special area count {} is outside 0..{}; reading no special areas", tempNumSpecialAreas, mc2::logistics_save::kMaxSavedSpecialAreas);
-				tempNumSpecialAreas = 0;
-			}
-		}
 		if (tempSpecialAreaFootPrints) {
 			std::free(tempSpecialAreaFootPrints);
 			tempSpecialAreaFootPrints = nullptr;
 		}
-		if (tempNumSpecialAreas > 0) {
-			// Mod-tolerance: mc2_10 and other large maps write GameObjectFootPrint
-			// with MAX_GAME_OBJECT_CELLS=128 (520 bytes each) rather than the
-			// current MAX_GAME_OBJECT_CELLS=64 (264 bytes each). Allocating
-			// sizeof(GameObjectFootPrint)*N bytes then reading the full packet
-			// caused a 4864-byte heap overflow and non-deterministic crash.
-			// Fix: allocate max(packetSize, sizeof*N) — same pattern as GlobalMap
-			// mod-tolerance.
-			long footprintPkt = mc2::globalmap::advanceCursor(specialAreaPkt, 1);
-			packetFile->seekPacket(footprintPkt);
-			size_t packetSize = static_cast<size_t>(packetFile->getPacketSize());
-			size_t expectedSize = sizeof(GameObjectFootPrint) * static_cast<size_t>(tempNumSpecialAreas);
-			size_t allocSize = (packetSize > expectedSize) ? packetSize : expectedSize;
-			tempSpecialAreaFootPrints = static_cast<GameObjectFootPrint*>(std::malloc(allocSize));
-			numBytes = packetFile->readPacket(footprintPkt, reinterpret_cast<unsigned char*>(tempSpecialAreaFootPrints));
-			if (numBytes <= 0)
-				Fatal(numBytes, " MOVE_readData: Unable to read num special areas ");
+		{
+			// Mod-tolerance: mc2_10 and other large maps write GameObjectFootPrint with MAX_GAME_OBJECT_CELLS=128
+			// (520 bytes each) rather than the current 64 (264 bytes each); the old unchecked read overflowed the
+			// heap by 4864 bytes. The seam accepts only a sizeof(long) count packet and a footprint packet of exactly
+			// count * (264 | 520) bytes, allocates that packet size zero-filled, and on any inconsistency reads no
+			// special areas (no Fatal on bad data). Records of the 128-cell layout are not converted here.
+			static_assert(sizeof(GameObjectFootPrint) == mc2::special_area_packets::kRecordBytes64);
+			struct PacketReader {
+				PacketFile* file;
+				int select(int pkt) { return file->seekPacket(pkt); }
+				int size() { return file->getPacketSize(); }
+				int read(int pkt, unsigned char* buf) { return file->readPacket(pkt, buf); }
+			} reader{packetFile};
+			void* footprints = nullptr;
+			long count = 0;
+			const long footprintPkt = mc2::globalmap::advanceCursor(specialAreaPkt, 1);
+			if (!mc2::special_area_packets::read(reader, static_cast<int>(specialAreaPkt), static_cast<int>(footprintPkt), count, footprints))
+				MC2_LOG(Io, Error, "move: special area packets {}/{} are malformed; reading no special areas", specialAreaPkt, footprintPkt);
+			tempNumSpecialAreas = count;
+			tempSpecialAreaFootPrints = static_cast<GameObjectFootPrint*>(footprints);
 		}
 
 	}
