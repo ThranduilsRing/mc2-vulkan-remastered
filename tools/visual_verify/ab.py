@@ -756,7 +756,20 @@ def evidence_problems(a_dir: Path, b_dir: Path, bookmarks) -> list:
         for pose, pa, pb in pairs:
             out += [f"{pose_label(bm, pose)}: side {name} has no usable png"
                     for name, p in (("A", pa), ("B", pb)) if not usable_png(p)]
+            sa, sb = sidecar_sim_frame(pa), sidecar_sim_frame(pb)
+            if sa is not None and sb is not None and sa != sb:   # CAPTURE-FREEZE-AT-TRIGGER: two different sim instants, not an A/B
+                out.append(f"{pose_label(bm, pose)}: sim_frame A {sa} != B {sb} (the arms captured different sim ticks)")
     return out
+
+
+def sidecar_sim_frame(png):
+    """The sim tick a pose was captured at, from the sidecar next to its PNG; None when there is no readable sidecar."""
+    if png is None:
+        return None
+    try:
+        return json.loads(Path(png).with_suffix(".json").read_text(encoding="utf-8")).get("sim_frame")
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def discover_bookmarks(a_dir: Path, b_dir: Path) -> list:
