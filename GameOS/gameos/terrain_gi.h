@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -69,4 +70,13 @@ inline uint32_t validatedSide(std::span<const uint8_t> bytes, const Source& src)
 
 // Throws std::invalid_argument on an invalid source or sampling settings.
 std::vector<uint8_t> bake(const Source&, uint32_t side, uint32_t rays);
+struct Sample { float r, g, b, sky; };
+
+// CPU reference sampler for a bake (slice 2a). World coordinates: x grows east, y grows north,
+// both in world units from the map centre (cell = 128 units, cell 0 = west/north edge at
+// -halfMap / +halfMap). Runs validatedSide(bytes, src) first; any rejection, non-finite
+// coordinate, or non-finite decoded texel in the 2x2 footprint returns nullopt (never indexes).
+// Coordinates outside the atlas span clamp to the edge texel. Bilinear over texel centres,
+// half->float decoded here. Spans are borrowed for the call only.
+std::optional<Sample> sampleBake(std::span<const uint8_t> bytes, const Source& src, float worldX, float worldY);
 } // namespace mc2terrain::gi

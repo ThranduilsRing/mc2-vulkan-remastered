@@ -176,3 +176,173 @@ TEST_CASE("terrain GI bumpy terrain is byte-identical across two bakes in one pr
     CHECK(a.size() == sizeof(Header) + 8*8*8);
     for (size_t t = 0; t < 64; ++t) CHECK(texel(a, t, 3) <= 0x3c00);
 }
+
+// ---- slice 2a: CPU reference sampler (sampleBake) ----
+namespace {
+constexpr uint32_t kSide = 6;     // cells == 6, so texel centres land on exact cell halves (128-unit cells)
+struct Bumpy {
+    std::vector<float> grid;
+    std::vector<uint8_t> rgba{10, 200, 90, 255, 240, 30, 30, 255};
+    Bumpy() : grid(kV*kV) { for (uint32_t i = 0; i < grid.size(); ++i) grid[i] = float((i*37u) % 11u) * 40.f;
+        // Walls east and south of the NW corner texel, and a lower wall north-east of the SW one; NE stays open.
+        for (uint32_t k = 0; k <= 2; ++k) { grid[k*kV + 2] = 1500; grid[2*kV + k] = 1500; }
+        for (uint32_t k = 0; k <= 2; ++k) { grid[(4 + k)*kV + 2] = 700; }
+    }
+    Source src() const { return makeSource(grid, rgba, 2, 1); }
+};
+float centreX(uint32_t col) { return 128.f*(col + .5f) - 448.f; }     // west -> east
+float centreY(uint32_t row) { return 448.f - 128.f*(row + .5f); }     // row 0 is north
+float decode(const std::vector<uint8_t>& d, size_t index, size_t c) {  // reference decode of normal halves only
+    const uint16_t h = texel(d, index, c);
+    return h ? std::ldexp(float(1024 + (h & 1023)), int((h >> 10) & 31) - 25) : 0.f;
+}
+void reseal(std::vector<uint8_t>& b) {
+    patch<uint64_t>(b, offsetof(Header, checksum), hash(std::span<const uint8_t>(b).subspan(sizeof(Header))));
+}
+bool near(float a, float b, float tol = 1e-6f) { return std::abs(a - b) <= tol; }
+bool same(const Sample& s, const std::vector<uint8_t>& d, size_t i) {
+    return near(s.r, decode(d, i, 0)) && near(s.g, decode(d, i, 1)) && near(s.b, decode(d, i, 2)) && near(s.sky, decode(d, i, 3));
+}
+} // namespace
+
+TEST_CASE("terrain GI sampler: texel centres equal decoded texels in world orientation") {
+    const Bumpy b; const auto src = b.src();
+    const auto d = bake(src, kSide, 16);
+    REQUIRE(validatedSide(d, src) == kSide);
+    // Distinct corners so an x/y swap or a row flip cannot pass.
+    const auto differs = [&](size_t i, size_t j) {
+        for (size_t c = 0; c < 4; ++c) if (texel(d, i, c) != texel(d, j, c)) return true;
+        return false;
+    };
+    REQUIRE(differs(0, kSide - 1));
+    REQUIRE(differs(0, kSide*(kSide - 1)));
+    REQUIRE(differs(kSide - 1, kSide*(kSide - 1)));
+    for (uint32_t row = 0; row < kSide; ++row)
+        for (uint32_t col = 0; col < kSide; ++col) {
+            const auto s = sampleBake(d, src, centreX(col), centreY(row));
+            REQUIRE(s);
+            CHECK(same(*s, d, row*kSide + col));
+        }
+}
+
+TEST_CASE("terrain GI sampler: midpoints are means and the field is continuous across texel boundaries") {
+    const Bumpy b; const auto src = b.src();
+    const auto d = bake(src, kSide, 16);
+    float spread = 0;
+    for (size_t i = 0; i < kSide*kSide; ++i) for (size_t c = 0; c < 4; ++c) spread = std::max(spread, decode(d, i, c));
+    for (uint32_t row = 0; row < kSide; ++row)
+        for (uint32_t col = 0; col + 1 < kSide; ++col) {
+            const auto m = sampleBake(d, src, centreX(col) + 64, centreY(row));
+            REQUIRE(m);
+            const size_t i = row*kSide + col;
+            CHECK(near(m->r, .5f*(decode(d, i, 0) + decode(d, i + 1, 0))));
+            CHECK(near(m->sky, .5f*(decode(d, i, 3) + decode(d, i + 1, 3))));
+        }
+    for (uint32_t row = 0; row + 1 < kSide; ++row) {   // vertical midpoint
+        const auto m = sampleBake(d, src, centreX(2), centreY(row) - 64);
+        REQUIRE(m);
+        CHECK(near(m->sky, .5f*(decode(d, row*kSide + 2, 3) + decode(d, (row + 1)*kSide + 2, 3))));
+    }
+    // Along one axis a bilinear field moves at most spread per 128-unit texel pitch, so taps 2e apart differ by at
+    // most 2e*spread/128; 1e-5 absorbs float rounding of the coordinates. Probe every centre line and edge line.
+    const float e = 0.01f, tol = 2*e*spread/128.f + 1e-5f;
+    for (int k = 0; k <= int(kSide)*2; ++k) {
+        const float line = -448.f + 64.f*k;   // centres on odd k, edges on even k
+        for (float other : {-300.f, -17.f, 211.f}) {
+            const auto ax = sampleBake(d, src, line - e, other), bx = sampleBake(d, src, line + e, other);
+            const auto ay = sampleBake(d, src, other, line - e), by = sampleBake(d, src, other, line + e);
+            REQUIRE((ax && bx && ay && by));
+            for (auto [p, q] : {std::pair{*ax, *bx}, std::pair{*ay, *by}}) {
+                CHECK(std::abs(p.r - q.r) <= tol); CHECK(std::abs(p.g - q.g) <= tol);
+                CHECK(std::abs(p.b - q.b) <= tol); CHECK(std::abs(p.sky - q.sky) <= tol);
+            }
+        }
+    }
+}
+
+TEST_CASE("terrain GI sampler: outside the atlas span clamps to the edge texel") {
+    const Bumpy b; const auto src = b.src();
+    const auto d = bake(src, kSide, 16);
+    const auto at = [&](float x, float y) { auto s = sampleBake(d, src, x, y); REQUIRE(s); return *s; };
+    CHECK(same(at(-1e6f, 1e6f), d, 0));                              // north-west corner
+    CHECK(same(at(1e6f, 1e6f), d, kSide - 1));                       // north-east
+    CHECK(same(at(-1e6f, -1e6f), d, kSide*(kSide - 1)));             // south-west
+    CHECK(same(at(1e6f, -1e6f), d, kSide*kSide - 1));                // south-east
+    CHECK(same(at(-448.f, centreY(3)), d, 3*kSide));                 // west boundary, mid row: half texel out
+    CHECK(same(at(-1e6f, centreY(3)), d, 3*kSide));
+    CHECK(same(at(centreX(2), -1e6f), d, kSide*(kSide - 1) + 2));
+}
+
+TEST_CASE("terrain GI sampler: non-uniform atlas keeps x east and y north") {
+    const std::vector<uint8_t> row{255, 0, 0, 255, 255, 0, 0, 255};
+    // Wall on the east: receivers west of it see it (bounce); the plateau on top of it sees only sky.
+    std::vector<float> east(kV*kV, 0.f);
+    for (uint32_t y = 0; y < kV; ++y) for (uint32_t x = 5; x < kV; ++x) east[y*kV+x] = 384;
+    const auto src = makeSource(east, row, 2, 1);
+    const auto d = bake(src, 5, 128);
+    const auto w = sampleBake(d, src, -360.f, 0), e = sampleBake(d, src, 360.f, 0);
+    REQUIRE((w && e));
+    CHECK(w->r > e->r);
+    // Wall on the south (rows are stored north to south, so south is negative world y): the north side sees it.
+    std::vector<float> south(kV*kV, 0.f);
+    for (uint32_t y = 5; y < kV; ++y) for (uint32_t x = 0; x < kV; ++x) south[y*kV+x] = 384;
+    const auto src2 = makeSource(south, row, 2, 1);
+    const auto d2 = bake(src2, 5, 128);
+    const auto n = sampleBake(d2, src2, 0, 360.f), s = sampleBake(d2, src2, 0, -360.f);
+    REQUIRE((n && s));
+    CHECK(n->r > s->r);
+}
+
+TEST_CASE("terrain GI sampler: non-finite and signed-zero coordinates") {
+    const Bumpy b; const auto src = b.src();
+    const auto d = bake(src, kSide, 16);
+    for (float bad : {NAN, INFINITY, -INFINITY}) {
+        CHECK_FALSE(sampleBake(d, src, bad, 0));
+        CHECK_FALSE(sampleBake(d, src, 0, bad));
+    }
+    const auto pz = sampleBake(d, src, 0.f, 0.f), nz = sampleBake(d, src, -0.f, -0.f);
+    REQUIRE((pz && nz));
+    CHECK(pz->r == nz->r); CHECK(pz->g == nz->g); CHECK(pz->b == nz->b); CHECK(pz->sky == nz->sky);
+}
+
+TEST_CASE("terrain GI sampler: corrupt, truncated and mismatched bytes fail") {
+    const Bumpy b; const auto src = b.src();
+    const auto d = bake(src, kSide, 16);
+    REQUIRE(sampleBake(d, src, 0, 0));
+    CHECK_FALSE(sampleBake(std::span<const uint8_t>{}, src, 0, 0));
+    for (size_t n : {size_t(0), sizeof(Header) - 1, sizeof(Header), d.size() - 1})
+        CHECK_FALSE(sampleBake(std::span<const uint8_t>(d).first(n), src, 0, 0));
+    auto flip = d; flip[sizeof(Header) + 3] ^= 1;
+    CHECK_FALSE(sampleBake(flip, src, 0, 0));                          // payload checksum
+    auto grid2 = b.grid; grid2[5] += 1;
+    CHECK_FALSE(sampleBake(d, makeSource(grid2, b.rgba, 2, 1), 0, 0)); // other geometry
+    auto longer = d; longer.push_back(0);
+    CHECK_FALSE(sampleBake(longer, src, 0, 0));
+    const std::vector<float> none;
+    CHECK_FALSE(sampleBake(d, Source{none, kV, 448, b.rgba, 2, 1, -448, 448, 768}, 0, 0));
+}
+
+TEST_CASE("terrain GI sampler: half decode special values (non-finite payload is rejected)") {
+    const Bumpy b; const auto src = b.src();
+    const auto base = bake(src, kSide, 16);
+    const auto centre0 = [&](uint16_t h) {
+        auto d = base;
+        for (size_t c = 0; c < 4; ++c) patch<uint16_t>(d, sizeof(Header) + c*2, h);
+        reseal(d);
+        return sampleBake(d, src, centreX(0), centreY(0));   // all weight on texel 0
+    };
+    struct Case { uint16_t h; float v; };
+    for (auto c : {Case{0x0000, 0.f}, Case{0x0001, 0x1p-24f}, Case{0x03ff, 1023 * 0x1p-24f}, Case{0x0400, 0x1p-14f},
+                   Case{0x3c00, 1.f}, Case{0x7bff, 65504.f}, Case{0x8000, 0.f}, Case{0xbc00, -1.f}}) {
+        const auto s = centre0(c.h);
+        REQUIRE(s);
+        CHECK(s->r == c.v); CHECK(s->g == c.v); CHECK(s->b == c.v); CHECK(s->sky == c.v);
+    }
+    // Rule: inf and NaN payloads (exponent 31) in any texel of the 2x2 footprint make the sample fail.
+    for (uint16_t h : {0x7c00, 0xfc00, 0x7e00, 0x7c01}) CHECK_FALSE(centre0(h));
+    auto d = base;
+    patch<uint16_t>(d, sizeof(Header) + (kSide*kSide - 1)*8 + 6, 0x7c00);
+    reseal(d);
+    CHECK(sampleBake(d, src, centreX(0), centreY(0)));                 // far texel is outside the footprint
+    CHECK_FALSE(sampleBake(d, src, 1e6f, -1e6f));                      // clamped onto the bad corner
+}

@@ -130,4 +130,39 @@ std::vector<uint8_t> bake(const Source& s, uint32_t side, uint32_t rays) {
     std::memcpy(bytes.data(), &h, sizeof(h));
     return bytes;
 }
+namespace {
+float unhalf(uint16_t h) {
+    const int e = (h >> 10) & 31;
+    const float m = float(h & 1023);
+    const float v = e == 0 ? m * 0x1p-24f : e == 31 ? (m ? std::nanf("") : INFINITY) : (1024 + m) * std::ldexp(1.f, e - 25);
+    return (h & 0x8000) ? -v : v;
+}
+} // namespace
+
+std::optional<Sample> sampleBake(std::span<const uint8_t> bytes, const Source& src, float worldX, float worldY) {
+    const uint32_t side = validatedSide(bytes, src);
+    if (!side || !std::isfinite(worldX) || !std::isfinite(worldY)) return std::nullopt;
+    const float cells = float(src.vertices - 1);
+    // Texel i has its centre at (i + .5) * cells / side cells, so texel space is cell * side / cells - .5.
+    const auto texelSpace = [&](float cell) {
+        return std::clamp(cell * side / cells - .5f, 0.f, float(side - 1));
+    };
+    const float tx = texelSpace((worldX + src.halfMap) / 128.f), ty = texelSpace((src.halfMap - worldY) / 128.f);
+    const uint32_t x0 = std::min(uint32_t(tx), side - 1), y0 = std::min(uint32_t(ty), side - 1);
+    const uint32_t x1 = std::min(x0 + 1, side - 1), y1 = std::min(y0 + 1, side - 1);
+    const float fx = tx - x0, fy = ty - y0;
+    float out[4]{};
+    const uint32_t xs[]{x0, x1, x0, x1}, ys[]{y0, y0, y1, y1};
+    const float w[]{(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
+    for (int t = 0; t < 4; ++t) {
+        uint16_t px[4];
+        std::memcpy(px, bytes.data() + sizeof(Header) + (size_t(ys[t]) * side + xs[t]) * 8, sizeof(px));
+        for (int c = 0; c < 4; ++c) {
+            const float v = unhalf(px[c]);
+            if (!std::isfinite(v)) return std::nullopt;
+            if (w[t] > 0) out[c] += w[t] * v;
+        }
+    }
+    return Sample{out[0], out[1], out[2], out[3]};
+}
 } // namespace mc2terrain::gi
