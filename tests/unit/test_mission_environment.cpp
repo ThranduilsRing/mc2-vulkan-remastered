@@ -688,6 +688,102 @@ TEST_CASE("MODDING-12.5/stock props guard: stock only in a .mc2pak, dependency p
     }
 }
 
+// MODDING-12.5 S3: a tree/effect colour mod's own files are not collateral of the stock-props guard. Stock lives ONLY in
+// paks/stock.mc2pak and has a twin for every colour key AND hangar; a loose dependency pack ships the same keys with distinct
+// bytes. The guard erases data/tgl/ keys only, so every colour key stays owned by the pack on a cold index, a cached index and
+// after an active -> dependency remount, while the hangar control is refused. File names are synthetic (labelled so). This proves
+// the keys stay MOUNTED and readable, not that they render: model_override_registry.cpp mounts dependency dirs too, while
+// fx_def_registry.cpp consumes *.fxdef.json from the active mod only (the pack's fxdef is mounted here, unconsumed).
+TEST_CASE("MODDING-12.5/colour mod keys stay mounted through the stock props guard: pak-only stock twins, dependency pack, cold init, cached hit and active remount") {
+    struct Twin { const char* key, *stock, *pack; };
+    constexpr Twin colourKeys[]{
+        {"data/model_overrides/models.json", "stock-models", "pack-models"},
+        {"data/model_overrides/synthetic_oak_7001_l0.glb", "stock-glb", "pack-glb"},
+        {"data/model_overrides/synthetic_oak_7001_l0.ktx2", "stock-ktx2", "pack-ktx2"},
+        {"data/effects/defs/Howto_Plasma_hit.fxdef.json", "stock-fxdef", "pack-fxdef"},
+        {"data/objects/effects_add.csv", "stock-effects-add", "pack-effects-add"},
+        {"data/objects/effects.csv", "stock-effects", "pack-effects"}};
+    constexpr const char* hangar = "data/tgl/hangar.tgl";
+    constexpr const char* probe = "data/tgl/128/palm1.tga";   // unpinned probe: a twin of a STOCK data/tgl texture
+    MountedProfiles files;
+    std::filesystem::create_directories("paks");
+    {
+        std::vector<std::pair<std::string, std::string>> items{{hangar, "stock-hangar"}, {probe, "stock-palm1"}};
+        for (const auto& k : colourKeys) items.emplace_back(k.key, k.stock);
+        const auto bytes = storedPak(items, "stock_props.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/colour-pack/mod.json", R"({"id":"colour-pack","type":"assets"})");
+    files.put("mods/colour-pack/data/tgl/hangar.tgl", "pack-hangar");   // control: a stock prop, refused below
+    files.put(std::string("mods/colour-pack/") + probe, "pack-palm1");
+    for (const auto& k : colourKeys) files.put(std::string("mods/colour-pack/") + k.key, k.pack);
+    // Precondition: every stock twin exists through no loose file and no FST, only the pak.
+    std::vector<const char*> pakOnly{hangar, probe};
+    for (const auto& k : colourKeys) pakOnly.push_back(k.key);
+    for (const char* key : pakOnly) {
+        INFO(key);
+        CHECK_FALSE(std::filesystem::exists(key));
+        long handle = -1;
+        CHECK(FastFileFind(key, handle) == nullptr);
+    }
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> activeMod(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("colour-pack");
+    const auto packOwns = [&](const char* key, const char* bytes) {
+        const char* owner = LookupModOwner(key);
+        REQUIRE(owner);
+        CHECK(std::string(owner) == "colour-pack");
+        CHECK(readThroughFile(key) == bytes);
+    };
+    const auto dependencyKeepsColourKeys = [&] {
+        for (const auto& k : colourKeys) {
+            INFO(k.key);
+            // The packed stock twin sits right behind the pack's file: a guard that bit on ANY stock twin would erase the key.
+            const auto chain = mc2::vfs::candidates(k.key);
+            REQUIRE(chain.size() == 2);
+            CHECK(chain[0].provider == mc2::vfs::Provider::Mod);
+            CHECK(chain[1].provider == mc2::vfs::Provider::Pak);
+            packOwns(k.key, k.pack);
+        }
+        const auto chain = mc2::vfs::candidates(hangar);
+        REQUIRE(chain.size() == 1);                     // the pack's override left the index: the pak is the sole candidate
+        CHECK(chain[0].provider == mc2::vfs::Provider::Pak);
+        CHECK(LookupModOwner(hangar) == nullptr);       // stock prop protected
+        CHECK(readThroughFile(hangar) == "stock-hangar");
+    };
+    {
+        mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+        InitModSearchPaths("mods");   // cold init, fresh index, writes the cache
+    }
+    mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> noRebuild(nullptr);   // every later mount reads the cache, never refreshes it
+    SUBCASE("cold init") {
+        dependencyKeepsColourKeys();
+        // Probe once, not pinned (observed and reported, never asserted): the stem "128/palm1" names no mover (no leftarm,
+        // .agl or object-table key anywhere in the fixture), so the guard is expected to refuse this re-skin of a stock
+        // texture exactly like the hangar model.
+        const char* owner = LookupModOwner(probe);
+        MESSAGE("probe " << probe << " from a dependency pack: owner=" << (owner ? owner : "none")
+               << " bytes=" << readThroughFile(probe) << " (observation, not a requirement)");
+    }
+    SUBCASE("cached index hit") {
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        dependencyKeepsColourKeys();
+    }
+    SUBCASE("active mod remounted as dependency") {
+        {
+            mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> asActive("colour-pack");
+            mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+            InitModSearchPaths("mods");
+            packOwns(hangar, "pack-hangar");             // the active mod owns the stock prop too: the remount has an override to erase
+            for (const auto& k : colourKeys) packOwns(k.key, k.pack);
+        }
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        dependencyKeepsColourKeys();
+    }
+}
+
 TEST_CASE("MissionEnvironment/visual_tuning timeOfDay overlay round-trip: the mission block overrides the defaults block and parses to the same curve") {
 	const std::string block = R"({"start":0.25,"keys":[{"t":0,"sunPitch":12,"sunYaw":20},{"t":1,"sunPitch":50}]})";
 	const std::string text = std::string(R"({"defaults":{"timeOfDay":{"keys":[{"t":0,"sunPitch":70}]}},"missions":{"mc2_01":{"timeOfDay":)") + block + "}}}";

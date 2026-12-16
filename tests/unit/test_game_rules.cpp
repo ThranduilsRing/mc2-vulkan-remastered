@@ -616,9 +616,9 @@ TEST_CASE("game rules: an MCO campaign session with MC2X selected mounts only mc
 }
 
 TEST_CASE("game rules: a stock campaign keeps stock props, while pack mechs and vehicles stay") {
-    const std::set<std::string> pack{"data/tgl/atlasleftarm.tgl", "data/tgl/anihilator.agl", "data/objects/apc.csv"};
-    const std::set<std::string> stock{"data/tgl/hangar.tgl", "data/tgl/hangardamx.tgl", "data/tgl/atlas.tgl", "data/tgl/atlasdam.tgl",
-                                      "data/tgl/anihilator.tgl", "data/tgl/anihilatorfallbackwarddam.tgl", "data/tgl/apc.tgl", "data/tgl/apcx.tgl"};
+    std::set<std::string> pack{"data/tgl/atlasleftarm.tgl", "data/tgl/anihilator.agl", "data/objects/apc.csv"};
+    std::set<std::string> stock{"data/tgl/hangar.tgl", "data/tgl/hangardamx.tgl", "data/tgl/atlas.tgl", "data/tgl/atlasdam.tgl",
+                                "data/tgl/anihilator.tgl", "data/tgl/anihilatorfallbackwarddam.tgl", "data/tgl/apc.tgl", "data/tgl/apcx.tgl"};
     const auto inPack = [&](std::string_view k) { return pack.contains(std::string(k)); };
     const auto inStock = [&](std::string_view k) { return stock.contains(std::string(k)); };
     const auto drops = [&](std::string_view k) { return mc2::mods::replacesStockProp(k, inPack, inStock); };
@@ -632,6 +632,16 @@ TEST_CASE("game rules: a stock campaign keeps stock props, while pack mechs and 
     CHECK(!drops("data/tgl/apcx.tgl"));
     CHECK(!drops("data/tgl/newmech.tgl"));      // a pack addition has no stock file to protect
     CHECK(!drops("data/textures/hangar.tga"));  // only tgl models are covered
+    // MODDING-12.5 S3: the files a tree/effect colour mod ships (synthetic names) sit outside data/tgl/. Each has a stock twin and
+    // ships in the pack, so a guard that bit on ANY stock twin would erase them; the stock prop beside them stays protected.
+    for (const char* key : {"data/model_overrides/models.json", "data/model_overrides/synthetic_oak_7001_l0.glb",
+                            "data/model_overrides/synthetic_oak_7001_l0.ktx2", "data/effects/defs/Howto_Plasma_hit.fxdef.json",
+                            "data/objects/effects_add.csv", "data/objects/effects.csv"}) {
+        pack.insert(key);
+        stock.insert(key);
+        CHECK_FALSE(drops(key));
+    }
+    CHECK(drops("data/tgl/hangar.tgl"));        // control
 }
 
 TEST_CASE("game rules: compat base and add-on overlap resolves by mount order (real mc2x-compat vs magic overlap)") {
