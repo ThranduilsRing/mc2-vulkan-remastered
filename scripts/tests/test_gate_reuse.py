@@ -15,13 +15,14 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(gr, "CACHE_ROOT", tmp_path / "cache")
     root = tmp_path / "repo"
     (root / "tools").mkdir(parents=True)
+    (root / "res").mkdir()
     (root / "build64-ninja").mkdir()
     (root / "tools/mod_smoke.py").write_text("import helper\n")
     (root / "tools/helper.py").write_text("X = 1\n")
     (root / "tools/unrelated.py").write_text("Y = 1\n")
     (root / "tools/mod_known_failures.json").write_text("[]")
     (root / "tools/mod_warning_budget.json").write_text("{}")
-    (root / "system.cfg").write_text("cfg")
+    (root / "res/system.cfg").write_text("cfg")
     (root / "build64-ninja/mc2.exe").write_bytes(b"exe")
     (root / "engine.dll").write_bytes(b"dll")
     base = tmp_path / "base"
@@ -80,7 +81,7 @@ def test_each_input_changes_the_key(world, change):
     elif change == "budget":
         (world.root / "tools/mod_warning_budget.json").write_text('{"a": 1}')
     elif change == "cfg":
-        (world.root / "system.cfg").write_text("cfg2")
+        (world.root / "res/system.cfg").write_text("cfg2")
     elif change == "window":
         command = [("121" if a == "120" else a) for a in world.command]
     elif change == "env":
