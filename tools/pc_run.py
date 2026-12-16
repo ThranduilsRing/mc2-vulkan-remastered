@@ -538,7 +538,7 @@ def bash_exe() -> str:
 
 
 def child_env(extra: dict | None, ctx: Ctx) -> dict:
-    env = dict(os.environ)
+    env = console_child.scratch_env()   # TEMP/TMP never on C:
     launcher = shutil.which("py")
     if launcher:
         env["PATH"] = str(Path(launcher).parent) + os.pathsep + env.get("PATH", "")

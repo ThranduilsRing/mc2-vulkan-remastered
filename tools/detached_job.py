@@ -160,7 +160,9 @@ def supervise(path):
     try:
         flags = (CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
         with open(st["log"], "ab") as out:
-            kw = dict(stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=st["cwd"])
+            _scripts_on_path()
+            import console_child
+            kw = dict(stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=st["cwd"], env=console_child.scratch_env())
             if os.name == "nt":
                 kw["creationflags"] = flags
             else:
