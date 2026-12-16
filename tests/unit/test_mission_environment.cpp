@@ -706,7 +706,7 @@ TEST_CASE("MODDING-12.5/colour mod keys survive the stock-props guard: pak-only 
     }
     files.put("mods/colour-pack/mod.json", R"({"id":"colour-pack","type":"assets"})");
     files.put("mods/colour-pack/data/tgl/hangar.tgl", "pack-hangar");
-    for (const char* key : colourKeys) files.put(std::string("mods/colour-pack/") + key, std::string("mod-") + key);
+    for (const char* key : colourKeys) files.put(std::string("mods/colour-pack/") + key, (std::string("mod-") + key).c_str());
     // Preconditions: stock exists through no loose file and no FST entry.
     long handle = -1;
     for (const char* key : colourKeys) { CHECK_FALSE(std::filesystem::exists(key)); CHECK(FastFileFind(key, handle) == nullptr); }
