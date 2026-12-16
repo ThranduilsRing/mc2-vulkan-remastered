@@ -205,7 +205,7 @@ def test_unattributable_red_is_bisected_by_drop_one_probes(world):
     assert queue(world)["02-b"][0] == "HANDBACK"
     assert git(world["origin"], "show", "main:code/c.cpp") == "c"
     probes = [c for c in rows.calls if c[0] == "determinism:mc2_10"]
-    assert len(probes) == 4   # gate1, probe without 03-c (still red), probe without 02-b (green), re-gate
+    assert len(probes) == 5   # gate1, flake rerun (still red), probe without 03-c (still red), probe without 02-b (green), re-gate
 
 
 def test_red_again_after_the_regate_falls_back_to_the_agent_with_every_line_ready(world):
@@ -329,3 +329,28 @@ def test_lines_flipped_done_even_when_merge_latency_fails(world, monkeypatch):
     inner = m.c.sh
     m.c.sh = lambda argv, cwd=None, timeout=300: (1, "boom") if any("merge_latency.py" in str(x) for x in argv) else inner(argv, cwd, timeout)
     assert m.run() == 0 and queue(world)["01-a"][0] == "DONE"
+
+
+def test_unattributable_red_that_is_green_on_a_rerun_is_a_flake_and_every_tip_lands(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    seen = []
+    def fail(n, slot):
+        if n == "unit":
+            seen.append(n)
+            if len(seen) == 1:
+                return 1, "test_net_session.cpp(121): FATAL ERROR: REQUIRE( host.connected() )"
+        return 0, "ok"
+    rows = Rows(fail)
+    m, _, pushed, _ = make(world, rows)
+    assert m.run() == 0 and len(pushed) == 1
+    assert queue(world)["01-a"][0] == queue(world)["02-b"][0] == "CLAIMED"   # neither handed back (merge_latency faked)
+    assert "FLAKE rows red then green" in w135(world) and len(seen) == 2
+    assert [c[0] for c in rows.calls].count("gate") == 1   # only the red row reran
+
+
+def test_build_infra_rc3_falls_back_without_blaming_a_tip(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    m, _, pushed, _ = make(world, Rows(lambda n, s: (3, "pack_assets: Python 3.14 or newer is required") if n == "build" else (0, "ok")))
+    assert m.run() == 13 and pushed == [] and queue(world)["01-a"][0] == "READY"
+    assert "infra failure rc=3" in w135(world)

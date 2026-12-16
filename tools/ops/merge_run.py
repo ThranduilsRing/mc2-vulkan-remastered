@@ -55,7 +55,16 @@ import merge_queue  # noqa: E402
 
 OPS = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok PC ops dir
 PROOFS = os.environ.get("MC2_MERGE_PROOFS", "G:/mc2-proofs")  # drive-path: ok PC proof root
-PY = sys.executable
+def _python() -> str:
+    """The console python next to ours (the dispatcher task runs pythonw.exe): children print to their logs."""
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe" and exe.with_name("python.exe").is_file():
+        exe = exe.with_name("python.exe")
+    return str(exe)
+
+
+PY = _python()
+MIN_PY = (3, 14)   # deploy_payload -> pack_assets needs 3.14 (ZIP Zstandard); a 3.12 run fails its deploy as rc=3 (dry run merge-dry-1216a, 12-16)
 BUDGET_S = 20 * 60       # owner 12-16: a merge is 20 min of wall; past this no new re-gate or probe starts
 DET_INSTALL = "merge-standing-det"   # second standing install for the headless sim rows (pc_run's <install>-sim name is its per-run clone: not this)
 # Per-row caps (s): a hang fails THAT row here. Measured p90 (reviews/merge-and-lane-speed-1216-opus.md (e)): build 528 (cold), lint 205, unit 250,
@@ -441,6 +450,30 @@ class Merge:
     def failing(res: dict) -> dict:
         return {n: r for n, r in res.items() if not r.ok}
 
+    def named(self, n: str, r: Row) -> list[Tip]:
+        """Tips the failing row's log pins (a strict subset of the stack, or the only tip); [] = not attributable."""
+        txt = Path(r.log).read_text(encoding="utf-8", errors="replace")[-200000:] if r.log and Path(r.log).is_file() else ""
+        who = attribute(n, txt, self.tips)
+        return who if who and (len(who) < len(self.tips) or len(who) == 1) else []
+
+    def rerun_unnamed(self, bad: dict, verdict: str, attempt: int) -> tuple[dict, str]:
+        """A red row no tip's files explain is run ONCE more on the same stack before anything is dropped (merge-dry-1216a: the only unit reds
+        were test_net_session loopback connects, red under the parallel gate's load, green alone). Green on the rerun = FLAKE (logged, stack
+        kept); still red = a real failure for attribution/probes. A compile failure is never rerun."""
+        amb = [n for n, r in bad.items() if n != "build" and not self.named(n, r)]
+        if not amb or self.left() < 8 * 60:
+            return bad, verdict
+        with self.step(f"rerun{attempt}"):
+            rres, rverdict = self.gate_stack(set(amb))
+        healed = [n for n in amb if n in rres and rres[n].ok]
+        if healed:
+            self.w135(f"MERGE_RUN {self.c.window} FLAKE rows red then green on a rerun of the same tree {self.head[:12]}: "
+                      + ", ".join(f"{n} ({bad[n].log} -> {rres[n].log})" for n in healed))
+        bad = {n: r for n, r in bad.items() if n not in healed}
+        if "gate" in healed:
+            verdict = rverdict
+        return bad, verdict
+
     def culprits(self, bad: dict) -> list[Tip]:
         """Pin every failing row on tip(s); ambiguous rows are probed by dropping one tip at a time (only those rows rerun) while the budget lasts."""
         found: list[Tip] = []
@@ -598,6 +631,10 @@ class Merge:
             with self.step(f"gate{attempt}"):
                 res, verdict = self.gate_stack()
             bad = self.failing(res)
+            if "build" in bad and bad["build"].rc == 3:   # pc_run RC_INFRA: the compile passed, deploy/bootstrap failed - no tip's fault
+                raise Fallback(f"build row infra failure rc=3 (deploy/bootstrap): {bad['build'].log}", 13)
+            if bad:
+                bad, verdict = self.rerun_unnamed(bad, verdict, attempt)
             if not bad and (tooling_only or verdict):
                 break
             if not bad:
@@ -640,6 +677,9 @@ def main(argv=None) -> int:
     ap.add_argument("--budget-min", type=float, default=BUDGET_S / 60)
     ap.add_argument("--max-runtime", type=int, default=merge_queue.MAX_RUNTIME_DEFAULT)
     a = ap.parse_args(argv)
+    if sys.version_info < MIN_PY and not os.environ.get("MC2_MERGE_RUN_REEXEC"):   # never gate with an interpreter the deploy refuses
+        env = dict(os.environ, MC2_MERGE_RUN_REEXEC="1")
+        return subprocess.call(["py", "-3", str(Path(__file__).resolve()), *(argv if argv is not None else sys.argv[1:])], env=env)
     repo = os.path.abspath(a.repo or os.getcwd())
     try:   # below-normal priority, off the game cores, for us and every child (builds never compete with the owner's game)
         from smoke_lib import lane_pin
