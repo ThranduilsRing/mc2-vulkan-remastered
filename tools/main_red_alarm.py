@@ -109,9 +109,9 @@ def gate_in_tip_worktree(root: str, tip: str, cmd: list[str] | None) -> tuple[in
         git(root, "worktree", "remove", "--force", wt, timeout=300)
 
 
-def git(root: str, *args: str, timeout: int = 120) -> tuple[int, str]:
+def git(root: str, *args: str, timeout: int = 120, env: dict | None = None) -> tuple[int, str]:
     r = console_child.run_console(subprocess.run, ["git", "-C", root, *args], capture_output=True, text=True,
-                                  stdin=subprocess.DEVNULL, timeout=timeout)
+                                  stdin=subprocess.DEVNULL, timeout=timeout, env=env)
     return r.returncode, r.stdout.strip()
 
 
@@ -275,33 +275,77 @@ def tooling_only_since_pass(root: str, tip: str, record_file: str) -> tuple[str 
 
 def quick_check(root: str, tip: str, files: list[str]) -> tuple[int, str]:
     """Bounded check for a tooling-only tip: compile/json-parse of the changed files and a scripts pytest subset (the changed test files, else the
-    alarm/queue tests), on a detached checkout of the tip. -> (rc, note); rc 0 = green."""
+    alarm/queue tests), on a detached checkout of the tip. -> (rc, note); rc 0 = green.
+
+    The checkout is proven whole (`git ls-files --deleted` empty) before the run and again after a failing run: a red result from a tree
+    that lost tracked files (7817d171bd, 12-16: pytest collection died on a vanished cmake/) says nothing about the tip, so that attempt is
+    retried once in a fresh checkout and a second broken tree raises (NO_VERDICT), never FAIL. A failing run on a whole tree is a real FAIL."""
+    last = ""
+    for _attempt in range(2):
+        wt = _quick_checkout(root, tip)
+        try:
+            lost = _lost_files(wt)
+            if lost:
+                last = f"checkout of {tip[:9]} is missing {len(lost)} tracked file(s) (e.g. {lost[0]})"
+                continue
+            rc, note = _quick_run(wt, files)
+            if rc != 0:
+                lost = _lost_files(wt)
+                if lost:
+                    last = f"{note}, but the checkout lost {len(lost)} tracked file(s) during the run (e.g. {lost[0]}): not a verdict"
+                    continue
+            return rc, note
+        finally:
+            git(root, "worktree", "remove", "--force", wt, timeout=300)
+    raise RuntimeError(f"quick check had no intact checkout in 2 attempts: {last}")
+
+
+def _quick_checkout(root: str, tip: str) -> str:
+    """Detached worktree of tip with the repo's hooks off (the post-checkout hook copies 222 MB of 3rdparty/ per worktree; tooling tests need none
+    of it) and LFS smudge skipped (pointer files only)."""
     import tempfile  # noqa: PLC0415
-    wt = tempfile.mkdtemp(prefix=f"main-quick-{tip[:8]}-", dir=os.environ.get("MC2_VERIFY_TMP"))
+    tmp = os.environ.get("MC2_VERIFY_TMP")
+    wt = tempfile.mkdtemp(prefix=f"main-quick-{tip[:8]}-", dir=tmp)
     os.rmdir(wt)
-    rc, out = git(root, "worktree", "add", "--detach", wt, tip, timeout=300)
-    if rc:
-        raise RuntimeError(f"git worktree add failed: {out}")
+    hooks = tempfile.mkdtemp(prefix="main-quick-nohooks-", dir=tmp)
+    env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1")
     try:
-        for f in files:
-            full = os.path.join(wt, f)
-            if not os.path.isfile(full):
-                continue   # deleted
-            try:
-                if f.endswith(".py"):
-                    with open(full, "rb") as fh:
-                        compile(fh.read(), f, "exec")
-                elif f.endswith(".json"):
-                    with open(full, encoding="utf-8") as fh:
-                        json.load(fh)
-            except (SyntaxError, ValueError) as ex:
-                return 1, f"lint: {f}: {str(ex)[:120]}"
-        tests = [f for f in files if re.search(r"(^|/)test_[^/]*\.py$", f) and os.path.isfile(os.path.join(wt, f))]
-        tests = tests or [t for t in ("scripts/tests/test_main_red_alarm.py", "scripts/tests/test_merge_queue.py") if os.path.isfile(os.path.join(wt, t))]
-        trc = run_gate([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *tests], wt) if tests else 0
-        return trc, f"quick check: lint of {len(files)} file(s) + pytest {len(tests)} file(s) exit {trc}"
+        rc, out = git(root, "-c", f"core.hooksPath={hooks}", "worktree", "add", "--detach", wt, tip, timeout=600, env=env)
     finally:
+        os.rmdir(hooks)
+    if rc:
         git(root, "worktree", "remove", "--force", wt, timeout=300)
+        raise RuntimeError(f"git worktree add failed: {out}")
+    return wt
+
+
+def _lost_files(wt: str) -> list[str]:
+    """Tracked files missing from the checkout (empty = whole tree). An unreadable tree counts as broken."""
+    rc, out = git(wt, "ls-files", "--deleted", timeout=300)
+    if rc:
+        return ["<git ls-files failed>"]
+    return [p for p in out.splitlines() if p.strip()]
+
+
+def _quick_run(wt: str, files: list[str]) -> tuple[int, str]:
+    """Lint the changed .py/.json files, then pytest the changed test files (else the alarm/queue tests) in wt."""
+    for f in files:
+        full = os.path.join(wt, f)
+        if not os.path.isfile(full):
+            continue   # deleted
+        try:
+            if f.endswith(".py"):
+                with open(full, "rb") as fh:
+                    compile(fh.read(), f, "exec")
+            elif f.endswith(".json"):
+                with open(full, encoding="utf-8") as fh:
+                    json.load(fh)
+        except (SyntaxError, ValueError) as ex:
+            return 1, f"lint: {f}: {str(ex)[:120]}"
+    tests = [f for f in files if re.search(r"(^|/)test_[^/]*\.py$", f) and os.path.isfile(os.path.join(wt, f))]
+    tests = tests or [t for t in ("scripts/tests/test_main_red_alarm.py", "scripts/tests/test_merge_queue.py") if os.path.isfile(os.path.join(wt, t))]
+    trc = run_gate([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--rootdir", wt, *tests], wt) if tests else 0
+    return trc, f"quick check: lint of {len(files)} file(s) + pytest {len(tests)} file(s) exit {trc}"
 
 
 def kick_quick_verify(root: str, record_file: str) -> bool:

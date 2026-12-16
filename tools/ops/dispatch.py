@@ -409,7 +409,7 @@ def merge_prompt(window: str, ops: Path, in_main=None) -> str:
         take = (f"RESUME A FROZEN STACK: a previous merge died or timed out after building stack branch {frozen['branch']}@{frozen['sha']}{rd}. Claim exactly its tips: "
                 f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window} {' '.join(frozen['specs'])}`; gate exactly that sha FIRST "
                 f"(rebase only if origin/main moved; rerun only failed or invalidated rows, reuse passing rows); add NO new tips (all other READY lines wait for the next window). "
-                f"If the branch or sha no longer resolves, say so and fall back to the oldest-3 claim below. ")
+                f"If the branch or sha no longer resolves, say so and fall back to the oldest-5 claim below. ")
     return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. {take}{"Otherwise t" if take else "T"}ake the OLDEST 5 runtime READY lines (tooling/docs-only tips ride free) of "
             f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}` (its default is the oldest 5 runtime tips; batch gate once, bisect only on a failure). "
             f"Right after the stack is built record it: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py freeze --window {window} --branch <stack branch> --sha <stack tip> --report-dir <dir>` (and `unfreeze` after the push). "
