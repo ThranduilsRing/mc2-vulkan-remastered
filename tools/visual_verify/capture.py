@@ -251,6 +251,8 @@ def capture_sweep(install: Path, bookmark_files: "list[Path]", out_dir: Path,
             "backend_drew": (result.get("backend") or {}).get("drew"),
             "backend_disagree": (result.get("backend") or {}).get("disagree") or [],
             "incomplete": result.get("incomplete") or [],
+            "sim_stalled": result.get("sim_stalled") or [],
+            "sim_frame": (primary or {}).get("sim_frame"),
             "seconds": round(dt, 1),
             "log": result.get("log"),
             # [reason, bundle dir] of the crash the pose's engine log announces; None when the process did not crash.
@@ -339,6 +341,38 @@ def incomplete_failures(manifest: dict) -> "list[str]":
     return seen
 
 
+def sim_stall_failures(manifest: dict) -> "list[str]":
+    """CAPTURE-FREEZE-AT-TRIGGER: poses the engine captured through its stall fallback (sim tick below the trigger), once each."""
+    seen: "list[str]" = []
+    for p in manifest["poses"]:
+        for m in p.get("sim_stalled") or []:
+            line = f"{p.get('bookmark')}: {m}"
+            if line not in seen:
+                seen.append(line)
+    return seen
+
+
+def sim_frame_mismatches(first: dict, second: dict) -> "list[str]":
+    """Sidecar sim_frame per PNG ({relative png path: sim_frame}) that differ between two sweeps: two captures at different sim ticks
+    compare two different instants, whatever their pixels say."""
+    return [f"{name}: sim_frame {first[name]} vs {second.get(name)}" for name in sorted(first)
+            if name in second and first[name] != second[name]]
+
+
+def _sidecar_sim_frames(d: Path) -> dict:
+    out = {}
+    for j in d.rglob("*.json"):
+        png = j.with_suffix(".png")
+        if not png.exists():
+            continue
+        try:
+            sf = json.loads(j.read_text(encoding="utf-8")).get("sim_frame")
+        except (OSError, ValueError, AttributeError):
+            continue
+        out[png.relative_to(d).as_posix()] = sf
+    return out
+
+
 def _exe_mtime(exe: Path) -> "str | None":
     try:
         return datetime.fromtimestamp(exe.stat().st_mtime, timezone.utc).strftime(
@@ -365,9 +399,10 @@ def main(argv=None) -> int:
     ap.add_argument("--aa-check", action="store_true",
                     help="CAPTURE-DETERMINISM-2: after the sweep, capture the same poses again from the same exe into <out>_aa and FAIL "
                          "(exit 1) unless every PNG is byte-identical. The A/A guard for any pixel-identity proof.")
-    ap.add_argument("--freeze-movers-at", type=int, default=400, metavar="FRAME",
-                    help="freeze movers, gait and tree sway at this mission frame (MC2_UI_COMMAND_FILE 'freeze_movers on N', written per launch) so "
-                         "full frames are A/A identical; below 0 disables. Default 400, before the 431 trigger.")
+    ap.add_argument("--freeze-movers-at", type=int, default=-1, metavar="FRAME",
+                    help="legacy: also send 'freeze_movers on N' (MC2_UI_COMMAND_FILE, per launch). N counts RENDER frames since mission init, "
+                         "so it can stop the sim clock before the sim-tick trigger and stall the capture (the sweep then FAILS). Default -1 = off: "
+                         "the engine freezes movers, gait and sway itself AT the trigger tick (CAPTURE-FREEZE-AT-TRIGGER).")
     ap.add_argument("--clean", action="store_true",
                     help="VISUAL-CAPTURE-CLEAN-1: declare MC2_VISUAL_CAPTURE_CLEAN=1 "
                          "(suppress HUD + movie-mode letterbox/fade on BOTH backends) "
@@ -513,6 +548,12 @@ def main(argv=None) -> int:
         return 1
     for reason in incomplete_failures(manifest):
         print(f"[vv-capture] FAIL capture incomplete: {reason}")
+    stalled = sim_stall_failures(manifest)
+    if stalled:
+        for reason in stalled:
+            print(f"[vv-capture] FAIL sim stalled: {reason}")
+        print("[vv-capture] FAIL: the sim never reached the trigger tick, so the poses were captured at an arbitrary tick; not evidence")
+        return 1
     bad_backend = backend_failures(manifest)
     if bad_backend:
         for m in bad_backend:
@@ -549,6 +590,8 @@ def aa_check(manifest: dict, install: Path, files, out_dir: Path, args, declared
             bad.append(f"{name}: PNG differs run to run")
     if not first:
         bad.append("no PNGs to compare")
+    bad += [f"{m} (the two sweeps captured different sim ticks)" for m in sim_frame_mismatches(_sidecar_sim_frames(out_dir),
+                                                                                                _sidecar_sim_frames(aa_dir))]
     if bad:
         for m in bad:
             print(f"[vv-capture] FAIL A/A: {m}")

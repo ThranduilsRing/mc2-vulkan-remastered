@@ -535,6 +535,17 @@ def engine_progress(log_text: str) -> "tuple[int | None, float | None]":
     return (int(found.group(2)), float(found.group(1)) / 1000.0) if found else (None, None)
 
 
+_SIM_STALL_RE = re.compile(r"sim stalled at tick (-?\d+) \(< trigger (-?\d+)\)")
+
+
+def sim_stall_reasons(log_text: str) -> "list[str]":
+    """CAPTURE-FREEZE-AT-TRIGGER: the engine's stall fallback captured before the sim reached the trigger tick, so the poses sit at
+    whatever tick the sim stopped on (it varies with load length run to run). That capture is not evidence; one line per stall."""
+    return [f"the sim stalled at tick {m.group(1)} before the sweep trigger {m.group(2)}; the poses were captured at that arbitrary "
+            f"tick, NOT deterministic (a freeze or pause that stops the sim clock before the trigger)"
+            for m in _SIM_STALL_RE.finditer(log_text or "")]
+
+
 def incomplete_reasons(log_text: str, missing: "list[str]", trigger_frame: int, settle: int, n_marks: int,
                        duration: int, crash) -> "list[str]":
     """Why poses have neither PNG nor sidecar, from the engine log: the real reason instead of a backend complaint about files that were
@@ -758,6 +769,7 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
             "sha256": sha,
             "covers": m.get("covers", []),
             "engine_deterministic": det,
+            "sim_frame": (sc or {}).get("sim_frame"),
             "sim_identity": simid,
             "render_options": engine_options,
         })
@@ -772,6 +784,9 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
         pass
     # A crashed engine explains every missing PNG and sidecar below: the result names the crash, never "no sidecar" as the headline.
     crash = crash_delta.log_crash(logtxt)
+    sim_stalled = sim_stall_reasons(logtxt)
+    for line in sim_stalled:
+        print(f"[viscap] FAIL sim stalled: {line}", file=sys.stderr)
 
     # The engine's own report of the options is the record; this module's reading of the install must agree with it (a disagreement means the
     # grammar port or the launch environment is wrong, and the capture cannot be attributed).
@@ -818,6 +833,7 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
         "out_dir": str(out_dir),
         "all_present": all_present,
         "incomplete": incomplete,
+        "sim_stalled": sim_stalled,
         "engine_capture_fired": fired,
         "any_nondeterministic": any_nondet,
         "show_window": show_window,
@@ -836,6 +852,7 @@ def fail_reasons(result: dict) -> "list[str]":
     if result.get("crash"):
         reasons.append(f"crash: {result['crash'][0]} (bundle {result['crash'][1] or 'not named in the log'})")   # first: it explains what is missing below
     reasons += [f"capture incomplete: {m}" for m in result.get("incomplete") or []]
+    reasons += [f"sim stalled: {m}" for m in result.get("sim_stalled") or []]
     if not result["all_present"]:
         reasons.append("not every bookmark produced a PNG")
     if not result["engine_capture_fired"]:
