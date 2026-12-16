@@ -61,7 +61,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_7752"
+          "type": "_7764"
         }
       ],
       "name": "poolLights"

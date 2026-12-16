@@ -27,7 +27,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_2858"
+          "type": "_2896"
         }
       ],
       "name": "sunRows"
@@ -96,6 +96,13 @@
           "name": "sunLampMoverMask",
           "offset": 28,
           "type": "uint"
+        },
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "sunWaterOcc",
+          "offset": 32,
+          "type": "uint"
         }
       ],
       "name": "sunParams"
@@ -121,7 +128,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_1965"
+          "type": "_1987"
         }
       ],
       "name": "poolLights"
@@ -147,7 +154,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_1089"
+          "type": "_1111"
         }
       ],
       "name": "uPropMaterials"
@@ -1118,7 +1125,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_4768"
+          "type": "_4806"
         }
       ],
       "name": "MoverShadowFrame_std140"
@@ -1131,7 +1138,7 @@
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "_699"
+          "type": "_706"
         },
         {
           "array_stride": null,
@@ -1159,7 +1166,7 @@
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "_701"
+          "type": "_708"
         },
         {
           "array_stride": null,
