@@ -208,7 +208,7 @@ extern bool g_imguiInitialized;
 
 extern bool silentMode;
 
-#include "../ARM/Microsoft.Xna.Arm.h"
+#include "../3rdparty/ARM/Microsoft.Xna.Arm.h"
 using namespace Microsoft::Xna::Arm;
 
 #ifndef AssetType_Virtual
