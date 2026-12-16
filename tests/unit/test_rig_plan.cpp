@@ -11,6 +11,7 @@
 #include <assimp/scene.h>
 
 #include <cstring>
+#include <memory>
 
 using namespace mc2::skin;
 
@@ -163,4 +164,186 @@ TEST_CASE("rig plan: plan outlives the source scene and the Rig handle")
     CHECK(plan->rig->nodes.size() == 6);
     CHECK(plan->boneNode == std::vector<int>{1});
     CHECK_FALSE(BuildRigPlan(nullptr, {}));
+}
+
+// ---- slice 3b: REST and single-CLIP evaluators equal production on the same scene, bit for bit ----
+namespace {
+
+aiQuaternion quatAbout(float x, float y, float z, float a) { return aiQuaternion(aiVector3D(x, y, z), a); }
+
+aiNodeAnim* chan(const char* node) {
+    auto* c = new aiNodeAnim;
+    c->mNodeName = node;
+    return c;
+}
+void posKeys(aiNodeAnim* c, std::initializer_list<aiVectorKey> k) {
+    c->mNumPositionKeys = static_cast<unsigned>(k.size());
+    c->mPositionKeys = new aiVectorKey[k.size()];
+    unsigned i = 0;
+    for (const auto& v : k) c->mPositionKeys[i++] = v;
+}
+void rotKeys(aiNodeAnim* c, std::initializer_list<aiQuatKey> k) {
+    c->mNumRotationKeys = static_cast<unsigned>(k.size());
+    c->mRotationKeys = new aiQuatKey[k.size()];
+    unsigned i = 0;
+    for (const auto& v : k) c->mRotationKeys[i++] = v;
+}
+aiVectorKey vk(double t, float x, float y, float z, aiAnimInterpolation m) { aiVectorKey k(t, aiVector3D(x, y, z)); k.mInterpolation = m; return k; }
+aiQuatKey qk(double t, const aiQuaternion& q, aiAnimInterpolation m) { aiQuatKey k(t, q); k.mInterpolation = m; return k; }
+
+// PlanScene's tree with discriminating clips (every position key is nondefault so rotation-only is observable).
+struct EvalScene {
+    PlanScene base;
+    aiScene& scene = base.scene;
+    EvalScene() {
+        for (unsigned i = 0; i < scene.mNumAnimations; ++i) delete scene.mAnimations[i];
+        delete[] scene.mAnimations;
+        scene.mNumAnimations = 5;
+        scene.mAnimations = new aiAnimation*[5];
+        constexpr aiAnimInterpolation L = aiAnimInterpolation_Linear, S = aiAnimInterpolation_Spherical_Linear, T = aiAnimInterpolation_Step,
+                   C = aiAnimInterpolation_Cubic_Spline;
+        // lin: linear/step/slerp rotation tracks, a position-only channel, a duplicate hips (LAST wins).
+        auto* hipsA = chan("hips");
+        rotKeys(hipsA, {qk(0, quatAbout(0, 1, 0, 0.1f), L), qk(10, quatAbout(0, 1, 0, 0.2f), L)});
+        auto* hips = chan("hips");
+        posKeys(hips, {vk(0, 3, 4, 5, L), vk(10, 6, 7, 8, L)});
+        rotKeys(hips, {qk(0, quatAbout(0, 1, 0, 0.1f), L), qk(4, quatAbout(1, 0, 0, 0.9f), L), qk(10, quatAbout(0, 0, 1, -0.8f), L)});
+        auto* arm = chan("arm");
+        posKeys(arm, {vk(0, 9, 9, 9, L)});
+        rotKeys(arm, {qk(0, quatAbout(0, 0, 1, 0.2f), S), qk(6, quatAbout(0, 1, 0, 1.4f), S), qk(10, quatAbout(1, 0, 0, -0.6f), S)});
+        auto* spine = chan("spine");   // step: holds the earlier key until the next one starts
+        rotKeys(spine, {qk(0, quatAbout(1, 0, 0, 0.1f), T), qk(5, quatAbout(1, 0, 0, 1.1f), T), qk(10, quatAbout(0, 1, 0, 0.4f), T)});
+        auto* leg = chan("leg");       // position keys only: default rotation is kept
+        posKeys(leg, {vk(0, -4, 1, 1, L), vk(10, 5, 5, 5, L)});
+        scene.mAnimations[0] = makeAnim("lin", {hipsA, hips, arm, spine, leg});
+        // cub: cubic triplets [in-tangent, value, out-tangent] with nonzero tangents, three logical keys.
+        auto* hipsC = chan("hips");
+        posKeys(hipsC, {vk(0, 0, 0, 0, C), vk(0, 1, 2, 3, C), vk(0, 4, 5, 6, C), vk(5, 1, 1, 1, C), vk(5, 2, 3, 4, C), vk(5, -1, 2, 1, C),
+                        vk(10, 0.5f, 0.5f, 0.5f, C), vk(10, 7, 8, 9, C), vk(10, 1, 1, 1, C)});
+        rotKeys(hipsC, {qk(0, aiQuaternion(0.1f, 0.2f, -0.1f, 0.3f), C), qk(0, quatAbout(0, 1, 0, 0.3f), C), qk(0, aiQuaternion(0.5f, 0.1f, 0.4f, 0.2f), C),
+                        qk(6, aiQuaternion(0.2f, -0.3f, 0.1f, 0.2f), C), qk(6, quatAbout(1, 0, 0, 1.2f), C), qk(6, aiQuaternion(-0.4f, 0.3f, 0.2f, 0.6f), C),
+                        qk(10, aiQuaternion(0.3f, 0.1f, 0.2f, -0.2f), C), qk(10, quatAbout(0, 0, 1, -0.7f), C), qk(10, aiQuaternion(0.1f, 0.1f, 0.1f, 0.1f), C)});
+        auto* armC = chan("arm");
+        rotKeys(armC, {qk(0, aiQuaternion(0.1f, 0.1f, 0.1f, 0.1f), C), qk(0, quatAbout(0, 0, 1, 0.4f), C), qk(0, aiQuaternion(0.3f, 0.2f, 0.1f, 0.5f), C),
+                       qk(10, aiQuaternion(0.2f, 0.4f, -0.3f, 0.1f), C), qk(10, quatAbout(0, 1, 0, 0.9f), C), qk(10, aiQuaternion(0.1f, 0.1f, 0.1f, 0.1f), C)});
+        scene.mAnimations[1] = makeAnim("cub", {hipsC, armC});
+        // tps0: ticksPerSecond 0 -> 1000, duration 500 ticks.
+        auto* spine0 = chan("spine");
+        rotKeys(spine0, {qk(0, quatAbout(0, 0, 1, 0.1f), L), qk(250, quatAbout(0, 0, 1, 0.9f), L), qk(500, quatAbout(1, 0, 0, 0.5f), L)});
+        scene.mAnimations[2] = makeAnim("tps0", {spine0});
+        scene.mAnimations[2]->mTicksPerSecond = 0;
+        scene.mAnimations[2]->mDuration = 500;
+        // dup (same name as "lin", LATER): production picks the FIRST, and so must the rig.
+        auto* hipsD = chan("hips");
+        rotKeys(hipsD, {qk(0, quatAbout(1, 1, 0, 2.0f), L), qk(10, quatAbout(1, 1, 0, -2.0f), L)});
+        scene.mAnimations[3] = makeAnim("lin", {hipsD});
+        // slow: 60 tps, duration 60 (end frame 30).
+        auto* armS = chan("arm");
+        rotKeys(armS, {qk(0, quatAbout(0, 1, 0, 0.0f), S), qk(60, quatAbout(0, 1, 0, 2.5f), S)});
+        scene.mAnimations[4] = makeAnim("slow", {armS});
+        scene.mAnimations[4]->mTicksPerSecond = 60;
+        scene.mAnimations[4]->mDuration = 60;
+    }
+};
+
+std::shared_ptr<const RigPlan> planFor(const aiScene& scene, const std::vector<std::string>& bones) {
+    const auto blob = writeRig(extractRig(scene));
+    REQUIRE(blob.has_value());
+    auto back = readRig(*blob);
+    REQUIRE(back.has_value());
+    return BuildRigPlan(std::make_shared<const Rig>(std::move(*back)), bones);
+}
+
+bool sameBones(const std::vector<mc2skel::GpuBone>& a, const std::vector<mc2skel::GpuBone>& b) {
+    return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(mc2skel::GpuBone)) == 0);
+}
+
+const std::vector<std::string> kBones = {"leg", "arm", "ghost", "spine", "hips"};   // ghost has no node -> identity
+
+}  // namespace
+
+TEST_CASE("rig eval: rest pose equals production EvaluateRestGpuBones (bit-equal)")
+{
+    EvalScene fx;
+    for (const auto& bones : {kBones, std::vector<std::string>{"hips", "arm", "leg"}, std::vector<std::string>{"arm"}, std::vector<std::string>{}}) {
+        const auto plan = planFor(fx.scene, bones);
+        REQUIRE(plan);
+        const auto prod = mc2skel::BuildPlan(&fx.scene, bones);
+        std::vector<mc2skel::GpuBone> want, got;
+        mc2skel::EvaluateRestGpuBones(*prod, want);
+        EvaluateRigRestGpuBones(*plan, got);
+        CHECK(want.size() == bones.size());
+        CHECK(sameBones(want, got));
+    }
+}
+
+TEST_CASE("rig eval: every clip x the frame grid equals production, incl. outTimeTicks/outDurTicks")
+{
+    EvalScene fx;
+    const auto plan = planFor(fx.scene, kBones);
+    REQUIRE(plan);
+    const auto prod = mc2skel::BuildPlan(&fx.scene, kBones);
+    std::vector<mc2skel::GpuBone> rest;
+    mc2skel::EvaluateRestGpuBones(*prod, rest);
+    int distinct = 0;
+    for (const char* clip : {"lin", "cub", "tps0", "slow"}) {
+        const auto idx = plan->findClip(clip);
+        REQUIRE(idx.has_value());
+        const ClipRec& c = plan->rig->clips[*idx];
+        const double tps = c.ticksPerSecond != 0.0 ? c.ticksPerSecond : 1000.0;
+        const float end = static_cast<float>(c.duration * 30.0 / tps);   // frame index of the clip end
+        const std::vector<float> frames = {0.0f, 1.0f, 2.5f, end * 0.5f, end - 1.0f, end * 0.3f, end, end + 7.0f, end * 3.0f, -3.0f};
+        for (const float f : frames) {
+            INFO("clip " << clip << " frame " << f);
+            std::vector<mc2skel::GpuBone> want, got;
+            double wantT = -1, wantD = -1, gotT = -2, gotD = -2;
+            REQUIRE(mc2skel::EvaluateClipGpuBones(*prod, clip, f, want, &wantT, &wantD));
+            REQUIRE(EvaluateRigClipGpuBones(*plan, clip, f, got, &gotT, &gotD));
+            CHECK(sameBones(want, got));
+            CHECK(wantT == gotT);
+            CHECK(wantD == gotD);
+            if (!sameBones(want, rest)) ++distinct;
+        }
+    }
+    CHECK(distinct >= 30);   // the fixture really animates (guards a vacuous all-rest pass)
+}
+
+TEST_CASE("rig eval: rotation-only keeps default translation; the first clip of a duplicate name is used")
+{
+    EvalScene fx;
+    const auto plan = planFor(fx.scene, kBones);
+    REQUIRE(plan);
+    std::vector<mc2skel::GpuBone> a, b, rest;
+    REQUIRE(EvaluateRigClipGpuBones(*plan, "lin", 0.0f, a));
+    REQUIRE(EvaluateRigClipGpuBones(*plan, "lin", 12.0f, b));
+    EvaluateRigRestGpuBones(*plan, rest);
+    CHECK_FALSE(sameBones(a, b));                       // frame moves the pose
+    // hips (bone 4) is the skeleton root's child chain top: its translation is the rest translation, whatever the
+    // position keys (3,4,5 .. 6,7,8) say.
+    CHECK(a[4].m[3] == rest[4].m[3]);
+    CHECK(a[4].m[7] == rest[4].m[7]);
+    CHECK(a[4].m[11] == rest[4].m[11]);
+    CHECK(a[1].m[0] != rest[1].m[0]);                   // arm of the FIRST "lin" clip is animated (the dup clip has no arm channel)
+}
+
+TEST_CASE("rig eval: missing clip returns false and leaves out untouched; missing bone is identity")
+{
+    EvalScene fx;
+    const auto plan = planFor(fx.scene, kBones);
+    REQUIRE(plan);
+    std::vector<mc2skel::GpuBone> out(2, mc2skel::GpuBone{});
+    out[0].m[0] = 42.0f;
+    double t = -5, d = -5;
+    CHECK_FALSE(EvaluateRigClipGpuBones(*plan, "nope", 3.0f, out, &t, &d));
+    CHECK(out.size() == 2);
+    CHECK(out[0].m[0] == 42.0f);
+    CHECK(t == -5);
+    CHECK(d == -5);
+    const auto prod = mc2skel::BuildPlan(&fx.scene, kBones);
+    std::vector<mc2skel::GpuBone> want;
+    CHECK_FALSE(mc2skel::EvaluateClipGpuBones(*prod, "nope", 3.0f, want));
+    std::vector<mc2skel::GpuBone> got;
+    REQUIRE(EvaluateRigClipGpuBones(*plan, "lin", 3.0f, got));
+    REQUIRE(got.size() == kBones.size());
+    for (int i = 0; i < 16; ++i) CHECK(got[2].m[i] == ((i % 5) == 0 ? 1.0f : 0.0f));   // ghost
 }

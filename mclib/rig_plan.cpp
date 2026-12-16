@@ -5,8 +5,12 @@
 #include <assimp/quaternion.h>
 #include <assimp/vector3.h>
 
+#include "clip_sample.h"
+
+#include <algorithm>
 #include <cstring>
 #include <map>
+#include <span>
 
 namespace mc2::skin {
 
@@ -75,6 +79,69 @@ std::shared_ptr<const RigPlan> BuildRigPlan(std::shared_ptr<const Rig> rig, cons
             }
     }
     return p;
+}
+
+namespace {
+// Adapters so mclib/clip_sample.h's templates (the code production samples with) run unchanged on rig keys.
+struct QuatKey { double mTime; aiQuaternion mValue; int mInterpolation; };
+
+void emitBones(const RigPlan& plan, const std::vector<aiMatrix4x4>& globals, std::vector<mc2skel::GpuBone>& out) {
+    out.assign(plan.boneNode.size(), mc2skel::GpuBone{});
+    for (size_t i = 0; i < plan.boneNode.size(); ++i) {
+        const aiMatrix4x4 m = plan.boneNode[i] >= 0 ? globals[plan.boneNode[i]] : aiMatrix4x4();
+        std::memcpy(out[i].m, &m.a1, sizeof out[i].m);
+        if (plan.boneNode[i] >= 0) { out[i].m[3] -= plan.anchorX; out[i].m[11] -= plan.anchorZ; }
+    }
+}
+}  // namespace
+
+void EvaluateRigRestGpuBones(const RigPlan& plan, std::vector<mc2skel::GpuBone>& out) {
+    thread_local std::vector<aiMatrix4x4> globals;
+    globals.resize(plan.rest.size());
+    for (size_t i = 0; i < plan.rest.size(); ++i)
+        globals[i] = plan.parent[i] >= 0 ? globals[plan.parent[i]] * toMatrix(plan.rest[i]) : toMatrix(plan.rest[i]);
+    emitBones(plan, globals, out);
+}
+
+bool EvaluateRigClipGpuBones(const RigPlan& plan, std::string_view clip, float frame, std::vector<mc2skel::GpuBone>& out,
+                             double* outTimeTicks, double* outDurTicks) {
+    const std::optional<size_t> found = plan.findClip(clip);
+    if (!found) return false;
+    const ClipRec& rc = plan.rig->clips[*found];
+    const double tps = rc.ticksPerSecond != 0.0 ? rc.ticksPerSecond : 1000.0;
+    double t = static_cast<double>(frame) / 30.0 * tps;   // clipTicks: clamp to [0, duration]
+    t = std::min(t, rc.duration);
+    t = std::max<double>(t, 0);
+    if (outTimeTicks) *outTimeTicks = t;
+    if (outDurTicks) *outDurTicks = rc.duration;
+    const double sp = 1.0 / tps;
+
+    const auto& chans = plan.chanByNode[*found];
+    thread_local std::vector<aiMatrix4x4> globals;
+    thread_local std::vector<QuatKey> keys;
+    globals.resize(plan.rest.size());
+    for (size_t i = 0; i < plan.rest.size(); ++i) {
+        aiMatrix4x4 local = toMatrix(plan.rest[i]);
+        if (chans[i] >= 0) {
+            const NodeDefault& d = plan.nodeDefaults[i];
+            const std::vector<KeyQ>& rot = rc.channels[chans[i]].rot;
+            aiQuaternion q(d.rot[0], d.rot[1], d.rot[2], d.rot[3]);   // no rotation keys: the default rotation
+            if (!rot.empty()) {
+                keys.clear();
+                for (const KeyQ& k : rot) keys.push_back({k.time, aiQuaternion(k.q[0], k.q[1], k.q[2], k.q[3]), k.interp});
+                q = mc2skel::clip::sampleQuat<QuatKey, aiQuaternion>(
+                    std::span<const QuatKey>(keys), t, sp,
+                    [](aiQuaternion& o, const aiQuaternion& a, const aiQuaternion& b, float f) {
+                        aiQuaternion::Interpolate(o, a, b, f);
+                        o.Normalize();
+                    });
+            }
+            local = aiMatrix4x4(aiVector3D(d.scl[0], d.scl[1], d.scl[2]), q, aiVector3D(d.pos[0], d.pos[1], d.pos[2]));
+        }
+        globals[i] = plan.parent[i] >= 0 ? globals[plan.parent[i]] * local : local;
+    }
+    emitBones(plan, globals, out);
+    return true;
 }
 
 }  // namespace mc2::skin
