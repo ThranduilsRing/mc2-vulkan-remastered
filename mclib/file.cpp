@@ -262,6 +262,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 	//-------------------------------------------------------------
 	m_fileName = fName;
 	fileMode = _mode;
+	m_writeFailed = false;
 	//_fmode = _O_BINARY;
 
 	// META-FIX design E: canonical-key chokepoint (mclib/fst_hash.cpp).
@@ -614,6 +615,7 @@ long File::openReadOnly(ReadOnlyBytes bytes)
 		return FILE_NOT_OPEN;
 	m_ownedImage.clear();
 	fileImage = bytes.data();
+	m_writeFailed = false;
 	m_writableImage = nullptr;	// writes fail with BAD_WRITE_ERR; the caller's memory is never modified
 	physicalLength = static_cast<unsigned long>(bytes.size());
 	logicalPosition = 0;
@@ -628,6 +630,7 @@ long File::openWritable(WritableBytes bytes)
 		return FILE_NOT_OPEN;
 	m_ownedImage.clear();
 	fileImage = bytes.data();
+	m_writeFailed = false;
 	m_writableImage = bytes.data();	// written in place, never grown past bytes.size()
 	physicalLength = static_cast<unsigned long>(bytes.size());
 	logicalPosition = 0;
@@ -648,6 +651,7 @@ long File::createWithCase(mc2::czstring fName )
 	//-------------------------------------------------------------
 	m_fileName = fName;
 	fileMode = CREATE;
+	m_writeFailed = false;
 	//_fmode = _O_BINARY;
 
 	mc2::vfs::guardWrite(m_fileName);
@@ -704,7 +708,10 @@ void File::close (void)
 	if (isOpen())
 	{
 		if ((parent == nullptr) && (handle != CLOSED_HANDLE_VALUE) && (-1 != handle))
-			mc2::platform::CloseLooseFile(handle);
+		{
+			if (mc2::platform::CloseLooseFile(handle) != 0 && fileMode != READ)
+				m_writeFailed = true;	// the OS refused the final flush
+		}
 			
 		handle = CLOSED_HANDLE_VALUE;
 
@@ -1282,7 +1289,7 @@ long File::write (unsigned long pos, MemoryPtr buffer, long bytes)
 			if ( inRAM )
 			{
 				if ( !m_writableImage || logicalPosition +bytes > physicalLength )
-					return BAD_WRITE_ERR;
+					{ m_writeFailed = true; return BAD_WRITE_ERR; }
 				memcpy( m_writableImage + logicalPosition, buffer, bytes );
 				result = bytes;
 
@@ -1290,18 +1297,18 @@ long File::write (unsigned long pos, MemoryPtr buffer, long bytes)
 			else
 			{
 				result = mc2::platform::WriteLooseDescriptor(handle,buffer,bytes);
-				if (result != length)
-					lastError = errno;
+				if (result != static_cast<unsigned long>(bytes))
+					{ lastError = errno; m_writeFailed = true; }
 			}
 		}
 		else
 		{
-			lastError = FILE_NOT_OPEN;
+			{ lastError = FILE_NOT_OPEN; m_writeFailed = true; }
 		}
 	}
 	else
 	{
-		lastError = CANT_WRITE_TO_CHILD;
+		{ lastError = CANT_WRITE_TO_CHILD; m_writeFailed = true; }
 	}
 	
 	return(result);
@@ -1319,7 +1326,7 @@ long File::writeByte (byte value)
 			if ( inRAM )
 			{
 				if ( !m_writableImage || logicalPosition +sizeof(byte) > physicalLength )
-					return BAD_WRITE_ERR;
+					{ m_writeFailed = true; return BAD_WRITE_ERR; }
 				memcpy( m_writableImage + logicalPosition, &value, sizeof( byte ) );
 				result = sizeof( byte );				
 			}
@@ -1332,17 +1339,17 @@ long File::writeByte (byte value)
 			}
 			else
 			{
-				result = BAD_WRITE_ERR;
+				{ m_writeFailed = true; result = BAD_WRITE_ERR; }
 			}
 		}
 		else
 		{
-			lastError = FILE_NOT_OPEN;
+			{ lastError = FILE_NOT_OPEN; m_writeFailed = true; }
 		}
 	}
 	else
 	{
-		lastError = CANT_WRITE_TO_CHILD;
+		{ lastError = CANT_WRITE_TO_CHILD; m_writeFailed = true; }
 	}
 	
 	return(result);
@@ -1360,7 +1367,7 @@ long File::writeWord (short value)
 			if ( inRAM )
 			{
 				if ( !m_writableImage || logicalPosition +sizeof( short ) > physicalLength )
-					return BAD_WRITE_ERR;
+					{ m_writeFailed = true; return BAD_WRITE_ERR; }
 				memcpy( m_writableImage + logicalPosition, &value, sizeof( short ) );
 				result = sizeof( value );				
 			}
@@ -1374,17 +1381,17 @@ long File::writeWord (short value)
 			}
 			else
 			{
-				result = BAD_WRITE_ERR;
+				{ m_writeFailed = true; result = BAD_WRITE_ERR; }
 			}
 		}
 		else
 		{
-			lastError = FILE_NOT_OPEN;
+			{ lastError = FILE_NOT_OPEN; m_writeFailed = true; }
 		}
 	}
 	else
 	{
-		lastError = CANT_WRITE_TO_CHILD;
+		{ lastError = CANT_WRITE_TO_CHILD; m_writeFailed = true; }
 	}
 
 	return(result);
@@ -1411,7 +1418,7 @@ long File::writeLong (long value)
 			if ( inRAM )
 			{
 				if ( !m_writableImage || logicalPosition +sizeof( value ) > physicalLength )
-					return BAD_WRITE_ERR;
+					{ m_writeFailed = true; return BAD_WRITE_ERR; }
 				memcpy( m_writableImage + logicalPosition, &value, sizeof( value ) );
 				result = sizeof( value );				
 			}
@@ -1425,17 +1432,17 @@ long File::writeLong (long value)
 			}
 			else
 			{
-				result = BAD_WRITE_ERR;
+				{ m_writeFailed = true; result = BAD_WRITE_ERR; }
 			}
 		}
 		else
 		{
-			lastError = FILE_NOT_OPEN;
+			{ lastError = FILE_NOT_OPEN; m_writeFailed = true; }
 		}
 	}
 	else
 	{
-		lastError = CANT_WRITE_TO_CHILD;
+		{ lastError = CANT_WRITE_TO_CHILD; m_writeFailed = true; }
 	}
 
 	return(result);
@@ -1452,7 +1459,7 @@ long File::writeInt (int value)
 			if ( inRAM )
 			{
 				if ( !m_writableImage || logicalPosition +sizeof( value ) > physicalLength )
-					return BAD_WRITE_ERR;
+					{ m_writeFailed = true; return BAD_WRITE_ERR; }
 				memcpy( m_writableImage + logicalPosition, &value, sizeof( value ) );
 				result = sizeof( value );				
 			}
@@ -1466,17 +1473,17 @@ long File::writeInt (int value)
 			}
 			else
 			{
-				result = BAD_WRITE_ERR;
+				{ m_writeFailed = true; result = BAD_WRITE_ERR; }
 			}
 		}
 		else
 		{
-			lastError = FILE_NOT_OPEN;
+			{ lastError = FILE_NOT_OPEN; m_writeFailed = true; }
 		}
 	}
 	else
 	{
-		lastError = CANT_WRITE_TO_CHILD;
+		{ lastError = CANT_WRITE_TO_CHILD; m_writeFailed = true; }
 	}
 
 	return(result);
@@ -1495,7 +1502,7 @@ long File::writeFloat (float value)
 			if ( inRAM )
 			{
 				if ( !m_writableImage || logicalPosition +sizeof( value ) > physicalLength )
-					return BAD_WRITE_ERR;
+					{ m_writeFailed = true; return BAD_WRITE_ERR; }
 				memcpy( m_writableImage + logicalPosition, &value, sizeof( value ) );
 				result = sizeof( value );				
 			}
@@ -1509,17 +1516,17 @@ long File::writeFloat (float value)
 			}
 			else
 			{
-				result = BAD_WRITE_ERR;
+				{ m_writeFailed = true; result = BAD_WRITE_ERR; }
 			}
 		}
 		else
 		{
-			lastError = FILE_NOT_OPEN;
+			{ lastError = FILE_NOT_OPEN; m_writeFailed = true; }
 		}
 	}
 	else
 	{
-		lastError = CANT_WRITE_TO_CHILD;
+		{ lastError = CANT_WRITE_TO_CHILD; m_writeFailed = true; }
 	}
 
 	return(result);
@@ -1544,12 +1551,12 @@ long File::writeString (mc2::czstring buffer)
 		}
 		else
 		{
-			lastError = FILE_NOT_OPEN;
+			{ lastError = FILE_NOT_OPEN; m_writeFailed = true; }
 		}
 	}
 	else
 	{
-		lastError = CANT_WRITE_TO_CHILD;
+		{ lastError = CANT_WRITE_TO_CHILD; m_writeFailed = true; }
 	}
 	
 	return(result);
@@ -1576,12 +1583,12 @@ long File::writeLine (char *buffer)
 		}
 		else
 		{
-			lastError = FILE_NOT_OPEN;
+			{ lastError = FILE_NOT_OPEN; m_writeFailed = true; }
 		}
 	}
 	else
 	{
-		lastError = CANT_WRITE_TO_CHILD;
+		{ lastError = CANT_WRITE_TO_CHILD; m_writeFailed = true; }
 	}
 	
 	return(result);
@@ -1599,16 +1606,17 @@ long File::write(MemoryPtr buffer, size_t bytes)
 			if ( inRAM )
 			{
 				if ( !m_writableImage || logicalPosition +bytes > physicalLength )
-					return BAD_WRITE_ERR;
+					{ m_writeFailed = true; return BAD_WRITE_ERR; }
 				memcpy( m_writableImage + logicalPosition, buffer, bytes );
 				result = static_cast<long>(bytes);
 			}
 			else
 			{
 				result = mc2::platform::WriteLooseDescriptor(handle,buffer,static_cast<unsigned int>(bytes));
-				if (result != bytes)
+				if (result != static_cast<long>(bytes))
 				{
 					lastError = errno;
+					m_writeFailed = true;
 					return result;
 				}
 			}
@@ -1617,12 +1625,12 @@ long File::write(MemoryPtr buffer, size_t bytes)
 		}
 		else
 		{
-			lastError = FILE_NOT_OPEN;
+			{ lastError = FILE_NOT_OPEN; m_writeFailed = true; }
 		}
 	}
 	else
 	{
-		lastError = CANT_WRITE_TO_CHILD;
+		{ lastError = CANT_WRITE_TO_CHILD; m_writeFailed = true; }
 	}
 	
 	return result;

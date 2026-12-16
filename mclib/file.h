@@ -178,6 +178,8 @@ class File
 		unsigned char*			m_writableImage;
 		std::vector<unsigned char>	m_ownedImage;
 		bool					m_packedLoose = false;
+		// Sticky: set by any write that failed or came up short, or a close the OS refused; cleared by open/create. A save reads it after close().
+		bool					m_writeFailed = false;
 
 	public:
 
@@ -259,6 +261,7 @@ class File
 			long writeLine (char *buffer);
 
 			bool isOpen (void);
+			bool writeFailed (void) const { return m_writeFailed; }
 
 			virtual FileClass getFileClass (void)
 			{
