@@ -85,9 +85,8 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0
 {
     float depth = sceneDepthTex.Sample(TexCoord).r;
     // reverse-Z: far/cleared depth ~0.0 (sky/background). Leave it untouched.
-    if (depth <= 0.0001) {
-        return float4(1.0);
-    }
+    // The pass multiplies the scene color (DST_COLOR/ZERO): a factor of exactly 1.0 is the identity, so such a pixel is left unwritten.
+    if (depth <= 0.0001) discard;
 
     float3 worldPos = reconstructWorldPos(TexCoord, depth);
 
@@ -110,5 +109,6 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0
         factor *= 1.0 - u.fowParams.y * (1.0 - cov);
     }
 
+    if (factor == 1.0) discard;
     return float4(float3(factor), 1.0);
 }
