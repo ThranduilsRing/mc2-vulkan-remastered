@@ -370,6 +370,46 @@ def decide_merge(open_seen: dict, hb_age: float | None, merge_pid_live: bool, ru
     return {"action": "launch", "why": f"{len(open_seen)} READY line(s), oldest {int(oldest / 60)} min, no live merge", "free": free}
 
 
+def post_push_holds(q: Q, window: str, alive=pid_alive) -> bool:
+    """True while a detached post_push for `window` (state/post-push/<window>.json, written by post_push.py --window) is alive: its v0.4 deploy reads
+    that merge's slot tree, so the slot is not released to a lane yet (merge_run exits right after its push)."""
+    try:
+        pid = json.loads((q.state / "post-push" / f"{window}.json").read_text(encoding="utf-8")).get("pid")
+    except (OSError, ValueError, AttributeError):
+        return False
+    return isinstance(pid, int) and alive(pid)
+
+
+MERGE_FALLBACK_FILE = "merge-use-agent.json"   # written by tools/ops/merge_run.py when it cannot decide (or below when a merge_run died with lines)
+
+
+def flag_agent(q: Q, window: str, reason: str, now: float) -> None:
+    try:
+        (q.state / MERGE_FALLBACK_FILE).write_text(json.dumps({"window": window, "reason": reason, "at": now}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def merge_mode(q: Q) -> tuple[str, str]:
+    """-> ("run" | "agent", why). The deterministic tools/ops/merge_run.py is the default (owner 12-16 15:16: merges in 20 min, no LLM on the normal
+    path). The LLM mc2-merge agent runs only when MC2_MERGE_MODE=agent, or when merge_run left state/merge-use-agent.json (a conflict, an
+    unattributable red, a crash, or a merge_run that died holding lines): that flag is consumed here, once."""
+    if os.environ.get("MC2_MERGE_MODE", "").lower() == "agent":
+        return "agent", "MC2_MERGE_MODE=agent"
+    flag = q.state / MERGE_FALLBACK_FILE
+    if not flag.is_file():
+        return "run", ""
+    try:
+        reason = str(json.loads(flag.read_text(encoding="utf-8")).get("reason", ""))
+    except (OSError, ValueError, AttributeError):
+        reason = "unreadable fallback flag"
+    try:
+        flag.replace(flag.with_name("merge-use-agent.used.json"))
+    except OSError:
+        pass
+    return "agent", f"merge_run fell back: {reason}"
+
+
 def finished_merge_slots(q: Q, slots: list[dict] | None, now: float, alive=pid_alive) -> list[str]:
     """Slots still claimed by a merge session that is over: its window's heartbeat is gone (`lanes.py hb <w> done` removes it) or older than
     MERGE_HB_LIVE_S, and its pid is not alive, the merge lease is not its, and the slot is clean and merged (nothing to lose). Pure."""
@@ -382,6 +422,8 @@ def finished_merge_slots(q: Q, slots: list[dict] | None, now: float, alive=pid_a
             continue
         w = m[0]
         if w in str(lease.get("window") or "") or (meta.get("merge_window") == w and isinstance(meta.get("merge_pid"), int) and alive(meta["merge_pid"])):
+            continue
+        if post_push_holds(q, w, alive):
             continue
         try:
             if now - (q.state / "hb" / w).stat().st_mtime < MERGE_HB_LIVE_S:
@@ -474,9 +516,11 @@ def reap_dead_merge(q: Q, now: float, pid: int, window: str, at: float, lease: d
     except OSError:
         pass
     for s in slots or []:
-        if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}":
+        if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}" and not post_push_holds(q, window):
             release(s["slot"])
             s["free"] = True
+    if back and meta.get("merge_mode") == "run" and meta.get("merge_window") == window:
+        flag_agent(q, window, f"merge_run {window} died holding {len(back)} line(s)", now)
     txt = (f"MERGE DIED {window} pid {pid} gone (dead {int((now - dead_since) // 60)} min, merge age {int((now - at) // 60)} min): {len(back)} CLAIMED line(s) back to READY "
            f"{MERGE_DIED_NOTE} ({', '.join(back) or 'none'}), {len(landed)} already in origin/main -> DONE ({', '.join(landed) or 'none'}); lease and slot released; starting a fresh merge")
     fz = merge_queue.orphan_frozen(q.ops, window, in_main, len(back))
@@ -522,7 +566,7 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
         if lease.get("session"):
             merge_lease.release(str(q.ops), lease["session"])
         for s in slots or []:
-            if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}":
+            if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}" and not post_push_holds(q, window):
                 release(s["slot"])
                 s["free"] = True
         txt = f"MERGE FINISHED {window} pid {pid} (hb done, no CLAIMED lines) but the process lingered {int((now - meta.get('merge_fin_at', now)) // 60)} min: {'killed' if killed else 'kill FAILED'}; lease and slot released; starting a fresh merge"
@@ -541,7 +585,7 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
         except OSError:
             pass
         for s in slots or []:
-            if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}":
+            if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}" and not post_push_holds(q, window):
                 release(s["slot"])
                 s["free"] = True
         txt = f"MERGE FINISHED {window} pid {pid} past {MERGE_MAX_AGE_S // 60} min but holds no CLAIMED lines (push landed): not killed, not a timeout; lease and slot released; starting a fresh merge"
@@ -561,9 +605,11 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
     except OSError:
         pass
     for s in slots or []:
-        if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}":
+        if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}" and not post_push_holds(q, window):
             release(s["slot"])
             s["free"] = True
+    if back and meta.get("merge_mode") == "run":
+        flag_agent(q, window, f"merge_run {window} timed out holding {len(back)} line(s)", now)
     txt = f"MERGE TIMEOUT {window} pid {pid} older than {MERGE_MAX_AGE_S // 60} min: {'killed' if killed else 'kill FAILED'}; {len(back)} CLAIMED line(s) back to READY {MERGE_TIMEOUT_NOTE} ({', '.join(back) or 'none'}); starting a fresh merge"
     fz = merge_queue.orphan_frozen(q.ops, window, in_main, len(back))
     if fz:
@@ -587,8 +633,14 @@ def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> t
     exe = shutil.which("claude") or "claude"
     pm = os.environ.get("MC2_DISPATCH_PERMISSION_MODE") or "auto"
     scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "G:/mc2-tmp/dispatch"))  # drive-path: ok
+    mode, why = merge_mode(q)
+    if mode == "run":   # deterministic runner from the tool tree; the stack is built in the slot it is given
+        argv = [sys.executable, str(MAIN_ROOT / "tools" / "ops" / "merge_run.py"), "--window", window, "--repo", slot_path, "--ops-dir", str(q.ops)]
+    else:
+        argv = [exe, "-p", "--model", "sonnet", "--permission-mode", pm, "--agent", "mc2-merge",
+                merge_prompt(window, q.ops) + (f" FALLBACK FROM merge_run ({why[:300]}): resolve that first (a conflicting tip: rebase it by understanding both sides)." if why else "")]
     try:
-        pid = start([exe, "-p", "--model", "sonnet", "--permission-mode", pm, "--agent", "mc2-merge", merge_prompt(window, q.ops)], slot_path, scratch / f"{window}.log")
+        pid = start(argv, slot_path, scratch / f"{window}.log")
     except OSError as ex:
         release(Path(slot_path).name)   # the failed launch must not strand the slot or the lease
         merge_lease.release(str(q.ops), lease["session"])
@@ -599,9 +651,9 @@ def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> t
     hbd = q.state / "hb"
     hbd.mkdir(parents=True, exist_ok=True)   # first heartbeat from the dispatcher: a second pass cannot double-launch before the agent writes its own
     (hbd / window).write_text(json.dumps({"at": datetime.fromtimestamp(now).astimezone().isoformat(), "note": "launched by dispatch"}), encoding="utf-8")
-    save_meta(q, merge_pid=pid, merge_window=window, merge_at=now)
+    save_meta(q, merge_pid=pid, merge_window=window, merge_at=now, merge_mode=mode)
     with q.w135.open("ab") as f:
-        f.write(f"{hhmm(now)} MERGE LAUNCHED {window} slot {Path(slot_path).name} pid {pid} (auto-start: READY waiting, no live merge)\n".encode("utf-8"))
+        f.write(f"{hhmm(now)} MERGE LAUNCHED {window} slot {Path(slot_path).name} pid {pid} mode={mode} (auto-start: READY waiting, no live merge{'; ' + why[:120] if why else ''})\n".encode("utf-8"))
     return True, f"launched {window} in {Path(slot_path).name} pid {pid}"
 
 

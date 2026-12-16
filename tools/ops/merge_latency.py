@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import merge_queue  # noqa: E402
 
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
-SLA_MIN = 30
+SLA_MIN = 20   # owner 12-16 15:16: a merge takes 20 min (was 30)
 HEADER = ["date", "item", "ready_ts", "pushed_ts", "minutes", "sha"]
 
 

@@ -12,6 +12,7 @@ Then `lane_slot.py refresh-free` (free slots to the new main + warm). A skipped 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -88,6 +89,20 @@ def refresh_slots(ops: Path = OPS, runner=_run, py: str | None = None, lane_slot
     return rc
 
 
+def hold_path(ops: Path, window: str) -> Path:
+    return Path(ops) / "state" / "post-push" / f"{window}.json"
+
+
+def hold_slot(ops: Path, window: str, pid: int | None = None) -> Path:
+    """While the deploy reads the gated slot tree, the dispatcher must not hand that slot to a lane (it would switch the branch under the deploy):
+    dispatch.post_push_holds() skips releasing the window's slot while this file names a live pid. merge_run exits right after the push, so
+    without it the dispatcher (which this script triggers first) freed the slot within a minute."""
+    p = hold_path(ops, window)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"pid": pid or os.getpid(), "at": time.time()}), encoding="utf-8")
+    return p
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sha", required=True)
@@ -95,10 +110,16 @@ def main(argv=None) -> int:
     ap.add_argument("--tree", default=os.getcwd(), help="the GATED worktree (the one the verdict names), never maintools")
     ap.add_argument("--head", default="", help="the stack tip the gate ran on; the deploy is refused when --tree no longer sits on it")
     ap.add_argument("--ops-dir", default=str(OPS))
+    ap.add_argument("--window", default="", help="the merge window whose slot this deploy reads: the slot is held until the deploy ends")
     a = ap.parse_args(argv)
-    trigger_dispatch(ops=Path(a.ops_dir))   # first: the deploy below is off the critical path, the next merge window is not
-    rc = run(a.sha, a.verdict, a.tree, Path(a.ops_dir), head=a.head)
-    refresh_slots(Path(a.ops_dir))   # after the deploy: warm builds are the lowest pool class and never delay it
+    hold = hold_slot(Path(a.ops_dir), a.window) if a.window else None
+    try:
+        trigger_dispatch(ops=Path(a.ops_dir))   # first: the deploy below is off the critical path, the next merge window is not
+        rc = run(a.sha, a.verdict, a.tree, Path(a.ops_dir), head=a.head)
+    finally:
+        if hold:
+            hold.unlink(missing_ok=True)
+    refresh_slots(Path(a.ops_dir))   # after the deploy (and the slot hold): warm builds are the lowest pool class and never delay it
     return rc
 
 

@@ -39,13 +39,43 @@ def test_first_ready_line_starts_a_merge_at_once_when_idle_no_fixed_delay(tmp_pa
     claims, starts = [], []
     ok, txt = step(tmp_path, NOW, claims, starts)                                       # first seen now: no 5-minute wait (12-14 hardening)
     assert ok and txt.startswith("launched merge-") and len(claims) == 1
+    argv = starts[0]   # default (owner 12-16 15:16): the deterministic merge_run, no LLM
+    assert argv[1].replace("\\", "/").endswith("tools/ops/merge_run.py") and argv[argv.index("--window") + 1].startswith("merge-")
+    assert argv[argv.index("--repo") + 1] == str(tmp_path / "slotX") and "--agent" not in argv
+    w = (tmp_path / "W135-queue.txt").read_text()
+    assert "MERGE LAUNCHED merge-" in w and "pid 4242" in w and "mode=run" in w
+    meta = json.loads((tmp_path / "state" / "dispatch.json").read_text())
+    assert meta["merge_pid"] == 4242 and meta["merge_mode"] == "run"
+
+
+def test_merge_run_fallback_flag_starts_the_llm_agent_once_then_merge_run_again(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_MERGE_MODE", raising=False)
+    mq(tmp_path, READY)
+    (tmp_path / "state").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "state" / dp.MERGE_FALLBACK_FILE).write_text(json.dumps({"reason": "lane-a: rebase conflict in x.cpp"}), encoding="utf-8")
+    starts = []
+    step(tmp_path, NOW, [], starts)
     argv = starts[0]
     assert "--agent" in argv and argv[argv.index("--agent") + 1] == "mc2-merge" and argv[argv.index("--model") + 1] == "sonnet"
     assert "merge-queue.txt" in argv[-1] and "OLDEST 5 runtime" in argv[-1] and "merge_latency.py finish" in argv[-1]
-    w = (tmp_path / "W135-queue.txt").read_text()
-    assert "MERGE LAUNCHED merge-" in w and "pid 4242" in w
-    meta = json.loads((tmp_path / "state" / "dispatch.json").read_text())
-    assert meta["merge_pid"] == 4242
+    assert "FALLBACK FROM merge_run" in argv[-1] and "rebase conflict in x.cpp" in argv[-1]
+    assert not (tmp_path / "state" / dp.MERGE_FALLBACK_FILE).exists() and (tmp_path / "state" / "merge-use-agent.used.json").exists()   # consumed once
+    assert "mode=agent" in (tmp_path / "W135-queue.txt").read_text()
+    assert dp.merge_mode(dp.Q(tmp_path)) == ("run", "")
+    monkeypatch.setenv("MC2_MERGE_MODE", "agent")
+    assert dp.merge_mode(dp.Q(tmp_path))[0] == "agent"
+
+
+def test_post_push_hold_keeps_the_merge_slot_until_the_deploy_ends(tmp_path):
+    w = "merge-1214-1118"
+    q = dp.Q(tmp_path)
+    (tmp_path / "state" / "post-push").mkdir(parents=True)
+    (tmp_path / "state" / "post-push" / f"{w}.json").write_text(json.dumps({"pid": 777}), encoding="utf-8")
+    sl = [td.merge_slot("slot07", w)]
+    assert dp.post_push_holds(q, w, lambda p: p == 777)
+    assert dp.finished_merge_slots(q, sl, NOW, lambda p: p == 777) == []          # deploy running from the slot: kept
+    assert dp.finished_merge_slots(q, sl, NOW, lambda p: False) == ["slot07"]      # deploy over (pid gone): released
+    assert not dp.post_push_holds(q, "merge-other", lambda p: True)
 
 
 def test_one_merge_at_a_time_pid_alive_or_fresh_heartbeat_or_no_slot_or_done_lines(tmp_path):

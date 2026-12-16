@@ -1,0 +1,280 @@
+"""merge_run: the deterministic merge window. Real git (bare origin + slot clone + tip branches), fake rows (no build, no game)."""
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import merge_queue  # noqa: E402
+import merge_run as mr  # noqa: E402
+
+
+def git(cwd, *a):
+    r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return r.stdout.strip()
+
+
+def commit(repo, files, msg):
+    for f, body in files.items():
+        p = Path(repo) / f
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body, encoding="utf-8")
+        git(repo, "add", f)
+    git(repo, "commit", "-q", "-m", msg)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def world(tmp_path):
+    """origin (bare) <- dev clone (makes main + tip branches) ; slot = the merge worktree clone ; ops = queue dir."""
+    origin, dev, slot, ops = tmp_path / "origin.git", tmp_path / "dev", tmp_path / "slot", tmp_path / "ops"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True, capture_output=True)
+    for r in (dev,):
+        git(r, "config", "user.email", "t@t")
+        git(r, "config", "user.name", "t")
+    commit(dev, {"code/a.cpp": "a\n", "code/shared.cpp": "s0\n", "tools/t.py": "x=1\n"}, "base")
+    git(dev, "push", "-q", "origin", "HEAD:main")
+    ops.mkdir()
+    (ops / "state").mkdir()
+
+    def tip(name, files, base="origin/main"):
+        git(dev, "checkout", "-q", "-B", f"claude/{name}", base)
+        sha = commit(dev, files, name)
+        git(dev, "push", "-q", "origin", f"claude/{name}")
+        with (ops / "merge-queue.txt").open("a", encoding="utf-8") as f:
+            f.write(f"READY 12-16 {name} claude/{name} {sha} (t)\n")
+        return sha
+
+    subprocess.run(["git", "clone", "-q", str(origin), str(slot)], check=True, capture_output=True)
+    git(slot, "config", "user.email", "t@t")
+    git(slot, "config", "user.name", "t")
+    return {"origin": origin, "dev": dev, "slot": slot, "ops": ops, "tip": tip, "tmp": tmp_path}
+
+
+class Rows:
+    """Fake row runner. fail(name, slot) -> (rc, log text) decides each row from the stacked tree it runs on."""
+
+    def __init__(self, fail=None, verdict=True):
+        self.fail = fail or (lambda name, slot: (0, "ok"))
+        self.calls = []
+        self.verdict = verdict
+
+    @staticmethod
+    def name(argv):
+        if any(str(a).endswith("merge_gate.py") for a in argv):
+            return "gate"
+        rows = argv[argv.index("--") + 1:]
+        if rows == ["build"]:
+            return "det-deploy" if Path(argv[argv.index("--install") + 1]).name.endswith("-det") else "build"
+        return rows[0].split(":")[0] if rows[0].startswith("pytest:") else rows[0]
+
+    def __call__(self, argv, cwd, env, log, timeout):
+        rows = self
+
+        class J:
+            def wait(self):
+                n = rows.name(argv)
+                rows.calls.append((n, git(cwd, "rev-parse", "HEAD"), timeout))
+                rc, text = rows.fail(n, Path(cwd))
+                Path(log).parent.mkdir(parents=True, exist_ok=True)
+                Path(log).write_text(text, encoding="utf-8")
+                if n == "gate" and rc == 0 and rows.verdict:
+                    d = Path(argv[argv.index("--proofs-dir") + 1])
+                    d.mkdir(parents=True, exist_ok=True)
+                    (d / "gate-verdict.json").write_text("{}", encoding="utf-8")
+                assert env.get("MC2_BOX_MERGE") == "1"
+                return rc, False
+        return J()
+
+
+def make(world, rows, **kw):
+    tools, pushed, detached = [], [], []
+
+    def sh(argv, cwd=None, timeout=300):
+        s = " ".join(str(a) for a in argv)
+        if argv[0] == "git":
+            if "mc2-maintools" in s or str(world["tmp"] / "mt") in s:
+                return 0, ""
+            return mr.sh(argv, cwd, timeout)
+        tools.append(s)
+        if "main_red_alarm.py" in s and " push" in s:
+            if "--dry-run" not in s:
+                rc, out = mr.sh(["git", "-C", str(world["slot"]), "push", "-q", "origin", "HEAD:main"])
+                assert rc == 0, out
+                pushed.append(git(world["slot"], "rev-parse", "HEAD"))
+            return 0, "pushed"
+        return 0, "ok"
+
+    cfg = mr.Cfg(kw.pop("window", "merge-1216-160000"), str(world["slot"]), str(world["tmp"] / "inst" / "merge-standing"), str(world["ops"]),
+                 proofs=str(world["tmp"] / "proofs"), maintools=str(world["tmp"] / "mt"), sh=sh, launch=rows,
+                 detach=lambda argv, cwd: detached.append(argv) or 4321, **kw)
+    m = mr.Merge(cfg)
+    return m, tools, pushed, detached
+
+
+def queue(world):
+    return {e.item: (e.state, e.detail) for e in merge_queue.entries(world["ops"])}
+
+
+def w135(world):
+    p = world["ops"] / "W135-queue.txt"
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+@pytest.fixture(autouse=True)
+def _no_standing_prepare(monkeypatch):
+    monkeypatch.setattr(mr.merge_install, "prepare", lambda *a, **k: ("REUSE", Path(".")))
+
+
+def test_green_stack_is_pushed_with_its_verdict_and_every_step_timed(world):
+    a = world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    b = world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    t = world["tip"]("03-tool", {"tools/t.py": "x=2\n"})
+    rows = Rows()
+    m, tools, pushed, detached = make(world, rows)
+    assert m.run() == 0
+    head = git(world["origin"], "rev-parse", "main")
+    assert pushed == [head] and git(world["origin"], "show", "main:code/a.cpp") == "a2" and git(world["origin"], "show", "main:tools/t.py") == "x=2"
+    names = [c[0] for c in rows.calls]
+    assert set(names) == {"lint", "build", "det-deploy", *mr.SIM_CHAIN, "unit", "gate"} and len(names) == len(set(names))   # every row once
+    assert names.index("build") < min(names.index(n) for n in ("gate", "unit", "det-deploy"))      # build first, then phase B
+    sim = [n for n in names if n in ("det-deploy", *mr.SIM_CHAIN)]
+    assert sim == ["det-deploy", *mr.SIM_CHAIN]                                                       # one install, one row at a time
+    assert all(c[1] == head for c in rows.calls)                                                      # every row on the pushed tree
+    assert {c[0]: c[2] for c in rows.calls}["gate"] == mr.ROW_TIMEOUT["gate"]                        # per-row caps
+    push = next(x for x in tools if "main_red_alarm.py" in x and " push" in x)
+    assert "--verdict" in push and "gate-verdict.json" in push and "--tooling-only" not in push
+    assert any("merge_latency.py" in x and " finish" in x and f"01-a:{a}" in x for x in tools)
+    assert any(" accept --verdict" in x for x in tools) and any(" guard --gated " + head in x for x in tools)
+    assert sum("--phase post" in x for x in tools) == 3 and sum("--phase pre" in x for x in tools) == 3
+    pp = detached[0]
+    assert str(pp[1]).endswith("post_push.py") and pp[pp.index("--window") + 1] == "merge-1216-160000" and pp[pp.index("--tree") + 1] == str(world["slot"])
+    log = w135(world)
+    assert f"MERGE_RUN merge-1216-160000 PUSHED {head[:12]}" in log and "prepare=" in log and "gate1=" in log and "rows[" in log
+    assert not (world["ops"] / "state" / "hb" / "merge-1216-160000").exists() and not (world["ops"] / "state" / mr.FALLBACK_FILE).exists()
+    assert b and t
+
+
+def test_tooling_only_stack_skips_build_and_game_rows_and_pushes_tooling_only(world):
+    world["tip"]("01-tool", {"tools/t.py": "x=3\n", "scripts/tests/test_new.py": "def test_x(): pass\n"})
+    rows = Rows()
+    m, tools, pushed, _ = make(world, rows)
+    assert m.run() == 0 and len(pushed) == 1
+    assert sorted(c[0] for c in rows.calls) == ["contracts", "lint", "pytest"]
+    assert any("--tooling-only" in x and " push" in x for x in tools)
+
+
+def test_conflicting_tip_goes_back_ready_for_the_llm_merge_and_the_rest_lands(world):
+    world["tip"]("01-a", {"code/shared.cpp": "s1\n"})
+    c = world["tip"]("02-c", {"code/shared.cpp": "s2\n"})
+    m, tools, pushed, _ = make(world, Rows())
+    assert m.run() == 0 and len(pushed) == 1 and git(world["origin"], "show", "main:code/shared.cpp") == "s1"
+    st = queue(world)
+    assert st["02-c"][0] == "READY" and "LLM merge next" in [e.raw for e in merge_queue.entries(world["ops"]) if e.item == "02-c"][0]
+    flag = json.loads((world["ops"] / "state" / mr.FALLBACK_FILE).read_text())
+    assert "02-c" in flag["reason"] and "conflict" in flag["reason"] and c
+
+
+def test_failing_row_naming_a_tip_hands_that_tip_back_and_regates_the_rest_once(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-bad", {"code/broken_thing.cpp": "x\n"})
+    fail = lambda n, slot: (1, "error C2065 in code/broken_thing.cpp(3)") if n == "unit" and (slot / "code/broken_thing.cpp").exists() else (0, "ok")
+    rows = Rows(fail)
+    m, tools, pushed, _ = make(world, rows)
+    assert m.run() == 0 and len(pushed) == 1
+    st = queue(world)
+    assert st["02-bad"][0] == "HANDBACK" and st["01-a"] == ("CLAIMED", "merge-1216-160000")   # merge_latency (faked) flips DONE
+    assert git(world["origin"], "show", "main:code/a.cpp") == "a2"
+    assert [c[0] for c in rows.calls].count("gate") == 2   # gated, then the survivors re-gated once
+    assert "gate1 FAILED rows: unit" in w135(world)
+
+
+def test_unattributable_red_is_bisected_by_drop_one_probes(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    world["tip"]("03-c", {"code/c.cpp": "c\n"})
+    fail = lambda n, slot: (1, "desync at frame 4410") if n == "determinism:mc2_10" and (slot / "code/b.cpp").exists() else (0, "ok")
+    rows = Rows(fail)
+    m, tools, pushed, _ = make(world, rows)
+    assert m.run() == 0 and len(pushed) == 1
+    assert queue(world)["02-b"][0] == "HANDBACK"
+    assert git(world["origin"], "show", "main:code/c.cpp") == "c"
+    probes = [c for c in rows.calls if c[0] == "determinism:mc2_10"]
+    assert len(probes) == 4   # gate1, probe without 03-c (still red), probe without 02-b (green), re-gate
+
+
+def test_red_again_after_the_regate_falls_back_to_the_agent_with_every_line_ready(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/broken_b.cpp": "b\n"})
+    fail = lambda n, slot: (1, "code/broken_b.cpp: error") if n == "unit" and (slot / "code/broken_b.cpp").exists() else (1, "flaky") if n == "gate" and m.gate_n == 2 else (0, "ok")
+    m, tools, pushed, _ = make(world, Rows(lambda n, s: fail(n, s)))
+    assert m.run() == 11 and pushed == []
+    st = queue(world)
+    assert st["01-a"][0] == "READY" and st["02-b"][0] == "HANDBACK"
+    assert "re-gated stack failed again" in json.loads((world["ops"] / "state" / mr.FALLBACK_FILE).read_text())["reason"]
+    assert "FALLBACK(" in w135(world)
+
+
+def test_look_pending_tip_is_handed_back_unmerged(world):
+    world["tip"]("01-look", {"code/a.cpp": "a3\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    d = world["ops"] / "queue" / "ready"
+    d.mkdir(parents=True)
+    (d / "01-look.md").write_text("status: READY\nlook: pending owner A/B\n\nbody\n", encoding="utf-8")
+    m, tools, pushed, _ = make(world, Rows())
+    assert m.run() == 0 and len(pushed) == 1
+    assert queue(world)["01-look"][0] == "HANDBACK" and git(world["origin"], "show", "main:code/a.cpp") == "a"
+
+
+def test_origin_main_moving_under_the_gate_never_pushes(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    def fail(n, slot):
+        if n == "gate":   # someone pushes to main mid-gate
+            commit(world["dev"], {"x.txt": "1"}, "other")
+            git(world["dev"], "push", "-q", "origin", "HEAD:main")
+        return 0, "ok"
+    git(world["dev"], "checkout", "-q", "-B", "other", "origin/main")
+    m, _, pushed, _ = make(world, Rows(fail))
+    assert m.run() == 11 and pushed == [] and queue(world)["01-a"][0] == "READY"
+
+
+def test_no_push_measures_without_touching_the_queue(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    before = (world["ops"] / "merge-queue.txt").read_text()
+    m, tools, pushed, detached = make(world, Rows(), no_push=True)
+    assert m.run() == 0 and pushed == [] and detached == []
+    assert (world["ops"] / "merge-queue.txt").read_text() == before and "DRYRUN-GREEN" in w135(world)
+    assert any("--dry-run" in x for x in tools)
+
+
+def test_nothing_ready_is_a_clean_exit(world):
+    m, _, pushed, _ = make(world, Rows())
+    assert m.run() == 0 and pushed == [] and "NOTHING-TO-MERGE" in w135(world)
+
+
+def test_attribute_scores_named_files_then_the_only_runtime_tip():
+    a, b, t = mr.Tip("a", "", "1", {"code/alpha_render.cpp"}), mr.Tip("b", "", "2", {"code/beta.cpp"}), mr.Tip("t", "", "3", {"tools/x.py"})
+    assert mr.attribute("unit", "fail in C:\\src\\code\\alpha_render.cpp(12)", [a, b, t]) == [a]
+    assert mr.attribute("unit", "no names here", [a, b, t]) == []
+    assert mr.attribute("smoke-lite", "crash", [a, t]) == [a]          # one runtime tip: a runtime-only row can only be it
+    assert mr.attribute("lint", "nothing", [a, t]) == []
+
+
+def test_look_flag():
+    assert mr.look_flag("status: READY\nlook: none\n\nbody") == ""
+    assert mr.look_flag("status: READY\nlook: owner A/B\n") == "owner a/b"
+    assert mr.look_flag("status: READY\n\nlook: later in the body\n") == ""
+
+
+def test_job_timeout_kills_the_child_tree_fast(tmp_path):
+    t = time.monotonic()
+    j = mr.Job([sys.executable, "-c", "import time; time.sleep(60)"], str(tmp_path), None, tmp_path / "x.log", 2)
+    rc, to = j.wait()
+    assert (rc, to) == (124, True) and time.monotonic() - t < 30 and "TIMEOUT" in (tmp_path / "x.log").read_text()
+    rc, to = mr.Job([sys.executable, "-c", "print('hi')"], str(tmp_path), None, tmp_path / "y.log", 30).wait()
+    assert (rc, to) == (0, False) and "hi" in (tmp_path / "y.log").read_text()
