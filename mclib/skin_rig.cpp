@@ -1,6 +1,7 @@
 // skin_rig.cpp -- MC2PSKN1 writer, reader and structural validation (Assimp-free). See skin_rig.h.
 #include "skin_rig.h"
 
+#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <new>
@@ -112,11 +113,11 @@ struct Reader {
         const uint64_t bytes = n * elem;  // n < 2^32, elem < 2^8
         detail::ReadStats& st = detail::readStats();
         ++st.attempts;
-        if (bytes > st.largestAttempt) st.largestAttempt = bytes;
+        st.largestAttempt = std::max(st.largestAttempt, bytes);
         if (bytes > budget) { ok = false; return false; }
         budget = bytes > budget ? 0 : budget - bytes;
         st.charged += bytes;
-        if (bytes > st.largestPerformed) st.largestPerformed = bytes;
+        st.largestPerformed = std::max(st.largestPerformed, bytes);
         return true;
     }
     template <class V>
@@ -293,25 +294,21 @@ std::optional<std::vector<uint8_t>> encodeRigUnchecked(const Rig& rig) {
 
 namespace {
 // Saturating accumulation: a sum that would overflow sticks at UINT64_MAX (always over any limit).
-void add(uint64_t& a, uint64_t b) { a = b > std::numeric_limits<uint64_t>::max() - a ? std::numeric_limits<uint64_t>::max() : a + b; }
+void add(uint64_t& a, uint64_t b) { a += std::min(b, std::numeric_limits<uint64_t>::max() - a); }
 
 struct Measure {
     uint64_t enc = 0, dec = 0;
     void table(size_t n, size_t decElem) { add(dec, static_cast<uint64_t>(n) * decElem); }
-    void str(const std::string& s) { add(enc, 4 + uint64_t{s.size()}); add(dec, s.size()); }
+    void str(std::string_view s) { add(enc, 4 + uint64_t{s.size()}); add(dec, s.size()); }
     void meta(const MetaValue& v) {
         add(enc, 1);
-        switch (v.kind) {
-            case kMetaBool: add(enc, 1); break;
-            case kMetaInt32: case kMetaUInt32: case kMetaFloat: add(enc, 4); break;
-            case kMetaInt64: case kMetaUInt64: case kMetaDouble: add(enc, 8); break;
-            case kMetaString: str(v.s); break;
-            case kMetaVec3: add(enc, 12); break;
-            case kMetaMeta:
-                add(enc, 4); table(v.children.size(), sizeof(MetaProp));
-                for (const MetaProp& p : v.children) { str(p.key); meta(p.value); }
-                break;
-            default: break;
+        const uint64_t fixed = v.kind == kMetaBool ? 1 : v.kind == kMetaInt32 || v.kind == kMetaUInt32 || v.kind == kMetaFloat ? 4
+                             : v.kind == kMetaInt64 || v.kind == kMetaUInt64 || v.kind == kMetaDouble ? 8 : v.kind == kMetaVec3 ? 12 : 0;
+        add(enc, fixed);
+        if (v.kind == kMetaString) str(v.s);
+        if (v.kind == kMetaMeta) {
+            add(enc, 4); table(v.children.size(), sizeof(MetaProp));
+            for (const MetaProp& p : v.children) { str(p.key); meta(p.value); }
         }
     }
 };
