@@ -45,7 +45,7 @@ bool rc_isStaticPropNoSelfShadow(vec4 gbuf1) { return gbuf1.a>0.1 && gbuf1.a<=0.
 void main() {
     vec4 normalData=texture(sceneNormalTex,TexCoord);
     float depth=texture(sceneDepthTex,TexCoord).r;
-    if (depth<=0.0001 || rc_pixelHandlesOwnShadow(normalData)) { FragColor=vec4(1.0); return; }
+    if (depth<=0.0001 || rc_pixelHandlesOwnShadow(normalData)) discard;
     vec4 p=u.inverseViewProj*vec4(TexCoord*2.0-1.0,depth,1.0);
     vec3 worldPos=p.xyz/p.w;
     bool prop=rc_isStaticPropNoSelfShadow(normalData);
@@ -119,5 +119,6 @@ void main() {
         float moverShadow = v;
         shadow = min(shadow, mix(moverShadowFloor(prop ? 0.4 : 0.55), 1.0, moverShadow));
     }
+    if (shadow == 1.0) discard;
     FragColor=vec4(vec3(shadow),1.0);
 }

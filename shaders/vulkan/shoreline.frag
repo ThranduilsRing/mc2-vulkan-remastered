@@ -100,10 +100,7 @@ void main()
 
     // Only process water pixels (alpha ~0.25 from terrain or water overlay)
     bool isWater = (myAlpha > 0.15 && myAlpha < 0.35);
-    if (!isWater) {
-        FragColor = vec4(1.0);  // multiplicative identity — no change
-        return;
-    }
+    if (!isWater) discard;
 
     vec2 texelSize = 1.0 / screenSize;
 
@@ -122,10 +119,7 @@ void main()
         }
     }
 
-    if (landNeighbors == 0) {
-        FragColor = vec4(1.0);  // no shore
-        return;
-    }
+    if (landNeighbors == 0) discard;   // no shore
 
     // Shore intensity based on land neighbor count
     float shoreIntensity = float(landNeighbors) / 24.0;

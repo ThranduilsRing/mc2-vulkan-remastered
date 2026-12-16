@@ -95,10 +95,7 @@ void main()
 {
     float depth = texture(sceneDepthTex, TexCoord).r;
     // reverse-Z: far/cleared depth ~0.0 (sky/background). Leave it untouched.
-    if (depth <= 0.0001) {
-        FragColor = vec4(1.0);
-        return;
-    }
+    if (depth <= 0.0001) discard;
 
     vec3 worldPos = reconstructWorldPos(TexCoord, depth);
 
@@ -121,5 +118,6 @@ void main()
         factor *= 1.0 - u.fowParams.y * (1.0 - cov);
     }
 
+    if (factor == 1.0) discard;
     FragColor = vec4(vec3(factor), 1.0);
 }

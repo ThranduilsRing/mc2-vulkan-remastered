@@ -75,7 +75,7 @@ float fogTopAt(vec2 xy) {
 
 void main() {
     float rawDepth = texture(depthTex, TexCoord).r;
-    if (rawDepth <= 0.0 || fog.layer.x <= 0.0) { outFog = vec4(0.0); return; }
+    if (rawDepth <= 0.0 || fog.layer.x <= 0.0) discard;
     vec2 ndc = TexCoord * 2.0 - 1.0;
     vec4 nearPoint = fog.invViewProj * vec4(ndc, 1.0, 1.0);
     vec3 eye = nearPoint.xyz / nearPoint.w;
@@ -83,7 +83,7 @@ void main() {
     vec3 surface = hit.xyz / hit.w;
     // A straight ray whose both ends are above the highest fog top never enters the layer: ridges, tree tops, tall units.
     float maxTop = fog.eye.w + fog.layer.x + fog.shape.x;
-    if (min(eye.z, surface.z) > maxTop) { outFog = vec4(0.0); return; }
+    if (min(eye.z, surface.z) > maxTop) discard;
     vec3 ray = surface - eye;
     float span = length(ray);
     ray /= span;
@@ -105,7 +105,7 @@ void main() {
     vec3 lit = wsum > 0.0 ? litSum / wsum : eye + ray * start;
     // Mist is thin: the scene always shows through (cap 0.8), reached smoothly.
     float alpha = 0.8 * (1.0 - exp(-tau));
-    if (alpha < 1e-3) { outFog = vec4(0.0); return; }
+    if (alpha < 1e-3) discard;
 
     // Sun on the top: forward differences of the relief 64 wu apart give the normal; slopes away from the sun sit in shade.
     const float stepWu = 64.0;
