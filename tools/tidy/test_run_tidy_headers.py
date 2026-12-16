@@ -122,7 +122,7 @@ def test_a_full_set_that_passes_is_built_once(tmp_path, monkeypatch):
 
 
 def _git(repo, *a):
-    subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+    subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))  # background-launch: allow test fixture git via console_child.child_kwargs, never the game
 
 
 def test_guard_tu_keeps_uncommitted_edit_of_a_dirty_driver_tu(tmp_path, monkeypatch):

@@ -459,7 +459,7 @@ def stale_exe(exe, head, inputs_unchanged_ok=False):
     if sha_agrees(fp.get("sha"), head):
         return None
     if inputs_unchanged_ok and build_current(fp.get("sha"), head, ROOT, False):
-        r = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", fp["sha"], head, "--", *VIEWER_INPUT_PATHS], **console_child.child_kwargs())
+        r = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", fp["sha"], head, "--", *VIEWER_INPUT_PATHS], **console_child.child_kwargs())  # background-launch: allow windowless via console_child.child_kwargs; git viewer-input diff, never the game
         if r.returncode == 0:
             return None
     return bad

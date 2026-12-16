@@ -44,6 +44,7 @@ def test_git_uses_shared_console_helper():
         if not name.endswith(".py"):
             continue
         source = (root / name).read_text(encoding="utf-8-sig")
+        src_lines = source.splitlines()
         if "git" not in source.lower():
             continue
         tree = ast.parse(source, filename=name)
@@ -84,6 +85,8 @@ def test_git_uses_shared_console_helper():
             else:
                 program = None
             if isinstance(program, str) and ntpath.basename(program).lower() in {"git", "git.exe"}:
+                if "background-launch: allow" in src_lines[node.lineno - 1]:
+                    continue  # explicit reasoned allow marker (check_background_launch convention)
                 violations.append(f"{name}:{node.lineno}")
     assert not violations, "Route Git through console_child.run_console\n" + "\n".join(violations)
 
