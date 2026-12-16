@@ -124,3 +124,15 @@ TEST_CASE("logistics save counts: every shipped fixture count is within the cap"
         }
     }
 }
+
+TEST_CASE("logistics save version: part and special-area counts are capped, never truncating a valid file") {
+    for (const long cap : {kMaxSavedParts, kMaxSavedSpecialAreas}) {
+        CHECK(clampSavedCount(cap, cap).value == cap);
+        CHECK_FALSE(clampSavedCount(cap, cap).outOfRange);
+        CHECK(clampSavedCount(cap + 1, cap).outOfRange);
+        CHECK(clampSavedCount(cap + 1, cap).value == cap);
+        // 2^32-1 read as an unsigned long into a 32-bit long is -1; on a 64-bit long it is just over the cap
+        CHECK(clampSavedCount(static_cast<long>(static_cast<unsigned long>(4294967295u)), cap).outOfRange);
+    }
+    CHECK(clampSavedCount(96, kMaxSavedParts).value == 96);  // largest shipped mission
+}

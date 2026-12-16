@@ -48,6 +48,10 @@ std::optional<std::vector<Item>> readComponentCells(Reader& file) {
 // Same cap as the HiredPilotCount clamp; the shipped saves carry about 102 pilots.
 inline constexpr long kMaxSavedCount = 4096;
 
+// Mission part count in a save (shipped missions carry at most 96) and special-area footprint count (264..520 bytes each).
+inline constexpr long kMaxSavedParts = 4096;
+inline constexpr long kMaxSavedSpecialAreas = 65536;
+
 struct ClampedCount {
     long value = 0;           // in [0, maxValue]
     bool outOfRange = false;  // the file held something outside it
