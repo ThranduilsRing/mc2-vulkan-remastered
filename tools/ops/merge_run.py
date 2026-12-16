@@ -117,6 +117,7 @@ class Tip:
     sha: str
     files: set = field(default_factory=set)
     commits: list = field(default_factory=list)
+    merges: bool = False
 
     @property
     def spec(self) -> str:
@@ -222,6 +223,7 @@ class Merge:
         self.base = ""
         self.head = ""
         self.frozen_sha = ""
+        self.frozen_specs: list = []
         self.pdir = Path(cfg.proofs) / cfg.window
         self.gate_n = 0
         self.note = "starting"
@@ -292,6 +294,8 @@ class Merge:
         else:
             picked = merge_queue.claim(ops, w, specs, None if specs else self.c.max_runtime, is_runtime=lambda e: merge_queue.tip_is_runtime(e.sha, self.c.repo))
         self.frozen_sha = frozen["sha"] if frozen else ""
+        rec = merge_queue._load_frozen(ops) if frozen else None   # the WHOLE recorded stack: reuse its sha only when exactly those tips survive
+        self.frozen_specs = list(rec.get("specs") or []) if rec else []
         return [Tip(e.item, e.branch, e.sha) for e in picked]
 
     def handback(self, tip: Tip, why: str) -> None:
@@ -334,6 +338,7 @@ class Merge:
                 self.git("fetch", "origin", t.branch, timeout=300)
             rc, out = self.git("rev-list", "--reverse", "--no-merges", f"{self.base}..{t.sha}")
             t.commits = out.split() if rc == 0 else []
+            t.merges = bool(self.git("rev-list", "--merges", f"{self.base}..{t.sha}")[1].strip())
             rc, out = self.git("diff", "--name-only", f"{self.base}...{t.sha}")
             t.files = {f.strip().replace("\\", "/") for f in out.splitlines() if f.strip()} if rc == 0 else set()
 
@@ -345,6 +350,10 @@ class Merge:
             raise Fallback(f"reset --hard {self.base[:9]} failed: {out[-160:]}", 13)
         kept = []
         for t in list(tips):
+            if t.merges:   # cherry-picking the non-merge commits would drop what the merge commits carry (conflict resolutions)
+                if not probe:
+                    self.to_agent(t, "tip contains merge commits: needs a real rebase")
+                continue
             if not t.commits:
                 if not probe:
                     self.handback(t, "no commits ahead of origin/main (already landed?)")
@@ -471,8 +480,15 @@ class Merge:
 
     def post(self, verdict: str) -> None:
         sh, mt = self.c.sh, self.c.maintools
-        sh(self.tool("tools/ops/merge_latency.py", "--ops-dir", self.c.ops, "finish", "--sha", self.head, *[t.spec for t in self.tips]), cwd=mt, timeout=120)
-        merge_queue.unfreeze(self.c.ops)
+        rc, out = sh(self.tool("tools/ops/merge_latency.py", "--ops-dir", self.c.ops, "finish", "--sha", self.head, *[t.spec for t in self.tips]), cwd=mt, timeout=120)
+        if rc != 0:   # the push landed: the lines must say so; flip them here, the latency row is secondary
+            with contextlib.suppress(Exception):
+                merge_queue.done(self.c.ops, self.head, [t.spec for t in self.tips])
+        still = [e.item for e in merge_queue.entries(self.c.ops) if e.state == "CLAIMED" and e.detail == self.c.window]
+        if still:   # keep the frozen record (resumable_frozen drops a landed stack; reap_dead_merge flips landed lines DONE)
+            self.w135(f"MERGE_RUN {self.c.window} PUSHED {self.head[:12]} but lines still CLAIMED: {','.join(still)} (merge_latency finish rc={rc}: {out[-120:]})")
+        else:
+            merge_queue.unfreeze(self.c.ops)
         for t in self.tips:
             rc, out = sh(self.tool("tools/merge_receipt_check.py", "--phase", "post", "--item", t.item, "--reviewed", t.sha, "--root", self.c.repo), cwd=mt, timeout=120)
             if rc != 0:
@@ -491,6 +507,9 @@ class Merge:
                          "--head", self.head, "--ops-dir", self.c.ops, "--window", self.c.window)
         try:
             pid = self.c.detach(argv, self.c.maintools)
+            hold = Path(self.c.ops) / "state" / "post-push" / f"{self.c.window}.json"   # BEFORE this process exits: no gap the dispatcher could free the slot in
+            hold.parent.mkdir(parents=True, exist_ok=True)
+            hold.write_text(json.dumps({"pid": pid, "at": time.time()}), encoding="utf-8")
             self.w135(f"MERGE_RUN {self.c.window} post_push started pid {pid} (v0.4 deploy from {self.c.repo})")
         except OSError as ex:
             self.w135(f"DEPLOY-PENDING {self.head[:12]} post_push could not start: {ex}")
@@ -563,7 +582,8 @@ class Merge:
             with self.step(f"stack{attempt}"):
                 self.base = self.fetch_main()
                 self.describe(self.tips)
-                if attempt == 1 and self.frozen_sha and self.git("merge-base", "--is-ancestor", self.base, self.frozen_sha)[0] == 0 \
+                if attempt == 1 and self.frozen_sha and set(self.frozen_specs) == {t.spec for t in self.tips} \
+                        and self.git("merge-base", "--is-ancestor", self.base, self.frozen_sha)[0] == 0 \
                         and self.git("rev-parse", "--verify", "-q", self.frozen_sha + "^{commit}")[0] == 0:
                     self.git("reset", "--hard", self.frozen_sha)   # resume exactly the frozen stack: same tree, so pc_run/merge_gate reuse their receipts
                     self.head = self.frozen_sha

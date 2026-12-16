@@ -210,3 +210,14 @@ def test_merge_cap_never_kills_an_unproven_pid(tmp_path):
     (tmp_path / "state" / "merge.lease").unlink()                          # no lease under that pid: the pid may be reused, never kill
     step(tmp_path, NOW + 50 * 60, [], [], alive=lambda p: True, kill=lambda p: kills.append(p) or True)
     assert kills == []
+
+
+def test_failed_agent_launch_keeps_the_fallback_request(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_MERGE_MODE", raising=False)
+    mq(tmp_path, READY)
+    (tmp_path / "state").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "state" / dp.MERGE_FALLBACK_FILE).write_text(json.dumps({"reason": "conflict"}), encoding="utf-8")
+    def boom(argv, cwd, log):
+        raise OSError("no claude")
+    ok, txt = dp.do_merge_launch(dp.Q(tmp_path), NOW, claim=lambda b: (True, str(tmp_path / "slotX")), start=boom, release=lambda s: None)
+    assert not ok and (tmp_path / "state" / dp.MERGE_FALLBACK_FILE).exists()
