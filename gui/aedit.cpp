@@ -16,7 +16,7 @@ aEdit.cpp			: Implementation of the aEdit component of the GUI library.
 //#include<winnls.h>
 #include"soundsys.h"
 #include"mc2str.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include "../GameOS/gameos/gos_profiler.h"
 
 constexpr int ENTRY_MAX_CHARS = 1000;

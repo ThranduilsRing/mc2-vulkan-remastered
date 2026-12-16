@@ -83,7 +83,7 @@
 #include"logisticsdata.h"
 #endif
 
-#include "../resource.h"
+#include "../res/resource.h"
 #include "unit_name_slot.h"
 
 constexpr auto BLIP_FRAME_RATE = 0.067;

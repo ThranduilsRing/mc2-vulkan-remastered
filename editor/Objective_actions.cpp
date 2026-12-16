@@ -9,7 +9,7 @@
 #include "BooleanFlagIsSetDialog.h"
 #include "TextMessageDlg.h"
 #include "MCLibResource.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include "mc2fmt.h"
 #include <cassert>
 
