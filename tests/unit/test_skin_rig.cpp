@@ -541,3 +541,95 @@ TEST_CASE("skin rig: extractor output equals the aiScene field by field after a 
     CHECK(m2.baseColor[3] == 0.5f);
     CHECK_FALSE(m2.hasAlphaMode);
 }
+
+// ------------------------------------------------------------------------------------------ clipDurationSec
+namespace {
+
+// The importer's scene lookup (assimp_importer.cpp clipDurationSec), restated: it is file-local there. Walks the
+// aiScene itself, never the Rig or findClipIndex.
+std::optional<float> sceneDuration(const aiScene& s, std::string_view clip) {
+    for (unsigned a = 0; a < s.mNumAnimations; ++a) {
+        const aiAnimation* an = s.mAnimations[a];
+        if (clip == an->mName.C_Str()) {
+            double tps = an->mTicksPerSecond != 0.0 ? an->mTicksPerSecond : 1000.0;
+            return static_cast<float>((an->mDuration / tps));
+        }
+    }
+    return std::nullopt;
+}
+
+// Contained floats only: two nullopts are equal, a float never equals a nullopt.
+bool sameBits(const std::optional<float>& a, const std::optional<float>& b) {
+    return a.has_value() == b.has_value() && (!a || std::memcmp(&*a, &*b, sizeof(float)) == 0);
+}
+
+float secs(const Rig& r, std::string_view clip) {   // REQUIRE, not UB, when a clip that exists is not found
+    const auto d = clipDurationSec(r, clip);
+    REQUIRE(d.has_value());
+    return *d;
+}
+
+aiAnimation* makeClip(const char* name, double duration, double tps) {
+    auto* a = new aiAnimation;
+    a->mName = name;
+    a->mDuration = duration;
+    a->mTicksPerSecond = tps;
+    return a;
+}
+
+// A root node and the clips the duration lookup is judged on, in scene order.
+struct DurationScene {
+    aiScene scene;
+    DurationScene() {
+        scene.mRootNode = makeNode("root", nullptr);
+        scene.mNumAnimations = 9;
+        scene.mAnimations = new aiAnimation*[9];
+        scene.mAnimations[0] = makeClip("run", 60, 30);          // 2 s
+        scene.mAnimations[1] = makeClip("noticks", 1234.5, 0);   // tps 0 -> 1000; NONZERO duration, so a wrong default shows
+        scene.mAnimations[2] = makeClip("zero", 0, 30);          // 0 s is an answer, not a miss
+        scene.mAnimations[3] = makeClip("dup", 60, 30);          // FIRST "dup" wins
+        scene.mAnimations[4] = makeClip("dup", 30, 30);          // would be 1 s
+        scene.mAnimations[5] = makeClip("", 5, 25);              // an empty name is a name
+        scene.mAnimations[6] = makeClip("walk_loop", 8, 2);      // extends "walk" and sits before it: no prefix match
+        scene.mAnimations[7] = makeClip("walk", 7, 7);           // 1 s
+        scene.mAnimations[8] = makeClip("fraction", 100.1, 25);  // double division, THEN the float narrowing
+    }
+};
+
+}  // namespace
+
+TEST_CASE("skin rig: clipDurationSec equals the scene formula bit for bit, raw and after a round trip")
+{
+    DurationScene fx;
+    const Rig extracted = extractRig(fx.scene);
+    REQUIRE(extracted.clips.size() == 9);
+    const auto back = readRig(encode(extracted));
+    REQUIRE(back.has_value());
+    CHECK(back->clips[1].duration == 1234.5);   // the raw pair survives extract -> write -> read: tps 0 stays 0
+    CHECK(back->clips[1].ticksPerSecond == 0.0);
+
+    // Hand-picked answers
+    CHECK(secs(extracted, "run") == 2.0f);
+    CHECK(secs(extracted, "noticks") == 1.2345f);
+    CHECK(secs(extracted, "zero") == 0.0f);
+    CHECK(secs(extracted, "dup") == 2.0f);
+    CHECK(secs(extracted, "") == 0.2f);
+    CHECK(secs(extracted, "walk") == 1.0f);
+    CHECK(secs(extracted, "walk_loop") == 4.0f);
+    CHECK_FALSE(clipDurationSec(extracted, "nope").has_value());
+    CHECK_FALSE(clipDurationSec(extracted, "wal").has_value());
+    CHECK_FALSE(clipDurationSec(Rig{}, "").has_value());
+
+    // "fraction" is where the bits bite: narrowing the duration first lands one ulp away
+    const float narrowedFirst = 100.1f / 25.0f;
+    const float fraction = secs(extracted, "fraction");
+    CHECK(std::memcmp(&narrowedFirst, &fraction, sizeof(float)) != 0);
+
+    // Every clip and a missing one against the restated scene formula, before and after writeRig -> readRig
+    for (const char* clip : {"run", "noticks", "zero", "dup", "", "walk", "walk_loop", "fraction", "nope"}) {
+        INFO("clip \"" << clip << '"');
+        const auto want = sceneDuration(fx.scene, clip);
+        CHECK(sameBits(clipDurationSec(extracted, clip), want));
+        CHECK(sameBits(clipDurationSec(*back, clip), want));
+    }
+}
