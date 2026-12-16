@@ -2,6 +2,7 @@
 // Staged save: the file is written beside the target ("<final>.tmp") and moved over it only when complete, so a failed create,
 // write or replace never costs the player the save it would have replaced. The steps are passed in so the sequence is testable
 // without game state; call sites pass createWithCase / LogisticsData::save / ReplaceNativeFile / RemovePath.
+#include <exception>
 #include <string>
 #include <string_view>
 #include "utils/mc2log.h"
@@ -20,7 +21,10 @@ bool saveStaged(std::string_view finalPath, Create&& create, Write&& write, Clos
         MC2_LOG(Io, Error, "save: couldn't open {}; the previous save is untouched", mc2::fmt::safe(scratch.c_str()));
         return false;
     }
-    const long rc = write();
+    long rc = -1;
+    try { rc = write(); }
+    catch (const std::exception& e) { MC2_LOG(Io, Error, "save: writer threw ({}); the previous save is untouched", e.what()); }
+    catch (...) { MC2_LOG(Io, Error, "save: writer threw; the previous save is untouched"); }
     const bool closeOk = close();
     if (rc == 0 && closeOk && replace(scratch, std::string(finalPath)))
         return true;

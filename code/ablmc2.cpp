@@ -69,11 +69,15 @@ long ablFileOpenCB (void** file, mc2::czstring fName) {
 long ablFileCloseCB (void** file) {
 
 	std::unique_ptr<File> owned(static_cast<File*>(*file));
-	if (owned)
+	long result = 0;
+	if (owned) {
 		owned->close();
+		if (owned->writeFailed())	// latched by any failed write and by the final flush; read AFTER close, before the File is destroyed
+			result = -1;
+	}
 	*file = nullptr;
 
-	return(0);
+	return(result);
 }
 
 bool ablFileEofCB (void* file) {
