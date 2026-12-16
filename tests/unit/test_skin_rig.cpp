@@ -347,7 +347,7 @@ struct SkinScene {
             c->mNumRotationKeys = 6; c->mRotationKeys = new aiQuatKey[6];
             for (int i = 0; i < 6; ++i) {
                 c->mRotationKeys[i] = aiQuatKey(i < 3 ? 0.0 : 10.0, aiQuaternion(1.0f, 0.1f * i, 0.2f * i, 0.3f * i));
-                c->mRotationKeys[i].mInterpolation = aiAnimInterpolation_Cubic;
+                c->mRotationKeys[i].mInterpolation = aiAnimInterpolation_Cubic_Spline;
             }
             c->mNumScalingKeys = 1; c->mScalingKeys = new aiVectorKey[1];
             c->mScalingKeys[0] = aiVectorKey(0, aiVector3D(2, 2, 2));
