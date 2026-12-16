@@ -35,6 +35,7 @@
 #include <fstream>
 #include <span>
 #include "vfs_internal.h"
+#include "campaign_mods.h"
 #include "pak_zip.h"
 
 // ===========================================================================
@@ -486,6 +487,25 @@ void buildLocked()
 				mountParts(mod / "mod.mc2pak", Provider::Mod, modId);
 			}
 		}
+        // All declared, legacy, shared and split archives are now visible. Snapshot
+        // membership before pruning so companions in later packs cannot depend on
+        // archive/entry iteration order. Never recurse into candidates() under this lock.
+        std::set<std::string> dependencyKeys, stockKeys;
+        for (const auto& [k, chain] : ix.entries) {
+            for (const auto& entry : chain) {
+                if (entry.provider == Provider::Mod) dependencyKeys.insert(k);
+                else stockKeys.insert(k);
+            }
+        }
+        const auto inPack = [&](std::string_view k) { return dependencyKeys.contains(std::string(k)); };
+        const auto inStock = [&](std::string_view k) { return stockKeys.contains(std::string(k)); };
+        for (auto& [k, chain] : ix.entries) {
+            std::erase_if(chain, [&](const Entry& entry) {
+                return entry.provider == Provider::Mod && entry.pak &&
+                    internal::guardsPackedStockProps(entry.mountName) &&
+                    mc2::mods::replacesStockProp(k, inPack, inStock);
+            });
+        }
 		for (auto& [k, chain] : ix.entries) for (size_t i = 0; i < chain.size(); ++i) {
 			chain[i].source.authorityRank = static_cast<unsigned>(i);
 			chain[i].shadowed = static_cast<unsigned>(chain.size() - i - 1);
