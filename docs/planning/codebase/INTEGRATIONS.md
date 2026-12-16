@@ -98,7 +98,7 @@ per `BUILD-WIN.md`). The engine itself is a treeshown gitlink
 entry `mc2srcdata` at repo root.
 
 Contents (top level):
-- `art/` — raw / authored TGA art assets (UI, splash, icons).
+- `tools/art_source/` — raw / authored TGA art assets (campaign planet source).
 - `art_4x_gpu/` — 4× ESRGAN-upscaled variants. Loaded as **optional
   loose-file overrides** alongside the stock FST contents.
 - `campaign/` — `campaign.fit`, `tutorial.fit` (and `arm/`).

@@ -11,7 +11,7 @@ Local commits only. Proof directory: E:/mc2-archive-2026-10/proofs/campaign-plan
   installed PNG has alpha 255 everywhere. ImGui draws it with standard alpha
   blending; DrawUiImage's alphaTest argument currently does nothing.
 - Marker cook keys black to alpha zero in both formats, retaining all other
-  RGBA values and both button states. Source is art/source/campaign-planet.
+  RGBA values and both button states. Source is tools/art_source/source/campaign-planet.
 - All campaign and generic/tutorial mission-select pages share this atlas.
   Briefing controls use mcl_mn_3; its numbered/lettered map glyph atlas mcl_mn_4
   also has opaque black padding, and receives the same alpha cook. mcl_mn_1/2/3
