@@ -18,19 +18,22 @@ def main() -> None:
     ap.add_argument("--template", type=Path, default=Path("A:/Games/mc2-srcdata"),  # drive-path: ok operator CLI on the PC; --template overrides
                     help="stock MC2 data root with missions/mc2_01.pak (never v0.4)")
     ap.add_argument("--out", type=Path, required=True, help="the target install's data/missions")
+    ap.add_argument("--install", type=Path, help="target MC2 install for the stand-in content gate (default: two levels above --out)")
+    ap.add_argument("--no-content-check", action="store_true", help="skip the stand-in content gate (scratch output only)")
     args = ap.parse_args()
+    install = None if args.no_content_check else (args.install or args.out.resolve().parent.parent)
     if args.campaign:
         results = []
         for stem, scenario in campaign_stems(args.mc1, args.campaign):
             try:
-                results.append(convert_mission(args.mc1, scenario, args.template, args.out, stem=stem))
+                results.append(convert_mission(args.mc1, scenario, args.template, args.out, stem=stem, install_root=install))
             except Exception as exc:   # one bad mission must not hide the others
                 results.append({"stem": stem, "scenario": scenario, "error": f"{type(exc).__name__}: {exc}"})
         print(json.dumps(results, indent=1))
         return
     if not args.scenario:
         ap.error("--scenario or --campaign is required")
-    print(json.dumps(convert_mission(args.mc1, args.scenario, args.template, args.out), indent=1))
+    print(json.dumps(convert_mission(args.mc1, args.scenario, args.template, args.out, install_root=install), indent=1))
 
 
 if __name__ == "__main__":
