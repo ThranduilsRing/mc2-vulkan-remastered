@@ -12,7 +12,7 @@ template <class F, class Save, class Replace, class Remove>
 bool saveLogisticsFile(std::string_view name, F& file, Save&& save, Replace&& replace, Remove&& remove)
 {
     return saveStaged( name,
-        [&]( const std::string& scratch ) { return 0 == file.createWithCase( scratch.c_str() ); },
+        [&]( std::string_view scratch ) { return 0 == file.createWithCase( std::string( scratch ).c_str() ); },
         [&]() { return save( file ); },
         [&]() { file.close(); return !file.writeFailed(); },
         replace, remove );
