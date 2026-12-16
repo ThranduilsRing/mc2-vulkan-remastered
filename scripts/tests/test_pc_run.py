@@ -1,4 +1,5 @@
 """tools/pc_run.py and scripts/pc_profile.py: the PC-only replacement for the box rows. Pure planning, no process is started."""
+import subprocess
 import sys
 from pathlib import Path
 
@@ -391,3 +392,45 @@ def test_merge_run_requires_explicit_repo_and_expected_head(tmp_path, monkeypatc
     assert "expected deadbeef" in pc_run.check_merge_binding(["--repo", "x", "lint"], "x", "deadbeef", merge=True)
     monkeypatch.setenv("MC2_BOX_MERGE", "1")
     assert pc_run.main(["--dry-run", "lint"]) == 2                                                  # main refuses before building
+
+
+# ---- touched-area contracts scope (review merge-and-lane-speed-1216 S11)
+
+def _scope(paths, shared=lambda rel: False, merge_base="a" * 40, fail=False):
+    def gitf(*a):
+        if fail:
+            raise subprocess.CalledProcessError(1, "git")
+        if a[0] == "merge-base":
+            return merge_base
+        if a[0] == "diff":
+            return "\0".join(paths)
+        return ""
+    return pc_run.contracts_scope(Path("."), gitf=gitf, shared=shared)
+
+
+def test_contracts_scope_runs_only_the_touched_rows_for_a_leaf_change():
+    base, why = _scope(["GameOS/gameos/gos_mech_batcher.cpp", "tests/unit/test_mech_flush_buckets.cpp", "GameOS/gameos/mech_flush_buckets.h"])
+    assert base == "a" * 40 and "3 file(s)" in why
+
+
+def test_contracts_scope_safety_floor_is_the_full_board():
+    for p in ("scripts/check-contracts.sh", "scripts/contracts-cache-inputs.txt", "tools/pc_run.py", "tools/ops/dispatch.py", "CMakeLists.txt", "cmake/x.cmake",
+              "scripts/merge_gate.py", "tools/lane_slot.py"):
+        assert _scope([p, "code/a.cpp"])[0] is None, p
+    assert _scope(["mclib/camera.h"], shared=lambda rel: True)[0] is None            # shared header
+    assert _scope(["mclib/camera.cpp"], shared=lambda rel: True)[0] == "a" * 40      # only HEADERS are checked for sharing
+    assert _scope([f"code/f{i}.cpp" for i in range(pc_run.MAX_SCOPED_FILES + 1)])[0] is None   # refactor-sized diff
+    assert _scope(["code/a.cpp"], fail=True)[0] is None                              # mapping unknown (no origin/main): full
+
+
+def test_contracts_row_carries_the_scoped_base_and_the_full_board_has_no_base(monkeypatch, tmp_path):
+    ctx = pc_run.Ctx(tmp_path, tmp_path / "i", tmp_path / "o", 4)
+    monkeypatch.setattr(pc_run, "contracts_scope", lambda repo: ("b" * 40, "scoped"))
+    monkeypatch.delenv("MC2_CONTRACTS_FULL", raising=False)
+    step = pc_run.plan("contracts", ctx)
+    assert step.cmds[0]["env"] == {"MC2_GATE_BASE": "b" * 40} and "scoped" in step.note
+    monkeypatch.setenv("MC2_CONTRACTS_FULL", "1")
+    assert "env" not in pc_run.plan("contracts", ctx).cmds[0]
+    monkeypatch.delenv("MC2_CONTRACTS_FULL")
+    monkeypatch.setattr(pc_run, "contracts_scope", lambda repo: (None, "full"))
+    assert "env" not in pc_run.plan("contracts", ctx).cmds[0]
