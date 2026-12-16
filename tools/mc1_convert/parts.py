@@ -19,12 +19,14 @@ def _profile(stand_ins: dict, profile: str) -> dict:
     return fallback.get(profile.upper()[:2], fallback["*"])
 
 
-def warrior_part_blocks(m: Mc1Mission, stand_ins: dict) -> list[FitBlock]:
+def warrior_part_blocks(m: Mc1Mission, stand_ins: dict, converted: dict[str, str] | None = None) -> list[FitBlock]:
+    """converted: MC1 profile (upper case) -> converted MC2 pilot FIT stem (pilots.py); others use stand_ins pilots."""
     pilots = stand_ins["pilots"]
+    converted = converted or {}
     blocks: list[FitBlock] = [("Warriors", [("ul", "NumWarriors", len(m.warriors))])]
     for w in m.warriors:
         blocks.append((f"Warrior{w.index}", [
-            ("st", "Profile", pilots.get(w.profile, pilots["*"])),
+            ("st", "Profile", converted.get(w.profile.upper()) or pilots.get(w.profile, pilots["*"])),
             ("st", "Brain", brain_name(w.brain)),
             ("l", "NumCells", 0), ("l", "NumStaticVars", 0),
         ]))
