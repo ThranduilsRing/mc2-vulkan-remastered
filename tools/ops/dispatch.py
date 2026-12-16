@@ -41,6 +41,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import merge_lease  # noqa: E402
 import merge_queue  # noqa: E402
+sys.path.insert(0, str(HERE.parent.parent / "scripts"))
+import console_child  # noqa: E402
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
 MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # drive-path: ok
 # Every dispatcher cap in one place (owner 12-14 22:40: per-job-type limits). `wip` = live lanes of the class, `claim_s` = seconds the slot/worktree claim may
@@ -694,7 +696,7 @@ def real_claim_pool(branch: str, name: str = "") -> tuple[bool, str]:
 def real_start(argv: list[str], cwd: str, log: Path) -> int:
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as lf:
-        p = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT,  # background-launch: allow headless claude lane, no window, no focus; never the game
+        p = subprocess.Popen(argv, cwd=cwd, env=console_child.scratch_env(), stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT,  # background-launch: allow headless claude lane, no window, no focus; never the game
                              creationflags=NT_FLAGS if os.name == "nt" else 0)  # background-launch: allow headless claude lane, no window, no focus; not the game
     return p.pid
 

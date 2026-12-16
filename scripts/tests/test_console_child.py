@@ -186,3 +186,23 @@ def test_adopt_failure_falls_back_to_flag(monkeypatch):
     monkeypatch.setattr(console_child, "has_console", lambda: False)
     monkeypatch.setattr(console_child, "_adopt_shared_console", lambda: False)
     assert console_child.child_kwargs(redirected=True)["creationflags"] & console_child.CREATE_NO_WINDOW
+
+
+@win32
+def test_scratch_env_redirects_c_drive_temp(tmp_path):
+    env = {"TEMP": r"C:\Users\Joe\AppData\Local\Temp", "TMP": "c:/x", "TMPDIR": "G:/keep", "MC2_TMP": str(tmp_path / "scratch")}
+    out = console_child.scratch_env(env)
+    assert out["TEMP"] == out["TMP"] == str(tmp_path / "scratch")
+    assert out["TMPDIR"] == "G:/keep"          # already off C: -> kept
+    assert (tmp_path / "scratch").is_dir()
+    assert env["TEMP"].startswith("C:")            # input not mutated
+
+
+@win32
+def test_scratch_env_sets_missing_and_opt_out(tmp_path):
+    out = console_child.scratch_env({"MC2_TMP": str(tmp_path)})
+    assert out["TEMP"] == out["TMP"] == out["TMPDIR"] == str(tmp_path)
+    keep = {"TEMP": "C:/t", "MC2_KEEP_TEMP": "1"}
+    assert console_child.scratch_env(keep)["TEMP"] == "C:/t"
+
+
