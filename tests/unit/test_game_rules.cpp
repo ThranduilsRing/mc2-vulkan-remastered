@@ -632,6 +632,15 @@ TEST_CASE("game rules: a stock campaign keeps stock props, while pack mechs and 
     CHECK(!drops("data/tgl/apcx.tgl"));
     CHECK(!drops("data/tgl/newmech.tgl"));      // a pack addition has no stock file to protect
     CHECK(!drops("data/textures/hangar.tga"));  // only tgl models are covered
+    // MODDING-12.5 S3: the files a tree/effect colour mod ships are never collateral of the guard, even with stock twins.
+    std::set<std::string> stockWithColour = stock;
+    const char* const colourKeys[] = {"data/model_overrides/models.json", "data/model_overrides/autumn_oak_7001_l0.glb",
+                                      "data/model_overrides/autumn_oak_7001_l0.ktx2", "data/effects/defs/Howto_Plasma_hit.fxdef.json",
+                                      "data/objects/effects_add.csv", "data/objects/effects.csv"};
+    for (const char* k : colourKeys) stockWithColour.insert(k);
+    const auto inStock2 = [&](std::string_view k) { return stockWithColour.contains(std::string(k)); };
+    for (const char* k : colourKeys) CHECK(!mc2::mods::replacesStockProp(k, inPack, inStock2));
+    CHECK(mc2::mods::replacesStockProp("data/tgl/hangar.tgl", inPack, inStock2));   // control
 }
 
 TEST_CASE("game rules: compat base and add-on overlap resolves by mount order (real mc2x-compat vs magic overlap)") {

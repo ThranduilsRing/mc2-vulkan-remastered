@@ -153,7 +153,7 @@ A colour mod changes only the `curves` colour of the `cloneOf` effect. Keep `clo
 | A (recommended) | 0.2 | 1.0 | 0.3 | green plasma, the example above |
 | B | 1.0 | 0.1 | 0.9 | magenta plasma |
 
-Use a colour-capable class (`Fireball` here); `Lrg_ER_hit` ignores colour. Definitions load only from the active mod (`MC2_ACTIVE_MOD`), so a variant mounted as a dependency or from the MODS column changes nothing. Pair a green plasma with orange or brown tree variants rather than lime or teal foliage, which looks artificial in the low-angle camera.
+Use a colour-capable class (`Fireball` here); `Lrg_ER_hit` ignores colour. Definitions load only from the active mod (`MC2_ACTIVE_MOD`), so a variant mounted as a dependency or from the MODS column gets its `*.fxdef.json` ignored (`effects_add.csv` and other files follow normal mod lookup and stay mounted; see `MODDING-12.5/colour mod keys survive the stock-props guard`). Pair a green plasma with orange or brown tree variants rather than lime or teal foliage, which looks artificial in the low-angle camera.
 
 ## Best practices
 

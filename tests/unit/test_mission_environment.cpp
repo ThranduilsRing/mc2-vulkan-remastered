@@ -688,6 +688,97 @@ TEST_CASE("MODDING-12.5/stock props guard: stock only in a .mc2pak, dependency p
     }
 }
 
+// MODDING-12.5 S3: the files a tree/effect colour mod ships (model_overrides, fxdef json, effects csv) are NOT collateral
+// of the stock-props guard, even when stock holds a twin of every one of them; a data/tgl prop shipped in the same
+// dependency pack stays refused. All names are synthetic (not the howto's tm_* files). File-level proof only:
+// "mounted and owned", not "rendered" (fxdef defs load only for the active mod, fx_def_registry.cpp:439-446).
+TEST_CASE("MODDING-12.5/colour mod keys survive the stock-props guard: pak-only stock twins, dependency pack, cold, cached, remount") {
+    MountedProfiles files;
+    const char* const colourKeys[] = {"data/model_overrides/models.json", "data/model_overrides/autumn_oak_7001_l0.glb",
+                                      "data/model_overrides/autumn_oak_7001_l0.ktx2", "data/effects/defs/Howto_Plasma_hit.fxdef.json",
+                                      "data/objects/effects_add.csv", "data/objects/effects.csv"};
+    std::filesystem::create_directories("paks");
+    {
+        std::vector<std::pair<std::string,std::string>> items{{"data/tgl/hangar.tgl", "stock-hangar"}};
+        for (const char* key : colourKeys) items.emplace_back(key, std::string("stock-") + key);
+        const auto bytes = storedPak(items, "stock_colour.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/colour-pack/mod.json", R"({"id":"colour-pack","type":"assets"})");
+    files.put("mods/colour-pack/data/tgl/hangar.tgl", "pack-hangar");
+    for (const char* key : colourKeys) files.put(std::string("mods/colour-pack/") + key, std::string("mod-") + key);
+    // Preconditions: stock exists through no loose file and no FST entry.
+    long handle = -1;
+    for (const char* key : colourKeys) { CHECK_FALSE(std::filesystem::exists(key)); CHECK(FastFileFind(key, handle) == nullptr); }
+    CHECK_FALSE(std::filesystem::exists("data/tgl/hangar.tgl"));
+    CHECK(FastFileFind("data/tgl/hangar.tgl", handle) == nullptr);
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("colour-pack");
+    mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuildOff(nullptr);
+    const auto colourOwned = [&] {
+        for (const char* key : colourKeys) {
+            CAPTURE(key);
+            const char* owner = LookupModOwner(key);
+            REQUIRE(owner);
+            CHECK(std::string(owner) == "colour-pack");
+            CHECK(readThroughFile(key) == std::string("mod-") + key);
+        }
+    };
+    const auto settled = [&] {
+        colourOwned();
+        const auto chain = mc2::vfs::candidates("data/tgl/hangar.tgl");
+        REQUIRE(chain.size() == 1);
+        CHECK(chain[0].provider == mc2::vfs::Provider::Pak);
+        CHECK(LookupModOwner("data/tgl/hangar.tgl") == nullptr);
+        CHECK(readThroughFile("data/tgl/hangar.tgl") == "stock-hangar");
+    };
+    {
+        mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+        InitModSearchPaths("mods");   // cold init, fresh index, writes the cache
+    }
+    SUBCASE("cold init") { settled(); }
+    SUBCASE("cached index hit") {
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        settled();
+    }
+    SUBCASE("active mod remounted as dependency") {
+        {
+            mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> asActive("colour-pack");
+            mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+            InitModSearchPaths("mods");
+            colourOwned();
+            const char* hangar = LookupModOwner("data/tgl/hangar.tgl");
+            REQUIRE(hangar);
+            CHECK(std::string(hangar) == "colour-pack");
+            CHECK(readThroughFile("data/tgl/hangar.tgl") == "pack-hangar");
+        }
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        settled();
+    }
+}
+
+// MODDING-12.5 S3 probe (observation, deliberately not pinned): a dependency twin of a stock data/tgl/128 texture.
+TEST_CASE("MODDING-12.5/probe: dependency twin of a stock prop texture (observation only)") {
+    MountedProfiles files;
+    std::filesystem::create_directories("paks");
+    {
+        const auto bytes = storedPak({{"data/tgl/128/palm1.tga", "stock-palm"}}, "stock_probe.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/colour-pack/mod.json", R"({"id":"colour-pack","type":"assets"})");
+    files.put("mods/colour-pack/data/tgl/128/palm1.tga", "mod-palm");
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("colour-pack");
+    mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+    InitModSearchPaths("mods");
+    const char* owner = LookupModOwner("data/tgl/128/palm1.tga");
+    std::fprintf(stderr, "[S3-PROBE] palm1.tga owner=%s bytes=%s\n", owner ? owner : "(none)", readThroughFile("data/tgl/128/palm1.tga").c_str());
+}
+
 TEST_CASE("MissionEnvironment/visual_tuning timeOfDay overlay round-trip: the mission block overrides the defaults block and parses to the same curve") {
 	const std::string block = R"({"start":0.25,"keys":[{"t":0,"sunPitch":12,"sunYaw":20},{"t":1,"sunPitch":50}]})";
 	const std::string text = std::string(R"({"defaults":{"timeOfDay":{"keys":[{"t":0,"sunPitch":70}]}},"missions":{"mc2_01":{"timeOfDay":)") + block + "}}}";
