@@ -1263,7 +1263,11 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
             const std::string path(k);
             long handle = -1;
             std::error_code ec;
-            return std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr;
+            if (std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr) return true;
+            // Stock that lives only in paks/stock.mc2pak (or a packed base overlay): any non-mod candidate counts, a mod entry never does.
+            for (const auto& candidate : mc2::vfs::candidates(mc2::vfs::key(path)))
+                if (candidate.provider != mc2::vfs::Provider::Mod) return true;
+            return false;
         };
         for (auto it = state.index.begin(); it != state.index.end(); ) {
             const auto& [k, entry] = *it;
