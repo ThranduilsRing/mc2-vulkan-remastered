@@ -137,7 +137,7 @@ def read_calls(path):
 
 def effort_stats(calls, now):
     """GLM (every provider but ember) runs: today's count/mix/average effort/average minutes (CST day) and the 24 h average effort."""
-    glm = [c for c in calls if c["provider"] != "ember"]
+    glm = [c for c in calls if c["provider"] not in ("ember", "codex")]
     day0 = datetime.fromtimestamp(now, OFFPEAK_TZ).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     today = [c for c in glm if c["t0"] >= day0]
     avg = lambda rows: (sum(EFFORT[c["variant"]] for c in rows) / len(rows)) if rows else None  # noqa: E731
