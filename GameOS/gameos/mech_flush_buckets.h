@@ -48,8 +48,8 @@ inline void groupMechBuckets(std::vector<MechBucketEntry>& entries, std::vector<
     const uint32_t mask = cap - 1u;
     for (uint32_t i = 0; i < n; ++i) {
         const MechBucketKey& k = entries[i].key;
-        uint64_t h = (uint64_t(k.typeLodIdx) << 32 | k.globalPacketIdx) * 0x9E3779B97F4A7C15ull;
-        h ^= (uint64_t(k.texHandle) << 32 | k.materialFlags) * 0xC2B2AE3D27D4EB4Full;
+        uint64_t h = ((static_cast<uint64_t>(k.typeLodIdx) << 32) | k.globalPacketIdx) * 0x9E3779B97F4A7C15ull;
+        h ^= ((static_cast<uint64_t>(k.texHandle) << 32) | k.materialFlags) * 0xC2B2AE3D27D4EB4Full;
         h ^= h >> 29;
         uint32_t slot = static_cast<uint32_t>(h) & mask;
         for (;;) {
