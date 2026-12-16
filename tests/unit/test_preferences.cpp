@@ -353,3 +353,88 @@ TEST_CASE("Preferences/UI saves preserve unknown keys and active overrides") {
     mc2::options::g_published = oldPublished;
     mc2::options::g_publishChanged = oldChanged;
 }
+
+// ---- Atomic writes: the Save ruleset seam and the options.cfg commit (production code, real disk, interrupted at the replace) ----
+#include "code/atomic_text_write.h"
+#include "code/game_rules.h"
+
+namespace {
+namespace fs = std::filesystem;
+struct ScratchDirectory {
+    fs::path original = fs::current_path(), directory;
+    ScratchDirectory() {
+        directory = fs::temp_directory_path() / ("mc2-atomic-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::create_directory(directory);
+        fs::current_path(directory);
+    }
+    ~ScratchDirectory() { mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile; fs::current_path(original); fs::remove_all(directory); }
+};
+std::string slurp(const fs::path& p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
+int countFiles(const fs::path& dir) { int n = 0; for (const auto& e : fs::directory_iterator(dir)) { (void)e; ++n; } return n; }
+// An interrupted commit: the replace never happened (the writer fails before touching the target), or it failed after staging.
+const char* failBefore(const fs::path&, std::span<const unsigned char>) { return "file_create"; }
+const char* failAfterStaging(const fs::path& path, std::span<const unsigned char>) {
+    std::ofstream(path.string() + ".pending.x", std::ios::binary) << "half";
+    std::error_code ignored; fs::remove(path.string() + ".pending.x", ignored);   // the production writer removes its scratch on failure
+    return "file_replace";
+}
+}
+
+TEST_CASE("Atomic write/ruleset seam writes today's bytes and never touches the old file on failure") {
+    ScratchDirectory scratch;
+    mc2::rules::GameRules rules = mc2::rules::newCampaignDefaults();
+    const std::string text = mc2::rules::rulesetText(rules);
+    REQUIRE_FALSE(text.empty());
+    CHECK(mc2::io::writeRulesetFile("ruleset.cfg", text) == nullptr);
+    CHECK(slurp("ruleset.cfg") == text);   // byte-identical to the old ofstream output
+    CHECK(countFiles(".") == 1);
+    // Create failure: the folder is missing; nothing appears.
+    CHECK(mc2::io::writeRulesetFile("missing/ruleset.cfg", text) != nullptr);
+    CHECK_FALSE(fs::exists("missing"));
+    // Replace failure: the destination is a directory; the scratch file is removed.
+    fs::create_directory("blocked.cfg");
+    CHECK(mc2::io::writeRulesetFile("blocked.cfg", text) != nullptr);
+    CHECK(fs::is_directory("blocked.cfg"));
+    CHECK(countFiles(".") == 2);
+    // An injected failure before and after staging keeps the existing file's bytes.
+    CHECK(mc2::io::writeRulesetFile("ruleset.cfg", "new", &failBefore) != nullptr);
+    CHECK(slurp("ruleset.cfg") == text);
+    CHECK(mc2::io::writeRulesetFile("ruleset.cfg", "new", &failAfterStaging) != nullptr);
+    CHECK(slurp("ruleset.cfg") == text);
+    CHECK(countFiles(".") == 2);
+}
+
+TEST_CASE("Atomic write/CPrefs commit keeps options.cfg through an interrupted replace and retries cleanly") {
+    ScratchDirectory scratch;
+    const auto originalRuntime = mc2::options::runtimePreferences();
+    const CPrefs originalPrefs = prefs;
+    struct Restore { mc2::options::Preferences runtime; CPrefs previous; ~Restore() { prefs = previous; mc2::options::runtimePreferences() = runtime; } } restore{originalRuntime, originalPrefs};
+    const std::string text = "FITini\r\n[MechCommander2]\r\nl MusicVolume = 73\r\nst ModSetting = \"kept\"\r\nFITend\r\n";
+    { std::ofstream file("options.cfg", std::ios::binary); file << text; }
+    REQUIRE(prefs.load() == 0);
+    const int before = prefs.MusicVolume;
+    prefs.MusicVolume = before == 101 ? 102 : 101;
+
+    for (auto* writer : {&failBefore, &failAfterStaging}) {
+        mc2::io::stagedWriter() = writer;
+        CHECK_FALSE(prefs.save().has_value());
+        CHECK(slurp("options.cfg") == text);        // never a moment with a damaged or missing options.cfg
+        for (const auto& e : fs::directory_iterator(".")) CHECK(e.path().filename().string().find(".pending") == std::string::npos);
+    }
+    // saveStrings fails the same way and stays retryable (its unchanged-text shortcut must not report success).
+    mc2::io::stagedWriter() = &failBefore;
+    CHECK_FALSE(prefs.saveStrings({{"ModSetting", "next"}}).has_value());
+    CHECK(slurp("options.cfg") == text);
+    mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile;
+    CHECK(prefs.saveStrings({{"ModSetting", "next"}}).has_value());
+    CHECK(slurp("options.cfg").find("next") != std::string::npos);
+    CHECK(slurp("options.cfg.old") == text);
+    // After a failed save() the retry still writes (loadedValues_ and sourceText_ did not advance).
+    prefs.MusicVolume = prefs.MusicVolume == 55 ? 56 : 55;
+    mc2::io::stagedWriter() = &failAfterStaging;
+    CHECK_FALSE(prefs.save().has_value());
+    mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile;
+    CHECK(prefs.save().has_value());
+    CPrefs reloaded; REQUIRE(reloaded.load() == 0);
+    CHECK(reloaded.MusicVolume == prefs.MusicVolume);
+}
