@@ -109,25 +109,12 @@ bool GpuMechBatcher::submitActor(const GpuMechSubmitDesc& desc) {
     // (the raw gos handle passed by the caller) directly for slot 0.
     //
     // SLOTS 1+ are type-stable; reading from owningTypeShape is correct.
-    ps.packetTexHandles.resize(rec.packetCount, 0);
-    const auto numTextures = static_cast<uint32_t>(desc.mechShape->GetNumTextures());
-    uint32_t lastTextureSlot = 0;
-    uint32_t lastTextureHandle = 0;
-    for (uint32_t p = 0; p < rec.packetCount; ++p) {
-        const GpuMechPacket& pkt = s_packets[rec.firstPacket + p];
-        if (pkt.textureSlot == 0) {
-            ps.packetTexHandles[p] = desc.slot0TexHandle;
-        } else if (pkt.textureSlot < numTextures) {
-            // Adjacent packets often share a material. Keep this lookup local
-            // to one actor so paint, LOD and reload need no cache invalidation.
-            // A failed realization must still be retried by the next packet.
-            if (pkt.textureSlot != lastTextureSlot || !lastTextureHandle) {
-                lastTextureSlot = pkt.textureSlot;
-                lastTextureHandle = mc2::textures::sourceId(desc.mechShape->GetTextureHandle(pkt.textureSlot));
-            }
-            ps.packetTexHandles[p] = lastTextureHandle;
-        }
-    }
+    // Adjacent packets often share a material. The lookup cache is local to one actor so paint, LOD
+    // and reload need no invalidation; a failed realization is retried by the next packet.
+    ps.texOffset = appendMechPacketTex(
+        s_pendingPacketTex, rec.packetCount, static_cast<uint32_t>(desc.mechShape->GetNumTextures()), desc.slot0TexHandle,
+        [&](uint32_t p) { return s_packets[rec.firstPacket + p].textureSlot; },
+        [&](uint32_t slot) { return static_cast<uint32_t>(mc2::textures::sourceId(desc.mechShape->GetTextureHandle(slot))); });
 
     if (mc2::battlebench::output) mc2::battlebench::mechBones += ps.bones.size();
     s_pendingSubmits.push_back(std::move(ps));
@@ -288,7 +275,7 @@ void MechFlushFrame::buildBuckets() {
             BucketKey key;
             key.typeLodIdx       = ps.typeLodIdx;
             key.globalPacketIdx  = rec.firstPacket + p;
-            key.texHandle        = ps.packetTexHandles[p];
+            key.texHandle        = s_pendingPacketTex[ps.texOffset + p];
             key.materialFlags    = pkt.materialFlags;
             s_bucketEntries.push_back({key, si});
         }
@@ -646,6 +633,7 @@ void GpuMechBatcher::flush() {
     // an empty flush clears the retained feed (endEmpty): the snapshot must not be served or redrawn
     if (s_vkMechReady.endIfEmpty(s_geometryFinalized, !s_pendingSubmits.empty())) {
         s_pendingSubmits.clear();
+        s_pendingPacketTex.clear();
         s_eligibleActorsThisFrame = 0;
         std::memset(s_fallbacksThisFrame, 0, sizeof(s_fallbacksThisFrame));
         // MECH-EXTRACTION-0: persist buffer is retained for frames with no pending submits;
@@ -668,6 +656,7 @@ void GpuMechBatcher::flush() {
 
     persistExtraction();
     s_pendingSubmits.clear();
+    s_pendingPacketTex.clear();
     s_eligibleActorsThisFrame = 0;
     std::memset(s_fallbacksThisFrame, 0, sizeof(s_fallbacksThisFrame));
 }

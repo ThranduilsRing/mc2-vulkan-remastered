@@ -222,6 +222,7 @@ std::vector<GpuMechPacket>        s_packets;
 std::unordered_map<TypeLodKey, uint32_t, TypeLodKeyHash> s_typeLodIndex;
 
 std::vector<PendingSubmit> s_pendingSubmits;
+std::vector<uint32_t> s_pendingPacketTex;
 
 // MECH-EXTRACTION-0: L2 handoff / persist buffer.
 //
@@ -343,6 +344,7 @@ void GpuMechBatcher::onMapLoad() {
     s_nodeVboRanges.clear();   // MECH-NORMALS-FIX-1: per-node ranges are per-mission
     s_geometryFinalized = false;
     s_pendingSubmits.clear();
+    s_pendingPacketTex.clear();
     s_eligibleActorsThisFrame = 0;
     std::memset(s_fallbacksThisFrame, 0, sizeof(s_fallbacksThisFrame));
     // The feed snapshots index the geometry just cleared: drop them with it.
@@ -397,6 +399,7 @@ void GpuMechBatcher::onMapUnload() {
     }
     s_geometryFinalized = false;
     s_pendingSubmits.clear();
+    s_pendingPacketTex.clear();
     s_mechExtractPersist.clear();  // MECH-EXTRACTION-0
     resetFrameSnapshots();
     s_mechMaterialTable.clear();
