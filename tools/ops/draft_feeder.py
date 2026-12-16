@@ -15,7 +15,7 @@ A draft = branch `draft/<stem>` (one commit on origin/main, pushed to origin; ne
 worktree under G:/mc2-tmp/drafts/<stem>. The brief header gets one line
     draft: draft/<stem>@<sha12> model=<m> at=<utc> base=<main12> [STALE]
 and every draft is a row in <ops>/drafts/index.csv. Every model call is one row in <ops>/state/usage-calls.csv (same columns as ds_lane.sh).
-Models, in order: astra (Codex gpt-6-astra, workspace-write sandbox, cwd = the draft worktree only), glm (z.ai coding plan via ds_lane.sh,
+Models, in order: astra (Codex gpt-6-astra, full-access sandbox (owner 12-16 12:30; workspace-write stalled every shell command; override ASTRA_SANDBOX), cwd = the draft worktree only), glm (z.ai coding plan via ds_lane.sh,
 GLM_VARIANT=medium, only 08:00-18:00 America/Chicago), ember (free pool: a queue job answered with a unified diff, collected the next pass).
 Drafts are UNTRUSTED input: the lane reads every hunk, shows the RED test failing on base, builds and proves it.
 """
@@ -230,7 +230,7 @@ Rules:
 # ---------------------------------------------------------------- model runners (injectable)
 def run_astra(wt: Path, prompt_file: Path, name: str, ops: Path, timeout: int = 3000) -> int:
     env = dict(os.environ, CODEX_HOME="C:/Users/Joe/.codex-cli", CLAUDE_PLUGIN_DATA="C:/Users/Joe/.claude/plugins/data/codex-openai-codex",
-               CODEX_COMPANION_WRITE_SANDBOX="workspace-write", TMP="G:/mc2-tmp", TEMP="G:/mc2-tmp")
+               CODEX_COMPANION_WRITE_SANDBOX=os.environ.get("ASTRA_SANDBOX", "danger-full-access"), TMP="G:/mc2-tmp", TEMP="G:/mc2-tmp")
     t0 = stamp()
     try:
         r = subprocess.run(["node", CODEX_COMPANION, "task", "--write", "--model", ASTRA_MODEL, "--effort", ASTRA_EFFORT, "--cwd", str(wt),  # background-launch: allow windowless via _cc_kw (console_child.child_kwargs); git/node/bash tools, never the game
