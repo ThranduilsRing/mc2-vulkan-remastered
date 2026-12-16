@@ -419,11 +419,11 @@ class Merge:
         self.hb(f"{ndir} row {name} {'PASS' if r.ok else 'TIMEOUT' if to else 'FAIL'} {r.secs:.0f}s")
         return r
 
-    def gate_argv(self, gate_dir: Path, tooling_only: bool) -> list:
+    def gate_argv(self, gate_dir: Path, tooling_only: bool, stages: tuple = ()) -> list:
         gate_dir.mkdir(parents=True, exist_ok=True)
         a = [PY, "scripts/merge_gate.py", "--install", self.c.install, "--base", self.base, "--expect-head", self.head,
              "--proofs-dir", str(gate_dir), "--log", str(gate_dir / "gate.log")]
-        return a
+        return a + (["--stages", ",".join(stages), "--isolated-verdict"] if stages else [])
 
     def gate_stack(self, only: set | None = None) -> tuple[dict, str]:
         """Run the rows on HEAD. -> ({row: Row}, merge_gate verdict path or ''). `only` limits to those rows (a probe; build always runs first)."""
@@ -451,7 +451,16 @@ class Merge:
                     f.result()
                 return res, ""
             f_lint = pool.submit(chain, [("lint", self.pc(["lint"]))]) if want("lint") else None
+            # merge_gate's contracts stage (~5 min, offline) beside the build: the full gate then reuses its receipt (same head, same tree's
+            # gate-state) instead of running it before tier1 (merge-1216-152207: contracts 299 s on the gate's critical path). A red one
+            # skips the full gate, which would fail on it anyway. merge_gate exits 2 (PARTIAL) when every selected stage passed.
+            f_con = pool.submit(chain, [("contracts", self.gate_argv(self.pdir / ndir / "contracts", False, ("contracts",)))]) \
+                if want("gate") or want("contracts") else None
             res["build"] = self.run_row("build", self.pc(["build"], no_build=False), ndir)
+            if f_con:
+                f_con.result()   # it holds the tree's gate-state lock: the full gate starts after it
+                if res["contracts"].rc == 2:
+                    res["contracts"].rc = 0
             if not res["build"].ok:
                 if f_lint:
                     f_lint.result()
@@ -462,7 +471,7 @@ class Merge:
                 futs.append(pool.submit(lambda: res.update(self.run_rows(sim, self.pc(sim), ndir))))
             if want("unit"):
                 futs.append(pool.submit(chain, [("unit", self.pc(["unit"]))]))
-            if want("gate"):
+            if want("gate") and res.get("contracts", Row("contracts", 0, 0)).ok:
                 res["gate"] = self.run_row("gate", self.gate_argv(gate_dir, False), ndir)
             for f in futs:
                 f.result()

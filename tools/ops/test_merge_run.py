@@ -67,7 +67,7 @@ class Rows:
     @staticmethod
     def name(argv):
         if any(str(a).endswith("merge_gate.py") for a in argv):
-            return "gate"
+            return argv[argv.index("--stages") + 1] if "--stages" in argv else "gate"
         rows = argv[argv.index("--") + 1:]
         return rows[0].split(":")[0] if rows[0].startswith("pytest:") else rows[0]
 
@@ -153,7 +153,7 @@ def test_green_stack_is_pushed_with_its_verdict_and_every_step_timed(world):
     head = git(world["origin"], "rev-parse", "main")
     assert pushed == [head] and git(world["origin"], "show", "main:code/a.cpp") == "a2" and git(world["origin"], "show", "main:tools/t.py") == "x=2"
     names = [c[0] for c in rows.calls]
-    assert set(names) == {"lint", "build", *mr.SIM_CHAIN, "unit", "gate"} and len(names) == len(set(names))   # every row once
+    assert set(names) == {"lint", "contracts", "build", *mr.SIM_CHAIN, "unit", "gate"} and len(names) == len(set(names))   # every row once
     assert names.index("build") < min(names.index(n) for n in ("gate", "unit", *mr.SIM_CHAIN))      # build first, then phase B
     sim = [n for n in names if n in mr.SIM_CHAIN]
     assert sim == list(mr.SIM_CHAIN)                                                       # one pc_run, rows in order
@@ -409,3 +409,20 @@ def test_sim_rows_run_as_one_pc_run_on_the_standing_install_and_a_missing_row_li
     assert out["smoke-lite"].ok
     assert out["determinism:mc2_10"].ok and out["determinism:mc2_10"].secs == 33 and out["determinism:mc2_10"].log == str(log)
     assert out["saveload:mc2_10"].rc == 1 and not out["saveload:mc2_10"].ok
+
+
+def test_contracts_run_beside_the_build_and_a_red_one_skips_the_full_gate(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    rows = Rows(lambda n, s: (2, "PARTIAL") if n == "contracts" else (0, "ok"))   # merge_gate: PARTIAL = every selected stage green
+    m, _, pushed, _ = make(world, rows)
+    assert m.run() == 0 and len(pushed) == 1
+    names = [c[0] for c in rows.calls]
+    assert names.index("contracts") < names.index("gate")
+    bad = Rows(lambda n, s: (1, "contract FAIL in code/b.cpp") if n == "contracts" and (s / "code/b.cpp").exists() else (0, "ok"))
+    world["tip"]("03-c", {"code/c.cpp": "c\n"})
+    world["tip"]("04-d", {"code/b.cpp": "b2\n"})
+    m, _, pushed, _ = make(world, bad, window="merge-1216-170000")
+    m.run()
+    g1 = [c for c in bad.calls if c[0] in ("contracts", "gate")]
+    assert g1[0][0] == "contracts" and ("gate", g1[0][1]) not in {(c[0], c[1]) for c in bad.calls}   # no full gate on the red stack

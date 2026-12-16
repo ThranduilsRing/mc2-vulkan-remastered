@@ -233,3 +233,19 @@ def test_staging_covers_preflight_mod_set(tmp_path, monkeypatch):
     staged = gate.stage_candidate_mods(tmp_path / 'fresh')
     assert {Path(p).name for p in staged} == set(gate.CANDIDATE_MODS)
     assert {'bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'} <= set(gate.CANDIDATE_MODS)
+
+
+@pytest.mark.parametrize('stages,fails', [(['contracts'], False), (['contracts', 'harnesses'], False), (['contracts', 'tier1'], True)])
+def test_offline_only_partial_gate_skips_exe_and_install_identity(tmp_path, monkeypatch, capsys, stages, fails):
+    """merge_run runs `--stages contracts` beside the stack build: its preflight must not demand a built exe (merge-1216-152207 cheap.log);
+    any runtime stage keeps every exe/install check."""
+    import deploy_payload
+    monkeypatch.setattr(gate, 'ROOT', tmp_path)
+    monkeypatch.setattr(deploy_payload, 'intentional_payload', lambda *a, **k: None)
+    monkeypatch.setattr(exe_fingerprint, 'extract', lambda path: dict(present=True, sha='b' * 40, dirty=0))   # stale vs HEAD
+    monkeypatch.setattr(deploy_payload, 'verify_published_identity', lambda *a: (_ for _ in ()).throw(ValueError('stale published exe')))
+    (tmp_path / 'install').mkdir()
+    steps = [(n, [n], {}) for n in stages]
+    assert gate.preflight('a' * 40, tmp_path / 'install', 92, steps, seed=tmp_path / 'install') == int(fails)
+    out = capsys.readouterr().out
+    assert ('stale or dirty' in out and 'published identity' in out) if fails else 'preflight PASS' in out

@@ -477,6 +477,10 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
     install = Path(install)
     candidate = install
     scheduled_deploy = any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
+    # An offline-only partial gate (e.g. merge_run's `--stages contracts` beside the stack's build) never runs the exe or the install, and its
+    # PARTIAL verdict can never push: the exe/install identity checks belong to the full gate, which still runs them (merge-1216-162930).
+    active = [n for n, _, e in steps if not e.get('MC2_GATE_SKIP_REASON')]
+    offline_only = bool(active) and all(n in OFFLINE_STAGES for n in active)
     fresh = scheduled_deploy and not (install / '.deployed_manifest.csv').is_file()
     if fresh:
         # Validate the bytes that will seed the candidate; deployment owns its HEAD identity.
@@ -533,14 +537,14 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
                               'deploy the declared payload to the selected install before checking pinned data')
         except (OSError, ValueError, KeyError) as exc:
             errors.append(f'{name} pinned data: {exc}; fix: git restore --source={head} -- "{baseline.relative_to(ROOT).as_posix()}"')
-    for name in ("mc2.exe", "out/tools/asset_viewer/mc2_asset_viewer.exe"):
+    for name in () if offline_only else ("mc2.exe", "out/tools/asset_viewer/mc2_asset_viewer.exe"):
         if error := stale_exe(ROOT / "build64-ninja" / name, head, inputs_unchanged_ok=name != "mc2.exe"):
             errors.append(f"{error}; fix: {rebuild}")
     bookmarks = set()
     for name, command, env in steps:
         if name.startswith('capture-') and '--bookmarks' in command and not env.get('MC2_GATE_SKIP_REASON'):
             bookmarks.update(command[command.index('--bookmarks') + 1].split(','))
-    for target in dict.fromkeys((Path(install), Path(seed))):
+    for target in () if offline_only else dict.fromkeys((Path(install), Path(seed))):
         try:
             if scheduled_deploy:
                 # Before captures use the published build; the candidate is
