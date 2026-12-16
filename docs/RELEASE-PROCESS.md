@@ -70,7 +70,7 @@ release" — never listed as shipped until re-verified against the merged tree.
 2. Smoke the deployed lane: py -3 scripts/run_smoke.py --tier tier1
    --duration 30 --keep-logs  (plus any release-specific click-throughs).
 2a. Capture a Tracy perf baseline for the release (see §3a below).
-3. Update RELEASE_README.md (version header, known-issues table) and finalize
+3. Update release/RELEASE_README.md (version header, known-issues table) and finalize
    the changelog from the draft.
 4. Tag: git tag v<version> && push the tag (user-gated).
 5. Package: DEPLOY=<release lane> bash scripts/build_release.sh
