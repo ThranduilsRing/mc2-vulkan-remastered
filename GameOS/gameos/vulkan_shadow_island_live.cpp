@@ -34,6 +34,7 @@
 #include "static_caster_set.h"
 #include "vk_shared_gbuffer_gate.h"
 #include "local_light_shadow.h"
+#include "shadow_bake_stage.h"
 #include "visual_tuning_profile.h"
 #include "prop_array_buckets.h"
 
@@ -224,6 +225,10 @@ struct ShadowIsland : mc2vk::IslandState {
             float reach = 0.0f, pickReach = 0.0f;   // the lamp's far distance
             std::vector<uint32_t> casters;
         } contact[mc2localshadow::kTiles];
+        // The re-bake's staging (PERF-03.4): retained across baking frames, cleared by stageBakeBatch (shadow_bake_stage.h).
+        std::vector<GpuStaticPropInstance> bakeStaged;
+        std::vector<InstRun> bakeRuns[mc2localshadow::kTiles];
+        std::vector<uint32_t> bakeScratch;
         std::vector<GpuStaticPropInstance> leaves;   // the resolved static caster set
         uint64_t leavesVersion = ~0ull, leavesGeneration = ~0ull;
         uint32_t tilesDrawn = 0;
@@ -1027,36 +1032,10 @@ static void record_local_shadows(ShadowIsland* s) {
     }
     if (usedCount == 0) return;
     if (bakeCount > 0) {
-        std::vector<GpuStaticPropInstance> staged;
-        std::vector<InstRun> runs[kTiles];
-        std::vector<uint32_t> scratch;
-        for (uint32_t bi = 0; bi < bakeCount; ++bi) {
-            const Tile& T = tiles[bake[bi]];
-            const std::vector<uint32_t>* picked = &scratch;
-            if ((T.packedType & kContactBit) != 0) {
-                auto& c = L.contact[bake[bi]];
-                if (!c.picked || c.pickPacked != T.packedType || std::fabs(c.pickReach - T.farDistance) > 0.5f ||
-                    dist2(c.pickPos, T.pos) > kCasterCacheMove * kCasterCacheMove) {
-                    pickTileCasters(L.leaves, T, c.casters, kCasterCacheMove);
-                    c.picked = true;
-                    std::copy(T.pos, T.pos + 3, c.pickPos);
-                    c.pickPacked = T.packedType;
-                    c.pickReach = T.farDistance;
-                }
-                picked = &c.casters;
-            } else {
-                pickTileCasters(L.leaves, T, scratch);
-            }
-            const std::vector<uint32_t>& pick = *picked;
-            for (size_t i = 0; i < pick.size();) {
-                const uint32_t tid = L.leaves[pick[i]].typeID;
-                size_t j = i;
-                while (j < pick.size() && L.leaves[pick[j]].typeID == tid) ++j;
-                runs[bi].push_back({tid, static_cast<uint32_t>(staged.size()), static_cast<uint32_t>(j - i)});
-                for (size_t k = i; k < j; ++k) staged.push_back(L.leaves[pick[k]]);
-                i = j;
-            }
-        }
+        // The staging containers are retained per recording owner (L); the helper clears them, keeping their capacity.
+        auto& staged = L.bakeStaged;
+        auto* runs = L.bakeRuns;
+        mc2localshadow::stageBakeBatch(L.leaves, tiles, bake, bakeCount, L.contact, staged, runs, L.bakeScratch);
         const VkDeviceSize bytes = std::max<VkDeviceSize>(staged.size(), 1) * sizeof(GpuStaticPropInstance);
         if (!local_ensure_instances(s, s->parity, bytes)) { L.ok = false; return; }
         if (!staged.empty()) {
@@ -1516,6 +1495,13 @@ extern "C" void mc2_vk_shadow_island_invalidate_geometry() {
     if (parked->bake.hasProducts() || parked->bakeWithoutTrees.hasProducts()) mc2vk::getOrCreateEngineVulkanContext().waitIdle("shadow_bake_release");
     parked->bake.invalidate();
     parked->bakeWithoutTrees.invalidate();
+    // A big map must not pin the retained bake staging: drop it at the map boundary.
+    {
+        auto& L = parked->local;
+        std::vector<GpuStaticPropInstance>().swap(L.bakeStaged);
+        std::vector<uint32_t>().swap(L.bakeScratch);
+        for (auto& r : L.bakeRuns) std::vector<InstRun>().swap(r);
+    }
     vlog("caster geometry invalidated (map boundary).");
 }
 
