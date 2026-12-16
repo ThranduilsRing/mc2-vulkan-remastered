@@ -180,3 +180,14 @@ def test_effort_stats_excludes_codex_rows(tmp_path):
         "2026-12-13T16:20:00Z,2026-12-13T16:40:00Z,codex,m,max,b,0"])
     st = uw.effort_stats(uw.read_calls(f), NOW_OFF)
     assert st["runs_today"] == 1 and st["n_24h"] == 1 and uw.effort_high(st) is None
+
+
+def test_ember_reading_counts_accepted_only(tmp_path, monkeypatch):
+    t = datetime.fromtimestamp(NOW - 60).strftime("%Y-%m-%d %H:%M:%S")   # rate.log is local naive time
+    rows = "".join(f"{t},job,j{i},{c},1.0,0,n=0\n" for i, c in enumerate([200, 429, 529, "exc", 200]))
+    log = tmp_path / "rate.log"
+    log.write_text("time,kind,name,http,secs,total_tokens,note\n" + rows + f"{t},job,a,200,1.0,0,mode=agent\n{t},backoff,x,429,0,0,\n")
+    monkeypatch.setenv("MC2_EMBER_RATE_LOG", str(log))
+    e = uw.ember_reading(NOW, tmp_path / "ember", lambda pid: True)
+    assert (e["sent"], e["attempted"], e["req30"]) == (2 + uw.AGENT_REQS, 5 + uw.AGENT_REQS, 6)
+    assert f"{e['sent']} accepted/{e['attempted']} attempted" in uw.usage_line(e, None, None, NOW)
