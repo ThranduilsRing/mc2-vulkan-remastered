@@ -1333,3 +1333,5 @@ endif()
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
 
 target_sources(mc2_tests PRIVATE test_brain_value_count.cpp)
+
+target_sources(mc2_tests PRIVATE test_special_area_packets.cpp)  # SAVE-SPECIAL-AREA-PACKETS-1216: the special-area count and footprint packets are size-checked before they are read or allocated
