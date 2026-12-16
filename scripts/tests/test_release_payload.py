@@ -325,7 +325,7 @@ def test_player_guides_match_packager_zip_list(tmp_path):
             pass
     for name in ("INSTALL.txt", "RELEASE_README.md"):
         output = tmp_path / name
-        release.write_install_guide(tmp_path, release.REPO_ROOT / name, output)
+        release.write_install_guide(tmp_path, release.REPO_ROOT / "release" / name, output)
         guide_text = re.sub(r"(?m)^.*Expand-Archive.*$", "", output.read_text(encoding="utf-8"))   # the PowerShell example names one zip again
         listed = re.findall(r"mc2-[\w-]+\.zip", guide_text)
         assert set(listed) == packed

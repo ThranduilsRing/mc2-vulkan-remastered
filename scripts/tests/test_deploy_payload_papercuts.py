@@ -399,3 +399,24 @@ def test_seed_build_dlls_uses_configured_vcpkg_root(tmp_path, monkeypatch):
     monkeypatch.setattr(dp, "dll_source_dirs", lambda _: [])
     assert dp.seed_build_dlls(str(build), "unused", ["freetype.dll"]) == ["freetype.dll"]
     assert (build / "freetype.dll").read_bytes() == b"warm SDK"
+
+
+# Repo-root cleanup pin: launchers and notices live under scripts/launch and release/notices, install names stay flat.
+ROOT_LAUNCHERS = {"game": ("run-mc2.bat", "run-mc2.py", "run-with-log.bat", "run-with-log.py", "import-campaign.bat", "import-campaign.py"),
+             "editor": ("run-editor.bat", "run-editor.py", "run-mc2.py", "run-with-log.bat", "run-with-log.py", "import-campaign.bat",
+                        "import-campaign.py")}
+ROOT_NOTICES = ("CREDITS.txt", "THIRD_PARTY_NOTICES.txt")
+
+
+@pytest.mark.parametrize("exe,key", [("mc2.exe", "game"), ("Mission Editor.exe", "editor")])
+def test_root_layout_launchers_and_notices_sourced_from_new_dirs_installed_flat(exe, key):
+    items = dp.enumerate_payload(str(ROOT), str(ROOT / "no-build"), exe, exe.replace(".exe", ".pdb"), require_build=False, cook=False)
+    by_dest = {}
+    for src, dest, _kind in items:
+        by_dest.setdefault(dest, []).append(Path(src))
+    for name in ROOT_LAUNCHERS[key]:
+        assert by_dest[name], name
+        assert all(p == ROOT / "scripts" / "launch" / name and p.is_file() for p in by_dest[name]), (name, by_dest[name])
+    for name in ROOT_NOTICES:
+        assert by_dest[name] and all(p == ROOT / "release" / "notices" / name and p.is_file() for p in by_dest[name]), name
+    assert not [d for d in by_dest if d.startswith(("scripts/launch/", "release/"))]

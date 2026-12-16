@@ -99,6 +99,7 @@ def collect_md_files():
     result = console_child.run_console(subprocess.run, ["git", "-C", REPO_ROOT, "ls-files", "-z"], text=True, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return sorted(p for p in result.stdout.split("\0") if p.endswith(".md")
                   and ("/" not in p or p.startswith(("docs/", "release/")))
+                  and not p.startswith("docs/planning/")   # 2026-05-14 snapshot (was .planning/, never scanned)
                   and os.path.isfile(os.path.join(REPO_ROOT, p)))
 
 
