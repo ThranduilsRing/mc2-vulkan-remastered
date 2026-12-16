@@ -130,3 +130,23 @@ def test_no_allied_commander_counts_zero_without_group_walk():
     assert "ALLIED_LANCE0 + 15" not in out and "MC1_ALLIED_RANGE" not in out
     with_allies, _ = abl_rewrite.rewrite_mission(src, {}, {}, allied=True)
     assert "ALLIED_LANCE0 + 15" in with_allies
+
+
+def test_mis0101_cache_and_audio():
+    from tools.mc1_convert.fst import Mc1Fst
+    if not (INSTALL / "MISSION.FST").exists():
+        pytest.skip("MC1 archive unavailable")
+    source = Mc1Fst.open(INSTALL / "MISSION.FST").read("data/missions/mis0101.abl").decode("latin1")
+    out, _ = abl_rewrite.rewrite_mission(source, {}, {})
+    for name, value in abl_rewrite.MC1_AUDIO_IDS.items():
+        assert f"MC1_{name} = {value};" in out
+        assert f"(MC1_{name})" in out
+    for obj, flag, component in (("LRMStack", "mc1LRMPaid", 120), ("Rbunker", "mc1BunkerPaid", 143)):
+        assert f"static boolean {flag};" in out
+        assert f"{flag} = FALSE;" in out
+        assert f"NOT {flag}" in out
+        assert f"mc1SetSalvage({obj},{component},2);" in out
+        assert f"{flag} = TRUE;" in out
+        assert f"objectSide({obj}) == 0" in out
+    assert "Reward = Count * 1000;" in out
+    assert "addResourcePoints(Reward);" in out
