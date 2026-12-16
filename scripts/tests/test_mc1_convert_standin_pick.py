@@ -74,3 +74,33 @@ def test_real_data_known_pairs():
                               ("PM204100", "vulture"), ("PM100100", "commando")):
         assert data[profile]["csv"].lower() == csv_name and data[profile]["how"] == "exact"
     assert all(p["object_number"] >= 0 for p in data.values())
+
+
+def test_vehicle_armed_constraint_and_nearest_bv():
+    from dataclasses import replace
+    source = U('mc1', 'PV1', 'Civilian', 5, 20, 10, 5, (0, 0, 0))
+    close = replace(source, pool='stock', key='near')
+    far = replace(close, key='far', armor=100)
+    armed = replace(close, key='armed', weapon_count=1)
+    assert sp.pick_vehicle(source, [armed, far, close]) == close
+    assert sp.pick_vehicle(source, [armed, far]) == far
+    with pytest.raises(ValueError, match='armed status'):
+        sp.pick_vehicle(source, [armed])
+
+
+def test_vehicle_fit_stats():
+    u = sp.parse_vehicle('mc1', 'PV1', '''FITini
+[General]
+st Name="Truck"
+f CurTonnage=5
+[Engine]
+uc MaxMoveSpeed=20
+[Front]
+uc MaxArmorPoints=10
+uc CurInternalStructure=2
+[Item:0]
+uc MasterID=143
+FITend
+''', {143: ('MG', 4, 0)})
+    assert (u.armor, u.structure, u.speed, u.weapon_count, u.bins) == (10, 2, 20, 1, (4, 0, 0))
+    assert u.movement == 'wheeled'
