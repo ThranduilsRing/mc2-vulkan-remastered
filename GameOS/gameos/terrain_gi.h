@@ -93,7 +93,7 @@ struct ProbeSample {
     float skyUp, skyDown; // escaped fraction of primary rays per hemisphere
 };
 constexpr float kProbeMinHeight = 0.5f, kProbeMaxHeight = 4096.f;
-constexpr size_t kMaxProbes = size_t(1) << 20;
+constexpr size_t kMaxProbes = static_cast<size_t>(1) << 20;
 
 // Throws std::invalid_argument on an invalid source, rays 0 or > 128, more than kMaxProbes probes,
 // or any non-finite / out-of-domain probe coordinate or height (no partial output). Deterministic
