@@ -87,7 +87,48 @@ TEST_CASE("persistent tier slots equal the per-feed map across lifecycle sequenc
     }
 }
 
-TEST_CASE("persistent tier slots: reset leaves nothing, duplicates dedupe, ids beyond extent grow, cap refused") {
+TEST_CASE("persistent tier slots: ids at and above the dense cap are stored, visited once, reset, and match the map") {
+    Vec e{1}, b{2}, e2{3, 4}, b2{5};
+    const uint32_t cap = Slots::kMaxTypeId;
+    Slots s;
+    Ref ref;
+    std::vector<uint32_t> order;
+    auto put = [&](uint32_t tid, const Vec* ex, const Vec* bl) {
+        CHECK(s.set(tid, ex, bl));
+        ref[tid] = {ex, bl};
+    };
+    put(7, &e, &b);
+    put(cap + 1, &e, &b);
+    put(cap - 1, &e2, &b);
+    put(cap, &b, &e);
+    put(3, &e, &b2);
+    put(cap, &e2, &b2);          // repeated assignment across the boundary: last wins
+    put(0xFFFFFFFFu, &e, &b);
+    for (uint32_t tid : {7u, cap + 1, cap - 1, cap, 3u, 0xFFFFFFFFu}) {
+        const Slots::Tier* t = s.find(tid);
+        REQUIRE(t != nullptr);
+        CHECK(t->exact == ref[tid].exact);
+        CHECK(t->blend == ref[tid].blend);
+    }
+    s.forEach([&](uint32_t tid, const Slots::Tier&) { order.push_back(tid); });
+    const std::vector<uint32_t> want{7u, cap + 1, cap - 1, cap, 3u, 0xFFFFFFFFu};   // first-touch order, each once
+    CHECK(order == want);
+    CHECK(viaRef(ref) == viaSlots(s));
+    s.reset();
+    CHECK(s.find(cap) == nullptr);
+    CHECK(s.find(cap + 1) == nullptr);
+    CHECK(s.find(cap - 1) == nullptr);
+    CHECK(s.find(0xFFFFFFFFu) == nullptr);
+    int n = 0; s.forEach([&](uint32_t, const Slots::Tier&) { ++n; });
+    CHECK(n == 0);
+    // reuse after reset
+    CHECK(s.set(cap + 5, &e, &b));
+    CHECK(s.set(2, &e, &b));
+    order.clear(); s.forEach([&](uint32_t tid, const Slots::Tier&) { order.push_back(tid); });
+    CHECK(order == (std::vector<uint32_t>{cap + 5, 2u}));
+}
+
+TEST_CASE("persistent tier slots: reset leaves nothing, duplicates dedupe, ids beyond extent grow") {
     Vec e{1}, b{2};
     Slots s;
     CHECK(s.find(5) == nullptr);
@@ -102,5 +143,4 @@ TEST_CASE("persistent tier slots: reset leaves nothing, duplicates dedupe, ids b
     CHECK(s.find(300) == nullptr);
     n = 0; s.forEach([&](uint32_t, const Slots::Tier&) { ++n; });
     CHECK(n == 0);
-    CHECK(!s.set(Slots::kMaxTypeId, &e, &b));
 }
