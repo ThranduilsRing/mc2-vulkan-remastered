@@ -399,6 +399,7 @@
   "tools/toy_scene/fx_parity.py": "Operator-run: toy-vs-game effect delta metrics and pick sheet (usage in docs/toy-fx-loop.md).",
   "tools/ops/test_merge_install.py": "Unit tests for tools/ops/merge_install.py; collected by pytest (tools/ops), not called from a script.",
   "tools/ops/test_post_push.py": "Unit tests for tools/ops/post_push.py; collected by pytest (tools/ops), not called from a script.",
+  "tools/ops/test_merge_run.py": "Unit tests for tools/ops/merge_run.py; collected by pytest (tools/ops), not called from a script.",
   "tools/ops/test_merge_latency.py": "Unit tests for tools/ops/merge_latency.py; collected by pytest (tools/ops), not called from a script.",
   "tools/toy_scene/fx_toy_batch.py": "Run from a box gpu: row naming a jobs file under tools/toy_scene/parity_jobs; the row text is built by hand.",
   "scripts/launch/run-with-log.py": "Install-root launcher: deploy_payload copies scripts/launch/run-with-log.py into the install as run-with-log.py (called by run-with-log.bat there); not run from the repo.",
