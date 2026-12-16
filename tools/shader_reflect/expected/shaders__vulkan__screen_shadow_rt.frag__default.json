@@ -17,7 +17,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_909"
+          "type": "_922"
         }
       ],
       "name": "sunRows"
@@ -85,6 +85,13 @@
           "matrix_stride": null,
           "name": "sunLampMoverMask",
           "offset": 28,
+          "type": "uint"
+        },
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "sunWaterOcc",
+          "offset": 32,
           "type": "uint"
         }
       ],
@@ -232,7 +239,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_596"
+          "type": "_604"
         }
       ],
       "name": "MoverShadowFrame_std140"

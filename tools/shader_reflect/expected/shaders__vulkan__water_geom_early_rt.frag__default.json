@@ -22,7 +22,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_6995"
+          "type": "_7116"
         }
       ],
       "name": "sunRows"
@@ -104,6 +104,13 @@
           "name": "sunLampMoverMask",
           "offset": 28,
           "type": "uint"
+        },
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "sunWaterOcc",
+          "offset": 32,
+          "type": "uint"
         }
       ],
       "name": "sunParams"
@@ -142,7 +149,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_8728"
+          "type": "_8862"
         }
       ],
       "name": "poolLights"

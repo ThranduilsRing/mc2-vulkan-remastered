@@ -34,7 +34,10 @@ static const float kSwashScale = 100.0, kSwashAmp = 0.30;
 #include "include/receiver_sun_shadow.slang"
 // PERF-55 S1: false only where no sun-cone ray from p can reach a static caster's box, so the prop rays could only answer "lit".
 bool waterSunPropMayHit(float3 p) {
-    if (sunParams.sunWaterOcc.getCount() < 10 || any(asuint(moverFrame.sun) != uint4(sunParams.sunWaterOcc[0], sunParams.sunWaterOcc[1], sunParams.sunWaterOcc[2], sunParams.sunWaterOcc[3]))) return true;
+    // Runtime SSBO length, identical to GLSL sunWaterOcc.length(); member 7 starts at byte 32.
+    uint occupancyWords = spirv_asm { result : $$uint = OpArrayLength $sunParams 7 };
+    if (occupancyWords < 10) return true;
+    if (any(asuint(moverFrame.sun) != uint4(sunParams.sunWaterOcc[0], sunParams.sunWaterOcc[1], sunParams.sunWaterOcc[2], sunParams.sunWaterOcc[3]))) return true;
     if (p.z < asfloat(sunParams.sunWaterOcc[9])) return true;
     float2 c = (p.xy - float2(asfloat(sunParams.sunWaterOcc[4]), asfloat(sunParams.sunWaterOcc[5]))) * asfloat(sunParams.sunWaterOcc[6]);
     uint2 n = uint2(sunParams.sunWaterOcc[7], sunParams.sunWaterOcc[8]);

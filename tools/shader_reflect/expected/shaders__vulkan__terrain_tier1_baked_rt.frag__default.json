@@ -22,7 +22,7 @@
           "matrix_stride": null,
           "name": "sunRows",
           "offset": 0,
-          "type": "_12153"
+          "type": "_13658"
         }
       ],
       "name": "SunMaterialRows"
@@ -91,6 +91,13 @@
           "name": "sunLampMoverMask",
           "offset": 28,
           "type": "uint"
+        },
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "sunWaterOcc",
+          "offset": 32,
+          "type": "uint"
         }
       ],
       "name": "SunVboParams"
@@ -129,7 +136,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_14326"
+          "type": "_15848"
         }
       ],
       "name": "poolLights"
@@ -1016,7 +1023,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_1456"
+          "type": "_1667"
         }
       ],
       "name": "MoverShadowFrame_std140"
@@ -1029,7 +1036,7 @@
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "_898"
+          "type": "_1064"
         },
         {
           "array_stride": null,
@@ -1057,7 +1064,7 @@
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "_901"
+          "type": "_1067"
         },
         {
           "array_stride": null,
@@ -1138,6 +1145,26 @@
         }
       ],
       "name": "EnvironmentUBO_std140"
+    },
+    {
+      "binding": 27,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "level",
+          "offset": 0,
+          "type": "_1067"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "rect",
+          "offset": 48,
+          "type": "_1067"
+        }
+      ],
+      "name": "TerrainCacheInfo_std140"
     }
   ],
   "variant": "default"

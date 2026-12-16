@@ -74,8 +74,12 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     float atsDirt  = lerp(0.0, 3.0, clamp((MATV_TILING.z - 1.0) / 3.0, 0.0, 1.0));
     float atsConc  = lerp(0.0, 3.0, clamp((MATV_TILING.w - 1.0) / 3.0, 0.0, 1.0));
 
+    #ifdef TERRAIN_COMPATIBILITY
+    bool needAo = TS_aoMatOn;   // unchanged compatibility GLSL path has no terrain cache
+    #else
     // Material AO proxy reads these taps only while aoFade (terrain_tier1) is above zero (turf under 4 texels per pixel); past it the result is constant (exact).
     bool needAo = kTerrainCache == 2 || (TS_aoMatOn && log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0);
+    #endif
     float3 dN = float3(0.0);
     // rock: boost/3 (GL parity — rock detail was too dense/strong). GL :392-397.
     if (w.x > 0.01 && (fwRock != 0.0 || needAo) && (dfRock > 0.0 || needAo)) {
