@@ -5,6 +5,7 @@
 #include <limits>
 #include <new>
 #include <stdexcept>
+#include <utility>
 
 namespace mc2::skin {
 namespace {
@@ -30,13 +31,14 @@ struct Writer {
     void f32(float v) { uint32_t b; std::memcpy(&b, &v, 4); u32(b); }
     void f64(double v) { uint64_t b; std::memcpy(&b, &v, 8); u64(b); }
     void count(size_t n) { if (n > kU32Max) ok = false; u32(static_cast<uint32_t>(n)); }
-    void str(const std::string& s) { if (s.size() > kMaxString) ok = false; count(s.size()); raw(s.data(), s.size()); }
+    void str(std::string_view s) { if (s.size() > kMaxString) ok = false; count(s.size()); raw(s.data(), s.size()); }
     void m16(const float* m) { for (int i = 0; i < 16; ++i) f32(m[i]); }
 };
 
 void writeMeta(Writer& w, const MetaValue& v) {
-    w.u8(v.kind);
-    switch (v.kind) {
+    const uint8_t tag = v.kind;
+    w.u8(tag);
+    switch (tag) {
         case kMetaBool: w.u8(static_cast<uint8_t>(v.i)); break;
         case kMetaInt32: w.i32(static_cast<int32_t>(v.i)); break;
         case kMetaUInt32: w.u32(static_cast<uint32_t>(v.i)); break;
@@ -93,9 +95,10 @@ struct Reader {
 };
 
 void readMeta(Reader& r, MetaValue& v, uint32_t depth) {
-    v.kind = r.u8();
-    if (!r.ok || v.kind >= kMetaKindCount) { r.ok = false; return; }
-    switch (v.kind) {
+    const uint8_t tag = r.u8();
+    v.kind = tag;
+    if (!r.ok || tag >= kMetaKindCount) { r.ok = false; return; }
+    switch (tag) {
         case kMetaBool: { const uint8_t b = r.u8(); if (b > 1) r.ok = false; v.i = b; break; }
         case kMetaInt32: v.i = r.i32(); break;
         case kMetaUInt32: v.i = r.u32(); break;
@@ -116,13 +119,13 @@ void readMeta(Reader& r, MetaValue& v, uint32_t depth) {
 }
 
 // ---------------------------------------------------------------------------------------------- validation
-bool strOk(const std::string& s) { return s.size() <= kMaxString; }
+bool strOk(std::string_view s) { return s.size() <= kMaxString; }
 
 bool metaOk(const MetaValue& v, uint32_t depth) {
     if (v.kind >= kMetaKindCount) return false;
     if (v.kind == kMetaBool && v.i != 0 && v.i != 1) return false;
-    if (v.kind == kMetaInt32 && (v.i < std::numeric_limits<int32_t>::min() || v.i > std::numeric_limits<int32_t>::max())) return false;
-    if (v.kind == kMetaUInt32 && (v.i < 0 || v.i > static_cast<int64_t>(kU32Max))) return false;
+    if (v.kind == kMetaInt32 && !std::in_range<int32_t>(v.i)) return false;
+    if (v.kind == kMetaUInt32 && !std::in_range<uint32_t>(v.i)) return false;
     if (!strOk(v.s)) return false;
     if (v.kind != kMetaMeta) return v.children.empty();
     if (depth >= kMaxMetaDepth || v.children.size() > kU32Max) return false;
@@ -186,8 +189,8 @@ bool validateRig(const Rig& rig) {
 }
 
 namespace detail {
-bool encodeRigUnchecked(const Rig& rig, std::vector<uint8_t>& out) {
-    const size_t base = out.size();
+std::optional<std::vector<uint8_t>> encodeRigUnchecked(const Rig& rig) {
+    std::vector<uint8_t> out;
     Writer w(out);
     w.raw(kMagic, sizeof kMagic);
     w.u32(kSchemaVersion);
@@ -246,13 +249,14 @@ bool encodeRigUnchecked(const Rig& rig, std::vector<uint8_t>& out) {
         for (float f : m.diffuseColor) w.f32(f);
         w.u8(m.hasDiffuseColor);
     }
-    if (!w.ok) out.resize(base);
-    return w.ok;
+    if (!w.ok) return std::nullopt;
+    return out;
 }
 }  // namespace detail
 
-bool writeRig(const Rig& rig, std::vector<uint8_t>& out) {
-    return validateRig(rig) && detail::encodeRigUnchecked(rig, out);
+std::optional<std::vector<uint8_t>> writeRig(const Rig& rig) {
+    if (!validateRig(rig)) return std::nullopt;
+    return detail::encodeRigUnchecked(rig);
 }
 
 std::optional<Rig> readRig(std::span<const uint8_t> blob) {
@@ -336,10 +340,10 @@ std::optional<Rig> readRig(std::span<const uint8_t> blob) {
     }
 }
 
-const ClipRec* findClip(const Rig& rig, std::string_view name) {
-    for (const ClipRec& c : rig.clips)
-        if (c.name == name) return &c;  // first scene index wins
-    return nullptr;
+std::optional<size_t> findClipIndex(const Rig& rig, std::string_view name) {
+    for (size_t i = 0; i < rig.clips.size(); ++i)
+        if (rig.clips[i].name == name) return i;  // first scene index wins
+    return std::nullopt;
 }
 
 std::string chosenTexturePath(const MaterialRec& m) {
