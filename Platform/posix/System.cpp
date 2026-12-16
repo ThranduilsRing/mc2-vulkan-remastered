@@ -397,6 +397,11 @@ bool mc2::platform::ProcessAlive(int pid)
 
 bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination)
 {
+    const int fd = open(source.c_str(), O_RDONLY);
+    if (fd < 0) return false;
+    const bool flushed = fsync(fd) == 0; // data reaches the disk before the old file is replaced
+    close(fd);
+    if (!flushed) return false;
     std::error_code ec;
     std::filesystem::rename(source, destination, ec);
     return !ec;
