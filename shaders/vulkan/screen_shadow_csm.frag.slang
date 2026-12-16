@@ -41,7 +41,8 @@ bool rc_isStaticPropNoSelfShadow(float4 gbuf1) { return gbuf1.a>0.1 && gbuf1.a<=
 float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
     float4 normalData=sceneNormalTex.Sample(TexCoord);
     float depth=sceneDepthTex.Sample(TexCoord).r;
-    if (depth<=0.0001 || rc_pixelHandlesOwnShadow(normalData)) { return float4(1.0); }
+    // The pass multiplies the scene color (DST_COLOR/ZERO; the term pipes write a target cleared to 1.0): a factor of exactly 1.0 is the identity.
+    if (depth<=0.0001 || rc_pixelHandlesOwnShadow(normalData)) discard;
     float4 p=mul(transpose(u.inverseViewProj), float4(TexCoord*2.0-1.0,depth,1.0));
     float3 worldPos=p.xyz/p.w;
     bool prop=rc_isStaticPropNoSelfShadow(normalData);
@@ -115,5 +116,6 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
         float moverShadow = v;
         shadow = min(shadow, lerp(moverShadowFloor(prop ? 0.4 : 0.55), 1.0, moverShadow));
     }
+    if (shadow==1.0) discard;
     return float4(float3(shadow),1.0);
 }
