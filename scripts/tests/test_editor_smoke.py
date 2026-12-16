@@ -641,7 +641,8 @@ class EditorSmokeTests(unittest.TestCase):
             unknown = "data/textures/unknown.txm"
             excluded = "data/textures/txm_backup/known.txm"
             digest = smoke.hashlib.sha256(b"known").hexdigest()
-            (temp / "intentional-asset-changes.json").write_text(json.dumps({declared: digest}))
+            (temp / "scripts").mkdir(exist_ok=True)
+            (temp / "scripts" / "intentional-asset-changes.json").write_text(json.dumps({declared: digest}))
             destination = temp / "dependencies.json"
             reference = temp / "reference"
             source = reference / parity

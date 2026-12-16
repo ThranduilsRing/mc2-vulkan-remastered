@@ -81,7 +81,7 @@ for asset in assets:
 (OUT / 'data/model_overrides/models.json').write_text(json.dumps({'overrides': records}, indent=1))
 assert not package.check_package(OUT)
 # Cooked assets enter only the assigned install; parity pins every emitted byte.
-declared = json.loads((ROOT / 'intentional-asset-changes.json').read_text())
+declared = json.loads((ROOT / 'scripts/intentional-asset-changes.json').read_text())
 rel = 'data/tgl/128/a_treeclump1.ktx2'
 (INSTALL / rel).parent.mkdir(parents=True, exist_ok=True)
 declared[rel] = ir.sha256_file(INSTALL / rel)
@@ -95,5 +95,5 @@ for p in sorted((OUT / 'data').rglob('*')):
     shutil.copy2(p, pending)  # a new directory entry: dest may be hardlinked into another install
     os.replace(pending, dest)
     declared[rel.as_posix()] = ir.sha256_file(dest)
-(ROOT / 'intentional-asset-changes.json').write_text(json.dumps(declared, indent=1) + '\n')
+(ROOT / 'scripts/intentional-asset-changes.json').write_text(json.dumps(declared, indent=1) + '\n')
 print('OVERRIDE_VALIDATOR PASS', len(declared), 'intentional assets')

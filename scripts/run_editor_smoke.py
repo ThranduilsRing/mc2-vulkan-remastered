@@ -420,7 +420,7 @@ def dependency_manifest(deploy: Path, destination: Path, allowlist: dict | None 
     """
     allowlist = allowlist or {}
     ref = seed_parity.DEFAULT_REF.resolve()
-    declared = read_json_object(REPO / "intentional-asset-changes.json")
+    declared = read_json_object(REPO / "scripts/intentional-asset-changes.json")
     archives, resolved = {}, {}
     system = fit_fields((deploy / "system.cfg").read_bytes())
     count = int(system["FastFiles/NumFastFiles"][0].split(" ", 1)[1])
@@ -524,7 +524,7 @@ def prepare_stock_scratch(deploy: Path, destination: Path, allowances: dict) -> 
                          "is cloned into scratch/stock-runtime by the caller and never rewritten")
     system = fit_fields((deploy / "system.cfg").read_bytes())
     count = int(system["FastFiles/NumFastFiles"][0].split(" ", 1)[1])
-    ref, declared = seed_parity.DEFAULT_REF.resolve(), read_json_object(REPO / "intentional-asset-changes.json")
+    ref, declared = seed_parity.DEFAULT_REF.resolve(), read_json_object(REPO / "scripts/intentional-asset-changes.json")
     stock, changes = {}, []
     for index in range(count):
         name = system[f"FastFiles/File{index}"][0].split(" ", 1)[1].strip('"')

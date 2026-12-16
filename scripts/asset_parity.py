@@ -46,7 +46,9 @@ DETAIL_LIMIT = 8
 SKIP_SUFFIXES = (".cookstamp",)
 # v0.4 is the read-only reference; the golden install is never a parity target either.
 GOLDEN_NAMES = {"mc2-win64-v0.4c", "mc2-win64-0.4c"}
-INTENTIONAL = "intentional-asset-changes.json"
+INTENTIONAL = "scripts/intentional-asset-changes.json"
+# Pre-move executable commits keep the manifest at the repo root.
+LEGACY_INTENTIONAL = "intentional-asset-changes.json"
 AUXILIARY = {"crashpad_handler.exe", "mc2res_64.dll"}
 
 RELEASE_ADDITIONS = {
@@ -68,24 +70,30 @@ RELEASE_SIDECARS = Path(__file__).with_name("release-parity-sidecars.json")
 def intentional_changes(commit: str | None, root: Path | None = None) -> dict[str, str]:
     """Read the candidate's tracked {install-relative path: sha256} list at its deployed commit.
 
-    Each lane commits intentional-asset-changes.json with its candidate. No working-copy or
+    Each lane commits its intentional-asset-changes.json (scripts/ path, else the legacy root path of
+    older commits) with its candidate. No working-copy or
     environment allowlist is trusted. Baseline arms use only their own commit's declarations.
     """
     if not commit or not re.fullmatch(r"[0-9a-f]{40}", commit):
         return {}
     import console_child
     root = root or Path(__file__).resolve().parents[1]
-    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", INTENTIONAL],
+    manifest = None
+    for candidate in (INTENTIONAL, LEGACY_INTENTIONAL):
+        proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", candidate],
+                              capture_output=True, text=True)
+        if proc.returncode:
+            # An unavailable commit grants no exceptions; ancestry/identity gates own commit availability.
+            return {}
+        if proc.stdout.strip():
+            manifest = candidate
+            break
+    if manifest is None:
+        return {}
+    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "show", f"{commit}:{manifest}"],
                           capture_output=True, text=True)
     if proc.returncode:
-        # An unavailable commit grants no exceptions; ancestry/identity gates own commit availability.
-        return {}
-    if not proc.stdout.strip():
-        return {}
-    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "show", f"{commit}:{INTENTIONAL}"],
-                          capture_output=True, text=True)
-    if proc.returncode:
-        raise ValueError(f"cannot read {INTENTIONAL} at {commit}")
+        raise ValueError(f"cannot read {manifest} at {commit}")
     entries = json.loads(proc.stdout)
     if not isinstance(entries, dict):
         raise ValueError(f"{INTENTIONAL}: expected path -> sha256 object")
