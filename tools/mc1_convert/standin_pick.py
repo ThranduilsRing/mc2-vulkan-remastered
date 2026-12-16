@@ -47,6 +47,7 @@ class Unit:
     bins: tuple[float, float, float]   # dps10 per range bin
     object_number: int = -1
     weapon_count: int = 0
+    movement: str = "unknown"
 
     @property
     def dominant(self) -> int:
@@ -308,12 +309,108 @@ def write_stand_ins(data: dict, path: Path = STAND_INS_PATH) -> None:
     path.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
 
 
+def parse_vehicle(pool: str, key: str, text: str, comps: dict, object_number: int = -1) -> Unit:
+    """Both games store vehicle armor by facing and inventory by component ID."""
+    from tools.mission_codec import fit_sections
+    d = fit_sections(text.encode("latin-1"))
+    g = d.get("general", {})
+    bins = [0.0, 0.0, 0.0]
+    count = 0
+    for section, fields in d.items():
+        if section.startswith("item:") and fields.get("masterid") in comps:
+            _, damage, bin_id = comps[fields["masterid"]]
+            bins[bin_id] += damage
+            count += 1
+    name = str(g.get("name", d.get("objecttype", {}).get("name", key)))
+    movement = "unknown"
+    if g.get("hovercraft") or "hover" in name.lower() or "edgar" in name.lower():
+        movement = "hover"
+    elif any(w in name.lower() for w in ("infantry", "elemental")):
+        movement = "foot"
+    elif name.lower() in ("car", "sports car") or any(w in name.lower() for w in ("armored car", "armoredcar", "truck", "jeep")):
+        movement = "wheeled"
+    elif "tracked" in name.lower():
+        movement = "tracked"
+    return Unit(pool, key, 0, name, float(g.get("curtonnage", 0)),
+                float(d.get("engine", {}).get("maxmovespeed", d.get("vehicledynamics", {}).get("maxvelocity", 0))),
+                sum(float(v.get("maxarmorpoints", 0)) for v in d.values()),
+                sum(float(v.get("curinternalstructure", 0)) for v in d.values()),
+                tuple(bins), object_number, count, movement)
+
+
+def pick_vehicle(u: Unit, candidates: list[Unit]) -> Unit:
+    eligible = [c for c in candidates if bool(c.weapon_count) == bool(u.weapon_count)]
+    if not eligible:
+        raise ValueError(f"No vehicle candidate with matching armed status for {u.key}")
+    movement = [c for c in eligible if c.movement == u.movement]
+    if u.movement != "unknown" and movement:
+        eligible = movement
+    exact = chassis_of(u, eligible)
+    return min(exact or eligible, key=lambda c: (abs(u.bv() - c.bv()),
+               sum(abs(a-b) for a, b in zip(u.bins, c.bins)), abs(u.tonnage-c.tonnage),
+               abs(u.speed-c.speed), c.key, c.object_number))
+
+
+def vehicle_picks(mc1_root: Path, install_root: Path) -> list[tuple[Unit, Unit]]:
+    from tools.mission_codec import Install, catalog, packet
+    install = Install(install_root)
+    cat, _ = catalog(install)
+    raw, _ = install.read("data/objects/object2.pak")
+    compraw, _ = install.read("data/objects/compbas.csv")
+    comps = {}
+    for row in csv.reader(io.StringIO(compraw.decode("latin-1"))):
+        if len(row) > 10 and row[0].isdigit() and row[1] in WEAPON_TYPES and row[10] in BIN_NAMES:
+            recycle = _num(row[4])
+            if recycle > 0:
+                comps[int(row[0])] = (row[2], _num(row[7])*10/recycle, BIN_NAMES.index(row[10]))
+    candidates = []
+    for number, entry in sorted(cat.items()):
+        if entry["class"] != "vehicle" or not install.has(f"data/tgl/{entry['appearance']}.tgl"):
+            continue
+        content = packet(raw, number)
+        if b"NumWeapons" not in content:
+            continue  # Type-only FITs do not establish armed status or instance stats.
+        candidates.append(parse_vehicle("stock", entry["type_name"], content.decode("latin-1"), comps, number))
+    misc = Mc1Fst.open(mc1_root / "MISC.FST")
+    mc1comps = mc1_components(misc.read("data/objects/compbas.csv").decode("latin-1"))
+    units = {}
+    for archive in (misc, Mc1Fst.open(mc1_root / "MISSION.FST")):
+        for entry in sorted(archive.entries, key=lambda e: e.name):
+            if re.search(r"/pv\d+\.fit$", entry.name):
+                key = Path(entry.name).stem.upper()
+                units[key] = parse_vehicle("mc1", key, archive.read(entry.name).decode("latin-1"), mc1comps)
+    return [(u, pick_vehicle(u, candidates)) for _, u in sorted(units.items())]
+
+
+def write_vehicles(pairs: list[tuple[Unit, Unit]], path: Path = STAND_INS_PATH) -> None:
+    doc = json.loads(path.read_text())
+    for u, c in pairs:
+        doc["profiles"][u.key] = {"object_number": c.object_number, "profile": "pv20500", "csv": c.key}
+        doc.get("profile_overrides", {}).pop(u.key, None)
+    path.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+    lines = ["# Vehicle stand-ins", "", "Generated from MC1 profile FITs and the port install object2.pak; candidates require a shipped TGL.",
+             "BV uses the shared non-canon formula without mech defence calibration. Bins are short/medium/long DPS per 10 seconds.",
+             "Selection: armed status, known movement class where available, exact name, then BV, bins, tonnage, speed.",
+             "Unknown movement remains unknown; no chassis-number guesses. Harasser (118) is armed (two SRM components in its FIT).", "",
+             "| MC1 unit | Profile | BV MC1 / MC2 | Bins MC1 / MC2 | Armed | Movement MC1 / MC2 | Stand-in |",
+             "|---|---|---|---|---|---|---|"]
+    for u, c in pairs:
+        lines.append(f"| {u.name} | {u.key} | {u.bv()} / {c.bv()} | {tuple(round(b, 1) for b in u.bins)} / {tuple(round(b, 1) for b in c.bins)} | {bool(u.weapon_count)} | {u.movement} / {c.movement} | {c.key} ({c.object_number}) |")
+    path.with_name("standins_vehicles.md").write_text("\n".join(lines)+"\n", encoding="utf-8")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mc1", type=Path, default=Path("A:/Games/MechCommander"))  # drive-path: ok owner's read-only installs, tool is PC-only
+    ap.add_argument("--vehicles-install", type=Path)
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--review", type=Path, default=Path("reviews/mc1-port-standins.md"))
     a = ap.parse_args()
+    if a.vehicles_install:
+        pairs = vehicle_picks(a.mc1, a.vehicles_install)
+        if a.write:
+            write_vehicles(pairs)
+        return
     data = build(a.mc1)
     if a.write:
         write_stand_ins(data)
