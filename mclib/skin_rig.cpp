@@ -462,6 +462,14 @@ std::optional<size_t> findClipIndex(const Rig& rig, std::string_view name) {
     return std::nullopt;
 }
 
+std::optional<float> clipDurationSec(const Rig& rig, std::string_view name) {
+    const auto i = findClipIndex(rig, name);
+    if (!i) return std::nullopt;
+    const ClipRec& c = rig.clips[*i];
+    const double tps = c.ticksPerSecond != 0.0 ? c.ticksPerSecond : 1000.0;
+    return static_cast<float>(c.duration / tps);
+}
+
 std::string chosenTexturePath(const MaterialRec& m) {
     if (m.hasBaseTex) return m.baseTexEmbedded.empty() ? m.baseTex : m.baseTexEmbedded;
     if (m.hasDiffTex) return m.diffTexEmbedded.empty() ? m.diffTex : m.diffTexEmbedded;
