@@ -289,3 +289,28 @@ TEST_CASE("save fields: a pending order keeps its slot-zero run mode with no way
         CHECK(restored.tacOrder[0].moveParams.wayPath.mode[0] == TRAVEL_MODE_FAST);
     }
 }
+
+TEST_CASE("save fields: killed/attacker counts outside their arrays fail canonicalize") {
+    const int killedCap = static_cast<int>(std::size(MechWarriorData{}.killed));
+    const int attackCap = static_cast<int>(std::size(MechWarriorData{}.attackers));
+    for (const int n : {0, 1, killedCap}) {
+        MechWarriorData v{};
+        v.numKilled = n;
+        CHECK(mc2::save::canonicalizeWarrior(v));
+    }
+    for (const int n : {killedCap + 1, -1, INT32_MAX}) {
+        MechWarriorData v{};
+        v.numKilled = n;
+        CHECK_FALSE(mc2::save::canonicalizeWarrior(v));
+    }
+    for (const int n : {0, 1, attackCap}) {
+        MechWarriorData v{};
+        v.numAttackers = n;
+        CHECK(mc2::save::canonicalizeWarrior(v));
+    }
+    for (const int n : {attackCap + 1, -1, INT32_MAX}) {
+        MechWarriorData v{};
+        v.numAttackers = n;
+        CHECK_FALSE(mc2::save::canonicalizeWarrior(v));
+    }
+}

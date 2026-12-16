@@ -1331,3 +1331,5 @@ if(MC2_UNIT_ONLY_SOURCES)
 endif()
 
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
+
+target_sources(mc2_tests PRIVATE test_brain_value_count.cpp)
