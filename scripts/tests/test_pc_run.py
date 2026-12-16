@@ -434,3 +434,20 @@ def test_contracts_row_carries_the_scoped_base_and_the_full_board_has_no_base(mo
     monkeypatch.delenv("MC2_CONTRACTS_FULL")
     monkeypatch.setattr(pc_run, "contracts_scope", lambda repo: (None, "full"))
     assert "env" not in pc_run.plan("contracts", ctx).cmds[0]
+
+
+def test_main_run_proof_accepts_only_a_clean_detached_run_of_that_sha(tmp_path):
+    import json
+    def run(**meta):
+        d = tmp_path / str(len(list(tmp_path.iterdir())))
+        d.mkdir()
+        if meta:
+            (d / "run.json").write_text(json.dumps(meta))
+        return d
+    sha = "adc65b303f" + "0" * 30
+    assert pc_run.main_run_proof(run(repo="G:/wt", branch="HEAD", sha=sha, dirty=False), "adc65b30")[0]
+    ok, why = pc_run.main_run_proof(run(repo="A:/Games/mc2-slot05", branch="claude/skin-rig-lane", sha=sha, dirty=False), "adc65b30")
+    assert not ok and "lane tree" in why                                   # the 12-16 mistake: a lane slot run cited as main
+    assert not pc_run.main_run_proof(run(repo="x", branch="HEAD", sha=sha, dirty=True), "adc65b30")[0]
+    assert not pc_run.main_run_proof(run(repo="x", branch="HEAD", sha="bbbbbbbb" + "0" * 32, dirty=False), "adc65b30")[0]
+    assert not pc_run.main_run_proof(run(), "adc65b30")[0]                 # old run without provenance

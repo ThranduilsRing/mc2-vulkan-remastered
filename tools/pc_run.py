@@ -215,6 +215,32 @@ SHARED_HEADER_REFS = 6     # a header named by this many other files is shared: 
 MAX_SCOPED_FILES = 300     # a diff this wide is a refactor: run the whole board
 
 
+def main_run_proof(run_dir, sha: str, ref_sha: str | None = None) -> tuple:
+    """-> (ok, why). May this pc_run result be cited as "red/green AT MAIN <sha>"? Only when the run's own provenance (run.json, written by pc_run) says the
+    repo was a CLEAN, DETACHED checkout (no lane branch) of exactly that sha. A lane slot run (branch checked out, unmerged code) or a run with no
+    provenance proves nothing about main: re-run the row on a detached checkout of main instead (12-16: a merge parked a green stack 50 min on a
+    skin-rig lane's red cited as base-red at adc65b30)."""
+    try:
+        meta = json.loads((Path(run_dir) / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, "no run.json provenance: not proof about main"
+    full = (ref_sha or sha)
+    if meta.get("branch") not in ("HEAD", ""):
+        return False, f"run was on branch {meta.get('branch')} (a lane tree), not a detached main checkout"
+    if meta.get("dirty"):
+        return False, "run tree had uncommitted changes"
+    if not str(meta.get("sha", "")).startswith(sha) and not full.startswith(str(meta.get("sha", "x"))):
+        return False, f"run sha {str(meta.get('sha'))[:12]} is not {sha[:12]}"
+    return True, "clean detached checkout of that sha"
+
+
+def main_run_proof_main(argv=None) -> int:
+    a = argv if argv is not None else sys.argv[1:]
+    ok, why = main_run_proof(a[0], a[1])
+    print(("OK: " if ok else "NOT PROOF: ") + why)
+    return 0 if ok else 1
+
+
 def shared_header(repo: Path, rel: str, grep=None) -> bool:
     """True when `rel` (a header) is included/mentioned by SHARED_HEADER_REFS or more other tracked files."""
     name = rel.rsplit("/", 1)[-1]
@@ -723,6 +749,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         return 0
     out.mkdir(parents=True, exist_ok=True)
     dirty = git(repo, "status", "--porcelain", "--untracked-files=no")
+    (out / "run.json").write_text(json.dumps({"repo": str(repo), "branch": branch, "sha": sha, "dirty": bool(dirty)}), encoding="utf-8")   # provenance for main_run_proof
     if dirty:
         print("[pc_run] note: uncommitted changes are built and tested as-is; the exe fingerprint is tagged -dirty (untracked files enter the receipt key too)", flush=True)
     t0 = time.monotonic()
@@ -893,6 +920,8 @@ def check_merge_binding(raw_args, repo, expect_head, merge: bool) -> str | None:
 
 
 def main(argv=None) -> int:
+    if argv is None and len(sys.argv) > 1 and sys.argv[1] == "--main-run-proof":   # --main-run-proof <run dir> <main sha>: may this run be cited as base-red/green at main?
+        return main_run_proof_main(sys.argv[2:])
     try:   # lane builds run BELOW_NORMAL off the game cores from birth; children inherit (scripts/smoke_lib/lane_pin.py)
         from smoke_lib import lane_pin
         lane_pin.pin_self(__file__)
