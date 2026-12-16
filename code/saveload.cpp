@@ -4,6 +4,7 @@
 #include "save_staged.h"
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
+#include "save_intermediate.h"
 #include "../GameOS/gameos/crash_content.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "save_exactness.h"
@@ -198,8 +199,9 @@ void Mission::save (mc2::czstring saveFileName)
 	tmpName.init(savePath,tmpString,".fti");
 
 	FitIniFile tempFile;
-	result = tempFile.create(tmpName);
-
+	const auto ftiBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
+		[&] { return NO_ERR == tempFile.create(tmpName); },
+		[&] {
 	if (eye)
 		eye->save( &tempFile );
 
@@ -213,59 +215,16 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeBlock( "MissionSettings" );
 	tempFile.writeIdString( "MissionName"						, missionFileName);
 	tempFile.writeIdFloat( "TimeLimit"							, m_timeLimit );
-	tempFile.writeIdLong( "ResourcePoints"						, LogisticsData::instance->getResourcePoints() );
-	tempFile.writeIdUChar( "scenarioTuneNum"					, missionTuneNum );
-
-	tempFile.writeIdLong("OperationId"							, operationId);
-	tempFile.writeIdLong("MissionId"							, missionId);
-	tempFile.writeIdLong("ABLScriptHandle"						, missionBrain ? missionBrain->getRealId() : -1);
-	tempFile.writeIdBoolean("Active"							, active);
-	writeIdFloatExact(&tempFile, "ActualTime", actualTime);
-	writeIdFloatExact(&tempFile, "RunningTime", runningTime);
-	writeIdFloatExact(&tempFile, "ScenarioTime", scenarioTime);
-	tempFile.writeIdFloat("DropZoneX"							, dropZone.x);
-	tempFile.writeIdFloat("DropZoneY"							, dropZone.y);
-	tempFile.writeIdFloat("DropZoneZ"							, dropZone.z);
-
-	tempFile.writeBlock("Parts");
-	tempFile.writeIdULong("NumParts",numParts);
-	tempFile.writeIdULong("PartsFormat",mc2::save::kPartsFormatCurrent);
-
-	// parts[] is 1-based (parts[0] is the NULL id) and Mission::loadParts reads Part1..PartN into parts[1..N], so write parts[1..N]
-	// as Part1..PartN; the old 0..N-1 loop saved the blank slot as Part1 and dropped the last part, shifting every WID on a reload.
-	for (long i=1;i<=numParts;i++)
-		parts[i].Save(&tempFile,i-1);
-
-	loadProgress = 35.0f;
-
-	missionInterface->Save( &tempFile );
-
-	loadProgress = 40.0f;
-
-	if (weather)
-		weather->save( &tempFile );
-
-	loadProgress = 43.0f;
-
-	tempFile.writeBlock("TheSky");
-	tempFile.writeIdLong("SkyNumber"							, theSkyNumber);
-	
-	Team::home->objectives.Save( &tempFile );
-
 	loadProgress = 50.0f;
 
 	tempFile.writeBlock( "Script" );
 	tempFile.writeIdString( "ScenarioScript"					, missionScriptName );
+		},
+		[&] { tempFile.close(); return !tempFile.writeFailed(); } );
+	if ( !ftiBytes )
+		return 1;
 
-	tempFile.close();
-
-	File dmyFile;
-	result = dmyFile.open(tmpName);
-	DWORD fileSz = dmyFile.fileSize();
-	MemoryPtr tmpRAM = static_cast<MemoryPtr>(malloc(fileSz));
-	dmyFile.read(tmpRAM,fileSz);
-
-	saveFile.writePacket(currentPacket,tmpRAM,fileSz,STORAGE_TYPE_ZLIB);
+	saveFile.writePacket(currentPacket,const_cast<MemoryPtr>(ftiBytes->data()),static_cast<unsigned int>(ftiBytes->size()),STORAGE_TYPE_ZLIB);
 	currentPacket++;
 	mc2::save::CombatClockValue savedClock{combatClock.ticks, combatClock.frac};
 	mc2::save::Archive clockArchive;
@@ -273,10 +232,6 @@ void Mission::save (mc2::czstring saveFileName)
 	if (!clockArchive.good()) Fatal(0, "Invalid combat clock save");
 	saveFile.writePacket(currentPacket++, const_cast<MemoryPtr>(clockArchive.bytes().data()),
 		static_cast<unsigned int>(clockArchive.bytes().size()), STORAGE_TYPE_RAW);
-
-	dmyFile.close();
-	removeSaveScratchFile(tmpName);
-	free(tmpRAM);
 
 	currentPacket += MOVE_saveData(&saveFile, currentPacket, {.cells = true, .areas = true, .doors = true, .links = true});
 
@@ -287,23 +242,15 @@ void Mission::save (mc2::czstring saveFileName)
 	tmpName.init(savePath,tmpString,".abl");
 
 	ABLFile ablFile;
-	ablFile.create(tmpName);
+	const auto ablBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
+		[&] { return ABL_NO_ERR == ablFile.create(tmpName); },
+		[&] { ABLi_saveEnvironment( &ablFile, true ); },
+		[&] { return 0 == ablFile.close(); } );
+	if ( !ablBytes )
+		return 1;
 
-	ABLi_saveEnvironment( &ablFile, true );
-
-	ablFile.close();
-
-	result = dmyFile.open(tmpName);
-	fileSz = dmyFile.fileSize();
-	tmpRAM = static_cast<MemoryPtr>(malloc(fileSz));
-	dmyFile.read(tmpRAM,fileSz);
-
-	saveFile.writePacket(currentPacket,tmpRAM,fileSz,STORAGE_TYPE_ZLIB);
+	saveFile.writePacket(currentPacket,const_cast<MemoryPtr>(ablBytes->data()),static_cast<unsigned int>(ablBytes->size()),STORAGE_TYPE_ZLIB);
 	currentPacket++;
-
-	dmyFile.close();
-	removeSaveScratchFile(tmpName);
-	free(tmpRAM);
 
 	loadProgress = 80.0f;
 
@@ -320,26 +267,17 @@ void Mission::save (mc2::czstring saveFileName)
 	currentPacket = Commander::Save( &saveFile, currentPacket );
 
 	FitIniFile tmpSaveFile;
-	tmpSaveFile.create(tmpName);
-
-	LogisticsData::instance->save(tmpSaveFile);
-
-	tmpSaveFile.close();
+	const auto logBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
+		[&] { return NO_ERR == tmpSaveFile.create(tmpName); },
+		[&] { LogisticsData::instance->save(tmpSaveFile); },
+		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed(); } );
+	if ( !logBytes )
+		return 1;
 
 	loadProgress = 99.0f;
 
-	result = dmyFile.open(tmpName);
-	fileSz = dmyFile.fileSize();
-	tmpRAM = static_cast<MemoryPtr>(malloc(fileSz));
-	dmyFile.read(tmpRAM,fileSz);
-
-	saveFile.writePacket(currentPacket,tmpRAM,fileSz,STORAGE_TYPE_ZLIB);
+	saveFile.writePacket(currentPacket,const_cast<MemoryPtr>(logBytes->data()),static_cast<unsigned int>(logBytes->size()),STORAGE_TYPE_ZLIB);
 	currentPacket++;
-
-	dmyFile.close();
-
-	removeSaveScratchFile(tmpName);
-	free(tmpRAM);
 
 	long currentMissionNum = LogisticsData::instance->getCurrentMissionNum();
 	saveFile.writePacket(currentPacket,reinterpret_cast<MemoryPtr>(&currentMissionNum),4,STORAGE_TYPE_RAW);
