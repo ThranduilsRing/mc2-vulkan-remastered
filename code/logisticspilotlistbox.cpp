@@ -11,7 +11,7 @@ LogisticsPilotListBox.cpp			: Implementation of the LogisticsPilotListBox compon
 #include "../mclib/texture_assets.h"
 #include"logisticspilot.h"
 #include "icon_registry.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"pilotreadyscreen.h"
 #include"mc2str.h"
 #include "memfunc.h"

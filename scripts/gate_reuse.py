@@ -163,7 +163,7 @@ def mods_key(command, overrides, root, head, cache=None, mods=None):
         code = [p for d in ("scripts", "tools") for p in (root / d).rglob("*.py")]
     parts["code"] = _digest(sorted((p.relative_to(root).as_posix(), cache.sha("code", p.relative_to(root).as_posix(), p))
                                    for p in code))
-    data = [mods.WARNING_BUDGET, root / "system.cfg", mods.KNOWN_FAILURES]
+    data = [mods.WARNING_BUDGET, root / "res/system.cfg", mods.KNOWN_FAILURES]
     parts["data"] = _digest([(p.name, cache.sha("data", p.name, p) if p.is_file() else None) for p in data])
     norm = [a.replace(str(base), "{INSTALL}").replace(base.as_posix(), "{INSTALL}") for a in command]
     skip_values = {command[command.index(f) + 1] for f in ("--stage-root", "--exe") if f in command}

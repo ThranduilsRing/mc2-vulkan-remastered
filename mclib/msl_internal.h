@@ -58,7 +58,7 @@ extern std::atomic<uint32_t> g_mc2FrameCounter;
 #include<toolos.hpp>
 
 
-#include "../ARM/Microsoft.Xna.Arm.h"
+#include "../3rdparty/ARM/Microsoft.Xna.Arm.h"
 #include "Gates/gate.h"
 #include "../RenderCore/axis_convert.h"
 using namespace Microsoft::Xna::Arm;

@@ -290,9 +290,10 @@ def eol_equivalence(rel, sha_a, sha_b, *roots):
     return None
 
 
-# mc2res_64.dll is built only from these repo inputs (res/CMakeLists.txt: res/libmain*.cpp + test_scripts/res_conv strings,
+# mc2res_64.dll is built only from these repo inputs (res/CMakeLists.txt: res/libmain*.cpp + res/res_conv strings,
 # plus the top-level CMakeLists.txt / cmake/ that set its compile options). It is a non-reproducible rebuild output (the MSVC
 # linker stamps a build time into the PE header; no /Brepro), so a sha delta with none of these changed is not a payload change.
+# test_scripts/res_conv/ is the string table's pre-move path: kept so an A/B against an older commit still sees its changes.
 RESOURCE_DLL = "mc2res_64.dll"
 RESOURCE_DLL_SOURCES = ("res/", "test_scripts/res_conv/", "cmake/", "CMakeLists.txt")
 # crashpad_handler: out-of-process crash reporter, never affects pixels (same class as mc2.pdb).

@@ -8,7 +8,7 @@
 #include"chatwindow.h"
 #include"mclib.h"
 #include"multplyr.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include "mc2fmt.h"
 
 ChatWindow* ChatWindow::s_instance = nullptr;

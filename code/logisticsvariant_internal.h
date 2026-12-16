@@ -8,7 +8,7 @@
 #include"logisticsvariant.h"
 #include"mclib.h"
 #include"logisticsdata.h"
-#include"../resource.h"
+#include"../res/resource.h"
 #include"cmponent.h" 
 #include"logisticserrors.h"
 #include"ui_profile.h"            // UI-PROFILE-1: UIProfile facet + UI_STRING_ID_UNSET
