@@ -9,8 +9,10 @@ The dispatcher starts this in place of the mc2-merge agent (dispatch.do_merge_la
   -> phase A: build + incremental deploy into the standing install  ||  lint
   -> phase B, concurrently:
        gpu:  merge_gate on the standing install (its deploy stage is REUSED: the install already matches HEAD)
-       sim:  incremental deploy into a second standing install (merge-standing-det, never a per-window clone), then on it, one after another:
-             smoke-lite (the GPU host lease serialises it against merge_gate's game stages), determinism mc2_10, determinism mc2_01, saveload mc2_10
+       sim:  ONE pc_run on the same standing install: smoke-lite there (the host lease serialises it against merge_gate's game stages) while
+             determinism mc2_10, determinism mc2_01, saveload mc2_10 run one after another on pc_run's ONE install clone (~2 min, deleted after;
+             the agent merge's own path). Per-row results come from pc_run's `row=` lines. (merge-1216-162930: a second standing install
+             needed a full ~7 min deploy_payload of its own and timed out at 10 min.)
        cpu:  unit (TreeLock serialises it against merge_gate's harnesses build)
      every row has its own timeout, so a hang fails that row at its cap (not the window at 45 min)
   -> a failing row is pinned on the tip(s) whose touched files its log names (or the only runtime tip for a runtime-only row); ambiguous -> drop-one
@@ -66,15 +68,14 @@ def _python() -> str:
 PY = _python()
 MIN_PY = (3, 14)   # deploy_payload -> pack_assets needs 3.14 (ZIP Zstandard); a 3.12 run fails its deploy as rc=3 (dry run merge-dry-1216a, 12-16)
 BUDGET_S = 20 * 60       # owner 12-16: a merge is 20 min of wall; past this no new re-gate or probe starts
-DET_INSTALL = "merge-standing-det"   # second standing install for the headless sim rows (pc_run's <install>-sim name is its per-run clone: not this)
 # Per-row caps (s): a hang fails THAT row here. Measured p90 (reviews/merge-and-lane-speed-1216-opus.md (e)): build 528 (cold), lint 205, unit 250,
 # det 241, saveload 217, smoke-lite 437, merge_gate 13 min; smoke-lite also waits for the GPU lease while merge_gate's game stages hold it.
-ROW_TIMEOUT = {"build": 15 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "det-deploy": 10 * 60,
+ROW_TIMEOUT = {"build": 15 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60,
                "determinism:mc2_10": 6 * 60, "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 22 * 60}
 # smoke-lite first: it is the one GPU row of the chain and takes the 2070 lease while merge_gate is still in its offline stages (contracts,
 # harnesses, ~3 min); the headless sim rows then run while merge_gate holds the GPU.
 SIM_CHAIN = ("smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")
-RUNTIME_ONLY = ("build", "unit", "det-deploy", *SIM_CHAIN)   # rows a tooling-only tip cannot break
+RUNTIME_ONLY = ("build", "unit", *SIM_CHAIN)   # rows a tooling-only tip cannot break
 FALLBACK_FILE = "merge-use-agent.json"
 TOOLING_PREFIXES = merge_queue.TOOLING_PREFIXES
 HB_EVERY_S = 60
@@ -165,10 +166,6 @@ class Cfg:
     launch: object = Job
     detach: object = start_detached
     now: object = time.monotonic
-
-    @property
-    def det_install(self) -> str:
-        return str(Path(self.install).with_name(DET_INSTALL if Path(self.install).name == merge_install.NAME else Path(self.install).name + "-det"))
 
 
 class Fallback(Exception):
@@ -460,9 +457,9 @@ class Merge:
                     f_lint.result()
                 return res, ""
             futs = [f_lint] if f_lint else []
-            sim = [(n, self.pc([n], self.c.det_install)) for n in SIM_CHAIN if want(n)]
+            sim = [n for n in SIM_CHAIN if want(n)]
             if sim:
-                futs.append(pool.submit(chain, [("det-deploy", self.pc(["build"], self.c.det_install, no_build=False))] + sim))
+                futs.append(pool.submit(lambda: res.update(self.run_rows(sim, self.pc(sim), ndir))))
             if want("unit"):
                 futs.append(pool.submit(chain, [("unit", self.pc(["unit"]))]))
             if want("gate"):
@@ -471,6 +468,27 @@ class Merge:
                 f.result()
         vp = gate_dir / "gate-verdict.json"
         return res, (str(vp) if vp.is_file() else "")
+
+    def run_rows(self, names: list, argv: list, ndir: str) -> dict:
+        """One pc_run for several rows -> {row: Row} from its `[pc_run] row=<n> rc=<rc> secs=<s> log=<path>` lines; a row with no line
+        did not run (the job's rc, 124 on its timeout, else 125)."""
+        t = self.c.now()
+        log = self.pdir / ndir / "sim.log"
+        self.hb(f"{ndir} rows {','.join(names)} running")
+        rc, to = self.c.launch(argv, self.c.repo, self.env(), log, ROW_TIMEOUT["sim"]).wait()
+        try:
+            text = log.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        got = {m[1]: (0, 0.0, m[2].strip()) for m in re.finditer(r"\[pc_run\] row=(\S+) reused PASS receipt .*? log=(.+)", text)}
+        got.update({m[1]: (int(m[2]), float(m[3]), m[4].strip()) for m in re.finditer(r"\[pc_run\] row=(\S+) rc=(-?\d+) secs=([\d.]+) log=(.+)", text)})
+        out = {}
+        for n in names:
+            rrc, secs, rlog = got.get(n, (124 if to else rc or 125, self.c.now() - t, str(log)))
+            out[n] = Row(n, rrc, secs, rlog if Path(rlog).is_file() else str(log), to and n not in got)
+            self.rows.append(out[n])
+        self.hb(f"{ndir} rows " + " ".join(f"{n}={'PASS' if r.ok else r.rc}" for n, r in out.items()) + f" {self.c.now() - t:.0f}s")
+        return out
 
     @staticmethod
     def failing(res: dict) -> dict:

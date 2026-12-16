@@ -69,8 +69,6 @@ class Rows:
         if any(str(a).endswith("merge_gate.py") for a in argv):
             return "gate"
         rows = argv[argv.index("--") + 1:]
-        if rows == ["build"]:
-            return "det-deploy" if Path(argv[argv.index("--install") + 1]).name.endswith("-det") else "build"
         return rows[0].split(":")[0] if rows[0].startswith("pytest:") else rows[0]
 
     def __call__(self, argv, cwd, env, log, timeout):
@@ -78,6 +76,20 @@ class Rows:
 
         class J:
             def wait(self):
+                many = argv[argv.index("--") + 1:] if "--" in argv else []
+                if Path(log).name == "sim.log":   # merge_run's one pc_run for the sim rows: answer with pc_run's `row=` lines
+                    head, lines, worst = git(cwd, "rev-parse", "HEAD"), [], 0
+                    for n in many:
+                        rows.calls.append((n, head, timeout))
+                        rc, text = rows.fail(n, Path(cwd))
+                        rl = Path(log).parent / "rows" / (n.replace(":", "_") + ".log")
+                        rl.parent.mkdir(parents=True, exist_ok=True)
+                        rl.write_text(text, encoding="utf-8")
+                        lines.append(f"[pc_run] row={n} rc={rc} secs=1 log={rl}")
+                        worst = worst or rc
+                    Path(log).write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    assert env.get("MC2_BOX_MERGE") == "1" and "--no-build" in argv
+                    return worst, False
                 n = rows.name(argv)
                 rows.calls.append((n, git(cwd, "rev-parse", "HEAD"), timeout))
                 rc, text = rows.fail(n, Path(cwd))
@@ -141,10 +153,10 @@ def test_green_stack_is_pushed_with_its_verdict_and_every_step_timed(world):
     head = git(world["origin"], "rev-parse", "main")
     assert pushed == [head] and git(world["origin"], "show", "main:code/a.cpp") == "a2" and git(world["origin"], "show", "main:tools/t.py") == "x=2"
     names = [c[0] for c in rows.calls]
-    assert set(names) == {"lint", "build", "det-deploy", *mr.SIM_CHAIN, "unit", "gate"} and len(names) == len(set(names))   # every row once
-    assert names.index("build") < min(names.index(n) for n in ("gate", "unit", "det-deploy"))      # build first, then phase B
-    sim = [n for n in names if n in ("det-deploy", *mr.SIM_CHAIN)]
-    assert sim == ["det-deploy", *mr.SIM_CHAIN]                                                       # one install, one row at a time
+    assert set(names) == {"lint", "build", *mr.SIM_CHAIN, "unit", "gate"} and len(names) == len(set(names))   # every row once
+    assert names.index("build") < min(names.index(n) for n in ("gate", "unit", *mr.SIM_CHAIN))      # build first, then phase B
+    sim = [n for n in names if n in mr.SIM_CHAIN]
+    assert sim == list(mr.SIM_CHAIN)                                                       # one pc_run, rows in order
     assert all(c[1] == head for c in rows.calls)                                                      # every row on the pushed tree
     assert {c[0]: c[2] for c in rows.calls}["gate"] == mr.ROW_TIMEOUT["gate"]                        # per-row caps
     push = next(x for x in tools if "main_red_alarm.py" in x and " push" in x)
@@ -372,3 +384,28 @@ def test_environment_failure_falls_back_without_rerun_or_handback(world):
     assert m.run() == 13 and pushed == []
     assert [c[0] for c in rows.calls].count("gate") == 1 and {queue(world)["01-a"][0], queue(world)["02-b"][0]} == {"READY"}
     assert "failed on the environment (command not found)" in w135(world)
+
+
+def test_sim_rows_run_as_one_pc_run_on_the_standing_install_and_a_missing_row_line_is_red(world, tmp_path):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    rows = Rows()
+    m, *_ = make(world, rows)
+    m.head = "0" * 40
+    log = tmp_path / "g9" / "sim.log"
+
+    class J:
+        def __init__(self, argv, cwd, env, lg, timeout):
+            assert argv[argv.index("--install") + 1] == m.c.install and "--no-build" in argv and argv[-3:] == ["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"]
+            Path(lg).parent.mkdir(parents=True, exist_ok=True)
+            Path(lg).write_text("[pc_run] row=determinism:mc2_10 rc=0 secs=33 log=nowhere.log\n[pc_run] row=smoke-lite reused PASS receipt (same tree abc) saved=99s log=x.log\n",
+                                encoding="utf-8")
+
+        def wait(self):
+            return 1, False
+    m.c.launch = J
+    m.pdir = tmp_path
+    names = ["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"]
+    out = m.run_rows(names, m.pc(names), "g9")
+    assert out["smoke-lite"].ok
+    assert out["determinism:mc2_10"].ok and out["determinism:mc2_10"].secs == 33 and out["determinism:mc2_10"].log == str(log)
+    assert out["saveload:mc2_10"].rc == 1 and not out["saveload:mc2_10"].ok
