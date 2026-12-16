@@ -5,6 +5,16 @@
 #include "dropweight_rules.h"
 #include "logistics_var_codec.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include "logistics_var_encode.h"
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace {
 std::map<long, long> weaponCounts(LogisticsVariant* variant) {
@@ -282,43 +292,15 @@ std::expected<void, int> LogisticsData::setMechToModify( LogisticsMech* pMech )
 	return {};
 }
 
-void encryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
+namespace {
+int currentProcessId()
 {
-    PAUSE((""));
-
-	//Now we encrypt this by zlib Compressing the file passed in.
-	// Then LZ Compressing the resulting zlib data.
-	// Since our LZ compression is pretty much non-standard, that should be enough.
-	MemoryPtr rawData = nullptr;
-	MemoryPtr zlibData = nullptr;
-	MemoryPtr LZData = nullptr;
-
-	File dataFile;
-	dataFile.open(inputFile);
-	DWORD fileSize = dataFile.fileSize();
-	rawData = static_cast<MemoryPtr>(malloc(fileSize));
-	zlibData = static_cast<MemoryPtr>(malloc(fileSize*2));
-	LZData = static_cast<MemoryPtr>(malloc(fileSize*2));
-
-	dataFile.read(rawData,fileSize);
-
-	unsigned long int zlibSize = fileSize * 2;
-	compress2(zlibData,&zlibSize,rawData,fileSize,0);
-	size_t lzSize = LZCompress (LZData, zlibData, zlibSize);
-
-	dataFile.close();
-
-	File binFile;
-	binFile.create(outputFile);
-	binFile.writeInt(lzSize);
-	binFile.writeInt(zlibSize);
-	binFile.writeInt(fileSize);
-	binFile.write(LZData,lzSize);
-	binFile.close();
-
-	free(rawData);
-	free(zlibData);
-	free(LZData);
+#ifdef _WIN32
+	return _getpid();
+#else
+	return static_cast<int>(getpid());
+#endif
+}
 }
 
 bool decryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
@@ -439,13 +421,43 @@ std::expected<void, const char*> LogisticsData::acceptMechModifications( mc2::cz
 				FullPathFileName mechFile;
 				mechFile.init("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR ,variant->getName().c_str(),".var");
 
-				FitIniFile file;
-				file.create(mechFile);
-				variant->save( file, 0 );
-				file.close();
-
-                const char* filename = static_cast<const char*>(mechFile);
-				encryptFile(filename, filename);
+				// Plaintext FIT goes to a per-process scratch (never ending in .var: startMultiPlayer enumerates .var), is read back whole,
+				// then replaces the old .var through the staged writer. Any failure keeps the previous .var.
+				const std::filesystem::path finalPath = static_cast<const char*>(mechFile);
+				const std::filesystem::path scratchPath = finalPath.string() + ".plain." + std::to_string(currentProcessId()) + ".tmp";
+				const char* failedStep = nullptr;
+				{
+					FitIniFile file;
+					const std::string scratchName = scratchPath.string();
+					if (file.create(scratchName.c_str()) != NO_ERROR)
+						failedStep = "scratch_create";
+					else
+					{
+						variant->save( file, 0 );
+						file.close();
+						if (file.writeFailed())
+							failedStep = "scratch_write";
+					}
+				}
+				if (!failedStep)
+				{
+					std::error_code ec;
+					const auto expectedBytes = std::filesystem::file_size(scratchPath, ec);
+					std::ifstream in(scratchPath, std::ios::binary);
+					std::vector<unsigned char> bytes(ec ? 0 : static_cast<size_t>(expectedBytes));
+					if (ec || bytes.empty() || !in
+					    || !in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))
+					    || static_cast<size_t>(in.gcount()) != bytes.size())
+						failedStep = "scratch_readback";
+					else
+						failedStep = mc2::logistics_save::writeVarFileStaged(finalPath, bytes);
+				}
+				{
+					std::error_code ignored;
+					std::filesystem::remove(scratchPath, ignored);
+				}
+				if (failedStep)
+					MC2_LOG(Io, Error, "[VAR_SAVE] variant {} not saved at step {}; previous .var kept", variant->getName(), failedStep);
 			}
 		}
 	}
