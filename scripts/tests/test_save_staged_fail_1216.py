@@ -20,7 +20,7 @@ def body(rel, signature):
 STAGED_CLOSE = r"const bool closeOk = close\(\);.*rc == 0 && closeOk && replace\("
 LOGISTICS_SAVE = r"long\tLogisticsData::save\( FitIniFile& file \).*file\.writeFailed\(\) \) return BAD_WRITE_ERR;"
 CALLER_CLOSE = r"\[&\]\(\) \{ file\.close\(\); return !file\.writeFailed\(\); \}"
-MISSION_SAVE = r"mc2::saveStaged\( saveFileName,.*saveFile\.createWithCase\(.*saveFile\.close\(\); return !saveFile\.writeFailed\(\)"
+MISSION_SAVE = r"mc2::saveStaged\( saveFileName,.*saveFile\.create\( scratch\.c_str\(\) \).*saveFile\.close\(\); return !saveFile\.writeFailed\(\)"
 
 ROWS = [
     ("code/save_staged.h", STAGED_CLOSE, "const long rc = write();\n    close();\n    if (rc == 0 && replace(scratch"),
@@ -47,6 +47,12 @@ def test_logistics_save_reads_the_latch():
 
 def test_mission_save_never_creates_the_final_path():
     assert "saveFile.create(const_cast<char *>(saveFileName))" not in body("code/saveload.cpp", "void Mission::save (mc2::czstring saveFileName)")
+
+
+def test_mission_save_opens_binary_readwrite():
+    """File::createWithCase is _creat (text mode, write-only): it rewrote 0x0A as 0x0D0A and broke the seek-table read, so the quicksave was
+    unreadable (saveload:mc2_10, 12-16). Packet files open through File::create (OpenLooseOverwrite: binary, read-write)."""
+    assert "createWithCase" not in body("code/saveload.cpp", "void Mission::save (mc2::czstring saveFileName)")
 
 
 def test_mission_save_restores_on_every_exit():
