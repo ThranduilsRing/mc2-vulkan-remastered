@@ -369,6 +369,13 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	long pilotCount = 0, inventoryCount = 0;
 	file.readIdLong( "PilotCount", pilotCount );
 	file.readIdLong( "InventoryCount", inventoryCount );
+	for ( auto [key, count] : { std::pair<const char*, long*>{ "PilotCount", &pilotCount }, std::pair<const char*, long*>{ "InventoryCount", &inventoryCount } } )
+	{
+		const auto clamped = mc2::logistics_save::clampSavedCount( *count );
+		if ( clamped.outOfRange )
+			MC2_LOG(Core, Error, "logistics: save {} = {} is outside 0..{}; loading {}", key, *count, mc2::logistics_save::kMaxSavedCount, clamped.value);
+		*count = clamped.value;
+	}
 	file.readIdBoolean( "FirstTimeResults", MissionResults::FirstTimeResults);
 	pendingSalaries = pendingMaintenance = 0;
 	file.readIdLong( "PendingSalaries", pendingSalaries );
