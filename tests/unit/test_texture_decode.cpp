@@ -1087,3 +1087,136 @@ TEST_CASE("Image loaders fail cleanly on truncated, zero-size and short-read TGA
     std::rewind(f);
     CHECK_FALSE(img.loadBMP(f));  // closes f
 }
+
+namespace {
+
+// 4x3 8-bit grayscale TGA holding the same file-order rows (10 10 20 30 / 40 40 40 50 / 60 60 60 60): type 11 is RLE (a run,
+// a raw pair, a run over the first row end, a raw byte, a run filling the last row), type 3 is the raw bytes.
+// attrib 0x20 = top-origin.
+std::vector<uint8_t> grayTga(int type, bool top) {
+    std::vector<uint8_t> f = tga(4, 3, 8, {});
+    f[2] = static_cast<uint8_t>(type);
+    f[17] = top ? 0x20 : 0;
+    if (type == 11)
+        f.insert(f.end(), {0x81, 10, 0x01, 20, 30, 0x82, 40, 0x00, 50, 0x83, 60});
+    else
+        f.insert(f.end(), {10, 10, 20, 30, 40, 40, 40, 50, 60, 60, 60, 60});
+    return f;
+}
+
+// A named temp file for the path loader (Image::loadTGA(czstring) opens it through OpenData). TempTga removes it on scope exit.
+std::filesystem::path grayTgaPath() {
+    return std::filesystem::temp_directory_path() / "mc2-texture-decode-gray-rle.tga";
+}
+
+bool loadFromPath(const std::vector<uint8_t>& bytes, Image& img) {
+    std::ofstream out(grayTgaPath(), std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return img.loadTGA(grayTgaPath().string().c_str());
+}
+
+struct TempTga {
+    ~TempTga() { std::filesystem::remove(grayTgaPath()); }
+};
+
+bool loadFromFileHandle(const std::vector<uint8_t>& bytes, Image& img) {
+    FILE* f = std::tmpfile();
+    if (!f) return false;
+    std::fwrite(bytes.data(), 1, bytes.size(), f);
+    std::rewind(f);
+    return img.loadTGA(f);  // closes f
+}
+
+void expectGray(const Image& img, const std::vector<uint8_t>& expected) {
+    CHECK(img.getFormat() == FORMAT_I8);
+    REQUIRE(img.getWidth() == 4);
+    REQUIRE(img.getHeight() == 3);
+    REQUIRE(img.getPixels() != nullptr);
+    CHECK(std::vector<uint8_t>(img.getPixels(), img.getPixels() + 12) == expected);
+}
+
+}  // namespace
+
+TEST_CASE("Image: 8-bit grayscale TGA (type 11 RLE, type 3 raw) decodes to FORMAT_I8 top-down through both loaders") {
+    const std::vector<uint8_t> topDown{10, 10, 20, 30, 40, 40, 40, 50, 60, 60, 60, 60};
+    const std::vector<uint8_t> bottomUp{60, 60, 60, 60, 40, 40, 40, 50, 10, 10, 20, 30};
+    TempTga cleanup;
+    for (const int type : {11, 3}) {
+        for (const bool top : {false, true}) {
+            CAPTURE(type);
+            CAPTURE(top);
+            const auto bytes = grayTga(type, top);
+            const std::vector<uint8_t>& expected = top ? topDown : bottomUp;
+            const auto through = [&](const char* loader, auto load) {
+                Image img;
+                const bool ok = load(bytes, img);
+                CHECK_MESSAGE(ok, loader);
+                if (ok) expectGray(img, expected);
+            };
+            through("memory loader", loadImage);
+            through("FILE* loader", loadFromFileHandle);
+            through("path loader", loadFromPath);
+        }
+    }
+}
+
+TEST_CASE("Image: grayscale TGA at 16/24/32 bpp and a truncated type 11 stream are refused, leaving no pixels") {
+    TempTga cleanup;
+    for (const int type : {3, 11}) {
+        for (const int bpp : {16, 24, 32}) {
+            CAPTURE(type);
+            CAPTURE(bpp);
+            const std::vector<uint8_t> pixel(bpp / 8, 0x55);
+            const std::vector<uint8_t> payload(6 * bpp / 8, 0x55);
+            auto bytes = type == 11 ? rleTga(bpp, false, {pixel, pixel, pixel, pixel}) : tga(3, 2, bpp, payload);
+            bytes[2] = static_cast<uint8_t>(type);
+            const auto refuse = [&](auto load) {
+                Image img;
+                CHECK_FALSE(load(bytes, img));
+                CHECK(img.getPixels() == nullptr);
+            };
+            refuse(loadImage);
+            refuse(loadFromFileHandle);
+            refuse(loadFromPath);
+        }
+    }
+    // Every cut of the type 11 stream short of its last byte is refused. A cut inside the stream is stopped by the RLE
+    // decoder's own bounds checks and drops the pixels the image held.
+    const auto whole = grayTga(11, true);
+    const auto prefix = [&](size_t n) { return std::vector<uint8_t>(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(n)); };
+    for (auto load : {loadImage, loadFromFileHandle, loadFromPath}) {
+        Image img;
+        CHECK_FALSE(load(prefix(18), img));
+        CHECK(img.getPixels() == nullptr);
+    }
+    for (size_t n = 19; n < whole.size(); ++n) {
+        CAPTURE(n);
+        const auto cut = prefix(n);
+        const auto refuseCut = [&](const char* loader, auto load) {
+            Image img;
+            const bool held = load(whole, img);
+            CHECK_MESSAGE(held, loader);
+            const bool cutOk = held ? load(cut, img) : true;
+            CHECK_FALSE_MESSAGE(cutOk, loader);
+            CHECK_MESSAGE(img.getPixels() == nullptr, loader);
+            CHECK_MESSAGE(img.getFormat() == FORMAT_NONE, loader);
+        };
+        refuseCut("memory loader", loadImage);
+        refuseCut("FILE* loader", loadFromFileHandle);
+        refuseCut("path loader", loadFromPath);
+    }
+}
+
+// Trigger paths: GameOS/gameos/texture_decode.cpp (tgaFits, finishDecode). The Image loaders take grayscale now; the texture
+// service does not yet (tgaFits admits RLE only as type 10 at 24 / 32 bpp, finishDecode refuses FORMAT_I8): that is a follow-up.
+TEST_CASE("texture decode: mc2tex::decodeMemory still refuses grayscale TGA (types 11 and 3) until the service takes I8") {
+    for (const int type : {11, 3}) {
+        for (const bool top : {false, true}) {
+            CAPTURE(type);
+            CAPTURE(top);
+            const auto bytes = grayTga(type, top);
+            CHECK_FALSE(mc2tex::decodeMemory(bytes.data(), bytes.size(), "gray.tga", gos_Texture_Detect, 0));
+            CHECK_FALSE(mc2tex::decodeMemory(bytes.data(), bytes.size(), "gray.tga", gos_Texture_Solid, 0));
+        }
+    }
+}

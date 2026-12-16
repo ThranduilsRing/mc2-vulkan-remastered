@@ -178,6 +178,19 @@ static bool tgaPixelBytes(const TGAHeader& header, size_t& bytes)
 	return bytes <= (size_t{1} << 30);
 }
 
+// The image types each loader path takes. Grayscale is the standard type 3 (raw) / 11 (RLE) at 8 bpp only:
+// 16-bit grayscale has no output format here. Type 10 keeps every depth it took before, including its
+// nonstandard 8-bit variant.
+static bool isRawTgaType(const TGAHeader& header) {
+	return header.imageType == static_cast<unsigned char>(TGADataType::kUncompressedRGB)
+		|| (header.imageType == static_cast<unsigned char>(TGADataType::kUncompressedBlackAndWhite) && header.bpp == 8);
+}
+
+static bool isRleTgaType(const TGAHeader& header) {
+	return header.imageType == static_cast<unsigned char>(TGADataType::kRLERGB)
+		|| (header.imageType == static_cast<unsigned char>(TGADataType::kCompressedBlackAndWhite) && header.bpp == 8);
+}
+
 bool Image::loadTGA(mc2::czstring fileName){
 	clear();
 
@@ -203,14 +216,14 @@ bool Image::loadTGA(FILE* file)
 	std::unique_ptr<unsigned char[]> readPixelsOwner;
 	unsigned char *readPixels = nullptr;
 
-	if (header.imageType == static_cast<unsigned char>(TGADataType::kUncompressedRGB)) {
+	if (isRawTgaType(header)) {
 
 		readPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(claimedBytes);
 		readPixels = readPixelsOwner.get();
 		if (fread(readPixels, claimedBytes, 1, file) == 1)
 			rv = loadTGA(&header, readPixels);
 	}
-	else if(header.imageType == static_cast<unsigned char>(TGADataType::kRLERGB)) {
+	else if (isRleTgaType(header)) {
 
 		size_t fpos = ftell(file);
 		fseek(file, 0, SEEK_END);
@@ -254,7 +267,7 @@ bool Image::loadTGA(const unsigned char* mem, size_t len)
 	bool rv = false;
 
 
-	if (header.imageType == static_cast<unsigned char>(TGADataType::kUncompressedRGB)) {
+	if (isRawTgaType(header)) {
 		if (len < size) return false;
 		readPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(size);
 		readPixels = readPixelsOwner.get();
@@ -262,7 +275,7 @@ bool Image::loadTGA(const unsigned char* mem, size_t len)
 		rv = loadTGA(&header, readPixels);
 		readPixelsOwner.reset();
 	}
-	else if(header.imageType == static_cast<unsigned char>(TGADataType::kRLERGB)) {
+	else if (isRleTgaType(header)) {
 		rv = loadCompressedTGA(&header, mem, len);
 	}
 
