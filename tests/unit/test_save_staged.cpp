@@ -78,11 +78,11 @@ TEST_CASE("save staged/close failure keeps the previous file even when write ret
 TEST_CASE("file write latch/a refused write sets writeFailed; a good create+write clears it and stays clear") {
     const std::string name = (fs::temp_directory_path() / "mc2_latch_test.fit").string();
     {
-        FitIniFile ro;
-        const char image[] = "[General]";
-        REQUIRE(ro.open(image, static_cast<int>(sizeof(image) - 1)) == NO_ERR);
+        File ro;
+        unsigned char image[4] = {'a', 'b', 'c', 'd'};
+        REQUIRE(ro.open(reinterpret_cast<const char*>(image), static_cast<int>(sizeof(image))) == NO_ERR);
         CHECK_FALSE(ro.writeFailed());
-        CHECK(ro.writeIdLong("Key", 1) != 0);
+        CHECK(ro.write(image, 1) != 1);   // a read-only image refuses writes
         CHECK(ro.writeFailed());
         ro.close();
         CHECK(ro.writeFailed());   // sticky across close: a save reads it after close()
