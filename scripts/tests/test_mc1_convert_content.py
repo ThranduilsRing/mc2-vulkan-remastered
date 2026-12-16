@@ -1,0 +1,102 @@
+"""Stand-in content gate and pool install (queue lane 161)."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from tools.mc1_convert import content, install_pool  # noqa: E402
+from tools.mc1_convert.errors import ConvertError  # noqa: E402
+from tools.pak_append import PacketRecord, make_zlib_payload, read_packets, write_pak  # noqa: E402
+
+
+def mech_fit(name, app):
+    return (f'FITini\r\n[ObjectClass]\r\nl ObjectTypeNum = 2\r\n[ObjectType]\r\nst Name = "{name}"\r\n'
+            f'st AppearanceName = "{app}"\r\nFITend\r\n').encode()
+
+
+def make_install(root: Path, fits: list[bytes], csvs=(), tgls=()):
+    (root / "data" / "objects").mkdir(parents=True)
+    (root / "data" / "tgl").mkdir(parents=True)
+    write_pak([PacketRecord(i, 4, make_zlib_payload(f)) for i, f in enumerate(fits)], root / "data/objects/object2.pak")
+    for c in csvs:
+        (root / "data/objects" / f"{c}.csv").write_text("x", encoding="ascii")
+    for t in tgls:
+        (root / "data/tgl" / f"{t}.tgl").write_bytes(b"tgl")
+
+
+def mission(*profiles):
+    return SimpleNamespace(parts=[SimpleNamespace(profile=p) for p in profiles])
+
+
+STAND = {"profiles": {
+    "PM100100": {"object_number": 2, "profile": "PM207300", "csv": "commando", "variant": 2, "pool": "mco"},
+    "PM200400": {"object_number": 1, "profile": "PM207300", "csv": "uller", "variant": 0, "pool": "stock"},
+    "PV22701": {"object_number": 0, "profile": "pv20500", "csv": "Harasser"},
+}, "profile_fallback": {"*": {"object_number": 0, "profile": "pv20500", "csv": "Harasser"}}}
+
+
+class GateTest(unittest.TestCase):
+    def test_stock_only_install_names_every_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_install(Path(d), [b"FITini\r\n[ObjectType]\r\nst Name = \"Harasser\"\r\nFITend\r\n",
+                                   mech_fit("Uller", "uller")], csvs=["uller"], tgls=["uller"])
+            with self.assertRaises(ConvertError) as cm:
+                content.gate(mission("PM100100", "PM200400", "PV22701"), STAND, Path(d))
+            msg = str(cm.exception)
+            self.assertIn("commando.csv missing", msg)
+            self.assertIn("object2.pak has 2 entries", msg)
+            self.assertNotIn("PM200400", msg)   # the stock Uller is complete
+            self.assertNotIn("Harasser.csv", msg)   # vehicles need no csv
+
+    def test_none_install_skips(self):
+        self.assertIs(content.gate(mission("PM100100"), STAND, None), STAND)
+
+    def test_wrong_catalog_mech_id_is_caught(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_install(Path(d), [b"", mech_fit("Uller", "uller"), mech_fit("Atlas", "atlas")],
+                         csvs=["commando"], tgls=["atlas"])
+            problems = content.check_content(content.used_profiles(mission("PM100100"), STAND), Path(d))
+            self.assertTrue(any("'Atlas', not 'commando'" in p for p in problems), problems)
+
+
+class PoolInstallTest(unittest.TestCase):
+    def test_append_copy_map_then_gate_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            inst, pool = Path(d, "inst"), Path(d, "pool")
+            make_install(inst, [b"FITini\r\nFITend\r\n", mech_fit("Uller", "uller")], csvs=["uller"], tgls=["uller"])
+            make_install(pool, [b"FITini\r\nFITend\r\n", b"FITini\r\nFITend\r\n", mech_fit("Commando", "commando")],
+                         csvs=["commando"], tgls=["commando", "commandox"])
+            used = content.used_profiles(mission("PM100100", "PM200400"), STAND)
+            jobs = install_pool.plan(used, {"mco": [pool]}, {})
+            self.assertEqual([j["key"] for j in jobs], ["mco:2"])
+            new_map = install_pool.apply(jobs, inst, {})
+            self.assertEqual(new_map, {"mco:2": 2})
+            self.assertEqual(len(read_packets(inst / "data/objects/object2.pak")), 3)
+            self.assertTrue((inst / "data/tgl/commandox.tgl").is_file())
+            self.assertTrue((inst / "data/objects/object2.pak.pre-mc1").is_file())
+            self.assertEqual(json.loads((inst / content.POOL_MAP).read_text()), {"mco:2": 2})
+            gated = content.gate(mission("PM100100", "PM200400"), STAND, inst)
+            self.assertEqual(gated["profiles"]["PM100100"]["object_number"], 2)
+            # idempotent: a second plan finds nothing to do
+            self.assertEqual(install_pool.plan(used, {"mco": [pool]}, new_map), [])
+
+    def test_refuses_to_shadow_a_different_stock_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            inst, pool = Path(d, "inst"), Path(d, "pool")
+            make_install(inst, [b"FITini\r\nFITend\r\n"], csvs=["commando"], tgls=[])
+            (inst / "data/objects/commando.csv").write_text("stock", encoding="ascii")
+            make_install(pool, [b"", b"", mech_fit("Commando", "commando")], csvs=["commando"], tgls=["commando"])
+            jobs = install_pool.plan(content.used_profiles(mission("PM100100"), STAND), {"mco": [pool]}, {})
+            with self.assertRaises(SystemExit) as cm:
+                install_pool.apply(jobs, inst, {})
+            self.assertIn("commando.csv differs", str(cm.exception))
+            self.assertEqual(len(read_packets(inst / "data/objects/object2.pak")), 1)   # nothing written
+
+
+if __name__ == "__main__":
+    unittest.main()
