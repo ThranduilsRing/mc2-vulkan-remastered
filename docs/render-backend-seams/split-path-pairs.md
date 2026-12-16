@@ -54,7 +54,7 @@ No active pairs remain. The GL fog, water and shadow counterparts were retired i
 
 | File | Reason |
 |---|---|
-| `shaders/vulkan/fullscreen_tri.vert` | VK fullscreen-triangle VS shared by edge_fog, fog_oob and the other fullscreen passes; no GL twin |
+| `shaders/vulkan/fullscreen_tri.vert.slang` | VK fullscreen-triangle VS shared by edge_fog, fog_oob and the other fullscreen passes; no GL twin |
 | `shaders/vulkan/impact_decal.{vert,frag}` | Native Vulkan weapon impact box decals; no GL twin |
 
 Every NEW file under `shaders/vulkan/` must be added to one of the two tables

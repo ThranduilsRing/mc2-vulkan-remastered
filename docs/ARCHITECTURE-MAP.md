@@ -73,14 +73,14 @@ Islands share color/depth/GBuffer via `vulkan_shared_scene_color.cpp`, `vulkan_s
 
 | X | Look at |
 |---|---|
-| Terrain draw / LOD / tessellation | `GameOS/gameos/gos_terrain_lod_chunk.cpp`, `gos_terrain_indirect.cpp`, `shaders/vulkan/terrain_tier1.frag` (+ `.tesc/.tese/.vert`) |
+| Terrain draw / LOD / tessellation | `GameOS/gameos/gos_terrain_lod_chunk.cpp`, `gos_terrain_indirect.cpp`, `shaders/vulkan/terrain_tier1.frag.slang` (+ `.tesc/.tese/.vert`) |
 | Terrain data / textures / lighting | `mclib/terrain.cpp`, `mclib/quad.cpp`, `gos_terrain_lighting.cpp`, `terrain_material_lib.cpp` |
-| Water | `gos_terrain_water_stream.cpp`, `shaders/vulkan/water_geom.frag`, `shaders/vulkan/water_cull_pack.comp.slang` |
+| Water | `gos_terrain_water_stream.cpp`, `shaders/vulkan/water_geom.frag.slang`, `shaders/vulkan/water_cull_pack.comp.slang` |
 | Props / buildings | `gos_static_prop_batcher.cpp`, `gos_static_prop_registry.cpp`, `GameAdapters/StaticPropRenderAdapter.cpp`, `code/bldng.cpp` |
 | Trees / foliage | `gos_vegetation.cpp`, `GameAdapters/VegetationAdapter.cpp` |
 | Mechs | `gos_mech_batcher.cpp`, `GameAdapters/MechRenderAdapter.cpp`, `code/mech.cpp`; memory `INDEX-MECH.md` |
-| Shadows | `mclib/vk_scene_renderer_phases.cpp` (caster pass), `GameOS/gameos/vulkan_shadow_island_live.cpp` (the shadow maps), `shaders/vulkan/shadow_mech.vert`; memory `shadow_coordinate_spaces`, `csm_dynamic_shadow_architecture` |
-| Fog / sky | `shaders/vulkan/edge_fog.frag`, `shaders/vulkan/fog_oob.frag`, `shaders/vulkan/hdri_sky.frag`, `gos_hdri.cpp`, `SkyRenderAdapter.cpp` |
+| Shadows | `mclib/vk_scene_renderer_phases.cpp` (caster pass), `GameOS/gameos/vulkan_shadow_island_live.cpp` (the shadow maps), `shaders/vulkan/shadow_mech.vert.slang`; memory `shadow_coordinate_spaces`, `csm_dynamic_shadow_architecture` |
+| Fog / sky | `shaders/vulkan/edge_fog.frag.slang`, `shaders/vulkan/fog_oob.frag.slang`, `shaders/vulkan/hdri_sky.frag.slang`, `gos_hdri.cpp`, `SkyRenderAdapter.cpp` |
 | Post-process | `gos_postprocess.cpp`, `GameOS/gameos/vulkan_post_fog_native.cpp`, `GameOS/gameos/vulkan_post_screenfx_native.cpp` |
 | HUD / UI | `gos_RendererFlushHUDBatch` in `gameos_graphics.cpp`; `code/missiongui.cpp`, `gui/`, `GuiRuntime/` |
 | Camera | `code/gamecam.cpp`, `mclib/camera.cpp`, `mclib/camera_frustum_math.h` |
