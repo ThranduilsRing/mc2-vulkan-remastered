@@ -866,3 +866,67 @@ TEST_CASE("MODDING-12.5/stock props guard: dependency files only in mod.mc2pak, 
         stockOnly();
     }
 }
+
+// MODDING-12.5 S2b: a chassis CSV that lives ONLY in paks/stock.mc2pak (no loose file, no FST entry) is still stock for the
+// compat-chassis admission probe, so a compat kit's same-stem CSV (or its alias spelling) is never mounted over it, while a
+// compat-only chassis with no stock anywhere still mounts.
+TEST_CASE("MODDING-12.5/compat chassis probe: stock chassis CSV only in a .mc2pak, cold init, cached hit and active remount") {
+    MountedProfiles files;
+    std::filesystem::create_directories("paks");
+    {
+        const auto bytes = storedPak({{"data/objects/zeus.csv", "stock-zeus"}, {"data/objects/jevelin.csv", "stock-jevelin"}}, "stock_chassis.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/compat-core/mod.json", R"({"id":"compat-core","type":"assets"})");
+    files.put("mods/compat-core/data/objects/zeus.csv", "compat-csv");
+    files.put("mods/compat-core/data/tgl/zeusleftarm.tgl", "compat-arm");
+    files.put("mods/compat-core/data/objects/javelin.csv", "compat-csv");
+    files.put("mods/compat-core/data/tgl/javelinleftarm.tgl", "compat-arm");
+    files.put("mods/compat-core/data/objects/newmech.csv", "compat-csv");
+    files.put("mods/compat-core/data/tgl/newmechleftarm.tgl", "compat-arm");
+    // Preconditions: stock exists through no loose file and no FST; the compat layer owns a model for every stem.
+    long handle = -1;
+    for (const char* key : {"data/objects/zeus.csv", "data/objects/jevelin.csv", "data/objects/javelin.csv", "data/objects/newmech.csv"}) {
+        CHECK_FALSE(std::filesystem::exists(key));
+        CHECK(FastFileFind(key, handle) == nullptr);
+    }
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("compat-core");
+    const auto packedStockWins = [&] {
+        const auto chain = mc2::vfs::candidates("data/objects/zeus.csv");
+        REQUIRE(chain.size() == 1);
+        CHECK(chain[0].provider == mc2::vfs::Provider::Pak);
+        CHECK(LookupModOwner("data/objects/zeus.csv") == nullptr);
+        CHECK(readThroughFile("data/objects/zeus.csv") == "stock-zeus");
+        CHECK(LookupModOwner("data/objects/javelin.csv") == nullptr);   // alias spelling of the packed stock jevelin.csv
+        CHECK(readThroughFile("data/objects/jevelin.csv") == "stock-jevelin");
+        const char* fresh = LookupModOwner("data/objects/newmech.csv");  // compat-only chassis still mounts
+        REQUIRE(fresh);
+        CHECK(std::string(fresh) == "compat-core");
+        CHECK(readThroughFile("data/objects/newmech.csv") == "compat-csv");
+    };
+    {
+        mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+        InitModSearchPaths("mods");   // cold init, fresh index, writes the cache
+    }
+    SUBCASE("cold init") { packedStockWins(); }
+    SUBCASE("cached index hit") {
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        packedStockWins();
+    }
+    SUBCASE("active mod remounted as dependency") {
+        {
+            mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> asActive("compat-core");
+            mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+            InitModSearchPaths("mods");
+            const char* zeus = LookupModOwner("data/objects/zeus.csv");
+            REQUIRE(zeus);
+            CHECK(std::string(zeus) == "compat-core");   // an active mod keeps its own chassis CSVs
+        }
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        packedStockWins();
+    }
+}
