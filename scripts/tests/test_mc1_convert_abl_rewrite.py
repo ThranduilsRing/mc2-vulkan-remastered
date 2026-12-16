@@ -150,3 +150,10 @@ def test_mis0101_cache_and_audio():
         assert f"objectSide({obj}) == 0" in out
     assert "Reward = Count * 1000;" in out
     assert "addResourcePoints(Reward);" in out
+
+
+def test_lookout_preserves_sensor_reveal_arguments():
+    source = "setRevealed(1,200.0,aPoint); // lookout\n"
+    out, report = abl_rewrite.rewrite_include(source, {}, {})
+    assert out == source
+    assert not report.unresolved
