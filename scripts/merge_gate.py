@@ -442,13 +442,23 @@ def verify_seed_bytes(target, candidate, seed, head):
     raise ValueError('published seed bytes differ from its manifest; deploy explicitly before preflight')
 
 
-def stale_exe(exe, head):
-    from exe_fingerprint import extract, sha_agrees
+def stale_exe(exe, head, inputs_unchanged_ok=False):
+    """None when exe is current. mc2.exe must embed HEAD exactly. A side tool (asset viewer) is not relinked by a
+    tooling-only commit, so with inputs_unchanged_ok an older clean sha passes when no build input
+    (scripts/build_inputs.txt) and nothing under tools/asset_viewer changed since it."""
+    from exe_fingerprint import extract, sha_agrees, build_current
 
     fp = extract(exe)
-    if not fp.get("present") or fp.get("dirty") or not sha_agrees(fp.get("sha"), head):
-        return f"{exe} stale or dirty vs HEAD {head} (embedded sha={fp.get('sha', 'absent')})"
-    return None
+    bad = f"{exe} stale or dirty vs HEAD {head} (embedded sha={fp.get('sha', 'absent')})"
+    if not fp.get("present") or fp.get("dirty"):
+        return bad
+    if sha_agrees(fp.get("sha"), head):
+        return None
+    if inputs_unchanged_ok and build_current(fp.get("sha"), head, ROOT, False):
+        r = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", fp["sha"], head, "--", "tools/asset_viewer"])
+        if r.returncode == 0:
+            return None
+    return bad
 
 
 def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_lean-seed")):
@@ -520,7 +530,7 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
         except (OSError, ValueError, KeyError) as exc:
             errors.append(f'{name} pinned data: {exc}; fix: git restore --source={head} -- "{baseline.relative_to(ROOT).as_posix()}"')
     for name in ("mc2.exe", "out/tools/asset_viewer/mc2_asset_viewer.exe"):
-        if error := stale_exe(ROOT / "build64-ninja" / name, head):
+        if error := stale_exe(ROOT / "build64-ninja" / name, head, inputs_unchanged_ok=name != "mc2.exe"):
             errors.append(f"{error}; fix: {rebuild}")
     bookmarks = set()
     for name, command, env in steps:

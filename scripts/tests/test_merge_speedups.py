@@ -1434,6 +1434,28 @@ def test_preflight_names_the_exact_rebuild_for_a_stale_viewer_and_main_exe(tmp_p
     assert "fix: cd " in out and out.split("fix: cd ")[1].splitlines()[0].endswith("&& py -3 scripts/ninja_build.py")
 
 
+def test_stale_exe_viewer_accepts_older_sha_when_inputs_unchanged(monkeypatch):
+    import exe_fingerprint, merge_gate as gate
+    fp = dict(present=True, sha="a" * 12, dirty=0)
+    monkeypatch.setattr(exe_fingerprint, "extract", lambda p: fp)
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: True)
+
+    class R:
+        returncode = 0
+    monkeypatch.setattr(gate.subprocess, "run", lambda *a, **k: R)
+    head = "b" * 12
+    assert gate.stale_exe("v.exe", head, inputs_unchanged_ok=True) is None
+    assert "stale or dirty" in gate.stale_exe("mc2.exe", head)          # mc2.exe stays exact
+    R.returncode = 1                                                     # viewer sources changed
+    assert "stale or dirty" in gate.stale_exe("v.exe", head, inputs_unchanged_ok=True)
+    R.returncode = 0
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: False)   # a build input changed
+    assert "stale or dirty" in gate.stale_exe("v.exe", head, inputs_unchanged_ok=True)
+    fp["dirty"] = 1
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: True)
+    assert "stale or dirty" in gate.stale_exe("v.exe", head, inputs_unchanged_ok=True)
+
+
 def test_gate_refuses_an_empty_diff_without_full(tmp_path, monkeypatch, capsys):
     """base == HEAD (the default base on nifty itself) made a non --full run green with nothing run."""
     import merge_gate as gate
