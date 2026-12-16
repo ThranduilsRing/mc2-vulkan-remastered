@@ -39,7 +39,7 @@
 #include "PilotProfilePreserve.h"
 
 
-#include "../ARM/Microsoft.Xna.Arm.h"
+#include "../3rdparty/ARM/Microsoft.Xna.Arm.h"
 
 #include "EditorResourceFallback.h"
 #include "Gates/gate.h"

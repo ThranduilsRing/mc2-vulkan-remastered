@@ -68,7 +68,7 @@
 
 - **`.ase`** — Autodesk ASCII Scene Export. Consumed offline by
   `data_tools/aseconv.cpp` (uses the Microsoft XNA "ARM" library
-  headers under `ARM/Microsoft.Xna.Arm.h`) to convert into the
+  headers under `3rdparty/ARM/Microsoft.Xna.Arm.h`) to convert into the
   engine's runtime mesh form.
 - **`.tgl`** — runtime mesh shapes, consumed by
   `mclib/mlr/` and `mclib/tgl.cpp`. Always packed inside `.fst`.
