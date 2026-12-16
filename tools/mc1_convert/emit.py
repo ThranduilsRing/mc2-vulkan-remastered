@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, parts, settings, water
+from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, obj_teams, parts, settings, water
 from .dat import read_dat
 from .elv import read_elv
 from .errors import ConvertError
@@ -175,9 +175,11 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     move_summary = validate_move(movement, cell_w)
     from tools.mission_codec import encode_objects, packet
     obj_records = []
+    enemy = obj_teams.enemy_team(mission)
     for p in placements:
         z = vh[(p.cell[0] // 3) * side + p.cell[1] // 3]
-        obj_records.append((p.mc2_type, p.x, p.y, z, p.rotation, p.damage, -1, -1, 0, 0))
+        team = obj_teams.object_team(p.mc1_id, stand_ins, enemy, overrides)
+        obj_records.append((p.mc2_type, p.x, p.y, z, p.rotation, p.damage, team, -1, 0, 0))
     template_pak = (template_root / "missions" / "mc2_01.pak").read_bytes()
     packets = [terrain_packet(side, vh, plan.body, _template_pak_vertex(template_pak)),
                encode_objects(obj_records), struct.pack("<i", 0),
