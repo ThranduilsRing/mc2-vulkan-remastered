@@ -50,36 +50,38 @@ inline Validation validate(size_t countPacketSize, long count, size_t footprintP
 // selected packet's unpacked size; int read(int pkt, unsigned char*) returns the byte count read.
 // On success `footprints` is a zero-filled malloc block (null for count 0). On any failure count = 0 and
 // footprints = nullptr, nothing is read past a bad size, and nothing is fatal.
+struct Loaded {
+	bool ok = false;
+	long count = 0;
+	void* footprints = nullptr;
+};
+
 template <class Reader>
-bool read(Reader& r, int countPkt, int footprintPkt, long& count, void*& footprints) {
-	count = 0;
-	footprints = nullptr;
+Loaded read(Reader& r, int countPkt, int footprintPkt) {
 	if (r.select(countPkt) != 0 || r.size() != static_cast<int>(kCountPacketBytes))
-		return false;
+		return {};
 	unsigned char countBuf[kCountPacketBytes] = {};
 	if (r.read(countPkt, countBuf) != static_cast<int>(kCountPacketBytes))
-		return false;
+		return {};
 	long decoded = 0;
 	std::memcpy(&decoded, countBuf, sizeof(decoded));
 	if (decoded < 0 || decoded > kMaxCount)
-		return false;
+		return {};
 	if (decoded == 0)
-		return true;
+		return {true, 0, nullptr};
 	if (r.select(footprintPkt) != 0 || r.size() < 0)
-		return false;
+		return {};
 	const Validation v = validate(kCountPacketBytes, decoded, static_cast<size_t>(r.size()));
 	if (!v.ok)
-		return false;
+		return {};
 	void* mem = std::calloc(1, v.allocBytes);
 	if (!mem)
-		return false;
+		return {};
 	if (r.read(footprintPkt, static_cast<unsigned char*>(mem)) != static_cast<int>(v.allocBytes)) {
 		std::free(mem);
-		return false;
+		return {};
 	}
-	count = decoded;
-	footprints = mem;
-	return true;
+	return {true, decoded, mem};
 }
 
 }  // namespace mc2::special_area_packets

@@ -633,13 +633,12 @@ long MOVE_readData (PacketFile* packetFile, long whichPacket, bool restoreSavedC
 				int size() { return file->getPacketSize(); }
 				int read(int pkt, unsigned char* buf) { return file->readPacket(pkt, buf); }
 			} reader{packetFile};
-			void* footprints = nullptr;
-			long count = 0;
 			const long footprintPkt = mc2::globalmap::advanceCursor(specialAreaPkt, 1);
-			if (!mc2::special_area_packets::read(reader, static_cast<int>(specialAreaPkt), static_cast<int>(footprintPkt), count, footprints))
+			const auto loaded = mc2::special_area_packets::read(reader, static_cast<int>(specialAreaPkt), static_cast<int>(footprintPkt));
+			if (!loaded.ok)
 				MC2_LOG(Io, Error, "move: special area packets {}/{} are malformed; reading no special areas", specialAreaPkt, footprintPkt);
-			tempNumSpecialAreas = count;
-			tempSpecialAreaFootPrints = static_cast<GameObjectFootPrint*>(footprints);
+			tempNumSpecialAreas = loaded.count;
+			tempSpecialAreaFootPrints = static_cast<GameObjectFootPrint*>(loaded.footprints);
 		}
 
 	}
