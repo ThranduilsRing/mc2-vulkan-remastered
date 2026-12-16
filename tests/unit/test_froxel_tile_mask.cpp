@@ -44,7 +44,7 @@ ShaftCone coneRect(float x0, float y0, float x1, float y1) {
     return c;
 }
 std::string readShader() {
-    std::ifstream in(std::filesystem::path(MC2_FROXEL_SOURCE_ROOT) / "shaders/vulkan/volumetric_fog.frag", std::ios::binary);
+    std::ifstream in(std::filesystem::path(MC2_FROXEL_SOURCE_ROOT) / "shaders/vulkan/volumetric_fog.frag.slang", std::ios::binary);
     std::stringstream ss; ss << in.rdbuf();
     return ss.str();
 }
@@ -98,10 +98,10 @@ TEST_CASE("FroxelTileMask/the findLSB loop visits the set bits in ascending orde
 TEST_CASE("FroxelTileMask/the shader keeps the loop and rect test the mask is proven against") {
     const std::string s = readShader();
     REQUIRE(!s.empty());
-    CHECK(s.find("vec2 ndc = TexCoord * 2.0 - 1.0;") != std::string::npos);
-    CHECK(s.find("uvec2 tile = uvec2(gl_FragCoord.xy) >> 4;") != std::string::npos);
+    CHECK(s.find("float2 ndc = TexCoord * 2.0 - 1.0;") != std::string::npos);
+    CHECK(s.find("uint2 tile = uint2(fragCoord.xy) >> 4;") != std::string::npos);
     CHECK(s.find("uint tileBits = tileMask[tile.y * uint(volume.shaft.y) + tile.x];") != std::string::npos);
-    CHECK(s.find("int k = findLSB(tileBits);") != std::string::npos);
+    CHECK(s.find("int k = firstbitlow(tileBits);") !=std::string::npos);
     CHECK(s.find("tileBits &= tileBits - 1u;") != std::string::npos);
     CHECK(s.find("if (ndc.x < r.x || ndc.y < r.y || ndc.x > r.z || ndc.y > r.w) continue;") != std::string::npos);
 }
