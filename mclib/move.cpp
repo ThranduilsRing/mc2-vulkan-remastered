@@ -11,6 +11,7 @@
 #include "mc2fmt.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "packet_exact.h"
+#include "logistics_save_version.h"
 #include <memory>
 
 
@@ -617,6 +618,15 @@ long MOVE_readData (PacketFile* packetFile, long whichPacket, bool restoreSavedC
 		long numBytes = packetFile->readPacket(specialAreaPkt, reinterpret_cast<unsigned char*>(&tempNumSpecialAreas));
 		if (numBytes <= 0)
 			Fatal(numBytes, " MOVE_readData: Unable to read num special areas ");
+		{
+			// The count sizes the footprint malloc: a negative or huge value in a damaged file reads no special areas.
+			const auto clamped = mc2::logistics_save::clampSavedCount(tempNumSpecialAreas, mc2::logistics_save::kMaxSavedSpecialAreas);
+			if (clamped.outOfRange)
+			{
+				MC2_LOG(Io, Error, "move: special area count {} is outside 0..{}; reading no special areas", tempNumSpecialAreas, mc2::logistics_save::kMaxSavedSpecialAreas);
+				tempNumSpecialAreas = 0;
+			}
+		}
 		if (tempSpecialAreaFootPrints) {
 			std::free(tempSpecialAreaFootPrints);
 			tempSpecialAreaFootPrints = nullptr;
