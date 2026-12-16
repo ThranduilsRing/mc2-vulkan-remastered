@@ -82,7 +82,7 @@ def in_glm_window(t: datetime.datetime | None = None) -> bool:
 
 
 def git(args: list[str], cwd: Path, check: bool = True, timeout: int = 600) -> subprocess.CompletedProcess:
-    r = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace",
+    r = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace",  # background-launch: allow windowless via _cc_kw (console_child.child_kwargs); git/node/bash tools, never the game
                        timeout=timeout, stdin=subprocess.DEVNULL, **_cc_kw(True))
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} (rc={r.returncode}) in {cwd}: {(r.stderr or r.stdout).strip()[:400]}")
@@ -233,7 +233,7 @@ def run_astra(wt: Path, prompt_file: Path, name: str, ops: Path, timeout: int = 
                CODEX_COMPANION_WRITE_SANDBOX="workspace-write", TMP="G:/mc2-tmp", TEMP="G:/mc2-tmp")
     t0 = stamp()
     try:
-        r = subprocess.run(["node", CODEX_COMPANION, "task", "--write", "--model", ASTRA_MODEL, "--effort", ASTRA_EFFORT, "--cwd", str(wt),
+        r = subprocess.run(["node", CODEX_COMPANION, "task", "--write", "--model", ASTRA_MODEL, "--effort", ASTRA_EFFORT, "--cwd", str(wt),  # background-launch: allow windowless via _cc_kw (console_child.child_kwargs); git/node/bash tools, never the game
                             "--prompt-file", str(prompt_file)], cwd=str(wt), capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL, **_cc_kw(True))
         rc = r.returncode
@@ -248,7 +248,7 @@ def run_glm(wt: Path, prompt_file: Path, name: str, ops: Path, timeout: int = 30
     """ds_lane.sh writes its own usage-calls row (provider zai, variant GLM_VARIANT)."""
     env = dict(os.environ, GLM_VARIANT=os.environ.get("GLM_VARIANT", "medium"))
     try:
-        r = subprocess.run([BASH, str(ops / "ds_lane.sh"), str(wt), str(prompt_file), f"draft-{name}", GLM_MODEL], cwd=str(wt),
+        r = subprocess.run([BASH, str(ops / "ds_lane.sh"), str(wt), str(prompt_file), f"draft-{name}", GLM_MODEL], cwd=str(wt),  # background-launch: allow windowless via _cc_kw (console_child.child_kwargs); git/node/bash tools, never the game
                            capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL, **_cc_kw(True))
         return r.returncode
     except subprocess.TimeoutExpired:

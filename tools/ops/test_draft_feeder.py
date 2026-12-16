@@ -10,15 +10,15 @@ import draft_feeder as df  # noqa: E402
 
 
 def g(cwd, *a):
-    return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()  # background-launch: allow test fixture git commands against tmp repos, never the game
 
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     origin = tmp_path / "origin.git"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)  # background-launch: allow test fixture git commands against tmp repos, never the game
     host = tmp_path / "host"
-    subprocess.run(["git", "clone", "-q", str(origin), str(host)], check=True, capture_output=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(host)], check=True, capture_output=True)  # background-launch: allow test fixture git commands against tmp repos, never the game
     g(host, "config", "user.email", "t@t"); g(host, "config", "user.name", "t")
     (host / "a.txt").write_text("one\ntwo\nthree\n")
     g(host, "add", "a.txt"); g(host, "commit", "-qm", "base"); g(host, "push", "-q", "origin", "HEAD:main")
