@@ -278,3 +278,54 @@ def test_job_timeout_kills_the_child_tree_fast(tmp_path):
     assert (rc, to) == (124, True) and time.monotonic() - t < 30 and "TIMEOUT" in (tmp_path / "x.log").read_text()
     rc, to = mr.Job([sys.executable, "-c", "print('hi')"], str(tmp_path), None, tmp_path / "y.log", 30).wait()
     assert (rc, to) == (0, False) and "hi" in (tmp_path / "y.log").read_text()
+
+
+def test_tip_with_a_merge_commit_goes_to_the_agent_not_cherry_picked(world):
+    dev = world["dev"]
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    git(dev, "checkout", "-q", "-B", "side", "origin/main")
+    commit(dev, {"code/m1.cpp": "1\n"}, "side")
+    git(dev, "checkout", "-q", "-B", "claude/02-m", "origin/main")
+    commit(dev, {"code/m2.cpp": "2\n"}, "m2")
+    git(dev, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+    sha = git(dev, "rev-parse", "HEAD")
+    git(dev, "push", "-q", "origin", "claude/02-m")
+    with (world["ops"] / "merge-queue.txt").open("a", encoding="utf-8") as f:
+        f.write(f"READY 12-16 02-m claude/02-m {sha} (t)\n")
+    m, _, pushed, _ = make(world, Rows())
+    assert m.run() == 0 and len(pushed) == 1 and queue(world)["02-m"][0] == "READY"
+    assert "merge commits" in json.loads((world["ops"] / "state" / mr.FALLBACK_FILE).read_text())["reason"]
+
+
+def test_frozen_stack_is_reused_only_when_exactly_its_tips_survive(world):
+    a = world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    b = world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    # an earlier window froze a stack of both tips; its sha contains 02-b
+    git(world["slot"], "fetch", "-q", "origin")
+    git(world["slot"], "checkout", "-q", "-B", "old", "origin/main")
+    git(world["slot"], "cherry-pick", a, b)
+    old = git(world["slot"], "rev-parse", "HEAD")
+    merge_queue.freeze(world["ops"], "merge-old", "claude/merge-old", old, "", [f"01-a:{a}", f"02-b:{b}"])
+    assert merge_queue.orphan_frozen(world["ops"], "merge-old", requeued=2)   # that window died: its stack is resumable
+    d = world["ops"] / "queue" / "ready"
+    d.mkdir(parents=True)
+    (d / "02-b.md").write_text("status: READY\nlook: pending\n\n", encoding="utf-8")   # 02-b drops out at claim time
+    m, _, pushed, _ = make(world, Rows())
+    assert m.run() == 0 and len(pushed) == 1
+    assert git(world["origin"], "ls-tree", "--name-only", "-r", "main").count("code/b.cpp") == 0   # the old frozen sha was NOT pushed
+
+
+def test_post_push_hold_is_written_by_the_parent_before_it_exits(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    m, _, pushed, detached = make(world, Rows())
+    assert m.run() == 0
+    hold = json.loads((world["ops"] / "state" / "post-push" / "merge-1216-160000.json").read_text())
+    assert hold["pid"] == 4321
+
+
+def test_lines_flipped_done_even_when_merge_latency_fails(world, monkeypatch):
+    a = world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    m, tools, pushed, _ = make(world, Rows())
+    inner = m.c.sh
+    m.c.sh = lambda argv, cwd=None, timeout=300: (1, "boom") if any("merge_latency.py" in str(x) for x in argv) else inner(argv, cwd, timeout)
+    assert m.run() == 0 and queue(world)["01-a"][0] == "DONE"

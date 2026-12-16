@@ -403,11 +403,16 @@ def merge_mode(q: Q) -> tuple[str, str]:
         reason = str(json.loads(flag.read_text(encoding="utf-8")).get("reason", ""))
     except (OSError, ValueError, AttributeError):
         reason = "unreadable fallback flag"
+    return "agent", f"merge_run fell back: {reason}"
+
+
+def consume_fallback(q: Q) -> None:
+    """Called only after the agent launched: a failed launch keeps the request for the next pass."""
+    flag = q.state / MERGE_FALLBACK_FILE
     try:
         flag.replace(flag.with_name("merge-use-agent.used.json"))
     except OSError:
         pass
-    return "agent", f"merge_run fell back: {reason}"
 
 
 def finished_merge_slots(q: Q, slots: list[dict] | None, now: float, alive=pid_alive) -> list[str]:
@@ -648,6 +653,8 @@ def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> t
         w135(q, f"REFUSED {window}: launch failed: {str(ex)[:120]}; slot {Path(slot_path).name} released", now)
         return False, f"merge launch failed: {ex}"
     merge_lease.handoff(str(q.ops), lease["session"], pid, window, now)
+    if mode == "agent" and why.startswith("merge_run fell back"):
+        consume_fallback(q)
     hbd = q.state / "hb"
     hbd.mkdir(parents=True, exist_ok=True)   # first heartbeat from the dispatcher: a second pass cannot double-launch before the agent writes its own
     (hbd / window).write_text(json.dumps({"at": datetime.fromtimestamp(now).astimezone().isoformat(), "note": "launched by dispatch"}), encoding="utf-8")
