@@ -44,6 +44,21 @@ std::optional<std::vector<Item>> readComponentCells(Reader& file) {
     return items;
 }
 
+// A count read from a save or campaign file drives a loop or an allocation: bound it before use.
+// Same cap as the HiredPilotCount clamp; the shipped saves carry about 102 pilots.
+inline constexpr long kMaxSavedCount = 4096;
+
+struct ClampedCount {
+    long value = 0;           // in [0, maxValue]
+    bool outOfRange = false;  // the file held something outside it
+};
+
+inline ClampedCount clampSavedCount(long value, long maxValue = kMaxSavedCount) {
+    if (value < 0) return {0, true};
+    if (value > maxValue) return {maxValue, true};
+    return {value, false};
+}
+
 } // namespace mc2::logistics_save
 
 #endif // LOGISTICS_SAVE_VERSION_H

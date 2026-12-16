@@ -7,6 +7,7 @@ LogisticsMissionInfo.cpp			: Implementation of the LogisticsMissionInfo componen
 \*************************************************************************************************/
 
 #include "logisticsmissioninfo_internal.h"
+#include "logistics_save_version.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "objective_text.h"
@@ -118,7 +119,7 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 
 
 	result = file.readIdLong( "GroupCount", groupCount );
-	if ( result != NO_ERR || groupCount < 1 )
+	if ( result != NO_ERR || groupCount < 1 || groupCount > mc2::logistics_save::kMaxSavedCount )
 	{
 		MC2_LOG(Io, Error, "campaign: {} has no usable GroupCount ({}), no mission group to play", campaignName, groupCount);
 		groupCount = 0;
@@ -176,6 +177,12 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 		long missionCount = 0;
 		// read the number of missions in the group
 		file.readIdLong( "MissionCount", missionCount );
+		if ( mc2::logistics_save::clampSavedCount( missionCount ).outOfRange )
+		{
+			MC2_LOG(Io, Error, "campaign: {} {} MissionCount {} is outside 0..{}", campaignName, blockName, missionCount, mc2::logistics_save::kMaxSavedCount);
+			groupCount = 0;
+			return std::unexpected(-1L);
+		}
 
 		for ( int j = 0; j < missionCount; j++ )
 		{
