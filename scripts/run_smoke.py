@@ -345,6 +345,28 @@ def _same_path_mc2(procs: list[tuple[int, str, str]],
     return matched
 
 
+def _wait_same_install_exit(target_exe, enum_fn=None, sleep_fn=time.sleep, clock_fn=time.monotonic,
+                            bound_s=None, poll_s=2.0) -> list[tuple[int, str]]:
+    """Wait (bounded) for mc2.exe processes of OUR install to exit; return those still alive.
+
+    The previous row of the same merge/lane (same install, lease already released) can still be tearing its game
+    down when the next row starts; that is not a collision, so it gets a grace window instead of an immediate
+    exit 4. Foreign installs never come through here (the host game lease serializes them). The window is
+    MC2_SMOKE_SAMEPATH_WAIT_S (default 600 s); after it the caller refuses as before."""
+    if bound_s is None:
+        try:
+            bound_s = float(os.environ.get("MC2_SMOKE_SAMEPATH_WAIT_S", "600"))
+        except ValueError:
+            bound_s = 600.0
+    enum_fn = enum_fn or _enum_mc2_processes
+    deadline = clock_fn() + bound_s
+    while True:
+        alive = _same_path_mc2(enum_fn(), target_exe)
+        if not alive or clock_fn() >= deadline:
+            return alive
+        sleep_fn(poll_s)
+
+
 def _running_mc2(target_exe: Path) -> list[tuple[int, str]]:
     """PIDs of mc2.exe instances launched from OUR target exe path.
     Thin wrapper = filter(enum()). Path-discrimination lives in _same_path_mc2."""
@@ -1418,6 +1440,10 @@ def main():
         blockers = same_path + foreign
     else:
         blockers = same_path
+    if blockers and not args.kill_existing and not args.block_any_mc2:
+        print(f"[runner] mc2.exe of this install still running (PIDs {[p for p, _ in blockers]}); "
+              f"waiting for it to exit (bounded)", file=sys.stderr, flush=True)
+        blockers = _wait_same_install_exit(_target_exe)
     if blockers:
         block_pids = [p for p, _ in blockers]
         if args.kill_existing:
