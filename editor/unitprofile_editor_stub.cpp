@@ -30,6 +30,7 @@ struct UnitPreviewWitnessRow;
 
 extern "C" {
 int  mc2FreezeMoversActive() { return 0; }
+void mc2FreezeMoversSet(int, long) {}
 int  mc2VisualCaptureGetPauseState() { return -1; }  // -1 = no mission interface
 void mc2VisualCaptureSetPaused(int) {}
 void mc2VisualCaptureRestorePauseState(int) {}
