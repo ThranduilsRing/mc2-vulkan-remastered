@@ -3,8 +3,9 @@
 
 Windows keeps a per-disk cumulative byte counter since boot (Win32_PerfRawData_PerfDisk_PhysicalDisk.DiskWriteBytesPersec is the RAW
 counter: total bytes written since boot, not a rate). Each watchdog pass appends one (time, bytes per drive) sample to
-state/ssd-writes.json; the 24 h total is the sum of positive deltas inside the window (a reboot resets the counter, so a drop starts a
-new segment instead of counting negative). The watchdog alarms `ssd_writes` in NOW.md/ALARMS when a drive is over its budget and names
+state/ssd-writes.json with the boot time; the 24 h total is the sum of deltas inside the window, and a changed boot time (or a counter
+drop) starts a new baseline: the whole post-boot counter counts, never a difference against the pre-boot value. Less than 24 h of samples
+is projected linearly to 24 h (no step at any coverage). A monitored drive with no counter is UNKNOWN, never healthy. The watchdog alarms `ssd_writes` in NOW.md/ALARMS when a drive is over its budget and names
 the biggest recently written dirs under the scratch roots as the likely writer.
 
 Measured 12-15 before the fixes: G: ~2.0 TB/day (532 GB merge sim clones + ~150 GB unused deployed-seed snapshots + per-window installs),
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -40,6 +42,21 @@ def read_counters(runner=subprocess.run) -> dict:
     return parse_wmic(out)
 
 
+def read_boot(runner=subprocess.run) -> str:
+    """This boot's identity (Win32_OperatingSystem.LastBootUpTime, e.g. '20261211010044.500000-360'); '' when unavailable."""
+    try:
+        out = runner(["wmic", "os", "get", "lastbootuptime"], capture_output=True, text=True, errors="replace", timeout=60,
+                     stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return parse_boot(out)
+
+
+def parse_boot(text: str) -> str:
+    m = re.search(r"\d{14}(?:\.\d+)?(?:[-+]\d+)?", (text or "").replace("\x00", ""))
+    return m.group(0) if m else ""
+
+
 def parse_wmic(text: str) -> dict:
     """csv rows Node,DiskWriteBytesPersec,Name ('3 G:' or '1 A: D:' for a disk with two volumes) -> {letter: bytes}."""
     got = {}
@@ -61,11 +78,11 @@ def load(path: Path) -> list:
         return []
 
 
-def record(path: Path, now: float, counters: dict) -> list:
-    """Append one sample, drop samples older than 48 h, persist atomically; returns the kept samples."""
+def record(path: Path, now: float, counters: dict, boot: str = "") -> list:
+    """Append one sample (with the boot identity), drop samples older than 48 h, persist atomically; returns the kept samples."""
     samples = [s for s in load(path) if now - s.get("t", 0) <= KEEP_S]
     if counters:
-        samples.append({"t": now, "w": counters})
+        samples.append({"t": now, "w": counters, "b": boot or ""})
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -75,7 +92,8 @@ def record(path: Path, now: float, counters: dict) -> list:
 
 
 def totals(samples: list, now: float, window_s: float = WINDOW_S) -> tuple[dict, float]:
-    """({drive: bytes written in the window}, seconds the samples cover). A counter drop (reboot) starts a new segment."""
+    """({drive: bytes written in the window}, seconds the samples cover). A reboot between two samples (boot identity changed, or the
+    counter dropped) makes the later sample a new baseline: its whole value is what was written since that boot."""
     inside = sorted((s for s in samples if now - s.get("t", 0) <= window_s), key=lambda s: s["t"])
     out = {}
     for a, b in zip(inside, inside[1:]):
@@ -83,16 +101,18 @@ def totals(samples: list, now: float, window_s: float = WINDOW_S) -> tuple[dict,
             prev = a["w"].get(d)
             if prev is None:
                 continue
-            out[d] = out.get(d, 0) + (v - prev if v >= prev else v)   # after a reboot the counter restarted from 0
+            rebooted = bool(a.get("b")) and bool(b.get("b")) and a["b"] != b["b"]
+            out[d] = out.get(d, 0) + (v if rebooted or v < prev else v - prev)   # after a reboot the counter restarted from 0
     return out, (inside[-1]["t"] - inside[0]["t"]) if len(inside) >= 2 else 0.0
 
 
 def over_budget(tot: dict, covered_s: float, budgets: dict = None) -> dict:
-    """{drive: GB} over budget. Less than 6 h of samples: scaled to 24 h, so a fresh state still catches a burst."""
+    """{drive: GB per 24 h} over budget. Under 24 h of samples the total is projected linearly to 24 h (rate x 24 h), so the forecast is
+    continuous in coverage (no cliff at any hour) and a fresh state still catches a burst; under 1 h there is too little to project."""
     budgets = budgets or BUDGET_GB
     if covered_s < 3600:
         return {}
-    scale = WINDOW_S / covered_s if covered_s < 6 * 3600 else 1.0
+    scale = WINDOW_S / covered_s if covered_s < WINDOW_S else 1.0
     return {d: round(v * scale / GB) for d, v in tot.items() if d in budgets and v * scale / GB > budgets[d]}
 
 
@@ -133,15 +153,23 @@ def top_writers(now: float, roots=None, limit: int = 5, max_dirs: int = 12) -> l
     return sorted((s for s in sized if s[0] >= 1), reverse=True)[:limit]
 
 
-def collect(state_dir: Path, now: float = None, counters: dict = None) -> dict:
-    """One watchdog reading: sample, totals, over-budget drives and (only when over) the top writers."""
+def collect(state_dir: Path, now: float = None, counters: dict = None, boot: str = None) -> dict:
+    """One watchdog reading: sample, totals, over-budget drives and (only when over) the top writers. err (-> UNKNOWN) names any
+    monitored drive with no counter: a missing drive is never read as healthy."""
     now = now or time.time()
     counters = read_counters() if counters is None else counters
-    samples = record(Path(state_dir) / "ssd-writes.json", now, counters)
+    boot = read_boot() if boot is None else boot
+    samples = record(Path(state_dir) / "ssd-writes.json", now, counters, boot)
     tot, covered = totals(samples, now)
     over = over_budget(tot, covered)
+    missing = sorted(d for d in BUDGET_GB if d not in counters)
+    err = None
+    if not counters:
+        err = "no disk write counters (wmic)"
+    elif missing:
+        err = "no disk write counter for monitored drive(s) %s (wmic)" % ", ".join(missing)
     return {"gb": {d: round(v / GB) for d, v in tot.items()}, "covered_h": round(covered / 3600, 1), "over": over,
-            "top": top_writers(now) if over else [], "err": None if counters else "no disk write counters (wmic)"}
+            "top": top_writers(now) if over else [], "err": err, "boot": boot}
 
 
 def detail(r: dict) -> str:
