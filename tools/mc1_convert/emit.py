@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, content, heights, move, naming, objectives, parts, water
+from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, parts, water
 from .dat import read_dat
 from .elv import read_elv
 from .errors import ConvertError
@@ -119,6 +119,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     stem = stem or naming.mission_stem(scenario)
     mission = read_mission(parse_fit(_read_text(mfst, f"data/missions/{scenario.lower()}.fit")))
     stand_ins = content.gate(mission, stand_ins, install_root)
+    mission = deploy.deploy_player(mission, deploy.load_overrides(scenario))
     terrain = mission.map_file.lower()
     dat = read_dat(tfst.read(f"data/terrain/{terrain}.dat"))
     elv = read_elv(tfst.read(f"data/terrain/{terrain}.elv"))
@@ -197,7 +198,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
                   + [("Script", [("st", "ScenarioScript", stem)])])
     player = next(p for p in mission.parts if p.player_part)
     fit = _mission_fit((template_root / "missions" / "mc2_01.fit").read_bytes(), mission, fit_blocks,
-                       side, wblock, stem, (player.x, player.y))
+                       side, wblock, stem, deploy.start_position(mission))
     (out_missions / f"{stem}.fit").write_bytes(fit)
 
     # static checks
