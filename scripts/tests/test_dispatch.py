@@ -635,3 +635,8 @@ def test_merge_with_heartbeat_or_claimed_lines_or_young_is_not_finished(tmp_path
         dp.merge_lease.acquire(str(sub), w, pid=os.getpid(), now=NOW - age)
         assert dp.expire_merge(q, NOW, **kw) is None
         assert dp.expire_merge(q, NOW + 4 * 60, **kw) is None
+
+
+def test_merge_prompt_names_the_standing_install(tmp_path):
+    p = dp.merge_prompt("merge-x", tmp_path)
+    assert "merge_install.py prepare" in p and "G:/mc2-installs/merge-standing" in p
