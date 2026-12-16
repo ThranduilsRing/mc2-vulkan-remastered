@@ -79,12 +79,10 @@ TEST_CASE("file write latch/a refused write sets writeFailed; a good create+writ
     const std::string name = (fs::temp_directory_path() / "mc2_latch_test.fit").string();
     {
         FitIniFile ro;
-        const char image[] = "[General]
-";
+        const char image[] = "[General]";
         REQUIRE(ro.open(image, static_cast<int>(sizeof(image) - 1)) == NO_ERR);
         CHECK_FALSE(ro.writeFailed());
-        CHECK(ro.writeIdLong("Key", 1) != static_cast<long>(strlen("l Key = 1
-")));
+        CHECK(ro.writeIdLong("Key", 1) != 0);
         CHECK(ro.writeFailed());
         ro.close();
         CHECK(ro.writeFailed());   // sticky across close: a save reads it after close()
