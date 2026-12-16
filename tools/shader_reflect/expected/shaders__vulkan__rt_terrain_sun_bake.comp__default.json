@@ -80,6 +80,13 @@
           "name": "sunLampMoverMask",
           "offset": 28,
           "type": "uint"
+        },
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "sunWaterOcc",
+          "offset": 32,
+          "type": "uint"
         }
       ],
       "name": "sunParams"

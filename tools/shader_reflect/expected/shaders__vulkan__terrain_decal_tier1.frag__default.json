@@ -35,7 +35,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_798"
+          "type": "_810"
         }
       ],
       "name": "poolLights"
@@ -922,7 +922,7 @@
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "_724"
+          "type": "_736"
         },
         {
           "array_stride": null,
@@ -950,7 +950,7 @@
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "_727"
+          "type": "_739"
         },
         {
           "array_stride": null,

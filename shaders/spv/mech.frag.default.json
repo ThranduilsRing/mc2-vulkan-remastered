@@ -6,8 +6,8 @@
   "specializationParams": [],
   "artifact": "mech.frag.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "baadde65147e44509a5f4caa33c9cb5ff724b55d66ade19e3db3cffdbf498537",
-  "spirv_sha256": "deede3aacd9923638a4938c2e902e291dce477d7c5d713248cc3eecb3009e8fd",
+  "source_sha256": "f8b4718301f0922c799128791c305eaf3a4f7f73daf6ef13e53dcb56bee05653",
+  "spirv_sha256": "712a2b6b01f4a3cae772d21f5623fa733ea61e7be10e21d8d9d0c7492c757fff",
   "bindings": {
     "ubos": [
       {
@@ -32,7 +32,7 @@
         "binding": 0
       },
       {
-        "type": "_1957",
+        "type": "_1973",
         "name": "MoverShadowFrame_std140",
         "block_size": 14544,
         "set": 0,
@@ -1016,7 +1016,7 @@
         }
       ]
     },
-    "_1958": {
+    "_1974": {
       "name": "_Array_std140_vector<uint,4>900",
       "members": [
         {
@@ -1033,7 +1033,7 @@
         }
       ]
     },
-    "_1957": {
+    "_1973": {
       "name": "MoverShadowFrame_std140",
       "members": [
         {
@@ -1069,7 +1069,7 @@
         },
         {
           "name": "coverage",
-          "type": "_1958",
+          "type": "_1974",
           "offset": 144
         }
       ]
