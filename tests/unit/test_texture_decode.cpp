@@ -378,6 +378,64 @@ TEST_CASE("Image: 24/32-bit RLE TGA equals the raw decode of the same pixels") {
     }
 }
 
+namespace {
+
+// 3x2 8-bit grayscale RLE TGA (image type 11): a run of 3 (a), then a raw packet of 3 (b, c, d).
+std::vector<uint8_t> grayRleTga(bool top, int bpp = 8) {
+    auto f = rleTga(bpp, top, {{10}, {20}, {30}, {40}});
+    f[2] = 11;
+    return f;
+}
+
+bool loadImageFile(const std::vector<uint8_t>& f, Image& img) {
+    std::filesystem::create_directories("G:/mc2-tmp/slot05");
+    const char* path = "G:/mc2-tmp/slot05/gray_rle_unit.tga";
+    FILE* fp = std::fopen(path, "wb");
+    if (!fp) return false;
+    std::fwrite(f.data(), 1, f.size(), fp);
+    std::fclose(fp);
+    fp = std::fopen(path, "rb");
+    const bool ok = fp && img.loadTGA(fp);   // loadTGA(FILE*) closes the file
+    std::remove(path);
+    return ok;
+}
+
+}  // namespace
+
+TEST_CASE("Image: 8-bit grayscale RLE TGA (type 11) decodes through both loaders") {
+    for (const bool top : {false, true}) {
+        const std::vector<uint8_t> expected = top ? std::vector<uint8_t>{10, 10, 10, 20, 30, 40}
+                                                  : std::vector<uint8_t>{20, 30, 40, 10, 10, 10};
+        Image mem, file;
+        REQUIRE(loadImage(grayRleTga(top), mem));
+        REQUIRE(loadImageFile(grayRleTga(top), file));
+        for (const Image* img : {&mem, &file}) {
+            CHECK(img->getFormat() == FORMAT_I8);
+            CHECK(img->getWidth() == 3);
+            CHECK(img->getHeight() == 2);
+            CHECK(std::vector<uint8_t>(img->getPixels(), img->getPixels() + 6) == expected);
+        }
+    }
+}
+
+TEST_CASE("Image: type 11 is accepted only at 8 bpp and truncated streams are rejected") {
+    for (const int bpp : {16, 24, 32}) {
+        Image a, b;
+        CHECK_FALSE(loadImage(grayRleTga(false, bpp), a));
+        CHECK_FALSE(loadImageFile(grayRleTga(false, bpp), b));
+    }
+    auto cut = grayRleTga(false);
+    cut.resize(cut.size() - 2);
+    Image a, b;
+    CHECK_FALSE(loadImage(cut, a));
+    CHECK_FALSE(loadImageFile(cut, b));
+}
+
+TEST_CASE("texture decode: decodeMemory still refuses grayscale RLE (texture-service follow-up)") {
+    const auto f = grayRleTga(false);
+    CHECK_FALSE(mc2tex::decodeMemory(f.data(), f.size(), "gray.tga", gos_Texture_Detect, 0));
+}
+
 TEST_CASE("texture decode: a TGA file goes through the same header check") {
     auto truncated = tga(4, 4, 32, {1, 2, 3, 4});
     const char* path = "test_texture_decode_truncated.tga";
