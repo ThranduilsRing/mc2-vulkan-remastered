@@ -38,16 +38,24 @@ public:
     const Tier* find(uint32_t tid) const {
         if (tid >= kMaxTypeId) {
             auto it = overflow_.find(tid);
-            return (it != overflow_.end() && (it->second.exact || it->second.blend)) ? &it->second : nullptr;
+            if (it == overflow_.end()) return nullptr;
+            const auto& [key, o] = *it;
+            (void)key;
+            return (o.exact || o.blend) ? &o : nullptr;
         }
         if (tid >= slots_.size()) return nullptr;
         const Tier& s = slots_[tid];
         return (s.exact || s.blend) ? &s : nullptr;
     }
     template <typename F> void forEach(F&& f) const {
-        for (uint32_t tid : touched_) f(tid, tid < kMaxTypeId ? slots_[tid] : overflow_.find(tid)->second);
+        for (uint32_t tid : touched_) f(tid, tid < kMaxTypeId ? slots_[tid] : overflowTier(tid));
     }
 private:
+    const Tier& overflowTier(uint32_t tid) const {
+        const auto& [key, o] = *overflow_.find(tid);
+        (void)key;
+        return o;
+    }
     std::vector<Tier> slots_;
     std::unordered_map<uint32_t, Tier> overflow_;
     std::vector<uint32_t> touched_;
