@@ -175,6 +175,7 @@ add_executable(mc2_tests
     test_prop_list_route.cpp  # colour-prop draw-list routing per packet, tier fringe skip
     test_prop_cull_plan.cpp  # colour-prop compaction skip: dispatch / re-upload / direct per parity slot
     test_prop_lod_state.cpp  # flat per-instance LOD hysteresis table equals the unordered_map it replaced
+    test_prop_tier_slots.cpp  # persistent-tier slots equal the per-feed unordered_map: flattened bytes, runs, generation, lifecycle
     test_prop_lod_retype.cpp  # far/shadow retype and lod_skips_late: single find() equals contains()+at()
     test_prop_lod_evaluation.cpp
     test_searchlight_aim.cpp
