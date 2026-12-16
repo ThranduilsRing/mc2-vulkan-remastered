@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = ROOT / 'data/model_overrides/models.json'
-PINS = ROOT / 'intentional-asset-changes.json'
+PINS = ROOT / 'scripts/intentional-asset-changes.json'
 
 
 def test_updated_trees_include_the_owner_build_replacements():

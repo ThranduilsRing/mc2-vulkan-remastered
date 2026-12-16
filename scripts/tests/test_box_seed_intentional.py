@@ -57,5 +57,5 @@ def test_revision_keep_cmd_appends_only_existing_unlisted_declared_paths():
 
 def test_lane_install_links_declared_intentional_assets():
     src = box_run.REMOTE
-    assert 'intentional-asset-changes.json' in src and '[ -f "$GOLD/$rel" ] || continue' in src
+    assert 'scripts/intentional-asset-changes.json' in src and '[ -f "$GOLD/$rel" ] || continue' in src
     assert src.index("intentional-asset-changes.json") < src.index("cp -f build64-ninja/mc2")

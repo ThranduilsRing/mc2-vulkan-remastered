@@ -45,7 +45,7 @@ def no_declared_assets(monkeypatch):
 
 @pytest.mark.parametrize("after_deploy", [False, True])
 def test_declared_assets_checked_repaired_and_snapshotted(tmp_path, monkeypatch, after_deploy):
-    # Trigger paths: scripts/seed_parity.py, intentional-asset-changes.json.
+    # Trigger paths: scripts/seed_parity.py, scripts/intentional-asset-changes.json.
     assets = {"data/model_overrides/maple/tree.glb": b"glb", "data/tgl/128/maple.tga": b"tga"}
     ref = tree(tmp_path / "v04", {**SHARED, **assets})
     seed = tree(tmp_path / "seed", SHARED)

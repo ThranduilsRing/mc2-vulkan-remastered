@@ -48,7 +48,7 @@ def test_deploy_preserves_asset_declaration_and_shader_publication(tmp_path, mon
     hashes = dp.deploy(items, str(target), False)
     head = "a" * 40
     dp.write_manifest(target, hashes, head)
-    declared = {"data/art/asset_sizes.csv": json.loads((ROOT / "intentional-asset-changes.json").read_text())[
+    declared = {"data/art/asset_sizes.csv": json.loads((ROOT / "scripts/intentional-asset-changes.json").read_text())[
         "data/art/asset_sizes.csv"]}
     assert declared.keys() <= asset_parity.owned_paths(target, declared=declared)
     monkeypatch.setattr(exe_fingerprint, "extract", lambda p: dict(present=True, dirty=0, sha=head))

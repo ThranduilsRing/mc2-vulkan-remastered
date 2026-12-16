@@ -701,7 +701,7 @@ fi
     cp "$GOLD/.data-revision" "$I/.data-revision"
   fi
   # declared intentional assets are linked whatever the golden revision list says (the capture asset guard requires them)
-  python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))))' "$S/intentional-asset-changes.json" 2>/dev/null | while IFS= read -r rel; do
+  python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))))' "$S/scripts/intentional-asset-changes.json" 2>/dev/null | while IFS= read -r rel; do
     [ -f "$GOLD/$rel" ] || continue
     mkdir -p "$I/$(dirname "$rel")" || exit
     case "$rel" in
@@ -1206,7 +1206,7 @@ def box_golden_hashes():
 def intentional_asset_paths():
     """Install-relative paths listed in intentional-asset-changes.json (empty when unreadable)."""
     try:
-        return set(json.loads((Path(__file__).resolve().parents[1] / "intentional-asset-changes.json").read_text(encoding="utf-8")))
+        return set(json.loads((Path(__file__).resolve().parents[1] / "scripts" / "intentional-asset-changes.json").read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return set()
 

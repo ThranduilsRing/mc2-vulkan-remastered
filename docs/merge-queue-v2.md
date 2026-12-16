@@ -25,7 +25,7 @@ Checks run by default only for touched logic: `scripts/contracts-cache-inputs.tx
 
 ## Publishing to v0.4 (`deploy_payload.py --target game`)
 
-Intentional assets are pinned by the committed `intentional-asset-changes.json`,
+Intentional assets are pinned by the committed `scripts/intentional-asset-changes.json`,
 including ignored model overrides and mip textures. Before promotion, archive a
 lane's cooked bytes with `py -3 scripts/deploy_payload.py --from-install <lane-install>`.
 This reads the install and checkout, accepting only bytes matching HEAD's declarations,

@@ -368,7 +368,7 @@ def test_deploy_and_capture_share_exact_payload_ownership(work):
 
 @pytest.mark.parametrize("state", ["missing", "content"])
 def test_declared_cliff_cooks_sync_only_from_pinned_reference(work, state):
-    # Trigger paths: scripts/asset_parity.py, intentional-asset-changes.json.
+    # Trigger paths: scripts/asset_parity.py, scripts/intentional-asset-changes.json.
     rels = [f"data/terrain_layers/{name}.ktx2" for name in
             ("cliff_rock_ah", "cliff_rock_nra", "concrete_detail_pad", "concrete_detail_road")]
     pins = json.loads((ROOT / ap.INTENTIONAL).read_text())
@@ -403,6 +403,7 @@ def declaration_repo(work, monkeypatch):
     git("commit", "--allow-empty", "-qm", "baseline")
     baseline = git("rev-parse", "HEAD")
     def declare(entries):
+        (root / ap.INTENTIONAL).parent.mkdir(parents=True, exist_ok=True)
         (root / ap.INTENTIONAL).write_text(json.dumps(entries), encoding="utf-8")
         git("add", ap.INTENTIONAL)
         git("commit", "-qm", "declare candidate assets")
