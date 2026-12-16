@@ -6,6 +6,8 @@ from .errors import ConvertError
 from .fit import FitBlock
 from .mission_src import Mc1Mission
 from .naming import brain_name
+from .identity import IdentityMap
+from .manifest import CompatibilityIssue
 
 
 def _profile(stand_ins: dict, profile: str) -> dict:
@@ -66,3 +68,9 @@ def group_blocks(m: Mc1Mission) -> list[FitBlock]:
     Groups past the engine's 16 per commander are dropped (their units stay in the mission)."""
     return [(f"Commander{g.commander}Group:{g.group}", [("l", "Mates", list(g.mates))])
             for g in m.groups if g.group < MAX_MOVER_GROUPS]
+
+
+def validate_groups(mission: Mc1Mission, identity: IdentityMap) -> list[CompatibilityIssue]:
+    """Reserve source group/reference validation before any future emission."""
+    # TODO(MC1-05): Report MIS0505 groups 16-21 instead of silently losing them.
+    raise NotImplementedError("MC1-05")

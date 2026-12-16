@@ -11,10 +11,13 @@ the force's placed vehicles: stand-ins never carry the MC1 *_TYPE ids); #include
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import abl_text
 from .naming import include_name
+from .identity import IdentityMap
+from .manifest import CompatibilityIssue
 
 # Ports of library isdeadorfled/NumAlive/NumDead (stock miscfunc.abx) that also count the allied groups; plus the no-op contact helper.
 MC1_HELPERS = """\
@@ -384,3 +387,31 @@ def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = Non
 
 def rewrite_include(src: str, anchors: dict, includes: dict[str, str]) -> tuple[str, RewriteReport]:
     return _rewrite(src, anchors, False)
+
+
+def emit_identity_helpers(identity: IdentityMap) -> str:
+    """Reserve converter-local mc1GetVehicleID ABL generation from explicit IDs."""
+    # TODO(MC1-06): Generate mapped actor lookups without changing stock constants.
+    raise NotImplementedError("MC1-06")
+
+
+def emit_source_type_helpers(identity: IdentityMap) -> str:
+    """Reserve mc1SourceType and mc1NumVehicleType generation from source rosters."""
+    # TODO(MC1-07): Match source type and force rather than scanning broad ID ranges.
+    raise NotImplementedError("MC1-07")
+
+
+def emit_spatial_helpers(identity: IdentityMap) -> str:
+    """Reserve mc1InArea/mc1InHotSpot ABL generation for explicit force rosters."""
+    # TODO(MC1-09): Preserve allied membership and native any/all query semantics.
+    raise NotImplementedError("MC1-09")
+
+
+def audit_calls(sources: Mapping[str, str], identity: IdentityMap) -> list[CompatibilityIssue]:
+    """Reserve signature, force-query, no-op and library dependency auditing.
+
+    Sources map filenames to ABL text. CompatibilityIssue is shared with the
+    manifest so unsupported constructs retain one diagnostic representation.
+    """
+    # TODO(MC1-17): Audit the complete corpus rather than equating rewrites with support.
+    raise NotImplementedError("MC1-17")

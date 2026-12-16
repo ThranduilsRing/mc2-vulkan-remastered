@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .fit import FitBlock
+from .manifest import CompatibilityIssue
 from tools.mc1_convert.fit import parse_fit
 
 from .errors import ConvertError
@@ -140,3 +142,27 @@ def campaign_stems(mc1_root, key: str) -> list[tuple[str, str]]:
     fst = Mc1Fst.open(Path(mc1_root) / "MISSION.FST")
     campaign = read_campaign(fst.read(fit_name).decode("latin-1"))
     return [(f"{prefix}{i + 1:02d}", name.lower()) for i, name in enumerate(campaign.play_order())]
+
+
+# TODO(MC1-22): Preserve authored order and separate non-campaign scenarios.
+@dataclass(frozen=True)
+class CampaignPlan:
+    """Proposed campaign linkage as ordered (output stem, source scenario) pairs."""
+
+    key: str
+    source_file: str
+    missions: tuple[tuple[str, str], ...]
+    extra_scenarios: tuple[str, ...]
+    issues: tuple[CompatibilityIssue, ...]
+
+
+def build_campaign_plan(campaign: Campaign, *, key: str, source_file: str) -> CampaignPlan:
+    """Reserve a base/DM campaign plan without extending the live CAMPAIGNS table."""
+    # TODO(MC1-22): Inventory exactly 30 base and 12 DM entries in authored order.
+    raise NotImplementedError("MC1-22")
+
+
+def campaign_blocks(plan: CampaignPlan) -> list[FitBlock]:
+    """Reserve MC2 GroupNMissionM campaign FIT blocks for an explicit plan."""
+    # TODO(MC1-24): Validate a two-mission shell and required logistics fields.
+    raise NotImplementedError("MC1-24")

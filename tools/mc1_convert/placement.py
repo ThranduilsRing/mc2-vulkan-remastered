@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from .errors import ConvertError
 from .geom import anchor_cell, cell_center_world, terrain_part_id, vertex_of
 from .obj import ObjRecord
+from .manifest import CompatibilityIssue
 
 ANCHOR_CLASSES = frozenset({1, 18, 21, 22})
 # free-cell order within a 3x3 tile, relative to the tile origin (the centre is the anchor cell)
@@ -91,3 +93,20 @@ def place(records: list[ObjRecord], side: int, stand_ins: dict, referenced: set[
                 if p.mc1_id == a.mc1_id and p.cell == a.cell:
                     placements[i] = replace(p, mc2_type=fallback)
     return placements, anchors, warnings
+
+
+def validate_required_anchors(
+    anchors: Mapping[tuple[int, int], Anchor],
+    placements: Sequence[Placement],
+    required: Mapping[tuple[int, int], frozenset[str]],
+    capabilities: Mapping[int, frozenset[str]],
+    *,
+    empty_exceptions: Mapping[tuple[int, int], str],
+) -> list[CompatibilityIssue]:
+    """Reserve anchor validation against target-type capabilities.
+
+    Required capabilities include capture/destruction semantics. Empty-anchor
+    exceptions map source coordinates to reviewed reasons, never blanket skips.
+    """
+    # TODO(MC1-12): Reject missing or unsuitable anchors except reviewed emptiness.
+    raise NotImplementedError("MC1-12")
