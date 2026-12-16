@@ -489,8 +489,10 @@ void buildLocked()
 		// Stock mode: a packed dependency entry never re-skins a stock prop (the loose route is guarded in InitModSearchPaths). Runs once
 		// every pack is mounted so a companion packed later still marks a mover; stock = any non-Mod candidate (stock and base overlays mount first).
 		const auto chainHas = [&](std::string_view k, bool mod) {
-			const auto at = ix.entries.find(std::string(k));
-			return at != ix.entries.end() && std::ranges::any_of(at->second, [&](const Entry& e) { return (e.provider == Provider::Mod) == mod; });
+			const auto it = ix.entries.find(std::string(k));
+			if (it == ix.entries.end()) return false;
+			const auto& [entryKey, chain] = *it;
+			return std::ranges::any_of(chain, [&](const Entry& e) { return (e.provider == Provider::Mod) == mod; });
 		};
 		const std::function<bool(std::string_view)> inPack = [&](std::string_view k) { return chainHas(k, true) || internal::modIndex().contains(std::string(k)); };
 		const std::function<bool(std::string_view)> inStock = [&](std::string_view k) { return chainHas(k, false); };
