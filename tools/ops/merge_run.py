@@ -1,0 +1,634 @@
+#!/usr/bin/env python3
+"""merge_run - the deterministic merge window: no LLM on the normal path (owner 12-16 15:16: merges in 20 min).
+
+The dispatcher starts this in place of the mc2-merge agent (dispatch.do_merge_launch; MC2_MERGE_MODE=agent brings the agent back). One window, one stack:
+
+  prepare (standing install, clean slot) -> claim (merge_queue; look-pending and receipt-pre refusals handed back)
+  -> stack: reset the slot to origin/main and cherry-pick each tip's own commits in READY order; a tip that conflicts goes back to READY and the
+     NEXT window is the LLM mc2-merge agent (it resolves conflicts); the rest go on -> freeze
+  -> phase A: build + incremental deploy into the standing install  ||  lint
+  -> phase B, concurrently:
+       gpu:  merge_gate on the standing install (its deploy stage is REUSED: the install already matches HEAD)
+       sim:  incremental deploy into a second standing install (merge-standing-det, never a per-window clone), then on it, one after another:
+             smoke-lite (the GPU host lease serialises it against merge_gate's game stages), determinism mc2_10, determinism mc2_01, saveload mc2_10
+       cpu:  unit (TreeLock serialises it against merge_gate's harnesses build)
+     every row has its own timeout, so a hang fails that row at its cap (not the window at 45 min)
+  -> a failing row is pinned on the tip(s) whose touched files its log names (or the only runtime tip for a runtime-only row); ambiguous -> drop-one
+     probes of just the failing rows while the budget lasts; culprits are handed back and the survivors are re-gated ONCE
+  -> main_red_alarm push (exact-tree receipt) -> merge_latency finish (DONE + csv) -> receipts post -> guard + accept -> maintools refresh
+  -> post_push detached (dispatch trigger, v0.4 deploy from this slot, slot refresh); it holds the slot via state/post-push/<window>.json
+  -> one W135 `MERGE_RUN <window> PUSHED` line with per-step minutes.
+A tooling/docs-only stack skips build and game rows: lint + scoped contracts + the changed pytest files, then `push --tooling-only`.
+
+Anything the script cannot decide (ambiguous red, a second red, origin/main moved, an infra error, a crash) puts its claimed tips back to READY and
+writes state/merge-use-agent.json: the dispatcher's next window is the LLM mc2-merge agent with that reason. The script resolves no judgment call.
+
+  py -3 tools/ops/merge_run.py --window merge-1216-153000 --repo A:/Games/mc2-slot02          # what the dispatcher runs (cwd = the slot)
+  py -3 tools/ops/merge_run.py --window merge-dry-1 --repo <slot> --no-push --install G:/mc2-installs/<other>   # measure: no queue change, no push
+
+Exit: 0 pushed / nothing to do / --no-push green, 10 every tip handed back, 11 fell back to the agent, 13 environment (dirty slot, lease, crash).
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TOOLS_ROOT = HERE.parents[1]            # the tool tree this script runs from (A:/Games/mc2-maintools); the stack lives in --repo (the slot)
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(TOOLS_ROOT / "scripts"))
+import console_child  # noqa: E402
+import merge_install  # noqa: E402
+import merge_lease  # noqa: E402
+import merge_queue  # noqa: E402
+
+OPS = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok PC ops dir
+PROOFS = os.environ.get("MC2_MERGE_PROOFS", "G:/mc2-proofs")  # drive-path: ok PC proof root
+PY = sys.executable
+BUDGET_S = 20 * 60       # owner 12-16: a merge is 20 min of wall; past this no new re-gate or probe starts
+DET_INSTALL = "merge-standing-det"   # second standing install for the headless sim rows (pc_run's <install>-sim name is its per-run clone: not this)
+# Per-row caps (s): a hang fails THAT row here. Measured p90 (reviews/merge-and-lane-speed-1216-opus.md (e)): build 528 (cold), lint 205, unit 250,
+# det 241, saveload 217, smoke-lite 437, merge_gate 13 min; smoke-lite also waits for the GPU lease while merge_gate's game stages hold it.
+ROW_TIMEOUT = {"build": 15 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "det-deploy": 10 * 60,
+               "determinism:mc2_10": 6 * 60, "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 22 * 60}
+# smoke-lite first: it is the one GPU row of the chain and takes the 2070 lease while merge_gate is still in its offline stages (contracts,
+# harnesses, ~3 min); the headless sim rows then run while merge_gate holds the GPU.
+SIM_CHAIN = ("smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")
+RUNTIME_ONLY = ("build", "unit", "det-deploy", *SIM_CHAIN)   # rows a tooling-only tip cannot break
+FALLBACK_FILE = "merge-use-agent.json"
+TOOLING_PREFIXES = merge_queue.TOOLING_PREFIXES
+HB_EVERY_S = 60
+
+
+# ---------------------------------------------------------------------------------------------------------------------- process layer (faked in tests)
+class Job:
+    """One child process, its own log, its own timeout. wait() -> (rc, timed_out); a timeout kills the child's whole tree (our own pid only)."""
+
+    def __init__(self, argv, cwd, env, log: Path, timeout: float):
+        self.timeout, self.t0 = timeout, time.monotonic()
+        log.parent.mkdir(parents=True, exist_ok=True)
+        self._lf = log.open("wb")
+        self.proc = console_child.run_console(subprocess.Popen, argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=self._lf, stderr=subprocess.STDOUT)
+
+    def wait(self) -> tuple[int, bool]:
+        try:
+            rc, to = self.proc.wait(timeout=max(1.0, self.timeout - (time.monotonic() - self.t0))), False
+        except subprocess.TimeoutExpired:
+            console_child.run_console(subprocess.run, ["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True)
+            self.proc.wait()
+            rc, to = 124, True
+            self._lf.write(f"\n[merge_run] TIMEOUT after {self.timeout:.0f}s: killed its process tree\n".encode())
+        self._lf.close()
+        return rc, to
+
+
+def sh(argv, cwd=None, timeout=300) -> tuple[int, str]:
+    try:
+        r = console_child.run_console(subprocess.run, argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return 124, "timeout"
+    except OSError as ex:
+        return 127, str(ex)
+    return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
+
+
+def start_detached(argv, cwd) -> int:
+    p = console_child.run_console(subprocess.Popen, argv, cwd=cwd, env=console_child.scratch_env(), stdin=subprocess.DEVNULL,  # background-launch: allow python post-push driver, never the game
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return p.pid
+
+
+# ---------------------------------------------------------------------------------------------------------------------- data
+@dataclass
+class Tip:
+    item: str
+    branch: str
+    sha: str
+    files: set = field(default_factory=set)
+    commits: list = field(default_factory=list)
+
+    @property
+    def spec(self) -> str:
+        return f"{self.item}:{self.sha}"
+
+    @property
+    def runtime(self) -> bool:
+        return any(not (f.startswith(TOOLING_PREFIXES) or f.endswith(".md")) for f in self.files) if self.files else True
+
+
+@dataclass
+class Row:
+    name: str
+    rc: int
+    secs: float
+    log: str = ""
+    timed_out: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return self.rc == 0
+
+
+@dataclass
+class Cfg:
+    window: str
+    repo: str
+    install: str
+    ops: str = OPS
+    proofs: str = PROOFS
+    no_push: bool = False
+    max_runtime: int = merge_queue.MAX_RUNTIME_DEFAULT
+    budget_s: float = BUDGET_S
+    maintools: str = str(TOOLS_ROOT)
+    sh: object = sh
+    launch: object = Job
+    detach: object = start_detached
+    now: object = time.monotonic
+
+    @property
+    def det_install(self) -> str:
+        return str(Path(self.install).with_name(DET_INSTALL if Path(self.install).name == merge_install.NAME else Path(self.install).name + "-det"))
+
+
+class Fallback(Exception):
+    """The script cannot decide: claimed tips back to READY, and the next window is the LLM merge agent."""
+
+    def __init__(self, reason: str, rc: int = 11):
+        super().__init__(reason)
+        self.reason, self.rc = reason, rc
+
+
+# ---------------------------------------------------------------------------------------------------------------------- pure helpers
+def look_flag(brief: str) -> str:
+    """A brief header `look: <x>` other than none/no/blank: an owner look decision is pending, never merged by the script."""
+    for ln in brief.splitlines():
+        if not ln.strip():
+            break
+        m = re.match(r"^look:\s*(.*)$", ln, re.I)
+        if m:
+            v = m[1].strip().lower()
+            return "" if v in ("", "none", "no", "n/a", "-") else v
+    return ""
+
+
+def attribute(row: str, log: str, tips: list[Tip]) -> list[Tip]:
+    """Tips a failing row's log names. Score = touched files whose path (or basename of 6+ chars) the log contains. A unique top score names one tip,
+    a tie the tied tips; no hit: the only runtime tip for a runtime-only row; else [] (ambiguous)."""
+    if len(tips) == 1:
+        return list(tips)
+    low = log.replace("\\", "/").lower()
+    scores = []
+    for t in tips:
+        hit = 0
+        for f in t.files:
+            f = f.lower()
+            base = f.rsplit("/", 1)[-1]
+            if f in low or (len(base) >= 6 and base in low):
+                hit += 1
+        scores.append(hit)
+    top = max(scores, default=0)
+    if top > 0:
+        return [t for t, s in zip(tips, scores) if s == top]
+    if row in RUNTIME_ONLY or row == "gate":
+        rt = [t for t in tips if t.runtime]
+        if len(rt) == 1:
+            return rt
+    return []
+
+
+def minutes(s: float) -> str:
+    return f"{s / 60:.1f}"
+
+
+# ---------------------------------------------------------------------------------------------------------------------- the window
+class Merge:
+    def __init__(self, cfg: Cfg):
+        self.c = cfg
+        self.t0 = cfg.now()
+        self.steps: list[tuple[str, float]] = []
+        self.rows: list[Row] = []
+        self.tips: list[Tip] = []
+        self.base = ""
+        self.head = ""
+        self.frozen_sha = ""
+        self.pdir = Path(cfg.proofs) / cfg.window
+        self.gate_n = 0
+        self.note = "starting"
+        self._stop = threading.Event()
+        self.agent_reason = ""   # set when a tip went back for the LLM (conflict): the next window is the agent
+
+    # -- plumbing ------------------------------------------------------------------------------------------------------------------------------------
+    def left(self) -> float:
+        return self.c.budget_s - (self.c.now() - self.t0)
+
+    def hb(self, note: str | None = None) -> None:
+        if note is not None:
+            self.note = note
+        d = Path(self.c.ops) / "state" / "hb"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / self.c.window).write_text(json.dumps({"at": datetime.now().astimezone().isoformat(), "note": f"merge_run: {self.note}"}), encoding="utf-8")
+
+    def _ticker(self) -> None:   # the watchdog calls a merge dead after 15 min of heartbeat silence; a merge_gate run alone is ~10 min
+        while not self._stop.wait(HB_EVERY_S):
+            with contextlib.suppress(OSError):
+                self.hb()
+
+    def hb_done(self) -> None:
+        with contextlib.suppress(OSError):
+            (Path(self.c.ops) / "state" / "hb" / self.c.window).unlink()
+
+    def w135(self, text: str) -> None:
+        with (Path(self.c.ops) / "W135-queue.txt").open("ab") as f:
+            f.write(f"{time.strftime('%H:%M')} {text}\n".encode("utf-8"))
+
+    def git(self, *a, timeout=300) -> tuple[int, str]:
+        return self.c.sh(["git", "-C", self.c.repo, *a], timeout=timeout)
+
+    @contextlib.contextmanager
+    def step(self, name: str):
+        t = self.c.now()
+        self.hb(name)
+        try:
+            yield
+        finally:
+            self.steps.append((name, self.c.now() - t))
+
+    def env(self) -> dict:
+        e = console_child.scratch_env()
+        e["MC2_BOX_MERGE"] = "1"   # pc_run: full pool width, merge binding (--repo/--expect-head required)
+        return e
+
+    def tool(self, *a) -> list:
+        """A maintools tool (queue/receipt/alarm/latency): the tool tree, never the stack under test."""
+        return [PY, str(Path(self.c.maintools) / a[0]), *a[1:]]
+
+    # -- queue ---------------------------------------------------------------------------------------------------------------------------------------
+    def claim(self) -> list[Tip]:
+        ops, w = self.c.ops, self.c.window
+        frozen = merge_queue.resumable_frozen(ops)
+        specs = frozen["specs"] if frozen else None
+        if self.c.no_push:   # measuring: read the queue, change nothing
+            ready = merge_queue.open_ready(ops)
+            if specs:
+                ready = [e for e in ready if any(e.item == s.split(":")[0] for s in specs)]
+            picked, n = [], 0
+            for e in ready:
+                if not specs and merge_queue.tip_is_runtime(e.sha, self.c.repo):
+                    if n >= self.c.max_runtime:
+                        continue
+                    n += 1
+                picked.append(e)
+        else:
+            picked = merge_queue.claim(ops, w, specs, None if specs else self.c.max_runtime, is_runtime=lambda e: merge_queue.tip_is_runtime(e.sha, self.c.repo))
+        self.frozen_sha = frozen["sha"] if frozen else ""
+        return [Tip(e.item, e.branch, e.sha) for e in picked]
+
+    def handback(self, tip: Tip, why: str) -> None:
+        self.tips = [t for t in self.tips if t is not tip]
+        if not self.c.no_push:
+            merge_queue.handback(self.c.ops, why, [tip.spec])
+        self.w135(f"MERGE_RUN {self.c.window} HANDBACK {tip.item} {tip.sha[:9]}: {why}")
+
+    def to_agent(self, tip: Tip, why: str) -> None:
+        """Put one tip back to READY for the LLM merge agent (it resolves what the script cannot, e.g. a rebase conflict)."""
+        self.tips = [t for t in self.tips if t is not tip]
+        self.agent_reason = self.agent_reason or f"{tip.item}: {why}"
+        if not self.c.no_push:
+            merge_queue.transition(self.c.ops, ("CLAIMED",), "READY", [tip.spec], suffix=f"(merge_run: {why[:70]}; LLM merge next)")
+        self.w135(f"MERGE_RUN {self.c.window} TO-AGENT {tip.item} {tip.sha[:9]}: {why}")
+
+    def requeue_all(self, note: str) -> None:
+        if self.c.no_push or not self.tips:
+            return
+        merge_queue.transition(self.c.ops, ("CLAIMED",), "READY", [t.spec for t in self.tips], suffix=f"(merge_run: {note[:80]})")
+
+    def flag_agent(self, reason: str) -> None:
+        if self.c.no_push:
+            return
+        p = Path(self.c.ops) / "state" / FALLBACK_FILE
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"window": self.c.window, "reason": reason[:400], "at": time.time(), "stack_head": self.head,
+                                 "proofs": str(self.pdir)}), encoding="utf-8")
+
+    # -- stack ---------------------------------------------------------------------------------------------------------------------------------------
+    def fetch_main(self) -> str:
+        rc, out = self.git("fetch", "origin", "refs/heads/main:refs/remotes/origin/main", timeout=300)
+        if rc != 0:
+            raise Fallback(f"git fetch origin main failed: {out[-160:]}", 13)
+        return self.git("rev-parse", "origin/main")[1].strip()
+
+    def describe(self, tips: list[Tip]) -> None:
+        for t in tips:
+            if self.git("cat-file", "-e", t.sha + "^{commit}")[0] != 0:   # slots share the lane repo's objects; a farm/pushed-only tip needs a fetch
+                self.git("fetch", "origin", t.branch, timeout=300)
+            rc, out = self.git("rev-list", "--reverse", "--no-merges", f"{self.base}..{t.sha}")
+            t.commits = out.split() if rc == 0 else []
+            rc, out = self.git("diff", "--name-only", f"{self.base}...{t.sha}")
+            t.files = {f.strip().replace("\\", "/") for f in out.splitlines() if f.strip()} if rc == 0 else set()
+
+    def build_stack(self, tips: list[Tip], probe: bool = False) -> list[Tip]:
+        """Reset the slot to base, cherry-pick each tip's commits in READY order. Not a probe: a tip with no commits is handed back, a conflicting
+        tip goes back to READY for the LLM merge. A probe (drop-one experiment) only skips them."""
+        rc, out = self.git("reset", "--hard", self.base)
+        if rc != 0:
+            raise Fallback(f"reset --hard {self.base[:9]} failed: {out[-160:]}", 13)
+        kept = []
+        for t in list(tips):
+            if not t.commits:
+                if not probe:
+                    self.handback(t, "no commits ahead of origin/main (already landed?)")
+                continue
+            before = self.git("rev-parse", "HEAD")[1].strip()
+            rc, out = self.git("cherry-pick", "--allow-empty", "--keep-redundant-commits", *t.commits)
+            if rc != 0:
+                self.git("cherry-pick", "--abort")
+                self.git("reset", "--hard", before)
+                if not probe:
+                    self.to_agent(t, "rebase conflict: " + (re.findall(r"CONFLICT[^\n]*", out) or ["cherry-pick failed"])[0][:90])
+                continue
+            kept.append(t)
+        if not probe:
+            self.tips = kept
+        self.head = self.git("rev-parse", "HEAD")[1].strip()
+        return kept
+
+    # -- rows ----------------------------------------------------------------------------------------------------------------------------------------
+    def pc(self, rows, install: str | None = None, no_build: bool = True) -> list:
+        a = [PY, "tools/pc_run.py", "--repo", self.c.repo, "--expect-head", self.head, "--install", install or self.c.install]
+        return a + (["--no-build"] if no_build else []) + ["--", *rows]
+
+    def run_row(self, name: str, argv: list, ndir: str) -> Row:
+        t = self.c.now()
+        log = self.pdir / ndir / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', name)}.log"
+        self.hb(f"{ndir} row {name} running")
+        rc, to = self.c.launch(argv, self.c.repo, self.env(), log, ROW_TIMEOUT.get(name, 900)).wait()
+        r = Row(name, rc, self.c.now() - t, str(log), to)
+        self.rows.append(r)
+        self.hb(f"{ndir} row {name} {'PASS' if r.ok else 'TIMEOUT' if to else 'FAIL'} {r.secs:.0f}s")
+        return r
+
+    def gate_argv(self, gate_dir: Path, tooling_only: bool) -> list:
+        gate_dir.mkdir(parents=True, exist_ok=True)
+        a = [PY, "scripts/merge_gate.py", "--install", self.c.install, "--base", self.base, "--expect-head", self.head,
+             "--proofs-dir", str(gate_dir), "--log", str(gate_dir / "gate.log")]
+        return a
+
+    def gate_stack(self, only: set | None = None) -> tuple[dict, str]:
+        """Run the rows on HEAD. -> ({row: Row}, merge_gate verdict path or ''). `only` limits to those rows (a probe; build always runs first)."""
+        self.gate_n += 1
+        ndir = f"g{self.gate_n}"
+        want = (lambda n: only is None or n in only)
+        res: dict[str, Row] = {}
+        gate_dir = self.pdir / ndir / "gate"
+        runtime = any(t.runtime for t in self.tips)
+
+        def chain(items):
+            for n, argv in items:
+                r = self.run_row(n, argv, ndir)
+                res[n] = r
+                if not r.ok:
+                    return   # a red link (e.g. the det deploy) stops its own chain only
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            if not runtime:   # tooling/docs-only: no build, no game rows
+                futs = [pool.submit(chain, [(n, self.pc([n]))]) for n in ("lint", "contracts") if want(n)]
+                tests = sorted({f for t in self.tips for f in t.files if re.search(r"(^|/)test_[^/]*\.py$", f)})
+                if tests and want("pytest"):
+                    futs.append(pool.submit(chain, [("pytest", self.pc(["pytest:" + " ".join(tests)]))]))
+                for f in futs:
+                    f.result()
+                return res, ""
+            f_lint = pool.submit(chain, [("lint", self.pc(["lint"]))]) if want("lint") else None
+            res["build"] = self.run_row("build", self.pc(["build"], no_build=False), ndir)
+            if not res["build"].ok:
+                if f_lint:
+                    f_lint.result()
+                return res, ""
+            futs = [f_lint] if f_lint else []
+            sim = [(n, self.pc([n], self.c.det_install)) for n in SIM_CHAIN if want(n)]
+            if sim:
+                futs.append(pool.submit(chain, [("det-deploy", self.pc(["build"], self.c.det_install, no_build=False))] + sim))
+            if want("unit"):
+                futs.append(pool.submit(chain, [("unit", self.pc(["unit"]))]))
+            if want("gate"):
+                res["gate"] = self.run_row("gate", self.gate_argv(gate_dir, False), ndir)
+            for f in futs:
+                f.result()
+        vp = gate_dir / "gate-verdict.json"
+        return res, (str(vp) if vp.is_file() else "")
+
+    @staticmethod
+    def failing(res: dict) -> dict:
+        return {n: r for n, r in res.items() if not r.ok}
+
+    def culprits(self, bad: dict) -> list[Tip]:
+        """Pin every failing row on tip(s); ambiguous rows are probed by dropping one tip at a time (only those rows rerun) while the budget lasts."""
+        found: list[Tip] = []
+        ambiguous = []
+        for n, r in bad.items():
+            txt = Path(r.log).read_text(encoding="utf-8", errors="replace")[-200000:] if r.log and Path(r.log).is_file() else ""
+            who = attribute(n, txt, self.tips)
+            if who and len(who) < len(self.tips) or len(who) == 1:
+                found += [t for t in who if t not in found]
+            else:
+                ambiguous.append(n)
+        if ambiguous and not found and len(self.tips) > 1:
+            full = list(self.tips)
+            for t in reversed(full):   # newest first
+                if self.left() < 6 * 60:
+                    break
+                rest = [x for x in full if x is not t]
+                with self.step(f"probe-{t.item[:16]}"):
+                    self.build_stack(rest, probe=True)
+                    pres, _ = self.gate_stack(set(ambiguous))
+                if pres and not self.failing(pres):
+                    found.append(t)
+                    break
+            self.tips = full
+        return found
+
+    # -- finish --------------------------------------------------------------------------------------------------------------------------------------
+    def push(self, verdict: str, tooling_only: bool) -> None:
+        if self.fetch_main() != self.base:
+            raise Fallback(f"origin/main moved off {self.base[:9]} during the gate: the gated tree is not what would land", 11)
+        a = self.tool("tools/main_red_alarm.py", "--root", self.c.repo, "push") + (["--verdict", verdict] if verdict else []) + (["--tooling-only"] if tooling_only else [])
+        if self.c.no_push:
+            a.append("--dry-run")
+        rc, out = self.c.sh(a, cwd=self.c.maintools, timeout=400)
+        if rc != 0:
+            raise Fallback(f"main_red_alarm push refused/failed: {out[-240:]}", 11)
+
+    def post(self, verdict: str) -> None:
+        sh, mt = self.c.sh, self.c.maintools
+        sh(self.tool("tools/ops/merge_latency.py", "--ops-dir", self.c.ops, "finish", "--sha", self.head, *[t.spec for t in self.tips]), cwd=mt, timeout=120)
+        merge_queue.unfreeze(self.c.ops)
+        for t in self.tips:
+            rc, out = sh(self.tool("tools/merge_receipt_check.py", "--phase", "post", "--item", t.item, "--reviewed", t.sha, "--root", self.c.repo), cwd=mt, timeout=120)
+            if rc != 0:
+                self.w135(f"MERGE_RUN {self.c.window} RECEIPT-POST FAILED {t.item} {t.sha[:9]}: {out[-160:]}")
+        sh(self.tool("tools/main_red_alarm.py", "--root", self.c.repo, "guard", "--gated", self.head, "--remote"), cwd=mt, timeout=300)
+        if verdict:
+            sh(self.tool("tools/main_red_alarm.py", "--root", self.c.repo, "accept", "--verdict", verdict), cwd=mt, timeout=300)
+        sh(["git", "-C", mt, "fetch", "-q", "origin"], timeout=300)
+        if not sh(["git", "-C", mt, "status", "--porcelain", "--untracked-files=no"], timeout=60)[1]:
+            sh(["git", "-C", mt, "checkout", "-q", "--detach", "origin/main"], timeout=120)
+
+    def post_push(self, verdict: str) -> None:
+        """Detached: dispatch trigger, v0.4 deploy from this (gated) slot, free-slot refresh. --window makes it hold the slot (dispatch reads
+        state/post-push/<window>.json) so no lane can move the tree under the deploy."""
+        argv = self.tool("tools/ops/post_push.py", "--sha", self.head, "--verdict", verdict or str(self.pdir / "no-verdict.json"), "--tree", self.c.repo,
+                         "--head", self.head, "--ops-dir", self.c.ops, "--window", self.c.window)
+        try:
+            pid = self.c.detach(argv, self.c.maintools)
+            self.w135(f"MERGE_RUN {self.c.window} post_push started pid {pid} (v0.4 deploy from {self.c.repo})")
+        except OSError as ex:
+            self.w135(f"DEPLOY-PENDING {self.head[:12]} post_push could not start: {ex}")
+
+    def summary(self, outcome: str) -> str:
+        per = " ".join(f"{n}={minutes(s)}" for n, s in self.steps)
+        rows = " ".join(f"{r.name}={r.secs:.0f}s{'' if r.ok else '!'}" for r in self.rows)
+        return (f"MERGE_RUN {self.c.window} {outcome} tips={','.join(t.item for t in self.tips) or '-'} total={minutes(self.c.now() - self.t0)}min "
+                f"[{per}] rows[{rows}] proofs={self.pdir.as_posix()} [MEASURED]")
+
+    # -- the window ----------------------------------------------------------------------------------------------------------------------------------
+    def run(self) -> int:
+        tick = threading.Thread(target=self._ticker, name="merge_run-hb", daemon=True)
+        tick.start()
+        try:
+            rc = self._run()
+            if self.agent_reason:
+                self.flag_agent(f"tip(s) left for the LLM merge: {self.agent_reason}")
+            return rc
+        except Fallback as fb:
+            self.requeue_all(fb.reason)
+            self.flag_agent(fb.reason)
+            self.w135(self.summary(f"FALLBACK({fb.reason[:160]})") + ("; next window = LLM merge agent" if not self.c.no_push else " (dry run: nothing changed)"))
+            return fb.rc
+        except Exception as ex:   # noqa: BLE001  a crash is a fallback, never a silent half-merge
+            self.requeue_all(f"crashed {type(ex).__name__}")
+            self.flag_agent(f"merge_run crashed: {ex!r}")
+            self.w135(self.summary(f"CRASH({type(ex).__name__}: {str(ex)[:120]})"))
+            return 13
+        finally:
+            self._stop.set()
+            self.hb_done()
+            self.release_lease()
+
+    def release_lease(self) -> None:
+        """The dispatcher handed the merge lease to this pid: free it on the way out so the next window starts on the next pass (a stale-pid lease
+        would also be taken over, but only after the dispatcher notices)."""
+        if self.c.no_push:
+            return
+        with contextlib.suppress(Exception):
+            d = merge_lease.read(self.c.ops) or {}
+            if d.get("pid") == os.getpid() or d.get("window") == self.c.window:
+                merge_lease.release(self.c.ops, d.get("session"))
+
+    def _run(self) -> int:
+        c = self.c
+        with self.step("prepare"):
+            if Path(c.install).resolve() == merge_install.path().resolve():
+                merge_install.prepare()   # REUSE | FRESH (the first deploy creates it) | REBUILD (a stale/broken one is removed)
+            if self.git("status", "--porcelain", "--untracked-files=no")[1]:
+                raise Fallback("slot worktree is dirty", 13)
+            self.base = self.fetch_main()   # claim classifies tips runtime/tooling against the slot's origin/main
+        with self.step("claim"):
+            self.tips = self.claim()
+            if not self.tips:
+                self.w135(self.summary("NOTHING-TO-MERGE"))
+                return 0
+            self.w135(f"MERGE_RUN {c.window} CLAIMED {' '.join(t.spec[:len(t.item) + 10] for t in self.tips)}")
+            for t in list(self.tips):
+                lf = look_flag(merge_queue.brief_text(c.ops, t.item))
+                if lf:
+                    self.handback(t, f"look pending ({lf[:30]}): owner OK needed")
+                    continue
+                rc, out = c.sh(self.tool("tools/merge_receipt_check.py", "--phase", "pre", "--item", t.item, "--reviewed", t.sha, "--branch", t.branch,
+                                         "--root", c.repo), cwd=c.maintools, timeout=120)
+                if rc != 0:
+                    self.handback(t, "receipt pre refused: " + (out.splitlines() or ["?"])[-1][:60])
+        verdict, tooling_only = "", False
+        for attempt in (1, 2):
+            with self.step(f"stack{attempt}"):
+                self.base = self.fetch_main()
+                self.describe(self.tips)
+                if attempt == 1 and self.frozen_sha and self.git("merge-base", "--is-ancestor", self.base, self.frozen_sha)[0] == 0 \
+                        and self.git("rev-parse", "--verify", "-q", self.frozen_sha + "^{commit}")[0] == 0:
+                    self.git("reset", "--hard", self.frozen_sha)   # resume exactly the frozen stack: same tree, so pc_run/merge_gate reuse their receipts
+                    self.head = self.frozen_sha
+                else:
+                    self.build_stack(self.tips)
+                if not self.tips:
+                    self.w135(self.summary("EMPTY-STACK (every tip handed back or left for the agent)"))
+                    return 10
+                if not c.no_push:
+                    merge_queue.freeze(c.ops, c.window, f"claude/{c.window}", self.head, str(self.pdir), [t.spec for t in self.tips])
+            tooling_only = not any(t.runtime for t in self.tips)
+            with self.step(f"gate{attempt}"):
+                res, verdict = self.gate_stack()
+            bad = self.failing(res)
+            if not bad and (tooling_only or verdict):
+                break
+            if not bad:
+                raise Fallback("merge_gate passed its rows but left no gate-verdict.json", 11)
+            self.w135(f"MERGE_RUN {c.window} gate{attempt} FAILED rows: " + ", ".join(f"{n}(rc={r.rc}{' TIMEOUT' if r.timed_out else ''}, {r.log})" for n, r in bad.items()))
+            if attempt == 2:
+                raise Fallback("the re-gated stack failed again: " + ",".join(bad), 11)
+            if self.left() < 6 * 60:
+                raise Fallback(f"gate failed ({','.join(bad)}) with {minutes(self.left())} min of budget left", 11)
+            with self.step("attribute"):
+                cul = self.culprits(bad)
+            if not cul:
+                raise Fallback("gate failed and no tip could be named: " + ",".join(bad), 11)
+            for t in cul:
+                self.handback(t, "gate FAIL " + ",".join(bad) + " " + (next(iter(bad.values())).log or ""))
+            if not self.tips:
+                self.w135(self.summary("EMPTY-STACK after culprits"))
+                return 10
+        with self.step("push"):
+            self.push(verdict, tooling_only)
+        if c.no_push:
+            self.w135(self.summary(f"DRYRUN-GREEN head={self.head[:12]} (NOT pushed)"))
+            return 0
+        self.w135(f"MERGE_RUN {c.window} PUSHED {self.head[:12]} at {minutes(c.now() - self.t0)} min")
+        with self.step("post"):
+            self.post(verdict)
+        self.post_push(verdict)
+        self.w135(self.summary(f"PUSHED {self.head[:12]}"))
+        return 0
+
+
+# ---------------------------------------------------------------------------------------------------------------------- CLI
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--window", required=True)
+    ap.add_argument("--repo", default="", help="the slot worktree holding the stack (default: cwd)")
+    ap.add_argument("--install", default=str(merge_install.path()))
+    ap.add_argument("--ops-dir", default=OPS)
+    ap.add_argument("--no-push", action="store_true", help="measure: no queue change, no push, no deploy; the rows run for real")
+    ap.add_argument("--budget-min", type=float, default=BUDGET_S / 60)
+    ap.add_argument("--max-runtime", type=int, default=merge_queue.MAX_RUNTIME_DEFAULT)
+    a = ap.parse_args(argv)
+    repo = os.path.abspath(a.repo or os.getcwd())
+    try:   # below-normal priority, off the game cores, for us and every child (builds never compete with the owner's game)
+        from smoke_lib import lane_pin
+        lane_pin.pin_self(repo)
+    except Exception:  # noqa: BLE001 a pin failure never fails a merge
+        pass
+    cfg = Cfg(a.window, repo, a.install, a.ops_dir, no_push=a.no_push, max_runtime=a.max_runtime, budget_s=a.budget_min * 60)
+    return Merge(cfg).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

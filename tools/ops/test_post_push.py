@@ -53,3 +53,24 @@ def test_trigger_dispatch_runs_the_on_demand_task_and_logs_a_failure(tmp_path):
     assert calls[0][0] == ["schtasks", "/Run", "/TN", "mc2-dispatch"]
     assert post_push.trigger_dispatch(fake([1], []), tmp_path) == 1
     assert "schtasks /Run /TN mc2-dispatch rc=1" in (tmp_path / "W135-queue.txt").read_text()
+
+
+def test_window_hold_names_this_pid_during_the_deploy_and_is_gone_after(tmp_path, monkeypatch):
+    import json
+    import os
+    seen = {}
+    def run(sha, verdict, tree, ops, head=""):
+        p = post_push.hold_path(ops, "merge-1216-1")
+        seen["during"] = json.loads(p.read_text(encoding="utf-8"))["pid"] if p.exists() else None
+        return 0
+    monkeypatch.setattr(post_push, "run", run)
+    monkeypatch.setattr(post_push, "trigger_dispatch", lambda ops=None: 0)
+    monkeypatch.setattr(post_push, "refresh_slots", lambda ops: 0)
+    assert post_push.main(["--sha", "a" * 40, "--verdict", "v", "--ops-dir", str(tmp_path), "--window", "merge-1216-1"]) == 0
+    assert seen["during"] == os.getpid() and not post_push.hold_path(tmp_path, "merge-1216-1").exists()
+    monkeypatch.setattr(post_push, "run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("deploy crashed")))
+    try:
+        post_push.main(["--sha", "a" * 40, "--verdict", "v", "--ops-dir", str(tmp_path), "--window", "merge-1216-2"])
+    except RuntimeError:
+        pass
+    assert not post_push.hold_path(tmp_path, "merge-1216-2").exists()   # a crash never leaves the slot held

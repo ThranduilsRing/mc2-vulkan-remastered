@@ -14,7 +14,7 @@ MERGE_GATE_INSTALL = INSTALL_ROOT + "/merge-gate"
 
 # ONE protected-install list for every install GC / cleanup tool (tools/lane_slot.py gc, tools/install_gc.py, A:/Games/mc2-ops/cleanup_lane_install.py).
 # Never deleted by any automatic cleanup: owner installs, golden builds, the persistent gate/smoke installs, seeds, mod installs.
-PROTECTED_PREFIXES = ("owner-test-", "v0.4", "_", "merge-acceptance", "mc2-win64-v0.4", "mods", "merge-gate", "mod_smoke", "mod-install")
+PROTECTED_PREFIXES = ("owner-test-", "v0.4", "_", "merge-acceptance", "merge-standing", "mc2-win64-v0.4", "mods", "merge-gate", "mod_smoke", "mod-install")
 PROTECTED_SUBSTRINGS = ("v0.4", "owner-test", "_lean-seed", "mc2x", "exodus", "magicexpansion", "mechcommanderomnitech", "mco-carver", "mod-install",
                         "merge-gate", "mod_smoke")
 
