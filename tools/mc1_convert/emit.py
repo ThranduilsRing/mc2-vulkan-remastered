@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, obj_teams, parts, settings, water
+from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, obj_teams, parts, pilots, settings, water
 from .dat import read_dat
 from .elv import read_elv
 from .errors import ConvertError
@@ -198,7 +198,16 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     extra = settings.extra_marker_objectives(overrides, len(mission.objectives))
     if extra:
         obj_blocks[1] = ("Team0Objectives", [("ul", "NumObjectives", len(mission.objectives) + len(extra) // 2)])
-    fit_blocks = (parts.warrior_part_blocks(mission, stand_ins)
+    template_pilot = (template_root / "missions" / "warriors" / f"{stand_ins['pilots']['*']}.fit")
+    converted_pilots: dict[str, str] = {}
+    for w in mission.warriors:
+        key = f"data/missions/warriors/{w.profile.lower()}.fit"
+        if w.profile.upper() not in converted_pilots and template_pilot.exists() and mfst.has(key):
+            name = pilots.profile_name(w.profile)
+            (out_missions / "warriors" / f"{name}.fit").write_bytes(pilots.convert(
+                _read_text(mfst, key), template_pilot.read_text(encoding="latin-1"), w.profile).encode("latin-1"))
+            converted_pilots[w.profile.upper()] = name
+    fit_blocks = (parts.warrior_part_blocks(mission, stand_ins, converted_pilots)
                   + [("Teams", [])] + parts.group_blocks(mission)
                   + obj_blocks + extra
                   + [(f"Team{t}Objectives", [("ul", "NumObjectives", 0)]) for t in range(1, 8)]
