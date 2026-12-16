@@ -712,3 +712,66 @@ TEST_CASE("MissionEnvironment/slow long mission float clock exceeds one tick") {
     const double t=double((*curve)->start)+double((*curve)->rate)*39600;
     CHECK(std::abs(double(float(t))-t)>double((*curve)->rate)/30);
 }
+
+// MODDING-12.5 S2a: the same guard for a dependency whose files live ONLY in its own mod.mc2pak (no loose copy): a stock prop
+// stays stock, a mover (companion arm in stock, or companion packed in the dependency itself) stays overridable, and a
+// loose + packed mix is protected on both routes. Asserts through the production File / VFS APIs.
+TEST_CASE("MODDING-12.5/stock props guard: dependency files only in mod.mc2pak, cold init, cached hit and active remount") {
+    MountedProfiles files;
+    std::filesystem::create_directories("paks");
+    {
+        const auto bytes = storedPak({{"data/tgl/hangar.tgl", "stock-hangar"}, {"data/tgl/atlas.tgl", "stock-atlas"},
+                                      {"data/tgl/atlasleftarm.tgl", "stock-arm"}, {"data/tgl/tank.tgl", "stock-tank"},
+                                      {"data/tgl/barn.tgl", "stock-barn"}}, "stock_props.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/prop-pack/mod.json", R"({"id":"prop-pack","type":"assets"})");
+    {
+        // tank: the companion arm is packed in the dependency only (listed AFTER tank.tgl); onlypack: proves the pack mounted.
+        const auto bytes = storedPak({{"data/tgl/hangar.tgl", "pack-hangar"}, {"data/tgl/atlas.tgl", "pack-atlas"},
+                                      {"data/tgl/tank.tgl", "pack-tank"}, {"data/tgl/tankleftarm.tgl", "pack-tankarm"},
+                                      {"data/tgl/onlypack.tgl", "pack-only"}}, "prop_pack.fst");
+        std::ofstream out("mods/prop-pack/mod.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/prop-pack/data/tgl/barn.tgl", "loose-barn");   // loose + packed mix
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("prop-pack");
+    const auto mounted = [] {
+        // An ignored archive proves nothing: the dependency pack must be in the chain before any stock-wins result is read.
+        const auto chain = mc2::vfs::candidates("data/tgl/onlypack.tgl");
+        REQUIRE(chain.size() == 1);
+        CHECK(chain[0].provider == mc2::vfs::Provider::Mod);
+        CHECK(chain[0].mountName == "prop-pack");
+    };
+    const auto stockOnly = [&] {
+        mounted();
+        CHECK(readThroughFile("data/tgl/hangar.tgl") == "stock-hangar");   // packed prop override refused
+        CHECK(readThroughFile("data/tgl/barn.tgl") == "stock-barn");       // loose prop override refused
+        CHECK(LookupModOwner("data/tgl/barn.tgl") == nullptr);
+        CHECK(readThroughFile("data/tgl/atlas.tgl") == "pack-atlas");      // mover: stock companion arm
+        CHECK(readThroughFile("data/tgl/tank.tgl") == "pack-tank");        // mover: companion packed in the dependency
+    };
+    {
+        mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+        InitModSearchPaths("mods");
+    }
+    SUBCASE("cold init") { stockOnly(); }
+    SUBCASE("cached index hit") {
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        stockOnly();
+    }
+    SUBCASE("active mod remounted as dependency") {
+        {
+            mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> asActive("prop-pack");
+            mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+            InitModSearchPaths("mods");
+            CHECK(readThroughFile("data/tgl/hangar.tgl") == "pack-hangar");   // active mod keeps its prop overrides
+            CHECK(readThroughFile("data/tgl/barn.tgl") == "loose-barn");
+        }
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        stockOnly();
+    }
+}

@@ -1370,6 +1370,13 @@ bool allowsPackedModEntry(std::string_view modId, std::string_view key)
     // Shapes and their INIs stay loose. Only their referenced textures can be packed.
     return !mc2::mods::stockCompatModels(g_activeModId.empty(), modId) || stockCompatTexture(key);
 }
+// Stock mode: a packed dependency entry that would re-skin a stock prop is refused, the same predicate as the loose stock-props guard.
+bool refusesPackedStockProp(std::string_view modId, std::string_view key, const std::function<bool(std::string_view)>& inPack,
+                            const std::function<bool(std::string_view)>& inStock)
+{
+    return g_activeModId.empty() && !mc2::mods::stockCompatModels(true, modId) && modId != "mc2-industrial-kit" &&
+           modId != "mc2-vehicle-kit" && mc2::mods::replacesStockProp(key, inPack, inStock);
+}
 const std::string& modsAbsRoot() { return g_modsAbsRoot; }
 bool shouldSearchMods(std::string_view fileName) { return ShouldSearchMods(fileName); }
 bool isAbsolutePath(std::string_view p) { return IsAbsolutePath(p); }
