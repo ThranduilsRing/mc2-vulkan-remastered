@@ -247,13 +247,15 @@ long	LogisticsData::save( FitIniFile& file )
 			(*mIter)->save( file, mechCount++ );
 		}
 
+	if ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused or short write above (the sub-saves' results are not returned)
+
 	switch (mc2::career::save(file, career, careerRaw))
 	{
 		case mc2::career::Save::io_error: return BAD_WRITE_ERR;
 		case mc2::career::Save::invalid: MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; its block was not written (the rest of the save is complete)"); break;
 		default: break;
 	}
-	return 0;
+	return file.writeFailed() ? BAD_WRITE_ERR : 0;
 }
 
 // WHAT: returns the roster to what a cold start has (stock pilots, designer variants, nothing owned). WHY: a campaign start, a save load and a

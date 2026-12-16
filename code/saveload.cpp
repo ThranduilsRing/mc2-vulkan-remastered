@@ -1,6 +1,9 @@
 #include <filesystem>
 #include "steady_ticks.h"
 #include "save_archive.h"
+#include "save_staged.h"
+#include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 #include "../GameOS/gameos/crash_content.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "save_exactness.h"
@@ -165,9 +168,13 @@ void Mission::save (mc2::czstring saveFileName)
 	const std::string campaignName = LogisticsData::instance->getCampaignName();
 	const char *cmpName = campaignName.c_str();
 
+	// The packets go to "<save>.tmp" and replace the previous save only when every write and the close took (File::writeFailed latches
+	// them all, the seek table included); a failed quicksave leaves the old file untouched and no scratch behind.
 	PacketFile saveFile;
-	long result = saveFile.create(const_cast<char *>(saveFileName));
-
+	long result = 0;
+	const bool saved = mc2::saveStaged( saveFileName,
+	[&]( const auto& scratch ) { return NO_ERR == saveFile.createWithCase( scratch.c_str() ); },
+	[&]() -> long {
 	loadProgress = 1.0f;
 
 	// MOVE's count-only writer includes the map's door packets. A fixed 20000
@@ -402,8 +409,13 @@ void Mission::save (mc2::czstring saveFileName)
     if (!mc2::save::encodeSections(sections, container, &why)) Fatal(0, "Save section container failed");
     saveFile.writePacket(currentPacket, container.data(), static_cast<unsigned int>(container.size()), STORAGE_TYPE_ZLIB);
     ++currentPacket;
-
-	saveFile.close();
+	return 0;
+	},
+	[&]() { saveFile.close(); return !saveFile.writeFailed(); },
+	[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+	[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
+	if ( !saved )
+		soundSystem->playDigitalSample(INVALID_GUI);
 
 	while (mc2IsInMouseTimer)
 		;
