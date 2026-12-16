@@ -13,6 +13,7 @@
 #include "../../RenderCore/StaticPropOrigin.h"
 #include "../../RenderCore/PropListRoute.h"
 #include "../../RenderCore/PropRecordCache.h"
+#include "gos_static_prop_tier_slots.h"
 
 void GpuStaticPropBatcher::captureMoverShadowShape(const void* owner, TG_MultiShape* multi) {
     if (!multi || !multi->listOfShapes || !s_geometryFinalized || g_mechPreviewRenderDepth>0) return;
@@ -181,12 +182,8 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
         bool reusable = false;
     };
     static std::unordered_map<uint32_t, PersistentLodRoute> s_lodCache;
-    struct PersistentTier {
-        const std::vector<GpuStaticPropInstance>* exact;
-        const std::vector<GpuStaticPropInstance>* blend;
-    };
-    static std::unordered_map<uint32_t, PersistentTier> persistentTiers;
-    persistentTiers.clear();
+    static PropTierSlots<std::vector<GpuStaticPropInstance>, std::vector<GpuStaticPropInstance>> persistentTiers;
+    persistentTiers.reset();
     static const bool s_statsOn = mc2_diag::tagRequested("TREE_LOD_STATS");
     const bool lodActive = s_lodOn && !s_lodGroups.empty();
     { ZoneScopedN("VKIsl.Props.MainFeed.LODRoute"); MC2_HITCH_CAUSE("VKIsl.Props.MainFeed.LODRoute");
@@ -303,7 +300,7 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                     }
                     maxTreeD = (std::max)(maxTreeD, cache.maxDistance);
                     for (int tier = 0; tier < g.count; ++tier) {
-                        persistentTiers[g.target[tier]] = {&cache.exact.tiers[tier], &cache.blend[tier]};
+                        persistentTiers.set(g.target[tier], &cache.exact.tiers[tier], &cache.blend[tier]);
                     }
                 }
             }
@@ -325,11 +322,11 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
             };
             for (const auto& [tid, vec] : s_lodOut) countTier(tid, vec);
             uint64_t blendInst = 0;   // instances in the +-8% dither band (submitted at two LODs)
-            for (const auto& [tid, tier] : persistentTiers) {
+            persistentTiers.forEach([&](uint32_t tid, const auto& tier) {
                 countTier(tid, *tier.exact);
                 countTier(tid, *tier.blend);
                 blendInst += tier.blend->size();
-            }
+            });
             if (mc2_diag::tagRequested("TREE_LOD_STATS")) mc2::fmt::print_err("[TREE_LOD_BAND v1] frame={} blend_inst={}\n", mainView.frame, mc2::fmt::as_u64(blendInst));
             mc2::fmt::print_err("[TREE_LOD_STATS] frame={} lodActive={} d={} rowY={} viewport={}x{} inst={} {} {} {} {} tris={} {} {} {} {}\n", mainView.frame, lodActive, maxTreeD, rowY, mainView.viewport[2], mainView.viewport[3], mc2::fmt::as_u64(inst[0]), mc2::fmt::as_u64(inst[1]), mc2::fmt::as_u64(inst[2]), mc2::fmt::as_u64(inst[3]), mc2::fmt::as_u64(inst[4]),
                 mc2::fmt::as_u64(tris[0]), mc2::fmt::as_u64(tris[1]), mc2::fmt::as_u64(tris[2]), mc2::fmt::as_u64(tris[3]), mc2::fmt::as_u64(tris[4]));
@@ -343,18 +340,18 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
     for (const auto& [storeType, storeInsts] : s_persistentStaticStore) typeIds.push_back(storeType);
     for (const auto& [bucketType, bucketRef] : s_bucketsByType) typeIds.push_back(bucketType);
     if (lodActive) for (const auto& [lodTid, lodVec] : s_lodOut) if (!lodVec.empty()) typeIds.push_back(lodTid);
-    if (lodActive) for (const auto& [tid, tier] : persistentTiers)
+    if (lodActive) persistentTiers.forEach([&](uint32_t tid, const auto& tier) {
         if (!tier.exact->empty() || !tier.blend->empty()) typeIds.push_back(tid);
+    });
     std::sort(typeIds.begin(), typeIds.end());
     typeIds.erase(std::unique(typeIds.begin(), typeIds.end()), typeIds.end());
     }
     { ZoneScopedN("VKIsl.Props.MainFeed.Flatten"); MC2_HITCH_CAUSE("VKIsl.Props.MainFeed.Flatten");
     for (uint32_t tid : typeIds) {
         const auto first = static_cast<uint32_t>(feedCursor);
-        if (lodActive) if (auto p = persistentTiers.find(tid); p != persistentTiers.end()) {
-            const auto& [type, tier] = *p;
-            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier.exact));
-            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier.blend));
+        if (lodActive) if (const auto* tier = persistentTiers.find(tid)) {
+            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier->exact));
+            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier->blend));
         }
         if (lodActive) if (auto lo = s_lodOut.find(tid); lo != s_lodOut.end()) {
             const auto& [loTid, loVec] = *lo;
