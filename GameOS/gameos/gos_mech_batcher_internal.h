@@ -55,7 +55,7 @@ struct TypeLodKeyHash {
 // Per-frame pending submit list.
 struct PendingSubmit {
     GpuMechSubmitDesc        desc;
-    std::vector<GpuMechBone> bones;          // staged from listOfShapes[i].shapeToWorld
+    uint32_t                 boneOffset = 0; // first of this submit's numBones entries in s_pendingBones
     uint32_t                 texOffset = 0;  // first of this submit's per-packet live gosHandles in s_pendingPacketTex
     uint32_t                 typeLodIdx;
 };
@@ -96,6 +96,7 @@ extern std::vector<GpuMechPacket> s_packets;
 extern std::unordered_map<TypeLodKey, uint32_t, TypeLodKeyHash> s_typeLodIndex;
 extern std::vector<PendingSubmit> s_pendingSubmits;
 extern std::vector<uint32_t> s_pendingPacketTex;  // retained; cleared wherever s_pendingSubmits is
+extern std::vector<GpuMechBone> s_pendingBones;   // retained bone stream; swapped into s_vkMechBoneSnapshot by writeBones
 extern std::vector<ExtractedMechPacket> s_mechExtractPersist;
 extern uint64_t s_lastFlushSubmitCount;
 extern int s_shadowTypesDrawn;
