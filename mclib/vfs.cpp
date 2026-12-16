@@ -968,6 +968,18 @@ static void ScanModDuplicateContent(const char* absRoot, const std::string& acti
     fflush(stdout);
 }
 
+// The one stock probe: a loose file, an FST entry, or stock that lives only in paks/stock.mc2pak (or a packed base overlay).
+// Any non-mod candidate counts, a mod entry never does.
+static bool stockHas(std::string_view k) {
+    const std::string path(k);
+    long handle = -1;
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr) return true;
+    for (const auto& candidate : mc2::vfs::candidates(mc2::vfs::key(path)))
+        if (candidate.provider != mc2::vfs::Provider::Mod) return true;
+    return false;
+}
+
 static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     // Parse MC2_LOG_FILE_RESOLVE: absent/empty -> 0; any non-numeric non-empty -> 1 (compat);
     // numeric -> atoi (so "1" -> 1, "2" -> 2).
@@ -1215,11 +1227,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
                 if (!mechAssets.contains(key) && !stockCompatTexture(key, state.compatTextures) &&
                     !mc2purchase::mountsCompatChassisCsv(key,
                         [&](std::string_view stem) { return mechAssets.contains("data/tgl/" + std::string(stem) + ".ini"); },
-                        [](const std::string& path) {
-                            long handle = -1;
-                            std::error_code ec;
-                            return std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr;
-                        })) continue;
+                        [](const std::string& path) { return stockHas(path); })) continue;
                 const auto [where, inserted] = state.index.try_emplace(key, entry);
                 if (!inserted)
                     state.shadowedBy[key].push_back(dep);
@@ -1259,16 +1267,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
         // STOCK-PROPS GUARD: packs mounted for a stock campaign add mechs/vehicles but never re-skin stock props/buildings.
         size_t propsKept = 0;
         const auto inPack = [&](std::string_view k) { return state.index.contains(std::string(k)); };
-        const auto inStock = [](std::string_view k) {
-            const std::string path(k);
-            long handle = -1;
-            std::error_code ec;
-            if (std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr) return true;
-            // Stock that lives only in paks/stock.mc2pak (or a packed base overlay): any non-mod candidate counts, a mod entry never does.
-            for (const auto& candidate : mc2::vfs::candidates(mc2::vfs::key(path)))
-                if (candidate.provider != mc2::vfs::Provider::Mod) return true;
-            return false;
-        };
+        const auto inStock = [](std::string_view k) { return stockHas(k); };
         for (auto it = state.index.begin(); it != state.index.end(); ) {
             const auto& [k, entry] = *it;
             if (!mc2::mods::stockCompatModels(true, entry.modId) && entry.modId != "mc2-industrial-kit" &&
