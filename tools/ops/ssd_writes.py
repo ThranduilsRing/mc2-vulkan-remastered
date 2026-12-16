@@ -32,11 +32,15 @@ BUDGET_GB = {"G:": float(os.environ.get("MC2_SSD_BUDGET_G", 1500)), "A:": float(
 WRITER_ROOTS = ["G:/mc2-installs", "G:/mc2-tmp", "G:/mc2-proofs", "G:/_ab-stage"] + [f"A:/Games/mc2-slot{n:02d}/build64-ninja" for n in range(1, 9)]  # drive-path: ok PC scratch roots
 
 
+#: wmic hangs for minutes on a wedged host (12-16): a short cap turns that into UNKNOWN, not a stalled tick.
+WMIC_TIMEOUT_S = 10
+
+
 def read_counters(runner=subprocess.run) -> dict:
     """{'G:': bytes written since boot, ...} for every lettered physical disk; {} when wmic is unavailable."""
     try:
         out = runner(["wmic", "path", "Win32_PerfRawData_PerfDisk_PhysicalDisk", "get", "Name,DiskWriteBytesPersec", "/format:csv"],
-                     capture_output=True, text=True, errors="replace", timeout=60, stdin=subprocess.DEVNULL).stdout
+                     capture_output=True, text=True, errors="replace", timeout=WMIC_TIMEOUT_S, stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return {}
     return parse_wmic(out)
@@ -45,7 +49,7 @@ def read_counters(runner=subprocess.run) -> dict:
 def read_boot(runner=subprocess.run) -> str:
     """This boot's identity (Win32_OperatingSystem.LastBootUpTime, e.g. '20261211010044.500000-360'); '' when unavailable."""
     try:
-        out = runner(["wmic", "os", "get", "lastbootuptime"], capture_output=True, text=True, errors="replace", timeout=60,
+        out = runner(["wmic", "os", "get", "lastbootuptime"], capture_output=True, text=True, errors="replace", timeout=WMIC_TIMEOUT_S,
                      stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return ""

@@ -110,7 +110,8 @@ def host_busy():
         return False
     try:
         import proc  # noqa: PLC0415
-        return bool(proc.names() & {"ninja.exe", "cl.exe", "link.exe"})
+        busy = proc.image_running("ninja.exe", "cl.exe", "link.exe", timeout=5)
+        return True if busy is None else busy   # None = UNKNOWN (hung/failed snapshot): assume busy
     except Exception:  # noqa: BLE001 -- unknown inventory: assume busy, never start the warm build
         return True
 
