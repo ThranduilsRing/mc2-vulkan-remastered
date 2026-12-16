@@ -90,3 +90,28 @@ inline void groupMechBuckets(std::vector<MechBucketEntry>& entries, std::vector<
     for (uint32_t i = 0; i < n; ++i) out[cursor[rankOf[ids[i]]]++] = entries[i];
     entries.swap(out);
 }
+
+// Append one submit's per-packet texture handles to the retained `pool` (grown by `packetCount` zeros) and return the
+// offset of its first handle. slotOf(p) is packet p's texture slot, resolve(slot) the live handle for a slot >= 1.
+// Slot 0 takes the per-actor `slot0Handle`; a slot >= numTextures stays 0. Adjacent packets sharing a slot reuse one
+// resolve() call, but a failed (0) resolve is retried by the next packet. Offsets, not pointers: the pool may grow.
+template <class SlotOf, class Resolve>
+inline uint32_t appendMechPacketTex(std::vector<uint32_t>& pool, uint32_t packetCount, uint32_t numTextures,
+                                    uint32_t slot0Handle, SlotOf slotOf, Resolve resolve) {
+    const uint32_t offset = static_cast<uint32_t>(pool.size());
+    pool.resize(pool.size() + packetCount, 0u);
+    uint32_t lastSlot = 0, lastHandle = 0;
+    for (uint32_t p = 0; p < packetCount; ++p) {
+        const uint32_t slot = slotOf(p);
+        if (slot == 0) {
+            pool[offset + p] = slot0Handle;
+        } else if (slot < numTextures) {
+            if (slot != lastSlot || !lastHandle) {
+                lastSlot = slot;
+                lastHandle = resolve(slot);
+            }
+            pool[offset + p] = lastHandle;
+        }
+    }
+    return offset;
+}
