@@ -9,6 +9,7 @@
 #include <assimp/scene.h>
 
 #include <cstring>
+#include <iterator>
 #include <limits>
 
 using namespace mc2::skin;
@@ -624,4 +625,69 @@ TEST_CASE("skin rig budget: valid rigs (handRig, minimalRig, metadata-heavy) rou
         CHECK_FALSE(writeRigWithLimits(rig, enc, dec - 1).has_value());
         CHECK_FALSE(writeRigWithLimits(rig, enc - 1, dec).has_value());
     }
+}
+
+namespace {
+
+// The importer's aiScene formula (assimp_importer.cpp clipDurationSec), restated literally; walks the scene itself.
+std::optional<float> oracleClipDurationSec(const aiScene* scene, std::string_view clip) {
+    for (unsigned a = 0; a < scene->mNumAnimations; ++a) {
+        const aiAnimation* an = scene->mAnimations[a];
+        if (clip == an->mName.C_Str()) {
+            double tps = an->mTicksPerSecond != 0.0 ? an->mTicksPerSecond : 1000.0;
+            return static_cast<float>((an->mDuration / tps));
+        }
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+TEST_CASE("skin rig: clipDurationSec matches the aiScene formula bit for bit, before and after a round trip")
+{
+    struct Spec { const char* name; double duration, tps; };
+    const Spec specs[] = {
+        {"walk", 40, 30},          // plain
+        {"zerotps", 1234.5, 0},    // default 1000 ticks per second, nonzero duration so the default is visible
+        {"zerodur", 0, 25},        // zero duration
+        {"dup", 10, 20},           // first of two same-named clips wins
+        {"dup", 99, 3},
+        {"", 7, 7},                // empty name
+        {"walk_fast", 3.3, 7.7},   // "walk" is a prefix of this name
+        {"odd", 1.0 / 3.0, 0.1},   // inexact doubles: float narrowing must happen at the same point
+    };
+    aiScene scene;
+    scene.mNumAnimations = static_cast<unsigned>(std::size(specs));
+    scene.mAnimations = new aiAnimation*[std::size(specs)];
+    for (size_t i = 0; i < std::size(specs); ++i) {
+        auto* an = new aiAnimation;
+        an->mName = specs[i].name;
+        an->mDuration = specs[i].duration;
+        an->mTicksPerSecond = specs[i].tps;
+        scene.mAnimations[i] = an;
+    }
+
+    const Rig extracted = extractRig(scene);
+    const auto blob = writeRig(extracted);
+    REQUIRE(blob.has_value());
+    const auto back = readRig(*blob);
+    REQUIRE(back.has_value());
+
+    const char* queries[] = {"walk", "zerotps", "zerodur", "dup", "", "walk_fast", "odd", "wal", "walk_", "missing", "WALK"};
+    for (const char* q : queries) {
+        CAPTURE(q);
+        const auto want = oracleClipDurationSec(&scene, q);
+        for (const Rig* r : {&extracted, &*back}) {
+            const auto got = clipDurationSec(*r, q);
+            REQUIRE(got.has_value() == want.has_value());
+            if (want) {
+                float a = *got, b = *want;
+                CHECK(std::memcmp(&a, &b, sizeof a) == 0);
+            }
+        }
+    }
+    CHECK(*clipDurationSec(extracted, "zerotps") == doctest::Approx(1.2345f));
+    CHECK(*clipDurationSec(extracted, "dup") == 0.5f);   // FIRST wins: 10 / 20
+    CHECK(*clipDurationSec(extracted, "zerodur") == 0.0f);
+    CHECK_FALSE(clipDurationSec(Rig{}, "walk").has_value());
 }

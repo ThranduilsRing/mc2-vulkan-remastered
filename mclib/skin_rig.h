@@ -135,6 +135,9 @@ std::optional<Rig> readRig(std::span<const uint8_t> blob);
 
 // Index of the first clip with this name (SkelPlan::animByName emplace semantics).
 std::optional<size_t> findClipIndex(const Rig& rig, std::string_view name);
+// Clip loop length in seconds (first clip of that name), nullopt when absent. Bit-identical to the importer's aiScene
+// version: duration / (ticksPerSecond, or 1000 when it is 0), narrowed to float.
+std::optional<float> clipDurationSec(const Rig& rig, std::string_view name);
 // The texture path the importer would pick: BASE_COLOR, else DIFFUSE, with an embedded "*N" already resolved.
 // Empty when the material has no texture.
 std::string chosenTexturePath(const MaterialRec& m);
