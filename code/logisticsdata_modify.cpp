@@ -5,6 +5,7 @@
 #include "dropweight_rules.h"
 #include "logistics_var_codec.h"
 #include "logistics_var_encode.h"
+#include "utils/mc2log.h"
 #include <filesystem>
 #include <fstream>
 #include <string>
