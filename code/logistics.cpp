@@ -17,6 +17,9 @@
 #include "Gates/gate_cold.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <string>
+#include "save_staged.h"
+#include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 #include <string_view>
 
 void DEBUGWINS_print (mc2::czstring s, long window = 0);
@@ -177,8 +180,12 @@ void Logistics::start (long startMode)
 					FullPathFileName path;
 					path.init( savePath, tmp, ".fit" );
 					FitIniFile file;
-					file.create( path );
-					LogisticsData::instance->save(file);
+					mc2::saveStaged( std::string( path ),
+						[&]( const std::string& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
+						[&]() { return LogisticsData::instance->save( file ); },
+						[&]() { file.close(); },
+						[]( const std::string& from, const std::string& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+						[]( const std::string& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
 					active = true;
 				}
 				else if ( LogisticsData::instance->isSingleMission() && !MPlayer )
