@@ -300,7 +300,7 @@ TEST_CASE("texture decode: malformed sources are rejected, not trusted") {
 }
 
 TEST_CASE("texture decode: RLE headers the loader cannot size safely are rejected") {
-    // 16-bit RLE: the loader would size 2 bytes per pixel and write 4.
+    // 16-bit RLE: the decode gate still refuses it (the loader itself is covered below).
     auto rle16 = tga(64, 64, 16, std::vector<uint8_t>(64, 0x80));
     rle16[2] = 10;
     CHECK_FALSE(mc2tex::decodeMemory(rle16.data(), rle16.size(), "rle16.tga", gos_Texture_Detect, 0));
@@ -310,6 +310,79 @@ TEST_CASE("texture decode: RLE headers the loader cannot size safely are rejecte
     huge[12] = 0x20; huge[13] = 0x4E;   // 20000
     huge[14] = 0x20; huge[15] = 0x4E;
     CHECK_FALSE(mc2tex::decodeMemory(huge.data(), huge.size(), "huge.tga", gos_Texture_Detect, 0));
+}
+
+namespace {
+
+// 3x2 RLE TGA: a run of 3 (pixel a), then a raw packet of 3 (b, c, d). attrib 0x20 = top-origin.
+std::vector<uint8_t> rleTga(int bpp, bool top, const std::vector<std::vector<uint8_t>>& px) {
+    std::vector<uint8_t> f = tga(3, 2, bpp, {});
+    f[2] = 10;
+    f[17] = top ? 0x20 : 0;
+    f.push_back(0x82);
+    f.insert(f.end(), px[0].begin(), px[0].end());
+    f.push_back(0x02);
+    for (size_t i = 1; i < 4; i++) f.insert(f.end(), px[i].begin(), px[i].end());
+    return f;
+}
+
+bool loadImage(const std::vector<uint8_t>& f, Image& img) { return img.loadTGA(f.data(), f.size()); }
+
+}  // namespace
+
+TEST_CASE("Image: RLE TGA decodes by the output pixel size (16-bit, 8-bit)") {
+    // 16-bit A1R5G5B5 little endian: a = 0xFC00, b = 0x03E0, c = 0x001F, d = 0x8000.
+    const std::vector<std::vector<uint8_t>> px16{{0x00, 0xFC}, {0xE0, 0x03}, {0x1F, 0x00}, {0x00, 0x80}};
+    const std::vector<uint8_t> rowA{248, 0, 0, 255, 248, 0, 0, 255, 248, 0, 0, 255};
+    const std::vector<uint8_t> rowB{0, 248, 0, 0, 0, 0, 248, 0, 0, 0, 0, 255};
+    for (const bool top : {false, true}) {
+        Image img;
+        REQUIRE(loadImage(rleTga(16, top, px16), img));
+        CHECK(img.getFormat() == FORMAT_RGBA8);
+        REQUIRE(img.getWidth() == 3);
+        REQUIRE(img.getHeight() == 2);
+        std::vector<uint8_t> expected = top ? rowA : rowB;
+        const std::vector<uint8_t>& second = top ? rowB : rowA;
+        expected.insert(expected.end(), second.begin(), second.end());
+        CHECK(std::vector<uint8_t>(img.getPixels(), img.getPixels() + 24) == expected);
+    }
+    for (const bool top : {false, true}) {
+        Image img;
+        REQUIRE(loadImage(rleTga(8, top, {{10}, {20}, {30}, {40}}), img));
+        CHECK(img.getFormat() == FORMAT_I8);
+        const std::vector<uint8_t> expected = top ? std::vector<uint8_t>{10, 10, 10, 20, 30, 40}
+                                                  : std::vector<uint8_t>{20, 30, 40, 10, 10, 10};
+        CHECK(std::vector<uint8_t>(img.getPixels(), img.getPixels() + 6) == expected);
+    }
+}
+
+TEST_CASE("Image: 24/32-bit RLE TGA equals the raw decode of the same pixels") {
+    for (const int bpp : {24, 32}) {
+        const size_t n = bpp / 8;
+        const std::vector<std::vector<uint8_t>> px{{1, 2, 3, 4}, {5, 6, 7, 8}, {9, 10, 11, 12}, {13, 14, 15, 16}};
+        std::vector<std::vector<uint8_t>> cut;
+        for (const auto& p : px) cut.emplace_back(p.begin(), p.begin() + n);
+        for (const bool top : {false, true}) {
+            std::vector<uint8_t> raw;
+            for (size_t i : {0, 0, 0, 1, 2, 3}) raw.insert(raw.end(), cut[i].begin(), cut[i].end());
+            auto rawFile = tga(3, 2, bpp, raw);
+            rawFile[17] = top ? 0x20 : 0;
+            // The raw loader reads bottom-up unless top-origin; the RLE file is in file order, so reverse rows for bottom-up.
+            if (!top) {
+                std::vector<uint8_t> swapped(raw.begin() + 3 * n, raw.end());
+                swapped.insert(swapped.end(), raw.begin(), raw.begin() + 3 * n);
+                rawFile = tga(3, 2, bpp, swapped);
+                rawFile[17] = 0;
+            }
+            Image a, b;
+            REQUIRE(loadImage(rawFile, a));
+            REQUIRE(loadImage(rleTga(bpp, top, cut), b));
+            REQUIRE(a.getFormat() == b.getFormat());
+            const size_t bytes = 6 * n;
+            CHECK(std::vector<uint8_t>(a.getPixels(), a.getPixels() + bytes) ==
+                  std::vector<uint8_t>(b.getPixels(), b.getPixels() + bytes));
+        }
+    }
 }
 
 TEST_CASE("texture decode: a TGA file goes through the same header check") {
