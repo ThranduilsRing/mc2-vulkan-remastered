@@ -9,6 +9,8 @@ from __future__ import annotations
 import io
 import json
 import struct
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +26,8 @@ from .geom import world_to_cell
 from .mission_src import read_mission
 from .obj import read_obj
 from .placement import ANCHOR_CLASSES, place
+from .assets import AssetRequirement, ResolvedType
+from .manifest import CompatibilityIssue, ConversionManifest
 
 STAND_INS_PATH = Path(__file__).with_name("stand_ins.json")
 KEEP_BLOCKS = ("cameras", "water", "terrain", "artillery", "missionsettings", "weather", "thesky", "music")
@@ -218,3 +222,44 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
             + sum(r.anchors_rewritten for r in report_abl["includes"].values()),
             "move": move_summary, "water_body": sum(plan.body), "player_cell": [pr, pc],
             "player_flags": int(flags[pr, pc]), "files": sorted(written)}
+
+
+# TODO(MC1-13): Plan and validate all output before transactional publication.
+@dataclass(frozen=True)
+class ConversionBundle:
+    """Proposed relative output paths and bytes; construction performs no I/O.
+
+    The manifest describes planned provenance, not proof of successful validation
+    or writing. Files and dependencies remain unvalidated until implemented.
+    """
+
+    files: dict[Path, bytes]
+    requirements: tuple[AssetRequirement, ...]
+    manifest: ConversionManifest
+    issues: tuple[CompatibilityIssue, ...]
+
+
+def plan_mission(
+    mc1_root: Path,
+    scenario: str,
+    template_root: Path,
+    stand_ins: Mapping[str, object] | None = None,
+    stem: str | None = None,
+) -> ConversionBundle:
+    """Reserve conversion planning without writing or calling convert_mission."""
+    # TODO(MC1-13): Produce an in-memory bundle before touching destination files.
+    raise NotImplementedError("MC1-13")
+
+
+def validate_bundle(
+    bundle: ConversionBundle, target_assets: Sequence[ResolvedType]
+) -> list[CompatibilityIssue]:
+    """Reserve complete bundle, dependency, anchor and compatibility validation."""
+    # TODO(MC1-13): Reject incomplete bundles before publication starts.
+    raise NotImplementedError("MC1-13")
+
+
+def write_bundle(bundle: ConversionBundle, destination: Path) -> ConversionManifest:
+    """Reserve transactional publication; this stub never creates or writes files."""
+    # TODO(MC1-13): Publish validated content atomically and record output hashes.
+    raise NotImplementedError("MC1-13")

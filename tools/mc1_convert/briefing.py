@@ -25,3 +25,13 @@ def briefing_lines(raw: bytes) -> list[str]:
     while lines and lines[-1] == "":
         lines.pop()
     return lines
+
+
+def briefing_fields(raw: bytes, *, source_file: str) -> dict[str, str]:
+    """Reserve Blurb/Blurb2 fields from source briefing bytes with provenance.
+
+    The caller will retain source_file in the conversion manifest; no existing
+    mission emitter calls this placeholder.
+    """
+    # TODO(MC1-23): Preserve MC1 dispatch text and its source provenance.
+    raise NotImplementedError("MC1-23")

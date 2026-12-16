@@ -8,10 +8,12 @@ so the engine leaves the objective UNDETERMINED until the ABL setObjectiveStatus
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 from . import abl_text
 from .fit import FitBlock
 from .mission_src import Mc1Objective
+from .manifest import CompatibilityIssue
 
 HOLD_FLAG = "mc1_script_hold"
 BOOLEAN_FLAG_IS_SET = 22
@@ -70,3 +72,22 @@ def objective_blocks(objectives: list[Mc1Objective], markers: dict[int, tuple[fl
             ("st", "FlagID", HOLD_FLAG), ("b", "Value", True),
         ]))
     return blocks
+
+
+# TODO(MC1-11): Represent authored objective semantics before translating them.
+@dataclass(frozen=True)
+class ObjectivePolicy:
+    """Source objective type, initial status and timer with explicit support gaps."""
+
+    source_index: int
+    source_type: int
+    initial_status: int
+    time_left: float
+    hidden: bool | None
+    issues: tuple[CompatibilityIssue, ...]
+
+
+def classify_objective(objective: Mc1Objective) -> ObjectivePolicy:
+    """Reserve lossless objective classification without changing emitted blocks."""
+    # TODO(MC1-11): Inventory timers, hidden types and unsupported initial states.
+    raise NotImplementedError("MC1-11")

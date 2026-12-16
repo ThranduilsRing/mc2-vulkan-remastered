@@ -322,5 +322,19 @@ def main() -> None:
     print(render_review(data))
 
 
+def range_distance(
+    source_bins: tuple[float, float, float], target_bins: tuple[float, float, float]
+) -> float:
+    """Reserve full short/medium/long distribution distance for policy reporting."""
+    # TODO(MC1-30): Report all range bins without changing current selections.
+    raise NotImplementedError("MC1-30")
+
+
+def role_distance(source_roles: frozenset[str], target_roles: frozenset[str]) -> float:
+    """Reserve explicit role-gap scoring for mech and vehicle substitution reports."""
+    # TODO(MC1-30): Surface role gaps and distinguish custom scores from canonical BV.
+    raise NotImplementedError("MC1-30")
+
+
 if __name__ == "__main__":
     main()

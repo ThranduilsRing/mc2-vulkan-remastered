@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from .dat import DatMap
@@ -40,3 +42,31 @@ def cell_flags(dat: DatMap, water: WaterPlan, table: dict) -> list[int]:
                         f = sub_flags[s]
                     out[(3 * r + sr) * cw + 3 * c + sc] = f
     return out
+
+
+# TODO(MC1-20): Report route blockers and dependencies on runtime gate behavior.
+@dataclass(frozen=True)
+class TraversalIssue:
+    """A route's blocking cells or an unresolved runtime traversal requirement."""
+
+    route_name: str
+    cells: tuple[tuple[int, int], ...]
+    detail: str
+    requires_runtime_behavior: bool
+
+
+def audit_routes(
+    flags: Sequence[int],
+    width: int,
+    height: int,
+    routes: Mapping[str, Sequence[tuple[int, int]]],
+    object_footprints: Mapping[int, Sequence[tuple[int, int]]],
+    *,
+    gate_part_ids: frozenset[int],
+) -> list[TraversalIssue]:
+    """Reserve static route auditing with runtime-part-indexed object footprints.
+
+    Flags are row-major; route waypoints and footprint cells use (row, column).
+    """
+    # TODO(MC1-20): Audit one escort route and gate without changing cell flags.
+    raise NotImplementedError("MC1-20")

@@ -6,6 +6,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from .dat import DatMap
+from .elv import ElvMap
+from .manifest import CompatibilityIssue
 
 MIN_BODY_VERTICES = 16
 
@@ -55,3 +57,36 @@ def plan_water(dat: DatMap) -> WaterPlan:
                     body[i] = True
     painted = [wet[i] and not body[i] for i in range(n)]
     return WaterPlan(dat.width, dat.height, wet, body_level, body, painted, levels)
+
+
+# TODO(MC1-18): Diagnose authored dry terrain below the proposed water plane.
+@dataclass(frozen=True)
+class WaterDiagnostics:
+    """Row-major vertex indices for water mismatches and associated issues."""
+
+    dry_below_plane: tuple[int, ...]
+    wet_without_plane: tuple[int, ...]
+    issues: tuple[CompatibilityIssue, ...]
+
+
+def validate_water_plan(dat: DatMap, elv: ElvMap, plan: WaterPlan) -> WaterDiagnostics:
+    """Reserve water consistency diagnostics without altering the current plan."""
+    # TODO(MC1-18): Flag flooding while preserving the verified height ordering.
+    raise NotImplementedError("MC1-18")
+
+
+# TODO(MC1-21): Represent disconnected water components and separate elevations.
+@dataclass(frozen=True)
+class WaterBody:
+    """One proposed water component with source level and row-major membership."""
+
+    body_id: int
+    source_level: int
+    vertices: tuple[int, ...]
+    elevation: float | None
+
+
+def partition_water_bodies(dat: DatMap, elv: ElvMap) -> list[WaterBody]:
+    """Reserve multi-body water analysis; no runtime planes are created."""
+    # TODO(MC1-21): Keep separate components and elevations in the review model.
+    raise NotImplementedError("MC1-21")
