@@ -2,6 +2,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -221,17 +223,31 @@ def test_merge_sim_rows_share_one_install_clone(tmp_path, monkeypatch):
     one = pc_run.plan("determinism:mc2_24", c)
     monkeypatch.setattr(pc_run, "run_cmd", lambda *a, **k: 1)
     assert pc_run.clone_install_for(one, c, None) is None and str(c.install) in one.cmds[0]["argv"]   # failed clone: stays on the install
+    assert str(c.install) in sim[0].key_cmds[0]["argv"]                          # the receipt key still sees the source install
+    assert not pc_run._SIM_OWNERS                                                 # the failed clone dropped its owner lock
 
 
 def test_merge_sim_rows_run_serially_on_the_shared_clone_and_it_is_removed(tmp_path, monkeypatch):
     repo, calls = _reuse_repo(tmp_path, monkeypatch)
     monkeypatch.setenv("MC2_BOX_MERGE", "1")
     install = tmp_path / "installs" / "merge-x"
+    clones = _sim_merge_env(monkeypatch)
+    pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"], repo, install=install, fresh=True)
+    assert clones == [["determinism:mc2_10", "saveload:mc2_10"]]            # ONE clone for both sim rows
+    assert any("sim_determinism.py" in c and "merge-x-sim" in c for c in calls) and any("saveload_roundtrip.py" in c for c in calls)
+    assert not (tmp_path / "installs" / "merge-x-sim").exists()             # our scratch clone is removed
+
+
+def _sim_merge_env(monkeypatch):
+    """The real clone_install_for (owner lock + argv rewrite) with make-isolated-deploy faked by _reuse_repo's run_cmd; records each clone."""
     clones = []
+    real = pc_run.clone_install_for
+
     def fake_clone(steps, cx, log):
-        d = cx.install.with_name(cx.install.name + "-sim")
-        d.mkdir(parents=True)
-        clones.append([s.row for s in steps])
+        d = real(steps, cx, log)
+        if d is not None:
+            d.mkdir(parents=True, exist_ok=True)
+            clones.append([s.row for s in steps])
         return d
     monkeypatch.setattr(pc_run, "clone_install_for", fake_clone)
     monkeypatch.setattr(pc_run, "ensure_built", lambda *a, **k: 0)
@@ -239,10 +255,74 @@ def test_merge_sim_rows_run_serially_on_the_shared_clone_and_it_is_removed(tmp_p
     monkeypatch.setattr(pc_run.deploy_coherence_gate, "enforce", lambda *a: None)
     monkeypatch.setattr(pc_run.seed_restamp, "restamp", lambda **k: None)
     monkeypatch.setattr(pc_run, "exe_sha", lambda *a: "x")
-    pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"], repo, install=install, fresh=True)
-    assert clones == [["determinism:mc2_10", "saveload:mc2_10"]]            # ONE clone for both sim rows
-    assert any("sim_determinism.py" in c for c in calls) and any("saveload_roundtrip.py" in c for c in calls)
-    assert not (tmp_path / "installs" / "merge-x-sim").exists()             # our scratch clone is removed
+    return clones
+
+
+def test_sim_receipts_key_on_the_source_install_and_reused_rows_make_no_clone(tmp_path, monkeypatch, capsys):
+    """Astra SSD-WEAR-1215 #3: the clone rewrites argv to <install>-sim; the receipt key must not see that, so a same-tree rerun reuses the
+    sim rows, and with every sim row reused no clone (~8.8 GB) is made at all."""
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    install = tmp_path / "installs" / "merge-x"
+    clones = _sim_merge_env(monkeypatch)
+    rows = ["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"]
+    assert pc_run.run_rows(rows, repo, install=install) == 0
+    assert len(clones) == 1
+    capsys.readouterr()
+    assert pc_run.run_rows(rows, repo, install=install) == 0
+    out = capsys.readouterr().out
+    assert "row=determinism:mc2_10 reused PASS" in out and "row=saveload:mc2_10 reused PASS" in out
+    assert len(clones) == 1                                                  # lazy: no second clone for reused rows
+
+
+def test_sim_clone_is_deleted_only_after_the_sim_worker_joins_even_on_an_exception(tmp_path, monkeypatch):
+    """Astra SSD-WEAR-1215 #2: a main-thread exception must not delete the clone under a running sim row."""
+    import threading
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    install = tmp_path / "installs" / "merge-x"
+    _sim_merge_env(monkeypatch)
+    order = []
+    started = threading.Event()
+    gate = threading.Event()
+    base = pc_run.run_cmd
+
+    def slow_run_cmd(spec, cx, log, timeout):
+        text = " ".join(map(str, spec["argv"])) if isinstance(spec, dict) and "argv" in spec else str(spec)
+        if "sim_determinism.py" in text or "saveload_roundtrip.py" in text:
+            started.set()
+            gate.wait(10)          # held open until well after the main thread has died
+            order.append("sim-row-done")
+        return base(spec, cx, log, timeout)
+    monkeypatch.setattr(pc_run, "run_cmd", slow_run_cmd)
+
+    def boom():
+        started.wait(10)
+        threading.Timer(0.3, gate.set).start()
+        raise RuntimeError("main thread died")
+    monkeypatch.setattr(pc_run, "whose_mc2", boom)
+    real_release = pc_run.release_sim_clone
+    monkeypatch.setattr(pc_run, "release_sim_clone", lambda d: (order.append("release"), real_release(d)))
+    with pytest.raises(RuntimeError):
+        pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"], repo, install=install, fresh=True)
+    assert order == ["sim-row-done", "sim-row-done", "release"]
+    assert not (tmp_path / "installs" / "merge-x-sim").exists()
+
+
+def test_sim_clone_owner_lock_is_exclusive_and_a_held_clone_is_never_deleted(tmp_path):
+    dest = tmp_path / "inst-sim"
+    dest.mkdir()
+    fh = pc_run.sim_clone_owner(dest)
+    assert fh is not None
+    assert pc_run.sim_clone_owner(dest) is None                              # a second run cannot take (or delete) the live clone
+    pc_run.release_sim_clone(dest)                                           # not registered as ours: nothing deleted
+    assert dest.exists()
+    pc_run._SIM_OWNERS[str(dest)] = fh
+    pc_run.release_sim_clone(dest)
+    assert not dest.exists()
+    again = pc_run.sim_clone_owner(dest)
+    assert again is not None
+    again.close()
 
 
 def test_ensure_built_compile_failure_is_a_red_tree_and_deploy_failure_is_infra(tmp_path, monkeypatch):

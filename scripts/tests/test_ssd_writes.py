@@ -30,7 +30,44 @@ def test_totals_sum_deltas_inside_24h_and_survive_a_reboot(tmp_path):
     tot, cov = sw.totals(s, NOW)
     assert tot == {"G:": 900 * gb} and cov == 20 * 3600
     assert sw.over_budget(tot, cov, {"G:": 1500}) == {}
-    assert sw.over_budget(tot, cov, {"G:": 800}) == {"G:": 900}
+    assert sw.over_budget(tot, cov, {"G:": 800}) == {"G:": 1080}          # 900 GB in 20 h projects to 1080 GB/24 h
+
+
+def test_a_reboot_with_a_higher_post_boot_counter_counts_the_whole_post_boot_value(tmp_path):
+    """Astra SSD-WEAR-1215 #1: 100 GB before a reboot, then 200 GB since the reboot = 300 GB, not the 100 GB difference."""
+    f = tmp_path / "ssd.json"
+    gb = int(sw.GB)
+    sw.record(f, NOW - 10 * 3600, {"G:": 0}, "20261211010044.500000-360")
+    sw.record(f, NOW - 5 * 3600, {"G:": 100 * gb}, "20261211010044.500000-360")
+    s = sw.record(f, NOW, {"G:": 200 * gb}, "20261215230000.500000-360")
+    tot, _ = sw.totals(s, NOW)
+    assert tot == {"G:": 300 * gb}
+    assert sw.parse_boot("LastBootUpTime  \r\n20261211010044.500000-360  \r\n") == "20261211010044.500000-360"
+    assert sw.parse_boot("L\x00a\x00\n2\x000\x002\x006\x001\x002\x001\x001\x000\x001\x000\x000\x004\x004\x00") == "20261211010044"
+    assert sw.parse_boot("") == ""
+
+
+def test_projection_is_continuous_across_every_coverage_up_to_24h():
+    """Astra SSD-WEAR-1215 #1: 500 GB in 5h59 alarmed and 500 GB in 6h cleared; the forecast must be smooth to 24 h."""
+    gb = int(sw.GB)
+    b = {"G:": 1500}
+    assert sw.over_budget({"G:": 500 * gb}, 5 * 3600 + 3540, b) == {"G:": 2006}   # 5h59: alarms...
+    assert sw.over_budget({"G:": 500 * gb}, 6 * 3600, b) == {"G:": 2000}          # ...and 6h still alarms (was the cliff)
+    assert sw.over_budget({"G:": 500 * gb}, 7 * 3600, b) == {"G:": 1714}
+    assert sw.over_budget({"G:": 500 * gb}, 9 * 3600, b) == {}                    # 1333 GB/24 h: under budget
+    prev = None
+    for h in range(1, 25):     # same rate (100 GB/h) at every coverage: the same 2400 GB/24 h forecast, never a step
+        got = sw.over_budget({"G:": 100 * h * gb}, h * 3600, b)
+        assert got == {"G:": 2400}, h
+        prev = got
+    assert prev == {"G:": 2400}
+
+
+def test_a_missing_monitored_drive_is_unknown_not_healthy(tmp_path):
+    r = sw.collect(tmp_path, NOW, {"A:": 1, "C:": 1}, "b1")
+    assert r["err"] and "G:" in r["err"]
+    r2 = sw.collect(tmp_path / "ok", NOW, {"A:": 1, "G:": 1}, "b1")
+    assert r2["err"] is None
 
 
 def test_short_history_is_scaled_and_less_than_an_hour_never_alarms():

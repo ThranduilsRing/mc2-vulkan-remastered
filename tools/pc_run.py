@@ -101,6 +101,7 @@ class Step:
     needs_toy: bool = False              # mc2_toy_scene must be built
     note: str = ""
     prep: str = ""                       # python hook name run before cmds (scratch worktree for ab:)
+    key_cmds: list | None = None         # cmds as planned on the source install: the receipt key never sees a clone path (SSD-WEAR-1215)
 
 
 def _sha(data: bytes) -> str:
@@ -131,7 +132,7 @@ def row_inputs(row: str, repo: Path) -> str:
 
 
 def step_key(s: "Step", ctx: Ctx, tree: str, exe: str) -> str:
-    cmds = json.dumps(s.cmds, sort_keys=True, default=str).replace(str(ctx.out), "<out>").replace(ctx.nonce, "<nonce>")
+    cmds = json.dumps(s.key_cmds if s.key_cmds is not None else s.cmds, sort_keys=True, default=str).replace(str(ctx.out), "<out>").replace(ctx.nonce, "<nonce>")
     return _sha("|".join([tree, exe if s.needs_build else "", s.row, s.kind, s.prep, cmds, row_inputs(s.row, ctx.repo)]).encode())
 
 
@@ -366,14 +367,66 @@ def clone_install_for(steps, ctx: Ctx, log) -> Path | None:
     deletes), and one clone per row wrote 532 GB on 12-15 (59 clones); the rows run serially on the shared clone instead."""
     steps = [steps] if isinstance(steps, Step) else list(steps)
     dest = ctx.install.with_name(f"{ctx.install.name}-sim")
+    owner = _SIM_OWNERS.get(str(dest)) or sim_clone_owner(dest)
+    if owner is None:   # another pc_run holds this install's clone: never delete it under it; run on the shared install instead
+        if log is not None:
+            log.write(f"[pc_run] {dest} is owned by another live run; sim rows stay on the shared install\n".encode())
+        return None
+    _SIM_OWNERS[str(dest)] = owner
     shutil.rmtree(dest, ignore_errors=True)
     if run_cmd([PY, "scripts/make-isolated-deploy.py", "--from", str(ctx.install), "--to", str(dest), "--snapshot"], ctx, log, 1800):
-        shutil.rmtree(dest, ignore_errors=True)
+        release_sim_clone(dest)
         return None
     old, new = str(ctx.install), str(dest)
     for step in steps:
+        if step.key_cmds is None:
+            step.key_cmds = step.cmds
         step.cmds = [dict(c, argv=[new if a == old else a for a in c["argv"]]) for c in step.cmds]
     return dest
+
+
+_SIM_OWNERS: dict = {}   # str(clone) -> open lock file this process holds for the clone's whole life
+
+
+def sim_clone_owner(dest: Path):
+    """Take <clone>.owner exclusively (non-blocking OS byte lock, freed by the OS if this process dies) -> open file, or None when another
+    live run holds it. The clone is created, used and deleted only under this lock, so no run deletes a clone another run's rows use."""
+    path = dest.with_name(dest.name + ".owner")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(path, "a+b")
+    except OSError:
+        return None
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
+def release_sim_clone(dest: Path) -> None:
+    """Delete our own clone (only while we still hold its owner lock), then drop the lock."""
+    fh = _SIM_OWNERS.pop(str(dest), None)
+    if fh is None:
+        return
+    try:
+        shutil.rmtree(dest, ignore_errors=True)
+    finally:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+        fh.close()
 
 
 def git(repo: Path, *a: str) -> str:
@@ -705,9 +758,12 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
                 done.setdefault(id(x), RC_INFRA)
     # Clones cost ~140 s each (parallel, disk-bound; MEASURED 12-14): worth it only beside game rows to overlap with, else serial is faster.
     sim, rest = sim_row_split(steps) if merge_jobs() and any(s.kind == "game" for s in steps) else ([], steps)
+    sim = [s for s in sim if id(s) not in reused]   # lazy: a reused row needs no clone, and no clone is made when every sim row is reused
     clones = []
-    sim_threads = []
+    workers = []
     if len(sim) >= 2:   # a single sim row gains nothing from a clone
+        rest = [s for s in steps if s not in sim]
+
         def run_sim() -> None:   # one clone (~8.8 GB written, ~100 s), then the sim rows one after another on it, overlapping the game rows
             with open(out / "sim.clone.log", "ab") as clog:
                 made = clone_install_for(sim, ctx, clog)
@@ -716,7 +772,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             guarded(sim)
         t = threading.Thread(target=run_sim, name="pc_run-sim")
         t.start()
-        sim_threads.append(t)
+        workers.append(t)
     else:
         rest = steps
     try:
@@ -724,18 +780,18 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         if len(side) and any(m.kind == "game" for m in main_steps):
             t = threading.Thread(target=lambda: guarded(side), name="pc_run-cpu-rows")
             t.start()
+            workers.append(t)
             for s in main_steps:
                 run_step(s)
-            t.join()
         else:
             for s in rest:
                 run_step(s)
-        for t in sim_threads:
+    finally:   # every row worker joins BEFORE our scratch clone goes (a main-thread exception must not delete it under a running sim row)
+        for t in workers:
             t.join()
-    finally:   # our own scratch clones (hardlinks into the install): always removed, never the install itself
         for d in clones:
             if d.name == ctx.install.name + "-sim" and d != ctx.install:
-                shutil.rmtree(d, ignore_errors=True)
+                release_sim_clone(d)
         if clones:
             seed_restamp.restamp(log=lambda m: print(m, flush=True))  # clone deletes bumped the seed's ChangeTime
     results = [(s.row, done[id(s)]) for s in steps]

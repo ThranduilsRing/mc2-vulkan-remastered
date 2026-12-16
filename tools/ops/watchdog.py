@@ -646,7 +646,7 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
     ssd = rd.get("ssd")
     if ssd is not None:
         import ssd_writes  # noqa: PLC0415
-        if ssd.get("err"):
+        if ssd.get("err") and not ssd.get("over"):   # a drive over budget still alarms when another drive's counter is missing
             R.append(Result("ssd_writes", "UNKNOWN", ssd["err"], probes=2))
         else:
             R.append(Result("ssd_writes", "ALARM" if ssd.get("over") else None, ssd_writes.detail(ssd), probes=2))

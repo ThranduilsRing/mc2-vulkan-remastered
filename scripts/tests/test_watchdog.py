@@ -546,3 +546,8 @@ def test_ssd_writes_over_budget_alarms_with_the_top_writer_and_clears(tmp_path):
     rows = {x.check: x for x in wd.evaluate(readings(ssd={"err": "no disk write counters (wmic)", "over": {}}), {"checks": {}, "aux": {}}, NOW)}
     assert rows["ssd_writes"].bad == "UNKNOWN"
     assert "ssd_writes" not in {x.check for x in wd.evaluate(readings(), {"checks": {}, "aux": {}}, NOW)}   # no reading: no row
+    gone = {"gb": {"A:": 10}, "covered_h": 24.0, "over": {}, "top": [], "err": "no disk write counter for monitored drive(s) G: (wmic)"}
+    rows = {x.check: x for x in wd.evaluate(readings(ssd=gone), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["ssd_writes"].bad == "UNKNOWN" and "G:" in rows["ssd_writes"].detail   # a missing G: counter is never healthy
+    rows = {x.check: x for x in wd.evaluate(readings(ssd=dict(gone, over={"A:": 900})), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["ssd_writes"].bad == "ALARM"                                             # ...and never hides another drive's overage
