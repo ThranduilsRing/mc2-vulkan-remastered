@@ -356,6 +356,9 @@ static void mergeBytes(unsigned char *dest, unsigned char *src, int pixelSize)
 		*dest++ = src[1];
 		*dest++ = src[0];
 	}
+	else if (pixelSize == 1) {
+		dest[0] = src[0];
+	}
 	else if (pixelSize == 2) {
 		unsigned short tempPixel = *(reinterpret_cast<unsigned short *>(src));
 		dest[0] = ((tempPixel >> 10) & 0x1F) << 3;
@@ -375,13 +378,20 @@ bool Image::loadCompressedTGA(const TGAHeader* header, const unsigned char* mem,
 
 	format = getFormatFromBpp(header->bpp);
 
+	// pixelSize is the FILE's bytes per pixel (packet stride); outSize is the decoded format's (buffer stride).
+	// They differ for 16-bit files, which expand to RGBA8.
 	const int pixelSize = header->bpp / 8;
+	const size_t outSize = getBytesPerPixel(format);
 	unsigned char p[5];
-	int num_read_pixels = 0;
-	int offset = 0;
-	const size_t num_pixels = width * height;
+	size_t num_read_pixels = 0;
+	size_t offset = 0;
+	const size_t num_pixels = static_cast<size_t>(width) * height;
 
-	pixels = std::make_unique_for_overwrite<unsigned char[]>(width * height * pixelSize);
+	if (pixelSize < 1 || pixelSize > 4 || num_pixels == 0 || num_pixels * outSize > (size_t{1} << 30)) {
+		clear();
+		return false;
+	}
+	pixels = std::make_unique_for_overwrite<unsigned char[]>(num_pixels * outSize);
 
 	while (num_read_pixels < num_pixels) {
 
@@ -395,14 +405,14 @@ bool Image::loadCompressedTGA(const TGAHeader* header, const unsigned char* mem,
 		len -= pixelSize + 1;
 		offset += pixelSize + 1;
 
-		mergeBytes(&(pixels[num_read_pixels * pixelSize]), &(p[1]), pixelSize);
+		mergeBytes(&(pixels[num_read_pixels * outSize]), &(p[1]), pixelSize);
 		num_read_pixels++;
 
 		unsigned int  j = p[0] & 0x7f;
 		bool is_rle = p[0] & 0x80;
 		if (is_rle) {
 			for (unsigned int i = 0; i < j && num_read_pixels < num_pixels; i++) {
-				mergeBytes(&(pixels[num_read_pixels * pixelSize]), &(p[1]), pixelSize);
+				mergeBytes(&(pixels[num_read_pixels * outSize]), &(p[1]), pixelSize);
 				num_read_pixels++;
 			}
 		}
@@ -417,7 +427,7 @@ bool Image::loadCompressedTGA(const TGAHeader* header, const unsigned char* mem,
 				len -= pixelSize;
 				offset += pixelSize;
 
-				mergeBytes(&(pixels[num_read_pixels * pixelSize]), p, pixelSize);
+				mergeBytes(&(pixels[num_read_pixels * outSize]), p, pixelSize);
 				num_read_pixels++;
 			}
 		}
