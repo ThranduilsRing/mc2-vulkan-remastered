@@ -37,3 +37,19 @@ def test_moved_tree_is_not_deployed(tmp_path):
     assert not any("deploy_payload" in " ".join(c) for c in calls) and "moved off aaaaaaaa" in (tmp_path / "W135-queue.txt").read_text()
     calls.clear()
     assert post_push.run("e" * 40, str(tmp_path / "v.json"), "t", tmp_path, r, "V04", "py", head="feedface") == 0 and any("deploy_payload" in " ".join(c) for c in calls)
+
+
+def test_refresh_slots_runs_lane_slot_refresh_free_and_logs_a_failure_without_raising(tmp_path):
+    calls = []
+    assert post_push.refresh_slots(tmp_path, fake([0], calls), "py", "LS.py") == 0
+    assert calls[0][0] == ["py", "LS.py", "refresh-free"] and not (tmp_path / "W135-queue.txt").exists()
+    assert post_push.refresh_slots(tmp_path, fake([5], []), "py", "LS.py") == 5
+    assert "lane_slot refresh-free rc=5: last line" in (tmp_path / "W135-queue.txt").read_text()
+
+
+def test_trigger_dispatch_runs_the_on_demand_task_and_logs_a_failure(tmp_path):
+    calls = []
+    assert post_push.trigger_dispatch(fake([0], calls), tmp_path) == 0
+    assert calls[0][0] == ["schtasks", "/Run", "/TN", "mc2-dispatch"]
+    assert post_push.trigger_dispatch(fake([1], []), tmp_path) == 1
+    assert "schtasks /Run /TN mc2-dispatch rc=1" in (tmp_path / "W135-queue.txt").read_text()

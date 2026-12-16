@@ -681,3 +681,36 @@ def test_release_alone_prunes_an_aged_build_tree(slot, tmp_path, monkeypatch):
     (tree / "x.obj").write_text("o")
     lane_slot.release(wt)
     assert not tree.exists()
+
+
+def test_refresh_free_detaches_free_slots_at_the_tip_and_warms_them(slot, monkeypatch):
+    """After a main push every FREE slot moves to the new tip and is warmed; a claimed slot is never touched."""
+    _git(slot, "switch", "-q", "--detach", lane_slot.NIFTY)
+    _git(slot, "commit", "-q", "--allow-empty", "-m", "newer main")
+    _git(slot, "branch", "-f", lane_slot.NIFTY, "HEAD")
+    _git(slot, "switch", "-q", "--detach", "HEAD~1")
+    calls = []
+    monkeypatch.setattr(lane_slot, "_start_warm", lambda path, base=None, unit=True: calls.append((path, base)))
+    monkeypatch.setattr(lane_slot, "_start_unit_warm", lambda path: calls.append((path, "unit")))
+    monkeypatch.setattr(lane_slot, "integration", lambda root=None: lane_slot.NIFTY)
+    monkeypatch.setattr(lane_slot, "claimed_worktrees", lambda: set())
+    tip = lane_slot.git(slot, "rev-parse", lane_slot.NIFTY)[1]
+    assert lane_slot.refresh_free() == [slot]
+    assert calls == [(slot, tip), (slot, "unit")]
+    calls.clear()
+    monkeypatch.setattr(lane_slot, "claimed_worktrees", lambda: {lane_slot.norm(slot)})
+    assert lane_slot.refresh_free() == [] and calls == []   # claimed by a lane: left alone
+
+
+def test_unit_warm_skips_a_never_built_tree_and_builds_an_existing_one_below_normal(tmp_path):
+    seen = []
+    class P:
+        pid = 4242
+    popen = lambda argv, **kw: seen.append((argv, kw)) or P()
+    assert lane_slot._start_unit_warm(str(tmp_path), popen=popen) is None and seen == []
+    tree = tmp_path / lane_slot.UNIT_TREE
+    tree.mkdir()
+    (tree / "CMakeCache.txt").write_text("x")
+    assert lane_slot._start_unit_warm(str(tmp_path), popen=popen) == 4242
+    argv, kw = seen[0]
+    assert "--compile-cache" in argv and "--run" not in argv and kw["env"]["_MC2_WARM_BUILD"] == "1"
