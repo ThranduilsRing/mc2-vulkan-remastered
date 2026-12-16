@@ -1456,6 +1456,23 @@ def test_stale_exe_viewer_accepts_older_sha_when_inputs_unchanged(monkeypatch):
     assert "stale or dirty" in gate.stale_exe("v.exe", head, inputs_unchanged_ok=True)
 
 
+def test_stale_exe_viewer_checks_full_dependency_closure(monkeypatch):
+    import exe_fingerprint, merge_gate as gate
+    monkeypatch.setattr(exe_fingerprint, "extract", lambda p: dict(present=True, sha="a" * 12, dirty=0))
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: True)
+    seen = []
+
+    def run(cmd, *a, **k):
+        seen.append(cmd)
+        class R:
+            returncode = 1 if "Platform" in cmd and cmd[cmd.index("--") + 1:] else 0
+        return R
+    monkeypatch.setattr(gate.subprocess, "run", run)
+    assert gate.stale_exe("v.exe", "b" * 12, inputs_unchanged_ok=True) is not None
+    paths = seen[0][seen[0].index("--") + 1:]
+    assert {"tools/asset_viewer", "tools/common", "Platform"} <= set(paths)
+
+
 def test_gate_refuses_an_empty_diff_without_full(tmp_path, monkeypatch, capsys):
     """base == HEAD (the default base on nifty itself) made a non --full run green with nothing run."""
     import merge_gate as gate

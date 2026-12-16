@@ -442,10 +442,14 @@ def verify_seed_bytes(target, candidate, seed, head):
     raise ValueError('published seed bytes differ from its manifest; deploy explicitly before preflight')
 
 
+# Viewer-only compiled inputs beyond scripts/build_inputs.txt (tools/asset_viewer/CMakeLists.txt pulls Platform/, tools/common/, ui_editor/).
+VIEWER_INPUT_PATHS = ("tools/asset_viewer", "tools/common", "Platform", "ui_editor")
+
+
 def stale_exe(exe, head, inputs_unchanged_ok=False):
     """None when exe is current. mc2.exe must embed HEAD exactly. A side tool (asset viewer) is not relinked by a
     tooling-only commit, so with inputs_unchanged_ok an older clean sha passes when no build input
-    (scripts/build_inputs.txt) and nothing under tools/asset_viewer changed since it."""
+    (scripts/build_inputs.txt) and nothing under VIEWER_INPUT_PATHS changed since it."""
     from exe_fingerprint import extract, sha_agrees, build_current
 
     fp = extract(exe)
@@ -455,7 +459,7 @@ def stale_exe(exe, head, inputs_unchanged_ok=False):
     if sha_agrees(fp.get("sha"), head):
         return None
     if inputs_unchanged_ok and build_current(fp.get("sha"), head, ROOT, False):
-        r = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", fp["sha"], head, "--", "tools/asset_viewer"])
+        r = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", fp["sha"], head, "--", *VIEWER_INPUT_PATHS])
         if r.returncode == 0:
             return None
     return bad
