@@ -3,6 +3,7 @@
 // cut cannot leave the new name pointing at unwritten data with the old save already gone. The move is retried a few times on the
 // transient sharing errors antivirus, indexers and sync clients cause. Ops are passed in so the sequence is testable offline.
 #include <string>
+#include <string_view>
 
 namespace mc2 {
 
@@ -15,7 +16,7 @@ constexpr unsigned kReplaceRetryMs = 50;
 // error; sleep() waits kReplaceRetryMs. Returns true when the target now holds the scratch contents. On false the old target is
 // untouched; removing the scratch is the caller's job (saveStaged does it).
 template <class Flush, class Move, class Sleep>
-bool durableReplace(const std::string& scratch, const std::string& finalPath, Flush&& flush, Move&& move, Sleep&& sleep)
+bool durableReplace(std::string_view scratch, std::string_view finalPath, Flush&& flush, Move&& move, Sleep&& sleep)
 {
     if (!flush(scratch))
         return false;
