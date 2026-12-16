@@ -133,15 +133,15 @@ def parse_report(text):
     return verdict, rows
 
 
-def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_speed=1, goto=None, mod=None, ai=None, scripted_moves=False):
+def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_speed=1, goto=None, mod=None, ai=None, scripted_moves=False, any_mission=False):
     """One lock covers snapshot, rewrite, run and restore of options.cfg: overlapping batches on one install would otherwise snapshot each other's temporary AI rule as the original and leave it installed."""
     if ai is None:
-        return _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto, mod, ai, scripted_moves)
+        return _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto, mod, ai, scripted_moves, any_mission)
     with open(Path(install) / ".play_mission_options.lock", "a+b") as fh, file_lock(fh):
-        return _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto, mod, ai, scripted_moves)
+        return _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto, mod, ai, scripted_moves, any_mission)
 
 
-def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto, mod, ai, scripted_moves=False):
+def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto, mod, ai, scripted_moves=False, any_mission=False):
     env = dict(os.environ, MC2_PLAY_MISSION="1",
                MC2_PLAY_MISSION_SKIP_CINEMATICS="1", MC2_PLAY_MISSION_SECONDS=str(seconds),
                MC2_RNG_SEED="42", MC2_SMOKE_SEED="42", MC2_DETERMINISTIC_RNG="1",
@@ -165,7 +165,7 @@ def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto
            str(Path(install) / exe), "--mission", mission,
            "--headless", "--ticks", str((seconds + 2) * 30), "--sim-speed", str(sim_speed),
            "--duration", str(seconds + 30), "--keep-logs", "--wait-timeout", "1200"]
-    if mod:
+    if mod or any_mission:
         cmd.append("--allow-any-mission")
     if scripted_moves:
         env.update(MC2_BRAIN_FREEZE_TRACE="1", MC2_BRIDGE_MOVER_STATE="1")
@@ -258,6 +258,7 @@ def main(argv=None):
     ap.add_argument("--sim-speed", type=int, choices=(1, 2, 3, 4), default=1, help="fixed 1/30 s sim steps per drawn frame (1 = old behaviour)")
     ap.add_argument("--invulnerable", action="store_true", help="keep the player alive (tests objective completion, not brain skill)")
     ap.add_argument("--goto", metavar="X,Y", help="order the player lance to this world position (dev gate MC2_PLAY_MISSION_GOTO)")
+    ap.add_argument("--allow-any-mission", action="store_true", help="play a mission outside smoke_missions.txt (converted MC1 stems, mc1_*)")
     ap.add_argument("--mod", metavar="NAME:DEPS:BOOT", help="run an explicit mod mission, e.g. MC2X-DEE:mc2x-compat:campaign (bypasses the allow-list, which stays unchanged)")
     args = ap.parse_args(argv)
     scripted_moves = args.batch == ["issue-10"]
@@ -290,7 +291,7 @@ def main(argv=None):
                                  ai=ai, scripted_moves=True)
                      for ai in ("stock", "smarter") for mission in scripted_missions)
         return 0 if passed == 2 * len(scripted_missions) else 1
-    passed = sum(run_mission(name, args.install, seconds, bool(args.batch), **({"ai": args.ai} if args.ai else {}), **({"invulnerable": True} if args.invulnerable else {}), **({"sim_speed": args.sim_speed} if args.sim_speed != 1 else {}), **({"goto": args.goto} if args.goto else {}), **({"mod": args.mod} if args.mod else {})) for name in names)
+    passed = sum(run_mission(name, args.install, seconds, bool(args.batch), **({"ai": args.ai} if args.ai else {}), **({"invulnerable": True} if args.invulnerable else {}), **({"sim_speed": args.sim_speed} if args.sim_speed != 1 else {}), **({"goto": args.goto} if args.goto else {}), **({"mod": args.mod} if args.mod else {}), **({"any_mission": True} if args.allow_any_mission else {})) for name in names)
     if args.batch:
         print(f"[MISSION_BATCH v1] passed={passed} failed={len(names) - passed} total={len(names)}", flush=True)
     return 0 if passed == len(names) else 1
