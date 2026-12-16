@@ -17,6 +17,7 @@ const std::unordered_map<std::string, ModFileEntry>& modIndex();                
 const std::unordered_map<std::string, std::vector<std::string>>& modShadowedBy();     // key -> mod ids that lost
 const std::unordered_map<std::string, int>& modPriority();
 bool allowsPackedModEntry(std::string_view modId, std::string_view key);
+bool guardsPackedStockProps(std::string_view modId);
 const std::string& modsAbsRoot();                                                     // absolute mods root, trailing '/'
 bool shouldSearchMods(std::string_view fileName);
 bool isAbsolutePath(std::string_view p);

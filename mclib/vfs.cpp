@@ -1370,6 +1370,11 @@ bool allowsPackedModEntry(std::string_view modId, std::string_view key)
     // Shapes and their INIs stay loose. Only their referenced textures can be packed.
     return !mc2::mods::stockCompatModels(g_activeModId.empty(), modId) || stockCompatTexture(key);
 }
+bool guardsPackedStockProps(std::string_view modId)
+{
+    return g_activeModId.empty() && !mc2::mods::stockCompatModels(true, modId) &&
+        modId != "mc2-industrial-kit" && modId != "mc2-vehicle-kit";
+}
 const std::string& modsAbsRoot() { return g_modsAbsRoot; }
 bool shouldSearchMods(std::string_view fileName) { return ShouldSearchMods(fileName); }
 bool isAbsolutePath(std::string_view p) { return IsAbsolutePath(p); }
