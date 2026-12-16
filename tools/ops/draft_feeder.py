@@ -37,6 +37,7 @@ GIT_HOST = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # driv
 WORK = Path(os.environ.get("MC2_DRAFT_WORK", "G:/mc2-tmp/drafts"))  # drive-path: ok
 EMBER_Q = Path(os.environ.get("MC2_EMBER_QUEUE", "G:/mc2-tmp/ember/queue"))  # drive-path: ok
 CODEX_COMPANION = "C:/Users/Joe/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs"  # drive-path: ok
+BASH = "C:/Program Files/Git/bin/bash.exe"  # drive-path: ok (never the WSL bash on PATH)
 GLM_WINDOW = (8, 18)
 MODELS = ("astra", "glm", "ember")
 ASTRA_MODEL, ASTRA_EFFORT = "gpt-6-astra", "medium"
@@ -247,7 +248,7 @@ def run_glm(wt: Path, prompt_file: Path, name: str, ops: Path, timeout: int = 30
     """ds_lane.sh writes its own usage-calls row (provider zai, variant GLM_VARIANT)."""
     env = dict(os.environ, GLM_VARIANT=os.environ.get("GLM_VARIANT", "medium"))
     try:
-        r = subprocess.run(["bash", str(ops / "ds_lane.sh"), str(wt), str(prompt_file), f"draft-{name}", GLM_MODEL], cwd=str(wt),
+        r = subprocess.run([BASH, str(ops / "ds_lane.sh"), str(wt), str(prompt_file), f"draft-{name}", GLM_MODEL], cwd=str(wt),
                            capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL, **_cc_kw(True))
         return r.returncode
     except subprocess.TimeoutExpired:
