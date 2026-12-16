@@ -367,13 +367,6 @@ TEST_CASE("Image: 24/32-bit RLE TGA equals the raw decode of the same pixels") {
             for (size_t i : {0, 0, 0, 1, 2, 3}) raw.insert(raw.end(), cut[i].begin(), cut[i].end());
             auto rawFile = tga(3, 2, bpp, raw);
             rawFile[17] = top ? 0x20 : 0;
-            // The raw loader reads bottom-up unless top-origin; the RLE file is in file order, so reverse rows for bottom-up.
-            if (!top) {
-                std::vector<uint8_t> swapped(raw.begin() + 3 * n, raw.end());
-                swapped.insert(swapped.end(), raw.begin(), raw.begin() + 3 * n);
-                rawFile = tga(3, 2, bpp, swapped);
-                rawFile[17] = 0;
-            }
             Image a, b;
             REQUIRE(loadImage(rawFile, a));
             REQUIRE(loadImage(rleTga(bpp, top, cut), b));
