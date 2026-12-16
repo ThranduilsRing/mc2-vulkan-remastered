@@ -1023,8 +1023,8 @@ void MainMenu::update()
 				else
 					saveOk = mc2::saveLogisticsFile( name, file,
 						[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
-						[]( const std::string& from, const std::string& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
-						[]( const std::string& s ) { mc2::platform::RemovePath( s.c_str() ); } );
+						[]( std::string_view from, std::string_view to ) { return mc2::platform::ReplaceNativeFile( std::filesystem::path( from ), std::filesystem::path( to ) ); },
+						[]( std::string_view s ) { mc2::platform::RemovePath( std::string( s ).c_str() ); } );
 				LogisticsSaveDialog::instance()->end();
 				bSave = bLoad = 0;
 				if ( saveOk )
