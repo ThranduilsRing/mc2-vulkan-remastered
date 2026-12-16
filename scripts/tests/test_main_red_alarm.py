@@ -550,3 +550,16 @@ def test_check_still_flags_unverified_runtime_tip(tmp_path, monkeypatch):
     work, gated, tip, rec = _tooling_repo(tmp_path, ["code/b.cpp"])
     monkeypatch.setenv("MC2_QUICK_KICK", "0")
     assert mra.main(["--root", str(work), "--record-file", rec, "check", "--max-age-min", "0"]) == 1
+
+
+def test_quick_check_runs_the_callers_contract_and_its_red_is_fail(tmp_path, monkeypatch):
+    """merge_gate's script_callers row went red on every merge after a tooling-only push added an uncalled test file (16:24)."""
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+    _commit(work, "tools/callers.py", "print('fixture')\n")
+    _git(work, "push", "-q", "origin", "main")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: calls.append(" ".join(cmd)) or (1 if "callers.py" in " ".join(cmd) else 0))
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 1
+    r = mra.load(rec)[mra.rev(str(work), "origin/main")]
+    assert r["status"] == "FAIL" and "callers.py --check" in r["note"] and "tools/callers.py --check" in calls[0]

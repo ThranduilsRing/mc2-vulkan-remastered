@@ -344,6 +344,12 @@ def _quick_run(wt: str, files: list[str]) -> tuple[int, str]:
                     json.load(fh)
         except (SyntaxError, ValueError) as ex:
             return 1, f"lint: {f}: {str(ex)[:120]}"
+    # A new tracked script with no caller turns merge_gate's contracts row (script_callers) red for every later merge
+    # (tools/ops/test_merge_run.py, 16:24 -> merge-1216-165143): the quick path runs that contract too (~20 s).
+    if os.path.isfile(os.path.join(wt, "tools", "callers.py")):
+        crc = run_gate([sys.executable, "tools/callers.py", "--check"], wt)
+        if crc:
+            return crc, f"quick check: tools/callers.py --check exit {crc} (a new script needs a caller or a tests/callers_allowlist.json entry)"
     tests = [f for f in files if re.search(r"(^|/)test_[^/]*\.py$", f) and os.path.isfile(os.path.join(wt, f))]
     tests = tests or [t for t in ("scripts/tests/test_main_red_alarm.py", "scripts/tests/test_merge_queue.py") if os.path.isfile(os.path.join(wt, t))]
     trc = run_gate([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--rootdir", wt, *tests], wt) if tests else 0
