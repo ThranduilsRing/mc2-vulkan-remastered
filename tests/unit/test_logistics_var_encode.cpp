@@ -71,7 +71,7 @@ std::string decodeViaFile(const std::vector<unsigned char>& image) {
 }
 }
 
-TEST_CASE("[var_encode] encoded image matches the reference pipeline and round-trips through decodeVarImage") {
+TEST_CASE("var_encode/image matches reference pipeline and round-trips through decodeVarImage") {
     ScratchDirectory scratch;
     for (const std::string& text : {sampleFit(), std::string(12, 'x'), std::string(100, 'q')}) {
         auto image = encodeVarImage(bytesOf(text));
@@ -87,7 +87,7 @@ TEST_CASE("[var_encode] encoded image matches the reference pipeline and round-t
     }
 }
 
-TEST_CASE("[var_encode] refusals: empty input and sizes the decoder would reject") {
+TEST_CASE("var_encode/refuses empty input and sizes the decoder would reject") {
     ScratchDirectory scratch;
     CHECK_FALSE(encodeVarImage({}).has_value());
     const std::string old = "OLD-VAR-BYTES";
@@ -108,7 +108,7 @@ TEST_CASE("[var_encode] refusals: empty input and sizes the decoder would reject
     CHECK(decodeViaFile(*image) == mid);
 }
 
-TEST_CASE("[var_encode] staged write replaces whole, and an interrupted write keeps the old .var with no scratch left") {
+TEST_CASE("var_encode/staged write replaces whole and an interrupted write keeps the old var with no scratch") {
     ScratchDirectory scratch;
     const std::string text = sampleFit();
     CHECK(writeVarFileStaged("a.var", bytesOf(text)) == nullptr);
@@ -137,7 +137,7 @@ TEST_CASE("[var_encode] staged write replaces whole, and an interrupted write ke
     CHECK(countFiles(".") == 2);
 }
 
-TEST_CASE("[var_encode] source pin: the MPlayer save loop uses the staged writer, not in-place create + encryptFile") {
+TEST_CASE("var_encode/source pin MPlayer save loop uses the staged writer not in-place encryptFile") {
     const fs::path src = fs::path(__FILE__).parent_path().parent_path().parent_path() / "code" / "logisticsdata_modify.cpp";
     const std::string text = slurp(src);
     REQUIRE_FALSE(text.empty());
