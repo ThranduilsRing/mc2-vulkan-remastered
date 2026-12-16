@@ -354,21 +354,25 @@ SIM_ROWS = ("determinism:", "saveload")
 
 def sim_row_split(steps: list) -> tuple:
     """-> (sim_steps, rest): headless determinism / saveload rows. One install holds ONE smoke run at a time (smoke.<token>.lock), so in a merge
-    each of these gets its own hardlinked clone of the install and they run in parallel with each other and with the game rows."""
+    they share ONE clone of the install and run one after another there, in parallel with the game rows on the main install."""
     sim = [s for s in steps if s.kind == "cpu" and s.needs_build and s.row.startswith(SIM_ROWS) and s.cmds]
     return sim, [s for s in steps if s not in sim]
 
 
-def clone_install_for(step: Step, ctx: Ctx, log) -> Path | None:
-    """Snapshot ctx.install beside it as <install>-sim-<row> (make-isolated-deploy hardlinks the read-only data) and point the step at it.
-    None (step stays on the shared install, serialised by the smoke lock) when the clone fails."""
-    dest = ctx.install.with_name(f"{ctx.install.name}-sim-{row_name(step.row)}")
+def clone_install_for(steps, ctx: Ctx, log) -> Path | None:
+    """Snapshot ctx.install beside it as <install>-sim (make-isolated-deploy hardlinks the read-only data) and point every step at it.
+    None (steps stay on the shared install, serialised by the smoke lock) when the clone fails.
+    SSD-WEAR-1215: ONE clone for all sim rows. Each clone is a real copy of ~8.8 GB (paks/ are never hardlinked: a mapped pak blocks
+    deletes), and one clone per row wrote 532 GB on 12-15 (59 clones); the rows run serially on the shared clone instead."""
+    steps = [steps] if isinstance(steps, Step) else list(steps)
+    dest = ctx.install.with_name(f"{ctx.install.name}-sim")
     shutil.rmtree(dest, ignore_errors=True)
     if run_cmd([PY, "scripts/make-isolated-deploy.py", "--from", str(ctx.install), "--to", str(dest), "--snapshot"], ctx, log, 1800):
         shutil.rmtree(dest, ignore_errors=True)
         return None
     old, new = str(ctx.install), str(dest)
-    step.cmds = [dict(c, argv=[new if a == old else a for a in c["argv"]]) for c in step.cmds]
+    for step in steps:
+        step.cmds = [dict(c, argv=[new if a == old else a for a in c["argv"]]) for c in step.cmds]
     return dest
 
 
@@ -704,16 +708,15 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     clones = []
     sim_threads = []
     if len(sim) >= 2:   # a single sim row gains nothing from a clone
-        def run_sim(s) -> None:   # clone (about 70 s of hardlinking) and run in the row's own thread: the clones overlap each other and the game rows
-            with open(out / f"{s.name}.clone.log", "ab") as clog:
-                made = clone_install_for(s, ctx, clog)
+        def run_sim() -> None:   # one clone (~8.8 GB written, ~100 s), then the sim rows one after another on it, overlapping the game rows
+            with open(out / "sim.clone.log", "ab") as clog:
+                made = clone_install_for(sim, ctx, clog)
             if made:
                 clones.append(made)
-            guarded([s])
-        for s in sim:
-            t = threading.Thread(target=run_sim, args=(s,), name=f"pc_run-sim-{s.name}")
-            t.start()
-            sim_threads.append(t)
+            guarded(sim)
+        t = threading.Thread(target=run_sim, name="pc_run-sim")
+        t.start()
+        sim_threads.append(t)
     else:
         rest = steps
     try:
@@ -731,7 +734,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             t.join()
     finally:   # our own scratch clones (hardlinks into the install): always removed, never the install itself
         for d in clones:
-            if d.name.startswith(ctx.install.name + "-sim-") and d != ctx.install:
+            if d.name == ctx.install.name + "-sim" and d != ctx.install:
                 shutil.rmtree(d, ignore_errors=True)
         if clones:
             seed_restamp.restamp(log=lambda m: print(m, flush=True))  # clone deletes bumped the seed's ChangeTime

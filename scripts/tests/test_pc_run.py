@@ -204,7 +204,8 @@ def test_merge_deploy_is_saved_as_the_gates_deployed_seed(tmp_path, monkeypatch)
     assert saved == [(c.install, c.repo, c.sha)]
 
 
-def test_merge_sim_rows_get_their_own_install_clone(tmp_path, monkeypatch):
+def test_merge_sim_rows_share_one_install_clone(tmp_path, monkeypatch):
+    """SSD-WEAR-1215: one ~8.8 GB clone for all sim rows (one per row wrote 532 GB on 12-15)."""
     c = ctx(tmp_path)
     steps = [pc_run.plan(r, c) for r in ("build", "lint", "smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")]
     sim, rest = pc_run.sim_row_split(steps)
@@ -212,12 +213,36 @@ def test_merge_sim_rows_get_their_own_install_clone(tmp_path, monkeypatch):
     assert [s.row for s in rest] == ["build", "lint", "smoke-lite"]
     ran = []
     monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: ran.append(cmd) or 0)
-    made = pc_run.clone_install_for(sim[0], c, None)
-    assert made == tmp_path / "inst-sim-determinism_mc2_10" and "--snapshot" in ran[0]
-    argv = sim[0].cmds[0]["argv"]
-    assert str(made) in argv and str(c.install) not in argv
+    made = pc_run.clone_install_for(sim, c, None)
+    assert made == tmp_path / "inst-sim" and len(ran) == 1 and "--snapshot" in ran[0]   # one clone, not one per row
+    for s in sim:
+        argv = s.cmds[0]["argv"]
+        assert str(made) in argv and str(c.install) not in argv
+    one = pc_run.plan("determinism:mc2_24", c)
     monkeypatch.setattr(pc_run, "run_cmd", lambda *a, **k: 1)
-    assert pc_run.clone_install_for(sim[1], c, None) is None and str(c.install) in sim[1].cmds[0]["argv"]
+    assert pc_run.clone_install_for(one, c, None) is None and str(c.install) in one.cmds[0]["argv"]   # failed clone: stays on the install
+
+
+def test_merge_sim_rows_run_serially_on_the_shared_clone_and_it_is_removed(tmp_path, monkeypatch):
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    install = tmp_path / "installs" / "merge-x"
+    clones = []
+    def fake_clone(steps, cx, log):
+        d = cx.install.with_name(cx.install.name + "-sim")
+        d.mkdir(parents=True)
+        clones.append([s.row for s in steps])
+        return d
+    monkeypatch.setattr(pc_run, "clone_install_for", fake_clone)
+    monkeypatch.setattr(pc_run, "ensure_built", lambda *a, **k: 0)
+    monkeypatch.setattr(pc_run, "whose_mc2", lambda: None)
+    monkeypatch.setattr(pc_run.deploy_coherence_gate, "enforce", lambda *a: None)
+    monkeypatch.setattr(pc_run.seed_restamp, "restamp", lambda **k: None)
+    monkeypatch.setattr(pc_run, "exe_sha", lambda *a: "x")
+    pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"], repo, install=install, fresh=True)
+    assert clones == [["determinism:mc2_10", "saveload:mc2_10"]]            # ONE clone for both sim rows
+    assert any("sim_determinism.py" in c for c in calls) and any("saveload_roundtrip.py" in c for c in calls)
+    assert not (tmp_path / "installs" / "merge-x-sim").exists()             # our scratch clone is removed
 
 
 def test_ensure_built_compile_failure_is_a_red_tree_and_deploy_failure_is_infra(tmp_path, monkeypatch):
