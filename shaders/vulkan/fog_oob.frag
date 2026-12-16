@@ -46,7 +46,7 @@ layout(set = 0, binding = 1, std140) uniform FogOobParams {
 void main()
 {
     float rawDepth = texture(depthTex, TexCoord).r;
-    if (rawDepth > 0.0) { outFog = vec4(0.0); return; }
+    if (rawDepth > 0.0) { discard; }
 
     vec2 ndc = TexCoord * 2.0 - 1.0;
     vec4 pNear = invViewProj * vec4(ndc, 1.0, 1.0);
@@ -57,13 +57,13 @@ void main()
     float skyFade;
     if (u_horizonClampEnabled != 0) {
         float elevSin = -worldDir.z;
-        if (elevSin >= u_horizonFadeEndSin) { outFog = vec4(0.0); return; }
+        if (elevSin >= u_horizonFadeEndSin) { discard; }
         skyFade = 1.0 - smoothstep(u_horizonFadeStartSin, u_horizonFadeEndSin, elevSin);
         // Power-1.5 tail: dense below the horizon, a haze skirt just above it that thins out, so the sky reads to the horizon.
         skyFade *= sqrt(skyFade);
     } else {
         // Legacy: worldDir.z < 0 = sky. Fade in from just-above-horizon.
-        if (worldDir.z < -0.22) { outFog = vec4(0.0); return; }
+        if (worldDir.z < -0.22) { discard; }
         skyFade = smoothstep(-0.22, -0.01, worldDir.z);
     }
 
