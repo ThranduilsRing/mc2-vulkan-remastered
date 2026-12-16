@@ -173,7 +173,7 @@ void Mission::save (mc2::czstring saveFileName)
 	PacketFile saveFile;
 	long result = 0;
 	const bool saved = mc2::saveStaged( saveFileName,
-	[&]( const auto& scratch ) { return NO_ERR == saveFile.createWithCase( scratch.c_str() ); },
+	[&]( const auto& scratch ) { return NO_ERR == saveFile.create( scratch.c_str() ); },
 	[&]() -> long {
 	loadProgress = 1.0f;
 
