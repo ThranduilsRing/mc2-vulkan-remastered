@@ -103,7 +103,7 @@
 #include "assert.h"
 
 // ARM
-#include "../ARM/Microsoft.Xna.Arm.h"
+#include "../3rdparty/ARM/Microsoft.Xna.Arm.h"
 #include "EditorResourceFallback.h"
 #include "EditorResourceCatalog.h"
 #include "../GameAdapters/MechRenderAdapter.h"

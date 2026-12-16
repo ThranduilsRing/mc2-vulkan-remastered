@@ -65,7 +65,7 @@
 #include"team.h"
 #endif
 
-#include "../resource.h"
+#include "../res/resource.h"
 #include<stdio.h>
 #include "mc2fmt.h"
 

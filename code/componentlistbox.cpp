@@ -11,7 +11,7 @@ ComponentListBox.cpp			: Implementation of the ComponentListBox component.
 #include"logisticsvariant.h"
 #include"logisticscomponent.h"
 #include"cmponent.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include <cstdlib>
 #include"mclib.h"
 #include"logisticsdata.h"

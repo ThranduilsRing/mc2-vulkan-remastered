@@ -673,7 +673,7 @@ class GateState:
             build = option('--build-dir', ROOT / 'build64-ninja')
             inputs.update(p for p, _ in mods.engine_payload_items(build, build))
             inputs.add(mods.WARNING_BUDGET)
-            inputs.add(ROOT / 'system.cfg')
+            inputs.add(ROOT / 'res/system.cfg')
             for directory in ('scripts', 'tools'):
                 inputs.update(p for p in (ROOT / directory).rglob('*.py')
                               if change_domains([p.relative_to(ROOT).as_posix()]) != {'tooling'})

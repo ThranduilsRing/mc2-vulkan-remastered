@@ -971,7 +971,7 @@ if(MC2_ASAN)
 endif()
 
 add_subdirectory("./res" "./out/res")
-# The shipped string table (res/libmain.cpp includes test_scripts/res_conv/strings.res.cpp) holds Windows-1252
+# The shipped string table (res/libmain.cpp includes res/res_conv/strings.res.cpp) holds Windows-1252
 # bytes inside string literals; reading it as UTF-8 would corrupt them, so mc2res_64 keeps the ANSI source charset.
 if(MSVC AND TARGET mc2res_64)
     get_target_property(_res_opts mc2res_64 COMPILE_OPTIONS)

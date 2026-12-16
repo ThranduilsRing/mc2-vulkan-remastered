@@ -10,7 +10,7 @@ MissionSelectionScreen.cpp			: Implementation of the MissionSelectionScreen comp
 #include"mechbayscreen.h"
 #include"logisticsdata.h"
 #include "mc2str.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"missionbriefingscreen.h"
 #include"sounds.h"
 #include"mc2movie.h"

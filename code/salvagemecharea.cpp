@@ -18,7 +18,7 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include"mechicon.h"
 #include"logisticsdata.h"
 #include "economy_rules.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"gamesound.h"
 #include"mc2str.h"
 #include "Platform/StackAllocation.hpp"

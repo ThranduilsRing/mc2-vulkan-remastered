@@ -21,7 +21,8 @@ def world(tmp_path, monkeypatch):
     (root / "tools/unrelated.py").write_text("Y = 1\n")
     (root / "tools/mod_known_failures.json").write_text("[]")
     (root / "tools/mod_warning_budget.json").write_text("{}")
-    (root / "system.cfg").write_text("cfg")
+    (root / "res").mkdir()
+    (root / "res/system.cfg").write_text("cfg")
     (root / "build64-ninja/mc2.exe").write_bytes(b"exe")
     (root / "engine.dll").write_bytes(b"dll")
     base = tmp_path / "base"
@@ -80,7 +81,7 @@ def test_each_input_changes_the_key(world, change):
     elif change == "budget":
         (world.root / "tools/mod_warning_budget.json").write_text('{"a": 1}')
     elif change == "cfg":
-        (world.root / "system.cfg").write_text("cfg2")
+        (world.root / "res/system.cfg").write_text("cfg2")
     elif change == "window":
         command = [("121" if a == "120" else a) for a in world.command]
     elif change == "env":
@@ -109,6 +110,18 @@ def test_hit_after_store_and_miss_before(world, capsys):
     (world.mods / "A/mod.json").write_text("changed")
     k2, parts2 = key(world)
     assert gr.lookup(k2, parts2) is None
+
+
+def test_res_system_cfg_change_invalidates_gate_reuse(world):
+    """The gate input is res/system.cfg: editing it must miss the PASS stored for the previous content."""
+    k, parts = key(world)
+    report = world.tmp / "battery.json"
+    report.write_text(json.dumps([{"mod": "A"}, {"mod": "B"}]))
+    gr.store(k, parts, report, 2)
+    assert gr.lookup(k, parts)["key"] == k
+    (world.root / "res/system.cfg").write_text("cfg2")
+    k2, parts2 = key(world)
+    assert k2 != k and gr.lookup(k2, parts2) is None
 
 
 @pytest.mark.parametrize("damage", ["entry_garbage", "report_edited", "report_missing", "entry_wrong_status", "too_few_rows"])
