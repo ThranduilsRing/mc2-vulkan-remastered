@@ -401,5 +401,11 @@
   "tools/ops/test_post_push.py": "Unit tests for tools/ops/post_push.py; collected by pytest (tools/ops), not called from a script.",
   "tools/ops/test_merge_latency.py": "Unit tests for tools/ops/merge_latency.py; collected by pytest (tools/ops), not called from a script.",
   "tools/toy_scene/fx_toy_batch.py": "Run from a box gpu: row naming a jobs file under tools/toy_scene/parity_jobs; the row text is built by hand.",
-  "scripts/launch/run-with-log.py": "Install-root launcher: deploy_payload copies scripts/launch/run-with-log.py into the install as run-with-log.py (called by run-with-log.bat there); not run from the repo."
+  "scripts/launch/run-with-log.py": "Install-root launcher: deploy_payload copies scripts/launch/run-with-log.py into the install as run-with-log.py (called by run-with-log.bat there); not run from the repo.",
+  "scripts/launch/import-campaign.bat": "Install-root launcher: deploy_payload copies scripts/launch/import-campaign.bat into the install as import-campaign.bat; the player runs it there, nothing in the repo calls it.",
+  "scripts/launch/import-campaign.py": "Install-root launcher: deploy_payload copies scripts/launch/import-campaign.py into the install as import-campaign.py; the player runs it there, nothing in the repo calls it.",
+  "scripts/launch/run-editor.py": "Install-root launcher: deploy_payload copies scripts/launch/run-editor.py into the install as run-editor.py; the player runs it there, nothing in the repo calls it.",
+  "scripts/launch/run-mc2.bat": "Install-root launcher: deploy_payload copies scripts/launch/run-mc2.bat into the install as run-mc2.bat; the player runs it there, nothing in the repo calls it.",
+  "scripts/launch/run-mc2.py": "Install-root launcher: deploy_payload copies scripts/launch/run-mc2.py into the install as run-mc2.py; the player runs it there, nothing in the repo calls it.",
+  "scripts/launch/run-with-log.bat": "Install-root launcher: deploy_payload copies scripts/launch/run-with-log.bat into the install as run-with-log.bat; the player runs it there, nothing in the repo calls it."
 }
