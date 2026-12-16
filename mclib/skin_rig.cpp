@@ -37,7 +37,7 @@ struct Writer {
 void writeMeta(Writer& w, const MetaValue& v) {
     w.u8(v.kind);
     switch (v.kind) {
-        case kMetaBool: w.u8(v.i ? 1 : 0); break;
+        case kMetaBool: w.u8(static_cast<uint8_t>(v.i)); break;
         case kMetaInt32: w.i32(static_cast<int32_t>(v.i)); break;
         case kMetaUInt32: w.u32(static_cast<uint32_t>(v.i)); break;
         case kMetaInt64: w.i64(v.i); break;
