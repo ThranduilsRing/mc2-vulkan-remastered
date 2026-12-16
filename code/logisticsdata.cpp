@@ -184,7 +184,11 @@ void LogisticsData::startMultiPlayer()
 	{
 		FullPathFileName path;
 		path.init("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR, varEntry.name.c_str(),"");
-		decryptFile(path,"tmp.fit");
+		if (!decryptFile(path,"tmp.fit"))
+		{
+			mc2::platform::RemovePath("tmp.fit");	// never consume failed or stale output
+			continue;
+		}
 
 		FitIniFile file;
 		file.open("tmp.fit");
