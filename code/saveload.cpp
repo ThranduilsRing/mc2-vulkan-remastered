@@ -215,6 +215,45 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeBlock( "MissionSettings" );
 	tempFile.writeIdString( "MissionName"						, missionFileName);
 	tempFile.writeIdFloat( "TimeLimit"							, m_timeLimit );
+	tempFile.writeIdLong( "ResourcePoints"						, LogisticsData::instance->getResourcePoints() );
+	tempFile.writeIdUChar( "scenarioTuneNum"					, missionTuneNum );
+
+	tempFile.writeIdLong("OperationId"							, operationId);
+	tempFile.writeIdLong("MissionId"							, missionId);
+	tempFile.writeIdLong("ABLScriptHandle"						, missionBrain ? missionBrain->getRealId() : -1);
+	tempFile.writeIdBoolean("Active"							, active);
+	writeIdFloatExact(&tempFile, "ActualTime", actualTime);
+	writeIdFloatExact(&tempFile, "RunningTime", runningTime);
+	writeIdFloatExact(&tempFile, "ScenarioTime", scenarioTime);
+	tempFile.writeIdFloat("DropZoneX"							, dropZone.x);
+	tempFile.writeIdFloat("DropZoneY"							, dropZone.y);
+	tempFile.writeIdFloat("DropZoneZ"							, dropZone.z);
+
+	tempFile.writeBlock("Parts");
+	tempFile.writeIdULong("NumParts",numParts);
+	tempFile.writeIdULong("PartsFormat",mc2::save::kPartsFormatCurrent);
+
+	// parts[] is 1-based (parts[0] is the NULL id) and Mission::loadParts reads Part1..PartN into parts[1..N], so write parts[1..N]
+	// as Part1..PartN; the old 0..N-1 loop saved the blank slot as Part1 and dropped the last part, shifting every WID on a reload.
+	for (long i=1;i<=numParts;i++)
+		parts[i].Save(&tempFile,i-1);
+
+	loadProgress = 35.0f;
+
+	missionInterface->Save( &tempFile );
+
+	loadProgress = 40.0f;
+
+	if (weather)
+		weather->save( &tempFile );
+
+	loadProgress = 43.0f;
+
+	tempFile.writeBlock("TheSky");
+	tempFile.writeIdLong("SkyNumber"							, theSkyNumber);
+	
+	Team::home->objectives.Save( &tempFile );
+
 	loadProgress = 50.0f;
 
 	tempFile.writeBlock( "Script" );

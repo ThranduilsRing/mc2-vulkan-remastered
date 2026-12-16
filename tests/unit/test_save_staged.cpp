@@ -230,3 +230,18 @@ TEST_CASE("save staged/a throwing writer closes, removes the scratch and returns
     CHECK(slurp(fx.target) == "PREVIOUS");
     CHECK_FALSE(fx.scratchExists());
 }
+
+// Pin: Mission::save's .fti fill must keep every mission-state block. 128's first cut dropped ResourcePoints..objectives when it
+// wrapped the fill in writeIntermediate, so the resaved game loaded with no parts/interface and hung (saveload:mc2_10).
+TEST_CASE("save intermediate/Mission::save fti fill keeps every mission-state block") {
+    const std::string src = slurp(fs::path(__FILE__).parent_path() / ".." / ".." / "code" / "saveload.cpp");
+    const auto fillBeg = src.find("const auto ftiBytes = mc2::writeIntermediate");
+    REQUIRE(fillBeg != std::string::npos);
+    const auto fillEnd = src.find("if ( !ftiBytes )", fillBeg);
+    REQUIRE(fillEnd != std::string::npos);
+    const std::string fill = src.substr(fillBeg, fillEnd - fillBeg);
+    for (const char* needle : {"\"MissionSettings\"", "\"ResourcePoints\"", "\"scenarioTuneNum\"", "\"OperationId\"", "\"MissionId\"",
+             "\"ABLScriptHandle\"", "\"ActualTime\"", "\"RunningTime\"", "\"ScenarioTime\"", "\"DropZoneZ\"", "\"Parts\"", "\"NumParts\"",
+             "parts[i].Save", "missionInterface->Save", "weather->save", "\"TheSky\"", "objectives.Save", "\"Script\""})
+        CHECK_MESSAGE(fill.find(needle) != std::string::npos, "fti fill lost ", needle);
+}
