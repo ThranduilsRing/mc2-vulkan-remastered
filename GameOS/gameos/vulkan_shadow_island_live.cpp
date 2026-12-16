@@ -1035,7 +1035,7 @@ static void record_local_shadows(ShadowIsland* s) {
         // The staging containers are retained per recording owner (L); the helper clears them, keeping their capacity.
         auto& staged = L.bakeStaged;
         auto* runs = L.bakeRuns;
-        mc2localshadow::stageBakeBatch(L.leaves, tiles, bake, bakeCount, L.contact, staged, runs, L.bakeScratch);
+        mc2localshadow::stageBakeBatch(L.leaves, tiles, std::span<const uint32_t>(bake, bakeCount), L.contact, staged, runs, L.bakeScratch);
         const VkDeviceSize bytes = std::max<VkDeviceSize>(staged.size(), 1) * sizeof(GpuStaticPropInstance);
         if (!local_ensure_instances(s, s->parity, bytes)) { L.ok = false; return; }
         if (!staged.empty()) {

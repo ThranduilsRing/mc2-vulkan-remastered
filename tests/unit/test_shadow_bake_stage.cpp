@@ -5,6 +5,7 @@
 #include "../../GameOS/gameos/shadow_bake_stage.h"
 #include "../../RenderCore/gpu_abi/GpuStaticPropInstance.h"
 #include <cstring>
+#include <span>
 #include <vector>
 
 using namespace mc2localshadow;
@@ -108,7 +109,7 @@ struct Harness {
     bool frame(const uint32_t* bake, uint32_t bakeCount, bool mutateRef = false) {
         Staging ref;
         referenceStage(leaves, tiles, bake, bakeCount, refContact, ref, mutateRef);
-        stageBakeBatch(leaves, tiles, bake, bakeCount, prodContact, prod.staged, prod.runs, prod.scratch);
+        stageBakeBatch(leaves, tiles, std::span<const uint32_t>(bake, bakeCount), prodContact, prod.staged, prod.runs, prod.scratch);
         return equal(ref, prod);
     }
     static bool equal(const Staging& a, const Staging& b) {
@@ -204,7 +205,7 @@ TEST_CASE("bake staging replays the upload wrapper: map failure retries with the
         if (disabled) return false;
         Staging ref;
         referenceStage(h.leaves, h.tiles, bake, 3, h.refContact, ref);
-        stageBakeBatch(h.leaves, h.tiles, bake, 3, h.prodContact, h.prod.staged, h.prod.runs, h.prod.scratch);
+        stageBakeBatch(h.leaves, h.tiles, std::span<const uint32_t>(bake, 3), h.prodContact, h.prod.staged, h.prod.runs, h.prod.scratch);
         CHECK(Harness::equal(ref, h.prod));
         bytes = std::max<size_t>(h.prod.staged.size(), 1) * sizeof(GpuStaticPropInstance);
         CHECK(bytes == std::max<size_t>(ref.staged.size(), 1) * sizeof(GpuStaticPropInstance));

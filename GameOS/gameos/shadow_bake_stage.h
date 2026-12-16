@@ -8,6 +8,7 @@
 #include "local_light_shadow.h"
 #include <cmath>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace mc2localshadow {
@@ -21,10 +22,10 @@ struct BakeStageContact {
     std::vector<uint32_t> casters;
 };
 
-// `tiles`/`bake[bakeCount]`: the tiles to bake (ordinal bi -> tile bake[bi]). `contact` is indexed by tile id, `runs` by bake ordinal.
+// `tiles`/`bake`: the tiles to bake (ordinal bi -> tile bake[bi]). `contact` is indexed by tile id, `runs` by bake ordinal.
 // Run is {typeID, firstInstance, count}; Leaf has typeID and modelMatrix (see pickTileCasters).
 template <class Leaf, class Contact, class Run>
-inline void stageBakeBatch(const std::vector<Leaf>& leaves, const Tile* tiles, const uint32_t* bake, uint32_t bakeCount,
+inline void stageBakeBatch(const std::vector<Leaf>& leaves, const Tile* tiles, std::span<const uint32_t> bake,
                            Contact* contact, std::vector<Leaf>& staged, std::vector<Run>* runs, std::vector<uint32_t>& scratch) {
     staged.clear();
     scratch.clear();
@@ -33,7 +34,7 @@ inline void stageBakeBatch(const std::vector<Leaf>& leaves, const Tile* tiles, c
         const float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
         return dx * dx + dy * dy + dz * dz;
     };
-    for (uint32_t bi = 0; bi < bakeCount; ++bi) {
+    for (uint32_t bi = 0; bi < bake.size(); ++bi) {
         const Tile& T = tiles[bake[bi]];
         const std::vector<uint32_t>* picked = &scratch;
         if ((T.packedType & kContactBit) != 0) {
