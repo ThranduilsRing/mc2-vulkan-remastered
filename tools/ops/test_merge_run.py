@@ -13,7 +13,7 @@ import merge_run as mr  # noqa: E402
 
 
 def git(cwd, *a):
-    r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True)  # background-launch: allow test fixture git/clone to completion, never the game
     assert r.returncode == 0, r.stderr
     return r.stdout.strip()
 
@@ -32,8 +32,8 @@ def commit(repo, files, msg):
 def world(tmp_path):
     """origin (bare) <- dev clone (makes main + tip branches) ; slot = the merge worktree clone ; ops = queue dir."""
     origin, dev, slot, ops = tmp_path / "origin.git", tmp_path / "dev", tmp_path / "slot", tmp_path / "ops"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
-    subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True, capture_output=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)  # background-launch: allow test fixture git/clone to completion, never the game
+    subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True, capture_output=True)  # background-launch: allow test fixture git/clone to completion, never the game
     for r in (dev,):
         git(r, "config", "user.email", "t@t")
         git(r, "config", "user.name", "t")
@@ -50,7 +50,7 @@ def world(tmp_path):
             f.write(f"READY 12-16 {name} claude/{name} {sha} (t)\n")
         return sha
 
-    subprocess.run(["git", "clone", "-q", str(origin), str(slot)], check=True, capture_output=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(slot)], check=True, capture_output=True)  # background-launch: allow test fixture git/clone to completion, never the game
     git(slot, "config", "user.email", "t@t")
     git(slot, "config", "user.name", "t")
     return {"origin": origin, "dev": dev, "slot": slot, "ops": ops, "tip": tip, "tmp": tmp_path}

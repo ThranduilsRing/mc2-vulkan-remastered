@@ -46,6 +46,7 @@
     "tools/claudewatch/build.py": "Operator-run offline PyInstaller build of claudewatch.exe to completion; never launches the game.",
     "tools/ops/dispatch.py": "Queue dispatcher: lane_slot status/acquire to completion, and (only with a claude CLI login, MC2_CW_DISPATCH launch/auto) one detached windowless `claude -p` lane in a claimed slot; never launches the game.",
     "tools/ops/farm_feeder.py": "ClaudeWatch farm feeder: ssh/scp/git/detached_job run to completion through console_child (plain subprocess only if it is missing) plus one detached windowless python `mac-start` transfer child; never launches the game.",
+    "tools/ops/merge_run.py": "Merge window driver: git/pc_run/merge_gate run to completion through console_child; one re-exec of itself under a newer python; never launches the game.",
     "tools/ops/post_push.py": "Post-merge v0.4 deploy: whose_mc2/deploy_payload run to completion through console_child (windowless); never launches the game.",
     "tools/ops/draft_feeder.py": "Draft feeder: git, node codex-companion and ds_lane.sh run to completion windowless through console_child kwargs (_cc_kw); never launches the game.",
     "tools/ops/watchdog.py": "Runs ssh/git/python health tools to completion through console_child (plain subprocess only if console_child is missing); never launches the game.",
