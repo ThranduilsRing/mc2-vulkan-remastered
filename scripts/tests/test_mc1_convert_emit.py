@@ -34,3 +34,5 @@ def test_fit_parses_and_counts(converted):
     assert doc.get("Parts", "NumParts") == 20 and doc.get("Team0Objectives", "NumObjectives") == 4  # 3 MC1 + the reference marker (lane 163)
     assert doc.get("Script", "ScenarioScript") == "mc1_0101"
     assert doc.get("Terrain", "TerrainMinX") == -7680
+    assert doc.get("TacMap", "Rotate45") == 1
+    assert doc.get("Cameras", "StartRotation") == 45

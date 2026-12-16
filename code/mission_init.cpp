@@ -1,4 +1,5 @@
 #include "brain_execution_policy.h"
+#include "tacmap.h"
 #include "game_rules.h"
 #include "content_error.h"
 #include "footprints.h"
@@ -419,6 +420,11 @@ void Mission::initMissionFile(glm::vec3* dropZoneList, MissionInitFrame& f) {
 	result = missionFile->open(missionFileName);
 	if (result != NO_ERR)
 		STOP(("Unable to open Mission File %s",missionFileName));
+
+	long rotate45 = 0;
+	if (missionFile->seekBlock("TacMap") == NO_ERR)
+		missionFile->readIdLong("Rotate45", rotate45);
+	TacMap::rotate45 = (rotate45 == 1);
 
 	if (!dropZoneList) {
 		result = missionFile->seekBlock("Multiplayer");

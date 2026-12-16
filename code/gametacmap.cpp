@@ -652,6 +652,8 @@ bool GameTacMap::renderImGui()
 		if ( radius > 1 )
 			radius += land->metersPerCell * 6.f;   // same fudge as drawSensor
 		radius *= hudW / ( land->metersPerCell * land->realVerticesMapSide * 3.f );
+		if (TacMap::rotate45)
+			radius *= 1.41421356237f;
 		gos_VERTEX v;
 		worldToTacMap( positions[i], v );
 		dl->AddCircle( toPanel( v.x, v.y + 1.f ), radius * kx,
@@ -797,6 +799,8 @@ void GameTacMap::drawSensor( const glm::vec3& pos, float radius, long color )
 		radius += land->metersPerCell * 6.f; // a little fudge
 
 	radius *= (static_cast<float>((right - left)))/(land->metersPerCell * land->realVerticesMapSide * 3.f);
+	if (TacMap::rotate45)
+		radius *= 1.41421356237f;
 
 	for (auto & sqareElem : sqare)
 	{
