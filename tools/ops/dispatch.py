@@ -77,7 +77,7 @@ HOST_WIP = 1                # port/laptop and mac lanes: one live lane per host 
 CAP = 6
 FARM_HOSTS = ("laptop", "mac")   # owner 12-14 13:10: lanes whose work runs on the laptop or the Mac (`host:` header) do not count against the PC cap
 MERGE_INVENTORY_MAX = 15    # owner 12-14 12:31: merges are the bottleneck, idle lanes are not OK (was 3)
-MERGE_READY_AGE_S = 0       # no fixed wait: an idle pipeline starts a merge on the first READY line (12-14 hardening; was 300 s). The batch takes the oldest 3 runtime tips (+ tooling-only tips).
+MERGE_READY_AGE_S = 0       # no fixed wait: an idle pipeline starts a merge on the first READY line (12-14 hardening; was 300 s). The batch takes the oldest 5 runtime tips (+ tooling-only tips).
 MERGE_HB_LIVE_S = 900       # a merge heartbeat younger than this means a merge session is alive
 READY_LINE = re.compile(r"^\s*READY\b")
 RECOVERY_LINE = re.compile(r"\brecovery\b", re.I)   # a READY line naming recovery work (the fix for a RED main) is the only merge a MERGE_BLOCKED main admits
@@ -410,8 +410,8 @@ def merge_prompt(window: str, ops: Path, in_main=None) -> str:
                 f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window} {' '.join(frozen['specs'])}`; gate exactly that sha FIRST "
                 f"(rebase only if origin/main moved; rerun only failed or invalidated rows, reuse passing rows); add NO new tips (all other READY lines wait for the next window). "
                 f"If the branch or sha no longer resolves, say so and fall back to the oldest-3 claim below. ")
-    return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. {take}{"Otherwise t" if take else "T"}ake the OLDEST 3 runtime READY lines (tooling/docs-only tips ride free) of "
-            f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}` (its default is the oldest 3 runtime tips; batch gate once, bisect only on a failure). "
+    return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. {take}{"Otherwise t" if take else "T"}ake the OLDEST 5 runtime READY lines (tooling/docs-only tips ride free) of "
+            f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}` (its default is the oldest 5 runtime tips; batch gate once, bisect only on a failure). "
             f"Right after the stack is built record it: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py freeze --window {window} --branch <stack branch> --sha <stack tip> --report-dir <dir>` (and `unfreeze` after the push). "
             f"ONE STANDING INSTALL: first `py -3 A:/Games/mc2-maintools/tools/ops/merge_install.py prepare`, then use `G:/mc2-installs/merge-standing` as --install for pc_run and merge_gate (never a new per-window install; incremental deploy only). "
             f"BIND EVERY RUN TO YOUR CHECKOUT: run pc_run and merge_gate from YOUR slot worktree (the cwd you started in; never A:/Games/mc2-maintools, which is only the tool tree) and always pass "

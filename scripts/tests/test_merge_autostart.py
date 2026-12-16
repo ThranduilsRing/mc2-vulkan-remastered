@@ -41,7 +41,7 @@ def test_first_ready_line_starts_a_merge_at_once_when_idle_no_fixed_delay(tmp_pa
     assert ok and txt.startswith("launched merge-") and len(claims) == 1
     argv = starts[0]
     assert "--agent" in argv and argv[argv.index("--agent") + 1] == "mc2-merge" and argv[argv.index("--model") + 1] == "sonnet"
-    assert "merge-queue.txt" in argv[-1] and "OLDEST 3 runtime" in argv[-1] and "merge_latency.py finish" in argv[-1]
+    assert "merge-queue.txt" in argv[-1] and "OLDEST 5 runtime" in argv[-1] and "merge_latency.py finish" in argv[-1]
     w = (tmp_path / "W135-queue.txt").read_text()
     assert "MERGE LAUNCHED merge-" in w and "pid 4242" in w
     meta = json.loads((tmp_path / "state" / "dispatch.json").read_text())

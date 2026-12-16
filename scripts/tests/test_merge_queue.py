@@ -190,3 +190,7 @@ def test_cli_unfreeze_accepts_window(tmp_path):
     mq.freeze(tmp_path, "merge-x", "b", "abc123")
     assert mq.main(["--ops-dir", str(tmp_path), "unfreeze", "--window", "merge-x"]) == 0
     assert mq.resumable_frozen(tmp_path, lambda s: False) is None
+
+
+def test_default_stack_cap_is_five_runtime_tips():
+    assert mq.MAX_RUNTIME_DEFAULT == 5

@@ -460,12 +460,12 @@ def test_dead_merge_keeps_frozen_stack_and_next_prompt_resumes_it(tmp_path):
     assert "claude/stack-x@feed1234beef" in txt
     p = dp.merge_prompt("merge-new", tmp_path)
     assert "RESUME A FROZEN STACK" in p and "claude/stack-x@feed1234beef" in p and "claim --window merge-new 02-b:bbb222" in p and "NO new tips" in p
-    assert "OLDEST 3" in p and "ALL open READY" not in p
+    assert "OLDEST 5" in p and "ALL open READY" not in p
 
 
 def test_merge_prompt_without_frozen_stack_is_the_capped_claim(tmp_path):
     p = dp.merge_prompt("merge-x", tmp_path)
-    assert "RESUME" not in p and "OLDEST 3 runtime" in p and "Re-read the queue" not in p
+    assert "RESUME" not in p and "OLDEST 5 runtime" in p and "Re-read the queue" not in p
 
 
 def test_dead_merge_whose_stack_landed_drops_the_frozen_record(tmp_path):
