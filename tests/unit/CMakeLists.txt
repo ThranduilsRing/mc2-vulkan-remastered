@@ -1240,6 +1240,17 @@ endforeach()
 target_sources(mc2_tests PRIVATE test_review_rules.cpp)
 set_source_files_properties(test_review_rules.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 
+# SAVE-VARIANT-LENGTH-BOUNDS-1216: the saved-variant count gate and the multiplayer .var codec, verbatim from the two logisticsdata TUs
+# (regenerated on source change); the test's doubles supply the variant lists, the log sink, malloc / free and the debugger macros.
+mc2_height_slice(read_saved_variants code/logisticsdata_save.cpp
+    "std::expected<void, long> LogisticsData::loadVariant(" "std::expected<void, long> LogisticsData::readSavedVariant(")
+mc2_height_slice(var_file_codec code/logisticsdata_modify.cpp
+    "void encryptFile (" "\nconst char* LogisticsData::mechLabSaveRefusal()")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/read_saved_variants.inc" CONTENT "${read_saved_variants}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/var_file_codec.inc" CONTENT "${var_file_codec}")
+target_sources(mc2_tests PRIVATE test_save_variant_length_bounds.cpp)
+set_source_files_properties(test_save_variant_length_bounds.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+
 # Keep all production objects in the full tier; scoped links extract only needed
 # objects from the same archive. Stubs (including allocation overrides) are
 # object-linked so the CRT cannot silently replace the allocation probe.

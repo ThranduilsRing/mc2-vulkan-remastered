@@ -52,6 +52,14 @@ inline constexpr long kMaxSavedCount = 4096;
 inline constexpr long kMaxSavedParts = 4096;
 inline constexpr long kMaxSavedSpecialAreas = 65536;
 
+// VariantCount of a campaign save: the player-made variant blocks it holds, each one allocating a LogisticsVariant on load. The shipped
+// saves carry at most 13 (gulag_0_5_1_mc2_10.fit). Outside 0..this cap the save is refused, not clamped.
+inline constexpr long kMaxSavedVariants = 4096;
+
+// Every one of the three lengths in a multiplayer .var header (lzSize, zlibSize, fileSize). encryptFile writes one saved variant block,
+// a few KB (largest in the shipped saves: 4503 bytes); over this cap the file is refused before anything is allocated.
+inline constexpr long kMaxVariantFileBytes = 1024 * 1024;
+
 struct ClampedCount {
     long value = 0;           // in [0, maxValue]
     bool outOfRange = false;  // the file held something outside it

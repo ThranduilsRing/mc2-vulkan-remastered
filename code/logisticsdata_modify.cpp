@@ -1,6 +1,8 @@
 // LogisticsData: current-mission accessors, mech modification accept / cancel, and the encrypt / decrypt helpers.
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include "logisticsdata_internal.h"
+#include "logistics_save_version.h"
+#include "utils/mc2log.h"
 #include <algorithm>
 #include "dropweight_rules.h"
 
@@ -323,47 +325,82 @@ void decryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
 {
     PAUSE((""));
 
-	//Now we decrypt this by lz deCompressing the zlib file created.
-	// Then zlib deCompressing the resulting zlib data into the raw File again.
-	// Since our LZ compression is pretty much non-standard, that should be enough.
-	MemoryPtr rawData = nullptr;
-	MemoryPtr zlibData = nullptr;
-	MemoryPtr LZData = nullptr;
+    //Now we decrypt this by lz deCompressing the zlib file created.
+    // Then zlib deCompressing the resulting zlib data into the raw File again.
+    // Since our LZ compression is pretty much non-standard, that should be enough.
+    File dataFile;
+    if (dataFile.open(inputFile) != NO_ERR)
+        return;
 
-	File dataFile;
-	long result = dataFile.open(inputFile);
-	if (result == NO_ERR) 
-	{
-		long lzSize = dataFile.readInt();
-		long zlibSize = dataFile.readInt();
-		long fileSize = dataFile.readInt();
-	
-		rawData = static_cast<MemoryPtr>(malloc(fileSize));
-		zlibData = static_cast<MemoryPtr>(malloc(zlibSize));
-		LZData = static_cast<MemoryPtr>(malloc(lzSize));
-	
-		dataFile.read(LZData,lzSize);
-	
-		unsigned long testSize = fileSize;
-		size_t test2Size = LZDecomp(zlibData, LZData, lzSize, zlibSize);
-		if (test2Size != zlibSize) 
-			STOP(("Didn't Decompress to same size as started with!!"));
-	
-		uncompress(rawData,&testSize,zlibData,zlibSize);
-		if (testSize != fileSize) 
-			STOP(("Didn't Decompress to correct format"));
-	
-		dataFile.close();
-	
-		File binFile;
-		binFile.create(outputFile);
-		binFile.write(rawData,fileSize);
-		binFile.close();
-	
-		free(rawData);
-		free(zlibData);
-		free(LZData);
-	}
+    // encryptFile writes lzSize, zlibSize, fileSize, then lzSize bytes of payload. Each length used to go straight from the file to a
+    // malloc and a read: a header that is not three small positive sizes with its payload present is refused here, before anything is
+    // allocated, and nothing is written for it (the caller's open of the output then fails as it does for a missing .var).
+    const long lzSize = dataFile.readInt();
+    const long zlibSize = dataFile.readInt();
+    const long fileSize = dataFile.readInt();
+    const unsigned long length = dataFile.getLength();
+    const unsigned long position = dataFile.getLogicalPosition();
+    const unsigned long remaining = length > position ? length - position : 0;
+    const auto refuse = [&](const char* why) {
+        MC2_LOG(Io, Error, "logistics: multiplayer variant file {} refused: {} (lzSize = {}, zlibSize = {}, fileSize = {}, {} bytes after the header); nothing was written",
+            static_cast<const char*>(inputFile), why, lzSize, zlibSize, fileSize, remaining);
+    };
+    if (lzSize <= 0 || zlibSize <= 0 || fileSize <= 0)
+    {
+        refuse("a length is zero or negative");
+        return;
+    }
+    if (lzSize > mc2::logistics_save::kMaxVariantFileBytes || zlibSize > mc2::logistics_save::kMaxVariantFileBytes ||
+        fileSize > mc2::logistics_save::kMaxVariantFileBytes)
+    {
+        refuse("a length is over the cap");
+        return;
+    }
+    if (static_cast<unsigned long>(lzSize) > remaining)
+    {
+        refuse("the payload is shorter than lzSize");
+        return;
+    }
+
+    MemoryPtr rawData = nullptr;
+    MemoryPtr zlibData = nullptr;
+    MemoryPtr LZData = nullptr;
+    struct Buffers {   // freed on every exit, refusals included
+        MemoryPtr& rawData; MemoryPtr& zlibData; MemoryPtr& LZData;
+        ~Buffers() { free(rawData); free(zlibData); free(LZData); }
+    } buffers{rawData, zlibData, LZData};
+    rawData = static_cast<MemoryPtr>(malloc(fileSize));
+    zlibData = static_cast<MemoryPtr>(malloc(zlibSize));
+    LZData = static_cast<MemoryPtr>(malloc(lzSize));
+    if (!rawData || !zlibData || !LZData)
+    {
+        MC2_LOG(Io, Error, "logistics: multiplayer variant file {}: out of memory for {} + {} + {} bytes; nothing was written",
+            static_cast<const char*>(inputFile), fileSize, zlibSize, lzSize);
+        return;
+    }
+    if (dataFile.read(LZData, lzSize) != lzSize)
+    {
+        refuse("the payload is shorter than lzSize");
+        return;
+    }
+
+    unsigned long testSize = fileSize;
+    if (LZDecomp(zlibData, LZData, lzSize, zlibSize) != zlibSize)
+    {
+        refuse("the LZ stage did not expand to zlibSize");
+        return;
+    }
+    if (uncompress(rawData, &testSize, zlibData, zlibSize) != Z_OK || testSize != fileSize)
+    {
+        refuse("the zlib stage did not expand to fileSize");
+        return;
+    }
+    dataFile.close();
+
+    File binFile;
+    binFile.create(outputFile);
+    binFile.write(rawData, fileSize);
+    binFile.close();
 }
 
 const char* LogisticsData::mechLabSaveRefusal() const

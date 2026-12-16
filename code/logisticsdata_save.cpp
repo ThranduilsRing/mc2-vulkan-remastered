@@ -520,6 +520,12 @@ std::expected<void, long> LogisticsData::readSavedVariants(
 	long count = 0;
 	file.seekBlock("General");
 	file.readIdLong("VariantCount", count);
+	const auto clamped = mc2::logistics_save::clampSavedCount( count, mc2::logistics_save::kMaxSavedVariants );
+	if ( clamped.outOfRange )
+	{
+		MC2_LOG(Core, Error, "logistics: save VariantCount = {} is outside 0..{}; refusing the save", count, mc2::logistics_save::kMaxSavedVariants);
+		return std::unexpected(INVALID_FILE_NAME);
+	}
 	for (long i = 0; i < count; ++i)
 	{
 		const auto block = std::format("Variant{}", i);
@@ -538,6 +544,12 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	long count = 0;
 	file.seekBlock("General");
 	file.readIdLong("VariantCount", count);
+	const auto clamped = mc2::logistics_save::clampSavedCount( count, mc2::logistics_save::kMaxSavedVariants );
+	if ( clamped.outOfRange )
+	{
+		MC2_LOG(Core, Error, "logistics: save VariantCount = {} is outside 0..{}; refusing the save", count, mc2::logistics_save::kMaxSavedVariants);
+		return std::unexpected(INVALID_FILE_NAME);
+	}
 	if (count <= 0)
 		return {};
 
