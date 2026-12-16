@@ -276,6 +276,15 @@ def collect_drives() -> dict:
     return out
 
 
+def collect_ssd(p: Paths, now=None) -> dict:
+    """SSD-WEAR-1215: rolling 24 h bytes written per drive (tools/ops/ssd_writes.py); never raises."""
+    try:
+        import ssd_writes  # noqa: PLC0415
+        return ssd_writes.collect(p.state, now)
+    except Exception as ex:  # noqa: BLE001 - a broken reading is UNKNOWN, never a crashed pass
+        return {"err": f"ssd_writes failed: {type(ex).__name__}: {ex}", "over": {}}
+
+
 def collect_main_red(timeout=360) -> dict:
     mra = tools_dir() / "main_red_alarm.py"
     if not mra.exists():
@@ -381,7 +390,7 @@ def collect_all(p: Paths, now=None) -> dict:
         "merge_lines": mq, "merge_hb": hb, "launch_backlog": len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]),
         "jobs": collect_jobs(p, now=now), "w135": (read_lines(p.w135) or [])[-600:], "drives": collect_drives(),
         "main_red": collect_main_red(), "orch": collect_orch(p, now=now), "hb": collect_hb(p, now=now),
-        "merge_latency": collect_merge_latency(p, mq, now),
+        "merge_latency": collect_merge_latency(p, mq, now), "ssd": collect_ssd(p, now),
     }
 
 
@@ -632,6 +641,15 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
     # ---- drives
     low = {d: round(v, 1) for d, v in rd["drives"].items() if v < CFG["drive_floor_gb"]}
     R.append(Result("drive_space", "ALARM" if low else None, f"below {CFG['drive_floor_gb']} GB free: {low}", probes=2))
+
+    # ---- SSD wear (SSD-WEAR-1215): 24 h bytes written per drive over budget
+    ssd = rd.get("ssd")
+    if ssd is not None:
+        import ssd_writes  # noqa: PLC0415
+        if ssd.get("err"):
+            R.append(Result("ssd_writes", "UNKNOWN", ssd["err"], probes=2))
+        else:
+            R.append(Result("ssd_writes", "ALARM" if ssd.get("over") else None, ssd_writes.detail(ssd), probes=2))
 
     # ---- main red
     mr = rd["main_red"]
