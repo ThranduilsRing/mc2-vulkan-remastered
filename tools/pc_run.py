@@ -826,6 +826,24 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     return final
 
 
+def check_merge_binding(raw_args, repo, expect_head, merge: bool) -> str | None:
+    """-> why the run must not start, else None. A merge run must name its repo and expected HEAD explicitly; any run that names --expect-head must match it."""
+    flags = [x for x in raw_args if isinstance(x, str)]
+    if merge:
+        if not any(x == "--repo" or x.startswith("--repo=") for x in flags):
+            return "MC2_BOX_MERGE=1 requires an explicit --repo <the merge slot worktree> (the default is the tool's own checkout)"
+        if not expect_head:
+            return "MC2_BOX_MERGE=1 requires --expect-head <stack sha>"
+    if expect_head:
+        try:
+            head = git(Path(repo), "rev-parse", "HEAD")
+        except Exception as ex:  # noqa: BLE001
+            return f"cannot read HEAD of {repo}: {ex}"
+        if not head.startswith(expect_head.lower()):
+            return f"{repo} HEAD is {head[:12]}, expected {expect_head[:12]} (wrong checkout?)"
+    return None
+
+
 def main(argv=None) -> int:
     try:   # lane builds run BELOW_NORMAL off the game cores from birth; children inherit (scripts/smoke_lib/lane_pin.py)
         from smoke_lib import lane_pin
@@ -833,7 +851,8 @@ def main(argv=None) -> int:
     except Exception:  # noqa: BLE001 a pin failure never fails a build
         pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--repo", default=str(ROOT))
+    ap.add_argument("--repo", default=str(ROOT), help="worktree to build/test. A merge run (MC2_BOX_MERGE=1) must pass it explicitly with --expect-head")
+    ap.add_argument("--expect-head", help="refuse to run unless <repo> HEAD starts with this sha (merge-1216-012159 spent 29 min on the tool checkout's HEAD instead of the stack)")
     ap.add_argument("--install", help="lane install (default: INSTALL_ROOT/<branch leaf>)")
     ap.add_argument("-j", dest="jobs", type=int, help="build jobs (default: scripts/pc_profile.py, 4 at 8 cores)")
     ap.add_argument("--dry-run", action="store_true", help="print each row's commands and the build steps, run nothing")
@@ -842,6 +861,10 @@ def main(argv=None) -> int:
     ap.add_argument("--fresh", action="store_true", help="ignore PASS receipts: rerun every row (default reuses a PASS from the same tree)")
     ap.add_argument("rows", nargs="+")
     a = ap.parse_args([x for x in (argv if argv is not None else sys.argv[1:]) if x != "--"])
+    bad = check_merge_binding(argv if argv is not None else sys.argv[1:], a.repo, a.expect_head, os.environ.get("MC2_BOX_MERGE") == "1")
+    if bad:
+        print(f"[pc_run] REFUSED: {bad}", file=sys.stderr, flush=True)
+        return 2
     return run_rows(a.rows, Path(a.repo), install=Path(a.install) if a.install else None, jobs=a.jobs, dry_run=a.dry_run, lock_wait=a.lock_wait, no_build=a.no_build, fresh=a.fresh)
 
 

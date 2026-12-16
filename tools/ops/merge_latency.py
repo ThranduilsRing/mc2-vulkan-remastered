@@ -32,19 +32,32 @@ def csv_path(ops) -> Path:
     return Path(ops) / "state" / "merge-latency.csv"
 
 
+def split_selector(item: str) -> tuple[str, str]:
+    """`item` or `item:reviewed_sha` (the merge-queue selector) -> (bare item, sha prefix or '')."""
+    bare, _, sha = item.partition(":")
+    return bare, sha.strip().lower()
+
+
 def ready_ts_for(ops, item: str) -> float | None:
-    """Earliest first-seen time of any READY line for `item` (survives the line leaving the queue for 1 day)."""
+    """First-seen time of the READY line for `item` (survives the line leaving the queue for 1 day). `item:sha` picks the line carrying that
+    reviewed sha (a re-queued item has several); no sha, or no line with it, falls back to the earliest line of the item."""
+    item, sha = split_selector(item)
     try:
         seen = json.loads((Path(ops) / "state" / "dispatch.json").read_text(encoding="utf-8")).get("ready_seen") or {}
     except (OSError, ValueError):
         return None
-    ts = [float(v["first"]) for v in seen.values() if v.get("item") == item and "first" in v]
+    mine = [v for v in seen.values() if v.get("item") == item and "first" in v]
+    if sha:
+        exact = [v for v in mine if sha in str(v.get("line", "")).lower() or any(t.startswith(sha) or sha.startswith(t) for t in str(v.get("line", "")).lower().split() if len(t) >= 7)]
+        mine = exact or mine
+    ts = [float(v["first"]) for v in mine]
     return min(ts) if ts else None
 
 
 def record(ops, item: str, sha: str, now: float | None = None, ready_ts: float | None = None) -> dict:
     now = now or time.time()
-    ready = ready_ts if ready_ts is not None else ready_ts_for(ops, item)
+    ready = ready_ts if ready_ts is not None else ready_ts_for(ops, item)   # takes `item` or `item:sha`
+    item = split_selector(item)[0]   # the CSV keys on the bare item (9 of 15 12-16 rows were blank because the selector string never matched)
     row = {"date": datetime.fromtimestamp(now).strftime("%Y-%m-%d"), "item": item, "ready_ts": f"{ready:.0f}" if ready else "",
            "pushed_ts": f"{now:.0f}", "minutes": f"{(now - ready) / 60:.1f}" if ready else "", "sha": sha[:12]}
     p = csv_path(ops)
@@ -72,6 +85,12 @@ def rows(ops) -> list[dict]:
         return []
 
 
+def _backfill_minutes(ops, r: dict) -> float | None:
+    """A row written without its READY time (old `item:sha` selector bug): recompute from the dispatcher's first-seen time."""
+    ready = float(r["ready_ts"]) if (r.get("ready_ts") or "").strip() else ready_ts_for(ops, r["item"])
+    return (float(r["pushed_ts"]) - ready) / 60 if ready else None
+
+
 def stats(ops, now: float | None = None, since_s: float | None = None) -> dict:
     """Latency rows pushed today (local date), or within the last `since_s` seconds. -> {n, median, max, slow: [item...]} in minutes."""
     now = now or time.time()
@@ -84,8 +103,10 @@ def stats(ops, now: float | None = None, since_s: float | None = None) -> dict:
                     continue
             elif r["date"] != today:
                 continue
-            m = float(r["minutes"])
-        except (KeyError, ValueError):
+            m = float(r["minutes"]) if (r.get("minutes") or "").strip() else _backfill_minutes(ops, r)
+        except (KeyError, ValueError, TypeError):
+            continue
+        if m is None:
             continue
         mins.append(m)
         if m > SLA_MIN:

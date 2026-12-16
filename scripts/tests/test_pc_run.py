@@ -379,3 +379,15 @@ def test_fresh_reruns_every_row(tmp_path, monkeypatch, capsys):
     assert pc_run.run_rows(["sh:echo ok"], repo, fresh=True) == 0
     assert len(calls) == 2
     assert "reused" not in capsys.readouterr().out
+
+
+def test_merge_run_requires_explicit_repo_and_expected_head(tmp_path, monkeypatch):
+    """merge-1216-012159: pc_run defaulted to the tool checkout and burned 29 min on the wrong HEAD."""
+    assert pc_run.check_merge_binding(["lint"], str(tmp_path), None, merge=False) is None          # lane runs unchanged
+    assert "--repo" in pc_run.check_merge_binding(["lint"], str(tmp_path), "abc", merge=True)
+    assert "--expect-head" in pc_run.check_merge_binding(["--repo", str(tmp_path), "lint"], str(tmp_path), None, merge=True)
+    monkeypatch.setattr(pc_run, "git", lambda repo, *a: "0123456789abcdef")
+    assert pc_run.check_merge_binding(["--repo", "x", "lint"], "x", "0123456", merge=True) is None
+    assert "expected deadbeef" in pc_run.check_merge_binding(["--repo", "x", "lint"], "x", "deadbeef", merge=True)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert pc_run.main(["--dry-run", "lint"]) == 2                                                  # main refuses before building
