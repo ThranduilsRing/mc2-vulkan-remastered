@@ -256,6 +256,7 @@ add_executable(mc2_tests
     test_mechlab_loc_layout.cpp  # MECHLAB-LOC-1: location-view rect table (draw == hit at 800x600/1080p/4K) + refusal reasons (offline)
     test_logistics_save_version.cpp  # MECHLAB-LOC-1: save version 10005 + variant chassis key boundary for revised layouts (offline)
     test_special_area_packets.cpp  # SAVE-SPECIAL-AREA-PACKETS-1216: special-area count/footprint packet validation (offline, header-only mclib/special_area_packets.h)
+    test_logistics_var_codec.cpp  # SAVE-VARIANT-LENGTH-BOUNDS: .var decoder length validation + VariantCount cap (offline)
     test_logistics_component_cap.cpp  # HUNT-027 01: vehicle FIT loader component cap 54 (offline)
     test_package_chassis.cpp  # BT2018-FIRST-CLASS P3/P7: package chassis regions/mounts/payload + type-number allocation (offline)
     test_purchase_catalog.cpp

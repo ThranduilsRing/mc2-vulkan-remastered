@@ -52,6 +52,9 @@ inline constexpr long kMaxSavedCount = 4096;
 inline constexpr long kMaxSavedParts = 4096;
 inline constexpr long kMaxSavedSpecialAreas = 65536;
 
+// Campaign-save VariantCount: 0 (or a missing key) up to the cap; negative or larger is refused, not clamped.
+inline constexpr long kMaxSavedVariants = kMaxSavedCount;
+
 struct ClampedCount {
     long value = 0;           // in [0, maxValue]
     bool outOfRange = false;  // the file held something outside it
@@ -62,6 +65,8 @@ inline ClampedCount clampSavedCount(long value, long maxValue = kMaxSavedCount) 
     if (value > maxValue) return {maxValue, true};
     return {value, false};
 }
+
+inline bool variantCountValid(long count) { return !clampSavedCount(count, kMaxSavedVariants).outOfRange; }
 
 } // namespace mc2::logistics_save
 
