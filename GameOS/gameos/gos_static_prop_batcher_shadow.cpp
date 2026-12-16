@@ -117,8 +117,9 @@ void mc2_static_prop_retype_far_tier(std::span<GpuStaticPropInstance> instances,
     if (s_lodMembers.empty()) return;
     bool any = false;
     for (GpuStaticPropInstance& inst : instances) {
-        if (!s_lodMembers.contains(inst.typeID)) continue;
-        const PropLodMember& m = s_lodMembers.at(inst.typeID);
+        const auto it = s_lodMembers.find(inst.typeID);
+        if (it == s_lodMembers.end()) continue;
+        const auto& [key, m] = *it;
         if (m.farType != inst.typeID) { inst.typeID = m.farType; any = true; }
     }
     if (any && resort) std::sort(instances.begin(), instances.end(), [](const GpuStaticPropInstance& a, const GpuStaticPropInstance& b) { return a.typeID < b.typeID; });
@@ -126,13 +127,16 @@ void mc2_static_prop_retype_far_tier(std::span<GpuStaticPropInstance> instances,
 
 void mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance> instances) {
     if (s_lodMembers.empty()) return;
-    for (GpuStaticPropInstance& inst : instances)
-        if (s_lodMembers.contains(inst.typeID)) inst.typeID = s_lodMembers.at(inst.typeID).shadowType;
+    for (GpuStaticPropInstance& inst : instances) {
+        const auto it = s_lodMembers.find(inst.typeID);
+        if (it != s_lodMembers.end()) { const auto& [key, m] = *it; inst.typeID = m.shadowType; }
+    }
 }
 
 int mc2_static_prop_lod_skips_late(uint32_t typeID) {
-    if (!s_lodMembers.contains(typeID)) return 0;
-    const PropLodMember& m = s_lodMembers.at(typeID);
+    const auto it = s_lodMembers.find(typeID);
+    if (it == s_lodMembers.end()) return 0;
+    const auto& [key, m] = *it;
     return PropList::tierSkipsFringe(m.tier) ? 1 : 0;
 }
 

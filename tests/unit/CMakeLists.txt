@@ -174,6 +174,7 @@ add_executable(mc2_tests
     test_prop_list_route.cpp  # colour-prop draw-list routing per packet, tier fringe skip
     test_prop_cull_plan.cpp  # colour-prop compaction skip: dispatch / re-upload / direct per parity slot
     test_prop_lod_state.cpp  # flat per-instance LOD hysteresis table equals the unordered_map it replaced
+    test_prop_lod_retype.cpp  # far/shadow retype and lod_skips_late: single find() equals contains()+at()
     test_prop_lod_evaluation.cpp
     test_searchlight_aim.cpp
     test_cone_beam_links.cpp
@@ -975,6 +976,10 @@ foreach(part range register invalidate store forget unload)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_lod_${part}.inc" CONTENT "${prop_lod_${part}}")
 endforeach()
 set_source_files_properties(test_prop_lod_state.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(prop_lod_retype GameOS/gameos/gos_static_prop_batcher_shadow.cpp
+    "void mc2_static_prop_retype_far_tier(" "bool mc2_static_prop_has_gpu_tree_lods")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_lod_retype.inc" CONTENT "${prop_lod_retype}")
+set_source_files_properties(test_prop_lod_retype.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(carbon_leg_armor code/mech.cpp "\t\tcurLeg =" "\n\t\tarmorEffect = armorHead")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/carbon_leg_armor.inc" CONTENT "${carbon_leg_armor}")
 mc2_height_slice(carbon_difficulty code/mover_attack.cpp "\tif (!MPlayer && (getCommanderId()" "\n\tfloat distanceToTarget")
