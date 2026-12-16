@@ -156,6 +156,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/mclib/skin_rig.cpp
     test_precook_scene_contract.cpp  # PRECOOK-03 S1: production Assimp flags separate (not remove) point/line meshes
     ${MC2_WORKTREE_ROOT}/mclib/skin_rig_extract.cpp
+    test_skin_rebake.cpp  # PRECOOK-03 S4b: exact scene rebake parity
     test_rig_plan.cpp  # PRECOOK-03 S3a: RigPlan tables equal production BuildPlan (synthetic aiScene)
     ${MC2_WORKTREE_ROOT}/mclib/rig_plan.cpp
     test_height_sig.cpp  # gameplay_height.sig hash equals the Python writer's test vector (header-only)
