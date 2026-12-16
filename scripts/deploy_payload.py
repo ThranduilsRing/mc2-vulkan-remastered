@@ -75,6 +75,7 @@ except ImportError:
     _PSUTIL_OK = False
 
 MANIFEST_NAME = ".deployed_manifest.csv"
+MODINDEX_CACHE = ".modindex-cache"   # runtime-written by the engine VFS; exempt from payload and drift checks
 MANIFEST_VERSION = "v1"
 REUSE_NAME = ".deploy-inputs.json"
 
@@ -1071,6 +1072,8 @@ def example_mods_payload(src_root):
         n = 0
         for dirpath, _dirs, files in os.walk(mod_dir):
             for fn in sorted(files):
+                if fn == MODINDEX_CACHE:
+                    continue   # the engine rewrites it at runtime (mclib/vfs.cpp); never payload, never manifested
                 sp = os.path.join(dirpath, fn)
                 rel = "mods/" + entry + "/" + os.path.relpath(sp, mod_dir).replace(os.sep, "/")
                 items.append((sp, rel, "support"))
@@ -2961,6 +2964,8 @@ def staleness_report(target_dir, full=False, notice=None):
     data = [row for row in rows[2:] if len(row) >= 3]
     for n, row in enumerate(data):
         rel, expect_hash = row[0], row[1]
+        if rel.startswith("mods/") and rel.rsplit("/", 1)[-1] == MODINDEX_CACHE:
+            continue   # rows from older deploys: the game regenerates this file, so its bytes are not drift
         if rep["src_commit"] is None and len(row) >= 4:
             rep["src_commit"] = row[3]
         p = os.path.join(target_dir, rel)
