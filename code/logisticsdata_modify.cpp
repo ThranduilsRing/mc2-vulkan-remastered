@@ -6,6 +6,7 @@
 #include "logistics_var_codec.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "logistics_var_encode.h"
+#include "utils/mc2log.h"
 #include <filesystem>
 #include <fstream>
 #include <string>
