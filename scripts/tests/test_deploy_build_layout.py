@@ -142,7 +142,7 @@ def test_magic_gameplay_mods_ship_without_corebrain():
 
 def test_deploy_no_example_mods_payload_and_manifest(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(dp, "declared_assets", lambda root: {})  # this layout fixture contains dummy payload bytes
-    # Trigger paths: scripts/deploy_payload.py, examples/mods/.
+    # Trigger paths: scripts/deploy_payload.py, mods/examples/.
     build = str(_ninja_tree(tmp_path))
     default = dp.enumerate_payload(str(ROOT), build, "mc2.exe", "mc2.pdb")
     examples = {rel for _, rel, _ in default if rel.startswith("mods/")}

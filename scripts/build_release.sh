@@ -478,9 +478,9 @@ fi
 # the REPO tree (canonical, reviewed content) — NOT from the deploy's mods/
 # dir, which accumulates local/third-party mods that must never leak into a
 # public zip. mods/dist (packed .mc2mod artifacts) is build output, excluded.
-echo "[engine] staging examples (examples/mods/) outside active mods/"
+echo "[engine] staging examples (mods/examples/ in the repo, examples/mods/ in the zip) outside active mods/"
 mkdir -p "$STAGE/engine/examples/mods"
-for moddir in "$REPO"/examples/mods/*/; do
+for moddir in "$REPO"/mods/examples/*/; do
     [ -d "$moddir" ] || continue
     modname="$(basename "$moddir")"
     [ "$modname" = "dist" ] && continue

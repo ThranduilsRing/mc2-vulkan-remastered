@@ -171,7 +171,7 @@ def test_example_mods_payload_never_ships_modindex_cache(tmp_path):
     (mod / "mod.json").write_text("{}")
     (mod / "data" / "a.fit").write_text("x")
     (mod / ".modindex-cache").write_text("c")
-    (tmp_path / "examples" / "mods").mkdir(parents=True)
+    (tmp_path / "mods" / "examples").mkdir(parents=True)
     rels = [rel for _sp, rel, _k in dp.example_mods_payload(str(tmp_path))]
     assert "mods/magic-gamesys-tweaks/data/a.fit" in rels
     assert not any(r.endswith(".modindex-cache") for r in rels)

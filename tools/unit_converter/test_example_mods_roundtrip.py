@@ -1,5 +1,5 @@
 # tools/unit_converter/test_example_mods_roundtrip.py
-"""MOD-ROUNDTRIP-SMOKE-1 — offline roundtrip proof for the examples/mods/ mods.
+"""MOD-ROUNDTRIP-SMOKE-1 — offline roundtrip proof for the mods/examples/ mods.
 
 For each GOOD example mod (sample_equipment, sample_variant) this asserts
 mc2_modlint exits 0 (clean) on its facts-JSON companion. For sample_bad_mod it
@@ -11,7 +11,7 @@ Python qualified_id layer enforces).
 This is the OFFLINE half of the roundtrip: it proves the mod content resolves and
 validates through the SAME pure validator the engine uses, without launching the
 game. (The engine source-flip is an overlay-not-add path — see
-examples/mods/README.md — so a live in-mission spawn of a NEW namespaced def is a
+mods/examples/README.md — so a live in-mission spawn of a NEW namespaced def is a
 documented follow-on, not exercised here.)
 
 Run: py -3 -m pytest tools/unit_converter/test_example_mods_roundtrip.py
@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(_HERE))
 
 from unit_converter import qualified_id as Q  # noqa: E402
 
-_MODS = os.path.join(_ROOT, "examples", "mods")
+_MODS = os.path.join(_ROOT, "mods", "examples")
 
 
 def _find_modlint():

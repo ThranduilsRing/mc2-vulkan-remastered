@@ -203,4 +203,4 @@ def test_data_delta_scope_maps_repo_paths_to_install_paths(tmp_path, monkeypatch
 
 def test_example_mods_src_matches_deploy_payload():
     import deploy_payload
-    assert ab.EXAMPLE_MODS_SRC == deploy_payload.EXAMPLE_MODS_SRC
+    assert ab.EXAMPLE_MODS_SRC == deploy_payload.EXAMPLE_MODS_SRC == "mods/examples"

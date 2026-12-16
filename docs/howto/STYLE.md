@@ -1,6 +1,6 @@
 # How-to and modding page style
 
-The how-to pages (`docs/howto/`) and the modding pages (`docs/modding*`, `docs/modding/`, `examples/mods/README.md`) follow the house style of the Khronos [Vulkan-Samples](https://github.com/KhronosGroup/Vulkan-Samples) READMEs. One page is one sample. It says what the sample shows and why, shows the result, walks through the real files, and explains how the engine uses them.
+The how-to pages (`docs/howto/`) and the modding pages (`docs/modding*`, `docs/modding/`, `mods/examples/README.md`) follow the house style of the Khronos [Vulkan-Samples](https://github.com/KhronosGroup/Vulkan-Samples) READMEs. One page is one sample. It says what the sample shows and why, shows the result, walks through the real files, and explains how the engine uses them.
 
 ## What we take from Khronos
 
