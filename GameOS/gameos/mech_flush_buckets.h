@@ -120,6 +120,13 @@ inline uint32_t appendMechPacketTex(std::vector<uint32_t>& pool, uint32_t packet
 // column-major shapeToWorld. Pure so the production path and the unit test share one implementation.
 
 // Imported-GPU bone: F = Msw * D, F[liftIdx] += lift, columns of F packed into the rows.
+// Start a frame in a retained vector: contents cleared, capacity kept; grows only when `want` exceeds it.
+template <class V>
+inline void beginMechRetained(V& v, size_t want) {
+    v.clear();
+    if (v.capacity() < want) v.reserve(want);
+}
+
 template <class Bone>
 inline void packImportedMechBone(Bone& bone, const float* Msw, const float* D, float lift, int liftIdx) {
     float F[16];
