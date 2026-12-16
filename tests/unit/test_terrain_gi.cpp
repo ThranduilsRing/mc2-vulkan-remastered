@@ -346,3 +346,139 @@ TEST_CASE("terrain GI sampler: half decode special values (non-finite payload is
     CHECK(sampleBake(d, src, centreX(0), centreY(0)));                 // far texel is outside the footprint
     CHECK_FALSE(sampleBake(d, src, 1e6f, -1e6f));                      // clamped onto the bad corner
 }
+
+// ---- slice 2b: elevated probe bake (bakeProbes) ----
+// Probe frame: x east / y north from the map centre; domain x in [-448, 320], y in [-320, 448] for kV == 7.
+namespace {
+std::vector<float> saddle() {           // cell (3,3): a=0 b=1280 / c=1280 d=0, flat elsewhere; not coplanar
+    std::vector<float> g(kV*kV, 0.f);
+    g[3*kV+4] = 1280; g[4*kV+3] = 1280;
+    return g;
+}
+const std::vector<uint8_t> kRed{255, 0, 0, 255};
+}
+
+TEST_CASE("terrain GI probes: flat plane sky and ground transfer per hemisphere") {
+    const std::vector<float> grid(kV*kV, 0.f);
+    const auto src = makeSource(grid, kRed, 1, 1);
+    const ProbePos low{0, 0, 64}, high{0, 0, 4096};
+    const auto r = bakeProbes(src, std::span<const ProbePos>(&low, 1), 128);
+    REQUIRE(r.size() == 1);
+    CHECK(r[0].skyUp == 1.f);
+    // Only grazing rays (about 3%) leave the 6-cell map before reaching the plane 0.5 cell below.
+    CHECK(r[0].skyDown >= 0.f);
+    CHECK(r[0].skyDown < 0.06f);
+    for (int c = 0; c < 3; ++c) CHECK(r[0].upper[c] == 0.f);              // nothing above to bounce from
+    CHECK(r[0].lower[0] > 0.3f); CHECK(r[0].lower[0] <= 0.4f);            // red ground, bounded gain 0.4
+    CHECK(r[0].lower[1] == 0.f); CHECK(r[0].lower[2] == 0.f);
+    // 32 cells above a 6-cell map almost every downward ray misses the finite plane.
+    const auto h = bakeProbes(src, std::span<const ProbePos>(&high, 1), 128);
+    CHECK(h[0].skyUp == 1.f);
+    CHECK(h[0].skyDown > 0.9f);
+    CHECK(h[0].skyDown < 1.f);           // the few steep rays still land inside the map
+}
+
+TEST_CASE("terrain GI probes: reflectance black, grey and coloured walls") {
+    const auto wall = [] { std::vector<float> g(kV*kV, 0.f);
+        for (uint32_t y = 0; y < kV; ++y) for (uint32_t x = 5; x < kV; ++x) g[y*kV+x] = 384; return g; }();
+    const ProbePos p{0, 0, 64};
+    const auto run = [&](const std::vector<uint8_t>& rgba, uint32_t w) {
+        return bakeProbes(makeSource(wall, rgba, w, 1), std::span<const ProbePos>(&p, 1), 128)[0];
+    };
+    const auto black = run({0, 0, 0, 255}, 1);
+    for (int c = 0; c < 3; ++c) { CHECK(black.upper[c] == 0.f); CHECK(black.lower[c] == 0.f); }
+    const auto grey = run({200, 200, 200, 255}, 1);
+    CHECK(grey.upper[0] > 0.f); CHECK(grey.lower[0] > 0.f);
+    CHECK(grey.upper[0] == grey.upper[1]); CHECK(grey.upper[0] == grey.upper[2]);
+    CHECK(grey.lower[0] == grey.lower[1]); CHECK(grey.lower[0] == grey.lower[2]);
+    // East wall lies in the right atlas pixel; the upper hemisphere sees only the wall.
+    const auto greenWall = run({255, 0, 0, 255, 0, 255, 0, 255}, 2);
+    CHECK(greenWall.upper[1] > 0.f); CHECK(greenWall.upper[0] == 0.f); CHECK(greenWall.upper[2] == 0.f);
+    const auto redWall = run({0, 255, 0, 255, 255, 0, 0, 255}, 2);
+    CHECK(redWall.upper[0] > 0.f); CHECK(redWall.upper[1] == 0.f); CHECK(redWall.upper[2] == 0.f);
+    CHECK(redWall.skyUp < 1.f);
+}
+
+TEST_CASE("terrain GI probes: enclosed valley sees less sky than the rim") {
+    const auto grid = valley(0);
+    const auto src = makeSource(grid, kRed, 1, 1);
+    const ProbePos probes[]{{0, 0, 64}, {-384, 384, 64}};   // valley floor, NW rim plateau
+    const auto r = bakeProbes(src, probes, 128);
+    CHECK(r[1].skyUp == 1.f);
+    CHECK(r[0].skyUp < r[1].skyUp - 0.1f);
+    CHECK(r[0].upper[0] > 0.f);          // red walls bounce into the valley
+}
+
+TEST_CASE("terrain GI probes: origin lies on the tracer's triangle surface, not the bilinear one") {
+    const auto grid = saddle();
+    const auto src = makeSource(grid, kRed, 1, 1);
+    // Cell (3,3): world x = -448 + 128*(3+fx), y = 448 - 128*(3+fy). Mirrored points on both triangles:
+    // upper (fx .75, fy .25) and lower (fx .25, fy .75). Both have triangle z = 640 vs bilinear z = 800.
+    const ProbePos up{-448.f + 128.f*3.75f, 448.f - 128.f*3.25f, 0.5f};
+    const ProbePos lo{-448.f + 128.f*3.25f, 448.f - 128.f*3.75f, 0.5f};
+    const ProbePos ps[]{up, lo};
+    const auto r = bakeProbes(src, ps, 128);
+    for (const auto& s : r) {
+        CHECK(s.skyUp > 0.3f); CHECK(s.skyUp < 0.5f);   // measured 0.40 / 0.41; bilinear origin gives 0.55
+        CHECK(s.skyDown < 0.25f);                       // measured 0.19 / 0.17; bilinear origin gives 0.30
+    }
+}
+
+TEST_CASE("terrain GI probes: validation, domain edges, height contract and determinism") {
+    const std::vector<float> flat(kV*kV, 0.f);
+    const auto src = makeSource(flat, kRed, 1, 1);
+    const auto one = [&](ProbePos p, uint32_t rays = 16) { return bakeProbes(src, std::span<const ProbePos>(&p, 1), rays); };
+    CHECK_NOTHROW(one({0, 0, 0.5f}));
+    CHECK_NOTHROW(one({0, 0, 4096.f}));
+    for (float h : {0.f, -1.f, 0.49f, 4097.f, NAN, INFINITY, -INFINITY}) CHECK_THROWS_AS(one({0, 0, h}), std::invalid_argument);
+    for (float bad : {NAN, INFINITY, -INFINITY}) {
+        CHECK_THROWS_AS(one({bad, 0, 64}), std::invalid_argument);
+        CHECK_THROWS_AS(one({0, bad, 64}), std::invalid_argument);
+    }
+    // Each boundary independently: inclusive edges, just-outside rejected.
+    CHECK_NOTHROW(one({-448, 0, 64})); CHECK_NOTHROW(one({320, 0, 64}));
+    CHECK_NOTHROW(one({0, 448, 64}));  CHECK_NOTHROW(one({0, -320, 64}));
+    CHECK_THROWS_AS(one({-448.01f, 0, 64}), std::invalid_argument);
+    CHECK_THROWS_AS(one({320.01f, 0, 64}), std::invalid_argument);
+    CHECK_THROWS_AS(one({0, 448.01f, 64}), std::invalid_argument);
+    CHECK_THROWS_AS(one({0, -320.01f, 64}), std::invalid_argument);
+    CHECK_THROWS_AS(one({448, 0, 64}), std::invalid_argument);    // an |x| <= halfMap bound would pass this
+    CHECK_THROWS_AS(one({0, -448, 64}), std::invalid_argument);
+    // Outer edges and corners index the last cell and still trace (flat map: about half / three quarters escape).
+    for (ProbePos e : {ProbePos{-448, 0, 64}, {320, 0, 64}, {0, 448, 64}, {0, -320, 64}}) {
+        const auto s = one(e, 128)[0];
+        CHECK(s.skyUp == 1.f);
+        CHECK(s.skyDown > 0.3f); CHECK(s.skyDown < 0.7f);
+        CHECK(s.lower[0] > 0.f);
+    }
+    for (ProbePos c : {ProbePos{-448, 448, 64}, {320, 448, 64}, {-448, -320, 64}, {320, -320, 64}}) {
+        const auto s = one(c, 128)[0];
+        CHECK(s.skyDown > 0.5f); CHECK(s.skyDown < 0.9f);
+        CHECK(s.lower[0] > 0.f);
+    }
+    // Rays, probe count, source.
+    for (uint32_t rays : {0u, 129u}) CHECK_THROWS_AS(one({0, 0, 64}, rays), std::invalid_argument);
+    CHECK(bakeProbes(src, {}, 8).empty());
+    const std::vector<ProbePos> many(kMaxProbes + 1, ProbePos{0, 0, 64});
+    CHECK_THROWS_AS(bakeProbes(src, many, 1), std::invalid_argument);
+    CHECK_THROWS_AS(bakeProbes(Source{flat, kV, 100, kRed, 1, 1, -448, 448, 768}, std::span<const ProbePos>(many).first(1), 4), std::invalid_argument);
+    // A bad probe anywhere rejects the whole batch.
+    const ProbePos mixed[]{{0, 0, 64}, {0, 0, 64}, {999, 0, 64}};
+    CHECK_THROWS_AS(bakeProbes(src, mixed, 4), std::invalid_argument);
+    // High base elevation: the ulp-scaled lift keeps a 0.5-unit probe above the plane.
+    const std::vector<float> high(kV*kV, 262144.f);
+    const auto hs = makeSource(high, kRed, 1, 1);
+    const ProbePos tiny{0, 0, 0.5f};
+    const auto t = bakeProbes(hs, std::span<const ProbePos>(&tiny, 1), 128)[0];
+    CHECK(t.skyUp == 1.f); CHECK(t.skyDown < 0.1f); CHECK(t.lower[0] > 0.f);
+    // Determinism: same inputs, same float components.
+    const ProbePos ps[]{{0, 0, 64}, {-100, 50, 200}, {200, -200, 1}};
+    const auto bump = valley(40);
+    const auto bs = makeSource(bump, kRed, 1, 1);
+    const auto a = bakeProbes(bs, ps, 64), b = bakeProbes(bs, ps, 64);
+    REQUIRE(a.size() == b.size());
+    for (size_t i = 0; i < a.size(); ++i) {
+        for (int c = 0; c < 3; ++c) { CHECK(a[i].upper[c] == b[i].upper[c]); CHECK(a[i].lower[c] == b[i].lower[c]); }
+        CHECK(a[i].skyUp == b[i].skyUp); CHECK(a[i].skyDown == b[i].skyDown);
+    }
+}

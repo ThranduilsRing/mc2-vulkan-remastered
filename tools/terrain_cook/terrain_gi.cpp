@@ -32,7 +32,8 @@ struct Terrain {
     // its half of this cell. Leaving the map or clearing its peak sees sky.
     bool hit(Vec o, Vec dir, Vec& point, Vec& normal) const {
         if (dir.z >= 0 && o.z >= peak) return false;
-        int x = int(o.x), y = int(o.y);
+        // An origin exactly on the outer edge belongs to the last cell.
+        int x = o.x == float(cells) ? cells - 1 : int(o.x), y = o.y == float(cells) ? cells - 1 : int(o.y);
         float enter = 0;
         while (x >= 0 && y >= 0 && x < cells && y < cells) {
             const float tx = dir.x == 0 ? INFINITY : (x + (dir.x > 0) - o.x) / dir.x;
@@ -130,6 +131,54 @@ std::vector<uint8_t> bake(const Source& s, uint32_t side, uint32_t rays) {
     std::memcpy(bytes.data(), &h, sizeof(h));
     return bytes;
 }
+std::vector<ProbeSample> bakeProbes(const Source& s, std::span<const ProbePos> probes, uint32_t rays) {
+    if (!rays || rays > 128 || probes.size() > kMaxProbes || !validSource(s))
+        throw std::invalid_argument("invalid terrain GI source or sampling settings");
+    const int cells = int(s.vertices) - 1;
+    // Same cell conversion as sampleBake: cell x grows east, cell y grows south.
+    const auto cellX = [&](const ProbePos& p) { return (p.x + s.halfMap) / 128.f; };
+    const auto cellY = [&](const ProbePos& p) { return (s.halfMap - p.y) / 128.f; };
+    for (const ProbePos& p : probes) {
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.height) ||
+            !(p.height >= kProbeMinHeight && p.height <= kProbeMaxHeight) ||
+            !(cellX(p) >= 0 && cellX(p) <= cells && cellY(p) >= 0 && cellY(p) <= cells))
+            throw std::invalid_argument("invalid terrain GI probe");
+    }
+    const Terrain terrain{s, cells, *std::max_element(s.grid.begin(), s.grid.end())/128};
+    std::vector<ProbeSample> out(probes.size());
+    for (size_t i = 0; i < probes.size(); ++i) {
+        const float x = cellX(probes[i]), y = cellY(probes[i]);
+        const int cx = std::min(int(x), cells - 1), cy = std::min(int(y), cells - 1);
+        const float fx = x - cx, fy = y - cy;
+        const Plane p = terrain.plane(cx, cy, fy > fx);
+        const Vec o = lift(Vec{x, y, p.z + fx*p.dx + fy*p.dy + probes[i].height/128});
+        uint32_t seed = uint32_t(i);
+        auto random = [&] {
+            seed = seed*1664525u + 1013904223u;
+            return float(seed >> 8) / 16777216.f;
+        };
+        const float phase = random()*6.2831853f;
+        ProbeSample& res = out[i];
+        for (int hemi = 0; hemi < 2; ++hemi) {
+            const Vec axis{0, 0, hemi ? -1.f : 1.f};
+            Vec sum{};
+            float sky = 0;
+            for (uint32_t r = 0; r < rays; ++r) {
+                Vec q, normal, unused, unusedNormal;
+                const Vec d = cosine(axis, (r+.5f)/rays, phase + r*2.3999632f);
+                if (!terrain.hit(o, d, q, normal)) { ++sky; continue; }
+                const float u = random();
+                if (!terrain.hit(lift(q), cosine(normal, u, random()*6.2831853f), unused, unusedNormal))
+                    sum = sum + terrain.reflectance(q);
+            }
+            float* rgb = hemi ? res.lower : res.upper;
+            rgb[0] = sum.x/rays; rgb[1] = sum.y/rays; rgb[2] = sum.z/rays;
+            (hemi ? res.skyDown : res.skyUp) = sky/rays;
+        }
+    }
+    return out;
+}
+
 namespace {
 float unhalf(uint16_t h) {
     const int e = (h >> 10) & 31;
