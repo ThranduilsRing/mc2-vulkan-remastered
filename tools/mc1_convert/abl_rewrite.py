@@ -3,8 +3,7 @@
 Rules: getTerrainObjectPartID(block, vertex) -> (cell row, cell col) through the anchor
 manifest; isDeadOrFled/NumAlive/NumDead -> mc1* (module-local ports; ALLIED_FORCE sums the allied groups, since MC2 folds team 2 into 0);
 setCaptureable -> setCapturable; setPotentialContact -> mc1SetPotentialContact (MC2 has no
-such native, the helper is a no-op); setSalvage -> no-op helper (the native's stub unbalances the
-ABL stack at runtime; salvage is out of v1 scope); NumVehicleType -> mc1NumVehicleType (counts
+such native, the helper is a no-op); setSalvage -> RP helper (MIS0101 polls its caches; 1000 RP per component); NumVehicleType -> mc1NumVehicleType (counts
 the force's placed vehicles: stand-ins never carry the MC1 *_TYPE ids); #include_ names -> naming.include_name.
 """
 
@@ -154,11 +153,17 @@ function mc1SetSalvage(integer Obj, integer Component, integer Count);
 
 	var
 
-		integer Unused;
+		// MIS0101 fallback: 1000 RP per component, independent of MC1 component ID.
+        // Caller polls until capture/destruction and persists its paid flag.
+        integer Reward;
 
-	code
-
-		Unused = Obj + Component + Count;
+    code
+        Reward = Count * 1000;
+        if ((Obj > 0) AND (Count > 0)) then
+            if ((isDead(Obj)) OR (objectSide(Obj) == 0)) then
+                addResourcePoints(Reward);
+            endif;
+        endif;
 
 endfunction;
 
@@ -277,6 +282,49 @@ endfunction;
 
 """
 
+# Verified against stock MC2 missions/misconst.abi. MC1 symbolic meanings,
+# not the numeric values from MC1 archives, select the destination sounds.
+MC1_AUDIO_IDS = {
+    "BETTY_CANNOT_COMP_OBJ": 3,
+    "BETTY_OBJECTIVE_COMPLETE": 4,
+    "OBJECTIVE_SUCCESS_MUSIC": 10,
+    "VICTORY_MUSIC": 8,
+    "DEFEAT_MUSIC": 9,
+}
+
+
+def _mis0101_extras(src: str) -> str:
+    header = abl_text.module_header(src)
+    if header is None or header[1].lower() != "missionbrain_1_1":
+        return src
+    edits = []
+    tokens = abl_text.tokenize(src)
+    for t in tokens:
+        if t.kind == "ident" and t.text.upper() in MC1_AUDIO_IDS:
+            edits.append((t.start, t.end, "MC1_" + t.text.upper()))
+    const = next(t for t in tokens if t.kind == "ident" and t.text.lower() == "const")
+    edits.append((const.end, const.end, "\n" + "\n".join(
+        f"    MC1_{name} = {value};" for name, value in MC1_AUDIO_IDS.items()) + "\n"))
+    var = next(t for t in tokens if t.kind == "ident" and t.text.lower() == "var")
+    edits.append((var.end, var.end, "\n    static boolean mc1LRMPaid;\n    static boolean mc1BunkerPaid;\n"))
+    # Last code section is the module tick; init runs before these polls.
+    codes = [t for t in tokens if t.kind == "ident" and t.text.lower() == "code"]
+    edits.append((codes[0].end, codes[0].end, "\n    mc1LRMPaid = FALSE;\n    mc1BunkerPaid = FALSE;\n"))
+    code = codes[-1]
+    polls = ""
+    for obj, flag, component in (("LRMStack", "mc1LRMPaid", 120), ("Rbunker", "mc1BunkerPaid", 143)):
+        polls += f"""
+    if ((NOT {flag}) AND ({obj} > 0)) then
+        if ((isDead({obj})) OR (objectSide({obj}) == 0)) then
+            mc1SetSalvage({obj},{component},2);
+            {flag} = TRUE;
+        endif;
+    endif;
+"""
+    edits.append((code.end, code.end, polls))
+    return _apply(src, edits)
+
+
 _ALLIED_RANGE = "\t\t\tFirst = ALLIED_LANCE0;\n\t\t\tLast = ALLIED_LANCE0 + 15;\n"
 _NO_ALLIES = "\t\t\treturn(0);\n"
 _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
@@ -368,6 +416,7 @@ _TRUNC_RANDOM = re.compile(r"\btrunc\s*\(\s*(random\s*\([^()]*\))\s*\)", re.I)
 
 def rewrite_mission(src: str, anchors: dict, includes: dict[str, str], allied: bool = False) -> tuple[str, RewriteReport]:
     """The mission module always gets the helpers: its includes call them."""
+    src = _mis0101_extras(src)
     out, report = _rewrite(src, anchors, True, allied=allied)
     return _TRUNC_RANDOM.sub(r"\1", out), report
 
