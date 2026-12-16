@@ -115,3 +115,40 @@ inline uint32_t appendMechPacketTex(std::vector<uint32_t>& pool, uint32_t packet
     }
     return offset;
 }
+
+// Bone staging helpers. `Bone` has float row0..row3[4] (GpuMechBone). Msw/D/F are row-major 4x4, `e` the 12-float
+// column-major shapeToWorld. Pure so the production path and the unit test share one implementation.
+
+// Imported-GPU bone: F = Msw * D, F[liftIdx] += lift, columns of F packed into the rows.
+template <class Bone>
+inline void packImportedMechBone(Bone& bone, const float* Msw, const float* D, float lift, int liftIdx) {
+    float F[16];
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            F[r*4+c] = Msw[r*4+0]*D[0*4+c] + Msw[r*4+1]*D[1*4+c]
+                     + Msw[r*4+2]*D[2*4+c] + Msw[r*4+3]*D[3*4+c];
+    F[liftIdx] += lift;
+    bone.row0[0]=F[0]; bone.row0[1]=F[4]; bone.row0[2]=F[ 8]; bone.row0[3]=0.0f;
+    bone.row1[0]=F[1]; bone.row1[1]=F[5]; bone.row1[2]=F[ 9]; bone.row1[3]=0.0f;
+    bone.row2[0]=F[2]; bone.row2[1]=F[6]; bone.row2[2]=F[10]; bone.row2[3]=0.0f;
+    bone.row3[0]=F[3]; bone.row3[1]=F[7]; bone.row3[2]=F[11]; bone.row3[3]=1.0f;
+}
+
+// Stock bone from one 12-float shapeToWorld.
+template <class Bone>
+inline void packStockMechBone(Bone& bone, const float* e) {
+    bone.row0[0]=e[0]; bone.row0[1]=e[4]; bone.row0[2]=e[ 8]; bone.row0[3]=0.0f;
+    bone.row1[0]=e[1]; bone.row1[1]=e[5]; bone.row1[2]=e[ 9]; bone.row1[3]=0.0f;
+    bone.row2[0]=e[2]; bone.row2[1]=e[6]; bone.row2[2]=e[10]; bone.row2[3]=0.0f;
+    bone.row3[0]=e[3]; bone.row3[1]=e[7]; bone.row3[2]=e[11]; bone.row3[3]=1.0f;
+}
+
+// Pad `stream` with identity bones until it holds boneOffset + numBones entries (the submit's block).
+template <class Stream>
+inline void padMechBonesIdentity(Stream& stream, size_t boneOffset, uint32_t numBones) {
+    while (stream.size() < boneOffset + numBones) {
+        typename Stream::value_type id{};
+        id.row0[0]=1.f; id.row1[1]=1.f; id.row2[2]=1.f; id.row3[3]=1.f;
+        stream.push_back(id);
+    }
+}
