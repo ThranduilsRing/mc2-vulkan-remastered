@@ -202,6 +202,50 @@ def smoke_cmd(ctx: Ctx, *extra: str) -> list:
     return [PY, "scripts/run_smoke.py", *extra, "--keep-logs", "--exe", ctx.exe, "--gpu", "2070"]
 
 
+# Touched-area selection for the lane `contracts` row (review merge-and-lane-speed-1216 S11). check-contracts.sh already runs only the rows whose declared
+# inputs (scripts/contracts-cache-inputs.txt) the diff touches, but its default base is the ancient claude/nifty-mendeleev, so every lane diffed 77+ commits
+# of other people's work and ran ~58 rows (wall 2209 s at jobs=4 on 99b3a2a6, 1220 s median). Scoping the base to the lane's own merge-base with origin/main
+# runs only the rows the lane touches. SAFETY FLOOR: unknown mapping, tooling/board/gate files, build files or a SHARED header => the full default board.
+FULL_BOARD_PATHS = ("scripts/check-contracts.sh", "scripts/contracts_cache.py", "scripts/contracts-cache-inputs.txt", "scripts/test_ownership.json",
+                    "scripts/merge_gate.py", "scripts/run_scripts_tests.py", "scripts/run_tools_tests.py", "scripts/deploy_payload.py",
+                    "scripts/pc_profile.py", "scripts/ninja_build.py", "tools/pc_run.py", "tools/lane_", "tools/ops/", "tools/detached_job.py",
+                    "CMakeLists.txt", "cmake/", "CMakePresets.json", "conftest.py", "pytest.ini", ".claude/agents/", "tests/unit/CMakeLists.txt")
+HEADER_EXT = (".h", ".hpp", ".hh", ".inl", ".inc")
+SHARED_HEADER_REFS = 6     # a header named by this many other files is shared: its change can break rows far from its own directory
+MAX_SCOPED_FILES = 300     # a diff this wide is a refactor: run the whole board
+
+
+def shared_header(repo: Path, rel: str, grep=None) -> bool:
+    """True when `rel` (a header) is included/mentioned by SHARED_HEADER_REFS or more other tracked files."""
+    name = rel.rsplit("/", 1)[-1]
+    try:
+        out = (grep or (lambda *a: git(repo, "grep", "-l", "-F", "-e", f'"{name}"', "-e", f"/{name}\"", "-e", f"<{name}>", "--",
+                                                    "*.cpp", "*.cc", "*.h", "*.hpp", "*.inl", "*.inc")))(rel)   # C++ includers only: baselines/docs naming it are not includes
+    except subprocess.CalledProcessError:   # git grep exits 1 with no hits
+        return False
+    return len([x for x in out.splitlines() if x and x != rel]) >= SHARED_HEADER_REFS
+
+
+def contracts_scope(repo: Path, ref: str = "origin/main", gitf=None, shared=None) -> tuple:
+    """-> (base sha | None, why). None = run the full default board (no MC2_GATE_BASE); a sha = scope the board to files changed since it."""
+    gitf = gitf or (lambda *a: git(repo, *a))
+    shared = shared or (lambda rel: shared_header(repo, rel))
+    try:
+        base = gitf("merge-base", ref, "HEAD")
+        paths = [p for p in (gitf("diff", "--name-only", "-z", base).split("\0") + gitf("ls-files", "--others", "--exclude-standard", "-z").split("\0")) if p]
+    except (subprocess.CalledProcessError, OSError):
+        return None, f"no {ref} merge-base: full board"
+    if len(paths) > MAX_SCOPED_FILES:
+        return None, f"{len(paths)} files changed (> {MAX_SCOPED_FILES}): full board"
+    for p in paths:
+        if p.startswith(FULL_BOARD_PATHS):
+            return None, f"{p} is board/tooling/build: full board"
+    for p in paths:
+        if p.endswith(HEADER_EXT) and shared(p):
+            return None, f"{p} is a shared header: full board"
+    return base, f"{len(paths)} file(s) since {base[:10]}: rows mapped by contracts-cache-inputs.txt"
+
+
 def plan(row: str, ctx: Ctx) -> Step:
     """Pure: the Step for one row (no process is started here)."""
     r = row.strip()
@@ -214,7 +258,11 @@ def plan(row: str, ctx: Ctx) -> Step:
     if r == "lint":
         return Step(r, name, "cpu", [[PY, "tools/lane_merge.py", "--lint", "HEAD", "--base", "origin/main"]], 3600, needs_build=False)
     if r == "contracts":
-        return Step(r, name, "cpu", [{"shell": "bash scripts/check-contracts.sh --quiet"}], 3600, needs_build=False)
+        base, why = contracts_scope(ctx.repo) if os.environ.get("MC2_CONTRACTS_FULL") != "1" else (None, "MC2_CONTRACTS_FULL=1: full board")
+        spec = {"shell": "bash scripts/check-contracts.sh --quiet"}
+        if base:
+            spec["env"] = {"MC2_GATE_BASE": base}
+        return Step(r, name, "cpu", [spec], 3600, needs_build=False, note=f"contracts scope: {why}")
     if r == "pytest" or r.startswith("pytest:"):
         args = r.partition(":")[2].split() or ["scripts/tests/"]
         return Step(r, name, "cpu", [[PY, "-B", "-m", "pytest", *args, "-q", "-p", "no:cacheprovider", "-n", str(pc_profile.pytest_workers())]], 3600, needs_build=False)
