@@ -75,17 +75,20 @@ def intentional_changes(commit: str | None, root: Path | None = None) -> dict[st
         return {}
     import console_child
     root = root or Path(__file__).resolve().parents[1]
-    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", INTENTIONAL],
+    candidates = ("scripts/intentional-asset-changes.json", "intentional-asset-changes.json")
+    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", *candidates],
                           capture_output=True, text=True)
     if proc.returncode:
         # An unavailable commit grants no exceptions; ancestry/identity gates own commit availability.
         return {}
-    if not proc.stdout.strip():
+    present = set(proc.stdout.splitlines())
+    manifest = next((path for path in candidates if path in present), None)
+    if manifest is None:
         return {}
-    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "show", f"{commit}:{INTENTIONAL}"],
+    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "show", f"{commit}:{manifest}"],
                           capture_output=True, text=True)
     if proc.returncode:
-        raise ValueError(f"cannot read {INTENTIONAL} at {commit}")
+        raise ValueError(f"cannot read {manifest} at {commit}")
     entries = json.loads(proc.stdout)
     if not isinstance(entries, dict):
         raise ValueError(f"{INTENTIONAL}: expected path -> sha256 object")
