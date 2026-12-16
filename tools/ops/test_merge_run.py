@@ -354,3 +354,21 @@ def test_build_infra_rc3_falls_back_without_blaming_a_tip(world):
     m, _, pushed, _ = make(world, Rows(lambda n, s: (3, "pack_assets: Python 3.14 or newer is required") if n == "build" else (0, "ok")))
     assert m.run() == 13 and pushed == [] and queue(world)["01-a"][0] == "READY"
     assert "infra failure rc=3" in w135(world)
+
+
+def test_rows_get_git_coreutils_on_path(tmp_path):
+    d = tmp_path / "usrbin"
+    d.mkdir()
+    env = mr.with_git_tools({"Path": "C:/Windows"}, dirs=(str(d), str(tmp_path / "missing")))
+    assert env["Path"].split(";")[-1] == str(d) and "missing" not in env["Path"]
+    assert mr.with_git_tools(dict(env), dirs=(str(d),))["Path"] == env["Path"]   # idempotent
+
+
+def test_environment_failure_falls_back_without_rerun_or_handback(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    rows = Rows(lambda n, s: (1, "scripts/check-contracts.sh: line 56: dirname: command not found\n| contracts | FAIL (127) |") if n == "gate" else (0, "ok"))
+    m, _, pushed, _ = make(world, rows)
+    assert m.run() == 13 and pushed == []
+    assert [c[0] for c in rows.calls].count("gate") == 1 and {queue(world)["01-a"][0], queue(world)["02-b"][0]} == {"READY"}
+    assert "failed on the environment (command not found)" in w135(world)
