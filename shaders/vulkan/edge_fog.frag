@@ -47,7 +47,7 @@ layout(set = 0, binding = 0) uniform sampler2D depthTex;
 // (N0 fix ac96e31d). Do NOT qualify row_major.
 void main() {
     float rawDepth = texture(depthTex, TexCoord).r;
-    if (rawDepth <= 0.0) { outFog = vec4(0.0); return; }
+    if (rawDepth <= 0.0) { discard; }
     vec2 ndc = TexCoord * 2.0 - 1.0;
     vec4 wp = invViewProj * vec4(ndc, rawDepth, 1.0);
     outFog = mc2WorldFog(wp.xyz / wp.w, ndc);
