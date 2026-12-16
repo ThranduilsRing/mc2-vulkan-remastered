@@ -441,7 +441,7 @@ def build_engine_cache(cache: Path, build: Path, build64: Path, base_install: Pa
         if not (cache / dll.name).is_file():
             place_file(dll, cache / dll.name)
             summary['dlls'].append(dll.name)
-    system_cfg = ROOT / 'system.cfg'
+    system_cfg = ROOT / 'res' / 'system.cfg'
     if system_cfg.is_file() and not (cache / 'system.cfg').is_file():
         place_file(system_cfg, cache / 'system.cfg', link_ok=False)
     for name in STOCK_FSTS:
