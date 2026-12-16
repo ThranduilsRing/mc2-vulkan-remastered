@@ -7,7 +7,7 @@ HOLD / SKIP / MERGED / LOOK / AWAIT lines, which are never open. Transitions are
 with a new sha is a different entry:
 
   py -3 tools/ops/merge_queue.py claim --window W [--max-runtime N] [<item>:<sha> ...]
-                                                                            READY -> CLAIMED(W): the OLDEST N runtime tips (default 3; 0 = all) plus every tooling/docs-only
+                                                                            READY -> CLAIMED(W): the OLDEST N runtime tips (default 5; 0 = all) plus every tooling/docs-only
                                                                             tip, when no items are named (owner 12-16: max 5, was OPERATING-MODEL 3); prints the claimed lines
   py -3 tools/ops/merge_queue.py freeze --window W --branch B --sha S [--report-dir D] [<item>:<sha> ...]
                                                                             record the stacked tip a merge built (state/frozen-stack.json); a killed/dead merge's

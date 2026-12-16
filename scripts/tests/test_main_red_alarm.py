@@ -458,6 +458,62 @@ def test_quick_check_failure_is_fail(tmp_path, monkeypatch):
     assert mra.load(rec)[mra.rev(str(work), "origin/main")]["status"] == "FAIL"
 
 
+def test_quick_check_on_a_tree_that_lost_files_is_no_verdict_not_fail(tmp_path, monkeypatch):
+    """7817d171bd (12-16): pytest died collecting a checkout whose cmake/ vanished and main went falsely RED. A red run on a tree missing
+    tracked files is retried once in a fresh checkout, and a second broken tree is NO_VERDICT, never FAIL."""
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py", "tools/b.py"])
+    (work / "scripts" / "tests").mkdir(parents=True)
+    tip = _commit(work, "scripts/tests/test_q.py", "def test_q():\n    assert True\n")
+    _git(work, "push", "-q", "origin", "main")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    calls = []
+
+    def broken_tree(cmd, cwd):
+        calls.append(cwd)
+        os.remove(os.path.join(cwd, "tools", "b.py"))   # the tree loses a tracked file under the run
+        return 2
+    monkeypatch.setattr(mra, "run_gate", broken_tree)
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == mra.INFRA_RC
+    assert len(calls) == 2 and calls[0] != calls[1]   # retried once, in a fresh checkout
+    assert mra.load(rec)[tip]["status"] == "NO_VERDICT"
+
+
+def test_quick_check_retry_on_lost_files_can_still_pass(tmp_path, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py", "tools/b.py"])
+    (work / "scripts" / "tests").mkdir(parents=True)
+    tip = _commit(work, "scripts/tests/test_q.py", "def test_q():\n    assert True\n")
+    _git(work, "push", "-q", "origin", "main")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    calls = []
+
+    def flaky_tree(cmd, cwd):
+        calls.append(cwd)
+        if len(calls) == 1:
+            os.remove(os.path.join(cwd, "tools", "b.py"))
+            return 2
+        return 0
+    monkeypatch.setattr(mra, "run_gate", flaky_tree)
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 0
+    assert mra.load(rec)[tip]["status"] == "PASS"
+
+
+@pytest.mark.parametrize("body,status,rc", [
+    ("def test_q():\n    assert 1 + 1 == 3\n", "FAIL", 1),                       # genuinely broken tooling test: real FAIL
+    ("import no_such_module_xyz\n\ndef test_q():\n    pass\n", "FAIL", 1),       # collection error on a WHOLE tree is still a FAIL
+    ("def test_q():\n    assert True\n", "PASS", 0),
+])
+def test_quick_check_runs_real_pytest_on_a_whole_checkout(tmp_path, monkeypatch, body, status, rc):
+    """No run_gate mock: the real pytest runs in the real scratch checkout (hooks off). Broken tooling still fails; green passes."""
+    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+    (work / "scripts" / "tests").mkdir(parents=True)
+    _commit(work, "scripts/tests/test_q.py", body)
+    _git(work, "push", "-q", "origin", "main")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == rc
+    assert mra.load(rec)[mra.rev(str(work), "origin/main")]["status"] == status
+    assert not [p for p in os.listdir(tmp_path) if p.startswith("main-quick-")]   # scratch checkout and hooks dir removed
+
+
 def test_syntax_error_in_changed_py_fails_quick_check(tmp_path, monkeypatch):
     work, gated, tip, rec = _tooling_repo(tmp_path, [])
     (work / "tools").mkdir(exist_ok=True)
