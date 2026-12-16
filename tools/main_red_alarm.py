@@ -16,6 +16,10 @@ diff the gate tested. Three checks, one record file (A:/Games/mc2-ops/state/main
   push   --verdict <gate-verdict.json> [--tooling-only]  the ONLY sanctioned push: refuses unless the verdict is a complete PASS whose head TREE equals the
                                                           tree about to be pushed (HEAD). After a bisect or a dropped item the surviving stack needs its own PASS;
                                                           --tooling-only waives the verdict when every changed path vs origin/main is tools/scripts/docs/.claude
+  (verify, tooling-only fast path, owner 12-16: every tooling-only push made main UNVERIFIED and a ~20 min full verify stalled merges. A tip whose
+   diff from the newest full PASS touches only tooling/docs paths (light_paths below) inherits green after a bounded quick check, and check never
+   reports it UNVERIFIED while that check is pending; anything touching code/ mclib/ GameOS/ shaders/ CMake data or the gate's own build/run
+   machinery gets the full verify.)
   check  [--max-age-min 30]                             tick/nightly: RED when the tip's record is FAIL, UNVERIFIED when the tip has no
                                                           record and is older than --max-age-min OR when `git fetch` failed (the tip could not be
                                                           refreshed, so nothing about it is known); exit 0 = ok or still pending, 1 = flagged
@@ -220,6 +224,94 @@ def tooling_only(root: str, ref: str = "HEAD", base: str = "origin/main") -> tup
         return False, f"git diff {base} {ref} failed"
     other = [p for p in out.splitlines() if p and not p.startswith(TOOLING_PREFIXES)]
     return (not other), ("" if not other else "runtime paths changed: " + ", ".join(other[:6]))
+
+
+#: Tooling-only fast path (owner 12-16). A tip whose diff from the last FULL pass touches only these paths inherits green after `quick_check`.
+LIGHT_PREFIXES = ("tools/", "scripts/", "docs/", ".claude/", "plans/", "roadmap/")
+LIGHT_EXT = (".py", ".md", ".txt", ".json", ".csv", ".yml", ".yaml", ".toml", ".sh", ".ps1", ".cfg", ".ini", ".allowlist", ".baseline")
+#: Tooling paths that ARE the gate's build/run machinery or feed the game build / the gate's game rows: these still need a full verify.
+HEAVY_RE = re.compile(
+    r"^scripts/(merge_gate|pc_run|make_wt|host_lease|console_child|bootstrap_worktree_build|build_inputs|build_|deploy_|smoke|determinism|saveload)"
+    r"|^tools/(box_run|pc_run|deploy_payload|box/|build_|detached_job|cook|content_pipeline|asset_cook|shader_reflect|mech_import|bt2018_|cooked_outputs)"
+    r"|(^|/)CMakeLists\.txt$|\.cmake$|cooked_outputs")
+
+
+def light_paths(paths: list[str]) -> tuple[bool, list[str]]:
+    """(all_light, offending paths): every path is tooling/docs and none is gate/build machinery. Empty = not light (nothing to inherit)."""
+    bad, seen = [], 0
+    for raw in paths:
+        f = raw.strip().replace("\\", "/")
+        if not f:
+            continue
+        seen += 1
+        ok = (f.endswith(".md") or (f.startswith(LIGHT_PREFIXES) and f.lower().endswith(LIGHT_EXT))) and not HEAVY_RE.search(f)
+        if not ok:
+            bad.append(f)
+    return (not bad and seen > 0), bad
+
+
+def full_pass_base(root: str, ref: str, record_file: str) -> str | None:
+    """Newest PASS in the record that is an ancestor of ref and was NOT itself inherited (so the diff is cumulative from a really-verified tree)."""
+    rows = sorted(((rec.get("when", 0), sha) for sha, rec in load(record_file).items()
+                   if rec.get("status") == "PASS" and not str(rec.get("note", "")).startswith("inherited")), reverse=True)
+    for _, sha in rows:
+        if git(root, "merge-base", "--is-ancestor", sha, ref)[0] == 0:
+            return sha
+    return None
+
+
+def tooling_only_since_pass(root: str, tip: str, record_file: str) -> tuple[str | None, list[str]]:
+    """(base sha, changed paths) when tip's diff from the last full PASS is tooling-only; (None, offenders-or-[]) otherwise."""
+    base = full_pass_base(root, tip, record_file)
+    if not base or base == tip:
+        return None, []
+    rc, out = git(root, "diff", "--name-only", base, tip)
+    if rc:
+        return None, []
+    files = [p for p in out.splitlines() if p.strip()]
+    ok, bad = light_paths(files)
+    return (base, files) if ok else (None, bad)
+
+
+def quick_check(root: str, tip: str, files: list[str]) -> tuple[int, str]:
+    """Bounded check for a tooling-only tip: compile/json-parse of the changed files and a scripts pytest subset (the changed test files, else the
+    alarm/queue tests), on a detached checkout of the tip. -> (rc, note); rc 0 = green."""
+    import tempfile  # noqa: PLC0415
+    wt = tempfile.mkdtemp(prefix=f"main-quick-{tip[:8]}-", dir=os.environ.get("MC2_VERIFY_TMP"))
+    os.rmdir(wt)
+    rc, out = git(root, "worktree", "add", "--detach", wt, tip, timeout=300)
+    if rc:
+        raise RuntimeError(f"git worktree add failed: {out}")
+    try:
+        for f in files:
+            full = os.path.join(wt, f)
+            if not os.path.isfile(full):
+                continue   # deleted
+            try:
+                if f.endswith(".py"):
+                    with open(full, "rb") as fh:
+                        compile(fh.read(), f, "exec")
+                elif f.endswith(".json"):
+                    with open(full, encoding="utf-8") as fh:
+                        json.load(fh)
+            except (SyntaxError, ValueError) as ex:
+                return 1, f"lint: {f}: {str(ex)[:120]}"
+        tests = [f for f in files if re.search(r"(^|/)test_[^/]*\.py$", f) and os.path.isfile(os.path.join(wt, f))]
+        tests = tests or [t for t in ("scripts/tests/test_main_red_alarm.py", "scripts/tests/test_merge_queue.py") if os.path.isfile(os.path.join(wt, t))]
+        trc = run_gate([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *tests], wt) if tests else 0
+        return trc, f"quick check: lint of {len(files)} file(s) + pytest {len(tests)} file(s) exit {trc}"
+    finally:
+        git(root, "worktree", "remove", "--force", wt, timeout=300)
+
+
+def kick_quick_verify(root: str, record_file: str) -> bool:
+    """Start `verify` detached (single-flight per sha by its own lock) so a tooling-only tip gets its quick check."""
+    argv = [sys.executable, os.path.abspath(__file__), "--root", root, "--record-file", record_file, "verify"]
+    try:
+        console_child.run_console(subprocess.Popen, argv, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # background-launch: allow python gate driver, never the game
+        return True
+    except OSError:
+        return False
 
 
 def _pid_start(pid: int):
@@ -438,7 +530,14 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             drop_lock(vlock)
     _, ct = git(args.root, "log", "-1", "--format=%ct", tip)
-    state, msg = state_of(tip, float(ct or 0), load(args.record_file), time.time(), args.max_age_min)
+    data = load(args.record_file)
+    state, msg = state_of(tip, float(ct or 0), data, time.time(), args.max_age_min)
+    if state in ("UNVERIFIED", "PENDING") and tip not in data:
+        base, files = tooling_only_since_pass(args.root, tip, args.record_file)
+        if base:   # tooling-only since the last full PASS: its quick check is what is pending, never a block
+            state, msg = "PENDING", f"main {tip[:9]} is tooling-only since {base[:9]} ({len(files)} file(s)); quick check pending, not UNVERIFIED"
+            if os.environ.get("MC2_QUICK_KICK", "1") != "0":
+                kick_quick_verify(args.root, args.record_file)
     print(f"main_red_alarm: {state}: {msg}")
     if state == "OK":
         note = clear_block(args.root, tip, args.record_file)
@@ -448,6 +547,25 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def verify_tip(args, tip: str) -> int:
+    if not args.gate:
+        base, files = tooling_only_since_pass(args.root, tip, args.record_file)
+        if base:
+            try:
+                rc, note = quick_check(args.root, tip, files)
+            except (RuntimeError, OSError) as ex:
+                record(tip, "NO_VERDICT", f"quick check could not start: {ex}", args.record_file)
+                print(f"main_red_alarm: {tip[:9]} NO_VERDICT: quick check could not start: {ex}")
+                return INFRA_RC
+            if rc != 0:
+                record(tip, "FAIL", f"tooling-only tip failed its quick check: {note}", args.record_file)
+                print(f"main_red_alarm: {tip[:9]} FAIL ({note})")
+                return 1
+            record(tip, "PASS", f"inherited green from {base[:9]} (tooling-only diff, {len(files)} file(s)); {note}", args.record_file)
+            print(f"main_red_alarm: {tip[:9]} PASS (inherited from {base[:9]}; {note})")
+            cleared = clear_block(args.root, tip, args.record_file)
+            if cleared:
+                print(f"main_red_alarm: {cleared}")
+            return 0
     try:
         rc, cmd = gate_in_tip_worktree(args.root, tip, args.gate or None)
     except (RuntimeError, OSError) as ex:
