@@ -54,16 +54,27 @@ def terrain_packet(side: int, vertex_heights: list[float], body: list[bool], sam
     return v.tobytes()
 
 
+def tacmap_position(row: float, col: float, side: int) -> tuple[float, float]:
+    """MC1 diagonal screen axes, normalized to the playable diamond's bounds."""
+    return 0.5 + (col - row) / side, (col + row) / side - 0.5
+
+
 def tacmap_packet(side: int, body: list[bool], placements) -> bytes:
     px = np.zeros((128, 128, 3), np.uint8)
-    px[:] = (85, 105, 58)
     w = np.asarray(body, dtype=bool).reshape(side, side)
     ys, xs = np.mgrid[0:128, 0:128]
-    px[w[(ys * side // 128), (xs * side // 128)]] = (45, 80, 130)
+    # Inverse map at pixel centres; the source diamond fills the output square.
+    x, y = (xs + 0.5) / 128, (ys + 0.5) / 128
+    c, r = (x + y) / 2, (y - x + 1) / 2
+    valid = (abs(c - 0.5) + abs(r - 0.5) <= 0.5)
+    px[valid] = (85, 105, 58)
+    px[valid & w[(r * side).astype(int), (c * side).astype(int)]] = (45, 80, 130)
     for p in placements:
         if p.anchored:
-            r, c = p.cell[0] // 3 * 128 // side, p.cell[1] // 3 * 128 // side
-            px[max(r - 1, 0):r + 2, max(c - 1, 0):c + 2] = (160, 55, 40)
+            x, y = tacmap_position(*p.cell, side * 3)
+            if 0 <= x < 1 and 0 <= y < 1:
+                r, c = int(y * 128), int(x * 128)
+                px[max(r - 1, 0):min(r + 2, 128), max(c - 1, 0):min(c + 2, 128)] = (160, 55, 40)
     stream = io.BytesIO()
     Image.fromarray(px).save(stream, format="TGA")
     return stream.getvalue()
@@ -91,7 +102,8 @@ def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem
     original = blocks(template_fit)
     sel = {k: original[k] for k in KEEP_BLOCKS}
     x, y = start
-    for k, v in (("PositionX", x), ("PositionY", y), ("StartRotation", 0), ("NewScale", 0.6)):
+    # TODO(mc1-169): settle +45 versus -45 with one laptop capture against the owner reference.
+    for k, v in (("PositionX", x), ("PositionY", y), ("StartRotation", 45), ("NewScale", 0.6)):
         sel["cameras"] = set_field(sel["cameras"], k, v)
     half = side * 64
     for k, v in (("TerrainMinX", -half), ("TerrainMinY", half)):
@@ -212,7 +224,8 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
                   + obj_blocks + extra
                   + [(f"Team{t}Objectives", [("ul", "NumObjectives", 0)]) for t in range(1, 8)]
                   + [(f"Player{t}", [("l", "DefaultTeam", 1 if t == 1 else 0)]) for t in range(8)]
-                  + [("Script", [("st", "ScenarioScript", stem)])])
+                  + [("TacMap", [("l", "Rotate45", 1)]),
+                     ("Script", [("st", "ScenarioScript", stem)])])
     brief_key = f"data/missions/{mission.briefing_file.lower()}"
     brief = mfst.read(brief_key) if mission.briefing_file and mfst.has(brief_key) else None
     player = next(p for p in mission.parts if p.player_part)

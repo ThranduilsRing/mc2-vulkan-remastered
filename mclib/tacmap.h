@@ -21,6 +21,8 @@ class TacMap
 	public:
 
 	TacMap();
+	// Reset from the mission FIT on every load; absent in stock missions.
+	static inline bool rotate45 = false;
 
 	static void worldToTacMap( glm::vec3& world, int xOffset, int yOffset, int xSize, int ySize, gos_VERTEX& tac );
 	static void tacMapToWorld( const Stuff::Vector2DOf<long>& screen, int xSize, int ySize,  glm::vec3& world );
