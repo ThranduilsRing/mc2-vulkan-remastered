@@ -495,6 +495,8 @@ def test_orphaned_frozen_stack_already_on_main_is_never_in_the_prompt(tmp_path):
 def test_timed_out_merge_with_no_claimed_lines_is_finished_not_killed(tmp_path):
     w = "merge-1215-170219"
     q = _died_setup(tmp_path, ["DONE(aaa111) 12-15 01-a claude/01-a aaa111 (x)\n"], window=w, pid=os.getpid())
+    (tmp_path / "state" / "hb").mkdir(parents=True)
+    (tmp_path / "state" / "hb" / w).write_text("{}", encoding="utf-8")   # still beating (post-push work): the legacy over-age path, not S1
     dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef")
     dp.merge_lease.acquire(str(tmp_path), w, pid=os.getpid(), now=NOW - 3600)
     freed, killed = [], []
@@ -601,3 +603,35 @@ def test_failed_unlink_does_not_leave_a_running_copy(tmp_path, monkeypatch):
 def test_merge_prompt_binds_runs_to_the_slot_worktree_and_forbids_duplicate_contracts(tmp_path):
     p = dp.merge_prompt("merge-x", tmp_path)
     assert "--repo <your slot worktree> --expect-head <stack tip>" in p and "EACH CONTRACT ROW ONCE PER SHA" in p
+
+
+def test_finished_merge_with_lingering_pid_is_killed_after_grace_and_next_window_can_start(tmp_path):
+    """S1: `hb done` + no CLAIMED line = finished. The lingering claude -p pid blocked the next merge up to 21 min (082817)."""
+    w = "merge-1216-082817"
+    q = _died_setup(tmp_path, ["DONE(abc) 12-16 01-a claude/01-a aaa111 (x)\n", "READY 12-16 02-b claude/02-b bbb222 (x)\n"], window=w, pid=os.getpid(), age=15 * 60)
+    (tmp_path / "state").mkdir(exist_ok=True)
+    dp.merge_lease.acquire(str(tmp_path), w, pid=os.getpid(), now=NOW - 900)
+    freed, killed = [], []
+    sl = [merge_slot("slot07", w, merged=False)]
+    kw = dict(alive=lambda p: True, kill=lambda p: killed.append(p) or True, release=freed.append, slots=sl, in_main=lambda s: True)
+    assert dp.expire_merge(q, NOW, **kw) is None and killed == []                 # first sighting: grace starts
+    assert dp.expire_merge(q, NOW + 60, **kw) is None and killed == []            # inside the grace
+    txt = dp.expire_merge(q, NOW + dp.MERGE_FINISH_GRACE_S + 1, **kw)
+    assert txt and "MERGE FINISHED" in txt and killed == [os.getpid()] and freed == ["slot07"]
+    assert not (tmp_path / "state" / "merge.lease").exists()
+
+
+def test_merge_with_heartbeat_or_claimed_lines_or_young_is_not_finished(tmp_path):
+    w = "merge-1216-082817"
+    kw = dict(alive=lambda p: True, kill=lambda p: (_ for _ in ()).throw(AssertionError("killed")), release=lambda s: None, slots=[], in_main=lambda s: True)
+    for n, (lines, hb, age) in enumerate(((["CLAIMED(%s) 12-16 01-a b aaa111 (x)\n" % w], False, 900), (["DONE(abc) 12-16 01-a b aaa111 (x)\n"], True, 900), (["DONE(abc) 12-16 01-a b aaa111 (x)\n"], False, 120))):
+        sub = tmp_path / f"c{n}"
+        sub.mkdir()
+        q = _died_setup(sub, lines, window=w, pid=os.getpid(), age=age)
+        (sub / "state").mkdir(exist_ok=True)
+        if hb:
+            (sub / "state" / "hb").mkdir()
+            (sub / "state" / "hb" / w).write_text("{}", encoding="utf-8")
+        dp.merge_lease.acquire(str(sub), w, pid=os.getpid(), now=NOW - age)
+        assert dp.expire_merge(q, NOW, **kw) is None
+        assert dp.expire_merge(q, NOW + 4 * 60, **kw) is None
