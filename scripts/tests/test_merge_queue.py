@@ -184,3 +184,9 @@ def test_frozen_stack_round_trip_and_fallbacks(tmp_path):
     (tmp_path / "state").mkdir(exist_ok=True)
     (tmp_path / "state" / "frozen-stack.json").write_text("garbage")
     assert mq.resumable_frozen(tmp_path) is None
+
+
+def test_cli_unfreeze_accepts_window(tmp_path):
+    mq.freeze(tmp_path, "merge-x", "b", "abc123")
+    assert mq.main(["--ops-dir", str(tmp_path), "unfreeze", "--window", "merge-x"]) == 0
+    assert mq.resumable_frozen(tmp_path, lambda s: False) is None
