@@ -15,6 +15,7 @@
 #include <chrono>
 #include <tracy/Tracy.hpp>
 #include "assimp_importer.h"
+#include "skin_rebake.h"
 #include "unit_anim_state.h"
 #include "mech_model_delta.h"
 #include "mech_selection_bounds.h"
@@ -925,6 +926,7 @@ struct ImportedAnimEntry {
     std::map<const void*, Drift> drift;
     float driftPeakTurn = 0.0f;   // largest |heading rate| of any actor since the last audit report
     std::unique_ptr<Assimp::Importer> imp;   // owns scene; freed with the entry (UnregisterImportedType)
+    std::shared_ptr<const mc2::skin::Rig> rig;
     const aiScene*      scene = nullptr;
     TG_TypeShape*       shape = nullptr;   // merged slot-0 shape (listOfTypeVertices)
     TG_TypeMultiShape*  multi = nullptr;   // for per-frame bbox refresh
@@ -1376,6 +1378,15 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     if (!scene) return;
     ImportedAnimEntry e;
     e.imp = std::move(imp); e.scene = scene;
+    auto rig = std::make_shared<mc2::skin::Rig>(mc2::skin::extractRig(*scene));
+    if (mc2::skin::validateRig(*rig) && rig->parts.size() == scene->mNumMeshes) {
+        for (const auto& part : rig->parts)
+            if (part.nrm.size() != part.pos.size())
+                mc2::fmt::print_err("[MECH_IMPORT] missing normals in '{}'; keeping bind vertices\n", part.meshName);
+        e.rig = std::move(rig);
+    } else {
+        mc2::fmt::print_err("[MECH_IMPORT] invalid rebake rig; retaining scene rebake\n");
+    }
     e.shape = static_cast<TG_TypeShape*>(slot);
     e.multi = out;
     e.names = bake.names;
@@ -1573,6 +1584,31 @@ static void rebakeImportedPresentation(ImportedAnimEntry& e, const std::vector<m
     TG_TypeVertex* vt = e.shape->GetTypeVerticesMutable();
     if (!vt) return;
     ResetBoundingBox(e.multi);
+    if (e.rig) {
+        for (const ImportPartRec& pr : e.parts) {
+            const auto& part = e.rig->parts[pr.meshIndex];
+            const float* rm = (pr.boneIndex >= 0 && pr.boneIndex < static_cast<int>(globals.size()))
+                                  ? globals[pr.boneIndex].m : nullptr;
+            mc2::skin::rebakePart(part, part.offset16, rm, e.scale, pr.vCount,
+                [&](size_t v, const mc2::skin::RebakeVertex& vertex) {
+                    auto& d = vt[pr.vOff + v];
+                    d.position = mechToMC2Pos(aiVector3D(vertex.p[0], vertex.p[1], vertex.p[2]));
+                    d.position.y += e.groundDy;
+                    d.normal = mechToMC2Vec(aiVector3D(vertex.n[0], vertex.n[1], vertex.n[2]));
+                });
+            // Include unchanged bind vertices for parts without normals.
+            for (size_t v = 0; v < std::min(size_t(pr.vCount), part.pos.size() / 3); ++v) {
+                const auto& d = vt[pr.vOff + v];
+                e.multi->minBox.x = std::min(e.multi->minBox.x, d.position.x);
+                e.multi->minBox.y = std::min(e.multi->minBox.y, d.position.y);
+                e.multi->minBox.z = std::min(e.multi->minBox.z, d.position.z);
+                e.multi->maxBox.x = std::max(e.multi->maxBox.x, d.position.x);
+                e.multi->maxBox.y = std::max(e.multi->maxBox.y, d.position.y);
+                e.multi->maxBox.z = std::max(e.multi->maxBox.z, d.position.z);
+            }
+        }
+    } else {
+        // Deleted in S4c when the scene is freed.
     for (const ImportPartRec& pr : e.parts) {
         const aiMesh* me = e.scene->mMeshes[pr.meshIndex];
         const float* rm = (pr.boneIndex >= 0 && pr.boneIndex < static_cast<int>(globals.size()))
@@ -1598,6 +1634,7 @@ static void rebakeImportedPresentation(ImportedAnimEntry& e, const std::vector<m
             e.multi->maxBox.y = std::max(e.multi->maxBox.y, d.position.y);
             e.multi->maxBox.z = std::max(e.multi->maxBox.z, d.position.z);
         }
+    }
     }
     ComputeBoundingBox(e.multi);
 }
