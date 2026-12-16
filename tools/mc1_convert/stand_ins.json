@@ -3604,49 +3604,294 @@
    "pool": "mco"
   },
   "PV20600": {
-   "object_number": 201,
+   "object_number": 118,
    "profile": "pv20500",
-   "csv": "LRMC"
+   "csv": "Harasser"
   },
   "PV20300": {
-   "object_number": 118,
+   "object_number": 148,
    "profile": "pv20500",
-   "csv": "Harasser"
+   "csv": "FuelTruck"
   },
   "PV22700": {
-   "object_number": 241,
+   "object_number": 148,
    "profile": "pv20500",
-   "csv": "Infantry"
+   "csv": "FuelTruck"
   },
   "PV22701": {
-   "object_number": 241,
+   "object_number": 145,
    "profile": "pv20500",
-   "csv": "Infantry"
+   "csv": "ArmoredCar"
   },
   "PV30400": {
-   "object_number": 328,
+   "object_number": 117,
    "profile": "pv20500",
-   "csv": "Centipede"
+   "csv": "APC"
   },
   "PV30500": {
+   "object_number": 117,
+   "profile": "pv20500",
+   "csv": "APC"
+  },
+  "PV30900": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV31700": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV21900": {
+   "object_number": 143,
+   "profile": "pv20500",
+   "csv": "Monsoon"
+  },
+  "PV20000": {
+   "object_number": 148,
+   "profile": "pv20500",
+   "csv": "FuelTruck"
+  },
+  "PV20100": {
+   "object_number": 415,
+   "profile": "pv20500",
+   "csv": "ArtilleryPiece"
+  },
+  "PV20200": {
+   "object_number": 147,
+   "profile": "pv20500",
+   "csv": "MobileHQ"
+  },
+  "PV20400": {
+   "object_number": 415,
+   "profile": "pv20500",
+   "csv": "ArtilleryPiece"
+  },
+  "PV20500": {
+   "object_number": 118,
+   "profile": "pv20500",
+   "csv": "Harasser"
+  },
+  "PV20650": {
+   "object_number": 117,
+   "profile": "pv20500",
+   "csv": "APC"
+  },
+  "PV20800": {
+   "object_number": 415,
+   "profile": "pv20500",
+   "csv": "ArtilleryPiece"
+  },
+  "PV20900": {
+   "object_number": 118,
+   "profile": "pv20500",
+   "csv": "Harasser"
+  },
+  "PV21000": {
+   "object_number": 201,
+   "profile": "pv20500",
+   "csv": "Lrmc"
+  },
+  "PV21100": {
+   "object_number": 147,
+   "profile": "pv20500",
+   "csv": "MobileHQ"
+  },
+  "PV21150": {
+   "object_number": 415,
+   "profile": "pv20500",
+   "csv": "ArtilleryPiece"
+  },
+  "PV21200": {
+   "object_number": 147,
+   "profile": "pv20500",
+   "csv": "MobileHQ"
+  },
+  "PV21300": {
+   "object_number": 524,
+   "profile": "pv20500",
+   "csv": "AeroSpotter"
+  },
+  "PV21400": {
+   "object_number": 548,
+   "profile": "pv20500",
+   "csv": "ClanLRMC"
+  },
+  "PV21500": {
+   "object_number": 225,
+   "profile": "pv20500",
+   "csv": "Hetzer"
+  },
+  "PV21600": {
+   "object_number": 147,
+   "profile": "pv20500",
+   "csv": "MobileHQ"
+  },
+  "PV21700": {
+   "object_number": 415,
+   "profile": "pv20500",
+   "csv": "ArtilleryPiece"
+  },
+  "PV21800": {
+   "object_number": 146,
+   "profile": "pv20500",
+   "csv": "Hunter"
+  },
+  "PV22000": {
+   "object_number": 415,
+   "profile": "pv20500",
+   "csv": "ArtilleryPiece"
+  },
+  "PV22100": {
+   "object_number": 225,
+   "profile": "pv20500",
+   "csv": "Hetzer"
+  },
+  "PV22200": {
+   "object_number": 151,
+   "profile": "pv20500",
+   "csv": "OrdnanceTruck"
+  },
+  "PV22400": {
+   "object_number": 120,
+   "profile": "pv20500",
+   "csv": "Minelayer"
+  },
+  "PV22800": {
+   "object_number": 147,
+   "profile": "pv20500",
+   "csv": "MobileHQ"
+  },
+  "PV22900": {
+   "object_number": 120,
+   "profile": "pv20500",
+   "csv": "Minelayer"
+  },
+  "PV30501": {
    "object_number": 328,
    "profile": "pv20500",
    "csv": "Centipede"
   },
-  "PV30900": {
-   "object_number": 118,
+  "PV30600": {
+   "object_number": 149,
    "profile": "pv20500",
-   "csv": "Harasser"
+   "csv": "Truck"
   },
-  "PV31700": {
-   "object_number": 118,
+  "PV30601": {
+   "object_number": 145,
    "profile": "pv20500",
-   "csv": "Harasser"
+   "csv": "ArmoredCar"
   },
-  "PV21900": {
-   "object_number": 118,
+  "PV30700": {
+   "object_number": 181,
    "profile": "pv20500",
-   "csv": "Harasser"
+   "csv": "Jeep"
+  },
+  "PV30800": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV31000": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV31100": {
+   "object_number": 148,
+   "profile": "pv20500",
+   "csv": "FuelTruck"
+  },
+  "PV31200": {
+   "object_number": 148,
+   "profile": "pv20500",
+   "csv": "FuelTruck"
+  },
+  "PV31300": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV31400": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV31500": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV31600": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV31800": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV31900": {
+   "object_number": 145,
+   "profile": "pv20500",
+   "csv": "ArmoredCar"
+  },
+  "PV32000": {
+   "object_number": 181,
+   "profile": "pv20500",
+   "csv": "Jeep"
+  },
+  "PV32100": {
+   "object_number": 182,
+   "profile": "pv20500",
+   "csv": "RepairTruck"
+  },
+  "PV32200": {
+   "object_number": 148,
+   "profile": "pv20500",
+   "csv": "FuelTruck"
+  },
+  "PV32300": {
+   "object_number": 182,
+   "profile": "pv20500",
+   "csv": "RepairTruck"
+  },
+  "PV32400": {
+   "object_number": 219,
+   "profile": "pv20500",
+   "csv": "Ambulance"
+  },
+  "PV33300": {
+   "object_number": 328,
+   "profile": "pv20500",
+   "csv": "Centipede"
+  },
+  "PV33400": {
+   "object_number": 415,
+   "profile": "pv20500",
+   "csv": "ArtilleryPiece"
+  },
+  "PV33500": {
+   "object_number": 524,
+   "profile": "pv20500",
+   "csv": "AeroSpotter"
+  },
+  "PV33600": {
+   "object_number": 121,
+   "profile": "pv20500",
+   "csv": "Partisan"
+  },
+  "PV33700": {
+   "object_number": 144,
+   "profile": "pv20500",
+   "csv": "Legion"
+  },
+  "PV33800": {
+   "object_number": 182,
+   "profile": "pv20500",
+   "csv": "RepairTruck"
   }
  },
  "pilots": {
@@ -3673,51 +3918,5 @@
   }
  },
  "anchor_fallback_type": 33,
- "profile_overrides": {
-  "PV20600": {
-   "object_number": 201,
-   "profile": "pv20500",
-   "csv": "LRMC"
-  },
-  "PV20300": {
-   "object_number": 118,
-   "profile": "pv20500",
-   "csv": "Harasser"
-  },
-  "PV22700": {
-   "object_number": 241,
-   "profile": "pv20500",
-   "csv": "Infantry"
-  },
-  "PV22701": {
-   "object_number": 241,
-   "profile": "pv20500",
-   "csv": "Infantry"
-  },
-  "PV30400": {
-   "object_number": 328,
-   "profile": "pv20500",
-   "csv": "Centipede"
-  },
-  "PV30500": {
-   "object_number": 328,
-   "profile": "pv20500",
-   "csv": "Centipede"
-  },
-  "PV30900": {
-   "object_number": 118,
-   "profile": "pv20500",
-   "csv": "Harasser"
-  },
-  "PV31700": {
-   "object_number": 118,
-   "profile": "pv20500",
-   "csv": "Harasser"
-  },
-  "PV21900": {
-   "object_number": 118,
-   "profile": "pv20500",
-   "csv": "Harasser"
-  }
- }
+ "profile_overrides": {}
 }
