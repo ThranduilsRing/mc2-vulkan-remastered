@@ -8,7 +8,7 @@ with a new sha is a different entry:
 
   py -3 tools/ops/merge_queue.py claim --window W [--max-runtime N] [<item>:<sha> ...]
                                                                             READY -> CLAIMED(W): the OLDEST N runtime tips (default 3; 0 = all) plus every tooling/docs-only
-                                                                            tip, when no items are named (OPERATING-MODEL: max 3); prints the claimed lines
+                                                                            tip, when no items are named (owner 12-16: max 5, was OPERATING-MODEL 3); prints the claimed lines
   py -3 tools/ops/merge_queue.py freeze --window W --branch B --sha S [--report-dir D] [<item>:<sha> ...]
                                                                             record the stacked tip a merge built (state/frozen-stack.json); a killed/dead merge's
                                                                             stack is then gated again as-is by the next window (dispatch marks it orphaned)
@@ -132,7 +132,7 @@ def transition(ops, frm: tuple[str, ...], to: str, specs: list[str] | None = Non
     raise OSError(f"{path} kept changing; transition not applied")
 
 
-MAX_RUNTIME_DEFAULT = 3   # OPERATING-MODEL: max 3 runtime tips per merge stack
+MAX_RUNTIME_DEFAULT = 5   # owner 12-16: max 5 runtime tips per merge stack (was 3 in OPERATING-MODEL; merge throughput was the bottleneck)
 TOOLING_PREFIXES = ("tools/", "scripts/", "docs/", ".claude/", "plans/", "roadmap/")
 
 
