@@ -67,13 +67,12 @@ TEST_CASE("special area read: valid 64-cell and 128-cell packets load") {
         FakeReader r;
         r.putCount(10, 4);
         r.putBlob(11, 4 * rec);
-        long count = -1;
-        void* fp = nullptr;
-        CHECK(read(r, 10, 11, count, fp));
-        CHECK(count == 4);
-        REQUIRE(fp != nullptr);
-        CHECK(static_cast<unsigned char*>(fp)[4 * rec - 1] == 0xAB);
-        std::free(fp);
+        const auto got = read(r, 10, 11);
+    CHECK(got.ok);
+        CHECK(got.count == 4);
+        REQUIRE(got.footprints != nullptr);
+        CHECK(static_cast<unsigned char*>(got.footprints)[4 * rec - 1] == 0xAB);
+        std::free(got.footprints);
     }
 }
 
@@ -81,11 +80,10 @@ TEST_CASE("special area read: zero count (filler packet) loads as empty") {
     FakeReader r;
     r.putCount(10, 0);
     r.putCount(11, 0);
-    long count = -1;
-    void* fp = &r;
-    CHECK(read(r, 10, 11, count, fp));
-    CHECK(count == 0);
-    CHECK(fp == nullptr);
+    const auto got = read(r, 10, 11);
+    CHECK(got.ok);
+    CHECK(got.count == 0);
+    CHECK(got.footprints == nullptr);
 }
 
 TEST_CASE("special area read: malformed count packet is never read into the scalar") {
@@ -93,54 +91,53 @@ TEST_CASE("special area read: malformed count packet is never read into the scal
         FakeReader r;
         r.putCount(10, 4, bytes);
         r.putBlob(11, 4 * 264);
-        long count = 99;
-        void* fp = &r;
-        CHECK_FALSE(read(r, 10, 11, count, fp));
+        const auto got = read(r, 10, 11);
+        CHECK_FALSE(got.ok);
         CHECK(r.reads == 0);
-        CHECK(count == 0);
-        CHECK(fp == nullptr);
+        CHECK(got.count == 0);
+        CHECK(got.footprints == nullptr);
     }
 }
 
 TEST_CASE("special area read: bad selection, bad count or bad footprint size prevents allocation and read") {
     {
         FakeReader r;  // count packet missing
-        long count = 5; void* fp = &r;
-        CHECK_FALSE(read(r, 10, 11, count, fp));
+        const auto got = read(r, 10, 11);
+        CHECK_FALSE(got.ok);
         CHECK(r.reads == 0);
     }
     {
         FakeReader r;  // count over cap
         r.putCount(10, kMaxCount + 1);
         r.putBlob(11, 264);
-        long count = 5; void* fp = &r;
-        CHECK_FALSE(read(r, 10, 11, count, fp));
+        const auto got = read(r, 10, 11);
+        CHECK_FALSE(got.ok);
         CHECK(r.reads == 1);  // the count only
-        CHECK(count == 0);
+        CHECK(got.count == 0);
     }
     {
         FakeReader r;  // negative count
         r.putCount(10, -7);
         r.putBlob(11, 264);
-        long count = 5; void* fp = &r;
-        CHECK_FALSE(read(r, 10, 11, count, fp));
+        const auto got = read(r, 10, 11);
+        CHECK_FALSE(got.ok);
         CHECK(r.reads == 1);
     }
     for (const size_t bad : {size_t{0}, size_t{263}, size_t{3 * 264 - 4}, size_t{3 * 264 + 4}, size_t{4 * 520}}) {
         FakeReader r;  // 3 records declared, wrong footprint size
         r.putCount(10, 3);
         r.putBlob(11, bad);
-        long count = 5; void* fp = &r;
-        CHECK_FALSE(read(r, 10, 11, count, fp));
+        const auto got = read(r, 10, 11);
+        CHECK_FALSE(got.ok);
         CHECK(r.reads == 1);  // footprint packet never read
-        CHECK(count == 0);
-        CHECK(fp == nullptr);
+        CHECK(got.count == 0);
+        CHECK(got.footprints == nullptr);
     }
     {
         FakeReader r;  // footprint packet missing
         r.putCount(10, 3);
-        long count = 5; void* fp = &r;
-        CHECK_FALSE(read(r, 10, 11, count, fp));
+        const auto got = read(r, 10, 11);
+        CHECK_FALSE(got.ok);
         CHECK(r.reads == 1);
     }
 }
@@ -157,8 +154,8 @@ TEST_CASE("special area read: a short footprint read clears state") {
         }
     } s;
     s.packets = r.packets;
-    long count = 5; void* fp = &r;
-    CHECK_FALSE(read(s, 10, 11, count, fp));
-    CHECK(count == 0);
-    CHECK(fp == nullptr);
+    const auto got = read(s, 10, 11);
+    CHECK_FALSE(got.ok);
+    CHECK(got.count == 0);
+    CHECK(got.footprints == nullptr);
 }
