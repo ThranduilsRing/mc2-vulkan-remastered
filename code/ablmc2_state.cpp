@@ -668,14 +668,20 @@ void execSetRevealed (void) {
 	//		PARAMS:	integer, real, real[2]
 	//		Returns: nothing
 	
-	// Visibility is exact line of sight, so there is no revealed-area state to set; the arguments are still consumed so the script stack stays balanced.
-	ABLi_popInteger();
-	ABLi_popReal();
-	ABLi_popRealPtr();
+    // MC1 calls setRevealed(enable, radius, position). Use the existing
+    // player sensor probe rather than introducing a second visibility system.
+    const long enabled = ABLi_popInteger();
+    const float radius = ABLi_popReal();
+    const float* point = ABLi_popRealPtr();
+    if (enabled != 1 || radius <= 0.0f || !point || MPlayer ||
+        !Commander::home || !Team::home || !land)
+        return;
 
-	// This is sloppy, and we need a better way to update their scans...
-	for (long i = 0; i < Team::numTeams; i++)
-		SensorManager->getTeamSensor(i)->scanBattlefield();
+    glm::vec3 location(point[0], point[1], 0.0f);
+    location.z = land->getTerrainElevation(location);
+    // Stock probe range and lifetime intentionally replace MC1's permanent
+    // radius reveal. playerStrike=true is required to select the home commander.
+    IfaceCallStrike(ARTILLERY_SENSOR, &location, nullptr, true, false, 0.0f);
 }
 	
 void execGetSalvage (void) {
