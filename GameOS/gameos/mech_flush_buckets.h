@@ -91,6 +91,14 @@ inline void groupMechBuckets(std::vector<MechBucketEntry>& entries, std::vector<
     entries.swap(out);
 }
 
+// Start a flush over the retained `v`: drop last flush's elements, keep the capacity, and reserve only when it is short
+// of `want` (the caller then appends). A fresh vector per flush would allocate every populated flush.
+template <class V>
+inline void beginMechRetained(V& v, size_t want) {
+    v.clear();
+    if (v.capacity() < want) v.reserve(want);
+}
+
 // Append one submit's per-packet texture handles to the retained `pool` (grown by `packetCount` zeros) and return the
 // offset of its first handle. slotOf(p) is packet p's texture slot, resolve(slot) the live handle for a slot >= 1.
 // Slot 0 takes the per-actor `slot0Handle`; a slot >= numTextures stays 0. Adjacent packets sharing a slot reuse one
