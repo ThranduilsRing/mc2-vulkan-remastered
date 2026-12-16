@@ -31,6 +31,6 @@ def test_report(converted):
 def test_fit_parses_and_counts(converted):
     out, _ = converted
     doc = parse_fit((out / "mc1_0101.fit").read_text(encoding="latin-1"))
-    assert doc.get("Parts", "NumParts") == 20 and doc.get("Team0Objectives", "NumObjectives") == 3
+    assert doc.get("Parts", "NumParts") == 20 and doc.get("Team0Objectives", "NumObjectives") == 4  # 3 MC1 + the reference marker (lane 163)
     assert doc.get("Script", "ScenarioScript") == "mc1_0101"
     assert doc.get("Terrain", "TerrainMinX") == -7680

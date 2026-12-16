@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, parts, water
+from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, parts, settings, water
 from .dat import read_dat
 from .elv import read_elv
 from .errors import ConvertError
@@ -85,7 +85,8 @@ def _collect_includes(fst: Mc1Fst, src: str, seen: dict[str, str]) -> None:
         _collect_includes(fst, seen[low], seen)
 
 
-def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem: str, start) -> bytes:
+def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem: str, start,
+                 mission_settings: list[tuple[str, object]] | None = None) -> bytes:
     from tools.mapgen.mission_writer import blocks, set_field
     original = blocks(template_fit)
     sel = {k: original[k] for k in KEEP_BLOCKS}
@@ -98,8 +99,8 @@ def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem
     sel["water"] = set_field(sel["water"], "Elevation", wblock["Elevation"] if wblock else -10000)
     if wblock:
         sel["water"] = set_field(sel["water"], "ShallowDepth", wblock["ShallowDepth"])
-    for k, v in (("MissionName", f'"{stem}"'), ("MissionNameUseResourceString", "FALSE"),
-                 ("BlurbUseResourceString", "FALSE"), ("Blurb2UseResourceString", "FALSE")):
+    for k, v in mission_settings or (("MissionName", f'"{stem}"'), ("MissionNameUseResourceString", "FALSE"),
+                                     ("BlurbUseResourceString", "FALSE"), ("Blurb2UseResourceString", "FALSE")):
         sel["missionsettings"] = set_field(sel["missionsettings"], k, v)
     text = "FITini\r\n" + "\n".join(sel.values()).replace("\n", "\r\n")
     body = write_fit(m_blocks)[len("FITini\r\n\r\n"):-len("FITend\r\n")]
@@ -119,7 +120,8 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     stem = stem or naming.mission_stem(scenario)
     mission = read_mission(parse_fit(_read_text(mfst, f"data/missions/{scenario.lower()}.fit")))
     stand_ins = content.gate(mission, stand_ins, install_root)
-    mission = deploy.deploy_player(mission, deploy.load_overrides(scenario))
+    overrides = deploy.load_overrides(scenario)
+    mission = deploy.deploy_player(mission, overrides)
     terrain = mission.map_file.lower()
     dat = read_dat(tfst.read(f"data/terrain/{terrain}.dat"))
     elv = read_elv(tfst.read(f"data/terrain/{terrain}.elv"))
@@ -189,16 +191,23 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
             raise ConvertError(f"pak roundtrip failed at packet {i}")
 
     # FIT
+    obj_blocks = objectives.objective_blocks(mission.objectives,
+                                             objectives.static_markers(list(inc.values()), anchors))
+    extra = settings.extra_marker_objectives(overrides, len(mission.objectives))
+    if extra:
+        obj_blocks[1] = ("Team0Objectives", [("ul", "NumObjectives", len(mission.objectives) + len(extra) // 2)])
     fit_blocks = (parts.warrior_part_blocks(mission, stand_ins)
                   + [("Teams", [])] + parts.group_blocks(mission)
-                  + objectives.objective_blocks(mission.objectives,
-                                                objectives.static_markers(list(inc.values()), anchors))
+                  + obj_blocks + extra
                   + [(f"Team{t}Objectives", [("ul", "NumObjectives", 0)]) for t in range(1, 8)]
                   + [(f"Player{t}", [("l", "DefaultTeam", 1 if t == 1 else 0)]) for t in range(8)]
                   + [("Script", [("st", "ScenarioScript", stem)])])
+    brief_key = f"data/missions/{mission.briefing_file.lower()}"
+    brief = mfst.read(brief_key) if mission.briefing_file and mfst.has(brief_key) else None
     player = next(p for p in mission.parts if p.player_part)
     fit = _mission_fit((template_root / "missions" / "mc2_01.fit").read_bytes(), mission, fit_blocks,
-                       side, wblock, stem, deploy.start_position(mission))
+                       side, wblock, stem, deploy.start_position(mission),
+                       settings.settings_fields(mission, overrides, stem, brief))
     (out_missions / f"{stem}.fit").write_bytes(fit)
 
     # static checks
