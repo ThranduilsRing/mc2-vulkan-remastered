@@ -79,7 +79,8 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
         return float4(keep);
     }
     float rawDepth = depthTex.Sample(TexCoord).r;
-    if (rawDepth <= 0.0 || fog.layer.x <= 0.0) { return float4(0.0); }
+    // The pass alpha-blends over the scene color: zero alpha is the identity, so such a pixel is left unwritten.
+    if (rawDepth <= 0.0 || fog.layer.x <= 0.0) discard;
     float2 ndc = TexCoord * 2.0 - 1.0;
     float4 nearPoint = mul(transpose(fog.invViewProj), float4(ndc, 1.0, 1.0));
     float3 eye = nearPoint.xyz / nearPoint.w;
@@ -87,7 +88,7 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
     float3 surface = hit.xyz / hit.w;
     // A straight ray whose both ends are above the highest fog top never enters the layer: ridges, tree tops, tall units.
     float maxTop = fog.eye.w + fog.layer.x + fog.shape.x;
-    if (min(eye.z, surface.z) > maxTop) { return float4(0.0); }
+    if (min(eye.z, surface.z) > maxTop) discard;
     float3 ray = surface - eye;
     float span = length(ray);
     ray /= span;
@@ -109,7 +110,7 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
     float3 lit = wsum > 0.0 ? litSum / wsum : eye + ray * start;
     // Mist is thin: the scene always shows through (cap 0.8), reached smoothly.
     float alpha = 0.8 * (1.0 - exp(-tau));
-    if (alpha < 1e-3) { return float4(0.0); }
+    if (alpha < 1e-3) discard;
 
     // Sun on the top: forward differences of the relief 64 wu apart give the normal; slopes away from the sun sit in shade.
     const float stepWu = 64.0;
