@@ -712,3 +712,85 @@ TEST_CASE("MissionEnvironment/slow long mission float clock exceeds one tick") {
     const double t=double((*curve)->start)+double((*curve)->rate)*39600;
     CHECK(std::abs(double(float(t))-t)>double((*curve)->rate)/30);
 }
+
+namespace {
+std::vector<std::string> providers(const char* key) {
+    std::vector<std::string> out;
+    for (const auto& entry : mc2::vfs::candidates(key)) out.push_back(mc2::vfs::providerName(entry.provider));
+    return out;
+}
+}
+
+// MODDING-12.5 S2b: the compat-chassis admission probe is the stock-props guard's stock probe. A stock chassis CSV that lives
+// ONLY in paks/stock.mc2pak (no loose file, no FST entry) is stock under its own stem and under its alias spelling (stock
+// jevelin / kit javelin), so a compat dependency mounting for a stock campaign does not replace it. A compat-only chassis
+// (no stock anywhere) still mounts its CSV.
+TEST_CASE("MODDING-12.5/compat chassis admission: stock chassis CSV only in a .mc2pak is never replaced by a compat kit (same stem or alias stem) over cold init and cached hit and active remount") {
+    MountedProfiles files;
+    std::filesystem::create_directories("paks");
+    {
+        const auto bytes = storedPak({{"data/objects/atlas.csv", "stock-atlas"}, {"data/objects/jevelin.csv", "stock-jevelin"}},
+                                     "stock_objects.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/mc2x-compat/mod.json", R"({"id":"mc2x-compat","type":"dependency"})");
+    for (const char* stem : {"atlas", "javelin", "anubis"}) {   // every kit mech is modelled: its leftarm.tgl is what admits a chassis CSV
+        files.put(std::string("mods/mc2x-compat/data/tgl/") + stem + "leftarm.tgl", "arm");
+        files.put(std::string("mods/mc2x-compat/data/objects/") + stem + ".csv", (std::string("kit-") + stem).c_str());
+    }
+    files.put("mods/mc2x-compat/data/objects/pilots.csv", "kit-pilots");
+    // Precondition: stock exists through no loose file and no FST.
+    long handle = -1;
+    for (const char* key : {"data/objects/atlas.csv", "data/objects/jevelin.csv"}) {
+        CHECK_FALSE(std::filesystem::exists(key));
+        CHECK(FastFileFind(key, handle) == nullptr);
+    }
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("mc2x-compat");
+    const auto stockChassis = [&] {
+        for (const char* stem : {"atlas", "javelin", "anubis"}) {   // fixture: the kit mounted as a stock-compat dependency that models each mech
+            const char* owner = LookupModOwner((std::string("data/tgl/") + stem + "leftarm.tgl").c_str());
+            REQUIRE(owner);
+            CHECK(std::string(owner) == "mc2x-compat");
+        }
+        CHECK(LookupModOwner("data/objects/pilots.csv") == nullptr);   // fixture: the compat branch, not a whole-tree mount (no model)
+        CHECK(providers("data/objects/jevelin.csv") == std::vector<std::string>{"pak"});   // fixture: the stock pak is mounted
+        CHECK(readThroughFile("data/objects/jevelin.csv") == "stock-jevelin");
+        CHECK(providers("data/objects/atlas.csv") == std::vector<std::string>{"pak"});     // the kit's same-stem CSV is not mounted
+        CHECK(LookupModOwner("data/objects/atlas.csv") == nullptr);
+        CHECK(readThroughFile("data/objects/atlas.csv") == "stock-atlas");
+        CHECK(providers("data/objects/javelin.csv").empty());          // nor its alias-spelling CSV
+        CHECK(LookupModOwner("data/objects/javelin.csv") == nullptr);
+        CHECK(providers("data/objects/anubis.csv") == std::vector<std::string>{"mod"});   // compat-only chassis still mounts
+        const char* anubis = LookupModOwner("data/objects/anubis.csv");
+        REQUIRE(anubis);
+        CHECK(std::string(anubis) == "mc2x-compat");
+        CHECK(readThroughFile("data/objects/anubis.csv") == "kit-anubis");
+    };
+    {
+        mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+        InitModSearchPaths("mods");   // cold init, fresh index, writes the caches
+    }
+    SUBCASE("cold init") { stockChassis(); }
+    SUBCASE("cached index hit") {
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit modid='mc2x-compat'") != std::string::npos);
+        CHECK(out.find("[mod-cache] compat-assets hit") != std::string::npos);
+        stockChassis();
+    }
+    SUBCASE("active mod remounted as dependency") {
+        {
+            mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> asActive("mc2x-compat");
+            mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+            InitModSearchPaths("mods");
+            const char* atlas = LookupModOwner("data/objects/atlas.csv");
+            REQUIRE(atlas);
+            CHECK(std::string(atlas) == "mc2x-compat");              // active mod keeps its chassis CSVs
+            CHECK(readThroughFile("data/objects/atlas.csv") == "kit-atlas");
+        }
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit modid='mc2x-compat'") != std::string::npos);
+        stockChassis();
+    }
+}
