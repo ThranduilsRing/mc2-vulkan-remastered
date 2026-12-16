@@ -298,6 +298,7 @@ add_executable(mc2_tests
     test_subgraph_contiguity.cpp  # SUBGRAPH-CONTIGUITY-GUARD-1: postprocess sub-pass contiguity rule (offline)
     test_file_inifile.cpp   # MINIMAL-VIABLE-HARNESS-1: real file/inifile/packet stack, game-free
     test_save_staged.cpp    # staged save: failed create/write/close/replace keeps the previous file; File write latch (offline)
+    test_durable_replace.cpp  # save replace: flush scratch before the move, bounded retry on sharing violation (offline)
     test_menu_save_staged.cpp  # campaign menu save seam: a close-time failure must not replace the previous save (offline)
     ${MC2_WORKTREE_ROOT}/mclib/ablfile.cpp
     test_file_family_contract.cpp   # step 4 B3.0: the File family's name/child/buffer contract before B3.1

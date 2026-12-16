@@ -16,6 +16,7 @@
 #include <memory>
 #include <malloc.h>
 #include <thread>
+#include "../../code/durable_replace.h"
 #include "../Clock.hpp"
 #include "../Crash.hpp"
 #include "../FileSystem.hpp"
@@ -469,7 +470,25 @@ bool mc2::platform::ProcessAlive(int pid)
 
 bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination)
 {
-    return MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    // Flush the finished scratch to disk, then move it over the old file (retrying transient sharing errors).
+    const bool replaced = mc2::durableReplace(source.string(), destination.string(),
+        [&](const std::string&) {
+            const HANDLE file = CreateFileW(source.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE) return false;
+            const bool flushed = FlushFileBuffers(file) != 0;
+            CloseHandle(file);
+            return flushed;
+        },
+        [&](const std::string&, const std::string&, unsigned& error) {
+            if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+            error = GetLastError();
+            return false;
+        },
+        [] { Sleep(mc2::kReplaceRetryMs); });
+    if (!replaced)
+        std::fprintf(stderr, "save: durable replace of %s failed (win32 error %lu)
+", destination.string().c_str(), GetLastError());
+    return replaced;
 }
 
 std::FILE* mc2::platform::OpenTraceFile(const std::filesystem::path& path) { return _wfopen(path.c_str(), L"ab"); }
