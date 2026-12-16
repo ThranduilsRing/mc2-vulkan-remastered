@@ -234,7 +234,7 @@ def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
         with zipfile.ZipFile(tmp_path / name, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('shared.bin', bytes(60_000_000))
     guide = tmp_path / 'INSTALL.txt'
-    template = Path(__file__).resolve().parents[2] / 'INSTALL.txt'
+    template = Path(__file__).resolve().parents[2] / 'release' / 'INSTALL.txt'
     release.write_install_guide(tmp_path, template, guide)
     text = guide.read_text(encoding='utf-8')
     assert 'all 2 base zips (required), any campaign zips you want (optional)' in text

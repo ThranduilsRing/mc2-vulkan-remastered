@@ -26,10 +26,10 @@ Before answering any question, read these in order:
    - `memory/substrate_coalesce_sync_point_lesson.md` - readbacks after `glCopyBufferSubData` cause implicit GPU sync stalls. Same pipeline.
    - `memory/quadlist_is_camera_windowed.md` - `Terrain::quadList` is rebuilt per-frame by `makeLists`; static SSBOs index by map-stable `vertexNum`, NOT `quadList` slot. Foundational.
    - `memory/render_state_change_cost_hierarchy.md` - bindings dominate cost; sort dispatch order for state-set coalescing.
-3. Relevant `.planning/codebase/` docs in A:/Games/mc2-main (written 2026-05-14; grep before quoting line numbers):
+3. Relevant `docs/planning/codebase/` docs in A:/Games/mc2-main (written 2026-05-14; grep before quoting line numbers):
    - `ARCHITECTURE.md` - render-pipeline section frames this subsystem's place
    - `STRUCTURE.md` - file layout
-4. The pending **render contract document** once referenced in the repo CLAUDE.md (section since removed) - if it exists at `docs/render-contract.md` or `.planning/codebase/RENDER-CONTRACT.md (removed)`, read it. If not, note that it has not been written and proceed with grep verification.
+4. The pending **render contract document** once referenced in the repo CLAUDE.md (section since removed) - if it exists at `docs/render-contract.md` or `docs/planning/codebase/RENDER-CONTRACT.md (removed)`, read it. If not, note that it has not been written and proceed with grep verification.
 </load_first>
 
 <core_knowledge>

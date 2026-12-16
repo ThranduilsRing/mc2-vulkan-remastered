@@ -648,8 +648,8 @@ def test_batch_preserves_relative_source_and_failure(tmp_path):
     (game / "tools/import_campaign.py").write_text(
         "import os, sys\nassert sys.argv[1] == 'relative.zip'\nassert os.path.isfile(sys.argv[1])\nsys.exit(7)\n")
     launcher = game / "import-campaign.bat"
-    launcher.write_bytes((ROOT / "import-campaign.bat").read_bytes())
-    (game / "import-campaign.py").write_bytes((ROOT / "import-campaign.py").read_bytes())
+    launcher.write_bytes((ROOT / "scripts" / "launch" / "import-campaign.bat").read_bytes())
+    (game / "import-campaign.py").write_bytes((ROOT / "scripts" / "launch" / "import-campaign.py").read_bytes())
     run = subprocess.run(["cmd", "/d", "/c", "call", str(launcher), "relative.zip"], cwd=tmp_path,
                          input="\n", capture_output=True, text=True,
                          **imp.console_child.child_kwargs(redirected=True))
@@ -756,7 +756,7 @@ def test_release_install_campaign_stands_in_for_a_missing_catalog_mod(tmp_path):
 
 
 def test_batch_preserves_callers_relative_source_directory():
-    batch = (ROOT / "import-campaign.bat").read_text().lower()
+    batch = (ROOT / "scripts" / "launch" / "import-campaign.bat").read_text().lower()
     assert "cd /d" not in batch and "pushd" not in batch
 
 

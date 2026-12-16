@@ -36,7 +36,7 @@ answers "where am I and where do I look".
 
 CMake targets: `mc2` (the game), libs `mclib`, `gui`, `rendercore`, `renderworld`, `gameadapters`,
 `gui_runtime`, `editorbridge`, `mc2res_*`; tools `viewer`, `EditRel`, `ui_editor`, `text_tool`, `makefst`, `pak`,
-`aseconv`, `makersp`. Build RelWithDebInfo only (`build64-ninja/mc2.exe`, see [BUILD-WIN.md](../BUILD-WIN.md)).
+`aseconv`, `makersp`. Build RelWithDebInfo only (`build64-ninja/mc2.exe`, see [BUILD-WIN.md](BUILD-WIN.md)).
 
 ## 2. Frame lifecycle (GL spine, with VK islands alongside)
 
@@ -87,7 +87,7 @@ Islands share color/depth/GBuffer via `vulkan_shared_scene_color.cpp`, `vulkan_s
 | AI / brains / ABL | `code/brain_tactic_select.cpp`, `code/ablmc2.cpp`, `mclib/ablexec.cpp` |
 | Gates / env vars | `RenderCore/RendererFeatureRegistry.h`, `docs/tier1_env_vars.md`, `docs/flags.auto.yaml`, `repo_query.py env --domain X` |
 | GL/VK contracts | `RenderCore/vulkan_contract.h`, `RenderCore/RenderPassContract.h`, `scripts/check-contracts.sh` |
-| Build / deploy | `BUILD-WIN.md`, `docs/linux-build.md`, `scripts/configure_ninja.py`, `scripts/ninja_build.py`, `scripts/deploy_payload.py` |
+| Build / deploy | `docs/BUILD-WIN.md`, `docs/linux-build.md`, `scripts/configure_ninja.py`, `scripts/ninja_build.py`, `scripts/deploy_payload.py` |
 | Smoke tests | `scripts/run_smoke.py` (tier1 = mc2_01/03/10/17/24), `GameOS/gameos/gos_smoke.cpp` |
 | Offline checks | `scripts/check-contracts.sh`, `tools/build_contract_harnesses.py --run --unit`, `scripts/tests/` |
 | Visual captures / A-B | `tools/visual_verify/ab.py`, `tools/visual_verify/capture.py`, `GameOS/gameos/gos_visual_capture.cpp`, `docs/visual-verify.md` |

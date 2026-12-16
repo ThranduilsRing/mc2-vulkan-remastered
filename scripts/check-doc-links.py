@@ -34,7 +34,7 @@ TICK_RE = re.compile(r"`([A-Za-z0-9_][A-Za-z0-9_./\\-]*)`")
 PATH_PREFIXES = (
     "docs/", "scripts/", "tools/", "shaders/", "code/", "mclib/",
     "GameOS/", "RenderCore/", "RenderWorld/", "GameAdapters/", "editor/",
-    ".planning/", "tests/",
+    "docs/planning/", "tests/",
 )
 PATH_EXTS = (
     ".md", ".sh", ".py", ".cpp", ".h", ".hpp", ".c", ".frag", ".vert",
@@ -95,10 +95,10 @@ def is_archived(relpath):
 
 
 def collect_md_files():
-    """Check tracked root/docs Markdown, excluding local agent history and scratch."""
+    """Check tracked root/docs/release Markdown, excluding local agent history and scratch."""
     result = console_child.run_console(subprocess.run, ["git", "-C", REPO_ROOT, "ls-files", "-z"], text=True, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return sorted(p for p in result.stdout.split("\0") if p.endswith(".md")
-                  and ("/" not in p or p.startswith("docs/"))
+                  and ("/" not in p or p.startswith(("docs/", "release/")))
                   and os.path.isfile(os.path.join(REPO_ROOT, p)))
 
 

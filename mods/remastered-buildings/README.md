@@ -82,7 +82,7 @@ bake tree (about 2.7 GB of IR JSON and every intermediate bake) is kept by the m
 * Concrete detail uses CC0 material scans from Poly Haven and ambientCG.
 * The stock buildings these replace are Microsoft's MechCommander 2 under its shared-source terms; BattleTech is a trademark
   of its owners. This add-on needs the game's own data to run and is not a standalone asset pack.
-* Licence of the code and meshes in this folder: same as the repository (see `LICENSES.md` there). Confirm before
+* Licence of the code and meshes in this folder: same as the repository (see `release/notices/LICENSES.md` there). Confirm before
   redistributing the built `data/` separately from the game.
 
 ## Known look issues (seen 2026-12-08, mc2_01 airport, low-oblique)

@@ -6,7 +6,7 @@
 # Reports: $OUT/tsan/tsan-<mission>.<pid>; the game log: $OUT/tsan/game-<mission>.log; "[PRESENT_THREAD] STALL" in it means the present
 # worker rolled back to the inline present (tsan.supp-independent: present_thread.cpp scales kStall under MC2_TSAN so it should not).
 # A TSan+lavapipe game runs ~0.3 frames/s and can hang or SEGV inside the software ICD (known, tsan-overlap-1): hence several short attempts.
-# Env: TSAN_RUNS (3), TSAN_D (game seconds, 60), TSAN_T (hard timeout s per attempt, 240), TSAN_J (build jobs, 6), TSAN_SUPP (suppression file, default tsan.supp).
+# Env: TSAN_RUNS (3), TSAN_D (game seconds, 60), TSAN_T (hard timeout s per attempt, 240), TSAN_J (build jobs, 6), TSAN_SUPP (suppression file, default tools/box/tsan.supp).
 #   TSAN_DEVICE (llvmpipe | nvidia: the real driver; run it as a gpu: row so a GPU is locked), TSAN_LPT (LP_NUM_THREADS, default 1),
 #   TSAN_XENV (extra "A=1 B=2" env for the game, e.g. LP_DEBUG / MC2_* knobs), TSAN_KICK (MC2_SIM_EARLY_KICK, default 1),
 #   TSAN_TAG (own report dir tsan-<tag>), TSAN_PLAIN=1 (run the ordinary $I/mc2: the same game under lavapipe WITHOUT TSan, to tell a driver/engine fault from a TSan one),
@@ -24,7 +24,7 @@ nice -n 19 ninja -C "$T" -j"${TSAN_J:-6}" mc2 > "$R/build.log" 2>&1 || { tail -3
 rm -f "$I/mc2-tsan"; cp -f "$T/mc2" "$I/mc2-tsan"
 cd "$I" || exit 6
 [ "${TSAN_ONLY_BUILD:-0}" = 1 ] && { echo "build ok"; exit 0; }
-SUPP=${TSAN_SUPP:-$S/tsan.supp}
+SUPP=${TSAN_SUPP:-$S/tools/box/tsan.supp}
 BIN=$I/mc2-tsan; [ -n "$TSAN_PLAIN" ] && BIN=$I/mc2
 run_one() {
   local m=$1 k=$2

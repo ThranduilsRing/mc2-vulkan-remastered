@@ -67,14 +67,14 @@ Intermediate milestones to flesh out as we ship them (no time projections per CL
 
 ## Out of scope (explicit non-goals)
 
-- **Networking / multiplayer transport.** The MP UI screens in `code/mp*.cpp` are stubs; no transport code exists. Re-implementing networking is not currently planned. Audit finding 2026-05-14; documented in `.planning/codebase/INTEGRATIONS.md`.
+- **Networking / multiplayer transport.** The MP UI screens in `code/mp*.cpp` are stubs; no transport code exists. Re-implementing networking is not currently planned. Audit finding 2026-05-14; documented in `docs/planning/codebase/INTEGRATIONS.md`.
 - **Re-implementing legacy content as new content.** Stock MC2 content is preserved as-is. Modernization is engine-side; new content is content-side work, not engine work.
 - **Wall-clock time projections.** Per CLAUDE.md, all scope is described in code dimensions (subsystems touched, files modified, parity gates, soak windows) - not hours/days/weeks.
 
 ## Where this fits
 
 - **Fleet routing:** `.claude/agents/DOMAINS.md` - canonical reference for the 12 MC2 advisor subagents + classification + gaps
-- **Code map:** `.planning/codebase/` (ARCHITECTURE, STRUCTURE, STACK, INTEGRATIONS) - 2026-05-14 snapshot
+- **Code map:** `docs/planning/codebase/` (ARCHITECTURE, STRUCTURE, STACK, INTEGRATIONS) - 2026-05-14 snapshot
 - **Performance state:** `docs/render-perf-snapshot.md` - bucket map, in-flight slice state, dependency graph (refresh when slices ship)
 - **Render contract:** `docs/render-contract.md` (design) + `mclib/render_contract.*` (implementation) + `shaders/include/render_contract.hglsl` (GLSL side) + `scripts/check-render-contract-gbuffer1.sh` (invariant check) + `.claude/agents/mc2-render-contract-synthesizer.md` (refresh agent)
 - **Rules and conventions:** `CLAUDE.md`
@@ -85,7 +85,7 @@ Intermediate milestones to flesh out as we ship them (no time projections per CL
 
 Refresh this doc when:
 - A north star's measurement target shifts (then also update `docs/render-perf-snapshot.md` if applicable)
-- An architectural endpoint milestone is achieved (then document in the relevant memory file or the matching `.planning/milestones/` doc if that exists)
+- An architectural endpoint milestone is achieved (then document in the relevant memory file or the matching `docs/planning/milestones/` doc if that exists)
 - An out-of-scope item becomes in-scope (then create the advisor / memory entries that the new scope needs)
 - A new top-level direction emerges (rare - this should be the most stable doc in the project)
 

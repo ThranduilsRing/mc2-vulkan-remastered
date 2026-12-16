@@ -11,7 +11,7 @@ resolves first via `MC2_ACTIVE_MOD` — no `.pak` repack. No engine/game code li
 ## Build
 
 ```sh
-cmake -B build64 -DENABLE_MC2WEAPON_GUI=ON      # an existing configured tree, or a new one; see BUILD-WIN.md
+cmake -B build64 -DENABLE_MC2WEAPON_GUI=ON      # an existing configured tree, or a new one; see docs/BUILD-WIN.md
 cmake --build build64 --config RelWithDebInfo --target mc2weapon_gui
 # -> build64/out/tools/mc2weapon_gui/RelWithDebInfo/mc2weapon_gui.exe
 ```

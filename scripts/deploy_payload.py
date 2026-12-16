@@ -149,14 +149,14 @@ def deploy_phase(name, timeout=600):
 def deploy_inputs(src_root):
     """Hash authored inputs, never the multi-GB kit store or cooked outputs."""
     roots = ["data", "mods", "examples", "assets", "scripts", "tools", "cmake", "CMakeLists.txt",
-             "run-mc2.bat", "run-editor.bat", "run-with-log.bat", "3rdparty/smaa", "3rdparty/cmaa2"]
+             "3rdparty/smaa", "3rdparty/cmaa2"]
     result = console_child.run_console(subprocess.run, ["git", "-C", str(src_root), "ls-files", "-z", "--cached",
                              "--others", "--exclude-standard", "--", *roots],
                             capture_output=True, check=True, timeout=30)
     names = set(os.fsdecode(p) for p in result.stdout.split(b"\0") if p)
     # Loose deploy members may be ignored by Git, but are still live inputs.
-    names.update(rel for rel in IMPORTED_STRUCTURE_PAYLOAD + GAME_DATA_PAYLOAD + TERRAIN_LAYER_PAYLOAD
-                 if (Path(src_root) / rel).is_file())
+    names.update(payload_src_rel(rel) for rel in IMPORTED_STRUCTURE_PAYLOAD + GAME_DATA_PAYLOAD + TERRAIN_LAYER_PAYLOAD
+                 if (Path(src_root) / payload_src_rel(rel)).is_file())
     names.update(p.relative_to(src_root).as_posix()
                  for p in (Path(src_root) / EXAMPLE_MODS_SRC).rglob("*") if p.is_file())
     # The importer consumes engine sources too; changes to its source closure
@@ -255,8 +255,10 @@ SHADER_EXTS = (".vert", ".frag", ".tesc", ".tese", ".comp")
 EDITOR_EXE = "mission editor.exe"
 
 # Launch scripts that belong in a user download, by target. Sourced from
-# src_root (tracked at repo root). run-with-log.bat is the generic stderr-
-# capturing launcher and ships with both.
+# src_root/scripts/launch (LAUNCH_SRC_DIR) and installed at the install root
+# under the bare name. run-with-log.bat is the generic stderr-capturing
+# launcher and ships with both.
+LAUNCH_SRC_DIR = "scripts/launch"
 SUPPORT_SCRIPTS = {
     "game":   ["run-mc2.bat", "run-with-log.bat"],
     "editor": ["run-editor.bat", "run-with-log.bat"],
@@ -491,6 +493,17 @@ def prune_retired_seed_payload(target_dir, preserve=()):
 # ship even though neither is a build output. Missing file = silent no-op at
 # runtime (both readers tolerate absence), but shipping without them silently
 # drops per-mission/material tuning that was authored assuming the file loads.
+# Install-relative payload names whose repo source is not the same relative path (the install name stays flat).
+PAYLOAD_SRC = {
+    "CREDITS.txt": "release/notices/CREDITS.txt",
+    "THIRD_PARTY_NOTICES.txt": "release/notices/THIRD_PARTY_NOTICES.txt",
+}
+
+
+def payload_src_rel(rel):
+    return PAYLOAD_SRC.get(rel, rel)
+
+
 GAME_DATA_PAYLOAD = [
     "data/textures/moon_detail_normal.ktx2",         # Existing moon inventory normal, selected by mc2_13.biome.fit.
     "CREDITS.txt",
@@ -2173,10 +2186,11 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
 
     # Portable community importer and docs; the batch launcher is Windows-only.
     if not native:
-        items.append((os.path.join(src_root, "import-campaign.bat"), "import-campaign.bat", "support"))
+        items.append((os.path.join(src_root, LAUNCH_SRC_DIR, "import-campaign.bat"), "import-campaign.bat", "support"))
     for rel in ("import-campaign.py", "tools/import_campaign.py", "THIRD_PARTY_NOTICES.txt", "docs/modding/IMPORT-CAMPAIGNS.md",
                 "docs/modding/campaign-import-status.md", "docs/modding/campaign-import-window.jpg"):
-        items.append((os.path.join(src_root, rel), rel, "support"))
+        src_rel = LAUNCH_SRC_DIR + "/" + rel if rel == "import-campaign.py" else payload_src_rel(rel)
+        items.append((os.path.join(src_root, src_rel), rel, "support"))
     # Mech-import kit: a modder adds a chassis from a glTF with these (docs/howto/add-a-mech.md).
     items.append((os.path.join(src_root, "tools", "validate_mod_package.py"), "tools/validate_mod_package.py", "support"))
     for tree in ("tools/mc2_import", "tools/mc2x_import", "tools/mco_import", "tools/mech_import"):
@@ -2197,7 +2211,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         items.append((p, rel, "support"))
 
     for rel in GAME_DATA_PAYLOAD:
-        p = os.path.join(src_root, rel)
+        p = os.path.join(src_root, payload_src_rel(rel))
         if require_build and not os.path.isfile(p):
             fail(f"game data payload missing in source: {p}")
         items.append((p, rel, "support"))
@@ -2304,13 +2318,13 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     # manifest-only tolerates a missing TARGET copy downstream as usual.
     is_editor = exe_name.lower() == EDITOR_EXE
     for script in (() if native else SUPPORT_SCRIPTS["editor" if is_editor else "game"]):
-        sp = os.path.join(src_root, script)
+        sp = os.path.join(src_root, LAUNCH_SRC_DIR, script)
         items.append((sp, script, "support"))
     for script in SUPPORT_SCRIPTS["editor" if is_editor else "game"]:
         name = str(Path(script).with_suffix(".py"))
-        items.append((os.path.join(src_root, name), name, "support"))
+        items.append((os.path.join(src_root, LAUNCH_SRC_DIR, name), name, "support"))
     if is_editor:
-        items.append((os.path.join(src_root, "run-mc2.py"), "run-mc2.py", "support"))
+        items.append((os.path.join(src_root, LAUNCH_SRC_DIR, "run-mc2.py"), "run-mc2.py", "support"))
         for tree in EDITOR_SUPPORT_TREES:
             tree_abs = os.path.join(src_root, tree)
             if require_build and not os.path.isdir(tree_abs):

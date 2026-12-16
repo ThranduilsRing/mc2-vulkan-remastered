@@ -74,7 +74,7 @@ def test_linux_install_notes_name_real_zips_pass_the_docs_check_and_mark_campaig
     assert "@DATA_STEP@" not in text and "Optional" in text and "sha256sum -c" in text
     assert docs.check_doc("INSTALL-LINUX.txt", text, docs.uploads(out), must_list=False) == []
     # the repo template itself carries a token: it must never be the document the cut checks
-    template = (ROOT / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
+    template = (ROOT / "release" / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
     assert docs.check_doc("t", template, docs.uploads(out), must_list=False) == ["t: unrendered template token"]
 
 

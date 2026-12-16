@@ -10,7 +10,7 @@ The asset viewer is a separate program that browses the game's props, mechs, veh
 |---|---|
 | The game | Release 0.1.3 or later, installed. |
 | The viewer | `mc2_asset_viewer.exe`. It is **not** in the release zips. Build it from a source checkout (below). |
-| To build it | Windows, Visual Studio 2022 Build Tools (MSVC v143) and the Vulkan SDK, as `BUILD-WIN.md` in the source repository lists. |
+| To build it | Windows, Visual Studio 2022 Build Tools (MSVC v143) and the Vulkan SDK, as `docs/BUILD-WIN.md` in the source repository lists. |
 | Graphics card | One that runs the game. |
 
 ## Concepts
@@ -23,7 +23,7 @@ The asset viewer is a separate program that browses the game's props, mechs, veh
 
 ### 1. Build it
 
-From a source checkout, the Ninja build makes the viewer along with the game (from `BUILD-WIN.md`):
+From a source checkout, the Ninja build makes the viewer along with the game (from `docs/BUILD-WIN.md`):
 
 ```
 py -3 scripts/configure_ninja.py --no-compile-cache --build

@@ -364,5 +364,5 @@ snapshots (the `observations/2026-*` series) are never edited — supersede them
 Cross-references: `docs/render-contract.md` (submission-space contracts) ·
 `docs/archive/render-perf-snapshot.md` (bucket map + slice state) ·
 `observations/2026-05-14-render-pipeline-matrix.md` (cross-cutting concerns + pattern families) ·
-`.planning/codebase/ARCHITECTURE.md` (higher-level frame flow) ·
+`docs/planning/codebase/ARCHITECTURE.md` (higher-level frame flow) ·
 `memory/INDEX-RENDERING.md` / `INDEX-TERRAIN.md` / `INDEX-MECH.md`.

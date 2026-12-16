@@ -158,9 +158,9 @@ endif()
 # ---------------------------------------------------------------------------
 option(MC2_ASAN "Build with Windows AddressSanitizer (parallel dev build)" OFF)
 # MC2_TSAN: Linux clang ThreadSanitizer build (ENGINE-ARCH-01.2: the exact sim-worker / render-thread read set).
-# Run with: TSAN_OPTIONS="suppressions=<src>/tsan.supp:history_size=4" MC2_SIM_OVERLAP=1 MC2_SIM_EARLY_KICK=1 ./mc2 ...
+# Run with: TSAN_OPTIONS="suppressions=<src>/tools/box/tsan.supp:history_size=4" MC2_SIM_OVERLAP=1 MC2_SIM_EARLY_KICK=1 ./mc2 ...
 # Engine allocations go to the CRT malloc (GameOS/gameos/mc2_alloc_backend.h) so TSan sees every malloc/free edge.
-option(MC2_TSAN "Build with clang -fsanitize=thread (Linux only; third-party suppressions in tsan.supp)" OFF)
+option(MC2_TSAN "Build with clang -fsanitize=thread (Linux only; third-party suppressions in tools/box/tsan.supp)" OFF)
 if(MC2_TSAN)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "MC2_TSAN needs clang on Linux (MSVC has no ThreadSanitizer)")
@@ -877,7 +877,7 @@ endforeach()
 install(FILES ${FFmpegLGPL_RUNTIME_DLLS} DESTINATION ".")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(PROGRAMS scripts/run-mc2-linux.sh DESTINATION "." RENAME run-mc2 COMPONENT LinuxBeta)
-    install(FILES EULA.txt license.txt LICENSES.md THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
+    install(FILES release/notices/EULA.txt license.txt release/notices/LICENSES.md release/notices/THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
     install(DIRECTORY licenses DESTINATION "." COMPONENT LinuxBeta)
 endif()
 

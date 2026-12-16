@@ -1,6 +1,6 @@
 # Codebase Structure
 
-**Analysis Date:** 2026-05-14
+**Analysis Date:** 2026-05-14 (snapshot; the repo root was reorganized 2026-12-16: docs, release files and launchers moved under docs/, release/ and scripts/launch/, so the root listing below is historical)
 
 ## Directory Layout
 

@@ -111,7 +111,7 @@ def render_md(title, deduped, others, census, files, frames_note=''):
         L.append(f'| {i} | {p} | {fix} | {run} |')
     L += ['', '## 2. Residual pairs on this run', '']
     if not deduped:
-        L.append('None: no data-race report in the run (setup-noise suppressions in tsan.supp are third-party only).')
+        L.append('None: no data-race report in the run (setup-noise suppressions in tools/box/tsan.supp are third-party only).')
     else:
         L += ['| # | Write | Read | Data | Reports | Missions |', '|---|---|---|---|---|---|']
         for i, r in enumerate(deduped, 1):

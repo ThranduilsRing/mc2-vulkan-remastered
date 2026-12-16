@@ -64,9 +64,9 @@ if [ "$(uname -s)" = Darwin ]; then
     cp "$DEPLOY/mc2" "$DEPLOY/crashpad_handler" "$STAGE/"
     mkdir -p "$STAGE/shaders/vulkan" "$OUTDIR"
     cp "$DEPLOY"/shaders/vulkan/*.spv "$STAGE/shaders/vulkan/"
-    cp "$REPO/RELEASE_README_MACOS.md" "$STAGE/README.md"
-    cp "$REPO/CREDITS.txt" "$REPO/license.txt" "$REPO/EULA.txt" \
-       "$REPO/LICENSES.md" "$REPO/THIRD_PARTY_NOTICES.md" "$STAGE/"
+    cp "$REPO/release/RELEASE_README_MACOS.md" "$STAGE/README.md"
+    cp "$REPO/license.txt" "$REPO/release/notices/CREDITS.txt" "$REPO/release/notices/EULA.txt" \
+       "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$STAGE/"
     cp -r "$REPO/licenses" "$STAGE/"
     ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
     exit 0
@@ -293,7 +293,7 @@ for pack, needed in (('magic-ballistic-weapons', 'data/objects/compbas.csv'), ('
         target = engine / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / name, target)
-shutil.copyfile(repo / 'THIRD_PARTY_NOTICES.txt', engine / 'THIRD_PARTY_NOTICES.txt')
+shutil.copyfile(repo / 'release/notices/THIRD_PARTY_NOTICES.txt', engine / 'THIRD_PARTY_NOTICES.txt')
 PY
 
 # ---------- gamedata (packed into mc2-base-ptN.zip) ----------
@@ -460,7 +460,7 @@ git -C "$REPO" archive HEAD $(grep -v '^#' "$REPO/scripts/release_importer_files
 # zip-only player can follow every page. Tracked files only, from one list, so build output and local junk cannot enter.
 git -C "$REPO" archive --prefix=modkit/ HEAD $(grep -v '^#' "$REPO/scripts/release_modkit_files.txt") | tar -x --exclude='.git*' -C "$STAGE/engine"
 cp "$REPO/scripts/release_modkit_start_here.txt" "$STAGE/engine/modkit/START-HERE.txt"
-cp "$REPO/CREDITS.txt" "$STAGE/engine/"
+cp "$REPO/release/notices/CREDITS.txt" "$STAGE/engine/"
 if [ -d "$DEPLOY/assets" ]; then
     cp -r "$DEPLOY/assets" "$STAGE/engine/"
 fi

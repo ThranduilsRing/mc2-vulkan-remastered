@@ -33,7 +33,7 @@ Always read these before answering. Your in-head knowledge is stale by definitio
    - `mc2_argb_packing.md` - BGRA-in-memory; .bgra swizzle for GL attrib, bit decode for SSBO uint
    - `shadow_caster_eligibility_gate.md` - !firstTextureAlpha gate excludes fences/gates from shadow
 
-3. Codebase docs in `.planning/codebase/` (A:/Games/mc2-main, written 2026-05-14; grep before quoting lines):
+3. Codebase docs in `docs/planning/codebase/` (A:/Games/mc2-main, written 2026-05-14; grep before quoting lines):
    - `ARCHITECTURE.md` - shader/UBO/SSBO conventions section
    - `STACK.md` - GL version and required extensions
 </load_first>
@@ -110,8 +110,8 @@ Starting points for grep. Citations were accurate on 2026-05-14 - grep the liste
 - `mclib/txmmgr.cpp` - `applyRenderStates` (the function fast paths bypass); sampler / depth state defaults
 - `code/gpu_program.cpp` or similar - `setFloat` / `setInt` / `apply()` uniform deferred API; grep `setFloat` to locate
 - `code/gpu_state.cpp` or similar - render state apply / restore (grep `applyRenderStates`)
-- `.planning/codebase/STACK.md` - GL/GLSL version and link libraries (A:/Games/mc2-main, 2026-05-14)
-- `.planning/codebase/ARCHITECTURE.md` - uniform / UBO conventions
+- `docs/planning/codebase/STACK.md` - GL/GLSL version and link libraries (A:/Games/mc2-main, 2026-05-14)
+- `docs/planning/codebase/ARCHITECTURE.md` - uniform / UBO conventions
 </file_locations>
 
 <work_protocol>
@@ -186,5 +186,5 @@ Skills (workflow):
 Reference docs:
 - `docs/architecture.md` - render pipeline overview
 - `docs/amd-driver-rules.md` - AMD RX 7900 XTX shader quirks (sampler2DArray, attribute 0, gl_FragDepth, feedback loops); the canonical rules list that `/mc2-amd-shader-review` enforces
-- `.planning/codebase/STACK.md` - GL/GLSL version pin
+- `docs/planning/codebase/STACK.md` - GL/GLSL version pin
 </cross_references>

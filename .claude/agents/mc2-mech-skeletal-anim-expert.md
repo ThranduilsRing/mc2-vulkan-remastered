@@ -25,8 +25,8 @@ Before answering any question, read these in order:
    - `GameOS/gameos/gos_mech_batcher.cpp` -- skel_compute_fk(), skel_pconj_scale(), submitActor skinning path
    - `GameOS/gameos/gos_mech_batcher.h` -- GpuMechSubmitDesc fields currentGestureId, currentFrame
    - `mclib/mech3d.cpp` -- LoadFrom() AnimName read loop, BindSkeletalAnim() call site, desc construction
-4. Relevant `.planning/codebase/` docs in A:/Games/mc2-main:
-   - `.planning/codebase/ARCHITECTURE.md` -- overall render architecture context
+4. Relevant `docs/planning/codebase/` docs in A:/Games/mc2-main:
+   - `docs/planning/codebase/ARCHITECTURE.md` -- overall render architecture context
 </load_first>
 
 <core_knowledge>

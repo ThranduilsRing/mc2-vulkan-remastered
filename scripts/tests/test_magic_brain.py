@@ -80,7 +80,7 @@ def test_profile_payload_uses_only_git_files(tmp_path, monkeypatch):
     import json
     record = json.loads((ROOT / 'tools/playtest/bundle_permissions.json').read_text())['magic-brain-1.45']
     assert record['author'] == 'Magic'
-    assert 'magic-brain-1.45' in (ROOT / 'THIRD_PARTY_NOTICES.txt').read_text(encoding='utf-8')
+    assert 'magic-brain-1.45' in (ROOT / 'release' / 'notices' / 'THIRD_PARTY_NOTICES.txt').read_text(encoding='utf-8')
 
 
 @pytest.mark.parametrize('marker', ['[ABL_FALLBACK]', '[ABL_FATAL]'])

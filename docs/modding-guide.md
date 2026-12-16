@@ -129,14 +129,14 @@ Everything below needs the source repository and a build toolchain. Players and 
 
 ### Build
 
-The prerequisites are in [BUILD-WIN.md](../BUILD-WIN.md): Visual Studio 2022 Build Tools (MSVC v143), the LunarG Vulkan SDK, Git with Git LFS, Python 3.14 or newer and CMake 3.25 or newer. The versions are in the **Dependencies** table of the repository README. Build `RelWithDebInfo`; a Debug build is too slow to play a mission.
+The prerequisites are in [BUILD-WIN.md](BUILD-WIN.md): Visual Studio 2022 Build Tools (MSVC v143), the LunarG Vulkan SDK, Git with Git LFS, Python 3.14 or newer and CMake 3.25 or newer. The versions are in the **Dependencies** table of the repository README. Build `RelWithDebInfo`; a Debug build is too slow to play a mission.
 
 ```bat
 py -3 scripts/configure_ninja.py --no-compile-cache --build
 py -3 scripts/ninja_build.py
 ```
 
-The result is `build64-ninja/mc2.exe`. [BUILD-WIN.md](../BUILD-WIN.md) covers the Visual Studio generator and [linux-build.md](linux-build.md) covers Linux.
+The result is `build64-ninja/mc2.exe`. [BUILD-WIN.md](BUILD-WIN.md) covers the Visual Studio generator and [linux-build.md](linux-build.md) covers Linux.
 
 ### Deploy
 

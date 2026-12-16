@@ -29,8 +29,8 @@ Last researched: 2026-07-16 (issue-fix batch, branch `claude/github-issue-fixes-
 
 1. **MechCommander 2 retail** (Microsoft/FASA Interactive, 2001). Microsoft
    later released the source and assets under the **Shared Source Limited
-   Permissive License** (full text: [`EULA.txt`](../EULA.txt); summary table:
-   [`LICENSES.md`](../LICENSES.md)), which grants reproduction and
+   Permissive License** (full text: [`EULA.txt`](../release/notices/EULA.txt); summary table:
+   [`LICENSES.md`](../release/notices/LICENSES.md)), which grants reproduction and
    redistribution of derivative works — the legal basis for shipping the data
    at all ("No original MC2 install required" in the release README).
 2. **[`alariq/mc2srcdata`](https://github.com/alariq/mc2srcdata)** — "data
