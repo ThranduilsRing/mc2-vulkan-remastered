@@ -18,5 +18,5 @@ if(WIN32)
 endif()
 
 
-include_directories("." "../test_scripts/res_conv")
+include_directories("." "res_conv")
 add_library(mc2res_${res_suffix} SHARED ${RES_SOURCES})

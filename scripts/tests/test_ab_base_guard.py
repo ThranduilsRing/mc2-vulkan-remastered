@@ -515,7 +515,7 @@ def test_mc2res_drift_without_source_change_is_accepted(monkeypatch, capsys):
     assert "[ab] BUILD-OUTPUT mc2res_64.dll" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("src", ["res/libmain.cpp", "test_scripts/res_conv/strings.res.cpp", "CMakeLists.txt"])
+@pytest.mark.parametrize("src", ["res/libmain.cpp", "res/res_conv/strings.res.cpp", "CMakeLists.txt"])
 def test_mc2res_drift_with_source_change_refuses(monkeypatch, src):
     a, b = _build_output_manifests(**{"mc2res_64.dll": 1})
     assert _identity(monkeypatch, {src}, a, b) == ["mc2res_64.dll"]

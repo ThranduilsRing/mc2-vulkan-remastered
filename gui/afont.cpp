@@ -36,7 +36,7 @@ static bool mc2HudReadabilityV1()
 
 // Returns the replacement font file for a HUD font resource ID, or NULL to
 // keep the stock string. IDs from resource.h; stock string values from the
-// shipped string table (test_scripts/res_conv/strings.res.cpp). Only retail
+// shipped string table (res/res_conv/strings.res.cpp). Only retail
 // atlases that exist in assets/graphics are targeted (agencyfb 11/14/17/20,
 // arialnarrow 6/8/9). Chat (IDS_CHAT_FONT = ArialNarrow9) has no larger
 // same-family atlas — left alone, deferred to the ImGui port slices.
