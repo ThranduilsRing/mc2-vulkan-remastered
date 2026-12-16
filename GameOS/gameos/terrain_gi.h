@@ -79,4 +79,24 @@ struct Sample { float r, g, b, sky; };
 // Coordinates outside the atlas span clamp to the edge texel. Bilinear over texel centres,
 // half->float decoded here. Spans are borrowed for the call only.
 std::optional<Sample> sampleBake(std::span<const uint8_t> bytes, const Source& src, float worldX, float worldY);
+
+// Elevated probe bake (slice 2b, offline only; nothing consumes it yet). Position frame is the
+// sampleBake frame: x east, y north in world units from the map centre. height is in world units
+// ABOVE the COARSE triangle surface the tracer uses at (x, y) (fixed TL-BR diagonals), not the
+// rendered displaced mesh. Valid domain: converted cell coordinates (x + halfMap)/128 and
+// (halfMap - y)/128 inside [0, vertices-1] inclusive (the outer edge belongs to the last cell),
+// i.e. x in [-halfMap, halfMap-128], y in [128-halfMap, halfMap]; height in [kProbeMinHeight, kProbeMaxHeight].
+struct ProbePos { float x, y, height; };
+struct ProbeSample {
+    float upper[3];   // one-bounce RGB transfer, cosine-weighted +Z hemisphere
+    float lower[3];   // same for the -Z hemisphere
+    float skyUp, skyDown; // escaped fraction of primary rays per hemisphere
+};
+constexpr float kProbeMinHeight = 0.5f, kProbeMaxHeight = 4096.f;
+constexpr size_t kMaxProbes = size_t(1) << 20;
+
+// Throws std::invalid_argument on an invalid source, rays 0 or > 128, more than kMaxProbes probes,
+// or any non-finite / out-of-domain probe coordinate or height (no partial output). Deterministic
+// for the same toolchain and process only; compare float components, not struct bytes.
+std::vector<ProbeSample> bakeProbes(const Source&, std::span<const ProbePos>, uint32_t rays);
 } // namespace mc2terrain::gi
