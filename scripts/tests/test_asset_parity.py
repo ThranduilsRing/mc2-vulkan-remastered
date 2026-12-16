@@ -22,6 +22,36 @@ import console_child  # noqa: E402
 _COUNTER = itertools.count()
 
 
+@pytest.mark.parametrize("layout", ["old", "new", "both", "missing", "malformed"])
+def test_intentional_changes_commit_layout(work, monkeypatch, layout):
+    import subprocess
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Parity Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.invalid")
+    def git(*args):
+        return console_child.run_console(subprocess.run, ["git", "-C", str(work), *args],
+                                         check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q")
+    old = {"data/old.fit": "a" * 64}
+    new = {"data/new.fit": "b" * 64}
+    if layout in ("old", "both", "malformed"):
+        (work / "intentional-asset-changes.json").write_text(json.dumps(old))
+    if layout in ("new", "both", "malformed"):
+        (work / "scripts").mkdir()
+        (work / "scripts/intentional-asset-changes.json").write_text(
+            "{" if layout == "malformed" else json.dumps(new))
+    git("add", ".")
+    git("commit", "--allow-empty", "-qm", "layout")
+    commit = git("rev-parse", "HEAD")
+    if layout == "malformed":
+        with pytest.raises(ValueError):
+            ap.intentional_changes(commit, work)
+    else:
+        expected = {} if layout == "missing" else old if layout == "old" else new
+        assert ap.intentional_changes(commit, work) == expected
+    assert ap.intentional_changes("0" * 40, work) == {}
+
+
 @pytest.fixture
 def work():
     """A plain scratch dir (work's mkdtemp mode 0700 is unenumerable under the lane sandbox)."""
