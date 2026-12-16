@@ -36,8 +36,8 @@ Before answering any question, read these in order:
    - `GameOS/gameos/gos_mech_killswitch.h` - 10 extern bools. The DEFAULT-ON FLIP banner block.
    - `shaders/mech.vert` - GPU mech VS. Branches on `u_lightingMode` (B1) and `u_skinningMode` (C2) uniforms.
    - `code/objmgr.cpp` - findMoverByMouse (rect-only test for movers); findObjectByMouse multi-arg (per-poly path for non-movers); findObjectByMouse 1-arg dispatcher (4x findMoverByMouse first, then fallback).
-4. Relevant `.planning/codebase/` docs in A:/Games/mc2-main:
-   - `.planning/codebase/ARCHITECTURE.md` - overall render architecture context (verify against current date; written 2026-05-14).
+4. Relevant `docs/planning/codebase/` docs in A:/Games/mc2-main:
+   - `docs/planning/codebase/ARCHITECTURE.md` - overall render architecture context (verify against current date; written 2026-05-14).
 </load_first>
 
 <core_knowledge>

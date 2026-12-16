@@ -350,7 +350,7 @@ def iter_py(root: Path = ROOT, use_git: bool = True):
 
 def iter_shell(root: Path = ROOT, use_git: bool = True):
     """Tracked .bat/.cmd/.ps1 launchers (RULE 9). Whole repo, not SCAN_DIRS:
-    the user-facing launchers (run-mc2.bat, run-editor.bat) live at the root."""
+    the user-facing launchers (run-mc2.bat, run-editor.bat) live in scripts/launch."""
     tracked = _tracked_files(root) if use_git else None
     if tracked is not None:
         cands = [root / t for t in sorted(tracked) if t.lower().endswith(SHELL_SUFFIXES)]

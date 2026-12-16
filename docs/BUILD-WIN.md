@@ -2,7 +2,7 @@
 Building from source on Windows
 ===============================
 
-**Just want to play?** You don't need this file. See `RELEASE_README.md` ("Install" section) for the current zip list and install steps. This document is for developers building the engine from source.
+**Just want to play?** You don't need this file. See `release/RELEASE_README.md` ("Install" section) for the current zip list and install steps. This document is for developers building the engine from source.
 
 Dependency versions are listed once, in the table in [README.md](README.md) ("Dependencies"); this file does not repeat them.
 
@@ -63,7 +63,7 @@ py -3 scripts/deploy_payload.py <install-dir> --target game --ninja --allow-new-
 
 This deploys the exe together with the compiled shaders and the rest of the payload, then verifies the result against a manifest. Leave out `--ninja` if you built with the Visual Studio generator. `--allow-new-target` confirms a folder the script does not already know. `--classic-assets` deploys without the Remastered building kit.
 
-The install needs the game data: extract the release zips into `<install-dir>` first (see `RELEASE_README.md`), or deploy over an existing install.
+The install needs the game data: extract the release zips into `<install-dir>` first (see `release/RELEASE_README.md`), or deploy over an existing install.
 
 ## Run and test
 

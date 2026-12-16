@@ -26,7 +26,7 @@ contributors and every agent (Claude, Codex, GLM or any other model).
 Requires Visual Studio 2022 Build Tools (MSVC v143), the Vulkan SDK, Python 3.14+
 and CMake 3.25+. Third-party sources are in the tree; the first configure
 provisions SDL3 through vcpkg. Dependency versions are in the table in
-[README.md](README.md).
+[README.md](../README.md).
 
 ```bat
 py -3 scripts/configure_ninja.py --no-compile-cache --build
@@ -36,7 +36,7 @@ py -3 scripts/ninja_build.py
 **Always build `RelWithDebInfo`** (the scripts select it); Debug is too slow to
 smoke. Output lands at `build64-ninja/mc2.exe`. Full details, including the
 Visual Studio generator: [BUILD-WIN.md](BUILD-WIN.md). Native Linux:
-[docs/linux-build.md](docs/linux-build.md).
+[docs/linux-build.md](linux-build.md).
 
 ## Before you merge
 
@@ -78,7 +78,7 @@ py -3 scripts/run_smoke.py --lite --keep-logs --exe <install-dir>/mc2.exe
 
 Docs-, tests-, tools- and scripts-only changes skip this step. A change that
 alters pixels also needs the visual proof its area requires (see
-[docs/disciplines.md](docs/disciplines.md)).
+[docs/disciplines.md](disciplines.md)).
 
 ### 3. Merge gate (maintainers, before a build is published)
 
@@ -94,15 +94,15 @@ playpath, determinism and save/load stages. It writes
 refuses to publish unless that verdict is PASS for the exact exe being
 deployed. Commits after the verdict may only touch tests. The full stage list
 and the nightly and weekly tiers are in
-[docs/merge-queue-v2.md](docs/merge-queue-v2.md).
+[docs/merge-queue-v2.md](merge-queue-v2.md).
 
 ## Coding rules (read before touching engine code)
 
-- [docs/cxx17-coding-rules.md](docs/cxx17-coding-rules.md) — the C++23 feature
+- [docs/cxx17-coding-rules.md](cxx17-coding-rules.md) — the C++23 feature
   and style rules this codebase holds to (the file name predates the C++23 default).
-- [docs/critical_inline_rules.md](docs/critical_inline_rules.md) — hard rules
+- [docs/critical_inline_rules.md](critical_inline_rules.md) — hard rules
   whose violation causes real, known crashes/corruption (read this one first).
-- [docs/disciplines.md](docs/disciplines.md) — process disciplines (evidence
+- [docs/disciplines.md](disciplines.md) — process disciplines (evidence
   requirements, slice preflight, verification-before-completion).
 
 ## Env-gate checklist
@@ -111,12 +111,12 @@ Any new `MC2_*` environment variable (a temporary kill-switch, see above) is a r
 (`Gates/gate_table.cpp`) and is read through `gate::get<"MC2_X">()`; a name that
 is not in the table does not compile. After adding a row run
 `py -3 tools/gate_gen.py --sync-verified`, then `py -3 tools/gate_gen.py --check`. See
-[Gates/README.md](Gates/README.md) and the checklist at the top of
-[docs/tier1_env_vars.md](docs/tier1_env_vars.md).
+[Gates/README.md](../Gates/README.md) and the checklist at the top of
+[docs/tier1_env_vars.md](tier1_env_vars.md).
 
 ## Licensing
 
-Per [LICENSES.md](LICENSES.md): the tree mixes Microsoft Shared Source
+Per [LICENSES.md](../release/notices/LICENSES.md): the tree mixes Microsoft Shared Source
 Limited Permissive code (original `code/`, `mclib/`, `gui/`, `GameOS/`),
 GPLv3 port scaffolding from alariq/mc2, and MIT remaster code.
 

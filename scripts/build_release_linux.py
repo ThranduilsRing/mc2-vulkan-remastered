@@ -129,7 +129,7 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
         shutil.copyfile(item, stage / "shaders" / "vulkan" / item.name)
     (stage / "run-mc2").write_bytes(lf_bytes((REPO / "scripts" / "run-mc2-linux.sh").read_bytes()))
     for name in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
-        shutil.copyfile(REPO / name, stage / name)
+        shutil.copyfile(REPO / name if name == "license.txt" else REPO / "release" / "notices" / name, stage / name)
     shutil.copytree(REPO / "licenses", stage / "licenses", dirs_exist_ok=True)
     # libc++, libc++abi and libunwind are linked into the Linux mc2 statically: ship their licence with it
     shutil.copyfile(REPO / "scripts" / "linux" / "LLVM-libcxx.txt", stage / "licenses" / "LLVM-libcxx.txt")
@@ -157,7 +157,7 @@ def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
         data += ("\n\n   Last, over everything above, the update (it replaces files from the zips above):\n"
                  + "\n".join(map(unzip, updates)))
     data += "\n\n   Check each download first:  sha256sum -c SHA256SUMS.txt --ignore-missing"
-    template = (REPO / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
+    template = (REPO / "release" / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
     where = ("This tarball already contains the game data; skip step 2." if bundled else
              "Extract the shared data archives, in this order, into the same folder (change the zip names to where you\n"
              "   saved them, e.g. ~/Downloads/mc2-base-pt1.zip; the campaign zips are optional):\n" + data +

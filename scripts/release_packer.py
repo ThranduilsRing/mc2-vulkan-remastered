@@ -56,6 +56,11 @@ UI_REMASTER_PIN_DIR = Path(__file__).resolve().parent        # release-ui-remast
 NOTICE_FILES = ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")
 
 
+def notice_source(repo: Path, name: str) -> Path:
+    """Where a notice lives in the repo. The zip name stays flat: license.txt sits at the root, the rest under release/notices/."""
+    return repo / name if name == "license.txt" else repo / "release" / "notices" / name
+
+
 @dataclass(frozen=True)
 class Entry:
     name: str
@@ -209,9 +214,9 @@ def tree_entries(root: Path, skip: set[str] = frozenset()) -> list[Entry]:
 
 
 def notice_entries(repo: Path = REPO) -> list[Entry]:
-    files = [repo / name for name in NOTICE_FILES]
-    files += sorted(p for p in (repo / "licenses").rglob("*") if p.is_file())
-    return [Entry(p.relative_to(repo).as_posix(), p) for p in files]
+    entries = [Entry(name, notice_source(repo, name)) for name in NOTICE_FILES]
+    entries += [Entry(p.relative_to(repo).as_posix(), p) for p in sorted(p for p in (repo / "licenses").rglob("*") if p.is_file())]
+    return entries
 
 
 def add_file(archive: zipfile.ZipFile, entry: Entry) -> None:
@@ -321,7 +326,7 @@ def append_guides(out_dir: Path, repo: Path = REPO) -> None:
         texts = {}
         with tempfile.TemporaryDirectory(prefix="mc2-guides-") as scratch:
             for name in GUIDES:
-                write_install_guide(out_dir, repo / name, Path(scratch) / name)
+                write_install_guide(out_dir, repo / "release" / name, Path(scratch) / name)
                 texts[name] = (Path(scratch) / name).read_bytes()
         return texts
 

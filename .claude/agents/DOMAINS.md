@@ -29,7 +29,7 @@ All MC2 advisors except `amd-shader-reviewer` follow this template:
 
 ```
 <role>           - one paragraph: what kinds of questions this advisor expects
-<load_first>     - MEMORY.md + topic memory files + .planning/codebase docs to read before answering
+<load_first>     - MEMORY.md + topic memory files + docs/planning/codebase docs to read before answering
 <core_knowledge> - 5-15 load-bearing facts with file:line starting points
 <known_pitfalls> - tacit-knowledge traps (the most load-bearing section; reason the advisor exists)
 <file_locations> - starting points for grep; "grep symbol to find current line"
@@ -50,7 +50,7 @@ Preserve this template for any new advisor. Deviation creates audit friction.
 
 1. Current code on disk (always wins)
 2. `~/.claude/projects/A--Games-mc2-opengl-src/memory/MEMORY.md` index + topic files (facts)
-3. `.planning/codebase/*.md` (topology snapshots)
+3. `docs/planning/codebase/*.md` (topology snapshots)
 4. `docs/render-contract.md` and related canonical docs (contracts)
 5. Advisor `<core_knowledge>` blocks (compiled views; stale by definition)
 

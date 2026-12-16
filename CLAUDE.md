@@ -24,5 +24,5 @@ py -3 scripts/deploy_payload.py <install> --ninja --allow-new-target
 ORDER: git commit -> ninja_build.py -> deploy_payload.py (exe sha must equal HEAD). DON'T build, then commit, then deploy.
 
 ## Where things are
-`docs/README.md` index, `docs/tier1_env_vars.md`, `docs/known_issues.md`, `docs/cxx17-coding-rules.md`, `docs/repo-intel.md`, `CONTRIBUTING.md` ("Before you merge"), `docs/merge-queue-v2.md`.
+`docs/README.md` index, `docs/tier1_env_vars.md`, `docs/known_issues.md`, `docs/cxx17-coding-rules.md`, `docs/repo-intel.md`, `docs/CONTRIBUTING.md` ("Before you merge"), `docs/merge-queue-v2.md`.
 Code: C++23, RelWithDebInfo, no emoji in code or logs.
