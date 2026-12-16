@@ -466,3 +466,39 @@ def test_dead_merge_keeps_frozen_stack_and_next_prompt_resumes_it(tmp_path):
 def test_merge_prompt_without_frozen_stack_is_the_capped_claim(tmp_path):
     p = dp.merge_prompt("merge-x", tmp_path)
     assert "RESUME" not in p and "OLDEST 3 runtime" in p and "Re-read the queue" not in p
+
+
+def test_dead_merge_whose_stack_landed_drops_the_frozen_record(tmp_path):
+    w = "merge-1215-170219"
+    q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 02-b claude/02-b bbb222 (x)\n"], window=w)
+    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "G:/mc2-tmp/rep")
+    txt = dp.expire_merge(q, NOW, alive=lambda p: False, in_main=lambda s: False)   # tips unpushed, but the frozen sha is checked separately
+    assert "kept for the next merge" in txt
+    q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 02-b claude/02-b bbb222 (x)\n"], window=w)
+    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "G:/mc2-tmp/rep")
+    dp.save_meta(q, merge_expired="")
+    txt = dp.expire_merge(q, NOW, alive=lambda p: False, in_main=lambda s: s == "feed1234beef")
+    assert "frozen stack" not in txt and not (tmp_path / "state" / "frozen-stack.json").exists()
+    assert "RESUME" not in dp.merge_prompt("merge-new", tmp_path, in_main=lambda s: True)
+
+
+def test_orphaned_frozen_stack_already_on_main_is_never_in_the_prompt(tmp_path):
+    w = "merge-1215-170219"
+    (tmp_path / "merge-queue.txt").write_text("READY 12-15 02-b claude/02-b bbb222 (x)\n", encoding="utf-8")
+    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "", ["02-b:bbb222"])
+    dp.merge_queue.orphan_frozen(tmp_path, w)
+    assert "RESUME" in dp.merge_prompt("m", tmp_path, in_main=lambda s: False)
+    assert "RESUME" not in dp.merge_prompt("m", tmp_path, in_main=lambda s: True)
+    assert dp.merge_queue.resumable_frozen(tmp_path) is None   # record dropped
+
+
+def test_timed_out_merge_with_no_claimed_lines_is_finished_not_killed(tmp_path):
+    w = "merge-1215-170219"
+    q = _died_setup(tmp_path, ["DONE(aaa111) 12-15 01-a claude/01-a aaa111 (x)\n"], window=w, pid=os.getpid())
+    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef")
+    dp.merge_lease.acquire(str(tmp_path), w, pid=os.getpid(), now=NOW - 3600)
+    freed, killed = [], []
+    sl = [merge_slot("slot07", w, merged=False)]
+    txt = dp.expire_merge(q, NOW, alive=lambda p: True, kill=killed.append, release=freed.append, slots=sl, in_main=lambda s: True)
+    assert txt and "MERGE FINISHED" in txt and "TIMEOUT" not in txt and killed == [] and freed == ["slot07"]
+    assert not (tmp_path / "state" / "merge.lease").exists() and not (tmp_path / "state" / "frozen-stack.json").exists()

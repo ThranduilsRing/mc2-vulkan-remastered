@@ -193,21 +193,36 @@ def _load_frozen(ops) -> dict | None:
     return rec if isinstance(rec, dict) and rec.get("branch") and rec.get("sha") and isinstance(rec.get("specs"), list) else None
 
 
-def orphan_frozen(ops, window: str) -> dict | None:
-    """The merge `window` died/timed out: mark its frozen stack orphaned (resumable). -> the record, None when it left none."""
+def _stack_landed(landed, sha: str) -> bool:
+    try:
+        return bool(landed and landed(sha))
+    except Exception:   # noqa: BLE001  unknown = not provably landed
+        return False
+
+
+def orphan_frozen(ops, window: str, landed=None, requeued: int | None = None) -> dict | None:
+    """The merge `window` died/timed out: mark its frozen stack orphaned (resumable). -> the record, None when it left none.
+    A stack whose sha already landed (`landed(sha)`) or whose window requeued no lines (`requeued == 0`) is dropped, never resumed (12-15 18:15)."""
     import json  # noqa: PLC0415
     rec = _load_frozen(ops)
     if not rec or rec.get("window") != window:
+        return None
+    if requeued == 0 or _stack_landed(landed, rec["sha"]):
+        unfreeze(ops)
         return None
     rec["orphaned"] = True
     _frozen_path(ops).write_text(json.dumps(rec), encoding="utf-8")
     return rec
 
 
-def resumable_frozen(ops) -> dict | None:
-    """An orphaned frozen stack with at least one of its tips back at open READY (-> its still-READY specs), else None (today's behavior: claim fresh)."""
+def resumable_frozen(ops, landed=None) -> dict | None:
+    """An orphaned frozen stack with at least one of its tips back at open READY (-> its still-READY specs), else None (today's behavior: claim fresh).
+    A stack already in origin/main (`landed(sha)`) is dropped, never offered."""
     rec = _load_frozen(ops)
     if not rec or not rec.get("orphaned"):
+        return None
+    if _stack_landed(landed, rec["sha"]):
+        unfreeze(ops)
         return None
     ready = open_ready(ops)
     live = [sp for sp in rec["specs"] if any(e.item == sp.split(":", 1)[0] and (":" not in sp or sha_match(e.sha, sp.split(":", 1)[1])) for e in ready)]
