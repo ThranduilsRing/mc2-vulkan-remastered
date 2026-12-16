@@ -79,7 +79,7 @@ static inline bool validWeaponMasterId (long id) {
 #include"gamelog.h"
 #endif
 
-#include "../resource.h"
+#include "../res/resource.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
 #include "called_shot_floor.h"

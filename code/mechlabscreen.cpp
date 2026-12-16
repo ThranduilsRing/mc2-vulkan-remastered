@@ -21,7 +21,7 @@ MechLabScreen.cpp			: Implementation of the MechLabScreen component.
 #include"cmponent.h"
 #include"unitprofile.h"	// EQUIP-ADD-UI-NAME-1 (S3): equipmentAddUiTextForStringId
 #include"platform_windows.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"logisticsdialog.h"
 #include "logisticserrors.h"
 #include "Platform/StackAllocation.hpp"

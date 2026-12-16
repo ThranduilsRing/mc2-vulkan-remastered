@@ -12,7 +12,7 @@ LogisticsComponent.cpp			: Implementation of the LogisticsComponent component.
 #include"component_rules.h"
 #include<algorithm>
 
-#include"../resource.h"
+#include"../res/resource.h"
 #include"utilities.h"
 
 #include "platform_str.h"

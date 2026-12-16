@@ -46,7 +46,7 @@ extern float worldUnitsPerMeter;   // sensor range is in world units; /this = me
 
 #include"render_submissions.h"
 
-#include "../resource.h"
+#include "../res/resource.h"
 #include "Platform/StackAllocation.hpp"
 #include <cstdlib>
 

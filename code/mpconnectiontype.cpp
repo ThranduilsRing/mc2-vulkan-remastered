@@ -14,7 +14,7 @@ MPConnectionType.cpp			: Implementation of the MPConnectionType component.
 //#include"../userinput.h"
 #include"userinput.h"
 
-#include "../resource.h"
+#include "../res/resource.h"
 #include"multplyr.h"
 #include"mechbayscreen.h"
 #include "mc2fmt.h"

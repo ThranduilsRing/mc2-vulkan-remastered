@@ -20,7 +20,7 @@ Mechlopedia.cpp			: Implementation of the Mechlopedia component.
 #include"mission.h"   // ENCYCLO-LAZYLOAD-1: initTGLForLogistics
 #include <cstdlib>
 #include"platform_str.h"   // S_stricmp (encyclopedia_<tab> parse)
-#include"../resource.h"
+#include"../res/resource.h"
 #include"resource_messages.h"
 #include"prefs.h"
 #include"cmponent.h"

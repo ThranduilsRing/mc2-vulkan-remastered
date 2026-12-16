@@ -11,7 +11,7 @@
 #include"gos_profiler.h"
 
 #include"soundsys.h"
-#include"../resource.h"
+#include"../res/resource.h"
 #include "mc2fmt.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"

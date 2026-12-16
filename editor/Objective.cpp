@@ -18,7 +18,7 @@
 #include "EditorObjects.h"
 #include "EditorObjectMgr.h"
 #include "MCLibResource.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include <cassert>
 
 

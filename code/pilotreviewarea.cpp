@@ -13,7 +13,7 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include"objmgr.h"
 #include"logisticspilot.h"
 #include"logisticsdata.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"mech.h"
 #include "warrior.h"
 #include "Platform/StackAllocation.hpp"
