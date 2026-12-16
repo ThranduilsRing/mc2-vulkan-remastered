@@ -217,6 +217,32 @@ def attribute(row: str, log: str, tips: list[Tip]) -> list[Tip]:
     return []
 
 
+GIT_TOOL_DIRS = ("C:/Program Files/Git/usr/bin", "C:/Program Files/Git/bin")  # drive-path: ok Git for Windows coreutils
+INFRA_SIGNS = re.compile(r"command not found|is not recognized as an internal or external command|No module named |gate-state held by a live PID")
+
+
+def with_git_tools(env: dict, dirs=GIT_TOOL_DIRS) -> dict:
+    """The dispatcher task (pyw, SYSTEM-launched as Joe) has no Git usr/bin on PATH: merge_gate's `bash scripts/check-contracts.sh` then
+    failed rc=127 on `dirname`/`cut` (merge-1216-162930, 16:44). Append the Git tool dirs that exist and are missing."""
+    key = next((k for k in env if k.upper() == "PATH"), "PATH")
+    parts = [x for x in env.get(key, "").split(os.pathsep) if x]
+    low = {os.path.normcase(os.path.normpath(x)) for x in parts}
+    for d in dirs:
+        if os.path.isdir(d) and os.path.normcase(os.path.normpath(d)) not in low:
+            parts.append(os.path.normpath(d))
+    env[key] = os.pathsep.join(parts)
+    return env
+
+
+def infra_sign(log: str) -> str:
+    """A red row whose log shows the environment, not the code, failed (missing command/module, a held gate lock): no tip is at fault."""
+    try:
+        m = INFRA_SIGNS.search(Path(log).read_text(encoding="utf-8", errors="replace")[-400000:])
+    except OSError:
+        return ""
+    return m[0] if m else ""
+
+
 def minutes(s: float) -> str:
     return f"{s / 60:.1f}"
 
@@ -278,7 +304,7 @@ class Merge:
     def env(self) -> dict:
         e = console_child.scratch_env()
         e["MC2_BOX_MERGE"] = "1"   # pc_run: full pool width, merge binding (--repo/--expect-head required)
-        return e
+        return with_git_tools(e)
 
     def tool(self, *a) -> list:
         """A maintools tool (queue/receipt/alarm/latency): the tool tree, never the stack under test."""
@@ -631,6 +657,9 @@ class Merge:
             with self.step(f"gate{attempt}"):
                 res, verdict = self.gate_stack()
             bad = self.failing(res)
+            sign = next(((n, infra_sign(r.log)) for n, r in bad.items() if r.rc == 127 or infra_sign(r.log)), None)
+            if sign:   # never rerun, probe or hand back on an environment failure
+                raise Fallback(f"row {sign[0]} failed on the environment ({sign[1] or 'rc=127'}): {bad[sign[0]].log}", 13)
             if "build" in bad and bad["build"].rc == 3:   # pc_run RC_INFRA: the compile passed, deploy/bootstrap failed - no tip's fault
                 raise Fallback(f"build row infra failure rc=3 (deploy/bootstrap): {bad['build'].log}", 13)
             if bad:
