@@ -304,8 +304,23 @@ def deployed_seed(root, head, cache_root=None):
     return seed
 
 
+#: SSD-WEAR-1215: the snapshot copies ~9 GB (paks, model_overrides, textures) per call, and nothing reads it in the merge flow:
+#: merge windows gate their own --install, whose deploy row is REUSED by install_current(), and a fresh --install is seeded from the
+#: lean seed. Logs 12-11..12-15: 34 SAVED, 0 consumer HITs. Only the no---install stock_copy path and laptop_gate --sim read it, so
+#: those callers opt in with MC2_GATE_SEED_SNAPSHOT=1.
+SEED_SNAPSHOT_ENV = "MC2_GATE_SEED_SNAPSHOT"
+
+
+def seed_snapshot_enabled():
+    return os.environ.get(SEED_SNAPSHOT_ENV) == "1"
+
+
 def save_deployed(install, root, head, cache_root=None):
-    """Snapshot a freshly deployed, not yet mutated install as the pristine seed. Errors are logged, never raised."""
+    """Snapshot a freshly deployed, not yet mutated install as the pristine seed. Errors are logged, never raised.
+    Off unless MC2_GATE_SEED_SNAPSHOT=1 (no merge-flow consumer; each snapshot writes ~9 GB to the SSD)."""
+    if not seed_snapshot_enabled():
+        log(f"deployed seed snapshot skipped ({SEED_SNAPSHOT_ENV}!=1: the merge flow never reads it, ~9 GB SSD write saved)")
+        return
     import subprocess
     sys.path.insert(0, str(Path(root) / "scripts"))
     import console_child  # noqa: WPS433  (windowless console child)
