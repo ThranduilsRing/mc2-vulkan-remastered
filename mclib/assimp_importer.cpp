@@ -15,6 +15,7 @@
 #include <chrono>
 #include <tracy/Tracy.hpp>
 #include "assimp_importer.h"
+#include "assimp_import_flags.h"
 #include "unit_anim_state.h"
 #include "mech_model_delta.h"
 #include "mech_selection_bounds.h"
@@ -2366,12 +2367,7 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
 	auto io = std::make_unique<ContentIO>();
 	auto* sources = io.get();
 	imp.SetIOHandler(io.release());
-	const aiScene* scene = imp.ReadFile(path,
-		aiProcess_Triangulate           |
-		aiProcess_GenSmoothNormals      |
-		aiProcess_JoinIdenticalVertices |
-		aiProcess_ValidateDataStructure |
-		aiProcess_SortByPType);
+	const aiScene* scene = imp.ReadFile(path, mc2mechanim::kImportPostProcessFlags);
 	const auto readMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - importT0).count();
 	mc2::content::addLap("assimp", static_cast<uint64_t>(readMs * 1e6));
 	const auto convertT0 = std::chrono::steady_clock::now();

@@ -154,6 +154,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/mclib/mech_skel_import.cpp
     test_skin_rig.cpp  # PRECOOK-03 S2: MC2PSKN1 rig schema, round trip, reader validation, aiScene extractor (links Assimp unconditionally in mc2_tests)
     ${MC2_WORKTREE_ROOT}/mclib/skin_rig.cpp
+    test_precook_scene_contract.cpp  # PRECOOK-03 S1: production Assimp flags separate (not remove) point/line meshes
     ${MC2_WORKTREE_ROOT}/mclib/skin_rig_extract.cpp
     test_rig_plan.cpp  # PRECOOK-03 S3a: RigPlan tables equal production BuildPlan (synthetic aiScene)
     ${MC2_WORKTREE_ROOT}/mclib/rig_plan.cpp
