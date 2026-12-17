@@ -85,7 +85,7 @@
           "alternatives": [
             {
               "kind": "file",
-              "path": "shaders/vulkan/terrain_overlay_tier1.frag",
+              "path": "shaders/vulkan/terrain_overlay_tier1.frag.slang",
               "needle": "if (pc.cementAdopt == 0 || uT.useCement == 0)"
             }
           ]
@@ -115,7 +115,7 @@
           "alternatives": [
             {
               "kind": "file",
-              "path": "shaders/vulkan/terrain_overlay_tier1.frag",
+              "path": "shaders/vulkan/terrain_overlay_tier1.frag.slang",
               "needle": "if (pc.cementAdopt == 0 || uT.useCement == 0)"
             }
           ]
