@@ -105,6 +105,7 @@ struct TerrainSunBake {
     std::array<float, 4> sun{};
     std::chrono::steady_clock::time_point published{}, snapshot{};
     uint32_t next = 0, firstGroup = 0, batch = 0;
+    uint32_t bindsCached = 0, bindsUncached = 0;   // PERF-54 SUN_BAKE rows: receivers bound with / without the cache since the last row
     float timestampNs = 0.0f;
     bool unavailable = false;
 };
@@ -1234,6 +1235,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     set.writeBuffer(dev, 3, paramSlice.buffer, paramSlice.offset, paramSlice.size);
     const auto& bake = s.sunBake;
     const bool cached = bake.visibility && bake.batch && bake.snapshot == bake.published;
+    ++(cached ? s.sunBake.bindsCached : s.sunBake.bindsUncached);
     if (cached) set.writeBuffer(dev, 13, bake.visibility.get());
     else set.writeBuffer(dev, 13, slice.buffer, slice.offset, sizeof(params));   // header-sized: no cache
     const VkImageView off0 = reinterpret_cast<VkImageView>(off ? offViews[0] : onViews[0]);
@@ -1395,7 +1397,7 @@ void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeigh
 // PERF-54 (bench runs with MC2_DIAG_TAGS=SUN_BAKE only): one frames.jsonl "sunbake" row per frame, the bake state this frame leaves for the
 // terrain draw, joined to the gpu rows by frame: chunks ready overall and around the camera chunk, the strip position, both sun keys.
 struct SunBakeRow {
-    const TerrainSunBake& bake;
+    TerrainSunBake& bake;
     const Mc2TerrainTier1Feed& feed;
     const char* status = "busy";
     size_t cleared = 0;
@@ -1417,15 +1419,16 @@ struct SunBakeRow {
         char line[640];
         const int len = std::snprintf(line, sizeof line,
             "{\"type\":\"sunbake\",\"frame\":%llu,\"status\":\"%s\",\"batch\":%u,\"ready\":%zu,\"chunks\":%zu,\"cam\":[%d,%d],\"cam_pos\":[%.1f,%.1f,%.1f],"
-            "\"cam_ready\":%d,\"near_ready\":%u,\"near\":%u,\"order_cam\":[%d,%d],\"next\":%d,\"first_group\":%u,\"mission_ready\":%d,\"cleared\":%zu,"
+            "\"cam_ready\":%d,\"near_ready\":%u,\"near\":%u,\"order_cam\":[%d,%d],\"next\":%d,\"first_group\":%u,\"mission_ready\":%d,\"cleared\":%zu,\"binds_cached\":%u,\"binds_uncached\":%u,"
             "\"sun_bake\":[%.9g,%.9g,%.9g,%.9g],\"sun_live\":[%.9g,%.9g,%.9g,%.9g]}\n",
             static_cast<unsigned long long>(mc2::battlebench::frame), status, bake.batch,
             static_cast<size_t>(std::count(bake.ready.begin(), bake.ready.end(), uint8_t{1})), bake.ready.size(), cx, cy,
             feed.cameraPosMC2[0], feed.cameraPosMC2[1], feed.cameraPosMC2[2], readyAt(cx, cy) ? 1 : 0,
             aroundReady, around, bake.orderCameraChunk[0], bake.orderCameraChunk[1], bake.order.empty() ? -1 : static_cast<int32_t>(bake.order[bake.next]),
             bake.firstGroup, mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed) ? 1 : 0, cleared,
-            bake.sun[0], bake.sun[1], bake.sun[2], bake.sun[3], live[0], live[1], live[2], live[3]);
+            bake.bindsCached, bake.bindsUncached, bake.sun[0], bake.sun[1], bake.sun[2], bake.sun[3], live[0], live[1], live[2], live[3]);
         if (len > 0 && len < static_cast<int>(sizeof line)) std::fputs(line, mc2::battlebench::output);   // one fputs: the sim worker shares the stream
+        bake.bindsCached = bake.bindsUncached = 0;
     }
 };
 
