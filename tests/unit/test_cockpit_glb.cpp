@@ -1,0 +1,86 @@
+// Cockpit interior kit reader (GameOS/gameos/cockpit_glb.h): a hand-built .glb parses into draws with glass last, node transforms
+// are baked, the attach bone is read from extras, bad files are refused, and tonnage maps to the three kits. Offline, no engine.
+#include "doctest.h"
+
+#include "../../GameOS/gameos/cockpit_glb.h"
+
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+std::vector<uint8_t> makeGlb(const std::string& jsonIn, const std::vector<uint8_t>& bin) {
+    std::string json = jsonIn;
+    while (json.size() % 4) json += ' ';
+    std::vector<uint8_t> b = bin;
+    while (b.size() % 4) b.push_back(0);
+    std::vector<uint8_t> out(12 + 8 + json.size() + 8 + b.size());
+    auto put = [&](size_t at, uint32_t v) { std::memcpy(out.data() + at, &v, 4); };
+    put(0, 0x46546C67u); put(4, 2u); put(8, static_cast<uint32_t>(out.size()));
+    put(12, static_cast<uint32_t>(json.size())); put(16, 0x4E4F534Au);
+    std::memcpy(out.data() + 20, json.data(), json.size());
+    const size_t at = 20 + json.size();
+    put(at, static_cast<uint32_t>(b.size())); put(at + 4, 0x004E4942u);
+    std::memcpy(out.data() + at + 8, b.data(), b.size());
+    return out;
+}
+
+// Two triangles sharing one 3-vertex buffer: positions only (36 bytes).
+std::vector<uint8_t> triBin() {
+    const float p[9] = {0, 0, 1, 1, 0, 1, 0, 1, 1};
+    std::vector<uint8_t> b(sizeof(p));
+    std::memcpy(b.data(), p, sizeof(p));
+    return b;
+}
+
+const char* kJson = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,3]}],
+"nodes":[{"name":"root","translation":[0,2,0],"children":[1,2]},{"mesh":0},{"mesh":1},
+{"name":"cockpit_attach","extras":{"attach_bone":"j_COCKPIT"}}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":1}]},{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+"materials":[{"name":"M_Panel","pbrMetallicRoughness":{"roughnessFactor":0.4},"emissiveFactor":[1,0,0],"extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":3}}},
+{"name":"M_Glass","alphaMode":"BLEND"}],
+"buffers":[{"byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,1],"max":[1,1,1]}]})";
+}  // namespace
+
+TEST_CASE("cockpit glb: draws put glass last, transforms bake, attach bone and emissive strength read") {
+    mc2::cockpit::Model m;
+    std::string err;
+    const auto glb = makeGlb(kJson, triBin());
+    REQUIRE(mc2::cockpit::parseGlb(glb.data(), glb.size(), m, err, false));
+    CHECK(m.triangleCount() == 2);
+    REQUIRE(m.draws.size() == 2);
+    CHECK(m.firstGlassDraw == 1);
+    CHECK(m.materials[m.draws[0].material].name == "M_Panel");
+    CHECK(m.materials[m.draws[1].material].glass);
+    CHECK(m.attachBone == "j_COCKPIT");
+    CHECK(m.materials[0].emissive[0] == doctest::Approx(3.0f));
+    CHECK(m.materials[0].roughness == doctest::Approx(0.4f));
+    CHECK(m.vertices[0].pos[1] == doctest::Approx(2.0f));   // the root node's translation is baked in
+    CHECK(m.boundsMax[1] == doctest::Approx(3.0f));
+}
+
+TEST_CASE("cockpit glb: malformed files are refused with a reason") {
+    mc2::cockpit::Model m;
+    std::string err;
+    const uint8_t junk[16] = {1, 2, 3};
+    CHECK_FALSE(mc2::cockpit::parseGlb(junk, sizeof(junk), m, err, false));
+    CHECK_FALSE(err.empty());
+    auto glb = makeGlb(kJson, triBin());
+    glb.resize(glb.size() - 8);   // truncated binary chunk
+    mc2::cockpit::Model m2;
+    CHECK_FALSE(mc2::cockpit::parseGlb(glb.data(), glb.size(), m2, err, false));
+    auto bad = makeGlb(std::string(kJson).replace(std::string(kJson).find("\"count\":3"), 9, "\"count\":9"), triBin());
+    mc2::cockpit::Model m3;
+    CHECK_FALSE(mc2::cockpit::parseGlb(bad.data(), bad.size(), m3, err, false));
+}
+
+TEST_CASE("cockpit glb: tonnage picks the kit") {
+    CHECK(mc2::cockpit::variantForTonnage(20.0f) == 0);
+    CHECK(mc2::cockpit::variantForTonnage(35.0f) == 0);
+    CHECK(mc2::cockpit::variantForTonnage(50.0f) == 1);
+    CHECK(mc2::cockpit::variantForTonnage(55.0f) == 1);
+    CHECK(mc2::cockpit::variantForTonnage(70.0f) == 2);
+    CHECK(mc2::cockpit::variantForTonnage(100.0f) == 2);
+    CHECK(std::string(mc2::cockpit::variantName(2)) == "assault");
+}
