@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import hashlib
 import json
 import math
@@ -318,20 +319,134 @@ def read_frames(directory):
 # These scopes are timed inside an already measured inclusive scope. Other
 # dotted names (e.g. Terrain.CullCompute) are separate passes, not children.
 GPU_INCOMPLETE_MAX_FRACTION = 0.01
-# Children opened inside an enclosing scope on the same command buffer (read from GameOS/gameos MC2_VK_GPU_SCOPE sites):
-# Props = Opaque/Core(+Depth, Q0-3)/Fringe; Props.Refl = Refl.Core; Terrain(.Refl) = Patches/Skirts; Vegetation = Depth/Shade;
-# Water.Reflection = Coverage/Mask/DepthCopy. Props.Cull, Props.Late, Mech.Skin and Shadow.Skin are separate scopes.
-NESTED_GPU_SCOPES = {
+GAMEOS_DIR = ROOT / "GameOS/gameos"
+# Nested inside an enclosing scope in ANOTHER function, so scan_gpu_scopes() cannot see it: the water reflection pass replays the
+# planar terrain/props records inside its own scope (vulkan_water_island_run.cpp record_reflection -> planarTerrainRecord/planarPropsRecord).
+CROSS_FUNCTION_NESTED_GPU_SCOPES = frozenset({"VKIsl.Terrain.Refl", "VKIsl.Props.Refl", "VKIsl.Props.Refl.Cull"})
+# Children opened inside an enclosing scope on the same command buffer. Pinned (not derived at run time) so the accounting is
+# deterministic; test_battle_bench checks it equals scan_gpu_scopes(GameOS) nested set + CROSS_FUNCTION_NESTED_GPU_SCOPES, so a new
+# nested scope fails the test instead of being counted twice. Props.Cull, Props.Late, Mech.Skin and Shadow.Skin are separate scopes.
+NESTED_GPU_SCOPES = frozenset({
     "VKIsl.Props.Opaque", "VKIsl.Props.Core", "VKIsl.Props.Core.Depth", "VKIsl.Props.Fringe", "VKIsl.Props.Refl.Core",
     "VKIsl.Props.Core.Q0", "VKIsl.Props.Core.Q1", "VKIsl.Props.Core.Q2", "VKIsl.Props.Core.Q3",
-    "VKIsl.Terrain.Patches", "VKIsl.Terrain.Refl.Patches", "VKIsl.Terrain.Skirts",
+    "VKIsl.Terrain.DepthPrepass", "VKIsl.Terrain.Patches", "VKIsl.Terrain.Refl.Patches", "VKIsl.Terrain.Skirts",
     "VKIsl.Vegetation.Depth", "VKIsl.Vegetation.Shade",
+    "VKIsl.Water.Absorb", "VKIsl.Water.Idle", *(f"VKIsl.Water.Mode{i}" for i in range(8)),
     "VKIsl.Water.Reflection.Coverage", "VKIsl.Water.Reflection.Mask", "VKIsl.Water.Reflection.DepthCopy",
-}
+    "VKIsl.Post.AtmosphereComposite", "VKIsl.Post.FroxelComposite", "VKIsl.Post.ValleyFog",
+    "VKIsl.Present.Compass",
+}) | CROSS_FUNCTION_NESTED_GPU_SCOPES
+# vk_gpu_profile.cpp emits "gap:<pass>" rows: idle GPU time before <pass>, not pass work.
+GPU_GAP_PREFIX = "gap:"
+
+_SCOPE_OPEN = re.compile(r"\bMC2_VK_GPU_SCOPE(?:_TRIS)?\s*\(|\bgpuprof::Scope\s+(\w+)\s*\(")
+
+
+_LEXEMES = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.S)
+
+
+def _blank(text, keep_strings):
+    """Same-length copy with comments (and, unless keep_strings, string/char literal bodies) blanked, so offsets line up."""
+    def sub(m):
+        t = m.group(0)
+        if t[0] in "\"'":
+            return t if keep_strings else t[0] + " " * (len(t) - 2) + t[-1]
+        return re.sub(r"[^\n]", " ", t)
+    return _LEXEMES.sub(sub, text)
+
+
+def _call_args(code, start):
+    """Top-level comma-split arguments of the call whose '(' is at code[start]; returns (args, index after ')')."""
+    depth, args, cur, i = 0, [], start + 1, start
+    while i < len(code):
+        c = code[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                args.append(code[cur:i])
+                return args, i + 1
+        elif c == "," and depth == 1:
+            args.append(code[cur:i])
+            cur = i + 1
+        elif c == '"':
+            i = code.index('"', i + 1) if '"' in code[i + 1:i + 400] else i
+        i += 1
+    return args, len(code)
+
+
+def _scope_names(expr, code, pos):
+    """String literals of a scope-name argument; an indexed array (names[q]) resolves to its nearest preceding definition."""
+    names = re.findall(r'"([^"]+)"', expr)
+    for ident in re.findall(r"\b(\w+)\s*\[", expr):
+        defs = list(re.finditer(rf"\b{ident}\s*\[\s*\w*\s*\]\s*=\s*\{{([^}}]*)\}}", code[:pos]))
+        if defs:
+            names += re.findall(r'"([^"]+)"', defs[-1].group(1))
+    return names
+
+
+@functools.lru_cache(maxsize=4)
+def scan_gpu_scopes(gameos_dir=GAMEOS_DIR):
+    """Every GPU scope name registered in GameOS (MC2_VK_GPU_SCOPE[_TRIS] and direct gpuprof::Scope) and the names opened while
+    another scope of the same function is still open (brace depth, var.end()). Cross-function nesting is not visible here."""
+    names, nested = set(), set()
+    for path in sorted(Path(gameos_dir).glob("*.cpp")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if "MC2_VK_GPU_SCOPE" not in text and "gpuprof::Scope" not in text:
+            continue
+        code, bare = _blank(text, True), _blank(text, False)
+        events = []
+        for m in _SCOPE_OPEN.finditer(code):
+            args, _ = _call_args(code, m.end() - 1)
+            var, expr = (m.group(1), args[1] if len(args) > 1 else "") if m.group(1) else (args[0].strip() if args else "", args[2] if len(args) > 2 else "")
+            found = _scope_names(expr, code, m.start())
+            if found:
+                events.append((m.start(), "open", var.strip(), found))
+        for m in re.finditer(r"\b(\w+)\s*\.\s*end\s*\(\s*\)", bare):
+            events.append((m.start(), "end", m.group(1), None))
+        events += [(m.start(), m.group(0), None, None) for m in re.finditer(r"[{}]", bare)]
+        stack, depth = [], 0
+        for _, kind, var, found in sorted(events, key=lambda ev: ev[0]):
+            if kind == "{":
+                depth += 1
+            elif kind == "}":
+                depth -= 1
+                stack = [s for s in stack if s[1] <= depth]
+            elif kind == "open":
+                names.update(found)
+                if stack:
+                    nested.update(found)
+                stack.append((var, depth))
+            else:
+                for k in range(len(stack) - 1, -1, -1):
+                    if stack[k][0] == var:
+                        del stack[k]
+                        break
+    return names, nested
 
 
 def gpu_pass_sum(passes):
-    return sum(value for name, value in passes.items() if name not in NESTED_GPU_SCOPES)
+    """Top-level pass work only: nested children are inside their parent's time, gap rows are idle time."""
+    return sum(value for name, value in passes.items() if name not in NESTED_GPU_SCOPES and not name.startswith(GPU_GAP_PREFIX))
+
+
+def gpu_gap_sum(passes):
+    return sum(value for name, value in passes.items() if name.startswith(GPU_GAP_PREFIX))
+
+
+def pass_bucket_scopes(prefixes, scopes):
+    """Scopes a PASSES bucket sums: exact names, or a trailing-dot prefix; a nested child of a matched parent never counts twice."""
+    return [k for k in scopes if k not in NESTED_GPU_SCOPES and any(k == p or (p.endswith(".") and k.startswith(p)) for p in prefixes)]
+
+
+def gpu_scope_check(scopes, gameos_dir=GAMEOS_DIR):
+    """Missing-scope detection for the pass sum. unknown: measured names the GameOS scan does not register, so their nesting is
+    unverified (None when no source tree). nested_with_gap: NESTED_GPU_SCOPES names that also carry a gap: row, i.e. began after
+    idle GPU time, so they were not inside a parent and the sum dropped real work."""
+    known = scan_gpu_scopes(gameos_dir)[0] if Path(gameos_dir).is_dir() else None
+    return {"unknown": None if known is None else sorted(k for k in scopes if not k.startswith(GPU_GAP_PREFIX) and k not in known),
+            "nested_with_gap": sorted(k for k in NESTED_GPU_SCOPES if GPU_GAP_PREFIX + k in scopes)}
 
 
 def machine_load():
@@ -369,9 +484,12 @@ def summarize(directory, log, scenario):
     ticks = [r for r in samples if r["type"] == "tick"]
     memory = [r for r in rows if r["type"] == "memory"]
     scopes = sorted({k for r in gpu for k in r["passes"]})
+    scope_check = gpu_scope_check(scopes)
+    if scope_check["unknown"] or scope_check["nested_with_gap"]:
+        print(f"[battle-bench] WARNING GPU pass sum classification is unverified: {scope_check} (see NESTED_GPU_SCOPES)", flush=True)
     by_pass = {}
     for name, prefixes in PASSES.items():
-        matched = [k for k in scopes if any(k == p or (p.endswith(".") and k.startswith(p)) for p in prefixes)]
+        matched = pass_bucket_scopes(prefixes, scopes)
         # No matching producer means unmeasured, never a fabricated zero.
         by_pass[name] = {"scopes": matched, "timing": distribution([sum(r["passes"].get(k, 0) for k in matched) for r in gpu]) if matched else None}
     times = dict((name, float(value)) for name, value in re.findall(r"\[TIMING v1\] event=(\w+) elapsed_ms=([\d.]+)", log))
@@ -384,6 +502,7 @@ def summarize(directory, log, scenario):
         raise ValueError("battle did not produce destruction and attack orders")
     return {"gpu_incomplete_frames": len(incomplete), "gpu_frame": distribution([r["ms"] for r in gpu]), "gpu_passes": by_pass,
             "gpu_pass_sum": distribution([gpu_pass_sum(r["passes"]) for r in gpu]),
+            "gpu_gap_sum": distribution([gpu_gap_sum(r["passes"]) for r in gpu]), "gpu_scope_check": scope_check,
             "gpu_scopes": {k: distribution([r["passes"].get(k, 0) for r in gpu]) for k in scopes},
             "cpu_frame": distribution([r["ms"] for r in cpu]), "sim_tick": distribution([r["ms"] for r in ticks]),
             "tick_spikes_over_1ms": [r for r in ticks if r["ms"] > 1],
@@ -399,7 +518,7 @@ def summarize(directory, log, scenario):
                 "new_destructions": destruction, "samples": worlds},
             "views": [r for r in rows if r["type"] == "view"], "warmup_sim_seconds": 0,
             "driver_receipts": [line for line in log.splitlines() if re.search(r"\[.*(?:DEVICE|VK_DEVICE|VULKAN).*\]|driver|deviceName", line, re.I)],
-            "scope_note": "Pass sum excludes nested Vfx.Vegetation and Props.Trees. GPU frame is the timestamp span, not a sum of passes; gaps and overlap can differ.",
+            "scope_note": "Pass sum excludes NESTED_GPU_SCOPES and gap: idle rows (gpu_gap_sum). GPU frame is the timestamp span, not a sum of passes; gaps and overlap can differ.",
             "raw": str(directory / "frames.jsonl")}
 
 
@@ -514,7 +633,7 @@ def write_report(report, out):
                 cells = " | ".join(f"{t[f'p{p}_ms']:.3f}" if t else "unmeasured" for p in (50,95,99))
                 lines.append(f"| {run['index']} / {scene} | {name} | {cells} |")
             notes.append(f"{run['index']}/{scene}: {len(row['tick_spikes_over_1ms'])} ticks >1ms; {len(row['catch_up_bursts'])} catch-up bursts; max {row['max_ticks_per_frame']} ticks/frame; {row['world']['new_destructions']} destructions; {row['world']['movers_peak']} movers.")
-    lines += ["", *notes, "", "Load policy: first launch vs repeated launch; OS/driver disk caches uncontrolled. CPU frame is elapsed work before the FPS cap, including driver waits. GPU frame is the first-to-last timestamped scope span, excluding present/vsync; pass sum excludes nested Vfx.Vegetation and Props.Trees. Host load is sampled before and after each process, not continuously; every mc2 PID in these snapshots belongs to another run. Remaining scopes are in JSON. VRAM is sampled, working set is OS lifetime peak.", "", "Variance (p95 max-min / mean):", "", "```json", json.dumps(report.get("variance", {}), indent=2), "```", "", "Frame budget (p99/max CPU frame ms; informational, never changes the exit status):", "", *frame_budget_rows(report), "", "Budget overruns (ms above p95 ceiling):", "", "```json", json.dumps(report.get("budget_violations", []), indent=2), "```", "", f"Montage: {out / 'montage.png'}"]
+    lines += ["", *notes, "", "Load policy: first launch vs repeated launch; OS/driver disk caches uncontrolled. CPU frame is elapsed work before the FPS cap, including driver waits. GPU frame is the first-to-last timestamped scope span, excluding present/vsync; pass sum excludes nested scopes and gap: idle rows. Host load is sampled before and after each process, not continuously; every mc2 PID in these snapshots belongs to another run. Remaining scopes are in JSON. VRAM is sampled, working set is OS lifetime peak.", "", "Variance (p95 max-min / mean):", "", "```json", json.dumps(report.get("variance", {}), indent=2), "```", "", "Frame budget (p99/max CPU frame ms; informational, never changes the exit status):", "", *frame_budget_rows(report), "", "Budget overruns (ms above p95 ceiling):", "", "```json", json.dumps(report.get("budget_violations", []), indent=2), "```", "", f"Montage: {out / 'montage.png'}"]
     (out / "battle-bench.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     (out / "battle-bench.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
