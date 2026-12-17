@@ -40,6 +40,7 @@ def slot(tmp_path, monkeypatch):
     monkeypatch.setattr(lane_slot, "SLOT_PATHS", [r])
     monkeypatch.setattr(lane_slot, "SCRATCH", str(tmp_path / "scratch"))
     monkeypatch.setattr(lane_slot, "INSTALLS", str(tmp_path / "inst"))
+    monkeypatch.setattr(lane_slot, "LANE_INSTALLS", str(tmp_path / "inst"))
     monkeypatch.setattr(lane_slot, "STRAY_DIR", str(tmp_path / "stray"))
     monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (0, 0, 0))   # the host's real free space is not under test unless a test sets it
     return r

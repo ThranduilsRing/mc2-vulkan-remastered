@@ -68,3 +68,31 @@ def test_install_gc_reports_test_scratch_prune(tmp_path):
     p = wd.Paths(tmp_path)
     ok, txt = wd.act_install_gc(p, 1_000_000, free_gb=200, runner=lambda: (0, "[lane_slot] gc freed 1.00 GB in 1 dirs\n"), pruner=lambda: 7)
     assert ok and "test scratch pruned 7" in txt
+
+
+def test_new_install_budget_refuses_under_the_floor():
+    from smoke_lib.paths import install_budget_refusal
+    gib = 2**30
+    assert install_budget_refusal("A:/mc2-seed/x", 20 * gib, free_bytes=60 * gib) is None
+    why = install_budget_refusal("A:/mc2-seed/x", 20 * gib, free_bytes=45 * gib)
+    assert why and why.startswith("SKIP:") and "30 GiB floor" in why
+
+
+def test_acquire_budget_checks_the_lane_install_drive_not_full_f(monkeypatch):
+    """A merge or lane slot writes its new install on the A: lane root; F: (merge-standing, scratch) only needs its 10 GiB hard floor."""
+    from types import SimpleNamespace
+    import pytest
+    import lane_slot
+    monkeypatch.delenv("MC2_MIN_FREE_GB", raising=False)
+    monkeypatch.setattr(lane_slot, "LANE_INSTALLS", "A:/lane-installs")
+    monkeypatch.setattr(lane_slot, "MAIN_ROOT", "A:/Games/mc2-main")
+    monkeypatch.setattr(lane_slot, "SCRATCH", "F:/mc2-tmp")
+    free = {"A": 100, "F": 21, "C": 50}
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=free[str(p)[0].upper()] * 2**30))
+    lane_slot.check_disk_budget()          # F: at 21 GiB no longer refuses a merge (12-17 DISPATCH-REFUSED merge-1217-042948)
+    free["F"] = 5
+    with pytest.raises(SystemExit, match=r"F: \(scratch\)"):
+        lane_slot.check_disk_budget()
+    free["F"], free["A"] = 21, 25
+    with pytest.raises(SystemExit, match=r"A: \(installs\)"):
+        lane_slot.check_disk_budget()

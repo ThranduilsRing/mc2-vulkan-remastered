@@ -48,6 +48,7 @@ def fake_gc(tmp_path, monkeypatch):
     root = tmp_path / "installs"
     root.mkdir()
     monkeypatch.setattr(lane_slot, "INSTALLS", str(root))
+    monkeypatch.setattr(lane_slot, "LANE_INSTALLS", str(root))
     monkeypatch.setattr(lane_slot, "SCRATCH", str(tmp_path / "scratch"))
     monkeypatch.setattr(lane_slot, "CRASH_ARCHIVE", str(tmp_path / "crash"))
     monkeypatch.setattr(lane_slot, "SLOT_PATHS", [])
