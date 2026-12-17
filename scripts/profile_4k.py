@@ -101,8 +101,9 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, g
     declared = rbb.environment(channel, *size)
     declared = {k: v for k, v in declared.items() if k not in {
         "MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS"}}
-    if "MC2_VK_SUN_CACHE_PX" in os.environ:
-        declared["MC2_VK_SUN_CACHE_PX"] = os.environ["MC2_VK_SUN_CACHE_PX"]
+    for key in ("MC2_VK_SUN_CACHE_PX", "MC2_DIAG_TAGS"):   # MC2_DIAG_TAGS=SUN_BAKE: PERF-54 sun cache readiness rows
+        if key in os.environ:
+            declared[key] = os.environ[key]
     declared.update(arm_env or {})   # PERF-41: the arm's overrides, on top of the same clean base for every arm
     env, record = rbb.capture.build_capture_env(rbb.SCENARIO, directory, 0, 30, False, declared)
     for key in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_DIR", "MC2_VISUAL_CAPTURE_FRAME", "MC2_VISUAL_SETTLE"):
