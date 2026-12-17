@@ -105,6 +105,7 @@ const std::unordered_set<std::string>& knownTags() {
         "CURSOR",        // [CURSOR] cursor draw event per frame (mechcmd2_frame.cpp) and the logistics start line. Opt-in; run_smoke adds it.
         "CMD_VERB", // [CMD_VERB] destroy-building / kill-generator / select-object / walk-unit-offscreen scenario verbs (code/missiongui_uicmd_verbs.cpp). Opt-in; needs MC2_TEST_SPAWN=1.
         "STATIC_LIGHT_ROW", // [STATIC_LIGHT_ROW v1] zero/out-of-range static light row census (gos_static_prop_registry*.cpp). Opt-in; run_smoke adds it.
+        "TERRAIN_STATE", // [terrain_state] per-main-frame terrain pipeline key and LOD/cull inputs as bench rows (vulkan_terrain_island_run.cpp). Opt-in.
     }).release();
     return *tags;
 }
