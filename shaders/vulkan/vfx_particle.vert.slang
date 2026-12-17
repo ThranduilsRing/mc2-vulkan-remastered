@@ -79,6 +79,76 @@ static const int kCornerIdx[6] = { 0, 1, 2, 2, 3, 1 };
 // Group additive mode (push constant blendMode).
 static const uint ADDITIVE_ONE_ONE = 2u;   // pure additive (GL OneOne); ADDITIVE_* mirrors VfxAdditive in vulkan_vfx_island.cpp
 
+// SHADERIZE-01 (gate MC2_VFX_TUBE_VS): SoA tube ribbons, push atlasColumns 0xfffffffc. Record layout: GameOS/gameos/vfx_tube_soa.h.
+// The instance index is the ribbon header's word offset in words[]; vertexID is ribbon-local. The CPU twin is appendRibbon
+// (gos_particle_bridge_tube.cpp) with beam_vfx.h tubeForeshorten / clampSection; constants mirror beam_vfx.h.
+static const uint kTubeVerts = 32u;      // kTubeRibbons(4) * kSections(4) * 2
+static const float kMinTubePx = 6.4;
+static const float kMinBeamPx = 8.0;
+// beam_vfx.h sectionPx: MC2-world ends through the terrain MVP; camRight.w / camUp.w are 2 / width and 2 / height.
+float tubeSectionPx(float3 e0, float3 e1) {
+    float4 c0 = mul(transpose(U.worldToClipGL), float4(e0, 1.0));
+    float4 c1 = mul(transpose(U.worldToClipGL), float4(e1, 1.0));
+    if (!(c0.w > 1e-3) || !(c1.w > 1e-3)) return -1.0;
+    float dx = (c0.x / c0.w - c1.x / c1.w) / U.camRight.w;
+    float dy = (c0.y / c0.w - c1.y / c1.w) / U.camUp.w;
+    return sqrt(dx * dx + dy * dy);
+}
+void tubeSoaVertex(uint i, uint hdr, out float3 worldPos, out float4 color, out float2 uv, out uint flags) {
+    uint soa = words[hdr];
+    uint n = words[hdr + 1u];
+    uint op = words[hdr + 3u];
+    flags = words[hdr + 2u];
+    float3 p = read3(soa + i * 3u);
+    color = read4(soa + n * 3u + i * 4u);
+    uv = read2(soa + n * 7u + i * 2u);
+    if (op == 1u) {
+        // Laser tube (tubeForeshorten): colour.a = this ribbon's share of the section's projected width; a section thinner than
+        // kMinTubePx is widened about the axis. The CPU writes alpha 1 to the first 32 vertices of a tube that is not 32 long.
+        if (n != kTubeVerts) {
+            if (i < kTubeVerts) color.a = 1.0;
+        } else {
+            uint s = (i >> 1u) & 3u;
+            float px[4];
+            float norm = 0.0;
+            bool clipped = false;
+            for (uint r = 0u; r < 4u; ++r) {
+                uint j = r * 8u + s * 2u;
+                float w = tubeSectionPx(read3(soa + j * 3u), read3(soa + j * 3u + 3u));
+                clipped = clipped || w < 0.0;
+                px[r] = max(0.0, w);
+                norm += px[r] * px[r];
+            }
+            norm = sqrt(2.0 * norm / 4.0);
+            if (!clipped && norm > 1e-3 && norm < kMinTubePx) {
+                uint j = i & ~1u;
+                float3 a = read3(soa + j * 3u), b = read3(soa + j * 3u + 3u);
+                float3 mid = 0.5 * (a + b), h = 0.5 * (b - a) * (kMinTubePx / norm);
+                p = (i & 1u) != 0u ? mid + h : mid - h;
+            }
+            color.a = norm > 1e-6 ? clamp(px[i >> 3u] / norm, 0.0, 1.0) : 1.0;
+        }
+    } else if (op == 2u) {
+        // PPC (clampSection, kMinBeamPx): a thinner cross-section widens and its energy falls by the same ratio.
+        uint j = i & ~1u;
+        float3 a = read3(soa + j * 3u), b = read3(soa + j * 3u + 3u);
+        float w = tubeSectionPx(a, b);
+        float f = 1.0;
+        if (w >= 0.0 && w < kMinBeamPx) {
+            if (w < 0.05) {
+                f = 0.0;
+            } else {
+                float3 mid = 0.5 * (a + b), h = 0.5 * (b - a) * (kMinBeamPx / w);
+                p = (i & 1u) != 0u ? mid + h : mid - h;
+                f = w / kMinBeamPx;
+            }
+        }
+        color.a *= f;
+    }
+    // Ops 1/2 carry MC2 world (the CPU path swaps them and the compact branch swaps back); op 0 is the RenderVertex space.
+    worldPos = op == 0u ? mc2ToRender(p) : p;
+}
+
 struct VSOut {
     float4 position : SV_Position;
     [[vk::location(0)]] float2 uv;
@@ -93,7 +163,7 @@ struct VSOut {
     [[vk::location(7)]] float3 worldPos;
 };
 [shader("vertex")]
-VSOut main(uint vertexID : SV_VulkanVertexID)
+VSOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInstanceID)
 {
     VSOut o;
     o.position = float4(0.0);
@@ -117,11 +187,15 @@ VSOut main(uint vertexID : SV_VulkanVertexID)
     o.blend = G.blendMode;
 #endif
     o.vegData=float4(0.0); o.vegAux=float2(0.0);   // vegetation has its own vertex shader (vfx_vegetation.vert); the fragment shader still reads these
-    if (G.atlasColumns == 0xfffffffdu) {
-        uint b = vertexID * 10u;
-        o.worldPos = mc2ToRender(read3(b));
+    if (G.atlasColumns == 0xfffffffdu || G.atlasColumns == 0xfffffffcu) {
+        if (G.atlasColumns == 0xfffffffcu) {
+            tubeSoaVertex(vertexID, instanceID, o.worldPos, o.color, o.uv, o.flags);
+        } else {
+            uint b = vertexID * 10u;
+            o.worldPos = mc2ToRender(read3(b));
+            o.color = read4(b+3u); o.uv = read2(b+7u); o.flags = words[b+9u];
+        }
         o.position = mul(transpose(U.worldToClipGL), float4(o.worldPos, 1.0));
-        o.color = read4(b+3u); o.uv = read2(b+7u); o.flags = words[b+9u];
         if ((o.flags & 128u) != 0u)
             o.position.xy += o.uv * float2(U.camRight.w, U.camUp.w) * o.position.w;
         // Laser beams (bit 12): the muzzle end sits inside the shooter's hull and would fail the depth test, so the first ~120 world

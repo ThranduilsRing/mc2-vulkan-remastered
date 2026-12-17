@@ -25,6 +25,7 @@ struct VfxParticleDraw {
     float    u0, v0;     // sprite sub-rect origin
     float    us, vs;     // sprite sub-rect size (per tile for a flipbook)
     uint32_t atlasColumns;  // > 1: per-particle frame index selects the tile; else static
+    uint32_t soaHeader = 0; // atlasColumns == kVfxSoaTubeAtlas only: index of the draw's VfxTubeSoaHeader (vfx_tube_soa.h)
 };
 
 extern "C" {
