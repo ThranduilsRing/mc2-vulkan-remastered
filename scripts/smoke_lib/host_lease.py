@@ -245,21 +245,31 @@ def pin_device(device: Optional[str]) -> Optional[str]:
 
 
 _HOST_GPU_NAMES: Optional[List[str]] = None
+#: Win32_VideoController reads (timeout s each). 12-17 merge-1217-141235: the one 20 s read timed out under a loaded board, the empty list
+#: was cached, and merge_gate's tier1 failed "host gate GPU could not be verified (adapter list unreadable)", shrinking a green stack.
+HOST_GPU_READS = (20, 60)
+HOST_GPU_RETRY_S = 300   # a failed read is retried by a later call after this long (never cached for the process)
+_HOST_GPU_FAILED_AT = float("-inf")
 
 
 def host_gpu_names() -> Optional[List[str]]:
     """Lower-case adapter names of THIS host (Win32_VideoController), cached; None when it cannot be read or a test redirects the lease."""
-    global _HOST_GPU_NAMES
+    global _HOST_GPU_NAMES, _HOST_GPU_FAILED_AT
     if redirected():
         return None
-    if _HOST_GPU_NAMES is None:
-        try:
-            from smoke_lib import crash_evidence
-            info = crash_evidence._gpu_info(20)
-            rows = info if isinstance(info, list) else [info] if isinstance(info, dict) else []
-            _HOST_GPU_NAMES = [str(r.get("Name", "")).lower() for r in rows if isinstance(r, dict) and r.get("Name")]
-        except Exception:
-            _HOST_GPU_NAMES = []
+    if not _HOST_GPU_NAMES and time.monotonic() - _HOST_GPU_FAILED_AT >= HOST_GPU_RETRY_S:
+        for timeout in HOST_GPU_READS:
+            try:
+                from smoke_lib import crash_evidence
+                info = crash_evidence._gpu_info(timeout)
+                rows = info if isinstance(info, list) else [info] if isinstance(info, dict) else []
+                _HOST_GPU_NAMES = [str(r.get("Name", "")).lower() for r in rows if isinstance(r, dict) and r.get("Name")]
+            except Exception:
+                _HOST_GPU_NAMES = []
+            if _HOST_GPU_NAMES:
+                break
+        else:
+            _HOST_GPU_FAILED_AT = time.monotonic()
     return _HOST_GPU_NAMES or None
 
 

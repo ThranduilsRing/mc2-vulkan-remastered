@@ -294,7 +294,8 @@ def attribute(row: str, log: str, tips: list[Tip], files_only: bool = False) -> 
 
 GIT_TOOL_DIRS = ("C:/Program Files/Git/usr/bin", "C:/Program Files/Git/bin")  # drive-path: ok Git for Windows coreutils
 INFRA_SIGNS = re.compile(r"command not found|is not recognized as an internal or external command|No module named |gate-state held by a live PID"
-                         r"|\S+ is being built by another process \([^)]*\)")   # ninja_build tree lock not free within MERGE_LOCK_WAIT_S
+                         r"|\S+ is being built by another process \([^)]*\)"   # ninja_build tree lock not free within MERGE_LOCK_WAIT_S
+                         r"|host gate GPU could not be verified")   # merge_gate: the host's adapter list was unreadable (141235 shrank a green stack on it)
 MERGE_LOCK_WAIT_S = 60   # 12-17 merge-1217-113612: ninja waited 905 s on a live lane's tree lock and the window died at its budget; a merge waits
                          # at most this long for a tree lock (MC2_BUILD_LOCK_WAIT for every row child), then the row fails with the holder named (exit 13)
 SLOT_GIT_MUTATIONS = {"reset", "checkout", "switch", "clean", "cherry-pick", "merge", "rebase", "stash", "worktree", "restore", "am", "apply"}
