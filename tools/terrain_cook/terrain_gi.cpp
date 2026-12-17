@@ -32,7 +32,7 @@ struct Terrain {
     // its half of this cell. Leaving the map or clearing its peak sees sky.
     bool hit(Vec o, Vec dir, Vec& point, Vec& normal) const {
         if (dir.z >= 0 && o.z >= peak) return false;
-        int x = int(o.x), y = int(o.y);
+        int x = o.x == cells ? cells-1 : int(o.x), y = o.y == cells ? cells-1 : int(o.y);
         float enter = 0;
         while (x >= 0 && y >= 0 && x < cells && y < cells) {
             const float tx = dir.x == 0 ? INFINITY : (x + (dir.x > 0) - o.x) / dir.x;
@@ -129,6 +129,50 @@ std::vector<uint8_t> bake(const Source& s, uint32_t side, uint32_t rays) {
     h.checksum = hash(std::span<const uint8_t>(bytes).subspan(sizeof(h)));
     std::memcpy(bytes.data(), &h, sizeof(h));
     return bytes;
+}
+std::vector<ProbeSample> bakeProbes(const Source& s, std::span<const ProbePos> probes, uint32_t rays) {
+    if (!validSource(s) || !rays || rays > 128 || probes.size() > (1u << 20))
+        throw std::invalid_argument("invalid terrain GI probe settings");
+    const Terrain terrain{s, int(s.vertices)-1, *std::max_element(s.grid.begin(), s.grid.end())/128};
+    const float east = 128.f*terrain.cells - s.halfMap;
+    for (const auto& p : probes) {
+        // Check world bounds before conversion so rounding cannot admit just-outside values.
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.height) ||
+            p.height < .5f || p.height > 4096 || p.x < -s.halfMap || p.x > east ||
+            p.y < -east || p.y > s.halfMap)
+            throw std::invalid_argument("invalid terrain GI probe position");
+    }
+    std::vector<ProbeSample> out(probes.size());
+    for (size_t i = 0; i < probes.size(); ++i) {
+        const auto& probe = probes[i];
+        const float x = (probe.x+s.halfMap)/128, y = (s.halfMap-probe.y)/128;
+        const int cx = std::min(int(x), terrain.cells-1), cy = std::min(int(y), terrain.cells-1);
+        const float fx = x-cx, fy = y-cy;
+        const Plane p = terrain.plane(cx, cy, fy > fx);
+        const Vec o = lift({x, y, p.z + fx*p.dx + fy*p.dy + probe.height/128});
+        uint32_t seed = static_cast<uint32_t>(i);
+        auto random = [&] {
+            seed = seed*1664525u + 1013904223u;
+            return float(seed >> 8)/16777216.f;
+        };
+        for (int hemisphere = 0; hemisphere < 2; ++hemisphere) {
+            Vec sum{};
+            float sky = 0;
+            const float phase = random()*6.2831853f;
+            for (uint32_t r = 0; r < rays; ++r) {
+                Vec q, normal, unused, unusedNormal;
+                const Vec d = cosine({0, 0, hemisphere ? -1.f : 1.f}, (r+.5f)/rays, phase+r*2.3999632f);
+                if (!terrain.hit(o, d, q, normal)) { ++sky; continue; }
+                const float u = random();
+                if (!terrain.hit(lift(q), cosine(normal, u, random()*6.2831853f), unused, unusedNormal))
+                    sum = sum + terrain.reflectance(q);
+            }
+            float* rgb = hemisphere ? out[i].lower : out[i].upper;
+            rgb[0] = sum.x/rays; rgb[1] = sum.y/rays; rgb[2] = sum.z/rays;
+            (hemisphere ? out[i].skyDown : out[i].skyUp) = sky/rays;
+        }
+    }
+    return out;
 }
 namespace {
 float unhalf(uint16_t h) {

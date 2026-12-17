@@ -346,3 +346,105 @@ TEST_CASE("terrain GI sampler: half decode special values (non-finite payload is
     CHECK(sampleBake(d, src, centreX(0), centreY(0)));                 // far texel is outside the footprint
     CHECK_FALSE(sampleBake(d, src, 1e6f, -1e6f));                      // clamped onto the bad corner
 }
+
+TEST_CASE("terrain GI probes: flat hemispheres and finite extent") {
+    std::vector<float> grid(49);
+    const std::vector<uint8_t> black{0,0,0,255};
+    const std::array probes{ProbePos{-64,64,.5f}, ProbePos{-64,64,4096}};
+    for (float base : {0.f, 262144.f, 9999000.f}) {
+        std::fill(grid.begin(), grid.end(), base);
+        const auto out = bakeProbes(makeSource(grid, black, 1, 1), probes, 128);
+        REQUIRE(out.size() == 2);
+        CHECK(out[0].skyUp == 1);
+        // All sampled rays land within the finite plane at this small height,
+        // including the ulp-scaled lift at high base elevation.
+        CHECK(out[0].skyDown == 0);
+        CHECK(out[1].skyUp == 1);
+        CHECK(out[1].skyDown > 0);
+        for (const auto& p : out) for (int c = 0; c < 3; ++c) {
+            CHECK(p.upper[c] == 0); CHECK(p.lower[c] == 0);
+        }
+    }
+}
+
+TEST_CASE("terrain GI probes: valley and reflectance") {
+    const auto grid = valley(0);
+    std::vector<uint8_t> rgba{0,0,0,255};
+    const std::array probes{ProbePos{-64,64,.5f}, ProbePos{-384,384,.5f}};
+    const auto cook = [&] { return bakeProbes(makeSource(grid, rgba, 1, 1), probes, 128); };
+    const auto black = cook();
+    CHECK(black[0].skyUp < black[1].skyUp);
+    for (const auto& p : black) for (int c = 0; c < 3; ++c) {
+        CHECK(p.upper[c] == 0); CHECK(p.lower[c] == 0);
+    }
+    rgba = {128,128,128,255};
+    const auto grey = cook();
+    CHECK(grey[0].upper[0] > 0); CHECK(grey[0].lower[0] > 0);
+    for (const auto& p : grey) for (int c = 1; c < 3; ++c) {
+        CHECK(p.upper[c] == p.upper[0]); CHECK(p.lower[c] == p.lower[0]);
+    }
+    rgba = {255,0,0,255};
+    const auto red = cook();
+    CHECK(red[0].upper[0] > 0); CHECK(red[0].lower[0] > 0);
+    CHECK(red[0].upper[1] == 0); CHECK(red[0].lower[2] == 0);
+}
+
+TEST_CASE("terrain GI probes: triangle origin rejects bilinear mutation") {
+    // a=d=0, b=c=-1024: triangle planes z=-8*(fx-fy) and
+    // z=-8*(fy-fx). At (.75,.5) and (.5,.75), z=-2 cells;
+    // bilinear z=-4 cells puts the probe deep below both triangles.
+    const std::vector<float> grid{0,-1024,-1024,0};
+    const std::vector<uint8_t> rgba{255,0,0,255};
+    const Source src{grid,2,128,rgba,1,1,-128,128,128};
+    for (const auto pos : {ProbePos{-32,64,.5f}, ProbePos{-64,32,.5f}}) {
+        const std::array probes{pos};
+        const auto p = bakeProbes(src, probes, 128)[0];
+        // DRAFT: verify tolerance and record production bilinear-origin mutation
+        // RED, then restored GREEN in the lane; drafting environment cannot build.
+        CHECK(p.skyDown < .9f);
+        CHECK(p.lower[0] > 0);
+        CHECK(p.lower[1] == 0);
+    }
+}
+
+TEST_CASE("terrain GI probes: validation edges and component determinism") {
+    const auto grid = valley(0);
+    const std::vector<uint8_t> rgba{255,80,20,255};
+    const auto src = makeSource(grid, rgba, 1, 1);
+    std::vector<ProbePos> probes;
+    // Traced span is x [-448,320], y [-320,448], not +/-halfMap.
+    for (float x : {-448.f,-64.f,320.f}) for (float y : {-320.f,64.f,448.f})
+        probes.push_back({x,y,.5f});
+    probes.push_back({-64,64,4096});
+    const auto a = bakeProbes(src, probes, 128), b = bakeProbes(src, probes, 128);
+    REQUIRE(a.size() == probes.size()); REQUIRE(b.size() == a.size());
+    for (size_t i = 0; i < a.size(); ++i) {
+        CHECK(a[i].skyUp == b[i].skyUp); CHECK(a[i].skyDown == b[i].skyDown);
+        for (int c = 0; c < 3; ++c) {
+            CHECK(a[i].upper[c] == b[i].upper[c]); CHECK(a[i].lower[c] == b[i].lower[c]);
+        }
+    }
+    for (float bad : {NAN, INFINITY, -INFINITY}) for (int field = 0; field < 3; ++field) {
+        ProbePos p{-64,64,1};
+        if (field == 0) p.x = bad; else if (field == 1) p.y = bad; else p.height = bad;
+        const std::array input{ProbePos{-64,64,1},p};
+        CHECK_THROWS_AS(bakeProbes(src,input,128), std::invalid_argument);
+    }
+    for (const auto p : {ProbePos{std::nextafter(-448.f,-INFINITY),64,1},
+                         ProbePos{std::nextafter(320.f,INFINITY),64,1},
+                         ProbePos{-64,std::nextafter(-320.f,-INFINITY),1},
+                         ProbePos{-64,std::nextafter(448.f,INFINITY),1}}) {
+        const std::array input{p};
+        CHECK_THROWS_AS(bakeProbes(src,input,128), std::invalid_argument);
+    }
+    for (float h : {-1.f,0.f,.0001f,std::nextafter(.5f,0.f),std::nextafter(4096.f,INFINITY)}) {
+        const std::array input{ProbePos{-64,64,h}};
+        CHECK_THROWS_AS(bakeProbes(src,input,128), std::invalid_argument);
+    }
+    for (uint32_t rays : {0u,129u}) CHECK_THROWS_AS(bakeProbes(src,probes,rays), std::invalid_argument);
+    auto invalid = src; invalid.vertices = 1;
+    CHECK_THROWS_AS(bakeProbes(invalid,probes,128), std::invalid_argument);
+    probes.resize((1u<<20)+1, ProbePos{-64,64,1});
+    CHECK_THROWS_AS(bakeProbes(src,probes,128), std::invalid_argument);
+    CHECK(bakeProbes(src,{},1).empty());
+}
