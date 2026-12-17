@@ -453,3 +453,24 @@ def test_main_run_proof_accepts_only_a_clean_detached_run_of_that_sha(tmp_path):
     assert not pc_run.main_run_proof(run(repo="x", branch="HEAD", sha=sha, dirty=True), "adc65b30")[0]
     assert not pc_run.main_run_proof(run(repo="x", branch="HEAD", sha="bbbbbbbb" + "0" * 32, dirty=False), "adc65b30")[0]
     assert not pc_run.main_run_proof(run(), "adc65b30")[0]                 # old run without provenance
+
+
+def test_the_build_rows_log_keeps_the_ninja_and_deploy_output(tmp_path, monkeypatch, capsys):
+    """merge-1217-011201: ensure_built appends ninja + deploy_payload output to <reports>/build.log, then the build row's own step log opened
+    the same path with "wb" and truncated it to 0 bytes, so a red build row's `log=` named an empty file (no compile error to attribute)."""
+    import re
+    repo, _ = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(pc_run, "whose_mc2", lambda: None)
+    monkeypatch.setattr(pc_run.deploy_coherence_gate, "enforce", lambda *a: None)
+    monkeypatch.setattr(pc_run.seed_restamp, "restamp", lambda **k: None)
+    monkeypatch.setattr(pc_run, "exe_sha", lambda *a: "x")
+
+    def fake_built(cx, need_toy, dry):
+        cx.out.mkdir(parents=True, exist_ok=True)
+        with open(cx.out / "build.log", "ab") as f:
+            f.write(b"code/foo.cpp(3): error C2065: 'x': undeclared identifier\n")
+        return 0
+    monkeypatch.setattr(pc_run, "ensure_built", fake_built)
+    pc_run.run_rows(["build"], repo, install=tmp_path / "installs" / "merge-x", fresh=True)
+    log = re.search(r"\[pc_run\] row=build rc=\S+ secs=\S+ log=(.+)", capsys.readouterr().out)[1].strip()
+    assert "error C2065" in Path(log).read_text(encoding="utf-8")

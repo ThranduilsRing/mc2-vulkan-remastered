@@ -816,7 +816,8 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             done[id(s)] = RC_LOCK_TIMEOUT
             return
         logpath = out / f"{s.name}.log"
-        with open(logpath, "wb") as log:
+        # The build row's log IS ensure_built's build.log (ninja + deploy output): append, never truncate it (merge-1217-011201: 0 bytes).
+        with open(logpath, "ab" if s.row == "build" else "wb") as log:
             if s.note:
                 log.write(f"[pc_run] {s.note}\n".encode())
             if s.prep == "valsum":
