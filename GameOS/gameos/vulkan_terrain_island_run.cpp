@@ -88,9 +88,11 @@ static mc2::terrain::FoldChoice main_view_fold(TerrainIsland* s, const Mc2Terrai
     if (m.side != feed.mapSide || m.cementVersion != feed.cementVersion || m.heightVersion != feed.heightVersion || m.visualVersion != visualVersion) {
         const size_t vside = visualLive ? static_cast<size_t>(feed.visualSide) : 0;
         const bool visualSized = visualLive && feed.visualHeightBytes >= vside * vside * sizeof(float);
-        m = mc2::terrain::buildSpecFoldMap(feed.mapSide, feed.cementCpu, static_cast<size_t>(feed.cementBytes / sizeof(uint32_t)),
-            feed.heightCpu, static_cast<size_t>(feed.heightBytes / sizeof(float)), visualSized ? feed.visualHeightCpu : nullptr,
-            visualSized ? feed.visualSide : 0);
+        const std::span<const uint32_t> cement = feed.cementCpu ? std::span<const uint32_t>(feed.cementCpu, static_cast<size_t>(feed.cementBytes / sizeof(uint32_t)))
+                                                                : std::span<const uint32_t>{};
+        const std::span<const float> heights = feed.heightCpu ? std::span<const float>(feed.heightCpu, static_cast<size_t>(feed.heightBytes / sizeof(float)))
+                                                              : std::span<const float>{};
+        m = mc2::terrain::buildSpecFoldMap(feed.mapSide, cement, heights, visualSized ? feed.visualHeightCpu : nullptr, visualSized ? feed.visualSide : 0);
         m.cementVersion = feed.cementVersion; m.heightVersion = feed.heightVersion; m.visualVersion = visualVersion;
         // DRAFT: a visual bake that is live but mis-sized leaves visualKnown false, so displaced patches never fold the shoreline.
     }

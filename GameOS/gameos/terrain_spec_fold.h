@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <mdspan>
 #include <span>
 #include <vector>
 
@@ -49,15 +50,15 @@ struct SpecFoldMap {
 
 // cementWords: every plane of mapSide^2 words the island uploads (cementBytes / 4 words); a size that is not a whole number of
 // planes leaves cementKnown false. visual: visualSide^2 floats or null.
-inline SpecFoldMap buildSpecFoldMap(int32_t side, const uint32_t* cementWords, size_t cementWordCount, const float* heights,
-                                    size_t heightCount, const float* visual, int32_t visualSide) {
+inline SpecFoldMap buildSpecFoldMap(int32_t side, std::span<const uint32_t> cementWords, std::span<const float> heights,
+                                    const float* visual, int32_t visualSide) {
     SpecFoldMap m;
     if (side <= 1) return m;
     m.side = side;
     const size_t plane = static_cast<size_t>(side) * static_cast<size_t>(side);
-    if (cementWords && cementWordCount >= plane && cementWordCount % plane == 0) {
+    if (cementWords.size() >= plane && cementWords.size() % plane == 0) {
         m.cementKnown = true;
-        const size_t planes = cementWordCount / plane;
+        const size_t planes = cementWords.size() / plane;
         const size_t w = static_cast<size_t>(side) + 1;
         m.cementSat.assign(w * w, 0u);
         for (int32_t y = 0; y < side; ++y) {
@@ -70,7 +71,7 @@ inline SpecFoldMap buildSpecFoldMap(int32_t side, const uint32_t* cementWords, s
             }
         }
     }
-    if (heights && heightCount == plane) {
+    if (heights.size() == plane) {
         m.heightKnown = true;
         m.blocks = (side - 1 + m.block - 1) / m.block;
         m.blockMinZ.assign(static_cast<size_t>(m.blocks) * m.blocks, std::numeric_limits<float>::infinity());
@@ -79,7 +80,8 @@ inline SpecFoldMap buildSpecFoldMap(int32_t side, const uint32_t* cementWords, s
             for (int32_t bx = 0; bx < m.blocks; ++bx) {
                 float mn = std::numeric_limits<float>::infinity();
                 const int32_t x0 = bx * m.block, y0 = by * m.block;
-                const int32_t x1 = std::min(x0 + m.block, side - 1), y1 = std::min(y0 + m.block, side - 1);
+                const int32_t x1 = std::min(x0 + m.block, side - 1);
+                const int32_t y1 = std::min(y0 + m.block, side - 1);
                 for (int32_t y = y0; y <= y1; ++y)
                     for (int32_t x = x0; x <= x1; ++x) {
                         const float h = heights[static_cast<size_t>(x) + static_cast<size_t>(y) * side];
@@ -109,10 +111,13 @@ struct FoldPatch {
 inline bool patchMayReadCement(const SpecFoldMap& m, const FoldPatch& p) {
     if (!m.cementKnown) return true;
     const int32_t pad = 1 + 2 * std::max(p.lodStep, 1);  // DRAFT: geomorph/edge-stitch reach; lane confirms against the vert shader
-    const int32_t x0 = std::clamp(std::min(p.x0, p.x1) - pad, 0, m.side - 1), x1 = std::clamp(std::max(p.x0, p.x1) + pad, 0, m.side - 1);
-    const int32_t y0 = std::clamp(std::min(p.y0, p.y1) - pad, 0, m.side - 1), y1 = std::clamp(std::max(p.y0, p.y1) + pad, 0, m.side - 1);
+    const int32_t x0 = std::clamp(std::min(p.x0, p.x1) - pad, 0, m.side - 1);
+    const int32_t x1 = std::clamp(std::max(p.x0, p.x1) + pad, 0, m.side - 1);
+    const int32_t y0 = std::clamp(std::min(p.y0, p.y1) - pad, 0, m.side - 1);
+    const int32_t y1 = std::clamp(std::max(p.y0, p.y1) + pad, 0, m.side - 1);
     const size_t w = static_cast<size_t>(m.side) + 1;
-    const uint32_t n = m.cementSat[(y1 + 1) * w + (x1 + 1)] - m.cementSat[y0 * w + (x1 + 1)] - m.cementSat[(y1 + 1) * w + x0] + m.cementSat[y0 * w + x0];
+    const std::mdspan<const uint32_t, std::dextents<size_t, 2>> sat(m.cementSat.data(), w, w);  // [row, col]
+    const uint32_t n = sat[y1 + 1, x1 + 1] - sat[y0, x1 + 1] - sat[y1 + 1, x0] + sat[y0, x0];
     return n != 0u;
 }
 
@@ -120,8 +125,10 @@ inline bool patchMayReadShore(const SpecFoldMap& m, const FoldPatch& p, float wa
     if (!m.heightKnown || !std::isfinite(waterElev) || !std::isfinite(affectedHeight)) return true;
     if (p.visualMode != 0 && !m.visualKnown) return true;  // displaced by data we did not see
     const int32_t pad = 2 * std::max(p.lodStep, 1);
-    const int32_t x0 = std::clamp(std::min(p.x0, p.x1) - pad, 0, m.side - 1), x1 = std::clamp(std::max(p.x0, p.x1) + pad, 0, m.side - 1);
-    const int32_t y0 = std::clamp(std::min(p.y0, p.y1) - pad, 0, m.side - 1), y1 = std::clamp(std::max(p.y0, p.y1) + pad, 0, m.side - 1);
+    const int32_t x0 = std::clamp(std::min(p.x0, p.x1) - pad, 0, m.side - 1);
+    const int32_t x1 = std::clamp(std::max(p.x0, p.x1) + pad, 0, m.side - 1);
+    const int32_t y0 = std::clamp(std::min(p.y0, p.y1) - pad, 0, m.side - 1);
+    const int32_t y1 = std::clamp(std::max(p.y0, p.y1) + pad, 0, m.side - 1);
     const int32_t last = m.blocks - 1;
     float mn = std::numeric_limits<float>::infinity();
     for (int32_t by = std::min(y0 / m.block, last); by <= std::min(y1 / m.block, last); ++by)

@@ -17,7 +17,7 @@ constexpr float kWater = 0.0f;
 struct Fixture {
     std::vector<uint32_t> cement = std::vector<uint32_t>(kSide * kSide, 0u);
     std::vector<float> height = std::vector<float>(kSide * kSide, 2000.0f);  // far above the water everywhere
-    SpecFoldMap map() const { return buildSpecFoldMap(kSide, cement.data(), cement.size(), height.data(), height.size(), nullptr, 0); }
+    SpecFoldMap map() const { return buildSpecFoldMap(kSide, cement, height, nullptr, 0); }
 };
 
 TerrainFrameUBO shippingUbo() {
@@ -108,11 +108,11 @@ TEST_CASE("terrain_spec_fold/skirts pull the patch down toward the water") {
 
 TEST_CASE("terrain_spec_fold/unknown data never folds") {
     Fixture fx;
-    const auto none = buildSpecFoldMap(kSide, nullptr, 0, nullptr, 0, nullptr, 0);
+    const auto none = buildSpecFoldMap(kSide, {}, {}, nullptr, 0);
     CHECK(patchMayReadCement(none, patchAt(2, 2)));
     CHECK(patchMayReadShore(none, patchAt(2, 2), kWater, affected()));
     // A cement buffer that is not whole planes, a NaN height and a displaced patch without the visual bake.
-    const auto odd = buildSpecFoldMap(kSide, fx.cement.data(), fx.cement.size() - 1, fx.height.data(), fx.height.size(), nullptr, 0);
+    const auto odd = buildSpecFoldMap(kSide, std::span<const uint32_t>(fx.cement).first(fx.cement.size() - 1), fx.height, nullptr, 0);
     CHECK(patchMayReadCement(odd, patchAt(2, 2)));
     fx.height[3 + 3 * kSide] = std::numeric_limits<float>::quiet_NaN();
     CHECK(patchMayReadShore(fx.map(), patchAt(2, 2), kWater, affected()));
@@ -128,7 +128,7 @@ TEST_CASE("terrain_spec_fold/the visual bake can lower a displaced patch into th
     const int32_t vside = (kSide - 1) * 4 + 1;
     std::vector<float> visual(static_cast<size_t>(vside) * vside, kWater + 400.0f);
     visual[10 + 10 * vside] = kWater + 2.0f;  // vertex (2.5, 2.5): inside patch (2,2)-(6,6)
-    const auto m = buildSpecFoldMap(kSide, fx.cement.data(), fx.cement.size(), fx.height.data(), fx.height.size(), visual.data(), vside);
+    const auto m = buildSpecFoldMap(kSide, fx.cement, fx.height, visual.data(), vside);
     REQUIRE(m.visualKnown);
     auto p = patchAt(2, 2); p.visualMode = 2;
     CHECK(patchMayReadShore(m, p, kWater, affected()));
