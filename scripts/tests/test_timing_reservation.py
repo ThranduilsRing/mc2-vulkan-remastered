@@ -250,7 +250,8 @@ def test_playpath_and_player_path_are_the_timed_rows():
     assert not timed_row.is_timed("tier1") and not timed_row.is_timed("capture-before")
 
 
-def test_timed_row_reserves_drains_freezes_runs_then_releases():
+def test_timed_row_reserves_drains_freezes_runs_then_releases(monkeypatch):
+    monkeypatch.setenv("MC2_GATE_TIMED_ROW", "1")
     lease = RowLease(busy_polls=3)
     seen, waited = run_row("playpath", lease)
     assert [s for s in seen if isinstance(s, tuple)][0] == ("freeze", "merge-gate playpath", timed_row.HOLD_S, True)
@@ -258,7 +259,8 @@ def test_timed_row_reserves_drains_freezes_runs_then_releases():
     assert waited == 6 and not lease.reserved and lease.log[-1] == "unreserve"
 
 
-def test_timed_row_runs_anyway_when_the_host_does_not_drain():
+def test_timed_row_runs_anyway_when_the_host_does_not_drain(monkeypatch):
+    monkeypatch.setenv("MC2_GATE_TIMED_ROW", "1")
     lease = RowLease(busy_polls=10 ** 6)
     seen, waited = run_row("playpath", lease, drain_wait_s=20)
     assert "row" in seen and any("did not drain" in str(s) for s in seen) and waited >= 20 and not lease.reserved
@@ -271,6 +273,10 @@ def test_other_rows_are_untouched():
 
 
 def test_timed_row_off_switch(monkeypatch):
+    monkeypatch.delenv("MC2_GATE_TIMED_ROW", raising=False)   # off by default (owner 12-17)
+    lease = RowLease(busy_polls=5)
+    seen, _ = run_row("playpath", lease)
+    assert seen == ["row"] and lease.log == []
     monkeypatch.setenv("MC2_GATE_TIMED_ROW", "0")
     lease = RowLease(busy_polls=5)
     seen, _ = run_row("playpath", lease)
