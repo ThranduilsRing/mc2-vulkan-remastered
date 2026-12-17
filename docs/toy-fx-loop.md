@@ -43,6 +43,11 @@ shot, `--seq-dt` apart) and, with `--ab`, `ab.png` (each variant side by side: e
 On the box (or on the PC 2070 with `--local`, or by itself when the box does not answer): `py -3 tools/box_run.py --gpu auto -- "toyfx:laser,pulse:day,night:1920x1080,4096x2160:8"`; the sheets land under the run's report dir (`toyfx/`).
 On the PC use the 2070 only (`--gpu 2070`, `MC2_VK_DEVICE=2070`), headless and offscreen.
 
+Beam readability numbers (LOOK-TGT-A, look-neutral): `py -3 tools/pc_run.py -- "toybeam:laser,mlaser,pulse,mpulse:day:1920x1080,4096x2160:game;low;close"`
+renders every shot with its beams and without (`--ab "fire=" "bg=--fx none"`), then `tools/toy_scene/beam_readability.py batch` writes
+`toybeam/beam_table.md`: beam FWHM, endpoint flash diameter and flash/beam hierarchy per shot, as px and % of image height, beside the
+reference measurements of reviews/look-target-images-astra-1212.md section 4.1 (ref 13: beam 3 px, impact 32 px at 864 high = 10.7x).
+
 ## The loop for a look lane
 
 1. Start the toy once with `--watch-src` on your worktree's `shaders/vulkan`, at the look you are tuning (night + low is the hard one).
