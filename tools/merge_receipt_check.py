@@ -7,7 +7,7 @@ WHY (compaction audit 12-11, E:/mc2-live/proofs/compaction-audit/REPORT.md secti
 compactions. This tool replaces the prose with git facts.
 
 Checks (all by git, never by memory):
-  identity (--phase pre|post): when --branch is given the branch tip must equal --reviewed; when --worktree is given its HEAD must equal
+  identity (--phase pre|post): when --branch is given the branch tip (origin/<branch> when no local branch) must equal --reviewed; when --worktree is given its HEAD must equal
           --reviewed (a detached worktree HEAD is the usual reviewed state; a branch that points elsewhere is the VEG-06.2 failure).
   landed   (--phase post, the default): `git cherry <main> <reviewed>` must show no '+' line, i.e. every reviewed commit is on main by
           patch equivalence (a rebased push still passes). Missing commits are listed by sha and subject.
@@ -92,13 +92,17 @@ def check(root: str, reviewed: str, *, item: str = "", branch: str | None = None
     if phase == "post":
         rc.main = rev(root, main)
     if branch:
-        try:
-            tip = rev(root, branch)
-        except RefError:
-            rc.fail(f"branch {branch} does not exist")
-        else:
-            if tip != rc.reviewed:
-                rc.fail(f"branch {branch} tip {tip[:10]} != reviewed {rc.reviewed[:10]}")
+        tip = ""
+        for ref in (branch, "origin/" + branch):   # 12-17 199g: a tip pushed from another clone has only origin/<branch> here
+            try:
+                tip = rev(root, ref)
+                break
+            except RefError:
+                continue
+        if not tip:
+            rc.fail(f"branch {branch} does not exist (nor origin/{branch})")
+        elif tip != rc.reviewed:
+            rc.fail(f"branch {branch} tip {tip[:10]} != reviewed {rc.reviewed[:10]}")
     if worktree:
         try:
             head = rev(worktree, "HEAD")
