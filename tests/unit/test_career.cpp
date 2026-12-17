@@ -208,5 +208,6 @@ TEST_CASE("Career: LogisticsData::save refuses the whole save when the career is
     REQUIRE(q.good());
     const std::string qs((std::istreambuf_iterator<char>(q)), std::istreambuf_iterator<char>());
     CHECK(qs.find("\tLogisticsData::instance->save(tmpSaveFile);") == std::string::npos);
-    CHECK(qs.find("if (logisticsResult != 0)") != std::string::npos);
+    CHECK(qs.find("logisticsResult = LogisticsData::instance->save(tmpSaveFile)") != std::string::npos);
+    CHECK(qs.find("&& logisticsResult == 0") != std::string::npos);
 }
