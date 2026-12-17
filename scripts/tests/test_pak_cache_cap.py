@@ -79,3 +79,13 @@ def test_wait_outlasts_a_nine_minute_pack(tmp_path, monkeypatch, capsys):
         assert clock[0] == 540
     assert len(attempts) > 1
     assert "waiting for pack holder" in capsys.readouterr().out
+
+
+def test_pak_cache_lives_on_the_build_drive_not_the_install_ssd():
+    """merge-1217-002757: F: (installs, 38 GB free, the rest the owner's) refused the 6.8 GB loose-pack cache write at the 30 GiB floor after a
+    461 s convert, so every merge deploy repacked and failed again. The cache is a cook cache: it lives beside COOK_CACHE_ROOT on A:."""
+    from pathlib import Path
+    from smoke_lib import paths
+    if os.environ.get("MC2_PAK_CACHE"):
+        pytest.skip("MC2_PAK_CACHE overrides the default")
+    assert Path(dp.PAK_CACHE_ROOT) == Path(paths.BUILD_DRIVE + "/mc2-pak-cache")

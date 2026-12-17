@@ -4192,7 +4192,10 @@ def prepare_seed_delta(items, target, full_verify=False, allow_legacy=False):
     return verified
 
 
-PAK_CACHE_ROOT = Path(os.environ.get("MC2_PAK_CACHE", (INSTALL_ROOT + '/_pak-cache')))
+# A cook cache, so it sits beside COOK_CACHE_ROOT on the build drive: on F: (installs; the owner's data fills the rest) the 6.8 GB loose-pack
+# entry was refused at the 30 GiB floor after a 461 s convert, so every merge deploy repacked and failed again (merge-1217-002757).
+from smoke_lib.paths import BUILD_DRIVE as _BUILD_DRIVE  # noqa: E402
+PAK_CACHE_ROOT = Path(os.environ.get("MC2_PAK_CACHE", (_BUILD_DRIVE + '/mc2-pak-cache')))
 PAK_REL = "paks/stock.mc2pak"
 
 
