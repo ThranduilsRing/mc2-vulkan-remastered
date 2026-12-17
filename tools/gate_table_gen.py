@@ -23,6 +23,7 @@ MODES (called from gate_gen.py)
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -396,16 +397,27 @@ def check(root, rebuild=False):
         fails.append("per-site rule overrides rose: %d (baseline %d)" % (ov, base))
     if rebuild and not fails:
         td = persistent_build_dir(root)
-        exe = build_gate_dump(root, td)
-        if exe is None:
-            fails.append("tools/gate_dump did not build")
-        else:
+        want = open(os.path.join(root, TABLE_JSON_REL.replace("/", os.sep)), "r", encoding="utf-8",
+                    newline="").read()
+        for attempt in (0, 1):
+            exe = build_gate_dump(root, td)
+            if exe is None:
+                fails.append("tools/gate_dump did not build")
+                break
             r = subprocess.run([exe], capture_output=True, text=True, **nofocus.hidden_kwargs())
-            want = open(os.path.join(root, TABLE_JSON_REL.replace("/", os.sep)), "r", encoding="utf-8",
-                        newline="").read()
+            if r.returncode == 0 and r.stdout.replace("\r\n", "\n") == want.replace("\r\n", "\n"):
+                break
+            if attempt == 0:
+                # 12-17 (wt-pool-02): the kept incremental build's gate_dump.exe (02:13) was never relinked after gate_rows_3.inc
+                # gained a row (MSBuild said up to date), so a consistent table read as drift and refused a push. A mismatch is
+                # judged only by a clean build: wipe the kept dir once and rebuild.
+                print("gate_table_gen: gate_dump disagrees with %s; rebuilding it clean before judging" % TABLE_JSON_REL)
+                shutil.rmtree(td, ignore_errors=True)
+                os.makedirs(td, exist_ok=True)
+                continue
             if r.returncode != 0:
                 fails.append("gate_dump exited %d" % r.returncode)
-            elif r.stdout.replace("\r\n", "\n") != want.replace("\r\n", "\n"):
+            else:
                 fails.append("%s differs from what the compiled table emits: rebuild tools/gate_dump and commit "
                              "its output (default/doc/owner drift)" % TABLE_JSON_REL)
     return fails
