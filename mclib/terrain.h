@@ -448,6 +448,8 @@ class Terrain
 		void clearObjVerticesActive (void);
 
 		void resetVisibleVertices(long maxVisibleVertices);
+		// Both visible lists exist at this size: resetVisibleVertices(side) would only redo the same allocation.
+		bool visibleListsSized(long side) const { return vertexList && quadList && visibleVerticesPerSide == side; }
 
 		void getColorMapName (FitIniFile *file);
 		void setColorMapName (char *mapName);
