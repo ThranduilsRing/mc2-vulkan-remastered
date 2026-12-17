@@ -58,6 +58,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "../../mclib/anim_freeze.h"   // MC2_SMOKE_FREEZE_ANIM: tree sway holds still for pixel self-floors
 #include "vk_rt_scene.h"
 #include "vk_rt_descriptors.h"
+#include "vk_pipeline_registry.h"   // PERF-32: the props island enumerates its main-set pipelines at device init
 #include "texture_decode.h"
 #include "vk_texture_residency.h"
 #include "vk_vegetation_ground.h"
@@ -937,6 +938,208 @@ bool cp_upload_hot_table(ColorPropIsland* s, std::span<const float> colours) {
 }
 
 // One-time init.
+
+// ---- PERF-32 slice 2: the tier-1 props descriptions, written once for init_island and the pipeline registry (vk_pipeline_registry.h). ----
+// uPropTex[] length on this device: non-update-after-bind layouts must fit maxPerStageDescriptorSamplers (HD 630: 64); Low/Potato never upload per-object maps.
+uint32_t prop_tex_slots(VkPhysicalDevice phys, uint32_t* drawIndirectLimit) {
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(phys, &props);
+    if (drawIndirectLimit) *drawIndirectLimit = props.limits.maxDrawIndirectCount;
+    const uint32_t room = std::min(props.limits.maxPerStageDescriptorSamplers, props.limits.maxPerStageDescriptorSampledImages);
+    uint32_t slots = mc2::options::lowCost() ? 1u : std::clamp(room > 32u ? room - 32u : 1u, 1u, kPropTextureSlots);
+    // Test knob: force a small slot count to exercise the more-maps-than-slots path (0 = off). Never raises the device-derived count.
+    const int forced = static_cast<int>(mc2::gate::get<"MC2_VK_PROP_TEX_SLOTS">());
+    if (forced > 0) slots = std::min(slots, static_cast<uint32_t>(forced));
+    return slots;
+}
+
+// The set-0 layout (owning its arrays; lci points into this struct, so it is not copied).
+struct PropSetLayoutDesc {
+    VkDescriptorSetLayoutBinding b[32]{};
+    VkDescriptorBindingFlags flags[20]{};
+    uint32_t nb = 0;
+    VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+    VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    PropSetLayoutDesc() = default;
+    PropSetLayoutDesc(const PropSetLayoutDesc&) = delete;
+    PropSetLayoutDesc& operator=(const PropSetLayoutDesc&) = delete;
+};
+void prop_set_layout(PropSetLayoutDesc& d, bool tier1, bool materialBindings, bool lightBinding, uint32_t texSlots) {
+    VkDescriptorSetLayoutBinding* b = d.b;
+    uint32_t nb = 0;
+    b[nb].binding = 0; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
+    b[nb].binding = 1; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
+    if (materialBindings) {
+        b[nb].binding = 2; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
+        b[nb].binding = 3; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        b[nb].descriptorCount = mc2::prop_buckets::kMaxBuckets; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;   // PROP-ARRAY-BUCKETS
+    }
+    if (lightBinding) {
+        b[nb].binding = 4; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
+    }
+    if (materialBindings) {
+        b[nb].binding = 5; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
+        b[nb].binding = 6; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        b[nb].descriptorCount = mc2::prop_buckets::kMaxBuckets; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;   // PROP-ARRAY-BUCKETS
+    }
+    if (tier1) {   // the hot-colour table is read by the tier-1 vertex shader in every mode
+        b[nb].binding = 7; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
+    }
+    b[nb].binding = 9; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; ++nb;   // the HZB visibility words feed the compaction pass
+    if (tier1) {   // GPU-driven props: run table, compacted slots, indirect commands (the packet rows are read by device address, no binding)
+        b[nb].binding = 16; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; ++nb;
+        b[nb].binding = 17; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT; ++nb;
+        b[nb].binding = 18; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; ++nb;
+    }
+    b[nb].binding = 10; b[nb].descriptorCount = 1;
+    b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
+    b[nb].binding = 11; b[nb].descriptorCount = 1;
+    b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
+    b[nb].binding = 12; b[nb].descriptorCount = 1;
+    b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
+    b[nb].binding = 14; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
+    b[nb].binding = 24; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
+    b[nb].binding = 25; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
+    // Per-object texture table (binding 13): descriptor-indexing array, only the slots a map uses are written.
+    const uint32_t kTexBinding = 13;
+    b[nb].binding = kTexBinding; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[nb].descriptorCount = texSlots; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
+    for (uint32_t k = 0; k < nb; ++k)
+        if (b[k].binding == kTexBinding) d.flags[k] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+    d.nb = nb;
+    d.bfi.bindingCount = nb; d.bfi.pBindingFlags = d.flags;
+    d.lci.pNext = &d.bfi;
+    d.lci.bindingCount = nb; d.lci.pBindings = d.b;
+}
+
+// One tier-1 main-set pipeline. The variants are the colour pass's phases: opaque (FS discards compiled out), the core depth pre-pass, the
+// core colour pass (EQUAL, no write) and the coverage fringe; each single-sided (cull back) or double-sided (cull none, kTwoSided).
+enum class PropVariant : uint8_t { Opaque, OpaqueDbl, Depth, DepthDbl, Core, CoreDbl, Fringe, FringeDbl };
+struct PropPipelineRecipe {
+    VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkFormat fmts[3]{VK_FORMAT_UNDEFINED, VK_FORMAT_UNDEFINED, VK_FORMAT_UNDEFINED};   // colour0, normal, object id (UNDEFINED when the id buffer is off)
+    VkFormat depthFmt = VK_FORMAT_UNDEFINED;
+    bool haveId = false;
+    uint32_t texSlots = 1;
+    bool debugView = false;
+};
+// The complete create info, owning every nested struct. Zeroed whole (padding included): a recipe key hashes these bytes.
+struct PropPipelineBuild {
+    PropPipelineBuild() { std::memset(static_cast<void*>(this), 0, sizeof *this); }
+    PropPipelineBuild(const PropPipelineBuild&) = delete;
+    PropPipelineBuild& operator=(const PropPipelineBuild&) = delete;
+    VkVertexInputBindingDescription vib;
+    VkVertexInputAttributeDescription via[5];
+    VkPipelineVertexInputStateCreateInfo vin;
+    VkPipelineInputAssemblyStateCreateInfo ia;
+    VkPipelineViewportStateCreateInfo vps;
+    VkPipelineRasterizationStateCreateInfo rs;
+    VkPipelineMultisampleStateCreateInfo ms;
+    VkPipelineDepthStencilStateCreateInfo ds;
+    VkPipelineColorBlendAttachmentState cba[3];
+    VkPipelineColorBlendStateCreateInfo cb;
+    VkDynamicState dyn[2];
+    VkPipelineDynamicStateCreateInfo dsci;
+    VkPipelineShaderStageCreateInfo stages[2];
+    int specData[6];
+    VkSpecializationMapEntry entries[6];
+    VkSpecializationInfo spec;
+    VkPipelineRenderingCreateInfo rendering;
+    VkGraphicsPipelineCreateInfo gp;
+};
+// Fills `b` exactly as init_island's main-set sequence left its locals for this variant (same state, same specialization bytes).
+void prop_fill_pipeline(PropPipelineBuild& b, const PropPipelineRecipe& r, PropVariant v) {
+    const bool dbl = v == PropVariant::OpaqueDbl || v == PropVariant::DepthDbl || v == PropVariant::CoreDbl || v == PropVariant::FringeDbl;
+    const bool opaque = v == PropVariant::Opaque || v == PropVariant::OpaqueDbl;
+    const bool depthOnly = v == PropVariant::Depth || v == PropVariant::DepthDbl;
+    const bool core = v == PropVariant::Core || v == PropVariant::CoreDbl;
+    const bool fringe = v == PropVariant::Fringe || v == PropVariant::FringeDbl;
+    b.vib.binding = 0;
+    b.vib.stride = mc2_static_prop_vertex_stride();   // batcher's kVertexStride (pipeline is baked before upload)
+    b.vib.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    b.via[0] = {0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0};
+    b.via[1] = {1, 0, VK_FORMAT_R32G32B32_SFLOAT, 12};
+    b.via[2] = {2, 0, VK_FORMAT_R32G32_SFLOAT, 24};
+    b.via[3] = {3, 0, VK_FORMAT_R32_UINT, 32};
+    b.via[4] = {4, 0, VK_FORMAT_R32_UINT, 36};
+    b.vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    b.vin.vertexBindingDescriptionCount = 1; b.vin.pVertexBindingDescriptions = &b.vib;
+    b.vin.vertexAttributeDescriptionCount = 5; b.vin.pVertexAttributeDescriptions = b.via;
+    b.ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    b.ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    b.vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    b.vps.viewportCount = 1; b.vps.scissorCount = 1;
+    b.rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    b.rs.polygonMode = VK_POLYGON_MODE_FILL;
+    b.rs.cullMode = dbl ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
+    b.rs.frontFace = VK_FRONT_FACE_CLOCKWISE;
+    b.rs.lineWidth = 1.0f;
+    b.ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    b.ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    b.ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    b.ds.depthTestEnable = VK_TRUE;
+    b.ds.depthWriteEnable = (core || fringe) ? VK_FALSE : VK_TRUE;   // the fringe follows the core pass, which turned the write off
+    b.ds.depthCompareOp = core ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
+    const VkColorComponentFlags all = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    for (auto& a : b.cba) { a.blendEnable = VK_FALSE; a.colorWriteMask = all; }
+    if (!r.haveId) b.cba[2].colorWriteMask = 0;
+    if (depthOnly) for (auto& a : b.cba) a.colorWriteMask = 0;
+    if (fringe) {
+        b.cba[0].blendEnable = VK_TRUE;
+        b.cba[0].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        b.cba[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        b.cba[0].colorBlendOp = VK_BLEND_OP_ADD;
+        b.cba[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        b.cba[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        b.cba[0].alphaBlendOp = VK_BLEND_OP_ADD;
+        b.cba[1].blendEnable = VK_FALSE;
+        b.cba[1].colorWriteMask = 0;
+        b.cba[2].colorWriteMask = 0;
+    }
+    b.cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    b.cb.attachmentCount = 3; b.cb.pAttachments = b.cba;
+    b.dyn[0] = VK_DYNAMIC_STATE_VIEWPORT; b.dyn[1] = VK_DYNAMIC_STATE_SCISSOR;
+    b.dsci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    b.dsci.dynamicStateCount = 2; b.dsci.pDynamicStates = b.dyn;
+    // Constant 0 quality, 1 uPropTex[] length, 2 kOpaqueOnly, 11 kTwoSided, 15 kDepthOnly, 20 kDebugViewSpec.
+    const int quality = mc2::options::lowCost() ? (mc2::options::current().baseQuality == 0 ? 0 : 1) : 2;
+    const int data[6] = {quality, static_cast<int>(r.texSlots), opaque ? 1 : 0, dbl ? 1 : 0, depthOnly ? 1 : 0, r.debugView ? 1 : 0};
+    std::memcpy(b.specData, data, sizeof data);
+    const VkSpecializationMapEntry entries[6] = {{0, 0, sizeof(int)}, {1, sizeof(int), sizeof(int)}, {2, 2 * sizeof(int), sizeof(int)}, {11, 3 * sizeof(int), sizeof(int)}, {15, 4 * sizeof(int), sizeof(int)}, {20, 5 * sizeof(int), sizeof(int)}};
+    std::memcpy(b.entries, entries, sizeof entries);
+    b.spec = {6, b.entries, sizeof(b.specData), b.specData};
+    b.stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    b.stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; b.stages[0].module = r.vert; b.stages[0].pName = "main"; b.stages[0].pSpecializationInfo = &b.spec;
+    b.stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    b.stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; b.stages[1].module = r.frag; b.stages[1].pName = "main"; b.stages[1].pSpecializationInfo = &b.spec;
+    b.rendering = mc2vk::dynrender::pipelineInfo(3, r.fmts, r.depthFmt);
+    b.gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    b.gp.pNext = &b.rendering;
+    b.gp.stageCount = 2; b.gp.pStages = b.stages;
+    b.gp.pVertexInputState = &b.vin; b.gp.pInputAssemblyState = &b.ia;
+    b.gp.pViewportState = &b.vps; b.gp.pRasterizationState = &b.rs;
+    b.gp.pMultisampleState = &b.ms; b.gp.pDepthStencilState = &b.ds; b.gp.pColorBlendState = &b.cb;
+    b.gp.pDynamicState = &b.dsci;
+    b.gp.layout = r.layout; b.gp.renderPass = VK_NULL_HANDLE; b.gp.subpass = 0;
+}
+
 bool init_island(ColorPropIsland* s, int w, int h) {
     s->w = w; s->h = h;
     ++g_health.attempted;
@@ -1061,81 +1264,10 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         // Base bindings 0(UBO),1(inst SSBO); optional +4(LightsData SSBO, VS). Material
         // (tier1 + MC2_VK_PROP_MATERIAL): +2(alpha-OFF layer SSBO VS), 3(alpha-OFF albedo
         // FS), 5(alpha-ON layer SSBO VS), 6(alpha-ON albedo FS).
-        {
-            // Non-update-after-bind layouts must fit maxPerStageDescriptorSamplers (HD 630: 64). Low/Potato never upload per-object maps.
-            VkPhysicalDeviceProperties props{};
-            vkGetPhysicalDeviceProperties(s->phys, &props);
-            s->drawIndirectLimit = props.limits.maxDrawIndirectCount;
-            const uint32_t room = std::min(props.limits.maxPerStageDescriptorSamplers, props.limits.maxPerStageDescriptorSampledImages);
-            s->propTexSlots = mc2::options::lowCost() ? 1u : std::clamp(room > 32u ? room - 32u : 1u, 1u, kPropTextureSlots);
-            // Test knob: force a small slot count to exercise the more-maps-than-slots path (0 = off). Never raises the device-derived count.
-            const int forced = static_cast<int>(mc2::gate::get<"MC2_VK_PROP_TEX_SLOTS">());
-            if (forced > 0) s->propTexSlots = std::min(s->propTexSlots, static_cast<uint32_t>(forced));
-        }
-        VkDescriptorSetLayoutBinding b[32]{};
-        uint32_t nb = 0;
-        b[nb].binding = 0; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
-        b[nb].binding = 1; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
-        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
-        if (materialBindings) {
-            b[nb].binding = 2; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
-            b[nb].binding = 3; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            b[nb].descriptorCount = mc2::prop_buckets::kMaxBuckets; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;   // PROP-ARRAY-BUCKETS
-        }
-        if (lightBinding) {
-            b[nb].binding = 4; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
-            b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
-        }
-        if (materialBindings) {
-            b[nb].binding = 5; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
-            b[nb].binding = 6; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            b[nb].descriptorCount = mc2::prop_buckets::kMaxBuckets; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;   // PROP-ARRAY-BUCKETS
-        }
-        if (s->tier1) {   // the hot-colour table is read by the tier-1 vertex shader in every mode
-            b[nb].binding = 7; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
-        }
-        b[nb].binding = 9; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; ++nb;   // the HZB visibility words feed the compaction pass
-        if (s->tier1) {   // GPU-driven props: run table, compacted slots, indirect commands (the packet rows are read by device address, no binding)
-            b[nb].binding = 16; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; ++nb;
-            b[nb].binding = 17; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT; ++nb;
-            b[nb].binding = 18; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; ++nb;
-        }
-        b[nb].binding = 10; b[nb].descriptorCount = 1;
-        b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
-        b[nb].binding = 11; b[nb].descriptorCount = 1;
-        b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
-        b[nb].binding = 12; b[nb].descriptorCount = 1;
-        b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
-        b[nb].binding = 14; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
-        b[nb].binding = 24; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
-        b[nb].binding = 25; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
-        // Per-object texture table (binding 13): descriptor-indexing array, only the slots a map uses are written.
-        const uint32_t kTexBinding = 13;
-        b[nb].binding = kTexBinding; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[nb].descriptorCount = s->propTexSlots; b[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
-        VkDescriptorBindingFlags bindFlags[20]{};
-        for (uint32_t k = 0; k < nb; ++k)
-            if (b[k].binding == kTexBinding) bindFlags[k] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
-        VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-        bfi.bindingCount = nb; bfi.pBindingFlags = bindFlags;
-        VkDescriptorSetLayoutCreateInfo lci{};
-        lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.pNext = &bfi;
-        lci.bindingCount = nb; lci.pBindings = b;
+        s->propTexSlots = prop_tex_slots(s->phys, &s->drawIndirectLimit);
+        PropSetLayoutDesc layoutDesc;
+        prop_set_layout(layoutDesc, s->tier1, materialBindings, lightBinding, s->propTexSlots);
+        const VkDescriptorSetLayoutCreateInfo& lci = layoutDesc.lci;
         if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); })) {
             vlog("vkCreateDescriptorSetLayout failed."); return false;
         }
@@ -1340,33 +1472,40 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         gp.pNext = &t1Rendering;
         gp.layout = s->playout.get(); gp.renderPass = VK_NULL_HANDLE; gp.subpass = 0;
         // opaque = FS discards compiled out (kOpaqueOnly) so early Z runs; dbl = cull none + back-face lighting (kTwoSided).
-        auto makePipe = [&](mc2vk::OwnedPipeline& dst, std::string_view name, bool opaque, bool dbl, bool depthOnly = false, int sunIdx = -1) {
+        // PERF-32 slice 2: the main set is described by prop_fill_pipeline, the function the pipeline registry enumerates with, so what the
+        // workers prewarm is what is built here. The locals above stay the planar set's starting state (rs/ds/cba are still stepped below).
+        PropPipelineRecipe mainRecipe;
+        mainRecipe.vert = s->t1_vert.get(); mainRecipe.frag = s->t1_frag.get(); mainRecipe.layout = s->playout.get();
+        std::memcpy(mainRecipe.fmts, s->t1_fmts, sizeof mainRecipe.fmts); mainRecipe.depthFmt = s->t1_depthFmt;
+        mainRecipe.haveId = s->t1_haveId; mainRecipe.texSlots = s->propTexSlots; mainRecipe.debugView = s->debugViewBuilt;
+        auto makePipe = [&](mc2vk::OwnedPipeline& dst, std::string_view name, PropVariant variant, bool opaque, bool dbl, bool depthOnly = false, int sunIdx = -1) {
             if (s->imageSource) return true;   // the reflection island records only the planar set below; the main set is the main island's
             rs.cullMode = dbl ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
             specData[2] = opaque ? 1 : 0; specData[3] = dbl ? 1 : 0; specData[4] = depthOnly ? 1 : 0;
-            if (!mc2vk::create(dst, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) {
+            PropPipelineBuild build;
+            prop_fill_pipeline(build, mainRecipe, variant);
+            if (!mc2vk::create(dst, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &build.gp, nullptr, h); })) {
                 vlog("TIER-1 %s vkCreateGraphicsPipelines failed.", name.data()); setFallback("tier1_pipeline_failed"); return false;
             }
             mc2vk::nameObject(s->device, dst.get(), name.data());
             if (sunIdx >= 0 && s->sunReady) {
-                stages[1].module = s->t1_sunFrag.get();
-                const bool ok = mc2vk::create(s->t1_sunPipes[sunIdx], s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
-                stages[1].module = s->t1_frag.get();
+                build.stages[1].module = s->t1_sunFrag.get();
+                const bool ok = mc2vk::create(s->t1_sunPipes[sunIdx], s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &build.gp, nullptr, h); });
                 if (!ok) { vlog("TIER-1 %s sun variant failed.", name.data()); setFallback("tier1_pipeline_failed"); return false; }
             }
             return true;
         };
-        if (!makePipe(s->t1_opaquePipe, "colorprop.tier1OpaquePipe", true, false, false, 0) || !makePipe(s->t1_opaqueDblPipe, "colorprop.tier1OpaqueDblPipe", true, true, false, 1)) return false;
+        if (!makePipe(s->t1_opaquePipe, "colorprop.tier1OpaquePipe", PropVariant::Opaque, true, false, false, 0) || !makePipe(s->t1_opaqueDblPipe, "colorprop.tier1OpaqueDblPipe", PropVariant::OpaqueDbl, true, true, false, 1)) return false;
         {   // Core depth pre-pass: the colour pass's discards and coverage cut, depth written, every colour output masked.
             const VkColorComponentFlags masks[3] = {cba[0].colorWriteMask, cba[1].colorWriteMask, cba[2].colorWriteMask};
             for (auto& a : cba) a.colorWriteMask = 0;
-            const bool ok = makePipe(s->t1_depthPipe, "colorprop.tier1DepthPipe", false, false, true) && makePipe(s->t1_depthDblPipe, "colorprop.tier1DepthDblPipe", false, true, true);
+            const bool ok = makePipe(s->t1_depthPipe, "colorprop.tier1DepthPipe", PropVariant::Depth, false, false, true) && makePipe(s->t1_depthDblPipe, "colorprop.tier1DepthDblPipe", PropVariant::DepthDbl, false, true, true);
             for (int k = 0; k < 3; ++k) cba[k].colorWriteMask = masks[k];
             if (!ok) return false;
         }
         // Core colour pass: only the fragment that won the pre-pass depth (EQUAL, no write); the same discards, so a cut fragment never shades.
         ds.depthWriteEnable = VK_FALSE; ds.depthCompareOp = VK_COMPARE_OP_EQUAL;
-        if (!makePipe(s->t1_pipe, "colorprop.tier1Pipe", false, false, false, 2) || !makePipe(s->t1_dblPipe, "colorprop.tier1DblPipe", false, true, false, 3)) return false;
+        if (!makePipe(s->t1_pipe, "colorprop.tier1Pipe", PropVariant::Core, false, false, false, 2) || !makePipe(s->t1_dblPipe, "colorprop.tier1DblPipe", PropVariant::CoreDbl, false, true, false, 3)) return false;
         ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
 
         // PROP-COVERAGE-1 fringe pipeline: the second pass over the alpha-tested packets that
@@ -1385,7 +1524,7 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         cba[1].blendEnable = VK_FALSE;
         cba[1].colorWriteMask = 0;
         cba[2].colorWriteMask = 0;   // a fringe blends coverage the core pass cut; it never owns the pixel id
-        if (!makePipe(s->t1_fringePipe, "colorprop.tier1FringePipe", false, false, false, 4) || !makePipe(s->t1_fringeDblPipe, "colorprop.tier1FringeDblPipe", false, true, false, 5)) return false;
+        if (!makePipe(s->t1_fringePipe, "colorprop.tier1FringePipe", PropVariant::Fringe, false, false, false, 4) || !makePipe(s->t1_fringeDblPipe, "colorprop.tier1FringeDblPipe", PropVariant::FringeDbl, false, true, false, 5)) return false;
         specData[2] = 0; specData[3] = 0;
 
         // Mirrored view: reverse front faces, keep alpha coverage and material quality.
@@ -2816,3 +2955,69 @@ extern "C" void mc2_vk_color_prop_island_destroy() {
 
 }
 
+// ---- pipeline registry (PERF-32 slice 2): the props island's main set (opaque, core depth, core colour, fringe; single and double sided) and their
+// RT-sun variants, described from the device and options alone with the same prop_fill_pipeline init_island builds them with. ----
+void mc2vk::pipereg::enumerateProps(const Environment& env, const warm::ShaderFn& shaders, std::vector<warm::RegistryRecipe>& out) {
+    const VkDevice dev = env.device;
+    if (dev == VK_NULL_HANDLE) return;
+    const auto load = [&](std::string_view name) { return mc2vk::OwnedShaderModule(dev, load_spv(dev, env.spvDir + std::string(name))); };
+    const auto vert = load("color_prop_tier1.vert.spv");
+    const auto frag = load("color_prop_tier1.frag.spv");
+    if (!vert || !frag) return;
+    const auto sunFrag = env.rayQuery ? load("color_prop_tier1_rt.frag.spv") : mc2vk::OwnedShaderModule{};
+    // init_island's flags: tier1, material and lighting are always on (the only live prop path).
+    const uint32_t texSlots = prop_tex_slots(env.physical, nullptr);
+    PropSetLayoutDesc layoutDesc;
+    prop_set_layout(layoutDesc, true, true, true, texSlots);
+    VkDescriptorSetLayout set0 = VK_NULL_HANDLE, set2 = VK_NULL_HANDLE; VkPipelineLayout pl = VK_NULL_HANDLE;
+    mc2veg::GroundLighting ground;   // its layout is set 1, built by the same init the island calls
+    const bool sun = static_cast<bool>(sunFrag);
+    if (vkCreateDescriptorSetLayout(dev, &layoutDesc.lci, nullptr, &set0) == VK_SUCCESS && ground.init(dev)) {
+        bool ok = true;
+        if (sun) {
+            std::vector<VkDescriptorSetLayoutBinding> sunBindings;
+            mc2vk::rt::fillSetLayoutBindings(mc2vk::rt::kSunShadowBindings, VK_SHADER_STAGE_FRAGMENT_BIT, sunBindings);
+            VkDescriptorSetLayoutCreateInfo sci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+            sci.bindingCount = static_cast<uint32_t>(sunBindings.size()); sci.pBindings = sunBindings.data();
+            ok = vkCreateDescriptorSetLayout(dev, &sci, nullptr, &set2) == VK_SUCCESS;
+        }
+        if (ok) {
+            VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PropPacketPush)};
+            const VkDescriptorSetLayout layouts[]{set0, ground.layout(), set2};
+            VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+            plci.setLayoutCount = sun ? 3 : 2; plci.pSetLayouts = layouts;
+            plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
+            if (vkCreatePipelineLayout(dev, &plci, nullptr, &pl) != VK_SUCCESS) pl = VK_NULL_HANDLE;
+        }
+    }
+    if (pl) {
+        PropPipelineRecipe r;
+        r.vert = vert.get(); r.frag = frag.get(); r.layout = pl;
+        r.haveId = RenderWorld::IsObjectIdBufferEnabled();
+        r.fmts[0] = env.sceneColor; r.fmts[1] = env.sceneNormal; r.fmts[2] = r.haveId ? mc2SharedSceneFormatFor(MC2_SHARED_SCENE_OBJECT_ID) : VK_FORMAT_UNDEFINED;
+        r.depthFmt = env.sceneDepth;
+        r.texSlots = texSlots;
+        r.debugView = RenderCore::sceneDebugShaderActive();
+        // init_island's order: opaque, opaque double, depth, depth double, core, core double, fringe, fringe double; a sun variant after each
+        // colour pipeline that has one (all but the depth pre-pass).
+        struct V { PropVariant v; const char* name; const char* sunName; };
+        static constexpr V kVariants[] = {
+            {PropVariant::Opaque, "opaque", "opaque_sun"}, {PropVariant::OpaqueDbl, "opaque_dbl", "opaque_dbl_sun"},
+            {PropVariant::Depth, "depth", nullptr}, {PropVariant::DepthDbl, "depth_dbl", nullptr},
+            {PropVariant::Core, "core", "core_sun"}, {PropVariant::CoreDbl, "core_dbl", "core_dbl_sun"},
+            {PropVariant::Fringe, "fringe", "fringe_sun"}, {PropVariant::FringeDbl, "fringe_dbl", "fringe_dbl_sun"}};
+        for (const V& v : kVariants) {
+            PropPipelineBuild build;
+            prop_fill_pipeline(build, r, v.v);
+            out.push_back({"props", v.name, warm::captureGraphics(build.gp, shaders)});
+            if (sun && v.sunName) {
+                build.stages[1].module = sunFrag.get();
+                out.push_back({"props", v.sunName, warm::captureGraphics(build.gp, shaders)});
+            }
+        }
+        // Not listed (first-use): the cull compute pipeline (slice 3) and the reflection island's planar set (exists only on a wet map with live reflections).
+    }
+    if (pl) vkDestroyPipelineLayout(dev, pl, nullptr);
+    if (set2) vkDestroyDescriptorSetLayout(dev, set2, nullptr);
+    if (set0) vkDestroyDescriptorSetLayout(dev, set0, nullptr);
+}

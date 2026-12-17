@@ -35,6 +35,8 @@ inline constexpr VkFormat kSceneDepthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
 // Appends this island's recipes to `out` (island name literal, one variant name each). An island lists variants in first-use order and only those eligible on this
 // environment; variants that depend on runtime state (content keys, reflection mode) are not listed and stay first-use.
 void enumerateTerrain(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+// PERF-32 slice 2: the tier-1 props main set (8 variants) and its RT-sun variants (6, ray query only).
+void enumerateProps(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
 
 // All registered islands, in a fixed order.
 std::vector<warm::RegistryRecipe> enumerateAll(const Environment&, const warm::ShaderFn&);
