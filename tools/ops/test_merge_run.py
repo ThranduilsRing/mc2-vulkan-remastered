@@ -788,3 +788,17 @@ def test_a_main_red_deep_in_a_long_contracts_log_still_blocks(world):
     assert m.run() == mr.RC_MAIN_RED and pushed == []
     assert sorted(c[0][-1] for c in calls) == sorted([flaky, HOST_ENV_ID])      # both ids probed, not just the summary's first
     assert "BLOCKED" in w135(world) and HOST_ENV_ID in w135(world)
+
+
+def test_an_unreadable_gate_gpu_is_the_environment_not_a_shrink(world):
+    """merge-1217-141235: tier1 failed 'host gate GPU could not be verified (adapter list unreadable)' (the WMI adapter read timed out under a
+    loaded board) and the window SHRANK a stack whose contracts were green. It is an environment red: fallback 13, nothing shrunk, no handback."""
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    red = "[merge_gate] FAIL wall=276.6s | tier1: FAIL: host gate GPU could not be verified (adapter list unreadable)\n"
+    rows = Rows(lambda n, s: (1, red) if n == "gate" else (0, "ok"))
+    m, _, pushed, _ = make(world, rows)
+    assert m.run() == 13 and pushed == []
+    assert {queue(world)["01-a"][0], queue(world)["02-b"][0]} == {"READY"}
+    assert "failed on the environment (host gate GPU could not be verified)" in w135(world)
+    assert not (world["ops"] / "state" / merge_queue.SHRINK_FILE).exists()

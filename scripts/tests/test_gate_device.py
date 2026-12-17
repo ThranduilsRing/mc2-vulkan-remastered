@@ -62,3 +62,24 @@ def test_merge_gate_requires_the_detected_gpu(monkeypatch):
     monkeypatch.setattr(host_lease, "host_gpu_names", lambda: None)
     with pytest.raises(RuntimeError, match="verified"):
         merge_gate.require_gate_gpu()
+
+
+def test_host_gpu_names_retries_a_timed_out_read_and_never_caches_a_failure(monkeypatch):
+    """merge-1217-141235: the one 20 s Win32_VideoController read timed out under load and the empty list was cached for the process, so
+    merge_gate's tier1 failed 'adapter list unreadable'. A failed read is retried with a longer timeout, and a later call reads again."""
+    from smoke_lib import crash_evidence
+    monkeypatch.delenv(host_lease.PATH_ENV, raising=False)
+    monkeypatch.setattr(host_lease, "_HOST_GPU_NAMES", None)
+    monkeypatch.setattr(host_lease, "_HOST_GPU_FAILED_AT", float("-inf"))
+    calls = []
+    answers = [None, [{"Name": "AMD Radeon RX 7900 XTX"}]]
+    monkeypatch.setattr(crash_evidence, "_gpu_info", lambda t: calls.append(t) or answers.pop(0))
+    assert host_lease.host_gpu_names() == ["amd radeon rx 7900 xtx"] and calls == list(host_lease.HOST_GPU_READS)
+    monkeypatch.setattr(host_lease, "_HOST_GPU_NAMES", None)
+    calls.clear()
+    monkeypatch.setattr(crash_evidence, "_gpu_info", lambda t: calls.append(t) or None)
+    assert host_lease.host_gpu_names() is None and len(calls) == 2           # both reads failed
+    assert host_lease.host_gpu_names() is None and len(calls) == 2           # within HOST_GPU_RETRY_S: no third read storm
+    monkeypatch.setattr(host_lease, "_HOST_GPU_FAILED_AT", float("-inf"))
+    monkeypatch.setattr(crash_evidence, "_gpu_info", lambda t: [{"Name": "AMD Radeon RX 7900 XTX"}])
+    assert host_lease.host_gpu_names() == ["amd radeon rx 7900 xtx"]         # a later call reads again: a failure is never cached for good
