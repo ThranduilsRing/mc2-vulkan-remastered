@@ -18,16 +18,22 @@ Source, first hit wins:
 Derived values (8 cores = the 5800X3D, 16 cores = the 5900XT since 12-16):
   cores              8      16
   logical CPUs      16      32     2 per core (SMT siblings adjacent; on the 5900XT CCD0 = CPUs 0-15, CCD1 = 16-31)
-  game_cpus          4       4     CPU_SPLIT game0=0x3 (core 0) | game1=0xC (core 1), unchanged; builds never touch them
-  jobs               4      14     ninja -j per lane build (A:/Games/mc2-ops/JOBS)
-  build_pool        12      28     host-wide build tokens (BUILD_POOL first number) = every compile CPU
+  game_cpus          4       8     CPU_SPLIT game0=0x3 (core 0) | game1=0xC (core 1); 16 cores: cores 2-3 (CPUs 4-7) also stay off the compile
+                                   mask, for a third concurrent game (854x480, frame-capped) and the harness/agents/python beside the games
+  jobs               4       6     ninja -j per lane build (A:/Games/mc2-ops/JOBS): 16 cores: two lane builds fill the lane share at once
+  build_pool        12      24     host-wide build tokens (BUILD_POOL first number) = every compile CPU
   build_floor        3       8     tokens one build reserves at least (BUILD_POOL second number)
-  compile_mask  0xFFF0 0xFFFFFFF0  CPU_SPLIT compile=: every logical CPU above the game CPUs
+  merge_reserve      0      12     BUILD_POOL third number: tokens no lane/warm/owner build may hold, so the merge build (it gates main) starts at
+                                   once at >= 12 wide, up to all 24 (build_tokens.merge_reserve; owner 12-17 12:05 core budget)
+  compile_mask  0xFFF0 0xFFFFFF00  CPU_SPLIT compile=: every logical CPU above the game CPUs
   pytest_workers     3       6     pytest -n and lint concurrency, so they never eat the build cores
   active_lanes       6       6     lanes editing/linting at once (16 cores: the one XTX, not the CPU, is the limit; dispatch CAP stays 6)
   compile_lanes      4       2     lanes whose build runs at once
 MEASURED 12-16 (reviews/new-pc-restructure-1216.md; uncached cold build of mc2 + asset_viewer, 1449 edges): -j28 all CPUs 229 s,
 -j16 271 s, -j8 372 s, -j16 on CCD1 only (8 cores) 375 s; incremental (2 .cpp + link) 13-15 s at any width (link-bound).
+CORE BUDGET 12-17 (owner: "16 cores now so we need better core management"): width past 16 buys little (-j28 229 s vs -j16 271 s), so 4 CPUs
+go back to games/harness and the rest is split by priority: the merge build gets a reserved half, lanes share the other half
+(MEASURED 12-17, merge + 2 lane builds at once: the merge no longer waits 60 s for the whole pool; scripts/build_tokens.py acquire).
 """
 from __future__ import annotations
 
@@ -68,12 +74,13 @@ def profile(n: int | None = None) -> dict:
     if n <= 8:   # the 8-core PC: 12 build tokens, 3 per build floor -> four builds at once
         jobs = max(2, n // 2)
         pool, floor, compile_lanes = max(4, logical - game), 3, 4
-    else:        # 12-16 MEASURED: cold builds scale with physical cores (8 cores 372-375 s, 16 cores 229 s), so the pool is every
-        # compile CPU and one lane build takes half of it; a lone build (merge: merge_jobs = the pool) gets all of it
+    else:        # 12-17 core budget: cores 0-3 for games + harness, the other 12 cores compile; half the pool is the merge reserve
+        # (a merge build starts at once >= -j12 and may take all of it: merge_jobs = the pool), lanes share the other half, 2 at -j6
+        game = 8
         pool = logical - game
-        jobs, floor, compile_lanes = pool // 2, 8, 2
+        jobs, floor, compile_lanes = (pool - pool // 2) // 2, 8, 2
     return {
-        "cores": n, "logical": logical, "jobs": jobs, "build_pool": pool, "build_floor": floor,
+        "cores": n, "logical": logical, "jobs": jobs, "build_pool": pool, "build_floor": floor, "merge_reserve": pool // 2 if n > 8 else 0,
         "compile_mask": (1 << logical) - (1 << game), "pytest_workers": max(2, n * 3 // 8),
         "active_lanes": 6, "compile_lanes": compile_lanes,
     }
@@ -101,7 +108,8 @@ def render_files(p: dict, cpu_split_text: str = "") -> dict:
     for key in ("compile", "lane"):
         if key not in seen:
             lines.append(f"{key}={mask}")
-    return {"JOBS": f"{p['jobs']}\n", "BUILD_POOL": f"{p['build_pool']} {p['build_floor']}\n", "CPU_SPLIT": "\n".join(lines) + "\n"}
+    reserve = f" {p['merge_reserve']}" if p.get("merge_reserve") else ""
+    return {"JOBS": f"{p['jobs']}\n", "BUILD_POOL": f"{p['build_pool']} {p['build_floor']}{reserve}\n", "CPU_SPLIT": "\n".join(lines) + "\n"}
 
 
 def apply(p: dict, ops: Path = OPS, dry_run: bool = False) -> list:

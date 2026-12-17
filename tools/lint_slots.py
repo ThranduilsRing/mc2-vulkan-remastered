@@ -206,7 +206,7 @@ def cpu_masks():
     """Masks from A:/Games/mc2-ops/CPU_SPLIT (lines game0=, game1=, compile=; the file is the one source of truth, scripts/smoke_lib/host_lease.py reads the same).
     Derived modes: "lane" = compile (lane lint/build work never touches a game core); "gate" = every CPU (the rare PC gate fallback holds both game slots)."""
     try:
-        masks = parse_cpu_split(CPU_SPLIT_PATH.read_text())
+        masks = parse_cpu_split(Path(os.environ.get("MC2_CPU_SPLIT_FILE") or CPU_SPLIT_PATH).read_text())   # the env names a test/bench split
     except OSError:
         masks = dict(CPU_SPLIT_DEFAULT)
     masks["lane"] = masks["compile"]

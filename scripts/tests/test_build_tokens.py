@@ -510,3 +510,52 @@ def test_merge_window_builds_queue_ahead_of_lanes_behind_the_owner(monkeypatch):
     assert build_tokens._base_record()["merge"] is True
     monkeypatch.delenv("MC2_BOX_MERGE")
     assert build_tokens._base_record()["merge"] is False
+
+
+def test_merge_reserve_caps_lane_builds_and_a_merge_starts_at_once(tmp_path, monkeypatch):
+    """Core budget (owner 12-17 12:05): BUILD_POOL `total floor reserve`; lanes together never take the merge reserve, a lone lane bursts to
+    half of the lane share, and a merge build starts at once with what is free instead of waiting 60 s for the whole pool (bench: -j28 waited 60 s)."""
+    pool = tmp_path / "BUILD_POOL"
+    pool.write_text("12 2 6\n")
+    monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(pool))
+    monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
+    monkeypatch.delenv("_MC2_WARM_BUILD", raising=False)
+    d = str(tmp_path / "tok")
+    assert build_tokens.merge_reserve(12) == 6
+    with build_tokens.acquire(2, total=12, directory=d, elastic=True, edges=500) as alone:
+        assert len(alone) == 3                                    # half of the 6-token lane share, not half the pool
+        with build_tokens.acquire(3, total=12, directory=d, elastic=True, timeout_s=0, poll_s=0.01) as second:
+            assert len(second) == 3                               # the lane share is now full
+            with build_tokens.acquire(2, total=12, directory=d, timeout_s=0.05, poll_s=0.01) as third:
+                assert len(third) == 0                            # six tokens are free, but they are the merge reserve
+            monkeypatch.setenv("MC2_BOX_MERGE", "1")
+            with build_tokens.acquire(12, total=12, directory=d, poll_s=0.01, timeout_s=1) as merge:
+                assert len(merge) == 6 and merge.waited_s < 0.5  # at once, no full-width wait
+    monkeypatch.delenv("MC2_BOX_MERGE")
+    with build_tokens.acquire(12, total=12, directory=d, full_wait_s=0) as wide_lane:
+        assert len(wide_lane) == 6                                # a lane's -j is clamped to the lane share
+
+
+def test_merge_reserve_absent_keeps_the_old_pool(tmp_path, monkeypatch):
+    pool = tmp_path / "BUILD_POOL"
+    pool.write_text("28 8\n")
+    monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(pool))
+    assert build_tokens.merge_reserve(28) == 0
+    pool.write_text("24 8 40\n")
+    assert build_tokens.merge_reserve(24) == 23                   # never the whole pool
+
+
+def test_live_core_budget_files_agree(monkeypatch):
+    """The PC's CPU_SPLIT and BUILD_POOL: the pool equals the compile mask's CPUs, no compile CPU is a game core, cores 2-3 (CPUs 4-7) stay
+    off the compile mask for a third game and the harness, and the merge reserve is half the pool."""
+    split, pool = "A:/Games/mc2-ops/CPU_SPLIT", "A:/Games/mc2-ops/BUILD_POOL"
+    if not (os.path.isfile(split) and os.path.isfile(pool)):
+        pytest.skip("not the PC")
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
+    from lint_slots import parse_cpu_split
+    masks = parse_cpu_split(open(split, encoding="utf-8").read())
+    if masks["compile"] & 0xF0:
+        pytest.skip("live CPU_SPLIT predates the 12-17 core budget")
+    total, floor, reserve = (int(x) for x in open(pool, encoding="utf-8").read().split()[:3])
+    assert masks["compile"] & (masks["game0"] | masks["game1"]) == 0
+    assert total == bin(masks["compile"]).count("1") and reserve == total // 2 and floor <= reserve

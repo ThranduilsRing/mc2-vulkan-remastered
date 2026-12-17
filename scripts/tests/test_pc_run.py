@@ -30,8 +30,12 @@ def test_unit_rows_use_direct_builders_default_tree(tmp_path):
 def test_profile_8_and_16_cores():
     p8, p16 = pc_profile.profile(8), pc_profile.profile(16)
     assert (p8["jobs"], p8["build_pool"], p8["pytest_workers"]) == (4, 12, 3)
-    assert (p16["jobs"], p16["build_pool"], p16["build_floor"], p16["pytest_workers"]) == (14, 28, 8, 6)   # 12-16 5900XT, MEASURED widths
-    assert p8["compile_mask"] == 0xFFF0 and p16["compile_mask"] == 0xFFFFFFF0   # 16 cores: game0|game1 = CPUs 0-3 (cores 0/1)
+    assert (p16["jobs"], p16["build_pool"], p16["build_floor"], p16["pytest_workers"]) == (6, 24, 8, 6)   # 12-17 core budget
+    assert p8["compile_mask"] == 0xFFF0 and p16["compile_mask"] == 0xFFFFFF00   # 16 cores: cores 0-3 (CPUs 0-7) games + harness
+    assert (p8["merge_reserve"], p16["merge_reserve"]) == (0, 12)
+    files = pc_profile.render_files(p16, "game0=0x3\ngame1=0xC\ncompile=0xFFFFFFF0\nlane=0xFFFFFFF0\n")
+    assert files["BUILD_POOL"] == "24 8 12\n" and files["JOBS"] == "6\n" and "compile=0xFFFFFF00" in files["CPU_SPLIT"]
+    assert pc_profile.render_files(p8)["BUILD_POOL"] == "12 3\n"   # no reserve: the old two-number file
 
 
 def test_profile_env_beats_file(monkeypatch):

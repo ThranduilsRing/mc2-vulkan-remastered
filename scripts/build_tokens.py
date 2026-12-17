@@ -53,7 +53,7 @@ def compile_cpu_count() -> int:
         if tools not in sys.path:
             sys.path.append(tools)
         from lint_slots import parse_cpu_split   # the one CPU_SPLIT grammar (also accepts the old lane= key)
-        with open(os.path.join(OPS, "CPU_SPLIT"), encoding="utf-8") as fh:
+        with open(os.environ.get("MC2_CPU_SPLIT_FILE") or os.path.join(OPS, "CPU_SPLIT"), encoding="utf-8") as fh:
             return max(1, bin(parse_cpu_split(fh.read())["compile"]).count("1"))
     except (OSError, ImportError):
         return 12
@@ -73,6 +73,21 @@ def build_floor() -> int:
         return max(1, int(Path(path).read_text(encoding="utf-8").split()[1]))
     except (OSError, ValueError, IndexError):
         return 3
+
+
+def merge_reserve(total: int) -> int:
+    """BUILD_POOL's optional third number: tokens no lane/owner/warm build may hold, so a merge build (MC2_BOX_MERGE=1, it gates main)
+    always starts at once with at least this width (owner 12-17 12:05, core budget). 0 (the old two-number file) = no reserve."""
+    path = os.environ.get("MC2_BUILD_POOL_FILE") or os.path.join(OPS, "BUILD_POOL")
+    try:
+        return max(0, min(total - 1, int(Path(path).read_text(encoding="utf-8").split()[2])))
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def _lane_held(live) -> int:
+    """Tokens held by non-merge builds (older clients' tickets have no merge key and count as lanes)."""
+    return sum(int(rec.get("tokens") or 0) for _, rec in live if rec["state"] == "holder" and not rec.get("merge"))
 
 
 def _try_lock(fh) -> bool:
@@ -277,14 +292,22 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     A timeout returns an empty set and abandons the ticket. quiet_wait=False skips the quiet-XTX lease wait (the ssh pool: an ssh call is not an XTX build).
     elastic=True: a lane build that is ALONE in the pool (no other holder or waiter) also takes free tokens up to elastic_width(total, want, edges),
     so an idle host is not left at -j4 of 12 while one cold build runs; any later arrival still finds at least half the pool free.
+    Merge reserve (BUILD_POOL's third number, merge_reserve()): lane, owner and warm builds together never hold more than total - reserve,
+    and an elastic burst is half of that lane share; a merge build (MC2_BOX_MERGE=1) starts at once with what is free (at least the floor,
+    and lanes can never take the reserve), instead of waiting full_wait_s for the whole pool (12-17 bench: a merge waited 60 s for -j28).
     """
     total = total or pool_size()
     directory = directory or token_dir()
     full_wait_s = FULL_WAIT_S if full_wait_s is None else full_wait_s
     backfill_age_s = BACKFILL_AGE_S if backfill_age_s is None else backfill_age_s
     os.makedirs(directory, exist_ok=True)
-    ceiling = min(total, OWNER_TOKENS) if owner else total
+    reserve = merge_reserve(total)
+    is_merge = os.environ.get("MC2_BOX_MERGE") == "1"
+    lane_cap = total if is_merge else total - reserve
+    ceiling = min(lane_cap, OWNER_TOKENS) if owner else lane_cap
     want = max(1, min(want, ceiling))
+    if is_merge and reserve:
+        full_wait_s = 0.0   # the reserve guarantees a useful width now; ninja's -j is fixed for the run, so waiting buys nothing
     if edges == 0:   # LOWER BOUND only: ninja -n misses edges dirtied after restat/generator steps (2 reported with 100+ dirty, W135 13:36 -j2); never cap width by it
         want = 1
     floor = min(want, build_floor() if minimum is None else minimum)
@@ -301,18 +324,19 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
                 live = _live_tickets(directory)
                 waiters = _ordered_waiters(live)
                 position = next((i for i, (p, _) in enumerate(waiters) if p == path), None)
+                room = total if is_merge else max(0, lane_cap - _lane_held(live))
                 if position == 0:
                     head_since = clock() if head_since is None else head_since
-                    held = _take(directory, total, want)
+                    held = _take(directory, total, min(want, room)) if room else []
                     ok = len(held) >= want or (clock() - head_since >= full_wait_s and len(held) >= floor)
-                    burst = elastic_width(total, want, edges) if elastic and not warm and not owner else want
+                    burst = min(room, elastic_width(lane_cap, want, edges)) if elastic and not warm and not owner and not is_merge else want
                     if ok and burst > len(held) and not any(p != path and rec["state"] in ("holder", "waiter") for p, rec in live):
                         held += _take(directory, total, burst - len(held))
                 elif position is not None and not warm and time.time() - waiters[0][1]["created"] < backfill_age_s:
                     # Backfill only while the head cannot start with what is free right now; never jump a head that could.
                     head_since = None
                     held = _take(directory, total, total)
-                    ok = len(held) >= want and waiters[0][1].get("requested", 1) > len(held)
+                    ok = len(held) >= want and want <= room and waiters[0][1].get("requested", 1) > len(held)
                     for fh in held[want:]:
                         fh.close()
                     held = held[:want]
