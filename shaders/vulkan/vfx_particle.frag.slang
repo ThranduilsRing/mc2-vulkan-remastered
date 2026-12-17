@@ -71,9 +71,11 @@ bool effectIsEmissive(uint v_flags, uint v_blend) {
 }
 
 // Smoke has an isotropic diffuse response; only direct sun receives shadows.
-float3 effectIncidentLight(float3 v_worldPos) {
+// staticShadow = terrainStaticShadow(v_worldPos), taken by the caller ahead of its alpha cuts: it is the light's only
+// implicit-LOD sample, so it stays where it was relative to every discard while the rest of the light walk runs after them.
+float3 effectIncidentLight(float3 v_worldPos, float staticShadow) {
     float3 N = float3(0, 0, 1);
-    float shadow = min(terrainStaticShadow(v_worldPos), terrainDynamicShadow(v_worldPos, N));
+    float shadow = min(staticShadow, terrainDynamicShadow(v_worldPos, N));
     float3 light = incidentLight(uEnv.ambLive.rgb, 0.5 * uEnv.sunLive.rgb, float3(1), shadow);
     if (uT.numPoolLights > 0) {
         float contactUnused = 0.0;
@@ -308,12 +310,17 @@ FOut main(
     float4 tex = ((v_flags & 32u) != 0u ? float4(1.0) : VFX_SAMPLE(uv)) * keep;
     if ((v_flags & 12u) != 0u) {
         float4 c = tex * v_color;
-        if (!effectIsEmissive(v_flags, v_blend)) c.rgb *= effectIncidentLight(v_worldPos);
+        const bool lit = !effectIsEmissive(v_flags, v_blend);
+        float staticShadow = 1.0;
+        if (lit) staticShadow = terrainStaticShadow(v_worldPos);
+        // The alpha cut reads c.a alone, which the light never touches: it runs before the light walk.
+        // ONE/srcA and ONE/1-srcA retain RGB even at alpha zero.
+        if ((v_flags & 8u) != 0u && (v_flags & 2u) == 0u && (v_flags & 1536u) == 0u && c.a <= 0.0039) discard;
+        if (lit) c.rgb *= effectIncidentLight(v_worldPos, staticShadow);
         if ((v_flags & 8u) != 0u) {
             if ((v_flags & 2u) != 0u) {
-                if (max(max(c.r, c.g), c.b) <= 0.0001) discard;
-            // ONE/srcA and ONE/1-srcA retain RGB even at alpha zero.
-            } else if ((v_flags & 1536u) == 0u && c.a <= 0.0039) discard;
+                if (max(max(c.r, c.g), c.b) <= 0.0001) discard;   // reads the lit RGB: stays after the light
+            }
             // Bit 1024: ONE/ZERO opaque tube. Alpha is irrelevant; write full coverage.
             if ((v_flags & 1024u) != 0u) c.a = 1.0;
         }
@@ -326,13 +333,17 @@ FOut main(
     // MC2 sprite pages mark transparent texels with magenta (0xFF00FF).
     if (tex.r > 0.9 && tex.g < 0.1 && tex.b > 0.9) discard;
     float4 c = tex * v_color;
-    if (!effectIsEmissive(v_flags, v_blend)) c.rgb *= effectIncidentLight(v_worldPos);
-    // Head sprites (the bright leading particle of a beam / trail) draw 1.5x brighter.
-    if ((v_flags & 1u) != 0u) c.rgb *= 1.5;
+    const bool lit = !effectIsEmissive(v_flags, v_blend);
+    float staticShadow = 1.0;
+    if (lit) staticShadow = terrainStaticShadow(v_worldPos);
     // OneOne (ONE,ONE) ignores alpha: the MLR path adds the sprite colour whatever the vertex alpha is
     // (the halo cards carry alpha 0), so such a group neither multiplies by nor discards on alpha.
+    // The cut reads c.a alone, which neither the light nor the head brighten touches: it runs before the light walk.
+    if ((v_flags & 2u) == 0u && c.a < 0.01) discard;
+    if (lit) c.rgb *= effectIncidentLight(v_worldPos, staticShadow);
+    // Head sprites (the bright leading particle of a beam / trail) draw 1.5x brighter.
+    if ((v_flags & 1u) != 0u) c.rgb *= 1.5;
     if ((v_flags & 2u) != 0u) c.a = 1.0;
-    else if (c.a < 0.01) discard;
     o.color  = VFX_OUT(fogEffect(c, fragCoord.xy, v_worldPos, v_blend));
     o.normal = float4(0.0);   // GL VFX writes nothing to the normal target
     return o;
