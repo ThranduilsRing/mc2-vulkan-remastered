@@ -101,6 +101,7 @@ extern "C" void mc2_note_particle_effect_pass();
 #include "render_view.h"
 #include "sim_tick_clock.h"
 #include "camera_start_pick.h"
+#include "../mclib/battle_bench_sink.h"
 #include "../GameOS/gameos/hitch_stats.h"
 
 namespace {
@@ -707,6 +708,15 @@ void GameCamera::render (void)
 	// No live-sim read of its own: the eye and the lighting (nightFactor, rain light, lightening) are written only by the frame part
 	// of the update on Main (Camera::update and Weather::update assert it), the footprints, arc overlay, rain and mines come from the
 	// frame's draw snapshot, and the callees that read objects carry their own markers.
+	// PERF-54 (plans/PERF-54-first-pose-intro-camera-fix-1217.md): every bench frame records the camera it actually drew. A mission script
+	// (mc2_10 intro) can override the commanded bench_view; profile_4k rejects a pose whose drawn camera is not the commanded one.
+	if (mc2::battlebench::output) {
+		char line[320];
+		const int len = std::snprintf(line, sizeof line, "{\"type\":\"camera\",\"frame\":%llu,\"pos\":[%.1f,%.1f,%.1f],\"pitch\":%.3f,\"yaw\":%.3f,\"alt\":%.1f,\"movie\":%d}\n",
+			static_cast<unsigned long long>(mc2::battlebench::frame), position.x, position.y, position.z, projectionAngle, cameraRotation, cameraAltitude,
+			inMovieMode ? 1 : 0);
+		if (len > 0 && len < static_cast<int>(sizeof line)) std::fputs(line, mc2::battlebench::output);   // one fputs: the sim worker shares the stream
+	}
 	//------------------------------------------------------
 	// At present, these actually draw.  Later they will 
 	// add elements to the draw list and sort and draw.
