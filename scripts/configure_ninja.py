@@ -245,6 +245,9 @@ def configure(root, tree=DEFAULT_TREE, compile_cache=True, cache_pch=False):
     args = [find_cmake(), "-S", source, "-B", f"{root}/{tree}", "-G", "Ninja",
             f"-DCMAKE_MAKE_PROGRAM={NINJA}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+            # cmake/Mc2Vcpkg.cmake needs a Python3 interpreter. Name this one: under the ClaudeWatch service (LocalSystem) the per-user
+            # python is neither on PATH nor in HKLM, so FindPython3 failed and main 70ebdaeac2's verify read as a RED build.
+            f"-DPython3_EXECUTABLE={sys.executable}",
             # Precompiled std-library header (cmake/pch/): about 30 % less compile time for gameos, mclib and mc2. Only this dev tree
             # turns it on; the clang-tidy / proof tree (tools/build_all_targets.py) keeps it off because clang cannot read an MSVC .pch.
             ] + (["-DMC2_PCH=ON", "-DENABLE_MC2FX=ON", "-DENABLE_MC2FX_PREVIEW=ON"]
