@@ -61,11 +61,11 @@ ELEVATION_POSES = {"p12": ("low_horizon_0", {"proj": 12}), "p25": ("oblique_defa
 
 
 def elevation_scene(name):
-    """'<mission>@p12|p25|p35|p60[+night]' -> (mission, pose, night); '@p12>p25>p60' (PERF-54) -> a pose list in that order, one launch."""
+    """'<mission>@p12|p25|p35|p60[+night]' -> (mission, pose, night); '@p12_p25_p60' (PERF-54) -> a pose list in that order, one launch."""
     mission, _, rest = name.partition("@")
     keys, _, phase = rest.partition("+")
     poses = [next(p for p in camera_poses(mission) if p["name"] == ELEVATION_POSES[k][0]) | ELEVATION_POSES[k][1] | {"name": k}
-             for k in keys.split(">")]
+             for k in keys.split("_")]
     return mission, poses if len(poses) > 1 else poses[0], phase == "night"
 
 
