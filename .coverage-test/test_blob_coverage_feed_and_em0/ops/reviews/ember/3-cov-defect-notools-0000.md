@@ -1,0 +1,1 @@
+BULK fixture: DEFECT=0 QUESTION=0
