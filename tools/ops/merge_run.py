@@ -323,6 +323,7 @@ def infra_sign(log: str) -> str:
     return m[0] if m else ""
 
 
+REUSED_ROW = re.compile(r"^\[pc_run\] row=(\S+) reused PASS receipt", re.M)
 PC_RUN_DETAIL = re.compile(r"\[pc_run\] row=\S+ (?:rc=-?\d+ secs=[\d.]+|reused PASS receipt .*?) log=(.+)")
 
 
@@ -412,6 +413,7 @@ class Merge:
         self.frozen_here = False  # this window froze its stack (a resume can reuse that sha)
         self.gated = ""           # the sha the gate judged, when push() replayed it over tooling-only main commits (the deploy reads that tree)
         self.reran: set = set()   # rows already rerun on the same tree this attempt
+        self.distrust: set = set()   # pc_run rows that rode a PASS receipt in a red gate pass: later passes in this window run them --fresh
         self.note = "starting"
         self._stop = threading.Event()
 
@@ -673,7 +675,8 @@ class Merge:
     # -- rows ----------------------------------------------------------------------------------------------------------------------------------------
     def pc(self, rows, install: str | None = None, no_build: bool = True) -> list:
         a = [PY, "tools/pc_run.py", "--repo", self.c.repo, "--expect-head", self.head, "--install", install or self.c.install]
-        return a + (["--no-build"] if no_build else []) + ["--", *rows]
+        fresh = ["--fresh"] if any(r in self.distrust for r in rows) else []
+        return a + (["--no-build"] if no_build else []) + fresh + ["--", *rows]
 
     def run_row(self, name: str, argv: list, ndir: str) -> Row:
         t = self.c.now()
@@ -692,7 +695,28 @@ class Merge:
         return a + (["--stages", ",".join(stages), "--isolated-verdict"] if stages else [])
 
     def gate_stack(self, only: set | None = None) -> tuple[dict, str]:
-        """Run the rows on HEAD. -> ({row: Row}, merge_gate verdict path or ''). `only` limits to those rows (a probe; build always runs first)."""
+        """Run the rows on HEAD. -> ({row: Row}, merge_gate verdict path or ''). `only` limits to those rows (a probe; build always runs first).
+        A red pass distrusts every receipt it rode: merge-1217-153443's g1 reused a build receipt whose exe embedded another commit and went
+        red on it; g2 (its same-tree rerun) reused it again, and g4 (stack2) reused the probe's. Every later pass in the window runs those
+        rows --fresh."""
+        res, verdict = self._gate_stack(only)
+        if self.failing(res):
+            rode = self.reused_rows(f"g{self.gate_n}")
+            if rode - self.distrust:
+                self.w135(f"MERGE_RUN {self.c.window} g{self.gate_n} red: the receipts it reused ({','.join(sorted(rode))}) are not reused "
+                          "again in this window (--fresh)")
+            self.distrust |= rode
+        return res, verdict
+
+    def reused_rows(self, ndir: str) -> set:
+        """The pc_run rows a gate pass took from PASS receipts (`[pc_run] row=<n> reused PASS receipt` in its row logs)."""
+        names: set = set()
+        for f in (self.pdir / ndir).glob("*.log"):
+            with contextlib.suppress(OSError):
+                names |= set(REUSED_ROW.findall(f.read_text(encoding="utf-8", errors="replace")))
+        return names
+
+    def _gate_stack(self, only: set | None = None) -> tuple[dict, str]:
         self.gate_n += 1
         ndir = f"g{self.gate_n}"
         want = (lambda n: only is None or n in only)
