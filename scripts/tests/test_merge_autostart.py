@@ -221,3 +221,50 @@ def test_failed_agent_launch_keeps_the_fallback_request(tmp_path, monkeypatch):
         raise OSError("no claude")
     ok, txt = dp.do_merge_launch(dp.Q(tmp_path), NOW, claim=lambda b: (True, str(tmp_path / "slotX")), start=boom, release=lambda s: None)
     assert not ok and (tmp_path / "state" / dp.MERGE_FALLBACK_FILE).exists()
+
+
+def _agent_flag(tmp):
+    (tmp / "state").mkdir(parents=True, exist_ok=True)
+    (tmp / "state" / dp.MERGE_FALLBACK_FILE).write_text(json.dumps({"reason": "the re-gated stack failed again: contracts"}), encoding="utf-8")
+
+
+def test_agent_merge_claims_one_explicit_stack(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_MERGE_MODE", raising=False)
+    mq(tmp_path, READY, READY2)
+    _agent_flag(tmp_path)
+    starts = []
+    step(tmp_path, NOW, [], starts)
+    p = starts[0][-1]
+    assert "--agent" in starts[0] and "claim --window merge-" in p and "lane-a:abc123 lane-b:def456" in p and "ONE stack" in p
+
+
+def test_tips_of_a_timed_out_agent_merge_are_never_retried_by_an_agent_merge(tmp_path, monkeypatch):
+    """12-17: merge-1217-044303 / -065707 (agent) ran 45 min, were killed unpushed, and the same tips went to the next agent merge again."""
+    import merge_queue as mqm
+    monkeypatch.delenv("MC2_MERGE_MODE", raising=False)
+    mq(tmp_path, READY, READY2)
+    _agent_flag(tmp_path)
+    kills, starts = [], []
+    step(tmp_path, NOW, [], starts)                                        # agent merge launched (pid 4242)
+    window = json.loads((tmp_path / "state" / "dispatch.json").read_text())["merge_window"]
+    mqm.claim(tmp_path, window, ["lane-a:abc123"])                         # the agent took lane-a only
+    _agent_flag(tmp_path)                                                  # a later merge_run asks for the agent again
+    starts2 = []
+    ok, txt = step(tmp_path, NOW + 46 * 60, [], starts2, alive=lambda p: p == 4242 and not kills, kill=lambda p: kills.append(p) or True)
+    assert kills == [4242] and ok
+    p = starts2[0][-1]
+    assert "--agent" in starts2[0] and "lane-b:def456" in p and "lane-a:abc123" not in p   # the timed-out tip is not retried there
+    assert "lane-a" in json.loads((tmp_path / "state" / dp.AGENT_TIMEDOUT_FILE).read_text())["specs"][0]
+
+
+def test_agent_fallback_with_only_timed_out_tips_runs_merge_run_instead(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_MERGE_MODE", raising=False)
+    mq(tmp_path, READY)
+    (tmp_path / "state").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "state" / dp.AGENT_TIMEDOUT_FILE).write_text(json.dumps({"specs": ["lane-a:abc123"]}), encoding="utf-8")
+    _agent_flag(tmp_path)
+    starts = []
+    step(tmp_path, NOW, [], starts)
+    assert "--agent" not in starts[0] and starts[0][1].replace("\\", "/").endswith("tools/ops/merge_run.py")
+    assert not (tmp_path / "state" / dp.MERGE_FALLBACK_FILE).exists()
+    assert "mode=run" in (tmp_path / "W135-queue.txt").read_text()

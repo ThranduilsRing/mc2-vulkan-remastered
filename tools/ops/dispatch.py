@@ -413,6 +413,31 @@ def post_push_holds(q: Q, window: str, alive=pid_alive) -> bool:
 
 
 MERGE_FALLBACK_FILE = "merge-use-agent.json"   # written by tools/ops/merge_run.py when it cannot decide (or below when a merge_run died with lines)
+AGENT_TIMEDOUT_FILE = "merge-agent-timedout.json"   # item:sha specs an LLM merge held when it hit the 45 min cap: never given to an agent merge again
+
+
+def agent_timedout(q: Q) -> list[str]:
+    try:
+        specs = json.loads((q.state / AGENT_TIMEDOUT_FILE).read_text(encoding="utf-8")).get("specs") or []
+        return [str(s) for s in specs]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def note_agent_timeout(q: Q, specs: list[str]) -> None:
+    """12-17 (merge-1217-044303, -065707): an agent merge ran 45 min, was killed unpushed, and its tips went to the next agent merge again."""
+    have = agent_timedout(q)
+    try:
+        q.state.mkdir(parents=True, exist_ok=True)
+        (q.state / AGENT_TIMEDOUT_FILE).write_text(json.dumps({"specs": (have + [s for s in specs if s not in have])[-200:]}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def agent_specs(q: Q) -> list[str]:
+    """The ONE stack an agent merge may take: the oldest 5 runtime READY tips (tooling rides free) minus every tip that already timed out in an
+    agent merge (merge_run, which is bounded, still takes those)."""
+    return merge_queue.select(q.ops, merge_queue.MAX_RUNTIME_DEFAULT, exclude=agent_timedout(q))
 
 
 def flag_agent(q: Q, window: str, reason: str, now: float) -> None:
@@ -480,8 +505,12 @@ def release_finished_merges(q: Q, slots: list[dict] | None, now: float, alive, r
     return [{**s, "free": True, "stale": False} if s["slot"] in done else s for s in slots] if done else slots
 
 
-def merge_prompt(window: str, ops: Path, in_main=None) -> str:
+def merge_prompt(window: str, ops: Path, in_main=None, specs: list[str] | None = None, timedout: list[str] | tuple = ()) -> str:
+    """`specs`: the agent's ONE stack, named explicitly (dispatch.agent_specs); None = the oldest-5 default claim. A frozen stack holding a tip that
+    already timed out in an agent merge is not offered for resume."""
     frozen = merge_queue.resumable_frozen(ops, in_main or real_in_main)
+    if frozen and any(i == ti and merge_queue.sha_match(sh_, ts) for i, sh_ in merge_queue._keys(frozen["specs"]) for ti, ts in merge_queue._keys(list(timedout))):
+        frozen = None
     take = ""
     if frozen:
         rd = f" (report dir {frozen['report_dir']})" if frozen.get("report_dir") else ""
@@ -489,8 +518,10 @@ def merge_prompt(window: str, ops: Path, in_main=None) -> str:
                 f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window} {' '.join(frozen['specs'])}`; gate exactly that sha FIRST "
                 f"(rebase only if origin/main moved; rerun only failed or invalidated rows, reuse passing rows); add NO new tips (all other READY lines wait for the next window). "
                 f"If the branch or sha no longer resolves, say so and fall back to the oldest-5 claim below. ")
+    claim_cmd = (f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window} {' '.join(specs)}` (exactly these tips: tips that already timed out in an agent merge are left to merge_run; batch gate once, bisect only on a failure)"
+                 if specs else f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}` (its default is the oldest 5 runtime tips; batch gate once, bisect only on a failure)")
     return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. {take}{"Otherwise t" if take else "T"}ake the OLDEST 5 runtime READY lines (tooling/docs-only tips ride free) of "
-            f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}` (its default is the oldest 5 runtime tips; batch gate once, bisect only on a failure). "
+            f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: {claim_cmd}. "
             f"Right after the stack is built record it: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py freeze --window {window} --branch <stack branch> --sha <stack tip> --report-dir <dir>` (and `unfreeze` after the push). "
             f"ONE STANDING INSTALL: first `py -3 A:/Games/mc2-maintools/tools/ops/merge_install.py prepare`, then use `F:/mc2-installs/merge-standing` as --install for pc_run and merge_gate (never a new per-window install; incremental deploy only). "
             f"BIND EVERY RUN TO YOUR CHECKOUT: run pc_run and merge_gate from YOUR slot worktree (the cwd you started in; never A:/Games/mc2-maintools, which is only the tool tree) and always pass "
@@ -630,11 +661,14 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
         return txt
     killed = kill(pid)
     save_meta(q, merge_expired=window)
-    back = []
+    back, back_specs = [], []
     for e in merge_queue.entries(q.ops):
         if e.state == "CLAIMED" and e.detail == window:
             if merge_queue.transition(q.ops, ("CLAIMED",), "READY", [f"{e.item}:{e.sha}"], suffix=MERGE_TIMEOUT_NOTE):
                 back.append(e.item)
+                back_specs.append(f"{e.item}:{e.sha}")
+    if back_specs and meta.get("merge_mode") == "agent":
+        note_agent_timeout(q, back_specs)   # an agent merge never gets these tips again
     if lease.get("session"):
         merge_lease.release(str(q.ops), lease["session"])
     try:
@@ -671,11 +705,17 @@ def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> t
     pm = os.environ.get("MC2_DISPATCH_PERMISSION_MODE") or "auto"
     scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "F:/mc2-tmp/dispatch"))  # drive-path: ok
     mode, why = merge_mode(q)
+    specs, timedout = None, agent_timedout(q)
+    if mode == "agent":
+        specs = agent_specs(q)
+        if not specs and why.startswith("merge_run fell back"):   # every READY tip already timed out in an agent merge: merge_run (bounded) takes them
+            consume_fallback(q)
+            mode, why = "run", "agent fallback dropped: every READY tip already timed out in an agent merge"
     if mode == "run":   # deterministic runner from the tool tree; the stack is built in the slot it is given
         argv = [sys.executable, str(MAIN_ROOT / "tools" / "ops" / "merge_run.py"), "--window", window, "--repo", slot_path, "--ops-dir", str(q.ops)]
     else:
         argv = [exe, "-p", "--model", "sonnet", "--permission-mode", pm, "--agent", "mc2-merge",
-                merge_prompt(window, q.ops) + (f" FALLBACK FROM merge_run ({why[:300]}): resolve that first (a conflicting tip: rebase it by understanding both sides)." if why else "")]
+                merge_prompt(window, q.ops, specs=specs or None, timedout=timedout) + (f" FALLBACK FROM merge_run ({why[:300]}): resolve that first (a conflicting tip: rebase it by understanding both sides)." if why else "")]
     try:
         pid = start(argv, slot_path, scratch / f"{window}.log")
     except OSError as ex:

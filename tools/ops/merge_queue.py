@@ -145,18 +145,28 @@ def tip_is_runtime(sha: str, root: str | None = None) -> bool:
     return any(not (f.startswith(TOOLING_PREFIXES) or f.endswith(".md")) for f in files)
 
 
+def select(ops, max_runtime: int = MAX_RUNTIME_DEFAULT, is_runtime=None, exclude: list[str] | tuple = ()) -> list[str]:
+    """The specs one stack takes: the OLDEST (file order) `max_runtime` runtime READY tips (0 = all) plus every tooling-only tip, skipping `exclude`
+    (item:sha specs)."""
+    is_runtime = is_runtime or (lambda e: tip_is_runtime(e.sha))
+    keys = _keys(list(exclude))
+    specs, n = [], 0
+    for e in open_ready(ops):
+        if keys and _hit(e, keys):
+            continue
+        if is_runtime(e):
+            if max_runtime and n >= max_runtime:
+                continue
+            n += 1
+        specs.append(f"{e.item}:{e.sha}")
+    return specs
+
+
 def claim(ops, window: str, specs: list[str] | None = None, max_runtime: int | None = None, is_runtime=None) -> list[Entry]:
     """READY -> CLAIMED(window). Without `specs` and with max_runtime > 0 only the OLDEST (file order) `max_runtime` runtime tips are taken; tooling-only
     tips ride along. Named specs and max_runtime None/0 take what is named / everything."""
     if specs is None and max_runtime:
-        is_runtime = is_runtime or (lambda e: tip_is_runtime(e.sha))
-        specs, n = [], 0
-        for e in open_ready(ops):
-            if is_runtime(e):
-                if n >= max_runtime:
-                    continue
-                n += 1
-            specs.append(f"{e.item}:{e.sha}")
+        specs = select(ops, max_runtime, is_runtime)
         if not specs:
             return []
     return transition(ops, ("READY",), f"CLAIMED({window})", specs)
