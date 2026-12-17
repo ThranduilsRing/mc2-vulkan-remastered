@@ -118,6 +118,22 @@ TEST_CASE("Preferences/updated trees defaults off and persists both values") {
     CHECK_FALSE(loaded.updatedTrees);
 }
 
+TEST_CASE("Preferences/Captions defaults off, round-trips, and an untouched file gains no key (ACCESS-13)") {
+    const std::string text = "FITini \r\n\r\n[MechCommander2]\r\nl MusicVolume = 64\r\nFITend \r\n";
+    Preferences settings; RenderOptions render;
+    load(text, settings, render);
+    CHECK_FALSE(settings.captions);
+    const auto original = mc2::options::preferenceSnapshot(settings, render);
+    CHECK(mc2::options::rewritePreferences(text, original, original) == text);
+    settings.captions = true;
+    const auto updated = mc2::options::rewritePreferences(text, original, mc2::options::preferenceSnapshot(settings, render));
+    CHECK(updated.find("b Captions = TRUE") != std::string::npos);
+    Preferences reloaded; RenderOptions nextRender;
+    load(updated, reloaded, nextRender);
+    CHECK(reloaded.captions);
+    CHECK(reloaded.MusicVolume == 64);
+}
+
 TEST_CASE("Preferences/unchanged options.cfg retains every byte") {
     const char* source = std::getenv("MC2_PREFS_TEST_CFG");
     const std::string text = source ? mc2::options::cfg::readTextFile(source) :

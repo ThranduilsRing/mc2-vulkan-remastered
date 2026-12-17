@@ -23,6 +23,7 @@ struct Preferences {
     long highlightColor = static_cast<long>(0xffff7e00u);
     long faction = 0;
     bool pilotVideos = true;
+    bool captions = false;        // ACCESS-13: show captions for radio, Betty and briefing speech (options.cfg Captions)
     bool UseUpscaledVideos = true;
     bool useLocalShadows = true;
     bool useNonWeaponEffects = false;
