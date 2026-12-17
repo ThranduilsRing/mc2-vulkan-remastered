@@ -52,7 +52,7 @@ def test_argv_environment_and_fixture_per_role(tmp_path, monkeypatch, slot, comb
     args = options(tmp_path, combat=combat)
     peer = tmp_path / str(slot)
     argv, env = pair.peer_command(args, peer, slot)
-    assert argv == [str(tmp_path / "mc2"), "--mission", "mc2_01", "--profile", "tier1",
+    assert argv == [str(pair.peer_exe(tmp_path)), "--mission", "mc2_01", "--profile", "tier1",
                     "--duration", "5", "--ticks", "64", "--host" if slot == 0 else "--join",
                     f"127.0.0.1:{args.port + slot}", "--mp-user-dir", str(peer), "--headless"]
     assert all(env[key] == value for key, value in dict(MC2_SMOKE_FIXED_TIMESTEP="1",
@@ -316,15 +316,53 @@ def test_fake_lobby_flow_receipt(tmp_path, monkeypatch, fake_peer, incomplete):
     assert len(fake_peer) == 2 and all(p.poll() is not None for p in fake_peer)
 
 
-def test_platform_guard_before_output_creation(tmp_path, monkeypatch):
-    monkeypatch.setattr(pair.sys, "platform", "win32")
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_platform_guard_before_output_creation(tmp_path, monkeypatch, platform):
+    # Windows runs headless peers only; the rendered lobby pair and other hosts are refused before any output exists.
+    monkeypatch.setattr(pair.sys, "platform", platform)
+    args = options(tmp_path)
+    args.lobby = True
     with pytest.raises(RuntimeError, match="Linux only"):
-        pair.run_pair(options(tmp_path))
+        pair.run_pair(args)
     assert not (tmp_path / "proof").exists()
 
 
+def test_peer_exe_per_platform(tmp_path, monkeypatch):
+    monkeypatch.setattr(pair.sys, "platform", "win32")
+    assert pair.peer_exe(tmp_path) == tmp_path / "mc2.exe"
+    monkeypatch.setattr(pair.sys, "platform", "linux")
+    assert pair.peer_exe(tmp_path) == tmp_path / "mc2"
+
+
+def test_windows_stale_scan_and_peak_use_psutil(monkeypatch):
+    psutil = pytest.importorskip("psutil")
+    monkeypatch.setattr(pair.sys, "platform", "win32")
+
+    class Proc:
+        def __init__(self, pid, name):
+            self.pid, self.info = pid, {"name": name}
+
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs: [Proc(7, "MC2.exe"), Proc(8, "python.exe"), Proc(9, None)])
+    assert pair.stale_mc2_processes() == [7]
+
+    class Info:
+        peak_wset = 4096 * 1024
+
+    class Live:
+        def __init__(self, pid):
+            if pid == 1:
+                raise psutil.NoSuchProcess(pid)
+
+        def memory_info(self):
+            return Info()
+
+    monkeypatch.setattr(psutil, "Process", Live)
+    assert pair.peak_rss(2) == 4096
+    assert pair.peak_rss(1) == 0
+
+
 def test_module_description():
-    assert pair.__doc__ == "Linux headless or rendered lobby lockstep pair runner; run under slot.sh N --game."
+    assert pair.__doc__ == "Lockstep pair runner: Linux headless or rendered lobby peers (slot.sh N --game), or Windows headless peers on the PC."
 
 
 def test_stop_reaps_all_owned_processes_after_second_interrupt():
