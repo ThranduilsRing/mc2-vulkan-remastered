@@ -158,3 +158,21 @@ def test_a_raw_layer_error_line_is_red_unless_known():
     raw = "Validation Error: [ VUID-vkCmdDraw-None-02699 ] Object 0: handle = 0x1 | bad"
     assert logparse.parse_log(raw + "\n").marker_counts.get("vk_validation_raw") == 1
     assert "vk_validation_raw" not in logparse.parse_log(ERROR.replace('"vkCmd', '"Validation Error: [ VUID-x ] vkCmd') + "\n").marker_counts
+
+
+STALE_MANIFEST = ('[VK_VALIDATION v1] severity=error id=Loader_Message text="obj=1:0x24a939e3550:- | loader_get_json: Failed to open JSON file '
+                  'G:\\mc2-tools\\nvidia\\nsight-graphics\\target\\windows-desktop-nomad-x64\\VK_LAYER_NV_nomad_release_public_2026_4_1.json"')
+
+
+def test_a_stale_implicit_layer_manifest_is_host_loader_noise_not_a_validation_error():
+    """merge-1217-021403: four HKLM ImplicitLayers entries for Nsight on the dead G: made the loader log 8 errors and failed tier1 for every stack.
+    The loader cannot open a manifest for a layer this run never uses: the host's registry, not our API usage. Counted as a warning; still red when
+    the missing manifest is the Khronos validation layer itself, and any other loader error stays red."""
+    summary = logparse.parse_log("\n".join([ENABLED, STALE_MANIFEST, STALE_MANIFEST]) + "\n")
+    assert summary.marker_counts.get("vk_validation_error", 0) == 0
+    s = vk_validation.summarize(vk_validation.parse(STALE_MANIFEST))
+    assert (s.errors, s.warnings) == (0, 1)
+    khronos = STALE_MANIFEST.replace("VK_LAYER_NV_nomad_release_public_2026_4_1", "VkLayer_khronos_validation")
+    assert logparse.parse_log(ENABLED + "\n" + khronos + "\n").marker_counts.get("vk_validation_error") == 1
+    other = STALE_MANIFEST.replace("loader_get_json: Failed to open JSON file", "loader_create_device_chain: failed")
+    assert logparse.parse_log(ENABLED + "\n" + other + "\n").marker_counts.get("vk_validation_error") == 1

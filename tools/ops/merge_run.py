@@ -502,6 +502,10 @@ class Merge:
                 if f_lint:
                     f_lint.result()
                 return res, ""
+            if Path(self.c.install).resolve() == merge_install.path().resolve():   # playpath's gate mods: staged once, never per merge
+                staged = merge_install.ensure_gate_mods(Path(self.c.install))
+                if staged:
+                    print(f"[merge_run] staged gate mods into the standing install: {', '.join(staged)}", flush=True)
             futs = [f_lint] if f_lint else []
             sim = [n for n in SIM_CHAIN if want(n)]
             if sim:

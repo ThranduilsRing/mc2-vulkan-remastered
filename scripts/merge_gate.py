@@ -1574,7 +1574,7 @@ CANDIDATE = Path(EROOT + "/mc2-installs/merge-gate-candidate")
 CANDIDATE_MARK = "build64-ninja/kept-candidate.json"
 # One required set for fresh-install preflight and candidate staging; source is read-only.
 CANDIDATE_MODS = ("MechCommanderOmnitech", "mco-compat", "bt2018_mechs", "exodus-dca4afc8", "mw5_mechs", "mw5-vehicles")
-CANDIDATE_MODS_SOURCE = Path(os.environ.get("MC2_GATE_MODS_SOURCE", "F:/mc2-installs/merge-gate/mods"))
+CANDIDATE_MODS_SOURCE = Path(os.environ.get("MC2_GATE_MODS_SOURCE") or (Path(EROOT + "/mc2-installs/_lean-seed").resolve().parent / "gate-mods"))   # tools/ops/merge_install.gate_mods_source: beside the seed (merge-gate/ vanished 12-17)
 CANDIDATE_SEED = Path(EROOT + "/mc2-installs/_lean-seed")
 CANDIDATE_ERRORS = []
 
