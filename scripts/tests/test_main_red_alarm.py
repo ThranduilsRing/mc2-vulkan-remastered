@@ -831,3 +831,38 @@ def test_tooling_push_runs_the_whole_tree_ratchets_and_a_red_one_refuses_with_an
     alarm = json.loads((ops / "state" / "guard-alarms" / "tooling_push_red.json").read_text(encoding="utf-8"))
     assert "test_new_drive_paths.py::test_ratchet" in alarm["detail"]
     assert "GUARD TOOLING_PUSH_RED" in (ops / "W135-queue.txt").read_text(encoding="utf-8")
+
+
+def test_a_heavy_tooling_push_waits_for_a_gating_merge_window(tmp_path, monkeypatch, capsys):
+    """12-17: 24f16eed76 (scripts/merge_gate.py + tools/pc_run.py) was pushed --tooling-only while merge-1217-144942 gated; merge_run replays a
+    gated stack only over light commits, so that window's push would have Fallback-shrunk a green stack (it was killed and relaunched).
+    A push that changes gate/build machinery (HEAVY_RE) is refused with alarm heavy_push_during_merge while another process's merge lease
+    is live; light pushes still land, and with no merge the heavy push goes ahead."""
+    work, base, rec = _scripts_repo(tmp_path)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    ops = tmp_path / "alarm-ops"
+    monkeypatch.setenv("MC2_SLOT_LOCK_OPS", str(ops))
+    calls = []
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run(calls), raising=False)
+    monkeypatch.setattr(mra, "live_merge_window", lambda: "merge-1217-144942")
+    head = _git(work, "ls-remote", "origin", "main").split()[0]
+    _commit(work, "scripts/merge_gate.py", "# gate machinery\n")
+    assert _push(work, rec) == 1
+    assert "merge merge-1217-144942 is gating" in capsys.readouterr().out and calls == []     # refused before any row ran
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == head
+    alarm = json.loads((ops / "state" / "guard-alarms" / "heavy_push_during_merge.json").read_text(encoding="utf-8"))
+    assert "scripts/merge_gate.py" in alarm["detail"]
+    monkeypatch.setattr(mra, "live_merge_window", lambda: "")
+    assert _push(work, rec) == 0                                                             # no merge gating: it lands
+    assert "contracts" in calls
+
+
+def test_a_light_tooling_push_lands_during_a_merge_window(tmp_path, monkeypatch):
+    work, base, rec = _scripts_repo(tmp_path)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run([]), raising=False)
+    monkeypatch.setattr(mra, "live_merge_window", lambda: "merge-1217-145203")
+    _commit(work, "scripts/tests/test_y.py", "def test_y():\n    assert True\n")
+    (work / "tools" / "ops").mkdir(parents=True, exist_ok=True)
+    tip = _commit(work, "tools/ops/z.py", "Z = 1\n")
+    assert _push(work, rec) == 0 and _git(work, "ls-remote", "origin", "main").split()[0] == tip

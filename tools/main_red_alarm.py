@@ -290,6 +290,28 @@ def light_paths(paths: list[str]) -> tuple[bool, list[str]]:
     return (not bad and seen > 0), bad
 
 
+def live_merge_window() -> str:
+    """The window of a live merge lease this process does not run under ('' = none, or this push is that merge's own)."""
+    sys.path.insert(0, os.path.join(HERE, "ops"))
+    try:
+        import merge_lease  # noqa: PLC0415
+        import slot_lock  # noqa: PLC0415
+        d = merge_lease.held(os.environ.get("MC2_OPS_DIR") or merge_lease.OPS_DEFAULT) or {}
+    except Exception:  # noqa: BLE001 - an unreadable lease never blocks a push
+        return ""
+    return "" if not d or slot_lock._caller_is(d.get("pid")) else str(d.get("window") or "?")
+
+
+def heavy_push_during_merge(root: str) -> str:
+    """'' or why a --tooling-only push must wait: it changes gate/build machinery (HEAVY_RE) while a merge window gates. merge_run replays a
+    gated stack only over light main commits, so such a push makes that window's push Fallback-shrink a green stack (12-17: 24f16eed76,
+    scripts/merge_gate.py + tools/pc_run.py, landed under merge-1217-144942, which had to be killed and relaunched)."""
+    rc, out = git(root, "diff", "--name-only", "origin/main", "HEAD")
+    heavy = [p for p in out.splitlines() if p and HEAVY_RE.search(p)] if rc == 0 else []
+    window = live_merge_window() if heavy else ""
+    return f"{', '.join(heavy[:4])} is gate/build machinery and merge {window} is gating: push after it ends" if window else ""
+
+
 def full_pass_base(root: str, ref: str, record_file: str) -> str | None:
     """Newest PASS in the record that is an ancestor of ref and was NOT itself inherited (so the diff is cumulative from a really-verified tree)."""
     rows = sorted(((rec.get("when", 0), sha) for sha, rec in load(record_file).items()
@@ -811,6 +833,12 @@ def main(argv: list[str] | None = None) -> int:
         if not ok and args.tooling_only:
             ok, info = tooling_only(args.root)
             info = info or "tooling-only stack (no runtime path changed)"
+            wait = heavy_push_during_merge(args.root) if ok else ""
+            if wait:   # owner 12-17 12:08 hard caps: refuse + alarm + regression test
+                print(f"main_red_alarm: PUSH REFUSED: {wait}")
+                import slot_lock  # noqa: PLC0415
+                slot_lock.alarm("heavy_push_during_merge", f"tooling push of {(rev(args.root, 'HEAD') or '?')[:10]} refused: {wait}")
+                return 1
             if ok:   # brief 192: no tooling-only push lands without the merge's contracts row on this exact tree
                 prc, pmsg, row_green = tooling_push_row(args.root, args.known_red, args.record_file)
                 if prc:
