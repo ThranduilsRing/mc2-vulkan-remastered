@@ -46,6 +46,21 @@ TEST_CASE("missile model: launcher names map to a stock model family and the rea
     CHECK(mm::rocketCountForName("Swarm LRM Rack") == 5);
 }
 
+TEST_CASE("missile model: a salvo draws the rack size with MC2_MISSILE_SALVO_PER_BOLT on, rack^2 (capped) with it off") {
+    // splitSalvo launches rocketCountForName bolts per pull (components/bolts per salvo equal the rack size); every bolt
+    // draws rocketsPerBolt rockets, clamped to kMaxRockets by the packet (weaponbolt_render, toy_fx).
+    struct Row { const char* name; int rack; int legacySalvo; };
+    const Row rows[] = {{"LRM5 Rack", 5, 25}, {"SRM4 Pack", 4, 16}, {"SRM2 Pack", 2, 4}, {"LRM20 Rack", 20, 400},
+                        {"Clan Streak SRM6 Pack", 6, 36}, {"Thunderbolt Missile", 1, 1}};
+    for (const auto& r : rows) {
+        CHECK(mm::rocketsPerBolt(r.name, true) == 1);
+        CHECK(mm::rocketsPerBolt(r.name, true) * mm::rocketCountForName(r.name) == r.rack);           // gate on: the rack
+        CHECK(mm::rocketsPerBolt(r.name, false) == mm::rocketCountForName(r.name));                   // gate off: unchanged
+        CHECK(mm::rocketsPerBolt(r.name, false) * mm::rocketCountForName(r.name) == r.legacySalvo);   // the old rack^2
+        CHECK(std::min(mm::rocketsPerBolt(r.name, false), mm::kMaxRockets) >= 1);
+    }
+}
+
 TEST_CASE("missile model: ASE cut keeps the wanted welded components, centred, scaled") {
     // Two detached pieces (4 faces vs 1 face): component 0 is the larger one.
     std::string ase =
