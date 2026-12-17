@@ -32,7 +32,7 @@ KNOWN_STRAY_PAK_ENTRIES = frozenset({
     ("paks/shared-16.mc2pak", "data/art/mc2x_mm_wrc_old.tga"),
 })
 # Frozen published-zip contents: mc2-campaigns-pt2.zip and mc2-base-pt2.zip of 0.1.2 rc4 (sha256 in
-# G:/mc2-releases/vulkan-0.1.2-rc4/SHA256SUMS.txt) carry these strays and are reused byte for byte. Exact paths, no globs.
+# E:/mc2-live/releases/vulkan-0.1.2-rc4/SHA256SUMS.txt) carry these strays and are reused byte for byte. Exact paths, no globs.
 PUBLISHED_012_STRAYS_CAMPAIGNS_PT2 = frozenset({
     "mods/carver-v-marik-intervention-4d783818/data/missions/acb_carver_12.fit.old",
     "mods/carver-v-marik-intervention-4d783818/data/missions/acb_carver_12.pak.old",

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """summary_diff - diff consecutive compaction summaries for dropped standing rules, changed numbers, vanished holds and swapped SHAs.
 
-WHY (compaction audit 12-11, G:/mc2-proofs/compaction-audit/REPORT.md section 4 and 6): standing rules ("toy parity", the look WIP cap, the exact
+WHY (compaction audit 12-11, E:/mc2-live/proofs/compaction-audit/REPORT.md section 4 and 6): standing rules ("toy parity", the look WIP cap, the exact
 `-j30` limit) and holds (VEG-06.2) were lost or mutated between consecutive summaries with nothing to notice it. The fixtures are the
-S73-89 and S149-189 chains in G:/mc2-proofs/compaction-audit/summaries.md.
+S73-89 and S149-189 chains in E:/mc2-live/proofs/compaction-audit/summaries.md.
 
 Input: a summaries file with `===== SUMMARY <n> | <session> | <timestamp> =====` headers (the audit's format), or --text FILE A B for two plain files.
 A "rule unit" is a line carrying a rule marker (NEVER, ALWAYS, MUST, STANDING, HOLD/HELD, AWAIT-OWNER, cap, "do not", a `-jN` limit ...).

@@ -60,21 +60,21 @@ def _drive(path):
 
 def test_extract_paths_shas_and_placeholders():
     text = ("tip c291d3d26 and abcdef12345 in A:/Games/mc2-qwen/tools/lane_merge.py, "
-            "E:/mc2-installs/lane3, G:/mc2-tmp/qwen/pt, tools/foo.py and "
-            "docs/render-backend-seams/gated-layout-macros.md; skip G:/mc2-tmp/<slot>/x.md, "
+            "E:/mc2-installs/lane3, F:/mc2-tmp/qwen/pt, tools/foo.py and "
+            "docs/render-backend-seams/gated-layout-macros.md; skip F:/mc2-tmp/<slot>/x.md, "
             "E:/mc2-installs/laneNN and tools/*.py; a full sha "
             "c291d3d26c291d3d26c291d3d26c291d3d26c291d3d is not one; "
             "https://github.com/foo/bar.py neither is a cite; see A:/Games/mc2-qwen/README.md.")
     got = bc.extract(text)
     assert ("path", "A:/Games/mc2-qwen/tools/lane_merge.py") in got
     assert ("path", "E:/mc2-installs/lane3") in got
-    assert ("path", "G:/mc2-tmp/qwen/pt") in got
+    assert ("path", "F:/mc2-tmp/qwen/pt") in got
     assert ("path", "tools/foo.py") in got
     assert ("path", "docs/render-backend-seams/gated-layout-macros.md") in got
     assert ("path", "A:/Games/mc2-qwen/README.md") in got   # the sentence period is not part of the path
     assert ("sha", "c291d3d26") in got
     assert ("sha", "abcdef12345") in got
-    assert ("skip", "G:/mc2-tmp/<slot>/x.md") in got
+    assert ("skip", "F:/mc2-tmp/<slot>/x.md") in got
     assert ("skip", "E:/mc2-installs/laneNN") in got
     assert ("skip", "tools/*.py") in got
     assert not any(c.startswith("c291d3d26c") for _k, c in got)   # the 40-hex run is not extracted
@@ -102,7 +102,7 @@ def test_check_brief_statuses(tmp_path):
     with open(brief, "w", encoding="utf-8") as f:
         f.write(f"work in {_drive(repo)} and tools/foo.py; the tip is {sha[:9]}; "
                 f"also {_drive(os.path.join(repo, 'nope', 'x.md'))}, tools/nope.py, "
-                f"G:/mc2-tmp/<slot>/x.md and deadbee1.\n")
+                f"F:/mc2-tmp/<slot>/x.md and deadbee1.\n")
     findings = bc.check_brief(open(brief, encoding="utf-8").read(), repo)
     by_cite = {cite: status for status, cite in findings}
     assert by_cite[_drive(repo)] == "OK"
@@ -110,7 +110,7 @@ def test_check_brief_statuses(tmp_path):
     assert by_cite[sha[:9]] == "OK"
     assert by_cite[_drive(os.path.join(repo, "nope", "x.md"))] == "MISSING"
     assert by_cite["tools/nope.py"] == "MISSING"
-    assert by_cite["G:/mc2-tmp/<slot>/x.md"] == "SKIP"
+    assert by_cite["F:/mc2-tmp/<slot>/x.md"] == "SKIP"
     assert by_cite["deadbee1"] == "UNKNOWN"
 
 
@@ -126,10 +126,10 @@ def test_cli_exit_codes(tmp_path, capsys):
 
     bad = os.path.join(str(tmp_path), "bad.md")
     with open(bad, "w", encoding="utf-8") as f:
-        f.write("tools/nope.py and deadbee1 and G:/mc2-tmp/<slot>/x.md\n")
+        f.write("tools/nope.py and deadbee1 and F:/mc2-tmp/<slot>/x.md\n")
     assert bc.main([bad, "--repo", repo]) == 1
     out = capsys.readouterr().out
-    for line in ("MISSING tools/nope.py", "UNKNOWN deadbee1", "SKIP G:/mc2-tmp/<slot>/x.md"):
+    for line in ("MISSING tools/nope.py", "UNKNOWN deadbee1", "SKIP F:/mc2-tmp/<slot>/x.md"):
         assert line in out.splitlines()
     assert bc.main([os.path.join(str(tmp_path), "absent.md"), "--repo", repo]) == 2
 

@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_DIR = Path(os.environ.get("MC2_CONTENT_CACHE", "G:/mc2-assets/cache/content-pipeline"))
+DEFAULT_DIR = Path(os.environ.get("MC2_CONTENT_CACHE", "E:/mc2-assets/cache/content-pipeline"))
 
 
 @dataclass(frozen=True)

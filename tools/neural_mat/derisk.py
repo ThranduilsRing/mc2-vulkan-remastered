@@ -5,7 +5,7 @@ CC0 metal and a MatSynth CC0 concrete (both through the licence gate). Reports F
 (box latent mips and prefiltered-fitted mip), GGX-proxy-lit vs neural-lit FLIP under night lights, and the BC7
 latent error. CPU only; ~15-30 min.
 
-  py -3 -m tools.neural_mat.derisk --work G:/mc2-tmp/neural-n2/run --shards <parquet...> --orm <orm.ktx2>
+  py -3 -m tools.neural_mat.derisk --work F:/mc2-tmp/neural-n2/run --shards <parquet...> --orm <orm.ktx2>
 """
 from __future__ import annotations
 import argparse, json, time

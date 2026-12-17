@@ -9,7 +9,7 @@ Scheduled runs build nifty, publish dated isolated verdicts, and never pack a pr
   1. push claude/stage-W (and nifty) to the persistent laptop clone  C:/mc2gate/drv/A/Games/mc2-main
   2. over ssh: build there (warm Ninja tree, cold the first time), run merge_gate.py --full against the laptop install
   3. pull gate-verdict.json, gate.log, summary.json and the payload delta (tar of every manifest file that differs from
-     the PC's published v0.4) with sha256 checks into G:/mc2-proofs/laptop-gate/W/
+     the PC's published v0.4) with sha256 checks into E:/mc2-live/proofs/laptop-gate/W/
 Then, on PASS (orchestrator only):
   py -3 tools/lane_merge.py --promote W --verdict <pulled>/gate-verdict.json
   py -3 scripts/deploy_payload.py --target game --from-payload <pulled>/payload
@@ -21,7 +21,7 @@ Remote half: this same file, uploaded to C:/mc2gate/bin, run as `--remote <step>
 ONE laptop job: sim-sensitive diffs add the six sim rows; mission diffs add only promoted rows, on the SAME
   deployed candidate the gate just verified, so the payload and sim manifests are identical by construction; the sim result is merged
   into summary.json as "sim" and a red sim fails the run. --no-sim skips it. The run itself is a detached job (tools/detached_job.py,
-  state in G:/mc2-tmp/jobs/laptop-gate-W.json): if the launching session dies it keeps going; a relaunch re-attaches, and
+  state in F:/mc2-tmp/jobs/laptop-gate-W.json): if the launching session dies it keeps going; a relaunch re-attaches, and
   `py -3 tools/detached_job.py wait laptop-gate-W` resumes the wait.
 Determinism + saveload rerun alone (rerun-only; the full run already did this), after a run (or --keep-candidate) left the deployed candidate:
   py -3 tools/laptop_gate.py W --sim [--sim-rows determinism-mc2_01,saveload-mc2_10] [--sim-pair] [--dry-run]
@@ -56,7 +56,7 @@ if "--remote" not in sys.argv:  # remote helpers run without the repository pack
     from smoke_lib.paths import INSTALL_ROOT, PROOF_ROOT
     PC_SEED = Path(INSTALL_ROOT) / "_lean-seed"
     PROOFS = Path(PROOF_ROOT) / "laptop-gate"
-PC_TMP = Path(os.environ.get("MC2_LANE_SCRATCH", "G:/mc2-tmp/gatelaptop"))
+PC_TMP = Path(os.environ.get("MC2_LANE_SCRATCH", "F:/mc2-tmp/gatelaptop"))
 STOCK_MISSIONS = G + "/stock-missions"
 MODS_SRC = Path("E:/mc2-ref/campaign-mods")   # merge_gate.CANDIDATE_MODS_SOURCE on the PC (EROOT + /mc2-ref/campaign-mods)
 MODS_DST = G + "/drv/E/mc2-ref/campaign-mods"   # the same path under the laptop's MC2_GATE_EROOT
@@ -159,7 +159,7 @@ def remote_run_cmd(window, gate_args):
 
 def r_subst():
     """A: and G: for this logon session (the laptop's D:/E: are a card reader, so E-paths use MC2_GATE_EROOT instead).
-    G: holds the PC's G:/mc2-assets stock mirror that the kit_art contract row reads at hard-coded paths. Never I:."""
+    G: holds the PC's E:/mc2-assets stock mirror that the kit_art contract row reads at hard-coded paths. Never I:."""
     for letter, target in (("A:", G + "/drv/A"), ("G:", G + "/drv/G")):
         os.makedirs(target, exist_ok=True)
         cur = subprocess.run(["subst"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout
@@ -392,7 +392,7 @@ PORT_GPU = "1050"
 PORT_CONTROL = "mc2_01"
 PORT_BOOKMARK = "mc2_01_saved_205644"
 PORT_INSTALL = G + "/port-install"
-PC_PORT_MISSIONS = Path(os.environ.get("MC2_PORT_INSTALL", "G:/mc2-installs/claude-mc1-port")) / "data" / "missions"  # drive-path: ok PC-side default install of the converted MC1 data (env override)
+PC_PORT_MISSIONS = Path(os.environ.get("MC2_PORT_INSTALL", "F:/mc2-installs/claude-mc1-port")) / "data" / "missions"  # drive-path: ok PC-side default install of the converted MC1 data (env override)
 PORT_STAGE_TAR = G + "/tmp/port-missions.tar"
 VALIDATION_RX = re.compile(r"\[VK_VALIDATION v1\] severity=error|Validation Error: \[")   # info (canary) and warning lines are not errors
 

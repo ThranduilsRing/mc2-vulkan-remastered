@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """merge_receipt_check - prove that the SHA a lane was reviewed at is the SHA that gets (or got) merged.
 
-WHY (compaction audit 12-11, G:/mc2-proofs/compaction-audit/REPORT.md sections 2-3, priority 1): VEGETATION-06.2 was reported merged at
+WHY (compaction audit 12-11, E:/mc2-live/proofs/compaction-audit/REPORT.md sections 2-3, priority 1): VEGETATION-06.2 was reported merged at
 48b0e082e8 although only its first tip (93fbc1fe80, branch claude/box-veg-062) landed; the reviewed fixes lived in a detached worktree at
 49f414558b and two commits (9e522a3896, 49f414558b) never reached main. A prose summary had carried a stale SHA through several
 compactions. This tool replaces the prose with git facts.

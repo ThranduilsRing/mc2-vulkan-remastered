@@ -18,7 +18,7 @@ Output: data/terrain_layers/grass_turf_normal.ktx2, the same layout as the engin
 replace detail-normal array layer 1 (MAT_LAYER_GRASS): 2048x2048 R8G8B8A8_UNORM, full box mip chain,
 RGB = GL tangent normal, A = height (POM). Deterministic (fixed seed).
 
-Usage: py -3 tools/mc2texcook/cook_grass_turf.py --src G:/mc2-assets/pbr/dl-2026-10-23/ground --out data/terrain_layers
+Usage: py -3 tools/mc2texcook/cook_grass_turf.py --src E:/mc2-assets/pbr/dl-2026-10-23/ground --out data/terrain_layers
 """
 import argparse
 import os

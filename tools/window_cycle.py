@@ -11,7 +11,7 @@ FAIL on any `[VK_PRESENT] present failure treated as transient` (the failure han
 down) or `[VK_PRESENT] deferred init recovered`: minimize/restore/resize must be absorbed by the swapchain rebuild. FAIL when
 the sky HDRI is imported more than once (`[VK_SKY] HDRI REAL import`): a resize must keep the 16k HDRI resident.
 
-    py -3 tools/window_cycle.py --install G:/mc2-installs/<lane> [--mission mc2_01] [--out G:/mc2-tmp/<lane>/window_cycle]
+    py -3 tools/window_cycle.py --install F:/mc2-installs/<lane> [--mission mc2_01] [--out F:/mc2-tmp/<lane>/window_cycle]
 """
 from __future__ import annotations
 
@@ -79,14 +79,14 @@ def wait_for(pred, timeout_s: float, step_s: float = 0.25) -> bool:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--install", required=True, help="install dir holding mc2.exe (a lane's own G:/mc2-installs/<branch>)")  # drive-path: ok PC path in user-facing help
+    ap.add_argument("--install", required=True, help="install dir holding mc2.exe (a lane's own F:/mc2-installs/<branch>)")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--mission", default="mc2_01")
     ap.add_argument("--duration", type=int, default=40, help="engine --duration seconds")
     ap.add_argument("--settle", type=float, default=12.0, help="seconds after the window appears before the first cycle")
     ap.add_argument("--cycles", type=int, default=3)
     ap.add_argument("--menu", action="store_true", help="stay at the main menu (no mission, no smoke mode); the tool ends the engine after the cycles")
     ap.add_argument("--hold", type=float, default=1.2, help="seconds in each state (minimized, restored, resized)")
-    ap.add_argument("--out", default=os.path.join(os.environ.get("TMP", "G:/mc2-tmp"), "window_cycle"))
+    ap.add_argument("--out", default=os.path.join(os.environ.get("TMP", "F:/mc2-tmp"), "window_cycle"))
     args = ap.parse_args(argv)
     if sys.platform != "win32":
         print("window_cycle: Win32 only")

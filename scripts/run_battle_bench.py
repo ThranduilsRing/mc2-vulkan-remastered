@@ -36,7 +36,7 @@ def _cc_kw(redirected=False):
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = ROOT / "tests/visual/bookmarks/battle_bench_v1.json"
-DEFAULT_EXE = Path("G:/mc2-installs/mc2-win64-mapgen/mc2.exe")
+DEFAULT_EXE = Path("F:/mc2-installs/mc2-win64-mapgen/mc2.exe")
 PASSES = {
     "terrain": ("VKIsl.Terrain",),
     "shadows": ("VKIsl.Shadow.",), "vegetation": ("VKIsl.Vegetation",),

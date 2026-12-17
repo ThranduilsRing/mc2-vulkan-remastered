@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TSan data-race pair extractor (extends G:/mc2-proofs/tsan-overlap-1/dedupe.py) and tsan-pairs.md writer.
+"""TSan data-race pair extractor (extends E:/mc2-live/proofs/tsan-overlap-1/dedupe.py) and tsan-pairs.md writer.
 
   py -3 tools/tsan_pairs.py --md OUT.md [--census LOG ...] [--json OUT.json] [--title T] TSAN_REPORT...
 

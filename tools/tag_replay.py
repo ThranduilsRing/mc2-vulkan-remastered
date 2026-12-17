@@ -650,7 +650,7 @@ def main(argv=None):
     parser.add_argument("--reference-sha256", help="PC v0.4 asset identity; required for a host-local reference copy")
     parser.add_argument("--out-root", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--scratch-root", type=Path, default=Path((SCRATCH_ROOT + '/slot05/tag-replay')))  # drive-path: ok assigned slot scratch; laptop overrides explicitly
-    parser.add_argument("--pc-sweep", type=Path, default=Path("G:/mc2-tmp/perf-brief/stats.md"))  # drive-path: ok binding owner reference; --pc-sweep supplies laptop copy
+    parser.add_argument("--pc-sweep", type=Path, default=Path("F:/mc2-tmp/perf-brief/stats.md"))  # drive-path: ok binding owner reference; --pc-sweep supplies laptop copy
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if not args.compare and (not args.exe or not args.asset_reference):

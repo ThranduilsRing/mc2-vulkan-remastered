@@ -1,14 +1,20 @@
-"""Shared PC write destinations. Reference inputs and historical archives stay on E:."""
+"""Shared PC write destinations (12-16 layout: the G: scratch SSD died).
+
+FAST (scratch, worktree pool, installs) on F: (870 EVO SSD); build-side caches on A: (SSD, next to the slot worktrees); BULK (proofs,
+crash dumps) on the archive HDD under E:/mc2-live only. scripts/smoke_lib/drive_guard.py refuses G: without its SSD marker, E: for FAST
+roots and network/huge drives for FAST roots. Env: MC2_WRITE_DRIVE moves the FAST roots, MC2_BULK_ROOT the BULK ones."""
 import os
 
-WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "G:").rstrip("/\\")  # drive-path: ok PC write destinations; MC2_WRITE_DRIVE (e.g. F:) moves every root while G: is dead (12-16); smoke_lib/drive_guard.py refuses a bad one
+WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "F:").rstrip("/\\")  # drive-path: ok PC FAST root (12-16 layout)
+BULK_ROOT = (os.environ.get("MC2_BULK_ROOT") or "E:/mc2-live").rstrip("/\\")  # drive-path: ok PC BULK root on the archive HDD (12-16 layout)
+BUILD_DRIVE = "A:"  # drive-path: ok PC build-side caches next to the slot worktrees (12-16 layout)
 INSTALL_ROOT = WRITE_DRIVE + "/mc2-installs"
-PROOF_ROOT = WRITE_DRIVE + "/mc2-proofs"
-CRASH_ROOT = WRITE_DRIVE + "/mc2-crashes"
+PROOF_ROOT = BULK_ROOT + "/proofs"
+CRASH_ROOT = BULK_ROOT + "/crashes"
 SCRATCH_ROOT = WRITE_DRIVE + "/mc2-tmp"
 STRAY_ROOT = PROOF_ROOT + "/stray-diffs"
-ASSET_STORE_ROOT = WRITE_DRIVE + "/mc2-asset-store"
-COOK_CACHE_ROOT = WRITE_DRIVE + "/mc2-cook-cache"
+ASSET_STORE_ROOT = BUILD_DRIVE + "/mc2-asset-store"
+COOK_CACHE_ROOT = BUILD_DRIVE + "/mc2-cook-cache"
 LEAN_SEED_ROOT = INSTALL_ROOT + "/_lean-seed"
 MERGE_GATE_INSTALL = INSTALL_ROOT + "/merge-gate"
 

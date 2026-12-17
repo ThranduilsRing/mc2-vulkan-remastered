@@ -235,12 +235,12 @@ def test_release_leaves_the_free_slot_warm_at_the_detached_tip(slot, monkeypatch
 
 def test_acquire_prints_no_e_drive_scratch(slot, monkeypatch, capsys):
     import scratch_reap
-    monkeypatch.setattr(scratch_reap, "ensure_slot_scratch", lambda s: ["G:/mc2-tmp/" + s, "E:/mc2-tmp/" + s])
-    monkeypatch.setattr(lane_slot, "slot_install", lambda p: "G:/mc2-installs/x")
+    monkeypatch.setattr(scratch_reap, "ensure_slot_scratch", lambda s: ["F:/mc2-tmp/" + s, "E:/mc2-tmp/" + s])
+    monkeypatch.setattr(lane_slot, "slot_install", lambda p: "F:/mc2-installs/x")
     slot01 = slot[: -len(Path(slot).name)] + "mc2-slot01"
     lane_slot._warm_slot(slot01, True)
     out = capsys.readouterr().out
-    assert "G:/mc2-tmp/mc2-slot01" in out and "E:/" not in out
+    assert "F:/mc2-tmp/mc2-slot01" in out and "E:/" not in out
 
 
 def test_two_branches_acquire_the_same_slot_install(slot, capsys):

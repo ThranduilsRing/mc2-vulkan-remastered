@@ -29,7 +29,7 @@ KEEP_S = 2 * WINDOW_S
 #: GB per rolling 24 h; MC2_SSD_BUDGET_G / MC2_SSD_BUDGET_A override.
 BUDGET_GB = {"G:": float(os.environ.get("MC2_SSD_BUDGET_G", 1500)), "A:": float(os.environ.get("MC2_SSD_BUDGET_A", 500))}
 #: Where our tooling writes in bulk: installs, clones, stages, proofs, pool worktrees, slot build dirs.
-WRITER_ROOTS = ["G:/mc2-installs", "G:/mc2-tmp", "G:/mc2-proofs", "G:/_ab-stage"] + [f"A:/Games/mc2-slot{n:02d}/build64-ninja" for n in range(1, 9)]  # drive-path: ok PC scratch roots
+WRITER_ROOTS = ["F:/mc2-installs", "F:/mc2-tmp", "E:/mc2-live/proofs", "G:/_ab-stage"] + [f"A:/Games/mc2-slot{n:02d}/build64-ninja" for n in range(1, 9)]  # drive-path: ok PC scratch roots
 
 
 #: wmic hangs for minutes on a wedged host (12-16): a short cap turns that into UNKNOWN, not a stalled tick.

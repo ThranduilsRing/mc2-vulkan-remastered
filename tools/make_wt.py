@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_wt.py -- claim/release one of the cache-covered scratch worktrees G:/mc2-tmp/wt-pool-01..08.
+"""make_wt.py -- claim/release one of the cache-covered scratch worktrees F:/mc2-tmp/wt-pool-01..08.
 
 WHY: a worktree outside configure_ninja.SCCACHE_FIXED_ROOTS compiles cold (a full rebuild, 10-20 h/week across lanes: findings item 3), and
 the cache server cannot learn new roots while a lane builds. The pool is a fixed list of roots the server already covers, so any lane that

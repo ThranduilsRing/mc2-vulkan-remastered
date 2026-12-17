@@ -101,7 +101,7 @@ def test_top_writers_names_recent_private_bytes_not_hardlinks(tmp_path):
 
 
 def test_detail_names_the_overage_and_the_top_writer():
-    over = {"gb": {"G:": 2000}, "covered_h": 24.0, "over": {"G:": 2000}, "top": [(532.0, "G:/mc2-installs/merge-x-sim")], "err": None}
+    over = {"gb": {"G:": 2000}, "covered_h": 24.0, "over": {"G:": 2000}, "top": [(532.0, "F:/mc2-installs/merge-x-sim")], "err": None}
     assert "OVER" in sw.detail(over) and "merge-x-sim 532.0 GB" in sw.detail(over)
     assert "OVER" not in sw.detail(dict(over, over={}, top=[]))
 

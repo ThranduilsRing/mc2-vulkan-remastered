@@ -261,7 +261,7 @@ def _shared_dir():
     d = os.environ.get("MC2_CONTRACTS_CACHE_DIR")
     if d:
         return d
-    for cand in ("G:/mc2-tmp/precheck-cache", "/workspace/cache/precheck-cache"):
+    for cand in ("F:/mc2-tmp/precheck-cache", "/workspace/cache/precheck-cache"):
         if os.path.isdir(os.path.dirname(cand)):
             return cand
     return None

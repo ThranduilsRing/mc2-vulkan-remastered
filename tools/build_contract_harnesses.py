@@ -317,7 +317,7 @@ def install_data_with_glbs(environ=None):
     roots = []
     if environ.get("MC2_GATE_EROOT"):
         roots.append(Path(environ["MC2_GATE_EROOT"]) / "mc2-installs/_lean-seed/data")
-    roots += [Path("E:/mc2-installs/_lean-seed/data"), Path("G:/mc2-installs/_lean-seed/data")]  # drive-path: ok (PC lean-seed roots, nightly only)
+    roots += [Path("E:/mc2-installs/_lean-seed/data"), Path("F:/mc2-installs/_lean-seed/data")]  # drive-path: ok (PC lean-seed roots, nightly only)
     for root in roots:
         try:
             if next((root / "tgl").glob("*.glb"), None):

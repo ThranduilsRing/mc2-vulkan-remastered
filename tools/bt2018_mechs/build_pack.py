@@ -6,7 +6,7 @@ extracted/converted assets stay in the owner's folders and are only COPIED into 
 generated mod. Nothing in the target install's base data is modified.
 
   py -3 tools/bt2018_mechs/build_pack.py \
-      --install G:/mc2-installs/mc2-win64-bt2018 \
+      --install F:/mc2-installs/mc2-win64-bt2018 \
       --conversions A:/Games/mc2-opengl/MC2Conversions \
       --texture-source A:/Games/mc2-opengl/mc2-win64-v0.4/data/tgl \
       [--mod-id bt2018_mechs] [--only marauder] [--check]

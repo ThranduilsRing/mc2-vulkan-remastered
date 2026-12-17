@@ -195,8 +195,8 @@ def test_install_gc_runs_every_30_min_or_at_once_when_g_is_low(tmp_path):
     ok, txt = wd.act_install_gc(p, NOW, free_gb=200, runner=runner)
     assert ok and "freed 41.25 GB in 5 dirs" in txt and len(runs) == 1
     assert wd.act_install_gc(p, NOW + 600, free_gb=200, runner=runner) == (None, "install gc lease held")        # 30 min lease
-    assert wd.act_install_gc(p, NOW + 100, free_gb=79, runner=runner) == (None, "install gc lease held")         # low-disk still spaced 5 min
-    ok, txt = wd.act_install_gc(p, NOW + 301, free_gb=79, runner=runner)                                         # low G: ignores the 30 min lease
+    assert wd.act_install_gc(p, NOW + 100, free_gb=34, runner=runner) == (None, "install gc lease held")         # low-disk still spaced 5 min
+    ok, txt = wd.act_install_gc(p, NOW + 301, free_gb=34, runner=runner)                                         # low installs drive (F:, under 35) ignores the 30 min lease
     assert ok and "low-disk trigger" in txt and len(runs) == 2
     assert wd.act_install_gc(p, NOW + 2200, free_gb=200, runner=runner)[0] and len(runs) == 3
 

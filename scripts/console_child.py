@@ -75,12 +75,12 @@ def scratch_env(env=None) -> dict:
 
     WHY: a lane/dispatch/service parent often carries %TEMP% = C:\\Users\\Joe\\AppData\\Local\\Temp; every cl/link/pytest/codex/node child then
     writes its scratch there (C: swung 39 -> 28 GB in 30 min, 2026-12-16). Redirect any C:-rooted (or unset) value to MC2_TMP (default
-    G:/mc2-tmp); values already on another drive are kept. MC2_KEEP_TEMP=1 opts out; an unmakeable scratch dir leaves the env untouched.
+    F:/mc2-tmp); values already on another drive are kept. MC2_KEEP_TEMP=1 opts out; an unmakeable scratch dir leaves the env untouched.
     """
     out = dict(os.environ if env is None else env)
     if sys.platform != "win32" or out.get("MC2_KEEP_TEMP") == "1":
         return out
-    root = out.get("MC2_TMP") or "G:/mc2-tmp"  # drive-path: ok the one home of the PC scratch default (scripts/paths.py TMP)
+    root = out.get("MC2_TMP") or "F:/mc2-tmp"  # drive-path: ok the one home of the PC scratch default (scripts/paths.py TMP)
     for key in ("TEMP", "TMP", "TMPDIR"):
         cur = (out.get(key) or "").replace("/", "\\").lower()
         if not cur or cur[:2] == "c:":

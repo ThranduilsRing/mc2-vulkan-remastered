@@ -20,16 +20,16 @@ def test_tools_use_shared_staging_root(mod):
 
 
 def test_default_root_is_on_g():
-    assert str(stage_root.default_root("mod_smoke")).replace("\\", "/") == "G:/mc2-installs/mod_smoke-stage"
+    assert str(stage_root.default_root("mod_smoke")).replace("\\", "/") == "F:/mc2-installs/mod_smoke-stage"
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows G: drive containment")
 def test_g_staging_is_allowed_only_under_lane_temp(monkeypatch):
     usage = namedtuple("usage", "total used free")
     monkeypatch.setattr(stage_root.shutil, "disk_usage", lambda p: usage(0, 0, 20 * 2**30))
-    monkeypatch.setenv("TMP", "G:/mc2-tmp")
-    stage_root.preflight("G:/mc2-tmp/mod_smoke-stage")
-    stage_root.preflight("G:/mc2-installs/mod_smoke-stage")
+    monkeypatch.setenv("TMP", "F:/mc2-tmp")
+    stage_root.preflight("F:/mc2-tmp/mod_smoke-stage")
+    stage_root.preflight("F:/mc2-installs/mod_smoke-stage")
 
 
 def test_preflight_refuses_under_15_gb(tmp_path, monkeypatch):

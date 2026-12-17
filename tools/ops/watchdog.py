@@ -44,8 +44,8 @@ except ImportError:  # pragma: no cover - the live copy always finds main's scri
 CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
-    hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
-    qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, install_gc_gap_s=1800, install_gc_min_gap_s=300, install_gc_free_gb=80, install_gc_timeout=1500, orch_silent_s=1200, orch_reboot_grace_s=300,
+    hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "F:/", "E:/"],  # drive-path: ok
+    qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, install_gc_gap_s=1800, install_gc_min_gap_s=300, install_gc_free_gb=35, install_gc_timeout=1500, orch_silent_s=1200, orch_reboot_grace_s=300,
 )
 # The orchestrator's own session transcripts (read only; nothing is ever written there).
 ORCH_DIR_DEFAULT = os.environ.get("MC2_ORCH_DIR", "C:/Users/Joe/.claude/projects/A--Games-mc2-opengl-src")  # drive-path: ok read-only liveness probe of the orchestrator transcripts
@@ -837,7 +837,7 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None):
     now = now or now_s()
     if free_gb is None:
         try:
-            free_gb = shutil.disk_usage("G:/").free / 2**30  # drive-path: ok G: free-space probe for the install-gc low-disk trigger
+            free_gb = shutil.disk_usage("F:/").free / 2**30  # drive-path: ok F: (installs) free-space probe for the install-gc low-disk trigger
         except OSError:
             free_gb = None
     low = free_gb is not None and free_gb < CFG["install_gc_free_gb"]
@@ -860,7 +860,7 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None):
     rc, out = (runner or (lambda: run(PY + [str(script), "gc"], CFG["install_gc_timeout"])))()
     m = re.search(r"gc freed ([\d.]+) GB in (\d+) dirs", out or "")
     try:
-        after = shutil.disk_usage("G:/").free / 2**30  # drive-path: ok G: free-space probe for the install-gc report
+        after = shutil.disk_usage("F:/").free / 2**30  # drive-path: ok F: (installs) free-space probe for the install-gc report
     except OSError:
         after = None
     fmt = lambda v: "?" if v is None else f"{v:.0f}"   # noqa: E731

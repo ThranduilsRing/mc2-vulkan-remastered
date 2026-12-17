@@ -5,7 +5,7 @@ PERF-03.1/.2: battle_bench_v1 day+night plus a live camera sweep on mc2_01 / mc2
 launched through the run_battle_bench harness (frames.jsonl: per-frame cpu rows with phase/wait breakdown, gpu rows with
 every pass). Output: <out>/profile-4k.json (per-frame lists kept), profile-4k.md, HITCHES.md.
 
-    py -3 scripts/profile_4k.py run --exe <install>/mc2.exe --out G:/mc2-proofs/<lane> [--scenes battle-day,mc2_01,...]
+    py -3 scripts/profile_4k.py run --exe <install>/mc2.exe --out E:/mc2-live/proofs/<lane> [--scenes battle-day,mc2_01,...]
     py -3 scripts/profile_4k.py analyze --out <dir>        # re-derive the reports from the kept frames.jsonl files
 """
 from __future__ import annotations
@@ -381,7 +381,7 @@ def write_reports(out, sha, scenes, note):
     return ranked
 
 
-ONSCREEN_LOCK = Path("G:/mc2-tmp/onscreen.lock")  # drive-path: ok on-screen runs happen only on the owner PC, where the cross-lane lock lives on G:
+ONSCREEN_LOCK = Path("F:/mc2-tmp/onscreen.lock")  # drive-path: ok on-screen runs happen only on the owner PC, where the cross-lane lock lives on G:
 WHOSE_MC2 = Path("A:/Games/mc2-ops/whose_mc2.py")  # drive-path: ok owner-state probe lives in the ops folder on A: of the owner PC
 
 
@@ -414,7 +414,7 @@ def owner_probe(remaining, *args):
 
 
 class OnscreenLock:
-    """G:/mc2-tmp/onscreen.lock: created only if absent, deleted on exit; one on-screen run at a time across lanes."""
+    """F:/mc2-tmp/onscreen.lock: created only if absent, deleted on exit; one on-screen run at a time across lanes."""
 
     def __init__(self, remaining):
         self.remaining = remaining

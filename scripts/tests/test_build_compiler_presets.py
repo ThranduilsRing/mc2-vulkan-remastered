@@ -414,7 +414,7 @@ def test_compile_cache_never_restarts_during_another_build(monkeypatch, active):
         return {"sccache.exe", active}
     monkeypatch.setattr(cn.subprocess, "run", child)
     monkeypatch.setattr(cn.proc, "names", names)
-    cn.ensure_cache_server("A:/Games/test", {"SCCACHE_DIR": "G:/mc2-build/compile-cache"})
+    cn.ensure_cache_server("A:/Games/test", {"SCCACHE_DIR": "A:/mc2-build/compile-cache"})
     assert len(calls) == 1
     assert not any("--stop-server" in c for c in calls)
 
@@ -428,7 +428,7 @@ def test_compile_cache_restarts_when_idle_and_location_changed(monkeypatch):
         calls.append(cmd)
         return SimpleNamespace(stdout="no build processes", returncode=0)
     monkeypatch.setattr(cn.subprocess, "run", child)
-    cn.ensure_cache_server("A:/Games/test", {"SCCACHE_DIR": "G:/mc2-build/compile-cache"})
+    cn.ensure_cache_server("A:/Games/test", {"SCCACHE_DIR": "A:/mc2-build/compile-cache"})
     assert calls[-2:] == [[cn.SCCACHE_EXE, "--stop-server"], [cn.SCCACHE_EXE, "--start-server"]]
 
 
@@ -467,7 +467,7 @@ def test_compile_cache_real_pc_stats(monkeypatch, mismatch):
     if mismatch == "roots":
         shown = shown.replace(f"a:/games/mc2-slot{cn.SLOT_COUNT:02d}/", "a:/games/old-slot/")
     elif mismatch == "cache":
-        shown = shown.replace("G:/mc2-build/compile-cache", "G:/old-cache")
+        shown = shown.replace("A:/mc2-build/compile-cache", "G:/old-cache")
     calls = []
     def child(cmd, **kw):
         calls.append(cmd)
@@ -510,5 +510,5 @@ def test_old_shell_cache_setting_migrates_to_ssd(monkeypatch, legacy):
     monkeypatch.setattr(cn, "SCCACHE_DIR", legacy)
     monkeypatch.setenv("SCCACHE_CACHE_SIZE", "30G")
     env = cn.compile_cache_env(str(ROOT))
-    assert env["SCCACHE_DIR"] == "G:/mc2-build/compile-cache"
+    assert env["SCCACHE_DIR"] == "A:/mc2-build/compile-cache"
     assert env["SCCACHE_CACHE_SIZE"] == "50G"

@@ -154,7 +154,7 @@ class Real:
         return out if rc == 0 and re.fullmatch(r"[0-9a-f]{40}", out) else None
 
     def jobs_dir(self):
-        return Path(os.environ.get("MC2_JOBS_DIR") or "G:/mc2-tmp/jobs")  # drive-path: ok detached_job state dir
+        return Path(os.environ.get("MC2_JOBS_DIR") or "F:/mc2-tmp/jobs")  # drive-path: ok detached_job state dir
 
     def pid_alive(self, pid):
         if self._pid_alive:
@@ -361,7 +361,7 @@ def mac_start(sha, io=None):
     if not io.key:
         print("no ssh key")
         return 2
-    tmp = Path(os.environ.get("MC2_LANE_SCRATCH", "G:/mc2-tmp/farm"))  # drive-path: ok scratch for the bundle
+    tmp = Path(os.environ.get("MC2_LANE_SCRATCH", "F:/mc2-tmp/farm"))  # drive-path: ok scratch for the bundle
     tmp.mkdir(parents=True, exist_ok=True)
     bundle = tmp / f"farm-mac-{sha[:8]}.bundle"
     rc, out = io._run(["git", "-C", str(MAIN_ROOT), "bundle", "create", str(bundle), "refs/remotes/origin/main"], 300)
