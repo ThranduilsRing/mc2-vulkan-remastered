@@ -518,8 +518,9 @@ def merge_prompt(window: str, ops: Path, in_main=None, specs: list[str] | None =
                 f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window} {' '.join(frozen['specs'])}`; gate exactly that sha FIRST "
                 f"(rebase only if origin/main moved; rerun only failed or invalidated rows, reuse passing rows); add NO new tips (all other READY lines wait for the next window). "
                 f"If the branch or sha no longer resolves, say so and fall back to the oldest-5 claim below. ")
-    claim_cmd = (f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window} {' '.join(specs)}` (exactly these tips: tips that already timed out in an agent merge are left to merge_run; batch gate once, bisect only on a failure)"
-                 if specs else f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}` (its default is the oldest 5 runtime tips; batch gate once, bisect only on a failure)")
+    claim_cmd = (f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}{' ' + ' '.join(specs) if specs else ''}` "
+                 + ("(exactly these tips: tips that already timed out in an agent merge are left to merge_run; batch gate once, bisect only on a failure)" if specs
+                    else "(its default is the oldest 5 runtime tips; batch gate once, bisect only on a failure)"))
     return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. {take}{"Otherwise t" if take else "T"}ake the OLDEST 5 runtime READY lines (tooling/docs-only tips ride free) of "
             f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: {claim_cmd}. "
             f"Right after the stack is built record it: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py freeze --window {window} --branch <stack branch> --sha <stack tip> --report-dir <dir>` (and `unfreeze` after the push). "
