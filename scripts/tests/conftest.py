@@ -153,6 +153,11 @@ def _no_live_pak_pin_or_hang_log(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def _no_inherited_gate_flag(monkeypatch):
     monkeypatch.delenv("MC2_IN_GATE", raising=False)
+    # 12-17 merge-1217-130726/135328: merge_run runs the contracts board with MC2_BOX_MERGE=1, which put test_box_enforce /
+    # test_build_tokens in merge mode (-j16, a merge ticket, a smaller elastic burst): 4 "flakes" on every merge board, green alone.
+    # A test that wants a merge/grant/warm role sets it itself.
+    for name in ("MC2_BOX_MERGE", "MC2_POOL_GRANT", "_MC2_WARM_BUILD", "MC2_ELASTIC_JOBS"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MC2_NO_RECEIPT_CHECK", "1")   # batch tests drive lane_merge without a precheck receipt (R2)
 
 
