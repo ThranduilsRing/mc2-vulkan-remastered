@@ -49,11 +49,17 @@ import console_child  # noqa: E402
 # Every spawn captures its output, so child_kwargs(redirected=True) adds the
 # no-window flag only when this process has no console (no conhost per child).
 
-# Every module below runs in a child that inherits this: no test may touch a person's pointer.
-os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
-# A private host lease file per test process: tests that spawn a fake engine contend with each other, never with the lanes
-# (scripts/smoke_lib/host_lease.py raises when a test reaches the real lease without this).
-os.environ.setdefault("MC2_HOST_LEASE_PATH", os.path.join(tempfile.gettempdir(), f"mc2-host-lease-test-{os.getpid()}.json"))
+
+
+def isolate_test_env(env=None) -> None:
+    """The RUNNER's environment, which every test module child inherits: no test may touch a person's pointer, and tests that spawn a fake
+    engine get a private host lease file (scripts/smoke_lib/host_lease.py raises when a test reaches the real lease without this).
+    Only the runners' main() calls this. It used to run at import: contracts_cache imports this module in-process for DepIndex, so a
+    merge_gate process ran its tier1 with MC2_HOST_LEASE_PATH = a test lease file (12-17 merge-1217-141235/143145/145203: redirected() ->
+    no host GPU list -> tier1 'host gate GPU could not be verified (adapter list unreadable)', and gate game rows off the real lease)."""
+    env = os.environ if env is None else env
+    env["MC2_CURSOR_GUARD_OFF"] = "1"
+    env.setdefault("MC2_HOST_LEASE_PATH", os.path.join(tempfile.gettempdir(), f"mc2-host-lease-test-{os.getpid()}.json"))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.path.join(ROOT, "scripts", "tools_tests.known-failures")
@@ -523,6 +529,7 @@ def default_jobs():
 
 
 def main() -> int:
+    isolate_test_env()
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--jobs", type=int,
                     default=int(os.environ.get("MC2_TEST_JOBS", "") or default_jobs()))

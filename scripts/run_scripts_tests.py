@@ -94,6 +94,7 @@ def select_modules(modules: list[str], data: dict, requested: list[str] | None =
 
 
 def main() -> int:
+    rtt.isolate_test_env()   # the runner's env every test child inherits (never at import: contracts_cache imports run_tools_tests in-process)
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--jobs", type=int, default=int(os.environ.get("MC2_TEST_JOBS", "") or rtt.default_jobs()))
     ap.add_argument("--list", action="store_true")
