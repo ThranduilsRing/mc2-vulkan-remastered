@@ -31,6 +31,8 @@
 #include "mc2fmt.h"
 #include "../mclib/userinput.h"
 #include "../mclib/sim_overlap.h"
+#include "../mclib/lod_pop_census.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
@@ -704,11 +706,18 @@ void sampleFrameInput() {
 		const double ms = std::chrono::duration<double, std::milli>(now - s_prev).count();
 		s_prev = now;
 		const int key = g.mech ? static_cast<int>(g.view) : -1;
-		if (key != s_key) { s_key = key; s_n = 0; s_sum = s_max = 0.0; }
+		static const bool s_fplod = mc2_diag::tagRequested("FPLOD");
+		if (key != s_key) { s_key = key; s_n = 0; s_sum = s_max = 0.0; if (s_fplod) (void)mc2::lodpop::census().take(); }
 		else if (++s_n > 10) {
 			s_sum += ms; s_max = std::max(s_max, ms);
 			if (s_n == 130) {
-				mc2::fmt::print_out("[PILOT v1] event=perf view={} frames=120 avg_ms={:.2f} max_ms={:.2f}\n", key < 0 ? "tactical-unpossessed" : key == 0 ? "tactical-possessed" : key == 1 ? "chase" : "cockpit", s_sum / 120.0, s_max);
+				const char* viewName = key < 0 ? "tactical-unpossessed" : key == 0 ? "tactical-possessed" : key == 1 ? "chase" : "cockpit";
+				mc2::fmt::print_out("[PILOT v1] event=perf view={} frames=120 avg_ms={:.2f} max_ms={:.2f}\n", viewName, s_sum / 120.0, s_max);
+				if (s_fplod) {   // ENGINE-ARCH-02.5: LOD swaps near the eye over the same 120 frames (mclib/lod_pop_census.h)
+					const mc2::lodpop::Window w = mc2::lodpop::census().take();
+					mc2::fmt::print_out("[FPLOD v1] view={} frames=120 near_m=50 bldg_near={} tree_near={} mech_near={} bldg_all={} tree_all={} mech_all={}\n",
+						viewName, w.closeToEye[0], w.closeToEye[1], w.closeToEye[2], w.all[0], w.all[1], w.all[2]);
+				}
 				s_n = 10; s_sum = s_max = 0.0;
 			}
 		}
