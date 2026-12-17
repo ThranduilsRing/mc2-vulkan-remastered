@@ -164,12 +164,11 @@ float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
     for (int k = 0; k < kSunRays; ++k) {
         RT_CENSUS(RT_CENSUS_SUN_RING_RAYS);
         if (rtSunRayBlocked(g.origin, rtSunRayDir(g, kSunRayOrder[k]))) ++blocked;
-        if (k == 3) {
-            if (blocked == 0 || blocked == 4) return blocked == 0 ? 1.0 : 0.0;
-            // Even if every remaining ray hits, the result cannot beat the ceiling.
-            RT_CENSUS_IF(lerp(floorFactor, 1.0, float(4 - blocked) / float(kSunRays)) >= ceiling, RT_CENSUS_SUN_RING_CEIL_OUT);
-            if (lerp(floorFactor, 1.0, float(4 - blocked) / float(kSunRays)) >= ceiling) return 1.0;
-        }
+        if (k == 3 && (blocked == 0 || blocked == 4)) return blocked == 0 ? 1.0 : 0.0;
+        // From the fourth ray on, after every ray: even if every remaining ray hits, the result cannot beat the ceiling.
+        // k + 1 - blocked rays are unblocked so far and stay so; at k == 3 this is the old (4 - blocked) test.
+        RT_CENSUS_IF(k >= 3 && lerp(floorFactor, 1.0, float(k + 1 - blocked) / float(kSunRays)) >= ceiling, RT_CENSUS_SUN_RING_CEIL_OUT);
+        if (k >= 3 && lerp(floorFactor, 1.0, float(k + 1 - blocked) / float(kSunRays)) >= ceiling) return 1.0;
     }
     return 1.0 - float(blocked) / float(kSunRays);
 }
