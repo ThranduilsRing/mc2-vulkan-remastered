@@ -309,7 +309,16 @@ const char* WriteStagedFile(const std::filesystem::path& path, std::span<const u
     const int closed = _close(fd);
     if (flushed != 0 || closed != 0) error = error ? error : "file_flush";
     if (!error) {
-        if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        // _commit above already flushed the data; the move shares the bounded sharing-violation retry with the campaign saves.
+        const bool replaced = mc2::durableReplace({}, {},
+            [](std::string_view) { return true; },
+            [&](std::string_view, std::string_view, unsigned& moveError) {
+                if (MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+                moveError = static_cast<unsigned>(GetLastError());
+                return false;
+            },
+            [] { Sleep(mc2::kReplaceRetryMs); });
+        if (!replaced)
             error = "file_replace";
     }
     if (error) {
