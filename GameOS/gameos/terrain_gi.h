@@ -79,4 +79,14 @@ struct Sample { float r, g, b, sky; };
 // Coordinates outside the atlas span clamp to the edge texel. Bilinear over texel centres,
 // half->float decoded here. Spans are borrowed for the call only.
 std::optional<Sample> sampleBake(std::span<const uint8_t> bytes, const Source& src, float worldX, float worldY);
+// Elevated probes above the coarse triangle surface, not the displaced mesh.
+// World x east / y north; height in world units in [0.5, 4096].
+struct ProbePos { float x, y, height; };
+struct ProbeSample { float upper[3]; float lower[3]; float skyUp; float skyDown; };
+// Cosine-weighted +/-Z transfer and escaped fractions. Borrowed spans; owning result.
+// Domain: converted cell coordinates in [0, vertices-1], inclusive; outer edges
+// belong to the last cell. Throws invalid_argument for invalid source, nonfinite
+// or out-of-domain probes, rays outside [1,128], or more than 2^20 probes.
+// Deterministic float components within the same toolchain/process only.
+std::vector<ProbeSample> bakeProbes(const Source&, std::span<const ProbePos>, uint32_t rays);
 } // namespace mc2terrain::gi
