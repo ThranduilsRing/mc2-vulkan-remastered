@@ -15,7 +15,9 @@ SCRATCH_ROOT = WRITE_DRIVE + "/mc2-tmp"
 STRAY_ROOT = PROOF_ROOT + "/stray-diffs"
 ASSET_STORE_ROOT = BUILD_DRIVE + "/mc2-asset-store"
 COOK_CACHE_ROOT = BUILD_DRIVE + "/mc2-cook-cache"
-LEAN_SEED_ROOT = INSTALL_ROOT + "/_lean-seed"
+# 12-17: the 26 GB read-only seed lives on A: (F: is mostly the owner's data and ran under its 30 GB floor). F:/mc2-installs/_lean-seed is a
+# junction to it so tools that still spell the old path (merge_gate CANDIDATE_SEED) keep working. MC2_LEAN_SEED overrides.
+LEAN_SEED_ROOT = (os.environ.get("MC2_LEAN_SEED") or BUILD_DRIVE + "/mc2-seed/_lean-seed").replace("\\", "/").rstrip("/")
 MERGE_GATE_INSTALL = INSTALL_ROOT + "/merge-gate"
 
 

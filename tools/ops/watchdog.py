@@ -830,7 +830,7 @@ def act_box_evict(p=None, now=None, probe=None):
     return bool(kv.get("A")), f"box evict {CFG['box_evict_gb']}: free {kv.get('B') or '?'} -> {kv.get('A') or '?'} GB"
 
 
-def act_install_gc(p=None, now=None, free_gb=None, runner=None):
+def act_install_gc(p=None, now=None, free_gb=None, runner=None, pruner=None):
     """DISK-G-RCA-1211 fix 1: `lane_slot.py gc` (2 h TTL transient installs, 6 h others, never protected/in-use) every install_gc_gap_s (lease file
     state/install-gc.until) and at once when G: is under install_gc_free_gb (still spaced install_gc_min_gap_s apart by state/install-gc.min.until,
     so a drive that stays low is not hammered). -> (None, why) when skipped, else (ok, 'install gc freed X GB ...')."""
@@ -858,6 +858,20 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None):
             lease.write_text(str(int(now + gap)), encoding="utf-8")
     script = tools_dir() / "lane_slot.py"
     rc, out = (runner or (lambda: run(PY + [str(script), "gc"], CFG["install_gc_timeout"])))()
+    pruned = ""
+    if pruner is None and runner is None:   # live tick: also prune leaked test scratch (2 h old) at the top of F:/mc2-tmp (12-17: ~600 dirs in 2 h)
+        try:
+            if str(tools_dir()) not in sys.path:
+                sys.path.insert(0, str(tools_dir()))
+            import scratch_reap  # noqa: PLC0415
+            pruner = lambda: scratch_reap.prune_test_scratch(hours=2.0, apply=True)[0]   # noqa: E731
+        except Exception:  # noqa: BLE001
+            pruner = None
+    if pruner is not None:
+        try:
+            pruned = f"; test scratch pruned {pruner()}"
+        except Exception as ex:  # noqa: BLE001
+            pruned = f"; test scratch prune failed: {ex}"
     m = re.search(r"gc freed ([\d.]+) GB in (\d+) dirs", out or "")
     try:
         after = shutil.disk_usage("F:/").free / 2**30  # drive-path: ok F: (installs) free-space probe for the install-gc report
@@ -865,8 +879,8 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None):
         after = None
     fmt = lambda v: "?" if v is None else f"{v:.0f}"   # noqa: E731
     if rc == 0 and m:
-        return True, f"install gc freed {m.group(1)} GB in {m.group(2)} dirs (G: free {fmt(free_gb)} -> {fmt(after)} GB{'; low-disk trigger' if low else ''})"
-    return False, f"install gc failed rc={rc}: {' '.join((out or '').split())[-160:]}"
+        return True, f"install gc freed {m.group(1)} GB in {m.group(2)} dirs (F: free {fmt(free_gb)} -> {fmt(after)} GB{'; low-disk trigger' if low else ''}){pruned}"
+    return False, f"install gc failed rc={rc}: {' '.join((out or '').split())[-160:]}{pruned}"
 
 
 def act_proof_gc(p=None, now=None, launch=None):
