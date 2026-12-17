@@ -730,6 +730,7 @@ target_sources(mc2_tests PRIVATE
     test_unit_stance.cpp
     test_terrain_cache_key.cpp
     test_terrain_spec.cpp
+    test_terrain_spec_fold.cpp  # PERF-54 B F2: exact main-view cement/shoreline spec-key fold (offline)
     ${MC2_WORKTREE_ROOT}/code/save_archive.cpp
     test_save_sections.cpp
     test_save_field_omission.cpp
