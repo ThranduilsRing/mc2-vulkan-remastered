@@ -2555,10 +2555,10 @@ flags:
   - name: MC2_TERRAIN_DEPTH_PREPASS
     kind: Bool
     default: true
-    rule: Lead0
+    rule: Lead0Kill
     owner: terrain
     retire_by: 2027-03-16
-    doc: "PERF-54 A1: terrain depth-only pre-pass over the main-view patches and skirts, then the colour pass at depth EQUAL with no depth write. Default on; set MC2_TERRAIN_DEPTH_PREPASS=0 to opt out."
+    doc: "PERF-54 A1: terrain depth-only pre-pass, then the colour pass at depth EQUAL with no depth write. Default on; MC2_TERRAIN_DEPTH_PREPASS=0 opts out."
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_INDIRECT
