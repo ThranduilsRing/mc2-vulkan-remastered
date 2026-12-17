@@ -15,16 +15,19 @@ Source, first hit wins:
   py -3 scripts/pc_profile.py --apply        # rewrite A:/Games/mc2-ops/JOBS, BUILD_POOL and the compile line of CPU_SPLIT from it (orchestrator only)
   py -3 scripts/pc_profile.py --apply --dry-run
 
-Derived values (8 cores = today, 16 cores = after the upgrade):
+Derived values (8 cores = the 5800X3D, 16 cores = the 5900XT since 12-16):
   cores              8      16
-  logical CPUs      16      32     2 per core (SMT siblings adjacent)
-  jobs               4       8     ninja -j per build (A:/Games/mc2-ops/JOBS)
-  build_pool        12      16     host-wide build tokens (BUILD_POOL first number)
-  build_floor        3       8     tokens one build reserves at least (BUILD_POOL second number): 4 builds at 8 cores, 2 at 16
-  compile_mask  0xFFF0 0xFFFFFFF0  CPU_SPLIT compile=: every logical CPU except the two game cores (game0=0x3, game1=0xC stay)
+  logical CPUs      16      32     2 per core (SMT siblings adjacent; on the 5900XT CCD0 = CPUs 0-15, CCD1 = 16-31)
+  game_cpus          4       4     CPU_SPLIT game0=0x3 (core 0) | game1=0xC (core 1), unchanged; builds never touch them
+  jobs               4      14     ninja -j per lane build (A:/Games/mc2-ops/JOBS)
+  build_pool        12      28     host-wide build tokens (BUILD_POOL first number) = every compile CPU
+  build_floor        3       8     tokens one build reserves at least (BUILD_POOL second number)
+  compile_mask  0xFFF0 0xFFFFFFF0  CPU_SPLIT compile=: every logical CPU above the game CPUs
   pytest_workers     3       6     pytest -n and lint concurrency, so they never eat the build cores
-  active_lanes       6       8     lanes editing/linting at once (the practical ceiling)
+  active_lanes       6       6     lanes editing/linting at once (16 cores: the one XTX, not the CPU, is the limit; dispatch CAP stays 6)
   compile_lanes      4       2     lanes whose build runs at once
+MEASURED 12-16 (reviews/new-pc-restructure-1216.md; uncached cold build of mc2 + asset_viewer, 1449 edges): -j28 all CPUs 229 s,
+-j16 271 s, -j8 372 s, -j16 on CCD1 only (8 cores) 375 s; incremental (2 .cpp + link) 13-15 s at any width (link-bound).
 """
 from __future__ import annotations
 
@@ -36,7 +39,7 @@ from pathlib import Path
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC ops dir; MC2_OPS_DIR overrides
 CORES_FILE = Path(os.environ.get("MC2_PC_CORES_FILE") or OPS / "PC_CORES")
-GAME_CPUS = 4   # logical CPUs reserved for game runs (CPU_SPLIT game0=0x3 + game1=0xC); everything above compiles
+GAME_CPUS = 4   # 8-core PC: logical CPUs reserved for game runs (CPU_SPLIT game0=0x3 + game1=0xC); everything above compiles
 
 
 def detected_cores() -> int:
@@ -61,15 +64,18 @@ def profile(n: int | None = None) -> dict:
     """Pure: every derived number for a core count."""
     n = cores() if n is None else n
     logical = 2 * n
-    jobs = max(2, n // 2)
-    if n <= 8:   # today's PC: 12 build tokens, 3 per build floor -> four builds at once
-        pool, floor, compile_lanes = max(4, logical - GAME_CPUS), 3, 4
-    else:        # two simultaneous builds of -j(n/2): sccache makes warm builds I/O-bound, so more width does not pay
-        pool, floor, compile_lanes = 2 * jobs, jobs, 2
+    game = GAME_CPUS
+    if n <= 8:   # the 8-core PC: 12 build tokens, 3 per build floor -> four builds at once
+        jobs = max(2, n // 2)
+        pool, floor, compile_lanes = max(4, logical - game), 3, 4
+    else:        # 12-16 MEASURED: cold builds scale with physical cores (8 cores 372-375 s, 16 cores 229 s), so the pool is every
+        # compile CPU and one lane build takes half of it; a lone build (merge: merge_jobs = the pool) gets all of it
+        pool = logical - game
+        jobs, floor, compile_lanes = pool // 2, 8, 2
     return {
         "cores": n, "logical": logical, "jobs": jobs, "build_pool": pool, "build_floor": floor,
-        "compile_mask": (1 << logical) - (1 << GAME_CPUS), "pytest_workers": max(2, n * 3 // 8),
-        "active_lanes": 6 if n <= 8 else 8, "compile_lanes": compile_lanes,
+        "compile_mask": (1 << logical) - (1 << game), "pytest_workers": max(2, n * 3 // 8),
+        "active_lanes": 6, "compile_lanes": compile_lanes,
     }
 
 
