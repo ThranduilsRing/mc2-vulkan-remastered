@@ -86,6 +86,9 @@ inline int rocketCountForName(std::string_view name) {
     if (has("lrm")) return 5;
     return 2;   // SRM / Streak packs
 }
+// Rocket models one bolt of a salvo draws (MECHS-FX-09). splitSalvo launches rocketCountForName bolts per pull, so one per
+// bolt is the true count; the legacy look drew the rack size on every bolt (min(rack^2, kMaxRockets) per salvo).
+inline int rocketsPerBolt(std::string_view name, bool perBolt) { return perBolt ? 1 : rocketCountForName(name); }
 
 struct MeshVertex { glm::vec3 pos; glm::vec3 nrm; glm::vec2 uv; glm::vec3 albedo{1.0f}; };
 // Triangle soup, three vertices per face, centred on the rocket, nose along -X (the authored axis), scaled to world units.

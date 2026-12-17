@@ -478,7 +478,8 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
                 packet.missileFlight = mc2::fx_packet::missileFlightSeconds(s.launch, s.target, s.velocity);
                 packet.missileLanded = 0.0f;
                 packet.missileKind = static_cast<int8_t>(kind);
-                packet.missileCount = static_cast<uint8_t>(s.missileCount);
+                // One shot per rack slot (out.insert above), like splitSalvo; each draws what the game draws per bolt (MECHS-FX-09 gate).
+                packet.missileCount = static_cast<uint8_t>(std::clamp(mc2::missile_model::rocketsPerBolt(s.missileWeapon), 1, mc2::missile_model::kMaxRockets));
                 packet.flags |= rv::MissileModels;
             }
         } else if (s.missileCount > 0 && hit) {
