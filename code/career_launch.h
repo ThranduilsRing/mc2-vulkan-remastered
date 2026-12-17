@@ -40,6 +40,24 @@ inline std::string launchRefusal(const State& s, const MissionSource& fresh, boo
     return {};
 }
 
+// GAMEPLAY-18.13 (career C5): hiring from the career hub, between contracts only. The pilot list and the fee are the campaign economy's
+// (LogisticsData::hirablePilots / hireCostOf / hirePilot: the MCO Pilot Hire rule Carver V gets through mco-compat). The fee leaves the
+// logistics C-bills once; career.funds then mirrors them (B decision 1). Why a hire is refused, "" when it is allowed.
+inline std::string hireRefusal(const State& s, bool forHire, long cost, long ledgerFunds) {
+    if (!s.active()) return "no career is running";
+    if (s.phase != Phase::board && s.phase != Phase::settled) return "finish or settle the contract before hiring";
+    if (!forHire) return "this pilot is not for hire";
+    if (cost < 0 || cost > maxFee) return "the hire fee is out of range";
+    if (ledgerFunds < cost) return "not enough C-bills to hire this pilot";
+    return {};
+}
+// career.funds follows the ledger after any C-bill change made outside a contract (hire, sale). All or nothing.
+inline bool mirrorFunds(State& s, long ledgerFunds) {
+    if (!s.active() || ledgerFunds < -maxMoney || ledgerFunds > maxMoney) return false;
+    s.funds = ledgerFunds;
+    return true;
+}
+
 // GAMEPLAY-18.6 (career B3): the debrief of a deployed contract. A player can pick another available campaign mission in logistics
 // after a launch: only the contract's own mission can win it. No career fees in B (repair fees are GAMEPLAY-18.14).
 inline Result debriefResult(const State& s, std::string_view playedMission, bool won) {

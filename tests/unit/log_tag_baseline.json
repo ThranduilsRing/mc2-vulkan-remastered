@@ -2476,6 +2476,31 @@
    "stream": "log",
    "keys": [
     "event",
+    "pilot",
+    "cbills"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "pilot",
+    "cost",
+    "cbills_before",
+    "cbills",
+    "funds"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
     "pilots",
     "mechs",
     "cbills_before",

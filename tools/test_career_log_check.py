@@ -123,3 +123,14 @@ def test_a_won_mission_never_launches_again():
     problems, _ = run([random_start, *contract(1, 70000, 95000, mission="acb_carver_07", delta=25000),
                        *contract(2, 95000, 120000, mission="acb_carver_12")], contracts=2)
     assert problems == []
+
+
+def test_hire_is_a_between_contract_fee():
+    hire = "[CAREER v1] event=hire pilot=pmw00031 cost=24000 cbills_before=70000 cbills=46000 funds=46000"
+    problems, _ = run([START, hire, *contract(1, 46000, 71000)])
+    assert problems == []
+    lines = contract(1, 70000, 95000)
+    problems, _ = run([START, lines[0], hire, *lines[1:]])
+    assert any("hire while launched" in p for p in problems)
+    problems, _ = run([START, hire.replace("funds=46000", "funds=70000")])
+    assert any("do not mirror" in p for p in problems)
