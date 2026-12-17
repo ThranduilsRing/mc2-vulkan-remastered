@@ -18,6 +18,7 @@ struct Preferences {
     bool fullScreen = false;
     long gammaLevel = 0;
     bool useLeftRightMouseProfile = true;
+    bool waypointToggle = false;   // ACCESS-04: a tap of the waypoint key latches waypoint mode until the next tap (options.cfg WaypointToggle)
     long baseColor = static_cast<long>(0xffff7e00u);
     long highlightColor = static_cast<long>(0xffff7e00u);
     long faction = 0;

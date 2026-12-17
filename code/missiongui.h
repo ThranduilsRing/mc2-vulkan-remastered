@@ -107,6 +107,10 @@ public:
 	   static int mouseX;
 	   static int mouseY;
 	   static gosEnum_KeyIndex WAYPOINT_KEY;
+	   // ACCESS-04: waypoint mode on (the key held, or latched by a tap under WaypointToggle) / ended this frame. With
+	   // WaypointToggle off (the default) these are exactly the stock key-down and key-released tests.
+	   static bool waypointDown();
+	   static bool waypointReleased();
 
 	   static float pauseWndVelocity;
 

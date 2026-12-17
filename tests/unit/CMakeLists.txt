@@ -375,6 +375,7 @@ add_executable(mc2_tests
     test_terrain_material.cpp  # TERRAIN-MATERIAL-SINGLE-SOURCE: terrain type -> material table (type 20 = Concrete)
     test_terrain_normal_load.cpp
     test_sim_tick_clock.cpp  # R1: the fixed 30 Hz sim tick accumulator (frame-rate independence, game-speed scaling)
+    test_waypoint_latch.cpp  # ACCESS-04: waypoint key tap-latch (WaypointToggle), stock behaviour when off (header-only code/waypoint_latch.h)
     test_mc2log.cpp         # LOGGING-FACADE-P0: mc2::log facade (level gate, vformat fail-soft, MC2_EVENT bytes, MC2_LOG spec)
     test_player_log.cpp
     test_mc2fmt.cpp         # STEP3-LOGGING-B0: mc2fmt.h to_buf/to_buf_n/safe/as_* vs snprintf (offline)

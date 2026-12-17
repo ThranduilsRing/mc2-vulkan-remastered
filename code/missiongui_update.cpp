@@ -21,6 +21,7 @@
 #include "Gates/sim_speed_memory.h"
 #include "Gates/preferences_values.h"
 #include "sim_speed.h"
+#include "waypoint_latch.h"
 
 namespace {
 
@@ -136,8 +137,35 @@ void updateSaveFixtures()
 
 extern void updateMissionSupportPreloads();
 
+bool MissionInterfaceManager::waypointDown()
+{
+	return userInput->getKeyDown( WAYPOINT_KEY ) || mc2::input::waypointLatch().latched();
+}
+
+bool MissionInterfaceManager::waypointReleased()
+{
+	const auto& latch = mc2::input::waypointLatch();
+	return latch.released() || ( !latch.toggleMode() && gos_GetKeyStatus( WAYPOINT_KEY ) == KEY_RELEASED );
+}
+
+// ACCESS-04: did a click or a non-modifier key (other than the waypoint key) go down this frame?
+static bool otherInputPressed( gosEnum_KeyIndex waypointKey )
+{
+	for ( int k = 1; k < 256; ++k )
+		if ( k != static_cast<int>( waypointKey ) && !mc2::input::isModifierKey( k ) &&
+			 gos_GetKeyStatus( static_cast<gosEnum_KeyIndex>( k ) ) == KEY_PRESSED )
+			return true;
+	return false;
+}
+
 void MissionInterfaceManager::update (void)
 {
+	// ACCESS-04: feed the waypoint tap-latch once per frame, before anything reads waypointDown()/waypointReleased().
+	{
+		const bool keyDown = WAYPOINT_KEY != static_cast<gosEnum_KeyIndex>( -1 ) && userInput->getKeyDown( WAYPOINT_KEY );
+		const bool toggle = mc2::options::runtimePreferences().waypointToggle;
+		mc2::input::waypointLatch().update( keyDown, toggle && keyDown && otherInputPressed( WAYPOINT_KEY ), toggle );
+	}
 	// BackgroundMode=Pause: pause the mission while the window is minimized/unfocused and release only the pause this took. Multiplayer
 	// never pauses (togglePauseWithoutMenu refuses while the net is active).
 	{

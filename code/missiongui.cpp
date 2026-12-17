@@ -648,7 +648,7 @@ void MissionInterfaceManager::render (void)
 			gos_SetHudScaleExempt( prevBoxScaleExempt );
 		}
 
-		if ( userInput->getKeyDown( WAYPOINT_KEY ) || controlGui.getMines() )
+		if ( waypointDown() || controlGui.getMines() )
 		{
             for (size_t index : mc2::render_view::hud().roster) {
                 const auto& row = mc2::render_view::hud().movers[index];

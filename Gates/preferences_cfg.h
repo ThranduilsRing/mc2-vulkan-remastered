@@ -21,6 +21,7 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("ResolutionY", p.resolutionY, 'l');
     f("FullScreen", p.fullScreen, 'b');
     f("useLeftRightMouseProfile", p.useLeftRightMouseProfile, 'b');
+    f("WaypointToggle", p.waypointToggle, 'b');
     f("BaseColor", p.baseColor, 'l');
     f("Highlightcolor", p.highlightColor, 'l');
     f("faction", p.faction, 'l');
