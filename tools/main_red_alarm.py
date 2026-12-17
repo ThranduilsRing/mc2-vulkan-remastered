@@ -16,6 +16,9 @@ diff the gate tested. Three checks, one record file (A:/Games/mc2-ops/state/main
   push   --verdict <gate-verdict.json> [--tooling-only]  the ONLY sanctioned push: refuses unless the verdict is a complete PASS whose head TREE equals the
                                                           tree about to be pushed (HEAD). After a bisect or a dropped item the surviving stack needs its own PASS;
                                                           --tooling-only waives the verdict when every changed path vs origin/main is tools/scripts/docs/.claude
+                                                          AND the merge's contracts row (pc_run lint + contracts + changed pytest files; contracts_row) is
+                                                          green on HEAD first (brief 192): red = refused with the failing ids, infra = refused NO_VERDICT,
+                                                          PASS = pushed and recorded. `--known-red <id>...` lets a recovery push through ids red on origin/main too
   (verify, tooling-only fast path, owner 12-16: every tooling-only push made main UNVERIFIED and a ~20 min full verify stalled merges. A tip whose
    diff from the newest full PASS touches only tooling/docs paths (light_paths below) inherits green after a bounded quick check, and check never
    reports it UNVERIFIED while that check is pending; anything touching code/ mclib/ GameOS/ shaders/ CMake data or the gate's own build/run
@@ -273,7 +276,7 @@ def tooling_only_since_pass(root: str, tip: str, record_file: str) -> tuple[str 
     return (base, files) if ok else (None, bad)
 
 
-def quick_check(root: str, tip: str, files: list[str]) -> tuple[int, str]:
+def quick_check(root: str, tip: str, files: list[str], base: str | None = None) -> tuple[int, str]:
     """Bounded check for a tooling-only tip: compile/json-parse of the changed files and a scripts pytest subset (the changed test files, else the
     alarm/queue tests), on a detached checkout of the tip. -> (rc, note); rc 0 = green.
 
@@ -288,7 +291,7 @@ def quick_check(root: str, tip: str, files: list[str]) -> tuple[int, str]:
             if lost:
                 last = f"checkout of {tip[:9]} is missing {len(lost)} tracked file(s) (e.g. {lost[0]})"
                 continue
-            rc, note = _quick_run(wt, files)
+            rc, note = _quick_run(wt, files, base)
             if rc != 0:
                 lost = _lost_files(wt)
                 if lost:
@@ -329,8 +332,9 @@ def _lost_files(wt: str) -> list[str]:
     return [p for p in out.splitlines() if p.strip()]
 
 
-def _quick_run(wt: str, files: list[str]) -> tuple[int, str]:
-    """Lint the changed .py/.json files, then pytest the changed test files (else the alarm/queue tests) in wt."""
+def _quick_run(wt: str, files: list[str], base: str | None = None) -> tuple[int, str]:
+    """Lint the changed .py/.json files, run the callers contract, then the contracts row against `base` (a tree without tools/pc_run.py: pytest
+    of the changed test files, else the alarm/queue tests) in wt."""
     for f in files:
         full = os.path.join(wt, f)
         if not os.path.isfile(full):
@@ -350,10 +354,213 @@ def _quick_run(wt: str, files: list[str]) -> tuple[int, str]:
         crc = run_gate([sys.executable, "tools/callers.py", "--check"], wt)
         if crc:
             return crc, f"quick check: tools/callers.py --check exit {crc} (a new script needs a caller or a tests/callers_allowlist.json entry)"
-    tests = [f for f in files if re.search(r"(^|/)test_[^/]*\.py$", f) and os.path.isfile(os.path.join(wt, f))]
+    if os.path.isfile(os.path.join(wt, "tools", "pc_run.py")):
+        # brief 192: the merge's tooling-only row (lint + contracts + changed pytest files), full board since `base`: a changed script whose test
+        # file did not change is tested too (5 windows on 12-17 found main's contracts row red after such pushes).
+        rc, note, log = contracts_row(wt, base or "origin/main")
+        if rc in ROW_INFRA_RCS:
+            raise RuntimeError(f"contracts row could not judge the tree: {note} (log {log})")
+        return rc, f"quick check: lint of {len(files)} file(s) + {note} (log {log})"
+    tests = [f for f in files if TEST_FILE_RE.search(f) and os.path.isfile(os.path.join(wt, f))]   # a tree without pc_run (fixtures, very old tips)
     tests = tests or [t for t in ("scripts/tests/test_main_red_alarm.py", "scripts/tests/test_merge_queue.py") if os.path.isfile(os.path.join(wt, t))]
     trc = run_gate([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--rootdir", wt, *tests], wt) if tests else 0
     return trc, f"quick check: lint of {len(files)} file(s) + pytest {len(tests)} file(s) exit {trc}"
+
+
+# ------------------------------------------------------------------------------------------------ the contracts row (brief 192, 12-17)
+#: merge_run gate_stack's tooling-only pytest selection: the changed files named test_*.py (one selection rule, not a second one).
+TEST_FILE_RE = re.compile(r"(^|/)test_[^/]*\.py$")
+CONTRACTS_ROW_TIMEOUT = 600
+#: A row exit that never judged the tree: box/pc_run infra 77, lock timeout 76, deploy 3, timeout 124, row did not run 125, launcher 127.
+ROW_INFRA_RCS = (INFRA_RC, 76, 3, 124, 125, 127)
+_INFRA_TEXT = re.compile(r"No module named '?(pytest|xdist|console_child|smoke_lib|pc_profile)\b|unrecognized arguments: -n|can't open file .*pc_run\.py")
+
+
+def run_logged(argv: list[str], cwd: str, log: str, timeout: int, env: dict | None = None) -> int:
+    """Run argv with stdout+stderr in `log`; 124 on timeout, 127 when it cannot start."""
+    try:
+        with open(log, "w", encoding="utf-8", errors="replace") as f:
+            return console_child.run_console(subprocess.run, argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
+                                             timeout=timeout, env=env).returncode
+    except subprocess.TimeoutExpired:
+        return 124
+    except OSError as ex:
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(f"cannot start {argv[:3]}: {ex}\n")
+        return 127
+
+
+def _row_log_dir(wt: str, head: str) -> str:
+    from smoke_lib.paths import SCRATCH_ROOT  # noqa: PLC0415
+    root = os.environ.get("MC2_CONTRACTS_ROW_LOGS") or os.path.join(os.environ.get("MC2_VERIFY_TMP") or SCRATCH_ROOT, "contracts-row")
+    d = os.path.join(root, f"{re.sub(r'[^A-Za-z0-9._-]', '_', os.path.basename(os.path.normpath(wt)))}-{head[:12]}-{time.strftime('%m%d-%H%M%S')}")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _node_ids(text: str) -> list[str]:
+    """merge_run's own parser for failing pytest node ids (FAILED <id>, merge_gate's FAIL: lines)."""
+    sys.path.insert(0, os.path.join(HERE, "ops"))
+    try:
+        from merge_run import failing_node_ids  # noqa: PLC0415
+    except Exception:   # noqa: BLE001  merge_run unimportable: the plain pytest form still names the ids
+        return list(dict.fromkeys(m[1] for m in re.finditer(r"FAILED ([\w./\\-]+\.py::\S+)", text)))
+    return failing_node_ids(text)
+
+
+def _row_text(log: str) -> str:
+    """The row's own log plus every per-row log pc_run names (`[pc_run] row=<n> rc=.. log=<path>`)."""
+    try:
+        with open(log, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return ""
+    for m in re.finditer(r"\[pc_run\] row=\S+ rc=-?\d+ secs=\S+ log=(.+)", text):
+        try:
+            with open(m[1].strip(), encoding="utf-8", errors="replace") as f:
+                text += "\n" + f.read()
+        except OSError:
+            pass
+    return text
+
+
+def contracts_row(wt: str, base: str, timeout: int = CONTRACTS_ROW_TIMEOUT) -> tuple[int, str, str]:
+    """The offline row merge_run's gate_stack runs for a tooling-only stack, on wt's HEAD: `tools/pc_run.py -- lint`, `-- contracts` and
+    `-- pytest:<changed test_*.py files since base>`, in parallel, each through pc_run (so a PASS receipt from the lane's PRE-GATE or the merge's
+    own rows on the same tree is reused). `base` = origin/main for a push (contracts scoped exactly as merge_run's); any other base (a post-push
+    check against the last full PASS) runs the full contracts board, since pc_run scopes to origin/main.
+    -> (rc, note, summary log). rc 0 green, 1 red (the note names failing node ids), an ROW_INFRA_RCS value = no verdict."""
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+    head = rev(wt, "HEAD") or "HEAD"
+    base_sha = rev(wt, base) or base
+    rc, out = git(wt, "diff", "--name-only", f"{base_sha}...HEAD")
+    files = [p.strip().replace("\\", "/") for p in out.splitlines() if p.strip()] if rc == 0 else []
+    tests = sorted({f for f in files if TEST_FILE_RE.search(f)})
+    rows = ["lint", "contracts"] + (["pytest:" + " ".join(tests)] if tests else [])
+    env = dict(os.environ)
+    mb = git(wt, "merge-base", "origin/main", "HEAD")[1]
+    if mb != base_sha:
+        env["MC2_CONTRACTS_FULL"] = "1"
+    d = _row_log_dir(wt, head)
+    summary = os.path.join(d, "contracts-row.log")
+    t0 = time.time()
+
+    def one(row):
+        log = os.path.join(d, re.sub(r"[^A-Za-z0-9._-]", "_", row)[:60] + ".log")
+        argv = [sys.executable, "tools/pc_run.py", "--repo", wt, "--expect-head", head, "--no-build", "--", row]
+        return row, run_logged(argv, wt, log, timeout, env), log
+
+    with ThreadPoolExecutor(max_workers=len(rows)) as pool:
+        res = list(pool.map(one, rows))
+    secs = time.time() - t0
+    lines, red, infra, reused, ids, checks = [], [], [], [], [], []
+    for row, rrc, log in res:
+        text = _row_text(log)
+        if rrc != 0 and ("[pc_run] repo=" not in text or _INFRA_TEXT.search(text)):
+            rrc = rrc if rrc in ROW_INFRA_RCS else 127   # pc_run itself never started (or its harness is missing): no verdict
+        for m in re.finditer(r"\[pc_run\] row=(\S+) reused PASS receipt .*? log=(.+)", text):
+            reused.append(f"{m[1]} ({m[2].strip()})")
+        lines.append(f"row={row} rc={rrc} log={log}")
+        if rrc in ROW_INFRA_RCS:
+            infra.append((row, rrc))
+        elif rrc != 0:
+            red.append(row)
+            ids += [i for i in _node_ids(text) if i not in ids]
+            checks += [m[1] for m in re.finditer(r"(?m)^\s*lint: (\S+): FAIL", text) if m[1] not in checks]   # a non-pytest red (lint checks)
+    with open(summary, "w", encoding="utf-8") as f:
+        f.write(f"contracts row on {head[:12]} vs {str(base_sha)[:12]} ({secs:.0f}s){' FULL board' if env.get('MC2_CONTRACTS_FULL') else ''}\n")
+        f.write("\n".join(lines) + "\n")
+        for r in reused:
+            f.write(f"reused {r}\n")
+        for i in ids:
+            f.write(f"FAILED {i}\n")
+    use = f"; reused {', '.join(reused)}" if reused else ""
+    if red:
+        return 1, f"contracts row RED ({', '.join(red)}) in {secs:.0f}s: failing {' '.join(ids + [f'lint:{c}' for c in checks]) or '(no node ids parsed; see the row logs)'}{use}", summary
+    if infra:
+        return infra[0][1], f"contracts row NO_VERDICT ({', '.join(f'{r} rc={c}' for r, c in infra)}) in {secs:.0f}s: infrastructure, not a red tree{use}", summary
+    return 0, f"contracts row PASS ({', '.join(rows)}) in {secs:.0f}s{use}", summary
+
+
+def red_ids_of(note: str) -> list[str]:
+    m = re.search(r"failing (.*?)(?:; reused|$)", note)
+    return [i for i in (m[1].split() if m else []) if "::" in i]
+
+
+def base_reds(root: str, base: str, ids: list[str], record_file: str) -> set[str]:
+    """Of `ids`, the node ids that fail on `base` too, each run alone in a scratch checkout of base (merge_run's base_reds idea; cache shared
+    with it in <state>/main-red/<base>.json)."""
+    cp = os.path.join(os.path.dirname(os.path.abspath(record_file)), "main-red", f"{base}.json")
+    try:
+        with open(cp, encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    todo = [i for i in ids if i not in cache]
+    if todo:
+        wt = _quick_checkout(root, base)
+        try:
+            for i in todo:
+                if not os.path.isfile(os.path.join(wt, i.split("::")[0])):
+                    cache[i] = {"red": False, "rc": None, "why": "absent on main"}
+                    continue
+                try:
+                    r = console_child.run_console(subprocess.run, [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", i], cwd=wt,
+                                                  capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
+                    cache[i] = {"red": r.returncode in (1, 2), "rc": r.returncode, "tail": (r.stdout or "")[-200:]}
+                except subprocess.TimeoutExpired:
+                    cache[i] = {"red": False, "rc": 124}
+        finally:
+            git(root, "worktree", "remove", "--force", wt, timeout=300)
+        try:
+            os.makedirs(os.path.dirname(cp), exist_ok=True)
+            with open(cp, "w", encoding="utf-8") as f:
+                json.dump(cache, f, indent=1)
+        except OSError:
+            pass
+    return {i for i in ids if cache.get(i, {}).get("red")}
+
+
+def w135(text: str) -> None:
+    sys.path.insert(0, HERE)
+    import queue_append  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+    q = os.environ.get("MC2_W135_QUEUE") or queue_append.DEFAULT_QUEUE
+    try:
+        queue_append.append_entry(Path(q), queue_append.format_entry(text))
+    except OSError as ex:
+        print(f"main_red_alarm: W135 line not written ({ex}): {text}")
+
+
+def tooling_push_row(root: str, known_red: list[str], record_file: str) -> tuple[int, str, bool]:
+    """push --tooling-only: the contracts row on HEAD against origin/main. -> (rc, message, green). rc 0 = may push (green, or red only on
+    --known-red ids that fail on origin/main too), 1 = refused red, INFRA_RC = refused NO_VERDICT."""
+    rc, note, log = contracts_row(root, "origin/main")
+    if rc == 0:
+        return 0, f"{note} (log {log})", True
+    if rc != 1:
+        return INFRA_RC, f"NO_VERDICT: {note}; push refused, rerun when the row can run (log {log})", False
+    lost = _lost_files(root)
+    if lost:
+        return INFRA_RC, f"NO_VERDICT: {note}, but the worktree is missing {len(lost)} tracked file(s) (e.g. {lost[0]}): not a verdict (log {log})", False
+    ids = red_ids_of(note)
+    if not known_red:
+        return 1, f"{note} (log {log}); a recovery push for ids already red on origin/main takes --known-red <id>...", False
+    extra = [i for i in ids if i not in known_red]
+    if not ids or extra:
+        return 1, f"{note} (log {log}); --known-red does not cover {' '.join(extra) or 'an unparsed red row'}", False
+    if "lint" in note.split("RED (", 1)[1].split(")")[0].split(", "):
+        return 1, f"{note} (log {log}); the lint row is red: --known-red covers pytest ids only", False
+    base = rev(root, "origin/main") or ""
+    try:
+        at_base = base_reds(root, base, ids, record_file)
+    except (RuntimeError, OSError) as ex:
+        return INFRA_RC, f"NO_VERDICT: could not probe origin/main for the known-red ids: {ex}", False
+    green = [i for i in ids if i not in at_base]
+    if green:
+        return 1, f"{note} (log {log}); green on origin/main {base[:9]}, so this tip broke them: {' '.join(green)}", False
+    w135(f"TOOLING PUSH --known-red {base[:12]}: contracts row red only on ids red on origin/main too: {' '.join(ids)} (log {log})")
+    return 0, f"known red on origin/main {base[:9]} too: {' '.join(ids)} (log {log})", False
 
 
 def kick_quick_verify(root: str, record_file: str) -> bool:
@@ -517,6 +724,8 @@ def main(argv: list[str] | None = None) -> int:
     pu.add_argument("--verdict")
     pu.add_argument("--tooling-only", action="store_true")
     pu.add_argument("--dry-run", action="store_true")
+    pu.add_argument("--known-red", nargs="+", default=[], metavar="NODE_ID",
+                    help="recovery push while main is red: the contracts row may fail only on these pytest ids, and each must fail on origin/main too")
     r = sub.add_parser("reset-infra", help="demote FAIL records that only say the gate exited 77 (BOX_INFRA) to NO_VERDICT")
     r.add_argument("shas", nargs="*", help="sha prefixes (default: every such record)")
     c = sub.add_parser("check")
@@ -535,17 +744,31 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if problems else 0
     if args.cmd == "push":
         ok, info = receipt_covers(args.root, args.verdict, "HEAD") if args.verdict else (False, "no --verdict")
+        row_green = False
         if not ok and args.tooling_only:
             ok, info = tooling_only(args.root)
             info = info or "tooling-only stack (no runtime path changed)"
+            if ok:   # brief 192: no tooling-only push lands without the merge's contracts row on this exact tree
+                prc, pmsg, row_green = tooling_push_row(args.root, args.known_red, args.record_file)
+                if prc:
+                    print(f"main_red_alarm: PUSH REFUSED: {pmsg}")
+                    return prc
+                print(f"main_red_alarm: {pmsg}")
+                info = f"{info}; {pmsg}"
         if not ok:
             print(f"main_red_alarm: PUSH REFUSED: {info}")
             return 1
         print(f"main_red_alarm: push receipt ok ({info[:60]})")
         if args.dry_run:
             return 0
+        head = rev(args.root, "HEAD")
         rc, out = git(args.root, "push", "origin", "HEAD:main", timeout=300)
         print(out)
+        if rc == 0 and row_green and head:
+            base, files = tooling_only_since_pass(args.root, head, args.record_file)
+            if base:   # light since a full PASS: the row is the tip's verification (check sees it OK at once, no PENDING window)
+                record(head, "PASS", f"inherited green from {base[:9]} (tooling-only push, {len(files)} file(s)); contracts row PASS before push", args.record_file)
+                print(f"main_red_alarm: {head[:9]} PASS recorded (contracts row before push; inherited from {base[:9]})")
         return 0 if rc == 0 else 1
     if args.cmd == "reset-infra":
         for sha in reset_infra(args.shas, args.record_file):
@@ -603,7 +826,7 @@ def verify_tip(args, tip: str) -> int:
         base, files = tooling_only_since_pass(args.root, tip, args.record_file)
         if base:
             try:
-                rc, note = quick_check(args.root, tip, files)
+                rc, note = quick_check(args.root, tip, files, base)
             except (RuntimeError, OSError) as ex:
                 record(tip, "NO_VERDICT", f"quick check could not start: {ex}", args.record_file)
                 print(f"main_red_alarm: {tip[:9]} NO_VERDICT: quick check could not start: {ex}")
