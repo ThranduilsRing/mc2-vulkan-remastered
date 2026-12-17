@@ -91,53 +91,202 @@ def is_art_test(path):
     return path.startswith(("tools/blender_pipeline/"))
 
 
-def scoped_modules(mods, paths):
-    """Directory-local tests follow their tool; flat tests follow the named source or row's existing input list.
+# Selection (owner 12-17 "why are we running the full test instead of the relevant ones"): a test module runs when the diff
+# touches something it depends on, found by a STATIC scan of the module and, transitively, of the local python it names:
+#   * the module itself changed;
+#   * a .py in its closure changed (`import x`, `from a.b import c`, relative imports; a name resolves to EVERY tracked file
+#     with that module path, so an ambiguous name over-selects, never under-selects; stdlib names are skipped);
+#   * a repo file or directory named by a string literal in the closure changed (a script run by path, a fixture, a data dir
+#     such as 'data/art/gui'); a bare file name ('dup_check.py') names every tracked file with that name;
+#   * a file under the test's own tool directory changed (tools/<x>/ for tests/<x>/; never the shared test directories);
+#   * the explicit row table (scripts/contracts-cache-inputs.txt) maps the module's stem to the changed path.
+# Shared fixtures and the runner itself select every test: a changed conftest.py selects every test below its directory and
+# RUNNER_PATHS (pytest config, these runners, the result cache) select all. The full suites still run nightly (--nightly).
+RUNNER_PATHS = ("pytest.ini", "pyproject.toml", "setup.cfg", "scripts/run_tools_tests.py", "scripts/run_scripts_tests.py",
+                "scripts/module_test_cache.py")
+_GENERIC_DIRS = {"", "tools", "tests", "scripts", "scripts/tests", "tools/tests", "tools/ops", "tests/unit"}
+# Literals naming a native row's inputs are not test dependencies: the unit / saveload / determinism rows own those files and
+# python tests name them as fixture strings (tests/unit/CMakeLists.txt in test_lane_merge ran 3 x 70 s modules for any doctest
+# edit). The old selector never mapped them either ("ROW INPUTS"); a python test's stem in the row table still maps them.
+_NATIVE_ROW_DIRS = {"tests/unit", "tests/saveload/baselines", "tests/smoke/sim_determinism"}
+_NATIVE_ROW_PREFIXES = tuple(d + "/" for d in _NATIVE_ROW_DIRS)
+_STRING_RE = re.compile(r"""(?:'([^'\n\\]{2,200})'|"([^"\n\\]{2,200})")""")
+_IMPORT_RE = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[A-Za-z0-9_.]*)[ \t]+import[ \t]+\(?([A-Za-z0-9_, \t*]+)"
+                        r"|import[ \t]+([A-Za-z0-9_., \t]+))", re.M)
 
-    Unmapped paths are reported for nightly coverage. The module itself always triggers its test.
-    """
+
+class DepIndex:
+    """Static dependency index over the tracked tree (one `git ls-files`; each .py is read at most once)."""
+
+    def __init__(self, root: str, tracked: list[str] | None = None):
+        self.root = root
+        if tracked is None:
+            tracked = console_child.run_console(subprocess.run, ["git", "ls-files", "-z"], cwd=root, capture_output=True,
+                                                text=True, encoding="utf-8", errors="replace", check=True).stdout.split("\0")
+        self.files = {p.replace("\\", "/") for p in tracked if p}
+        self.dirs: set[str] = set()
+        self.code_dirs: set[str] = set()
+        self.by_name: dict[str, list[str]] = {}
+        self.by_mod: dict[str, list[str]] = {}
+        for p in self.files:
+            parts = p.split("/")
+            for i in range(1, len(parts)):
+                self.dirs.add("/".join(parts[:i]))
+            self.by_name.setdefault(parts[-1], []).append(p)
+            if p.endswith(".py"):
+                self.code_dirs.add("/".join(parts[:-1]))
+                bits = p[:-3].removesuffix("/__init__").split("/")
+                for i in range(len(bits)):      # every dotted suffix: a/b/c.py -> 'a.b.c', 'b.c', 'c'
+                    self.by_mod.setdefault(".".join(bits[i:]), []).append(p)
+        self._direct: dict[str, tuple[frozenset, frozenset]] = {}
+        self._closure: dict[str, tuple[frozenset, frozenset]] = {}
+
+    def _text(self, rel: str) -> str:
+        try:
+            with open(os.path.join(self.root, rel), encoding="utf-8", errors="replace") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def direct(self, rel: str) -> tuple[frozenset, frozenset, frozenset]:
+        """(imports, files, dirs) one .py names directly: its resolved local imports, and the repo files / directories its
+        string literals name."""
+        hit = self._direct.get(rel)
+        if hit is not None:
+            return hit
+        text, here = self._text(rel), (rel.rsplit("/", 1)[0] if "/" in rel else "")
+        imports, files, dirs = set(), set(), set()
+        stdlib = getattr(sys, "stdlib_module_names", ())
+        for m in _IMPORT_RE.finditer(text):
+            if m.group(3):
+                names = [x.strip().split(" as ")[0].strip() for x in m.group(3).split(",")]
+            else:
+                base = m.group(1)
+                tail = [x.strip().split(" as ")[0].strip() for x in m.group(2).split(",")]
+                tail = [t for t in tail if t and t != "*"]
+                if base.startswith("."):
+                    up = len(base) - len(base.lstrip("."))
+                    anchor = here.split("/") if here else []
+                    anchor = anchor[:max(0, len(anchor) - (up - 1))]
+                    rest = base.lstrip(".")
+                    for name in ([rest] if rest else []) + [f"{rest}.{t}" if rest else t for t in tail]:
+                        cand = "/".join(anchor + name.split("."))
+                        imports.update(c for c in (cand + ".py", cand + "/__init__.py") if c in self.files)
+                    continue
+                names = [base] + [f"{base}.{t}" for t in tail]
+            for name in names:
+                if not name or name.split(".")[0] in stdlib:
+                    continue
+                bits = name.split(".")
+                for i in range(len(bits), 0, -1):       # a.b.c, then the packages a.b and a
+                    imports.update(self.by_mod.get(".".join(bits[:i]), ()))
+        for m in _STRING_RE.finditer(text):
+            lit = (m.group(1) or m.group(2)).strip().replace("\\", "/").removeprefix("./").strip("/")
+            if not lit or " " in lit or lit in _NATIVE_ROW_DIRS or lit.startswith(_NATIVE_ROW_PREFIXES):
+                continue
+            if lit in self.files:
+                files.add(lit)
+            elif "/" in lit and lit in self.dirs and lit not in self.code_dirs:
+                dirs.add(lit)       # a data directory (a code directory named in a literal is a sys.path entry: imports cover it)
+            elif "/" not in lit and "." in lit:
+                files.update(p for p in self.by_name.get(lit, ()) if not p.startswith(_NATIVE_ROW_PREFIXES))
+        imports.discard(rel)
+        files.discard(rel)
+        hit = (frozenset(imports), frozenset(files), frozenset(dirs))
+        self._direct[rel] = hit
+        return hit
+
+    def imports(self, roots) -> set[str]:
+        """`roots` plus every local module they import, transitively."""
+        seen, todo = set(roots), list(roots)
+        while todo:
+            for p in self.direct(todo.pop())[0]:
+                if p not in seen:
+                    seen.add(p)
+                    todo.append(p)
+        return seen
+
+    def closure(self, rel: str) -> tuple[frozenset, frozenset]:
+        """(files, dirs) test module `rel` depends on: its import closure; the files and directories named by string literals
+        in it and in the helpers it imports from its own directory (literals in shared library code are that code's business,
+        not the test's); and the import closure of every python script it names (a script it runs by path)."""
+        hit = self._closure.get(rel)
+        if hit is not None:
+            return hit
+        here = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        code = self.imports([rel])
+        files, dirs = set(code), set()
+        for p in [rel] + [c for c in code if (c.rsplit("/", 1)[0] if "/" in c else "") == here]:
+            _, f, d = self.direct(p)
+            files |= f
+            dirs |= d
+        files |= self.imports([p for p in files if p.endswith(".py")])
+        hit = (frozenset(files), frozenset(dirs))
+        self._closure[rel] = hit
+        return hit
+
+
+def _tool_dirs(mod: str) -> list[str]:
+    """The directories a test module's own tool lives in: its directory (minus a trailing /tests) and, for tests/<x>/, tools/<x>/.
+    None for the shared test directories (tools/, tools/tests/, tools/ops/, scripts/tests/ hold tests of unrelated tools)."""
+    parent = mod.rsplit("/", 1)[0] if "/" in mod else ""
+    if parent.endswith("/tests"):
+        parent = parent[:-6]
+    dirs = [parent] + (["tools/" + parent[6:]] if parent.startswith("tests/") else [])
+    return [d for d in dirs if d not in _GENERIC_DIRS]
+
+
+def select_tests(mods, paths, index: "DepIndex | None" = None, declarations=None):
+    """-> (the modules of `mods` the diff reaches, in input order; {changed path: a module that covers it})."""
     import contracts_cache as cc
-    from fnmatch import fnmatchcase
-    paths = [p for p in paths if p]
+    paths = [p.replace("\\", "/") for p in paths if p]
+    if not paths or not mods:
+        return [], {}
+    if any(p in RUNNER_PATHS for p in paths):
+        return list(mods), {p: "runner" for p in paths}
+    index = index or DepIndex(ROOT)
+    declarations = cc.load_decls(ROOT) if declarations is None else declarations
+    conftest_dirs = [p.rsplit("/", 1)[0] if "/" in p else "" for p in paths if p.rsplit("/", 1)[-1] == "conftest.py"]
+    changed = set(paths)
+    selected, covered = [], {}
+    for mod in mods:
+        if mod in changed:
+            hits = [mod]
+        elif any(d == "" or mod.startswith(d + "/") for d in conftest_dirs):
+            hits = [p for p in paths if p.rsplit("/", 1)[-1] == "conftest.py"]
+        else:
+            files, dirs = index.closure(mod)
+            hits = [p for p in paths if p in files or any(p.startswith(d + "/") for d in dirs)]
+            hits += [p for p in paths if p.startswith(tuple(d + "/" for d in _tool_dirs(mod)))]
+            stem = mod.rsplit("/", 1)[-1].removeprefix("test_").removesuffix("_test.py").removesuffix(".py")
+            specs = [s for s in declarations.get(stem, []) if s != "." and not s.startswith(("!", "+"))]
+            hits += [p for p in paths if any(cc._match(p, s) for s in specs)]
+        for p in hits:
+            covered.setdefault(p, mod)
+        if hits:
+            selected.append(mod)
+    return selected, covered
+
+
+def scoped_modules(mods, paths, index: "DepIndex | None" = None):
+    """The modules of `mods` the diff `paths` reaches (select_tests). Unmapped paths are reported for nightly coverage; a path
+    mapped to the other aggregate's tests is still mapped."""
+    paths = [p.replace("\\", "/") for p in paths if p]
     row_inputs = ("tests/unit/", "tests/saveload/baselines/", "tests/smoke/sim_determinism/")
-    declarations = cc.load_decls(ROOT)
-    selected, covered = [], set()
-    # A path mapped to the other aggregate is still mapped, so a scripts-only
-    # change need not trigger every tools module (and vice versa).
-    mapping = sorted(set(mods) | set(discover("all")) | {
-        "scripts/tests/" + name for name in os.listdir(os.path.join(ROOT, "scripts/tests"))
-        if name.startswith("test_") and name.endswith(".py")})
-    for mod in mapping:
-        parent, name = mod.rsplit("/", 1)
-        stem = name.removeprefix("test_").removesuffix("_test.py").removesuffix(".py")
-        prefixes = [parent + "/"] if parent not in ("tools", "tests", "scripts/tests") else []
-        if parent.startswith("tests/"):
-            prefixes += ["tools/" + parent[6:] + "/"]
-        if "/tests" in parent and parent != "scripts/tests":
-            prefixes += [parent.split("/tests")[0] + "/"]
-        globs = [f"{d}/{s}*" for d in ("scripts", "tools") for s in (stem, stem.replace("_", "-"))]
-        if stem == "merge_speedups":
-            globs += ["scripts/deploy_payload.py"]
-        # Flat helper tests sometimes carry a prefix/suffix around the tool name.
-        globs += [p for p in paths if p.startswith(("scripts/", "tools/")) and p.endswith(".py")
-                  and Path(p).stem in stem]
-        if stem.startswith(("lane_merge", "laptop_gate", "merge_gate")):
-            globs += ["tools/lane_*", "tools/laptop_gate.py", "scripts/merge_gate.py"]
-        specs = [s for s in declarations.get(stem, []) if s != "." and not s.startswith(("!", "+"))]
-        matches = {p for p in paths if p == mod or p.startswith(tuple(prefixes))
-                   or any(fnmatchcase(p, g) for g in globs) or any(cc._match(p, s) for s in specs)}
-        if matches:
-            covered.update(matches)
-            if mod in mods:
-                selected.append(mod)
+    selected, _ = select_tests(mods, paths, index)
     if not selected and mods and all(is_art_test(m) for m in mods) and any(p.startswith(ART_PREFIXES) for p in paths):
         return mods
     owned = [p for p in paths if p.startswith(row_inputs) or "allowlist" in p]
     if owned:
         print("ROW INPUTS (native/baseline/allowlist): " + ", ".join(owned))
-    unmapped = [p for p in paths if p not in covered and p not in owned and not p.startswith(("docs/", ".claude/")) and not p.endswith((".md", ".rst"))]
-    if unmapped:
-        print("UNMAPPED (nightly): " + ", ".join(unmapped))
+    rest = [p for p in paths if p not in owned and not p.startswith(("docs/", ".claude/")) and not p.endswith((".md", ".rst"))]
+    if rest:
+        everyone = sorted(set(discover("all")) | {"scripts/tests/" + n for n in os.listdir(os.path.join(ROOT, "scripts/tests"))
+                                                  if n.startswith("test_") and n.endswith(".py")})
+        _, covered = select_tests(everyone, rest, index)
+        unmapped = [p for p in rest if p not in covered]
+        if unmapped:
+            print("UNMAPPED (nightly): " + ", ".join(unmapped))
     return selected
 
 

@@ -62,15 +62,18 @@ def test_unmapped_change_is_reported_and_art_is_local(capsys):
     assert rtt.scoped_modules(art_modules, ["data/new.glb"]) == art_modules
 
 
-def test_1122m_selection_is_small_and_includes_campaign_marker():
+def test_1122m_selection_is_scoped_and_includes_campaign_marker():
     import run_tools_tests as rtt
     import run_scripts_tests as rst
     paths = console_child.run_console(subprocess.run, ["git", "diff", "--name-only", "8fc8afe78", "7fb0d52f7"], cwd=rtt.ROOT, text=True,
                            check=True, stdout=subprocess.PIPE).stdout.splitlines()
     modules = rtt.discover() + rst.discover()
+    # 1122m touched scripts/deploy_payload.py, which most tooling imports: its importers run (selection 12-17 is by static
+    # dependency), the rest does not; without it the C++/shader/data part alone stays small.
     selected = rtt.scoped_modules(modules, paths)
-    assert len(selected) == 11
     assert "scripts/tests/test_campaign_marker_selection.py" in selected
+    assert len(selected) < len(modules)
+    assert len(rtt.scoped_modules(modules, [p for p in paths if p != "scripts/deploy_payload.py"])) < 80
 
 
 def test_exact_tip_passes_reject_dirty_moved_failed_and_corrupt(tmp_path, monkeypatch):
