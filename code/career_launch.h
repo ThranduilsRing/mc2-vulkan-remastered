@@ -59,9 +59,11 @@ inline bool mirrorFunds(State& s, long ledgerFunds) {
 }
 
 // GAMEPLAY-18.6 (career B3): the debrief of a deployed contract. A player can pick another available campaign mission in logistics
-// after a launch: only the contract's own mission can win it. No career fees in B (repair fees are GAMEPLAY-18.14).
-inline Result debriefResult(const State& s, std::string_view playedMission, bool won) {
-    return {won && s.contract && mc2::str::iequals(playedMission, s.contract->source.mission), 0};
+// after a launch: only the contract's own mission can win it. GAMEPLAY-18.14 (C6): repairFees = career_repair.h repairFee() of the
+// player's mechs at mission end; they are owed win or lose (the damage happened) and settle takes them from the C-bills once.
+inline Result debriefResult(const State& s, std::string_view playedMission, bool won, long repairFees = 0) {
+    return {won && s.contract && mc2::str::iequals(playedMission, s.contract->source.mission),
+        s.contract ? std::clamp(repairFees, 0L, maxFee) : 0L};
 }
 
 // In-order offers (B): the qualified catalog, kept to the missions the campaign makes available now (its current group), in
