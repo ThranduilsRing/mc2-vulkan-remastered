@@ -761,3 +761,26 @@ TEST_CASE("legacy-cpu residency key text is unchanged by the copy-once refactor"
     CHECK(legacyCpuTextureSource(1, 1, 1, false, hash) == makeTextureSourceId("legacy-cpu:P9", "1x1:1:2d", hash));
     CHECK(legacyCpuTextureSource(1, 1, 1, false, 0) == "legacy-cpu:P9|1x1:1:2d|0000000000000000");
 }
+
+TEST_CASE("legacy UI: a refused page records no source, retries bounded, publishes once room frees (where-20)") {
+    struct Ref { int id=0; explicit operator bool() const { return id!=0; } int get() const { return id; } };
+    struct Entry { std::weak_ptr<const std::vector<uint8_t>> source, refused; Ref texture, pending; int refusedWait=0; } e;
+    const auto a=std::make_shared<const std::vector<uint8_t>>(4,uint8_t{1});
+    const auto b=std::make_shared<const std::vector<uint8_t>>(4,uint8_t{2});
+    const auto c=std::make_shared<const std::vector<uint8_t>>(4,uint8_t{3});
+    bool full=false; int attempts=0, next=1;
+    auto acquire=[&] { ++attempts; return full ? Ref{} : Ref{next++}; };
+    mc2vk::requestUiTexture(e,a,acquire); REQUIRE(e.pending); e.texture=e.pending; e.pending={};   // A published
+    full=true; attempts=0;
+    mc2vk::requestUiTexture(e,b,acquire);   // descriptor table full: B refused, A stays, B is not recorded as shown
+    CHECK_FALSE(e.pending); CHECK(e.texture.get()==1); CHECK(e.source.lock()==a);
+    for (int i=0;i<mc2vk::kUiAcquireRetryCalls;++i) mc2vk::requestUiTexture(e,b,acquire);
+    CHECK(attempts==1);                     // no full-page hash per frame while refused
+    full=false;
+    mc2vk::requestUiTexture(e,b,acquire);   // the retry window ends after room freed: B is acquired
+    CHECK(attempts==2); REQUIRE(e.pending); CHECK(e.source.lock()==b);
+    e.texture=e.pending; e.pending={};
+    full=true; mc2vk::requestUiTexture(e,c,acquire); CHECK(attempts==3);
+    full=false; mc2vk::requestUiTexture(e,a,acquire);   // other bytes never wait out C's refusal
+    CHECK(attempts==4); CHECK(e.pending);
+}
