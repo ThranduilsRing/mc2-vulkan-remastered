@@ -56,14 +56,8 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
     float3 Nf = N;
     {
         float2 px = 1.0 / float2(texSize2D(sceneDepthTex));
-        float3 pr = float3(0.0), pl = float3(0.0), pu = float3(0.0), pd = float3(0.0);
         float dr = sceneDepthTex.Sample(TexCoord + float2(px.x, 0.0)).r, dl = sceneDepthTex.Sample(TexCoord - float2(px.x, 0.0)).r;
         float du = sceneDepthTex.Sample(TexCoord - float2(0.0, px.y)).r, dd = sceneDepthTex.Sample(TexCoord + float2(0.0, px.y)).r;
-        float4 q;
-        q = mul(transpose(u.inverseViewProj), float4((TexCoord + float2(px.x, 0.0)) * 2.0 - 1.0, dr, 1.0)); pr = q.xyz / q.w;
-        q = mul(transpose(u.inverseViewProj), float4((TexCoord - float2(px.x, 0.0)) * 2.0 - 1.0, dl, 1.0)); pl = q.xyz / q.w;
-        q = mul(transpose(u.inverseViewProj), float4((TexCoord - float2(0.0, px.y)) * 2.0 - 1.0, du, 1.0)); pu = q.xyz / q.w;
-        q = mul(transpose(u.inverseViewProj), float4((TexCoord + float2(0.0, px.y)) * 2.0 - 1.0, dd, 1.0)); pd = q.xyz / q.w;
         bool right = abs(dr - depth) < abs(dl - depth), down = abs(dd - depth) < abs(du - depth), facetFound = true;
         if (!prop) {
             // On a mech the nearer-depth neighbour beside a crease, silhouette or mesh crack can lie on the next facet, whose normal then
@@ -79,8 +73,14 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
             float tolY = 0.1 * abs((down ? dd : du) - depth) + 4e-7 * depth;
             facetFound = min(eR, eL) <= tolX && min(eD, eU) <= tolY;
         }
-        float3 ex = right ? pr - worldPos : worldPos - pl;
-        float3 ey = down ? pd - worldPos : worldPos - pu;
+        // Only the chosen neighbour on each axis is reconstructed (the side choice reads depths alone): the same expression on the
+        // same texcoord and depth the four-position version evaluated, so ex and ey are unchanged.
+        float4 q = mul(transpose(u.inverseViewProj), float4((right ? TexCoord + float2(px.x, 0.0) : TexCoord - float2(px.x, 0.0)) * 2.0 - 1.0, right ? dr : dl, 1.0));
+        float3 pX = q.xyz / q.w;
+        q = mul(transpose(u.inverseViewProj), float4((down ? TexCoord + float2(0.0, px.y) : TexCoord - float2(0.0, px.y)) * 2.0 - 1.0, down ? dd : du, 1.0));
+        float3 pY = q.xyz / q.w;
+        float3 ex = right ? pX - worldPos : worldPos - pX;
+        float3 ey = down ? pY - worldPos : worldPos - pY;
         float3 Ng = cross(ex, ey);
         if (facetFound && dot(Ng, Ng) > 1e-12) {
             Ng = normalize(Ng);
