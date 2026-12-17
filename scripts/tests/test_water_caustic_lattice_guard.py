@@ -1,4 +1,4 @@
-"""Guard: the 11-30 water fix (no sine caustic lattice, swash foam off by default) stays in the shaders.
+"""Guard: the 11-30 water fix (no sine caustic lattice, old swash sheet gone) stays in the shaders.
 
 Merge V reverted it once (bd54a1e1d) and a later re-merge was a git no-op, so the owner saw the
 lattice again (editor-water-rca-1201). This checks content, not ancestry.
@@ -20,7 +20,9 @@ def test_terrain_has_no_sine_caustic():
     assert "caustic = pow(" not in TERRAIN
 
 
-def test_swash_foam_scaled_by_foam_strength():
-    lines = re.findall(r"foamMix = clamp\(foamAll[^;]*;", WATER)
-    assert lines, "swash foamMix line not found"
-    assert all("F.foam.x" in ln for ln in lines), lines
+def test_swash_is_thin_and_always_on():
+    # WATER-05.2 (owner 12-17): the thin swash from the field's waterline is always on; the old foamAll sheet is gone.
+    assert "foamAll" not in WATER
+    lines = re.findall(r"foamMix = lerp\(0\.0, 2\.0 \* foamMean, lip\)[^;]*;", WATER)
+    assert lines, "thin swash foamMix line not found"
+    assert all("F.foam.x" not in ln for ln in lines), lines
