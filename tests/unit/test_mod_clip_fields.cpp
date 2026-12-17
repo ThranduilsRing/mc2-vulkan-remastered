@@ -19,8 +19,9 @@ TEST_CASE("mod clip fields: walk binds Walk and reverse, idle binds Idle, others
 TEST_CASE("mod clip fields: names must be bare file names") {
 	CHECK(mc2clip::invalidReason("howto_walk").empty());
 	CHECK_FALSE(mc2clip::invalidReason("").empty());
-	CHECK_FALSE(mc2clip::invalidReason("..\evil").empty());
+	CHECK_FALSE(mc2clip::invalidReason("..\\evil").empty());
 	CHECK_FALSE(mc2clip::invalidReason("sub/clip").empty());
+	CHECK_FALSE(mc2clip::invalidReason("sub\\clip").empty());  // 1217c: "/\:" was an escape typo that let '\' through
 	CHECK_FALSE(mc2clip::invalidReason("C:clip").empty());
 	CHECK_FALSE(mc2clip::invalidReason(std::string(200, 'a')).empty());
 }
