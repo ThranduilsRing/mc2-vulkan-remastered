@@ -1,6 +1,7 @@
 #include "render_view.h"
 #include "tacmap_footprint.h"
 #include "radar_filter.h"
+#include "iff_palette.h"
 #include <algorithm>
 #include "Gates/preferences_legacy.h"
 #include "../GameOS/gameos/ui_texture.h"
@@ -421,21 +422,21 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 
 				ObjectClass objClass = pSensor->owner->getObjectClass();
 
-				unsigned long colorBlip = pSensor->owner->getSelected() ? 0xff4bff4b : 0xff00cc00;
-				unsigned long colorRing = 0xff00cc00;
+				unsigned long colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Own, pSensor->owner->getSelected());
+				unsigned long colorRing = mc2::iff::ringColor(mc2::iff::Relation::Own);
 
 			
 				if ( pSensor->owner->getTeam()->isNeutral( Team::home ) )
 				{
-					colorBlip = pSensor->owner->getSelected() ? 0xff4c4cff : 0xff0000ff;
-					colorRing = 0xff0000ff;
+					colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Neutral, pSensor->owner->getSelected());
+					colorRing = mc2::iff::ringColor(mc2::iff::Relation::Neutral);
 				}
 				else if ( pSensor->owner->getTeam()->isEnemy( Team::home ) ) // enemy
 				{
 					
 					{
-						colorBlip = pSensor->owner->getSelected() ? 0xffff3f3f : 0xffff0000;
-						colorRing = 0xffff0000;
+						colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Enemy, pSensor->owner->getSelected());
+						colorRing = mc2::iff::ringColor(mc2::iff::Relation::Enemy);
 					}
 				}
 
@@ -488,8 +489,8 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 				{
 					if (mover->isOnGUI())
 					{
-						colorBlip = mover->getSelected() ? 0xff4bff4b : 0xff00cc00;
-						mover->getStatus() == OBJECT_STATUS_SHUTDOWN ? colorRing = 0 : colorRing =  0xff00cc00;
+						colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Own, mover->getSelected());
+						mover->getStatus() == OBJECT_STATUS_SHUTDOWN ? colorRing = 0 : colorRing =  mc2::iff::ringColor(mc2::iff::Relation::Own);
 					}
 					else
 						continue;
@@ -498,8 +499,8 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 				{
 					if (mover->isOnGUI() && land->IsGameSelectTerrainPosition(mover->getPosition()) && mover->pathLocks)
 					{
-						colorBlip = mover->getSelected() ? 0xff4b4bff : 0xff0000cc;
-						mover->getStatus() == OBJECT_STATUS_SHUTDOWN ? colorRing = 0 : colorRing =  0xff0000cc;
+						colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Ally, mover->getSelected());
+						mover->getStatus() == OBJECT_STATUS_SHUTDOWN ? colorRing = 0 : colorRing =  mc2::iff::ringColor(mc2::iff::Relation::Ally);
 					}
 					else
 						continue;
@@ -511,8 +512,8 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 				&&	(mover->getEcmRange() <= 0.0f) ) ))	//Do not draw sensor-only ECM mechs.
 			{
 				//Not on our side.  Draw by contact status
-				colorBlip = mover->getSelected() ? 0xffff3f3f : 0xffff0000;
-				colorRing = 0xffff0000;
+				colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Enemy, mover->getSelected());
+				colorRing = mc2::iff::ringColor(mc2::iff::Relation::Enemy);
 				
 			}
 			else
