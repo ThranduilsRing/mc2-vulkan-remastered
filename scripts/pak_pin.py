@@ -22,8 +22,8 @@ from pathlib import Path
 
 PIN_FILE = Path(__file__).resolve().parent / "pak-pin.json"
 TOKEN_ENV = "MC2_PAK_REBUILD"
-DIRECTIVES = Path(os.environ.get("MC2_OWNER_DIRECTIVES") or "A:/Games/mc2-ops/owner-directives.md")
-_DEFAULT_ALARM_LOG = Path("A:/Games/mc2-ops/state/pak-rewrite.jsonl")
+DIRECTIVES = Path(os.environ.get("MC2_OWNER_DIRECTIVES") or "A:/Games/mc2-ops/owner-directives.md")   # drive-path: ok the ops ledger the owner token is checked against; MC2_OWNER_DIRECTIVES overrides
+_DEFAULT_ALARM_LOG = Path("A:/Games/mc2-ops/state/pak-rewrite.jsonl")   # drive-path: ok the live NOW alarm log; MC2_PAK_REWRITE_LOG redirects it
 ALARM_LOG = _DEFAULT_ALARM_LOG   # MC2_PAK_REWRITE_LOG (read per record) redirects it
 
 
