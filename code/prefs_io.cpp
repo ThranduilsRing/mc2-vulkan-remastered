@@ -203,6 +203,14 @@ std::expected<void, int> CPrefs::saveStrings(const std::vector<std::pair<std::st
     return writeText(std::move(text));
 }
 
+std::expected<void, int> CPrefs::restore(const CPrefs& opened) {
+    const bool saved = sourceText_ != opened.sourceText_;
+    *this = opened;
+    if (!saved) return {};
+    if (sourceText_.empty()) return save();   // there was no options.cfg: write the opening values
+    return writeText(sourceText_);
+}
+
 std::expected<void, int> CPrefs::writeText(std::string text) {
     // Stage beside options.cfg, then one same-directory replace: there is never a moment with no options.cfg, and a failure leaves it untouched.
     // options.cfg.old is a best-effort copy of the file about to be replaced. State advances only after the replace took.

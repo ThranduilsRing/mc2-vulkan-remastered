@@ -50,6 +50,7 @@ private:
 	int indexOfButtonWithID(int id);
 
 	std::unique_ptr<LogisticsScreen>		tabAreas[4];
+	std::unique_ptr<CPrefs>	openedPrefs;	// the settings when the screen opened: CANCEL puts them back
 	int						curTab;
 	bool			bShowWarning;
 

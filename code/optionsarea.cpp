@@ -233,6 +233,7 @@ void OptionsXScreen::init(FitIniFile* file)
 	originalSettings.load( "OrgPrefs" );
 
 	prefs.load();
+	openedPrefs = std::make_unique<CPrefs>(prefs);
 
 
 	for (const auto & tabArea : tabAreas)
@@ -341,7 +342,10 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 		case NO:
 			{
 				(dynamic_cast<OptionsGamePlay *>(tabAreas[2].get()))->resetCamera();
-				prefs.load();
+				// Graphics rows save options.cfg as they change, and each save carries the live audio values too: put back the opening file.
+				// If that write fails, the opening values still apply for this session.
+				if (!openedPrefs || prefs.restore(*openedPrefs))
+					prefs.load();
 				prefs.applyPrefs(0);
 				bDone = true;
 				return 1;
