@@ -146,12 +146,14 @@ void MissionResults::end()
 		FullPathFileName path;
 		path.init( savePath, fullName, ".fit" );
 		mc2::platform::CreateSaveDirectory( savePath );
-		mc2::saveStaged( std::string( path ),
+		const bool saved = mc2::saveStaged( std::string( path ),
 			[&]( const auto& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
 			[&]() { return LogisticsData::instance->save( file ); },
 			[&]() { file.close(); return !file.writeFailed(); },
 			[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
 			[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
+		if ( !saved ) // Fable save review M3: the result used to be dropped; the previous save is untouched
+			MC2_LOG( Io, Error, "mission-end autosave {} was not written; the previous file is kept", mc2::fmt::safe( std::string( path ).c_str() ) );
 	}
 }
 
