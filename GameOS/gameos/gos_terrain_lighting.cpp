@@ -794,8 +794,9 @@ void PackAndDispatch() {
             if (s_rwDiag && !s_beaconLights.empty() && (s_rwFrames++ % 120) == 0) {
                 const uint32_t room = numLights >= s_maxLights ? 0u : s_maxLights - numLights;
                 const uint32_t q = static_cast<uint32_t>(s_beaconLights.size());
+                const uint32_t accepted = std::min(q, room);
                 std::fprintf(stderr, "[RUNWAY_SPILL v1] pool beacon_queued=%u accepted=%u capped=%u preBeaconLights=%u cap=%u\n",
-                    q, std::min(q, room), q - std::min(q, room), numLights, s_maxLights);
+                    q, accepted, q - accepted, numLights, s_maxLights);
                 std::fflush(stderr);
             }
         }
