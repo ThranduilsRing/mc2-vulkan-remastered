@@ -23,7 +23,9 @@ def test_load_past_cap_with_moving_log_is_not_killed():
 
 
 def test_load_past_cap_with_silent_log_is_killed():
-    assert stall.walltime_exceeded(200, cap=130, duration=10, first_frame_at=None, idle_s=61)
+    assert stall.walltime_exceeded(200, cap=130, duration=10, first_frame_at=None, idle_s=stall.LOAD_IDLE_S + 1)
+    assert not stall.walltime_exceeded(200, cap=130, duration=10, first_frame_at=None, idle_s=61)   # owner 12-17: a 61 s silent load lives on
+    assert stall.LOAD_IDLE_S >= 300 and stall.LOAD_HARD_CAP_S >= 4500 and stall.PLAY_GRACE_S >= 150   # load-tolerant (5x)
 
 
 def test_load_hard_cap_stops_a_log_that_never_presents():
@@ -43,4 +45,6 @@ def test_play_window_counts_from_first_frame():
 
 def test_early_first_frame_keeps_old_cap():
     assert not stall.walltime_exceeded(60, cap=130, duration=10, first_frame_at=5, idle_s=0)
-    assert stall.walltime_exceeded(131, cap=130, duration=10, first_frame_at=5, idle_s=0)
+    assert stall.walltime_exceeded(131, cap=130, duration=10, first_frame_at=5, idle_s=0, play_grace=30)
+    assert not stall.walltime_exceeded(131, cap=130, duration=10, first_frame_at=5, idle_s=0)   # owner 12-17: 150 s play grace
+    assert stall.walltime_exceeded(5 + 10 + stall.PLAY_GRACE_S + 1, cap=130, duration=10, first_frame_at=5, idle_s=0)

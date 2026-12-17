@@ -636,7 +636,12 @@ def select_missions(entries, missions):
 
 # Owner rule (game runs are about 15 s of in-mission time): a run with no --duration and no tier-declared duration gets this.
 DEFAULT_DURATION_S = 15
-VIA_MENU_TIMEOUT_S = 300  # Front-end videos, menu and mission load share this budget.
+VIA_MENU_TIMEOUT_S = 1500  # Front-end videos, menu and mission load share this budget. owner 12-17: load-tolerant (5x the old 300 s)
+# owner 12-17: load-tolerant (worst seen: 12 s main-thread stalls and 5.8 s load gaps on a loaded PC): 5x the old 120 s grace / 60 s load
+# heartbeat, 2x the worst 12 s stall for the play heartbeat (was 3 s). A game that never ends is still killed at duration + grace.
+SMOKE_GRACE_S = 600
+HEARTBEAT_LOAD_S = 300
+HEARTBEAT_PLAY_S = 30
 # A freshly deployed exe rebuilds the model cache on its first launch (~85 s measured 2026-10-27): the load cap gets this much extra once.
 COLD_CACHE_EXTRA_GRACE_S = 120
 
@@ -732,8 +737,8 @@ def main():
     ap.add_argument("--wait-timeout", type=float, default=None, metavar="SECONDS",
                     help="how long to wait for the host game lease (default 3600, or MC2_HOST_LEASE_TIMEOUT)")
     ap.add_argument("--duration", type=int, help="gameplay seconds; 0 exits after the first gameplay frame")
-    ap.add_argument("--grace-s", type=int, default=120, metavar="SECONDS",
-                    help="walltime grace beyond --duration, load included (default 120); only the GPU-assisted validation row raises it (its load is minutes long)")
+    ap.add_argument("--grace-s", type=int, default=SMOKE_GRACE_S, metavar="SECONDS",
+                    help=f"walltime grace beyond --duration, load included (default {SMOKE_GRACE_S}); only the GPU-assisted validation row raises it (its load is minutes long)")
     ap.add_argument("--runtime-bridge", action="store_true", help="dev-only loopback observation socket v1")
     ap.add_argument("--runtime-bridge-script", default=None, metavar="OPS",
                     help="with the bridge: scripted control run, e.g. 'pause;step:5;hold:1;resume;set_speed:2;bogus'; "
@@ -954,7 +959,7 @@ def main():
     if args.duration is not None:
         if args.duration > duration_cap:
             print(f"[runner] ERROR: --duration {args.duration} exceeds the hard "
-                  f"cap of {duration_cap}s (300 with --via-menu, 60 with --sim-determinism, otherwise 30).",
+                  f"cap of {duration_cap}s ({VIA_MENU_TIMEOUT_S} with --via-menu, 60 with --sim-determinism, otherwise 30).",
                   file=sys.stderr)
             sys.exit(2)
 
@@ -1752,8 +1757,8 @@ def main():
             profile=e.profile or args.profile,
             stem=e.stem,
             duration=duration,
-            heartbeat_timeout_load_s=e.heartbeat_timeout_load or 60,
-            heartbeat_timeout_play_s=e.heartbeat_timeout_play or 3,
+            heartbeat_timeout_load_s=max(e.heartbeat_timeout_load or 0, HEARTBEAT_LOAD_S),   # owner 12-17: load-tolerant
+            heartbeat_timeout_play_s=max(e.heartbeat_timeout_play or 0, HEARTBEAT_PLAY_S),
             grace_s=args.grace_s + _cold_grace,  # cap = duration + grace and includes load; a cold mc2_03 load took 64 s beside other engines
             allow_asset_oob=e.allow_asset_oob,
             content_error_budget=args.content_error_budget,

@@ -633,7 +633,7 @@ def _r_sim(window, tokens):
 
 def sim_verdict(sm, planned):
     """PASS only when the run had no error, rc 0, and every planned row reported a green status; else FAIL."""
-    green = lambda st: st == "PASS" or st.startswith(("REUSED:", "PASS (perf_counter-only WARN"))   # merge_gate.stage_passed
+    green = lambda st: st == "PASS" or st.startswith(("REUSED:", "PASS (perf_counter-only WARN", "PASS (load-timing WARN"))   # merge_gate.stage_passed
     rows = sm.get("rows", {})
     ok = "error" not in sm and sm.get("rc") == 0 and bool(planned) and all(green(str(rows.get(n, {}).get("status", ""))) for n in planned)
     return "PASS" if ok else "FAIL"
