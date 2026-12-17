@@ -1,0 +1,106 @@
+"""run_tools_tests.select_tests: the scripts_tests / tools_tests rows run the test modules the diff reaches by static dependency
+(owner 12-17 "why are we running the full test instead of the relevant ones"), and every module when a shared fixture or the
+runner itself changes."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import run_tools_tests as rtt  # noqa: E402
+
+TREE = {
+    "scripts/console_child.py": "import os\n",
+    "scripts/merge_gate.py": "import console_child\nRUN = 'GameOS/gameos/vk_rt_scene.cpp'\n",
+    "tools/ops/dispatch.py": "import sys\nsys.path.insert(0, 'scripts')\nimport console_child\n",
+    "tools/ops/watchdog.py": "from dispatch import expire_merge\n",
+    "tools/ops/draft_feeder.py": "import json\n",
+    "tools/pkg/__init__.py": "",
+    "tools/pkg/core.py": "from . import util\n",
+    "tools/pkg/util.py": "",
+    "tools/campaign_globe.py": "ROOT = None\n",
+    "data/art/gui/a.tga": "",
+    "GameOS/gameos/vk_rt_scene.cpp": "",
+    "scripts/check-foo.py": "import console_child\n",
+    "scripts/tests/conftest.py": "",
+    "scripts/tests/_helpers.py": "FIXTURE = 'data/art/gui'\n",
+    "scripts/tests/test_dispatch.py": "import dispatch\n",
+    "scripts/tests/test_watchdog.py": "import watchdog\n",
+    "scripts/tests/test_feeder.py": "from tools.ops import draft_feeder\n",
+    "scripts/tests/test_runs_script.py": "import subprocess\nsubprocess.run(['py', 'check-foo.py'])\n",
+    "scripts/tests/test_uses_helper.py": "from _helpers import FIXTURE\n",
+    "scripts/tests/test_merge_gate.py": "import merge_gate\n",
+    "tools/tests/test_campaign_globe.py": "from tools import campaign_globe\nGUI = 'data/art/gui'\n",
+    "tools/ops/test_merge_run.py": "import json\n",
+    "tools/pkg/test_core.py": "from tools.pkg.core import x\n",
+    "tools/pkg/data.json": "{}",
+    "tests/unit/CMakeLists.txt": "",
+    "tools/test_lane_merge.py": "FIXTURE = {'tests/unit/CMakeLists.txt': 'x'}\n",
+}
+MODS = sorted(p for p in TREE if p.rsplit("/", 1)[-1].startswith("test_"))
+
+
+def _index(tmp_path):
+    for rel, text in TREE.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    return rtt.DepIndex(str(tmp_path), list(TREE))
+
+
+def _sel(tmp_path, paths, decls=None):
+    return rtt.select_tests(MODS, paths, _index(tmp_path), {} if decls is None else decls)[0]
+
+
+def test_a_module_reaches_its_transitive_importers_only(tmp_path):
+    # dispatch.py: its own test, and test_watchdog through watchdog.py; not the other tools/ops tests (no directory rule there)
+    assert _sel(tmp_path, ["tools/ops/dispatch.py"]) == ["scripts/tests/test_dispatch.py", "scripts/tests/test_watchdog.py"]
+    assert _sel(tmp_path, ["tools/ops/draft_feeder.py"]) == ["scripts/tests/test_feeder.py"]
+    # a shared library reaches everything that imports it, however indirectly (and the script a test runs by name)
+    assert _sel(tmp_path, ["scripts/console_child.py"]) == ["scripts/tests/test_dispatch.py", "scripts/tests/test_merge_gate.py",
+                                                         "scripts/tests/test_runs_script.py", "scripts/tests/test_watchdog.py"]
+
+
+def test_changed_test_runs_and_nothing_else(tmp_path):
+    assert _sel(tmp_path, ["scripts/tests/test_feeder.py"]) == ["scripts/tests/test_feeder.py"]
+    assert _sel(tmp_path, ["docs/notes.md"]) == []
+
+
+def test_literals_name_scripts_and_data_dirs(tmp_path):
+    assert _sel(tmp_path, ["scripts/check-foo.py"]) == ["scripts/tests/test_runs_script.py"]
+    # a data directory named by the test or by a same-directory helper it imports
+    assert _sel(tmp_path, ["data/art/gui/b.tga"]) == ["scripts/tests/test_uses_helper.py", "tools/tests/test_campaign_globe.py"]
+    # a literal inside shared library code (merge_gate names a .cpp) is not the test's dependency
+    assert _sel(tmp_path, ["GameOS/gameos/vk_rt_scene.cpp"]) == []
+
+
+def test_native_row_inputs_named_as_fixtures_are_not_dependencies(tmp_path):
+    # the unit row owns tests/unit; a python test naming its files as fixture strings does not run for a doctest edit
+    assert _sel(tmp_path, ["tests/unit/CMakeLists.txt"]) == []
+    assert _sel(tmp_path, ["tests/unit/CMakeLists.txt"], {"lane_merge": ["tests/unit"]}) == ["tools/test_lane_merge.py"]
+
+
+def test_relative_and_package_imports_and_tool_dir(tmp_path):
+    assert _sel(tmp_path, ["tools/pkg/util.py"]) == ["tools/pkg/test_core.py"]
+    assert _sel(tmp_path, ["tools/pkg/data.json"]) == ["tools/pkg/test_core.py"]
+    # tools/tests/ and tools/ops/ are shared test directories: a tools/ change does not select every test in them
+    assert _sel(tmp_path, ["tools/other.py"]) == []
+
+
+def test_shared_fixtures_and_runner_select_all(tmp_path):
+    assert _sel(tmp_path, ["scripts/tests/conftest.py"]) == [m for m in MODS if m.startswith("scripts/tests/")]
+    assert _sel(tmp_path, ["conftest.py"]) == MODS
+    for runner in rtt.RUNNER_PATHS:
+        assert _sel(tmp_path, [runner]) == MODS
+
+
+def test_row_table_maps_a_stem_to_its_inputs(tmp_path):
+    decls = {"merge_gate": ["GameOS", "."]}
+    assert _sel(tmp_path, ["GameOS/gameos/vk_rt_scene.cpp"], decls) == ["scripts/tests/test_merge_gate.py"]
+
+
+def test_real_tree_dispatch_change_is_scoped():
+    """bfbae3cc6d (tools/ops/dispatch.py + two tests): the selection holds dispatch's importers, not all of scripts/tests."""
+    import run_scripts_tests as rst
+    paths = ["scripts/tests/test_dispatch.py", "scripts/tests/test_merge_lease.py", "tools/ops/dispatch.py"]
+    mods = rtt.discover("tools") + rst.discover()
+    selected = rtt.select_tests(mods, paths)[0]
+    assert {"scripts/tests/test_dispatch.py", "scripts/tests/test_merge_lease.py"} <= set(selected)
+    assert len(selected) < 40, selected

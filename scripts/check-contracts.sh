@@ -441,7 +441,17 @@ _path_selected() {
     [ "$NIGHTLY" -eq 1 ] || [ -n "$ROWS_RE" ] || [ "$SELFTEST_RENDER" -eq 1 ] ||
         printf '%s\n' "$_PATH_ROWS" | grep -Fxq "$1"
 }
-_ART_BASE="${MC2_GATE_BASE:-claude/nifty-mendeleev}"
+# The pytest rows (scripts_tests, tools_tests) pick modules by static dependency (run_tools_tests.select_tests), so they scope to
+# the commits under test even when the row table runs the whole board: MC2_GATE_BASE, else the merge-base with origin/main. The
+# parked claude/nifty-mendeleev (~2900 paths behind main: every module ran, 550-2066 s per row on 12-17) is only the fallback when
+# HEAD is origin/main itself (nothing of its own to scope) or origin/main is unknown. --nightly runs every module.
+_ART_BASE="${MC2_GATE_BASE:-}"
+if [ -z "$_ART_BASE" ]; then
+    _ART_BASE="$(git -C "$WORKTREE_ROOT" merge-base origin/main HEAD 2>/dev/null || true)"
+    if [ -z "$_ART_BASE" ] || [ "$_ART_BASE" = "$(git -C "$WORKTREE_ROOT" rev-parse HEAD 2>/dev/null)" ]; then
+        _ART_BASE="claude/nifty-mendeleev"
+    fi
+fi
 [ "$NIGHTLY" -eq 0 ] || _ART_BASE=""
 
 _PAR_DIR=""
