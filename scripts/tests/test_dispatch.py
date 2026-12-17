@@ -659,6 +659,10 @@ def test_merge_prompt_names_the_seed_volume_standing_install(tmp_path, monkeypat
 CLAIMED = "acquire: claude/mc1-port is checked out in F:/mc2-tmp/wt-pool-02, which another lane claims (`lane_slot.py status`)"
 
 
+def NO_GIT(wt, args, timeout=120):   # handoff_branch cannot list worktrees: the claimed branch is memoed as before
+    return 1, "no git in tests"
+
+
 def _done(ops, name):
     d = ops / "queue" / "done"
     d.mkdir(parents=True, exist_ok=True)
@@ -698,7 +702,7 @@ def test_branch_claimed_acquire_never_writes_refused_and_the_pass_launches_the_n
     started, released = [], []
     ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (True, str(tmp_path / "slot03")),
                       claim_pool=lambda b, n: (False, CLAIMED), start=lambda argv, cwd, log: started.append(cwd) or 99,
-                      release=lambda s: released.append(s) or (True, "ok"))
+                      release=lambda s: released.append(s) or (True, "ok"), git=NO_GIT)
     assert not (tmp_path / "state" / "DISPATCH-REFUSED").exists()
     assert ok and "170-pc" in txt and (tmp_path / "queue" / "running" / "170-pc.md").exists() and (tmp_path / "queue" / "ready" / "163-port.md").exists()
     log = (tmp_path / "W135-queue.txt").read_text(encoding="utf-8")
@@ -713,7 +717,7 @@ def test_branch_claimed_acquire_never_writes_refused_and_the_pass_launches_the_n
     # 12-17: this pass once ran the REAL release (slot03 x4) and launched a REAL lane from the reaped 170-pc: every hook is injected
     dp.step(tmp_path, "launch", NOW + dp.BRANCH_BUSY_S + 61, slots(), False, claim_pool=lambda b, n: seen.append(b) or (False, CLAIMED),
             claim=lambda b: (True, str(tmp_path / "slot04")), start=lambda argv, cwd, log: started.append(cwd) or 98,
-            release=lambda s: released.append(s) or (True, "ok"), alive=lambda pid: False)
+            release=lambda s: released.append(s) or (True, "ok"), alive=lambda pid: False, git=NO_GIT)
     assert seen == ["claude/mc1-port"] and not (tmp_path / "state" / "DISPATCH-REFUSED").exists()
 
 

@@ -25,6 +25,9 @@ W135 line `HH:MM DISPATCH ...`. A refused or failed launch writes state/DISPATCH
 Serial lanes on one branch (12-17, MC1 port 163-171 on claude/mc1-port): a brief whose branch a live running lane holds is skipped (the next
 brief launches), and so is a brief with `after: <NN or name>` (header or a body line) until that brief is in done/. An acquire that fails
 because another lane claims the branch is NOT a refusal: it logs `SKIPPED`, remembers the branch for BRANCH_BUSY_S and the pass moves on.
+Hand-off (12-17 incident: lane 163 stranded claude/mc1-port 40 min): on `finish`, and on a branch-claimed acquire, a branch a READY brief names
+and no running lane holds is pushed to origin if ahead (never force), the finished lane's tree is detached and the branch_busy memo dropped
+(W135 HANDOFF); a dirty tree or failed push raises alarm lane_branch_stranded and changes nothing (handoff_branch).
 """
 from __future__ import annotations
 
@@ -1148,6 +1151,94 @@ def busy_branches(q: Q, now: float) -> dict:
     return {k: v.get("by", "?") for k, v in load_meta(q).get("branch_busy", {}).items() if isinstance(v, dict) and v.get("until", 0) > now}
 
 
+# ------------------------------------------------------------------------------------------------------------- serial-branch hand-off
+STRANDED_ALARM = "lane_branch_stranded"
+
+
+def real_git(wt: str, args: list[str], timeout: int = 120) -> tuple[int | None, str]:
+    """`git -C wt args`. A test never reaches it (live_hook); a mutation of a live tree from a test is refused (slot_lock)."""
+    live_hook(f"git {' '.join(args[:2])}")
+    slot_lock.refuse_live_from_test(wt, args, "handoff")
+    return run(["git", "-C", wt, *args], timeout)
+
+
+def branch_holder(branch: str, git) -> tuple[str | None, str]:
+    """-> (worktree path that has `branch` checked out | None, error text)."""
+    rc, out = git(str(MAIN_ROOT), ["worktree", "list", "--porcelain"], 60)
+    if rc != 0:
+        return None, f"git worktree list failed: {(out or '').strip()[-120:]}"
+    path = None
+    for ln in (out or "").splitlines():
+        if ln.startswith("worktree "):
+            path = ln[9:].strip()
+        elif ln.strip() == f"branch refs/heads/{branch}" and path:
+            return path, ""
+    return None, ""
+
+
+def handoff_branch(q: Q, branch: str, now: float, git=None, why: str = "") -> tuple[bool | None, str]:
+    """12-17 12:52-13:31: MC1 lane 163 finished on the shared chain branch claude/mc1-port with 6 commits unpushed and the branch still checked
+    out in F:/mc2-tmp/wt-pool-01, so 164 (same branch, `after: 163`) was skipped 40 min as "branch claimed" while the branch_busy memo renewed.
+    When a READY brief names `branch` and no running lane does, the finished lane's tree that holds it (a pool root or mc2-slotNN) is handed
+    off: push the branch to origin if it is ahead (never force), detach the tree (clean trees only), drop the branch_busy memo, one W135 line.
+    A dirty tree or a failed push/detach raises alarm lane_branch_stranded naming the worktree and changes nothing.
+    -> (True, text) handed off / branch free, (False, text) stranded or not ours to touch, (None, text) nothing to do."""
+    git = git or real_git
+    if not any(b["header"].get("branch") == branch for b in read_queue(q, q.ready)):
+        return None, f"no READY brief names {branch}"
+    running = read_queue(q, q.running)
+    live = next((b["name"] for b in running if b["header"].get("branch") == branch), None)
+    if live:
+        return None, f"{branch} held by running lane {live}"
+    wt, err = branch_holder(branch, git)
+    if err:
+        return False, err
+    if wt and not (is_pool_root(wt) or slot_lock.slot_key(wt)):
+        return False, f"{branch} is checked out in {wt}, not a lane tree: left alone"
+    if wt and any(Path(wt).name == str(b["header"].get("slot") or "") for b in running):
+        return None, f"{wt} belongs to a running lane"
+
+    def stranded(what: str) -> tuple[bool, str]:
+        txt = f"{branch} stranded in {wt}: {what}; nothing changed ({why or 'hand-off'})"
+        slot_lock.alarm(STRANDED_ALARM, txt, ops=q.ops, now=now)
+        return False, txt
+
+    did = []
+    if wt:
+        rc, out = git(wt, ["status", "--porcelain", "--untracked-files=no"], 60)
+        if rc != 0:
+            return stranded(f"git status failed: {(out or '').strip()[-120:]}")
+        if (out or "").strip():
+            return stranded(f"dirty tree ({len(out.strip().splitlines())} tracked files modified)")
+        rc, head = git(wt, ["rev-parse", "HEAD"], 60)
+        head = (head or "").strip()
+        rc_o, old = git(wt, ["rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}"], 60)
+        old = (old or "").strip() if rc_o == 0 else ""
+        rc_n, n = git(wt, ["rev-list", "--count", f"{old}..HEAD"], 60) if old else (0, "?")
+        n = (n or "").strip()
+        if not old or rc_n != 0 or n != "0":
+            rc, out = git(wt, ["push", "origin", f"refs/heads/{branch}:refs/heads/{branch}"], 300)
+            if rc != 0:
+                return stranded(f"push failed: {(out or '').strip()[-160:]}")
+            did.append(f"pushed origin {branch} {old[:10] or '(new)'}..{head[:10]} ({n} commit(s))")
+        else:
+            did.append(f"origin {branch} already at {old[:10]}")
+        rc, out = git(wt, ["checkout", "--detach"], 120)
+        if rc != 0:
+            return stranded(f"detach failed: {(out or '').strip()[-160:]}")
+        did.append(f"{wt} detached at {head[:10]}")
+    memo = dict(load_meta(q).get("branch_busy") or {})
+    if memo.pop(branch, None) is not None:
+        save_meta(q, branch_busy=memo)
+        did.append("branch_busy memo dropped")
+    if not did:
+        return True, f"{branch} free"
+    nxt = ",".join(b["name"] for b in read_queue(q, q.ready) if b["header"].get("branch") == branch)
+    txt = f"HANDOFF {branch} ({why or 'finished lane'}): {'; '.join(did)}; next {nxt}"
+    w135(q, txt, now)
+    return True, txt
+
+
 DISK_FLOOR = "acquire: DISK-FLOOR"   # tools/lane_slot.py DISK_FLOOR_PREFIX: a drive under its acquire floor (wait for gc, never a refusal)
 DISK_FLOOR_S = 10 * 60
 DISK_FLOOR_SKIP = "disk floor"
@@ -1170,13 +1261,17 @@ def note_disk_floor(q: Q, name: str, why: str, now: float) -> tuple[None, str]:
     return None, f"{DISK_FLOOR_SKIP}: skipped {name} ({drive} under floor)"
 
 
-def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, claim_pool=real_claim_pool) -> tuple[bool, str]:
+def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, claim_pool=real_claim_pool, git=None) -> tuple[bool, str]:
     b = d["brief"]
     h = b["header"]
     q.state.mkdir(parents=True, exist_ok=True)
     if disk_floor_until(q, now) is not None:
         return None, f"{DISK_FLOOR_SKIP}: memo active, {b['name']} waits"
     ok, slot_path = (claim_pool(h["branch"], b["name"]) if farm_host(b) else claim(h["branch"]))
+    if not ok and BRANCH_CLAIMED.search(slot_path or ""):   # 12-17 incident: a FINISHED lane's tree kept the chain branch: hand it off, claim once more
+        hok, _ = handoff_branch(q, h["branch"], now, git, why=f"{b['name']} found it claimed")
+        if hok:
+            ok, slot_path = (claim_pool(h["branch"], b["name"]) if farm_host(b) else claim(h["branch"]))
     if not ok and DISK_FLOOR in (slot_path or ""):
         return note_disk_floor(q, b["name"], slot_path, now)
     if not ok and BRANCH_CLAIMED.search(slot_path or ""):   # another lane holds the branch: wait, never a refusal (it blocked ALL dispatch 12-17)
@@ -1251,7 +1346,7 @@ def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_i
     return None
 
 
-def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool, kill=real_kill, in_main=None, release_lane=None) -> tuple[bool | None, str]:
+def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool, kill=real_kill, in_main=None, release_lane=None, git=None) -> tuple[bool | None, str]:
     """One dispatcher pass. -> (None, '') when nothing worth reporting (idle, or the same wake already announced), else (ok, text)."""
     now = now or time.time()
     mode = (mode or os.environ.get("MC2_CW_DISPATCH") or "auto").lower()
@@ -1312,7 +1407,7 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
             for _ in range(8):   # a branch-claimed skip (ok None) moves on to the next brief in the same pass
                 if not b["path"].exists():   # another pass moved it between our read and the lock
                     return None, txt
-                ok, txt = do_launch(q, d, now, claim, start, claim_pool)
+                ok, txt = do_launch(q, d, now, claim, start, claim_pool, git)
                 if ok is not None or txt.startswith(DISK_FLOOR_SKIP):   # a disk floor stops the whole pass (every claim would hit it)
                     return ok, txt
                 d = decide_now()
@@ -1389,6 +1484,10 @@ def main(argv=None) -> int:
             return 1
         w135(q, f"FINISHED {src['name']}")
         print(f"FINISHED {src['name']}")
+        if src["header"].get("branch"):   # 12-17: a finished chain lane must not strand its branch (unpushed + checked out) for the next brief
+            hok, htxt = handoff_branch(q, src["header"]["branch"], time.time(), why=f"{src['name']} finished")
+            if hok is not None:
+                print(htxt)
     return 0
 
 
