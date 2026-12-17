@@ -255,6 +255,7 @@ class RunConfig:
     headless: bool = False              # --headless: no window/GPU/audio (stage 1 of docs/sim/headless-load.md)
     editor: bool = False                # run_smoke --editor: gate on [EDITOR_LOAD v1] ok=1
     ticks: int = 0                      # --ticks N: quit after N sim ticks (needs MC2_SMOKE_FIXED_TIMESTEP=1); duration stays the timeout
+    timing_intro_skipped: bool = False  # profile_4k only: intro skipped, intro-state gate rules not graded (gates.GateConfig)
 
 
 @dataclass
@@ -427,6 +428,7 @@ def run_one(cfg: RunConfig) -> RunResult:
         presentation_disabled=env.get("MC2_PRESENTATION_DISABLED", "").lower() in ("1", "true", "yes", "on"),
         content_error_budget=cfg.content_error_budget,
         editor=cfg.editor,
+        timing_intro_skipped=cfg.timing_intro_skipped,
     )
     verdict = evaluate(summary, gcfg, exit_code=proc.returncode,
                        walltime_s=walltime, killed_by_timeout=killed)

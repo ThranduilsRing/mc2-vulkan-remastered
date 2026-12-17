@@ -76,6 +76,35 @@ def camera_poses(mission):
 
 
 SWEEP_LEAD_FRAMES = 600
+# PERF-54 (plans/PERF-54-first-pose-intro-camera-fix-1217.md): stock missions open in a scripted intro whose camera overrides bench_view.
+# skip_intro at +30 (after the script's setMovieMode, which clears a same-frame skip), first pose after the skip's own camera move settles.
+INTRO_SKIP_AT = 30
+FIRST_POSE_AT = 300
+POSE_SETTLE_FRAMES = 30          # frames after a pose command before its drawn camera must match
+CAMERA_TOL = {"pos": 2.0, "pitch": 0.5, "yaw": 0.5, "alt": 1.0}
+
+
+def camera_problems(rows):
+    """Drawn camera rows vs the commanded view rows: [] when every pose drew its commanded camera from POSE_SETTLE_FRAMES on until the next
+    pose; else one line per pose naming the first mismatch. No camera rows at all is itself a problem (an exe without the row)."""
+    views = sorted((r for r in rows if r["type"] == "view"), key=lambda r: r["frame"])
+    cams = [r for r in rows if r["type"] == "camera"]
+    if views and not cams:
+        return ["no camera rows: the exe does not record the drawn camera (build at or after the PERF-54 camera row)"]
+    out = []
+    for i, v in enumerate(views):
+        lo = v["frame"] + POSE_SETTLE_FRAMES
+        hi = views[i + 1]["frame"] if i + 1 < len(views) else float("inf")
+        for c in (c for c in cams if lo <= c["frame"] < hi):
+            diff = {"pos": max(abs(c["pos"][0] - v["pos"][0]), abs(c["pos"][1] - v["pos"][1])),
+                    "pitch": abs(c["pitch"] - v["pitch"]), "yaw": abs((c["yaw"] - v["yaw"] + 180.0) % 360.0 - 180.0),
+                    "alt": abs(c["alt"] - v["alt"])}
+            bad = {k: round(d, 3) for k, d in diff.items() if d > CAMERA_TOL[k]}
+            if bad or c.get("movie"):
+                out.append(f"pose {i} (view frame {v['frame']}): drawn camera off the commanded one at frame {c['frame']}: "
+                           f"{bad or ''}{' movie=1' if c.get('movie') else ''}")
+                break
+    return out
 SWEEP_FRAMES = 400
 
 
@@ -93,7 +122,9 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, g
         poses = [sweep_pose(base, i / SWEEP_FRAMES) for i in range(SWEEP_FRAMES)]
     directory.mkdir(parents=True, exist_ok=True)
     channel = directory / "commands.txt"
-    commands = [f"bench_output {directory / 'frames.jsonl'}"] + (["set_light night"] if night else []) + [rbb.view_command(poses[0])]
+    intro_skip = not sweep   # PERF-54: a timed pose must be the commanded pose, not the mission intro's scripted camera
+    first = [f"at +{INTRO_SKIP_AT} skip_intro", f"at +{FIRST_POSE_AT} {rbb.view_command(poses[0])}"] if intro_skip else [rbb.view_command(poses[0])]
+    commands = [f"bench_output {directory / 'frames.jsonl'}"] + (["set_light night"] if night else []) + first
     if sweep:
         commands.extend(f"at +{i} {rbb.view_command(pose)}"
                         for i, pose in enumerate(poses, SWEEP_LEAD_FRAMES))
@@ -129,7 +160,8 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, g
         thread.start()
     try:
         result = rbb.runner.run_one(rbb.runner.RunConfig(exe=[str(exe)], profile="stock", stem=mission, duration=duration,
-            heartbeat_timeout_load_s=180, heartbeat_timeout_play_s=15, grace_s=240, env_extra=env, show_window=True))
+            heartbeat_timeout_load_s=180, heartbeat_timeout_play_s=15, grace_s=240, env_extra=env, show_window=True,
+            timing_intro_skipped=intro_skip))
     finally:
         done.set()
         if not sweep:
@@ -147,7 +179,7 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, g
                for line in result.stdout_text.splitlines()):
         raise RuntimeError(f"{mission}: {extent} render target not confirmed")
     replies = ack.read_text(encoding="utf-8")
-    if "-> blocked" in replies or replies.count(" -> ok") < len(poses) + 1 + int(sweep):
+    if "-> blocked" in replies or replies.count(" -> ok") < len(poses) + 1 + int(sweep) + int(intro_skip):
         raise RuntimeError(f"{ack}: blocked or missing acknowledgements")
     return scenario
 
@@ -202,6 +234,9 @@ def load_scene_full(directory, sweep=False):
         if coverage < 0.90:
             raise ValueError(f"{directory}: {moving}/{hi - lo + 1} moving frames, need 90%")
         return cpu, gpu, views, reject_counts(cpu, [r for r in rows if r["type"] == "gpu"], gpu)
+    problems = camera_problems(rows)
+    if problems:   # PERF-54: an overridden or drifting pose is an invalid capture, never a slow state
+        raise ValueError(f"{directory}: " + "; ".join(problems))
     clock = next((r["frame"] for r in rows if r["type"] == "clock"), None)
     first = clock if clock is not None else rows[0].get("frame", 0)
     cpu, elapsed = {}, 0.0
@@ -210,6 +245,9 @@ def load_scene_full(directory, sweep=False):
             elapsed += r["ms"]
             if elapsed >= SKIP_S * 1000:
                 cpu[r["frame"]] = r
+    if views:   # PERF-54: nothing before the first commanded pose has settled (the intro camera and the skip's own move) is timed
+        settled = min(v["frame"] for v in views) + POSE_SETTLE_FRAMES
+        cpu = {f: r for f, r in cpu.items() if f >= settled}
     start = min(cpu) if cpu else 0
     gpu = {r["frame"]: r for r in rows if r["type"] == "gpu" and r["frame"] >= start and r.get("recorded") == r.get("valid")}
     return cpu, gpu, views, reject_counts(cpu, [r for r in rows if r["type"] == "gpu" and r["frame"] >= start], gpu)
