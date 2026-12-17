@@ -95,6 +95,7 @@ add_executable(mc2_tests
     test_contact_pick.cpp
     test_contact_transitions.cpp
     test_radar_filter.cpp
+    test_iff_palette.cpp  # ACCESS-14: Default IFF palette equals the stock tactical-map colours (offline, header-only code/iff_palette.h)
     test_building_static_eligibility.cpp
     test_terrain_dirty_queue.cpp
     test_sim_tick_cut.cpp  # SIM-TICK-CUT: terrain tick list + occupied-cell collision walk match the legacy scans
