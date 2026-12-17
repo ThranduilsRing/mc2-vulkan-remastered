@@ -24,13 +24,16 @@ The dispatcher starts this in place of the mc2-merge agent (dispatch.do_merge_la
   -> one W135 `MERGE_RUN <window> PUSHED` line with per-step minutes.
 A tooling/docs-only stack skips build and game rows: lint + scoped contracts + the changed pytest files, then `push --tooling-only`.
 
-Anything the script cannot decide (ambiguous red, a second red, origin/main moved, an infra error, a crash) puts its claimed tips back to READY and
-writes state/merge-use-agent.json: the dispatcher's next window is the LLM mc2-merge agent with that reason. The script resolves no judgment call.
+Anything the script cannot decide (ambiguous red, a second red, origin/main moved) puts its claimed tips back to READY and writes
+state/merge-shrink.json (brief 191; it never starts the LLM merge): the next merge_run window claims only the oldest ceil(n/2) runtime tips of this
+stack, so repeated reds bisect down to ONE runtime tip, which is handed back on a red that survives a same-tree rerun. A budget-only red (nothing
+judged) resumes the same frozen stack once (passing rows reuse their receipts), then halves. An environment failure or a crash (rc 13) logs
+`MERGE_RUN <window> ENV|CRASH` and shrinks nothing. The LLM merge agent runs only when MC2_MERGE_MODE=agent.
 
   py -3 tools/ops/merge_run.py --window merge-1216-153000 --repo A:/Games/mc2-slot02          # what the dispatcher runs (cwd = the slot)
   py -3 tools/ops/merge_run.py --window merge-dry-1 --repo <slot> --no-push --install F:/mc2-installs/<other>   # measure: no queue change, no push
 
-Exit: 0 pushed / nothing to do / --no-push green, 10 every tip handed back, 11 fell back to the agent, 12 BLOCKED on main red (a failing
+Exit: 0 pushed / nothing to do / --no-push green, 10 tip(s) handed back and the rest READY, 11 shrank (next window = merge_run on fewer tips), 12 BLOCKED on main red (a failing
 pytest id is red on origin/main too: no tip handed back, all READY; state/merge-blocked-main-red.json holds later windows until main moves or a new
 tip is READY), 13 environment (dirty slot, lease, crash).
 """
@@ -81,7 +84,7 @@ ROW_TIMEOUT = {"build": 25 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest":
 # repeated tier1 and held the lease 120 s in front of them (merge-1217-001055). The review's S4a: "drop smoke-lite from the merge set".
 SIM_CHAIN = ("determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")
 RUNTIME_ONLY = ("build", "unit", *SIM_CHAIN)   # rows a tooling-only tip cannot break
-FALLBACK_FILE = "merge-use-agent.json"
+FALLBACK_FILE = "merge-use-agent.json"   # retired (brief 191): merge_run never writes it; dispatch moves a leftover aside and ignores it
 # A failing pytest node id that is red on origin/main too is no tip's fault (merge-1217-011201/-025038/-035903: main reds in test_merge_speedups,
 # test_box_run_robust, test_laptop_host_env each handed back slang-s5 and cost a window). The ids run alone on a standing origin/main worktree (cached
 # per main sha in state/main-red/<sha>.json); a red one BLOCKS the window: every tip READY, state/BLOCKED_FILE holds the next windows until main moves.
@@ -183,11 +186,12 @@ class Cfg:
 
 
 class Fallback(Exception):
-    """The script cannot decide: claimed tips back to READY, and the next window is the LLM merge agent."""
+    """The script cannot decide: claimed tips back to READY and (rc 11) a shrink record for the next merge_run window; rc 13 = the environment
+    (logged, nothing shrunk). `resume`: nothing was judged (budget-only), so the next window may resume this exact stack once."""
 
-    def __init__(self, reason: str, rc: int = 11):
+    def __init__(self, reason: str, rc: int = 11, resume: bool = False):
         super().__init__(reason)
-        self.reason, self.rc = reason, rc
+        self.reason, self.rc, self.resume = reason, rc, resume
 
 
 # ---------------------------------------------------------------------------------------------------------------------- pure helpers
@@ -246,10 +250,10 @@ def look_flag(brief: str) -> str:
     return ""
 
 
-def attribute(row: str, log: str, tips: list[Tip]) -> list[Tip]:
+def attribute(row: str, log: str, tips: list[Tip], files_only: bool = False) -> list[Tip]:
     """Tips a failing row's log names. Score = touched files whose path (or basename of 6+ chars) the log contains. A unique top score names one tip,
     a tie the tied tips; no hit: the only runtime tip for a runtime-only row; else [] (ambiguous)."""
-    if len(tips) == 1:
+    if len(tips) == 1 and not files_only:
         return list(tips)
     # check-contracts' `ROW INPUTS (...)` line lists the touched files that SELECTED a row: the stack's own files by construction, never a cause
     # (merge-1217-011201: a board-load flake in scripts_tests pinned two innocent tips through it).
@@ -266,7 +270,7 @@ def attribute(row: str, log: str, tips: list[Tip]) -> list[Tip]:
     top = max(scores, default=0)
     if top > 0:
         return [t for t, s in zip(tips, scores) if s == top]
-    if row in RUNTIME_ONLY or row == "gate":
+    if not files_only and (row in RUNTIME_ONLY or row == "gate"):
         rt = [t for t in tips if t.runtime]
         if len(rt) == 1:
             return rt
@@ -376,6 +380,10 @@ class Merge:
         self.frozen_specs: list = []
         self.pdir = Path(cfg.proofs) / cfg.window
         self.gate_n = 0
+        self.resumes = 0          # how many budget-only resumes of this same stack preceded this window (shrink record)
+        self.shrunk_from = None
+        self.frozen_here = False  # this window froze its stack (a resume can reuse that sha)
+        self.reran: set = set()   # rows already rerun on the same tree this attempt
         self.note = "starting"
         self._stop = threading.Event()
 
@@ -425,10 +433,32 @@ class Merge:
         return [PY, str(Path(self.c.maintools) / a[0]), *a[1:]]
 
     # -- queue ---------------------------------------------------------------------------------------------------------------------------------------
+    def shrink_specs(self, rec: dict) -> list[str]:
+        """The specs a shrink record lets this window claim: its oldest next_n runtime specs (record order = READY order) plus every READY
+        tooling-only tip (they ride along); a record of tooling-only specs: its first next_n."""
+        rt = lambda s: merge_queue.tip_is_runtime(s.split(":", 1)[1], self.c.repo)   # noqa: E731
+        runtime = [s for s in rec["specs"] if rt(s)]
+        if not runtime:
+            return list(rec["specs"][:max(1, int(rec.get("next_n") or 1))])
+        keep = runtime[:max(1, int(rec.get("next_n") or 1))]
+        tooling = [f"{e.item}:{e.sha}" for e in merge_queue.open_ready(self.c.ops) if not merge_queue.tip_is_runtime(e.sha, self.c.repo)]
+        return [s for s in rec["specs"] if s in keep] + [s for s in tooling if s not in keep]
+
     def claim(self) -> list[Tip]:
         ops, w = self.c.ops, self.c.window
         frozen = merge_queue.resumable_frozen(ops)
         specs = frozen["specs"] if frozen else None
+        rec = merge_queue.load_shrink(ops, drop=not self.c.no_push)
+        if rec:   # the last window shrank (or resumes) its stack: claim exactly what it says, before any frozen/oldest-N choice
+            if not rec.get("resume"):
+                frozen = None   # a shrunk stack is a different tree: never the old frozen sha
+            specs = self.shrink_specs(rec)
+            self.resumes = int(rec.get("resumes") or 0) + (1 if rec.get("resume") else 0)
+            self.shrunk_from = rec
+            if not self.c.no_push:
+                merge_queue.drop_shrink(ops)
+            self.w135(f"MERGE_RUN {w} SHRUNK claiming {len(specs)} of {len(rec['specs'])} from {rec.get('window')} "
+                      f"({'resume same stack' if rec.get('resume') else 'next_n=' + str(rec.get('next_n'))}: {str(rec.get('reason'))[:80]})")
         if self.c.no_push:   # measuring: read the queue, change nothing
             ready = merge_queue.open_ready(ops)
             if specs:
@@ -539,13 +569,22 @@ class Merge:
             return
         merge_queue.transition(self.c.ops, ("CLAIMED",), "READY", [t.spec for t in self.tips], suffix=f"(merge_run: {note[:80]})")
 
-    def flag_agent(self, reason: str) -> None:
-        if self.c.no_push:
-            return
-        p = Path(self.c.ops) / "state" / FALLBACK_FILE
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"window": self.c.window, "reason": reason[:400], "at": time.time(), "stack_head": self.head,
-                                 "proofs": str(self.pdir)}), encoding="utf-8")
+    def shrink(self, fb: Fallback) -> None:
+        """brief 191: never the LLM merge. The next merge_run window takes the oldest ceil(n/2) runtime tips of this stack (a bisect that ends at
+        one tip, which is handed back on its own red); a budget-only fallback resumes this exact frozen stack ONCE (same size; its passing rows
+        reuse their receipts), a second one halves. One W135 `SHRINK <n> -> <next_n>` line."""
+        rt = [t for t in self.tips if t.runtime]
+        n = len(rt) or len(self.tips)
+        resume = fb.resume and self.resumes == 0 and self.frozen_here
+        next_n = n if resume else max(1, -(-n // 2))
+        if n and not self.c.no_push:
+            merge_queue.write_shrink(self.c.ops, self.c.window, fb.reason, [t.spec for t in self.tips], next_n, self.head, str(self.pdir), resume,
+                                     self.resumes if resume else 0)
+            if resume:
+                merge_queue.orphan_frozen(self.c.ops, self.c.window, None, len(self.tips))   # resumable_frozen offers it to the next window
+        self.w135(self.summary(f"SHRINK {n} -> {next_n} ({fb.reason[:160]})")
+                  + ("; next window = merge_run on the same frozen stack" if resume else f"; next window = merge_run on the oldest {next_n}")
+                  + (" (dry run: nothing changed)" if self.c.no_push else ""))
 
     # -- stack ---------------------------------------------------------------------------------------------------------------------------------------
     def fetch_main(self) -> str:
@@ -695,27 +734,64 @@ class Merge:
         return {n: r for n, r in res.items() if not r.ok}
 
     def named(self, n: str, r: Row) -> list[Tip]:
-        """Tips the failing row's log pins (a strict subset of the stack, or the only tip); [] = not attributable."""
-        who = attribute(n, row_text(r.log), self.tips)
+        """Tips the failing row's log pins BY FILE (a strict subset of the stack, or the only tip whose files it names); [] = not attributable.
+        The only tip / only runtime tip is not "named" here: its red is rerun once before it is handed back (brief 191 item 3)."""
+        who = attribute(n, row_text(r.log), self.tips, files_only=True)
         return who if who and (len(who) < len(self.tips) or len(who) == 1) else []
 
-    def rerun_unnamed(self, bad: dict, verdict: str, attempt: int) -> tuple[dict, str]:
+    def rerun_unnamed(self, bad: dict, verdict: str, attempt: int, ran: set | None = None) -> tuple[dict, str]:
         """A red row no tip's files explain is run ONCE more on the same stack before anything is dropped (merge-dry-1216a: the only unit reds
         were test_net_session loopback connects, red under the parallel gate's load, green alone). Green on the rerun = FLAKE (logged, stack
-        kept); still red = a real failure for attribution/probes. A compile failure is never rerun."""
+        kept); still red = a real failure for attribution/probes. A compile failure is never rerun.
+        A red contracts row skips the full gate (`ran` lacks "gate"): the rerun runs that gate too once contracts heals, else the window has no
+        gate-verdict.json to push with (merge-1217-091606: contracts FLAKE, then "merge_gate passed its rows but left no gate-verdict.json")."""
         amb = [n for n, r in bad.items() if n != "build" and not self.named(n, r)]
         if not amb or self.left() < 8 * 60:
             return bad, verdict
+        rerun = set(amb)
+        skipped_gate = "contracts" in rerun and ran is not None and "gate" not in ran and any(t.runtime for t in self.tips)
+        if skipped_gate:
+            rerun.add("gate")
+        self.reran |= set(amb)
         with self.step(f"rerun{attempt}"):
-            rres, rverdict = self.gate_stack(set(amb))
+            rres, rverdict = self.gate_stack(rerun)
         healed = [n for n in amb if n in rres and rres[n].ok]
         if healed:
             self.w135(f"MERGE_RUN {self.c.window} FLAKE rows red then green on a rerun of the same tree {self.head[:12]}: "
                       + ", ".join(f"{n} ({bad[n].log} -> {rres[n].log})" for n in healed))
         bad = {n: r for n, r in bad.items() if n not in healed}
-        if "gate" in healed:
+        if "gate" in healed or (skipped_gate and "gate" in rres and rres["gate"].ok):
             verdict = rverdict
+        elif skipped_gate and "gate" in rres:   # the gate it had skipped ran now and is red: a red row like any other (no second rerun)
+            bad["gate"] = rres["gate"]
+            self.reran.add("gate")
         return bad, verdict
+
+    def sole_suspect(self, bad: dict) -> Tip | None:
+        """The one tip a red can only be: the only tip, or the only runtime tip when every red row is one a tooling tip cannot break."""
+        if len(self.tips) == 1:
+            return self.tips[0]
+        rt = [t for t in self.tips if t.runtime]
+        return rt[0] if len(rt) == 1 and all(n in RUNTIME_ONLY or n == "gate" for n in bad) else None
+
+    def file_culprits(self, bad: dict) -> list[Tip]:
+        """Tips named BY FILE for every red row (no probes, no budget needed); [] when any red row names nobody."""
+        found: list[Tip] = []
+        for n, r in bad.items():
+            who = self.named(n, r)
+            if not who:
+                return []
+            found += [t for t in who if t not in found]
+        return found if len(found) < len(self.tips) else []
+
+    def handback_only(self, note: str) -> int:
+        """Culprits are handed back but this window will not re-gate the rest: survivors back to READY (the next window takes them), exit 10."""
+        if not self.tips:
+            self.w135(self.summary("EMPTY-STACK after culprits"))
+            return 10
+        self.requeue_all(note)
+        self.w135(self.summary(f"HANDBACK-ONLY ({note[:120]}); survivors READY for the next window"))
+        return 10
 
     def culprits(self, bad: dict) -> list[Tip]:
         """Pin every failing row on tip(s); ambiguous rows are probed by dropping one tip at a time (only those rows rerun) while the budget lasts."""
@@ -884,12 +960,13 @@ class Merge:
             return self._run()
         except Fallback as fb:
             self.requeue_all(fb.reason)
-            self.flag_agent(fb.reason)
-            self.w135(self.summary(f"FALLBACK({fb.reason[:160]})") + ("; next window = LLM merge agent" if not self.c.no_push else " (dry run: nothing changed)"))
+            if fb.rc == 13:   # the environment: nothing to shrink; the next window is merge_run again (never the LLM merge)
+                self.w135(self.summary(f"ENV {fb.reason[:200]}") + ("" if not self.c.no_push else " (dry run: nothing changed)"))
+            else:
+                self.shrink(fb)
             return fb.rc
-        except Exception as ex:   # noqa: BLE001  a crash is a fallback, never a silent half-merge
+        except Exception as ex:   # noqa: BLE001  a crash requeues everything, never a silent half-merge; the next window is merge_run
             self.requeue_all(f"crashed {type(ex).__name__}")
-            self.flag_agent(f"merge_run crashed: {ex!r}")
             self.w135(self.summary(f"CRASH({type(ex).__name__}: {str(ex)[:120]})"))
             return 13
         finally:
@@ -949,6 +1026,7 @@ class Merge:
                     return 10
                 if not c.no_push:
                     merge_queue.freeze(c.ops, c.window, f"claude/{c.window}", self.head, str(self.pdir), [t.spec for t in self.tips])
+                    self.frozen_here = True
             tooling_only = not any(t.runtime for t in self.tips)
             with self.step(f"gate{attempt}"):
                 res, verdict = self.gate_stack()
@@ -961,17 +1039,34 @@ class Merge:
             reds = self.base_reds(bad) if bad else []
             if reds:   # before any rerun, probe or handback: a red that main shares is not the stack's
                 return self.blocked(reds, bad)
+            self.reran = set()
             if bad:
-                bad, verdict = self.rerun_unnamed(bad, verdict, attempt)
+                bad, verdict = self.rerun_unnamed(bad, verdict, attempt, set(res))
             if not bad and (tooling_only or verdict):
                 break
-            if not bad:
-                raise Fallback("merge_gate passed its rows but left no gate-verdict.json", 11)
+            if not bad:   # every row green but the full gate never ran (a red contracts skipped it, no budget to rerun it): same stack again
+                raise Fallback("merge_gate passed its rows but left no gate-verdict.json (the full gate did not run)", 11, resume=True)
             self.w135(f"MERGE_RUN {c.window} gate{attempt} FAILED rows: " + ", ".join(f"{n}(rc={r.rc}{' TIMEOUT' if r.timed_out else ''}, {r.log})" for n, r in bad.items()))
-            if attempt == 2:
-                raise Fallback("the re-gated stack failed again: " + ",".join(bad), 11)
-            if self.left() < 6 * 60:
-                raise Fallback(f"gate failed ({','.join(bad)}) with {minutes(self.left())} min of budget left", 11)
+            why = "gate FAIL " + ",".join(bad) + " " + (next(iter(bad.values())).log or "")
+            sole = self.sole_suspect(bad)
+            if sole is not None and all(n == "build" or n in self.reran or self.named(n, r) for n, r in bad.items()):
+                # one runtime tip, red after the same-tree rerun (or a compile/file-named red): attribution is unique (brief 191 item 3)
+                self.handback(sole, why)
+                if not self.tips:
+                    self.w135(self.summary("EMPTY-STACK (the only runtime tip handed back)"))
+                    return 10
+                if attempt == 2 or self.left() < 6 * 60:
+                    return self.handback_only("the only runtime tip was handed back; no re-gate in this window")
+                continue
+            if attempt == 2 or self.left() < 6 * 60:
+                named = self.file_culprits(bad)
+                if named:   # every red row names its tip(s) by file: hand those back, the rest go READY for the next window (no probe needed)
+                    for t in named:
+                        self.handback(t, why)
+                    return self.handback_only("named by file; " + ("second red" if attempt == 2 else f"{minutes(self.left())} min of budget left"))
+                if attempt == 2:
+                    raise Fallback("the re-gated stack failed again: " + ",".join(bad), 11)
+                raise Fallback(f"gate failed ({','.join(bad)}) with {minutes(self.left())} min of budget left", 11, resume=not self.reran)
             with self.step("attribute"):
                 cul = self.culprits(bad)
             if not cul:

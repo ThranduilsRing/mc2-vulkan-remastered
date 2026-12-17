@@ -273,16 +273,107 @@ def test_unattributable_red_is_bisected_by_drop_one_probes(world):
     assert len(probes) == 5   # gate1, flake rerun (still red), probe without 03-c (still red), probe without 02-b (green), re-gate
 
 
-def test_red_again_after_the_regate_falls_back_to_the_agent_with_every_line_ready(world):
+def test_red_again_after_the_regate_hands_back_the_single_survivor_after_a_rerun_never_the_agent(world):
+    """brief 191 item 3: ONE runtime tip red after the same-tree rerun is handed back (attribution is unique), exit 10, no fallback."""
     world["tip"]("01-a", {"code/a.cpp": "a2\n"})
     world["tip"]("02-b", {"code/broken_b.cpp": "b\n"})
-    fail = lambda n, slot: (1, "code/broken_b.cpp: error") if n == "unit" and (slot / "code/broken_b.cpp").exists() else (1, "flaky") if n == "gate" and m.gate_n == 2 else (0, "ok")
-    m, tools, pushed, _ = make(world, Rows(lambda n, s: fail(n, s)))
-    assert m.run() == 11 and pushed == []
+    fail = lambda n, slot: (1, "code/broken_b.cpp: error") if n == "unit" and (slot / "code/broken_b.cpp").exists() else (1, "flaky") if n == "gate" and m.gate_n >= 2 else (0, "ok")
+    rows = Rows(lambda n, s: fail(n, s))
+    m, tools, pushed, _ = make(world, rows)
+    assert m.run() == 10 and pushed == []
     st = queue(world)
-    assert st["01-a"][0] == "READY" and st["02-b"][0] == "HANDBACK"
-    assert "re-gated stack failed again" in json.loads((world["ops"] / "state" / mr.FALLBACK_FILE).read_text())["reason"]
-    assert "FALLBACK(" in w135(world)
+    assert st["01-a"][0] == "HANDBACK" and st["02-b"][0] == "HANDBACK"
+    assert [c[0] for c in rows.calls].count("gate") == 3   # gate1, the survivor's re-gate (red), its same-tree rerun (red)
+    _no_agent(world)
+    assert not (world["ops"] / "state" / merge_queue.SHRINK_FILE).exists()
+    assert "FALLBACK(" not in w135(world) and "HANDBACK 01-a" in w135(world)
+
+
+def _no_agent(world):
+    assert not (world["ops"] / "state" / mr.FALLBACK_FILE).exists()
+
+
+def _shrink(world):
+    return json.loads((world["ops"] / "state" / merge_queue.SHRINK_FILE).read_text())
+
+
+def test_ambiguous_red_on_four_tips_shrinks_to_two_and_three_windows_end_pushed(world):
+    """brief 191: an unattributable red the drop-one probes cannot pin shrinks the stack (ceil(4/2)=2); the next window claims exactly the
+    oldest two, never the LLM merge. Three consecutive windows on a 4-tip stack end PUSHED."""
+    for i, n in enumerate(("01-a", "02-b", "03-c", "04-d")):
+        world["tip"](n, {f"code/{n}.cpp": f"{i}\n"})
+    # red whenever 3+ of them are stacked (no file named: an interaction nobody can pin)
+    fail = lambda n, s: (1, "FATAL ERROR: timeout") if n == "unit" and len(git(s, "diff", "--name-only", "origin/main", "HEAD").split()) >= 3 else (0, "ok")
+    m, _, pushed, _ = make(world, Rows(fail), window="merge-w1")
+    assert m.run() == 11 and pushed == []
+    _no_agent(world)
+    rec = _shrink(world)
+    assert rec["next_n"] == 2 and [s.split(":")[0] for s in rec["specs"]] == ["01-a", "02-b", "03-c", "04-d"] and rec["resume"] is False
+    assert "MERGE_RUN merge-w1 SHRINK 4 -> 2 (" in w135(world) and "LLM merge" not in w135(world)
+    assert {v[0] for v in queue(world).values()} == {"READY"}
+    m2, _, pushed2, _ = make(world, Rows(fail), window="merge-w2")
+    assert m2.run() == 0 and len(pushed2) == 1
+    st = queue(world)
+    assert st["01-a"] == st["02-b"] == ("CLAIMED", "merge-w2") and st["03-c"][0] == st["04-d"][0] == "READY"   # exactly the oldest 2
+    assert not (world["ops"] / "state" / merge_queue.SHRINK_FILE).exists()   # consumed at claim
+    merge_queue.done(world["ops"], pushed2[0], ["01-a", "02-b"])
+    m3, _, pushed3, _ = make(world, Rows(fail), window="merge-w3")
+    assert m3.run() == 0 and len(pushed3) == 1 and git(world["origin"], "show", "main:code/04-d.cpp") == "3"
+    _no_agent(world)
+
+
+def test_budget_only_fallback_resumes_the_frozen_stack_same_size_once_then_halves(world):
+    """Red rows with no budget left to rerun or probe: the next window resumes the SAME frozen sha (passing rows reuse receipts), never an
+    agent merge; a second budget-only fallback on that resumed stack halves it (bounded)."""
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    red = {"on": True}
+    fail = lambda n, s: (1, "tier1 FAIL (no file)") if n == "gate" and red["on"] else (0, "ok")
+    m, _, pushed, _ = make(world, Rows(fail), window="merge-b1", budget_s=0)
+    assert m.run() == 11 and pushed == []
+    _no_agent(world)
+    rec = _shrink(world)
+    frozen = m.head
+    assert rec["next_n"] == 2 and rec["resume"] is True and rec["stack_head"] == frozen and "SHRINK 2 -> 2" in w135(world)
+    rows2 = Rows(fail)
+    m2, _, pushed2, _ = make(world, rows2, window="merge-b2", budget_s=0)
+    assert m2.run() == 11 and m2.head == frozen and rows2.calls and all(c[1] == frozen for c in rows2.calls)   # the frozen sha, not a rebuild
+    rec2 = _shrink(world)
+    assert rec2["next_n"] == 1 and rec2["resume"] is False
+    red["on"] = False
+    m3, _, pushed3, _ = make(world, Rows(fail), window="merge-b3")
+    assert m3.run() == 0 and len(pushed3) == 1 and queue(world)["01-a"] == ("CLAIMED", "merge-b3") and queue(world)["02-b"][0] == "READY"
+
+
+def test_a_shrink_record_naming_a_tip_no_longer_ready_is_ignored_and_removed(world):
+    a = world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    merge_queue.write_shrink(world["ops"], "merge-old", "x", [f"01-a:{a}", "02-gone:deadbeef"], 1)
+    m, _, pushed, _ = make(world, Rows(), window="merge-s1")
+    assert m.run() == 0 and queue(world)["02-b"] == ("CLAIMED", "merge-s1")   # the full stack
+    assert not (world["ops"] / "state" / merge_queue.SHRINK_FILE).exists()
+
+
+def test_contracts_red_then_green_on_the_rerun_runs_the_full_gate_it_skipped(world):
+    """merge-1217-091606: contracts red (no tip named) skipped the full gate; the rerun healed contracts but never ran the gate, so no
+    gate-verdict.json existed and the window fell back to the agent. The rerun runs the gate it skipped."""
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    seen = []
+
+    def fail(n, s):
+        if n == "contracts":
+            seen.append(n)
+            if len(seen) == 1:
+                return 1, "FAIL vfx_indexed.vert.slang"
+        return 0, "ok"
+    rows = Rows(fail)
+    m, _, pushed, _ = make(world, rows)
+    assert m.run() == 0 and len(pushed) == 1
+    names = [c[0] for c in rows.calls]
+    assert names.count("contracts") == 2 and names.count("gate") == 1 and names.index("gate") > len(names) - 1 - names[::-1].index("contracts")
+    assert "FLAKE" in w135(world) and "no gate-verdict" not in w135(world)
+    _no_agent(world)
 
 
 def test_look_pending_tip_is_handed_back_unmerged(world):
@@ -420,7 +511,9 @@ def test_build_infra_rc3_falls_back_without_blaming_a_tip(world):
     world["tip"]("01-a", {"code/a.cpp": "a2\n"})
     m, _, pushed, _ = make(world, Rows(lambda n, s: (3, "pack_assets: Python 3.14 or newer is required") if n == "build" else (0, "ok")))
     assert m.run() == 13 and pushed == [] and queue(world)["01-a"][0] == "READY"
-    assert "infra failure rc=3" in w135(world)
+    assert "infra failure rc=3" in w135(world) and "MERGE_RUN merge-1216-160000 ENV " in w135(world)
+    _no_agent(world)
+    assert not (world["ops"] / "state" / merge_queue.SHRINK_FILE).exists()   # the environment, not the stack: no shrink
 
 
 def test_rows_get_git_coreutils_on_path(tmp_path):

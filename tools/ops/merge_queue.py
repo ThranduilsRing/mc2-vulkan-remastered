@@ -25,6 +25,7 @@ inventory, dispatch and latency all read lines through `parse_line` / `open_read
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import subprocess
@@ -237,6 +238,51 @@ def resumable_frozen(ops, landed=None) -> dict | None:
     ready = open_ready(ops)
     live = [sp for sp in rec["specs"] if any(e.item == sp.split(":", 1)[0] and (":" not in sp or sha_match(e.sha, sp.split(":", 1)[1])) for e in ready)]
     return dict(rec, specs=live) if live else None
+
+
+SHRINK_FILE = "merge-shrink.json"   # brief 191: a merge_run that cannot decide shrinks the next window's stack; it never starts the LLM merge
+SHRINK_MAX_AGE_S = 2 * 3600
+
+
+def write_shrink(ops, window: str, reason: str, specs: list[str], next_n: int, stack_head: str = "", proofs: str = "", resume: bool = False,
+                 resumes: int = 0) -> dict:
+    """state/merge-shrink.json: the next merge_run window claims only the oldest `next_n` runtime specs of `specs` (READY order; tooling tips ride
+    along). `resume` = same stack again (the frozen sha is reused, passing rows reuse their receipts); `resumes` counts those in a row."""
+    import json  # noqa: PLC0415
+    import time  # noqa: PLC0415
+    rec = {"window": window, "reason": reason[:400], "specs": list(specs), "next_n": int(next_n), "stack_head": stack_head, "proofs": proofs,
+           "resume": bool(resume), "resumes": int(resumes), "at": time.time()}
+    p = Path(ops) / "state" / SHRINK_FILE
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(rec), encoding="utf-8")
+    return rec
+
+
+def load_shrink(ops, now: float | None = None, drop: bool = True) -> dict | None:
+    """The shrink record when it is fresh (< 2 h) and every spec it names is still open READY (same sha), else None (a stale one is removed
+    unless drop=False)."""
+    import json  # noqa: PLC0415
+    import time  # noqa: PLC0415
+    p = Path(ops) / "state" / SHRINK_FILE
+    try:
+        rec = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    ready = open_ready(ops)
+    ok = (isinstance(rec, dict) and isinstance(rec.get("specs"), list) and rec["specs"]
+          and (now if now is not None else time.time()) - float(rec.get("at") or 0) <= SHRINK_MAX_AGE_S
+          and all(any(e.item == s.split(":", 1)[0] and sha_match(e.sha, s.split(":", 1)[1] if ":" in s else e.sha) for e in ready) for s in rec["specs"]))
+    if not ok:
+        if drop:
+            with contextlib.suppress(OSError):
+                p.unlink()
+        return None
+    return rec
+
+
+def drop_shrink(ops) -> None:
+    with contextlib.suppress(OSError):
+        (Path(ops) / "state" / SHRINK_FILE).unlink()
 
 
 def done(ops, sha: str, specs: list[str]) -> list[Entry]:
