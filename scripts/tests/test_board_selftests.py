@@ -229,7 +229,7 @@ def test_terrain_prepass_visible_hidden_visible():
     assert [active(True, hidden) for hidden in (False, True, False)] == [True, False, True]
     assert not active(False, False)
     assert not active(False, True)
-    assert "terrainPrepassActive(bool(s->depthPipe)," in run
+    assert "terrainPrepassActive(static_cast<bool>(s->depthPipe)," in run
     assert "!RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain)" in run
 
 
