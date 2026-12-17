@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linux headless or rendered lobby lockstep pair runner; run under slot.sh N --game."""
+"""Lockstep pair runner: Linux headless or rendered lobby peers (slot.sh N --game), or Windows headless peers on the PC."""
 from __future__ import annotations
 
 from contextlib import ExitStack
@@ -52,7 +52,7 @@ def peer_command(args, root, slot):
         env.update(MC2_SOAK_AUTOWIN="1", MC2_SOAK_WIN_AFTER_SEC=str(getattr(args, "win_after_sec", 0)))
     if args.combat:
         env["MC2_CAMERA_PARK"] = "3000,1900,0,60,1700@30"
-    argv = [str(args.install / "mc2"), "--mission", "mc2_01", "--profile", "tier1",
+    argv = [str(peer_exe(args.install)), "--mission", "mc2_01", "--profile", "tier1",
             "--duration", str(args.timeout), "--ticks", str(args.ticks),
             "--host" if slot == 0 else "--join", f"127.0.0.1:{args.port + slot}",
             "--mp-user-dir", str(root)]
@@ -70,14 +70,27 @@ def peer_command(args, root, slot):
     return argv, env
 
 
+def peer_exe(install):
+    """The engine binary in an install: mc2.exe on the Windows PC, mc2 on Linux."""
+    return install / ("mc2.exe" if sys.platform == "win32" else "mc2")
+
+
 def require_same_seed(envs):
     seeds = {env.get("MC2_RNG_SEED") for env in envs}
     if len(seeds) != 1 or None in seeds:
         raise RuntimeError(f"peers must share one MC2_RNG_SEED, got {sorted(map(str, seeds))}")
 
 
-def stale_mc2_processes(proc_root=Path("/proc")):
-    """Pids of running processes named mc2 (a leftover peer would hold the ports or the user dir)."""
+def stale_mc2_processes(proc_root=None):
+    """Pids of running processes named mc2 (a leftover peer would hold the ports or the user dir).
+
+    Windows reads the process table through psutil (mc2.exe; this also refuses while the owner's game runs);
+    Linux, or an explicit proc_root, scans /proc/<pid>/comm."""
+    if proc_root is None and sys.platform == "win32":
+        import psutil
+        return [proc.pid for proc in psutil.process_iter(["name"])
+                if (proc.info.get("name") or "").lower() == "mc2.exe"]
+    proc_root = Path("/proc") if proc_root is None else proc_root
     found = []
     for entry in proc_root.glob("[0-9]*"):
         try:
@@ -241,7 +254,13 @@ def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2
 
 
 def peak_rss(pid):
-    # VmHWM is the kernel high-water mark, sampled while each owned PID exists.
+    # VmHWM is the kernel high-water mark (Windows: the peak working set), sampled while each owned PID exists.
+    if sys.platform == "win32":
+        import psutil
+        try:
+            return psutil.Process(pid).memory_info().peak_wset // 1024
+        except psutil.Error:  # The peer may exit between poll() and the read.
+            return 0
     try:
         status = text(Path(f"/proc/{pid}/status"))
     except OSError:  # The peer may exit between poll() and the /proc read.
@@ -272,8 +291,9 @@ def stop(processes):
 
 
 def run_pair(args):
-    if sys.platform != "linux":
-        raise RuntimeError("Linux only")
+    # The PC has no slot.sh: Windows runs headless peers only (no window, no GPU lease); the rendered lobby pair stays Linux only.
+    if sys.platform != "linux" and not (sys.platform == "win32" and not args.lobby):
+        raise RuntimeError("Linux only (Windows: headless peers only, no --lobby)")
     complete = getattr(args, "complete_mission", False)
     args.install = args.install.resolve()
     args.out = args.out.resolve()
@@ -305,7 +325,7 @@ def run_pair(args):
             for (argv, env), peer in zip(commands, peers):
                 log = logs.enter_context((peer / "launcher.log").open("w", encoding="utf-8"))
                 err = logs.enter_context((peer / "launcher.err.log").open("w", encoding="utf-8"))
-                # background-launch: allow Linux headless peers under slot.sh --game; only owned PIDs are stopped
+                # background-launch: allow Linux headless peers under slot.sh --game, or Windows --headless peers (console_child, no window); only owned PIDs are stopped
                 processes.append(subprocess.Popen(argv, cwd=args.install, env=env, stdout=log, stderr=err, **_cc_kw(True)))
             while True:
                 if lobby:

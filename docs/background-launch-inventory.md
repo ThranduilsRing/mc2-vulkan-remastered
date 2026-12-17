@@ -34,8 +34,8 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/run_smoke.py` | 863 | `nofocus.spawn` | offscreen |
 | `scripts/run_smoke_asan.py` | 195 | `nofocus.spawn` | offscreen |
 | `scripts/run_tool_capture.py` | 108 | `nofocus.spawn` | offscreen |
-| `scripts/run_visual_capture.py` | 644 | `nofocus.spawn` | offscreen |
-| `scripts/run_visual_capture.py` | 1026 | `nofocus.spawn` | offscreen |
+| `scripts/run_visual_capture.py` | 655 | `nofocus.spawn` | offscreen |
+| `scripts/run_visual_capture.py` | 1043 | `nofocus.spawn` | offscreen |
 | `scripts/screen_shot.py` | 103 | `nofocus.spawn` | offscreen |
 | `scripts/smoke_lib/runner.py` | 348 | `nofocus.spawn` | offscreen |
 | `scripts/sweep_campaign.py` | 130 | `nofocus.spawn` | offscreen |
