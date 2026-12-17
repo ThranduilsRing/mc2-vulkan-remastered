@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_ledger  # noqa: E402
 import console_child  # noqa: E402
 import deps_guard  # noqa: E402
 from configure_ninja import (DEFAULT_TARGETS, DEFAULT_TREE, NINJA, compile_cache_env, configure, ensure_cache_server, tree_cache_current,
@@ -199,7 +200,7 @@ def job_width(argv):
     return idx, int(digits or "2")
 
 
-def pool_for_build(root, tree, argv, owner):
+def pool_for_build(root, tree, argv, owner, edges=None):
     """(argv, tokens) for a build in <root>/<tree>: sized by the real edge count; a no-op build runs without tokens; under a parent's
     grant (build_tokens.pooled_grant) only the width is capped."""
     import build_tokens
@@ -209,7 +210,8 @@ def pool_for_build(root, tree, argv, owner):
         argv = list(argv)
         argv[idx] = "-j" + str(max(1, min(want, int(held))))
         return argv, None
-    edges = build_tokens.count_edges(f"{root}/{tree}", [a for a in argv if not a.startswith("-")])
+    if edges is None:   # the build ledger's `ninja -n -d explain` already counted them
+        edges = build_tokens.count_edges(f"{root}/{tree}", [a for a in argv if not a.startswith("-")])
     if edges == 0:
         print("[build-tokens] ninja -n: nothing to build, running without tokens", flush=True)
         return argv, None
@@ -331,8 +333,31 @@ def ninja_outputs(root, tree):
     return {line.rsplit(": ", 1)[0] for line in out.stdout.splitlines() if ": " in line}
 
 
+def ledger_begin(root, tree, t_main):
+    """Snapshot the tree for the build ledger (after the tree lock, before configure); None when the ledger is off (MC2_BUILD_LEDGER=0)."""
+    if os.environ.get("MC2_BUILD_LEDGER") == "0":
+        return None
+    try:
+        snap = build_ledger.snapshot(f"{root}/{tree}")
+        snap["t0"] = t_main
+        return {"snap": snap, "explain": {}, "notes": [], "stats0": None, "configured": False}
+    except Exception as exc:   # noqa: BLE001 -- the ledger never fails a build
+        print(f"[build-ledger] snapshot skipped: {exc}", flush=True)
+        return None
+
+
+def ledger_end(root, tree, ledger, rc, argv, tokens, lock_wait, env, note=""):
+    if ledger is None:
+        return
+    jobs = next((a[2:] for a in argv if a.startswith("-j")), "")
+    build_ledger.finish_ninja(root, tree, ledger["snap"], ledger["explain"], rc, jobs, lock_wait,
+                              getattr(tokens, "waited_s", 0.0) if tokens is not None else 0.0, ledger["stats0"],
+                              build_ledger.sccache_stats(env) if ledger["stats0"] else None, ledger["configured"], ledger["notes"] + [note])
+
+
 def main():
     from build_tokens import OWNER_TOKENS, OWNER_WORKTREE
+    t_main = time.time()   # build-ledger wall clock: includes the tree-lock and token waits
 
     if "-n" not in sys.argv:
         from provision_deps import provision
@@ -371,6 +396,8 @@ def main():
     use_pool = not dry_run and os.environ.get("MC2_BUILD_TOKENS", "1") != "0"
     tokens = None
     lock = None
+    ledger = None   # (snapshot, explain, notes, sccache stats before, lock wait s): scripts/build_ledger.py, one row per build
+    lock_wait = 0.0
     if not dry_run:   # one build per tree: a lane's own build waits for the slot's warm build instead of racing it (sccache / LNK1104)
         # The tree lock comes BEFORE tokens: waiting for a tree must never sit on pool tokens. While it waits, a foreground build
         # registers demand so a warm build holding the tree yields to it (the token ticket used to be that signal).
@@ -378,33 +405,49 @@ def main():
         demand = build_tokens.register_demand(tree=f"{root}/{tree}") if use_pool and started is None else None
         try:
             lock = TreeLock(root, tree)
-            if not lock.acquire(float(os.environ.get("MC2_BUILD_LOCK_WAIT", "3600"))):
+            t_lock = time.time()
+            got = lock.acquire(float(os.environ.get("MC2_BUILD_LOCK_WAIT", "3600")))
+            lock_wait = time.time() - t_lock
+            if not got:
                 sys.exit(f"[ninja_build] {tree} is being built by another process ({lock.holder()}); not starting a second build in the same tree")
         finally:
             if demand is not None:
                 demand.close()
+        ledger = ledger_begin(root, tree, t_main)
         ensure_tree(root, tree)
+        if ledger is not None:
+            ledger["explain"] = build_ledger.explain(f"{root}/{tree}", [a for a in argv if not a.startswith("-")])
     if use_pool:
-        argv, tokens = pool_for_build(root, tree, argv, owner)
+        planned = (ledger or {}).get("explain", {}).get("edges")
+        argv, tokens = pool_for_build(root, tree, argv, owner, **({} if planned is None else {"edges": planned}))
     if not dry_run:
         warning = build_warning(root, tree)
         if warning:
             print(warning, flush=True)
-        drop_oversize_pdb(root, tree)
+        if drop_oversize_pdb(root, tree) and ledger is not None:
+            ledger["notes"].append("pdb growth guard relink")
         if tree_uses_cache(root, tree) and not tree_cache_current(root, tree):   # configured under an older cc_launcher: its deps records cannot be trusted
             print("[DEPS_GUARD] cc_launcher revision changed: reconfiguring and dropping .ninja_deps", flush=True)
             configure(root, tree)
+            if ledger is not None:
+                ledger["notes"].append("cc_launcher revision changed (reconfigure, .ninja_deps dropped)")
+                ledger["configured"] = True
             try:
                 os.remove(f"{root}/{tree}/.ninja_deps")
             except FileNotFoundError:
                 pass
-        deps_guard.guard_before(f"{root}/{tree}", root)
+        dropped = deps_guard.guard_before(f"{root}/{tree}", root)
+        if dropped and ledger is not None:
+            ledger["notes"].append(f"deps guard deleted {dropped} object(s) with foreign header deps")
     env = compile_cache_env(root) if tree_uses_cache(root, tree) else None  # sccache tree (the default; configure_ninja.py --no-compile-cache opts out)
     if env:
         ensure_cache_server(root, env)
+    if ledger is not None:
+        ledger["stats0"] = build_ledger.sccache_stats(env)
     command = subprocess.list2cmdline([NINJA, "-C", f"{root}/{tree}"] + argv)
     rc = under_vcvars(command, env, stop_when=warm_should_yield) if started is not None else under_vcvars(command, env)
     if started is not None and rc == 75:
+        ledger_end(root, tree, ledger, rc, argv, tokens, lock_wait, env, note="warm yielded to a foreground build")
         if tokens is not None:
             tokens.close()
         if lock is not None:
@@ -419,6 +462,7 @@ def main():
         if refusal:
             print(refusal, file=sys.stderr, flush=True)
             rc = 1
+    ledger_end(root, tree, ledger, rc, argv, tokens, lock_wait, env)
     if started is not None:
         print(f"[warm] done rc={rc} elapsed={time.monotonic() - started:.0f}s", flush=True)
     if tokens is not None:

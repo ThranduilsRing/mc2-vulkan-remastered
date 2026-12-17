@@ -4963,7 +4963,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         try:
             # Resumable: models publish to the per-model shared cache, so a rerun after a timeout continues. Under heavy
             # box/XTX load 900 s can be too short; MC2_TREE_COOK_TIMEOUT_S raises it for that deploy.
-            with deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
+            import build_ledger
+            with build_ledger.step("tree-cook", src_root, target), deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
                 # The importer build is a ninja_build child that queues behind the XTX quiet lease (minutes to hours while
                 # perf lanes renew it); queueing is not work, so the phase clocks are paused for it.
                 with phase_paused():
@@ -5010,8 +5011,11 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     else:
         ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
     if not reuse and not args.no_pack and exe_name.lower() != EDITOR_EXE:
-        with deploy_phase("pack assets", 3600):
+        import build_ledger   # one ledger row per pack (owner 12-17: a full repack needs a reason)
+        receipt_before = (Path(target) / ".pack-inputs.json").is_file()
+        with build_ledger.step("pack-assets", src_root, target) as ledger_row, deploy_phase("pack assets", 3600):
             pack_status = pack_target(src_root, target, hashes)
+            ledger_row.update(build_ledger.pack_row(pack_status, receipt_before))
         log(f"[PACK_DEPLOY] {pack_status}")
         if pack_status.startswith("FAIL") and args.target == "game":
             fail(f"pack step failed on the game target: {pack_status}", 8)

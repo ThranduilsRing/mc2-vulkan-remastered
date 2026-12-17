@@ -46,6 +46,7 @@ CFG = dict(
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
     hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "F:/", "E:/"],  # drive-path: ok
     qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, install_gc_gap_s=1800, install_gc_min_gap_s=300, install_gc_free_gb=40, install_gc_timeout=1500, orch_silent_s=1200, orch_reboot_grace_s=300,
+    build_unexplained_window_s=4 * 3600,   # a cold/long build with no reason alarms for 4 h (or until acked)
 )
 # The orchestrator's own session transcripts (read only; nothing is ever written there).
 ORCH_DIR_DEFAULT = os.environ.get("MC2_ORCH_DIR", "C:/Users/Joe/.claude/projects/A--Games-mc2-opengl-src")  # drive-path: ok read-only liveness probe of the orchestrator transcripts
@@ -285,6 +286,17 @@ def collect_ssd(p: Paths, now=None) -> dict:
         return {"err": f"ssd_writes failed: {type(ex).__name__}: {ex}", "over": {}}
 
 
+def collect_builds(p: Paths, now=None) -> dict:
+    """Owner 12-17 12:05: a cold build, or one over build_ledger.LONG_S wall, needs a reason. Rows of state/build-ledger.csv (scripts/build_ledger.py)
+    from the last BUILD_UNEXPLAINED_WINDOW_S with none -> {"rows": [...], "detail": ...}; never raises."""
+    try:
+        import build_ledger  # noqa: PLC0415
+        rows = build_ledger.unexplained(build_ledger.read_rows(p.state / "build-ledger.csv"), now or now_s(), CFG["build_unexplained_window_s"])
+        return {"rows": rows, "detail": build_ledger.alarm_detail(rows) if rows else ""}
+    except Exception as ex:  # noqa: BLE001 - a broken reading is UNKNOWN, never a crashed pass
+        return {"err": f"build ledger unreadable: {type(ex).__name__}: {ex}", "rows": []}
+
+
 def collect_main_red(timeout=360) -> dict:
     mra = tools_dir() / "main_red_alarm.py"
     if not mra.exists():
@@ -390,7 +402,7 @@ def collect_all(p: Paths, now=None) -> dict:
         "merge_lines": mq, "merge_hb": hb, "launch_backlog": len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]),
         "jobs": collect_jobs(p, now=now), "w135": (read_lines(p.w135) or [])[-600:], "drives": collect_drives(),
         "main_red": collect_main_red(), "orch": collect_orch(p, now=now), "hb": collect_hb(p, now=now),
-        "merge_latency": collect_merge_latency(p, mq, now), "ssd": collect_ssd(p, now),
+        "merge_latency": collect_merge_latency(p, mq, now), "ssd": collect_ssd(p, now), "builds": collect_builds(p, now),
     }
 
 
@@ -650,6 +662,14 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
             R.append(Result("ssd_writes", "UNKNOWN", ssd["err"], probes=2))
         else:
             R.append(Result("ssd_writes", "ALARM" if ssd.get("over") else None, ssd_writes.detail(ssd), probes=2))
+
+    # ---- cold or long builds with no reason (owner 12-17 12:05; scripts/build_ledger.py)
+    bu = rd.get("builds")
+    if bu is not None:
+        if bu.get("err"):
+            R.append(Result("build_unexplained", "UNKNOWN", bu["err"], probes=2))
+        else:
+            R.append(Result("build_unexplained", "ALARM" if bu.get("rows") else None, bu.get("detail", "")))
 
     # ---- main red
     mr = rd["main_red"]
