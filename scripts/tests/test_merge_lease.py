@@ -74,12 +74,13 @@ def test_dispatch_takes_the_lease_before_the_claim_and_a_second_pass_does_not_la
 
 def test_failed_launch_releases_slot_and_lease(tmp_path):
     released = []
+    rel = lambda s: (released.append(s) or True, "ok")  # noqa: E731  real_release returns (ok, last line)
 
     def start(a, c, l):
         raise OSError("boom")
-    ok, txt = dp.do_merge_launch(dp.Q(tmp_path), NOW, lambda b: (True, str(tmp_path / "slot07")), start, released.append)
+    ok, txt = dp.do_merge_launch(dp.Q(tmp_path), NOW, lambda b: (True, str(tmp_path / "slot07")), start, rel)
     assert not ok and released == ["slot07"] and ml.read(tmp_path) is None
-    ok, txt = dp.do_merge_launch(dp.Q(tmp_path), NOW, lambda b: (False, "no slot"), start, released.append)
+    ok, txt = dp.do_merge_launch(dp.Q(tmp_path), NOW, lambda b: (False, "no slot"), start, rel)
     assert not ok and ml.read(tmp_path) is None
 
 
