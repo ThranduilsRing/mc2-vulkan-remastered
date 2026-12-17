@@ -181,15 +181,68 @@ def test_tooling_only_stack_skips_build_and_game_rows_and_pushes_tooling_only(wo
     assert any("--tooling-only" in x and " push" in x for x in tools)
 
 
-def test_conflicting_tip_goes_back_ready_for_the_llm_merge_and_the_rest_lands(world):
+def rebase_briefs(world):
+    d = world["ops"] / "queue" / "ready"
+    return {f.name: f.read_text(encoding="utf-8") for f in sorted(d.glob("*.md"))} if d.is_dir() else {}
+
+
+def test_conflicting_tip_is_handed_back_to_its_lane_with_a_rebase_brief_and_the_rest_lands(world):
+    """12-17: a conflicting tip went TO-AGENT, the agent merge ran 45 min and was killed unpushed, the tip looped. Now: HANDBACK + REBASE brief."""
     world["tip"]("01-a", {"code/shared.cpp": "s1\n"})
     c = world["tip"]("02-c", {"code/shared.cpp": "s2\n"})
     m, tools, pushed, _ = make(world, Rows())
     assert m.run() == 0 and len(pushed) == 1 and git(world["origin"], "show", "main:code/shared.cpp") == "s1"
     st = queue(world)
-    assert st["02-c"][0] == "READY" and "LLM merge next" in [e.raw for e in merge_queue.entries(world["ops"]) if e.item == "02-c"][0]
-    flag = json.loads((world["ops"] / "state" / mr.FALLBACK_FILE).read_text())
-    assert "02-c" in flag["reason"] and "conflict" in flag["reason"] and c
+    assert st["02-c"][0] == "HANDBACK" and "rebase-conflict" in st["02-c"][1] and "code/shared.cpp" in st["02-c"][1]
+    assert not (world["ops"] / "state" / mr.FALLBACK_FILE).exists()   # never the LLM merge for a conflict
+    (name, text), = rebase_briefs(world).items()
+    assert "rebase" in name and "02-c" in name and c[:9] in name
+    head = text.split("\n\n")[0]
+    assert "status: READY" in head and "branch: claude/02-c" in head and "model: sonnet" in head and "class: urgent" in head
+    assert "code/shared.cpp" in text and "origin/main" in text and "merge_queue.py ready" in text
+    assert "HANDBACK 02-c" in w135(world) and "TO-AGENT" not in w135(world)
+    m2, _, _, _ = make(world, Rows(), window="merge-1216-170000")   # a second window never writes the same brief twice
+    m2.run()
+    assert len(rebase_briefs(world)) == 1
+
+
+def test_tests_appended_on_both_sides_are_union_resolved_and_gated(world):
+    """Both tips append a TEST_CASE / a test registration at the same spot: keep both (union), the gate judges the result."""
+    _on_main(world, {"tests/unit/test_env.cpp": "// head\nTEST_CASE(\"a\") {}\n", "tests/unit/CMakeLists.txt": "add(a)\n"})
+    world["tip"]("01-b", {"tests/unit/test_env.cpp": "// head\nTEST_CASE(\"a\") {}\nTEST_CASE(\"b\") {}\n", "tests/unit/CMakeLists.txt": "add(a)\nadd(b)\n",
+                          "code/b.cpp": "b\n"})
+    world["tip"]("02-c", {"tests/unit/test_env.cpp": "// head\nTEST_CASE(\"a\") {}\nTEST_CASE(\"c\") {}\n", "tests/unit/CMakeLists.txt": "add(a)\nadd(c)\n",
+                          "code/c.cpp": "c\n"})
+    m, _, pushed, _ = make(world, Rows())
+    assert m.run() == 0 and len(pushed) == 1
+    body = git(world["origin"], "show", "main:tests/unit/test_env.cpp")
+    assert 'TEST_CASE("b")' in body and 'TEST_CASE("c")' in body and "<<<<" not in body
+    cm = git(world["origin"], "show", "main:tests/unit/CMakeLists.txt")
+    assert "add(b)" in cm and "add(c)" in cm and "<<<<" not in cm
+    assert git(world["origin"], "show", "main:code/c.cpp") == "c"
+    st = queue(world)
+    assert st["01-b"][0] != "HANDBACK" and st["02-c"][0] != "HANDBACK" and rebase_briefs(world) == {}
+    assert "UNION 02-c" in w135(world)
+
+
+def test_a_test_file_conflict_on_the_same_lines_is_handed_back_not_unioned(world):
+    _on_main(world, {"tests/unit/test_env.cpp": "CHECK(1);\n"})
+    world["tip"]("01-b", {"tests/unit/test_env.cpp": "CHECK(2);\n"})
+    world["tip"]("02-c", {"tests/unit/test_env.cpp": "CHECK(3);\n"})
+    m, _, pushed, _ = make(world, Rows())
+    assert m.run() == 0 and len(pushed) == 1 and git(world["origin"], "show", "main:tests/unit/test_env.cpp") == "CHECK(2);"
+    assert queue(world)["02-c"][0] == "HANDBACK" and len(rebase_briefs(world)) == 1 and "UNION" not in w135(world)
+
+
+def test_a_conflict_in_code_next_to_a_test_list_is_handed_back_whole(world):
+    _on_main(world, {"tests/unit/CMakeLists.txt": "add(a)\n"})
+    world["tip"]("01-b", {"tests/unit/CMakeLists.txt": "add(a)\nadd(b)\n", "code/shared.cpp": "s1\n"})
+    world["tip"]("02-c", {"tests/unit/CMakeLists.txt": "add(a)\nadd(c)\n", "code/shared.cpp": "s2\n"})
+    m, _, pushed, _ = make(world, Rows())
+    assert m.run() == 0 and len(pushed) == 1 and "add(c)" not in git(world["origin"], "show", "main:tests/unit/CMakeLists.txt")
+    st = queue(world)
+    assert st["02-c"][0] == "HANDBACK" and "code/shared.cpp" in next(iter(rebase_briefs(world).values()))
+    assert git(world["slot"], "status", "--porcelain", "--untracked-files=no") == ""   # never left mid-cherry-pick
 
 
 def test_failing_row_naming_a_tip_hands_that_tip_back_and_regates_the_rest_once(world):
@@ -292,7 +345,7 @@ def test_job_timeout_kills_the_child_tree_fast(tmp_path):
     assert (rc, to) == (0, False) and "hi" in (tmp_path / "y.log").read_text()
 
 
-def test_tip_with_a_merge_commit_goes_to_the_agent_not_cherry_picked(world):
+def test_tip_with_a_merge_commit_is_handed_back_for_a_rebase_not_cherry_picked(world):
     dev = world["dev"]
     world["tip"]("01-a", {"code/a.cpp": "a2\n"})
     git(dev, "checkout", "-q", "-B", "side", "origin/main")
@@ -305,8 +358,10 @@ def test_tip_with_a_merge_commit_goes_to_the_agent_not_cherry_picked(world):
     with (world["ops"] / "merge-queue.txt").open("a", encoding="utf-8") as f:
         f.write(f"READY 12-16 02-m claude/02-m {sha} (t)\n")
     m, _, pushed, _ = make(world, Rows())
-    assert m.run() == 0 and len(pushed) == 1 and queue(world)["02-m"][0] == "READY"
-    assert "merge commits" in json.loads((world["ops"] / "state" / mr.FALLBACK_FILE).read_text())["reason"]
+    assert m.run() == 0 and len(pushed) == 1 and queue(world)["02-m"][0] == "HANDBACK"
+    assert not (world["ops"] / "state" / mr.FALLBACK_FILE).exists()
+    (name, text), = rebase_briefs(world).items()
+    assert "02-m" in name and "merge commits" in text
 
 
 def test_frozen_stack_is_reused_only_when_exactly_its_tips_survive(world):

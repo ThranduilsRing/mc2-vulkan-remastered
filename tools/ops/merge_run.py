@@ -4,8 +4,10 @@
 The dispatcher starts this in place of the mc2-merge agent (dispatch.do_merge_launch; MC2_MERGE_MODE=agent brings the agent back). One window, one stack:
 
   prepare (standing install, clean slot) -> claim (merge_queue; look-pending and receipt-pre refusals handed back)
-  -> stack: reset the slot to origin/main and cherry-pick each tip's own commits in READY order; a tip that conflicts goes back to READY and the
-     NEXT window is the LLM mc2-merge agent (it resolves conflicts); the rest go on -> freeze
+  -> stack: reset the slot to origin/main and cherry-pick each tip's own commits in READY order. A conflict only in test registration/list files
+     (CMakeLists.txt, tests/**) where BOTH sides only inserted lines at the same spot is resolved as a union (keep both; the gate judges); any other
+     conflict (or a tip with merge commits) is HANDBACK(rebase-conflict: files) with a small REBASE brief in queue/ready for its lane (12-17: the
+     TO-AGENT path held the merge slot 45 min per loop and the agent never pushed); the rest go on -> freeze
   -> phase A: build + incremental deploy into the standing install  ||  lint
   -> phase B, concurrently:
        gpu:  merge_gate on the standing install (its deploy stage is REUSED: the install already matches HEAD)
@@ -189,6 +191,49 @@ class Fallback(Exception):
 
 
 # ---------------------------------------------------------------------------------------------------------------------- pure helpers
+UNION_PATH = re.compile(r"(^|/)CMakeLists\.txt$|^tests/")   # test registration / list files: both sides appending is the common conflict
+
+
+def insert_only(diff3: str) -> bool:
+    """`git merge-file -p --diff3` output: True when every conflict block has an EMPTY base section (both sides only inserted at the same spot),
+    i.e. a union keeps both sides' intent. A block that edits or deletes base lines is a real conflict."""
+    state, base_text = "", []
+    for ln in diff3.splitlines():
+        if ln.startswith("<<<<<<< "):
+            state, base_text = "ours", []
+        elif ln.startswith("||||||| ") and state == "ours":
+            state = "base"
+        elif ln.startswith("=======") and state == "base":
+            if any(x.strip() for x in base_text):
+                return False
+            state = "theirs"
+        elif ln.startswith(">>>>>>> ") and state == "theirs":
+            state = ""
+        elif state == "base":
+            base_text.append(ln)
+    return state == ""
+
+
+def rebase_brief(tip_item: str, branch: str, sha: str, base: str, window: str, why: str, files: list) -> tuple[str, str]:
+    """-> (file name, text) of the REBASE brief merge_run writes to queue/ready for a handed-back conflicting tip: small, Sonnet, urgent class
+    (never held by the ready-to-merge cap), the tip's own branch (an existing branch is checked out at its own tip)."""
+    name = f"00-rebase-{tip_item}-{sha[:9]}.md"
+    fl = ", ".join(files) or "(see the merge log)"
+    text = (f"status: READY\nbranch: {branch}\nclass: urgent\nmodel: sonnet\n\n"
+            f"# REBASE {tip_item} onto origin/main (merge_run {window}: {why[:160]})\n"
+            f"Your READY tip {sha} could not be stacked on origin/main {base[:12]}: {why[:200]}. Files: {fl}.\n"
+            f"The merge handed it back (merge-queue.txt HANDBACK(rebase-conflict...)). 30 min max; no new work.\n"
+            f"Do: `git fetch origin`; rebase {branch} onto origin/main (a linear rebase: no merge commits). Keep BOTH sides' intent: main's changes stay, "
+            f"your change is re-applied on top (appended tests/registrations: keep both). Rebuild what the files need.\n"
+            f"Proof: rerun this lane's proof rows at the new tip (the original brief, queue/done/{tip_item}*.md; at least "
+            f"`py -3 tools/pc_run.py -- lint contracts unit`).\n"
+            f"Then hand back: `py -3 tools/ops/merge_queue.py ready --wt . --summary \"rebased onto origin/main; <proof>\" {tip_item}` and "
+            f"`py -3 tools/ops/dispatch.py finish {name[:-3]}`.\n"
+            f"Kill: not green in 30 min -> stop, leave the branch as it was, report the open conflict.\n"
+            f"Look: NONE. REPORT under 60 words with [sha, log, MEASURED].\n")
+    return name, text
+
+
 def look_flag(brief: str) -> str:
     """A brief header `look: <x>` other than none/no/blank: an owner look decision is pending, never merged by the script."""
     for ln in brief.splitlines():
@@ -333,7 +378,6 @@ class Merge:
         self.gate_n = 0
         self.note = "starting"
         self._stop = threading.Event()
-        self.agent_reason = ""   # set when a tip went back for the LLM (conflict): the next window is the agent
 
     # -- plumbing ------------------------------------------------------------------------------------------------------------------------------------
     def left(self) -> float:
@@ -409,13 +453,86 @@ class Merge:
             merge_queue.handback(self.c.ops, why, [tip.spec])
         self.w135(f"MERGE_RUN {self.c.window} HANDBACK {tip.item} {tip.sha[:9]}: {why}")
 
-    def to_agent(self, tip: Tip, why: str) -> None:
-        """Put one tip back to READY for the LLM merge agent (it resolves what the script cannot, e.g. a rebase conflict)."""
-        self.tips = [t for t in self.tips if t is not tip]
-        self.agent_reason = self.agent_reason or f"{tip.item}: {why}"
-        if not self.c.no_push:
-            merge_queue.transition(self.c.ops, ("CLAIMED",), "READY", [tip.spec], suffix=f"(merge_run: {why[:70]}; LLM merge next)")
-        self.w135(f"MERGE_RUN {self.c.window} TO-AGENT {tip.item} {tip.sha[:9]}: {why}")
+    def rebase_handback(self, tip: Tip, why: str, files: list) -> None:
+        """A tip the script cannot stack: HANDBACK(rebase-conflict: files) and a REBASE brief in queue/ready for its lane (never the LLM merge)."""
+        short = ",".join(files[:3]) + ("..." if len(files) > 3 else "")
+        self.handback(tip, f"rebase-conflict: {short or why}")
+        if self.c.no_push:
+            return
+        name, text = rebase_brief(tip.item, tip.branch, tip.sha, self.base, self.c.window, why, files)
+        q = Path(self.c.ops) / "queue"
+        if any((q / d / name).exists() for d in ("ready", "running", "done")):
+            return   # this tip's brief already exists: never twice
+        (q / "ready").mkdir(parents=True, exist_ok=True)
+        (q / "ready" / name).write_text(text, encoding="utf-8")
+        self.w135(f"MERGE_RUN {self.c.window} REBASE-BRIEF {tip.item} {tip.sha[:9]}: queue/ready/{name} ({short or why[:60]})")
+
+    def conflicted(self) -> list:
+        rc, out = self.git("diff", "--name-only", "--diff-filter=U")
+        return [f.strip().replace("\\", "/") for f in out.splitlines() if f.strip()] if rc == 0 else []
+
+    def union_resolve(self, files: list) -> str:
+        """Resolve the conflicted `files` of the cherry-pick in progress as a union when every one is a test registration/list file whose conflict
+        blocks are insert-only on both sides. -> "" resolved and staged, else why not (nothing is staged then)."""
+        bad = [f for f in files if not UNION_PATH.search(f)]
+        if bad:
+            return "not a test/registration list file: " + ",".join(bad)
+        plans = []
+        for f in files:
+            rc, out = self.git("checkout-index", "--stage=all", "--temp", "--", f)
+            tmp = out.split("\t")[0].split() if rc == 0 else []
+            if len(tmp) != 3 or "." in tmp:   # "." = that stage is missing: an add/delete conflict, not two insertions
+                for t in tmp:
+                    if t != ".":
+                        (Path(self.c.repo) / t).unlink(missing_ok=True)
+                for _, t3 in plans:
+                    for t in t3:
+                        (Path(self.c.repo) / t).unlink(missing_ok=True)
+                return f"{f}: add/delete conflict"
+            plans.append((f, tmp))
+        why = ""
+        try:
+            for f, (base, ours, theirs) in plans:
+                _, d3 = self.git("merge-file", "-p", "--diff3", "-L", "ours", "-L", "base", "-L", "theirs", ours, base, theirs)
+                if not insert_only(d3):
+                    why = f"{f}: both sides edit the same lines"
+                    return why
+            for f, (base, ours, theirs) in plans:
+                rc, _ = self.git("merge-file", "--union", "-L", "ours", "-L", "base", "-L", "theirs", ours, base, theirs)   # in place into `ours`
+                if rc < 0:
+                    why = f"{f}: merge-file --union failed"
+                    return why
+                os.replace(Path(self.c.repo) / ours, Path(self.c.repo) / f)
+                self.git("add", "--", f)
+            return ""
+        finally:
+            for _, t3 in plans:
+                for t in t3:
+                    (Path(self.c.repo) / t).unlink(missing_ok=True)
+
+    def pick(self, t: Tip) -> tuple[bool, str, list]:
+        """Cherry-pick the tip's commits; insert-only conflicts in test list files are union-resolved (bounded: once per commit).
+        -> (ok, why, conflicted files). Not ok: the slot is back at the pre-pick HEAD."""
+        before = self.git("rev-parse", "HEAD")[1].strip()
+        rc, out = self.git("cherry-pick", "--allow-empty", "--keep-redundant-commits", *t.commits)
+        unioned = []
+        for _ in range(len(t.commits) + 1):
+            if rc == 0:
+                if unioned:
+                    self.w135(f"MERGE_RUN {self.c.window} UNION {t.item} {t.sha[:9]}: kept both sides of {','.join(sorted(set(unioned)))} (the gate judges)")
+                return True, "", []
+            files = self.conflicted()
+            why = (re.findall(r"CONFLICT[^\n]*", out) or ["cherry-pick failed"])[0][:90]
+            no_union = self.union_resolve(files) if files else "no conflicted file listed"
+            if no_union:
+                self.git("cherry-pick", "--abort")
+                self.git("reset", "--hard", before)
+                return False, f"rebase conflict: {why} ({no_union[:80]})", files
+            unioned += files
+            rc, out = self.git("-c", "core.editor=true", "cherry-pick", "--continue")
+        self.git("cherry-pick", "--abort")
+        self.git("reset", "--hard", before)
+        return False, "rebase conflict: cherry-pick did not finish", []
 
     def requeue_all(self, note: str) -> None:
         if self.c.no_push or not self.tips:
@@ -449,7 +566,7 @@ class Merge:
 
     def build_stack(self, tips: list[Tip], probe: bool = False) -> list[Tip]:
         """Reset the slot to base, cherry-pick each tip's commits in READY order. Not a probe: a tip with no commits is handed back, a conflicting
-        tip goes back to READY for the LLM merge. A probe (drop-one experiment) only skips them."""
+        tip (not union-resolvable) is handed back to its lane with a REBASE brief. A probe (drop-one experiment) only skips them."""
         rc, out = self.git("reset", "--hard", self.base)
         if rc != 0:
             raise Fallback(f"reset --hard {self.base[:9]} failed: {out[-160:]}", 13)
@@ -457,19 +574,16 @@ class Merge:
         for t in list(tips):
             if t.merges:   # cherry-picking the non-merge commits would drop what the merge commits carry (conflict resolutions)
                 if not probe:
-                    self.to_agent(t, "tip contains merge commits: needs a real rebase")
+                    self.rebase_handback(t, "tip contains merge commits: needs a linear rebase", [])
                 continue
             if not t.commits:
                 if not probe:
                     self.handback(t, "no commits ahead of origin/main (already landed?)")
                 continue
-            before = self.git("rev-parse", "HEAD")[1].strip()
-            rc, out = self.git("cherry-pick", "--allow-empty", "--keep-redundant-commits", *t.commits)
-            if rc != 0:
-                self.git("cherry-pick", "--abort")
-                self.git("reset", "--hard", before)
+            ok, why, files = self.pick(t)
+            if not ok:
                 if not probe:
-                    self.to_agent(t, "rebase conflict: " + (re.findall(r"CONFLICT[^\n]*", out) or ["cherry-pick failed"])[0][:90])
+                    self.rebase_handback(t, why, files)
                 continue
             kept.append(t)
         if not probe:
@@ -767,10 +881,7 @@ class Merge:
         tick = threading.Thread(target=self._ticker, name="merge_run-hb", daemon=True)
         tick.start()
         try:
-            rc = self._run()
-            if self.agent_reason:
-                self.flag_agent(f"tip(s) left for the LLM merge: {self.agent_reason}")
-            return rc
+            return self._run()
         except Fallback as fb:
             self.requeue_all(fb.reason)
             self.flag_agent(fb.reason)
@@ -834,7 +945,7 @@ class Merge:
                 else:
                     self.build_stack(self.tips)
                 if not self.tips:
-                    self.w135(self.summary("EMPTY-STACK (every tip handed back or left for the agent)"))
+                    self.w135(self.summary("EMPTY-STACK (every tip handed back)"))
                     return 10
                 if not c.no_push:
                     merge_queue.freeze(c.ops, c.window, f"claude/{c.window}", self.head, str(self.pdir), [t.spec for t in self.tips])
