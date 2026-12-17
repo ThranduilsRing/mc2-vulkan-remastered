@@ -174,6 +174,20 @@ def exe_sha(path: str) -> str:
     return _sha(p.read_bytes()) if p.is_file() else "no-exe"
 
 
+def exe_at_head(exe: str, head: str) -> bool:
+    """The install's game exe carries HEAD's build fingerprint (a -dirty build of HEAD counts: the dirty suffix is in the receipt key).
+    merge_gate's preflight and run_smoke's DEPLOY_FINGERPRINT both refuse an exe stamped with another commit, so a row on the built game
+    (the build row included) is never reused over one: merge-1217-153443 reused 4c7597cb's build + game receipts after the tooling-only
+    base move b8eea133a7 (same runtime_tree_key, same exe), skipped the relink, and its gate failed preflight (mc2.exe embedded
+    4c7597cbe59c vs HEAD c7eda5ba83) while every determinism/saveload row HARD FAILed DEPLOY_FINGERPRINT."""
+    try:
+        from exe_fingerprint import extract, sha_agrees  # noqa: PLC0415  (scripts/: the same reader merge_gate.stale_exe uses)
+    except ImportError:
+        return False
+    fp = extract(exe)
+    return bool(fp.get("present")) and bool(sha_agrees(fp.get("sha"), head))
+
+
 def row_inputs(row: str, repo: Path) -> str:
     """Declared inputs beyond the tree: the repo-tracked baselines/bookmarks a row reads are inside the tree key; what is left is files outside it
     (a bookmark given as a G:/... path) which are hashed by content."""
@@ -802,6 +816,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         if fresh:
             return
         exe = exe_sha(ctx.exe)
+        stamped = None   # the install exe embeds HEAD (read once per pass, only when a game row is pending)
         for s in pending:
             if s.kind == "unsupported" or id(s) in reused:
                 continue
@@ -811,6 +826,12 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             except (OSError, ValueError):
                 continue
             if rec.get("rc") == 0 and rec.get("row") == s.row and rec.get("tree") == tree_of(s):
+                if s.needs_build:
+                    if stamped is None:
+                        stamped = exe_at_head(ctx.exe, ctx.sha)
+                    if not stamped:   # same game inputs, but the exe is stamped with another commit: relink + deploy first (merge-1217-153443)
+                        print(f"[pc_run] row={s.row} PASS receipt not reused: install exe does not embed HEAD {ctx.sha[:12]} (relink first)", flush=True)
+                        continue
                 reused[id(s)] = rec
 
     find_reuse(steps)   # before the build: an unchanged exe + tree can skip the build when every row that needs it is reused
