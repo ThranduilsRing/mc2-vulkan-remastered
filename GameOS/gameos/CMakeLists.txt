@@ -323,12 +323,20 @@ target_link_libraries(gameos PRIVATE rendercore sentry)
 
 # VULKAN-BACKEND-SKELETON-1: link the Vulkan loader + define MC2_VULKAN only
 # when the option is ON. gameos_editor gets the same treatment below.
+# PERF-52 ray census (queue 155): a COUNTING build. ON compiles the terrain-baked RT and ShadowResolve RT shaders with per-ray counters
+# (shaders/vulkan/include/rt_ray_census.{glsl,slang}) and the host readback/log (vk_rt_scene.cpp, binding 16 of the sun set). OFF (the default)
+# leaves every shader and the host byte-identical to a build without the census. Never time a census build.
+option(MC2_RT_RAY_CENSUS "PERF-52: ray census counters in the RT terrain / ShadowResolve shaders + VK_RT_CENSUS log (counting builds only)" OFF)
+
 function(mc2_gameos_vulkan target)
 if(MC2_VULKAN)
     # VULKAN-VOLK-LOADER-1: headers only -- volk loads vulkan-1.dll at runtime,
     # so we must NOT link the loader import lib (Vulkan::Vulkan).
     target_link_libraries(${target} PRIVATE Vulkan::Headers)
     target_compile_definitions(${target} PRIVATE MC2_VULKAN)
+    if(MC2_RT_RAY_CENSUS)
+        target_compile_definitions(${target} PRIVATE MC2_RT_RAY_CENSUS=1)
+    endif()
     # VMA configuration for every TU that includes vk_mem_alloc.h (only VMA_IMPLEMENTATION reads it; vma_impl.cpp needs dynamic).
     target_compile_definitions(${target} PRIVATE VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=1)
     # VULKAN-VMA-INTEGRATION-1: vendored header-only VMA (3rdparty/vma).
@@ -523,6 +531,9 @@ if(MC2_VULKAN)
             set(_optargs "")
             if(MC2_SPIRV_OPT)
                 set(_optargs --spirv-opt "${MC2_SPIRV_OPT}")
+            endif()
+            if(MC2_RT_RAY_CENSUS AND (_name STREQUAL "terrain_tier1_baked_rt.frag" OR _name STREQUAL "screen_shadow_rt.frag"))
+                list(APPEND _optargs --define MC2_RT_RAY_CENSUS=1)   # PERF-52 census build only
             endif()
             add_custom_command(OUTPUT "${_spv}"
                 COMMAND "${Python3_EXECUTABLE}"

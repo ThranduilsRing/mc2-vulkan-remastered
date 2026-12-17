@@ -395,6 +395,7 @@ add_executable(mc2_tests
     test_vk_rt_caps.cpp  # RT tier selection + [VK_RT v1] line from faked caps; header-only, no Vulkan
     test_vk_ext_tier.cpp  # optional extension tier selection + [VK_EXT v1] line from faked caps; header-only, no Vulkan
     test_vk_rt_layout.cpp  # RT AS storage/scratch math, build barrier chain, SBT layout; header-only, no Vulkan
+    test_rt_ray_census.cpp  # PERF-52 ray census: counter layout + window log line (rt_ray_census.h); header-only, no Vulkan
     test_vk_rt_scene.cpp  # RT scene records/keys, prop transform, terrain surface chunks, packet rebase; no Vulkan
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/vk_rt_scene_math.cpp
     test_debug_line_project.cpp  # debug overlay segment projection; header-only

@@ -38,6 +38,7 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #include "terrain/debug_view.slang"
 #ifdef MC2_RT_SUN_SHADOWS
 #define MC2_TERRAIN_RT_TREE_RECEIVER 1
+#define MC2_RT_RAY_CENSUS_PASS 0   // PERF-52 census pass id (rt_ray_census.glsl; inert unless MC2_RT_RAY_CENSUS)
 #include "include/rt_sun_shadow.glsl"
 #endif
 #define TS_authoredMaterialsOnly (uT.reserved220 != 0.0)
@@ -919,6 +920,7 @@ void main() {
         float dynS=kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : terrainDynamicShadow(v_worldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
+        RT_CENSUS_IF(TS_enableShadows!=0, RT_CENSUS_PIXELS);
         if (TS_enableShadows!=0)
             staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0);   // sun weight is world-fixed (a29940ac6): no screen-footprint fade
         if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
