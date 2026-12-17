@@ -70,7 +70,8 @@ MIN_PY = (3, 14)   # deploy_payload -> pack_assets needs 3.14 (ZIP Zstandard); a
 BUDGET_S = 20 * 60       # owner 12-16: a merge is 20 min of wall; past this no new re-gate or probe starts
 # Per-row caps (s): a hang fails THAT row here. Measured p90 (reviews/merge-and-lane-speed-1216-opus.md (e)): build 528 (cold), lint 205, unit 250,
 # det 241, saveload 217, smoke-lite 437, merge_gate 13 min; smoke-lite also waits for the GPU lease while merge_gate's game stages hold it.
-ROW_TIMEOUT = {"build": 15 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60,
+# build = ninja + deploy_payload; merge-1216-175536: ninja 267 s + a deploy whose hash copy (187 s) and repack ran >10 min under load: 15 min cut it
+ROW_TIMEOUT = {"build": 25 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60,
                "determinism:mc2_10": 6 * 60, "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 22 * 60}
 # smoke-lite first: it is the one GPU row of the chain and takes the 2070 lease while merge_gate is still in its offline stages (contracts,
 # harnesses, ~3 min); the headless sim rows then run while merge_gate holds the GPU.
