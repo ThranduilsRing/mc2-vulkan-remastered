@@ -39,6 +39,8 @@
 #include <algorithm>
 #include <gameos.hpp>
 #include "gos_visual_capture.h"       // VISUAL-CAPTURE-CLEAN-1
+#include "access_hud.h"               // ACCESS-08 thick selection, health bar size
+#include "Gates/render_options.h"
 #include "gos_postprocess.h"   // VK-GL-LOST-DRAWS tags
 
 extern bool useFog;
@@ -268,6 +270,9 @@ void Appearance::drawSelectBox (DWORD color)
 }
 	
 //---------------------------------------------------------------------------
+// One set of eight bracket lines around upperLeft/lowerRight, grown outward by `grow` pixels, arms armScale x the stock length.
+static void drawBracketSet (const Stuff::Vector4D& upperLeft, const Stuff::Vector4D& lowerRight, DWORD color, float grow, float armScale);
+
 void Appearance::drawSelectBrackets (DWORD color)
 {
 	drawSelectBracketsFrom(color, captureOverlay());
@@ -277,17 +282,35 @@ void Appearance::drawSelectBracketsFrom (DWORD color, const OverlayRecord& o)
 {
 	if (gos::visual_capture::cleanFrame()) return;   // VISUAL-CAPTURE-CLEAN-1
 	VkHudRouteScope			_hudRoute;   // VK-FIELD-SELECT-1: survive the VK umbrella
-	float					offsets = 5.0 * eye->getScaleFactor();
+	// ACCESS-08 Thick selection: three nested sets one pixel apart, longer arms. Off = one set, grow 0, arms 1.0: the stock lines.
+	const bool thick = mc2::options::current().thickSelection;
+	const int passes = mc2::access::selectionPasses(thick);
+	for (int pass = 0; pass < passes; ++pass)
+		drawBracketSet(o.upperLeft, o.lowerRight, color, static_cast<float>(pass), mc2::access::selectionArmScale(thick));
+}
+
+static void drawBracketSet (const Stuff::Vector4D& upperLeft, const Stuff::Vector4D& lowerRight, DWORD color, float grow, float armScale)
+{
+	float					offsets = 5.0 * eye->getScaleFactor() * armScale;
 	Stuff::Vector4D			pos1;
 	Stuff::Vector4D			pos2;
 	Stuff::Vector4D			ul, br;
 
+<<<<<<< HEAD
 	ul.x = o.upperLeft.x;
 	ul.y = o.upperLeft.y;
 	ul.z = HUD_DEPTH;
 
 	br.x = o.lowerRight.x;
 	br.y = o.lowerRight.y;
+=======
+	ul.x = upperLeft.x - grow;
+	ul.y = upperLeft.y - grow;
+	ul.z = HUD_DEPTH;
+
+	br.x = lowerRight.x + grow;
+	br.y = lowerRight.y + grow;
+>>>>>>> 8fa50283a5 (draft(ACCESS-08): high-contrast cursor, thick selection, health bar size)
 	br.z = HUD_DEPTH;
 
 	pos1.x = ul.x;
@@ -510,10 +533,18 @@ void Appearance::drawBarsFrom (const OverlayRecord& o)
 	//-----------------------------------------
 	// Change to GOS DrawQuad code for HWare!!
 	float			offset = 8.0 * eye->getScaleFactor();		//Remember, EVEN numbers!!!
+<<<<<<< HEAD
 	float			trueWidth = WIDTH * eye->getScaleFactor() * 2;
 	float			trueHeight = HEIGHT * eye->getScaleFactor();
 	float			topY = o.upperLeft.y - offset - trueHeight;
 	float			leftX = floor((o.upperLeft.x + o.lowerRight.x)/2.f - trueWidth / 2);
+=======
+	const float		barScale = mc2::access::healthBarScale(mc2::options::current().healthBarSize);   // ACCESS-08, 1.0 = stock
+	float			trueWidth = WIDTH * eye->getScaleFactor() * 2 * barScale;
+	float			trueHeight = HEIGHT * eye->getScaleFactor() * barScale;
+	float			topY = upperLeft.y - offset - trueHeight;
+	float			leftX = floor((upperLeft.x + lowerRight.x)/2.f - trueWidth / 2);
+>>>>>>> 8fa50283a5 (draft(ACCESS-08): high-contrast cursor, thick selection, health bar size)
 	
 	DWORD					color;
 	

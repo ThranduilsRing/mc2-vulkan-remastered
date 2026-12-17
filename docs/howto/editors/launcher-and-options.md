@@ -72,6 +72,8 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 | `UpdatedTrees` | `b` | `TRUE` or `FALSE` | **Trees**: Classic (`FALSE`) or Remastered (`TRUE`) |
 | `MenuStyle` | `l` | 0 to 2 | **Menu style**: Classic, Remastered clean or Remastered worn (applies after a restart) |
 | `ReduceFlashes` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > Reduce flashes**: explosion light and bright weapon flashes at about a third (`FALSE` ships) |
+| `CursorOutline`, `ThickSelection` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > High-contrast cursor**, **Thick selection** (`FALSE` ships) |
+| `HealthBarSize` | `l` | 0 to 2 | **ACCESSIBILITY > Health bar size**: 100%, 150%, 200% (0 ships) |
 
 ## How it works
 

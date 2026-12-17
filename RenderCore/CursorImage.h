@@ -56,4 +56,41 @@ inline std::vector<uint8_t> scaleCursorNearest(const std::vector<uint8_t>& rgba,
     return out;
 }
 
+// ACCESS-08 High-contrast cursor (option CursorOutline): a two-ring outline around the cursor, white next to it and black outside, `ring`
+// pixels each, so the cursor reads on bright and dark ground alike. The image grows by 2*ring on every side (outW/outH); the caller moves the
+// hotspot by cursorOutlinePad(ring). Pixels with any alpha are copied unchanged; a pixel counts as solid for the rings at alpha >= 128.
+inline int cursorOutlineRing(float scale) { const int r = static_cast<int>(scale); return r < 1 ? 1 : r; }
+inline int cursorOutlinePad(int ring) { return 2 * ring; }
+inline std::vector<uint8_t> outlineCursor(const std::vector<uint8_t>& rgba, int w, int h, int ring, int& outW, int& outH) {
+    const int pad = cursorOutlinePad(ring);
+    outW = w + 2 * pad;
+    outH = h + 2 * pad;
+    std::vector<uint8_t> out(static_cast<size_t>(outW) * outH * 4, 0);
+    const auto alphaAt = [&](int x, int y) -> int {
+        return x >= 0 && y >= 0 && x < w && y < h ? rgba[(static_cast<size_t>(y) * w + x) * 4 + 3] : 0;
+    };
+    for (int y = 0; y < outH; ++y)
+        for (int x = 0; x < outW; ++x) {
+            const int sx = x - pad, sy = y - pad;
+            uint8_t* d = &out[(static_cast<size_t>(y) * outW + x) * 4];
+            if (alphaAt(sx, sy) != 0) {
+                const uint8_t* s = &rgba[(static_cast<size_t>(sy) * w + sx) * 4];
+                d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3];
+                continue;
+            }
+            int dist = pad + 1;   // Chebyshev distance to the nearest solid pixel, up to pad
+            for (int dy = -pad; dy <= pad && dist > 1; ++dy)
+                for (int dx = -pad; dx <= pad; ++dx) {
+                    if (alphaAt(sx + dx, sy + dy) < 128) continue;
+                    const int c = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy) ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy);
+                    if (c < dist) dist = c;
+                }
+            if (dist > pad) continue;
+            const uint8_t v = dist <= ring ? 255 : 0;
+            d[0] = d[1] = d[2] = v;
+            d[3] = 255;
+        }
+    return out;
+}
+
 } // namespace mc2
