@@ -50,6 +50,7 @@ gameTacMap.cpp			: Implementation of the gameTacMap component.
 #include "imgui.h"
 #include <stdint.h>   // intptr_t (ImTextureID cast)
 #include "Gates/gate.h"
+#include "Gates/render_options.h"   // ACCESS-02: IffPalette, IffShapes
 extern unsigned char godMode;
 
 constexpr int SQUARE_BLIP = 0;
@@ -342,8 +343,10 @@ void GameTacMap::render()
 	glm::vec3 positions[MAX_MOVERS];
 	unsigned long ranges[MAX_MOVERS];
 	bool		  selected[MAX_MOVERS];
+	unsigned char relations[MAX_MOVERS];
 
-	count = collectBlips( colors, ringColors, positions, ranges, selected );
+	count = collectBlips( colors, ringColors, positions, ranges, selected, relations );
+	const bool cues = mc2::options::current().iffShapes;
 
 	for (int i = 0; i < count; i++ )
 	{
@@ -357,6 +360,8 @@ void GameTacMap::render()
 			if ( selected[i] == bSel )
 			{
 				drawBlip( positions[i], colors[i], DOT_BLIP );
+				if ( cues )
+					drawCue( positions[i], relations[i], colors[i] );
 			}
 		}
 		bSel = 1;
@@ -371,29 +376,31 @@ void GameTacMap::render()
 void GameTacMap::extractHudBlips()
 {
     unsigned long colors[MAX_MOVERS], rings[MAX_MOVERS], ranges[MAX_MOVERS];
-    glm::vec3 positions[MAX_MOVERS]; bool selected[MAX_MOVERS];
-    const int count = extractBlips(colors, rings, positions, ranges, selected);
+    glm::vec3 positions[MAX_MOVERS]; bool selected[MAX_MOVERS]; unsigned char relations[MAX_MOVERS];
+    const int count = extractBlips(colors, rings, positions, ranges, selected, relations);
     auto& rows = mc2::render_view::stagingHud().blips;
     rows.clear();
-    for (int i = 0; i < count; ++i) rows.push_back({positions[i], colors[i], rings[i], ranges[i], selected[i]});
+    for (int i = 0; i < count; ++i) rows.push_back({positions[i], colors[i], rings[i], ranges[i], selected[i], relations[i]});
 }
 
 int GameTacMap::collectBlips(unsigned long* colors, unsigned long* rings, glm::vec3* positions,
-    unsigned long* ranges, bool* selected)
+    unsigned long* ranges, bool* selected, unsigned char* relations)
 {
     const auto& rows = mc2::render_view::hud().blips;
     for (size_t i = 0; i < rows.size(); ++i) {
         colors[i] = rows[i].color; rings[i] = rows[i].ring; positions[i] = rows[i].position;
-        ranges[i] = rows[i].range; selected[i] = rows[i].selected;
+        ranges[i] = rows[i].range; selected[i] = rows[i].selected; relations[i] = rows[i].relation;
     }
     return static_cast<int>(rows.size());
 }
 
 int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 							  glm::vec3* positions, unsigned long* ranges,
-							  bool* selected )
+							  bool* selected, unsigned char* relations )
 {
 	int count = 0;
+	// ACCESS-02: IffPalette 0 (the default) is the stock colours, byte for byte (tests/unit/test_iff_palette.cpp).
+	const mc2::iff::Palette palette = mc2::iff::paletteFromOption( mc2::options::current().iffPalette );
 
 	//------------------------------------------------------------
 	// draw non-movers, must do separate check for vehicles, I'm not sure they
@@ -422,21 +429,24 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 
 				ObjectClass objClass = pSensor->owner->getObjectClass();
 
-				unsigned long colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Own, pSensor->owner->getSelected());
-				unsigned long colorRing = mc2::iff::ringColor(mc2::iff::Relation::Own);
+				unsigned long colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Own, pSensor->owner->getSelected(), palette);
+				unsigned long colorRing = mc2::iff::ringColor(mc2::iff::Relation::Own, palette);
 
 			
+				mc2::iff::Relation relation = mc2::iff::Relation::Own;
 				if ( pSensor->owner->getTeam()->isNeutral( Team::home ) )
 				{
-					colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Neutral, pSensor->owner->getSelected());
-					colorRing = mc2::iff::ringColor(mc2::iff::Relation::Neutral);
+					relation = mc2::iff::Relation::Neutral;
+					colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Neutral, pSensor->owner->getSelected(), palette);
+					colorRing = mc2::iff::ringColor(mc2::iff::Relation::Neutral, palette);
 				}
 				else if ( pSensor->owner->getTeam()->isEnemy( Team::home ) ) // enemy
 				{
+					relation = mc2::iff::Relation::Enemy;
 					
 					{
-						colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Enemy, pSensor->owner->getSelected());
-						colorRing = mc2::iff::ringColor(mc2::iff::Relation::Enemy);
+						colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Enemy, pSensor->owner->getSelected(), palette);
+						colorRing = mc2::iff::ringColor(mc2::iff::Relation::Enemy, palette);
 					}
 				}
 
@@ -461,6 +471,7 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 					ringColors[count] = colorRing;
 					ranges[count] = pSensor->getRange();
 					selected[count] = 0;
+					relations[count] = static_cast<unsigned char>( relation );
 					positions[count] = pSensor->owner->getPosition();
 					count++;
 
@@ -470,6 +481,7 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 	}
 
 	unsigned long colorBlip, colorRing;
+	mc2::iff::Relation relation = mc2::iff::Relation::Own;
 
 	//-----------------------------------------------------	
 	// draw the movers
@@ -489,8 +501,9 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 				{
 					if (mover->isOnGUI())
 					{
-						colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Own, mover->getSelected());
-						mover->getStatus() == OBJECT_STATUS_SHUTDOWN ? colorRing = 0 : colorRing =  mc2::iff::ringColor(mc2::iff::Relation::Own);
+						relation = mc2::iff::Relation::Own;
+						colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Own, mover->getSelected(), palette);
+						mover->getStatus() == OBJECT_STATUS_SHUTDOWN ? colorRing = 0 : colorRing =  mc2::iff::ringColor(mc2::iff::Relation::Own, palette);
 					}
 					else
 						continue;
@@ -499,8 +512,9 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 				{
 					if (mover->isOnGUI() && land->IsGameSelectTerrainPosition(mover->getPosition()) && mover->pathLocks)
 					{
-						colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Ally, mover->getSelected());
-						mover->getStatus() == OBJECT_STATUS_SHUTDOWN ? colorRing = 0 : colorRing =  mc2::iff::ringColor(mc2::iff::Relation::Ally);
+						relation = mc2::iff::Relation::Ally;
+						colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Ally, mover->getSelected(), palette);
+						mover->getStatus() == OBJECT_STATUS_SHUTDOWN ? colorRing = 0 : colorRing =  mc2::iff::ringColor(mc2::iff::Relation::Ally, palette);
 					}
 					else
 						continue;
@@ -512,8 +526,9 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 				&&	(mover->getEcmRange() <= 0.0f) ) ))	//Do not draw sensor-only ECM mechs.
 			{
 				//Not on our side.  Draw by contact status
-				colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Enemy, mover->getSelected());
-				colorRing = mc2::iff::ringColor(mc2::iff::Relation::Enemy);
+				relation = mc2::iff::Relation::Enemy;
+				colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Enemy, mover->getSelected(), palette);
+				colorRing = mc2::iff::ringColor(mc2::iff::Relation::Enemy, palette);
 				
 			}
 			else
@@ -525,6 +540,7 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 			ringColors[count] = colorRing;
 			ranges[count] = range;
 			selected[count] = mover->getSelected();
+			relations[count] = static_cast<unsigned char>( relation );
 			positions[count] = mover->getPosition();
 			count++;
 
@@ -643,7 +659,9 @@ bool GameTacMap::renderImGui()
 	glm::vec3 positions[MAX_MOVERS];
 	unsigned long ranges[MAX_MOVERS];
 	bool		  selected[MAX_MOVERS];
-	const int count = collectBlips( colors, ringColors, positions, ranges, selected );
+	unsigned char relations[MAX_MOVERS];
+	const int count = collectBlips( colors, ringColors, positions, ranges, selected, relations );
+	const bool cues = mc2::options::current().iffShapes;
 
 	for ( int i = 0; i < count; i++ )
 	{
@@ -679,6 +697,13 @@ bool GameTacMap::renderImGui()
 							  argbToImU32( colors[i] ) );
 			else
 				dl->AddRectFilled( a, b, argbToImU32( colors[i] ) );
+			if ( cues )
+			{
+				mc2::iff::Segment seg[4];
+				const int n = mc2::iff::cueSegments( mc2::iff::cueFor( static_cast<mc2::iff::Relation>( relations[i] ) ), v.x + .05f, v.y + .05f, 2.05f, seg );
+				for ( int s = 0; s < n; ++s )
+					dl->AddLine( toPanel( seg[s].x0, seg[s].y0 ), toPanel( seg[s].x1, seg[s].y1 ), argbToImU32( colors[i] ), 1.5f );
+			}
 		}
 		bSel = 1;
 	}
@@ -874,6 +899,27 @@ void GameTacMap::drawBlip( const glm::vec3& pos, long color, int type )
 	triangle[1].v = triangle[2].v = .250001f;
 
 	gos_DrawQuads( triangle, 4 );
+}
+
+// ACCESS-02: the IffShapes cue around one blip (legacy path), in the blip's colour, on the same centre drawBlip uses.
+void GameTacMap::drawCue( const glm::vec3& pos, unsigned char relation, unsigned long color )
+{
+	if ( color == 0 )
+		return;
+	gos_VERTEX centre;
+	worldToTacMap( const_cast<glm::vec3&>( pos ), centre );
+	mc2::iff::Segment seg[4];
+	const int n = mc2::iff::cueSegments( mc2::iff::cueFor( static_cast<mc2::iff::Relation>( relation ) ), centre.x + .05f, centre.y + .05f, 2.05f, seg );
+	if ( n == 0 )
+		return;
+	gos_SetRenderState( gos_State_Texture, 0 );
+	gos_VERTEX ln[2];
+	for ( auto& v : ln ) { v.z = 0; v.rhw = .5f; v.argb = color; v.frgb = 0; v.u = v.v = 0; }
+	for ( int s = 0; s < n; ++s )
+	{
+		ln[0].x = seg[s].x0; ln[0].y = seg[s].y0; ln[1].x = seg[s].x1; ln[1].y = seg[s].y1;
+		gos_DrawLines( ln, 2 );
+	}
 }
 
 void GameTacMap::drawPilotRadar( ImDrawList* dl, float x, float y, float size, const glm::vec3& centre, glm::vec2 heading, float rangeMeters, float coneHalfDeg )

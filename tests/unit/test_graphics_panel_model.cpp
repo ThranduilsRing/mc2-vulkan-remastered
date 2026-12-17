@@ -403,3 +403,20 @@ TEST_CASE("graphics panel/Reduce flashes row: VISUAL column of the ACCESSIBILITY
     mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\n", *o, "true"));
     CHECK(loaded.reduceFlashes);
 }
+
+TEST_CASE("graphics panel/ACCESS-02 map colour and shape rows: Display, default the stock map") {
+    const gp::Row* colours = nullptr;
+    const gp::Row* shapes = nullptr;
+    for (const auto& row : gp::kRows) {
+        if (std::string(row.key) == "IffPalette") colours = &row;
+        if (std::string(row.key) == "IffShapes") shapes = &row;
+    }
+    REQUIRE(colours != nullptr);
+    REQUIRE(shapes != nullptr);
+    CHECK(colours->section == gp::Section::Display);
+    CHECK(shapes->section == gp::Section::Display);
+    CHECK(colours->count == 4);
+    CHECK(std::string(colours->choices[0]) == "Stock");
+    CHECK(mo::RenderOptions{}.iffPalette == 0);
+    CHECK_FALSE(mo::RenderOptions{}.iffShapes);
+}

@@ -185,7 +185,7 @@ struct HudObjective {
     int marker = 0, status = 0;
     long points = 0, color = 0;
 };
-struct HudBlip { glm::vec3 position{}; unsigned long color = 0, ring = 0, range = 0; bool selected = false; };
+struct HudBlip { glm::vec3 position{}; unsigned long color = 0, ring = 0, range = 0; bool selected = false; unsigned char relation = 0; };   // relation: mc2::iff::Relation (ACCESS-02 shape cues)
 struct HudVtol { void* appearance = nullptr; void* dust = nullptr; void* beam = nullptr; glm::vec3 position{}; };
 struct HudSnapshot {
     std::vector<HudMover> movers;
