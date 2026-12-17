@@ -9,6 +9,7 @@ for _p in (ROOT / "tools", ROOT / "tools" / "ops", ROOT / "scripts"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import console_child  # noqa: E402
 import scratch_reap  # noqa: E402
 import watchdog as wd  # noqa: E402
 from smoke_lib import host_os  # noqa: E402
@@ -22,7 +23,7 @@ def _seed_in_child(env_value):
         env["MC2_LEAN_SEED"] = env_value
     code = "import sys; sys.path.insert(0, sys.argv[1]); from smoke_lib.paths import LEAN_SEED_ROOT; print(LEAN_SEED_ROOT)"
     return subprocess.run([sys.executable, "-c", code, str(ROOT / "scripts")], env=env, capture_output=True, text=True,
-                          check=True).stdout.strip()
+                          check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
 
 
 def test_lean_seed_defaults_to_a_and_honours_env():

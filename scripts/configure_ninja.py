@@ -37,7 +37,19 @@ DEFAULT_TARGETS = ["mc2", "mc2_asset_viewer"] if os.name == "nt" else ["mc2"]
 
 
 SCCACHE_EXE = os.environ.get("MC2_SCCACHE", "A:/Games/tools/sccache/sccache.exe")
-SCCACHE_DIR = os.environ.get("SCCACHE_DIR", "A:/mc2-build/compile-cache")
+_LEGACY_SCCACHE_DIRS = ("e:/mc2-compile-cache", "g:/mc2-build/compile-cache")  # drive-path: ok legacy values
+
+
+def _is_legacy_cache_dir(value):
+    return value.replace("\\", "/").rstrip("/").lower() in _LEGACY_SCCACHE_DIRS
+
+
+# 12-16: G: (the old cache SSD) is dead; shells started before the user env moved to A: still carry SCCACHE_DIR=G:/... Every user of
+# SCCACHE_DIR (ensure_cache_server compares it with the running server) must see the live directory, not only compile_cache_env.
+_DEFAULT_SCCACHE_DIR = "A:/mc2-build/compile-cache"
+SCCACHE_DIR = os.environ.get("SCCACHE_DIR", _DEFAULT_SCCACHE_DIR)
+if _is_legacy_cache_dir(SCCACHE_DIR):
+    SCCACHE_DIR = _DEFAULT_SCCACHE_DIR
 # Every cached compile goes through this wrapper, not sccache directly: see its docstring (replayed /showIncludes paths).
 LAUNCHER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_launcher.py").replace("\\", "/")
 
@@ -69,8 +81,8 @@ def compile_cache_env(root):
     """Share cache keys by stripping each checkout's own root from compiler inputs."""
     roots = list(SCCACHE_FIXED_ROOTS)   # constant, independent of `root` and of the registered worktrees
     # 12-16: G: (the old cache SSD) is dead; shells started before the user env moved to A: still carry SCCACHE_DIR=G:/...
-    legacy = SCCACHE_DIR.replace("\\", "/").rstrip("/").lower() in ("e:/mc2-compile-cache", "g:/mc2-build/compile-cache")  # drive-path: ok legacy values
-    return {"SCCACHE_DIR": "A:/mc2-build/compile-cache" if legacy else SCCACHE_DIR,
+    legacy = _is_legacy_cache_dir(SCCACHE_DIR)
+    return {"SCCACHE_DIR": _DEFAULT_SCCACHE_DIR if legacy else SCCACHE_DIR,
             "SCCACHE_CACHE_SIZE": "50G" if legacy else os.environ.get("SCCACHE_CACHE_SIZE", "50G"),
             "SCCACHE_BASEDIRS": ";".join(roots),
             "SCCACHE_DIRECT": "false"}  # direct mode keys on source text and can replay another checkout's stored include list

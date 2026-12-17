@@ -89,9 +89,12 @@ def test_normals_judged_by_angle_and_non_unit_source_is_kept_lossless():
     assert "ang" in bc.judge(bc.measure([short], [short], "normal"))
 
 
-def test_stock_member_bytes_convert_through_the_cached_path(tmp_path):
+def test_stock_member_bytes_convert_through_the_cached_path(tmp_path, monkeypatch):
     """stock.mc2pak members arrive as bytes; the cached converter used to call Path(bytes).read_bytes() and skipped ~2,267 textures."""
     import io
+    import shutil
+    # The pak cache keeps a 30 GiB host floor (test_deploy_disk_space pins it); this test is about the bytes path, not the host's free space.
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: type("Usage", (), {"free": 100 * 2**30, "total": 200 * 2**30, "used": 100 * 2**30})())
     from PIL import Image
     buf = io.BytesIO()
     Image.fromarray(np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4), "RGBA").save(buf, "PNG")

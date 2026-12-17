@@ -152,10 +152,32 @@ UNIT_RUN_TIMEOUT_S = 900  # a hung doctest exit once held the MSVC pdb for 80 mi
 TREE_LOCK_WAIT_S = 1800   # a cold mc2_tests build in the other holder (harnesses step) finishes well inside this
 
 
+_TOOLCHAIN_KEYS = re.compile(r"^(?:CMAKE_TOOLCHAIN_FILE|Z_VCPKG_ROOT_DIR|_VCPKG_INSTALLED_DIR):[A-Z]+=(.+)$", re.M)
+
+
+def drop_stale_toolchain_cache(bdir):
+    """A cache whose toolchain/vcpkg path no longer exists (12-16: G: died, deps moved) can only fail: CMake re-includes the dead
+    toolchain from CMakeFiles/<ver>/CMakeSystem.cmake on every regeneration. Drop the cache so the next configure starts fresh."""
+    cache_file = bdir / "CMakeCache.txt"
+    try:
+        cache = cache_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    dead = [p.strip() for p in _TOOLCHAIN_KEYS.findall(cache) if p.strip() and not Path(p.strip()).exists()]
+    if not dead:
+        return False
+    print(f"[contracts] {bdir.name}: cache names a missing toolchain path ({dead[0]}); reconfiguring fresh", flush=True)
+    cache_file.unlink(missing_ok=True)
+    shutil.rmtree(bdir / "CMakeFiles", ignore_errors=True)
+    (bdir / "mc2_unit_configure.json").unlink(missing_ok=True)
+    return True
+
+
 def prepare_unit_tree(bdir, configure):
     """Reuse configure arguments; CMake's build system tracks source/include changes."""
     receipt = bdir / "mc2_unit_configure.json"
     signature = json.dumps(configure)
+    drop_stale_toolchain_cache(bdir)
     configured = ((bdir / "CMakeCache.txt").is_file() and receipt.is_file()
                   and receipt.read_text(encoding="utf-8") == signature)
     if configured:

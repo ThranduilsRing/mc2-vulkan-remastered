@@ -896,7 +896,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if sys.version_info < MIN_PY and not os.environ.get("MC2_MERGE_RUN_REEXEC"):   # never gate with an interpreter the deploy refuses
         env = dict(os.environ, MC2_MERGE_RUN_REEXEC="1")
-        return subprocess.call(["py", "-3", str(Path(__file__).resolve()), *(argv if argv is not None else sys.argv[1:])], env=env)  # background-launch: allow re-exec of this python merge driver under a newer python, never the game
+        return console_child.run_console(subprocess.call, ["py", "-3", str(Path(__file__).resolve()), *(argv if argv is not None else sys.argv[1:])], env=env)  # background-launch: allow re-exec of this python merge driver under a newer python, never the game
     repo = os.path.abspath(a.repo or os.getcwd())
     try:   # below-normal priority, off the game cores, for us and every child (builds never compete with the owner's game)
         from smoke_lib import lane_pin

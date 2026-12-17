@@ -11,7 +11,10 @@ def text(rel):
 
 
 MAINMENU_NAME = r"std::string typed = std::string\( savePath \) \+ .*nameFits = typed\.size\(\) < sizeof\(name\)"
-MAINMENU_SAVE = r"scratchName.*const long saved = LogisticsData::instance->save\( file \);.*saved == 0 && mc2::platform::ReplaceNativeFile\( scratchName, name \)"
+# 9704fbdf7b moved the menu save sequence into mc2::saveLogisticsFile (code/menu_save.h, doctest test_menu_save_staged.cpp): the menu must
+# route LogisticsData::save through it and advance only on its success; the seam must stage through saveStaged and replace only after a clean close.
+MAINMENU_SAVE = r"saveOk = mc2::saveLogisticsFile\( name, file,.*LogisticsData::instance->save\( f \);.*mc2::platform::ReplaceNativeFile\(.*if \( saveOk \)\s*status = NEXT;"
+MENU_SAVE_SEAM = r"return saveStaged\( name,.*createWithCase\(.*return save\( file \);.*file\.close\(\); return !file\.writeFailed\(\);.*replace, remove \);"
 DELETE_PROMPT = r"save_delete::resolve\( tmpName, listed \);\s*if \( !resolved \)\s*return 0;.*deleteTargetName = \*resolved;.*const std::string promptString"
 LOAD_FAILS = r"!restored\) \{.*f\.incompatibleSave = true;.*return;"
 LOAD_CALLER = r"loadLogistics\(f\);\s*if \(f\.incompatibleSave\) \{.*destroy\(\);"
@@ -21,6 +24,7 @@ SAVE_VOLUME = r"parent_path\(\)\.string\(\);.*gos_GetDriveFreeSpace\(saveDir\.em
 ROWS = [
     ("code/mainmenu.cpp", MAINMENU_NAME, "strcpy( name, savePath );\n\t\t\t\tstrcat( name, getFileName().c_str() );"),
     ("code/mainmenu.cpp", MAINMENU_SAVE, "LogisticsData::instance->save( file );\n\t\t\t\t\tLogisticsSaveDialog::instance()->end();"),
+    ("code/menu_save.h", MENU_SAVE_SEAM, "file.create( name );\n\tsave( file );\n\tfile.close();\n\treturn true;"),
     ("code/logisticsdialog.cpp", DELETE_PROMPT, "selectedName = from_c( pFileName );\n\t\t\t\t\tbreak;\n\t\t}\n\t\t\tconst std::string promptString"),
     ("code/saveload_load.cpp", LOAD_FAILS, "MC2_LOG(Io, Error, \"in-mission save: the logistics data could not be fully restored (code {}), continuing\""),
     ("code/saveload.cpp", LOAD_CALLER, "loadInterface(f);\n\tloadLogistics(f);\n\tloadActivateAndFinalize();"),
