@@ -69,6 +69,7 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 | `VSync` | `l` | 0 to 2 | sync mode |
 | `FrameRateLimit` | `l` | 0 to 6 | frame cap steps |
 | `UiScale`, `CursorSize` | `l` | 0 to 3 | interface and cursor size |
+| `TextScale` | `l` | 0 to 4 | **Text size**: menu, options and ImGui panel text, 0 100% (default) to 4 200% in 25% steps |
 | `UpdatedTrees` | `b` | `TRUE` or `FALSE` | **Trees**: Classic (`FALSE`) or Remastered (`TRUE`) |
 | `MenuStyle` | `l` | 0 to 2 | **Menu style**: Classic, Remastered clean or Remastered worn (applies after a restart) |
 | `ReduceFlashes` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > Reduce flashes**: explosion light and bright weapon flashes at about a third (`FALSE` ships) |

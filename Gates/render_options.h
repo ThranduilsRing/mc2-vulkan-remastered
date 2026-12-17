@@ -30,6 +30,7 @@ struct RenderOptions {
     int uiScale = 1; // in-mission HUD and pause menu scale: 0 75%, 1 100% (the shipped look), 2 125%, 3 150%
     bool pilotHealthBar = true; // six health pips in a row above the pilot portrait on the roster card
     int cursorSize = 0; // mouse cursor scale: 0 1x, 1 1.5x, 2 2x, 3 3x
+    int textScale = 0; // ACCESS-03: menu, options and ImGui panel text size: 0 100% (the shipped look), 1 125%, 2 150%, 3 175%, 4 200%
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
     bool updatedTrees = false;
     int menuStyle = 0; // main-menu frame and buttons: 0 Classic (default until the owner picks), 1 Remastered clean, 2 Remastered worn; applies at the next launch
@@ -248,6 +249,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("FogOfWarDarkening",             &RenderOptions::fogOfWarDarkening),
     detail::longOpt ("UiScale",                       &RenderOptions::uiScale, 0, 3),
     detail::longOpt ("CursorSize",                    &RenderOptions::cursorSize, 0, 3),
+    detail::longOpt ("TextScale",                     &RenderOptions::textScale, 0, 4),
     detail::longOpt ("TexAnisoTerrain",               &RenderOptions::texAnisoTerrain, 0, 4),
     detail::longOpt ("TexAnisoProps",                 &RenderOptions::texAnisoProps, 0, 4),
     detail::longOpt ("TexAnisoMechs",                 &RenderOptions::texAnisoMechs, 0, 4),
