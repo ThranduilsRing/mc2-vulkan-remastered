@@ -2494,6 +2494,8 @@ def selftest():
         assert verify(src, packs) == 0
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import apply_pack
+        # The pin (scripts/pak-pin.json, 73310fc252) guards the game's paks; this packs a scratch install made above (as scripts/tests/conftest.py does).
+        os.environ['MC2_PAK_PIN_FILE'] = 'none'
         assert apply_pack.main([str(dst), str(packs), '--clone-from', str(src)]) == 0
         assert gate(dst) == 0, 'gate must pass on the packed install'
         assert gate(dst, True) == 0, 'strict gate must pass on a fully converted install'
