@@ -364,6 +364,9 @@ def _reuse_repo(tmp_path, monkeypatch):
         calls.append(text)
         return 1 if "exit 1" in text else 0
     monkeypatch.setattr(pc_run, "run_cmd", fake_run_cmd)
+    # these fixtures build no real exe: treat the install exe as HEAD's (test_a_game_receipt_is_not_reused_over_an_exe_stamped_with_another_commit
+    # models the stamp itself)
+    monkeypatch.setattr(pc_run, "exe_at_head", lambda exe, head: True)
     return repo, calls
 
 
@@ -536,3 +539,46 @@ def test_game_rows_keep_their_receipts_across_a_tooling_only_base_move(tmp_path,
     n = len(calls)
     assert pc_run.run_rows(rows, repo) == 0
     assert sum("echo game" in c for c in calls[n:]) == 1
+
+
+def test_a_game_receipt_is_not_reused_over_an_exe_stamped_with_another_commit(tmp_path, monkeypatch, capsys):
+    """merge-1217-153443: the stack was re-made on b8eea133a7 (a tooling-only main move), so runtime_tree_key and the install exe were unchanged
+    and pc_run reused the build + game receipts of the previous window's head 4c7597cb. Nothing relinked: merge_gate's preflight failed
+    (mc2.exe embedded 4c7597cbe59c vs HEAD c7eda5ba83) and every determinism/saveload row HARD FAILed DEPLOY_FINGERPRINT. A game row (the build
+    row included) is reused only while the install exe embeds HEAD; otherwise the build relinks + deploys first and the rows run on that exe."""
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    _commit_file(repo, "code/a.cpp", "int a;\n")
+    install = tmp_path / "inst"
+    install.mkdir()
+    exe = install / "mc2.exe"
+    head = lambda: pc_run.git(repo, "rev-parse", "HEAD")  # noqa: E731
+    base = pc_run.run_cmd
+
+    def run_cmd(spec, ctx, log, timeout):   # ninja_build "relinks": the exe now embeds HEAD (and its bytes change, like a real relink)
+        rc = base(spec, ctx, log, timeout)
+        if isinstance(spec, dict) and any("ninja_build.py" in str(a) for a in spec.get("argv", [])):
+            exe.write_text(head(), encoding="utf-8")
+        return rc
+    monkeypatch.setattr(pc_run, "run_cmd", run_cmd)
+    monkeypatch.setattr(pc_run, "exe_at_head", lambda path, sha: Path(path).is_file() and Path(path).read_text(encoding="utf-8") == sha)
+    monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda inst: ([], []))
+    real_plan = pc_run.plan
+
+    def plan(row, ctx):
+        s = real_plan(row, ctx)
+        return pc_run.Step(s.row, s.name, s.kind, s.cmds, s.timeout, needs_build=True) if row == "sh:echo game" else s
+    monkeypatch.setattr(pc_run, "plan", plan)
+    rows = ["sh:echo game"]
+    assert pc_run.run_rows(rows, repo, install=install) == 0
+    assert exe.read_text(encoding="utf-8") == head()
+    k1 = pc_run.runtime_tree_key(repo)
+    assert pc_run.run_rows(rows, repo, install=install) == 0                    # same HEAD, exe embeds it: reused, no build
+    _commit_file(repo, "tools/ops/merge_run.py", "X = 1\n")                     # tooling-only move: same game inputs, exe stamped with the old HEAD
+    assert pc_run.runtime_tree_key(repo) == k1 and exe.read_text(encoding="utf-8") != head()
+    capsys.readouterr()
+    n = len(calls)
+    assert pc_run.run_rows(rows, repo, install=install) == 0
+    out = capsys.readouterr().out
+    assert "row=sh:echo game PASS receipt not reused: install exe does not embed HEAD" in out
+    assert sum("ninja_build.py" in c for c in calls[n:]) == 1 and sum("echo game" in c for c in calls[n:]) == 1   # relinked, then the row ran
+    assert exe.read_text(encoding="utf-8") == head()
