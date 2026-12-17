@@ -771,10 +771,6 @@ void __stdcall InitializeGameEngine()
 				if (result != NO_ERR)
 					fullScreen = true;
 	
-				result = optsFile.readIdLong("Brightness",gammaLevel);
-				if (result != NO_ERR)
-					gammaLevel = 0;
-	
 				result = optsFile.readIdBoolean( "useLeftRightMouseProfile", useLeftRightMouseProfile );
 				if ( result != NO_ERR )
 					useLeftRightMouseProfile = true;
