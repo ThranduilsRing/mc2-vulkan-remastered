@@ -568,6 +568,24 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     const mc2::terrain::TerrainSpecKey* key) {
     TerrainPipelineBuild b;
     terrain_fill_pipeline(b, r, key);
+    // PERF-54 (MC2_DIAG_TAGS=TERRAIN_SPEC only): every specialisation (id=value), the data size and FNV-1a, the create flags and the recipe
+    // fields of each terrain pipeline, so a cold compile and a pipeline-cache hit can be compared line by line. Off by default; no image change.
+    if (mc2_diag::tagRequested("TERRAIN_SPEC")) {
+        std::string ids;
+        uint64_t h = 1469598103934665603ull;
+        for (uint32_t i = 0; i < b.spec.mapEntryCount; ++i) {
+            ids += (i ? " " : "") + std::to_string(b.entries[i].constantID) + "=" + std::to_string(b.data[i]);
+            for (const auto* p = reinterpret_cast<const uint8_t*>(&b.entries[i]); p != reinterpret_cast<const uint8_t*>(&b.entries[i] + 1); ++p) h = (h ^ *p) * 1099511628211ull;
+            for (const auto* p = reinterpret_cast<const uint8_t*>(&b.data[i]); p != reinterpret_cast<const uint8_t*>(&b.data[i] + 1); ++p) h = (h ^ *p) * 1099511628211ull;
+        }
+        vlog("[TERRAIN_SPEC_DUMP] key=%llu quality=%u planar=%d skirt=%d depthOnly=%d depthEqual=%d cache=%d csmDebug=%d flags=0x%x stages=%u frag=%llu layout=%llu "
+             "formats=%d,%d,%d spec_n=%u spec_bytes=%zu spec_fnv=%016llx ids=[%s]",
+             key ? static_cast<unsigned long long>(key->bits) : 0ull, key ? key->quality : 0u, r.planar, r.skirt, r.depthOnly, r.depthEqual, r.cache, r.csmDebug,
+             static_cast<unsigned>(b.gp.flags), b.gp.stageCount, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(r.frag)),
+             static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(r.layout)), static_cast<int>(b.formats[0]), static_cast<int>(b.formats[1]),
+             static_cast<int>(b.rendering.depthAttachmentFormat), b.spec.mapEntryCount, static_cast<size_t>(b.spec.dataSize),
+             static_cast<unsigned long long>(h), ids.c_str());
+    }
     mc2vk::OwnedPipeline pipe;
     mc2vk::create(pipe, r.device, [&](auto* h) { return mc2vk::infra::graphics(r.device, VK_NULL_HANDLE, 1, &b.gp, nullptr, h, r.frame); });
     return pipe;
