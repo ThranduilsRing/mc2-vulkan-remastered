@@ -486,6 +486,13 @@ def _slot_lock(who):
 
 
 def acquire(branch, base=None, reset_branch=False, no_warm=False):
+    from smoke_lib import drive_guard   # owner 12-16: G: died; refuse before claiming rather than fail inside the lane
+    try:
+        drive_guard.check(SCRATCH, drive_guard.FAST)
+        drive_guard.check(INSTALL_ROOT, drive_guard.FAST)
+        drive_guard.check(CRASH_ROOT, drive_guard.BULK)
+    except drive_guard.DriveRefused as ex:
+        sys.exit(f"acquire: {ex}")
     check_disk_budget()
     # A separate process-owned lock avoids nesting register_lane's store lock.
     # Keep selection, branch switch and registration in one critical section.

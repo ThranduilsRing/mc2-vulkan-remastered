@@ -942,6 +942,14 @@ def main(argv=None) -> int:
     if bad:
         print(f"[pc_run] REFUSED: {bad}", file=sys.stderr, flush=True)
         return 2
+    if not a.dry_run:   # owner 12-16: the G: scratch SSD died; refuse before building rather than write onto whatever drive holds the letter
+        from smoke_lib import drive_guard
+        try:
+            drive_guard.check(Path(a.install) if a.install else INSTALL_ROOT, drive_guard.FAST)
+            drive_guard.check(PROOFS, drive_guard.BULK)
+        except drive_guard.DriveRefused as ex:
+            print(f"[pc_run] REFUSED: {ex}", file=sys.stderr, flush=True)
+            return 2
     return run_rows(a.rows, Path(a.repo), install=Path(a.install) if a.install else None, jobs=a.jobs, dry_run=a.dry_run, lock_wait=a.lock_wait, no_build=a.no_build, fresh=a.fresh)
 
 
