@@ -927,8 +927,8 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         [specRecipe, specKey] {
             const auto begin = std::chrono::steady_clock::now();
             auto pipe = build_terrain_pipeline(specRecipe, &specKey);
-            vlog("[TERRAIN_SPEC] compile view=%s key=%llu ok=%d ms=%.3f", specRecipe.planar ? "reflection" : "main",
-                static_cast<unsigned long long>(specKey.bits), static_cast<bool>(pipe), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+            vlog("[TERRAIN_SPEC] compile view=%s key=%llu cache=%d ok=%d ms=%.3f", specRecipe.planar ? "reflection" : "main",
+                static_cast<unsigned long long>(specKey.bits), static_cast<int>(specRecipe.cache), static_cast<bool>(pipe), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
             return pipe;
         }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); });
     s->specSelected = variant ? variant->get() : (useSun ? s->sunPipe.get() : target ? s->planarPipe.get() : s->pipe.get());
@@ -960,9 +960,9 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         }
         char line[512];
         const int len = std::snprintf(line, sizeof line,
-            "{\"type\":\"terrain_state\",\"frame\":%llu,\"key\":%llu,\"sun\":%d,\"specialized\":%d,\"compiling\":%d,\"patches\":%u,"
+            "{\"type\":\"terrain_state\",\"frame\":%llu,\"key\":%llu,\"sun\":%d,\"matcache\":%d,\"specialized\":%d,\"compiling\":%d,\"patches\":%u,"
             "\"lod\":[%u,%u,%u,%u],\"quads\":%llu,\"skirts\":%u,\"morph\":%u,\"stitch\":%u,\"displaced\":%u,\"cam\":[%.1f,%.1f,%.1f]}\n",
-            static_cast<unsigned long long>(mc2::battlebench::frame), static_cast<unsigned long long>(specKey.bits), useSun ? 1 : 0,
+            static_cast<unsigned long long>(mc2::battlebench::frame), static_cast<unsigned long long>(specKey.bits), useSun ? 1 : 0, s->materialCache != nullptr ? 1 : 0,
             variant != nullptr ? 1 : 0, static_cast<int>(variants.compiling()), patchCount, lod[0], lod[1], lod[2], lod[3],
             static_cast<unsigned long long>(quads), skirts, morphs, stitched, displaced,
             feed.cameraPosMC2[0], feed.cameraPosMC2[1], feed.cameraPosMC2[2]);
