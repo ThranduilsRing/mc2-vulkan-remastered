@@ -12,6 +12,7 @@
 #include "warrior_internal.h"
 #include "mc2fmt.h"
 #include "unit_stance.h"
+#include "sim_speed.h"
 #include "net/runtime.h"
 #include "bounded_text.h"
 
@@ -728,6 +729,8 @@ bool limitFrequency = true;
 					if (radioLog.lastUnderFire > (scenarioTime - 20.0))
 						return;
 					radioLog.lastUnderFire = scenarioTime;
+					if (getTeam() && getTeam() == Team::home)
+						mc2::sim::autoPauseRequest();   // ACCESS-15: the interface pauses only if AutoPauseUnderAttack is on
 					break;
 			}
 			switch (message)
