@@ -79,8 +79,13 @@ BUDGET_S = 20 * 60       # owner 12-16: a merge is 20 min of wall; past this no 
 # Per-row caps (s): a hang fails THAT row here. Measured p90 (reviews/merge-and-lane-speed-1216-opus.md (e)): build 528 (cold), lint 205, unit 250,
 # det 241, saveload 217, smoke-lite 437, merge_gate 13 min; smoke-lite also waits for the GPU lease while merge_gate's game stages hold it.
 # build = ninja + deploy_payload; merge-1216-175536: ninja 267 s + a deploy whose hash copy (187 s) and repack ran >10 min under load: 15 min cut it
-ROW_TIMEOUT = {"build": 25 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60,
-               "determinism:mc2_10": 6 * 60, "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 22 * 60}
+# owner 12-17: load-tolerant (worst seen: contracts 601 s and det-deploy 601 s killed at 600 s caps, gate 1274 s of 1320, build 1080 s): every
+# cap is 5x its measured base so a loaded PC finishes the row; a real hang still dies at the cap (dispatch's 45 min merge kill comes first).
+LOAD_FACTOR = 5
+ROW_TIMEOUT = {k: v * LOAD_FACTOR for k, v in {
+    "build": 25 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60, "determinism:mc2_10": 6 * 60,
+    "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 22 * 60}.items()}
+DEFAULT_ROW_TIMEOUT = 900 * LOAD_FACTOR   # owner 12-17: load-tolerant (worst seen: det-deploy killed at 601 s)
 # Headless only: the gate's mission-load + tier1 (mc2_01 + mc2_10, validation on) are the window's GPU rows on the PC's one XTX; smoke-lite
 # repeated tier1 and held the lease 120 s in front of them (merge-1217-001055). The review's S4a: "drop smoke-lite from the merge set".
 SIM_CHAIN = ("determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")
@@ -641,7 +646,7 @@ class Merge:
         t = self.c.now()
         log = self.pdir / ndir / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', name)}.log"
         self.hb(f"{ndir} row {name} running")
-        rc, to = self.c.launch(argv, self.c.repo, self.env(), log, ROW_TIMEOUT.get(name, 900)).wait()
+        rc, to = self.c.launch(argv, self.c.repo, self.env(), log, ROW_TIMEOUT.get(name, DEFAULT_ROW_TIMEOUT)).wait()
         r = Row(name, rc, self.c.now() - t, str(log), to)
         self.rows.append(r)
         self.hb(f"{ndir} row {name} {'PASS' if r.ok else 'TIMEOUT' if to else 'FAIL'} {r.secs:.0f}s")

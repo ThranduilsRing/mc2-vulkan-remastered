@@ -310,7 +310,7 @@ def sim_evidence_problems(vpath: Path, candidate: str, required=None) -> list[st
         for name in required:
             status = sim.get("rows", {}).get(name, {}).get("status")
             # A perf_counter-only note never fails a row (lane rules; merge_gate.passed); REUSED stays refused here.
-            if status != "PASS" and not str(status).startswith("PASS (perf_counter-only WARN"):
+            if status != "PASS" and not str(status).startswith(("PASS (perf_counter-only WARN", "PASS (load-timing WARN")):   # owner 12-17
                 why.append(f"sim row {name}: {status or 'MISSING'} (explicit PASS required)")
         payload = vpath.parent / "payload.tar"
         expected = (vpath.parent / "payload.sha256").read_text().split()[0]

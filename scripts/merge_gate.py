@@ -406,7 +406,42 @@ def zero_rows_status(output, status, nightly=False):
 
 
 def stage_passed(status):
-    return status == "PASS" or status.startswith(("REUSED:", "PASS (perf_counter-only WARN", "PASS (host-INFRA rows", ADVISORY_PREFIX))
+    return status == "PASS" or status.startswith(("REUSED:", "PASS (perf_counter-only WARN", "PASS (host-INFRA rows", ADVISORY_PREFIX,
+                                                  LOAD_TIMING_PREFIX))
+
+
+# owner 12-17 ("valid except for a dumbass test, is valid"): a row whose ONLY failure is a load-timing check is a WARN, not a FAIL.
+# Load-timing: SLOW_LOAD, MAIN_STALL, a post-load hitch, and a hang-watchdog bundle (Crash.cpp hang_dump_body: a live-process dump; the game
+# kept running). A crash bundle, a missing EXIT_REASON, a harness failure, wrong output and every other row's own FAIL stay FAIL; a game
+# that never ends is still killed at its row cap and fails there.
+LOAD_TIMING_PREFIX = "PASS (load-timing WARN: "
+LOAD_TIMING_PROBLEM_RE = re.compile(r"^(?:SLOW_LOAD \d+ ms > \d+ ms|MAIN_STALL begin gap_ms=|frame \d+ ms > \d+ ms after load)")
+HANG_BUNDLE_REASON = "main-thread hang watchdog"
+PP_CASE_RE = re.compile(r"^\[PLAYER_PATH\] (\S+): (PASS|FAIL PRODUCT|FAIL HARNESS|FAIL) wall=\S+ videos=\d+ ?(.*)$", re.M)
+
+
+def load_timing_status(name, status, output, new_crashes, read_reason=crash_delta.real):
+    """(status, crashes still to red the row). A row failing only on load-timing checks reads LOAD_TIMING_PREFIX + its notes; hang-watchdog
+    bundles are absorbed into that WARN only when the row is otherwise green or load-timing-only and no real crash bundle appeared."""
+    if any(not r.startswith(HANG_BUNDLE_REASON) for _, r in new_crashes):
+        return status, new_crashes
+    notes = [f"hang-watchdog bundle {d}" for d, _ in new_crashes]
+    if not stage_passed(status):
+        last = {case: (verdict, text) for case, verdict, text in PP_CASE_RE.findall(output or "")} if name == "playpath" else {}
+        failing = [text for verdict, text in last.values() if verdict != "PASS"]
+        if (status != "FAIL PRODUCT" or not failing or any(verdict not in ("PASS", "FAIL PRODUCT") for verdict, _ in last.values())):
+            return status, new_crashes
+        problems = [p.strip() for text in failing for p in text.split("; ") if p.strip()]
+        for p in problems:
+            hang = p.startswith("crash bundle ") and (read_reason(Path(p[len("crash bundle "):].strip())) or "").startswith(HANG_BUNDLE_REASON)
+            if not (hang or LOAD_TIMING_PROBLEM_RE.match(p)):
+                return status, new_crashes
+        notes = problems + [n for n in notes if not any(n.split()[-1] in p for p in problems)]
+    if not notes:
+        return status, new_crashes
+    warn = LOAD_TIMING_PREFIX + "; ".join(notes).replace("|", "/")[:600] + ")"
+    print(f"[merge_gate] {name}: {warn} (owner 12-17: a load-timing-only failure warns)", flush=True)
+    return warn, []
 
 
 def farm_key(command):
@@ -2629,7 +2664,8 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
             status = post_deploy_data_status(name, command, status)
             # A real crash bundle is a red whatever the row said (owner rule: a lost device is a real red), so it is read after every advisory
             # path above and is not swallowed by them. The sentinel record of a harness-killed game is not a bundle (crash_delta.real).
-            if new_crashes := crashes.new_real():
+            status, new_crashes = load_timing_status(name, status, getattr(result, "stdout", "") or "", crashes.new_real())
+            if new_crashes:
                 status = CRASH_STATUS + ", ".join(f"{d} ({r})" for d, r in new_crashes)
                 CRASHES.extend(dict(row=name, dir=d, reason=r) for d, r in new_crashes)
                 print(f"[merge_gate] {name}: {status}", flush=True)
