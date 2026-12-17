@@ -71,3 +71,35 @@ def test_real_crash_and_other_row_failures_are_untouched():
     assert judge("saveload-mc2_01", "FAIL (1)", "", [("C:/i/crashes/hang1", HANG)]) == ("FAIL (1)", [("C:/i/crashes/hang1", HANG)])
     assert judge("determinism-mc2_10", "FAIL (1)", PP_TIMING) == ("FAIL (1)", [])
     assert judge("tier1", "PASS", "") == ("PASS", [])
+
+
+SMOKE_HANG = ("# Smoke run 2026-12-17T16-44-27-472662-65196  tier=tier1  profile=stock  result=FAIL (1/2 passed)\n\n"
+              "> **DEPLOY_FINGERPRINT:** PASS (required)\n\n"
+              "| Mission | Result | Bucket                 | Frames | Avg FPS | p1% | Load ms | Δ destroys |\n"
+              "|---------|--------|------------------------|--------|---------|-----|---------|-----------|\n"
+              "| mc2_01  | PASS   |                        | 1761   | 117     | 29  | 62471   | +0        |\n"
+              "| mc2_10  | FAIL   | crash_bundle           | 583    | 14      | 14  | 40286   | +0        |\n\n"
+              "## Failures\n### mc2_10 — crash_bundle\nC:/i/crashes/hang1 (" + HANG + ")\n")
+
+
+def test_tier1_failing_only_on_a_hang_bundle_is_a_warn():
+    # merge-1217-162512: tier1 mc2_10 froze 15 s on a loaded PC (HUNG end hung_ms=15348 pf_delta=23351), ran on at 90 fps and exited clean
+    status, crashes = judge("tier1", "FAIL (1)", SMOKE_HANG, [("C:/i/crashes/hang1", HANG)])
+    assert status.startswith(merge_gate.LOAD_TIMING_PREFIX) and "hang1" in status and crashes == []
+    assert merge_gate.stage_passed(status)
+
+
+def test_tier1_with_any_other_problem_stays_fail():
+    hang = [("C:/i/crashes/hang1", HANG)]
+    other = SMOKE_HANG.replace("| crash_bundle           |", "| crash_bundle,timeout   |")
+    assert judge("tier1", "FAIL (1)", other, hang) == ("FAIL (1)", hang)                        # never recovered: killed at its cap
+    both = SMOKE_HANG.replace("| mc2_01  | PASS   |                        |", "| mc2_01  | FAIL   | content_error          |")
+    assert judge("tier1", "FAIL (1)", both.replace("(1/2", "(0/2"), hang) == ("FAIL (1)", hang)
+    invalid = SMOKE_HANG.replace("\n\n> **DEPLOY", "\n\n> **RUN INVALID — the missions' results do not count.**\n\n> **DEPLOY")
+    assert judge("tier1", "FAIL (1)", invalid, hang) == ("FAIL (1)", hang)                      # wrong binary
+    assert judge("tier1", "FAIL (1)", SMOKE_HANG, []) == ("FAIL (1)", [])                       # crash_bundle with no hang bundle
+    real = hang + [("C:/i/crashes/real1", "EXCEPTION_ACCESS_VIOLATION")]
+    assert judge("tier1", "FAIL (1)", SMOKE_HANG, real) == ("FAIL (1)", real)
+    assert judge("tier1", "INFRA (3): x", SMOKE_HANG, hang) == ("INFRA (3): x", hang)
+    short = SMOKE_HANG.replace("| mc2_01  | PASS   |                        | 1761   | 117     | 29  | 62471   | +0        |\n", "")
+    assert judge("tier1", "FAIL (1)", short, hang) == ("FAIL (1)", hang)                        # a mission row missing: not judged
