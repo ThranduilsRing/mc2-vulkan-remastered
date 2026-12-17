@@ -30,6 +30,9 @@ struct DisplayContactHold {
     float lastDetected = -2.0f;
     float lastChange = -2.0f;
     int shownLevel = 0; // 0 nothing, 1 sensor icon, 2 model
+    // CONTACT_VIS proof rows (GAMEPLAY-04.1): the raw and shown levels last traced; -1 = never traced.
+    int tracedRaw = -1, tracedShown = -1;
+    static constexpr int level(const ContactVisibility& c) { return c.model ? 2 : c.blip ? 1 : 0; }
     ContactVisibility detected, shown;
     ContactVisibility update(ContactVisibility contact, float now) {
         if (now < lastSeen) lastSeen = -100.0f;
@@ -39,14 +42,22 @@ struct DisplayContactHold {
         if (contact.model) lastSeen = now;
         const ContactVisibility want = now - lastSeen < kModelHold ? contactVisibility(CONTACT_VISUAL)
             : !contact.blip && now - lastDetected < kHold ? detected : contact;
-        const int level = want.model ? 2 : want.blip ? 1 : 0;
-        if (level != shownLevel) {
+        const int wantLevel = level(want);
+        if (wantLevel != shownLevel) {
             if (now - lastChange < kHold) return shown;
-            shownLevel = level;
+            shownLevel = wantLevel;
             lastChange = now;
         }
         shown = want;
         return want;
+    }
+    // True once per change of the raw (detected) or shown level since the last call; call after update().
+    bool traceChanged(const ContactVisibility& raw) {
+        const int r = level(raw);
+        if (r == tracedRaw && shownLevel == tracedShown) return false;
+        tracedRaw = r;
+        tracedShown = shownLevel;
+        return true;
     }
 };
 } // namespace mc2

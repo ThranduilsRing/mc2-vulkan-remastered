@@ -117,3 +117,34 @@ TEST_CASE("contact transitions: leaving and re-entering sensor range is one chan
     CHECK(r.firstShownTick <= r.firstSensorTick);
     CHECK(r.minGapTicks >= int(mc2::DisplayContactHold::kHold * 60.0f) - 1);
 }
+
+TEST_CASE("contact transitions: CONTACT_VIS trace fires once per raw or shown level change")
+{
+    // The [CONTACT_VIS v1] row (Mover::traceDisplayContact) prints when traceChanged is true. It must fire on the first
+    // frame, on every raw-level change and on every shown-level change, and never on a frame where neither moved.
+    mc2::DisplayContactHold hold;
+    int rows = 0, rawChanges = 0, shownChanges = 0;
+    int lastRaw = -1, lastShown = -1;
+    for (int t = 0; t < kTicks; ++t) {
+        // LOS flicker pattern: sensor for 2 s, then visual with a 0.25 s gap every second, then gone after 40 s.
+        const int q = t < 120 ? int(CONTACT_SENSOR_QUALITY_2)
+            : t < 2400 ? ((t % 60) < 15 ? int(CONTACT_SENSOR_QUALITY_2) : int(CONTACT_VISUAL)) : int(CONTACT_NONE);
+        const auto raw = mc2::contactVisibility(q);
+        const auto shown = hold.update(raw, t * kDt);
+        const int r = levelOf(raw), s = levelOf(shown);
+        CHECK(s == hold.shownLevel);   // the row prints shownLevel: it must be the level of what was drawn
+        const bool fired = hold.traceChanged(raw);
+        const bool moved = r != lastRaw || s != lastShown;
+        CHECK(fired == moved);
+        rows += fired ? 1 : 0;
+        rawChanges += (lastRaw >= 0 && r != lastRaw) ? 1 : 0;
+        shownChanges += (lastShown >= 0 && s != lastShown) ? 1 : 0;
+        lastRaw = r;
+        lastShown = s;
+        CHECK_FALSE(hold.traceChanged(raw));   // a second call in the same frame never repeats the row
+    }
+    CHECK(rows >= 1 + rawChanges);
+    CHECK(rows <= 1 + rawChanges + shownChanges);
+    CHECK(shownChanges <= 3);                  // icon, model, gone: the hold keeps the flicker off screen
+    CHECK(rawChanges > 60);                    // ...while raw flips on every LOS gap (the rows show both)
+}

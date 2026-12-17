@@ -2619,6 +2619,20 @@
    "count": 1
   },
   {
+   "tag": "CONTACT_VIS",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "part",
+    "t",
+    "raw",
+    "shown",
+    "dist",
+    "range"
+   ],
+   "count": 1
+  },
+  {
    "tag": "CONTENT",
    "ver": -1,
    "stream": "stderr",
@@ -16575,6 +16589,7 @@
   "CAMPAIGN_PICKER",
   "COMMAND_REPLAY",
   "CONFIG",
+  "CONTACT_VIS",
   "CONTENT",
   "CONTENT_COOK",
   "CONTENT_SUMMARY",
