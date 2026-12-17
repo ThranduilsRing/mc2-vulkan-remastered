@@ -41,6 +41,7 @@ const std::unordered_set<std::string>& knownTags() {
         "SUPPORT_PRELOAD_LATE", // late mech-class types registered by the support warm and the shared-buffer rebuild that absorbs them. Opt-in.
         "SUPPORT_CRAFT", // Bounded recovery-craft appearance, geometry and native draw trace. Opt-in.
         "GPU_CULL",
+        "FPLOD", // [FPLOD v1] LOD swaps near the eye per pilot perf window (code/pilot_drive.cpp, mclib/lod_pop_census.h). Opt-in.
         "LIGHTBAKE_PROOF",
         "WATER_BAKE", // Reflection bake cost and invalidation reason. Opt-in.
         "ANIM_GATE",
