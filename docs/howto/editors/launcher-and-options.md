@@ -33,8 +33,8 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 ### 1. Go windowed from the OPTIONS screen
 
 1. On the main menu, open **OPTIONS** and the **GRAPHICS** tab.
-2. Set **Display mode** to **Windowed** and pick a **Resolution**. **Video card** chooses the graphics card when you have more than one.
-3. Press **ACCEPT**. These three rows apply only then.
+2. Set **Display mode** to **Windowed** and pick a **Resolution**. **Video card** only shows the graphics card the game is running on.
+3. Press **ACCEPT**. These two rows apply only then.
 
 ### 2. Or go windowed in `options.cfg`
 
