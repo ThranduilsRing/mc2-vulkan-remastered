@@ -371,6 +371,22 @@ def _quick_run(wt: str, files: list[str], base: str | None = None) -> tuple[int,
 #: merge_run gate_stack's tooling-only pytest selection: the changed files named test_*.py (one selection rule, not a second one).
 TEST_FILE_RE = re.compile(r"(^|/)test_[^/]*\.py$")
 CONTRACTS_ROW_TIMEOUT = 600
+#: A diff on pc_run's full-board floor (the board's own machinery, the test runners, build files; or a refactor-sized diff) runs every per-merge row
+#: and, for a runner change, every pytest module: 913 s wall on wt-193, 2083 s on slot06 (12-17). 600 s there was a certain 124 (NO_VERDICT).
+CONTRACTS_FULL_ROW_TIMEOUT = 2700
+
+
+def row_timeout(files: list[str]) -> int:
+    """The contracts row's cap for this diff: CONTRACTS_ROW_TIMEOUT for a scoped board, CONTRACTS_FULL_ROW_TIMEOUT when pc_run runs the full one."""
+    try:
+        sys.path.insert(0, HERE)
+        import pc_run  # noqa: PLC0415
+        floor, most = pc_run.FULL_BOARD_PATHS, pc_run.MAX_SCOPED_FILES
+    except Exception:   # noqa: BLE001  no pc_run: assume the long board rather than a false NO_VERDICT
+        return CONTRACTS_FULL_ROW_TIMEOUT
+    return CONTRACTS_FULL_ROW_TIMEOUT if len(files) > most or any(f.startswith(floor) for f in files) else CONTRACTS_ROW_TIMEOUT
+
+
 #: A row exit that never judged the tree: box/pc_run infra 77, lock timeout 76, deploy 3, timeout 124, row did not run 125, launcher 127.
 ROW_INFRA_RCS = (INFRA_RC, 76, 3, 124, 125, 127)
 _INFRA_TEXT = re.compile(r"No module named '?(pytest|xdist|console_child|smoke_lib|pc_profile)\b|unrecognized arguments: -n|can't open file .*pc_run\.py")
@@ -424,23 +440,27 @@ def _row_text(log: str) -> str:
     return text
 
 
-def contracts_row(wt: str, base: str, timeout: int = CONTRACTS_ROW_TIMEOUT) -> tuple[int, str, str]:
+def contracts_row(wt: str, base: str, timeout: int | None = None) -> tuple[int, str, str]:
     """The offline row merge_run's gate_stack runs for a tooling-only stack, on wt's HEAD: `tools/pc_run.py -- lint`, `-- contracts` and
     `-- pytest:<changed test_*.py files since base>`, in parallel, each through pc_run (so a PASS receipt from the lane's PRE-GATE or the merge's
     own rows on the same tree is reused). `base` = origin/main for a push (contracts scoped exactly as merge_run's); any other base (a post-push
-    check against the last full PASS) runs the full contracts board, since pc_run scopes to origin/main.
-    -> (rc, note, summary log). rc 0 green, 1 red (the note names failing node ids), an ROW_INFRA_RCS value = no verdict."""
+    check against the last full PASS) runs pc_run's full board with MC2_GATE_BASE = that base, so its rows and pytest modules are the ones the
+    commits since the last full PASS reach (pc_run itself scopes only to origin/main; 12-17: before, every module ran against the parked branch).
+    `timeout` defaults to row_timeout(the diff). -> (rc, note, summary log). rc 0 green, 1 red (the note names failing node ids), an ROW_INFRA_RCS
+    value = no verdict."""
     from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
     head = rev(wt, "HEAD") or "HEAD"
     base_sha = rev(wt, base) or base
     rc, out = git(wt, "diff", "--name-only", f"{base_sha}...HEAD")
     files = [p.strip().replace("\\", "/") for p in out.splitlines() if p.strip()] if rc == 0 else []
+    timeout = timeout or row_timeout(files)
     tests = sorted({f for f in files if TEST_FILE_RE.search(f)})
     rows = ["lint", "contracts"] + (["pytest:" + " ".join(tests)] if tests else [])
     env = dict(os.environ)
     mb = git(wt, "merge-base", "origin/main", "HEAD")[1]
     if mb != base_sha:
         env["MC2_CONTRACTS_FULL"] = "1"
+        env["MC2_GATE_BASE"] = base_sha
     d = _row_log_dir(wt, head)
     summary = os.path.join(d, "contracts-row.log")
     t0 = time.time()

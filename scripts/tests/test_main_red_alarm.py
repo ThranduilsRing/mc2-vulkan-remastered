@@ -704,3 +704,41 @@ def test_quick_run_uses_the_contracts_row_when_the_tree_has_pc_run(tmp_path, mon
     assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 1
     r = mra.load(rec)[tip]
     assert r["status"] == "FAIL" and "contracts" in r["note"] and "contracts" in calls
+
+
+def test_contracts_row_cap_fits_the_board_it_runs(monkeypatch):
+    # 12-17: 600 s was a certain timeout (NO_VERDICT) whenever pc_run ran the full board (913-2083 s measured); scoped boards keep 600 s.
+    assert mra.row_timeout(["tools/ops/dispatch.py", "scripts/tests/test_dispatch.py"]) == mra.CONTRACTS_ROW_TIMEOUT
+    assert mra.row_timeout(["scripts/merge_gate.py"]) == mra.CONTRACTS_ROW_TIMEOUT       # gate tooling is scoped since 12-17
+    for floor in ("scripts/check-contracts.sh", "scripts/run_tools_tests.py", "CMakeLists.txt", "conftest.py"):
+        assert mra.row_timeout(["tools/x.py", floor]) == mra.CONTRACTS_FULL_ROW_TIMEOUT, floor
+    assert mra.row_timeout([f"tools/f{i}.py" for i in range(400)]) == mra.CONTRACTS_FULL_ROW_TIMEOUT
+    assert mra.CONTRACTS_FULL_ROW_TIMEOUT >= 2 * 1080
+
+
+def test_post_push_check_scopes_the_board_to_the_last_full_pass(tmp_path, monkeypatch):
+    # The quick check against the last full PASS used to run every pytest module against the parked branch (MC2_CONTRACTS_FULL alone).
+    work, base, rec = _scripts_repo(tmp_path)
+    _pc_run_present(work)
+    passed = _git(work, "rev-parse", "HEAD")
+    _commit(work, "scripts/y.py", "Y = 1\n")
+    _git(work, "push", "-q", "origin", "main")
+    _git(work, "fetch", "-q", "origin")
+    _commit(work, "scripts/z.py", "Z = 1\n")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.delenv("MC2_GATE_BASE", raising=False)
+    seen = {}
+
+    def run(argv, cwd, log, timeout, env=None):
+        row = argv[argv.index("--") + 1]
+        seen[row] = (dict(env or {}), timeout)
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("[pc_run] repo=work\n")
+        return 0
+    monkeypatch.setattr(mra, "run_logged", run, raising=False)
+    assert mra.contracts_row(str(work), passed)[0] == 0
+    env, timeout = seen["contracts"]
+    assert env.get("MC2_CONTRACTS_FULL") == "1" and env.get("MC2_GATE_BASE") == passed and timeout == mra.CONTRACTS_ROW_TIMEOUT
+    seen.clear()
+    assert mra.contracts_row(str(work), "origin/main")[0] == 0                           # a push: pc_run scopes to origin/main itself
+    assert "MC2_GATE_BASE" not in seen["contracts"][0] and "MC2_CONTRACTS_FULL" not in seen["contracts"][0]
