@@ -376,11 +376,13 @@ long BldgAppearance::render (long depthFixup)
 					position.x, position.y, position.z, rec.currentFrame);
 		}
 
+		// ENGINE-ARCH-01.5 S3: the overlay reads the extract-time copy (no record: the live members, the audited path above).
+		const OverlayRecord overlay = haveRecord ? drawRecord_.overlay : captureOverlay();
 		if (selected & DRAW_BARS)
 		{
 			if (!appearType->spinMe)
 			{
-				drawBars();
+				drawBarsFrom(overlay);
 
 			}
 		}
@@ -392,7 +394,7 @@ long BldgAppearance::render (long depthFixup)
 				char tmpString[255];
 				cLoadString(objectNameId, tmpString, 254);
 
-				drawTextHelp(tmpString, color);
+				drawTextHelpFrom(tmpString, color, overlay);
 			}
 		}
 		
@@ -580,6 +582,7 @@ void TreeAppearance::captureDrawRecord()
 	drawRecord_.inView = inView;
 	drawRecord_.activeLOD = activeLOD;
 	drawRecord_.objectNameId = objectNameId;
+	drawRecord_.overlay = captureOverlay();
 	drawRecord_.valid = true;
 	drawRecord_.frame = g_mc2FrameCounter.load(std::memory_order_relaxed);   // the extract clock's frame
 	// The render-liveness turn stamp the draw used to write from the live `turn`.
@@ -815,17 +818,16 @@ long TreeAppearance::render (long depthFixup)
 			treeShape->Render(eye->getViewUniforms());
 		}
 
-		if (haveRecord && (selected & (DRAW_BARS | DRAW_BRACKETS)))
-			mc2::overlap::assertSimQuiescent("draw:TreeAppearance::render selection overlay");   // bars/brackets read live bounds, not the record
-
+		// ENGINE-ARCH-01.5 S3: bars, brackets and text read the extract-time copy (no record: the live members, audited above).
+		const OverlayRecord overlay = haveRecord ? drawRecord_.overlay : captureOverlay();
 		if (selected & DRAW_BARS)
 		{
-			drawBars();
+			drawBarsFrom(overlay);
 		}
 
 		if ( selected & DRAW_BRACKETS )
 		{
-			drawSelectBrackets(color);
+			drawSelectBracketsFrom(color, overlay);
 		}
 
 		if ( selected & DRAW_TEXT )
@@ -836,7 +838,7 @@ long TreeAppearance::render (long depthFixup)
 				char tmpString[255];
 				cLoadString(objectNameId, tmpString, 254);
 
-				drawTextHelp(tmpString, color);
+				drawTextHelpFrom(tmpString, color, overlay);
 			}
 		}
 

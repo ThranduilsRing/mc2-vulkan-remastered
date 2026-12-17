@@ -419,6 +419,23 @@ public:
 		void drawTextHelp (char *text);
 		void drawTextHelp (char *text, unsigned long color);
 
+		// ENGINE-ARCH-01.5 S3: the selection overlay's inputs (bounds the tick's recalcBounds writes, the bar the tick sets), copied at the
+		// render extract into a static appearance's draw record so its draw reads no live member. barStatus is clamped at capture (the old
+		// draw clamped the member in place: a draw-side write). The *From overlays draw from a record; the no-record overlays above and
+		// drawBars/drawSelectBrackets are those same overlays fed from the live members (movers keep using them).
+		struct OverlayRecord {
+			Stuff::Vector4D upperLeft, lowerRight, screenPos;
+			float barStatus = 1.0f;
+			DWORD barColor = 0;
+		};
+		OverlayRecord captureOverlay (void) const
+		{
+			return {upperLeft, lowerRight, screenPos, std::min(barStatus, 1.0f), barColor};
+		}
+		void drawBarsFrom (const OverlayRecord& o);
+		void drawSelectBracketsFrom (DWORD color, const OverlayRecord& o);
+		void drawTextHelpFrom (char *text, unsigned long color, const OverlayRecord& o);
+
 		void drawPilotName(char *text, unsigned long color ); // next line below drawTextHelp
 
 		

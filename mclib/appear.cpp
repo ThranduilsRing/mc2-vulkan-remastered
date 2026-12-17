@@ -79,15 +79,20 @@ struct VkHudRouteScope {
 //---------------------------------------------------------------------------
 void Appearance::drawTextHelp (char *text, unsigned long color)
 {
+	drawTextHelpFrom(text, color, captureOverlay());
+}
+
+void Appearance::drawTextHelpFrom (char *text, unsigned long color, const OverlayRecord& o)
+{
 	DWORD width, height;
 	Stuff::Vector4D moveHere;
-	moveHere = screenPos;
+	moveHere = o.screenPos;
 
 
 	gos_TextSetAttributes (gosFontHandle, 0, gosFontScale, false, true, false, false);
 	gos_TextStringLength(&width,&height,text);
 
-	moveHere.y = lowerRight.y + 10.0f;
+	moveHere.y = o.lowerRight.y + 10.0f;
 	moveHere.x -= width / 2;
 	moveHere.z = width;
 	moveHere.w = height;
@@ -265,6 +270,11 @@ void Appearance::drawSelectBox (DWORD color)
 //---------------------------------------------------------------------------
 void Appearance::drawSelectBrackets (DWORD color)
 {
+	drawSelectBracketsFrom(color, captureOverlay());
+}
+
+void Appearance::drawSelectBracketsFrom (DWORD color, const OverlayRecord& o)
+{
 	if (gos::visual_capture::cleanFrame()) return;   // VISUAL-CAPTURE-CLEAN-1
 	VkHudRouteScope			_hudRoute;   // VK-FIELD-SELECT-1: survive the VK umbrella
 	float					offsets = 5.0 * eye->getScaleFactor();
@@ -272,12 +282,12 @@ void Appearance::drawSelectBrackets (DWORD color)
 	Stuff::Vector4D			pos2;
 	Stuff::Vector4D			ul, br;
 
-	ul.x = upperLeft.x;
-	ul.y = upperLeft.y;
+	ul.x = o.upperLeft.x;
+	ul.y = o.upperLeft.y;
 	ul.z = HUD_DEPTH;
 
-	br.x = lowerRight.x;
-	br.y = lowerRight.y;
+	br.x = o.lowerRight.x;
+	br.y = o.lowerRight.y;
 	br.z = HUD_DEPTH;
 
 	pos1.x = ul.x;
@@ -488,6 +498,13 @@ void Appearance::drawIcon( unsigned long bmpHandle, unsigned long bmpWidth,
 //---------------------------------------------------------------------------
 void Appearance::drawBars (void)
 {
+	// The live-member overlay (movers): the member clamp the old body made before drawing, kept for them; the clamp is also in the copy.
+	if (!gos::visual_capture::cleanFrame()) barStatus = std::min(barStatus, 1.0f);
+	drawBarsFrom(captureOverlay());
+}
+
+void Appearance::drawBarsFrom (const OverlayRecord& o)
+{
 	if (gos::visual_capture::cleanFrame()) return;   // VISUAL-CAPTURE-CLEAN-1
 	VkHudRouteScope	_hudRoute;   // VK-FIELD-SELECT-1: survive the VK umbrella
 	//-----------------------------------------
@@ -495,28 +512,26 @@ void Appearance::drawBars (void)
 	float			offset = 8.0 * eye->getScaleFactor();		//Remember, EVEN numbers!!!
 	float			trueWidth = WIDTH * eye->getScaleFactor() * 2;
 	float			trueHeight = HEIGHT * eye->getScaleFactor();
-	float			topY = upperLeft.y - offset - trueHeight;
-	float			leftX = floor((upperLeft.x + lowerRight.x)/2.f - trueWidth / 2);
+	float			topY = o.upperLeft.y - offset - trueHeight;
+	float			leftX = floor((o.upperLeft.x + o.lowerRight.x)/2.f - trueWidth / 2);
 	
 	DWORD					color;
 	
-	barStatus = std::min(barStatus, 1.0f);
-
-	if (!barColor)
+	if (!o.barColor)
 	{
-		if (barStatus >= 0.5)
+		if (o.barStatus >= 0.5)
 			color = SB_GREEN;
-		else if (barStatus > 0.2)
+		else if (o.barStatus > 0.2)
 			color = SB_YELLOW;
-		else if ( barStatus )
+		else if ( o.barStatus )
 			color = SB_RED;
 		else
 			color = 0;
 	}
 	else
-		color = barColor;
+		color = o.barColor;
 		
-	float barLength = trueWidth * barStatus;
+	float barLength = trueWidth * o.barStatus;
 
 	gos_VERTEX vertices[4];
 	

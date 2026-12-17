@@ -37,6 +37,7 @@ void GenericAppearance::captureDrawRecord()
 	drawRecord_.homeTeamRelationship = homeTeamRelationship;
 	drawRecord_.objectNameId = objectNameId;
 	drawRecord_.screenPos = screenPos;
+	drawRecord_.overlay = captureOverlay();
 	drawRecord_.valid = true;
 	drawRecord_.frame = g_mc2FrameCounter.load(std::memory_order_relaxed);   // the extract clock's frame
 	if (inView && genShape) genShape->SetARGBHighLight(genericHighLight(selected, teamId, homeTeamRelationship, highlightColor));
@@ -140,23 +141,22 @@ long GenericAppearance::render (long depthFixup)
 			gos_DrawPoints(&planetPoint,1);
 		}
 
-		if (haveRecord && (selected & (DRAW_BARS | DRAW_BRACKETS)))
-			mc2::overlap::assertSimQuiescent("draw:GenericAppearance::render selection overlay");   // bars/brackets read live bounds, not the record
-
+		// ENGINE-ARCH-01.5 S3: bars, brackets and text read the extract-time copy (no record: the live members, audited above).
+		const OverlayRecord overlay = haveRecord ? drawRecord_.overlay : captureOverlay();
 		if (selected & DRAW_BARS)
 		{
-			drawBars();
+			drawBarsFrom(overlay);
 		}
 
 		if ( selected & DRAW_BRACKETS )
-			drawSelectBrackets(color);
+			drawSelectBracketsFrom(color, overlay);
 			
 		if (selected & DRAW_TEXT && objectNameId != -1)
 		{	
 			char tmpString[255];
 			cLoadString(objectNameId, tmpString, 254);
 
-			drawTextHelp(tmpString, color);
+			drawTextHelpFrom(tmpString, color, overlay);
 	
 		}
 		
