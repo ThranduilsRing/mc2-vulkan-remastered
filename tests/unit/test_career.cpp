@@ -203,4 +203,10 @@ TEST_CASE("Career: LogisticsData::save refuses the whole save when the career is
     const std::string arm = src.substr(at, std::min(end, dflt) - at);
     CHECK(arm.find("return BAD_WRITE_ERR") != std::string::npos);
     CHECK(arm.find("break") == std::string::npos);
+    // The quicksave embeds the logistics FIT: its writer must fail the staged save on that error, not ignore it.
+    std::ifstream q(std::string(MC2_REPO_ROOT) + "/code/saveload.cpp", std::ios::binary);
+    REQUIRE(q.good());
+    const std::string qs((std::istreambuf_iterator<char>(q)), std::istreambuf_iterator<char>());
+    CHECK(qs.find("\tLogisticsData::instance->save(tmpSaveFile);") == std::string::npos);
+    CHECK(qs.find("if (logisticsResult != 0)") != std::string::npos);
 }
