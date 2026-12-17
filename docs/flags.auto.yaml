@@ -2554,10 +2554,11 @@ flags:
     registry: {feature_id: MC2_TERRAIN_CONTROLMAP_FILE, kind: Feature, order: -1, default_on: false}
   - name: MC2_TERRAIN_DEPTH_PREPASS
     kind: Bool
-    default: false
+    default: true
     rule: Lead0
     owner: terrain
-    doc: "PERF-54 A1: terrain depth-only pre-pass over the main-view patches and skirts, then the colour pass at depth EQUAL with no depth write. Default off."
+    retire_by: 2027-03-16
+    doc: "PERF-54 A1: terrain depth-only pre-pass over the main-view patches and skirts, then the colour pass at depth EQUAL with no depth write. Default on; set MC2_TERRAIN_DEPTH_PREPASS=0 to opt out."
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_INDIRECT

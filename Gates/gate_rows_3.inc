@@ -137,7 +137,7 @@ L(Lead0, "MC2_TERRAIN_CONTROLMAP", Bool, false, "terrain", "", "TERRAIN-CONTROLM
 P("MC2_TERRAIN_CONTROLMAP_ALBEDO_STRENGTH", Float, 0.0, "terrain", "", "", passthrough | verified),  // default not derivable from the tree
 // history: docs/gate-history.md#MC2_TERRAIN_CONTROLMAP_FILE
 G("MC2_TERRAIN_CONTROLMAP_FILE", String, "", "terrain", "", "TERRAIN-CONTROLMAP-SAMPLE-1: override the control-map sidecar path (default data/missions/<stem>.beauty/control_map.png).", passthrough | registry(Feature, "MC2_TERRAIN_CONTROLMAP_FILE", -1, false) | verified),
-L(Lead0, "MC2_TERRAIN_DEPTH_PREPASS", Bool, false, "terrain", "", "PERF-54 A1: terrain depth-only pre-pass over the main-view patches and skirts, then the colour pass at depth EQUAL with no depth write. Default off.", passthrough | verified),
+L(Lead0, "MC2_TERRAIN_DEPTH_PREPASS", Bool, true, "terrain", "2027-03-16", "PERF-54 A1: terrain depth-only pre-pass over the main-view patches and skirts, then the colour pass at depth EQUAL with no depth write. Default on; set MC2_TERRAIN_DEPTH_PREPASS=0 to opt out.", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_INDIRECT", Bool, true, "terrain", "", "", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_INDIRECT_MINE", Bool, true, "terrain", "", "", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_LIGHTING_GPU", Bool, true, "terrain", "", "", passthrough | verified),
