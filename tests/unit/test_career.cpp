@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <algorithm>
+#include <string>
 
 using namespace mc2::career;
 
@@ -186,4 +188,19 @@ TEST_CASE("Career: catalog offers filter approval and fingerprint, and rotate de
     CHECK(CatalogGenerator(all).offers(board)[0].source.mission == "one");
     CHECK(CatalogGenerator(std::span(&reduxPreview, 1)).offers(board).empty());   // the preview source is unapproved with no fingerprint
     CHECK(CatalogGenerator(all).offers(State{}).empty());                         // phase gate
+}
+
+// SAVE-SPECIAL-AREA-STRIDE-1216 (Fable save review M2). Production pin, RED on base: LogisticsData::save logged an invalid career
+// and returned 0, so saveStaged replaced the previous save with one that has no [Career] block.
+TEST_CASE("Career: LogisticsData::save refuses the whole save when the career is invalid") {
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/code/logisticsdata_save.cpp", std::ios::binary);
+    REQUIRE(in.good());
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const size_t at = src.find("case mc2::career::Save::invalid:");
+    REQUIRE(at != std::string::npos);
+    const size_t end = src.find("case ", at + 5);
+    const size_t dflt = src.find("default:", at);
+    const std::string arm = src.substr(at, std::min(end, dflt) - at);
+    CHECK(arm.find("return BAD_WRITE_ERR") != std::string::npos);
+    CHECK(arm.find("break") == std::string::npos);
 }

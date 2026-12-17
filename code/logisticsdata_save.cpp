@@ -252,7 +252,9 @@ long	LogisticsData::save( FitIniFile& file )
 	switch (mc2::career::save(file, career, careerRaw))
 	{
 		case mc2::career::Save::io_error: return BAD_WRITE_ERR;
-		case mc2::career::Save::invalid: MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; its block was not written (the rest of the save is complete)"); break;
+		// Fable save review M2: a save without the career block would replace the previous save (which may hold the last valid
+		// career) and silently end the career on disk. Refuse the whole save; saveStaged keeps the previous file.
+		case mc2::career::Save::invalid: MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; save refused, the previous save is kept"); return BAD_WRITE_ERR;
 		default: break;
 	}
 	return file.writeFailed() ? BAD_WRITE_ERR : 0;
