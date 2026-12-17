@@ -297,6 +297,35 @@ def collect_builds(p: Paths, now=None) -> dict:
         return {"err": f"build ledger unreadable: {type(ex).__name__}: {ex}", "rows": []}
 
 
+GATE_HANG_WINDOW_S = 6 * 3600
+
+
+def collect_gate_hang(p: Paths, now: float) -> dict:
+    """Row silence watchdog records (scripts/row_watchdog.py -> state/gate-hang.jsonl) of the last 6 h; never raises."""
+    recent = []
+    for ln in (read_lines(p.state / "gate-hang.jsonl") or [])[-50:]:
+        try:
+            rec = json.loads(ln)
+            if now - datetime.fromisoformat(rec["t"]).timestamp() <= GATE_HANG_WINDOW_S:
+                recent.append(rec)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return {"recent": recent}
+
+
+def collect_pak_rewrite(p: Paths, now: float) -> dict:
+    """scripts/pak_pin.py records (state/pak-rewrite.jsonl) of the last 24 h: a refused or owner-token repack, or a pak off its pin."""
+    recent = []
+    for ln in (read_lines(p.state / "pak-rewrite.jsonl") or [])[-50:]:
+        try:
+            rec = json.loads(ln)
+            if now - datetime.fromisoformat(rec["t"]).timestamp() <= 24 * 3600:
+                recent.append(rec)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return {"recent": recent}
+
+
 def collect_main_red(timeout=360) -> dict:
     mra = tools_dir() / "main_red_alarm.py"
     if not mra.exists():
@@ -422,6 +451,7 @@ def collect_all(p: Paths, now=None) -> dict:
         "main_red": collect_main_red(), "orch": collect_orch(p, now=now), "hb": collect_hb(p, now=now),
         "merge_latency": collect_merge_latency(p, mq, now), "ssd": collect_ssd(p, now), "builds": collect_builds(p, now),
         "guard_alarms": collect_guard_alarms(p, now),
+        "gate_hang": collect_gate_hang(p, now), "pak_rewrite": collect_pak_rewrite(p, now),
     }
 
 
@@ -700,6 +730,20 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
             R.append(Result("build_unexplained", "UNKNOWN", bu["err"], probes=2))
         else:
             R.append(Result("build_unexplained", "ALARM" if bu.get("rows") else None, bu.get("detail", "")))
+
+    # ---- a merge/gate/pc_run row killed by the silence watchdog (owner 12-17 12:18: contracts checks fail/hang loudly)
+    gh = (rd.get("gate_hang") or {}).get("recent") or []
+    if "gate_hang" in rd:
+        R.append(Result("gate_hang", "ALARM" if gh else None,
+                        "GATE_HANG: " + "; ".join(f"row={r.get('row')} silent={r.get('silent')}s at {r.get('t')} ({r.get('where')}) log={r.get('log')}"
+                                                   for r in gh[-3:])))
+
+    # ---- pinned game paks (owner 12-17 12:08: never rewrite the game asset pak): a repack attempt or a pak off its pin
+    pr = (rd.get("pak_rewrite") or {}).get("recent") or []
+    if "pak_rewrite" in rd:
+        R.append(Result("pak_rewrite", "ALARM" if pr else None,
+                        "PAK_REWRITE: " + "; ".join(f"{r.get('kind')} {r.get('detail', '')[:160]} at {r.get('t')} target={r.get('target')}"
+                                                     for r in pr[-3:])))
 
     # ---- main red
     mr = rd["main_red"]

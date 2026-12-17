@@ -179,36 +179,62 @@ def run(root: str, cmd: list[str], env: dict | None = None) -> subprocess.Comple
     return run_logged(root, cmd, env=env, full_output=True)
 
 
-def run_logged(root, cmd, env=None, log_path=None, full_output=False):
-    """Stream merged child output to the console and optional persistent log; retain a short failure tail."""
+def run_logged(root, cmd, env=None, log_path=None, full_output=False, row=None, silent_s=None, tick_s=10.0):
+    """Stream merged child output to the console and optional persistent log; retain a short failure tail.
+    A child silent for row_watchdog's limit (no output, no CPU, no process churn) is killed and returns rc 125 with a HANG report
+    (owner 12-17 12:18: contracts checks fail/hang loudly; merge-1217-115639 sat 600 s silent)."""
     import threading
+    import row_watchdog  # noqa: PLC0415  (scripts/, on sys.path above)
     if log_path:
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+    row = row or os.path.basename(str(cmd[1] if len(cmd) > 1 else cmd[0]))
+    env = dict(env if env is not None else os.environ, PYTHONUNBUFFERED="1")
     with open(log_path, "a", encoding="utf-8") if log_path else nullcontext() as log:
         with console_child.run_console(subprocess.Popen, cmd, cwd=root, env=env,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        text=True, encoding="utf-8", errors="replace") as child:
             stopped = threading.Event()
             started = time.monotonic()
+            silence = row_watchdog.Silence(child.pid, silent_s)
+            last = deque(maxlen=row_watchdog.TAIL_LINES)
+            hung = []
             def heartbeat():
-                while not stopped.wait(30):
-                    print(f"lane_merge: pid={child.pid} running secs={time.monotonic() - started:.1f}", flush=True)
+                beat = started
+                while not stopped.wait(tick_s):
+                    quiet = silence.poll()
+                    if quiet is not None:
+                        report = row_watchdog.hang_report(row, child.pid, quiet, [ln.rstrip("\n") for ln in last], silence.limit)
+                        hung.append(report)
+                        row_watchdog.record(row, quiet, log_path or "", "run_logged")
+                        row_watchdog.kill_tree(child.pid)
+                        return
+                    if time.monotonic() - beat >= 30:
+                        beat = time.monotonic()
+                        print(f"lane_merge: pid={child.pid} running secs={beat - started:.1f} silent={silence.silent_for():.0f}s", flush=True)
             threading.Thread(target=heartbeat, daemon=True).start()
             tail = deque(maxlen=None if full_output else 8)
             failures = []
             try:
                 for line in child.stdout:
+                    silence.output()
                     print(line, end="", flush=True)
                     if log:
                         log.write(line)
                         log.flush()
                     tail.append(line)
+                    last.append(line)
                     if failure_line(line):
                         failures.append(line)
             finally:
                 stopped.set()
             output = "".join(tail) if full_output else "".join(dict.fromkeys(failures + list(tail)))
-            return subprocess.CompletedProcess(cmd, child.wait(), output)
+            rc = child.wait()
+            if hung:
+                print(hung[0], flush=True)
+                if log:
+                    log.write(hung[0] + "\n")
+                return subprocess.CompletedProcess(cmd, row_watchdog.RC_HANG, hung[0] + "\n" + output)
+            return subprocess.CompletedProcess(cmd, rc, output)
 
 
 def git(root: str, *args: str) -> subprocess.CompletedProcess:

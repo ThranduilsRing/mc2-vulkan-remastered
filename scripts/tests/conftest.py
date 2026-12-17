@@ -142,6 +142,15 @@ def _box_not_retired_in_tests(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_pak_pin_or_hang_log(monkeypatch, tmp_path):
+    """The repo's scripts/pak-pin.json would refuse the repack paths their own tests drive (test_pak_pin.py re-enables it), and a test
+    must never write the live state/gate-hang.jsonl or pak-rewrite.jsonl (their NOW alarms)."""
+    monkeypatch.setenv("MC2_PAK_PIN_FILE", "none")
+    monkeypatch.setenv("MC2_GATE_HANG_LOG", str(tmp_path / "gate-hang.jsonl"))
+    monkeypatch.setenv("MC2_PAK_REWRITE_LOG", str(tmp_path / "pak-rewrite.jsonl"))
+
+
+@pytest.fixture(autouse=True)
 def _no_inherited_gate_flag(monkeypatch):
     monkeypatch.delenv("MC2_IN_GATE", raising=False)
     monkeypatch.setenv("MC2_NO_RECEIPT_CHECK", "1")   # batch tests drive lane_merge without a precheck receipt (R2)
