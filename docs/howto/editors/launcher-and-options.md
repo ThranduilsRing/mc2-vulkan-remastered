@@ -71,6 +71,7 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 | `UiScale`, `CursorSize` | `l` | 0 to 3 | interface and cursor size |
 | `UpdatedTrees` | `b` | `TRUE` or `FALSE` | **Trees**: Classic (`FALSE`) or Remastered (`TRUE`) |
 | `MenuStyle` | `l` | 0 to 2 | **Menu style**: Classic, Remastered clean or Remastered worn (applies after a restart) |
+| `ReduceFlashes` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > Reduce flashes**: explosion light and bright weapon flashes at about a third (`FALSE` ships) |
 
 ## How it works
 

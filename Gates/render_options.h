@@ -150,6 +150,9 @@ struct RenderOptions {
     // Bare-rock ground look (owner 12-09, mc2_10 night): bit 1 night exposure (bright prelit ground rolled off and cooled by night), 2 aerial_grass_rock
     // material, 4 ground parallax from its height, 8 flatter tone, 16 flatter relief, 32 a gentler night exposure (same roll-off, higher knee and softer curve; wins over bit 1's curve). 0 = the earlier look. The owner picks the shipped mix.
     int groundRockLook = 0;
+    // Accessibility (the options screen's ACCESSIBILITY page, GraphicsPanelModel Section::AccessVisual / AccessControls). Every default is the
+    // shipped game; each item appends its options here, one block.
+    bool reduceFlashes = false; // ACCESS-07: explosion lights and additive particle flashes (explosions, muzzle fire, impacts) at 35% brightness (code/access_flash.h)
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -257,6 +260,8 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("TerrainLowKeep",                &RenderOptions::terrainLowKeep, 0, 511),
     detail::floatOpt("ScreenBrightness",              &RenderOptions::screenBrightness, -2.0, 2.0),
     detail::floatOpt("ScreenGamma",                   &RenderOptions::screenGamma, 0.6, 1.6000000238418579),   // hi = double(1.6f) so the panel slider end (1.6f) is accepted
+    // Accessibility block (ACCESS-07..11): keep these together, in RenderOptions order.
+    detail::boolOpt ("ReduceFlashes",                 &RenderOptions::reduceFlashes),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);

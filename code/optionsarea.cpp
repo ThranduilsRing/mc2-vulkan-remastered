@@ -622,10 +622,12 @@ int		OptionsGraphics::handleMessage( unsigned long message, unsigned long fromWh
 	if ( fromWho == MSG_RESET )
 	{
 		// DEFAULT is the High preset (the shipped defaults). Resolution, display and frame pacing stay as the player set them.
-		// On the ADVANCED page DEFAULT resets that page's rows only.
+		// On the ADVANCED and ACCESSIBILITY pages DEFAULT resets that page's rows only.
 		auto opts = mc2::options::current();
 		if ( advancedPage )
 			mc2::options::gfxpanel::resetAdvanced( opts );
+		else if ( accessPage )
+			mc2::options::gfxpanel::resetAccessibility( opts );
 		else if ( controlsPage )
 		{
 			mc2::options::gfxpanel::resetControls( opts );
@@ -746,33 +748,38 @@ void OptionsGraphics::drawPanel()
 		bool changed = false;
 		const char* help = nullptr;
 
-		// Presets row (main page) with the ADVANCED button; the ADVANCED page shows only its title and BACK.
-		const float advW = 80.f * kx;
+		// Presets row (main page) with the ACCESSIBILITY and ADVANCED buttons; each of those pages shows only its title and BACK.
+		const float advW = 80.f * kx, accW = 110.f * kx;
 		const auto pageButton = [&]() {
-			if (advancedPage || controlsPage)
+			if (advancedPage || controlsPage || accessPage)
 			{
 				ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
 				if (ImGui::Button("BACK", ImVec2(advW, 0.f)))
-					advancedPage = controlsPage = false;
+					advancedPage = controlsPage = accessPage = false;
 				if (ImGui::IsItemHovered())
 					help = "Back to the main graphics options.";
 				return;
 			}
-			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW * 2.f - 4.f * kx);
+			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW * 2.f - accW - 8.f * kx);
+			if (ImGui::Button("ACCESSIBILITY", ImVec2(accW, 0.f)))
+				accessPage = true;
+			if (ImGui::IsItemHovered())
+				help = "Options for players sensitive to flashing light, or with low vision, hearing or motor needs. Each is off until you change it.";
+			ImGui::SameLine(0.f, 4.f * kx);
 			if (ImGui::Button("CONTROLS", ImVec2(advW, 0.f)))
 				controlsPage = true;
 			if (ImGui::IsItemHovered())
 				help = "Camera, pilot mode and game options.";
-			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
+			ImGui::SameLine(0.f, 4.f * kx);
 			if (ImGui::Button("ADVANCED", ImVec2(advW, 0.f)))
 				advancedPage = true;
 			if (ImGui::IsItemHovered())
 				help = "Per-texture filtering (anisotropic), texture sharpness, prop specular AA and tone mapping.";
 		};
-		if (advancedPage || controlsPage)
+		if (advancedPage || controlsPage || accessPage)
 		{
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted(advancedPage ? "ADVANCED" : "CONTROLS");
+			ImGui::TextUnformatted(accessPage ? "ACCESSIBILITY" : advancedPage ? "ADVANCED" : "CONTROLS");
 			pageButton();
 		}
 		else
@@ -817,7 +824,7 @@ void OptionsGraphics::drawPanel()
 		const float colGap = 8.f * kx;
 		// Column plan (GuiRuntime/GraphicsPanelLayout.h). Shipped: main page column 0 Display, Quality; column 1 Effects, Performance.
 		// ADVANCED (every layout): column 0 Texture filtering, column 1 Shading.
-		const gl::Plan lp = gl::plan(lv, advancedPage, controlsPage);
+		const gl::Plan lp = gl::plan(lv, advancedPage, controlsPage, accessPage);
 		const float colW = (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
 		const float labelW = colW * lm.labelFrac;
 		const float rowTop0 = ImGui::GetCursorPosY();
@@ -1165,6 +1172,7 @@ void OptionsGraphics::cancel()
 	toggles = openToggles;
 	if (!(mc2::options::current() == openOpts))
 		publishGraphics(openOpts);
+	accessPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_accessibility";   // ... and of the ACCESSIBILITY page
 }
 void OptionsGraphics::end()
 {

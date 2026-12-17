@@ -17,9 +17,9 @@ namespace mc2::options::gfxpanel::layout {
 enum class Variant { Current, ThreeColumn, DenseTwoColumn };
 inline constexpr int kVariantCount = 3;
 
-// Column groups: one per Section, in the same order (rowGroup casts). Pilot, Camera and Game are the CONTROLS page.
-enum class Group { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game, Gamepad };
-inline constexpr const char* kGroupNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE", "TEXTURE FILTERING", "SHADING", "PILOT", "CAMERA", "GAME", "GAMEPAD"};
+// Column groups: one per Section, in the same order (rowGroup casts). Pilot, Camera and Game are the CONTROLS page; AccessVisual and AccessControls the ACCESSIBILITY page.
+enum class Group { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game, Gamepad, AccessVisual, AccessControls };
+inline constexpr const char* kGroupNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE", "TEXTURE FILTERING", "SHADING", "PILOT", "CAMERA", "GAME", "GAMEPAD", "VISUAL", "AUDIO AND CONTROLS"};
 
 // Page geometry in page-local units: the tab area is 610 x 297 and drawPanel scales it by kx / ky. Window padding 4 x 2, column gap 8.
 inline constexpr float kPageW = 610.f, kPageH = 297.f, kPadX = 4.f, kPadY = 2.f, kColGap = 8.f;
@@ -58,7 +58,9 @@ struct Plan {
     Column cols[3];
 };
 
-inline constexpr Plan plan(Variant v, bool advanced, bool controls = false) {
+inline constexpr Plan plan(Variant v, bool advanced, bool controls = false, bool access = false) {
+    if (access)   // ACCESSIBILITY page (every variant): visual | audio and controls
+        return {2, {{{Group::AccessVisual}, 1}, {{Group::AccessControls}, 1}, {}}};
     if (controls)   // CONTROLS page (every variant): camera + gamepad | pilot + game
         return {2, {{{Group::Camera, Group::Gamepad}, 2}, {{Group::Pilot, Group::Game}, 2}, {}}};
     if (advanced)   // ADVANCED page: texture filtering | shading in every variant
@@ -101,8 +103,8 @@ inline constexpr float columnHeight(const Plan& p, int col, Variant v) {
     return h;
 }
 inline constexpr float columnBudget(Variant v) { return kPageH - 2.f * kPadY - framePitch(metrics(v)); }
-inline constexpr bool fitsWithoutScrolling(Variant v, bool advanced, bool controls = false) {
-    const Plan p = plan(v, advanced, controls);
+inline constexpr bool fitsWithoutScrolling(Variant v, bool advanced, bool controls = false, bool access = false) {
+    const Plan p = plan(v, advanced, controls, access);
     for (int c = 0; c < p.columns; ++c)
         if (columnHeight(p, c, v) > columnBudget(v))
             return false;
