@@ -482,3 +482,247 @@ TEST_CASE("terrain GI probes: validation, domain edges, height contract and dete
         CHECK(a[i].skyUp == b[i].skyUp); CHECK(a[i].skyDown == b[i].skyDown);
     }
 }
+
+// ---- slice 2c: probe-grid interpolation (sampleProbeGrid) ----
+// Asymmetric lattice (3 x 5 x 2) with distinct per-channel values, so a swapped stride or channel fails.
+namespace {
+struct Lattice {
+    uint32_t nx, ny, nz;
+    float x0, y0, dx, dy, h0, dh;
+    std::vector<ProbeSample> data;
+    ProbeGrid grid() const { return ProbeGrid{nx, ny, nz, x0, y0, dx, dy, h0, dh, data}; }
+    ProbeSample& at(uint32_t i, uint32_t j, uint32_t k) { return data[(size_t(k)*ny + j)*nx + i]; }
+    float nodeX(uint32_t i) const { return x0 + i*dx; }
+    float nodeY(uint32_t j) const { return y0 - j*dy; }
+    float nodeH(uint32_t k) const { return h0 + k*dh; }
+};
+ProbeSample channels(float base) {      // eight distinct channels from one value
+    return ProbeSample{{base, base + 1, base + 2}, {base + 3, base + 4, base + 5}, base + 6, base + 7};
+}
+float channel(const ProbeSample& s, int c) {
+    return c < 3 ? s.upper[c] : c < 6 ? s.lower[c - 3] : c == 6 ? s.skyUp : s.skyDown;
+}
+template<class F> Lattice lattice(uint32_t nx, uint32_t ny, uint32_t nz, F value) {
+    Lattice l{nx, ny, nz, -200.f, 300.f, 100.f, 60.f, 8.f, 40.f, std::vector<ProbeSample>(size_t(nx)*ny*nz)};
+    for (uint32_t k = 0; k < nz; ++k)
+        for (uint32_t j = 0; j < ny; ++j)
+            for (uint32_t i = 0; i < nx; ++i) l.at(i, j, k) = value(l.nodeX(i), l.nodeY(j), l.nodeH(k), i, j, k);
+    return l;
+}
+uint32_t lcg(uint32_t& s) { return s = s*1664525u + 1013904223u; }
+float unit(uint32_t& s) { return float(lcg(s) >> 8) / 16777216.f; }
+}
+
+TEST_CASE("terrain GI probe grid: every valid node returns its probe bit-exactly, north row is row 0") {
+    auto l = lattice(3, 5, 2, [](float, float, float, uint32_t i, uint32_t j, uint32_t k) { return channels(100.f*k + 10.f*j + i); });
+    l.at(1, 2, 1).upper[0] = -0.f;     // signed zero survives the node copy
+    for (uint32_t k = 0; k < l.nz; ++k)
+        for (uint32_t j = 0; j < l.ny; ++j)
+            for (uint32_t i = 0; i < l.nx; ++i) {
+                const auto r = sampleProbeGrid(l.grid(), l.nodeX(i), l.nodeY(j), l.nodeH(k));
+                REQUIRE(r);
+                CHECK(std::memcmp(&r->s, &l.at(i, j, k), sizeof(ProbeSample)) == 0);
+                CHECK(r->weight == 1.f);
+            }
+    // y0 is the NORTH edge: the northernmost node (largest y) is row j = 0, rows step south.
+    const auto north = sampleProbeGrid(l.grid(), l.nodeX(0), l.y0, l.h0);
+    REQUIRE(north);
+    CHECK(north->s.upper[0] == 0.f);
+    const auto south = sampleProbeGrid(l.grid(), l.nodeX(0), l.y0 - 4*l.dy, l.h0);
+    REQUIRE(south);
+    CHECK(south->s.upper[0] == 40.f);
+}
+
+TEST_CASE("terrain GI probe grid: constant and linear fields are reproduced in the domain") {
+    const auto constant = lattice(3, 5, 2, [](float, float, float, uint32_t, uint32_t, uint32_t) { return channels(0.25f); });
+    // Per-channel linear field a*x + b*y + c*h + d with different slopes per channel.
+    const auto linear = [](float x, float y, float h, int c) { return (0.01f + 0.001f*c)*x - (0.02f - 0.002f*c)*y + 0.05f*h + c; };
+    const auto line = lattice(3, 5, 2, [&](float x, float y, float h, uint32_t, uint32_t, uint32_t) {
+        ProbeSample s{};
+        for (int c = 0; c < 8; ++c) {
+            const float v = linear(x, y, h, c);
+            if (c < 3) s.upper[c] = v; else if (c < 6) s.lower[c - 3] = v; else if (c == 6) s.skyUp = v; else s.skyDown = v;
+        }
+        return s;
+    });
+    uint32_t seed = 12345;
+    for (int n = 0; n < 500; ++n) {
+        const float x = constant.x0 + unit(seed) * 2*constant.dx;
+        const float y = constant.y0 - unit(seed) * 4*constant.dy;
+        const float h = constant.h0 + unit(seed) * constant.dh;
+        const auto a = sampleProbeGrid(constant.grid(), x, y, h);
+        REQUIRE(a);
+        CHECK(a->weight == 1.f);
+        for (int c = 0; c < 8; ++c) {
+            const float want = channel(channels(0.25f), c);   // relative 1e-6 (about 8 ulp): eight weighted terms, then a divide
+            CHECK(std::abs(channel(a->s, c) - want) <= 1e-6f * std::max(1.f, std::abs(want)));
+        }
+        const auto b = sampleProbeGrid(line.grid(), x, y, h);
+        REQUIRE(b);
+        for (int c = 0; c < 8; ++c) {
+            const float want = linear(x, y, h, c);
+            CHECK(std::abs(channel(b->s, c) - want) <= 1e-5f * std::max(1.f, std::abs(want)));
+        }
+    }
+}
+
+TEST_CASE("terrain GI probe grid: continuous across cell boundaries with a derived Lipschitz bound") {
+    // Node values in [0, 1): along one axis the interpolant changes by at most |v1 - v0| <= 1 per spacing,
+    // so a step of 1/64 spacing moves any channel by at most 1/64 (plus float slack).
+    uint32_t seed = 7;
+    const auto l = lattice(6, 6, 5, [&](float, float, float, uint32_t, uint32_t, uint32_t) {
+        ProbeSample s{};
+        for (int c = 0; c < 3; ++c) { s.upper[c] = unit(seed); s.lower[c] = unit(seed); }
+        s.skyUp = unit(seed); s.skyDown = unit(seed);
+        return s;
+    });
+    const float bound = 1.f/64 + 1e-5f;
+    const auto walk = [&](float x, float y, float h, float sx, float sy, float sh, int steps) {
+        auto prev = sampleProbeGrid(l.grid(), x, y, h);
+        REQUIRE(prev);
+        float worst = 0;
+        for (int n = 1; n <= steps; ++n) {
+            const auto cur = sampleProbeGrid(l.grid(), x + n*sx, y + n*sy, h + n*sh);
+            REQUIRE(cur);
+            for (int c = 0; c < 8; ++c) worst = std::max(worst, std::abs(channel(cur->s, c) - channel(prev->s, c)));
+            prev = cur;
+        }
+        CHECK(worst <= bound);
+        CHECK(worst > 0.f);
+    };
+    // >= 3 boundaries per axis: 4 cells at 1/64 spacing per step.
+    walk(l.x0 + 0.3f*l.dx, l.nodeY(2) - 0.1f*l.dy, l.h0 + 0.4f*l.dh, l.dx/64, 0, 0, 4*64);
+    walk(l.nodeX(2) + 0.2f*l.dx, l.y0 - 0.3f*l.dy, l.h0 + 0.6f*l.dh, 0, -l.dy/64, 0, 4*64);
+    walk(l.nodeX(1) + 0.5f*l.dx, l.nodeY(1) - 0.5f*l.dy, l.h0 + 0.1f*l.dh, 0, 0, l.dh/64, 3*64 + 50);
+}
+
+TEST_CASE("terrain GI probe grid: invalid probes renormalise, all-invalid and zero total weight are nullopt") {
+    auto l = lattice(2, 2, 1, [](float, float, float, uint32_t i, uint32_t j, uint32_t) { return channels(1.f + i + 2.f*j); });
+    l.at(1, 0, 0).skyDown = NAN;
+    const float fx = 0.25f, fy = 0.5f;
+    const auto r = sampleProbeGrid(l.grid(), l.x0 + fx*l.dx, l.y0 - fy*l.dy, l.h0);
+    REQUIRE(r);
+    // Expected: the three valid corners weighted by bilinear weights, renormalised.
+    const float w00 = (1 - fx)*(1 - fy), w01 = (1 - fx)*fy, w11 = fx*fy;
+    for (int c = 0; c < 8; ++c) {
+        const float want = (w00*channel(l.at(0, 0, 0), c) + w01*channel(l.at(0, 1, 0), c) + w11*channel(l.at(1, 1, 0), c)) / (w00 + w01 + w11);
+        CHECK(std::abs(channel(r->s, c) - want) <= 1e-5f);
+        CHECK(std::isfinite(channel(r->s, c)));
+    }
+    // An invalid exact node whose valid neighbours carry zero weight: nothing to blend.
+    CHECK_FALSE(sampleProbeGrid(l.grid(), l.nodeX(1), l.nodeY(0), l.h0));
+    // Next to it, the neighbours carry weight: finite result.
+    CHECK(sampleProbeGrid(l.grid(), l.nodeX(1) - 1.f, l.nodeY(0), l.h0));
+    for (auto& p : l.data) p.upper[1] = INFINITY;
+    CHECK_FALSE(sampleProbeGrid(l.grid(), l.x0 + fx*l.dx, l.y0 - fy*l.dy, l.h0));
+}
+
+TEST_CASE("terrain GI probe grid: bad grids and inputs return nullopt before indexing") {
+    const auto l = lattice(3, 5, 2, [](float, float, float, uint32_t i, uint32_t, uint32_t) { return channels(float(i)); });
+    const auto ok = l.grid();
+    const float x = l.nodeX(1), y = l.nodeY(1), h = l.h0;
+    REQUIRE(sampleProbeGrid(ok, x, y, h));
+    auto g = ok; g.nx = 1; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+    g = ok; g.ny = 1; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+    g = ok; g.nz = 0; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+    g = ok; g.nz = 3; CHECK_FALSE(sampleProbeGrid(g, x, y, h));                                // span too small
+    g = ok; g.data = g.data.first(g.data.size() - 1); CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+    g = ok; g.nx = 65536; g.ny = 65536; g.nz = 2; CHECK_FALSE(sampleProbeGrid(g, x, y, h));    // 2^33 overflows 32 bits
+    for (float bad : {0.f, -1.f, NAN, INFINITY}) {
+        g = ok; g.dx = bad; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+        g = ok; g.dy = bad; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+        g = ok; g.dh = bad; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+    }
+    for (float bad : {NAN, INFINITY, -INFINITY}) {
+        g = ok; g.x0 = bad; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+        g = ok; g.y0 = bad; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+        g = ok; g.h0 = bad; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+        CHECK_FALSE(sampleProbeGrid(ok, bad, y, h));
+        CHECK_FALSE(sampleProbeGrid(ok, x, bad, h));
+        CHECK_FALSE(sampleProbeGrid(ok, x, y, bad));
+    }
+    // Finite inputs whose lattice coordinate overflows: rejected, never indexed.
+    g = ok; g.dx = 1e-30f; CHECK_FALSE(sampleProbeGrid(g, 3e38f, y, h));
+    CHECK_FALSE(sampleProbeGrid(ok, 3.4e38f, y, h));
+    // Edges and corners of an exactly sized span inside a poisoned buffer: a read past the span (or a
+    // swapped stride) would change the result, so every edge/corner sample must equal the in-span blend.
+    std::vector<ProbeSample> buffer(l.data.size() + 8, channels(1e6f));
+    std::copy(l.data.begin(), l.data.end(), buffer.begin());
+    g = ok; g.data = std::span<const ProbeSample>(buffer).first(l.data.size());
+    for (uint32_t k : {0u, 1u})
+        for (uint32_t j : {0u, 4u})
+            for (uint32_t i : {0u, 2u}) {
+                const auto r = sampleProbeGrid(g, l.nodeX(i), l.nodeY(j), l.nodeH(k));
+                REQUIRE(r);
+                CHECK(r->s.upper[0] == float(i));
+            }
+    const auto edge = sampleProbeGrid(g, l.nodeX(2), l.nodeY(4) + 0.5f*l.dy, l.nodeH(1));
+    REQUIRE(edge);
+    CHECK(edge->s.upper[0] == 2.f);
+}
+
+TEST_CASE("terrain GI probe grid: half-spacing border fade on every edge, corners multiply, height top fade") {
+    const auto l = lattice(3, 5, 2, [](float, float, float, uint32_t, uint32_t, uint32_t) { return channels(0.5f); });
+    const auto weight = [&](float x, float y, float h) { const auto r = sampleProbeGrid(l.grid(), x, y, h); return r ? r->weight : -1.f; };
+    const float xMid = l.nodeX(1), yMid = l.nodeY(2), hMid = l.h0 + 0.5f*l.dh;
+    const float west = l.x0, east = l.nodeX(2), north = l.y0, south = l.nodeY(4);
+    // Inside and on the edges: weight 1 (endpoints inclusive on the valid side).
+    CHECK(weight(xMid, yMid, hMid) == 1.f);
+    CHECK(weight(west, yMid, hMid) == 1.f); CHECK(weight(east, yMid, hMid) == 1.f);
+    CHECK(weight(xMid, north, hMid) == 1.f); CHECK(weight(xMid, south, hMid) == 1.f);
+    // Centre of the border (a quarter spacing outside) is 0.5 on all four edges.
+    CHECK(weight(west - 0.25f*l.dx, yMid, hMid) == doctest::Approx(0.5f));
+    CHECK(weight(east + 0.25f*l.dx, yMid, hMid) == doctest::Approx(0.5f));
+    CHECK(weight(xMid, north + 0.25f*l.dy, hMid) == doctest::Approx(0.5f));
+    CHECK(weight(xMid, south - 0.25f*l.dy, hMid) == doctest::Approx(0.5f));
+    // Just inside the border: (0, 1); at or beyond half a spacing: nullopt.
+    const float near = weight(west - 0.01f*l.dx, yMid, hMid);
+    CHECK(near > 0.f); CHECK(near < 1.f);
+    CHECK(weight(west - 0.5f*l.dx, yMid, hMid) == -1.f);
+    CHECK(weight(east + 0.6f*l.dx, yMid, hMid) == -1.f);
+    CHECK(weight(xMid, north + 0.5f*l.dy, hMid) == -1.f);
+    CHECK(weight(xMid, south - 0.7f*l.dy, hMid) == -1.f);
+    // Corner: the two axis fades multiply.
+    CHECK(weight(west - 0.25f*l.dx, north + 0.25f*l.dy, hMid) == doctest::Approx(0.25f));
+    CHECK(weight(east + 0.25f*l.dx, south - 0.25f*l.dy, hMid) == doctest::Approx(0.25f));
+    // Clamped border samples carry the edge probe value.
+    const auto clamped = sampleProbeGrid(l.grid(), west - 0.25f*l.dx, yMid, hMid);
+    REQUIRE(clamped);
+    CHECK(clamped->s.upper[0] == doctest::Approx(0.5f));
+    // Height: below h0 clamps with weight 1; above the top layer fades over dh/2; beyond -> nullopt.
+    const float top = l.nodeH(1);
+    CHECK(weight(xMid, yMid, l.h0 - 1000.f) == 1.f);
+    CHECK(weight(xMid, yMid, top) == 1.f);
+    CHECK(weight(xMid, yMid, top + 0.25f*l.dh) == doctest::Approx(0.5f));
+    CHECK(weight(xMid, yMid, top + 0.5f*l.dh) == -1.f);
+    CHECK(weight(west - 0.25f*l.dx, yMid, top + 0.25f*l.dh) == doctest::Approx(0.25f));
+    // nz == 1 still fades above its only layer over dh.
+    const auto flat = lattice(2, 2, 1, [](float, float, float, uint32_t, uint32_t, uint32_t) { return channels(0.5f); });
+    const auto f = sampleProbeGrid(flat.grid(), flat.x0 + 10.f, flat.y0 - 10.f, flat.h0 + 0.25f*flat.dh);
+    REQUIRE(f);
+    CHECK(f->weight == doctest::Approx(0.5f));
+    CHECK_FALSE(sampleProbeGrid(flat.grid(), flat.x0 + 10.f, flat.y0 - 10.f, flat.h0 + 0.5f*flat.dh));
+}
+
+TEST_CASE("terrain GI probe grid: a grid baked by bakeProbes samples its own probes at the nodes") {
+    const auto grid = valley(0);
+    const auto src = makeSource(grid, kRed, 1, 1);
+    // 4 x 3 x 2 lattice inside the probe domain (x in [-448, 320], y in [-320, 448]).
+    const uint32_t nx = 4, ny = 3, nz = 2;
+    const float x0 = -384, y0 = 384, dx = 192, dy = 256, h0 = 32, dh = 96;
+    std::vector<ProbePos> pos;
+    for (uint32_t k = 0; k < nz; ++k)
+        for (uint32_t j = 0; j < ny; ++j)
+            for (uint32_t i = 0; i < nx; ++i) pos.push_back({x0 + i*dx, y0 - j*dy, h0 + k*dh});
+    const auto baked = bakeProbes(src, pos, 32);
+    const ProbeGrid g{nx, ny, nz, x0, y0, dx, dy, h0, dh, baked};
+    for (size_t n = 0; n < pos.size(); ++n) {
+        const auto r = sampleProbeGrid(g, pos[n].x, pos[n].y, pos[n].height);
+        REQUIRE(r);
+        CHECK(std::memcmp(&r->s, &baked[n], sizeof(ProbeSample)) == 0);
+    }
+    // Between nodes the valley floor still sees less sky than the rim corner probe.
+    const auto mid = sampleProbeGrid(g, 0, 0, h0);
+    REQUIRE(mid);
+    CHECK(mid->s.skyUp < baked[0].skyUp);
+}

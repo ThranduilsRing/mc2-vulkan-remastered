@@ -99,4 +99,34 @@ constexpr size_t kMaxProbes = static_cast<size_t>(1) << 20;
 // or any non-finite / out-of-domain probe coordinate or height (no partial output). Deterministic
 // for the same toolchain and process only; compare float components, not struct bytes.
 std::vector<ProbeSample> bakeProbes(const Source&, std::span<const ProbePos>, uint32_t rays);
+
+// Probe-grid interpolation (slice 2c, CPU reference, offline only; nothing consumes it yet).
+// Regular lattice in the ProbePos frame. Node (i, j, k) sits at
+//   x = x0 + i*dx (columns run WEST to EAST),
+//   y = y0 - j*dy (rows run NORTH to SOUTH like the bake atlas: y0 is the north row, dy > 0 is the step),
+//   height = h0 + k*dh above the coarse surface (the ProbePos.height contract),
+// and is data[(k*ny + j)*nx + i]. nx, ny >= 2, nz >= 1, nx*ny*nz <= kMaxProbes and == data.size(),
+// dx, dy, dh > 0 and finite (dh is used for the top fade even when nz == 1), x0, y0, h0 finite.
+struct ProbeGrid {
+    uint32_t nx, ny, nz;
+    float x0, y0, dx, dy, h0, dh;
+    std::span<const ProbeSample> data;
+};
+// weight in (0, 1]: 1 inside the lattice volume, fading at its borders. The caller blends to its
+// existing lighting by weight: lit = mix(existing, s, weight).
+struct ProbeFill { ProbeSample s; float weight; };
+
+// Trilinear (bilinear when nz == 1) over the surrounding probes. Contract:
+// - A probe with any non-finite component is INVALID; the valid corners' weights are renormalised.
+//   Zero-weight corners are never read. nullopt when the valid corners carry no weight (all invalid,
+//   or an invalid exact node whose valid neighbours weigh 0), so no NaN ever leaves.
+// - Exactly on a VALID node: that probe, copied bit-exactly (signed zero kept).
+// - x/y outside the lattice: clamped to the edge probes; weight fades 1 -> 0 linearly over half a
+//   spacing outside the edge (d = distance outside in spacings: weight 1 - 2d); d >= 1/2 -> nullopt.
+// - Below h0: clamped, weight 1. Above the top layer h0 + (nz-1)*dh: same half-spacing fade with dh.
+// - Simultaneous fades multiply. An invalid grid, a non-finite input or a non-finite intermediate
+//   (huge coordinates) returns nullopt before any index is formed.
+// Non-goal: no cliff-aware occlusion (height-above-ground is the key); leakage mitigation is the
+// invalid-probe renormalisation only.
+std::optional<ProbeFill> sampleProbeGrid(const ProbeGrid&, float x, float y, float height);
 } // namespace mc2terrain::gi
