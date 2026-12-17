@@ -44,6 +44,7 @@ G("MC2_OBJECT_ADMISSION_PREDICATE", Enum, "", "code", "", "", passthrough | toke
 L(DefOnLead0, "MC2_OBJECT_ID_BUFFER", Bool, true, "code", "", "R32_UINT MRT attachment-2 with per-pixel object handles (RenderWorld M1.5).", passthrough | registry(Feature, "MC2_FEATURE_OBJECT_ID_BUFFER", 2, true) | verified),
 L(Lead0, "MC2_OBJECT_WALK_FACTS", Bool, false, "code", "", "", verified),
 G("MC2_OOB_FOG_COLOR", String, "", "post", "", "", verified),
+G("MC2_OPTIONS_LAYOUT", Enum, "", "code", "2027-03-31", "HUD-UI-10.2 mock: Options GRAPHICS layout (three = three columns, dense = two compact columns; unset = shipped). Retire once the owner pick is the default.", passthrough | tokens("|three|dense") | verified),
 G("MC2_OPTIONS_OVERRIDE", String, "", "code", "", "Test channel: Key=Value,... options.cfg keys applied over the file at startup (smoke matrices, capture drivers); never saved.", passthrough | verified),
 L(Presence, "MC2_OS_CURSOR", Bool, false, "unclassified", "", "Hide the OS cursor.", verified),
 // RUNWAY-CLOSE-1: overlay-art flat-light exemption A/B arm (enum 63, LAST).

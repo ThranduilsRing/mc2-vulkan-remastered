@@ -1711,6 +1711,16 @@ flags:
     owner: post
     doc: ""
     verified: true
+  - name: MC2_OPTIONS_LAYOUT
+    kind: Enum
+    default: ""
+    rule: Std
+    owner: code
+    retire_by: 2027-03-31
+    doc: "HUD-UI-10.2 mock: Options GRAPHICS layout (three = three columns, dense = two compact columns; unset = shipped). Retire once the owner pick is the default."
+    tokens: "|three|dense"
+    smoke_passthrough: true
+    verified: true
   - name: MC2_OPTIONS_OVERRIDE
     kind: String
     default: ""
