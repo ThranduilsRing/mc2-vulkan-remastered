@@ -214,3 +214,34 @@ def test_injected_broken_alpha_comment_stripper_fails(monkeypatch):
     assert module.selftest() == 0
     monkeypatch.setattr(module, "split_comments", lambda text: (text, []))
     assert module.selftest() != 0
+
+
+def test_terrain_prepass_visible_hidden_visible():
+    """Evaluate the pure recording predicate; old handle-only selection fails hidden."""
+    import re
+    header = Path("GameOS/gameos/vulkan_terrain_island_internal.h").read_text()
+    run = Path("GameOS/gameos/vulkan_terrain_island_run.cpp").read_text()
+    match = re.search(r"terrainPrepassActive\([^)]*\)\s*\{\s*return ([^;]+);", header)
+    expression = match.group(1) if match else "gateOn"
+    expression = expression.replace("&&", " and ").replace("!", " not ").strip()
+    def active(gate, hidden):
+        return eval(expression, {"__builtins__": {}}, {"gateOn": gate, "debugViewHidesTerrain": hidden})
+    assert [active(True, hidden) for hidden in (False, True, False)] == [True, False, True]
+    assert not active(False, False)
+    assert not active(False, True)
+    assert "terrainPrepassActive(bool(s->depthPipe)," in run
+    assert "!RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain)" in run
+
+
+def test_terrain_depth_recipe_regression():
+    """Offline recipe contract; removal of any depth override is a mutation failure."""
+    source = Path("GameOS/gameos/vulkan_terrain_island_island.cpp").read_text()
+    for required in (
+        "B.gp.stageCount = r.depthOnly ? 1 : 2",
+        "for (auto& a : B.cba) a.colorWriteMask = 0",
+        "B.ds.depthWriteEnable = VK_TRUE",
+        "r.planar ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_GREATER_OR_EQUAL",
+        "B.ds.depthWriteEnable = VK_FALSE; B.ds.depthCompareOp = VK_COMPARE_OP_EQUAL",
+    ):
+        assert required in source
+        assert required not in source.replace(required, "", 1)

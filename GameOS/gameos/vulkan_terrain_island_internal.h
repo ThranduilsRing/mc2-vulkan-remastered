@@ -451,6 +451,10 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 VkCommandBuffer begin_oneshot(TerrainIsland* s);
 void end_oneshot(TerrainIsland* s, VkCommandBuffer cb);
 // Value snapshot: pointed-to create structs are built on the worker.
+constexpr bool terrainPrepassActive(bool gateOn, bool debugViewHidesTerrain) {
+    return gateOn && !debugViewHidesTerrain;
+}
+
 struct TerrainPipelineRecipe {
     VkDevice device;
     VkShaderModule vert, frag;
