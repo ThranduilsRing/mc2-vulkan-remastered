@@ -771,7 +771,7 @@ namespace {
 static void mission_phase_unload()
 {
     mc2::warmup::reset();
-    if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().releaseSpareHostBlock();
+    if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->releaseSpareHostBlock();
 }
 
 extern "C" void mission_phase_begin()
@@ -844,7 +844,7 @@ extern "C" void mission_phase_report()
         // The frames from here are rendered behind the loading screen, sim paused, until they run steady (mission_warmup.h).
         // The reservation comes first: its ~100 ms is not a warm frame's time.
         warmupProbe("before_reserve");
-        if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().reserveSpareHostBlock();
+        if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->reserveSpareHostBlock();
         warmupProbe("arm");   // a new memory block mid-play is a ~90 ms frame
         mc2::warmup::arm(g_loadingDraw, SDL_GetPerformanceCounter());
     }
@@ -1266,7 +1266,7 @@ int gameos_main(int argc, char** argv)
         // Only the recorded native commands are independent of mutable simulation state.
         if (!earlyKick) mc2::overlap::beginFrameDraw();
         // Submit while the next tick runs; recording and holder release above stay quiescent.
-        if (mc2vk::engineVulkanContextValid()) { mc2_hitch2::Scope hitchKick("draw.kick"); mc2vk::getOrCreateEngineVulkanContext().kick(); }
+        if (auto* ctx = mc2vk::engineVulkanContextIfValid()) { mc2_hitch2::Scope hitchKick("draw.kick"); ctx->kick(); }
 
         // Wait before probes and frame counters touch live state;
         // the battle CPU timer includes any uncovered tick time rather than hiding it behind the frame cap.
