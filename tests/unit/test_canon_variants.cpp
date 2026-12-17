@@ -90,8 +90,8 @@ TEST_CASE("canon_variants: checked-in Sarna table parses with the pinned counts"
     REQUIRE(table.has_value());
     std::set<std::string> stems;
     for (const auto& row : table->rows) stems.insert(row.stem);
-    CHECK(table->rows.size() == 865);
-    CHECK(stems.size() == 66);
+    CHECK(table->rows.size() == 866);
+    CHECK(stems.size() == 67);
     // Spot checks: an Inner Sphere designation, an Omni prime named like the MC2 stock variant, and a pair stem.
     CHECK(mc2canon::findCanon(*table, "atlas", "AS7-D").has_value());
     CHECK(mc2canon::findCanon(*table, "madcat", "MadCat Prime").has_value());
