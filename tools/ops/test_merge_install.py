@@ -29,3 +29,19 @@ def test_rebuild_on_missing_exe_or_request_and_siblings_untouched(tmp_path):
     (p / ".rebuild").write_text("")
     assert mi.prepare(tmp_path)[0] == "REBUILD" and not p.exists()
     assert (sib / "keep").exists()
+
+
+def test_gate_mods_are_staged_once_from_the_durable_source_never_per_merge(tmp_path):
+    """merge-1217-021403: F:/mc2-installs/merge-gate/mods was gone, merge-standing had no gate mods, and playpath could not run (the agent
+    copied 6 mods by hand). The standing install takes the missing ones from the durable source once; present ones are never copied again."""
+    src, inst = tmp_path / "gate-mods", tmp_path / "merge-standing"
+    for n in ("a", "b"):
+        (src / n).mkdir(parents=True)
+        (src / n / "mod.json").write_text(n, encoding="utf-8")
+    (inst / "mods" / "a").mkdir(parents=True)
+    (inst / "mods" / "a" / "mod.json").write_text("kept", encoding="utf-8")
+    assert mi.ensure_gate_mods(inst, src, ("a", "b")) == ["b"]
+    assert (inst / "mods" / "b" / "mod.json").read_text(encoding="utf-8") == "b"
+    assert (inst / "mods" / "a" / "mod.json").read_text(encoding="utf-8") == "kept"
+    assert mi.ensure_gate_mods(inst, src, ("a", "b")) == []
+    assert mi.ensure_gate_mods(inst, tmp_path / "gone", ("a", "c")) == []   # no source: nothing to stage, never an exception

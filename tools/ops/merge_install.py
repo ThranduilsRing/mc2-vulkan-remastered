@@ -56,6 +56,35 @@ def prepare(root: Path | None = None, now: float | None = None, rmtree=shutil.rm
     return "REBUILD", p
 
 
+# The mods merge_gate's playpath stage needs (scripts/merge_gate.py CANDIDATE_MODS). Their durable source sits beside the lean seed on the build
+# drive (MC2_GATE_MODS_SOURCE overrides; merge_gate reads the same default), never under an install that can vanish (12-17: merge-gate/ did).
+GATE_MODS = ("MechCommanderOmnitech", "mco-compat", "bt2018_mechs", "exodus-dca4afc8", "mw5_mechs", "mw5-vehicles")
+
+
+def gate_mods_source(root: Path | None = None) -> Path:
+    env = os.environ.get("MC2_GATE_MODS_SOURCE")
+    if env:
+        return Path(env)
+    seed = (root or ROOT) / "_lean-seed"
+    try:
+        seed = seed.resolve()
+    except OSError:
+        pass
+    return seed.parent / "gate-mods"
+
+
+def ensure_gate_mods(install: Path, source: Path | None = None, names=GATE_MODS) -> list[str]:
+    """Copy each gate mod the standing install lacks from the durable source. -> names copied. Present mods are never copied again (SSD wear)."""
+    source, mods, done = Path(source or gate_mods_source()), Path(install) / "mods", []
+    for n in names:
+        if (mods / n).is_dir() or not (source / n).is_dir():
+            continue
+        mods.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(source / n, mods / n, copy_function=shutil.copy2)
+        done.append(n)
+    return done
+
+
 def main(argv=None) -> int:
     a = list(sys.argv[1:] if argv is None else argv)
     if a[:1] != ["prepare"]:
