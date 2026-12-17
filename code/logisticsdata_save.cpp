@@ -357,6 +357,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		long count = 0;
 		file.seekBlock("General");
 		file.readIdLong("InventoryCount", count);
+		count = mc2::logistics_save::clampSavedCount(count).value;   // same bound as the inventory load below (logged there)
 		for (long i = 0; i < count; ++i)
 			if (file.seekBlock(std::format("Inventory{}", i).c_str()) == NO_ERR)
 				if (const auto chassis = objective_text::readPlain(file, "Chassis"))
@@ -364,6 +365,8 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		count = 0;
 		file.seekBlock("General");
 		file.readIdLong("VariantCount", count);
+		if (!mc2::logistics_save::variantCountValid(count))
+			count = 0;   // readSavedVariants refuses this file below; no scan
 		for (long i = 0; i < count; ++i)
 			if (file.seekBlock(std::format("Variant{}", i).c_str()) == NO_ERR)
 			{
