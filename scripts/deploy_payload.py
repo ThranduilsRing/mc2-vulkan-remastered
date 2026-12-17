@@ -764,7 +764,7 @@ def tree_upscale_payload(src_root):
     return {f"data/tgl/128/{stem}.ktx2": row["ktx2_sha256"] for stem, row in sorted(pins.items())}
 
 
-from smoke_lib.paths import ASSET_STORE_ROOT, INSTALL_ROOT, LEAN_SEED_ROOT
+from smoke_lib.paths import ASSET_STORE_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, LEAN_SEED_ROOT, install_budget_refusal, is_protected_install
 
 def ensure_tree_upscale(src_root, cooker=subprocess.run):
     """Generate the upscaled tree sidecars when absent or not the pinned bytes (soft: stock trees render without them)."""
@@ -3169,10 +3169,26 @@ def refuse_golden_target(target):
         fail(f"golden install is never a deploy target: {target}")
 
 
+def under_install_roots(target):
+    """True when `target` (resolved) is under the F: install root or the A: lane install root."""
+    t = Path(target).resolve()
+    return any(t.is_relative_to(Path(r).resolve()) for r in dict.fromkeys((INSTALL_ROOT, LANE_INSTALL_ROOT)))
+
+
+def misplaced_new_install(target, install_root=INSTALL_ROOT, lane_root=LANE_INSTALL_ROOT):
+    """12-17: a NEW lane install belongs on the lane root next to the seed (A:), not on F:/mc2-installs (merge-standing, merge-gate* and
+    legacy installs only; F: is mostly the owner's data). -> refusal text naming the right path, or None (protected merge/gate names pass)."""
+    t, iroot, lroot = (Path(x).resolve() for x in (target, install_root, lane_root))
+    if not t.is_relative_to(iroot) or iroot.drive.upper() == lroot.drive.upper() or is_protected_install(t.name):
+        return None
+    return (f"SKIP: new lane installs live under {lane_root} (next to the lean seed; F: is full of the owner's data): "
+            f"deploy to {lane_root}/{t.name} instead of {target}")
+
+
 def require_allowed_target(target, allow_new_target):
     if not allow_new_target and os.path.basename(os.path.normpath(target)) not in DEPLOY_ALLOWLIST:
         fail(f"deploy target '{target}' requires --allow-new-target.\n"
-             f"  Lane installs belong under {INSTALL_ROOT}/<branch>.\n"
+             f"  Lane installs belong under {LANE_INSTALL_ROOT}/<branch>.\n"
              "  Only the orchestrator deploys to owner-test-* installs.")
 
 
@@ -3285,6 +3301,9 @@ def bootstrap_install(src, target, exe_name, pdb_name):
     rc, _ = disk_space(os.path.dirname(target) or target, need, label="bootstrap")
     if rc == 3:
         fail(f"bootstrap: not enough free space for {need / 2**30:.1f} GiB", 3)
+    why = install_budget_refusal(os.path.dirname(target) or target, need)   # 12-17: keep A: and F: >= 30 GiB; rc 3 = skip, not a lane failure
+    if why:
+        fail(f"bootstrap: {why}", 3)
     log(f"bootstrap: copying {len(files)} files ({need / 2**30:.1f} GiB; {len(lean)} lean data/mods rows) {src} -> {target}")
     parent, basename = os.path.dirname(target), os.path.basename(target)
     os.makedirs(parent, exist_ok=True)
@@ -3875,10 +3894,14 @@ def main():
         fail("--bootstrap-from creates a new install: pass --allow-new-target too")
     lane_base = (args.allow_new_target and not args.from_payload and not args.shaders_only
                  and exe_name.lower() == "mc2.exe"
-                 and Path(target).resolve().is_relative_to(Path(INSTALL_ROOT).resolve())
+                 and under_install_roots(target)
                  and not (Path(target) / MANIFEST_NAME).is_file())
     if lane_base:
         fresh = not os.path.exists(target) or (os.path.isdir(target) and not any(os.scandir(target)))
+        if fresh:
+            why = misplaced_new_install(target)
+            if why:
+                fail(why, 3)
         if fresh:
             bootstrap = bootstrap or LEAN_SEED_ROOT
         require_lane_base(bootstrap if fresh else target)
@@ -4431,10 +4454,22 @@ def cleanup_deploy_packs(scratch):
         log(f'WARN deploy pack cleanup failed: {scratch}: {exc}')
 
 
+def pack_scratch_root(target):
+    """Where a deploy's pak build stages: next to an install under an install root (same volume as the target, never the full F: scratch for
+    an A: install); anything else (the owner's v0.4 install) keeps the lane scratch root, so nothing is written into the owner's folders."""
+    from smoke_lib.paths import SCRATCH_ROOT
+    t = Path(target).resolve()
+    for r in dict.fromkeys((INSTALL_ROOT, LANE_INSTALL_ROOT)):
+        if t.is_relative_to(Path(r).resolve()) and t != Path(r).resolve():
+            return Path(r) / "_deploy-packs"
+    return Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)
+
+
 def sweep_deploy_packs():
     from proc import pid_alive
     from smoke_lib.paths import SCRATCH_ROOT
-    roots = {Path(SCRATCH_ROOT), Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)}
+    roots = {Path(SCRATCH_ROOT), Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT),
+             Path(INSTALL_ROOT) / "_deploy-packs", Path(LANE_INSTALL_ROOT) / "_deploy-packs"}
     for root in roots:
         for scratch in root.glob('deploy-packs-*'):
             match = re.fullmatch(r'deploy-packs-(\d+)(?:-[\w-]+)?', scratch.name)
@@ -4468,8 +4503,7 @@ def pack_target(src_root, target, hashes):
             return "OK unchanged packed inputs (repack skipped)"
     except (OSError, ValueError, KeyError):
         pass
-    from smoke_lib.paths import SCRATCH_ROOT
-    root = Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)
+    root = pack_scratch_root(target)
     root.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=f'deploy-packs-{os.getpid()}-', dir=root))
     atexit.register(cleanup_deploy_packs, scratch)
@@ -4834,8 +4868,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     # the guard covers every file this run will write, not just the copied
     # ones.
     write_set = items + [(None, MANIFEST_NAME, "manifest")]
-    legacy_lane = (getattr(args, "allow_new_target", False) and
-                   Path(target).resolve().is_relative_to(Path(INSTALL_ROOT).resolve()))
+    legacy_lane = (getattr(args, "allow_new_target", False) and under_install_roots(target))
     with deploy_phase("hardlink isolation", 300):
         verified = prepare_seed_delta(write_set, target, args.full_verify, allow_legacy=legacy_lane)
         check_hardlink_isolation([item for item in items if item[1] not in verified] + [(None, MANIFEST_NAME, "manifest")],

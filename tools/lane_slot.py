@@ -719,6 +719,57 @@ def retire(path):
     print(f"retired {path}")
 
 
+def _only_own_mods(path):
+    """True when an install's only protected-named child is its own mods/ folder and no install (mc2.exe) hides below it."""
+    path = Path(path)
+    if not (path / "data").is_dir():
+        return False
+    for c in path.iterdir():
+        if c.is_dir() and is_protected_install(c.name) and c.name.lower() != "mods":
+            return False
+    return not any((g / "mc2.exe").exists() for g in (path / "mods").glob("*") if g.is_dir())
+
+
+def reap_branch_installs(branch, inventory=None):
+    """Lane end (12-17, owner F:/A: floor): delete the branch-named installs pc_run/deploy made for this lane (install_dirs(branch) on both
+    roots; ~12-20 GB each). Kept, with the reason printed: protected names, slot/pool installs (reused across lanes, SSD-wear rule), a tree
+    holding junctions/symlinks, crash evidence (left for gc, which archives it), or one a live process uses. -> list of deleted paths."""
+    deleted = []
+    if not branch or branch == NIFTY:
+        return deleted
+    for d in install_dirs(branch):
+        path = Path(d)
+        if not path.is_dir():
+            continue
+        root = next(r for r in install_roots() if d.startswith(r + "/"))
+        why = ("protected name" if is_protected_install(path.name) else gc_target_unsafe(d, root))
+        if why == "contains a protected-named directory" and _only_own_mods(path):
+            why = ""   # every deployed install has its own mods/ folder; that is not a protected install inside it
+        if not why:
+            _newest, _private, linked = install_gc.tree_stats(path)
+            if linked:
+                why = "holds a junction or symlink"
+        if not why and any(p.suffix.lower() in (".dmp", ".mdmp") or p.name.lower() == "crashes" for p in path.rglob("*")):
+            why = "crash evidence (lane_slot gc archives it)"
+        if not why:
+            try:
+                inv = install_gc.process_inventory() if inventory is None else inventory
+                live = install_gc.holders(path, inv)
+                why = f"in use by pid {','.join(map(str, live[:5]))}" if live else ""
+            except install_gc.InventoryUnavailable as exc:
+                why = f"process list unavailable ({exc})"
+        if why:
+            print(f"[lane_slot] lane-end install kept {d}: {why}")
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        if path.exists():
+            print(f"[lane_slot] lane-end install {d} only partly deleted; gc finishes it")
+            continue
+        deleted.append(d)
+        print(f"[lane_slot] lane-end install deleted {d}")
+    return deleted
+
+
 def release(path, discard=False, warm=False):
     path = slot_path(path)
     if norm(path) not in {norm(p) for p in known_slots()}:
@@ -736,7 +787,12 @@ def release(path, discard=False, warm=False):
         if rc:
             sys.exit(f"release: detach at {target} failed: " + err)
         dropped = drop_claims(path)
-        print(f"released {path} (was {info['branch']}); registry claims dropped: {dropped or 'none'}; install and build tree kept")
+        print(f"released {path} (was {info['branch']}); registry claims dropped: {dropped or 'none'}; slot install and build tree kept")
+        try:
+            if os.environ.get("MC2_LANE_END_REAP", "1") != "0":   # test conftests set 0: a fixture release never reaches a real install
+                reap_branch_installs(info["branch"])
+        except Exception as e:  # noqa: BLE001 -- a failed install reap never blocks a release; gc retries by TTL
+            print(f"[lane_slot] WARNING: lane-end install reap failed: {e}", file=sys.stderr)
         if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):  # the lane's own recorded wait/poll helpers end before its scratch goes
             try:
                 import lane_bg  # noqa: PLC0415
@@ -935,6 +991,8 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
         if root in install_roots() and is_protected_install(path.name):
             continue
         why = gc_target_unsafe(d, root, protected_paths)
+        if why == "contains a protected-named directory" and root in install_roots() and _only_own_mods(path):
+            why = ""   # 12-17: an install's own mods/ folder kept every deployed lane install alive forever (A: and F: filled)
         if why:
             print(f"[lane_slot] gc keep {d} (hard guard: {why})")
             continue

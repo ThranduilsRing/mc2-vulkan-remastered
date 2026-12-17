@@ -35,6 +35,8 @@ PROTECTED_SUBSTRINGS = ("v0.4", "owner-test", "_lean-seed", "mc2x", "exodus", "m
 def install_budget_refusal(path, need_bytes: int, floor_gb: float = INSTALL_FLOOR_GB, free_bytes=None):
     """Why writing `need_bytes` of new install under `path` would take its drive under `floor_gb` GiB, else None. Unreadable drives pass."""
     import shutil  # noqa: PLC0415
+    if free_bytes is None and os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("MC2_INSTALL_BUDGET_LIVE"):
+        return None   # unit tests of the wired tools never depend on the live drive's free space (tests inject free_bytes)
     if free_bytes is None:
         probe = os.path.abspath(path)
         while not os.path.exists(probe) and os.path.dirname(probe) != probe:
