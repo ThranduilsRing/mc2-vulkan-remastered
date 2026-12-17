@@ -211,8 +211,9 @@ def test_editor_preset_skips_game_asset_pack():
                  and "args.no_pack" in ast.unparse(n.test))
     expression = compile(ast.Expression(guard), "deploy pack guard", "eval")
     for exe in ("Mission Editor.exe", "mission editor.exe", "mc2.exe"):
-        context = dict(reuse=False, args=SimpleNamespace(no_pack=False), exe_name=exe)
+        context = dict(reuse=False, pinned=False, args=SimpleNamespace(no_pack=False), exe_name=exe)
         assert eval(expression, vars(dp), context) == (exe == "mc2.exe")
+        assert not eval(expression, vars(dp), dict(context, pinned=True))   # pinned paks (73310fc252): never repacked
 
 
 def test_target_path_names_positional_arg():

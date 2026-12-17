@@ -26,7 +26,7 @@ DEFAULT_SILENT_S = 180.0
 CPU_EPS_S = 2.0
 RC_HANG = 125
 TAIL_LINES = 20
-_DEFAULT_HANG_LOG = Path("A:/Games/mc2-ops/state/gate-hang.jsonl")
+_DEFAULT_HANG_LOG = Path("A:/Games/mc2-ops/state/gate-hang.jsonl")   # drive-path: ok the live NOW alarm log; MC2_GATE_HANG_LOG redirects it
 HANG_LOG = _DEFAULT_HANG_LOG   # MC2_GATE_HANG_LOG (read per record) redirects it
 # Heartbeats our own watchers print around a child: they prove the watcher is alive, not that the row is.
 HEARTBEAT_RE = re.compile(r"^\s*(lane_merge: pid=\d+ running secs=|\[row_watchdog\] )")
