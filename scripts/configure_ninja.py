@@ -28,6 +28,7 @@ from bootstrap_worktree_build import cache_args, find_cmake  # noqa: E402
 import console_child  # noqa: E402
 import proc  # noqa: E402
 import hashlib  # noqa: E402
+import cache_budget  # noqa: E402
 
 VS = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools"
 VCVARS = VS + "/VC/Auxiliary/Build/vcvars64.bat"
@@ -37,7 +38,9 @@ DEFAULT_TARGETS = ["mc2", "mc2_asset_viewer"] if os.name == "nt" else ["mc2"]
 
 
 SCCACHE_EXE = os.environ.get("MC2_SCCACHE", "A:/Games/tools/sccache/sccache.exe")
-_LEGACY_SCCACHE_DIRS = ("e:/mc2-compile-cache", "g:/mc2-build/compile-cache")  # drive-path: ok legacy values
+# 12-17: the cache moved from A: to the C: SSD (owner 08:26: reads fine, writes budgeted: scripts/cache_budget.py); older shells and the
+# user env still name the A: directory.
+_LEGACY_SCCACHE_DIRS = ("e:/mc2-compile-cache", "g:/mc2-build/compile-cache", "a:/mc2-build/compile-cache")  # drive-path: ok legacy values
 
 
 def _is_legacy_cache_dir(value):
@@ -46,7 +49,7 @@ def _is_legacy_cache_dir(value):
 
 # 12-16: G: (the old cache SSD) is dead; shells started before the user env moved to A: still carry SCCACHE_DIR=G:/... Every user of
 # SCCACHE_DIR (ensure_cache_server compares it with the running server) must see the live directory, not only compile_cache_env.
-_DEFAULT_SCCACHE_DIR = "A:/mc2-build/compile-cache"
+_DEFAULT_SCCACHE_DIR = cache_budget.CACHE_DIR
 SCCACHE_DIR = os.environ.get("SCCACHE_DIR", _DEFAULT_SCCACHE_DIR)
 if _is_legacy_cache_dir(SCCACHE_DIR):
     SCCACHE_DIR = _DEFAULT_SCCACHE_DIR
@@ -82,8 +85,11 @@ def compile_cache_env(root):
     roots = list(SCCACHE_FIXED_ROOTS)   # constant, independent of `root` and of the registered worktrees
     # 12-16: G: (the old cache SSD) is dead; shells started before the user env moved to A: still carry SCCACHE_DIR=G:/...
     legacy = _is_legacy_cache_dir(SCCACHE_DIR)
-    return {"SCCACHE_DIR": _DEFAULT_SCCACHE_DIR if legacy else SCCACHE_DIR,
-            "SCCACHE_CACHE_SIZE": "50G" if legacy else os.environ.get("SCCACHE_CACHE_SIZE", "50G"),
+    cache_dir = _DEFAULT_SCCACHE_DIR if legacy else SCCACHE_DIR
+    # The C: cache has a hard cap (owner 12-17: no more on C:); a user-env SCCACHE_CACHE_SIZE (60G/80G) never raises it.
+    size = cache_budget.SIZE_CAP if cache_budget.applies(cache_dir) else os.environ.get("SCCACHE_CACHE_SIZE", "50G")
+    return {"SCCACHE_DIR": cache_dir,
+            "SCCACHE_CACHE_SIZE": size,
             "SCCACHE_BASEDIRS": ";".join(roots),
             "SCCACHE_DIRECT": "false"}  # direct mode keys on source text and can replay another checkout's stored include list
 
@@ -121,9 +127,17 @@ def ensure_cache_server(root, env_extra):
             if active & {"ninja.exe", "cl.exe", "link.exe"}:
                 print("[sccache] restart deferred: a ninja/cl/link process is running" + _uncovered_note(root, shown), flush=True)
                 return
+        stop_read_only_server(env)
         subprocess.run([SCCACHE_EXE, "--stop-server"], env=env, capture_output=True, **console_child.child_kwargs(redirected=True))
         subprocess.run([SCCACHE_EXE, "--start-server"], env=env, capture_output=True, **console_child.child_kwargs(redirected=True))
         pin_cache_server()
+
+
+def stop_read_only_server(env):
+    """The read-only server (cache_budget.RO_PORT: lookups once the C: write budget is spent) is started by cc_launcher on demand with
+    the same roots; a restart of the main server stops it too, so it never keeps old base dirs."""
+    subprocess.run([SCCACHE_EXE, "--stop-server"], env=dict(env, SCCACHE_SERVER_PORT=cache_budget.RO_PORT), capture_output=True,
+                   **console_child.child_kwargs(redirected=True))
 
 
 def _uncovered_note(root, shown):
@@ -147,6 +161,7 @@ def restart_cache_server(force=False):
         if active & {"ninja.exe", "cl.exe", "link.exe"}:
             print("[sccache] not restarted: a ninja/cl/link process is running (retry when idle, or --force)")
             return 2
+    stop_read_only_server(env)
     subprocess.run([SCCACHE_EXE, "--stop-server"], env=env, capture_output=True, **console_child.child_kwargs(redirected=True))
     subprocess.run([SCCACHE_EXE, "--start-server"], env=env, capture_output=True, **console_child.child_kwargs(redirected=True))
     pin_cache_server()
@@ -282,7 +297,7 @@ def main():
     ap.add_argument("--build", action="store_true",
                     help="also build mc2 after configuring")
     ap.add_argument("--no-compile-cache", action="store_true",
-                    help="opt out of the default: build through sccache (shared A:/mc2-build/compile-cache; SCCACHE_DIR overrides), /Zi -> /Z7, PCH off")
+                    help="opt out of the default: build through sccache (shared C:/mc2-build-cache, 25 GB cap, daily C: write budget: scripts/cache_budget.py), /Zi -> /Z7, PCH off")
     ap.add_argument("--cache-pch", action="store_true", help="keep the precompiled header on (the cached tree defaults to PCH off)")
     ap.add_argument("--restart-cache-server", action="store_true",
                     help="orchestrator, idle host only: restart the sccache server so it covers every fixed root (slots, wt-pool-01..08)")
