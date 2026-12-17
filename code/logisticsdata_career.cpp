@@ -7,6 +7,7 @@
 #include "career_content.h"
 #include "career_contracts.h"
 #include "career_launch.h"
+#include "career_repair.h"
 #include "career_travel.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -89,20 +90,43 @@ std::string LogisticsData::launchCareerContract()
 	return {};
 }
 
+// GAMEPLAY-18.14 (C6): the damage the player's BattleMechs took, read at mission end (Logistics::start(log_RESULTS), before
+// setMissionCompleted; the mission's objects still exist). Read-only on the sim.
+std::vector<mc2::career::MechDamage> LogisticsData::careerMechDamage()
+{
+	std::vector<mc2::career::MechDamage> out;
+	if ( !Team::home || !Commander::home ) return out;
+	for ( long i = 0; i < Team::home->getRosterSize(); ++i )
+	{
+		MoverPtr mover = Team::home->getMover( i );
+		if ( !mover || mover->getObjectClass() != BATTLEMECH || mover->getCommanderId() != Commander::home->getId() ) continue;
+		mc2::career::MechDamage d;
+		for ( int a = 0; a < mover->numArmorLocations; ++a )
+			d.armorLost += std::max( 0.0, static_cast<double>( mover->armor[a].maxArmor ) - static_cast<double>( mover->armor[a].curArmor ) );
+		for ( int b = 0; b < mover->numBodyLocations; ++b )
+			d.structureLost += std::max( 0.0, static_cast<double>( mover->body[b].maxInternalStructure ) -
+				static_cast<double>( mover->body[b].curInternalStructure ) );
+		out.push_back( d );
+	}
+	return out;
+}
+
 void LogisticsData::careerDebrief( bool won )
 {
 	namespace cr = mc2::career;
 	if ( career.phase != cr::Phase::deployed || !career.contract ) return;   // not a career mission, or already debriefed
 	const std::string played = getCurrentMission();
-	const auto result = cr::debriefResult( career, played, won );
+	const auto damage = careerMechDamage();
+	const long repair = cr::repairFee( damage );
+	const auto result = cr::debriefResult( career, played, won, repair );
 	const long id = career.contract->id;
 	if ( !career.finish( id, result ) )
 	{
 		MC2_LOG(Core, Error, "[CAREER v1] event=debrief_refused contract={} played={}", id, played);
 		return;
 	}
-	MC2_LOG(Core, Info, "[CAREER v1] event=debrief contract={} mission={} played={} won={} cbills={}", id, career.contract->source.mission,
-		played, result.won ? 1 : 0, getCBills());
+	MC2_LOG(Core, Info, "[CAREER v1] event=debrief contract={} mission={} played={} won={} mechs={} fees={} cbills={}", id,
+		career.contract->source.mission, played, result.won ? 1 : 0, damage.size(), result.fees, getCBills());
 }
 
 std::string LogisticsData::settleCareer()

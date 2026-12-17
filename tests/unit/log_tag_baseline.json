@@ -2360,6 +2360,8 @@
     "mission",
     "played",
     "won",
+    "mechs",
+    "fees",
     "cbills"
    ],
    "count": 1

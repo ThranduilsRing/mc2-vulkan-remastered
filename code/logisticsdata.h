@@ -25,6 +25,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include "campaign_economy.h"
 #include "career_state.h"
 #include "career_launch.h"
+#include "career_repair.h"
 #include <set>
 namespace mc2::rules { struct GameRules; }
 
@@ -280,6 +281,7 @@ public:
 	// GAMEPLAY-18.6 (B3). careerDebrief: Logistics::start(log_RESULTS) calls it for every single-player mission end; a deployed contract
 	// goes to debrief (won only on its own mission). settleCareer pays the contract's own delta into the C-bills once and mirrors them.
 	void				careerDebrief( bool won );
+	std::vector<mc2::career::MechDamage> careerMechDamage();          // GAMEPLAY-18.14: player BattleMech damage at mission end
 	std::string			settleCareer();
 	std::string			travelCareer( std::string_view to );   // GAMEPLAY-18.10: jump between contracts; fee from the C-bills once
 	std::vector<LogisticsPilot*> careerHirable();                    // GAMEPLAY-18.13: the campaign's Pilot Hire list, between contracts
