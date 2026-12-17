@@ -349,6 +349,7 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     (tmp_path / "shaders/test.frag").touch()
     monkeypatch.setattr(release.release_packer, "engine_uses_sand_layer", lambda: False)   # the sand layer check has its own tests
     monkeypatch.setattr(release.release_packer, "ui_remaster_pins", lambda: {})   # so does the loading-screen remaster
+    monkeypatch.setattr(release.make_pipeline_seed, "exe_def_candidates", lambda exe, shaders: {1})   # and the seed build id
     assert release.verify_tree(tmp_path) == [
         "shaders/vulkan/SPV-MANIFEST.txt missing: the build's shader list is unknown"]
     (tmp_path / "shaders/vulkan").mkdir(exist_ok=True)

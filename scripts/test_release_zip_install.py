@@ -52,6 +52,8 @@ RUN_SMOKE = REPO_ROOT / "scripts" / "run_smoke.py"
 DEFAULT_ZIP_DIR = REPO_ROOT / "release_assets"
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import manifest_schema  # noqa: E402  (S12 unified identity block)
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+import make_pipeline_seed  # noqa: E402  (the seed's build id is the exe_def of the exe + shaders it ships with)
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import release_asset_guard  # noqa: E402
 import pe_icon  # noqa: E402
@@ -378,8 +380,15 @@ def fnv1a64(data: bytes) -> int:
     return h
 
 
+def installed_exe(install: Path) -> Path | None:
+    """The game executable of an extracted install (Windows mc2.exe, else the Unix mc2), or None."""
+    return next((exe for exe in (install / "mc2.exe", install / "mc2") if exe.is_file()), None)
+
+
 def verify_pipeline_seed(install: Path) -> list[str]:
-    """The pipeline seed is present, has a valid header and carries only shaders this install ships (entry bodies are not parsed)."""
+    """The pipeline seed is present, has a valid header, carries only shaders this install ships (entry bodies are not parsed) and was
+    recorded by THIS build: its build id is an exe_def of the installed exe + shaders (tools/make_pipeline_seed.py exe_def_candidates).
+    A seed from another build is ignored at runtime (every recipe counts as older_build), so a mismatch fails the release."""
     seed = install / PIPELINE_SEED
     if not seed.is_file():
         return [f"{PIPELINE_SEED} missing"]
@@ -406,7 +415,31 @@ def verify_pipeline_seed(install: Path) -> list[str]:
         if fnv1a64(data[pos:pos + 4 * words]) != digest:
             return [f"{PIPELINE_SEED} shader record {i} bytes do not hash to {digest:016x}"]
         pos += 4 * words
+    build_id = SEED_HEADER.unpack_from(data, 0)[2]
+    exe = installed_exe(install)
+    if exe is None:
+        return [f"{PIPELINE_SEED}: no mc2 executable in the install to check the seed's build id against"]
+    if build_id not in make_pipeline_seed.exe_def_candidates(exe, install / "shaders" / "vulkan"):
+        return [f"{PIPELINE_SEED} build id {build_id:016x} is not an exe_def of {exe.name} + shaders/vulkan: the seed was recorded "
+                "by another build (the runtime would treat every recipe as older_build)"]
     return []
+
+
+SEED_START = re.compile(r"\[VK_BG_PIPE v1\] when=start enabled=(\d+) manifest_jobs=(\d+) user=(\d+) seed=(\d+) older_build=(\d+)")
+
+
+def seed_runtime_problem(trace: str) -> str | None:
+    """The runtime half of the seed check, from a first-launch log with MC2_DIAG_TAGS=VK_BG_PIPE: the warm-up started with recipes
+    from the shipped seed and none of them (nor any user recipe: a first launch has none) came from an older build."""
+    starts = SEED_START.findall(trace)
+    if not starts:
+        return "first launch printed no [VK_BG_PIPE v1] when=start line: the seed load was not observed (MC2_DIAG_TAGS=VK_BG_PIPE)"
+    enabled, jobs, user, seed, older = map(int, starts[-1])
+    if seed == 0:
+        return f"the shipped pipeline seed loaded 0 recipes (user={user} manifest_jobs={jobs})"
+    if older:
+        return f"{older} warm-up recipes are from an older build (seed={seed} user={user}): the seed does not match this exe"
+    return None
 
 
 def missing_parts(zip_dir: Path) -> list[str]:
@@ -625,14 +658,20 @@ def first_launch_problem(user_dir: Path, trace: str) -> str | None:
 
 
 def first_launch_menu(exe: Path, trace_path: Path, base_env: dict, timeout_s: float = 150.0) -> str | None:
-    """Boot the installed game the way a player's first launch does (no smoke mode), parked off-screen on the RTX 2070 SUPER,
-    wait for [MENU_READY v1], end it, and check the log and the written preferences. Returns a problem text or None."""
+    """Boot the installed game the way a player's first launch does (no smoke mode), parked off-screen on the host's gate GPU
+    (host_lease.gate_device: the 2070 is gone from the PC since 12-16), wait for [MENU_READY v1], end it, and check the log, the
+    written preferences and, when the install ships a pipeline seed, that the warm-up loaded it for this build. Returns a problem or None."""
     from smoke_lib import host_lease, nofocus
     if (exe.parent / "options.cfg").exists():
         return "release contains personal options.cfg instead of factory first-run defaults"
+    try:
+        device = host_lease.gate_device()[0]
+    except RuntimeError as exc:
+        return f"no GPU for the first launch: {exc}"
     env = {k: v for k, v in base_env.items()
            if k not in {"MC2_SMOKE_MODE", "MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION"}}
-    env.update(MC2_WINDOW_OFFSCREEN="1", MC2_LOG="1", MC2_VK_DEVICE="2070")
+    tags = [t for t in env.get("MC2_DIAG_TAGS", "").split(",") if t]
+    env.update(MC2_WINDOW_OFFSCREEN="1", MC2_LOG="1", MC2_VK_DEVICE=device, MC2_DIAG_TAGS=",".join(tags + ["VK_BG_PIPE"]))
     host_lease.ensure_held("release-first-launch")
     try:
         with trace_path.open("w", encoding="utf-8", errors="replace") as sink, nofocus.spawn(
@@ -655,7 +694,11 @@ def first_launch_menu(exe: Path, trace_path: Path, base_env: dict, timeout_s: fl
                         proc.wait()
     finally:
         host_lease.release()
-    return first_launch_problem(exe.parent, trace_path.read_text(encoding="utf-8", errors="replace"))
+    trace = trace_path.read_text(encoding="utf-8", errors="replace")
+    problem = first_launch_problem(exe.parent, trace)
+    if problem is None and (exe.parent / PIPELINE_SEED).is_file():
+        problem = seed_runtime_problem(trace)
+    return problem
 
 
 def verify_packs(install: Path) -> list[str]:
@@ -734,7 +777,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         str(RUN_SMOKE),
         mode,
         *((mission[1],) if campaign else ()),
-        "--gpu", "2070",
+        "--gpu", "gate",   # the host's detected gate GPU (MC2_GATE_GPU, else the 2070 if present, else the one discrete card)
         "--keep-logs",
         "--exe", str(exe),
         "--ref-exe", str(exe),
