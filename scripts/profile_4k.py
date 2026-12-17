@@ -78,9 +78,10 @@ def camera_poses(mission):
 SWEEP_LEAD_FRAMES = 600
 SWEEP_FRAMES = 400
 # PERF-54 (plans/PERF-54-first-pose-intro-camera-fix-1217.md): stock missions open in a scripted intro whose camera overrides bench_view.
-# skip_intro at +30 (after the script's setMovieMode, which clears a same-frame skip), first pose after the skip's own camera move settles.
+# skip_intro at +30 (after the script's setMovieMode, which clears a same-frame skip), first pose after the skip's own camera move settles
+# and movie mode ends (lane 172: mc2_10 ~260 frames after the skip, mc2_01 ~311).
 INTRO_SKIP_AT = 30
-FIRST_POSE_AT = 300
+FIRST_POSE_AT = 420
 POSE_SETTLE_FRAMES = 30          # frames after a pose command before its drawn camera must match
 CAMERA_TOL = {"pos": 2.0, "pitch": 0.5, "yaw": 0.5, "alt": 1.0}
 
