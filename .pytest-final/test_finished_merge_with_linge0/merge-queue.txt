@@ -1,0 +1,2 @@
+DONE(abc) 12-16 01-a claude/01-a aaa111 (x)
+READY 12-16 02-b claude/02-b bbb222 (x)

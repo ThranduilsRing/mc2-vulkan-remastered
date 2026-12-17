@@ -1,0 +1,1 @@
+{"branch_busy": {"claude/mc1-port": {"until": 1800037261.0, "by": "F:/mc2-tmp/wt-pool-02"}}, "skip": "163-port: branch claude/mc1-port claimed by another lane (F:/mc2-tmp/wt-pool-02)"}

@@ -1,0 +1,1 @@
+!SLOT FREE + READY: F:/mc2-tmp/drafts/193-tool-dead-merge-slot-release-1217/.pytest-final/test_auto_wakes_without_a_cli_0/queue/ready/01-a.md (free slot03,slot05; class impl; branch claude/x). Launch it (lane_slot acquire, Agent), then `py -3 tools/ops/dispatch.py started 01-a --slot slotNN`.

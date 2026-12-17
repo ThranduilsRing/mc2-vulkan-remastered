@@ -1,0 +1,3 @@
+12:00 DISPATCH SKIPPED: no free slot
+12:00 DISPATCH REFUSED 01-a: slot claim failed: x
+12:00 DISPATCH SKIPPED: DISPATCH-REFUSED present: remove it to resume

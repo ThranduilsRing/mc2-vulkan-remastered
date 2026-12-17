@@ -1,0 +1,1 @@
+12:00 DISPATCH MERGE DIED merge-1214-1118 pid 98 gone (dead 0 min, merge age 0 min): 0 CLAIMED line(s) back to READY (merge died unpushed) (none), 0 already in origin/main -> DONE (none); lease cleared; slot release checked; starting a fresh merge

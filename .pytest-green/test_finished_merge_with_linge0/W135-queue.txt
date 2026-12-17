@@ -1,0 +1,2 @@
+12:03 DISPATCH released slot07: its merge session is finished
+12:03 DISPATCH MERGE FINISHED merge-1216-082817 pid 50004 (hb done, no CLAIMED lines) but the process lingered 3 min: killed; lease cleared; slot release checked; starting a fresh merge

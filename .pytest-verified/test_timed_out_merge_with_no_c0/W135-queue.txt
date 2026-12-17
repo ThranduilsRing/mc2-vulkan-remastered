@@ -1,0 +1,2 @@
+12:00 DISPATCH released slot07: its merge session is finished
+12:00 DISPATCH MERGE FINISHED merge-1215-170219 pid 2832 past 45 min but holds no CLAIMED lines (push landed): not killed, not a timeout; lease cleared; slot release checked; starting a fresh merge
