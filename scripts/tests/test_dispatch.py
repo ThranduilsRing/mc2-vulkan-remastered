@@ -328,11 +328,11 @@ def test_farm_host_lane_is_outside_the_pc_cap(tmp_path):
     run = tmp_path / "queue" / "running"
     run.mkdir(parents=True, exist_ok=True)
     (tmp_path / "queue" / "ready" / "02-port.md").rename(run / "02-port.md")
-    brief(tmp_path, "03-port2", cls="flex", extra="host: laptop")
+    brief(tmp_path, "03-port2", cls="flex", extra="host: laptop", branch="claude/port2")   # own branch: the HOST_WIP gate, not the branch gate
     five_plus_port = slots(free=("slot07",), busy=("slot01", "slot02", "slot03", "slot04", "slot05", "slot06"), stale=())
     d = decide(tmp_path, sl=five_plus_port)
     assert any("laptop already has a live lane" in x for x in d["skipped"])
-    brief(tmp_path, "00-urgent", cls="urgent")
+    brief(tmp_path, "00-urgent", cls="urgent", branch="claude/urgent")
     d = decide(tmp_path, sl=five_plus_port)
     assert d["action"] == "launch" and d["brief"]["name"] == "00-urgent"    # 6 busy slots, one of them the laptop lane: 5 PC lanes < cap
 
@@ -640,3 +640,67 @@ def test_merge_with_heartbeat_or_claimed_lines_or_young_is_not_finished(tmp_path
 def test_merge_prompt_names_the_standing_install(tmp_path):
     p = dp.merge_prompt("merge-x", tmp_path)
     assert "merge_install.py prepare" in p and "F:/mc2-installs/merge-standing" in p
+
+
+# ---- same-branch serial lanes (MC1 port 163-171 on ONE branch claude/mc1-port, 12-17: a branch-claimed acquire wrote DISPATCH-REFUSED and
+# ---- stopped every merge and PC lane until a human removed it)
+CLAIMED = "acquire: claude/mc1-port is checked out in F:/mc2-tmp/wt-pool-02, which another lane claims (`lane_slot.py status`)"
+
+
+def _done(ops, name):
+    d = ops / "queue" / "done"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.md").write_text("status: READY\nbranch: claude/mc1-port\n\nx\n", encoding="utf-8")
+
+
+def test_after_line_in_header_or_body_waits_for_that_brief_in_done(tmp_path):
+    brief(tmp_path, "163-a", extra="host: laptop\n\nbody\nafter: 162", branch="claude/mc1-port")
+    brief(tmp_path, "164-b", extra="host: laptop\nafter: 163 (168 is independent)", branch="claude/mc1-port")
+    assert dp.parse_brief(tmp_path / "queue" / "ready" / "163-a.md")["after"] == "162"
+    assert dp.parse_brief(tmp_path / "queue" / "ready" / "164-b.md")["after"] == "163"
+    q = dp.Q(tmp_path)
+    d = dp.decide(dp.read_queue(q, q.ready), [], slots(), False, 0, False, now=NOON, done=dp.done_names(q))
+    assert d["action"] == "idle" and any("163-a: waits for 162" in x for x in d["skipped"]) and any("164-b: waits for 163" in x for x in d["skipped"])
+    _done(tmp_path, "162-prev")
+    d = dp.decide(dp.read_queue(q, q.ready), [], slots(), False, 0, False, now=NOON, done=dp.done_names(q))
+    assert d["action"] == "launch" and d["brief"]["name"] == "163-a"
+
+
+def test_brief_whose_branch_a_live_lane_holds_is_skipped_and_the_next_brief_launches(tmp_path):
+    brief(tmp_path, "05-pc", branch="claude/pc")
+    brief(tmp_path, "03-port", extra="host: mac", branch="claude/mc1-port")
+    run = tmp_path / "queue" / "running"
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "02-port.md").write_text("pid: 4242\nstatus: READY\nclass: impl\nbranch: claude/mc1-port\nhost: laptop\n\nx\n", encoding="utf-8")
+    d = decide(tmp_path)
+    assert d["action"] == "launch" and d["brief"]["name"] == "05-pc"
+    assert any("03-port: branch claude/mc1-port claimed by live lane 02-port" in x for x in d["skipped"])
+    q = dp.Q(tmp_path)   # a branch the memo says is claimed (seen on a failed acquire) is skipped the same way
+    d = dp.decide(dp.read_queue(q, q.ready), [], slots(), False, 0, False, now=NOON, busy_branches={"claude/mc1-port": "F:/mc2-tmp/wt-pool-02"})
+    assert d["action"] == "launch" and d["brief"]["name"] == "05-pc" and any("03-port: branch claude/mc1-port claimed by another lane (F:/mc2-tmp/wt-pool-02)" in x for x in d["skipped"])
+
+
+def test_branch_claimed_acquire_never_writes_refused_and_the_pass_launches_the_next_brief(tmp_path):
+    brief(tmp_path, "163-port", extra="host: laptop", branch="claude/mc1-port")
+    brief(tmp_path, "170-pc", branch="claude/pc")
+    started = []
+    ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (True, str(tmp_path / "slot03")),
+                      claim_pool=lambda b, n: (False, CLAIMED), start=lambda argv, cwd, log: started.append(cwd) or 99)
+    assert not (tmp_path / "state" / "DISPATCH-REFUSED").exists()
+    assert ok and "170-pc" in txt and (tmp_path / "queue" / "running" / "170-pc.md").exists() and (tmp_path / "queue" / "ready" / "163-port.md").exists()
+    log = (tmp_path / "W135-queue.txt").read_text(encoding="utf-8")
+    assert "DISPATCH SKIPPED 163-port: branch claude/mc1-port claimed by another lane" in log and "REFUSED" not in log
+    # the next pass does not retry the claimed branch (memo) and does not refuse either
+    ok, txt = dp.step(tmp_path, "launch", NOW + 60, slots(), False, claim=lambda b: (_ for _ in ()).throw(AssertionError("claimed")),
+                      claim_pool=lambda b, n: (_ for _ in ()).throw(AssertionError("retried a claimed branch")))
+    assert not (tmp_path / "state" / "DISPATCH-REFUSED").exists() and ok is not False
+    # the memo expires: the brief is tried again later
+    seen = []
+    dp.step(tmp_path, "launch", NOW + dp.BRANCH_BUSY_S + 61, slots(), False, claim_pool=lambda b, n: seen.append(b) or (False, CLAIMED))
+    assert seen == ["claude/mc1-port"] and not (tmp_path / "state" / "DISPATCH-REFUSED").exists()
+
+
+def test_other_claim_failures_still_refuse(tmp_path):
+    brief(tmp_path, "01-a")
+    ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (False, "acquire: no free slot"))
+    assert ok is False and (tmp_path / "state" / "DISPATCH-REFUSED").exists()
