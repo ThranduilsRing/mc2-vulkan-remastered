@@ -74,6 +74,21 @@ TEST_CASE("heat hash/each authoritative heat readiness and ammunition field chan
     CHECK(bytes() == baseline);
 }
 
+TEST_CASE("combat hash/per-location armor and internal structure change bytes (where-24)") {
+    MechData mover{};
+    mover.numArmorLocations = 3; mover.numBodyLocations = 2;
+    for (int i = 0; i < 3; ++i) mover.armor[i].curArmor = 10.0f + i;
+    for (int i = 0; i < 2; ++i) mover.body[i].curInternalStructure = 7.0f - i;
+    auto bytes = [&] { mc2::save::Archive a; combatMoverFields(a, mover); REQUIRE(a.good()); return a.bytes(); };
+    const auto baseline = bytes();
+    mover.armor[0].curArmor = 9.0f; CHECK(bytes() != baseline); mover.armor[0].curArmor = 10.0f;   // 10 -> 9
+    std::swap(mover.armor[1].curArmor, mover.armor[2].curArmor); CHECK(bytes() != baseline);     // same total, other location
+    std::swap(mover.armor[1].curArmor, mover.armor[2].curArmor); CHECK(bytes() == baseline);
+    mover.body[0].curInternalStructure = 6.0f; CHECK(bytes() != baseline); mover.body[0].curInternalStructure = 7.0f;   // IS 7 -> 6
+    mover.armor[5].curArmor = 1.0f; mover.body[5].curInternalStructure = 1.0f; CHECK(bytes() == baseline);   // inactive slots
+    mover.numArmorLocations = 127; CHECK(bytes() != baseline);   // a corrupt count stays inside the arrays
+}
+
 TEST_CASE("called shot/save restore keeps aimed missile impact; v1 defaults to splash") {
     using namespace mc2::save;
     struct Impact {
