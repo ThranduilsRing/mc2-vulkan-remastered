@@ -54,6 +54,7 @@
 #include "tgl.h"
 #include <unordered_set>
 #include "../code/purchase_catalog.h"
+#include "Gates/render_options.h"
 
 
 // ModFileEntry lives in vfs_internal.h (shared with vfs_index.cpp).
@@ -1036,6 +1037,8 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     if (envModStr == "mc2-industrial-kit" || envModStr == "mc2-vehicle-kit") envModStr.clear(); // Bundled art is never an active user layer.
     const char* envMod = envModStr.c_str();
     const bool stockMode = !envMod[0];
+    // MODDING-14: the Graphics switch mounts the Remastered Buildings add-on (same predicate as the model-override registry).
+    const bool remasteredBuildings = mc2::options::current().remasteredBuildings && !mc2::options::lowCost();
     // Campaign-free packs are shared content. Mount their files before listing units.
     std::vector<std::string> installedAssets;
     const auto campaignAddons = mc2::mods::catalogue(modsRoot);
@@ -1053,7 +1056,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
             std::filesystem::exists(data / "objects", packError) ||
             std::filesystem::exists(data / "defs" / "equipment", packError);
         if (mc2purchase::mountInstalled(manifest->type, campaign, units) &&
-            (!stockMode || mc2purchase::mountForStock(dir.path().filename().string(), mc2::gate::str<"MC2_MOD_DEPS">())))
+            mc2purchase::mountInstalledPack(dir.path().filename().string(), stockMode, mc2::gate::str<"MC2_MOD_DEPS">(), remasteredBuildings))
             installedAssets.push_back(dir.path().filename().string());
     }
     std::sort(installedAssets.begin(), installedAssets.end());
