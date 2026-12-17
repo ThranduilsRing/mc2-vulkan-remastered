@@ -2,6 +2,7 @@
 #include "gos_particle_bridge_internal.h"
 #include "mc2fmt.h"
 #include "Gates/render_options.h"
+#include "../../code/access_flash.h"   // ACCESS-07 Reduce flashes (header-only, no code/ link dependency)
 
 
 namespace {
@@ -122,6 +123,14 @@ extern "C" void gos_particle_bridge_flush(const mc2::particles::GpuParticle* rec
                                           unsigned int                       numGroups) {
     if (count == 0 || records == nullptr) return;
     mc2::ScopedFlushTimer _pfst(0, "billboard");  // PARTICLE-FLUSH-STALL-MEASURE-1
+
+    // ACCESS-07 Reduce flashes: draw a copy whose additive groups are dimmed. Off (the default) draws the caller's records untouched, no copy.
+    if (mc2::options::current().reduceFlashes && groups != nullptr && numGroups > 0) {
+        static std::vector<mc2::particles::GpuParticle> dimmed;
+        dimmed.assign(records, records + count);
+        mc2::access::dimFlashes(dimmed.data(), count, groups, numGroups, mc2::access::kReducedFlash);
+        records = dimmed.data();
+    }
 
     // Vulkan owns the visible scene; a declined island has no GL fallback.
     if (mc2_vk_vfx_island_enabled() && groups != nullptr && numGroups > 0) {

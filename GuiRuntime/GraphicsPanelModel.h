@@ -21,9 +21,10 @@ struct Toggles {
     bool operator==(const Toggles&) const = default;
 };
 
-// Filtering and Shading are the ADVANCED page (its own two columns); Pilot, Camera and Game are the CONTROLS page; the first four are the main page.
+// Filtering and Shading are the ADVANCED page (its own two columns); Pilot, Camera and Game are the CONTROLS page; AccessVisual and AccessControls are the ACCESSIBILITY page (ACCESS-07..11: every row there defaults to the shipped game); the first four are the main page.
 // Pilot sits at 6 so it shares its value with layout::Group::Pilot (rowGroup casts Section to Group).
-enum class Section { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game, Gamepad };   // Gamepad has no kRows: its rows come from Gates/gamepad_bindings.h
+enum class Section { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game, Gamepad, AccessVisual, AccessControls };   // Gamepad has no kRows: its rows come from Gates/gamepad_bindings.h
+inline constexpr bool isAccessibilitySection(Section s) { return s == Section::AccessVisual || s == Section::AccessControls; }
 enum class Ctl { Choice, Check, Slider };
 
 struct Row {
@@ -126,6 +127,8 @@ inline constexpr Row kRows[] = {
     {Section::Filtering, "Texture LOD bias", "Below 0 picks sharper texture levels (may shimmer); above 0 softer. 0 is the default.", Ctl::Slider, "TexMipBias", nullptr, nullptr, &RenderOptions::texMipBias, nullptr, 0, 0, {}, -1.f, 1.f},
     {Section::Shading, "Prop specular AA", "Smooths sparkle in prop highlights on bevels and thin edges.", Ctl::Check, "PropSpecularAA", &RenderOptions::propSpecularAA},
     {Section::Shading, "Tone mapping", "How bright highlights roll off. Off keeps the original look.", Ctl::Choice, "TonemapMode", nullptr, &RenderOptions::tonemapMode, nullptr, nullptr, 0, 4, {"Off", "AgX", "Hable", "Reinhard"}},
+    // ACCESSIBILITY page: one block; each accessibility item appends its rows here (VISUAL column, then AUDIO AND CONTROLS column).
+    {Section::AccessVisual, "Reduce flashes", "Dims explosion light and the bright flashes of explosions, weapon fire and impacts to about a third, for players sensitive to flashing light. The effects still show. This game has no camera shake. Applies at once.", Ctl::Check, "ReduceFlashes", &RenderOptions::reduceFlashes},
 };
 inline constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
 
@@ -210,6 +213,17 @@ inline void resetControls(RenderOptions& r) {
     const RenderOptions d;
     for (const Row& row : kRows) {
         if (row.section != Section::Pilot && row.section != Section::Camera && row.section != Section::Game) continue;
+        if (row.rb) r.*row.rb = d.*row.rb;
+        if (row.ri) r.*row.ri = d.*row.ri;
+        if (row.rf) r.*row.rf = d.*row.rf;
+    }
+}
+
+// DEFAULT on the ACCESSIBILITY page: every accessibility row back to the shipped default (presets never touch these rows).
+inline void resetAccessibility(RenderOptions& r) {
+    const RenderOptions d;
+    for (const Row& row : kRows) {
+        if (!isAccessibilitySection(row.section)) continue;
         if (row.rb) r.*row.rb = d.*row.rb;
         if (row.ri) r.*row.ri = d.*row.ri;
         if (row.rf) r.*row.rf = d.*row.rf;

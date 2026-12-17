@@ -23,6 +23,8 @@
 #include "mc2fmt.h"
 #include "diagnostic_trace.h"
 #include "explosion_light.h"
+#include "access_flash.h"
+#include "Gates/render_options.h"
 
 #ifndef GAMESOUND_H
 #include"gamesound.h"
@@ -716,7 +718,8 @@ void Carnage::updatePresentation()
 				intensity = pool.intensity;
 				inRadius = pool.inner;
 				outRadius = pool.outer;
-				pointLight->SetIntensity(intensity);
+				// ACCESS-07 Reduce flashes: only the draw-side TG_Light dims; the explosion's own (saved) intensity is unchanged.
+				pointLight->SetIntensity(intensity * mc2::access::flashScale(mc2::options::current().reduceFlashes));
 				pointLight->SetFalloffDistances(inRadius,outRadius);
 				if (mc2_diag::tagEnabled("EXPLOSION_LIGHT")) {
 					const auto rgb = pointLight->GetSourceRGB();
@@ -764,7 +767,7 @@ void Carnage::updatePresentation()
 				inRadius = pool.inner;
 				outRadius = pool.outer;
 
-				pointLight->SetIntensity(intensity);
+				pointLight->SetIntensity(intensity * mc2::access::flashScale(mc2::options::current().reduceFlashes));   // ACCESS-07, draw-side only
 				pointLight->SetFalloffDistances(inRadius,outRadius);
 
 				duration -= frameLength;

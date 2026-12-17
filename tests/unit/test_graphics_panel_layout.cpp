@@ -13,6 +13,7 @@ constexpr gl::Variant kAll[] = {gl::Variant::Current, gl::Variant::ThreeColumn, 
 
 bool advancedRow(const gp::Row& row) { return row.section == gp::Section::Filtering || row.section == gp::Section::Shading; }
 bool controlsRow(const gp::Row& row) { return row.section == gp::Section::Pilot || row.section == gp::Section::Camera || row.section == gp::Section::Game; }
+bool accessRow(const gp::Row& row) { return gp::isAccessibilitySection(row.section); }
 
 int columnsHolding(const gl::Plan& p, gl::Group g) {
     int n = 0;
@@ -47,13 +48,14 @@ TEST_CASE("graphics layout/the shipped layout keeps today's grouping and metrics
 
 TEST_CASE("graphics layout/every row is drawn exactly once in every variant") {
     for (const gl::Variant v : kAll) {
-        const gl::Plan mainPage = gl::plan(v, false), advanced = gl::plan(v, true), controls = gl::plan(v, false, true);
+        const gl::Plan mainPage = gl::plan(v, false), advanced = gl::plan(v, true), controls = gl::plan(v, false, true), access = gl::plan(v, false, false, true);
         for (const gp::Row& row : gp::kRows) {
             const gl::Group g = gl::rowGroup(row, v);
-            const int onMain = columnsHolding(mainPage, g), onAdv = columnsHolding(advanced, g), onCtl = columnsHolding(controls, g);
-            CHECK(onMain + onAdv + onCtl == 1);
+            const int onMain = columnsHolding(mainPage, g), onAdv = columnsHolding(advanced, g), onCtl = columnsHolding(controls, g), onAcc = columnsHolding(access, g);
+            CHECK(onMain + onAdv + onCtl + onAcc == 1);
             CHECK(onAdv == (advancedRow(row) ? 1 : 0));
             CHECK(onCtl == (controlsRow(row) ? 1 : 0));
+            CHECK(onAcc == (accessRow(row) ? 1 : 0));
         }
         // DISPLAY carries the screen's resolution, card and mode rows on the main page.
         CHECK(columnsHolding(mainPage, gl::Group::Display) == 1);
@@ -72,13 +74,14 @@ TEST_CASE("graphics layout/the pilot controls live in Section::Pilot on the CONT
 }
 
 TEST_CASE("graphics layout/every section has a page and the CONTROLS page fits") {
-    for (int s = 0; s <= static_cast<int>(gp::Section::Game); ++s) {
+    for (int s = 0; s <= static_cast<int>(gp::Section::AccessControls); ++s) {
         const auto g = static_cast<gl::Group>(s);
-        const gl::Plan p[3] = {gl::plan(gl::Variant::Current, false), gl::plan(gl::Variant::Current, true), gl::plan(gl::Variant::Current, false, true)};
-        CHECK(columnsHolding(p[0], g) + columnsHolding(p[1], g) + columnsHolding(p[2], g) == 1);
+        const gl::Plan p[4] = {gl::plan(gl::Variant::Current, false), gl::plan(gl::Variant::Current, true), gl::plan(gl::Variant::Current, false, true), gl::plan(gl::Variant::Current, false, false, true)};
+        CHECK(columnsHolding(p[0], g) + columnsHolding(p[1], g) + columnsHolding(p[2], g) + columnsHolding(p[3], g) == 1);
         CHECK(std::string_view(gl::kGroupNames[s]).size() > 0);
     }
     for (const gl::Variant v : kAll) CHECK(gl::fitsWithoutScrolling(v, false, true));
+    for (const gl::Variant v : kAll) CHECK(gl::fitsWithoutScrolling(v, false, false, true));
 }
 
 TEST_CASE("graphics layout/the mock layouts show every option without scrolling") {
@@ -103,7 +106,7 @@ TEST_CASE("graphics layout/no label runs into its control in the mock layouts") 
             const gl::Plan p = gl::plan(v, adv);
             CHECK(gl::controlWidth(p, v) >= gl::kMinControlW);
             for (const gp::Row& row : gp::kRows) {
-                if (advancedRow(row) != adv || controlsRow(row)) continue;
+                if (advancedRow(row) != adv || controlsRow(row) || accessRow(row)) continue;
                 CAPTURE(row.key);
                 CHECK(gl::textWidth(gl::shownLabel(row, v), m.font) <= gl::labelWidth(p, v) - 2.f);
             }

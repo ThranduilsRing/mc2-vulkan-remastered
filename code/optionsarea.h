@@ -136,6 +136,7 @@ private:
 	bool padWaitReleased = false;   // every pad button was up since the rebind click
 	int padRebind = -1;   // the gamepad action waiting for a button (gos::gamepad::Action), or -1
 	bool advancedPage = false;   // ADVANCED graphics page (per-class texture filtering, shading) instead of the main rows
+	bool accessPage = false;     // ACCESSIBILITY page (ACCESS-07..11 rows, gfxpanel Section::AccessVisual / AccessControls); never both pages
 	aDropList		resolutionList;
 	aDropList		cardList;
 	bool			bExpanded;

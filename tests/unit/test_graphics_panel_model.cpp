@@ -367,3 +367,39 @@ TEST_CASE("graphics panel/Autosave is a Game choice Off, Mission start, 5 min, 1
     CHECK(row->count == 4);
     CHECK(mo::RenderOptions{}.autosave == 0);
 }
+
+TEST_CASE("graphics panel/ACCESSIBILITY page: its rows ship off, DEFAULT resets only them, presets never touch them") {
+    const mo::RenderOptions d;
+    int accessRows = 0;
+    for (const auto& row : gp::kRows) {
+        if (!gp::isAccessibilitySection(row.section)) continue;
+        ++accessRows;
+        if (row.rb) CHECK_MESSAGE(d.*row.rb == false, row.key);   // every accessibility toggle ships off: the default game is unchanged
+    }
+    CHECK(accessRows >= 1);
+    mo::RenderOptions r; gp::Toggles t;
+    gp::applyPreset(gp::Preset::Ultra, r, t);
+    r.reduceFlashes = true;
+    r.texAnisoTerrain = 1;   // an ADVANCED row: accessibility DEFAULT leaves it
+    CHECK(gp::detectPreset(r, t) == gp::Preset::Ultra);   // an accessibility choice is personal: it does not make the preset Custom
+    for (int i = 0; i < 4; ++i) { mo::RenderOptions p = r; gp::Toggles pt = t; gp::applyPreset(static_cast<gp::Preset>(i), p, pt); CHECK(p.reduceFlashes); }
+    gp::resetAccessibility(r);
+    CHECK_FALSE(r.reduceFlashes);
+    CHECK(r.texAnisoTerrain == 1);
+    gp::resetAdvanced(r);
+    CHECK(r.texAnisoTerrain == d.texAnisoTerrain);
+}
+
+TEST_CASE("graphics panel/Reduce flashes row: VISUAL column of the ACCESSIBILITY page, a ReduceFlashes check, round-trips options.cfg") {
+    const gp::Row* found = nullptr;
+    for (const auto& row : gp::kRows) if (std::strcmp(row.key, "ReduceFlashes") == 0) found = &row;
+    REQUIRE(found != nullptr);
+    CHECK(found->section == gp::Section::AccessVisual);
+    CHECK(found->ctl == gp::Ctl::Check);
+    CHECK(found->rb == &mo::RenderOptions::reduceFlashes);
+    const mo::Option* o = findOption("ReduceFlashes");
+    REQUIRE(o != nullptr);
+    mo::RenderOptions loaded;
+    mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\n", *o, "true"));
+    CHECK(loaded.reduceFlashes);
+}

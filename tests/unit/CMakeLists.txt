@@ -147,6 +147,7 @@ add_executable(mc2_tests
     test_graphics_panel_model.cpp
     test_perf_readout.cpp
     test_graphics_panel_layout.cpp  # HUD-UI-10.2 Options GRAPHICS layout plans (MC2_OPTIONS_LAYOUT mocks)
+    test_access_flash.cpp   # ACCESS-07 Reduce flashes: pure brightness helpers (code/access_flash.h)
     test_order_feedback.cpp
     test_auto_quality.cpp
     test_campaign_menu.cpp
