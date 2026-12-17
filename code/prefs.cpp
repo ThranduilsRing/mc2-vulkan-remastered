@@ -100,7 +100,10 @@ int CPrefs::applyPrefs(bool applyRes) {
 
 	::GameVisibleVertices = 500;
 
-	if (land)
+	// Options OK/Cancel calls this mid-mission. The size is fixed at 500 and Terrain::init already allocated it, so the old
+	// unconditional free + malloc + memset of both lists and the extra land->update() redid the same thing on every close.
+	// Rebuild only when the size changes; the lists are rebuilt every frame by the normal update anyway.
+	if (land && !land->visibleListsSized(::GameVisibleVertices))
 	{
 		ZoneScopedN("CPrefs::applyPrefs terrainVisibility");
 		land->resetVisibleVertices(::GameVisibleVertices);
