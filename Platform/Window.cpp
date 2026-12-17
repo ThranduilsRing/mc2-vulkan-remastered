@@ -10,7 +10,8 @@ std::atomic<std::uint32_t> g_requests[static_cast<unsigned>(WindowRequest::Count
 void NoteWindowRequest(WindowRequest kind) { g_requests[static_cast<unsigned>(kind)].fetch_add(1, std::memory_order_relaxed); }
 WindowRequestCounts WindowRequestSnapshot() {
     auto get = [](WindowRequest k) { return g_requests[static_cast<unsigned>(k)].load(std::memory_order_relaxed); };
-    return {get(WindowRequest::Fullscreen), get(WindowRequest::Size), get(WindowRequest::Position), get(WindowRequest::Grab)};
+    return {get(WindowRequest::Fullscreen), get(WindowRequest::Size), get(WindowRequest::Position), get(WindowRequest::Grab),
+            get(WindowRequest::GrabSkipped), get(WindowRequest::FocusGained), get(WindowRequest::FocusLost)};
 }
 WindowRect WindowBounds(SDL_Window* window) {
     WindowRect r;
@@ -33,6 +34,7 @@ void SetWindowGrab(SDL_Window* window, bool grabbed) {
     const auto d = GetWindowDisplayRect(window);
     const SDL_Rect wr{w.x, w.y, w.w, w.h}, dr{d.x, d.y, d.w, d.h};
     grabbed = grabbed && SDL_HasRectIntersection(&wr, &dr);
+    if (!NeedsGrabRequest(SDL_GetWindowMouseGrab(window), grabbed)) { NoteWindowRequest(WindowRequest::GrabSkipped); return; }
     NoteWindowRequest(WindowRequest::Grab);
     SDL_SetWindowMouseGrab(window, grabbed);
 }
