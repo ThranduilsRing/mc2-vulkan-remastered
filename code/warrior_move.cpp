@@ -1144,8 +1144,10 @@ bool MechWarrior::movementDecisionTree (void) {
 				const float* weights = brainRuntime && (brainRuntime->weightsNormalized || hasTacticWeights(brainRuntime->tacticWeights))
 					? brainRuntime->tacticWeights : kDefaultCombatTacticWeights;
 				float effective[NUM_TACTICS] = {};
+				const TeamPtr myTeam = getTeam();   // ACCESS-12 EnemyAggression assist: hostile pilots only
+				const float aggressionScale = Team::home && myTeam && myTeam->isEnemy(Team::home) ? mc2::rules::assistAggressionScale(mc2::rules::current().enemyAggression) : 1.0f;
 				applyPilotModulation(weights, effective, NUM_TACTICS, static_cast<unsigned char>(skills[MWS_GUNNERY]),
-					static_cast<unsigned char>(aggressiveness), static_cast<unsigned char>(courage));
+					static_cast<unsigned char>(aggressiveness), static_cast<unsigned char>(courage), aggressionScale);
 				tactic = static_cast<TacticType>(selectTactic(effective, NUM_TACTICS,
 					tacticWang(static_cast<int>(vehicleWID), static_cast<uint32_t>(threat->getWatchID()), missionSeed)));
 				if (brainRuntime) brainRuntime->selectedTactic = tactic;
