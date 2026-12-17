@@ -41,6 +41,12 @@ float4x4 boneMatrix(GpuMechBone bn) { return transpose(float4x4(bn.row0, bn.row1
 #include "../include/gpu_abi_object_lights.gen.slang"
 #include "../include/axis.slang"
 #include "../include/mech_render_flags.slang"
+#if defined(MECH_VERTEX_PULL)
+#include "include/mech_vertex_pull_vk.slang"   // mech_tier1_pull.vert.slang: one instanced draw per run (MC2_MECH_VERTEX_PULL)
+#define MECH_PULL_PARAM , uint vertexID : SV_VulkanVertexID
+#else
+#define MECH_PULL_PARAM
+#endif
 #define MAX_LIGHTS_IN_WORLD GPU_ABI_OBJECTLIGHTS_LIGHT_TO_WORLD_LEN
 #define TG_LIGHT_AMBIENT              0
 #define TG_LIGHT_INFINITE            1
@@ -173,7 +179,7 @@ VSOut main([[vk::location(0)]] float3 a_position,
            [[vk::location(4)]] float4 a_boneWeights,  // u8x4 normalized -> [0,1]
            [[vk::location(5)]] float2 a_tangentOct,   // s16x2 normalized (NORMALS-1 tangent)
            [[vk::location(6)]] uint  a_aRGBLight,    // BGRA packed (unused)
-           uint instanceID : SV_VulkanInstanceID)
+           uint instanceID : SV_VulkanInstanceID MECH_PULL_PARAM)
 {
     VSOut output;
     GpuMechInstance inst = uInst[instanceID];
@@ -181,6 +187,15 @@ VSOut main([[vk::location(0)]] float3 a_position,
     // Linear-blend skinning (mech.vert:156-170). Stock weights=(1,0,0,0) => single-bone.
     // A PRESKINNED instance's stream was posed by mech_skin.comp.slang: identity here, no bone fetch.
     const bool preskinned = (inst.renderFlags & MECH_RENDER_FLAG_PRESKINNED) != 0u;
+#if defined(MECH_VERTEX_PULL)
+    // The pull draw's vertex input is the bind-pose VBO: swap in the three words mech_skin.comp rewrote (uv, bones, weights, colour pass through).
+    if (preskinned) {
+        const uint pv = mechPullVertex(vertexID, instanceID);
+        a_position = mechPullPosition(pv);
+        a_normalOct = mechPullNormalOct(pv);
+        a_tangentOct = mechPullTangentOct(pv);
+    }
+#endif
     // A scalar Slang constructor splats every lane. GLSL mat4(s) fills only the diagonal.
     float d = preskinned ? 1.0 : 0.0;
     float4x4 boneT = float4x4(d,0,0,0, 0,d,0,0, 0,0,d,0, 0,0,0,d);

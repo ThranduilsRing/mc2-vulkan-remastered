@@ -8,6 +8,12 @@
 #include "../include/gpu_abi_mech_instance.gen.slang"
 #include "../include/axis.slang"
 #include "../include/mech_render_flags.slang"
+#if defined(MECH_VERTEX_PULL)
+#include "include/mech_vertex_pull_vk.slang"   // mech_depth_pull.vert.slang: one instanced draw per run (MC2_MECH_VERTEX_PULL)
+#define MECH_PULL_PARAM , uint vertexID : SV_VulkanVertexID
+#else
+#define MECH_PULL_PARAM
+#endif
 
 [[vk::binding(1, 0)]] StructuredBuffer<GpuMechInstance> uInst;
 struct GpuMechBone { float4 row0, row1, row2, row3; };
@@ -26,11 +32,14 @@ VSOut main([[vk::location(0)]] float3 a_position,
            [[vk::location(2)]] float2 a_uv,
            [[vk::location(3)]] uint4 a_boneIndices,
            [[vk::location(4)]] float4 a_boneWeights,
-           uint instanceID : SV_VulkanInstanceID)
+           uint instanceID : SV_VulkanInstanceID MECH_PULL_PARAM)
 {
     VSOut output;
     GpuMechInstance inst = uInst[instanceID];
     const bool preskinned = (inst.renderFlags & MECH_RENDER_FLAG_PRESKINNED) != 0u;   // posed by mech_skin.comp.slang: identity, no bone fetch
+#if defined(MECH_VERTEX_PULL)
+    if (preskinned) a_position = mechPullPosition(mechPullVertex(vertexID, instanceID));   // the bind-pose fetch holds uv already
+#endif
     // A scalar Slang constructor splats every lane. GLSL mat4(s) fills only the diagonal.
     float d = preskinned ? 1.0 : 0.0;
     float4x4 boneT = float4x4(d,0,0,0, 0,d,0,0, 0,0,d,0, 0,0,0,d);
