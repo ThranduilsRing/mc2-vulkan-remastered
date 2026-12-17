@@ -115,6 +115,13 @@ def deploy_modules_named_by(module):
 
 
 @pytest.fixture(autouse=True)
+def _private_slot_locks(monkeypatch, tmp_path):
+    """scripts/slot_lock.py reads/writes slot lock records, queue/running and guard alarms under a private ops dir: a test never sees the live
+    lanes' locks (a fixture slot named mc2-slot03 would read lane 150's live lock) and never writes the live state."""
+    monkeypatch.setenv("MC2_SLOT_LOCK_OPS", str(tmp_path / "slot-lock-ops"))
+
+
+@pytest.fixture(autouse=True)
 def _no_live_one_card_switch(monkeypatch):
     """The owner's live A:/Games/mc2-ops/GPU_ONE_CARD must not change slot counts in tests (it reddened merge-1121n attempt 1)."""
     monkeypatch.setenv("MC2_TEST_NO_ONE_CARD", "1")

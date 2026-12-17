@@ -40,6 +40,7 @@ import console_child  # noqa: E402  (BELOW_NORMAL + CREATE_NO_WINDOW for every c
 import integration_ref  # noqa: E402
 import install_gc  # noqa: E402  (TTL policy, live-process check, sizes)
 import seed_restamp  # noqa: E402  (re-stamp the lean seed receipts after install deletes)
+import slot_lock  # noqa: E402  (12-17 hard lock: no acquire/release/reset of a slot a live lane owns; merges only in merge slots)
 
 NIFTY = "claude/nifty-mendeleev"   # legacy: only the fallback for a repo whose integration ref does not resolve (fixtures)
 PLAY = "claude/play-1113"          # legacy: dead pin (12eec0e49), fallback only
@@ -565,22 +566,7 @@ def _continuation_slot(infos, branch):
 
 
 def _pid_alive(pid):
-    if os.name == "nt":
-        import ctypes  # noqa: PLC0415
-        k = ctypes.windll.kernel32
-        k.OpenProcess.restype = ctypes.c_void_p
-        h = k.OpenProcess(0x1000, False, int(pid))
-        if not h:
-            return False
-        code = ctypes.c_ulong()
-        k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
-        k.CloseHandle(ctypes.c_void_p(h))
-        return code.value == 259
-    try:
-        os.kill(int(pid), 0)
-        return True
-    except OSError:
-        return False
+    return slot_lock.pid_alive(int(pid))   # one liveness probe (OpenProcess + exit code on Windows) for every slot guard
 
 
 def running_lane_slots(running_dir=None, alive=_pid_alive):
@@ -609,20 +595,56 @@ def running_lane_slots(running_dir=None, alive=_pid_alive):
     return out
 
 
+def live_lane_map(paths=None):
+    """{slot dir name (lower case): owner branch} for every slot a live lane owns (scripts/slot_lock.py: lock record or queue/running brief)."""
+    out = {}
+    for p in paths or SLOT_PATHS:
+        owner = slot_lock.lane_owner(p)
+        if owner:
+            out[Path(p).name.lower()] = owner["branch"]
+    return out
+
+
 def guard_running(infos, branch, running=None):
-    """infos with every slot a live running lane names marked claimed, unless it is `branch`'s own lane (a re-acquire of its slot)."""
-    running = running_lane_slots() if running is None else running
+    """infos with every slot a live running lane names marked claimed, unless it is `branch`'s own lane (a re-acquire of its slot).
+    branch None (status/refresh): every lane-owned slot is claimed."""
+    running = live_lane_map([i["path"] for i in infos]) if running is None else running
     return [dict(i, claimed=True) if running.get(Path(i["path"]).name.lower(), branch) != branch else i for i in infos]
+
+
+def guard_designation(infos, branch):
+    """infos with every slot `branch` may not use marked claimed: a merge window only in slot_lock.MERGE_SLOTS, a lane never there."""
+    return [i if slot_lock.slot_allowed(i["path"], branch) else dict(i, claimed=True) for i in infos]
+
+
+def _vacate_merge_slot(infos, branch):
+    """A lane branch left checked out in a free merge slot (merges used to borrow lane slots and vice versa): detach it there so the lane gets
+    a lane slot (git cannot check one branch out in two worktrees). A claimed, dirty or lane-owned merge slot is left alone."""
+    if slot_lock.is_merge_branch(branch):
+        return
+    for i in infos:
+        if i["exists"] and i.get("branch") == branch and slot_lock.is_merge_slot(i["path"]) and i["clean"] and not i["claimed"] \
+                and slot_lock.lane_owner(i["path"]) is None:
+            rc, _, err = git(i["path"], "switch", "--detach", integration(i["path"]))
+            if rc:
+                sys.exit(f"acquire: {branch} sits in merge slot {i['path']} and detaching it failed: {err}")
+            print(f"[lane_slot] {branch} was checked out in merge slot {i['path']}: detached there; the lane gets a lane slot")
+            i["branch"] = ""
 
 
 def _claim_slot(branch, base, reset_branch):
     strip_stale_excludes()
     claimed = claimed_worktrees()
-    infos = guard_running([slot_info(p, claimed) for p in SLOT_PATHS], branch)
+    infos = [slot_info(p, claimed) for p in SLOT_PATHS]
+    _vacate_merge_slot(infos, branch)
+    infos = guard_designation(guard_running(infos, branch), branch)
     picked = _continuation_slot(infos, branch) or pick_slot(infos)
     if not picked:
-        sys.exit(f"acquire: all {MAX_SLOTS} slots are busy (dirty, claimed or unmerged); run `lane_slot.py status`")
+        kind = ("merge slots " + ",".join(slot_lock.MERGE_SLOTS)) if slot_lock.is_merge_branch(branch) else "lane slots"
+        sys.exit(f"acquire: all {kind} are busy (dirty, claimed, unmerged or lane-owned); a merge never borrows a lane slot; run `lane_slot.py status`")
     path, create = picked
+    slot_lock.designation_check(path, branch, "acquire")   # hard refusals (alarm slot_override_refused) before any git call touches the tree
+    slot_lock.check(path, branch, "acquire")
     switch_args, start = branch_plan(branch, base, reset_branch)
     warning = base_warning(base)
     if warning:
@@ -635,6 +657,7 @@ def _claim_slot(branch, base, reset_branch):
     if rc:
         sys.exit(f"acquire: git {' '.join(switch_args)} failed: " + err)
     print(f"[lane_slot] {branch} HEAD {git(path, 'rev-parse', 'HEAD')[1]}")
+    slot_lock.write(path, "merge" if slot_lock.is_merge_branch(branch) else "lane", branch, pid="starting")   # dispatch adds brief + pid
     try:
         from pathlib import Path  # noqa: PLC0415
         import lane_registry  # noqa: PLC0415
@@ -770,6 +793,7 @@ def retire(path):
         sys.exit(f"retire: cannot check claims: {e}")
     if any(norm(e.get("worktree") or "") == norm(path) for e in lanes):
         sys.exit(f"retire: {path} is claimed")
+    slot_lock.check(path, None, "retire")
     from build_tokens import _lock_file
     from proc import pid_alive
     for tree in Path(path).glob("build*"):
@@ -867,6 +891,7 @@ def release(path, discard=False, warm=False):
     info = slot_info(path, set())
     if not info["exists"]:
         sys.exit(f"release: {path} does not exist")
+    slot_lock.check(path, None, "release" + (" --discard" if discard else ""))   # 12-17 11:56: a live lane's slot was released under it
     if not info["clean"]:
         if not discard:
             sys.exit(f"release: {path} has uncommitted changes; commit them, or pass --discard to archive the diff under {STRAY_DIR} and drop them")
@@ -877,6 +902,7 @@ def release(path, discard=False, warm=False):
         if rc:
             sys.exit(f"release: detach at {target} failed: " + err)
         dropped = drop_claims(path)
+        slot_lock.clear(path)
         print(f"released {path} (was {info['branch']}); registry claims dropped: {dropped or 'none'}; slot install and build tree kept")
         try:
             if os.environ.get("MC2_LANE_END_REAP", "1") != "0":   # test conftests set 0: a fixture release never reaches a real install
@@ -931,10 +957,10 @@ def refresh_free(target=None, limit=3, root=None):
             info = slot_info(path, claimed)
         except BrokenSlot:
             continue
-        if not is_free(info):
+        if not is_free(info) or slot_lock.lane_owner(path) is not None:
             continue
         with _slot_lock("refresh"):   # acquire() takes the same lock: a slot handed to a lane meanwhile is not switched
-            if not is_free(slot_info(path, claimed_worktrees())):
+            if not is_free(slot_info(path, claimed_worktrees())) or slot_lock.lane_owner(path) is not None:
                 continue
             rc, head, _ = git(path, "rev-parse", "HEAD")
             if rc == 0 and head == sha:
@@ -1233,6 +1259,11 @@ def _status():
     slots = known_slots()
     with ThreadPoolExecutor(max_workers=8) as ex:
         infos = list(ex.map(lambda p: _status_info(p, held), slots))
+    try:   # a slot a live lane owns never reads free (12-17: slot03 read free 3 min after lane 202 was dispatched there)
+        owned = live_lane_map(slots)
+        infos = [i if isinstance(i, BrokenSlot) or Path(p).name.lower() not in owned else dict(i, claimed=True) for p, i in zip(slots, infos)]
+    except Exception as e:  # noqa: BLE001 -- status is read-only; acquire/release still refuse on the lock
+        print(f"[lane_slot] WARNING: slot lock read failed: {e}", file=sys.stderr)
     for p, i in zip(slots, infos):
         if isinstance(i, BrokenSlot):
             print(f"BROKEN  {i}")

@@ -373,6 +373,24 @@ def collect_hb(p: Paths, now=None) -> list:
     return out
 
 
+GUARD_ALARMS = ("slot_override_refused", "lane_zombie")   # written by scripts/slot_lock.alarm (lane_slot, dispatch, merge_run, ninja_build)
+GUARD_ALARM_TTL_S = 3600
+
+
+def collect_guard_alarms(p: Paths, now):
+    """{name: {"at", "detail", "n"}} for each hard-guard alarm that fired within GUARD_ALARM_TTL_S (state/guard-alarms/<name>.json)."""
+    out = {}
+    for name in GUARD_ALARMS:
+        try:
+            d = json.loads((p.state / "guard-alarms" / f"{name}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        at = float(d.get("at") or 0)
+        if now - at < GUARD_ALARM_TTL_S:
+            out[name] = {"at": at, "detail": str(d.get("detail") or ""), "n": sum(1 for h in d.get("hits") or [] if now - float(h.get("at") or 0) < GUARD_ALARM_TTL_S)}
+    return out
+
+
 def collect_merge_latency(p: Paths, mq, now):
     """READY -> pushed latency (tools/ops/merge_latency.py): today's median/max + open READY waits. -> {"line", "slow"} or None when unreadable."""
     try:
@@ -403,6 +421,7 @@ def collect_all(p: Paths, now=None) -> dict:
         "jobs": collect_jobs(p, now=now), "w135": (read_lines(p.w135) or [])[-600:], "drives": collect_drives(),
         "main_red": collect_main_red(), "orch": collect_orch(p, now=now), "hb": collect_hb(p, now=now),
         "merge_latency": collect_merge_latency(p, mq, now), "ssd": collect_ssd(p, now), "builds": collect_builds(p, now),
+        "guard_alarms": collect_guard_alarms(p, now),
     }
 
 
@@ -565,7 +584,11 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
     if sl.get("slots") is None:
         R.append(Result("pc_slot_free", "UNKNOWN", sl.get("err") or "no slot reading", probes=2))
     else:
-        free = [s["slot"] for s in sl["slots"] if s["free"]]
+        try:   # a free merge slot is no lane capacity (12-17 designation, scripts/slot_lock.py)
+            from slot_lock import MERGE_SLOTS as merge_slots  # noqa: PLC0415
+        except ImportError:
+            merge_slots = ("slot01", "slot02")
+        free = [s["slot"] for s in sl["slots"] if s["free"] and s["slot"] not in merge_slots]
         backlog_n = rd.get("launch_backlog", 0)
         R.append(Result("pc_slot_free", "ALARM" if free and backlog_n else None,
                         f"free {','.join(free)} while {backlog_n} launch-queue item(s) wait", min_age=CFG["slot_free_s"]))
@@ -649,6 +672,13 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
     ml = rd.get("merge_latency")
     if ml is not None:
         R.append(Result("merge_slow", "ALARM" if ml.get("slow") else None, "MERGE_SLOW: " + ml.get("line", "")))
+
+    # ---- hard guards (12-17): a refused slot override or a reaped zombie lane is an ALARM for an hour after it fires
+    ga = rd.get("guard_alarms")
+    if ga is not None:
+        for name in GUARD_ALARMS:
+            g = ga.get(name)
+            R.append(Result(name, "ALARM" if g else None, f"{name}: {g['n']}x in the last hour, last {datetime.fromtimestamp(g['at']).strftime('%H:%M')}: {g['detail'][:200]}" if g else ""))
 
     # ---- drives
     low = {d: round(v, 1) for d, v in rd["drives"].items() if v < CFG["drive_floor_gb"]}

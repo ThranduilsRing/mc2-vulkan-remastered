@@ -47,6 +47,7 @@ import merge_lease  # noqa: E402
 import merge_queue  # noqa: E402
 sys.path.insert(0, str(HERE.parent.parent / "scripts"))
 import console_child  # noqa: E402
+import slot_lock  # noqa: E402  (12-17 hard slot lock: merge slots vs lane slots; no release/reset of a live lane's slot)
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
 MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # drive-path: ok
 # Every dispatcher cap in one place (owner 12-14 22:40: per-job-type limits). `wip` = live lanes of the class, `claim_s` = seconds the slot/worktree claim may
@@ -66,6 +67,8 @@ MERGE_MAX_AGE_S = 45 * 60   # owner 12-15 07:58 ("No merge should take that long
 MERGE_TIMEOUT_NOTE = "(merge timeout 45m)"
 MERGE_FINISH_GRACE_S = 3 * 60   # S1 (12-16 review): a merge whose heartbeat is gone (`hb done`) and whose CLAIMED lines are all flipped is FINISHED; its lingering claude pid is killed after this
 MERGE_FINISH_MIN_AGE_S = 10 * 60   # ...but never in the first minutes (before its first claim/heartbeat there is nothing to tell "finished" from "starting")
+ZOMBIE_GRACE_S = 2 * 60      # a lane pid seen dead this long (no merge-queue line) is reaped: brief back to READY with a resume note, slot released
+ZOMBIE_ALARM_S = 15 * 60     # a zombie that sat longer than this (since its log went quiet / first seen dead) also raises alarm lane_zombie
 MERGE_DEAD_GRACE_S = 5 * 60   # a merge pid seen dead this long (or a merge older than MERGE_MAX_AGE_S) has its CLAIMED lines, lease and slot reaped
 MERGE_DIED_NOTE = "(merge died unpushed)"
 
@@ -92,7 +95,8 @@ OWNER_HOLD = re.compile(r"\bLOOK\b")
 MERGE_WINDOW = re.compile(r"merge-\d{4}-\d{4,6}\b")   # a merge session's branch/claim: claude/merge-1214-185627 (dispatcher) or merge-1214-1726 (hand-started)
 SLOT_ROW = re.compile(r"^(slot\d+)\s+(\S.*?)\s{2,}(True|False)\s+(True|False)\s+(True|False)\s+(yes|no)\b(.*)$")
 PY = ["py", "-3"] if os.name == "nt" and shutil.which("py") else [sys.executable]
-NT_FLAGS = 0x08000000 | 0x00000008 | 0x00000200  # no window, detached, new process group
+NT_FLAGS = 0x08000000 | 0x00000200  # no window + new process group. NOT DETACHED_PROCESS (0x8): it voids CREATE_NO_WINDOW and the child's console
+# children open VISIBLE windows (12-17 farm_feeder: ~17 on the owner's desktop); scripts/tests/test_no_detached_no_window.py enforces it repo-wide.
 
 
 def hhmm(t=None):
@@ -270,7 +274,7 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
         return idle("DISPATCH-REFUSED present: remove it to resume")
     if slots is None:
         return idle("lane_slot status unreadable")
-    free = [s["slot"] for s in slots if s["free"]]
+    free = [s["slot"] for s in slots if s["free"] and not slot_lock.is_merge_slot(s["slot"])]   # lanes never get a merge slot (12-17)
     busy = [s for s in slots if not s["free"] and not s["retiring"] and not s["stale"] and not MERGE_WINDOW.search(f"{s.get('claim', '')} {s.get('branch', '')}")]
     live = [r for r in running if not str(r["header"].get("pid") or "").isdigit() or alive(int(r["header"]["pid"]))]   # hand-started (pid "manual") counts until `finish`
     farm_live = {farm_host(r) for r in live if farm_host(r)}
@@ -393,10 +397,10 @@ def decide_merge(open_seen: dict, hb_age: float | None, merge_pid_live: bool, ru
         return idle("an integration lane is running")
     if slots is None:
         return idle("lane_slot status unreadable")
-    free = [s["slot"] for s in slots if s["free"]]
+    free = [s["slot"] for s in slots if s["free"] and slot_lock.is_merge_slot(s["slot"])]   # a merge never borrows a lane slot (12-17 slot03)
     busy = [s for s in slots if not s["free"] and not s["retiring"] and not s["stale"] and not MERGE_WINDOW.search(f"{s.get('claim', '')} {s.get('branch', '')}")]
     if not free:
-        return idle("no free slot for the merge session")
+        return idle("no free merge slot (" + ",".join(slot_lock.MERGE_SLOTS) + "): the merge waits; it never borrows a lane slot")
     if len(busy) >= CAP:
         return idle(f"{len(busy)} live busy slots >= cap {CAP}", free)
     return {"action": "launch", "why": f"{len(open_seen)} READY line(s), oldest {int(oldest / 60)} min, no live merge", "free": free}
@@ -512,6 +516,11 @@ def release_slot(q, slot, now, release):
             memo[key] = now
             save_meta(q, merge_dirty=memo)
         return False
+    try:   # 12-17 11:56: "released slot03: its merge session is finished" while lane 202 still owned it
+        slot_lock.check(name, None, "dispatch release", ops=q.ops, now=now)
+    except slot_lock.SlotLocked as ex:
+        w135(q, f"release REFUSED {name}: {ex}", now)
+        return False
     try:
         ok, reason = release(name)
     except Exception as ex:   # noqa: BLE001  a broken release never strands the caller's lease cleanup
@@ -566,6 +575,122 @@ def real_release(slot: str) -> tuple[bool, str]:
     rc, out = run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "release", slot], 300, cwd=str(MAIN_ROOT))
     lines = (out or "no output").strip().splitlines()
     return rc == 0, lines[-1] if lines else "no output"
+
+
+def real_release_lane(slot: str) -> tuple[bool, str]:
+    """A dead lane's slot: uncommitted bytes are archived (lane_slot release --discard -> STRAY_DIR), never left to hold the WIP limit."""
+    rc, out = run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "release", slot, "--discard"], 300, cwd=str(MAIN_ROOT))
+    lines = [x for x in (out or "no output").strip().splitlines() if x.strip()]
+    saved = next((x for x in lines if "diff saved to" in x), "")
+    return rc == 0, ((saved + "; ") if saved else "") + (lines[-1] if lines else "no output")
+
+
+def real_commit_count(branch: str, cwd: str | None = None) -> int | None:
+    """Commits on `branch` that origin/main lacks (the lane's work a requeue must not lose); None when git cannot say."""
+    try:
+        r = subprocess.run(["git", "-C", cwd or str(MAIN_ROOT), "rev-list", "--count", f"origin/main..{branch}"], capture_output=True, text=True,
+                           timeout=30, stdin=subprocess.DEVNULL, **console_child.child_kwargs(redirected=True))
+        return int(r.stdout.strip()) if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def lane_dead(b: dict, now: float, alive=None) -> bool:
+    """A running lane is dead when its numeric pid is gone, or it never got one (`pid: starting`) within slot_lock.STARTING_GRACE_S.
+    `manual`/blank (hand-started) is never judged dead here."""
+    h = b["header"]
+    pid = str(h.get("pid") or "").strip()
+    if pid.isdigit():
+        return not (alive or pid_alive)(int(pid))
+    if pid == "starting":
+        try:
+            started = datetime.fromisoformat(h.get("started", "")).timestamp()
+        except ValueError:
+            started = b["path"].stat().st_mtime if b["path"].exists() else now
+        return now - started >= slot_lock.STARTING_GRACE_S
+    return False
+
+
+def requeue_text(b: dict, note: str) -> str:
+    """The brief as it was in ready/ (the 3 header lines move_brief added are dropped) with a `resume:` header line first."""
+    lines = b["text"].splitlines(keepends=True)
+    added = 0
+    while added < 3 and lines and re.match(r"^(slot|pid|started):\s*\S", lines[0]):
+        lines.pop(0)
+        added += 1
+    return f"resume: {note}\n" + "".join(lines)
+
+
+def reap_zombie_lanes(q: Q, now: float, alive=None, release=None, count=None, slots=None) -> list[str]:
+    """12-17: lanes 150 (pid dead since ~00:30), 163 and rebase-198 sat in queue/running with dead pids and no merge-queue line for hours; their
+    claimed slots counted as live impl lanes, so nothing dispatched. Every pass: a lane whose pid is dead (ZOMBIE_GRACE_S after first seen) and
+    that wrote no merge-queue line goes back to ready/ with a resume note naming its branch and its commit count (acquire checks an existing
+    branch out at its own tip: no commit is lost), its slot lock record is cleared and its slot released (uncommitted bytes archived). One with a
+    merge-queue line handed back but never moved its brief: it goes to done/. Each reap is a W135 line; one that sat > ZOMBIE_ALARM_S raises
+    alarm lane_zombie. -> the W135 texts."""
+    release = release or real_release_lane
+    count = count or real_commit_count
+    meta = load_meta(q)
+    seen = dict(meta.get("zombie_seen") or {})
+    texts, keep = [], {}
+    queue_items = set()
+    for e in merge_queue.entries(q.ops):
+        queue_items.update(e.raw.split())
+    for b in read_queue(q, q.running):
+        if not lane_dead(b, now, alive):
+            continue
+        first = float(seen.get(b["name"], now))
+        if now - first < ZOMBIE_GRACE_S:
+            keep[b["name"]] = first
+            continue
+        h = b["header"]
+        log = Path(os.environ.get("MC2_DISPATCH_LOGS", "F:/mc2-tmp/dispatch")) / f"{b['name']}.log"  # drive-path: ok
+        try:
+            quiet = min(first, log.stat().st_mtime)
+        except OSError:
+            quiet = first
+        sat = now - quiet
+        branch, slot = h.get("branch", ""), h.get("slot", "")
+        if b["name"] in queue_items:
+            dest = q.done
+            how = "has a merge-queue line (handed back, brief never moved): brief -> done/"
+        else:
+            n = count(branch, str(Path("A:/Games") / slot) if slot_lock.slot_key(slot) else None) if branch else None  # drive-path: ok
+            note = (f"dispatcher reaped this lane {hhmm(now)}: pid {h.get('pid') or '?'} dead, no merge-queue line. Branch {branch or '?'} holds "
+                    f"{'?' if n is None else n} commit(s) over origin/main: CONTINUE from them (never reset or recreate the branch).")
+            dest = q.ready
+            how = f"brief back to READY with a resume note (branch {branch or '?'}, {'?' if n is None else n} commit(s))"
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+            out = dest / b["path"].name
+            out.write_text(requeue_text(b, note) if dest == q.ready else b["text"], encoding="utf-8")
+            b["path"].unlink()
+        except OSError as ex:
+            texts.append(f"REAP FAILED {b['name']}: {ex}")
+            w135(q, texts[-1], now)
+            continue
+        rel = "no slot"
+        if slot_lock.slot_key(slot):
+            slot_lock.clear(slot, ops=q.ops, branch=branch)
+            try:
+                ok, why = release(slot_lock.slot_key(slot))
+            except Exception as ex:  # noqa: BLE001 -- a failed release is logged; the next pass's release_finished/gc retries
+                ok, why = False, repr(ex)[:120]
+            rel = f"slot {slot} {'released' if ok else 'release FAILED: ' + why[:120]}"
+            if ok:
+                for s in slots or []:
+                    if s.get("slot") == slot_lock.slot_key(slot):
+                        s.update(free=True, stale=False)
+        elif slot:
+            rel = f"pool root {slot} left to make_wt/gc"
+        txt = f"REAPED zombie lane {b['name']}: pid {h.get('pid') or '?'} dead (sat {int(sat // 60)} min); {how}; {rel}"
+        w135(q, txt, now)
+        texts.append(txt)
+        if sat > ZOMBIE_ALARM_S:
+            slot_lock.alarm("lane_zombie", f"{b['name']} sat {int(sat // 60)} min in queue/running with a dead pid before the reap ({how})", ops=q.ops, now=now)
+    if keep != seen:
+        save_meta(q, zombie_seen=keep)
+    return texts
 
 
 def real_kill(pid: int) -> bool:
@@ -748,6 +873,14 @@ def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> t
         q.refused.write_text(f"claim failed for {window}: {slot_path}\n", encoding="utf-8")
         w135(q, f"REFUSED {window}: slot claim failed: {slot_path[:120]}", now)
         return False, f"merge claim failed: {slot_path}"
+    try:   # belt and braces over lane_slot acquire: a merge in a lane slot or on a live lane's slot is refused before anything runs there
+        slot_lock.designation_check(slot_path, "claude/" + window, "merge launch", ops=q.ops, now=now)
+        slot_lock.check(slot_path, "claude/" + window, "merge launch", ops=q.ops, now=now)
+    except slot_lock.SlotLocked as ex:
+        merge_lease.release(str(q.ops), lease["session"])
+        w135(q, f"REFUSED {window}: {ex}", now)
+        return False, str(ex)
+    slot_lock.write(slot_path, "merge", "claude/" + window, brief=window, pid="starting", ops=q.ops, now=now)
     exe = shutil.which("claude") or "claude"
     pm = os.environ.get("MC2_DISPATCH_PERMISSION_MODE") or "auto"
     scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "F:/mc2-tmp/dispatch"))  # drive-path: ok
@@ -772,6 +905,7 @@ def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> t
         w135(q, f"REFUSED {window}: launch failed: {str(ex)[:120]}; slot release checked", now)
         return False, f"merge launch failed: {ex}"
     merge_lease.handoff(str(q.ops), lease["session"], pid, window, now)
+    slot_lock.write(slot_path, "merge", "claude/" + window, brief=window, pid=pid, ops=q.ops, now=now)
     if mode == "agent" and why.startswith("merge_run fell back"):
         consume_fallback(q)
     hbd = q.state / "hb"
@@ -1043,6 +1177,8 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
     exe = shutil.which("claude") or "claude"
     scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "F:/mc2-tmp/dispatch"))  # drive-path: ok
     started = datetime.fromtimestamp(now).isoformat(timespec="seconds")
+    if not farm_host(b):   # the slot's lock record names this lane from before its brief moves until it finishes (scripts/slot_lock.py)
+        slot_lock.write(slot_path, "lane", h["branch"], brief=b["name"], pid="starting", ops=q.ops, now=now)
     try:
         run_path = move_brief(q, b, q.running, {"slot": Path(slot_path).name, "pid": "starting", "started": started})   # the lane reads it from here
     except OSError as ex:
@@ -1058,6 +1194,8 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
         w135(q, f"REFUSED {b['name']}: launch failed: {str(ex)[:120]}; slot {slot_path} claimed, release it", now)
         return False, f"launch failed: {ex}"
     run_path.write_text(run_path.read_text(encoding="utf-8").replace("pid: starting", f"pid: {pid}", 1), encoding="utf-8")
+    if not farm_host(b):
+        slot_lock.write(slot_path, "lane", h["branch"], brief=b["name"], pid=pid, ops=q.ops, now=now)
     w135(q, f"LAUNCHED {b['name']} slot {Path(slot_path).name} pid {pid} model {model} pm {pm}", now)
     return True, f"launched {b['name']} in {Path(slot_path).name} pid {pid}"
 
@@ -1094,7 +1232,7 @@ def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_i
     return None
 
 
-def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool, kill=real_kill, in_main=None) -> tuple[bool | None, str]:
+def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool, kill=real_kill, in_main=None, release_lane=None) -> tuple[bool | None, str]:
     """One dispatcher pass. -> (None, '') when nothing worth reporting (idle, or the same wake already announced), else (ok, text)."""
     now = now or time.time()
     mode = (mode or os.environ.get("MC2_CW_DISPATCH") or "auto").lower()
@@ -1106,6 +1244,9 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
     blocked = q.blocked.exists() if blocked is None else blocked
     if mode in ("auto", "launch"):
         slots = release_finished_merges(q, slots, now, alive, release)
+        if release_lane is None:   # an injected `release` (tests) is never bypassed by the real --discard release
+            release_lane = real_release_lane if release is real_release else release
+        reap_zombie_lanes(q, now, alive, release_lane, slots=slots)   # 12-17: dead lanes held the impl WIP limit for hours
     mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger, blocked, kill, release, in_main)
     if mres is not None:
         return mres
