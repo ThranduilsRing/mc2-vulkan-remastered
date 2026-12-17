@@ -639,7 +639,15 @@ def test_merge_with_heartbeat_or_claimed_lines_or_young_is_not_finished(tmp_path
 
 def test_merge_prompt_names_the_standing_install(tmp_path):
     p = dp.merge_prompt("merge-x", tmp_path)
-    assert "merge_install.py prepare" in p and "F:/mc2-installs/merge-standing" in p
+    assert "merge_install.py prepare" in p and "/merge-standing" in p
+
+
+def test_merge_prompt_names_the_seed_volume_standing_install(tmp_path, monkeypatch):
+    """F-FLOOR-1217: the prompt must name merge_install.path() (next to the lean seed on A:), not a hard-coded F: path."""
+    import merge_install
+    monkeypatch.setattr(merge_install, "ROOT", tmp_path / "seedvol")
+    p = dp.merge_prompt("merge-x", tmp_path)
+    assert (tmp_path / "seedvol" / "merge-standing").as_posix() in p and "F:/mc2-installs/merge-standing" not in p
 
 
 # ---- same-branch serial lanes (MC1 port 163-171 on ONE branch claude/mc1-port, 12-17: a branch-claimed acquire wrote DISPATCH-REFUSED and

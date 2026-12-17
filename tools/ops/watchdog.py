@@ -45,7 +45,7 @@ CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
     hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "F:/", "E:/"],  # drive-path: ok
-    qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, install_gc_gap_s=1800, install_gc_min_gap_s=300, install_gc_free_gb=35, install_gc_timeout=1500, orch_silent_s=1200, orch_reboot_grace_s=300,
+    qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, install_gc_gap_s=1800, install_gc_min_gap_s=300, install_gc_free_gb=40, install_gc_timeout=1500, orch_silent_s=1200, orch_reboot_grace_s=300,
 )
 # The orchestrator's own session transcripts (read only; nothing is ever written there).
 ORCH_DIR_DEFAULT = os.environ.get("MC2_ORCH_DIR", "C:/Users/Joe/.claude/projects/A--Games-mc2-opengl-src")  # drive-path: ok read-only liveness probe of the orchestrator transcripts
@@ -830,17 +830,42 @@ def act_box_evict(p=None, now=None, probe=None):
     return bool(kv.get("A")), f"box evict {CFG['box_evict_gb']}: free {kv.get('B') or '?'} -> {kv.get('A') or '?'} GB"
 
 
-def act_install_gc(p=None, now=None, free_gb=None, runner=None, pruner=None):
-    """DISK-G-RCA-1211 fix 1: `lane_slot.py gc` (2 h TTL transient installs, 6 h others, never protected/in-use) every install_gc_gap_s (lease file
-    state/install-gc.until) and at once when G: is under install_gc_free_gb (still spaced install_gc_min_gap_s apart by state/install-gc.min.until,
-    so a drive that stays low is not hammered). -> (None, why) when skipped, else (ok, 'install gc freed X GB ...')."""
-    now = now or now_s()
-    if free_gb is None:
+def install_gc_triggers(floor_of=None, roots=None) -> list:
+    """[(drive, trigger GiB)] for every install root (lane_slot.install_roots(): F: merge/scratch, A: lane installs + seed). Brief 190: trigger at the
+    root's gc floor (= max(acquire floor, 30)) + 5 GiB, never below install_gc_free_gb (F: steady-state target, F-FLOOR-1217)."""
+    if floor_of is None or roots is None:
         try:
-            free_gb = shutil.disk_usage("F:/").free / 2**30  # drive-path: ok F: (installs) free-space probe for the install-gc low-disk trigger
-        except OSError:
-            free_gb = None
-    low = free_gb is not None and free_gb < CFG["install_gc_free_gb"]
+            if str(tools_dir()) not in sys.path:
+                sys.path.insert(0, str(tools_dir()))
+            import lane_slot  # noqa: PLC0415
+            floor_of, roots = floor_of or lane_slot.gc_floor, roots if roots is not None else lane_slot.install_roots()
+        except Exception:  # noqa: BLE001 lane_slot unimportable: the old F:-only probe
+            return [("F:", CFG["install_gc_free_gb"])]  # drive-path: ok F: (installs) fallback probe
+    out = {}
+    for r in roots:
+        drive = os.path.splitdrive(os.path.abspath(str(r)))[0].upper()
+        out[drive] = max(out.get(drive, 0), floor_of(r) + 5, CFG["install_gc_free_gb"])
+    return list(out.items())
+
+
+def _drive_free(drive):
+    try:
+        return shutil.disk_usage(drive + "/").free / 2**30
+    except OSError:
+        return None
+
+
+def act_install_gc(p=None, now=None, free_gb=None, runner=None, pruner=None, frees=None, triggers=None, drafts=None):
+    """DISK-G-RCA-1211 fix 1: `lane_slot.py gc` (2 h TTL transient installs, 6 h others, never protected/in-use) every install_gc_gap_s (lease file
+    state/install-gc.until) and at once when ANY install root's drive is under its trigger (install_gc_triggers: gc floor + 5 GiB; brief 190 added A:)
+    (still spaced install_gc_min_gap_s apart by state/install-gc.min.until, so a drive that stays low is not hammered).
+    `free_gb` (tests, legacy) = F:'s free space; `frees` = {drive: GiB}. -> (None, why) when skipped, else (ok, 'install gc freed X GB ...')."""
+    now = now or now_s()
+    triggers = install_gc_triggers() if triggers is None else triggers
+    if frees is None:
+        frees = {d: (free_gb if free_gb is not None and d == "F:" else (None if free_gb is not None else _drive_free(d))) for d, _t in triggers}  # drive-path: ok F: legacy scalar
+    lows = [d for d, t in triggers if frees.get(d) is not None and frees[d] < t]
+    low = bool(lows)
     leases = [((p.state / "install-gc.min.until") if p else None, CFG["install_gc_min_gap_s"], True),
               ((p.state / "install-gc.until") if p else None, CFG["install_gc_gap_s"], False)]
     for lease, _gap, always in leases:
@@ -872,14 +897,19 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None, pruner=None):
             pruned = f"; test scratch pruned {pruner()}"
         except Exception as ex:  # noqa: BLE001
             pruned = f"; test scratch prune failed: {ex}"
+    if drafts is None and runner is None:   # live tick: drop draft worktrees nobody needs (F-FLOOR-1217: 18 of them = 13 GB on F:)
+        drafts = lambda: run(PY + [str(HERE / "draft_feeder.py"), "gc"], 600)[1].count("dropped ")   # noqa: E731
+    if drafts is not None:
+        try:
+            pruned += f"; draft worktrees dropped {drafts()}"
+        except Exception as ex:  # noqa: BLE001
+            pruned += f"; draft gc failed: {ex}"
     m = re.search(r"gc freed ([\d.]+) GB in (\d+) dirs", out or "")
-    try:
-        after = shutil.disk_usage("F:/").free / 2**30  # drive-path: ok F: (installs) free-space probe for the install-gc report
-    except OSError:
-        after = None
     fmt = lambda v: "?" if v is None else f"{v:.0f}"   # noqa: E731
+    probe = (lambda d: frees.get(d)) if runner is not None else _drive_free   # tests: no live disk probe
+    drives = ", ".join(f"{d} free {fmt(frees.get(d))} -> {fmt(probe(d))} GB" for d, _t in triggers)
     if rc == 0 and m:
-        return True, f"install gc freed {m.group(1)} GB in {m.group(2)} dirs (F: free {fmt(free_gb)} -> {fmt(after)} GB{'; low-disk trigger' if low else ''}){pruned}"
+        return True, f"install gc freed {m.group(1)} GB in {m.group(2)} dirs ({drives}{'; low-disk trigger ' + '+'.join(lows) if low else ''}){pruned}"
     return False, f"install gc failed rc={rc}: {' '.join((out or '').split())[-160:]}{pruned}"
 
 

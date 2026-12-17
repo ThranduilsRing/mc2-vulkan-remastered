@@ -39,6 +39,20 @@ from smoke_lib.paths import ASSET_STORE_ROOT, PROOF_ROOT, WRITE_DRIVE
 from smoke_lib import crash_delta
 from smoke_lib import timed_row
 EROOT = os.environ.get("MC2_GATE_EROOT", WRITE_DRIVE).rstrip("/\\")
+
+
+def install_parents(eroot: str | None = None) -> set:
+    """Folders a gate --install may sit directly under: EROOT/mc2-installs and the lean seed's REAL parent (F-FLOOR-1217: the standing merge
+    install moved next to the seed on A:/mc2-seed so make-isolated-deploy hardlinks it instead of copying 17 GB onto F:)."""
+    base = Path((eroot or EROOT) + "/mc2-installs")
+    out = {base.resolve()}
+    try:
+        out.add((base / "_lean-seed").resolve().parent)
+    except OSError:
+        pass
+    return out
+
+
 #: The one determinism row that keeps a window and a GPU (a guard for the windowed path); the others run headless.
 WINDOWED_DETERMINISM = "mc2_10"
 HEADLESS_SAVELOAD = ("mc2_16", "mc2_24")
@@ -1163,7 +1177,7 @@ def install_plan(steps, install):
             # Keep the existing incremental payload cache across windows, scoped
             # to this worktree; battery() still removes every disposable install.
             # mods and mods-slim never share a scheduled plan (tier_includes), so they do not use the stage root at once.
-            stage_root = Path(EROOT + '/mc2-installs') / (ROOT.name + '-mods-stage')  # persistent; gate_reuse seals/verifies _cache
+            stage_root = Path(install).parent / (ROOT.name + '-mods-stage')  # persistent; gate_reuse seals/verifies _cache; beside the base install (same volume: hardlinks, not copies)
             if name == "mods-slim":   # keeps its own --duration from plan()
                 command += ["--base-install", str(install), "--stage-root", str(stage_root)]
             else:
@@ -2918,9 +2932,8 @@ def main(argv=None):
                 c[c.index("--compare-only") + 1] = str(classic_before)
     if args.install:
         install = args.install.resolve()
-        allowed = Path(EROOT + "/mc2-installs").resolve()
-        if install.parent != allowed or install.name.lower() in ("v0.4", "mc2-win64-v0.4", "lane2", "lane3"):
-            ap.error("--install must be a dedicated lane directory directly under F:/mc2-installs")  # drive-path: ok PC path in user-facing help
+        if install.parent not in install_parents() or install.name.lower() in ("v0.4", "mc2-win64-v0.4", "lane2", "lane3"):
+            ap.error("--install must be a dedicated lane directory directly under F:/mc2-installs or the lean seed's root (A:/mc2-seed)")  # drive-path: ok PC path in user-facing help
         steps = install_plan(steps, install)
     for name, command, env in steps:
         # Rows with no output folder of their own write smoke artefacts here, so --resume has evidence to hash.

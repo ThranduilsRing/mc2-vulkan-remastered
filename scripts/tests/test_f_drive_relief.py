@@ -150,3 +150,21 @@ def test_an_installs_own_mods_folder_does_not_pin_it(tmp_path):
     (inst / "mods" / "mco" / "mc2.exe").unlink()
     (inst / "owner-test-1").mkdir()
     assert not lane_slot._only_own_mods(inst)
+
+
+def test_gate_install_may_sit_beside_the_real_seed(tmp_path):
+    """F-FLOOR-1217: the standing merge install moved next to the lean seed's real home (A:/mc2-seed) so it hardlinks the seed; merge_gate's
+    --install check must accept that parent as well as EROOT/mc2-installs, and nothing else."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("merge_gate_ffloor", ROOT / "scripts" / "merge_gate.py")   # other tests stub sys.modules["merge_gate"]
+    merge_gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(merge_gate)
+    eroot, seed_home = tmp_path / "F", tmp_path / "A" / "mc2-seed"
+    (seed_home / "_lean-seed").mkdir(parents=True)
+    (eroot / "mc2-installs").mkdir(parents=True)
+    assert merge_gate.install_parents(str(eroot)) == {(eroot / "mc2-installs").resolve()}   # no seed link: only the install root
+    if os.name == "nt":
+        import subprocess
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(eroot / "mc2-installs" / "_lean-seed"), str(seed_home / "_lean-seed")],
+                       check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+        assert merge_gate.install_parents(str(eroot)) == {(eroot / "mc2-installs").resolve(), seed_home.resolve()}

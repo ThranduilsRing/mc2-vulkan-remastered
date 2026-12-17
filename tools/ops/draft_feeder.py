@@ -26,6 +26,7 @@ import csv
 import datetime
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -286,9 +287,38 @@ def ensure_worktree(host: Path, stem: str, base: str) -> Path:
 
 
 def drop_worktree(host: Path, stem: str) -> None:
+    """Remove the draft's worktree (~0.8 GB checkout on F:); the branch stays in the host repo and on origin."""
     wt = WORK / stem
     if wt.exists():
         git(["worktree", "remove", "--force", str(wt)], host, check=False)
+    if wt.exists():  # not a registered worktree (leftover dir): plain delete, then forget any dangling registration
+        shutil.rmtree(wt, ignore_errors=True)
+        git(["worktree", "prune"], host, check=False)
+
+
+def gc_worktrees(ops: Path, host: Path = GIT_HOST, now: datetime.datetime | None = None) -> list[str]:
+    """Drop draft worktrees nobody needs any more (12-17: 18 rebase checkouts = 13 GB on F:).
+    Kept: QUEUED rows (ember agent cwd) and stems with no index row or a NO-DRAFT/FAIL row younger than 2 h
+    (a concurrent feeder may be drafting them right now). OK/STALE stems are never redrafted, so they always go."""
+    if not WORK.is_dir():
+        return []
+    rows = read_index(ops)
+    gone = []
+    for wt in sorted(p for p in WORK.iterdir() if p.is_dir()):
+        row = rows.get(wt.name)
+        if row is None or row.get("status") == "QUEUED":
+            continue
+        if row.get("status") not in ("OK", "STALE"):
+            try:
+                at = datetime.datetime.strptime(row.get("at", ""), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+            except ValueError:
+                at = None
+            if at is not None and (now or utc_now()) - at < datetime.timedelta(hours=2):
+                continue
+        drop_worktree(host, wt.name)
+        if not wt.exists():
+            gone.append(wt.name)
+    return gone
 
 
 def finalize_commit(wt: Path, base: str, stem: str) -> str | None:
@@ -340,6 +370,7 @@ def draft_one(stem: str, ops: Path, model: str, host: Path = GIT_HOST, dry: bool
             row["draft_sha"], row["status"] = sha, "OK"
             if push:
                 push_branch(wt, row["branch"])
+        drop_worktree(host, stem)  # the commit lives on the branch; the checkout is 0.8 GB of F: per draft
     with index_lock(ops):
         rows = read_index(ops)
         rows[stem] = row
@@ -347,6 +378,25 @@ def draft_one(stem: str, ops: Path, model: str, host: Path = GIT_HOST, dry: bool
     if row["status"] == "OK" and kind == "brief":
         set_brief_draft(path, row)
     return row
+
+
+def replay_commit(host: Path, draft: str, old_base: str, base: str) -> str | None:
+    """Rebase a one-commit draft onto base WITHOUT a worktree (git merge-tree + commit-tree: no checkout, no F: writes).
+    The draft's change is taken relative to old_base (its recorded base; draft^ when unknown or not an ancestor), so a
+    multi-commit draft comes out squashed. None = conflict (or git error): the caller marks the row STALE."""
+    mb = old_base
+    if not mb or git(["merge-base", "--is-ancestor", mb, draft], host, check=False).returncode != 0:
+        mb = f"{draft}^"
+    r = git(["merge-tree", "--write-tree", f"--merge-base={mb}", base, draft], host, check=False)
+    if r.returncode != 0:
+        return None
+    tree = r.stdout.splitlines()[0].strip()
+    fmt = git(["log", "-1", "--format=%an%x00%ae%x00%aI%x00%B", draft], host).stdout
+    an, ae, ad, msg = fmt.split("\x00", 3)
+    env = dict(os.environ, GIT_AUTHOR_NAME=an, GIT_AUTHOR_EMAIL=ae, GIT_AUTHOR_DATE=ad)
+    c = subprocess.run(["git", "commit-tree", tree, "-p", base, "-F", "-"], cwd=host, input=msg.rstrip("\n") + "\n",  # background-launch: allow git plumbing in the host repo, never the game
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=120, **_cc_kw(True))
+    return c.stdout.strip() if c.returncode == 0 and c.stdout.strip() else None
 
 
 def rebase_one(row: dict, ops: Path, host: Path = GIT_HOST, base: str | None = None, push: bool = True,
@@ -357,18 +407,17 @@ def rebase_one(row: dict, ops: Path, host: Path = GIT_HOST, base: str | None = N
     base = base or fetch_main(host)
     if row["status"] == "OK" and row["base_sha"] == base:
         return row
-    wt = ensure_worktree(host, row["stem"], row["draft_sha"])
-    git(["checkout", "-q", "-B", row["branch"], row["draft_sha"]], wt)
-    r = git(["rebase", base], wt, check=False)
-    if r.returncode != 0:
-        git(["rebase", "--abort"], wt, check=False)
+    new = replay_commit(host, row["draft_sha"], row.get("base_sha", ""), base)
+    if new is None:
         row["status"] = "STALE"
     else:
-        row["draft_sha"] = git(["rev-parse", "HEAD"], wt).stdout.strip()
+        drop_worktree(host, row["stem"])  # a leftover checkout would now be behind its branch
+        git(["update-ref", f"refs/heads/{row['branch']}", new], host)
+        row["draft_sha"] = new
         row["base_sha"], row["status"] = base, "OK"
         row["at"] = stamp(now)
         if push:
-            push_branch(wt, row["branch"])
+            push_branch(host, row["branch"])
     if Path(row["source"]).suffix == ".md" and Path(row["source"]).parent.name == "ready":
         set_brief_draft(Path(row["source"]), row)
     return row
@@ -421,6 +470,7 @@ def collect(ops: Path, host: Path = GIT_HOST, push: bool = True) -> list[dict]:
                 push_branch(wt, row["branch"])
             if sha and Path(row["source"]).parent.name == "ready":
                 set_brief_draft(Path(row["source"]), row)
+        drop_worktree(host, stem)
         done.append(row)
     write_index(ops, rows)
     return done
@@ -428,6 +478,7 @@ def collect(ops: Path, host: Path = GIT_HOST, push: bool = True) -> list[dict]:
 
 # ---------------------------------------------------------------- cli
 def once(ops: Path, models: list[str], max_n: int, host: Path = GIT_HOST) -> list[dict]:
+    gc_worktrees(ops, host)
     out = list(rebase_all(ops, host))
     for stem, _, _ in pending_targets(ops)[:max_n]:
         for m in models:
@@ -456,6 +507,7 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--models", default="astra,glm,ember")
     o.add_argument("--max", type=int, default=3)
     sub.add_parser("collect")
+    sub.add_parser("gc")
     a = ap.parse_args(argv)
     ops = Path(a.ops)
     if a.cmd == "status":
@@ -475,6 +527,9 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "collect":
         for r_ in collect(ops):
             print(r_["stem"], r_["status"])
+    elif a.cmd == "gc":
+        for stem in gc_worktrees(ops):
+            print("dropped", stem)
     return 0
 
 

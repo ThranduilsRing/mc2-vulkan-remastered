@@ -357,27 +357,66 @@ def base_warning(base, root=None):
 HOOK_SEEDED_FILE = ".claude/agents/mc2-lane.md"   # seeded into every worktree by a hook: not the lane's work, never "dirty"
 
 
-def check_disk_budget():
-    """Exit when the installs drive or the worktree drive is under its free-space floor (see MIN_FREE_GB); unreadable drives pass."""
-    floors = MIN_FREE_GB
+DISK_FLOOR_PREFIX = "acquire: DISK-FLOOR"   # machine-readable start of a floor refusal: dispatch skips (no DISPATCH-REFUSED) on it
+GC_STANDING_FLOOR_GB = 30   # gc treats every install root as low-disk under this too (owner standing floor for every drive)
+
+
+def acquire_floors(verbose=False):
+    """(installs, worktrees, system) GiB floors: MIN_FREE_GB or the MC2_MIN_FREE_GB override. ValueError on a malformed override."""
     env = os.environ.get("MC2_MIN_FREE_GB", "")
-    if env:
-        try:
-            parts = [float(x) for x in env.split(",")]
-            if len(parts) not in (2, 3):
-                raise ValueError(env)
-            floors = tuple(parts) + tuple(MIN_FREE_GB[len(parts):])
-        except ValueError:
-            sys.exit(f"acquire: MC2_MIN_FREE_GB must be 'G_GB,A_GB[,C_GB]', got {env!r}")
+    if not env:
+        return MIN_FREE_GB
+    parts = [float(x) for x in env.split(",")]
+    if len(parts) not in (2, 3):
+        raise ValueError(env)
+    floors = tuple(parts) + tuple(MIN_FREE_GB[len(parts):])
+    if verbose:
         print(f"[lane_slot] MC2_MIN_FREE_GB override in effect: floors G,A,C = {floors} GiB (default {MIN_FREE_GB})")
-    for label, path, floor in (("installs", LANE_INSTALLS, floors[0]), ("worktrees", MAIN_ROOT, floors[1]), ("scratch", SCRATCH, SCRATCH_FLOOR_GB),
-                               ("system", "C:/", floors[2])):
+    return floors
+
+
+def acquire_checks(floors=None):
+    """(label, path, floor) for every drive acquire checks."""
+    floors = acquire_floors() if floors is None else floors
+    return (("installs", LANE_INSTALLS, floors[0]), ("worktrees", MAIN_ROOT, floors[1]), ("scratch", SCRATCH, SCRATCH_FLOOR_GB),
+            ("system", "C:/", floors[2]))
+
+
+def _drive(path):
+    return os.path.splitdrive(os.path.abspath(str(path)))[0].upper()
+
+
+def acquire_floor(root, floors=None):
+    """GiB free under which `acquire` refuses because of the drive holding `root` (the max of every acquire check on that drive; 0 = none).
+    Brief 190: A: (lane installs + worktrees) = max(installs, worktrees) = 40; F: (scratch, merge installs) = SCRATCH_FLOOR_GB."""
+    try:
+        floors = acquire_floors() if floors is None else floors
+    except ValueError:
+        floors = MIN_FREE_GB
+    d = _drive(root)
+    return max([fl for _l, p, fl in acquire_checks(floors) if _drive(p) == d] or [0])
+
+
+def gc_floor(root, floors=None):
+    """gc's low-disk threshold for an install root: never below the acquire floor (so gc frees space before acquire refuses), and never
+    below the owner's 30 GB standing floor (F: behaviour unchanged)."""
+    return max(acquire_floor(root, floors), GC_STANDING_FLOOR_GB)
+
+
+def check_disk_budget():
+    """Exit when the installs drive or the worktree drive is under its free-space floor (see MIN_FREE_GB); unreadable drives pass.
+    The message starts with DISK_FLOOR_PREFIX so dispatch can tell a disk floor (wait + gc) from a real claim failure."""
+    try:
+        floors = acquire_floors(verbose=True)
+    except ValueError:
+        sys.exit(f"acquire: MC2_MIN_FREE_GB must be 'G_GB,A_GB[,C_GB]', got {os.environ.get('MC2_MIN_FREE_GB', '')!r}")
+    for label, path, floor in acquire_checks(floors):
         try:
             free = shutil.disk_usage(path).free / 2**30
         except OSError:
             continue
         if free < floor:
-            sys.exit(f"acquire: {path[:2]} ({label}) has {free:.0f} GiB free, under the {floor:.0f} GiB floor for a new lane; "
+            sys.exit(f"{DISK_FLOOR_PREFIX} {path[:2]} ({label}) has {free:.0f} GiB free, under the {floor:.0f} GiB floor for a new lane; "
                      "free scratch first (`lane_slot.py gc`, release finished slots) or set MC2_MIN_FREE_GB=G,A[,C]")
 
 
@@ -1006,7 +1045,7 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
             print(f"[lane_slot] gc skipped linked tree: {path}")
             continue
         free_gb = shutil.disk_usage(root).free / 2**30
-        low_disk = free_gb < 30
+        low_disk = free_gb < gc_floor(root)   # brief 190: A: at its 40 GiB acquire floor is low-disk too (was a flat 30 everywhere)
         ttl = install_gc.ttl_hours(path.name, hours) if root in install_roots() else hours
         aged = time.time() - newest >= ttl * 3600
         if re.fullmatch(r"pc-lane-\d{2}", path.name):

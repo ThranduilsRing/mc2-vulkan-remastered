@@ -2,7 +2,8 @@
 """merge_install - the ONE standing install every merge window deploys into (review merge-and-lane-speed-1216-opus S2, SSD-WEAR-1215).
 
 A fresh window install cost 6-11 min (make-isolated-deploy + deploy_payload of everything) and ~9-16 GB of SSD writes per window; the second merge of a
-day that reused the previous install took 2 min. Every window now uses F:/mc2-installs/merge-standing: pc_run's bootstrap_cmds skips the seed copy when
+day that reused the previous install took 2 min. Every window now uses <seed volume>/merge-standing (A:/mc2-seed/merge-standing since 12-17,
+hardlinked from the lean seed; `prepare` prints the path): pc_run's bootstrap_cmds skips the seed copy when
 mc2.exe is already there and deploy_payload is incremental (its manifest still proves the install matches HEAD).
 
   py -3 tools/ops/merge_install.py prepare     -> REUSE | FRESH (prints the path; FRESH = the first deploy creates it) | REBUILD (a stale or broken one was removed)
@@ -18,7 +19,25 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "F:/mc2-installs")  # drive-path: ok PC-only tool; MC2_INSTALL_ROOT overrides
+INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "F:/mc2-installs")  # drive-path: ok PC-only tool; MC2_INSTALL_ROOT overrides
+
+
+def default_root(install_root: Path = INSTALL_ROOT, real_seed: Path | None = None) -> Path:
+    """Where the standing install lives: next to the lean seed's REAL location (F-FLOOR-1217). make-isolated-deploy hardlinks the seed's
+    read-only data only on the seed's own volume; on F: (seed behind a junction on A:) the first deploy wrote 17 GB of real copies and F:
+    (mostly the owner's data) fell to 12 GB free. MC2_MERGE_INSTALL_ROOT overrides."""
+    env = os.environ.get("MC2_MERGE_INSTALL_ROOT")
+    if env:
+        return Path(env)
+    if real_seed is None:
+        try:
+            real_seed = (Path(install_root) / "_lean-seed").resolve()
+        except OSError:
+            return Path(install_root)
+    return real_seed.parent if real_seed.drive.upper() != Path(install_root).drive.upper() else Path(install_root)
+
+
+ROOT = default_root()
 NAME = "merge-standing"
 MAX_AGE_DAYS = 7
 MARKER = ".merge-standing.json"
