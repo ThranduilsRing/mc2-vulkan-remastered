@@ -648,7 +648,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 	if (line.rfind("debug_view ", 0) == 0) {
 		const std::optional<int> mode = RenderCore::sceneDebugModeFromKey(std::string_view(line).substr(11));
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || !mode || !RenderCore::sceneDebugModeSupported(*mode)) {
-			result = "blocked"; note = "debug_view <lit|clay|albedo|normals|lighting|wireframe> needs MC2_TEST_SPAWN=1 and a mode this device draws";
+			result = "blocked"; note = "debug_view <lit|clay|albedo|normals|lighting|damage|wireframe> needs MC2_TEST_SPAWN=1 and a mode this device draws";
 		} else {
 			RenderCore::sceneDebugView().mode = RenderCore::kSceneDebugModes[*mode].mode;
 			RenderCore::sceneDebugView().persist = false;

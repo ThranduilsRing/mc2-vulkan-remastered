@@ -85,6 +85,17 @@ struct FSOut
 #endif
 };
 
+#ifndef MECH_PREVIEW
+// Scene debug view "Mech damage" (code 6): GpuMechInstance.visualDamage01 (1 - status rating) as the albedo the lit path shades,
+// green pristine -> yellow half -> red wrecked. Bright enough that msh_isGlass never fires, like clay's grey.
+float3 mechDamageRamp(float d)
+{
+    d = saturate(d);
+    return d < 0.5 ? lerp(float3(0.15, 0.75, 0.20), float3(0.85, 0.75, 0.15), d * 2.0)
+                   : lerp(float3(0.85, 0.75, 0.15), float3(0.85, 0.12, 0.10), d * 2.0 - 1.0);
+}
+#endif
+
 [shader("fragment")]
 [earlydepthstencil]
 FSOut main([[vk::location(0)]] float2 vUv,
@@ -100,7 +111,8 @@ FSOut main([[vk::location(0)]] float2 vUv,
            [[vk::location(11)]] nointerpolation float vTangentW
 #ifndef MECH_PREVIEW
            , [[vk::location(12)]] float4 vCurClip,
-           [[vk::location(13)]] float4 vPrevClip
+           [[vk::location(13)]] float4 vPrevClip,
+           [[vk::location(14)]] nointerpolation float vDamage01
 #endif
            )
 {
@@ -120,6 +132,9 @@ FSOut main([[vk::location(0)]] float2 vUv,
         if ((vImportedMech & 1u) != 0u)
             tex_color.rgb = msh_importedAlbedo(tex_color.rgb, uFrame.shadeB.z, uFrame.shadeB.w);
         tex_color.rgb = dvAlbedo(tex_color.rgb);   // scene debug views: clay / lighting only
+#ifndef MECH_PREVIEW
+        if (dvMode() == 6) tex_color.rgb = mechDamageRamp(vDamage01);   // scene debug view "Mech damage": the damage, lit like paint
+#endif
         dvAlb = tex_color.rgb;
 
         // Material inputs (SurfaceMaterial); the composition below is the lighting lane's.
