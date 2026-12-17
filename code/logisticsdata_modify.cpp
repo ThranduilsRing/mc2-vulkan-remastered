@@ -457,7 +457,7 @@ std::expected<void, const char*> LogisticsData::acceptMechModifications( mc2::cz
 					std::filesystem::remove(scratchPath, ignored);
 				}
 				if (failedStep)
-					MC2_LOG(Io, Error, "[VAR_SAVE] variant {} not saved at step {}; previous .var kept", variant->getName(), failedStep);
+					MC2_LOG(Io, Error, "logistics: variant {} .var not saved at step {}; previous .var kept", variant->getName(), failedStep);
 			}
 		}
 	}
