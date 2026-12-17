@@ -366,9 +366,10 @@ struct MountedProfiles {
     std::filesystem::path previous = std::filesystem::current_path();
     std::filesystem::path root = std::filesystem::temp_directory_path() /
         ("mc2-environment-vfs-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    bool owned = false;
     MountedProfiles() {
         REQUIRE_FALSE(std::filesystem::exists(root));
-        std::filesystem::create_directory(root);
+        owned = std::filesystem::create_directory(root);
         std::filesystem::current_path(root);
         put("data/visual_tuning.json",R"({"defaults":{"exposure":1.1}})");
         put("mods/env-a/mod.json",R"({"id":"env-a","name":"A"})");
@@ -389,9 +390,9 @@ struct MountedProfiles {
         mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> clear(nullptr);
         InitModSearchPaths("");
         std::filesystem::current_path(previous);
-        // Only this fixture's newly created absolute child of the temp directory is owned.
-        if (root.is_absolute() && root.parent_path()==std::filesystem::temp_directory_path() &&
-            root.filename().string().starts_with("mc2-environment-vfs-")) {
+        // Only this fixture's newly created dir is owned. (The old parent_path()==temp_directory_path() guard never matched on Windows:
+        // the temp path keeps its trailing backslash, so every run leaked one dir: 460 under F:/mc2-tmp on 12-17.)
+        if (owned && root.is_absolute() && root.filename().string().starts_with("mc2-environment-vfs-")) {
             std::error_code error; std::filesystem::remove_all(root,error);
         }
     }

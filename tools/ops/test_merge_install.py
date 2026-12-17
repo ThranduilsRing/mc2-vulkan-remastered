@@ -45,3 +45,15 @@ def test_gate_mods_are_staged_once_from_the_durable_source_never_per_merge(tmp_p
     assert (inst / "mods" / "a" / "mod.json").read_text(encoding="utf-8") == "kept"
     assert mi.ensure_gate_mods(inst, src, ("a", "b")) == []
     assert mi.ensure_gate_mods(inst, tmp_path / "gone", ("a", "c")) == []   # no source: nothing to stage, never an exception
+
+
+def test_standing_install_lives_on_the_seed_volume(tmp_path, monkeypatch):
+    """F-FLOOR-1217: F:/mc2-installs/_lean-seed is a junction to A:/mc2-seed/_lean-seed; a standing install on F: could not hardlink the seed
+    (cross-volume), its first deploy wrote 17 GB of copies and F: fell to 12 GB free. The standing install goes next to the seed's real home."""
+    from pathlib import PureWindowsPath as W
+    monkeypatch.delenv("MC2_MERGE_INSTALL_ROOT", raising=False)
+    assert mi.default_root(W("F:/mc2-installs"), real_seed=W("A:/mc2-seed/_lean-seed")) == W("A:/mc2-seed")
+    assert mi.default_root(W("F:/mc2-installs"), real_seed=W("F:/mc2-installs/_lean-seed")) == W("F:/mc2-installs")   # same volume: unchanged
+    assert mi.default_root(tmp_path) == tmp_path                                                                        # no seed at all: the install root
+    monkeypatch.setenv("MC2_MERGE_INSTALL_ROOT", str(tmp_path / "x"))
+    assert mi.default_root(W("F:/mc2-installs"), real_seed=W("A:/mc2-seed/_lean-seed")) == tmp_path / "x"

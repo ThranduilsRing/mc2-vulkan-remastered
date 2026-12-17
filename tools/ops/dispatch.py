@@ -505,6 +505,15 @@ def release_finished_merges(q: Q, slots: list[dict] | None, now: float, alive, r
     return [{**s, "free": True, "stale": False} if s["slot"] in done else s for s in slots] if done else slots
 
 
+def merge_install_path() -> str:
+    """The standing merge install the merge agent must use (merge_install.path(): next to the lean seed, A:/mc2-seed since 12-17)."""
+    try:
+        import merge_install
+        return merge_install.path().as_posix()
+    except Exception:  # noqa: BLE001 a prompt never fails on this; the agent's `prepare` prints the real path anyway
+        return "the path merge_install.py prepare prints"
+
+
 def merge_prompt(window: str, ops: Path, in_main=None, specs: list[str] | None = None, timedout: list[str] | tuple = ()) -> str:
     """`specs`: the agent's ONE stack, named explicitly (dispatch.agent_specs); None = the oldest-5 default claim. A frozen stack holding a tip that
     already timed out in an agent merge is not offered for resume."""
@@ -524,7 +533,7 @@ def merge_prompt(window: str, ops: Path, in_main=None, specs: list[str] | None =
     return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. {take}{"Otherwise t" if take else "T"}ake the OLDEST 5 runtime READY lines (tooling/docs-only tips ride free) of "
             f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: {claim_cmd}. "
             f"Right after the stack is built record it: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py freeze --window {window} --branch <stack branch> --sha <stack tip> --report-dir <dir>` (and `unfreeze` after the push). "
-            f"ONE STANDING INSTALL: first `py -3 A:/Games/mc2-maintools/tools/ops/merge_install.py prepare`, then use `F:/mc2-installs/merge-standing` as --install for pc_run and merge_gate (never a new per-window install; incremental deploy only). "
+            f"ONE STANDING INSTALL: first `py -3 A:/Games/mc2-maintools/tools/ops/merge_install.py prepare`, then use the path it prints (`{merge_install_path()}`, next to the lean seed) as --install for pc_run and merge_gate (never a new per-window install; incremental deploy only). "  # drive-path: ok PC tool tree path in the merge agent prompt
             f"BIND EVERY RUN TO YOUR CHECKOUT: run pc_run and merge_gate from YOUR slot worktree (the cwd you started in; never A:/Games/mc2-maintools, which is only the tool tree) and always pass "
             f"`--repo <your slot worktree> --expect-head <stack tip>` to `py -3 tools/pc_run.py` (MC2_BOX_MERGE=1 refuses without them) and `--expect-head <stack tip>` to merge_gate. "
             f"RUN EACH CONTRACT ROW ONCE PER SHA: merge_gate's contracts stage is the one contracts run; do not also run an unscoped `pc_run contracts` on the same stack sha (044127 lost 21 min doing both); pc_run rows are build, lint, unit and the game rows. "
@@ -693,10 +702,15 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
 def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> tuple[bool, str]:
     claim, start, release = claim or real_claim, start or real_start, release or real_release
     window = "merge-" + datetime.fromtimestamp(now).strftime("%m%d-%H%M%S")   # seconds: two launches in one minute never share a window name
+    if disk_floor_until(q, now) is not None:
+        return None, f"{DISK_FLOOR_SKIP}: memo active, {window} waits"
     got, lease = merge_lease.acquire(str(q.ops), window, now=now)   # BEFORE the slot claim (up to 15 min): a second pass must see this one
     if not got:
         return False, f"merge lease held by {lease.get('window') or lease.get('session')}: not launching a second merge"
     ok, slot_path = claim("claude/" + window)
+    if not ok and DISK_FLOOR in (slot_path or ""):
+        merge_lease.release(str(q.ops), lease["session"])
+        return note_disk_floor(q, window, slot_path, now)
     if not ok:
         merge_lease.release(str(q.ops), lease["session"])
         q.refused.write_text(f"claim failed for {window}: {slot_path}\n", encoding="utf-8")
@@ -945,11 +959,37 @@ def busy_branches(q: Q, now: float) -> dict:
     return {k: v.get("by", "?") for k, v in load_meta(q).get("branch_busy", {}).items() if isinstance(v, dict) and v.get("until", 0) > now}
 
 
+DISK_FLOOR = "acquire: DISK-FLOOR"   # tools/lane_slot.py DISK_FLOOR_PREFIX: a drive under its acquire floor (wait for gc, never a refusal)
+DISK_FLOOR_S = 10 * 60
+DISK_FLOOR_SKIP = "disk floor"
+
+
+def disk_floor_until(q: Q, now: float) -> dict | None:
+    m = load_meta(q).get("disk_floor")
+    return m if isinstance(m, dict) and m.get("until", 0) > now else None
+
+
+def note_disk_floor(q: Q, name: str, why: str, now: float) -> tuple[None, str]:
+    """Brief 190: a claim refused by a disk floor skips the launch and memos it for DISK_FLOOR_S (the watchdog's install gc frees the drive);
+    it never writes DISPATCH-REFUSED (12-17 04:29: one floor refusal stopped every lane AND merge until someone deleted the file).
+    One W135 line per memo period, not per pass."""
+    m = re.search(r"DISK-FLOOR\s+([A-Za-z]:)", why or "")
+    drive = m[1].upper() if m else "?"
+    if disk_floor_until(q, now) is None:
+        w135(q, f"SKIPPED {name}: {drive} under floor ({(why or '')[:140]}); retry after {DISK_FLOOR_S // 60} min, no refusal", now)
+    save_meta(q, disk_floor={"until": now + DISK_FLOOR_S, "drive": drive, "by": name})
+    return None, f"{DISK_FLOOR_SKIP}: skipped {name} ({drive} under floor)"
+
+
 def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, claim_pool=real_claim_pool) -> tuple[bool, str]:
     b = d["brief"]
     h = b["header"]
     q.state.mkdir(parents=True, exist_ok=True)
+    if disk_floor_until(q, now) is not None:
+        return None, f"{DISK_FLOOR_SKIP}: memo active, {b['name']} waits"
     ok, slot_path = (claim_pool(h["branch"], b["name"]) if farm_host(b) else claim(h["branch"]))
+    if not ok and DISK_FLOOR in (slot_path or ""):
+        return note_disk_floor(q, b["name"], slot_path, now)
     if not ok and BRANCH_CLAIMED.search(slot_path or ""):   # another lane holds the branch: wait, never a refusal (it blocked ALL dispatch 12-17)
         m = re.search(r"checked out (?:in|at) '?([^\s',]+)", slot_path)
         by = m[1] if m else "?"
@@ -1077,7 +1117,7 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
                 if not b["path"].exists():   # another pass moved it between our read and the lock
                     return None, txt
                 ok, txt = do_launch(q, d, now, claim, start, claim_pool)
-                if ok is not None:
+                if ok is not None or txt.startswith(DISK_FLOOR_SKIP):   # a disk floor stops the whole pass (every claim would hit it)
                     return ok, txt
                 d = decide_now()
                 if d["action"] != "launch":

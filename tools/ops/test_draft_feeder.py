@@ -103,7 +103,40 @@ def test_rebase_conflict_marks_stale_and_keeps_draft(env):
     out = df.rebase_all(env["ops"], env["host"])[0]
     assert out["status"] == "STALE" and out["draft_sha"] == row["draft_sha"]
     assert env["brief"].read_text().split("\n\n")[0].rstrip().endswith("STALE")
-    assert g(df.WORK / "9-x", "status", "--porcelain") == ""  # rebase aborted cleanly
+    assert not (df.WORK / "9-x").exists()  # no checkout left behind
+    assert g(env["host"], "rev-parse", "draft/9-x") == row["draft_sha"]  # branch untouched
+
+
+def test_draft_and_rebase_leave_no_worktree_on_disk(env):
+    """12-17: every draft and every rebase left a ~0.8 GB checkout under F:/mc2-tmp/drafts (13 GB in 15 min)."""
+    row = df.draft_one("9-x", env["ops"], "astra", env["host"], runners={"astra": writer("new.txt", "x")})
+    assert row["status"] == "OK" and not (df.WORK / "9-x").exists()
+    assert g(env["host"], "show", f"{row['draft_sha']}:new.txt") == "x"
+    push_main(env, "b.txt", "b")
+    out = df.rebase_all(env["ops"], env["host"])[0]
+    assert out["status"] == "OK" and not (df.WORK / "9-x").exists()
+    assert g(env["host"], "rev-parse", f"{out['draft_sha']}^") == out["base_sha"]  # one commit on the new base
+    assert g(env["host"], "show", f"{out['draft_sha']}:new.txt") == "x" and g(env["host"], "show", f"{out['draft_sha']}:b.txt") == "b"
+    assert g(env["host"], "log", "-1", "--format=%s", out["draft_sha"]) == "model commit"
+    assert "9-x" not in g(env["host"], "worktree", "list")
+
+
+def test_gc_drops_done_worktrees_and_keeps_live_ones(env):
+    for stem in ("9-x", "8-ok", "7-queued", "6-nodraft-new", "5-nodraft-old", "4-unindexed"):
+        df.ensure_worktree(env["host"], stem, "HEAD")
+    now = datetime.datetime(2026, 12, 17, 15, 0, tzinfo=datetime.timezone.utc)
+    df.write_index(env["ops"], {
+        "8-ok": {"stem": "8-ok", "status": "OK", "at": "2026-12-17T14:59:00Z"},
+        "9-x": {"stem": "9-x", "status": "STALE", "at": "2026-12-17T14:59:00Z"},
+        "7-queued": {"stem": "7-queued", "status": "QUEUED", "at": "2026-12-16T00:00:00Z"},
+        "6-nodraft-new": {"stem": "6-nodraft-new", "status": "NO-DRAFT", "at": "2026-12-17T14:00:00Z"},
+        "5-nodraft-old": {"stem": "5-nodraft-old", "status": "FAIL", "at": "2026-12-17T10:00:00Z"}})
+    (df.WORK / "3-plain-dir").mkdir()  # not a git worktree, not indexed: left alone
+    gone = df.gc_worktrees(env["ops"], env["host"], now=now)
+    assert sorted(gone) == ["5-nodraft-old", "8-ok", "9-x"]
+    left = sorted(p.name for p in df.WORK.iterdir() if p.is_dir())
+    assert left == ["3-plain-dir", "4-unindexed", "6-nodraft-new", "7-queued"]
+    assert "8-ok" not in g(env["host"], "worktree", "list")
 
 
 def test_glm_only_inside_the_chicago_window(env):
@@ -129,7 +162,8 @@ def test_ember_queues_a_diff_job_and_collect_applies_it(env, monkeypatch):
     diff = "diff --git a/e.txt b/e.txt\nnew file mode 100644\n--- /dev/null\n+++ b/e.txt\n@@ -0,0 +1 @@\n+hello"
     (env["ops"] / "reviews" / "ember" / "3-draft-9-x.md").write_text(f"ok\n```diff\n{diff}\n```\n")
     done = df.collect(env["ops"], env["host"])
-    assert done[0]["status"] == "OK" and (df.WORK / "9-x" / "e.txt").read_text().strip() == "hello"
+    assert done[0]["status"] == "OK" and g(env["host"], "show", "draft/9-x:e.txt") == "hello"
+    assert not (df.WORK / "9-x").exists()
     usage = (env["ops"] / "state" / "usage-calls.csv").read_text()
     assert ",ember,z-ai/glm-5.3:free,-,draft-queue-9-x,0" in usage
 

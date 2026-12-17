@@ -265,7 +265,8 @@ def legacy_list(apply=False, size=True):
 # slot, pool, merge, job or lane dir.
 TEST_SCRATCH = re.compile(r"(tmp[a-z0-9_]{6,}|mc2-environment-vfs-.+|asset-parity-\d+-\d+|mc2-precheck-receipts-test-\d+|mc2-build-tokens-test-\d+"
                           r"|mc2-build-pool-test-\d+|mc2-host-lease-test-\d+\.(json|queue\.lock|lock)|mc2-lint-slots-test-\d+|mc2-box-infra-test-\d+\.json"
-                          r"|mc2-box-proofs-test-\d+|mc2-lane-installs-test-\d+|simdet[_-].+|repin_.+|cp-(review|good|both)-.+|contracts-fail-.+|mc2_regguard_.+)", re.I)
+                          r"|mc2-box-proofs-test-\d+|mc2-lane-installs-test-\d+|simdet[_-].+|repin_.+|cp-(review|good|both)-.+|contracts-fail-.+|mc2_regguard_.+"
+                          r"|mc2-audit-[a-z0-9_]{6,}|mc2-quiet-lease-test-\d+\.json|mc2-environment-vfs-\d+)", re.I)
 
 
 def prune_test_scratch(root=None, hours=2.0, apply=False, now=None):
