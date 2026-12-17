@@ -30,8 +30,8 @@ def test_unit_rows_use_direct_builders_default_tree(tmp_path):
 def test_profile_8_and_16_cores():
     p8, p16 = pc_profile.profile(8), pc_profile.profile(16)
     assert (p8["jobs"], p8["build_pool"], p8["pytest_workers"]) == (4, 12, 3)
-    assert (p16["jobs"], p16["build_pool"], p16["pytest_workers"]) == (8, 16, 6)
-    assert p8["compile_mask"] == 0xFFF0 and p16["compile_mask"] == 0xFFFFFFF0
+    assert (p16["jobs"], p16["build_pool"], p16["build_floor"], p16["pytest_workers"]) == (14, 28, 8, 6)   # 12-16 5900XT, MEASURED widths
+    assert p8["compile_mask"] == 0xFFF0 and p16["compile_mask"] == 0xFFFFFFF0   # 16 cores: game0|game1 = CPUs 0-3 (cores 0/1)
 
 
 def test_profile_env_beats_file(monkeypatch):
