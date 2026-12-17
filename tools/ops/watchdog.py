@@ -141,7 +141,7 @@ def run(argv, timeout, cwd=None, env=None):
         return None, f"launch failed: {ex}"
 
 
-PY = ["py", "-3"] if os.name == "nt" and shutil.which("py") else [sys.executable]
+PY = console_child.python_exe() if console_child else [sys.executable]   # never the py.exe launcher for a child (12-17 visible py.exe console)
 
 
 def tools_dir() -> Path:
@@ -420,6 +420,105 @@ def collect_guard_alarms(p: Paths, now):
     return out
 
 
+SLOT_ROOT = os.environ.get("MC2_SLOT_ROOT", "A:/Games")  # drive-path: ok  (the live pool: <root>/mc2-slotNN)
+
+
+def _git_slot(path, *args, runner=None):
+    rc, out = (runner or run)(["git", "-C", str(path), *args], 20)
+    return rc, (out or "").strip()
+
+
+def collect_lane_slots(p: Paths, now, runner=None, alive=None):
+    """12-17 LIVE INVARIANT (owner 12:36 "add regression checks"; catches unknown paths too): every queue/running brief with a live pid and a pool
+    slot must find that slot's worktree on its own branch, or detached at a descendant of it (the lane's own detach). -> {"violations": [...]} with
+    slot, lane, expected, actual, and the reflog line plus the last state/slot-moves.log line (the post-checkout hook names the parent command)."""
+    try:
+        import slot_lock  # noqa: PLC0415
+    except ImportError as ex:
+        return {"err": f"slot_lock unimportable: {ex}", "violations": []}
+    out = []
+    moves = (read_lines(p.state / "slot-moves.log") or [])[-200:]
+    for name, h in slot_lock.running_briefs(p.ops):
+        key = slot_lock.slot_key(h.get("slot"))
+        try:
+            started = datetime.fromisoformat(h.get("started", "")).timestamp()
+        except ValueError:
+            started = h.get("_mtime", now)
+        if key is None or not slot_lock.pid_live(h.get("pid"), started, now, alive) or not str(h.get("pid") or "").strip().isdigit():
+            continue   # farm pool roots, dead lanes (the reaper's job) and launches still starting are not judged
+        path = Path(SLOT_ROOT) / f"mc2-{key}"
+        want = h.get("branch", "")
+        bad = None
+        if not path.is_dir():
+            bad = "worktree missing"
+        else:
+            rc, cur = _git_slot(path, "symbolic-ref", "--short", "-q", "HEAD", runner=runner)
+            if rc == 0 and cur:
+                if want and cur != want:
+                    bad = f"branch {cur}"
+            elif want and _git_slot(path, "merge-base", "--is-ancestor", want, "HEAD", runner=runner)[0] != 0:
+                bad = f"detached {_git_slot(path, 'rev-parse', '--short', 'HEAD', runner=runner)[1][:12]} (not a descendant of {want})"
+        if bad:
+            refl = _git_slot(path, "reflog", "-1", "--date=format:%H:%M:%S", "--format=%gd %gs", runner=runner)[1][:160] if path.is_dir() else ""
+            mv = next((m for m in reversed(moves) if f"mc2-{key}" in m), "")
+            out.append({"slot": key, "lane": name, "expected": want, "actual": bad, "reflog": refl, "move": mv[:240]})
+    return {"violations": out}
+
+
+CONSOLE_EXES = {"python.exe", "pythonw.exe", "py.exe", "pyw.exe", "cmd.exe", "conhost.exe"}
+OURS = re.compile(r"mc2-|mc2_|tools[\\/]ops|claudewatch|farm_feeder|detached_job|lane_slot|merge_run|dispatch\.py|watchdog\.py|claude", re.I)
+
+
+def _console_windows():
+    """[(pid, title)] of VISIBLE top-level console windows (ConsoleWindowClass; GetWindowThreadProcessId names the console's client process).
+    ctypes only: probing must never spawn a child (a child could itself flash a window)."""
+    if os.name != "nt":
+        return []
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+    u32 = ctypes.windll.user32
+    out = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(hwnd, _):
+        if u32.IsWindowVisible(hwnd):
+            cls = ctypes.create_unicode_buffer(64)
+            u32.GetClassNameW(hwnd, cls, 64)
+            if cls.value == "ConsoleWindowClass":
+                pid = wintypes.DWORD()
+                u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                title = ctypes.create_unicode_buffer(256)
+                u32.GetWindowTextW(hwnd, title, 256)
+                out.append((int(pid.value), title.value))
+        return True
+    u32.EnumWindows(proto(cb), 0)
+    return out
+
+
+def collect_visible_consoles(windows=None, describe=None):
+    """12-17 12:38 (owner: "still getting some python windows popping up"): every visible console window whose process is a python/py/cmd we
+    started (its command line or an ancestor's names our tooling). -> {"hits": ["pid exe: cmdline <- parent cmdline (title)"]}."""
+    try:
+        wins = _console_windows() if windows is None else windows
+    except Exception as ex:  # noqa: BLE001
+        return {"err": f"console probe failed: {ex}", "hits": []}
+
+    def real_describe(pid):
+        import psutil  # noqa: PLC0415
+        pr = psutil.Process(pid)
+        chain = [pr] + pr.parents()[:4]
+        return pr.name(), [" ".join(x.cmdline())[:200] for x in chain]
+    hits = []
+    for pid, title in wins:
+        try:
+            name, cmds = (describe or real_describe)(pid)
+        except Exception:  # noqa: BLE001 -- gone or access denied: not ours to judge
+            continue
+        if name.lower() in CONSOLE_EXES and any(OURS.search(c or "") for c in cmds):
+            hits.append(f"{pid} {name}: {cmds[0][:160]}" + (f" <- {cmds[1][:120]}" if len(cmds) > 1 else "") + f" (window '{title[:60]}')")
+    return {"hits": hits}
+
+
 def collect_merge_latency(p: Paths, mq, now):
     """READY -> pushed latency (tools/ops/merge_latency.py): today's median/max + open READY waits. -> {"line", "slow"} or None when unreadable."""
     try:
@@ -450,7 +549,8 @@ def collect_all(p: Paths, now=None) -> dict:
         "jobs": collect_jobs(p, now=now), "w135": (read_lines(p.w135) or [])[-600:], "drives": collect_drives(),
         "main_red": collect_main_red(), "orch": collect_orch(p, now=now), "hb": collect_hb(p, now=now),
         "merge_latency": collect_merge_latency(p, mq, now), "ssd": collect_ssd(p, now), "builds": collect_builds(p, now),
-        "guard_alarms": collect_guard_alarms(p, now),
+        "guard_alarms": collect_guard_alarms(p, now), "lane_slots": collect_lane_slots(p, now),
+        "consoles": collect_visible_consoles(),
         "gate_hang": collect_gate_hang(p, now), "pak_rewrite": collect_pak_rewrite(p, now),
     }
 
@@ -709,6 +809,16 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
         for name in GUARD_ALARMS:
             g = ga.get(name)
             R.append(Result(name, "ALARM" if g else None, f"{name}: {g['n']}x in the last hour, last {datetime.fromtimestamp(g['at']).strftime('%H:%M')}: {g['detail'][:200]}" if g else ""))
+    vc = rd.get("consoles")
+    if vc is not None:   # 12-17 12:38: a python/py/cmd console of ours is visible on the owner's desktop
+        R.append(Result("visible_console", "ALARM" if vc.get("hits") else ("UNKNOWN" if vc.get("err") else None),
+                        ("; ".join(vc.get("hits") or []) or vc.get("err", ""))[:600]))
+    ls = rd.get("lane_slots")
+    if ls is not None:   # 12-17 live invariant: a live lane's slot HEAD is its branch (or its own detached descendant)
+        v = ls.get("violations") or []
+        R.append(Result("lane_slot_moved", "ALARM" if v else ("UNKNOWN" if ls.get("err") else None),
+                        "; ".join(f"{x['slot']} lane {x['lane']}: expected {x['expected'] or '?'}, actual {x['actual']}; reflog [{x['reflog']}]"
+                                  + (f"; moved by [{x['move']}]" if x.get("move") else "") for x in v)[:600] or ls.get("err", "")))
 
     # ---- drives
     low = {d: round(v, 1) for d, v in rd["drives"].items() if v < CFG["drive_floor_gb"]}

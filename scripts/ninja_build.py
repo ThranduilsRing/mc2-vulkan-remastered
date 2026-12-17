@@ -93,6 +93,7 @@ def _warm_locked(root, argv, tree, base):
             sys.exit("warm: tracked changes present, refusing to switch the base:\n" + dirty)
         import slot_lock  # noqa: PLC0415 -- 12-17: never switch a live lane's slot (refresh-free read it free 3 min after a launch)
         slot_lock.check(root, None, f"warm --base {base}")
+        slot_lock.refuse_live_from_test(root, ["switch", "--detach", base], "ninja_build warm")
         switched =console_child.run_console(subprocess.run, ["git", "-C", root, "switch", "--detach", base], capture_output=True, text=True)
         if switched.returncode:
             sys.exit("warm: git switch --detach failed: " + switched.stderr.strip())

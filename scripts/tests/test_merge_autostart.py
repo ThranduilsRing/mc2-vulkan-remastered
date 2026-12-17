@@ -17,6 +17,11 @@ READY = "READY 12-14 lane-a claude/lane-a abc123 (summary)"
 READY2 = "READY 12-14 lane-b claude/lane-b def456 (summary)"
 
 
+def mslots(**kw):
+    """td.slots() with merge slot slot02 free: a merge only ever takes slot01/slot02 (12-17 hard guards, scripts/slot_lock.py)."""
+    return td.slots(**{"free": ("slot02", "slot03", "slot05"), "stale": (), **kw})
+
+
 def mq(tmp, *lines):
     tmp.mkdir(parents=True, exist_ok=True)
     (tmp / "merge-queue.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -31,7 +36,7 @@ def step(tmp, now, claims=None, starts=None, slots=None, **kw):
     def start(argv, cwd, log):
         starts.append(argv)
         return 4242
-    return dp.step(tmp, "launch", now, td.slots() if slots is None else slots, False, alive=kw.pop("alive", lambda p: False), claim=claim, start=start, **kw)
+    return dp.step(tmp, "launch", now, mslots() if slots is None else slots, False, alive=kw.pop("alive", lambda p: False), claim=claim, start=start, **kw)
 
 
 def test_first_ready_line_starts_a_merge_at_once_when_idle_no_fixed_delay(tmp_path):
@@ -111,7 +116,7 @@ def test_one_merge_at_a_time_pid_alive_or_fresh_heartbeat_or_no_slot_or_done_lin
 
 def test_decide_merge_pure_cases():
     seen = {"k": {"item": "a", "first": NOW - 400}}
-    sl = td.slots()
+    sl = mslots()
     assert dp.decide_merge(seen, None, False, [], sl, False, NOW)["action"] == "launch"
     assert dp.decide_merge({}, None, False, [], sl, False, NOW)["action"] == "idle"
     assert dp.decide_merge(seen, 899, False, [], sl, False, NOW)["action"] == "idle"
@@ -125,7 +130,7 @@ def test_decide_merge_pure_cases():
 def test_failed_claim_writes_refused_and_does_not_launch(tmp_path):
     mq(tmp_path, READY)
     step(tmp_path, NOW)
-    ok, txt = dp.step(tmp_path, "launch", NOW + 400, td.slots(), False, alive=lambda p: False, claim=lambda b: (False, "no"),
+    ok, txt = dp.step(tmp_path, "launch", NOW + 400, mslots(), False, alive=lambda p: False, claim=lambda b: (False, "no"),
                       start=lambda *a: (_ for _ in ()).throw(AssertionError("started")))
     assert ok is False and (tmp_path / "state" / "DISPATCH-REFUSED").exists()
 
@@ -133,7 +138,7 @@ def test_failed_claim_writes_refused_and_does_not_launch(tmp_path):
 def test_auto_without_cli_login_triggers_the_task_for_the_merge(tmp_path):
     mq(tmp_path, READY)
     runs = []
-    ok, txt = dp.step(tmp_path, "auto", NOW, td.slots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
+    ok, txt = dp.step(tmp_path, "auto", NOW, mslots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
     assert ok and "triggered" in txt and len(runs) == 1                                  # at once: no fixed delay and "TRIGGERED merge" in (tmp_path / "W135-queue.txt").read_text()
 
 

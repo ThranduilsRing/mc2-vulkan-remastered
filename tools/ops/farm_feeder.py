@@ -44,6 +44,16 @@ NT_FLAGS = 0x08000000 | 0x00000200  # no window + new process group. NOT DETACHE
 HOSTS = ("laptop", "mac")
 
 
+def _python() -> list:
+    try:
+        if str(HERE.parent.parent / "scripts") not in sys.path:
+            sys.path.append(str(HERE.parent.parent / "scripts"))
+        import console_child  # noqa: PLC0415
+        return console_child.python_exe()
+    except ImportError:
+        return [sys.executable]
+
+
 def hhmm(t=None):
     return datetime.fromtimestamp(t or time.time()).strftime("%H:%M")
 
@@ -116,7 +126,7 @@ def parse_probe(out, host):
 class Real:
     def __init__(self, console_child=None, py=None, pid_alive=None):
         self.cc = console_child
-        self.py = py or ([sys.executable] if not (os.name == "nt") else ["py", "-3"])
+        self.py = py or _python()   # never the py.exe launcher: 12-17 12:38 its mac-start child showed a visible console titled ...\\py.exe
         self._pid_alive = pid_alive
         self.key = key_path()
 

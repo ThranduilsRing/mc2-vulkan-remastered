@@ -86,3 +86,57 @@ def test_no_detached_plus_no_window_under_tools_and_scripts():
     assert not hits, ("DETACHED_PROCESS (0x8) voids CREATE_NO_WINDOW: the child's console children open VISIBLE windows on the owner's desktop "
                       "(12-17 farm_feeder: 17 windows). Use console_child.child_kwargs() or CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP:\n  "
                       + "\n  ".join(hits))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+# 12-17 12:38 (owner: "still getting some python windows popping up on my desktop"): with DETACHED gone, the watchdog farm pass still started
+# `py -3 farm_feeder.py mac-start <sha>` (CREATE_NO_WINDOW | NEW_PROCESS_GROUP, from ClaudeWatch); the py.exe launcher's python.exe child showed a
+# VISIBLE console titled ...\py.exe. Children are spawned with console_child.python_exe() (the real python.exe), never the launcher.
+LAUNCHER_ALLOW = {
+    "tools/ops/merge_run.py": "foreground re-exec under a NEWER interpreter (py -3 picks it); run_console + subprocess.call, waits",
+    "scripts/console_child.py": "python_exe(): ONE hidden (CREATE_NO_WINDOW), captured lookup of the launcher's python.exe path, frozen exes only",
+}
+
+
+def launcher_hits_in(src: str, name: str = "<src>") -> list[str]:
+    """Every list/tuple literal whose first two items are 'py', '-3' (an argv through the py.exe launcher), and every `PY = [...]`-style value."""
+    out = []
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, (ast.List, ast.Tuple)) and len(node.elts) >= 2 and all(isinstance(e, ast.Constant) for e in node.elts[:2]) \
+                and [e.value for e in node.elts[:2]] == ["py", "-3"] and not (len(node.elts) > 2 and all(isinstance(e, ast.Constant) for e in node.elts)
+                                                                               and isinstance(node, ast.Tuple)):
+            out.append(f"{name}:{node.lineno}: {ast.unparse(node)[:80]}")
+    return out
+
+
+def test_launcher_lint_catches_the_12_17_spellings():
+    assert launcher_hits_in('PY = ["py", "-3"] if os.name == "nt" and shutil.which("py") else [sys.executable]\n')   # watchdog/dispatch before
+    assert launcher_hits_in('self.py = py or ([sys.executable] if not (os.name == "nt") else ["py", "-3"])\n')         # farm_feeder before
+    assert launcher_hits_in('subprocess.Popen(["py", "-3", "x.py", "mac-start", sha], creationflags=0x08000200)\n')
+    assert not launcher_hits_in('PY = console_child.python_exe()\n')
+    assert not launcher_hits_in('out = [t for t in tokens if t not in ("py", "-3", "-B")]\n')   # a token filter, not an argv
+
+
+def test_no_py_launcher_argv_under_tools_and_scripts():
+    me = Path(__file__).resolve()
+    hits = []
+    for top in ("tools", "scripts"):
+        for f in (ROOT / top).rglob("*.py"):
+            rel = f.relative_to(ROOT).as_posix()
+            if f.resolve() == me or rel in LAUNCHER_ALLOW or "/tests/" in f"/{rel}" or f.name.startswith("test_") \
+                    or any(p in ("__pycache__", "3rdparty", "node_modules") for p in f.parts):
+                continue
+            try:
+                hits += launcher_hits_in(f.read_text(encoding="utf-8", errors="replace"), rel)
+            except (SyntaxError, ValueError):
+                continue
+    assert not hits, ("a python child through the py.exe launcher can open a VISIBLE console from a console-less parent (12-17 12:38 farm "
+                      "mac-start): use console_child.python_exe() (or sys.executable) + console_child.child_kwargs():\n  " + "\n  ".join(hits))
+
+
+def test_python_exe_is_never_the_launcher():
+    import sys  # noqa: PLC0415
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import console_child  # noqa: PLC0415
+    exe = console_child.python_exe()
+    assert len(exe) == 1 and Path(exe[0]).name.lower() not in ("py.exe", "pyw.exe", "py") and Path(exe[0]).name.lower() != "pythonw.exe"

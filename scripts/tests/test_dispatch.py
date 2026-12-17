@@ -3,6 +3,8 @@ import os
 from datetime import datetime
 import sys
 
+import pytest
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
 import dispatch as dp  # noqa: E402
@@ -268,6 +270,7 @@ def test_real_claim_passes_no_base_for_existing_branch(monkeypatch):
         calls.append(argv)
         return 0, "A:/Games/mc2-slot03\n"   # rc 0 for the ref check = branch exists
     monkeypatch.setattr(dp, "run", fake)
+    monkeypatch.setenv("MC2_DISPATCH_LIVE_OK", "1")   # `run` is faked: nothing reaches the live pool
     ok, _ = dp.real_claim("claude/x")
     acq = [c for c in calls if "acquire" in c][0]
     assert ok and "--base" not in acq and "--reset-branch" not in acq
@@ -692,20 +695,25 @@ def test_brief_whose_branch_a_live_lane_holds_is_skipped_and_the_next_brief_laun
 def test_branch_claimed_acquire_never_writes_refused_and_the_pass_launches_the_next_brief(tmp_path):
     brief(tmp_path, "163-port", extra="host: laptop", branch="claude/mc1-port")
     brief(tmp_path, "170-pc", branch="claude/pc")
-    started = []
+    started, released = [], []
     ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (True, str(tmp_path / "slot03")),
-                      claim_pool=lambda b, n: (False, CLAIMED), start=lambda argv, cwd, log: started.append(cwd) or 99)
+                      claim_pool=lambda b, n: (False, CLAIMED), start=lambda argv, cwd, log: started.append(cwd) or 99,
+                      release=lambda s: released.append(s) or (True, "ok"))
     assert not (tmp_path / "state" / "DISPATCH-REFUSED").exists()
     assert ok and "170-pc" in txt and (tmp_path / "queue" / "running" / "170-pc.md").exists() and (tmp_path / "queue" / "ready" / "163-port.md").exists()
     log = (tmp_path / "W135-queue.txt").read_text(encoding="utf-8")
     assert "DISPATCH SKIPPED 163-port: branch claude/mc1-port claimed by another lane" in log and "REFUSED" not in log
     # the next pass does not retry the claimed branch (memo) and does not refuse either
     ok, txt = dp.step(tmp_path, "launch", NOW + 60, slots(), False, claim=lambda b: (_ for _ in ()).throw(AssertionError("claimed")),
-                      claim_pool=lambda b, n: (_ for _ in ()).throw(AssertionError("retried a claimed branch")))
+                      claim_pool=lambda b, n: (_ for _ in ()).throw(AssertionError("retried a claimed branch")),
+                      start=lambda *a: pytest.fail("no second launch"), release=lambda s: released.append(s) or (True, "ok"))
     assert not (tmp_path / "state" / "DISPATCH-REFUSED").exists() and ok is not False
     # the memo expires: the brief is tried again later
     seen = []
-    dp.step(tmp_path, "launch", NOW + dp.BRANCH_BUSY_S + 61, slots(), False, claim_pool=lambda b, n: seen.append(b) or (False, CLAIMED))
+    # 12-17: this pass once ran the REAL release (slot03 x4) and launched a REAL lane from the reaped 170-pc: every hook is injected
+    dp.step(tmp_path, "launch", NOW + dp.BRANCH_BUSY_S + 61, slots(), False, claim_pool=lambda b, n: seen.append(b) or (False, CLAIMED),
+            claim=lambda b: (True, str(tmp_path / "slot04")), start=lambda argv, cwd, log: started.append(cwd) or 98,
+            release=lambda s: released.append(s) or (True, "ok"), alive=lambda pid: False)
     assert seen == ["claude/mc1-port"] and not (tmp_path / "state" / "DISPATCH-REFUSED").exists()
 
 
@@ -745,6 +753,7 @@ def test_leaked_merges_do_not_consume_wip_or_cap(tmp_path):
 
 def test_real_release_reports_nonzero_exit(monkeypatch):
     monkeypatch.setattr(dp, "run", lambda *a, **k: (1, "detail\nrefused\n"))
+    monkeypatch.setenv("MC2_DISPATCH_LIVE_OK", "1")   # `run` is faked: nothing reaches the live pool
     assert dp.real_release("slot07") == (False, "refused")
 
 
