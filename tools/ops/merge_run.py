@@ -60,6 +60,7 @@ sys.path.insert(0, str(TOOLS_ROOT / "scripts"))
 sys.path.append(str(TOOLS_ROOT / "tools"))   # main_red_alarm.light_paths (push replay); last, so it never shadows tools/ops or scripts
 import console_child  # noqa: E402
 import slot_lock  # noqa: E402  (12-17 hard slot lock: merges only in merge slots, never over a live lane)
+import row_watchdog  # noqa: E402
 import merge_install  # noqa: E402
 import merge_lease  # noqa: E402
 import merge_queue  # noqa: E402
@@ -112,22 +113,22 @@ HB_EVERY_S = 60
 class Job:
     """One child process, its own log, its own timeout. wait() -> (rc, timed_out); a timeout kills the child's whole tree (our own pid only)."""
 
-    def __init__(self, argv, cwd, env, log: Path, timeout: float):
-        self.timeout, self.t0 = timeout, time.monotonic()
+    def __init__(self, argv, cwd, env, log: Path, timeout: float, row: str = ""):
+        self.timeout, self.t0, self.row = timeout, time.monotonic(), row or log.stem
         log.parent.mkdir(parents=True, exist_ok=True)
         self._lf = log.open("wb")
+        env = dict(env or os.environ, PYTHONUNBUFFERED="1")   # a Python row's output reaches its log (and the silence watchdog) as it prints
         self.proc = console_child.run_console(subprocess.Popen, argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=self._lf, stderr=subprocess.STDOUT)
 
     def wait(self) -> tuple[int, bool]:
-        try:
-            rc, to = self.proc.wait(timeout=max(1.0, self.timeout - (time.monotonic() - self.t0))), False
-        except subprocess.TimeoutExpired:
-            console_child.run_console(subprocess.run, ["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True)
-            self.proc.wait()
-            rc, to = 124, True
+        """A row silent for row_watchdog's limit (no output, no CPU) dies as HANG (rc 125, report in its log, gate_hang alarm)."""
+        inner = row_watchdog.silent_limit()   # +90 s: merge_gate/pc_run watch their own children and name the stuck one first
+        rc, how = row_watchdog.watch(self.proc, self._lf, self.row, max(1.0, self.timeout - (time.monotonic() - self.t0)),
+                                     limit=inner + 90 if inner > 0 else 0, where="merge_run")
+        if how == "timeout":
             self._lf.write(f"\n[merge_run] TIMEOUT after {self.timeout:.0f}s: killed its process tree\n".encode())
         self._lf.close()
-        return rc, to
+        return rc, how == "timeout"
 
 
 def sh(argv, cwd=None, timeout=300) -> tuple[int, str]:
@@ -670,7 +671,7 @@ class Merge:
         rc, to = self.c.launch(argv, self.c.repo, self.env(), log, ROW_TIMEOUT.get(name, DEFAULT_ROW_TIMEOUT)).wait()
         r = Row(name, rc, self.c.now() - t, str(log), to)
         self.rows.append(r)
-        self.hb(f"{ndir} row {name} {'PASS' if r.ok else 'TIMEOUT' if to else 'FAIL'} {r.secs:.0f}s")
+        self.hb(f"{ndir} row {name} {'PASS' if r.ok else 'TIMEOUT' if to else 'HANG' if rc == row_watchdog.RC_HANG else 'FAIL'} {r.secs:.0f}s")
         return r
 
     def gate_argv(self, gate_dir: Path, tooling_only: bool, stages: tuple = ()) -> list:
@@ -1121,7 +1122,7 @@ class Merge:
                 break
             if not bad:   # every row green but the full gate never ran (a red contracts skipped it, no budget to rerun it): same stack again
                 raise Fallback("merge_gate passed its rows but left no gate-verdict.json (the full gate did not run)", 11, resume=True)
-            self.w135(f"MERGE_RUN {c.window} gate{attempt} FAILED rows: " + ", ".join(f"{n}(rc={r.rc}{' TIMEOUT' if r.timed_out else ''}, {r.log})" for n, r in bad.items()))
+            self.w135(f"MERGE_RUN {c.window} gate{attempt} FAILED rows: " + ", ".join(f"{n}(rc={r.rc}{' TIMEOUT' if r.timed_out else ' HANG' if r.rc == row_watchdog.RC_HANG else ''}, {r.log})" for n, r in bad.items()))
             why = "gate FAIL " + ",".join(bad) + " " + (next(iter(bad.values())).log or "")
             sole = self.sole_suspect(bad)
             if sole is not None and all(n == "build" or n in self.reran or self.named(n, r) for n, r in bad.items()):
