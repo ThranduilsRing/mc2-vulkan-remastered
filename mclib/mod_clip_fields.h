@@ -16,7 +16,7 @@ struct ModClips {
 inline std::string invalidReason(std::string_view name)
 {
 	if (name.empty()) return "empty name";
-	if (name.find_first_of("/\:") != std::string_view::npos || name.find("..") != std::string_view::npos)
+	if (name.find_first_of("/\\:") != std::string_view::npos || name.find("..") != std::string_view::npos)
 		return "must be a bare file name without a path";
 	if (name.size() > 120) return "name too long";
 	return {};
