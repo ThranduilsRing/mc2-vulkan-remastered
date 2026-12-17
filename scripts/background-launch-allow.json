@@ -48,6 +48,7 @@
     "scripts/tests/test_box_filler_bootstrap.py": "Test only: `bash -n` syntax check of a repo shell script (program from shutil.which); never the game, no window.",
     "scripts/tests/test_farm_fixes_1213.py": "Runs a bash snippet (the Mac farm job's prefs-seed block) to completion with console_child kwargs; never launches the game.",
     "tools/box/pick_repro.py": "GAMEPLAY-04.2 pick repro, runs ONLY on the Linux box as a gpu: row: launches ./mc2 under xvfb-run in its own process group (no console or desktop window exists there), own-pgid kill on teardown.",
+    "tools/video_upscale/vu_batch.py": "RELEASE-04.2 HD movie batch: runs ffmpeg/ffprobe and the SeedVR2 CLI to completion on the rented Linux GPU upscale host only (no console or desktop window exists there); never on the PC, never the game.",
     "tools/claudewatch/build.py": "Operator-run offline PyInstaller build of claudewatch.exe to completion; never launches the game.",
     "tools/ops/dispatch.py": "Queue dispatcher: lane_slot status/acquire to completion, and (only with a claude CLI login, MC2_CW_DISPATCH launch/auto) one detached windowless `claude -p` lane in a claimed slot; never launches the game.",
     "tools/ops/farm_feeder.py": "ClaudeWatch farm feeder: ssh/scp/git/detached_job run to completion through console_child (plain subprocess only if it is missing) plus one detached windowless python `mac-start` transfer child; never launches the game.",

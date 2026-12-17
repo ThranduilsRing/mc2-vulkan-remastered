@@ -26,6 +26,7 @@ EXCLUDE_STEM = {"CREDITS": "excluded: kept as is (26 frames over 130 s)",
                 "STANDIN": "excluded: silent emblem placeholder, pending owner"}
 
 def sh(cmd, **kw):
+    # background-launch: allow rented Linux GPU upscale host only (ffmpeg/SeedVR2); never run on the PC, never the game
     return subprocess.run(cmd, check=True, capture_output=True, text=True, **kw).stdout
 
 def sha256(p):
@@ -107,6 +108,7 @@ def run_seedvr2(gpu, inp_mkv, outdir, res, log, vae_tile=512, blocks=24):
            "--vae_decode_tiled", "--vae_decode_tile_size", str(vae_tile), "--vae_decode_tile_overlap", "64",
            "--color_correction", "lab", "--cache_dit", "--cache_vae"]
     with open(log, "ab") as lf:
+        # background-launch: allow rented Linux GPU upscale host only (ffmpeg/SeedVR2); never run on the PC, never the game
         return subprocess.run(cmd, cwd=ROOT / "seedvr2", stdout=lf, stderr=subprocess.STDOUT, env=env).returncode
 
 def contact_strip(src_frames, out_frames, tw, th, dest):
