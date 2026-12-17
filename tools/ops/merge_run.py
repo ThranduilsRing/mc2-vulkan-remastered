@@ -81,14 +81,14 @@ BUDGET_S = 20 * 60       # owner 12-16: a merge is 20 min of wall; past this no 
 # Per-row caps (s): a hang fails THAT row here. Measured p90 (reviews/merge-and-lane-speed-1216-opus.md (e)): build 528 (cold), lint 205, unit 250,
 # det 241, saveload 217, smoke-lite 437, merge_gate 13 min; smoke-lite also waits for the GPU lease while merge_gate's game stages hold it.
 # build = ninja + deploy_payload; merge-1216-175536: ninja 267 s + a deploy whose hash copy (187 s) and repack ran >10 min under load: 15 min cut it
-# owner 12-17: load-tolerant (worst seen: contracts 601 s and det-deploy 601 s killed at 600 s caps, gate 1274 s of 1320, build 1080 s): every
-# cap is 5x its measured base so a loaded PC finishes the row; a real hang still dies at the cap (dispatch's 45 min merge kill comes first).
-LOAD_FACTOR = 5
-ROW_TIMEOUT = {k: v * LOAD_FACTOR for k, v in {
-    "build": 25 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60, "determinism:mc2_10": 6 * 60,
-    "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 22 * 60}.items()}
+# owner 12-17 12:25: a minute-scale cap is ~1.25x the worst COMPLETED row, rounded up to the minute, never below its old value (W135-queue.txt
+# MERGE_RUN rows[]; a row killed at its cap is not a completion): build 1080 s (merge-1217-104148) -> 25 min kept; lint 302 s (merge-1216-175536)
+# -> 7 min; unit 192 s, det 145 s, saveload 101 s, smoke-lite 120 s -> old caps kept; gate 1298 s (E:/mc2-live/proofs/merge-1217-065707/gate.log)
+# -> 28 min; contracts 20 min (owner 12-17: it never takes that long even under load).
+ROW_TIMEOUT = {"build": 25 * 60, "lint": 7 * 60, "contracts": 20 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60,
+               "determinism:mc2_10": 6 * 60, "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 28 * 60}
 ROW_TIMEOUT["contracts"] = 20 * 60   # owner 12-17 12:23 "contracts only gets a 20 minute limit. it should never take that long even under load"
-DEFAULT_ROW_TIMEOUT = 900 * LOAD_FACTOR   # owner 12-17: load-tolerant (worst seen: det-deploy killed at 601 s)
+DEFAULT_ROW_TIMEOUT = 900
 # Headless only: the gate's mission-load + tier1 (mc2_01 + mc2_10, validation on) are the window's GPU rows on the PC's one XTX; smoke-lite
 # repeated tier1 and held the lease 120 s in front of them (merge-1217-001055). The review's S4a: "drop smoke-lite from the merge set".
 # merge_gate stages run as ONE partial gate beside the build (row "contracts"; harnesses measured 54-115 s); the full gate

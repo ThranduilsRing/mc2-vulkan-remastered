@@ -50,9 +50,15 @@ ATTACHED = r"^\[INPUT_SCRIPT v1\] frame=\d+ cmd=mark harness-attached$"
 ORPHAN_RECORD = "[CRASHBUNDLE] Reason: unclean exit: session pid "
 DEFAULT_FORBID = [r"^CRASH:", r"MC2 Remastered Crash Report", r"requireOwner"]
 REAL_SAVE_DIR = Path.home() / ".mechcommander2" / "savegame"   # the player's saves: a run must never write here
-# owner 12-17: load-tolerant (worst seen: 5.8 s load gaps and 12 s main-thread stalls on a loaded PC): every wait (scenario wall clock,
-# attach, await, mark done, exit after WM_CLOSE) is 5x its written value. A wait ends as soon as its line arrives, so only a hang waits longer.
+# owner 12-17 12:25: seconds-scale waits (an await under a minute, the exit after WM_CLOSE) are 5x: load-tolerant (worst seen: 5.8 s load
+# gaps, 12 s main-thread stalls). Minute-scale ones (scenario wall clock, attach, longer awaits, mark done) keep their written values: the
+# worst completed scenario ran 266 s of its 600 s (mods_switch, E:/mc2-live/proofs/merge-1217-104148/g1/gate.log).
 LOAD_FACTOR = 5
+SECONDS_SCALE_S = 60
+
+
+def load_wait(secs: float) -> float:
+    return secs * LOAD_FACTOR if secs < SECONDS_SCALE_S else secs
 
 
 def real_saves_snapshot() -> dict:
@@ -219,7 +225,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     cursor = 0
     done = False
     steps = [s.replace("{out}", str(out).replace("\\", "/")) for s in sc["steps"]]
-    deadline = t0 + sc["timeout"] * LOAD_FACTOR
+    deadline = t0 + sc["timeout"]
 
     def find(rx, start, until, progress_grace=0):
         pat = re.compile(rx)
@@ -246,7 +252,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
 
     # The engine must read and execute the probe. A slow boot gets more time while
     # logs arrive, with the scenario's wall clock as the hard cap.
-    attached = find(ATTACHED, 0, min(deadline, t0 + 120 * LOAD_FACTOR), progress_grace=120 * LOAD_FACTOR)
+    attached = find(ATTACHED, 0, min(deadline, t0 + 120), progress_grace=120)
     if attached < 0:
         fail = ("input attachment timed out" if attached == -2
                 else f"game exited (rc={proc.returncode}) before input attachment")
@@ -266,7 +272,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
         if step.startswith("await "):
             rest = step[6:]
             m = re.match(r"(.*?)(?:\s+(\d+(?:\.\d+)?))?$", rest)
-            rx, secs = m.group(1), float(m.group(2) or 120) * LOAD_FACTOR
+            rx, secs = m.group(1), load_wait(float(m.group(2) or 120))
             r = find(rx, cursor, min(deadline, time.perf_counter() + secs))
             if r < 0:
                 fail = (f"game exited (rc={proc.returncode}) while awaiting /{rx}/" if r == -1 else f"timeout awaiting /{rx}/ after {secs:.0f}s")
@@ -276,7 +282,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
         with open(script, "a", encoding="utf-8", newline="\n") as f:
             f.write(step + "\n")
         if step.startswith("mark done"):
-            r = find(r"cmd=mark done", cursor, min(deadline, time.perf_counter() + 600 * LOAD_FACTOR))
+            r = find(r"cmd=mark done", cursor, min(deadline, time.perf_counter() + 600))
             if r < 0:
                 fail = f"game exited (rc={proc.returncode}) before the script finished" if r == -1 else "timeout before the script finished"
             else:
@@ -289,11 +295,11 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             f.write("focus gained\nwait 30\nmark closing\n")
         find(r"cmd=mark closing", cursor, time.perf_counter() + 30)
         ppc.close_window(cur_pid())
-        end = time.perf_counter() + 45 * LOAD_FACTOR
+        end = time.perf_counter() + load_wait(45)
         while game_alive() and time.perf_counter() < end:
             time.sleep(0.5)
         if game_alive():
-            quit_problem = f"the game did not exit within {45 * LOAD_FACTOR} s of WM_CLOSE (hung)"
+            quit_problem = f"the game did not exit within {load_wait(45):.0f} s of WM_CLOSE (hung)"
     rc = children[-1].code() if children else proc.poll()
     rc = rc if rc is not None else proc.poll()
     if not fail and not done:

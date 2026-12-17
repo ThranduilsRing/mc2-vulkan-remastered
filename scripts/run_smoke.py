@@ -636,7 +636,9 @@ def select_missions(entries, missions):
 
 # Owner rule (game runs are about 15 s of in-mission time): a run with no --duration and no tier-declared duration gets this.
 DEFAULT_DURATION_S = 15
-VIA_MENU_TIMEOUT_S = 1500  # Front-end videos, menu and mission load share this budget. owner 12-17: load-tolerant (5x the old 300 s)
+# Front-end videos, menu and mission load share this budget. owner 12-17 12:25: minute-scale, stays 300 s (> 1.25x the worst completed
+# via-menu run in W135-queue.txt: COLD 30.1 s; the 207 s rows were timeouts, not completions).
+VIA_MENU_TIMEOUT_S = 300
 # owner 12-17: load-tolerant (worst seen: 12 s main-thread stalls and 5.8 s load gaps on a loaded PC): 5x the old 120 s grace / 60 s load
 # heartbeat, 2x the worst 12 s stall for the play heartbeat (was 3 s). A game that never ends is still killed at duration + grace.
 SMOKE_GRACE_S = 600

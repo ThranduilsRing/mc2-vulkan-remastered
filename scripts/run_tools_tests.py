@@ -73,8 +73,9 @@ EXCLUDE = {
 
 PYTEST = [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
           "--tb=short", "-rfEs"]
-# owner 12-17: load-tolerant (worst seen box_hygiene >600 s under precheck load): 5x the old 1200 s; --timeout-s / env override
-TIMEOUT_S = int(os.environ.get("MC2_TOOLS_TEST_TIMEOUT_S") or 6000)
+# box_hygiene: 479 s alone, over 600 s under precheck load; --timeout-s / env override. owner 12-17 12:25: 1.25x the worst completed run is
+# under this (the whole tools_tests row completed in 455.9 s, E:/mc2-live/proofs/merge-gate/20261217-021523/gate.log), so it stays.
+TIMEOUT_S = int(os.environ.get("MC2_TOOLS_TEST_TIMEOUT_S") or 1200)
 
 
 ART_PREFIXES = ("tools/blender_pipeline/", "tools/kit/", "tools/mc2data/", "tools/content_pipeline/", "tools/ase_to_glb.py", "tools/asset_cook/", "tools/material_cook/", "tools/mc2texcook/", "tools/mc2x_import/", "release_assets_src/", "mods/", "gameassets/", "data/")
