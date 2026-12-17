@@ -134,6 +134,23 @@ def test_no_py_launcher_argv_under_tools_and_scripts():
                       "mac-start): use console_child.python_exe() (or sys.executable) + console_child.child_kwargs():\n  " + "\n  ".join(hits))
 
 
+def test_no_py_launcher_argv_in_the_live_ops_dir():
+    """12-17: the ops-dir scripts (cx_feeder.py, tick.py, an old watchdog.py copy) still spawned `py -3` children. Read-only scan of the live ops
+    dir's top-level *.py (MC2_OPS_DIR, else A:/Games/mc2-ops); skipped where it does not exist (CI, the Mac)."""
+    import os  # noqa: PLC0415
+    import pytest  # noqa: PLC0415
+    ops = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok read-only lint of the live ops dir
+    if not ops.is_dir():
+        pytest.skip(f"no ops dir at {ops}")
+    hits = []
+    for f in sorted(ops.glob("*.py")):
+        try:
+            hits += launcher_hits_in(f.read_text(encoding="utf-8", errors="replace"), f.name)
+        except (SyntaxError, ValueError):
+            continue
+    assert not hits, "ops-dir python children through the py.exe launcher (use sys.executable + CREATE_NO_WINDOW):\n  " + "\n  ".join(hits)
+
+
 def test_python_exe_is_never_the_launcher():
     import sys  # noqa: PLC0415
     sys.path.insert(0, str(ROOT / "scripts"))

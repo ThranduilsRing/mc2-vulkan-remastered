@@ -1572,18 +1572,11 @@ def laptop_only(args):
 
 
 def nightly(args, dry_run=False):
-    """The scheduled nightly/weekly tier: on the laptop when it answers the ssh probe, else the same rows on the PC
-    (never in laptop-only mode: bounded retry, then an INFRA verdict carrying ssh's error and exit INFRA_RC)."""
+    """The scheduled nightly/weekly tier runs on the PC only (owner 12-16 08:05: LAPTOP = MC1 PORT ONLY; 12-17 12:44 a farm nightly still
+    built mc2 there). A laptop-only nightly (the old farm mode) is refused: guard alarm laptop_mc2_refused, exit INFRA_RC, no ssh."""
     if laptop_only(args):
-        ok, detail = laptop_probe(tries=3)
-        if not ok:
-            return laptop_infra(args.window, detail, dry_run)
-    elif not laptop_reachable():
-        return pc_nightly(args.window, "--weekly" in args.gate_args, dry_run)
-    if dry_run:
-        print("NIGHTLY host=laptop reason=reachable\nNIGHTLY plan: " + remote_run_cmd(args.window, args.gate_args), flush=True)
-        return 0
-    return pc_main(args)
+        return refuse_laptop_nightly()
+    return pc_nightly(args.window, "--weekly" in args.gate_args, dry_run)
 
 
 def laptop_infra(w, detail, dry_run=False):
@@ -1611,7 +1604,7 @@ def pc_nightly(w, weekly, dry_run=False):
     dest = PROOFS.parent / "merge-gate" / w
     window, proof = nightly_gate.current_window(), dest.as_posix()
     cmd = nightly_gate.gate_cmd(weekly, names, base, window, proof)
-    print("NIGHTLY host=pc reason=laptop-unreachable\nNIGHTLY plan: " + " ".join(cmd), flush=True)
+    print("NIGHTLY host=pc reason=laptop-mc1-only\nNIGHTLY plan: " + " ".join(cmd), flush=True)
     if dry_run:
         return 0
     infra = dict(verdict="INFRA", tier=2 if weekly else 1, failed=[])
@@ -1688,6 +1681,33 @@ def port_smoke_main(a):
     pulled = pull_one(f"{G}/out/{w}", dest, recursive=True)
     print(f"port-smoke rc={rc} evidence={dest} pulled={pulled}", flush=True)
     return rc if pulled else INFRA_RC
+
+
+LAPTOP_RULE = "owner 12-16 08:05: LAPTOP = MC1 PORT ONLY (no nightly gate, farm or other mc2 work there)"
+
+
+def refuse_laptop_nightly(ops=None):
+    """The laptop nightly is retired (12-17 12:44 a test-leaked farm pass still ran one there). Refuse, raise the guard alarm
+    laptop_mc2_refused (state/guard-alarms/ -> NOW ALARM, + W135 GUARD line) and exit INFRA_RC. Never under pytest's live ops dir."""
+    msg = f"laptop_gate: nightly REFUSED: {LAPTOP_RULE}"
+    print(msg, flush=True)
+    try:
+        ops = Path(ops or os.environ.get("MC2_SLOT_LOCK_OPS") or os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok
+        d = ops / "state" / "guard-alarms"
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / "laptop_mc2_refused.json"
+        try:
+            old = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = {}
+        now = time.time()
+        hits = (old.get("hits") or [])[-19:] + [{"at": now, "detail": msg[:300]}]
+        p.write_text(json.dumps({"name": "laptop_mc2_refused", "at": now, "detail": msg[:300], "hits": hits}), encoding="utf-8")
+        with (ops / "W135-queue.txt").open("ab") as f:
+            f.write(f"{time.strftime('%H:%M')} GUARD LAPTOP_MC2_REFUSED {msg[:300]}\n".encode("utf-8"))
+    except OSError:
+        pass
+    return INFRA_RC
 
 
 def main():
