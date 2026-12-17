@@ -722,6 +722,7 @@ target_sources(mc2_tests PRIVATE
     test_radio_captions.cpp  # ACCESS-01: one caption line per radio call, speaker label, HUD box placement (header-only code/radio_captions.h)
     test_mission_init_caps.cpp
     test_camera_frustum_harness.cpp
+    test_alert_pings.cpp  # ACCESS-06: tactical-map alert pings for calls for help: which calls, life, pulse, bound (header-only code/alert_pings.h)
     test_mech_texname_harness.cpp
     test_icon_atlas_harness.cpp
     test_timing_math_harness.cpp

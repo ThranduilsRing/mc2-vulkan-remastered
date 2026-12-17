@@ -2,6 +2,7 @@
 #include "tacmap_footprint.h"
 #include "radar_filter.h"
 #include "iff_palette.h"
+#include "alert_pings.h"
 #include <algorithm>
 #include "Gates/preferences_legacy.h"
 #include "../GameOS/gameos/ui_texture.h"
@@ -367,7 +368,9 @@ void GameTacMap::render()
 		bSel = 1;
 	}
 
-
+	// ACCESS-06: alert pings over the blips (AlertPings; nothing pending or live while it is off).
+	for ( const auto& ping : refreshAlertPings() )
+		drawPing( ping );
 
 }
 
@@ -708,6 +711,20 @@ bool GameTacMap::renderImGui()
 		bSel = 1;
 	}
 
+	// ACCESS-06: alert pings over the blips, the same rings the legacy path draws.
+	{
+		const double now = gos_GetElapsedTime( 1 );
+		for ( const auto& ping : refreshAlertPings() )
+		{
+			glm::vec3 world( ping.x, ping.y, ping.z );
+			gos_VERTEX v;
+			worldToTacMap( world, v );
+			const double age = now - ping.born;
+			const ImU32 col = IM_COL32( 255, 176, 0, static_cast<int>( 255.f * mc2::alerts::alphaAt( age ) ) );
+			dl->AddCircle( toPanel( v.x, v.y ), mc2::alerts::radiusAt( age ) * kx, col, 16, 2.f );
+		}
+	}
+
 	dl->PopClipRect();
 
 	// ---- 4) interactions: ImGui-native hit-testing, same dispatch calls as
@@ -918,6 +935,51 @@ void GameTacMap::drawCue( const glm::vec3& pos, unsigned char relation, unsigned
 	for ( int s = 0; s < n; ++s )
 	{
 		ln[0].x = seg[s].x0; ln[0].y = seg[s].y0; ln[1].x = seg[s].x1; ln[1].y = seg[s].y1;
+		gos_DrawLines( ln, 2 );
+	}
+}
+
+// ACCESS-06: move pending alert calls onto the map (the pilot's unit from the published HUD snapshot; a pilot with no
+// unit on the snapshot is dropped), expire old pings, and return the live ones. Main thread, once per tac-map draw.
+const std::vector<mc2::alerts::Ping>& GameTacMap::refreshAlertPings()
+{
+	auto& pings = mc2::alerts::hudPings();
+	auto& pending = mc2::alerts::pendingPilots();
+	const double now = gos_GetElapsedTime( 1 );
+	if ( !pending.empty() )
+	{
+		const auto& movers = mc2::render_view::hud().movers;
+		for ( const void* pilot : pending )
+			for ( const auto& row : movers )
+				if ( row.pilot == pilot && row.friendly )   // the radio hook asks for home-team pilots only
+				{
+					pings.push( pilot, row.position.x, row.position.y, row.position.z, now );
+					break;
+				}
+		pending.clear();
+	}
+	pings.expire( now );
+	return pings.pings();
+}
+
+// ACCESS-06: one alert ping on the legacy path: an amber ring around the unit, growing and fading (16 line segments).
+void GameTacMap::drawPing( const mc2::alerts::Ping& ping )
+{
+	glm::vec3 world( ping.x, ping.y, ping.z );
+	gos_VERTEX centre;
+	worldToTacMap( world, centre );
+	const double age = gos_GetElapsedTime( 1 ) - ping.born;
+	const float r = mc2::alerts::radiusAt( age );
+	const unsigned long alpha = static_cast<unsigned long>( 255.f * mc2::alerts::alphaAt( age ) );
+	gos_SetRenderState( gos_State_Texture, 0 );
+	gos_VERTEX ln[2];
+	for ( auto& v : ln ) { v.z = 0; v.rhw = .5f; v.argb = ( alpha << 24 ) | 0x00ffb000; v.frgb = 0; v.u = v.v = 0; }
+	constexpr int kSegments = 16;
+	for ( int s = 0; s < kSegments; ++s )
+	{
+		const float a0 = 6.2831853f * s / kSegments, a1 = 6.2831853f * ( s + 1 ) / kSegments;
+		ln[0].x = centre.x + r * std::cos( a0 ); ln[0].y = centre.y + r * std::sin( a0 );
+		ln[1].x = centre.x + r * std::cos( a1 ); ln[1].y = centre.y + r * std::sin( a1 );
 		gos_DrawLines( ln, 2 );
 	}
 }
