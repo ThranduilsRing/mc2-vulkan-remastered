@@ -84,16 +84,18 @@ class GameTacMap: public TacMap
 
 	void drawSensor( const glm::vec3& pos, float radius, long color);
 	void drawBlip( const glm::vec3& pos, long color, int shape  );
+	void drawCue( const glm::vec3& pos, unsigned char relation, unsigned long color );   // ACCESS-02 IffShapes
 
 	// shared blip/sensor collection (sensor towers + movers, colors by
 	// team/selection/contact) — factored verbatim from the legacy render()
 	// loops so the ImGui path draws from the SAME data (arrays sized
 	// MAX_MOVERS by the callers). Returns count.
 	int extractBlips( unsigned long* colors, unsigned long* ringColors,
-                      glm::vec3* positions, unsigned long* ranges, bool* selected );
+                      glm::vec3* positions, unsigned long* ranges, bool* selected,
+                      unsigned char* relations );
 	int collectBlips( unsigned long* colors, unsigned long* ringColors,
 					  glm::vec3* positions, unsigned long* ranges,
-					  bool* selected );
+					  bool* selected, unsigned char* relations );
 
 	const static float s_blinkLength;
 	static float		s_lastBlinkTime;

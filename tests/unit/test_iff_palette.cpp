@@ -38,3 +38,33 @@ TEST_CASE("iff palette: every palette is opaque and keeps the four relations apa
         }
     }
 }
+
+// ACCESS-02 slice 2: the options pick the palette and the shape cues; both default to the stock map.
+TEST_CASE("iff palette: the IffPalette option value picks a palette, anything else reads Default") {
+    CHECK(paletteFromOption(0) == Palette::Default);
+    CHECK(paletteFromOption(1) == Palette::Deuteranopia);
+    CHECK(paletteFromOption(2) == Palette::Protanopia);
+    CHECK(paletteFromOption(3) == Palette::Tritanopia);
+    CHECK(paletteFromOption(-1) == Palette::Default);
+    CHECK(paletteFromOption(kPaletteCount) == Palette::Default);
+}
+
+TEST_CASE("iff shapes: enemy and neutral get distinct cues, own and ally keep the plain blip") {
+    CHECK(cueFor(Relation::Own) == Cue::None);
+    CHECK(cueFor(Relation::Ally) == Cue::None);
+    CHECK(cueFor(Relation::Enemy) == Cue::Diamond);
+    CHECK(cueFor(Relation::Neutral) == Cue::Bar);
+    Segment seg[4];
+    CHECK(cueSegments(Cue::None, 10.f, 10.f, 2.f, seg) == 0);
+    REQUIRE(cueSegments(Cue::Diamond, 10.f, 20.f, 2.f, seg) == 4);
+    // a closed diamond around the blip: each segment ends where the next starts, and it reaches kCueReach half-sizes out
+    for (int s = 0; s < 4; ++s) {
+        CHECK(seg[s].x1 == seg[(s + 1) % 4].x0);
+        CHECK(seg[s].y1 == seg[(s + 1) % 4].y0);
+    }
+    CHECK(seg[0].y0 == doctest::Approx(20.f - 2.f * kCueReach));
+    CHECK(seg[1].x0 == doctest::Approx(10.f + 2.f * kCueReach));
+    REQUIRE(cueSegments(Cue::Bar, 10.f, 20.f, 2.f, seg) == 1);
+    CHECK(seg[0].y0 == seg[0].y1);
+    CHECK(seg[0].y0 > 20.f + 2.f);   // under the blip, clear of its 4 px square
+}

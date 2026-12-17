@@ -57,4 +57,36 @@ constexpr std::uint32_t ringColor(Relation relation, Palette palette = Palette::
     return colors(relation, palette).ring;
 }
 
+// ACCESS-02: the options.cfg IffPalette value (0 Default, 1 Deuteranopia, 2 Protanopia, 3 Tritanopia); anything else
+// reads Default, so a bad value never changes the map.
+constexpr Palette paletteFromOption(int value) {
+    return value >= 0 && value < kPaletteCount ? static_cast<Palette>(value) : Palette::Default;
+}
+
+// ACCESS-02: shape cues (options.cfg IffShapes, default OFF) so friend or foe never rests on colour alone. Own and Ally
+// keep the plain blip; Enemy gets a diamond outline around it; Neutral a bar under it. The cue is drawn in the blip's
+// own colour.
+enum class Cue : std::uint8_t { None, Diamond, Bar };
+constexpr Cue cueFor(Relation relation) {
+    return relation == Relation::Enemy ? Cue::Diamond : relation == Relation::Neutral ? Cue::Bar : Cue::None;
+}
+struct Segment { float x0, y0, x1, y1; };
+inline constexpr float kCueReach = 2.f;   // the cue sits this many blip half-sizes from the blip centre
+// The cue's line segments around a blip centred on (cx, cy) with half-size half (tac-map HUD px). Returns the count.
+constexpr int cueSegments(Cue cue, float cx, float cy, float half, Segment (&out)[4]) {
+    const float r = half * kCueReach;
+    if (cue == Cue::Diamond) {
+        out[0] = {cx, cy - r, cx + r, cy};
+        out[1] = {cx + r, cy, cx, cy + r};
+        out[2] = {cx, cy + r, cx - r, cy};
+        out[3] = {cx - r, cy, cx, cy - r};
+        return 4;
+    }
+    if (cue == Cue::Bar) {
+        out[0] = {cx - r, cy + r, cx + r, cy + r};
+        return 1;
+    }
+    return 0;
+}
+
 }  // namespace mc2::iff
