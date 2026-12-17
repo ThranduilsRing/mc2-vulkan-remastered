@@ -413,7 +413,8 @@ def test_prop_optimized_decorations(tmp_path, name):
     assert ok, diag
     text = subprocess.check_output([shader_common.find_tool("spirv-dis"), str(spv)], text=True,
                                    **console_child.child_kwargs(redirected=True))
-    assert len(re.findall(r"OpLoad %v4int %\w+ Aligned 16", text)) == 1
+    # One packet-half load per stage; the VS reads a second half (the FS's) for the fringe-row tree clip.
+    assert len(re.findall(r"OpLoad %v4int %\w+ Aligned 16", text)) == (2 if name.endswith(".vert") else 1)
     if name.endswith(".vert"):
         position = re.search(r"OpDecorate (%\w+) BuiltIn Position", text)[1]
         assert f"OpDecorate {position} Invariant" in text
