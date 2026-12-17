@@ -1,0 +1,256 @@
+// cockpit_glb.cpp -- see cockpit_glb.h.
+
+#include "cockpit_glb.h"
+
+#include "utils/Image.h"
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace mc2::cockpit {
+namespace {
+
+using json = nlohmann::json;
+
+constexpr uint32_t kGlbMagic = 0x46546C67u, kChunkJson = 0x4E4F534Au, kChunkBin = 0x004E4942u;
+constexpr size_t kMaxVertices = 4u << 20, kMaxIndices = 12u << 20;
+
+struct Reader {
+    const json& doc;
+    const uint8_t* bin;
+    size_t binSize;
+    std::string* err;
+
+    bool fail(const char* msg) { if (err && err->empty()) *err = msg; return false; }
+
+    // One accessor's element `i` as `n` floats (normalized integer attributes are decoded as glTF defines them).
+    bool accessorInfo(int index, size_t& count, int& comps, int& ctype, const uint8_t*& base, size_t& stride, bool& normalized) {
+        if (index < 0 || !doc.contains("accessors") || static_cast<size_t>(index) >= doc["accessors"].size()) return fail("accessor index");
+        const json& a = doc["accessors"][index];
+        if (a.contains("sparse")) return fail("sparse accessors are not supported");
+        if (!a.contains("bufferView")) return fail("accessor without bufferView");
+        const json& bv = doc["bufferViews"][a["bufferView"].get<int>()];
+        count = a.value("count", 0u);
+        ctype = a.value("componentType", 0);
+        normalized = a.value("normalized", false);
+        const std::string type = a.value("type", "");
+        comps = type == "SCALAR" ? 1 : type == "VEC2" ? 2 : type == "VEC3" ? 3 : type == "VEC4" ? 4 : 0;
+        if (!comps) return fail("accessor type");
+        const size_t csize = (ctype == 5126 || ctype == 5125) ? 4 : (ctype == 5123 || ctype == 5122) ? 2 : (ctype == 5121 || ctype == 5120) ? 1 : 0;
+        if (!csize) return fail("accessor component type");
+        const size_t off = bv.value("byteOffset", 0u) + a.value("byteOffset", 0u);
+        stride = bv.value("byteStride", 0u);
+        if (!stride) stride = csize * comps;
+        const size_t len = count ? (count - 1) * stride + csize * comps : 0;
+        if (bv.value("buffer", 0) != 0 || off + len > binSize) return fail("accessor range outside the binary chunk");
+        base = bin + off;
+        return true;
+    }
+
+    static float comp(const uint8_t* p, int ctype, bool normalized) {
+        switch (ctype) {
+        case 5126: { float f; std::memcpy(&f, p, 4); return f; }
+        case 5125: { uint32_t v; std::memcpy(&v, p, 4); return static_cast<float>(v); }
+        case 5123: { uint16_t v; std::memcpy(&v, p, 2); return normalized ? v / 65535.0f : static_cast<float>(v); }
+        case 5122: { int16_t v; std::memcpy(&v, p, 2); return normalized ? std::max(v / 32767.0f, -1.0f) : static_cast<float>(v); }
+        case 5121: return normalized ? *p / 255.0f : static_cast<float>(*p);
+        default:   return normalized ? std::max(static_cast<int8_t>(*p) / 127.0f, -1.0f) : static_cast<float>(static_cast<int8_t>(*p));
+        }
+    }
+
+    bool readFloats(int accessor, int wantComps, std::vector<float>& out, size_t& count) {
+        size_t stride; int comps, ctype; const uint8_t* base; bool norm;
+        if (!accessorInfo(accessor, count, comps, ctype, base, stride, norm)) return false;
+        if (comps != wantComps) return fail("attribute component count");
+        out.resize(count * comps);
+        const size_t csize = (ctype == 5126 || ctype == 5125) ? 4 : (ctype == 5123 || ctype == 5122) ? 2 : 1;
+        for (size_t i = 0; i < count; ++i)
+            for (int c = 0; c < comps; ++c) out[i * comps + c] = comp(base + i * stride + c * csize, ctype, norm);
+        return true;
+    }
+
+    bool readIndices(int accessor, std::vector<uint32_t>& out) {
+        size_t count, stride; int comps, ctype; const uint8_t* base; bool norm;
+        if (!accessorInfo(accessor, count, comps, ctype, base, stride, norm)) return false;
+        if (comps != 1 || ctype == 5126) return fail("index accessor type");
+        out.resize(count);
+        for (size_t i = 0; i < count; ++i) out[i] = static_cast<uint32_t>(comp(base + i * stride, ctype, false));
+        return true;
+    }
+};
+
+glm::mat4 nodeMatrix(const json& n) {
+    if (n.contains("matrix") && n["matrix"].size() == 16) {
+        glm::mat4 m(1.0f);
+        for (int i = 0; i < 16; ++i) m[i / 4][i % 4] = n["matrix"][i].get<float>();
+        return m;
+    }
+    glm::vec3 t(0.0f), s(1.0f);
+    glm::quat q(1.0f, 0.0f, 0.0f, 0.0f);
+    if (n.contains("translation") && n["translation"].size() == 3) t = {n["translation"][0].get<float>(), n["translation"][1].get<float>(), n["translation"][2].get<float>()};
+    if (n.contains("scale") && n["scale"].size() == 3) s = {n["scale"][0].get<float>(), n["scale"][1].get<float>(), n["scale"][2].get<float>()};
+    if (n.contains("rotation") && n["rotation"].size() == 4) q = glm::quat(n["rotation"][3].get<float>(), n["rotation"][0].get<float>(), n["rotation"][1].get<float>(), n["rotation"][2].get<float>());
+    return glm::translate(glm::mat4(1.0f), t) * glm::mat4_cast(q) * glm::scale(glm::mat4(1.0f), s);
+}
+
+int imageOfTexture(const json& doc, const json& texInfo) {
+    if (!texInfo.is_object() || !texInfo.contains("index")) return -1;
+    const int t = texInfo["index"].get<int>();
+    if (t < 0 || !doc.contains("textures") || static_cast<size_t>(t) >= doc["textures"].size()) return -1;
+    return doc["textures"][t].value("source", -1);
+}
+
+}  // namespace
+
+bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& err, bool decodeImages) {
+    out = Model{};
+    err.clear();
+    if (!data || size < 20) { err = "file too small"; return false; }
+    uint32_t magic, version, total;
+    std::memcpy(&magic, data, 4); std::memcpy(&version, data + 4, 4); std::memcpy(&total, data + 8, 4);
+    if (magic != kGlbMagic || version != 2 || total > size) { err = "not a glb 2.0 file"; return false; }
+    const uint8_t* jsonData = nullptr; size_t jsonSize = 0;
+    const uint8_t* bin = nullptr; size_t binSize = 0;
+    for (size_t pos = 12; pos + 8 <= total;) {
+        uint32_t len, type;
+        std::memcpy(&len, data + pos, 4); std::memcpy(&type, data + pos + 4, 4);
+        pos += 8;
+        if (pos + len > total) { err = "chunk past the end of the file"; return false; }
+        if (type == kChunkJson && !jsonData) { jsonData = data + pos; jsonSize = len; }
+        else if (type == kChunkBin && !bin) { bin = data + pos; binSize = len; }
+        pos += (len + 3u) & ~3u;
+    }
+    if (!jsonData || !bin) { err = "missing json or binary chunk"; return false; }
+    json doc = json::parse(jsonData, jsonData + jsonSize, nullptr, false);
+    if (doc.is_discarded() || !doc.contains("meshes") || !doc.contains("nodes")) { err = "bad glTF json"; return false; }
+
+    // Images first: material slots point at them. Only embedded (bufferView) images are read.
+    if (doc.contains("images")) {
+        for (const json& im : doc["images"]) {
+            Image img;
+            if (decodeImages && im.contains("bufferView")) {
+                const json& bv = doc["bufferViews"][im["bufferView"].get<int>()];
+                const size_t off = bv.value("byteOffset", 0u), len = bv.value("byteLength", 0u);
+                if (off + len <= binSize) {
+                    ::Image decoded;
+                    if (decoded.loadPNG(bin + off, len) && decoded.getPixels()) {
+                        img.w = decoded.getWidth(); img.h = decoded.getHeight();
+                        img.rgba.assign(decoded.getPixels(), decoded.getPixels() + static_cast<size_t>(img.w) * img.h * 4);
+                    }
+                }
+            }
+            out.images.push_back(std::move(img));
+        }
+    }
+
+    if (doc.contains("materials")) {
+        for (const json& m : doc["materials"]) {
+            Material mat;
+            mat.name = m.value("name", "");
+            if (m.contains("pbrMetallicRoughness")) {
+                const json& p = m["pbrMetallicRoughness"];
+                if (p.contains("baseColorFactor") && p["baseColorFactor"].size() == 4)
+                    for (int i = 0; i < 4; ++i) mat.baseColor[i] = p["baseColorFactor"][i].get<float>();
+                mat.roughness = p.value("roughnessFactor", 1.0f);
+                mat.metallic = p.value("metallicFactor", 1.0f);
+                if (p.contains("baseColorTexture")) mat.baseImage = imageOfTexture(doc, p["baseColorTexture"]);
+                if (p.contains("metallicRoughnessTexture")) mat.mrImage = imageOfTexture(doc, p["metallicRoughnessTexture"]);
+            }
+            if (m.contains("normalTexture")) { mat.normalImage = imageOfTexture(doc, m["normalTexture"]); mat.normalScale = m["normalTexture"].value("scale", 1.0f); }
+            float strength = 1.0f;
+            if (m.contains("extensions")) {
+                const json& ext = m["extensions"];
+                if (ext.contains("KHR_materials_emissive_strength")) strength = ext["KHR_materials_emissive_strength"].value("emissiveStrength", 1.0f);
+                if (ext.contains("KHR_materials_transmission") && ext["KHR_materials_transmission"].value("transmissionFactor", 0.0f) > 0.0f) mat.glass = true;
+            }
+            if (m.value("alphaMode", "OPAQUE") == "BLEND") mat.glass = true;
+            if (m.contains("emissiveFactor") && m["emissiveFactor"].size() == 3)
+                for (int i = 0; i < 3; ++i) mat.emissive[i] = m["emissiveFactor"][i].get<float>() * strength;
+            if (m.contains("emissiveTexture")) mat.emissiveImage = imageOfTexture(doc, m["emissiveTexture"]);
+            out.materials.push_back(std::move(mat));
+        }
+    }
+    if (out.materials.empty()) out.materials.emplace_back();
+
+    Reader rd{doc, bin, binSize, &err};
+    struct PendingDraw { uint32_t material; std::vector<uint32_t> idx; };
+    std::vector<PendingDraw> pending;
+    bool haveBounds = false;
+
+    // Walk the scene's node tree, baking each mesh instance's world transform into its vertices.
+    std::vector<std::pair<int, glm::mat4>> stack;
+    const int sceneIndex = doc.value("scene", 0);
+    if (doc.contains("scenes") && static_cast<size_t>(sceneIndex) < doc["scenes"].size())
+        for (const json& r : doc["scenes"][sceneIndex].value("nodes", json::array())) stack.push_back({r.get<int>(), glm::mat4(1.0f)});
+    else
+        for (size_t i = 0; i < doc["nodes"].size(); ++i) stack.push_back({static_cast<int>(i), glm::mat4(1.0f)});
+    size_t guard = 0;
+    while (!stack.empty()) {
+        auto [ni, parent] = stack.back();
+        stack.pop_back();
+        if (ni < 0 || static_cast<size_t>(ni) >= doc["nodes"].size() || ++guard > 100000) { err = "bad node graph"; return false; }
+        const json& node = doc["nodes"][ni];
+        const glm::mat4 world = parent * nodeMatrix(node);
+        if (node.contains("extras") && node["extras"].contains("attach_bone")) out.attachBone = node["extras"]["attach_bone"].get<std::string>();
+        for (const json& c : node.value("children", json::array())) stack.push_back({c.get<int>(), world});
+        if (!node.contains("mesh")) continue;
+        const glm::mat3 nrmMat = glm::transpose(glm::inverse(glm::mat3(world)));
+        for (const json& prim : doc["meshes"][node["mesh"].get<int>()].value("primitives", json::array())) {
+            if (prim.value("mode", 4) != 4 || !prim.contains("attributes") || !prim["attributes"].contains("POSITION")) continue;
+            std::vector<float> pos, nrm, uv;
+            size_t n = 0, n2 = 0;
+            if (!rd.readFloats(prim["attributes"]["POSITION"].get<int>(), 3, pos, n)) return false;
+            const bool hasN = prim["attributes"].contains("NORMAL"), hasUv = prim["attributes"].contains("TEXCOORD_0");
+            if (hasN && (!rd.readFloats(prim["attributes"]["NORMAL"].get<int>(), 3, nrm, n2) || n2 != n)) return false;
+            if (hasUv && (!rd.readFloats(prim["attributes"]["TEXCOORD_0"].get<int>(), 2, uv, n2) || n2 != n)) return false;
+            std::vector<uint32_t> idx;
+            if (prim.contains("indices")) { if (!rd.readIndices(prim["indices"].get<int>(), idx)) return false; }
+            else { idx.resize(n); for (size_t i = 0; i < n; ++i) idx[i] = static_cast<uint32_t>(i); }
+            if (idx.size() % 3 != 0) { err = "index count is not a multiple of 3"; return false; }
+            for (uint32_t v : idx) if (v >= n) { err = "index past the vertex count"; return false; }
+            if (out.vertices.size() + n > kMaxVertices || out.indices.size() + idx.size() > kMaxIndices) { err = "model too large"; return false; }
+            const uint32_t base = static_cast<uint32_t>(out.vertices.size());
+            for (size_t i = 0; i < n; ++i) {
+                Vertex v{};
+                const glm::vec3 p = glm::vec3(world * glm::vec4(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], 1.0f));
+                glm::vec3 nn = hasN ? glm::vec3(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]) : glm::vec3(0.0f, 1.0f, 0.0f);
+                nn = nrmMat * nn;
+                const float len = glm::length(nn);
+                if (len > 1e-8f) nn /= len;
+                v.pos[0] = p.x; v.pos[1] = p.y; v.pos[2] = p.z;
+                v.nrm[0] = nn.x; v.nrm[1] = nn.y; v.nrm[2] = nn.z;
+                if (hasUv) { v.uv[0] = uv[i * 2]; v.uv[1] = uv[i * 2 + 1]; }
+                if (!haveBounds) { for (int k = 0; k < 3; ++k) out.boundsMin[k] = out.boundsMax[k] = v.pos[k]; haveBounds = true; }
+                else for (int k = 0; k < 3; ++k) { out.boundsMin[k] = std::min(out.boundsMin[k], v.pos[k]); out.boundsMax[k] = std::max(out.boundsMax[k], v.pos[k]); }
+                out.vertices.push_back(v);
+            }
+            for (uint32_t& v : idx) v += base;
+            const int mi = prim.value("material", 0);
+            pending.push_back({mi >= 0 && static_cast<size_t>(mi) < out.materials.size() ? static_cast<uint32_t>(mi) : 0u, std::move(idx)});
+        }
+    }
+    if (out.vertices.empty() || pending.empty()) { err = "no triangles"; return false; }
+
+    // Opaque draws first, glass last (stable inside each group).
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass == 1) out.firstGlassDraw = static_cast<uint32_t>(out.draws.size());
+        for (const PendingDraw& d : pending) {
+            if (out.materials[d.material].glass != (pass == 1)) continue;
+            out.draws.push_back({d.material, static_cast<uint32_t>(out.indices.size()), static_cast<uint32_t>(d.idx.size())});
+            out.indices.insert(out.indices.end(), d.idx.begin(), d.idx.end());
+        }
+    }
+    return true;
+}
+
+int variantForTonnage(float tonnage) { return tonnage <= 35.0f ? 0 : tonnage <= 55.0f ? 1 : 2; }
+
+const char* variantName(int variant) { return variant <= 0 ? "light" : variant == 1 ? "medium" : "assault"; }
+
+}  // namespace mc2::cockpit
