@@ -57,6 +57,7 @@ HERE = Path(__file__).resolve().parent
 TOOLS_ROOT = HERE.parents[1]            # the tool tree this script runs from (A:/Games/mc2-maintools); the stack lives in --repo (the slot)
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(TOOLS_ROOT / "scripts"))
+sys.path.append(str(TOOLS_ROOT / "tools"))   # main_red_alarm.light_paths (push replay); last, so it never shadows tools/ops or scripts
 import console_child  # noqa: E402
 import merge_install  # noqa: E402
 import merge_lease  # noqa: E402
@@ -383,6 +384,7 @@ class Merge:
         self.resumes = 0          # how many budget-only resumes of this same stack preceded this window (shrink record)
         self.shrunk_from = None
         self.frozen_here = False  # this window froze its stack (a resume can reuse that sha)
+        self.gated = ""           # the sha the gate judged, when push() replayed it over tooling-only main commits (the deploy reads that tree)
         self.reran: set = set()   # rows already rerun on the same tree this attempt
         self.note = "starting"
         self._stop = threading.Event()
@@ -900,9 +902,49 @@ class Merge:
         return True
 
     # -- finish --------------------------------------------------------------------------------------------------------------------------------------
+    def replay_over_tooling(self, new: str) -> None:
+        """origin/main moved base -> new during the gate (12-17: tooling-only pushes killed merge-1217-112349 after 12 min of gating). When every
+        commit in base..new touches only light paths (main_red_alarm.light_paths: tools/ scripts/ docs/ .claude/ plans/ roadmap/ text files and *.md,
+        never code/data/shaders/CMake or the game build's / the gate's own build-run machinery: merge_gate, pc_run, smoke_lib, build_, deploy_...) and
+        none of those files is one the stack touches, replay the gated stack onto new (any conflict = Fallback). The pushed tree is then the gated
+        tree plus main's own tooling files byte for byte; main_red_alarm push/accept re-check exactly that before taking the gated verdict."""
+        import main_red_alarm   # noqa: PLC0415  the tool tree's own rule (one light-path list, not a second one)
+        old, gated = self.base, self.head
+        why = f"origin/main moved off {old[:9]} to {new[:9]} during the gate"
+        if self.git("merge-base", "--is-ancestor", old, new)[0] != 0:
+            raise Fallback(f"{why} (history rewritten): the gated tree is not what would land", 11)
+        rc, out = self.git("rev-list", "--reverse", f"{old}..{new}")
+        mains = out.split() if rc == 0 else []
+        if not mains or self.git("rev-list", "--merges", f"{old}..{new}")[1].strip():
+            raise Fallback(f"{why} (merge commits or unreadable history): the gated tree is not what would land", 11)
+        touched: set[str] = set()
+        for s in mains:
+            rc, out = self.git("diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-r", s)
+            files = [f.strip() for f in out.splitlines() if f.strip()]
+            light, bad = main_red_alarm.light_paths(files)
+            if rc != 0 or (files and not light):
+                raise Fallback(f"{why} by {s[:9]} touching {', '.join(bad[:3]) or '?'} (not tooling-only): the gated tree is not what would land", 11)
+            touched |= set(files)
+        rc, out = self.git("diff", "--no-renames", "--name-only", old, gated)
+        both = sorted(touched & {f.strip() for f in out.splitlines() if f.strip()}) if rc == 0 else ["?"]
+        if both:
+            raise Fallback(f"{why}: its tooling commits and the stack both touch {', '.join(both[:3])}: the gated tree is not what would land", 11)
+        stack = self.git("rev-list", "--reverse", f"{old}..{gated}")[1].split()
+        if self.git("reset", "--hard", new)[0] != 0:
+            raise Fallback(f"reset --hard {new[:9]} failed", 13)
+        rc, out = self.git("cherry-pick", "--allow-empty", "--keep-redundant-commits", *stack) if stack else (1, "empty stack")
+        if rc != 0:
+            self.git("cherry-pick", "--abort")
+            self.git("reset", "--hard", gated)
+            raise Fallback(f"{why}: replaying the stack onto it failed: {out[-160:]}", 11)
+        self.base, self.head, self.gated = new, self.git("rev-parse", "HEAD")[1].strip(), gated
+        self.w135(f"MERGE_RUN {self.c.window} REBASED over {len(mains)} tooling-only commit(s) {old[:12]}..{new[:12]} "
+                  f"(gated {gated[:12]} -> {self.head[:12]}, same verdict)")
+
     def push(self, verdict: str, tooling_only: bool) -> None:
-        if self.fetch_main() != self.base:
-            raise Fallback(f"origin/main moved off {self.base[:9]} during the gate: the gated tree is not what would land", 11)
+        new = self.fetch_main()
+        if new != self.base:
+            self.replay_over_tooling(new)
         a = self.tool("tools/main_red_alarm.py", "--root", self.c.repo, "push") + (["--verdict", verdict] if verdict else []) + (["--tooling-only"] if tooling_only else [])
         if self.c.no_push:
             a.append("--dry-run")
@@ -935,8 +977,10 @@ class Merge:
     def post_push(self, verdict: str) -> None:
         """Detached: dispatch trigger, v0.4 deploy from this (gated) slot, free-slot refresh. --window makes it hold the slot (dispatch reads
         state/post-push/<window>.json) so no lane can move the tree under the deploy."""
+        if self.gated:   # replayed over tooling-only commits: deploy_payload takes the verdict only on the tree it names (same exe, same runtime files)
+            self.git("reset", "--hard", self.gated)
         argv = self.tool("tools/ops/post_push.py", "--sha", self.head, "--verdict", verdict or str(self.pdir / "no-verdict.json"), "--tree", self.c.repo,
-                         "--head", self.head, "--ops-dir", self.c.ops, "--window", self.c.window)
+                         "--head", self.gated or self.head, "--ops-dir", self.c.ops, "--window", self.c.window)
         try:
             pid = self.c.detach(argv, self.c.maintools)
             hold = Path(self.c.ops) / "state" / "post-push" / f"{self.c.window}.json"   # BEFORE this process exits: no gap the dispatcher could free the slot in
