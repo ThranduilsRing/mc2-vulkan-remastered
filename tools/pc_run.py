@@ -56,6 +56,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402
+import row_watchdog  # noqa: E402  (a silent, idle row dies as HANG; owner 12-17 12:18)
 import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
@@ -565,7 +566,7 @@ def child_env(extra: dict | None, ctx: Ctx) -> dict:
     return env
 
 
-def run_cmd(cmd, ctx: Ctx, log, timeout: int) -> int:
+def run_cmd(cmd, ctx: Ctx, log, timeout: int, row: str = "") -> int:
     spec = cmd if isinstance(cmd, dict) else {"argv": cmd}
     argv = spec.get("argv")
     if argv is None:
@@ -573,12 +574,12 @@ def run_cmd(cmd, ctx: Ctx, log, timeout: int) -> int:
     cwd = spec.get("cwd") or str(ctx.repo)
     log.write(f"\n$ {' '.join(map(str, argv))}   (cwd {cwd})\n".encode())
     log.flush()
-    try:
-        return subprocess.run(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, env=child_env(spec.get("env"), ctx), timeout=timeout,
-                              **console_child.child_kwargs(redirected=True)).returncode
-    except subprocess.TimeoutExpired:
+    proc = subprocess.Popen(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, env=child_env(spec.get("env"), ctx),
+                            **console_child.child_kwargs(redirected=True))
+    rc, how = row_watchdog.watch(proc, log, row or Path(str(argv[1] if len(argv) > 1 else argv[0])).name, timeout, where="pc_run")
+    if how == "timeout":
         log.write(f"\n[pc_run] TIMEOUT after {timeout}s\n".encode())
-        return 124
+    return rc
 
 
 @contextlib.contextmanager
