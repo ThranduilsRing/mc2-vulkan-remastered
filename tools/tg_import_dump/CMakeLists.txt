@@ -45,6 +45,8 @@ add_executable(tg_import_dump
     # --- real importer + shared FK ---
     ${MC2_ROOT}/mclib/assimp_importer.cpp
     ${MC2_ROOT}/mclib/mech_skel_import.cpp
+    ${MC2_ROOT}/mclib/skin_rig.cpp                              # mc2::skin::validateRig (assimp_importer.cpp, PRECOOK-03 S4b)
+    ${MC2_ROOT}/mclib/skin_rig_extract.cpp                      # mc2::skin::extractRig
     # --- TG types + geometry loader closure (same as tgl spike) ---
     ${MC2_ROOT}/mclib/msl.cpp
     ${MC2_ROOT}/mclib/msl_load.cpp
