@@ -896,6 +896,7 @@ void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::Shader
             terrain_fill_pipeline(build, recipe);
             out.push_back({"terrain", variant, warm::captureGraphics(build.gp, shaders)});
         };
+        recipe.depthEqual = mc2::gate::get<"MC2_TERRAIN_DEPTH_PREPASS">();
         describe("main");
         if (set1 && sunFrag) {
             auto sunRecipe = recipe; sunRecipe.frag = sunFrag.get();
@@ -904,6 +905,12 @@ void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::Shader
         }
         recipe.vert = skirtVert.get(); recipe.skirt = true;
         describe("skirt");
+        if (recipe.depthEqual) {
+            recipe.depthEqual = false; recipe.depthOnly = true;
+            describe("skirt-depth");
+            recipe.vert = vert.get(); recipe.skirt = false;
+            describe("main-depth");
+        }
         // Not listed (first-use): the reflection island's planar pipeline (exists only on a wet map with live reflections) and the content-keyed specializations (TerrainSpecKey).
     }
     if (pl) vkDestroyPipelineLayout(dev, pl, nullptr);

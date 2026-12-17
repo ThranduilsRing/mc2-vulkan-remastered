@@ -556,7 +556,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
 
     // One record (TerrainPatchConstants, read through buffer device address by gl_DrawID) and one VkDrawIndexedIndirectCommand per draw; a run of
     // consecutive draws that share a mesh is one vkCmdDrawIndexedIndirect. All patches draw first, then all skirt strips.
-    const auto drawRuns = [&](const std::vector<TerrainRecPlan::Run>& runs) {
+    const auto drawRuns = [&](const std::vector<TerrainRecPlan::Run>& runs, bool census = true) {
         for (const TerrainRecPlan::Run& r : runs) {
             const VkDeviceSize vboOff = 0;
             vkCmdBindVertexBuffers(cb, 0, 1, &r.vb, &vboOff);
@@ -565,7 +565,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
                 const uint32_t n = std::min<uint32_t>(r.count - done, 65535u);   // multiDrawIndirect guarantees at least 65535 per call
                 const uint64_t addr = p.recBase + static_cast<uint64_t>(r.firstRec + done) * sizeof(TerrainPatchConstants);
                 vkCmdPushConstants(cb, p.playout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(addr), &addr);
-                mc2::battlebench::add(mc2::battlebench::DrawTerrain);
+                if (census) mc2::battlebench::add(mc2::battlebench::DrawTerrain);
                 vkCmdDrawIndexedIndirect(cb, p.drawBuf, p.cmdBase + static_cast<VkDeviceSize>(r.firstRec + done) * sizeof(TerrainCmd), n, sizeof(TerrainCmd));
                 done += n;
             }
@@ -573,8 +573,8 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     };
     if (p.depthPipe) {   // PERF-54 A1: depth-only over the same runs (patches, then skirts), then the colour pass below at depth EQUAL
         MC2_VK_GPU_SCOPE(prepassScope, cb, "VKIsl.Terrain.DepthPrepass");
-        drawRuns(p.patchRuns);
-        if (!p.skirtRuns.empty()) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtDepthPipe); drawRuns(p.skirtRuns); }
+        drawRuns(p.patchRuns, false);
+        if (!p.skirtRuns.empty()) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtDepthPipe); drawRuns(p.skirtRuns, false); }
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
     }
     {
@@ -609,7 +609,8 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     plan.ctx = &rctx; plan.colorView = s->colorRes->view.get(); plan.normalView = s->normalRes->view.get(); plan.depthView = s->depthRes->view.get();
     plan.depthFormat = s->depthRes->format;
     plan.pipe = s->specSelected; plan.skirtPipe = s->skirtPipe.get();
-    if (!reflected && s->depthPipe) { plan.depthPipe = s->depthPipe.get(); plan.skirtDepthPipe = s->skirtDepthPipe.get(); }
+    if (!reflected && terrainPrepassActive(bool(s->depthPipe),
+            !RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain))) { plan.depthPipe = s->depthPipe.get(); plan.skirtDepthPipe = s->skirtDepthPipe.get(); }
     plan.sunSet = s->sunSet;
     plan.playout = s->playout.get(); plan.set = s->set[par]; plan.w = w; plan.h = h;
     plan.scissor={{0,0},{static_cast<uint32_t>(w),static_cast<uint32_t>(h)}};
