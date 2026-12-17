@@ -53,6 +53,12 @@ struct Result { bool won = false; long fees = 0; };
 // random = any qualified mission the company has not won yet (GAMEPLAY-18.12; the owner's toggle is GAMEPLAY-18.3).
 enum class Order : long { campaign, random };
 inline constexpr long maxCompleted = 256;
+// GAMEPLAY-18.12: a random-order company's board seed, from its name (FNV-1a): the same company sees the same boards on every PC.
+inline long seedFor(std::string_view company) {
+    std::uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : company) { h ^= c; h *= 1099511628211ull; }
+    return static_cast<long>(h % 2000000000ull);
+}
 struct State {
     Phase phase = Phase::inactive;
     std::string company, location = sector[0].id;
@@ -70,6 +76,7 @@ struct State {
         if (phase != Phase::inactive || name.empty() || !textOk(name) || balance < 0 || balance > maxMoney) return false;
         *this = State{};
         company = std::move(name); funds = balance; order = mode; phase = Phase::board;
+        if (mode == Order::random) seed = seedFor(company);   // campaign order keeps the default seed
         return true;
     }
     // Only a qualified (approved, fingerprinted) mission can be frozen into a contract.

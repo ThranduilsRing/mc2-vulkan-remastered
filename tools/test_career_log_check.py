@@ -25,7 +25,8 @@ def run(lines, **kw):
 
 
 def test_two_contract_loop_passes():
-    problems, summary = run([QUALIFY, START, QUALIFY, *contract(1, 70000, 95000), *contract(2, 95000, 120000)], contracts=2)
+    problems, summary = run([QUALIFY, START, QUALIFY, *contract(1, 70000, 95000), *contract(2, 95000, 120000, mission="acb_carver_02")],
+                            contracts=2)
     assert problems == []
     assert summary["settled"] == 2 and summary["contracts"] == 2
 
@@ -112,3 +113,13 @@ def test_travel_fee_charged_once():
     assert any("do not mirror" in p for p in problems)
     problems, _ = run([START, "[CAREER v1] event=travel_refused from=ember_quay to=glassmere cbills=1"])
     assert any("error event" in p for p in problems)
+
+
+def test_a_won_mission_never_launches_again():
+    random_start = START.replace("campaign=carver5redux", "campaign=carver5redux order=random seed=12345")
+    problems, _ = run([random_start, *contract(1, 70000, 95000, mission="acb_carver_07", delta=25000),
+                       *contract(2, 95000, 120000, mission="acb_carver_07")], contracts=2)
+    assert any("acb_carver_07 was already won" in p for p in problems)
+    problems, _ = run([random_start, *contract(1, 70000, 95000, mission="acb_carver_07", delta=25000),
+                       *contract(2, 95000, 120000, mission="acb_carver_12")], contracts=2)
+    assert problems == []

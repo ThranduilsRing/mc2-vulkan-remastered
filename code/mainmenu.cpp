@@ -862,7 +862,9 @@ void MainMenu::update()
 			if ( !s_bootCareerFired )
 			{
 				s_bootCareerFired = true;
-				why = data.startCareer( bootCareer, prefs.gameRules );
+				// MC2_BOOT_CAREER_ORDER=random (GAMEPLAY-18.12): the company takes random contracts from the catalog instead.
+				const bool random = mc2::gate::str<"MC2_BOOT_CAREER_ORDER">() == "random";
+				why = data.startCareer( bootCareer, prefs.gameRules, random ? mc2::career::Order::random : mc2::career::Order::campaign );
 			}
 			else if ( why = data.settleCareer(); why.empty() && ++s_bootCareerSettled >= 2 )
 			{

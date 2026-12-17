@@ -5,6 +5,7 @@
 // logistics C-bills (owner pick 12-17 11:34, GAMEPLAY-18.1 B decision 1). Front end only: nothing here runs inside a mission.
 #include "logisticsdata_internal.h"
 #include "career_content.h"
+#include "career_contracts.h"
 #include "career_launch.h"
 #include "career_travel.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
@@ -27,7 +28,7 @@ mc2::career::RosterFacts LogisticsData::careerRoster()
 	return r;
 }
 
-std::string LogisticsData::startCareer( std::string company, const mc2::rules::GameRules& rules )
+std::string LogisticsData::startCareer( std::string company, const mc2::rules::GameRules& rules, mc2::career::Order order )
 {
 	namespace cr = mc2::career;
 	if ( career.active() ) return "a career is already running in this save";
@@ -38,10 +39,11 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 	// startNewCampaign clears career + careerRaw (a new campaign is a new save) and sets the campaign's opening roster and C-bills.
 	if ( !startNewCampaign( std::string( cr::carverCampaign ).c_str() ) ) return "the Carver V campaign could not be started";
 	setRules( rules );
-	if ( !career.start( std::move( company ), getCBills() ) ) return "the company could not be started";
+	if ( !career.start( std::move( company ), getCBills(), order ) ) return "the company could not be started";
 	const auto roster = careerRoster();
-	MC2_LOG(Core, Info, "[CAREER v1] event=start company=\"{}\" campaign={} pilots={} mechs={} cbills={}", career.company,
-		cr::carverCampaign, roster.pilots.size(), roster.mechs.size(), roster.cbills);
+	MC2_LOG(Core, Info, "[CAREER v1] event=start company=\"{}\" campaign={} order={} seed={} pilots={} mechs={} cbills={}", career.company,
+		cr::carverCampaign, career.order == cr::Order::random ? "random" : "campaign", career.seed, roster.pilots.size(), roster.mechs.size(),
+		roster.cbills);
 	return {};
 }
 
@@ -50,6 +52,7 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 	namespace cr = mc2::career;
 	if ( !career.active() || !missionInfo ) return {};
 	const auto catalog = cr::approvedSources( cr::qualifyMounted() );
+	if ( career.order == cr::Order::random ) return cr::RandomContractGenerator( catalog ).offers( career );   // GAMEPLAY-18.12
 	std::vector<std::string> available;
 	const char* names[64];
 	long count = 64;
@@ -64,14 +67,17 @@ std::string LogisticsData::launchCareerContract()
 	if ( career.phase != cr::Phase::ready || !career.contract ) return "no contract is ready to launch";
 	const std::string mission = career.contract->source.mission;
 	const auto fresh = cr::qualifyMountedMission( mission );
-	const bool offered = getMissionAvailable( mission.c_str() );
+	// Random order (GAMEPLAY-18.12): any qualified mission the company has not won is on offer, in any campaign stage.
+	const bool random = career.order == cr::Order::random;
+	const bool offered = random ? !cr::hasWon( career, mission ) : getMissionAvailable( mission.c_str() );
 	if ( auto why = cr::launchRefusal( career, fresh.source, offered ); !why.empty() )
 	{
 		MC2_LOG(Core, Warn, "[CAREER v1] event=launch_refused mission={} reason=\"{}\" qualify=\"{}\"", mission, why, fresh.reason);
 		return why;
 	}
 	const auto before = careerRoster();
-	if ( !setCurrentMission( mission.c_str() ) ) return "the campaign refused the mission";
+	if ( !( random ? setCurrentMissionAnyStage( mission.c_str() ) : setCurrentMission( mission.c_str() ) ) )
+		return "the campaign refused the mission";
 	if ( !career.launch( fresh.source ) ) return "the contract could not be launched";
 	const auto after = careerRoster();
 	const bool kept = cr::rosterKept( before, after );
