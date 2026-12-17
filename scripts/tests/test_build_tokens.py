@@ -559,3 +559,13 @@ def test_live_core_budget_files_agree(monkeypatch):
     total, floor, reserve = (int(x) for x in open(pool, encoding="utf-8").read().split()[:3])
     assert masks["compile"] & (masks["game0"] | masks["game1"]) == 0
     assert total == bin(masks["compile"]).count("1") and reserve == total // 2 and floor <= reserve
+
+
+def test_a_merge_boards_role_env_does_not_reach_the_tests():
+    """merge_run runs the contracts board with MC2_BOX_MERGE=1; inherited, it put this module and test_box_enforce in merge mode
+    (4 failures on every merge board 12-17, green alone). conftest scrubs the role variables: this module passes under them."""
+    env = dict(os.environ, MC2_BOX_MERGE="1", _MC2_WARM_BUILD="1", MC2_ELASTIC_JOBS="3", MC2_POOL_GRANT="4")
+    r = console_child.run_console(subprocess.run, [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", __file__,
+                                                   "-k", "elastic_lane_build_alone or old_and_new_clients"],
+                                  env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
