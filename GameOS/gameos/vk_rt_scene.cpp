@@ -24,6 +24,7 @@
 #include <numeric>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "Gates/gate.h"
@@ -1399,7 +1400,7 @@ void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeigh
 struct SunBakeRow {
     TerrainSunBake& bake;
     const Mc2TerrainTier1Feed& feed;
-    const char* status = "busy";
+    std::string_view status = "busy";
     size_t cleared = 0;
     ~SunBakeRow() {
         const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
@@ -1418,10 +1419,10 @@ struct SunBakeRow {
         (void)readMoverShadowSun(live);
         char line[640];
         const int len = std::snprintf(line, sizeof line,
-            "{\"type\":\"sunbake\",\"frame\":%llu,\"status\":\"%s\",\"batch\":%u,\"ready\":%zu,\"chunks\":%zu,\"cam\":[%d,%d],\"cam_pos\":[%.1f,%.1f,%.1f],"
+            "{\"type\":\"sunbake\",\"frame\":%llu,\"status\":\"%.*s\",\"batch\":%u,\"ready\":%zu,\"chunks\":%zu,\"cam\":[%d,%d],\"cam_pos\":[%.1f,%.1f,%.1f],"
             "\"cam_ready\":%d,\"near_ready\":%u,\"near\":%u,\"order_cam\":[%d,%d],\"next\":%d,\"first_group\":%u,\"mission_ready\":%d,\"cleared\":%zu,\"binds_cached\":%u,\"binds_uncached\":%u,"
             "\"sun_bake\":[%.9g,%.9g,%.9g,%.9g],\"sun_live\":[%.9g,%.9g,%.9g,%.9g]}\n",
-            static_cast<unsigned long long>(mc2::battlebench::frame), status, bake.batch,
+            static_cast<unsigned long long>(mc2::battlebench::frame), static_cast<int>(status.size()), status.data(), bake.batch,
             static_cast<size_t>(std::count(bake.ready.begin(), bake.ready.end(), uint8_t{1})), bake.ready.size(), cx, cy,
             feed.cameraPosMC2[0], feed.cameraPosMC2[1], feed.cameraPosMC2[2], readyAt(cx, cy) ? 1 : 0,
             aroundReady, around, bake.orderCameraChunk[0], bake.orderCameraChunk[1], bake.order.empty() ? -1 : static_cast<int32_t>(bake.order[bake.next]),
@@ -1440,7 +1441,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     static const bool rowWanted = mc2_diag::tagRequested("SUN_BAKE");
     std::optional<SunBakeRow> row;
     if (rowWanted && mc2::battlebench::output) row.emplace(bake, feed);
-    auto note = [&row](const char* status) { if (row) row->status = status; };
+    auto note = [&row](std::string_view status) { if (row) row->status = status; };
     const VkDevice dev = ctx->device();
     auto& slot = bake.slots[ctx->frameContext().slot % bake.slots.size()];
     if (slot.batch) {
