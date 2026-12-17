@@ -322,9 +322,15 @@ void Mission::save (mc2::czstring saveFileName)
 	FitIniFile tmpSaveFile;
 	tmpSaveFile.create(tmpName);
 
-	LogisticsData::instance->save(tmpSaveFile);
+	// SAVE-SPECIAL-AREA-STRIDE-1216 (Fable M2): a refused logistics save (invalid career, write error) fails the quicksave, so
+	// saveStaged keeps the previous save instead of embedding a career-less FIT.
+	const long logisticsResult = LogisticsData::instance->save(tmpSaveFile);
 
 	tmpSaveFile.close();
+	if (logisticsResult != 0) {
+		removeSaveScratchFile(tmpName);
+		return logisticsResult;
+	}
 
 	loadProgress = 99.0f;
 
