@@ -62,17 +62,19 @@ class Rows:
     def __init__(self, fail=None, verdict=True):
         self.fail = fail or (lambda name, slot: (0, "ok"))
         self.calls = []
+        self.argvs = []
         self.verdict = verdict
 
     @staticmethod
     def name(argv):
         if any(str(a).endswith("merge_gate.py") for a in argv):
-            return argv[argv.index("--stages") + 1] if "--stages" in argv else "gate"
+            return argv[argv.index("--stages") + 1].split(",")[0] if "--stages" in argv else "gate"
         rows = argv[argv.index("--") + 1:]
         return rows[0].split(":")[0] if rows[0].startswith("pytest:") else rows[0]
 
     def __call__(self, argv, cwd, env, log, timeout):
         rows = self
+        rows.argvs.append(list(argv))
 
         class J:
             def wait(self):
@@ -612,6 +614,7 @@ def test_contracts_run_beside_the_build_and_a_red_one_skips_the_full_gate(world)
     assert m.run() == 0 and len(pushed) == 1
     names = [c[0] for c in rows.calls]
     assert names.index("contracts") < names.index("gate")
+    assert [c for c in rows.argvs if "--stages" in c][0][-2] == "contracts,harnesses"   # harnesses leave the full gate's serial pre-gate
     bad = Rows(lambda n, s: (1, "contract FAIL in code/b.cpp") if n == "contracts" and (s / "code/b.cpp").exists() else (0, "ok"))
     world["tip"]("03-c", {"code/c.cpp": "c\n"})
     world["tip"]("04-d", {"code/b.cpp": "b2\n"})

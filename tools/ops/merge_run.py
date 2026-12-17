@@ -88,6 +88,9 @@ ROW_TIMEOUT = {k: v * LOAD_FACTOR for k, v in {
 DEFAULT_ROW_TIMEOUT = 900 * LOAD_FACTOR   # owner 12-17: load-tolerant (worst seen: det-deploy killed at 601 s)
 # Headless only: the gate's mission-load + tier1 (mc2_01 + mc2_10, validation on) are the window's GPU rows on the PC's one XTX; smoke-lite
 # repeated tier1 and held the lease 120 s in front of them (merge-1217-001055). The review's S4a: "drop smoke-lite from the merge set".
+# merge_gate stages run as ONE partial gate beside the build (row "contracts"; harnesses measured 54-115 s); the full gate
+# reuses their receipts (same head, same tree's gate-state).
+BESIDE_BUILD_STAGES = ("contracts", "harnesses")
 SIM_CHAIN = ("determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")
 RUNTIME_ONLY = ("build", "unit", *SIM_CHAIN)   # rows a tooling-only tip cannot break
 FALLBACK_FILE = "merge-use-agent.json"   # retired (brief 191): merge_run never writes it; dispatch moves a leftover aside and ignores it
@@ -687,7 +690,9 @@ class Merge:
             # merge_gate's contracts stage (~5 min, offline) beside the build: the full gate then reuses its receipt (same head, same tree's
             # gate-state) instead of running it before tier1 (merge-1216-152207: contracts 299 s on the gate's critical path). A red one
             # skips the full gate, which would fail on it anyway. merge_gate exits 2 (PARTIAL) when every selected stage passed.
-            f_con = pool.submit(chain, [("contracts", self.gate_argv(self.pdir / ndir / "contracts", False, ("contracts",)))]) \
+            # harnesses ride along (offline C++ doctest/contract harness build in build-cc-tests, never the build's tree): the full gate
+            # reused contracts but ran harnesses serially before tier1 (merge-1217-101620: 54 s, -104148: 115 s on the critical path).
+            f_con = pool.submit(chain, [("contracts", self.gate_argv(self.pdir / ndir / "contracts", False, BESIDE_BUILD_STAGES))]) \
                 if want("gate") or want("contracts") else None
             res["build"] = self.run_row("build", self.pc(["build"], no_build=False), ndir)
             if f_con:
