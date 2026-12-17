@@ -121,7 +121,7 @@ def laptop_probe(timeout_s=10, tries=1, pause_s=5, sleep=time.sleep):
             continue
         if r.returncode == 0:
             return True, ""
-        detail = f"ssh rc={r.returncode}: {' '.join((r.stderr or r.stdout or '').split())[-300:]}"
+        detail = f"ssh rc={r.returncode}: {' '.join((getattr(r, 'stderr', '') or getattr(r, 'stdout', '') or '').split())[-300:]}"
     return False, detail
 
 
