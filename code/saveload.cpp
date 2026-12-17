@@ -306,10 +306,11 @@ void Mission::save (mc2::czstring saveFileName)
 	currentPacket = Commander::Save( &saveFile, currentPacket );
 
 	FitIniFile tmpSaveFile;
+	long logisticsRc = NO_ERR;   // a refused logistics save (invalid career, failed write) fails the quicksave: the old one is kept
 	const auto logBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
 		[&] { return NO_ERR == tmpSaveFile.create(tmpName); },
-		[&] { LogisticsData::instance->save(tmpSaveFile); },
-		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed(); } );
+		[&] { logisticsRc = LogisticsData::instance->save(tmpSaveFile); },
+		[&] { tmpSaveFile.close(); return logisticsRc == NO_ERR && !tmpSaveFile.writeFailed(); } );
 	if ( !logBytes )
 		return 1;
 
