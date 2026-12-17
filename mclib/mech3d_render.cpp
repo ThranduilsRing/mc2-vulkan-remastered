@@ -353,7 +353,7 @@ bool Mech3DAppearance::recalcBounds (void)
 
 						if (selectLOD != currentLOD)
 						{
-							mc2::lodpop::census().note(mc2::lodpop::Kind::Mech, eyeDistance / worldUnitsPerMeter);   // ENGINE-ARCH-02.5: log only
+							mc2::lodpop::census().note(mc2::lodpop::Kind::Mech, eye && eye->usePerspective ? eyeDistance / worldUnitsPerMeter : -1.0f);   // ENGINE-ARCH-02.5: log only
 							if (s_mechLodTrace) {
 								mc2::fmt::print_err("[MECHLOD v1] event=lod_swap actor={:016X} old_lod={:d} new_lod={:d}\n", mc2::fmt::as_ptr(static_cast<void*>(this)), mc2::fmt::as_u32(static_cast<unsigned long>(currentLOD)), mc2::fmt::as_u32(static_cast<unsigned long>(selectLOD)));
 							}

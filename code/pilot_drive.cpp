@@ -709,6 +709,7 @@ void sampleFrameInput() {
 		static const bool s_fplod = mc2_diag::tagRequested("FPLOD");
 		if (key != s_key) { s_key = key; s_n = 0; s_sum = s_max = 0.0; if (s_fplod) (void)mc2::lodpop::census().take(); }
 		else if (++s_n > 10) {
+			if (s_n == 11 && s_fplod) (void)mc2::lodpop::census().take();   // window = the 120 measured frames only
 			s_sum += ms; s_max = std::max(s_max, ms);
 			if (s_n == 130) {
 				const char* viewName = key < 0 ? "tactical-unpossessed" : key == 0 ? "tactical-possessed" : key == 1 ? "chase" : "cockpit";
