@@ -28,6 +28,7 @@ layout(set=MC2_SUN_TLAS_SET, binding=10) uniform sampler2DArray sunAlphaOn2;
 layout(set=MC2_SUN_TLAS_SET, binding=11) uniform sampler2DArray sunAlphaOn3;
 layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;   // movers (mask 0x02) and live rigid props (mask 0x20)
 #include "rt_terrain_sun_cache.glsl"
+#include "rt_ray_census.glsl"   // PERF-52 census: compiled out unless MC2_RT_RAY_CENSUS
 // The prop vertex buffer is read through its device address. GLSL uses a buffer_reference block; the Slang bridge has no such block,
 // so it reads the same address through terrain_sun_vbo.slang (a pointer load).
 #ifdef __SLANG__
@@ -79,7 +80,9 @@ float lpa_rtLampVisibility(vec3 wp, vec3 lightPos, float len, uint packed) {
     // Own-structure skip: a pole, wall or hull around the lamp never shadows it (30 wu: a wall-top lamp sits inside its wall).
     float tMax = len - 30.0;
     const float tMin = 3.0 + 0.06 * len;   // the atlas path's receiver bias (lpa_localShadow): ground-hugging kerbs and pads never shadow the ground under them
+    RT_CENSUS_IF(tMax <= tMin + 1.0, RT_CENSUS_LAMP_SHORT_SKIP);
     if (tMax <= tMin + 1.0) return 1.0;
+    RT_CENSUS(RT_CENSUS_LAMP_CALL);
     vec3 dir = (lightPos - wp) / max(len, 1e-3);
     // The lamp is a lit housing, not a point: four rays to its rim give a soft penumbra on a fixed world-stable pattern (no noise, no history).
     const float kLampRadius = 8.0;
@@ -90,15 +93,18 @@ float lpa_rtLampVisibility(vec3 wp, vec3 lightPos, float len, uint packed) {
         vec3 rim = ((i < 2) ? t1 : t2) * ((i & 1) == 0 ? kLampRadius : -kLampRadius);
         vec3 d = normalize(lightPos + rim - wp);
         rayQueryEXT props;
+        RT_CENSUS(RT_CENSUS_LAMP_PROP_RAYS);
         rayQueryInitializeEXT(props, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, RT_SUN_PROP_MASK, wp, tMin, d, tMax);
         SUN_QUERY_OCCLUDED(props)
         if (rayQueryGetIntersectionTypeEXT(props, true) != gl_RayQueryCommittedIntersectionNoneEXT) { blocked += 1.0; continue; }
         if (sunLampMoverMask == 0u) continue;
         rayQueryEXT movers;
+        RT_CENSUS(RT_CENSUS_LAMP_MOVER_RAYS);
         rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunLampMoverMask, wp, tMin, d, tMax);
         SUN_QUERY_OCCLUDED(movers)
         if (rayQueryGetIntersectionTypeEXT(movers, true) != gl_RayQueryCommittedIntersectionNoneEXT) blocked += 1.0;
     }
+    RT_CENSUS_IF(blocked == 0.0, RT_CENSUS_LAMP_UNBLOCKED);
     return 1.0 - 0.25 * blocked;
 }
 #endif
@@ -150,11 +156,14 @@ vec3 rtSunRayDir(SunRing g, int i) {
 }
 float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
     int blocked = 0;
+    RT_CENSUS(RT_CENSUS_SUN_RING);
     for (int k = 0; k < kSunRays; ++k) {
+        RT_CENSUS(RT_CENSUS_SUN_RING_RAYS);
         if (rtSunRayBlocked(g.origin, rtSunRayDir(g, kSunRayOrder[k]))) ++blocked;
         if (k == 3) {
             if (blocked == 0 || blocked == 4) return blocked == 0 ? 1.0 : 0.0;
             // Even if every remaining ray hits, the result cannot beat the ceiling.
+            RT_CENSUS_IF(mix(floorFactor, 1.0, float(4 - blocked) / float(kSunRays)) >= ceiling, RT_CENSUS_SUN_RING_CEIL_OUT);
             if (mix(floorFactor, 1.0, float(4 - blocked) / float(kSunRays)) >= ceiling) return 1.0;
         }
     }
@@ -195,6 +204,7 @@ float rtSunTreeVisibility(vec3 origin, vec3 dir, float rayEnd) {
     if (dvHidden(DV_TREES)) return 1.0;
 #endif
     rayQueryEXT query;
+    RT_CENSUS(RT_CENSUS_TREE_RAY);
     rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10, origin, 0.5, dir, rayEnd);
     while (rayQueryProceedEXT(query)) {
         uint row = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) +
@@ -232,6 +242,7 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
     float terrainAndProps = mix(sunShadowFloor(0.4), 1.0, textureGrad(treeFreeGroundMask, uv, uvDx, uvDy).r);
     // Exact floor skip: min(floor, ray) is floor for any ray result >= floor, so a texel already at the floor needs no ray.
     float nearShadow = terrainAndProps;
+    RT_CENSUS_IF(!(terrainAndProps > sunShadowFloor(0.4)), RT_CENSUS_TREE_FLOOR_SKIP);
     if (terrainAndProps > sunShadowFloor(0.4)) {
         // Replacing the baked tree mask needs a ray that reaches past the far edge of the map.
         vec3 sun = normalize(moverFrame.sun.xyz);
@@ -250,6 +261,7 @@ float rtSunMoverHardVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin
 // present are asked, so an absent set costs no traversal. Keeps the mover floor (a moon shadow at night).
 float rtSunMoverVisibility(SunRing g) {
     uint mask = ((sunMoversPresent & 1u) != 0u ? 0x02u : 0u) | ((sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
+    RT_CENSUS_IF(mask != 0u, RT_CENSUS_MOVER_RAY);
     return (mask != 0u && rtSunMoverRayBlockedMask(g.origin, g.L, mask)) ? 0.0 : 1.0;
 }
 float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool objectAnchored) {
@@ -279,11 +291,16 @@ float rtSunShadowFactorCeilMover(vec3 worldPos, vec3 N, vec3 Nf, float moverWeig
     float sf = sunShadowFloor(0.4), mf = moverShadowFloor(0.4);
     bool needS = sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0 && dot(N, sun) > 0.0;
     bool needM = mf < ceiling && mf < 0.999 && moverWeight > 0.0 && dot(Nf, sun) > 0.0;
+    RT_CENSUS_IF(sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0 && !(dot(N, sun) > 0.0), RT_CENSUS_NDOTL_SKIP);
+    RT_CENSUS_IF(!(sf < ceiling) && sf < 0.999 && RT_SUN_PROP_MASK != 0, RT_CENSUS_CEIL_SKIP);
     float f = ceiling;
     if (needM) f = min(f, mix(mf, 1.0, mix(1.0, rtSunMoverVisibility(rtSunRing(worldPos, Nf, sun, 0.0, moverFrame.sun.w)), moverWeight)));
+    RT_CENSUS_IF(needS && !(sf < f), RT_CENSUS_CEIL_SKIP);   // the mover term already pulled f down to the static floor
     if (needS && sf < f) {
         SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
         float visibility = objectAnchored ? -1.0 : terrainSunVisibility(worldPos, moverFrame.sun);
+        RT_CENSUS_IF(visibility >= 0.0, RT_CENSUS_SUN_CACHE_HIT);
+        RT_CENSUS_IF(visibility < 0.0 && singleRay, RT_CENSUS_SUN_SINGLE_RAY);
         if (visibility < 0.0) visibility = singleRay ? (rtSunRayBlocked(g.origin, g.L) ? 0.0 : 1.0) : rtSunVisibilityRing(g, sf, f);
         f = min(f, mix(sf, 1.0, visibility));
     }

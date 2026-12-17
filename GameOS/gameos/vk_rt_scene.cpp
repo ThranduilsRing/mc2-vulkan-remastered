@@ -5,6 +5,9 @@
 #include "../../mclib/anim_freeze.h"   // MC2_SMOKE_FREEZE_ANIM: tree sway holds still for pixel self-floors
 #include "vk_rt_descriptors.h"
 #include "visual_tuning_profile.h"
+#ifdef MC2_RT_RAY_CENSUS
+#include "rt_ray_census.h"   // PERF-52 ray census build only
+#endif
 
 #include <algorithm>
 #include <array>
@@ -292,6 +295,13 @@ public:
     };
     uint64_t sunParamsFrame = ~0ull;
     std::vector<SunParamsSlice> sunParams;
+#ifdef MC2_RT_RAY_CENSUS
+    // PERF-52 ray census (rt_ray_census.h): one host-visible counter buffer bound at kBinding of every sun set; the GPU only adds to it.
+    OwnedBuffer rayCensus;
+    std::array<uint32_t, census::kWords> censusBefore{};
+    uint64_t censusBeforeFrame = 0;
+    bool censusFailed = false;
+#endif
     // PERF-55 S1: sunCasterOccupancy of the published static casters, rebuilt when the snapshot, the sun or the floor changes.
     std::vector<uint32_t> waterOcc;
     std::chrono::steady_clock::time_point waterOccSnapshot{};
@@ -1088,6 +1098,37 @@ void logMoverLedger(const VulkanContext& ctx, State& s, uint64_t frame, uint32_t
               s.moverTlas ? s.moverTlas.size() : 0, instBytes, s.moverScratch.capacity(), s.liveOffered, s.liveSway, s.liveNoBlas);
 }
 
+#ifdef MC2_RT_RAY_CENSUS
+// PERF-52 ray census: once per frame (the first writeSunCutouts of the frame). Creates the zeroed counter buffer on first use, then every
+// kCensusWindow frames logs the per-frame average of every slot over the window (one VK_RT_CENSUS line per pass). The GPU never resets the
+// counters, so a frame still in flight at a snapshot only moves its counts into the next window; over 240 frames that is under 1%.
+// DRAFT: atomics on host-visible (non device-local) memory are slow; acceptable for a counting build, never time it.
+constexpr uint64_t kCensusWindow = 240;
+void censusTick(VulkanContext& ctx, State& s, uint64_t frame) {
+    if (s.censusFailed) return;
+    if (!s.rayCensus) {
+        if (!s.rayCensus.createHostWritable(ctx.allocator(), ctx.device(), census::kWords * sizeof(uint32_t), kStorage, "rt_scene.rayCensus")) {
+            s.censusFailed = true;
+            MC2_EVENT(Vk, "VK_RT_CENSUS", 1, "PERF-52 census buffer allocation failed; census off");
+            return;
+        }
+        const std::array<uint32_t, census::kWords> zero{};
+        s.rayCensus.upload(zero.data(), sizeof(zero));
+        s.censusBefore = zero;
+        s.censusBeforeFrame = frame;
+        return;
+    }
+    if (frame < s.censusBeforeFrame + kCensusWindow) return;
+    std::array<uint32_t, census::kWords> now{};
+    if (!s.rayCensus.read(now.data(), sizeof(now))) return;
+    const uint64_t frames = frame - s.censusBeforeFrame;
+    for (uint32_t pass = 0; pass < census::kPasses; ++pass)
+        MC2_EVENT(Vk, "VK_RT_CENSUS", 1, "frame={} {}", frame, census::formatWindow(pass, now, s.censusBefore, frames));
+    s.censusBefore = now;
+    s.censusBeforeFrame = frame;
+}
+#endif
+
 }  // namespace
 
 bool sunMoversDemanded() {
@@ -1179,6 +1220,9 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     if (s.sunParamsFrame != frame) {
         s.sunParams.clear();
         s.sunParamsFrame = frame;
+#ifdef MC2_RT_RAY_CENSUS
+        censusTick(*ctx, s, frame);
+#endif
     }
     const bool night = visualTuning_environment().lighting.night;
     const uint32_t moversPresent = sunMoversPresentBits(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverLive - s.moverLiveProps, s.moverLiveProps);
@@ -1234,6 +1278,10 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const bool cached = bake.visibility && bake.batch && bake.snapshot == bake.published;
     if (cached) set.writeBuffer(dev, 13, bake.visibility.get());
     else set.writeBuffer(dev, 13, slice.buffer, slice.offset, sizeof(params));   // header-sized: no cache
+#ifdef MC2_RT_RAY_CENSUS
+    if (!s.rayCensus) return false;   // the census layout has binding 16: a set without it is unusable this frame
+    set.writeBuffer(dev, census::kBinding, s.rayCensus.get());
+#endif
     const VkImageView off0 = reinterpret_cast<VkImageView>(off ? offViews[0] : onViews[0]);
     const VkImageView on0 = reinterpret_cast<VkImageView>(on ? onViews[0] : offViews[0]);
     for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {   // a missing bucket or array binds the nearest valid one

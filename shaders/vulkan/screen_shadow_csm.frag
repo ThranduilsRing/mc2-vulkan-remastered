@@ -9,6 +9,7 @@
 #include "../include/axis.hglsl"
 #include "include/mover_shadow.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
+#define MC2_RT_RAY_CENSUS_PASS 1   // PERF-52 census pass id: ShadowResolve (rt_ray_census.glsl; inert unless MC2_RT_RAY_CENSUS)
 #include "include/rt_sun_shadow.glsl"
 #endif
 layout(location=0) in vec2 TexCoord;
@@ -96,8 +97,10 @@ void main() {
 #ifdef MC2_RT_SUN_SHADOWS
     // Buildings keep the same live tree reception at every camera distance.
     float treeWeight = prop ? 1.0 : rtSunTreeWeight(worldPos.xy, u.terrainMaskTexel);
+    RT_CENSUS(RT_CENSUS_PIXELS);
     if (u.terrainMaskTexel > 0.0 && u.enableShadows != 0 && sunTreesPresent != 0u && treeWeight > 0.0 && sunShadowFloor(0.4) < 0.999) {
         float baseShadow = prop ? 1.0 : objectStaticVisibility(treeFreeShadowMap,u.treeFreeLightMatrix,worldPos);
+        RT_CENSUS_IF(baseShadow <= sunShadowFloor(0.4), RT_CENSUS_TREE_FLOOR_SKIP);
         // The tree ray's result is never below the sun floor, so a tree-free shadow already at the floor is the minimum: no ray.
         shadow = mix(shadow, baseShadow <= sunShadowFloor(0.4) ? baseShadow : min(baseShadow, rtSunTreeShadow(worldPos, N, 512.0)), treeWeight);
     }
