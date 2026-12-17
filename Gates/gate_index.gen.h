@@ -227,6 +227,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_OBJECT_ID_BUFFER", Kind::Bool, Rule::DefOnLead0, {}},
     {"MC2_OBJECT_WALK_FACTS", Kind::Bool, Rule::Lead0, {}},
     {"MC2_OOB_FOG_COLOR", Kind::String, Rule::Std, {}},
+    {"MC2_OPTIONS_LAYOUT", Kind::Enum, Rule::Std, "|three|dense"},
     {"MC2_OPTIONS_OVERRIDE", Kind::String, Rule::Std, {}},
     {"MC2_OS_CURSOR", Kind::Bool, Rule::Presence, {}},
     {"MC2_OVERLAY_TILE_HIRES", Kind::String, Rule::Std, {}},

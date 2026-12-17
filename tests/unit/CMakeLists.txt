@@ -141,6 +141,7 @@ add_executable(mc2_tests
     test_tree_sim_bounds.cpp  # tree LOS/contact radius pinned to the stock shape
     test_quality_presets.cpp
     test_graphics_panel_model.cpp
+    test_graphics_panel_layout.cpp  # HUD-UI-10.2 Options GRAPHICS layout plans (MC2_OPTIONS_LAYOUT mocks)
     test_order_feedback.cpp
     test_auto_quality.cpp
     test_campaign_menu.cpp

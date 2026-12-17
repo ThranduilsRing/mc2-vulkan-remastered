@@ -17,6 +17,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/AutoQuality.h"
+#include "../GuiRuntime/GraphicsPanelLayout.h"
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
@@ -657,8 +658,14 @@ void OptionsGraphics::hideLegacyElements()
 void OptionsGraphics::drawPanel()
 {
 	namespace gp = mc2::options::gfxpanel;
+	namespace gl = mc2::options::gfxpanel::layout;
 	if (!ImGui::GetCurrentContext())
 		return;
+	// HUD-UI-10.2 mock layouts for the owner's pick (GuiRuntime/GraphicsPanelLayout.h); unset = the shipped layout, unchanged.
+	const gl::Variant lv = mc2::gate::is<"MC2_OPTIONS_LAYOUT", "three">()   ? gl::Variant::ThreeColumn
+	                     : mc2::gate::is<"MC2_OPTIONS_LAYOUT", "dense">()   ? gl::Variant::DenseTwoColumn
+	                                                                        : gl::Variant::Current;
+	const gl::Metrics& lm = gl::metrics(lv);
 	float rx, ry, rw, rh;
 	if (!getDefsElementScreenRect("game.mcl_optionsgraphics.text.help_text", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
 		return;
@@ -688,8 +695,8 @@ void OptionsGraphics::drawPanel()
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 4.f * kx);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 0.9f * ky));
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 1.8f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, lm.framePadY * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, lm.spacingY * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
@@ -700,7 +707,7 @@ void OptionsGraphics::drawPanel()
 	if (open)
 	{
 		// MC2's UI face (the page's "Agency" slot), sized from the panel scale; popups open at the default size, so they push it again.
-		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(9.2f * ky)));
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(lm.font * ky)));
 		ImGui::PushFont(font);
 		const auto comboOpen = [&](const char* id, const char* preview) {
 			if (!ImGui::BeginCombo(id, preview))
@@ -770,24 +777,25 @@ void OptionsGraphics::drawPanel()
 		}
 
 		const float colGap = 8.f * kx;
-		const float colW = (ImGui::GetContentRegionAvail().x - colGap) * 0.5f;
-		const float labelW = colW * 0.50f;
+		// Column plan (GuiRuntime/GraphicsPanelLayout.h). Shipped: main page column 0 Display, Quality; column 1 Effects, Performance.
+		// ADVANCED (every layout): column 0 Texture filtering, column 1 Shading.
+		const gl::Plan lp = gl::plan(lv, advancedPage);
+		const float colW = (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
+		const float labelW = colW * lm.labelFrac;
 		const float rowTop0 = ImGui::GetCursorPosY();
-		static const char* const kSectionNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE", "TEXTURE FILTERING", "SHADING"};
-		// Main page: column 0 Display, Quality; column 1 Effects, Performance. ADVANCED: column 0 Texture filtering, column 1 Shading.
-		const int secPerCol = advancedPage ? 1 : 2, secBase = advancedPage ? 4 : 0;
-		for (int col = 0; col < 2; ++col)
+		for (int col = 0; col < lp.columns; ++col)
 		{
 			ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x + col * (colW + colGap), rowTop0));
 			ImGui::BeginGroup();
-			for (int sec = secBase + col * secPerCol; sec < secBase + (col + 1) * secPerCol; ++sec)
+			for (int gi = 0; gi < lp.cols[col].count; ++gi)
 			{
-				ImGui::TextUnformatted(kSectionNames[sec]);
+				const gl::Group grp = lp.cols[col].groups[gi];
+				ImGui::TextUnformatted(gl::kGroupNames[static_cast<int>(grp)]);
 				{
 					const ImVec2 a = ImGui::GetItemRectMin();
 					const float y = ImGui::GetItemRectMax().y + 0.5f * ky;
 					ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, y), ImVec2(a.x + colW, y), ImGui::GetColorU32(amberDim), 1.f);
-					ImGui::Dummy(ImVec2(0.f, 1.2f * ky));
+					ImGui::Dummy(ImVec2(0.f, lm.headerGap * ky));
 				}
 				const auto beginRow = [&](const char* label, const char* rowHelp) {
 					ImGui::PushID(label);
@@ -802,7 +810,7 @@ void OptionsGraphics::drawPanel()
 				};
 				const auto endRow = [&]() { ImGui::PopID(); };
 
-				if (sec == 0)
+				if (grp == gl::Group::Display)
 				{
 					beginRow("Resolution", "Screen resolution. Applied when you press ACCEPT.");
 					if (numResolutionModes > 0)
@@ -856,11 +864,11 @@ void OptionsGraphics::drawPanel()
 				for (int i = 0; i < gp::kRowCount; ++i)
 				{
 					const gp::Row& row = gp::kRows[i];
-					if (static_cast<int>(row.section) != sec)
+					if (gl::rowGroup(row, lv) != grp)
 						continue;
 					if (std::string_view(row.key) == "UpdatedTrees" && !ModelOverrideRegistry::instance().hasTreeModels())
 						continue;   // no tree models installed: the option would change nothing
-					beginRow(row.label, row.help);
+					beginRow(gl::shownLabel(row, lv), row.help);
 					if (row.ctl == gp::Ctl::Check)
 					{
 						bool v = gp::rowValue(row, opts, toggles) != 0;
@@ -871,7 +879,7 @@ void OptionsGraphics::drawPanel()
 						{
 							ImGui::EndDisabled();
 							ImGui::SameLine();
-							ImGui::TextColored(amberDim, "not supported by this graphics card");
+							ImGui::TextColored(amberDim, "%s", gl::unsupportedNote(lv));
 							if (ImGui::IsItemHovered() || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) help = "Not supported by this graphics card.";
 						}
 					}
