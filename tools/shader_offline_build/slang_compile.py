@@ -109,7 +109,7 @@ def source_bundle(src: Path):
 
 RESOURCE_RE = re.compile(
     r'(?:\[\[\s*vk::binding\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*\]\]\s*)?'
-    r'(?:(?:readonly|globallycoherent)\s+)?\b(ConstantBuffer|GLSLShaderStorageBuffer|RaytracingAccelerationStructure|(?:RW)?StructuredBuffer|(?:RW)?ByteAddressBuffer|'
+    r'(?:(?:readonly|globallycoherent)\s+)?\b(ConstantBuffer|GLSLShaderStorageBuffer|RaytracingAccelerationStructure|(?:RW)?StructuredBuffer|(?:RW)?ByteAddressBuffer|(?:RW)?Buffer|'
     r'(?:RW)?Texture\w*|Sampler\d\w*|SamplerState|SamplerComparisonState)'
     r'\s*(?:<([^;]+?)>)?\s+(\w+)\s*(?:\[[^]]*\])?\s*;')
 
@@ -118,7 +118,8 @@ def resource_bindings(text):
     for m in RESOURCE_RE.finditer(uncomment(text)):
         binding, desc_set, kind, typ, name = m.groups()
         ns = ('acceleration_structure' if kind == 'RaytracingAccelerationStructure' else
-              'ubo' if kind == 'ConstantBuffer' else 'ssbo' if 'Buffer' in kind
+              'ubo' if kind == 'ConstantBuffer' else 'texture' if kind == 'Buffer' else 'image' if kind == 'RWBuffer'   # texel buffers
+              else 'ssbo' if 'Buffer' in kind
               else 'image' if kind.startswith('RWTexture') else 'sampler' if kind.startswith('Sampler') and not kind[7:8].isdigit() else 'texture')  # SamplerND = combined image sampler
         yield {'binding': int(binding) if binding is not None else None,
                'set': int(desc_set) if desc_set is not None else None,
@@ -348,7 +349,7 @@ def compile_slang(exe, src: Path, stage: str, out: Path, entry="main",
         except (OSError, ValueError, struct.error) as e:
             out.unlink(missing_ok=True)
             return False, str(e)
-    if ok and src.name in ("mech_depth.vert.slang", "mech_tier1.vert.slang", "vfx_vegetation.vert.slang", "terrain_tier1.vert.slang", "terrain_tier1_skirt.vert.slang"):
+    if ok and src.name in ("mech_depth.vert.slang", "mech_tier1.vert.slang", "mech_depth_pull.vert.slang", "mech_tier1_pull.vert.slang", "vfx_vegetation.vert.slang","terrain_tier1.vert.slang", "terrain_tier1_skirt.vert.slang"):
         if not _invariant_position(out):
             out.unlink()
             return False, f"{src}: expected one standalone SPIR-V BuiltIn Position"

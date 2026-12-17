@@ -210,6 +210,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_MECH_SPECULAR_STRENGTH", Kind::Float, Rule::Prefix, {}},
     {"MC2_MECH_SPECULAR_V1", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_MECH_SURFACE_MATERIAL", Kind::Enum, Rule::Std, "|0|metal061b|none|painted_subtle"},
+    {"MC2_MECH_VERTEX_PULL", Kind::Bool, Rule::Std, {}},
     {"MC2_MECH_VIEWUNIFORMS", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_MENU_CANARY_SKIP_INTRO", Kind::Bool, Rule::Lead0, {}},
     {"MC2_MISSION_CYCLE_TEST", Kind::Bool, Rule::Presence, {}},

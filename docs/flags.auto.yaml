@@ -1572,6 +1572,13 @@ flags:
     doc: "Gate: MC2_MECH_SURFACE_MATERIAL controls which profiles to load."
     tokens: "|0|metal061b|none|painted_subtle"
     verified: true
+  - name: MC2_MECH_VERTEX_PULL
+    kind: Bool
+    default: false
+    rule: Std
+    owner: mech
+    doc: "SHADERIZE-03: one instanced draw per mech run (VS pulls the pre-skinned region). Default off = one draw per skinned instance."
+    verified: true
   - name: MC2_MECH_VIEWUNIFORMS
     kind: Bool
     default: true
