@@ -1358,6 +1358,9 @@ def release_pass_lock(q: Q, mine: dict) -> None:
 
 
 BRANCH_CLAIMED = re.compile(r"which another lane claims|is already checked out at|is already used by worktree")
+# 12-17 17:10: a farm lane's pool claim hit "all 4 pool roots are busy" (tools/make_wt.py) and wrote DISPATCH-REFUSED, which idles merges
+# too (decide_merge): a pushed main sat with READY tips and no merge. A full pool is capacity, not a fault: memo the brief's branch, no refusal.
+POOL_BUSY = re.compile(r"claim: all [0-9]+ pool roots are busy\b")
 BRANCH_BUSY_S = 10 * 60   # a branch seen claimed is not retried for this long (each retry is a slow acquire)
 
 
@@ -1488,12 +1491,16 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
             ok, slot_path = (claim_pool(h["branch"], b["name"]) if farm_host(b) else claim(h["branch"]))
     if not ok and DISK_FLOOR in (slot_path or ""):
         return note_disk_floor(q, b["name"], slot_path, now)
-    if not ok and BRANCH_CLAIMED.search(slot_path or ""):   # another lane holds the branch: wait, never a refusal (it blocked ALL dispatch 12-17)
+    pool_full = not ok and POOL_BUSY.search(slot_path or "")
+    if not ok and (pool_full or BRANCH_CLAIMED.search(slot_path or "")):   # wait, never a refusal (each blocked ALL dispatch AND merges 12-17)
         m = re.search(r"checked out (?:in|at) '?([^\s',]+)", slot_path)
-        by = m[1] if m else "?"
+        by = "pool full" if pool_full else (m[1] if m else "?")
         memo = {k: v for k, v in load_meta(q).get("branch_busy", {}).items() if isinstance(v, dict) and v.get("until", 0) > now}
         memo[h["branch"]] = {"until": now + BRANCH_BUSY_S, "by": by}
         save_meta(q, branch_busy=memo)
+        if pool_full:
+            w135(q, f"SKIPPED {b['name']}: all pool roots busy; waits {BRANCH_BUSY_S // 60} min, no refusal", now)
+            return None, f"skipped {b['name']}: pool full"
         w135(q, f"SKIPPED {b['name']}: branch {h['branch']} claimed by another lane ({by}); waits, no refusal", now)
         return None, f"skipped {b['name']}: branch claimed"
     if not ok:
