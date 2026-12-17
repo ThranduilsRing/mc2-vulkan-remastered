@@ -491,3 +491,48 @@ def test_installs_follow_the_lean_seed_onto_its_volume(tmp_path):
     assert pc_run.lane_install_root(same) == same
     assert pc_run.lane_install_root(Path("F:/mc2-installs"), real_seed=Path("A:/mc2-seed/_lean-seed")) == Path("A:/mc2-seed")
     assert pc_run.lane_install_root(Path("F:/mc2-installs"), real_seed=Path("F:/mc2-installs/_lean-seed")) == Path("F:/mc2-installs")
+
+
+def _commit_file(repo, rel, text):
+    import subprocess
+    p = repo / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    for cmd in (["add", rel], ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "-m", rel]):
+        console_child.run_console(subprocess.run, ["git", "-C", str(repo), *cmd], check=True, capture_output=True)  # background-launch: allow git in a throwaway temp repo
+
+
+def test_game_rows_keep_their_receipts_across_a_tooling_only_base_move(tmp_path, monkeypatch, capsys):
+    """Owner 12-17 14:38 "it should only have to redo the one check?": merge-1217-143145 reran build, sim, unit and the gate after main moved
+    by two tools/ops + scripts/tests pushes. A row on the built game is keyed on the game inputs (runtime_tree_key) and the exe sha, so a
+    tooling/docs-only move reuses it, while a whole-tree row (contracts, lint) and any engine change rerun."""
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    _commit_file(repo, "code/a.cpp", "int a;\n")
+    real_plan = pc_run.plan
+
+    def plan(row, ctx):   # a game-shaped row (needs the built exe) that runs a plain command here
+        s = real_plan(row, ctx)
+        return pc_run.Step(s.row, s.name, s.kind, s.cmds, s.timeout, needs_build=True) if row == "sh:echo game" else s
+    monkeypatch.setattr(pc_run, "plan", plan)
+    rows = ["sh:echo game", "sh:echo whole-tree"]
+    assert pc_run.run_rows(rows, repo) == 0
+    k1, t1 = pc_run.runtime_tree_key(repo), pc_run.tree_key(repo)
+    _commit_file(repo, "tools/ops/merge_run.py", "X = 1\n")
+    _commit_file(repo, "scripts/tests/test_y.py", "def test_y():\n    pass\n")
+    _commit_file(repo, "docs/n.md", "note\n")
+    assert pc_run.runtime_tree_key(repo) == k1 and pc_run.tree_key(repo) != t1     # game inputs unchanged; the tree moved
+    capsys.readouterr()
+    n = len(calls)
+    assert pc_run.run_rows(rows, repo) == 0
+    out = capsys.readouterr().out
+    assert "row=sh:echo game reused PASS receipt" in out and "row=sh:echo whole-tree reused" not in out
+    assert sum("echo game" in c for c in calls[n:]) == 0 and sum("echo whole-tree" in c for c in calls[n:]) == 1
+    _commit_file(repo, "code/a.cpp", "int a2;\n")                                  # an engine change: the game row runs again
+    assert pc_run.runtime_tree_key(repo) != k1
+    _commit_file(repo, "scripts/smoke_lib/x.py", "Y = 1\n")                       # game-proof tooling counts as a game input
+    k2 = pc_run.runtime_tree_key(repo)
+    _commit_file(repo, "scripts/smoke_lib/x.py", "Y = 2\n")
+    assert pc_run.runtime_tree_key(repo) != k2
+    n = len(calls)
+    assert pc_run.run_rows(rows, repo) == 0
+    assert sum("echo game" in c for c in calls[n:]) == 1

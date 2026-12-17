@@ -572,12 +572,14 @@ def test_rows_get_git_coreutils_on_path(tmp_path):
 
 
 def test_environment_failure_falls_back_without_rerun_or_handback(world):
+    """An environment red is rerun once in place (owner 12-17 14:38); still red, the window ends ENV: no probe, no handback, no shrink."""
     world["tip"]("01-a", {"code/a.cpp": "a2\n"})
     world["tip"]("02-b", {"code/b.cpp": "b\n"})
     rows = Rows(lambda n, s: (1, "scripts/check-contracts.sh: line 56: dirname: command not found\n| contracts | FAIL (127) |") if n == "gate" else (0, "ok"))
     m, _, pushed, _ = make(world, rows)
     assert m.run() == 13 and pushed == []
-    assert [c[0] for c in rows.calls].count("gate") == 1 and {queue(world)["01-a"][0], queue(world)["02-b"][0]} == {"READY"}
+    assert [c[0] for c in rows.calls].count("gate") == 2 and {queue(world)["01-a"][0], queue(world)["02-b"][0]} == {"READY"}
+    assert "ENV-RETRY gate" in w135(world)
     assert "failed on the environment (command not found)" in w135(world)
 
 
@@ -801,4 +803,26 @@ def test_an_unreadable_gate_gpu_is_the_environment_not_a_shrink(world):
     assert m.run() == 13 and pushed == []
     assert {queue(world)["01-a"][0], queue(world)["02-b"][0]} == {"READY"}
     assert "failed on the environment (host gate GPU could not be verified)" in w135(world)
+    assert not (world["ops"] / "state" / merge_queue.SHRINK_FILE).exists()
+
+
+def test_an_environment_red_is_rerun_in_place_and_the_window_pushes(world):
+    """Owner 12-17 14:38 "Ok it should only have to redo the one check?": merge-1217-141235's tier1 hit an unreadable adapter list and the
+    window ended, so the next one redid build, contracts and the gate. Now only the environment-red row reruns, once, inside the same window."""
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    seen = []
+
+    def gate(n, s):
+        if n == "gate":
+            seen.append(n)
+            if len(seen) == 1:
+                return 1, "[merge_gate] FAIL wall=276.6s | tier1: FAIL: host gate GPU could not be verified (adapter list unreadable)\n"
+        return 0, "ok"
+    rows = Rows(gate)
+    m, _, pushed, _ = make(world, rows)
+    assert m.run() == 0 and len(pushed) == 1
+    names = [c[0] for c in rows.calls]
+    assert names.count("gate") == 2 and names.count("lint") == 1           # only the red row's chain reran (lint, sim, unit did not)
+    assert "ENV-RETRY gate" in w135(world) and "ENV-RETRY green: gate" in w135(world)
     assert not (world["ops"] / "state" / merge_queue.SHRINK_FILE).exists()

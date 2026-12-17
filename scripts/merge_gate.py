@@ -1092,7 +1092,10 @@ def change_domains(paths):
         suffix = Path(p).suffix
         if p.startswith(("docs/", ".claude/")) or suffix in (".md", ".rst"):
             domains.add("docs")
-        elif p.startswith(("tests/unit/", "scripts/tests/")) or (p.startswith("tools/") and Path(p).name.startswith("test_")):
+        elif p.startswith(("tests/unit/", "scripts/tests/", "tools/ops/", "tools/claudewatch/")) \
+                or (p.startswith("tools/") and Path(p).name.startswith("test_")):
+            # tools/ops (merge_run, dispatch, watchdog) and tools/claudewatch run the queue, never the game or its proofs: a base that moved
+            # only by them keeps every runtime receipt (owner 12-17 14:38; merge-1217-143145 reran everything after two tools/ops pushes)
             domains.add("tooling")
         elif p.startswith(("scripts/merge_gate.py", "scripts/deploy_payload.py", "scripts/kit", "scripts/run_smoke.py",
                            "scripts/smoke_lib/", "scripts/run_visual_capture.py", "scripts/check-default-build-quiet.py",

@@ -586,3 +586,11 @@ def test_publish_v04_step_requires_the_pak_status(journal, monkeypatch):
     monkeypatch.setattr(deploy_payload, 'verify_published_identity', lambda target, source, head, **kw: seen.append(kw))
     result, _state = run_state(journal, monkeypatch, steps, lambda command, **kw: types.SimpleNamespace(returncode=0), planned=planned)
     assert result == 0 and seen == [{'require_pak': True}]
+
+
+def test_queue_tooling_is_not_a_runtime_input():
+    """Owner 12-17 14:38: a base that moved only by tools/ops (merge_run, dispatch, watchdog) or tools/claudewatch keeps every runtime
+    stage receipt; the game-proof tools (pc_run, smoke_lib, merge_gate itself) stay runtime inputs."""
+    assert gate.change_domains(["tools/ops/merge_run.py", "tools/ops/dispatch.py", "tools/claudewatch/app.py", "scripts/tests/conftest.py"]) == {"tooling"}
+    for p in ("tools/pc_run.py", "scripts/smoke_lib/host_lease.py", "scripts/merge_gate.py", "code/mech.cpp"):
+        assert gate.change_domains([p]) == {"engine"}, p
