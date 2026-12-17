@@ -142,17 +142,21 @@ def test_auto_without_cli_login_triggers_the_task_for_the_merge(tmp_path):
     assert ok and "triggered" in txt and len(runs) == 1                                  # at once: no fixed delay and "TRIGGERED merge" in (tmp_path / "W135-queue.txt").read_text()
 
 
-def test_ready_cap_never_holds_urgent_integration_or_tooling_lanes(tmp_path):
+def test_ready_to_merge_inventory_never_holds_any_lane_class(tmp_path):
+    """Owner 12-17 14:05: the inventory cap (was 15) stopped every impl lane with 16 tips waiting; it is now only a note."""
+    assert not hasattr(dp, "MERGE_INVENTORY_MAX")
     td.brief(tmp_path, "01-impl", cls="impl")
-    assert td.decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX)["action"] == "idle"
-    td.brief(tmp_path, "02-tool", cls="impl", extra="tooling: yes")
-    assert td.decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX)["brief"]["name"] == "02-tool"
-    (tmp_path / "queue" / "ready" / "02-tool.md").unlink()
+    d = td.decide(tmp_path, inventory=18)
+    assert d["action"] == "launch" and d["brief"]["name"] == "01-impl" and "18 tip(s) wait to merge (informational" in d["why"]
+    (tmp_path / "queue" / "ready" / "01-impl.md").unlink()
+    td.brief(tmp_path, "02-flex", cls="flex")
+    assert td.decide(tmp_path, inventory=40)["brief"]["name"] == "02-flex"
+    (tmp_path / "queue" / "ready" / "02-flex.md").unlink()
     td.brief(tmp_path, "03-tool2", cls="impl", extra="kind: tooling")
-    assert td.decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX + 2)["brief"]["name"] == "03-tool2"
+    assert td.decide(tmp_path, inventory=17)["brief"]["name"] == "03-tool2"
     (tmp_path / "queue" / "ready" / "03-tool2.md").unlink()
     td.brief(tmp_path, "04-urgent", cls="urgent")
-    assert td.decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX + 6)["brief"]["name"] == "04-urgent"
+    assert td.decide(tmp_path, inventory=21)["brief"]["name"] == "04-urgent"
 
 
 def test_latency_record_uses_dispatcher_first_seen_and_stats(tmp_path):

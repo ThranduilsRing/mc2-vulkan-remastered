@@ -105,13 +105,14 @@ def test_running_integration_blocks_a_second_integration_but_dead_pid_does_not(t
     assert decide(tmp_path, sl=sl, alive=lambda p: False)["action"] == "launch"
 
 
-def test_main_red_and_merge_inventory_hold_impl_but_not_integration_or_urgent(tmp_path):
+def test_main_red_holds_impl_but_merge_inventory_never_holds_a_launch(tmp_path):
     brief(tmp_path, "01-impl")
     brief(tmp_path, "02-urgent", cls="urgent")
     assert decide(tmp_path, blocked=True)["brief"]["name"] == "02-urgent"
-    assert decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX)["brief"]["name"] == "02-urgent"
+    d = decide(tmp_path, inventory=40)   # owner 12-17 14:05: 16+ tips waiting no longer stops impl lanes; the count is a note in `why`
+    assert d["brief"]["name"] == "01-impl" and "40 tip(s) wait to merge" in d["why"]
     brief(tmp_path, "03-flex", cls="flex")
-    assert decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX - 1)["brief"]["name"] == "01-impl"
+    assert decide(tmp_path, inventory=14)["brief"]["name"] == "01-impl"
 
 
 def test_refused_file_stops_everything(tmp_path):
