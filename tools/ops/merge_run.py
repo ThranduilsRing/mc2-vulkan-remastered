@@ -28,7 +28,7 @@ Anything the script cannot decide (ambiguous red, a second red, origin/main move
 state/merge-shrink.json (brief 191; it never starts the LLM merge): the next merge_run window claims only the oldest ceil(n/2) runtime tips of this
 stack, so repeated reds bisect down to ONE runtime tip, which is handed back on a red that survives a same-tree rerun. A budget-only red (nothing
 judged) resumes the same frozen stack once (passing rows reuse their receipts), then halves. An environment failure or a crash (rc 13) logs
-`MERGE_RUN <window> ENV|CRASH` and shrinks nothing. The LLM merge agent runs only when MC2_MERGE_MODE=agent.
+`MERGE_RUN <window> ENV|CRASH` and shrinks nothing. No LLM merge agent ever (owner 12-17 10:11: "Either fast or fail and fix").
 
   py -3 tools/ops/merge_run.py --window merge-1216-153000 --repo A:/Games/mc2-slot02          # what the dispatcher runs (cwd = the slot)
   py -3 tools/ops/merge_run.py --window merge-dry-1 --repo <slot> --no-push --install F:/mc2-installs/<other>   # measure: no queue change, no push

@@ -441,26 +441,19 @@ def agent_specs(q: Q) -> list[str]:
 
 
 def flag_agent(q: Q, window: str, reason: str, now: float) -> None:
-    try:
-        (q.state / MERGE_FALLBACK_FILE).write_text(json.dumps({"window": window, "reason": reason, "at": now}), encoding="utf-8")
-    except OSError:
-        pass
+    """Retired (owner 12-17 10:11 "No slow merges. Either fast or fail and fix."): a merge_run that died or timed out is NOT handed to an LLM
+    merge. Its lines are already READY; the next window is merge_run again and the standing sentinel handles the failure. Kept as a no-op."""
+    return None
 
 
 def merge_mode(q: Q) -> tuple[str, str]:
-    """-> ("run" | "agent", why). The deterministic tools/ops/merge_run.py is the default (owner 12-16 15:16: merges in 20 min, no LLM on the normal
-    path). The LLM mc2-merge agent runs only when MC2_MERGE_MODE=agent, or when merge_run left state/merge-use-agent.json (a conflict, an
-    unattributable red, a crash, or a merge_run that died holding lines): that flag is consumed here, once."""
-    if os.environ.get("MC2_MERGE_MODE", "").lower() == "agent":
-        return "agent", "MC2_MERGE_MODE=agent"
+    """-> ("run", why). Always the deterministic tools/ops/merge_run.py (owner 12-17 10:11: never an agent merge; MC2_MERGE_MODE=agent and
+    state/merge-use-agent.json are ignored). A leftover flag is moved aside to merge-use-agent.used.json so nothing reads it again."""
     flag = q.state / MERGE_FALLBACK_FILE
-    if not flag.is_file():
-        return "run", ""
-    try:
-        reason = str(json.loads(flag.read_text(encoding="utf-8")).get("reason", ""))
-    except (OSError, ValueError, AttributeError):
-        reason = "unreadable fallback flag"
-    return "agent", f"merge_run fell back: {reason}"
+    if flag.is_file():
+        consume_fallback(q)
+        return "run", "stale agent-merge flag ignored (agent merges retired)"
+    return "run", ""
 
 
 def consume_fallback(q: Q) -> None:
