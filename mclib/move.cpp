@@ -13,6 +13,7 @@
 #include "packet_exact.h"
 #include "logistics_save_version.h"
 #include "special_area_packets.h"
+#include <vector>
 #include <memory>
 
 
@@ -466,6 +467,12 @@ void MOVE_init (long moveRange) {
 bool EditorSave = false;
 long tempNumSpecialAreas = 0;
 GameObjectFootPrint* tempSpecialAreaFootPrints = nullptr;
+// SAVE-SPECIAL-AREA-STRIDE-1216: the footprint packet as read when it was not the 264-byte layout (128-cell maps), and the
+// records it belongs to; MOVE_saveData writes it back verbatim while it still matches (special_area_packets::saveForm).
+static std::vector<unsigned char> s_specialAreaRawPacket;
+static const GameObjectFootPrint* s_specialAreaRawOwner = nullptr;
+static long s_specialAreaRawCount = 0;
+static void clearSpecialAreaRaw() { s_specialAreaRawPacket.clear(); s_specialAreaRawOwner = nullptr; s_specialAreaRawCount = 0; }
 
 void MOVE_buildData (long height, long width, MissionMapCellInfo* mapData, long numSpecialAreas, GameObjectFootPrint* specialAreaFootPrints) {
 
@@ -501,6 +508,7 @@ void MOVE_buildData (long height, long width, MissionMapCellInfo* mapData, long 
 		std::free(tempSpecialAreaFootPrints);
 		tempSpecialAreaFootPrints = nullptr;
 	}
+	clearSpecialAreaRaw();
 	tempNumSpecialAreas = numSpecialAreas;
 	if (tempNumSpecialAreas) {
 		tempSpecialAreaFootPrints = static_cast<GameObjectFootPrint*>(std::malloc(sizeof(GameObjectFootPrint) * tempNumSpecialAreas));
@@ -573,8 +581,12 @@ long MOVE_saveData (PacketFile* packetFile, long whichPacket, mc2::save::Navigat
 	// If there are no special areas, we just write the specialArea count as a filler for the packet...
 	if (tempNumSpecialAreas == 0)
 		result = packetFile->writePacket(whichPacket + numMissionMapPackets + numGlobalMap0Packets + numGlobalMap1Packets + numGlobalMap2Packets + 1, reinterpret_cast<unsigned char*>(&tempNumSpecialAreas), sizeof(long));
-	else
-		result = packetFile->writePacket(whichPacket + numMissionMapPackets + numGlobalMap0Packets + numGlobalMap1Packets + numGlobalMap2Packets + 1, reinterpret_cast<unsigned char*>(tempSpecialAreaFootPrints), sizeof(GameObjectFootPrint) * tempNumSpecialAreas);
+	else {
+		// Write back the layout that was read (a 128-cell packet stays 520 bytes per record), else the live 264-byte records.
+		const auto form = mc2::special_area_packets::saveForm(tempSpecialAreaFootPrints, tempNumSpecialAreas, s_specialAreaRawPacket.empty() ? nullptr : s_specialAreaRawPacket.data(),
+			s_specialAreaRawPacket.size(), s_specialAreaRawOwner, s_specialAreaRawCount);
+		result = packetFile->writePacket(whichPacket + numMissionMapPackets + numGlobalMap0Packets + numGlobalMap1Packets + numGlobalMap2Packets + 1, static_cast<unsigned char*>(const_cast<void*>(form.data)), static_cast<long>(form.bytes));
+	}
 	if (result <= 0)
 		Fatal(result, " MOVE_saveData: Unable to write special area footprints ");
 
@@ -624,8 +636,9 @@ long MOVE_readData (PacketFile* packetFile, long whichPacket, bool restoreSavedC
 			// Mod-tolerance: mc2_10 and other large maps write GameObjectFootPrint with MAX_GAME_OBJECT_CELLS=128
 			// (520 bytes each) rather than the current 64 (264 bytes each); the old unchecked read overflowed the
 			// heap by 4864 bytes. The seam accepts only a sizeof(long) count packet and a footprint packet of exactly
-			// count * (264 | 520) bytes, allocates that packet size zero-filled, and on any inconsistency reads no
-			// special areas (no Fatal on bad data). Records of the 128-cell layout are not converted here.
+			// count * (264 | 520) bytes and on any inconsistency reads no special areas (no Fatal on bad data).
+			// SAVE-SPECIAL-AREA-STRIDE-1216: 128-cell records are re-strided to 264 bytes (record i used to be read at
+			// i * 264 inside 520-byte records) and the packet as read is kept so the next save writes the same bytes.
 			static_assert(sizeof(GameObjectFootPrint) == mc2::special_area_packets::kRecordBytes64);
 			struct PacketReader {
 				PacketFile* file;
@@ -639,6 +652,16 @@ long MOVE_readData (PacketFile* packetFile, long whichPacket, bool restoreSavedC
 				MC2_LOG(Io, Error, "move: special area packets {}/{} are malformed; reading no special areas", specialAreaPkt, footprintPkt);
 			tempNumSpecialAreas = loaded.count;
 			tempSpecialAreaFootPrints = static_cast<GameObjectFootPrint*>(loaded.footprints);
+			clearSpecialAreaRaw();
+			if (loaded.raw) {
+				const auto* bytes = static_cast<const unsigned char*>(loaded.raw);
+				s_specialAreaRawPacket.assign(bytes, bytes + loaded.rawBytes);
+				s_specialAreaRawOwner = tempSpecialAreaFootPrints;
+				s_specialAreaRawCount = loaded.count;
+				std::free(loaded.raw);
+				MC2_LOG(Io, Info, "move: {} special areas in {}-byte records re-strided to {} bytes ({} clamped to {} cells)", loaded.count,
+					loaded.recordSize, mc2::special_area_packets::kRecordBytes64, loaded.clampedRecords, mc2::special_area_packets::kMaxCells64);
+			}
 		}
 
 	}
