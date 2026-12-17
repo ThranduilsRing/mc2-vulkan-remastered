@@ -669,6 +669,7 @@ set(SOURCES
     "code/logisticsdata_init.cpp"
     "code/logisticsdata_inventory.cpp"
     "code/logisticsdata_save.cpp"
+    "code/career_content.cpp"
     "code/logisticsdata_economy.cpp"
     "code/logisticsdata_availability.cpp"
     "code/logisticsdata_modify.cpp"
