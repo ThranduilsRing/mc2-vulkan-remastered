@@ -197,6 +197,13 @@ def run_pose(log=print, retries: int = 1, run_one=None, **kw) -> dict:
     return result
 
 
+def nondeterministic_poses(manifest: dict) -> "list[str]":
+    """Poses of a fixed-clock sweep whose engine sidecar says deterministic=false (stall fallback). Empty when the clock is off."""
+    if not manifest.get("deterministic_clock"):
+        return []
+    return [p["bookmark"] for p in manifest.get("poses", []) if p.get("engine_deterministic") is False]
+
+
 def capture_sweep(install: Path, bookmark_files: "list[Path]", out_dir: Path,
                   frame: int, settle: int, duration: int | None,
                   det_clock: bool, show_window: bool,
@@ -365,9 +372,10 @@ def main(argv=None) -> int:
     ap.add_argument("--aa-check", action="store_true",
                     help="CAPTURE-DETERMINISM-2: after the sweep, capture the same poses again from the same exe into <out>_aa and FAIL "
                          "(exit 1) unless every PNG is byte-identical. The A/A guard for any pixel-identity proof.")
-    ap.add_argument("--freeze-movers-at", type=int, default=400, metavar="FRAME",
-                    help="freeze movers, gait and tree sway at this mission frame (MC2_UI_COMMAND_FILE 'freeze_movers on N', written per launch) so "
-                         "full frames are A/A identical; below 0 disables. Default 400, before the 431 trigger.")
+    ap.add_argument("--freeze-movers-at", type=int, default=-1, metavar="FRAME",
+                    help="OPTIONAL extra freeze of movers, gait and tree sway at this mission RENDER frame (MC2_UI_COMMAND_FILE 'freeze_movers on N'). "
+                         "Default -1: none; the engine sweep freezes movers itself at the sim-tick trigger, which is the deterministic point. "
+                         "A frame that precedes the trigger tick stops the sim clock first and the capture stalls (review 12-16 H1).")
     ap.add_argument("--clean", action="store_true",
                     help="VISUAL-CAPTURE-CLEAN-1: declare MC2_VISUAL_CAPTURE_CLEAN=1 "
                          "(suppress HUD + movie-mode letterbox/fade on BOTH backends) "
@@ -521,6 +529,12 @@ def main(argv=None) -> int:
         return 1
     if any(p.get("render_options_disagree") for p in manifest["poses"]):
         print("[vv-capture] FAIL: the engine's render options differ from the harness reading of the install (see the log above)")
+        return 1
+    nondet = nondeterministic_poses(manifest)
+    if nondet:
+        for stem in nondet:
+            print(f"[vv-capture] FAIL nondeterministic capture: {stem} (sidecar deterministic=false: the sim stalled before the trigger tick)")
+        print("[vv-capture] FAIL: a fixed-clock sweep captured off the trigger tick; its PNGs are not A/B evidence (review 12-16 H1)")
         return 1
     rc = 0 if manifest["n_captured"] == manifest["n_requested"] else 1
     if rc == 0 and args.aa_check:

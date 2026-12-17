@@ -102,6 +102,11 @@ extern "C" {
     int  mc2CaptureFocusMech(int n, float* xyz);
     int  mc2CaptureFocusMechEx(int n, int sel, float* xyz, int* id, int* team, char* name, int* total, int* contact);
     void mc2CaptureFocusSetShowMovers(int on);
+    // Movers/gait/tree-sway freeze (code/missiongui_uicmd_fixture.cpp). The sweep engages it AT the trigger, so every run
+    // freezes at the same sim tick (day-render nondeterminism review 12-16 H1: the old render-frame-400 command froze the
+    // sim clock before tick 431, the trigger stalled and runs captured at different ticks). atFrame < 0 = engage now; on 0 = thaw.
+    int  mc2FreezeMoversActive();
+    void mc2FreezeMoversSet(int on, long atFrame);
 }
 
 // SIM-IDENTITY-HASH-1: per-capture world-state hash. Dependency-free prototype
@@ -565,6 +570,8 @@ struct ReplayState {
     int liveFrames = 0;
     long triggerFrame = 120;       // sweep fires at this fixed frame
     bool triggered = false;         // sweep has begun (sim frozen)
+    bool stalled = false;           // the trigger fired on the stall fallback: captures are NOT deterministic (sidecar says so)
+    bool engagedMoversFreeze = false;   // the sweep engaged the movers freeze itself (thawed again when the sweep ends)
     // Saved camera pose for restore after the sweep.
     bool saved = false;
     glm::vec3 savePos;
@@ -956,9 +963,17 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
             constexpr long kSimStallFrames = 3000;   // a mission whose sim never ticks must still capture, loudly
             const bool simStalled = static_cast<long>(frame) >= trigTarget + kSimStallFrames;
             if (trigNow < trigTarget && !simStalled) return;
-            if (simStalled && trigNow < trigTarget)
+            if (simStalled && trigNow < trigTarget) {
+                g_replay.stalled = true;
                 mc2::fmt::print_err("[VISUAL_CAPTURE v1.5] WARN sim stalled at tick {:d} (< trigger {:d}) after {:d} render frames; capturing anyway, NOT deterministic\n", mc2::fmt::as_i32(trigNow), mc2::fmt::as_i32(trigTarget), mc2::fmt::as_i32(static_cast<long>(frame)));
+            }
             g_replay.triggered = true;
+            // H1: freeze movers, gait and tree sway at the trigger tick itself (not at a render-frame count that can precede it).
+            // Not under CAPTURE-LIVE-CLOCK: its live settle needs the sim tick running, and the movers freeze stops it.
+            if (g_replay.liveSec <= 0.0 && mc2FreezeMoversActive() == 0) {
+                mc2FreezeMoversSet(1, -1);
+                g_replay.engagedMoversFreeze = true;
+            }
             // Save + freeze the sim BEFORE the first settle window. From here on
             // scenarioTime and all unit/sensor/collision updates are frozen, so
             // every animated source (water UV, gosFX, light flicker, motion) is
@@ -994,6 +1009,8 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
             restore_camera_pose();
             if (g_replay.pauseStateSaved)
                 mc2VisualCaptureRestorePauseState(g_replay.savePauseState);
+            if (g_replay.engagedMoversFreeze)
+                mc2FreezeMoversSet(0, 0);
             g_replay.finished = true;
             mc2::fmt::print_err("[VISUAL_CAPTURE v1.5] sweep complete, camera + pause-state restored\n");
             // VK-NOINTEROP-STRICT-REVIEW: opt-in clean shutdown after the sweep so the
@@ -1079,7 +1096,7 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
         // within one run but two runs reach the trigger frame at different clock
         // values. Stamp the sidecar honestly so a Baseline-A golden is never
         // mislabeled deterministic when it is not.
-        const bool deterministic = SmokeMode::fixedTimestepEnabled();
+        const bool deterministic = SmokeMode::fixedTimestepEnabled() && !g_replay.stalled;   // a stall capture is never deterministic
         const Bookmark& bm = g_replay.marks[g_replay.idx];
         // Flatten the bookmark name into a filename token so a name cannot
         // escape the capture dir (path traversal / separators).
