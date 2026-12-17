@@ -474,3 +474,13 @@ def test_the_build_rows_log_keeps_the_ninja_and_deploy_output(tmp_path, monkeypa
     pc_run.run_rows(["build"], repo, install=tmp_path / "installs" / "merge-x", fresh=True)
     log = re.search(r"\[pc_run\] row=build rc=\S+ secs=\S+ log=(.+)", capsys.readouterr().out)[1].strip()
     assert "error C2065" in Path(log).read_text(encoding="utf-8")
+
+
+def test_installs_follow_the_lean_seed_onto_its_volume(tmp_path):
+    """12-17 02:02: _lean-seed moved to A:/mc2-seed (F: under its floor) behind a link at F:/mc2-installs/_lean-seed; make-isolated-deploy
+    refuses a cross-volume hardlink projection, so every new pc_run install on F: failed DEPLOY (main verify NO_VERDICT, merges blocked)."""
+    same = tmp_path / "installs"
+    (same / "_lean-seed").mkdir(parents=True)
+    assert pc_run.lane_install_root(same) == same
+    assert pc_run.lane_install_root(Path("F:/mc2-installs"), real_seed=Path("A:/mc2-seed/_lean-seed")) == Path("A:/mc2-seed")
+    assert pc_run.lane_install_root(Path("F:/mc2-installs"), real_seed=Path("F:/mc2-installs/_lean-seed")) == Path("F:/mc2-installs")
