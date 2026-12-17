@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "hud_vs_xform.h"
+
 struct SDL_Window;
 struct ImDrawData;
 
@@ -109,6 +111,8 @@ struct VkHudDraw {
     // gos_DestroyTexture/txmmgr cache-out. null == no mirror (was: empty()).
     std::shared_ptr<const std::vector<uint8_t>> textureRgba;
     std::vector<VkHudVertex> vertices;
+    // SHADERIZE-05 (MC2_HUD_VS_XFORM): flush transform still to apply to x/y (identity when the gate is off).
+    mc2::HudVsXform xform;
 };
 
 // The engine VK present object. Reuses the T2 shared VulkanContext device;

@@ -154,6 +154,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_HUD_IMGUI_TABS", Kind::Bool, Rule::Lead0, {}},
     {"MC2_HUD_READABILITY_V1", Kind::Bool, Rule::Lead0, {}},
     {"MC2_HUD_SCALE", Kind::Float, Rule::Prefix, {}},
+    {"MC2_HUD_VS_XFORM", Kind::Bool, Rule::Lead1, {}},
     {"MC2_HZB_BUILD", Kind::Bool, Rule::Std, {}},
     {"MC2_HZB_VIEW_FILE", Kind::String, Rule::Std, {}},
     {"MC2_IBL_ASSET_STRICT", Kind::Bool, Rule::Lead1, {}},

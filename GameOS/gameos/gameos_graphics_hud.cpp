@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in gameos_graphics_material_internal.h.
 #include "gameos_graphics_material_internal.h"
 #include "../../RenderCore/HudCanvasRemap.h"
+#include "hud_vs_xform.h"
 #include <string>
 #include <utility>
 #include "text_fit.h"
@@ -428,6 +429,13 @@ void gosRenderer::flushHUDBatch()
         }
     }
     const float scale = gos_GetHudScaleEffective();
+    // SHADERIZE-05 (MC2_HUD_VS_XFORM, default off): the position passes below record a per-call transform in
+    // s_xf instead of rewriting every vertex; the present tail applies it (hud_vs_xform.h has the exact sequence).
+    // Off: s_xf stays identity and every pass edits the vertices as before.
+    const bool vsXform = mc2::gate::get<"MC2_HUD_VS_XFORM">();
+    static std::vector<mc2::HudVsXform> s_xf;
+    s_xf.assign(hudBatch_.size(), mc2::HudVsXform{});
+    auto xfOf = [&](const HudDrawCall& c) -> mc2::HudVsXform& { return s_xf[static_cast<size_t>(&c - hudBatch_.data())]; };
     // HUD-SCALE-SPACE-1 diagnostic: which coordinate space are the batched HUD
     // verts in vs the band test (width_/height_ = real drawable)? One line per
     // 300 flushes under MC2_LOG_PREVIEW.
@@ -472,6 +480,11 @@ void gosRenderer::flushHUDBatch()
             cy /= static_cast<float>(call.vertices.size());
             if (cy < bottomBand) { ++skippedBand; continue; }
             ++scaled;
+            if (vsXform) {
+                mc2::HudVsXform& xf = xfOf(call);
+                xf.flags |= mc2::HudVsXform::kScale; xf.s = scale; xf.ax = ax; xf.ay = ay;
+                continue;
+            }
             for (gos_VERTEX& v : call.vertices) {
                 v.x = mc2::hudAnchorForward(v.x, ax, scale);
                 v.y = mc2::hudAnchorForward(v.y, ay, scale);
@@ -527,6 +540,11 @@ void gosRenderer::flushHUDBatch()
             for (HudDrawCall& call : hudBatch_) {
                 if (mc2::hudCallStaysFullSpace(hudCanvas, call.canvasExempt, call.fullDrawable))
                     continue;   // cursor, world-anchored overlays, modals stay full-space
+                if (vsXform) {
+                    mc2::HudVsXform& xf = xfOf(call);
+                    xf.flags |= mc2::HudVsXform::kCanvas; xf.fx = fx; xf.fy = fy; xf.lx = lx; xf.ly = ly;
+                    continue;
+                }
                 for (gos_VERTEX& v : call.vertices) {
                     v.x = v.x * fx + lx;
                     v.y = v.y * fy + ly;
@@ -541,6 +559,11 @@ void gosRenderer::flushHUDBatch()
             continue;
         const float ox = call.postOffsetFx * static_cast<float>(width_);
         const float oy = call.postOffsetFy * static_cast<float>(height_);
+        if (vsXform) {
+            mc2::HudVsXform& xf = xfOf(call);
+            xf.flags |= mc2::HudVsXform::kPost; xf.ox = ox; xf.oy = oy;
+            continue;
+        }
         for (gos_VERTEX& v : call.vertices) { v.x += ox; v.y += oy; }
     }
 
@@ -554,8 +577,13 @@ void gosRenderer::flushHUDBatch()
         const float sx = static_cast<float>(Environment.drawableWidth) / static_cast<float>(width_);
         const float sy = static_cast<float>(Environment.drawableHeight) / static_cast<float>(height_);
         if (!(sx > 0.0f) || !(sy > 0.0f)) continue;
-        float l = call.vertices[0].x, r = l, t = call.vertices[0].y, b = t;
-        for (const gos_VERTEX& v : call.vertices) { l = std::min(l, v.x); r = std::max(r, v.x); t = std::min(t, v.y); b = std::max(b, v.y); }
+        mc2::HudVsXform& segXf = xfOf(call);
+        float l = mc2::hudXformX(segXf, call.vertices[0].x), r = l, t = mc2::hudXformY(segXf, call.vertices[0].y), b = t;
+        for (const gos_VERTEX& v : call.vertices) {
+            const float vx = mc2::hudXformX(segXf, v.x), vy = mc2::hudXformY(segXf, v.y);
+            l = std::min(l, vx); r = std::max(r, vx); t = std::min(t, vy); b = std::max(b, vy);
+        }
+        segXf = mc2::HudVsXform{};   // the segment quads below are emitted in final space
         const int L = static_cast<int>(std::lround(l * sx)), R = static_cast<int>(std::lround(r * sx));
         const int B = static_cast<int>(std::lround(b * sy));
         const mc2::HudSegmentSpec spec = call.segments;
@@ -651,12 +679,17 @@ void gosRenderer::flushHUDBatch()
         if (call.textGroup <= 0 || call.textGroup >= 64 || !s_blue[call.textGroup].valid || call.vertices.empty()) continue;
         const float sy = static_cast<float>(Environment.drawableHeight) / static_cast<float>(height_);
         if (!(sy > 0.0f)) continue;
-        float inkT = call.vertices[0].y * sy, inkB = inkT;
-        for (const gos_VERTEX& v : call.vertices) { inkT = std::min(inkT, v.y * sy); inkB = std::max(inkB, v.y * sy); }
+        mc2::HudVsXform& inkXf = xfOf(call);
+        float inkT = mc2::hudXformY(inkXf, call.vertices[0].y) * sy, inkB = inkT;
+        for (const gos_VERTEX& v : call.vertices) {
+            const float vy = mc2::hudXformY(inkXf, v.y) * sy;
+            inkT = std::min(inkT, vy); inkB = std::max(inkB, vy);
+        }
         const BlueRows& br = s_blue[call.textGroup];
         const float want = (static_cast<float>(br.top + br.bottom) - (inkT + inkB)) * 0.5f;
         const float dy = std::floor(inkT + want + 0.5f) - inkT;
-        for (gos_VERTEX& v : call.vertices) v.y += dy / sy;
+        if (vsXform) { inkXf.flags |= mc2::HudVsXform::kInk; inkXf.iy = dy / sy; }
+        else for (gos_VERTEX& v : call.vertices) v.y += dy / sy;
         static int s_textLogs = 0;
         if (s_textLogs < 6 && mc2_diag::tagRequested("STRIPTEXT") && ++s_textLogs)
             mc2::fmt::print_err("[STRIPTEXT] group={:d} blue=[{:d},{:d}) ink=[{:.2f},{:.2f}) dy={:.2f}\n", mc2::fmt::as_i32(call.textGroup), mc2::fmt::as_i32(br.top), mc2::fmt::as_i32(br.bottom), inkT, inkB, dy);
@@ -805,6 +838,14 @@ void gosRenderer::flushHUDBatch()
             draw.textureAddress = call.stateSnapshot[gos_State_TextureAddress];
             draw.filter = call.stateSnapshot[gos_State_Filter];
             draw.foregroundColor = call.foregroundColor;
+            if (vsXform) {
+                static_assert(sizeof(mc2vk::VkHudVertex) == sizeof(gos_VERTEX) && offsetof(mc2vk::VkHudVertex, argb) == offsetof(gos_VERTEX, argb) &&
+                              offsetof(mc2vk::VkHudVertex, u) == offsetof(gos_VERTEX, u), "VkHudVertex must mirror gos_VERTEX");
+                draw.vertices.resize(call.vertices.size());
+                if (!call.vertices.empty())
+                    std::memcpy(draw.vertices.data(), call.vertices.data(), call.vertices.size() * sizeof(gos_VERTEX));
+                draw.xform = xfOf(call);
+            } else {
             draw.vertices.reserve(call.vertices.size());
             for (const gos_VERTEX& v : call.vertices) {
                 mc2vk::VkHudVertex out;
@@ -812,6 +853,7 @@ void gosRenderer::flushHUDBatch()
                 out.argb = v.argb; out.frgb = v.frgb;
                 out.u = v.u; out.v = v.v;
                 draw.vertices.push_back(out);
+            }
             }
             if (draw.hudAtlas && draw.kind == static_cast<uint32_t>(kHudQuadBatch) && mc2_diag::tagRequested("HUD_FRAME_RECTS")) {
                 static int s_rectDumps = 0;
