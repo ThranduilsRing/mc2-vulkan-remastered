@@ -282,6 +282,8 @@ public:
 	void				careerDebrief( bool won );
 	std::string			settleCareer();
 	std::string			travelCareer( std::string_view to );   // GAMEPLAY-18.10: jump between contracts; fee from the C-bills once
+	std::vector<LogisticsPilot*> careerHirable();                    // GAMEPLAY-18.13: the campaign's Pilot Hire list, between contracts
+	std::string			hireCareerPilot( std::string_view fileName );   // hirePilot (fee from the C-bills once), funds mirror
 	// An in-session mod-layer switch: everything read from the old layers (components, pilots, variants, vehicles, buildings, the
 	// campaign tree) is dropped and the front-end data loads again from the new ones. Every screen's pointer into it is stale after.
 	void				reloadForModLayers();

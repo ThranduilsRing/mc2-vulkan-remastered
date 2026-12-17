@@ -130,6 +130,31 @@ std::string LogisticsData::settleCareer()
 	return {};
 }
 
+std::vector<LogisticsPilot*> LogisticsData::careerHirable()
+{
+	namespace cr = mc2::career;
+	if ( career.phase != cr::Phase::board && career.phase != cr::Phase::settled ) return {};
+	return hirablePilots();   // empty unless the campaign economy has the Pilot Hire rule (MCO / mco-compat)
+}
+
+std::string LogisticsData::hireCareerPilot( std::string_view fileName )
+{
+	namespace cr = mc2::career;
+	// GAMEPLAY-18.13 (C5). The campaign economy hires (hirePilot takes the fee from the C-bills once); career.funds mirrors the ledger.
+	LogisticsPilot* pilot = nullptr;
+	for ( LogisticsPilot* p : hirablePilots() )
+		if ( p->getFileName() == fileName ) pilot = p;
+	const long before = getCBills();
+	if ( auto why = cr::hireRefusal( career, pilot != nullptr, pilot ? hireCostOf( *pilot ) : 0, before ); !why.empty() ) return why;
+	const auto paid = hirePilot( *pilot );
+	if ( !paid ) return "the pilot could not be hired";
+	if ( !cr::mirrorFunds( career, getCBills() ) )
+		MC2_LOG(Core, Error, "[CAREER v1] event=mirror_refused pilot={} cbills={}", fileName, getCBills());
+	MC2_LOG(Core, Info, "[CAREER v1] event=hire pilot={} cost={} cbills_before={} cbills={} funds={}", fileName, *paid, before, getCBills(),
+		career.funds);
+	return {};
+}
+
 std::string LogisticsData::travelCareer( std::string_view to )
 {
 	namespace cr = mc2::career;
