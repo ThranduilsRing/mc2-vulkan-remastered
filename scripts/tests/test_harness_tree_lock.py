@@ -76,3 +76,15 @@ def test_cache_naming_a_dead_toolchain_is_dropped(tmp_path):
     assert bch.drop_stale_toolchain_cache(bdir)
     assert not (bdir / "CMakeCache.txt").exists() and not (bdir / "CMakeFiles").exists()
     assert not (bdir / "mc2_unit_configure.json").exists()
+
+
+def test_contracts_audio_row_uses_the_warm_compile_cache_tree_and_names_rows_in_flight():
+    """merge-1217-115639: the contracts row timed out at 600 s, silent. audio_music_stream cold-built build64-tests with MSBuild
+    (687 s on 12-17 09:38); the harnesses and unit rows build the warm build-cc-tests tree. The parallel runner now names each
+    row as it starts and ends, so a slow row is visible in the merge log."""
+    board = (ROOT / "scripts" / "check-contracts.sh").read_text(encoding="utf-8")
+    row = next(ln for ln in board.splitlines() if ln.startswith('run_check "audio_music_stream"'))
+    assert "--compile-cache" in row
+    worker = board[board.index("_par_worker() {"):board.index("\n}\n", board.index("_par_worker() {"))]
+    assert 'echo "[contracts] row start: ${Q_LABEL[$i]}"' in worker
+    assert "[contracts] row done: ${Q_LABEL[$i]} rc=$rc" in worker

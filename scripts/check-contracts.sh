@@ -458,11 +458,15 @@ _PAR_DIR=""
 _par_worker() {   # $1 idx
     local i="$1" t0 t1 out rc
     t0="$(_now_ms)"
+    # Start/done lines stream even under --quiet: merge-1217-115639's contracts row printed nothing for 600 s while one row
+    # (audio_music_stream, a cold MSBuild) ran, and the log could not say which row it was waiting on.
+    echo "[contracts] row start: ${Q_LABEL[$i]}"
     out="$( (cd "$WORKTREE_ROOT" && eval "${Q_CMD[$i]}") 2>&1 )" && rc=0 || rc=$?
     t1="$(_now_ms)"
     printf '%s' "$out" > "$_PAR_DIR/$i.out"
     printf '%s' "$((t1 - t0))" > "$_PAR_DIR/$i.ms"
     printf '%s' "$rc" > "$_PAR_DIR/$i.rc"     # written last: presence == done
+    echo "[contracts] row done: ${Q_LABEL[$i]} rc=$rc secs=$(((t1 - t0) / 1000))"
 }
 
 # Pool size: CONTRACTS_JOBS / -jN, else min(cores, 16).
@@ -956,8 +960,10 @@ run_nightly "container_callsites"       "py -3 tests/analyze/container_callsites
 # (the vk_umbrella_readers rule was retired with the umbrella: the Vulkan scene path is unconditional)
 # load-waste: music streams through bounded per-channel queues instead of a PCM predecode. The doctest cases AudioBackend/* pin it
 # (no decode at catalog registration, bounded prebuffer, gapless loop, independent slots). build_contract_harnesses refuses an --only that
-# selects no test, so a rename cannot leave this row green on zero cases.
-run_check "audio_music_stream"          "py -3 -B tools/build_contract_harnesses.py --run --unit-only --only 'AudioBackend/*'"
+# selects no test, so a rename cannot leave this row green on zero cases. --compile-cache: the shared warm Ninja/sccache tree
+# (build-cc-tests) the harnesses and unit rows already use; the MSBuild tree (build64-tests) was cold per slot and took 687 s
+# (contracts-par L5bysH, 12-17 09:38) and >600 s in merge-1217-115639, which timed the whole contracts row out.
+run_check "audio_music_stream"          "py -3 -B tools/build_contract_harnesses.py --compile-cache --run --unit-only --only 'AudioBackend/*'"
 run_nightly "boundaries"                      "py -3 scripts/check_boundaries.py --quiet && py -3 -B -m pytest scripts/tests/test_check_boundaries.py -q -p no:cacheprovider"   # one declarative scanner (scripts/boundary_rules.json): include_firewall, sim_no_audio_reads, no_gl_census, json_isolation, particles_no_cpu_projection, unified_projection_retirement, gate_echo_reads
 # GATE-TABLE-G1A (typed-gate-registry G1a, 2026-10-09): the compiled gate table is the truth.
 # gate_gen --check proves Gates/gate_index.gen.h is what Gates/gate_table.json generates, every
