@@ -8,8 +8,8 @@ namespace mc2::logistics_cap {
 
 inline constexpr int kMaxComponents = 54;
 
-// Walks FIT item blocks [firstItem, firstItem + numItems) and calls addItem(i) for each that resolves to a
-// component, never more than (kMaxComponents - count) times. addItem returns true when it stored a component.
+// Walks FIT item blocks [firstItem, firstItem + numItems) and calls addItem(i, slot) for each that resolves to a
+// component (slot = the index it must be stored at), never more than (kMaxComponents - count) times. addItem returns true when it stored a component.
 // Returns the new count; sets truncated when valid items were left over.
 template <class AddItem>
 int appendInventoryItems(int count, int firstItem, int numItems, AddItem&& addItem, bool& truncated)
@@ -20,7 +20,7 @@ int appendInventoryItems(int count, int firstItem, int numItems, AddItem&& addIt
             truncated = true;
             break;
         }
-        if (addItem(i))
+        if (addItem(i, count))
             ++count;
     }
     return count;

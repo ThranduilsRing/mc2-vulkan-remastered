@@ -795,7 +795,7 @@ void LogisticsVehicle::init( FitIniFile& file )
 
 	char blockName[256];
 	bool truncated = false;
-	componentCount = mc2::logistics_cap::appendInventoryItems( static_cast<int>( componentCount ), 4, pts, [&]( int i )
+	componentCount = mc2::logistics_cap::appendInventoryItems( static_cast<int>( componentCount ), 4, pts, [&]( int i, int slot )
 	{
 		mc2::fmt::to_buf(blockName, "Item:{:d}", mc2::fmt::as_i32(i));
 		if ( NO_ERR != file.seekBlock( blockName ) )
@@ -805,9 +805,9 @@ void LogisticsVehicle::init( FitIniFile& file )
 		LogisticsComponent* pComponent = LogisticsData::instance->getComponent( fitID ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 		if ( !pComponent )
 			return false;
-		components[componentCount].component = pComponent;
-		components[componentCount].xCoord = 0;
-		components[componentCount].yCoord = 0;
+		components[slot].component = pComponent;
+		components[slot].xCoord = 0;
+		components[slot].yCoord = 0;
 		return true;
 	}, truncated );
 	if ( truncated )

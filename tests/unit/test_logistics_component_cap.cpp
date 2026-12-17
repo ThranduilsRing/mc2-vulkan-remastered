@@ -10,15 +10,17 @@
 using namespace mc2::logistics_cap;
 
 namespace {
-struct Run { int count; bool truncated; int maxIndexWritten; int calls; };
+struct Run { int count; bool truncated; int maxIndexWritten; int calls; int slotMismatch; };
 
 Run load(int startCount, int numItems, int validEvery) {
     std::vector<int> slots(kMaxComponents + 300, -1);
     int next = startCount;
     int calls = 0;
+    int slotMismatch = 0;
     bool truncated = false;
-    const int count = appendInventoryItems(startCount, 4, numItems, [&](int i) {
+    const int count = appendInventoryItems(startCount, 4, numItems, [&](int i, int slot) {
         ++calls;
+        if (slot != next) ++slotMismatch;
         if ((i - 4) % validEvery != 0) return false;
         slots[next++] = i;
         return true;
@@ -26,7 +28,7 @@ Run load(int startCount, int numItems, int validEvery) {
     int maxIdx = -1;
     for (int k = 0; k < static_cast<int>(slots.size()); ++k)
         if (slots[k] >= 0) maxIdx = k;
-    return {count, truncated, maxIdx, calls};
+    return {count, truncated, maxIdx, calls, slotMismatch};
 }
 }
 
@@ -57,4 +59,12 @@ TEST_CASE("component cap: count equals min(valid, 54) with gaps and a nonzero st
     const Run pre = load(50, 255, 1);
     CHECK(pre.count == 54);
     CHECK(pre.maxIndexWritten == 53);
+}
+
+TEST_CASE("component cap: each item is handed its own consecutive slot (not all the start slot)") {
+    const Run r = load(0, 10, 1);
+    CHECK(r.slotMismatch == 0);
+    const Run pre = load(3, 10, 2);
+    CHECK(pre.slotMismatch == 0);
+    CHECK(pre.count == 8);
 }
