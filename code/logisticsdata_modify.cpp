@@ -4,6 +4,7 @@
 #include <algorithm>
 #include "dropweight_rules.h"
 #include "logistics_var_codec.h"
+#include "../GameOS/gameos/utils/mc2log.h"
 
 namespace {
 std::map<long, long> weaponCounts(LogisticsVariant* variant) {
