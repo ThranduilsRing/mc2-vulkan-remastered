@@ -55,7 +55,7 @@ inline constexpr Row kRows[] = {
     {Section::Display, "Pilot health bar", "Six pips above the pilot's portrait on the unit card, one per pilot health point: green, yellow at 4, red at 2.", Ctl::Check, "PilotHealthBar", &RenderOptions::pilotHealthBar},
     // Quality
     {Section::Quality, "Texture quality", "Road, runway and cement tile resolution and overlay detail. Applies to the next mission loaded. Auto picks by video memory.", Ctl::Choice, "TextureQuality", nullptr, &RenderOptions::textureQuality, nullptr, nullptr, -1, 5, {"Auto", "Low", "Medium", "High", "Ultra"}},
-    {Section::Quality, "Shadow quality", "Resolution and range of sun shadows. Applies after a restart.", Ctl::Choice, "ShadowQuality", nullptr, &RenderOptions::shadowQuality, nullptr, nullptr, 0, 3, {"Low", "Medium", "High"}},
+    {Section::Quality, "Shadow quality", "Resolution and range of sun shadows. Medium and High switch at once; a change to or from Low applies after a restart.", Ctl::Choice, "ShadowQuality", nullptr, &RenderOptions::shadowQuality, nullptr, nullptr, 0, 3, {"Low", "Medium", "High"}},
     {Section::Quality, "Ray-traced sun shadows", "Sharp contact shadows under nearby props. Falls back to raster shadows on hardware without ray tracing.", Ctl::Check, "RtSunShadows", &RenderOptions::rtSunShadows},
     {Section::Quality, "Ray-traced tree shadows", "Nearby tree shadows follow moving leaves. Uses ray-traced sun shadows when supported.", Ctl::Check, "RtTreeShadows", &RenderOptions::rtTreeShadows},
     {Section::Quality, "Ray-traced lamp shadows", "At night, buildings, props and mechs block street, pole and building lamps. Uses ray-traced sun shadows when supported.", Ctl::Check, "RtLampShadows", &RenderOptions::rtLampShadows},

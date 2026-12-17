@@ -1205,6 +1205,38 @@ static bool ensure_island(int size) {
     return true;
 }
 
+// PERF-09 shadows: an Options shadow-quality change between Medium and High applies on the next shadow frame, on the vsync pattern
+// (one log line per apply, old state kept on failure). The island owns every object sized by the quality (mask, window, maps, bake
+// scratch), so it is retired as on a map-size change (waitIdle + deferred drain), the quality is re-resolved, and the island is rebuilt at
+// once at full size: a consumer's ensure_island(1) must never park a reduced map first. The bake products rebuild under a new cook key
+// (maskCap and level are key inputs). Changes to or from Low log once and wait for a restart (liveShadowDecision).
+static void apply_live_shadow_quality() {
+    const int requested = mc2::options::current().shadowQuality;
+    const int applied = mc2shadow::shadowQualityOption();
+    switch (mc2shadow::liveShadowDecision(applied, requested)) {
+    case mc2shadow::LiveShadowDecision::None:
+        return;
+    case mc2shadow::LiveShadowDecision::NeedsRestart: {
+        static int logged = -1;
+        if (logged != requested) {
+            logged = requested;
+            vlog("[SHADOW_LIVE v1] option=%d applied=%d needs a restart (Low changes scene formats and budgets)", requested, applied);
+        }
+        return;
+    }
+    case mc2shadow::LiveShadowDecision::Apply:
+        break;
+    }
+    const mc2shadow::ShadowQuality before = mc2shadow::shadowQuality();
+    const bool hadIsland = parkedIsland() != nullptr;
+    mc2vk::getOrCreateEngineVulkanContext().retireIsland(mc2vk::IslandSlot::Shadow);
+    const mc2shadow::ShadowQuality after = mc2shadow::adoptShadowQuality(requested);
+    const bool rebuilt = !hadIsland || mc2::options::leanShadows() || ensure_island(after.mapSide);
+    vlog("[SHADOW_LIVE v1] gen=%u option %d->%d level %d->%d map=%d->%d mask_cap=%d->%d island=%s",
+         mc2shadow::shadowQualityGeneration(), applied, requested, before.level, after.level, before.mapSide, after.mapSide,
+         before.maskCap, after.maskCap, !hadIsland ? "none" : rebuilt ? "rebuilt" : "FAILED");
+}
+
 extern "C" int mc2_vk_shadow_island_prewarm(int,int) {
     // No object shadows on Low/Potato: do not duplicate the entire prop VBO/IBO
     // (214 MiB on mc2_10) or prewarm unused bake products in the 512 MiB budget.
@@ -1243,6 +1275,7 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
                                                 const void* buildingLeaves, unsigned int buildingCount) {
     g_dynShadowReadyThisFrame=false;
     ++g_shadowFrameEpoch;
+    { mc2_hitch2::Scope hsLq("dsp.rm.liveQuality"); apply_live_shadow_quality(); }   // PERF-09: before anything is recorded this frame
     if (!cameraRows || !sun || !mover_shadows_enabled()) return;
     { mc2_hitch2::Scope hsEi("dsp.rm.ensureIsland"); if (!ensure_island(mc2shadow::shadowQuality().mapSide)) return; }
     ShadowIsland* s=parkedIsland();
