@@ -280,3 +280,16 @@ def test_timed_row_off_switch(monkeypatch):
 def test_merge_gate_wraps_the_timed_rows():
     src = open(os.path.join(os.path.dirname(__file__), "..", "merge_gate.py"), encoding="utf-8").read()
     assert "with timed_row.timed_row(name), game_row(name, command):" in src
+
+
+def test_child_of_the_reserver_goes_ahead_of_a_waiting_lane_ticket(lease, monkeypatch):
+    """12-17 merge-1217-101620: the gate posted the reservation, its batch holder CHILD queued at priority 0 behind a lane ticket that
+    itself waited on that reservation (deadlock until the lane's 600 s timeout). The reserver's descendants inherit its priority -1."""
+    ppid = os.getppid()
+    other_reservation(pid=ppid)
+    monkeypatch.setattr(host_lease, "_ancestor_pids", lambda: {ppid})
+    lane = {"pid": ppid, "created": host_lease.child_registry.process_create_time(ppid), "exclusive": True, "priority": 0,
+            "label": "run_smoke lane", "argv": ["scripts/run_smoke.py"], "cwd": "x"}
+    host_lease.lease_path().with_suffix(".queue.json").write_text(json.dumps({"tickets": [lane]}), encoding="utf-8")
+    host_lease.acquire("batch merge-gate", exclusive=True, wait=False, scan=lambda: [])
+    assert host_lease.holds()
