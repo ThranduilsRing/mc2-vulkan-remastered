@@ -273,3 +273,16 @@ def test_service_action_table_covers_every_watchdog_default_action():
     service = re.search(r"actions=\{(.*?)\}, notify=", cw_src, re.S).group(1)
     keys = lambda text: set(re.findall(r'"(\w+)":\s*(?:lambda|wd\.act_|act_)', text))  # noqa: E731
     assert keys(default) and keys(default) <= keys(service), keys(default) - keys(service)
+
+
+def test_service_readings_carry_the_build_ledger(tmp_path, monkeypatch):
+    """12-17: the service builds its own readings (not watchdog.collect); without `builds` the deployed ClaudeWatch never raises build_unexplained."""
+    import build_ledger
+    t = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(NOW - 60))
+    build_ledger.record({"time": t, "tree": "A:/Games/mc2-slot07/build64-ninja", "kind": "cold", "wall_s": 700}, tmp_path / "state" / "build-ledger.csv")
+    for name in ("collect_drives", "collect_orch", "collect_hb"):
+        monkeypatch.setattr(wd, name, lambda *a, **k: {} if name == "collect_drives" else None)
+    w = cw.Watch(str(tmp_path), notifier=lambda l: None)
+    w.heavy, w.heavy_at = {}, NOW   # skip the heavy (box/slots/main_red) readings
+    rd = w.readings(NOW)
+    assert [r["tree"] for r in rd["builds"]["rows"]] == ["A:/Games/mc2-slot07/build64-ninja"]
