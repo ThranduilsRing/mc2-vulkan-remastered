@@ -1,3 +1,3 @@
 #pragma once
 
-#include "../../strings.res.h"
+#include "../strings.res.h"
