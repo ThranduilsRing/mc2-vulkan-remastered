@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import console_child  # noqa: E402
 import contracts_cache as cc  # noqa: E402
 
 FILES = {
@@ -25,8 +26,8 @@ def _repo(tmp_path):
     for rel, text in FILES.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    console_child.run_console(subprocess.run, ["git", "init", "-q"], cwd=tmp_path, check=True, capture_output=True)
+    console_child.run_console(subprocess.run, ["git", "add", "-A"], cwd=tmp_path, check=True, capture_output=True)
     return str(tmp_path)
 
 
