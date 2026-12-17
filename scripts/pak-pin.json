@@ -1,0 +1,25 @@
+{
+  "why": "owner 12-17 12:08: never rewrite the game asset pak; it is correct. Pinned from A:/mc2-seed/merge-standing (deploy of 12-17 10:57, receipt outputs; loose.mc2pak = the sha merge-1217-104148 repacked to). Change only with MC2_PAK_REBUILD=owner-YYYY-MM-DD logged in owner-directives.md.",
+  "store": "A:/mc2-pak-cache/pinned",
+  "files": {
+    "paks/loose.mc2pak": {
+      "sha256": "7c1fd073b063d2553f7ae1443c143350e244808ddfbec80cf4ae115ebaf08c06",
+      "size": 6516417637,
+      "accept": [
+        "1d349dd0eb2d788e301a81e5aa410f4370b10c0da665ecca5af87d9c7e9e8e58"
+      ]
+    },
+    "paks/stock.mc2pak": {
+      "sha256": "628901f3963b01880fd1d7e0af39b4b130ba09223f0c6a1b861ba98e8921278f",
+      "size": 338267664
+    },
+    "paks/pack-manifest.json": {
+      "sha256": "4f5541d0e758f5bf1d5b561fb57cb57b44e1cdec3164cd7228c2031aaf4a955d",
+      "size": 2384877,
+      "accept": [
+        "8d8a7533e1072d1621c3491909d3f4a9198a8a0b653f7f26428ae129a130cb49"
+      ]
+    }
+  },
+  "why_accept": "accept: the game-target pak (owner's v0.4 install and A:/mc2-seed/_lean-seed, deploy of 12-17 03:57, carries kit data; from their .pack-inputs.json receipts). Lane installs cloned from the lean seed keep it as it is instead of repacking it to the merge/lane pak (the 790 s repack). Not in the store: nothing is copied out of the owner's install."
+}

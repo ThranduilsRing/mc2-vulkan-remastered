@@ -67,6 +67,7 @@ from contextlib import contextmanager
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import proc  # noqa: E402
 import paths  # noqa: E402
+import pak_pin  # noqa: E402  (owner 12-17: the game asset paks are pinned, never rewritten)
 
 try:
     import psutil
@@ -4537,6 +4538,10 @@ def pack_target(src_root, target, hashes):
     files they supersede are removed (sha256-checked), and so are the lossy BC7 sidecars of stock TGAs. paks/pack-manifest.json
     records what was superseded so asset parity does not sync it back from an unpacked reference. Already packed = no-op.
     Returns a status string; a failure leaves the target as it was (loose) and says so loudly."""
+    try:
+        pak_pin.guard_write("pack_target (repack paks/loose.mc2pak, paks/stock.mc2pak)", target)
+    except pak_pin.PakRewriteRefused as exc:
+        return f"FAIL {exc}"
     pa, ap = pack_tools(src_root)
     receipt = Path(target) / ".pack-inputs.json"
     manifest_path = Path(target) / "paks/pack-manifest.json"
@@ -4734,6 +4739,10 @@ def _ensure_stock_pak(src_root, target, hashes):
                 return 'OK unchanged seeded stock pack (repack skipped)'
         except (OSError, ValueError, KeyError):
             pass
+        try:
+            pak_pin.guard_write("ensure_stock_pak (pack or replace paks/stock.mc2pak)", target)
+        except pak_pin.PakRewriteRefused as exc:
+            return fail_status(str(exc))
         py = _mc2pak_python()
         if py is None:
             return fail_status("Python 3.14 is not available (tools/mc2pak.py needs ZIP Zstandard)")
@@ -5006,11 +5015,21 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             log(f"MC2X campaign credit: {mod_id}")
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
+    pinned = bool(pak_pin.pins()) and not pak_pin.owner_token()
     if reuse:
         require_pak_ok(target)  # the reuse receipt already checked the pack's recorded stamp and sampled bytes
+    elif pinned:
+        # Owner 12-17 12:08: "never rewrite the game asset pak. it is correct." No repack, no pak copy over an installed pak.
+        with deploy_phase("pinned paks", 1800):
+            pin_status = pak_pin.apply(target, hashes, sha256_file, hash_with_stamp, log,
+                                       prune=not args.no_pack and exe_name.lower() != EDITOR_EXE)
+        log(f"[PAK_PIN] {pin_status}")
+        write_pak_status(target, pin_status if pin_status.startswith("OK") else "FALLBACK " + pin_status)
+        if pin_status.startswith("FAIL"):
+            fail(f"pinned paks: {pin_status}", 8)
     else:
         ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
-    if not reuse and not args.no_pack and exe_name.lower() != EDITOR_EXE:
+    if not reuse and not pinned and not args.no_pack and exe_name.lower() != EDITOR_EXE:
         import build_ledger   # one ledger row per pack (owner 12-17: a full repack needs a reason)
         receipt_before = (Path(target) / ".pack-inputs.json").is_file()
         with build_ledger.step("pack-assets", src_root, target) as ledger_row, deploy_phase("pack assets", 3600):

@@ -72,6 +72,13 @@ def main(argv=None):
     if a.dry_run:
         print(f'dry run: {len(adds)} adds, {removed} removes')
         return 0
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import pak_pin  # noqa: PLC0415  (owner 12-17: pinned game paks are never rewritten)
+    try:
+        pak_pin.guard_write(f"apply_pack into {install}", install)
+    except pak_pin.PakRewriteRefused as exc:
+        print(exc)
+        return 1
     for rel, u in adds:
         dst = install / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
