@@ -11,6 +11,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -45,8 +47,8 @@ struct Model {
     uint32_t triangleCount() const { return static_cast<uint32_t>(indices.size() / 3); }
 };
 
-// Returns false with `err` set when the file is not a usable glb. decodeImages=false skips the PNG/JPEG decode (tests).
-bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& err, bool decodeImages = true);
+// The model, or why the file is not a usable glb. decodeImages=false skips the PNG/JPEG decode (tests).
+std::expected<Model, std::string> parseGlb(std::span<const std::uint8_t> data, bool decodeImages = true);
 
 // The three shipped interiors, by weight class: 0 light, 1 medium, 2 assault (heavy maps to assault).
 int variantForTonnage(float tonnage);
