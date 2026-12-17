@@ -1719,6 +1719,14 @@ bool engineVulkanContextValid(std::source_location site) {
     return engineContext().valid();
 }
 
+VulkanContext* engineVulkanContextIfValid(std::source_location site) {
+    present_thread::waitSealed(site);
+    VulkanContext& ctx = engineContext();
+    if (!ctx.valid()) return nullptr;
+    mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "getOrCreateEngineVulkanContext");
+    return &ctx;
+}
+
 // On-demand shared-context birth, DECOUPLED from present. The shared engine
 // VulkanContext is the first-class durable device (P13 T2); present is just ONE
 // consumer; native regions can also borrow the shared context WITHOUT

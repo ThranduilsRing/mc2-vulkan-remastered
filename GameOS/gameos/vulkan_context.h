@@ -400,6 +400,11 @@ VulkanContext& engineVulkanContextNoWait();
 // Convenience: true if the engine context has been born and holds a live device.
 bool engineVulkanContextValid(std::source_location site = std::source_location::current());
 
+// ONE present-seal wait, then the context if it holds a live device (render ownership asserted as getOrCreateEngineVulkanContext does), else
+// null. Replaces the Valid-check-then-getOrCreate pair, which waited on the seal and took the present
+// mutex twice per call site (audit-cpu-astra-1212 item 5; plans/PERF-03.4-present-context-single-wait-1217.md).
+VulkanContext* engineVulkanContextIfValid(std::source_location site = std::source_location::current());
+
 // Submits on the shared engine context's graphics queue through the completion tracker (VulkanContext::submit). The only way an engine TU submits.
 inline VkResult submitGraphics(const VkSubmitInfo& si, VkFence fence) { return getOrCreateEngineVulkanContext().submit(si, fence); }
 
