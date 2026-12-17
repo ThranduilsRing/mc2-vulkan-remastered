@@ -46,6 +46,8 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
     state = "none"          # none -> started -> launched -> rostered -> debriefed -> settled -> launched ...
     contract = 0
     settled = 0
+    mission = ""
+    won_missions: set[str] = set()
     for i, (event, f) in enumerate(events, 1):
         where = f"line {i} event={event}"
         if event == "qualify":
@@ -68,6 +70,9 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
             if cid != contract + 1:
                 problems.append(f"{where}: contract {cid}, expected {contract + 1}")
             contract = cid if cid is not None else contract + 1
+            mission = f.get("mission", "").lower()
+            if mission and mission in won_missions:   # GAMEPLAY-18.12: a won mission is never offered again (either order)
+                problems.append(f"{where}: {mission} was already won")
             state = "launched"
         elif event == "roster":
             if state != "launched":
@@ -92,6 +97,8 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
             if None in (cbills, before, delta) or cbills != before + delta:
                 problems.append(f"{where}: ledger {before} + delta {delta} != {cbills} (paid twice or not at all)")
             settled += 1
+            if f.get("won") == "1" and mission:
+                won_missions.add(mission)
             state = "settled"
         elif event == "travel":   # GAMEPLAY-18.10: between contracts only; the fee leaves the ledger once and funds mirror it
             if state not in ("started", "settled"):

@@ -272,7 +272,8 @@ public:
 	// the stock way, then every contract launch is a campaign setCurrentMission, never the solo reset path, so pilots, mechs and C-bills
 	// carry over between missions. Empty string = done; otherwise the reason it was refused (nothing changed). The rules are the
 	// player's Game Rules, applied as the New Campaign menu path does (startNewCampaign, then setRules).
-	std::string			startCareer( std::string company, const mc2::rules::GameRules& rules );
+	std::string			startCareer( std::string company, const mc2::rules::GameRules& rules,
+							 mc2::career::Order order = mc2::career::Order::campaign );   // random: GAMEPLAY-18.12
 	std::vector<mc2::career::Contract> careerOffers();          // in order: qualified Carver V missions the campaign offers now
 	std::string			launchCareerContract();                     // fresh qualify + launchRefusal, then setCurrentMission + career.launch
 	mc2::career::RosterFacts careerRoster();                         // the logistics roster as ids (proof: a launch leaves it untouched)
