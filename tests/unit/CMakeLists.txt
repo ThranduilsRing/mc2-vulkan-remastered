@@ -1340,3 +1340,13 @@ endif()
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
 
 target_sources(mc2_tests PRIVATE test_brain_value_count.cpp)
+
+# PERF-54: exercise the production pure predicate and depth recipe overrides offline.
+mc2_height_slice(terrain_prepass_predicate GameOS/gameos/vulkan_terrain_island_internal.h
+    "constexpr bool terrainPrepassActive(" "struct TerrainPipelineRecipe {")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_prepass_predicate.inc" CONTENT "${terrain_prepass_predicate}")
+mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_island.cpp
+    "    if (r.depthOnly) {" "    unsigned n = 0;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")
+target_sources(mc2_tests PRIVATE test_terrain_depth_prepass.cpp)
+set_source_files_properties(test_terrain_depth_prepass.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
