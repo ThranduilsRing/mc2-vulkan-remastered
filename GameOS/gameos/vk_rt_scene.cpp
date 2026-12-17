@@ -32,6 +32,8 @@
 #include "../../RenderWorld/RenderWorld.h"
 #include "../../code/render_view.h"
 #include "../../code/sim_tick_clock.h"
+#include "../../mclib/battle_bench_sink.h"
+#include "diagnostic_trace.h"
 #include "gos_static_prop_batcher.h"
 #include "gos_static_prop_registry.h"
 #include "gos_static_prop_registry_internal.h"
@@ -1390,11 +1392,51 @@ void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeigh
     (void)ensureSunVisibility(*ctx, bake, feed, {feed.heightVersion, fineHeights ? feed.visualHeightVersion : 0}, {0.0f, 0.0f, 0.0f, 0.0f});
 }
 
+// PERF-54 (bench runs with MC2_DIAG_TAGS=SUN_BAKE only): one frames.jsonl "sunbake" row per frame, the bake state this frame leaves for the
+// terrain draw, joined to the gpu rows by frame: chunks ready overall and around the camera chunk, the strip position, both sun keys.
+struct SunBakeRow {
+    const TerrainSunBake& bake;
+    const Mc2TerrainTier1Feed& feed;
+    const char* status = "busy";
+    size_t cleared = 0;
+    ~SunBakeRow() {
+        const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
+        const float chunkWorld = kSunChunkQuads * 128.0f;
+        const int32_t cx = static_cast<int32_t>(std::floor((feed.halfMap - feed.cameraPosMC2[0]) / chunkWorld));
+        const int32_t cy = static_cast<int32_t>(std::floor((feed.halfMap - feed.cameraPosMC2[2]) / chunkWorld));
+        auto readyAt = [&](int32_t x, int32_t y) {
+            const size_t i = static_cast<size_t>(y) * side + static_cast<size_t>(x);
+            return x >= 0 && y >= 0 && x < static_cast<int32_t>(side) && y < static_cast<int32_t>(side) && i < bake.ready.size() && bake.ready[i];
+        };
+        uint32_t around = 0, aroundReady = 0;
+        for (int32_t y = cy - 1; y <= cy + 1; ++y)
+            for (int32_t x = cx - 1; x <= cx + 1; ++x)
+                if (x >= 0 && y >= 0 && x < static_cast<int32_t>(side) && y < static_cast<int32_t>(side)) { ++around; aroundReady += readyAt(x, y); }
+        float live[4]{};
+        (void)readMoverShadowSun(live);
+        char line[640];
+        const int len = std::snprintf(line, sizeof line,
+            "{\"type\":\"sunbake\",\"frame\":%llu,\"status\":\"%s\",\"batch\":%u,\"ready\":%zu,\"chunks\":%zu,\"cam\":[%d,%d],\"cam_ready\":%d,"
+            "\"near_ready\":%u,\"near\":%u,\"order_cam\":[%d,%d],\"next\":%d,\"first_group\":%u,\"mission_ready\":%d,\"cleared\":%zu,"
+            "\"sun_bake\":[%.9g,%.9g,%.9g,%.9g],\"sun_live\":[%.9g,%.9g,%.9g,%.9g]}\n",
+            static_cast<unsigned long long>(mc2::battlebench::frame), status, bake.batch,
+            static_cast<size_t>(std::count(bake.ready.begin(), bake.ready.end(), uint8_t{1})), bake.ready.size(), cx, cy, readyAt(cx, cy) ? 1 : 0,
+            aroundReady, around, bake.orderCameraChunk[0], bake.orderCameraChunk[1], bake.order.empty() ? -1 : static_cast<int32_t>(bake.order[bake.next]),
+            bake.firstGroup, mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed) ? 1 : 0, cleared,
+            bake.sun[0], bake.sun[1], bake.sun[2], bake.sun[3], live[0], live[1], live[2], live[3]);
+        if (len > 0 && len < static_cast<int>(sizeof line)) std::fputs(line, mc2::battlebench::output);   // one fputs: the sim worker shares the stream
+    }
+};
+
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists() || feed.mapSide <= 1 || !heights) return;
     State& s = State::instance();
     auto& bake = s.sunBake;
+    static const bool rowWanted = mc2_diag::tagRequested("SUN_BAKE");
+    std::optional<SunBakeRow> row;
+    if (rowWanted && mc2::battlebench::output) row.emplace(bake, feed);
+    auto note = [&row](const char* status) { if (row) row->status = status; };
     const VkDevice dev = ctx->device();
     auto& slot = bake.slots[ctx->frameContext().slot % bake.slots.size()];
     if (slot.batch) {
@@ -1405,16 +1447,20 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         slot.batch = 0;
     }
     float sun[4]{};
+    note(bake.unavailable ? "unavailable" : !s.tlas ? "no_tlas" : !s.tlasProps ? "no_props" : "no_sun");
     if (bake.unavailable || !s.tlas || !s.tlasProps || !readMoverShadowSun(sun)) return;
     const std::array<uint64_t, 2> heightVersions{feed.heightVersion, fineHeights ? feed.visualHeightVersion : 0};
     const std::array<float, 4> direction{sun[0], sun[1], sun[2], sun[3]};
     const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
     const uint32_t count = side * side;
+    note("unavailable");
     if (!ensureSunVisibility(*ctx, bake, feed, heightVersions, direction)) return;
+    note("complete");
     const bool first = bake.batch == 0;
     const bool sceneChanged = bake.snapshot != bake.published;
     if (!sceneChanged && !bake.firstGroup &&
         std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; })) return;
+    note("cutouts");
     mc2_hitch2::Scope hitchSlot("sun.slotCutouts");
     if (!ensureSunBakeSlot(*ctx, bake, slot)) {
         bake.unavailable = true;
@@ -1444,6 +1490,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     const bool missionReady = mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed);
     const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? kSunMissionGroups : kSunLoadGroups);
     const auto clear = sceneChanged ? invalidateSunChunks(s, feed.halfMap, side) : std::vector<uint32_t>{};
+    if (row) row->cleared = clear.size();
     if (!bake.firstGroup) {   // between chunks: the camera may have moved on, so the nearest unbaked chunk goes first
         const float chunkWorld = kSunChunkQuads * 128.0f;
         if (bake.orderCameraChunk[0] != static_cast<int32_t>(std::floor((feed.halfMap - feed.cameraPosMC2[0]) / chunkWorld)) ||
@@ -1454,6 +1501,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     // frequently modified chunk cannot repeatedly jump ahead of the others.
     for (uint32_t i = 0; i < count && bake.ready[bake.order[bake.next]]; ++i)
         bake.next = (bake.next + 1) % count;
+    note("complete");
     if (bake.ready[bake.order[bake.next]]) {
         bake.snapshot = bake.published;
         return;
@@ -1524,6 +1572,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     };
     auto done = [&bake](bool ok) { if (!ok) { bake.next = bake.batch = 0; bake.unavailable = true; } };
     if (ctx->submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) return;
+    note("baked");
     bake.snapshot = bake.published;
     slot.chunks = chunkReady ? 1 : 0;
     ++bake.batch;

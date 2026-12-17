@@ -61,12 +61,12 @@ ELEVATION_POSES = {"p12": ("low_horizon_0", {"proj": 12}), "p25": ("oblique_defa
 
 
 def elevation_scene(name):
-    """'<mission>@p12|p25|p35|p60[+night]' -> (mission, pose, night)."""
+    """'<mission>@p12|p25|p35|p60[+night]' -> (mission, pose, night); '@p12>p25>p60' (PERF-54) -> a pose list in that order, one launch."""
     mission, _, rest = name.partition("@")
-    key, _, phase = rest.partition("+")
-    base, over = ELEVATION_POSES[key]
-    pose = next(p for p in camera_poses(mission) if p["name"] == base) | over | {"name": key}
-    return mission, pose, phase == "night"
+    keys, _, phase = rest.partition("+")
+    poses = [next(p for p in camera_poses(mission) if p["name"] == ELEVATION_POSES[k][0]) | ELEVATION_POSES[k][1] | {"name": k}
+             for k in keys.split(">")]
+    return mission, poses if len(poses) > 1 else poses[0], phase == "night"
 
 
 def camera_poses(mission):
@@ -87,7 +87,7 @@ def sweep_pose(base, u):
 
 def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None, arm_env=None, pose=None, night=False):
     """Live mission (native lighting, sim running), camera cycling the CAMERA_SET, 4K; sweep=True: one continuous moving-camera sweep instead."""
-    poses = [pose] if pose else camera_poses(mission)
+    poses = pose if isinstance(pose, list) else [pose] if pose else camera_poses(mission)
     if sweep:
         base = next(p for p in poses if p["name"] == "low_horizon_0")
         poses = [sweep_pose(base, i / SWEEP_FRAMES) for i in range(SWEEP_FRAMES)]
