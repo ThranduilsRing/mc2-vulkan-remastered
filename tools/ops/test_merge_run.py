@@ -761,3 +761,8 @@ def _on_main(world, files):
     git(dev, "checkout", "-q", "-B", "main", "origin/main")
     commit(dev, files, "main change")
     git(dev, "push", "-q", "origin", "HEAD:main")
+
+
+def test_contracts_row_cap_is_owner_20_minutes():
+    """Owner 12-17 12:23: contracts gets a hard 20 min cap, never the 5x load factor (a slower contracts row is a hang)."""
+    assert mr.ROW_TIMEOUT["contracts"] == 20 * 60

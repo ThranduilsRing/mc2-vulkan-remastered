@@ -85,6 +85,7 @@ LOAD_FACTOR = 5
 ROW_TIMEOUT = {k: v * LOAD_FACTOR for k, v in {
     "build": 25 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60, "determinism:mc2_10": 6 * 60,
     "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 22 * 60}.items()}
+ROW_TIMEOUT["contracts"] = 20 * 60   # owner 12-17 12:23 "contracts only gets a 20 minute limit. it should never take that long even under load"
 DEFAULT_ROW_TIMEOUT = 900 * LOAD_FACTOR   # owner 12-17: load-tolerant (worst seen: det-deploy killed at 601 s)
 # Headless only: the gate's mission-load + tier1 (mc2_01 + mc2_10, validation on) are the window's GPU rows on the PC's one XTX; smoke-lite
 # repeated tier1 and held the lease 120 s in front of them (merge-1217-001055). The review's S4a: "drop smoke-lite from the merge set".
