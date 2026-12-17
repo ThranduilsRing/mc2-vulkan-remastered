@@ -1,6 +1,8 @@
 // Native ribbon submission; the queue preserves the post-renderLists drain order.
 #include "gos_particle_bridge_internal.h"
 #include "vulkan_vfx_geometry.h"
+#include "vfx_tube_soa.h"
+#include "Gates/gate.h"
 #include "beam_vfx.h"
 #include "hitch_stats.h"
 #include "../../mclib/fx/fx_render.h"
@@ -46,27 +48,16 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
             mc2::fmt::print_err("[VFX_TUBE] blend={} vertices={}\n", mode, numIndices);
         }
     }
-    const bool additive = mode == 2;
-    // Bit 11 of the blend word marks missile smoke puffs (local uv + seed; the fragment shader erodes their edge); bit 9 is the beam lane's.
-    const bool smokePuff = (blend & (2048 | 512)) == 2048;
     draw.additive = mode;
     draw.atlasColumns = kVfxCompactGeometryAtlas;
     const auto base = static_cast<uint32_t>(vertices.size());
+    const uint32_t flags = mc2vfx::tubeRibbonFlags(blend, untextured);   // one word per ribbon, shared with the SoA path (vfx_tube_soa.h)
     for (unsigned i = 0; i < numVerts; ++i) {
         mc2::fx::RenderVertex v{};
         std::copy_n(positions + i * 3, 3, v.position);
         std::copy_n(colors + i * 4, 4, v.color);
         std::copy_n(uvs + i * 2, 2, v.uv);
-        if (beam) {
-            v.flags = VfxGeometryTube | VfxGeometryUntextured | 512u | mc2::beam_vfx::vertexFlags(blend);
-            vertices.push_back(v);
-            continue;
-        }
-        constexpr uint32_t clampUv = 16u; // vfx_particle.frag geometry UV policy
-        v.flags = VfxGeometryTube | (additive ? VfxGeometryOneOne : 0u) |
-                  ((blend & 256) != 0 ? clampUv : 0u) |
-                  (mode == 4 || mode == 5 ? 512u : 0u) |
-                  (mode == 3 ? 1024u : 0u) | (untextured ? VfxGeometryUntextured : 0u) | (smokePuff ? 2048u : 0u);
+        v.flags = flags;
         vertices.push_back(v);
     }
     if (beam && (numVerts & 1u) == 0) {
@@ -106,6 +97,45 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
     for (unsigned n = 0; n < numIndices; ++n) elementIndices.push_back(base + indices[n]);
     draws.push_back(draw);
 }
+// SHADERIZE-01 (MC2_VFX_TUBE_VS=1): the frame's arena goes to the island as SoA records (vfx_tube_soa.h) and vfx_particle.vert
+// does the per-vertex work appendRibbon does above. Same rejections, same draw order, one draw per ribbon. False: the frame
+// batch is not open (or the island refused); the caller then takes the CPU path for this frame.
+std::vector<VfxTubeSoaHeader> soaHeaders;
+std::vector<uint32_t> soaIndices;
+bool tubeVsEnabled() {
+    static const bool on = mc2::gate::get<"MC2_VFX_TUBE_VS">();
+    return on;
+}
+template <class Resolve>
+bool submitSoa(Resolve&& resolveTexture) {
+    auto* pp = getGosPostProcess();
+    const auto* mvp = gos_GetTerrainMVPMat4();
+    if (!mc2_vk_vfx_island_enabled() || !pp || !mvp || !mc2_vk_vfx_native_batch_is_open()) return false;
+    soaHeaders.clear(); soaIndices.clear(); draws.clear();
+    for (const auto& r : ribbons) {
+        const unsigned texture = resolveTexture(r.mlrHandle);
+        const bool untextured = r.mlrHandle == 0;
+        const unsigned mode = static_cast<unsigned>(r.blendMode) & 255u;
+        const unsigned short* idx = ribbonIndices.data() + r.indexAt;
+        if ((!texture && !untextured) || mode > 5) continue;   // appendRibbon's rejections
+        if (std::any_of(idx, idx + r.numIndices, [&](auto i) { return i >= r.numVerts; })) continue;
+        VfxParticleDraw draw{};
+        draw.start = static_cast<uint32_t>(soaIndices.size());
+        draw.count = r.numIndices;
+        draw.texture = texture;
+        draw.additive = mode;
+        draw.atlasColumns = kVfxSoaTubeAtlas;
+        draw.soaHeader = static_cast<uint32_t>(soaHeaders.size());
+        soaHeaders.push_back({static_cast<uint32_t>(r.floatAt), r.numVerts, mc2vfx::tubeRibbonFlags(r.blendMode, untextured),
+                              mc2vfx::tubeRibbonOp(r.blendMode, r.numVerts)});
+        soaIndices.insert(soaIndices.end(), idx, idx + r.numIndices);   // widened, ribbon-local: no rebase
+        draws.push_back(draw);
+    }
+    if (draws.empty()) return true;
+    return mc2_vk_vfx_tube_soa_append(ribbonFloats.data(), static_cast<uint32_t>(ribbonFloats.size()), soaHeaders.data(),
+        static_cast<uint32_t>(soaHeaders.size()), soaIndices.data(), static_cast<uint32_t>(soaIndices.size()), draws.data(),
+        static_cast<uint32_t>(draws.size()), mvp, pp->getWidth(), pp->getHeight()) != 0;
+}
 void submit(const std::vector<mc2::fx::RenderVertex>& vertices, const std::vector<VfxParticleDraw>& draws) {
     auto* pp = getGosPostProcess();
     const auto* mvp = gos_GetTerrainMVPMat4();
@@ -138,20 +168,30 @@ extern "C" void gos_tube_ribbon_flush_deferred() {
     vertices.clear(); elementIndices.clear(); draws.clear(); resolved.clear();
     // Enqueue carries MLR pool indices, not GOS handles. Resolve after the
     // camera's ResolveTextures/ForceLoadImages, just like card groups.
-    { ZoneScopedN("Tube.Expand");
-    for (const auto& r : ribbons) {
-        auto entryIt = std::find_if(resolved.begin(), resolved.end(), [&](const auto& entry) { return entry.mlrHandle == r.mlrHandle; });
+    auto resolveTexture = [](unsigned mlrHandle) {
+        auto entryIt = std::find_if(resolved.begin(), resolved.end(), [&](const auto& entry) { return entry.mlrHandle == mlrHandle; });
         if (entryIt == resolved.end()) {
-            resolved.push_back({r.mlrHandle, 0});
+            resolved.push_back({mlrHandle, 0});
             entryIt = resolved.end() - 1;
-            if (r.mlrHandle && MidLevelRenderer::MLRTexturePool::Instance) {
-                auto* entry = (*MidLevelRenderer::MLRTexturePool::Instance)[r.mlrHandle];
+            if (mlrHandle && MidLevelRenderer::MLRTexturePool::Instance) {
+                auto* entry = (*MidLevelRenderer::MLRTexturePool::Instance)[mlrHandle];
                 if (entry && entry->GetImage()) entryIt->texture = entry->GetImage()->GetHandle();
             }
         }
+        return entryIt->texture;
+    };
+    if (tubeVsEnabled()) {
+        bool sent = false;
+        { ZoneScopedN("Tube.Soa"); mc2_hitch2::Scope zSoa("tube.soa"); sent = submitSoa(resolveTexture); }
+        if (sent) { ribbons.clear(); ribbonFloats.clear(); ribbonIndices.clear(); return; }
+        draws.clear();
+    }
+    { ZoneScopedN("Tube.Expand");
+    for (const auto& r : ribbons) {
+        const unsigned texture = resolveTexture(r.mlrHandle);
         const float* pos = ribbonFloats.data() + r.floatAt;
         appendRibbon(vertices, draws, pos, pos + static_cast<size_t>(r.numVerts) * 3, pos + static_cast<size_t>(r.numVerts) * 7,
-            r.numVerts, ribbonIndices.data() + r.indexAt, r.numIndices, entryIt->texture, r.mlrHandle == 0, r.blendMode);
+            r.numVerts, ribbonIndices.data() + r.indexAt, r.numIndices, texture, r.mlrHandle == 0, r.blendMode);
     } }
     { mc2_hitch2::Scope zSub("tube.submit"); submit(vertices, draws); }
     ribbons.clear(); ribbonFloats.clear(); ribbonIndices.clear();

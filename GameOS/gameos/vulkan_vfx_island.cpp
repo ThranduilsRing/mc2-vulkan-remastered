@@ -767,8 +767,10 @@ static int run_vfx(
     const void* particles, uint32_t particleCount,
     const VfxParticleDraw* draws, uint32_t drawCount,
     const float* worldToClipGL, const float* camRight, const float* camUp,
-    int w, int h, const uint32_t* indices = nullptr, uint32_t indexCount = 0) {
-    if (particleCount == 0 || drawCount == 0 || particles == nullptr || draws == nullptr) return 0;
+    int w, int h, const uint32_t* indices = nullptr, uint32_t indexCount = 0,
+    const float* soaWords = nullptr, uint32_t soaWordCount = 0, const VfxTubeSoaHeader* soaHeaders = nullptr, uint32_t soaHeaderCount = 0) {
+    // SHADERIZE-01: SoA tube ribbons (vfx_tube_soa.h) may be the frame's only native geometry.
+    if ((particleCount == 0 && soaHeaderCount == 0) || drawCount == 0 || (particles == nullptr && particleCount != 0) || draws == nullptr) return 0;
     if (w <= 0 || h <= 0 || worldToClipGL == nullptr) return 0;
     ZoneScopedN("VKIsl.Vfx.Run");   // VK-ISLAND-TRACY-1 per-call total (CPU)
 
@@ -785,7 +787,10 @@ static int run_vfx(
     const uint32_t stride = nativeIdx ? sizeof(mc2::fx::RenderVertex) : 64u;
     const VkDeviceSize needBytes = static_cast<VkDeviceSize>(particleCount) * stride;
     const VkDeviceSize partOff = mc2vk::alignUp(sizeof(VfxVsParams), slotCtx.frameAlignment());
-    const VkDeviceSize groupOff = mc2vk::alignUp(partOff + needBytes, slotCtx.frameAlignment());
+    // SoA tube words, then their headers, follow the RenderVertex array in the same binding (words[] from partOff).
+    const uint32_t soaWordBase = static_cast<uint32_t>(needBytes / 4u), soaHeaderWordBase = soaWordBase + soaWordCount;
+    const VkDeviceSize soaBytes = (static_cast<VkDeviceSize>(soaWordCount) + static_cast<VkDeviceSize>(soaHeaderCount) * 4u) * 4u;
+    const VkDeviceSize groupOff = mc2vk::alignUp(partOff + needBytes + soaBytes, slotCtx.frameAlignment());
     const VkDeviceSize indexOff = mc2vk::alignUp(groupOff + drawCount * sizeof(VfxIndexedGroup), slotCtx.frameAlignment());
     const mc2vk::FrameAlloc span = slotCtx.frameAlloc(indexOff + static_cast<VkDeviceSize>(indexCount) * sizeof(uint32_t));
     if (!span) { setFallback("frame_ring_alloc_failed"); s->disabled = true; return 0; }
@@ -799,7 +804,8 @@ static int run_vfx(
     std::vector<std::optional<VkDescriptorSet>> groupPage(drawCount);
     { ZoneScopedN("VKIsl.Vfx.Pages");
     for (uint32_t gi = 0; gi < drawCount; ++gi) {
-        if (draws[gi].count != 0 && (draws[gi].texture != 0 || draws[gi].atlasColumns == kVfxGeometryAtlas || draws[gi].atlasColumns == kVfxCompactGeometryAtlas))
+        if (draws[gi].count != 0 && (draws[gi].texture != 0 || draws[gi].atlasColumns == kVfxGeometryAtlas || draws[gi].atlasColumns == kVfxCompactGeometryAtlas ||
+                                     draws[gi].atlasColumns == kVfxSoaTubeAtlas))
             groupPage[gi] = get_page(s, draws[gi].texture, par);
         // The mesh bridge drew unresolved textures as white; preserve that fallback.
         if (!groupPage[gi] && draws[gi].atlasColumns == kVfxGeometryAtlas && draws[gi].start < particleCount &&
@@ -817,7 +823,11 @@ static int run_vfx(
         const VfxParticleDraw& d = draws[gi];
         if (d.count == 0) continue;
         if (static_cast<uint64_t>(d.start) + d.count > (nativeIdx ? indexCount : particleCount)) continue;
-        if (nativeIdx && (d.atlasColumns != kVfxCompactGeometryAtlas ||
+        if (nativeIdx && d.atlasColumns == kVfxSoaTubeAtlas) {   // ribbon-local indices against the draw's own header
+            if (d.soaHeader >= soaHeaderCount) continue;
+            const uint32_t n = soaHeaders[d.soaHeader].numVerts;
+            if (std::any_of(indices + d.start, indices + d.start + d.count, [=](auto i) { return i >= n; })) continue;
+        } else if (nativeIdx && (d.atlasColumns != kVfxCompactGeometryAtlas ||
             std::any_of(indices + d.start, indices + d.start + d.count, [=](auto i) { return i >= particleCount; }))) continue;
         if (!groupPage[gi]) continue;   // no resident texture: skipped, as the GL path does
         if (d.atlasColumns == kVfxVegetationAtlas) continue;   // vegetation draws through mc2_vk_vfx_vegetation_run
@@ -872,7 +882,16 @@ static int run_vfx(
     {
         ZoneScopedN("VKIsl.Vfx.Feed");   // VK-ISLAND-TRACY-1: particle staging
         if (nativeIdx) {
-            std::memcpy(static_cast<uint8_t*>(span.ptr) + partOff, particles, static_cast<size_t>(needBytes));
+            if (needBytes) std::memcpy(static_cast<uint8_t*>(span.ptr) + partOff, particles, static_cast<size_t>(needBytes));
+            if (soaHeaderCount) {   // one bulk copy of the SoA arena; headers become absolute word offsets in words[]
+                auto* soaDst = static_cast<uint8_t*>(span.ptr) + partOff + needBytes;
+                std::memcpy(soaDst, soaWords, static_cast<size_t>(soaWordCount) * 4u);
+                auto* headerDst = reinterpret_cast<VfxTubeSoaHeader*>(soaDst + static_cast<size_t>(soaWordCount) * 4u);
+                for (uint32_t i = 0; i < soaHeaderCount; ++i) {
+                    headerDst[i] = soaHeaders[i];
+                    headerDst[i].soaWord += soaWordBase;
+                }
+            }
             auto* dest = static_cast<uint8_t*>(span.ptr) + indexOff;
             for (const auto& item : items) {
                 const auto bytes = static_cast<size_t>(item.count) * sizeof(uint32_t);
@@ -896,7 +915,8 @@ static int run_vfx(
     // Record: one renderpass, per-group pipeline + sub-range draw. The draw list is copied out here (the caller's arrays do not outlive this call; the
     // pipelines and pages are resolved now, on the render thread) and the recording runs on a worker with the frame's other recorded islands
     // (VulkanContext::submitRecorded). It touches only the copies and handles it captured.
-    struct RecDraw { VkPipeline pipe; VkDescriptorSet page; VfxGroupPush push; uint32_t count; uint32_t start; };   // nativeIdx: count/start are indices
+    // nativeIdx: count/start are indices; firstInstance = the SoA tube header's word offset in words[] (0 for every other draw)
+    struct RecDraw { VkPipeline pipe; VkDescriptorSet page; VfxGroupPush push; uint32_t count; uint32_t start; uint32_t firstInstance = 0; };
     std::vector<RecDraw> recDraws;
     recDraws.reserve(plan.size());
     for (const mc2vfx::PlanDraw& pd : plan) {
@@ -907,7 +927,9 @@ static int run_vfx(
         if (indexed) want = s->indexedPipes[mc2vfx::plan_pipe(d.additive)].get();
         const VfxGroupPush push{ {d.u0, d.v0}, {d.us, d.vs}, d.atlasColumns, d.additive };
         const uint32_t expansion = d.atlasColumns == kVfxGeometryAtlas ? 1u : 6u;
-        recDraws.push_back({want, indexed ? VK_NULL_HANDLE : *groupPage[gi], push, nativeIdx ? pd.count : pd.count * expansion, nativeIdx ? pd.start : pd.start * expansion});
+        const uint32_t firstInstance = nativeIdx && d.atlasColumns == kVfxSoaTubeAtlas ? soaHeaderWordBase + d.soaHeader * 4u : 0u;
+        recDraws.push_back({want, indexed ? VK_NULL_HANDLE : *groupPage[gi], push, nativeIdx ? pd.count : pd.count * expansion,
+                            nativeIdx ? pd.start : pd.start * expansion, firstInstance});
     }
     if (recDraws.empty()) return 0;   // nothing drawable this frame: nothing is recorded or submitted
     const unsigned long groupsDrawn = static_cast<unsigned long>(recDraws.size());
@@ -952,7 +974,7 @@ static int run_vfx(
             }
             vkCmdPushConstants(cb, playout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(d.push), &d.push);
             mc2::battlebench::add(mc2::battlebench::DrawVfx);
-            if (nativeIdx) vkCmdDrawIndexed(cb, d.count, 1, d.start, 0, 0);
+            if (nativeIdx) vkCmdDrawIndexed(cb, d.count, 1, d.start, 0, d.firstInstance);
             else vkCmdDraw(cb, d.count, 1, d.start, 0);
         }
         mc2vk::dynrender::end(*dctx, cb);
@@ -1012,6 +1034,14 @@ int mc2_vk_vfx_indexed_run(const void* vertices, uint32_t vertexCount,
     return run_vfx(vertices, vertexCount, draws, drawCount, mvp, right, up, w, h, indices, indexCount);
 }
 extern "C" void mc2_vk_vfx_native_batch_begin() { g_nativeBatch.begin(); }
+extern "C" int mc2_vk_vfx_native_batch_is_open() { return g_nativeBatch.open ? 1 : 0; }
+int mc2_vk_vfx_tube_soa_append(const float* soaWords, uint32_t soaWordCount, const VfxTubeSoaHeader* headers, uint32_t headerCount,
+    const uint32_t* indices, uint32_t indexCount, const VfxParticleDraw* draws, uint32_t drawCount, const float* mvp, int w, int h) {
+    if (!g_nativeBatch.open || !soaWords || !soaWordCount || !headers || !headerCount || !indices || !indexCount || !draws || !drawCount ||
+        !mvp || w <= 0 || h <= 0) return 0;
+    ZoneScopedN("VKIsl.Vfx.AppendSoa");
+    return g_nativeBatch.appendSoa(soaWords, soaWordCount, headers, headerCount, indices, indexCount, draws, drawCount, mvp, w, h) ? 1 : 0;
+}
 extern "C" int mc2_vk_vfx_native_batch_end() {
     if (!g_nativeBatch.open) return 0;
     g_nativeBatch.open = false;
@@ -1019,7 +1049,9 @@ extern "C" int mc2_vk_vfx_native_batch_end() {
     return run_vfx(g_nativeBatch.vertices.data(), static_cast<uint32_t>(g_nativeBatch.vertices.size()), g_nativeBatch.draws.data(),
                    static_cast<uint32_t>(g_nativeBatch.draws.size()), g_nativeBatch.mvp, g_nativeBatch.hasCam ? g_nativeBatch.camRight : nullptr,
                    g_nativeBatch.hasCam ? g_nativeBatch.camUp : nullptr, g_nativeBatch.w, g_nativeBatch.h,
-                   g_nativeBatch.indices.data(), static_cast<uint32_t>(g_nativeBatch.indices.size()));
+                   g_nativeBatch.indices.data(), static_cast<uint32_t>(g_nativeBatch.indices.size()),
+                   g_nativeBatch.soaWords.data(), static_cast<uint32_t>(g_nativeBatch.soaWords.size()),
+                   g_nativeBatch.soaHeaders.data(), static_cast<uint32_t>(g_nativeBatch.soaHeaders.size()));
 }
 
 // Vegetation: GPU cull (cull -> scan -> compact) and the two indirect strips, in this island's own command buffer and parity slot. Nothing per instance
