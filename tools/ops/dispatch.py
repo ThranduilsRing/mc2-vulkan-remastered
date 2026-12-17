@@ -753,6 +753,8 @@ def real_claim_pool(branch: str, name: str = "") -> tuple[bool, str]:
 
 
 def real_start(argv: list[str], cwd: str, log: Path) -> int:
+    from smoke_lib import drive_guard   # DriveRefused is an OSError: the callers' launch-failed path releases the slot and writes DISPATCH-REFUSED
+    drive_guard.check(log.parent, drive_guard.FAST)
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as lf:
         p = subprocess.Popen(argv, cwd=cwd, env=console_child.scratch_env(), stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT,  # background-launch: allow headless claude lane, no window, no focus; never the game

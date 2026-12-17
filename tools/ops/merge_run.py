@@ -743,6 +743,13 @@ def main(argv=None) -> int:
         lane_pin.pin_self(repo)
     except Exception:  # noqa: BLE001 a pin failure never fails a merge
         pass
+    from smoke_lib import drive_guard   # owner 12-16: the G: scratch SSD died; exit 13 (environment) before any row
+    try:
+        drive_guard.check(a.install, drive_guard.FAST)
+        drive_guard.check(PROOFS, drive_guard.BULK)
+    except drive_guard.DriveRefused as ex:
+        print(f"[merge_run] {ex}", file=sys.stderr, flush=True)
+        return 13
     cfg = Cfg(a.window, repo, a.install, a.ops_dir, no_push=a.no_push, max_runtime=a.max_runtime, budget_s=a.budget_min * 60)
     return Merge(cfg).run()
 

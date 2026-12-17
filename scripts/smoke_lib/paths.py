@@ -1,6 +1,7 @@
 """Shared PC write destinations. Reference inputs and historical archives stay on E:."""
+import os
 
-WRITE_DRIVE = "G:"  # drive-path: ok PC write destinations; callers may override their own roots
+WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "G:").rstrip("/\\")  # drive-path: ok PC write destinations; MC2_WRITE_DRIVE (e.g. F:) moves every root while G: is dead (12-16); smoke_lib/drive_guard.py refuses a bad one
 INSTALL_ROOT = WRITE_DRIVE + "/mc2-installs"
 PROOF_ROOT = WRITE_DRIVE + "/mc2-proofs"
 CRASH_ROOT = WRITE_DRIVE + "/mc2-crashes"

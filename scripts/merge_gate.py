@@ -2784,6 +2784,13 @@ def main(argv=None):
         atexit.register(host_lease.close_gate_window)   # backstop; the main() finally below is the normal removal
     if args.j < 1:
         ap.error("-j must be positive")
+    if not (args.dry_run or args.preflight):   # owner 12-16: the G: scratch SSD died; never write proofs/installs onto whatever drive holds the letter
+        from smoke_lib import drive_guard
+        try:
+            drive_guard.check(args.proofs_dir or EROOT + "/mc2-proofs", drive_guard.BULK)
+            drive_guard.check(args.install or EROOT + "/mc2-installs", drive_guard.FAST)
+        except drive_guard.DriveRefused as ex:
+            ap.error(str(ex))
     global DECLARED_VIEWS
     try:
         DECLARED_VIEWS = parse_declared_views(args.declared_view)
