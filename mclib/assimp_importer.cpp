@@ -1075,6 +1075,19 @@ std::optional<float> clipDurationSec(const aiScene* scene, std::string_view clip
     return std::nullopt;
 }
 
+// PRECOOK-03 S4c-1: an entry's clip table (names, count, loop lengths) is read from its owned Rig when it has one, else from the scene.
+// Bit-identical: the Rig keeps the scene's clips in scene order with the same names, and mc2::skin::clipDurationSec(Rig) equals the scene
+// formula above bit for bit (S4a, tests/unit/test_skin_rig.cpp). After S4c no caller reads e.scene for clips; the scene fallback goes then.
+std::optional<float> entryClipDurationSec(const ImportedAnimEntry& e, std::string_view clip) {
+    return e.rig ? mc2::skin::clipDurationSec(*e.rig, clip) : clipDurationSec(e.scene, clip);
+}
+unsigned entryClipCount(const ImportedAnimEntry& e) {
+    return e.rig ? static_cast<unsigned>(e.rig->clips.size()) : e.scene->mNumAnimations;
+}
+std::string_view entryClipName(const ImportedAnimEntry& e, unsigned i) {
+    return e.rig ? std::string_view(e.rig->clips[i].name) : std::string_view(e.scene->mAnimations[i]->mName.C_Str());
+}
+
 // Every locomotion clip's travel curve and plant track for a registered mech. One function so the offline drift harness
 // measures exactly what the game builds. Installed MW5 and BT2018 packs carry no distanceCurves (the pack tool's curve
 // postdates the MW5 install; BT never had one): a locomotion clip's travel is derived from its feet (+Z forward), so its
@@ -1083,7 +1096,6 @@ std::optional<float> clipDurationSec(const aiScene* scene, std::string_view clip
 // clock is refined from their grounded feet. The knees' hinges come from the most bent pose of all planted clips, so
 // every pose is gathered before any track solves.
 void buildImportedPlants(ImportedAnimEntry& e, std::string_view path) {
-    const aiScene* scene = e.scene;
     const int feet[2] = {mc2skel::carryingBones(*e.plan, "j_LFoot").bone, mc2skel::carryingBones(*e.plan, "j_RFoot").bone};
     auto matrix = [](const mc2skel::GpuBone& bone) {
         glm::mat4 m;
@@ -1091,11 +1103,11 @@ void buildImportedPlants(ImportedAnimEntry& e, std::string_view path) {
             for (int c = 0; c < 4; ++c) m[c][r] = bone.m[r * 4 + c];
         return m;
     };
-    for (unsigned a = 0; a < scene->mNumAnimations && feet[0] >= 0 && feet[1] >= 0; ++a) {
-        const std::string clip = scene->mAnimations[a]->mName.C_Str();
+    for (unsigned a = 0; a < entryClipCount(e) && feet[0] >= 0 && feet[1] >= 0; ++a) {
+        const std::string clip(entryClipName(e, a));
         if (e.distanceCurves.contains(clip) || (!clip.starts_with("atlas_moveCoreWalk") &&
             !clip.starts_with("atlas_moveCoreRun") && !clip.starts_with("atlas_moveCoreSprint"))) continue;
-        const auto duration = clipDurationSec(scene, clip);
+        const auto duration = entryClipDurationSec(e, clip);
         if (!duration || !(*duration > 0)) continue;
         const int frames = std::max(1, static_cast<int>(std::ceil(*duration * 30.0f)));
         std::vector<std::array<glm::vec3, 2>> track(frames + 1);
@@ -1191,7 +1203,7 @@ void measureClipStrides(ImportedAnimEntry& e) {
             e.strideSpeed[clip] *= e.scale;
             continue;
         }
-        auto dur = clipDurationSec(e.scene, clip);
+        auto dur = entryClipDurationSec(e, clip);
         if (!dur || *dur < 0.1f) continue;
         const int frames = static_cast<int>(*dur * 30.0f);
         std::vector<aiVector3D> pos[2];
@@ -1394,7 +1406,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     e.plan = mc2skel::BuildPlan(scene, e.names);
     e.torsoTwist = mc2skel::ResolveTorsoTwist(*e.plan);
     LoadMechPackage(path, e.nodeManifest, e.aoTexName, e.normalTexName, e.ormTexName, &e.socketOffsets, &e.showcaseClip, &e.groundingRoles, &e.strideSpeed, &e.distanceCurves);
-    if (!e.showcaseClip.empty() && !clipDurationSec(scene, e.showcaseClip)) {
+    if (!e.showcaseClip.empty() && !entryClipDurationSec(e, e.showcaseClip)) {
         if (mc2_diag::tagRequested("MECH_IMPORT"))
             mc2::fmt::print_err("[MECH_IMPORT] unknown showcase clip '{}' in '{}'; using fallback\n", e.showcaseClip, path);
         e.showcaseClip.clear();
@@ -1403,10 +1415,10 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     // Initial clip: the pinned clip if any, else idle. Fall back to whatever the
     // scene's first clip is when even idle is absent, so the tick always animates.
     e.initialClip = !bake.forcedClip.empty() ? bake.forcedClip : std::string("atlas_moveCoreIdle");
-    auto d = clipDurationSec(scene, e.initialClip);
-    if (!d && scene->mNumAnimations > 0) {
-        e.initialClip = scene->mAnimations[0]->mName.C_Str();
-        d = clipDurationSec(scene, e.initialClip);
+    auto d = entryClipDurationSec(e, e.initialClip);
+    if (!d && entryClipCount(e) > 0) {
+        e.initialClip = std::string(entryClipName(e, 0));
+        d = entryClipDurationSec(e, e.initialClip);
     }
     e.scale = bake.scale;
     e.sourcePath = path;
@@ -1462,7 +1474,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"}) {
                 const auto found = e.distanceCurves.find(clip);
                 const auto plant = e.plants.find(clip);
-                const auto dur = clipDurationSec(scene, clip);
+                const auto dur = entryClipDurationSec(e, clip);
                 const mc2clip::DistanceCurve* c = found != e.distanceCurves.end() ? &std::get<1>(*found) : nullptr;
                 const float cycle = c ? c->distance.back() * e.scale : 0.0f, wu = mc2mechscale::worldUnitsPerMetre;
                 const float leg = plant != e.plants.end() ? std::get<1>(*plant).legLength * e.scale / wu : 0.0f;
@@ -1999,21 +2011,21 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
     mc2ground::AnchorStep bodyStep;   // this tick's body travel and turn, in the clip's frame: carries the planted feet
     if (preview) {
         const auto clip = mc2clip::resolveClip(preview->clip, s.activeClip,
-            [&](std::string_view name) { return clipDurationSec(e.scene, std::string(name)).has_value(); });
+            [&](std::string_view name) { return entryClipDurationSec(e, name).has_value(); });
         if (s.activeClip != clip) { s.activeClip = clip; s.clipTimeSec = 0; }
-        s.durationSec = clipDurationSec(e.scene, s.activeClip).value_or(0);
+        s.durationSec = entryClipDurationSec(e, s.activeClip).value_or(0);
         s.mode = preview->loop ? mc2clip::Mode::Loop : mc2clip::Mode::Once;
         s.playRate = preview->playing ? preview->rate : 0;
         if (preview->seek >= 0) { s.clipTimeSec = preview->seek; preview->seek = -1; }
-        if (preview->clips.empty()) for (unsigned i = 0; i < e.scene->mNumAnimations; ++i) {
-            const auto* a = e.scene->mAnimations[i];
-            preview->clips.push_back({a->mName.C_Str(), clipDurationSec(e.scene, a->mName.C_Str()).value_or(0)});
+        if (preview->clips.empty()) for (unsigned i = 0; i < entryClipCount(e); ++i) {
+            const std::string_view name = entryClipName(e, i);
+            preview->clips.push_back({std::string(name), entryClipDurationSec(e, name).value_or(0)});
         }
     } else if (advanceClock && motion.preview) {
-        const auto clip = mc2clip::previewClip(e.showcaseClip, e.scene->mNumAnimations ? e.scene->mAnimations[0]->mName.C_Str() : "",
-            [&](std::string_view name) { return clipDurationSec(e.scene, std::string(name)).has_value(); });
+        const auto clip = mc2clip::previewClip(e.showcaseClip, entryClipCount(e) ? entryClipName(e, 0) : std::string_view(""),
+            [&](std::string_view name) { return entryClipDurationSec(e, name).has_value(); });
         if (s.activeClip != clip) { s.activeClip = clip; s.clipTimeSec = 0; }
-        s.durationSec = clipDurationSec(e.scene, s.activeClip).value_or(1.0f);
+        s.durationSec = entryClipDurationSec(e, s.activeClip).value_or(1.0f);
         s.mode = mc2clip::Mode::Loop;
         s.playRate = 1.0f;
     } else if (advanceClock && e.pinnedClip.empty()) {
@@ -2046,9 +2058,9 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         mc2clip::Choice want = mc2clip::select(motion.gestureId, speed, turnRate, s.turnStreak,
                                                      motion.destroyed, finished, s.activeClip.c_str(), s.phase);
         want.clip = mc2clip::resolveClip(want.clip, s.activeClip,
-            [&](std::string_view name) { return clipDurationSec(e.scene, std::string(name)).has_value(); }).data();
+            [&](std::string_view name) { return entryClipDurationSec(e, name).has_value(); }).data();
         want.clip = mc2clip::standingClip(want.clip,
-            [&](std::string_view name) { return clipDurationSec(e.scene, std::string(name)).has_value(); }).data();
+            [&](std::string_view name) { return entryClipDurationSec(e, name).has_value(); }).data();
         // Forward gestures play the walk/run/sprint clip whose cadence (speed / stride, with the render stride gain) sits in
         // that gait's natural band for this mech's leg length (mc2clip::pickCadenceClip); the rate then follows from
         // stride and speed.
@@ -2077,7 +2089,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
             if (pick) want.clip = clips[*pick].name.data();
         }
         auto adopt = [&](const mc2clip::Choice& c, bool restart) {
-            if (auto nd = clipDurationSec(e.scene, c.clip)) {
+            if (auto nd = entryClipDurationSec(e, c.clip)) {
                 const float nextTime = mc2clip::locomotionPhase(s.clipTimeSec, s.durationSec, *nd);
                 const bool keepPhase = s.locomotion && c.locomotion && !restart;
                 // From a standing, one-shot or turn clip a locomotion clip starts at the phase whose stance already passes
@@ -2260,7 +2272,7 @@ void mc2mechanim::TickImportedMechs(float dt, unsigned frameStamp, const MechMot
         // PER-ACTOR: each actor instance advances its OWN clip + model-delta palette.
         ActorAnimState& s = e.actors[actorKey];
         if (authoritative) static_cast<mc2::sim::ImportedAnimState&>(s) = *authoritative;
-        if (!clipDurationSec(e.scene, s.activeClip) ||
+        if (!entryClipDurationSec(e, s.activeClip) ||
             !std::isfinite(s.durationSec) || s.durationSec <= 1e-4f) {
             // Restored state may refer to a clip absent from this scene.
             s.activeClip   = e.initialClip;
