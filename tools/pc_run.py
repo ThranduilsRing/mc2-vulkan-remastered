@@ -25,6 +25,7 @@ Rows (same grammar as tools/box_run.py):
   capture:<mission>:<bookmark-stem-or-FILE>[:K=V+K=V][@WxH] | seq:<mission>:<bookmark>[:frames[:drot[,dx,dy]]][@WxH]
   screen:<id> | determinism:<mission>[:audit] | saveload[:<mission>] | mission-load:<m1,m2,..> | scripted-moves | gpu-passes
   toy:<preset>[:<camera>] | scene:<scene>[:<camera>[:<preset>[:<args, + for spaces>]]] | toyfx:<fx|all>[:<presets>[:<WxH,..>[:<strip>]]]
+  toybeam:<fx|all>[:<presets>[:<WxH,..>[:<cameras ;-separated>]]]   (fire / no-fire toy pairs + tools/toy_scene/beam_readability.py table)
   ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH]   (builds the before ref in a scratch worktree, captures both, compares)
 Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux). unit-san[:asan-ubsan|:tsan] runs in WSL (tools/unit_san.py); syncval:imgui|resize|canary
 run through tools/local_syncval.py / tools/local_canary.py (docs/box-exit.md).
@@ -463,6 +464,16 @@ def plan(row: str, ctx: Ctx) -> Step:
         argv = [PY, "tools/toy_scene/fx_sheet.py", "--exe", ctx.toy_exe, "--cwd", inst, "--out", str(out / "toyfx"), "--fx", f[0] or "all",
                 "--presets", f[1] or "day,night", "--res", f[2] or "1920x1080", "--strip", f[3] or "0", "--gpu", LANE_GPU]
         return Step(r, name, "game", [{"argv": argv, "env": GPU_ENV}], 1800, needs_toy=True)
+    if r.startswith("toybeam:"):
+        # LOOK-TGT-A (look-neutral): every shot with its beams and without (`--fx none`: the toy ignores an unknown name, the last --fx wins),
+        # then beam width / flash size / hierarchy per pair against the review's reference table (toybeam/beam_table.md).
+        f = (r.split(":") + ["", "", "", ""])[1:5]
+        d = str(out / "toybeam")
+        argv = [PY, "tools/toy_scene/fx_sheet.py", "--exe", ctx.toy_exe, "--cwd", inst, "--out", d, "--fx", f[0] or "laser,mlaser,pulse,mpulse",
+                "--presets", f[1] or "day", "--res", f[2] or "1920x1080", "--cameras", f[3] or "game;low;close", "--gpu", LANE_GPU,
+                "--ab", "fire=", "bg=--fx none"]
+        return Step(r, name, "game", [{"argv": argv, "env": GPU_ENV}, {"argv": [PY, "tools/toy_scene/beam_readability.py", "batch", d]}], 1800,
+                    needs_toy=True)
     if r.startswith("ab:"):
         return Step(r, name, "game", [], 3600, prep="ab", note="builds the before ref in a scratch worktree (sccache), captures both arms, compares")
     if r.startswith("nvprof:"):
