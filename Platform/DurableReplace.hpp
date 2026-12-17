@@ -14,7 +14,7 @@ constexpr unsigned kReplaceRetryMs = 50;
 
 // flush(scratch) -> true when the scratch data reached the disk; move(scratch, final, errorOut) -> true on success, else sets the OS
 // error; sleep() waits kReplaceRetryMs. Returns true when the target now holds the scratch contents. On false the old target is
-// untouched; removing the scratch is the caller's job (saveStaged does it).
+// untouched; removing the scratch is the caller's job (saveStaged does it, and logs the failure).
 template <class Flush, class Move, class Sleep>
 bool durableReplace(std::string_view scratch, std::string_view finalPath, Flush&& flush, Move&& move, Sleep&& sleep)
 {
