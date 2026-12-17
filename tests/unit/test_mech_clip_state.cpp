@@ -103,6 +103,20 @@ TEST_CASE("clip state: entry clip table from the Rig equals the scene bit for bi
         if (want) { const float a = *got, b = *want; CHECK(std::memcmp(&a, &b, sizeof a) == 0); }
     }
     CHECK(*entryClipDurationSec(fromRig, "dup") == 0.5f);   // first wins: 10 / 20
+
+    // The Rig wins over the scene: an entry holding the Rig and a decoy scene answers from the Rig.
+    aiScene decoy;
+    decoy.mNumAnimations = 1;
+    decoy.mAnimations = new aiAnimation*[1];
+    decoy.mAnimations[0] = new aiAnimation;
+    decoy.mAnimations[0]->mName = "decoy"; decoy.mAnimations[0]->mDuration = 5; decoy.mAnimations[0]->mTicksPerSecond = 1;
+    ImportedAnimEntry rigOverDecoy;
+    rigOverDecoy.rig = fromRig.rig;
+    rigOverDecoy.scene = &decoy;
+    CHECK(entryClipCount(rigOverDecoy) == entryClipCount(fromScene));
+    CHECK(entryClipName(rigOverDecoy, 0) == "atlas_moveCoreIdle");
+    CHECK(!entryClipDurationSec(rigOverDecoy, "decoy").has_value());
+    CHECK(*entryClipDurationSec(rigOverDecoy, "dup") == 0.5f);
 }
 
 TEST_CASE("clip state: synthetic imported runtime is deterministic and clocks follow entry scale") {
