@@ -186,3 +186,17 @@ def test_zero_matching_binary_cases_exits_nonzero(monkeypatch, capsys):
     assert builder.main(["--run", "--only", "icon_atlas_harness"]) == 1
     assert len(commands) == 2
     assert "matched 0 doctest cases" in capsys.readouterr().out
+
+
+def test_failed_case_list_skips_a_declared_expected_abort(tmp_path, capsys):
+    """merge-1217-001055: the job_system death test announces `EXPECTED-ABORT <name>` and aborts by design; doctest prints its case as
+    CRASHED, so the failing-case list named test_job_system_harness.cpp beside the two real texture_decode reds (and could pin a tip on it)."""
+    log = tmp_path / "unit.log"
+    log.write_text("EXPECTED-ABORT job_system_harness/fatal_if_aborts_and_traces\n" + "=" * 20 + "\n"
+                   "A:\\s\\tests\\unit\\test_job_system_harness.cpp(585):\nTEST CASE:  job_system_harness/fatal_if_aborts_and_traces\n\n"
+                   "A:\\s\\tests\\unit\\test_job_system_harness.cpp(585): FATAL ERROR: test case CRASHED: SIGABRT\n" + "=" * 20 + "\n"
+                   "A:\\s\\tests\\unit\\test_texture_decode.cpp(405):\nTEST CASE:  Image: type 11\n\nA:\\s\\tests\\unit\\test_texture_decode.cpp(410): ERROR: CHECK( x )\n"
+                   + "=" * 20 + "\n", encoding="utf-8")
+    builder.print_failed_cases(log)
+    out = capsys.readouterr().out.split("---- failing doctest cases (file:line, name) ----", 1)[1]
+    assert "test_texture_decode.cpp(405)" in out and "job_system_harness" not in out

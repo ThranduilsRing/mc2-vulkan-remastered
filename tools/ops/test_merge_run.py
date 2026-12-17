@@ -273,7 +273,7 @@ def test_attribute_scores_named_files_then_the_only_runtime_tip():
     a, b, t = mr.Tip("a", "", "1", {"code/alpha_render.cpp"}), mr.Tip("b", "", "2", {"code/beta.cpp"}), mr.Tip("t", "", "3", {"tools/x.py"})
     assert mr.attribute("unit", "fail in C:\\src\\code\\alpha_render.cpp(12)", [a, b, t]) == [a]
     assert mr.attribute("unit", "no names here", [a, b, t]) == []
-    assert mr.attribute("smoke-lite", "crash", [a, t]) == [a]          # one runtime tip: a runtime-only row can only be it
+    assert mr.attribute("determinism:mc2_10", "crash", [a, t]) == [a]          # one runtime tip: a runtime-only row can only be it
     assert mr.attribute("lint", "nothing", [a, t]) == []
 
 
@@ -426,3 +426,31 @@ def test_contracts_run_beside_the_build_and_a_red_one_skips_the_full_gate(world)
     m.run()
     g1 = [c for c in bad.calls if c[0] in ("contracts", "gate")]
     assert g1[0][0] == "contracts" and ("gate", g1[0][1]) not in {(c[0], c[1]) for c in bad.calls}   # no full gate on the red stack
+
+
+def test_a_pc_run_row_is_attributed_from_its_detail_log_not_the_wrapper(world):
+    """merge-1217-001055: the unit row's own log is pc_run's 10-line wrapper; the failing doctest cases (test_texture_decode.cpp, touched by one
+    tip) sit in the `row=unit ... log=<detail>` file. Attribution must read that file: the tip is handed back with no rerun and no probe."""
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-tga", {"tests/unit/test_texture_decode.cpp": "x\n"})
+    detail = world["tmp"] / "pcrun" / "unit.log"
+    detail.parent.mkdir(parents=True, exist_ok=True)
+    detail.write_text("noise: A:\\Games\\mc2-slot01\\code\\a.cpp(12) logged in passing\n---- failing doctest cases (file:line, name) ----\nA:\\Games\\mc2-slot01\\tests\\unit\\test_texture_decode.cpp(405):  TEST CASE: x\n",
+                      encoding="utf-8")
+
+    def fail(n, slot):
+        if n == "unit" and (slot / "tests/unit/test_texture_decode.cpp").exists():
+            return 1, f"[pc_run] row=unit rc=1 secs=61 log={detail}\n[pc_run] verdict=FAIL rows=1 total=61s\n"
+        return 0, "ok"
+    rows = Rows(fail)
+    m, _, pushed, _ = make(world, rows)
+    assert m.run() == 0 and len(pushed) == 1
+    assert queue(world)["02-tga"][0] == "HANDBACK"
+    names = [c[0] for c in rows.calls]
+    assert names.count("unit") == 2 and "FLAKE" not in w135(world) and "rerun" not in w135(world)   # gate1 + the survivors' re-gate, no rerun
+
+
+def test_sim_chain_is_headless_so_the_gate_owns_the_one_gpu():
+    """The PC has one XTX. smoke-lite (run_smoke --lite: mc2_01/mc2_10 boot) repeats merge_gate's tier1 (mc2_01 + mc2_10, validation on) and held
+    the GPU lease 120 s while the gate's mission-load/tier1 waited (merge-1217-001055). The window's only GPU rows are the gate's."""
+    assert "smoke-lite" not in mr.SIM_CHAIN and all(n.startswith(("determinism:", "saveload:")) for n in mr.SIM_CHAIN)

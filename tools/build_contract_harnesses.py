@@ -179,6 +179,8 @@ def print_failed_cases(log_path):
     expected = set()
     for src in (REPO_ROOT / "tests" / "unit").glob("*.cpp"):
         expected.update(re.findall(r'TEST_CASE\("([^"]+)"\s*\*\s*doctest::should_fail', src.read_text(errors="replace")))
+    # A death test announces `EXPECTED-ABORT <case>` before aborting by design (test_job_system_harness.cpp); its CRASHED case is not a red.
+    expected.update(ln.split(None, 1)[1].strip() for ln in lines if ln.startswith("EXPECTED-ABORT ") and len(ln.split(None, 1)) == 2)
     print("---- failing doctest cases (file:line, name) ----")
     for i, ln in enumerate(lines):
         if not ln.startswith("TEST CASE:"):
