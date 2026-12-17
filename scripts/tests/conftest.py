@@ -17,6 +17,28 @@ for _p in (os.path.dirname(_SCRIPTS), _SCRIPTS):   # repo root (scripts.deploy_p
     if _p not in sys.path:
         sys.path.insert(0, _p)
 os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
+
+
+def _git_bash_first():
+    """A PATH with System32/WindowsApps ahead of Git (the dispatcher-launched gate's) makes shutil.which("bash") the WSL launcher,
+    which prints UTF-16 NULs instead of running the script (merge-1217-025038). Put Git's usr/bin first for every test here."""
+    import shutil
+    found = (shutil.which("bash") or "").lower()
+    if sys.platform != "win32" or (found and "system32" not in found and "windowsapps" not in found):
+        return
+    git = shutil.which("git")
+    if not git:
+        return
+    root = os.path.dirname(os.path.normpath(git))   # <Git>/cmd, <Git>/bin or <Git>/mingw64/bin
+    for _ in range(3):
+        root = os.path.dirname(root)
+        d = os.path.join(root, "usr", "bin")
+        if os.path.isfile(os.path.join(d, "bash.exe")):
+            os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+            return
+
+
+_git_bash_first()
 os.environ.setdefault("MC2_LINT_SLOTS_DIR", os.path.join(tempfile.gettempdir(), f"mc2-lint-slots-test-{os.getpid()}"))   # lint tests never share the real host slots
 os.environ["MC2_NO_CPU_PIN"] = "1"
 # A private build-token pool per test process: a test that reaches ninja_build or a harness build queues in a fake pool, never in the lanes' live one.
