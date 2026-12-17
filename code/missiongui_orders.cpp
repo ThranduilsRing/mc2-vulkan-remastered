@@ -72,7 +72,7 @@ void MissionInterfaceManager::dispatchMenuOrder(const mc2::order_menu::Order& ca
 // Classic left-click attack: same guard, same recipients in roster order, same behaviour as before the menu existed.
 void MissionInterfaceManager::doAttack()
 {
-	if ( userInput->getKeyDown( WAYPOINT_KEY ) || !target )
+	if ( waypointDown() || !target )
 	{
 		soundSystem->playDigitalSample( INVALID_GUI );
 		return; // don't do if in waypoint mode
@@ -871,13 +871,13 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 				order.pack(nullptr, nullptr);
 			}
 			if (MPlayer && !MPlayer->isServer()) {
-				MPlayer->sendPlayerOrder(&order, false, 1, &pMover, 0, nullptr, userInput->getKeyDown(WAYPOINT_KEY));
+				MPlayer->sendPlayerOrder(&order, false, 1, &pMover, 0, nullptr, waypointDown());
 				}
 			else
 			{
 				order.attackParams.range = static_cast<FireRangeType>(pMover->attackRange);
 				order.pack( nullptr, nullptr );
-				if ( userInput->getKeyDown( WAYPOINT_KEY ) ) // way point one
+				if ( waypointDown() ) // way point one
 				{
 					pMover->handleTacticalOrder(order, 0, true);
 				}

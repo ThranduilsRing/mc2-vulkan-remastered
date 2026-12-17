@@ -343,7 +343,7 @@ void MissionInterfaceManager::updateOldStyle( bool shiftDn, bool altDn, bool ctr
 
 	long commanderID = Commander::home->getId();
 	
-   	if ( userInput->getKeyDown( WAYPOINT_KEY ) || controlGui.getMines() )
+   	if ( waypointDown() || controlGui.getMines() )
    	{
 		drawWayPointPaths(); 	
 		//Can Never make a patrol path.  Causes movement wubbies!
@@ -719,7 +719,7 @@ void MissionInterfaceManager::updateAOEStyle(bool shiftDn, bool altDn, bool ctrl
 
 	long commanderID = Commander::home->getId();
 
-   	if ( userInput->getKeyDown( WAYPOINT_KEY ) || controlGui.getMines() )
+   	if ( waypointDown() || controlGui.getMines() )
    	{
 		drawWayPointPaths(); 	
 		//Can Never make a patrol path.  Causes movement wubbies!
@@ -1095,7 +1095,7 @@ void MissionInterfaceManager::updateWaypoints (void)
 {
 	// Update the waypoint markers so that they are visible and must happen AFTER camera update!!
 	// Or they wiggle something fierce.
-   	if ( userInput->getKeyDown( WAYPOINT_KEY ) || controlGui.getMines() )
+   	if ( waypointDown() || controlGui.getMines() )
    	{
    		Team* pTeam = Team::home;
    		for (long i=0;i<pTeam->getRosterSize();i++)
@@ -1337,7 +1337,7 @@ void MissionInterfaceManager::orderMenuService(bool overGui)
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
     std::optional<Item> choice;
     if (popupOpen) {
-        const bool canAttack = !userInput->getKeyDown(WAYPOINT_KEY); // classic issueAttack refuses while queueing waypoints
+        const bool canAttack = !waypointDown(); // classic issueAttack refuses while queueing waypoints
         float centres[5][2] = {};
         int rowIndex = 0;
         auto row = [&](mc2::czstring label, Item item, bool enabled) {
@@ -1389,7 +1389,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 	bool shiftDn = userInput->shift();
 	bool ctrlDn = userInput->ctrl();
 	bool altDn = userInput->alt();
-	bool wayPtDn = userInput->getKeyDown( WAYPOINT_KEY );
+	bool wayPtDn = waypointDown();
 
 	bool bRetVal = 0;
 
@@ -1405,7 +1405,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 	}
 
 
-	if ( gos_GetKeyStatus( WAYPOINT_KEY ) == KEY_RELEASED )
+	if ( waypointReleased() )
 	{
 		Team* pTeam  = Team::home;
 		for (long i = 0; i < pTeam->getRosterSize(); i++)

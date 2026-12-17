@@ -420,7 +420,7 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 	if ( !moverCount && !nonMoverCount )
 		currentCursor = mState_NORMAL;
 
-	if ( ( userInput->getKeyDown( WAYPOINT_KEY ) ) )
+	if ( ( waypointDown() ) )
 	{
 		currentCursor = mState_DONT;
 		return currentCursor;
@@ -741,7 +741,7 @@ long MissionInterfaceManager::makeNoTargetCursor( bool passable, bool lineOfSigh
 			cursorType = mState_NORMAL;
 
 	}
-	else if ( userInput->getKeyDown( WAYPOINT_KEY ) || controlGui.getMines() )
+	else if ( waypointDown() || controlGui.getMines() )
 	{
 		if ( controlGui.getMines() )
 		{
