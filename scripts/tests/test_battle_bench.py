@@ -331,3 +331,93 @@ def test_scope_check_flags_unscanned_scope_and_nested_scope_with_gap(evidence, c
     report = _with_passes(evidence, {"VKIsl.Terrain": 1.0, "VKIsl.NotInGameOS": 1.0, "VKIsl.Water.Absorb": 1.0, "gap:VKIsl.Water.Absorb": 0.5})
     assert report["gpu_scope_check"] == {"unknown": ["VKIsl.NotInGameOS"], "nested_with_gap": ["VKIsl.Water.Absorb"]}
     assert "WARNING GPU pass sum classification is unverified" in capsys.readouterr().out
+
+
+# --- PERF-03.7 GPU budget: the 3 ms GPU target split per pass group (owner 12-17 08:49) ---
+
+def test_checked_in_gpu_budget_covers_every_group_and_sums_to_target():
+    budget = bench.load_gpu_budget()
+    assert budget["target_ms"] == 3.0 and budget["resolution"] == [4096, 2160]
+    assert set(budget["passes"]) == set(bench.PASSES) | {bench.OTHER_PASS}
+    assert sum(budget["passes"].values()) == pytest.approx(3.0, abs=1e-9)
+
+
+@pytest.mark.parametrize("change,match", [
+    (lambda b: b["passes"].pop("water"), "pass groups"),
+    (lambda b: b["passes"].update(terrain=2.5), "sum to"),
+    (lambda b: b.update(pass_statistic="p42_ms"), "distribution"),
+])
+def test_bad_gpu_budget_file_is_refused(tmp_path, change, match):
+    budget = bench.load_gpu_budget()
+    change(budget)
+    path = tmp_path / "budget.json"
+    path.write_text(json.dumps(budget), encoding="utf-8")
+    with pytest.raises(ValueError, match=match):
+        bench.load_gpu_budget(path)
+
+
+def test_summarize_puts_unclaimed_top_level_scopes_in_other(evidence):
+    for row in evidence[1]:
+        if row["type"] == "gpu":
+            row["passes"] = {"VKIsl.Terrain": 2.0, "VKIsl.Terrain.Patches": 1.5, "VKIsl.Sky": 0.25, "VKIsl.LightLists": 0.5}
+    report = summarize(evidence)
+    assert sorted(report["gpu_other_scopes"]) == ["VKIsl.LightLists", "VKIsl.Sky"]   # the nested Patches stays inside Terrain
+    assert report["gpu_other"]["p50_ms"] == pytest.approx(0.75)
+
+
+def _gpu_report(scene="day-4096", frame_p99=2.5, terrain_p50=2.4, other_p50=0.1):
+    dist = lambda v: {"n": 10, "mean_ms": v, "p50_ms": v, "p95_ms": v, "p99_ms": v, "max_ms": v}
+    passes = {name: {"scopes": [], "timing": None} for name in bench.PASSES}
+    passes["terrain"]["timing"] = dist(terrain_p50)
+    return {"runs": [{"index": 1, "perf": {scene: {"gpu_frame": dist(frame_p99), "gpu_passes": passes, "gpu_other": dist(other_p50)}}}]}
+
+
+def test_gpu_budget_rows_pass_fail_and_unmeasured():
+    rows = bench.gpu_budget_rows(_gpu_report(), bench.load_gpu_budget())
+    assert rows[0] == "GPU BUDGET frame p99=2.500 vs 3.00 : PASS (non-blocking; run 1 day-4096)"
+    terrain = next(r for r in rows if r.startswith("GPU BUDGET terrain"))
+    assert terrain == "GPU BUDGET terrain p50=2.400 vs 1.80 : FAIL, +0.600 (non-blocking; run 1 day-4096)"
+    assert "GPU BUDGET water unmeasured vs 0.20 : UNMEASURED" in next(r for r in rows if " water " in r)
+    assert next(r for r in rows if " other " in r).endswith(": PASS (non-blocking; run 1 day-4096)")
+    assert len(rows) == 1 + len(bench.PASSES) + 1
+
+
+def test_gpu_budget_rows_skip_1080p_and_never_raise_on_a_bad_file(monkeypatch, tmp_path):
+    assert bench.gpu_budget_rows(_gpu_report(scene="day-1080p"), bench.load_gpu_budget()) == []
+    monkeypatch.setattr(bench, "GPU_BUDGET_FILE", tmp_path / "missing.json")
+    assert bench.gpu_budget_rows(_gpu_report())[0].startswith("GPU BUDGET unavailable:")
+
+
+def test_proportional_split_of_the_perf03_profile_sums_to_target():
+    measured = {"terrain": 3.32, "post": 0.80, "water": 0.33, "props": 0.25, "shadows": 0.18, "vegetation": 0.10,
+                "mechs": 0.10, "vfx": 0.08, "other": 0.36}
+    split = bench.proportional_split(measured, 3.0)
+    assert sum(split.values()) == pytest.approx(3.0, abs=1e-9)
+    assert max(split, key=split.get) == "terrain" and split["terrain"] == pytest.approx(1.80, abs=0.06)
+    with pytest.raises(ValueError):
+        bench.proportional_split({"terrain": 0.0}, 3.0)
+
+
+def test_split_from_a_bench_report_needs_every_group(tmp_path):
+    report = _gpu_report()
+    path = tmp_path / "battle-bench.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(ValueError, match="unmeasured groups"):
+        bench.split_from(path)
+    for entry in report["runs"][0]["perf"]["day-4096"]["gpu_passes"].values():
+        entry["timing"] = entry["timing"] or {"p50_ms": 0.1}
+    path.write_text(json.dumps(report), encoding="utf-8")
+    split = bench.split_from(path)
+    assert sum(split.values()) == pytest.approx(3.0, abs=1e-9) and split["terrain"] > split["water"]
+
+
+def test_gpu_budget_section_lands_in_the_report(tmp_path):
+    report = _budget_report(4.0, 14.0)
+    report["runs"][0]["perf"] = {"day-4096": dict(_gpu_report()["runs"][0]["perf"]["day-4096"], cpu_frame=report["runs"][0]["perf"]["day-4k"]["cpu_frame"])}
+    report.update(variance={}, budget_violations=[])
+    run = report["runs"][0]["perf"]["day-4096"]
+    run.update(gpu_pass_sum=None, sim_tick=run["cpu_frame"], memory={"vram_peak_mib": 0}, load_ms=0, tick_spikes_over_1ms=[],
+               catch_up_bursts=[], max_ticks_per_frame=1, world={"new_destructions": 0, "movers_peak": 0})
+    assert bench.write_report(report, tmp_path) is None
+    text = (tmp_path / "battle-bench.md").read_text(encoding="utf-8")
+    assert "GPU BUDGET frame p99=2.500 vs 3.00 : PASS" in text and "GPU BUDGET terrain p50=2.400 vs 1.80 : FAIL" in text
