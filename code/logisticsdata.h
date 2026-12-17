@@ -278,6 +278,7 @@ public:
 	// goes to debrief (won only on its own mission). settleCareer pays the contract's own delta into the C-bills once and mirrors them.
 	void				careerDebrief( bool won );
 	std::string			settleCareer();
+	std::string			travelCareer( std::string_view to );   // GAMEPLAY-18.10: jump between contracts; fee from the C-bills once
 	// An in-session mod-layer switch: everything read from the old layers (components, pilots, variants, vehicles, buildings, the
 	// campaign tree) is dropped and the front-end data loads again from the new ones. Every screen's pointer into it is stale after.
 	void				reloadForModLayers();

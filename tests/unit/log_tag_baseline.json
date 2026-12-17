@@ -2395,6 +2395,35 @@
    "stream": "log",
    "keys": [
     "event",
+    "from",
+    "to",
+    "cbills"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "from",
+    "to",
+    "days",
+    "cost",
+    "cbills_before",
+    "cbills",
+    "funds",
+    "day"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
     "mission"
    ],
    "count": 1

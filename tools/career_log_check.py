@@ -5,6 +5,7 @@ WHAT: reads a game log (a stdout/stderr capture or mc2.log), keeps the `[CAREER 
 (GAMEPLAY-18.5/18.6, career B): one `start`, then per contract `launch` -> `roster kept=1` -> `debrief` -> `settle`, contract ids rising
 by one, every settle mirroring the ledger (`funds` == `cbills`, `cbills` == `cbills_before` + `delta`: one money source, nothing paid
 twice; the debrief row logs the ledger BEFORE the campaign's own completion pay, so the ledger may legitimately move between debrief and settle), and no `roster_changed` / `settle_refused` / `debrief_refused` / `launch_refused` line. `qualify` lines may appear anywhere.
+`travel` lines (GAMEPLAY-18.10) may sit between contracts: `cbills` == `cbills_before` - `cost` and `funds` == `cbills`.
 WHY: the career B proofs (briefs 311-314) read these lines instead of eyeballing a log.
 
   py -3 tools/career_log_check.py LOG [--contracts N] [--allow-refused]
@@ -21,7 +22,7 @@ import sys
 
 LINE = re.compile(r"\[CAREER v1\] event=(\w+)(.*)$")
 FIELD = re.compile(r'(\w+)=("[^"]*"|\S+)')
-ERRORS = ("roster_changed", "settle_refused", "debrief_refused")
+ERRORS = ("roster_changed", "settle_refused", "debrief_refused", "travel_refused")
 
 
 def parse(text: str) -> list[tuple[str, dict[str, str]]]:
@@ -92,6 +93,14 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
                 problems.append(f"{where}: ledger {before} + delta {delta} != {cbills} (paid twice or not at all)")
             settled += 1
             state = "settled"
+        elif event == "travel":   # GAMEPLAY-18.10: between contracts only; the fee leaves the ledger once and funds mirror it
+            if state not in ("started", "settled"):
+                problems.append(f"{where}: travel while {state}")
+            funds, cbills, before, cost = (_int(f, k) for k in ("funds", "cbills", "cbills_before", "cost"))
+            if funds is None or funds != cbills:
+                problems.append(f"{where}: career funds {funds} do not mirror the ledger {cbills}")
+            if None in (cbills, before, cost) or cost < 0 or cbills != before - cost:
+                problems.append(f"{where}: ledger {before} - cost {cost} != {cbills} (fee charged twice or not at all)")
     if state == "none":
         problems.append("no start line")
     if settled < contracts:

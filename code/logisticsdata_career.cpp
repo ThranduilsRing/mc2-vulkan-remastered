@@ -6,6 +6,7 @@
 #include "logisticsdata_internal.h"
 #include "career_content.h"
 #include "career_launch.h"
+#include "career_travel.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
@@ -120,5 +121,25 @@ std::string LogisticsData::settleCareer()
 	}
 	MC2_LOG(Core, Info, "[CAREER v1] event=settle contract={} won={} delta={} cbills_before={} cbills={} funds={} day={} reputation={}", id,
 		career.result.won ? 1 : 0, delta, before, getCBills(), career.funds, career.day, career.reputation);
+	return {};
+}
+
+std::string LogisticsData::travelCareer( std::string_view to )
+{
+	namespace cr = mc2::career;
+	// GAMEPLAY-18.10 (C2). The jump fee leaves the logistics C-bills once; career.funds mirrors them (B decision 1).
+	const long before = getCBills();
+	if ( auto why = cr::travelRefusal( career, to, before ); !why.empty() ) return why;
+	const auto route = cr::findRoute( career.location, to );
+	const std::string from = career.location;
+	decrementCBills( static_cast<int>( route->cost ) );
+	if ( !cr::travel( career, to, getCBills() ) )
+	{
+		addCBills( static_cast<int>( route->cost ) );   // refused after the fee: put it back, move nothing
+		MC2_LOG(Core, Error, "[CAREER v1] event=travel_refused from={} to={} cbills={}", from, to, getCBills());
+		return "the jump could not be made";
+	}
+	MC2_LOG(Core, Info, "[CAREER v1] event=travel from={} to={} days={} cost={} cbills_before={} cbills={} funds={} day={}", from, to,
+		route->days, route->cost, before, getCBills(), career.funds, career.day);
 	return {};
 }
