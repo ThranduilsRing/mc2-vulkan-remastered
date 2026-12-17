@@ -200,8 +200,8 @@ def distribution(values):
             **{f"p{p}_ms": values[math.ceil(p / 100 * len(values)) - 1] for p in (50, 95, 99)}}
 
 
-# Frame-time budget (ms) for the non-blocking FRAME BUDGET row. The owner has NOT decided these numbers.
-# Old proposal: no frame over 15 ms in a 5 min 4K battle (max). None = unset (row says UNSET until the owner picks).
+# Frame-time budget (ms) for the non-blocking FRAME BUDGET row (CPU frame). The owner's 12-17 decision is GPU-side (the GPU BUDGET
+# rows below: a split of the 3 ms GPU target); the CPU p99 stays unset. Old proposal kept: no frame over 15 ms in a 5 min 4K battle.
 FRAME_BUDGET_MS = {"p99_ms": None, "max_ms": 15.0}
 
 
@@ -223,6 +223,100 @@ def frame_budget_rows(report, budget=None):
             p99, mx, verdict = frame_budget_verdict(row["cpu_frame"], budget)
             rows.append(f"FRAME BUDGET p99={p99:.3f} max={mx:.3f} vs {shown} : {verdict} (non-blocking; CPU frame ms, run {run['index']} {scene})")
     return rows
+
+
+# GPU budget (PERF-03.7, owner 12-17 08:49 "budgets are a split of the 3 ms GPU target"): the target split over the PASSES groups plus
+# "other" (every top-level scope no group claims). docs/perf/gpu-budget-3ms.json holds the split; the rows are informational and
+# never change the exit status. The split is shaped for 4096x2160 (--resolution 4096); 3840x2160 rows read slightly optimistic.
+GPU_BUDGET_FILE = ROOT / "docs/perf/gpu-budget-3ms.json"
+OTHER_PASS = "other"
+GPU_BUDGET_SCENES = ("4k", "4096")   # scene key suffixes the 4K-shaped budget is reported for; 1080p rows would be meaningless
+_STATISTICS = ("p50_ms", "p95_ms", "p99_ms", "mean_ms", "max_ms")
+
+
+def load_gpu_budget(path=None):
+    """The checked-in split. ValueError unless every PASSES group plus 'other' has a budget and the budgets sum to target_ms."""
+    path = GPU_BUDGET_FILE if path is None else Path(path)
+    budget = json.loads(path.read_text(encoding="utf-8"))
+    names = set(PASSES) | {OTHER_PASS}
+    if set(budget["passes"]) != names:
+        raise ValueError(f"{path}: pass groups {sorted(budget['passes'])} != {sorted(names)}")
+    if abs(sum(budget["passes"].values()) - budget["target_ms"]) > 1e-6:
+        raise ValueError(f"{path}: passes sum to {sum(budget['passes'].values()):.3f} ms, not target_ms {budget['target_ms']}")
+    for key in ("frame_statistic", "pass_statistic"):
+        if budget[key] not in _STATISTICS:
+            raise ValueError(f"{path}: {key} {budget[key]!r} is not a distribution() field")
+    return budget
+
+
+def proportional_split(measured, target_ms, step=0.05):
+    """Split target_ms over the measured groups in proportion to their cost, rounded to `step` ms; the rounding remainder goes to the
+    most expensive group so the split sums to target_ms exactly. measured: {group: ms}."""
+    total = sum(measured.values())
+    if not total > 0:
+        raise ValueError("nothing measured to split")
+    split = {k: round(v / total * target_ms / step) * step for k, v in measured.items()}
+    biggest = max(measured, key=measured.get)
+    split[biggest] += target_ms - sum(split.values())
+    return {k: round(v, 6) for k, v in split.items()}
+
+
+def scene_pass_costs(row, statistic):
+    """{group: ms} of one summarized scene (PASSES groups plus 'other'); unmeasured groups are absent, never zero."""
+    costs = {name: entry["timing"][statistic] for name, entry in row.get("gpu_passes", {}).items() if entry.get("timing")}
+    if row.get("gpu_other"):
+        costs[OTHER_PASS] = row["gpu_other"][statistic]
+    return costs
+
+
+def gpu_budget_rows(report, budget=None):
+    """One GPU frame row and one row per budgeted group for every 4K-class scene: PASS/FAIL/UNMEASURED, never an exit status."""
+    if budget is None:
+        try:
+            budget = load_gpu_budget()
+        except (OSError, ValueError, KeyError) as exc:
+            return [f"GPU BUDGET unavailable: {exc}"]
+    fs, ps, target = budget["frame_statistic"], budget["pass_statistic"], budget["target_ms"]
+    rows = []
+    for run in report["runs"]:
+        for scene, row in run["perf"].items():
+            if not scene.endswith(GPU_BUDGET_SCENES):
+                continue
+            where = f"non-blocking; run {run['index']} {scene}"
+            frame = row.get("gpu_frame")
+            if frame:
+                value = frame[fs]
+                rows.append(f"GPU BUDGET frame {fs[:-3]}={value:.3f} vs {target:.2f} : {'PASS' if value <= target else 'FAIL'} ({where})")
+            else:
+                rows.append(f"GPU BUDGET frame unmeasured vs {target:.2f} : UNMEASURED ({where})")
+            costs = scene_pass_costs(row, ps)
+            for name, limit in budget["passes"].items():
+                if name not in costs:
+                    rows.append(f"GPU BUDGET {name} unmeasured vs {limit:.2f} : UNMEASURED ({where})")
+                    continue
+                value = costs[name]
+                over = f", +{value - limit:.3f}" if value > limit else ""
+                rows.append(f"GPU BUDGET {name} {ps[:-3]}={value:.3f} vs {limit:.2f} : {'PASS' if value <= limit else 'FAIL'}{over} ({where})")
+    return rows
+
+
+def split_from(path, scene=None, statistic="p50_ms", target_ms=None):
+    """Proportional split of a measured profile: a battle-bench.json (first run; `scene` or its first 4K-class scene) or a flat
+    {group: ms} JSON. Returns the 'passes' block for docs/perf/gpu-budget-3ms.json."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    target_ms = load_gpu_budget()["target_ms"] if target_ms is None else target_ms
+    if "runs" in data:
+        perf = data["runs"][0]["perf"]
+        scene = scene or next((k for k in perf if k.endswith(GPU_BUDGET_SCENES)), None)
+        if scene not in perf:
+            raise ValueError(f"no scene {scene!r} in {path} (have {sorted(perf)})")
+        measured = scene_pass_costs(perf[scene], statistic)
+    else:
+        measured = {k: float(v) for k, v in data.items()}
+    missing = (set(PASSES) | {OTHER_PASS}) - set(measured)
+    if missing:
+        raise ValueError(f"{path}: unmeasured groups {sorted(missing)}: a split needs every group measured")
+    return proportional_split(measured, target_ms)
 
 
 def sha_file(path):
@@ -492,6 +586,10 @@ def summarize(directory, log, scenario):
         matched = pass_bucket_scopes(prefixes, scopes)
         # No matching producer means unmeasured, never a fabricated zero.
         by_pass[name] = {"scopes": matched, "timing": distribution([sum(r["passes"].get(k, 0) for k in matched) for r in gpu]) if matched else None}
+    # "other": top-level scopes no group claims (sky, light lists, HZB, present/HUD, RT upkeep...); nested children are already inside
+    # their parent's time. Per frame, so its distribution is real, not a sum of per-scope percentiles.
+    claimed = {k for entry in by_pass.values() for k in entry["scopes"]}
+    other = [k for k in scopes if k not in claimed and k not in NESTED_GPU_SCOPES]
     times = dict((name, float(value)) for name, value in re.findall(r"\[TIMING v1\] event=(\w+) elapsed_ms=([\d.]+)", log))
     ack = (directory / "commands.txt.ack").read_text(encoding="utf-8", errors="replace")
     spawn_acks = re.findall(r"spawn clone .*? -> (\w+) \(([^\n]+)\)", ack)
@@ -503,6 +601,8 @@ def summarize(directory, log, scenario):
     return {"gpu_incomplete_frames": len(incomplete), "gpu_frame": distribution([r["ms"] for r in gpu]), "gpu_passes": by_pass,
             "gpu_pass_sum": distribution([gpu_pass_sum(r["passes"]) for r in gpu]),
             "gpu_gap_sum": distribution([gpu_gap_sum(r["passes"]) for r in gpu]), "gpu_scope_check": scope_check,
+            "gpu_other": distribution([sum(r["passes"].get(k, 0) for k in other) for r in gpu]) if other else None,
+            "gpu_other_scopes": other,
             "gpu_scopes": {k: distribution([r["passes"].get(k, 0) for r in gpu]) for k in scopes},
             "cpu_frame": distribution([r["ms"] for r in cpu]), "sim_tick": distribution([r["ms"] for r in ticks]),
             "tick_spikes_over_1ms": [r for r in ticks if r["ms"] > 1],
@@ -633,7 +733,7 @@ def write_report(report, out):
                 cells = " | ".join(f"{t[f'p{p}_ms']:.3f}" if t else "unmeasured" for p in (50,95,99))
                 lines.append(f"| {run['index']} / {scene} | {name} | {cells} |")
             notes.append(f"{run['index']}/{scene}: {len(row['tick_spikes_over_1ms'])} ticks >1ms; {len(row['catch_up_bursts'])} catch-up bursts; max {row['max_ticks_per_frame']} ticks/frame; {row['world']['new_destructions']} destructions; {row['world']['movers_peak']} movers.")
-    lines += ["", *notes, "", "Load policy: first launch vs repeated launch; OS/driver disk caches uncontrolled. CPU frame is elapsed work before the FPS cap, including driver waits. GPU frame is the first-to-last timestamped scope span, excluding present/vsync; pass sum excludes nested scopes and gap: idle rows. Host load is sampled before and after each process, not continuously; every mc2 PID in these snapshots belongs to another run. Remaining scopes are in JSON. VRAM is sampled, working set is OS lifetime peak.", "", "Variance (p95 max-min / mean):", "", "```json", json.dumps(report.get("variance", {}), indent=2), "```", "", "Frame budget (p99/max CPU frame ms; informational, never changes the exit status):", "", *frame_budget_rows(report), "", "Budget overruns (ms above p95 ceiling):", "", "```json", json.dumps(report.get("budget_violations", []), indent=2), "```", "", f"Montage: {out / 'montage.png'}"]
+    lines += ["", *notes, "", "Load policy: first launch vs repeated launch; OS/driver disk caches uncontrolled. CPU frame is elapsed work before the FPS cap, including driver waits. GPU frame is the first-to-last timestamped scope span, excluding present/vsync; pass sum excludes nested scopes and gap: idle rows. Host load is sampled before and after each process, not continuously; every mc2 PID in these snapshots belongs to another run. Remaining scopes are in JSON. VRAM is sampled, working set is OS lifetime peak.", "", "Variance (p95 max-min / mean):", "", "```json", json.dumps(report.get("variance", {}), indent=2), "```", "", "Frame budget (p99/max CPU frame ms; informational, never changes the exit status):", "", *frame_budget_rows(report), "", "GPU budget (PERF-03.7: the 3 ms GPU target split per pass group, docs/perf/gpu-budget-3ms.json, shaped for 4096x2160; informational, never changes the exit status):", "", *gpu_budget_rows(report), "", "Budget overruns (ms above p95 ceiling):", "", "```json", json.dumps(report.get("budget_violations", []), indent=2), "```", "", f"Montage: {out / 'montage.png'}"]
     (out / "battle-bench.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     (out / "battle-bench.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -707,13 +807,19 @@ def main():
     parser.add_argument("--acceptance", action="store_true",
                         help="orchestrator acceptance bench in a quiet window: hold the exclusive host lease around each launch "
                              "(without it launches use a normal slot and the numbers are provisional)")
-    parser.add_argument("--resolution", choices=("all", "1080p", "4k"), default="all")
+    parser.add_argument("--resolution", choices=("all", "1080p", "4k", "4096"), default="all",
+                        help="all = 4k (3840x2160) + 1080p; 4096 = 4096x2160, the native size of the 3 ms GPU target (asked for by name only)")
+    parser.add_argument("--split-from", type=Path, metavar="JSON",
+                        help="print the proportional 3 ms split of a measured battle-bench.json (or flat {group: ms} JSON) and exit")
+    parser.add_argument("--split-scene", help="with --split-from: the scene key (default: the first 4K-class scene)")
     parser.add_argument("--diff", nargs=2, type=Path, metavar=("BEFORE", "AFTER"))
     parser.add_argument("--baseline-exe", type=Path,
                         help="also bench this non-HEAD exe (a clean build of an earlier commit) with the same options and print "
                              "baseline vs --exe side by side; the baseline report lands in <out>-baseline")
     parser.add_argument("--allow-non-head", action="store_true", help=argparse.SUPPRESS)  # set for the baseline child run
     args = parser.parse_args()
+    if args.split_from:
+        print(json.dumps({"passes": split_from(args.split_from, args.split_scene)}, indent=2)); return 0
     if args.diff:
         diff(*(json.loads(p.read_text(encoding="utf-8")) for p in args.diff)); return 0
     if args.stock_corner:
@@ -765,9 +871,10 @@ def main():
     for i in range(1, args.runs + 1):
         run = {"index": i, "perf": {}, "captures": []}
         for phase in ("day", "night"):
-            sizes = (("4k", (3840, 2160)), ("1080p", (1920, 1080)))
+            # "4096" is the native acceptance size of the 3 ms GPU target (owner 12-12); it runs only when asked for by name.
+            sizes = (("4k", (3840, 2160)), ("1080p", (1920, 1080)), ("4096", (4096, 2160)))
             for name, size in sizes:
-                if args.resolution != "all" and name != args.resolution:
+                if (args.resolution != "all" and name != args.resolution) or (args.resolution == "all" and name == "4096"):
                     continue
                 key = f"{phase}-{name}"
                 print(f"[battle-bench] run {i}/{args.runs} {key}", flush=True)
@@ -783,7 +890,7 @@ def main():
         for scene in report["runs"][0]["perf"]}
     violations = []
     for scene in report["runs"][0]["perf"]:
-        four_k = scene.endswith("4k")
+        four_k = scene.endswith(GPU_BUDGET_SCENES)
         budgets = [("gpu_frame", 5.0)] if four_k else [("cpu_frame", 1.0)]
         budgets.append(("terrain", 0.5 if four_k else 0.15))
         for metric, budget in budgets:
