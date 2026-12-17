@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
+#include <string_view>
 
 namespace mc2::cockpit {
 namespace {
@@ -27,10 +29,13 @@ struct Reader {
     size_t binSize;
     std::string* err;
 
-    bool fail(const char* msg) { if (err && err->empty()) *err = msg; return false; }
+    std::nullopt_t fail(std::string_view msg) { if (err && err->empty()) *err = std::string(msg); return std::nullopt; }
 
-    // One accessor's element `i` as `n` floats (normalized integer attributes are decoded as glTF defines them).
-    bool accessorInfo(int index, size_t& count, int& comps, int& ctype, const uint8_t*& base, size_t& stride, bool& normalized) {
+    // One accessor's layout in the binary chunk (normalized integer attributes are decoded as glTF defines them).
+    struct Accessor { size_t count = 0; int comps = 0, ctype = 0; const uint8_t* base = nullptr; size_t stride = 0; bool normalized = false; };
+    std::optional<Accessor> accessorInfo(int index) {
+        Accessor acc;
+        auto& [count, comps, ctype, base, stride, normalized] = acc;
         if (index < 0 || !doc.contains("accessors") || static_cast<size_t>(index) >= doc["accessors"].size()) return fail("accessor index");
         const json& a = doc["accessors"][index];
         if (a.contains("sparse")) return fail("sparse accessors are not supported");
@@ -50,7 +55,7 @@ struct Reader {
         const size_t len = count ? (count - 1) * stride + csize * comps : 0;
         if (bv.value("buffer", 0) != 0 || off + len > binSize) return fail("accessor range outside the binary chunk");
         base = bin + off;
-        return true;
+        return acc;
     }
 
     static float comp(const uint8_t* p, int ctype, bool normalized) {
@@ -64,24 +69,29 @@ struct Reader {
         }
     }
 
-    bool readFloats(int accessor, int wantComps, std::vector<float>& out, size_t& count) {
-        size_t stride; int comps, ctype; const uint8_t* base; bool norm;
-        if (!accessorInfo(accessor, count, comps, ctype, base, stride, norm)) return false;
-        if (comps != wantComps) return fail("attribute component count");
-        out.resize(count * comps);
-        const size_t csize = (ctype == 5126 || ctype == 5125) ? 4 : (ctype == 5123 || ctype == 5122) ? 2 : 1;
-        for (size_t i = 0; i < count; ++i)
-            for (int c = 0; c < comps; ++c) out[i * comps + c] = comp(base + i * stride + c * csize, ctype, norm);
-        return true;
+    // The accessor's elements as `wantComps` floats each, element-major.
+    std::optional<std::vector<float>> readFloats(int accessor, int wantComps) {
+        const std::optional<Accessor> a = accessorInfo(accessor);
+        if (!a) return std::nullopt;
+        if (a->comps != wantComps) return fail("attribute component count");
+        const size_t csize = (a->ctype == 5126 || a->ctype == 5125) ? 4 : (a->ctype == 5123 || a->ctype == 5122) ? 2 : 1;
+        std::vector<float> out;
+        out.reserve(a->count * static_cast<size_t>(a->comps));
+        for (size_t i = 0; i < a->count; ++i) {
+            const uint8_t* element = a->base + i * a->stride;
+            for (int c = 0; c < a->comps; ++c) out.push_back(comp(element + static_cast<size_t>(c) * csize, a->ctype, a->normalized));
+        }
+        return out;
     }
 
-    bool readIndices(int accessor, std::vector<uint32_t>& out) {
-        size_t count, stride; int comps, ctype; const uint8_t* base; bool norm;
-        if (!accessorInfo(accessor, count, comps, ctype, base, stride, norm)) return false;
-        if (comps != 1 || ctype == 5126) return fail("index accessor type");
-        out.resize(count);
-        for (size_t i = 0; i < count; ++i) out[i] = static_cast<uint32_t>(comp(base + i * stride, ctype, false));
-        return true;
+    std::optional<std::vector<uint32_t>> readIndices(int accessor) {
+        const std::optional<Accessor> a = accessorInfo(accessor);
+        if (!a) return std::nullopt;
+        if (a->comps != 1 || a->ctype == 5126) return fail("index accessor type");
+        std::vector<uint32_t> out;
+        out.reserve(a->count);
+        for (size_t i = 0; i < a->count; ++i) out.push_back(static_cast<uint32_t>(comp(a->base + i * a->stride, a->ctype, false)));
+        return out;
     }
 };
 
@@ -99,36 +109,40 @@ glm::mat4 nodeMatrix(const json& n) {
     return glm::translate(glm::mat4(1.0f), t) * glm::mat4_cast(q) * glm::scale(glm::mat4(1.0f), s);
 }
 
-int imageOfTexture(const json& doc, const json& texInfo) {
-    if (!texInfo.is_object() || !texInfo.contains("index")) return -1;
+// The image a material texture slot samples (Material keeps -1 for none).
+std::optional<int> imageOfTexture(const json& doc, const json& texInfo) {
+    if (!texInfo.is_object() || !texInfo.contains("index")) return std::nullopt;
     const int t = texInfo["index"].get<int>();
-    if (t < 0 || !doc.contains("textures") || static_cast<size_t>(t) >= doc["textures"].size()) return -1;
-    return doc["textures"][t].value("source", -1);
+    if (t < 0 || !doc.contains("textures") || static_cast<size_t>(t) >= doc["textures"].size()) return std::nullopt;
+    const int source = doc["textures"][t].value("source", -1);
+    return source >= 0 ? std::optional<int>(source) : std::nullopt;
 }
 
 }  // namespace
 
-bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& err, bool decodeImages) {
-    out = Model{};
-    err.clear();
-    if (!data || size < 20) { err = "file too small"; return false; }
+std::expected<Model, std::string> parseGlb(std::span<const std::uint8_t> file, bool decodeImages) {
+    const uint8_t* const data = file.data();
+    const size_t size = file.size();
+    Model out;
+    std::string err;
+    if (!data || size < 20) return std::unexpected(std::string("file too small"));
     uint32_t magic, version, total;
     std::memcpy(&magic, data, 4); std::memcpy(&version, data + 4, 4); std::memcpy(&total, data + 8, 4);
-    if (magic != kGlbMagic || version != 2 || total > size) { err = "not a glb 2.0 file"; return false; }
+    if (magic != kGlbMagic || version != 2 || total > size) return std::unexpected(std::string("not a glb 2.0 file"));
     const uint8_t* jsonData = nullptr; size_t jsonSize = 0;
     const uint8_t* bin = nullptr; size_t binSize = 0;
     for (size_t pos = 12; pos + 8 <= total;) {
         uint32_t len, type;
         std::memcpy(&len, data + pos, 4); std::memcpy(&type, data + pos + 4, 4);
         pos += 8;
-        if (pos + len > total) { err = "chunk past the end of the file"; return false; }
+        if (pos + len > total) return std::unexpected(std::string("chunk past the end of the file"));
         if (type == kChunkJson && !jsonData) { jsonData = data + pos; jsonSize = len; }
         else if (type == kChunkBin && !bin) { bin = data + pos; binSize = len; }
         pos += (len + 3u) & ~3u;
     }
-    if (!jsonData || !bin) { err = "missing json or binary chunk"; return false; }
+    if (!jsonData || !bin) return std::unexpected(std::string("missing json or binary chunk"));
     json doc = json::parse(jsonData, jsonData + jsonSize, nullptr, false);
-    if (doc.is_discarded() || !doc.contains("meshes") || !doc.contains("nodes")) { err = "bad glTF json"; return false; }
+    if (doc.is_discarded() || !doc.contains("meshes") || !doc.contains("nodes")) return std::unexpected(std::string("bad glTF json"));
 
     // Images first: material slots point at them. Only embedded (bufferView) images are read.
     if (doc.contains("images")) {
@@ -159,10 +173,10 @@ bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& err, bo
                     for (int i = 0; i < 4; ++i) mat.baseColor[i] = p["baseColorFactor"][i].get<float>();
                 mat.roughness = p.value("roughnessFactor", 1.0f);
                 mat.metallic = p.value("metallicFactor", 1.0f);
-                if (p.contains("baseColorTexture")) mat.baseImage = imageOfTexture(doc, p["baseColorTexture"]);
-                if (p.contains("metallicRoughnessTexture")) mat.mrImage = imageOfTexture(doc, p["metallicRoughnessTexture"]);
+                if (p.contains("baseColorTexture")) mat.baseImage = imageOfTexture(doc, p["baseColorTexture"]).value_or(-1);
+                if (p.contains("metallicRoughnessTexture")) mat.mrImage = imageOfTexture(doc, p["metallicRoughnessTexture"]).value_or(-1);
             }
-            if (m.contains("normalTexture")) { mat.normalImage = imageOfTexture(doc, m["normalTexture"]); mat.normalScale = m["normalTexture"].value("scale", 1.0f); }
+            if (m.contains("normalTexture")) { mat.normalImage = imageOfTexture(doc, m["normalTexture"]).value_or(-1); mat.normalScale = m["normalTexture"].value("scale", 1.0f); }
             float strength = 1.0f;
             if (m.contains("extensions")) {
                 const json& ext = m["extensions"];
@@ -172,7 +186,7 @@ bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& err, bo
             if (m.value("alphaMode", "OPAQUE") == "BLEND") mat.glass = true;
             if (m.contains("emissiveFactor") && m["emissiveFactor"].size() == 3)
                 for (int i = 0; i < 3; ++i) mat.emissive[i] = m["emissiveFactor"][i].get<float>() * strength;
-            if (m.contains("emissiveTexture")) mat.emissiveImage = imageOfTexture(doc, m["emissiveTexture"]);
+            if (m.contains("emissiveTexture")) mat.emissiveImage = imageOfTexture(doc, m["emissiveTexture"]).value_or(-1);
             out.materials.push_back(std::move(mat));
         }
     }
@@ -194,7 +208,7 @@ bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& err, bo
     while (!stack.empty()) {
         auto [ni, parent] = stack.back();
         stack.pop_back();
-        if (ni < 0 || static_cast<size_t>(ni) >= doc["nodes"].size() || ++guard > 100000) { err = "bad node graph"; return false; }
+        if (ni < 0 || static_cast<size_t>(ni) >= doc["nodes"].size() || ++guard > 100000) return std::unexpected(std::string("bad node graph"));
         const json& node = doc["nodes"][ni];
         const glm::mat4 world = parent * nodeMatrix(node);
         if (node.contains("extras") && node["extras"].contains("attach_bone")) out.attachBone = node["extras"]["attach_bone"].get<std::string>();
@@ -203,18 +217,21 @@ bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& err, bo
         const glm::mat3 nrmMat = glm::transpose(glm::inverse(glm::mat3(world)));
         for (const json& prim : doc["meshes"][node["mesh"].get<int>()].value("primitives", json::array())) {
             if (prim.value("mode", 4) != 4 || !prim.contains("attributes") || !prim["attributes"].contains("POSITION")) continue;
-            std::vector<float> pos, nrm, uv;
-            size_t n = 0, n2 = 0;
-            if (!rd.readFloats(prim["attributes"]["POSITION"].get<int>(), 3, pos, n)) return false;
+            const auto readFailed = [&] { return std::unexpected(err.empty() ? std::string("attribute count mismatch") : err); };
+            std::optional<std::vector<float>> posRead = rd.readFloats(prim["attributes"]["POSITION"].get<int>(), 3);
+            if (!posRead) return readFailed();
+            const std::vector<float> pos = std::move(*posRead);
+            const size_t n = pos.size() / 3;
             const bool hasN = prim["attributes"].contains("NORMAL"), hasUv = prim["attributes"].contains("TEXCOORD_0");
-            if (hasN && (!rd.readFloats(prim["attributes"]["NORMAL"].get<int>(), 3, nrm, n2) || n2 != n)) return false;
-            if (hasUv && (!rd.readFloats(prim["attributes"]["TEXCOORD_0"].get<int>(), 2, uv, n2) || n2 != n)) return false;
+            std::vector<float> nrm, uv;
+            if (hasN) { auto r = rd.readFloats(prim["attributes"]["NORMAL"].get<int>(), 3); if (!r || r->size() != n * 3) return readFailed(); nrm = std::move(*r); }
+            if (hasUv) { auto r = rd.readFloats(prim["attributes"]["TEXCOORD_0"].get<int>(), 2); if (!r || r->size() != n * 2) return readFailed(); uv = std::move(*r); }
             std::vector<uint32_t> idx;
-            if (prim.contains("indices")) { if (!rd.readIndices(prim["indices"].get<int>(), idx)) return false; }
-            else { idx.resize(n); for (size_t i = 0; i < n; ++i) idx[i] = static_cast<uint32_t>(i); }
-            if (idx.size() % 3 != 0) { err = "index count is not a multiple of 3"; return false; }
-            for (uint32_t v : idx) if (v >= n) { err = "index past the vertex count"; return false; }
-            if (out.vertices.size() + n > kMaxVertices || out.indices.size() + idx.size() > kMaxIndices) { err = "model too large"; return false; }
+            if (prim.contains("indices")) { auto r = rd.readIndices(prim["indices"].get<int>()); if (!r) return readFailed(); idx = std::move(*r); }
+            else { idx.reserve(n); for (size_t i = 0; i < n; ++i) idx.push_back(static_cast<uint32_t>(i)); }
+            if (idx.size() % 3 != 0) return std::unexpected(std::string("index count is not a multiple of 3"));
+            for (uint32_t v : idx) if (v >= n) return std::unexpected(std::string("index past the vertex count"));
+            if (out.vertices.size() + n > kMaxVertices || out.indices.size() + idx.size() > kMaxIndices) return std::unexpected(std::string("model too large"));
             const uint32_t base = static_cast<uint32_t>(out.vertices.size());
             for (size_t i = 0; i < n; ++i) {
                 Vertex v{};
@@ -235,7 +252,7 @@ bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& err, bo
             pending.push_back({mi >= 0 && static_cast<size_t>(mi) < out.materials.size() ? static_cast<uint32_t>(mi) : 0u, std::move(idx)});
         }
     }
-    if (out.vertices.empty() || pending.empty()) { err = "no triangles"; return false; }
+    if (out.vertices.empty() || pending.empty()) return std::unexpected(std::string("no triangles"));
 
     // Opaque draws first, glass last (stable inside each group).
     for (int pass = 0; pass < 2; ++pass) {
@@ -246,7 +263,7 @@ bool parseGlb(const uint8_t* data, size_t size, Model& out, std::string& err, bo
             out.indices.insert(out.indices.end(), d.idx.begin(), d.idx.end());
         }
     }
-    return true;
+    return out;
 }
 
 int variantForTonnage(float tonnage) { return tonnage <= 35.0f ? 0 : tonnage <= 55.0f ? 1 : 2; }

@@ -44,10 +44,10 @@ const char* kJson = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[
 }  // namespace
 
 TEST_CASE("cockpit glb: draws put glass last, transforms bake, attach bone and emissive strength read") {
-    mc2::cockpit::Model m;
-    std::string err;
     const auto glb = makeGlb(kJson, triBin());
-    REQUIRE(mc2::cockpit::parseGlb(glb.data(), glb.size(), m, err, false));
+    const auto parsed = mc2::cockpit::parseGlb(glb, false);
+    REQUIRE(parsed.has_value());
+    const mc2::cockpit::Model& m = *parsed;
     CHECK(m.triangleCount() == 2);
     REQUIRE(m.draws.size() == 2);
     CHECK(m.firstGlassDraw == 1);
@@ -61,18 +61,19 @@ TEST_CASE("cockpit glb: draws put glass last, transforms bake, attach bone and e
 }
 
 TEST_CASE("cockpit glb: malformed files are refused with a reason") {
-    mc2::cockpit::Model m;
-    std::string err;
     const uint8_t junk[16] = {1, 2, 3};
-    CHECK_FALSE(mc2::cockpit::parseGlb(junk, sizeof(junk), m, err, false));
-    CHECK_FALSE(err.empty());
+    const auto junkParsed = mc2::cockpit::parseGlb(junk, false);
+    REQUIRE_FALSE(junkParsed.has_value());
+    CHECK_FALSE(junkParsed.error().empty());
     auto glb = makeGlb(kJson, triBin());
     glb.resize(glb.size() - 8);   // truncated binary chunk
-    mc2::cockpit::Model m2;
-    CHECK_FALSE(mc2::cockpit::parseGlb(glb.data(), glb.size(), m2, err, false));
+    const auto truncated = mc2::cockpit::parseGlb(glb, false);
+    REQUIRE_FALSE(truncated.has_value());
+    CHECK_FALSE(truncated.error().empty());
     auto bad = makeGlb(std::string(kJson).replace(std::string(kJson).find("\"count\":3"), 9, "\"count\":9"), triBin());
-    mc2::cockpit::Model m3;
-    CHECK_FALSE(mc2::cockpit::parseGlb(bad.data(), bad.size(), m3, err, false));
+    const auto badCount = mc2::cockpit::parseGlb(bad, false);
+    REQUIRE_FALSE(badCount.has_value());
+    CHECK_FALSE(badCount.error().empty());
 }
 
 TEST_CASE("cockpit glb: tonnage picks the kit") {
