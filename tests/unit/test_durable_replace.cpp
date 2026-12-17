@@ -1,7 +1,9 @@
 // Durable replace: the scratch file is flushed to disk before it is moved over the old save, a failed flush keeps the old save, and
 // transient sharing violations are retried a bounded number of times (offline, fake ops).
 #include "doctest.h"
-#include "../../code/durable_replace.h"
+#include "../../Platform/DurableReplace.hpp"
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -57,4 +59,30 @@ TEST_CASE("durable replace/other errors fail at once") {
     Ops o; o.moveFailures = 100; o.moveError = 2; // file not found
     CHECK_FALSE(o.run());
     CHECK(o.sleeps == 0);
+}
+
+// Production pins: the real replace must go through the flush-then-move helper (win32) or fsync the scratch first (posix).
+namespace {
+std::string readSource(const char* rel) {
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + rel, std::ios::binary);
+    std::stringstream ss; ss << in.rdbuf(); return ss.str();
+}
+}
+TEST_CASE("durable replace/win32 ReplaceNativeFile flushes via durableReplace with WRITE_THROUGH") {
+    const std::string src = readSource("Platform/win32/System.cpp");
+    const auto at = src.find("bool mc2::platform::ReplaceNativeFile");
+    REQUIRE(at != std::string::npos);
+    const std::string body = src.substr(at, 1800);
+    CHECK(body.find("durableReplace") != std::string::npos);
+    CHECK(body.find("FlushFileBuffers") != std::string::npos);
+    CHECK(body.find("MOVEFILE_WRITE_THROUGH") != std::string::npos);
+}
+TEST_CASE("durable replace/posix ReplaceNativeFile fsyncs before rename") {
+    const std::string src = readSource("Platform/posix/System.cpp");
+    const auto at = src.find("bool mc2::platform::ReplaceNativeFile");
+    REQUIRE(at != std::string::npos);
+    const std::string body = src.substr(at, 700);
+    const auto sync = body.find("fsync"), ren = body.find("rename");
+    REQUIRE(sync != std::string::npos);
+    CHECK(sync < ren);
 }

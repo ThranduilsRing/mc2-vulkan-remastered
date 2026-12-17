@@ -16,7 +16,7 @@
 #include <memory>
 #include <malloc.h>
 #include <thread>
-#include "../../code/durable_replace.h"
+#include "../DurableReplace.hpp"
 #include "../Clock.hpp"
 #include "../Crash.hpp"
 #include "../FileSystem.hpp"
