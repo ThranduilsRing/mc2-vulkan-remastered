@@ -180,12 +180,14 @@ void Logistics::start (long startMode)
 					FullPathFileName path;
 					path.init( savePath, tmp, ".fit" );
 					FitIniFile file;
-					mc2::saveStaged( std::string( path ),
+					const bool saved = mc2::saveStaged( std::string( path ),
 						[&]( const auto& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
 						[&]() { return LogisticsData::instance->save( file ); },
 						[&]() { file.close(); return !file.writeFailed(); },
 						[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
 						[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
+					if ( !saved ) // Fable save review M3: the result used to be dropped; the previous save is untouched
+						MC2_LOG( Io, Error, "final-mission save {} was not written; the previous file is kept", mc2::fmt::safe( std::string( path ).c_str() ) );
 					active = true;
 				}
 				else if ( LogisticsData::instance->isSingleMission() && !MPlayer )
