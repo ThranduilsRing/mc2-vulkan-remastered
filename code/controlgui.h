@@ -497,6 +497,7 @@ class ControlGui
 		static void hudTabUpdateTacMap( void* user );
 		static void hudTabUpdateInfo( void* user );
 		void renderSimSpeedButton();
+		void renderCaptions();                        // ACCESS-01: the current radio caption (Captions option)
 		void renderHudTabChromeImGui();               // tab-strip chrome for buttonCommand<0 tabs
 
 		void updateVehicleTab( int mouseX, int mouseY, bool bLOS );
