@@ -116,7 +116,7 @@ def test_owner_scenes_use_the_owner_poses():
 def test_elevation_scene_pose_order():
     mission, pose, night = profile_4k.elevation_scene("mc2_10@p12+night")
     assert (mission, pose["name"], pose["proj"], night) == ("mc2_10", "p12", 12, True)
-    mission, poses, night = profile_4k.elevation_scene("mc2_10@p25>p12>p60")
+    mission, poses, night = profile_4k.elevation_scene("mc2_10@p25_p12_p60")
     assert [p["name"] for p in poses] == ["p25", "p12", "p60"] and [p["proj"] for p in poses][:2] == [25, 12] and not night
 
 
