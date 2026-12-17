@@ -232,7 +232,7 @@ def test_stock_scene_skips_the_intro_before_the_first_pose(monkeypatch, tmp_path
     cmds = written["commands"]
     assert cmds[1] == "set_light night" and cmds[2] == f"at +{profile_4k.INTRO_SKIP_AT} skip_intro"
     assert cmds[3].startswith(f"at +{profile_4k.FIRST_POSE_AT} bench_view ")
-    assert profile_4k.FIRST_POSE_AT > profile_4k.INTRO_SKIP_AT + 238 and written["intro"] is True   # r08: movie=0 by skip +238
+    assert profile_4k.FIRST_POSE_AT > profile_4k.INTRO_SKIP_AT + 311 and written["intro"] is True   # lane 172 run1: mc2_01 movie=0 by skip +311
 
 
 def test_timing_run_does_not_grade_intro_state_rules():
