@@ -48,6 +48,24 @@ def slot_key(slot) -> str | None:
     return m[1].lower() if m else None
 
 
+LIVE_TREE = re.compile(r"^a:/games/(mc2-slot\d\d|mc2-maintools)(/|$)", re.I)   # the live pool + the live tools tree
+GIT_MUTATIONS = {"reset", "checkout", "switch", "clean", "cherry-pick", "merge", "rebase", "stash", "restore", "am", "apply", "commit", "update-ref", "pull"}
+
+
+def is_live_tree(path) -> bool:
+    return bool(LIVE_TREE.match(os.path.normpath(str(path or "")).replace("\\", "/") + "/"))
+
+
+def refuse_live_from_test(path, args, action: str = "git") -> None:
+    """12-17 12:17-12:28: test runs (dispatch step() with the real release) detached live lane 150's slot03 four times. While pytest runs (the
+    env var reaches every child), no git mutation may touch a live pool slot or the live tools tree. Raises SlotLocked (exit non-zero)."""
+    if not os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("MC2_SLOT_LIVE_OK") == "1" or not is_live_tree(path):
+        return
+    verb = next((a for a in args if not str(a).startswith("-")), "")
+    if verb in GIT_MUTATIONS or (verb == "worktree" and any(a in ("add", "remove", "move", "prune") for a in args)) or (verb == "branch" and any(a in ("-D", "-d", "-f", "-M", "-m") for a in args)):
+        raise SlotLocked(f"slot_test_leak: {action} {' '.join(map(str, args))[:80]} on LIVE {path} from a test ({os.environ['PYTEST_CURRENT_TEST']}) refused")
+
+
 def is_merge_slot(slot) -> bool:
     return slot_key(slot) in MERGE_SLOTS
 

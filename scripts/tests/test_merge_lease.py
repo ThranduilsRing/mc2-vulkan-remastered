@@ -78,8 +78,8 @@ def test_failed_launch_releases_slot_and_lease(tmp_path):
 
     def start(a, c, l):
         raise OSError("boom")
-    ok, txt = dp.do_merge_launch(dp.Q(tmp_path), NOW, lambda b: (True, str(tmp_path / "slot07")), start, rel)
-    assert not ok and released == ["slot07"] and ml.read(tmp_path) is None
+    ok, txt = dp.do_merge_launch(dp.Q(tmp_path), NOW, lambda b: (True, str(tmp_path / "slot02")), start, rel)   # a merge slot (12-17)
+    assert not ok and released == ["slot02"] and ml.read(tmp_path) is None
     ok, txt = dp.do_merge_launch(dp.Q(tmp_path), NOW, lambda b: (False, "no slot"), start, rel)
     assert not ok and ml.read(tmp_path) is None
 
@@ -104,7 +104,7 @@ def test_merge_autostart_respects_merge_blocked_but_not_recovery_work(tmp_path):
     claims = []
 
     def step(now):   # blocked=None: dispatch reads state/MERGE_BLOCKED itself
-        return dp.step(tmp_path, "launch", now, td.slots(), None, alive=lambda p: False,
+        return dp.step(tmp_path, "launch", now, tma.mslots(), None, alive=lambda p: False,
                        claim=lambda b: (claims.append(b) or True, str(tmp_path / "slotX")), start=lambda a, c, l: 4242)
     step(NOW)
     assert step(NOW + 400) == (None, "") and not claims                                    # blocked: the normal tip waits

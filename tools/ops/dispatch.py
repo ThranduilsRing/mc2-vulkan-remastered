@@ -94,7 +94,7 @@ DONE_SKIP = re.compile(r"\b(DONE|SKIP|MERGED)\b")
 OWNER_HOLD = re.compile(r"\bLOOK\b")
 MERGE_WINDOW = re.compile(r"merge-\d{4}-\d{4,6}\b")   # a merge session's branch/claim: claude/merge-1214-185627 (dispatcher) or merge-1214-1726 (hand-started)
 SLOT_ROW = re.compile(r"^(slot\d+)\s+(\S.*?)\s{2,}(True|False)\s+(True|False)\s+(True|False)\s+(yes|no)\b(.*)$")
-PY = ["py", "-3"] if os.name == "nt" and shutil.which("py") else [sys.executable]
+PY = console_child.python_exe()   # never the py.exe launcher for a child (12-17 12:38: visible console titled ...\\py.exe)
 NT_FLAGS = 0x08000000 | 0x00000200  # no window + new process group. NOT DETACHED_PROCESS (0x8): it voids CREATE_NO_WINDOW and the child's console
 # children open VISIBLE windows (12-17 farm_feeder: ~17 on the owner's desktop); scripts/tests/test_no_detached_no_window.py enforces it repo-wide.
 
@@ -204,6 +204,18 @@ def parse_slots(text: str) -> list[dict]:
     return rows
 
 
+class LiveHookFromTest(BaseException):
+    """A test reached a REAL dispatch side effect (12-17 12:17-12:28: test_dispatch step() calls without an injected `release` ran the real
+    `lane_slot.py release slotNN --discard` against the live pool and detached live lane 150's slot03 four times). BaseException on purpose:
+    the dispatcher's `except Exception` logging must not swallow it."""
+
+
+def live_hook(what: str) -> None:
+    """Refuse a live side effect (claim, start, release, trigger, kill) while pytest runs, here or in any parent (the env var is inherited)."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("MC2_DISPATCH_LIVE_OK") != "1":
+        raise LiveHookFromTest(f"dispatch {what} reached the LIVE pool from a test ({os.environ['PYTEST_CURRENT_TEST']}): inject the hook")
+
+
 def run(argv, timeout, cwd=None):
     try:
         r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=cwd, stdin=subprocess.DEVNULL,
@@ -259,6 +271,7 @@ TRIGGER_GAP_S = 120
 
 def real_trigger() -> tuple[bool, str]:
     """Start the on-demand per-user scheduled task `mc2-dispatch` (tools/ops/install_dispatch_task.py), whose `once --mode launch` runs logged in."""
+    live_hook("trigger")
     rc, out = run(["schtasks", "/Run", "/TN", TASK_NAME], 30)
     return rc == 0, (out or "").strip()[:200]
 
@@ -572,6 +585,7 @@ def merge_prompt(window: str, ops: Path, in_main=None, specs: list[str] | None =
 
 
 def real_release(slot: str) -> tuple[bool, str]:
+    live_hook("release")
     rc, out = run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "release", slot], 300, cwd=str(MAIN_ROOT))
     lines = (out or "no output").strip().splitlines()
     return rc == 0, lines[-1] if lines else "no output"
@@ -579,6 +593,7 @@ def real_release(slot: str) -> tuple[bool, str]:
 
 def real_release_lane(slot: str) -> tuple[bool, str]:
     """A dead lane's slot: uncommitted bytes are archived (lane_slot release --discard -> STRAY_DIR), never left to hold the WIP limit."""
+    live_hook("release --discard")
     rc, out = run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "release", slot, "--discard"], 300, cwd=str(MAIN_ROOT))
     lines = [x for x in (out or "no output").strip().splitlines() if x.strip()]
     saved = next((x for x in lines if "diff saved to" in x), "")
@@ -588,8 +603,8 @@ def real_release_lane(slot: str) -> tuple[bool, str]:
 def real_commit_count(branch: str, cwd: str | None = None) -> int | None:
     """Commits on `branch` that origin/main lacks (the lane's work a requeue must not lose); None when git cannot say."""
     try:
-        r = subprocess.run(["git", "-C", cwd or str(MAIN_ROOT), "rev-list", "--count", f"origin/main..{branch}"], capture_output=True, text=True,
-                           timeout=30, stdin=subprocess.DEVNULL, **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "-C", cwd or str(MAIN_ROOT), "rev-list", "--count", f"origin/main..{branch}"],
+                                      capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
         return int(r.stdout.strip()) if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
@@ -695,6 +710,7 @@ def reap_zombie_lanes(q: Q, now: float, alive=None, release=None, count=None, sl
 
 def real_kill(pid: int) -> bool:
     """Kill one process tree by pid (taskkill /T /F). Only ever called with the merge session's own recorded pid."""
+    live_hook("kill")
     rc, _ = run(["taskkill", "/PID", str(pid), "/T", "/F"], 60)
     return rc == 0
 
@@ -996,6 +1012,7 @@ def branch_base_args(branch: str, runner=None) -> list[str]:
 
 
 def real_claim(branch: str) -> tuple[bool, str]:
+    live_hook("claim")
     rc, out = run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "acquire", "--branch", branch, *branch_base_args(branch), "--no-warm"], CLASS_LIMITS["integration" if "/merge-" in branch else "impl"]["claim_s"], cwd=str(MAIN_ROOT))
     lines = [x.strip() for x in (out or "").splitlines() if x.strip()]
     return rc == 0 and bool(lines), (lines[-1] if lines else (out or "no output")[-160:])
@@ -1003,6 +1020,7 @@ def real_claim(branch: str) -> tuple[bool, str]:
 
 def real_claim_pool(branch: str, name: str = "") -> tuple[bool, str]:
     """A pool worktree (F:/mc2-tmp/wt-pool-NN) for a farm-host lane: its builds and games run on the laptop or Mac, so it takes no PC slot."""
+    live_hook("claim_pool")
     name = name or branch.split("/")[-1]
     rc, out = run(PY + [str(MAIN_ROOT / "tools" / "make_wt.py"), "claim", "--name", name, "--branch", branch, *branch_base_args(branch)], CLASS_LIMITS["impl"]["claim_s"], cwd=str(MAIN_ROOT))
     lines = [x.strip() for x in (out or "").splitlines() if x.strip()]
@@ -1010,6 +1028,7 @@ def real_claim_pool(branch: str, name: str = "") -> tuple[bool, str]:
 
 
 def real_start(argv: list[str], cwd: str, log: Path) -> int:
+    live_hook("start")
     from smoke_lib import drive_guard   # DriveRefused is an OSError: the callers' launch-failed path releases the slot and writes DISPATCH-REFUSED
     drive_guard.check(log.parent, drive_guard.FAST)
     log.parent.mkdir(parents=True, exist_ok=True)

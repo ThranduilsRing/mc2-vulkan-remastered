@@ -169,6 +169,34 @@ def _adopt_shared_console() -> bool:
     return False
 
 
+_PY_EXE: list = []
+
+
+def python_exe() -> list:
+    """[the real python.exe] for spawning python children: NEVER the py.exe launcher (12-17 12:38: the watchdog's farm pass started
+    `py -3 farm_feeder.py mac-start` with CREATE_NO_WINDOW|NEW_PROCESS_GROUP from ClaudeWatch and a visible console titled ...\\py.exe opened on
+    the owner's desktop). sys.executable when it is a python (pythonw -> its python.exe: a console child of a console-less pythonw would
+    open one per grandchild); a frozen exe resolves the launcher's python ONCE, hidden and captured. Lint: test_no_detached_no_window.py."""
+    if _PY_EXE:
+        return list(_PY_EXE)
+    exe = sys.executable or ""
+    cand = None
+    if exe and not getattr(sys, "frozen", False) and os.path.basename(exe).lower().startswith("python"):
+        sib = os.path.join(os.path.dirname(exe), "python.exe")
+        cand = sib if os.path.basename(exe).lower() == "pythonw.exe" and os.path.isfile(sib) else exe
+    if cand is None and sys.platform == "win32":
+        try:
+            r = subprocess.run(["py", "-3", "-c", "import sys; print(sys.executable)"], capture_output=True, text=True, timeout=30,  # background-launch: allow one hidden, captured launcher lookup
+                               stdin=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+            p = (r.stdout or "").strip()
+            if r.returncode == 0 and os.path.isfile(p):
+                cand = p
+        except (OSError, subprocess.SubprocessError):
+            pass
+    _PY_EXE[:] = [cand or exe or "python"]
+    return list(_PY_EXE)
+
+
 def run_console(launch, argv, /, **kwargs):
     """Run Git or another console tool with the caller's subprocess API."""
     redirected = launch is subprocess.check_output or bool(

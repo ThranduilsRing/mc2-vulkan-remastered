@@ -132,6 +132,9 @@ class Job:
 
 
 def sh(argv, cwd=None, timeout=300) -> tuple[int, str]:
+    if argv and argv[0] == "git":   # a test never moves a live slot or the live tools tree (post() refreshes TOOLS_ROOT = the tree it runs from)
+        root = argv[argv.index("-C") + 1] if "-C" in argv[:-1] else (cwd or os.getcwd())
+        slot_lock.refuse_live_from_test(root, [a for a in argv[1:] if a != root and a != "-C"], "merge_run git")
     try:
         r = console_child.run_console(subprocess.run, argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:

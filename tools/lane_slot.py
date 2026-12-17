@@ -84,6 +84,7 @@ TIMED_OUT = 124
 def git(root, *args, timeout=None):
     """-> (rc, stdout, stderr). A call over its timeout is killed and returns rc TIMED_OUT (never "clean", never "free")."""
     limit = timeout or GIT_TIMEOUT
+    slot_lock.refuse_live_from_test(root, args, "lane_slot git")   # a test never moves a live slot (12-17 slot03 x4)
     try:
         r = console_child.run_console(subprocess.run, ["git", "-C", root, *args], capture_output=True, text=True,
                                       stdin=subprocess.DEVNULL, timeout=limit, **({"creationflags": GIT_CREATIONFLAGS} if GIT_CREATIONFLAGS else {}))

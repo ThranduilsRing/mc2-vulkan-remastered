@@ -840,7 +840,7 @@ def _gen_foliage_json(deploy: Path, instances: bool) -> bool:
     recipe = out / "smoke_genmap_recipe.json"
     recipe.write_text('{"version":1,"name":"genmap","size":60,'
                       '"biome":"temperate_hills","seed":7}\n', encoding="utf-8")
-    argv = ["py", "-3", str(tg), str(recipe), "--out", str(out), "--generate-foliage"]
+    argv = [sys.executable, str(tg), str(recipe), "--out", str(out), "--generate-foliage"]
     if rules.exists():
         argv += ["--foliage-rules", str(rules)]
     r = subprocess.run(argv, cwd=str(deploy), capture_output=True, text=True,
