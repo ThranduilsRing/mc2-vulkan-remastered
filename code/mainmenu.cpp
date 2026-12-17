@@ -831,6 +831,33 @@ void MainMenu::update()
 			return;
 		}
 	}
+	// MC2_BOOT_CAREER=<company name> (GAMEPLAY-18.5 test hook): one-shot, with the Carver V campaign mod mounted. Starts a career company
+	// (LogisticsData::startCareer), freezes the first offered contract and launches it the way the career window does, then RESTART
+	// enters MissionBegin for that mission. Proof runs pair it with MC2_SOAK_AUTOWIN; a refusal is printed and the menu stays.
+	{
+		static bool s_bootCareerFired = false;
+		const std::string bootCareer = mc2::gate::str<"MC2_BOOT_CAREER">();   // "" when unset or empty
+		if ( !s_bootCareerFired && !bootCareer.empty() && LogisticsData::instance && !introMovie )
+		{
+			s_bootCareerFired = true;
+			auto& data = *LogisticsData::instance;
+			std::string why = data.startCareer( bootCareer, prefs.gameRules );
+			if ( why.empty() )
+			{
+				const auto offers = data.careerOffers();
+				why = offers.empty() ? std::string( "no contract is offered" )
+					: !data.career.accept( offers.front() ) ? std::string( "the first offer could not be frozen" ) : data.launchCareerContract();
+			}
+			if ( !why.empty() )
+			{
+				mc2::fmt::print_err( "boot-career: FAILED: {}\n", why );
+				return;
+			}
+			mc2::fmt::print_err( "boot-career: launched {}\n", data.career.contract->source.mission );
+			status = RESTART;
+			return;
+		}
+	}
 
 	// MC2_BOOT_TO_SCREEN=encyclopedia: headless boot straight into the
 	// Mechlopedia from the main menu (mirrors MM_MSG_ENCYCLOPEDIA, no fade so

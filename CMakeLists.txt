@@ -673,6 +673,7 @@ set(SOURCES
     "code/logisticsdata_economy.cpp"
     "code/logisticsdata_availability.cpp"
     "code/logisticsdata_modify.cpp"
+    "code/logisticsdata_career.cpp"
     "code/logisticsdialog.cpp"
     "code/gamerulesdialog.cpp"
     "code/logisticsmech.cpp"
