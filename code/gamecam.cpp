@@ -101,6 +101,8 @@ extern "C" void mc2_note_particle_effect_pass();
 #include "render_view.h"
 #include "sim_tick_clock.h"
 #include "camera_start_pick.h"
+#include "../mclib/battle_bench_sink.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 #include "../GameOS/gameos/hitch_stats.h"
 
 namespace {
@@ -707,8 +709,16 @@ void GameCamera::render (void)
 	// No live-sim read of its own: the eye and the lighting (nightFactor, rain light, lightening) are written only by the frame part
 	// of the update on Main (Camera::update and Weather::update assert it), the footprints, arc overlay, rain and mines come from the
 	// frame's draw snapshot, and the callees that read objects carry their own markers.
+	static const bool cameraRow = mc2_diag::tagRequested("SUN_BAKE");   // PERF-54: the pose a bench frame actually drew (a mission script can move it)
+	if (cameraRow && mc2::battlebench::output) {
+		char line[320];
+		const int len = std::snprintf(line, sizeof line, "{\"type\":\"camera\",\"frame\":%llu,\"pos\":[%.1f,%.1f,%.1f],\"pitch\":%.3f,\"yaw\":%.3f,\"alt\":%.1f,"
+			"\"movie\":%d,\"goal_pos_t\":%.3f,\"goal_rot_t\":%.3f,\"look\":%ld}\n", static_cast<unsigned long long>(mc2::battlebench::frame),
+			position.x, position.y, position.z, projectionAngle, cameraRotation, cameraAltitude, inMovieMode ? 1 : 0, goalPosTime, goalRotTime, lookTargetObject);
+		if (len > 0 && len < static_cast<int>(sizeof line)) std::fputs(line, mc2::battlebench::output);   // one fputs: the sim worker shares the stream
+	}
 	//------------------------------------------------------
-	// At present, these actually draw.  Later they will 
+	// At present, these actually draw.  Later they will
 	// add elements to the draw list and sort and draw.
 	// The later time has arrived.  We begin sorting immediately.
 	// NO LONGER NEED TO SORT!
