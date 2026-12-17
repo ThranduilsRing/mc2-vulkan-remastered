@@ -817,7 +817,7 @@ void OptionsGraphics::drawPanel()
 						}
 					}
 					endRow();
-					beginRow("Video card", "Graphics adapter used by the game. Applied when you press ACCEPT.");
+					beginRow("Video card", "The graphics card the game is running on.");
 					{
 						const int cards = cardList.ListBox().GetItemCount();
 						// Vulkan exposes the active adapter only. A read-only field
