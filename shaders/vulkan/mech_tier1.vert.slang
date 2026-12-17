@@ -169,6 +169,8 @@ struct VSOut
     // position minus the object's world translation since last frame). The fragment shader writes the difference.
     [[vk::location(12)]] float4 vCurClip;
     [[vk::location(13)]] float4 vPrevClip;
+    // Scene debug view "Mech damage" (RenderCore::ViewMode::MechDamage, shader code 6): GpuMechInstance.visualDamage01.
+    [[vk::location(14)]] nointerpolation float vDamage01;
 };
 
 [shader("vertex")]
@@ -293,6 +295,7 @@ VSOut main([[vk::location(0)]] float3 a_position,
     if ((inst.renderFlags & MECH_RENDER_FLAG_ORM) != 0u) output.vImportedMech |= 8u;
     output.vLegacyVehicle = legacyVehicle ? 1u : 0u;
     output.vTangentW = (a_boneIndices.w != 0u) ? -1.0 : 1.0;
+    output.vDamage01 = inst.visualDamage01;
     {
         float2 te = a_tangentOct;                                  // s16-normalized [-1,1]
         float3 tLocal = float3(te.xy, 1.0 - abs(te.x) - abs(te.y));
