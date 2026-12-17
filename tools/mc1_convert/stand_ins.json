@@ -2984,21 +2984,21 @@
    "object_number": 46,
    "profile": "PM207300",
    "csv": "wolfhound",
-   "variant": 2,
+   "variant": 0,
    "pool": "stock"
   },
   "PM100300": {
    "object_number": 46,
    "profile": "PM207300",
    "csv": "wolfhound",
-   "variant": 2,
+   "variant": 0,
    "pool": "stock"
   },
   "PM100400": {
    "object_number": 46,
    "profile": "PM207300",
    "csv": "wolfhound",
-   "variant": 2,
+   "variant": 0,
    "pool": "stock"
   },
   "PM101100": {
@@ -3019,7 +3019,7 @@
    "object_number": 48,
    "profile": "PM207300",
    "csv": "raven",
-   "variant": 2,
+   "variant": 0,
    "pool": "stock"
   },
   "PM102100": {
