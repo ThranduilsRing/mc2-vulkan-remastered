@@ -20,6 +20,7 @@
 #include <cstring>
 #include <cstdio>
 #include <vector>
+#include <string>
 
 extern "C" unsigned char* BurninJpeg_DecodeRGB(const unsigned char*, int, int*, int*);
 extern "C" void BurninJpeg_FreePixels(unsigned char*);
@@ -388,8 +389,10 @@ std::vector<uint8_t> grayRleTga(bool top, int bpp = 8) {
 }
 
 bool loadImageFile(const std::vector<uint8_t>& f, Image& img) {
-    std::filesystem::create_directories("G:/mc2-tmp/slot05");
-    const char* path = "G:/mc2-tmp/slot05/gray_rle_unit.tga";
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "mc2_gray_rle_unit";
+    std::filesystem::create_directories(dir);
+    const std::string pathStr = (dir / "gray_rle_unit.tga").string();
+    const char* path = pathStr.c_str();
     FILE* fp = std::fopen(path, "wb");
     if (!fp) return false;
     std::fwrite(f.data(), 1, f.size(), fp);
