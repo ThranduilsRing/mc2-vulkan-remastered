@@ -121,6 +121,11 @@ def release(arg, discard=False):
     if rc:
         sys.exit("release: detach failed: " + err)
     print(f"released {path} (was {info['branch']}); registry claims dropped: {lane_slot.drop_claims(path) or 'none'}; build tree kept warm")
+    try:
+        if os.environ.get("MC2_LANE_END_REAP", "1") != "0":   # test conftests set 0
+            lane_slot.reap_branch_installs(info["branch"])   # lane end: the branch-named install goes; the pool's own install stays (reused)
+    except Exception as e:  # noqa: BLE001 -- a failed install reap never blocks a release; gc retries by TTL
+        print(f"[make_wt] WARNING: lane-end install reap failed: {e}", file=sys.stderr)
 
 
 def status():
