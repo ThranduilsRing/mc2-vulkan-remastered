@@ -249,12 +249,10 @@ long	LogisticsData::save( FitIniFile& file )
 
 	if ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused or short write above (the sub-saves' results are not returned)
 
-	switch (mc2::career::save(file, career, careerRaw))
-	{
-		case mc2::career::Save::io_error: return BAD_WRITE_ERR;
-		case mc2::career::Save::invalid: MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; its block was not written (the rest of the save is complete)"); break;
-		default: break;
-	}
+	const auto careerTail = mc2::career::save(file, career, careerRaw);
+	if (careerTail == mc2::career::Save::invalid)
+		MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; the save is refused and the previous save is kept");
+	if (!mc2::career::replacesPrevious(careerTail)) return BAD_WRITE_ERR;   // never replace a save that may hold the last valid career
 	return file.writeFailed() ? BAD_WRITE_ERR : 0;
 }
 
