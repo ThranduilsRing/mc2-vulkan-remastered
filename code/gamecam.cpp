@@ -709,8 +709,9 @@ void GameCamera::render (void)
 	// No live-sim read of its own: the eye and the lighting (nightFactor, rain light, lightening) are written only by the frame part
 	// of the update on Main (Camera::update and Weather::update assert it), the footprints, arc overlay, rain and mines come from the
 	// frame's draw snapshot, and the callees that read objects carry their own markers.
-	static const bool cameraRow = mc2_diag::tagRequested("SUN_BAKE");   // PERF-54: the pose a bench frame actually drew (a mission script can move it)
-	if (cameraRow && mc2::battlebench::output) {
+	// PERF-54 (plans/PERF-54-first-pose-intro-camera-fix-1217.md): every bench frame records the camera it actually drew. A mission script
+	// can override the commanded bench_view; profile_4k rejects a pose whose drawn camera is not the commanded one (so the row is not tag-gated).
+	if (mc2::battlebench::output) {
 		char line[320];
 		const int len = std::snprintf(line, sizeof line, "{\"type\":\"camera\",\"frame\":%llu,\"pos\":[%.1f,%.1f,%.1f],\"pitch\":%.3f,\"yaw\":%.3f,\"alt\":%.1f,"
 			"\"movie\":%d,\"goal_pos_t\":%.3f,\"goal_rot_t\":%.3f,\"look\":%ld}\n", static_cast<unsigned long long>(mc2::battlebench::frame),
