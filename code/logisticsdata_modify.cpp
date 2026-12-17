@@ -11,6 +11,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include "Platform/NativeFile.hpp"
 #ifdef _WIN32
 #include <process.h>
 #else
@@ -444,11 +445,13 @@ std::expected<void, const char*> LogisticsData::acceptMechModifications( mc2::cz
 				{
 					std::error_code ec;
 					const auto expectedBytes = std::filesystem::file_size(scratchPath, ec);
-					std::ifstream in(scratchPath, std::ios::binary);
 					std::vector<unsigned char> bytes(ec ? 0 : static_cast<size_t>(expectedBytes));
-					if (ec || bytes.empty() || !in
-					    || !in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))
-					    || static_cast<size_t>(in.gcount()) != bytes.size())
+					const std::string scratchStr = scratchPath.string();
+					const int fd = bytes.empty() ? -1 : mc2::platform::OpenLooseRead(scratchStr.c_str(), true);
+					const std::int64_t got = fd < 0 ? -1 : mc2::platform::ReadLooseDescriptor(fd, bytes.data(), bytes.size());
+					if (fd >= 0)
+						mc2::platform::CloseLooseFile(fd);
+					if (ec || got != static_cast<std::int64_t>(bytes.size()))
 						failedStep = "scratch_readback";
 					else
 						failedStep = mc2::logistics_save::writeVarFileStaged(finalPath, bytes);
