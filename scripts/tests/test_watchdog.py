@@ -551,3 +551,24 @@ def test_ssd_writes_over_budget_alarms_with_the_top_writer_and_clears(tmp_path):
     assert rows["ssd_writes"].bad == "UNKNOWN" and "G:" in rows["ssd_writes"].detail   # a missing G: counter is never healthy
     rows = {x.check: x for x in wd.evaluate(readings(ssd=dict(gone, over={"A:": 900})), {"checks": {}, "aux": {}}, NOW)}
     assert rows["ssd_writes"].bad == "ALARM"                                             # ...and never hides another drive's overage
+
+
+def test_build_unexplained_alarms_naming_the_tree_and_clears(tmp_path):
+    """Owner 12-17 12:05: a cold or > 300 s build whose ledger reason is blank/unknown raises build_unexplained naming the tree."""
+    import time
+    import build_ledger
+    ledger = tmp_path / "state" / "build-ledger.csv"
+    t = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(NOW - 600))
+    build_ledger.record({"time": t, "who": "lane:mc2-slot04", "tree": "A:/Games/mc2-slot04/build64-ninja", "kind": "cold", "wall_s": 840}, ledger)
+    build_ledger.record({"time": t, "tree": "A:/Games/mc2-slot05/build64-ninja", "kind": "incremental", "wall_s": 900,
+                         "reason": "header fan-out: 700 edges because mclib/gameos.h changed"}, ledger)
+    got = wd.collect_builds(wd.Paths(tmp_path), NOW)
+    rows = {x.check: x for x in wd.evaluate(readings(builds=got), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["build_unexplained"].bad == "ALARM"
+    assert "mc2-slot04/build64-ninja" in rows["build_unexplained"].detail and "mc2-slot05" not in rows["build_unexplained"].detail
+    later = wd.collect_builds(wd.Paths(tmp_path), NOW + wd.CFG["build_unexplained_window_s"] + 60)
+    rows = {x.check: x for x in wd.evaluate(readings(builds=later), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["build_unexplained"].bad is None
+    assert wd.collect_builds(wd.Paths(tmp_path / "none"), NOW) == {"rows": [], "detail": ""}   # no ledger yet: healthy
+    rows = {x.check: x for x in wd.evaluate(readings(builds={"err": "boom", "rows": []}), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["build_unexplained"].bad == "UNKNOWN"

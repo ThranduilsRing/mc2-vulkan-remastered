@@ -17,6 +17,7 @@ for _p in (os.path.dirname(_SCRIPTS), _SCRIPTS):   # repo root (scripts.deploy_p
     if _p not in sys.path:
         sys.path.insert(0, _p)
 os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
+os.environ["MC2_BUILD_LEDGER"] = "0"   # tests never append to the real state/build-ledger.csv (scripts/build_ledger.py)
 
 
 def _git_bash_first():
