@@ -110,3 +110,11 @@ The old toy-fx-3..10 branches sat on a stale base (3672be511). toy-fx-12 is a fr
 | tooling not carried (pick sheet, VkImageLiveToken live-count fix and its doctest) | 8bb517b82 (vk_image_resource part), 7c7849b17, 9dc9534b5, a8cf10b15, 695ce97c5 (docs for the dropped items), c494ea25d, 66e6a102e, c9ce4f0db, 99ab31a42 | no: they belong to the pick-sheet / live-count items, not parity |
 
 Parity rule: the toy builds the same `FxPacket` the game's extract builds and calls the game's own `WeaponBolt::drawPacket` / `Carnage::drawPacket`; those call `gosFX::Effect::Draw`. `tests/unit/test_fx_packet_parity.cpp` pins the shared derivations (vertices, flight step, beam seed and UV phase, missile flight seconds) to the game's pre-share inline math.
+
+## Per-effect parity sweep (MECHS-FX-08)
+
+`tools/toy_scene/fx_parity_jobs.py jobs` turns one game fire capture (the toy-fx-8 recipe above, one run per effect: mlaser, pulse, PPC,
+explosion, smoke) into toy jobs (a fire frame and a no-fire background per game frame, at the frame's age) plus a manifest;
+`fx_toy_batch.py` runs the jobs on one GPU hold; `fx_parity_jobs.py report` writes `parity.md` / `parity.csv` (per frame, and one
+median row per effect) and the pick sheets. The bars in the table (px_diff <= 25%, IoU >= 0.5, length within 20%) are provisional
+reporting bars, not owner-set acceptance; the look call stays the owner's.

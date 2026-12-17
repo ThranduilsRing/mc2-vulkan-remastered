@@ -1,0 +1,75 @@
+"""tools/toy_scene/fx_parity_jobs.py (MECHS-FX-08): toy jobs from a game fire capture, and the per-effect parity table."""
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+np = pytest.importorskip("numpy")
+Image = pytest.importorskip("PIL.Image")
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("fx_parity_jobs", ROOT / "tools/toy_scene/fx_parity_jobs.py")
+fpj = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fpj)
+
+
+def test_jobs_pair_fire_and_background_at_the_same_age():
+    jobs, manifest = fpj.build_jobs("ppc", "low12", [("seq_0007.png", 0.297)], "90,12,520", "0,181.3,0", "15.3,4.5,33.4,0,375.7,0")
+    assert [j["out"] for j in jobs] == ["toybg_ppc_low12_seq_0007.png", "toy_ppc_low12_seq_0007.png"]
+    assert "--fx ppc --fx-line 15.3,4.5,33.4,0,375.7,0 --time 0.297" in jobs[1]["args"]
+    assert "--fx" not in jobs[0]["args"] and jobs[0]["args"].endswith("--time 0.297")
+    assert all("--camera 90,12,520 --cam-target 0,181.3,0" in j["args"] for j in jobs)
+    assert manifest == [{"effect": "ppc", "tag": "low12", "game": "seq_0007.png", "age": 0.297,
+                         "toy": "toy_ppc_low12_seq_0007.png", "toy_bg": ["toybg_ppc_low12_seq_0007.png"]}]
+
+
+def test_every_fx08_effect_is_a_toy_preset():
+    for eff in ("mlaser", "pulse", "ppc", "explosion", "smoke"):
+        assert eff in fpj.EFFECTS
+        assert f'"{fpj.EFFECTS[eff]}"' in (ROOT / "tools/toy_scene/toy_fx.cpp").read_text()
+    with pytest.raises(ValueError):
+        fpj.build_jobs("flamer", "x", [], "", "", "")
+
+
+def test_summary_verdicts():
+    good = {"effect": "smoke", "tag": "low12", "px_diff_pct": 10.0, "iou": 0.8, "game_len_px": 100.0, "toy_len_px": 105.0}
+    bad = dict(good, effect="ppc", toy_len_px=50.0)
+    s = {r["effect"]: r for r in fpj.summarize([good, bad, {"effect": "pulse", "tag": "low12", "px_diff_pct": None}])}
+    assert s["smoke"]["verdict"] == "match"
+    assert s["ppc"]["verdict"] == "MISMATCH" and s["ppc"]["len_ratio"] == 0.5
+    assert s["pulse"]["verdict"] == "NO EFFECT PIXELS"
+
+
+def _png(path, bolt=None):
+    a = np.full((40, 60, 3), 60, np.uint8)
+    if bolt:
+        y0, y1, x0, x1 = bolt
+        a[y0:y1, x0:x1] = (255, 120, 40)
+    Image.fromarray(a).save(path)
+
+
+def test_jobs_then_report_end_to_end(tmp_path):
+    game, toy, out = tmp_path / "game", tmp_path / "toy", tmp_path / "out"
+    game.mkdir(); toy.mkdir()
+    (game / "run_sequence.log").write_text("[FX_FORCE_SPAWN loop] event=mech_fire slot=0 scenarioTime=5.0\n")
+    for n, t in (("seq_0001", 4.9), ("seq_0007", 5.297)):
+        (game / f"{n}.json").write_text(json.dumps({"sim_identity": {"scenario_time": t}}))
+    _png(game / "seq_0001.png")
+    _png(game / "seq_0007.png", (18, 22, 5, 55))
+    jobs, manifest = tmp_path / "jobs.json", tmp_path / "manifest.json"
+    assert fpj.main(["jobs", "--game-dir", str(game), "--effect", "mlaser", "--tag", "low12", "--camera", "90,12,520",
+                     "--cam-target", "0,181.3,0", "--out", str(jobs), "--manifest", str(manifest)]) == 0
+    rows = json.loads(manifest.read_text())
+    assert [r["game"] for r in rows] == ["seq_0007.png"] and rows[0]["age"] == 0.297
+    _png(toy / rows[0]["toy_bg"][0])
+    _png(toy / rows[0]["toy"], (18, 22, 6, 54))
+    rc = fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game), "--toy-dir", str(toy), "--out", str(out), "--game-bg", "seq_0001.png"])
+    md = (out / "parity.md").read_text()
+    assert rc == 0, md
+    assert "| mlaser | low12 | 1 |" in md and "match" in md
+    assert (out / "mlaser_low12_seq_0007_pick.png").exists()
+    # a missing toy capture is reported, never silently skipped
+    (toy / rows[0]["toy"]).unlink()
+    assert fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game), "--toy-dir", str(toy), "--out", str(out), "--game-bg", "seq_0001.png"]) == 1
+    assert "missing" in (out / "parity.csv").read_text()
