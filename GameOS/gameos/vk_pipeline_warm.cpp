@@ -222,7 +222,12 @@ EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& in, const ShaderFn&
     if (in.pNext) {
         const auto* base = static_cast<const VkBaseInStructure*>(in.pNext);
         if (base->sType == VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO && !base->pNext) {
-            e.rendering = *static_cast<const VkPipelineRenderingCreateInfo*>(in.pNext); e.has |= H_RENDER;
+            const auto& src = *static_cast<const VkPipelineRenderingCreateInfo*>(in.pNext);
+            std::memset(&e.rendering, 0, sizeof e.rendering);   // field by field: a struct copy carries the source's padding bytes, which the key hashes
+            e.rendering.sType = src.sType; e.rendering.viewMask = src.viewMask; e.rendering.colorAttachmentCount = src.colorAttachmentCount;
+            e.rendering.pColorAttachmentFormats = src.pColorAttachmentFormats;
+            e.rendering.depthAttachmentFormat = src.depthAttachmentFormat; e.rendering.stencilAttachmentFormat = src.stencilAttachmentFormat;
+            e.has |= H_RENDER;
             if (e.rendering.colorAttachmentCount) e.formats.assign(e.rendering.pColorAttachmentFormats, e.rendering.pColorAttachmentFormats + e.rendering.colorAttachmentCount);
             e.rendering.pColorAttachmentFormats = nullptr;
         } else return nullptr;
