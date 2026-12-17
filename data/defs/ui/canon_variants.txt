@@ -1,5 +1,5 @@
 CanonVariants 1
-Count 865
+Count 866
 anubis|ABS-3L|951
 anubis|ABS-3MC|1074
 anubis|ABS-3R|970
@@ -852,6 +852,7 @@ wolfhound|WLF-4W|-1
 wolfhound|WLF-4WA|1050
 wolfhound|WLF-5|1290
 wolfhound|WLF-6S|1266
+wolfhound2c|Phelan Kell Variant|-1
 zeus|ZEU-10WB|2075
 zeus|ZEU-11S|2280
 zeus|ZEU-5S|1499

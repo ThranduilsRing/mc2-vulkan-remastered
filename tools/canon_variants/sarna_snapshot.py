@@ -97,12 +97,13 @@ STEM_PAGES: dict[str, tuple[str, str] | None] = {
     "warhawk": ("Warhawk_(Masakari)", "Warhawk"),
     "werewolf": ("Werewolf_(BattleMech)", "Werewolf"),
     "wolfhound": ("Wolfhound", "Wolfhound"),
+    "wolfhound2c": ("Wolfhound_IIC", "Wolfhound IIC"),
     "zeus": ("Zeus", "Zeus"),
     # No canon BattleMech page: combat vehicles, or MC2/expansion-only designs (RE-VERIFY when the stem list is frozen).
     "bulldog": None, "call4strike": None, "clanlrmc": None, "condor": None, "hellcat": None, "hunter": None,
     "jfbroadsword": None, "lightning": None, "lrmc": None, "pegasus": None, "pollux": None, "rommel": None,
     "schrek": None, "shockmaster": None, "slayer1": None, "slayerhawk": None, "storm": None, "tantal": None,
-    "thunderstorm": None, "undertaker": None, "wolfhound2c": None,
+    "thunderstorm": None, "undertaker": None,
 }
 
 # Sarna's "Custom" sections are canon one-off/hero designs from official sources; "Apocryphal" ones (video games) are not canon.
