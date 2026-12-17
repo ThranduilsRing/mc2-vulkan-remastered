@@ -123,3 +123,16 @@ def test_pc_lane_released_install_goes_only_under_80gb_and_when_aged(fake_gc, mo
     monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=70 * 2**30))
     run_gc(fake_gc)
     assert fake_gc.removed == ["pc-lane-04"]
+
+
+def test_live_lane_install_in_queue_running_is_never_deleted(fake_gc, monkeypatch, tmp_path):
+    """12-17: gc on 2703f64bd4 would have deleted running lane 182's install (no registry claim, pool worktree)."""
+    running = tmp_path / "running"
+    running.mkdir()
+    (running / "182-mod-mech-name-icon-capture-1217.md").write_text("branch: claude/mod-mech-name-icon-capture-1217\nclass: impl\n", encoding="utf-8")
+    (running / "200-perf-x.md").write_text("branch: claude/perf-32-props-registry-1217\n", encoding="utf-8")
+    monkeypatch.setattr(lane_slot, "RUNNING_BRIEFS", str(running))
+    for n in ("mod-mech-name-icon-capture-1217", "claude-perf-32-props-registry-1217", "hud-old"):
+        fake_gc.make(n, 999)
+    run_gc(fake_gc)
+    assert fake_gc.removed == ["hud-old"]

@@ -674,7 +674,7 @@ def slot_install(path):
 def install_dirs(branch):
     """Lane installs owned by this branch: <root>/<branch> and <root>/<last component> under each install root (A: lane, F: legacy)."""
     out = []
-    for name in dict.fromkeys([branch, branch.rsplit("/", 1)[-1]]):
+    for name in dict.fromkeys([branch, branch.rsplit("/", 1)[-1], branch.replace("/", "-")]):   # claude-<x>: flattened install names (12-17)
         if name and not name.startswith(PROTECTED) and ".." not in name:
             out.extend(f"{root}/{name}" for root in install_roots())
     return out
@@ -943,10 +943,34 @@ def gc(hours=install_gc.LANE_TTL_H, dry_run=False):
     return _gc(entries, hours, dry_run, reserve=reserve)
 
 
+RUNNING_BRIEFS = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops") + "/queue/running"   # drive-path: ok
+
+
+def running_lane_branches(running_dir=None):
+    """Branches of every brief in queue/running (a live lane, even one on a pool worktree with no registry claim; 12-17 lane 182's install was a
+    gc victim). An unreadable brief protects nothing extra, but a running dir that exists and cannot be listed aborts gc (fail closed)."""
+    d = Path(running_dir or RUNNING_BRIEFS)
+    if not d.is_dir():
+        return set()
+    try:
+        files = list(d.glob("*.md"))
+    except OSError as e:
+        sys.exit(f"gc: cannot list {d} ({e}); nothing deleted")
+    out = set()
+    for f in files:
+        try:
+            m = re.search(r"^branch:\s*(\S+)", f.read_text(encoding="utf-8", errors="replace"), re.M)
+        except OSError:
+            continue
+        if m:
+            out.add(m.group(1))
+    return out
+
+
 def _protection(entries):
     """(held worktrees, protected lane/branch names, protected install paths) for a registry snapshot."""
     held = {norm(e.get("worktree", "")) for e in entries}
-    names = {NIFTY} | {e.get("name", "") for e in entries} | {e.get("deploy_lane") or "" for e in entries}
+    names = {NIFTY} | {e.get("name", "") for e in entries} | {e.get("deploy_lane") or "" for e in entries} | running_lane_branches()
     for p in held:
         slot = re.fullmatch(r"mc2-slot(\d+)", os.path.basename(p))
         if slot:

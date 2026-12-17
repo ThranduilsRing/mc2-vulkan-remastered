@@ -104,7 +104,7 @@ def test_release_refuses_dirty_and_non_slot(monkeypatch):
 
 def test_install_dirs_never_protected():
     lane = lane_slot.LANE_INSTALLS   # conftest points it at a private temp root, never the real A: lane installs
-    assert lane_slot.install_dirs("claude/foo") == ["F:/mc2-installs/claude/foo", f"{lane}/claude/foo", "F:/mc2-installs/foo", f"{lane}/foo"]
+    assert lane_slot.install_dirs("claude/foo") == ["F:/mc2-installs/claude/foo", f"{lane}/claude/foo", "F:/mc2-installs/foo", f"{lane}/foo", "F:/mc2-installs/claude-foo", f"{lane}/claude-foo"]
     assert lane_slot.install_dirs("owner-test-1") == []
 
 
