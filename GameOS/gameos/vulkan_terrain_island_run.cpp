@@ -609,7 +609,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     plan.ctx = &rctx; plan.colorView = s->colorRes->view.get(); plan.normalView = s->normalRes->view.get(); plan.depthView = s->depthRes->view.get();
     plan.depthFormat = s->depthRes->format;
     plan.pipe = s->specSelected; plan.skirtPipe = s->skirtPipe.get();
-    if (!reflected && terrainPrepassActive(bool(s->depthPipe),
+    if (!reflected && terrainPrepassActive(static_cast<bool>(s->depthPipe),
             !RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain))) { plan.depthPipe = s->depthPipe.get(); plan.skirtDepthPipe = s->skirtDepthPipe.get(); }
     plan.sunSet = s->sunSet;
     plan.playout = s->playout.get(); plan.set = s->set[par]; plan.w = w; plan.h = h;
