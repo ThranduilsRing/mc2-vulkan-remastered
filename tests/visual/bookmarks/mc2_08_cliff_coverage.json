@@ -1,0 +1,112 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_08",
+ "_note": "TERRAIN-26 S1 cliff-coverage view + TERRAIN-25 verify. cliff_*: the owner-viewed w1-cliff-s1 poses on the rejected cliff (12/25/60/90 deg + pullback; source branch w1-cliff-s1, tests/visual/bookmarks/mc2_08_cliffs1.json). water_*: the cliff-fix-1 shadow-through-water attribution cameras (cliff_low_b, cliff_low_d of mc2_08_cliff.json, cliffs-ingame-1).",
+ "bookmarks": [
+  {
+   "name": "cliff_12",
+   "pos": [
+    -6656.0,
+    3072.0,
+    0.0
+   ],
+   "rot": 90.0,
+   "proj": 12.0,
+   "alt": 700.0,
+   "covers": [
+    "cliff",
+    "cliff_coverage"
+   ]
+  },
+  {
+   "name": "cliff_25",
+   "pos": [
+    -6656.0,
+    3072.0,
+    0.0
+   ],
+   "rot": 90.0,
+   "proj": 25.0,
+   "alt": 700.0,
+   "covers": [
+    "cliff",
+    "cliff_coverage"
+   ]
+  },
+  {
+   "name": "cliff_60",
+   "pos": [
+    -6656.0,
+    3072.0,
+    0.0
+   ],
+   "rot": 90.0,
+   "proj": 60.0,
+   "alt": 1250.0,
+   "covers": [
+    "cliff",
+    "cliff_coverage"
+   ]
+  },
+  {
+   "name": "cliff_90",
+   "pos": [
+    -6656.0,
+    3072.0,
+    0.0
+   ],
+   "rot": 90.0,
+   "proj": 90.0,
+   "alt": 1250.0,
+   "covers": [
+    "cliff",
+    "cliff_coverage"
+   ]
+  },
+  {
+   "name": "cliff_pullback",
+   "pos": [
+    -6656.0,
+    3072.0,
+    0.0
+   ],
+   "rot": 90.0,
+   "proj": 25.0,
+   "alt": 1550.0,
+   "covers": [
+    "cliff",
+    "cliff_coverage"
+   ]
+  },
+  {
+   "name": "water_cliff_low_b",
+   "pos": [
+    -6656.0,
+    3072.0,
+    0.0
+   ],
+   "rot": 180.0,
+   "proj": 16.0,
+   "alt": 300.0,
+   "covers": [
+    "cliff",
+    "water_shadow"
+   ]
+  },
+  {
+   "name": "water_cliff_low_d",
+   "pos": [
+    -6656.0,
+    3072.0,
+    0.0
+   ],
+   "rot": 270.0,
+   "proj": 16.0,
+   "alt": 300.0,
+   "covers": [
+    "cliff",
+    "water_shadow"
+   ]
+  }
+ ]
+}
