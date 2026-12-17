@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "ops"))
+import console_child  # noqa: E402
 import row_watchdog  # noqa: E402
 
 HANGS = [sys.executable, "-c", "print('row: waiting on something', flush=True); import time; time.sleep(120)"]
@@ -23,7 +24,7 @@ COMPUTES = [sys.executable, "-c", "import time\nt = time.time()\nwhile time.time
 def _watch(tmp_path, argv, monkeypatch):
     monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
     log = (tmp_path / "row.log").open("wb")
-    proc = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    proc = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **console_child.child_kwargs(redirected=True))
     t0 = time.monotonic()
     rc, how = row_watchdog.watch(proc, log, "contracts", timeout=60, limit=3, poll_s=0.5, where="test")
     log.close()
