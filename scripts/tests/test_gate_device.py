@@ -3,12 +3,14 @@ import pytest
 
 from smoke_lib import host_lease
 
-PC = ["amd radeon rx 7900 xtx", "amd radeon rx 7900 xtx", "nvidia geforce rtx 2070"]
+PC = ["amd radeon rx 7900 xtx"]   # 12-16: one XTX (the 2070 and the second XTX are gone)
+OLD_PC = ["amd radeon rx 7900 xtx", "amd radeon rx 7900 xtx", "nvidia geforce rtx 2070"]
 LAPTOP = ["nvidia geforce gtx 1050 ti", "intel(r) hd graphics 630"]
 
 
-def test_pc_dual_gpu_picks_the_2070_unchanged():
-    assert host_lease.gate_device(PC, {}) == ("2070", "nvidia geforce rtx 2070")
+def test_pc_single_xtx_is_the_gate_gpu():
+    assert host_lease.gate_device(PC, {}) == ("AMD", "amd radeon rx 7900 xtx")
+    assert host_lease.gate_device(OLD_PC, {"MC2_GATE_GPU": "2070"}) == ("2070", "nvidia geforce rtx 2070")
 
 
 def test_laptop_picks_its_discrete_gpu_over_the_igpu():
@@ -41,7 +43,7 @@ def test_no_usable_gpu_fails_clearly():
 
 
 def test_unreadable_adapter_list_is_unverified_not_an_error():
-    assert host_lease.gate_device([], {}) == ("2070", None)
+    assert host_lease.gate_device([], {}) == ("AMD", None)
 
 
 def test_merge_gate_requires_the_detected_gpu(monkeypatch):
@@ -53,7 +55,7 @@ def test_merge_gate_requires_the_detected_gpu(monkeypatch):
     assert merge_gate.GATE_GPU == {"selector": "NVIDIA", "name": "nvidia geforce gtx 1050 ti"}
     assert merge_gate.gate_env("tier1")["MC2_VK_DEVICE"] == "NVIDIA"
     monkeypatch.setattr(host_lease, "host_gpu_names", lambda: PC)
-    assert merge_gate.gate_env("tier1")["MC2_VK_DEVICE"] == "2070"
+    assert merge_gate.gate_env("tier1")["MC2_VK_DEVICE"] == "AMD"
     monkeypatch.setattr(host_lease, "host_gpu_names", lambda: ["microsoft basic display adapter"])
     with pytest.raises(RuntimeError):
         merge_gate.require_gate_gpu()

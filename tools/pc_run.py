@@ -9,14 +9,15 @@ Why: the vast.ai box is being retired. Every row a lane or gate asked of the box
 run_visual_capture, sim_determinism, ...); this module is the table that maps `row -> command` so lanes keep one vocabulary.
 
 Rules it enforces (lane-rules 6 and the owner's GPU discipline):
-  * Game rows run on the RTX 2070 ONLY (MC2_VK_DEVICE=2070, run_smoke --gpu 2070), never the XTX, background and off-screen through the
-    harness. `whose_mc2.py` is run before the first game row and its verdict is printed (the 2070 is used either way).
-  * ONE game at a time on the 2070 across every lane, through the ONE host lease (scripts/smoke_lib/host_lease.py, the 2070's own slot): the
+  * Game rows run on the PC's ONE GPU, the RX 7900 XTX (12-16: the RTX 2070 is gone; MC2_VK_DEVICE=AMD, run_smoke --gpu xtx), background
+    and off-screen through the harness. `whose_mc2.py` is run before the first game row: an owner game (rc 3) ends every game row as
+    LOCK_TIMEOUT (the owner's card is never shared).
+  * ONE game at a time on the XTX across every lane, through the ONE host lease (scripts/smoke_lib/host_lease.py, the XTX's slot): the
     harnesses (run_smoke, run_visual_capture, capture.py) take it themselves; the toy-scene exe is launched here, so pc_run takes the same
     slot around it. A wait over --lock-wait seconds (default 600 = the 10 minute lane rule) ends the row as LOCK_TIMEOUT 76.
     Builds, unit, lint, pytest and analysis hold nothing.
   * Build width = scripts/pc_profile.py (4 jobs at 8 cores, 8 at 16); override with -j / MC2_BUILD_JOBS.
-  * The lane install is G:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
+  * The lane install is F:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
 
 Rows (same grammar as tools/box_run.py):
   build | lint | contracts | pytest[:args] | unit[:<only>] | unit-san | cpu:<cmd> | sh:<cmd> | gpu:<cmd> | bm:...
@@ -29,7 +30,7 @@ Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux). 
 run through tools/local_syncval.py / tools/local_canary.py (docs/box-exit.md).
   tools/box_run.py routes to this runner whenever the box is retired, so these are the only rows that still end in a non-zero exit.
 
-Output: G:/mc2-proofs/pc-run/<worktree>/<sha8>/<nonce>/ (MC2_PC_RUN_PROOFS overrides) with rows.tsv, one <row>.log per row, run.log.
+Output: E:/mc2-live/proofs/pc-run/<worktree>/<sha8>/<nonce>/ (MC2_PC_RUN_PROOFS overrides) with rows.tsv, one <row>.log per row, run.log.
 Reuse (default): a PASS writes a receipt under <proofs>/_receipts/<worktree>/ keyed by the tested tree (HEAD tree + a hash of any uncommitted diff),
 the exe sha (rows that need the build), the row string, its commands + env and its declared inputs. A rerun of the SAME tree runs only rows with no
 matching PASS receipt and logs `reused ... saved=Ns` per reused row. A changed tree or exe changes every key (all rows rerun). A FAIL, LOCK_TIMEOUT or
@@ -61,10 +62,11 @@ import pc_profile  # noqa: E402
 from smoke_lib import host_lease  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
-INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "G:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
+INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "F:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
 SEED = INSTALL_ROOT / "_lean-seed"
-PROOFS = Path(os.environ.get("MC2_PC_RUN_PROOFS") or "G:/mc2-proofs/pc-run")  # drive-path: ok PC-only runner; MC2_PC_RUN_PROOFS overrides
-GPU_ENV = {"MC2_VK_DEVICE": "2070", "MC2_HARNESS_GPU": "2070"}
+PROOFS = Path(os.environ.get("MC2_PC_RUN_PROOFS") or "E:/mc2-live/proofs/pc-run")  # drive-path: ok PC-only runner; MC2_PC_RUN_PROOFS overrides
+LANE_GPU = "xtx"   # run_smoke --gpu / MC2_HARNESS_GPU value for lane game rows (12-16: the XTX is the only GPU)
+GPU_ENV = {"MC2_VK_DEVICE": "AMD", "MC2_HARNESS_GPU": LANE_GPU}
 RC_NO_BASELINE, RC_LOCK_TIMEOUT, RC_UNSUPPORTED, RC_INFRA = 4, 76, 2, 3
 PY = sys.executable
 AB_MARKS = "mc2_01_saved_205644,mc2_10_saved_204523,mc2_01_ab_lowoblique,mc2_10_ab_night_lowoblique"
@@ -94,7 +96,7 @@ class Step:
     """One row's work. cmds run in order and stop at the first non-zero rc; kind says what it needs."""
     row: str
     name: str
-    kind: str = "cpu"                    # cpu: holds nothing | game: a 2070 game (a self-leasing harness, or the toy exe under the host lease slot) | unsupported
+    kind: str = "cpu"                    # cpu: holds nothing | game: an XTX game (a self-leasing harness, or the toy exe under the host lease slot) | unsupported
     cmds: list = field(default_factory=list)   # each: argv list, or {"argv": [...], "env": {...}, "cwd": path, "shell": "bash cmd"}
     timeout: int = 1800
     needs_build: bool = True             # the lane install must hold HEAD's exe first
@@ -199,7 +201,7 @@ def env_declares(res: str, cev: str) -> list:
 
 
 def smoke_cmd(ctx: Ctx, *extra: str) -> list:
-    return [PY, "scripts/run_smoke.py", *extra, "--keep-logs", "--exe", ctx.exe, "--gpu", "2070"]
+    return [PY, "scripts/run_smoke.py", *extra, "--keep-logs", "--exe", ctx.exe, "--gpu", LANE_GPU]
 
 
 # Touched-area selection for the lane `contracts` row (review merge-and-lane-speed-1216 S11). check-contracts.sh already runs only the rows whose declared
@@ -328,13 +330,13 @@ def plan(row: str, ctx: Ctx) -> Step:
             home = str(out / "coldhome")
             c = [{"argv": smoke_cmd(ctx, "--lite"), "env": {**sv, "USERPROFILE": home, "APPDATA": home, "LOCALAPPDATA": home, "MC2_USER_DIR": home}}]
         elif arm == "nowater":
-            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "gaea_peaks_01", "--allow-any-mission", "--keep-logs", "--exe", exe, "--gpu", "2070"], "env": sv}]
+            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "gaea_peaks_01", "--allow-any-mission", "--keep-logs", "--exe", exe, "--gpu", LANE_GPU], "env": sv}]
         elif arm == "gpuav":
-            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "mc2_01", "--duration", "30", "--grace-s", "900", "--keep-logs", "--exe", exe, "--gpu", "2070"],
+            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "mc2_01", "--duration", "30", "--grace-s", "900", "--keep-logs", "--exe", exe, "--gpu", LANE_GPU],
                   "env": {**env_smoke, "MC2_VULKAN_VALIDATION": "gpu-assisted"}}]
         elif arm in ("imgui", "resize"):
-            # one direct launch on the 2070 (tools/local_syncval.py leases the host slot through nofocus.spawn); the four engine VUIDs the
-            # 2070 reports today are waived by name and printed, anything else is red
+            # one direct launch on the XTX (tools/local_syncval.py leases the host slot through nofocus.spawn); the four engine VUIDs the
+            # 2070 reported are waived by name (XTX baseline not re-measured yet, 12-16) and printed, anything else is red
             c = [{"argv": [PY, "tools/local_syncval.py", arm, "--install", inst, "--out", str(out / name), "--waive-2070-baseline"], "env": {"MC2_LANE_SCRATCH": str(out)}}]
             return Step(r, name, "game", c, 1800)
         else:  # canary: temp-commits the patch in THIS worktree, rebuilds, deploys, runs, restores (tools/local_canary.py)
@@ -342,7 +344,7 @@ def plan(row: str, ctx: Ctx) -> Step:
                         note="rebuilds the canary exe in this worktree and redeploys the clean exe afterwards (needs a clean tracked tree)")
         return Step(r, name, "game", c, 3600 if arm != "gpuav" else 1500)
     if r == "valsum":
-        return Step(r, name, "game", [], 3600, prep="valsum", note="2 modes x 2 bookmarks, 300 s each, each capture leases the 2070 slot itself")
+        return Step(r, name, "game", [], 3600, prep="valsum", note="2 modes x 2 bookmarks, 300 s each, each capture leases the XTX slot itself")
     if r.startswith("capture:"):
         mission, bm, cev, res = split_capture(r)
         cmd = [PY, "scripts/run_visual_capture.py", "--mission", mission, "--bookmarks", bookmark_path(ctx.repo, bm), "--exe", exe, "--classic-assets",
@@ -384,7 +386,7 @@ def plan(row: str, ctx: Ctx) -> Step:
                "--headless", "--out", str(out / name), "--save-dir", str(out / (name + ".savegame"))]
         return Step(r, name, "cpu", [{"argv": cmd, "env": env_smoke}], 900)
     if r.startswith("mission-load:"):
-        cmds = [{"argv": [PY, "scripts/run_smoke.py", "--duration", "0", "--mission", m, "--keep-logs", "--exe", exe, "--gpu", "2070", "--wait-timeout", "600"],
+        cmds = [{"argv": [PY, "scripts/run_smoke.py", "--duration", "0", "--mission", m, "--keep-logs", "--exe", exe, "--gpu", LANE_GPU, "--wait-timeout", "600"],
                  "env": {"MC2_SMOKE_ARTIFACT_ROOT": str(out / f"load-{m}")}} for m in r.partition(":")[2].split(",")]
         return Step(r, name, "game", cmds, 660 * max(1, len(cmds)))
     if r == "scripted-moves":
@@ -392,7 +394,7 @@ def plan(row: str, ctx: Ctx) -> Step:
                     note="mc2_scripted_moves is a build target; play_mission drives the lane install")
     if r == "gpu-passes":
         return Step(r, name, "game", [{"argv": [PY, "tools/box_gpu_passes.py", "run", "--install", inst, "--out", str(out), "--name", "gpu_passes"], "env": env_smoke}], 1500,
-                    note="2070 numbers are ratio-only (lane rules); ms come from the XTX perf rows the orchestrator runs")
+                    note="lane XTX numbers run beside builds: ratio-only; ms come from the quiet-lease XTX perf rows")
     if r.startswith("toy:"):
         _, tp, *tc = r.split(":")
         tc = (tc[0] if tc else "low")
@@ -412,7 +414,7 @@ def plan(row: str, ctx: Ctx) -> Step:
     if r.startswith("toyfx:"):
         f = (r.split(":") + ["", "", "", ""])[1:5]
         argv = [PY, "tools/toy_scene/fx_sheet.py", "--exe", ctx.toy_exe, "--cwd", inst, "--out", str(out / "toyfx"), "--fx", f[0] or "all",
-                "--presets", f[1] or "day,night", "--res", f[2] or "1920x1080", "--strip", f[3] or "0", "--gpu", "2070"]
+                "--presets", f[1] or "day,night", "--res", f[2] or "1920x1080", "--strip", f[3] or "0", "--gpu", LANE_GPU]
         return Step(r, name, "game", [{"argv": argv, "env": GPU_ENV}], 1800, needs_toy=True)
     if r.startswith("ab:"):
         return Step(r, name, "game", [], 3600, prep="ab", note="builds the before ref in a scratch worktree (sccache), captures both arms, compares")
@@ -564,39 +566,41 @@ def run_cmd(cmd, ctx: Ctx, log, timeout: int) -> int:
 
 
 @contextlib.contextmanager
-def lane_2070_slot(label: str, wait_s: int):
-    """The 2070's host-lease slot around a launch pc_run makes itself (the toy exe). Harness rows never call this: run_smoke and
+def lane_gpu_slot(label: str, wait_s: int):
+    """The XTX's host-lease slot around a launch pc_run makes itself (the toy exe). Harness rows never call this: run_smoke and
     run_visual_capture lease the same slot, and a second holder in the parent would deadlock them. Yields False when the wait ran out."""
     old = os.environ.get("MC2_VK_DEVICE")
-    os.environ["MC2_VK_DEVICE"] = "2070"     # host_lease.device_hint() reads this to pick the 2070's slot, never the XTX's
+    os.environ["MC2_VK_DEVICE"] = "AMD"     # host_lease.device_hint() reads this to pick the XTX slot (the only GPU since 12-16)
     t0 = time.monotonic()
     got = False
     try:
         try:
             host_lease.acquire(label, timeout_s=wait_s)
             got = True
-            print(f"[pc_run] 2070 lease slot taken for {label} (waited {time.monotonic() - t0:.0f}s)", flush=True)
+            print(f"[pc_run] XTX lease slot taken for {label} (waited {time.monotonic() - t0:.0f}s)", flush=True)
         except host_lease.HostLeaseBusy as exc:
-            print(f"[pc_run] 2070 lease wait ran out for {label}: {exc}", flush=True)
+            print(f"[pc_run] XTX lease wait ran out for {label}: {exc}", flush=True)
         yield got
     finally:
         if got:
             host_lease.release()
-            print(f"[pc_run] 2070 lease slot released after {label}", flush=True)
+            print(f"[pc_run] XTX lease slot released after {label}", flush=True)
         if old is None:
             os.environ.pop("MC2_VK_DEVICE", None)
         else:
             os.environ["MC2_VK_DEVICE"] = old
 
 
-def whose_mc2() -> None:
+def whose_mc2() -> int:
+    """whose_mc2.py exit code (0 free, 3 owner game, 4 lane game; -1 when the script is missing); printed."""
     p = OPS / "whose_mc2.py"
     if not p.is_file():
-        print("[pc_run] whose_mc2.py not found; continuing on the 2070 only", flush=True)
-        return
+        print("[pc_run] whose_mc2.py not found; continuing", flush=True)
+        return -1
     r = console_child.run_console(subprocess.run, [PY, str(p)], capture_output=True, text=True)
     tail = (r.stdout or "").strip().splitlines()[-1:] or [""]
-    print(f"[pc_run] whose_mc2 rc={r.returncode} {tail[0][:160]} ({'owner game running: 2070 only, never the XTX' if r.returncode == 3 else 'no owner game'})", flush=True)
+    print(f"[pc_run] whose_mc2 rc={r.returncode} {tail[0][:160]} ({'owner game running: game rows end LOCK_TIMEOUT (one GPU, the owner\'s)' if r.returncode == 3 else 'no owner game'})", flush=True)
+    return r.returncode
 
 
 def bootstrap_cmds(install: Path, seed: Path = None) -> tuple:
@@ -667,7 +671,7 @@ def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
 
 
 def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
-    """ab:<ref>[=marks][@WxH]: the before ref builds in a scratch worktree, both arms capture on the 2070, ab.py compares."""
+    """ab:<ref>[=marks][@WxH]: the before ref builds in a scratch worktree, both arms capture on the XTX, ab.py compares."""
     body = step.row[3:]
     res = ""
     m = re.search(r"@(\d+x\d+)$", body)
@@ -676,7 +680,7 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
     ref, _, marks = body.partition("=")
     marks = marks or AB_MARKS
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
-    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"G:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
+    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"F:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
     ainst = INSTALL_ROOT / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     made_wt = not (wt / ".git").exists()
@@ -780,12 +784,12 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             (out / "rows.tsv").write_text(f"build\t{rc}\n")
             return rc
     find_reuse([s for s in steps if id(s) not in reused])   # the build may have produced the exe a receipt was keyed on
-    announced = False
+    announced = owner_game = False
     done = {}
     saved = []
 
     def run_step(s) -> None:
-        nonlocal announced
+        nonlocal announced, owner_game
         t1 = time.monotonic()
         rc = 0
         if id(s) in reused:
@@ -805,8 +809,12 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
                 done[id(s)] = int(e.code or 2)
                 return
         if s.kind == "game" and not announced:
-            whose_mc2()
+            owner_game = whose_mc2() == 3
             announced = True
+        if s.kind == "game" and owner_game:
+            (out / f"{s.name}.log").write_text("[pc_run] owner game on the only GPU (whose_mc2 rc 3): row not run\n", encoding="utf-8")
+            done[id(s)] = RC_LOCK_TIMEOUT
+            return
         logpath = out / f"{s.name}.log"
         with open(logpath, "wb") as log:
             if s.note:
@@ -816,7 +824,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             elif s.prep == "ab":
                 rc = prep_ab(s, ctx, log, lock_wait, False)
             elif s.kind == "game" and s.needs_toy:
-                with lane_2070_slot(s.row, lock_wait) as got:
+                with lane_gpu_slot(s.row, lock_wait) as got:
                     if not got:
                         rc = RC_LOCK_TIMEOUT
                     else:
@@ -934,7 +942,7 @@ def main(argv=None) -> int:
     ap.add_argument("-j", dest="jobs", type=int, help="build jobs (default: scripts/pc_profile.py, 4 at 8 cores)")
     ap.add_argument("--dry-run", action="store_true", help="print each row's commands and the build steps, run nothing")
     ap.add_argument("--no-build", action="store_true", help="the install already holds HEAD's exe")
-    ap.add_argument("--lock-wait", type=int, default=600, help="seconds to wait for the 2070 before a row ends as LOCK_TIMEOUT (10 min lane rule)")
+    ap.add_argument("--lock-wait", type=int, default=600, help="seconds to wait for the XTX before a row ends as LOCK_TIMEOUT (10 min lane rule)")
     ap.add_argument("--fresh", action="store_true", help="ignore PASS receipts: rerun every row (default reuses a PASS from the same tree)")
     ap.add_argument("rows", nargs="+")
     a = ap.parse_args([x for x in (argv if argv is not None else sys.argv[1:]) if x != "--"])

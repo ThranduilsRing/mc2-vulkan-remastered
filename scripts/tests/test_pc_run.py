@@ -39,14 +39,16 @@ def test_profile_env_beats_file(monkeypatch):
     assert pc_profile.cores() == 12
 
 
-def test_game_rows_pin_the_2070(tmp_path):
+def test_game_rows_ask_for_the_xtx(tmp_path):
     c = ctx(tmp_path)
     for row in ("smoke-lite", "smoke-tier1", "syncval", "capture:mc2_01:mc2_01_saved_205644", "seq:mc2_01:mc2_01_saved_205644:10",
                 "screen:main_menu", "gpu-passes", "toy:day", "scene:s1", "toyfx:all"):
         s = pc_run.plan(row, c)
         assert s.kind == "game", row
         text = " ".join(flat(s)) + str([x.get("env") for x in s.cmds if isinstance(x, dict)])
-        assert "2070" in text and "xtx" not in text.lower(), row
+        assert "--gpu 2070" not in text and "'MC2_VK_DEVICE': '2070'" not in text, row   # 12-16: the 2070 is gone
+        if row not in ("syncval", "toy:day", "scene:s1", "toyfx:all"):   # syncval/toy launch directly under lane_gpu_slot
+            assert "xtx" in text.lower() or "'AMD'" in text, row
 
 
 def test_headless_rows_hold_no_gpu(tmp_path):
@@ -119,20 +121,20 @@ def test_2070_serialisation_is_the_host_lease_not_a_second_lock():
     assert not hasattr(pc_run, "GPU_LOCK") and not hasattr(pc_run, "gpu_launch_lock")
 
 
-def test_the_2070_slot_wrapper_pins_the_2070_and_times_out(monkeypatch):
+def test_the_gpu_slot_wrapper_pins_the_xtx_and_times_out(monkeypatch):
     calls = []
     monkeypatch.setenv("MC2_VK_DEVICE", "xtx")
     monkeypatch.setattr(pc_run.host_lease, "acquire", lambda label, timeout_s=None, **k: calls.append((label, timeout_s, pc_run.os.environ["MC2_VK_DEVICE"])))
     monkeypatch.setattr(pc_run.host_lease, "release", lambda: calls.append("release"))
-    with pc_run.lane_2070_slot("toy:day", 5) as got:
+    with pc_run.lane_gpu_slot("toy:day", 5) as got:
         assert got
-    assert calls == [("toy:day", 5, "2070"), "release"] and pc_run.os.environ["MC2_VK_DEVICE"] == "xtx"
+    assert calls == [("toy:day", 5, "AMD"), "release"] and pc_run.os.environ["MC2_VK_DEVICE"] == "xtx"
 
     def busy(*a, **k):
         raise pc_run.host_lease.HostLeaseBusy("held by another lane")
     calls.clear()
     monkeypatch.setattr(pc_run.host_lease, "acquire", busy)
-    with pc_run.lane_2070_slot("toy:day", 1) as got:
+    with pc_run.lane_gpu_slot("toy:day", 1) as got:
         assert not got
     assert calls == []          # nothing acquired, nothing released
 
