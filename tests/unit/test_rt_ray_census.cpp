@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <ostream>  // doctest stringifies the std::string_view comparisons
 #include <string>
 
 #include "rt_ray_census.h"

@@ -13,24 +13,23 @@
 
 namespace mc2vk::rt::census {
 
-enum Slot : uint32_t {
-    kPixels = 0,           // RT_CENSUS_PIXELS
-    kNdotLSkip = 1,        // RT_CENSUS_NDOTL_SKIP
-    kCeilSkip = 2,         // RT_CENSUS_CEIL_SKIP
-    kSunCacheHit = 3,      // RT_CENSUS_SUN_CACHE_HIT
-    kSunRing = 4,          // RT_CENSUS_SUN_RING
-    kSunRingRays = 5,      // RT_CENSUS_SUN_RING_RAYS
-    kSunRingCeilOut = 6,   // RT_CENSUS_SUN_RING_CEIL_OUT
-    kSunSingleRay = 7,     // RT_CENSUS_SUN_SINGLE_RAY
-    kMoverRay = 8,         // RT_CENSUS_MOVER_RAY
-    kTreeRay = 9,          // RT_CENSUS_TREE_RAY
-    kTreeFloorSkip = 10,   // RT_CENSUS_TREE_FLOOR_SKIP
-    kLampCall = 11,        // RT_CENSUS_LAMP_CALL
-    kLampShortSkip = 12,   // RT_CENSUS_LAMP_SHORT_SKIP
-    kLampPropRays = 13,    // RT_CENSUS_LAMP_PROP_RAYS
-    kLampMoverRays = 14,   // RT_CENSUS_LAMP_MOVER_RAYS
-    kLampUnblocked = 15,   // RT_CENSUS_LAMP_UNBLOCKED
-};
+// Slot indices (RT_CENSUS_* in shaders/vulkan/include/rt_ray_census.glsl).
+inline constexpr uint32_t kPixels = 0;           // RT_CENSUS_PIXELS
+inline constexpr uint32_t kNdotLSkip = 1;        // RT_CENSUS_NDOTL_SKIP
+inline constexpr uint32_t kCeilSkip = 2;         // RT_CENSUS_CEIL_SKIP
+inline constexpr uint32_t kSunCacheHit = 3;      // RT_CENSUS_SUN_CACHE_HIT
+inline constexpr uint32_t kSunRing = 4;          // RT_CENSUS_SUN_RING
+inline constexpr uint32_t kSunRingRays = 5;      // RT_CENSUS_SUN_RING_RAYS
+inline constexpr uint32_t kSunRingCeilOut = 6;   // RT_CENSUS_SUN_RING_CEIL_OUT
+inline constexpr uint32_t kSunSingleRay = 7;     // RT_CENSUS_SUN_SINGLE_RAY
+inline constexpr uint32_t kMoverRay = 8;         // RT_CENSUS_MOVER_RAY
+inline constexpr uint32_t kTreeRay = 9;          // RT_CENSUS_TREE_RAY
+inline constexpr uint32_t kTreeFloorSkip = 10;   // RT_CENSUS_TREE_FLOOR_SKIP
+inline constexpr uint32_t kLampCall = 11;        // RT_CENSUS_LAMP_CALL
+inline constexpr uint32_t kLampShortSkip = 12;   // RT_CENSUS_LAMP_SHORT_SKIP
+inline constexpr uint32_t kLampPropRays = 13;    // RT_CENSUS_LAMP_PROP_RAYS
+inline constexpr uint32_t kLampMoverRays = 14;   // RT_CENSUS_LAMP_MOVER_RAYS
+inline constexpr uint32_t kLampUnblocked = 15;   // RT_CENSUS_LAMP_UNBLOCKED
 inline constexpr uint32_t kSlots = 16;    // RT_CENSUS_SLOTS
 inline constexpr uint32_t kPasses = 2;    // RT_CENSUS_PASSES: 0 terrain patches, 1 ShadowResolve
 inline constexpr uint32_t kWords = kSlots * kPasses;

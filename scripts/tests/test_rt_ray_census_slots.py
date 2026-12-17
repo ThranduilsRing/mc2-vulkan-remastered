@@ -18,9 +18,9 @@ def glsl_slots():
 
 def header_slots():
     text = HDR.read_text(encoding="utf-8")
-    body = text[text.index("enum Slot"):text.index("};", text.index("enum Slot"))]
+    body = text[text.index("// Slot indices"):text.index("inline constexpr uint32_t kSlots")]
     out = {}
-    for m in re.finditer(r"k(\w+) = (\d+),\s*// RT_CENSUS_([A-Z_]+)", body):
+    for m in re.finditer(r"k(\w+) = (\d+);\s*// RT_CENSUS_([A-Z_]+)", body):
         out[m.group(3)] = int(m.group(2))
     return out
 
