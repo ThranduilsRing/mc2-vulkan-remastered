@@ -358,6 +358,45 @@ def recorded_runs(cache, tier: str) -> dict:
         return {}
 
 
+# Board share (merge speed 12-17): inside the parallel contracts board every row starts with MC2_TEST_JOBS=1, so a pytest row ran its
+# modules one at a time for the whole tail of the board (sentinel merge-1217-115639: scripts_tests 293 modules in 1130 s, the module
+# times summing to ~1070 s, while the board's other slots sat idle). check-contracts.sh names its slot directory (MC2_BOARD_DIR:
+# <i>.run = a row's label while it runs, <i>.rc once it is done) and its row budget (MC2_BOARD_JOBS = -j, the JOBS core budget); a
+# pytest row then takes the slots the other rows are not using, split evenly between the pytest rows still running. The total
+# stays at the board's -j: the share only hands idle slots to the long poles.
+PYTEST_ROWS = frozenset({"scripts_tests", "tools_tests"})
+
+
+def board_share(jobs: int, board_dir: str | None = None, board_jobs: str | int | None = None) -> int:
+    """Modules this pytest row may run at once: `jobs` outside the board, else its share of the board's idle slots (>= jobs)."""
+    board_dir = os.environ.get("MC2_BOARD_DIR", "") if board_dir is None else board_dir
+    try:
+        total = int(os.environ.get("MC2_BOARD_JOBS", "") if board_jobs is None else board_jobs)
+    except ValueError:
+        total = 0
+    if not board_dir or total <= jobs:
+        return jobs
+    others = pytest = 0
+    try:
+        names = os.listdir(board_dir)
+    except OSError:
+        return jobs
+    done = {n[:-3] for n in names if n.endswith(".rc")}
+    for n in names:
+        if not n.endswith(".run") or n[:-4] in done:
+            continue
+        try:
+            with open(os.path.join(board_dir, n), encoding="utf-8", errors="replace") as f:
+                label = f.read().strip()
+        except OSError:
+            continue
+        if label in PYTEST_ROWS:
+            pytest += 1
+        else:
+            others += 1
+    return max(jobs, (total - others) // max(1, pytest))
+
+
 def longest_first(mods: list[str], prior: dict) -> list[str]:
     """Submission order: longest last-recorded run first (unknown = 0), ties in module order."""
     return sorted(mods, key=lambda m: -prior.get(m, 0))
@@ -430,6 +469,8 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
         def run(env):
             env = dict(env)
             env.pop("MC2_GATE_BASE", None)  # selection belongs to this runner, not pytest's fixture repositories
+            env.pop("MC2_BOARD_DIR", None)  # so does the board's slot map: a test that runs a board or a runner gets its own
+            env.pop("MC2_BOARD_JOBS", None)
             w = split_workers(prior[mod], can_split)
             res = run_module(mod, env, workers=w) if w else run_module(mod, env)
             return res[1], res[3], res
@@ -439,10 +480,26 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
         infos[mod] = info
         return res
 
-    with cf.ThreadPoolExecutor(max_workers=jobs) as ex:
-        # longest recorded run first (LPT), so a long pole never starts last; results stay in module order
-        futs = {m: ex.submit(one, m) for m in longest_first(mods, prior)}
+    board_jobs = os.environ.get("MC2_BOARD_JOBS", "")
+    cap = max(jobs, int(board_jobs) if board_jobs.isdigit() else 0)
+    futs: dict = {}
+    widest = 0
+    with cf.ThreadPoolExecutor(max_workers=max(1, cap)) as ex:
+        # longest recorded run first (LPT), so a long pole never starts last; results stay in module order. Modules are handed
+        # out as slots free up, at most board_share() at once (re-read on every completion and every 2 s).
+        queue = longest_first(mods, prior)
+        running: set = set()
+        while queue or running:
+            share = board_share(jobs)
+            while queue and len(running) < share:
+                m = queue.pop(0)
+                futs[m] = ex.submit(one, m)
+                running.add(futs[m])
+            widest = max(widest, len(running))
+            _, running = cf.wait(running, timeout=2.0, return_when=cf.FIRST_COMPLETED)
         results = [futs[m].result() for m in mods]
+    if widest > jobs:
+        print(f"[run_tests] board share: up to {widest} modules at once (row floor {jobs}, board -j{board_jobs})")
     cache.save()
     if report or os.environ.get("MC2_TEST_CACHE_REPORT") == "1":
         print(f"[test-cache:{tier}] {cache.stats['hit']} hit, {cache.stats['ran']} ran, "

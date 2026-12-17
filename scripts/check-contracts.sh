@@ -461,6 +461,8 @@ _par_worker() {   # $1 idx
     # Start/done lines stream even under --quiet: merge-1217-115639's contracts row printed nothing for 600 s while one row
     # (audio_music_stream, a cold MSBuild) ran, and the log could not say which row it was waiting on.
     echo "[contracts] row start: ${Q_LABEL[$i]}"
+    # <i>.run (label) + <i>.rc (done) are the slot map run_tools_tests.board_share reads: the pytest rows take the idle slots.
+    printf '%s' "${Q_LABEL[$i]}" > "$_PAR_DIR/$i.run"
     out="$( (cd "$WORKTREE_ROOT" && eval "${Q_CMD[$i]}") 2>&1 )" && rc=0 || rc=$?
     t1="$(_now_ms)"
     printf '%s' "$out" > "$_PAR_DIR/$i.out"
@@ -489,6 +491,9 @@ _drain_queue() {
     local n="${#Q_LABEL[@]}" i
     [ "$n" -gt 0 ] || return 0
     _PAR_DIR="$(mktemp -d "${TMPDIR:-/tmp}/contracts-par-XXXXXX")"
+    # scripts_tests / tools_tests start at MC2_TEST_JOBS=1 and grow into the slots the other rows leave idle, never past -j in
+    # total (run_tools_tests.board_share). Sentinel merge-1217-115639: scripts_tests ran 293 modules one at a time, 1130 s.
+    export MC2_BOARD_DIR="$(cygpath -m "$_PAR_DIR" 2>/dev/null || printf '%s' "$_PAR_DIR")" MC2_BOARD_JOBS="$JOBS"
     local -a order_ser=() first=() rest=()
     for ((i = 0; i < n; i++)); do
         if _is_serial_row "${Q_CMD[$i]}"; then
