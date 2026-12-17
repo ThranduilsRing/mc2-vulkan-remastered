@@ -640,3 +640,29 @@ void Mover::printHandleWeaponHitDebugInfo (WeaponShotInfo* shotInfo) {
 	CombatLog->write(s);
 	CombatLog->write(" ");
 }
+
+//---------------------------------------------------------------------------
+// GAMEPLAY-04.1 proof row: MC2_DIAG_TAGS=CONTACT_VIS prints one line whenever an enemy contact's detected level (raw: what
+// the sensors and LOS give this frame) or its shown level (after DisplayContactHold) changes. Levels: 0 nothing, 1 sensor
+// icon, 2 model. dist is to the nearest live home-team mover and range is that mover's sensor range, so the row shows
+// whether a contact first appears at the sensor edge. Reads state only; the hold's trace fields are presentation-only
+// and never serialized. Off (one cached bool) unless the tag is requested.
+void Mover::traceDisplayContact (const mc2::ContactVisibility& raw) {
+	static const bool wanted = mc2_diag::tagRequested("CONTACT_VIS");
+	if (!wanted || !Team::home || getTeamId() == Team::home->getId() || !displayContactHold.traceChanged(raw))
+		return;
+	float nearest = -1.0f, range = -1.0f;
+	for (long i = 0; ObjectManager && i < ObjectManager->getNumMovers(); ++i) {
+		MoverPtr other = ObjectManager->getMover(i);
+		if (!other || other == this || other->getTeamId() != Team::home->getId() || other->isDestroyed() || other->isDisabled())
+			continue;
+		const float d = distanceFrom(other->getPosition());
+		if (nearest < 0.0f || d < nearest) {
+			nearest = d;
+			range = other->getSensorSystem() ? other->getSensorSystem()->getRange() : -1.0f;
+		}
+	}
+	mc2::fmt::print_err("[CONTACT_VIS v1] part={:d} t={:.2f} raw={:d} shown={:d} dist={:.0f} range={:.0f}\n",
+		mc2::fmt::as_i32(getPartId()), scenarioTime, mc2::DisplayContactHold::level(raw), displayContactHold.shownLevel,
+		nearest, range);
+}
