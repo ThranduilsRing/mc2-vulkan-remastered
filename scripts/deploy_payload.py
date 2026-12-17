@@ -3017,21 +3017,74 @@ def staleness_report(target_dir, full=False, notice=None):
 REQUIRED_DIRS = ("assets", "data", "shaders")
 
 
+def _pe_import_names(data):
+    """Imported + delay-loaded DLL names (lowercase) from PE bytes, stdlib only. Raises ValueError on a malformed PE."""
+    if data[:2] != b"MZ" or len(data) < 0x40:
+        raise ValueError("no MZ header")
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError("no PE signature")
+    nsec, opt_size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    opt = pe + 24
+    magic = struct.unpack_from("<H", data, opt)[0]
+    if magic == 0x10B:
+        image_base, ndirs_at, dirs_at = struct.unpack_from("<I", data, opt + 28)[0], opt + 92, opt + 96
+    elif magic == 0x20B:
+        image_base, ndirs_at, dirs_at = struct.unpack_from("<Q", data, opt + 24)[0], opt + 108, opt + 112
+    else:
+        raise ValueError(f"unknown optional header magic {magic:#x}")
+    ndirs = struct.unpack_from("<I", data, ndirs_at)[0]
+    size_of_headers = struct.unpack_from("<I", data, opt + 60)[0]
+    sections = [struct.unpack_from("<IIII", data, opt + opt_size + 40 * i + 8) for i in range(nsec)]
+
+    def off(rva):
+        if rva < size_of_headers:
+            return rva
+        for vsize, va, raw_size, raw_ptr in sections:
+            if va <= rva < va + max(vsize, raw_size):
+                if rva - va >= raw_size:
+                    raise ValueError(f"rva {rva:#x} lies past its section's raw data")
+                return raw_ptr + rva - va
+        raise ValueError(f"rva {rva:#x} is in no section")
+
+    def cstr(rva):
+        o = off(rva)
+        end = data.index(b"\0", o)
+        return data[o:end].decode("ascii").lower()
+
+    def directory(index):
+        return struct.unpack_from("<II", data, dirs_at + 8 * index) if index < ndirs else (0, 0)
+
+    names = set()
+    rva, _ = directory(1)  # IMAGE_DIRECTORY_ENTRY_IMPORT: 20-byte descriptors, Name rva at +12, all-zero terminator
+    if rva:
+        o = off(rva)
+        while True:
+            desc = struct.unpack_from("<5I", data, o)
+            if not any(desc):
+                break
+            names.add(cstr(desc[3]))
+            o += 20
+    rva, _ = directory(13)  # IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT: 32-byte descriptors, Attributes then DllName
+    if rva:
+        o = off(rva)
+        while True:
+            desc = struct.unpack_from("<8I", data, o)
+            if not any(desc):
+                break
+            attrs, name = desc[0], desc[1]
+            names.add(cstr(name if attrs & 1 else name - image_base))  # attrs bit 0 clear = old VC6 VA-based descriptor
+            o += 32
+    return names
+
+
 def _pe_imports(path):
-    """Imported + delay-loaded DLL names (lowercase) of a PE file. Raises RuntimeError when pefile is missing (py -3 -m pip
-    install pefile) or the file is not a readable PE: an empty answer would let the completeness check pass having parsed nothing."""
+    """Imported + delay-loaded DLL names (lowercase) of a PE file. Raises RuntimeError when the file is not a readable PE: an
+    empty answer would let the completeness check pass having parsed nothing. Stdlib only (no pefile): the ClaudeWatch service
+    runs as LocalSystem, whose Python user site is not Joe's, so a user-site pefile vanished there (main 70ebdaeac2 NO_VERDICT)."""
     try:
-        import pefile
-    except ImportError as e:
-        raise RuntimeError("the install completeness check needs pefile (py -3 -m pip install pefile)") from e
-    try:
-        pe = pefile.PE(path, fast_load=True)
-        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
-                                               pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
-        names = {e.dll.decode().lower() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])}
-        names |= {e.dll.decode().lower() for e in getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", [])}
-        pe.close()
-        return names
+        with open(path, "rb") as f:
+            return _pe_import_names(f.read())
     except Exception as e:  # noqa: BLE001
         raise RuntimeError(f"cannot read PE imports of {path}: {e}") from e
 
