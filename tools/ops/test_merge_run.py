@@ -454,3 +454,14 @@ def test_sim_chain_is_headless_so_the_gate_owns_the_one_gpu():
     """The PC has one XTX. smoke-lite (run_smoke --lite: mc2_01/mc2_10 boot) repeats merge_gate's tier1 (mc2_01 + mc2_10, validation on) and held
     the GPU lease 120 s while the gate's mission-load/tier1 waited (merge-1217-001055). The window's only GPU rows are the gate's."""
     assert "smoke-lite" not in mr.SIM_CHAIN and all(n.startswith(("determinism:", "saveload:")) for n in mr.SIM_CHAIN)
+
+
+def test_a_contracts_rows_input_scope_line_never_pins_a_tip():
+    """merge-1217-011201: scripts_tests failed on test_merge_speedups (passes alone, a board-load flake) and its `ROW INPUTS (native/baseline/
+    allowlist): tests/unit/test_game_rules.cpp, ...` line - the files that merely SELECTED the row - pinned tips 144 then 139: two wrong
+    handbacks and a fallback. That line names the stack's own files by construction; with nothing else named the red is unattributed (rerun)."""
+    a = mr.Tip("144", "b", "s", files={"tests/unit/test_game_rules.cpp", "tests/unit/test_mission_environment.cpp"})
+    b = mr.Tip("160", "b", "s", files={"tools/laptop_gate.py"})
+    log = ("  --- scripts_tests ---\n    ROW INPUTS (native/baseline/allowlist): tests/unit/test_game_rules.cpp, tests/unit/test_mission_environment.cpp\n"
+           "    FAILED scripts/tests/test_merge_speedups.py::test_unit_runner_engine_cache_layout_and_required_coverage[Ninja-]\n")
+    assert mr.attribute("contracts", log, [a, b]) == []

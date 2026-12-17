@@ -195,7 +195,9 @@ def attribute(row: str, log: str, tips: list[Tip]) -> list[Tip]:
     a tie the tied tips; no hit: the only runtime tip for a runtime-only row; else [] (ambiguous)."""
     if len(tips) == 1:
         return list(tips)
-    low = log.replace("\\", "/").lower()
+    # check-contracts' `ROW INPUTS (...)` line lists the touched files that SELECTED a row: the stack's own files by construction, never a cause
+    # (merge-1217-011201: a board-load flake in scripts_tests pinned two innocent tips through it).
+    low = "\n".join(ln for ln in log.splitlines() if "ROW INPUTS" not in ln).replace("\\", "/").lower()
     scores = []
     for t in tips:
         hit = 0
