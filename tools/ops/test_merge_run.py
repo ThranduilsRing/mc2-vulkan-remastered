@@ -826,3 +826,29 @@ def test_an_environment_red_is_rerun_in_place_and_the_window_pushes(world):
     assert names.count("gate") == 2 and names.count("lint") == 1           # only the red row's chain reran (lint, sim, unit did not)
     assert "ENV-RETRY gate" in w135(world) and "ENV-RETRY green: gate" in w135(world)
     assert not (world["ops"] / "state" / merge_queue.SHRINK_FILE).exists()
+
+
+def test_a_red_pass_runs_the_receipts_it_reused_fresh_on_the_retry(world):
+    """merge-1217-153443: g1 reused a build receipt whose exe embedded another commit (a tooling-only base move) and went red on it (gate
+    preflight: mc2.exe stale vs HEAD); g2, its same-tree rerun, reused the same receipt and repeated the red exactly. A red pass distrusts the
+    receipts it rode: the retry runs those rows --fresh (the build relinks), so the rerun can heal."""
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    seen = []
+    reused = "[pc_run] row=build reused PASS receipt (same tree 8eafeecc763b) saved=0s log=E:/x/4c7597cb/build.log\n[pc_run] verdict=PASS rows=1\n"
+
+    def fail(n, slot):
+        if n == "build":
+            return 0, reused
+        if n == "gate":
+            seen.append(n)
+            if len(seen) == 1:
+                return 1, "[merge_gate] preflight FAIL: A:/s/build64-ninja/mc2.exe stale or dirty vs HEAD c7eda5ba83 (embedded sha=4c7597cbe59c)\n"
+        return 0, "ok"
+    rows = Rows(fail)
+    m, _, pushed, _ = make(world, rows)
+    assert m.run() == 0 and len(pushed) == 1
+    builds = [a for a in rows.argvs if Rows.name(a) == "build"]
+    assert len(builds) == 2 and "--fresh" not in builds[0] and "--fresh" in builds[1]   # the retry did not ride the receipt again
+    assert not any("--fresh" in a for a in rows.argvs if Rows.name(a) in ("lint", "unit"))   # rows that took no receipt keep their reuse
+    assert "receipts it reused (build) are not reused again" in w135(world) and len(seen) == 2
