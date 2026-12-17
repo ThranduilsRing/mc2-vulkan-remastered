@@ -32,6 +32,9 @@
 #include"mover.h"
 #include"appearance_rng.h"
 #endif
+#include "alert_pings.h"
+#include "team.h"
+#include "Gates/preferences_values.h"
 
 //------------------------------------------------------------------------------------------
 // Macro Definitions
@@ -187,6 +190,12 @@ long Radio::playMessage (RadioMessageType msgType)
 {
     mc2::overlap::assertMainThread("Radio::playMessage");
 long i, roll, callsign, fragmentNum, dropOut = 0;
+
+	// ACCESS-06: a call for help from one of the player's units pings the tactical map (AlertPings, default FALSE), sound
+	// on or off: the ping is for players who cannot hear the radio. No random draw and no sim state is touched here.
+	if (owner && enabled && mc2::alerts::isAlertCall(msgType) && mc2::options::runtimePreferences().alertPings &&
+		owner->getTeam() && owner->getTeam() == Team::home)
+		mc2::alerts::request(owner);
 
 	if (!useSound)
 		return(NO_PLAY);

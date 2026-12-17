@@ -31,6 +31,7 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("UseNonWeaponEffects", p.useNonWeaponEffects, 'b');
     f("AsyncMouse", p.asyncMouse, 'b');
     f("BitDepth", p.bitDepth, 'c');
+    f("AlertPings", p.alertPings, 'b');
     f("CareerPreview", p.careerPreview, 'b');
     f("SlowSpeeds", p.slowSpeeds, 'b');
     f("AutoPauseUnderAttack", p.autoPauseUnderAttack, 'b');
