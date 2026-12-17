@@ -47,9 +47,41 @@ def path(root: Path | None = None) -> Path:
     return (root or ROOT) / NAME
 
 
+def retire_legacy(root: Path, legacy_root: Path, rmtree=shutil.rmtree) -> list[str]:
+    """F-FLOOR-1217: once the standing install lives beside the seed, the old <legacy_root>/merge-standing (+ -sim clone) on F: is 17-28 GB of
+    dead copies. Remove them when nothing uses them: the rename fails on Windows while any file inside is open or mapped (a running gate's
+    mc2.exe), and then they stay for the next prepare. Only these two exact names are ever touched. -> names removed."""
+    gone = []
+    try:
+        if Path(legacy_root).resolve() == Path(root).resolve():
+            return gone
+    except OSError:
+        return gone
+    for name in (NAME, NAME + "-sim"):
+        old = Path(legacy_root) / name
+        if not old.is_dir() or old.is_symlink():
+            continue
+        dead = old.with_name(f"{name}.retired-{time.time_ns()}")
+        try:
+            os.rename(old, dead)
+        except OSError:
+            continue   # in use: next prepare
+        rmtree(dead, ignore_errors=True)
+        gone.append(name)
+    for dead in Path(legacy_root).glob(f"{NAME}*.retired-*"):   # an interrupted earlier delete
+        rmtree(dead, ignore_errors=True)
+    return gone
+
+
 def prepare(root: Path | None = None, now: float | None = None, rmtree=shutil.rmtree) -> tuple[str, Path]:
     """-> (REUSE|FRESH|REBUILD, install path)."""
     now = now or time.time()
+    if root is None:   # live call only (tests pass a root): drop the pre-12-17 standing install on F: once nothing uses it
+        try:
+            for n in retire_legacy(ROOT, INSTALL_ROOT):
+                print(f"[merge_install] retired legacy {INSTALL_ROOT.as_posix()}/{n} (the standing install now lives at {ROOT.as_posix()})")
+        except OSError:
+            pass
     p = path(root)
     if not p.exists():
         return "FRESH", p

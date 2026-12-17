@@ -57,3 +57,19 @@ def test_standing_install_lives_on_the_seed_volume(tmp_path, monkeypatch):
     assert mi.default_root(tmp_path) == tmp_path                                                                        # no seed at all: the install root
     monkeypatch.setenv("MC2_MERGE_INSTALL_ROOT", str(tmp_path / "x"))
     assert mi.default_root(W("F:/mc2-installs"), real_seed=W("A:/mc2-seed/_lean-seed")) == tmp_path / "x"
+
+
+def test_legacy_f_standing_install_is_retired_only_when_free(tmp_path, monkeypatch):
+    """F-FLOOR-1217: the old F: merge-standing (+ -sim) goes once nothing holds it; siblings and a same-root call are never touched."""
+    new_root, legacy = tmp_path / "A", tmp_path / "F"
+    for n in ("merge-standing", "merge-standing-sim", "lane-x"):
+        (legacy / n).mkdir(parents=True)
+        (legacy / n / "f").write_text("x")
+    assert mi.retire_legacy(legacy, legacy) == [] and (legacy / "merge-standing").exists()   # same root: nothing
+    real_rename = mi.os.rename
+    monkeypatch.setattr(mi.os, "rename", lambda a, b: (_ for _ in ()).throw(PermissionError("in use")) if Path(a).name == "merge-standing" else real_rename(a, b))
+    assert mi.retire_legacy(new_root, legacy) == ["merge-standing-sim"]          # held one stays
+    assert (legacy / "merge-standing").exists() and not (legacy / "merge-standing-sim").exists()
+    monkeypatch.setattr(mi.os, "rename", real_rename)
+    assert mi.retire_legacy(new_root, legacy) == ["merge-standing"]
+    assert sorted(p.name for p in legacy.iterdir()) == ["lane-x"]
