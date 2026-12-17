@@ -673,7 +673,26 @@ void Mech3DAppearance::updateGeometry (void)
         }
     }
 
-	if (visible && (sensorLevel > 4) && !InEditor && useNonWeaponEffects)
+	// MECHS-FX-04.4 S1 (MC2_DIAG_TAGS=DUST_POOF): why a mech does or does not raise stock foot dust and footprints. One
+	// event=gate row whenever this gate changes for a mech (first 16 per mech), one event=start row per poof started.
+	// Stock sets sensorLevel 5 only for a home mech's update (isOnGui) and 0 for drawing; the rows show which value this
+	// block sees. Reads only; one cached bool when the tag is off.
+	static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
+	const bool dustGate = visible && (sensorLevel > 4) && !InEditor && useNonWeaponEffects;
+	if (dustTrace && dustTraceGate != (dustGate ? 1 : 0) && dustTraceRows < 16) {
+		dustTraceGate = dustGate ? 1 : 0;
+		++dustTraceRows;
+		mc2::fmt::print_err("[DUST_POOF v1] event=gate mech={} t={:.2f} on={:d} visible={:d} sensor={:d} editor={:d} effects={:d}\n",
+			mc2::fmt::safe(mechName), scenarioTime, dustGate ? 1 : 0, visible ? 1 : 0, mc2::fmt::as_i32(sensorLevel),
+			InEditor ? 1 : 0, useNonWeaponEffects ? 1 : 0);
+	}
+	const auto traceDustStart = [&](const char* foot, long slot, const glm::vec3& at) {
+		if (dustTrace)
+			mc2::fmt::print_err("[DUST_POOF v1] event=start mech={} t={:.2f} foot={} slot={:d} gesture={:d} frame={:.1f} x={:.0f} y={:.0f} z={:.0f}\n",
+				mc2::fmt::safe(mechName), scenarioTime, foot, mc2::fmt::as_i32(slot), mc2::fmt::as_i32(unitAnim().currentGestureId),
+				unitAnim().currentFrame, at.x, at.y, at.z);
+	};
+	if (dustGate)
 	{
 		ZoneScopedN("Mech3D.UpdateGeometry.Effects");
 		// Having already transformed the mech, the foot poofs go here.
@@ -703,6 +722,7 @@ void Mech3DAppearance::updateGeometry (void)
 				
 				gosFX::Effect::ExecuteInfo info(static_cast<Stuff::Time>(scenarioTime),&shapeOrigin,nullptr);
 				rightDustPoofEffect[currentRightPoof]->Start(&info);
+				traceDustStart("R", currentRightPoof, rFootPos);
 				rightFootPoofDraw[currentRightPoof] = true;
 				
 				currentRightPoof++;
@@ -733,6 +753,7 @@ void Mech3DAppearance::updateGeometry (void)
 				
 				gosFX::Effect::ExecuteInfo info(static_cast<Stuff::Time>(scenarioTime),&shapeOrigin,nullptr);
 				rightDustPoofEffect[currentRightPoof]->Start(&info);
+				traceDustStart("R", currentRightPoof, rFootPos);
 				rightFootPoofDraw[currentRightPoof] = true;
 				
 				currentRightPoof++;
@@ -777,6 +798,7 @@ void Mech3DAppearance::updateGeometry (void)
 				
 				gosFX::Effect::ExecuteInfo info(static_cast<Stuff::Time>(scenarioTime),&shapeOrigin,nullptr);
 				leftDustPoofEffect[currentLeftPoof]->Start(&info);
+				traceDustStart("L", currentLeftPoof, lFootPos);
 				leftFootPoofDraw[currentLeftPoof] = true;
 				
 				currentLeftPoof++;
@@ -807,6 +829,7 @@ void Mech3DAppearance::updateGeometry (void)
 				
 				gosFX::Effect::ExecuteInfo info(static_cast<Stuff::Time>(scenarioTime),&shapeOrigin,nullptr);
 				leftDustPoofEffect[currentLeftPoof]->Start(&info);
+				traceDustStart("L", currentLeftPoof, lFootPos);
 				leftFootPoofDraw[currentLeftPoof] = true;
 				
 				currentLeftPoof++;
