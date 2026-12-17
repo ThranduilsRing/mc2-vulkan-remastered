@@ -10,6 +10,10 @@ py -3 tools/toy_scene/measure.py --target game --install G:/mc2-installs/<lane> 
 py -3 tools/toy_scene/measure.py --ab base hex_off --repeat 3         # A B A B A B, delta with noise bounds
 py -3 tools/toy_scene/measure.py --watch                              # one toy kept open: save a shader, the next window prints its ms
 ```
+Per-pass report (PERF-17.1 done test: shadows, post, water within 15% on the bookmark set inland_low, close, inland_mid, shore_low):
+`py -3 tools/toy_scene/toy_cost.py --commands --install <install>` prints the two measure.py runs; `toy_cost.py game.json toy.json --optional water --md toy_cost.md`
+gates each pass on its cost (the ms its own toggle removes: shadows_off, post_off, water_refl_off) and prints the absolute base ms as INFO only.
+
 Toggles: shader text patches (`detail_off`, `hex_off`, `pom_off`, `albedo_only`, `shadows_off`; compiled with the build's glslang + spirv-opt flags into a
 private SPIR-V copy selected through `MC2_VULKAN_SPV_DIR`, the shipped shaders are never touched), options (`rt_sun_off`, `rt_tree_off`, `ground_ao_off`,
 `aniso0`, `water_refl_off`, `water_detail_off`, `post_off`) through `MC2_OPTIONS_OVERRIDE`, `opt:Key=Value`, `ENV:NAME=VALUE`. A game run needs

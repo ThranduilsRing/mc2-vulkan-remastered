@@ -1,0 +1,81 @@
+"""tools/toy_scene/toy_cost.py: the PERF-17.1 per-pass toy-cost verdict (shadows, post, water) is strict and gates on pass cost."""
+import importlib.util
+import json
+import math
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("toy_cost", ROOT / "tools/toy_scene/toy_cost.py")
+tc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tc)
+
+BASE = {"terrain": 3.0, "shadow": 0.9, "post": 1.1, "water": 1.4, "total": 9.0}
+COST = {"shadows_off": {"shadow": -0.6, "terrain": -1.2}, "post_off": {"post": -0.8}, "water_refl_off": {"water": -0.5}}
+
+
+def doc(scale=1.0, drop=(), poses=("inland_low", "shore_low"), base=BASE):
+    def run(toggle=None):
+        groups = {g: {"median": v + scale * COST.get(toggle, {}).get(g, 0.0)} for g, v in base.items() if g not in drop}
+        return {"groups": groups, "scopes": {}}
+    return {"target": "x", "poses": {p: {"base": run(), **{t: run(t) for t in COST}} for p in poses}}
+
+
+def test_matching_costs_pass_every_pass():
+    rows, bad = tc.cost_rows(doc(), doc(1.1))
+    assert bad == 0
+    assert tc.per_pass_verdict(rows) == {"shadows": "PASS", "post": "PASS", "water": "PASS"}
+
+
+def test_cost_outside_tolerance_fails_that_pass_only():
+    toy = doc()
+    for pose in toy["poses"].values():
+        pose["post_off"]["groups"]["post"]["median"] = BASE["post"] - 0.4   # the toy's post costs half the game's
+    rows, bad = tc.cost_rows(doc(), toy)
+    assert bad == 2
+    assert tc.per_pass_verdict(rows) == {"shadows": "PASS", "post": "FAIL", "water": "PASS"}
+
+
+def test_absolute_ms_are_not_gated():
+    cheap = {k: v * 0.5 for k, v in BASE.items()}   # the toy's bare patch is cheaper in absolute terms
+    rows, bad = tc.cost_rows(doc(), doc(base=cheap))
+    assert bad == 0
+    info = tc.base_rows(doc(), doc(base=cheap))
+    assert any(r["group"] == "terrain" and math.isclose(r["ratio"], 0.5) for r in info)
+
+
+def test_missing_group_on_one_side_fails():
+    rows, bad = tc.cost_rows(doc(), doc(drop=("water",)))
+    assert bad == 2
+    assert all("MISSING" in r["verdict"] for r in rows if r["pass_"] == "water")
+
+
+def test_optional_pass_absent_on_both_sides_is_skipped_but_must_be_compared_somewhere():
+    rows, bad = tc.cost_rows(doc(drop=("water",)), doc(drop=("water",)), optional=("water",))
+    assert bad == 0
+    assert tc.per_pass_verdict(rows)["water"] == "NOT COMPARED"
+
+
+def test_no_signal_fails():
+    flat = doc(scale=0.0)
+    rows, bad = tc.cost_rows(flat, flat)
+    assert bad > 0 and all(r["verdict"] == "NO SIGNAL" for r in rows)
+
+
+def test_cli_exit_codes_and_report(tmp_path):
+    g, t = tmp_path / "g.json", tmp_path / "t.json"
+    g.write_text(json.dumps(doc()))
+    t.write_text(json.dumps(doc(1.05)))
+    md, js = tmp_path / "r.md", tmp_path / "r.json"
+    assert tc.main([str(g), str(t), "--md", str(md), "--json", str(js)]) == 0
+    assert "| shore_low | water | water |" in md.read_text()
+    assert json.loads(js.read_text())["verdict"]["water"] == "PASS"
+    t.write_text(json.dumps(doc(drop=("water",))))
+    assert tc.main([str(g), str(t)]) == 1
+    g.write_text(json.dumps(doc(drop=("water",))))
+    assert tc.main([str(g), str(t), "--optional", "water"]) == 1   # water never compared: the done test is not met
+
+
+def test_commands_cover_the_bookmark_set():
+    cmds = tc.commands("F:/mc2-installs/x", "xtx")
+    assert all(",".join(tc.BOOKMARKS) in c for c in cmds[:2])
+    assert all(f"--toggle {t}" in cmds[0] and f"--toggle {t}" in cmds[1] for t in tc.TOGGLES)

@@ -9,6 +9,7 @@
   "tools/precook_pack.py": "Pack-time tool: runs mc2_mod_load over a mod or the base install and writes precooked.mc2pc (usage in its docstring); release_packer integration is the follow-up, until then an operator or mod author runs it.",
   "tools/toy_scene/measure.py": "Operator-run toy-scene GPU cost measurement (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
   "tools/toy_scene/compare.py": "Operator-run toy-vs-game image comparison (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
+  "tools/toy_scene/toy_cost.py": "Operator-run PERF-17.1 per-pass toy-cost report over two measure.py documents (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
   "tools/toy_scene/fx_sheet.py": "Operator-run toy FX look sheets (usage in its docstring and docs/toy-fx-loop.md); also driven by the box_run toyfx: row shell string.",
   "tools/toy_scene/fx_try.py": "Operator-run toy FX try timer: shader edit to first changed frame (usage in its docstring and docs/toy-fx-loop.md); no repo caller by design.",
   "tools/pilot_replay_twice.py": "Operator-run pilot-mode determinism proof (usage in its docstring): records one pilot script twice through tools/command_replay.py and compares the sim digests; no repo caller by design.",
