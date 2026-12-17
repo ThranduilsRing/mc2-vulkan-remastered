@@ -710,29 +710,25 @@ def test_unreachable_laptop_prints_the_pc_plan_with_the_tier_stages_and_runs_not
     tier = nightly_gate.stage_names(weekly)
     assert "determinism-mc2_01" in tier and ("mods" in tier) == weekly and ("mods-slim" in tier) != weekly
     out = capsys.readouterr().out
-    assert out.startswith("NIGHTLY host=pc reason=laptop-unreachable\nNIGHTLY plan: ")
+    assert out.startswith("NIGHTLY host=pc reason=laptop-mc1-only\nNIGHTLY plan: ")
     for needle in ("--isolated-verdict", f"--proofs-dir {laptop_gate.PROOFS.parent.as_posix()}/merge-gate/nightly-2026-11-27", "--base " + "b" * 40,
                    "--weekly" if weekly else "--nightly", "--stages " + " ".join(tier), "/scripts/gate_wait.py",
                    f"{nightly_gate.ROOT}/scripts/merge_gate.py"):
         assert needle in out
-    probe, = pc[0].spawned
-    assert probe.argv[0] == "ssh" and "ConnectTimeout=10" in probe.argv and probe.argv[-2:] == [laptop_gate.HOST, "exit 0"]
+    assert not pc[0].spawned   # owner 12-16 08:05 LAPTOP = MC1 PORT ONLY: the nightly never even probes the laptop
 
 
-def test_reachable_laptop_keeps_the_laptop_run(pc, capsys, monkeypatch):
+def test_reachable_laptop_still_runs_the_nightly_on_the_pc(pc, capsys, monkeypatch):
+    """Owner 12-16 08:05: LAPTOP = MC1 PORT ONLY. A reachable laptop no longer takes the nightly; nothing is sent to it."""
     import nightly_gate
     from types import SimpleNamespace
     pc[0].ssh_rc = 0
-    ran = []
-    monkeypatch.setattr(laptop_gate, "pc_main", lambda a: ran.append(a.window) or 0)
-    monkeypatch.setattr(nightly_gate, "prepare_worktree", lambda: pytest.fail("PC tree prepared though the laptop answers"))
-    args = SimpleNamespace(window="nightly-2026-11-27", gate_args=["--nightly"])
-    assert laptop_gate.nightly(args) == 0 and ran == ["nightly-2026-11-27"]
-    assert laptop_gate.nightly(args, dry_run=True) == 0
+    monkeypatch.setattr(laptop_gate, "pc_main", lambda a: pytest.fail("the nightly ran on the laptop"))
+    monkeypatch.setattr(nightly_gate, "prepare_worktree", lambda: pytest.fail("a dry run prepared the PC tree"))
+    assert laptop_gate.nightly(SimpleNamespace(window="nightly-2026-11-27", gate_args=["--nightly"]), dry_run=True) == 0
     out = capsys.readouterr().out
-    assert "host=pc" not in out
-    assert "NIGHTLY host=laptop reason=reachable\nNIGHTLY plan: " + laptop_gate.remote_run_cmd("nightly-2026-11-27", ["--nightly"]) in out
-    assert all(c.argv[0] == "ssh" for c in pc[0].spawned)
+    assert "NIGHTLY host=pc reason=laptop-mc1-only" in out and "host=laptop" not in out
+    assert not pc[0].spawned
 
 
 @pytest.mark.parametrize("mode, rc, line, rows", [
@@ -749,7 +745,7 @@ def test_pc_nightly_runs_the_rows_under_console_child_and_the_verdict_decides_rc
         monkeypatch.setattr(nightly_gate, "wait_for_lease", lambda: False)
     assert laptop_gate.pc_nightly("nightly-2026-11-27", False) == rc
     out = capsys.readouterr().out
-    assert out.startswith("NIGHTLY host=pc reason=laptop-unreachable\nNIGHTLY plan: ")
+    assert out.startswith("NIGHTLY host=pc reason=laptop-mc1-only\nNIGHTLY plan: ")
     assert line + str(dest) + "/gate-verdict.json" in out
     assert (calls == ["prepared"]) == (mode != "unprepared")
     gates = [c for c in children.spawned if c.argv[0] != "ssh"]
@@ -790,7 +786,7 @@ def test_nightly_cli_dry_run_prints_the_host_plan_without_detaching(pc, monkeypa
     monkeypatch.setattr(laptop_gate, "detach_self", lambda a: pytest.fail("a dry run detached"))
     assert laptop_gate.main() == 0
     out = capsys.readouterr().out
-    assert "NIGHTLY host=pc reason=laptop-unreachable" in out and "--stages capture-before " in out
+    assert "NIGHTLY host=pc reason=laptop-mc1-only" in out and "--stages capture-before " in out
 
 
 def test_published_head_baseline_skip_is_met_and_any_other_unrun_row_is_not(monkeypatch):
@@ -1052,14 +1048,15 @@ def test_optional_cooked_flags_only_non_required_rows():
     assert not laptop_gate.optional_cooked("bin/laptop_gate.py")
 
 
-def test_base_option_keeps_its_value(monkeypatch, capsys):
+def test_base_option_keeps_its_value(monkeypatch):
     """`laptop_gate.py nightly --base origin/main` once reached the remote as `origin/main --base` (merge_gate: --base expected one argument)."""
-    monkeypatch.setattr(laptop_gate, "laptop_reachable", lambda *a, **k: True)
+    got = {}
+    monkeypatch.setattr(laptop_gate, "nightly", lambda a, dry_run=False: got.update(args=list(a.gate_args)) or 0)
+    monkeypatch.setattr(laptop_gate, "detach_self", lambda a: got.update(args=list(a.gate_args)) or 0)
     monkeypatch.setattr(sys, "argv", ["laptop_gate.py", "nightly", "--base", "origin/main", "--dry-run"])
     assert laptop_gate.main() == 0
-    plan = capsys.readouterr().out
-    assert "--base origin/main" in plan
-    assert "origin/main --base" not in plan
+    i = got["args"].index("--base")
+    assert got["args"][i + 1] == "origin/main"
 
 
 def test_nightly_install_dir_is_under_gate_eroot():

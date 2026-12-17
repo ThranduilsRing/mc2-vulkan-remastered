@@ -35,21 +35,25 @@ def test_probe_succeeds_on_a_later_try(monkeypatch):
     assert laptop_gate.laptop_probe(tries=3, sleep=lambda s: None) == (True, "")
 
 
-def test_laptop_only_never_falls_back_to_the_pc(monkeypatch, tmp_path):
-    _ssh_fails(monkeypatch, "Permission denied (publickey)")
-    monkeypatch.setattr(laptop_gate, "PROOFS", tmp_path / "laptop-gate")
-    monkeypatch.setattr(laptop_gate.time, "sleep", lambda s: None)
-    monkeypatch.setattr(laptop_gate, "pc_nightly", lambda *a, **k: (_ for _ in ()).throw(AssertionError("PC fallback started")))
-    monkeypatch.setattr(laptop_gate, "pc_main", lambda *a, **k: (_ for _ in ()).throw(AssertionError("gate started")))
-    monkeypatch.setattr(laptop_gate, "laptop_probe", lambda timeout_s=10, tries=1, **k: (False, "ssh rc=255: Permission denied (publickey)"))
-    args = SimpleNamespace(window="nightly-x", gate_args=["--nightly"], laptop_only=True)
-    assert laptop_gate.nightly(args) == laptop_gate.INFRA_RC
-    v = json.loads((tmp_path / "merge-gate" / "nightly-x" / "gate-verdict.json").read_text())
-    assert v["verdict"] == "INFRA" and "Permission denied" in v["reason"] and "not a gate FAIL" in v["reason"]
+def test_laptop_only_nightly_is_refused_with_an_alarm(monkeypatch, tmp_path):
+    """Owner 12-16 08:05: LAPTOP = MC1 PORT ONLY. The old farm mode (nightly --laptop-only) refuses: exit INFRA_RC, guard alarm
+    laptop_mc2_refused, no ssh probe, no PC gate."""
+    monkeypatch.setenv("MC2_SLOT_LOCK_OPS", str(tmp_path))
+    boom = lambda *a, **k: (_ for _ in ()).throw(AssertionError("reached ssh or a gate"))  # noqa: E731
+    for name in ("pc_nightly", "pc_main", "laptop_probe", "laptop_reachable"):
+        monkeypatch.setattr(laptop_gate, name, boom)
+    monkeypatch.setattr(laptop_gate.subprocess, "run", boom)
+    for gate_args in (["--nightly"], ["--weekly"]):
+        assert laptop_gate.nightly(SimpleNamespace(window="nightly-x", gate_args=gate_args, laptop_only=True)) == laptop_gate.INFRA_RC
+    alarm = json.loads((tmp_path / "state" / "guard-alarms" / "laptop_mc2_refused.json").read_text(encoding="utf-8"))
+    assert len(alarm["hits"]) == 2 and "MC1 PORT ONLY" in alarm["detail"]
+    assert "GUARD LAPTOP_MC2_REFUSED" in (tmp_path / "W135-queue.txt").read_text(encoding="utf-8")
 
 
-def test_default_nightly_still_falls_back(monkeypatch):
-    monkeypatch.setattr(laptop_gate, "laptop_probe", lambda *a, **k: (False, "down"))
+def test_default_nightly_runs_on_the_pc_even_when_the_laptop_answers(monkeypatch):
+    monkeypatch.setattr(laptop_gate, "laptop_probe", lambda *a, **k: (True, "up"))
+    monkeypatch.setattr(laptop_gate, "laptop_reachable", lambda *a, **k: True)
+    monkeypatch.setattr(laptop_gate, "pc_main", lambda *a, **k: (_ for _ in ()).throw(AssertionError("laptop gate started")))
     monkeypatch.setattr(laptop_gate, "pc_nightly", lambda w, weekly, dry=False: "pc")
     assert laptop_gate.nightly(SimpleNamespace(window="nightly-x", gate_args=[])) == "pc"
 
@@ -59,8 +63,10 @@ def test_env_selects_laptop_only(monkeypatch):
     assert laptop_gate.laptop_only(SimpleNamespace())
 
 
-def test_farm_feeder_starts_the_laptop_job_laptop_only():
-    assert '"nightly", "--laptop-only"' in (ROOT / "tools/ops/farm_feeder.py").read_text(encoding="utf-8")
+def test_farm_feeder_never_starts_a_laptop_job():
+    """Owner 12-16 08:05: LAPTOP = MC1 PORT ONLY. The farm feeder has no laptop job at all (12-17 12:44 one still ran)."""
+    src = (ROOT / "tools/ops/farm_feeder.py").read_text(encoding="utf-8")
+    assert "laptop_gate.py" not in src and '"nightly", "--laptop-only"' not in src
 
 
 def test_port_smoke_verdict():
