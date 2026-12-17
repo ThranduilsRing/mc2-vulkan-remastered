@@ -198,8 +198,17 @@ def test_camera_matching_the_commanded_pose_passes():
 def test_intro_script_override_is_an_invalid_capture():
     # r07: bench_view acked, then the deferred script write moved the camera (pitch 24.5, yaw 178.75) and movie mode stayed on.
     rows = [_view(100)] + [_cam(f, x=-1788.6, y=791.1, pitch=24.5, yaw=178.75, movie=1) for f in range(100, 400)]
+    assert profile_4k.camera_problems(rows) == ["pose 0 (view frame 100): movie mode never ended"]
+    rows = [_view(100)] + [_cam(f, x=-1788.6, y=791.1, pitch=24.5, yaw=178.75) for f in range(100, 400)]
     problems = profile_4k.camera_problems(rows)
-    assert len(problems) == 1 and "pose 0" in problems[0] and "movie=1" in problems[0]
+    assert len(problems) == 1 and "pose 0" in problems[0] and "'pitch': 12.5" in problems[0]
+
+
+def test_letterbox_end_after_the_pose_moves_the_settled_frame():
+    # lane 172 run2 (mc2_01): the pose drew at once, the skipped intro's letterbox ended 58 frames later; a later movie frame is refused.
+    rows = [_view(430)] + [_cam(f, movie=int(f < 488)) for f in range(430, 700)]
+    assert profile_4k.camera_problems(rows) == [] and profile_4k._pose_windows(rows)[2][0][2] == 488
+    assert "movie=1" in profile_4k.camera_problems(rows + [_cam(700, movie=1)])[0]
 
 
 def test_settle_window_and_yaw_wrap():
@@ -232,7 +241,7 @@ def test_stock_scene_skips_the_intro_before_the_first_pose(monkeypatch, tmp_path
     cmds = written["commands"]
     assert cmds[1] == "set_light night" and cmds[2] == f"at +{profile_4k.INTRO_SKIP_AT} skip_intro"
     assert cmds[3].startswith(f"at +{profile_4k.FIRST_POSE_AT} bench_view ")
-    assert profile_4k.FIRST_POSE_AT > profile_4k.INTRO_SKIP_AT + 311 and written["intro"] is True   # lane 172 run1: mc2_01 movie=0 by skip +311
+    assert profile_4k.FIRST_POSE_AT > profile_4k.INTRO_SKIP_AT + 238 and written["intro"] is True   # r08: movie=0 by skip +238
 
 
 def test_timing_run_does_not_grade_intro_state_rules():

@@ -78,25 +78,38 @@ def camera_poses(mission):
 SWEEP_LEAD_FRAMES = 600
 SWEEP_FRAMES = 400
 # PERF-54 (plans/PERF-54-first-pose-intro-camera-fix-1217.md): stock missions open in a scripted intro whose camera overrides bench_view.
-# skip_intro at +30 (after the script's setMovieMode, which clears a same-frame skip), first pose after the skip's own camera move settles
-# and movie mode ends (lane 172: mc2_10 ~260 frames after the skip, mc2_01 ~311).
+# skip_intro at +30 (after the script's setMovieMode, which clears a same-frame skip), first pose after the skip's own camera move settles.
 INTRO_SKIP_AT = 30
-FIRST_POSE_AT = 420
+FIRST_POSE_AT = 300
 POSE_SETTLE_FRAMES = 30          # frames after a pose command before its drawn camera must match
 CAMERA_TOL = {"pos": 2.0, "pitch": 0.5, "yaw": 0.5, "alt": 1.0}
 
 
-def camera_problems(rows):
-    """Drawn camera rows vs the commanded view rows: [] when every pose drew its commanded camera from POSE_SETTLE_FRAMES on until the next
-    pose; else one line per pose naming the first mismatch. No camera rows at all is itself a problem (an exe without the row)."""
+def _pose_windows(rows):
+    """-> views, cams, [(i, view, lo, hi)]: a pose is judged (and timed) from POSE_SETTLE_FRAMES after its view and from the first frame after
+    it that left movie mode (the script ends the skipped intro's letterbox on its own clock: lane 172 mc2_01 view +41..+58), until the next
+    view; lo is None when movie mode never ended."""
     views = sorted((r for r in rows if r["type"] == "view"), key=lambda r: r["frame"])
     cams = [r for r in rows if r["type"] == "camera"]
+    out = []
+    for i, v in enumerate(views):
+        hi = views[i + 1]["frame"] if i + 1 < len(views) else float("inf")
+        still = next((c["frame"] for c in cams if v["frame"] <= c["frame"] < hi and not c.get("movie")), None)
+        out.append((i, v, None if still is None else max(v["frame"] + POSE_SETTLE_FRAMES, still), hi))
+    return views, cams, out
+
+
+def camera_problems(rows):
+    """Drawn camera rows vs the commanded view rows: [] when every pose drew its commanded camera from its settled frame on until the next
+    pose; else one line per pose naming the first mismatch. No camera rows at all is itself a problem (an exe without the row)."""
+    views, cams, windows = _pose_windows(rows)
     if views and not cams:
         return ["no camera rows: the exe does not record the drawn camera (build at or after the PERF-54 camera row)"]
     out = []
-    for i, v in enumerate(views):
-        lo = v["frame"] + POSE_SETTLE_FRAMES
-        hi = views[i + 1]["frame"] if i + 1 < len(views) else float("inf")
+    for i, v, lo, hi in windows:
+        if lo is None:
+            out.append(f"pose {i} (view frame {v['frame']}): movie mode never ended")
+            continue
         for c in (c for c in cams if lo <= c["frame"] < hi):
             diff = {"pos": max(abs(c["pos"][0] - v["pos"][0]), abs(c["pos"][1] - v["pos"][1])),
                     "pitch": abs(c["pitch"] - v["pitch"]), "yaw": abs((c["yaw"] - v["yaw"] + 180.0) % 360.0 - 180.0),
@@ -247,8 +260,8 @@ def load_scene_full(directory, sweep=False):
             elapsed += r["ms"]
             if elapsed >= SKIP_S * 1000:
                 cpu[r["frame"]] = r
-    if views:   # PERF-54: nothing before the first commanded pose has settled (the intro camera and the skip's own move) is timed
-        settled = min(v["frame"] for v in views) + POSE_SETTLE_FRAMES
+    if views:   # PERF-54: nothing before the first commanded pose has settled (the intro camera, the skip's own move, the letterbox) is timed
+        settled = _pose_windows(rows)[2][0][2]   # camera_problems passed: not None
         cpu = {f: r for f, r in cpu.items() if f >= settled}
     start = min(cpu) if cpu else 0
     gpu = {r["frame"]: r for r in rows if r["type"] == "gpu" and r["frame"] >= start and r.get("recorded") == r.get("valid")}
