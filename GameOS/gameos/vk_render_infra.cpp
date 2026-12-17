@@ -407,7 +407,7 @@ static void warmReport(std::string_view when) {
     mc2::fmt::print_err("[VK_BG_PIPE v1] when={} workers={:d} dropped={:d} manifest={:d} compiled={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} worker_ms={:.1f} wait_ms={:.1f}\n",when,mc2::fmt::as_u32(w.workers),mc2::fmt::as_u32(w.dropped),mc2::fmt::as_u32(w.manifest),mc2::fmt::as_u32(w.compiled),mc2::fmt::as_u32(w.failed),mc2::fmt::as_u32(w.claimedByMain),mc2::fmt::as_u32(w.waitedOnWorker),w.workerMs,w.waitMs);
 }
 void shutdown() { dumpPipelineBinds(); auto& s=state();
-    mc2vk::warm::stop(); warmReport("shutdown"); mc2vk::warm::save();   // workers joined before the cache and device go
+    mc2vk::warm::stop(); warmReport("shutdown"); reportPipereg("shutdown"); mc2vk::warm::save();   // workers joined before the cache and device go
     {   // a worker may still be inside vkCreate*Pipelines with s.cache: the cache goes only once every compile returned
         std::unique_lock lock(s.mutex); s.compileIdle.wait(lock,[&]{ return s.compiling==0; });
         saveLocked(s); if(s.cache) vkDestroyPipelineCache(s.dev,s.cache,nullptr); s.cache=VK_NULL_HANDLE;
