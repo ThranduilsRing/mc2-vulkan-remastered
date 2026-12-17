@@ -4,6 +4,7 @@
 #include "mc2fmt.h"
 #include "net/runtime.h"
 #include "sim_speed.h"
+#include "Gates/preferences_values.h"
 #include "static_prop_prewarm.h"
 #include "../GameOS/gameos/gos_visual_capture.h"
 #include "../GameOS/gameos/ui_texture.h"
@@ -129,7 +130,7 @@ void ControlGui::renderSimSpeedButton()
 	{
 		const float speed = simSpeedGetMultiplier();
 		const bool down = ImGui::GetIO().KeyShift || ImGui::IsItemClicked(ImGuiMouseButton_Right);
-		const float next = mc2::sim::speedCycle(speed, down, disabled);
+		const float next = mc2::sim::speedCycle(speed, down, disabled, mc2::options::runtimePreferences().slowSpeeds);
 		simSpeedSetMultiplier(next);
 	}
 	auto* draw = ImGui::GetWindowDrawList();

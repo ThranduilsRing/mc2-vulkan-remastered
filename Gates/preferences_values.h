@@ -31,6 +31,8 @@ struct Preferences {
     bool saveTranscripts = false;
     bool tutorials = true;
     bool careerPreview = false;   // shows the main-menu 'Career (Preview)' window; off until the owner decides (options.cfg CareerPreview)
+    bool slowSpeeds = false;            // ACCESS-15: game-speed button/keys also step down to 0.25x (options.cfg SlowSpeeds)
+    bool autoPauseUnderAttack = false;  // ACCESS-15: pause (orders still allowed) when a pilot reports under attack; single-player
     float scrollSpeedMult = 2.0f;
     float zoomSpeedMult = 2.0f;
     char insigniaFile[256]{};

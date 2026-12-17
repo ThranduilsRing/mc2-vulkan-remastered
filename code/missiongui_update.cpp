@@ -19,6 +19,8 @@
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include <vector>
 #include "Gates/sim_speed_memory.h"
+#include "Gates/preferences_values.h"
+#include "sim_speed.h"
 
 namespace {
 
@@ -147,6 +149,10 @@ void MissionInterfaceManager::update (void)
 		case BackgroundPause::None: break;
 		}
 	}
+	// ACCESS-15: take the under-attack latch every frame (so a stale request never fires later); pause only when the option is on.
+	if (mc2::sim::autoPauseDue(mc2::sim::autoPauseLatch().exchange(false, std::memory_order_relaxed),
+			mc2::options::runtimePreferences().autoPauseUnderAttack, mc2::net::active(), bPaused))
+		togglePauseWithoutMenu();
 	if (mission && mission->isActive())
 		updateMissionSupportPreloads();
 

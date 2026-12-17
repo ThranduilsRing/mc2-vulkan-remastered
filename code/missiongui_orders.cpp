@@ -7,6 +7,7 @@
 #include "mc2fmt.h"
 #include "camera_elevation.h"
 #include "sim_speed.h"
+#include "Gates/preferences_values.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"   // CursorSize scales the move marker
 #include "order_feedback.h"
@@ -966,13 +967,13 @@ void MissionInterfaceManager::anchoredZoom(long mx, long my, int (MissionInterfa
 
 int MissionInterfaceManager::gameSpeedUp()
 {
-	simSpeedSetMultiplier(mc2::sim::speedKeyStep(simSpeedGetMultiplier(), false, mc2::net::active()));
+	simSpeedSetMultiplier(mc2::sim::speedKeyStep(simSpeedGetMultiplier(), false, mc2::net::active(), mc2::options::runtimePreferences().slowSpeeds));
 	return 1;
 }
 
 int MissionInterfaceManager::gameSpeedDown()
 {
-	simSpeedSetMultiplier(mc2::sim::speedKeyStep(simSpeedGetMultiplier(), true, mc2::net::active()));
+	simSpeedSetMultiplier(mc2::sim::speedKeyStep(simSpeedGetMultiplier(), true, mc2::net::active(), mc2::options::runtimePreferences().slowSpeeds));
 	return 1;
 }
 

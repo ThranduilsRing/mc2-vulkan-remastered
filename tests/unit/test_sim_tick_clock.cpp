@@ -21,6 +21,37 @@ TEST_CASE("sim speed: plus/minus keys step and clamp") {
     CHECK(speedKeyStep(1.f, true, true) == 1.f);
 }
 
+TEST_CASE("sim speed: SlowSpeeds adds 0.25x and leaves the stock ladder alone when off (ACCESS-15)") {
+    using namespace mc2::sim;
+    for (float speed : {0.25f, 0.5f, 1.f, 1.5f, 2.f, 4.f})
+        for (bool down : {false, true}) {
+            CHECK(speedCycle(speed, down, false, false) == speedCycle(speed, down, false));
+            CHECK(speedKeyStep(speed, down, false, false) == speedKeyStep(speed, down, false));
+            CHECK(speedCycle(speed, down, true, true) == speed);
+        }
+    CHECK(speedCycle(0.5f, true, false, true) == 0.25f);
+    CHECK(speedCycle(0.25f, true, false, true) == 4.f);
+    CHECK(speedCycle(4.f, false, false, true) == 0.25f);
+    CHECK(speedCycle(0.25f, false, false, true) == 0.5f);
+    CHECK(speedKeyStep(0.5f, true, false, true) == 0.25f);
+    CHECK(speedKeyStep(0.25f, true, false, true) == 0.25f);
+    CHECK(speedKeyStep(0.25f, false, false, true) == 0.5f);
+    CHECK(speedSet(1.f, 0.25f, false) == 0.25f);
+}
+
+TEST_CASE("sim speed: under-attack auto-pause needs the option, single-player and no existing pause (ACCESS-15)") {
+    using namespace mc2::sim;
+    CHECK(autoPauseDue(true, true, false, false));
+    CHECK_FALSE(autoPauseDue(false, true, false, false));
+    CHECK_FALSE(autoPauseDue(true, false, false, false));
+    CHECK_FALSE(autoPauseDue(true, true, true, false));
+    CHECK_FALSE(autoPauseDue(true, true, false, true));
+    autoPauseLatch().store(false);
+    autoPauseRequest();
+    CHECK(autoPauseLatch().exchange(false));
+    CHECK_FALSE(autoPauseLatch().exchange(false));
+}
+
 TEST_CASE("sim speed: cycle, clamp and multiplayer disable") {
     using namespace mc2::sim;
     for (float speed : {0.5f, 1.f, 2.f, 4.f}) {

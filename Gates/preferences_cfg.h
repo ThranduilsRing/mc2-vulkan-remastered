@@ -30,6 +30,8 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("AsyncMouse", p.asyncMouse, 'b');
     f("BitDepth", p.bitDepth, 'c');
     f("CareerPreview", p.careerPreview, 'b');
+    f("SlowSpeeds", p.slowSpeeds, 'b');
+    f("AutoPauseUnderAttack", p.autoPauseUnderAttack, 'b');
     f("ScrollSpeedMult", p.scrollSpeedMult, 'f');
     f("ZoomSpeedMult", p.zoomSpeedMult, 'f');
     f("InsigniaFile", p.insigniaFile, 's');
