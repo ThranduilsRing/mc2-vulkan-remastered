@@ -23,6 +23,7 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include <algorithm>
 #include <numeric>
 #include "../../mclib/battle_bench_wait.h"
+#include "../../mclib/battle_bench_sink.h"
 #include "vk_island_fail_policy.h"
 #include "vk_rt_scene.h"
 #include "../../RenderCore/EngineView.h"
@@ -930,14 +931,41 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
             return pipe;
         }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); });
     s->specSelected = variant ? variant->get() : (useSun ? s->sunPipe.get() : target ? s->planarPipe.get() : s->pipe.get());
-    if (s->specLoggedKey != specKey.bits || s->specLoggedPipe != s->specSelected || s->specLoggedCompiling != s->specVariants.compiling()) {
+    // Fable 12-16 (perf-3ms review section 5): the log read specVariants.compiling() even when the sun table was selected.
+    if (s->specLoggedKey != specKey.bits || s->specLoggedPipe != s->specSelected || s->specLoggedCompiling != variants.compiling()) {
         vlog("[TERRAIN_SPEC] select frame=%llu view=%s key=%llu formats=%u,%u,%u pipeline=%llu specialized=%d compiling=%d select_us=%.3f",
             static_cast<unsigned long long>(g_mc2RenderFrame), s->planar ? "reflection" : "main", static_cast<unsigned long long>(specKey.bits),
             static_cast<unsigned>(s->colorRes->format), static_cast<unsigned>(s->normalRes->format), static_cast<unsigned>(s->depthRes->format),
-            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(s->specSelected)), variant != nullptr, s->specVariants.compiling(),
+            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(s->specSelected)), variant != nullptr, variants.compiling(),
             std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - specBegin).count());
         s->specLoggedKey = specKey.bits; s->specLoggedPipe = s->specSelected;
-        s->specLoggedCompiling = s->specVariants.compiling();
+        s->specLoggedCompiling = variants.compiling();
+    }
+    // PERF-54 residual (plans/PERF-54-mission-start-terrain-state-1217.md): a terrain-only +1.8 ms state at the SAME drawn camera at mission
+    // start, ended only by a camera cut. One bench row per main-view frame with the pipeline choice and the cull/LOD inputs, so a slow and a
+    // fast launch can be diffed frame by frame. Diagnostic only (MC2_DIAG_TAGS=TERRAIN_STATE); nothing reads it back.
+    static const bool stateRow = mc2_diag::tagRequested("TERRAIN_STATE");
+    if (stateRow && !target && mc2::battlebench::output) {
+        uint32_t lod[4] = {}, skirts = 0, morphs = 0, stitched = 0, displaced = 0;
+        uint64_t quads = 0;
+        for (uint32_t i = 0; i < patchCount; ++i) {
+            const auto& p = feed.patches[i];
+            ++lod[p.lodStep <= 1 ? 0 : p.lodStep <= 2 ? 1 : p.lodStep <= 4 ? 2 : 3];
+            quads += static_cast<uint64_t>(p.quadCountX) * static_cast<uint64_t>(p.quadCountY);
+            skirts += p.skirtDepth > 0.0f && p.skirtEdgeMask != 0;
+            morphs += p.morph != 0;
+            stitched += p.edgeStitch != 0;
+            displaced += p.visualMode != 0;
+        }
+        char line[512];
+        const int len = std::snprintf(line, sizeof line,
+            "{\"type\":\"terrain_state\",\"frame\":%llu,\"key\":%llu,\"sun\":%d,\"specialized\":%d,\"compiling\":%d,\"patches\":%u,"
+            "\"lod\":[%u,%u,%u,%u],\"quads\":%llu,\"skirts\":%u,\"morph\":%u,\"stitch\":%u,\"displaced\":%u,\"cam\":[%.1f,%.1f,%.1f]}\n",
+            static_cast<unsigned long long>(mc2::battlebench::frame), static_cast<unsigned long long>(specKey.bits), useSun ? 1 : 0,
+            variant != nullptr ? 1 : 0, static_cast<int>(variants.compiling()), patchCount, lod[0], lod[1], lod[2], lod[3],
+            static_cast<unsigned long long>(quads), skirts, morphs, stitched, displaced,
+            feed.cameraPosMC2[0], feed.cameraPosMC2[1], feed.cameraPosMC2[2]);
+        if (len > 0 && len < static_cast<int>(sizeof line)) std::fputs(line, mc2::battlebench::output);   // one fputs: shared stream
     }
 
     specScope.end();
