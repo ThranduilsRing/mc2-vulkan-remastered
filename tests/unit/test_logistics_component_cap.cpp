@@ -58,3 +58,25 @@ TEST_CASE("component cap: count equals min(valid, 54) with gaps and a nonzero st
     CHECK(pre.count == 54);
     CHECK(pre.maxIndexWritten == 53);
 }
+
+// Match the production writer: its slot is the caller's count, not a second
+// counter advanced by the test. The old by-value helper overwrites slot zero.
+TEST_CASE("vehicle components: each valid item occupies its own slot") {
+    for (const int start : {0, 2, 50}) {
+        std::vector<int> slots(kMaxComponents + 1, -1);
+        for (int i = 0; i < start; ++i) slots[i] = 1000 + i;
+        long componentCount = start;
+        bool truncated = false;
+        componentCount = appendInventoryItems(componentCount, 4, 120, [&](int item) {
+            if ((item - 4) % 3 != 0) return false;
+            slots[componentCount] = item;
+            return true;
+        }, truncated);
+        const int added = start == 50 ? 4 : 40;
+        CHECK(componentCount == start + added);
+        CHECK(truncated == (start == 50));
+        for (int i = 0; i < start; ++i) CHECK(slots[i] == 1000 + i);
+        for (int i = 0; i < added; ++i) CHECK(slots[start + i] == 4 + 3 * i);
+        CHECK(slots[componentCount] == -1);
+    }
+}

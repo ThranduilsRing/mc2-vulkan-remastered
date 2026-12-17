@@ -795,7 +795,7 @@ void LogisticsVehicle::init( FitIniFile& file )
 
 	char blockName[256];
 	bool truncated = false;
-	componentCount = mc2::logistics_cap::appendInventoryItems( static_cast<int>( componentCount ), 4, pts, [&]( int i )
+	componentCount = mc2::logistics_cap::appendInventoryItems( componentCount, 4, pts, [&]( int i )
 	{
 		mc2::fmt::to_buf(blockName, "Item:{:d}", mc2::fmt::as_i32(i));
 		if ( NO_ERR != file.seekBlock( blockName ) )

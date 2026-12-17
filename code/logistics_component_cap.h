@@ -10,9 +10,10 @@ inline constexpr int kMaxComponents = 54;
 
 // Walks FIT item blocks [firstItem, firstItem + numItems) and calls addItem(i) for each that resolves to a
 // component, never more than (kMaxComponents - count) times. addItem returns true when it stored a component.
-// Returns the new count; sets truncated when valid items were left over.
-template <class AddItem>
-int appendInventoryItems(int count, int firstItem, int numItems, AddItem&& addItem, bool& truncated)
+// Advances the caller's count after each successful store so callbacks can use it as the slot index.
+// Returns the new count; sets truncated when items were left over.
+template <class Count, class AddItem>
+int appendInventoryItems(Count& count, int firstItem, int numItems, AddItem&& addItem, bool& truncated)
 {
     truncated = false;
     for (int i = firstItem; i < firstItem + numItems; ++i) {
