@@ -406,6 +406,7 @@ class Merge:
         self.frozen_specs: list = []
         self.pdir = Path(cfg.proofs) / cfg.window
         self.gate_n = 0
+        self.env_retried = False   # one in-place rerun of environment-red rows per window
         self.resumes = 0          # how many budget-only resumes of this same stack preceded this window (shrink record)
         self.shrunk_from = None
         self.frozen_here = False  # this window froze its stack (a resume can reuse that sha)
@@ -1116,7 +1117,27 @@ class Merge:
                 res, verdict = self.gate_stack()
             bad = self.failing(res)
             sign = next(((n, infra_sign(r.log)) for n, r in bad.items() if r.rc == 127 or infra_sign(r.log)), None)
-            if sign:   # never rerun, probe or hand back on an environment failure
+            if sign and not self.env_retried:
+                # owner 12-17 14:38 "it should only have to redo the one check?": an environment red (adapter list, tree lock, missing tool) reruns
+                # just its row(s) ONCE in place on the same tree (receipts make every passed row free), never ending the window
+                # (merge-1217-141235 ended on tier1's unreadable adapter list and the next window redid build, contracts and the gate).
+                self.env_retried = True
+                env_rows = {n for n, r in bad.items() if r.rc == 127 or infra_sign(r.log)}
+                if "contracts" in env_rows and "gate" not in res and any(t.runtime for t in self.tips):
+                    env_rows.add("gate")   # a red contracts skipped the full gate: the retry runs it once contracts heals
+                self.w135(f"MERGE_RUN {c.window} ENV-RETRY {','.join(sorted(env_rows))} on {self.head[:12]}: row {sign[0]} failed on the environment "
+                          f"({sign[1] or 'rc=127'}); rerun once in place")
+                with self.step(f"envretry{attempt}"):
+                    rres, rverdict = self.gate_stack(env_rows)
+                res.update(rres)
+                if "gate" in rres and rres["gate"].ok:
+                    verdict = rverdict
+                bad = self.failing(res)
+                sign = next(((n, infra_sign(r.log)) for n, r in bad.items() if r.rc == 127 or infra_sign(r.log)), None)
+                if not sign:
+                    self.w135(f"MERGE_RUN {c.window} ENV-RETRY " + ("green: " + ",".join(sorted(env_rows)) if not bad else
+                                                                    "left code reds: " + ",".join(bad)))
+            if sign:   # a second environment red: never rerun, probe or hand back; the window ends ENV and the next one resumes the stack
                 lockwait = "being built by another process" in (sign[1] or "")
                 raise Fallback((f"tree lock wait > {MERGE_LOCK_WAIT_S} s: " if lockwait else "") +
                                f"row {sign[0]} failed on the environment ({sign[1] or 'rc=127'}): {bad[sign[0]].log}", 13)

@@ -153,6 +153,22 @@ def tree_key(repo: Path) -> str:
     return tree + ("-dirty" + _sha(diff + extra)[:16] if diff or extra else "")
 
 
+def runtime_tree_key(repo: Path) -> str:
+    """Identity of the tree's GAME inputs: HEAD's runtime-input entries (merge_gate.change_domains engine/shaders/art: unclassified paths
+    count as engine) plus tree_key's dirty suffix. A row that runs the built game is keyed on this and the exe sha, so a base that moved
+    only by tooling/docs commits (tools/ops, scripts/tests, docs) keeps its PASS receipts (owner 12-17 14:38: "it should only have to redo
+    the one check"; merge-1217-143145 reran build+sim+unit+gate after main moved by two tooling pushes). Unreadable -> the full tree key."""
+    full = tree_key(repo)
+    try:
+        import merge_gate  # noqa: PLC0415  (scripts/: the one runtime-domain classifier, also behind merge_gate's own stage reuse)
+        entries = [e for e in git(repo, "ls-tree", "-rz", "HEAD").split("\0") if "\t" in e]
+        engine = [e for e in entries if merge_gate.change_domains([e.split("\t", 1)[1]]) & {"engine", "shaders", "art"}]
+    except Exception:   # noqa: BLE001 - never a wrong reuse: fall back to the whole tree
+        return full
+    dirty = full.partition("-dirty")[2]
+    return "rt-" + _sha("\0".join(engine).encode())[:40] + ("-dirty" + dirty if dirty else "")
+
+
 def exe_sha(path: str) -> str:
     p = Path(path)
     return _sha(p.read_bytes()) if p.is_file() else "no-exe"
@@ -776,6 +792,10 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     t0 = time.monotonic()
     results = []
     tree = tree_key(repo)
+    rtree = runtime_tree_key(repo)
+
+    def tree_of(s) -> str:   # a row on the built game is keyed on the game inputs (+ the exe sha); every other row on the whole tree
+        return rtree if s.needs_build else tree
     reused = {}   # id(step) -> receipt
 
     def find_reuse(pending: list) -> None:
@@ -785,12 +805,12 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         for s in pending:
             if s.kind == "unsupported" or id(s) in reused:
                 continue
-            rp = receipt_path(ctx, step_key(s, ctx, tree, exe))
+            rp = receipt_path(ctx, step_key(s, ctx, tree_of(s), exe))
             try:
                 rec = json.loads(rp.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if rec.get("rc") == 0 and rec.get("row") == s.row and rec.get("tree") == tree:
+            if rec.get("rc") == 0 and rec.get("row") == s.row and rec.get("tree") == tree_of(s):
                 reused[id(s)] = rec
 
     find_reuse(steps)   # before the build: an unchanged exe + tree can skip the build when every row that needs it is reused
@@ -863,9 +883,9 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             print("    " + ln[:200], flush=True)
         done[id(s)] = rc
         if rc == 0 and s.kind != "unsupported":
-            rp = receipt_path(ctx, step_key(s, ctx, tree, exe_sha(ctx.exe)))
+            rp = receipt_path(ctx, step_key(s, ctx, tree_of(s), exe_sha(ctx.exe)))
             rp.parent.mkdir(parents=True, exist_ok=True)
-            rp.write_text(json.dumps({"row": s.row, "rc": 0, "tree": tree, "sha": sha, "secs": time.monotonic() - t1, "log": str(logpath)}), encoding="utf-8")
+            rp.write_text(json.dumps({"row": s.row, "rc": 0, "tree": tree_of(s), "sha": sha, "secs": time.monotonic() - t1, "log": str(logpath)}), encoding="utf-8")
 
     import threading
 
