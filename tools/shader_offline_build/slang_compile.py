@@ -412,8 +412,11 @@ if __name__ == '__main__':
     ap.add_argument('--slangc')
     ap.add_argument('--spirv-cross')
     ap.add_argument('--spirv-opt')
+    ap.add_argument('--define', action='append', default=[], metavar='NAME[=VALUE]',
+                    help='preprocessor define passed to slangc as -D (PERF-52 census builds: MC2_RT_RAY_CENSUS=1)')
     args = ap.parse_args()
-    ok, diagnostic = bake(args.source, args.o, exe=args.slangc, cross=args.spirv_cross, spirv_opt=args.spirv_opt)
+    ok, diagnostic = bake(args.source, args.o, defines=tuple(args.define), exe=args.slangc, cross=args.spirv_cross,
+                          spirv_opt=args.spirv_opt)
     if diagnostic:
         print(diagnostic)
     sys.exit(0 if ok else 1)

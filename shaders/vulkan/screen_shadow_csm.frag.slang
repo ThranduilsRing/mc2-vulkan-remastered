@@ -4,6 +4,7 @@
 #include "include/mover_shadow.slang"
 #ifdef MC2_RT_SUN_SHADOWS
 #define MC2_SUN_TLAS_SET 1
+#define MC2_RT_RAY_CENSUS_PASS 1   // PERF-52 census pass id: ShadowResolve (rt_ray_census.glsl; inert unless MC2_RT_RAY_CENSUS)
 #include "include/rt_sun_shadow.slang"
 #endif
 [[vk::binding(0, 0)]] Sampler2D<float4> sceneDepthTex;
@@ -91,8 +92,10 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
 #ifdef MC2_RT_SUN_SHADOWS
     // Buildings keep the same live tree reception at every camera distance.
     float treeWeight = prop ? 1.0 : rtSunTreeWeight(worldPos.xy, u.terrainMaskTexel);
+    RT_CENSUS(RT_CENSUS_PIXELS);
     if (u.terrainMaskTexel > 0.0 && u.enableShadows != 0 && sunParams.sunTreesPresent != 0u && treeWeight > 0.0 && sunShadowFloor(0.4) < 0.999) {
         float baseShadow = prop ? 1.0 : objectStaticVisibility(treeFreeShadowMap,u.treeFreeLightMatrix,worldPos);
+        RT_CENSUS_IF(baseShadow <= sunShadowFloor(0.4), RT_CENSUS_TREE_FLOOR_SKIP);
         shadow = lerp(shadow, baseShadow <= sunShadowFloor(0.4) ? baseShadow : min(baseShadow, rtSunTreeShadow(worldPos, N, 512.0)), treeWeight);
     }
     // Object receivers trace from their own surface, including at ground contact.

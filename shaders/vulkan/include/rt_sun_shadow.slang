@@ -26,6 +26,11 @@ struct SunVboParams {
 [[vk::binding(11, MC2_SUN_TLAS_SET)]] Sampler2DArray<float4> sunAlphaOn3;
 [[vk::binding(12, MC2_SUN_TLAS_SET)]] RaytracingAccelerationStructure sunMoverTlas;
 #include "rt_terrain_sun_cache.slang"
+#define MC2_RT_RAY_CENSUS_SLANG 1
+#include "rt_ray_census.glsl"   // PERF-52 census: compiled out unless MC2_RT_RAY_CENSUS
+#if defined(MC2_RT_RAY_CENSUS) && defined(MC2_RT_RAY_CENSUS_PASS)
+[[vk::binding(16, MC2_SUN_TLAS_SET)]] RWStructuredBuffer<uint> rtRayCensus;
+#endif
 
 // Bitcast the two address words directly. No Int64 feature is needed.
 float sunVboLoad(uint index) {
@@ -85,7 +90,9 @@ float lpa_rtLampVisibility(float3 wp, float3 lightPos, float len, uint packed) {
     // Own-structure skip: a pole, wall or hull around the lamp never shadows it (30 wu: a wall-top lamp sits inside its wall).
     float tMax = len - 30.0;
     const float tMin = 3.0 + 0.06 * len;   // the atlas path's receiver bias (lpa_localShadow): ground-hugging kerbs and pads never shadow the ground under them
+    RT_CENSUS_IF(tMax <= tMin + 1.0, RT_CENSUS_LAMP_SHORT_SKIP);
     if (tMax <= tMin + 1.0) return 1.0;
+    RT_CENSUS(RT_CENSUS_LAMP_CALL);
     float3 dir = (lightPos - wp) / max(len, 1e-3);
     // The lamp is a lit housing, not a point: four rays to its rim give a soft penumbra on a fixed world-stable pattern (no noise, no history).
     const float kLampRadius = 8.0;
@@ -95,13 +102,16 @@ float lpa_rtLampVisibility(float3 wp, float3 lightPos, float len, uint packed) {
     for (int i = 0; i < 4; ++i) {
         float3 rim = ((i < 2) ? t1 : t2) * ((i & 1) == 0 ? kLampRadius : -kLampRadius);
         float3 d = normalize(lightPos + rim - wp);
+        RT_CENSUS(RT_CENSUS_LAMP_PROP_RAYS);
         if (sunQueryBlocked(sunPropTlas, RT_SUN_PROP_MASK, wp, d, tMax, tMin)) {
             blocked += 1.0;
             continue;
         }
         if (sunParams.sunLampMoverMask == 0u) continue;
+        RT_CENSUS(RT_CENSUS_LAMP_MOVER_RAYS);
         if (sunQueryBlocked(sunMoverTlas, sunParams.sunLampMoverMask, wp, d, tMax, tMin)) blocked += 1.0;
     }
+    RT_CENSUS_IF(blocked == 0.0, RT_CENSUS_LAMP_UNBLOCKED);
     return 1.0 - 0.25 * blocked;
 }
 #endif
@@ -150,11 +160,14 @@ float3 rtSunRayDir(SunRing g, int i) {
 }
 float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
     int blocked = 0;
+    RT_CENSUS(RT_CENSUS_SUN_RING);
     for (int k = 0; k < kSunRays; ++k) {
+        RT_CENSUS(RT_CENSUS_SUN_RING_RAYS);
         if (rtSunRayBlocked(g.origin, rtSunRayDir(g, kSunRayOrder[k]))) ++blocked;
         if (k == 3) {
             if (blocked == 0 || blocked == 4) return blocked == 0 ? 1.0 : 0.0;
             // Even if every remaining ray hits, the result cannot beat the ceiling.
+            RT_CENSUS_IF(lerp(floorFactor, 1.0, float(4 - blocked) / float(kSunRays)) >= ceiling, RT_CENSUS_SUN_RING_CEIL_OUT);
             if (lerp(floorFactor, 1.0, float(4 - blocked) / float(kSunRays)) >= ceiling) return 1.0;
         }
     }
@@ -196,6 +209,7 @@ float rtSunTreeVisibility(float3 origin, float3 dir, float rayEnd) {
 #endif
     RayDesc ray = { origin, 0.5, dir, rayEnd };
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    RT_CENSUS(RT_CENSUS_TREE_RAY);
     query.TraceRayInline(sunPropTlas, RAY_FLAG_NONE, 0x10, ray);
     while (query.Proceed()) {
         uint row = query.CandidateInstanceContributionToHitGroupIndex() + query.CandidateGeometryIndex();
@@ -226,6 +240,7 @@ float rtSunMoverHardVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin
 // present are asked, so an absent set costs no traversal. Keeps the mover floor (a moon shadow at night).
 float rtSunMoverVisibility(SunRing g) {
     uint mask = ((sunParams.sunMoversPresent & 1u) != 0u ? 0x02u : 0u) | ((sunParams.sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
+    RT_CENSUS_IF(mask != 0u, RT_CENSUS_MOVER_RAY);
     return (mask != 0u && rtSunMoverRayBlockedMask(g.origin, g.L, mask)) ? 0.0 : 1.0;
 }
 float rtSunVisibilityMasked(float3 worldPos, float3 N, float3 sun, uint rayMask, bool objectAnchored) {
@@ -255,11 +270,16 @@ float rtSunShadowFactorCeilMover(float3 worldPos, float3 N, float3 Nf, float mov
     float sf = sunShadowFloor(0.4), mf = moverShadowFloor(0.4);
     bool needS = sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0 && dot(N, sun) > 0.0;
     bool needM = mf < ceiling && mf < 0.999 && moverWeight > 0.0 && dot(Nf, sun) > 0.0;
+    RT_CENSUS_IF(sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0 && !(dot(N, sun) > 0.0), RT_CENSUS_NDOTL_SKIP);
+    RT_CENSUS_IF(!(sf < ceiling) && sf < 0.999 && RT_SUN_PROP_MASK != 0, RT_CENSUS_CEIL_SKIP);
     float f = ceiling;
     if (needM) f = min(f, lerp(mf, 1.0, lerp(1.0, rtSunMoverVisibility(rtSunRing(worldPos, Nf, sun, 0.0, moverFrame.sun.w)), moverWeight)));
+    RT_CENSUS_IF(needS && !(sf < f), RT_CENSUS_CEIL_SKIP);   // the mover term already pulled f down to the static floor
     if (needS && sf < f) {
         SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
         float visibility = objectAnchored ? -1.0 : terrainSunVisibility(worldPos, moverFrame.sun);
+        RT_CENSUS_IF(visibility >= 0.0, RT_CENSUS_SUN_CACHE_HIT);
+        RT_CENSUS_IF(visibility < 0.0 && singleRay, RT_CENSUS_SUN_SINGLE_RAY);
         if (visibility < 0.0) visibility = singleRay ? (rtSunRayBlocked(g.origin, g.L) ? 0.0 : 1.0) : rtSunVisibilityRing(g, sf, f);
         f = min(f, lerp(sf, 1.0, visibility));
     }
