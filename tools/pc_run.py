@@ -16,7 +16,7 @@ Rules it enforces (lane-rules 6 and the owner's GPU discipline):
     harnesses (run_smoke, run_visual_capture, capture.py) take it themselves; the toy-scene exe is launched here, so pc_run takes the same
     slot around it. A wait over --lock-wait seconds (default 600 = the 10 minute lane rule) ends the row as LOCK_TIMEOUT 76.
     Builds, unit, lint, pytest and analysis hold nothing.
-  * Build width = scripts/pc_profile.py (4 jobs at 8 cores, 8 at 16); override with -j / MC2_BUILD_JOBS.
+  * Build width = scripts/pc_profile.py (4 jobs at 8 cores, 14 at 16); override with -j / MC2_BUILD_JOBS.
   * The lane install is F:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
 
 Rows (same grammar as tools/box_run.py):
