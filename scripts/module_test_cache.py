@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -41,6 +42,8 @@ AUDIT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_audit
 SKIP_NAMES = ("__pycache__", ".pytest_cache")
 # Repo-relative directories the tests use as scratch output (git-ignored): not inputs.
 OUTPUT_DIRS = ("scratch", "run")
+# A run saves its finished modules at most this often (plus once at the end): a killed run loses at most this much.
+SAVE_EVERY_S = 30.0
 # What a C++ compiler child can read in the repo: the source trees (same set as @CPP in contracts-cache-inputs.txt).
 CXX_SCOPE = ("code", "mclib", "gui", "editor", "GameAdapters", "GameOS", "Viewer", "EditorBridge", "RenderCore",
              "RenderWorld", "Visibility", "MeshRenderer", "MaterialSystem", "DebugRenderer", "RenderDeviceGL",
@@ -106,6 +109,9 @@ class ModuleTestCache:
         self.miss: dict[str, str] = {}
         self.meta = f"{cc.CACHE_VERSION}|{cc.versions()}"
         self.stats = {"hit": 0, "ran": 0, "uncacheable": 0}
+        self._lock = threading.Lock()       # run_all finishes modules on pool threads; save() may run on any of them
+        self._touched: set[str] = set()     # labels this run stored or dropped: the only ones save() writes over the file
+        self._saved_at = time.monotonic()
 
     # -- identities now ------------------------------------------------------------------------------------------
     def file_ident(self, rel: str) -> str:
@@ -337,22 +343,53 @@ class ModuleTestCache:
                         except OSError:
                             ex["tree"] = now["tree"]
                 entry["extras"] = ex
-            self.entries[label] = entry
+            with self._lock:
+                self.entries[label] = entry
+                self._touched.add(label)
         else:
-            self.entries.pop(label, None)
+            with self._lock:
+                self.entries.pop(label, None)
+                self._touched.add(label)
         self.stats["ran"] += 1
         return info
 
     def save(self):
+        """Write this run's results into the shared file. The file is re-read and only the modules this run stored or
+        dropped (plus its file memo) are laid over it, so a save part-way through a run, or another run saving the same
+        tier meanwhile, loses nothing."""
         if not self.enabled:
             return
-        try:
-            tmp = self.path + f".{os.getpid()}.tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, separators=(",", ":"))
-            os.replace(tmp, self.path)
-        except OSError:
-            pass
+        with self._lock:
+            entries, memo, touched = self.entries.copy(), self.memo.copy(), set(self._touched)
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    disk = json.load(f)
+            except (OSError, ValueError):
+                disk = {}
+            if not isinstance(disk, dict) or not isinstance(disk.get("modules", {}), dict) or not isinstance(disk.get("memo", {}), dict):
+                disk = {}
+            mods = disk.setdefault("modules", {})
+            for label in touched:
+                if label in entries:
+                    mods[label] = entries[label]
+                else:
+                    mods.pop(label, None)
+            disk.setdefault("memo", {}).update(memo)
+            try:
+                tmp = self.path + f".{os.getpid()}.tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(disk, f, separators=(",", ":"))
+                os.replace(tmp, self.path)
+            except OSError:
+                pass
+            self._saved_at = time.monotonic()
+
+    def save_progress(self):
+        """Save at most every SAVE_EVERY_S while modules finish: a run killed part-way (merge_run's contracts cap kills the
+        process tree; merge-1217-124429 lost 20 min of module passes because only the end of run_all saved) keeps every
+        module that passed up to its last save."""
+        if self.enabled and time.monotonic() - self._saved_at >= SAVE_EVERY_S:
+            self.save()
 
 
 def full_pass(rc: int, tail: str) -> bool:
@@ -372,4 +409,5 @@ def run_with_cache(cache: ModuleTestCache, label: str, cmd: str, run):
     t0 = time.time()
     rc, tail, result = run(env)
     info = cache.finish(label, cmd, out, full_pass(rc, tail), time.time() - t0, tree)
+    cache.save_progress()
     return result, False, info

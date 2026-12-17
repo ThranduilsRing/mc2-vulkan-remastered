@@ -225,3 +225,42 @@ def test_off_switch_disables_cache(tmp_path, monkeypatch):
     assert not cache.enabled
     assert not cache.entries
     assert not cache.lookup("m", "cmd")
+
+
+def _fake_run(repo):
+    def run(env):
+        r = subprocess.run([sys.executable, "-B", "prog.py"], cwd=str(repo), env=env, capture_output=True, text=True,
+                           **console_child.child_kwargs(redirected=True))
+        return r.returncode, "1 passed", r
+    return run
+
+
+def test_a_killed_run_keeps_the_modules_it_finished(tmp_path, monkeypatch):
+    """merge-1217-124429: the contracts cap killed scripts_tests after 20 min and only run_all's last line saved the cache,
+    so every module pass was lost and the next window started uncached. A finished module is on disk without that last save."""
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    monkeypatch.setenv("MC2_TEST_CACHE_DIR", str(tmp_path / "cache-dir"))
+    monkeypatch.setattr(mtc, "SAVE_EVERY_S", 0.0, raising=False)
+    (tmp_path / "repo").mkdir()
+    repo = _repo(tmp_path / "repo")
+    cache = mtc.ModuleTestCache(str(repo), "t")
+    _, hit, _ = mtc.run_with_cache(cache, "m", "cmd", _fake_run(repo))
+    assert not hit
+    # killed here: no cache.save(); the next run loads the file fresh
+    assert mtc.ModuleTestCache(str(repo), "t").lookup("m", "cmd")
+
+
+def test_save_keeps_a_concurrent_runs_modules(tmp_path, monkeypatch):
+    """Two runs of one tier (a merge window and a lane) load the shared file, each stores its own module, each saves:
+    neither save drops the other's module."""
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    monkeypatch.setenv("MC2_TEST_CACHE_DIR", str(tmp_path / "cache-dir"))
+    (tmp_path / "repo").mkdir()
+    repo = _repo(tmp_path / "repo")
+    a, b = mtc.ModuleTestCache(str(repo), "t"), mtc.ModuleTestCache(str(repo), "t")
+    mtc.run_with_cache(a, "first", "cmd", _fake_run(repo))
+    mtc.run_with_cache(b, "second", "cmd", _fake_run(repo))
+    a.save()
+    b.save()
+    fresh = mtc.ModuleTestCache(str(repo), "t")
+    assert fresh.lookup("first", "cmd") and fresh.lookup("second", "cmd")
