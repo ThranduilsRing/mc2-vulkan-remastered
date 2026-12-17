@@ -51,7 +51,7 @@ inline constexpr Row kRows[] = {
     {Section::Display, "Cursor size", "Size of the mouse cursor. Applies at once.", Ctl::Choice, "CursorSize", nullptr, &RenderOptions::cursorSize, nullptr, nullptr, 0, 4, {"1x", "1.5x", "2x", "3x"}},
     {Section::Display, "Remastered buildings (experimental)", "Experimental add-on, off by default. Loads the Remastered Buildings add-on when it is installed in mods/; restart the game after changing it.", Ctl::Check, "RemasteredBuildings", &RenderOptions::remasteredBuildings},
     {Section::Display, "Trees", "Tree models and textures. Applies on mission load.", Ctl::Choice, "UpdatedTrees", &RenderOptions::updatedTrees, nullptr, nullptr, nullptr, 0, 2, {"Classic", "Remastered"}},
-    {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
+    {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar. Applied when you press ACCEPT.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
     {Section::Display, "Pilot health bar", "Six pips above the pilot's portrait on the unit card, one per pilot health point: green, yellow at 4, red at 2.", Ctl::Check, "PilotHealthBar", &RenderOptions::pilotHealthBar},
     // Quality
     {Section::Quality, "Texture quality", "Road, runway and cement tile resolution and overlay detail. Applies to the next mission loaded. Auto picks by video memory.", Ctl::Choice, "TextureQuality", nullptr, &RenderOptions::textureQuality, nullptr, nullptr, -1, 5, {"Auto", "Low", "Medium", "High", "Ultra"}},
@@ -64,7 +64,7 @@ inline constexpr Row kRows[] = {
     {Section::Quality, "Anti-aliasing", "SMAA is the default and has no motion smear. FSR native AA is temporal and may trail on fast movers.", Ctl::Choice, "SpatialAA", nullptr, &RenderOptions::spatialAA, nullptr, nullptr, 0, 5, {"Off", "SMAA", "FXAA", "CMAA2", "FSR native AA"}},
     {Section::Quality, "Sharpening", "Contrast-adaptive sharpening of the final image.", Ctl::Check, "PostCAS", &RenderOptions::postCas},
     {Section::Quality, "Sharpening amount", "Strength of the sharpening.", Ctl::Slider, "PostCASSharpness", nullptr, nullptr, &RenderOptions::postCasSharpness, nullptr, 0, 0, {}, 0.f, 1.f},
-    {Section::Quality, "Render resolution", "Scene resolution relative to the screen; the HUD stays sharp. Below 1 is faster and softer. Applies after a restart.", Ctl::Slider, "RenderScale", nullptr, nullptr, &RenderOptions::renderScale, nullptr, 0, 0, {}, 0.5f, 1.f},
+    {Section::Quality, "Render resolution", "Scene resolution relative to the screen; the HUD stays sharp. Below 1 is faster and softer. Applies at once.", Ctl::Slider, "RenderScale", nullptr, nullptr, &RenderOptions::renderScale, nullptr, 0, 0, {}, 0.5f, 1.f},
     {Section::Quality, "Draw distance", "How far terrain and objects are drawn before the haze takes them.", Ctl::Choice, "DrawDistance", nullptr, &RenderOptions::drawDistance, nullptr, nullptr, 0, 5, {"Stock", "Balanced", "Performance", "Extended", "Off"}},
     // Effects
     {Section::Effects, "Water reflections", "Quality of reflections on water. Off shows the sky only.", Ctl::Choice, "ReflectionQuality", nullptr, &RenderOptions::reflectionQuality, nullptr, nullptr, 0, 4, {"Off", "Low", "Medium", "High"}},
@@ -86,14 +86,14 @@ inline constexpr Row kRows[] = {
     {Section::Display, "Pilot camera", "View on taking a mech in pilot mode. F7 cycles the views afterwards, Z swaps the shoulder.", Ctl::Choice, "PilotCamera", nullptr, &RenderOptions::pilotCamera, nullptr, nullptr, 0, 3, {"Centered", "Over shoulder", "Cockpit"}},
     {Section::Display, "Pilot steering", "How the legs turn in pilot mode. Mouse: under throttle the legs turn toward where the mouse aims (A/D lean the heading 45 degrees off the aim while held). Keys: A/D turn the legs and the mouse only twists the torso. Applies at once.", Ctl::Choice, "PilotSteering", nullptr, &RenderOptions::pilotSteering, nullptr, nullptr, 0, 2, {"Mouse", "Keys"}},
     {Section::Display, "Concrete: stock look", "On uses the original overlay splotches. Off uses the new detailed concrete.", Ctl::Check, "StockOverlayConcrete", &RenderOptions::stockOverlayConcrete},
-    {Section::Effects, "Object shadows", "Mechs, vehicles and buildings cast shadows.", Ctl::Check, "Shadows", nullptr, nullptr, nullptr, &Toggles::objectShadows},
-    {Section::Effects, "Non-weapon effects", "Dust, wakes and footprints.", Ctl::Check, "UseNonWeaponEffects", nullptr, nullptr, nullptr, &Toggles::nonWeaponFx},
+    {Section::Effects, "Object shadows", "Mechs, vehicles and buildings cast shadows. Applied when you press ACCEPT.", Ctl::Check, "Shadows", nullptr, nullptr, nullptr, &Toggles::objectShadows},
+    {Section::Effects, "Non-weapon effects", "Dust, wakes and footprints. Applied when you press ACCEPT.", Ctl::Check, "UseNonWeaponEffects", nullptr, nullptr, nullptr, &Toggles::nonWeaponFx},
     // Performance
     {Section::Performance, "Frame rate limit", "Caps the frame rate. Match display follows the monitor refresh rate.", Ctl::Choice, "FrameRateLimit", nullptr, &RenderOptions::frameRateLimit, nullptr, nullptr, 0, 7, {"Off", "60", "120", "144", "165", "240", "Match display"}},
     {Section::Performance, "VSync", "Off may tear. On waits for the display. Fast is uncapped without tearing.", Ctl::Choice, "VSync", nullptr, &RenderOptions::vsync, nullptr, nullptr, 0, 3, {"Off", "On", "Fast"}},
     {Section::Performance, "In background", "Keep running continues the mission when the window loses focus. Pause stops it.", Ctl::Choice, "BackgroundMode", nullptr, &RenderOptions::backgroundMode, nullptr, nullptr, 0, 2, {"Keep running", "Pause"}},
-    {Section::Performance, "High object detail", "Uses the detailed models for vehicles up close.", Ctl::Check, "HighObjectDetail", nullptr, nullptr, nullptr, &Toggles::highObjectDetail},
-    {Section::Performance, "Hardware mouse update", "Reads the mouse on its own thread for a smoother cursor.", Ctl::Check, "AsyncMouse", nullptr, nullptr, nullptr, &Toggles::hardwareMouse},
+    {Section::Performance, "High object detail", "Uses the detailed models for vehicles up close. Applied when you press ACCEPT.", Ctl::Check, "HighObjectDetail", nullptr, nullptr, nullptr, &Toggles::highObjectDetail},
+    {Section::Performance, "Hardware mouse update", "Reads the mouse on its own thread for a smoother cursor. Applied when you press ACCEPT.", Ctl::Check, "AsyncMouse", nullptr, nullptr, nullptr, &Toggles::hardwareMouse},
     // ADVANCED: texture filtering per class (anisotropic, live), and shading.
     {Section::Filtering, "Terrain", "Anisotropic filtering of ground detail, roads and cement. Keeps the ground sharp at low camera angles.", Ctl::Choice, "TexAnisoTerrain", nullptr, &RenderOptions::texAnisoTerrain, nullptr, nullptr, 0, 5, {"Trilinear", "2x", "4x", "8x", "16x"}},
     {Section::Filtering, "Props and buildings", "Anisotropic filtering of buildings, fences, trees and other props.", Ctl::Choice, "TexAnisoProps", nullptr, &RenderOptions::texAnisoProps, nullptr, nullptr, 0, 5, {"Trilinear", "2x", "4x", "8x", "16x"}},
