@@ -31,6 +31,9 @@
 #include <optional>
 #include "mech_anim_runtime.h"
 #include "mech_anim_preview.h"
+#include "skin_rig.h"
+#include <cstring>
+#include <memory>
 
 namespace imported_runtime_test {
 // Only engine registration/presentation storage is replaced; selection, clocks,
@@ -50,6 +53,7 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
 struct ImportedAnimEntry {
     std::map<std::string, mc2ground::PlantTrack> plants;
     mc2ground::Rig grounding;
+    std::shared_ptr<const mc2::skin::Rig> rig;   // PRECOOK-03 S4c-1: the clip table is read from it when set (entryClipDurationSec)
     const aiScene* scene = nullptr;
     std::shared_ptr<const mc2skel::SkelPlan> plan;
     mc2skel::LocalRotation torsoTwist;
@@ -70,6 +74,35 @@ constexpr bool s_mechSkelTrace = false;
 #define ZoneScopedN(name) ((void)0)
 #endif
 #include "imported_sample.inc"
+}
+
+// PRECOOK-03 S4c-1: the importer's entry clip accessors (production text, imported_sample.inc) answer the same from the owned Rig as from
+// the scene: same count, names in scene order, and loop lengths equal bit for bit (first same-named clip wins, 0 ticks/s = 1000).
+TEST_CASE("clip state: entry clip table from the Rig equals the scene bit for bit (PRECOOK-03 S4c-1)") {
+    using namespace imported_runtime_test;
+    struct Spec { const char* name; double duration, tps; };
+    const Spec specs[] = {{"atlas_moveCoreIdle", 40, 30}, {"zerotps", 1234.5, 0}, {"zerodur", 0, 25}, {"dup", 10, 20}, {"dup", 99, 3},
+                          {"", 7, 7}, {"atlas_moveCoreWalkFwd", 1.0 / 3.0, 0.1}};
+    aiScene scene;
+    scene.mNumAnimations = static_cast<unsigned>(std::size(specs));
+    scene.mAnimations = new aiAnimation*[std::size(specs)];
+    for (size_t i = 0; i < std::size(specs); ++i) {
+        auto* an = new aiAnimation;
+        an->mName = specs[i].name; an->mDuration = specs[i].duration; an->mTicksPerSecond = specs[i].tps;
+        scene.mAnimations[i] = an;
+    }
+    ImportedAnimEntry fromScene, fromRig;
+    fromScene.scene = fromRig.scene = &scene;
+    fromRig.rig = std::make_shared<const mc2::skin::Rig>(mc2::skin::extractRig(scene));
+    REQUIRE(entryClipCount(fromRig) == entryClipCount(fromScene));
+    for (unsigned i = 0; i < entryClipCount(fromScene); ++i) CHECK(entryClipName(fromRig, i) == entryClipName(fromScene, i));
+    for (const char* q : {"atlas_moveCoreIdle", "zerotps", "zerodur", "dup", "", "atlas_moveCoreWalkFwd", "atlas_moveCoreWalk", "missing"}) {
+        CAPTURE(q);
+        const auto want = entryClipDurationSec(fromScene, q), got = entryClipDurationSec(fromRig, q);
+        REQUIRE(got.has_value() == want.has_value());
+        if (want) { const float a = *got, b = *want; CHECK(std::memcmp(&a, &b, sizeof a) == 0); }
+    }
+    CHECK(*entryClipDurationSec(fromRig, "dup") == 0.5f);   // first wins: 10 / 20
 }
 
 TEST_CASE("clip state: synthetic imported runtime is deterministic and clocks follow entry scale") {
