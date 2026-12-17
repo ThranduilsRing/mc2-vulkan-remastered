@@ -361,10 +361,10 @@ def test_finished_merge_slots_are_released_on_the_next_pass(tmp_path):
     sl = slots(free=("slot03",), busy=("slot01",), stale=()) + [merge_slot("slot07", "merge-1214-1118"), merge_slot("slot08", "merge-1214-185627"),
                                                                   merge_slot("slot09", "merge-1214-1726"), merge_slot("slot10", "merge-1214-0900", merged=False)]
     q = dp.Q(tmp_path)
-    assert dp.finished_merge_slots(q, sl, NOW, lambda p: False) == ["slot07", "slot09"]   # slot09: no heartbeat = done; slot10 has unmerged work
+    assert dp.finished_merge_slots(q, sl, NOW, lambda p: False) == ["slot07", "slot09", "slot10"]   # slot09: no heartbeat = done; slot10 has unmerged work
     freed = []
-    out = dp.release_finished_merges(q, sl, NOW, lambda p: False, freed.append)
-    assert freed == ["slot07", "slot09"] and {s["slot"] for s in out if s["free"]} >= {"slot03", "slot07", "slot09"}
+    out = dp.release_finished_merges(q, sl, NOW, lambda p: False, lambda s: (freed.append(s) or True, "ok"))
+    assert freed == ["slot07", "slot09", "slot10"] and {s["slot"] for s in out if s["free"]} >= {"slot03", "slot07", "slot09"}
     assert "released slot07" in (tmp_path / "W135-queue.txt").read_text()
     dp.save_meta(q, merge_window="merge-1214-1118", merge_pid=99)
     assert "slot07" not in dp.finished_merge_slots(q, sl, NOW, lambda p: True)   # its own pid still alive: not finished
@@ -421,7 +421,7 @@ def test_dead_merge_reaped_after_max_age_requeues_lands_and_frees_lease_and_slot
     freed, killed = [], []
     dp.merge_lease.acquire(str(tmp_path), w, pid=7520, now=NOW - 3600)
     sl = [merge_slot("slot07", w, merged=False)]
-    txt = dp.expire_merge(q, NOW, alive=lambda p: False, kill=killed.append, release=freed.append, slots=sl, in_main=lambda sha: sha == "aaa111")
+    txt = dp.expire_merge(q, NOW, alive=lambda p: False, kill=killed.append, release=lambda s: (freed.append(s) or True, "ok"), slots=sl, in_main=lambda sha: sha == "aaa111")
     assert txt and "MERGE DIED" in txt and killed == []   # never kills
     mq = (tmp_path / "merge-queue.txt").read_text()
     assert "DONE(aaa111) 12-15 01-a" in mq and "READY 12-15 02-b claude/02-b bbb222 (x) (merge died unpushed)" in mq
@@ -501,7 +501,7 @@ def test_timed_out_merge_with_no_claimed_lines_is_finished_not_killed(tmp_path):
     dp.merge_lease.acquire(str(tmp_path), w, pid=os.getpid(), now=NOW - 3600)
     freed, killed = [], []
     sl = [merge_slot("slot07", w, merged=False)]
-    txt = dp.expire_merge(q, NOW, alive=lambda p: True, kill=killed.append, release=freed.append, slots=sl, in_main=lambda s: True)
+    txt = dp.expire_merge(q, NOW, alive=lambda p: True, kill=killed.append, release=lambda s: (freed.append(s) or True, "ok"), slots=sl, in_main=lambda s: True)
     assert txt and "MERGE FINISHED" in txt and "TIMEOUT" not in txt and killed == [] and freed == ["slot07"]
     assert not (tmp_path / "state" / "merge.lease").exists() and not (tmp_path / "state" / "frozen-stack.json").exists()
 
@@ -613,7 +613,7 @@ def test_finished_merge_with_lingering_pid_is_killed_after_grace_and_next_window
     dp.merge_lease.acquire(str(tmp_path), w, pid=os.getpid(), now=NOW - 900)
     freed, killed = [], []
     sl = [merge_slot("slot07", w, merged=False)]
-    kw = dict(alive=lambda p: True, kill=lambda p: killed.append(p) or True, release=freed.append, slots=sl, in_main=lambda s: True)
+    kw = dict(alive=lambda p: True, kill=lambda p: killed.append(p) or True, release=lambda s: (freed.append(s) or True, "ok"), slots=sl, in_main=lambda s: True)
     assert dp.expire_merge(q, NOW, **kw) is None and killed == []                 # first sighting: grace starts
     assert dp.expire_merge(q, NOW + 60, **kw) is None and killed == []            # inside the grace
     txt = dp.expire_merge(q, NOW + dp.MERGE_FINISH_GRACE_S + 1, **kw)
@@ -712,3 +712,70 @@ def test_other_claim_failures_still_refuse(tmp_path):
     brief(tmp_path, "01-a")
     ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (False, "acquire: no free slot"))
     assert ok is False and (tmp_path / "state" / "DISPATCH-REFUSED").exists()
+
+
+def test_dead_slot_release_failure_and_dirty_throttle(tmp_path):
+    q = dp.Q(tmp_path)
+    sl = [merge_slot("slot07", "merge-1214-1118", merged=False)]
+    out = dp.release_finished_merges(q, sl, NOW, lambda p: False, lambda s: (False, "denied"))
+    assert not out[0]["free"]
+    assert "release FAILED slot07: denied" in q.w135.read_text()
+    sl[0]["clean"] = False
+    for t in (NOW, NOW + 60):
+        dp.release_finished_merges(q, sl, t, lambda p: False, lambda s: (_ for _ in ()).throw(AssertionError(s)))
+    assert q.w135.read_text().count("dirty after merge-1214-1118: needs a look") == 1
+
+
+def test_dead_run_reaped_without_grace(tmp_path):
+    q = dp.Q(tmp_path)
+    dp.save_meta(q, merge_window="merge-1214-1118", merge_pid=99, merge_at=NOW-10, merge_mode="agent")
+    assert dp.expire_merge(q, NOW, alive=lambda p: False, slots=[]) is None
+    dp.save_meta(q, merge_mode="run")
+    assert "MERGE DIED" in dp.expire_merge(q, NOW, alive=lambda p: False, slots=[])
+
+
+def test_leaked_merges_do_not_consume_wip_or_cap(tmp_path):
+    brief(tmp_path, "01-next")
+    sl = slots(busy=("a", "b", "c"), stale=()) + [merge_slot("slot07", "merge-1214-1118"), merge_slot("slot08", "merge-1214-1119"), merge_slot("slot09", "merge-1214-1120")]
+    q = dp.Q(tmp_path)
+    assert dp.decide(dp.read_queue(q, q.ready), [], sl, False, 0, False, now=MIDNIGHT)["action"] == "launch"
+    assert dp.decide_merge({"x": {"first": NOW-60}}, None, False, [], sl, False, NOW)["action"] == "launch"
+
+
+def test_real_release_reports_nonzero_exit(monkeypatch):
+    monkeypatch.setattr(dp, "run", lambda *a, **k: (1, "detail\nrefused\n"))
+    assert dp.real_release("slot07") == (False, "refused")
+
+
+def test_previous_dead_run_is_reaped_without_overwriting_current(tmp_path):
+    q = dp.Q(tmp_path)
+    (tmp_path / "merge-queue.txt").write_text("CLAIMED(merge-1214-1118) 12-15 01-a claude/01-a aaa111 (x)\n", encoding="utf-8")
+    old = {"merge_pid": 98, "merge_window": "merge-1214-1118", "merge_at": NOW-10, "merge_mode": "run"}
+    dp.save_meta(q, merge_pid=99, merge_window="merge-1214-1120", merge_at=NOW, merge_prev=[old])
+    dp.expire_merge(q, NOW, alive=lambda p: p == 99, slots=[])
+    assert len(dp.load_meta(q)["merge_prev"]) == 1                     # holds a line: waits out the dead grace
+    dp.expire_merge(q, NOW + dp.MERGE_DEAD_GRACE_S + 1, alive=lambda p: p == 99, slots=[], in_main=lambda s: False)
+    meta = dp.load_meta(q)
+    assert meta["merge_prev"] == [] and "READY 12-15 01-a" in (tmp_path / "merge-queue.txt").read_text()
+    assert meta["merge_window"] == "merge-1214-1120"
+    assert "MERGE DIED merge-1214-1118" in q.w135.read_text()
+
+
+def test_dead_prev_window_without_lines_is_dropped_silently(tmp_path):
+    q = dp.Q(tmp_path)
+    old = {"merge_pid": 98, "merge_window": "merge-1214-1118", "merge_at": NOW-10, "merge_mode": "run"}
+    dp.save_meta(q, merge_pid=99, merge_window="merge-1214-1120", merge_at=NOW, merge_prev=[old])
+    dp.expire_merge(q, NOW, alive=lambda p: p == 99, slots=[])
+    assert dp.load_meta(q)["merge_prev"] == [] and not q.w135.exists()
+
+
+def test_fallen_back_unmerged_slot_released_but_not_while_it_holds_lines(tmp_path):
+    q = dp.Q(tmp_path)
+    w = "merge-1217-080533"
+    (tmp_path / "merge-queue.txt").write_text(f"CLAIMED({w}) 12-17 01-a claude/01-a aaa111 (x)\n", encoding="utf-8")
+    sl = [merge_slot("slot01", w, merged=False)]
+    assert dp.finished_merge_slots(q, sl, NOW, lambda p: False) == []          # lines still claimed: reap path owns it
+    (tmp_path / "merge-queue.txt").write_text("READY 12-17 01-a claude/01-a aaa111 (x)\n", encoding="utf-8")
+    freed = []
+    dp.release_finished_merges(q, sl, NOW, lambda p: False, lambda s: (freed.append(s) or True, "released"))
+    assert freed == ["slot01"] and sl[0]["free"] and "DISPATCH released slot01" in q.w135.read_text()
