@@ -201,7 +201,8 @@ class Watch:
         h.update(now=now, merge_lines=mq, merge_hb=hb, pc_pause_until=pause, drives=wd.collect_drives(),
                  launch_backlog=len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]), w135=(wd.read_lines(p.w135) or [])[-600:],
                  qc_expected=bool(wd.load_state(p)["aux"].get("qc_seen")), orch=wd.collect_orch(p, now=now), hb=wd.collect_hb(p, now=now),
-                 builds=wd.collect_builds(p, now))   # build_unexplained: a CSV tail read, cheap every pass
+                 builds=wd.collect_builds(p, now),   # build_unexplained: a CSV tail read, cheap every pass
+                 guard_alarms=wd.collect_guard_alarms(p, now))   # 12-17 hard guards: slot_override_refused, lane_zombie (two small JSON reads)
         return h
 
     def tick(self, inject=None, now=None) -> dict:

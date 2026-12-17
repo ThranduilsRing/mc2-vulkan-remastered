@@ -91,7 +91,9 @@ def _warm_locked(root, argv, tree, base):
         dirty = console_child.run_console(subprocess.run, ["git", "-C", root, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip()
         if dirty:
             sys.exit("warm: tracked changes present, refusing to switch the base:\n" + dirty)
-        switched = console_child.run_console(subprocess.run, ["git", "-C", root, "switch", "--detach", base], capture_output=True, text=True)
+        import slot_lock  # noqa: PLC0415 -- 12-17: never switch a live lane's slot (refresh-free read it free 3 min after a launch)
+        slot_lock.check(root, None, f"warm --base {base}")
+        switched =console_child.run_console(subprocess.run, ["git", "-C", root, "switch", "--detach", base], capture_output=True, text=True)
         if switched.returncode:
             sys.exit("warm: git switch --detach failed: " + switched.stderr.strip())
     ensure_tree(root, tree)

@@ -74,7 +74,7 @@ def test_acquire_never_inspects_or_recreates_retiring_slots(monkeypatch):
         return dict(path=path, exists=True, clean=True, claimed=True, merged=True)
     monkeypatch.setattr(lane_slot, "slot_info", inspect)
     monkeypatch.setattr(lane_slot, "git", lambda *a: pytest.fail("must not create a worktree"))
-    with pytest.raises(SystemExit, match=f"all {lane_slot.MAX_SLOTS} slots are busy"):
+    with pytest.raises(SystemExit, match="all lane slots are busy"):
         lane_slot._claim_slot("claude/test", None, False)
     assert seen == [f"A:/Games/mc2-slot{n:02d}" for n in range(1, lane_slot.MAX_SLOTS + 1)]
 

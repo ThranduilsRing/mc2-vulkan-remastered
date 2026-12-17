@@ -49,6 +49,7 @@ def pool(tmp_path, monkeypatch):
     monkeypatch.setattr(lane_slot, "MAIN_ROOT", r)
     monkeypatch.setattr(lane_slot, "SLOT_PATHS", slots)
     monkeypatch.setattr(lane_slot, "RETIRING_SLOTS", [])
+    monkeypatch.setattr(lane_slot.slot_lock, "MERGE_SLOTS", ())   # these fixture slots are lane slots (merge-slot designation: test_hard_guards_1217)
     monkeypatch.setattr(lane_slot, "known_slots", lambda: slots)
     monkeypatch.setattr(lane_slot, "STRAY_DIR", str(tmp_path / "stray"))
     monkeypatch.setattr(lane_slot, "strip_stale_excludes", lambda: None)

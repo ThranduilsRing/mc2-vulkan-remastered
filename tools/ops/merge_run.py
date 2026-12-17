@@ -59,6 +59,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(TOOLS_ROOT / "scripts"))
 sys.path.append(str(TOOLS_ROOT / "tools"))   # main_red_alarm.light_paths (push replay); last, so it never shadows tools/ops or scripts
 import console_child  # noqa: E402
+import slot_lock  # noqa: E402  (12-17 hard slot lock: merges only in merge slots, never over a live lane)
 import merge_install  # noqa: E402
 import merge_lease  # noqa: E402
 import merge_queue  # noqa: E402
@@ -288,7 +289,11 @@ def attribute(row: str, log: str, tips: list[Tip], files_only: bool = False) -> 
 
 
 GIT_TOOL_DIRS = ("C:/Program Files/Git/usr/bin", "C:/Program Files/Git/bin")  # drive-path: ok Git for Windows coreutils
-INFRA_SIGNS = re.compile(r"command not found|is not recognized as an internal or external command|No module named |gate-state held by a live PID")
+INFRA_SIGNS = re.compile(r"command not found|is not recognized as an internal or external command|No module named |gate-state held by a live PID"
+                         r"|\S+ is being built by another process \([^)]*\)")   # ninja_build tree lock not free within MERGE_LOCK_WAIT_S
+MERGE_LOCK_WAIT_S = 60   # 12-17 merge-1217-113612: ninja waited 905 s on a live lane's tree lock and the window died at its budget; a merge waits
+                         # at most this long for a tree lock (MC2_BUILD_LOCK_WAIT for every row child), then the row fails with the holder named (exit 13)
+SLOT_GIT_MUTATIONS = {"reset", "checkout", "switch", "clean", "cherry-pick", "merge", "rebase", "stash", "worktree", "restore", "am", "apply"}
 
 
 def with_git_tools(env: dict, dirs=GIT_TOOL_DIRS) -> dict:
@@ -423,7 +428,18 @@ class Merge:
             f.write(f"{time.strftime('%H:%M')} {text}\n".encode("utf-8"))
 
     def git(self, *a, timeout=300) -> tuple[int, str]:
+        if a and a[0] in SLOT_GIT_MUTATIONS:
+            self.guard_slot(f"git {a[0]}")
         return self.c.sh(["git", "-C", self.c.repo, *a], timeout=timeout)
+
+    def guard_slot(self, action: str) -> None:
+        """12-17 11:36: merge-1217-113612 reset/cherry-picked its stack over live lane 202's worktree in mc2-slot03. Every tree mutation here
+        first asks scripts/slot_lock.py: a slot a live lane owns, or a lane (non-merge) slot, is refused (exit 13, alarm slot_override_refused)."""
+        try:
+            slot_lock.check(self.c.repo, f"claude/{self.c.window}", f"merge_run {action}", ops=self.c.ops)
+            slot_lock.designation_check(self.c.repo, f"claude/{self.c.window}", f"merge_run {action}", ops=self.c.ops)
+        except slot_lock.SlotLocked as ex:
+            raise Fallback(str(ex), 13) from None
 
     @contextlib.contextmanager
     def step(self, name: str):
@@ -437,6 +453,7 @@ class Merge:
     def env(self) -> dict:
         e = console_child.scratch_env()
         e["MC2_BOX_MERGE"] = "1"   # pc_run: full pool width, merge binding (--repo/--expect-head required)
+        e["MC2_BUILD_LOCK_WAIT"] = str(MERGE_LOCK_WAIT_S)   # a held tree lock fails the row in 60 s with its holder named, never a 15-min wait
         return with_git_tools(e)
 
     def tool(self, *a) -> list:
@@ -1042,6 +1059,7 @@ class Merge:
     def _run(self) -> int:
         c = self.c
         with self.step("prepare"):
+            self.guard_slot("prepare")   # before anything touches the slot: never a lane slot, never a live lane's tree
             if Path(c.install).resolve() == merge_install.path().resolve():
                 merge_install.prepare()   # REUSE | FRESH (the first deploy creates it) | REBUILD (a stale/broken one is removed)
             if self.git("status", "--porcelain", "--untracked-files=no")[1]:
@@ -1088,7 +1106,9 @@ class Merge:
             bad = self.failing(res)
             sign = next(((n, infra_sign(r.log)) for n, r in bad.items() if r.rc == 127 or infra_sign(r.log)), None)
             if sign:   # never rerun, probe or hand back on an environment failure
-                raise Fallback(f"row {sign[0]} failed on the environment ({sign[1] or 'rc=127'}): {bad[sign[0]].log}", 13)
+                lockwait = "being built by another process" in (sign[1] or "")
+                raise Fallback((f"tree lock wait > {MERGE_LOCK_WAIT_S} s: " if lockwait else "") +
+                               f"row {sign[0]} failed on the environment ({sign[1] or 'rc=127'}): {bad[sign[0]].log}", 13)
             if "build" in bad and bad["build"].rc == 3:   # pc_run RC_INFRA: the compile passed, deploy/bootstrap failed - no tip's fault
                 raise Fallback(f"build row infra failure rc=3 (deploy/bootstrap): {bad['build'].log}", 13)
             reds = self.base_reds(bad) if bad else []

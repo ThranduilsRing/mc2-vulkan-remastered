@@ -345,10 +345,11 @@ def test_due_merge_holds_lanes_even_when_it_cannot_start_this_pass(tmp_path):
     (tmp_path / "merge-queue.txt").write_text("READY 12-14 01-a claude/01-a abc123 (x)\n", encoding="utf-8")
     brief(tmp_path, "05-lane")
     boom = lambda b: (_ for _ in ()).throw(AssertionError("a lane claimed the slot the merge needs"))  # noqa: E731
-    r = dp.step(tmp_path, "auto", NOW, slots(), False, logged_in=lambda: False, claim=boom, trigger=lambda: (False, "no schtasks"))
+    sl = lambda: slots(free=("slot01", "slot03", "slot05"))   # noqa: E731 -- 12-17: a merge waits for a free merge slot (slot01/02)
+    r = dp.step(tmp_path, "auto", NOW, sl(), False, logged_in=lambda: False, claim=boom, trigger=lambda: (False, "no schtasks"))
     assert r == (None, "") and (tmp_path / "queue" / "ready" / "05-lane.md").exists()
     got = []   # logged in: the merge takes the free slot and the lane waits for the next pass
-    ok, txt = dp.step(tmp_path, "launch", NOW + 1, slots(), False, claim=lambda b: got.append(b) or (True, str(tmp_path / "slot03")), start=lambda argv, cwd, log: 4242)
+    ok, txt = dp.step(tmp_path, "launch", NOW + 1, sl(), False, claim=lambda b: got.append(b) or (True, str(tmp_path / "mc2-slot01")), start=lambda argv, cwd, log: 4242)
     assert ok and got[0].startswith("claude/merge-") and (tmp_path / "queue" / "ready" / "05-lane.md").exists()
 
 
@@ -736,7 +737,7 @@ def test_dead_run_reaped_without_grace(tmp_path):
 
 def test_leaked_merges_do_not_consume_wip_or_cap(tmp_path):
     brief(tmp_path, "01-next")
-    sl = slots(busy=("a", "b", "c"), stale=()) + [merge_slot("slot07", "merge-1214-1118"), merge_slot("slot08", "merge-1214-1119"), merge_slot("slot09", "merge-1214-1120")]
+    sl = slots(free=("slot01", "slot03", "slot05"), busy=("a", "b", "c"), stale=()) + [merge_slot("slot07", "merge-1214-1118"), merge_slot("slot08", "merge-1214-1119"), merge_slot("slot09", "merge-1214-1120")]   # 12-17: a merge needs a free merge slot (slot01/02)
     q = dp.Q(tmp_path)
     assert dp.decide(dp.read_queue(q, q.ready), [], sl, False, 0, False, now=MIDNIGHT)["action"] == "launch"
     assert dp.decide_merge({"x": {"first": NOW-60}}, None, False, [], sl, False, NOW)["action"] == "launch"

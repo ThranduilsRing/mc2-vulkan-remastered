@@ -572,3 +572,16 @@ def test_build_unexplained_alarms_naming_the_tree_and_clears(tmp_path):
     assert wd.collect_builds(wd.Paths(tmp_path / "none"), NOW) == {"rows": [], "detail": ""}   # no ledger yet: healthy
     rows = {x.check: x for x in wd.evaluate(readings(builds={"err": "boom", "rows": []}), {"checks": {}, "aux": {}}, NOW)}
     assert rows["build_unexplained"].bad == "UNKNOWN"
+
+
+def test_guard_alarms_slot_override_and_lane_zombie_reach_now(tmp_path):
+    """12-17 hard guards: scripts/slot_lock.alarm writes state/guard-alarms/<name>.json; a fresh one is an ALARM (state/ALARMS -> NOW), an hour later clear."""
+    st = tmp_path / "state" / "guard-alarms"
+    st.mkdir(parents=True)
+    for name in ("slot_override_refused", "lane_zombie"):
+        (st / f"{name}.json").write_text(json.dumps({"at": NOW - 60, "detail": f"{name} detail", "hits": [{"at": NOW - 60}]}), encoding="utf-8")
+    ga = wd.collect_guard_alarms(paths(tmp_path), NOW)
+    assert set(ga) == {"slot_override_refused", "lane_zombie"}
+    r = run_pass(tmp_path, readings(guard_alarms=ga))
+    assert status(r, "slot_override_refused") == "ALARM" and status(r, "lane_zombie") == "ALARM"
+    assert wd.collect_guard_alarms(paths(tmp_path), NOW + wd.GUARD_ALARM_TTL_S) == {}
