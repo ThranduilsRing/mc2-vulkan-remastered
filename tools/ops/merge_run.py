@@ -103,7 +103,7 @@ FALLBACK_FILE = "merge-use-agent.json"   # retired (brief 191): merge_run never 
 BASE_TREE = os.environ.get("MC2_MERGE_BASE_TREE", "F:/mc2-tmp/merge-base-tree")  # drive-path: ok fast scratch, one standing worktree
 BLOCKED_FILE = "merge-blocked-main-red.json"
 RC_MAIN_RED = 12
-MAX_BASE_IDS = 12
+MAX_BASE_IDS = 40       # every failing id of a red board (130726 had 6; a red main after a bad tooling push can have dozens), cached per main sha
 BLOCKED_LOG_EVERY_S = 30 * 60
 TOOLING_PREFIXES = merge_queue.TOOLING_PREFIXES
 HB_EVERY_S = 60
@@ -330,9 +330,15 @@ def row_text(log: str, cap: int = 200000) -> str:
     own log is a 10-line wrapper, the failing file:line lines live in the detail log (merge-1217-001055: unit red on test_texture_decode.cpp
     went unattributed, was rerun 4.7 min and the window fell back)."""
     try:
-        txt = Path(log).read_text(encoding="utf-8", errors="replace")[-cap:] if log else ""
+        full = Path(log).read_text(encoding="utf-8", errors="replace") if log else ""
     except OSError:
         return ""
+    txt = full[-cap:]
+    if len(full) > cap:   # merge-1217-130726: 4 FAIL modules sat 35 KB into a 395 KB contracts log; the tail kept only the summary's first
+        #                   (truncated) one, so the main-red probe saw 2 of 6 ids, none red on main, and a red base SHRANK instead of BLOCKED
+        head = [ln for ln in full[:-cap].splitlines() if "FAIL" in ln and "::" in ln]
+        if head:
+            txt = "\n".join(head) + "\n" + txt
     parts = [txt]
     for m in PC_RUN_DETAIL.finditer(txt):
         with contextlib.suppress(OSError):

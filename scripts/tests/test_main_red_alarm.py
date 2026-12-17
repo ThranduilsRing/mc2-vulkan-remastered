@@ -1,4 +1,5 @@
 """main_red_alarm: merge-diff guard, post-push remote check and the red/unverified tick check (throwaway git repos only)."""
+import json
 import os
 import subprocess
 import sys
@@ -802,3 +803,31 @@ def test_post_push_check_scopes_the_board_to_the_last_full_pass(tmp_path, monkey
     seen.clear()
     assert mra.contracts_row(str(work), "origin/main")[0] == 0                           # a push: pc_run scopes to origin/main itself
     assert "MC2_GATE_BASE" not in seen["contracts"][0] and "MC2_CONTRACTS_FULL" not in seen["contracts"][0]
+
+
+def test_tooling_push_runs_the_whole_tree_ratchets_and_a_red_one_refuses_with_an_alarm(tmp_path, monkeypatch, capsys):
+    """12-17: 73310fc252 (pak_pin.py) and b33a4c4843 (row_watchdog.py) pushed tooling-only without test_new_drive_paths / background_launch,
+    which their scoped board never selected; main went red and the next merges failed on it. A push that changes any .py runs the ratchets
+    in its pytest row; a red push is refused with the tooling_push_red alarm (state/guard-alarms + a W135 GUARD line)."""
+    work, base, rec = _scripts_repo(tmp_path)
+    _commit(work, "scripts/tests/test_new_drive_paths.py", "def test_ratchet():\n    assert True\n")
+    _git(work, "push", "-q", "origin", "main")
+    _git(work, "fetch", "-q", "origin")
+    mra.record(mra.rev(str(work), "HEAD"), "PASS", path=rec)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    ops = tmp_path / "alarm-ops"
+    monkeypatch.setenv("MC2_SLOT_LOCK_OPS", str(ops))
+    ratchet_row = "pytest:scripts/tests/test_new_drive_paths.py"
+    red = "FAILED scripts/tests/test_new_drive_paths.py::test_ratchet - scripts/z.py: 1 hardcoded drive path(s)\n"
+    calls = []
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run(calls, rcs={ratchet_row: 1}, texts={ratchet_row: "[pc_run] repo=work\n" + red}),
+                        raising=False)
+    head = _git(work, "ls-remote", "origin", "main").split()[0]
+    _commit(work, "scripts/z.py", "Z = 'A:/somewhere'\n")              # touches no test, yet a whole-tree ratchet judges it
+    assert _push(work, rec) == 1
+    assert ratchet_row in calls
+    assert "PUSH REFUSED" in capsys.readouterr().out
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == head      # nothing landed
+    alarm = json.loads((ops / "state" / "guard-alarms" / "tooling_push_red.json").read_text(encoding="utf-8"))
+    assert "test_new_drive_paths.py::test_ratchet" in alarm["detail"]
+    assert "GUARD TOOLING_PUSH_RED" in (ops / "W135-queue.txt").read_text(encoding="utf-8")

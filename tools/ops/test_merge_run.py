@@ -766,3 +766,25 @@ def _on_main(world, files):
 def test_contracts_row_cap_is_owner_20_minutes():
     """Owner 12-17 12:23: contracts gets a hard 20 min cap, never the 5x load factor (a slower contracts row is a hang)."""
     assert mr.ROW_TIMEOUT["contracts"] == 20 * 60
+
+
+def test_a_main_red_deep_in_a_long_contracts_log_still_blocks(world):
+    """merge-1217-130726: the board's FAILED lines sat 35 KB into a 395 KB contracts log; row_text kept the last 200 KB, so only the summary's
+    first failing module (flaky, green on main) reached the main-red probe and a red main SHRANK the stack instead of BLOCKING. Every
+    failing id in the log is probed: one red on origin/main blocks."""
+    _on_main(world, {"scripts/tests/test_laptop_host_env.py": "# red on main\n", "scripts/tests/test_box_enforce.py": "# flaky\n"})
+    world["tip"]("01-slang", {"code/a.cpp": "a2\n"})
+    flaky = "scripts/tests/test_box_enforce.py::test_flaky_under_board_load"
+    log = (f"FAIL: scripts/tests/test_box_enforce.py (rc=1) {flaky}\nFAILED {flaky}\n"
+           f"FAIL: scripts/tests/test_laptop_host_env.py (rc=1) {HOST_ENV_ID}\nFAILED {HOST_ENV_ID}\n"
+           + "lane_merge: pid=4242 running secs=30.0\n" * 7000
+           + f"  scripts_tests                              437.00s  FAIL  <---\n        why> FAIL: scripts/tests/test_box_enforce.py (rc=1) {flaky}\n"
+           "| contracts | FAIL (1) | 522.0 |\n")
+    assert len(log) > 200000
+    rows = Rows(lambda n, s: (1, log) if n == "contracts" else (0, "ok"))
+    m, _, pushed, _ = make(world, rows)
+    calls = []
+    _base_pytest(m, {HOST_ENV_ID}, calls)
+    assert m.run() == mr.RC_MAIN_RED and pushed == []
+    assert sorted(c[0][-1] for c in calls) == sorted([flaky, HOST_ENV_ID])      # both ids probed, not just the summary's first
+    assert "BLOCKED" in w135(world) and HOST_ENV_ID in w135(world)
