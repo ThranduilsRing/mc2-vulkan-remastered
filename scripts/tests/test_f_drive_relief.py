@@ -1,0 +1,70 @@
+"""12-17 F: relief: the lean seed lives on A:, A: install/scratch roots count as lane images, and leaked test scratch is pruned."""
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+for _p in (ROOT / "tools", ROOT / "tools" / "ops", ROOT / "scripts"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+import scratch_reap  # noqa: E402
+import watchdog as wd  # noqa: E402
+from smoke_lib import host_os  # noqa: E402
+
+
+def _seed_in_child(env_value):
+    """LEAN_SEED_ROOT as a fresh interpreter sees it (a reload here would replace the shared protected tuples other tests compare by identity)."""
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k != "MC2_LEAN_SEED"}
+    if env_value is not None:
+        env["MC2_LEAN_SEED"] = env_value
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from smoke_lib.paths import LEAN_SEED_ROOT; print(LEAN_SEED_ROOT)"
+    return subprocess.run([sys.executable, "-c", code, str(ROOT / "scripts")], env=env, capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def test_lean_seed_defaults_to_a_and_honours_env():
+    assert _seed_in_child(None) == "A:/mc2-seed/_lean-seed"
+    assert _seed_in_child("X:\\seed\\") == "X:/seed"
+
+
+def test_a_install_and_scratch_roots_are_lane_images():
+    assert host_os.is_lane_image("A:\\mc2-installs\\wt-pool-03\\mc2.exe")
+    assert host_os.is_lane_image("a:/mc2-tmp/slot01/mc2.exe")
+    assert host_os.is_lane_image("A:/mc2-seed/wt-pool-02/mc2.exe")   # pc_run lane_install_root(): installs follow the seed
+    assert not host_os.is_lane_image("A:/mc2-installs/owner-test-pilot/mc2.exe")
+    assert not host_os.is_lane_image("A:/Games/mc2-opengl/mc2-win64-v0.4/mc2.exe")
+
+
+def _age(path, hours):
+    t = time.time() - hours * 3600
+    os.utime(path, (t, t))
+
+
+def test_prune_test_scratch_removes_only_old_listed_names(tmp_path):
+    old = ["tmpzwhbfh0w", "mc2-environment-vfs-1234", "asset-parity-14228-14", "mc2-precheck-receipts-test-99", "simdet_ab12",
+           "mc2-build-tokens-test-7", "contracts-fail-x", "mc2_regguard_q"]
+    keep = ["wt-pool-01", "slot01", "merge-1217-002757", "161-tools", "jobs", "pytest-of-Joe"]
+    for n in old + keep + ["tmpfresh01"]:
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "f.txt").write_text("x")
+    lease = tmp_path / "mc2-host-lease-test-42.queue.lock"
+    lease.write_text("")
+    for n in old + keep:
+        _age(tmp_path / n, 3)
+    _age(lease, 3)
+    os.chmod(tmp_path / "simdet_ab12" / "f.txt", 0o444)   # read-only file inside: still removed
+    n, gone = scratch_reap.prune_test_scratch(str(tmp_path), hours=2, apply=False)
+    assert n == len(old) + 1 and all((tmp_path / x).exists() for x in old)   # dry run deletes nothing
+    n, gone = scratch_reap.prune_test_scratch(str(tmp_path), hours=2, apply=True)
+    assert sorted(gone) == sorted(old + [lease.name])
+    assert not any((tmp_path / x).exists() for x in old) and not lease.exists()
+    assert all((tmp_path / x).exists() for x in keep + ["tmpfresh01"])
+
+
+def test_install_gc_reports_test_scratch_prune(tmp_path):
+    p = wd.Paths(tmp_path)
+    ok, txt = wd.act_install_gc(p, 1_000_000, free_gb=200, runner=lambda: (0, "[lane_slot] gc freed 1.00 GB in 1 dirs\n"), pruner=lambda: 7)
+    assert ok and "test scratch pruned 7" in txt
