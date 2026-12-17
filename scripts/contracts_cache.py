@@ -116,11 +116,42 @@ def _match(path, spec):
     return path == spec or path.startswith(spec + "/")
 
 
+BOARD_REL = "scripts/check-contracts.sh"
+
+
+def board_commands(repo):
+    """{label: command} of the per-merge rows (run_check / run_check_tri) in check-contracts.sh."""
+    rows = {}
+    for m in re.finditer(r'^\s*run_check(?:_tri)?\s+"([^"]+)"\s+"((?:[^"\\]|\\.)*)"', _read(repo, BOARD_REL), re.M):
+        rows.setdefault(m.group(1), m.group(2).replace('\\"', '"'))
+    return rows
+
+
+def code_triggers(repo, labels):
+    """{label: files}: a declared per-merge row also runs when its own code changes: the repo files its command names and the
+    local python they import, transitively (run_tools_tests.DepIndex: imports only; code_closure's path mentions reach ~2500 files
+    for every row, which would run the whole board for any tooling change). A row's data inputs stay in the input table."""
+    import run_tools_tests as rtt  # noqa: PLC0415  (imports this module lazily too)
+    index = rtt.DepIndex(repo)
+    out = {}
+    for label, cmd in board_commands(repo).items():
+        if label in labels:
+            named = {t.replace("\\", "/").removeprefix("./") for t in TOKEN_RE.findall(cmd)} & index.files
+            out[label] = named | index.imports([p for p in named if p.endswith(".py")])
+    return out
+
+
 def affected_rows(repo, paths):
-    """The existing input table also declares per-merge triggers; undeclared rows are nightly."""
-    rows = {label for label, specs in load_decls(repo).items()
+    """The existing input table also declares per-merge triggers (plus each declared row's own code); undeclared rows are nightly."""
+    decls = load_decls(repo)
+    rows = {label for label, specs in decls.items()
             if any(any(_match(p, s) for s in specs if not s.startswith(("!", "+")))
                    and not any(_match(p, s[1:]) for s in specs if s.startswith("!")) for p in paths)}
+    if paths:
+        try:
+            rows |= {label for label, code in code_triggers(repo, set(decls) - rows).items() if code.intersection(paths)}
+        except (OSError, subprocess.CalledProcessError, ImportError):
+            rows |= set(decls)       # no index: every declared row (never fewer rows than the table can prove)
     if os.environ.get("CONTRACTS_NO_CACHE") == "1":
         return rows
     if tip_passed(repo, "lint"):
