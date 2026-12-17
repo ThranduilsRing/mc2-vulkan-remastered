@@ -6,6 +6,8 @@ P("MC2_TERRAIN_SHORELINE_WET_RUN", Float, 16.0, "terrain", "", "", rangeAbove(0.
 L(Lead0Kill, "MC2_TERRAIN_SLANG", Bool, true, "terrain", "", "TERRAIN-BAKE: the Slang terrain shader (baked ground detail); 0 keeps the old GLSL terrain shader until the owner accepts the Slang path.", passthrough | verified),
 P("MC2_TERRAIN_SNOW_BRIGHTNESS_DAMPEN", Float, 0.78, "terrain", "", "Snow brightness dampen: <1 darkens detected-snow fragments.", verified),
 L(Lead0Kill, "MC2_TERRAIN_SPEC", Bool, true, "terrain", "", "Terrain fragment specialization; 0 keeps the generic main and reflection pipelines.", passthrough | registry(Feature, "MC2_TERRAIN_SPEC", -1, true) | verified),
+L(Lead0, "MC2_TERRAIN_SPEC_FOLD", Bool, false, "terrain", "", "PERF-54 B F2: the main-view terrain spec key folds cement and/or shoreline to 0 only when no drawn patch can read them (conservative per-patch test). Default off until the pixel proof is 0.", passthrough | verified),
+L(Lead0, "MC2_TERRAIN_SPEC_FOLD_CENSUS", Bool, false, "terrain", "", "PERF-54 B F2 diag: log main-view patches drawn / with cement / near the shore and the fold decision on every change. Keep off while timing.", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_TAP_CULL", Bool, true, "terrain", "", "Skip unused terrain taps and bypass cliff sampling when displacement is uniformly one. Set to 0 to keep all reads.", passthrough | verified),
 // TERRAIN-HIRES-NEAR-1: ships ON (temporary kill-switch, =0 disables).
 // history: docs/gate-history.md#MC2_TERRAIN_VISUAL_DISPLACE

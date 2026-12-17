@@ -75,6 +75,51 @@ static int32_t resolveVisualMode(const Mc2TerrainTier1Patch& pr, bool bakeLive) 
     return mode;
 }
 
+// PERF-54 B F2: which spec-key features the MAIN view may fold this frame. Rebuilds the per-map summary only when the cement,
+// height or visual-bake version changes; then one conservative test per drawn patch (terrain_spec_fold.h). With the census gate on,
+// logs patches drawn / with cement / near the shore on every change of those counts (diag only; keep it off while timing).
+static mc2::terrain::FoldChoice main_view_fold(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& common) {
+    const bool foldOn = mc2::gate::get<"MC2_TERRAIN_SPEC_FOLD">();
+    const bool census = mc2::gate::get<"MC2_TERRAIN_SPEC_FOLD_CENSUS">();
+    if (!foldOn && !census) return {};
+    const bool visualLive = s->visualHeightReady && feed.visualSide > 1 && feed.visualHeightCpu != nullptr;
+    const uint64_t visualVersion = visualLive ? feed.visualHeightVersion : 0;
+    auto& m = s->specFold;
+    if (m.side != feed.mapSide || m.cementVersion != feed.cementVersion || m.heightVersion != feed.heightVersion || m.visualVersion != visualVersion) {
+        const size_t vside = visualLive ? static_cast<size_t>(feed.visualSide) : 0;
+        const bool visualSized = visualLive && feed.visualHeightBytes >= vside * vside * sizeof(float);
+        m = mc2::terrain::buildSpecFoldMap(feed.mapSide, feed.cementCpu, static_cast<size_t>(feed.cementBytes / sizeof(uint32_t)),
+            feed.heightCpu, static_cast<size_t>(feed.heightBytes / sizeof(float)), visualSized ? feed.visualHeightCpu : nullptr,
+            visualSized ? feed.visualSide : 0);
+        m.cementVersion = feed.cementVersion; m.heightVersion = feed.heightVersion; m.visualVersion = visualVersion;
+        // DRAFT: a visual bake that is live but mis-sized leaves visualKnown false, so displaced patches never fold the shoreline.
+    }
+    auto& drawn = s->specFoldScratch;
+    drawn.clear();
+    // DRAFT: feed.patches is the main view's drawn (culled) LOD list; the lane confirms no other main-view draw (overlay, skirts of
+    // a GL-owned patch) uses this pipeline key. Skirts are drawn per patch and are covered by skirtDepth.
+    for (uint32_t i = 0; i < feed.patchCount; ++i) {
+        const auto& p = feed.patches[i];
+        drawn.push_back({p.blockOriginX, p.blockOriginY, p.blockOriginX + p.quadCountX, p.blockOriginY + p.quadCountY,
+            std::max(p.lodStep, 1), resolveVisualMode(p, s->visualHeightReady && feed.visualSide > 1), p.skirtDepth});
+    }
+    const float affected = mc2::terrain::shoreAffectedHeight(feed.shorelineWetRun, feed.shorelineFoamRun, feed.shorelineEdgeJitter);
+    const auto flags = mc2::terrain::foldFlagsForFrame(m, drawn, common.shorelineWaterElev, affected);
+    const auto choice = mc2::terrain::chooseFold(flags, foldOn, true);
+    if (census) {
+        const uint64_t sig = (uint64_t{flags.patches} << 40) ^ (uint64_t{flags.cementPatches} << 20) ^ flags.shorePatches
+                           ^ (uint64_t{choice.cement} << 62) ^ (uint64_t{choice.shoreline} << 63);
+        if (sig != s->specFoldLogged) {
+            vlog("[TERRAIN_SPEC_FOLD] census frame=%llu view=main patches=%u cement=%u shore=%u cement_known=%d height_known=%d visual_known=%d water=%.3f affected=%.1f fold_cement=%d fold_shore=%d gate=%d",
+                static_cast<unsigned long long>(g_mc2RenderFrame), flags.patches, flags.cementPatches, flags.shorePatches, m.cementKnown,
+                m.heightKnown, m.visualKnown, static_cast<double>(common.shorelineWaterElev), static_cast<double>(affected), choice.cement,
+                choice.shoreline, foldOn);
+            s->specFoldLogged = sig;
+        }
+    }
+    return choice;
+}
+
 extern "C" int mc2_vk_terrain_island_enabled() {
     return 1;
 }
@@ -903,7 +948,9 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // A miss uses generic immediately, even when readiness changes mid-compile.
     const auto specBegin = std::chrono::steady_clock::now();
     mc2_hitch2::Scope specScope("terrain.spec");
-    const auto specKey = mc2::terrain::terrainSpecKey(common, target != nullptr,
+    // PERF-54 B F2: only the main view's KEY folds (the UBO keeps the real values); reflection/planar keys are never folded.
+    const mc2::terrain::FoldChoice specFold = target == nullptr ? main_view_fold(s, feed, common) : mc2::terrain::FoldChoice{};
+    const auto specKey = mc2::terrain::terrainSpecKey(mc2::terrain::foldedKeyInputs(common, specFold), target != nullptr,
         {static_cast<uint32_t>(s->colorRes->format), static_cast<uint32_t>(s->normalRes->format), static_cast<uint32_t>(s->depthRes->format)},
         RenderCore::sceneDebugShaderActive());
     const auto sunTlas = target ? nullptr : mc2vk::rt::scene::sunShadowTlas();
@@ -931,10 +978,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); });
     s->specSelected = variant ? variant->get() : (useSun ? s->sunPipe.get() : target ? s->planarPipe.get() : s->pipe.get());
     if (s->specLoggedKey != specKey.bits || s->specLoggedPipe != s->specSelected || s->specLoggedCompiling != s->specVariants.compiling()) {
-        vlog("[TERRAIN_SPEC] select frame=%llu view=%s key=%llu formats=%u,%u,%u pipeline=%llu specialized=%d compiling=%d select_us=%.3f",
+        vlog("[TERRAIN_SPEC] select frame=%llu view=%s key=%llu formats=%u,%u,%u pipeline=%llu specialized=%d compiling=%d fold_cement=%d fold_shore=%d select_us=%.3f",
             static_cast<unsigned long long>(g_mc2RenderFrame), s->planar ? "reflection" : "main", static_cast<unsigned long long>(specKey.bits),
             static_cast<unsigned>(s->colorRes->format), static_cast<unsigned>(s->normalRes->format), static_cast<unsigned>(s->depthRes->format),
-            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(s->specSelected)), variant != nullptr, s->specVariants.compiling(),
+            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(s->specSelected)), variant != nullptr, s->specVariants.compiling(), specFold.cement, specFold.shoreline,
             std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - specBegin).count());
         s->specLoggedKey = specKey.bits; s->specLoggedPipe = s->specSelected;
         s->specLoggedCompiling = s->specVariants.compiling();

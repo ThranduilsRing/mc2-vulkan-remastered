@@ -16,6 +16,7 @@
 #include "vk_owned.h"
 #include "vk_rt_descriptors.h"
 #include "vulkan_terrain_spec_key.h"
+#include "terrain_spec_fold.h"   // PERF-54 B F2: exact per-frame cement/shoreline fold of the main-view key
 #include "vk_texture_residency.h"
 #include "vk_gpu_timestamps.h"   // VK-DRAW-PERF-1: MC2_VK_GPU_TIMESTAMPS GPU segment timers
 #include "vulkan_context.h"
@@ -212,6 +213,11 @@ struct TerrainIsland : mc2vk::IslandState {
     uint64_t specLoggedKey = UINT64_MAX;
     VkPipeline specLoggedPipe = VK_NULL_HANDLE;
     bool specLoggedCompiling = false;
+    // PERF-54 B F2 (MC2_TERRAIN_SPEC_FOLD / _CENSUS): per-map cement/height summary rebuilt on a field version change, the frame's
+    // drawn main-view patches in vertex space, and the last logged census so the log line fires on a change only.
+    mc2::terrain::SpecFoldMap specFold;
+    std::vector<mc2::terrain::FoldPatch> specFoldScratch;
+    uint64_t specFoldLogged = UINT64_MAX;
 
     // VK-TERRAIN-SKIRT (rung 4): second pipeline for skirt strips (2-attribute vertex
     // input: ivec2 localOffset + int isSkirtFlag, mirrors GL's skirt VAO). Shares the

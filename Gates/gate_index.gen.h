@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 430;
+inline constexpr std::size_t kGateCount = 432;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -351,6 +351,8 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_TERRAIN_SLANG", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_SNOW_BRIGHTNESS_DAMPEN", Kind::Float, Rule::Prefix, {}},
     {"MC2_TERRAIN_SPEC", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_TERRAIN_SPEC_FOLD", Kind::Bool, Rule::Lead0, {}},
+    {"MC2_TERRAIN_SPEC_FOLD_CENSUS", Kind::Bool, Rule::Lead0, {}},
     {"MC2_TERRAIN_TAP_CULL", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_VISUAL_DISPLACE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_VISUAL_DISPLACE_FAR", Kind::Float, Rule::Prefix, {}},
