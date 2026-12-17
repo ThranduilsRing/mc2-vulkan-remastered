@@ -1416,11 +1416,12 @@ struct SunBakeRow {
         (void)readMoverShadowSun(live);
         char line[640];
         const int len = std::snprintf(line, sizeof line,
-            "{\"type\":\"sunbake\",\"frame\":%llu,\"status\":\"%s\",\"batch\":%u,\"ready\":%zu,\"chunks\":%zu,\"cam\":[%d,%d],\"cam_ready\":%d,"
-            "\"near_ready\":%u,\"near\":%u,\"order_cam\":[%d,%d],\"next\":%d,\"first_group\":%u,\"mission_ready\":%d,\"cleared\":%zu,"
+            "{\"type\":\"sunbake\",\"frame\":%llu,\"status\":\"%s\",\"batch\":%u,\"ready\":%zu,\"chunks\":%zu,\"cam\":[%d,%d],\"cam_pos\":[%.1f,%.1f,%.1f],"
+            "\"cam_ready\":%d,\"near_ready\":%u,\"near\":%u,\"order_cam\":[%d,%d],\"next\":%d,\"first_group\":%u,\"mission_ready\":%d,\"cleared\":%zu,"
             "\"sun_bake\":[%.9g,%.9g,%.9g,%.9g],\"sun_live\":[%.9g,%.9g,%.9g,%.9g]}\n",
             static_cast<unsigned long long>(mc2::battlebench::frame), status, bake.batch,
-            static_cast<size_t>(std::count(bake.ready.begin(), bake.ready.end(), uint8_t{1})), bake.ready.size(), cx, cy, readyAt(cx, cy) ? 1 : 0,
+            static_cast<size_t>(std::count(bake.ready.begin(), bake.ready.end(), uint8_t{1})), bake.ready.size(), cx, cy,
+            feed.cameraPosMC2[0], feed.cameraPosMC2[1], feed.cameraPosMC2[2], readyAt(cx, cy) ? 1 : 0,
             aroundReady, around, bake.orderCameraChunk[0], bake.orderCameraChunk[1], bake.order.empty() ? -1 : static_cast<int32_t>(bake.order[bake.next]),
             bake.firstGroup, mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed) ? 1 : 0, cleared,
             bake.sun[0], bake.sun[1], bake.sun[2], bake.sun[3], live[0], live[1], live[2], live[3]);
