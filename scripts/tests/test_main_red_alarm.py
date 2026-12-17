@@ -563,3 +563,144 @@ def test_quick_check_runs_the_callers_contract_and_its_red_is_fail(tmp_path, mon
     assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 1
     r = mra.load(rec)[mra.rev(str(work), "origin/main")]
     assert r["status"] == "FAIL" and "callers.py --check" in r["note"] and "tools/callers.py --check" in calls[0]
+
+
+# ---- brief 192: a tooling-only push runs the merge's contracts row (lint + scoped contracts + changed pytest files) before it lands ----
+def _scripts_repo(tmp_path, base_ret="1"):
+    """origin/main holds scripts/x.py and its test (base PASS recorded); returns (work, base sha, record file)."""
+    work, gated = _clone_pair(tmp_path)
+    (work / "scripts" / "tests").mkdir(parents=True)
+    _commit(work, "scripts/x.py", f"def f():\n    return {base_ret}\n")
+    base = _commit(work, "scripts/tests/test_x.py",
+                   "import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))\nfrom x import f\n\n\ndef test_f():\n    assert f() == 1\n")
+    _git(work, "push", "-q", "origin", "main")
+    _git(work, "fetch", "-q", "origin")
+    rec = str(tmp_path / "state" / "rec.json")
+    mra.record(base, "PASS", path=rec)
+    return work, base, rec
+
+
+def _fake_pc_run(calls, rcs=None, texts=None):
+    """Stands in for `tools/pc_run.py ... -- <row>`: the contracts row really runs the fixture's scripts/tests (a red test the diff did not touch
+    is caught); `rcs`/`texts` override a row's exit/log."""
+    rcs, texts = rcs or {}, texts or {}
+
+    def run(argv, cwd, log, timeout, env=None):
+        row = argv[argv.index("--") + 1]
+        calls.append(row)
+        if row in rcs:
+            rc, text = rcs[row], texts.get(row, "[pc_run] repo=work\n")
+        elif row == "contracts":
+            r = console_child.run_console(subprocess.run, [sys.executable, "-m", "pytest", "-q", "-rf", "-p", "no:cacheprovider", "scripts/tests"], cwd=cwd, capture_output=True, text=True)
+            rc, text = (1 if r.returncode else 0), "[pc_run] repo=work\n" + r.stdout + r.stderr
+        else:
+            rc, text = 0, texts.get(row, "[pc_run] repo=work\n")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(text)
+        return rc
+    return run
+
+
+def _push(work, rec, *extra):
+    return mra.main(["--root", str(work), "--record-file", rec, "push", "--tooling-only", *extra])
+
+
+def _pc_run_present(work):
+    (work / "tools").mkdir(exist_ok=True)
+    _commit(work, "tools/pc_run.py", "# fixture: the tree has a pc_run\n")
+    _git(work, "push", "-q", "origin", "main")
+    _git(work, "fetch", "-q", "origin")
+
+
+def test_tooling_push_refused_when_an_untouched_test_breaks(tmp_path, monkeypatch, capsys):
+    work, base, rec = _scripts_repo(tmp_path)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run(calls), raising=False)
+    tip = _commit(work, "scripts/x.py", "def f():\n    return 2\n")   # breaks scripts/tests/test_x.py, which this tip does not touch
+    assert _push(work, rec) == 1
+    out = capsys.readouterr().out
+    assert "PUSH REFUSED" in out and "scripts/tests/test_x.py::test_f" in out and "contracts" in calls
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == base   # nothing landed
+    assert tip not in mra.load(rec)
+
+
+def test_green_tooling_push_lands_and_records_pass(tmp_path, monkeypatch):
+    work, base, rec = _scripts_repo(tmp_path)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run(calls), raising=False)
+    _commit(work, "scripts/tests/test_y.py", "def test_y():\n    assert True\n")
+    tip = _commit(work, "scripts/y.py", "Y = 1\n")
+    assert _push(work, rec) == 0
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == tip
+    assert sorted(calls) == ["contracts", "lint", "pytest:scripts/tests/test_y.py"]   # merge_run's tooling-only rows, same test selection
+    r = mra.load(rec)[tip]
+    assert r["status"] == "PASS" and r["note"].startswith("inherited") and "contracts row" in r["note"]
+    st, _ = mra.state_of(tip, 0, mra.load(rec), 1e12, 30)
+    assert st == "OK"   # no PENDING window for a tip pushed through the row
+
+
+@pytest.mark.parametrize("rc,text", [(77, "[pc_run] repo=work\n"), (127, ""), (1, "Traceback\nModuleNotFoundError: No module named 'smoke_lib'\n")])
+def test_tooling_push_infra_is_no_verdict_never_fail(tmp_path, monkeypatch, capsys, rc, text):
+    work, base, rec = _scripts_repo(tmp_path)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run([], rcs={"contracts": rc}, texts={"contracts": text}), raising=False)
+    tip = _commit(work, "scripts/y.py", "Y = 1\n")
+    assert _push(work, rec) == mra.INFRA_RC
+    out = capsys.readouterr().out
+    assert "NO_VERDICT" in out and "FAIL" not in out.replace("NO_VERDICT", "")
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == base
+    assert mra.load(rec).get(tip, {}).get("status") != "FAIL"
+
+
+def test_tooling_push_reuses_a_pass_receipt(tmp_path, monkeypatch, capsys):
+    work, base, rec = _scripts_repo(tmp_path)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    reused = "[pc_run] repo=work\n[pc_run] row=contracts reused PASS receipt (same tree abc) saved=140s log=E:/x/contracts.log\n"
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run([], rcs={"contracts": 0}, texts={"contracts": reused}), raising=False)
+    tip = _commit(work, "scripts/y.py", "Y = 1\n")
+    assert _push(work, rec) == 0
+    out = capsys.readouterr().out
+    assert "reused contracts" in out and "E:/x/contracts.log" in out
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == tip
+
+
+def test_known_red_passes_only_ids_red_on_origin_main_too(tmp_path, monkeypatch, capsys):
+    work, base, rec = _scripts_repo(tmp_path, base_ret="2")   # origin/main is already red on test_x
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.setenv("MC2_W135_QUEUE", str(tmp_path / "W135.txt"))
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run([]), raising=False)
+    tip = _commit(work, "scripts/y.py", "Y = 1\n")
+    assert _push(work, rec) == 1                                                       # red, no waiver
+    assert _push(work, rec, "--known-red", "scripts/tests/test_other.py::test_z") == 1   # waiver does not cover the red id
+    assert _push(work, rec, "--known-red", "scripts/tests/test_x.py::test_f") == 0
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == tip
+    assert "scripts/tests/test_x.py::test_f" in (tmp_path / "W135.txt").read_text(encoding="utf-8")
+    assert mra.load(rec).get(tip, {}).get("status") != "PASS"   # a red main is not called green
+
+
+def test_known_red_refused_when_the_id_is_green_on_origin_main(tmp_path, monkeypatch, capsys):
+    work, base, rec = _scripts_repo(tmp_path)   # base green
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.setenv("MC2_W135_QUEUE", str(tmp_path / "W135.txt"))
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run([]), raising=False)
+    _commit(work, "scripts/x.py", "def f():\n    return 2\n")   # this tip MADE it red
+    assert _push(work, rec, "--known-red", "scripts/tests/test_x.py::test_f") == 1
+    assert "green on origin/main" in capsys.readouterr().out
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == base
+
+
+def test_quick_run_uses_the_contracts_row_when_the_tree_has_pc_run(tmp_path, monkeypatch):
+    work, base, rec = _scripts_repo(tmp_path)
+    _pc_run_present(work)
+    mra.record(_git(work, "rev-parse", "HEAD"), "PASS", path=rec)
+    tip = _commit(work, "scripts/x.py", "def f():\n    return 2\n")
+    _git(work, "push", "-q", "origin", "main")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run(calls), raising=False)
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 0 if "callers.py" in " ".join(cmd) else (_ for _ in ()).throw(AssertionError(cmd)))
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 1
+    r = mra.load(rec)[tip]
+    assert r["status"] == "FAIL" and "contracts" in r["note"] and "contracts" in calls
