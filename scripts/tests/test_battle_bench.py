@@ -265,3 +265,69 @@ def test_frame_budget_default_is_unset_and_fail_does_not_change_exit_status(tmp_
                load_ms=0, tick_spikes_over_1ms=[], catch_up_bursts=[], max_ticks_per_frame=1, world={"new_destructions": 0, "movers_peak": 0})
     assert bench.write_report(report, tmp_path) is None  # no SystemExit, nothing returned to main()
     assert "FRAME BUDGET" in (tmp_path / "battle-bench.md").read_text(encoding="utf-8")
+
+
+# Audit 12-17 (astra-perf-audit-nextgen item 2): these children were missing from NESTED_GPU_SCOPES, so the pass sum counted them twice.
+AUDIT_MISSED_NESTED = ("VKIsl.Terrain.Refl", "VKIsl.Props.Refl", "VKIsl.Props.Refl.Cull", "VKIsl.Post.AtmosphereComposite",
+                       "VKIsl.Post.FroxelComposite", "VKIsl.Post.ValleyFog", "VKIsl.Present.Compass", "VKIsl.Water.Absorb",
+                       "VKIsl.Terrain.DepthPrepass")
+
+
+def test_nested_scope_list_equals_gameos_scan_plus_cross_function():
+    # Trigger: a new MC2_VK_GPU_SCOPE opened inside another scope in GameOS/gameos/*.cpp must be added to NESTED_GPU_SCOPES.
+    names, nested = bench.scan_gpu_scopes()
+    assert set(AUDIT_MISSED_NESTED) <= bench.NESTED_GPU_SCOPES
+    assert sorted(nested - bench.NESTED_GPU_SCOPES) == [], "nested in GameOS but missing from NESTED_GPU_SCOPES"
+    assert sorted(bench.NESTED_GPU_SCOPES - nested - bench.CROSS_FUNCTION_NESTED_GPU_SCOPES) == [], "stale NESTED_GPU_SCOPES entry"
+    assert bench.CROSS_FUNCTION_NESTED_GPU_SCOPES <= names and not (bench.CROSS_FUNCTION_NESTED_GPU_SCOPES & nested)
+    assert {"VKIsl.Terrain", "VKIsl.Post.Fog", "VKIsl.Water", "VKIsl.Props.Cull", "VKIsl.Mech.Skin", "VKIsl.AA.SMAA1x"} <= names - nested
+
+
+def test_scope_scan_follows_blocks_end_calls_ternaries_and_name_arrays(tmp_path):
+    (tmp_path / "a.cpp").write_text('''
+static void one(VkCommandBuffer cb, bool e, int q) {
+    MC2_VK_GPU_SCOPE(cull, cb, e ? "X.Refl.Cull" : "X.Cull");   // "X.Comment" { not a brace
+    cull.end();
+    ::mc2vk::gpuprof::Scope parent(cb, e ? "X.Refl" : "X", __FILE__, __LINE__, true);
+    if (q) { MC2_VK_GPU_SCOPE_TRIS(child, cb, "X.Child"); }
+    static constexpr const char* names[] = {"X.Q0", "X.Q1"};
+    for (int i = 0; i < 2; ++i) { MC2_VK_GPU_SCOPE(part, cb, names[i]); }
+    parent.end();
+    MC2_VK_GPU_SCOPE(after, cb, "X.After");
+}
+static void two(VkCommandBuffer cb) {
+    { MC2_VK_GPU_SCOPE(s, cb, "Y.First"); }
+    MC2_VK_GPU_SCOPE(t, cb, "Y.Second");
+}
+''', encoding="utf-8")
+    names, nested = bench.scan_gpu_scopes.__wrapped__(tmp_path)
+    assert names == {"X.Refl.Cull", "X.Cull", "X.Refl", "X", "X.Child", "X.Q0", "X.Q1", "X.After", "Y.First", "Y.Second"}
+    assert nested == {"X.Child", "X.Q0", "X.Q1"}
+
+
+def _with_passes(evidence, passes):
+    for row in evidence[1]:
+        if row["type"] == "gpu":
+            row["passes"] = dict(passes)
+    return summarize(evidence)
+
+
+def test_pass_sum_and_post_bucket_count_fog_children_once_and_skip_gaps(evidence):
+    # Trigger: scripts/run_battle_bench.py gpu_pass_sum / pass_bucket_scopes. Old code: pass sum 12.875, post 4.5 (fog children twice).
+    report = _with_passes(evidence, {
+        "VKIsl.Post.Fog": 2.0, "VKIsl.Post.AtmosphereComposite": 0.25, "VKIsl.Post.FroxelComposite": 0.5, "VKIsl.Post.ValleyFog": 0.75,
+        "VKIsl.Present.Composite": 1.0, "VKIsl.Present.Hud": 0.5, "VKIsl.Present.Compass": 0.25,
+        "VKIsl.Terrain": 3.0, "VKIsl.Terrain.DepthPrepass": 0.5, "VKIsl.Terrain.Patches": 2.0,
+        "VKIsl.Water.Reflection": 1.0, "VKIsl.Terrain.Refl": 0.25, "VKIsl.Props.Refl": 0.25, "VKIsl.Props.Refl.Cull": 0.125,
+        "VKIsl.Water": 1.5, "VKIsl.Water.Absorb": 0.5, "gap:VKIsl.Water": 0.375, "gap:VKIsl.Post.Fog": 0.125})
+    assert report["gpu_pass_sum"]["p50_ms"] == 9.0   # Fog 2 + Composite 1 + Hud 0.5 + Terrain 3 + Reflection 1 + Water 1.5
+    assert report["gpu_gap_sum"]["p50_ms"] == 0.5
+    post = report["gpu_passes"]["post"]
+    assert set(post["scopes"]) == {"VKIsl.Post.Fog", "VKIsl.Present.Composite"} and post["timing"]["p50_ms"] == 3.0
+    assert report["gpu_scope_check"] == {"unknown": [], "nested_with_gap": []}
+
+
+def test_scope_check_flags_unscanned_scope_and_nested_scope_with_gap(evidence, capsys):
+    report = _with_passes(evidence, {"VKIsl.Terrain": 1.0, "VKIsl.NotInGameOS": 1.0, "VKIsl.Water.Absorb": 1.0, "gap:VKIsl.Water.Absorb": 0.5})
+    assert report["gpu_scope_check"] == {"unknown": ["VKIsl.NotInGameOS"], "nested_with_gap": ["VKIsl.Water.Absorb"]}
+    assert "WARNING GPU pass sum classification is unverified" in capsys.readouterr().out
