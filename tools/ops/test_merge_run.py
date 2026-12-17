@@ -123,7 +123,7 @@ def make(world, rows, **kw):
         return 0, "ok"
 
     cfg = mr.Cfg(kw.pop("window", "merge-1216-160000"), str(world["slot"]), str(world["tmp"] / "inst" / "merge-standing"), str(world["ops"]),
-                 proofs=str(world["tmp"] / "proofs"), maintools=str(world["tmp"] / "mt"), sh=sh, launch=rows,
+                 proofs=str(world["tmp"] / "proofs"), maintools=str(world["tmp"] / "mt"), base_tree=str(world["tmp"] / "basetree"), sh=sh, launch=rows,
                  detach=lambda argv, cwd: detached.append(argv) or 4321, **kw)
     m = mr.Merge(cfg)
     return m, tools, pushed, detached
@@ -465,3 +465,103 @@ def test_a_contracts_rows_input_scope_line_never_pins_a_tip():
     log = ("  --- scripts_tests ---\n    ROW INPUTS (native/baseline/allowlist): tests/unit/test_game_rules.cpp, tests/unit/test_mission_environment.cpp\n"
            "    FAILED scripts/tests/test_merge_speedups.py::test_unit_runner_engine_cache_layout_and_required_coverage[Ninja-]\n")
     assert mr.attribute("contracts", log, [a, b]) == []
+
+
+# ---------------------------------------------------------------------------------------------------------------------- main red is not a tip's fault
+MAIN_RED_LOG = ("  scripts_tests                              375.12s  FAIL  <---\n"
+                "        why> FAIL: scripts/tests/test_laptop_host_env.py (rc=1) scripts/tests/test_laptop_host_env.py::test_ho...\n"
+                "    ROW INPUTS (native/baseline/allowlist): code/a.cpp\n"
+                "    FAIL: scripts/tests/test_laptop_host_env.py (rc=1) scripts/tests/test_laptop_host_env.py::test_host_default_and_env_override\n"
+                "    FAILED scripts/tests/test_laptop_host_env.py::test_host_default_and_env_override\n"
+                "| contracts | FAIL (1) | 465.9 |\n")
+HOST_ENV_ID = "scripts/tests/test_laptop_host_env.py::test_host_default_and_env_override"
+
+
+def test_failing_node_ids_are_read_from_merge_gate_and_pytest_lines_never_truncated_ones():
+    ids = mr.failing_node_ids(MAIN_RED_LOG + "FAILED A:\\Games\\mc2-slot06\\tools\\ops\\test_x.py::test_y[Ninja-] - assert 0\n"
+                              "FAILED tools/ops/test_x.py::test_v[Visual Studio 17 2022-]\n")
+    assert ids == [HOST_ENV_ID, "tools/ops/test_x.py::test_y[Ninja-]", "tools/ops/test_x.py::test_v"]
+
+
+def _base_pytest(m, red_ids, calls):
+    """Wrap the merge's sh: pytest on the base tree answers rc=1 for `red_ids` (red on origin/main too), 0 otherwise."""
+    inner = m.c.sh
+
+    def sh(argv, cwd=None, timeout=300):
+        if "pytest" in argv:
+            calls.append((list(argv), cwd))
+            node = argv[-1]
+            return (1, f"FAILED {node}") if node in red_ids else (0, "1 passed")
+        return inner(argv, cwd, timeout)
+    m.c.sh = sh
+
+
+def test_a_red_that_also_fails_on_origin_main_blocks_the_merge_and_hands_back_no_tip(world):
+    """merge-1217-011201/-025038/-035903: contracts red on main (test_laptop_host_env, test_box_run_robust, ...) handed back slang-s5 each window.
+    A failing node id that is red on origin/main too is nobody's tip: BLOCKED on main red, every tip READY, no rerun, no probe, no fallback."""
+    _on_main(world, {"scripts/tests/test_laptop_host_env.py": "# red on main\n"})
+    world["tip"]("01-slang", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-b", {"code/b.cpp": "b\n"})
+    rows = Rows(lambda n, s: (1, MAIN_RED_LOG) if n == "contracts" else (0, "ok"))
+    m, _, pushed, _ = make(world, rows)
+    calls = []
+    _base_pytest(m, {HOST_ENV_ID}, calls)
+    assert m.run() == mr.RC_MAIN_RED and pushed == []
+    st = queue(world)
+    assert st["01-slang"][0] == "READY" and st["02-b"][0] == "READY"
+    log = w135(world)
+    assert "HANDBACK" not in log and "BLOCKED" in log and HOST_ENV_ID in log
+    assert not (world["ops"] / "state" / mr.FALLBACK_FILE).exists()
+    assert [c[0] for c in rows.calls].count("contracts") == 1                         # no rerun, no probe
+    base = git(world["origin"], "rev-parse", "main")
+    assert len(calls) == 1 and Path(calls[0][1]) == world["tmp"] / "basetree"
+    assert git(world["tmp"] / "basetree", "rev-parse", "HEAD") == base                 # run on origin/main, not the stack
+    cache = json.loads((world["ops"] / "state" / "main-red" / f"{base}.json").read_text())
+    assert cache[HOST_ENV_ID]["red"] is True
+
+    # the next window on the same main with the same READY tips stops in seconds: no claim, no rows, no base rerun (cached)
+    rows2 = Rows()
+    m2, _, pushed2, _ = make(world, rows2, window="merge-1216-170000")
+    calls2 = []
+    _base_pytest(m2, set(), calls2)
+    assert m2.run() == mr.RC_MAIN_RED and rows2.calls == [] and calls2 == [] and pushed2 == []
+    assert queue(world)["01-slang"][0] == "READY"
+
+    # a new READY tip (maybe the fix) lifts the hold: the window runs
+    world["tip"]("03-fix", {"tools/t.py": "x=9\n"})
+    rows3 = Rows()
+    m3, _, pushed3, _ = make(world, rows3, window="merge-1216-180000")
+    assert m3.run() == 0 and len(pushed3) == 1
+
+
+def test_a_red_that_passes_on_origin_main_is_still_attributed_to_the_tip(world):
+    _on_main(world, {"scripts/tests/test_laptop_host_env.py": "# green on main\n"})
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-bad", {"scripts/tests/test_laptop_host_env.py": "# broke it\n"})
+
+    def fail(n, s):
+        f = s / "scripts/tests/test_laptop_host_env.py"
+        return (1, MAIN_RED_LOG) if n == "contracts" and f.exists() and "broke" in f.read_text() else (0, "ok")
+    m, _, pushed, _ = make(world, Rows(fail))
+    calls = []
+    _base_pytest(m, set(), calls)
+    assert m.run() == 0 and len(pushed) == 1
+    assert queue(world)["02-bad"][0] == "HANDBACK" and "BLOCKED" not in w135(world) and len(calls) == 1
+
+
+def test_a_failing_test_the_stack_adds_is_not_main_red(world):
+    """A node id whose file does not exist on origin/main cannot be red there: no pytest on base, normal attribution."""
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    world["tip"]("02-new", {"scripts/tests/test_brand_new.py": "def test_z(): assert 0\n"})
+    rows = Rows(lambda n, s: (1, "FAILED scripts/tests/test_brand_new.py::test_z") if n == "contracts" and (s / "scripts/tests/test_brand_new.py").exists() else (0, "ok"))
+    m, _, pushed, _ = make(world, rows)
+    calls = []
+    _base_pytest(m, {"scripts/tests/test_brand_new.py::test_z"}, calls)
+    assert m.run() == 0 and len(pushed) == 1 and queue(world)["02-new"][0] == "HANDBACK" and calls == []
+
+
+def _on_main(world, files):
+    dev = world["dev"]
+    git(dev, "checkout", "-q", "-B", "main", "origin/main")
+    commit(dev, files, "main change")
+    git(dev, "push", "-q", "origin", "HEAD:main")

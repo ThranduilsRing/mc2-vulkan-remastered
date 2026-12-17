@@ -28,7 +28,9 @@ writes state/merge-use-agent.json: the dispatcher's next window is the LLM mc2-m
   py -3 tools/ops/merge_run.py --window merge-1216-153000 --repo A:/Games/mc2-slot02          # what the dispatcher runs (cwd = the slot)
   py -3 tools/ops/merge_run.py --window merge-dry-1 --repo <slot> --no-push --install F:/mc2-installs/<other>   # measure: no queue change, no push
 
-Exit: 0 pushed / nothing to do / --no-push green, 10 every tip handed back, 11 fell back to the agent, 13 environment (dirty slot, lease, crash).
+Exit: 0 pushed / nothing to do / --no-push green, 10 every tip handed back, 11 fell back to the agent, 12 BLOCKED on main red (a failing
+pytest id is red on origin/main too: no tip handed back, all READY; state/merge-blocked-main-red.json holds later windows until main moves or a new
+tip is READY), 13 environment (dirty slot, lease, crash).
 """
 from __future__ import annotations
 
@@ -78,6 +80,14 @@ ROW_TIMEOUT = {"build": 25 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest":
 SIM_CHAIN = ("determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")
 RUNTIME_ONLY = ("build", "unit", *SIM_CHAIN)   # rows a tooling-only tip cannot break
 FALLBACK_FILE = "merge-use-agent.json"
+# A failing pytest node id that is red on origin/main too is no tip's fault (merge-1217-011201/-025038/-035903: main reds in test_merge_speedups,
+# test_box_run_robust, test_laptop_host_env each handed back slang-s5 and cost a window). The ids run alone on a standing origin/main worktree (cached
+# per main sha in state/main-red/<sha>.json); a red one BLOCKS the window: every tip READY, state/BLOCKED_FILE holds the next windows until main moves.
+BASE_TREE = os.environ.get("MC2_MERGE_BASE_TREE", "F:/mc2-tmp/merge-base-tree")  # drive-path: ok fast scratch, one standing worktree
+BLOCKED_FILE = "merge-blocked-main-red.json"
+RC_MAIN_RED = 12
+MAX_BASE_IDS = 12
+BLOCKED_LOG_EVERY_S = 30 * 60
 TOOLING_PREFIXES = merge_queue.TOOLING_PREFIXES
 HB_EVERY_S = 60
 
@@ -163,6 +173,7 @@ class Cfg:
     max_runtime: int = merge_queue.MAX_RUNTIME_DEFAULT
     budget_s: float = BUDGET_S
     maintools: str = str(TOOLS_ROOT)
+    base_tree: str = BASE_TREE
     sh: object = sh
     launch: object = Job
     detach: object = start_detached
@@ -275,6 +286,31 @@ def failing_cases(text: str) -> str:
         elif on and ln.strip():
             blocks.append(ln)
     return "\n".join(blocks) if blocks else text
+
+
+NODE_ID = re.compile(r"((?:[A-Za-z]:)?[\w./\\-]+\.py::[^\s,'\"]+)")
+
+
+def failing_node_ids(text: str) -> list[str]:
+    """pytest node ids a red row's log reports failing: `FAILED <id>` (pytest) and merge_gate's `FAIL: <file> (rc=1) <id>`; a truncated `...` id and
+    the `ROW INPUTS` scope line are skipped; an absolute path is cut back to the repo-relative scripts/|tools/|tests/ part."""
+    out: list[str] = []
+    for ln in text.splitlines():
+        if "FAIL" not in ln or "ROW INPUTS" in ln:
+            continue
+        for m in NODE_ID.finditer(ln):
+            i = m[1].replace("\\", "/")
+            if i.endswith("..."):
+                continue
+            if "[" in i and not i.endswith("]"):   # a param id cut at a space (`[Visual Studio 17 2022-]`): run the whole function
+                i = i.split("[", 1)[0]
+            rel = re.search(r"(?:^|/)((?:scripts|tools|tests)/.*)$", i.split("::")[0])
+            if not rel:
+                continue
+            i = rel[1] + i[len(i.split("::")[0]):]
+            if i not in out:
+                out.append(i)
+    return out
 
 
 def minutes(s: float) -> str:
@@ -592,6 +628,87 @@ class Merge:
             self.tips = full
         return found
 
+    # -- main red ------------------------------------------------------------------------------------------------------------------------------------
+    def base_checkout(self) -> Path | None:
+        """The standing origin/main worktree at self.base (created once from the slot's repo; later mains are an incremental checkout)."""
+        t, sh = Path(self.c.base_tree), self.c.sh
+        if (t / ".git").exists():
+            if sh(["git", "-C", str(t), "checkout", "-q", "--detach", "--force", self.base], timeout=600)[0] == 0:
+                return t
+            sh(["git", "-C", self.c.repo, "worktree", "remove", "--force", str(t)], timeout=300)
+        sh(["git", "-C", self.c.repo, "worktree", "prune"], timeout=120)
+        rc, out = sh(["git", "-C", self.c.repo, "worktree", "add", "-q", "--detach", "--force", str(t), self.base], timeout=900)
+        if rc != 0:
+            self.w135(f"MERGE_RUN {self.c.window} main-red check skipped: base worktree {t} failed: {out[-160:]}")
+            return None
+        return t
+
+    def base_reds(self, bad: dict) -> list[str]:
+        """Failing pytest node ids of the red rows that are red on origin/main (self.base) too, each run alone there; cached per main sha."""
+        ids = []
+        for n, r in bad.items():
+            if n != "build":
+                ids += [i for i in failing_node_ids(row_text(r.log)) if i not in ids]
+        ids = ids[:MAX_BASE_IDS]
+        if not ids or not self.base:
+            return []
+        cp = Path(self.c.ops) / "state" / "main-red" / f"{self.base}.json"
+        cache = {}
+        with contextlib.suppress(OSError, ValueError):
+            cache = json.loads(cp.read_text(encoding="utf-8"))
+        todo = [i for i in ids if i not in cache]
+        if todo:
+            with self.step("main-red-check"):
+                tree = self.base_checkout()
+                if tree is None:
+                    return []
+                for i in todo:
+                    if not (tree / i.split("::")[0]).is_file():   # a test the stack adds cannot be red on main
+                        cache[i] = {"red": False, "rc": None, "why": "absent on main"}
+                        continue
+                    self.hb(f"main-red check {i}")
+                    rc, out = self.c.sh([PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", i], cwd=str(tree), timeout=180)
+                    cache[i] = {"red": rc in (1, 2), "rc": rc, "tail": out[-200:]}   # 1 failed, 2 collection error; 124 timeout/5 none = not red
+            cp.parent.mkdir(parents=True, exist_ok=True)
+            cp.write_text(json.dumps(cache, indent=1), encoding="utf-8")
+        return [i for i in ids if cache.get(i, {}).get("red")]
+
+    def blocked(self, reds: list[str], bad: dict) -> int:
+        """Main is red: no tip is at fault. Every tip back to READY, the hold file written, one W135 line naming the ids."""
+        rows = ",".join(bad)
+        self.requeue_all(f"main red {self.base[:9]}, not this tip")
+        if not self.c.no_push:
+            p = Path(self.c.ops) / "state" / BLOCKED_FILE
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps({"base": self.base, "ids": reds, "rows": rows, "window": self.c.window, "specs": [t.spec for t in self.tips],
+                                     "proofs": str(self.pdir), "at": time.time(), "logged": time.time()}), encoding="utf-8")
+        self.w135(self.summary(f"BLOCKED(main red on origin/main {self.base[:12]}: rows {rows} fail there too: {' '.join(reds)})")
+                  + "; no tip handed back, every tip READY; merges hold until main moves or a new tip is READY")
+        return RC_MAIN_RED
+
+    def still_blocked(self) -> bool:
+        """The last window was BLOCKED on this same main and nothing new is READY (a new tip may be the fix): stop before claiming."""
+        p = Path(self.c.ops) / "state" / BLOCKED_FILE
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if d.get("base") != self.base:
+            with contextlib.suppress(OSError):
+                p.unlink()
+            return False
+        held = {s.split(":")[0] for s in d.get("specs") or []}
+        ready = merge_queue.open_ready(self.c.ops)
+        if not ready or any(e.item not in held for e in ready):
+            return False
+        if time.time() - float(d.get("logged") or 0) > BLOCKED_LOG_EVERY_S:
+            d["logged"] = time.time()
+            if not self.c.no_push:
+                p.write_text(json.dumps(d), encoding="utf-8")
+            self.w135(f"MERGE_RUN {self.c.window} STILL BLOCKED main red on {self.base[:12]} ({' '.join(d.get('ids') or [])}; {d.get('window')}): "
+                      "no new READY tip, nothing claimed")
+        return True
+
     # -- finish --------------------------------------------------------------------------------------------------------------------------------------
     def push(self, verdict: str, tooling_only: bool) -> None:
         if self.fetch_main() != self.base:
@@ -687,6 +804,8 @@ class Merge:
             if self.git("status", "--porcelain", "--untracked-files=no")[1]:
                 raise Fallback("slot worktree is dirty", 13)
             self.base = self.fetch_main()   # claim classifies tips runtime/tooling against the slot's origin/main
+            if self.still_blocked():
+                return RC_MAIN_RED
         with self.step("claim"):
             self.tips = self.claim()
             if not self.tips:
@@ -728,6 +847,9 @@ class Merge:
                 raise Fallback(f"row {sign[0]} failed on the environment ({sign[1] or 'rc=127'}): {bad[sign[0]].log}", 13)
             if "build" in bad and bad["build"].rc == 3:   # pc_run RC_INFRA: the compile passed, deploy/bootstrap failed - no tip's fault
                 raise Fallback(f"build row infra failure rc=3 (deploy/bootstrap): {bad['build'].log}", 13)
+            reds = self.base_reds(bad) if bad else []
+            if reds:   # before any rerun, probe or handback: a red that main shares is not the stack's
+                return self.blocked(reds, bad)
             if bad:
                 bad, verdict = self.rerun_unnamed(bad, verdict, attempt)
             if not bad and (tooling_only or verdict):
