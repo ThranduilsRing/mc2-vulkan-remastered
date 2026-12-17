@@ -179,3 +179,70 @@ def test_audit_identity_and_seed_rows(monkeypatch, tmp_path):
     profile_4k.write_reports(out, "abc", [s], "note")
     text = (out / "HITCHES.md").read_text(encoding="utf-8")
     assert "min(2 x median" in text and "suspected lever" in text and "Seed reconciliation" in text and "MISMATCH" not in text
+
+
+# PERF-54 (plans/PERF-54-first-pose-intro-camera-fix-1217.md): the timed pose must be the drawn pose.
+def _view(frame, x=10.0, y=20.0, yaw=90.0, alt=150.0, pitch=12.0):
+    return {"type": "view", "frame": frame, "pos": [x, y], "yaw": yaw, "alt": alt, "pitch": pitch}
+
+
+def _cam(frame, x=10.0, y=20.0, yaw=90.0, alt=150.0, pitch=12.0, movie=0):
+    return {"type": "camera", "frame": frame, "pos": [x, y, 5.0], "yaw": yaw, "alt": alt, "pitch": pitch, "movie": movie}
+
+
+def test_camera_matching_the_commanded_pose_passes():
+    rows = [_view(100)] + [_cam(f) for f in range(100, 400)] + [_view(400, yaw=270.0)] + [_cam(f, yaw=270.0) for f in range(400, 700)]
+    assert profile_4k.camera_problems(rows) == []
+
+
+def test_intro_script_override_is_an_invalid_capture():
+    # r07: bench_view acked, then the deferred script write moved the camera (pitch 24.5, yaw 178.75) and movie mode stayed on.
+    rows = [_view(100)] + [_cam(f, x=-1788.6, y=791.1, pitch=24.5, yaw=178.75, movie=1) for f in range(100, 400)]
+    problems = profile_4k.camera_problems(rows)
+    assert len(problems) == 1 and "pose 0" in problems[0] and "movie=1" in problems[0]
+
+
+def test_settle_window_and_yaw_wrap():
+    rows = [_view(100, yaw=359.9)] + [_cam(f, yaw=0.1 if f >= 130 else 45.0) for f in range(100, 400)]
+    assert profile_4k.camera_problems(rows) == []   # the first POSE_SETTLE_FRAMES are not judged; 359.9 vs 0.1 is 0.2 deg
+
+
+def test_views_without_camera_rows_are_refused():
+    assert profile_4k.camera_problems([_view(100)])[0].startswith("no camera rows")
+
+
+def test_stock_scene_skips_the_intro_before_the_first_pose(monkeypatch, tmp_path):
+    written = {}
+
+    class Stop(Exception):
+        pass
+
+    monkeypatch.setattr(profile_4k.rbb, "environment", lambda channel, w, h: {})
+    monkeypatch.setattr(profile_4k.rbb.capture, "build_capture_env", lambda *a, **k: ({}, {}))
+
+    def fake_run(cfg):
+        written["commands"] = (tmp_path / "commands.txt").read_text(encoding="utf-8").splitlines()
+        written["intro"] = cfg.timing_intro_skipped
+        raise Stop
+
+    monkeypatch.setattr(profile_4k.rbb.runner, "run_one", fake_run)
+    pose = {"name": "p12", "pos": [1.0, 2.0, 0], "rot": 0.0, "proj": 12, "alt": 150}
+    with pytest.raises(Stop):
+        profile_4k.stock_scene("mc2.exe", tmp_path, "mc2_10", (4096, 2160), 8.0, pose=pose, night=True)
+    cmds = written["commands"]
+    assert cmds[1] == "set_light night" and cmds[2] == f"at +{profile_4k.INTRO_SKIP_AT} skip_intro"
+    assert cmds[3].startswith(f"at +{profile_4k.FIRST_POSE_AT} bench_view ")
+    assert profile_4k.FIRST_POSE_AT > profile_4k.INTRO_SKIP_AT + 238 and written["intro"] is True   # r08: movie=0 by skip +238
+
+
+def test_timing_run_does_not_grade_intro_state_rules():
+    from smoke_lib.gates import GateConfig, evaluate
+    from smoke_lib.logparse import parse_log
+
+    def run(**kw):
+        s = parse_log("")
+        s.mission_ready_ms = 5000.0
+        return evaluate(s, GateConfig(stem="mc2_10", vegetation_expected=False, duration_s=25, **kw), exit_code=0, walltime_s=31)
+
+    assert "video_floor_missing" in run().buckets                                   # smoke and gate runs still grade it
+    assert "video_floor_missing" not in run(timing_intro_skipped=True).buckets      # an intro-skipped timing run never requests the video
