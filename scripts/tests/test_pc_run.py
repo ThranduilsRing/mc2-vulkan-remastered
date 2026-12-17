@@ -416,9 +416,12 @@ def test_contracts_scope_runs_only_the_touched_rows_for_a_leaf_change():
 
 
 def test_contracts_scope_safety_floor_is_the_full_board():
-    for p in ("scripts/check-contracts.sh", "scripts/contracts-cache-inputs.txt", "tools/pc_run.py", "tools/ops/dispatch.py", "CMakeLists.txt", "cmake/x.cmake",
-              "scripts/merge_gate.py", "tools/lane_slot.py"):
+    for p in ("scripts/check-contracts.sh", "scripts/contracts-cache-inputs.txt", "scripts/run_tools_tests.py", "CMakeLists.txt", "cmake/x.cmake",
+              "conftest.py", "tests/unit/CMakeLists.txt"):
         assert _scope([p, "code/a.cpp"])[0] is None, p
+    # gate/merge tooling is scoped (12-17): rows that import it run by their own code triggers, tests by their imports
+    for p in ("tools/pc_run.py", "tools/ops/dispatch.py", "scripts/merge_gate.py", "tools/lane_slot.py", "scripts/deploy_payload.py"):
+        assert _scope([p, "code/a.cpp"])[0] == "a" * 40, p
     assert _scope(["mclib/camera.h"], shared=lambda rel: True)[0] is None            # shared header
     assert _scope(["mclib/camera.cpp"], shared=lambda rel: True)[0] == "a" * 40      # only HEADERS are checked for sharing
     assert _scope([f"code/f{i}.cpp" for i in range(pc_run.MAX_SCOPED_FILES + 1)])[0] is None   # refactor-sized diff

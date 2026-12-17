@@ -221,10 +221,12 @@ def smoke_cmd(ctx: Ctx, *extra: str) -> list:
 # Touched-area selection for the lane `contracts` row (review merge-and-lane-speed-1216 S11). check-contracts.sh already runs only the rows whose declared
 # inputs (scripts/contracts-cache-inputs.txt) the diff touches, but its default base is the ancient claude/nifty-mendeleev, so every lane diffed 77+ commits
 # of other people's work and ran ~58 rows (wall 2209 s at jobs=4 on 99b3a2a6, 1220 s median). Scoping the base to the lane's own merge-base with origin/main
-# runs only the rows the lane touches. SAFETY FLOOR: unknown mapping, tooling/board/gate files, build files or a SHARED header => the full default board.
+# runs only the rows the lane touches. SAFETY FLOOR: unknown mapping, the board's own machinery, build files or a SHARED header => the full default board.
+# Gate/merge/deploy tooling (merge_gate, deploy_payload, lane_*, tools/ops/, pc_run, ...) is NOT on the floor since 12-17: a row whose own command imports
+# it runs by contracts_cache.code_triggers, the pytest rows pick its importers (run_tools_tests.select_tests), and the nightly runs everything. On the floor
+# it sent every tooling change to the whole board against claude/nifty-mendeleev (wt-193 tools/lane_slot.py: 913 s; slot06 merge_gate.py: 2083 s).
 FULL_BOARD_PATHS = ("scripts/check-contracts.sh", "scripts/contracts_cache.py", "scripts/contracts-cache-inputs.txt", "scripts/test_ownership.json",
-                    "scripts/merge_gate.py", "scripts/run_scripts_tests.py", "scripts/run_tools_tests.py", "scripts/deploy_payload.py",
-                    "scripts/pc_profile.py", "scripts/ninja_build.py", "tools/pc_run.py", "tools/lane_", "tools/ops/", "tools/detached_job.py",
+                    "scripts/run_scripts_tests.py", "scripts/run_tools_tests.py", "scripts/module_test_cache.py",
                     "CMakeLists.txt", "cmake/", "CMakePresets.json", "conftest.py", "pytest.ini", ".claude/agents/", "tests/unit/CMakeLists.txt")
 HEADER_EXT = (".h", ".hpp", ".hh", ".inl", ".inc")
 SHARED_HEADER_REFS = 6     # a header named by this many other files is shared: its change can break rows far from its own directory
