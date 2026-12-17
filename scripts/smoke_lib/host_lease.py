@@ -1063,8 +1063,10 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
     last_report = -REPORT_EVERY_S
     # Merge-gate stages and exclusive holds queue ahead of pass/fail runs; an exclusive at the head admits nobody behind it.
     priority = 0 if exclusive or os.environ.get("MC2_IN_GATE") == "1" else 1
-    if (timing_reservation() or {}).get("pid") == os.getpid():
-        priority = -1          # the timing run that posted the reservation goes first
+    res_pid = (timing_reservation() or {}).get("pid")
+    if res_pid and (res_pid == os.getpid() or res_pid in _ancestor_pids()):
+        priority = -1          # the timing run that posted the reservation (or its batch holder / launcher child) goes first;
+        #                        12-17: the gate's batch holder child queued at 0 behind a lane ticket that waited on that reservation
     res_logged = False
     ticket = {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "exclusive": exclusive,
               "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd()}
