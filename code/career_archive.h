@@ -97,6 +97,11 @@ template<class File> std::string captureRaw(File& file) {
     return body.size() > maxRawBytes ? std::string{} : body;
 }
 
+// Whether a save whose career tail ended in `s` may replace the previous save on disk. `invalid` and `io_error` may not:
+// the previous file can hold the last valid career, and a save without its [Career] block would end the campaign silently
+// (save-integrity review 12-16 M2). LogisticsData::save returns non-zero for them, so saveStaged keeps the old file.
+inline constexpr bool replacesPrevious(Save s) noexcept { return s == Save::nothing || s == Save::wrote || s == Save::kept_raw; }
+
 // Called once at the end of LogisticsData::save. `raw` is the unreadable block kept by the last load (empty when none).
 template<class File> Save save(File& file, const State& state, std::string_view raw) {
     if (state.active()) {

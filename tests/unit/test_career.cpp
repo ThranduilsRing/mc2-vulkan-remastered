@@ -151,6 +151,18 @@ TEST_CASE("Career: invariants are checked before the first byte is written") {
     CHECK(valid(rosterCompany()));
 }
 
+TEST_CASE("Career: a save whose career is invalid or failed to write never replaces the previous save") {
+    // LogisticsData::save maps the tail through replacesPrevious(); false = BAD_WRITE_ERR = saveStaged keeps the old file.
+    CHECK(replacesPrevious(Save::nothing));
+    CHECK(replacesPrevious(Save::wrote));
+    CHECK(replacesPrevious(Save::kept_raw));
+    CHECK_FALSE(replacesPrevious(Save::invalid));
+    CHECK_FALSE(replacesPrevious(Save::io_error));
+    State bad = rosterCompany();
+    bad.mechs.push_back({"mech-c", "pilot-a", 0});     // the runtime slip M2 describes: one pilot, two mechs
+    build("inv_refuse", [&](FitIniFile& f) { CHECK_FALSE(replacesPrevious(save(f, bad, ""))); });
+}
+
 TEST_CASE("Career: mutators keep the state inside what the archive accepts") {
     State s;
     CHECK_FALSE(s.start("bad\"name", 1));
