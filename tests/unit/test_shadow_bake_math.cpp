@@ -274,6 +274,25 @@ TEST_CASE("Shadow preset dimensions bound potato resident memory") {
     CHECK(window.texels==2048); CHECK(window.texelWorld>0);
 }
 
+TEST_CASE("Shadow quality live apply: Medium/High switch live, Low needs a restart (PERF-09)") {
+    using namespace mc2shadow;
+    static_assert(liveShadowDecision(2,2)==LiveShadowDecision::None);
+    static_assert(liveShadowDecision(2,1)==LiveShadowDecision::Apply);
+    static_assert(liveShadowDecision(1,2)==LiveShadowDecision::Apply);
+    static_assert(liveShadowDecision(2,0)==LiveShadowDecision::NeedsRestart);
+    static_assert(liveShadowDecision(0,1)==LiveShadowDecision::NeedsRestart);
+    const int startOption=shadowQualityOption();
+    const uint32_t startGen=shadowQualityGeneration();
+    const auto& medium=adoptShadowQuality(1);
+    CHECK(shadowQualityOption()==1); CHECK(medium.level==1); CHECK(shadowQuality().maskCap==8192);
+    CHECK(shadowQualityGeneration()==startGen+1);
+    adoptShadowQuality(2);
+    CHECK(shadowQuality().level==2); CHECK(shadowQuality().maskCap==12288);
+    CHECK(shadowQualityGeneration()==startGen+2);
+    adoptShadowQuality(startOption);   // leave the process-wide state as the other cases found it
+    CHECK(shadowQualityOption()==startOption);
+}
+
 TEST_CASE("shadow bake dirty tiles: aborted batches requeue until uploads commit") {
     DirtyQueue q; q.reset(4); q.add({{0, 0}, {1, 1}});
     for (int failure = 0; failure < 3; ++failure) {
