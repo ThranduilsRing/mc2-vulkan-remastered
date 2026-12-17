@@ -134,3 +134,14 @@ def test_hire_is_a_between_contract_fee():
     assert any("hire while launched" in p for p in problems)
     problems, _ = run([START, hire.replace("funds=46000", "funds=70000")])
     assert any("do not mirror" in p for p in problems)
+
+
+def test_sale_is_paid_once_between_contracts():
+    sale = "[CAREER v1] event=sale kind=vehicle item=Harasser price=40000 cbills_before=70000 cbills=110000 funds=110000"
+    problems, _ = run([START, sale, *contract(1, 110000, 135000)])
+    assert problems == []
+    problems, _ = run([START, sale.replace("cbills=110000 funds=110000", "cbills=150000 funds=150000")])
+    assert any("paid twice or not at all" in p for p in problems)
+    lines = contract(1, 70000, 95000)
+    problems, _ = run([START, *lines[:2], sale, *lines[2:]])
+    assert any("sale while rostered" in p for p in problems)

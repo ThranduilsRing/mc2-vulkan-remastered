@@ -2429,6 +2429,32 @@
    "stream": "log",
    "keys": [
     "event",
+    "item",
+    "cbills"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "kind",
+    "item",
+    "price",
+    "cbills_before",
+    "cbills",
+    "funds"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
     "mission"
    ],
    "count": 1
