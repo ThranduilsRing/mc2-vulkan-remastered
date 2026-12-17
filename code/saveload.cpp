@@ -306,12 +306,15 @@ void Mission::save (mc2::czstring saveFileName)
 	currentPacket = Commander::Save( &saveFile, currentPacket );
 
 	FitIniFile tmpSaveFile;
+	// SAVE-SPECIAL-AREA-STRIDE-1216 (Fable M2): a refused logistics save (invalid career, write error) fails the quicksave, so
+	// saveStaged keeps the previous save instead of embedding a career-less FIT.
+	long logisticsResult = 0;
 	const auto logBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
 		[&] { return NO_ERR == tmpSaveFile.create(tmpName); },
-		[&] { LogisticsData::instance->save(tmpSaveFile); },
-		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed(); } );
+		[&] { logisticsResult = LogisticsData::instance->save(tmpSaveFile); },
+		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed() && logisticsResult == 0; } );
 	if ( !logBytes )
-		return 1;
+		return logisticsResult != 0 ? logisticsResult : 1;
 
 	loadProgress = 99.0f;
 
