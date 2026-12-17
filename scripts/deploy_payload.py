@@ -4498,6 +4498,94 @@ def pack_target(src_root, target, hashes):
         cleanup_deploy_packs(scratch)
 
 
+def pack_mod_lossless(mod):
+    """mods/<id>/mod.mc2pak (+ mod-2.mc2pak, ... : mclib/vfs_index.cpp mountParts) from the mod's VFS-readable files
+    (pack_assets.packable: textures and tgl meshes under data/), byte for byte: Zstandard entries, identical files stored
+    once per part through mc2pak.aliases. Nothing is converted, pruned or substituted (the release packer's license/backup
+    pruning and pixel-equal tier swaps are for public zips, not an owner's install). Parts hold at most RELEASE_PAK_LIMIT
+    source bytes: PakZip rejects a 2-4 GiB archive (Python writes ZIP64 end records past 2 GiB but keeps the real 32-bit
+    directory offset, so mclib/pak_zip.cpp parse() never takes its ZIP64 branch; measured 12-16: a 2.7 GB exodus pack was
+    [PAK_REJECT]ed). Every packed member is read back and compared with its source before that loose file is removed.
+    Returns the number of loose files the packs replaced (0: nothing packable, no pack written)."""
+    from assets.pack_assets import RELEASE_PAK_LIMIT, pack_zip, packable, walk
+    mod = Path(mod)
+    files = sorted(((rel, path) for path, rel in walk(mod) if packable(rel)), key=lambda t: t[0].lower())
+    if not files:
+        return 0
+    parts, size = [[]], 0
+    for rel, path in files:
+        n = path.stat().st_size
+        if parts[-1] and size + n > RELEASE_PAK_LIMIT:
+            parts.append([])
+            size = 0
+        parts[-1].append((rel, path))
+        size += n
+    written = []
+    try:
+        for i, part in enumerate(parts):
+            pak = mod / ("mod.mc2pak" if i == 0 else f"mod-{i + 1}.mc2pak")
+            partial = pak.with_name(pak.name + ".partial")
+            written.append(partial)
+            pack_zip(partial, [(rel, path, None) for rel, path in part], mod.name)
+            with zipfile.ZipFile(partial) as z:
+                names = {n.lower(): n for n in z.namelist()}
+                alias = {}
+                if "mc2pak.aliases" in names:
+                    for line in z.read("mc2pak.aliases").decode().splitlines():
+                        key, target = line.split("\t")[:2]
+                        alias[key.lower()] = target.lower()
+                for rel, path in part:
+                    member = names.get(rel.lower()) or names.get(alias.get(rel.lower(), ""))
+                    if member is None or z.read(member) != path.read_bytes():
+                        raise ValueError(f"{mod.name}: pack member {rel} does not match its loose file")
+            if partial.stat().st_size >= 2**31:
+                raise ValueError(f"{mod.name}: {pak.name} is {partial.stat().st_size} bytes; PakZip rejects 2-4 GiB packs")
+    except BaseException:
+        for partial in written:
+            partial.unlink(missing_ok=True)
+        raise
+    for partial in written:
+        os.replace(partial, partial.with_name(partial.name.removesuffix(".partial")))
+    for _rel, path in files:
+        path.unlink()
+    for d in sorted((p for p in (mod / "data").rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
+        if not any(d.iterdir()):
+            d.rmdir()
+    (mod / ".modindex-cache").unlink(missing_ok=True)  # the loose scan it memoizes is gone
+    return len(files)
+
+
+def pack_installed_mods(src_root, target, hashes):
+    """Pack each imported mod (mods/<id> with a mod.json, no mod.mc2pak / .release-packs yet, and no deploy-owned rows) into
+    mods/<id>/mod.mc2pak (pack_mod_lossless). The engine mounts mod.mc2pak at the mod's own loose rung (mclib/vfs_index.cpp
+    mountParts), so precedence is unchanged. Owner 12-16 ("why the hell is my install that big"): pack_target only ever packed
+    data/, so every imported campaign stayed loose at its original size (v0.4: 37 GB of mods/). Deploy-owned mods are
+    skipped (the next deploy would recopy them). A mod whose pack fails is left loose and named. Returns a status string."""
+    mods = Path(target) / "mods"
+    if not mods.is_dir():
+        return "SKIP no mods/"
+    owned = {rel.replace("\\", "/").split("/")[1].casefold() for rel in hashes
+             if rel.replace("\\", "/").startswith("mods/") and rel.count("/") >= 2}
+    sys.path.insert(0, str(Path(src_root) / "tools"))
+    packed, failed, before, after = [], [], 0, 0
+    for mod in sorted(p for p in mods.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        if (not (mod / "mod.json").is_file() or mod.name.casefold() in owned or (mod / "mod.mc2pak").exists()
+                or (mod / ".release-packs").exists() or not (mod / "data").is_dir()):
+            continue
+        size = sum(p.stat().st_size for p in mod.rglob("*") if p.is_file())
+        try:
+            if not pack_mod_lossless(mod):
+                continue
+        except Exception as exc:  # the loose mod still works
+            failed.append(f"{mod.name} ({type(exc).__name__}: {exc})")
+            continue
+        packed.append(mod.name)
+        before += size
+        after += sum(p.stat().st_size for p in mod.rglob("*") if p.is_file())
+    status = (f"OK packed {len(packed)} mod(s), {before >> 20} MB -> {after >> 20} MB" if packed else "OK no loose mods to pack")
+    return status + (f"; FAILED (left loose): {', '.join(failed)}" if failed else "")
+
+
 def kit_payload_jobs():
     import kit_payload
     return kit_payload.jobs_limit()
@@ -4838,6 +4926,9 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         log(f"[PACK_DEPLOY] {pack_status}")
         if pack_status.startswith("FAIL") and args.target == "game":
             fail(f"pack step failed on the game target: {pack_status}", 8)
+        if not args.skip_kit:  # lane installs leave mods/ untouched
+            with deploy_phase("pack mods", 3600):
+                log(f"[PACK_DEPLOY] mods: {pack_installed_mods(src_root, target, hashes)}")
     gone = remove_stale_leftovers(target, keep=hashes)
     if gone:
         log(f"removed {len(gone)} stale leftover(s): {', '.join(gone)}")
