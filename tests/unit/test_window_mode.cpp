@@ -50,3 +50,21 @@ TEST_CASE("window_mode: request counters increment per kind") {
     CHECK(c.position == 1u);
     CHECK(c.grab == 2u);
 }
+
+TEST_CASE("window_mode: grab is re-requested only when it changes; a release always goes through (PLATFORMS-06 slice 2)") {
+    using mc2::platform::NeedsGrabRequest;
+    CHECK(NeedsGrabRequest(false, true));         // not grabbed yet: grab
+    CHECK_FALSE(NeedsGrabRequest(true, true));    // focus/move re-request of a held grab: skipped
+    CHECK(NeedsGrabRequest(true, false));         // release
+    CHECK(NeedsGrabRequest(false, false));        // release while SDL reports free: still issued (undoes a stale clip)
+    using mc2::platform::WindowRequest;
+    mc2::platform::WindowRequestCounts c;
+    mc2::platform::CountRequest(c, WindowRequest::GrabSkipped);
+    mc2::platform::CountRequest(c, WindowRequest::FocusGained);
+    mc2::platform::CountRequest(c, WindowRequest::FocusLost);
+    mc2::platform::CountRequest(c, WindowRequest::FocusLost);
+    CHECK(c.grab == 0u);
+    CHECK(c.grabSkipped == 1u);
+    CHECK(c.focusGained == 1u);
+    CHECK(c.focusLost == 2u);
+}

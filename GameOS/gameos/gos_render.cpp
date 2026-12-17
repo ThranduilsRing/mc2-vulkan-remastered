@@ -247,7 +247,7 @@ void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks(), std::memory
 #ifdef PLATFORM_WINDOWS
 static std::atomic<void*> s_watchHwnd{nullptr};   // set on the window thread: native handle lookup stays on the window thread
 #endif
-// WINDOW_REQ v1: per-kind window requests issued by the game, one line per 5 s, only when MC2_DIAG_TAGS asks for WINDOW_REQ.
+// WINDOW_REQ v2 (v1 + grab_skipped, focus_gained, focus_lost): per-kind window requests issued by the game, one line per 5 s, only when MC2_DIAG_TAGS asks for WINDOW_REQ.
 static void trace_window_requests(Uint64 now)
 {
     static const bool on = mc2_diag::tagRequested("WINDOW_REQ");
@@ -255,8 +255,10 @@ static void trace_window_requests(Uint64 now)
     if (!on || now < next) return;
     next = now + 5000;
     const auto c = mc2::platform::WindowRequestSnapshot();
-    MC2_LOG(Render, Info, "[WINDOW_REQ] v1 fullscreen={} size={} position={} grab={}", mc2::fmt::as_i32(static_cast<int>(c.fullscreen)),
-        mc2::fmt::as_i32(static_cast<int>(c.size)), mc2::fmt::as_i32(static_cast<int>(c.position)), mc2::fmt::as_i32(static_cast<int>(c.grab)));
+    MC2_LOG(Render, Info, "[WINDOW_REQ] v2 fullscreen={} size={} position={} grab={} grab_skipped={} focus_gained={} focus_lost={}",
+        mc2::fmt::as_i32(static_cast<int>(c.fullscreen)), mc2::fmt::as_i32(static_cast<int>(c.size)), mc2::fmt::as_i32(static_cast<int>(c.position)),
+        mc2::fmt::as_i32(static_cast<int>(c.grab)), mc2::fmt::as_i32(static_cast<int>(c.grabSkipped)),
+        mc2::fmt::as_i32(static_cast<int>(c.focusGained)), mc2::fmt::as_i32(static_cast<int>(c.focusLost)));
 }
 void note_real_pump() {
 #ifdef PLATFORM_WINDOWS

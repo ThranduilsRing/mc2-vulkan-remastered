@@ -2,6 +2,7 @@
 #include "mission_warmup.h"
 #include "mc2_dialog.h"
 #include "Platform/DataPath.hpp"
+#include "Platform/Window.hpp"
 #include "../../code/net/runtime.h"
 #include "../../code/game_editor.h"
 #include "../../code/net/user_paths.h"
@@ -372,6 +373,7 @@ void process_events( void ) {
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 graphics::main_phase("focus_gained");
                 s_focusMeter.gained(SDL_GetTicks());
+                mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusGained);
                 graphics::window_checkpoint("focus_gained_before");
                 graphics::window_checkpoint("focus_gained_after", true);
                 graphics::apply_pending_fullscreen(graphics::getSDLWindow());
@@ -386,6 +388,7 @@ void process_events( void ) {
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 graphics::main_phase("focus_lost");
                 s_focusMeter.lost(SDL_GetTicks());
+                mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusLost);
                 graphics::window_checkpoint("focus_lost");
                 // Release grab so Alt-Tab and other windows behave cleanly.
                 graphics::set_mouse_grab(false);
