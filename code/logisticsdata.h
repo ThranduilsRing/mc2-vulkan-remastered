@@ -26,6 +26,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include "career_state.h"
 #include "career_launch.h"
 #include "career_repair.h"
+#include "career_salvage.h"
 #include <set>
 namespace mc2::rules { struct GameRules; }
 
@@ -286,6 +287,11 @@ public:
 	std::string			travelCareer( std::string_view to );   // GAMEPLAY-18.10: jump between contracts; fee from the C-bills once
 	std::vector<LogisticsPilot*> careerHirable();                    // GAMEPLAY-18.13: the campaign's Pilot Hire list, between contracts
 	std::string			hireCareerPilot( std::string_view fileName );   // hirePilot (fee from the C-bills once), funds mirror
+	// GAMEPLAY-18.15: the salvage economy between contracts (stockpiled vehicles, spare mechs); each sale paid once, funds mirror.
+	std::vector<mc2::career::VehicleSale> careerVehicleSales();
+	std::vector<LogisticsMech*> careerSpareMechs();
+	std::string			sellCareerVehicle( std::string_view name );
+	std::string			sellCareerMech( std::string_view variantName );
 	// An in-session mod-layer switch: everything read from the old layers (components, pilots, variants, vehicles, buildings, the
 	// campaign tree) is dropped and the front-end data loads again from the new ones. Every screen's pointer into it is stale after.
 	void				reloadForModLayers();

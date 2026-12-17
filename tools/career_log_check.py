@@ -110,6 +110,14 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
                 problems.append(f"{where}: career funds {funds} do not mirror the ledger {cbills}")
             if None in (cbills, before, cost) or cost < 0 or cbills != before - cost:
                 problems.append(f"{where}: ledger {before} - cost {cost} != {cbills} (fee charged twice or not at all)")
+        elif event == "sale":   # GAMEPLAY-18.15: between contracts only; the price enters the ledger once and funds mirror it
+            if state not in ("started", "settled"):
+                problems.append(f"{where}: sale while {state}")
+            funds, cbills, before, price = (_int(f, k) for k in ("funds", "cbills", "cbills_before", "price"))
+            if funds is None or funds != cbills:
+                problems.append(f"{where}: career funds {funds} do not mirror the ledger {cbills}")
+            if None in (cbills, before, price) or price < 0 or cbills != before + price:
+                problems.append(f"{where}: ledger {before} + price {price} != {cbills} (paid twice or not at all)")
     if state == "none":
         problems.append("no start line")
     if settled < contracts:

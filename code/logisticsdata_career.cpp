@@ -8,6 +8,7 @@
 #include "career_contracts.h"
 #include "career_launch.h"
 #include "career_repair.h"
+#include "career_salvage.h"
 #include "career_travel.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -176,6 +177,65 @@ std::string LogisticsData::hireCareerPilot( std::string_view fileName )
 		MC2_LOG(Core, Error, "[CAREER v1] event=mirror_refused pilot={} cbills={}", fileName, getCBills());
 	MC2_LOG(Core, Info, "[CAREER v1] event=hire pilot={} cost={} cbills_before={} cbills={} funds={}", fileName, *paid, before, getCBills(),
 		career.funds);
+	return {};
+}
+
+std::vector<mc2::career::VehicleSale> LogisticsData::careerVehicleSales()
+{
+	namespace cr = mc2::career;
+	std::vector<cr::VehicleSale> out;
+	if ( career.phase != cr::Phase::board && career.phase != cr::Phase::settled ) return out;
+	for ( const auto& [name, n] : vehicleStock.held )
+	{
+		const auto variant = getVariant( name.c_str() );
+		if ( n > 0 && variant ) out.push_back( { name, n, cr::vehicleSalePrice( variant->get().getCost(), rules().salvage ) } );
+	}
+	return out;
+}
+
+std::vector<LogisticsMech*> LogisticsData::careerSpareMechs()
+{
+	namespace cr = mc2::career;
+	std::vector<LogisticsMech*> out;
+	if ( career.phase != cr::Phase::board && career.phase != cr::Phase::settled ) return out;
+	for ( const auto& mech : inventory )
+		if ( !mech->getForceGroup() && !isVehicleUnit( mech.get() ) && mech.get() != currentlyModifiedMech ) out.push_back( mech.get() );
+	return out;
+}
+
+std::string LogisticsData::sellCareerVehicle( std::string_view name )
+{
+	namespace cr = mc2::career;
+	// GAMEPLAY-18.15 (C7). One stockpiled vehicle for half its salvage cost, paid into the C-bills once; funds mirror.
+	const auto sales = careerVehicleSales();
+	const auto it = std::find_if( sales.begin(), sales.end(), [&]( const cr::VehicleSale& s ) { return s.name == name; } );
+	const long before = getCBills();
+	const long price = it != sales.end() ? it->price : 0;
+	if ( auto why = cr::saleRefusal( career, it != sales.end(), price, before ); !why.empty() ) return why;
+	if ( !vehicleStock.take( name ) ) return "the company does not hold this";
+	addCBills( static_cast<int>( price ) );
+	if ( !cr::mirrorFunds( career, getCBills() ) )
+		MC2_LOG(Core, Error, "[CAREER v1] event=mirror_refused item={} cbills={}", name, getCBills());
+	MC2_LOG(Core, Info, "[CAREER v1] event=sale kind=vehicle item={} price={} cbills_before={} cbills={} funds={}", name, price, before,
+		getCBills(), career.funds);
+	return {};
+}
+
+std::string LogisticsData::sellCareerMech( std::string_view variantName )
+{
+	namespace cr = mc2::career;
+	// GAMEPLAY-18.15 (C7). A spare mech through the stock sellMech (its stock price, paid once); funds mirror.
+	LogisticsMech* spare = nullptr;
+	for ( LogisticsMech* m : careerSpareMechs() )
+		if ( m->getName() == variantName ) spare = m;
+	const long before = getCBills();
+	const long price = spare ? spare->getCost() : 0;
+	if ( auto why = cr::saleRefusal( career, spare != nullptr, price, before ); !why.empty() ) return why;
+	if ( !sellMech( spare ) ) return "the mech could not be sold";
+	if ( !cr::mirrorFunds( career, getCBills() ) )
+		MC2_LOG(Core, Error, "[CAREER v1] event=mirror_refused item={} cbills={}", variantName, getCBills());
+	MC2_LOG(Core, Info, "[CAREER v1] event=sale kind=mech item={} price={} cbills_before={} cbills={} funds={}", variantName,
+		getCBills() - before, before, getCBills(), career.funds);
 	return {};
 }
 

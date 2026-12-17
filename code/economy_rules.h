@@ -29,6 +29,15 @@ struct VehicleStockpile {
     std::map<std::string, long> held;
     void add(std::string_view name, long n = 1) { if (!name.empty() && n > 0) held[std::string(name)] += n; }
     long total() const { long t = 0; for (const auto& [name, n] : held) t += n; return t; }
+    // One unit leaves the stockpile (a career sale, GAMEPLAY-18.15); a kind with none left is dropped. false when none is held.
+    bool take(std::string_view name) {
+        const auto it = held.find(std::string(name));
+        if (it == held.end()) return false;
+        auto& [kind, count] = *it;
+        if (count <= 0) return false;
+        if (--count == 0) held.erase(it);
+        return true;
+    }
 };
 // A campaign save written before the stockpile (no VehicleStockpile block) holds its salvaged vehicles in the mech inventory. On load those
 // move to the stockpile: any inventory vehicle outside the force group. Not when the rules let the player buy vehicles (a bought one is
