@@ -68,7 +68,8 @@ def root_in_fixed_list(root, roots=SCCACHE_FIXED_ROOTS):
 def compile_cache_env(root):
     """Share cache keys by stripping each checkout's own root from compiler inputs."""
     roots = list(SCCACHE_FIXED_ROOTS)   # constant, independent of `root` and of the registered worktrees
-    legacy = SCCACHE_DIR.replace("\\", "/").rstrip("/").lower() == "e:/mc2-compile-cache"
+    # 12-16: G: (the old cache SSD) is dead; shells started before the user env moved to A: still carry SCCACHE_DIR=G:/...
+    legacy = SCCACHE_DIR.replace("\\", "/").rstrip("/").lower() in ("e:/mc2-compile-cache", "g:/mc2-build/compile-cache")  # drive-path: ok legacy values
     return {"SCCACHE_DIR": "A:/mc2-build/compile-cache" if legacy else SCCACHE_DIR,
             "SCCACHE_CACHE_SIZE": "50G" if legacy else os.environ.get("SCCACHE_CACHE_SIZE", "50G"),
             "SCCACHE_BASEDIRS": ";".join(roots),
