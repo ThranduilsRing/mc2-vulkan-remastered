@@ -14,8 +14,12 @@ Queue layout (A:/Games/mc2-ops/queue/; lane-queue.md stays the human view and na
   running/<NN>-<name>.md the brief plus `slot:`, `pid:`, `started:` header lines.   done/  finished briefs.
 
 Gates (OPERATING-MODEL section 3), all must hold: a free slot (lane_slot status), live busy PC slots < cap 6 (a `host: laptop|mac` lane is outside the cap, WIP limits and inventory; one per host), class limits (3 impl / 1 integration /
-1 urgent / 1 flex; busy slots the dispatcher did not start count as impl, the orchestrator launches those), ready-to-merge inventory < 3 for
-impl/flex, main not RED (state/MERGE_BLOCKED blocks everything except urgent/integration).
+1 urgent / 1 flex; busy slots the dispatcher did not start count as impl, the orchestrator launches those), main not RED (state/MERGE_BLOCKED blocks
+everything except urgent/integration), and NO OVERLAP (owner 12-17 14:05 "keep the new lanes running. make sure they don't step on each other"): a brief
+whose file set (draft diff + repo paths its brief/plan name) shares a repo file with a live lane (branch diff + draft + named paths) or an open
+READY/CLAIMED merge-queue tip is skipped and the next brief tried (FileSets; same-branch / `after:` chains and OVERLAP_EXEMPT files excepted; an
+unknown file set launches only with no live lane in its area; alarm lane_overlap_refused after OVERLAP_STARVE_S). The ready-to-merge inventory
+no longer stops launches (owner 12-17 14:05; was MERGE_INVENTORY_MAX 15): it is only noted in `why` and the W135 LAUNCHED line.
 
 Modes: dry = log only. wake = write state/DISPATCH-WAKE.md ("!SLOT FREE + READY: <brief>"; now.py prints it at the top of NOW.md) and nothing else.
 launch = claim the slot (lane_slot acquire), start `claude -p --model M --permission-mode PM <brief>` detached in the slot, move the brief to
@@ -32,6 +36,7 @@ and no running lane holds is pushed to origin if ahead (never force), the finish
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -86,12 +91,10 @@ def class_limits(now: float | None = None) -> dict:
 HOST_WIP = 1                # port/laptop and mac lanes: one live lane per host (decide())
 CAP = 6
 FARM_HOSTS = ("laptop", "mac")   # owner 12-14 13:10: lanes whose work runs on the laptop or the Mac (`host:` header) do not count against the PC cap
-MERGE_INVENTORY_MAX = 15    # owner 12-14 12:31: merges are the bottleneck, idle lanes are not OK (was 3)
 MERGE_READY_AGE_S = 0       # no fixed wait: an idle pipeline starts a merge on the first READY line (12-14 hardening; was 300 s). The batch takes the oldest 5 runtime tips (+ tooling-only tips).
 MERGE_HB_LIVE_S = 900       # a merge heartbeat younger than this means a merge session is alive
 READY_LINE = re.compile(r"^\s*READY\b")
 RECOVERY_LINE = re.compile(r"\brecovery\b", re.I)   # a READY line naming recovery work (the fix for a RED main) is the only merge a MERGE_BLOCKED main admits
-INVENTORY_CAPPED = ("impl", "flex")   # urgent and integration lanes are never held by the ready-to-merge cap (they drain the queue / fix main)
 NEVER = re.compile(r"^(await|draft|look|hold)", re.I)
 DONE_SKIP = re.compile(r"\b(DONE|SKIP|MERGED)\b")
 OWNER_HOLD = re.compile(r"\bLOOK\b")
@@ -279,11 +282,207 @@ def real_trigger() -> tuple[bool, str]:
     return rc == 0, (out or "").strip()[:200]
 
 
+# ------------------------------------------------------------------------------------------------------------- no-overlap guard
+# Owner 12-17 14:05: "keep the new lanes running. make sure they don't step on each other". Lanes launch up to the WIP/PC limits; a brief whose
+# file set shares a repo file with a live lane or an open merge-queue tip waits (skipped this pass, the next brief is tried).
+OVERLAP_BASE = "origin/main"
+OVERLAP_EXEMPT = frozenset({   # generated or append-only files nearly every lane touches (12-17 count over 18 open tips + 60 drafts: 16-29 hits each)
+    "CMakeLists.txt", "tests/unit/CMakeLists.txt",                          # append-only source / unit-test lists
+    "tests/callers_allowlist.json",                                         # append-only allowlist
+    "docs/flags.auto.yaml", "Gates/gate_table.json", "Gates/gate_index.gen.h",   # gate_gen output (regenerated at merge)
+})
+OVERLAP_EXEMPT_GLOBS = ("roadmap/*.csv", "docs/*index*.md", "docs/*INDEX*.md")   # roadmap CSVs, docs indexes
+OVERLAP_TOOL_MENTIONS = frozenset({   # the hand-back boilerplate every brief names as a COMMAND, not an edit (a real edit shows in the draft/branch diff)
+    "tools/ops/dispatch.py", "tools/ops/merge_queue.py", "tools/pc_run.py", "tools/lane_slot.py", "tools/detached_job.py", "tools/make_wt.py",
+})
+OVERLAP_ALARM = "lane_overlap_refused"
+OVERLAP_STARVE_S = 2 * 3600   # a brief skipped for overlap this long (gaps < OVERLAP_GAP_S) raises the alarm once per period, never per pass
+OVERLAP_GAP_S = 30 * 60
+OVERLAP_SKIP = re.compile(r"^(.+?): ((?:overlaps |file set unknown).*)$")
+DRAFT_REF = re.compile(r"\bdraft/[\w./-]*[\w-]")
+PLAN_REF = re.compile(r"\bplans/([\w.-]*[\w-]\.md)")
+_SEG = r"(?:[\w.*-]|\{[\w.,*-]*\})+"
+PATH_REF = re.compile(rf"(?<![\w./{{}}*\\-])((?:[A-Za-z]:[/\\])?{_SEG}(?:[/\\]{_SEG})*)")
+RUN_CMD = re.compile(r"\b(?:py(?:thon)?(?:\.exe)?(?:\s+-3)?|pytest|-m)\s+$", re.I)   # `py -3 tools/x.py ...`: a command, not a file the lane edits
+WT_ROOT = re.compile(r"^[A-Za-z]:/(?:[^/]+/)*?(?:mc2-maintools|mc2-slot\d+|mc2-main|mc2-opengl-src|wt-pool-\d+)/(.+)$", re.I)
+CODE_EXT = (".cpp", ".h", ".hpp", ".c", ".cc", ".inl", ".slang", ".frag", ".vert", ".comp", ".glsl", ".hlsl", ".py")
+
+
+def _expand(tok: str) -> list[str]:
+    """`a/b.{vert,frag}.slang` -> both names (shell-style braces, as briefs write them)."""
+    m = re.search(r"\{([^{}]*)\}", tok)
+    if not m:
+        return [tok]
+    return [x for alt in m[1].split(",") for x in _expand(tok[:m.start()] + alt + tok[m.end():])][:64]
+
+
+def area(name: str) -> str:
+    """The lane's area for the unknown-file-set fail-safe: the item word after the number (`210-mechs-fx-...` -> mechs, `164-mc1-...` -> mc1)."""
+    m = re.match(r"\d+[a-z]?-([A-Za-z0-9]+)", name)
+    return (m[1] if m else name).lower()
+
+
+def overlap_exempt(f: str) -> bool:
+    return f in OVERLAP_EXEMPT or any(fnmatch.fnmatchcase(f, g) for g in OVERLAP_EXEMPT_GLOBS)
+
+
+def real_git_read(args: list[str], timeout: int = 60) -> tuple[int | None, str]:
+    """Read-only git in the shared git dir (diff --name-only, ls-tree): the no-overlap guard's only git. Draft refs are local refs there."""
+    return run(["git", *args], timeout, cwd=str(MAIN_ROOT))
+
+
+class FileSets:
+    """Per-pass cache for the no-overlap guard: one `git diff --name-only origin/main...<ref>` per ref, one ls-tree, one read per plan.
+    A set is (files, unknown) where unknown names what could not be computed (a draft/branch diff that failed, or nothing named at all)."""
+
+    def __init__(self, q: Q, git, base: str = OVERLAP_BASE):
+        self.q, self.git, self.base = q, git, base
+        self._diff, self._sets, self._plans = {}, {}, {}
+        self._tree = self._tips = None
+
+    def diff(self, ref: str) -> set[str] | None:
+        if ref not in self._diff:
+            rc, out = self.git(["diff", "--name-only", f"{self.base}...{ref}"])
+            self._diff[ref] = {x.strip() for x in (out or "").splitlines() if x.strip()} if rc == 0 else None
+        return self._diff[ref]
+
+    def tree(self):
+        if self._tree is None:
+            rc, out = self.git(["ls-tree", "-r", "--name-only", self.base])
+            files = [x.strip() for x in (out or "").splitlines() if x.strip()] if rc == 0 else []
+            dirs = {f.rsplit("/", 1)[0] for f in files if "/" in f}
+            dirs |= {d.rsplit("/", i)[0] for d in list(dirs) for i in range(1, d.count("/") + 1)}
+            base = {}
+            for f in files:
+                base.setdefault(f.rsplit("/", 1)[-1], []).append(f)
+            self._tree = (set(files), files, dirs, base)
+        return self._tree
+
+    def plan_text(self, name: str) -> str:
+        if name not in self._plans:
+            try:
+                self._plans[name] = (self.q.ops / "plans" / name).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                self._plans[name] = ""
+        return self._plans[name]
+
+    def named(self, text: str) -> set[str]:
+        """Repo paths a brief/plan names (path, path:line, {a,b} braces, globs, unique bare code basenames, worktree-absolute paths)."""
+        tset, tlist, dirs, base = self.tree()
+        out = set()
+        for m in PATH_REF.finditer(text):
+            if RUN_CMD.search(text[max(0, m.start() - 24):m.start()]):
+                continue
+            for tok in _expand(m[1].replace("\\", "/")):
+                tok = tok.rstrip(".-").removeprefix("./")
+                w = WT_ROOT.match(tok)
+                if w:
+                    tok = w[1]
+                elif re.match(r"^[A-Za-z]:/", tok):
+                    continue   # proofs, ops files, installs: not repo files
+                if "*" in tok:
+                    if "/" in tok:
+                        out.update(fnmatch.filter(tlist, tok)[:50])
+                elif "/" in tok:
+                    if tok in tset or (tok not in dirs and "." in tok.rsplit("/", 1)[-1] and tok.rsplit("/", 1)[0] in dirs):
+                        out.add(tok)   # an existing file, or a new file in an existing directory
+                elif tok.lower().endswith(CODE_EXT) and len(base.get(tok, ())) == 1:
+                    out.add(base[tok][0])
+        return out - OVERLAP_TOOL_MENTIONS
+
+    def brief_set(self, b: dict, branch: str = "") -> tuple[set[str], str]:
+        key = (b["name"], branch)
+        if key in self._sets:
+            return self._sets[key]
+        text = b["text"]
+        plans = list(dict.fromkeys(PLAN_REF.findall(text)))[:4]
+        texts = [text] + [self.plan_text(p) for p in plans]
+        files, bad = set(), []
+        for ref in dict.fromkeys(r for t in texts for r in DRAFT_REF.findall(t)):
+            s = self.diff(ref)
+            if s is None:
+                bad.append(f"{ref} unreadable")
+            else:
+                files |= s
+        if branch:
+            s = self.diff(branch)
+            if s is None:
+                bad.append(f"branch {branch} unreadable")
+            else:
+                files |= s
+        for t in texts:
+            files |= self.named(t)
+        unknown = "; ".join(bad) or ("" if files else "no draft, branch diff or named repo file")
+        self._sets[key] = (files, unknown)
+        return self._sets[key]
+
+    def tips(self) -> list:
+        if self._tips is None:
+            self._tips = [e for e in merge_queue.entries(self.q.ops) if e.state in ("READY", "CLAIMED") and e.open and re.fullmatch(r"[0-9a-fA-F]{7,40}", e.sha)]
+        return self._tips
+
+    @staticmethod
+    def chained(b: dict, branch: str, name: str) -> bool:
+        """Same-branch chains (MC1 lanes on claude/mc1-port) and `after:` predecessors run one at a time anyway: never an overlap."""
+        return bool(branch and branch == b["header"].get("branch")) or bool(b.get("after") and after_met(b["after"], {name}))
+
+    @staticmethod
+    def shared(a: set[str], b: set[str]) -> str:
+        x = sorted(f for f in a & b if not overlap_exempt(f))
+        return (x[0] + (f" (+{len(x) - 1} more)" if len(x) > 1 else "")) if x else ""
+
+    def check(self, b: dict, live: list[dict]) -> tuple[str, str]:
+        """-> (skip reason, note). Skip on any shared repo file with a live lane or an open READY/CLAIMED tip. Fail safe: a brief (or live lane)
+        whose file set is unknown launches only when no live lane is in the same area."""
+        bs, bwhy = self.brief_set(b)
+        for r in live:
+            if r["name"] == b["name"] or self.chained(b, r["header"].get("branch", ""), r["name"]):
+                continue
+            rs, rwhy = self.brief_set(r, r["header"].get("branch", ""))
+            hit = self.shared(bs, rs)
+            if hit:
+                return f"overlaps live lane {r['name']} on {hit}", ""
+            if (bwhy or rwhy) and area(b["name"]) == area(r["name"]):
+                return f"file set unknown ({bwhy or rwhy}) and live lane {r['name']} is in the same area ({area(b['name'])})", ""
+        for e in self.tips():
+            if self.chained(b, e.branch, e.item):
+                continue
+            hit = self.shared(bs, self.diff(e.sha) or set())
+            if hit:
+                return f"overlaps {e.state} tip {e.item} on {hit}", ""
+        return "", (f"file set unknown ({bwhy}): no live lane in area {area(b['name'])}" if bwhy else f"no overlap ({len(bs)} file(s))")
+
+
+def note_overlaps(q: Q, d: dict, now: float) -> None:
+    """One W135 `OVERLAP skipped` line per brief when its blocker changes (not per pass); alarm lane_overlap_refused when a brief has been
+    skipped for overlap for OVERLAP_STARVE_S (starvation), at most once per that period."""
+    cur = {m[1]: m[2] for m in (OVERLAP_SKIP.match(s) for s in d.get("skipped") or []) if m}
+    memo = load_meta(q).get("overlap") or {}
+    ready = {f.stem for f in q.ready.glob("*.md")} if q.ready.is_dir() else set()
+    launched = (d.get("brief") or {}).get("name")
+    new = {n: v for n, v in memo.items() if n in ready and n not in cur and n != launched and now - v.get("last", 0) < OVERLAP_GAP_S}
+    for name, why in cur.items():
+        v = memo.get(name)
+        v = dict(v) if v and now - v.get("last", 0) < OVERLAP_GAP_S else {"first": now, "alarmed": 0}
+        blocker = why.split(" on ")[0]
+        if v.get("blocker") != blocker:
+            w135(q, f"OVERLAP skipped {name}: {why[:200]}", now)
+        v.update(last=now, blocker=blocker)
+        if now - v["first"] >= OVERLAP_STARVE_S and now - v.get("alarmed", 0) >= OVERLAP_STARVE_S:
+            slot_lock.alarm(OVERLAP_ALARM, f"{name} skipped for overlap {int((now - v['first']) // 60)} min: {why[:200]}", ops=q.ops, now=now)
+            v["alarmed"] = now
+        new[name] = v
+    if new != memo:
+        save_meta(q, overlap=new)
+
+
 # ------------------------------------------------------------------------------------------------------------- decision (pure)
 def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blocked: bool, inventory: int, refused: bool,
            alive=pid_alive, merge_leased: bool = False, now: float | None = None, done: set[str] | None = None,
-           busy_branches: dict | None = None) -> dict:
-    """-> {"action": "launch"|"idle", "brief": b|None, "why": str, "free": [...], "skipped": [...]}. Never touches the disk."""
+           busy_branches: dict | None = None, overlap=None) -> dict:
+    """-> {"action": "launch"|"idle", "brief": b|None, "why": str, "free": [...], "skipped": [...]}. Never touches the disk (`overlap`, the
+    no-overlap guard FileSets.check(b, live) -> (skip reason, note), reads git through its own per-pass cache; None = no guard).
+    `inventory` (tips waiting to merge) is informational only: it never holds a launch (owner 12-17 14:05)."""
     def idle(why, free=(), skipped=()):
         return {"action": "idle", "brief": None, "why": why, "free": list(free), "skipped": list(skipped)}
     if refused:
@@ -308,6 +507,14 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
     for br, who in (busy_branches or {}).items():
         held.setdefault(br, f"another lane ({who})")
     skipped = []
+    inv = f"; {inventory} tip(s) wait to merge (informational, no launch cap)" if inventory else ""
+    # busy lane slots with no running brief (orchestrator-started lanes) count as live lanes for the overlap guard: their branch diff is their file set
+    slot_lanes = [{"name": f"{s['slot']} ({s['branch']})", "header": {"branch": s["branch"]}, "text": "", "class": "impl", "after": ""}
+                  for s in busy if re.fullmatch(r"[\w./-]+", s.get("branch") or "") and s["branch"] not in {r["header"].get("branch") for r in live}]
+
+    def no_overlap(b):
+        """-> (skip reason or '', note for `why`)."""
+        return overlap(b, live + slot_lanes) if overlap else ("", "")
     for b in ready:
         ok, why = launchable(b)
         if not ok:
@@ -324,7 +531,12 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
             if host in farm_live and sum(1 for r in live if farm_host(r) == host) >= HOST_WIP:
                 skipped.append(f"{b['name']}: {host} already has a live lane")
                 continue
-            return {"action": "launch", "brief": b, "why": f"READY {host} lane (pool worktree, no PC slot)", "free": free, "skipped": skipped}
+            skip, note = no_overlap(b)
+            if skip:
+                skipped.append(f"{b['name']}: {skip}")
+                continue
+            return {"action": "launch", "brief": b, "why": f"READY {host} lane (pool worktree, no PC slot){inv}" + (f"; {note}" if note else ""),
+                    "free": free, "skipped": skipped}
         if not free:
             skipped.append(f"{b['name']}: no free slot")
             continue
@@ -339,10 +551,12 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
             skipped.append(f"{b['name']}: {c} at WIP limit")
         elif blocked and c not in ("urgent", "integration"):
             skipped.append(f"{b['name']}: main RED (MERGE_BLOCKED)")
-        elif inventory >= MERGE_INVENTORY_MAX and c in INVENTORY_CAPPED and not is_tooling(b):
-            skipped.append(f"{b['name']}: {inventory} tips ready to merge (max {MERGE_INVENTORY_MAX}); feed the merge agent first")
         else:
-            return {"action": "launch", "brief": b, "why": "slot free + READY brief", "free": free, "skipped": skipped}
+            skip, note = no_overlap(b)
+            if skip:
+                skipped.append(f"{b['name']}: {skip}")
+                continue
+            return {"action": "launch", "brief": b, "why": f"slot free + READY brief{inv}" + (f"; {note}" if note else ""), "free": free, "skipped": skipped}
     if not free and not skipped:
         return idle("no free slot")
     if not free and all(x.endswith("no free slot") for x in skipped):
@@ -1310,7 +1524,7 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
     run_path.write_text(run_path.read_text(encoding="utf-8").replace("pid: starting", f"pid: {pid}", 1), encoding="utf-8")
     if not farm_host(b):
         slot_lock.write(slot_path, "lane", h["branch"], brief=b["name"], pid=pid, ops=q.ops, now=now)
-    w135(q, f"LAUNCHED {b['name']} slot {Path(slot_path).name} pid {pid} model {model} pm {pm}", now)
+    w135(q, f"LAUNCHED {b['name']} slot {Path(slot_path).name} pid {pid} model {model} pm {pm}" + (f" ({d['why'][:200]})" if d.get("why") else ""), now)
     return True, f"launched {b['name']} in {Path(slot_path).name} pid {pid}"
 
 
@@ -1346,7 +1560,17 @@ def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_i
     return None
 
 
-def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool, kill=real_kill, in_main=None, release_lane=None, git=None) -> tuple[bool | None, str]:
+def overlap_reader(git_read):
+    """The no-overlap guard's git reader: the injected one, else the real read-only git, except under pytest (a test that wants the guard
+    injects a fake reader; no test reads the live git dir)."""
+    if git_read is not None:
+        return git_read
+    if os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("MC2_DISPATCH_LIVE_OK") != "1":
+        return None
+    return real_git_read
+
+
+def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool, kill=real_kill, in_main=None, release_lane=None, git=None, git_read=None) -> tuple[bool | None, str]:
     """One dispatcher pass. -> (None, '') when nothing worth reporting (idle, or the same wake already announced), else (ok, text)."""
     now = now or time.time()
     mode = (mode or os.environ.get("MC2_CW_DISPATCH") or "auto").lower()
@@ -1364,10 +1588,16 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
     mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger, blocked, kill, release, in_main)
     if mres is not None:
         return mres
+    reader = overlap_reader(git_read)
+    fs = FileSets(q, reader) if reader else None   # one cache per pass (every decide_now below reuses its diffs)
+
     def decide_now():
         return decide(read_queue(q, q.ready), read_queue(q, q.running), slots, blocked, merge_inventory(q),
-                      q.refused.exists(), alive, merge_lease.held(str(q.ops), now) is not None, now, done_names(q), busy_branches(q, now))
+                      q.refused.exists(), alive, merge_lease.held(str(q.ops), now) is not None, now, done_names(q), busy_branches(q, now),
+                      overlap=fs.check if fs else None)
     d = decide_now()
+    if mode != "dry":
+        note_overlaps(q, d, now)
     if d["action"] != "launch":
         if q.wake.exists():
             q.wake.unlink()
@@ -1442,8 +1672,9 @@ def main(argv=None) -> int:
     q = Q(a.ops_dir)
     if a.cmd == "status":
         slots = read_slots()
+        fs = FileSets(q, real_git_read)
         d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, q.blocked.exists(), merge_inventory(q), q.refused.exists(),
-                   merge_leased=merge_lease.held(str(q.ops)) is not None, done=done_names(q), busy_branches=busy_branches(q, time.time()))
+                   merge_leased=merge_lease.held(str(q.ops)) is not None, done=done_names(q), busy_branches=busy_branches(q, time.time()), overlap=fs.check)
         print(f"{d['action']}: {d['why']}" + (f" -> {d['brief']['name']}" if d["brief"] else ""))
         for s in d["skipped"]:
             print("  skipped " + s)
