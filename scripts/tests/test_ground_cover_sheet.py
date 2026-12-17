@@ -1,0 +1,80 @@
+import importlib.util
+import json
+from pathlib import Path
+
+from PIL import Image
+
+
+SCRIPT = Path(__file__).resolve().parents[2] / 'tools' / 'ground_cover_sheet.py'
+SPEC = importlib.util.spec_from_file_location('ground_cover_sheet', SCRIPT)
+gcs = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(gcs)
+REPO = Path(__file__).resolve().parents[2]
+
+
+def test_census_reads_every_shipped_preset():
+    text = gcs.census(REPO / 'data' / 'vegetation' / 'presets')
+    for name in ('meadow-mixed', 'savanna-dry', 'boulders-slopes', 'knee-field', 'pebbles'):
+        assert f'| {name} |' in text
+    assert 'per100' in text and 'spacing' in text
+
+
+def test_rows_are_stock_plus_one_long_settle_launch_per_preset_on_the_same_bookmarks():
+    rows = gcs.build_rows(['meadow-mixed', 'knee-field'], ['mc2_01'], '4096x2160')
+    assert len(rows) == 3
+    stock, meadow, knee = rows
+    for row in rows:   # one game launch each: the PNGs and the pose-tagged GPU windows come from the same frames
+        assert row.startswith('gpu:') and 'scripts/run_visual_capture.py --mission mc2_01' in row
+        assert '--bookmarks tests/visual/bookmarks/mc2_01_ab_obl.json' in row
+        assert f'--settle {gcs.SETTLE} ' in row and '--env-declare MC2_WIDTH=4096 --env-declare MC2_HEIGHT=2160' in row
+        assert '--env-declare MC2_DIAG_TAGS=VEG_GPU' in row
+    assert 'MC2_GROUND_COVER' not in stock and stock.endswith('--out-dir $OUT/gc_mc2_01_stock')
+    assert meadow.startswith('gpu:MC2_GROUND_COVER=meadow-mixed MC2_DIAG_TAGS=VEG_GPU python3 ')
+    assert '--env-declare MC2_GROUND_COVER=meadow-mixed' in meadow and meadow.endswith('--out-dir $OUT/gc_mc2_01_meadow-mixed')
+    assert knee.endswith('--out-dir $OUT/gc_mc2_01_knee-field')
+
+
+def _window(frame, n, span, veg, pose):
+    return (f'[VK_GPU_PASSES v1] frame={frame} n={n} span_ms={span:.3f} sum_ms={span:.3f} unattributed_ms=0.000 scopes=3 dropped=0 '
+            f'overflow=0 pose={pose} max_frame_ms=9.000 max_scope=x:1.000 | VKIsl.Terrain=1.000(x1.0) VKIsl.Vegetation={veg:.3f}(x1.0)'
+            f' VKIsl.VegCull=0.050(x1.0)\n')
+
+
+def _capture_dir(run, name, poses, veg_ms, instances, windows=True):
+    d = run / name
+    d.mkdir(parents=True)
+    log = []
+    frame = 0
+    for pose in poses:
+        Image.new('RGB', (64, 34), (40, 90, 40)).save(d / f'mc2_01_{pose}.png')
+        if windows:
+            for _ in range(3):
+                frame += 120
+                log.append(_window(frame, 120, 6.0 + veg_ms, veg_ms, '-'))
+        frame += 40
+        log.append(_window(frame, 40, 6.0, veg_ms, pose))
+    if instances is not None:
+        log.append(f'[VEG_GPU] population identity: cache=miss reason=new key=0 instances={instances} regions=12 inst_hash=0 region_hash=0 '
+                   'hs_hash=0 max_inst=0 place_ms=1.000 build_ms=1.000 key_ms=0.000 read_ms=0.000 write_ms=0.000 upload_ms=0.000\n')
+    (d / 'mc2_01_capture.log').write_text(''.join(log))
+
+
+def test_assemble_writes_sheets_and_a_tagged_cost_table(tmp_path):
+    run = tmp_path / 'run'
+    poses = ['ab_oblique12', 'ab_oblique25', 'ab_pulled12']
+    _capture_dir(run, 'gc_mc2_01_stock', poses, 0.0, None, windows=False)
+    _capture_dir(run, 'gc_mc2_01_meadow-mixed', poses, 0.31, 81234)
+    _capture_dir(run, 'gc_mc2_01_knee-field', poses, 0.52, 150000)
+    out = tmp_path / 'out'
+    sheets = gcs.assemble([run], out, 'abc1234', presets=['meadow-mixed', 'knee-field'], missions=['mc2_01'])
+    assert [p.name for p in sheets] == [f'sheet_mc2_01_{p}.png' for p in poses]
+    im = Image.open(sheets[0])
+    assert im.width == 3 * gcs.THUMB_W                                  # stock | meadow-mixed | knee-field
+    table = (out / 'ms_table.md').read_text()
+    assert 'NOT MEASURED [abc1234' in table                             # the stock run had no full GPU windows
+    assert '0.36 ms [abc1234, gc_mc2_01_meadow-mixed/mc2_01_capture.log, MEASURED]' in table
+    assert '| 150000 |' in table
+    doc = json.loads((out / 'ms_table.json').read_text())
+    assert doc['mc2_01/ab_oblique12']['knee-field']['veg_ms'] == 0.57      # Vegetation + VegCull
+    assert doc['mc2_01/ab_oblique12']['stock']['png'].endswith('mc2_01_ab_oblique12.png')
+    assert doc['mc2_01/ab_oblique12']['meadow-mixed']['instances'] == 81234
