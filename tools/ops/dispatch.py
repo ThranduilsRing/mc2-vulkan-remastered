@@ -21,6 +21,10 @@ Modes: dry = log only. wake = write state/DISPATCH-WAKE.md ("!SLOT FREE + READY:
 launch = claim the slot (lane_slot acquire), start `claude -p --model M --permission-mode PM <brief>` detached in the slot, move the brief to
 running/, append to W135. auto = launch when the claude CLI has its own login (`claude auth status` loggedIn), else run the on-demand user task `mc2-dispatch` (schtasks /Run, max once per 2 min, W135 TRIGGERED), else wake. Every action is one
 W135 line `HH:MM DISPATCH ...`. A refused or failed launch writes state/DISPATCH-REFUSED and stops launching until the file is removed.
+
+Serial lanes on one branch (12-17, MC1 port 163-171 on claude/mc1-port): a brief whose branch a live running lane holds is skipped (the next
+brief launches), and so is a brief with `after: <NN or name>` (header or a body line) until that brief is in done/. An acquire that fails
+because another lane claims the branch is NOT a refusal: it logs `SKIPPED`, remembers the branch for BRANCH_BUSY_S and the pass moves on.
 """
 from __future__ import annotations
 
@@ -125,8 +129,23 @@ def parse_brief(path: Path) -> dict:
             continue   # duplicate key: first non-empty value wins (a blank `pid:` template line must not erase the dispatcher's real pid)
         h[k] = m[2].strip()
     m = re.match(r"(\d+)", path.name)
+    after = h.get("after") or next((a[1] for a in re.finditer(r"(?im)^after:\s*(\S+)", text)), "")
+    num_after = re.match(r"\d+", after)
     return {"path": path, "name": path.stem, "num": int(m[1]) if m else 10**9, "header": h, "text": text,
-            "class": (h.get("class") or "impl").lower()}
+            "class": (h.get("class") or "impl").lower(), "after": num_after[0] if num_after else after.strip()}   # `after: 167 (x)` -> 167
+
+
+def done_names(q) -> set[str]:
+    return {f.stem for f in q.done.glob("*.md")} if q.done.is_dir() else set()
+
+
+def after_met(after: str, done: set[str]) -> bool:
+    """`after: 162` is met when a done/ brief has number prefix 162; `after: <name>` when a done/ brief is (or starts with) that name."""
+    if not after:
+        return True
+    if after.isdigit():
+        return any((m := re.match(r"\d+", n)) and int(m[0]) == int(after) for n in done)
+    return any(n == after or n.startswith(after) for n in done)
 
 
 def is_tooling(b: dict) -> bool:
@@ -242,7 +261,8 @@ def real_trigger() -> tuple[bool, str]:
 
 # ------------------------------------------------------------------------------------------------------------- decision (pure)
 def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blocked: bool, inventory: int, refused: bool,
-           alive=pid_alive, merge_leased: bool = False, now: float | None = None) -> dict:
+           alive=pid_alive, merge_leased: bool = False, now: float | None = None, done: set[str] | None = None,
+           busy_branches: dict | None = None) -> dict:
     """-> {"action": "launch"|"idle", "brief": b|None, "why": str, "free": [...], "skipped": [...]}. Never touches the disk."""
     def idle(why, free=(), skipped=()):
         return {"action": "idle", "brief": None, "why": why, "free": list(free), "skipped": list(skipped)}
@@ -261,11 +281,23 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
     by_class["impl"] += max(0, pc_busy - len(pc_live) - (1 if merge_leased else 0))   # busy slots the dispatcher did not start are the orchestrator's impl lanes (the merge session's slot is not)
     if merge_leased and not by_class["integration"]:
         by_class["integration"] = 1   # an automated or hand-started merge holds the integration slot even though it has no running brief
+    held = {}   # branch -> who holds it: a live running lane, or a failed acquire's memo (busy_branches)
+    for r in live:
+        if r["header"].get("branch"):
+            held.setdefault(r["header"]["branch"], f"live lane {r['name']}")
+    for br, who in (busy_branches or {}).items():
+        held.setdefault(br, f"another lane ({who})")
     skipped = []
     for b in ready:
         ok, why = launchable(b)
         if not ok:
             skipped.append(f"{b['name']}: {why}")
+            continue
+        if b.get("after") and done is not None and not after_met(b["after"], done):
+            skipped.append(f"{b['name']}: waits for {b['after']} (after:)")
+            continue
+        if b["header"]["branch"] in held:
+            skipped.append(f"{b['name']}: branch {b['header']['branch']} claimed by {held[b['header']['branch']]}")
             continue
         host = farm_host(b)
         if host:   # farm lane: outside the PC cap, WIP limits and merge inventory, takes a pool worktree (no PC slot); one live lane per host
@@ -864,11 +896,27 @@ def release_pass_lock(q: Q, mine: dict) -> None:
         pass
 
 
+BRANCH_CLAIMED = re.compile(r"which another lane claims|is already checked out at|is already used by worktree")
+BRANCH_BUSY_S = 10 * 60   # a branch seen claimed is not retried for this long (each retry is a slow acquire)
+
+
+def busy_branches(q: Q, now: float) -> dict:
+    return {k: v.get("by", "?") for k, v in load_meta(q).get("branch_busy", {}).items() if isinstance(v, dict) and v.get("until", 0) > now}
+
+
 def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, claim_pool=real_claim_pool) -> tuple[bool, str]:
     b = d["brief"]
     h = b["header"]
     q.state.mkdir(parents=True, exist_ok=True)
     ok, slot_path = (claim_pool(h["branch"], b["name"]) if farm_host(b) else claim(h["branch"]))
+    if not ok and BRANCH_CLAIMED.search(slot_path or ""):   # another lane holds the branch: wait, never a refusal (it blocked ALL dispatch 12-17)
+        m = re.search(r"checked out (?:in|at) '?([^\s',]+)", slot_path)
+        by = m[1] if m else "?"
+        memo = {k: v for k, v in load_meta(q).get("branch_busy", {}).items() if isinstance(v, dict) and v.get("until", 0) > now}
+        memo[h["branch"]] = {"until": now + BRANCH_BUSY_S, "by": by}
+        save_meta(q, branch_busy=memo)
+        w135(q, f"SKIPPED {b['name']}: branch {h['branch']} claimed by another lane ({by}); waits, no refusal", now)
+        return None, f"skipped {b['name']}: branch claimed"
     if not ok:
         q.refused.write_text(f"claim failed for {b['name']}: {slot_path}\n", encoding="utf-8")
         w135(q, f"REFUSED {b['name']}: slot claim failed: {slot_path[:120]}", now)
@@ -944,8 +992,10 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
     mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger, blocked, kill, release, in_main)
     if mres is not None:
         return mres
-    d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, blocked, merge_inventory(q),
-               q.refused.exists(), alive, merge_lease.held(str(q.ops), now) is not None, now)
+    def decide_now():
+        return decide(read_queue(q, q.ready), read_queue(q, q.running), slots, blocked, merge_inventory(q),
+                      q.refused.exists(), alive, merge_lease.held(str(q.ops), now) is not None, now, done_names(q), busy_branches(q, now))
+    d = decide_now()
     if d["action"] != "launch":
         if q.wake.exists():
             q.wake.unlink()
@@ -981,10 +1031,18 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
         if lock is None:
             return None, "pass in progress"
         try:
-            if not b["path"].exists():   # another pass moved it between our read and the lock
-                return None, ""
-            ok, txt = do_launch(q, d, now, claim, start, claim_pool)
-            return ok, txt
+            txt = ""
+            for _ in range(8):   # a branch-claimed skip (ok None) moves on to the next brief in the same pass
+                if not b["path"].exists():   # another pass moved it between our read and the lock
+                    return None, txt
+                ok, txt = do_launch(q, d, now, claim, start, claim_pool)
+                if ok is not None:
+                    return ok, txt
+                d = decide_now()
+                if d["action"] != "launch":
+                    return None, txt
+                b = d["brief"]
+            return None, txt
         finally:
             release_pass_lock(q, lock)
     return False, f"unknown mode {mode}"
@@ -1013,7 +1071,7 @@ def main(argv=None) -> int:
     if a.cmd == "status":
         slots = read_slots()
         d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, q.blocked.exists(), merge_inventory(q), q.refused.exists(),
-                   merge_leased=merge_lease.held(str(q.ops)) is not None)
+                   merge_leased=merge_lease.held(str(q.ops)) is not None, done=done_names(q), busy_branches=busy_branches(q, time.time()))
         print(f"{d['action']}: {d['why']}" + (f" -> {d['brief']['name']}" if d["brief"] else ""))
         for s in d["skipped"]:
             print("  skipped " + s)
