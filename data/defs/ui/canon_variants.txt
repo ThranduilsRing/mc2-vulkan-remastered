@@ -1,0 +1,867 @@
+CanonVariants 1
+Count 865
+anubis|ABS-3L|951
+anubis|ABS-3MC|1074
+anubis|ABS-3R|970
+anubis|ABS-3T|1166
+anubis|ABS-4C|833
+anubis|ABS-5Y|1042
+anubis|ABS-5Z|1066
+assassin|ASN-101|757
+assassin|ASN-109|1158
+assassin|ASN-21|749
+assassin|ASN-21 Field Modification|-1
+assassin|ASN-22|-1
+assassin|ASN-23|740
+assassin|ASN-30|925
+assassin|ASN-30 Assassin Alice|-1
+assassin|ASN-99|1116
+assassin|Assassin Servitor|1019
+atlas|AS7-00 Atlas Jurn|2052
+atlas|AS7-A|1787
+atlas|AS7-C|2163
+atlas|AS7-CM|2036
+atlas|AS7-D|-1
+atlas|AS7-D Atlas Danielle|1976
+atlas|AS7-D Atlas Ian|-1
+atlas|AS7-D Atlas Vayil Oonthrax|-1
+atlas|AS7-D-DC|1858
+atlas|AS7-Dr|2101
+atlas|AS7-K|2175
+atlas|AS7-K2|2160
+atlas|AS7-K2 Atlas Jedra|1971
+atlas|AS7-K3|2346
+atlas|AS7-K4|2153
+atlas|AS7-K-DC|2158
+atlas|AS7-RS|1849
+atlas|AS7-S|1929
+atlas|AS7-S2|2389
+atlas|AS7-S3|2378
+atlas|AS7-S3-DC|2278
+atlas|AS7-S4|2568
+atlas|AS7-S Atlas (Hanssen)|2295
+atlas|AS7-WGS Atlas Samsonov|1884
+atlas|AS8-D|2432
+atlas|AS8-K|2668
+atlas|AS8-KE|2658
+atlas|AS8-S|2789
+atlas|Atlas C|2306
+atlas|Atlas C 2|2736
+atlas|Atlas C 3|2606
+avatar|AVT-7A|-1
+avatar|AVT-7B|-1
+avatar|AVT-7C|-1
+awesome|Awesome C|2737
+awesome|AWS-10KM|1961
+awesome|AWS-10KM Cameron|2466
+awesome|AWS-11H|2036
+awesome|AWS-11M|1801
+awesome|AWS-11R|1878
+awesome|AWS-11V|-1
+awesome|AWS-8Q|1605
+awesome|AWS-8Q Buck|1787
+awesome|AWS-8Q Smith|2166
+awesome|AWS-8R|1470
+awesome|AWS-8T|1593
+awesome|AWS-8V|1510
+awesome|AWS-8V Pretty Baby|-1
+awesome|AWS-9M|1812
+awesome|AWS-9Ma|1836
+awesome|AWS-9Md (Drone)|-1
+awesome|AWS-9Q|1875
+awesome|AWS-9Q Klatt|1805
+battlemaster|BattleMaster C|3025
+battlemaster|BattleMaster C 2|-1
+battlemaster|BattleMaster C 3|2579
+battlemaster|BLG-1G BattleMaster Gerald Cameron-Jones|-1
+battlemaster|BLR-10S|1927
+battlemaster|BLR-10S2|1930
+battlemaster|BLR-1C|1625
+battlemaster|BLR-1D|1522
+battlemaster|BLR-1G|-1
+battlemaster|BLR-1Gb|1825
+battlemaster|BLR-1G BattleMaster Red Corsair|2472
+battlemaster|BLR-1Gbc|1825
+battlemaster|BLR-1Gc|1577
+battlemaster|BLR-1Gd|-1
+battlemaster|BLR-1GHE BattleMaster HellSlinger|1712
+battlemaster|BLR-1S|1507
+battlemaster|BLR-2C|1563
+battlemaster|BLR-3M|1679
+battlemaster|BLR-3M BattleMaster Rogers|1818
+battlemaster|BLR-3M-DC|1627
+battlemaster|BLR-3S|1441
+battlemaster|BLR-4L|1932
+battlemaster|BLR-4S|2018
+battlemaster|BLR-4S BattleMaster Calvin|2029
+battlemaster|BLR-4S BattleMaster Calvin II|2274
+battlemaster|BLR-5M|1766
+battlemaster|BLR-6C|1557
+battlemaster|BLR-6G|1960
+battlemaster|BLR-6M|-1
+battlemaster|BLR-6R|2181
+battlemaster|BLR-6X|2029
+battlemaster|BLR-CM|1883
+battlemaster|BLR-K3|1851
+battlemaster|BLR-K4|2232
+battlemaster|BLR-M3|1674
+bloodasp|Blood Asp A|3452
+bloodasp|Blood Asp B|2885
+bloodasp|Blood Asp C|2270
+bloodasp|Blood Asp D|2396
+bloodasp|Blood Asp E|3179
+bloodasp|Blood Asp F|2908
+bloodasp|Blood Asp G|3192
+bloodasp|Blood Asp I|2252
+bloodasp|Blood Asp Prime|2654
+bloodasp|Blood Asp T|3069
+bloodasp2|Blood Asp A|3452
+bloodasp2|Blood Asp B|2885
+bloodasp2|Blood Asp C|2270
+bloodasp2|Blood Asp D|2396
+bloodasp2|Blood Asp E|3179
+bloodasp2|Blood Asp F|2908
+bloodasp2|Blood Asp G|3192
+bloodasp2|Blood Asp I|2252
+bloodasp2|Blood Asp Prime|2654
+bloodasp2|Blood Asp T|3069
+bushwacker|BSW-L1|1513
+bushwacker|BSW-S2|1293
+bushwacker|BSW-S2r|1339
+bushwacker|BSW-X1|1223
+bushwacker|BSW-X2|1193
+bushwacker|BSW-X4|1751
+catapult|Catapult CPLT-C1 (Jenny) Butterbee|1242
+catapult|Catapult CPLT-K2 (Kasigi)|-1
+catapult|Catapult CPLT-K2 (Nek)|-1
+catapult|CPLT-A1|1285
+catapult|CPLT-C1|1399
+catapult|CPLT-C1b|1570
+catapult|CPLT-C2|1346
+catapult|CPLT-C3|1368
+catapult|CPLT-C4|1358
+catapult|CPLT-C4C|1449
+catapult|CPLT-C5|1748
+catapult|CPLT-C5A|1772
+catapult|CPLT-C6|1874
+catapult|CPLT-H2|1473
+catapult|CPLT-K2|1319
+catapult|CPLT-K2K|1716
+catapult|CPLT-K3|1437
+catapult|CPLT-K4|1880
+catapult|CPLT-K5|1457
+catapult|CPLT-K6|1619
+cauldron|Cauldron-Born A|2429
+cauldron|Cauldron-Born B|2535
+cauldron|Cauldron-Born C|1831
+cauldron|Cauldron-Born D|2228
+cauldron|Cauldron-Born E|2391
+cauldron|Cauldron-Born F|2681
+cauldron|Cauldron-Born G|2849
+cauldron|Cauldron-Born H|2359
+cauldron|Cauldron-Born Prime|1952
+cauldron|Cauldron-Born T|2219
+cauldron|Cauldron-Born U|2593
+cauldron|Cauldron-Born X|2435
+cauldron|Ebon Jaguar Samantha|2372
+centurion|CN10-B|1243
+centurion|CN10-D|1288
+centurion|CN10-J|1258
+centurion|CN10-W|1112
+centurion|CN9-A|945
+centurion|CN9-AH|945
+centurion|CN9-AL|1057
+centurion|CN9-Ar|1226
+centurion|CN9-D|1130
+centurion|CN9-D3|1264
+centurion|CN9-D3D|1266
+centurion|CN9-D4D|1306
+centurion|CN9-D5|1738
+centurion|CN9-D9|1638
+centurion|CN9-Da|1035
+centurion|CN9-H|848
+centurion|CN9-H2|799
+centurion|CN9-H2H|919
+centurion|CN9-H3|962
+centurion|CN9-K|-1
+centurion|CN9-YLW2 Yen-Lo-Wang|1415
+centurion|CN9-YLW Yen-Lo-Wang|957
+chimera|CMA-1S|1173
+chimera|CMA-2K|-1
+chimera|CMA-C|1182
+cougar|Cougar A|1697
+cougar|Cougar B|1774
+cougar|Cougar C|1785
+cougar|Cougar D|1309
+cougar|Cougar E|1442
+cougar|Cougar F|1401
+cougar|Cougar G|1453
+cougar|Cougar H|1323
+cougar|Cougar I|1738
+cougar|Cougar Prime|1485
+cougar|Cougar T|1748
+cougar|Cougar-XR|1783
+cougar|Cougar Yukinov|-1
+cougar|X|1516
+cougar|X2|1335
+cougar|X3|1410
+cyclops|CP-10-HQ|1113
+cyclops|CP-10-Q|1584
+cyclops|CP-10-Z|1308
+cyclops|CP-11-A|1547
+cyclops|CP-11-A-DC|-1
+cyclops|CP-11-B|2145
+cyclops|CP-11-C|1553
+cyclops|CP-11-C2|1534
+cyclops|CP-11-C3|1752
+cyclops|CP-11-G|1984
+cyclops|CP-11-H|1521
+cyclops|CP-12-K|1699
+cyclops|Cyclops C|2252
+cyclops|Unnamed Lyran factory refit|-1
+dragon|DRG-1ALAG|1179
+dragon|DRG-1C|1215
+dragon|DRG-1N|1125
+dragon|DRG-2ALAG|1172
+dragon|DRG-2Y Dragon Yorioshi|1257
+dragon|DRG-5ALAG|1515
+dragon|DRG-5N|1223
+dragon|DRG-5Nr|1277
+dragon|DRG-7ALAG|1680
+dragon|DRG-7N|-1
+dragon|DRG-8ALAG|1545
+enfield|END-6J|1417
+enfield|END-6J-EC|1470
+enfield|END-6Q|1248
+enfield|END-6S|1413
+enfield|END-6Sr|1361
+enforcer|ENF-4R|1032
+enforcer|ENF-4R Daniel|-1
+enforcer|ENF-5A Enforcer II|-1
+enforcer|ENF-5D|1308
+enforcer|ENF-5D Daniel|-1
+enforcer|ENF-5R|1192
+executioner|Executioner A|2953
+executioner|Executioner B|2800
+executioner|Executioner C|2610
+executioner|Executioner D|2572
+executioner|Executioner E|2838
+executioner|Executioner F|3606
+executioner|Executioner G|3825
+executioner|Executioner H|2904
+executioner|Executioner I|3399
+executioner|Executioner J|2891
+executioner|Executioner K|3125
+executioner|Executioner L|3132
+executioner|Executioner P|3052
+executioner|Executioner Prime|-1
+executioner|Executioner T|2558
+executioner|Executioner TC|3363
+firemoth|Fire Moth A|589
+firemoth|Fire Moth Aletha|1388
+firemoth|Fire Moth B|922
+firemoth|Fire Moth C|679
+firemoth|Fire Moth D|1916
+firemoth|Fire Moth E|674
+firemoth|Fire Moth F|1232
+firemoth|Fire Moth G|2041
+firemoth|Fire Moth H|779
+firemoth|Fire Moth I|1260
+firemoth|Fire Moth J|1140
+firemoth|Fire Moth K|713
+firemoth|Fire Moth M|1200
+firemoth|Fire Moth P|841
+firemoth|Fire Moth Prime|1251
+firemoth|Fire Moth R|1161
+firemoth|Fire Moth T|1305
+firestarter|FS9-81X|1093
+firestarter|FS9-A|773
+firestarter|FS9-B|677
+firestarter|FS9-C|940
+firestarter|FS9-H|-1
+firestarter|FS9-K|763
+firestarter|FS9-M2|751
+firestarter|FS9-M3|866
+firestarter|FS9-M4|798
+firestarter|FS9-M Mirage|798
+firestarter|FS9-N Mirage II|1660
+firestarter|FS9-P|775
+firestarter|FS9-S|760
+firestarter|FS9-S1|820
+firestarter|FS9-S2|842
+firestarter|FS9-S3|908
+flashman|FLS-10E|3349
+flashman|FLS-7K|1480
+flashman|FLS-8K|1779
+flashman|FLS-9B|1600
+flashman|FLS-9C|1779
+flashman|FLS-9M|1895
+flashman|FLS-C|1774
+flea|FLE-14|270
+flea|FLE-15|430
+flea|FLE-16|506
+flea|FLE-17|510
+flea|FLE-19|381
+flea|FLE-20|791
+flea|FLE-21|823
+flea|FLE-4|427
+flea|TP-1R|236
+gargoyle|Gargoyle A|2689
+gargoyle|Gargoyle B|1843
+gargoyle|Gargoyle C|2417
+gargoyle|Gargoyle Conal|2580
+gargoyle|Gargoyle D|2499
+gargoyle|Gargoyle E|2257
+gargoyle|Gargoyle F|1894
+gargoyle|Gargoyle G|2156
+gargoyle|Gargoyle H|2183
+gargoyle|Gargoyle I|2516
+gargoyle|Gargoyle J|2134
+gargoyle|Gargoyle K|2182
+gargoyle|Gargoyle M|2182
+gargoyle|Gargoyle P|2320
+gargoyle|Gargoyle Prime|1537
+gargoyle|Gargoyle T|1635
+gargoyle|Gargoyle X|2800
+hellhound|Conjurer 2|2107
+hellhound|Conjurer 3|1764
+hellhound|Conjurer 4|2164
+hellhound|Conjurer 5|1722
+hellhound|Conjurer 6|-1
+hellhound|Conjurer 7|1845
+hellhound|Conjurer 8|2197
+hellspawn|HSN-10G|-1
+hellspawn|HSN-10SR|-1
+hellspawn|HSN-7D|1220
+hellspawn|HSN-7D2 Hellspawn (Halperin)|1415
+hellspawn|HSN-8E|1341
+hellspawn|HSN-9F|1118
+highlander|HGN-641-X-2|2185
+highlander|HGN-694|2358
+highlander|HGN-732|2227
+highlander|HGN-732b|2335
+highlander|HGN-732 Colleen|2127
+highlander|HGN-732 Jorgensson|2682
+highlander|HGN-733|1801
+highlander|HGN-733C|1867
+highlander|HGN-733P|1865
+highlander|HGN-734|2214
+highlander|HGN-736|2255
+highlander|HGN-738|2413
+highlander|HGN-740|2237
+highlander2c|Highlander IIC|2979
+highlander2c|Highlander IIC 2|2928
+highlander2c|Highlander IIC 3|3001
+highlander2c|Highlander IIC 4|-1
+hollander|BZK-D1 Hollander III|1116
+hollander|BZK-D2 Hollander III|1270
+hollander|BZK-D3 Hollander III|1575
+hollander|BZK-F3|953
+hollander|BZK-F5 Hollander II|1214
+hollander|BZK-F7 Hollander II|1192
+hollander|BZK-G1|873
+hollander|BZK-G2|895
+hollander2|BZK-D1 Hollander III|1116
+hollander2|BZK-D2 Hollander III|1270
+hollander2|BZK-D3 Hollander III|1575
+hollander2|BZK-F3|953
+hollander2|BZK-F5 Hollander II|1214
+hollander2|BZK-F7 Hollander II|1192
+hollander2|BZK-G1|873
+hollander2|BZK-G2|895
+hunchback|HBK-2|-1
+hunchback|HBK-4G|-1
+hunchback|HBK-4G Gauss Prototype|-1
+hunchback|HBK-4G Hohiro|1126
+hunchback|HBK-4G Shakir|968
+hunchback|HBK-4H|1067
+hunchback|HBK-4J|1143
+hunchback|HBK-4N|1087
+hunchback|HBK-4P|1138
+hunchback|HBK-4SP|1043
+hunchback|HBK-5H|1097
+hunchback|HBK-5M|1054
+hunchback|HBK-5N|1041
+hunchback|HBK-5P|1340
+hunchback|HBK-5S|1350
+hunchback|HBK-5SG|1577
+hunchback|HBK-5SS|1342
+hunchback|HBK-6N|1130
+hunchback|HBK-6P|1374
+hunchback|HBK-6S|1380
+hunchback|HBK-7R|1248
+hunchback|HBK-7S|1628
+hunchback|HBK-7X-4|1208
+hunchback|Hunchback C|1893
+hunchbackiic|Hunchback IIC|1679
+hunchbackiic|Hunchback IIC 2|1869
+hunchbackiic|Hunchback IIC 3|1951
+hunchbackiic|Hunchback IIC 4|2097
+hunchbackiic|Hunchback IIC 5|1534
+jaegermech|JM6-A|1122
+jaegermech|JM6-B|-1
+jaegermech|JM6-DD|965
+jaegermech|JM6-DDa|911
+jaegermech|JM6-DG|1625
+jaegermech|JM6-DGr|1661
+jaegermech|JM6-H|1348
+jaegermech|JM6-S|901
+jaegermech|JM7-C3BS JagerMech II|1354
+jaegermech|JM7-DD JagerMech II|1690
+jaegermech|JM7-D JagerMech II|1500
+jaegermech|JM7-F JagerMech II|1774
+jaegermech|JM7-G JagerMech II|1278
+jaegermech3|JM6-D3|1537
+jaegermech3|JM6-D4|1831
+jenner|JR10-X|1452
+jenner|JR7-A|-1
+jenner|JR7-C|836
+jenner|JR7-C2|769
+jenner|JR7-C3|1069
+jenner|JR7-C4|703
+jenner|JR7-D|875
+jenner|JR7-D Jenner Webster|-1
+jenner|JR7-F|1011
+jenner|JR7-F Jenner Smith|774
+jenner|JR7-K|889
+jenner|JR7-K Jenner Grace|-1
+jenner|JR7-K Jenner Grace II|-1
+jenner|JR7-K Jenner Samuli|-1
+jenner|JR7-N|1233
+jenner2c|Jenner IIC 2|1406
+jenner2c|Jenner IIC 3|788
+jenner2c|Jenner IIC 4|1052
+jenner2c|Jenner IIC 5|1440
+jevelin|JVN-10A|653
+jevelin|JVN-10F Fire Javelin|835
+jevelin|JVN-10F Javelin Shinto|-1
+jevelin|JVN-10N|594
+jevelin|JVN-10P|590
+jevelin|JVN-10U|-1
+jevelin|JVN-11A Fire Javelin|1073
+jevelin|JVN-11B|678
+jevelin|JVN-11D|1104
+jevelin|JVN-11D Javelin Farrell|1155
+jevelin|JVN-11F|827
+jevelin|JVN-11P|680
+jevelin|JVN-12N|-1
+kodiak|Kodiak|2927
+kodiak|Kodiak 2|2856
+kodiak|Kodiak 3|2615
+kodiak|Kodiak 4|2728
+kodiak|Kodiak 5|3067
+kodiak|Kodiak 6|2922
+kodiak|Kodiak Cale|2511
+laohu|LHU-2B|1771
+laohu|LHU-3B|1497
+laohu|LHU-3C|1878
+laohu|LHU-3L|-1
+laohu|LHU-4E|-1
+locust|C|672
+locust|LCT-1E|553
+locust|LCT-1E2|-1
+locust|LCT-1L|474
+locust|LCT-1M|424
+locust|LCT-1P|-1
+locust|LCT-1S|440
+locust|LCT-1V|432
+locust|LCT-1V2|568
+locust|LCT-1Vb|642
+locust|LCT-1Y|-1
+locust|LCT-1Y2|-1
+locust|LCT-2C|-1
+locust|LCT-3D|436
+locust|LCT-3M|522
+locust|LCT-3S|483
+locust|LCT-3V|490
+locust|LCT-5M|719
+locust|LCT-5M2|693
+locust|LCT-5M3|929
+locust|LCT-5S|509
+locust|LCT-5T|520
+locust|LCT-5V|665
+locust|LCT-5W|695
+locust|LCT-5W2|787
+locust|LCT-6M|956
+locust|LCT-7S|706
+locust|LCT-7V|585
+locust|LCT-7V2|634
+loki|Loki A|1948
+loki|Loki B|1592
+loki|Loki C|2076
+loki|Loki D|2145
+loki|Loki E|2304
+loki|Loki F|1839
+loki|Loki G|1943
+loki|Loki H|1952
+loki|Loki J|2415
+loki|Loki M|2200
+loki|Loki Prime|-1
+loki|Loki T|2444
+longbow|LGB-0C|-1
+longbow|LGB-0H|1839
+longbow|LGB-0W|1377
+longbow|LGB-0W2|1410
+longbow|LGB-0W Longbow Vijay|-1
+longbow|LGB-10C|-1
+longbow|LGB-10K|1791
+longbow|LGB-12C|1686
+longbow|LGB-12R|1979
+longbow|LGB-13C|1397
+longbow|LGB-13NAIS|1806
+longbow|LGB-14C|1421
+longbow|LGB-14C2|1291
+longbow|LGB-14Q|1828
+longbow|LGB-14V|1763
+longbow|LGB-7Q|1618
+longbow|LGB-7V|1816
+longbow|LGB-8C|1653
+longbow|LGB-8V|1808
+madcat|BLO|2611
+madcat|Bounty Hunter|2829
+madcat|Bounty Hunter 2|2799
+madcat|Mad Cat A|2854
+madcat|Mad Cat B|2224
+madcat|Mad Cat C|2500
+madcat|Mad Cat D|2682
+madcat|Mad Cat E|2444
+madcat|Mad Cat F|2764
+madcat|Mad Cat H|2627
+madcat|Mad Cat M|2741
+madcat|Mad Cat N|2862
+madcat|Mad Cat Prime|2737
+madcat|Mad Cat S|2462
+madcat|Mad Cat T|2714
+madcat|Mad Cat TC|2903
+madcat|Mad Cat U|2627
+madcat|Mad Cat W|2791
+madcat|Mad Cat Z|-1
+madcat|Pryde|2900
+marauder|Bounty Hunter model (3015)|1919
+marauder|Bounty Hunter model (3044)|2103
+marauder|Bounty Hunter model (3138)|2708
+marauder|MAD-11D|2263
+marauder|MAD-1R|1420
+marauder|MAD-2R|1630
+marauder|MAD-2T|1646
+marauder|MAD-3D|1470
+marauder|MAD-3D Marauder Sanchez|-1
+marauder|MAD-3J|-1
+marauder|MAD-3L|1369
+marauder|MAD-3M|1335
+marauder|MAD-3R|1363
+marauder|MAD-3V|-1
+marauder|MAD-4X|-1
+marauder|MAD-5CS|1648
+marauder|MAD-5D|1787
+marauder|MAD-5D-DC|1787
+marauder|MAD-5L|2286
+marauder|MAD-5M|1471
+marauder|MAD-5R|1877
+marauder|MAD-5S|1799
+marauder|MAD-5T|1750
+marauder|MAD-6L|2322
+marauder|MAD-7C|1810
+marauder|MAD-7D|1986
+marauder|MAD-7D Marauder Von Staskov|-1
+marauder|MAD-7M|1908
+marauder|MAD-7R|1832
+marauder|MAD-7S|1903
+marauder|MAD-9D|1967
+marauder|MAD-9M|1704
+marauder|MAD-9M2|1875
+marauder|MAD-9S|1786
+marauder|MAD-9W|1788
+marauder|MAD-9W2|1868
+marauder|MAD-SD Marauder Douglass|1459
+marauder|Marauder C|1711
+marauder|Red Hunter (3146)|2509
+marauder2c|Marauder IIC 10|2877
+marauder2c|Marauder IIC 2|2244
+marauder2c|Marauder IIC 3|2445
+marauder2c|Marauder IIC 4|3447
+marauder2c|Marauder IIC 5|2386
+marauder2c|Marauder IIC 6|2646
+marauder2c|Marauder IIC 7|2843
+marauder2c|Marauder IIC 8|2554
+marauder2c|Marauder IIC 9|2595
+menshen|Men Shen A|1529
+menshen|Men Shen B|1484
+menshen|Men Shen C|1435
+menshen|Men Shen D|1581
+menshen|Men Shen E|1625
+menshen|Men Shen F|1648
+menshen|Men Shen G|2267
+menshen|Men Shen Li|1550
+menshen|Men Shen U|1725
+menshen|MS1-O|1550
+orion|ON1-C|973
+orion|ON1-H|1199
+orion|ON1-K|1429
+orion|ON1-KA|1429
+orion|ON1-Kb|1617
+orion|ON1-K Kerensky|1821
+orion|ON1-K Muller|1224
+orion|ON1-M|1414
+orion|ON1-MA|1501
+orion|ON1-MB|1472
+orion|ON1-MC|1501
+orion|ON1-MD|1597
+orion|ON1-M-DC|1444
+orion|ON1-V|1298
+orion|ON1-VA|1328
+orion|ON1-V-DC|1310
+orion|ON2-M|1828
+orion|ON3-M|1826
+orion|ON3-MX|1849
+orion|Orion C|2343
+orion|Orion C 2|2026
+orion2c|Orion IIC Burton|-1
+puma|Puma A|1437
+puma|Puma B|1422
+puma|Puma C|1372
+puma|Puma D|1255
+puma|Puma E|1272
+puma|Puma H|1453
+puma|Puma I|1575
+puma|Puma J|1222
+puma|Puma K|1281
+puma|Puma L|1738
+puma|Puma Prime|2083
+puma|Puma S|1427
+puma|Puma T|2182
+puma|Puma TC|1247
+raven|RVN-1X|589
+raven|RVN-2X|887
+raven|RVN-3L|710
+raven|RVN-3Ld|-1
+raven|RVN-3M|659
+raven|RVN-3X|640
+raven|RVN-3X Raven X|1050
+raven|RVN-4L|873
+raven|RVN-4LC|884
+raven|RVN-4Lr|989
+raven|RVN-4N-L|-1
+raven|RVN-4R-L|-1
+raven|RVN-4X|820
+raven|RVN-5L|1035
+raven|RVN-SR Shattered Raven|601
+raven|RVN-SS Shattered Raven|904
+rifleman|RFL-1N|931
+rifleman|RFL-2N|1093
+rifleman|RFL-3C|1066
+rifleman|RFL-3Cr|1129
+rifleman|RFL-3N|1039
+rifleman|RFL-3N Rifleman Janos Marik|-1
+rifleman|RFL-3N Rifleman Legend Killer|1101
+rifleman|RFL-3N Rifleman Legend Killer 2|1209
+rifleman|RFL-3N Rifleman Sneede|1248
+rifleman|RFL-3N Rifleman Sneede II|2165
+rifleman|RFL-4D|1173
+rifleman|RFL-4D Rifleman Cyrus|-1
+rifleman|RFL-5CS|1303
+rifleman|RFL-5D|1395
+rifleman|RFL-5M|1227
+rifleman|RFL-6D|1274
+rifleman|RFL-6X|1464
+rifleman|RFL-7G|1302
+rifleman|RFL-7M|1521
+rifleman|RFL-7N|1398
+rifleman|RFL-7N2|1452
+rifleman|RFL-7N2 Rifleman Habeas Corpus|-1
+rifleman|RFL-7X|1645
+rifleman|RFL-8D|1777
+rifleman|RFL-8X|1798
+rifleman|RFL-9T|1546
+rifleman|RFL-X3 Rifleman MUSE WIND|2012
+rifleman|Rifleman C|1335
+rifleman|Rifleman C 2|2150
+rifleman|Rifleman C 3|1871
+rifleman|Rubinsky's Rifleman|-1
+ryoken|Ryoken A|2319
+ryoken|Ryoken Attwater|1482
+ryoken|Ryoken B|2281
+ryoken|Ryoken C|1881
+ryoken|Ryoken D|1863
+ryoken|Ryoken E|2113
+ryoken|Ryoken F|2227
+ryoken|Ryoken G|2152
+ryoken|Ryoken H|2061
+ryoken|Ryoken I|2319
+ryoken|Ryoken J|2300
+ryoken|Ryoken K|2001
+ryoken|Ryoken Kotare|2382
+ryoken|Ryoken P|2213
+ryoken|Ryoken Prime|2073
+ryoken|Ryoken T|2280
+ryoken|Ryoken TC|2373
+ryoken|Ryoken Z|-1
+shadowcat|Shadow Cat A|2220
+shadowcat|Shadow Cat B|2420
+shadowcat|Shadow Cat C|2199
+shadowcat|Shadow Cat D|2298
+shadowcat|Shadow Cat E|2084
+shadowcat|Shadow Cat F|2997
+shadowcat|Shadow Cat H|2155
+shadowcat|Shadow Cat I|2408
+shadowcat|Shadow Cat J|1802
+shadowcat|Shadow Cat M|2438
+shadowcat|Shadow Cat Prime|2156
+shadowcat|Shadow Cat T|1852
+shadowcat|Shadow Cat TC|1378
+shayu|SYU-2B|1488
+shayu|SYU-2B Bulldog|1419
+shayu|SYU-4B|1348
+shayu|SYU-6B|1503
+shootist|ST-8A|1507
+shootist|ST-8C|1528
+shootist|ST-9C|1727
+starslayer|STY-2C|1365
+starslayer|STY-2C-EC|1401
+starslayer|STY-3C|1508
+starslayer|STY-3D|1593
+starslayer|STY-3Dr|1781
+starslayer|STY-4C|2218
+thor|Thor A|2145
+thor|Thor AA|2216
+thor|Thor B|2159
+thor|Thor C|2379
+thor|Thor D|2643
+thor|Thor E|2612
+thor|Thor F|2186
+thor|Thor G|2452
+thor|Thor H|2536
+thor|Thor HH|2490
+thor|Thor J|2666
+thor|Thor M|2251
+thor|Thor Prime|2298
+thor|Thor Q|2479
+thor|Thor T|2355
+thor|Thor U|3092
+thor|Thor Z|-1
+uller|BLO|998
+uller|Uller A|1310
+uller|Uller B|1088
+uller|Uller C|1150
+uller|Uller D|1142
+uller|Uller E|1418
+uller|Uller F|1219
+uller|Uller G|1368
+uller|Uller H|1214
+uller|Uller I|1936
+uller|Uller J|1178
+uller|Uller K|1109
+uller|Uller Prime|-1
+uller|Uller R|1232
+uller|Uller S|1342
+uller|Uller T|1397
+uller|Uller U|1434
+uller|Uller V|974
+uller|Uller W|1431
+urbanmech|UM-AIV|603
+urbanmech|UM-R100 SuburbanMech|915
+urbanmech|UM-R27|610
+urbanmech|UM-R50|-1
+urbanmech|UM-R60|504
+urbanmech|UM-R60G|-1
+urbanmech|UM-R60L|470
+urbanmech|UM-R60R|-1
+urbanmech|UM-R61|-1
+urbanmech|UM-R62|-1
+urbanmech|UM-R63|540
+urbanmech|UM-R68|561
+urbanmech|UM-R69|589
+urbanmech|UM-R70|724
+urbanmech|UM-R80|699
+urbanmech|UM-R90 SuburbanMech|773
+urbanmech|UM-R93|894
+urbanmech|UM-R96|852
+victor|Victor C|1925
+victor|VTR-10D|1894
+victor|VTR-10L|2279
+victor|VTR-10S|2034
+victor|VTR-11D|2021
+victor|VTR-12D|-1
+victor|VTR-9A|1236
+victor|VTR-9A1|1302
+victor|VTR-9B|1370
+victor|VTR-9B Victor Kataga|-1
+victor|VTR-9B Victor Li|1625
+victor|VTR-9B Victor Shoji|-1
+victor|VTR-9D|1717
+victor|VTR-9K|-1
+victor|VTR-9K2 Victor St. James|2006
+victor|VTR-9Ka|1594
+victor|VTR-9S|1360
+victor|VTR-C|1717
+victor|VTR-Cr|1465
+vulcan|VL-2T|642
+vulcan|VL-3T|-1
+vulcan|VL-4T|-1
+vulcan|VL-5T|942
+vulcan|VT-2T Vulcan Timms|-1
+vulcan|VT-5M|811
+vulcan|VT-5ML Vulcan Aladdin|-1
+vulcan|VT-5S|833
+vulcan|VT-5Sr|1210
+vulcan|VT-6C|959
+vulcan|VT-6M|-1
+vulcan|VT-7T|1499
+vulture|Mad Dog Mk. II|-1
+vulture|Vulture A|1923
+vulture|Vulture B|2284
+vulture|Vulture C|1892
+vulture|Vulture D|2447
+vulture|Vulture DD|1970
+vulture|Vulture E|2031
+vulture|Vulture F|2300
+vulture|Vulture G|2503
+vulture|Vulture H|2097
+vulture|Vulture I|2042
+vulture|Vulture Prime|2351
+vulture|Vulture S|2676
+vulture|Vulture T|2555
+vulture|Vulture U|2488
+vulture|Vulture V|2182
+warhawk|Warhawk A|2399
+warhawk|Warhawk B|2320
+warhawk|Warhawk C|2998
+warhawk|Warhawk D|2474
+warhawk|Warhawk E|2895
+warhawk|Warhawk F|2775
+warhawk|Warhawk G|2909
+warhawk|Warhawk H|2601
+warhawk|Warhawk I|3026
+warhawk|Warhawk L|3687
+warhawk|Warhawk Prime|3194
+warhawk|Warhawk T|2938
+warhawk|Warhawk Tara|-1
+werewolf|WER-LF-004|802
+werewolf|WER-LF-005|1082
+wolfhound|Unnamed Lyran Variant|-1
+wolfhound|WLF-1|949
+wolfhound|WLF-1A|967
+wolfhound|WLF-1 Allard|1941
+wolfhound|WLF-1B|967
+wolfhound|WLF-2|1061
+wolfhound|WLF-2H|1511
+wolfhound|WLF-2X|2017
+wolfhound|WLF-3M|786
+wolfhound|WLF-3S|1179
+wolfhound|WLF-4W|-1
+wolfhound|WLF-4WA|1050
+wolfhound|WLF-5|1290
+wolfhound|WLF-6S|1266
+zeus|ZEU-10WB|2075
+zeus|ZEU-11S|2280
+zeus|ZEU-5S|1499
+zeus|ZEU-5T|1729
+zeus|ZEU-6A|1405
+zeus|ZEU-6S|-1
+zeus|ZEU-6T|1436
+zeus|ZEU-6Y|1323
+zeus|ZEU-9S|1639
+zeus|ZEU-9S2|1769
+zeus|ZEU-9S-DC|1612
+zeus|ZEU-9T|1835
+zeus|Zeus Leonidas|1878

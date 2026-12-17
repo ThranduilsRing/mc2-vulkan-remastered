@@ -977,6 +977,7 @@ mc2_height_slice(layout_stock_mounts code/logisticsvariant.cpp
     "omniMech = mc2pkg::stockOmniMech(authoredName);" "if (!stockMountsKnown)")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_stock_mounts.inc" CONTENT "${layout_stock_mounts}")
 set_source_files_properties(test_results_ui_canvas.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_RESULTS_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
+set_source_files_properties(test_canon_variants.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_CANON_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_chassis_layout.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
     COMPILE_DEFINITIONS "MC2_LAYOUT_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
