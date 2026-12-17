@@ -176,24 +176,68 @@ def load_ledger() -> dict[str, str]:
     return fails
 
 
-def run_module(mod: str, env=None) -> tuple[str, int, list[str], str]:
+# Long-pole split (gate speed 12-17): the contracts row's wall was one module's wall (test_merge_speedups 250 s, test_lane_merge
+# 139 s, test_control_map_tool 129 s under merge load) while the other workers sat idle. A module whose last recorded run took
+# SPLIT_SECS or more runs its tests across SPLIT_WORKERS pytest-xdist workers, and the slowest modules start first.
+SPLIT_SECS = float(os.environ.get("MC2_TEST_SPLIT_SECS") or 40)
+SPLIT_WORKERS = int(os.environ.get("MC2_TEST_SPLIT_WORKERS") or 4)   # 0 = never split
+
+
+def xdist_available() -> bool:
+    import importlib.util
+    return importlib.util.find_spec("xdist") is not None
+
+
+def split_workers(secs: float, available: bool) -> int:
+    """xdist workers for a module whose last run took `secs` (0 = run it in one process)."""
+    return SPLIT_WORKERS if available and SPLIT_WORKERS > 1 and secs >= SPLIT_SECS else 0
+
+
+def recorded_runs(cache, tier: str) -> dict:
+    """{module: entry} with each module's last recorded run time. A disabled cache (--no-cache, nightly) still reads the
+    shared file for timings only: it never decides a hit."""
+    if cache.enabled:
+        return cache.entries
+    try:
+        import json
+        import module_test_cache as mtc
+        with open(mtc._cache_file(ROOT, tier), encoding="utf-8") as f:
+            return json.load(f).get("modules") or {}
+    except (OSError, ValueError, subprocess.CalledProcessError, AttributeError):
+        return {}
+
+
+def longest_first(mods: list[str], prior: dict) -> list[str]:
+    """Submission order: longest last-recorded run first (unknown = 0), ties in module order."""
+    return sorted(mods, key=lambda m: -prior.get(m, 0))
+
+
+def run_module(mod: str, env=None, workers: int = 0) -> tuple[str, int, list[str], str]:
     """Run one module; retry ONCE when it failed without naming a test.
 
     A non-zero exit with no FAILED/ERROR node id (except a timeout) is an infrastructure hiccup
     (measured: a transient WinError 2 during collection while ~16 contract rows
     ran in parallel), not a test verdict. A real test failure is deterministic
     and is never retried.
+
+    workers > 1 runs the module under pytest-xdist. A red split run (other than a timeout) is re-run in one process and that
+    run is the verdict (the pre-split behaviour), so a module that is not xdist-safe costs time, never a false red or green.
     """
+    if workers > 1:
+        res = _run_module_once(mod, env, workers)
+        if res[1] in (0, 124):
+            return res
+        print(f"[run_tests] {mod}: split run red (rc={res[1]}); verdict from a one-process re-run", flush=True)
     res = _run_module_once(mod, env)
     if res[1] not in (0, 124) and not res[2]:
         res = _run_module_once(mod, env)
     return res
 
 
-def _run_module_once(mod: str, env=None) -> tuple[str, int, list[str], str]:
+def _run_module_once(mod: str, env=None, workers: int = 0) -> tuple[str, int, list[str], str]:
     """Return (module, rc, failed node ids, tail of output)."""
     try:
-        p = subprocess.run(PYTEST + [mod], cwd=ROOT, capture_output=True,
+        p = subprocess.run(PYTEST + (["-n", str(workers)] if workers > 1 else []) + [mod], cwd=ROOT, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, env=env,
                            **console_child.child_kwargs(redirected=True))
         text, rc = (p.stdout or "") + (p.stderr or ""), p.returncode
@@ -228,11 +272,15 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
         cache.tree_key()          # computed once, before anything runs: the pre-run state of the tree
     infos: dict[str, dict] = {}
 
+    prior = {m: float((recorded_runs(cache, tier).get(m) or {}).get("secs") or 0) for m in mods}
+    can_split = xdist_available()
+
     def one(mod):
         def run(env):
             env = dict(env)
             env.pop("MC2_GATE_BASE", None)  # selection belongs to this runner, not pytest's fixture repositories
-            res = run_module(mod, env)
+            w = split_workers(prior[mod], can_split)
+            res = run_module(mod, env, workers=w) if w else run_module(mod, env)
             return res[1], res[3], res
         res, hit, info = mtc.run_with_cache(cache, mod, "pytest:" + mod, run)
         if hit:
@@ -241,7 +289,9 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
         return res
 
     with cf.ThreadPoolExecutor(max_workers=jobs) as ex:
-        results = list(ex.map(one, mods))
+        # longest recorded run first (LPT), so a long pole never starts last; results stay in module order
+        futs = {m: ex.submit(one, m) for m in longest_first(mods, prior)}
+        results = [futs[m].result() for m in mods]
     cache.save()
     if report or os.environ.get("MC2_TEST_CACHE_REPORT") == "1":
         print(f"[test-cache:{tier}] {cache.stats['hit']} hit, {cache.stats['ran']} ran, "

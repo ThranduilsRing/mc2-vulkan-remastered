@@ -85,6 +85,61 @@ def test_gate_base_only_controls_outer_selection(monkeypatch):
     assert os.environ["MC2_GATE_BASE"] == "window-base"
 
 
+def test_split_workers_only_for_long_modules_with_xdist(monkeypatch):
+    import run_tools_tests as runner
+    monkeypatch.setattr(runner, "SPLIT_SECS", 40.0)
+    monkeypatch.setattr(runner, "SPLIT_WORKERS", 4)
+    assert runner.split_workers(250.0, True) == 4
+    assert runner.split_workers(39.9, True) == 0
+    assert runner.split_workers(250.0, False) == 0          # no xdist: one process, as before
+    monkeypatch.setattr(runner, "SPLIT_WORKERS", 0)
+    assert runner.split_workers(250.0, True) == 0           # MC2_TEST_SPLIT_WORKERS=0 turns it off
+
+
+def test_longest_recorded_module_is_submitted_first():
+    import run_tools_tests as runner
+    order = runner.longest_first(["a.py", "b.py", "c.py", "d.py"], {"b.py": 5.0, "c.py": 250.0, "d.py": 5.0})
+    assert order == ["c.py", "b.py", "d.py", "a.py"]
+
+
+@pytest.mark.parametrize("split_rc,serial_rc,expect_rc,expect_calls", [
+    (0, None, 0, [4]),            # green split run is the verdict
+    (124, None, 124, [4]),        # a timeout is a verdict: never re-run
+    (1, 0, 0, [4, 0]),            # red split, green one-process run: not xdist-safe, the one-process run decides
+    (1, 1, 1, [4, 0]),            # red both ways: red (fail-closed)
+])
+def test_split_run_red_is_decided_by_a_one_process_rerun(monkeypatch, split_rc, serial_rc, expect_rc, expect_calls):
+    import run_tools_tests as runner
+    calls = []
+    def once(mod, env=None, workers=0):
+        calls.append(workers)
+        rc = split_rc if workers else serial_rc
+        return mod, rc, (["m.py::t"] if rc else []), "tail"
+    monkeypatch.setattr(runner, "_run_module_once", once)
+    assert runner.run_module("m.py", {}, workers=4)[1] == expect_rc
+    assert calls == expect_calls
+
+
+def test_run_all_splits_the_recorded_long_pole_and_keeps_module_order(monkeypatch, tmp_path):
+    import run_tools_tests as runner
+    monkeypatch.setattr(runner, "xdist_available", lambda: True)
+    monkeypatch.setattr(runner, "SPLIT_SECS", 40.0)
+    monkeypatch.setattr(runner, "SPLIT_WORKERS", 4)
+    cache_file = tmp_path / "cache-dir" / "mc2_testcache_test.json"
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    cache_file.write_text(json.dumps({"modules": {"slow.py": {"secs": 250.0}, "fast.py": {"secs": 2.0}}, "memo": {}}))
+    started, seen = [], {}
+    def fake(mod, env, workers=0):
+        started.append(mod)
+        seen[mod] = workers
+        return mod, 0, [], "1 passed"
+    monkeypatch.setattr(runner, "run_module", fake)
+    res = runner.run_all(["fast.py", "new.py", "slow.py"], 1, "test", False, False)
+    assert [r[0] for r in res] == ["fast.py", "new.py", "slow.py"]
+    assert started[0] == "slow.py"
+    assert seen == {"slow.py": 4, "fast.py": 0, "new.py": 0}
+
+
 def _git(repo, *a):
     console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], check=True, capture_output=True)
 
