@@ -422,6 +422,7 @@ class BldgAppearance : public ObjectAppearance
 			long currentLOD = 0;
 			bool valid = false;
 			uint32_t frame = 0;          // the extract clock frame that captured it: a record from another frame is not this draw's
+			OverlayRecord overlay;       // ENGINE-ARCH-01.5 S3: selection bars/text inputs
 		};
 		DrawRecord drawRecord_;
 		bool drawRecordCurrent() const;
@@ -848,6 +849,7 @@ class TreeAppearance : public ObjectAppearance
 			long objectNameId = -1;
 			bool valid = false;
 			uint32_t frame = 0;
+			OverlayRecord overlay;   // ENGINE-ARCH-01.5 S3: selection bars/brackets/text inputs
 		};
 		DrawRecord drawRecord_;
 		bool drawRecordCurrent() const;
