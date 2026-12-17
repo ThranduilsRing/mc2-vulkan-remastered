@@ -90,6 +90,8 @@ struct StageOutput {
 
 // 1 = double-sided pipeline: the lighting runs for the back face too. 0 = single-sided (CULL_BACK): front lighting only.
 [[vk::constant_id(11)]] const int kTwoSided = 1;
+// 1 = the opaque core pipeline (the FS's kOpaqueOnly: its discards compiled out). Both stages get the same specialization info.
+[[vk::constant_id(2)]] const int kOpaqueOnly = 0;
 
 // Per-type hot-colour magic: the emission colours of the three night tags (windows, outside building lights, building base lights), taken from the type's ini.
 // Three float4 per type in the order pink, yellow, green; indexed by inst.typeID. Same table the GL prop shader reads.
@@ -186,6 +188,19 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     float3 canopy = uFrame.hotTableReady != 0 && canopyBase + 2u < hotCount
         ? float3(uTypeHot[canopyBase].w, uTypeHot[canopyBase+1u].w, uTypeHot[canopyBase+2u].w) : float3(0);
     bool tree = canopy.y > 0.0 && (inst.flags & 2u) == 0u;
+    int4 packet = packetHalf(output.vPacketIdx, 0u);
+    // Tree on a fringe row: the FS discards every such fragment (propCoverage cuts all tree fringe fragments;
+    // the opaque-fragment cut drops the rest), except on an alpha-ON packet without the alpha-test bit, which
+    // routeFringe never emits. vTree.y > 0.5 there iff `tree` here (0, or 0.6..1 on every vertex). Clip the
+    // primitive instead of rasterizing it: no fragment of it ever wrote colour or depth.
+    if (kOpaqueOnly == 0 && tree) {
+        int4 fs = packetHalf(output.vPacketIdx, 1u);   // x: packetAlphaTest, y: coverageFringePass (the FS's half)
+        bool alphaOn = uFrame.materialReadyOn != 0 && packet.y >= 0;   // the FS's alpha-ON branch (vLayerOn >= 0)
+        if (fs.y != 0 && (fs.x != 0 || !alphaOn)) {
+            position = float4(2.0, 2.0, 2.0, 1.0);   // outside x <= w and y <= w on all three vertices: clipped whole
+            return output;
+        }
+    }
     output.vTree = float4(1.0, tree ? 1.0 : 0.0, 1.0, 1.0);
     // Forest light bake (flags[8..31]): sun shadow-line height, crown-base and crown-top sky occlusion.
     // hn = vertex height in tree-top units (crown centre 0.65, crown top 1.0); crowns are lit above the shadow line.
@@ -226,7 +241,6 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     }
     output.vNormalStuff = mul(localNormal, (float3x3)transpose(inst.modelMatrix));
     output.vBackNormalStuff = mul(backNormal, (float3x3)transpose(inst.modelMatrix));
-    int4 packet = packetHalf(output.vPacketIdx, 0u);
     output.vLayer = uFrame.materialReady != 0 ? packet.x : -1;
     output.vLayerOn = uFrame.materialReadyOn != 0 ? packet.y : -1;
     output.vUvScale = asfloat(packet.zw);
