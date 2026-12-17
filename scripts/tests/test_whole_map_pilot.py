@@ -59,3 +59,81 @@ def test_whole_frame_view_file_carries_noclamp_token():
     text = rvc.whole_map_view_text(120.5, 27000.0, 30)
     assert text.endswith(" NOCLAMP=1")
     assert text.startswith("X=0 Y=120.5 Z=0 ROT=0 ANGLE=30 ALT=27000.0")
+
+
+# --- TERRAIN-06 lens + sweep (draft 1217c): the S2 pilot fitted 40 deg while the install rendered its preset's 65 deg ---
+
+def test_preset_lenses_mirror_the_engine_table():
+    import re
+    src = (ROOT / "mclib" / "camera.cpp").read_text(encoding="utf-8", errors="replace")
+    table = src[src.index("kCameraPresets[Camera::kPresetCount]"):]
+    fovs = tuple(float(m) for m in re.findall(r"\{\s*([\d.]+)f\s*,", table[:table.index("};")]))
+    assert fovs == rvc.WM_PRESET_FOV
+
+
+@pytest.mark.parametrize("options,lens", [
+    ({}, 65.0),                                        # RenderOptions default: CameraView 2 (BT-like), CameraFov 0
+    ({"CameraView": 0, "CameraFov": 0.0}, 40.0),
+    ({"CameraView": 1}, 55.0),
+    ({"CameraView": 2, "CameraFov": 40.0}, 40.0),      # the option wins over the preset
+    ({"CameraFov": 120.0}, 90.0), ({"CameraFov": 10.0}, 30.0),
+    ({"CameraView": 7}, 65.0),
+])
+def test_lens_follows_camera_effective_fov(options, lens):
+    assert rvc.whole_map_lens(options) == lens
+
+
+def test_the_s2_symptom_is_the_lens():
+    # fitted for 40 deg, rendered at 65 deg: the map spans ~54 % of the frame instead of 95 %
+    ty, dist = rvc.fit_whole_map(*MAP, 30)
+    corners = rvc.whole_map_corners(*MAP)
+    wide = rvc.whole_map_frame_stats(rvc.whole_map_project(corners, ty, 460.0, dist, 30, hfov=65.0))[0]
+    assert 0.50 <= wide <= 0.60
+    ty, dist = rvc.fit_whole_map(*MAP, 30, hfov=65.0)
+    frac, worst = rvc.whole_map_frame_stats(rvc.whole_map_project(corners, ty, 460.0, dist, 30, hfov=65.0))
+    assert 0.90 <= frac <= 0.98 and worst <= 0.98
+
+
+def test_env_pins_the_lens_after_any_declared_override():
+    assert rvc.whole_map_env({})["MC2_OPTIONS_OVERRIDE"] == "CameraFov=40"
+    env = rvc.whole_map_env({"MC2_OPTIONS_OVERRIDE": "Shadows=0", "MC2_VK_DEVICE": "xtx"})
+    assert env["MC2_OPTIONS_OVERRIDE"] == "Shadows=0,CameraFov=40" and env["MC2_VK_DEVICE"] == "xtx"
+
+
+def test_pinned_lens_is_what_the_options_record_predicts(tmp_path):
+    from smoke_lib import render_options_pin
+    (tmp_path / "options.cfg").write_text("l CameraView = 2\n", encoding="latin-1")
+    rec = render_options_pin.record(tmp_path, rvc.whole_map_env({}))
+    assert rvc.whole_map_lens(render_options_pin.values_of(rec)) == 40.0
+
+
+def test_check_flags_a_lens_mismatch():
+    want = {"alt": 20000.0, "proj": 30}
+    side = {"cap_alt": 20000.0, "cap_proj": 30.0, "render_options": {"CameraView": 2, "CameraFov": 0.0}}
+    ok, why = rvc.whole_map_check(side, want, hfov=40.0)
+    assert not ok and why == ["lens 65 deg vs fitted 40 deg"]
+    assert rvc.whole_map_check(dict(side, render_options={"CameraFov": 40.0}), want, hfov=40.0) == (True, [])
+    assert rvc.whole_map_check(side, want) == (True, [])     # normal-distance frames do not check the lens
+
+
+def test_sweep_missions_refuses_non_stock_and_sorts():
+    stems = rvc.whole_map_sweep_missions()
+    assert "mc2_01" in stems and stems == sorted(stems)
+    assert rvc.whole_map_sweep_missions(["mc2_02", "mc2_01"]) == ["mc2_01", "mc2_02"]
+    with pytest.raises(ValueError):
+        rvc.whole_map_sweep_missions(["not_a_mission"])
+
+
+def test_sheet_captions_and_flags_failures(tmp_path):
+    from PIL import Image
+    rows = []
+    for i, ok in enumerate((True, False)):
+        png = tmp_path / f"m{i}.png"
+        Image.new("RGB", (64, 36), (40 * i, 90, 30)).save(png)
+        rows.append({"kind": "whole", "png": str(png), "pitch": 30, "mission": f"m{i}", "present": True, "fail": [], "check_ok": ok})
+    rows.append({"kind": "normal", "png": str(tmp_path / "m0.png"), "pitch": 30})
+    sheet = rvc.whole_map_sheet(rows, tmp_path / "sheet.png", thumb=64, columns=6)
+    with Image.open(sheet) as im:
+        assert im.size == (128, 36 + 20)
+        assert im.getpixel((64 + 1, 1)) == (220, 40, 40)       # the failed frame is outlined red
+    assert rvc.whole_map_sheet([], tmp_path / "none.png") is None
