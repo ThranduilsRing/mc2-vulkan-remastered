@@ -255,3 +255,18 @@ def test_timing_run_does_not_grade_intro_state_rules():
 
     assert "video_floor_missing" in run().buckets                                   # smoke and gate runs still grade it
     assert "video_floor_missing" not in run(timing_intro_skipped=True).buckets      # an intro-skipped timing run never requests the video
+
+
+# PERF-03.10 acceptance preset (plans/PERF-03.10-accept-table-1217.md).
+def test_accept_preset_expands_in_place():
+    names = profile_4k.scene_names("battle-day,accept-3ms")
+    assert names[0] == "battle-day" and names[1:] == list(profile_4k.ACCEPT_SCENES)
+    assert {"mc2_01@p12", "mc2_10@p25+night", "mc2_24@p25"} <= set(names)
+
+
+def test_accept_rows_judge_missions_and_only_report_battles():
+    def scene(name, p50):
+        return {"scene": name, "gpu_frame": {"p50_ms": p50, "p99_ms": p50 + 1}, "passes": {"Terrain": {"p50_ms": p50 / 2}, "SMAA": {"p50_ms": 0.2}}}
+    rows = profile_4k.accept_rows([scene("mc2_01@p12", 2.4), scene("mc2_10@p25+night", 7.9), scene("battle-day", 16.4)])
+    assert [r[3] for r in rows] == ["PASS", "FAIL (+4.90)", "REPORTED"]
+    assert rows[1][4].startswith("Terrain 3.95")

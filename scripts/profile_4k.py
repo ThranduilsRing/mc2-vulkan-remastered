@@ -40,6 +40,29 @@ STOCK_SCENES = ("mc2_01", "mc2_10", "mc2_24")
 OWNER_SCENES = {"owner_100933": ("mc2_01", (3604.4360, 648.5728, -174.5, 20.375, 1729.8385), 30000),
                 "owner_wolfman": ("mc2_10", (-2880.0, 2752.0, 0.0, 60.0, 6000.0), 30000)}
 ALL_SCENES = ("battle-day", "battle-night") + STOCK_SCENES + tuple(OWNER_SCENES)
+# PERF-03.10 acceptance set (owner 12-12 17:24: 3 ms GPU at native 4096x2160 per required mission+pose, battles reported separately toward the
+# same target). One pose per launch, so no first-pose carry-over; mc2_10 is the night pose of every earlier table.
+ACCEPT_TARGET_MS = 3.0
+ACCEPT_SCENES = ("mc2_01@p12", "mc2_01@p25", "mc2_10@p12+night", "mc2_10@p25+night", "mc2_24@p12", "mc2_24@p25", "battle-day", "battle-night")
+PRESETS = {"accept-3ms": ACCEPT_SCENES}
+
+
+def scene_names(text):
+    """--scenes: comma list; a preset name expands in place (accept-3ms)."""
+    return [s for part in text.split(",") for s in PRESETS.get(part, (part,))]
+
+
+def accept_rows(scenes):
+    """Acceptance table rows: (scene, GPU p50, GPU p95-or-p99, verdict vs ACCEPT_TARGET_MS, top three passes). Battles are reported, never PASS/FAIL."""
+    rows = []
+    for s in scenes:
+        g = s["gpu_frame"]
+        tail = g.get("p95_ms", g.get("p99_ms"))
+        battle = s["scene"].startswith("battle")
+        verdict = "REPORTED" if battle else ("PASS" if g["p50_ms"] <= ACCEPT_TARGET_MS else f"FAIL (+{g['p50_ms'] - ACCEPT_TARGET_MS:.2f})")
+        top = sorted(s["passes"].items(), key=lambda kv: kv[1]["p50_ms"], reverse=True)[:3]
+        rows.append((s["scene"], g["p50_ms"], tail, verdict, ", ".join(f"{k} {v['p50_ms']:.2f}" for k, v in top)))
+    return rows
 MIN_SAMPLES = 1000         # valid frames per scene and metric below which a scene is rejected (PERF-03.1 plan thresholds)
 MAX_MISSING_GPU = 0.01     # share of CPU frames without a complete GPU row
 HITCH_FLOOR_MS = 16.7
@@ -415,6 +438,10 @@ def write_reports(out, sha, scenes, note):
         md += [f"### {s['scene']}", "", "| pass | p50 | p99 | max |", "|---|---:|---:|---:|"]
         rows = sorted(s["passes"].items(), key=lambda kv: kv[1]["p50_ms"], reverse=True)
         md += [f"| {k} | {v['p50_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |" for k, v in rows] + [""]
+    if any(s["scene"] in ACCEPT_SCENES for s in scenes):
+        md += [f"## 3 ms acceptance (GPU frame p50 at native 4096x2160; target {ACCEPT_TARGET_MS} ms; battles reported separately)", "",
+               "| scene | GPU p50 | GPU tail | verdict | top passes p50 |", "|---|---:|---:|---|---|"]
+        md += [f"| {a} | {b:.3f} | {c:.3f} | {d} | {e} |" for a, b, c, d, e in accept_rows([s for s in scenes if s["scene"] in ACCEPT_SCENES])] + [""]
     md += ["Per-frame lists: profile-4k.json (`per_frame`); raw rows: <scene>/frames.jsonl."]
     (out / "profile-4k.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     hl = ["# Ranked hitch list", "", f"Build: main {sha}. Scenes: {', '.join(s['scene'] for s in scenes)}.", "",
@@ -1050,7 +1077,9 @@ def run(args):
     exe = args.exe.resolve() if args.exe else None
     scenario = json.loads(rbb.SCENARIO.read_text(encoding="utf-8"))
     size = (args.width, args.height)
-    names = args.scenes.split(",")
+    names = scene_names(args.scenes)
+    if set(names) & set(ACCEPT_SCENES) and (args.width, args.height) != (4096, 2160):
+        raise RuntimeError("the 3 ms acceptance poses are defined at native 4096x2160: pass --width 4096 --height 2160")
     if args.onscreen:
         onscreen_setup()
     # plan: (scene, directory, exe, arm env, label). Plain runs: one per scene. Arms: per scene, `pairs` interleaved A/B pairs.
@@ -1102,7 +1131,7 @@ def analyze(args):
     out = args.out.resolve()
     sha = args.sha or "unknown"
     scenes, hashes = [], {}
-    for name in args.scenes.split(","):
+    for name in scene_names(args.scenes):
         d = out / name
         if not (d / "frames.jsonl").exists():
             print(f"[profile-4k] NOT RUN: scene {name} is missing {d / 'frames.jsonl'}; no report is written for a partial set", flush=True)
