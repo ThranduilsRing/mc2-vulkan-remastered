@@ -320,7 +320,8 @@ public:
     bool matProbed = false;
 
     static bool exists() {
-        return mc2vk::engineVulkanContextValid() && mc2vk::getOrCreateEngineVulkanContext().islandSlot(IslandSlot::RtScene) != nullptr;
+        auto* ctx = mc2vk::engineVulkanContextIfValid();
+        return ctx && ctx->islandSlot(IslandSlot::RtScene) != nullptr;
     }
     static State& instance() {
         auto& slot = mc2vk::getOrCreateEngineVulkanContext().islandSlot(IslandSlot::RtScene);

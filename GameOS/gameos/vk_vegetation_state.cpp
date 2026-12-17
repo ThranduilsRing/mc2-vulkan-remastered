@@ -21,7 +21,8 @@
 
 namespace mc2veg {
 bool State::exists() {
-    return mc2vk::engineVulkanContextValid() && mc2vk::getOrCreateEngineVulkanContext().islandSlot(mc2vk::IslandSlot::Vegetation) != nullptr;
+    auto* ctx = mc2vk::engineVulkanContextIfValid();
+    return ctx && ctx->islandSlot(mc2vk::IslandSlot::Vegetation) != nullptr;
 }
 
 State& State::instance() {
@@ -31,7 +32,7 @@ State& State::instance() {
 }
 
 void State::release() {
-    if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().retireIsland(mc2vk::IslandSlot::Vegetation);
+    if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->retireIsland(mc2vk::IslandSlot::Vegetation);
 }
 
 void State::clear(mc2vk::VulkanContext& ctx) {

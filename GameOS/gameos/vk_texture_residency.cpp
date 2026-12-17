@@ -25,9 +25,9 @@
 
 namespace mc2vk {
 bool uiTextureServiceReady() { return engineVulkanContextValid() && getOrCreateEnginePresentVk().valid(); }
-bool hasUiImage(RenderCore::TextureHandle handle) { return engineVulkanContextValid() && getOrCreateEngineVulkanContext().textures().contains(handle); }
+bool hasUiImage(RenderCore::TextureHandle handle) { auto* ctx = engineVulkanContextIfValid(); return ctx && ctx->textures().contains(handle); }
 void invalidateUiImage(RenderCore::TextureHandle handle) {
-    if (engineVulkanContextValid()) getOrCreateEngineVulkanContext().textures().invalidate(handle);
+    if (auto* ctx = engineVulkanContextIfValid()) ctx->textures().invalidate(handle);
 }
 void TextureResidency::invalidate(RenderCore::TextureHandle handle) {
     table_->invalidate(handle);

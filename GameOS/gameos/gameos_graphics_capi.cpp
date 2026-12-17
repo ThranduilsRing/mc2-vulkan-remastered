@@ -289,7 +289,7 @@ void __stdcall gos_DestroyTexture( DWORD Handle )
     if (mc2vk::present_thread::enabled()) mc2vk::present_thread::forgetTexture(Handle);
     else {
         mc2vk::getOrCreateEnginePresentVk().releaseHudTextures(Handle);
-        if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().textures().forgetLegacyUi(Handle);
+        if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->textures().forgetLegacyUi(Handle);
     }
     g_gos_renderer->deleteTexture(Handle);
 }
