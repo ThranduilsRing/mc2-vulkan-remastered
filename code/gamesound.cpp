@@ -19,6 +19,8 @@
 #ifndef WARRIOR_H
 #include"warrior.h"
 #endif
+#include "radio_captions.h"
+#include "Gates/preferences_values.h"
 
 #ifndef VIEWER
 #ifndef CONTROLGUI_H
@@ -411,6 +413,10 @@ void GameSoundSystem::update (void)
 			return;
 
 #ifndef VIEWER
+		// ACCESS-01: caption the call as it starts (Captions option, default FALSE: nothing is queued or drawn).
+		if (mc2::options::runtimePreferences().captions)
+			mc2::captions::hudQueue().push(mc2::captions::radioCaption(
+				currentMessage->pilot ? currentMessage->pilot->getName() : nullptr, currentMessage->msgType));
 		if ( currentMessage->movieCode )
 		{
 			ControlGui::instance->playPilotVideo( 
