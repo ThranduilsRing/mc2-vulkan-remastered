@@ -261,6 +261,12 @@ private:
     uint32_t incInstanceCap_ = 0;
     bool incQueryUsed_[mc2vk::kMaxFramesInFlight] = {false, false};
     OwnedBuffer incParams_, incCasterUbo_, incPass_, incInstances_, incHeights_[mc2vk::kMaxFramesInFlight];
+    VkDeviceSize incHeightsBytes_[mc2vk::kMaxFramesInFlight] = {};   // the size incHeights_[par] was made for: an equal-size height change uploads in place
+    // A dirty batch's CPU arrays, reused batch to batch (cleared at the start of each batch; capacity kept).
+    std::vector<InstRun> incRuns_;
+    std::vector<GpuStaticPropInstance> incInst_;
+    std::vector<TileWork> incWorks_;
+    std::vector<uint8_t> incTp_, incUbo_;
     OwnedQueryPool incQueries_;
     VkDescriptorSet incComputeSet_[mc2vk::kMaxFramesInFlight] = {VK_NULL_HANDLE, VK_NULL_HANDLE}, incWindowSet_[mc2vk::kMaxFramesInFlight] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     // MC2_SHADOW_DIAG: the dirty-updated mask read back and compared with a fresh bake of the same state.

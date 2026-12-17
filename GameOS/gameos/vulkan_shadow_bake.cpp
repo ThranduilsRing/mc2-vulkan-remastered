@@ -1295,10 +1295,18 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     mc2shadow::DirtyBatch pendingBatch(dirty_, kSubTilesPerFrame);
     const auto& batch = pendingBatch.tiles;
     const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
-    std::vector<InstRun> runs;
-    std::vector<GpuStaticPropInstance> inst;
-    std::vector<TileWork> works(batch.size());
-    std::vector<uint8_t> tp(batch.size() * kSlice, 0), ubo(batch.size() * kSlice, 0);
+    // PERF-03.3 S2: the batch's CPU arrays are the island's, cleared each batch, so a batch reuses the capacity of the ones before it instead of
+    // allocating (inst grows to thousands of casters on a crater). Contents are rebuilt from empty exactly as the per-batch locals were.
+    auto& runs = incRuns_;
+    auto& inst = incInst_;
+    auto& works = incWorks_;
+    auto& tp = incTp_;
+    auto& ubo = incUbo_;
+    runs.clear();
+    inst.clear();
+    works.assign(batch.size(), TileWork{});
+    tp.assign(batch.size() * kSlice, 0);
+    ubo.assign(batch.size() * kSlice, 0);
     {
     ZoneScopedN("ShadowBake.Dirty.Plan");
     mc2_hitch2::Scope planRegionsScope("shadow.inc.planRegions");
@@ -1325,8 +1333,8 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     if (!incParams_.upload(tp.data(), tp.size(), parBase) || !incCasterUbo_.upload(ubo.data(), ubo.size(), parBase) ||
         (!inst.empty() && !incInstances_.upload(inst.data(), inst.size() * sizeof(GpuStaticPropInstance), instBase))) return false;
     if (incHeightsGen_[par] != heightsGen_ && !uploadIncHeights(par)) return false;
-    writeIncrementalSets(par);
     }
+    { mc2_hitch2::Scope setsScope("shadow.inc.writeSets"); writeIncrementalSets(par); }
     pendingBatch.commit();
 
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Shadow.BakeDirty");
@@ -1416,11 +1424,23 @@ bool ShadowBake::ensureIncremental() {
 // One parity's copy of the height grid the dirty batches read.
 bool ShadowBake::uploadIncHeights(uint32_t par) {
     mc2_hitch2::Scope heightsScope("shadow.inc.heightUpload");
+    const VkDeviceSize bytes = heights_.size() * sizeof(float);
+    // PERF-03.3 S2: a height change (a crater) keeps the grid's size, so the parity's copy is rewritten in place: this parity's previous batch has
+    // retired (the island waited this parity's fence before recording; the in-place incParams_/incInstances_ slices rely on the same guarantee).
+    // A fresh allocation on every height change was a VMA allocation plus a first touch of new memory on the frame (the 80-100 ms first-touch cost
+    // ensureIncremental moved behind the loading screen came back on each crater). Same bytes, same buffer contents: the bake is unchanged.
+    if (incHeights_[par] && incHeightsBytes_[par] == bytes) {
+        mc2_hitch2::Scope inPlaceScope("shadow.inc.heightInPlace");
+        if (!incHeights_[par].upload(heights_.data(), bytes)) return false;
+        incHeightsGen_[par] = heightsGen_;
+        return true;
+    }
     // Built beside the parity's current copy and swapped in on success: a refused allocation or upload leaves the copy (and its generation) as they were.
     OwnedBuffer fresh;
-    if (!makeGpuReadBuffer(fresh, allocator_, device_, heights_.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights") ||
-        !fresh.upload(heights_.data(), heights_.size() * sizeof(float))) return false;
+    if (!makeGpuReadBuffer(fresh, allocator_, device_, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights") ||
+        !fresh.upload(heights_.data(), bytes)) return false;
     incHeights_[par] = std::move(fresh);
+    incHeightsBytes_[par] = bytes;
     incHeightsGen_[par] = heightsGen_;
     return true;
 }
@@ -1466,6 +1486,7 @@ void ShadowBake::retireIncremental(uint64_t epoch) {
 void ShadowBake::releaseIncremental() {
     incParams_.reset(); incCasterUbo_.reset(); incPass_.reset(); incInstances_.reset();
     for (auto& heights : incHeights_) heights.reset();
+    for (auto& b : incHeightsBytes_) b = 0;
     for (auto& gen : incHeightsGen_) gen = 0;
     for (auto& used : incQueryUsed_) used = false;
 }
