@@ -31,4 +31,18 @@ inline void autoPauseRequest() { autoPauseLatch().store(true, std::memory_order_
 inline bool autoPauseDue(bool requested, bool enabled, bool multiplayer, bool paused) {
     return requested && enabled && !multiplayer && !paused;
 }
+
+// ACCESS-05: an announced objective resolving (Betty's objective complete / cannot complete) raises its own latch; the
+// interface pauses on it only with AutoPauseObjective on (default FALSE) and never once the mission is ending. Like the
+// under-attack latch the sim only writes it, so a determinism chain cannot see it.
+inline std::atomic<bool>& objectivePauseLatch() { static std::atomic<bool> latch{false}; return latch; }
+inline void objectivePauseRequest() { objectivePauseLatch().store(true, std::memory_order_relaxed); }
+// Both latches are taken (cleared) every frame whatever the options say, so a stale request never fires later.
+struct AutoPauseOptions { bool underAttack = false; bool objective = false; };
+inline bool autoPauseTake(AutoPauseOptions options, bool multiplayer, bool paused, bool ending) {
+    const bool attack = autoPauseLatch().exchange(false, std::memory_order_relaxed);
+    const bool objective = objectivePauseLatch().exchange(false, std::memory_order_relaxed);
+    if (ending) return false;
+    return autoPauseDue(attack, options.underAttack, multiplayer, paused) || autoPauseDue(objective, options.objective, multiplayer, paused);
+}
 }
