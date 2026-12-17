@@ -39,7 +39,8 @@ GAP_S = 600           # act_farm rate limit
 MAX_ATTEMPTS = 3      # start attempts per (host, sha) before the sha is skipped
 MAC_MIN_FREE_GB = 6
 STATUS_STALE_S = 1800
-NT_FLAGS = 0x08000000 | 0x00000008 | 0x00000200  # no window, detached, new process group
+NT_FLAGS = 0x08000000 | 0x00000200  # no window + new process group. NOT DETACHED_PROCESS (0x8): with it CREATE_NO_WINDOW is ignored and
+# py.exe's python.exe child allocates a fresh VISIBLE console (12-17: ~17 stacked windows on the owner desktop).
 HOSTS = ("laptop", "mac")
 
 
@@ -209,10 +210,18 @@ class Real:
         if not (script.is_file() and (MAIN_ROOT / "tools" / "farm" / "mac_farm_job.sh").is_file()):
             return False, f"mac job files missing in {MAIN_ROOT} (refresh the maintools checkout)", None
         argv = self.py + [str(script), "mac-start", sha]
+        pidf = Path(OPS_DEFAULT) / "state" / "farm-mac-start.pid"
+        try:
+            old = int(pidf.read_text().strip())
+        except (OSError, ValueError):
+            old = 0
+        if old and self.pid_alive(old):   # one transfer at a time: never stack mac-start children
+            return False, f"mac-start already running (pid {old})", None
         try:
             log = open(Path(OPS_DEFAULT) / "state" / "farm-mac-start.log", "ab")
             kw = dict(cwd=str(MAIN_ROOT), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=NT_FLAGS if os.name == "nt" else 0)
-            subprocess.Popen(argv, **kw)  # background-launch: allow detached python transfer child (bundle + ssh), never the game
+            child = subprocess.Popen(argv, **kw)  # background-launch: allow hidden python transfer child (bundle + ssh), never the game
+            pidf.write_text(str(child.pid))
         except OSError as ex:
             return False, f"mac-start could not launch: {ex}", None
         return True, f"mac_farm_job.sh {s8} (build + smoke + perf) via mac-start", f"cwfarm-mac-{s8}"

@@ -185,3 +185,14 @@ def test_reserved_host_is_skipped(tmp_path):
     assert io.started == [("mac", SHA)]
     s = (tmp_path / "state" / "farm-status.txt").read_text()
     assert "laptop reserved (mc1-port (owner 12-14))" in s and "mac busy" in s
+
+
+def test_mac_start_flags_never_detached_console():
+    """DETACHED_PROCESS makes Windows ignore CREATE_NO_WINDOW: py.exe's python child then opens a visible console (12-17)."""
+    import importlib.util, pathlib
+    p = pathlib.Path(__file__).resolve().parents[2] / "tools" / "ops" / "farm_feeder.py"
+    spec = importlib.util.spec_from_file_location("farm_feeder_flags", p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert m.NT_FLAGS & 0x08000000
+    assert not m.NT_FLAGS & 0x00000008
