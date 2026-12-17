@@ -399,6 +399,51 @@ def test_origin_main_moving_under_the_gate_never_pushes(world):
     assert m.run() == 11 and pushed == [] and queue(world)["01-a"][0] == "READY"
 
 
+def _main_moves_mid_gate(world, *commits):
+    """Rows whose gate pushes `commits` (one {file: text} each) to origin/main once, as a tooling push landing during the gate (12-17)."""
+    done = []
+
+    def fail(n, slot):
+        if n == "gate" and not done:
+            done.append(1)
+            git(world["dev"], "fetch", "-q", "origin")
+            git(world["dev"], "checkout", "-q", "-B", "main", "origin/main")
+            for i, files in enumerate(commits):
+                commit(world["dev"], files, f"tooling {i}")
+            git(world["dev"], "push", "-q", "origin", "HEAD:main")
+        return 0, "ok"
+    return Rows(fail)
+
+
+def test_origin_main_moving_by_tooling_only_commits_replays_the_gated_stack_and_pushes_it(world):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    m, tools, pushed, detached = make(world, _main_moves_mid_gate(world, {"tools/m.py": "1\n"}, {"docs/n.md": "x\n", "scripts/tests/test_m.py": "x=1\n"}))
+    assert m.run() == 0 and len(pushed) == 1
+    head = git(world["origin"], "rev-parse", "main")
+    assert pushed == [head] and git(world["origin"], "show", "main:code/a.cpp") == "a2" and git(world["origin"], "show", "main:tools/m.py") == "1"
+    gated = detached[0][detached[0].index("--head") + 1]
+    assert gated != head and git(world["slot"], "rev-parse", "HEAD") == gated   # the deploy reads the gated tree, the one the verdict names
+    assert git(world["slot"], "diff", "--name-only", gated, head).split() == ["docs/n.md", "scripts/tests/test_m.py", "tools/m.py"]
+    push = next(x for x in tools if "main_red_alarm.py" in x and " push" in x)
+    assert "--verdict" in push and "gate-verdict.json" in push
+    assert any(" guard --gated " + head in x for x in tools) and any(" accept --verdict" in x for x in tools)
+    assert len([r for r in m.rows if r.name == "gate"]) == 1                       # no re-gate
+    assert "MERGE_RUN merge-1216-160000 REBASED over 2 tooling-only commit(s) " in w135(world)
+
+
+@pytest.mark.parametrize("files", [
+    {"scripts/smoke_lib/playpath_checks.py": "x=1\n"},   # the gate's game rows consume it: the verdict never judged it
+    {"tools/pc_run.py": "x=1\n"},                        # the gate's row runner
+    {"code/b.cpp": "b\n"},
+    {"tools/t.py": "x=9\n"},                             # tooling, but the stack touches it too: the pushed file would be a merge nobody gated
+])
+def test_origin_main_moving_by_anything_but_disjoint_tooling_still_falls_back(world, files):
+    world["tip"]("01-a", {"code/a.cpp": "a2\n", "tools/t.py": "x=2\n"})
+    m, _, pushed, _ = make(world, _main_moves_mid_gate(world, files))
+    assert m.run() == 11 and pushed == [] and queue(world)["01-a"][0] == "READY"
+    assert "REBASED" not in w135(world)
+
+
 def test_no_push_measures_without_touching_the_queue(world):
     world["tip"]("01-a", {"code/a.cpp": "a2\n"})
     before = (world["ops"] / "merge-queue.txt").read_text()

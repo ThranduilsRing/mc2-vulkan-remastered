@@ -14,7 +14,9 @@ diff the gate tested. Three checks, one record file (A:/Games/mc2-ops/state/main
                                                           main's verification when guard proves origin/main's tree equals that head's tree and the push landed
                                                           (owner 12-14: no separate re-verify of a tree the gate already ran on); records PASS, clears the block
   push   --verdict <gate-verdict.json> [--tooling-only]  the ONLY sanctioned push: refuses unless the verdict is a complete PASS whose head TREE equals the
-                                                          tree about to be pushed (HEAD). After a bisect or a dropped item the surviving stack needs its own PASS;
+                                                          tree about to be pushed (HEAD), or HEAD is that tree replayed over tooling-only origin/main commits
+                                                          (replayed_over_tooling: every differing path light and byte-equal to origin/main's; accept takes the
+                                                          same). After a bisect or a dropped item the surviving stack needs its own PASS;
                                                           --tooling-only waives the verdict when every changed path vs origin/main is tools/scripts/docs/.claude
                                                           AND the merge's contracts row (pc_run lint + contracts + changed pytest files; contracts_row) is
                                                           green on HEAD first (brief 192): red = refused with the failing ids, infra = refused NO_VERDICT,
@@ -189,7 +191,10 @@ def accept_verdict(root: str, verdict_file: str, ref: str = "origin/main") -> tu
     if v.get("verdict") != "PASS" or not v.get("complete") or not re.fullmatch(r"[0-9a-f]{40}", head):
         return False, f"gate verdict {verdict_file} is not a complete PASS with a head sha (verdict={v.get('verdict')}, complete={v.get('complete')})"
     problems = guard(root, head, ref, remote=True)
-    if problems:
+    if problems:   # merge_run replayed the gated stack over tooling-only commits that landed during its gate: same runtime tree
+        replayed, why = replayed_over_tooling(root, head, ref, ref)
+        if replayed and not guard(root, ref, ref, remote=True):
+            return True, f"{head} {why}"
         return False, "gate receipt does not cover the pushed tree: " + "; ".join(problems)
     return True, head
 
@@ -217,8 +222,40 @@ def receipt_covers(root: str, verdict_file: str, ref: str = "HEAD") -> tuple[boo
     if not want or not have:
         return False, f"cannot resolve the tree of {ref if not want else head}"
     if want != have:
-        return False, f"gate verdict head {head[:9]} tree {have[:9]} is not the tree to push ({ref} {want[:9]}): the surviving stack has no PASS of its own"
+        replayed, why = replayed_over_tooling(root, head, ref)
+        if replayed:
+            return True, f"{head} {why}"
+        return False, (f"gate verdict head {head[:9]} tree {have[:9]} is not the tree to push ({ref} {want[:9]}): the surviving stack has no PASS of its own"
+                       f" ({why})")
     return True, head
+
+
+def replayed_over_tooling(root: str, gated: str, ref: str, main: str = "origin/main") -> tuple[bool, str]:
+    """(ok, message): `ref` is the gated tree plus `main`'s own tooling-only files, nothing else. Every path where the two trees differ is light
+    (light_paths: tools/ scripts/ docs/ .claude/ plans/ roadmap/ text files and *.md; never code, data, shaders, CMake, the game build or the gate's
+    own build/run machinery) and holds exactly `main`'s blob (no merged or hand-edited content), and `main` is an ancestor of `ref`. merge_run
+    replays a gated stack over tooling-only commits that landed on origin/main during its gate (12-17: tooling pushes killed two merges after their
+    gates); the runtime tree pushed is then byte-identical to the one the verdict judged."""
+    rc, out = git(root, "diff", "--no-renames", "--name-only", gated, ref)
+    if rc:
+        return False, f"git diff {gated[:9]} {ref} failed"
+    changed = [p for p in out.splitlines() if p]
+    light, bad = light_paths(changed)
+    if not light:
+        return False, "not a tooling-only replay: " + (", ".join(bad[:6]) if bad else "no tree difference")
+    if git(root, "merge-base", "--is-ancestor", main, ref)[0] != 0:
+        return False, f"{main} is not an ancestor of {ref}"
+
+    def blobs(r):
+        rc, out = git(root, "ls-tree", "-r", "--full-tree", r, "--", *changed)
+        return {ln.split("\t", 1)[1]: ln.split("\t", 1)[0] for ln in out.splitlines() if "\t" in ln} if rc == 0 else None
+    have, want = blobs(ref), blobs(main)
+    if have is None or want is None:
+        return False, f"git ls-tree {ref}/{main} failed"
+    odd = sorted(p for p in changed if have.get(p) != want.get(p))
+    if odd:
+        return False, f"tooling path(s) in {ref} whose content is not {main}'s: {', '.join(odd[:6])}"
+    return True, f"(replayed over {len(changed)} tooling-only path(s) from {main})"
 
 
 def tooling_only(root: str, ref: str = "HEAD", base: str = "origin/main") -> tuple[bool, str]:
@@ -808,8 +845,9 @@ def main(argv: list[str] | None = None) -> int:
         if not ok:
             print(f"main_red_alarm: ACCEPT REFUSED: {info}")
             return 1
-        record(tip, "PASS", f"merge gate receipt {args.verdict} (head {info[:9]}, tree identical)", args.record_file)
-        print(f"main_red_alarm: {tip[:9]} PASS (merge gate receipt for {info[:9]}, identical tree)")
+        gh, how = (info.split(" ", 1) + ["(tree identical)"])[:2]
+        record(tip, "PASS", f"merge gate receipt {args.verdict} (head {gh[:9]}) {how}", args.record_file)
+        print(f"main_red_alarm: {tip[:9]} PASS (merge gate receipt for {gh[:9]}) {how}")
         note = clear_block(args.root, tip, args.record_file)
         if note:
             print(f"main_red_alarm: {note}")

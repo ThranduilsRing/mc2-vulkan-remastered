@@ -318,6 +318,66 @@ def test_push_command_refuses_without_receipt_and_pushes_with_one(tmp_path):
     assert _git(work, "ls-remote", "origin", "main").split()[0] == new
 
 
+def _put(repo, files):
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text, encoding="utf-8")
+        _git(repo, "add", name)
+    _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", ",".join(files))
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _gated_then_main_moves(tmp_path, main_files):
+    """origin/main = base; the gated stack (a runtime file) sits on base; main moves by `main_files` during the gate; HEAD = the stack replayed onto
+    the new main (what merge_run pushes after a tooling-only move, 12-17)."""
+    work, base = _clone_pair(tmp_path)
+    gated = _put(work, {"code/x.cpp": "1"})
+    _git(work, "checkout", "-q", "--detach", base)
+    _put(work, main_files)
+    _git(work, "push", "-q", "origin", "HEAD:main")
+    _git(work, "fetch", "-q", "origin")
+    _git(work, "-c", "user.email=t@t", "-c", "user.name=t", "cherry-pick", gated)
+    return work, gated
+
+
+def test_push_receipt_covers_the_gated_stack_replayed_over_tooling_only_main_commits(tmp_path):
+    work, gated = _gated_then_main_moves(tmp_path, {"tools/t.py": "1", "scripts/tests/test_t.py": "def test_t(): pass\n", "docs/n.md": "x"})
+    v = _pass_verdict(tmp_path, gated)
+    ok, msg = mra.receipt_covers(str(work), v, "HEAD")
+    assert ok and msg.startswith(gated) and "3 tooling-only path(s)" in msg
+    head = _git(work, "rev-parse", "HEAD")
+    assert mra.main(["--root", str(work), "push", "--verdict", v]) == 0
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == head
+
+
+@pytest.mark.parametrize("main_files", [
+    {"code/y.cpp": "1"},                                   # runtime
+    {"scripts/smoke_lib/playpath_checks.py": "x=1\n"},     # the gate's game rows consume it (light_paths HEAVY_RE)
+    {"tools/pc_run.py": "x=1\n"},                          # the gate's own row runner
+    {"CMakeLists.txt": "x"},
+])
+def test_push_receipt_refuses_a_replay_over_runtime_or_gate_machinery_commits(tmp_path, main_files):
+    work, gated = _gated_then_main_moves(tmp_path, main_files)
+    ok, msg = mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated), "HEAD")
+    assert not ok and next(iter(main_files)) in msg
+
+
+def test_push_receipt_refuses_a_tooling_file_whose_content_is_not_origin_mains(tmp_path):
+    work, gated = _gated_then_main_moves(tmp_path, {"tools/t.py": "1"})
+    _put(work, {"tools/t.py": "2"})   # light, but nobody gated or pushed this content
+    ok, msg = mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated), "HEAD")
+    assert not ok and "tools/t.py" in msg
+
+
+def test_accept_records_pass_for_the_gated_stack_replayed_over_tooling_only_commits(tmp_path):
+    work, gated = _gated_then_main_moves(tmp_path, {"tools/t.py": "1"})
+    _git(work, "push", "-q", "origin", "HEAD:main")
+    head = _git(work, "rev-parse", "HEAD")
+    rec = str(tmp_path / "rec.json")
+    assert mra.main(["--root", str(work), "--record-file", rec, "accept", "--verdict", _verdict(tmp_path, gated)]) == 0
+    assert mra.load(rec)[head]["status"] == "PASS" and "tooling-only" in mra.load(rec)[head]["note"]
+
+
 def test_tooling_only_waiver(tmp_path):
     work, gated = _clone_pair(tmp_path)
     os.makedirs(work / "tools")
