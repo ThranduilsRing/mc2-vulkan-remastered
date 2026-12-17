@@ -57,6 +57,21 @@ def test_branch_tip_differs_from_reviewed(repo):
     assert not rc.ok and "branch lane tip" in rc.problems[0]
 
 
+def test_branch_only_on_origin_uses_remote_ref(repo):
+    """12-17 merge-1217-173141 handed back 199g: its branch existed only as origin/<branch> in the merge repo -> 'does not exist'."""
+    g(repo, "checkout", "-qb", "lane")
+    a = commit(repo, "a")
+    b = commit(repo, "b")
+    g(repo, "checkout", "-q", "main")
+    g(repo, "update-ref", "refs/remotes/origin/lane", b)
+    g(repo, "branch", "-D", "lane")
+    assert mrc.check(str(repo), b, branch="lane", phase="pre").ok
+    rc = mrc.check(str(repo), a, branch="lane", phase="pre")   # origin/<branch> must still equal the reviewed sha
+    assert not rc.ok and "tip" in rc.problems[0]
+    rc = mrc.check(str(repo), b, branch="gone", phase="pre")
+    assert not rc.ok and "does not exist" in rc.problems[0]
+
+
 def test_worktree_head_differs_from_reviewed(repo, tmp_path_factory):
     g(repo, "checkout", "-qb", "lane")
     a = commit(repo, "a")
