@@ -4,6 +4,7 @@
 // BldgAppearance / TreeAppearance: BldgAppearance::update and the activity/flash helpers.
 // Declared in the class headers; shared names in bdactor_internal.h.
 #include "bdactor_internal.h"
+#include "lod_pop_census.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
 #include "anim_freeze.h"
@@ -44,6 +45,9 @@ void BldgAppearance::updateRenderLOD()
 {
 	const long lod = desiredRenderLOD();
 	if (lod == currentLOD || !appearType || !appearType->bldgRenderShape || status != OBJECT_STATUS_NORMAL) return;
+	// ENGINE-ARCH-02.5: count the swap with its eye distance (log only; mclib/lod_pop_census.h).
+	mc2::lodpop::census().note(mc2::lodpop::Kind::Building,
+		eye ? glm::length(position - renderToMc2(eye->getCameraOrigin())) / worldUnitsPerMeter : -1.0f);
 	// All LOD geometry and textures were registered before mission finalization.
 	invalidateStaticRegistration();
 	releaseBldgShape();
