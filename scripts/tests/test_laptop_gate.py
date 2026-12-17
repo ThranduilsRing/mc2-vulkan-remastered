@@ -376,6 +376,22 @@ def test_remote_run_round_trips_merge_gate_args(monkeypatch, gate_args):
     assert got == {"w": "130", "extra": gate_args}
 
 
+@pytest.mark.parametrize("play", [[], ["--play", "10.0"], ["--play", "2.5", "--play-invulnerable"]])
+def test_remote_port_smoke_round_trips_play(monkeypatch, play):
+    """MC1 lane 160: --play is a declared option, so the remote parse takes it out of the tokens; dropping it would skip the play rows."""
+    toks = ["claude/mc1-port", "abc123", "--staged", "--mission", "mc1_0101", *play]
+    cmd = laptop_gate.remote_py("port-smoke", "160", *toks)
+    got = {}
+    monkeypatch.setattr(laptop_gate, "r_port_smoke", lambda w, tokens: got.update(w=w, tokens=tokens))
+    monkeypatch.setattr(sys, "argv", cmd.split()[2:])
+    assert laptop_gate.main() == 0
+    assert got["w"] == "160"
+    assert got["tokens"][:3] == ["claude/mc1-port", "abc123", "--staged"]
+    assert sorted(got["tokens"][3:]) == sorted(["--mission", "mc1_0101", *play])
+    if play:
+        assert got["tokens"][got["tokens"].index("--play") + 1] == play[1]
+
+
 def test_provision_uses_worktree_when_published_cook_is_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(laptop_gate, "__file__", str(tmp_path / "tools/laptop_gate.py"))
     monkeypatch.setattr(laptop_gate, "PC_V04", tmp_path / "published")
