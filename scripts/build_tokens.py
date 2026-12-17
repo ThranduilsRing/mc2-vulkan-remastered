@@ -161,9 +161,10 @@ def _write_ticket(ticket, record):
 
 
 def _ordered_waiters(live):
-    """Owners first, then lanes, then warm builds; FIFO (ticket number) inside each class."""
+    """Owners first, then merge windows (MC2_BOX_MERGE=1: a merge's build/deploy queued 87 s behind lanes, 12-17), then lanes, then warm
+    builds; FIFO (ticket number) inside each class."""
     return sorted(((path, rec) for path, rec in live if rec["state"] == "waiter"),
-                  key=lambda item: (not item[1].get("owner", False), bool(item[1].get("warm", False)), item[0]))
+                  key=lambda item: (not item[1].get("owner", False), not item[1].get("merge", False), bool(item[1].get("warm", False)), item[0]))
 
 
 def _norm(path) -> str:
@@ -194,7 +195,7 @@ def _new_ticket(directory, record):
 
 def _base_record(**extra):
     rec = {"pid": os.getpid(), "worktree": str(Path(__file__).resolve().parent.parent), "created": time.time(),
-           "warm": os.environ.get('_MC2_WARM_BUILD') == '1'}
+           "warm": os.environ.get('_MC2_WARM_BUILD') == '1', "merge": os.environ.get("MC2_BOX_MERGE") == "1"}
     rec.update(extra)
     return rec
 

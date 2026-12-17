@@ -251,6 +251,19 @@ def test_offline_only_partial_gate_skips_exe_and_install_identity(tmp_path, monk
     assert ('stale or dirty' in out and 'published identity' in out) if fails else 'preflight PASS' in out
 
 
+@pytest.mark.parametrize('stages,fails', [(['contracts'], False), (['contracts', 'tier1'], True)])
+def test_offline_only_partial_gate_passes_with_no_install_yet(tmp_path, monkeypatch, capsys, stages, fails):
+    """merge-1217-001055: the window's first build creates merge-standing, so `--stages contracts` beside it saw no install and failed
+    preflight in 0.3 s ('gate install missing'). An offline-only gate never reads the install; a runtime stage still requires it."""
+    import deploy_payload
+    monkeypatch.setattr(gate, 'ROOT', tmp_path)
+    monkeypatch.setattr(deploy_payload, 'intentional_payload', lambda *a, **k: pytest.fail('read the missing install'))
+    steps = [(n, [n], {}) for n in stages]
+    assert gate.preflight('a' * 40, tmp_path / 'not-yet', 92, steps, seed=tmp_path / 'seed') == int(fails)
+    out = capsys.readouterr().out
+    assert ('gate install missing' in out) if fails else 'preflight PASS' in out
+
+
 def test_offline_only_partial_gate_never_stages_the_install(tmp_path, monkeypatch):
     """`--stages contracts --install X` beside the window's build must not cook/prune into X (the full gate may be using it)."""
     monkeypatch.setattr(gate, 'stage_published', lambda *a, **k: pytest.fail('staged the install'))

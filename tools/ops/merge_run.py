@@ -9,9 +9,9 @@ The dispatcher starts this in place of the mc2-merge agent (dispatch.do_merge_la
   -> phase A: build + incremental deploy into the standing install  ||  lint
   -> phase B, concurrently:
        gpu:  merge_gate on the standing install (its deploy stage is REUSED: the install already matches HEAD)
-       sim:  ONE pc_run on the same standing install: smoke-lite there (the host lease serialises it against merge_gate's game stages) while
-             determinism mc2_10, determinism mc2_01, saveload mc2_10 run one after another on pc_run's ONE install clone (~2 min, deleted after;
-             the agent merge's own path). Per-row results come from pc_run's `row=` lines. (merge-1216-162930: a second standing install
+       sim:  ONE pc_run, headless only: determinism mc2_10, determinism mc2_01, saveload mc2_10 one after another on pc_run's ONE install
+             clone (~2 min, deleted after; the agent merge's own path). No smoke-lite: it repeated the gate's tier1 (mc2_01 + mc2_10) and held
+             the one XTX lease while the gate's game stages waited (merge-1217-001055). Per-row results come from pc_run's `row=` lines. (merge-1216-162930: a second standing install
              needed a full ~7 min deploy_payload of its own and timed out at 10 min.)
        cpu:  unit (TreeLock serialises it against merge_gate's harnesses build)
      every row has its own timeout, so a hang fails that row at its cap (not the window at 45 min)
@@ -73,9 +73,9 @@ BUDGET_S = 20 * 60       # owner 12-16: a merge is 20 min of wall; past this no 
 # build = ninja + deploy_payload; merge-1216-175536: ninja 267 s + a deploy whose hash copy (187 s) and repack ran >10 min under load: 15 min cut it
 ROW_TIMEOUT = {"build": 25 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60,
                "determinism:mc2_10": 6 * 60, "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 22 * 60}
-# smoke-lite first: it is the one GPU row of the chain and takes the XTX lease (the PC's only GPU since 12-16) while merge_gate is still in its
-# offline stages (contracts, harnesses, ~3 min); merge_gate's game stages then wait on the same one-slot lease; the headless sim rows run meanwhile.
-SIM_CHAIN = ("smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")
+# Headless only: the gate's mission-load + tier1 (mc2_01 + mc2_10, validation on) are the window's GPU rows on the PC's one XTX; smoke-lite
+# repeated tier1 and held the lease 120 s in front of them (merge-1217-001055). The review's S4a: "drop smoke-lite from the merge set".
+SIM_CHAIN = ("determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")
 RUNTIME_ONLY = ("build", "unit", *SIM_CHAIN)   # rows a tooling-only tip cannot break
 FALLBACK_FILE = "merge-use-agent.json"
 TOOLING_PREFIXES = merge_queue.TOOLING_PREFIXES
@@ -239,6 +239,40 @@ def infra_sign(log: str) -> str:
     except OSError:
         return ""
     return m[0] if m else ""
+
+
+PC_RUN_DETAIL = re.compile(r"\[pc_run\] row=\S+ (?:rc=-?\d+ secs=[\d.]+|reused PASS receipt .*?) log=(.+)")
+
+
+def row_text(log: str, cap: int = 200000) -> str:
+    """A row's log text for attribution, plus every pc_run detail log its wrapper names (`[pc_run] row=<n> rc=.. log=<path>`): a pc_run row's
+    own log is a 10-line wrapper, the failing file:line lines live in the detail log (merge-1217-001055: unit red on test_texture_decode.cpp
+    went unattributed, was rerun 4.7 min and the window fell back)."""
+    try:
+        txt = Path(log).read_text(encoding="utf-8", errors="replace")[-cap:] if log else ""
+    except OSError:
+        return ""
+    parts = [txt]
+    for m in PC_RUN_DETAIL.finditer(txt):
+        with contextlib.suppress(OSError):
+            d = Path(m[1].strip())
+            if d.is_file() and d.resolve() != Path(log).resolve():
+                parts.append(failing_cases(d.read_text(encoding="utf-8", errors="replace")[-cap:]))
+    return "\n".join(parts)
+
+
+def failing_cases(text: str) -> str:
+    """A unit log names thousands of source paths in passing output; when build_contract_harnesses printed its failing-case list, only those
+    lines can pin a tip. No list (or an empty one: a crash, a compile error): the whole text."""
+    blocks, on = [], False
+    for ln in text.splitlines():
+        if ln.startswith("---- failing doctest cases"):
+            on = True
+        elif on and ln.startswith("[doctest]"):
+            on = False
+        elif on and ln.strip():
+            blocks.append(ln)
+    return "\n".join(blocks) if blocks else text
 
 
 def minutes(s: float) -> str:
@@ -506,8 +540,7 @@ class Merge:
 
     def named(self, n: str, r: Row) -> list[Tip]:
         """Tips the failing row's log pins (a strict subset of the stack, or the only tip); [] = not attributable."""
-        txt = Path(r.log).read_text(encoding="utf-8", errors="replace")[-200000:] if r.log and Path(r.log).is_file() else ""
-        who = attribute(n, txt, self.tips)
+        who = attribute(n, row_text(r.log), self.tips)
         return who if who and (len(who) < len(self.tips) or len(who) == 1) else []
 
     def rerun_unnamed(self, bad: dict, verdict: str, attempt: int) -> tuple[dict, str]:
@@ -533,8 +566,7 @@ class Merge:
         found: list[Tip] = []
         ambiguous = []
         for n, r in bad.items():
-            txt = Path(r.log).read_text(encoding="utf-8", errors="replace")[-200000:] if r.log and Path(r.log).is_file() else ""
-            who = attribute(n, txt, self.tips)
+            who = attribute(n, row_text(r.log), self.tips)
             if who and len(who) < len(self.tips) or len(who) == 1:
                 found += [t for t in who if t not in found]
             else:

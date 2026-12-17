@@ -485,15 +485,17 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
     if fresh:
         # Validate the bytes that will seed the candidate; deployment owns its HEAD identity.
         install = Path(seed)
-    if not install.is_dir():
+    if not install.is_dir() and not offline_only:
         print(f'[merge_gate] preflight FAIL: gate install missing: {install}; fix: '
               f'py -3 scripts/make-isolated-deploy.py --from "{Path(seed).as_posix()}" --to "{install.as_posix()}"', flush=True)
         return 1
-    try:
-        intentional_payload(ROOT, install, os.environ.get('MC2_ASSET_STORE', ASSET_STORE_ROOT), dry_run=True)
-    except (OSError, ValueError, SystemExit) as exc:
-        errors.append(f'intentional assets unresolved: {exc}; fix: restore the declared sha256 bytes in the checkout, '
-                      'MC2_ASSET_STORE, or selected install')
+    # merge-1217-001055: the window's build creates the standing install; the offline-only contracts gate beside it never reads it.
+    if install.is_dir():
+        try:
+            intentional_payload(ROOT, install, os.environ.get('MC2_ASSET_STORE', ASSET_STORE_ROOT), dry_run=True)
+        except (OSError, ValueError, SystemExit) as exc:
+            errors.append(f'intentional assets unresolved: {exc}; fix: restore the declared sha256 bytes in the checkout, '
+                          'MC2_ASSET_STORE, or selected install')
     fingerprint = None
     if scheduled_deploy:
         import seed_parity

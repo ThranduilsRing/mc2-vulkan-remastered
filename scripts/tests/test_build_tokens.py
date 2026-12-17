@@ -495,3 +495,18 @@ def test_elastic_never_applies_to_owner_or_warm(tmp_path, monkeypatch):
     monkeypatch.setenv("_MC2_WARM_BUILD", "1")
     with build_tokens.acquire(4, total=12, directory=d, elastic=True) as warm:
         assert len(warm) == 4
+
+
+def test_merge_window_builds_queue_ahead_of_lanes_behind_the_owner(monkeypatch):
+    """merge_run sets MC2_BOX_MERGE=1 for its rows: a merge build (ninja, deploy_payload's tg_import_dump) queued 87 s behind lane builds
+    (merge-1217-002757 deploy). It queues ahead of lane and warm builds, behind the owner; FIFO inside each class."""
+    from pathlib import Path
+    live = [(Path("ticket-1"), dict(state="waiter", warm=False)),
+            (Path("ticket-2"), dict(state="waiter", warm=False, merge=True)),
+            (Path("ticket-3"), dict(state="waiter", warm=False, owner=True)),
+            (Path("ticket-4"), dict(state="waiter", warm=True))]
+    assert [p.name for p, _ in build_tokens._ordered_waiters(live)] == ["ticket-3", "ticket-2", "ticket-1", "ticket-4"]
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert build_tokens._base_record()["merge"] is True
+    monkeypatch.delenv("MC2_BOX_MERGE")
+    assert build_tokens._base_record()["merge"] is False
