@@ -35,7 +35,7 @@ def test_stale_box_exe_refuses_before_a_row(monkeypatch, tmp_path, capsys):
 def test_box_smoke_and_explicit_host_gpu():
     step = next(s for s in merge_gate.plan(1) if s[0] == "mission-load")
     assert merge_gate.box_smoke_row(*step[1:]).endswith(' --exe "$I/mc2"')
-    assert merge_gate.gate_env("mission-load")["MC2_VK_DEVICE"] == "2070"
+    assert merge_gate.gate_env("mission-load")["MC2_VK_DEVICE"] == "AMD"
 
 
 def test_gate_final_line_includes_first_error():

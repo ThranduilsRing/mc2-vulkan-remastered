@@ -1406,7 +1406,7 @@ def test_in_gate_flag_only_on_game_stages():
     for name in ("contracts", "harnesses", "pytest"):
         assert gate.gate_env(name) == {}
     for name in ("tier1", "mods", "saveload-mc2_01", "determinism-mc2_03"):
-        assert {k: v for k, v in gate.gate_env(name).items() if k != "MC2_LANE_SCRATCH"} == {"MC2_IN_GATE": "1", "MC2_VK_DEVICE": "2070"}
+        assert {k: v for k, v in gate.gate_env(name).items() if k != "MC2_LANE_SCRATCH"} == {"MC2_IN_GATE": "1", "MC2_VK_DEVICE": "AMD"}
 
 
 def test_conftest_clears_inherited_gate_flag():
@@ -1513,8 +1513,8 @@ def test_gate_children_get_a_private_lane_scratch(monkeypatch):
     import merge_gate as gate
     monkeypatch.delenv("MC2_LANE_SCRATCH", raising=False)
     assert gate.gate_env("tier1")["MC2_LANE_SCRATCH"].replace("\\", "/").endswith("build64-ninja/gate-scratch")
-    monkeypatch.setenv("MC2_LANE_SCRATCH", "G:/mc2-tmp/slot06")
-    assert gate.gate_env("tier1")["MC2_LANE_SCRATCH"] == "G:/mc2-tmp/slot06"
+    monkeypatch.setenv("MC2_LANE_SCRATCH", "F:/mc2-tmp/slot06")
+    assert gate.gate_env("tier1")["MC2_LANE_SCRATCH"] == "F:/mc2-tmp/slot06"
 
 
 def test_serial_batch_path_holds_exe_rows_after_failed_deploy(monkeypatch):

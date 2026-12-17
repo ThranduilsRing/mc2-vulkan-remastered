@@ -114,7 +114,7 @@ def test_merge_gate_local_rows_pin_the_gate_gpu():
     for row in ("tier1", "capture", "battle-bench", "fault-injection"):
         for requested in (None, "NVIDIA", f"AMD@{DISPLAY}"):
             assert {k: v for k, v in merge_gate.gate_env(row, requested).items() if k != "MC2_LANE_SCRATCH"} == {
-                "MC2_IN_GATE": "1", "MC2_VK_DEVICE": "2070",
+                "MC2_IN_GATE": "1", "MC2_VK_DEVICE": "AMD",
             }
     assert merge_gate.gate_env("pytest") == {}
 

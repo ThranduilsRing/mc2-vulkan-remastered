@@ -273,7 +273,7 @@ def device_on_host(label: str, names: Optional[List[str]] = None) -> Optional[bo
     return any(t in n for n in names for t in tokens)
 
 
-GATE_DEFAULT_GPU = "2070"   # the PC gate card (the XTXs are reserved for timing/owner games); override per host with MC2_GATE_GPU
+GATE_DEFAULT_GPU = "AMD"   # the PC gate card: the one RX 7900 XTX since 12-16 (the RTX 2070 is gone); override per host with MC2_GATE_GPU
 _NOT_A_GATE_GPU = ("microsoft basic", "remote display", "virtual", "parsec", "indirect display", "displaylink", "vnc")
 _INTEGRATED = ("intel", "uhd graphics", "hd graphics", "iris")
 _VENDORS = ("nvidia", "amd", "radeon", "intel")
