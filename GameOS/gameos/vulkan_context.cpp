@@ -872,6 +872,11 @@ bool VulkanContext::init(bool wantPresent) {
         shaderInt64_ = q.features.shaderInt64 == VK_TRUE;
         enableFeatures.features.shaderImageGatherExtended = q.features.shaderImageGatherExtended;   // terrain_tier1_baked.frag declares ImageGatherExtended; the pipeline warm-up checks it
         enableFeatures.features.shaderInt64 = q.features.shaderInt64;   // the Slang terrain sun-VBO load builds a pointer from the device address (Int64 capability)
+#ifdef MC2_RT_RAY_CENSUS
+        // PERF-52 census builds only: the counter SSBO is written with atomics from fragment shaders. DRAFT: lane confirms the
+        // census pipelines are skipped (logged) when the device lacks it.
+        enableFeatures.features.fragmentStoresAndAtomics = q.features.fragmentStoresAndAtomics;
+#endif
         en11.storageBuffer16BitAccess = q11.storageBuffer16BitAccess;
         en11.uniformAndStorageBuffer16BitAccess = q11.uniformAndStorageBuffer16BitAccess;
         en12.shaderFloat16 = q12.shaderFloat16;
