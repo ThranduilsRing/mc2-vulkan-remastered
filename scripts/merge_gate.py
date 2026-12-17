@@ -418,6 +418,25 @@ LOAD_TIMING_PREFIX = "PASS (load-timing WARN: "
 LOAD_TIMING_PROBLEM_RE = re.compile(r"^(?:SLOW_LOAD \d+ ms > \d+ ms|MAIN_STALL begin gap_ms=|frame \d+ ms > \d+ ms after load)")
 HANG_BUNDLE_REASON = "main-thread hang watchdog"
 PP_CASE_RE = re.compile(r"^\[PLAYER_PATH\] (\S+): (PASS|FAIL PRODUCT|FAIL HARNESS|FAIL) wall=\S+ videos=\d+ ?(.*)$", re.M)
+SMOKE_HEAD_RE = re.compile(r"^# Smoke run \S+\s+tier=\S+\s+profile=\S+\s+result=(PASS|FAIL) \((\d+)/(\d+) passed\)", re.M)
+SMOKE_ROW_RE = re.compile(r"^\| (\S+)\s*\| (PASS|FAIL)\s*\| ([^|]*?)\s*\|", re.M)
+
+
+def smoke_hang_only(status, output, new_crashes):
+    """True when a run_smoke row (scripts/smoke_lib/report.py table) failed ONLY because missions left hang-watchdog bundles: plain
+    'FAIL (rc)', the last smoke run is not RUN INVALID, every mission row parsed, and every failing row's sole bucket is crash_bundle.
+    The caller has already refused any non-hang bundle; a game that never recovers adds timeout/heartbeat buckets and stays FAIL."""
+    if not new_crashes or not re.fullmatch(r"FAIL \(\d+\)", status or ""):
+        return False
+    heads = list(SMOKE_HEAD_RE.finditer(output or ""))
+    if not heads or heads[-1].group(1) != "FAIL":
+        return False
+    tail = output[heads[-1].end():]
+    if "RUN INVALID" in tail:
+        return False
+    rows = SMOKE_ROW_RE.findall(tail)[:int(heads[-1].group(3))]
+    failing = [bucket.strip() for _, verdict, bucket in rows if verdict == "FAIL"]
+    return len(rows) == int(heads[-1].group(3)) and bool(failing) and all(b == "crash_bundle" for b in failing)
 
 
 def load_timing_status(name, status, output, new_crashes, read_reason=crash_delta.real):
@@ -426,8 +445,9 @@ def load_timing_status(name, status, output, new_crashes, read_reason=crash_delt
     if any(not r.startswith(HANG_BUNDLE_REASON) for _, r in new_crashes):
         return status, new_crashes
     notes = [f"hang-watchdog bundle {d}" for d, _ in new_crashes]
-    if not stage_passed(status):
-        last = {case: (verdict, text) for case, verdict, text in PP_CASE_RE.findall(output or "")} if name == "playpath" else {}
+    # merge-1217-162512: tier1 mc2_10 froze 15 s on a loaded PC (pf_delta 23351, the watchdog itself 14.8 s late), then ran clean to exit.
+    if not stage_passed(status) and not smoke_hang_only(status, output, new_crashes):
+        last ={case: (verdict, text) for case, verdict, text in PP_CASE_RE.findall(output or "")} if name == "playpath" else {}
         failing = [text for verdict, text in last.values() if verdict != "PASS"]
         if (status != "FAIL PRODUCT" or not failing or any(verdict not in ("PASS", "FAIL PRODUCT") for verdict, _ in last.values())):
             return status, new_crashes
