@@ -73,7 +73,7 @@ def test_render_scale_default_matches_engine_platform(monkeypatch, system, machi
 def test_water_detail_does_not_alias_bake_weather_scale():
     run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text()
     bake = (ROOT / "GameOS/gameos/vulkan_water_reflect_bake.cpp").read_text()
-    shader = (ROOT / "shaders/vulkan/water_geom.frag").read_text()
+    shader = (ROOT / "shaders/vulkan/water_geom.frag.slang").read_text()
     assert "fsLocal.debug[1] = mc2::options::current().waterDetail" in run
     assert "params->SHALLOW_COLOR[3] = b.scale[2]" in bake
     assert "F.debug.y < 0.5" in shader and "F.debug.y > 0.5" in shader
