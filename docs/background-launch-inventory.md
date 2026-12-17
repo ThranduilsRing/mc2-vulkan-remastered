@@ -29,9 +29,9 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/run_frame_sequence.py` | 129 | `nofocus.spawn` | offscreen |
 | `scripts/run_mp_loopback_proof.py` | 143 | `nofocus.spawn` | offscreen |
 | `scripts/run_pilot_sequence.py` | 84 | `nofocus.spawn` | offscreen |
-| `scripts/run_player_path.py` | 178 | `nofocus.spawn` | offscreen |
+| `scripts/run_player_path.py` | 187 | `nofocus.spawn` | offscreen |
 | `scripts/run_smoke.py` | 428 | `nofocus.spawn` | offscreen |
-| `scripts/run_smoke.py` | 863 | `nofocus.spawn` | offscreen |
+| `scripts/run_smoke.py` | 870 | `nofocus.spawn` | offscreen |
 | `scripts/run_smoke_asan.py` | 195 | `nofocus.spawn` | offscreen |
 | `scripts/run_tool_capture.py` | 108 | `nofocus.spawn` | offscreen |
 | `scripts/run_visual_capture.py` | 655 | `nofocus.spawn` | offscreen |
