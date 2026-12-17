@@ -12,11 +12,7 @@
 #include <string>
 #include <vector>
 #include "Platform/NativeFile.hpp"
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
+#include "Platform/Process.hpp"
 
 namespace {
 std::map<long, long> weaponCounts(LogisticsVariant* variant) {
@@ -297,11 +293,7 @@ std::expected<void, int> LogisticsData::setMechToModify( LogisticsMech* pMech )
 namespace {
 int currentProcessId()
 {
-#ifdef _WIN32
-	return _getpid();
-#else
-	return static_cast<int>(getpid());
-#endif
+	return mc2::platform::ProcessId();
 }
 }
 
