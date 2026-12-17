@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console_child  # noqa: E402
 import run_battle_bench as rbb  # noqa: E402
-from smoke_lib import build_freeze, quiet_lease, render_options_pin  # noqa: E402
+from smoke_lib import build_freeze, gpu_contention, quiet_lease, render_options_pin  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOKMARKS = ROOT / "tests/visual/bookmarks"
@@ -536,7 +536,7 @@ def paired_stats(a_vals, b_vals):
 
 def paired_report(out, scene, labels, pairs):
     """Read the per-arm frames of every complete, quiet pair and write paired-<scene>.json/.md. GPU frame p50 is the primary metric."""
-    rows, skipped = [], []
+    rows, skipped, contention = [], [], {}
     for k in range(pairs):
         res = {}
         for label in labels:
@@ -544,7 +544,11 @@ def paired_report(out, scene, labels, pairs):
             ml = d / "machine-load.json"
             if not ml.exists() or not (d / "frames.jsonl").exists():
                 break
-            if not json.loads(ml.read_text(encoding="utf-8")).get("quiet_gate_passed", True):
+            receipt = json.loads(ml.read_text(encoding="utf-8"))
+            if not receipt.get("quiet_gate_passed", True):
+                break
+            if receipt.get("gpu_contention"):   # owner 12-17: a contended pair is a WARN (named below), never an A/B verdict
+                contention[str(k)] = receipt["gpu_contention"]
                 break
             sc = analyze_scene(scene, d, {})
             res[label] = {"gpu_p50": sc["gpu_frame"]["p50_ms"], "cpu_busy_p50": sc["cpu_busy"]["p50_ms"], "cpu_p50": sc["cpu_frame"]["p50_ms"]}
@@ -552,7 +556,7 @@ def paired_report(out, scene, labels, pairs):
     a, b = labels
     metrics = {m: paired_stats([r[a][m] for r in rows], [r[b][m] for r in rows]) for m in ("gpu_p50", "cpu_busy_p50", "cpu_p50")} if len(rows) > 1 else {}
     report = {"scene": scene, "arms": {"A": a, "B": b}, "complete_pairs": len(rows), "incomplete_or_noisy_pairs": skipped, "primary": "gpu_p50",
-              "order": [arm_order(k, labels) for k in range(pairs)], "pairs": rows, "metrics": metrics,
+              "order": [arm_order(k, labels) for k in range(pairs)], "pairs": rows, "metrics": metrics, "gpu_contention": contention,
               "rule": f"delta = {b} - {a}; detected when |mean delta| > {DETECT_SIGMA:g} x noise, noise = max(SE of paired deltas, {NOISE_FLOOR_MS} ms)"}
     (out / f"paired-{scene}.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     md = [f"# Paired A/B {scene}: A={a} B={b} ({len(rows)} complete pairs of {pairs})", "", report["rule"], "",
@@ -567,6 +571,8 @@ def paired_report(out, scene, labels, pairs):
     if skipped:
         md.append("")
         md.append(f"Not counted (missing or not quiet): pairs {skipped}")
+    for k, evidence in contention.items():
+        md.append(f"WARN: GPU contended in pair {k} (not counted; a warning, not a fail): " + "; ".join(evidence))
     (out / f"paired-{scene}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     return report
 
@@ -744,6 +750,17 @@ class ExecutableChanged(RuntimeError):
     """The install changed while waiting for capture admission."""
 
 
+class ContendedNotRun(RuntimeError):
+    """A run failed while another process was recorded on the GPU (owner 12-17): NOT RUN + WARN, not a red."""
+
+
+def contended_failure(exc, evidence):
+    """The error a failed game run raises: ContendedNotRun (with the evidence) under recorded GPU contention, else the failure itself."""
+    if not evidence:
+        return exc
+    return ContendedNotRun(f"{exc}; WARN: GPU contended during the run (not a product failure): " + "; ".join(evidence))
+
+
 class QuietLost(RuntimeError):
     """Admission failed before the game started."""
 
@@ -858,7 +875,8 @@ def capture_one(args, name, d, exe, arm_env, label, *, exe_hash, remaining, gate
                 lease.acquire("profile-4k", timeout_s=remaining())
             gate["remaining"] = remaining()  # charge admission only, never the capture itself
             d.mkdir(parents=True, exist_ok=True)
-            with timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent), arm_environ(name, arm_env):
+            with gpu_contention.Watch() as contention, timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent), \
+                    arm_environ(name, arm_env), raise_contended(contention):
                 load_before = rbb.machine_load()
                 if rbb.ms.exe_block(exe)["sha256"] != exe_hash:
                     raise ExecutableChanged(f"{exe} changed or became unreadable after preflight")
@@ -878,7 +896,24 @@ def capture_one(args, name, d, exe, arm_env, label, *, exe_hash, remaining, gate
                 "clock_mode": "stable" if stable_clocks else None, "arm": label, "arm_env": arm_env, "exe": str(exe),
                 "exe_sha256": exe_hash, "expected_sha": args.sha, "size": list(size), "gpu": args.gpu,
                 "adapters": rbb.host_lease.host_gpu_names() if sys.platform == "win32" else None,
-                "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
+                "before": load_before, "after": rbb.machine_load(), "gpu_contention": contention.evidence}, indent=1), encoding="utf-8")
+            if contention.evidence:
+                print(f"[profile-4k] {name}: {contention.warn_line()}", flush=True)
+
+
+@contextlib.contextmanager
+def raise_contended(watch):
+    """A game run that fails (exit code, timeout, verdict, e.g. VK present init) while the watch recorded contention is ContendedNotRun."""
+    try:
+        yield
+    except RuntimeError as exc:
+        if isinstance(exc, (ExecutableChanged, ContendedNotRun)):
+            raise
+        watch.sample()
+        err = contended_failure(exc, watch.evidence)
+        if err is exc:
+            raise
+        raise err from exc
 
 
 @contextlib.contextmanager
@@ -993,6 +1028,9 @@ def run(args):
         except ExecutableChanged as exc:
             print(f"[profile-4k] NOT RUN: {exc}", flush=True)
             return 1
+        except ContendedNotRun as exc:
+            print(f"[profile-4k] NOT RUN + WARN: {d}: {exc}. Timing pending, retry when the GPU is free.", flush=True)
+            return 1
         except (QuietLost, quiet_lease.QuietLeaseBusy, rbb.host_lease.HostLeaseBusy) as exc:
             poses = scenario.get("bookmarks") if name.startswith("battle-") else CAMERA_SET
             print(f"[profile-4k] NOT RUN: {d}: {exc}. Timing pending, retry when idle. "
@@ -1024,7 +1062,11 @@ def analyze(args):
                 write_soak(out, name, soak_stats(d))
             meta = {"width": args.width, "height": args.height, "dwell_s": args.dwell, "gpu": rec.get("gpu"), "adapters": rec.get("adapters"),
                     "exe_sha256": rec.get("exe_sha256"), "clock_mode": rec.get("clock_mode"), "quiet_gate_passed": rec.get("quiet_gate_passed"),
-                    "game_cpus": rec.get("game_cpus"), "cpu_load_before": (rec.get("before") or {}).get("cpu_percent")}
+                    "game_cpus": rec.get("game_cpus"), "cpu_load_before": (rec.get("before") or {}).get("cpu_percent"),
+                    "gpu_contention": rec.get("gpu_contention") or []}
+            if meta["gpu_contention"]:
+                print(f"[profile-4k] WARN: {name}: GPU contended during the capture (its ms are a warning, not a verdict): "
+                      + "; ".join(meta["gpu_contention"]), flush=True)
             scenes.append(analyze_scene(name, d, meta, min_samples=args.min_samples))
         except ValueError as exc:
             print(f"[profile-4k] NOT RUN: {exc}", flush=True)
