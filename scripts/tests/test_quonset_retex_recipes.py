@@ -1,0 +1,44 @@
+"""LIGHTING-03.2 slice 1: the two owner-A/B quonset recipes and cook.py --texture-root.
+Both rusty quonset types (plain + antenna) get the same treatment, keep their own lit-window node out of the cook, and differ
+between options A and B only in relief strength and roughness range. Static checks; the cook itself runs in the lane."""
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.content_pipeline import cook  # noqa: E402
+
+RECIPES = ROOT / "tools/content_pipeline/recipes"
+
+
+def _load(label):
+    return json.loads((RECIPES / f"quonset_retex_{label}.json").read_text(encoding="utf-8"))
+
+
+def test_both_rusty_types_share_one_treatment():
+    for label in ("a", "b"):
+        recipe = _load(label)
+        props = {a["prop"]: a for a in recipe["assets"]}
+        assert set(props) == {"quonset", "quonset2"}
+        assert props["quonset"]["excludeNodes"] == ["LitWin_Quonset"]
+        assert props["quonset2"]["excludeNodes"] == ["LitWin_Quonset2"]
+        assert props["quonset"]["slots"] == props["quonset2"]["slots"]
+        for slot in props["quonset"]["slots"]:
+            assert slot["stockAlbedo"] == "A_Quonset.tga" and slot["metallic"] == 0 and slot["reviewed"]
+            assert slot["license"] == "CC0" and "\\Metal\\" in slot["normal"]
+
+
+def test_options_differ_only_in_relief():
+    a, b = (_load(x)["assets"][0]["slots"][0] for x in ("a", "b"))
+    diff = {k for k in a if a[k] != b[k]}
+    assert diff <= {"normalStrength", "roughnessRange", "reviewNote"}
+    assert a["normalStrength"] < b["normalStrength"]
+
+
+def test_texture_root_flag_prepends(tmp_path):
+    recipe = {"texture_roots": ["X:/mod/data/tgl/128"]}
+    out = cook.with_texture_roots(recipe, [tmp_path / "install/data/tgl/128"])
+    assert out["texture_roots"][0].endswith("128") and out["texture_roots"][1] == "X:/mod/data/tgl/128"
+    assert recipe["texture_roots"] == ["X:/mod/data/tgl/128"]   # the loaded recipe is not mutated
+    assert cook.with_texture_roots(recipe, []) is recipe

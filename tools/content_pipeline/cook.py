@@ -80,15 +80,28 @@ def cook(recipe, out=None, overwrite=False, compress=True):
     return result
 
 
+def with_texture_roots(recipe, roots):
+    """Prepend command-line texture roots (highest VFS priority first) to the recipe's own: a checked-in recipe names no
+    lane install, so the lane passes its install's data/tgl/128 here instead of editing a scratch copy."""
+    if not roots:
+        return recipe
+    out = dict(recipe)
+    out["texture_roots"] = [str(r) for r in roots] + list(recipe.get("texture_roots", []))
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("recipe", type=Path)
     ap.add_argument("--out", type=Path)
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--no-compress", action="store_true", help="RGBA8 KTX2 (tests / no texconv)")
+    ap.add_argument("--texture-root", action="append", type=Path, default=[],
+                    help="extra stock texture root, searched before the recipe's (repeatable), e.g. <install>/data/tgl/128")
     args = ap.parse_args(argv)
     try:
-        out = cook(json.loads(args.recipe.read_text(encoding="utf-8")), args.out, args.overwrite, not args.no_compress)
+        recipe = with_texture_roots(json.loads(args.recipe.read_text(encoding="utf-8")), args.texture_root)
+        out = cook(recipe, args.out, args.overwrite, not args.no_compress)
     except (ValueError, KeyError, OSError, RuntimeError) as e:
         print(f"cook: {e}", file=sys.stderr)
         return 2
