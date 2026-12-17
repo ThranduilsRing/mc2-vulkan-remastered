@@ -1042,8 +1042,41 @@ TEST_CASE("advanced: every knob defaults to stock and a stock ruleset is recogni
     CHECK(g.bvWeapon == 100); CHECK(g.bvArmor == 100); CHECK(g.bvStructure == 100); CHECK(g.bvExcess == 50);
     for (const Rule& r : kAdvancedRules) CHECK(r.lo <= getLong(g, r)); // the stock value is inside every range
     for (const Rule& r : kAdvancedRules) CHECK(getLong(g, r) <= r.hi);
-    static_assert(kAdvancedCount == 7);
+    CHECK(g.damageTaken == 100); CHECK(g.enemyAggression == 100);
+    static_assert(kAdvancedCount == 9);
     for (std::size_t i = 0; i < kAdvancedCount; ++i) CHECK(kAdvancedInfo[i].key == kAdvancedRules[i].key);
+}
+
+// ---- ACCESS-12 assists (DamageTaken, EnemyAggression): Advanced knobs, so single player only and saved with the campaign ----
+TEST_CASE("assists: stock leaves damage and aggression untouched, other values scale on the damage grid") {
+    for (const float d : {0.0f, 0.25f, 1.0f, 7.75f, 12.5f, 255.0f}) CHECK(assistDamageTaken(d, 100) == d);   // stock: the input, bit for bit
+    CHECK(assistAggressionScale(100) == 1.0f);
+    CHECK(assistDamageTaken(10.0f, 50) == 5.0f);
+    CHECK(assistDamageTaken(7.0f, 50) == 3.5f);
+    CHECK(assistDamageTaken(1.0f, 30) == 0.25f);       // 0.3 floors to the 0.25 grid
+    CHECK(assistDamageTaken(0.25f, 25) == 0.25f);      // a hit that did damage still does some
+    CHECK(assistDamageTaken(0.0f, 25) == 0.0f);
+    CHECK(assistDamageTaken(200.0f, 200) == 255.0f);   // the WeaponShotInfo range
+    CHECK(assistAggressionScale(50) == 0.5f);
+    CHECK(assistAggressionScale(200) == 2.0f);
+    for (const Rule& r : kAdvancedRules)
+        if (r.key == "DamageTaken" || r.key == "EnemyAggression") { CHECK(r.lo == 25); CHECK(r.hi == 200); }
+}
+
+TEST_CASE("assists: networked games play stock and a ruleset file carries them") {
+    GameRules g;
+    g.damageTaken = 50; g.enemyAggression = 75;
+    CHECK_FALSE(advancedIsStock(g));
+    const GameRules net = rulesToPublish(true, g);
+    CHECK(net.damageTaken == 100); CHECK(net.enemyAggression == 100);
+    CHECK(rulesToPublish(false, g).damageTaken == 50);
+    GameRules back; std::vector<std::string> changed, problems;
+    applyModRulesText(back, rulesetText(g), changed, problems);
+    CHECK(problems.empty());
+    CHECK(back.damageTaken == 50); CHECK(back.enemyAggression == 75);
+    resetAdvanced(g);
+    CHECK(g.damageTaken == 100); CHECK(g.enemyAggression == 100);
+    CHECK(rulesetText(GameRules{}).find("DamageTaken = 100") != std::string::npos);   // the ruleset documents the stock value
 }
 
 TEST_CASE("advanced: a ruleset file round-trips every rule and every knob") {
@@ -1102,13 +1135,14 @@ TEST_CASE("advanced: networked games publish stock knobs") {
 
 TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save carries none, a ruleset file reloads") {
     Unpublished guard;
-    const char* const knobKeys[] = {"RangeLaserShort", "RangePPCLong", "DamageScale", "HeatGeneration", "HeatDissipation", "BvWeapon", "BvArmor", "BvStructure", "BvExcess"};
+    const char* const knobKeys[] = {"RangeLaserShort", "RangePPCLong", "DamageScale", "HeatGeneration", "HeatDissipation", "BvWeapon", "BvArmor", "BvStructure", "BvExcess", "DamageTaken", "EnemyAggression"};
     const auto fileText = [](const std::filesystem::path& path) { std::ifstream f(path, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); };
 
     // Non-stock knobs: written to the save, restored on load over a stale stock campaign.
     GameRules custom = battleTechPreset();
     custom.weaponRange[rangeSlot(0, 0)] = 70; custom.weaponRange[rangeSlot(1, 2)] = 300; custom.damageScale = 75; custom.heatGeneration = 0; custom.heatDissipation = 250;
     custom.bvWeapon = 120; custom.bvArmor = 80; custom.bvStructure = 90; custom.bvExcess = 20;
+    custom.damageTaken = 50; custom.enemyAggression = 150;
     LogisticsMissionInfo withKnobs;
     withKnobs.setRules(custom);
     const std::string knobSave = saveToFile(withKnobs, "game_rules_adv_knobs");
@@ -1126,6 +1160,7 @@ TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save c
     CHECK(reloaded.getRules().heatGeneration == 0); CHECK(reloaded.getRules().heatDissipation == 250);
     CHECK(reloaded.getRules().bvWeapon == 120); CHECK(reloaded.getRules().bvArmor == 80);
     CHECK(reloaded.getRules().bvStructure == 90); CHECK(reloaded.getRules().bvExcess == 20);
+    CHECK(reloaded.getRules().damageTaken == 50); CHECK(reloaded.getRules().enemyAggression == 150);
     CHECK_FALSE(advancedIsStock(reloaded.getRules()));
 
     // A stock-knob save (page rules changed, even with the block forced by a running game) names no knob key.

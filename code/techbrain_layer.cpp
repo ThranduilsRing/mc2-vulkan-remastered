@@ -229,8 +229,10 @@ void MechWarrior::techBrainThink() {
 				weights = brainRuntime->tacticWeights;
 		}
 		tb::maskWeights(weights, kind, kindWeights);
+		const TeamPtr myTeam = getTeam();   // ACCESS-12 EnemyAggression assist: hostile pilots only
+		const float aggressionScale = Team::home && myTeam && myTeam->isEnemy(Team::home) ? mc2::rules::assistAggressionScale(mc2::rules::current().enemyAggression) : 1.0f;
 		applyPilotModulation(kindWeights, wEff, tb::kTacticCount, static_cast<int>(static_cast<unsigned char>(skills[MWS_GUNNERY])),
-			static_cast<int>(static_cast<unsigned char>(aggressiveness)), static_cast<int>(static_cast<unsigned char>(courage)));
+			static_cast<int>(static_cast<unsigned char>(aggressiveness)), static_cast<int>(static_cast<unsigned char>(courage)), aggressionScale);
 		const std::uint32_t bucket = static_cast<std::uint32_t>(std::clamp(now, 0.0f, 1.0e9f) / std::max(lp.tacticRerollSec, 1.0f));
 		st.tactic = selectTactic(wEff, tb::kTacticCount, tacticWang(static_cast<int>(vehicleWID), bucket, 0xDEADBEEFu));
 		st.tacticAt = now;

@@ -57,6 +57,9 @@ struct GameRules {
     long bvArmor              = 100;            // Battle Value: weight of armor
     long bvStructure          = 100;            // Battle Value: weight of internal structure
     long bvExcess             = 50;             // Battle Value: percent of a weapon's value kept once its heat exceeds the sink budget
+    // ASSISTS (ACCESS-12): Advanced knobs too, so single player only (rulesToPublish gives a networked game stock) and saved with the campaign.
+    long damageTaken          = 100;            // damage of every hit a unit hostile to the player lands (gameobj.cpp WeaponShotInfo::init)
+    long enemyAggression      = 100;            // weight of aggressive tactics for pilots hostile to the player (warrior_move.cpp, techbrain_layer.cpp)
     // Unlimited ammo is NOT a rule: it stays the player preference UnlimitedAmmo (Gates/preferences_values.h); the Game Rules dialog
     // shows and edits it as its AMMUNITION row (code/gamerulesdialog.cpp), so the option is findable there (player 12-06).
     bool operator==(const GameRules&) const = default;
@@ -167,6 +170,8 @@ inline constexpr Rule kAdvancedRules[] = {
     detail::pctRule("BvArmor",         &GameRules::bvArmor,         10, 400),
     detail::pctRule("BvStructure",     &GameRules::bvStructure,     10, 400),
     detail::pctRule("BvExcess",        &GameRules::bvExcess,        0, 100),
+    detail::pctRule("DamageTaken",     &GameRules::damageTaken,     25, 200),
+    detail::pctRule("EnemyAggression", &GameRules::enemyAggression, 25, 200),
 };
 inline constexpr std::size_t kAdvancedCount = sizeof(kAdvancedRules) / sizeof(kAdvancedRules[0]);
 
@@ -179,7 +184,22 @@ inline constexpr AdvancedInfo kAdvancedInfo[kAdvancedCount] = {
     {"BvArmor", "BATTLE VALUE", "Armor weight", "Battle Value: how much armor counts, as a percent of stock."},
     {"BvStructure", "BATTLE VALUE", "Structure weight", "Battle Value: how much internal structure counts, as a percent of stock."},
     {"BvExcess", "BATTLE VALUE", "Overheated weapons keep", "Battle Value: percent of a weapon's value kept when its heat does not fit the mech's heat sinks. Stock 50%."},
+    {"DamageTaken", "ASSISTS", "Damage from enemies", "Damage of every hit an enemy lands on your or allied units, as a percent of stock (after the difficulty setting and Damage per hit). Your own fire is unchanged."},
+    {"EnemyAggression", "ASSISTS", "Enemy aggression", "How often enemy pilots charge, chase and circle in rather than hold back. 50% makes them about half as eager. Applies with Combat movement set to Maneuvering and with TechBrain."},
 };
+
+// ASSISTS (ACCESS-12) effects, pure so the unit test checks the same arithmetic the simulation runs. At 100 both return their input untouched,
+// so a stock game takes no new float path.
+// A hostile hit's damage scaled by DamageTaken, kept on the 0.25 grid applyDifficultyWeapon keeps, never below 0.25 for a hit that did damage.
+inline float assistDamageTaken(float dmg, long pct) {
+    if (pct == 100) return dmg;
+    float d = dmg * static_cast<float>(pct) / 100.0f;
+    d = static_cast<float>(static_cast<long>(d / 0.25f)) * 0.25f;
+    if (dmg > 0.0f && d < 0.25f) d = 0.25f;
+    return d < 0.0f ? 0.0f : (d > 255.0f ? 255.0f : d);
+}
+// The factor applyPilotModulation multiplies the aggressive tactic weights by, for a pilot hostile to the player.
+inline float assistAggressionScale(long pct) { return pct == 100 ? 1.0f : static_cast<float>(pct) / 100.0f; }
 
 // Player help for the AI rule's two controls. The behaviour is 0 Original, 1 Magic, 2 TechBrain (what runs: brain_execution_policy.cpp
 // decide(), the Magic ABL 1.45 profile files in ablmc2.cpp); a level is a TechBrain tier (techbrain_layer.h kLevels: reaction time,
