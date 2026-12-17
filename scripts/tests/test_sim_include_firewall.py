@@ -313,4 +313,4 @@ def test_explicit_pch_exclusion_passes_only_for_exact_unconditional_source_prope
 
 
 if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__, "-q", "-p", "no:cacheprovider", "-p", "no:tmpdir"]))
+    raise SystemExit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))   # tmpdir stays on: scripts/tests/conftest.py autouse fixtures take tmp_path (13441bafd4)
