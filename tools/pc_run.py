@@ -64,6 +64,20 @@ from smoke_lib import host_lease  # noqa: E402
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
 INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "F:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
 SEED = INSTALL_ROOT / "_lean-seed"
+
+
+def lane_install_root(root: Path = None, real_seed: Path = None) -> Path:
+    """Where new per-root installs go: next to the lean seed's REAL location. make-isolated-deploy hardlinks from the seed and refuses a
+    cross-volume projection, so a seed moved to another volume behind a link (12-17: A:/mc2-seed, F: under its floor) takes the installs with it."""
+    root = INSTALL_ROOT if root is None else root
+    if real_seed is None:
+        try:
+            real_seed = (root / "_lean-seed").resolve()
+        except OSError:
+            return root
+    return real_seed.parent if real_seed.drive.upper() != Path(root).drive.upper() else root
+
+
 PROOFS = Path(os.environ.get("MC2_PC_RUN_PROOFS") or "E:/mc2-live/proofs/pc-run")  # drive-path: ok PC-only runner; MC2_PC_RUN_PROOFS overrides
 LANE_GPU = "xtx"   # run_smoke --gpu / MC2_HARNESS_GPU value for lane game rows (12-16: the XTX is the only GPU)
 GPU_ENV = {"MC2_VK_DEVICE": "AMD", "MC2_HARNESS_GPU": LANE_GPU}
@@ -681,7 +695,7 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
     marks = marks or AB_MARKS
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
     wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"F:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
-    ainst = INSTALL_ROOT / f"{ctx.install.name}-abbefore"
+    ainst = ctx.install.parent / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     made_wt = not (wt / ".git").exists()
     try:
@@ -692,7 +706,7 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
 
 def _ab_cleanup(ctx: Ctx, log, wt: Path, ainst: Path, made_wt: bool) -> None:
     """DISK-G-RCA-1211: the before install (~8-12 GB) and the pc-ab worktree (a scratch tree we made) are deleted when the row ends."""
-    if ainst.name.endswith("-abbefore") and ainst.parent == INSTALL_ROOT and ainst.is_dir():
+    if ainst.name.endswith("-abbefore") and ainst.parent in (INSTALL_ROOT, lane_install_root()) and ainst.is_dir():
         shutil.rmtree(ainst, ignore_errors=True)
         log.write(f"[pc_run] ab cleanup: removed {ainst}\n".encode())
     if made_wt and (wt / ".git").exists():
@@ -737,7 +751,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     leaf = branch.split("/")[-1] if branch not in ("", "HEAD") else (re.sub(r"[^A-Za-z0-9._-]", "_", repo.name).strip("._") or f"detached-{sha[:8]}")
     nonce = uuid.uuid4().hex
     out = PROOFS / re.sub(r"[^A-Za-z0-9._-]", "_", repo.name) / sha[:8] / nonce
-    ctx = Ctx(repo, Path(install) if install else INSTALL_ROOT / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or merge_jobs() or pc_profile.jobs()), sha, nonce)
+    ctx = Ctx(repo, Path(install) if install else lane_install_root() / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or merge_jobs() or pc_profile.jobs()), sha, nonce)
     steps = [plan(r, ctx) for r in rows]
     print(f"[pc_run] repo={repo.name} branch={branch} sha={sha[:12]} install={ctx.install} jobs={ctx.jobs} reports={out}", flush=True)
     if dry_run:
@@ -954,7 +968,7 @@ def main(argv=None) -> int:
     if not a.dry_run:   # owner 12-16: the G: scratch SSD died; refuse before building rather than write onto whatever drive holds the letter
         from smoke_lib import drive_guard
         try:
-            drive_guard.check(Path(a.install) if a.install else INSTALL_ROOT, drive_guard.FAST)
+            drive_guard.check(Path(a.install) if a.install else lane_install_root(), drive_guard.FAST)
             drive_guard.check(PROOFS, drive_guard.BULK)
         except drive_guard.DriveRefused as ex:
             print(f"[pc_run] REFUSED: {ex}", file=sys.stderr, flush=True)
