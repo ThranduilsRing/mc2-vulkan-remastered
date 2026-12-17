@@ -21,6 +21,7 @@ GameOS/gameos/vulkan_post_screenfx_native.cpp
 GameOS/gameos/vulkan_shadow_island_live.cpp
 GameOS/gameos/vulkan_sky_island.cpp
 GameOS/gameos/vulkan_spatial_aa.cpp
+GameOS/gameos/vulkan_terrain_cache.cpp
 GameOS/gameos/vulkan_terrain_island_island.cpp
 GameOS/gameos/vulkan_terrain_island_overlay.cpp
 GameOS/gameos/vulkan_vfx_island.cpp

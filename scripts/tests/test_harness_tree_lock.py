@@ -60,3 +60,19 @@ def test_configure_receipt_cannot_reuse_a_foreign_source_tree(tmp_path):
     assert not bch.prepare_unit_tree(tmp_path, configure)[0]
     cache.write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={tmp_path / 'own'}\n")
     assert bch.prepare_unit_tree(tmp_path, configure)[0]
+
+
+def test_cache_naming_a_dead_toolchain_is_dropped(tmp_path):
+    """12-17 main red: build64-tests kept G:/mc2-deps (dead drive) in its cache; every regeneration re-included it and failed."""
+    bdir = tmp_path / "build64-tests"
+    (bdir / "CMakeFiles" / "3.31.6-msvc6").mkdir(parents=True)
+    (bdir / "mc2_unit_configure.json").write_text("[]", encoding="utf-8")
+    live = tmp_path / "vcpkg"
+    live.mkdir()
+    (bdir / "CMakeCache.txt").write_text(f"Z_VCPKG_ROOT_DIR:INTERNAL={live.as_posix()}\n", encoding="utf-8")
+    assert not bch.drop_stale_toolchain_cache(bdir) and (bdir / "CMakeCache.txt").is_file()
+    dead = tmp_path / "gone" / "vcpkg"
+    (bdir / "CMakeCache.txt").write_text(f"Z_VCPKG_ROOT_DIR:INTERNAL={dead.as_posix()}\n", encoding="utf-8")
+    assert bch.drop_stale_toolchain_cache(bdir)
+    assert not (bdir / "CMakeCache.txt").exists() and not (bdir / "CMakeFiles").exists()
+    assert not (bdir / "mc2_unit_configure.json").exists()

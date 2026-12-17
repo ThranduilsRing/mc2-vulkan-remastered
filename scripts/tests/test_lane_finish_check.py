@@ -91,14 +91,12 @@ def test_contract_subrows_use_base_receipt(tmp_path, monkeypatch, new):
                                      {'kit_art\ntest_kit.py::test_old': 'INHERITED'})
 
 
-def test_receipt_rejects_stale_failed_and_partial(tmp_path, monkeypatch, capsys):
+def test_receipt_rejects_stale_failed_and_partial(tmp_path, monkeypatch):
+    # c237d8885c (THRU-05) dropped the finish receipt as a lane_merge precondition; missing_receipts still judges a receipt.
     sha = 'a' * 40
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path)
     monkeypatch.setattr(lane_merge, 'git_out', lambda *a: sha)
-    monkeypatch.setattr(lane_merge.lane_merge_trust, 'delegate', lambda *a: None)
-    monkeypatch.setattr(lane_merge, 'pin_cpus', lambda *a: None)
-    assert lane_merge.main(['--batch', sha, '--dry-run', '--root', str(tmp_path)]) == 5
-    assert 'lane_finish_check' in capsys.readouterr().err
+    assert lane_merge.missing_receipts(str(tmp_path), [sha]) == [sha]
     doc = dict(schema=finish.SCHEMA, tip=sha, verdict='PASS',
                rows=[dict(name=n, status='PASS') for n in (*finish.TARGETS, 'pytest', 'contracts')])
     for change in ({'tip': 'b' * 40}, {'verdict': 'FAIL'}, {'rows': []}, {'schema': 0}, {}):

@@ -43,8 +43,15 @@ def test_numparts_read_is_clamped_before_malloc():
 
 
 def test_special_area_count_is_clamped_before_malloc():
-    text = _raw("mclib/move.cpp")
-    read = text.index("readPacket(specialAreaPkt")
-    clamp = text.index("clampSavedCount(tempNumSpecialAreas", read)
-    alloc = text.index("tempSpecialAreaFootPrints = static_cast<GameObjectFootPrint*>(std::malloc(allocSize))", read)
-    assert read < clamp < alloc
+    # c0f9110c6d moved the read into mc2::special_area_packets::read (behaviour + bad-packet cases: tests/unit/test_special_area_packets.cpp).
+    # Pin both halves: the loader goes through the seam, and the seam bounds the decoded count before it sizes the allocation.
+    move = _raw("mclib/move.cpp")
+    call = move.index("mc2::special_area_packets::read(reader, static_cast<int>(specialAreaPkt)")
+    assert move.index("tempNumSpecialAreas = loaded.count;", call) < move.index("tempSpecialAreaFootPrints = static_cast<GameObjectFootPrint*>(loaded.footprints);", call)
+    assert "readPacket(specialAreaPkt" not in move
+    seam = _raw("mclib/special_area_packets.h")
+    body = seam[seam.index("Loaded read(Reader& r, int countPkt, int footprintPkt)"):]
+    bound = body.index("if (decoded < 0 || decoded > kMaxCount)")
+    sized = body.index("const Validation v = validate(kCountPacketBytes, decoded, static_cast<size_t>(r.size()));")
+    alloc = body.index("std::calloc(1, v.allocBytes)")
+    assert bound < sized < alloc and "if (!v.ok)" in body[sized:alloc]

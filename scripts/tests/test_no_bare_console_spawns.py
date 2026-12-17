@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OPS = Path("A:/Games/mc2-ops")
 FN = {"Popen", "run", "call", "check_output", "check_call"}
-SKIP = {"_retired", "archive", "reviews", "dist", "3rdparty", "__pycache__", "tests", ".git", "build64", "node_modules"}
+# scripts/launch: the owner's interactive launchers (deployed beside mc2.exe; they keep his console, import-campaign prompts on it).
+SKIP = {"launch", "_retired", "archive", "reviews", "dist", "3rdparty", "__pycache__", "tests", ".git", "build64", "node_modules"}
 
 
 def _bare(path):
