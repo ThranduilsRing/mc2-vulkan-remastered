@@ -114,3 +114,21 @@ def test_base_warning_flags_a_base_that_is_not_the_integration_tip(tmp_path, mon
     warn = lane_slot.base_warning(old, r)
     assert warn and "stale base" in warn and old[:9] in warn and new[:9] in warn
     assert lane_slot.base_warning("no-such-ref", r) is None   # an unresolvable ref is branch_plan's refusal, not a warning
+
+
+def test_running_lane_slot_is_never_handed_to_another_branch(tmp_path):
+    """12-17 merge-1217-113612 took mc2-slot03 three minutes after lane 202 was dispatched there (ninja waited 12 min on its tree lock)."""
+    running = tmp_path / "running"
+    running.mkdir()
+    (running / "202.md").write_text("slot: mc2-slot03\npid: 111\nstarted: x\nslot:\npid:\nbranch: claude/lane-202\n", encoding="utf-8")
+    (running / "dead.md").write_text("slot: mc2-slot04\npid: 222\nbranch: claude/dead\n", encoding="utf-8")
+    (running / "nopid.md").write_text("slot: mc2-slot05\nbranch: claude/hand\n", encoding="utf-8")
+    (running / "pool.md").write_text("slot:\npid: 111\nbranch: claude/pool\n", encoding="utf-8")
+    got = lane_slot.running_lane_slots(running, alive=lambda pid: pid == 111)
+    assert got == {"mc2-slot03": "claude/lane-202", "mc2-slot05": "claude/hand"}
+    infos = [{"path": f"A:/Games/mc2-slot0{n}", "exists": True, "clean": True, "claimed": False, "merged": True} for n in (3, 4, 5, 6)]
+    guarded = lane_slot.guard_running(infos, "claude/merge-1217-113612", got)
+    assert [lane_slot.is_free(i) for i in guarded] == [False, True, False, True]
+    assert lane_slot.pick_slot(guarded) == ("A:/Games/mc2-slot04", False)
+    own = lane_slot.guard_running(infos, "claude/lane-202", got)   # the lane re-acquiring its own slot is not refused
+    assert lane_slot.is_free(own[0])

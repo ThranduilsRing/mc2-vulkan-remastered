@@ -564,10 +564,61 @@ def _continuation_slot(infos, branch):
     return None
 
 
+def _pid_alive(pid):
+    if os.name == "nt":
+        import ctypes  # noqa: PLC0415
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x1000, False, int(pid))
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
+        k.CloseHandle(ctypes.c_void_p(h))
+        return code.value == 259
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except OSError:
+        return False
+
+
+def running_lane_slots(running_dir=None, alive=_pid_alive):
+    """{slot dir name (lower case): branch} named by a queue/running brief whose lane is live (its `pid:` alive, or no pid recorded).
+    12-17 11:36: lane 202 was dispatched into mc2-slot03 at 11:33, the slot read unclaimed 3 min later, and merge-1217-113612 took it:
+    its build waited 12 min on the lane's tree lock (ninja 905 s), contracts timed out, and the merge reset the live lane's worktree."""
+    d = Path(running_dir or RUNNING_BRIEFS)
+    out = {}
+    try:
+        files = list(d.glob("*.md")) if d.is_dir() else []
+    except OSError:
+        return out
+    for f in files:
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        slot = re.search(r"^slot:[ \t]*(\S+)", text, re.M)
+        if not slot:
+            continue
+        pid = re.search(r"^pid:[ \t]*(\d+)", text, re.M)
+        if pid and not alive(int(pid.group(1))):
+            continue
+        branch = re.search(r"^branch:[ \t]*(\S+)", text, re.M)
+        out[Path(slot.group(1)).name.lower()] = branch.group(1) if branch else ""
+    return out
+
+
+def guard_running(infos, branch, running=None):
+    """infos with every slot a live running lane names marked claimed, unless it is `branch`'s own lane (a re-acquire of its slot)."""
+    running = running_lane_slots() if running is None else running
+    return [dict(i, claimed=True) if running.get(Path(i["path"]).name.lower(), branch) != branch else i for i in infos]
+
+
 def _claim_slot(branch, base, reset_branch):
     strip_stale_excludes()
     claimed = claimed_worktrees()
-    infos = [slot_info(p, claimed) for p in SLOT_PATHS]
+    infos = guard_running([slot_info(p, claimed) for p in SLOT_PATHS], branch)
     picked = _continuation_slot(infos, branch) or pick_slot(infos)
     if not picked:
         sys.exit(f"acquire: all {MAX_SLOTS} slots are busy (dirty, claimed or unmerged); run `lane_slot.py status`")
