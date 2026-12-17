@@ -407,6 +407,10 @@ def _quick_run(wt: str, files: list[str], base: str | None = None) -> tuple[int,
 # ------------------------------------------------------------------------------------------------ the contracts row (brief 192, 12-17)
 #: merge_run gate_stack's tooling-only pytest selection: the changed files named test_*.py (one selection rule, not a second one).
 TEST_FILE_RE = re.compile(r"(^|/)test_[^/]*\.py$")
+#: Whole-tree ratchets a python change can break without touching them (12-17: 73310fc252 pak_pin.py and b33a4c4843 row_watchdog.py
+#: landed hardcoded drive paths and unlisted spawns; the scoped board never selected these, main went red and the next merges failed on it).
+#: A push that changes any .py file runs them in its pytest row.
+RATCHET_TESTS = ("scripts/tests/test_new_drive_paths.py", "scripts/tests/test_check_background_launch.py")
 CONTRACTS_ROW_TIMEOUT = 600
 #: A diff on pc_run's full-board floor (the board's own machinery, the test runners, build files; or a refactor-sized diff) runs every per-merge row
 #: and, for a runner change, every pytest module: 913 s wall on wt-193, 2083 s on slot06 (12-17). 600 s there was a certain 124 (NO_VERDICT).
@@ -492,6 +496,8 @@ def contracts_row(wt: str, base: str, timeout: int | None = None) -> tuple[int, 
     files = [p.strip().replace("\\", "/") for p in out.splitlines() if p.strip()] if rc == 0 else []
     timeout = timeout or row_timeout(files)
     tests = sorted({f for f in files if TEST_FILE_RE.search(f)})
+    if any(f.endswith(".py") for f in files):
+        tests += [t for t in RATCHET_TESTS if t not in tests and os.path.isfile(os.path.join(wt, t))]
     rows = ["lint", "contracts"] + (["pytest:" + " ".join(tests)] if tests else [])
     env = dict(os.environ)
     mb = git(wt, "merge-base", "origin/main", "HEAD")[1]
@@ -809,6 +815,9 @@ def main(argv: list[str] | None = None) -> int:
                 prc, pmsg, row_green = tooling_push_row(args.root, args.known_red, args.record_file)
                 if prc:
                     print(f"main_red_alarm: PUSH REFUSED: {pmsg}")
+                    if prc == 1:   # a red tooling push is refused loudly: NOW alarm + W135 GUARD line (owner 12-17 12:08 hard caps)
+                        import slot_lock  # noqa: PLC0415
+                        slot_lock.alarm("tooling_push_red", f"tooling push of {(rev(args.root, 'HEAD') or '?')[:10]} refused: {pmsg}")
                     return prc
                 print(f"main_red_alarm: {pmsg}")
                 info = f"{info}; {pmsg}"
