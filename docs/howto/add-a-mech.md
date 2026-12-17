@@ -201,6 +201,7 @@ st WalkClip = "howto_walk"
 - Build the weapons first, and list their mod in `dependencies`.
 - Read the chassis's object number from the `[PACKAGE_CHASSIS]` line before you write a mission for it.
 - Keep a new mesh's node names identical to the host's (`py -3 tools/mech_import/tgl_nodes.py work/data/tgl/werewolf.tgl` lists them).
+- Credit the model's author: a `[ModelCredit]` block with `st Author = "..."` and `st Source = "..."` in the mech's `.ini` makes the mech lab show `Model by: <author> (<source>)` at the top of the preview; with either field empty no label shows. `make_chassis_mod.py --credit "Author|Source"` writes it; `docs/howto/examples/add-a-mech/credit/make_credit_mod.py` adds it to a stock mech as a small override mod.
 
 **Don't**
 - Insert a variant in the middle: every mission that names a later variant then gets the wrong mech.

@@ -243,3 +243,48 @@ def test_clip_export_refuses_a_non_identity_rest_rotation_and_cubicspline(tmp_pa
         raise AssertionError("expected a refusal")
     except gltf_to_agl.ClipError as e:
         assert "CUBICSPLINE" in str(e)
+
+
+# MODDING-12.3: the [ModelCredit] block the mech lab shows at the preview top (code/model_credit.h).
+def test_model_credit_block_before_fitend_and_replaced_not_duplicated():
+    stock = 'FITini \r\n\r\n[TGLData]\r\nst FileName0 = "Atlas"\r\n\r\nFITend\r\n'
+    once = mk.add_model_credit(stock, "Jane Doe", "example.org")
+    assert '[ModelCredit]\r\nst Author = "Jane Doe"\r\nst Source = "example.org"\r\n' in once
+    assert once.index("[ModelCredit]") < once.index("FITend") and once.rstrip().endswith("FITend")
+    twice = mk.add_model_credit(once, "Other", "elsewhere")
+    assert twice.count("[ModelCredit]") == 1 and 'st Author = "Other"' in twice and "Jane Doe" not in twice
+    assert '[TGLData]\r\nst FileName0 = "Atlas"' in twice
+    no_end = mk.add_model_credit('FITini\r\n[TGLData]\r\nst FileName0 = "Atlas"\r\n', "A", "B")
+    assert no_end.endswith('st Source = "B"\r\n')
+
+
+def test_model_credit_refuses_empty_or_quoted_fields():
+    for author, source in (("", "x"), ("x", ""), ("  ", "x"), ('a"b', "x"), ("x", "line\nbreak")):
+        try:
+            mk.add_model_credit("FITini\r\nFITend\r\n", author, source)
+            raise AssertionError(f"expected a refusal for {author!r}/{source!r}")
+        except ValueError:
+            pass
+
+
+def test_credit_mod_writes_plain_and_enc_ini_from_the_pack_only(tmp_path):
+    import zipfile
+    sys.path.insert(0, str(CHASSIS.parent / "credit"))
+    import make_credit_mod as cm
+    pak = tmp_path / "stock.mc2pak"
+    with zipfile.ZipFile(pak, "w") as z:
+        z.writestr("data/tgl/atlas.ini", 'FITini\r\n[TGLData]\r\nst FileName0 = "Atlas"\r\nFITend\r\n')
+        z.writestr("data/tgl/atlasenc.ini", 'FITini\r\n[TGLData]\r\nst FileName0 = "AtlasEnc"\r\nFITend\r\n')
+        z.writestr("data/tgl/jenner.ini", 'FITini\r\nFITend\r\n')
+    before = pak.read_bytes()
+    files = cm.credited_inis(pak, "atlas", "Jane Doe", "example.org")
+    assert sorted(files) == ["data/tgl/atlas.ini", "data/tgl/atlasenc.ini"]
+    assert all(b'st Author = "Jane Doe"' in v for v in files.values())
+    assert pak.read_bytes() == before  # the stock pack is only read
+    only_plain = cm.credited_inis(pak, "jenner", "A", "B")
+    assert list(only_plain) == ["data/tgl/jenner.ini"]
+    try:
+        cm.credited_inis(pak, "nosuchmech", "A", "B")
+        raise AssertionError("expected a refusal")
+    except SystemExit as e:
+        assert "nosuchmech" in str(e)

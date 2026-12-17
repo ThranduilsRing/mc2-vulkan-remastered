@@ -69,6 +69,20 @@ def make_csv(raw, display):
     return buf.getvalue().encode("latin-1")
 
 
+def add_model_credit(text, author, source):
+    """Add the [ModelCredit] block the mech lab reads (code/model_credit.h): it shows
+    "Model by: <author> (<source>)" at the top of the preview. Both fields are required."""
+    for name, value in (("author", author), ("source", source)):
+        if not value or not value.strip() or '"' in value or "\r" in value or "\n" in value:
+            raise ValueError(f"model credit {name} must be non-empty text without quotes or line breaks: {value!r}")
+    text = re.sub(r"(?is)\r?\n\[ModelCredit\]\r?\n.*?(?=\r?\n\[|\r?\nFITend|\Z)", "", text)  # one block only
+    block = '\r\n[ModelCredit]\r\nst Author = "%s"\r\nst Source = "%s"\r\n' % (author.strip(), source.strip())
+    end = re.search(r"(?im)^FITend\b", text)
+    if end:
+        return text[:end.start()].rstrip("\r\n") + "\r\n" + block + "\r\n" + text[end.start():]
+    return text.rstrip("\r\n") + "\r\n" + block
+
+
 CHASSISDEF = """FITini
 
 // howto:boxwalker -- the add-a-mech example chassis (docs/howto/add-a-mech.md).
@@ -194,6 +208,8 @@ def main():
     ap.add_argument("--own-walk", action="store_true",
                     help="also ship an original Walk clip (made with make_walk_clip.py + gltf_to_agl.py) that the .ini names as WalkClip")
     ap.add_argument("--tools", help="folder holding tools/mech_import (default: found above this script)")
+    ap.add_argument("--credit", metavar="AUTHOR|SOURCE",
+                    help='write a [ModelCredit] block so the mech lab shows "Model by: AUTHOR (SOURCE)"')
     a = ap.parse_args()
     out = pathlib.Path(a.out)
     host = a.host
@@ -220,6 +236,11 @@ def main():
         "id": out.name, "name": "How-to example: Box Walker chassis", "type": "assets", "version": "1.0.0",
         "description": "A new mech chassis (box art) on the Werewolf skeleton and animations.",
         "dependencies": [], "capabilities": ["imported_mechs", "package_chassis"]}, indent=2) + "\n", encoding="ascii")
+    if a.credit:
+        author, _, source = a.credit.partition("|")
+        ini = tgl / f"{STEM}.ini"
+        ini.write_bytes(add_model_credit(ini.read_bytes().decode("latin-1"), author, source).encode("latin-1"))
+        print(f"wrote [ModelCredit] into data/tgl/{STEM}.ini")
     if a.own_walk:
         write_own_walk(out, tgl / f"{MESH}.glb", a.tools)
     print("wrote", out)
