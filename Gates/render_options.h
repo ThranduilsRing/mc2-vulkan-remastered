@@ -153,6 +153,9 @@ struct RenderOptions {
     // Accessibility (the options screen's ACCESSIBILITY page, GraphicsPanelModel Section::AccessVisual / AccessControls). Every default is the
     // shipped game; each item appends its options here, one block.
     bool reduceFlashes = false; // ACCESS-07: explosion lights and additive particle flashes (explosions, muzzle fire, impacts) at 35% brightness (code/access_flash.h)
+    bool cursorOutline = false;  // ACCESS-08: white + black outline around the mouse cursor (RenderCore/CursorImage.h outlineCursor)
+    bool thickSelection = false; // ACCESS-08: selection brackets drawn three pixels wide with longer arms (mclib/access_hud.h)
+    int  healthBarSize = 0;      // ACCESS-08: unit health bars 0 100%, 1 150%, 2 200%
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -262,6 +265,9 @@ inline constexpr Option kOptions[] = {
     detail::floatOpt("ScreenGamma",                   &RenderOptions::screenGamma, 0.6, 1.6000000238418579),   // hi = double(1.6f) so the panel slider end (1.6f) is accepted
     // Accessibility block (ACCESS-07..11): keep these together, in RenderOptions order.
     detail::boolOpt ("ReduceFlashes",                 &RenderOptions::reduceFlashes),
+    detail::boolOpt ("CursorOutline",                 &RenderOptions::cursorOutline),
+    detail::boolOpt ("ThickSelection",                &RenderOptions::thickSelection),
+    detail::longOpt ("HealthBarSize",                 &RenderOptions::healthBarSize, 0, 2),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);

@@ -129,6 +129,9 @@ inline constexpr Row kRows[] = {
     {Section::Shading, "Tone mapping", "How bright highlights roll off. Off keeps the original look.", Ctl::Choice, "TonemapMode", nullptr, &RenderOptions::tonemapMode, nullptr, nullptr, 0, 4, {"Off", "AgX", "Hable", "Reinhard"}},
     // ACCESSIBILITY page: one block; each accessibility item appends its rows here (VISUAL column, then AUDIO AND CONTROLS column).
     {Section::AccessVisual, "Reduce flashes", "Dims explosion light and the bright flashes of explosions, weapon fire and impacts to about a third, for players sensitive to flashing light. The effects still show. This game has no camera shake. Applies at once.", Ctl::Check, "ReduceFlashes", &RenderOptions::reduceFlashes},
+    {Section::AccessVisual, "High-contrast cursor", "Draws a white and black outline around the mouse pointer so it stands out on bright and dark ground. Applies at once.", Ctl::Check, "CursorOutline", &RenderOptions::cursorOutline},
+    {Section::AccessVisual, "Thick selection", "Draws the brackets around selected units three pixels wide with longer corners. Applies at once.", Ctl::Check, "ThickSelection", &RenderOptions::thickSelection},
+    {Section::AccessVisual, "Health bar size", "Size of the health bars over units. Applies at once.", Ctl::Choice, "HealthBarSize", nullptr, &RenderOptions::healthBarSize, nullptr, nullptr, 0, 3, {"100%", "150%", "200%"}},
 };
 inline constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
 

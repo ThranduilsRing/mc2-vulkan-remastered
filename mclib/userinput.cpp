@@ -159,7 +159,9 @@ void MouseCursorData::buildNative (float scale)
 		for (SDL_Cursor* cursor : shape) if (cursor) mc2::platform::DestroyCursor(cursor);
 	nativeCursors.shapes.clear();
 	builtScale = scale;
-	nativeCursors.create(std::span<const unsigned long>(numFrames, numCursors), [this, scale](size_t shape, size_t frame) -> SDL_Cursor* {
+	builtOutline = mc2::options::current().cursorOutline;
+	const bool outline = builtOutline;
+	nativeCursors.create(std::span<const unsigned long>(numFrames, numCursors), [this, scale, outline](size_t shape, size_t frame) -> SDL_Cursor* {
 		const auto& info = cursorInfos[shape];
 		const auto image = mc2::textures::image(info.textureHandle);
 		if (!image || info.uWidth <= 0 || info.vHeight <= 0 || !info.textureWidth) return nullptr;
@@ -195,6 +197,13 @@ void MouseCursorData::buildNative (float scale)
 			rgba = mc2::scaleCursorNearest(rgba, cw, ch, dw, dh);
 			cw = dw; ch = dh;
 			hx = static_cast<int>(std::lround(hx * scale)); hy = static_cast<int>(std::lround(hy * scale));
+		}
+		if (outline) {   // ACCESS-08 high-contrast cursor: white + black rings, hotspot moved by the padding
+			const int ring = mc2::cursorOutlineRing(scale);
+			int ow = 0, oh = 0;
+			rgba = mc2::outlineCursor(rgba, cw, ch, ring, ow, oh);
+			cw = ow; ch = oh;
+			hx += mc2::cursorOutlinePad(ring); hy += mc2::cursorOutlinePad(ring);
 		}
 		const char* error = nullptr;
 		SDL_Cursor* cursor = mc2::platform::CreateColorCursor(cw, ch, rgba.data(), hx, hy, &error);
@@ -290,7 +299,7 @@ void UserInput::update (void)
 	if (cursors && cursors->numCursors)
 	{
 		const float want = mc2::cursorScaleFactor(mc2::options::current().cursorSize);
-		if (want != cursors->builtScale)
+		if (want != cursors->builtScale || mc2::options::current().cursorOutline != cursors->builtOutline)
 		{
 			cursors->buildNative(want);
 			syncNativeCursor();
