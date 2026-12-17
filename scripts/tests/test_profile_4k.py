@@ -113,6 +113,13 @@ def test_owner_scenes_use_the_owner_poses():
     assert {"owner_100933", "owner_wolfman"} <= set(profile_4k.ALL_SCENES)
 
 
+def test_elevation_scene_pose_order():
+    mission, pose, night = profile_4k.elevation_scene("mc2_10@p12+night")
+    assert (mission, pose["name"], pose["proj"], night) == ("mc2_10", "p12", 12, True)
+    mission, poses, night = profile_4k.elevation_scene("mc2_10@p25>p12>p60")
+    assert [p["name"] for p in poses] == ["p25", "p12", "p60"] and [p["proj"] for p in poses][:2] == [25, 12] and not night
+
+
 def hitch_scene(monkeypatch, tmp_path, cpu_base, spikes, name="s"):
     """2000 frames at cpu_base ms (gpu 2 ms, pass A 1 + pass B 1); spikes = {frame: (cpu_ms, gpu_ms, passA, passB)}."""
     rows = [{"type": "clock", "frame": 0}]
