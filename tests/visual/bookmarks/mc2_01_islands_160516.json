@@ -1,0 +1,14 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "WATER-05.3 look check: the owner's saved_160516 bookmark (owner 11-14 16:45, A:/Games/mc2-ops/bookmarks/mc2_01_saved_160516.json; water pulling away from the shore) and the 11-14 17:15 report on the same spot between the first islands: THREE small islands/sandbars at a low camera, only TWO top-down. Same target at the owner pose, 12 and 25 deg (low), 90 deg (top-down, the view-dependence check), a closer low pair, and a pull-back.",
+  "bookmarks": [
+    {"name": "owner_160516", "pos": [-4725.3853, -584.0112, 359.9842], "rot": -93.5, "proj": 33.3125, "alt": 6153.6494, "covers": ["water", "shoreline", "islands"]},
+    {"name": "islands_low_12", "pos": [-4725.3853, -584.0112, 359.9842], "rot": -93.5, "proj": 12.0, "alt": 6153.6494, "covers": ["water", "shoreline", "islands"]},
+    {"name": "islands_low_25", "pos": [-4725.3853, -584.0112, 359.9842], "rot": -93.5, "proj": 25.0, "alt": 6153.6494, "covers": ["water", "shoreline", "islands"]},
+    {"name": "islands_top_90", "pos": [-4725.3853, -584.0112, 359.9842], "rot": -93.5, "proj": 90.0, "alt": 6153.6494, "covers": ["water", "shoreline", "islands"]},
+    {"name": "islands_near_12", "pos": [-4725.3853, -584.0112, 359.9842], "rot": -93.5, "proj": 12.0, "alt": 2500.0, "covers": ["water", "shoreline", "islands"]},
+    {"name": "islands_near_25", "pos": [-4725.3853, -584.0112, 359.9842], "rot": -93.5, "proj": 25.0, "alt": 2500.0, "covers": ["water", "shoreline", "islands"]},
+    {"name": "islands_pullback", "pos": [-4725.3853, -584.0112, 359.9842], "rot": -93.5, "proj": 25.0, "alt": 9200.0, "covers": ["water", "shoreline", "islands"]}
+  ]
+}
