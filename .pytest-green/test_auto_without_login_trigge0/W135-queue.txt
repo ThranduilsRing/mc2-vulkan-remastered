@@ -1,0 +1,3 @@
+12:00 DISPATCH TRIGGERED 01-a: schtasks /Run mc2-dispatch (slot free slot03,slot05; CLI not logged in here)
+12:02 DISPATCH TRIGGERED 01-a: schtasks /Run mc2-dispatch (slot free slot03,slot05; CLI not logged in here)
+12:06 DISPATCH WAKE slot free (slot03,slot05) + READY 01-a: wrote state/DISPATCH-WAKE.md for the orchestrator

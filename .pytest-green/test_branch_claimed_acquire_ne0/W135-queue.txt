@@ -1,0 +1,4 @@
+12:00 DISPATCH SKIPPED 163-port: branch claude/mc1-port claimed by another lane (F:/mc2-tmp/wt-pool-02); waits, no refusal
+12:00 DISPATCH LAUNCHED 170-pc slot slot03 pid 99 model sonnet pm auto
+12:01 DISPATCH SKIPPED: 163-port: branch claude/mc1-port claimed by another lane (F:/mc2-tmp/wt-pool-02)
+12:11 DISPATCH SKIPPED 163-port: branch claude/mc1-port claimed by another lane (F:/mc2-tmp/wt-pool-02); waits, no refusal

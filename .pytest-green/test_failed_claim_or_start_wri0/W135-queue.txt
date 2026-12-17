@@ -1,0 +1,3 @@
+12:00 DISPATCH REFUSED 01-a: slot claim failed: nope
+12:00 DISPATCH REFUSED 01-a: launch failed: denied; slot F:\mc2-tmp\drafts\193-tool-dead-merge-slot-release-1217\.pytest-green\test_failed_claim_or_start_wri0\slot03 claimed, release it
+12:00 DISPATCH SKIPPED: DISPATCH-REFUSED present: remove it to resume

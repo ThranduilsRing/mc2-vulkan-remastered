@@ -1,0 +1,2 @@
+12:00 DISPATCH released slot07: its merge session is finished
+12:00 DISPATCH MERGE DIED merge-1215-102955 pid 7520 gone (dead 0 min, merge age 60 min): 1 CLAIMED line(s) back to READY (merge died unpushed) (02-b), 1 already in origin/main -> DONE (01-a); lease cleared; slot release checked; starting a fresh merge
