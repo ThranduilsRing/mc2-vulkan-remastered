@@ -52,6 +52,35 @@ TEST_CASE("sim speed: under-attack auto-pause needs the option, single-player an
     CHECK_FALSE(autoPauseLatch().exchange(false));
 }
 
+TEST_CASE("sim speed: objective auto-pause has its own option; both latches clear every frame (ACCESS-05)") {
+    using namespace mc2::sim;
+    const AutoPauseOptions off{}, attackOnly{true, false}, objectiveOnly{false, true};
+    autoPauseLatch().store(false);
+    objectivePauseLatch().store(false);
+    // Options off (the default): a request never pauses, and is gone the next frame.
+    objectivePauseRequest();
+    autoPauseRequest();
+    CHECK_FALSE(autoPauseTake(off, false, false, false));
+    CHECK_FALSE(autoPauseLatch().load());
+    CHECK_FALSE(objectivePauseLatch().load());
+    // Each latch answers only to its own option.
+    objectivePauseRequest();
+    CHECK_FALSE(autoPauseTake(attackOnly, false, false, false));
+    objectivePauseRequest();
+    CHECK(autoPauseTake(objectiveOnly, false, false, false));
+    autoPauseRequest();
+    CHECK_FALSE(autoPauseTake(objectiveOnly, false, false, false));
+    autoPauseRequest();
+    CHECK(autoPauseTake(attackOnly, false, false, false));
+    // Never in multiplayer, never on top of a pause, never while the mission ends; the request is still consumed.
+    for (int blocked = 0; blocked < 3; ++blocked) {
+        objectivePauseRequest();
+        CHECK_FALSE(autoPauseTake(objectiveOnly, blocked == 0, blocked == 1, blocked == 2));
+        CHECK_FALSE(objectivePauseLatch().load());
+    }
+    CHECK_FALSE(autoPauseTake(objectiveOnly, false, false, false));   // nothing pending: no pause
+}
+
 TEST_CASE("sim speed: cycle, clamp and multiplayer disable") {
     using namespace mc2::sim;
     for (float speed : {0.5f, 1.f, 2.f, 4.f}) {

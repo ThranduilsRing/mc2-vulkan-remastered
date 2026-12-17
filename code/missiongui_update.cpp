@@ -149,10 +149,14 @@ void MissionInterfaceManager::update (void)
 		case BackgroundPause::None: break;
 		}
 	}
-	// ACCESS-15: take the under-attack latch every frame (so a stale request never fires later); pause only when the option is on.
-	if (mc2::sim::autoPauseDue(mc2::sim::autoPauseLatch().exchange(false, std::memory_order_relaxed),
-			mc2::options::runtimePreferences().autoPauseUnderAttack, mc2::net::active(), bPaused))
-		togglePauseWithoutMenu();
+	// ACCESS-15/ACCESS-05: take the under-attack and objective latches every frame (so a stale request never fires later);
+	// pause only when the matching option is on, never in multiplayer, never on top of a pause, never while the mission ends.
+	{
+		const auto& prefs = mc2::options::runtimePreferences();
+		if (mc2::sim::autoPauseTake({prefs.autoPauseUnderAttack, prefs.autoPauseObjective}, mc2::net::active(), bPaused,
+				Mission::terminationCounterStarted))
+			togglePauseWithoutMenu();
+	}
 	if (mission && mission->isActive())
 		updateMissionSupportPreloads();
 
