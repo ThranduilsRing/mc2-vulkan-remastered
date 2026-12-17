@@ -2,6 +2,7 @@
 // Procedural laser beam: texture-name profile mapping, flag packing round trip, tube geometry and foreshortening, thin-ribbon widening.
 #include "doctest.h"
 #include "../../GameOS/gameos/beam_vfx.h"
+#include "../../GameOS/gameos/vfx_tube_soa.h"
 
 using namespace mc2::beam_vfx;
 
@@ -136,4 +137,24 @@ TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, each
         CHECK(position[s * 6 + 4] + position[s * 6 + 1] == doctest::Approx(0.0f));   // still centred on the axis
         CHECK(foreshorten[kSections + s] == doctest::Approx(0.707107f));
     }
+}
+
+TEST_CASE("SHADERIZE-01 tube ribbon flags and op equal the CPU repack's per-vertex word") {
+    for (int blend = 0; blend < 4096 * 4; ++blend) {
+        for (int untextured = 0; untextured < 2; ++untextured) {
+            const unsigned mode = static_cast<unsigned>(blend) & 255u;
+            const bool beam = (blend & kBeamBlendBit) != 0;
+            uint32_t old;   // gos_particle_bridge_tube.cpp appendRibbon before the SoA path
+            if (beam) old = VfxGeometryTube | VfxGeometryUntextured | 512u | vertexFlags(blend);
+            else old = VfxGeometryTube | (mode == 2 ? VfxGeometryOneOne : 0u) | ((blend & 256) != 0 ? 16u : 0u) |
+                       (mode == 4 || mode == 5 ? 512u : 0u) | (mode == 3 ? 1024u : 0u) | (untextured ? VfxGeometryUntextured : 0u) |
+                       ((blend & (2048 | 512)) == 2048 ? 2048u : 0u);
+            REQUIRE(mc2vfx::tubeRibbonFlags(blend, untextured != 0) == old);
+        }
+    }
+    const int laser = kBeamBlendBit | (1 << 10), ppc = kBeamBlendBit | (6 << 10);
+    CHECK(mc2vfx::tubeRibbonOp(laser, 32) == VfxTubeOpLaserTube);
+    CHECK(mc2vfx::tubeRibbonOp(ppc, 32) == VfxTubeOpPpcClamp);
+    CHECK(mc2vfx::tubeRibbonOp(laser, 31) == VfxTubeOpPlain);   // odd-count beam passes through
+    CHECK(mc2vfx::tubeRibbonOp(2, 32) == VfxTubeOpPlain);       // non-beam
 }
