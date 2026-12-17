@@ -3,7 +3,7 @@
 
 WHY (retrospective-week L04, ~22 lane-hours): lanes died (session break, hung runner, never started) while the registry still counted
 them as running, and nobody noticed until a tick found no recent file. A claimed slot is ALIVE when any of these changed within
---hours: its newest commit, its scratch dir (G:/mc2-tmp/<slot>*), its Ninja build log, or its `.lane-heartbeat` file (a lane may `touch` it
+--hours: its newest commit, its scratch dir (F:/mc2-tmp/<slot>*), its Ninja build log, or its `.lane-heartbeat` file (a lane may `touch` it
 during long silent work). A claim younger than --hours is never flagged.
 
   py -3 tools/lane_liveness.py [--hours 3]      exit 0 = every claimed slot alive, 1 = at least one DEAD line printed

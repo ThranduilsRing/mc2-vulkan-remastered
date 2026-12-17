@@ -13,7 +13,7 @@ everything is resumed. Bounds, so a freeze can never wedge a lane:
   * one freeze at a time: a second timing job waits (bounded) for the record to clear instead of freezing again.
 
 Only lane build tools are frozen: cl link lib ninja cmake clang* slangc glslang* dxc rc mt, and python running pytest, and only when the command line
-or working directory is under a lane tree (A:/Games/mc2-slot*, A:/Games/mc2-wt-*, G:/mc2-tmp, wt-pool*). Never the owner's builds, the game, ClaudeWatch,
+or working directory is under a lane tree (A:/Games/mc2-slot*, A:/Games/mc2-wt-*, F:/mc2-tmp, wt-pool*). Never the owner's builds, the game, ClaudeWatch,
 git, ssh, Claude/Codex sessions, system processes, or this process and its ancestors.
 
   py -3 scripts/smoke_lib/build_freeze.py scan      # what a freeze would suspend now (nothing is suspended)
@@ -48,7 +48,7 @@ BUILD_PREFIXES = ("clang", "glslang")
 PROTECTED_PREFIXES = ("claudewatch", "git", "ssh", "scp", "claude", "codex", "mc2", "msmpeng", "mpdefender", "system", "svchost", "explorer",
                       "conhost", "csrss", "wininit", "services", "lsass", "winlogon", "dwm", "tracy", "radeon", "rgp", "node", "tailscale")
 #: lowercase path fragments of lane trees
-LANE_MARKERS = ("a:/games/mc2-slot", "a:/games/mc2-wt-", "g:/mc2-tmp", "/wt-pool", "/mc2-wt-pool")
+LANE_MARKERS = ("a:/games/mc2-slot", "a:/games/mc2-wt-", "f:/mc2-tmp", "/wt-pool", "/mc2-wt-pool")
 #: command lines of timing tools themselves (a pytest run of them is still left alone)
 SELF_TOOLS = ("profile_4k", "timing_ab", "build_freeze", "quiet_lease", "claudewatch")
 

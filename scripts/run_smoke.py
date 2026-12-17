@@ -9,7 +9,7 @@ Examples:
   python scripts/run_smoke.py --tier resolution --deploy lane2    # weekly: one mission at 1920x1080 and 3840x2160
   python scripts/run_smoke.py --mission mc2_01 --mission mc2_24
   python scripts/run_smoke.py --menu-canary
-  python scripts/run_smoke.py --menu-shot --exe G:/mc2-installs/<install>/mc2.exe --gpu 2070 --resolution 2560x1440   # main-menu capture
+  python scripts/run_smoke.py --menu-shot --exe F:/mc2-installs/<install>/mc2.exe --gpu 2070 --resolution 2560x1440   # main-menu capture
 
 WARNING: --with-menu-canary and --kill-existing are both DANGEROUS in normal
 use (kill-existing can kill a concurrent mc2.exe and produce a false

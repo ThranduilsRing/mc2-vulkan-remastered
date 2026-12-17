@@ -3,7 +3,7 @@
 
 WHY: installs and releases ship a public-symbols-only PDB (link /PDBSTRIPPED, see cmake/Mc2PdbSlim.cmake); the full PDB
 (types, locals, line numbers) stays here, keyed by the PDB GUID+age that the exe and every minidump record, so a dump from
-any shipped build still symbolizes with file:line. Layout (the standard symsrv one, so WinDbg/cdb `srv*G:/mc2-crashes/symbols`
+any shipped build still symbolizes with file:line. Layout (the standard symsrv one, so WinDbg/cdb `srv*E:/mc2-live/crashes/symbols`
 and `symchk` read it unchanged):
     <root>/<name>.pdb/<GUID><age>/<name>.pdb          full PDB (or <name>.pd_, a cab, after `pack`)
     <root>/<name>.exe/<TTTTTTTT><size>/<name>.exe     the exe, for unwinding (timestamp hex8 + SizeOfImage hex)
@@ -46,7 +46,7 @@ def _cc_kw(redirected=False):
         return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
 
 
-DEFAULT_ROOT = os.environ.get("MC2_SYMBOL_STORE", "G:/mc2-crashes/symbols")
+DEFAULT_ROOT = os.environ.get("MC2_SYMBOL_STORE", "E:/mc2-live/crashes/symbols")
 MIN_FREE_BYTES = 30 * 2 ** 30  # lane rule: every drive stays above 30 GB free
 
 

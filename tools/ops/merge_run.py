@@ -26,7 +26,7 @@ Anything the script cannot decide (ambiguous red, a second red, origin/main move
 writes state/merge-use-agent.json: the dispatcher's next window is the LLM mc2-merge agent with that reason. The script resolves no judgment call.
 
   py -3 tools/ops/merge_run.py --window merge-1216-153000 --repo A:/Games/mc2-slot02          # what the dispatcher runs (cwd = the slot)
-  py -3 tools/ops/merge_run.py --window merge-dry-1 --repo <slot> --no-push --install G:/mc2-installs/<other>   # measure: no queue change, no push
+  py -3 tools/ops/merge_run.py --window merge-dry-1 --repo <slot> --no-push --install F:/mc2-installs/<other>   # measure: no queue change, no push
 
 Exit: 0 pushed / nothing to do / --no-push green, 10 every tip handed back, 11 fell back to the agent, 13 environment (dirty slot, lease, crash).
 """
@@ -56,7 +56,7 @@ import merge_lease  # noqa: E402
 import merge_queue  # noqa: E402
 
 OPS = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok PC ops dir
-PROOFS = os.environ.get("MC2_MERGE_PROOFS", "G:/mc2-proofs")  # drive-path: ok PC proof root
+PROOFS = os.environ.get("MC2_MERGE_PROOFS", "E:/mc2-live/proofs")  # drive-path: ok PC proof root
 def _python() -> str:
     """The console python next to ours (the dispatcher task runs pythonw.exe): children print to their logs."""
     exe = Path(sys.executable)
@@ -73,8 +73,8 @@ BUDGET_S = 20 * 60       # owner 12-16: a merge is 20 min of wall; past this no 
 # build = ninja + deploy_payload; merge-1216-175536: ninja 267 s + a deploy whose hash copy (187 s) and repack ran >10 min under load: 15 min cut it
 ROW_TIMEOUT = {"build": 25 * 60, "lint": 6 * 60, "contracts": 10 * 60, "pytest": 8 * 60, "unit": 10 * 60, "sim": 25 * 60,
                "determinism:mc2_10": 6 * 60, "determinism:mc2_01": 6 * 60, "saveload:mc2_10": 5 * 60, "smoke-lite": 15 * 60, "gate": 22 * 60}
-# smoke-lite first: it is the one GPU row of the chain and takes the 2070 lease while merge_gate is still in its offline stages (contracts,
-# harnesses, ~3 min); the headless sim rows then run while merge_gate holds the GPU.
+# smoke-lite first: it is the one GPU row of the chain and takes the XTX lease (the PC's only GPU since 12-16) while merge_gate is still in its
+# offline stages (contracts, harnesses, ~3 min); merge_gate's game stages then wait on the same one-slot lease; the headless sim rows run meanwhile.
 SIM_CHAIN = ("smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")
 RUNTIME_ONLY = ("build", "unit", *SIM_CHAIN)   # rows a tooling-only tip cannot break
 FALLBACK_FILE = "merge-use-agent.json"

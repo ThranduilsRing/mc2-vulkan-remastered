@@ -3,8 +3,8 @@ from pathlib import Path
 
 import paths
 
-TODAY = {"TMP": ("MC2_TMP", "G:/mc2-tmp"), "PROOFS": ("MC2_PROOFS", "G:/mc2-proofs"),
-         "ARCHIVE": ("MC2_ARCHIVE", "E:/mc2-archive-2026-10"), "INSTALLS": ("MC2_INSTALLS", "G:/mc2-installs"),
+TODAY = {"TMP": ("MC2_TMP", "F:/mc2-tmp"), "PROOFS": ("MC2_PROOFS", "E:/mc2-live/proofs"),
+         "ARCHIVE": ("MC2_ARCHIVE", "E:/mc2-archive-2026-10"), "INSTALLS": ("MC2_INSTALLS", "F:/mc2-installs"),
          "OWNER_INSTALL": ("MC2_OWNER_INSTALL", "A:/Games/mc2-opengl/mc2-win64-v0.4")}
 
 

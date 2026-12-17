@@ -4,7 +4,7 @@
   py -3 tools/content_pipeline/cook.py RECIPE.json [--out DIR] [--overwrite] [--no-compress]
 
 Recipe:
-  {"mod_id": "cp-hangar-fence", "name": "...", "out": "G:/mc2-assets/out/content-pipeline/<id>",
+  {"mod_id": "cp-hangar-fence", "name": "...", "out": "E:/mc2-assets/out/content-pipeline/<id>",
    "srcdata": "A:/Games/mc2-srcdata/tgl",                  stock ASE/INI directory
    "texture_roots": ["<mod>/data/tgl/128", "<install>/data/tgl/128"],   VFS order, highest first
    "conditions": {"mc2_01": {"hangar": "worn"}},           optional per-mission picks

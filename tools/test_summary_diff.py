@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import summary_diff as sd  # noqa: E402
 
-AUDIT = "G:/mc2-proofs/compaction-audit/summaries.md"
+AUDIT = "E:/mc2-live/proofs/compaction-audit/summaries.md"
 
 
 def doc(*bodies, start=1):

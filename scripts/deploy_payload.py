@@ -288,7 +288,7 @@ GAME_LOOSE_ART_TREES = ["data/textures/vehicle_pbr", "data/textures/256Overlays"
 # Building/prop replacements ship as mounted content packages (tools/content_pipeline), not here.
 # The owner-accepted cooked tree pack (tree-maker-2 pack-v2). Remastered trees are the default option, but they draw only when the pack
 # is installed, and a plain deploy used to prune it; so the pack ships by default whenever this folder exists.
-DEFAULT_TREE_MAKER_PACK = "G:/mc2-release-inputs/tree-maker-2/pack-v2"  # drive-path: ok release host default, overridden by MC2_TREE_MAKER_PACK
+DEFAULT_TREE_MAKER_PACK = "E:/mc2-live/release-inputs/tree-maker-2/pack-v2"  # drive-path: ok release host default, overridden by MC2_TREE_MAKER_PACK
 
 
 def tree_maker_pack_dir(src_root):
@@ -590,7 +590,7 @@ TERRAIN_LAYER_PAYLOAD = [
     "data/terrain_layers/dirt_sand_normal.ktx2",       # TERRAIN-NORMAL-UNIFORM (cook_dirt_sand.py), detail-normal layer 2
     "data/terrain_layers/forest_floor_normal.ktx2",    # TERRAIN-NORMAL-UNIFORM (cook_forest_floor.py), optional detail-normal layer 6
     "data/terrain_layers/beach_sand_normal.ktx2",      # SHORELINE-SAND-1 (cook_beach_sand.py), optional detail-normal layer 7 (needs layer 6)
-    # TERRAIN-BAKE: baked ground detail (tools/mc2texcook/bake_terrain_detail.py); all ten or none, source set G:/mc2-release-inputs/terrain-detail-bake-r3/baked
+    # TERRAIN-BAKE: baked ground detail (tools/mc2texcook/bake_terrain_detail.py); all ten or none, source set E:/mc2-live/release-inputs/terrain-detail-bake-r3/baked
     "data/terrain_layers/baked/grass_L.ktx2", "data/terrain_layers/baked/dirt_L.ktx2",
     "data/terrain_layers/baked/rock_L.ktx2", "data/terrain_layers/baked/forest_L.ktx2",
     "data/terrain_layers/baked/grass_D.ktx2", "data/terrain_layers/baked/dirt_D.ktx2",
@@ -603,7 +603,7 @@ TERRAIN_LAYER_PAYLOAD = [
 
 # The two concrete/road detail KTX2s are generated, not tracked (about 1.4 MB each): cooked on demand at deploy time when absent.
 CONCRETE_DETAIL_COOK = "tools/mc2texcook/cook_concrete_detail.py"
-CONCRETE_DETAIL_SRC = "G:/mc2-assets/pbr/concrete-road"
+CONCRETE_DETAIL_SRC = "E:/mc2-assets/pbr/concrete-road"
 
 
 ALLOW_STOCK_TREES = False   # --allow-stock-trees: a failed cook downgrades to a WARN and the install ships stock data
@@ -645,7 +645,7 @@ def cook_concrete_detail(src_root, out, two_k, cooker):
 # TERRAIN-BAKE: the ten baked ground-detail KTX2s (tools/mc2texcook/bake_terrain_detail.py, a long bake) are not tracked: a clean tree gets them
 # from the pinned release set, each file checked against tools/mc2texcook/baked_detail_set.sha256. Absent source = soft WARN (the engine then
 # logs "baked ground detail: off (old taps)" and the terrain looks as before).
-BAKED_DETAIL_SRC = os.environ.get("MC2_BAKED_DETAIL_SRC") or "G:/mc2-release-inputs/terrain-detail-bake-r3/baked"  # drive-path: ok the orchestrator's pinned release set; MC2_BAKED_DETAIL_SRC overrides it and an absent set is a soft WARN
+BAKED_DETAIL_SRC = os.environ.get("MC2_BAKED_DETAIL_SRC") or "E:/mc2-live/release-inputs/terrain-detail-bake-r3/baked"  # drive-path: ok the orchestrator's pinned release set; MC2_BAKED_DETAIL_SRC overrides it and an absent set is a soft WARN
 BAKED_DETAIL_PINS = "tools/mc2texcook/baked_detail_set.sha256"
 BAKED_DETAIL_DIR = "data/terrain_layers/baked"
 
@@ -870,7 +870,7 @@ def ensure_actor_pbr(src_root, cooker=subprocess.run):
 # GRASS-GROUND-NORMAL: the top-down turf normal that replaces detail-normal layer 1 (grass), generated from CC0 Poly Haven
 # sparse_grass + dry_ground_01 (owner download 2026-10-23). Recooked when absent or older than its cooker.
 GRASS_TURF_COOK = "tools/mc2texcook/cook_grass_turf.py"
-GRASS_TURF_SRC = "G:/mc2-assets/pbr/dl-2026-10-23/ground"  # drive-path: ok PC-only cook source; absent on the laptop (soft skip, the laptop gets the published ktx2)
+GRASS_TURF_SRC = "E:/mc2-assets/pbr/dl-2026-10-23/ground"  # drive-path: ok PC-only cook source; absent on the laptop (soft skip, the laptop gets the published ktx2)
 GRASS_TURF_REL = "data/terrain_layers/grass_turf_normal.ktx2"
 
 
@@ -3185,7 +3185,7 @@ def implicit_target_refusal(src_root, explicit_target):
     parent, name = os.path.split(root)
     if parent.lower() == "a:/games" and name.lower().startswith("mc2-") and name.lower() != "mc2-main":
         return (f"no deploy target named, and {name} is a lane worktree: the implicit default install is mc2-main's. "
-                f"Name your own install, e.g. G:/mc2-installs/<lane> with --allow-new-target.")
+                f"Name your own install, e.g. F:/mc2-installs/<lane> with --allow-new-target.")
     return None
 
 

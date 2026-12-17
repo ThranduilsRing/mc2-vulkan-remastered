@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """resume_check - reconcile orchestration state against git after a compaction / at session resume / before a merge dispatch.
 
-WHY (compaction audit 12-11, G:/mc2-proofs/compaction-audit/REPORT.md section 6, priority 3): summaries carried stale SHAs, dropped holds and
+WHY (compaction audit 12-11, E:/mc2-live/proofs/compaction-audit/REPORT.md section 6, priority 3): summaries carried stale SHAs, dropped holds and
 "merged" claims across compactions (VEG-06.2: reviewed fixes never landed; orphan-reap-1: a landed merge re-dispatched for hours). This tool
 re-derives the facts from files and git, and runs tools/merge_receipt_check.py for every lane / merge item it can find.
 

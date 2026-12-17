@@ -1,4 +1,4 @@
-"""Install GC policy for G:/mc2-installs (DISK-G-RCA-1211 fix 1): TTL classes, live-process check, scan/size helpers.
+"""Install GC policy for F:/mc2-installs (DISK-G-RCA-1211 fix 1): TTL classes, live-process check, scan/size helpers.
 
 Pure policy + read-only helpers; lane_slot._gc does the (archive-then-rmtree) deletion. Nothing here deletes.
 

@@ -9,7 +9,7 @@
 Scoping only chooses WHICH checks run for an iteration: a check whose inputs the diff cannot touch is reported SKIP with the
 reason, and --final never skips. A gate's meaning is unchanged: nothing here weakens a check, it only avoids re-running a
 check on files it does not read. Exit 0 only if every selected check passes (and, with --final, none was skipped).
-Logs: G:/mc2-proofs/lane-check/<branch>/<sha8>/<check>.log (override with MC2_LANE_CHECK_OUT).
+Logs: E:/mc2-live/proofs/lane-check/<branch>/<sha8>/<check>.log (override with MC2_LANE_CHECK_OUT).
 """
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def main(argv=None) -> int:
     rows = plan(changed, a.final, a.box)
     sha = git_out("rev-parse", "--short=8", "HEAD")
     branch = re.sub(r"[^\w.-]", "_", git_out("rev-parse", "--abbrev-ref", "HEAD"))
-    logdir = Path(os.environ.get("MC2_LANE_CHECK_OUT", "G:/mc2-proofs/lane-check")) / branch / sha
+    logdir = Path(os.environ.get("MC2_LANE_CHECK_OUT", "E:/mc2-live/proofs/lane-check")) / branch / sha
     logdir.mkdir(parents=True, exist_ok=True)
     print(f"lane_check: {len(changed)} changed file(s) vs {mb[:8]}; mode={'FINAL' if a.final else 'iteration'}; logs {logdir}")
     if a.plan:

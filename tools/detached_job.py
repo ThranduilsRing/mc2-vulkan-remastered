@@ -11,7 +11,7 @@ parent's job object when allowed), which writes <jobs>/<name>.json (pid, cmd, lo
   py -3 tools/detached_job.py run [--name N] ... -- <command...>   start-or-attach, then wait (what gate_wait.py and laptop_gate.py use)
 
 `start`/`run` with a NAME whose job is still running re-attach instead of relaunching, so a resumed agent never starts a second copy.
-State dir: G:/mc2-tmp/jobs (env MC2_JOBS_DIR overrides; used by the tests).
+State dir: F:/mc2-tmp/jobs (env MC2_JOBS_DIR overrides; used by the tests).
 """
 import argparse
 import json

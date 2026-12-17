@@ -14,9 +14,9 @@ def test_mission_load_wiring():
     for full in (False, True):
         selected = gate.affected_plan([row], ["mclib/bdactor_tree_static.cpp"], full=full)
         assert "MC2_GATE_SKIP_REASON" not in selected[0][2]
-    command = gate.install_plan([row], Path("G:/mc2-installs/gate-mission-load-1"))[0][1]
+    command = gate.install_plan([row], Path("F:/mc2-installs/gate-mission-load-1"))[0][1]
     assert command[1] == "scripts/run_smoke.py"
-    assert command[command.index("--exe") + 1].replace("\\", "/") == "G:/mc2-installs/gate-mission-load-1/mc2.exe"
+    assert command[command.index("--exe") + 1].replace("\\", "/") == "F:/mc2-installs/gate-mission-load-1/mc2.exe"
     assert command[command.index("--duration") + 1] == "0"
     assert "--headless" not in command and "--keep-logs" in command
     maps = {command[i + 1] for i, arg in enumerate(command) if arg == "--mission"}

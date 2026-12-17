@@ -15,9 +15,9 @@ ENGINE_IMAGES = frozenset({"mc2.exe", "mc2-asan.exe", "mc2", "editrel.exe", "mis
 
 #: Where agents run their own games from (slot scratch, slot worktrees, lane installs). An engine whose image lives here is a LANE's
 #: process, never the owner's: classifying a hung lane editor as the owner's game blocked every lane game for an hour (2026-12-08).
-LANE_ROOTS = ("g:/mc2-tmp/", "e:/mc2-tmp/", "a:/games/mc2-slot", "g:/mc2-installs/")
+LANE_ROOTS = ("f:/mc2-tmp/", "g:/mc2-tmp/", "e:/mc2-tmp/", "a:/games/mc2-slot", "f:/mc2-installs/", "g:/mc2-installs/")   # 12-16: F: is the lane drive; old G: roots kept for a stray image
 #: The owner's own installs sit under a lane root; they stay the owner's.
-OWNER_INSTALL_PREFIXES = ("g:/mc2-installs/owner-test-",)
+OWNER_INSTALL_PREFIXES = ("f:/mc2-installs/owner-test-", "g:/mc2-installs/owner-test-")
 
 
 def is_lane_image(path: Optional[str]) -> bool:

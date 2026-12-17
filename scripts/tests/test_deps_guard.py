@@ -12,7 +12,7 @@ ROOT = "A:/Games/mc2-slot03"
 DEPS = """\
 foreign.obj: #deps 3, deps mtime 1 (VALID)
     C:/Program Files (x86)/Windows Kits/10/Include/um/windows.h
-    G:/mc2-wt/alpha-order-1/code/objmgr.h
+    F:/mc2-wt/alpha-order-1/code/objmgr.h
     A:/Games/mc2-slot03/code/local.h
 
 slotfix.obj: #deps 1, deps mtime 1 (VALID)
@@ -35,7 +35,7 @@ dead.obj: #deps 1, deps mtime 1 (VALID)
 def test_parse_and_foreign():
     found = deps_guard.foreign_objects(deps_guard.parse_deps(DEPS), ROOT)
     assert set(found) == {"foreign.obj", "slotfix.obj", "dead.obj"}
-    assert found["foreign.obj"] == "G:/mc2-wt/alpha-order-1/code/objmgr.h"
+    assert found["foreign.obj"] == "F:/mc2-wt/alpha-order-1/code/objmgr.h"
 
 
 def test_is_foreign_ignores_local_sdk_and_prefix_lookalike():
@@ -72,7 +72,7 @@ def test_refusal_names_the_fix(tmp_path, monkeypatch):
 
 
 def test_launcher_flags_unmappable_foreign_path():
-    line = b"Note: including file: G:\\mc2-wt\\nowhere\\code\\does_not_exist_here.h\r\n"
+    line = b"Note: including file: F:\\mc2-wt\\nowhere\\code\\does_not_exist_here.h\r\n"
     out, foreign = cc_launcher.rewrite_output(line, ROOT, [], ())
     assert foreign and b"does_not_exist_here.h" in out
     sdk = b"Note: including file: C:\\Program Files (x86)\\Windows Kits\\10\\Include\\um\\windows.h\r\n"

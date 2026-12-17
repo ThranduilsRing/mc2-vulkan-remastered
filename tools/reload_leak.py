@@ -20,7 +20,7 @@ cycles give one quicksave and N-1 reload pairs.
 
 WHERE IT WRITES: the proof build goes to build64-battery/ (a gitignored sibling of
 build64/; --build-tree overrides). The staged install is a fresh copy under
-G:/mc2-installs/reload_leak-stage/<stamp>/ -- data is copied, never hardlinked, so a staged copy
+F:/mc2-installs/reload_leak-stage/<stamp>/ -- data is copied, never hardlinked, so a staged copy
 must not share writable state with an install.
 The install named by --install is only read; this tool never deploys into it.
 

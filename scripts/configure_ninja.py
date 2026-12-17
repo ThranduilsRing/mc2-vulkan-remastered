@@ -37,7 +37,7 @@ DEFAULT_TARGETS = ["mc2", "mc2_asset_viewer"] if os.name == "nt" else ["mc2"]
 
 
 SCCACHE_EXE = os.environ.get("MC2_SCCACHE", "A:/Games/tools/sccache/sccache.exe")
-SCCACHE_DIR = os.environ.get("SCCACHE_DIR", "G:/mc2-build/compile-cache")
+SCCACHE_DIR = os.environ.get("SCCACHE_DIR", "A:/mc2-build/compile-cache")
 # Every cached compile goes through this wrapper, not sccache directly: see its docstring (replayed /showIncludes paths).
 LAUNCHER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_launcher.py").replace("\\", "/")
 
@@ -47,8 +47,8 @@ LAUNCHER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_l
 # lanes build (it used to be rebuilt from every registered worktree: 39 roots wanted, 37 on the server, and a restart only ever happens idle).
 SLOT_COUNT = 9                      # tools/lane_slot.py pool: A:/Games/mc2-slot01..09
 RETIRING_SLOT_NUMBERS = (11,)       # still on disk, never handed out; tools/lane_slot.py retire removes them
-WT_POOL_COUNT = 8                   # tools/make_wt.py pool of cache-covered scratch worktrees: G:/mc2-tmp/wt-pool-01..08
-WT_POOL_DIR = "G:/mc2-tmp"  # drive-path: ok fixed PC pool identity
+WT_POOL_COUNT = 4                   # tools/make_wt.py pool of cache-covered scratch worktrees: F:/mc2-tmp/wt-pool-01..04 (12-16: F: is small)
+WT_POOL_DIR = "F:/mc2-tmp"  # drive-path: ok fixed PC pool identity
 WT_POOL_ROOTS = [f"{WT_POOL_DIR}/wt-pool-{n:02d}" for n in range(1, WT_POOL_COUNT + 1)]
 from smoke_lib.paths import INSTALL_ROOT
 
@@ -69,7 +69,7 @@ def compile_cache_env(root):
     """Share cache keys by stripping each checkout's own root from compiler inputs."""
     roots = list(SCCACHE_FIXED_ROOTS)   # constant, independent of `root` and of the registered worktrees
     legacy = SCCACHE_DIR.replace("\\", "/").rstrip("/").lower() == "e:/mc2-compile-cache"
-    return {"SCCACHE_DIR": "G:/mc2-build/compile-cache" if legacy else SCCACHE_DIR,
+    return {"SCCACHE_DIR": "A:/mc2-build/compile-cache" if legacy else SCCACHE_DIR,
             "SCCACHE_CACHE_SIZE": "50G" if legacy else os.environ.get("SCCACHE_CACHE_SIZE", "50G"),
             "SCCACHE_BASEDIRS": ";".join(roots),
             "SCCACHE_DIRECT": "false"}  # direct mode keys on source text and can replay another checkout's stored include list
@@ -266,7 +266,7 @@ def main():
     ap.add_argument("--build", action="store_true",
                     help="also build mc2 after configuring")
     ap.add_argument("--no-compile-cache", action="store_true",
-                    help="opt out of the default: build through sccache (shared G:/mc2-build/compile-cache; SCCACHE_DIR overrides), /Zi -> /Z7, PCH off")
+                    help="opt out of the default: build through sccache (shared A:/mc2-build/compile-cache; SCCACHE_DIR overrides), /Zi -> /Z7, PCH off")
     ap.add_argument("--cache-pch", action="store_true", help="keep the precompiled header on (the cached tree defaults to PCH off)")
     ap.add_argument("--restart-cache-server", action="store_true",
                     help="orchestrator, idle host only: restart the sccache server so it covers every fixed root (slots, wt-pool-01..08)")

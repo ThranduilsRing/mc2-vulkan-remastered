@@ -2,7 +2,7 @@
 """sim_trace_diff - build the two [DT] trace trees, run one mission in each, and diff the trace.
 
 WHAT: creates isolated worktrees at 68c013fb4 (the parent of 9a8a7aee0) and HEAD
-under G:/mc2-installs/sim_trace_diff-stage/simtrace-pre and .../simtrace-head, configures
+under F:/mc2-installs/sim_trace_diff-stage/simtrace-pre and .../simtrace-head, configures
 each with -DMC2_SIM_TRACE=ON, builds mc2, stages each exe against an identical
 disposable copy of mc2-win64-v0.4, runs the same mission twice with the fixed
 determinism environment, and compares the extracted ^[DT] lines byte for byte.
@@ -14,7 +14,7 @@ Battery command line:
 
 Exit codes: 0 = the [DT] streams are byte-identical; 1 = the streams differ (and
 the first differing line is printed); 2 = setup/build/staging/run failure.
-Nothing is launched at import time. All staging stays under G:/mc2-installs/sim_trace_diff-stage/;
+Nothing is launched at import time. All staging stays under F:/mc2-installs/sim_trace_diff-stage/;
 the source install is only read.
 """
 from __future__ import annotations

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Khronos synchronization validation of the ImGui demo, a window resize and the planted-hazard canary, on the PC (RTX 2070).
 
-    py -3 tools/local_syncval.py imgui  --install G:/mc2-installs/<lane>
-    py -3 tools/local_syncval.py resize --install G:/mc2-installs/<lane>
-    py -3 tools/local_syncval.py canary --install G:/mc2-installs/<canary-install>      # PASS only if the deliberate hazard is reported
+    py -3 tools/local_syncval.py imgui  --install F:/mc2-installs/<lane>
+    py -3 tools/local_syncval.py resize --install F:/mc2-installs/<lane>
+    py -3 tools/local_syncval.py canary --install F:/mc2-installs/<canary-install>      # PASS only if the deliberate hazard is reported
     py -3 tools/local_syncval.py resize --install <canary-install> --planted            # PASS only if the grader FAILS (it sees the hazard)
 
 WHAT: the `syncval:imgui|resize|canary` rows of tools/box_run.py without the Linux box (xdotool + a Linux window). One direct engine
@@ -136,7 +136,7 @@ def main(argv=None) -> int:
         print("local_syncval: Win32 only")
         return 2
     install = Path(a.install)
-    out = Path(a.out or os.path.join(os.environ.get("MC2_LANE_SCRATCH", "G:/mc2-tmp"), f"syncval_{a.arm}"))
+    out = Path(a.out or os.path.join(os.environ.get("MC2_LANE_SCRATCH", "F:/mc2-tmp"), f"syncval_{a.arm}"))
     out.mkdir(parents=True, exist_ok=True)
     if not (install / "mc2.exe").is_file():
         print(f"local_syncval: no mc2.exe in {install}")

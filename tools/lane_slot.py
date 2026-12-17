@@ -7,7 +7,7 @@ each slot keeps its warm Ninja tree between lanes.
         # never moved (a differing --base is refused unless --reset-branch); when it is already checked out in a clean, unclaimed pool slot
         # that slot is reused (continuing a lane keeps its warm tree); prints HEAD, starts the warm build (pid in <tree>/warm.pid)
   py -3 tools/lane_slot.py release <slot|slot03|path> [--discard]   # refuses a dirty slot (--discard archives the diff to
-        # G:/mc2-proofs/stray-diffs first); drops the claim and detaches; retains install/scratch
+        # E:/mc2-live/proofs/stray-diffs first); drops the claim and detaches; retains install/scratch
   py -3 tools/lane_slot.py gc [--hours 6] [--dry-run]              # unclaimed merged/aged installs and slot scratch (transient installs 2 h, never protected/in-use); archives crashes first
   py -3 tools/lane_slot.py refresh-free [--limit 3]                 # after a main push: detach free slots at origin/main, warm their ninja + unit trees
   py -3 tools/lane_slot.py status                                   # shows each claiming lane and its age
@@ -55,9 +55,9 @@ SCRATCH = SCRATCH_ROOT
 STRAY_DIR = STRAY_ROOT
 PROTECTED = PROTECTED_PREFIXES   # ONE shared list (scripts/smoke_lib/paths.py); also used by cleanup_lane_install.py and tools/install_gc.py
 CRASH_ARCHIVE = CRASH_ROOT
-# Disk budget (owner 12-09 "shrink our lane sizes"): acquire refuses a new slot when the installs drive (G:) or the worktree drive (A:) is
+# Disk budget (owner 12-09 "shrink our lane sizes"): acquire refuses a new slot when the installs drive (F:) or the worktree drive (A:) is
 # under these GiB free (env MC2_MIN_FREE_GB="G,A" overrides); the standing floor for every drive is 30 GB.
-MIN_FREE_GB = (50, 40, 10)   # G: installs, A: worktrees, C: system (ordered G,A,C). C at 10: lanes write nothing to C: (scratch_env), and C: free swings with pagefile.sys under build load (owner 12-10: C: free space is not a launch blocker)
+MIN_FREE_GB = (30, 40, 10)   # F: installs (12-16; F: has ~56 GB, owner floor 30), A: worktrees, C: system (ordered G,A,C). C at 10: lanes write nothing to C: (scratch_env), and C: free swings with pagefile.sys under build load (owner 12-10: C: free space is not a launch blocker)
 STALE_SECS = 3600            # status marks a busy slot STALE when nothing in it moved for this long and no warm build runs (report only: nothing is freed)
 RECENT_SECS = 600            # release leaves a scratch folder alone when any file in it changed this recently (an agent may still run)
 # Slot-local, git-ignored scratch and build trees that are NOT the warm pool (build64-ninja, build-cc-tests, build-cc-tgdump stay):
@@ -418,14 +418,14 @@ def _newest_mtime(p):
 
 
 def _pdbs_only_with_dump(files):
-    """Crash evidence: a pdb is archived only when a dump is in the same set (dumps are 0.15 GB of 52.8 GB in G:/mc2-crashes; DISK-G-RCA-1211)."""
+    """Crash evidence: a pdb is archived only when a dump is in the same set (dumps are 0.15 GB of 52.8 GB in E:/mc2-live/crashes; DISK-G-RCA-1211)."""
     if any(str(f).lower().endswith((".dmp", ".mdmp")) for f in files):
         return list(files)
     return [f for f in files if not str(f).lower().endswith(".pdb")]
 
 
 def _archive_evidence(target, root, path):
-    """Move *.dmp/*.pdb below `target` to G:/mc2-crashes/<slot>-scratch-<date>/ before it is deleted; False when a move failed (keep the folder)."""
+    """Move *.dmp/*.pdb below `target` to E:/mc2-live/crashes/<slot>-scratch-<date>/ before it is deleted; False when a move failed (keep the folder)."""
     stamp = datetime.date.today().isoformat()
     base = Path(CRASH_ARCHIVE) / f"{os.path.basename(norm(path))}-scratch-{stamp}"
     files = [os.path.join(p, n) for p, _, fs in os.walk(target, followlinks=False) for n in fs if n.lower().endswith((".dmp", ".mdmp", ".pdb"))]
@@ -552,7 +552,7 @@ def _warm_slot(path, no_warm):
         # Only the G: root is printed: lanes never write to E: (the legacy E: root is reaped, never handed out).
         scratch = scratch_reap.ensure_slot_scratch(os.path.basename(norm(path)))[0]
         os.environ["MC2_LANE_SCRATCH"] = scratch
-        print(f"[lane_slot] scratch (ALL lane scratch goes here; no new top-level G:/mc2-tmp-* dirs; never E:): {scratch}")
+        print(f"[lane_slot] scratch (ALL lane scratch goes here; no new top-level F:/mc2-tmp-* dirs; never E:): {scratch}")
         print(f"export MC2_LANE_SCRATCH={scratch}")
     # Warm the slot's own tree at the branch tip (no --base: that would detach the branch we just created). The warm build holds
     # the tree's build lock (scripts/ninja_build.py), so the lane's own build waits for it; its PID is recorded in <tree>/warm.pid.
@@ -623,7 +623,7 @@ def slot_install(path):
 
 
 def install_dirs(branch):
-    """Lane installs owned by this branch: G:/mc2-installs/<branch> and G:/mc2-installs/<last component>."""
+    """Lane installs owned by this branch: F:/mc2-installs/<branch> and F:/mc2-installs/<last component>."""
     out = []
     for name in dict.fromkeys([branch, branch.rsplit("/", 1)[-1]]):
         if name and not name.startswith(PROTECTED) and ".." not in name:

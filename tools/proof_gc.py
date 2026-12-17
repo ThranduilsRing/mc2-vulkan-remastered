@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""proof_gc: retention for G:/mc2-proofs plus the nightly symbol-store pack/prune (DISK-G-RCA-1211 fixes 2 and 4).
+"""proof_gc: retention for E:/mc2-live/proofs plus the nightly symbol-store pack/prune (DISK-G-RCA-1211 fixes 2 and 4).
 
   py -3 tools/proof_gc.py            dry run (default): GB per category, nothing deleted
   py -3 tools/proof_gc.py --apply    delete
@@ -10,7 +10,7 @@ Categories (each reported in GB):
 Kept, always: logs, md/tsv/json/txt/csv, ack files, sheet/contact/montage images, any unit holding a KEEP marker file,
 and any unit cited by an owner-facing artifact (owner-directives.md, plans/**, STATUS*.md, Look-decision notes under the ops dir).
 A "unit" is a top-level dir of the proofs root; the containers box/ and pc-run/ are walked one level down.
-Never touched: G:/mc2-cook-cache, installs, anything outside the proofs root.
+Never touched: A:/mc2-cook-cache, installs, anything outside the proofs root.
 
 proof_gc_launch(state_dir) is the claudewatch hook: at most once per 24 h (lease file proof-gc.until, written first) it starts a detached
 `proof_gc.py --apply --symbols` (sweep, then `symstore prune --days 7` and pack); the ~20 min scan never runs inside the tick. It never raises."""
@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-PROOFS_ROOT = os.environ.get("MC2_PROOFS_ROOT", "G:/mc2-proofs")  # drive-path: ok
+PROOFS_ROOT = os.environ.get("MC2_PROOFS_ROOT", "E:/mc2-live/proofs")  # drive-path: ok
 OPS_DIR = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
 CONTAINERS = ("box", "pc-run")
 RAW_EXT = {".png", ".tga", ".mci", ".dmp", ".mdmp", ".tar", ".zip", ".gz", ".bmp", ".dds"}
@@ -31,7 +31,7 @@ KEEP_NAME = re.compile(r"(sheet|contact|montage|summary|grid|compare|ack)", re.I
 PART_MIN_AGE_S = 3600
 SYMBOL_PRUNE_DAYS = 7
 DAILY_GAP_S = 24 * 3600
-CITE_RE = re.compile(r"mc2-proofs[/\\]([^\s`\"'|)<>,;\]\[]+)")
+CITE_RE = re.compile(r"(?:mc2-proofs|mc2-live[/\\]proofs)[/\\]([^\s`\"'|)<>,;\]\[]+)")
 GB = 2 ** 30
 
 

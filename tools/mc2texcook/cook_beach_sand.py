@@ -10,7 +10,7 @@ a seventh optional layer (detail-normal array layer 7, MAT_LAYER_SAND) with the 
        colormap-derived sand colour (no baked colour: the hue comes from the map's own ground and the sand tone constant)
 
 Deterministic (fixed seed). Usage:
-  py -3 tools/mc2texcook/cook_beach_sand.py --src G:/mc2-assets/pbr/dl-2026-10-23/ground --out data/terrain_layers
+  py -3 tools/mc2texcook/cook_beach_sand.py --src E:/mc2-assets/pbr/dl-2026-10-23/ground --out data/terrain_layers
 """
 import argparse
 import os

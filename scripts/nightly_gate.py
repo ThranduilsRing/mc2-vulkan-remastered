@@ -4,7 +4,7 @@
 
 The PC invokes tools/laptop_gate.py nightly (Sundays: --weekly): the laptop runs the tier and the PC provisions/pulls, or
 (tools/laptop_gate.py pc_nightly) the same rows run in this script's detached nifty worktree (ROOT), every game row under the host lease.
-Results: G:/mc2-proofs/merge-gate/nightly-<date>/gate-verdict.json.
+Results: E:/mc2-live/proofs/merge-gate/nightly-<date>/gate-verdict.json.
 Planning/receipt helpers remain available to the laptop and existing receipt readers.
 """
 import argparse
@@ -27,7 +27,7 @@ PROOF_ROOT = (PROOF_ROOT + '/merge-gate')
 # The ref the nightly tests. It WAS the pin "claude/play-1113" (= 12eec0e499, Dec 3): the 12-13 07:05 PC fallback checked that out
 # while the tool tree ran from origin/main, so merge_gate.py rejected the stage list. Now the integration ref (origin/main).
 NIFTY = integration_ref.name()
-TMP_DIR = "G:/mc2-tmp"
+TMP_DIR = "F:/mc2-tmp"
 LEASE_WAIT_S = 10 * 60
 CPU_ROWS = ("deploy", "contracts", "harnesses")   # no game launch: these still run when the host lease stays held
 

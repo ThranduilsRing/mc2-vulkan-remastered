@@ -460,7 +460,7 @@ def merge_prompt(window: str, ops: Path, in_main=None) -> str:
     return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. {take}{"Otherwise t" if take else "T"}ake the OLDEST 5 runtime READY lines (tooling/docs-only tips ride free) of "
             f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}` (its default is the oldest 5 runtime tips; batch gate once, bisect only on a failure). "
             f"Right after the stack is built record it: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py freeze --window {window} --branch <stack branch> --sha <stack tip> --report-dir <dir>` (and `unfreeze` after the push). "
-            f"ONE STANDING INSTALL: first `py -3 A:/Games/mc2-maintools/tools/ops/merge_install.py prepare`, then use `G:/mc2-installs/merge-standing` as --install for pc_run and merge_gate (never a new per-window install; incremental deploy only). "
+            f"ONE STANDING INSTALL: first `py -3 A:/Games/mc2-maintools/tools/ops/merge_install.py prepare`, then use `F:/mc2-installs/merge-standing` as --install for pc_run and merge_gate (never a new per-window install; incremental deploy only). "
             f"BIND EVERY RUN TO YOUR CHECKOUT: run pc_run and merge_gate from YOUR slot worktree (the cwd you started in; never A:/Games/mc2-maintools, which is only the tool tree) and always pass "
             f"`--repo <your slot worktree> --expect-head <stack tip>` to `py -3 tools/pc_run.py` (MC2_BOX_MERGE=1 refuses without them) and `--expect-head <stack tip>` to merge_gate. "
             f"RUN EACH CONTRACT ROW ONCE PER SHA: merge_gate's contracts stage is the one contracts run; do not also run an unscoped `pc_run contracts` on the same stack sha (044127 lost 21 min doing both); pc_run rows are build, lint, unit and the game rows. "
@@ -637,7 +637,7 @@ def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> t
         return False, f"merge claim failed: {slot_path}"
     exe = shutil.which("claude") or "claude"
     pm = os.environ.get("MC2_DISPATCH_PERMISSION_MODE") or "auto"
-    scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "G:/mc2-tmp/dispatch"))  # drive-path: ok
+    scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "F:/mc2-tmp/dispatch"))  # drive-path: ok
     mode, why = merge_mode(q)
     if mode == "run":   # deterministic runner from the tool tree; the stack is built in the slot it is given
         argv = [sys.executable, str(MAIN_ROOT / "tools" / "ops" / "merge_run.py"), "--window", window, "--repo", slot_path, "--ops-dir", str(q.ops)]
@@ -745,7 +745,7 @@ def real_claim(branch: str) -> tuple[bool, str]:
 
 
 def real_claim_pool(branch: str, name: str = "") -> tuple[bool, str]:
-    """A pool worktree (G:/mc2-tmp/wt-pool-NN) for a farm-host lane: its builds and games run on the laptop or Mac, so it takes no PC slot."""
+    """A pool worktree (F:/mc2-tmp/wt-pool-NN) for a farm-host lane: its builds and games run on the laptop or Mac, so it takes no PC slot."""
     name = name or branch.split("/")[-1]
     rc, out = run(PY + [str(MAIN_ROOT / "tools" / "make_wt.py"), "claim", "--name", name, "--branch", branch, *branch_base_args(branch)], CLASS_LIMITS["impl"]["claim_s"], cwd=str(MAIN_ROOT))
     lines = [x.strip() for x in (out or "").splitlines() if x.strip()]
@@ -876,7 +876,7 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
     model = h.get("model") or "sonnet"
     pm = h.get("permission-mode") or os.environ.get("MC2_DISPATCH_PERMISSION_MODE") or "auto"
     exe = shutil.which("claude") or "claude"
-    scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "G:/mc2-tmp/dispatch"))  # drive-path: ok
+    scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "F:/mc2-tmp/dispatch"))  # drive-path: ok
     started = datetime.fromtimestamp(now).isoformat(timespec="seconds")
     try:
         run_path = move_brief(q, b, q.running, {"slot": Path(slot_path).name, "pid": "starting", "started": started})   # the lane reads it from here

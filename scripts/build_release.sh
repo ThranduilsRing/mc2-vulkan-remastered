@@ -35,7 +35,7 @@ Pipeline seed (Windows cut; always present: recorded by the cut itself unless yo
   MC2_RELEASE_NO_SEED=1     explicit opt-out: ship without a seed (and drop any stale seed from the install).
 
 Remastered Trees (optional):
-  MC2_RELEASE_TREE_PACK=<dir>  the cooked tree pack (manifest.json + GLB/KTX2, e.g. G:/mc2-release-inputs/tree-maker-2/pack-v2); staged under
+  MC2_RELEASE_TREE_PACK=<dir>  the cooked tree pack (manifest.json + GLB/KTX2, e.g. E:/mc2-live/release-inputs/tree-maker-2/pack-v2); staged under
                             data/tree_maker with the repo's mapping.json and verified by release_asset_guard. Unset = no pack in the zips.
 
 Mission Editor (Windows cut; always built here):
@@ -303,7 +303,7 @@ PY
 echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
-# MC2_RELEASE_TREE_PACK=<cooked tree pack dir> (e.g. G:/mc2-release-inputs/tree-maker-2/pack-v2) ships the Remastered Trees under
+# MC2_RELEASE_TREE_PACK=<cooked tree pack dir> (e.g. E:/mc2-live/release-inputs/tree-maker-2/pack-v2) ships the Remastered Trees under
 # data/tree_maker (an incremental cut stages it in the lane step above). Unset = the release carries no pack.
 if [ -n "${MC2_RELEASE_TREE_PACK:-}" ] && [ -z "$PRIOR_ZIPS" ]; then
     py -3.14 "$REPO/scripts/release_incremental.py" tree-pack --pack "$MC2_RELEASE_TREE_PACK" --dest "$STAGE/gamedata"
@@ -405,7 +405,7 @@ if [ -z "$PRIOR_ZIPS" ] && [ -d "$SRCDATA/art_4x_gpu" ]; then
 fi
 
 # ---------- interface remaster (loose data/art TGAs in mc2-base-ptN.zip) ----------
-# Owner-made 4x tiles from G:/mc2-release-inputs/ui-remaster-4x/<set> (loading, menu; MC2_RELEASE_UI_DIR overrides the root), sha-pinned in
+# Owner-made 4x tiles from E:/mc2-live/release-inputs/ui-remaster-4x/<set> (loading, menu; MC2_RELEASE_UI_DIR overrides the root), sha-pinned in
 # scripts/release-ui-remaster-<set>.sha256. The incremental cut stages them in release_incremental.py content.
 if [ -z "$PRIOR_ZIPS" ]; then
     py -3 -c "import sys, os, pathlib; sys.path.insert(0, sys.argv[1]); import release_packer as p; p.stage_ui_remaster_sets(pathlib.Path(sys.argv[2]))" "$REPO/scripts" "$STAGE"
@@ -578,7 +578,7 @@ from release_packer import archive_symbols
 from test_release_zip_install import exe_fingerprint
 
 try:
-    archive_symbols(engine, repo / "build64-ninja", output, Path("G:/mc2-crashes"),
+    archive_symbols(engine, repo / "build64-ninja", output, Path("E:/mc2-live/crashes"),
                     exe_fingerprint.extract(engine / "mc2.exe")["sha"])
 except (OSError, ValueError) as exc:
     sys.exit(f"[symbols] FAIL: {exc}")

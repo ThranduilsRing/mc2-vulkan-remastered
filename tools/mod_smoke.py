@@ -2,7 +2,7 @@
 'Smoke every supported mod against the current mc2.exe: py -3 tools/mod_smoke.py --battery'
 #
 # Uses isolated disposable installs and persistent, incrementally updated payload
-# layers under G:/mc2-installs/mod_smoke-stage. One host lease is held for the whole battery.
+# layers under F:/mc2-installs/mod_smoke-stage. One host lease is held for the whole battery.
 #
 #     py -3 tools/mod_smoke.py --battery [--mod NAME[,NAME]] [--mission STEM]
 #
@@ -68,7 +68,7 @@ BATTERY = (
     ('MechCommanderOmnitech', 'MechCommanderOmnitech', None),
     ('MCO-Carver5', 'MCO-Carver5', 'MechCommanderOmnitech'),
 )
-# Counts from G:/mc2-installs/mod_smoke-stage/20261029-141617-498123/artifacts.
+# Counts from F:/mc2-installs/mod_smoke-stage/20261029-141617-498123/artifacts.
 # Budgets are per mission; extending coverage does not grant extra warnings.
 WARNING_BUDGET = Path(__file__).with_name('mod_warning_budget.json')
 CAMPAIGNS = {

@@ -2,7 +2,7 @@
 """Idempotent: (re)create the on-demand per-user scheduled task `mc2-dispatch` (owner 12-13 10:12).
   py -3 tools/ops/install_dispatch_task.py [--cmd once --mode launch]   default args: once --mode launch; `--cmd status` proves the plumbing
 Runs as the current interactive user, only while logged on (no stored password), NO trigger (started by `schtasks /Run /TN mc2-dispatch`, which
-dispatch.py does when the ClaudeWatch service has no CLI login), windowless (pyw), cwd A:/Games/mc2-maintools, output appended to G:/mc2-tmp/dispatch-task.log."""
+dispatch.py does when the ClaudeWatch service has no CLI login), windowless (pyw), cwd A:/Games/mc2-maintools, output appended to F:/mc2-tmp/dispatch-task.log."""
 import argparse
 import os
 import shutil
@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 
 TASK = "mc2-dispatch"
 ROOT = "A:/Games/mc2-maintools"  # drive-path: ok
-LOG = "G:/mc2-tmp/dispatch-task.log"  # drive-path: ok
+LOG = "F:/mc2-tmp/dispatch-task.log"  # drive-path: ok
 
 
 def task_xml(args: list[str], user: str, pyw: str) -> str:

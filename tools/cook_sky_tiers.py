@@ -2,7 +2,7 @@
 """cook_sky_tiers.py -- cook the shipped 4K/8K BC6H sky tiers from the 16K masters.
 
 WHY: releases ship each mission sky at 4K or 8K (full mip chain, KTX2 BC6H_UF16) while the 16K masters stay out of the
-release (G:/mc2-release-inputs/sky-ship-1/masters-16k). The engine loads the highest tier present (RenderCore/IblHdriRegistry.h).
+release (E:/mc2-live/release-inputs/sky-ship-1/masters-16k). The engine loads the highest tier present (RenderCore/IblHdriRegistry.h).
 
 Usage: cook_sky_tiers.py <master_16k.ktx2> <out_dir> [--tiers 4096,8192]
 Output name: <stem with _16k replaced by _<N>k>.ktx2 (e.g. pizzo_pernice_puresky_8k.ktx2). Sun metadata is written as

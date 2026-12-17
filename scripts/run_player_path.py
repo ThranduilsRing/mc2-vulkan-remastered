@@ -378,7 +378,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--install", required=True, help="install dir holding mc2.exe (a lane install; never the owner's)")
     ap.add_argument("--scenario", default="all", help="scenario name (tests/player_path/<name>.pp), comma list, or all")
-    ap.add_argument("--out", default="", help="evidence root (default G:/mc2-proofs/player-path/<stamp>)")  # drive-path: ok PC path in user-facing help
+    ap.add_argument("--out", default="", help="evidence root (default E:/mc2-live/proofs/player-path/<stamp>)")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--env", action="append", default=[], metavar="K=V", help="extra engine env (e.g. MC2_SIM_OVERLAP=0)")
     ap.add_argument("--fresh-options", action="store_true", help="delete <install>/options.cfg before each scenario (the gate install only): rules/mods a scenario ACCEPTs are saved there and must not steer the next one")
     ap.add_argument("--warn-hitches", action="store_true", help="merge gate only: report slow frames as WARN; nightly keeps FAIL")

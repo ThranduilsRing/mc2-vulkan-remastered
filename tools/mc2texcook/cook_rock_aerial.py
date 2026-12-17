@@ -5,7 +5,7 @@ Owner 2026-12-09: the bare-rock ground in the mc2_10 night tree view reads blotc
 Same 2048 RGBA8 layout as the matN_normal.ktx2 sidecars (every array layer must match): RGB = GL tangent normal, A = height
 (the 2K displacement map, stretched to its 1..99 percentile so POM and the albedo relief use the full range). Full mip chain.
 
-Usage: py -3 tools/mc2texcook/cook_rock_aerial.py --src G:/mc2-assets/pbr/polyhaven/aerial_grass_rock_2k --out data/terrain_layers
+Usage: py -3 tools/mc2texcook/cook_rock_aerial.py --src E:/mc2-assets/pbr/polyhaven/aerial_grass_rock_2k --out data/terrain_layers
 """
 import argparse
 import os

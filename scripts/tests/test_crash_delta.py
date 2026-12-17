@@ -1,5 +1,5 @@
 """gate-devlost-1: a lost Vulkan device or a crash bundle fails the merge gate and every smoke/capture, whatever the row said.
-The fixture logs are the device-lost bundle crash_2026-11-26_093443_761_23624_284100843 (G:/mc2-installs/merge-gate/crashes, 2026-11-26). No game."""
+The fixture logs are the device-lost bundle crash_2026-11-26_093443_761_23624_284100843 (F:/mc2-installs/merge-gate/crashes, 2026-11-26). No game."""
 from __future__ import annotations
 
 from contextlib import nullcontext
@@ -21,7 +21,7 @@ from smoke_lib import crash_delta, gates, host_lease, logparse  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures" / "crash-device-lost"
 LOST_LOG = (FIXTURE / "crash.txt").read_text(encoding="utf-8") + (FIXTURE / "last_trace.txt").read_text(encoding="utf-8")
-BUNDLE = r"G:\mc2-installs\merge-gate\crashes\crash_2026-11-26_093443_761_23624_284100843"
+BUNDLE = r"F:\mc2-installs\merge-gate\crashes\crash_2026-11-26_093443_761_23624_284100843"
 DEVICE_LOST_TXT = "Reason: Vulkan device lost\nFingerprint: MC2FP1|x\n"
 SENTINEL_TXT = ("MC2 Remastered Crash Report\nFingerprint: MC2FP1|x\nReason: unclean exit: session pid 3274 ended with no exit record "
                 "and no crash bundle (no handler ran: external kill)\n")
