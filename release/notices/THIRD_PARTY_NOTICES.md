@@ -124,6 +124,7 @@ seabed attenuation with in-scatter, artistic caustic web, crest translucency). T
 ## glsl-studies (shoreline swash, shore break, Kelvin wake)
 MIT License, copyright (c) 2026 Gokay Aydogan. Source: https://github.com/gokayfem/glsl-studies (liquids/lib 01, 02, 04, 07, 08, 12, 13, 15 and volumes/lib 09). Not vendored: the water shaders
 shaders/vulkan/water_geom.frag, shaders/vulkan/terrain_tier1.frag and shaders/include/water_reactive.hglsl port their swash, shore-break foam and Kelvin wake maths.
+GameOS/gameos/terrain_deform_stamp.h ports the crater height profile of terrain/lib/11_impact_crater (MODDING-11.3 toy prototype; its hash is David Hoskins' "Hash without Sine", MIT).
 
 ```text
 MIT License
