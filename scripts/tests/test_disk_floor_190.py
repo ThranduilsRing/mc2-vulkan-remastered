@@ -93,6 +93,18 @@ def test_merge_disk_floor_skips_without_refusal(tmp_path, monkeypatch):
     assert ok is None and not q.refused.exists() and released == ["s1"]
 
 
+def test_full_pool_skips_without_refusal_and_memos_the_branch(tmp_path):
+    # 12-17 17:10: "claim: all 4 pool roots are busy" wrote DISPATCH-REFUSED, which also idled every merge after a push.
+    q = _q(tmp_path)
+    d = {"brief": {"name": "190-x", "header": {"branch": "claude/x"}, "path": q.ready / "190-x.md"}}
+    full = lambda b: (False, "claim: all 4 pool roots are busy (dirty, claimed or unmerged); run `make_wt.py status`")  # noqa: E731
+    ok, txt = dp.do_launch(q, d, NOW, claim=full, claim_pool=full, start=lambda *a: 1 / 0)
+    assert ok is None and "pool full" in txt and not q.refused.exists()
+    assert dp.busy_branches(q, NOW + 60) == {"claude/x": "pool full"}
+    assert dp.busy_branches(q, NOW + dp.BRANCH_BUSY_S + 1) == {}
+    assert "SKIPPED 190-x: all pool roots busy" in (q.ops / "W135-queue.txt").read_text(encoding="utf-8")
+
+
 def test_other_claim_failures_still_refuse(tmp_path):
     q = _q(tmp_path)
     d = {"brief": {"name": "190-x", "header": {"branch": "claude/x"}, "path": q.ready / "190-x.md"}}
