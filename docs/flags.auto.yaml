@@ -1119,6 +1119,13 @@ flags:
     owner: gameos
     doc: ""
     verified: true
+  - name: MC2_HUD_VS_XFORM
+    kind: Bool
+    default: false
+    rule: Lead1
+    owner: vk
+    doc: "SHADERIZE-05 draft: HUD flush keeps per-call transforms (shrink, canvas, offset, ink) out of the vertices; the present tail applies them. Default off = CPU vertex passes."
+    verified: true
   - name: MC2_HZB_BUILD
     kind: Bool
     default: true

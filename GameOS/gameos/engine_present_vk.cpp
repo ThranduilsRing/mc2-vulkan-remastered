@@ -1562,7 +1562,7 @@ uint32_t recordPendingHudColorProof(EnginePresentVk::Impl& s, VkCommandBuffer cb
             texVerts.resize(texBase + texCount);
             HudTexGpuVertex* texOut = texVerts.data() + texBase;
             auto addTex = [&](const VkHudVertex& v) {
-                *texOut++ = {v.x, v.y, d.kind == 2 ? v.rhw : 1.0f, v.z, v.argb, v.u, v.v};
+                *texOut++ = {mc2::hudXformX(d.xform, v.x), mc2::hudXformY(d.xform, v.y), d.kind == 2 ? v.rhw : 1.0f, v.z, v.argb, v.u, v.v};
             };
             // VK-HUD-GLYPH-CORRUPTION ROUND-4 (REAL ROOT CAUSE): the draw KIND, not a
             // vertex-count heuristic, determines the primitive layout. kHudTextQuadBatch
@@ -1602,19 +1602,22 @@ uint32_t recordPendingHudColorProof(EnginePresentVk::Impl& s, VkCommandBuffer cb
                 const VkHudVertex& v1 = d.vertices[i + 1];
                 const VkHudVertex& v2 = d.vertices[i + 2];
                 const VkHudVertex& v3 = d.vertices[i + 3];
-                out[0] = {v0.x, v0.y, v0.argb};
-                out[1] = {v1.x, v1.y, v1.argb};
-                out[2] = {v2.x, v2.y, v2.argb};
-                out[3] = {v0.x, v0.y, v0.argb};
-                out[4] = {v2.x, v2.y, v2.argb};
-                out[5] = {v3.x, v3.y, v3.argb};
+                // SHADERIZE-05 stage 1: the flush transform (identity when MC2_HUD_VS_XFORM is off) rides this copy.
+                const HudColorGpuVertex p0{mc2::hudXformX(d.xform, v0.x), mc2::hudXformY(d.xform, v0.y), v0.argb};
+                const HudColorGpuVertex p2{mc2::hudXformX(d.xform, v2.x), mc2::hudXformY(d.xform, v2.y), v2.argb};
+                out[0] = p0;
+                out[1] = {mc2::hudXformX(d.xform, v1.x), mc2::hudXformY(d.xform, v1.y), v1.argb};
+                out[2] = p2;
+                out[3] = p0;
+                out[4] = p2;
+                out[5] = {mc2::hudXformX(d.xform, v3.x), mc2::hudXformY(d.xform, v3.y), v3.argb};
                 out += 6;
             }
         } else {
             dst.resize(before + d.vertices.size());
             HudColorGpuVertex* out = dst.data() + before;
             for (const VkHudVertex& v : d.vertices)
-                *out++ = {v.x, v.y, v.argb};
+                *out++ = {mc2::hudXformX(d.xform, v.x), mc2::hudXformY(d.xform, v.y), v.argb};
             // VK-FIELD-VFX-2 tail trace: log untextured tri-batch (kind==2) bbox+argb so we
             // can see the ACTUAL geometry the tail rasterizes (bars vs weapon beams).
             static const bool s_vfxTailTrace = false;
