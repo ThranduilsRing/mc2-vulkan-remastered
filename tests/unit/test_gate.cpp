@@ -931,6 +931,11 @@ TEST_CASE("strict_exit_child") {
 
 #endif
 
+// merge-1217-164726: the child (a sub-second shutdown race) missed a 15 s wait while the loaded PC ran the unit row at 84 s
+// (usual 38-53 s); no claimed tip touched diagnostic_trace. Owner 12-17 load-timing rule: seconds-scale limits may get 5x.
+// A real shutdown deadlock still fails here, at 75 s.
+constexpr unsigned kDiagChildTimeoutMs = 75000;
+
 TEST_CASE("diagnostic_trace/concurrent_shutdown") {
     constexpr const char* testName = "-tc=diagnostic_trace/concurrent_shutdown";
     if (!std::getenv("DIAG_TRACE_TEST_CHILD")) {
@@ -939,7 +944,7 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
 #ifdef _WIN32
         const auto exe = mc2::platform::CurrentExecutable();
         REQUIRE_FALSE(exe.empty());
-        CHECK(mc2::platform::runContractChild(exe, {testName}, 15000) == 0);
+        CHECK(mc2::platform::runContractChild(exe, {testName}, kDiagChildTimeoutMs) == 0);
 #else
         auto executable = mc2::platform::CurrentExecutable().string();
         REQUIRE_FALSE(executable.empty());
@@ -947,7 +952,7 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
         pid_t pid{};
         REQUIRE(posix_spawn(&pid, args[0], nullptr, nullptr, args, environ) == 0);
         int status{};
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kDiagChildTimeoutMs);
         pid_t waited;
         do {
             waited = waitpid(pid, &status, WNOHANG);
@@ -963,7 +968,7 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             } while (std::chrono::steady_clock::now() < cleanupDeadline);
             CHECK(waited == pid);
-            FAIL("diagnostic trace child failed to finish within 15 seconds");
+            FAIL("diagnostic trace child failed to finish within 75 seconds");
         }
         CHECK(status == 0);
 #endif
