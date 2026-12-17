@@ -1,6 +1,9 @@
 #include "doctest.h"
 #include "canon_variants.h"
 
+#include <filesystem>
+#include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -75,4 +78,22 @@ TEST_CASE("canon_variants: buildEntries drops stock names") {
     CHECK(entries[0].label == "Mad Cat Prime");
     CHECK(mc2canon::buildEntries(*table, "madcat", {}).size() == 2);
     CHECK(mc2canon::buildEntries(*table, "nope", {}).empty());
+}
+
+// GAMEPLAY-10 data: the checked-in table (tools/canon_variants/sarna_snapshot.py -> make_table.py) parses strictly and
+// carries the pinned counts. Regenerating the table must update these two numbers in the same commit.
+TEST_CASE("canon_variants: checked-in Sarna table parses with the pinned counts") {
+    const auto path = std::filesystem::path(MC2_CANON_SOURCE_ROOT) / "data" / "defs" / "ui" / "canon_variants.txt";
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    const auto table = mc2canon::readCanonTable(input);
+    REQUIRE(table.has_value());
+    std::set<std::string> stems;
+    for (const auto& row : table->rows) stems.insert(row.stem);
+    CHECK(table->rows.size() == 865);
+    CHECK(stems.size() == 66);
+    // Spot checks: an Inner Sphere designation, an Omni prime named like the MC2 stock variant, and a pair stem.
+    CHECK(mc2canon::findCanon(*table, "atlas", "AS7-D").has_value());
+    CHECK(mc2canon::findCanon(*table, "madcat", "MadCat Prime").has_value());
+    CHECK(mc2canon::canonForStem(*table, "bloodasp2").size() == mc2canon::canonForStem(*table, "bloodasp").size());
 }
