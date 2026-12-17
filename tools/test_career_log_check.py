@@ -88,3 +88,27 @@ def test_cli_exit_codes(tmp_path, capsys):
     bad.write_text("\n".join([START, *contract(1, 70000, 95000, kept=0)]), encoding="utf-8")
     assert mod.main([str(bad)]) == 1
     capsys.readouterr()
+
+
+def travel(before, cost, *, funds=None, cbills=None):
+    cbills = before - cost if cbills is None else cbills
+    funds = cbills if funds is None else funds
+    return (f"[CAREER v1] event=travel from=ember_quay to=glassmere days=3 cost={cost} cbills_before={before} cbills={cbills} "
+            f"funds={funds} day=4")
+
+
+def test_travel_between_contracts_passes_and_mid_contract_fails():
+    problems, _ = run([START, travel(70000, 15000), *contract(1, 55000, 80000), travel(80000, 10000)])
+    assert problems == []
+    lines = contract(1, 70000, 95000)
+    problems, _ = run([START, lines[0], lines[1], travel(70000, 15000), lines[2], lines[3]])
+    assert any("travel while rostered" in p for p in problems)
+
+
+def test_travel_fee_charged_once():
+    problems, _ = run([START, travel(70000, 15000, cbills=40000)])
+    assert any("fee charged twice" in p for p in problems)
+    problems, _ = run([START, travel(70000, 15000, funds=70000)])
+    assert any("do not mirror" in p for p in problems)
+    problems, _ = run([START, "[CAREER v1] event=travel_refused from=ember_quay to=glassmere cbills=1"])
+    assert any("error event" in p for p in problems)
