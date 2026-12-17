@@ -103,13 +103,14 @@ def test_release_refuses_dirty_and_non_slot(monkeypatch):
 
 
 def test_install_dirs_never_protected():
-    assert lane_slot.install_dirs("claude/foo") == ["F:/mc2-installs/claude/foo", "F:/mc2-installs/foo"]
+    lane = lane_slot.LANE_INSTALLS   # conftest points it at a private temp root, never the real A: lane installs
+    assert lane_slot.install_dirs("claude/foo") == ["F:/mc2-installs/claude/foo", f"{lane}/claude/foo", "F:/mc2-installs/foo", f"{lane}/foo"]
     assert lane_slot.install_dirs("owner-test-1") == []
 
 
 def test_install_is_keyed_by_slot_number():
-    assert lane_slot.slot_install("A:/Games/mc2-slot02") == "F:/mc2-installs/pc-lane-02"
-    assert lane_slot.slot_install("A:\\Games\\mc2-slot12") == "F:/mc2-installs/pc-lane-12"
+    assert lane_slot.slot_install("A:/Games/mc2-slot02") == f"{lane_slot.LANE_INSTALLS}/pc-lane-02"   # 12-17: slot installs live on the lane root
+    assert lane_slot.slot_install("A:\\Games\\mc2-slot12") == f"{lane_slot.LANE_INSTALLS}/pc-lane-12"
 
 
 def test_slot_info_merge_rules(monkeypatch, tmp_path):

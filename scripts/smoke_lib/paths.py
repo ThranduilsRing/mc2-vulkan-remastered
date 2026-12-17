@@ -18,6 +18,10 @@ COOK_CACHE_ROOT = BUILD_DRIVE + "/mc2-cook-cache"
 # 12-17: the 26 GB read-only seed lives on A: (F: is mostly the owner's data and ran under its 30 GB floor). F:/mc2-installs/_lean-seed is a
 # junction to it so tools that still spell the old path (merge_gate CANDIDATE_SEED) keep working. MC2_LEAN_SEED overrides.
 LEAN_SEED_ROOT = (os.environ.get("MC2_LEAN_SEED") or BUILD_DRIVE + "/mc2-seed/_lean-seed").replace("\\", "/").rstrip("/")
+# 12-17: NEW lane installs live next to the seed (make-isolated-deploy hardlinks from it and refuses a cross-volume projection; tools/pc_run.py
+# lane_install_root()). F:/mc2-installs keeps only the merge installs (merge-standing, merge-gate*) and legacy lane installs. MC2_LANE_INSTALL_ROOT overrides.
+LANE_INSTALL_ROOT = (os.environ.get("MC2_LANE_INSTALL_ROOT") or os.path.dirname(LEAN_SEED_ROOT)).replace("\\", "/").rstrip("/")
+INSTALL_FLOOR_GB = 30   # a new install never takes its drive under this (owner floor; F: and A: both)
 MERGE_GATE_INSTALL = INSTALL_ROOT + "/merge-gate"
 
 
@@ -26,6 +30,24 @@ MERGE_GATE_INSTALL = INSTALL_ROOT + "/merge-gate"
 PROTECTED_PREFIXES = ("owner-test-", "v0.4", "_", "merge-acceptance", "merge-standing", "mc2-win64-v0.4", "mods", "merge-gate", "mod_smoke", "mod-install")
 PROTECTED_SUBSTRINGS = ("v0.4", "owner-test", "_lean-seed", "mc2x", "exodus", "magicexpansion", "mechcommanderomnitech", "mco-carver", "mod-install",
                         "merge-gate", "mod_smoke")
+
+
+def install_budget_refusal(path, need_bytes: int, floor_gb: float = INSTALL_FLOOR_GB, free_bytes=None):
+    """Why writing `need_bytes` of new install under `path` would take its drive under `floor_gb` GiB, else None. Unreadable drives pass."""
+    import shutil  # noqa: PLC0415
+    if free_bytes is None:
+        probe = os.path.abspath(path)
+        while not os.path.exists(probe) and os.path.dirname(probe) != probe:
+            probe = os.path.dirname(probe)
+        try:
+            free_bytes = shutil.disk_usage(probe).free
+        except OSError:
+            return None
+    after = (free_bytes - need_bytes) / 2**30
+    if after < floor_gb:
+        return (f"SKIP: a new install of {need_bytes / 2**30:.1f} GiB at {path} would leave {after:.1f} GiB free, under the {floor_gb:g} GiB floor; "
+                f"free space first (`lane_slot.py gc`) or reuse an existing install")
+    return None
 
 
 def is_protected_install(name: str) -> bool:

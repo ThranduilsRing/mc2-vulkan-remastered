@@ -12,6 +12,8 @@ os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
 os.environ["MC2_NO_CPU_PIN"] = "1"   # lane_merge children never re-pin the test runner's CPUs (same as scripts/tests/conftest.py)
 
 # Precheck receipts go to a private dir in tests, never to the real A:/Games/mc2-ops/precheck (a mocked git_out once left a forged abc.json there).
+# 12-17: lane installs root (smoke_lib.paths LANE_INSTALL_ROOT, A:) -> a private temp dir: gc/ownership tests never see real installs.
+os.environ["MC2_LANE_INSTALL_ROOT"] = os.path.join(tempfile.gettempdir(), f"mc2-lane-installs-test-{os.getpid()}")
 os.environ["MC2_PRECHECK_RECEIPTS"] = os.path.join(tempfile.gettempdir(), f"mc2-precheck-receipts-test-{os.getpid()}")
 # A private host lease file per test process: tests that spawn a fake engine contend with each other, never with the lanes
 # (scripts/smoke_lib/host_lease.py raises when a test reaches the real lease without this).

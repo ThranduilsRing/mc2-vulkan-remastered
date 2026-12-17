@@ -48,9 +48,18 @@ SLOT_PATHS = [f"A:/Games/mc2-slot{n:02d}" for n in range(1, MAX_SLOTS + 1)]
 RETIRING_SLOTS = [f"A:/Games/mc2-slot{n:02d}" for n in configure_ninja.RETIRING_SLOT_NUMBERS]
 assert not set(SLOT_PATHS) & set(RETIRING_SLOTS), "a slot cannot be both pooled and retiring"
 MAIN_ROOT = "A:/Games/mc2-main"
-from smoke_lib.paths import CRASH_ROOT, INSTALL_ROOT, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT, is_protected_install
+from smoke_lib.paths import CRASH_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT, is_protected_install
 
 INSTALLS = INSTALL_ROOT
+LANE_INSTALLS = LANE_INSTALL_ROOT   # 12-17: new lane installs live next to the lean seed (A:); INSTALLS (F:) keeps merge + legacy installs
+
+
+def install_roots():
+    """Every install root gc and ownership scan: the F: merge/legacy root and the A: lane root (one entry when they are the same)."""
+    return tuple(dict.fromkeys((INSTALLS, LANE_INSTALLS)))
+
+
+SCRATCH_FLOOR_GB = 10   # F: scratch/merge installs: a lane or merge slot writes no new install there, so only a hard floor
 SCRATCH = SCRATCH_ROOT
 STRAY_DIR = STRAY_ROOT
 PROTECTED = PROTECTED_PREFIXES   # ONE shared list (scripts/smoke_lib/paths.py); also used by cleanup_lane_install.py and tools/install_gc.py
@@ -361,7 +370,8 @@ def check_disk_budget():
         except ValueError:
             sys.exit(f"acquire: MC2_MIN_FREE_GB must be 'G_GB,A_GB[,C_GB]', got {env!r}")
         print(f"[lane_slot] MC2_MIN_FREE_GB override in effect: floors G,A,C = {floors} GiB (default {MIN_FREE_GB})")
-    for label, path, floor in (("installs", INSTALLS, floors[0]), ("worktrees", MAIN_ROOT, floors[1]), ("system", "C:/", floors[2])):
+    for label, path, floor in (("installs", LANE_INSTALLS, floors[0]), ("worktrees", MAIN_ROOT, floors[1]), ("scratch", SCRATCH, SCRATCH_FLOOR_GB),
+                               ("system", "C:/", floors[2])):
         try:
             free = shutil.disk_usage(path).free / 2**30
         except OSError:
@@ -619,15 +629,15 @@ def slot_install(path):
     number = next((n for n, p in enumerate(SLOT_PATHS, 1) if norm(p) == norm(path)), None)
     if number is None:
         number = int(os.path.basename(norm(path)).removeprefix("mc2-slot"))
-    return f"{INSTALLS}/pc-lane-{number:02d}"
+    return f"{LANE_INSTALLS}/pc-lane-{number:02d}"
 
 
 def install_dirs(branch):
-    """Lane installs owned by this branch: F:/mc2-installs/<branch> and F:/mc2-installs/<last component>."""
+    """Lane installs owned by this branch: <root>/<branch> and <root>/<last component> under each install root (A: lane, F: legacy)."""
     out = []
     for name in dict.fromkeys([branch, branch.rsplit("/", 1)[-1]]):
         if name and not name.startswith(PROTECTED) and ".." not in name:
-            out.append(f"{INSTALLS}/{name}")
+            out.extend(f"{root}/{name}" for root in install_roots())
     return out
 
 
@@ -820,7 +830,7 @@ def gc(hours=install_gc.LANE_TTL_H, dry_run=False):
         with lane_registry._lock(store):
             held2, names2, protected2 = _protection(read_entries())
             base = os.path.basename(d)
-            if norm(d) in protected2 or (root == INSTALLS and branch in names2):
+            if norm(d) in protected2 or (root in install_roots() and branch in names2):
                 return None
             if root == SCRATCH and any(base.startswith(os.path.basename(h) + "-") for h in held2):
                 return None
@@ -895,14 +905,16 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
             continue
         merged = git(MAIN_ROOT, "merge-base", "--is-ancestor", branch, integration())[0] == 0
         for d in install_dirs(branch):
-            candidates[d] = (branch, merged, INSTALLS)
+            candidates[d] = (branch, merged, next(r for r in install_roots() if d.startswith(r + "/")))
     # Orphaned branch installs still age out after the branch ref has been removed.
-    if os.path.isdir(INSTALLS):
-        for path in Path(INSTALLS).iterdir():
+    for iroot in install_roots():
+        if not os.path.isdir(iroot):
+            continue
+        for path in Path(iroot).iterdir():
             paths = path.iterdir() if path.name == "claude" and path.is_dir() else [path]
             for install in paths:
-                branch = install.relative_to(INSTALLS).as_posix()
-                candidates.setdefault(str(install), (branch, False, INSTALLS))
+                branch = install.relative_to(iroot).as_posix()
+                candidates.setdefault(str(install), (branch, False, iroot))
     for slot in SLOT_PATHS:
         if norm(slot) in held:
             continue
@@ -920,7 +932,7 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
         path = Path(d)
         if not path.is_dir() or norm(d) in protected_paths:
             continue
-        if root == INSTALLS and is_protected_install(path.name):
+        if root in install_roots() and is_protected_install(path.name):
             continue
         why = gc_target_unsafe(d, root, protected_paths)
         if why:
@@ -937,7 +949,7 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
             continue
         free_gb = shutil.disk_usage(root).free / 2**30
         low_disk = free_gb < 30
-        ttl = install_gc.ttl_hours(path.name, hours) if root == INSTALLS else hours
+        ttl = install_gc.ttl_hours(path.name, hours) if root in install_roots() else hours
         aged = time.time() - newest >= ttl * 3600
         if re.fullmatch(r"pc-lane-\d{2}", path.name):
             # retained slot installs: under hard pressure (<30 GB) as before; also when G: < 80 GB and idle for the lane TTL
@@ -947,7 +959,7 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
             pass   # reserved by an earlier gc run that was interrupted mid-delete: finish it
         elif not (merged or aged or low_disk):
             continue
-        if root == INSTALLS:
+        if root in install_roots():
             if inv is None:
                 try:
                     inv = install_gc.process_inventory()
