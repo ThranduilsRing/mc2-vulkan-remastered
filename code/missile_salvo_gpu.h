@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstddef>
+#include <limits>
 #include "missile_model_core.h"
 
 namespace mc2::missile_model::gpu {
@@ -151,7 +152,7 @@ inline RocketSlot rocketSlot(const SalvoGpuInput& g, const SalvoGpuStyle& st, in
     o.newest = j;
     const int t0 = trailCount(age, o.flight, j, 1, st.smoke);
     const int per = static_cast<int>(st.perRocket);
-    o.stride = std::max((t0 + per - 1) / std::max(per, 1), 1);
+    o.stride = std::clamp((t0 + per - 1) / std::max(per, 1), 1, std::numeric_limits<int>::max());
     o.trail = trailCount(age, o.flight, j, o.stride, st.smoke);
     return o;
 }
