@@ -68,6 +68,27 @@ inline ClampedCount clampSavedCount(long value, long maxValue = kMaxSavedCount) 
 
 inline bool variantCountValid(long count) { return !clampSavedCount(count, kMaxSavedVariants).outOfRange; }
 
+// SAVE-INVENTORY-COUNT-REJECT: PilotCount, InventoryCount and HiredPilotCount in [General] are refused (not clamped to the cap, which
+// silently dropped the rest of the roster) when outside 0..kMaxSavedCount. A missing key reads as 0, as the loader does. The caller
+// has seeked [General]; `key` names the first offender for the log.
+template<class Reader>
+bool savedCountsValid(Reader& file, const char** offender = nullptr) {
+    for (const char* key : {"PilotCount", "InventoryCount", "HiredPilotCount"}) {
+        long count = 0;
+        file.readIdLong(key, count);
+        if (clampSavedCount(count).outOfRange) {
+            if (offender) *offender = key;
+            return false;
+        }
+    }
+    return true;
+}
+
+// The writer's side: a roster the loader would refuse is not written (the previous save stays).
+inline bool savedCountsWritable(long pilots, long inventory, long hiredPilots) {
+    return !clampSavedCount(pilots).outOfRange && !clampSavedCount(inventory).outOfRange && !clampSavedCount(hiredPilots).outOfRange;
+}
+
 } // namespace mc2::logistics_save
 
 #endif // LOGISTICS_SAVE_VERSION_H
