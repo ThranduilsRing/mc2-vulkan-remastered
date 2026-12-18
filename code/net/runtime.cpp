@@ -700,6 +700,7 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
     trace << "H " << tick;
     for (auto h : wireHash) trace << ' ' << std::hex << h;
     trace << std::dec << '\n' << std::flush;
+    lastHashTick = tick;
     gate->finishTick(wireHash);
     lastProgress = std::chrono::steady_clock::now();
     if (tick % 300 == 0) trace << "NETWORK tick=" << tick << " rtt_ms=" << session->rtt()
@@ -707,6 +708,7 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
     flushOutgoing();
     checkError();
 }
+bool missionOver() { return enabled && terminalWritten; }
 void objectiveRow(std::string_view statuses) {
     if (!enabled || !trace.is_open() || statuses == lastObjectiveRow) return;
     lastObjectiveRow = statuses;

@@ -1457,6 +1457,8 @@ int gameos_main(int argc, char** argv)
             g_exit = true;
             break;
         }
+        // A headless multiplayer peer has no results screen to leave: it quits on its mission-end row.
+        if (headless && mc2::net::missionOver()) { g_exit = true; break; }
     }
 
     mc2::platform::TimerResolution(false);
