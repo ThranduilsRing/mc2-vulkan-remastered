@@ -1,104 +1,12 @@
 #include "Platform/DataPath.hpp"
-#include "mc2_czstring.h"
-#include <algorithm>
-#include<inttypes.h>
-#include <stdio.h>
-// errno + strerror
-#include <errno.h>
-#include <string.h>
-#include <stdlib.h>
+#include <gos_font.h>
 
-#include "gameos.hpp"
-#include "gos_font.h"
-#include "utils/mc2log.h"
 #include "mc2fmt.h"
+#include "utils/mc2log.h"
 
-bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi)
-{
-    FILE* glyph_info = mc2::platform::OpenData(glyphFile, "rb");
-    if(!glyph_info) {
-        int last_err = errno;
-        MC2_LOG(Core, Debug, "fopen: {}", mc2::fmt::safe(strerror(last_err)));
-        return false;
-    }
-
-    // A short header or a bogus glyph count must fail the load: a zero count would hand back a
-    // zero-length table that getGlyphMetrics indexes, a huge one would throw out of make_unique.
-    const bool header_ok =
-        fread(&gi.num_glyphs_, sizeof(gi.num_glyphs_), 1, glyph_info) == 1 &&
-        fread(&gi.start_glyph_, sizeof(gi.start_glyph_), 1, glyph_info) == 1 &&
-        fread(&gi.max_advance_, sizeof(gi.max_advance_), 1, glyph_info) == 1 &&
-        fread(&gi.font_ascent_, sizeof(gi.font_ascent_), 1, glyph_info) == 1 &&
-        fread(&gi.font_line_skip_, sizeof(gi.font_line_skip_), 1, glyph_info) == 1;
-    bool count_ok = false;
-    if(header_ok && gi.num_glyphs_ != 0) {
-        const long body_pos = ftell(glyph_info);
-        if(body_pos >= 0 && fseek(glyph_info, 0, SEEK_END) == 0) {
-            const long end_pos = ftell(glyph_info);
-            count_ok = end_pos >= body_pos &&
-                static_cast<uint64_t>(gi.num_glyphs_) * sizeof(gosGlyphMetrics) <= static_cast<uint64_t>(end_pos - body_pos) &&
-                fseek(glyph_info, body_pos, SEEK_SET) == 0;
-        }
-    }
-    if(!count_ok) {
-        MC2_LOG(Core, Debug, "gos_load_glyphs: bad header in {} (num_glyphs {:d})",
-              mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(gi.num_glyphs_));
-        fclose(glyph_info);
-        gi.num_glyphs_ = 0;
-        return false;
-    }
-
-    size_t num_structs_read = 0;
-
-    gi.glyphs_ = std::make_unique_for_overwrite<gosGlyphMetrics[]>(gi.num_glyphs_);
-
-    while(num_structs_read != gi.num_glyphs_) {
-        size_t got = fread(&gi.glyphs_[num_structs_read],
-                sizeof(gosGlyphMetrics),
-                gi.num_glyphs_ - num_structs_read,
-                glyph_info);
-        if(got == 0) {
-            // EOF or read error — bail rather than spin forever on a
-            // truncated/corrupt .glyph file.
-            MC2_LOG(Core, Debug, "gos_load_glyphs: short read on {}, expected {:d} glyphs, got {:d}",
-                  mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(gi.num_glyphs_), mc2::fmt::as_u32(static_cast<uint32_t>(num_structs_read)));
-            fclose(glyph_info);
-            gi.glyphs_.reset();
-            gi.num_glyphs_ = 0;
-            return false;
-        }
-        num_structs_read += got;
-    }
-
-    fclose(glyph_info);
-
-    // Pre-fold legacy metrics into the renderer's "u/v = actual sample
-    // origin" contract. The on-disk .glyph format stores u/v as a cell
-    // origin and minx / (font_ascent - maxy) as both screen offset and
-    // atlas shift. The renderer no longer adds those into the UV; do
-    // the shift here so the legacy path renders pixel-identical.
-    //
-    // Guards underflow into uint32 u/v with a SPEW so a malformed
-    // community .glyph that violates the assumption is visible in the
-    // log rather than silently sampling atlas col 0.
-    for(uint32_t i = 0; i < gi.num_glyphs_; ++i) {
-        gosGlyphMetrics& g = gi.glyphs_[i];
-        int32_t shifted_u = static_cast<int32_t>(g.u) + g.minx;
-        int32_t shifted_v = static_cast<int32_t>(g.v) + (static_cast<int32_t>(gi.font_ascent_) - g.maxy);
-        if(shifted_u < 0 || shifted_v < 0) {
-            MC2_LOG(Core, Debug, "glyph pre-fold underflow in {} at idx {:d} (u={:d} minx={:d} v={:d} maxy={:d} ascent={:d}); clamping to 0",
-                  mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(i), mc2::fmt::as_u32(g.u), mc2::fmt::as_i32(g.minx), mc2::fmt::as_u32(g.v), mc2::fmt::as_i32(g.maxy), mc2::fmt::as_u32(gi.font_ascent_));
-            shifted_u = std::max(shifted_u, 0);
-            shifted_v = std::max(shifted_v, 0);
-        }
-        g.u = static_cast<uint32_t>(shifted_u);
-        g.v = static_cast<uint32_t>(shifted_v);
-    }
-
-    return true;
-}
-
-
+#include <algorithm>
+#include <array>
+#include <cstdio>
 // ----------------------------------------------------------------------------
 // .d3f loader (retail FontEdit format)
 //
@@ -405,9 +313,8 @@ bool parse_v1(FILE* f, gosGlyphInfo& gi, gosD3FAtlas& atlas)
     if(dwWidth <= 256 && dwHeight <= 256) {
         calibrate_vertical(gi, atlas, bX, bY, bW, dwFontHeight);
     }
-    return true;
-}
-
+    return atlas.pixels != nullptr;
+} // parse_v1
 } // anonymous namespace
 
 bool gos_load_d3f(mc2::czstring d3fFile, gosGlyphInfo& gi, gosD3FAtlas& atlas)
@@ -423,7 +330,6 @@ bool gos_load_d3f(mc2::czstring d3fFile, gosGlyphInfo& gi, gosD3FAtlas& atlas)
         fclose(f);
         return false;
     }
-
     bool ok = false;
     if(sig == D3F_SIG_V4) {
         ok = parse_v4(f, gi, atlas);
@@ -442,4 +348,71 @@ bool gos_load_d3f(mc2::czstring d3fFile, gosGlyphInfo& gi, gosD3FAtlas& atlas)
         atlas.width = atlas.height = 0;
     }
     return ok;
+}
+
+// The legacy file stores five 32-bit header fields followed by glyph records.
+bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi) {
+    using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
+    gi.glyphs_.reset();
+    gi.num_glyphs_ = 0;
+    File file(mc2::platform::OpenData(glyphFile, "rb"), &std::fclose);
+    if (!file) {
+        MC2_LOG(Core, Debug, "Cannot open legacy glyph file {}", mc2::fmt::safe(glyphFile));
+        return false;
+    }
+
+    std::array<uint32_t, 5> header{};
+    if (std::fread(header.data(), sizeof(header[0]), header.size(), file.get()) != header.size())
+        return false;
+
+    const auto [count, first, advance, ascent, spacing] = header;
+    if (count == 0 || std::fseek(file.get(), 0, SEEK_END) != 0)
+        return false;
+    const long bytes = std::ftell(file.get());
+    constexpr long headerBytes = 5 * sizeof(uint32_t);
+    if (bytes < headerBytes || static_cast<uint64_t>(count) >
+            static_cast<uint64_t>(bytes - headerBytes) / sizeof(gosGlyphMetrics) ||
+        std::fseek(file.get(), headerBytes, SEEK_SET) != 0)
+        return false;
+    auto glyphs = std::make_unique_for_overwrite<gosGlyphMetrics[]>(count);
+    const size_t read = std::fread(glyphs.get(), sizeof(gosGlyphMetrics), count, file.get());
+    if (read != count) {
+        MC2_LOG(Core, Debug, "gos_load_glyphs: short read on {}, expected {:d} glyphs, got {:d}",
+                mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(count),
+                mc2::fmt::as_u32(static_cast<uint32_t>(read)));
+        gi.glyphs_.reset();
+        gi.num_glyphs_ = 0;
+        return false;
+    }
+
+    gi.num_glyphs_ = count;
+    gi.start_glyph_ = first;
+    gi.max_advance_ = advance;
+    gi.font_ascent_ = ascent;
+    gi.font_line_skip_ = spacing;
+    gi.glyphs_ = std::move(glyphs);
+    // Pre-fold legacy metrics into the renderer's "u/v = actual sample
+    // origin" contract. The on-disk .glyph format stores u/v as a cell
+    // origin and minx / (font_ascent - maxy) as both screen offset and
+    // atlas shift. The renderer no longer adds those into the UV; do
+    // the shift here so the legacy path renders pixel-identical.
+    //
+    // Guards underflow into uint32 u/v with a SPEW so a malformed
+    // community .glyph that violates the assumption is visible in the
+    // log rather than silently sampling atlas col 0.
+    for(uint32_t i = 0; i < gi.num_glyphs_; ++i) {
+        gosGlyphMetrics& g = gi.glyphs_[i];
+        int32_t shifted_u = static_cast<int32_t>(g.u) + g.minx;
+        int32_t shifted_v = static_cast<int32_t>(g.v) + (static_cast<int32_t>(gi.font_ascent_) - g.maxy);
+        if(shifted_u < 0 || shifted_v < 0) {
+            MC2_LOG(Core, Debug, "glyph pre-fold underflow in {} at idx {:d} (u={:d} minx={:d} v={:d} maxy={:d} ascent={:d}); clamping to 0",
+                  mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(i), mc2::fmt::as_u32(g.u), mc2::fmt::as_i32(g.minx), mc2::fmt::as_u32(g.v), mc2::fmt::as_i32(g.maxy), mc2::fmt::as_u32(gi.font_ascent_));
+            shifted_u = std::max(shifted_u, 0);
+            shifted_v = std::max(shifted_v, 0);
+        }
+        g.u = static_cast<uint32_t>(shifted_u);
+        g.v = static_cast<uint32_t>(shifted_v);
+    }
+
+    return true;
 }
