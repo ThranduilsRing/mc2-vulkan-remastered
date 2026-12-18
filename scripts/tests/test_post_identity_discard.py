@@ -76,9 +76,14 @@ def test_multiply_blend_and_lit_term_clear_keep_the_identity_valid():
 
 def test_valley_fog_alpha_blend_keeps_zero_alpha_the_identity():
     fog = (GAMEOS / "vulkan_post_fog_native.cpp").read_text(encoding="utf-8")
-    assert "cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;" in fog
-    assert "cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;" in fog
-    assert "cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;" in fog
-    assert "cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;" in fog
-    # The froxel composite switches the source factor to ONE after the valley pipes are made: those are the alpha-blend pipes.
-    assert fog.index("valleyPipe, \"postfog.valleyPipe\"") < fog.index("cba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;")
+    # The blend state is built once (fog_fill_pipeline) from a source-factor argument; the alpha-blend pipes (edge, oob, valley, valley RT sun) take the SRC_ALPHA default.
+    assert "b.cba.srcColorBlendFactor = srcColorFactor;" in fog
+    assert "VkBlendFactor srcColor = VK_BLEND_FACTOR_SRC_ALPHA" in fog
+    assert "b.cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;" in fog
+    assert "b.cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;" in fog
+    assert "b.cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;" in fog
+    # Only the froxel and atmosphere composites pass ONE; the valley pipes are made without it (the alpha-blend pipes).
+    assert "valleyPipe, \"postfog.valleyPipe\")" in fog
+    assert "valleySunPipe, \"postfog.valleySunPipe\")" in fog
+    assert "s->froxelComposite, \"postfog.froxelComposite\", VK_BLEND_FACTOR_ONE)" in fog
+    assert "s->atmosphereComposite, \"postfog.atmosphereComposite\", VK_BLEND_FACTOR_ONE)" in fog
