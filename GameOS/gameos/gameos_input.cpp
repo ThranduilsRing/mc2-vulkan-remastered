@@ -1,29 +1,22 @@
-#include "Platform/Window.hpp"
-#include <memory>
 #include "gameos.hpp"
-
-#include <SDL3/SDL.h> // can avoid inluding this here if move MouseInfo struct to separate file
 #include "gos_input.h"
+#include "Platform/Window.hpp"
 #include "WindowInput.hpp"
+
+#include <algorithm>
+#include <memory>
+#include <SDL3/SDL.h>
 // CURSOR-GRAB-FIX-1: the cursor-capture policy declared there is DEFINED here,
 // so include it -- a declaration this TU cannot see is a signature mismatch the
 // compiler would never catch.
 #include "gos_render.h"
-#include "utils/vec.h"
-
-#include<string.h>
-#include<stdlib.h>
-#include<stdio.h>
-#include<cstdlib>
+#include <cstdlib>
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "tune_mode_state.h"
 #include "RenderCore/CursorMap.h"
 #include "RenderCore/EdgePanReach.h"
 
-// The one SDL window (owned by gos_render). Used to normalize the raw mouse by
-// the SAME coordinate space SDL delivers mouse-motion events in (window points),
-// which under HiDPI diverges from the physical drawable. See gos_GetMouseInfo.
 extern SDL_Window* g_sdl_window;
 
 // SMOKE-NO-CURSOR-STEAL-1 -----------------------------------------------------
@@ -295,7 +288,6 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
     if (winH <= 0) winH = Environment.drawableHeight;
     const float w = static_cast<float>(winW);
     const float h = static_cast<float>(winH);
-
     const input::MouseInfo* mi = input::getMouseInfo();
 
     const auto canvas = mouseCanvasMap(winW, winH);
@@ -327,32 +319,19 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
         }
     }
 
-	// as percentage of screen size
-    
-    // sebi: I do not like this percentage style and it does not work good, so
-    /*
-    if(pXDelta)
-        *pXDelta = (int)(100.0f * clamp(mi->rel_x_ / w, -1.0f, 1.0f));
-    if(pYDelta)
-        *pYDelta = (int)(100.0f * clamp(mi->rel_y_ / h, -1.0f, 1.0f));
-        */
-    if(pXDelta)
-        *pXDelta = static_cast<int>((clamp(mi->rel_x_, -w, w)));
-    if(pYDelta)
-        *pYDelta = static_cast<int>((clamp(mi->rel_y_, -h, h)));
+    if (pXDelta)
+        *pXDelta = static_cast<int>(std::clamp(mi->rel_x_, -w, w));
+    if (pYDelta)
+        *pYDelta = static_cast<int>(std::clamp(mi->rel_y_, -h, h));
+    if (pWheelDelta)
+        *pWheelDelta = static_cast<int>(mi->wheel_vert_);
 
-    //if(pWheelDelta)
-    //  *pWheelDelta = (int)(100.0f * (mi->wheel_vert_ / h));
-    if(pWheelDelta)
-        *pWheelDelta = static_cast<int>((mi->wheel_vert_));
-
-    if(pButtonsPressed) {
-        DWORD bs = 0;
-        for(int i=0; i<input::MouseInfo::NUM_BUTTONS;++i)
-        {
-            bool down = mi->button_state_[i] == input::KS_PRESSED;
-            down |= mi->button_state_[i] == input::KS_HELD;
-            bs |= down ? (1<<i) : 0;
+    if (pButtonsPressed) {
+        DWORD mask = 0;
+        for (int slot = 0; slot < input::MouseInfo::NUM_BUTTONS; ++slot) {
+            const auto state = mi->button_state_[slot];
+            if (state == input::KS_PRESSED || state == input::KS_HELD)
+                mask |= DWORD{1} << slot;
         }
         if (s_testLeftButtonForMouseInfo() >= 0)   // scripted click: HUD buttons read this, not gos_GetKeyStatus
         {
@@ -363,9 +342,7 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
     }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-void __stdcall gos_SetMousePosition( float XPosition, float YPosition )
-{
+void __stdcall gos_SetMousePosition(float XPosition, float YPosition) {
     // SMOKE-NO-CURSOR-STEAL-1 + CURSOR-GRAB-FIX-1: never warp the OS pointer
     // under automation OR when the window is not user-visible. A warp is the
     // same theft as a clip -- the tutorial guiFrozen path recenters the pointer
@@ -373,7 +350,7 @@ void __stdcall gos_SetMousePosition( float XPosition, float YPosition )
     // through for an MC2_WINDOW_OFFSCREEN run.
     if(gos_CursorCaptureForbidden(g_sdl_window, nullptr))
         return;
-    if(g_sdl_window) {
+    if (g_sdl_window) {
         // XPosition/YPosition arrive as normalized 0..1 coordinates — the
         // write side of the contract established by gos_GetMouseInfo. Must use
         // the SAME denominator as the read side: the SDL WINDOW (points) size,
@@ -390,25 +367,13 @@ void __stdcall gos_SetMousePosition( float XPosition, float YPosition )
     }
 }
 
-// Platform R0: the key seam lives in Platform/WindowInput.cpp (mc2::platform); these are the unchanged
-// gameos.hpp entry points forwarding to it.
-////////////////////////////////////////////////////////////////////////////////
-DWORD __stdcall gos_GetKey()
-{
-    return mc2::platform::GetKey();
+DWORD __stdcall gos_GetKey() { return mc2::platform::GetKey(); }
+
+const char* __stdcall gos_DescribeKey(DWORD code) {
+    return mc2::platform::DescribeKey(code);
 }
 
-////////////////////////////////////////////////////////////////////////////////
-const char* __stdcall gos_DescribeKey( DWORD Key )
-{
-    return mc2::platform::DescribeKey(Key);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void __stdcall gos_KeyboardFlush()
-{
-    mc2::platform::KeyboardFlush();
-}
+void __stdcall gos_KeyboardFlush() { mc2::platform::KeyboardFlush(); }
 
 ////////////////////////////////////////////////////////////////////////////////
 void gos_TestSetLeftButton(int gosKeyStatus) { s_testLeftButton = gosKeyStatus; }
