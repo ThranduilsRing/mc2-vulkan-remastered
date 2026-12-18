@@ -991,16 +991,18 @@ void testTerminalRow() {
     };
     const auto open = [] {
         origin = MissionOrigin::CommandLine; enabled = true; missionRunning = true;
-        lastHashTick = 0; terminalWritten = false;
+        lastHashTick = 0; terminalWritten = endRowWritten = false;
         trace.open(userFile("session.trace"), std::ios::trunc);
     };
     open();
-    missionEnded(true); CHECK(rows().empty()); // No hash row yet: no T row.
+    missionEnded(true); CHECK(rows().empty()); CHECK_FALSE(missionOver()); // No hash row yet: no T row.
     lastHashTick = 2; // As stateHashes leaves it after the H row of tick 2.
     missionEnded(false); missionEnded(true); // The second call is ignored.
     REQUIRE(rows().size() == 1);
     CHECK(rows()[0] == "T 2 Lost");
+    CHECK(missionOver());
     endMission();
+    CHECK(missionOver()); // The headless quit check runs after the mission is torn down.
     CHECK_FALSE(terminalWritten); CHECK(lastHashTick == 0); // Reset across missions.
     open(); lastHashTick = 1; missionEnded(true);
     REQUIRE(rows().size() == 1);
