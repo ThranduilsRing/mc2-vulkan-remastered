@@ -26,10 +26,10 @@ import cxx17_ratchet as ratchet  # noqa: E402
 
 PILOT_DIRS = ("code/", "mclib/", "GameOS/gameos/")
 NEVER_TOUCH = os.path.join(HERE, "patch_never_touch.txt")
-SCRATCH = "F:/mc2-tmp/cxx-factory"
-QUEUE = "F:/mc2-tmp/ember/queue"
-ANSWERS = "A:/Games/mc2-ops/reviews/ember"
-CSV_PATH = "A:/Games/mc2-ops/coverage/cxx-factory.csv"
+OPS = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok the ops dir default, env first
+QUEUE = os.environ.get("MC2_EMBER_QUEUE", "F:/mc2-tmp/ember/queue")  # drive-path: ok the runner queue default, env first
+ANSWERS = OPS + "/reviews/ember"
+CSV_PATH = OPS + "/coverage/cxx-factory.csv"
 CSV_COLS = ("path", "idiom", "job", "model", "verdict", "step", "sites_before", "sites_after")
 MODEL = "z-ai/glm-5.3:free"
 MAX_BYTES = 60 * 1024
@@ -271,7 +271,7 @@ def build_digest(wt, path):
     obj = object_for(wt, path)
     if not obj:
         return None
-    cmd = [sys.executable, "A:/Games/mc2-ops/idle_run.py", "--", sys.executable, "scripts/ninja_build.py", obj, "-j2"]
+    cmd = [sys.executable, OPS + "/idle_run.py", "--", sys.executable, "scripts/ninja_build.py", obj, "-j2"]
     r = subprocess.run(cmd, cwd=wt, capture_output=True)
     if r.returncode:
         return None
