@@ -46,4 +46,25 @@ std::optional<CanonVariant> findCanon(const CanonTable&, std::string_view stem, 
 std::vector<CanonVariant> buildEntries(const CanonTable&, std::string_view stem,
                                        const std::vector<std::string>& stockNames);
 
+// One row of a chassis's reference list with whether the game ships a variant of that name.
+struct ListedVariant {
+    CanonVariant variant;
+    bool inStock{false};
+};
+std::vector<ListedVariant> listVariants(const CanonTable&, std::string_view stem,
+                                        const std::vector<std::string>& stockNames);
+
+// What the mech lab does with a dropdown label. A canon-only label never assigns a loadout: the
+// lab reverts its edit box and only shows the reference readout. Stock and unknown labels swap as
+// before; a stock label that the table knows also gets the readout.
+struct Selection {
+    bool assignVariant{true};
+    std::optional<CanonVariant> readout;
+};
+Selection classifySelection(const CanonTable&, std::string_view stem, std::string_view label,
+                            const std::vector<std::string>& stockNames);
+
+// "Sarna BV 1234" or "Sarna BV unknown".
+std::string readoutText(const CanonVariant&);
+
 } // namespace mc2canon
