@@ -191,6 +191,37 @@ void Mission::updateMissionTest(bool report) {
             }
             return;
         }
+        // "crater:<count>:<firstSec>:<periodSec>": dev-only crater driver (PERF-03.3). At firstSec + k*periodSec of mission time, k < count, the
+        // terrain around the first home mover is dented through Terrain::setVertexHeight (the same patch-upload path an editor stroke or a
+        // crater takes). Positions are a fixed ring offset by k, so the tick list is deterministic. No sim state changes.
+        if (gotoSpec.starts_with("crater:") && land && eye && !eye->inMovieMode) {
+            static int fired = 0;
+            int count = 0;
+            float first = 10.0f, period = 2.0f;
+            std::sscanf(gotoSpec.c_str() + 7, "%d:%f:%f", &count, &first, &period);
+            if (fired < count && scenarioTime >= first + static_cast<float>(fired) * period) {
+                for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+                    auto* m = ObjectManager->getMover(i);
+                    if (!m || !m->getExists() || !m->getTeam() || !Team::home->isFriendly(m->getTeam())) continue;
+                    int r = 0, c = 0;
+                    land->worldToTile(m->getPosition(), r, c);
+                    r += 4 + (fired % 3) * 3;
+                    c += 4 + (fired / 3 % 3) * 3;
+                    const int side = static_cast<int>(Terrain::realVerticesMapSide);
+                    for (int dr = -1; dr <= 1; ++dr)
+                        for (int dc = -1; dc <= 1; ++dc) {
+                            const int rr = r + dr, cc = c + dc;
+                            if (rr < 0 || cc < 0 || rr >= side || cc >= side) continue;
+                            const int vi = rr * side + cc;
+                            land->setVertexHeight(vi, land->getVertexHeight(vi) - (dr == 0 && dc == 0 ? 6.0f : 3.0f));
+                        }
+                    if (mc2_diag::tagRequested("MISSION_CRATER")) mc2::fmt::print_err("[MISSION_CRATER v1] t={:.2f} n={} vertex={},{}\n", scenarioTime, fired, r, c);
+                    break;
+                }
+                ++fired;
+            }
+            return;
+        }
         static int gotoTick = 0;
         // "attack:<name>": the home lance gets the classic player attack order on the first enemy whose name contains <name>.
         if (gotoSpec.starts_with("attack:") && eye && !eye->inMovieMode) {
