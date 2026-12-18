@@ -6,17 +6,17 @@ that it works and doing any needed changes." Design: A:/Games/mc2-ops/reviews/me
 
   py -3 tools/ops/draft_feeder.py status                         index of drafts (drafts/index.csv under the ops dir)
   py -3 tools/ops/draft_feeder.py targets                        briefs in queue/ready + plans listed in drafts/targets.txt that have no draft yet
-  py -3 tools/ops/draft_feeder.py draft <stem> [--model astra|glm|ember] [--dry]   write one draft (stem = brief or plan file stem)
+  py -3 tools/ops/draft_feeder.py draft <stem> [--model astra|glm|openrouterfree] [--dry]   write one draft (stem = brief or plan file stem)
   py -3 tools/ops/draft_feeder.py rebase [<stem>]                keep drafts on origin/main: rebase, push, or mark STALE on conflict
-  py -3 tools/ops/draft_feeder.py once [--models astra,glm,ember] [--max N]        rebase everything, then draft what has no draft (model order)
-  py -3 tools/ops/draft_feeder.py collect                        apply finished Ember draft answers (a ```diff block) to their draft branches
+  py -3 tools/ops/draft_feeder.py once [--models astra,glm,openrouterfree] [--max N]        rebase everything, then draft what has no draft (model order)
+  py -3 tools/ops/draft_feeder.py collect                        apply finished openRouterFree draft answers (a ```diff block) to their draft branches
 
 A draft = branch `draft/<stem>` (one commit on origin/main, pushed to origin; never a PR, never main) written by a model in a per-draft
 worktree under F:/mc2-tmp/drafts/<stem>. The brief header gets one line
     draft: draft/<stem>@<sha12> model=<m> at=<utc> base=<main12> [STALE]
 and every draft is a row in <ops>/drafts/index.csv. Every model call is one row in <ops>/state/usage-calls.csv (same columns as ds_lane.sh).
 Models, in order: astra (Codex gpt-6-astra, full-access sandbox (owner 12-16 12:30; workspace-write stalled every shell command; override ASTRA_SANDBOX), cwd = the draft worktree only), glm (z.ai coding plan via ds_lane.sh,
-GLM_VARIANT=medium, only 08:00-18:00 America/Chicago), ember (free pool: a queue job answered with a unified diff, collected the next pass).
+GLM_VARIANT=medium, only 08:00-18:00 America/Chicago), openrouterfree (formerly 'ember'; free OpenRouter pool: a queue job answered with a unified diff, collected the next pass).
 Drafts are UNTRUSTED input: the lane reads every hunk, shows the RED test failing on base, builds and proves it.
 """
 from __future__ import annotations
@@ -40,7 +40,8 @@ EMBER_Q = Path(os.environ.get("MC2_EMBER_QUEUE", "F:/mc2-tmp/ember/queue"))  # d
 CODEX_COMPANION = "C:/Users/Joe/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs"  # drive-path: ok
 BASH = "C:/Program Files/Git/bin/bash.exe"  # drive-path: ok (never the WSL bash on PATH)
 GLM_WINDOW = (8, 18)
-MODELS = ("astra", "glm", "ember")
+MODELS = ("astra", "glm", "openrouterfree")
+MODEL_ALIASES = {"ember": "openrouterfree"}   # owner 12-17 19:03 rename; old name still accepted
 ASTRA_MODEL, ASTRA_EFFORT = "gpt-6-astra", "medium"
 GLM_MODEL = "zai-coding-plan/glm-5.4"
 TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -264,11 +265,11 @@ def run_ember(wt: Path, prompt_file: Path, name: str, ops: Path, timeout: int = 
     ask = ask.replace("Commit with `git add", "(You cannot commit. Ignore the commit rule.) Do not commit; `git add").replace(
         "Last lines of your answer:", "Answer with ONE fenced ```diff block (unified diff, paths relative to the repo root, new files via /dev/null) and then:")
     job.write_text(f"<!--agent cwd={wt}-->\n" + ask, encoding="utf-8")
-    log_usage(ops, stamp(), stamp(), "ember", "z-ai/glm-5.3:free", "-", f"draft-queue-{name}", 0)
+    log_usage(ops, stamp(), stamp(), "openrouterfree", "z-ai/glm-5.3:free", "-", f"draft-queue-{name}", 0)
     return 0
 
 
-RUNNERS = {"astra": run_astra, "glm": run_glm, "ember": run_ember}
+RUNNERS = {"astra": run_astra, "glm": run_glm, "openrouterfree": run_ember, "ember": run_ember}
 
 
 # ---------------------------------------------------------------- draft / rebase
@@ -360,7 +361,7 @@ def draft_one(stem: str, ops: Path, model: str, host: Path = GIT_HOST, dry: bool
         row["status"] = "DRY"
         return row
     rc = (runners or RUNNERS)[model](wt, pf, stem, ops)
-    if model == "ember":
+    if model in ("ember", "openrouterfree"):
         row["status"] = "QUEUED" if rc == 0 else "FAIL"
     else:
         sha = finalize_commit(wt, base, stem)
@@ -499,12 +500,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("targets")
     d = sub.add_parser("draft")
     d.add_argument("stem")
-    d.add_argument("--model", default="astra", choices=MODELS)
+    d.add_argument("--model", default="astra", choices=MODELS + tuple(MODEL_ALIASES))
     d.add_argument("--dry", action="store_true")
     r = sub.add_parser("rebase")
     r.add_argument("stem", nargs="?")
     o = sub.add_parser("once")
-    o.add_argument("--models", default="astra,glm,ember")
+    o.add_argument("--models", default="astra,glm,openrouterfree")
     o.add_argument("--max", type=int, default=3)
     sub.add_parser("collect")
     sub.add_parser("gc")
@@ -517,12 +518,12 @@ def main(argv: list[str] | None = None) -> int:
         for stem, p, k in pending_targets(ops):
             print(f"{stem}\t{k}\t{p}")
     elif a.cmd == "draft":
-        print(draft_one(a.stem, ops, a.model, dry=a.dry))
+        print(draft_one(a.stem, ops, MODEL_ALIASES.get(a.model, a.model), dry=a.dry))
     elif a.cmd == "rebase":
         for r_ in rebase_all(ops, only=a.stem):
             print(r_["stem"], r_["status"], r_["draft_sha"][:10])
     elif a.cmd == "once":
-        for r_ in once(ops, a.models.split(","), a.max):
+        for r_ in once(ops, [MODEL_ALIASES.get(m, m) for m in a.models.split(",")], a.max):
             print(r_["stem"], r_["model"], r_["status"])
     elif a.cmd == "collect":
         for r_ in collect(ops):
