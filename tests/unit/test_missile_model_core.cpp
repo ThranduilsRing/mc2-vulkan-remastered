@@ -61,6 +61,18 @@ TEST_CASE("missile model: a salvo draws the rack size with MC2_MISSILE_SALVO_PER
     }
 }
 
+TEST_CASE("missile model: renderer salvo total (siblings x per-bolt count, capped at kMaxRockets) off vs on") {
+    // weaponbolt_render: in.count = min(min(siblings, cap) * perBolt, cap); siblings == rack size (splitSalvo).
+    const auto total = [](const char* name, bool perBolt) {
+        const int rack = mm::rocketCountForName(name);
+        return std::min(std::min(rack, mm::kMaxRockets) * mm::rocketsPerBolt(name, perBolt), mm::kMaxRockets);
+    };
+    CHECK(total("LRM5 Rack", false) == 24);  CHECK(total("LRM5 Rack", true) == 5);
+    CHECK(total("SRM4 Pack", false) == 16);  CHECK(total("SRM4 Pack", true) == 4);
+    CHECK(total("LRM20 Rack", false) == 24); CHECK(total("LRM20 Rack", true) == 20);
+    CHECK(total("SRM2 Pack", true) == 2);    CHECK(total("Thunderbolt Missile", true) == 1);
+}
+
 TEST_CASE("missile model: ASE cut keeps the wanted welded components, centred, scaled") {
     // Two detached pieces (4 faces vs 1 face): component 0 is the larger one.
     std::string ase =

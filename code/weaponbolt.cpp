@@ -418,7 +418,12 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 	auto& component = MasterComponent::masterList[weaponShot.masterId];
 	if (component.getForm() != COMPONENT_FORM_WEAPON_MISSILE || component.isDefensiveWeapon()) return;
 	const long count = std::min<long>(component.getWeaponRackSize(), mc2::components::kMaxRack);
-	if (count <= 1) return;
+	if (count <= 1) {
+		if (mc2_diag::tagRequested("SALVO_COUNT"))
+			mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={}
+", component.getName(), 1, 1);
+		return;
+	}
 	// Create first, divide by what launched: a pool miss must not drop the rest of the rack's damage.
 	decltype(ObjectManager->createWeaponBolt(effectId)) extra[mc2::components::kMaxRack];
 	long launched = 1;
