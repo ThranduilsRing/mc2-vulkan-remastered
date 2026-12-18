@@ -25,6 +25,7 @@
     "impact_decal": {"stages": ["shaders/vulkan/impact_decal.frag", "shaders/vulkan/impact_decal.vert"], "includes": []},
     "legacy_shape_tier1": {"stages": ["shaders/vulkan/legacy_shape_tier1.frag", "shaders/vulkan/legacy_shape_tier1.vert"], "includes": []},
     "mech_backdrop": {"stages": ["shaders/vulkan/mech_backdrop.frag", "shaders/vulkan/mech_backdrop.vert"], "includes": []},
+    "salvo_expand": {"stages": ["shaders/vulkan/salvo_expand.comp"], "includes": []},
     "mech_skin": {"stages": ["shaders/vulkan/mech_skin.comp"], "includes": []},
     "mech_depth": {"stages": ["shaders/vulkan/mech_depth.frag", "shaders/vulkan/mech_depth.vert"], "includes": []},
     "mech_tier1": {"stages": ["shaders/vulkan/mech_tier1.frag", "shaders/vulkan/mech_tier1.vert"], "includes": []},
