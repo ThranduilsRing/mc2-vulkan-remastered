@@ -21,6 +21,9 @@ def _never_run_a_real_gc(monkeypatch):
     monkeypatch.setattr(wd, "run", lambda argv, timeout, cwd=None: (0, "[lane_slot] gc freed 0.00 GB in 0 dirs"))
     import proof_gc   # tick also wires the daily proofs sweep: never start the real detached one
     monkeypatch.setattr(proof_gc, "_spawn_detached", lambda argv: type("P", (), {"pid": 1})())
+    # tick also wires the real dispatcher: fixture slot rows carry no branch/claim, so act_dispatch hands None and the dispatcher would read
+    # the LIVE lane_slot pool (12-17 18:50 fix); dispatch is tested in test_dispatch.py with injected hooks
+    monkeypatch.setenv("MC2_CW_DISPATCH", "0")
 
 
 def test_tick_with_injected_fault_toasts_and_writes_alarm_line_and_page(tmp_path, monkeypatch):
