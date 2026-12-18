@@ -21,6 +21,7 @@ G("MC2_MECH_SURFACE_MATERIAL", Enum, "", "mech", "", "Gate: MC2_MECH_SURFACE_MAT
 G("MC2_MECH_VERTEX_PULL", Bool, false, "mech", "", "SHADERIZE-03: one instanced draw per mech run (VS pulls the pre-skinned region). Default off = one draw per skinned instance.", verified),
 L(Lead0Kill, "MC2_MECH_VIEWUNIFORMS", Bool, true, "mech", "", "", verified),
 L(Lead0, "MC2_MENU_CANARY_SKIP_INTRO", Bool, false, "code", "", "", passthrough | verified),
+L(Lead0, "MC2_MISSILE_SALVO_GPU", Bool, false, "code", "", "Dispatch missile salvo GPU expansion for validation with CPU rendering still active.", passthrough | verified),
 L(Presence, "MC2_MISSION_CYCLE_TEST", Bool, false, "code", "", "", passthrough | verified),
 // MissionIntroLegacyRender (TRACKV-CI-GATE-RESTORE-1)
 L(Presence, "MC2_MISSION_SPLIT", Bool, false, "code", "", "", passthrough | verified),

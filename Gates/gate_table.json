@@ -1,6 +1,6 @@
 {
  "version": 1,
- "count": 435,
+ "count": 436,
  "gates": [
   {"name": "MC2_ABL_ARG_GUARD", "kind": "Bool", "rule": "Lead1", "default": false, "owner": "code", "retireBy": "", "doc": "ABL crash-safety gates (ABL-OPCODE-BOUNDS-HARDEN) MC2_ABL_ARG_GUARD=1 - enables dispatch-bounds soft path + out-ptr null guards MC2_ABL_RUNTIME_SOFTFAIL=1 -...", "tokens": "", "range": null, "reread": false, "divergent": false, "smokePassthrough": true, "verified": true, "registry": null, "logTopic": ""},
   {"name": "MC2_ABL_COMPILE_FATAL_REPRO", "kind": "String", "rule": "Std", "default": "", "owner": "code", "retireBy": "", "doc": "ASAN-3-ABL-COMPILE-FATAL-1: preprocess the supplied malformed-fixture path during ABL init to prove fail-loud behavior.", "tokens": "", "range": null, "reread": false, "divergent": false, "smokePassthrough": true, "verified": true, "registry": {"featureId": "MC2_ABL_COMPILE_FATAL_REPRO", "kind": "Trace", "order": -1, "defaultOn": false}, "logTopic": ""},
@@ -203,6 +203,7 @@
   {"name": "MC2_MECH_VERTEX_PULL", "kind": "Bool", "rule": "Std", "default": false, "owner": "mech", "retireBy": "", "doc": "SHADERIZE-03: one instanced draw per mech run (VS pulls the pre-skinned region). Default off = one draw per skinned instance.", "tokens": "", "range": null, "reread": false, "divergent": false, "smokePassthrough": false, "verified": true, "registry": null, "logTopic": ""},
   {"name": "MC2_MECH_VIEWUNIFORMS", "kind": "Bool", "rule": "Lead0Kill", "default": true, "owner": "mech", "retireBy": "", "doc": "", "tokens": "", "range": null, "reread": false, "divergent": false, "smokePassthrough": false, "verified": true, "registry": null, "logTopic": ""},
   {"name": "MC2_MENU_CANARY_SKIP_INTRO", "kind": "Bool", "rule": "Lead0", "default": false, "owner": "code", "retireBy": "", "doc": "", "tokens": "", "range": null, "reread": false, "divergent": false, "smokePassthrough": true, "verified": true, "registry": null, "logTopic": ""},
+  {"name": "MC2_MISSILE_SALVO_GPU", "kind": "Bool", "rule": "Lead0", "default": false, "owner": "code", "retireBy": "", "doc": "Dispatch missile salvo GPU expansion for validation with CPU rendering still active.", "tokens": "", "range": null, "reread": false, "divergent": false, "smokePassthrough": true, "verified": true, "registry": null, "logTopic": ""},
   {"name": "MC2_MISSION_CYCLE_TEST", "kind": "Bool", "rule": "Presence", "default": false, "owner": "code", "retireBy": "", "doc": "", "tokens": "", "range": null, "reread": false, "divergent": false, "smokePassthrough": true, "verified": true, "registry": null, "logTopic": ""},
   {"name": "MC2_MISSION_SPLIT", "kind": "Bool", "rule": "Presence", "default": false, "owner": "code", "retireBy": "", "doc": "", "tokens": "", "range": null, "reread": false, "divergent": false, "smokePassthrough": true, "verified": true, "registry": null, "logTopic": ""},
   {"name": "MC2_MODOVERRIDE_TRACE", "kind": "Bool", "rule": "Presence", "default": false, "owner": "props", "retireBy": "", "doc": "", "tokens": "", "range": null, "reread": false, "divergent": false, "smokePassthrough": false, "verified": true, "registry": null, "logTopic": ""},

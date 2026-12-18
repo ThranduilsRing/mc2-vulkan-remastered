@@ -28,6 +28,16 @@ struct VfxParticleDraw {
     uint32_t soaHeader = 0; // atlasColumns == kVfxSoaTubeAtlas only: index of the draw's VfxTubeSoaHeader (vfx_tube_soa.h)
 };
 
+namespace mc2::missile_model::gpu {
+struct SalvoGpuInput;
+struct SalvoGpuStyle;
+}
+
+// Queue a bounded preview record for the next native VFX batch of this render frame.
+void mc2_vk_vfx_queue_salvo(const mc2::missile_model::gpu::SalvoGpuInput& input,
+                            const mc2::missile_model::gpu::SalvoGpuStyle& style,
+                            const float* camera, const float* key);
+
 extern "C" {
 
 // True when the VK VFX island is armed (MC2_VK_VFX sub-gate, default-ON under the

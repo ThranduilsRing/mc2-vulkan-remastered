@@ -22,6 +22,7 @@
 #include "../Gates/render_options.h"
 #include "beam_clip.h"
 #include "missile_model.h"
+#include "missile_salvo_gpu.h"
 #include "fx_packet_derive.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../mclib/terrain.h"
@@ -341,6 +342,13 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const int perRocket = std::clamp(6000 / std::max(rocketsDrawn, 1), 6, 6000);
 				if (mine)
 				{
+					static const bool gpuPreview = mc2::gate::get<"MC2_MISSILE_SALVO_GPU">();
+					if (gpuPreview) {
+						const mm::gpu::SalvoGpuStyle gpuStyle{
+							d, trailD, style.smokeSeconds * kSmokeLifeScale * look.smokeScale, look.growth,
+							landed, static_cast<uint32_t>(perRocket), 0, 0};
+						mc2_vk_vfx_queue_salvo(mm::gpu::pack(in), gpuStyle, &cam.x, &key.x);
+					}
 
 					// 1) the rocket bodies: stock texture albedo and their own form shading baked into vertex colours (the island adds
 					//    the scene light, shadows and fog). Opaque with depth write; back faces and sub-pixel bodies are skipped.
