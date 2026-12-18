@@ -976,7 +976,11 @@ def apply(st: dict, results: list[Result], now: float, actions: dict, ack_events
     return lines, new_alarm
 
 
+CHECK_ALIASES = {"ember_idle": "openrouterfree_idle", "ember_starved": "openrouterfree_starved"}   # owner 12-17 19:03 rename: old keys still ack
+
+
 def ack(st: dict, check: str, now: float, note="") -> str:
+    check = CHECK_ALIASES.get(check, check)
     e = st.get("checks", {}).get(check)
     if not e or e.get("status") not in ("ALARM", "UNKNOWN"):
         return f"{check}: nothing to ack (status {e.get('status') if e else 'unknown check'})"
@@ -1159,14 +1163,14 @@ def act_dispatch(p, now=None, rd=None, step=None):
 
 
 def act_usage(p, now=None, step=None):
-    """Free-capacity counter (tools/ops/usage_watch.py): writes state/USAGE.txt + usage-history.csv each tick, restarts a dead Ember runner once.
+    """Free-capacity counter (tools/ops/usage_watch.py): writes state/USAGE.txt + usage-history.csv each tick, restarts a dead openRouterFree runner once.
     -> ([(check, 'ALARM'|None, detail)], [AUTO lines]); fault-isolated like the other feeders."""
     try:
         import usage_watch  # noqa: PLC0415
         import dispatch  # noqa: PLC0415
 
         def spawn():
-            return dispatch.real_start(PY + ["ember_runner.py"], str(p.ops), usage_watch.EMBER / "runner.out")
+            return dispatch.real_start(PY + ["openrouterfree_runner.py"], str(p.ops), usage_watch.EMBER / "runner.out")
         return (step or usage_watch.step)(p.ops, now, run, pid_alive, lambda: usage_watch.spawn_ember_runner(spawn), py=" ".join(PY))
     except Exception as ex:  # noqa: BLE001 - a usage fault must never stop the watchdog
         return [], [f"usage failed: {type(ex).__name__}: {ex}"[:200]]

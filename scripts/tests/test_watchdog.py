@@ -676,3 +676,10 @@ def test_visible_console_alarm_names_our_python_window_not_the_owners(tmp_path):
                   "visible_console") != "ALARM"
     if os.name == "nt":   # the real probe runs and spawns nothing
         assert "hits" in wd.collect_visible_consoles()
+
+
+def test_ack_accepts_pre_rename_ember_key():
+    """owner 12-17 19:03 Ember -> openRouterFree: `--ack ember_starved` acks the renamed openrouterfree_starved alarm."""
+    st = {"checks": {"openrouterfree_starved": {"status": "ALARM"}}}
+    assert wd.ack(st, "ember_starved", NOW) == "openrouterfree_starved: ACKED"
+    assert st["checks"]["openrouterfree_starved"]["status"] == "ACKED"

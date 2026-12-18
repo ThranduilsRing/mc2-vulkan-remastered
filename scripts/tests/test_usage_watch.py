@@ -75,20 +75,20 @@ def _tick(tmp_path, monkeypatch, alive=False, spawned=None, now=NOW, calls=None)
 def test_tick_restarts_dead_runner_once_then_alarms(tmp_path, monkeypatch):
     spawned = []
     results, auto = _tick(tmp_path, monkeypatch, spawned=spawned)
-    assert spawned == [1] and any("ember restart" in a for a in auto)
-    assert dict((c, b) for c, b, _ in results)["ember_idle"] is None          # restart grace
+    assert spawned == [1] and any("openRouterFree restart" in a for a in auto)
+    assert dict((c, b) for c, b, _ in results)["openrouterfree_idle"] is None          # restart grace
     monkeypatch.setattr(uw, "REGRACE_S", 0)
     results, auto = uw.step(tmp_path, NOW + 300, lambda a, t, env=None: (0, ""), lambda p: False, lambda: (True, "x"), ember_dir=tmp_path / "ember")
-    assert spawned == [1] and dict((c, b) for c, b, _ in results)["ember_idle"] == "ALARM"   # no second restart inside 30 min
+    assert spawned == [1] and dict((c, b) for c, b, _ in results)["openrouterfree_idle"] == "ALARM"   # no second restart inside 30 min
 
 
 def test_tick_writes_usage_line_and_csv(tmp_path, monkeypatch):
     results, _ = _tick(tmp_path, monkeypatch, alive=True)
     line = (tmp_path / "state" / "USAGE.txt").read_text()
-    assert line.startswith("USAGE ember 0/850 today (runner up, 1 queued") and "glm 5h 1% wk 19%" in line and "codex wk 79%" in line
+    assert line.startswith("USAGE openRouterFree 0/850 (glm-5.3:free) today (runner up, 1 queued") and "glm 5h 1% wk 19%" in line and "codex wk 79%" in line
     rows = (tmp_path / "state" / "usage-history.csv").read_text().splitlines()
     assert rows[0] == "ts,provider,window,used,cap,resets_at" and len(rows) == 5
-    assert rows[1].startswith("2026-12-13T10:00:00Z,ember,utc-day,0,850,2026-12-14T00:00:00Z")
+    assert rows[1].startswith("2026-12-13T10:00:00Z,openrouterfree,utc-day,0,850,2026-12-14T00:00:00Z")
     assert dict((c, b) for c, b, _ in results)["glm_unused"] is None          # behind pace, but 04:00 CST is GLM peak: no alarm
     assert dict((c, b) for c, b, _ in results)["codex_unused"] is None
     assert "window peak" in line
@@ -191,3 +191,11 @@ def test_ember_reading_counts_accepted_only(tmp_path, monkeypatch):
     e = uw.ember_reading(NOW, tmp_path / "ember", lambda pid: True)
     assert (e["sent"], e["attempted"], e["req30"]) == (2 + uw.AGENT_REQS, 5 + uw.AGENT_REQS, 6)
     assert f"{e['sent']} accepted/{e['attempted']} attempted" in uw.usage_line(e, None, None, NOW)
+
+
+def test_openrouterfree_rename_keeps_old_ember_names_working(monkeypatch):
+    """owner 12-17 19:03 Ember -> openRouterFree: the compat shim / pre-rename runner still counts as live, old csv rows stay excluded from GLM."""
+    assert "ember_runner.py" in uw.RUNNER_TOKENS and "openrouterfree_runner.py" in uw.RUNNER_TOKENS
+    assert set(uw.ORF_PROVIDERS) == {"ember", "openrouterfree"}
+    ok, txt = uw.spawn_ember_runner(lambda: 1, procs=lambda: [42], ember="Z:/nonexistent-orf")
+    assert not ok and "already running" in txt

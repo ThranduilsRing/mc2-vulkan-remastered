@@ -155,7 +155,7 @@ def test_dry_run_builds_prompt_without_model(env):
 
 def test_ember_queues_a_diff_job_and_collect_applies_it(env, monkeypatch):
     monkeypatch.setattr(df, "EMBER_Q", env["tmp"] / "q")
-    row = df.draft_one("9-x", env["ops"], "ember", env["host"])
+    row = df.draft_one("9-x", env["ops"], "openrouterfree", env["host"])
     job = (env["tmp"] / "q" / "3-draft-9-x.md").read_text()
     assert row["status"] == "QUEUED" and job.startswith("<!--agent cwd=") and "```diff" in job
     (env["ops"] / "reviews" / "ember").mkdir(parents=True)
@@ -165,9 +165,15 @@ def test_ember_queues_a_diff_job_and_collect_applies_it(env, monkeypatch):
     assert done[0]["status"] == "OK" and g(env["host"], "show", "draft/9-x:e.txt") == "hello"
     assert not (df.WORK / "9-x").exists()
     usage = (env["ops"] / "state" / "usage-calls.csv").read_text()
-    assert ",ember,z-ai/glm-5.3:free,-,draft-queue-9-x,0" in usage
+    assert ",openrouterfree,z-ai/glm-5.3:free,-,draft-queue-9-x,0" in usage
 
 
 def test_age_staleness():
     now = datetime.datetime(2026, 12, 20, tzinfo=datetime.timezone.utc)
     assert df.stale_by_age({"at": "2026-12-16T00:00:00Z"}, now) and not df.stale_by_age({"at": "2026-12-19T00:00:00Z"}, now)
+
+
+def test_openrouterfree_name_and_old_ember_alias():
+    """owner 12-17 19:03 Ember -> openRouterFree: new name is the model, 'ember' still maps to it."""
+    assert "openrouterfree" in df.MODELS and df.MODEL_ALIASES["ember"] == "openrouterfree"
+    assert df.RUNNERS["openrouterfree"] is df.RUNNERS["ember"]
