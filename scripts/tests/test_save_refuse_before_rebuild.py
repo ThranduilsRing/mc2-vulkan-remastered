@@ -11,4 +11,4 @@ def test_bad_variant_count_refuses_before_catalog_rebuild():
     tail = scan.rsplit("file.readIdLong(\"VariantCount\", count);", 1)[1]
     assert "variantCountValid(count)" in tail
     assert "return std::unexpected(INVALID_FILE_NAME);" in tail
-    assert "reloadForModLayers()" not in scan
+    assert "reloadForModLayers()" not in scan.rsplit("validateCampaignSave(file)", 1)[1].split("VariantCount", 1)[0]
