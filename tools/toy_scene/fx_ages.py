@@ -14,14 +14,20 @@ import re
 import sys
 from pathlib import Path
 
-FIRE = re.compile(r"\[FX_FORCE_SPAWN loop\] event=mech_fire .*?scenarioTime=([0-9.]+)")
+FIRE = re.compile(r"\[FX_FORCE_SPAWN (?:loop|v1)\] event=mech_fire .*?scenarioTime=([0-9.]+)")
 
 
-def ages(directory: Path, max_age: float = 3.0) -> "list[tuple[str, float, float]]":
+def fire_times(directory: Path) -> list[float]:
     log = next(iter(sorted(directory.glob("*sequence.log"))), None)
     if log is None:
         return []
-    fires = [float(m.group(1)) for line in log.read_text(errors="replace").splitlines() if (m := FIRE.search(line))]
+    return [float(m.group(1)) for line in log.read_text(errors="replace").splitlines() if (m := FIRE.search(line))]
+
+
+def ages(directory: Path, max_age: float = 3.0) -> "list[tuple[str, float, float]]":
+    fires = fire_times(directory)
+    if not fires:
+        return []
     out = []
     for js in sorted(directory.glob("seq_*.json")):
         t = json.loads(js.read_text()).get("sim_identity", {}).get("scenario_time")
@@ -35,18 +41,16 @@ def ages(directory: Path, max_age: float = 3.0) -> "list[tuple[str, float, float
 
 
 def first_fire(directory: Path) -> "float | None":
-    log = next(iter(sorted(directory.glob("*sequence.log"))), None)
-    if log is None:
-        return None
-    fires = [float(m.group(1)) for line in log.read_text(errors="replace").splitlines() if (m := FIRE.search(line))]
-    return min(fires) if fires else None
+    return min(fire_times(directory), default=None)
+
+
+def metadata(directory: Path, name: str) -> dict:
+    sidecar = directory / (Path(name).stem + ".json")
+    return json.loads(sidecar.read_text()) if sidecar.is_file() else {}
 
 
 def scenario_time(directory: Path, name: str) -> "float | None":
-    js = directory / (Path(name).stem + ".json")
-    if not js.exists():
-        return None
-    return json.loads(js.read_text()).get("sim_identity", {}).get("scenario_time")
+    return metadata(directory, name).get("sim_identity", {}).get("scenario_time")
 
 
 def main() -> int:
