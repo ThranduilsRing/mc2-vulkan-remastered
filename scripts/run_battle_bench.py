@@ -339,7 +339,7 @@ NESTED_GPU_SCOPES = frozenset({
 # vk_gpu_profile.cpp emits "gap:<pass>" rows: idle GPU time before <pass>, not pass work.
 GPU_GAP_PREFIX = "gap:"
 
-_SCOPE_OPEN = re.compile(r"\bMC2_VK_GPU_SCOPE(?:_TRIS)?\s*\(|\bgpuprof::Scope\s+(\w+)\s*\(")
+_SCOPE_OPEN = re.compile(r"\bMC2_VK_GPU_SCOPE(?:_TRIS|_CENSUS)?\s*\(|\bgpuprof::Scope\s+(\w+)\s*\(")
 
 
 _LEXEMES = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.S)
