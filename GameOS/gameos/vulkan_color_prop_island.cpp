@@ -1140,6 +1140,41 @@ void prop_fill_pipeline(PropPipelineBuild& b, const PropPipelineRecipe& r, PropV
     b.gp.layout = r.layout; b.gp.renderPass = VK_NULL_HANDLE; b.gp.subpass = 0;
 }
 
+// The reflection island's planar set: the main set's shaders and layout, reverse front faces, one RGBA16F colour target, depth GREATER (masked dry
+// pixels have depth 1.0), the reflection RGB premultiplied by the fringe blend. Spec constants 0 quality, 1 uPropTex[] length, 2 kOpaqueOnly, 10 and
+// 11 kTwoSided. Built on prop_fill_pipeline, then stepped to the state init_island's planar sequence left its locals in.
+enum class PlanarKind : uint8_t { Fringe, Core, Opaque };
+void prop_fill_planar_pipeline(PropPipelineBuild& b, const PropPipelineRecipe& r, PlanarKind kind, bool dbl) {
+    prop_fill_pipeline(b, r, PropVariant::Opaque);
+    b.rs.cullMode = dbl ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
+    b.rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    b.ds.depthWriteEnable = kind == PlanarKind::Fringe ? VK_FALSE : VK_TRUE;
+    b.ds.depthCompareOp = VK_COMPARE_OP_GREATER;
+    b.cba[0] = {};
+    b.cba[0].blendEnable = kind == PlanarKind::Fringe ? VK_TRUE : VK_FALSE;   // the blend factors stay set for the later core and opaque pipelines
+    b.cba[0].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    b.cba[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    b.cba[0].colorBlendOp = VK_BLEND_OP_ADD;
+    b.cba[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    b.cba[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    b.cba[0].alphaBlendOp = VK_BLEND_OP_ADD;
+    b.cba[0].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    b.cba[1] = {}; b.cba[2] = {};   // normal and id are write-masked, not blended
+    const int quality = b.specData[0];
+    const int data[5] = {quality, static_cast<int>(r.texSlots), kind == PlanarKind::Opaque ? 1 : 0, 1, dbl ? 1 : 0};
+    std::memset(b.specData, 0, sizeof b.specData); std::memcpy(b.specData, data, sizeof data);
+    const VkSpecializationMapEntry entries[5] = {{0, 0, sizeof(int)}, {1, sizeof(int), sizeof(int)}, {2, 2 * sizeof(int), sizeof(int)}, {10, 3 * sizeof(int), sizeof(int)}, {11, 4 * sizeof(int), sizeof(int)}};
+    std::memset(b.entries, 0, sizeof b.entries); std::memcpy(b.entries, entries, sizeof entries);
+    b.spec = {5, b.entries, 5 * sizeof(int), b.specData};
+}
+
+// The compaction compute pipeline: set 0 only, push = the HZB-active flag.
+void prop_fill_cull_pipeline(VkComputePipelineCreateInfo& cpi, VkShaderModule shader, VkPipelineLayout layout) {
+    cpi = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; cpi.stage.module = shader; cpi.stage.pName = "main"; cpi.layout = layout;
+}
+
 bool init_island(ColorPropIsland* s, int w, int h) {
     s->w = w; s->h = h;
     ++g_health.attempted;
@@ -1361,9 +1396,8 @@ bool init_island(ColorPropIsland* s, int w, int h) {
             if (!mc2vk::create(s->cullLayout, s->device, [&](VkPipelineLayout* h) { return vkCreatePipelineLayout(s->device, &cli, nullptr, h); })) {
                 vlog("TIER-1 cull vkCreatePipelineLayout failed."); return false;
             }
-            VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-            cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; cpi.stage.module = s->cullShader.get(); cpi.stage.pName = "main"; cpi.layout = s->cullLayout.get();
+            VkComputePipelineCreateInfo cpi;
+            prop_fill_cull_pipeline(cpi, s->cullShader.get(), s->cullLayout.get());
             if (!mc2vk::create(s->cullPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &cpi, nullptr, h); })) {
                 vlog("TIER-1 cull compute pipeline failed."); return false;
             }
@@ -1527,33 +1561,18 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         if (!makePipe(s->t1_fringePipe, "colorprop.tier1FringePipe", PropVariant::Fringe, false, false, false, 4) || !makePipe(s->t1_fringeDblPipe, "colorprop.tier1FringeDblPipe", PropVariant::FringeDbl, false, true, false, 5)) return false;
         specData[2] = 0; specData[3] = 0;
 
-        // Mirrored view: reverse front faces, keep alpha coverage and material quality.
-        int planarData[5] = {specData[0], specData[1], 0, 1, 0};
-        const VkSpecializationMapEntry planarEntries[5] = {{0, 0, sizeof(int)}, {1, sizeof(int), sizeof(int)},
-            {2, 2 * sizeof(int), sizeof(int)}, {10, 3 * sizeof(int), sizeof(int)}, {11, 4 * sizeof(int), sizeof(int)}};
-        const VkSpecializationInfo planarInfo{5, planarEntries, sizeof(planarData), planarData};
-        stages[0].pSpecializationInfo = &planarInfo;
-        stages[1].pSpecializationInfo = &planarInfo;
-        const VkFormat planarFormats[3] = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED, VK_FORMAT_UNDEFINED};
-        const auto planarRendering = mc2vk::dynrender::pipelineInfo(3, planarFormats, VK_FORMAT_D32_SFLOAT);
-        gp.pNext = &planarRendering;
-        rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-        // Reflection RGB is premultiplied by the fringe blend; coverage must
-        // attenuate the sky too, including over the transparent clear.
-        cba[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        cba[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        ds.depthCompareOp = VK_COMPARE_OP_GREATER; // masked dry pixels have depth 1.0
-        auto makePlanar = [&](mc2vk::OwnedPipeline& dst, bool opaque, bool dbl) {
+        // Mirrored view (the reflection island's set): see prop_fill_planar_pipeline.
+        PropPipelineRecipe planarRecipe = mainRecipe;
+        planarRecipe.fmts[0] = VK_FORMAT_R16G16B16A16_SFLOAT; planarRecipe.fmts[1] = planarRecipe.fmts[2] = VK_FORMAT_UNDEFINED; planarRecipe.depthFmt = VK_FORMAT_D32_SFLOAT;
+        auto makePlanar = [&](mc2vk::OwnedPipeline& dst, PlanarKind kind, bool dbl) {
             if (!s->imageSource) return true;   // the main island never records the planar (reflection) set
-            rs.cullMode = dbl ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
-            planarData[2] = opaque ? 1 : 0; planarData[4] = dbl ? 1 : 0;
-            return mc2vk::create(dst, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+            PropPipelineBuild build;
+            prop_fill_planar_pipeline(build, planarRecipe, kind, dbl);
+            return mc2vk::create(dst, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &build.gp, nullptr, h); });
         };
-        if (!makePlanar(s->planarFringePipe, false, false) || !makePlanar(s->planarFringeDblPipe, false, true)) return false;
-        cba[0].blendEnable = VK_FALSE;
-        ds.depthWriteEnable = VK_TRUE;
-        if (!makePlanar(s->planarCorePipe, false, false) || !makePlanar(s->planarCoreDblPipe, false, true)) return false;
-        if (!makePlanar(s->planarOpaquePipe, true, false) || !makePlanar(s->planarOpaqueDblPipe, true, true)) return false;
+        if (!makePlanar(s->planarFringePipe, PlanarKind::Fringe, false) || !makePlanar(s->planarFringeDblPipe, PlanarKind::Fringe, true)) return false;
+        if (!makePlanar(s->planarCorePipe, PlanarKind::Core, false) || !makePlanar(s->planarCoreDblPipe, PlanarKind::Core, true)) return false;
+        if (!makePlanar(s->planarOpaquePipe, PlanarKind::Opaque, false) || !makePlanar(s->planarOpaqueDblPipe, PlanarKind::Opaque, true)) return false;
     }
 
     // ---- Command pool + 2 command buffers (per parity). ----
@@ -3015,7 +3034,33 @@ void mc2vk::pipereg::enumerateProps(const Environment& env, const warm::ShaderFn
                 out.push_back({"props", v.sunName, warm::captureGraphics(build.gp, shaders)});
             }
         }
-        // Not listed (first-use): the cull compute pipeline (slice 3) and the reflection island's planar set (exists only on a wet map with live reflections).
+        // The reflection island's planar set (exists only on a wet map with live reflections), described with the same prop_fill_planar_pipeline.
+        PropPipelineRecipe pr = r;
+        pr.fmts[0] = VK_FORMAT_R16G16B16A16_SFLOAT; pr.fmts[1] = pr.fmts[2] = VK_FORMAT_UNDEFINED; pr.depthFmt = VK_FORMAT_D32_SFLOAT;
+        struct P { PlanarKind k; bool dbl; const char* name; };
+        static constexpr P kPlanar[] = {
+            {PlanarKind::Fringe, false, "planar_fringe"}, {PlanarKind::Fringe, true, "planar_fringe_dbl"},
+            {PlanarKind::Core, false, "planar_core"}, {PlanarKind::Core, true, "planar_core_dbl"},
+            {PlanarKind::Opaque, false, "planar_opaque"}, {PlanarKind::Opaque, true, "planar_opaque_dbl"}};
+        for (const P& p : kPlanar) {
+            PropPipelineBuild build;
+            prop_fill_planar_pipeline(build, pr, p.k, p.dbl);
+            out.push_back({"props", p.name, warm::captureGraphics(build.gp, shaders)});
+        }
+    }
+    // The compaction compute: set 0 only, one 4-byte compute push; same layout and create info as init_island.
+    if (set0) {
+        const auto cull = load("color_prop_cull.comp.spv");
+        const VkPushConstantRange cpcr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 4};
+        VkPipelineLayoutCreateInfo cli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        cli.setLayoutCount = 1; cli.pSetLayouts = &set0; cli.pushConstantRangeCount = 1; cli.pPushConstantRanges = &cpcr;
+        VkPipelineLayout cl = VK_NULL_HANDLE;
+        if (cull && vkCreatePipelineLayout(dev, &cli, nullptr, &cl) == VK_SUCCESS) {
+            VkComputePipelineCreateInfo cpi;
+            prop_fill_cull_pipeline(cpi, cull.get(), cl);
+            out.push_back({"props", "cull", warm::captureCompute(cpi, shaders)});
+        }
+        if (cl) vkDestroyPipelineLayout(dev, cl, nullptr);
     }
     if (pl) vkDestroyPipelineLayout(dev, pl, nullptr);
     if (set2) vkDestroyDescriptorSetLayout(dev, set2, nullptr);
