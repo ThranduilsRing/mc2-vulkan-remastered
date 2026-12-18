@@ -150,3 +150,26 @@ def test_sweep_records_stock_data_error(tmp_path, monkeypatch):
     assert rvc.whole_map_sweep("x.exe", ["mc2_01", "mc2_02"], tmp_path) == 1
     d = json.loads((tmp_path / "sweep.json").read_text(encoding="utf-8"))
     assert set(d["failed"]) == {"mc2_01", "mc2_02"} and "manifest mismatch" in d["failed"]["mc2_01"]
+
+
+# 233 pilot (mc2_01, lens 40, tz 350, engine Y/alt from the sidecars): measured PNG far-edge row as a fraction of frame height
+S233 = [(30, -1350.353, 23062.445, 0.2787), (60, -608.4546, 28939.2086, 0.1236)]
+
+
+def _far_row(ty, dist, pitch):
+    proj = rvc.whole_map_project([(x, y, 350.0) for x in (-6400, 6400) for y in (-6400, 6400)], ty, 350.0, dist, pitch)
+    return (1 - max(p[1] for p in proj)) / 2
+
+
+@pytest.mark.parametrize("pitch,engine_y,dist,measured", S233)
+def test_old_model_misses_the_233_far_edge(pitch, engine_y, dist, measured):
+    assert abs(_far_row(engine_y, dist, pitch) - measured) > 0.05      # RED: engine Y read as the model's y
+
+
+@pytest.mark.parametrize("pitch,engine_y,dist,measured", S233)
+def test_engine_y_sign_reproduces_the_233_far_edge(pitch, engine_y, dist, measured):
+    assert abs(_far_row(-engine_y, dist, pitch) - measured) < 0.02     # GREEN (rest is terrain height at the far edge)
+
+
+def test_engine_y_is_the_mirror_of_the_model_y():
+    assert rvc.whole_map_engine_y(-608.0) == 608.0

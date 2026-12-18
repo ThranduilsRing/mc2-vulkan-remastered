@@ -1093,6 +1093,11 @@ WM_FILL = 0.95                 # target fraction of the limiting frame axis (acc
 WM_PITCHES = (30, 60)
 WM_NORMAL_ALT = 1200.0         # gameplay-range orbit distance for the "before" frames
 WM_SIZE = (3840, 2160)
+# The engine's Y axis is the mirror of the fit model's (+y = far): Camera::setCameraOrigin builds the eye from polarToVector and maps
+# actualPosition = (-x, z, y), so a view-file/pose Y of v puts the pivot at model y = -v. The 233 pilot aimed at model ty = -608 and the
+# engine pivoted at +608: far edge row 12.4 % measured vs 4.3 % modelled, near corners clipped; the projection (lens, pitch, vanishing
+# row) matched to 0.02 deg, only the pivot sign was wrong. Pose and view-file Y go through whole_map_engine_y.
+WM_ENGINE_Y_SIGN = -1.0
 
 
 def whole_map_lens(options):
@@ -1111,6 +1116,11 @@ def whole_map_env(declared, hfov=WM_HFOV):
     spec = env.get("MC2_OPTIONS_OVERRIDE", "")
     env["MC2_OPTIONS_OVERRIDE"] = ",".join(x for x in (spec, f"CameraFov={hfov:g}") if x)
     return env
+
+
+def whole_map_engine_y(ty):
+    """The pose/view-file Y that puts the fit model's aim point `ty` under the camera pivot."""
+    return WM_ENGINE_Y_SIGN * ty
 
 
 def whole_map_project(corners, ty, tz, dist, pitch, hfov=WM_HFOV, aspect=WM_ASPECT):
@@ -1243,8 +1253,8 @@ def whole_map_pilot(exe, mission, out, declared=None, *, pitches=WM_PITCHES, nor
         tz = None
         for _ in range(2):      # the aim height is terrain-driven: refit once with the sidecar's cap_pos z
             ty, dist = fit_whole_map(half[0], half[1], zmin, zmax, pitch, tz, hfov=hfov)
-            whole = {"name": f"whole_p{pitch}", "pos": [0, ty, 0], "rot": 0, "proj": pitch, "alt": dist}
-            result, png, side = launch(f"whole_p{pitch}", whole, view=(ty, dist))
+            whole = {"name": f"whole_p{pitch}", "pos": [0, whole_map_engine_y(ty), 0], "rot": 0, "proj": pitch, "alt": dist}
+            result, png, side = launch(f"whole_p{pitch}", whole, view=(whole_map_engine_y(ty), dist))
             if side is None or abs(side["cap_pos"][2] - (tz if tz is not None else (zmin + zmax) / 2)) < 5:
                 break
             tz = side["cap_pos"][2]
