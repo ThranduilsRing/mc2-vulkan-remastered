@@ -103,9 +103,9 @@ void startWorker() {
 
 void violation(std::string_view kind, std::string_view site, bool hard = false) {
     const unsigned n = g_violations.fetch_add(1, std::memory_order_relaxed) + 1;
-    // Audit >= 2 with MC2_SIM_EARLY_KICK is the read-set listing mode: every distinct site prints once, nothing aborts.
+    // Audit >= 2 is the read-set listing mode (the tick always kicks early now): every distinct site prints once, nothing aborts.
     const int audit = mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">();
-    const bool listMode = audit >= 2 && mc2::gate::get<"MC2_SIM_EARLY_KICK">();
+    const bool listMode = audit >= 2;
     const bool abortNow = hard || (audit && !listMode);
     std::snprintf(g_lastSite, sizeof g_lastSite, "%.*s %.*s", static_cast<int>(kind.size()), kind.data(),
         static_cast<int>(site.size()), site.data());
@@ -246,7 +246,7 @@ void beginFrameDraw() {
     jitterSleep();
 }
 void joinTail() { if (g_hooks.join) g_hooks.join(); }
-bool drawKickEarly(bool earlyKickGate) { return earlyKickGate && !(g_hooks.drawReadsLiveSim && g_hooks.drawReadsLiveSim()); }
+bool drawKickEarly() { return !(g_hooks.drawReadsLiveSim && g_hooks.drawReadsLiveSim()); }
 
 void runOnWorker(std::function<void()> job) {
     {

@@ -1,5 +1,6 @@
 """The overlap audit is gate-visible: a VIOLATION line fails smoke and determinism runs and is quoted."""
 import sys
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -11,6 +12,30 @@ import sim_determinism as sim
 CLEAN = ("[INSTR v1] enabled: test\n[SMOKE v1] event=summary result=pass\n"
          "[CONTENT_SUMMARY] mission=mc2_10 total=0 texture=0 shape=0 objtype=0 ammo=0 movetype=0 sound=0 missiondata=0\n")
 LINE = "[SIM_OVERLAP v1] VIOLATION kind=owner site=ObjectTypeManager::get load"
+
+
+def test_early_kick_retirement_behavior():
+    """Evaluate the production boolean decisions without building the game.
+
+    Supplying the old gate as false makes the pre-retirement implementation
+    fail behaviorally, rather than merely rejecting its old signature.
+    """
+    source = (ROOT / "GameOS/gameos/sim_overlap.cpp").read_text(encoding="utf-8")
+    kick = re.search(r"bool drawKickEarly\([^)]*\)\s*\{\s*return ([^;]+);", source).group(1)
+    listing = re.search(r"const bool listMode = ([^;]+);", source).group(1)
+
+    def decide(expression, hook=False, live=False, audit=0):
+        expression = expression.replace('mc2::gate::get<"MC2_SIM_EARLY_KICK">()', 'False')
+        expression = expression.replace('g_hooks.drawReadsLiveSim()', str(live))
+        expression = expression.replace('g_hooks.drawReadsLiveSim', str(hook))
+        expression = expression.replace('earlyKickGate', 'False')
+        expression = expression.replace('&&', ' and ').replace('||', ' or ').replace('!', ' not ')
+        return bool(eval(expression.strip(), {"__builtins__": {}}, {"audit": audit}))
+
+    assert decide(kick), "ordinary frames must kick early without an opt-in gate"
+    assert decide(kick, hook=True, live=False)
+    assert not decide(kick, hook=True, live=True), "live-reading HUD must defer the kick"
+    assert [decide(listing, audit=n) for n in (0, 1, 2, 12)] == [False, False, True, True]
 
 
 def evaluate(text):
