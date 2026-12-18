@@ -1,0 +1,557 @@
+{
+ "schema": "mc2x-catalogue/1",
+ "source": "https://mc2x.net/Gaming/Single-Missions/",
+ "fetched": "2026-12-17",
+ "requires": "mc2x-compat",
+ "missions": [
+  {
+   "title": "1 Hour 2 Fame",
+   "stem": "1 Hour 2 Fame",
+   "mod_id": "1_Hour_2_Fame",
+   "download": "http://www.wolfman-x.net/missions/1%20Hour%202%20Fame.exe",
+   "readme": "http://www.wolfman-x.net/infos/1%20Hour%202%20Fame_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/1h2fame_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Amber",
+   "stem": "Amber",
+   "mod_id": "Amber",
+   "download": "http://www.wolfman-x.net/missions/Amber.exe",
+   "readme": "http://www.wolfman-x.net/infos/Amber_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/amber_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Bad News",
+   "stem": "Bad News",
+   "mod_id": "Bad_News",
+   "download": "http://www.wolfman-x.net/missions/Bad%20News.exe",
+   "readme": "http://www.wolfman-x.net/infos/Bad%20News_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/bad_news_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "BigFoot",
+   "stem": "Operation Bigfoot",
+   "mod_id": "Operation_Bigfoot",
+   "download": "http://www.wolfman-x.net/missions/Operation%20Bigfoot.exe",
+   "readme": "http://www.wolfman-x.net/infos/Operation%20Bigfoot%20readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/bigfoot_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Blue Star Pirates",
+   "stem": "Blue Star Pirates",
+   "mod_id": "Blue_Star_Pirates",
+   "download": "http://www.wolfman-x.net/missions/Blue%20Star%20Pirates.exe",
+   "readme": "http://www.wolfman-x.net/infos/Blue%20Star%20Pirates_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/blue%20star%20pirates_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Blurb Islands",
+   "stem": "Blurb Islands",
+   "mod_id": "Blurb_Islands",
+   "download": "http://www.wolfman-x.net/missions/Blurb%20Islands.exe",
+   "readme": "http://www.wolfman-x.net/infos/Blurb%20Islands_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/blurb_islands_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Bongo",
+   "stem": "Bongo",
+   "mod_id": "Bongo",
+   "download": "http://www.wolfman-x.net/missions/Bongo.exe",
+   "readme": "http://www.wolfman-x.net/infos/Bongo_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/bongo_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Boran Deadly Dunes",
+   "stem": "Boran",
+   "mod_id": "Boran",
+   "download": "http://www.wolfman-x.net/missions/Boran.exe",
+   "readme": "http://www.wolfman-x.net/infos/Boran_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/boran_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Bounty Hunter",
+   "stem": "Bounty Hunter",
+   "mod_id": "Bounty_Hunter",
+   "download": "http://www.wolfman-x.net/missions/Bounty%20Hunter.exe",
+   "readme": "http://www.wolfman-x.net/infos/Bounty%20Hunter_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/bounty_hunter_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Broadsword",
+   "stem": "Broadsword",
+   "mod_id": "Broadsword",
+   "download": "http://www.wolfman-x.net/missions/Broadsword.exe",
+   "readme": "http://www.wolfman-x.net/infos/Broadsword_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/broadsword_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Call4Strike",
+   "stem": "Call4strike",
+   "mod_id": "Call4strike",
+   "download": "http://www.wolfman-x.net/missions/Call4strike.exe",
+   "readme": "http://www.wolfman-x.net/infos/Call4Strike_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/call4strike_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Camp Silverstone",
+   "stem": "Camp Silverstone",
+   "mod_id": "Camp_Silverstone",
+   "download": "http://www.wolfman-x.net/missions/Camp%20Silverstone.exe",
+   "readme": "http://www.wolfman-x.net/infos/Camp_Silverstone_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/camp_silverstone_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Castle Rock",
+   "stem": "Castle Rock",
+   "mod_id": "Castle_Rock",
+   "download": "http://www.wolfman-x.net/missions/Castle%20Rock.exe",
+   "readme": "http://www.wolfman-x.net/infos/Castle%20Rock_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/castle_rock_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Chamarel",
+   "stem": "Chamarel",
+   "mod_id": "Chamarel",
+   "download": "http://www.wolfman-x.net/missions/Chamarel.exe",
+   "readme": "http://www.wolfman-x.net/infos/Chamarel_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/chamarel_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Codename Tom",
+   "stem": "Codename Tom",
+   "mod_id": "Codename_Tom",
+   "download": "http://www.wolfman-x.net/missions/Codename%20Tom.exe",
+   "readme": "http://www.wolfman-x.net/infos/Codename%20Tom_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/codename_tom_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Cold Blips",
+   "stem": "Cold Blips",
+   "mod_id": "Cold_Blips",
+   "download": "http://www.wolfman-x.net/missions/Cold%20Blips.exe",
+   "readme": "http://www.wolfman-x.net/infos/Cold%20Blips_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/cold_blips_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Copter",
+   "stem": "Copter",
+   "mod_id": "Copter",
+   "download": "http://www.wolfman-x.net/missions/Copter.exe",
+   "readme": "http://www.wolfman-x.net/infos/Copter_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/copter_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Counter Attack",
+   "stem": "Counter Attack",
+   "mod_id": "Counter_Attack",
+   "download": "http://www.wolfman-x.net/missions/Counter%20Attack.exe",
+   "readme": "http://www.wolfman-x.net/infos/Counter%20Attack_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/counterattack_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Crater Cleanout",
+   "stem": "Crater Clean Out",
+   "mod_id": "Crater_Clean_Out",
+   "download": "http://www.wolfman-x.net/missions/Crater%20Clean%20Out.exe",
+   "readme": "http://www.wolfman-x.net/infos/Crater%20Clean%20Out_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/crater_clean_out_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Dark Zone",
+   "stem": "Darkzone",
+   "mod_id": "Darkzone",
+   "download": "http://www.wolfman-x.net/missions/Darkzone.exe",
+   "readme": "http://www.wolfman-x.net/infos/DarkZone_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/darkzone_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Dead On Arrival",
+   "stem": "Dead on Arrival",
+   "mod_id": "Dead_on_Arrival",
+   "download": "http://www.wolfman-x.net/missions/Dead%20on%20Arrival.exe",
+   "readme": "http://www.wolfman-x.net/infos/Dead%20on%20Arrival_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/dead_on_arrival_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Desert Heat",
+   "stem": "Desert Heat",
+   "mod_id": "Desert_Heat",
+   "download": "http://www.wolfman-x.net/missions/Desert%20Heat.exe",
+   "readme": "http://www.wolfman-x.net/infos/Desert%20Heat_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/desert_heat_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Disaster Strike",
+   "stem": "Disaster Strike",
+   "mod_id": "Disaster_Strike",
+   "download": "http://www.wolfman-x.net/missions/Disaster%20Strike.exe",
+   "readme": "http://www.wolfman-x.net/infos/Disaster%20Strike_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/disaster_strike_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Dragon Rock",
+   "stem": "Dragon Rock",
+   "mod_id": "Dragon_Rock",
+   "download": "http://www.wolfman-x.net/missions/Dragon%20Rock.exe",
+   "readme": "http://www.wolfman-x.net/infos/Dragon%20Rock_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/dragon_rock_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Eclipse",
+   "stem": "Eclipse",
+   "mod_id": "Eclipse",
+   "download": "http://www.wolfman-x.net/missions/Eclipse.exe",
+   "readme": "http://www.wolfman-x.net/infos/Eclipse_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/eclipse_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Erosion",
+   "stem": "Erosion",
+   "mod_id": "Erosion",
+   "download": "http://www.wolfman-x.net/missions/Erosion.exe",
+   "readme": "http://www.wolfman-x.net/infos/Erosion_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/erosion_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Fire Swamp",
+   "stem": "Fire Swamp",
+   "mod_id": "Fire_Swamp",
+   "download": "http://www.wolfman-x.net/missions/Fire%20Swamp.exe",
+   "readme": "http://www.wolfman-x.net/infos/Fire%20Swamp_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/fire_swamp_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "First Day",
+   "stem": "First Day",
+   "mod_id": "First_Day",
+   "download": "http://www.wolfman-x.net/missions/First%20Day.exe",
+   "readme": "http://www.wolfman-x.net/infos/First%20Day_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/first_day_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Fort Zulu One",
+   "stem": "Fort Zulu One",
+   "mod_id": "Fort_Zulu_One",
+   "download": "http://www.wolfman-x.net/missions/Fort%20Zulu%20One.exe",
+   "readme": "http://www.wolfman-x.net/infos/Fort%20Zulu%20One_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/fortzuluone_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Frozen Iron",
+   "stem": "Frozen Iron",
+   "mod_id": "Frozen_Iron",
+   "download": "http://www.wolfman-x.net/missions/Frozen%20Iron.exe",
+   "readme": "http://www.wolfman-x.net/infos/Frozen%20Iron_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/frozen_iron_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Full Scale Assault",
+   "stem": "Full Scale Assault",
+   "mod_id": "Full_Scale_Assault",
+   "download": "http://www.wolfman-x.net/missions/Full%20Scale%20Assault.exe",
+   "readme": "http://www.wolfman-x.net/infos/Full%20Scale%20Assault_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/full_scale_assault_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Green Grass",
+   "stem": "Greengrass",
+   "mod_id": "Greengrass",
+   "download": "http://www.wolfman-x.net/missions/Greengrass.exe",
+   "readme": "http://www.wolfman-x.net/infos/GreenGrass_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/greengrass_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Heavy Water",
+   "stem": "Heavy Water",
+   "mod_id": "Heavy_Water",
+   "download": "http://www.wolfman-x.net/missions/Heavy%20Water.exe",
+   "readme": "http://www.wolfman-x.net/infos/Heavy_Water_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/heavy_water_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Highland Mystery",
+   "stem": "Highland Mystery",
+   "mod_id": "Highland_Mystery",
+   "download": "http://www.wolfman-x.net/missions/Highland%20Mystery.exe",
+   "readme": "http://www.wolfman-x.net/infos/Highland%20Mystery_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/highmyst_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Island Patrol",
+   "stem": "Island Patrol",
+   "mod_id": "Island_Patrol",
+   "download": "http://www.wolfman-x.net/missions/Island%20Patrol.exe",
+   "readme": "http://www.wolfman-x.net/infos/Island%20Patrol_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/island_patrol_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Kenron Xmore",
+   "stem": "Kenron Xmore",
+   "mod_id": "Kenron_Xmore",
+   "download": "http://www.wolfman-x.net/missions/Kenron%20Xmore.exe",
+   "readme": "http://www.wolfman-x.net/infos/Kenron%20Xmore_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/kenronxmore_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Level 2 Search",
+   "stem": "Level 2 Search",
+   "mod_id": "Level_2_Search",
+   "download": "http://www.wolfman-x.net/missions/Level%202%20Search.exe",
+   "readme": "http://www.wolfman-x.net/infos/Level%202%20Search_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/level_2_search_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Liao Mining",
+   "stem": "Liao Mining",
+   "mod_id": "Liao_Mining",
+   "download": "http://www.wolfman-x.net/missions/Liao%20Mining.exe",
+   "readme": "http://www.wolfman-x.net/infos/Liao%20Mining_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/liao_mining_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Lone Pine",
+   "stem": "Lone Pine",
+   "mod_id": "Lone_Pine",
+   "download": "http://www.wolfman-x.net/missions/Lone%20Pine.exe",
+   "readme": "http://www.wolfman-x.net/infos/Lone%20Pine_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/lone_pine_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Mimicry",
+   "stem": "Mimicry",
+   "mod_id": "Mimicry",
+   "download": "http://www.wolfman-x.net/missions/Mimicry.exe",
+   "readme": "http://www.wolfman-x.net/infos/Metamora%20Canyon%20Mimicry_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/mimicry_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Montarro's Knight",
+   "stem": "Montarro",
+   "mod_id": "Montarro",
+   "download": "http://www.wolfman-x.net/missions/Montarro.exe",
+   "readme": "http://www.wolfman-x.net/infos/Montarro's%20Knight_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/montarros_knight_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Muddy Waters",
+   "stem": "Muddy Waters",
+   "mod_id": "Muddy_Waters",
+   "download": "http://www.wolfman-x.net/missions/Muddy%20Waters.exe",
+   "readme": "http://www.wolfman-x.net/infos/Muddy%20Waters_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/muddy_waters_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Night Shift",
+   "stem": "Night Shift",
+   "mod_id": "Night_Shift",
+   "download": "http://www.wolfman-x.net/missions/Night%20Shift.exe",
+   "readme": "http://www.wolfman-x.net/infos/Night%20Shift_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/night_shift_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Operation Spider",
+   "stem": "Operation Spider",
+   "mod_id": "Operation_Spider",
+   "download": "http://www.wolfman-x.net/missions/Operation%20Spider.exe",
+   "readme": "http://www.wolfman-x.net/infos/Operation%20Spider_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/spider_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Operation Thundercloud",
+   "stem": "Operation Thundercloud",
+   "mod_id": "Operation_Thundercloud",
+   "download": "http://www.wolfman-x.net/missions/Operation%20Thundercloud.exe",
+   "readme": "http://www.wolfman-x.net/infos/Operation%20Thundercloud%20readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/thundercloud_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Prison Warden Duty",
+   "stem": "Prison Warden Duty",
+   "mod_id": "Prison_Warden_Duty",
+   "download": "http://www.wolfman-x.net/missions/Prison%20Warden%20Duty.exe",
+   "readme": "http://www.wolfman-x.net/infos/Prison%20Warden%20Duty_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/prison_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Rain and Hail",
+   "stem": "Rain and Hail",
+   "mod_id": "Rain_and_Hail",
+   "download": "http://www.wolfman-x.net/missions/Rain%20and%20Hail.exe",
+   "readme": "http://www.wolfman-x.net/infos/Rain%20and%20Hail_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/rain_and_hail_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Rain Bow",
+   "stem": "Rain Bow",
+   "mod_id": "Rain_Bow",
+   "download": "http://www.wolfman-x.net/missions/Rain%20Bow.exe",
+   "readme": "http://www.wolfman-x.net/infos/Rain%20Bow_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/bow_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Raven's Nest",
+   "stem": "Raven's Nest",
+   "mod_id": "Raven_s_Nest",
+   "download": "http://www.wolfman-x.net/missions/Raven's%20Nest.exe",
+   "readme": "http://www.wolfman-x.net/infos/Raven's%20Nest_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/ravens_nest_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Rebel Hideout",
+   "stem": "Rebel Hideout",
+   "mod_id": "Rebel_Hideout",
+   "download": "http://www.wolfman-x.net/missions/Rebel%20Hideout.exe",
+   "readme": "http://www.wolfman-x.net/infos/Rebel%20Hideout_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/rebel%20hideout_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Rising Sun",
+   "stem": "Rising Sun",
+   "mod_id": "Rising_Sun",
+   "download": "http://www.wolfman-x.net/missions/Rising%20Sun.exe",
+   "readme": "http://www.wolfman-x.net/infos/Rising%20Sun_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/rising_sun_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Shuttle Down",
+   "stem": "Shuttle Down",
+   "mod_id": "Shuttle_Down",
+   "download": "http://www.wolfman-x.net/missions/Shuttle%20Down.exe",
+   "readme": "http://www.wolfman-x.net/infos/Shuttle%20Down_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/shuttle_down_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Sun Downer",
+   "stem": "SunDowner",
+   "mod_id": "SunDowner",
+   "download": "http://www.wolfman-x.net/missions/SunDowner.exe",
+   "readme": "http://www.wolfman-x.net/infos/SunDowner_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/sundowner_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Survivor",
+   "stem": "Survivor",
+   "mod_id": "Survivor",
+   "download": "http://www.wolfman-x.net/missions/Survivor.exe",
+   "readme": "http://www.wolfman-x.net/infos/Survivor_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/survivor_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Terra Aqua",
+   "stem": "Terra Aqua",
+   "mod_id": "Terra_Aqua",
+   "download": "http://www.wolfman-x.net/missions/Terra%20Aqua.exe",
+   "readme": "http://www.wolfman-x.net/infos/Terra_Aqua_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/terra_aqua_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "The Todd Invasion",
+   "stem": "The Todd Invasion",
+   "mod_id": "The_Todd_Invasion",
+   "download": "http://www.wolfman-x.net/missions/The%20Todd%20Invasion.exe",
+   "readme": "http://www.wolfman-x.net/infos/Todd%20Invasion_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/todd_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Trap Wood",
+   "stem": "TrapWood",
+   "mod_id": "TrapWood",
+   "download": "http://www.wolfman-x.net/missions/TrapWood.exe",
+   "readme": "http://www.wolfman-x.net/infos/TrapWood_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/trapwood_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Undertaker",
+   "stem": "Undertaker",
+   "mod_id": "Undertaker",
+   "download": "http://www.wolfman-x.net/missions/Undertaker.exe",
+   "readme": "http://www.wolfman-x.net/infos/Undertaker_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/undertaker_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Volcano",
+   "stem": "Volcano",
+   "mod_id": "Volcano",
+   "download": "http://www.wolfman-x.net/missions/Volcano.exe",
+   "readme": "http://www.wolfman-x.net/infos/Volcano_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/volcano_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Vulcan Welcome",
+   "stem": "Vulcan Welcome",
+   "mod_id": "Vulcan_Welcome",
+   "download": "http://www.wolfman-x.net/missions/Vulcan%20Welcome.exe",
+   "readme": "http://www.wolfman-x.net/infos/Vulcan%20Welcome_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/vulcan_welcome_screenshot.jpg",
+   "status": "adapted"
+  },
+  {
+   "title": "Waterfront",
+   "stem": "Waterfront",
+   "mod_id": "Waterfront",
+   "download": "http://www.wolfman-x.net/missions/Waterfront.exe",
+   "readme": "http://www.wolfman-x.net/infos/Waterfront_readme.txt",
+   "screenshot": "http://www.wolfman-x.net/screenshots/waterfront_screenshot.jpg",
+   "status": "adapted"
+  }
+ ]
+}

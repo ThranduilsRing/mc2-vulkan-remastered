@@ -149,6 +149,7 @@ add_executable(mc2_tests
     test_order_feedback.cpp
     test_auto_quality.cpp
     test_campaign_menu.cpp
+    test_mc2x_catalogue.cpp # MODDING-07.2: mc2x.net single-mission catalogue rows (mclib/mc2x_catalogue.h)
     test_mods_model.cpp
     test_save_dir.cpp
     test_campaign_preview.cpp
