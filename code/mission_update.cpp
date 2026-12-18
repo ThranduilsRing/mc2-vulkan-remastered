@@ -10,6 +10,7 @@
 #include "runtime_observation_scope.h"
 // Declared in the class headers; shared names in mission_internal.h.
 #include "mission_internal.h"
+#include "objective_script_bridge.h"
 #include "sim_world_trace.h"
 #include "sim_tick_clock.h"
 #include "../mclib/sim_overlap.h"
@@ -560,6 +561,15 @@ void Mission::updateTermination() {
 					else
 						terminationResult = mis_PLAYER_LOST_BIG;
 
+				}
+			}
+			else if (objective_script_bridge::allScriptHeld(Team::home->objectives))
+			{
+				// MC1 port: the script owns the end of the mission (it waits for secondaries too); its return starts the countdown.
+				if (terminationResult != mis_PLAYING && !neverEndingStory)
+				{
+					terminationCounterStarted = true;
+					missionTerminationTime = actualTime + 5.0/*seconds*/;
 				}
 			}
 			else if (1 <= Team::home->objectives.Count()) 

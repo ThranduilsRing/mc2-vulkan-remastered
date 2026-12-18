@@ -44,7 +44,25 @@ inline constexpr std::string_view kScriptHoldFlag = "mc1_script_hold";
 	return static_cast<int>(ablStatus);
 }
 
+// The allScriptHeld rule over per-objective hold results: non-empty and all true.
+template <typename Range>
+[[nodiscard]] constexpr bool allHeld(const Range& held)
+{
+	bool any = false;
+	for (const bool h : held) {
+		if (!h) {
+			return false;
+		}
+		any = true;
+	}
+	return any;
+}
+
 [[nodiscard]] bool isScriptHeld(const CObjective& objective);
+
+// True when the mission has objectives and every one is script held: the script, not the engine, ends such a mission.
+// A mission with no objectives, or any stock objective, is false, so stock missions keep the engine's termination.
+[[nodiscard]] bool allScriptHeld(const CObjectives& objectives);
 
 // Applies an ABL setObjectiveStatus to the objectiveNum-th objective of `objectives` when it is script held.
 // Returns true when applied; false leaves the call to the legacy path.

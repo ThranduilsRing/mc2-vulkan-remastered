@@ -1,6 +1,8 @@
 // objective_script_bridge.cpp -- see objective_script_bridge.h.
 #include "objective_script_bridge.h"
 
+#include <vector>
+
 #include "objective.h"
 
 namespace objective_script_bridge {
@@ -17,6 +19,15 @@ bool isScriptHeld(const CObjective& objective)
 		}
 	}
 	return false;
+}
+
+bool allScriptHeld(const CObjectives& objectives)
+{
+	std::vector<bool> held;
+	for (const CObjective* const objective : objectives) {
+		held.push_back(isScriptHeld(*objective));
+	}
+	return allHeld(held);
 }
 
 bool applyScriptStatus(CObjectives& objectives, long objectiveNum, unsigned long ablStatus)
