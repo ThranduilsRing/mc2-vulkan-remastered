@@ -18,3 +18,12 @@ TEST_CASE("a real extent, an undefined extent, a failed query or an offscreen wi
 	CHECK(decideSurfaceAction(false, false, 0, 0) == SurfaceAction::Proceed);
 	CHECK(decideSurfaceAction(true, true, 0, 0) == SurfaceAction::Proceed);
 }
+
+TEST_CASE("resize decision: apply, none, and a failed size is held until the drawable changes")
+{
+	CHECK(decideResize(1920, 1080, 2560, 1440, 0, 0) == ResizeAction::Apply);
+	CHECK(decideResize(1920, 1080, 1920, 1080, 0, 0) == ResizeAction::None);
+	CHECK(decideResize(1920, 1080, 2560, 1440, 2560, 1440) == ResizeAction::HoldFailed);   // refused size: no per-frame retry
+	CHECK(decideResize(1920, 1080, 3840, 2160, 2560, 1440) == ResizeAction::Apply);        // a different request retries
+	CHECK(decideResize(1920, 1080, 1920, 1080, 1920, 1080) == ResizeAction::None);         // back at the working size wins
+}

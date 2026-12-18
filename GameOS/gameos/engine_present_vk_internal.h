@@ -134,6 +134,7 @@ struct EnginePresentVk::Impl {
     // which a target recreation destroys while the provider output view can stay the same.
     unsigned long long upscalerSetTargetsGen = ~0ull;
     uint32_t        imgW = 0, imgH = 0;
+    uint32_t        failedResizeW = 0, failedResizeH = 0;   // last drawable size that failed to build and was reverted (held until the size changes)
 
     // Asynchronous readback; the copy buffer is reused only after completion.
     mc2vk::ReadbackToken readbackToken;

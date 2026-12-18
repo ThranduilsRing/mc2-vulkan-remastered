@@ -19,4 +19,14 @@ constexpr SurfaceAction decideSurfaceAction(bool offscreen, bool capsOk, uint32_
     return (!offscreen && capsOk && surfaceExtentIsZero(currentW, currentH)) ? SurfaceAction::SkipFrame : SurfaceAction::Proceed;
 }
 
+// Live resolution / window-size apply. A size the present stack could not build (and was reverted from) is held until the drawable changes again,
+// so a refused size does not retry (and re-drain the device) every frame.
+enum class ResizeAction { None, Apply, HoldFailed };
+
+constexpr ResizeAction decideResize(uint32_t curW, uint32_t curH, uint32_t reqW, uint32_t reqH, uint32_t failedW, uint32_t failedH) {
+    if (reqW == curW && reqH == curH) return ResizeAction::None;
+    if (reqW == failedW && reqH == failedH) return ResizeAction::HoldFailed;
+    return ResizeAction::Apply;
+}
+
 } // namespace mc2::present
