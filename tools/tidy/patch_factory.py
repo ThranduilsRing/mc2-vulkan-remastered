@@ -273,7 +273,7 @@ def build_digest(wt, path):
     if not obj:
         return None
     cmd = [sys.executable, OPS + "/idle_run.py", "--", sys.executable, "scripts/ninja_build.py", obj, "-j2"]
-    r = console_child.run_console(subprocess.run, cmd, cwd=wt, capture_output=True)
+    r = console_child.run_console(subprocess.run, cmd, cwd=wt, capture_output=True)  # background-launch: allow ninja object build through idle_run.py, never the game
     if r.returncode:
         return None
     return canonical_obj.canonical_digest(os.path.join(wt, "build64-ninja", obj))["code_sha256"]
