@@ -32,8 +32,9 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 			float sun[3]; gos_GetTerrainLightDir(&sun[0],&sun[1],&sun[2]);
 			static std::vector<GpuStaticPropInstance> movers;
 			static std::vector<GpuStaticPropInstance> buildingLeaves;
+			static std::vector<GpuStaticPropInstance> registryMovers;   // the registry prefix of movers: stable while registryStableKey holds
+			static uint64_t registryStableKey=0;
 			{ ZoneScopedN("DSP.RegistryPrepare"); mc2_hitch2::Scope hsReg("dsp.registryPrepare");
-			static std::vector<GpuStaticPropInstance> registryMovers;
 			static std::vector<GpuStaticPropInstance> coldCasters;
 			static uint64_t registryGeneration=~0ull, casterVersion=~0ull, casterDelta=~0ull;
 			static bool registryMaskReady=false;
@@ -55,13 +56,15 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 				}
 				registryGeneration=generation; casterVersion=set.version(); casterDelta=set.deltaVersion();
 				registryMaskReady=maskReady;
+				registryStableKey=((generation*0x100000001b3ull^set.version())*0x100000001b3ull^set.deltaVersion())*0x100000001b3ull^(maskReady?2ull:1ull);
+				if (!registryStableKey) registryStableKey=1;
 			}
 			{ ZoneScopedN("DSP.MoverFeed"); mc2_hitch2::Scope hsMf("dsp.moverFeed");
 			movers=registryMovers;
 			set.appendMoverLeaves(movers,g_mc2FrameCounter.load(std::memory_order_relaxed));
 			mc2shadow::moverPropFeed().append(movers,g_mc2FrameCounter.load(std::memory_order_relaxed)); }
 			}
-			{ ZoneScopedN("DSP.RunMovers"); mc2_hitch2::Scope hsRm("dsp.runMovers"); mc2_vk_shadow_island_run_movers(rows,sun,movers.data(),static_cast<unsigned int>(movers.size()),buildingLeaves.data(),static_cast<unsigned int>(buildingLeaves.size())); }
+			{ ZoneScopedN("DSP.RunMovers"); mc2_hitch2::Scope hsRm("dsp.runMovers"); mc2_vk_shadow_island_run_movers(rows,sun,movers.data(),static_cast<unsigned int>(movers.size()),buildingLeaves.data(),static_cast<unsigned int>(buildingLeaves.size()),registryStableKey,static_cast<unsigned int>(registryMovers.size())); }
 		}
 		{ ZoneScopedN("DSP.SubmitFrame"); mc2_hitch2::Scope hsSf("dsp.submitFrame"); mc2_vk_shadow_island_submit_frame(); }
 		return;

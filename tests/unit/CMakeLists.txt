@@ -172,6 +172,7 @@ add_executable(mc2_tests
     test_shadow_bake_math.cpp  # the static shadow bake's mask layout, reach, footprint and caster-window math (header-only, no Vulkan)
     test_terrain_fine_height_bake.cpp  # terrain_tier1.frag fine-normal fetch: the baked filtered height field equals per-tap cliffVisualHeight (header-only)
     test_shadow_mover_fit.cpp
+    test_mover_shadow_select.cpp  # SHADERIZE-06 s1: static sphere cache select equals the per-prop select (header-only)
     test_static_caster_set.cpp
     test_light_rebake_epoch.cpp  # deferred static-light rebake bookkeeping (header-only)
     ../../GameOS/gameos/static_caster_set.cpp
