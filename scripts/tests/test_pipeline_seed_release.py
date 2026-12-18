@@ -114,6 +114,7 @@ START = "[VK_BG_PIPE v1] when=start enabled=1 manifest_jobs={jobs} user={user} s
     (START.format(jobs=812, user=0, seed=812, older=0), None),
     (START.format(jobs=12, user=0, seed=0, older=0), "loaded 0 recipes"),
     (START.format(jobs=812, user=0, seed=812, older=812), "older build"),
+    (START.format(jobs=812, user=0, seed=812, older=0).replace("enabled=1", "enabled=0"), "disabled"),
     ("[MENU_READY v1]", "no [VK_BG_PIPE v1] when=start line"),
 ])
 def test_seed_runtime_verdict(line, problem):

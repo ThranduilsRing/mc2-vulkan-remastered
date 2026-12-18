@@ -435,6 +435,8 @@ def seed_runtime_problem(trace: str) -> str | None:
     if not starts:
         return "first launch printed no [VK_BG_PIPE v1] when=start line: the seed load was not observed (MC2_DIAG_TAGS=VK_BG_PIPE)"
     enabled, jobs, user, seed, older = map(int, starts[-1])
+    if not enabled:
+        return f"pipeline warm-up is disabled (enabled=0, seed={seed}): the seed load does not prove a release start"
     if seed == 0:
         return f"the shipped pipeline seed loaded 0 recipes (user={user} manifest_jobs={jobs})"
     if older:
