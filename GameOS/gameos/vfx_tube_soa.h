@@ -1,6 +1,6 @@
 #pragma once
-// SHADERIZE-01 (draft): tube ribbons reach the VFX island as SoA records and vfx_particle.vert expands them; no per-vertex AoS
-// repack, no CPU beam math. Gate MC2_VFX_TUBE_VS (default 0 = the CPU RenderVertex repack in gos_particle_bridge_tube.cpp).
+// SHADERIZE-01 : tube ribbons reach the VFX island as SoA records and vfx_particle.vert expands them; no per-vertex AoS
+// repack, no CPU beam math. Gate MC2_VFX_TUBE_VS (default 1; 0 = the CPU RenderVertex repack in gos_particle_bridge_tube.cpp).
 // No Vulkan here; the same flags/op helpers feed both paths so the per-vertex flags word cannot drift between them.
 //
 // RECORD LAYOUT (the delivery format SHADERIZE-00, the GPU missile salvo, writes): all words live in the island's particle

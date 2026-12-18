@@ -97,7 +97,7 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
     for (unsigned n = 0; n < numIndices; ++n) elementIndices.push_back(base + indices[n]);
     draws.push_back(draw);
 }
-// SHADERIZE-01 (MC2_VFX_TUBE_VS=1): the frame's arena goes to the island as SoA records (vfx_tube_soa.h) and vfx_particle.vert
+// SHADERIZE-01 (MC2_VFX_TUBE_VS, default on): the frame's arena goes to the island as SoA records (vfx_tube_soa.h) and vfx_particle.vert
 // does the per-vertex work appendRibbon does above. Same rejections, same draw order, one draw per ribbon. False: the frame
 // batch is not open (or the island refused); the caller then takes the CPU path for this frame.
 std::vector<VfxTubeSoaHeader> soaHeaders;

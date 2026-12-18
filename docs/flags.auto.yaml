@@ -2952,10 +2952,10 @@ flags:
     registry: {feature_id: MC2_VFX_ORACLE_TUBE, kind: Feature, order: -1, default_on: true}
   - name: MC2_VFX_TUBE_VS
     kind: Bool
-    default: false
-    rule: Lead0
+    default: true
+    rule: Lead0Kill
     owner: gameos
-    doc: "SHADERIZE-01: SoA tube ribbons to the VFX island, beam math in vfx_particle.vert (vfx_tube_soa.h); unset/0 = CPU RenderVertex repack (today's image)."
+    doc: "SHADERIZE-01: SoA tube ribbons to the VFX island, beam math in vfx_particle.vert (vfx_tube_soa.h); 0 = the CPU RenderVertex repack kill-switch (same image within 1 LSB)."
     verified: true
   - name: MC2_VIEWMODE_FRAMEWORK
     kind: Bool

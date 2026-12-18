@@ -381,7 +381,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_VFX_DEBUG_MODE", Kind::Int, Rule::Prefix, {}},
     {"MC2_VFX_ORACLE_SHAPE", Kind::Bool, Rule::DefOnLead0, {}},
     {"MC2_VFX_ORACLE_TUBE", Kind::Bool, Rule::DefOnLead0, {}},
-    {"MC2_VFX_TUBE_VS", Kind::Bool, Rule::Lead0, {}},
+    {"MC2_VFX_TUBE_VS", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_VIEWMODE_FRAMEWORK", Kind::Bool, Rule::Lead0, {}},
     {"MC2_VIEW_MODE", Kind::String, Rule::Std, {}},
     {"MC2_VIEW_UNIFORMS", Kind::Bool, Rule::Lead0Kill, {}},
