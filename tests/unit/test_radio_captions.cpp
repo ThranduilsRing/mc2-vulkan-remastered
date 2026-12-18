@@ -20,7 +20,7 @@ TEST_CASE("radio captions: every call but the callsign prefix has a line") {
 
 TEST_CASE("radio captions: the pilot is the speaker; a callsign-only call is never queued") {
     CHECK(label(radioCaption("Bonehead", RADIO_UNDER_ATTACK)) == "Bonehead: Under attack!");
-    CHECK(label(radioCaption(nullptr, RADIO_AMMO_OUT)) == "Out of ammo!");
+    CHECK(label(radioCaption("", RADIO_AMMO_OUT)) == "Out of ammo!");
     Queue q;
     CHECK_FALSE(q.push(radioCaption("Bonehead", RADIO_CALLSIGN)));
     CHECK(q.current() == nullptr);
