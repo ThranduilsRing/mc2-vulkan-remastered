@@ -343,6 +343,7 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 		case NO:
 			{
 				(dynamic_cast<OptionsGamePlay *>(tabAreas[2].get()))->resetCamera();
+				static_cast<OptionsGraphics*>(tabAreas[0].get())->cancel();
 				// Graphics rows save options.cfg as they change, and each save carries the live audio values too: put back the opening file.
 				// If that write fails, the opening values still apply for this session.
 				if (!openedPrefs || prefs.restore(*openedPrefs))
@@ -812,7 +813,7 @@ void OptionsGraphics::drawPanel()
 
 				if (grp == gl::Group::Display)
 				{
-					beginRow("Resolution", "Screen resolution. Applied when you press ACCEPT.");
+					beginRow("Resolution", "Screen resolution. Saved when you press ACCEPT; the screen changes when the next mission launches.");
 					if (numResolutionModes > 0)
 					{
 						int sel = resolutionList.GetSelectedItem();
@@ -853,7 +854,7 @@ void OptionsGraphics::drawPanel()
 						}
 					}
 					endRow();
-					beginRow("Display mode", "Windowed or full screen. Applied when you press ACCEPT.");
+					beginRow("Display mode", "Windowed or full screen. Saved when you press ACCEPT; the screen changes when the next mission launches.");
 					{
 						int mode = fullScreenSel ? 1 : 0;
 						static const char* const kModes[] = {"Windowed", "Fullscreen"};
@@ -869,6 +870,12 @@ void OptionsGraphics::drawPanel()
 					if (std::string_view(row.key) == "UpdatedTrees" && !ModelOverrideRegistry::instance().hasTreeModels())
 						continue;   // no tree models installed: the option would change nothing
 					beginRow(gl::shownLabel(row, lv), row.help);
+					// A changed row says when it takes effect (only while it differs from the value the screen opened with).
+					const char* const appliesText = gp::appliesTag(gp::rowApplies(row));
+					const bool showApplies = appliesText && gp::rowDiffers(row, opts, toggles, openOpts, openToggles);
+					const float appliesW = showApplies ? ImGui::CalcTextSize(appliesText).x + 6.f * kx : 0.f;
+					if (showApplies)
+						ImGui::SetNextItemWidth(colW - labelW - appliesW);
 					if (row.ctl == gp::Ctl::Check)
 					{
 						bool v = gp::rowValue(row, opts, toggles) != 0;
@@ -916,6 +923,12 @@ void OptionsGraphics::drawPanel()
 						}
 						else
 						changed |= ImGui::SliderFloat("##v", &v, row.lo, row.hi, row.hi > 10.f ? "%.0f" : "%.2f");
+					}
+					if (showApplies)
+					{
+						ImGui::SameLine(0.f, 4.f * kx);
+						ImGui::AlignTextToFramePadding();
+						ImGui::TextColored(amberDim, "%s", appliesText);
 					}
 					endRow();
 				}
@@ -991,6 +1004,17 @@ void OptionsGraphics::begin()
 	reset(prefs);
 	legacyHidden = false;
 	advancedPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_advanced";   // front-end screenshot of the ADVANCED page
+	openOpts = mc2::options::current();   // the values the screen opened with: the apply tags show against them, CANCEL puts them back
+	openToggles = toggles;
+}
+
+// CANCEL: the Toggles (applied only on ACCEPT) and the live options go back to what the screen opened with, so a preset applied and
+// cancelled leaves the opening preset, not Custom. The file itself is put back by OptionsXScreen.
+void OptionsGraphics::cancel()
+{
+	toggles = openToggles;
+	if (!(mc2::options::current() == openOpts))
+		publishGraphics(openOpts);
 }
 void OptionsGraphics::end()
 {
@@ -1069,10 +1093,7 @@ void OptionsGraphics::end()
     resolutionModesStr = nullptr;
     numResolutionModes = 0;
 
-	int index = cardList.GetSelectedItem( );
-	if ( index != -1 )
-		prefs.renderer = index;
-
+	// The Video card list index is no longer written into Rasterizer (the file keeps its old line); only Vulkan's one adapter exists.
 }
 void OptionsGraphics::reset(const CPrefs& newPrefs)
 {
