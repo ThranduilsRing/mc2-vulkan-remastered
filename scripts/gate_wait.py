@@ -23,8 +23,8 @@ import detached_job  # noqa: E402
 def resolve_cmd(cmd):
     """A bare bash/sh from a Python child on Windows is the WSL launcher (no `py` inside): use Git's bash."""
     if cmd and os.name == "nt" and os.path.basename(cmd[0]).lower() in ("bash", "bash.exe", "sh", "sh.exe"):
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
-        from lane_merge import git_bash
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from gate_proc import git_bash  # game-owned (decouple C-0 item 5)
         return [git_bash()] + list(cmd[1:])
     return cmd
 

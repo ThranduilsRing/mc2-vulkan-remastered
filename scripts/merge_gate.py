@@ -57,7 +57,7 @@ def install_parents(eroot: str | None = None) -> set:
 WINDOWED_DETERMINISM = "mc2_10"
 HEADLESS_SAVELOAD = ("mc2_16", "mc2_24")
 sys.path.insert(0, str(ROOT / "tools"))
-from lane_merge import git_bash, run_logged  # noqa: E402
+from gate_proc import git_bash, run_logged  # noqa: E402  (game-owned; was lane_merge, decouple C-0 item 5)
 
 
 # Only the visual captures need a quiet host; everything else shares the two game slots.
@@ -2442,7 +2442,7 @@ def post_deploy_data_status(name, command, status):
     """Check the selected install after deployment, including reused deploys."""
     if name != 'deploy' or not stage_passed(status) or '--allow-new-target' not in command:
         return status
-    from lane_merge import data_fingerprint_check
+    from gate_proc import data_fingerprint_check
     target = command[command.index('--allow-new-target') - 1]
     try:
         verdict, detail = data_fingerprint_check(str(ROOT), install=target)
