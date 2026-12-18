@@ -270,3 +270,18 @@ def test_accept_rows_judge_missions_and_only_report_battles():
     rows = profile_4k.accept_rows([scene("mc2_01@p12", 2.4), scene("mc2_10@p25+night", 7.9), scene("battle-day", 16.4)])
     assert [r[3] for r in rows] == ["PASS", "FAIL (+4.90)", "REPORTED"]
     assert rows[1][4].startswith("Terrain 3.95")
+
+
+def test_pass_table_keeps_nested_and_gap_rows_out_of_top_level_but_visible(monkeypatch, tmp_path):
+    # Audit 12-17 item 2: the top-level table hid Water.Absorb/Terrain.DepthPrepass/Post.FroxelComposite entirely and listed gap: idle rows as passes.
+    rows = [{"type": "clock", "frame": 0}]
+    for f in range(2000):  # the first SKIP_S of frame time is skipped
+        rows.append({"type": "cpu", "frame": f, "ms": 4.0})
+        rows.append({"type": "gpu", "frame": f, "ms": 3.0, "recorded": 3, "valid": 3,
+                     "passes": {"VKIsl.Water": 1.0, "VKIsl.Water.Absorb": 0.5, "VKIsl.Post.Fog": 1.0, "VKIsl.Post.FroxelComposite": 0.25,
+                                "gap:VKIsl.Water": 0.5, "gap:VKIsl.Post.Fog": 0.25}})
+    monkeypatch.setattr(bench, "read_frames", lambda _: rows)
+    s = profile_4k.analyze_scene("s", tmp_path, {})
+    assert set(s["passes"]) == {"VKIsl.Water", "VKIsl.Post.Fog"}
+    assert set(s["nested_passes"]) == {"VKIsl.Water.Absorb", "VKIsl.Post.FroxelComposite"}
+    assert s["gpu_gap_sum"]["p50_ms"] == 0.75

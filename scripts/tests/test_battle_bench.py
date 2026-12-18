@@ -297,7 +297,7 @@ static void one(VkCommandBuffer cb, bool e, int q) {
 }
 static void two(VkCommandBuffer cb) {
     { MC2_VK_GPU_SCOPE(s, cb, "Y.First"); }
-    MC2_VK_GPU_SCOPE(t, cb, "Y.Second");
+    MC2_VK_GPU_SCOPE_CENSUS(t, cb, "Y.Second");  // gpu-census macro (2a422febb7)
 }
 ''', encoding="utf-8")
     names, nested = bench.scan_gpu_scopes.__wrapped__(tmp_path)

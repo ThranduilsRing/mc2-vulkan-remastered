@@ -335,8 +335,12 @@ def analyze_scene(name, directory, meta, min_samples=0):
     scopes = sorted({k for f in gpu_frames for k in gpu[f]["passes"]})
     pass_med = {k: statistics.median([gpu[f]["passes"].get(k, 0) for f in gpu_frames]) for k in scopes}
     part_med = {k: statistics.median([dig(cpu[f], p) for f in frames]) for k, p in CPU_PARTS.items()}
-    top = [k for k in scopes if k not in rbb.NESTED_GPU_SCOPES]
+    # Top-level passes only; nested children (Water.Absorb, Terrain.DepthPrepass, Post.FroxelComposite, ...) and gap: idle rows keep
+    # their own tables so they stay visible without being read as extra pass work.
+    top = [k for k in scopes if k not in rbb.NESTED_GPU_SCOPES and not k.startswith(rbb.GPU_GAP_PREFIX)]
     pass_tbl = {k: dist([gpu[f]["passes"].get(k, 0) for f in gpu_frames]) for k in top}
+    nested_tbl = {k: dist([gpu[f]["passes"].get(k, 0) for f in gpu_frames]) for k in scopes if k in rbb.NESTED_GPU_SCOPES}
+    gap_sum = dist([rbb.gpu_gap_sum(gpu[f]["passes"]) for f in gpu_frames])
     cpu_thr = min(2 * cpu_med, HITCH_FLOOR_MS)   # "above 2x median OR above 16.7 ms" = above the smaller of the two
     gpu_thr = min(2 * gpu_med, HITCH_FLOOR_MS)
     hitches = []
@@ -355,7 +359,7 @@ def analyze_scene(name, directory, meta, min_samples=0):
             hitches.append({"scene": name, "frame": f, "kind": "gpu", "ms": g, "median_ms": gpu_med, "threshold_ms": gpu_thr, "excess_ms": g - gpu_med, "zone": zone, "zone_excess_ms": ex,
                             "pose": (lambda v: None if not v else [v["pos"], v["yaw"], v["alt"], v["pitch"], f - v["frame"]])(pose_of(f))})
     return {"scene": name, "meta": meta, "counts": counts, "frames": len(frames), "cpu_frame": dist(cpu_ms), "cpu_busy": dist(busy),
-            "gpu_frame": dist(gpu_ms), "passes": pass_tbl, "hitch_threshold_ms": {"cpu": cpu_thr, "gpu": gpu_thr},
+            "gpu_frame": dist(gpu_ms), "passes": pass_tbl, "nested_passes": nested_tbl, "gpu_gap_sum": gap_sum, "hitch_threshold_ms": {"cpu": cpu_thr, "gpu": gpu_thr},
             "cpu_over_16_7": sum(v > 16.7 for v in cpu_ms), "gpu_over_16_7": sum(v > 16.7 for v in gpu_ms),
             "per_frame": {"frame": frames, "cpu_ms": [round(v, 4) for v in cpu_ms],
                           "gpu_ms": [round(gpu[f]["ms"], 4) if f in gpu else None for f in frames]},
@@ -437,7 +441,13 @@ def write_reports(out, sha, scenes, note):
     for s in scenes:
         md += [f"### {s['scene']}", "", "| pass | p50 | p99 | max |", "|---|---:|---:|---:|"]
         rows = sorted(s["passes"].items(), key=lambda kv: kv[1]["p50_ms"], reverse=True)
-        md += [f"| {k} | {v['p50_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |" for k, v in rows] + [""]
+        md += [f"| {k} | {v['p50_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |" for k, v in rows]
+        nested = sorted(s.get("nested_passes", {}).items(), key=lambda kv: kv[1]["p50_ms"], reverse=True)
+        md += [f"| (nested) {k} | {v['p50_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |" for k, v in nested]
+        if s.get("gpu_gap_sum"):
+            v = s["gpu_gap_sum"]
+            md.append(f"| (idle) gap: rows summed | {v['p50_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |")
+        md += [""]
     if any(s["scene"] in ACCEPT_SCENES for s in scenes):
         md += [f"## 3 ms acceptance (GPU frame p50 at native 4096x2160; target {ACCEPT_TARGET_MS} ms; battles reported separately)", "",
                "| scene | GPU p50 | GPU tail | verdict | top passes p50 |", "|---|---:|---:|---|---|"]
