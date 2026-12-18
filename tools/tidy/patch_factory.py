@@ -23,6 +23,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "cxx17_ratchet"))
 sys.path.insert(0, HERE)
 import cxx17_ratchet as ratchet  # noqa: E402
+import console_child  # noqa: E402  (scripts/ is on the path through the ratchet)
 
 PILOT_DIRS = ("code/", "mclib/", "GameOS/gameos/")
 NEVER_TOUCH = os.path.join(HERE, "patch_never_touch.txt")
@@ -44,7 +45,7 @@ RULES = {
 
 # ---------------------------------------------------------------- git helpers
 def git(args, cwd=ROOT, inp=None, check=True, env=None):
-    r = subprocess.run(["git"] + list(args), cwd=cwd, input=inp, capture_output=True, env=env)
+    r = console_child.run_console(subprocess.run, ["git"] + list(args), cwd=cwd, input=inp, capture_output=True, env=env)
     if check and r.returncode:
         raise RuntimeError("git %s: %s" % (" ".join(args), r.stderr.decode("utf-8", "replace").strip()))
     return r
@@ -272,7 +273,7 @@ def build_digest(wt, path):
     if not obj:
         return None
     cmd = [sys.executable, OPS + "/idle_run.py", "--", sys.executable, "scripts/ninja_build.py", obj, "-j2"]
-    r = subprocess.run(cmd, cwd=wt, capture_output=True)
+    r = console_child.run_console(subprocess.run, cmd, cwd=wt, capture_output=True)
     if r.returncode:
         return None
     return canonical_obj.canonical_digest(os.path.join(wt, "build64-ninja", obj))["code_sha256"]
