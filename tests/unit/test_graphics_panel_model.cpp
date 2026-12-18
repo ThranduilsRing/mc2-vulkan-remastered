@@ -2,6 +2,7 @@
 #include "../../GuiRuntime/GraphicsPanelModel.h"
 #include "Gates/preferences_cfg.h"
 #include "Gates/render_options_cfg.h"
+#include "Gates/pilot_mouse.h"
 #include <cstring>
 #include <set>
 #include <string>
@@ -176,11 +177,11 @@ TEST_CASE("graphics panel/ADVANCED DEFAULT resets only the advanced rows") {
     CHECK(gp::detectPreset(r, t) == gp::Preset::Low);   // the main page's preset is untouched
 }
 
-TEST_CASE("graphics panel/Pilot camera row: Display section, three views, default over the shoulder, persisted") {
+TEST_CASE("graphics panel/Pilot camera row: Pilot section, three views, default over the shoulder, persisted") {
     const gp::Row* found = nullptr;
     for (const auto& row : gp::kRows) if (std::strcmp(row.key, "PilotCamera") == 0) found = &row;
     REQUIRE(found != nullptr);
-    CHECK(found->section == gp::Section::Display);
+    CHECK(found->section == gp::Section::Pilot);
     CHECK(found->ri == &mo::RenderOptions::pilotCamera);
     CHECK(found->count == 3);
     mo::RenderOptions fresh{};
@@ -226,4 +227,28 @@ TEST_CASE("graphics panel/preset then cancel: the open copies bring back the ope
     r = r0; t = t0;   // what OptionsGraphics::cancel does
     CHECK(gp::detectPreset(r, t) == gp::Preset::High);
     CHECK(t == t0);
+}
+
+TEST_CASE("graphics panel/pilot mouse gains: sensitivity 1 is today's constants, Invert Y flips only the pitch sign") {
+    namespace pm = mc2::pilot::mouse;
+    CHECK(pm::twistGain(1.f) == 60.0f);
+    CHECK(pm::pitchGain(1.f, false) == 2.0f);
+    CHECK(pm::pitchGain(1.f, true) == -2.0f);
+    CHECK(pm::twistGain(2.f) == 120.0f);
+    CHECK(pm::pitchGain(0.5f, false) == 1.0f);
+    CHECK(pm::pitchGain(3.f, true) == -pm::pitchGain(3.f, false));
+    const mo::RenderOptions d;
+    CHECK(d.pilotMouseSens == 1.0f);
+    CHECK_FALSE(d.pilotInvertY);
+}
+
+TEST_CASE("graphics panel/Pilot rows sit in Section::Pilot and the CONTROLS sections own the moved rows") {
+    for (const char* key : {"PilotMode", "PilotAimAssist", "PilotCamera", "PilotSteering", "PilotMouseSens", "PilotInvertY"})
+        for (const auto& row : gp::kRows) if (std::strcmp(row.key, key) == 0) CHECK(row.section == gp::Section::Pilot);
+    for (const auto& row : gp::kRows) if (std::strcmp(row.key, "WasdLayout") == 0) CHECK(row.section == gp::Section::Camera);
+    // DEFAULT on the CONTROLS page resets only those sections
+    mo::RenderOptions r; r.pilotMouseSens = 3.f; r.pilotInvertY = true; r.wasdLayout = false; r.shadowQuality = 0;
+    gp::resetControls(r);
+    CHECK(r.pilotMouseSens == 1.f); CHECK_FALSE(r.pilotInvertY); CHECK(r.wasdLayout);
+    CHECK(r.shadowQuality == 0);
 }

@@ -612,6 +612,8 @@ int		OptionsGraphics::handleMessage( unsigned long message, unsigned long fromWh
 		auto opts = mc2::options::current();
 		if ( advancedPage )
 			mc2::options::gfxpanel::resetAdvanced( opts );
+		else if ( controlsPage )
+			mc2::options::gfxpanel::resetControls( opts );
 		else
 			mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
 		if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
@@ -724,18 +726,30 @@ void OptionsGraphics::drawPanel()
 		// Presets row (main page) with the ADVANCED button; the ADVANCED page shows only its title and BACK.
 		const float advW = 80.f * kx;
 		const auto pageButton = [&]() {
-			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
-			const bool back = advancedPage;
-			if (ImGui::Button(back ? "BACK" : "ADVANCED", ImVec2(advW, 0.f)))
-				advancedPage = !advancedPage;
+			if (advancedPage || controlsPage)
+			{
+				ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
+				if (ImGui::Button("BACK", ImVec2(advW, 0.f)))
+					advancedPage = controlsPage = false;
+				if (ImGui::IsItemHovered())
+					help = "Back to the main graphics options.";
+				return;
+			}
+			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW * 2.f - 4.f * kx);
+			if (ImGui::Button("CONTROLS", ImVec2(advW, 0.f)))
+				controlsPage = true;
 			if (ImGui::IsItemHovered())
-				help = back ? "Back to the main graphics options."
-				            : "Per-texture filtering (anisotropic), texture sharpness, prop specular AA and tone mapping.";
+				help = "Camera, pilot mode and game options.";
+			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
+			if (ImGui::Button("ADVANCED", ImVec2(advW, 0.f)))
+				advancedPage = true;
+			if (ImGui::IsItemHovered())
+				help = "Per-texture filtering (anisotropic), texture sharpness, prop specular AA and tone mapping.";
 		};
-		if (advancedPage)
+		if (advancedPage || controlsPage)
 		{
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted("ADVANCED");
+			ImGui::TextUnformatted(advancedPage ? "ADVANCED" : "CONTROLS");
 			pageButton();
 		}
 		else
@@ -780,7 +794,7 @@ void OptionsGraphics::drawPanel()
 		const float colGap = 8.f * kx;
 		// Column plan (GuiRuntime/GraphicsPanelLayout.h). Shipped: main page column 0 Display, Quality; column 1 Effects, Performance.
 		// ADVANCED (every layout): column 0 Texture filtering, column 1 Shading.
-		const gl::Plan lp = gl::plan(lv, advancedPage);
+		const gl::Plan lp = gl::plan(lv, advancedPage, controlsPage);
 		const float colW = (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
 		const float labelW = colW * lm.labelFrac;
 		const float rowTop0 = ImGui::GetCursorPosY();
@@ -791,6 +805,8 @@ void OptionsGraphics::drawPanel()
 			for (int gi = 0; gi < lp.cols[col].count; ++gi)
 			{
 				const gl::Group grp = lp.cols[col].groups[gi];
+				if (gl::rowsIn(grp, lv) == 0)
+					continue;   // an empty section draws as nothing
 				ImGui::TextUnformatted(gl::kGroupNames[static_cast<int>(grp)]);
 				{
 					const ImVec2 a = ImGui::GetItemRectMin();
@@ -1004,6 +1020,7 @@ void OptionsGraphics::begin()
 	reset(prefs);
 	legacyHidden = false;
 	advancedPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_advanced";   // front-end screenshot of the ADVANCED page
+	controlsPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_controls";   // ... and of the CONTROLS page
 	openOpts = mc2::options::current();   // the values the screen opened with: the apply tags show against them, CANCEL puts them back
 	openToggles = toggles;
 }

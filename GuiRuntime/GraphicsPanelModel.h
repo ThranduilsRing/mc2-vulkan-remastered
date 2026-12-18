@@ -19,8 +19,9 @@ struct Toggles {
     bool operator==(const Toggles&) const = default;
 };
 
-// Filtering and Shading are the ADVANCED page (its own two columns); the first four are the main page.
-enum class Section { Display, Quality, Effects, Performance, Filtering, Shading };
+// Filtering and Shading are the ADVANCED page (its own two columns); Pilot, Camera and Game are the CONTROLS page; the first four are the main page.
+// Pilot sits at 6 so it shares its value with layout::Group::Pilot (rowGroup casts Section to Group).
+enum class Section { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game };
 enum class Ctl { Choice, Check, Slider };
 
 struct Row {
@@ -41,7 +42,7 @@ struct Row {
 
 inline constexpr Row kRows[] = {
     // Display (Resolution, Video card and Display mode are drawn by the screen itself: they need the display mode list.)
-    {Section::Display, "WASD camera keys", "W/A/S/D pan the camera like the arrow keys (arrows still work). Short-range attack moves from S to Z, energy weapons from A to X, default attack from D to R, conserve ammo from W to K; the F1 key list shows them. Keys you rebound yourself stay as you set them. While you pilot a mech W/A/S/D drive it instead. Applies at once.", Ctl::Check, "WasdLayout", &RenderOptions::wasdLayout},
+    {Section::Camera, "WASD camera keys", "W/A/S/D pan the camera like the arrow keys (arrows still work). Short-range attack moves from S to Z, energy weapons from A to X, default attack from D to R, conserve ammo from W to K; the F1 key list shows them. Keys you rebound yourself stay as you set them. While you pilot a mech W/A/S/D drive it instead. Applies at once.", Ctl::Check, "WasdLayout", &RenderOptions::wasdLayout},
     {Section::Display, "Camera view", "Starting camera distance for the next mission.", Ctl::Choice, "CameraView", nullptr, &RenderOptions::cameraView, nullptr, nullptr, 0, 3, {"Stock", "Closer", "Wide"}},
     {Section::Display, "Field of view", "Camera lens width in degrees. Wider shows more of the battlefield and bends the edges more. Auto follows Camera view. Applies at once.", Ctl::Slider, "CameraFov", nullptr, nullptr, &RenderOptions::cameraFov, nullptr, 0, 0, {}, 0.f, 90.f},
     {Section::Display, "Animated menu planet", "The main menu planet is a looping NASA Earth flyby. Off shows the original still planet and does not load the animation.", Ctl::Check, "AnimatedMenuPlanet", &RenderOptions::animatedMenuPlanet},
@@ -84,10 +85,12 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Beam lighting", "Laser beams and their impacts light the ground and nearby mechs, continuously along the beam. Off keeps the earlier, sparser beam light.", Ctl::Check, "BeamLighting", &RenderOptions::beamLighting},
     {Section::Effects, "Procedural laser beams", "Laser beams drawn sharp at your display resolution, hidden behind terrain and buildings. Off uses the original sprite beams.", Ctl::Check, "ProceduralBeams", &RenderOptions::proceduralBeams},
     {Section::Effects, "Lit particles", "Smoke and dust take the scene lighting.", Ctl::Check, "VfxLitParticles", &RenderOptions::vfxLitParticles},
-    {Section::Display, "Pilot mode", "Drive and aim one of your mechs yourself. F8 takes or releases the first lance mech; F7 changes the view; W/S throttle, A/D turn, Q/E twist the torso, mouse aims, left/right/middle button fire weapon groups. Applies at once.", Ctl::Check, "PilotMode", &RenderOptions::pilotMode},
-    {Section::Display, "Pilot aim assist", "Piloted fire. Off: a shot only connects if your aim ray strikes a unit. Lock assist: a shot whose ray strikes nothing goes at the locked target with the normal to-hit roll. Applies at once.", Ctl::Choice, "PilotAimAssist", nullptr, &RenderOptions::pilotAimAssist, nullptr, nullptr, 0, 2, {"Off", "Lock assist"}},
-    {Section::Display, "Pilot camera", "View on taking a mech in pilot mode. F7 cycles the views afterwards, Z swaps the shoulder.", Ctl::Choice, "PilotCamera", nullptr, &RenderOptions::pilotCamera, nullptr, nullptr, 0, 3, {"Centered", "Over shoulder", "Cockpit"}},
-    {Section::Display, "Pilot steering", "How the legs turn in pilot mode. Mouse: under throttle the legs turn toward where the mouse aims (A/D lean the heading 45 degrees off the aim while held). Keys: A/D turn the legs and the mouse only twists the torso. Applies at once.", Ctl::Choice, "PilotSteering", nullptr, &RenderOptions::pilotSteering, nullptr, nullptr, 0, 2, {"Mouse", "Keys"}},
+    {Section::Pilot, "Pilot mode", "Drive and aim one of your mechs yourself. F8 takes or releases the first lance mech; F7 changes the view; W/S throttle, A/D turn, Q/E twist the torso, mouse aims, left/right/middle button fire weapon groups. Applies at once.", Ctl::Check, "PilotMode", &RenderOptions::pilotMode},
+    {Section::Pilot, "Pilot aim assist", "Piloted fire. Off: a shot only connects if your aim ray strikes a unit. Lock assist: a shot whose ray strikes nothing goes at the locked target with the normal to-hit roll. Applies at once.", Ctl::Choice, "PilotAimAssist", nullptr, &RenderOptions::pilotAimAssist, nullptr, nullptr, 0, 2, {"Off", "Lock assist"}},
+    {Section::Pilot, "Pilot camera", "View on taking a mech in pilot mode. F7 cycles the views afterwards, Z swaps the shoulder.", Ctl::Choice, "PilotCamera", nullptr, &RenderOptions::pilotCamera, nullptr, nullptr, 0, 3, {"Centered", "Over shoulder", "Cockpit"}},
+    {Section::Pilot, "Pilot steering", "How the legs turn in pilot mode. Mouse: under throttle the legs turn toward where the mouse aims (A/D lean the heading 45 degrees off the aim while held). Keys: A/D turn the legs and the mouse only twists the torso. Applies at once.", Ctl::Choice, "PilotSteering", nullptr, &RenderOptions::pilotSteering, nullptr, nullptr, 0, 2, {"Mouse", "Keys"}},
+    {Section::Pilot, "Mouse sensitivity", "Pilot mode: how far the mouse turns the torso and tilts the aim. 1.00 is the original feel. Applies at once.", Ctl::Slider, "PilotMouseSens", nullptr, nullptr, &RenderOptions::pilotMouseSens, nullptr, 0, 0, {}, 0.25f, 4.f},
+    {Section::Pilot, "Invert Y", "Pilot mode: moving the mouse up aims down. Applies at once.", Ctl::Check, "PilotInvertY", &RenderOptions::pilotInvertY},
     {Section::Display, "Concrete: stock look", "On uses the original overlay splotches. Off uses the new detailed concrete.", Ctl::Check, "StockOverlayConcrete", &RenderOptions::stockOverlayConcrete},
     {Section::Effects, "Object shadows", "Mechs, vehicles and buildings cast shadows. Applied when you press ACCEPT.", Ctl::Check, "Shadows", nullptr, nullptr, nullptr, &Toggles::objectShadows},
     {Section::Effects, "Non-weapon effects", "Dust, wakes and footprints. Applied when you press ACCEPT.", Ctl::Check, "UseNonWeaponEffects", nullptr, nullptr, nullptr, &Toggles::nonWeaponFx},
@@ -141,6 +144,17 @@ inline void resetAdvanced(RenderOptions& r) {
     const RenderOptions d;
     for (const Row& row : kRows) {
         if (row.section != Section::Filtering && row.section != Section::Shading) continue;
+        if (row.rb) r.*row.rb = d.*row.rb;
+        if (row.ri) r.*row.ri = d.*row.ri;
+        if (row.rf) r.*row.rf = d.*row.rf;
+    }
+}
+
+// DEFAULT on the CONTROLS page: the Pilot, Camera and Game rows back to the shipped defaults.
+inline void resetControls(RenderOptions& r) {
+    const RenderOptions d;
+    for (const Row& row : kRows) {
+        if (row.section != Section::Pilot && row.section != Section::Camera && row.section != Section::Game) continue;
         if (row.rb) r.*row.rb = d.*row.rb;
         if (row.ri) r.*row.ri = d.*row.ri;
         if (row.rf) r.*row.rf = d.*row.rf;

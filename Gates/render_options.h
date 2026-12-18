@@ -36,6 +36,8 @@ struct RenderOptions {
     int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
     int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
     int pilotSteering = 0; // piloted leg steering: 0 Mouse (default: the legs turn toward the reticle under throttle), 1 Keys (A/D turn the legs)
+    float pilotMouseSens = 1.0f; // pilot-mode mouse sensitivity multiplier (0.25..4); 1 = the shipped gains (Gates/pilot_mouse.h)
+    bool pilotInvertY = false; // pilot-mode aim pitch: false = mouse up looks up (shipped), true = inverted
     bool wasdLayout = true; // tactical WASD layout: W/A/S/D pan the camera; short-range attack, energy weapons, default attack and conserve ammo move to Z, X, R, K (code/wasd_layout.h)
     bool pilotMode = false; // MW-style pilot mode (F8 possesses a lance mech); default OFF until the owner ships it; env MC2_PILOT_MODE=1 still forces it on
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
@@ -199,6 +201,8 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("MissileTrail",                  &RenderOptions::missileTrail, 0, 2),
     detail::longOpt ("MissileArc",                    &RenderOptions::missileArc, 0, 1),
     detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
+    detail::floatOpt("PilotMouseSens",                &RenderOptions::pilotMouseSens, 0.25, 4.0),
+    detail::boolOpt ("PilotInvertY",                  &RenderOptions::pilotInvertY),
     detail::boolOpt ("StockOverlayConcrete",          &RenderOptions::stockOverlayConcrete),
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),
     detail::boolOpt ("MechLabLocations",              &RenderOptions::mechLabLocations),
