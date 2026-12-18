@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <vector>
 #include "fx/fx_render.h"
 #include "vulkan_vfx_island.h"
@@ -37,27 +38,27 @@ struct NativeBatch {
     }
 
     // Rejects (returns false, takes nothing) a header whose block or an index that would read outside its own ribbon.
-    bool appendSoa(const float* words, uint32_t wordCount, const VfxTubeSoaHeader* hdr, uint32_t headerCount, const uint32_t* idx,
-                   uint32_t indexCount, const VfxParticleDraw* d, uint32_t drawCount, const float* worldToClip, int width, int height) {
-        for (uint32_t i = 0; i < headerCount; ++i)
-            if (static_cast<uint64_t>(hdr[i].soaWord) + static_cast<uint64_t>(hdr[i].numVerts) * 9u > wordCount) return false;
-        for (uint32_t gi = 0; gi < drawCount; ++gi) {
-            if (d[gi].soaHeader >= headerCount || static_cast<uint64_t>(d[gi].start) + d[gi].count > indexCount) return false;
-            const uint32_t n = hdr[d[gi].soaHeader].numVerts;
-            if (std::any_of(idx + d[gi].start, idx + d[gi].start + d[gi].count, [=](uint32_t i) { return i >= n; })) return false;
+    bool appendSoa(std::span<const float> words, std::span<const VfxTubeSoaHeader> hdr, std::span<const uint32_t> idx,
+                   std::span<const VfxParticleDraw> d, const float* worldToClip, int width, int height) {
+        for (const auto& h : hdr)
+            if (static_cast<uint64_t>(h.soaWord) + static_cast<uint64_t>(h.numVerts) * 9u > words.size()) return false;
+        for (const auto& dr : d) {
+            if (dr.soaHeader >= hdr.size() || static_cast<uint64_t>(dr.start) + dr.count > idx.size()) return false;
+            const uint32_t n = hdr[dr.soaHeader].numVerts;
+            if (std::any_of(idx.begin() + dr.start, idx.begin() + dr.start + dr.count, [=](uint32_t i) { return i >= n; })) return false;
         }
         const auto wordBase = static_cast<uint32_t>(soaWords.size());
         const auto headerBase = static_cast<uint32_t>(soaHeaders.size());
         const auto indexBase = static_cast<uint32_t>(indices.size());
-        soaWords.insert(soaWords.end(), words, words + wordCount);
-        for (uint32_t i = 0; i < headerCount; ++i) {
-            VfxTubeSoaHeader header = hdr[i];
+        soaWords.insert(soaWords.end(), words.begin(), words.end());
+        for (const auto& src : hdr) {
+            VfxTubeSoaHeader header = src;
             header.soaWord += wordBase;
             soaHeaders.push_back(header);
         }
-        indices.insert(indices.end(), idx, idx + indexCount);
-        for (uint32_t gi = 0; gi < drawCount; ++gi) {
-            VfxParticleDraw draw = d[gi];
+        indices.insert(indices.end(), idx.begin(), idx.end());
+        for (const auto& src : d) {
+            VfxParticleDraw draw = src;
             draw.start += indexBase;
             draw.soaHeader += headerBase;
             draws.push_back(draw);

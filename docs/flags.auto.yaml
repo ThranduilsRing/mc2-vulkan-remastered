@@ -2955,7 +2955,7 @@ flags:
     default: true
     rule: Lead0Kill
     owner: gameos
-    doc: "SHADERIZE-01: SoA tube ribbons to the VFX island, beam math in vfx_particle.vert (vfx_tube_soa.h); 0 = the CPU RenderVertex repack kill-switch (same image within 1 LSB)."
+    doc: "SHADERIZE-01: tube ribbons expand in vfx_particle.vert from SoA records (vfx_tube_soa.h); 0 = CPU RenderVertex repack kill-switch."
     verified: true
   - name: MC2_VIEWMODE_FRAMEWORK
     kind: Bool

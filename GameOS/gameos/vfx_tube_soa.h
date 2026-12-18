@@ -24,7 +24,7 @@
 
 inline constexpr uint32_t kVfxSoaTubeAtlas = 0xfffffffcu;   // VfxParticleDraw::atlasColumns / push atlasColumns sentinel (VS branch)
 
-enum VfxTubeOp : uint32_t { VfxTubeOpPlain = 0, VfxTubeOpLaserTube = 1, VfxTubeOpPpcClamp = 2 };
+inline constexpr uint32_t VfxTubeOpPlain = 0, VfxTubeOpLaserTube = 1, VfxTubeOpPpcClamp = 2;   // header op word
 
 struct VfxTubeSoaHeader {
     uint32_t soaWord = 0;
@@ -52,7 +52,7 @@ inline uint32_t tubeRibbonFlags(int blend, bool untextured) {
 // What the CPU path does to a ribbon's positions before the island (with an MVP and a viewport, which both paths require):
 // beams with an even vertex count get the laser-tube foreshortening (profiles 1..4) or the PPC section clamp, then the axis swap;
 // an odd-count beam and every non-beam ribbon pass through.
-inline VfxTubeOp tubeRibbonOp(int blend, unsigned numVerts) {
+inline uint32_t tubeRibbonOp(int blend, unsigned numVerts) {
     if ((blend & mc2::beam_vfx::kBeamBlendBit) == 0 || (numVerts & 1u) != 0) return VfxTubeOpPlain;
     return ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u ? VfxTubeOpLaserTube : VfxTubeOpPpcClamp;
 }
