@@ -31,6 +31,8 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <memory>
 #include "missiongui_shared_internal.h"
+#include "sim_speed.h"
+#include "waypoint_latch.h"
 #include "mc2fmt.h"
 #include "tick_commit.h"
 #include "Gates/render_options.h"
@@ -257,6 +259,8 @@ void MissionInterfaceManager::init (void)
 	
 	bPaused = 0;
 	bPausedWithoutMenu = 0;
+	mc2::sim::autoPauseReset();               // ACCESS-05/15: no request from a previous mission pauses this one
+	mc2::input::waypointLatch().reset();      // ACCESS-04: waypoint state is mission-scoped
 	resolution = Environment.screenWidth;
 	s_instance = this;
 	bEnergyWeapons = 0;

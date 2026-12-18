@@ -43,6 +43,8 @@ public:
         }
         wasDown_ = keyDown;
     }
+    // New mission / mission reset: waypoint state is mission-scoped, so nothing latched or pending carries over.
+    void reset() { *this = WaypointLatch(); }
     bool latched() const { return latched_; }     // waypoint mode stays on without the key
     bool released() const { return released_; }   // waypoint mode ended this frame (toggle mode only)
     bool toggleMode() const { return toggle_; }

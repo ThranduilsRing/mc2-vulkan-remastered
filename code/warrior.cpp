@@ -729,7 +729,7 @@ bool limitFrequency = true;
 					if (radioLog.lastUnderFire > (scenarioTime - 20.0))
 						return;
 					radioLog.lastUnderFire = scenarioTime;
-					if (getTeam() && getTeam() == Team::home)
+					if (getTeam() && getTeam() == Team::home && !mc2::net::active())
 						mc2::sim::autoPauseRequest();   // ACCESS-15: the interface pauses only if AutoPauseUnderAttack is on
 					break;
 			}

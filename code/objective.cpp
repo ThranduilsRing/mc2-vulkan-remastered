@@ -61,6 +61,7 @@ Objective.cpp			: Implementation of the Objective component.
 #include <filesystem>
 #include "save_archive.h"
 #include "timing.h"
+#include "net/runtime.h"
 #include "sim_speed.h"   // ACCESS-05: objectivePauseRequest (a write-only latch the interface reads)
 #include "../GameOS/gameos/diagnostic_trace.h"
 
@@ -1764,7 +1765,7 @@ objective_status_type CObjective::Status() {
 			ObserveState("resolve", OS_UNDETERMINED, m_resolvedStatus);
 			if (!IsHiddenTrigger()) {
 				soundSystem->playBettySample(BETTY_CANNOT_COMP_OBJ);
-				mc2::sim::objectivePauseRequest();   // ACCESS-05: the interface pauses only if AutoPauseObjective is on
+				if (!mc2::net::active()) mc2::sim::objectivePauseRequest();   // ACCESS-05: single-player; the interface pauses only if AutoPauseObjective is on
 			}
 			for (auto* const pItem : m_failureActionList) {
 				Dispatch(*pItem, "failure");
@@ -1784,7 +1785,7 @@ void CObjective::ResolveSuccess() {
 	ObserveState("resolve", OS_UNDETERMINED, m_resolvedStatus);
 	if (!IsHiddenTrigger()) {
 		soundSystem->playBettySample(BETTY_OBJECTIVE_COMPLETE);
-		mc2::sim::objectivePauseRequest();   // ACCESS-05: the interface pauses only if AutoPauseObjective is on
+		if (!mc2::net::active()) mc2::sim::objectivePauseRequest();   // ACCESS-05: single-player; the interface pauses only if AutoPauseObjective is on
 	}
 	for (auto* const action : m_actionList)
 		Dispatch(*action, "success");

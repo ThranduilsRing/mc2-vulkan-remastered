@@ -190,3 +190,11 @@ TEST_CASE("tick clock: degenerate input runs nothing") {
     CHECK(c.advance(0.1, 0.0) == 0);
     CHECK(c.advance(0.1, std::numeric_limits<double>::quiet_NaN()) == 0);
 }
+
+TEST_CASE("auto pause: mission reset drops both stale requests") {
+    using namespace mc2::sim;
+    autoPauseRequest();
+    objectivePauseRequest();
+    autoPauseReset();
+    CHECK_FALSE(autoPauseTake({true, true}, false, false, false));
+}

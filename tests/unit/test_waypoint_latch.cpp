@@ -80,3 +80,27 @@ TEST_CASE("waypoint latch: modifiers never spoil a tap, command keys and clicks 
     for (int k : {0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5}) CHECK(isModifierKey(k));
     for (int k : {1, 2, 3, 0x20, 0x31, 0x41, 0x70}) CHECK_FALSE(isModifierKey(k));   // mouse buttons, space, 1, A, F1
 }
+
+TEST_CASE("waypoint latch: reset clears a latched mode without a release (mission-scoped state)") {
+    WaypointLatch l;
+    frame(l, true);
+    frame(l, false);
+    REQUIRE(l.latched());
+    l.reset();
+    CHECK_FALSE(l.latched());
+    CHECK_FALSE(l.released());
+    CHECK_FALSE(l.toggleMode());
+    frame(l, false);
+    CHECK_FALSE(l.released());   // no stale release after the reset
+}
+
+TEST_CASE("waypoint latch: a release that lands while updates were suspended completes once") {
+    WaypointLatch l;
+    frame(l, true);
+    frame(l, true, true);        // held and clicked: spoiled
+    // updates suspended here: the key was released meanwhile
+    frame(l, false);
+    CHECK(l.released());         // exactly one completion
+    frame(l, false);
+    CHECK_FALSE(l.released());
+}
