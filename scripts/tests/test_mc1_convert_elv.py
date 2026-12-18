@@ -92,10 +92,10 @@ def test_sample_m0101(sample_map: ElvMap) -> None:
     assert min(elevations) == 1
     assert max(elevations) == 13
 
-    mask_counts = Counter(vertex.mask for vertex in sample_map.vertices)
-    assert mask_counts[1] == 8640
-    assert mask_counts[42] == 2793
-    assert mask_counts[43] == 1916
+    terrain_counts = Counter(vertex.terrain for vertex in sample_map.vertices)
+    assert terrain_counts[1] == 8640
+    assert terrain_counts[42] == 2793
+    assert terrain_counts[43] == 1916
 
     tile_counts = Counter(vertex.tile for vertex in sample_map.vertices)
     assert tile_counts[79] == 1254

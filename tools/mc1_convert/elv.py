@@ -8,8 +8,9 @@ from tools.mc1_convert.pak import payloads
 
 from .errors import ConvertError
 
-__all__ = ["ConvertError", "ElvMap", "ElvVertex", "read_elv"]
+__all__ = ["ConvertError", "NO_OVERLAY", "ElvMap", "ElvVertex", "read_elv"]
 
+NO_OVERLAY = 41
 _VERTEX = struct.Struct("<4BHh")
 _BLOCK = 20
 _PACKET_SIZE = 400 * _VERTEX.size  # 400 vertices * 8 bytes = 3200 bytes
@@ -17,12 +18,26 @@ _PACKET_SIZE = 400 * _VERTEX.size  # 400 vertices * 8 bytes = 3200 bytes
 
 @dataclass(frozen=True)
 class ElvVertex:
+    """One 8-byte .elv vertex, struct "<4BHh".
+
+    Field meaning, verified against the decoded tile art (lane 340):
+    ``tile`` indexes TILES90.PAK (packets 0..4013, the ground tiles);
+    ``overlay`` indexes the same PAK (overlay sprites 3330 and up) with 41, an
+    empty packet, meaning "no overlay"; ``terrain`` is the terrain-type id
+    (it tracks the .dat class minus one for most values); ``b2`` and ``b3``
+    are 1 on every vertex of the 43 campaign maps.
+    """
+
     elev: int
-    mask: int
+    terrain: int
     b2: int
     b3: int
     tile: int
     overlay: int
+
+    @property
+    def has_overlay(self) -> bool:
+        return self.overlay != NO_OVERLAY
 
 
 @dataclass
