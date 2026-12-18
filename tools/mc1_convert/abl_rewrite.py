@@ -110,29 +110,7 @@ function mc1NumVehicleType(integer VehicleType, integer Force, @integer Dead) : 
 
 	code
 
-		// Stand-in vehicles carry MC2 type ids, never the MC1 *_TYPE constant, so VehicleType is
-		// unused: every placed unit in the force's vehicle slots counts.
-		Start = PLAYER_VEHICLE0_LANCE0;
-		if (Force == CLAN_FORCE) then
-			Start = CLAN_VEHICLE0_STAR0;
-		endif;
-		if (Force == ALLIED_FORCE) then
-			Start = ALLIED_VEHICLE0_LANCE0;
-		endif;
-		Stop = Start + (MAX_MOVER_GROUP_COUNT * MAX_MOVER_GROUPS) - 1;
-
-		NumType = 0;
-		Dead = 0;
-
-		for x = Start to Stop do
-			if (objectTypeId(x) > 0) then
-				NumType = NumType + 1;
-				if (isdead(x)) then
-					Dead = Dead + 1;
-				endif;
-			endif;
-		endfor;
-
+		MC1_VEHICLE_TABLE
 		return(NumType);
 
 endfunction;
@@ -325,6 +303,31 @@ def _mis0101_extras(src: str) -> str:
     return _apply(src, edits)
 
 
+_ALL_VEHICLES = (
+    '\t\t// Stand-in vehicles carry MC2 type ids, never the MC1 *_TYPE constant, so VehicleType is\n'
+    "\t\t// unused: every placed unit in the force's vehicle slots counts.\n"
+    '\t\tStart = PLAYER_VEHICLE0_LANCE0;\n'
+    '\t\tif (Force == CLAN_FORCE) then\n'
+    '\t\t\tStart = CLAN_VEHICLE0_STAR0;\n'
+    '\t\tendif;\n'
+    '\t\tif (Force == ALLIED_FORCE) then\n'
+    '\t\t\tStart = ALLIED_VEHICLE0_LANCE0;\n'
+    '\t\tendif;\n'
+    '\t\tStop = Start + (MAX_MOVER_GROUP_COUNT * MAX_MOVER_GROUPS) - 1;\n'
+    '\n'
+    '\t\tNumType = 0;\n'
+    '\t\tDead = 0;\n'
+    '\n'
+    '\t\tfor x = Start to Stop do\n'
+    '\t\t\tif (objectTypeId(x) > 0) then\n'
+    '\t\t\t\tNumType = NumType + 1;\n'
+    '\t\t\t\tif (isdead(x)) then\n'
+    '\t\t\t\t\tDead = Dead + 1;\n'
+    '\t\t\t\tendif;\n'
+    '\t\t\tendif;\n'
+    '\t\tendfor;\n'
+    '\n'
+)
 _ALLIED_RANGE = "\t\t\tFirst = ALLIED_LANCE0;\n\t\t\tLast = ALLIED_LANCE0 + 15;\n"
 _NO_ALLIES = "\t\t\treturn(0);\n"
 _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
@@ -391,8 +394,9 @@ def _apply(src: str, edits: list[tuple[int, int, str]]) -> str:
     return src
 
 
-def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False) -> str:
+def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False, vehicle_body: str | None = None) -> str:
     helpers = helpers.replace("\t\t\tMC1_ALLIED_RANGE\n", _ALLIED_RANGE if allied else _NO_ALLIES)
+    helpers = helpers.replace("\t\tMC1_VEHICLE_TABLE\n", vehicle_body or _ALL_VEHICLES)
     toks = [t for t in abl_text.tokenize(src) if t.kind == "ident"]
     for want in ("function", "code"):
         for t in toks:
@@ -402,11 +406,12 @@ def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False) 
     raise ValueError("no function or code section to inject helpers before")
 
 
-def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(), allied: bool = False) -> tuple[str, RewriteReport]:
+def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(), allied: bool = False,
+             vehicle_body: str | None = None) -> tuple[str, RewriteReport]:
     report = RewriteReport()
     out = _apply(src, _edits(src, anchors, report, skip))
     if inject:
-        out = _inject_helpers(out, allied=allied)
+        out = _inject_helpers(out, allied=allied, vehicle_body=vehicle_body)
     return out, report
 
 
@@ -414,10 +419,11 @@ def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(
 _TRUNC_RANDOM = re.compile(r"\btrunc\s*\(\s*(random\s*\([^()]*\))\s*\)", re.I)
 
 
-def rewrite_mission(src: str, anchors: dict, includes: dict[str, str], allied: bool = False) -> tuple[str, RewriteReport]:
+def rewrite_mission(src: str, anchors: dict, includes: dict[str, str], allied: bool = False,
+                    vehicle_body: str | None = None) -> tuple[str, RewriteReport]:
     """The mission module always gets the helpers: its includes call them."""
     src = _mis0101_extras(src)
-    out, report = _rewrite(src, anchors, True, allied=allied)
+    out, report = _rewrite(src, anchors, True, allied=allied, vehicle_body=vehicle_body)
     return _TRUNC_RANDOM.sub(r"\1", out), report
 
 
