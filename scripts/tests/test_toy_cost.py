@@ -79,3 +79,32 @@ def test_commands_cover_the_bookmark_set():
     cmds = tc.commands("F:/mc2-installs/x", "xtx")
     assert all(",".join(tc.BOOKMARKS) in c for c in cmds[:2])
     assert all(f"--toggle {t}" in cmds[0] and f"--toggle {t}" in cmds[1] for t in tc.TOGGLES)
+
+
+def _measure():
+    s = importlib.util.spec_from_file_location("toy_measure", ROOT / "tools/toy_scene/measure.py")
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
+
+
+def test_every_shader_toggle_matches_exactly_once_in_the_current_slang_sources():
+    m = _measure()
+    assert set(m.SHADER_TOGGLES) == {"detail_off", "hex_off", "pom_off", "albedo_only", "shadows_off"}
+    assert m.check_toggle_sources() == []
+
+
+def test_toggle_that_matches_nothing_is_a_hard_error_naming_it(tmp_path):
+    import pytest
+    m = _measure()
+    m.SHADER_TOGGLES = {"ghost_off": [("terrain_tier1_baked.frag.slang", r"#define NO_SUCH_THING_\d+", "x")]}
+    assert m.check_toggle_sources() == [("ghost_off", "terrain_tier1_baked.frag.slang", 0)]
+    (tmp_path / "spv").mkdir()
+    with pytest.raises(SystemExit, match="ghost_off"):
+        m.variant_dir(tmp_path / "spv", ["ghost_off"], [], tmp_path)
+
+
+def test_unknown_toggle_is_an_error(tmp_path):
+    import pytest
+    with pytest.raises(SystemExit, match="unknown toggle 'nope'"):
+        _measure().variant_dir(tmp_path, ["nope"], [], tmp_path)
