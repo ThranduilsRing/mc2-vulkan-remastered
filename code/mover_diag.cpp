@@ -662,7 +662,8 @@ void Mover::traceDisplayContact (const mc2::ContactVisibility& raw) {
 			range = other->getSensorSystem() ? other->getSensorSystem()->getRange() : -1.0f;
 		}
 	}
-	mc2::fmt::print_err("[CONTACT_VIS v1] part={:d} t={:.2f} raw={:d} shown={:d} dist={:.0f} range={:.0f}\n",
+	if (mc2_diag::tagRequested("CONTACT_VIS"))
+		mc2::fmt::print_err("[CONTACT_VIS v1] part={:d} t={:.2f} raw={:d} shown={:d} dist={:.0f} range={:.0f}\n",
 		mc2::fmt::as_i32(getPartId()), scenarioTime, mc2::DisplayContactHold::level(raw), displayContactHold.shownLevel,
 		nearest, range);
 }
