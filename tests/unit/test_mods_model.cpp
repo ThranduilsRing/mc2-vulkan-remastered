@@ -44,8 +44,8 @@ TEST_CASE("mods model/texture pack pick rewrites deps and saves") {
     CHECK(modsmodel::texturePackIn(rows, "addon,tex-lo") == "tex-lo");
     CHECK(modsmodel::depsWithTexturePack(rows, "addon,tex-lo", "tex-hi") == "addon,tex-hi");
     CHECK(modsmodel::depsWithTexturePack(rows, "addon,tex-lo", "") == "addon");
-    std::vector<std::pair<std::string, std::string>> written;
-    saveContentSettings = [&](const std::vector<std::pair<std::string, std::string>>& v) { written = v; return true; };
+    static std::vector<std::pair<std::string, std::string>> written;
+    saveContentSettings = [](const std::vector<std::pair<std::string, std::string>>& v) { written = v; return true; };
     CHECK(modsmodel::saveTexturePack(rows, "camp", "tex-lo,addon", "tex-hi"));
     saveContentSettings = nullptr;
     REQUIRE(written.size() == 2);
