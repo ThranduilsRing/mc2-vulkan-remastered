@@ -48,7 +48,7 @@ def test_summary_verdicts():
 
 
 def _png(path, bolt=None):
-    a = np.full((40, 60, 3), 60, np.uint8)
+    a = np.full((200, 300, 3), 60, np.uint8)
     if bolt:
         y0, y1, x0, x1 = bolt
         a[y0:y1, x0:x1] = (255, 120, 40)
@@ -79,3 +79,64 @@ def test_jobs_then_report_end_to_end(tmp_path):
     (toy / rows[0]["toy"]).unlink()
     assert fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game), "--toy-dir", str(toy), "--out", str(out), "--game-bg", "seq_0001.png"]) == 1
     assert "missing" in (out / "parity.csv").read_text()
+
+
+def _fixture(tmp_path, bg_t=4.9, fire_t=5.297, scene_shift=False):
+    game, toy = tmp_path / "game", tmp_path / "toy"
+    game.mkdir(); toy.mkdir()
+    (game / "run_sequence.log").write_text("[FX_FORCE_SPAWN loop] event=mech_fire slot=0 scenarioTime=5.0\n")
+    for n, t in (("seq_0001", bg_t), ("seq_0007", fire_t)):
+        (game / f"{n}.json").write_text(json.dumps({"sim_identity": {"scenario_time": t}}))
+    bg = np.full((200, 300, 3), 60, np.uint8)
+    fire = bg.copy()
+    fire[80:84, 100:150] = (255, 120, 40)
+    if scene_shift:
+        fire[20:160, 20:200] += 90   # a moved mech / clutter that the no-fire frame does not have
+    Image.fromarray(bg).save(game / "seq_0001.png")
+    Image.fromarray(fire).save(game / "seq_0007.png")
+    jobs, manifest = tmp_path / "jobs.json", tmp_path / "manifest.json"
+    assert fpj.main(["jobs", "--game-dir", str(game), "--effect", "ppc", "--tag", "low12", "--camera", "1,1,1",
+                     "--cam-target", "0,0,0", "--out", str(jobs), "--manifest", str(manifest)]) == 0
+    row = json.loads(manifest.read_text())[0]
+    Image.fromarray(bg).save(toy / row["toy_bg"][0])
+    toyfire = bg.copy()
+    toyfire[80:84, 100:150] = (255, 120, 40)
+    Image.fromarray(toyfire).save(toy / row["toy"])
+    return game, toy, manifest
+
+
+def _report(tmp_path, game, toy, manifest):
+    rc = fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game), "--toy-dir", str(toy), "--out", str(tmp_path / "out"),
+                   "--game-bg", "seq_0001.png"])
+    return rc, (tmp_path / "out" / "parity.md").read_text()
+
+
+def test_identical_fixture_matches(tmp_path):
+    rc, md = _report(tmp_path, *_fixture(tmp_path))
+    assert rc == 0 and "| ppc | low12 | 1 |" in md and "match" in md
+
+
+def test_missing_background_is_invalid_not_a_false_match_or_mismatch(tmp_path):
+    rc, md = _report(tmp_path, *_fixture(tmp_path, scene_shift=True))
+    assert rc == 1 and "INVALID: MASK COVERS" in md and "| match |" not in md
+
+
+def test_background_after_the_volley_is_rejected(tmp_path):
+    rc, md = _report(tmp_path, *_fixture(tmp_path, bg_t=5.1))
+    assert rc == 1 and "INVALID: BACKGROUND IS NOT PRE-VOLLEY" in md
+
+
+def test_wrong_toy_age_is_rejected(tmp_path):
+    game, toy, manifest = _fixture(tmp_path)
+    rows = json.loads(manifest.read_text())
+    rows[0]["age"] = 0.5   # the toy would be drawn at 0.5 s for a 0.297 s game frame
+    manifest.write_text(json.dumps(rows))
+    rc, md = _report(tmp_path, game, toy, manifest)
+    assert rc == 1 and "INVALID: WRONG AGE" in md
+
+
+def test_not_run_rows_fail_the_matrix(tmp_path):
+    game, toy, manifest = _fixture(tmp_path)
+    rc = fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game), "--toy-dir", str(toy), "--out", str(tmp_path / "out"),
+                   "--game-bg", "seq_0001.png", "--not-run", "smoke:low12:no loadout"])
+    assert rc == 1 and "NOT RUN: no loadout" in (tmp_path / "out" / "parity.md").read_text()

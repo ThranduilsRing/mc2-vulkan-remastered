@@ -34,6 +34,11 @@ SCENE = "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset
 PX_DIFF_MAX = 25.0
 IOU_MIN = 0.5
 LEN_RATIO_TOL = 0.2
+# Validity guards (not look bars): an effect mask is a bolt or a puff, never a large part of the frame. A bigger mask means the
+# no-fire frame is not the same scene (moved mechs, camera, HUD) and the numbers are about clutter, not the effect.
+MASK_FRAC_MAX = 0.02
+BG_QUIET = 3.0   # s: a no-fire frame must have no volley this recent (effect lifetime) and must precede the fire frame
+AGE_TOL = 0.02   # s: toy --time vs the game frame's age since its volley
 
 
 def _load(name):
@@ -72,13 +77,47 @@ def build_jobs(effect: str, tag: str, frames: "list[tuple[str, float]]", camera:
     return jobs, manifest
 
 
+def check_isolation(game_dir: Path, m: dict, game_bg: "list[str]") -> str:
+    """Why a manifest row cannot be compared (empty string = valid): wrong age, or a game background that is not a pre-volley frame."""
+    ages = _load("fx_ages")
+    t, first = ages.scenario_time(game_dir, m["game"]), ages.first_fire(game_dir)
+    if t is None or first is None:
+        return "WRONG AGE: no scenario_time/volley log for the game frame"
+    past = [f for f in ages_fires(game_dir) if f <= t + 1e-6]
+    if not past or abs((t - max(past)) - m["age"]) > AGE_TOL:
+        return f"WRONG AGE: game frame age {t - max(past) if past else None} s vs manifest {m['age']} s"
+    fires = ages_fires(game_dir)
+    for b in game_bg:
+        bt = ages.scenario_time(game_dir, Path(b).name)
+        recent = [bt - f for f in fires if bt is not None and 0 <= bt - f < BG_QUIET]
+        if bt is None or recent or bt > t:
+            return (f"BACKGROUND IS NOT PRE-VOLLEY: {Path(b).name} (scenario_time {bt}; a volley {min(recent):.2f} s earlier is still in flight)"
+                    if recent else f"BACKGROUND IS NOT PRE-VOLLEY: {Path(b).name} (scenario_time {bt} is missing or after the fire frame {t})")
+    return ""
+
+
+def ages_fires(game_dir: Path) -> "list[float]":
+    log = next(iter(sorted(game_dir.glob("*sequence.log"))), None)
+    rx = _load("fx_ages").FIRE
+    return [float(mm.group(1)) for line in log.read_text(errors="replace").splitlines() if (mm := rx.search(line))] if log else []
+
+
 def summarize(rows: "list[dict]") -> "list[dict]":
     """One row per effect+tag: medians over its frames, and a provisional verdict (every frame inside the bars)."""
     out = []
     keys = sorted({(r["effect"], r["tag"]) for r in rows})
     for eff, tag in keys:
         rs = [r for r in rows if r["effect"] == eff and r["tag"] == tag]
+        err = next((r["error"] for r in rs if r.get("error")), None)
+        if err:
+            out.append({"effect": eff, "tag": tag, "frames": len(rs), "verdict": "INVALID: " + err.split(":")[0]})
+            continue
         ok_rows = [r for r in rs if r.get("px_diff_pct") is not None]
+        cluttered = [r for r in ok_rows if max(r.get("game_px", 0), r.get("toy_px", 0)) > MASK_FRAC_MAX * r.get("frame_px", 1920 * 1080)]
+        if cluttered:
+            out.append({"effect": eff, "tag": tag, "frames": len(rs), "verdict": f"INVALID: MASK COVERS > {MASK_FRAC_MAX:.0%} OF FRAME "
+                        f"(background is not the same scene; {len(cluttered)}/{len(rs)} frames)"})
+            continue
         if not ok_rows:
             out.append({"effect": eff, "tag": tag, "frames": len(rs), "verdict": "NO EFFECT PIXELS"})
             continue
@@ -109,6 +148,11 @@ def write_report(rows: "list[dict]", summary: "list[dict]", out: Path) -> None:
         md.append(f"| {r['effect']} | {r['tag']} | {r['game']} | {r['age']} | {r.get('px_diff_pct', '-')} | {r.get('iou', '-')} | "
                   f"{r.get('game_len_px', '-')} | {r.get('toy_len_px', '-')} | {r.get('pick', r.get('error', '-'))} |")
     (out / "parity.md").write_text("\n".join(md) + "\n")
+
+
+def not_run(effect: str, tag: str, reason: str) -> dict:
+    """A family with no valid pair is a row in the matrix, never an omission."""
+    return {"effect": effect, "tag": tag, "frames": 0, "verdict": "NOT RUN: " + reason}
 
 
 def cmd_jobs(a) -> int:
@@ -150,12 +194,17 @@ def cmd_report(a) -> int:
             row["error"] = "missing " + (", ".join(missing) if missing else "game background (--game-bg)")
             rows.append(row)
             continue
+        bad = check_isolation(a.game_dir, m, game_bg)
+        if bad:
+            row["error"] = bad
+            rows.append(row)
+            continue
         r = fxp.compare(str(a.game_dir / m["game"]), game_bg, str(a.toy_dir / m["toy"]), [str(a.toy_dir / b) for b in m["toy_bg"]], a.thr)
         name = f"{m['effect']}_{m['tag']}_{Path(m['game']).stem}"
         fxp.sheet(str(a.game_dir / m["game"]), str(a.toy_dir / m["toy"]), r, a.out / f"{name}_pick.png")
         row.update({k: v for k, v in r.items() if not k.startswith("_")}, pick=f"{name}_pick.png")
         rows.append(row)
-    summary = summarize(rows)
+    summary = summarize(rows) + [not_run(*n.split(":", 2)) for n in a.not_run]
     write_report(rows, summary, a.out)
     print((a.out / "parity.md").read_text())
     return 0 if summary and all(s["verdict"] == "match" for s in summary) else 1
@@ -185,6 +234,7 @@ def main(argv=None) -> int:
     r.add_argument("--toy-dir", type=Path, required=True)
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--game-bg", nargs="*", default=[], help="no-fire game frames (names in --game-dir) used when a manifest row has none")
+    r.add_argument("--not-run", nargs="*", default=[], metavar="EFFECT:TAG:REASON", help="families with no valid pair: listed as NOT RUN rows")
     r.add_argument("--thr", type=int, default=12)
     a = ap.parse_args(argv)
     return cmd_jobs(a) if a.cmd == "jobs" else cmd_report(a)
