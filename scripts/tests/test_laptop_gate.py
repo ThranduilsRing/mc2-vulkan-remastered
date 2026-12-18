@@ -19,6 +19,14 @@ import gate_hosts  # noqa: E402
 import merge_gate  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _nightly_opted_in(monkeypatch):
+    """These tests exercise the nightly path itself: opt in in-process only (no env, no flag file, so no child inherits it).
+    The hard-off guard has its own tests in test_nightly_guard.py."""
+    import nightly_guard
+    monkeypatch.setattr(nightly_guard, "check", lambda who, ops=None: 0)
+
+
 def _manifest(path, files):
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)

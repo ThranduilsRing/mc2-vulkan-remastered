@@ -11,6 +11,7 @@ import tempfile
 os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
 os.environ["MC2_BUILD_LEDGER"] = "0"   # tests never append to the real state/build-ledger.csv (scripts/build_ledger.py)
 os.environ["MC2_NO_CPU_PIN"] = "1"   # lane_merge children never re-pin the test runner's CPUs (same as scripts/tests/conftest.py)
+os.environ["MC2_NIGHTLY_GUARD_OPS"] = os.path.join(tempfile.gettempdir(), f"mc2-nightly-guard-test-{os.getpid()}")   # nightly_guard refusals in tests never write the live W135
 
 # Precheck receipts go to a private dir in tests, never to the real A:/Games/mc2-ops/precheck (a mocked git_out once left a forged abc.json there).
 # 12-17: lane installs root (smoke_lib.paths LANE_INSTALL_ROOT, A:) -> a private temp dir: gc/ownership tests never see real installs.
