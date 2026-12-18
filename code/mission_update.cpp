@@ -1279,6 +1279,12 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 		{ ZoneScopedN("GameLogic.Mission.RenderSnapshots"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::RenderSnapshots); ObjectManager->extractRenderSnapshots(); }
 		updateTraceHooks();
 		updateTermination();
+		if (mc2::net::active() && Team::home) {
+			std::string objectives;   // S success, F failed, . undetermined; trace-only progress evidence
+			for (auto* objective : Team::home->objectives)
+				objectives += objective->ReportedStatus() == OS_SUCCESSFUL ? 'S' : objective->ReportedStatus() == OS_FAILED ? 'F' : '.';
+			mc2::net::objectiveRow(objectives);
+		}
 		if (scenarioResult != mis_PLAYING && scenarioResult != mis_PLAYER_DRAW)
 			mc2::net::missionEnded(scenarioResult == mis_PLAYER_WIN_BIG || scenarioResult == mis_PLAYER_WIN_SMALL);
 	}
