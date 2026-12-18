@@ -69,3 +69,21 @@ TEST_CASE("gos_load_glyphs: short header, zero count and an oversized count fail
     CHECK(gos_load_glyphs(writeTemp("mc2-glyph-one.bin", one, sizeof(one)).c_str(), gi));
     CHECK(gi.num_glyphs_ == 1);
 }
+
+TEST_CASE("gos_load_glyphs: rejected reload clears the previous table")
+{
+    gosGlyphInfo gi;
+    const uint32_t valid[13] = {1, 0, 0, 0, 0};
+    const uint32_t empty[5] = {};
+    const uint32_t shortHeader[2] = {1, 0};
+    for (bool truncated : {false, true}) {
+        REQUIRE(gos_load_glyphs(writeTemp("mc2-glyph-reload-valid.bin", valid, sizeof(valid)).c_str(), gi));
+        REQUIRE(gi.glyphs_ != nullptr);
+        const auto path = truncated
+            ? writeTemp("mc2-glyph-reload-short.bin", shortHeader, sizeof(shortHeader))
+            : writeTemp("mc2-glyph-reload-empty.bin", empty, sizeof(empty));
+        CHECK_FALSE(gos_load_glyphs(path.c_str(), gi));
+        CHECK(gi.num_glyphs_ == 0);
+        CHECK(gi.glyphs_ == nullptr);
+    }
+}
