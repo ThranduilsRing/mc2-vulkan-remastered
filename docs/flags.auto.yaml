@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 435
+gate_count: 436
 registry_entry_count: 120
-verified_count: 422
+verified_count: 423
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2630,6 +2630,15 @@ flags:
     rule: Std
     owner: terrain
     doc: ""
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_NAVROCK_PREVIEW
+    kind: Int
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "Navigable rock preview: 0 stock, 1 stronger mat0, 2 Rocky Trail, 3 Rocks Ground 02, 4 Rocks Ground 03."
+    range: {lo: 0, hi: 4, style: clamp}
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_OVERLAY_V2

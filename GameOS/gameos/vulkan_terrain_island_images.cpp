@@ -22,6 +22,7 @@
 #include "../../RenderCore/KtxLoader.h"
 #include "../../mclib/texture_assets.h"
 #include "Gates/gate_cold.h"
+#include "Gates/gate.h"
 #include "terrain_surface_cook.h"
 #include "Gates/render_options.h"
 #include "../../code/job_system.h"
@@ -955,8 +956,32 @@ void import_concrete_detail(TerrainIsland* s) {
             array = concrete_bc7_array(files);
         }
         if (!array) { files.resize(2); array = concrete_bc7_array(files); }
+        static const int preview = mc2::gate::get<"MC2_TERRAIN_NAVROCK_PREVIEW">();
+        if (array && files.size() == 4 && preview > 0) {
+            // The shader reads the resident array's layer count. Layers 0..3 keep their pad/road/cliff roles.
+            // Five layers request stronger mat0 (layer 4 is padding); six carry a scan's albedo/height and normal/roughness/AO.
+            static constexpr const char* kCandidates[3][2] = {
+                {"data/terrain_layers/nav_rock_trail_ah.ktx2", "data/terrain_layers/nav_rock_trail_nra.ktx2"},
+                {"data/terrain_layers/nav_rock_rg02_ah.ktx2", "data/terrain_layers/nav_rock_rg02_nra.ktx2"},
+                {"data/terrain_layers/nav_rock_rg03_ah.ktx2", "data/terrain_layers/nav_rock_rg03_nra.ktx2"},
+            };
+            auto previewFiles = files;
+            if (preview == 1) {
+                previewFiles.push_back(files[3]);
+            } else {
+                const auto& candidate = kCandidates[preview - 2];
+                previewFiles.push_back(candidate[0]);
+                previewFiles.push_back(candidate[1]);
+            }
+            if (auto previewArray = concrete_bc7_array(previewFiles)) {
+                files = std::move(previewFiles);
+                array = std::move(previewArray);
+            } else {
+                vlog("NAV-ROCK: preview %d unusable; keeping stock navigable rock.", preview);
+            }
+        }
         if (array) {
-            const bool rock = files.size() == 4;
+            const bool rock = files.size() >= 4;
             RenderCore::TextureKey key;
             key.source = RenderCore::makeTextureSourceId("terrain-concrete-detail", rock ? "bc7-array-rock" : "bc7-array",
                                                          RenderCore::textureContentHash(array->pixels.data(), array->pixels.size()));
