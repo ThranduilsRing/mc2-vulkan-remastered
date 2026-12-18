@@ -141,6 +141,13 @@ def _owner_game_running():
     return r.returncode != 0
 
 
+def spawn_anchored(spawn, *args, **kw):
+    """(process, t0): t=0 is the CreateProcess return, not the call. nofocus.spawn first vets the exe and may wait for the
+    host lease, none of which is the game's startup (review HIGH2)."""
+    proc = spawn(*args, **kw)
+    return proc, time.perf_counter()
+
+
 def record(exe, out, seconds, sheet_seconds, goal_s):
     from PIL import Image, ImageGrab
     import numpy as np
@@ -159,9 +166,8 @@ def record(exe, out, seconds, sheet_seconds, goal_s):
     env.update(MC2_WINDOWED="0", MC2_LOG="1")
     frames, consoles, shown = [], {}, None
     with open(out / "mc2.log", "wb") as log:
-        t0 = time.perf_counter()
-        proc = nofocus.spawn([str(exe)], cwd=str(exe.parent), env=env, show_window=True, offscreen=False, small_window=False,
-                             stdout=log, stderr=subprocess.STDOUT)
+        proc, t0 = spawn_anchored(nofocus.spawn, [str(exe)], cwd=str(exe.parent), env=env, show_window=True, offscreen=False,
+                                  small_window=False, stdout=log, stderr=subprocess.STDOUT)
         try:
             while (t := time.perf_counter() - t0) < seconds:
                 for hwnd, pid, cls, title, visible in _windows():
