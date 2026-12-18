@@ -523,6 +523,12 @@ void __stdcall gos_SetRenderViewport(float x, float y, float w, float h)
 }
 
 
+// Options screen Video card picker: the accepted devices in enumeration order (name, UUID) and the name of the device in use.
+int gos_AcceptedDeviceCount() { return static_cast<int>(mc2vk::acceptedDevices().size()); }
+const char* gos_AcceptedDeviceName(int i) { return i >= 0 && static_cast<size_t>(i) < mc2vk::acceptedDevices().size() ? mc2vk::acceptedDevices()[static_cast<size_t>(i)].name.c_str() : ""; }
+const char* gos_AcceptedDeviceUuid(int i) { return i >= 0 && static_cast<size_t>(i) < mc2vk::acceptedDevices().size() ? mc2vk::acceptedDevices()[static_cast<size_t>(i)].uuid.c_str() : ""; }
+const char* gos_ActiveDeviceName() { return mc2vk::engineVulkanContextValid() ? mc2vk::getOrCreateEngineVulkanContext().health().deviceName : ""; }
+
 size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1/*=0*/, int Param2/*=0*/, int Param3/*=0*/, int Param4/*=0*/)
 {
     // TODO:

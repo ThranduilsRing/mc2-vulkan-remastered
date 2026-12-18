@@ -33,7 +33,7 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 ### 1. Go windowed from the OPTIONS screen
 
 1. On the main menu, open **OPTIONS** and the **GRAPHICS** tab.
-2. Set **Display mode** to **Windowed** and pick a **Resolution**. **Video card** only shows the graphics card the game is running on.
+2. Set **Display mode** to **Windowed** and pick a **Resolution**. **Video card** lists every graphics card the game can use; a new choice is saved at once and takes effect the next time the game starts (with one card it only names it). **Monitor** picks the display the window opens on, also on the next start. On the CONTROLS page the **Gamepad** rows show the pad button for each action: click a row, then press the button to rebind it; **DEFAULT** puts them back. The AUDIO tab has **In background** (Play or Mute while the window is not focused) and **Output device** (applies after a restart).
 3. Press **ACCEPT**. These two rows apply only then.
 
 ### 2. Or go windowed in `options.cfg`

@@ -102,7 +102,17 @@ void poll() {
 const State& state() { return s_state; }
 int openCount() { return static_cast<int>(s_pads.size()); }
 
-void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out) {
+bool sourceDown(const State& s, int source) {
+    if (source == kSrcLT) return s.lt > 0.5f;
+    if (source == kSrcRT) return s.rt > 0.5f;
+    return source >= 0 && source < kSrcLT && (s.buttons & (1u << source)) != 0;
+}
+int firstSourceDown(const State& s) {
+    for (int i = 0; i < kSourceCount; ++i) if (sourceDown(s, i)) return i;
+    return -1;
+}
+
+void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out, const Bindings& b) {
     *out = Synth{};
     if (!s.connected) return;
     constexpr float kStickKey = 0.35f;        // processed stick magnitude that counts as a held direction key
@@ -110,7 +120,7 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out)
     constexpr float kAimSpeed = 1400.0f;      // mouse-delta units per second at full deflection
     constexpr float kZoomRate = 8.0f;         // wheel ticks per second at full trigger
     auto key = [&](SDL_Scancode k, bool v) { if (v) { out->key[k] = true; out->any = true; } };
-    auto btn = [&](uint32_t b) { return (s.buttons & b) != 0; };
+    auto down = [&](Action a) { return sourceDown(s, b.src[a]); };
     auto mouse = [&](int i, bool v) { if (v) { out->mouse[i] = true; out->any = true; } };
 
     if (pilot) {
@@ -120,11 +130,11 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out)
         key(SDL_SCANCODE_D, s.lx > kStickKey);
         out->aimDx = s.rx * kAimSpeed * dt;
         out->aimDy = -s.ry * kAimSpeed * dt;
-        mouse(0, s.rt > 0.5f);
-        mouse(2, s.lt > 0.5f);
-        mouse(1, btn(BTN_RB));
-        key(SDL_SCANCODE_F7, btn(BTN_Y));
-        key(SDL_SCANCODE_F8, btn(BTN_A));
+        mouse(0, down(kFire1));
+        mouse(2, down(kFire2));
+        mouse(1, down(kFire3));
+        key(SDL_SCANCODE_F7, down(kChangeView));
+        key(SDL_SCANCODE_F8, down(kTakeMech));
     } else {
         key(SDL_SCANCODE_UP, s.ly > kStickKey);
         key(SDL_SCANCODE_DOWN, s.ly < -kStickKey);
@@ -132,16 +142,16 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out)
         key(SDL_SCANCODE_RIGHT, s.lx > kStickKey);
         out->cursorDx = s.rx * kCursorSpeed * uiScale * dt;
         out->cursorDy = -s.ry * kCursorSpeed * uiScale * dt;
-        mouse(0, btn(BTN_A));
-        mouse(2, btn(BTN_B));
-        // Bumpers rotate: the game binds rotate to Shift + Left/Right.
-        key(SDL_SCANCODE_LEFT, btn(BTN_LB));
-        key(SDL_SCANCODE_RIGHT, btn(BTN_RB));
-        key(SDL_SCANCODE_LSHIFT, btn(BTN_LB) || btn(BTN_RB));
+        mouse(0, down(kSelect));
+        mouse(2, down(kCommand));
+        // Rotate: the game binds rotate to Shift + Left/Right.
+        key(SDL_SCANCODE_LEFT, down(kRotateLeft));
+        key(SDL_SCANCODE_RIGHT, down(kRotateRight));
+        key(SDL_SCANCODE_LSHIFT, down(kRotateLeft) || down(kRotateRight));
         out->wheel = (s.rt - s.lt) * kZoomRate * dt;
         if (out->wheel != 0.0f) out->any = true;
     }
-    key(SDL_SCANCODE_ESCAPE, btn(BTN_START));
+    key(SDL_SCANCODE_ESCAPE, down(kMenu));
     if (out->cursorDx != 0.0f || out->cursorDy != 0.0f || out->aimDx != 0.0f || out->aimDy != 0.0f) out->any = true;
 }
 

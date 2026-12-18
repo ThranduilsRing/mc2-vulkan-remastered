@@ -9,6 +9,7 @@
 // draws from the same plan. Dev selection only: MC2_OPTIONS_LAYOUT=three|dense; unset keeps the shipped layout pixel-identical.
 #pragma once
 #include "GraphicsPanelModel.h"
+#include "../Gates/gamepad_bindings.h"
 #include <string_view>
 
 namespace mc2::options::gfxpanel::layout {
@@ -17,13 +18,15 @@ enum class Variant { Current, ThreeColumn, DenseTwoColumn };
 inline constexpr int kVariantCount = 3;
 
 // Column groups: one per Section, in the same order (rowGroup casts). Pilot, Camera and Game are the CONTROLS page.
-enum class Group { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game };
-inline constexpr const char* kGroupNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE", "TEXTURE FILTERING", "SHADING", "PILOT", "CAMERA", "GAME"};
+enum class Group { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game, Gamepad };
+inline constexpr const char* kGroupNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE", "TEXTURE FILTERING", "SHADING", "PILOT", "CAMERA", "GAME", "GAMEPAD"};
 
 // Page geometry in page-local units: the tab area is 610 x 297 and drawPanel scales it by kx / ky. Window padding 4 x 2, column gap 8.
 inline constexpr float kPageW = 610.f, kPageH = 297.f, kPadX = 4.f, kPadY = 2.f, kColGap = 8.f;
 // Resolution, Video card and Display mode (drawn by the screen itself at the top of DISPLAY: they need the display mode list) and the CLASSIC LOOK button row at its end.
-inline constexpr int kScreenRows = 4;   // + the CLASSIC LOOK row
+inline constexpr int kScreenRows = 5;   // Resolution, Video card, Monitor, Display mode + the CLASSIC LOOK row
+// GAMEPAD (CONTROLS page): one row per bindable action, drawn by the screen itself, plus a DEFAULT row.
+inline constexpr int kGamepadRows = gos::gamepad::kActionCount + 1;
 // Average glyph advance of the UI face ("agency", condensed) in ems; conservative so the width checks err toward clipping.
 inline constexpr float kAvgGlyphEm = 0.47f;
 // A combo/slider narrower than this cannot show a value plus its arrow.
@@ -56,8 +59,8 @@ struct Plan {
 };
 
 inline constexpr Plan plan(Variant v, bool advanced, bool controls = false) {
-    if (controls)   // CONTROLS page (every variant): camera | pilot + game
-        return {2, {{{Group::Camera}, 1}, {{Group::Pilot, Group::Game}, 2}, {}}};
+    if (controls)   // CONTROLS page (every variant): camera + gamepad | pilot + game
+        return {2, {{{Group::Camera, Group::Gamepad}, 2}, {{Group::Pilot, Group::Game}, 2}, {}}};
     if (advanced)   // ADVANCED page: texture filtering | shading in every variant
         return {2, {{{Group::Filtering}, 1}, {{Group::Shading}, 1}, {}}};
     switch (v) {
@@ -83,7 +86,7 @@ inline constexpr Group rowGroup(const Row& row, Variant) {
 
 // Rows drawn under a group (the screen's own three rows count under DISPLAY). Counts the Trees row even when no tree models are installed.
 inline constexpr int rowsIn(Group g, Variant v) {
-    int n = g == Group::Display ? kScreenRows : 0;
+    int n = g == Group::Display ? kScreenRows : g == Group::Gamepad ? kGamepadRows : 0;
     for (const Row& row : kRows)
         n += rowGroup(row, v) == g ? 1 : 0;
     return n;

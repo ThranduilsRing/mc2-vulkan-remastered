@@ -58,7 +58,7 @@ TEST_CASE("graphics panel/every row edits a real config key and stays in its ran
 TEST_CASE("graphics panel/no player option without a row") {
     // options.cfg render keys that are deliberately NOT on the tab: A/B probes and engine tuning, not player choices.
     const std::set<std::string> notPlayerFacing = {
-        "HdrPeakNits", "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
+        "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
         "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
         "MechLabLocations", "MechBayExperimental", "LastGameSpeed", "TerrainLadder", "TerrainLowKeep", "GroundRockLook"};
     std::set<std::string> rowKeys;
@@ -328,4 +328,42 @@ TEST_CASE("graphics panel/max zoom-out: Stock is x1, Far scales, default is Stoc
     CHECK(mc2::zoomout::factor(0) == 1.0f);
     CHECK(mc2::zoomout::factor(1) == mc2::zoomout::kFarFactor);
     CHECK(mo::RenderOptions{}.maxZoomOut == 0);
+}
+
+TEST_CASE("graphics panel/HDR peak is a Display slider 0..10000 where 0 is Auto") {
+    const auto row = std::find_if(std::begin(gp::kRows), std::end(gp::kRows), [](const auto& r) { return std::string_view(r.key) == "HdrPeakNits"; });
+    REQUIRE(row != std::end(gp::kRows));
+    CHECK(row->section == gp::Section::Display);
+    CHECK(row->ctl == gp::Ctl::Slider);
+    CHECK(row->lo == 0.f);
+    CHECK(row->hi == 10000.f);
+    CHECK(mo::RenderOptions{}.hdrPeakNits == 0.f);   // today's behaviour: ask the display
+}
+
+TEST_CASE("graphics panel/Upscaling: FSR picks set the render scale they need, Spatial leaves it") {
+    const auto row = std::find_if(std::begin(gp::kRows), std::end(gp::kRows), [](const auto& r) { return std::string_view(r.key) == "Upscaler"; });
+    REQUIRE(row != std::end(gp::kRows));
+    CHECK(row->section == gp::Section::Quality);
+    CHECK(row->count == 3);
+    CHECK(mo::RenderOptions{}.upscaler == 0);
+    mo::RenderOptions r;
+    gp::Toggles t;
+    r.renderScale = 0.8f;
+    gp::setRowValue(*row, r, t, 1);
+    CHECK(r.upscaler == 1);
+    CHECK(r.renderScale == doctest::Approx(0.67f));
+    gp::setRowValue(*row, r, t, 2);
+    CHECK(r.renderScale == doctest::Approx(0.59f));
+    r.renderScale = 0.75f;
+    gp::setRowValue(*row, r, t, 0);
+    CHECK(r.upscaler == 0);
+    CHECK(r.renderScale == doctest::Approx(0.75f));   // Spatial leaves Render resolution as is
+}
+
+TEST_CASE("graphics panel/Autosave is a Game choice Off, Mission start, 5 min, 10 min") {
+    const auto row = std::find_if(std::begin(gp::kRows), std::end(gp::kRows), [](const auto& r) { return std::string_view(r.key) == "Autosave"; });
+    REQUIRE(row != std::end(gp::kRows));
+    CHECK(row->section == gp::Section::Game);
+    CHECK(row->count == 4);
+    CHECK(mo::RenderOptions{}.autosave == 0);
 }

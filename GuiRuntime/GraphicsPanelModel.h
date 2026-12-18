@@ -23,7 +23,7 @@ struct Toggles {
 
 // Filtering and Shading are the ADVANCED page (its own two columns); Pilot, Camera and Game are the CONTROLS page; the first four are the main page.
 // Pilot sits at 6 so it shares its value with layout::Group::Pilot (rowGroup casts Section to Group).
-enum class Section { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game };
+enum class Section { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game, Gamepad };   // Gamepad has no kRows: its rows come from Gates/gamepad_bindings.h
 enum class Ctl { Choice, Check, Slider };
 
 struct Row {
@@ -51,6 +51,7 @@ inline constexpr Row kRows[] = {
     {Section::Display, "Animated menu planet", "The main menu planet is a looping NASA Earth flyby. Off shows the original still planet and does not load the animation.", Ctl::Check, "AnimatedMenuPlanet", &RenderOptions::animatedMenuPlanet},
     {Section::Display, "HDR output", "Auto uses the display's HDR when it has it. Off forces standard output.", Ctl::Choice, "HdrOutput", nullptr, &RenderOptions::hdrOutput, nullptr, nullptr, 0, 2, {"Auto", "Off"}},
     {Section::Display, "HDR paper white", "Brightness of white UI and text on an HDR display, in nits.", Ctl::Slider, "HdrPaperWhiteNits", nullptr, nullptr, &RenderOptions::hdrPaperWhiteNits, nullptr, 0, 0, {}, 80.f, 500.f},
+    {Section::Display, "HDR peak", "Peak brightness of your HDR display in nits, for tone mapping the bright end. Auto asks the display (1000 nits when it does not say). Applies at once.", Ctl::Slider, "HdrPeakNits", nullptr, nullptr, &RenderOptions::hdrPeakNits, nullptr, 0, 0, {}, 0.f, 10000.f},
     {Section::Display, "Brightness", "Overall scene brightness in stops. 0 is the original look. HUD and text are not changed. Applies at once.", Ctl::Slider, "ScreenBrightness", nullptr, nullptr, &RenderOptions::screenBrightness, nullptr, 0, 0, {}, -2.f, 2.f},
     {Section::Display, "Gamma", "Lifts or deepens midtones and shadows without clipping highlights. 1.00 is the original look; raise it if trees and shadows read too dark. Applies at once.", Ctl::Slider, "ScreenGamma", nullptr, nullptr, &RenderOptions::screenGamma, nullptr, 0, 0, {}, 0.6f, 1.6f},
     {Section::Display, "UI scale", "Size of the bottom HUD, objectives and info window in a mission. Applies at once. Large and Largest are as big as fits the screen (up to 125% and 150%); the percent each gives on this screen is shown beside it.", Ctl::Choice, "UiScale", nullptr, &RenderOptions::uiScale, nullptr, nullptr, 0, 4, {"75%", "100%", "Large", "Largest"}},
@@ -72,6 +73,7 @@ inline constexpr Row kRows[] = {
     {Section::Quality, "Sharpening", "Contrast-adaptive sharpening of the final image.", Ctl::Check, "PostCAS", &RenderOptions::postCas},
     {Section::Quality, "Sharpening amount", "Strength of the sharpening.", Ctl::Slider, "PostCASSharpness", nullptr, nullptr, &RenderOptions::postCasSharpness, nullptr, 0, 0, {}, 0.f, 1.f},
     {Section::Quality, "Render resolution", "Scene resolution relative to the screen; the HUD stays sharp. Below 1 is faster and softer. Applies at once.", Ctl::Slider, "RenderScale", nullptr, nullptr, &RenderOptions::renderScale, nullptr, 0, 0, {}, 0.5f, 1.f},
+    {Section::Quality, "Upscaling", "Spatial resolves a lowered render resolution the plain way and leaves Render resolution as you set it. FSR Quality and FSR Balanced pick the render resolution they need (0.67 and 0.59) and rebuild the picture from several frames: temporal for the world and never for mechs, which are drawn sharp on top. Applies at once.", Ctl::Choice, "Upscaler", nullptr, &RenderOptions::upscaler, nullptr, nullptr, 0, 3, {"Spatial", "FSR Quality", "FSR Balanced"}},
     {Section::Quality, "Draw distance", "How far terrain and objects are drawn before the haze takes them.", Ctl::Choice, "DrawDistance", nullptr, &RenderOptions::drawDistance, nullptr, nullptr, 0, 5, {"Stock", "Balanced", "Performance", "Extended", "Off"}},
     // Effects
     {Section::Effects, "Water reflections", "Quality of reflections on water. Off shows the sky only.", Ctl::Choice, "ReflectionQuality", nullptr, &RenderOptions::reflectionQuality, nullptr, nullptr, 0, 4, {"Off", "Low", "Medium", "High"}},
@@ -103,6 +105,7 @@ inline constexpr Row kRows[] = {
     {Section::Camera, "Smoothing", "How softly the camera eases to a stop, in milliseconds. 100 is the default; 0 is the original hard steps. Applies at once.", Ctl::Slider, "CameraSmoothMs", nullptr, nullptr, &RenderOptions::cameraSmoothMs, nullptr, 0, 0, {}, 0.f, 500.f},
     {Section::Game, "Remember game speed", "New missions start at the game speed you last chose, instead of normal speed. Not used in multiplayer.", Ctl::Check, "RememberGameSpeed", &RenderOptions::rememberGameSpeed},
     {Section::Game, "Health bars", "Which units show a health bar. Off: only the selected unit's bar. Targets: the units your pilots are shooting at. Damaged: also every unit below full health. Always: every unit you can see. Applies at once.", Ctl::Choice, "HealthBars", nullptr, &RenderOptions::healthBars, nullptr, nullptr, 0, 4, {"Off", "Targets", "Damaged", "Always"}},
+    {Section::Game, "Autosave", "Keeps the last three automatic saves (Autosave1 to Autosave3 in the load menu). Mission start saves when a mission begins; the timed choices also save every 5 or 10 minutes of mission time. Applies at once.", Ctl::Choice, "Autosave", nullptr, &RenderOptions::autosave, nullptr, nullptr, 0, 4, {"Off", "Mission start", "Every 5 min", "Every 10 min"}},
     {Section::Camera, "Max zoom-out", "How far the camera can pull back. Far lets you see more of the map. Applies from the next mission.", Ctl::Choice, "MaxZoomOut", nullptr, &RenderOptions::maxZoomOut, nullptr, nullptr, 0, 2, {"Stock", "Far"}},
     {Section::Pilot, "Mouse sensitivity", "Pilot mode: how far the mouse turns the torso and tilts the aim. 1.00 is the original feel. Applies at once.", Ctl::Slider, "PilotMouseSens", nullptr, nullptr, &RenderOptions::pilotMouseSens, nullptr, 0, 0, {}, 0.25f, 4.f},
     {Section::Pilot, "Invert Y", "Pilot mode: moving the mouse up aims down. Applies at once.", Ctl::Check, "PilotInvertY", &RenderOptions::pilotInvertY},
@@ -230,9 +233,14 @@ inline int rowValue(const Row& row, const RenderOptions& r, const Toggles& t) {
     if (row.tb) return t.*row.tb ? 1 : 0;
     return 0;
 }
+// The render scale each Upscaler mode needs (FSR Quality 0.67, FSR Balanced 0.59); Spatial (0) has none and leaves Render resolution alone.
+inline constexpr float upscalerScale(int mode) { return mode == 1 ? 0.67f : mode == 2 ? 0.59f : 0.f; }
 inline void setRowValue(const Row& row, RenderOptions& r, Toggles& t, int v) {
     if (row.rb) r.*row.rb = v != 0;
-    else if (row.ri) r.*row.ri = v;
+    else if (row.ri) {
+        r.*row.ri = v;
+        if (row.ri == &RenderOptions::upscaler && upscalerScale(v) > 0.f) r.renderScale = upscalerScale(v);   // picking FSR sets the scale it needs
+    }
     else if (row.tb) t.*row.tb = v != 0;
 }
 
@@ -241,7 +249,7 @@ inline void setRowValue(const Row& row, RenderOptions& r, Toggles& t, int v) {
 enum class Applies { Now, Accept, NextMission, Restart };
 inline constexpr Applies rowApplies(const Row& row) {
     const std::string_view k = row.key;
-    if (k == "ShadowQuality") return Applies::Restart;
+    if (k == "ShadowQuality") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
     if (k == "TextureQuality" || k == "UpdatedTrees" || k == "CameraView") return Applies::NextMission;
     if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "MaxZoomOut") return Applies::NextMission;
     if (row.tb) return Applies::Accept;

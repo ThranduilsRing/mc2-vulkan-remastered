@@ -93,3 +93,18 @@ TEST_CASE("autosave: triggers - off by default, start once, timed period, blocke
     CHECK(autosave::due(t, Mode::Timed, 401.0, 300.0, false));
     CHECK_FALSE(autosave::due(t, Mode::Timed, 500.0, 300.0, false));
 }
+
+TEST_CASE("autosave: the options row maps to a mode and a period") {
+    CHECK(autosave::modeFromOption(0) == autosave::Mode::Off);
+    CHECK(autosave::modeFromOption(1) == autosave::Mode::MissionStart);
+    CHECK(autosave::modeFromOption(2) == autosave::Mode::Timed);
+    CHECK(autosave::modeFromOption(3) == autosave::Mode::Timed);
+    CHECK(autosave::modeFromOption(9) == autosave::Mode::Off);
+    CHECK(autosave::intervalFromOption(2) == 300.0);
+    CHECK(autosave::intervalFromOption(3) == 600.0);
+    autosave::applyOption(3);
+    CHECK(autosave::currentMode() == autosave::Mode::Timed);
+    CHECK(autosave::currentIntervalSeconds() == 600.0);
+    autosave::applyOption(0);
+    CHECK(autosave::currentMode() == autosave::Mode::Off);
+}

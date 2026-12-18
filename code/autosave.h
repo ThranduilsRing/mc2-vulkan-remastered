@@ -37,5 +37,11 @@ bool due(Trigger& t, Mode mode, double missionSeconds, double intervalSeconds, b
 Mode currentMode();
 void setMode(Mode m);
 double currentIntervalSeconds();
+void setIntervalSeconds(double seconds);
+
+// The options row (RenderOptions::autosave): 0 Off, 1 Mission start, 2 Every 5 min, 3 Every 10 min. Out of range reads as Off.
+Mode modeFromOption(int option);
+double intervalFromOption(int option);   // seconds of mission time between timed saves (300 for options 2 and below, 600 for 3)
+void applyOption(int option);            // setMode + setIntervalSeconds
 
 } // namespace autosave
