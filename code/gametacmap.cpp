@@ -945,6 +945,12 @@ const std::vector<mc2::alerts::Ping>& GameTacMap::refreshAlertPings()
 {
 	auto& pings = mc2::alerts::hudPings();
 	auto& pending = mc2::alerts::pendingPilots();
+	if ( !mc2::options::runtimePreferences().alertPings )   // switched off: nothing queued or live survives
+	{
+		pending.clear();
+		pings.clear();
+		return pings.pings();
+	}
 	const double now = gos_GetElapsedTime( 1 );
 	if ( !pending.empty() )
 	{
