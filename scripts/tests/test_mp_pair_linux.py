@@ -681,3 +681,134 @@ def test_stale_mc2_scan(tmp_path):
         (tmp_path / str(pid) / "comm").write_text(name + "\n")
     (tmp_path / "self").mkdir()
     assert pair.stale_mc2_processes(tmp_path) == [11]
+
+
+MC2_01_FIT = Path("A:/Games/mc2-srcdata/missions/mc2_01.fit")
+SYNTH_FIT = """[Parts]
+ul NumParts = 3
+[Part1]
+c TeamID = 0
+c CommanderID = 0
+f PositionX = 10.0
+f PositionY = 20.0
+[Part2]
+c TeamID = 1
+c CommanderID = 1
+f PositionX = 100.0
+f PositionY = 200.0
+[Part3]
+c TeamID = 1
+c CommanderID = 1
+f PositionX = 300.0
+f PositionY = 400.0
+[Commander0Group:0]
+l[12] Mates = 1,0,0,0,0,0,0,0,0,0,0,0,
+[Commander1Group:0]
+l[12] Mates = 2,0,0,0,0,0,0,0,0,0,0,0,
+[Commander1Group:1]
+l[12] Mates = 0,3,0,0,0,0,0,0,0,0,0,0,
+[Team0Objectives]
+ul NumObjectives = 3
+[Team0Objective0]
+ul NumConditions = 1
+[Team0Objective0Condition0]
+st ConditionSpeciesString = "MoveAnyUnitToArea"
+f TargetCenterX = 5.5
+f TargetCenterY = -6.5
+f TargetRadius = 256.0
+[Team0Objective1]
+ul NumConditions = 1
+[Team0Objective1Condition0]
+st ConditionSpeciesString = "DestroySpecificStructure"
+f PositionX = 3221.333008
+f PositionY = -277.333496
+ul CellX = 156
+ul CellY = 225
+[Team0Objective2]
+ul NumConditions = 2
+[Team0Objective2Condition0]
+st ConditionSpeciesString = "DestroySpecificEnemyUnit"
+f PositionX = 300.0
+f PositionY = 400.0
+[Team0Objective2Condition1]
+st ConditionSpeciesString = "DestroySpecificEnemyUnit"
+f PositionX = 100.0
+f PositionY = 200.0
+"""
+HANGAR = 4096 + 156 * 720 + 225
+
+
+def write_plan(tmp_path, steps, roster=3):
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(dict(mission="mc2_01", roster=roster, steps=steps)), encoding="utf-8")
+    fit = tmp_path / "m.fit"
+    fit.write_text(SYNTH_FIT, encoding="utf-8")
+    return plan, fit
+
+
+def test_part_id_formulas():
+    # 704 is the first stock bandit (Commander 1, group 0, mate 0): the id the combat fixture attacks.
+    assert pair.mover_part_id(1, 0, 0) == 704 and pair.mover_part_id(1, 2, 1) == 512 + 192 + 24 + 1
+    assert pair.terrain_part_id(156, 225) == HANGAR
+    assert pair.terrain_part_id(2, 3, stride=1024) == 4096 + 2 * 1024 + 3
+
+
+def test_moverowner_matches_lockstep_split():
+    assert [pair.moverowner(i, 3) for i in range(3)] == [0, 1, 1]
+    assert [pair.moverowner(i, 8) for i in range(8)] == [0] * 4 + [1] * 4
+
+
+def test_resolve_plan_resolves_objectives_not_coordinates(tmp_path):
+    plan, fit = write_plan(tmp_path, [
+        {"tick": 30, "verb": "move", "movers": [0, 1], "area": 0},
+        {"tick": 90, "verb": "attack", "movers": [0, 2], "structure": 1},
+        {"tick": 200, "spacing": 100, "verb": "attack", "movers": [1, 2], "enemies": 2}])
+    host, client = pair.resolve_plan(plan, fit)
+    # Enemy part 3 is Commander 1 group 1 mate 1; part 2 is group 0 mate 0.
+    assert host.splitlines() == ["30 0 move 5.500 -6.500", f"90 0 attack {HANGAR}"]
+    assert client.splitlines() == ["30 1 move 5.500 -6.500", f"90 2 attack {HANGAR}",
+                                   f"200 1 attack {pair.mover_part_id(1, 1, 1)}", f"200 2 attack {pair.mover_part_id(1, 0, 0)}"]
+
+
+def test_resolve_plan_waves_and_errors(tmp_path):
+    plan, fit = write_plan(tmp_path, [{"tick": 10, "spacing": 50, "verb": "attack", "movers": [1], "enemies": 2}])
+    assert pair.resolve_plan(plan, fit)[1].splitlines() == [f"10 1 attack {pair.mover_part_id(1, 1, 1)}",
+                                                            f"60 1 attack {pair.mover_part_id(1, 0, 0)}"]
+    for step in ({"tick": 1, "verb": "attack", "movers": [0], "structure": 0},   # no structure cell
+                 {"tick": 1, "verb": "attack", "movers": [0], "enemies": 1}):    # no enemy conditions
+        plan, fit = write_plan(tmp_path, [step])
+        with pytest.raises((ValueError, KeyError)):
+            pair.resolve_plan(plan, fit)
+
+
+def test_resolve_plan_reads_install_missions_dir(tmp_path):
+    plan, fit = write_plan(tmp_path, [{"tick": 30, "verb": "move", "movers": [0], "area": 0}])
+    install = tmp_path / "install"
+    (install / "data" / "missions").mkdir(parents=True)
+    (install / "data" / "missions" / "mc2_01.fit").write_text(SYNTH_FIT, encoding="utf-8")
+    assert pair.resolve_plan(plan, install)[0] == "30 0 move 5.500 -6.500\n"
+    with pytest.raises(FileNotFoundError):
+        pair.resolve_plan(plan, tmp_path / "nowhere")
+
+
+def test_peer_orders_uses_plan_unless_file_given(tmp_path):
+    plan, fit = write_plan(tmp_path, [{"tick": 30, "verb": "move", "movers": [0], "area": 0}])
+    args = options(tmp_path, complete_mission=True, orders_plan=plan, mission_fit=fit)
+    assert pair.peer_orders(args, 0) == "30 0 move 5.500 -6.500\n" and pair.peer_orders(args, 1) == ""
+    custom = tmp_path / "mine.txt"
+    custom.write_text("5 1 move\n")
+    args = options(tmp_path, complete_mission=True, orders_plan=plan, mission_fit=fit, host_orders=custom)
+    assert pair.peer_orders(args, 0) == "5 1 move\n"
+
+
+@pytest.mark.skipif(not MC2_01_FIT.is_file(), reason="mc2-srcdata not present")
+def test_shipped_plan_resolves_against_stock_mc2_01():
+    model = pair.mission_model(MC2_01_FIT.read_text(encoding="utf-8", errors="replace"))
+    # Hangar (objective 1): the editor's CellX is the terrain row; the cell matches the world position (halfMap 6400, 3/128 cells per wu).
+    hangar = model["objectives"][1][0]
+    assert (hangar["row"], hangar["col"]) == (int((6400 - hangar["y"]) * 3 / 128), int((hangar["x"] + 6400) * 3 / 128))
+    # Every bandit-patrol condition names exactly one enemy part, and the first stock bandit is part id 704.
+    ids = [pair.part_id_at(model, c["x"], c["y"]) for c in model["objectives"][2]]
+    assert len(set(ids)) == 8 and 704 in [pair.part_id_at(model, 2880.000244, 2112.0)]
+    host, client = pair.resolve_plan(Path(pair.__file__).parent / "mp_orders" / "mc2_01_complete.json", MC2_01_FIT)
+    assert host.startswith("30 0 move 3136.000 -789.333")

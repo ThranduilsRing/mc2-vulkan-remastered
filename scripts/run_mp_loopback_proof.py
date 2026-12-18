@@ -258,6 +258,8 @@ def parser():
                     help="Linux pair: run to a natural mission end with strict terminal evaluation; --ticks and --timeout are failure caps only")
     ap.add_argument("--host-orders", type=Path, help="orders file for the host peer (--complete-mission)")
     ap.add_argument("--client-orders", type=Path, help="orders file for the client peer (--complete-mission)")
+    ap.add_argument("--orders-plan", type=Path, help="JSON order plan resolved against the mission's objectives (scripts/mp_orders; --complete-mission)")
+    ap.add_argument("--mission-fit", type=Path, help="mission .fit the plan resolves against (default: the install's data/missions)")
     ap.add_argument("--seed", type=int, default=12345, help="MC2_RNG_SEED for both peers")
     return ap
 

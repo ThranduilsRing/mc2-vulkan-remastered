@@ -1,0 +1,16 @@
+{
+  "mission": "mc2_01",
+  "roster": 3,
+  "steps": [
+    {"tick": 30, "verb": "move", "movers": [0, 1, 2], "area": 0},
+    {"tick": 3000, "verb": "attack", "movers": [0, 1, 2], "structure": 1},
+    {"tick": 7000, "spacing": 1200, "verb": "hunt", "movers": [0, 1, 2], "enemies": 2},
+    {"tick": 11000, "spacing": 1200, "verb": "hunt", "movers": [0, 1, 2], "enemies": 2},
+    {"tick": 15000, "verb": "move", "movers": [0, 1, 2], "area": 3},
+    {"tick": 19000, "spacing": 1200, "verb": "hunt", "movers": [0, 1, 2], "enemies": 4},
+    {"tick": 23000, "spacing": 1200, "verb": "hunt", "movers": [0, 1, 2], "enemies": 4},
+    {"tick": 27000, "spacing": 1500, "verb": "hunt", "movers": [0, 1, 2], "enemies": 8},
+    {"tick": 33000, "verb": "move", "movers": [0, 1, 2], "area": 5},
+    {"tick": 38000, "verb": "move", "movers": [0, 1, 2], "area": 5}
+  ]
+}

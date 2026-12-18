@@ -115,11 +115,130 @@ def preflight_complete(args):
 
 
 def peer_orders(args, slot):
-    """Orders text for one peer: the --complete-mission order files, else the movement/combat fixture."""
+    """Orders text for one peer: the --complete-mission order files or --orders-plan, else the movement/combat fixture."""
     if getattr(args, "complete_mission", False):
+        if getattr(args, "orders_plan", None) and not (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot]:
+            return resolve_plan(args.orders_plan, getattr(args, "mission_fit", None) or args.install)[slot]
         path = (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot] or COMPLETE_FIXTURE[slot]
         return Path(path).read_text(encoding="utf-8")
     return "\n".join(fixture_orders(slot, args.ticks, 0, args.combat)) + "\n"
+
+
+# Part-id arithmetic mirrors GameObjectManager::calcPartId (code/objmgr_misc.cpp) with the constants in code/unitdesg.h and mclib/terrain.h.
+MIN_MOVER_PART_ID, MAX_MOVERGROUPS, MOVERGROUP_COUNT = 512, 16, 12
+MIN_TERRAIN_PART_ID, TERRAIN_STRIDE_STOCK = 4096, 720
+
+
+def mover_part_id(commander, group, mate):
+    """Part id of the mate-th unit of a commander's group (Mission::initCommanders)."""
+    return MIN_MOVER_PART_ID + commander * MAX_MOVERGROUPS * MOVERGROUP_COUNT + group * MOVERGROUP_COUNT + mate
+
+
+def terrain_part_id(row, col, stride=TERRAIN_STRIDE_STOCK):
+    """Part id of the terrain object in a cell (ABL GetTerrainObjectPartID; stride = max(map width, 720))."""
+    return MIN_TERRAIN_PART_ID + row * stride + col
+
+
+def moverowner(index, count):
+    """Mirror of mc2::net::moverOwner for the initial roster (code/net/lockstep.h)."""
+    return 1 if count > 1 and index >= count // 2 else 0
+
+
+def parse_fit(fit_text):
+    """FITini text -> {section: {key: value}} (values stay strings; array and duplicate keys keep the last)."""
+    sections, current = {}, None
+    for line in fit_text.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            current = sections.setdefault(line[1:-1], {})
+        elif current is not None and "=" in line:
+            head, value = line.split("=", 1)
+            current[head.split()[-1]] = value.strip()
+    return sections
+
+
+def mission_model(fit_text):
+    """Mission facts the order plans need: part positions/teams, group mates, objective conditions."""
+    sec = parse_fit(fit_text)
+    parts = {}
+    for name, body in sec.items():
+        if name.startswith("Part") and name[4:].isdigit() and "PositionX" in body:
+            parts[int(name[4:])] = dict(team=int(body.get("TeamID", "0")), commander=int(body.get("CommanderID", "0")),
+                                        x=float(body["PositionX"]), y=float(body["PositionY"]))
+    mates = {}
+    for name, body in sec.items():
+        if name.startswith("Commander") and "Group:" in name and "Mates" in body:
+            commander, group = name[len("Commander"):].split("Group:")
+            mates[(int(commander), int(group))] = [int(v) for v in body["Mates"].split(",") if v.strip()]
+    objectives = []
+    for index in range(int(sec["Team0Objectives"]["NumObjectives"])):
+        conditions = []
+        for c in range(int(sec[f"Team0Objective{index}"]["NumConditions"])):
+            body = sec[f"Team0Objective{index}Condition{c}"]
+            conditions.append(dict(species=body["ConditionSpeciesString"].strip('"'),
+                                   x=float(body.get("PositionX", body.get("TargetCenterX", "nan"))),
+                                   y=float(body.get("PositionY", body.get("TargetCenterY", "nan"))),
+                                   radius=float(body.get("TargetRadius", "0")),
+                                   row=int(body["CellX"]) if "CellX" in body else None,  # the editor stores terrain row as CellX
+                                   col=int(body["CellY"]) if "CellY" in body else None))
+        objectives.append(conditions)
+    return dict(parts=parts, mates=mates, objectives=objectives)
+
+
+def part_id_at(model, x, y):
+    """Part id of the non-player unit authored at (x, y); the part list is the only source of unit identity."""
+    found = [n for n, p in model["parts"].items() if p["team"] != 0 and abs(p["x"] - x) < 1 and abs(p["y"] - y) < 1]
+    if len(found) != 1:
+        raise ValueError(f"{len(found)} enemy parts at ({x}, {y}), need exactly 1")
+    for (commander, group), mates in model["mates"].items():
+        if found[0] in mates:
+            return mover_part_id(commander, group, mates.index(found[0]))
+    raise ValueError(f"part {found[0]} belongs to no commander group")
+
+
+def plan_targets(model, step, stride):
+    """Targets named by one plan step: area -> (x, y) list, structure -> terrain part ids, enemies -> mover part ids."""
+    if "area" in step:
+        cond = model["objectives"][step["area"]][step.get("condition", 0)]
+        return [(cond["x"], cond["y"])]
+    if "structure" in step:
+        cond = model["objectives"][step["structure"]][step.get("condition", 0)]
+        if cond["species"] != "DestroySpecificStructure" or cond["row"] is None:
+            raise ValueError(f"objective {step['structure']} condition has no structure cell")
+        return [terrain_part_id(cond["row"], cond["col"], stride)]
+    conditions = [c for c in model["objectives"][step["enemies"]] if c["species"] == "DestroySpecificEnemyUnit"]
+    if not conditions:
+        raise ValueError(f"objective {step['enemies']} has no DestroySpecificEnemyUnit conditions")
+    return [part_id_at(model, c["x"], c["y"]) for c in conditions]
+
+
+def resolve_plan(plan_path, fit_source):
+    """Order-file text for (host, client) from a JSON plan (scripts/mp_orders): objectives become orders, nothing is hard-coded.
+
+    fit_source: a mission .fit file, or an install directory holding data/missions/mc2_01.fit.
+    A step is {tick, verb: move|attack|hunt, movers: [roster index], area|structure|enemies: objective index}. Enemy steps give mover
+    movers[j % n] the j-th target at tick + (j // n) * spacing.
+    """
+    plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
+    fit = Path(fit_source)
+    if fit.is_dir():
+        fit = next((c for c in (fit / "data" / "missions" / f"{plan['mission']}.fit", fit / "missions" / f"{plan['mission']}.fit") if c.is_file()), None)
+        if fit is None:
+            raise FileNotFoundError(f"no {plan['mission']}.fit in the install; pass --mission-fit")
+    model = mission_model(fit.read_text(encoding="utf-8", errors="replace"))
+    roster, stride = plan["roster"], plan.get("terrain_stride", TERRAIN_STRIDE_STOCK)
+    rows = [[], []]
+    for step in plan["steps"]:
+        targets, movers = plan_targets(model, step, stride), step["movers"]
+        for j, target in enumerate(targets if "enemies" in step else targets * len(movers)):
+            mover = movers[j % len(movers)] if "enemies" in step else movers[j]
+            tick = step["tick"] + (j // len(movers) * step.get("spacing", 0) if "enemies" in step else 0)
+            if step["verb"] == "move":
+                body = f"move {target[0]:.3f} {target[1]:.3f}"
+            else:
+                body = f"{step['verb']} {target}"
+            rows[moverowner(mover, roster)].append((tick, f"{tick} {mover} {body}"))
+    return ["".join(line + "\n" for _, line in sorted(side, key=lambda row: row[0])) for side in rows]
 
 
 def text(path):
