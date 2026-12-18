@@ -1377,7 +1377,7 @@ void OptionsAudio::drawExtraRows()
 		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(9.2f * ky)));
 		ImGui::PushFont(font);
 		const float labelW = 70.f * kx, comboW = 215.f * kx - labelW - 8.f * kx;
-		const auto comboOpen = [&](const char* id, const char* preview) {
+		const auto comboOpen = [&](const auto id, const auto preview) {
 			if (!ImGui::BeginCombo(id, preview)) return false;
 			ImGui::PushFont(font);
 			return true;
