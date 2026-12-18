@@ -199,6 +199,9 @@ def collect_lease(timeout=30) -> dict:
             "box_now": float(kv["NOW"]), "filler_log_mtime": float(kv["FILLERLOG"]) if kv.get("FILLERLOG", "").strip().isdigit() else None}
 
 
+SLOT_FULL_ROW = re.compile(r"^(slot\d+)\s+(\S.*?)\s{2,}(True|False)\s+(True|False)\s+(True|False)\s+(yes|no)\b(.*)$")   # == dispatch.SLOT_ROW
+
+
 def collect_slots(timeout=90) -> dict:
     rc, out = run(PY + [str(tools_dir() / "lane_slot.py"), "status"], timeout, cwd=str(MAIN_ROOT))
     if rc is None or rc != 0:
@@ -208,7 +211,11 @@ def collect_slots(timeout=90) -> dict:
         if re.match(r"slot\d", ln):   # not the header row
             free = ln[75:81].strip() == "yes"
             claim = ln[81:].strip()
-            slots.append({"slot": ln[:8].strip(), "free": free, "stale": "STALE:" in claim, "retiring": "RETIRING" in ln[8:75]})   # lane_slot marks a busy slot with no lane activity
+            row = {"slot": ln[:8].strip(), "free": free, "stale": "STALE:" in claim, "retiring": "RETIRING" in ln[8:75]}   # lane_slot marks a busy slot with no lane activity
+            m = SLOT_FULL_ROW.match(ln)
+            if m:   # 12-17 18:50: the dispatcher needs branch/claim to tell a merge session's slot from a lane's (stripped rows counted 8 PC lanes for 5)
+                row.update(branch=m[2].strip(), clean=m[3] == "True", merged=m[5] == "True", claim=m[7].strip())
+            slots.append(row)
             claim = claim.split("STALE:")[0].strip()
             if claim:
                 claims.append(claim.split()[0])
@@ -1143,7 +1150,10 @@ def act_dispatch(p, now=None, rd=None, step=None):
             step = dispatch.step
         rows = ((rd or {}).get("slots") or {}).get("slots") or []
         # no slot reading (missing/failed/empty): None makes the dispatcher read lane_slot itself; [] would mean "no slot is free" and idle silently
-        return step(p.ops, mode, now, slots=[{"slot": s["slot"], "free": bool(s.get("free")), "stale": bool(s.get("stale")), "retiring": bool(s.get("retiring"))} for s in rows] or None)
+        # only full rows (branch/claim/clean/merged, as dispatch.parse_slots): 12-17 18:50 stripped rows hid merge-session slots, so they counted
+        # as PC lanes (8 for 5 lanes + a merge) and a finished merge's slot was never released; a "(not created)" row is no slot at all
+        rows = [s for s in rows if "branch" in s]
+        return step(p.ops, mode, now, slots=[{**s, "free": bool(s.get("free")), "stale": bool(s.get("stale")), "retiring": bool(s.get("retiring"))} for s in rows] or None)
     except Exception as ex:  # noqa: BLE001 - a dispatcher fault must never stop the watchdog
         return False, f"dispatch failed: {type(ex).__name__}: {ex}"[:200]
 
