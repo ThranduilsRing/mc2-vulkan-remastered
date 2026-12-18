@@ -331,7 +331,7 @@ void GameSoundSystem::playNextDataClip (void)
 		// ACCESS-01: caption the call once, when its first speech is really playing (never for dropped or silent speech).
 		if (!currentCaptioned && mc2::options::runtimePreferences().captions)
 			mc2::captions::hudQueue().push(mc2::captions::radioCaption(
-				currentMessage->pilot ? currentMessage->pilot->getName() : nullptr, currentMessage->msgType));
+				currentMessage->pilot && currentMessage->pilot->getName() ? currentMessage->pilot->getName() : "", currentMessage->msgType));
 		currentCaptioned = true;
 #endif
 		if (currentMessage->pilot)

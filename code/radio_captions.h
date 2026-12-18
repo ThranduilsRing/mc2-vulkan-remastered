@@ -1,10 +1,12 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <string>
+#include <string_view>
 
 #include "caption_queue.h"
 #include "dradio.h"
@@ -59,8 +61,8 @@ inline const char* radioLine(long messageType) {
 }
 
 // The caption for a call as it starts playing: the pilot's name as speaker ("" when unknown).
-inline Caption radioCaption(const char* pilotName, long messageType) {
-    return Caption{pilotName ? std::string(pilotName) : std::string(), radioLine(messageType), 0.f};
+inline Caption radioCaption(std::string_view pilotName, long messageType) {
+    return Caption{std::string(pilotName), radioLine(messageType), 0.f};
 }
 
 // Where the caption box sits: centred, its bottom edge at kBottomFraction of the screen height (above the bottom HUD
@@ -70,8 +72,7 @@ inline constexpr float kPad = 6.f;
 struct Box { float x0, y0, x1, y1; };
 inline Box captionBox(float screenW, float screenH, float textW, float textH) {
     const float w = textW + 2.f * kPad, h = textH + 2.f * kPad;
-    float x0 = (screenW - w) * 0.5f;
-    if (x0 < 0.f) x0 = 0.f;
+    const float x0 = std::max(0.f, (screenW - w) * 0.5f);
     const float y1 = screenH * kBottomFraction;
     return Box{x0, y1 - h, x0 + w, y1};
 }
