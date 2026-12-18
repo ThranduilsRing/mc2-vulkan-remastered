@@ -23,6 +23,8 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include "campaign_preview.h"
 #include "resource_messages.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "mc2x_catalogue.h"
+#include "Platform/Process.hpp"
 #include <memory>
 
 #ifndef GAMESOUND_H
@@ -201,7 +203,8 @@ void MPLoadMap::seedDialog( bool bSeedSingle )
 			if ( other.group != groups[group] )
 				continue;
 			std::string pack, stem;
-			if ( !PlayerFrontEnd::splitPackMission( other.key, pack, stem ) || stem == "gaea_peaks_01" )
+			const bool catalogueRow = !mc2::mc2x_catalogue::rowLink( other.key ).empty();	// not installed: OK opens its download page
+			if ( !catalogueRow && ( !PlayerFrontEnd::splitPackMission( other.key, pack, stem ) || stem == "gaea_peaks_01" ) )
 				continue;
 			auto pEntry = std::make_unique<aLocalizedListItem>();
 			*pEntry = templateItem;
@@ -511,6 +514,16 @@ int	MPLoadMap::handleMessage( unsigned long message, unsigned long who)
 	{
 		rulesRequested = bIsSingle;	// not a dialog exit: the menu opens the rules dialog over this one
 		return 1;
+	}
+
+	if ( who == YES && bIsSingle )
+	{
+		// A catalogue row is not installed: OK opens its vetted source page (no download or install here) and the list stays up.
+		if ( const auto link = mc2::mc2x_catalogue::rowLink( selMapName ); !link.empty() )
+		{
+			mc2::platform::OpenUrl( link.c_str() );
+			return 1;
+		}
 	}
 
 	status = who;
