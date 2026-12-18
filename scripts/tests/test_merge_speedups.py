@@ -528,6 +528,16 @@ def test_gate_proofs_dir_routes_log_and_commands(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="no stages selected"):
         gate.execute([], "head", dry_run=True)
     monkeypatch.delenv("MC2_IN_GATE", raising=False)
+    # Hermetic (merge-1217-200152 contracts FAIL): main() hashes ROOT/build64-ninja/mc2.exe even on --dry-run, and inside a gate
+    # ROOT is the merge slot whose live exe is being linked/run (PermissionError on A:/Games/mc2-slot02/build64-ninja/mc2.exe).
+    # Point ROOT at an empty tmp tree and refuse any read of the real tree's exe.
+    real_exe = os.path.realpath(gate.ROOT / "build64-ninja" / "mc2.exe")
+    real_sha = gate.gate_reuse._file_sha
+    def guarded_sha(path):
+        assert os.path.realpath(path) != real_exe, "test read the live slot exe"
+        return real_sha(path)
+    monkeypatch.setattr(gate.gate_reuse, "_file_sha", guarded_sha)
+    monkeypatch.setattr(gate, "ROOT", tmp_path / "root")
     monkeypatch.setattr(gate, "git", lambda *a: "head")
     seen = []
     monkeypatch.setattr(gate, "execute", lambda steps, *a: seen.extend(steps) or 0)
