@@ -878,10 +878,11 @@ long Mech3DAppearance::render (long depthFixup)
 							if (!live || !fx)
 								continue;
 							++dustDrawRows;
-							mc2::fmt::print_err("[DUST_POOF v1] event=draw id={:x} t={:.2f} foot={} slot={:d} waking={:d} effects={:d} executed={:d} vertexLimit={:d}\n",
-								reinterpret_cast<uintptr_t>(this), scenarioTime, foot ? "L" : "R", mc2::fmt::as_i32(i), isWaking ? 1 : 0,
-								useNonWeaponEffects ? 1 : 0, fx->IsExecuted() ? 1 : 0, MLRVertexLimitReached ? 1 : 0);
-						}
+							if (mc2_diag::tagRequested("DUST_POOF"))
+								mc2::fmt::print_err("[DUST_POOF v1] event=draw id={:x} t={:.2f} foot={} slot={:d} waking={:d} effects={:d} executed={:d} vertexLimit={:d}\n",
+									reinterpret_cast<uintptr_t>(this), mc2::render_view::clock().scenarioTime, foot ? "L" : "R", mc2::fmt::as_i32(i), isWaking ? 1 : 0,
+									useNonWeaponEffects ? 1 : 0, fx->IsExecuted() ? 1 : 0, MLRVertexLimitReached ? 1 : 0);
+							}
 				if (!isWaking && useNonWeaponEffects)
 				{
 					for (long i=0;i<MAX_DUST_POOFS;i++)
