@@ -27,7 +27,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_2896"
+          "type": "_2844"
         }
       ],
       "name": "sunRows"
@@ -98,10 +98,17 @@
           "type": "uint"
         },
         {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMaxTreeTopZ",
+          "offset": 32,
+          "type": "float"
+        },
+        {
           "array_stride": 4,
           "matrix_stride": null,
           "name": "sunWaterOcc",
-          "offset": 32,
+          "offset": 36,
           "type": "uint"
         }
       ],
@@ -128,7 +135,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_1987"
+          "type": "_1935"
         }
       ],
       "name": "poolLights"
@@ -154,7 +161,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_1111"
+          "type": "_1086"
         }
       ],
       "name": "uPropMaterials"
@@ -281,6 +288,13 @@
           "name": "poolI",
           "offset": 144,
           "type": "ivec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "albedoExtent",
+          "offset": 160,
+          "type": "_565"
         }
       ],
       "name": "ColorFrameUBO_std140"
@@ -1125,7 +1139,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_4806"
+          "type": "_4755"
         }
       ],
       "name": "MoverShadowFrame_std140"
@@ -1138,7 +1152,7 @@
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "_706"
+          "type": "_709"
         },
         {
           "array_stride": null,
@@ -1166,7 +1180,7 @@
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "_708"
+          "type": "_711"
         },
         {
           "array_stride": null,

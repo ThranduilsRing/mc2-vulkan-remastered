@@ -11,7 +11,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_949"
+          "type": "_954"
         }
       ],
       "name": "sunRows"
@@ -82,10 +82,17 @@
           "type": "uint"
         },
         {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMaxTreeTopZ",
+          "offset": 32,
+          "type": "float"
+        },
+        {
           "array_stride": 4,
           "matrix_stride": null,
           "name": "sunWaterOcc",
-          "offset": 32,
+          "offset": 36,
           "type": "uint"
         }
       ],

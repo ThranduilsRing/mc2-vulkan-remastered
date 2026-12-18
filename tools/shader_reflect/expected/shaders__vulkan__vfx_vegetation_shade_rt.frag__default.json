@@ -22,7 +22,7 @@
           "matrix_stride": null,
           "name": "sunRows",
           "offset": 0,
-          "type": "_2273"
+          "type": "_2278"
         }
       ],
       "name": "SunMaterialRows"
@@ -93,10 +93,17 @@
           "type": "uint"
         },
         {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMaxTreeTopZ",
+          "offset": 32,
+          "type": "float"
+        },
+        {
           "array_stride": 4,
           "matrix_stride": null,
           "name": "sunWaterOcc",
-          "offset": 32,
+          "offset": 36,
           "type": "uint"
         }
       ],
@@ -123,7 +130,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_3323"
+          "type": "_3328"
         }
       ],
       "name": "poolLights"
@@ -1010,7 +1017,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_1402"
+          "type": "_1407"
         }
       ],
       "name": "MoverShadowFrame_std140"

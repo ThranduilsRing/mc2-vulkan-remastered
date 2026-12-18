@@ -21,6 +21,7 @@ layout(std430, set=MC2_SUN_TLAS_SET, binding=3) readonly buffer SunVboParams {
     uint sunTreesPresent;
     uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
     uint sunLampMoverMask;   // movers a lamp ray traces (mechs included at night), 0 without a mover TLAS
+    float sunMaxTreeTopZ;    // world z above which no tree geometry exists (static tree AABB tops incl. sway padding); 1e9 = unbounded
     uint sunWaterOcc[];      // water island only (PERF-55, vk_rt_scene.h sunCasterOccupancy); empty elsewhere
 };
 layout(set=MC2_SUN_TLAS_SET, binding=4) uniform sampler2DArray sunAlphaOff0;
@@ -258,6 +259,8 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
         // Replacing the baked tree mask needs a ray that reaches past the far edge of the map.
         vec3 sun = normalize(moverFrame.sun.xyz);
         float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
+        // Exact: a ray above the tallest tree top (sway included) cannot hit a tree.
+        if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunMaxTreeTopZ + 1.0 - (worldPos.z + N.z * 0.5)) / sun.z));
         nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
     }
     float under = smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z);

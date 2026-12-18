@@ -237,6 +237,8 @@ public:
     std::map<VkDeviceAddress, AccelStructure> treeRest;
     AccelStructure treeTlas;
     bool treesPresent = false;
+    float maxTreeTopZ = 1e9f;                       // world z of the highest static tree AABB top incl. sway padding (sun tree ray cap); 1e9 = unbounded
+    bool treeTopDirty = true;                       // the tree set, their bounds or the sway padding changed
     std::map<VkDeviceAddress, std::array<float, 6>> sunCasterBounds;
     std::vector<Mover> movers;                      // sorted by key
     uint32_t nextSlot = 0;
@@ -294,7 +296,7 @@ public:
     TerrainGrid terrainGrid;                        // MC2_VK_RT_SELFTEST only
     uint32_t propStride = 0;
     struct SunParamsSlice {
-        std::array<uint32_t, 8> params;
+        std::array<uint32_t, 9> params;
         FrameAlloc slice;
     };
     uint64_t sunParamsFrame = ~0ull;
@@ -1167,6 +1169,33 @@ VkAccelerationStructureKHR_T* sunShadowTlas() {
 }
 
 // PERF-55 S1: world boxes of the instances the static sun ray (mask 0x0C) can hit; one without BLAS bounds disables the skip (infinite box).
+
+// World z above which no static tree geometry exists: each tree instance's rest AABB (sunCasterBounds) padded by the type's sway padding
+// (swayPadding, from the tree sway shader's 1.5/0.9 amplitudes), through the instance transform. A tree with no bounds leaves it unbounded (1e9).
+static float treeTopZ(State& s) {
+    if (!s.treeTopDirty) return s.maxTreeTopZ;
+    s.treeTopDirty = false;
+    std::map<VkDeviceAddress, float> padByBlas;
+    for (size_t ty = 0; ty < s.propBlas.size(); ++ty)
+        if (s.propBlas[ty]) padByBlas[s.propBlas[ty].address()] = ty < s.swayPadding.size() ? s.swayPadding[ty] + 0.01f : 0.0f;
+    float top = -std::numeric_limits<float>::infinity();
+    for (const auto& instance : s.staticInst) {
+        if (!(instance.mask & kMaskTree)) continue;
+        const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference);
+        const auto pad = padByBlas.find(instance.accelerationStructureReference);
+        if (it == s.sunCasterBounds.end() || pad == padByBlas.end() || !std::isfinite(it->second[2]) || !std::isfinite(it->second[5])) {
+            top = 1e9f;
+            break;
+        }
+        const auto& row = instance.transform.matrix[2];
+        float hi = row[3];
+        for (int j = 0; j < 3; ++j)
+            hi += std::max(row[j] * it->second[j], row[j] * it->second[j + 3]) + std::abs(row[j]) * pad->second;
+        top = std::max(top, hi);
+    }
+    s.maxTreeTopZ = std::isfinite(top) ? top : 1e9f;
+    return s.maxTreeTopZ;
+}
 static void updateWaterOcc(State& s, float floorZ) {
     float sun[4]{};
     if (!s.tlas || !readMoverShadowSun(sun)) {
@@ -1240,8 +1269,8 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
-    const std::array<uint32_t, 8> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask};
+    const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
+        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;
@@ -1717,6 +1746,7 @@ void noteTerrain(const TerrainSource& t) {
     if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it references the replaced BLASes; the next mover frame rebuilds it
     s.staticInst = std::move(s.pendingInst);
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
+    s.treeTopDirty = true;
     s.moverTlasDirty = true;
     publishMaterials(*ctx, s);
     if (treeControl()) publishTreeControl(*ctx, s);
@@ -2128,6 +2158,7 @@ static void updatePropsNow(uint64_t propVbo) {
         ctx->retire(std::move(s.moverTlas));
     s.staticInst = std::move(s.pendingInst);
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
+    s.treeTopDirty = true;
     s.moverTlasDirty = true;
     { mc2_hitch2::Scope hs("rt.publishMat"); publishMaterials(*ctx, s); }
     if (treeControl()) {
@@ -2180,6 +2211,7 @@ static void updatePropsNow(uint64_t propVbo) {
         s.propTried[ty] = 1;
         s.swayPadding[ty] = swayPadding[ty];
     }
+    s.treeTopDirty = true;
     s.propGen = gen;
     s.propGenFailed = kNone;
     s.propNeedFailed = 0;
@@ -2250,6 +2282,7 @@ void invalidateProps() {
     s.staticInst.clear();
     s.pendingInst.clear();
     s.sunCasterBounds.clear();
+    s.treeTopDirty = true;
     if (s.treeTlas) ctx.retire(std::move(s.treeTlas));
     for (auto& [source, rest] : s.treeRest)
         if (rest) ctx.retire(std::move(rest));

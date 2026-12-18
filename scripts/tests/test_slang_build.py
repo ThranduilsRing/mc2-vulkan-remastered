@@ -223,9 +223,9 @@ def test_water_occupancy_uses_runtime_ssbo_length(tmp_path):
                    check=True, **console_child.child_kwargs(redirected=True))
     text = subprocess.check_output([shader_common.find_tool("spirv-dis"), str(spv)], text=True,
                                    **console_child.child_kwargs(redirected=True))
-    assert re.search(r"OpArrayLength %uint %sunParams 7\b", text)
-    record = re.search(r'OpMemberName (%\w+) 7 "sunWaterOcc"', text)[1]
-    assert re.search(r"OpMemberDecorate " + record + r" 7 Offset 32\b", text)
+    assert re.search(r"OpArrayLength %uint %sunParams 8\b", text)
+    record = re.search(r'OpMemberName (%\w+) 8 "sunWaterOcc"', text)[1]
+    assert re.search(r"OpMemberDecorate " + record + r" 8 Offset 36\b", text)
 
 
 def test_defines_entries_and_column_major_reach_slangc(tmp_path, monkeypatch):

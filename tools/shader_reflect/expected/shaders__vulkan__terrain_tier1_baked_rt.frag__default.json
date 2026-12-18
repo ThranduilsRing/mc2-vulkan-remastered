@@ -22,7 +22,7 @@
           "matrix_stride": null,
           "name": "sunRows",
           "offset": 0,
-          "type": "_13658"
+          "type": "_13730"
         }
       ],
       "name": "SunMaterialRows"
@@ -93,10 +93,17 @@
           "type": "uint"
         },
         {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMaxTreeTopZ",
+          "offset": 32,
+          "type": "float"
+        },
+        {
           "array_stride": 4,
           "matrix_stride": null,
           "name": "sunWaterOcc",
-          "offset": 32,
+          "offset": 36,
           "type": "uint"
         }
       ],
@@ -136,7 +143,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_15848"
+          "type": "_15967"
         }
       ],
       "name": "poolLights"
@@ -1023,7 +1030,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_1667"
+          "type": "_1688"
         }
       ],
       "name": "MoverShadowFrame_std140"
@@ -1036,7 +1043,7 @@
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "_1064"
+          "type": "_1086"
         },
         {
           "array_stride": null,
@@ -1064,7 +1071,7 @@
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "_1067"
+          "type": "_1089"
         },
         {
           "array_stride": null,
@@ -1154,14 +1161,14 @@
           "matrix_stride": null,
           "name": "level",
           "offset": 0,
-          "type": "_1067"
+          "type": "_1089"
         },
         {
           "array_stride": null,
           "matrix_stride": null,
           "name": "rect",
           "offset": 48,
-          "type": "_1067"
+          "type": "_1089"
         }
       ],
       "name": "TerrainCacheInfo_std140"
