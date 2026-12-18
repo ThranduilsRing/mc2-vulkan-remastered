@@ -6,7 +6,6 @@ import argparse
 import json
 from pathlib import Path
 
-from .campaign import campaign_stems
 from .emit import convert_mission
 
 
@@ -14,7 +13,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--mc1", type=Path, required=True, help="MC1 install holding MISSION.FST and TERRAIN.FST")
     ap.add_argument("--scenario", help="e.g. mis0101")
-    ap.add_argument("--campaign", choices=("dm",), help="convert a whole campaign: dm = Desperate Measures (xmechcmdr1.fit, stems mc1dm_<nn>)")
+    ap.add_argument("--campaign", choices=("base", "dm", "all"), help="convert a whole campaign and write its MC2 campaign file: base = MC1 (mc1_<nnnn> + extra mis0506), dm = Desperate Measures (stems mc1dm_<nn>), all = both")
     ap.add_argument("--template", type=Path, default=Path("A:/Games/mc2-srcdata"),  # drive-path: ok operator CLI on the PC; --template overrides
                     help="stock MC2 data root with missions/mc2_01.pak (never v0.4)")
     ap.add_argument("--out", type=Path, required=True, help="the target install's data/missions")
@@ -23,13 +22,9 @@ def main() -> None:
     args = ap.parse_args()
     install = None if args.no_content_check else (args.install or args.out.resolve().parent.parent)
     if args.campaign:
-        results = []
-        for stem, scenario in campaign_stems(args.mc1, args.campaign):
-            try:
-                results.append(convert_mission(args.mc1, scenario, args.template, args.out, stem=stem, install_root=install))
-            except Exception as exc:   # one bad mission must not hide the others
-                results.append({"stem": stem, "scenario": scenario, "error": f"{type(exc).__name__}: {exc}"})
-        print(json.dumps(results, indent=1))
+        from .campaign_emit import convert_campaign
+        keys = ["base", "dm"] if args.campaign == "all" else [args.campaign]
+        print(json.dumps(convert_campaign(args.mc1, keys, args.template, args.out, install), indent=1))
         return
     if not args.scenario:
         ap.error("--scenario or --campaign is required")
