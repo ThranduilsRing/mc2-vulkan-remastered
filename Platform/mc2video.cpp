@@ -732,6 +732,11 @@ static void uploadFrameToTexture(VideoSession* s)
               dst, dstLine);
 
     gos_UnLockTexture(s->texHandle);
+    if (!s->frameReady) {
+        // RELEASE-10: the first picture of the first movie this process plays (the startup logo movie), for the launch timeline.
+        static bool firstMovieFrame = true;
+        if (std::exchange(firstMovieFrame, false)) startup_phase("first_movie_frame_uploaded");
+    }
     s->frameReady = true;
     if (s_videoTrace && s->decodedPTS >= s->nextSyncTrace) {
         double audioPTS = videoMasterClock(s);
