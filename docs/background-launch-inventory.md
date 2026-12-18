@@ -37,7 +37,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/run_visual_capture.py` | 655 | `nofocus.spawn` | offscreen |
 | `scripts/run_visual_capture.py` | 1043 | `nofocus.spawn` | offscreen |
 | `scripts/screen_shot.py` | 103 | `nofocus.spawn` | offscreen |
-| `scripts/smoke_lib/runner.py` | 348 | `nofocus.spawn` | offscreen |
+| `scripts/smoke_lib/runner.py` | 349 | `nofocus.spawn` | offscreen |
 | `scripts/sweep_campaign.py` | 130 | `nofocus.spawn` | offscreen |
 | `scripts/sweep_campaign.py` | 234 | `nofocus.spawn` | offscreen |
 | `scripts/test_release_zip_install.py` | 638 | `nofocus.spawn` | offscreen |
@@ -58,10 +58,10 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/tests/test_nofocus_env.py` | 49 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_nofocus_env.py` | 88 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 71 | `nofocus.run` | offscreen |
-| `scripts/tests/test_shadow_bake_init.py` | 187 | `nofocus.run` | offscreen |
-| `scripts/tests/test_shadow_bake_init.py` | 352 | `nofocus.run` | offscreen |
-| `scripts/tests/test_shadow_bake_init.py` | 401 | `nofocus.run` | offscreen |
-| `scripts/tests/test_shadow_bake_init.py` | 494 | `nofocus.run` | offscreen |
+| `scripts/tests/test_shadow_bake_init.py` | 188 | `nofocus.run` | offscreen |
+| `scripts/tests/test_shadow_bake_init.py` | 353 | `nofocus.run` | offscreen |
+| `scripts/tests/test_shadow_bake_init.py` | 402 | `nofocus.run` | offscreen |
+| `scripts/tests/test_shadow_bake_init.py` | 495 | `nofocus.run` | offscreen |
 | `scripts/tests/test_vk_device_fault.py` | 48 | `nofocus.run` | offscreen |
 | `scripts/tests/test_vk_device_fault.py` | 115 | `nofocus.run` | offscreen |
 | `tests/smoke/object_visual_diff.py` | 123 | `nofocus.run` | offscreen |
