@@ -409,7 +409,7 @@ def collect_hb(p: Paths, now=None) -> list:
     return out
 
 
-GUARD_ALARMS = ("slot_override_refused", "lane_zombie", "farm_refused", "laptop_mc2_refused", "tooling_push_red")   # main_red_alarm push (tooling_push_red); scripts/slot_lock.alarm (lane_slot, dispatch, merge_run, ninja_build); farm_feeder.guard_alarm (farm_refused); laptop_gate (laptop_mc2_refused)
+GUARD_ALARMS = ("slot_override_refused", "lane_zombie", "farm_refused", "laptop_mc2_refused", "tooling_push_red", "nightly_gate_refused")   # main_red_alarm push (tooling_push_red); scripts/slot_lock.alarm (lane_slot, dispatch, merge_run, ninja_build); farm_feeder.guard_alarm (farm_refused); laptop_gate (laptop_mc2_refused)
 GUARD_ALARM_TTL_S = 3600
 
 

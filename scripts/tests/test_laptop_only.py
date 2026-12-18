@@ -11,6 +11,16 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import laptop_gate  # noqa: E402
 import merge_gate  # noqa: E402
 
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _nightly_opted_in(monkeypatch):
+    """These tests exercise the nightly path itself: opt in in-process only (no env, no flag file, so no child inherits it).
+    The hard-off guard has its own tests in test_nightly_guard.py."""
+    import nightly_guard
+    monkeypatch.setattr(nightly_guard, "check", lambda who, ops=None: 0)
+
 
 def _ssh_fails(monkeypatch, stderr="Connection timed out"):
     calls = []
