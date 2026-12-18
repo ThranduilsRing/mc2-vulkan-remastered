@@ -342,11 +342,11 @@ def test_ivec4_annotation_needs_int32_quad():
 
 
 @pytest.mark.parametrize("header,size,block", [
-    ("GpuColorFrameUBO.h", 160, "ColorFrameUBO"),  # sun/ambient and night state live in EnvironmentUBO
+    ("GpuColorFrameUBO.h", 224, "ColorFrameUBO"),  # includes four albedo bucket extent vectors
     ("GpuMechFrameUBO.h", 272, "MechFrameUBO"),  # no private environment tail
     ("GpuLegacyFrameUBO.h", 80, "LegacyFrameUBO"),
 ])
-def test_vk_frame_ubos_are_registered_with_their_historical_sizes(header, size, block):
+def test_vk_frame_ubos_are_registered_with_their_expected_sizes(header, size, block):
     entry = [s for s in g.STRUCTS if s[0].endswith(header)]
     assert entry, "%s must be a gpu_abi struct" % block
     with open(os.path.join(ROOT, entry[0][0]), encoding="utf-8") as f:

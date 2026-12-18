@@ -55,9 +55,15 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
     // own normal, rebuilt from the depth neighbours, replaces it for a static prop's lookups and carries a mech's mover ray.
     float3 Nf = N;
     {
-        float2 px = 1.0 / float2(texSize2D(sceneDepthTex));
-        float dr = sceneDepthTex.Sample(TexCoord + float2(px.x, 0.0)).r, dl = sceneDepthTex.Sample(TexCoord - float2(px.x, 0.0)).r;
-        float du = sceneDepthTex.Sample(TexCoord - float2(0.0, px.y)).r, dd = sceneDepthTex.Sample(TexCoord + float2(0.0, px.y)).r;
+        float2 extent = float2(texSize2D(sceneDepthTex));
+        float2 px = 1.0 / extent;
+        float2 pixel = floor(TexCoord * extent);
+        // Gather order is bottom-left, bottom-right, top-right, top-left.
+        // Centre each footprint between its four texels; the depth sampler clamps at the screen edge.
+        float4 downRight = sceneDepthTex.GatherRed((pixel + 1.0) * px);
+        float4 upLeft = sceneDepthTex.GatherRed(pixel * px);
+        float dr = downRight.z, dl = upLeft.x;
+        float du = upLeft.z, dd = downRight.x;
         bool right = abs(dr - depth) < abs(dl - depth), down = abs(dd - depth) < abs(du - depth), facetFound = true;
         if (!prop) {
             // On a mech the nearer-depth neighbour beside a crease, silhouette or mesh crack can lie on the next facet, whose normal then

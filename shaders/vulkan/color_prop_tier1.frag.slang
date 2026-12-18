@@ -289,7 +289,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // `frac(v_uv) * float2(uvScaleX, uvScaleY)`.
         float2  uvSampledOn = frac(vUv) * vUvScale;
         const int bucketOn = propBucketOf(vLayerOn);
-        float2  tsOn = float2(texSize2D(uAlbedoOn[NonUniformResourceIndex(bucketOn)]).xy);
+        float2  tsOn = uFrame.albedoExtent[bucketOn].zw;
         float lodOn = propIsoLod(uvGradX, uvGradY, tsOn);
         // Gradient sampling so the player's prop anisotropy applies; tree cards keep the isotropic footprint (canopy alpha unchanged).
         float2 gxOn = uvGradX, gyOn = uvGradY;
@@ -313,7 +313,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // uvScale defaults to 1.0 for the common single-texture types so this is a
         // no-op there).
         const int bucketOff = vLayer >= 0 ? propBucketOf(vLayer) : 0;
-        const float2 tsOff = float2(texSize2D(uAlbedo[NonUniformResourceIndex(bucketOff)]).xy);
+        const float2 tsOff = uFrame.albedoExtent[bucketOff].xy;
         float2 gxOff = uvGradX, gyOff = uvGradY;
         if (vTree.y > 0.5) propIsoGrad(gxOff, gyOff, tsOff);   // tree cards: isotropic, as for the alpha-ON group
         float4 texOff = vLayer >= 0 ? uAlbedo[NonUniformResourceIndex(bucketOff)].SampleGrad(float3(frac(vUv) * vUvScale, float(propBucketLayer(vLayer))),

@@ -176,7 +176,7 @@ struct FroxelParams {
     float invViewProj[16];
     int32_t grid[4];
     float medium[4];
-    int32_t shaft[4];                      // x = lights in shaftLights, y = shaft tile mask row stride
+    int32_t shaft[4];                      // x = light count, y = tile mask row stride, z = exact height image ready
     uint32_t shaftLights[kMaxShaftLights];  // uvec4[8]
     ShaftCone cone[kMaxShaftLights];       // per listed light, same order as shaftLights
 };
@@ -354,6 +354,7 @@ struct gosPostProcess::VkPostFogNative {
         mc2vk::OwnedCommandPool cpool;   // per-frame-slot pool: vkResetCommandPool instead of per-cb reset
         mc2vk::OwnedBuffer edgeUbo, oobUbo, valleyUbo;
         VkDescriptorSet froxelSet = VK_NULL_HANDLE;
+        mc2vk::DescWriteStamp fogHeightStamp;
         mc2vk::OwnedBuffer froxelUbo;
         mc2vk::OwnedBuffer shaftTileMasks;   // one uint per 16x16 tile: the lamp slots whose rect reaches it
         uint32_t* shaftTileMapped = nullptr;
@@ -545,9 +546,9 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
 
     // Descriptor layout / pool / 3 sets (subgraph interface: 0=sampler, 1=UBO, frag). VALLEY-FOG (ground-fog-4) adds
     // 2 = the fog-floor SSBO and 3 = the terrain static-shadow mask copy.
-    // The froxel set uses binding 4 to write the grid and binding 5 to sample it.
+    // The froxel set uses bindings 4/5 for the grid and binding 6 for the shaft height image.
     {
-        VkDescriptorSetLayoutBinding binds[7]{};
+        VkDescriptorSetLayoutBinding binds[8]{};
         binds[0].binding = 0; binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         binds[0].descriptorCount = 1; binds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         binds[1].binding = 1; binds[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -559,12 +560,13 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         binds[6] = {25, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};   // the valley fog's RT sun cache copy
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 7; lci.pBindings = binds;
+        binds[7] = {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        lci.bindingCount = static_cast<uint32_t>(std::size(binds)); lci.pBindings = binds;
         if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { r = vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); return r; })) {
             vlog("vkCreateDescriptorSetLayout failed (%d).", static_cast<int>(r)); return false;
         }
         VkDescriptorPoolSize sizes[] = {
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12 * mc2vk::kMaxFramesInFlight},
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16 * mc2vk::kMaxFramesInFlight},
             {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8 * mc2vk::kMaxFramesInFlight},
             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * mc2vk::kMaxFramesInFlight},
             {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 * mc2vk::kMaxFramesInFlight},
@@ -618,7 +620,7 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         VkDescriptorBufferInfo oobUboInfo { frame.oobUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo valleyUboInfo { frame.valleyUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo lutInfo{frame.atmosphereLuts.get(), 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet writes[12]{};
+        VkWriteDescriptorSet writes[13]{};
         const VkDescriptorBufferInfo tileInfo{frame.shaftTileMasks.get(), 0, VK_WHOLE_SIZE};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = frame.edgeSet; writes[0].dstBinding = 0; writes[0].descriptorCount = 1;
@@ -656,7 +658,10 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
                       VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &lutInfo, nullptr};
         writes[11] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.froxelSet, 2, 0, 1,
                       VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &tileInfo, nullptr};
-        vkUpdateDescriptorSets(s->device, 12, writes, 0, nullptr);
+        writes[12] = writes[0];   // valid fallback; sampled only when a matching height view is bound
+        writes[12].dstSet = frame.froxelSet;
+        writes[12].dstBinding = 6;
+        vkUpdateDescriptorSets(s->device, static_cast<uint32_t>(std::size(writes)), writes, 0, nullptr);
     }
 
     // Pipelines over one fullscreen-triangle vertex shader (edge_fog.vert) — fixed-function state IDENTICAL to the subgraph's
@@ -1079,6 +1084,16 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
                 if (froxel.shaftLights[k] < poolCount) buildShaftCone(pool[froxel.shaftLights[k]], viewProj_, froxel.cone[k]);
         }
         froxel.shaft[1] = static_cast<int32_t>(shaftTilesX(s->width));
+        froxel.shaft[2] = ground->fogHeightView != VK_NULL_HANDLE ? 1 : 0;
+        // Update only the retired parity, before either inject or composite records its set.
+        const VkImageView heightView = ground->fogHeightView ? ground->fogHeightView : s->depthSampleView.get();
+        if (frame.fogHeightStamp.needsWrite({mc2vk::descKeyWord(frame.froxelSet), mc2vk::descKeyWord(heightView),
+                                             ground->fogHeightVersion, 0})) {
+            const VkDescriptorImageInfo image{s->depthSampler.get(), heightView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.froxelSet, 6, 0, 1,
+                                             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &image};
+            vkUpdateDescriptorSets(s->device, 1, &write, 0, nullptr);
+        }
         if (void* tiles = frame.shaftTileMasks.map()) {
             auto* words = static_cast<uint32_t*>(tiles);
             buildShaftTileMasks(std::span<const ShaftCone>(froxel.cone, static_cast<size_t>(froxel.shaft[0])), s->width, s->height, std::span<uint32_t>(words, shaftTileCount(s->width, s->height)));
