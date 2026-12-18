@@ -75,6 +75,7 @@ def compare(game: str, game_bg: "list[str]", toy: str, toy_bg: "list[str]", thr:
         "px_diff_pct": round(100.0 * (1.0 - num / den), 2) if den > 0 else None,
         "px_over_8_pct": round(100.0 * (residual[union].max(axis=1) > 8).mean(), 4) if union.any() else None,
         "game_len_px": round(extent(mg), 1), "toy_len_px": round(extent(mt), 1),
+        "frame_px": int(mg.size),
         "_residual": residual, "_union": union,
     }
 

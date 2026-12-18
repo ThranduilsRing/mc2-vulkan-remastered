@@ -34,6 +34,21 @@ def ages(directory: Path, max_age: float = 3.0) -> "list[tuple[str, float, float
     return [(n, a, t) for n, a, t in out if a <= max_age]
 
 
+def first_fire(directory: Path) -> "float | None":
+    log = next(iter(sorted(directory.glob("*sequence.log"))), None)
+    if log is None:
+        return None
+    fires = [float(m.group(1)) for line in log.read_text(errors="replace").splitlines() if (m := FIRE.search(line))]
+    return min(fires) if fires else None
+
+
+def scenario_time(directory: Path, name: str) -> "float | None":
+    js = directory / (Path(name).stem + ".json")
+    if not js.exists():
+        return None
+    return json.loads(js.read_text()).get("sim_identity", {}).get("scenario_time")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", type=Path)
