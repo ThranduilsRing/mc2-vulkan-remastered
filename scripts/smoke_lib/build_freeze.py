@@ -14,7 +14,7 @@ everything is resumed. Bounds, so a freeze can never wedge a lane:
 
 Only lane build tools are frozen: cl link lib ninja cmake clang* slangc glslang* dxc rc mt, and python running pytest, and only when the command line
 or working directory is under a lane tree (A:/Games/mc2-slot*, A:/Games/mc2-wt-*, F:/mc2-tmp, wt-pool*). Never the owner's builds, the game, ClaudeWatch,
-git, ssh, Claude/Codex sessions, system processes, or this process and its ancestors.
+git, ssh, Claude/Codex sessions, system processes, merge windows, or this process and its ancestors.
 
   py -3 scripts/smoke_lib/build_freeze.py scan      # what a freeze would suspend now (nothing is suspended)
   py -3 scripts/smoke_lib/build_freeze.py status
@@ -139,22 +139,32 @@ def _ancestors(procs: dict[int, Proc], pid: int) -> set[int]:
     return seen
 
 
-def select_targets(procs: Iterable[Proc], me: Optional[int] = None) -> list[Proc]:
-    """Lane build roots plus all their unprotected descendants; never this process, its ancestors or its descendants."""
+def _is_merge_driver(proc: Proc) -> bool:
+    if not _norm(proc.name).startswith(("python", "py.exe")):
+        return False
+    args = _norm(proc.cmdline).split()
+    return "--window" in args and any(arg.strip('"').rsplit("/", 1)[-1] == "merge_run.py" for arg in args[1:])
+
+
+def select_targets(procs: Iterable[Proc], me: Optional[int] = None, *, protect_merges: bool = False) -> list[Proc]:
+    """Lane build roots and their unprotected descendants, excluding this process tree and its ancestors."""
     by_pid = {p.pid: p for p in procs}
     me = os.getpid() if me is None else me
     skip = _ancestors(by_pid, me)
     children: dict[int, list[Proc]] = {}
     for p in by_pid.values():
         children.setdefault(p.ppid, []).append(p)
-    # our own children (the game being timed) are never touched
-    stack, mine = [me], set()
+    # Merge contracts use the same slot paths as lane pytest. A timing freeze must
+    # spare the merge tree so its wall-clock watchdogs can keep running.
+    protected_roots = {p.pid for p in by_pid.values() if _is_merge_driver(p)} if protect_merges else set()
+    skip.update(protected_roots)
+    stack, descendants = [me, *protected_roots], set()
     while stack:
         for c in children.get(stack.pop(), []):
-            if c.pid not in mine:
-                mine.add(c.pid)
+            if c.pid not in descendants:
+                descendants.add(c.pid)
                 stack.append(c.pid)
-    skip |= mine
+    skip |= descendants
     chosen: dict[int, Proc] = {}
     for p in by_pid.values():
         if p.pid in skip or p.pid in chosen or not is_lane_build_root(p.name, p.cmdline, p.cwd):
@@ -274,7 +284,7 @@ class BuildFreeze:
         with self._lock:
             if self._stop.is_set() or self.clock() >= self.deadline:
                 return 0
-            new = [q for q in select_targets(self.lister()) if q.pid not in self.frozen]
+            new = [q for q in select_targets(self.lister(), protect_merges=True) if q.pid not in self.frozen]
             for q in new:
                 self.frozen[q.pid] = q
             if new:
@@ -409,7 +419,7 @@ def loading_report(cores: list[int], *, window_s: float = 1.0, top: int = 6) -> 
 def main(argv=None) -> int:
     cmd = (argv if argv is not None else sys.argv[1:]) or ["status"]
     if cmd[0] == "scan":
-        for q in select_targets(list_procs()):
+        for q in select_targets(list_procs(), protect_merges=True):
             print(q.pid, q.name, q.cmdline[:140])
         return 0
     if cmd[0] == "status":

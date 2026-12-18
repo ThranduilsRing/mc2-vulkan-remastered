@@ -79,6 +79,21 @@ def test_select_targets_walks_descendants_but_spares_protected_self_and_ancestor
     assert got == [10, 11, 12, 40]
 
 
+def test_timing_freeze_spares_merge_contracts_and_their_children():
+    procs = [
+        P(10, 0, "pythonw.exe", 'pythonw "C:/live bundle/tools/ops/merge_run.py" --window merge-test', LANE),
+        P(11, 10, "python.exe", "python scripts/merge_gate.py", LANE),
+        P(12, 11, "bash.exe", "bash scripts/check-contracts.sh", LANE),
+        P(13, 12, "python.exe", "python -m pytest scripts/tests/test_row_watchdog.py", LANE),
+        P(14, 13, "python.exe", "python -c print_loop", LANE),
+        P(20, 0, "python.exe", "python -m pytest scripts/tests/test_merge_run.py", LANE),
+        P(21, 20, "python.exe", "python -c lane_test_child", LANE),
+    ]
+    with bf.build_freeze("merge-overlap", lister=lambda: procs) as freeze:
+        assert set(freeze.frozen) == {20, 21}
+        assert [p.handle.suspended for p in procs] == [0, 0, 0, 0, 0, 1, 1]
+
+
 def test_freeze_suspends_resumes_and_writes_record_and_w135(tmp_path):
     procs = [P(10, 99, "cl.exe", "cl", LANE), P(11, 99, "link.exe", "link", LANE)]
     logs = []
