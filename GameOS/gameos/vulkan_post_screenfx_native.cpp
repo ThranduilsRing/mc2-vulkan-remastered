@@ -184,8 +184,10 @@ struct ScreenFxCloudParams {
     float sunDirCloudH[4];   // off 112 (xyz unit toward sun Z-up, w cloud-base height wu)
     float fowParams[4];      // off 128 (count, strength, feather, 0)
     float fowCircles[64][4]; // off 144 (x, y, radius wu, 0)
+    float viewProj[16];      // off 1168 (column-major raw memcpy of viewProj_; LIGHTING-25 contact march)
+    float contact[4];        // off 1232 (strength 0 = off, ray length wu, thickness wu, 0)
 };
-static_assert(sizeof(ScreenFxCloudParams) == 1168, "ScreenFxCloudParams std140 offsets drifted");
+static_assert(sizeof(ScreenFxCloudParams) == 1248, "ScreenFxCloudParams std140 offsets drifted");
 
 struct ScreenFxShoreParams {
     float screenSize[2];     // off 0
@@ -1014,7 +1016,11 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
     const bool wantFow = g_fx.cloudGate != 0 && sceneHasTerrain_ && s_fowCount >= 0 && s_fowStrength * s_fowScale > 0.f;
     const bool cloudReal = g_fx.cloudGate != 0
         && enableCloudShadow_ && sceneHasTerrain_;
-    const bool wantCloud = cloudReal || wantFow;
+    // LIGHTING-25 contact shadows ride this pass (one depth read for all three terms). Sun shadows: none at night.
+    const float contactStrength = g_fx.cloudGate != 0 && sceneHasTerrain_ && !visualTuning_environment().lighting.night
+        ? std::clamp(static_cast<float>(mc2::gate::get<"MC2_CONTACT_SHADOWS">()), 0.0f, 1.0f) * (1.0f - mc2NightLightFactor()) : 0.0f;
+    const bool wantContact = contactStrength > 0.0f;
+    const bool wantCloud = cloudReal || wantFow || wantContact;
     const bool wantShore = g_fx.shoreGate != 0
         && shorelineEnabled_ && sceneHasTerrain_
         && !shorelineSuppressedByTerrainMask_;
@@ -1083,6 +1089,10 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
         p.fowParams[1] = s_fowStrength * s_fowScale;
         p.fowParams[2] = 0.15f;
         std::memcpy(p.fowCircles, s_fowCircles, sizeof(p.fowCircles));
+        std::memcpy(p.viewProj, viewProj_, 16 * sizeof(float));
+        p.contact[0] = contactStrength;
+        p.contact[1] = std::max(static_cast<float>(mc2::gate::get<"MC2_CONTACT_SHADOW_LEN">()), 1.0f);
+        p.contact[2] = 0.25f * p.contact[1];   // thickness: a quarter of the ray; thin walls stay open, a mech body occludes
         p.cloudWaterElev = getWaterElevation();
         p.cloudWaterScale = s_cloudWaterScale;
         {

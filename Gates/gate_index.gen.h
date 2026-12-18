@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 431;
+inline constexpr std::size_t kGateCount = 433;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -73,6 +73,8 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_CONE_POOL_REACH", Kind::Float, Rule::Prefix, {}},
     {"MC2_CONFIG_DUMP", Kind::Enum, Rule::Std, "default|all|none"},
     {"MC2_CONFIG_STRICT", Kind::Bool, Rule::Std, {}},
+    {"MC2_CONTACT_SHADOWS", Kind::Float, Rule::Prefix, {}},
+    {"MC2_CONTACT_SHADOW_LEN", Kind::Float, Rule::Prefix, {}},
     {"MC2_CONTRACT_REPO_ROOT", Kind::String, Rule::Std, {}},
     {"MC2_CRASH_FAST_EXIT", Kind::Bool, Rule::Presence, {}},
     {"MC2_DEBUG_OVERLAY_PREDICATE_MODE", Kind::Enum, Rule::Std, "|Legacy|Modern"},

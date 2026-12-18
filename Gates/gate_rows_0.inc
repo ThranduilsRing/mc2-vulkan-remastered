@@ -96,6 +96,8 @@ P("MC2_CONE_POOL_REACH", Float, 4.0, "code", "", "CONE-SPILL-POLICY-1: reach mul
 // history: docs/gate-history.md#MC2_CONE_SPILL_COUPLING
 G("MC2_CONFIG_DUMP", Enum, "default", "gameos", "", "[CONFIG v1] dump scope: default (env-set gates), all (every row), none (summary only)", tokens("default|all|none")),
 G("MC2_CONFIG_STRICT", Bool, false, "gameos", "", "make a bad value or an unregistered MC2_* variable fatal at startup"),
+P("MC2_CONTACT_SHADOWS", Float, 0.0, "post", "", "LIGHTING-25 look A/B: screen-space sun contact-shadow strength 0..1 (0 = off, the shipped look); rides the cloud-shadow post pass.", clampRange(0.0, 1.0) | verified),
+P("MC2_CONTACT_SHADOW_LEN", Float, 32.0, "post", "", "LIGHTING-25: contact-shadow ray length in world units (thickness is a quarter of it); read only while MC2_CONTACT_SHADOWS > 0.", clampRange(1.0, 512.0) | verified),
 G("MC2_CONTRACT_REPO_ROOT", String, "", "unclassified", "", ""),
 // ── CPU-PHONG-RETIRE-1 ─────────────────────────────────────────────────
 // Lives in kAuxEnvVars, not kFeatureTable: kFeatureTable is indexed by
