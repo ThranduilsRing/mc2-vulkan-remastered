@@ -77,9 +77,32 @@ inline Input inputFromMoveKeys(const MoveKeys& k) {
 inline bool pilotOwnsScreen(bool hasMech, bool pilotViewActive, bool menuOpen) { return hasMech && pilotViewActive && !menuOpen; }
 // The stock mission GUI (orders, selection, drag box, double click, right click) sees the mouse only when the pilot view does not own the screen; the pilot reads the raw button states for weapon groups.
 inline bool stockMouseReachesGui(bool pilotOwnsScreenNow) { return !pilotOwnsScreenNow; }
+// WHAT: whether this frame's pilot HUD reads live sim objects inside draw_screen (so the early kick must wait for the draw).
+// WHY: with pilot mode merely ON (no mech taken, none just handed back) the HUD reads nothing live; deferring the kick on the
+// option alone would switch the early kick off for every tactical frame once pilot mode ships ON (ENGINE-ARCH-02.6 vs 01.8).
+inline bool hudReadsLiveSim(bool optionOn, bool haveMech, bool haveRelMech) { return optionOn && (haveMech || haveRelMech); }
 inline bool commandKeyPassesInPilotView(bool tacticalView, bool menuOpen, bool isEscape) { return tacticalView || menuOpen || isEscape; }
 
 inline float clampf(float v, float lo, float hi) { return std::clamp(v, lo, hi); }
+
+// WHAT: the cockpit view's lens from its two options (near plane in cm, horizontal FOV in degrees), clamped to the option ranges.
+// WHY: the engine's near plane is NEGATIVE (stock Min/MaxNearPlane = -1); a positive value inverts the projection and blanks the world.
+struct CockpitLens { float nearPlane = 0.0f; float fovDeg = 0.0f; };
+inline CockpitLens cockpitLensFor(float nearCm, float fovDeg, float worldUnitsPerMeter) {
+	return {-clampf(nearCm, 1.0f, 100.0f) * 0.01f * worldUnitsPerMeter, clampf(fovDeg, 60.0f, 120.0f)};
+}
+// WHAT: the FOV that was live on entering the cockpit lens comes back once, exactly, on leaving it. WHY: the lens overwrites the
+// camera-wide FOV; the near plane needs no restore (GameCamera::update recomputes it from the altitude every frame).
+// `lens` is null outside the cockpit view; `fov` is the camera FOV, rewritten in place. Returns true when `fov` was written.
+struct CockpitFovRestore {
+	bool active = false;
+	float savedFov = 0.0f;
+	bool step(const CockpitLens* lens, float& fov) {
+		if (lens) { if (!active) { savedFov = fov; active = true; } fov = lens->fovDeg; return true; }
+		if (!active) return false;
+		fov = savedFov; active = false; return true;
+	}
+};
 
 // Angles in degrees. The shortest signed way from `from` to `to` (wrap-safe past 180), and the point `t` of the way along it.
 // WHAT: the pose blend between two sim ticks. WHY: a mover is drawn between its tick-start and tick-end pose; legs and torso

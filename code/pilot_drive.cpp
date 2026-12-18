@@ -660,7 +660,19 @@ void noteBolt(const GameObject* owner, float mx, float my, float mz, float tx, f
 void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT v1] event=stock_mouse_dropped n={} tick={}\n", ++s_n, g.tick); }
 bool stockMouseReaches() { return stockMouseReachesGui(hidesGui()); }
 bool possessing() { return g.mech && enabled(); }
+// The frame's live-read decision, taken by the overlap hook on Main before the kick (no tick in flight) and honoured by drawHud:
+// a tick that possesses a mech while this frame records cannot make this frame's HUD read it (the HUD comes one frame later).
+static bool s_hudLive = true;            // true until the first hook call: a frame without the hook draws serially
+static long s_hudTick = 0;              // presentation timestamp copied while the tick is joined
+static bool s_noMechBanner = false;      // presentation copy of noMechUntil > tick, taken in sampleFrameInput (Main, tick joined)
+bool drawReadsLiveSim() { s_hudLive = hudReadsLiveSim(enabled(), g.mech != nullptr, g.relMech != nullptr); return s_hudLive; }
 View view() { return g.view; }
+bool hidesOwnBody(const BattleMech* m) { return isPossessed(m) && possessing() && g.view == View::Cockpit; }
+std::optional<CockpitLens> cockpitLens() {
+	if (!possessing() || g.view != View::Cockpit) return std::nullopt;
+	const auto& o = mc2::options::current();
+	return cockpitLensFor(o.pilotCockpitNearCm, o.pilotCockpitFovDeg, worldUnitsPerMeter);
+}
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)
 
 // The session holds raw object pointers across frames. A new mission, a load, or a removed mech leaves them dangling, so every entry point
@@ -696,6 +708,8 @@ void validateSessionPresentation() { validateSessionAt(mc2::render_view::clock()
 void sampleFrameInput() {
 	mc2::overlap::assertSimQuiescent("pilot::sampleFrameInput");   // Main, logic phase: the input accumulators and the session are the tick's, and no tick may be reading them
 	validateSessionPresentation();
+	s_noMechBanner = g.noMechUntil > g.tick;
+	s_hudTick = g.tick;
 	if (!enabled() || !userInput) return;
 	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
@@ -1418,21 +1432,21 @@ void updateCamera(GameCamera& cam) {
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
 void drawHud(GameTacMap* radarSource) {
-	validateSessionPresentation();
+	if (s_hudLive) validateSessionPresentation();   // without a mech the tick may be in flight (early kick): the session is the tick's
 	// The pilot HUD lives in ImGui's foreground draw list, which is drawn after every ImGui window: over the in-mission menu and its
 	// ABORT / EXIT confirm dialog (owner 2026-12-07: "the reticle draws over the exit menu yes/no"). While any of them is up the pilot
 	// yields the screen whole (reticle, lock ring, range text, panels); the menu path already hands keys and pointer back.
 	static bool s_hidden = false;
 	const bool hide = s_menuOpen || (ImGui::GetCurrentContext() && ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
-	if (hide != s_hidden) { s_hidden = hide; mc2::fmt::print_out("[PILOT v1] tick={} event=hud_hidden menu={} popup={}\n", g.tick, s_menuOpen ? 1 : 0, (!s_menuOpen && hide) ? 1 : 0); }
+	if (hide != s_hidden) { s_hidden = hide; mc2::fmt::print_out("[PILOT v1] tick={} event=hud_hidden menu={} popup={}\n", s_hudTick, s_menuOpen ? 1 : 0, (!s_menuOpen && hide) ? 1 : 0); }
 	if (hide) return;
-	if (enabled() && !g.mech && ImGui::GetCurrentContext()) {   // pilot mode took: say so for 10 s of wall time (owner 2026-12-09: it never went away)
+	if (enabled() && (!s_hudLive || !g.mech) && ImGui::GetCurrentContext()) {   // pilot mode took: say so for 10 s of wall time (owner 2026-12-09: it never went away)
 		static const auto s_first = std::chrono::steady_clock::now();
 		const bool fresh = std::chrono::steady_clock::now() - s_first < std::chrono::seconds(10);
-		if (fresh || g.noMechUntil > g.tick) {
+		if (fresh || s_noMechBanner) {
 			const ImGuiViewport* v = ImGui::GetMainViewport();
 			const float fz = 18.0f * v->Size.y / 1080.0f;
-			const char* msg = (g.noMechUntil > g.tick) ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
+			const char* msg = s_noMechBanner ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
 			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, msg);
 			const ImVec2 p(v->Pos.x + (v->Size.x - sz.x) * 0.5f, v->Pos.y + v->Size.y * 0.08f);
 			ImDrawList* nd = ImGui::GetForegroundDrawList();
@@ -1440,7 +1454,7 @@ void drawHud(GameTacMap* radarSource) {
 			nd->AddText(ImGui::GetFont(), fz, p, IM_COL32(120, 255, 140, 240), msg);
 		}
 	}
-	if (!enabled() || !g.mech || g.view == View::Tactical || !ImGui::GetCurrentContext() || !eye) return;
+	if (!s_hudLive || !enabled() || !g.mech || g.view == View::Tactical || !ImGui::GetCurrentContext() || !eye) return;
 	ImDrawList* dl = ImGui::GetForegroundDrawList();
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	const float W = vp->Size.x, H = vp->Size.y;

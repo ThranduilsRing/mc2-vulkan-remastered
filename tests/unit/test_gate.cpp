@@ -1484,18 +1484,18 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 71);
+    CHECK(mo::kOptionCount == 73);   // + PilotCockpitFovDeg, PilotCockpitNearCm (ENGINE-ARCH-02.1)
     CHECK(mo::RenderOptions{}.wasdLayout);   // the WASD layout ships ON
     CHECK((mo::RenderOptions{}.missileTrail == 2 && mo::RenderOptions{}.missileArc == 1));   // the accepted salvo look ships as the default
 }
-TEST_CASE("Pilot mode option defaults off and an old options.cfg without the key keeps it off") {
+TEST_CASE("Pilot mode option defaults on, an old options.cfg without the key gets it on, and FALSE still turns it off") {
     namespace mo = mc2::options;
     mo::RenderOptions loaded{};
-    CHECK_FALSE(loaded.pilotMode);
-    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nb RtSunShadows = TRUE\n") == 1);
-    CHECK_FALSE(loaded.pilotMode);
-    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nb PilotMode = TRUE\n") == 1);
     CHECK(loaded.pilotMode);
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nb RtSunShadows = TRUE\n") == 1);
+    CHECK(loaded.pilotMode);
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nb PilotMode = FALSE\n") == 1);
+    CHECK_FALSE(loaded.pilotMode);
 }
 TEST_CASE("Pilot steering option defaults to Mouse and loads Keys") {
     namespace mo = mc2::options;

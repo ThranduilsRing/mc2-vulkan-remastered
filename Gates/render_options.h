@@ -34,9 +34,11 @@ struct RenderOptions {
     bool updatedTrees = false;
     int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
     int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
+    float pilotCockpitFovDeg = 90.0f; // cockpit view horizontal field of view (60 to 120 degrees); other views keep the stock lens
+    float pilotCockpitNearCm = 10.0f; // cockpit view near plane in centimetres (1 to 100): small enough to see the dash, large enough for depth precision
     int pilotSteering = 0; // piloted leg steering: 0 Mouse (default: the legs turn toward the reticle under throttle), 1 Keys (A/D turn the legs)
     bool wasdLayout = true; // tactical WASD layout: W/A/S/D pan the camera; short-range attack, energy weapons, default attack and conserve ammo move to Z, X, R, K (code/wasd_layout.h)
-    bool pilotMode = false; // MW-style pilot mode (F8 possesses a lance mech); default OFF until the owner ships it; env MC2_PILOT_MODE=1 still forces it on
+    bool pilotMode = true; // MW-style pilot mode (F8 possesses a lance mech, F7 cycles chase/cockpit/tactical); ON by default (ENGINE-ARCH-02.6, owner pick); env MC2_PILOT_MODE=1 still forces it on
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
     // Post-process look.
     bool  postCas          = false;   // contrast-adaptive sharpening on the final image
@@ -196,6 +198,8 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("MissileModels",                 &RenderOptions::missileModels),
     detail::longOpt ("MissileTrail",                  &RenderOptions::missileTrail, 0, 2),
     detail::longOpt ("MissileArc",                    &RenderOptions::missileArc, 0, 1),
+    detail::floatOpt("PilotCockpitFovDeg",            &RenderOptions::pilotCockpitFovDeg, 60.0, 120.0),
+    detail::floatOpt("PilotCockpitNearCm",            &RenderOptions::pilotCockpitNearCm, 1.0, 100.0),
     detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
     detail::boolOpt ("StockOverlayConcrete",          &RenderOptions::stockOverlayConcrete),
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),

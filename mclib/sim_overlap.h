@@ -12,7 +12,7 @@
 namespace mc2::overlap {
 
 // The mission code installs these; the main loop kicks after recording and joins after present.
-// drawReadsLiveSim: true while draw_screen still reads live sim objects (the opt-in pilot HUD), so MC2_SIM_EARLY_KICK defers the
+// drawReadsLiveSim: true while draw_screen still reads live sim objects (the pilot HUD with a mech taken; pilot::drawReadsLiveSim), so MC2_SIM_EARLY_KICK defers the
 // tick past DrawScreen for that frame (drawKickEarly).
 struct Hooks { void (*kick)(); void (*join)(); void (*extract)() = nullptr; bool (*drawReadsLiveSim)() = nullptr; };
 void installHooks(const Hooks& hooks);

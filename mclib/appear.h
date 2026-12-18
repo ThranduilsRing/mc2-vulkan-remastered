@@ -724,6 +724,11 @@ public:
 		{
 		}
 
+		// The possessed mech in its own cockpit view: the body (and attached geometry) is not submitted; the RT shadow and the sim are untouched.
+		virtual void setCockpitHidden (bool hidden)
+		{
+		}
+
 		// Once per frame from the mover's render view: an undrawn body that has walked away from the pose the RT mover scene holds must not
 		// keep casting its shadow there.
 		virtual void settleOffscreenPose (const glm::vec3& currentPosition)
