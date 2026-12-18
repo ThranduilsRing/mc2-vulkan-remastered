@@ -73,3 +73,16 @@ TEST_CASE("skin chunks: chunkSkinJobsInto matches chunkSkinJobs and reuses the o
     chunkSkinJobsInto(nodes, out, 256, 5);   // over the limit: the unchunked nodes
     CHECK(out.size() == 2);
 }
+
+TEST_CASE("skin upload failure: clearInstanceFlag takes the flag off used good instances only") {
+    constexpr size_t kBytes = 16, kWord = 2;
+    constexpr uint32_t kFlag = 0x80u;
+    std::vector<uint32_t> raw(4 * kBytes / 4, 0x01u);
+    for (uint32_t i = 0; i < 4; ++i) raw[i * kBytes / 4 + kWord] = 0x01u | kFlag;
+    const std::vector<uint8_t> used{1, 1, 0, 1}, bad{0, 1, 0, 0};
+    clearInstanceFlag(reinterpret_cast<uint8_t*>(raw.data()), kBytes, kWord, 4, used, bad, kFlag);
+    CHECK(raw[0 * 4 + kWord] == 0x01u);
+    CHECK(raw[1 * 4 + kWord] == (0x01u | kFlag));  // bad: untouched
+    CHECK(raw[2 * 4 + kWord] == (0x01u | kFlag));  // unused: untouched
+    CHECK(raw[3 * 4 + kWord] == 0x01u);
+}
