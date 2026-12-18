@@ -225,6 +225,7 @@ struct TerrainIsland : mc2vk::IslandState {
 
     // VK-owned snapshot of the GL height SSBO (binding 23 -> here binding 1).
     mc2vk::OwnedBuffer      heightBuf;
+    mc2vk::ResidentTextureRef fogHeightTexture; // FP32 mirror of this snapshot for shaft density
     VkDeviceSize  heightCapBytes = 0;
     uint64_t      heightVersionCopied = UINT64_MAX; // last snapshotted feed version
     // Terrain-shape AO bake of the mission's field, reused across height patches (craters) while the sampled field key matches.

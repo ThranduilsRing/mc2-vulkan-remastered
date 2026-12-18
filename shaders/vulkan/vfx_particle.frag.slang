@@ -17,6 +17,9 @@
 #include "include/terrain_frame_vk_set3.slang"
 #include "include/fog_policy_b27.slang"
 
+// Default to the implicit footprint until the explicit-gradient path passes pixel A/B.
+[[vk::constant_id(0)]] const bool kDeferStaticShadow = false;
+
 struct VfxVsParams {
     row_major float4x4 worldToClipGL;
     float4 camRight;
@@ -71,8 +74,7 @@ bool effectIsEmissive(uint v_flags, uint v_blend) {
 }
 
 // Smoke has an isotropic diffuse response; only direct sun receives shadows.
-// staticShadow = terrainStaticShadow(v_worldPos), taken by the caller ahead of its alpha cuts: it is the light's only
-// implicit-LOD sample, so it stays where it was relative to every discard while the rest of the light walk runs after them.
+// The caller supplies the mask sample, using either the implicit path or pre-discard gradients.
 float3 effectIncidentLight(float3 v_worldPos, float staticShadow) {
     float3 N = float3(0, 0, 1);
     float shadow = min(staticShadow, terrainDynamicShadow(v_worldPos, N));
@@ -300,6 +302,12 @@ FOut main(
         o.normal = float4(0.0);
         return o;
     }
+    float2 maskUv = float2(0.0), maskDx = float2(0.0), maskDy = float2(0.0);
+    if (kDeferStaticShadow) {
+        maskUv = terrainStaticMaskUv(v_worldPos.xy);
+        maskDx = ddx(maskUv);
+        maskDy = ddy(maskUv);
+    }
     float2 uv = v_uv;
     if ((v_flags & 16u) != 0u) {
         uint tw, th;
@@ -312,11 +320,14 @@ FOut main(
         float4 c = tex * v_color;
         const bool lit = !effectIsEmissive(v_flags, v_blend);
         float staticShadow = 1.0;
-        if (lit) staticShadow = terrainStaticShadow(v_worldPos);
+        if (lit && !kDeferStaticShadow) staticShadow = terrainStaticShadow(v_worldPos);
         // The alpha cut reads c.a alone, which the light never touches: it runs before the light walk.
         // ONE/srcA and ONE/1-srcA retain RGB even at alpha zero.
         if ((v_flags & 8u) != 0u && (v_flags & 2u) == 0u && (v_flags & 1536u) == 0u && c.a <= 0.0039) discard;
-        if (lit) c.rgb *= effectIncidentLight(v_worldPos, staticShadow);
+        if (lit) {
+            if (kDeferStaticShadow) staticShadow = terrainStaticShadowGrad(v_worldPos, maskUv, maskDx, maskDy);
+            c.rgb *= effectIncidentLight(v_worldPos, staticShadow);
+        }
         if ((v_flags & 8u) != 0u) {
             if ((v_flags & 2u) != 0u) {
                 if (max(max(c.r, c.g), c.b) <= 0.0001) discard;   // reads the lit RGB: stays after the light
@@ -335,12 +346,15 @@ FOut main(
     float4 c = tex * v_color;
     const bool lit = !effectIsEmissive(v_flags, v_blend);
     float staticShadow = 1.0;
-    if (lit) staticShadow = terrainStaticShadow(v_worldPos);
+    if (lit && !kDeferStaticShadow) staticShadow = terrainStaticShadow(v_worldPos);
     // OneOne (ONE,ONE) ignores alpha: the MLR path adds the sprite colour whatever the vertex alpha is
     // (the halo cards carry alpha 0), so such a group neither multiplies by nor discards on alpha.
     // The cut reads c.a alone, which neither the light nor the head brighten touches: it runs before the light walk.
     if ((v_flags & 2u) == 0u && c.a < 0.01) discard;
-    if (lit) c.rgb *= effectIncidentLight(v_worldPos, staticShadow);
+    if (lit) {
+        if (kDeferStaticShadow) staticShadow = terrainStaticShadowGrad(v_worldPos, maskUv, maskDx, maskDy);
+        c.rgb *= effectIncidentLight(v_worldPos, staticShadow);
+    }
     // Head sprites (the bright leading particle of a beam / trail) draw 1.5x brighter.
     if ((v_flags & 1u) != 0u) c.rgb *= 1.5;
     if ((v_flags & 2u) != 0u) c.a = 1.0;
