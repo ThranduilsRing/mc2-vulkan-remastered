@@ -239,8 +239,15 @@ def load_gpu_budget(path=None):
     path = GPU_BUDGET_FILE if path is None else Path(path)
     budget = json.loads(path.read_text(encoding="utf-8"))
     names = set(PASSES) | {OTHER_PASS}
+    if not isinstance(budget, dict) or not isinstance(budget.get("passes"), dict):
+        raise ValueError(f"{path}: not a budget object with a 'passes' block")
     if set(budget["passes"]) != names:
         raise ValueError(f"{path}: pass groups {sorted(budget['passes'])} != {sorted(names)}")
+    for name, value in [("target_ms", budget.get("target_ms")), *budget["passes"].items()]:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{path}: {name} must be a finite non-negative number, got {value!r}")
+    if not budget["target_ms"] > 0:
+        raise ValueError(f"{path}: target_ms must be positive")
     if abs(sum(budget["passes"].values()) - budget["target_ms"]) > 1e-6:
         raise ValueError(f"{path}: passes sum to {sum(budget['passes'].values()):.3f} ms, not target_ms {budget['target_ms']}")
     for key in ("frame_statistic", "pass_statistic"):
@@ -274,7 +281,7 @@ def gpu_budget_rows(report, budget=None):
     if budget is None:
         try:
             budget = load_gpu_budget()
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             return [f"GPU BUDGET unavailable: {exc}"]
     fs, ps, target = budget["frame_statistic"], budget["pass_statistic"], budget["target_ms"]
     rows = []
@@ -313,7 +320,14 @@ def split_from(path, scene=None, statistic="p50_ms", target_ms=None):
         measured = scene_pass_costs(perf[scene], statistic)
     else:
         measured = {k: float(v) for k, v in data.items()}
-    missing = (set(PASSES) | {OTHER_PASS}) - set(measured)
+    names = set(PASSES) | {OTHER_PASS}
+    extra = set(measured) - names
+    if extra:
+        raise ValueError(f"{path}: unexpected groups {sorted(extra)}")
+    for name, value in measured.items():
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"{path}: {name} must be finite and non-negative, got {value!r}")
+    missing = names - set(measured)
     if missing:
         raise ValueError(f"{path}: unmeasured groups {sorted(missing)}: a split needs every group measured")
     return proportional_split(measured, target_ms)
