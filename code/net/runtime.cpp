@@ -31,6 +31,7 @@
 namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
+std::uint32_t rosterTargetCount = 0;
 bool explicitUserDirectory = false, ownsUserDirectory = false;
 std::filesystem::path previousUserDirectory;
 void restoreUserDirectory() {
@@ -277,6 +278,9 @@ void configure(int argc, char** argv) {
             const bool given = i + 1 < argc && argv[i + 1][0] != '-';
             endpoint = endpointArgument(hosting, given ? std::optional<std::string_view>(argv[i + 1]) : std::nullopt);
             if (given) ++i;
+        } else if (arg == "--mp-roster") {
+            if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
+            rosterTargetCount = static_cast<std::uint32_t>(std::clamp(std::atoi(argv[++i]), 0, 16));
         } else if (arg == "--mp-user-dir") {
             if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
             if (!ownsUserDirectory) explicitUserDirectory = true;
@@ -550,6 +554,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     }
     std::fprintf(stderr, "Multiplayer: slot=%u mission=%s seed=%u awaiting peer\n", localSlot(), identity.mission.c_str(), seed);
 }
+std::uint32_t rosterTarget() { return rosterTargetCount; }
 void setRoster(std::vector<sim::ObjectRef> initial, std::vector<std::uint32_t> watchIds) {
     if (initial.size() != watchIds.size()) fail("MP roster identity mismatch");
     roster = std::move(initial); rosterWatchIds = std::move(watchIds);

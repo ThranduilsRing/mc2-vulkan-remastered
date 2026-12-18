@@ -509,6 +509,7 @@ private:
 		void diagnoseAuthoredRoute(std::uint32_t original, std::uint32_t selected, std::uint32_t pilot,
 			std::string_view status, std::string_view reason);
 		void bindOrderRecipients();
+		void topUpCoopRoster();
 		void beginOrderSimulationTick();
 		void completeOrderSimulationTick();
 		MoverPtr resolveOrderRecipient(mc2::sim::ObjectRef ref);

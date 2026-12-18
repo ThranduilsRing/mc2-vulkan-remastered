@@ -1087,6 +1087,7 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	graphics::pump_loading_events();
 	{ ZoneScopedN("init.initDisableAndObjectives"); MC2_LOAD_SCOPE("init.initDisableAndObjectives"); initDisableAndObjectives(f); }
 	{ ZoneScopedN("init.initCommanders"); MC2_LOAD_SCOPE("init.initCommanders"); initCommanders(commandersToLoad, f); }
+	{ ZoneScopedN("init.topUpCoopRoster"); MC2_LOAD_SCOPE("init.topUpCoopRoster"); topUpCoopRoster(); }
 	{ ZoneScopedN("init.bindOrderRecipients"); MC2_LOAD_SCOPE("init.bindOrderRecipients"); bindOrderRecipients(); } // Commander groups finalize the actors' runtime roster IDs.
 	{ ZoneScopedN("init.admitAuthoredRoutes"); MC2_LOAD_SCOPE("init.admitAuthoredRoutes"); admitAuthoredRoutes(); }
 	{ ZoneScopedN("init.initWeatherCamera"); MC2_LOAD_SCOPE("init.initWeatherCamera"); initWeatherCamera(f); }
