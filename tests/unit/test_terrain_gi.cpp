@@ -764,3 +764,94 @@ TEST_CASE("terrain GI probe grid: a grid baked by bakeProbes samples its own pro
     REQUIRE(mid);
     CHECK(mid->s.skyUp < baked[0].skyUp);
 }
+
+namespace {
+struct SidecarFixture {
+    std::vector<float> grid = valley(0);
+    std::vector<uint8_t> rgba{255, 0, 0, 255};
+    Source src = makeSource(grid, rgba, 1, 1);
+    Lattice l = lattice(4, 3, 2, [](float x, float y, float h, uint32_t i, uint32_t j, uint32_t k) {
+        return channels(x * .01f + y * .02f + h * .03f + float(i + j + k));
+    });
+    std::vector<uint8_t> bytes = writeProbeGridSidecar(l.grid(), src);
+    // Loads a patched copy; true when refused.
+    template<class F> bool refused(F patchBytes) const {
+        auto b = bytes;
+        patchBytes(b);
+        std::vector<ProbeSample> store;
+        return !readProbeGridSidecar(b, src, store);
+    }
+    static void reseal(std::vector<uint8_t>& b) {
+        patch<uint64_t>(b, offsetof(SidecarHeader, payload), hash(std::span<const uint8_t>(b).subspan(sizeof(SidecarHeader))));
+    }
+};
+}
+
+TEST_CASE("terrain GI sidecar: round trip is bit-identical and samples equal at 1000 seeded points") {
+    SidecarFixture f;
+    REQUIRE(f.bytes.size() == sizeof(SidecarHeader) + f.l.data.size() * sizeof(ProbeSample));
+    std::vector<ProbeSample> store;
+    const auto g = readProbeGridSidecar(f.bytes, f.src, store);
+    REQUIRE(g);
+    const ProbeGrid ref = f.l.grid();
+    CHECK(g->nx == ref.nx);
+    CHECK(g->ny == ref.ny);
+    CHECK(g->nz == ref.nz);
+    CHECK(std::memcmp(&g->x0, &ref.x0, 6 * sizeof(float)) == 0);
+    REQUIRE(g->data.size() == f.l.data.size());
+    CHECK(std::memcmp(g->data.data(), f.l.data.data(), g->data.size_bytes()) == 0);
+    CHECK(writeProbeGridSidecar(*g, f.src) == f.bytes);
+    uint32_t seed = 12345;
+    int hits = 0;
+    for (int n = 0; n < 1000; ++n) {
+        const float x = -230 + 360 * unit(seed), y = 330 - 180 * unit(seed), h = 70 * unit(seed);
+        const auto a = sampleProbeGrid(ref, x, y, h), b = sampleProbeGrid(*g, x, y, h);
+        REQUIRE(a.has_value() == b.has_value());
+        if (!a) continue;
+        ++hits;
+        CHECK(std::memcmp(&*a, &*b, sizeof(ProbeFill)) == 0);
+    }
+    CHECK(hits > 500);
+}
+
+TEST_CASE("terrain GI sidecar: every refusal case is refused") {
+    SidecarFixture f;
+    std::vector<ProbeSample> store;
+    REQUIRE(readProbeGridSidecar(f.bytes, f.src, store));
+    CHECK(f.refused([](auto& b) { patch<uint32_t>(b, offsetof(SidecarHeader, magic), 0); }));
+    CHECK(f.refused([](auto& b) { patch<uint32_t>(b, offsetof(SidecarHeader, version), 2); }));
+    CHECK(f.refused([](auto& b) { b.resize(sizeof(SidecarHeader) - 1); }));
+    CHECK(f.refused([](auto& b) { b.clear(); }));
+    CHECK(f.refused([](auto& b) { b.pop_back(); }));                       // truncated payload
+    CHECK(f.refused([](auto& b) { b.push_back(0); }));                     // oversized payload
+    CHECK(f.refused([](auto& b) { b[sizeof(SidecarHeader) + 5] ^= 1; })); // payload hash mismatch
+    CHECK(f.refused([](auto& b) { patch<uint64_t>(b, offsetof(SidecarHeader, payload), 0); }));
+    CHECK(f.refused([](auto& b) { patch<uint32_t>(b, offsetof(SidecarHeader, count), 25); }));
+    // Dims overflow: 65536 * 65536 wraps uint32 to 0; refused in uint64, never allocated.
+    CHECK(f.refused([](auto& b) { patch<uint32_t>(b, offsetof(SidecarHeader, nx), 65536); patch<uint32_t>(b, offsetof(SidecarHeader, ny), 65536); patch<uint32_t>(b, offsetof(SidecarHeader, count), 0); }));
+    CHECK(f.refused([](auto& b) { patch<uint32_t>(b, offsetof(SidecarHeader, nx), 0xFFFFFFFFu); patch<uint32_t>(b, offsetof(SidecarHeader, ny), 0xFFFFFFFFu); patch<uint32_t>(b, offsetof(SidecarHeader, nz), 0xFFFFFFFFu); }));
+    CHECK(f.refused([](auto& b) { patch<uint32_t>(b, offsetof(SidecarHeader, nz), 3); }));  // count != nx*ny*nz
+    // Resealed bad grid value (payload hash fixed up): non-positive spacing fails the grid check.
+    CHECK(f.refused([](auto& b) { patch<float>(b, offsetof(SidecarHeader, dx), 0.f); SidecarFixture::reseal(b); }));
+    // Source mismatches.
+    auto other = f.grid;
+    other[0] += 1;
+    std::vector<ProbeSample> s2;
+    CHECK_FALSE(readProbeGridSidecar(f.bytes, makeSource(other, f.rgba, 1, 1), s2));
+    auto rgba2 = f.rgba;
+    rgba2[1] = 9;
+    CHECK_FALSE(readProbeGridSidecar(f.bytes, makeSource(f.grid, rgba2, 1, 1), s2));
+    Source moved = f.src;
+    moved.atlasSpan = 769;
+    CHECK_FALSE(readProbeGridSidecar(f.bytes, moved, s2));
+    // Writer refuses an invalid grid or source.
+    auto bad = f.l;
+    bad.dx = 0;
+    CHECK_THROWS_AS(writeProbeGridSidecar(bad.grid(), f.src), std::invalid_argument);
+    bad = f.l;
+    bad.data.pop_back();
+    CHECK_THROWS_AS(writeProbeGridSidecar(bad.grid(), f.src), std::invalid_argument);
+    Source nosrc = f.src;
+    nosrc.vertices = 1;
+    CHECK_THROWS_AS(writeProbeGridSidecar(f.l.grid(), nosrc), std::invalid_argument);
+}
