@@ -2,6 +2,7 @@
 // options.cfg key Monitor holds a display name; empty or unknown means the primary display.
 #pragma once
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mc2::displaypick {
@@ -9,7 +10,7 @@ namespace mc2::displaypick {
 struct Result { int index = -1; bool fellBack = false; };   // index -1: the primary display
 
 // names[i] is the name of display i (the order SDL lists them). Empty `wanted`: primary, no fallback line. A name nothing matches: primary, fellBack.
-inline Result pick(const std::vector<std::string>& names, const std::string& wanted)
+inline Result pick(const std::vector<std::string>& names, std::string_view wanted)
 {
     if (wanted.empty()) return {};
     for (size_t i = 0; i < names.size(); ++i)

@@ -65,7 +65,7 @@
 namespace mc2vk {
 
 std::string& preferredDeviceUuid() { static std::string v; return v; }
-void setPreferredDeviceUuid(const std::string& uuid) { preferredDeviceUuid() = uuid; }
+void setPreferredDeviceUuid(std::string_view uuid) { preferredDeviceUuid() = std::string(uuid); }
 std::vector<DeviceListEntry>& acceptedDeviceList() { static std::vector<DeviceListEntry> v; return v; }
 const std::vector<DeviceListEntry>& acceptedDevices() { return acceptedDeviceList(); }
 
