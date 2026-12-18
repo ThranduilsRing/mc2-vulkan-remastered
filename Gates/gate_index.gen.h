@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 432;
+inline constexpr std::size_t kGateCount = 433;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -380,6 +380,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_VEHICLE_LIT_PATH", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_VERIFY_MODE", Kind::String, Rule::Std, {}},
     {"MC2_VFX_DEBUG_MODE", Kind::Int, Rule::Prefix, {}},
+    {"MC2_VFX_DEFER_STATIC_SHADOW", Kind::Bool, Rule::Lead1, {}},
     {"MC2_VFX_ORACLE_SHAPE", Kind::Bool, Rule::DefOnLead0, {}},
     {"MC2_VFX_ORACLE_TUBE", Kind::Bool, Rule::DefOnLead0, {}},
     {"MC2_VFX_TUBE_VS", Kind::Bool, Rule::Lead0Kill, {}},

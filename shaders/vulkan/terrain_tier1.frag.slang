@@ -254,6 +254,8 @@ float3 colormapMeanColor(float2 worldXY, float footprintWU) {
 
 static float mv_cliffRefLuma = 0.0;
 
+float cliffToneReferenceLuma() { return mv_cliffRefLuma; }
+
 static float3 v_worldPos;
 #include "terrain/terrain_cliff_material.slang"   // MATV_CLIFF_*, mv_cliffMaterial, crApply
 

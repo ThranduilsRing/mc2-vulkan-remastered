@@ -38,6 +38,7 @@ struct ColorFrameUBO {
     // Night light pools on props: the knobs of the GL static_prop.frag pool term (GetObjectLightPoolParams).
     float   poolF[4];           // @vec4 moverDim, moverScale, objScale, -
     int32_t poolI[4];           // @ivec4 numPoolLights (0 = term off), soft, moverMax, compress
+    float   albedoExtent[4][4]; // @vec4xN per bucket: alpha-OFF width/height, alpha-ON width/height
 };
 
 #include "GpuColorFrameUBO.layout.gen.h"

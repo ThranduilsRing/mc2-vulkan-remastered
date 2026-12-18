@@ -16,7 +16,7 @@ struct FroxelParams {
     row_major float4x4 invViewProj;
     int4 grid; // xyz dimensions, w = range in world units
     float4 medium; // density per world unit, anisotropy, shaft intensity, unused
-    int4 shaft; // x = coned pool lights listed in shaftLights
+    int4 shaft; // x = light count, y = tile mask row stride, z = exact height image ready
     uint4 shaftLights[8]; // pool indices of the coned lights in view, nearest first, four per vector
     ShaftCone cone[32];   // per listed light, same order
 };

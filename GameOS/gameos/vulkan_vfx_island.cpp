@@ -396,7 +396,10 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
     const VkBool32 vegetationModes[]{depthOnly ? VK_TRUE : VK_FALSE, fringe ? VK_TRUE : VK_FALSE, s->debugViewBuilt ? VK_TRUE : VK_FALSE};
     const VkSpecializationMapEntry vegetationEntries[]{{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}, {2, 2 * sizeof(VkBool32), sizeof(VkBool32)}};
     const VkSpecializationInfo vegetationSpec{3, vegetationEntries, sizeof(vegetationModes), vegetationModes};
-    if (vegetation) stages[1].pSpecializationInfo = &vegetationSpec;
+    const VkBool32 deferStaticShadow = mc2::gate::get<"MC2_VFX_DEFER_STATIC_SHADOW">() ? VK_TRUE : VK_FALSE;
+    const VkSpecializationMapEntry staticShadowEntry{0, 0, sizeof(deferStaticShadow)};
+    const VkSpecializationInfo staticShadowSpec{1, &staticShadowEntry, sizeof(deferStaticShadow), &deferStaticShadow};
+    stages[1].pSpecializationInfo = vegetation ? &vegetationSpec : &staticShadowSpec;
     VkGraphicsPipelineCreateInfo gp{};
     gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     gp.stageCount = 2; gp.pStages = stages;

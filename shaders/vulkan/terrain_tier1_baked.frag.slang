@@ -269,6 +269,12 @@ float3 colormapMeanColor(float2 worldXY, float footprintWU) {
 }
 
 static float mv_cliffRefLuma = 0.0;
+static bool mv_deferCliffReference = false;
+
+float cliffToneReferenceLuma() {
+    if (mv_deferCliffReference) return cliffReferenceLuma(v_worldPos.xy);
+    return mv_cliffRefLuma;
+}
 
 #include "terrain/terrain_cliff_material.slang"   // MATV_CLIFF_*, mv_cliffMaterial, crApply
 
@@ -601,10 +607,12 @@ void main() {
     }
     float3 prelitBase = base;
     float delitShare = (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
-    if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 &&
+    const bool cliffReferenceEligible = !TS_authoredMaterialsOnly && TS_colormapReady != 0 &&
         (delitShare > 0.0 || (TS_lightingEnabled != 0 && TS_detailEnabled != 0 && pureConcrete < 1.0 &&
-                             (TS_concreteDetail & 2) != 0 && cliffRockWeight(abs(baseNormal.z)) > 0.01)))
-        mv_cliffRefLuma = cliffReferenceLuma(v_worldPos.xy);
+                             (TS_concreteDetail & 2) != 0 && cliffRockWeight(abs(baseNormal.z)) > 0.01));
+    // Cached base color skips delighting. Only a covered cliff can still need the reference.
+    mv_deferCliffReference = cached && cliffReferenceEligible;
+    if (!cached && cliffReferenceEligible) mv_cliffRefLuma = cliffReferenceLuma(v_worldPos.xy);
     if (!TS_authoredMaterialsOnly && delitShare > 0.0 && TS_colormapReady != 0 && !cached) {
         float gain = cliffDelightGain(dot(base, float3(0.299, 0.587, 0.114)), mv_cliffRefLuma);
         base *= lerp(1.0, gain, delitShare);

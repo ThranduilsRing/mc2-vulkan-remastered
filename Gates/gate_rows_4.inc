@@ -61,6 +61,7 @@ G("MC2_VERIFY_MODE", String, "", "gameos", "", "", passthrough | verified),
 // history: docs/gate-history.md#MC2_VFX_DEBUG_MODE
 P("MC2_VFX_DEBUG_MODE", Int, 0, "gameos", "", "VFX-DEBUG-VIEWS-1: GPU particle billboard fragment-shader debug-mode selector (particle_billboard.frag u_debugMode, uploaded by gos_particle_bridge).", passthrough | range(0.0, 5.0) | registry(Trace, "MC2_DIAG_VFX_DEBUG_MODE", -1, false) | verified),  // default not derivable from the tree
 // history: docs/gate-history.md#MC2_VFX_GPU_SIM_COMPARE
+L(Lead1, "MC2_VFX_DEFER_STATIC_SHADOW", Bool, false, "gameos", "", "Sample the particle static shadow mask after alpha discard using explicit gradients.", passthrough | verified),
 L(DefOnLead0, "MC2_VFX_ORACLE_SHAPE", Bool, true, "code", "", "", verified),
 // GOSFX-TUBE-RIBBON-1: gosFX Tube swept-quad ribbon oracle.
 // history: docs/gate-history.md#MC2_VFX_ORACLE_TUBE

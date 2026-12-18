@@ -7,10 +7,21 @@
 [[vk::binding(1, 1)]]
 StructuredBuffer<float> heights;
 
+#ifdef MC2_FOG_HEIGHT_GATHER
+[[vk::binding(6, 0)]] Sampler2D<float4> heightImage;
+#endif
+
 float fogGroundHeight(float2 cell) {
     int2 a = int2(floor(cell));
-    int2 b = min(a + 1, int2(uT.mapSide - 1));
     float2 f = frac(cell);
+#ifdef MC2_FOG_HEIGHT_GATHER
+    if (volume.shaft.z != 0) {
+        // The footprint starts at a. Clamp-to-edge duplicates the final row/column just like b.
+        float4 taps = heightImage.GatherRed((float2(a) + 1.0) / float(uT.mapSide));
+        return lerp(lerp(taps.w, taps.z, f.x), lerp(taps.x, taps.y, f.x), f.y);
+    }
+#endif
+    int2 b = min(a + 1, int2(uT.mapSide - 1));
     return lerp(lerp(heights[a.y * uT.mapSide + a.x], heights[a.y * uT.mapSide + b.x], f.x),
                 lerp(heights[b.y * uT.mapSide + a.x], heights[b.y * uT.mapSide + b.x], f.x), f.y);
 }
