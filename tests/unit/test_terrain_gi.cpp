@@ -561,7 +561,7 @@ TEST_CASE("terrain GI probe grid: constant and linear fields are reproduced in t
         REQUIRE(b);
         for (int c = 0; c < 8; ++c) {
             const float want = linear(x, y, h, c);
-            CHECK(std::abs(channel(b->s, c) - want) <= 1e-5f * std::max(1.f, std::abs(want)));
+            CHECK(std::abs(channel(b->s, c) - want) <= 1e-6f * std::max(1.f, std::abs(want)));
         }
     }
 }
@@ -628,6 +628,11 @@ TEST_CASE("terrain GI probe grid: bad grids and inputs return nullopt before ind
     g = ok; g.nz = 3; CHECK_FALSE(sampleProbeGrid(g, x, y, h));                                // span too small
     g = ok; g.data = g.data.first(g.data.size() - 1); CHECK_FALSE(sampleProbeGrid(g, x, y, h));
     g = ok; g.nx = 65536; g.ny = 65536; g.nz = 2; CHECK_FALSE(sampleProbeGrid(g, x, y, h));    // 2^33 overflows 32 bits
+    // 2^66 wraps uint64 to 0: an unchecked product would match an empty span.
+    g = ok; g.nx = 1u << 22; g.ny = 1u << 22; g.nz = 1u << 22; g.data = {}; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+    g = ok; g.nx = 1u << 20; g.ny = 2; g.nz = 1u << 31; g.data = {}; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
+    // Spacing below the float resolution of the coordinates: distinct nodes would collapse.
+    g = ok; g.x0 = 1e8f; g.dx = 1.f; CHECK_FALSE(sampleProbeGrid(g, 1e8f, y, h));
     for (float bad : {0.f, -1.f, NAN, INFINITY}) {
         g = ok; g.dx = bad; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
         g = ok; g.dy = bad; CHECK_FALSE(sampleProbeGrid(g, x, y, h));
@@ -644,8 +649,8 @@ TEST_CASE("terrain GI probe grid: bad grids and inputs return nullopt before ind
     // Finite inputs whose lattice coordinate overflows: rejected, never indexed.
     g = ok; g.dx = 1e-30f; CHECK_FALSE(sampleProbeGrid(g, 3e38f, y, h));
     CHECK_FALSE(sampleProbeGrid(ok, 3.4e38f, y, h));
-    // Edges and corners of an exactly sized span inside a poisoned buffer: a read past the span (or a
-    // swapped stride) would change the result, so every edge/corner sample must equal the in-span blend.
+    // Edge-result regression only (not an out-of-span read detector): edge and corner samples of an
+    // exactly sized span inside a padded buffer must equal the in-span values.
     std::vector<ProbeSample> buffer(l.data.size() + 8, channels(1e6f));
     std::copy(l.data.begin(), l.data.end(), buffer.begin());
     g = ok; g.data = std::span<const ProbeSample>(buffer).first(l.data.size());
@@ -689,19 +694,52 @@ TEST_CASE("terrain GI probe grid: half-spacing border fade on every edge, corner
     const auto clamped = sampleProbeGrid(l.grid(), west - 0.25f*l.dx, yMid, hMid);
     REQUIRE(clamped);
     CHECK(clamped->s.upper[0] == doctest::Approx(0.5f));
-    // Height: below h0 clamps with weight 1; above the top layer fades over dh/2; beyond -> nullopt.
+    // Height: below h0 clamps with weight 1; above the top layer fades over one full dh; beyond -> nullopt.
     const float top = l.nodeH(1);
     CHECK(weight(xMid, yMid, l.h0 - 1000.f) == 1.f);
     CHECK(weight(xMid, yMid, top) == 1.f);
-    CHECK(weight(xMid, yMid, top + 0.25f*l.dh) == doctest::Approx(0.5f));
-    CHECK(weight(xMid, yMid, top + 0.5f*l.dh) == -1.f);
-    CHECK(weight(west - 0.25f*l.dx, yMid, top + 0.25f*l.dh) == doctest::Approx(0.25f));
+    CHECK(weight(xMid, yMid, top + 0.25f*l.dh) == doctest::Approx(0.75f));
+    CHECK(weight(xMid, yMid, top + 0.5f*l.dh) == doctest::Approx(0.5f));
+    CHECK(weight(xMid, yMid, top + 1.0f*l.dh) == -1.f);
+    CHECK(weight(west - 0.25f*l.dx, yMid, top + 0.5f*l.dh) == doctest::Approx(0.25f));
     // nz == 1 still fades above its only layer over dh.
     const auto flat = lattice(2, 2, 1, [](float, float, float, uint32_t, uint32_t, uint32_t) { return channels(0.5f); });
     const auto f = sampleProbeGrid(flat.grid(), flat.x0 + 10.f, flat.y0 - 10.f, flat.h0 + 0.25f*flat.dh);
     REQUIRE(f);
-    CHECK(f->weight == doctest::Approx(0.5f));
-    CHECK_FALSE(sampleProbeGrid(flat.grid(), flat.x0 + 10.f, flat.y0 - 10.f, flat.h0 + 0.5f*flat.dh));
+    CHECK(f->weight == doctest::Approx(0.75f));
+    const auto f2 = sampleProbeGrid(flat.grid(), flat.x0 + 10.f, flat.y0 - 10.f, flat.h0 + 0.5f*flat.dh);
+    REQUIRE(f2);
+    CHECK(f2->weight == doctest::Approx(0.5f));
+    CHECK_FALSE(sampleProbeGrid(flat.grid(), flat.x0 + 10.f, flat.y0 - 10.f, flat.h0 + flat.dh));
+}
+
+TEST_CASE("terrain GI probe grid: nodes of a non-binary-spacing, nonzero-origin lattice copy bit-exactly on every axis") {
+    // x0 = 1, dx = 0.1f: (node - x0) / dx does not invert x0 + i*dx in float, so nodes are recognised by coordinate.
+    Lattice l{7, 6, 5, 1.f, 3.7f, 0.1f, 0.3f, 0.9f, 0.7f, {}};
+    l.data.resize(size_t(l.nx)*l.ny*l.nz);
+    for (uint32_t k = 0; k < l.nz; ++k)
+        for (uint32_t j = 0; j < l.ny; ++j)
+            for (uint32_t i = 0; i < l.nx; ++i) l.at(i, j, k) = channels(1000.f*k + 31.f*j + i);
+    l.at(3, 2, 1).upper[0] = -0.f;
+    for (uint32_t k = 0; k < l.nz; ++k)
+        for (uint32_t j = 0; j < l.ny; ++j)
+            for (uint32_t i = 0; i < l.nx; ++i) {
+                const auto r = sampleProbeGrid(l.grid(), l.nodeX(i), l.nodeY(j), l.nodeH(k));
+                REQUIRE(r);
+                CHECK(r->weight == 1.f);
+                CHECK(std::memcmp(&r->s, &l.at(i, j, k), sizeof(ProbeSample)) == 0);
+            }
+    CHECK(std::signbit(sampleProbeGrid(l.grid(), l.nodeX(3), l.nodeY(2), l.nodeH(1))->s.upper[0]));
+    // An invalid exact node (not a copy) whose neighbours weigh 0 has nothing to blend.
+    for (uint32_t i : {0u, 3u, 6u}) {
+        auto bad = l;
+        bad.at(i, 2, 1).skyUp = NAN;
+        CHECK_FALSE(sampleProbeGrid(bad.grid(), bad.nodeX(i), bad.nodeY(2), bad.nodeH(1)));
+    }
+    // A query one ulp off a node is not snapped: it blends.
+    const auto r = sampleProbeGrid(l.grid(), std::nextafter(l.nodeX(3), INFINITY), l.nodeY(2), l.nodeH(1));
+    REQUIRE(r);
+    CHECK(std::memcmp(&r->s, &l.at(3, 2, 1), sizeof(ProbeSample)) != 0);
 }
 
 TEST_CASE("terrain GI probe grid: a grid baked by bakeProbes samples its own probes at the nodes") {

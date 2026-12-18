@@ -123,7 +123,11 @@ struct ProbeFill { ProbeSample s; float weight; };
 // - Exactly on a VALID node: that probe, copied bit-exactly (signed zero kept).
 // - x/y outside the lattice: clamped to the edge probes; weight fades 1 -> 0 linearly over half a
 //   spacing outside the edge (d = distance outside in spacings: weight 1 - 2d); d >= 1/2 -> nullopt.
-// - Below h0: clamped, weight 1. Above the top layer h0 + (nz-1)*dh: same half-spacing fade with dh.
+// - Below h0: clamped, weight 1. Above the top layer h0 + (nz-1)*dh: weight fades 1 -> 0 linearly over one
+//   full dh (d in dh: weight 1 - d); d >= 1 -> nullopt.
+// - A query equal to the float node coordinate (x0 + i*dx, y0 - j*dy, h0 + k*dh) on an axis snaps to that
+//   node on that axis; nothing else is snapped. A grid whose spacing is under 4 ulp of its largest
+//   endpoint coordinate (distinct nodes could collapse) or whose far node is non-finite is invalid.
 // - Simultaneous fades multiply. An invalid grid, a non-finite input or a non-finite intermediate
 //   (huge coordinates) returns nullopt before any index is formed.
 // Non-goal: no cliff-aware occlusion (height-above-ground is the key); leakage mitigation is the
