@@ -21,6 +21,7 @@ import argparse
 import csv
 import importlib.util
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -29,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 # effect name -> the toy's --fx value (tools/toy_scene/toy_fx.cpp kPresets / kStaticPresets)
 EFFECTS = {"mlaser": "mlaser", "laser": "laser", "pulse": "pulse", "mpulse": "mpulse", "ppc": "ppc", "missile": "missile",
            "explosion": "explosion", "smoke": "smoke"}
-SCENE = "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res {res} --capture-at 20"
+SCENE = "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset {preset} --res {res} --capture-at 20"
 # Provisional bars (not owner-set): parity "match" needs every frame of the effect within them; report them, never tune them to pass.
 PX_DIFF_MAX = 25.0
 IOU_MIN = 0.5
@@ -39,6 +40,7 @@ LEN_RATIO_TOL = 0.2
 MASK_FRAC_MAX = 0.02
 BG_QUIET = 3.0   # s: a no-fire frame must have no volley this recent (effect lifetime) and must precede the fire frame
 AGE_TOL = 0.02   # s: toy --time vs the game frame's age since its volley
+SAME_TIME_TOL = 0.04   # s: a no-fire arm's frame vs the fire frame's scenario time (one sim step is 0.033 s)
 
 
 def _load(name):
@@ -61,11 +63,11 @@ def camera_from_pose(pose: dict, mech_pos: "tuple[float, float]") -> "tuple[str,
 
 
 def build_jobs(effect: str, tag: str, frames: "list[tuple[str, float]]", camera: str, cam_target: str, fx_line: str,
-               res: str = "1920x1080") -> "tuple[list[dict], list[dict]]":
+               res: str = "1920x1080", preset: str = "mc2_01") -> "tuple[list[dict], list[dict]]":
     """frames = [(game png name, age s)]. Returns (toy jobs, manifest rows)."""
     if effect not in EFFECTS:
         raise ValueError(f"unknown effect {effect!r}; known: {sorted(EFFECTS)}")
-    view = f"{SCENE.format(res=res)} --camera {camera} --cam-target {cam_target}"
+    view = f"{SCENE.format(res=res, preset=preset)} --camera {camera} --cam-target {cam_target}"
     jobs, manifest = [], []
     for name, age in frames:
         stem = Path(name).stem
@@ -75,6 +77,21 @@ def build_jobs(effect: str, tag: str, frames: "list[tuple[str, float]]", camera:
         jobs.append({"out": fire, "args": f"{view} --fx {EFFECTS[effect]}{line} --time {age:g}"})
         manifest.append({"effect": effect, "tag": tag, "game": name, "age": age, "toy": fire, "toy_bg": [bg]})
     return jobs, manifest
+
+
+_BANK = re.compile(r"\[FX_FORCE_SPAWN bank\] slot=\d+ .*? mech=(-?[0-9.]+),(-?[0-9.]+),(-?[0-9.]+)")
+_PACKET = re.compile(r"\[FX_FORCE_SPAWN packet\] kind=\w+ pos=(-?[0-9.]+),(-?[0-9.]+),(-?[0-9.]+) .*? hit=(-?[0-9.]+),(-?[0-9.]+),(-?[0-9.]+)")
+
+
+def fx_line_from_log(log_text: str) -> "tuple[str, tuple[float, float]] | None":
+    """The toy --fx-line (muzzle then hit, mech-relative, heights above the mech's ground) and the firing mech's x,y, from the
+    first [FX_FORCE_SPAWN bank] + [FX_FORCE_SPAWN packet] lines of a fire run; None when the log has no volley packet."""
+    bank, packet = _BANK.search(log_text), _PACKET.search(log_text)
+    if not bank or not packet:
+        return None
+    mx, my, mz = (float(v) for v in bank.groups())
+    px, py, pz, hx, hy, hz = (float(v) for v in packet.groups())
+    return f"{px - mx:.1f},{py - my:.1f},{pz - mz:.1f},{hx - mx:.1f},{hy - my:.1f},{hz - mz:.1f}", (mx, my)
 
 
 def check_isolation(game_dir: Path, m: dict, game_bg: "list[str]") -> str:
@@ -88,6 +105,13 @@ def check_isolation(game_dir: Path, m: dict, game_bg: "list[str]") -> str:
         return f"WRONG AGE: game frame age {t - max(past) if past else None} s vs manifest {m['age']} s"
     fires = ages_fires(game_dir)
     for b in game_bg:
+        if Path(b).parent.resolve() != game_dir.resolve():   # a no-fire ARM (separate run): same scenario time, and no volley at all
+            bt = ages.scenario_time(Path(b).parent, Path(b).name)
+            if ages.volleys(Path(b).parent):
+                return f"BACKGROUND ARM FIRED: {Path(b).parent.name} logged a volley (it is not a no-fire run)"
+            if bt is None or abs(bt - t) > SAME_TIME_TOL:
+                return f"BACKGROUND IS NOT SAME-TIME: {Path(b)} (scenario_time {bt} vs fire frame {t})"
+            continue
         bt = ages.scenario_time(game_dir, Path(b).name)
         recent = [bt - f for f in fires if bt is not None and 0 <= bt - f < BG_QUIET]
         if bt is None or recent or bt > t:
@@ -113,7 +137,7 @@ def summarize(rows: "list[dict]") -> "list[dict]":
             out.append({"effect": eff, "tag": tag, "frames": len(rs), "verdict": "INVALID: " + err.split(":")[0]})
             continue
         ok_rows = [r for r in rs if r.get("px_diff_pct") is not None]
-        cluttered = [r for r in ok_rows if max(r.get("game_px", 0), r.get("toy_px", 0)) > MASK_FRAC_MAX * r.get("frame_px", 1920 * 1080)]
+        cluttered = [r for r in ok_rows if r.get("game_px", 0) > MASK_FRAC_MAX * r.get("frame_px", 1920 * 1080)]   # the GAME pair is the guarded one; a huge toy mask is a real toy mismatch
         if cluttered:
             out.append({"effect": eff, "tag": tag, "frames": len(rs), "verdict": f"INVALID: MASK COVERS > {MASK_FRAC_MAX:.0%} OF FRAME "
                         f"(background is not the same scene; {len(cluttered)}/{len(rs)} frames)"})
@@ -156,6 +180,14 @@ def not_run(effect: str, tag: str, reason: str) -> dict:
 
 
 def cmd_jobs(a) -> int:
+    if a.from_log:
+        log = next(iter(sorted(a.game_dir.glob("*sequence.log"))), None)
+        derived = fx_line_from_log(log.read_text(errors="replace")) if log else None
+        if derived is None:
+            print(f"[fx_parity_jobs] --from-log: no FX_FORCE_SPAWN bank/packet lines in {a.game_dir}", file=sys.stderr)
+            return 1
+        a.fx_line = a.fx_line or derived[0]
+        a.mech_pos = a.mech_pos or f"{derived[1][0]},{derived[1][1]}"
     if a.pose:
         marks = json.loads(a.pose.read_text())["bookmarks"]
         mark = next((m for m in marks if not a.bookmark or m["name"] == a.bookmark), None)
@@ -169,10 +201,13 @@ def cmd_jobs(a) -> int:
     ages = _load("fx_ages").ages(a.game_dir, a.max_age)
     want = {f if f.endswith(".png") else f + ".png" for f in a.frames.split(",") if f} if a.frames else None
     frames = [(n, age) for n, age, _t in ages if want is None or n in want]
+    if a.bg_dir:   # same-time arms overlap only part of the fire run (the scenario clock starts at a different render frame per run)
+        fx_ages = _load("fx_ages")
+        frames = [(n, age) for n, age in frames if all(fx_ages.match_bg(a.game_dir, d, n, SAME_TIME_TOL) for d in a.bg_dir)]
     if not frames:
         print(f"[fx_parity_jobs] no fire frames with age <= {a.max_age} s in {a.game_dir}", file=sys.stderr)
         return 1
-    jobs, manifest = build_jobs(a.effect, a.tag, frames, a.camera, a.cam_target, a.fx_line, a.res)
+    jobs, manifest = build_jobs(a.effect, a.tag, frames, a.camera, a.cam_target, a.fx_line, a.res, a.preset)
     old = json.loads(a.manifest.read_text()) if a.manifest.exists() else []
     old = [m for m in old if (m["effect"], m["tag"]) != (a.effect, a.tag)]   # re-running one effect replaces its rows only
     a.out.write_text(json.dumps(jobs, indent=1))
@@ -188,6 +223,13 @@ def cmd_report(a) -> int:
     for m in json.loads(a.manifest.read_text()):
         row = {k: m[k] for k in ("effect", "tag", "game", "age", "toy")}
         game_bg = [str(a.game_dir / b) for b in (m.get("game_bg") or a.game_bg)]
+        if not game_bg and a.bg_dir:   # same-time pair: the no-fire arm frame(s) at this frame's scenario time
+            same = [_load("fx_ages").match_bg(a.game_dir, d, m["game"]) for d in a.bg_dir]
+            if None in same:
+                row["error"] = "NO SAME-TIME BACKGROUND: " + ", ".join(d.name for d, q in zip(a.bg_dir, same) if q is None) + f" has no frame within {SAME_TIME_TOL} s"
+                rows.append(row)
+                continue
+            game_bg = [str(q) for q in same]
         paths = [a.game_dir / m["game"], a.toy_dir / m["toy"]] + [a.toy_dir / b for b in m["toy_bg"]] + [Path(p) for p in game_bg]
         missing = [str(p) for p in paths if not p.exists()]
         if not game_bg or missing:
@@ -224,6 +266,9 @@ def main(argv=None) -> int:
     j.add_argument("--mech-pos", default="", help="firing mech world x,y (FX_FORCE_SPAWN bank mech=)")
     j.add_argument("--fx-line", default="", help="mx,my,mh,tx,ty,th from the game's FX_FORCE_SPAWN lines")
     j.add_argument("--frames", default="", help="comma list of game frames to keep (default: every frame with a volley behind it)")
+    j.add_argument("--from-log", action="store_true", help="derive --fx-line and --mech-pos from the fire run's FX_FORCE_SPAWN log lines")
+    j.add_argument("--preset", default="mc2_01", help="toy look preset (the game scene's: night for mc2_10)")
+    j.add_argument("--bg-dir", nargs="*", type=Path, default=[], help="no-fire run dirs: keep only the fire frames every one of them has a same-scenario-time frame for")
     j.add_argument("--max-age", type=float, default=3.0)
     j.add_argument("--res", default="1920x1080")
     j.add_argument("--out", type=Path, required=True)
@@ -234,6 +279,7 @@ def main(argv=None) -> int:
     r.add_argument("--toy-dir", type=Path, required=True)
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--game-bg", nargs="*", default=[], help="no-fire game frames (names in --game-dir) used when a manifest row has none")
+    r.add_argument("--bg-dir", nargs="*", type=Path, default=[], help="no-fire run dirs (a second one marks pixels that change between two no-fire runs); each fire frame is paired with the frame at its scenario time")
     r.add_argument("--not-run", nargs="*", default=[], metavar="EFFECT:TAG:REASON", help="families with no valid pair: listed as NOT RUN rows")
     r.add_argument("--thr", type=int, default=12)
     a = ap.parse_args(argv)
