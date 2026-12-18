@@ -125,12 +125,13 @@ def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem
 
 def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_missions: Path,
                     stand_ins: dict | None = None, stem: str | None = None, install_root: Path | None = None,
-                    terrain_look: str = "template", control_map: bool = False) -> dict:
+                    terrain_look: str = "template", control_map: bool = False, stock_root: Path | None = None) -> dict:
     """Write mc1_<nnnn>.{fit,pak,abl}, mc1_*.abi and warriors/mc1_*.abl under out_missions.
 
     ``stem`` overrides the output stem (the Desperate Measures campaign uses mc1dm_<nn>).
     ``install_root``: the MC2 install the output is for; when given, every stand-in the mission names must
     exist there (content.gate) and its mc1_pool_map.json ids replace the pool ids. None skips the check.
+    ``stock_root``: the stock install the target is deployed over (stock chassis files the gate falls back to).
     ``terrain_look``: "template" keeps the stock sample vertex type and no colormap; "tinted"/"plain" write the
     per-vertex type from the tile families plus data/textures/<stem>.tga (+ .burnin.tga) beside ``out_missions``."""
     stand_ins = stand_ins or json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
@@ -138,7 +139,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     tfst = Mc1Fst.open(mc1_root / "TERRAIN.FST")
     stem = stem or naming.mission_stem(scenario)
     mission = read_mission(parse_fit(_read_text(mfst, f"data/missions/{scenario.lower()}.fit")))
-    stand_ins = content.gate(mission, stand_ins, install_root)
+    stand_ins = content.gate(mission, stand_ins, install_root, stock_root)
     overrides = deploy.load_overrides(scenario)
     mission = deploy.deploy_player(mission, overrides)
     terrain = mission.map_file.lower()

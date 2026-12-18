@@ -6,8 +6,11 @@ py -3 -m tools.mc1_convert.install_pool --install <port install> --scenario mis0
 For each stand-in row whose pool is not stock: append the pool's object2.pak packet to the install's loose
 data/objects/object2.pak at the next free id (the pool catalog is not a superset of the stock one, so the
 pool's object2.pak can never replace it), copy data/objects/<csv>.csv and the tgl chain data/tgl/<appearance>*
-(+ data/tgl/512/<appearance>*.tga), and record "<pool>:<pool id>" -> new id in data/objects/mc1_pool_map.json.
+(+ data/tgl/128|512/<appearance>*.tga), and record "<pool>:<pool id>" -> new id in data/objects/mc1_pool_map.json.
+A pool root's loose files win; a chain the pool ships only inside its *.fst archives (MC2X-REAP3: tgl.fst) is extracted from there.
 Idempotent: a key already in the map is skipped. The install's object2.pak is backed up once to object2.pak.pre-mc1.
+data/objects/mc1_pool_files.json lists every install file the pool stand-ins need (object2.pak, the map, csvs, tgl chains),
+for tooling that stages the port install's pool content elsewhere (laptop_gate port-smoke). --scenario all = every base + DM mission.
 Never point --install at v0.4, the owner's installs or a mod install: the port install only.
 """
 
@@ -16,11 +19,36 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from .content import POOL_MAP, STOCK_POOLS, pool_key, used_profiles
 
 FORBIDDEN = ("a:/games/mc2-opengl", "owner-test", "v0.4")
+POOL_FILES = "data/objects/mc1_pool_files.json"
+TGL_DIRS = ("data/tgl", "data/tgl/128", "data/tgl/512")
+
+
+@dataclass(frozen=True)
+class PoolFile:
+    """One pool file: install-relative path + where it comes from (a loose file, or a member of a pool root's .fst)."""
+    rel: str
+    src: Path
+    member: bool = False
+
+    def read(self) -> bytes:
+        return _archives(self.src.parent).read(self.rel)[0] if self.member else self.src.read_bytes()
+
+    def __str__(self) -> str:
+        return f"{self.src}::{self.rel}" if self.member else str(self.src)
+
+
+@lru_cache(maxsize=None)
+def _archives(root: Path):
+    """The pool root's *.fst members only (header index; _chain scans loose files itself so .agl is kept)."""
+    from tools.mission_codec import Install
+    return Install(root, include_loose=False)
 
 
 def _pool_roots(specs: list[str]) -> dict[str, list[Path]]:
@@ -44,6 +72,25 @@ def _find(roots: list[Path], rel: str) -> Path | None:
     return None
 
 
+def _chain(roots: list[Path], app: str) -> list[PoolFile]:
+    """Every data/tgl[/128|/512] file whose name starts with the appearance: the roots' loose files, then their .fst
+    members; the first source of a path wins."""
+    out: dict[str, PoolFile] = {}
+    for r in roots:
+        for sub in TGL_DIRS:
+            d = r / sub
+            if d.is_dir():
+                for p in sorted(d.iterdir()):
+                    if p.is_file() and p.name.lower().startswith(app):
+                        out.setdefault(f"{sub}/{p.name}".lower(), PoolFile(f"{sub}/{p.name}", p))
+    for r in roots:
+        for name, rec in sorted(_archives(r.resolve()).files.items()):
+            folder, _, base = name.rpartition("/")
+            if len(rec) > 1 and folder in TGL_DIRS and base.startswith(app):
+                out.setdefault(name, PoolFile(name, rec[0], member=True))
+    return list(out.values())
+
+
 def plan(used: dict[str, dict], roots: dict[str, list[Path]], pool_map: dict[str, int]) -> list[dict]:
     from tools.mission_codec import fit_sections, packet
     from tools.pak_append import read_packets
@@ -63,16 +110,14 @@ def plan(used: dict[str, dict], roots: dict[str, list[Path]], pool_map: dict[str
         raw = pak.read_bytes()
         fit = packet(raw, si["object_number"])
         app = str(fit_sections(fit).get("objecttype", {}).get("appearancename", si["csv"])).strip().lower()
-        files = [_find(roots[pool], f"data/objects/{si['csv']}.csv")]
-        for r in roots[pool]:
-            for sub in ("data/tgl", "data/tgl/512"):
-                d = r / sub
-                if d.is_dir():
-                    files += [p for p in d.iterdir() if p.is_file() and p.name.lower().startswith(app)]
-        if files[0] is None:
+        csv = _find(roots[pool], f"data/objects/{si['csv']}.csv")
+        if csv is None:
             raise SystemExit(f"{profile}: {si['csv']}.csv not found in pool {pool}")
+        files = [PoolFile(f"data/objects/{csv.name}", csv)] + _chain(roots[pool], app)
+        if profile.startswith("PM") and not any(f.rel.lower() == f"data/tgl/{app}.tgl" for f in files):
+            raise SystemExit(f"{profile}: data/tgl/{app}.tgl not in pool {pool} (loose or .fst)")
         jobs.append({"key": key, "profile": profile, "csv": si["csv"], "appearance": app,
-                     "record": packets[si["object_number"]], "files": files, "roots": roots[pool]})
+                     "record": packets[si["object_number"]], "files": files})
     return jobs
 
 
@@ -87,9 +132,8 @@ def apply(jobs: list[dict], install: Path, pool_map: dict[str, int], dry_run: bo
     conflicts = []
     for j in jobs:   # a pool file must never shadow a different stock file (stock firestarter.csv/.tgl exist)
         for f in j["files"]:
-            rel = next(f.relative_to(r) for r in j["roots"] if f.is_relative_to(r)).as_posix()
-            if inst.has(rel) and inst.read(rel)[0] != f.read_bytes():
-                conflicts.append(f"{j['profile']}: {rel} differs from the install's copy")
+            if inst.has(f.rel) and inst.read(f.rel)[0] != f.read():
+                conflicts.append(f"{j['profile']}: {f.rel} differs from the install's copy")
     if conflicts and not allow_overwrite:
         raise SystemExit("refusing to shadow stock files (pass --allow-overwrite only if every stock mission using "
                          "them may change):\n  " + "\n  ".join(conflicts))
@@ -100,14 +144,16 @@ def apply(jobs: list[dict], install: Path, pool_map: dict[str, int], dry_run: bo
         packets.append(PacketRecord(new_id, j["record"].storage_type, j["record"].payload))
         out_map[j["key"]] = new_id
         for f in j["files"]:
-            rel = next(f.relative_to(r) for r in j["roots"] if f.is_relative_to(r))
-            dest = install / rel
-            if inst.has(rel.as_posix()) and inst.read(rel.as_posix())[0] == f.read_bytes():
+            dest = install / f.rel
+            if inst.has(f.rel) and inst.read(f.rel)[0] == f.read():
                 continue
             print(f"{'would copy' if dry_run else 'copy'} {f} -> {dest}")
             if not dry_run:
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(f, dest)
+                if f.member:
+                    dest.write_bytes(f.read())
+                else:
+                    shutil.copy2(f.src, dest)
         print(f"{j['profile']}: {j['key']} -> object2.pak #{new_id} ({j['csv']}, tgl {j['appearance']})")
     if not dry_run and jobs:
         backup = pak.with_name("object2.pak.pre-mc1")
@@ -116,6 +162,23 @@ def apply(jobs: list[dict], install: Path, pool_map: dict[str, int], dry_run: bo
         write_pak(packets, pak)
         (install / POOL_MAP).write_text(json.dumps(out_map, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     return out_map
+
+
+def write_manifest(install: Path, jobs: list[dict]) -> list[str]:
+    """Merge into POOL_FILES the install-relative files these jobs need (object2.pak, the map, csvs, tgl chains) that the
+    install holds; returns the sorted list. Plan the jobs with an empty pool map so stand-ins added earlier are listed too."""
+    path = install / POOL_FILES
+    have = set(json.loads(path.read_text(encoding="utf-8"))["files"]) if path.is_file() else set()
+    want = {"data/objects/object2.pak", POOL_MAP} | {f.rel for j in jobs for f in j["files"]}
+    files = sorted(r for r in have | want if (install / r).is_file())
+    path.write_text(json.dumps({"files": files}, indent=1) + "\n", encoding="utf-8")
+    return files
+
+
+def all_scenarios(mc1: Path) -> list[str]:
+    """Every MC1 scenario the base and DM campaign conversions emit."""
+    from .campaign_emit import campaign_entries
+    return list(dict.fromkeys(e.scenario for k in ("base", "dm") for e in campaign_entries(mc1, k)))
 
 
 def main() -> None:
@@ -137,13 +200,23 @@ def main() -> None:
     stand_ins = json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
     fst = Mc1Fst.open(a.mc1 / "MISSION.FST")
     used = {}
-    for sc in a.scenario:
+    for sc in (all_scenarios(a.mc1) if "all" in a.scenario else a.scenario):
         m = read_mission(parse_fit(fst.read(f"data/missions/{sc.lower()}.fit").decode("latin-1")))
         used.update(used_profiles(m, stand_ins))
     pool_map = load_pool_map(a.install)
-    jobs = plan(used, _pool_roots(a.pool), pool_map)
+    roots = _pool_roots(a.pool)
+    jobs = plan(used, roots, pool_map)
     apply(jobs, a.install, pool_map, a.dry_run, a.allow_overwrite)
     print(f"{len(jobs)} stand-ins added; {len(pool_map)} were already present")
+    if not a.dry_run:
+        every = plan(used, roots, {})
+        for j in every:   # stand-ins mapped by an earlier run: copy chain files that run missed (never replace one)
+            for f in j["files"]:
+                if not (a.install / f.rel).is_file():
+                    print(f"copy {f} -> {a.install / f.rel}")
+                    (a.install / f.rel).parent.mkdir(parents=True, exist_ok=True)
+                    (a.install / f.rel).write_bytes(f.read())
+        print(f"{POOL_FILES}: {len(write_manifest(a.install, every))} files")
 
 
 if __name__ == "__main__":

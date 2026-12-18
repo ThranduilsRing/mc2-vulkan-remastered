@@ -97,6 +97,52 @@ class PoolInstallTest(unittest.TestCase):
             self.assertIn("commando.csv differs", str(cm.exception))
             self.assertEqual(len(read_packets(inst / "data/objects/object2.pak")), 1)   # nothing written
 
+    def test_chain_only_in_pool_tgl_fst_is_extracted_and_listed(self):
+        # MC2X-REAP3 ships its tgl chains only inside tgl.fst (lane 440): plan finds them there, apply writes them loose,
+        # a loose pool file wins over the same .fst member, and the manifest lists every staged file
+        with tempfile.TemporaryDirectory() as d:
+            inst, pool = Path(d, "inst"), Path(d, "pool")
+            make_install(inst, [b"FITini\r\nFITend\r\n"])
+            make_install(pool, [b"", b"", mech_fit("Commando", "commando")], csvs=["commando"], tgls=["commandox"])
+            members = {"data\\tgl\\commando.tgl": b"fst-tgl", "data\\tgl\\commando.agl": b"fst-agl",
+                       "data\\tgl\\128\\commando.tga": b"fst-tga", "data\\tgl\\commandox.tgl": b"fst-x",
+                       "data\\tgl\\uller.tgl": b"other", "data\\objects\\commando.csv": b"not-tgl"}
+            write_fst(pool / "tgl.fst", members)
+            used = content.used_profiles(mission("PM100100"), STAND)
+            jobs = install_pool.plan(used, {"mco": [pool]}, {})
+            rels = sorted(f.rel.lower() for f in jobs[0]["files"])
+            self.assertEqual(rels, ["data/objects/commando.csv", "data/tgl/128/commando.tga", "data/tgl/commando.agl",
+                                    "data/tgl/commando.tgl", "data/tgl/commandox.tgl"])
+            install_pool.apply(jobs, inst, {})
+            self.assertEqual((inst / "data/tgl/commando.tgl").read_bytes(), b"fst-tgl")
+            self.assertEqual((inst / "data/tgl/128/commando.tga").read_bytes(), b"fst-tga")
+            self.assertEqual((inst / "data/tgl/commandox.tgl").read_bytes(), b"tgl")   # loose wins
+            self.assertFalse((inst / "data/tgl/uller.tgl").exists())
+            files = install_pool.write_manifest(inst, install_pool.plan(used, {"mco": [pool]}, {}))
+            self.assertEqual([f.lower() for f in files], [
+                "data/objects/commando.csv", "data/objects/mc1_pool_map.json", "data/objects/object2.pak",
+                "data/tgl/128/commando.tga", "data/tgl/commando.agl", "data/tgl/commando.tgl", "data/tgl/commandox.tgl"])
+            self.assertEqual(json.loads((inst / install_pool.POOL_FILES).read_text())["files"], files)
+
+    def test_mech_without_a_tgl_anywhere_in_the_pool_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            pool = Path(d, "pool")
+            make_install(pool, [b"", b"", mech_fit("Commando", "commando")], csvs=["commando"])
+            with self.assertRaises(SystemExit) as cm:
+                install_pool.plan(content.used_profiles(mission("PM100100"), STAND), {"mco": [pool]}, {})
+            self.assertIn("commando.tgl not in pool mco", str(cm.exception))
+
+
+def write_fst(path: Path, members: dict[str, bytes]):
+    """An MC2 FastFile (stored, uncompressed members): magic, count, then 266-byte entries (offset, comp, size, hash, name)."""
+    import struct
+    head = 8 + 266 * len(members)
+    table, body = b"", b""
+    for name, data in members.items():
+        table += struct.pack("<IIII", head + len(body), len(data), len(data), 0) + name.encode().ljust(250, b"\0")
+        body += data
+    path.write_bytes(struct.pack("<II", 0xFADDECAF, len(members)) + table + body)
+
 
 if __name__ == "__main__":
     unittest.main()
