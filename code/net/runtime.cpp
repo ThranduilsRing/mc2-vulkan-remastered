@@ -823,7 +823,7 @@ void testLobbyReadFailure() {
     userDirectory = previous;
 }
 // Per-process scratch names: concurrent unit runs (merges, lanes) must not share a test directory.
-static std::string testScratch(const char* name) {
+static std::string testScratch(std::string_view name) {
 #ifdef _WIN32
     return std::string(name) + "-" + std::to_string(_getpid());
 #else
