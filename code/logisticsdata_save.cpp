@@ -410,7 +410,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		ensureMechBayDataLoaded("save-load");   // finishes a catalog build already under way, so the check below sees the whole catalog
 		if (m_phaseBComplete)
 		{
-			const bool missing = std::ranges::any_of(savedChassisWanted, [&](const std::string& stem) {
+			const bool missing = std::ranges::any_of(savedChassisWanted, [&](std::string_view stem) {
 				return std::ranges::none_of(variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
 			});
 			if (missing)

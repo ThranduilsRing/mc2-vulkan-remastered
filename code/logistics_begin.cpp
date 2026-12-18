@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in logistics_internal.h.
 #include "logistics_internal.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include <format>
 #include <string_view>
 #include "../GameOS/gameos/gos_render.h"
 
@@ -319,10 +320,10 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		glm::vec3 scaled;
 		// A mech that does not deploy is never dropped silently: counted, logged and reported to the player (MECH-NO-DROP).
 		std::vector<std::string> notDeployed;
-		auto noteNotDeployed = [&](LogisticsMech* mech, const char* reason) {
+		auto noteNotDeployed = [&](LogisticsMech* mech, std::string_view reason) {
 			const std::string who = mech->getVariant() ? mech->getVariant()->getName() : mech->getFileName();
 			MC2_LOG(Core, Error, "[DROP_FAIL] mech={} reason={}", who, reason);
-			notDeployed.push_back( who + " (" + reason + ")" );
+			notDeployed.push_back( std::format( "{} ({})", who, reason ) );
 		};
 		for (auto & iter : list) {
 			scaled = vector;
