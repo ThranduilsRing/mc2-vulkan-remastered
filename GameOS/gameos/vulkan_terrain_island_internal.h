@@ -322,6 +322,8 @@ struct TerrainIsland : mc2vk::IslandState {
     std::string   concreteDetailPendingRockKey; // the pending array's rock pair; becomes concreteDetailRockKey at the swap
     bool          concreteDetailPendingCliffRock = false;   // the pending array's cliffRockPresent; applied at the swap
     bool          cliffRockPresent = false;     // TERRAIN-CLIFF-ROCK: layers 2/3 of the bound concrete detail array hold the rock set
+    bool          concreteDetailPendingNavRock = false;   // TERRAIN-02.1: the pending array carries a navigable-rock candidate (layers 4/5)
+    bool          navRockPresent = false;       // TERRAIN-02.1: layers 4/5 of the bound concrete detail array hold the MC2_TERRAIN_NAV_ROCK candidate
     mc2vk::ResidentTextureRef concreteDetailPending;   // uploading; swapped in (and bound) only once the residency service reports it ready
 
     // Per-patch dynamic UBO (one 512B slot per LOD0 patch this frame; 512 is a multiple
@@ -489,8 +491,8 @@ struct TerrainPipelineBuild {
     VkDynamicState dyn[2]{};
     VkPipelineDynamicStateCreateInfo dsci{};
     VkPipelineShaderStageCreateInfo stages[2]{};
-    std::array<int32_t, 24> data{};
-    std::array<VkSpecializationMapEntry, 24> entries{};
+    std::array<int32_t, 28> data{};   // 23 ids at most before TERRAIN-30's 39; headroom for the next switch
+    std::array<VkSpecializationMapEntry, 28> entries{};
     VkSpecializationInfo spec{};
     VkFormat formats[2]{};
     VkPipelineRenderingCreateInfo rendering{};

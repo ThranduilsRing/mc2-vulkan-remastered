@@ -326,6 +326,10 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     u.detailReady    = !s->matNormalReady ? 0 : (s->matNormalLayers > 5u ? 2 : 1);
     u.nfhStrength    = feed.nfhStrength;
     u.groundRockLook = mc2::options::current().groundRockLook;
+    {   // TERRAIN-02.1 owner-pick sheet (default 0 = the shipped navigable rock): 1 = mat0 stronger, 2..5 = the candidate bound as layers 4/5
+        static const int navSet = mc2::gate::get<"MC2_TERRAIN_NAV_ROCK">();
+        u.navRockLook = navSet == 1 ? 1 : (navSet >= 2 && s->navRockPresent) ? 2 : 0;
+    }
     u.bakedDetail    = s->bakedDetailReady ? 15 : 0;   // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8)
     u.concreteDetail = (concreteLadder && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
@@ -744,6 +748,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     s->matNormalLayers = main->matNormalLayers;
     s->concreteDetailReady = main->concreteDetailReady;
     s->cliffRockPresent = main->cliffRockPresent;
+    s->navRockPresent = main->navRockPresent;
     return true;
 }
 

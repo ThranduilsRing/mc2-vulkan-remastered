@@ -4,6 +4,7 @@
 // 0.5 wu), level 1 four times coarser, level 2 the whole map. A tile is baked by drawing its ground with the terrain fragment shader
 // (spec constant 35 = 2). A level is sampled only inside its resident rectangle. A changed input marks tiles stale: they stay usable
 // and are rebaked a few per frame; only a new map (or the colormap arriving) drops them and fills level 2 in one frame.
+#include "Gates/gate_cold.h"   // gate::get<> (TERRAIN-30 keep-colour spec constant)
 #include "../../mclib/camera.h"   // LightingState before the terrain headers introduce Windows min/max macros.
 #include "vulkan_terrain_island_internal.h"
 #include "vulkan_terrain_cache.h"
@@ -121,9 +122,10 @@ bool buildBakePipeline(TerrainIsland* s, TerrainCache& c) {
     for (auto& st : stages) { st.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; st.pName = "main"; }
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = c.bakeVert.get();
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = s->frag.get();
-    const int32_t bake = 2;
-    const VkSpecializationMapEntry entry{35, 0, sizeof(bake)};
-    const VkSpecializationInfo spec{1, &entry, sizeof(bake), &bake};
+    // 35 = 2: the bake variant. 39: TERRAIN-30 grass keep-colour, the same value the live pipelines get (0 = off, the shipped look).
+    const int32_t bake[2] = {2, mc2::gate::get<"MC2_TERRAIN_GRASS_KEEP_COLOR">()};
+    const VkSpecializationMapEntry entries[2] = {{35, 0, sizeof(int32_t)}, {39, sizeof(int32_t), sizeof(int32_t)}};
+    const VkSpecializationInfo spec{bake[1] > 0 ? 2u : 1u, entries, sizeof(bake), bake};
     stages[1].pSpecializationInfo = &spec;
     VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -241,7 +243,7 @@ TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed&
     soft.add(u.useCement, u.cementLayerCount, u.cementWUPT, u.useTransitionMask, u.cementDiagConnect, u.lightingEnabled, u.detailEnabled,
              u.detailReady, u.reserved220, u.nfhStrength, u.detailTiling, u.detailStrength, u.visualSide, u.missionFlatR, u.missionFlatG,
              u.missionFlatB, u.tintRock, u.tintGrass, u.tintDirt, u.tintConcrete, u.tintSnow, u.tintStrengthScale, u.snowBrightnessDampen,
-             u.vegetationEnabled, u.groundMottleOn, u.groundRockLook, u.shorelineOn, u.shorelineWaterElev, u.concreteDetail,
+             u.vegetationEnabled, u.groundMottleOn, u.groundRockLook, u.navRockLook, u.shorelineOn, u.shorelineWaterElev, u.concreteDetail,
              u.bakedDetail, u.normalFlatPeriod, u.normalFlatStrength, u.normalSlopePeriod, u.normalSlopeStrength,
              u.normalCliffPeriod, u.normalCliffStrength, u.normalCementPeriod, u.normalCementStrength);
     soft.add(s->heightVersionCopied, s->cementVersionCopied, s->visualHeightVersionCopied,

@@ -21,7 +21,6 @@
 #include "mission_shot.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "mc2fmt.h"
-#include "autosave.h"
 #include "sim_render_hooks.h"
 #include "../mclib/unit_animation_tick.h"
 
@@ -269,23 +268,6 @@ void Mission::updateTickClock(bool advanceTime) {
 		S_snprintf(savegame_path, sizeof(savegame_path)/sizeof(savegame_path[0]), "%s" PATH_SEPARATOR "testgame.ims", savePath);
 		save(savegame_path);
 		saveInMissionSave = false;
-	}
-
-	// Autosave (OPT-10): Off by default. Mission start and timed writes go to the rotating Autosave1..3 slots through Mission::save (staged).
-	// Skipped for multiplayer, a frozen/paused sim (menu) and ticks that do not advance mission time (briefing/cutscene run no mission ticks).
-	if (autosave::currentMode() != autosave::Mode::Off)
-	{
-		static autosave::Trigger s_trigger;
-		static const void* s_trigMission = nullptr;
-		if (s_trigMission != this || scenarioTime < s_trigger.lastWriteTime) { s_trigger.reset(); s_trigMission = this; }
-		const bool blocked = !advanceTime || mc2::net::active() || MPlayer || mc2SimTickFrozen(missionInterface);
-		if (autosave::due(s_trigger, autosave::currentMode(), static_cast<double>(scenarioTime), autosave::currentIntervalSeconds(), blocked))
-		{
-			autosave::writeNext(savePath, [this](std::string_view path) {
-				save(std::string(path).c_str());
-				return true;   // Mission::save is staged and returns void; writeNext confirms the slot file exists
-			});
-		}
 	}
 
 	if (advanceTime)

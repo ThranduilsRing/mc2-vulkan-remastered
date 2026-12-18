@@ -1,54 +1,123 @@
+#include <cstdio>
+#include <cstdarg>
+#include <string.h>
+#include <cassert>
+#include <ctype.h>
+
 #include "platform_str.h"
 
-#include <cctype>
-#include <cstdarg>
-#include <cstdio>
-#include <cstring>
+// string functions to use in cross-platform environment
 
-int S_strcmp(const char* left, const char* right)
+int S_strcmp(const char* s1, const char* s2)
 {
-    return std::strcmp(left, right);
+	assert(s1 && s2);
+
+	int c1, c2, d;
+	do {
+		c1 = static_cast<unsigned char>(*s1++);
+		c2 = static_cast<unsigned char>(*s2++);
+		d = c1 - c2;
+		if(d) {
+			return d < 0 ? -1 : 1;   // the old bit trick returned 0 ("equal") for every s1 < s2
+		}
+	} while(c1);
+
+	return 0;
 }
 
-int S_strncmp(const char* left, const char* right, size_t count)
+int S_strncmp(const char* s1, const char* s2, size_t max_count)
 {
-    return std::strncmp(left, right, count);
+	assert(s1 && s2);
+
+	int c1, c2, d;
+	do {
+
+		if(!max_count--)
+			return 0;
+
+		c1 = static_cast<unsigned char>(*s1++);
+		c2 = static_cast<unsigned char>(*s2++);
+		d = c1 - c2;
+		if(d) {
+			return d < 0 ? -1 : 1;   // the old bit trick returned 0 ("equal") for every s1 < s2
+		}
+	} while(c1);
+
+	return 0;
+
 }
 
-int S_stricmp(const char* left, const char* right)
+int S_stricmp(const char* s1, const char* s2)
 {
-    return _stricmp(left, right);
+	// TODO: implement
+#ifdef PLATFORM_WINDOWS
+	return _stricmp(s1, s2);
+#else
+    return strcasecmp(s1, s2);
+#endif
 }
 
-int S_strnicmp(const char* left, const char* right, size_t count)
+int S_strnicmp(const char* s1, const char* s2, size_t max_count)
 {
-    return _strnicmp(left, right, count);
+	// TODO: implement
+#ifdef PLATFORM_WINDOWS
+	return _strnicmp(s1, s2, max_count);
+#else
+    return strncasecmp(s1, s2, max_count);
+#endif
 }
 
-char* S_strupr(char* value)
+char* S_strupr(char* s)
 {
-    for (char* byte = value; *byte != '\0'; ++byte)
-        *byte = static_cast<char>(std::toupper(static_cast<unsigned char>(*byte)));
-    return value;
+#ifdef PLATFORM_WINDOWS
+	return _strupr(s);
+#else
+	char* p = s;
+    while ((*p = toupper( *p ))) p++;
+    return s;
+#endif
 }
 
-char* S_strlwr(char* value)
+char* S_strlwr(char* s)
 {
-    for (char* byte = value; *byte != '\0'; ++byte)
-        *byte = static_cast<char>(std::tolower(static_cast<unsigned char>(*byte)));
-    return value;
+#ifdef PLATFORM_WINDOWS
+	return _strlwr(s);
+#else
+	char* p = s;
+    while ((*p = tolower( *p ))) p++;
+    return s;
+#endif
 }
 
-int S_vsnprintf(char* buffer, size_t capacity, const char* format, va_list arguments)
+int S_vsnprintf(char *str, size_t size, const char *format, va_list ap)
 {
-    return std::vsnprintf(buffer, capacity, format, arguments);
+	assert(str && size>0 && format);
+
+	int count = -1;
+
+#ifdef PLATFORM_WINDOWS
+	if(size != 0)
+		count = _vsnprintf_s(str, size, _TRUNCATE, format, ap);
+
+	// if formated tring turned out to take more than buf_size
+	// return real length of formatted string
+	if(count == -1)
+		count = _vscprintf(format, ap);
+#else
+	count = vsnprintf(str, size, format, ap);
+#endif
+	return count;
 }
 
-int S_snprintf(char* buffer, size_t capacity, const char* format, ...)
+int S_snprintf(char *str, size_t size, const char *format, ...)
 {
-    va_list arguments;
-    va_start(arguments, format);
-    const int length = S_vsnprintf(buffer, capacity, format, arguments);
-    va_end(arguments);
-    return length;
+	assert(str && size>0 && format);
+
+	va_list ap;
+
+	va_start(ap, format);	
+	int count = S_vsnprintf(str, size, format, ap);
+	va_end(ap);
+
+	return count;
 }

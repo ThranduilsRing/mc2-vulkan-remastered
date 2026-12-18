@@ -119,5 +119,6 @@ layout(set = TERRAIN_RESOURCE_SET, binding = 0, std140) uniform TerrainFrameUBO 
     float shoreSwashRunAmp;  // off 568
     int   bakedDetail;  // off 572
     int   groundRockLook;  // off 576
+    int   navRockLook;  // off 580
 } uT;
 #endif

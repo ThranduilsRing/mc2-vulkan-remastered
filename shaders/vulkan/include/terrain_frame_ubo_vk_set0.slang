@@ -119,6 +119,7 @@ struct TerrainFrameUBO {
     float shoreSwashRunAmp;  // off 568
     int   bakedDetail;  // off 572
     int   groundRockLook;  // off 576
+    int   navRockLook;  // off 580
 };
 [[vk::binding(0, 0)]] ConstantBuffer<TerrainFrameUBO> uT;
 #endif

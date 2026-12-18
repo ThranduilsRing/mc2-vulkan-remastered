@@ -539,6 +539,8 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
         if (!mc2::options::terrainLadder(2)) add(18, 1);
     }
     if (!mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) add(36, 0);   // TERRAIN-READS-2: every terrain texture read, as before
+    // TERRAIN-30: grass keeps its detail texture's own colour (thousandths; 0 = off, the shipped look). The cache bake sets the same value.
+    if (const int keep = mc2::gate::get<"MC2_TERRAIN_GRASS_KEEP_COLOR">(); keep > 0) add(39, keep);
     // TERRAIN-CACHE-PROTO: the main patches sample the material cache; skirts and the reflected pass keep the live material.
     if (!r.planar && !r.skirt && r.cache) add(35, terrainCacheMode() == 2 ? 3 : 1);
     if (key) {

@@ -51,7 +51,7 @@ def test_cache_descriptor_contract():
         assert f"[[vk::binding({slot}, 0)]] {kind}" in shader
     assert "[[vk::constant_id(35)]] const int kTerrainCache = 0" in shader
     cache = (GAME / "vulkan_terrain_cache.cpp").read_text(encoding="utf-8")
-    assert "VkSpecializationMapEntry entry{35," in cache
+    assert "VkSpecializationMapEntry entries[2] = {{35, 0, sizeof(int32_t)}" in cache   # the bake variant (35 = 2); 39 is TERRAIN-30
     assert "w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;" in cache
     assert "w[1 + i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;" in cache
 
