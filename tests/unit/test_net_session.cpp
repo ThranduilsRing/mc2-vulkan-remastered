@@ -9,6 +9,9 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <set>
+#include <string>
 #include <thread>
 #ifdef _WIN32
 #include <process.h>
@@ -56,6 +59,31 @@ struct RawPeer {
         enet_host_flush(host);
     }
 };
+// Concurrent unit runs (merges, lanes) share this PC, so fixed ports collide: each slot (the old fixed
+// number, kept only as a name) gets a port the OS reports free on a loopback bind to port 0, memoized
+// per process and never handed out twice. Loopback only: an all-interfaces bind makes Windows Firewall prompt.
+unsigned testPort(unsigned slot) {
+    static std::map<unsigned, unsigned> ports;
+    static std::set<unsigned> used;
+    if (const auto found = ports.find(slot); found != ports.end()) return found->second;
+    REQUIRE(enet_initialize() == 0);
+    unsigned port = 0;
+    for (int attempt = 0; attempt != 64 && !port; ++attempt) {
+        ENetAddress local{};
+        REQUIRE(enet_address_set_host_ip(&local, "127.0.0.1") == 0);
+        local.port = 0;
+        ENetHost* probe = enet_host_create(&local, 1, 1, 0, 0);
+        if (!probe) continue;
+        const unsigned candidate = probe->address.port;
+        enet_host_destroy(probe);
+        if (candidate && used.insert(candidate).second) port = candidate;
+    }
+    enet_deinitialize();
+    REQUIRE_MESSAGE(port != 0, "no free loopback port for slot " << slot);
+    ports.emplace(slot, port);
+    return port;
+}
+std::string loopbackEndpoint(unsigned slot) { return "127.0.0.1:" + std::to_string(testPort(slot)); }
 template<class Predicate, class Step> bool until(Predicate done, Step step, unsigned milliseconds = 7500) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
     while (!done() && std::chrono::steady_clock::now() < deadline) {
@@ -69,8 +97,8 @@ template<class Predicate, class Step> bool until(Predicate done, Step step, unsi
 TEST_CASE("net unilateral protocol failure disconnects with reliable traffic outstanding") {
     net::Session host;
     net::Identity identity{{}, {}, "mc2_01", 7};
-    host.open(true, "127.0.0.1:23471", identity);
-    RawPeer remote(23471);
+    host.open(true, loopbackEndpoint(23471), identity);
+    RawPeer remote(testPort(23471));
     REQUIRE(remote.peer);
     bool disconnected = false, sent = false;
     REQUIRE(until([&] { return disconnected; }, [&] {
@@ -94,9 +122,9 @@ TEST_CASE("net unilateral protocol failure disconnects with reliable traffic out
 TEST_CASE("net listener survives incompatible joins and closes a normal session cleanly") {
     net::Session host;
     const net::Identity identity{{}, {}, "mc2_01", 7};
-    host.open(true, "127.0.0.1:23477", identity);  // loopback: an all-interfaces bind makes Windows Firewall prompt
+    host.open(true, loopbackEndpoint(23477), identity);  // loopback: an all-interfaces bind makes Windows Firewall prompt
     {
-        RawPeer incompatible(23477, net::protocolVersion - 1);
+        RawPeer incompatible(testPort(23477), net::protocolVersion - 1);
         bool disconnected = false;
         REQUIRE(until([&] { return disconnected; }, [&] {
             ENetEvent event{};
@@ -110,14 +138,14 @@ TEST_CASE("net listener survives incompatible joins and closes a normal session 
     {
         auto different = identity; ++different.seed;
         net::Session incompatible;
-        incompatible.open(false, "127.0.0.1:23477", different);
+        incompatible.open(false, loopbackEndpoint(23477), different);
         REQUIRE(until([&] { return !incompatible.error().empty(); }, [] {}));
         CHECK(incompatible.error() == "seed mismatch");
         CHECK(host.error().empty());
     }
     {
         net::Session client;
-        client.open(false, "127.0.0.1:23477", identity);
+        client.open(false, loopbackEndpoint(23477), identity);
         REQUIRE(until([&] { return host.connected() && client.connected(); }, [&] { host.pump(); client.pump(); }));
         CHECK(host.error().empty()); CHECK(client.error().empty());
     }
@@ -127,8 +155,8 @@ TEST_CASE("net listener survives incompatible joins and closes a normal session 
 
 TEST_CASE("net disconnect deadline resets a peer that never services teardown") {
     net::Session host({50, 200, 80});
-    host.open(true, "127.0.0.1:23472", {{}, {}, "mc2_01", 7});
-    RawPeer remote(23472);
+    host.open(true, loopbackEndpoint(23472), {{}, {}, "mc2_01", 7});
+    RawPeer remote(testPort(23472));
     REQUIRE(remote.peer);
     bool receivedHello = false;
     REQUIRE(until([&] { return receivedHello; }, [&] {
@@ -149,8 +177,8 @@ TEST_CASE("net disconnect deadline resets a peer that never services teardown") 
 TEST_CASE("net transport silence expires independently of live slow mission progress") {
     SUBCASE("silent peer") {
         net::Session host({50, 200, 80});
-        host.open(true, "127.0.0.1:23473", {{}, {}, "mc2_01", 7});
-        RawPeer remote(23473);
+        host.open(true, loopbackEndpoint(23473), {{}, {}, "mc2_01", 7});
+        RawPeer remote(testPort(23473));
         REQUIRE(remote.peer);
         bool connected = false;
         REQUIRE(until([&] { return connected; }, [&] {
@@ -166,8 +194,8 @@ TEST_CASE("net transport silence expires independently of live slow mission prog
     }
     SUBCASE("live workers with stalled mission threads") {
         net::Session host({50, 200, 80}), client({50, 200, 80});
-        host.open(true, "127.0.0.1:23474", {{}, {}, "mc2_01", 7});
-        client.open(false, "127.0.0.1:23474", {{}, {}, "mc2_01", 7});
+        host.open(true, loopbackEndpoint(23474), {{}, {}, "mc2_01", 7});
+        client.open(false, loopbackEndpoint(23474), {{}, {}, "mc2_01", 7});
         const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(600);
         // No mission progress or pump calls: the workers must still exchange pings.
         REQUIRE(until([&] { return std::chrono::steady_clock::now() >= end; }, [] {}, 1000));
@@ -300,9 +328,9 @@ TEST_CASE("net timeout bounds permit transient packet loss but end an unresponsi
 TEST_CASE("net transport services identity while both mission threads are loading") {
     net::Session host, client;
     net::Identity identity{{}, {}, "mc2_01", 12345};
-    host.open(true, "127.0.0.1:23469", identity);
+    host.open(true, loopbackEndpoint(23469), identity);
     ++identity.seed;
-    client.open(false, "127.0.0.1:23469", identity);
+    client.open(false, loopbackEndpoint(23469), identity);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     // Neither peer calls pump: the main threads are occupied by cold loading.
     while (host.error().empty() && client.error().empty() && std::chrono::steady_clock::now() < deadline)
@@ -313,8 +341,8 @@ TEST_CASE("net transport services identity while both mission threads are loadin
 TEST_CASE("net LOADED barrier holds the fast peer until the cold peer finishes") {
     net::Session host, client;
     const net::Identity identity{{}, {}, "mc2_01", 12345};
-    host.open(true, "127.0.0.1:23470", identity);
-    client.open(false, "127.0.0.1:23470", identity);
+    host.open(true, loopbackEndpoint(23470), identity);
+    client.open(false, loopbackEndpoint(23470), identity);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     auto settle = [&] {
         while ((!host.connected() || !client.connected()) && std::chrono::steady_clock::now() < deadline) {
@@ -341,8 +369,8 @@ TEST_CASE("net LOADED barrier holds the fast peer until the cold peer finishes")
 TEST_CASE("net LOADED marker precedes immediate mission input") {
     net::Session host, client;
     const net::Identity identity{{}, {}, "mc2_01", 12345};
-    host.open(true, "127.0.0.1:23475", identity);
-    client.open(false, "127.0.0.1:23475", identity);
+    host.open(true, loopbackEndpoint(23475), identity);
+    client.open(false, loopbackEndpoint(23475), identity);
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while ((!host.connected() || !client.connected()) && std::chrono::steady_clock::now() < deadline) {
         host.pump(); client.pump();
@@ -656,8 +684,8 @@ TEST_CASE("net simulation transfer over loopback completes before transport read
     net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(4 * 1024 * 1024, 42)}};
     a.content = net::simDataHash(source);
     auto b = a; b.content[0] ^= 1;
-    host.open(true, "127.0.0.1:23476", a, source);
-    client.open(false, "127.0.0.1:23476", b, {{"data/objects/compbas.csv", {9}}});
+    host.open(true, loopbackEndpoint(23476), a, source);
+    client.open(false, loopbackEndpoint(23476), b, {{"data/objects/compbas.csv", {9}}});
     REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
     CHECK(host.error().empty()); CHECK(client.error().empty());
     CHECK(client.matchFiles() == source);
@@ -966,13 +994,13 @@ TEST_CASE("net session honours the typed host address instead of binding every i
     {
         net::Session loopback;
         CHECK(loopback.localEndpoint().empty());
-        loopback.open(true, "127.0.0.1:23492", identity);
-        CHECK(loopback.localEndpoint() == "127.0.0.1:23492");
+        loopback.open(true, loopbackEndpoint(23492), identity);
+        CHECK(loopback.localEndpoint() == loopbackEndpoint(23492));
     }
     // The all-interfaces mapping is covered by the allInterfacesEndpoint CHECKs above; binding 0.0.0.0 here would trigger a Windows Firewall prompt.
     {
         net::Session joining;
-        joining.open(false, "127.0.0.1:23494", identity);
+        joining.open(false, loopbackEndpoint(23494), identity);
         CHECK(joining.localEndpoint().empty());
     }
     net::Session invalid;
@@ -1008,8 +1036,8 @@ TEST_CASE("net session mounts received simulation data once and only after it is
     const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)}};
     a.content = net::simDataHash(source);
     auto b = a; b.content[0] ^= 1;
-    host.open(true, "127.0.0.1:23496", a, source);
-    client.open(false, "127.0.0.1:23496", b, {{"data/objects/compbas.csv", {9}}});
+    host.open(true, loopbackEndpoint(23496), a, source);
+    client.open(false, loopbackEndpoint(23496), b, {{"data/objects/compbas.csv", {9}}});
     CHECK_THROWS(client.matchFiles());                // nothing transferred yet
     CHECK_THROWS(client.mountMatchData());
     REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
@@ -1090,8 +1118,8 @@ TEST_CASE("net session mount of a tampered client cache throws and stays unmount
     const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)}};
     a.content = net::simDataHash(source);
     auto b = a; b.content[0] ^= 1;
-    host.open(true, "127.0.0.1:23497", a, source);
-    client.open(false, "127.0.0.1:23497", b, {{"data/objects/compbas.csv", {9}}}, utf8(root / "cache"));
+    host.open(true, loopbackEndpoint(23497), a, source);
+    client.open(false, loopbackEndpoint(23497), b, {{"data/objects/compbas.csv", {9}}}, utf8(root / "cache"));
     REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
     std::filesystem::path cached;
     for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
@@ -1114,8 +1142,8 @@ TEST_CASE("net session VFS open refuses a cache file changed after the mount") {
     const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)}};
     a.content = net::simDataHash(source);
     auto b = a; b.content[0] ^= 1;
-    host.open(true, "127.0.0.1:23498", a, source);
-    client.open(false, "127.0.0.1:23498", b, {{"data/objects/compbas.csv", {9}}}, utf8(root / "cache"));
+    host.open(true, loopbackEndpoint(23498), a, source);
+    client.open(false, loopbackEndpoint(23498), b, {{"data/objects/compbas.csv", {9}}}, utf8(root / "cache"));
     REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
     REQUIRE_NOTHROW(client.mountMatchData());
     {   // an untouched file opens
