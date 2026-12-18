@@ -327,11 +327,11 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
         *pWheelDelta = static_cast<int>(mi->wheel_vert_);
 
     if (pButtonsPressed) {
-        DWORD mask = 0;
+        DWORD bs = 0;
         for (int slot = 0; slot < input::MouseInfo::NUM_BUTTONS; ++slot) {
             const auto state = mi->button_state_[slot];
             if (state == input::KS_PRESSED || state == input::KS_HELD)
-                mask |= DWORD{1} << slot;
+                bs |= DWORD{1} << slot;
         }
         if (s_testLeftButtonForMouseInfo() >= 0)   // scripted click: HUD buttons read this, not gos_GetKeyStatus
         {
