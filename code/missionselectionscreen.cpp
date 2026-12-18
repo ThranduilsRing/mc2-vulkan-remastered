@@ -21,6 +21,7 @@ MissionSelectionScreen.cpp			: Implementation of the MissionSelectionScreen comp
 #include "file.h"
 #include <format>
 #include <optional>
+#include <string_view>
 #include <sstream>
 
 constexpr int VIDEO_RECT = 7;
@@ -45,7 +46,7 @@ static const mc2bv::tiers::Table* stockTierTable()
 }
 
 // "Tier <name>  (est. <n> C-bills)" for a stock mission; empty when the table has no row (never a crash).
-static std::string missionTierLabel( const std::string& missionId )
+static std::string missionTierLabel( std::string_view missionId )
 {
 	const mc2bv::tiers::Table* table = stockTierTable();
 	if ( !table ) return {};
