@@ -224,7 +224,13 @@ def resolve_plan(plan_path, fit_source):
     if fit.is_dir():
         fit = next((c for c in (fit / "data" / "missions" / f"{plan['mission']}.fit", fit / "missions" / f"{plan['mission']}.fit") if c.is_file()), None)
         if fit is None:
-            raise FileNotFoundError(f"no {plan['mission']}.fit in the install; pass --mission-fit")
+            # Stock missions live in mission.fst: the verified stock tree (md5 against the shipped archive) is the only other source.
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mc2data"))
+            import stock_missions
+            stock = stock_missions.stock_missions_dir_or_none([plan["mission"]])
+            fit = stock / f"{plan['mission']}.fit" if stock else None
+        if fit is None or not fit.is_file():
+            raise FileNotFoundError(f"no verified {plan['mission']}.fit (install or stock tree); pass --mission-fit")
     model = mission_model(fit.read_text(encoding="utf-8", errors="replace"))
     roster, stride = plan["roster"], plan.get("terrain_stride", TERRAIN_STRIDE_STOCK)
     rows = [[], []]
