@@ -13,26 +13,24 @@ from __future__ import annotations
 import re
 
 from . import abl_text
-from .parts import MAX_MOVER_GROUPS
+from . import actor_ids
 
-MIN_MOVER_PART_ID = 512
-MOVER_GROUP_SLOTS = 12
+MIN_MOVER_PART_ID = actor_ids.MIN_MOVER_PART_ID
+MOVER_GROUP_SLOTS = actor_ids.GROUP_SLOTS
 FORCE_COMMANDER = {"PLAYER_FORCE": 0, "CLAN_FORCE": 1, "ALLIED_FORCE": 2}
 
 _CONST = re.compile(r"^\s*(\w+)\s*=\s*(\d+)\s*;", re.M)
 
 
-def mover_id(commander: int, group: int, slot: int) -> int:
-    return MIN_MOVER_PART_ID + commander * MAX_MOVER_GROUPS * MOVER_GROUP_SLOTS + group * MOVER_GROUP_SLOTS + slot
+mover_id = actor_ids.mover_id
 
 
 def type_table(mission) -> dict[tuple[int, int], list[int]]:
     """(MC1 type, commander) -> mover part ids of the grouped parts of that type, in id order."""
     by_index = {p.index: p for p in mission.parts}
+    plan = actor_ids.build_plan(mission)
     table: dict[tuple[int, int], list[int]] = {}
-    for g in mission.groups:
-        if g.group >= MAX_MOVER_GROUPS:
-            continue   # parts.group_blocks drops these groups
+    for g in plan.groups:
         for slot, mate in enumerate(g.mates[:MOVER_GROUP_SLOTS]):
             part = by_index.get(mate)
             if part is not None:
