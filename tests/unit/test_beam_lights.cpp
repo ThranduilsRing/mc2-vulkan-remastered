@@ -107,6 +107,10 @@ TEST_CASE("BeamLighting off keeps the legacy caps") {
 namespace legacy_1870 {
 inline constexpr unsigned kBudget = 32;
 inline constexpr unsigned kMaxSamples = 10;
+inline constexpr float kImpactDuration = 0.16f;
+inline constexpr float kSampleSpacing = 28.0f;
+inline constexpr float kRefSpacing = 55.0f;
+inline constexpr float kMergeRadius = 10.0f;
 
 class Pool {
 public:
@@ -182,6 +186,7 @@ Segment randomBeam(Lcg& r, bool night) {
     b.rgb = static_cast<uint32_t>(r.unit() * 16777215.0f);
     b.remaining = r.range(-0.05f, 0.4f);                                       // includes expired and full-strength beams
     b.impact = r.unit() < 0.4f;
+    b.radius = 1.0f;                                                           // the historical Segment had no radius field
     b.gain = night ? kLegacyGain : 1.0f;
     return b;
 }
