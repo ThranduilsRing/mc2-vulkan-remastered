@@ -59,8 +59,8 @@ def test_script_spawns_beside_the_anchor_then_orders_one_move(tmp_path):
     units = us.resolve(pack(tmp_path / "p", ROWS), ["VTOL2", "Leopard"])
     lines = us.script(units, anchor=(100.0, -200.0), spacing=80.0, move=(0.0, 400.0), spawn_at=30, move_at=200)
     assert lines == [
-        "at +30 spawn 1337 100.0 -200.0",
-        "at +31 spawn 1255 180.0 -200.0",
+        "at +30 spawn 1337/vtol2 100.0 -200.0",
+        "at +31 spawn 1255/leopard 180.0 -200.0",
         "at +40 ground 100.0 -200.0",
         "at +41 ground 180.0 -200.0",
         "at +60 list player",
@@ -84,9 +84,9 @@ def test_cli_writes_the_script_and_prints_the_capture_line(tmp_path, capsys):
     rc = us.main(["--pack", str(p), "--anchor", "10,20", "--units", "VTOL2,Leopard", "--out", str(out)])
     assert rc == 0
     text = out.read_text(encoding="utf-8")
-    assert text.splitlines()[0] == "at +30 spawn 1337 10.0 20.0"
+    assert text.splitlines()[0] == "at +30 spawn 1337/vtol2 10.0 20.0"
     printed = capsys.readouterr().out
-    assert "run_frame_sequence.py" in printed and "--commands" in printed and "MC2_MOD_DEPS=" + p.name in printed
+    assert "run_frame_sequence.py" in printed and "--commands" in printed and "MC2_ACTIVE_MOD=" + p.name in printed
 
 
 def test_cli_fails_loud_on_a_missing_unit(tmp_path, capsys):
