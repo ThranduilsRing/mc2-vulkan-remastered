@@ -667,6 +667,7 @@ struct Options {
     bool bare = false;        // FX loop: terrain, water and sky only (no mech, props or lamp rig), so an effect sits on what a mission shows
     bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
+    int toggleShadowQuality = 0;   // PERF-09 loop: every N frames publish shadowQuality High <-> Medium (the live-apply path), 0 = off
     int mechMode = 2;       // 0 stand, 1 walk in place, 2 walk the loop around the pole lamp (night-lamp scene)
     std::string watchSrc;   // --watch-src DIR: hot-reload the terrain and water shaders whenever a GLSL file under DIR changes (the iteration loop)
     std::string fx;       // --fx LIST: stock beam weapons (mlaser,laser,mpulse,pulse,blue | all) fired on a loop through the game's own beam draw
@@ -711,6 +712,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--seq-dt") { std::string v; if (!value(v)) return false; o.seqDt = std::strtof(v.c_str(), nullptr); }
         else if (a == "--mission") { if (!value(o.mission)) return false; }
         else if (a == "--tag") { std::string v; if (!value(v)) return false; }   // names a run (distinct output files); no effect on the picture
+        else if (a == "--toggle-shadow-quality") { if (!number(o.toggleShadowQuality, 1, 100000)) return false; }
         else if (a == "--no-glow") o.glow = false;
         else if (a == "--mech") { if (!value(o.mech)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
@@ -1089,6 +1091,13 @@ int main(int argc, char** argv) {
     }
     if (options.hasCamTarget) camera.target = {options.camTarget[0], options.camTarget[1], groundAt(heights, options.camTarget[0], options.camTarget[1]) + options.camTarget[2]};
     while (running) {
+        if (options.toggleShadowQuality > 0 && g_mc2RenderFrame > 0 && g_mc2RenderFrame % unsigned(options.toggleShadowQuality) == 0) {
+            mc2::options::RenderOptions next = mc2::options::current();
+            next.shadowQuality = next.shadowQuality == 2 ? 1 : 2;
+            mc2::options::publish(next);
+            std::printf("toy_scene shadow_quality_toggle frame=%u option=%d
+", g_mc2RenderFrame, int(next.shadowQuality));
+        }
         if (!options.fxTune.empty() && g_mc2RenderFrame % 10 == 0) {   // live tuning: edit the file, the next frames use it
             static std::filesystem::file_time_type stamp{};
             std::error_code ec;
