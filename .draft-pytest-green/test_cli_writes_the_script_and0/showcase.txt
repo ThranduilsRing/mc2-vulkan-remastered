@@ -1,0 +1,8 @@
+at +30 spawn 1337 10.0 20.0
+at +31 spawn 1255 90.0 20.0
+at +40 ground 10.0 20.0
+at +41 ground 90.0 20.0
+at +60 list player
+at +200 select all
+at +201 order move 50.0 420.0 run
+at +260 list player
