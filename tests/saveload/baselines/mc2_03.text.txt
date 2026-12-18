@@ -1467,7 +1467,7 @@ l PilotSkillWeight = 100
 l Salvage = 1
 l CBillMultiplier = 100
 b PurchaseVehicles = FALSE
-l AI = 1
+l AI = 0
 l WeaponSupply = 0
 l CombatMovement = 1
 
