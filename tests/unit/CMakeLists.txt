@@ -111,6 +111,7 @@ add_executable(mc2_tests
     test_display_pick.cpp     # OPT-08: saved Monitor name -> display
     test_cursor_map.cpp    # CURSOR-SCALE-1: logical 2D space -> ImGui display mapping of the software cursor
     test_ui_scale.cpp      # UI-SCALE-1: HUD scale transform, inverse and screen-width clamp
+    test_hud_vs_xform.cpp  # SHADERIZE-05: deferred HUD flush transform == CPU vertex passes, bitwise
     test_visual_capture_live_settle.cpp  # CAPTURE-LIVE-CLOCK: pose -> run N sim-s -> pause sequencing
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui/imgui.cpp
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui/imgui_draw.cpp
