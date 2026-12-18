@@ -88,6 +88,13 @@ REPORT_EVERY_S = 30.0
 IDLE_RECLAIM_S = float(os.environ.get("MC2_HOST_LEASE_IDLE_S") or 300)   # holder alive but no engine on the host this long -> reclaim
 BATCH_IDLE_S = float(os.environ.get("MC2_HOST_LEASE_BATCH_IDLE_S") or 120)   # a batch whose owner launched no engine this long between runs -> reclaim
 MERGE_IDLE_TTL_S = 1200.0                # merge holders get at most 20 idle minutes
+# GUARD lease-hog (merge-1218-140120: a lane's nofocus run_visual_capture.py held one plain lease 616 s with no heartbeat; the merge gate's
+# tier1 waited its 600 s bound, FAILED and the stack SHRANK). Merges have priority: a plain lane lease (not a batch, not exclusive, not a
+# merge/gate holder) older than HOG_S with no heartbeat in that time is broken when a merge-gate ticket heads the queue; the lane's next
+# launch re-queues behind the gate (a lane that already holds yields at its next launch while a gate waits). Raises guard alarm lease_hog.
+# Nothing is killed: the record goes, the lane's engine finishes (a loaded GPU is a WARN for gate timing, owner 12-17 11:49). The owner's
+# game takes no lease record, so it is never broken here (it stays a foreign engine).
+HOG_S = float(os.environ.get("MC2_HOST_LEASE_HOG_S") or 180)
 
 
 def cores_per_slot() -> int:
@@ -1079,7 +1086,7 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
         #                        12-17: the gate's batch holder child queued at 0 behind a lane ticket that waited on that reservation
     res_logged = False
     ticket = {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "exclusive": exclusive,
-              "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd()}
+              "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd(), "gate": _in_gate()}
     granted = False
     try:
         while True:
@@ -1101,6 +1108,8 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
                 foreign = scan() if queue[0] == ticket else []
                 if queue[0] == ticket:
                     live = _reclaim_idle(live, foreign, log)
+                    if ticket["gate"]:
+                        live = _break_hogs(live, log)
                 pc_adapter = runtime_lane_adapter()
                 if foreign and kill_orphans and not pc_adapter:
                     for pid, _img in foreign:
@@ -1220,9 +1229,76 @@ def _managed_engine(pid, holders):
                 rec.get("runner_pid") == holder["pid"]) for holder in holders)
 
 
-def ensure_held(label: str) -> None:
-    """Hold the lease before an engine launch (re-entrant)."""
-    acquire(label)
+def _in_gate() -> bool:
+    return os.environ.get("MC2_IN_GATE") == "1"
+
+
+def gate_waiting() -> Optional[dict]:
+    """A live merge-gate ticket queued for a slot (GUARD lease-hog), else None."""
+    path = lease_path().with_suffix(".queue.json")
+    return next((t for t in (_read(path) or {}).get("tickets", []) if t.get("gate") and t.get("pid") != os.getpid() and _holder_alive(t)),
+                None)
+
+
+def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
+    """Hold the lease before an engine launch (re-entrant). A lane that already holds a plain lease while a merge gate waits gives it back
+    first and queues again (GUARD lease-hog: merges have priority; the run it just finished was its current capture)."""
+    if not _in_gate() and any(r and r.get("pid") == os.getpid() and not r.get("batch") and not r.get("exclusive") for _, r in _records()):
+        waiting = gate_waiting()
+        if waiting and not _folders_held_here():   # LOCK ORDER: a folder-lease holder never re-queues for a slot; the gate's hog break covers it
+            log(f"[host-lease] {label}: yielding the lease to the waiting merge gate ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
+            release()
+    acquire(label, log=log)
+
+
+def _hog(rec: Optional[dict], now: float) -> bool:
+    """A plain lane lease held past HOG_S with no heartbeat in that time (GUARD lease-hog). Batches, exclusive (timing) holds, merge/gate
+    holders and the legacy guard are never hogs here: they have their own bounds."""
+    if not rec or rec.get("batch") or rec.get("exclusive") or rec.get("legacy_guard"):
+        return False
+    tag = _holder_tag(rec).lower()
+    if tag.startswith(("merge", "gate")) or "merge_gate" in " ".join(map(str, rec.get("argv") or [])):
+        return False
+    try:
+        last = float(rec.get("heartbeat") or rec.get("since") or now)
+    except (TypeError, ValueError):
+        return False
+    return now - last > HOG_S
+
+
+def lease_hog_alarm(detail: str) -> None:
+    """state/guard-alarms/lease_hog.json (watchdog GUARD_ALARMS -> NOW ALARM) + a W135 GUARD line (scripts/slot_lock.alarm's format).
+    A private lease file (tests) writes only under MC2_LEASE_HOG_OPS; never the live ops dir. Never raises."""
+    ops = os.environ.get("MC2_LEASE_HOG_OPS") or (None if redirected() else os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok
+    if not ops:
+        return
+    now = time.time()
+    try:
+        d = Path(ops) / "state" / "guard-alarms"
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / "lease_hog.json"
+        old = _read(p) or {}
+        hits = (old.get("hits") or [])[-19:] + [{"at": now, "detail": detail[:300]}]
+        p.write_text(json.dumps({"name": "lease_hog", "at": now, "detail": detail[:300], "hits": hits}), encoding="utf-8")
+        with (Path(ops) / "W135-queue.txt").open("ab") as f:
+            f.write(f"{time.strftime('%H:%M', time.localtime(now))} GUARD LEASE_HOG {detail[:300]}\n".encode("utf-8"))
+    except OSError:
+        pass
+
+
+def _break_hogs(live, log):
+    """A merge-gate ticket at the head of the queue breaks every lane hog (see HOG_S); returns the records still live."""
+    now, keep = time.time(), []
+    for p, rec in live:
+        cur = _read(p)
+        if cur and _hog(cur, now):
+            detail = f"merge gate pid {os.getpid()} broke the host game lease of {_describe(cur)} (held > {HOG_S:.0f} s, no heartbeat)"
+            log(f"[host-lease] LEASE_HOG: {detail}")
+            _remove_records([(p, cur)])
+            lease_hog_alarm(detail)
+            continue
+        keep.append((p, rec))
+    return keep
 
 
 # ---------------------------------------------------------------- batch lease (hold / release)
