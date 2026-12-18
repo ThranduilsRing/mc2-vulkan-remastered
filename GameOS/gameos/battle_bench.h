@@ -116,9 +116,11 @@ inline void beginFrame() {
 }
 inline unsigned long long u(Field f) { return static_cast<unsigned long long>(cur[std::to_underlying(f)].load()); }
 inline void endFrame(double ms) {
-    if (output) zones::emit(output, static_cast<unsigned long long>(frame));
-    if (output) std::fprintf(output,
-        "{\"type\":\"cpu\",\"frame\":%llu,\"ms\":%.6f,\"ticks\":%u,\"tick_total_ms\":%.6f,"
+    if (!output) return;
+    zones::emit(output, static_cast<unsigned long long>(frame));
+    const double waitSimMs = u(WaitSimNs) / 1.0e6;
+    std::fprintf(output,
+        "{\"type\":\"cpu\",\"frame\":%llu,\"ms\":%.6f,\"main_ms\":%.6f,\"ticks\":%u,\"tick_total_ms\":%.6f,"
         "\"cpu_leaves\":%llu,\"dynamic_prop_leaves\":%llu,\"mech_bones\":%llu,"
         "\"particle_records\":%llu,\"particle_sixths\":%llu,"
         "\"native_prop_leaves\":%llu,\"native_mech_leaves\":%llu,"
@@ -132,12 +134,12 @@ inline void endFrame(double ms) {
         "\"pres\":{\"acquire_ms\":%.6f,\"tail_ms\":%.6f,\"hud_ms\":%.6f,\"imgui_ms\":%.6f,\"blit_ms\":%.6f,\"submit_ms\":%.6f,"
         "\"collect_ms\":%.6f,\"boundary_ms\":%.6f,\"composite_wait_ms\":%.6f,\"queue_present_ms\":%.6f,"
         "\"acquire_t0\":%.4f,\"acquire_t1\":%.4f,\"cwait_t0\":%.4f,\"cwait_t1\":%.4f}}\n",
-        static_cast<unsigned long long>(frame), ms, ticks.load(), tickMs.load(),
+        static_cast<unsigned long long>(frame), ms, ms - waitSimMs, ticks.load(), tickMs.load(),
         static_cast<unsigned long long>(cpuLeaves), static_cast<unsigned long long>(propLeaves),
         static_cast<unsigned long long>(mechBones), static_cast<unsigned long long>(particleRecords),
         static_cast<unsigned long long>(particleSixths),
         static_cast<unsigned long long>(nativePropLeaves), static_cast<unsigned long long>(nativeMechLeaves),
-        cur[std::to_underlying(WaitSealedNs)].load() / 1.0e6, cur[std::to_underlying(WaitSimNs)].load() / 1.0e6, cur[std::to_underlying(WaitGpuMainNs)].load() / 1.0e6,
+        u(WaitSealedNs) / 1.0e6, waitSimMs, u(WaitGpuMainNs) / 1.0e6,
         firstVkWaitSite.empty() ? "none" : firstVkWaitSite.data(), firstVkWaitMs,
         u(ExtractBytes), u(HeapAllocs),
         u(DrawProps), u(DrawTerrain), u(DrawWater), u(DrawMechDepth), u(DrawMechColor), u(DrawLegacy), u(DrawSky), u(DrawVfx), u(DrawShadow),
