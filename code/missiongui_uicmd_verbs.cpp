@@ -34,7 +34,7 @@ void damageObject (GameObjectPtr victim, float damage);   // missiongui_debugkey
 extern std::atomic<uint32_t> g_mc2FrameCounter;
 
 namespace {
-long s_pinnedId = -1;   // select-object target that is not a mover; flags are re-asserted each frame (extract clears them)
+std::vector<long> s_pinned;   // select-object targets that are not movers (`select-object add <id>` keeps several); flags are re-asserted each frame (extract clears them)
 
 struct WalkLeg {
 	bool active = false;
@@ -172,12 +172,14 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 		Team* pTeam = Team::home;
 		long recBefore = -1;   // drawRecord_.selected before the pin (what the last extract copied)
 		if (arg == "off") {
-			if (GameObjectPtr o = (s_pinnedId >= 0 && ObjectManager) ? ObjectManager->findByPartId(s_pinnedId) : nullptr) { o->setTargeted(false); o->setSelected(false); }
-			s_pinnedId = -1;
+			for (const long pid : s_pinned)
+				if (GameObjectPtr o = ObjectManager ? ObjectManager->findByPartId(pid) : nullptr) { o->setTargeted(false); o->setSelected(false); }
+			s_pinned.clear();
 			c.result = "ok"; c.note = "selection pin cleared";
 			return true;
 		}
-		const auto parsed = parseId(arg);
+		const bool keepPins = arg.starts_with("add ");   // select-object add <partId>: pin this one as well (bars on a building and a tree at once)
+		const auto parsed = parseId(keepPins ? arg.substr(4) : arg);
 		const long id = parsed.value_or(-1);
 		GameObjectPtr obj = (parsed && ObjectManager) ? ObjectManager->findByPartId(id) : nullptr;
 		if (!obj) { c.result = "blocked"; c.note = "select-object <partId|off>; no such object"; return true; }
@@ -191,9 +193,13 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 		} else {
 			// Buildings are never in a roster; the cursor marks the object under the mouse selected+targeted (bars, brackets, name,
 			// colour) and the per-frame extract clears it again, so the pin re-asserts it every poll.
-			if (s_pinnedId >= 0 && s_pinnedId != id)
-				if (GameObjectPtr prev = ObjectManager->findByPartId(s_pinnedId)) { prev->setTargeted(false); prev->setSelected(false); }
-			s_pinnedId = id;
+			if (!keepPins) {
+				for (const long pid : s_pinned)
+					if (pid != id)
+						if (GameObjectPtr prev = ObjectManager->findByPartId(pid)) { prev->setTargeted(false); prev->setSelected(false); }
+				s_pinned.clear();
+			}
+			if (std::find(s_pinned.begin(), s_pinned.end(), id) == s_pinned.end()) s_pinned.push_back(id);
 			if (const auto* ba = dynamic_cast<BldgAppearance*>(obj->getAppearance())) recBefore = ba->drawRecord_.selected;
 			watch(id, "select-object");
 			obj->setSelected(true);
@@ -240,8 +246,8 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 void MissionInterfaceManager::commandVerbsTick()
 {
 	printWatches();
-	if (s_pinnedId >= 0 && ObjectManager) {
-		if (GameObjectPtr o = ObjectManager->findByPartId(s_pinnedId); o && !o->isMover()) {
+	if (ObjectManager) for (auto it = s_pinned.begin(); it != s_pinned.end();) {
+		if (GameObjectPtr o = ObjectManager->findByPartId(*it); o && !o->isMover()) {
 			o->setSelected(true);
 			o->setTargeted(true);
 			// The sim worker's update may already have run this frame with the flags cleared by the last extract; push the
@@ -249,8 +255,9 @@ void MissionInterfaceManager::commandVerbsTick()
 			if (auto* app = o->getAppearance())
 				app->setObjectParameters(o->getPosition(), o->getRotation(), DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS | DRAW_COLORED,
 					o->getTeamId(), Team::getRelation(o->getTeamId(), Team::home->getId()));
+			++it;
 		}
-		else s_pinnedId = -1;
+		else it = s_pinned.erase(it);
 	}
 	if (!s_walk.active || !ObjectManager) return;
 	GameObjectPtr o = ObjectManager->findByPartId(s_walk.partId);
