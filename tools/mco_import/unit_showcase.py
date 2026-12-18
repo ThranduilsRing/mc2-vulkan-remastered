@@ -7,7 +7,7 @@ data/art/Buildings.csv; their FitID is the object number a mission part (or the 
 tool reads those rows from a built pack (compat-core, mco-compat or mc2x-compat inside a lane install), checks the
 appearance ini is in the pack, and writes a UI-command script for scripts/run_frame_sequence.py --commands:
 
-    at +30 spawn <objNum> <x> <y>       one per unit, home team, side by side at the camera's anchor
+    at +30 spawn <objNum>/<stem> <x> <y>       one per unit, home team, side by side at the camera's anchor
     at +40 ground <x> <y>               terrain readback under each spawn point (on land? elevation?)
     at +60 list player                  the spawned part ids and positions (the .ack)
     at +200 select all / order move     every player unit, spawned ones included, runs one leg
@@ -111,7 +111,7 @@ def script(units: list[Unit], anchor: tuple[float, float], spacing: float = 80.0
     """UI-command lines (code/missiongui_uicmd.cpp verbs; `at +N` counts render frames from the poll that read the file)."""
     ax, ay = anchor
     spots = [(ax + i * spacing, ay) for i in range(len(units))]
-    lines = [f"at +{spawn_at + i} spawn {u.object_number} {x:.1f} {y:.1f}" for i, (u, (x, y)) in enumerate(zip(units, spots))]
+    lines = [f"at +{spawn_at + i} spawn {u.object_number}/{u.name.lower()} {x:.1f} {y:.1f}" for i, (u, (x, y)) in enumerate(zip(units, spots))]
     lines += [f"at +{spawn_at + 10 + i} ground {x:.1f} {y:.1f}" for i, (x, y) in enumerate(spots)]
     lines.append(f"at +{spawn_at + 30} list player")
     cx = sum(x for x, _ in spots) / len(spots)
@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[showcase] {u.name}: object {u.object_number} {u.type}/{u.special or '-'}")
     print(f"[showcase] wrote {a.out} ({len(lines)} lines)")
     print("[showcase] capture: py -3 scripts/run_frame_sequence.py --mission mc2_01 --bookmarks <same json> --frames 20 "
-          f"--size 3840x2160 --commands {a.out} --env-declare MC2_MOD_DEPS={Path(a.pack).name} --exe <install>/mc2.exe --out-dir <dir>")
+          f"--size 3840x2160 --commands {a.out} --env-declare MC2_ACTIVE_MOD={Path(a.pack).name} --exe <install>/mc2.exe --out-dir <dir>")
     return 0
 
 
