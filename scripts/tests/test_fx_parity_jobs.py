@@ -24,6 +24,12 @@ def test_jobs_pair_fire_and_background_at_the_same_age():
                          "toy": "toy_ppc_low12_seq_0007.png", "toy_bg": ["toybg_ppc_low12_seq_0007.png"]}]
 
 
+def test_camera_from_the_209_pose():
+    pose = {"name": "low12", "pos": [2496.0, -1760.0, 0.0], "rot": 270.0, "proj": 12.0, "alt": 520.0}
+    assert fpj.camera_from_pose(pose, (2496.0, -1941.3)) == ("270,12,520", "0.0,181.3,0")
+    assert fpj.camera_from_pose(dict(pose, rot=45.0), (2500.0, -1760.0))[0].startswith("45,")
+
+
 def test_every_fx08_effect_is_a_toy_preset():
     for eff in ("mlaser", "pulse", "ppc", "explosion", "smoke"):
         assert eff in fpj.EFFECTS

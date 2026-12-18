@@ -13,7 +13,7 @@ every pair and writes OUTDIR/parity.csv, OUTDIR/parity.md (one row per frame, on
 length ratio) and the pick sheets.
 WHY: toy-fx-8 hand-built the laser/SRM jobs (parity_jobs/mc2_01_laser_srm*.json); MECHS-FX-08 needs the same for mlaser, pulse, PPC,
 explosion and smoke, and a summary the owner can read per effect. The camera and the fx line come from the game run (FX_FORCE_SPAWN log
-lines give muzzle and hit points; the toy yaw is the game rot + 180), never guessed here.
+lines give muzzle and hit points; the toy yaw is the game rot), never guessed here.
 """
 from __future__ import annotations
 
@@ -41,6 +41,18 @@ def _load(name):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def camera_from_pose(pose: dict, mech_pos: "tuple[float, float]") -> "tuple[str, str]":
+    """Game camera pose record (pose.json bookmark: pos x,y, rot, proj, alt) + the firing mech's world x,y -> toy (--camera, --cam-target).
+
+    The game Camera fields are the toy's: rot = cameraRotation, proj = projectionAngle (elevation), alt = cameraAltitude (orbit distance),
+    pos = the orbit target. The toy yaw is the game rot (the +180 of toy-fx-8 put the glow on the wrong side of the screen: 12-18 sheet) and the target is mech-relative (fx lines are), height 0 above ground.
+    """
+    x, y = pose["pos"][0], pose["pos"][1]
+    yaw = pose["rot"] % 360.0
+    cam = f"{yaw:g},{pose['proj']:g},{pose['alt']:g}"
+    return cam, f"{x - mech_pos[0]:.1f},{y - mech_pos[1]:.1f},0"
 
 
 def build_jobs(effect: str, tag: str, frames: "list[tuple[str, float]]", camera: str, cam_target: str, fx_line: str,
@@ -100,6 +112,16 @@ def write_report(rows: "list[dict]", summary: "list[dict]", out: Path) -> None:
 
 
 def cmd_jobs(a) -> int:
+    if a.pose:
+        marks = json.loads(a.pose.read_text())["bookmarks"]
+        mark = next((m for m in marks if not a.bookmark or m["name"] == a.bookmark), None)
+        if mark is None or not a.mech_pos:
+            print("[fx_parity_jobs] --pose needs a matching bookmark and --mech-pos x,y", file=sys.stderr)
+            return 1
+        a.camera, a.cam_target = camera_from_pose(mark, tuple(float(v) for v in a.mech_pos.split(",")[:2]))
+    if not a.camera or not a.cam_target:
+        print("[fx_parity_jobs] need --camera and --cam-target, or --pose", file=sys.stderr)
+        return 1
     ages = _load("fx_ages").ages(a.game_dir, a.max_age)
     want = {f if f.endswith(".png") else f + ".png" for f in a.frames.split(",") if f} if a.frames else None
     frames = [(n, age) for n, age, _t in ages if want is None or n in want]
@@ -146,8 +168,11 @@ def main(argv=None) -> int:
     j.add_argument("--game-dir", type=Path, required=True)
     j.add_argument("--effect", required=True, choices=sorted(EFFECTS))
     j.add_argument("--tag", required=True, help="view name, e.g. low12 / obl25")
-    j.add_argument("--camera", required=True, help="toy yaw,elev,dist (toy yaw = game rot + 180)")
-    j.add_argument("--cam-target", required=True)
+    j.add_argument("--camera", default="", help="toy yaw,elev,dist (toy yaw = game rot); or use --pose")
+    j.add_argument("--cam-target", default="")
+    j.add_argument("--pose", type=Path, help="pose.json from the sweep; with --mech-pos derives --camera and --cam-target")
+    j.add_argument("--bookmark", default="", help="bookmark name in --pose (default: first)")
+    j.add_argument("--mech-pos", default="", help="firing mech world x,y (FX_FORCE_SPAWN bank mech=)")
     j.add_argument("--fx-line", default="", help="mx,my,mh,tx,ty,th from the game's FX_FORCE_SPAWN lines")
     j.add_argument("--frames", default="", help="comma list of game frames to keep (default: every frame with a volley behind it)")
     j.add_argument("--max-age", type=float, default=3.0)
