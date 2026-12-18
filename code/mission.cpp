@@ -235,6 +235,54 @@ void Mission::bindOrderRecipients() {
     if (mc2::gate::get<"MC2_DEV_SHELL">())
         mc2::fmt::print_err("[ORDER_INGRESS_FIXTURE v1] event=registered recipients={}\n", orderRecipients.size());
 }
+// Co-op proof roster (--mp-roster N): clone the first Team 0 commander-0 mech's Part N-count times so the 4+4 split
+// shows in a real pair run. Runs from the mission file on both peers before bindOrderRecipients, in a fixed order and
+// position, so the spawn is identical on host and client.
+void Mission::topUpCoopRoster() {
+    const long target = static_cast<long>(mc2::net::rosterTarget());
+    if (!mc2::net::active() || target <= 0 || !parts) return;
+    long count = 0, templatePart = 0;
+    for (long partId = 1; partId <= numParts; ++partId) {
+        auto* object = ObjectManager->getByWatchID(parts[partId].objectWID);
+        if (!object || !object->isMover() || !object->getExists()) continue;
+        auto* mover = static_cast<MoverPtr>(object);
+        if (mover->getTeamId() != 0 || mover->getCommanderId() != 0) continue;
+        if (!templatePart && mover->getObjectClass() == BATTLEMECH) templatePart = partId;
+        ++count;
+    }
+    if (!templatePart) return;
+    const Part base = parts[templatePart];
+    const auto origin = static_cast<MoverPtr>(ObjectManager->getByWatchID(base.objectWID))->getPosition();
+    for (long n = count; n < target; ++n) {
+        MoverInitData data{};
+        std::strcpy(data.pilotFileName, "pmp_flash");
+        std::strcpy(data.brainFileName, "pbrain");
+        data.rosterIndex = 255; data.gestureID = 2;
+        data.active = true; data.exists = true; data.capturable = false;
+        data.variant = base.variantNum;
+        data.baseColor = base.baseColor; data.highlightColor1 = base.highlightColor1; data.highlightColor2 = base.highlightColor2;
+        data.commanderID = static_cast<char>(base.commanderID);
+        data.teamID = base.teamId;
+        data.objNumber = base.objNumber;
+        data.controlType = base.controlType;
+        data.controlDataType = base.controlDataType;
+        glm::vec3 pos = origin;
+        pos.x += static_cast<float>((n - count) % 4) * 40.0f;
+        pos.y += 60.0f + static_cast<float>((n - count) / 4) * 40.0f;
+        pos.z = land ? land->getTerrainElevation(pos) : 0.0f;
+        data.position = pos; data.rotation = base.rotation;
+        const long handle = addMover(&data);
+        if (handle <= 0) break;
+        auto* grown = static_cast<PartPtr>(std::realloc(parts, sizeof(Part) * (numParts + 2)));
+        if (!grown) break;
+        parts = grown;
+        parts[++numParts] = base;
+        parts[numParts].objectWID = ObjectManager->get(handle)->getWatchID();
+        parts[numParts].position = pos;
+        mc2::fmt::print_err("[MP_ROSTER v1] spawned part={} slot={} of={}
+", numParts, n, target);
+    }
+}
 void Mission::admitAuthoredRoutes() {
     using namespace mc2::sim;
     for (auto& route : authoredRoutes) {
