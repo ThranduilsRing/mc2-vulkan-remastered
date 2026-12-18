@@ -581,6 +581,14 @@ void Mech3DAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 void Mech3DAppearance::initFX (void)
 {
     if (mc2::tick::defer(mc2::tick::Queue::Release, [this] { initFX(); })) return;
+	// MECHS-FX-04.4 S2 (MC2_DIAG_TAGS=DUST_POOF): why the stock foot-dust effects are or are not created.
+	if (mc2_diag::tagRequested("DUST_POOF"))
+	{
+		const char* poofName = weaponEffects ? weaponEffects->GetEffectName(FX_POOF_ID) : "(no weaponEffects)";
+		gosFX::Effect::Specification* poofSpec = (gosFX::EffectLibrary::Instance && weaponEffects) ? gosFX::EffectLibrary::Instance->Find(poofName) : nullptr;
+		mc2::fmt::print_err("[DUST_POOF v1] event=initfx id={:x} editor={:d} effects={:d} poofname={} spec={:d}\n",
+			reinterpret_cast<uintptr_t>(this), InEditor ? 1 : 0, useNonWeaponEffects ? 1 : 0, mc2::fmt::safe(poofName), poofSpec ? 1 : 0);
+	}
 	if (!InEditor)
 	{
    		if (useNonWeaponEffects && strcmp(weaponEffects->GetEffectName(FX_POOF_ID),"NONE") != 0)
