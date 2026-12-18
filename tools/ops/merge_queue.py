@@ -40,7 +40,15 @@ OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: o
 _STATE = re.compile(r"^([A-Za-z][A-Za-z-]*)(?:\(([^)]*)\))?")
 OWNER_HOLD = re.compile(r"\bLOOK\b")
 DONE_SKIP = re.compile(r"\b(DONE|SKIP|MERGED)\b")   # a landed word anywhere on the line (older hand-written lines: `item r 1 MERGED <sha>`)
-CLOSED_STATES = ("DONE", "MERGED", "SKIP", "HOLD", "HOLD-OWNER-LOOK", "NO-OP", "HANDBACK")
+CLOSED_STATES = ("DONE", "MERGED", "SKIP", "HOLD", "HOLD-OWNER-LOOK", "NO-OP", "HANDBACK", "SUPERSEDED")
+# SUPERSEDED(<why>) and hand-written SUPERSEDED-BY-<n> lines are terminal too (12-17: a SUPERSEDED head fired the watchdog merge_head alarm).
+CLOSED_PREFIXES = ("SUPERSEDED",)
+
+
+def is_closed_state(state: str) -> bool:
+    """The one definition of a terminal (non-pending) merge-queue state word; the watchdog head and NOW.md use it via Entry.open."""
+    s = (state or "").upper()
+    return s in CLOSED_STATES or s.startswith(CLOSED_PREFIXES)
 
 
 @dataclass
@@ -56,7 +64,7 @@ class Entry:
     @property
     def open(self) -> bool:
         """Counts toward the ready-to-merge inventory: not landed, held or handed back, and not an owner-look line (free-form older lines stay open)."""
-        return self.state not in CLOSED_STATES and not DONE_SKIP.search(self.raw) and not OWNER_HOLD.search(self.raw)
+        return not is_closed_state(self.state) and not DONE_SKIP.search(self.raw) and not OWNER_HOLD.search(self.raw)
 
     @property
     def launchable(self) -> bool:
