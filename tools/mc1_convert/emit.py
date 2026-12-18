@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, obj_teams, parts, pilots, settings, water
+from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, obj_teams, parts, pilots, settings, timers, vehicle_types, water
 from .dat import read_dat
 from .elv import read_elv
 from .errors import ConvertError
@@ -161,7 +161,8 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     out_missions.mkdir(parents=True, exist_ok=True)
     (out_missions / "warriors").mkdir(exist_ok=True)
     report_abl = {"mission": None, "includes": {}, "brains": {}}
-    new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts))
+    new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts),
+                                                   vehicle_body=vehicle_types.helper_body(mission, [mission_src, *inc.values()], mfst))
     report_abl["mission"] = rep
     (out_missions / f"{stem}.abl").write_text(new_mission, encoding="latin-1", newline="\n")
     for low, src in inc.items():
@@ -207,6 +208,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     # FIT
     obj_blocks = objectives.objective_blocks(mission.objectives,
                                              objectives.static_markers(list(inc.values()), anchors))
+    obj_blocks = timers.add_objective_limits(obj_blocks, mission)
     extra = settings.extra_marker_objectives(overrides, len(mission.objectives))
     if extra:
         obj_blocks[1] = ("Team0Objectives", [("ul", "NumObjectives", len(mission.objectives) + len(extra) // 2)])
@@ -231,7 +233,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     player = next(p for p in mission.parts if p.player_part)
     fit = _mission_fit((template_root / "missions" / "mc2_01.fit").read_bytes(), mission, fit_blocks,
                        side, wblock, stem, deploy.start_position(mission),
-                       settings.settings_fields(mission, overrides, stem, brief))
+                       settings.settings_fields(mission, overrides, stem, brief) + timers.settings_fields(mission))
     (out_missions / f"{stem}.fit").write_bytes(fit)
 
     # static checks
