@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import shader_common
 sys.path.insert(0, str(ROOT / "tools/shader_offline_build"))
 import slang_compile
+import glsl_compile
 import os as _os, sys as _sys  # noqa: E401
 _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each; scripts/console_child.py)
@@ -282,23 +283,14 @@ def compile_to_spv(
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(src)
 
-        cmd = [
-            glslang,
-            "-S", stage,
-            "--auto-map-locations",
-            "--auto-map-bindings",
-            "--target-env", "vulkan1.2",   # SPIR-V 1.5, matches the GameOS bake (subgroup ops need >= 1.3)
-            "-I" + str(shader.parent),
-        ]
-        cmd += ["-V", "-R"]
-        if "GL_KHR_shader_subgroup" in src:   # mirrors MC2_VK_SHADER_DEFINES_<shader> in GameOS/gameos/CMakeLists.txt
-            cmd += ["--target-env", "vulkan1.1"]
-        cmd += [str(tmp), "-o", str(spv_path)]
-
-        proc = subprocess.run(cmd, capture_output=True, **console_child.child_kwargs(redirected=True))
-        if proc.returncode != 0:
-            diag = (_decode(proc.stdout) + _decode(proc.stderr)).strip()
-            diag = diag.replace(tmp.name, shader.name).replace(str(tmp), str(shader))
+        flags = ["-S", stage, "--auto-map-locations", "--auto-map-bindings",
+                 "--target-env", "vulkan1.2", "-V", "-R"]
+        if "GL_KHR_shader_subgroup" in src:
+            flags += ["--target-env", "vulkan1.1"]
+        ok, diag = glsl_compile.compile_glsl(glslang, tmp, spv_path, flags, (shader.parent,),
+                                             source_name=shader.name)
+        if not ok:
+            diag = diag.replace(str(tmp), str(shader)).replace(tmp.name, shader.name)
             # Clean up any partial .spv glslangValidator may have written.
             try:
                 spv_path.unlink()

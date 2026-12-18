@@ -114,3 +114,17 @@ def test_real_tree_new_tool_file_selects_the_whole_tree_drive_path_ratchet():
     mods = rtt.discover("tools") + rst.discover()
     for p in ("tools/toy_scene/toy_cost.py", "scripts/some_new_tool.py", "tools/ops/new_helper.py"):
         assert "scripts/tests/test_new_drive_paths.py" in rtt.select_tests(mods, [p])[0], p
+
+
+def test_background_launch_allowlist_is_scoped_to_its_checker():
+    import run_scripts_tests as rst
+    scripts = rst.discover()
+    tools = rtt.discover("tools")
+    path = "scripts/background-launch-allow.json"
+    checker = "scripts/tests/test_check_background_launch.py"
+    selected = rtt.scoped_modules(scripts, [path])
+    assert checker in selected
+    assert len(selected) < len(scripts)
+    assert len(rtt.scoped_modules(tools, [path])) < len(tools)
+    assert rtt.scoped_modules(scripts, ["unowned/input.new"]) == scripts
+    assert rtt.scoped_modules(tools, ["unowned/input.new"]) == tools

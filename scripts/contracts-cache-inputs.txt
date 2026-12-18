@@ -35,7 +35,8 @@ sim_include_firewall: @CPP scripts/check_sim_include_firewall.py scripts/sim_inc
 gate_inputs: .
 
 # background_launch: rglob("*.py") under scripts/tools/.claude/tests (ignored files included) plus every launcher
-background_launch: glob:scripts/**.py glob:tools/**.py glob:.claude/**.py glob:tests/**.py glob:**.bat glob:**.cmd glob:**.ps1 +ignored
+background_launch: glob:scripts/**.py glob:tools/**.py glob:.claude/**.py glob:tests/**.py glob:**.bat glob:**.cmd glob:**.ps1 scripts/background-launch-allow.json +ignored
+check_background_launch: scripts/background-launch-allow.json
 # new_drive_paths: test_new_drive_paths ratchet walks every scripts/ and tools/ .py. Without this row a new tool file was UNMAPPED (nightly) and
 # never scanned at merge (merge-1217-173141 pushed tip 208's hardcoded F: path; main red 236823706b).
 new_drive_paths: glob:scripts/**.py glob:tools/**.py
@@ -54,7 +55,7 @@ vk_pipeline_infra: GameOS RenderCore shaders scripts/check-vk-submit-funnel.sh
 render_no_update: code mclib GameAdapters scripts/check-render-no-update.py scripts/tests/test_check_render_no_update.py
 render_live_sim_globals: code mclib GameOS scripts/check-render-live-sim-globals.py scripts/tests/test_check_render_live_sim_globals.py
 vulkan_bindings: GameOS RenderCore shaders scripts/check-vulkan-bindings.py scripts/tests/test_native_binding_contracts.py
-vk_shaders_compile: shaders GameOS RenderCore tools/check_vk_shaders.py tools/shader_offline_build tools/shader_reflect tools/gpu_abi_gen.py scripts/tests/test_window_emission.py
+vk_shaders_compile: shaders GameOS RenderCore 3rdparty/smaa tools/slang scripts/shader_cache.py scripts/shader_common.py tools/check_vk_shaders.py tools/shader_offline_build tools/shader_reflect tools/gpu_abi_gen.py scripts/tests/test_window_emission.py
 bookmark_honesty: tests/visual tools/visual_verify scripts/check-visual-bookmark-honesty.py
 delivery_installs: scripts/deploy_payload.py scripts/make-isolated-deploy.py scripts/check-delivery.py release_assets release_assets_src tools/fs_links.py
 split_path_contracts: @CPP tools/split scripts/check-split-path-contracts.py

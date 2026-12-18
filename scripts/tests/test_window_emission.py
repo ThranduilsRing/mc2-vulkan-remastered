@@ -9,6 +9,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import console_child
 import shader_common
+sys.path.insert(0, str(ROOT / 'tools/shader_offline_build'))
+import slang_compile
+
+
+def _compile(src, stage, spv):
+    ok, diagnostic = slang_compile.compile_raw(shader_common.find_tool('slangc'), src, stage, spv,
+                                               include_dirs=(ROOT / 'shaders/vulkan',))
+    assert ok, diagnostic
 
 
 @pytest.mark.parametrize('quality', [0, 1, 2])
@@ -17,10 +25,7 @@ def test_tree_vertex_quality_removes_only_unused_sh(tmp_path, quality, tree):
     src = ROOT / 'shaders/vulkan/color_prop_tier1.vert.slang'
     variant, spv, optimized = (tmp_path / n for n in ('tree.vert.slang', 'tree.spv', 'tree-opt.spv'))
     variant.write_text(re.sub(r'bool tree = [^;]+;', 'bool tree = ' + str(tree).lower() + ';', src.read_text(encoding='utf-8')), encoding='utf-8')
-    subprocess.run([shader_common.find_tool('slangc'), str(variant), '-I', str(ROOT / 'shaders/vulkan'),
-                    '-target', 'spirv', '-profile', 'spirv_1_5', '-matrix-layout-column-major',
-                    '-stage', 'vertex', '-entry', 'main', '-warnings-disable', '50011', '-o', str(spv)],
-                   check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+    _compile(variant, 'vert', spv)
     subprocess.run([shader_common.find_tool('spirv-opt'), str(spv),
                     '--set-spec-const-default-value=0:' + str(quality), '--freeze-spec-const',
                     '--fold-spec-const-op-composite', '--ssa-rewrite', '--ccp', '--eliminate-dead-branches',
@@ -42,10 +47,7 @@ def test_compiled_prop_atlas_wraps_before_scaling(tmp_path, regressed):
         shader = shader.replace('frac(vUv) * vUvScale', 'frac(vUv * vUvScale)')
     src.write_text(shader, encoding='utf-8')
     spv = tmp_path / 'prop.spv'
-    subprocess.run([shader_common.find_tool('slangc'), str(src), '-I', str(ROOT / 'shaders/vulkan'),
-                    '-target', 'spirv', '-profile', 'spirv_1_5', '-matrix-layout-column-major',
-                    '-stage', 'fragment', '-entry', 'main', '-warnings-disable', '50011', '-o', str(spv)],
-                   check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+    _compile(src, 'frag', spv)
     text = subprocess.check_output([shader_common.find_tool('spirv-dis'), str(spv)],
                                   text=True, **console_child.child_kwargs(redirected=True))
     main = re.search(r'%main = OpFunction .*?OpFunctionEnd', text, re.S)[0]
@@ -67,10 +69,7 @@ def test_compiled_prop_atlas_wraps_before_scaling(tmp_path, regressed):
 def test_compiled_window_emission_decodes_adds_hdr_then_encodes(tmp_path):
     src = ROOT / 'shaders/vulkan/color_prop_tier1.frag.slang'
     spv = tmp_path / 'prop.spv'
-    subprocess.run([shader_common.find_tool('slangc'), str(src), '-I', str(ROOT / 'shaders/vulkan'),
-                    '-target', 'spirv', '-profile', 'spirv_1_5', '-matrix-layout-column-major',
-                    '-stage', 'fragment', '-entry', 'main', '-warnings-disable', '50011', '-o', str(spv)],
-                   check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+    _compile(src, 'frag', spv)
     text = subprocess.check_output([shader_common.find_tool('spirv-dis'), str(spv)],
                                   text=True, **console_child.child_kwargs(redirected=True))
     # Both transfer functions inline. Follow the decoded select through the
@@ -88,10 +87,7 @@ def test_compiled_window_emission_decodes_adds_hdr_then_encodes(tmp_path):
 def test_window_emission_survives_each_quality_specialization(tmp_path, quality):
     src = ROOT / 'shaders/vulkan/color_prop_tier1.frag.slang'
     spv, specialized = tmp_path / 'prop.spv', tmp_path / 'specialized.spv'
-    subprocess.run([shader_common.find_tool('slangc'), str(src), '-I', str(ROOT / 'shaders/vulkan'),
-                    '-target', 'spirv', '-profile', 'spirv_1_5', '-matrix-layout-column-major',
-                    '-stage', 'fragment', '-entry', 'main', '-warnings-disable', '50011', '-o', str(spv)],
-                   check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+    _compile(src, 'frag', spv)
     subprocess.run([shader_common.find_tool('spirv-opt'), str(spv),
                     '--set-spec-const-default-value=0:' + str(quality), '--freeze-spec-const',
                     '--fold-spec-const-op-composite', '--eliminate-dead-branches',

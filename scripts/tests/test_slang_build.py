@@ -428,3 +428,54 @@ def test_prop_optimized_decorations(tmp_path, name):
     for ptr, _ in chains:
         loads = re.findall(r"(%\w+) = OpLoad %\w+ " + ptr + r"\b", text)
         assert ptr in nonuniform and loads and set(loads) <= nonuniform
+
+
+def test_shader_cache_reuses_binary_and_invalidates_include_and_define(tmp_path, monkeypatch):
+    import shader_cache
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    monkeypatch.setenv("MC2_SHADER_CACHE_DIR", str(tmp_path / "cache"))
+    src = tmp_path / "cache_probe.comp.slang"
+    include = tmp_path / "params.slang"
+    out = tmp_path / "out.spv"
+    src.write_text('#include "params.slang"\n[numthreads(COUNT, 1, 1)] void main() {}\n')
+    include.write_text("#define COUNT 1\n")
+    exe = slang_compile.find_slangc()
+    before = shader_cache.hits("slang-compile")
+    ok, diag = slang_compile.compile_raw(exe, src, "comp", out)
+    assert ok, diag
+    initial = out.read_bytes()
+    assert initial.startswith(bytes.fromhex("03022307"))
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    shutil.copy(src, copy / src.name)
+    shutil.copy(include, copy / include.name)
+    ok, diag = slang_compile.compile_raw(exe, copy / src.name, "comp", out)
+    assert ok, diag
+    assert out.read_bytes() == initial and shader_cache.hits("slang-compile") == before + 1
+
+    include.write_text("#define COUNT 2\n")
+    ok, diag = slang_compile.compile_raw(exe, src, "comp", out)
+    assert ok, diag
+    assert out.read_bytes() != initial and shader_cache.hits("slang-compile") == before + 1
+    ok, diag = slang_compile.compile_raw(exe, src, "comp", out, defines=("ADDED=1",))
+    assert ok, diag
+    assert shader_cache.hits("slang-compile") == before + 1
+
+
+def test_shader_cache_replays_compile_errors_and_recovers_after_edit(tmp_path, monkeypatch):
+    import shader_cache
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    monkeypatch.setenv("MC2_SHADER_CACHE_DIR", str(tmp_path / "cache"))
+    src = tmp_path / "retry.comp.slang"
+    src.write_text("[numthreads(1, 1, 1)] void main() { undefined_shader_symbol(); }\n")
+    out = tmp_path / "out.spv"
+    exe = slang_compile.find_slangc()
+    before = shader_cache.hits("slang-compile")
+    for _ in range(2):
+        ok, diagnostic = slang_compile.compile_raw(exe, src, "comp", out)
+        assert not ok and "undefined_shader_symbol" in diagnostic and not out.exists()
+    assert shader_cache.hits("slang-compile") == before + 1
+    src.write_text("[numthreads(1, 1, 1)] void main() {}\n")
+    ok, diagnostic = slang_compile.compile_raw(exe, src, "comp", out)
+    assert ok, diagnostic
+    assert out.is_file()

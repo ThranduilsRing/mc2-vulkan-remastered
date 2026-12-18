@@ -438,7 +438,8 @@ if [ "$NIGHTLY" -eq 0 ] && [ -z "$ROWS_RE" ] && [ "$SELFTEST_RENDER" -eq 0 ]; th
     _PATH_ROWS="$(py -3 "$SCRIPT_DIR/contracts_cache.py" affected "$WORKTREE_ROOT" "${MC2_GATE_BASE:-claude/nifty-mendeleev}")"
 fi
 _path_selected() {
-    [ "$NIGHTLY" -eq 1 ] || [ -n "$ROWS_RE" ] || [ "$SELFTEST_RENDER" -eq 1 ] ||
+    # Always report the shader receipt. A missing or invalid receipt runs the check.
+    [ "$1" = "vk_shaders_compile" ] || [ "$NIGHTLY" -eq 1 ] || [ -n "$ROWS_RE" ] || [ "$SELFTEST_RENDER" -eq 1 ] ||
         printf '%s\n' "$_PATH_ROWS" | grep -Fxq "$1"
 }
 # The pytest rows (scripts_tests, tools_tests) pick modules by static dependency (run_tools_tests.select_tests), so they scope to
@@ -495,9 +496,12 @@ _drain_queue() {
     # total (run_tools_tests.board_share). Sentinel merge-1217-115639: scripts_tests ran 293 modules one at a time, 1130 s.
     export MC2_BOARD_DIR="$(cygpath -m "$_PAR_DIR" 2>/dev/null || printf '%s' "$_PAR_DIR")" MC2_BOARD_JOBS="$JOBS"
     local -a order_ser=() first=() rest=()
+    local shader_idx="" slots
     for ((i = 0; i < n; i++)); do
         if _is_serial_row "${Q_CMD[$i]}"; then
             order_ser+=("$i")
+        elif [ "${Q_LABEL[$i]}" = "vk_shaders_compile" ]; then
+            shader_idx="$i"
         elif [[ "$_SLOW_FIRST" == *" ${Q_LABEL[$i]} "* ]]; then
             first+=("$i")
         else
@@ -525,8 +529,22 @@ _drain_queue() {
     for i in "${first[@]}"; do if [ "${chit[${Q_LABEL[$i]}]:-0}" = 1 ]; then _cache_fill "$i"; else first2+=("$i"); fi; done
     for i in "${rest[@]}";  do if [ "${chit[${Q_LABEL[$i]}]:-0}" = 1 ]; then _cache_fill "$i"; else rest2+=("$i");  fi; done
     for i in "${order_ser[@]}"; do if [ "${chit[${Q_LABEL[$i]}]:-0}" = 1 ]; then _cache_fill "$i"; else ser2+=("$i"); fi; done
+    if [ -n "$shader_idx" ]; then
+        if [ "${chit[vk_shaders_compile]:-0}" = 1 ]; then
+            _cache_fill "$shader_idx"
+        else
+            _par_worker "$shader_idx" &
+        fi
+    fi
     for i in "${first2[@]}" "${rest2[@]}"; do
-        while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n 2>/dev/null || true; done
+        while :; do
+            slots="$JOBS"
+            if [ -n "$shader_idx" ] && [ ! -f "$_PAR_DIR/$shader_idx.rc" ]; then
+                slots=$((JOBS - MC2_SHADER_JOBS + 1))
+            fi
+            [ "$(jobs -rp | wc -l)" -lt "$slots" ] && break
+            wait -n 2>/dev/null || true
+        done
         _par_worker "$i" &
     done
     wait
@@ -926,6 +944,8 @@ fi
 # most contended file in this repo.
 [ -n "$JOBS" ] || JOBS="$(_default_jobs)"
 if [ "$JOBS" -gt 1 ]; then PARALLEL=1; fi
+# Reserve up to half the board for shader misses while keeping other rows moving.
+export MC2_SHADER_JOBS=$(((JOBS + 1) / 2))
 # The outer board owns the host budget; each active row gets one worker.
 export MC2_TEST_JOBS="${MC2_BOX_CONTRACT_TEST_JOBS:-1}"
 unset MC2_BOX_CONTRACT_TEST_JOBS

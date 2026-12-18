@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import console_child
 import shader_common
+sys.path.insert(0, str(ROOT / "tools/shader_offline_build"))
+import slang_compile
 
 FRAG = ROOT / 'shaders/vulkan/color_prop_tier1.frag.slang'
 
@@ -16,10 +18,8 @@ FRAG = ROOT / 'shaders/vulkan/color_prop_tier1.frag.slang'
 @pytest.mark.parametrize('quality', [0, 1, 2])
 def test_mission_lighting_survives_quality_specialization(tmp_path, quality):
     spv, specialized = tmp_path / 'prop.spv', tmp_path / 'specialized.spv'
-    subprocess.run([shader_common.find_tool('slangc'), str(FRAG), '-I', str(ROOT / 'shaders/vulkan'),
-                    '-target', 'spirv', '-profile', 'spirv_1_5', '-matrix-layout-column-major',
-                    '-stage', 'fragment', '-entry', 'main', '-warnings-disable', '50011', '-o', str(spv)],
-                   check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+    ok, diagnostic = slang_compile.compile_raw(shader_common.find_tool("slangc"), FRAG, "frag", spv)
+    assert ok, diagnostic
     subprocess.run([shader_common.find_tool('spirv-opt'), str(spv),
                     '--set-spec-const-default-value=0:' + str(quality), '--freeze-spec-const',
                     '--fold-spec-const-op-composite', '--eliminate-dead-branches',

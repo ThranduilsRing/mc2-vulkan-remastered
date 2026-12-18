@@ -5,6 +5,7 @@ Run:
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -159,6 +160,10 @@ def write(repo, rel, content):
 def commit_all(repo, msg):
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", msg)
+    record_head_receipt(repo)
+
+
+def record_head_receipt(repo):
     import lane_finish_check as finish
     sha = git(repo, "rev-parse", "HEAD")
     finish.write_json(finish.receipt_path(sha), dict(schema=finish.SCHEMA, tip=sha, verdict='PASS',
@@ -174,10 +179,9 @@ def _no_receipts_by_default(monkeypatch, tmp_path):
     monkeypatch.setenv("MC2_LANE_MERGE_TRUSTED", "1")
 
 
-@pytest.fixture
-def env(tmp_path):
-    repo = tmp_path / "repo"
-    repo.mkdir()
+@pytest.fixture(scope="module")
+def base_repo(tmp_path_factory):
+    repo = tmp_path_factory.mktemp("lane-merge-base")
     git(repo, "init", "-q", "-b", "main")
     git(repo, "config", "user.email", "t@example.com")
     git(repo, "config", "user.name", "t")
@@ -186,7 +190,17 @@ def env(tmp_path):
     write(repo, "a.txt", "a\n")
     write(repo, "b.txt", "b\n")
     write(repo, "scripts/contracts-cache-inputs.txt", "cxx17_ratchet: .\nsplit_map: .\nown_inventory: .\npointer_order_scan: .\n")
-    commit_all(repo, "base")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "base")
+    return repo
+
+
+@pytest.fixture
+def env(tmp_path, base_repo):
+    # Copy the index and object store as files so no test can mutate the seed or another test.
+    repo = tmp_path / "repo"
+    shutil.copytree(base_repo, repo)
+    record_head_receipt(repo)
     tools = tmp_path / "faketools"
     for rel, baseline in FAKES.items():
         write(tools, rel, FAKE % baseline)

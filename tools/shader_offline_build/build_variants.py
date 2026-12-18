@@ -39,7 +39,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import shader_common  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import slang_compile  # noqa: E402
+import slang_compile
+import glsl_compile  # noqa: E402
 
 PILOTS = ROOT / "tools" / "shader_offline_build" / "pilots.json"
 BINDING_OCC = ROOT / "docs" / "render-backend-seams" / "binding-slot-occupancy.json"
@@ -344,15 +345,12 @@ def main():
                 # Compile the actual native source; includes retain their source directories.
                 with tempfile.TemporaryDirectory() as td:
                     out = spv_path if not args.check else Path(td) / art
-                    r = subprocess.run(
-                        [glslang, "-V", "--target-env", "vulkan1.3", "--auto-map-locations",
-                         "-S", stage, f"-I{src_path.parent}", f"-I{root / 'shaders'}",
-                         f"-I{root / '3rdparty/include'}", *["-D" + d for d in defines],
-                         str(src_path), "-o", str(out)],
-                        capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-                    if r.returncode != 0 or not out.exists():
-                        fails.append(f"{art}: glslang failed: "
-                                     f"{(r.stdout + r.stderr).strip()[:300]}")
+                    flags = ["-V", "--target-env", "vulkan1.3", "--auto-map-locations",
+                             "-S", stage, *("-D" + d for d in defines)]
+                    includes = (src_path.parent, root / "shaders", root / "3rdparty/include")
+                    ok, diagnostic = glsl_compile.compile_glsl(glslang, src_path, out, flags, includes)
+                    if not ok:
+                        fails.append(f"{art}: glslang failed: {diagnostic[:300]}")
                         continue
                     spirv_hash = sha256(out.read_bytes())
                     refl = reflect(out, spirv_cross)

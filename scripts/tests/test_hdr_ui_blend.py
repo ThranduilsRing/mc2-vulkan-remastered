@@ -25,11 +25,13 @@ def test_hdr_ui_real_shader(tmp_path, shader):
         subprocess.run([shader_common.find_tool("spirv-val"), "--target-env", "vulkan1.2", spv],
                        check=True, **console_child.child_kwargs(redirected=True))
         return
-    for args in ([shader_common.find_tool("glslangValidator"), "-V",
-                  str(ROOT / f"shaders/vulkan/{shader}.frag"), "-o", spv],
-                 [shader_common.find_tool("spirv-val"), spv]):
-        # background-launch: allow glslangValidator and spirv-val only; hidden shader compilers
-        subprocess.run(args, check=True, **console_child.child_kwargs(redirected=True))
+    sys.path.insert(0, str(ROOT / "tools/shader_offline_build"))
+    import glsl_compile
+    ok, diagnostic = glsl_compile.compile_glsl(shader_common.find_tool("glslangValidator"),
+                                               ROOT / f"shaders/vulkan/{shader}.frag", spv, ["-V"])
+    assert ok, diagnostic
+    subprocess.run([shader_common.find_tool("spirv-val"), spv], check=True,
+                   **console_child.child_kwargs(redirected=True))
 
 
 def test_hdr_ui_blend_inventory():

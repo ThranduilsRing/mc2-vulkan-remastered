@@ -7,6 +7,7 @@ directory) and MC2_AUDIT_ROOT (the repo root) are set. Then a sys.addaudithook h
             __pycache__ is mapped to its .py source.
   * dirs    repo directories listed (os.listdir / os.scandir, hence os.walk, glob, pathlib): rel path -> sha1 of the
             sorted entry names (so a new or deleted file invalidates), ignoring __pycache__ / *.pyc.
+  * dir_views   names used by targeted pytest collection, Python imports, and package metadata scans.
   * globs   glob.glob patterns (informational; the listings they trigger are in dirs).
   * opaque  child processes that can read anything. A python child that inherits this environment records itself
             (modelled, not listed here); git, sh, cmake, a python with -I/-E/-S or a custom env are listed as
@@ -22,17 +23,18 @@ _ROOT = os.environ.get("MC2_AUDIT_ROOT")
 if _OUT and _ROOT:
     import atexit
     import hashlib
+    from importlib.machinery import FileFinder
     import json
     import threading
     import time
+    from mc2_audit_listing import listing_ident
 
     _BS = chr(92)
     _root = os.path.abspath(_ROOT).replace(_BS, "/").rstrip("/") + "/"
     _rootl = _root.lower()
     _tl = threading.local()
-    _reads, _dirs, _globs, _spawns, _written = {}, {}, [], [], set()
+    _reads, _dirs, _dir_views, _globs, _spawns, _written = {}, {}, {}, [], [], set()
     _WR = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
-    _SKIP_NAMES = ("__pycache__", ".pytest_cache")
     _PY = ("python", "pythonw", "python3", "py")
     _exe = os.path.normcase(sys.executable)
 
@@ -44,7 +46,7 @@ if _OUT and _ROOT:
         p = p.replace(_BS, "/")
         if not (len(p) > 1 and (p[1] == ":" or p.startswith("/"))):
             p = os.getcwd().replace(_BS, "/") + "/" + p
-        if "/../" in p or "/./" in p or p.endswith("/.."):
+        if "/../" in p or "/./" in p or p.endswith(("/.", "/..")):
             p = os.path.normpath(p).replace(_BS, "/")
         if p.lower().startswith(_rootl):
             return p[len(_root):]
@@ -61,10 +63,6 @@ if _OUT and _ROOT:
                     break
                 h.update(b)
         return h.hexdigest()
-
-    def _listing(path):
-        names = sorted(n for n in os.listdir(path) if n not in _SKIP_NAMES and not n.endswith(".pyc"))
-        return hashlib.sha1(chr(10).join(names).encode("utf-8", "replace")).hexdigest()
 
     def _on_open(args):
         path = args[0]
@@ -92,7 +90,25 @@ if _OUT and _ROOT:
         except OSError:
             _reads[rel] = ["UNREADABLE", time.time()]
 
-    def _on_list(args):
+    def _directory_view(caller, rel):
+        module, name = caller.f_globals.get("__name__"), caller.f_code.co_name
+        if module == "importlib.metadata" and name == "children":
+            return "metadata"
+        if module == "_pytest.pathlib" and name == "scandir":
+            parent = caller.f_back
+            if parent.f_globals.get("__name__") == "_pytest.main" and parent.f_code.co_name == "collect":
+                collector = parent.f_locals.get("self")
+                initial = getattr(collector.session, "_initialpaths", ())
+                if initial and all(p.is_file() and _rel(str(p)) for p in initial):
+                    # With explicit files, pytest collects only the named paths through this directory.
+                    prefix = rel + "/" if rel else ""
+                    paths = [_rel(str(p)) for p in initial]
+                    names = {path[len(prefix):].split("/")[0] for path in paths if path.startswith(prefix)}
+                    if names:
+                        return "pytest:" + "/".join(sorted(names))
+        return None
+
+    def _on_list(args, caller):
         path = args[0] if args else None
         if isinstance(path, int):
             return
@@ -100,12 +116,34 @@ if _OUT and _ROOT:
         if rel is None or rel == ".git" or rel.startswith(".git/"):
             return
         rel = rel.rstrip("/")
-        if rel in _dirs:
+        if (getattr(_tl, "import_directory", None) == rel and
+                caller.f_code is FileFinder._fill_cache.__code__):
+            # The import wrapper records each requested name, including lookups using the cached listing.
             return
+        view = _directory_view(caller, rel)
+        if view is not None:
+            _record_view(rel, view)
+        elif rel not in _dirs:
+            _dirs[rel] = listing_ident(_root + rel)
+
+    def _record_view(rel, view):
+        views = _dir_views.setdefault(rel, {})
+        if view not in views:
+            views[view] = listing_ident(_root + rel, view)
+
+    _find_spec = FileFinder.find_spec
+
+    def _find_spec_with_inputs(finder, fullname, target=None):
+        rel = _rel(finder.path)
+        if rel is None or rel == ".git" or rel.startswith(".git/"):
+            return _find_spec(finder, fullname, target)
+        _record_view(rel, "import:" + fullname.rsplit(".", 1)[-1])
+        prior = getattr(_tl, "import_directory", None)
+        _tl.import_directory = rel
         try:
-            _dirs[rel] = _listing(_root + rel)
-        except OSError:
-            _dirs[rel] = "ABSENT"
+            return _find_spec(finder, fullname, target)
+        finally:
+            _tl.import_directory = prior
 
     def _modelled(args):
         """(True, None) for a python child that records itself; else (False, {exe, toks, cwd}) for the runner to classify."""
@@ -145,7 +183,7 @@ if _OUT and _ROOT:
             if event == "open":
                 _on_open(args)
             elif event in ("os.listdir", "os.scandir"):
-                _on_list(args)
+                _on_list(args, sys._getframe(1))
             elif event == "glob.glob":
                 _globs.append(str(args[0]))
             elif event == "subprocess.Popen":
@@ -164,10 +202,11 @@ if _OUT and _ROOT:
             _tl.busy = True
             os.makedirs(_OUT, exist_ok=True)
             with open(os.path.join(_OUT, "%d.json" % os.getpid()), "w", encoding="utf-8") as f:
-                json.dump({"argv": sys.argv[:3], "reads": _reads, "dirs": _dirs, "globs": _globs[:200],
+                json.dump({"argv": sys.argv[:3], "reads": _reads, "dirs": _dirs, "dir_views": _dir_views, "globs": _globs[:200],
                            "opaque": _spawns[:400]}, f)
         except Exception:
             pass
 
     atexit.register(_dump)
     sys.addaudithook(_hook)
+    FileFinder.find_spec = _find_spec_with_inputs

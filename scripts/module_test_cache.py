@@ -37,9 +37,10 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import console_child  # noqa: E402
 import contracts_cache as cc  # noqa: E402
+from test_audit_site.mc2_audit_listing import listing_ident  # noqa: E402
 
 AUDIT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_audit_site")
-SKIP_NAMES = ("__pycache__", ".pytest_cache")
+MODULE_CACHE_VERSION = 3  # Audit lookup-specific directory inputs for pytest and imports.
 # Repo-relative directories the tests use as scratch output (git-ignored): not inputs.
 OUTPUT_DIRS = ("scratch", "run")
 # A run saves its finished modules at most this often (plus once at the end): a killed run loses at most this much.
@@ -107,7 +108,7 @@ class ModuleTestCache:
         self.memo: dict = self.data.setdefault("memo", {})      # rel -> [size, mtime_ns, sha1]
         self._extras = None
         self.miss: dict[str, str] = {}
-        self.meta = f"{cc.CACHE_VERSION}|{cc.versions()}"
+        self.meta = f"{MODULE_CACHE_VERSION}|{cc.versions()}"
         self.stats = {"hit": 0, "ran": 0, "uncacheable": 0}
         self._lock = threading.Lock()       # run_all finishes modules on pool threads; save() may run on any of them
         self._touched: set[str] = set()     # labels this run stored or dropped: the only ones save() writes over the file
@@ -132,12 +133,7 @@ class ModuleTestCache:
         return sha
 
     def dir_ident(self, rel: str) -> str:
-        try:
-            names = sorted(n for n in os.listdir(os.path.join(self.root, rel) if rel else self.root)
-                           if n not in SKIP_NAMES and not n.endswith(".pyc"))
-        except OSError:
-            return "ABSENT"
-        return hashlib.sha1("\n".join(names).encode("utf-8", "replace")).hexdigest()
+        return listing_ident(os.path.join(self.root, rel))
 
     def _git_out(self, *args) -> bytes:
         r = console_child.run_console(subprocess.run, ["git", "-C", self.root, *args], capture_output=True)
@@ -256,6 +252,15 @@ class ModuleTestCache:
         for rel, ident in e["dirs"].items():
             if self.dir_ident(rel) != ident:
                 return "directory listing changed: " + rel
+        for rel, views in e.get("dir_views", {}).items():
+            directory = os.path.join(self.root, rel)
+            try:
+                names = {os.path.normcase(n) for n in os.listdir(directory)}
+            except OSError:
+                return "directory inputs unavailable: " + rel
+            for view, ident in views.items():
+                if listing_ident(directory, view, names=names) != ident:
+                    return f"directory inputs changed: {rel} ({view})"
         ex = e.get("extras") or {}
         if ex:
             now = self.extras_now()
@@ -292,7 +297,7 @@ class ModuleTestCache:
                     pass
         finally:
             shutil.rmtree(out, ignore_errors=True)
-        reads, dirs, opaque, globs = {}, {}, [], []
+        reads, dirs, dir_views, opaque, globs = {}, {}, {}, [], []
         def noise(rel):
             return any(rel == n or rel.startswith(n + "/") for n in OUTPUT_DIRS)
         for r in recs:
@@ -301,6 +306,11 @@ class ModuleTestCache:
                     reads[rel] = (ident, t)
             for rel, ident in r.get("dirs", {}).items():
                 dirs.setdefault(rel, ident)
+            for rel, views in r.get("dir_views", {}).items():
+                if not noise(rel):
+                    stored_views = dir_views.setdefault(rel, {})
+                    for view, ident in views.items():
+                        stored_views.setdefault(view, ident)
             opaque += r.get("opaque", [])
             globs += r.get("globs", [])
         reads = {k: v for k, v in reads.items() if not noise(k)}
@@ -318,7 +328,7 @@ class ModuleTestCache:
                 "secs": secs, "reads": len(reads), "dirs": len(dirs), "globs": len(globs)}
         if full_pass and self.enabled:
             entry = {"meta": self.meta, "cmd": cmd, "reads": {k: v[0] for k, v in reads.items()},
-                     "dirs": dirs, "secs": secs, "kinds": info["kinds"], "opaque": info["opaque"][:6]}
+                     "dirs": dirs, "dir_views": dir_views, "secs": secs, "kinds": info["kinds"], "opaque": info["opaque"][:6]}
             if need:
                 now = self.extras_now()
                 ex = {k: now[k] for k in ("head", "list") if k in need}
