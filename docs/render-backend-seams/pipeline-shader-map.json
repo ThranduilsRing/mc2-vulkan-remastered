@@ -28,6 +28,8 @@
     "mech_skin": {"stages": ["shaders/vulkan/mech_skin.comp"], "includes": []},
     "mech_depth": {"stages": ["shaders/vulkan/mech_depth.frag", "shaders/vulkan/mech_depth.vert"], "includes": []},
     "mech_tier1": {"stages": ["shaders/vulkan/mech_tier1.frag", "shaders/vulkan/mech_tier1.vert"], "includes": []},
+    "mech_depth_pull": {"stages": ["shaders/vulkan/mech_depth.frag", "shaders/vulkan/mech_depth_pull.vert"], "includes": []},
+    "mech_tier1_pull": {"stages": ["shaders/vulkan/mech_tier1.frag", "shaders/vulkan/mech_tier1_pull.vert"], "includes": []},
     "motion_vectors": {"stages": ["shaders/vulkan/motion_vectors.frag"], "includes": []},
     "motion_vectors_debug": {"stages": ["shaders/vulkan/motion_vectors_debug.frag"], "includes": []},
     "postprocess": {"stages": ["shaders/vulkan/postprocess.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
