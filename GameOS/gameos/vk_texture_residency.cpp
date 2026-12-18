@@ -98,10 +98,8 @@ uint64_t TextureResidency::legacyUiId(uint32_t gosHandle, uint32_t width, uint32
     settlePendingUiTexture(e,[this](auto h) { return service_.isLive(h); },
                            [this](auto h) { return contains(h); },[this](auto h) { return ready(h); });
     // Dynamic pages keep the last completed frame. Replacing a pending frame every tick could cancel every upload before publication.
-    if (!e.pending && (e.source.lock()!=bytes || !e.texture)) {
-        if (displaySpace && format==VK_FORMAT_BC7_SRGB_BLOCK) format=VK_FORMAT_BC7_UNORM_BLOCK;
-        e.pending=acquirePixels(width,height,format,bytes->data(),count,mipmaps,1,false,levels); e.source=bytes;
-    }
+    if (displaySpace && format==VK_FORMAT_BC7_SRGB_BLOCK) format=VK_FORMAT_BC7_UNORM_BLOCK;
+    requestUiTexture(e,bytes,[&] { return acquirePixels(width,height,format,bytes->data(),count,mipmaps,1,false,levels); });
     return RenderCore::uiTextureId(e.texture ? e.texture.get() : e.pending.get());
 }
 

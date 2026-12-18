@@ -119,7 +119,7 @@ private:
     std::unique_ptr<TextureTable> descriptorTable_;
     std::shared_ptr<Image> placeholder_, arrayPlaceholder_;
     std::unordered_map<uint32_t, Resident> residents_;
-    struct LegacyUi { std::weak_ptr<const std::vector<uint8_t>> source; ResidentTextureRef texture, pending; };
+    struct LegacyUi { std::weak_ptr<const std::vector<uint8_t>> source, refused; ResidentTextureRef texture, pending; int refusedWait=0; };
     std::unordered_map<uint64_t, LegacyUi> legacyUi_;
     uint64_t targetSerial_ = 0;
     RenderCore::TextureStagingBudget budget_;
