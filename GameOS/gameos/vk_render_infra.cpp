@@ -77,7 +77,7 @@ float effectiveMipBias(bool& provider) {
     mc2vk::registerBuiltinUpscalers();
     const float scale = static_cast<float>(mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">()));
     const RenderCore::IUpscalerProvider* up =
-        (scale == 1.0f && mc2::options::current().temporalAA()) ? RenderCore::effectiveUpscaler() : nullptr;
+        ((scale == 1.0f && mc2::options::current().temporalAA()) || (scale < 1.0f && mc2vk::fsrBelowNative())) ? RenderCore::effectiveUpscaler() : nullptr;
     provider = up != nullptr;
     const auto& o = mc2::options::current();
     // Owners rebuild only when this value changes, so the per-class anisotropy levels ride in it as a sub-1/64 mip offset

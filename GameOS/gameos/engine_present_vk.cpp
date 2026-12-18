@@ -2097,11 +2097,14 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     // half of the single {compositeCbuf, cbuf} submission.
     // The explicit temporal-AA preference replaces spatial AA and CAS; spatial modes never register a jitter consumer.
     VkImageResource* upDepth = mc2SharedSceneDepthGetResource();
-    const bool scaled = static_cast<bool>(s.scaledComposite.image);
+    const bool scaledImg = static_cast<bool>(s.scaledComposite.image);
     RenderCore::UpscalerFrame upFrame{};
     mc2_hitch2::Scope hsUp("comp.upscaler");
+    // Below native the provider (when the engine mode is on) upscales scene -> swapchain size, replacing the spatial upscale.
     RenderCore::IUpscalerProvider* const up = mc2vk::selectUpscaler(
-        s.upscaler, *scene, upDepth, !scaled && mc2::options::current().temporalAA(), s.captureFrame, upFrame);
+        s.upscaler, *scene, upDepth, scaledImg ? mc2vk::fsrBelowNative() : mc2::options::current().temporalAA(), s.captureFrame, upFrame,
+        scaledImg ? s.imgW : 0, scaledImg ? s.imgH : 0);
+    const bool scaled = scaledImg && !up;   // with a provider the composite runs at display size straight into the shared image
     hsUp.end();
     mc2vk::infra::materialBiasTick();   // provider failure / AA toggle: log the effective bias; material owners rebuild stale samplers
     const int requestedAA = mc2::options::current().spatialAA;
@@ -2206,7 +2209,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     vkCmdBindDescriptorSets(cc, VK_PIPELINE_BIND_POINT_GRAPHICS, s.compositeLayout.get(),
                             0, 1, &sceneSet, 0, nullptr);
     const auto& output = visualTuning_environment().output;
-    const bool upscale = mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">()) < 1.0 &&
+    const bool upscale = !up && mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">()) < 1.0 &&
                          (scene->w < s.imgW || scene->h < s.imgH);
     // Low/Potato (baseQuality < 2) upscale with the single bilinear tap: the 9-tap Catmull-Rom costs 2.1 ms of 3.4 ms on an HD 630 at 720p.
     const bool cubicUpscale = mc2::options::current().baseQuality >= 2;
