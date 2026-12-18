@@ -9,7 +9,9 @@
 #include "RenderCore/DisplayFit.h"
 #include "gos_render.h"
 #include <SDL3/SDL.h>
+#include <string>
 #include <vector>
+#include "gos_display_pick.h"
 
 
 // Set the DPI policy before SDL starts the video subsystem, which applies it to the process.
@@ -159,6 +161,7 @@ void initResolutionFromConfig() {
                 bool inBlock = false;
                 int foundW = 0, foundH = 0;
                 bool foundFS = false;
+                std::string monitorWanted;   // options.cfg Monitor: a display name, empty = primary
                 bool fullscreenVal = false;
 
                 while (std::fgets(line, sizeof(line), f))
@@ -200,6 +203,17 @@ void initResolutionFromConfig() {
                     if (!lastTok)
                         continue;
 
+                    if (std::strcmp(lastTok, "Monitor") == 0)
+                    {
+                        // A display name: the text after '=' without the surrounding blanks.
+                        const char* b = eq + 1;
+                        while (*b == ' ' || *b == '	') ++b;
+                        const char* e = b + std::strlen(b);
+                        while (e > b && (e[-1] == ' ' || e[-1] == '	' || e[-1] == '
+')) --e;
+                        monitorWanted.assign(b, e);
+                        continue;
+                    }
                     const int val = std::atoi(eq + 1);
                     if      (std::strcmp(lastTok, "ResolutionX") == 0 && val > 0) foundW = val;
                     else if (std::strcmp(lastTok, "ResolutionY") == 0 && val > 0) foundH = val;
@@ -229,7 +243,27 @@ void initResolutionFromConfig() {
                 if (!gos_UnattendedRunRequested() && !SmokeMode::state().enabled && !SmokeMode::state().headless &&
                     SDL_InitSubSystem(SDL_INIT_VIDEO))
                 {
-                    const SDL_DisplayMode* dm = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+                    // The display the window opens on: the saved Monitor name, else the primary display.
+                    SDL_DisplayID chosenDisplay = SDL_GetPrimaryDisplay();
+                    {
+                        int nDisp = 0;
+                        SDL_DisplayID* ids = SDL_GetDisplays(&nDisp);
+                        std::vector<std::string> names;
+                        for (int i = 0; ids && i < nDisp; ++i)
+                        {
+                            const char* n = SDL_GetDisplayName(ids[i]);
+                            names.emplace_back(n ? n : "");
+                        }
+                        const auto mp = mc2::displaypick::pick(names, monitorWanted);
+                        if (mp.index >= 0) chosenDisplay = ids[mp.index];
+                        else if (mp.fellBack)
+                            mc2::fmt::print_out("[MONITOR] saved display \"{}\" is not attached; using the primary display (options.cfg unchanged)
+", monitorWanted);
+                        mc2::displaypick::g_displayNames = names;
+                        mc2::displaypick::g_chosenDisplayId = static_cast<unsigned>(chosenDisplay);
+                        SDL_free(ids);
+                    }
+                    const SDL_DisplayMode* dm = SDL_GetDesktopDisplayMode(chosenDisplay);
                     if (dm && dm->w > 0 && dm->h > 0)
                     {
                         // The saved size, read once: the fit test, the mode choice and the log line all use it.
@@ -241,7 +275,7 @@ void initResolutionFromConfig() {
                         if (!mc2::displayfit::fits(savedW, savedH, dm->w, dm->h))
                         {
                             int nModes = 0;
-                            SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &nModes);
+                            SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(chosenDisplay, &nModes);
                             for (int i = 0; modes && i < nModes; ++i) offered.push_back({ modes[i]->w, modes[i]->h, 0 });
                             SDL_free(modes);
                         }

@@ -529,7 +529,9 @@ size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1/*=0*/, in
     if (mi == gos_Info_CanMultitextureDetail)
         return true;
     if(mi == gos_Info_NumberDevices)
-        return 1;
+        return mc2vk::acceptedDevices().empty() ? 1 : mc2vk::acceptedDevices().size();
+    if(mi == gos_Info_GetDeviceName && Param1 > 0 && static_cast<size_t>(Param1) < mc2vk::acceptedDevices().size())
+        return reinterpret_cast<size_t>(mc2vk::acceptedDevices()[static_cast<size_t>(Param1)].name.c_str());
     if(mi == gos_Info_GetDeviceName) {
         return mc2vk::engineVulkanContextValid()
             ? reinterpret_cast<size_t>(mc2vk::getOrCreateEngineVulkanContext().health().deviceName) : 0;

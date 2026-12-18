@@ -43,6 +43,8 @@
 #include <functional>
 #include <memory>
 #include <source_location>
+#include <string>
+#include <vector>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -55,6 +57,12 @@ using VmaAllocator = struct VmaAllocator_T*;
 namespace RenderCore { class TextureService; }
 
 namespace mc2vk {
+
+// The device list of the last context creation: accepted devices only, in enumeration order. Empty until the context was created.
+struct DeviceListEntry { std::string name; std::string uuid; };
+const std::vector<DeviceListEntry>& acceptedDevices();
+// The saved device UUID (options.cfg is read by the caller). Set before the context is created; empty = today's VRAM pick. MC2_VK_DEVICE still wins.
+void setPreferredDeviceUuid(const std::string& uuid);
 class TextureResidency;
 
 // Health snapshot for the [VK_ENGINE_CONTEXT] diagnostic line + fail-soft trace.
