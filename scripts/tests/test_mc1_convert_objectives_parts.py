@@ -83,9 +83,10 @@ def test_unlisted_profiles_fall_back_by_prefix():
         assert _profile(si, name)["profile"].lower() == "pv20500"
 
 
-def test_groups_past_the_engine_limit_are_dropped():
+def test_groups_past_the_engine_limit_are_folded_not_dropped():
     from types import SimpleNamespace
     from tools.mc1_convert.mission_src import Mc1Group
-    m = SimpleNamespace(groups=[Mc1Group(1, g, (g + 1,)) for g in range(22)])
+    m = SimpleNamespace(groups=[Mc1Group(1, g, (g + 1,) + (0,) * 11) for g in range(22)], parts=[])
     blocks = parts.group_blocks(m)
     assert [b[0] for b in blocks][-1] == "Commander1Group:15" and len(blocks) == 16
+    assert sorted(x for _, kv in blocks for _t, _k, v in kv for x in v if x) == list(range(1, 23))   # every member kept

@@ -79,6 +79,7 @@ class Mc1Mission:
     parts: list[Mc1Part]
     groups: list[Mc1Group]
     drop_zones: list[dict]
+    time_left: float = -1.0    # [Objectives] TimeLeft: the mission limit in seconds, -1 = none
 
 
 _MISSING = object()
@@ -803,4 +804,5 @@ def read_mission(doc: FitDoc) -> Mc1Mission:
         parts=parts,
         groups=groups,
         drop_zones=drop_zones,
+        time_left=_opt_float(doc, "Objectives", "TimeLeft", -1.0, raw=objectives_block),
     )
