@@ -260,6 +260,14 @@ std::string cmdSetOption(std::string_view req)
 {
     const std::string key = jsonGetString(req, "key");
     const std::string value = jsonGetString(req, "value");
+    if (key == "resolution") {
+        // "<w>x<h>": the same apply the Options screen uses (live swapchain resize through the present path).
+        unsigned w = 0, h = 0;
+        if (std::sscanf(value.c_str(), "%ux%u", &w, &h) != 2 || w < 640 || h < 480 || w > 16384 || h > 16384)
+            return makeReply(false, "set_option: resolution needs <w>x<h>", "");
+        gos_ApplyOptionsResolution(w, h);
+        return makeReply(true, "", R"j({"key":"resolution","value":")j" + jsonEscape(value) + R"j("})j");
+    }
     const mc2::options::Option* opt = mc2::options::find(key);
     if (!opt) return makeReply(false, "set_option: unknown key", "");
     mc2::options::RenderOptions next = mc2::options::g_current;

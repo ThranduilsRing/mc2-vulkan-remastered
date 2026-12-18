@@ -27,3 +27,13 @@ TEST_CASE("resize decision: apply, none, and a failed size is held until the dra
 	CHECK(decideResize(1920, 1080, 3840, 2160, 2560, 1440) == ResizeAction::Apply);        // a different request retries
 	CHECK(decideResize(1920, 1080, 1920, 1080, 1920, 1080) == ResizeAction::None);         // back at the working size wins
 }
+
+TEST_CASE("clamp policy split: options apply resizes the physical window, boot/legacy requests keep it")
+{
+	const ScreenModePlan boot = planScreenMode(true, false, 2560, 1440, 800, 600);
+	CHECK(boot.logicalW == 800); CHECK(boot.logicalH == 600); CHECK(boot.physW == 0); CHECK(boot.physH == 0);
+	const ScreenModePlan opt = planScreenMode(true, true, 2560, 1440, 800, 600);
+	CHECK(opt.logicalW == 800); CHECK(opt.logicalH == 600); CHECK(opt.physW == 2560); CHECK(opt.physH == 1440);
+	const ScreenModePlan editor = planScreenMode(false, false, 1280, 720, 800, 600);
+	CHECK(editor.logicalW == 1280); CHECK(editor.physW == 1280); CHECK(editor.physH == 720);
+}

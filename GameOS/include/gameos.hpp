@@ -2690,6 +2690,8 @@ void __stdcall gos_SetScreenMode( DWORD Width, DWORD Height, DWORD bitDepth=16, 
 // aligned with the MFC window/mouse space. Runtime (not #ifdef MC2_IS_EDITOR)
 // because gameos_graphics.cpp compiles into the gameos_editor lib without it.
 void __stdcall gos_SetHudResClampEnabled( bool enabled );
+// PERF-09 s4: options-screen resolution apply; resizes the physical window/swapchain live (the clamp still pins the logical HUD canvas).
+void __stdcall gos_ApplyOptionsResolution( DWORD Width, DWORD Height );
 
 
 
