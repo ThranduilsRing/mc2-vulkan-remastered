@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -83,7 +84,7 @@ inline std::vector<uint8_t> outlineCursor(const std::vector<uint8_t>& rgba, int 
                 for (int dx = -pad; dx <= pad; ++dx) {
                     if (alphaAt(sx + dx, sy + dy) < 128) continue;
                     const int c = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy) ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy);
-                    if (c < dist) dist = c;
+                    dist = std::min(dist, c);
                 }
             if (dist > pad) continue;
             const uint8_t v = dist <= ring ? 255 : 0;
