@@ -10,6 +10,9 @@
 #include "camera_internal.h"
 #include "../GameOS/gameos/gos_cull_freeze.h"
 #include "Gates/gate.h"
+#include "Gates/camera_smooth.h"
+#include "Gates/zoom_out.h"
+#include "Gates/render_options.h"
 #include "../GameOS/gameos/utils/mc2log.h"   // LOCAL-LIGHTS-4: [MISSION_LIGHT v1]
 #include "mission_light_profile.h"
 #include "authored_sun.h"
@@ -42,22 +45,21 @@ float s_scrollMomentum = 0.0f;
 // MC2_CAMERA_SMOOTH=<ms> — time constant of the exponential approach toward
 // the input-accumulated goal pose. 0 = off (legacy verbatim: hard per-frame
 // position steps, 11.25-degree rotation snaps, 20/s zoom lerp). Default 100ms:
-// tight, not floaty. Clamped to [0, 2000].
+// tight, not floaty. Clamped to [0, 2000]. The Options row CameraSmoothMs (0..500) is the
+// same constant for players; this env var overrides it when set.
 float camSmoothTau (void)
 {
-	static const float s_tau = mc2::gate::get<"MC2_CAMERA_SMOOTH">() * 0.001f;
-	return s_tau;
+	// CameraSmoothMs (options.cfg, read live) unless the env var is set; the env var stays the dev override.
+	static const bool s_envSet = mc2::gate::isSet<"MC2_CAMERA_SMOOTH">();
+	static const float s_envMs = mc2::gate::get<"MC2_CAMERA_SMOOTH">();
+	return mc2::camsmooth::tauSeconds(s_envSet, s_envMs, mc2::options::current().cameraSmoothMs);
 }
 
 // Exponential-approach blend factor for a step of dt seconds: identical
 // convergence fraction per unit time regardless of frame rate.
 float camSmoothAlpha (float dt)
 {
-	float tau = camSmoothTau();
-	if (tau <= 0.0f)
-		return 1.0f;
-	float a = 1.0f - expf(-dt / tau);
-	return (a > 1.0f) ? 1.0f : a;
+	return mc2::camsmooth::alpha(camSmoothTau(), dt);
 }
 
 long topCtrlUpd = 0;
@@ -542,10 +544,12 @@ long Camera::init (FitIniFilePtr cameraFile )
 	// Override config limits — full zoom out / no distance culling
 	zoomMax = 2.0f;
 	zoomMin = 0.1f;
-	AltitudeMaximumLo = 6000.0f;
-	AltitudeMaximumHi = 6400.0f;
-	MaxClipDistance = 50000.0f;
-	MinHazeDistance = 50000.0f;
+	// MaxZoomOut (Options > Controls > Camera): Far scales the ceiling, and the clip and haze distances with it so the map edge does not pop. Stock = x1.
+	const float zoomOutFactor = mc2::zoomout::factor(mc2::options::current().maxZoomOut);
+	AltitudeMaximumLo = 6000.0f * zoomOutFactor;
+	AltitudeMaximumHi = 6400.0f * zoomOutFactor;
+	MaxClipDistance = 50000.0f * zoomOutFactor;
+	MinHazeDistance = 50000.0f * zoomOutFactor;
 	DistanceFactor = mc2FogInvSpan(MinHazeDistance, MaxClipDistance);
 
  	setClass(BASE_CAMERA);

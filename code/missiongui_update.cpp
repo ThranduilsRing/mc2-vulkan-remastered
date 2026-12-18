@@ -14,6 +14,11 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "Gates/render_options.h"
+#include "Gates/health_bars.h"
+#include "net/runtime.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include <vector>
+#include "Gates/sim_speed_memory.h"
 
 namespace {
 
@@ -1102,6 +1107,21 @@ void MissionInterfaceManager::update (void)
 
 	{
 		ZoneScopedN("MIF.DrawBars"); MifScope _mDB(MifPhase::MF_DRAWBARS);
+		const int healthBarMode = mc2::options::current().healthBars;
+		{	// Remember game speed: save the speed when the player changes it (code/mission_init.cpp seeds it)
+			const auto& so = mc2::options::current();
+			const float cur = simSpeedGetMultiplier();
+			if ( mc2::sim::shouldRecord(so.rememberGameSpeed, mc2::net::active(), cur, mc2::sim::g_speedSeen, so.lastGameSpeed) )
+			{
+				mc2::sim::g_speedSeen = cur;
+				if ( PlayerFrontEnd::saveRenderOptions )
+				{
+					auto saved = so; saved.lastGameSpeed = cur;
+					if ( PlayerFrontEnd::saveRenderOptions( saved ) ) mc2::options::publish( saved );
+				}
+			}
+			else if ( cur != mc2::sim::g_speedSeen ) mc2::sim::g_speedSeen = cur;
+		}
 		for (int i = 0; i < Team::home->getRosterSize(); i++ )
 		{
 			Mover* pMover = static_cast<Mover*>(Team::home->getMover( i ));
@@ -1111,11 +1131,35 @@ void MissionInterfaceManager::update (void)
 				GameObject* pTmpTarget = pilot->getCurrentTarget( );
 				if ( pTmpTarget && (i < MAX_ICONS))	//Must check this because old test maps have more then 16 movers on them!!
 				{
-					pTmpTarget->setDrawBars(true);
+					if ( mc2::healthbars::showTargetBars(healthBarMode) )	// Off: no target bars from this block
+						pTmpTarget->setDrawBars(true);
 					oldTargets[i] = pTmpTarget;
 					s_oldTargetWatchID[i] = pTmpTarget->getWatchID(); // for next-frame liveness check
 				}
 			}
+		}
+		// Damaged / Always: bars on every unit below full health / every unit. A unit that stops qualifying loses the bar unless it is
+		// selected or a current target. Undetected enemies stay undrawn: the render path's own contact test gates the bar.
+		static std::vector<char> s_autoBar;
+		if ( mc2::healthbars::needsUnitPass(healthBarMode) )
+		{
+			const long n = ObjectManager->getNumMovers();
+			if ( static_cast<long>(s_autoBar.size()) < n ) s_autoBar.resize(n, 0);
+			for ( long i = 0; i < n; i++ )
+			{
+				MoverPtr m = ObjectManager->getMover( i );
+				if ( !m || !m->getExists() || m->isDestroyed() ) { s_autoBar[i] = 0; continue; }
+				const bool want = mc2::healthbars::showUnitBar(healthBarMode, m->getDamage() > 0.f);
+				if ( want ) { m->setDrawBars(true); s_autoBar[i] = 1; }
+				else if ( s_autoBar[i] ) { if ( !m->getSelected() ) m->setDrawBars(false); s_autoBar[i] = 0; }
+			}
+		}
+		else if ( !s_autoBar.empty() )
+		{	// the mode changed away from Damaged/Always: take back the bars this pass put up
+			const long n = std::min<long>(ObjectManager->getNumMovers(), static_cast<long>(s_autoBar.size()));
+			for ( long i = 0; i < n; i++ )
+				if ( s_autoBar[i] ) { MoverPtr m = ObjectManager->getMover( i ); if ( m && m->getExists() && !m->getSelected() ) m->setDrawBars(false); }
+			std::fill( s_autoBar.begin(), s_autoBar.end(), 0 );
 		}
 	}
 

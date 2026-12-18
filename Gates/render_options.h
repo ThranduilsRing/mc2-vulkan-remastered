@@ -38,6 +38,15 @@ struct RenderOptions {
     int pilotSteering = 0; // piloted leg steering: 0 Mouse (default: the legs turn toward the reticle under throttle), 1 Keys (A/D turn the legs)
     float pilotMouseSens = 1.0f; // pilot-mode mouse sensitivity multiplier (0.25..4); 1 = the shipped gains (Gates/pilot_mouse.h)
     bool pilotInvertY = false; // pilot-mode aim pitch: false = mouse up looks up (shipped), true = inverted
+    float rotateSpeedMult = 1.0f; // camera rotate speed multiplier (0.5..4); 1 = shipped; read at mission load
+    float cameraSmoothMs = 100.0f; // gameplay-camera smoothing time constant in ms (0 = legacy snap); 100 = the shipped default; MC2_CAMERA_SMOOTH overrides
+    bool rememberGameSpeed = false; // new missions start at the speed the player last chose (default off: every mission starts at 1x)
+    float lastGameSpeed = 1.0f; // the remembered speed (0.25..4); written when the player changes the speed, not a row
+    int healthBars = 1; // unit health bars: 0 Off (no target bars), 1 Targets (shipped), 2 Damaged (plus every unit below full health), 3 Always
+    bool grass = true; // terrain grass look (the turf albedo and detail normals, terrainLadder bit 2); off drops them on the normal path; read at mission load
+    int perfReadout = 0; // FPS / frame-time text in the screen corner: 0 Off (default), 1 FPS, 2 FPS + CPU ms + GPU ms (GameOS/gameos/perf_readout.h)
+    int maxZoomOut = 0; // how far the camera may pull back: 0 Stock (default), 1 Far (Gates/zoom_out.h); read at mission load
+    bool edgeScroll = true; // moving the mouse to the screen edge pans the camera (shipped behaviour)
     bool wasdLayout = true; // tactical WASD layout: W/A/S/D pan the camera; short-range attack, energy weapons, default attack and conserve ammo move to Z, X, R, K (code/wasd_layout.h)
     bool pilotMode = false; // MW-style pilot mode (F8 possesses a lance mech); default OFF until the owner ships it; env MC2_PILOT_MODE=1 still forces it on
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
@@ -203,6 +212,15 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
     detail::floatOpt("PilotMouseSens",                &RenderOptions::pilotMouseSens, 0.25, 4.0),
     detail::boolOpt ("PilotInvertY",                  &RenderOptions::pilotInvertY),
+    detail::boolOpt ("EdgeScroll",                    &RenderOptions::edgeScroll),
+    detail::longOpt ("MaxZoomOut",                    &RenderOptions::maxZoomOut, 0, 1),
+    detail::longOpt ("PerfReadout",                   &RenderOptions::perfReadout, 0, 2),
+    detail::boolOpt ("Grass",                         &RenderOptions::grass),
+    detail::longOpt ("HealthBars",                    &RenderOptions::healthBars, 0, 3),
+    detail::boolOpt ("RememberGameSpeed",             &RenderOptions::rememberGameSpeed),
+    detail::floatOpt("LastGameSpeed",                 &RenderOptions::lastGameSpeed, 0.25, 4.0),
+    detail::floatOpt("RotateSpeedMult",               &RenderOptions::rotateSpeedMult, 0.5, 4.0),
+    detail::floatOpt("CameraSmoothMs",                &RenderOptions::cameraSmoothMs, 0.0, 500.0),
     detail::boolOpt ("StockOverlayConcrete",          &RenderOptions::stockOverlayConcrete),
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),
     detail::boolOpt ("MechLabLocations",              &RenderOptions::mechLabLocations),
@@ -437,7 +455,8 @@ inline int textureTier() { return resolveTextureTier(current().textureQuality, g
 // Legacy launcher Low used ShadowQuality=0. Keep that preset on the lean path too.
 inline bool lowCost() { return current().baseQuality < 2 || current().shadowQuality == 0; }
 // Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
-inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : current().terrainLadder) & bit) != 0; }
+// Grass off drops ladder bit 2 (detail normals + turf albedo: the terrain grass) on the normal path; the Low/Potato path is unchanged.
+inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : (current().terrainLadder & (current().grass ? ~0 : ~2))) & bit) != 0; }
 // Terrain detail / baked / turf / concrete images resident (the lean presets skip them unless TerrainLowKeep bit 64 keeps them).
 inline bool terrainImages() { return !lowCost() || (current().terrainLowKeep & 64) != 0; }
 // The narrower scene colour/normal formats (R11G11B10F / RGBA8) the lean presets use, unless TerrainLowKeep bit 128 keeps the full-width ones.

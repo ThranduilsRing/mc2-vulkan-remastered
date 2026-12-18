@@ -21,7 +21,7 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 75   # +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678), +ScreenBrightness, +ScreenGamma, +AnimatedMenuPlanet, +MenuStyle, +PilotMouseSens, +PilotInvertY
+    assert len(t) == 84   # +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678), +ScreenBrightness, +ScreenGamma, +AnimatedMenuPlanet, +MenuStyle, +PilotMouseSens, +PilotInvertY, +EdgeScroll, +RotateSpeedMult, +CameraSmoothMs, +RememberGameSpeed, +LastGameSpeed, +HealthBars, +Grass, +PerfReadout, +MaxZoomOut
     assert t["MenuStyle"].default == 0 and (t["MenuStyle"].lo, t["MenuStyle"].hi) == (0, 2)
     assert t["BeamLighting"].default is True and t["ProceduralBeams"].default is True
     assert t["FogOfWarDarkening"].default is False

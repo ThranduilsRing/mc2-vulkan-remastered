@@ -16,6 +16,8 @@ struct Toggles {
     bool nonWeaponFx = true;      // UseNonWeaponEffects
     bool highObjectDetail = true; // HighObjectDetail
     bool hardwareMouse = true;    // AsyncMouse
+    float scrollSpeed = 2.0f;     // ScrollSpeedMult (read once at mission load)
+    float zoomSpeed = 2.0f;       // ZoomSpeedMult (read once at mission load)
     bool operator==(const Toggles&) const = default;
 };
 
@@ -38,6 +40,7 @@ struct Row {
     int count = 0;          // Choice: number of entries
     const char* choices[7] = {};
     float lo = 0, hi = 1;   // Slider
+    float Toggles::*tf = nullptr;   // Slider on a Preferences float (applied on ACCEPT like the Toggles)
 };
 
 inline constexpr Row kRows[] = {
@@ -77,6 +80,7 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Atmosphere", "Daylight sky, distance haze and volumetric clouds. Low uses fewer samples.", Ctl::Choice, "AtmosphereQuality", nullptr, &RenderOptions::atmosphereQuality, nullptr, nullptr, 0, 3, {"Off", "Low", "High"}},
     {Section::Effects, "Valley fog banks", "Low-lying fog on missions that have it.", Ctl::Choice, "ValleyFog", nullptr, &RenderOptions::valleyFog, nullptr, nullptr, 0, 3, {"Off", "Low", "High"}},
     {Section::Effects, "Ground ambient occlusion", "Darkens ambient light in hollows and ground crevices. Never affects direct sun.", Ctl::Check, "GroundAo", &RenderOptions::groundAo},
+    {Section::Effects, "Grass", "The grass look on open ground: the turf colour and fine ground relief. Off is cheaper and plainer. Applies from the next mission.", Ctl::Check, "Grass", &RenderOptions::grass},
     {Section::Effects, "Ground pebbles", "Small scattered stones on open ground. Off removes them; the grass and terrain look are unchanged.", Ctl::Check, "GroundPebbles", &RenderOptions::groundPebbles},
     {Section::Effects, "Sky and weather", "Atmospheric haze, volumetric cloud shadows and authored mission weather. Off gives the classic sky, cloud shadows and rain; the mission lighting stays as it is.", Ctl::Check, "SkyWeather", &RenderOptions::skyWeather},
     {Section::Effects, "Fog of war darkening", "Terrain outside the visual range of your units is slightly darker. Off shows the whole map evenly lit.", Ctl::Check, "FogOfWarDarkening", &RenderOptions::fogOfWarDarkening},
@@ -84,17 +88,29 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Soft particles", "Smoke and dust fade where they meet the scene.", Ctl::Check, "VfxSoftParticles", &RenderOptions::vfxSoftParticles},
     {Section::Effects, "Beam lighting", "Laser beams and their impacts light the ground and nearby mechs, continuously along the beam. Off keeps the earlier, sparser beam light.", Ctl::Check, "BeamLighting", &RenderOptions::beamLighting},
     {Section::Effects, "Procedural laser beams", "Laser beams drawn sharp at your display resolution, hidden behind terrain and buildings. Off uses the original sprite beams.", Ctl::Check, "ProceduralBeams", &RenderOptions::proceduralBeams},
+    {Section::Effects, "Missile models", "Missile salvos fly as real missile models with exhaust glow. Off flies the original single bolt.", Ctl::Check, "MissileModels", &RenderOptions::missileModels},
+    {Section::Effects, "Missile trail", "Thickness of the smoke trail behind missiles. Stock is the thickest.", Ctl::Choice, "MissileTrail", nullptr, &RenderOptions::missileTrail, nullptr, nullptr, 0, 3, {"Stock", "Slim", "Slimmer"}},
+    {Section::Effects, "Missile arc", "Flight path of missile salvos. Stock flies low and flat; Lofted arcs up and over.", Ctl::Choice, "MissileArc", nullptr, &RenderOptions::missileArc, nullptr, nullptr, 0, 2, {"Stock low", "Lofted"}},
     {Section::Effects, "Lit particles", "Smoke and dust take the scene lighting.", Ctl::Check, "VfxLitParticles", &RenderOptions::vfxLitParticles},
     {Section::Pilot, "Pilot mode", "Drive and aim one of your mechs yourself. F8 takes or releases the first lance mech; F7 changes the view; W/S throttle, A/D turn, Q/E twist the torso, mouse aims, left/right/middle button fire weapon groups. Applies at once.", Ctl::Check, "PilotMode", &RenderOptions::pilotMode},
     {Section::Pilot, "Pilot aim assist", "Piloted fire. Off: a shot only connects if your aim ray strikes a unit. Lock assist: a shot whose ray strikes nothing goes at the locked target with the normal to-hit roll. Applies at once.", Ctl::Choice, "PilotAimAssist", nullptr, &RenderOptions::pilotAimAssist, nullptr, nullptr, 0, 2, {"Off", "Lock assist"}},
     {Section::Pilot, "Pilot camera", "View on taking a mech in pilot mode. F7 cycles the views afterwards, Z swaps the shoulder.", Ctl::Choice, "PilotCamera", nullptr, &RenderOptions::pilotCamera, nullptr, nullptr, 0, 3, {"Centered", "Over shoulder", "Cockpit"}},
     {Section::Pilot, "Pilot steering", "How the legs turn in pilot mode. Mouse: under throttle the legs turn toward where the mouse aims (A/D lean the heading 45 degrees off the aim while held). Keys: A/D turn the legs and the mouse only twists the torso. Applies at once.", Ctl::Choice, "PilotSteering", nullptr, &RenderOptions::pilotSteering, nullptr, nullptr, 0, 2, {"Mouse", "Keys"}},
+    {Section::Camera, "Scroll speed", "How fast the camera pans with the edge of the screen and the pan keys. 2.00 is the original speed. Applies from the next mission.", Ctl::Slider, "ScrollSpeedMult", nullptr, nullptr, nullptr, nullptr, 0, 0, {}, 0.5f, 4.f, &Toggles::scrollSpeed},
+    {Section::Camera, "Zoom speed", "How fast the camera zooms in and out. 2.00 is the original speed. Applies from the next mission.", Ctl::Slider, "ZoomSpeedMult", nullptr, nullptr, nullptr, nullptr, 0, 0, {}, 0.5f, 4.f, &Toggles::zoomSpeed},
+    {Section::Camera, "Edge scroll", "Moving the mouse to the screen edge pans the camera. Off keeps the camera still; the keys still pan. Applies at once.", Ctl::Check, "EdgeScroll", &RenderOptions::edgeScroll},
+    {Section::Camera, "Rotate speed", "How fast the camera turns with the rotate keys and mouse. 1.00 is the original speed. Applies from the next mission.", Ctl::Slider, "RotateSpeedMult", nullptr, nullptr, &RenderOptions::rotateSpeedMult, nullptr, 0, 0, {}, 0.5f, 4.f},
+    {Section::Camera, "Smoothing", "How softly the camera eases to a stop, in milliseconds. 100 is the default; 0 is the original hard steps. Applies at once.", Ctl::Slider, "CameraSmoothMs", nullptr, nullptr, &RenderOptions::cameraSmoothMs, nullptr, 0, 0, {}, 0.f, 500.f},
+    {Section::Game, "Remember game speed", "New missions start at the game speed you last chose, instead of normal speed. Not used in multiplayer.", Ctl::Check, "RememberGameSpeed", &RenderOptions::rememberGameSpeed},
+    {Section::Game, "Health bars", "Which units show a health bar. Off: only the selected unit's bar. Targets: the units your pilots are shooting at. Damaged: also every unit below full health. Always: every unit you can see. Applies at once.", Ctl::Choice, "HealthBars", nullptr, &RenderOptions::healthBars, nullptr, nullptr, 0, 4, {"Off", "Targets", "Damaged", "Always"}},
+    {Section::Camera, "Max zoom-out", "How far the camera can pull back. Far lets you see more of the map. Applies from the next mission.", Ctl::Choice, "MaxZoomOut", nullptr, &RenderOptions::maxZoomOut, nullptr, nullptr, 0, 2, {"Stock", "Far"}},
     {Section::Pilot, "Mouse sensitivity", "Pilot mode: how far the mouse turns the torso and tilts the aim. 1.00 is the original feel. Applies at once.", Ctl::Slider, "PilotMouseSens", nullptr, nullptr, &RenderOptions::pilotMouseSens, nullptr, 0, 0, {}, 0.25f, 4.f},
     {Section::Pilot, "Invert Y", "Pilot mode: moving the mouse up aims down. Applies at once.", Ctl::Check, "PilotInvertY", &RenderOptions::pilotInvertY},
     {Section::Display, "Concrete: stock look", "On uses the original overlay splotches. Off uses the new detailed concrete.", Ctl::Check, "StockOverlayConcrete", &RenderOptions::stockOverlayConcrete},
     {Section::Effects, "Object shadows", "Mechs, vehicles and buildings cast shadows. Applied when you press ACCEPT.", Ctl::Check, "Shadows", nullptr, nullptr, nullptr, &Toggles::objectShadows},
     {Section::Effects, "Non-weapon effects", "Dust, wakes and footprints. Applied when you press ACCEPT.", Ctl::Check, "UseNonWeaponEffects", nullptr, nullptr, nullptr, &Toggles::nonWeaponFx},
     // Performance
+    {Section::Performance, "Performance readout", "Shows the frame rate in the top right corner. FPS + ms adds the CPU and GPU time per frame (GPU time needs GPU timestamps on). Applies at once.", Ctl::Choice, "PerfReadout", nullptr, &RenderOptions::perfReadout, nullptr, nullptr, 0, 3, {"Off", "FPS", "FPS + ms"}},
     {Section::Performance, "Frame rate limit", "Caps the frame rate. Match display follows the monitor refresh rate.", Ctl::Choice, "FrameRateLimit", nullptr, &RenderOptions::frameRateLimit, nullptr, nullptr, 0, 7, {"Off", "60", "120", "144", "165", "240", "Match display"}},
     {Section::Performance, "VSync", "Off may tear. On waits for the display. Fast is uncapped without tearing.", Ctl::Choice, "VSync", nullptr, &RenderOptions::vsync, nullptr, nullptr, 0, 3, {"Off", "On", "Fast"}},
     {Section::Performance, "In background", "Keep running continues the mission when the window loses focus. Pause stops it.", Ctl::Choice, "BackgroundMode", nullptr, &RenderOptions::backgroundMode, nullptr, nullptr, 0, 2, {"Keep running", "Pause"}},
@@ -137,6 +153,42 @@ inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
     r.vfxSoftParticles = v.vfxSoft; r.vfxLitParticles = v.vfxLit; r.postCas = v.postCas; r.renderScale = v.renderScale;
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
+}
+
+// CLASSIC LOOK: every LOOK row back to the original game's value, in one table so the owner can edit the list. Performance rows are not in it.
+// One-shot setter (not a mode): the default look is unchanged. OWNER APPROVES THE LIST.
+struct ClassicEntry {
+    bool  RenderOptions::*b = nullptr;
+    int   RenderOptions::*i = nullptr;
+    float RenderOptions::*f = nullptr;
+    int   iv = 0;
+    float fv = 0.f;
+    bool  bv = false;
+};
+inline constexpr ClassicEntry kClassicLook[] = {
+    {nullptr, &RenderOptions::drawDistance, nullptr, 0},                   // Draw distance: Stock
+    {&RenderOptions::updatedTrees, nullptr, nullptr, 0, 0.f, false},       // Trees: Classic
+    {&RenderOptions::remasteredBuildings, nullptr, nullptr, 0, 0.f, false}, // Remastered buildings: off
+    {&RenderOptions::stockOverlayConcrete, nullptr, nullptr, 0, 0.f, true}, // Concrete: stock look on
+    {nullptr, &RenderOptions::shorelineLook, nullptr, 0},                  // Shoreline: Current
+    {nullptr, &RenderOptions::tonemapMode, nullptr, 0},                    // Tone mapping: Off
+    {nullptr, nullptr, &RenderOptions::screenBrightness, 0, 0.f},          // Brightness: 0
+    {nullptr, nullptr, &RenderOptions::screenGamma, 0, 1.f},               // Gamma: 1
+    {&RenderOptions::skyWeather, nullptr, nullptr, 0, 0.f, false},         // Sky and weather: off
+    {&RenderOptions::fogOfWarDarkening, nullptr, nullptr, 0, 0.f, false},  // Fog of war darkening: off
+    {nullptr, &RenderOptions::impactDecals, nullptr, 0},                   // Impact decals: Off
+    {&RenderOptions::proceduralBeams, nullptr, nullptr, 0, 0.f, false},    // Procedural laser beams: off
+    {&RenderOptions::beamLighting, nullptr, nullptr, 0, 0.f, false},       // Beam lighting: off
+    {&RenderOptions::missileModels, nullptr, nullptr, 0, 0.f, false},      // Missile models: off (the single bolt)
+    {nullptr, &RenderOptions::missileTrail, nullptr, 0},                   // Missile trail: Stock
+    {nullptr, &RenderOptions::missileArc, nullptr, 0},                     // Missile arc: Stock low
+};
+inline void applyClassicLook(RenderOptions& r) {
+    for (const ClassicEntry& e : kClassicLook) {
+        if (e.b) r.*e.b = e.bv;
+        else if (e.i) r.*e.i = e.iv;
+        else if (e.f) r.*e.f = e.fv;
+    }
 }
 
 // DEFAULT on the ADVANCED page: every advanced row back to the shipped default (presets never touch these rows).
@@ -191,6 +243,7 @@ inline constexpr Applies rowApplies(const Row& row) {
     const std::string_view k = row.key;
     if (k == "ShadowQuality") return Applies::Restart;
     if (k == "TextureQuality" || k == "UpdatedTrees" || k == "CameraView") return Applies::NextMission;
+    if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "MaxZoomOut") return Applies::NextMission;
     if (row.tb) return Applies::Accept;
     return Applies::Now;
 }
@@ -206,6 +259,7 @@ inline constexpr const char* appliesTag(Applies a) {
 // True when the row's value in (r, t) differs from the one in (r0, t0).
 inline bool rowDiffers(const Row& row, const RenderOptions& r, const Toggles& t, const RenderOptions& r0, const Toggles& t0) {
     if (row.rf) return r.*row.rf != r0.*row.rf;
+    if (row.tf) return t.*row.tf != t0.*row.tf;
     return rowValue(row, r, t) != rowValue(row, r0, t0);
 }
 
