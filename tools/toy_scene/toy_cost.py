@@ -127,8 +127,9 @@ def markdown(game: dict, toy: dict, rows, info, verdicts, tol: float) -> str:
 def commands(install: str, gpu: str) -> list[str]:
     poses = ",".join(BOOKMARKS)
     toggles = " ".join(f"--toggle {t}" for t in TOGGLES)
-    return [f"py -3 tools/toy_scene/measure.py --gpu {gpu} --toy-pixel-scale 1.6 --poses {poses} {toggles} --out toy.json",
-            f"py -3 tools/toy_scene/measure.py --target game --install {install} --gpu {gpu} --poses {poses} {toggles} --out game.json",
+    # A 65-vertex patch around the coast extends beyond the stock mission grid.
+    return [f'py -3 tools/toy_scene/measure.py --cwd "{install}" --gpu {gpu} --patch-side 49 --toy-pixel-scale 1.6 --poses {poses} {toggles} --out toy.json',
+            f'py -3 tools/toy_scene/measure.py --target game --install "{install}" --gpu {gpu} --poses {poses} {toggles} --out game.json',
             "py -3 tools/toy_scene/toy_cost.py game.json toy.json --optional water --md toy_cost.md --json toy_cost.json"]
 
 
