@@ -166,6 +166,31 @@ TEST_CASE("rig plan: plan outlives the source scene and the Rig handle")
     CHECK_FALSE(BuildRigPlan(nullptr, {}));
 }
 
+TEST_CASE("rig plan: ambiguous carrier and torso names follow the scene's ordering") {
+    PlanScene fixture;
+    auto* root = fixture.scene.mRootNode;
+    root->mChildren[0]->mChildren[0]->mName = "j_Spine2";
+    root->mChildren[1]->mName = "j_Spine2";
+    const std::vector<std::string> bones{"leg", "arm", "j_Spine2", "hips"};
+    const auto scene = mc2skel::BuildPlan(&fixture.scene, bones);
+    const auto rig = BuildRigPlan(std::make_shared<const Rig>(extractRig(fixture.scene)), bones);
+    REQUIRE(rig);
+    for (const char* name : {"hips", "j_Spine2", "arm", "ghost"}) {
+        CAPTURE(name);
+        const auto expected = mc2skel::carryingBones(*scene, name);
+        const auto actual = carryingBones(*rig, name);
+        CHECK(actual.bone == expected.bone);
+        CHECK(actual.below == expected.below);
+    }
+    CHECK(rig->boneNode[2] == 5);
+    const auto torso = ResolveTorsoTwist(*rig);
+    const auto expected = mc2skel::ResolveTorsoTwist(*scene);
+    CHECK(torso.node == 2);
+    CHECK(torso.node == expected.node);
+    for (size_t i = 0; i < torso.axis.size(); ++i)
+        CHECK(torso.axis[i] == doctest::Approx(expected.axis[i]).epsilon(1e-5));
+}
+
 // ---- slice 3b: REST and single-CLIP evaluators equal production on the same scene, bit for bit ----
 namespace {
 
