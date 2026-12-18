@@ -277,7 +277,7 @@ def select_tests(mods, paths, index: "DepIndex | None" = None, declarations=None
 
 
 def scoped_modules(mods, paths, index: "DepIndex | None" = None):
-    """The modules of `mods` the diff `paths` reaches (select_tests). Unmapped paths are reported for nightly coverage; a path
+    """The modules of `mods` the diff `paths` reaches (select_tests). An unmapped changed path returns every module (no nightly); a path
     mapped to the other aggregate's tests is still mapped."""
     paths = [p.replace("\\", "/") for p in paths if p]
     row_inputs = ("tests/unit/", "tests/saveload/baselines/", "tests/smoke/sim_determinism/")
@@ -294,7 +294,9 @@ def scoped_modules(mods, paths, index: "DepIndex | None" = None):
         _, covered = select_tests(everyone, rest, index)
         unmapped = [p for p in rest if p not in covered]
         if unmapped:
-            print("UNMAPPED (nightly): " + ", ".join(unmapped))
+            # The nightly gate is retired (owner 12-17 21:03): nothing else would ever check an unmapped file, so it forces the full set.
+            print("UNMAPPED -> FULL (no nightly; these files forced every module): " + ", ".join(unmapped))
+            return list(mods)
     return selected
 
 
