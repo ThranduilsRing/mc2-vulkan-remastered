@@ -49,6 +49,7 @@ set_source_files_properties(${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp PROPERT
 add_executable(mc2_tests
     test_san_fault.cpp
     test_toy_scene.cpp
+    test_terrain_deform_stamp.cpp   # MODDING-11.3: impact-crater stamp for the visual height bake
     test_career.cpp
     test_career_content.cpp
     test_career_launch.cpp
@@ -1376,4 +1377,3 @@ mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_isl
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")
 target_sources(mc2_tests PRIVATE test_terrain_depth_prepass.cpp)
 set_source_files_properties(test_terrain_depth_prepass.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
-target_sources(mc2_tests PRIVATE test_terrain_deform_stamp.cpp)   # MODDING-11.3: impact-crater stamp for the visual height bake (GameOS/gameos/terrain_deform_stamp.h)
