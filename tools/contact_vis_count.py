@@ -31,6 +31,9 @@ class Approach:
     start: float
     first_raw: float
     first_shown: float | None = None
+    start_row: int = 0
+    first_shown_row: int | None = None
+    closed: bool = False        # raw stayed 0 past the gap, or a later approach began; False = log ended mid-approach
     first_dist: float | None = None
     first_range: float | None = None
     model_ups: int = 0          # shown went to 2 inside the window
@@ -57,12 +60,13 @@ def parse(lines):
 
 def count(lines, window=60.0, gap=3.0):
     tracks: dict[int, _Track] = {}
-    for part, t, raw, shown, dist, rng in parse(lines):
+    for row_no, (part, t, raw, shown, dist, rng) in enumerate(parse(lines)):
         tr = tracks.setdefault(part, _Track())
         if raw > 0 and (tr.approach is None or (tr.zero_since is not None and t - tr.zero_since > gap)):
             if tr.approach is not None:
+                tr.approach.closed = True
                 tr.done.append(tr.approach)
-            tr.approach = Approach(part, t, t)
+            tr.approach = Approach(part, t, t, start_row=row_no)
         a = tr.approach
         if a is not None:
             if raw != tr.raw:
@@ -75,18 +79,23 @@ def count(lines, window=60.0, gap=3.0):
                         a.model_ups += 1
             if shown > 0 and a.first_shown is None:
                 a.first_shown, a.first_dist, a.first_range = t, dist, rng
+                a.first_shown_row = row_no
         tr.zero_since = t if raw == 0 and tr.raw > 0 else (None if raw > 0 else tr.zero_since)
         tr.raw, tr.shown = raw, shown
     approaches = []
     for tr in tracks.values():
+        if tr.approach is not None and tr.zero_since is not None and tr.raw == 0 and tr.shown == 0:
+            tr.approach.closed = True   # ended cleanly (raw 0 and nothing shown) before the log ended
         approaches += tr.done + ([tr.approach] if tr.approach else [])
     return approaches
 
 
 def verdict(approaches):
     pops = [a for a in approaches if a.model_ups > 1]
-    late = [a for a in approaches if a.first_shown is not None and a.first_shown > a.first_raw]
-    return ("PASS" if not pops and not late else "FAIL"), pops, late
+    # Compare row order, not the rounded t: a detection row and a later display row can print the same t.
+    late = [a for a in approaches if a.first_shown_row is not None and a.first_shown_row > a.start_row]
+    never = [a for a in approaches if a.first_shown_row is None and a.closed]
+    return ("PASS" if not pops and not late and not never else "FAIL"), pops, late + never
 
 
 def main(argv=None):

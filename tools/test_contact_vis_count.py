@@ -67,6 +67,20 @@ def test_late_first_shown_fails_and_window_limits_counting():
     assert result == "PASS" and approaches[0].model_ups == 1 and approaches[0].model_ups_total == 2
 
 
+def test_detected_but_never_shown_fails_and_open_approach_is_not_failed():
+    never = [row(4, 5.0, 1, 0), row(4, 10.0, 0, 0)]
+    assert run(never)[1] == "FAIL"
+    assert run([row(4, 5.0, 1, 0)])[1] == "PASS"       # log ended mid-approach: incomplete, not a verdict
+
+
+def test_same_printed_time_but_later_row_is_late(tmp_path):
+    lines = [row(6, 5.0, 1, 0), row(6, 5.0, 1, 1)]
+    assert run(lines)[1] == "FAIL"
+    log = tmp_path / "n.log"
+    log.write_text("".join([row(6, 5.0, 1, 0), row(6, 10.0, 0, 0)]), encoding="utf-8")
+    assert cvc.main([str(log)]) == 1
+
+
 def test_parts_are_independent_and_main_exit_codes(tmp_path):
     log = tmp_path / "stderr.log"
     log.write_text(row(1, 0.0, 2, 2) + row(2, 0.0, 1, 1) + "unrelated\n" + row(2, 3.0, 2, 2), encoding="utf-8")
