@@ -481,7 +481,11 @@ void GuiRuntime::NewFrame() {
         }
         const float scale = gui_window_policy::scaleForHeight(ImGui::GetIO().DisplaySize.y);
         // ACCESS-03: TextScale grows the game's ImGui text only (spacing keeps the height scale); 0 = 100% = unchanged.
-        ImGui::GetIO().FontDefault->Scale = scale * gui_window_policy::textScaleForOption(mc2::options::current().textScale);
+        const float textMul = gui_window_policy::textScaleForOption(mc2::options::current().textScale);
+        ImGui::GetIO().FontDefault->Scale = scale * textMul;
+        // The fonts the menus and the options page actually push (FindUiFont) are separate atlas fonts: they scale too.
+        for (auto& entry : s_uiFonts)
+            if (entry.second && entry.second != ImGui::GetIO().FontDefault) entry.second->Scale = textMul;
         ImGui::GetStyle() = s_unscaledStyle;
         ImGui::GetStyle().ScaleAllSizes(scale);
     }
