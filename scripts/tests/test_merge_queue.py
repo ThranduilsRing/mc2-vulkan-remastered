@@ -30,6 +30,18 @@ def test_parser_states_and_open_rules():
     assert mq.parse_line("# comment") is None and mq.parse_line("   ") is None
 
 
+def test_superseded_and_terminal_states_are_never_open():
+    """12-17 regression: a SUPERSEDED(...) line was the watchdog merge_head ('waiting 40 min') while merges flowed."""
+    for closed in ("SUPERSEDED(owner-11:49-gpu-contention-warn) 12-17 198-x claude/x 7ac2514 (s)",
+                   "SUPERSEDED-BY-19 12-14 17-x claude/x 1e528870cb (s)", "SUPERSEDED 12-17 x b s",
+                   "NO-OP 12-17 x b s", "HOLD-OWNER-LOOK 12-17 x b s", "HANDBACK(r) 12-17 x b s", "DONE(abc) 12-17 x b s"):
+        e = mq.parse_line(closed)
+        assert not e.open and not e.launchable and mq.is_closed_state(e.state), closed
+    import watchdog  # noqa: PLC0415  the watchdog merge_head picks from the same parser
+    q = ["SUPERSEDED(owner-11:49-gpu-contention-warn) 12-17 198-x claude/x 7ac2514 (s)", "NO-OP 12-17 n b s", "READY 12-17 r claude/r abc1234 (s)"]
+    assert watchdog.open_merge_items(q) == [q[-1]]
+
+
 def test_transitions_are_keyed_by_item_and_reviewed_sha(tmp_path):
     put(tmp_path, A1, A2, B)
     got = mq.claim(tmp_path, "merge-w", ["lane-a:bbbb2222"])
