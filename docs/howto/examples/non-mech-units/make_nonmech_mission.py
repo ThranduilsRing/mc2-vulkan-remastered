@@ -80,9 +80,13 @@ def main() -> int:
         if (src / "textures" / f"mc2_01{suffix}").exists():
             shutil.copyfile(src / "textures" / f"mc2_01{suffix}", tex / f"{STEM}{suffix}")
 
-    # The patrol brain: the stock Centipede patrol with its two points moved to a 400 m leg beside the units.
+    # The patrol brain: the stock Centipede patrol with its two points moved to a 400 m leg beside the units and no trigger.
     brain = (src / "missions" / "warriors" / "mc2_01_pat1_1.abl").read_bytes().decode("latin-1")
     brain = brain.replace("fsm mc2_01_Pat1_1;", f"fsm {BRAIN};", 1)
+    # The stock brain waits for the mission script's patrol1_triggered flag; ours starts patrolling at once.
+    if "if (patrol1_triggered) then" not in brain:
+        raise SystemExit("patrol trigger not found in mc2_01_pat1_1.abl")
+    brain = brain.replace("if (patrol1_triggered) then", "if (true) then", 1)
     _, _, _, _, x, y0, y1 = UNITS[0]
     for old, new in (("startBase1PatrolPath[0, 0] = 2368.000;", f"startBase1PatrolPath[0, 0] = {x:.3f};"),
                      ("startBase1PatrolPath[0, 1] = 2752.000;", f"startBase1PatrolPath[0, 1] = {y0:.3f};"),
