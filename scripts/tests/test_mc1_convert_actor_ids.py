@@ -143,3 +143,18 @@ def test_train_car_literals_become_ungrouped_mover_ids():
     out, report = abl_rewrite.rewrite_mission(src, {}, {}, plan=plan)
     assert "isDead(705)" in out and "for x = 705 to 706 do" in out and "y = 512003;" in out
     assert report.loose_ids == 3
+
+
+def test_unborn_movers_are_not_dead_until_created():
+    """Parts placed with Exists = 0 wait for objectCreate; mc1IsDead keeps them alive and only mission scripts get it."""
+    absent = Mc1Part(2, 46, 0, False, 0, 1, 1, "PM", 0, 0.0, 0.0, 0.0, 1, 0, {})
+    here = Mc1Part(1, 46, 0, False, 0, 1, 1, "PM", 0, 0.0, 0.0, 0.0, 1, 1, {})
+    plan = actor_ids.build_plan(_mission([_g(1, 2, 1, 2)], [here, absent]))
+    assert plan.deferred == [actor_ids.mover_id(1, 2, 1)]
+    src = "code\n if isDead(740) then x = 1; endif;\n"
+    out, _ = abl_rewrite.rewrite_mission(src, {}, {}, plan=plan)
+    assert "mc1IsDead(740)" in out and f"if (Unit == {plan.deferred[0]}) then" in out and "objectExists(Unit)" in out
+    brain, _ = abl_rewrite.rewrite_brain(src, {}, plan=plan)
+    assert "mc1IsDead(" not in brain
+    plain, _ = abl_rewrite.rewrite_mission(src, {}, {}, plan=actor_ids.build_plan(_mission([_g(1, 0, 1)], [here])))
+    assert "mc1IsDead(" not in plain
