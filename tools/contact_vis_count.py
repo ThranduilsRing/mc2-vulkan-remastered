@@ -4,8 +4,9 @@
 WHAT: reads a game stderr log run with MC2_DIAG_TAGS=CONTACT_VIS (rows from Mover::traceDisplayContact, one per change of
 an enemy's raw (detected) or shown level: 0 nothing, 1 sensor icon, 2 model) and checks, per contact and per approach:
   * the model comes up at most once in the first 60 s of the approach ("changes visible state at most once per approach");
-  * the contact is first shown on the row it is first detected ("first visible at the sensor range"), and reports the
-    distance and the nearest home unit's sensor range at that moment.
+  * the contact is first shown on the row it is first detected, and a detected approach that never shows a sensor icon or
+    model FAILs once it closes. The verdict covers PRESENTATION TIMING only; dist/range are nearest-home-mover context (that
+    mover may not be the detecting sensor), not sensor-edge evidence.
 An approach starts at a row with raw > 0 and ends once raw has stayed 0 for more than 3 s (the next raw > 0 row starts a
 new one).
 WHY: the owner's report was enemies popping between model and icon on approach; the hold fix (DisplayContactHold) has
