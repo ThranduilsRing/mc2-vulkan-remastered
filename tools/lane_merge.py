@@ -53,8 +53,6 @@ from __future__ import annotations
 
 import argparse, json
 from pathlib import Path
-from collections import deque
-from contextlib import nullcontext
 import os
 import re
 import shutil, subprocess, sys, time, tempfile  # noqa: E401
@@ -69,6 +67,8 @@ from lint_slots import LintSlots, cpu_masks, pin_cpus, scratch_dir, sweep_stale_
 from lane_precheck import PRECHECK_TREE, SCRATCH_CLONE_ARGS, Stop, TreeLock, _inside, base_rot, ensure_precheck_tree, failure_line, failure_summary, precheck_scratch_base  # noqa: E402,F401
 from lane_sim_rows import SIM_ROWS, default_sim_install, run_sim_rows, sim_rows_satisfied, sim_sensitive_paths, tip_changed_paths  # noqa: E402,F401
 from lane_merge_stage import STAGE_HELP, bisect, bisect_step, drop_tip, promote, refuse_direct_nifty, stage, tip_reverted  # noqa: E402,F401
+import gate_proc as _gate_proc  # noqa: E402  (scripts/, game-owned: the gate's process/data helpers, decouple C-0 item 5)
+from gate_proc import FINGERPRINT_MISSIONS, candidate_data_fingerprint, differing_stock_parts, git_bash, recorded_data_fingerprint, run_logged  # noqa: E402,F401
 
 #: Commit trailer line(s): --trailer or $MC2_COMMIT_TRAILER (or $MC2_MERGE_TRAILER); none by default (the merging model names itself).
 TRAILER = os.environ.get("MC2_COMMIT_TRAILER") or os.environ.get("MC2_MERGE_TRAILER", "")
@@ -177,64 +177,6 @@ UNMERGED = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 
 def run(root: str, cmd: list[str], env: dict | None = None) -> subprocess.CompletedProcess:  # non-git commands (the ratchets)
     return run_logged(root, cmd, env=env, full_output=True)
-
-
-def run_logged(root, cmd, env=None, log_path=None, full_output=False, row=None, silent_s=None, tick_s=10.0):
-    """Stream merged child output to the console and optional persistent log; retain a short failure tail.
-    A child silent for row_watchdog's limit (no output, no CPU, no process churn) is killed and returns rc 125 with a HANG report
-    (owner 12-17 12:18: contracts checks fail/hang loudly; merge-1217-115639 sat 600 s silent)."""
-    import threading
-    import row_watchdog  # noqa: PLC0415  (scripts/, on sys.path above)
-    if log_path:
-        os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
-    row = row or os.path.basename(str(cmd[1] if len(cmd) > 1 else cmd[0]))
-    env = dict(env if env is not None else os.environ, PYTHONUNBUFFERED="1")
-    with open(log_path, "a", encoding="utf-8") if log_path else nullcontext() as log:
-        with console_child.run_console(subprocess.Popen, cmd, cwd=root, env=env,
-                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                       text=True, encoding="utf-8", errors="replace") as child:
-            stopped = threading.Event()
-            started = time.monotonic()
-            silence = row_watchdog.Silence(child.pid, silent_s)
-            last = deque(maxlen=row_watchdog.TAIL_LINES)
-            hung = []
-            def heartbeat():
-                beat = started
-                while not stopped.wait(tick_s):
-                    quiet = silence.poll()
-                    if quiet is not None:
-                        report = row_watchdog.hang_report(row, child.pid, quiet, [ln.rstrip("\n") for ln in last], silence.limit)
-                        hung.append(report)
-                        row_watchdog.record(row, quiet, log_path or "", "run_logged")
-                        row_watchdog.kill_tree(child.pid)
-                        return
-                    if time.monotonic() - beat >= 30:
-                        beat = time.monotonic()
-                        print(f"lane_merge: pid={child.pid} running secs={beat - started:.1f} silent={silence.silent_for():.0f}s", flush=True)
-            threading.Thread(target=heartbeat, daemon=True).start()
-            tail = deque(maxlen=None if full_output else 8)
-            failures = []
-            try:
-                for line in child.stdout:
-                    silence.output()
-                    print(line, end="", flush=True)
-                    if log:
-                        log.write(line)
-                        log.flush()
-                    tail.append(line)
-                    last.append(line)
-                    if failure_line(line):
-                        failures.append(line)
-            finally:
-                stopped.set()
-            output = "".join(tail) if full_output else "".join(dict.fromkeys(failures + list(tail)))
-            rc = child.wait()
-            if hung:
-                print(hung[0], flush=True)
-                if log:
-                    log.write(hung[0] + "\n")
-                return subprocess.CompletedProcess(cmd, row_watchdog.RC_HANG, hung[0] + "\n" + output)
-            return subprocess.CompletedProcess(cmd, rc, output)
 
 
 def git(root: str, *args: str) -> subprocess.CompletedProcess:
@@ -679,25 +621,6 @@ def record_ratchet_baselines(root, tools_dir, ratchets):
         result = run(root, [sys.executable, "-B", os.path.join(tools_dir, rel), *args])
         if result.returncode:
             raise Stop(6, f"baseline generator {label} failed:\n{result.stdout}")
-
-
-def git_bash(which=shutil.which, exists=os.path.exists, environ=None) -> str:
-    """The bash that runs the verify .sh scripts. WHY: CreateProcess searches System32 before PATH, so a bare
-    "bash" from a Python child is the WSL launcher (fails with an HCS error on a host without a distro); the
-    Git for Windows bash next to the git on PATH is the one the scripts are written for. MC2_BASH overrides."""
-    env = os.environ if environ is None else environ
-    if env.get("MC2_BASH"):
-        return env["MC2_BASH"]
-    git = which("git")
-    if git:
-        gitroot = os.path.dirname(os.path.dirname(os.path.normpath(git)))   # <Git>/cmd/git.exe or <Git>/bin/git.exe
-        for cand in (os.path.join(gitroot, "usr", "bin", "bash.exe"), os.path.join(gitroot, "bin", "bash.exe")):
-            if exists(cand):
-                return cand
-    found = which("bash")
-    if found and "system32" not in found.lower() and "windowsapps" not in found.lower():
-        return found
-    return "bash"
 
 
 VERIFY_STEPS = {
@@ -1564,70 +1487,10 @@ def precheck(root: str, tip: str, with_link: bool | None = None, sim_rows: bool 
     return int(bool(failed))
 
 
-#: The missions whose committed baselines pin the install data fingerprint (the determinism/saveload gate rows).
-FINGERPRINT_MISSIONS = ("mc2_01", "mc2_03", "mc2_10", "mc2_16", "mc2_24")
-
-
-def recorded_data_fingerprint(root: str) -> dict | None:
-    """The data_fingerprint the determinism/saveload baselines pin (the recorded baseline), or None when none records one
-    or they disagree (a baseline-regeneration problem, not a pre-gate verdict)."""
-    import sim_determinism as sd
-    seen = {}
-    for mission in FINGERPRINT_MISSIONS:
-        try:
-            with open(sd.baseline_path(mission), encoding="utf-8") as fh:
-                fp = json.load(fh).get("data_fingerprint")
-        except (OSError, ValueError):
-            continue
-        if fp and fp.get("digest"):
-            seen.setdefault(fp["digest"], fp)
-    return next(iter(seen.values())) if len(seen) == 1 else None
-
-
-def candidate_data_fingerprint(root: str, install: str | None = None) -> tuple[dict | None, str]:
-    """The data fingerprint for the selected install (default F:/mc2-installs/merge-gate)
-    read with the candidate tree's declared overlay manifest (its tests/smoke/sim_determinism/
-    data_overlay.json). -> (fingerprint, skip_reason): fingerprint is None, with a one-line reason, when there is no stock
-    install to read. Read-only: it walks and hashes the install but never writes to it. The stock parts are gitignored and
-    absent from a source tree, so the source tree itself can never be fingerprinted -- only the install the gate deploys to."""
-    import sim_determinism as sd
-    default_install = not install
-    install = install or MERGE_GATE_INSTALL
-    if not os.path.isdir(install):
-        if default_install:
-            print(f"WARN: default pre-gate install missing: {install}; data fingerprint unchecked. "
-                  "Pass --install <lane-owned install> to --pre-gate.", flush=True)
-        return None, f"no stock reference install at {install} to fingerprint"
-    manifest = sd.load_overlay_manifest(os.path.join(root, "tests", "smoke", "sim_determinism", "data_overlay.json"))
-    return sd.data_fingerprint(install, manifest), ""
-
-
-def differing_stock_parts(fp: dict, base: dict) -> str:
-    """The stock parts that differ between the candidate fingerprint and the baseline (the FAIL detail)."""
-    got, want = set(fp.get("inputs") or []), set(base.get("inputs") or [])
-    parts = []
-    if (fp.get("stock_digest") or "") != (base.get("stock_digest") or ""):
-        parts.append(f"stock_digest {fp.get('stock_digest')} is not the baseline's {base.get('stock_digest')}")
-    parts += [f"stock part {p} is absent from the install" for p in sorted(want - got)]
-    parts += [f"stock part {p} is not in the baseline" for p in sorted(got - want)]
-    parts += fp.get("problems") or []
-    return "; ".join(parts) or "the data fingerprint digest differs"
-
-
 def data_fingerprint_check(root: str, fingerprint=None, baseline=None, install=None) -> tuple[str, str]:
-    """The gate's sim data fingerprint (stock reference install + the candidate tree's declared overlay) vs the recorded
-    baseline the determinism/saveload rows pin. -> (verdict, detail): 'OK' when it matches, 'FAIL' when it does not (the
-    gate would go red), 'SKIPPED' when there is no recorded baseline or no stock install to read. W138h: this red only
-    showed on the laptop gate, costing two extra runs (52 min)."""
-    fp, skip = fingerprint(root) if fingerprint else candidate_data_fingerprint(root, install)
-    if fp is None:
-        return "SKIPPED", skip
-    base = (baseline or recorded_data_fingerprint)(root)
-    if not base:
-        return "SKIPPED", "no recorded baseline data fingerprint"
-    if fp["digest"] != base["digest"]:
-        return "FAIL", differing_stock_parts(fp, base)
-    return "OK", ""
+    """scripts/gate_proc.data_fingerprint_check, with this module's candidate/recorded fingerprint names (patchable as lm.*)."""
+    return _gate_proc.data_fingerprint_check(root, fingerprint=fingerprint or (lambda r: candidate_data_fingerprint(r, install)),
+                                             baseline=baseline or recorded_data_fingerprint, install=install)
 
 
 def cooked_outputs_check(root: str) -> tuple[str, str]:
