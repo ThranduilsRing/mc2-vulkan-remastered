@@ -3,9 +3,9 @@
 
 TEST_CASE("audioPickDevice: exact match, missing name and empty name") {
     const std::vector<std::string> names{"Speakers", "Headphones"};
-    CHECK(audioPickDevice(names, "Headphones") == 1);
-    CHECK(audioPickDevice(names, "Speakers") == 0);
-    CHECK(audioPickDevice(names, "USB DAC") == -1);
-    CHECK(audioPickDevice(names, "") == -1);
-    CHECK(audioPickDevice({}, "Speakers") == -1);
+    CHECK(audioPickDevice(names, "Headphones") == std::optional<size_t>(1));
+    CHECK(audioPickDevice(names, "Speakers") == std::optional<size_t>(0);
+    CHECK(audioPickDevice(names, "USB DAC") == std::nullopt);
+    CHECK(audioPickDevice(names, "") == std::nullopt);
+    CHECK(audioPickDevice({}, "Speakers") == std::nullopt);
 }
