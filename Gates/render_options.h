@@ -32,6 +32,7 @@ struct RenderOptions {
     int cursorSize = 0; // mouse cursor scale: 0 1x, 1 1.5x, 2 2x, 3 3x
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
     bool updatedTrees = false;
+    int menuStyle = 0; // main-menu frame and buttons: 0 Classic (default until the owner picks), 1 Remastered clean, 2 Remastered worn; applies at the next launch
     int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
     int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
     int pilotSteering = 0; // piloted leg steering: 0 Mouse (default: the legs turn toward the reticle under throttle), 1 Keys (A/D turn the legs)
@@ -123,6 +124,7 @@ struct RenderOptions {
     // native so an integrated GPU keeps its frame rate. Applies after a restart.
     float renderScale = 1.0f;   // macOS default scale stays 1.0 until the owner decides
     bool beamLighting = true;    // laser beams and impacts light the ground and nearby mechs, continuous along the beam by day and night (night: brighter, longer reach); off = the earlier sparse faint beam light
+    bool animatedMenuPlanet = true; // main menu: the planet limb is the looping NASA Earth flyby (36 frames); off = the stock static limb, frames never loaded
     bool proceduralBeams = true; // laser beams drawn as resolution-independent profiles in the VFX pass; off = the classic sprite ribbon
     // Terrain cost ladder (engine tuning, not a player row): which per-pixel detail the terrain fragment shader pays for. Bit 1 macro-slope
     // relief lighting, 2 detail normals + turf albedo, 4 cliff parallax, 8 concrete + cliff-rock detail, 16 full light-grid walk, 32 ground AO.
@@ -222,6 +224,8 @@ inline constexpr Option kOptions[] = {
     detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
     detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
     detail::boolOpt ("BeamLighting",                  &RenderOptions::beamLighting),
+    detail::boolOpt ("AnimatedMenuPlanet",            &RenderOptions::animatedMenuPlanet),
+    detail::longOpt ("MenuStyle",                     &RenderOptions::menuStyle, 0, 2),
     detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
     detail::longOpt ("TerrainLadder",                 &RenderOptions::terrainLadder, 0, 63),
     detail::longOpt ("TerrainLowKeep",                &RenderOptions::terrainLowKeep, 0, 511),
