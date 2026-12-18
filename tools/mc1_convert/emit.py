@@ -169,7 +169,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     out_missions.mkdir(parents=True, exist_ok=True)
     (out_missions / "warriors").mkdir(exist_ok=True)
     report_abl = {"mission": None, "includes": {}, "brains": {}}
-    id_plan = actor_ids.build_plan(mission)
+    id_plan = actor_ids.build_plan(mission, loose=actor_ids.names_loose_movers(mission_src, *inc.values()))
     new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts), plan=id_plan,
                                                    vehicle_body=vehicle_types.helper_body(mission, [mission_src, *inc.values()], mfst))
     report_abl["mission"] = rep

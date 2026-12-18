@@ -348,6 +348,7 @@ class RewriteReport:
     includes: dict[str, str] = field(default_factory=dict)
     unresolved: list[str] = field(default_factory=list)
     vehicle_consts: int = 0
+    loose_ids: int = 0
 
 
 def literal_anchor_refs(src: str) -> set[tuple[int, int]]:
@@ -382,6 +383,12 @@ def _edits(src: str, anchors: dict, report: RewriteReport, skip: frozenset = fro
             edits.append((call.name_start, call.name_start + len(call.name), _RENAMES[low]))
             report.renamed_calls[low] = report.renamed_calls.get(low, 0) + 1
     for tok in abl_text.tokenize(src):
+        if tok.kind == "number" and plan is not None and plan.loose and tok.text.isdigit():
+            pid = plan.loose_id(int(tok.text))
+            if pid is not None:
+                edits.append((tok.start, tok.end, str(pid)))
+                report.loose_ids += 1
+            continue
         if tok.kind == "ident" and plan is not None:
             pid = plan.vehicle_const(tok.text)
             if pid is not None:

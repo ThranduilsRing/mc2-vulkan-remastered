@@ -130,3 +130,16 @@ def test_mis0501_brain_getvehicleid_allied_resolves_to_896():
     out, _ = abl_rewrite.rewrite_brain(src, {}, {}, plan)
     assert "mc1VehicleID(ALLIED_FORCE, 0, 0)" in out and "getVehicleID(" not in out
     assert plan.part_id(2, 0, 0) == 896
+
+
+def test_train_car_literals_become_ungrouped_mover_ids():
+    """MC1 names ungrouped movers 512000 + k; the engine numbers them from 2050 in part order (0205 train cars)."""
+    cars = [Mc1Part(i, 118, 2, False, 2, 1, 1, "trainone", 1, 0.0, 0.0, 0.0, 1, 1, {}) for i in range(1, 4)]
+    tank = Mc1Part(4, 46, 0, False, 0, 0, 0, "PM207300", 0, 0.0, 0.0, 0.0, 1, 1, {})
+    plan = actor_ids.build_plan(_mission([_g(0, 0, 4)], cars + [tank]), loose=True)
+    assert plan.loose == [704, 705, 706]
+    assert any(g.commander == 1 and g.mates[:3] == (1, 2, 3) for g in plan.groups)
+    src = "code\n if isDead(512001) then x = 1; endif;\n for x = 512001 to 512002 do endfor;\n y = 512003;\n"
+    out, report = abl_rewrite.rewrite_mission(src, {}, {}, plan=plan)
+    assert "isDead(705)" in out and "for x = 705 to 706 do" in out and "y = 512003;" in out
+    assert report.loose_ids == 3
