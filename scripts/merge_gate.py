@@ -2839,6 +2839,11 @@ def main(argv=None):
     if "MC2_IN_GATE" in os.environ:
         ap.error("MC2_IN_GATE is set: nested merge gates are forbidden")
     args = ap.parse_args(argv)
+    if (args.nightly or args.weekly) and not args.dry_run:   # hard off (12-17 13:03 + 20:56 test-leaked farm nightlies): needs both opt-ins, else REFUSED + ALARM (a dry run starts nothing)
+        import nightly_guard
+        rc = nightly_guard.check("merge_gate --" + ("weekly" if args.weekly else "nightly"))
+        if rc:
+            return rc
     explicit_resume = args.resume
     args.resume = not args.fresh  # reuse of matching stages is the default; only --fresh opts out
     if (sys.platform == "linux" and not args.dry_run and args.install and args.stages

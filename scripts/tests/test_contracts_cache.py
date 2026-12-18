@@ -54,7 +54,7 @@ def test_art_input_runs_its_selected_module(monkeypatch):
 def test_unmapped_change_is_reported_and_art_is_local(capsys):
     import run_tools_tests as rtt
     modules = ["tools/blender_pipeline/test_kit.py", "tools/content_pipeline/test_export.py"]
-    assert rtt.scoped_modules(modules, ["new_subsystem/input.xyz"]) == []
+    assert rtt.scoped_modules(modules, ["new_subsystem/input.xyz"]) == modules   # no nightly (12-17 21:03): unmapped forces the full set
     assert "new_subsystem/input.xyz" in capsys.readouterr().out
     assert rtt.scoped_modules(modules, ["tools/blender_pipeline/cook.py"]) == modules[:1]
     assert rtt.scoped_modules(modules, ["tools/content_pipeline/export.py"]) == modules[1:]

@@ -1576,6 +1576,9 @@ def nightly(args, dry_run=False):
     built mc2 there). A laptop-only nightly (the old farm mode) is refused: guard alarm laptop_mc2_refused, exit INFRA_RC, no ssh."""
     if laptop_only(args):
         return refuse_laptop_nightly()
+    rc = nightly_refused("laptop_gate nightly")
+    if rc:
+        return rc
     return pc_nightly(args.window, "--weekly" in args.gate_args, dry_run)
 
 
@@ -1596,6 +1599,9 @@ def pc_nightly(w, weekly, dry_run=False):
     """The laptop is unreachable: the same rows (contracts, deploy and the tier's stages) on the PC, in nightly_gate's detached nifty
     worktree with --isolated-verdict. merge_gate's own rows take the host lease (lane GPU slots, never the owner's game) and nothing
     is published, so A:/Games/mc2-opengl is only read. The verdict lands where pull_nightly puts the laptop's."""
+    rc = nightly_refused("laptop_gate pc_nightly")
+    if rc:
+        return rc
     import nightly_gate
     names = nightly_gate.stage_names(weekly)
     base = nightly_gate.nightly_base()
@@ -1684,6 +1690,13 @@ def port_smoke_main(a):
 
 
 LAPTOP_RULE = "owner 12-16 08:05: LAPTOP = MC1 PORT ONLY (no nightly gate, farm or other mc2 work there)"
+
+
+def nightly_refused(who):
+    """Hard off (12-17 13:03 + 20:56 test-leaked farm jobs ran this nightly on the PC): 0 only with env MC2_ALLOW_NIGHTLY_GATE=1 AND
+    A:/Games/mc2-ops/state/NIGHTLY-ENABLED; otherwise REFUSED + W135 ALARM + nonzero rc (scripts/nightly_guard.py)."""
+    import nightly_guard
+    return nightly_guard.check(who)
 
 
 def refuse_laptop_nightly(ops=None):
@@ -1780,6 +1793,10 @@ def main():
             a.window += datetime.datetime.now().strftime("-%H%M%S")
         if not any(x in a.gate_args for x in ("--nightly", "--weekly")):
             a.gate_args.append("--weekly" if today.weekday() == 6 else "--nightly")
+    if scheduled(a.window) and not a.sim:   # before the dry run, detach_self and the queue lock: a refused nightly starts no job at all
+        rc = nightly_refused("laptop_gate " + a.window)
+        if rc:
+            return rc
     if a.dry_run and not (a.sim or scheduled(a.window)):
         ap.error("--dry-run is for --sim or a scheduled run")
     if a.sim and a.dry_run:
