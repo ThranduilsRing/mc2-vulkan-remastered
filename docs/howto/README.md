@@ -61,6 +61,7 @@ Start with [package-a-mod.md](package-a-mod.md): every other page builds on it.
 | [replace-a-texture.md](replace-a-texture.md) | Swap a stock texture for your own: sizes, formats, loose files and packs |
 | [add-a-tree.md](add-a-tree.md) | Place a tree species in a map, or make a new species with the tree maker |
 | [add-a-prop.md](add-a-prop.md) | Give a building or prop a new model: mesh, texture, render override |
+| [non-mech-units.md](non-mech-units.md) | Place a VTOL and a dropship in a mission as mission parts, and make them patrol |
 | [add-a-detail-texture.md](add-a-detail-texture.md) | Terrain detail and normal layers |
 
 ### Units
