@@ -804,12 +804,12 @@ void main([[vk::location(0)]] float3 worldPos,
         else if (kCsmDebugMode == 11) { fragColor = float4(materialW.x * (1.0 - mv_forestMix * smoothstep(0.75, 0.95, dbgBaseN.z)) * float3(0.35) + (materialW.y + materialW.z + materialW.x * smoothstep(0.75, 0.95, dbgBaseN.z)) * mv_forestMix * float3(1.0, 0.9, 0.0) + (1.0 - mv_forestMix) * (materialW.y * float3(0.1, 0.9, 0.1) + materialW.z * float3(0.9, 0.2, 0.1)) +
                                                          materialW.w * float3(0.1, 0.3, 1.0) + float3(materialSnow), 1.0); GBuffer1 = float4(0.5,0.5,1.0,1.0); return; }
         // TERRAIN-26 S1: cliff coverage on the triangles this pass draws (every LOD, morph and patch stitch: no offline surface to drift from).
-        // Red = the gameplay blocked-cliff mask, green = where the cliff material lands (blocked x steep), blue = steep navigable rock
+        // Red = the gameplay blocked-cliff mask, green = CANDIDATE cliff-material coverage (blocked x steep slope weight; not the height blend or detail admission crApply applies), blue = steep navigable rock
         // (crNavigable slopes); red without green = blocked ground the cliff material skips. Under the water plane: dimmed, cyan cast.
         else if (kCsmDebugMode == 30) {   // 30, not 2x: gos_postprocess opens the CSM inset for any value starting with 1 or 2
             float covBlocked = crTerrainCliff(v_worldPos.xy), covSteep = cliffRockWeight(abs(baseNormal.z));
             float3 cov = float3(covBlocked, covBlocked * covSteep, (1.0 - covBlocked) * covSteep);
-            if (TS_shorelineOn != 0 && v_worldPos.z < uT.shorelineWaterElev) cov = cov * 0.35 + float3(0.0, 0.08, 0.1);
+            if (TS_shorelineOn != 0 && v_worldPos.z < uT.shorelineWaterElev) cov = cov * 0.35 + float3(0.0, 0.08, 0.1);  // encoded: exclude from threshold measurements
             fragColor = float4(cov, 1.0); GBuffer1 = float4(0.5,0.5,1.0,1.0); return;
         }
 
