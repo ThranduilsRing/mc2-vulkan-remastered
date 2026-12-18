@@ -680,7 +680,7 @@ void Mech3DAppearance::updateGeometry (void)
 	static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
 	const bool dustGate = visible && (sensorLevel > 4) && !InEditor && useNonWeaponEffects;
 	// Change detector keys on all four inputs, so a blocker that changes while on=0 still logs.
-	const int dustSig = (visible ? 1 : 0) | (InEditor ? 2 : 0) | (useNonWeaponEffects ? 4 : 0) | (int(sensorLevel) << 3);
+	const int dustSig = (visible ? 1 : 0) | (InEditor ? 2 : 0) | (useNonWeaponEffects ? 4 : 0) | (static_cast<int>(sensorLevel) << 3);
 	if (dustTrace && dustTraceGate != dustSig && dustTraceRows < 16) {
 		dustTraceGate = dustSig;
 		++dustTraceRows;
@@ -688,8 +688,8 @@ void Mech3DAppearance::updateGeometry (void)
 			reinterpret_cast<uintptr_t>(this), pilotNameID >= 0 ? 1 : 0, mc2::fmt::safe(mechName), scenarioTime, dustGate ? 1 : 0, visible ? 1 : 0, mc2::fmt::as_i32(sensorLevel),
 			InEditor ? 1 : 0, useNonWeaponEffects ? 1 : 0);
 	}
-	const auto traceDustStart = [&](const char* foot, long slot, const glm::vec3& at) {
-		if (dustTrace)
+	const auto traceDustStart = [&](std::string_view foot, long slot, const glm::vec3& at) {
+		if (dustTrace && mc2_diag::tagRequested("DUST_POOF"))
 			mc2::fmt::print_err("[DUST_POOF v1] event=start id={:x} home={:d} name={} t={:.2f} foot={} slot={:d} gesture={:d} frame={:.1f} x={:.0f} y={:.0f} z={:.0f}\n",
 				reinterpret_cast<uintptr_t>(this), pilotNameID >= 0 ? 1 : 0, mc2::fmt::safe(mechName), scenarioTime, foot, mc2::fmt::as_i32(slot), mc2::fmt::as_i32(unitAnim().currentGestureId),
 				unitAnim().currentFrame, at.x, at.y, at.z);
