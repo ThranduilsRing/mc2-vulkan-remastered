@@ -204,11 +204,15 @@ def test_watchdog_act_dispatch_reuses_its_slot_reading_and_honours_the_switch(tm
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import watchdog as wd  # noqa: PLC0415
     seen = []
-    rd = {"slots": {"slots": [{"slot": "slot03", "free": True, "stale": False}, {"slot": "slot11", "free": False, "stale": False, "retiring": True}]}}
+    full = {"branch": "(detached)", "claim": "", "clean": True, "merged": True}
+    rd = {"slots": {"slots": [{"slot": "slot03", "free": True, "stale": False, **full}, {"slot": "slot11", "free": False, "stale": False, "retiring": True, **full}]}}
     step = lambda ops, mode, now, slots: seen.append((mode, slots)) or (True, "wake: x")   # noqa: E731
     monkeypatch.delenv("MC2_CW_DISPATCH", raising=False)
     assert wd.act_dispatch(wd.Paths(tmp_path), NOW, rd, step) == (True, "wake: x")
-    assert seen[0][0] == "auto" and seen[0][1][0] == {"slot": "slot03", "free": True, "stale": False, "retiring": False} and seen[0][1][1]["retiring"]
+    assert seen[0][0] == "auto" and seen[0][1][0] == {"slot": "slot03", "free": True, "stale": False, "retiring": False, **full} and seen[0][1][1]["retiring"]
+    wd.act_dispatch(wd.Paths(tmp_path), NOW, {"slots": {"slots": [{"slot": "slot03", "free": False, "stale": False}]}}, step)
+    assert seen[-1][1] is None   # a row without branch/claim (12-17 18:50 overcount) is never handed over: the dispatcher reads lane_slot itself
+    del seen[1:]
     monkeypatch.setenv("MC2_CW_DISPATCH", "0")
     assert wd.act_dispatch(wd.Paths(tmp_path), NOW, rd, step) == (None, "") and len(seen) == 1
     monkeypatch.setenv("MC2_CW_DISPATCH", "dry")
@@ -794,3 +798,50 @@ def test_fallen_back_unmerged_slot_released_but_not_while_it_holds_lines(tmp_pat
     freed = []
     dp.release_finished_merges(q, sl, NOW, lambda p: False, lambda s: (freed.append(s) or True, "released"))
     assert freed == ["slot01"] and sl[0]["free"] and "DISPATCH released slot01" in q.w135.read_text()
+
+
+def _status_1217(slot05_busy):
+    """`lane_slot.py status` at 12-17 18:50 (exact columns): 5 lanes, live merge slot01, FINISHED merge slot02, (not created) slot09, RETIRING slot11."""
+    def row(slot, branch, clean, claimed, merged, free, claim=""):
+        return f"{slot:<8}{branch:<44}{clean:<7}{claimed:<9}{merged:<7}{free:<6}{claim}"
+    s05 = (row("slot05", "claude/terrain-06-fov-sweep-1217", "True", "True", "False", "no", "claude/terrain-06-fov-sweep-1217 (25m)") if slot05_busy
+           else row("slot05", "(detached)", "True", "False", "True", "yes"))
+    return "\n".join([
+        "integration ref: origin/main (merged = ancestor of it)",
+        "slot    branch                                      clean  claimed  merged free  claim",
+        row("slot01", "claude/merge-1217-184704", "True", "True", "False", "no", "claude/merge-1217-184704 (5m)"),
+        row("slot02", "claude/merge-1217-182254", "True", "True", "True", "no", "claude/merge-1217-182254 (29m)"),
+        row("slot03", "claude/vk-low-priority-gate-queue-1217", "True", "True", "False", "no", "claude/vk-low-priority-gate-queue-1217 (28m)"),
+        row("slot04", "claude/rel014-forward-port-1217", "True", "True", "False", "no", "claude/rel014-forward-port-1217 (2m)"),
+        s05,
+        row("slot06", "claude/lighting-21-beam-off-identity-1217", "False", "True", "False", "no", "claude/lighting-21-beam-off-identity-1217 (22m)"),
+        row("slot07", "claude/land-searchlights-1217", "True", "True", "False", "no", "claude/land-searchlights-1217 (1m)"),
+        row("slot08", "(detached)", "True", "False", "True", "yes"),
+        "slot09  (not created)",
+        row("slot11", "RETIRING (detached)", "True", "False", "True", "no"),
+    ]) + "\n"
+
+
+@pytest.mark.parametrize("slot05_busy,count", [(True, 6), (False, 5)])
+def test_watchdog_slot_rows_count_live_lanes_plus_one_merge_1217(tmp_path, monkeypatch, slot05_busy, count):
+    """12-17 18:50: the watchdog handed the dispatcher stripped slot rows (no branch/claim), so both merge-session slots and the "(not created)"
+    slot09 counted as lanes: "8 live PC lanes >= cap 6" for 5 lanes + 1 merge, and the finished merge's slot02 was never released.
+    pc_busy must be live lane slots + 1 for the live merge, and slot02 must be a finished-merge release candidate."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import watchdog as wd  # noqa: PLC0415
+    monkeypatch.setattr(wd, "run", lambda *a, **k: (0, _status_1217(slot05_busy)))
+    rd = {"slots": wd.collect_slots()}
+    seen = []
+    monkeypatch.delenv("MC2_CW_DISPATCH", raising=False)
+    wd.act_dispatch(wd.Paths(tmp_path), NOW, rd, lambda ops, mode, now, slots: seen.append(slots) or (None, ""))
+    sl = seen[0]
+    assert sl == dp.parse_slots(_status_1217(slot05_busy))              # the same rows the dispatcher's own read gives
+    brief(tmp_path, "01-a", cls="urgent")
+    q = dp.Q(tmp_path)
+    d = dp.decide(dp.read_queue(q, q.ready), [], sl, False, 0, False, lambda p: True, True, NOON)
+    if slot05_busy:
+        assert d["action"] == "idle" and d["skipped"] == [f"01-a: {count} live PC lanes >= cap 6"]
+    else:
+        assert d["action"] == "launch" and d["brief"]["name"] == "01-a"
+    assert "slot02" in dp.finished_merge_slots(q, sl, NOW, lambda p: False)   # the pushed merge's slot is released on the next pass
