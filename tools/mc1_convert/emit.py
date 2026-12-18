@@ -182,8 +182,10 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         (out_missions / "warriors" / f"{new}.abl").write_text(out, encoding="latin-1", newline="\n")
 
     # terrain, objects, movement
-    vh = heights.vertex_heights(elv, plan)
-    wblock = heights.water_block(plan)
+    hp = heights.solve(elv, plan)
+    if hp.below_after:
+        raise ConvertError(f"{stem}: {hp.below_after} dry vertices still under the water plane")
+    vh, wblock = hp.heights, hp.wblock
     cell_w = 3 * side
     flags = np.asarray(move.cell_flags(dat, plan, move.load_table()), dtype="<u4").reshape(cell_w, cell_w)
     for p in placements:
@@ -271,5 +273,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     return {"stem": stem, "side": side, "objects": len(obj_records), "warnings": warnings,
             "anchors_rewritten": report_abl["mission"].anchors_rewritten
             + sum(r.anchors_rewritten for r in report_abl["includes"].values()),
-            "move": move_summary, "water_body": sum(plan.body), "player_cell": [pr, pc],
+            "move": move_summary, "water_body": sum(plan.body),
+            "below_plane": hp.below_after, "below_plane_before": hp.below_before,
+            "max_lift_wu": hp.max_lift_wu, "plane_drop_wu": hp.plane_drop_wu, "flood_mode": hp.mode, "player_cell": [pr, pc],
             "player_flags": int(flags[pr, pc]), "files": sorted(written), "terrain_look": look_report}
