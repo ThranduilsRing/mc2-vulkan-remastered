@@ -143,7 +143,7 @@ def main(argv=None) -> int:
     ap.add_argument("--md", type=Path)
     ap.add_argument("--json", type=Path)
     ap.add_argument("--commands", action="store_true", help="print the measure.py runs for the bookmark set and exit")
-    ap.add_argument("--install", default="F:/mc2-installs/<lane>")
+    ap.add_argument("--install", default="<install-dir>", help="install root the printed measure.py commands use")
     ap.add_argument("--gpu", default="xtx")
     a = ap.parse_args(argv)
     if a.commands:
