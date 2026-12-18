@@ -42,4 +42,5 @@ bool waitingForPeer();
 std::uint64_t nextTick();
 void stateHashes(std::uint64_t tick, const StateHash& values);
 void missionEnded(bool won); // One `T <last H tick> Won|Lost` trace row per mission, after the final H row.
+void objectiveRow(std::string_view statuses); // Trace-only `OBJ <tick> <one char per objective>` row when it changes (progress evidence; never hashed).
 }

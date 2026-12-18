@@ -72,6 +72,7 @@ std::size_t nextScript = 0;
 std::uint64_t forcedDesyncTick = 0;
 std::uint64_t lastHashTick = 0;
 bool terminalWritten = false;
+std::string lastObjectiveRow;
 std::uint32_t delayMs = 0;
 struct DelayedPacket { std::chrono::steady_clock::time_point due; save::Bytes bytes; };
 std::deque<DelayedPacket> delayed;
@@ -363,7 +364,7 @@ void endMission() {
     lobbyBegan = began = lastProgress = {};
     scripted.clear();
     nextScript = forcedDesyncTick = delayMs = 0;
-    lastHashTick = 0; terminalWritten = false;
+    lastHashTick = 0; terminalWritten = false; lastObjectiveRow.clear();
     if (trace.is_open()) trace.close();
     trace.clear();
     coopOpen = missionRunning = false;
@@ -514,7 +515,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; return; }
     if (missionRunning) fail("MP mission already active");
     missionRunning = true;
-    lastHashTick = 0; terminalWritten = false;
+    lastHashTick = 0; terminalWritten = false; lastObjectiveRow.clear();
     if (!fromLobby) origin = MissionOrigin::CommandLine;
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
@@ -705,6 +706,11 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
         << " jitter_ms=" << session->jitter() << '\n' << std::flush;
     flushOutgoing();
     checkError();
+}
+void objectiveRow(std::string_view statuses) {
+    if (!enabled || !trace.is_open() || statuses == lastObjectiveRow) return;
+    lastObjectiveRow = statuses;
+    trace << "OBJ " << nextTick() << ' ' << statuses << '\n' << std::flush;
 }
 void missionEnded(bool won) {
     if (!enabled || !trace.is_open() || terminalWritten || lastHashTick == 0) return;
