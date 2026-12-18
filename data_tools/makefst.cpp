@@ -39,7 +39,8 @@ bool isRelativeMember(const fs::path& name)
     return !name.empty() && !name.has_root_path() && *name.begin() != "..";
 }
 
-bool collectMembers(const Arguments& arguments, std::vector<fs::path>& members)
+// names holds each member as listed: response lines keep their separators, because the archive stores and hashes that spelling.
+bool collectMembers(const Arguments& arguments, std::vector<fs::path>& members, std::vector<std::string>& names)
 {
     if (!arguments.response.empty())
     {
@@ -47,7 +48,7 @@ bool collectMembers(const Arguments& arguments, std::vector<fs::path>& members)
         std::string line;
         while (std::getline(response, line))
         {
-            if (!line.empty() && line.back() == '\r')
+            while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())))
                 line.pop_back();
             if (!line.empty())
             {
@@ -55,6 +56,7 @@ bool collectMembers(const Arguments& arguments, std::vector<fs::path>& members)
                 if (!isRelativeMember(member))
                     return false;
                 members.push_back(std::move(member));
+                names.push_back(line);
             }
         }
         return response.eof();
@@ -76,13 +78,16 @@ bool collectMembers(const Arguments& arguments, std::vector<fs::path>& members)
         }
     }
     std::sort(members.begin(), members.end());
+    for (const auto& member : members)
+        names.push_back(member.generic_string());
     return !error;
 }
 
 bool packArchive(const Arguments& arguments)
 {
     std::vector<fs::path> members;
-    if (!collectMembers(arguments, members) || members.size() > std::numeric_limits<int>::max())
+    std::vector<std::string> names;
+    if (!collectMembers(arguments, members, names) || members.size() > std::numeric_limits<int>::max())
         return false;
 
     FastFile archive;
@@ -91,8 +96,9 @@ bool packArchive(const Arguments& arguments)
         archive.reserve(static_cast<int>(members.size())) != NO_ERR)
         return false;
 
-    for (const auto& member : members)
+    for (std::size_t index = 0; index < members.size(); ++index)
     {
+        const auto& member = members[index];
         const auto source = arguments.directory / member;
         std::error_code error;
         const auto size = fs::file_size(source, error);
@@ -104,8 +110,7 @@ bool packArchive(const Arguments& arguments)
         if (!input || (!payload.empty() && !input.read(payload.data(), static_cast<std::streamsize>(size))))
             return false;
 
-        auto name = (arguments.mount / member).generic_string();
-        std::replace(name.begin(), name.end(), '\\', '/');
+        auto name = arguments.mount.empty() ? names[index] : arguments.mount.generic_string() + "/" + names[index];
         for (char& character : name)
         {
             if (character >= 'A' && character <= 'Z')
@@ -196,6 +201,9 @@ int main(int argc, char** argv)
         std::printf("Usage: %s [-d] [-c] -f <archive> [-p <directory>] [-m <mount>] [-rsp <file>]\n", argv[0]);
         return -1;
     }
+
+    // Archives are always written compressed: readers cannot load uncompressed fast files yet.
+    arguments.compress = true;
 
     const bool success = arguments.extract ? extractArchive(arguments) : packArchive(arguments);
     if (!success)
