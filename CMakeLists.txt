@@ -689,6 +689,7 @@ set(SOURCES
     "code/logisticsvariant_stats.cpp"
     "code/logistics_battle_value.cpp"
     "code/battle_value.cpp"
+    "code/battle_value_tiers.cpp"
     "code/mainmenu.cpp"
     "code/mods_window.cpp"
     "code/mechbayscreen.cpp"

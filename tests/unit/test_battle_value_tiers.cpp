@@ -54,6 +54,20 @@ std::string tierAt(const mc2bv::tiers::Table& table, double ratio) {
 }
 } // namespace
 
+// Stock campaign (mc2_01 .. mc2_24, campaign.fit FileName rows): every one needs a tier row for the mission-select label.
+TEST_CASE("battle_value_tiers/every stock campaign mission has a tier row") {
+    const auto table = loadStock();
+    for (int n = 1; n <= 24; ++n) {
+        char id[16];
+        std::snprintf(id, sizeof id, "mc2_%02d", n);
+        INFO("missing stock mission row: " << id);
+        const auto at = mc2bv::tiers::findMission(table, id);
+        REQUIRE(at.has_value());
+        CHECK_FALSE(table.missions[*at].tier.empty());
+    }
+    CHECK_FALSE(mc2bv::tiers::findMission(table, "not_a_mission").has_value());
+}
+
 TEST_CASE("battle_value_tiers/loader accepts the shipped stock table") {
     const auto table = loadStock();
     CHECK(table.version == 2);
