@@ -98,6 +98,7 @@ def summarize_stock(directory, log):
     worlds = [r for r in rows if r.get("type") == "world" and r["frame"] >= start]
     return {"cpu_work": {**distribution(values), "over_6_06_ms": sum(v > 6.06 for v in values),
                          "over_8_33_ms": sum(v > 8.33 for v in values)},
+            "main_ms": main_thread_distribution(cpu),
             "gpu_frame": distribution([r["ms"] for r in gpu]), "acknowledged_pose": view,
             "sampling": {"first_frame": cpu[0]["frame"], "last_frame": cpu[-1]["frame"],
                          "pose_frame_excluded": start, "pose_sim_s": view["sim_s"],
@@ -198,6 +199,18 @@ def distribution(values):
         return None
     return {"n": len(values), "mean_ms": statistics.mean(values), "min_ms": values[0], "median_ms": statistics.median(values), "max_ms": values[-1],
             **{f"p{p}_ms": values[math.ceil(p / 100 * len(values)) - 1] for p in (50, 95, 99)}}
+
+def main_thread_distribution(cpu):
+    """Compute percentiles over per-frame CPU time minus the main thread's sim wait."""
+    values = []
+    for row in cpu:
+        if "main_ms" in row:
+            values.append(row["main_ms"])
+        elif "wait_sim_ms" in row:
+            values.append(row["ms"] - row["wait_sim_ms"])  # traces before the explicit field
+        else:
+            return None
+    return distribution(values)
 
 
 # Frame-time budget (ms) for the non-blocking FRAME BUDGET row (CPU frame). The owner's 12-17 decision is GPU-side (the GPU BUDGET
@@ -621,6 +634,7 @@ def summarize(directory, log, scenario):
             "gpu_other_scopes": other,
             "gpu_scopes": {k: distribution([r["passes"].get(k, 0) for r in gpu]) for k in scopes},
             "cpu_frame": distribution([r["ms"] for r in cpu]), "sim_tick": distribution([r["ms"] for r in ticks]),
+            "main_ms": main_thread_distribution(cpu),
             "tick_spikes_over_1ms": [r for r in ticks if r["ms"] > 1],
             "catch_up_bursts": [r for r in cpu if r["ticks"] > 1],
             "max_ticks_per_frame": max((r["ticks"] for r in cpu), default=0),
@@ -723,7 +737,7 @@ def montage(paths, target):
 
 
 def table(report):
-    lines = ["| Run / scene | GPU p50/p95/p99 ms | Pass sum p50/p95/p99 ms | Host CPU before/after % | Other mc2 PIDs before/after | CPU p95/p99 ms | Tick p95/p99 ms | VRAM MiB | Load ms |", "|---|---:|---:|---:|---|---:|---:|---:|---:|"]
+    lines = ["| Run / scene | GPU p50/p95/p99 ms | Pass sum p50/p95/p99 ms | Host CPU before/after % | Other mc2 PIDs before/after | CPU p95/p99 ms | Main p50/p95/p99 ms | Tick p95/p99 ms | VRAM MiB | Load ms |", "|---|---:|---:|---:|---|---:|---:|---:|---:|---:|"]
     for run in report["runs"]:
         for key, row in run["perf"].items():
             def timing(name, ps):
@@ -734,12 +748,15 @@ def table(report):
                                   if load.get(phase, {}).get("other_mc2_processes") is not None else "unknown"
                                   for phase in ("before", "after"))
             pass_sum = timing("gpu_pass_sum", (50,95,99)) if row.get("gpu_pass_sum") else "unmeasured"
-            lines.append(f"| {run['index']} / {key} | {timing('gpu_frame', (50,95,99))} | {pass_sum} | {host_cpu} | {other_pids} | {timing('cpu_frame', (95,99))} | {timing('sim_tick', (95,99))} | {row['memory']['vram_peak_mib']} | {row['load_ms']} |")
+            main = timing("main_ms", (50,95,99)) if row.get("main_ms") else "unmeasured"
+            lines.append(f"| {run['index']} / {key} | {timing('gpu_frame', (50,95,99))} | {pass_sum} | {host_cpu} | {other_pids} | {timing('cpu_frame', (95,99))} | {main} | {timing('sim_tick', (95,99))} | {row['memory']['vram_peak_mib']} | {row['load_ms']} |")
     return lines
 
 
 def write_report(report, out):
-    lines = [f"# Integrated battle baseline {report['sha'][:12]}", "", *table(report), "", "GPU pass p50/p95/p99 (ms; absent scope = unmeasured):", "",
+    lines = [f"# Integrated battle baseline {report['sha'][:12]}", "", *table(report), "",
+             "Main time subtracts each frame's simulation wait from its CPU frame time before calculating percentiles.", "",
+             "GPU pass p50/p95/p99 (ms; absent scope = unmeasured):", "",
              "| Run / scene | Pass | p50 | p95 | p99 |", "|---|---|---:|---:|---:|"]
     notes = []
     for run in report["runs"]:
