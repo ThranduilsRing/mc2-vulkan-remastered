@@ -29,15 +29,15 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-OPS = Path(os.environ.get("MC2_OPS", "A:/Games/mc2-ops"))
-REPO = os.environ.get("MC2_COVERAGE_REPO", "A:/Games/mc2-maintools")
+OPS = Path(os.environ.get("MC2_OPS", "A:/Games/mc2-ops"))  # drive-path: ok
+REPO = os.environ.get("MC2_COVERAGE_REPO", "A:/Games/mc2-maintools")  # drive-path: ok
 REF = "origin/main"
 COVDIR = OPS / "coverage"
 LEDGER = COVDIR / "ledger.csv"
 SHARDS = COVDIR / "shards"            # sidecar per queued shard: path<TAB>blob<TAB>k/n (the ember output carries no file list)
 FULLDIR = OPS / "reviews" / "full"
 OUT = OPS / "reviews" / "ember"
-QUEUE = Path("F:/mc2-tmp/ember/queue")
+QUEUE = Path("F:/mc2-tmp/ember/queue")  # drive-path: ok
 SEED_BEFORE = "2026-12-10T12:00:00-06:00"
 SEED_DATE = "2026-12-10"
 FIELDS = ["path", "blob", "pass", "date", "model", "job", "result"]

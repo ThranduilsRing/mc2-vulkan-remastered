@@ -387,6 +387,7 @@
   "tools/test_brief_lint.py": "Dynamically discovered pytest module through scripts/run_tools_tests.py (tools_tests); no literal caller names the module.",
   "tools/lane_liveness.py": "Operator/tick-run lane liveness check (py -3 tools/lane_liveness.py [--hours N]); exit 1 lists dead claimed lanes; no in-repo caller by design.",
   "tools/claudewatch/build.py": "Operator-run PyInstaller build of claudewatch.exe (usage in its docstring); no repo caller by design.",
+  "tools/ops/test_coverage_ledger.py": "Unit tests for tools/ops/coverage_ledger.py; collected by pytest (tools/ops), not called from a script.",
   "tools/ops/test_draft_feeder.py": "Unit tests for tools/ops/draft_feeder.py; collected by pytest (tools/ops), not called from a script.",
   "tools/ops/test_lanes.py": "Operator-run pytest module for tools/ops/lanes.py (py -3 -m pytest tools/ops/test_lanes.py); no repo caller by design.",
   "tools/main_red_alarm.py": "Operator/tick-run post-push main check (guard, verify, check subcommands; usage in its docstring); no in-repo caller by design.",
