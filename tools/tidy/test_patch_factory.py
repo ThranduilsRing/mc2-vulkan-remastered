@@ -1,6 +1,6 @@
 """What: tests for patch_factory.py - the accept/reject steps for model-drafted one-file diffs, with fake answers and a fake object digest.
 Why: a script, not a person, decides which drafts are kept; each rejection step must fire on its own bad answer and a good answer must pass all steps."""
-import os, subprocess, sys
+import os, sys
 
 import pytest
 
@@ -34,7 +34,7 @@ GOOD = """Here you go:
 
 
 def run(wt, *a):
-    subprocess.run(["git"] + list(a), cwd=wt, check=True, capture_output=True)
+    pf.git(a, wt)
 
 
 @pytest.fixture
