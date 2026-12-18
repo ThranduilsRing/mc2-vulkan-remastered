@@ -1602,7 +1602,7 @@ uint32_t recordPendingHudColorProof(EnginePresentVk::Impl& s, VkCommandBuffer cb
                 const VkHudVertex& v1 = d.vertices[i + 1];
                 const VkHudVertex& v2 = d.vertices[i + 2];
                 const VkHudVertex& v3 = d.vertices[i + 3];
-                // SHADERIZE-05 stage 1: the flush transform (identity when MC2_HUD_VS_XFORM is off) rides this copy.
+                // SHADERIZE-05 stage 1: the flush transform (identity when the HUD transform deferral is off) rides this copy.
                 const HudColorGpuVertex p0{mc2::hudXformX(d.xform, v0.x), mc2::hudXformY(d.xform, v0.y), v0.argb};
                 const HudColorGpuVertex p2{mc2::hudXformX(d.xform, v2.x), mc2::hudXformY(d.xform, v2.y), v2.argb};
                 out[0] = p0;

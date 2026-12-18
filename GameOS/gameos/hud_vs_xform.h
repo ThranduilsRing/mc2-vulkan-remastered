@@ -5,15 +5,14 @@
 //   2. 16:9 canvas remap    v = v * f + l
 //   3. post offset          v = v + o                              (video panel corner anchor)
 //   4. name-ink shift       y = y + iy                             (roster card text, iy = dy / sy)
-// Each step is its own rounded float operation (the sim TUs build with /fp:precise and no FMA contraction), so the
-// shader twins (shaders/vulkan/hud_xf_color.vert.slang, hud_xf_tex.vert.slang) mark the same sequence `precise` and
-// the result is bit-identical. Keep the three in step: hudXformX/Y below is the reference both sides are tested against.
+// Each step is its own rounded float operation (the sim TUs build with /fp:precise and no FMA contraction), so any
+// future shader twin must keep each multiply and add separately rounded. hudXformX/Y below is the reference.
 #include <cstdint>
 
 namespace mc2 {
 
 struct HudVsXform {
-    enum : uint32_t { kScale = 1u, kCanvas = 2u, kPost = 4u, kInk = 8u };
+    static constexpr uint32_t kScale = 1u, kCanvas = 2u, kPost = 4u, kInk = 8u;
     uint32_t flags = 0;
     float s = 1.0f, ax = 0.0f, ay = 0.0f;      // step 1
     float fx = 1.0f, fy = 1.0f, lx = 0.0f, ly = 0.0f;   // step 2
