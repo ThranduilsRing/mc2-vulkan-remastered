@@ -1,0 +1,91 @@
+// GAMEPLAY-18.4 (career B1): engine glue for code/career_content.h. Reads the mounted Carver V campaign FIT for its mission order and
+// asks the VFS which bytes (and which mod) serve each mission's FIT/PAK. Front end only: no sim state is read or written.
+#include "career_content.h"
+#include "cident.h"
+#include "file.h"
+#include "inifile.h"
+#include "paths.h"
+#include "vfs.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GameOS/gameos/utils/mc2log.h"
+
+#include <format>
+
+namespace mc2::career {
+namespace {
+constexpr long maxGroups = 256, maxMissionsPerGroup = 64;   // a campaign FIT past these is refused (the stock reader caps groups too)
+
+std::string readFileName(FitIniFile& file) {
+    char buffer[maxText]{};
+    if (file.readIdString("FileName", buffer, sizeof(buffer) - 1) != NO_ERR) return {};
+    return buffer;
+}
+std::string ownerOf(std::string_view path) {
+    const char* owner = LookupModOwner(std::string(path).c_str());
+    return owner ? std::string(owner) : std::string();
+}
+}
+
+std::vector<std::string> campaignMissionOrder(std::string_view campaign) {
+    std::vector<std::string> out;
+    FullPathFileName path;
+    path.init(campaignPath, std::string(campaign).c_str(), ".fit");
+    FitIniFile file;
+    if (file.open(path) != NO_ERR) return out;
+    long groups = 0;
+    if (file.seekBlock("Campaign") != NO_ERR || file.readIdLong("GroupCount", groups) != NO_ERR || groups < 1 || groups > maxGroups) {
+        file.close();
+        return out;
+    }
+    for (long g = 0; g < groups; ++g) {
+        long missions = 0;
+        if (file.seekBlock(std::format("Group{}", g).c_str()) != NO_ERR || file.readIdLong("MissionCount", missions) != NO_ERR) continue;
+        for (long m = 0; m < std::min(missions, maxMissionsPerGroup); ++m) {
+            if (file.seekBlock(std::format("Group{}Mission{}", g, m).c_str()) != NO_ERR) continue;
+            std::string name = readFileName(file);
+            if (!name.empty() && std::find(out.begin(), out.end(), name) == out.end()) out.push_back(std::move(name));
+        }
+    }
+    file.close();
+    return out;
+}
+
+MissionFacts missionFacts(std::string_view mission) {
+    MissionFacts f;
+    f.mission = std::string(mission);
+    const std::string fit = std::string(missionPath) + f.mission + ".fit", pak = std::string(missionPath) + f.mission + ".pak";
+    f.fitDigest = mc2::vfs::contentDigest(fit);
+    f.pakDigest = mc2::vfs::contentDigest(pak);
+    f.fitOwner = ownerOf(fit);
+    f.pakOwner = ownerOf(pak);
+    return f;
+}
+
+std::vector<Qualified> qualifyMounted() {
+    // The career window asks every frame: the verdicts are kept until the mounted mod or the VFS index changes (a mod switch or a
+    // rebuild bumps the generation), so the FIT parse, the digests and the log lines run once per mount.
+    static std::string cachedMod;
+    static std::uint64_t cachedGeneration = 0;
+    static std::vector<Qualified> cached;
+    static bool haveCache = false;
+    const std::string active = PlayerFrontEnd::activeModId();
+    const std::uint64_t generation = mc2::vfs::generation();
+    if (haveCache && cachedMod == active && cachedGeneration == generation) return cached;
+    std::vector<MissionFacts> facts;
+    if (active == carverMod)
+        for (const auto& name : campaignMissionOrder(carverCampaign)) facts.push_back(missionFacts(name));
+    auto verdicts = qualifyAll(active, carverCampaign, facts, carverKnownBad);
+    for (const auto& q : verdicts)
+        MC2_LOG(Core, Info, "[CAREER v1] event=qualify mod={} mission={} approved={} fingerprint={} reason=\"{}\"", q.source.mod,
+            q.source.mission, q.source.approved ? 1 : 0, q.source.fingerprint.empty() ? "-" : q.source.fingerprint, q.reason);
+    if (verdicts.empty())
+        MC2_LOG(Core, Info, "[CAREER v1] event=qualify mod={} mission=- approved=0 fingerprint=- reason=\"no Carver V campaign mounted\"",
+            active.empty() ? "-" : active);
+    cachedMod = active; cachedGeneration = mc2::vfs::generation(); cached = verdicts; haveCache = true;
+    return verdicts;
+}
+
+Qualified qualifyMountedMission(std::string_view mission) {
+    return qualify(PlayerFrontEnd::activeModId(), carverCampaign, missionFacts(mission), carverKnownBad);
+}
+}

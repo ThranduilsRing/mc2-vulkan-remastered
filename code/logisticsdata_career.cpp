@@ -1,0 +1,83 @@
+// LogisticsData: the career adapter (GAMEPLAY-18.5): start a career company, offer the campaign's qualified missions, launch a contract.
+// A career company plays the mounted Carver V campaign the stock way: startCareer = startNewCampaign once; each contract launch =
+// setCurrentMission on the campaign. The solo path (single-mission setup,
+// which resets the roster) is never used, so pilots, mechs and C-bills carry over between missions; career.funds is a mirror of the
+// logistics C-bills (owner pick 12-17 11:34, GAMEPLAY-18.1 B decision 1). Front end only: nothing here runs inside a mission.
+#include "logisticsdata_internal.h"
+#include "career_content.h"
+#include "career_launch.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GameOS/gameos/utils/mc2log.h"
+
+#include <format>
+
+mc2::career::RosterFacts LogisticsData::careerRoster()
+{
+	mc2::career::RosterFacts r;
+	for ( auto& pilot : pilots )
+		if ( pilot.isAvailable() ) r.pilots.push_back( pilot.getFileName() );
+	for ( const auto& mech : inventory )
+	{
+		LogisticsPilot* pilot = mech->getPilot();
+		r.mechs.push_back( std::format( "{}/{}", mech->getName(), pilot ? pilot->getFileName() : std::string( "-" ) ) );
+	}
+	r.cbills = getCBills();
+	r.sort();
+	return r;
+}
+
+std::string LogisticsData::startCareer( std::string company, const mc2::rules::GameRules& rules )
+{
+	namespace cr = mc2::career;
+	if ( career.active() ) return "a career is already running in this save";
+	if ( !careerRaw.empty() ) return "this save holds career data this build cannot read; it is kept unchanged";
+	if ( PlayerFrontEnd::activeModId() != cr::carverMod ) return "select the Carver V - Marik Intervention campaign mod first";
+	if ( company.empty() || !cr::textOk( company ) ) return "the company name cannot be saved";
+	if ( cr::approvedSources( cr::qualifyMounted() ).empty() ) return "no Carver V mission qualifies for a career";
+	// startNewCampaign clears career + careerRaw (a new campaign is a new save) and sets the campaign's opening roster and C-bills.
+	if ( !startNewCampaign( std::string( cr::carverCampaign ).c_str() ) ) return "the Carver V campaign could not be started";
+	setRules( rules );
+	if ( !career.start( std::move( company ), getCBills() ) ) return "the company could not be started";
+	const auto roster = careerRoster();
+	MC2_LOG(Core, Info, "[CAREER v1] event=start company=\"{}\" campaign={} pilots={} mechs={} cbills={}", career.company,
+		cr::carverCampaign, roster.pilots.size(), roster.mechs.size(), roster.cbills);
+	return {};
+}
+
+std::vector<mc2::career::Contract> LogisticsData::careerOffers()
+{
+	namespace cr = mc2::career;
+	if ( !career.active() || !missionInfo ) return {};
+	const auto catalog = cr::approvedSources( cr::qualifyMounted() );
+	std::vector<std::string> available;
+	const char* names[64];
+	long count = 64;
+	if ( getAvailableMissions( names, count ) == 0 )
+		for ( long i = 0; i < count && i < 64; ++i ) available.emplace_back( names[i] ? names[i] : "" );
+	return cr::CampaignOrderGenerator( catalog, available ).offers( career );
+}
+
+std::string LogisticsData::launchCareerContract()
+{
+	namespace cr = mc2::career;
+	if ( career.phase != cr::Phase::ready || !career.contract ) return "no contract is ready to launch";
+	const std::string mission = career.contract->source.mission;
+	const auto fresh = cr::qualifyMountedMission( mission );
+	const bool offered = getMissionAvailable( mission.c_str() );
+	if ( auto why = cr::launchRefusal( career, fresh.source, offered ); !why.empty() )
+	{
+		MC2_LOG(Core, Warn, "[CAREER v1] event=launch_refused mission={} reason=\"{}\" qualify=\"{}\"", mission, why, fresh.reason);
+		return why;
+	}
+	const auto before = careerRoster();
+	if ( !setCurrentMission( mission.c_str() ) ) return "the campaign refused the mission";
+	if ( !career.launch( fresh.source ) ) return "the contract could not be launched";
+	const auto after = careerRoster();
+	const bool kept = cr::rosterKept( before, after );
+	MC2_LOG(Core, Info, "[CAREER v1] event=launch mod={} mission={} fingerprint={} contract={}", fresh.source.mod, mission,
+		fresh.source.fingerprint, career.contract->id);
+	MC2_LOG(Core, Info, "[CAREER v1] event=roster pilots={} mechs={} cbills_before={} cbills={} kept={}", after.pilots.size(),
+		after.mechs.size(), before.cbills, after.cbills, kept ? 1 : 0);
+	if ( !kept ) MC2_LOG(Core, Error, "[CAREER v1] event=roster_changed mission={}: a career launch must never reset the company", mission);
+	return {};
+}
