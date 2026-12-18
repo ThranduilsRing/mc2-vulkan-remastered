@@ -1272,7 +1272,8 @@ bool mc2vk::bindMoverShadowDescriptors(VkDevice device, VkDescriptorSet set, Des
 
 extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], const float sun[3],
                                                 const void* instances, unsigned int instanceCount,
-                                                const void* buildingLeaves, unsigned int buildingCount) {
+                                                const void* buildingLeaves, unsigned int buildingCount,
+                                                unsigned long long stableKey, unsigned int stableProps) {
     g_dynShadowReadyThisFrame=false;
     ++g_shadowFrameEpoch;
     { mc2_hitch2::Scope hsLq("dsp.rm.liveQuality"); apply_live_shadow_quality(); }   // PERF-09: before anything is recorded this frame
@@ -1307,7 +1308,7 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     const auto props=std::span(static_cast<const GpuStaticPropInstance*>(instances),instanceCount);
     { ZoneScopedN("DSP.MoverPrepare"); mc2_hitch2::Scope hs("dsp.rm.moverPrepare");
     const auto buildings=std::span(static_cast<const GpuStaticPropInstance*>(buildingLeaves),buildingCount);
-    if (!s->mover.prepare(g_shadowFrameEpoch,s->size,cameraRows,light,props,buildings,s->bake.ready())) return;
+    if (!s->mover.prepare(g_shadowFrameEpoch,s->size,cameraRows,light,props,buildings,s->bake.ready(),stableKey,stableProps)) return;
     }
     const auto& selected=s->mover.props();
     // The raster map draws only the casters the rays cannot see; the movers TLAS below still takes every rigid leaf it can place.
