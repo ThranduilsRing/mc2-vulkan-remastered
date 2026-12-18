@@ -108,3 +108,25 @@ def test_unknown_toggle_is_an_error(tmp_path):
     import pytest
     with pytest.raises(SystemExit, match="unknown toggle 'nope'"):
         _measure().variant_dir(tmp_path, ["nope"], [], tmp_path)
+
+
+def _arity(text, name, decl):
+    """Argument count of the first `name(...)` call (decl=False) or declaration (decl=True) in text, commas at paren depth 1."""
+    import re
+    m = re.search(r"\b" + name + r"\s*\(", text)
+    assert m, name
+    depth, n, i, seen = 1, 1, m.end(), False
+    while depth:
+        c = text[i]
+        depth += (c == "(") - (c == ")")
+        n += (c == "," and depth == 1)
+        i += 1
+    return n
+
+
+def test_toy_shadow_run_movers_call_matches_the_engine_signature():
+    """The toy stopped building at main (main.cpp:1439, run_movers gained stableKey/stableProps): a cheap source check keeps the call in step
+    with the declaration so the toy cannot rot again between toy builds (the full build is pc_run's needs_toy rows)."""
+    hdr = (ROOT / "GameOS/gameos/vulkan_shadow_island_live.h").read_text(encoding="utf-8")
+    toy = (ROOT / "tools/toy_scene/main.cpp").read_text(encoding="utf-8")
+    assert _arity(toy, "mc2_vk_shadow_island_run_movers", False) == _arity(hdr, "mc2_vk_shadow_island_run_movers", True)
