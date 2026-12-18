@@ -481,7 +481,7 @@ long Mech3DAppearance::render (long depthFixup)
 	{
 		// The native batch has no per-instance fade alpha. Stock hides sensor
 		// bodies via mesh alpha; do not submit a known blip as an opaque mech.
-		if (visible && contactView.model)
+		if (visible && contactView.model && !cockpitHidden)
 		{
 			uint32_t color = SD_BLUE;
 			uint32_t highLight = 0x007f7f7f;

@@ -17,6 +17,7 @@ class GameTacMap;
 namespace mc2::pilot {
 
 enum class View { Tactical, Chase, Cockpit };
+struct CockpitLens;                   // pilot_drive_core.h
 
 bool enabled();                       // MC2_PILOT_MODE
 void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
@@ -25,6 +26,8 @@ bool isPossessed(const BattleMech* m);
 glm::vec3 moveVector(const BattleMech* m);   // translation direction of the possessed mech: the torso (camera) ground heading
 bool holdsBrake(const BattleMech* m);   // the appearance brake: on for every mech but a possessed one that is under throttle
 View view();
+bool hidesOwnBody(const BattleMech* m);   // the possessed mech seen from its own cockpit eye: its body is not drawn (render only)
+std::optional<CockpitLens> cockpitLens();   // the cockpit view is up: its lens (pilot_drive_core.h cockpitLensFor); none in every other view
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long drawFlags);   // the possessed mech wears no tactical bar, brackets or name in pilot views (hover and selection set them every frame)
 bool possessing();                    // a mech is under pilot control right now (the option on and a mech taken)
 void setMenuOpen(bool open);       // the in-mission menu (pause) is open: the pilot yields keys, mouse and screen

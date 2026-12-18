@@ -28,7 +28,8 @@
 #endif
 
 // Pilot presentation hook, called from the camera update.
-namespace mc2::pilot { void updateCamera(GameCamera& cam); }
+#include "pilot_drive_core.h"
+namespace mc2::pilot { void updateCamera(GameCamera& cam); std::optional<CockpitLens> cockpitLens(); }
 
 #ifndef OBJMGR_H
 #include"objmgr.h"
@@ -1373,6 +1374,13 @@ long GameCamera::update (void)
 	float altitudePercent = (cameraAltitude - AltitudeMinimum) / (testMax - AltitudeMinimum);
 	Camera::NearPlaneDistance = MinNearPlane + ((MaxNearPlane - MinNearPlane) * altitudePercent);
 	Camera::FarPlaneDistance = MinFarPlane + ((MaxFarPlane - MinFarPlane) * altitudePercent);
+	{	// Cockpit view: its own near plane and field of view (options); the FOV that was live on entry comes back on leaving (pilot_drive_core.h)
+		static mc2::pilot::CockpitFovRestore s_cockpitFov;
+		const std::optional<mc2::pilot::CockpitLens> lens = mc2::pilot::cockpitLens();
+		if (lens) Camera::NearPlaneDistance = lens->nearPlane;	// negative, like the stock near plane
+		float fov = getFieldOfView();
+		if (s_cockpitFov.step(lens ? &*lens : nullptr, fov)) setFieldOfView(fov);
+	}
 	
 	if (userInput->getKeyDown(KEY_LBRACKET) && userInput->ctrl() && userInput->alt() && !userInput->shift())
 	{
