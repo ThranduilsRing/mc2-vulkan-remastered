@@ -73,6 +73,7 @@ std::uint64_t forcedDesyncTick = 0;
 std::uint64_t lastHashTick = 0;
 bool terminalWritten = false;
 std::string lastObjectiveRow;
+bool endRowWritten = false;   // survives endMission(): the headless quit check runs after the mission is torn down
 std::uint32_t delayMs = 0;
 struct DelayedPacket { std::chrono::steady_clock::time_point due; save::Bytes bytes; };
 std::deque<DelayedPacket> delayed;
@@ -515,7 +516,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; return; }
     if (missionRunning) fail("MP mission already active");
     missionRunning = true;
-    lastHashTick = 0; terminalWritten = false; lastObjectiveRow.clear();
+    lastHashTick = 0; terminalWritten = endRowWritten = false; lastObjectiveRow.clear();
     if (!fromLobby) origin = MissionOrigin::CommandLine;
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
@@ -708,7 +709,7 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
     flushOutgoing();
     checkError();
 }
-bool missionOver() { return enabled && terminalWritten; }
+bool missionOver() { return endRowWritten; }
 void objectiveRow(std::string_view statuses) {
     if (!enabled || !trace.is_open() || statuses == lastObjectiveRow) return;
     lastObjectiveRow = statuses;
@@ -716,7 +717,7 @@ void objectiveRow(std::string_view statuses) {
 }
 void missionEnded(bool won) {
     if (!enabled || !trace.is_open() || terminalWritten || lastHashTick == 0) return;
-    terminalWritten = true;
+    terminalWritten = endRowWritten = true;
     trace << "T " << lastHashTick << (won ? " Won" : " Lost") << '\n' << std::flush;
 }
 #ifdef MC2_NET_RUNTIME_TESTS
