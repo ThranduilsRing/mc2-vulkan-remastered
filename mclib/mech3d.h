@@ -484,7 +484,7 @@ class Mech3DAppearance: public ObjectAppearance
 		long						currentLeftPoof;
 		// DUST_POOF trace (MECHS-FX-04.4, mech3d_geometry.cpp): last traced effects-gate state (-1 never) and rows printed.
 		// Presentation diagnostics only: not saved, not copied by the value codecs, never read by the sim.
-		int8_t						dustTraceGate = -1;
+		int32_t						dustTraceGate = -1;
 		uint8_t						dustTraceRows = 0;
 		
 		long						leftFootPoofDraw[MAX_DUST_POOFS];
