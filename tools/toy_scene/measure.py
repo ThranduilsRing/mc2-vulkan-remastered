@@ -13,8 +13,8 @@ warm-up windows, with the spread (min / max / MAD) next to it. Groups: terrain, 
 WHY: the toy scene stands in for GPU COST only (docs/toy-scene-perf.md); this is the one command that turns a toy run into numbers and compares
 shader variants without rebuilding the engine.
 
-TOGGLES (--toggle NAME, repeatable, a set = one variant): a name from SHADER_TOGGLES (a text patch of the shipped GLSL, compiled with the same
-glslangValidator + spirv-opt flags the build uses into a private copy of the SPIR-V directory, selected through MC2_VULKAN_SPV_DIR: the shipped
+TOGGLES (--toggle NAME, repeatable, a set = one variant): a name from SHADER_TOGGLES (a text patch of the shipped Slang, baked with the build's own
+slang_compile.py (slangc + spirv-opt flags) into a private copy of the SPIR-V directory, selected through MC2_VULKAN_SPV_DIR: the shipped
 shaders are never touched), `opt:Key=Value` (an options.cfg key, through MC2_OPTIONS_OVERRIDE), or `ENV:NAME=VALUE` (an engine gate).
 `--patch FILE:OLD=>NEW` (repeatable) is an ad-hoc source patch for an experiment.
 
@@ -42,9 +42,12 @@ except Exception:  # pragma: no cover - the box has no console_child
         def child_kwargs(**_):
             return {}
 
+sys.path.insert(0, str(ROOT / "tools" / "shader_offline_build"))
+import shader_common  # noqa: E402
+import slang_compile  # noqa: E402
+
 TAG = "[VK_GPU_PASSES v1] frame="
 SDK = Path(os.environ.get("VULKAN_SDK", "C:/VulkanSDK/1.4.350.0")) / "Bin"
-SPIRV_OPT_FLAGS = ["-O", "--preserve-bindings", "--preserve-spec-constants", "--target-env=vulkan1.2"]   # GameOS/gameos/CMakeLists.txt MC2_VK_SPIRV_OPT_FLAGS
 
 # --- poses: one definition for the toy and the game -------------------------------------------------------------------------------------
 # look-at world x,y (mission units), yaw/rot degrees, elevation (proj) degrees, distance (alt). The game parks its camera there
@@ -57,7 +60,9 @@ POSES = {
     "pulled": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=30.0, dist=1800.0, note="inland, pulled back 30 deg"),
     "close": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=25.0, dist=220.0, note="inland, close 25 deg"),
     "obl12": dict(x=-1280.0, y=2816.0, yaw=215.0, elev=12.0, dist=900.0, note="inland, 12 deg, looking the other way"),
-    "shore_low": dict(x=2816.0, y=2176.0, yaw=35.0, elev=12.0, dist=420.0, note="shoreline spot (mission vertex 72,33), low oblique"),
+    # toy_scene: the toy draws this pose from its synthetic shoreline scene (real water, 17x17 patch); the mc2_01 patch scene has no water group
+    # (its mission pak patch does not load in the toy installs), so the water pass is only measurable here. The game side ignores the key.
+    "shore_low": dict(x=2816.0, y=2176.0, yaw=35.0, elev=12.0, dist=420.0, toy_scene="shoreline", note="shoreline spot (mission vertex 72,33), low oblique"),
     "shore_obl15": dict(x=2816.0, y=2176.0, yaw=35.0, elev=15.0, dist=700.0, note="shoreline spot, 15 deg"),
 }
 DEFAULT_POSES = "inland_low,pulled,close,obl12"
@@ -65,15 +70,18 @@ MAP_HALF_VERTS = 50   # mission vertex = MAP_HALF_VERTS + x / 128 (verified agai
 STEP = 128.0
 
 # --- toggles -----------------------------------------------------------------------------------------------------------------------------
-# (file relative to shaders/vulkan, regex, replacement).  Applied to a private copy of the GLSL; every toggle is a deletion of one cost, nothing else.
-_HEX = r"(vec4 hexTileGrad\(sampler2DArray tex, float layer, vec2 uv, vec2 dx, vec2 dy, float rotStrength, bool isNormal, vec4 mean, float lowLod\) \{)"
+# (file relative to shaders/vulkan, regex, replacement).  Applied to a private copy of the Slang sources; every toggle is a deletion of one cost, nothing else.
+# The terrain island loads terrain_tier1_baked / _live (+ _rt) (vulkan_terrain_island_island.cpp), which all include terrain_tier1_baked.frag.slang.
+# A pattern that matches other than exactly once is a hard error naming the toggle (check_toggle_sources); never a silent no-op.
+_HEX = r"(float4 hexTileGrad\(Sampler2DArray<float4> tex, float layer, float2 uv, float2 dx, float2 dy, float rotStrength, bool isNormal, float4 mean, float lowLod\) \{)"
+_BAKED = "terrain_tier1_baked.frag.slang"
 SHADER_TOGGLES = {
-    "detail_off": [("terrain_tier1.frag", r"#define TS_detailEnabled \(kSp_detailEnabled < 0 \? uT\.detailEnabled : kSp_detailEnabled\)", "#define TS_detailEnabled 0")],
-    "hex_off": [("include/terrain_hex_tiling.glsl", _HEX, r"\1\n    if (true) return textureGrad(tex, vec3(uv, layer), dx, dy);")],
-    "pom_off": [("terrain_tier1.frag", r"#define TERRAIN_CUT_POM \(\(kPlanarReflection != 0 \|\| kLowTerrain != 0\) && kReflectCutPom != 0\)", "#define TERRAIN_CUT_POM true")],
-    "albedo_only": [("terrain_tier1.frag", r"#define TS_lightingEnabled \(kSp_lightingEnabled < 0 \? uT\.lightingEnabled : kSp_lightingEnabled\)", "#define TS_lightingEnabled 0")],
-    "shadows_off": [("terrain_tier1.frag", r"#define TS_enableShadows \(kSp_enableShadows < 0 \? uT\.enableShadows : kSp_enableShadows\)", "#define TS_enableShadows 0"),
-                    ("include/ground_shadow.glsl", r"(float terrainDynamicShadow\(vec3 worldPos,vec3 N\) \{)", r"\1\n    if (true) return 1.0;")],
+    "detail_off": [(_BAKED, r"#define TS_detailEnabled \(kSp_detailEnabled < 0 \? uT\.detailEnabled : kSp_detailEnabled\)", "#define TS_detailEnabled 0")],
+    "hex_off": [("terrain/terrain_hex_tiling.slang", _HEX, r"\1\n    if (true) return tex.SampleGrad(float3(uv, layer), dx, dy);")],
+    "pom_off": [(_BAKED, r"#define TERRAIN_CUT_POM \(\(\(kPlanarReflection != 0 \|\| kLowTerrain != 0\) && kReflectCutPom != 0\) \|\| kLadderCutPom != 0\)", "#define TERRAIN_CUT_POM true")],
+    "albedo_only": [(_BAKED, r"#define TS_lightingEnabled \(kSp_lightingEnabled < 0 \? uT\.lightingEnabled : kSp_lightingEnabled\)", "#define TS_lightingEnabled 0")],
+    "shadows_off": [(_BAKED, r"#define TS_enableShadows \(kSp_enableShadows < 0 \? uT\.enableShadows : kSp_enableShadows\)", "#define TS_enableShadows 0"),
+                    ("terrain/ground_shadow.slang", r"(float terrainDynamicShadow\(float3 worldPos,float3 N\) \{)", r"\1\n    if (true) return 1.0;")],
 }
 # Option toggles: the player options the game reads (render_options.h), so the toy and the game take the same switch.
 OPTION_TOGGLES = {
@@ -85,13 +93,14 @@ OPTION_TOGGLES = {
     "water_detail_off": "WaterDetail=0",
     "post_off": "PostCAS=false,SpatialAA=0",
 }
-# Shader variants the terrain island loads (GuiRuntime/TuneMode.cpp table): output name -> (source, defines)
+# Shader variants the terrain island loads (vulkan_terrain_island_island.cpp): output name -> (Slang source, defines). The _rt / _live files
+# include terrain_tier1_baked.frag.slang, so one patched copy of it covers all four.
 TERRAIN_VARIANTS = {
-    "terrain_tier1.frag.spv": ("terrain_tier1.frag", []),
-    "terrain_tier1_rt.frag.spv": ("terrain_tier1.frag", ["-DMC2_RT_SUN_SHADOWS=1"]),
-    "terrain_tier1_skirt.frag.spv": ("terrain_tier1.frag", []),
+    "terrain_tier1_baked.frag.spv": ("terrain_tier1_baked.frag.slang", []),
+    "terrain_tier1_baked_rt.frag.spv": ("terrain_tier1_baked_rt.frag.slang", []),
+    "terrain_tier1_live.frag.spv": ("terrain_tier1_live.frag.slang", []),
+    "terrain_tier1_live_rt.frag.spv": ("terrain_tier1_live_rt.frag.slang", []),
 }
-STAGE_OF = {".frag": "frag", ".vert": "vert", ".comp": "comp"}
 
 # the headline per-pass numbers: the scope that IS the pass (a group sums nested scopes twice, so the headline is one scope)
 HEADLINE = {"terrain": "VKIsl.Terrain.Patches", "water": "VKIsl.Water", "props": "VKIsl.Props", "mech": "VKIsl.Mech"}
@@ -142,6 +151,17 @@ def summarize(scopes):
     return out
 
 
+def check_toggle_sources(root=ROOT):
+    """Every SHADER_TOGGLES pattern must match exactly once in the current sources; returns [(toggle, file, count)] of the ones that do not."""
+    bad = []
+    for name, patches in SHADER_TOGGLES.items():
+        for f, pat, _ in patches:
+            n = len(re.findall(pat, (Path(root) / "shaders" / "vulkan" / f).read_text(encoding="utf-8")))
+            if n != 1:
+                bad.append((name, f, n))
+    return bad
+
+
 # --- variants --------------------------------------------------------------------------------------------------------------------------
 def variant_dir(base_spv, toggles, extra_patches, scratch):
     """SPIR-V directory for a toggle set: a private copy of base_spv with the patched terrain fragment variants recompiled. Returns (dir, env, options)."""
@@ -150,7 +170,7 @@ def variant_dir(base_spv, toggles, extra_patches, scratch):
         if t in ("base", "baseline", ""):
             continue
         if t in SHADER_TOGGLES:
-            shader_patches += SHADER_TOGGLES[t]
+            shader_patches += [(t, *p) for p in SHADER_TOGGLES[t]]
         elif t in OPTION_TOGGLES:
             options.append(OPTION_TOGGLES[t])
         elif t.startswith("opt:"):
@@ -163,7 +183,7 @@ def variant_dir(base_spv, toggles, extra_patches, scratch):
     for spec in extra_patches:
         f, _, rest = spec.partition(":")
         old, _, new = rest.partition("=>")
-        shader_patches.append((f, re.escape(old), new.replace("\\", "\\\\")))
+        shader_patches.append(("--patch", f, re.escape(old), new.replace("\\", "\\\\")))
     if not shader_patches:
         return None, env, options
     key = hashlib.sha1(repr((shader_patches, str(base_spv))).encode()).hexdigest()[:10]
@@ -175,24 +195,21 @@ def variant_dir(base_spv, toggles, extra_patches, scratch):
     shutil.copytree(ROOT / "shaders" / "vulkan", src / "vulkan", ignore=shutil.ignore_patterns("*.spv", "*.tune.spv"))
     shutil.copytree(ROOT / "shaders" / "include", src / "include")
     shutil.copytree(Path(base_spv), out / "spv")
-    for f, pat, rep in shader_patches:
+    slangc = slang_compile.find_slangc()
+    spirv_cross = shader_common.find_tool("spirv-cross")
+    spirv_opt = str(SDK / "spirv-opt")
+    for tname, f, pat, rep in shader_patches:
         p = src / "vulkan" / f
         text = p.read_text(encoding="utf-8")
-        new, n = re.subn(pat, rep, text, count=1)
+        new, n = re.subn(pat, rep, text)
         if n != 1:
-            raise SystemExit(f"patch did not apply (pattern not found) in {f}: {pat}")
+            raise SystemExit(f"toggle {tname!r}: pattern matched {n} times (need exactly 1) in {f}: {pat}")
         p.write_text(new, encoding="utf-8", newline="")
     for spv, (srcname, defs) in TERRAIN_VARIANTS.items():
-        dst = out / "spv" / spv
-        tmp = out / (spv + ".raw")
-        cmd = [str(SDK / "glslangValidator"), "-V", "--target-env", "vulkan1.2", *defs, str(src / "vulkan" / srcname), "-o", str(tmp)]
-        r = subprocess.run(cmd, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-        if r.returncode:
-            raise SystemExit("glslang failed:\n" + (r.stdout + r.stderr)[-3000:])
-        r = subprocess.run([str(SDK / "spirv-opt"), *SPIRV_OPT_FLAGS, str(tmp), "-o", str(dst)], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-        if r.returncode:
-            raise SystemExit("spirv-opt failed:\n" + (r.stdout + r.stderr)[-3000:])
-        tmp.unlink()
+        # the build's own Slang bake (slang_compile.py: slangc flags, reflection/ABI validation, spirv-opt) on the private copy
+        ok, diag = slang_compile.bake(src / "vulkan" / srcname, out / "spv" / spv, defines=tuple(defs), exe=slangc, cross=spirv_cross, spirv_opt=spirv_opt)
+        if not ok:
+            raise SystemExit(f"slang bake failed for {srcname} (slangc {slangc}):\n" + diag[-3000:])
     (out / ".done").write_text("ok")
     return out / "spv", env, options
 
@@ -213,7 +230,7 @@ def run_toy(a, pose, toggles, scratch, tag):
     cy = round(MAP_HALF_VERTS - p["y"] / STEP)
     frames = 120 * (a.skip_windows + a.windows) + 2
     cmd = [str(a.exe), "--headless", "--no-ui", "--frames", str(frames), "--res", f"{w}x{h}", "--hfov", str(a.hfov), "--patch", str(a.patch_side),
-           "--crop", str(a.crop), "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", a.scene, "--preset", a.preset,
+           "--crop", str(a.crop), "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", p.get("toy_scene", a.scene), "--preset", a.preset,
            "--time", "0", "--tag", tag]
     cmd += a.toy_args or []
     env = dict(os.environ)
@@ -363,11 +380,11 @@ def watch(a):
     cx, cy = round(MAP_HALF_VERTS + p["x"] / STEP), round(MAP_HALF_VERTS - p["y"] / STEP)
     w, h = (int(round(v * a.toy_pixel_scale ** 0.5 / 2)) * 2 for v in a.res)
     cmd = [str(a.exe), "--headless", "--no-ui", "--frames", "100000", "--res", f"{w}x{h}", "--hfov", str(a.hfov), "--patch", str(a.patch_side), "--crop", str(a.crop),
-           "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", a.scene, "--preset", a.preset, "--time", "0", "--watch-src", str(ROOT / "shaders" / "vulkan")]
+           "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", p.get("toy_scene", a.scene), "--preset", a.preset, "--time", "0", "--watch-src", str(ROOT / "shaders" / "vulkan")]
     env = dict(os.environ, MC2_VULKAN_SPV_DIR=a.spv_dir, MC2_VK_DEVICE=gpu_env(a.gpu))
     env["PATH"] = str(SDK) + os.pathsep + env.get("PATH", "")   # the toy's shader reload spawns glslangValidator / spirv-opt from PATH
     proc = subprocess.Popen(cmd, cwd=a.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **console_child.child_kwargs(redirected=True))
-    print("[watch] toy running; edit shaders/vulkan/terrain_tier1.frag (or an include) and save; Ctrl+C to stop", flush=True)
+    print("[watch] toy running; edit shaders/vulkan/terrain_tier1_baked.frag.slang (or an include) and save; Ctrl+C to stop", flush=True)
     t_event, windows, last = None, [], {}
     try:
         for line in proc.stdout:
