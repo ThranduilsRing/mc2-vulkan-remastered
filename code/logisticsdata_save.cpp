@@ -173,7 +173,13 @@ int LogisticsData::comparePilots( LogisticsPilot* p1, LogisticsPilot* p2, long w
 
 long	LogisticsData::save( FitIniFile& file )
 {
-		
+	// A roster the loader refuses (a count past the cap) is never written: the staged writer keeps the previous save.
+	if ( !mc2::logistics_save::savedCountsWritable( static_cast<long>(std::ssize(pilots)), static_cast<long>(std::ssize(inventory)), static_cast<long>(hiredPilots.size()) ) )
+	{
+		MC2_LOG(Io, Error, "logistics: roster of {} pilots, {} inventory entries, {} hired pilots exceeds the save cap {}; save refused, the previous save is kept",
+			std::ssize(pilots), std::ssize(inventory), hiredPilots.size(), mc2::logistics_save::kMaxSavedCount);
+		return BAD_WRITE_ERR;
+	}
 	int variantCount = 0;
 	bool revisedLayout = false;   // a saved variant on a layout-revised package chassis: older builds must refuse this save
 	// save the player created variants
@@ -358,6 +364,15 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 	{
 		PAUSE(("SaveGame is not Version %d.  It was Version %d which is not valid!",SaveGameVersionNumber,testVersionNum));
 		return std::unexpected(-1L);
+	}
+
+	// An oversized roster count is refused here, before any caller (direct load, cross-mod preflight) mutates live state.
+	file.seekBlock( "General" );
+	const char* offender = nullptr;
+	if ( !mc2::logistics_save::savedCountsValid( file, &offender ) )
+	{
+		MC2_LOG(Io, Error, "logistics: save {} is outside 0..{}; refusing the file", offender, mc2::logistics_save::kMaxSavedCount);
+		return std::unexpected(INVALID_FILE_NAME);
 	}
 
 	LogisticsMissionInfo probe;

@@ -136,3 +136,28 @@ TEST_CASE("logistics save version: part and special-area counts are capped, neve
     }
     CHECK(clampSavedCount(96, kMaxSavedParts).value == 96);  // largest shipped mission
 }
+
+TEST_CASE("logistics save counts: savedCountsValid refuses each oversized count independently, accepts exactly the cap") {
+    const long cap = kMaxSavedCount;
+    for (const char* key : {"PilotCount", "InventoryCount", "HiredPilotCount"}) {
+        CellFile over{{{"PilotCount", 100}, {"InventoryCount", 100}, {key, cap + 1}}};
+        const char* offender = nullptr;
+        CHECK_FALSE(savedCountsValid(over, &offender));
+        CHECK(std::string(offender) == key);
+        CellFile negative{{{key, -1}}};
+        CHECK_FALSE(savedCountsValid(negative));
+        CellFile exact{{{"PilotCount", cap}, {"InventoryCount", cap}, {"HiredPilotCount", cap}}};
+        CHECK(savedCountsValid(exact));
+    }
+    CellFile legacy{{}};   // an old save without the counts reads as 0 and loads
+    CHECK(savedCountsValid(legacy));
+}
+
+TEST_CASE("logistics save counts: the writer refuses a roster the loader would refuse") {
+    const long cap = kMaxSavedCount;
+    CHECK(savedCountsWritable(102, 300, 5));
+    CHECK(savedCountsWritable(cap, cap, cap));
+    CHECK_FALSE(savedCountsWritable(cap + 1, 0, 0));
+    CHECK_FALSE(savedCountsWritable(0, cap + 1, 0));
+    CHECK_FALSE(savedCountsWritable(0, 0, cap + 1));
+}

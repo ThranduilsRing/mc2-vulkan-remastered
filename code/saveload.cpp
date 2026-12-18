@@ -34,6 +34,7 @@
 
 #include "saveload_internal.h"
 #include "logisticsmissioninfo.h"
+#include "logistics_save_version.h"
 #include "save_layout_guard.h"
 #include "mc2fmt.h"
 #include "mission_load_frame.h"
@@ -579,8 +580,11 @@ static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) 
 	{
 		FitIniFile logisticsFile;
 		if (logisticsFile.open(probeName) == NO_ERR) {
+			// An oversized roster count refuses the load before the running mission is torn down (LogisticsData::validateCampaignSave rule).
+			logisticsFile.seekBlock("General");
+			const bool countsOk = mc2::logistics_save::savedCountsValid(logisticsFile);
 			LogisticsMissionInfo probe;
-			ok = probe.load(logisticsFile).has_value();
+			ok = countsOk && probe.load(logisticsFile).has_value();
 			if (ok && probe.rulesHadAi()) savedAi = probe.getRules().ai;
 			logisticsFile.close();
 		}
