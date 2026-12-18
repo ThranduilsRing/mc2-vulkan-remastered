@@ -207,11 +207,9 @@ void initResolutionFromConfig() {
                     {
                         // A display name: the text after '=' without the surrounding blanks.
                         const char* b = eq + 1;
-                        while (*b == ' ' || *b == '	') ++b;
+                        while (*b == ' ' || *b == '\t') ++b;
                         const char* e = b + std::strlen(b);
-                        while (e > b && (e[-1] == ' ' || e[-1] == '	' || e[-1] == '
-')) --e;
-                        monitorWanted.assign(b, e);
+                        while (e > b && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r')) --e;
                         continue;
                     }
                     const int val = std::atoi(eq + 1);
@@ -257,8 +255,7 @@ void initResolutionFromConfig() {
                         const auto mp = mc2::displaypick::pick(names, monitorWanted);
                         if (mp.index >= 0) chosenDisplay = ids[mp.index];
                         else if (mp.fellBack)
-                            mc2::fmt::print_out("[MONITOR] saved display \"{}\" is not attached; using the primary display (options.cfg unchanged)
-", monitorWanted);
+                            mc2::fmt::print_out("[MONITOR] saved display \"{}\" is not attached; using the primary display (options.cfg unchanged)\n", monitorWanted);
                         mc2::displaypick::g_displayNames = names;
                         mc2::displaypick::g_chosenDisplayId = static_cast<unsigned>(chosenDisplay);
                         SDL_free(ids);
