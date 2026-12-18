@@ -714,7 +714,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--phase") { std::string v; if (!value(v)) return false; char* end = nullptr; o.phase = std::strtof(v.c_str(), &end); if (*end || !(o.phase >= 0.f && o.phase <= 1.f)) return false; }
         else if (a == "--yaw-rate") { std::string v; if (!value(v)) return false; o.yawRate = std::strtof(v.c_str(), nullptr); }
         else if (a == "--sweep") { std::string v; if (!value(v)) return false; o.sweep = std::strtof(v.c_str(), nullptr); }
-        else if (a == "--deform") { std::string v; if (!value(v) || !mc2deform::parseCrater(v.c_str(), o.deform)) return false; o.deformOn = true; }
+        else if (a == "--deform") { std::string v; std::optional<mc2deform::Crater> parsed; if (!value(v) || !(parsed = mc2deform::parseCrater(v))) return false; o.deform = *parsed; o.deformOn = true; }
         else if (a == "--deform-ramp") { std::string v; if (!value(v)) return false; o.deformRamp = std::max(0.f, std::strtof(v.c_str(), nullptr)); }
         else if (a == "--deform-probe") {
             std::string v; if (!value(v)) return false;

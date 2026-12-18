@@ -20,6 +20,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace mc2deform {
 
@@ -88,7 +91,7 @@ inline Cell cells(float px, float py) {
     float a = 8.0f, c = 9.0f, k = 0.0f;
     for (int j = 0; j <= 1; ++j)
         for (int i = 0; i <= 1; ++i) {
-            const float ox = float(i) - (fx <= 0.5f ? 1.0f : 0.0f), oy = float(j) - (fy <= 0.5f ? 1.0f : 0.0f);   // vec2(i,j) - step(f, .5)
+            const float ox = static_cast<float>(i) - (fx <= 0.5f ? 1.0f : 0.0f), oy = static_cast<float>(j) - (fy <= 0.5f ? 1.0f : 0.0f);   // vec2(i,j) - step(f, .5)
             const float idx = bx + ox, idy = by + oy;
             const float h = hash(idx, idy);
             const float vx = ox + 0.14f + 0.72f * h - fx, vy = oy + 0.14f + 0.72f * hash(idx + 37.0f, idy + 37.0f) - fy;
@@ -107,7 +110,7 @@ struct Noise {
 inline Noise seeded(uint32_t seed, float sampleStudy) {
     Noise n;
     if (seed != 0) {
-        const float a = hash(float(seed) * 1.618f, 7.0f), b = hash(3.0f, float(seed) * 2.414f);
+        const float a = hash(static_cast<float>(seed) * 1.618f, 7.0f), b = hash(3.0f, static_cast<float>(seed) * 2.414f);
         n.px = 4096.0f * a; n.py = 4096.0f * b;
         n.dx = 64.0f * b; n.dy = 64.0f * a;
     }
@@ -205,8 +208,8 @@ inline Rect stamp(float* grid, int side, float originX, float originY, float spa
     const float rr = reach(c);
     if (!std::isfinite(rr) || !std::isfinite(c.cx) || !std::isfinite(c.cy) || !std::isfinite(originX) || !std::isfinite(originY)) return rc;
     // Clamp in float before the int conversion: a huge coordinate must not overflow it.
-    const float top = float(side - 1);
-    const auto cell = [&](float v) { return int(std::clamp(v, 0.0f, top)); };
+    const float top = static_cast<float>(side - 1);
+    const auto cell = [&](float v) { return static_cast<int>(std::clamp(v, 0.0f, top)); };
     rc.x0 = cell(std::floor((c.cx - rr - originX) / spacing));
     rc.x1 = cell(std::ceil((c.cx + rr - originX) / spacing));
     rc.y0 = cell(std::floor((originY - (c.cy + rr)) / spacing));
@@ -215,7 +218,7 @@ inline Rect stamp(float* grid, int side, float originX, float originY, float spa
     if (rc.empty()) return Rect{};
     for (int j = rc.y0; j <= rc.y1; ++j)
         for (int i = rc.x0; i <= rc.x1; ++i)
-            grid[size_t(j) * size_t(side) + size_t(i)] += offset(c, originX + float(i) * spacing, originY - float(j) * spacing, spacing);
+            grid[static_cast<size_t>(j) * static_cast<size_t>(side) + static_cast<size_t>(i)] += offset(c, originX + static_cast<float>(i) * spacing, originY - static_cast<float>(j) * spacing, spacing);
     return rc;
 }
 
@@ -227,46 +230,45 @@ inline void fineFromCoarse(const float* coarse, int mapSide, float* fine) {
     const int V = fineSide(mapSide);
     for (int fy = 0; fy < V; ++fy)
         for (int fx = 0; fx < V; ++fx) {
-            const int cx = std::min(fx / 4, mapSide - 2), cy = std::min(fy / 4, mapSide - 2);
-            const float u = float(fx - cx * 4) * 0.25f, v = float(fy - cy * 4) * 0.25f;
-            const auto h = [&](int x, int y) { return coarse[size_t(y) * size_t(mapSide) + size_t(x)]; };
+            const int cx = std::clamp(fx / 4, 0, mapSide - 2), cy = std::clamp(fy / 4, 0, mapSide - 2);
+            const float u = static_cast<float>(fx - cx * 4) * 0.25f, v = static_cast<float>(fy - cy * 4) * 0.25f;
+            const auto h = [&](int x, int y) { return coarse[static_cast<size_t>(y) * static_cast<size_t>(mapSide) + static_cast<size_t>(x)]; };
             const float h00 = h(cx, cy), h10 = h(cx + 1, cy), h01 = h(cx, cy + 1), h11 = h(cx + 1, cy + 1);
-            fine[size_t(fy) * size_t(V) + size_t(fx)] = (v >= u) ? h00 + (h11 - h01) * u + (h01 - h00) * v
+            fine[static_cast<size_t>(fy) * static_cast<size_t>(V) + static_cast<size_t>(fx)] = (v >= u) ? h00 + (h11 - h01) * u + (h01 - h00) * v
                                                                  : h00 + (h10 - h00) * u + (h11 - h10) * v;
         }
 }
 
-// "crater:X,Y,R[,D[,SEED]]" (world units; D defaults to the study's 72/255 of R). False on anything else.
-inline bool parseCrater(const char* text, Crater& out) {
-    static constexpr char kPrefix[] = "crater:";
-    if (!text) return false;
-    for (int i = 0; kPrefix[i]; ++i) if (text[i] != kPrefix[i]) return false;
-    const char* p = text + sizeof(kPrefix) - 1;
+// "crater:X,Y,R[,D[,SEED]]" (world units; D defaults to the study's 72/255 of R). nullopt on anything else.
+inline std::optional<Crater> parseCrater(std::string_view view) {
+    constexpr std::string_view kPrefix = "crater:";
+    if (view.substr(0, kPrefix.size()) != kPrefix) return std::nullopt;
+    const std::string text(view);   // strtof needs a terminated string
+    const char* p = text.c_str() + kPrefix.size();
     float v[5] = {0, 0, 0, 0, 0};
     int count = 0;
     while (count < 5) {
         char* end = nullptr;
         v[count] = std::strtof(p, &end);
-        if (end == p) return false;
+        if (end == p) return std::nullopt;
         ++count;
         p = end;
         if (*p == '\0') break;
-        if (*p != ',' || count == 5) return false;   // a comma after the fifth value (trailing or a sixth) is malformed
+        if (*p != ',' || count == 5) return std::nullopt;   // a comma after the fifth value (trailing or a sixth) is malformed
         ++p;
     }
-    if (*p != '\0' || count < 3 || !(v[2] > 0.0f)) return false;
+    if (*p != '\0' || count < 3 || !(v[2] > 0.0f)) return std::nullopt;
     constexpr float kMaxWorld = 1.0e6f;   // far beyond any map; keeps every later float and int conversion in range
-    for (int i = 0; i < std::min(count, 4); ++i) if (!std::isfinite(v[i]) || std::fabs(v[i]) > kMaxWorld) return false;
+    for (int i = 0; i < std::min(count, 4); ++i) if (!std::isfinite(v[i]) || std::fabs(v[i]) > kMaxWorld) return std::nullopt;
     Crater c;
     c.cx = v[0]; c.cy = v[1]; c.radius = v[2];
     c.depth = count >= 4 ? v[3] : c.radius * study::kDepthStudy / study::kRimStudy;
     if (count == 5) {   // an integer a float holds exactly (<= 2^24), so the seed is never silently rounded
-        if (!(v[4] >= 0.0f) || v[4] > 16777216.0f || v[4] != std::floor(v[4])) return false;
-        c.seed = uint32_t(v[4]);
+        if (!(v[4] >= 0.0f) || v[4] > 16777216.0f || v[4] != std::floor(v[4])) return std::nullopt;
+        c.seed = static_cast<uint32_t>(v[4]);
     }
-    if (!(c.depth >= 0.0f)) return false;
-    out = c;
-    return true;
+    if (!(c.depth >= 0.0f)) return std::nullopt;
+    return c;
 }
 
 }  // namespace mc2deform

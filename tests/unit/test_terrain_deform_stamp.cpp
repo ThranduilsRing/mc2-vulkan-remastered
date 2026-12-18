@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <limits>
+#include <string_view>
 #include <vector>
 
 #include "../../GameOS/gameos/terrain_deform_stamp.h"
@@ -190,22 +191,24 @@ TEST_CASE("terrain_deform_stamp: fine bake from coarse uses the hi-res shader's 
 
 TEST_CASE("terrain_deform_stamp: toy flag parser") {
     Crater c;
-    REQUIRE(parseCrater("crater:100,-50,255", c));
+    REQUIRE(parseCrater("crater:100,-50,255").has_value());
+    c = *parseCrater("crater:100,-50,255");
     CHECK(c.cx == 100.0f);
     CHECK(c.cy == -50.0f);
     CHECK(c.radius == 255.0f);
     CHECK(c.depth == doctest::Approx(72.0f));
     CHECK(c.seed == 0u);
     CHECK(c.amount == 1.0f);
-    REQUIRE(parseCrater("crater:1,2,3,4,5", c));
+    REQUIRE(parseCrater("crater:1,2,3,4,5").has_value());
+    c = *parseCrater("crater:1,2,3,4,5");
     CHECK(c.depth == 4.0f);
     CHECK(c.seed == 5u);
     for (const char* bad : {"crater:1,2", "crater:1,2,0", "cone:1,2,3", "crater:1,2,3,", "crater:1,2,3,4,5,6", "crater:1,2,3,-1",
                             "crater:", "crater:a,b,c", "crater:1,2,3,4,-5", ""}) {
         CAPTURE(bad);
-        CHECK_FALSE(parseCrater(bad, c));
+        CHECK_FALSE(parseCrater(bad).has_value());
     }
-    CHECK_FALSE(parseCrater(nullptr, c));
+    CHECK_FALSE(parseCrater(std::string_view{}).has_value());
 }
 
 TEST_CASE("terrain_deform_stamp: parser rejects nonfinite, huge and inexact seed inputs; stamp survives huge coordinates") {
@@ -214,9 +217,10 @@ TEST_CASE("terrain_deform_stamp: parser rejects nonfinite, huge and inexact seed
                             "crater:0,0,100,10,1.5", "crater:0,0,100,10,16777218", "crater:0,0,100,10,4294967296", "crater:0,0,100,10,inf",
                             "crater:0,0,100,10,nan", "crater:0,0,100,10,5,"}) {
         CAPTURE(bad);
-        CHECK_FALSE(parseCrater(bad, c));
+        CHECK_FALSE(parseCrater(bad).has_value());
     }
-    REQUIRE(parseCrater("crater:0,0,100,10,16777216", c));
+    REQUIRE(parseCrater("crater:0,0,100,10,16777216").has_value());
+    c = *parseCrater("crater:0,0,100,10,16777216");
     CHECK(c.seed == 16777216u);
     std::vector<float> grid(17 * 17, 0.0f);
     Crater far;
