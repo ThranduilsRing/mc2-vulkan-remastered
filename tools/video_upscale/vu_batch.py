@@ -82,7 +82,7 @@ def probe(path, entries, sel="v:0"):
 def stream_len(path, kind):
     """Decoded length in seconds of the first v/a stream (last 'time=' of a null decode)."""
     r = subprocess.run(["ffmpeg", "-v", "error", "-nostats", "-progress", "pipe:1", "-i", str(path), "-map", f"0:{kind}:0", "-f", "null", "-"],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     t = None
     for ln in r.stdout.splitlines():
         if ln.startswith("out_time_us="):
@@ -109,7 +109,7 @@ def run_seedvr2(gpu, inp_mkv, outdir, res, log, vae_tile=512, blocks=24):
            "--color_correction", "lab", "--cache_dit", "--cache_vae"]
     with open(log, "ab") as lf:
         # background-launch: allow rented Linux GPU upscale host only (ffmpeg/SeedVR2); never run on the PC, never the game
-        return subprocess.run(cmd, cwd=ROOT / "seedvr2", stdout=lf, stderr=subprocess.STDOUT, env=env).returncode
+        return subprocess.run(cmd, cwd=ROOT / "seedvr2", stdout=lf, stderr=subprocess.STDOUT, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
 
 def contact_strip(src_frames, out_frames, tw, th, dest):
     from PIL import Image
