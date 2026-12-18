@@ -156,9 +156,11 @@ def test_mp_fixture_keeps_both_lances_south_of_airfield():
 
 def test_mp_coop_roster_fixture_gives_each_peer_a_lance():
     from run_mp_loopback_proof import fixture_orders, compare_traces
-    for slot, movers, rejected in ((0, set(range(4)), "4"), (1, set(range(4, 8)), "0")):
+    for slot, rejected in ((0, "4"), (1, "0")):
         rows = [line.split() for line in fixture_orders(slot, 900, 0, roster=8)]
-        assert {int(row[1]) for row in rows if row[2] == "move"} == movers
+        # GAMEPLAY-05.3 s3: each side orders its lance through its commander group (group number = slot), not raw movers.
+        assert {int(row[1]) for row in rows if row[2] == "gmove"} == {slot}
+        assert not [row for row in rows if row[2] == "move"]
         assert [row[1] for row in rows if row[2] == "reject"] == [rejected]
     import pytest
     with pytest.raises(ValueError, match="missing ownership reject row"):
