@@ -10,6 +10,7 @@ struct SunVboParams {
     uint sunTreesPresent;
     uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
     uint sunLampMoverMask;   // movers a lamp ray traces (mechs included at night), 0 without a mover TLAS
+    float sunMaxTreeTopZ;    // world z above which no tree geometry exists (static tree AABB tops incl. sway padding); 1e9 = unbounded
     uint sunWaterOcc[];      // water-only runtime occupancy tail, empty for other receivers
 };
 [[vk::binding(0, MC2_SUN_TLAS_SET)]] RaytracingAccelerationStructure sunPropTlas;

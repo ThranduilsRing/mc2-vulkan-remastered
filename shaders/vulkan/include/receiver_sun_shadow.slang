@@ -10,6 +10,7 @@ struct SunVboParams {
     uint sunTreesPresent;
     uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
     uint sunLampMoverMask;   // movers a lamp ray traces (mechs included at night), 0 without a mover TLAS
+    float sunMaxTreeTopZ;    // world z above which no tree geometry exists (static tree AABB tops incl. sway padding); 1e9 = unbounded
     uint sunWaterOcc[];      // water-only runtime occupancy tail, empty for other receivers
 };
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
@@ -336,6 +337,8 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
     if (terrainAndProps > sunShadowFloor(0.4)) {
         float3 sun = normalize(moverFrame.sun.xyz);
         float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
+        // Exact: a ray above the tallest tree top (sway included) cannot hit a tree.
+        if (sun.z > 0.01) rayEnd = min(rayEnd, max(0.5, (sunParams.sunMaxTreeTopZ + 1.0 - (worldPos.z + N.z * 0.5)) / sun.z));
         nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
     }
     float under = smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z);

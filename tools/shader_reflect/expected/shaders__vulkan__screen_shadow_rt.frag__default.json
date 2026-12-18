@@ -17,7 +17,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_922"
+          "type": "_937"
         }
       ],
       "name": "sunRows"
@@ -88,10 +88,17 @@
           "type": "uint"
         },
         {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMaxTreeTopZ",
+          "offset": 32,
+          "type": "float"
+        },
+        {
           "array_stride": 4,
           "matrix_stride": null,
           "name": "sunWaterOcc",
-          "offset": 32,
+          "offset": 36,
           "type": "uint"
         }
       ],
@@ -239,7 +246,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_604"
+          "type": "_619"
         }
       ],
       "name": "MoverShadowFrame_std140"
