@@ -405,3 +405,35 @@ TEST_CASE("journal carries the steering mode") {
 	REQUIRE(b2.has_value());
 	CHECK(b2->steer == 0); CHECK(b2->assist == 2); CHECK(b2->sw == -1);
 }
+
+TEST_CASE("cockpit lens: options clamp to their ranges and the near plane keeps the engine's negative sign") {
+	const float wupm = 5.01f;
+	const CockpitLens l = cockpitLensFor(10.0f, 90.0f, wupm);
+	CHECK(l.nearPlane == doctest::Approx(-0.501f));
+	CHECK(l.fovDeg == doctest::Approx(90.0f));
+	CHECK(cockpitLensFor(0.0f, 10.0f, wupm).nearPlane == doctest::Approx(-0.0501f));   // 1 cm floor
+	CHECK(cockpitLensFor(0.0f, 10.0f, wupm).fovDeg == doctest::Approx(60.0f));
+	CHECK(cockpitLensFor(900.0f, 400.0f, wupm).nearPlane == doctest::Approx(-5.01f));  // 1 m ceiling
+	CHECK(cockpitLensFor(900.0f, 400.0f, wupm).fovDeg == doctest::Approx(120.0f));
+}
+
+TEST_CASE("cockpit FOV restore: the FOV live on entry comes back exactly on leaving, nothing touched outside the cockpit") {
+	CockpitFovRestore r;
+	float fov = 47.5f;
+	CHECK_FALSE(r.step(nullptr, fov));             // tactical: untouched
+	CHECK(fov == 47.5f);
+	const CockpitLens lens = cockpitLensFor(10.0f, 90.0f, 5.01f);
+	CHECK(r.step(&lens, fov));
+	CHECK(fov == 90.0f);
+	fov = 91.0f;                                    // something else moved it while in the cockpit: the lens wins again
+	CHECK(r.step(&lens, fov));
+	CHECK(fov == 90.0f);
+	CHECK(r.step(nullptr, fov));                    // left the cockpit: the entry FOV is back bit-exact (restore error 0 <= 0.01 deg)
+	CHECK(fov == 47.5f);
+	CHECK_FALSE(r.step(nullptr, fov));             // and only once
+	CHECK(fov == 47.5f);
+	fov = 60.0f;                                    // a second visit saves the FOV live at that entry, not the first one
+	CHECK(r.step(&lens, fov));
+	CHECK(r.step(nullptr, fov));
+	CHECK(fov == 60.0f);
+}
