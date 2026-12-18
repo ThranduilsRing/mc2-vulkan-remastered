@@ -241,6 +241,8 @@ union DynamicsLimits {
 	} mech;
 };
 
+namespace mc2::net { bool selectable(std::uint32_t watchId); } // net/runtime.h: co-op selection filter
+
 class MoverDynamics {
 
 	public:
@@ -1168,6 +1170,7 @@ public:
 		virtual bool hasNullSignature (void);
 
 		virtual void setSelected (bool set, long newSelectionIndex = 0) {
+			if (set && !mc2::net::selectable(static_cast<std::uint32_t>(getWatchID(false)))) return; // co-op: the other lance is not selectable
 			GameObject::setSelected(set);
 			selectionIndex = newSelectionIndex;
 		}

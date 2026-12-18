@@ -68,6 +68,7 @@ std::chrono::steady_clock::time_point began;
 std::chrono::steady_clock::time_point lastProgress;
 struct ScriptOrder { sim::Tick tick; std::uint32_t mover; std::string verb; float x = 0, y = 0; std::uint32_t target = 0; };
 std::vector<ScriptOrder> scripted;
+GroupLookup groupLookup;
 std::size_t nextScript = 0;
 std::uint64_t forcedDesyncTick = 0;
 std::uint64_t lastHashTick = 0;
@@ -237,6 +238,20 @@ void checkError() {
 void scriptOrders() {
     while (nextScript < scripted.size() && scripted[nextScript].tick <= gate->completed()) {
         const auto& row = scripted[nextScript++];
+        if (row.verb == "gmove") {   // group order: the mover column is the commander group; recipients come from the group, not the roster
+            if (!groupLookup) fail("script group lookup unavailable");
+            sim::OrderEnvelope g;
+            g.recipients = groupLookup(row.mover);
+            if (g.recipients.empty()) fail("script group is empty");
+            g.payload.origin = sim::OrderOrigin::Player;
+            g.payload.kind = sim::OrderKind::MoveToPoint;
+            auto& move = g.payload.move.emplace();
+            move.wayPath.points = {{row.x, row.y, 0}};
+            move.wayPath.mode = {sim::TravelMode::Slow};
+            if (!submitScriptOrder(std::move(g), playerSubmit)) fail("script group order could not enter mission order path");
+            trace << "GROUP slot=" << localSlot() << " group=" << row.mover << " move\n" << std::flush;
+            continue;
+        }
         if (row.mover >= roster.size()) fail("script mover index out of range");
         sim::OrderEnvelope e;
         e.recipients = {roster[row.mover]};
@@ -320,8 +335,8 @@ void configure(int argc, char** argv) {
                 if (!(input >> delayMs) || delayMs > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
                 continue;
             }
-            if ((row.verb != "move" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt") ||
-                (row.verb == "move" && !(input >> row.x >> row.y)) ||
+            if ((row.verb != "move" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
+                ((row.verb == "move" || row.verb == "gmove") && !(input >> row.x >> row.y)) ||
                 ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
                 throw std::runtime_error("invalid MP script (tick mover move x y | stop | attack target-part | hunt target-part)");
             scripted.push_back(row);
@@ -363,7 +378,7 @@ void endMission() {
     missionHandshakePending = fromLobby = false;
     closeLobby();
     lobbyBegan = began = lastProgress = {};
-    scripted.clear();
+    scripted.clear(); groupLookup = nullptr;
     nextScript = forcedDesyncTick = delayMs = 0;
     lastHashTick = 0; terminalWritten = false; lastObjectiveRow.clear();
     if (trace.is_open()) trace.close();
@@ -567,6 +582,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     std::fprintf(stderr, "Multiplayer: slot=%u mission=%s seed=%u awaiting peer\n", localSlot(), identity.mission.c_str(), seed);
 }
 std::uint32_t rosterTarget() { return rosterTargetCount; }
+void setGroupLookup(GroupLookup lookup) { groupLookup = std::move(lookup); }
 void setRoster(std::vector<sim::ObjectRef> initial, std::vector<std::uint32_t> watchIds) {
     if (initial.size() != watchIds.size()) fail("MP roster identity mismatch");
     roster = std::move(initial); rosterWatchIds = std::move(watchIds);
@@ -582,6 +598,12 @@ void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t t
 bool owns(sim::ObjectRef ref, std::uint32_t slot) {
     const auto found = std::ranges::find(roster, ref);
     return moverOwner(static_cast<std::uint32_t>(found - roster.begin()), static_cast<std::uint32_t>(roster.size()), found != roster.end()) == slot;
+}
+bool selectable(std::uint32_t watchId) {
+    // Presentation-only: the other player's lance stays visible but never takes this peer's selection (the sim never reads it).
+    const auto found = std::ranges::find(rosterWatchIds, watchId);
+    if (found == rosterWatchIds.end()) return true;
+    return owns(roster[static_cast<std::size_t>(found - rosterWatchIds.begin())], localSlot());
 }
 bool submitLocal(sim::OrderEnvelope envelope) {
     for (auto ref : envelope.recipients) if (!owns(ref, localSlot())) return false;

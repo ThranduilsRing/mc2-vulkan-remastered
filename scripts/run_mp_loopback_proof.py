@@ -68,6 +68,11 @@ def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat
             marker = f"OWNERSHIP slot={slot} mover={0 if slot else roster // 2} rejected"
             if marker not in (peer / "session.trace").read_text(encoding="utf-8", errors="replace"):
                 raise ValueError(f"missing ownership reject row in {peer}: {marker}")
+    if roster:
+        for slot, peer in enumerate((host, client)):
+            text = (peer / "session.trace").read_text(encoding="utf-8", errors="replace")
+            if f"GROUP slot={slot} group={slot} move" not in text:
+                raise ValueError(f"missing group order row in {peer}")
     rng_states = len({a[tick][-1] for tick in range(1, expected + 1)})
     evidence = []
     if combat:
@@ -90,11 +95,10 @@ def fixture_orders(slot: int, ticks: int, forced: int, combat: bool = False, ros
         # Co-op two lances (moverOwner halves): host owns units [0, n/2), client the rest. Each side orders its own
         # half and one unit of the other half is rejected.
         half = roster // 2
-        mine = range(half, roster) if slot else range(half)
         script.append(f"0 {0 if slot else half} reject")
         for tick in range(0, ticks - 4, 300):
-            for mover in mine:
-                script.append(f"{tick} {mover} move {2400 + (tick // 300 % 4) * 50} {-2000 - mover * 100}")
+            # GAMEPLAY-05.3 s3: each side commands its lance through its commander group (group number = slot).
+            script.append(f"{tick} {slot} gmove {2400 + (tick // 300 % 4) * 50} {-2000 - slot * 400}")
         if forced and slot:
             script.append(f"{forced} 0 desync")
         return script
