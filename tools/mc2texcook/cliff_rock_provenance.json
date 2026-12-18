@@ -36,6 +36,46 @@
       "source_url": "https://polyhaven.com/a/rocks_ground_05",
       "files": ["rocks_ground_05_4k.blend.zip (diff, nor_gl exr, rough, disp)"],
       "local": "C:/Users/Joe/Downloads/GameAsset/Terrain"
+    },
+    "nav_trail": {
+      "asset": "Rocky Trail (rocky_trail)",
+      "author": "Poly Haven",
+      "licence": "CC0 1.0",
+      "licence_url": "https://polyhaven.com/license",
+      "source_url": "https://polyhaven.com/a/rocky_trail",
+      "files": ["rocky_trail_2k.blend.zip (diff, nor_gl exr, rough exr, disp)"],
+      "local": "C:/Users/Joe/Downloads/GameAsset/Terrain",
+      "note": "TERRAIN-02.1 navigable-rock candidate (option-only, nav_rock_*); Poly Haven assets are CC0, source page check NOT RUN in the 12-17 draft (offline): the lane confirms source_url before any deploy."
+    },
+    "nav_rg02": {
+      "asset": "Rocks Ground 02 (rocks_ground_02)",
+      "author": "Poly Haven",
+      "licence": "CC0 1.0",
+      "licence_url": "https://polyhaven.com/license",
+      "source_url": "https://polyhaven.com/a/rocks_ground_02",
+      "files": ["rocks_ground_02_4k.blend.zip (col, nor_gl exr, rough, height)"],
+      "local": "C:/Users/Joe/Downloads/GameAsset/Terrain",
+      "note": "TERRAIN-02.1 navigable-rock candidate (option-only, nav_rock_*); Poly Haven assets are CC0, source page check NOT RUN in the 12-17 draft (offline): the lane confirms source_url before any deploy."
+    },
+    "nav_rg03": {
+      "asset": "Rocks Ground 03 (rocks_ground_03)",
+      "author": "Poly Haven",
+      "licence": "CC0 1.0",
+      "licence_url": "https://polyhaven.com/license",
+      "source_url": "https://polyhaven.com/a/rocks_ground_03",
+      "files": ["rocks_ground_03_2k.blend.zip (diff, nor_gl exr, rough, disp)"],
+      "local": "C:/Users/Joe/Downloads/GameAsset/Terrain",
+      "note": "TERRAIN-02.1 navigable-rock candidate (option-only, nav_rock_*); Poly Haven assets are CC0, source page check NOT RUN in the 12-17 draft (offline): the lane confirms source_url before any deploy."
+    },
+    "nav_riverbed": {
+      "asset": "Dry Riverbed Rock (dry_riverbed_rock)",
+      "author": "Poly Haven",
+      "licence": "CC0 1.0",
+      "licence_url": "https://polyhaven.com/license",
+      "source_url": "https://polyhaven.com/a/dry_riverbed_rock",
+      "files": ["dry_riverbed_rock_2k.blend.zip (diff, nor_gl exr, rough exr, disp)"],
+      "local": "C:/Users/Joe/Downloads/GameAsset/Terrain",
+      "note": "TERRAIN-02.1 navigable-rock candidate (option-only, nav_rock_*); Poly Haven assets are CC0, source page check NOT RUN in the 12-17 draft (offline): the lane confirms source_url before any deploy."
     }
   }
 }

@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 431
+gate_count: 433
 registry_entry_count: 120
-verified_count: 418
+verified_count: 420
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2561,6 +2561,14 @@ flags:
     doc: "PERF-54 A1: terrain depth-only pre-pass, then the colour pass at depth EQUAL with no depth write. Default on; MC2_TERRAIN_DEPTH_PREPASS=0 opts out."
     smoke_passthrough: true
     verified: true
+  - name: MC2_TERRAIN_GRASS_KEEP_COLOR
+    kind: Int
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-30 look A/B: share of the grass detail texture's own colour, thousandths (1000 = grass-green); 0 = off, the shipped look."
+    range: {lo: 0, hi: 1000, style: clamp}
+    verified: true
   - name: MC2_TERRAIN_INDIRECT
     kind: Bool
     default: true
@@ -2606,6 +2614,15 @@ flags:
     rule: Std
     owner: terrain
     doc: ""
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_NAV_ROCK
+    kind: Int
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-02.1 owner-pick sheet, navigable rock: 1 mat0 stronger, 2 trail, 3 rocks02, 4 rocks03, 5 riverbed (nav_rock_* cooked); 0 = shipped."
+    range: {lo: 0, hi: 5, style: clamp}
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_OVERLAY_V2

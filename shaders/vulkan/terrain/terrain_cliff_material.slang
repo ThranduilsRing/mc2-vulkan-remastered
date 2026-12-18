@@ -148,10 +148,56 @@ float2 mv_groundParallax(float2 worldXY, float lod) {
     return lerp(cur, cur - stepWU, clamp(t, 0.0, 1.0)) - worldXY;
 }
 #endif
+// TERRAIN-02.1 owner-pick sheet (MC2_TERRAIN_NAV_ROCK; uT.navRockLook 0 = the shipped crNavigable below, never reaches here).
+// 1 = mat0 stronger: the continuation-3 fallback column (height colour 0.55 + 1.1 h, relief 0.85 instead of 0.4).
+// 2 = a flatter CC0 ground-rock scan bound as concrete-detail layers 4/5 (cook_cliff_rock.py nav_* sets): albedo RATIO over MC2's own
+//     colour (the palette stays), its own normal and AO. Triplanar hex tiling and texel density as crNavigable; it gets only the navigable
+//     SLOPE share (crNavigable splits it off), so every column lands on the same pixels and flat rock-class ground stays mat0.
+void crNavigableCandidate(float3 macroN, float3 dx, float3 dy, float weight, inout float3 N, inout float3 color) {
+    float3 wp = v_worldPos;
+#ifndef TERRAIN_COMPATIBILITY
+    wp.xy += mv_groundPomShift;
+#endif
+    const bool scan = uT.navRockLook == 2;
+    float3 w = abs(macroN); w *= w; w *= w; w /= (w.x + w.y + w.z + 1e-5);
+    float h = 0.0, ao = 0.0, used = 0.0; float3 ratio = float3(0.0), tilt = float3(0.0);
+    for (int i = 0; i < 3; ++i) {
+        if (w[i] < 0.05) continue;
+        float2 uv = (i == 0 ? float2(wp.y, -wp.z) : i == 1 ? float2(wp.x, -wp.z) : wp.xy) / CN_TS;
+        float2 du = (i == 0 ? dx.yz : i == 1 ? dx.xz : dx.xy) / CN_TS, dv = (i == 0 ? dy.yz : i == 1 ? dy.xz : dy.xy) / CN_TS;
+        float2 t;
+        if (scan) {
+            float4 a = hexTileGrad(u_concreteDetail, 4.0, uv, du, dv, 1.0, false, float4(0.5));                    // ratio x0.5 + height
+            float4 b = hexTileGrad(u_concreteDetail, 5.0, uv, du, dv, 1.0, true, float4(0.5, 0.5, 0.5, 0.85));     // normal xy, rough, ao
+            t = b.xy * 2.0 - 1.0; ratio += a.rgb * 2.0 * w[i]; h += a.a * w[i]; ao += b.w * w[i];
+        } else {
+            float4 a = hexTileGrad(u_matNormalArray, float(MAT_LAYER_ROCK), uv, du, dv, 1.0, true, float4(0.5, 0.5, 0.5, 0.31), 5.0);
+            t = a.rg * 2.0 - 1.0; h += a.a * w[i];
+        }
+        tilt += (i == 0 ? float3(0.0, t.x, t.y) : i == 1 ? float3(t.x, 0.0, t.y) : float3(t.x, t.y, 0.0)) * w[i];
+        used += w[i];
+    }
+    h /= max(used, 1e-4); tilt /= max(used, 1e-4);
+    if (scan) {
+        ratio /= max(used, 1e-4); ao /= max(used, 1e-4);
+        color *= lerp(float3(1.0), ratio * lerp(1.0, ao, 0.6), weight);
+        N = normalize(lerp(N, normalize(macroN + tilt * 0.6 * uT.normalSlopeStrength), weight * 0.8));
+    } else {
+        color *= lerp(1.0, 0.55 + 1.1 * h, weight);
+        N = normalize(lerp(N, normalize(macroN + tilt * 0.85 * uT.normalSlopeStrength), weight * 0.8));
+    }
+}
+
 // Separate ground-rock asset (mat0).
 // Low-contrast height colour preserves the authored palette rather than stamping the cliff scan.
 void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3 N, inout float3 color) {
     if (weight <= 0.01) return;
+    if (uT.navRockLook != 0) {   // TERRAIN-02.1 sheet only (0 ships): the candidate takes the navigable SLOPE share; flat rock-class ground keeps mat0
+        float slopeShare = min(weight, cliffRockWeight(abs(macroN.z)));
+        crNavigableCandidate(macroN, dx, dy, slopeShare, N, color);
+        weight -= slopeShare;
+        if (weight <= 0.01) return;
+    }
     // Triplanar (steep ground rock no longer smears down the slope), hex-tiled, at the cliff scan's texel density.
     float3 wp = v_worldPos;
 #ifndef TERRAIN_COMPATIBILITY

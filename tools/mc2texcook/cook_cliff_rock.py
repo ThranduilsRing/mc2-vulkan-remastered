@@ -13,6 +13,8 @@ Sets (all CC0, sources and licences in tools/mc2texcook/cliff_rock_provenance.js
   rocks05   Poly Haven rocks_ground_05 (4k: diff, nor_gl exr, rough, disp)
   moon      Poly Haven rocks_ground_06 (2k: diff, nor_gl exr, rough, disp), cooked at 2048 (SET_SIZE): the moon biome's crater rock
   sandstone procedural layered strata (no source files, nothing to license): the desert biome's cliff face
+  nav_*     TERRAIN-02.1 navigable-rock candidates (rocky_trail, rocks_ground_02, rocks_ground_03, dry_riverbed_rock), option-only,
+            written as nav_rock_<trail|rg02|rg03|riverbed>_ah/nra.ktx2: --sets nav_trail,nav_rg02,nav_rg03,nav_riverbed
 
 Usage: py -3 tools/mc2texcook/cook_cliff_rock.py --src C:/Users/Joe/Downloads/GameAsset/Terrain --out data/terrain_layers --select marble
 """
@@ -43,7 +45,18 @@ SETS = {
                                               "rough": "textures/rocks_ground_06_rough_2k.jpg", "disp": "textures/rocks_ground_06_disp_2k.png"}),
     "rocks05": ("rocks_ground_05_4k.blend.zip", {"diff": "textures/rocks_ground_05_diff_4k.jpg", "nor": "textures/rocks_ground_05_nor_gl_4k.exr",
                                                  "rough": "textures/rocks_ground_05_rough_4k.jpg", "disp": "textures/rocks_ground_05_disp_4k.png"}),
+    # TERRAIN-02.1 navigable-rock candidates (owner pick; written as nav_rock_<set>_ah/nra.ktx2, never under the cliff names). The owner
+    # rejected the heavy cliff scan on walkable ground: these are flatter ground-rock scans, read at the navigable slopes only.
+    "nav_trail": ("rocky_trail_2k.blend.zip", {"diff": "textures/rocky_trail_diff_2k.jpg", "nor": "textures/rocky_trail_nor_gl_2k.exr",
+                                               "rough": "textures/rocky_trail_rough_2k.exr", "disp": "textures/rocky_trail_disp_2k.png"}),
+    "nav_rg02": ("rocks_ground_02_4k.blend.zip", {"diff": "textures/rocks_ground_02_col_4k.jpg", "nor": "textures/rocks_ground_02_nor_gl_4k.exr",
+                                                  "rough": "textures/rocks_ground_02_rough_4k.jpg", "disp": "textures/rocks_ground_02_height_4k.png"}),
+    "nav_rg03": ("rocks_ground_03_2k.blend.zip", {"diff": "textures/rocks_ground_03_diff_2k.jpg", "nor": "textures/rocks_ground_03_nor_gl_2k.exr",
+                                                  "rough": "textures/rocks_ground_03_rough_2k.jpg", "disp": "textures/rocks_ground_03_disp_2k.png"}),
+    "nav_riverbed": ("dry_riverbed_rock_2k.blend.zip", {"diff": "textures/dry_riverbed_rock_diff_2k.jpg", "nor": "textures/dry_riverbed_rock_nor_gl_2k.exr",
+                                                        "rough": "textures/dry_riverbed_rock_rough_2k.exr", "disp": "textures/dry_riverbed_rock_disp_2k.png"}),
 }
+NAV_SETS = ("nav_trail", "nav_rg02", "nav_rg03", "nav_riverbed")   # TERRAIN-02.1 sheet columns (MC2_NAV_ROCK_SET); cooked on request only
 
 
 SET_SIZE = {"moon": 2048}   # per-set texel size; every other set stays 1024 (the concrete detail array stacks equal sizes)
@@ -120,7 +133,7 @@ def gen_sandstone(pit_mode="round"):
             "cavity": {"round": 1.0, "ledge": 0.5, "none": 0.0}[pit_mode]}
 
 
-OPTION_SETS = ("sandstone_nopit", "sandstone_ledge", "cliffside")   # CLIFF-CIRCLES-1 owner-pick options (MC2_CLIFF_OPT); cooked on request only, not by the deploy default
+OPTION_SETS = ("sandstone_nopit", "sandstone_ledge", "cliffside") + NAV_SETS   # CLIFF-CIRCLES-1 owner-pick options (MC2_CLIFF_OPT); cooked on request only, not by the deploy default
 PROCEDURAL = {"sandstone": gen_sandstone, "sandstone_nopit": lambda: gen_sandstone("none"), "sandstone_ledge": lambda: gen_sandstone("ledge")}   # no source files: nothing to license
 
 
@@ -188,8 +201,11 @@ def main():
     for name in [s for s in a.sets.split(",") if s]:
         SIZE = SET_SIZE.get(name, 1024)
         ah, nra = cook_set(load_set(a.src, name))
-        targets = [("cliff_rock_%s_ah.ktx2" % name, ah), ("cliff_rock_%s_nra.ktx2" % name, nra)]
-        if name == a.select:
+        if name in NAV_SETS:   # TERRAIN-02.1: own names, never selectable as the cliff rock
+            targets = [("nav_rock_%s_ah.ktx2" % name[4:], ah), ("nav_rock_%s_nra.ktx2" % name[4:], nra)]
+        else:
+            targets = [("cliff_rock_%s_ah.ktx2" % name, ah), ("cliff_rock_%s_nra.ktx2" % name, nra)]
+        if name == a.select and name not in NAV_SETS:
             targets += [("cliff_rock_ah.ktx2", ah), ("cliff_rock_nra.ktx2", nra)]
         for fn, img in targets:
             write_ktx(a.ktx_exe, img, os.path.join(a.out, fn))

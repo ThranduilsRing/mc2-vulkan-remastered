@@ -696,7 +696,6 @@ set(SOURCES
     "code/mechpurchasescreen.cpp"
     "code/missionbegin.cpp"
     "code/missionbriefingscreen.cpp"
-    "code/autosave.cpp"
     "code/missionresults.cpp"
     "code/missionselectionscreen.cpp"
     "code/mpprefs.cpp"

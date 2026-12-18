@@ -25,6 +25,9 @@ import terrain_baked_detail;
 [[vk::constant_id(16)]] const int kReflectNoShore = 0;   // Metal only: no shoreline wet/foam band or coast-dry mottle in the planar-reflection pass
 [[vk::constant_id(17)]] const int kLadderCutPom = 0;
 [[vk::constant_id(18)]] const int kLadderCutDetail = 0;
+// TERRAIN-30: how much of the grass detail texture's own colour the ground keeps, in thousandths (0 = today: the turf's hue is
+// divided out and only its light/dark variation survives). Set from MC2_TERRAIN_GRASS_KEEP_COLOR on the live and cache-bake pipelines.
+[[vk::constant_id(39)]] const int kGrassKeepColorMilli = 0;
 #define TERRAIN_CUT_POM (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutPom != 0) || kLadderCutPom != 0)
 #define TERRAIN_CUT_DETAIL (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutDetail != 0) || kLadderCutDetail != 0)
 #define GROUND_POOL_ENABLED (kPlanarReflection == 0 || kReflectCutPools == 0 || uEnv.sceneLight.x < 1.0)
@@ -782,8 +785,17 @@ void main() {
             float4 mean = u_grassAlbedo.SampleLevel(float3(0.5, 0.5, 0.0), float(textureQueryLevels(u_grassAlbedo) - 1));
             float3 turf = hexTileGrad(u_grassAlbedo, 0.0, detailUv * scale, detailUvDx * scale,
                                     detailUvDy * scale, 1.0, false, mean).rgb;
+            if (kGrassKeepColorMilli > 0) {
+                // TERRAIN-30 (owner 12-13 "if I do a grass texture ... I want it to be grass colored"): the turf's own hue at the
+                // colormap's brightness, so the colormap still carries light and shade while grass reads grass-green.
+                const float3 lumaW = float3(0.299, 0.587, 0.114);
+                float3 today = baseColor * clamp(turf / max(mean.rgb, float3(0.01)), 0.35, 1.65);
+                float3 own = turf * (dot(baseColor, lumaW) / max(dot(mean.rgb, lumaW), 0.01));
+                baseColor = lerp(baseColor, lerp(today, own, float(kGrassKeepColorMilli) * 0.001), grass);
+            } else {
             // Keep the prelit macro colour while the turf supplies local albedo variation.
             baseColor *= lerp(float3(1.0), clamp(turf / max(mean.rgb, float3(0.01)), 0.35, 1.65), grass);
+            }
         }
     }
     if (baking) {

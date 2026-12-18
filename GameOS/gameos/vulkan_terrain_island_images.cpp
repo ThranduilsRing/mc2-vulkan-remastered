@@ -918,6 +918,7 @@ void import_concrete_detail(TerrainIsland* s) {
         s->concreteDetailReady = true;
         s->concreteDetailRockKey = std::move(s->concreteDetailPendingRockKey);   // the rock flags follow the bound array, not the upload
         s->cliffRockPresent = s->concreteDetailPendingCliffRock;
+        s->navRockPresent = s->concreteDetailPendingNavRock;
         write_descriptors(s);
         vlog("CONCRETE-DETAIL: the pad + road detail array is resident and bound.");
         return;
@@ -949,10 +950,25 @@ void import_concrete_detail(TerrainIsland* s) {
             array = concrete_bc7_array(files);
         }
         if (!array) { files.resize(2); array = concrete_bc7_array(files); }
+        // TERRAIN-02.1 owner-pick sheet: MC2_TERRAIN_NAV_ROCK 2..5 stacks one navigable-rock candidate (cook_cliff_rock.py nav_* sets) as
+        // layers 4/5 behind the cliff rock. BC7 path only and only at the rock's size; otherwise the navigable rock keeps mat0.
+        if (array && files.size() == 4) {
+            static const int navSet = mc2::gate::get<"MC2_TERRAIN_NAV_ROCK">();
+            static const char* const kNavFiles[4][2] = {
+                {"data/terrain_layers/nav_rock_trail_ah.ktx2", "data/terrain_layers/nav_rock_trail_nra.ktx2"},
+                {"data/terrain_layers/nav_rock_rg02_ah.ktx2", "data/terrain_layers/nav_rock_rg02_nra.ktx2"},
+                {"data/terrain_layers/nav_rock_rg03_ah.ktx2", "data/terrain_layers/nav_rock_rg03_nra.ktx2"},
+                {"data/terrain_layers/nav_rock_riverbed_ah.ktx2", "data/terrain_layers/nav_rock_riverbed_nra.ktx2"}};
+            if (navSet >= 2 && navSet <= 5) {
+                std::vector<const char*> nav{files[0], files[1], files[2], files[3], kNavFiles[navSet - 2][0], kNavFiles[navSet - 2][1]};
+                if (auto withNav = concrete_bc7_array(nav)) { array = std::move(withNav); files = std::move(nav); }
+                else vlog("NAV-ROCK: candidate %s missing or not stackable; navigable rock keeps mat0.", kNavFiles[navSet - 2][0]);
+            }
+        }
         if (array) {
-            const bool rock = files.size() == 4;
+            const bool rock = files.size() >= 4, navRock = files.size() == 6;
             RenderCore::TextureKey key;
-            key.source = RenderCore::makeTextureSourceId("terrain-concrete-detail", rock ? "bc7-array-rock" : "bc7-array",
+            key.source = RenderCore::makeTextureSourceId("terrain-concrete-detail", navRock ? "bc7-array-rock-nav" : rock ? "bc7-array-rock" : "bc7-array",
                                                          RenderCore::textureContentHash(array->pixels.data(), array->pixels.size()));
             key.format = array->vkFormat; key.hints = gosHint_MipmapFilter0;
             const uint32_t w = static_cast<uint32_t>(array->width), n = static_cast<uint32_t>(files.size());
@@ -960,6 +976,7 @@ void import_concrete_detail(TerrainIsland* s) {
             if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, std::move(array), {w, w, w, w}, n, true)) {
                 s->concreteDetailPending = std::move(tex);
                 s->concreteDetailPendingCliffRock = rock;
+                s->concreteDetailPendingNavRock = navRock;
                 s->concreteDetailPendingRockKey = rock ? loadedRockKey : std::string();
                 vlog("CONCRETE-DETAIL: imported pad + road%s BC7 detail array %ux%u x%u layers, %d authored mips.", rock ? " + cliff rock" : "", w, w, n, mips);
                 if (!rock) vlog("CLIFF-ROCK: rock set absent or unusable; steep faces keep the base look.");
@@ -1000,6 +1017,7 @@ void import_concrete_detail(TerrainIsland* s) {
     if (tex) {
         s->concreteDetailPending = std::move(tex);
         s->concreteDetailPendingCliffRock = rock;
+        s->concreteDetailPendingNavRock = false;   // the decode path never carries the TERRAIN-02.1 candidate
         s->concreteDetailPendingRockKey = rock ? loadedRockKey : std::string();
         vlog("CONCRETE-DETAIL: imported pad + road%s detail array %dx%d x%u layers.", rock ? " + cliff rock" : "", w, h, layers);
     }

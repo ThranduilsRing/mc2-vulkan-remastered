@@ -166,7 +166,8 @@ struct TerrainFrameUBO {
     float shoreSwashRunAmp;
     int32_t bakedDetail;   // TERRAIN-BAKE: bit per material sampled from the baked binding-23 array (rock 1, grass 2, dirt 4, forest 8); 0 = old taps
     int32_t groundRockLook;   // GroundRockLook player option bits (render_options.h); 0 = the earlier ground look
-    int32_t _pad[111];  // @cpp_only slot tail padding to the 1024B stride
+    int32_t navRockLook;   // TERRAIN-02.1 sheet column (MC2_TERRAIN_NAV_ROCK): 0 = shipped mat0, 1 = mat0 stronger, 2 = candidate scan in concrete layers 4/5
+    int32_t _pad[110];  // @cpp_only slot tail padding to the 1024B stride
 };
 
 #include "GpuTerrainFrameUBO.layout.gen.h"

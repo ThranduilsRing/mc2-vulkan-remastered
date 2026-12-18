@@ -21,7 +21,7 @@ L(Presence, "MC2_SHOT_RESULTS", Bool, false, "code", "", "", verified),
 G("MC2_SHOT_SCREEN", String, "", "code", "", "Proof tool: screenshot a front-end screen (<id>[@N]: campaign_missions, logistics, mechbay, ...) after N settled frames, then exit.", passthrough | verified),
 G("MC2_SIM_EARLY_KICK", Bool, false, "code", "", "SIM-OFFPATH-2: start the banked sim tick before DrawScreen so it overlaps draw recording (needs MC2_SIM_OVERLAP); off = the tick starts after recording.", passthrough | verified),
 G("MC2_SIM_FAULT_INJECT", Int, 0, "code", "", "Test-only crash-bundle fault injection: 1 worker throw, 2 worker invalid-parameter, 3 hard overlap violation; 0 = off.", clampRange(0, 3) | passthrough | registry(Trace, "MC2_SIM_FAULT_INJECT", -1, false) | verified),
-// ── SIM-IDENTITY-HASH-1 ────────────────────────────────────────────────
+// â”€â”€ SIM-IDENTITY-HASH-1 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Per-sim-frame world-state hash (mover positions / orientations / gesture
 // + anim phase / target ids) feeding the refuse-to-grade gate in
 // scripts/sim_identity.py. Mover nondeterminism is a DESYNC, not a metrics
@@ -74,7 +74,7 @@ L(Presence, "MC2_SOAK_PILOT_PROMOTE", Bool, false, "code", "", "--- MC2_SOAK_PIL
 L(Presence, "MC2_SOAK_SALVAGE_TRADEMOVER", Bool, false, "code", "", "ISSUE-42a repro fixture (code/mission.cpp soak harness): with MC2_SOAK_AUTOWIN + MC2_SOAK_KILL_ENEMY, exercises the REAL mid-mission salvage-craft flow...", passthrough | registry(Trace, "MC2_TRACE_SOAK_SALVAGE_TRADEMOVER", -1, false) | verified),
 L(Presence, "MC2_SOAK_STOP_AT_BAY", Bool, false, "code", "", "SOAK-STOP-AT-BAY-1 (MC2_SOAK_STOP_AT_BAY).", verified),
 P("MC2_SOAK_WIN_AFTER_SEC", Float, 5.0, "code", "", "Seconds of scenario time before the soak autowin fires; negative clamps to 0.", clampRange(0.0, 3.4e38) | passthrough | verified),
-// META-FIX-BATCH-1 (recurrence-proofing, designs C + E — 2026-07-16)
+// META-FIX-BATCH-1 (recurrence-proofing, designs C + E â€” 2026-07-16)
 // history: docs/gate-history.md#MC2_SPOTLIGHT_DIRECTION_FIX
 G("MC2_SPOTLIGHT_DIRECTION_FIX", Enum, "0", "code", "", "SPOTLIGHT-DIRECTION-1: fixes two coordinate-space defects at the building/guard-tower spotlight registration site (mclib/bdactor.cpp).", passthrough | registry(Trace, "MC2_SPOTLIGHT_DIRECTION_FIX", -1, false) | tokens("0|1|2") | verified),
 // SP-BATCHER-ALPHASCAN-GATE-1 (framebudget-2 perf).
@@ -83,7 +83,7 @@ G("MC2_SPOTLIGHT_DIRECTION_FIX", Enum, "0", "code", "", "SPOTLIGHT-DIRECTION-1: 
 // whenever SSAO runs, because the un-blurred chain is not a shippable config.
 G("MC2_STABLE_LIGHT_SKIP", Bool, true, "props", "", "Std Bool row: any text other than 0/false/off/no/1/true/on/yes (e.g. =2) still reads as on but is reported badvalue, which MC2_CONFIG_STRICT=1 turns fatal.", passthrough | verified),
 // history: docs/gate-history.md#MC2_STATICPROP_BC7
-// Static-prop ORM (PBR) — load-only feature + trace
+// Static-prop ORM (PBR) â€” load-only feature + trace
 // history: docs/gate-history.md#MC2_STATICPROP_MATERIAL_PBR_SLOTS
 L(Lead0Kill, "MC2_STATICPROP_RECIPE_SPOTLIGHT_SKIP", Bool, true, "props", "", "", passthrough | verified),
 L(Presence, "MC2_STATIC_POP_SPLIT", Bool, false, "props", "", "", verified),
@@ -93,7 +93,7 @@ P("MC2_STATIC_PROP_BUILDING_SHADOW_REBAKE_TEST_DESTROY_AT_FRAME", Int, -1, "code
 // SPFLUSH-COST-SPLIT-1: RDTSC decomposition of StaticPropRegistryFlush hot zone.
 P("MC2_STATIC_PROP_GLOBAL_CAP", Int, 131072, "props", "", "", verified),
 L(Lead0P, "MC2_STATIC_PROP_GLOBAL_POOL_LEGACY", Bool, false, "props", "", "", verified),
-// ── IBL-ROTATION-LAND-1 ────────────────────────────────────────────────
+// â”€â”€ IBL-ROTATION-LAND-1 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Both rows live in kAuxEnvVars, not kFeatureTable: kFeatureTable is
 // INDEXED BY RendererFeature and neither of these needs an enum ordinal --
 // nothing dispatches on them, the only consumer is a uniform upload. Same
@@ -138,6 +138,7 @@ P("MC2_TERRAIN_CONTROLMAP_ALBEDO_STRENGTH", Float, 0.0, "terrain", "", "", passt
 // history: docs/gate-history.md#MC2_TERRAIN_CONTROLMAP_FILE
 G("MC2_TERRAIN_CONTROLMAP_FILE", String, "", "terrain", "", "TERRAIN-CONTROLMAP-SAMPLE-1: override the control-map sidecar path (default data/missions/<stem>.beauty/control_map.png).", passthrough | registry(Feature, "MC2_TERRAIN_CONTROLMAP_FILE", -1, false) | verified),
 L(Lead0Kill, "MC2_TERRAIN_DEPTH_PREPASS", Bool, true, "terrain", "2027-03-16", "PERF-54 A1: terrain depth-only pre-pass, then the colour pass at depth EQUAL with no depth write. Default on; MC2_TERRAIN_DEPTH_PREPASS=0 opts out.", passthrough | verified),
+P("MC2_TERRAIN_GRASS_KEEP_COLOR", Int, 0, "terrain", "", "TERRAIN-30 look A/B: share of the grass detail texture's own colour, thousandths (1000 = grass-green); 0 = off, the shipped look.", clampRange(0, 1000) | verified),
 L(Lead0Kill, "MC2_TERRAIN_INDIRECT", Bool, true, "terrain", "", "", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_INDIRECT_MINE", Bool, true, "terrain", "", "", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_LIGHTING_GPU", Bool, true, "terrain", "", "", passthrough | verified),
@@ -147,6 +148,7 @@ L(Lead0Kill, "MC2_TERRAIN_LIGHTING_GPU", Bool, true, "terrain", "", "", passthro
 P("MC2_TERRAIN_LOD_CHUNK_DIAG", Int, 0, "terrain", "", "", passthrough | verified),
 P("MC2_TERRAIN_LOD_CHUNK_FORCE_LOD", Int, -1, "terrain", "", "", verified),
 G("MC2_TERRAIN_MATERIAL_LIB_FILE", String, "", "terrain", "", "", passthrough | verified),  // default not derivable from the tree
+P("MC2_TERRAIN_NAV_ROCK", Int, 0, "terrain", "", "TERRAIN-02.1 owner-pick sheet, navigable rock: 1 mat0 stronger, 2 trail, 3 rocks02, 4 rocks03, 5 riverbed (nav_rock_* cooked); 0 = shipped.", passthrough | clampRange(0, 5) | verified),
 // TERRAIN-OVERLAY-V2-PARITY-1: authored cement/pad/runway overlay sidecar.
 // history: docs/gate-history.md#MC2_TERRAIN_OVERLAY_V2
 L(Lead0, "MC2_TERRAIN_OVERLAY_V2", Bool, false, "terrain", "", "TERRAIN-OVERLAY-V2-PARITY-1: composite an authored world-XY-bounded cement/pad/runway overlay sidecar (data/missions/<stem>.beauty/overlay_v2.png...", passthrough | registry(Feature, "MC2_TERRAIN_OVERLAY_V2", -1, false) | verified),
@@ -159,6 +161,7 @@ G("MC2_TERRAIN_OVERLAY_V2_FILE", String, "", "terrain", "", "TERRAIN-OVERLAY-V2-
 // LIVE LOD-chunk terrain path (gos_terrain_lod_chunk.cpp uploads,
 // terrain_lod_chunk.frag chunkParallaxView). Gate OFF preserves the legacy
 // faux-view-vector chunkParallax output VERBATIM (supervisor ruling:
-// byte-identity INCLUDES the faux shear — pomParams is NOT zeroed when OFF).
+// byte-identity INCLUDES the faux shear â€” pomParams is NOT zeroed when OFF).
 // history: docs/gate-history.md#MC2_TERRAIN_SHADOW_GUARD_CLAMPED_SUN
+P("MC2_TERRAIN_NAV_ROCK", Int, 0, "terrain", "", "TERRAIN-02.1 owner-pick sheet, navigable rock: 1 mat0 stronger, 2 trail, 3 rocks02, 4 rocks03, 5 riverbed (nav_rock_* cooked); 0 = shipped.", passthrough | clampRange(0, 5) | verified),
 L(Lead0Kill, "MC2_TERRAIN_SHORELINE", Bool, true, "terrain", "", "", passthrough | verified),

@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 431;
+inline constexpr std::size_t kGateCount = 433;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -333,12 +333,14 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_TERRAIN_CONTROLMAP_ALBEDO_STRENGTH", Kind::Float, Rule::Prefix, {}},
     {"MC2_TERRAIN_CONTROLMAP_FILE", Kind::String, Rule::Std, {}},
     {"MC2_TERRAIN_DEPTH_PREPASS", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_TERRAIN_GRASS_KEEP_COLOR", Kind::Int, Rule::Prefix, {}},
     {"MC2_TERRAIN_INDIRECT", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_INDIRECT_MINE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_LIGHTING_GPU", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_LOD_CHUNK_DIAG", Kind::Int, Rule::Prefix, {}},
     {"MC2_TERRAIN_LOD_CHUNK_FORCE_LOD", Kind::Int, Rule::Prefix, {}},
     {"MC2_TERRAIN_MATERIAL_LIB_FILE", Kind::String, Rule::Std, {}},
+    {"MC2_TERRAIN_NAV_ROCK", Kind::Int, Rule::Prefix, {}},
     {"MC2_TERRAIN_OVERLAY_V2", Kind::Bool, Rule::Lead0, {}},
     {"MC2_TERRAIN_OVERLAY_V2_DECAL_SUPPRESS", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_OVERLAY_V2_FILE", Kind::String, Rule::Std, {}},
