@@ -140,7 +140,8 @@ TEST_CASE("logistics save version: part and special-area counts are capped, neve
 TEST_CASE("logistics save counts: savedCountsValid refuses each oversized count independently, accepts exactly the cap") {
     const long cap = kMaxSavedCount;
     for (const char* key : {"PilotCount", "InventoryCount", "HiredPilotCount"}) {
-        CellFile over{{{"PilotCount", 100}, {"InventoryCount", 100}, {key, cap + 1}}};
+        CellFile over{{{"PilotCount", 100}, {"InventoryCount", 100}, {"HiredPilotCount", 1}}};
+        over.values[key] = cap + 1;
         const char* offender = nullptr;
         CHECK_FALSE(savedCountsValid(over, &offender));
         CHECK(std::string(offender) == key);
