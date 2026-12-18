@@ -4,13 +4,14 @@
     fx_parity_jobs.py jobs   --game-dir DIR --effect ppc --tag low12 --camera 90,12,520 --cam-target 0,181.3,0 \
                              --fx-line mx,my,mh,tx,ty,th [--max-age 3] [--frames seq_0007,seq_0010] --out JOBS.json --manifest MANIFEST.json
     fx_toy_batch.py JOBS.json --exe <mc2_toy_scene> --cwd <install-like dir> --out TOYDIR          (existing runner, one GPU hold)
-    fx_parity_jobs.py report --manifest MANIFEST.json --game-dir DIR --toy-dir TOYDIR --out OUTDIR [--game-bg seq_0001.png ...]
+    fx_parity_jobs.py report --manifest MANIFEST.json --game-dir DIR --toy-dir TOYDIR --out OUTDIR [--game-bg-dir NO_FIRE_DIR] [--game-bg seq_0001.png ...]
 
 WHAT: `jobs` reads the game capture's per-frame age since the last forced volley (fx_ages.py: MC2_FX_FORCE_SPAWN + MC2_LOG=1 run of
 scripts/run_frame_sequence.py) and writes, per frame, a toy fire job and a toy no-fire background job at the same --time (water and
 the scene clock animate with time), plus a manifest that pairs each game frame with its toy pair. `report` runs fx_parity.compare on
 every pair and writes OUTDIR/parity.csv, OUTDIR/parity.md (one row per frame, one summary row per effect: median px_diff, IoU and
-length ratio) and the pick sheets.
+length ratio) and the pick sheets. With --game-bg-dir, capture the same paused tick and fixed camera with forced fire
+disabled. The report pairs matching PNG names by default and checks the game sidecars before measuring.
 WHY: toy-fx-8 hand-built the laser/SRM jobs (parity_jobs/mc2_01_laser_srm*.json); MECHS-FX-08 needs the same for mlaser, pulse, PPC,
 explosion and smoke, and a summary the owner can read per effect. The camera and the fx line come from the game run (FX_FORCE_SPAWN log
 lines give muzzle and hit points; the toy yaw is the game rot), never guessed here.
@@ -77,16 +78,34 @@ def build_jobs(effect: str, tag: str, frames: "list[tuple[str, float]]", camera:
     return jobs, manifest
 
 
-def check_isolation(game_dir: Path, m: dict, game_bg: "list[str]") -> str:
-    """Why a manifest row cannot be compared (empty string = valid): wrong age, or a game background that is not a pre-volley frame."""
+def check_isolation(game_dir: Path, m: dict, game_bg: list[str], bg_dir: Path | None = None) -> str:
+    """Check fire age and the provenance of the corresponding game backgrounds."""
     ages = _load("fx_ages")
-    t, first = ages.scenario_time(game_dir, m["game"]), ages.first_fire(game_dir)
-    if t is None or first is None:
+    fire_meta = ages.metadata(game_dir, m["game"])
+    t = fire_meta.get("sim_identity", {}).get("scenario_time")
+    fires = ages.fire_times(game_dir)
+    if t is None or not fires:
         return "WRONG AGE: no scenario_time/volley log for the game frame"
-    past = [f for f in ages_fires(game_dir) if f <= t + 1e-6]
+    past = [f for f in fires if f <= t + 1e-6]
     if not past or abs((t - max(past)) - m["age"]) > AGE_TOL:
         return f"WRONG AGE: game frame age {t - max(past) if past else None} s vs manifest {m['age']} s"
-    fires = ages_fires(game_dir)
+    if bg_dir is not None:
+        if bg_dir.resolve() == game_dir.resolve():
+            return "BACKGROUND ARM: expected a separate no-fire directory"
+        if not any(bg_dir.glob("*sequence.log")):
+            return "BACKGROUND ARM: missing no-fire sequence log"
+        if ages.fire_times(bg_dir):
+            return "BACKGROUND ARM: forced fire recorded in the no-fire sequence"
+        for b in game_bg:
+            background = ages.metadata(Path(b).parent, Path(b).name)
+            sim = background.get("sim_identity", {})
+            fire_frame = fire_meta.get("sim_identity", {}).get("sim_frame")
+            if fire_frame is None or sim.get("sim_frame") != fire_frame or sim.get("scenario_time") != t:
+                return f"BACKGROUND TICK: {Path(b).name} differs from game tick {fire_frame} at {t} s"
+            keys = ("mission", "cap_pos", "cap_rot", "cap_proj", "cap_alt")
+            if any(fire_meta.get(key) is None or background.get(key) != fire_meta[key] for key in keys):
+                return f"BACKGROUND POSE: {Path(b).name} differs from the fire mission or rendered camera"
+        return ""
     for b in game_bg:
         bt = ages.scenario_time(game_dir, Path(b).name)
         recent = [bt - f for f in fires if bt is not None and 0 <= bt - f < BG_QUIET]
@@ -94,12 +113,6 @@ def check_isolation(game_dir: Path, m: dict, game_bg: "list[str]") -> str:
             return (f"BACKGROUND IS NOT PRE-VOLLEY: {Path(b).name} (scenario_time {bt}; a volley {min(recent):.2f} s earlier is still in flight)"
                     if recent else f"BACKGROUND IS NOT PRE-VOLLEY: {Path(b).name} (scenario_time {bt} is missing or after the fire frame {t})")
     return ""
-
-
-def ages_fires(game_dir: Path) -> "list[float]":
-    log = next(iter(sorted(game_dir.glob("*sequence.log"))), None)
-    rx = _load("fx_ages").FIRE
-    return [float(mm.group(1)) for line in log.read_text(errors="replace").splitlines() if (mm := rx.search(line))] if log else []
 
 
 def summarize(rows: "list[dict]") -> "list[dict]":
@@ -187,14 +200,17 @@ def cmd_report(a) -> int:
     rows = []
     for m in json.loads(a.manifest.read_text()):
         row = {k: m[k] for k in ("effect", "tag", "game", "age", "toy")}
-        game_bg = [str(a.game_dir / b) for b in (m.get("game_bg") or a.game_bg)]
+        bg_names = m.get("game_bg") or a.game_bg
+        if a.game_bg_dir is not None and not bg_names:
+            bg_names = [m["game"]]
+        game_bg = [str((a.game_bg_dir or a.game_dir) / b) for b in bg_names]
         paths = [a.game_dir / m["game"], a.toy_dir / m["toy"]] + [a.toy_dir / b for b in m["toy_bg"]] + [Path(p) for p in game_bg]
         missing = [str(p) for p in paths if not p.exists()]
         if not game_bg or missing:
             row["error"] = "missing " + (", ".join(missing) if missing else "game background (--game-bg)")
             rows.append(row)
             continue
-        bad = check_isolation(a.game_dir, m, game_bg)
+        bad = check_isolation(a.game_dir, m, game_bg, a.game_bg_dir)
         if bad:
             row["error"] = bad
             rows.append(row)
@@ -233,7 +249,8 @@ def main(argv=None) -> int:
     r.add_argument("--game-dir", type=Path, required=True)
     r.add_argument("--toy-dir", type=Path, required=True)
     r.add_argument("--out", type=Path, required=True)
-    r.add_argument("--game-bg", nargs="*", default=[], help="no-fire game frames (names in --game-dir) used when a manifest row has none")
+    r.add_argument("--game-bg-dir", type=Path, help="separate paused no-fire sequence at the same tick and camera")
+    r.add_argument("--game-bg", nargs="*", default=[], help="background PNG names; with --game-bg-dir the default is each fire PNG's name")
     r.add_argument("--not-run", nargs="*", default=[], metavar="EFFECT:TAG:REASON", help="families with no valid pair: listed as NOT RUN rows")
     r.add_argument("--thr", type=int, default=12)
     a = ap.parse_args(argv)

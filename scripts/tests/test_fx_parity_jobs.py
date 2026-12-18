@@ -140,3 +140,34 @@ def test_not_run_rows_fail_the_matrix(tmp_path):
     rc = fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game), "--toy-dir", str(toy), "--out", str(tmp_path / "out"),
                    "--game-bg", "seq_0001.png", "--not-run", "smoke:low12:no loadout"])
     assert rc == 1 and "NOT RUN: no loadout" in (tmp_path / "out" / "parity.md").read_text()
+
+
+@pytest.mark.parametrize(("drift", "verdict"), [
+    ({}, "match"),
+    ({"scenario_time": 5.298}, "INVALID: BACKGROUND TICK"),
+    ({"sim_frame": 160}, "INVALID: BACKGROUND TICK"),
+    ({"cap_rot": 45.0}, "INVALID: BACKGROUND POSE"),
+    ({"forced_fire": True}, "INVALID: BACKGROUND ARM"),
+])
+def test_separate_game_arms_require_same_tick_and_pose(tmp_path, drift, verdict):
+    game, toy, manifest = _fixture(tmp_path)
+    background = tmp_path / "background"
+    background.mkdir()
+    name = "seq_0007"
+    pose = {"mission": "mc2_01", "cap_pos": [1.0, 2.0, 3.0], "cap_rot": 90.0,
+            "cap_proj": 12.0, "cap_alt": 520.0}
+    sim = {"scenario_time": 5.297, "sim_frame": 159}
+    (game / f"{name}.json").write_text(json.dumps(dict(pose, sim_identity=sim)))
+    bg_sim = {key: drift.get(key, value) for key, value in sim.items()}
+    bg_pose = {key: drift.get(key, value) for key, value in pose.items()}
+    (background / f"{name}.json").write_text(json.dumps(dict(bg_pose, sim_identity=bg_sim)))
+    (background / f"{name}.png").write_bytes((game / "seq_0001.png").read_bytes())
+    (background / "run_sequence.log").write_text(
+        "[FX_FORCE_SPAWN v1] event=mech_fire slot=0 scenarioTime=5.0\n"
+        if drift.get("forced_fire") else "no-fire sequence\n"
+    )
+    out = tmp_path / "out"
+    rc = fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game),
+                   "--game-bg-dir", str(background), "--toy-dir", str(toy), "--out", str(out)])
+    assert rc == (0 if verdict == "match" else 1)
+    assert verdict in (out / "parity.md").read_text()
