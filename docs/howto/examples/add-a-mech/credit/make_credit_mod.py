@@ -18,8 +18,11 @@ import sys
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "chassis"))
-from make_chassis_mod import add_model_credit  # noqa: E402
+try:  # the credit writer lives next door in chassis/ (kept in one place)
+    sys.path.insert(0, str(HERE.parent / "chassis"))
+    from make_chassis_mod import add_model_credit  # noqa: E402
+except ImportError as e:
+    raise SystemExit(f"make_credit_mod.py needs ../chassis/make_chassis_mod.py next to it: {e}")
 
 
 def credited_inis(pak, mech, author, source):
