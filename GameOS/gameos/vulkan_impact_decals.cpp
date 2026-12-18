@@ -18,6 +18,7 @@
 #include "vulkan_impact_decals.h"
 #include "hitch_stats.h"
 #include "vk_render_infra.h"
+#include "vk_pipeline_registry.h"
 
 #include "../../RenderCore/ImpactDecals.h"
 #include "../../RenderCore/ImpactDecalAtlas.h"
@@ -139,6 +140,71 @@ void destroy(State* s) {
     s->disabled = disabled;
 }
 
+// ---- the pipelines' create info in one place (PERF-32 slice 13): build() makes the runtime pipelines from it and mc2vk::pipereg::enumerateImpactDecals captures the
+// same bytes. Viewport and scissor are both dynamic (the pass sets them per frame), so the create info does not depend on the resolution. ----
+// set: 0 depth, 1 scene normal (class alpha), 2 surface atlas, 3 normal atlas, 4 frame UBO, 5 decal SSBO
+void impact_set_bindings(VkDescriptorSetLayoutBinding (&b)[6]) {
+    for (uint32_t i = 0; i < 6; ++i) {
+        b[i].binding = i; b[i].descriptorCount = 1;
+        b[i].descriptorType = i < 4 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                    : (i == 4 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+        b[i].stageFlags = (i >= 4) ? (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT) : VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+}
+VkResult impact_make_layout(VkDevice dev, VkDescriptorSetLayout set, VkPipelineLayout* out) {
+    VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushMode)};
+    VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    plci.setLayoutCount = 1; plci.pSetLayouts = &set; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
+    return vkCreatePipelineLayout(dev, &plci, nullptr, out);
+}
+// Owns every nested struct; zeroed whole (padding included): a recipe key hashes these bytes.
+struct ImpactPipelineBuild {
+    ImpactPipelineBuild() { std::memset(static_cast<void*>(this), 0, sizeof *this); }
+    ImpactPipelineBuild(const ImpactPipelineBuild&) = delete;
+    ImpactPipelineBuild& operator=(const ImpactPipelineBuild&) = delete;
+    VkPipelineShaderStageCreateInfo st[2];
+    VkPipelineVertexInputStateCreateInfo vin;
+    VkPipelineInputAssemblyStateCreateInfo ia;
+    VkPipelineViewportStateCreateInfo vps;
+    VkPipelineRasterizationStateCreateInfo rs;
+    VkPipelineMultisampleStateCreateInfo ms;
+    VkPipelineColorBlendAttachmentState cba;
+    VkPipelineColorBlendStateCreateInfo cb;
+    VkDynamicState dyn[2];
+    VkPipelineDynamicStateCreateInfo dyns;
+    VkFormat colorFmt;
+    VkPipelineRenderingCreateInfo rendering;
+    VkGraphicsPipelineCreateInfo gp;
+};
+void impact_fill_pipeline(ImpactPipelineBuild& b, VkShaderModule vert, VkShaderModule frag, VkPipelineLayout layout, VkFormat colorFmt, bool additive) {
+    b.st[0].sType = b.st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    b.st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; b.st[0].module = vert; b.st[0].pName = "main";
+    b.st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; b.st[1].module = frag; b.st[1].pName = "main";
+    b.vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    b.ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO; b.ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    b.vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO; b.vps.viewportCount = 1; b.vps.scissorCount = 1;
+    b.rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    b.rs.polygonMode = VK_POLYGON_MODE_FILL; b.rs.cullMode = VK_CULL_MODE_NONE;   // the VS drops camera-facing faces
+    b.rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; b.rs.lineWidth = 1.0f;
+    b.ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO; b.ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    b.cba.blendEnable = VK_TRUE;
+    b.cba.srcColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_DST_COLOR;
+    b.cba.dstColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO;
+    b.cba.colorBlendOp = VK_BLEND_OP_ADD;
+    b.cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; b.cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    b.cba.alphaBlendOp = VK_BLEND_OP_ADD;
+    b.cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+    b.cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO; b.cb.attachmentCount = 1; b.cb.pAttachments = &b.cba;
+    b.dyn[0] = VK_DYNAMIC_STATE_VIEWPORT; b.dyn[1] = VK_DYNAMIC_STATE_SCISSOR;   // viewport: temporal AA jitters it per frame; scissor: the pass size
+    b.dyns.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO; b.dyns.dynamicStateCount = 2; b.dyns.pDynamicStates = b.dyn;
+    b.colorFmt = colorFmt;
+    b.rendering = mc2vk::dynrender::pipelineInfo(1, &b.colorFmt, VK_FORMAT_UNDEFINED);
+    b.gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    b.gp.stageCount = 2; b.gp.pStages = b.st; b.gp.pVertexInputState = &b.vin; b.gp.pInputAssemblyState = &b.ia;
+    b.gp.pDynamicState = &b.dyns; b.gp.pViewportState = &b.vps; b.gp.pRasterizationState = &b.rs; b.gp.pMultisampleState = &b.ms; b.gp.pColorBlendState = &b.cb;
+    b.gp.pNext = &b.rendering;
+    b.gp.layout = layout; b.gp.renderPass = VK_NULL_HANDLE; b.gp.subpass = 0;
+}
 
 bool build(State* s, int w, int h) {
     s->w = w; s->h = h;
@@ -188,12 +254,7 @@ bool build(State* s, int w, int h) {
     s->colorFmt = s->colorRes->format;   // pass: shared colour0 only, LOAD/STORE, layout-stable; dynamic rendering (pipelines carry the format)
     {   // set: 0 depth, 1 scene normal (class alpha), 2 surface atlas, 3 normal atlas, 4 frame UBO, 5 decal SSBO
         VkDescriptorSetLayoutBinding b[6]{};
-        for (uint32_t i = 0; i < 6; ++i) {
-            b[i].binding = i; b[i].descriptorCount = 1;
-            b[i].descriptorType = i < 4 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-                                        : (i == 4 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-            b[i].stageFlags = (i >= 4) ? (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT) : VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
+        impact_set_bindings(b);
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         lci.bindingCount = 6; lci.pBindings = b;
         if (!mc2vk::create(s->dsl, dev, [&](auto* o) { return vkCreateDescriptorSetLayout(dev, &lci, nullptr, o); })) return false;
@@ -229,48 +290,11 @@ bool build(State* s, int w, int h) {
         s->frag = mc2vk::OwnedShaderModule(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "impact_decal.frag.spv", nullptr));
         if (!s->vert || !s->frag) { decline("spv_load_failed"); return false; }
         const VkDescriptorSetLayout l = s->dsl.get();
-        VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushMode)};
-        VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        plci.setLayoutCount = 1; plci.pSetLayouts = &l; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
-        if (!mc2vk::create(s->playout, dev, [&](auto* o) { return vkCreatePipelineLayout(dev, &plci, nullptr, o); })) return false;
+        if (!mc2vk::create(s->playout, dev, [&](auto* o) { return impact_make_layout(dev, l, o); })) return false;
         auto make = [&](bool additive, mc2vk::OwnedPipeline& out, std::string_view name) {
-            VkPipelineShaderStageCreateInfo st[2]{};
-            st[0].sType = st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = s->vert.get(); st[0].pName = "main";
-            st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = s->frag.get(); st[1].pName = "main";
-            VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-            VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-            ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-            VkViewport vp{0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f};
-            VkRect2D sc{{0, 0}, {static_cast<uint32_t>(w), static_cast<uint32_t>(h)}};
-            VkPipelineViewportStateCreateInfo vps{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
-            vps.viewportCount = 1; vps.pViewports = &vp; vps.scissorCount = 1; vps.pScissors = &sc;
-            VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-            rs.polygonMode = VK_POLYGON_MODE_FILL; rs.cullMode = VK_CULL_MODE_NONE;   // the VS drops camera-facing faces
-            rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; rs.lineWidth = 1.0f;
-            VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-            ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-            VkPipelineColorBlendAttachmentState cba{};
-            cba.blendEnable = VK_TRUE;
-            cba.srcColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_DST_COLOR;
-            cba.dstColorBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO;
-            cba.colorBlendOp = VK_BLEND_OP_ADD;
-            cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-            cba.alphaBlendOp = VK_BLEND_OP_ADD;
-            cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
-            VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-            cb.attachmentCount = 1; cb.pAttachments = &cba;
-            VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-            gp.stageCount = 2; gp.pStages = st; gp.pVertexInputState = &vin; gp.pInputAssemblyState = &ia;
-            const VkDynamicState dynViewport = VK_DYNAMIC_STATE_VIEWPORT;   // temporal AA jitters the viewport per frame
-            VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-            dyns.dynamicStateCount = 1; dyns.pDynamicStates = &dynViewport;
-            gp.pDynamicState = &dyns;
-            gp.pViewportState = &vps; gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pColorBlendState = &cb;
-            const VkPipelineRenderingCreateInfo prci = mc2vk::dynrender::pipelineInfo(1, &s->colorFmt, VK_FORMAT_UNDEFINED);
-            gp.pNext = &prci;
-            gp.layout = s->playout.get(); gp.renderPass = VK_NULL_HANDLE; gp.subpass = 0;
-            if (!mc2vk::create(out, dev, [&](VkPipeline* o) { return mc2vk::infra::graphics(dev, VK_NULL_HANDLE, 1, &gp, nullptr, o); })) return false;
+            ImpactPipelineBuild b;
+            impact_fill_pipeline(b, s->vert.get(), s->frag.get(), s->playout.get(), s->colorFmt, additive);
+            if (!mc2vk::create(out, dev, [&](VkPipeline* o) { return mc2vk::infra::graphics(dev, VK_NULL_HANDLE, 1, &b.gp, nullptr, o); })) return false;
             mc2vk::nameObject(dev, out.get(), name);
             return true;
         };
@@ -312,6 +336,29 @@ void fillFrame(FrameUbo& u, const gosPostProcess& pp, int w, int h) {
 }
 
 }  // namespace
+
+// ---- pipeline registry (PERF-32 slice 13): the multiply and additive pipelines, described from the device and the scene colour format alone. ----
+void mc2vk::pipereg::enumerateImpactDecals(const Environment& env, const warm::ShaderFn& shaders, std::vector<warm::RegistryRecipe>& out) {
+    const VkDevice dev = env.device;
+    if (dev == VK_NULL_HANDLE) return;
+    const mc2vk::OwnedShaderModule vert(dev, vk_island_util::loadSpv(dev, env.spvDir + "impact_decal.vert.spv", nullptr));
+    const mc2vk::OwnedShaderModule frag(dev, vk_island_util::loadSpv(dev, env.spvDir + "impact_decal.frag.spv", nullptr));
+    if (!vert || !frag) return;
+    VkDescriptorSetLayoutBinding b[6]{};
+    impact_set_bindings(b);
+    VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    lci.bindingCount = 6; lci.pBindings = b;
+    VkDescriptorSetLayout dsl = VK_NULL_HANDLE; VkPipelineLayout pl = VK_NULL_HANDLE;
+    if (vkCreateDescriptorSetLayout(dev, &lci, nullptr, &dsl) == VK_SUCCESS && impact_make_layout(dev, dsl, &pl) == VK_SUCCESS) {
+        ImpactPipelineBuild mul, add;
+        impact_fill_pipeline(mul, vert.get(), frag.get(), pl, env.sceneColor, false);
+        out.push_back({"decals", "multiply", warm::captureGraphics(mul.gp, shaders)});
+        impact_fill_pipeline(add, vert.get(), frag.get(), pl, env.sceneColor, true);
+        out.push_back({"decals", "additive", warm::captureGraphics(add.gp, shaders)});
+    }
+    if (pl) vkDestroyPipelineLayout(dev, pl, nullptr);
+    if (dsl) vkDestroyDescriptorSetLayout(dev, dsl, nullptr);
+}
 
 extern "C" void mc2_vk_impact_decals_destroy() {
     if (g_state) { destroy(g_state.get()); g_state.reset(); }
@@ -415,6 +462,8 @@ extern "C" int mc2_vk_impact_decals_run(int w, int h) {
         const VkImageView colorView = s->colorRes->view.get();
         mc2vk::dynrender::beginLoad(ctx, cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1, &colorView, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED);
         mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
+        const VkRect2D scissor{{0, 0}, {static_cast<uint32_t>(w), static_cast<uint32_t>(h)}};
+        vkCmdSetScissor(cb, 0, 1, &scissor);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &s->set[slot], 0, nullptr);
         PushMode pm{};
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->mulPipe.get());

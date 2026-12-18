@@ -5,6 +5,8 @@ std::vector<warm::RegistryRecipe> enumerateAll(const Environment& env, const war
     std::vector<warm::RegistryRecipe> out;
     enumerateTerrain(env, shaders, out);   // explicit, deterministic order: the order the game first needs the islands
     enumerateProps(env, shaders, out);
+    enumerateSky(env, shaders, out);
+    enumerateImpactDecals(env, shaders, out);
     return out;
 }
 }
