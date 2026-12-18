@@ -274,6 +274,10 @@ public:
 	std::vector<mc2::career::Contract> careerOffers();          // in order: qualified Carver V missions the campaign offers now
 	std::string			launchCareerContract();                     // fresh qualify + launchRefusal, then setCurrentMission + career.launch
 	mc2::career::RosterFacts careerRoster();                         // the logistics roster as ids (proof: a launch leaves it untouched)
+	// GAMEPLAY-18.6 (B3). careerDebrief: Logistics::start(log_RESULTS) calls it for every single-player mission end; a deployed contract
+	// goes to debrief (won only on its own mission). settleCareer pays the contract's own delta into the C-bills once and mirrors them.
+	void				careerDebrief( bool won );
+	std::string			settleCareer();
 	// An in-session mod-layer switch: everything read from the old layers (components, pilots, variants, vehicles, buildings, the
 	// campaign tree) is dropped and the front-end data loads again from the new ones. Every screen's pointer into it is stale after.
 	void				reloadForModLayers();

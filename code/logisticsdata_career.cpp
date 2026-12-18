@@ -81,3 +81,44 @@ std::string LogisticsData::launchCareerContract()
 	if ( !kept ) MC2_LOG(Core, Error, "[CAREER v1] event=roster_changed mission={}: a career launch must never reset the company", mission);
 	return {};
 }
+
+void LogisticsData::careerDebrief( bool won )
+{
+	namespace cr = mc2::career;
+	if ( career.phase != cr::Phase::deployed || !career.contract ) return;   // not a career mission, or already debriefed
+	const std::string played = getCurrentMission();
+	const auto result = cr::debriefResult( career, played, won );
+	const long id = career.contract->id;
+	if ( !career.finish( id, result ) )
+	{
+		MC2_LOG(Core, Error, "[CAREER v1] event=debrief_refused contract={} played={}", id, played);
+		return;
+	}
+	MC2_LOG(Core, Info, "[CAREER v1] event=debrief contract={} mission={} played={} won={} cbills={}", id, career.contract->source.mission,
+		played, result.won ? 1 : 0, getCBills());
+}
+
+std::string LogisticsData::settleCareer()
+{
+	namespace cr = mc2::career;
+	if ( career.phase != cr::Phase::debrief || !career.contract ) return "no contract is waiting to settle";
+	// The campaign already paid this mission's objectives into the C-bills (setMissionCompleted). The contract's own pay and fees (both
+	// 0 in career B) go into the same ledger once, here; career.funds then mirrors the ledger (B decision 1: one money source).
+	const long id = career.contract->id;
+	const long delta = career.settlementDelta();
+	const long before = getCBills();
+	auto trial = career;
+	if ( !trial.settle( id, before + delta ) ) return "the contract cannot be settled: a save bound would be passed";
+	if ( delta > 0 ) addCBills( static_cast<int>( delta ) );
+	else if ( delta < 0 ) decrementCBills( static_cast<int>( -delta ) );
+	if ( !career.settle( id, getCBills() ) )
+	{
+		if ( delta > 0 ) decrementCBills( static_cast<int>( delta ) );   // the ledger refused the balance: put it back, settle nothing
+		else if ( delta < 0 ) addCBills( static_cast<int>( -delta ) );
+		MC2_LOG(Core, Error, "[CAREER v1] event=settle_refused contract={} cbills={} delta={}", id, getCBills(), delta);
+		return "the contract could not be settled";
+	}
+	MC2_LOG(Core, Info, "[CAREER v1] event=settle contract={} won={} delta={} cbills_before={} cbills={} funds={} day={} reputation={}", id,
+		career.result.won ? 1 : 0, delta, before, getCBills(), career.funds, career.day, career.reputation);
+	return {};
+}

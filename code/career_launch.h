@@ -40,6 +40,12 @@ inline std::string launchRefusal(const State& s, const MissionSource& fresh, boo
     return {};
 }
 
+// GAMEPLAY-18.6 (career B3): the debrief of a deployed contract. A player can pick another available campaign mission in logistics
+// after a launch: only the contract's own mission can win it. No career fees in B (repair fees are GAMEPLAY-18.14).
+inline Result debriefResult(const State& s, std::string_view playedMission, bool won) {
+    return {won && s.contract && mc2::str::iequals(playedMission, s.contract->source.mission), 0};
+}
+
 // In-order offers (B): the qualified catalog, kept to the missions the campaign makes available now (its current group), in
 // catalog order. A mission the campaign does not offer yet is never on the board, so the company plays the campaign in order.
 class CampaignOrderGenerator final : public ContractGenerator {
