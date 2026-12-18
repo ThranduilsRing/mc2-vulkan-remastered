@@ -25,11 +25,7 @@
 #include <utility>
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
+#include "Platform/Process.hpp"
 #endif
 
 namespace mc2::net {
@@ -824,11 +820,7 @@ void testLobbyReadFailure() {
 }
 // Per-process scratch names: concurrent unit runs (merges, lanes) must not share a test directory.
 static std::string testScratch(std::string_view name) {
-#ifdef _WIN32
-    return std::string(name) + "-" + std::to_string(_getpid());
-#else
-    return std::string(name) + "-" + std::to_string(getpid());
-#endif
+    return std::string(name) + "-" + std::to_string(mc2::platform::ProcessId());
 }
 void testUserDirectoryLifecycle() {
     const auto previous = userDirectory;
