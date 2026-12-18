@@ -22,6 +22,9 @@
 #include "mc2fmt.h"
 #include "audio_resample.h"
 #include "utils/mc2log.h"
+#include "audio_focus_mute.h"
+#include "audio_device_pick.h"
+#include "gos_render.h"
 
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -94,7 +97,7 @@ class SoundEngine {
         std::unique_ptr<WavWorker> wavWorker;
         SoundEngine():frequency_(0), format_(SDL_AUDIO_UNKNOWN), channels_(0), chunksize_(0), is_initialized_(false) {}
         std::array<const void*, 32> startCaller{};
-        bool init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo);
+        bool init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo, const std::string& preferredDevice = std::string());
         void destroy();
 
         size_t addAudio(gosAudio* audio) {
@@ -139,10 +142,18 @@ class SoundEngine {
             return format != format_ || channels != channels_ || freq != frequency_;
         }
 
+        void setBackgroundMute(bool on) { focusMute_.enabled = on; }
+        void focusTick(bool unfocused) {
+            if (!mixer) return;
+            const float g = focusMute_.update(unfocused, MIX_GetMixerGain(mixer));
+            if (g >= 0.0f) MIX_SetMixerGain(mixer, g);
+        }
+
         MIX_Mixer* mixer = nullptr;
         std::array<MIX_Track*, 32> tracks{};
         static const int NUM_CHANNELS = 32;
     private:
+        AudioFocusMute focusMute_;
         std::vector<gosAudio*> audioList_;
         size_t nextAdmissionId_ = 0;
         int frequency_; // Hz
@@ -157,7 +168,18 @@ class SoundEngine {
 };
 
 
-bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo) {
+static void listPlaybackDevices(std::vector<SDL_AudioDeviceID>& ids, std::vector<std::string>& names) {
+    int count = 0;
+    SDL_AudioDeviceID* devs = SDL_GetAudioPlaybackDevices(&count);
+    for (int i = 0; devs && i < count; ++i) {
+        const char* n = SDL_GetAudioDeviceName(devs[i]);
+        ids.push_back(devs[i]);
+        names.push_back(n ? n : "");
+    }
+    SDL_free(devs);
+}
+
+bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo, const std::string& preferredDevice) {
 
     if(!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         STOP(("Failed to initialize SoundEngine: MSDL_InitSubSystem: %s\n", SDL_GetError()));
@@ -165,10 +187,19 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
 
     if (!MIX_Init()) { SDL_QuitSubSystem(SDL_INIT_AUDIO); return false; }
     SDL_AudioSpec requested{SDL_AUDIO_F32, b_stereo ? 2 : 1, (std::min)(frequency, 48000)};
-    mixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &requested);
+    SDL_AudioDeviceID deviceId = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+    if (!preferredDevice.empty()) {
+        std::vector<SDL_AudioDeviceID> ids;
+        std::vector<std::string> names;
+        listPlaybackDevices(ids, names);
+        const int pick = audioPickDevice(names, preferredDevice);
+        if (pick >= 0) deviceId = ids[pick];
+        else MC2_LOG(Audio, Warn, "Audio device '{}' not found, using the default device", preferredDevice);
+    }
+    mixer = MIX_CreateMixerDevice(deviceId, &requested);
     if (!mixer) {
         requested.format = SDL_AUDIO_S16;
-        mixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &requested);
+        mixer = MIX_CreateMixerDevice(deviceId, &requested);
     }
     if (!mixer) { MIX_Quit(); SDL_QuitSubSystem(SDL_INIT_AUDIO); return false; }
     SDL_AudioSpec actual{};
@@ -224,15 +255,23 @@ MIX_Track* gosAudio_GetTrack(int channel) { return g_sound_engine ? g_sound_engi
 
 ////////////////////////////////////////////////////////////////////////////////
 // possibly pass parameters
-bool gos_CreateAudio() {
+bool gos_CreateAudioOn(const std::string& preferredDevice) {
     if(!g_sound_engine) {
         auto engine = std::make_unique<SoundEngine>();
-        if (!engine->init(48000, true, true, true))
+        if (!engine->init(48000, true, true, true, preferredDevice))
             return false;
         g_sound_engine = engine.release();
     }
     return true;
 }
+
+bool gos_CreateAudio() { return gos_CreateAudioOn(std::string()); }
+
+// Per-frame: applies the background-mute edge. Default off, so behaviour is unchanged.
+void gosAudio_FocusTick() {
+    if (g_sound_engine) g_sound_engine->focusTick(gos_WindowUnfocused());
+}
+void gosAudio_SetBackgroundMute(bool on) { if (g_sound_engine) g_sound_engine->setBackgroundMute(on); }
 
 ////////////////////////////////////////////////////////////////////////////////
 void gos_DestroyAudio() {

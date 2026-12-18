@@ -55,6 +55,8 @@ add_executable(mc2_tests
     test_canon_variants.cpp
     test_mech_feed_ready.cpp
     test_cloud_threshold_band.cpp
+    test_audio_focus_mute.cpp
+    test_audio_device_pick.cpp
     test_sdr_output.cpp
     test_hdr_output.cpp
     test_surface_format.cpp

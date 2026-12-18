@@ -587,6 +587,7 @@ static void draw_screen( void )
             }
             { ZoneScopedN("Camera.UpdateRenderers gos_RendererEndFrame"); mc2_hitch2::Scope hitchEnd("draw.rendererEndFrame"); gos_RendererEndFrame(); }
         }
+        gosAudio_FocusTick();
         { mc2_hitch2::Scope hitchBanner("draw.banner"); RenderWorld::frameBannerTick(); }  // M1 Task 14 (m2 fix: post-EndFrame)
     }
 
