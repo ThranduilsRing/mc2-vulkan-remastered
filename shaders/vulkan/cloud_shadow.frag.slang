@@ -23,6 +23,7 @@
 // default mat4; Slang then reads the matrix as the GLSL transpose, so the
 // reconstruction is mul(transpose(u.invViewProj), v) (docs/shaders-slang.md).
 #include "include/cloud_field.slang"
+#include "include/contact_shadow.slang"
 
 [[vk::binding(0, 0)]] Sampler2D<float4> sceneDepthTex;
 
@@ -38,6 +39,9 @@
 //   cloudEnable    @ 96  (int)
 //   cloudWaterElev @100  cloudWaterScale @104 (floats)
 //   sunDirCloudH   @112  (vec4: xyz unit vector toward sun, Z-up; w cloud-base height wu)
+//   fowParams      @128  fowCircles @144 (64 x vec4)
+//   viewProj       @1168 (mat4, column-major raw bytes; LIGHTING-25 contact march)
+//   contact        @1232 (vec4: x strength (0 = off), y ray length wu, z thickness wu, w unused)
 struct CloudFxParams {
     row_major float4x4 invViewProj;
     float2  cloudScroll;
@@ -52,6 +56,8 @@ struct CloudFxParams {
     float4  sunDirCloudH;
     float4  fowParams;       // @128 x = circle count, y = strength, z = feather
     float4  fowCircles[64];  // @144 xy = world centre, z = radius (wu)
+    row_major float4x4 viewProj;   // @1168 LIGHTING-25 contact shadows: projects the march back to the screen
+    float4  contact;         // @1232 x = strength (0 = off, the shipped look), y = ray length wu, z = thickness wu
 };
 
 [[vk::binding(1, 0)]]
@@ -107,6 +113,23 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0
             cov = max(cov, 1.0 - smoothstep(c.z * (1.0 - u.fowParams.z), c.z, distance(worldPos.xy, c.xy)));
         }
         factor *= 1.0 - u.fowParams.y * (1.0 - cov);
+    }
+    // LIGHTING-25 contact shadows (default OFF: contact.x == 0). Only surfaces that face the sun lose light; the facet normal comes
+    // from the depth derivatives (this pass reads no G-buffer normal). The darkening multiplies the lit pixel, like the cloud term.
+    if (u.contact.x > 0.0) {
+        float3 facet = cross(ddx(worldPos), ddy(worldPos));
+        float facing = 1.0;
+        if (dot(facet, facet) > 1e-12) {
+            facet = normalize(facet);
+            if (dot(facet, contactEye(u.invViewProj) - worldPos) < 0.0) facet = -facet;   // a visible surface faces the camera
+            facing = saturate(dot(facet, u.sunDirCloudH.xyz) * 4.0);   // sun-away faces have no direct light to lose
+        }
+        uint depthW, depthH;
+        sceneDepthTex.GetDimensions(depthW, depthH);
+        float2 pixel = TexCoord * float2(float(depthW), float(depthH));
+        float occ = contactShadowOcclusion(sceneDepthTex, u.viewProj, u.invViewProj, pixel, worldPos, u.sunDirCloudH.xyz,
+                                           u.contact.y, u.contact.z);
+        factor *= 1.0 - u.contact.x * facing * occ;
     }
 
     if (factor == 1.0) discard;
