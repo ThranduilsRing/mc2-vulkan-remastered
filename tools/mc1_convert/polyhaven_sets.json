@@ -1,0 +1,450 @@
+{
+ "schema": 1,
+ "resolution": "2k",
+ "families": {
+  "grass": {
+   "primary": "aerial_grass_rock",
+   "alt": "sparse_grass",
+   "note": "primary kept: MC1 is dark green (~59,62,30); neither Poly Haven option matches hue/brightness exactly, grade at cook (342)",
+   "files": [
+    {
+     "slug": "aerial_grass_rock",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_grass_rock/aerial_grass_rock_diff_2k.jpg",
+     "file": "aerial_grass_rock/aerial_grass_rock_diff_2k.jpg",
+     "sha256": "1a2ddfa4652adbe00447b940c40019d46f4b88245bc1b341cdf622c2110b7bc5",
+     "bytes": 2624635
+    },
+    {
+     "slug": "aerial_grass_rock",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_grass_rock/aerial_grass_rock_nor_gl_2k.jpg",
+     "file": "aerial_grass_rock/aerial_grass_rock_nor_gl_2k.jpg",
+     "sha256": "c6aa14b042ce243f93a6ca807f46a085711c23ad316b104578e92df7770ee285",
+     "bytes": 3799025
+    },
+    {
+     "slug": "sparse_grass",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sparse_grass/sparse_grass_diff_2k.jpg",
+     "file": "sparse_grass/sparse_grass_diff_2k.jpg",
+     "sha256": "3b655de96161164bf2324e136b3409ad8417c9f94750bc008e9c93ee507c2fac",
+     "bytes": 3733797
+    },
+    {
+     "slug": "sparse_grass",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sparse_grass/sparse_grass_nor_gl_2k.jpg",
+     "file": "sparse_grass/sparse_grass_nor_gl_2k.jpg",
+     "sha256": "5539a5913653a106a4e8a699a1d288f0b41907775b5fb36156ef5be2e937718b",
+     "bytes": 5892473
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Amal Kumar",
+    "Rob Tuytel"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "forest": {
+   "primary": "forrest_ground_01",
+   "alt": "forest_leaves_02",
+   "note": "primary kept: MC1 is dark green (~59,62,30); neither Poly Haven option matches hue/brightness exactly, grade at cook (342)",
+   "files": [
+    {
+     "slug": "forrest_ground_01",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forrest_ground_01/forrest_ground_01_diff_2k.jpg",
+     "file": "forrest_ground_01/forrest_ground_01_diff_2k.jpg",
+     "sha256": "e4d557ff61a0b42712a58e8a2e91c6010738977d4e172b7af47abd7d406ae735",
+     "bytes": 3077552
+    },
+    {
+     "slug": "forrest_ground_01",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forrest_ground_01/forrest_ground_01_nor_gl_2k.jpg",
+     "file": "forrest_ground_01/forrest_ground_01_nor_gl_2k.jpg",
+     "sha256": "aa23fa930c6303490f842f7c016c19d838263e8e4538d42508a9332e3fd76b69",
+     "bytes": 5551101
+    },
+    {
+     "slug": "forest_leaves_02",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_diffuse_2k.jpg",
+     "file": "forest_leaves_02/forest_leaves_02_diff_2k.jpg",
+     "sha256": "9c38b2b151a0415457a6914966422cfca5a546c94674442e5395e0b1e908a196",
+     "bytes": 1668009
+    },
+    {
+     "slug": "forest_leaves_02",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_leaves_02/forest_leaves_02_nor_gl_2k.jpg",
+     "file": "forest_leaves_02/forest_leaves_02_nor_gl_2k.jpg",
+     "sha256": "af0346114834c347a8d6a138f6ea16a97b0bec8d6e4db32c24f1c7e482163235",
+     "bytes": 2323898
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "dirt": {
+   "primary": "dirt_aerial_03",
+   "alt": "brown_mud_02",
+   "note": "primary kept: matches MC1 colour and scale",
+   "files": [
+    {
+     "slug": "dirt_aerial_03",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt_aerial_03/dirt_aerial_03_diff_2k.jpg",
+     "file": "dirt_aerial_03/dirt_aerial_03_diff_2k.jpg",
+     "sha256": "ababa6da0b641cc44c54837c5166fd0ed37eb5408013a9d339b84b2d958a8822",
+     "bytes": 1115831
+    },
+    {
+     "slug": "dirt_aerial_03",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dirt_aerial_03/dirt_aerial_03_nor_gl_2k.jpg",
+     "file": "dirt_aerial_03/dirt_aerial_03_nor_gl_2k.jpg",
+     "sha256": "0145bb07748fce16bc7fd59ec1a6c68de50777c4c3af7bab983f35d263efc3df",
+     "bytes": 1325847
+    },
+    {
+     "slug": "brown_mud_02",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_02/brown_mud_02_diff_2k.jpg",
+     "file": "brown_mud_02/brown_mud_02_diff_2k.jpg",
+     "sha256": "5c735b1df784ab1990f4e209c55d27fa4e7a19508e40484ed5aa783266783726",
+     "bytes": 2163682
+    },
+    {
+     "slug": "brown_mud_02",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_02/brown_mud_02_nor_gl_2k.jpg",
+     "file": "brown_mud_02/brown_mud_02_nor_gl_2k.jpg",
+     "sha256": "3d6eec0adba8fd514d5634c56f806ad40206975c3ef17de1e2468b9e3ebcf719",
+     "bytes": 4234657
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "mud": {
+   "primary": "brown_mud_02",
+   "alt": "brown_mud_leaves_01",
+   "note": "swapped: aerial_mud_1 is a striped plank-like surface, nothing like MC1 mud; brown_mud_02 is dark brown (77,68,55). aerial_mud_1 dropped",
+   "files": [
+    {
+     "slug": "brown_mud_02",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_02/brown_mud_02_diff_2k.jpg",
+     "file": "brown_mud_02/brown_mud_02_diff_2k.jpg",
+     "sha256": "5c735b1df784ab1990f4e209c55d27fa4e7a19508e40484ed5aa783266783726",
+     "bytes": 2163682
+    },
+    {
+     "slug": "brown_mud_02",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_02/brown_mud_02_nor_gl_2k.jpg",
+     "file": "brown_mud_02/brown_mud_02_nor_gl_2k.jpg",
+     "sha256": "3d6eec0adba8fd514d5634c56f806ad40206975c3ef17de1e2468b9e3ebcf719",
+     "bytes": 4234657
+    },
+    {
+     "slug": "brown_mud_leaves_01",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_leaves_01/brown_mud_leaves_01_diff_2k.jpg",
+     "file": "brown_mud_leaves_01/brown_mud_leaves_01_diff_2k.jpg",
+     "sha256": "29c997d77f56e4ea16d3e998a306be0c17fddb28ab4822657c7cd8249040ffda",
+     "bytes": 4539452
+    },
+    {
+     "slug": "brown_mud_leaves_01",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_mud_leaves_01/brown_mud_leaves_01_nor_gl_2k.jpg",
+     "file": "brown_mud_leaves_01/brown_mud_leaves_01_nor_gl_2k.jpg",
+     "sha256": "b6ec386e00d9d2a1c3a1da6a98a67066b0dfaa88ddb779341df29700cf081bdf",
+     "bytes": 5688696
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "rock": {
+   "primary": "rocks_ground_02",
+   "alt": "aerial_rocks_02",
+   "note": "primary kept: matches MC1 colour and scale",
+   "files": [
+    {
+     "slug": "rocks_ground_02",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocks_ground_02/rocks_ground_02_col_2k.jpg",
+     "file": "rocks_ground_02/rocks_ground_02_diff_2k.jpg",
+     "sha256": "a2a4fc4e10a307ca6e345e0df50d6115ba1058174de915bfcfdd5ff3f49dc2fa",
+     "bytes": 3224700
+    },
+    {
+     "slug": "rocks_ground_02",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocks_ground_02/rocks_ground_02_nor_gl_2k.jpg",
+     "file": "rocks_ground_02/rocks_ground_02_nor_gl_2k.jpg",
+     "sha256": "bde35636a0c548e57006917287e067d11abf3bfac2d70373162deb171ca9a4ef",
+     "bytes": 5387529
+    },
+    {
+     "slug": "aerial_rocks_02",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_rocks_02/aerial_rocks_02_diff_2k.jpg",
+     "file": "aerial_rocks_02/aerial_rocks_02_diff_2k.jpg",
+     "sha256": "f759d2471cb6a4b3b37d0a5a249adbad1d4d48d67825f37622a603dac8d9bb22",
+     "bytes": 2914545
+    },
+    {
+     "slug": "aerial_rocks_02",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_rocks_02/aerial_rocks_02_nor_gl_2k.jpg",
+     "file": "aerial_rocks_02/aerial_rocks_02_nor_gl_2k.jpg",
+     "sha256": "e7ad2a65b446ef70c3eb8b32267bee74d91d9759ed52c349c38e34cfd62d079e",
+     "bytes": 4300188
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "sand": {
+   "primary": "aerial_beach_01",
+   "alt": "coast_sand_rocks_02",
+   "note": "primary kept: matches MC1 colour and scale",
+   "files": [
+    {
+     "slug": "aerial_beach_01",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_beach_01/aerial_beach_01_diff_2k.jpg",
+     "file": "aerial_beach_01/aerial_beach_01_diff_2k.jpg",
+     "sha256": "1803d7e2861b304bea6d2e124dcd4c657fcb93843b84c17bb2db98ce48a87e4e",
+     "bytes": 457152
+    },
+    {
+     "slug": "aerial_beach_01",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_beach_01/aerial_beach_01_nor_gl_2k.jpg",
+     "file": "aerial_beach_01/aerial_beach_01_nor_gl_2k.jpg",
+     "sha256": "0f35185b7225fe2027897bb7e4586c7deb048817524f1ed104fdae7ce80bdc06",
+     "bytes": 863847
+    },
+    {
+     "slug": "coast_sand_rocks_02",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/coast_sand_rocks_02/coast_sand_rocks_02_diff_2k.jpg",
+     "file": "coast_sand_rocks_02/coast_sand_rocks_02_diff_2k.jpg",
+     "sha256": "98a8850f24cba18e4c99e46c56f5675f910809ee7f75df3e8587ec9e27088ed6",
+     "bytes": 2905160
+    },
+    {
+     "slug": "coast_sand_rocks_02",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/coast_sand_rocks_02/coast_sand_rocks_02_nor_gl_2k.jpg",
+     "file": "coast_sand_rocks_02/coast_sand_rocks_02_nor_gl_2k.jpg",
+     "sha256": "e75cd105d218aae5bf669630635e6753a78f6325bc799be3d0ee8b974853a84d",
+     "bytes": 4810192
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "concrete": {
+   "primary": "concrete_pavement",
+   "alt": "concrete_floor_worn_001",
+   "note": "primary kept: matches MC1 colour and scale",
+   "files": [
+    {
+     "slug": "concrete_pavement",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_pavement/concrete_pavement_diff_2k.jpg",
+     "file": "concrete_pavement/concrete_pavement_diff_2k.jpg",
+     "sha256": "e5a1cecfe7765cc0b24a6ab0abf492bd21c9e7af64e97fc46ef6021d0645fbd3",
+     "bytes": 3817566
+    },
+    {
+     "slug": "concrete_pavement",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_pavement/concrete_pavement_nor_gl_2k.jpg",
+     "file": "concrete_pavement/concrete_pavement_nor_gl_2k.jpg",
+     "sha256": "72def937e418ccc9d7736c9b1f51ae22a127fa2a53a54f4d1fe4d3cf828b781c",
+     "bytes": 5179971
+    },
+    {
+     "slug": "concrete_floor_worn_001",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_floor_worn_001/concrete_floor_worn_001_diff_2k.jpg",
+     "file": "concrete_floor_worn_001/concrete_floor_worn_001_diff_2k.jpg",
+     "sha256": "e29b45cdcd6d02fae3c087c456196ffa750779a9b62e7071aa3831dc322a0cc4",
+     "bytes": 482906
+    },
+    {
+     "slug": "concrete_floor_worn_001",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_floor_worn_001/concrete_floor_worn_001_nor_gl_2k.jpg",
+     "file": "concrete_floor_worn_001/concrete_floor_worn_001_nor_gl_2k.jpg",
+     "sha256": "3b782137e34d63fd59b2e92b4e27b2ee4d082caf9dd23f00dc7ab4da5513daef",
+     "bytes": 870609
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Charlotte Baglioni",
+    "Dimitrios Savva",
+    "Rico Cilliers"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "road": {
+   "primary": "aerial_asphalt_01",
+   "alt": "gravel_road",
+   "note": "swapped: gravel_road is orange-brown, MC1 road/airstrip tiles are grey asphalt with markings (sheet: concrete row)",
+   "files": [
+    {
+     "slug": "aerial_asphalt_01",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_diff_2k.jpg",
+     "file": "aerial_asphalt_01/aerial_asphalt_01_diff_2k.jpg",
+     "sha256": "a85ce28b8e6ed90acb0234832969b27f5b73fe055a0d5b94f34fc2943d319fb5",
+     "bytes": 2802005
+    },
+    {
+     "slug": "aerial_asphalt_01",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_nor_gl_2k.jpg",
+     "file": "aerial_asphalt_01/aerial_asphalt_01_nor_gl_2k.jpg",
+     "sha256": "cb7e5b75ff47ad672ab820f71b77566419b612e52e7791c5ed90a7fa27b71807",
+     "bytes": 2751902
+    },
+    {
+     "slug": "gravel_road",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_road/gravel_road_diff_2k.jpg",
+     "file": "gravel_road/gravel_road_diff_2k.jpg",
+     "sha256": "6313bb65816f2890a247cb9a5bae003ddef98cf55099d5abaf543a88e0ab3180",
+     "bytes": 2871851
+    },
+    {
+     "slug": "gravel_road",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gravel_road/gravel_road_nor_gl_2k.jpg",
+     "file": "gravel_road/gravel_road_nor_gl_2k.jpg",
+     "sha256": "4fc9dfc7ebfe58e531225dc55b9c89d89c1abb51670e62da086f2a8fa4fb71db",
+     "bytes": 3613956
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Amal Kumar",
+    "Rob Tuytel"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "snow": {
+   "primary": "snow_field_aerial",
+   "alt": "snow_02",
+   "note": "primary kept: matches MC1 colour and scale; no MC1 atlas tile for snow so judged on mean colour",
+   "files": [
+    {
+     "slug": "snow_field_aerial",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_field_aerial/snow_field_aerial_col_2k.jpg",
+     "file": "snow_field_aerial/snow_field_aerial_diff_2k.jpg",
+     "sha256": "aa52efea36819ea5bdbefad370cbcd587952f622eb526218bcfa0c72c3fd047a",
+     "bytes": 2769596
+    },
+    {
+     "slug": "snow_field_aerial",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_field_aerial/snow_field_aerial_nor_gl_2k.jpg",
+     "file": "snow_field_aerial/snow_field_aerial_nor_gl_2k.jpg",
+     "sha256": "1b5807059f13b46adfef3aa8fbbaea61495f3ff97659145a2430f2e1e0f684b3",
+     "bytes": 2320174
+    },
+    {
+     "slug": "snow_02",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_02/snow_02_diff_2k.jpg",
+     "file": "snow_02/snow_02_diff_2k.jpg",
+     "sha256": "d185c2853c7e674161789db4eed1c5708d85e4f6e3dcb5698209568adf02aa98",
+     "bytes": 1314409
+    },
+    {
+     "slug": "snow_02",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_02/snow_02_nor_gl_2k.jpg",
+     "file": "snow_02/snow_02_nor_gl_2k.jpg",
+     "sha256": "288539ee33387e91035be4dc8d10da574bf6a95c8374d33b6b1dc465c6949e8f",
+     "bytes": 4761595
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "ash": {
+   "primary": "burned_ground_01",
+   "alt": null,
+   "note": "primary kept: matches MC1 colour and scale",
+   "files": [
+    {
+     "slug": "burned_ground_01",
+     "map": "Diffuse",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/burned_ground_01/burned_ground_01_diff_2k.jpg",
+     "file": "burned_ground_01/burned_ground_01_diff_2k.jpg",
+     "sha256": "3d7f67558e6ec57a50b56e196c37665ea4a1b3d7f8dc4049618f9002e08c109d",
+     "bytes": 4127752
+    },
+    {
+     "slug": "burned_ground_01",
+     "map": "nor_gl",
+     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/burned_ground_01/burned_ground_01_nor_gl_2k.jpg",
+     "file": "burned_ground_01/burned_ground_01_nor_gl_2k.jpg",
+     "sha256": "703e907fe5cdf952aea61134600be985453da66d1a6d88519e5b7cd71d93c9f0",
+     "bytes": 1433507
+    }
+   ],
+   "licence": "CC0-1.0",
+   "licence_url": "https://polyhaven.com/license",
+   "authors": [
+    "Rob Tuytel"
+   ],
+   "retrieved": "2026-12-17"
+  },
+  "water": {
+   "alias_of": "sand"
+  },
+  "void": {
+   "alias_of": "dirt"
+  }
+ }
+}
