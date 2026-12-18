@@ -31,6 +31,13 @@ def resolve(deploy, name):
                          **nofocus.hidden_kwargs())
     return json.loads(out.stdout)
 
+def campaign_config(deploy, name):
+    """MC1 port campaigns (data/campaign/mc1_base.fit, mc1_dm.fit) are bare fits with no mod folder; everything else goes through the resolver."""
+    if name.startswith("mc1_") and (Path(deploy) / "data" / "campaign" / f"{name}.fit").is_file():
+        return {"active_mod": "", "mc2_mod_deps_string": "", "fit": name, "expected_missions": None}
+    return resolve(deploy, name)
+
+
 def newest_crash(deploy):
     dirs = sorted(glob.glob(os.path.join(deploy, "crashes", "crash_*")), key=os.path.getmtime)
     return dirs[-1] if dirs else None
@@ -38,29 +45,48 @@ def newest_crash(deploy):
 
 class PlaythroughReceipt:
     """A natural verdict is only a win receipt after logistics advances."""
-    def __init__(self, campaign, out):
-        self.campaign, self.out = campaign, Path(out)
+    def __init__(self, campaign, out, forced=False):
+        self.campaign, self.out, self.forced = campaign, Path(out), forced
         self.mission, self.pending, self.rows = None, None, []
+        self.forced_now = False
+        self.saveload = []
         self.started = time.monotonic()
         self.primary = {}
 
     def record(self, state, cause):
+        if self.saveload:
+            cause += " [saveload " + ",".join(self.saveload) + "]"
+            self.saveload = []
         row = (self.campaign, self.mission or "before-launch", state,
                round((time.monotonic() - self.started) / 60, 2), cause)
         self.rows.append(row)
         with self.out.open("a", encoding="utf-8") as stream:
             stream.write("| " + " | ".join(map(str, row)) + " |\n")
         self.pending = None
+        self.forced_now = False
 
     def feed(self, line):
+        if self.forced and "[SOAK] autowin mission=" in line:
+            # FORCED (debug/test-only, MC2_CAMPAIGN_FORCED_WIN_SEC): proves the CHAIN, not mission completion; rows say FORCED.
+            self.forced_now = True
+            self.pending = line.strip()
+            print("[CAMPAIGN_CHAIN] FORCED win " + line.strip(), flush=True)
+            return True
+        if "[SOAK] autowin" in line and self.forced:
+            return True
         if "[SOAK] autowin" in line or "[SOAK] kill-enemy" in line:
             raise RuntimeError("forced-win evidence invalidates this run")
+        sl = re.search(r"\[SAVELOAD\] op=(\S+)", line)
+        if sl:
+            self.saveload.append(sl[1])
         initial = re.search(r"\[LOGISTICS_START v1\].* mission=(\S+)", line)
         if not self.mission and initial:
             self.mission = initial[1]
         launch = re.search(r"\[SOAK\] launch mission=(\S+)", line)
         if launch or "campaign-complete" in line:
-            if self.pending:
+            if self.pending and self.forced_now:
+                self.record("FORCED", "forced win (" + self.pending + "); logistics advanced")
+            elif self.pending:
                 self.record("WON", "real player orders; primary objectives PASS; logistics advanced")
             if launch:
                 self.mission = launch[1]
@@ -71,6 +97,8 @@ class PlaythroughReceipt:
             if fields.get("primary") == "true" and fields.get("hidden") != "true":
                 self.primary[fields["id"]] = fields["state"]
         if "[MISSION_VERDICT v1]" in line:
+            if self.forced_now:
+                return True   # the forced win already decided this mission; the verdict line is only evidence
             if "verdict=PASS " in line and self.primary and all(s == "PASS" for s in self.primary.values()):
                 self.pending = line.strip()
             else:
@@ -101,18 +129,20 @@ def play_campaign(exe, campaign, out_root):
     if socket.gethostname().casefold() != test_host.casefold():
         raise RuntimeError(f"--play-campaign is restricted to the configured test host {test_host}")
     deploy = exe.resolve().parent
-    cfg = resolve(str(deploy), campaign)
+    cfg = campaign_config(str(deploy), campaign)
+    stop_after = int(os.environ.get("MC2_CAMPAIGN_STOP_AFTER", "0") or 0)   # stop once this many missions have a row (0 = play on)
+    forced_sec = os.environ.get("MC2_CAMPAIGN_FORCED_WIN_SEC", "")   # debug/test only, off by default: win each mission after N scenario seconds
     out = Path(out_root) / campaign
     out.mkdir(parents=True, exist_ok=True)
     status = Path(out_root) / "status.md"
     if not status.exists():
         status.write_text("| Campaign | Mission | Result | Minutes | Method / cause |\n|---|---|---|---:|---|\n", encoding="utf-8")
-    receipt = PlaythroughReceipt(campaign, status)
+    receipt = PlaythroughReceipt(campaign, status, forced=bool(forced_sec))
     commands = out / "commands.txt"
     commands.write_text("")
     saves = out / "savegame"
     saves.mkdir(exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("MC2_SOAK_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MC2_SOAK_", "MC2_CAMPAIGN_"))}
     env.update(MC2_ACTIVE_MOD=cfg["active_mod"], MC2_MOD_DEPS=cfg["mc2_mod_deps_string"],
                MC2_BOOT_TO_BAY=cfg["fit"], MC2_MENU_CANARY_SKIP_INTRO="1", MC2_LOG="1",
                MC2_PLAY_MISSION="1", MC2_PLAY_MISSION_INVULNERABLE="1",
@@ -123,6 +153,8 @@ def play_campaign(exe, campaign, out_root):
                MC2_SAVE_DIR=str(saves), MC2_SMOKE_FIXED_TIMESTEP="1", MC2_SIM_SPEED="4",
                MC2_DIAG_TAGS="SOAK,LOGISTICS,MISSION_OBJECTIVES,MISSION_VERDICT,BUILD,DEVICE,"
                    + env.get("MC2_DIAG_TAGS", ""))
+    if forced_sec:
+        env["MC2_SOAK_WIN_AFTER_SEC"] = forced_sec
     if env.get("MC2_BOOT_TO_SCREEN") == "loadgame":
         env.pop("MC2_BOOT_TO_BAY", None)
     log = out / "playthrough.log"
@@ -140,6 +172,8 @@ def play_campaign(exe, campaign, out_root):
                         continue
                     if not receipt.feed(line):
                         break
+                    if stop_after and len(receipt.rows) >= stop_after:
+                        break   # the chain proof needs N advances, not the whole campaign
                     command = playthrough_capture(receipt.mission, line, capture_stages)
                     if command:
                         commands.write_text(command)
@@ -147,6 +181,8 @@ def play_campaign(exe, campaign, out_root):
                     receipt.feed(line)
             if receipt.pending:
                 receipt.record("BLOCKED", "natural win observed; logistics advance not observed")
+            elif stop_after and len(receipt.rows) >= stop_after:
+                pass   # stopped on request, not a failure
             elif not receipt.rows or receipt.rows[-1][1] != receipt.mission:
                 receipt.record("CRASH" if proc.poll() not in (None, 0) else "BLOCKED",
                                f"process exit code={proc.poll()}; process exited or campaign watchdog expired; "
@@ -160,10 +196,79 @@ def play_campaign(exe, campaign, out_root):
         source = shots / ("play_" + row[1] + ".tga")
         if row[2] == "WON" and source.exists():
             shutil.copy2(source, out / source.name)
-    return 0 if receipt.rows and all(row[2] == "WON" for row in receipt.rows) else 1
+    return 0 if receipt.rows and all(row[2] in ("WON", "FORCED") for row in receipt.rows) else 1
+
+
+def capture_screens(exe, campaign, mission, out_root, screens=("logistics", "purchase", "pilots")):
+    """One short launch per front-end screen (MC2_SHOT_SCREEN exits after the shot): the briefing/logistics/roster CAPTURES for a mission."""
+    import screen_shot
+    deploy = Path(exe).resolve().parent
+    cfg = campaign_config(str(deploy), campaign)
+    out = Path(out_root) / campaign / "screens"
+    out.mkdir(parents=True, exist_ok=True)
+    rc = 0
+    for screen in screens:
+        tga = out / f"{mission}_{screen}.tga"
+        tga.unlink(missing_ok=True)
+        env, _ = screen_shot.build_env(screen, tga, campaign=cfg["fit"], mission=mission)
+        log = out / f"{mission}_{screen}.log"
+        with log.open("w", encoding="utf-8", errors="replace") as fp:
+            proc = nofocus.spawn([str(exe)], cwd=str(deploy), env=env, stdout=fp, stderr=subprocess.STDOUT,
+                                 show_window=True, small_window=False)
+            t0 = time.monotonic()
+            while proc.poll() is None and time.monotonic() - t0 < 240:
+                time.sleep(0.5)
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+        verdict, rest = screen_shot.parse_verdict(log.read_text(encoding="utf-8", errors="replace"))
+        ok = verdict == "OK" and tga.is_file() and not screen_shot.tga_is_black(tga)
+        print(f"[CAMPAIGN_CHAIN] capture mission={mission} screen={screen} {'OK' if ok else 'FAIL'} {tga} {rest}", flush=True)
+        rc |= 0 if ok else 1
+    return rc
+
+def chain_main(args):
+    """One-command chain driver (MC1 port): sweep_campaign.py --chain <campaign> --exe <install>/mc2.exe --out DIR
+         [--forced-win-sec N] [--start-mission STEM] [--reload SAVE_TICK LOAD_TICK] [--stop-after N] [--capture-screens STEM]
+    --forced-win-sec: debug/test-only forced win per mission (rows say FORCED); omit for real player-brain wins.
+    --start-mission: MC2_BOOT_TO_MISSION (jump the chain to that mission's logistics).
+    --reload: MC2_BOOT_QUICKSAVE_AT / MC2_BOOT_QUICKLOAD_AT (sim ticks, one-shot per process) for the mid-mission save/reload proof.
+    --stop-after N: end the run once N missions have a result row (a row lands when the NEXT mission launches).
+    --capture-screens STEM: instead of playing, photograph STEM's logistics (briefing), purchase and pilots screens.
+    Host fence: MC2_CAMPAIGN_TEST_HOST (default DESKTOP-Q11RABS, the port laptop) must equal this host's name."""
+    def opt(name, n=1):
+        if name not in args:
+            return None
+        i = args.index(name)
+        vals = args[i + 1:i + 1 + n]
+        del args[i:i + 1 + n]
+        return vals[0] if n == 1 else vals
+    campaign = opt("--chain")
+    exe, out = opt("--exe"), opt("--out")
+    forced, start, reload_ticks, shots = opt("--forced-win-sec"), opt("--start-mission"), opt("--reload", 2), opt("--capture-screens")
+    stop = opt("--stop-after")
+    if not (campaign and exe and out):
+        sys.exit(chain_main.__doc__)
+    if forced:
+        os.environ["MC2_CAMPAIGN_FORCED_WIN_SEC"] = forced
+    if stop:
+        os.environ["MC2_CAMPAIGN_STOP_AFTER"] = stop
+    if start:
+        os.environ["MC2_BOOT_TO_MISSION"] = start
+    if reload_ticks:
+        os.environ["MC2_BOOT_QUICKSAVE_AT"], os.environ["MC2_BOOT_QUICKLOAD_AT"] = reload_ticks
+    if shots:
+        host = os.environ.get("MC2_CAMPAIGN_TEST_HOST", "DESKTOP-Q11RABS")
+        if socket.gethostname().casefold() != host.casefold():
+            sys.exit(f"sweep_campaign: --chain is restricted to the configured test host {host}")
+        sys.exit(capture_screens(Path(exe), campaign, shots, out))
+    sys.exit(play_campaign(Path(exe), campaign, out))
+
 
 def main():
     args = sys.argv[1:]
+    if "--chain" in args:
+        chain_main(args)
     flags = {a for a in args if a in ("--shots", "--salvage", "--liveness", "--allow-owner-install")}
     out_dir = None
     sim_speed = 1   # headless already runs uncapped; sim-speed only helps windowed runs
