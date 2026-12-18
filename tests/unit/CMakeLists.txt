@@ -361,6 +361,8 @@ add_executable(mc2_tests
     test_hud_tab_registry.cpp  # HUD-IMGUI slice C: tab registry order/cycle invariants (offline)
     test_objectives_panel.cpp
     test_input_capture_policy.cpp  # I3: pure input capture/focus/modal policy + press/release edge kernel (offline)
+    test_gamepad_map.cpp  # OPT-14: pad response curve, default bindings, virtual-pad hotplug/poll (offline)
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/gos_gamepad.cpp
     test_infowindow_model.cpp  # HUD-IMGUI slice D: info-window component aggregation kernel (offline)
     test_terrain_material.cpp  # TERRAIN-MATERIAL-SINGLE-SOURCE: terrain type -> material table (type 20 = Concrete)
     test_terrain_normal_load.cpp

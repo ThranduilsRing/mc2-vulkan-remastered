@@ -58,6 +58,7 @@
 #include "Platform/FileSystem.hpp"
 #include <SDL3/SDL.h>
 #include "gos_input.h"
+#include "gos_gamepad.h"
 
 #include "utils/color_utils.h"
 #include "utils/timing.h"
@@ -405,6 +406,10 @@ void process_events( void ) {
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             input::handleMouseWheel(&event);
+            break;
+        case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            gos::gamepad::handleEvent(event);
             break;
         }
     }

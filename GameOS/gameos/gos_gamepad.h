@@ -1,0 +1,74 @@
+#ifndef GOS_GAMEPAD_H
+#define GOS_GAMEPAD_H
+
+// SDL3 gamepad backend (OPT-14). Three layers, each testable on its own:
+//   1. radialDeadzone / triggerValue: pure response-curve math.
+//   2. init / handleEvent / poll / state: the SDL device lifecycle, one plain State per frame.
+//   3. synthesize: the default bindings, State -> the keys / mouse buttons / pointer motion the game already reads.
+// gos_input.cpp feeds the Synth into its own key and mouse state; nothing else consumes the pad.
+
+#include <SDL3/SDL.h>
+#include <cstdint>
+
+namespace gos::gamepad {
+
+struct Tuning {
+    float deadzone = 0.18f;        // radial, fraction of full deflection
+    float curve = 1.6f;            // response exponent applied to the rescaled magnitude (1 = linear)
+    float triggerDeadzone = 0.08f;
+};
+
+// Button bits in State::buttons.
+constexpr uint32_t BTN_A = 1u << 0;
+constexpr uint32_t BTN_B = 1u << 1;
+constexpr uint32_t BTN_X = 1u << 2;
+constexpr uint32_t BTN_Y = 1u << 3;
+constexpr uint32_t BTN_LB = 1u << 4;
+constexpr uint32_t BTN_RB = 1u << 5;
+constexpr uint32_t BTN_START = 1u << 6;
+constexpr uint32_t BTN_BACK = 1u << 7;
+constexpr uint32_t BTN_DUP = 1u << 8;
+constexpr uint32_t BTN_DDOWN = 1u << 9;
+constexpr uint32_t BTN_DLEFT = 1u << 10;
+constexpr uint32_t BTN_DRIGHT = 1u << 11;
+constexpr uint32_t BTN_LSTICK = 1u << 12;
+constexpr uint32_t BTN_RSTICK = 1u << 13;
+
+// One frame of pad input after deadzone and curve. Sticks are -1..1 with +y = up; triggers are 0..1.
+struct State {
+    bool connected = false;
+    float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
+    uint32_t buttons = 0;
+};
+
+// Rescale so the deadzone edge maps to 0 and full deflection to 1, then apply the curve; direction is preserved.
+void radialDeadzone(float x, float y, const Tuning& t, float* ox, float* oy);
+float triggerValue(float raw01, const Tuning& t);
+
+// Opens the gamepad subsystem. Safe to call repeatedly; false when SDL cannot provide it (the game then runs without a pad).
+bool init();
+void shutdown();
+// SDL_EVENT_GAMEPAD_ADDED / REMOVED (other event types are ignored).
+void handleEvent(const SDL_Event& e);
+// Once per frame: drops a pad that went away, reads the first open pad into state().
+void poll();
+const State& state();
+int openCount();
+
+constexpr int kKeyCount = 512;   // SDL scancode space, same as input::KeyboardInfo::last_state_
+struct Synth {
+    bool any = false;                // pad produced any input this frame (false = leave the frame untouched)
+    bool key[kKeyCount] = {};
+    bool mouse[5] = {};              // left, middle, right, x1, x2 (input::MouseInfo order)
+    float cursorDx = 0, cursorDy = 0;  // tactical cursor motion, window points, +y = down
+    float aimDx = 0, aimDy = 0;      // pilot torso twist / aim motion, mouse-delta units
+    float wheel = 0;                 // zoom, wheel ticks (may be fractional; caller accumulates)
+};
+
+// Default bindings (code constants, rebinding rows come later). pilot = the game owns the camera (pilot views).
+// uiScale scales cursor speed (the caller uses window height / 1080); dt in seconds.
+void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out);
+
+} // namespace gos::gamepad
+
+#endif
