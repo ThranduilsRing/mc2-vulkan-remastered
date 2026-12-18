@@ -46,6 +46,8 @@
 #include "vulkan_vfx_geometry.h"
 #include "vfx_draw_plan.h"
 #include "vfx_native_batch.h"
+#include "vk_barrier_batch_vk.h"
+#include "../../code/missile_salvo_gpu.h"
 #include "../../mclib/fx/fx_render.h"
 #include "vk_desc_write_cache.h"
 #include "vulkan_mover_shadow.h"
@@ -63,6 +65,7 @@
 #include <tracy/Tracy.hpp>   // VK-ISLAND-TRACY-1: per-frame CPU attribution zones
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -75,6 +78,8 @@
 #include <unordered_map>
 #include <vector>
 #include "../../mclib/battle_bench_wait.h"
+
+extern uint32_t g_mc2RenderFrame;
 
 namespace {
 
@@ -154,7 +159,21 @@ struct SpritePage {
     VkImageView bound[kVfxSlots]{};
 };
 
+namespace salvo = mc2::missile_model::gpu;
+
+struct SalvoCompute {
+    mc2vk::OwnedDescriptorSetLayout descriptors;
+    mc2vk::OwnedPipelineLayout layout;
+    mc2vk::OwnedPipeline pipeline;
+    mc2vk::OwnedDescriptorPool pool;
+    std::array<VkDescriptorSet, kVfxSlots> sets{};
+    bool attempted = false;
+
+    bool init(VkDevice device);
+};
+
 struct VfxIsland : mc2vk::IslandState {
+    SalvoCompute salvoCompute;
     VkInstance       instance = VK_NULL_HANDLE;
     VkPhysicalDevice phys     = VK_NULL_HANDLE;
     VkDevice         device   = VK_NULL_HANDLE;
@@ -224,6 +243,66 @@ struct VfxIsland : mc2vk::IslandState {
     bool inited = false;
     bool disabled = false;
 };
+
+// The compute layout is private to salvo expansion. The graphics VFX sets keep their existing layout.
+bool SalvoCompute::init(VkDevice device) {
+    if (attempted) return sets.front() != VK_NULL_HANDLE;
+    attempted = true;
+    constexpr VkDescriptorType kStorage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    constexpr VkDescriptorType kImage = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    constexpr VkDescriptorType kSampler = VK_DESCRIPTOR_TYPE_SAMPLER;
+    constexpr VkShaderStageFlags kCompute = VK_SHADER_STAGE_COMPUTE_BIT;
+    constexpr VkDescriptorSetLayoutBinding bindings[] = {
+        {0, kStorage, 1, kCompute, nullptr}, {1, kStorage, 1, kCompute, nullptr},
+        {2, kStorage, 1, kCompute, nullptr}, {3, kStorage, 1, kCompute, nullptr},
+        {4, kStorage, 1, kCompute, nullptr}, {6, kImage, 1, kCompute, nullptr},
+        {7, kSampler, 1, kCompute, nullptr},
+    };
+    VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    dl.bindingCount = static_cast<uint32_t>(std::size(bindings));
+    dl.pBindings = bindings;
+    if (!mc2vk::create(descriptors, device, [&](auto* out) { return vkCreateDescriptorSetLayout(device, &dl, nullptr, out); }))
+        return false;
+
+    const auto setLayout = descriptors.get();
+    const VkPushConstantRange push{kCompute, 0, sizeof(salvo::SalvoGpuParams)};
+    VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pl.setLayoutCount = 1;
+    pl.pSetLayouts = &setLayout;
+    pl.pushConstantRangeCount = 1;
+    pl.pPushConstantRanges = &push;
+    if (!mc2vk::create(layout, device, [&](auto* out) { return vkCreatePipelineLayout(device, &pl, nullptr, out); }))
+        return false;
+
+    const mc2vk::OwnedShaderModule shader(device, load_spv(device, spv_dir() + "salvo_expand.comp.spv"));
+    if (!shader) return false;
+    VkComputePipelineCreateInfo cp{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    cp.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    cp.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    cp.stage.module = shader.get();
+    cp.stage.pName = "main";
+    cp.layout = layout.get();
+    if (!mc2vk::create(pipeline, device, [&](auto* out) { return mc2vk::infra::compute(device, VK_NULL_HANDLE, 1, &cp, nullptr, out); }))
+        return false;
+
+    constexpr VkDescriptorPoolSize sizes[] = {{kStorage, kVfxSlots * 5}, {kImage, kVfxSlots}, {kSampler, kVfxSlots}};
+    VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    dp.maxSets = kVfxSlots;
+    dp.poolSizeCount = static_cast<uint32_t>(std::size(sizes));
+    dp.pPoolSizes = sizes;
+    if (!mc2vk::create(pool, device, [&](auto* out) { return vkCreateDescriptorPool(device, &dp, nullptr, out); }))
+        return false;
+
+    std::array<VkDescriptorSetLayout, kVfxSlots> layouts;
+    layouts.fill(setLayout);
+    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    alloc.descriptorPool = pool.get();
+    alloc.descriptorSetCount = kVfxSlots;
+    alloc.pSetLayouts = layouts.data();
+    if (MC2_VK_ALLOC_SETS(device, &alloc, sets.data()) == VK_SUCCESS) return true;
+    sets.fill(VK_NULL_HANDLE);
+    return false;
+}
 
 // The slot for this call: the engine frame slot picks a group, the call index within the frame picks the member (extra calls reuse the last member).
 uint32_t take_slot(VfxIsland* s, mc2vk::VulkanContext& ctx) {
@@ -766,12 +845,120 @@ extern "C" int mc2_vk_vfx_island_prewarm(int w,int h) {
 
 static mc2vfx::NativeBatch g_nativeBatch;   // see vfx_native_batch.h
 
+namespace {
+// A validation frame can expand four salvos in about 8 MiB of ring space. The regular CPU draw covers all salvos.
+constexpr uint32_t kSalvoProbeLimit = 4;
+struct PendingSalvos {
+    std::array<salvo::SalvoGpuInput, kSalvoProbeLimit> inputs;
+    std::array<salvo::SalvoGpuStyle, kSalvoProbeLimit> styles;
+    salvo::SalvoGpuParams params;
+    uint32_t count = 0;
+    uint32_t frame = 0;
+};
+PendingSalvos pendingSalvos;
+
+struct SalvoDispatch {
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    salvo::SalvoGpuParams params;
+
+    void record(const mc2vk::VulkanContext& ctx, VkCommandBuffer cb) const {
+        if (!pipeline) return;
+        MC2_VK_GPU_SCOPE(expand, cb, "VKIsl.Vfx.SalvoExpand");
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
+        const uint32_t rockets = params.counts[0] * mc2::missile_model::kMaxRockets;
+        auto push = params;
+        const auto dispatch = [&](uint32_t pass, uint32_t threads) {
+            push.pass[0] = pass;
+            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+            vkCmdDispatch(cb, (threads + 63u) / 64u, 1, 1);
+        };
+        dispatch(0, rockets);
+        mc2vk::sync::cmdMemoryBarrier(ctx, cb, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
+                                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
+        dispatch(1, rockets * salvo::kSlotsPerRocket);
+        mc2vk::sync::cmdMemoryBarrier(ctx, cb, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
+                                     VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT,
+                                     VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT);
+    }
+};
+
+SalvoDispatch prepare_salvo_dispatch(VfxIsland& s, mc2vk::VulkanContext& ctx, uint32_t slot) {
+    if (pendingSalvos.frame != g_mc2RenderFrame || !pendingSalvos.count) return {};
+    const uint32_t count = pendingSalvos.count;
+    pendingSalvos.count = 0;
+    if (!s.salvoCompute.init(s.device)) {
+        vlog("salvo expansion preview unavailable (compute setup)");
+        return {};
+    }
+    const uint64_t white = white_texture_id(ctx);
+    const VkImageView fallbackHeight = white ? ctx.textures().view(RenderCore::uiTextureHandle(white)) : VK_NULL_HANDLE;
+    if (!fallbackHeight) return {};
+
+    const uint32_t rockets = count * mc2::missile_model::kMaxRockets;
+    const uint32_t puffs = rockets * salvo::kSlotsPerRocket;
+    static_assert(sizeof(mc2::fx::RenderVertex) == 40);
+    const std::array<VkDeviceSize, 5> sizes{
+        count * sizeof(salvo::SalvoGpuInput), count * sizeof(salvo::SalvoGpuStyle),
+        rockets * sizeof(salvo::RocketSlot), puffs * salvo::kDiscVerts * sizeof(mc2::fx::RenderVertex),
+        puffs * salvo::kDiscIndices * sizeof(uint32_t),
+    };
+    std::array<VkDeviceSize, sizes.size()> offsets{};
+    VkDeviceSize bytes = 0;
+    for (size_t i = 0; i < sizes.size(); ++i) {
+        offsets[i] = mc2vk::alignUp(bytes, ctx.frameAlignment());
+        bytes = offsets[i] + sizes[i];
+    }
+    const auto span = ctx.frameAlloc(bytes);
+    if (!span) return {};
+    auto* upload = static_cast<std::byte*>(span.ptr);
+    std::memcpy(upload + offsets[0], pendingSalvos.inputs.data(), sizes[0]);
+    std::memcpy(upload + offsets[1], pendingSalvos.styles.data(), sizes[1]);
+
+    // This descriptor set belongs to the same retired parity slot as the graphics sets.
+    const auto set = s.salvoCompute.sets[slot];
+    std::array<VkDescriptorBufferInfo, sizes.size()> buffers{};
+    std::array<VkWriteDescriptorSet, sizes.size() + 2> writes{};
+    for (uint32_t i = 0; i < static_cast<uint32_t>(sizes.size()); ++i) {
+        buffers[i] = {span.buffer, span.offset + offsets[i], sizes[i]};
+        writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i, 0, 1,
+                     VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &buffers[i], nullptr};
+    }
+    // The hidden validation path uses flat ground. Bind valid descriptors for the shader's terrain branch.
+    const VkDescriptorImageInfo image{VK_NULL_HANDLE, fallbackHeight, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    const VkDescriptorImageInfo sampler{s.samp.get(), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+    writes[5] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 6, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &image};
+    writes[6] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 7, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLER, &sampler};
+    vkUpdateDescriptorSets(s.device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    auto params = pendingSalvos.params;
+    params.counts[0] = count;
+    return {s.salvoCompute.pipeline.get(), s.salvoCompute.layout.get(), set, params};
+}
+} // namespace
+
+void mc2_vk_vfx_queue_salvo(const salvo::SalvoGpuInput& input, const salvo::SalvoGpuStyle& style,
+                            const float* camera, const float* key) {
+    if (pendingSalvos.frame != g_mc2RenderFrame) {
+        pendingSalvos.frame = g_mc2RenderFrame;
+        pendingSalvos.count = 0;
+    }
+    if (pendingSalvos.count >= kSalvoProbeLimit) return;
+    if (!pendingSalvos.count) {
+        std::copy_n(camera, 3, pendingSalvos.params.camera);
+        std::copy_n(key, 3, pendingSalvos.params.key);
+    }
+    pendingSalvos.inputs[pendingSalvos.count] = input;
+    pendingSalvos.styles[pendingSalvos.count++] = style;
+}
+
 static int run_vfx(
     const void* particles, uint32_t particleCount,
     const VfxParticleDraw* draws, uint32_t drawCount,
     const float* worldToClipGL, const float* camRight, const float* camUp,
     int w, int h, const uint32_t* indices = nullptr, uint32_t indexCount = 0,
-    const float* soaWords = nullptr, uint32_t soaWordCount = 0, const VfxTubeSoaHeader* soaHeaders = nullptr, uint32_t soaHeaderCount = 0) {
+    const float* soaWords = nullptr, uint32_t soaWordCount = 0, const VfxTubeSoaHeader* soaHeaders = nullptr, uint32_t soaHeaderCount = 0, bool nativeBatch = false) {
     // SHADERIZE-01: SoA tube ribbons (vfx_tube_soa.h) may be the frame's only native geometry.
     if ((particleCount == 0 && soaHeaderCount == 0) || drawCount == 0 || (particles == nullptr && particleCount != 0) || draws == nullptr) return 0;
     if (w <= 0 || h <= 0 || worldToClipGL == nullptr) return 0;
@@ -952,12 +1139,14 @@ static int run_vfx(
     const uint32_t offs0 = dynOffsets[0], offs1 = dynOffsets[1];
     const VkBuffer idxBuf = nativeIdx ? span.buffer : VK_NULL_HANDLE;
     const VkDeviceSize idxOffset = span.offset + indexOff;
-    auto record = [recDraws = std::move(recDraws), nativeIdx, idxBuf, idxOffset, sceneViews, sceneDepthFmt, dctx, playout, frameSet, groundSet, groundOffsets, indexedSet, offs0, offs1, w, h](VkCommandBuffer cb) -> bool {
+    const SalvoDispatch salvoDispatch = nativeBatch ? prepare_salvo_dispatch(*s, slotCtx, par) : SalvoDispatch{};
+    auto record = [salvoDispatch, recDraws = std::move(recDraws), nativeIdx, idxBuf, idxOffset, sceneViews, sceneDepthFmt, dctx, playout, frameSet, groundSet, groundOffsets, indexedSet, offs0, offs1, w, h](VkCommandBuffer cb) -> bool {
         ZoneScopedN("VKIsl.Vfx.Record");
         VkCommandBufferBeginInfo bi{};
         bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
+        salvoDispatch.record(*dctx, cb);
         vk_render_pass_timer::Begin(cb, gos_render_pass_timer::Pass_AlphaVfx);
         MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Vfx");   // all attachments LOAD: no clear values
         mc2vk::dynrender::beginSceneLoad(*dctx, cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h), sceneViews[0], sceneViews[1], sceneViews[2], sceneDepthFmt);
@@ -1053,7 +1242,7 @@ extern "C" int mc2_vk_vfx_native_batch_end() {
                    g_nativeBatch.hasCam ? g_nativeBatch.camUp : nullptr, g_nativeBatch.w, g_nativeBatch.h,
                    g_nativeBatch.indices.data(), static_cast<uint32_t>(g_nativeBatch.indices.size()),
                    g_nativeBatch.soaWords.data(), static_cast<uint32_t>(g_nativeBatch.soaWords.size()),
-                   g_nativeBatch.soaHeaders.data(), static_cast<uint32_t>(g_nativeBatch.soaHeaders.size()));
+                   g_nativeBatch.soaHeaders.data(), static_cast<uint32_t>(g_nativeBatch.soaHeaders.size()), true);
 }
 
 // Vegetation: GPU cull (cull -> scan -> compact) and the two indirect strips, in this island's own command buffer and parity slot. Nothing per instance
