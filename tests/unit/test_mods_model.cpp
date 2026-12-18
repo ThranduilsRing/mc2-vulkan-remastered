@@ -45,11 +45,10 @@ TEST_CASE("mods model/texture pack pick rewrites deps and saves") {
     CHECK(modsmodel::depsWithTexturePack(rows, "addon,tex-lo", "tex-hi") == "addon,tex-hi");
     CHECK(modsmodel::depsWithTexturePack(rows, "addon,tex-lo", "") == "addon");
     static std::vector<std::pair<std::string, std::string>> written;
-    saveContentSettings = [](const std::vector<std::pair<std::string, std::string>>& v) { written = v; return true; };
-    CHECK(modsmodel::saveTexturePack(rows, "camp", "tex-lo,addon", "tex-hi"));
-    saveContentSettings = nullptr;
+    const modsmodel::Writer writer = [](const std::vector<std::pair<std::string, std::string>>& v) { written = v; return true; };
+    CHECK(modsmodel::saveTexturePack(writer, rows, "camp", "tex-lo,addon", "tex-hi"));
     REQUIRE(written.size() == 2);
     CHECK(written[0] == std::pair<std::string, std::string>{"ActiveMod", "camp"});
     CHECK(written[1] == std::pair<std::string, std::string>{"ModDeps", "addon,tex-hi"});
-    CHECK_FALSE(modsmodel::saveGeneratedDefinitions(true));   // no writer installed
+    CHECK_FALSE(modsmodel::saveGeneratedDefinitions(nullptr, true));   // no writer installed
 }

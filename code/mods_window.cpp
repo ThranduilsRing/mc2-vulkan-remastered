@@ -63,13 +63,13 @@ void drawWindow() {
         for (const auto& row : rows) if (row.texture() && ImGui::Selectable(row.id.c_str(), row.id == pack)) picked = row.id;
         ImGui::EndCombo();
         if (picked && *picked != pack) {
-            if (modsmodel::saveTexturePack(rows, saved.activeMod, saved.deps, *picked)) { error.clear(); loaded = false; }
+            if (modsmodel::saveTexturePack(saveContentSettings, rows, saved.activeMod, saved.deps, *picked)) { error.clear(); loaded = false; }
             else error = "Could not save options.cfg.";
         }
     }
     bool generated = saved.generated;
     if (ImGui::Checkbox("Generated unit/equipment definitions", &generated)) {
-        if (modsmodel::saveGeneratedDefinitions(generated)) { error.clear(); loaded = false; }
+        if (modsmodel::saveGeneratedDefinitions(saveContentSettings, generated)) { error.clear(); loaded = false; }
         else error = "Could not save options.cfg.";
     }
     if (ImGui::Button("Open mods folder")) {

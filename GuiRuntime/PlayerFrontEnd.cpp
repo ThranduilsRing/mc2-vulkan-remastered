@@ -509,13 +509,13 @@ void drawOptions() {
         ImGui::EndCombo();
         if (picked && *picked != pack) {
             const auto mod = mc2::options::cfg::get(savedCfg, kActiveModKey) ? cfgValue(savedCfg, kActiveModKey) : activeModId();
-            if (modsmodel::saveTexturePack(rows, mod, savedDeps, *picked)) seen.reset();
+            if (modsmodel::saveTexturePack(saveContentSettings, rows, mod, savedDeps, *picked)) seen.reset();
             else error = "Could not save options.cfg.";
         }
     }
     bool generated = cfgValue(savedCfg, kGeneratedKey) == "1";
     if (ImGui::Checkbox("Generated unit/equipment definitions", &generated)) {
-        if (modsmodel::saveGeneratedDefinitions(generated)) seen.reset();
+        if (modsmodel::saveGeneratedDefinitions(saveContentSettings, generated)) seen.reset();
         else error = "Could not save options.cfg.";
     }
     if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
