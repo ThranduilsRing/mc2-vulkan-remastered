@@ -1124,15 +1124,20 @@ int gameos_main(int argc, char** argv)
     }
     }
 #endif
+    // RELEASE-10: every step between the window and the splash gets its own [TIME] mark, so a launch recording can attribute
+    // the time before the first image (scripts/launch_timeline.py): device, renderer, GUI fonts/atlas, audio, asset scale table.
+    startup_phase("gui_init_done");
     if(!headless && !gos_CreateAudio())
     {   // not an error
         MC2_LOG(Audio, Debug, "Failed to create audio");
     }
+    startup_phase("audio_created");
 
     // AssetScale must load BEFORE InitializeGameEngine — that call creates
     // main-menu widgets via aObject::init which queries the manifest for
     // the chrome-flag opt-in. Late init = manifest empty at widget load.
     AssetScale::init("data/art/asset_sizes.csv");
+    startup_phase("asset_scale_loaded");
     // Engine init is a synchronous load on the window thread: open it as a load so the window keeps pumping (no "not responding"
     // ghost) until the first frame is presented (gameosmain_frame.cpp closes it there).
     if (!headless) {
