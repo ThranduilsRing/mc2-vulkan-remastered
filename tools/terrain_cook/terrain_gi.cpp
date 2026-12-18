@@ -214,4 +214,71 @@ std::optional<Sample> sampleBake(std::span<const uint8_t> bytes, const Source& s
     }
     return Sample{out[0], out[1], out[2], out[3]};
 }
+
+namespace {
+bool probeValid(const ProbeSample& p) {
+    for (int c = 0; c < 3; ++c)
+        if (!std::isfinite(p.upper[c]) || !std::isfinite(p.lower[c])) return false;
+    return std::isfinite(p.skyUp) && std::isfinite(p.skyDown);
+}
+bool gridValid(const ProbeGrid& g) {
+    const auto positive = [](float v) { return std::isfinite(v) && v > 0; };
+    if (g.nx < 2 || g.ny < 2 || g.nz < 1) return false;
+    const uint64_t plane = uint64_t(g.nx) * g.ny;
+    if (plane > kMaxProbes / g.nz) return false; // Bound the product before multiplying the third dimension.
+    const uint64_t count = plane * g.nz;
+    return count <= kMaxProbes && count == g.data.size() && positive(g.dx) && positive(g.dy) && positive(g.dh) &&
+           std::isfinite(g.x0) && std::isfinite(g.y0) && std::isfinite(g.h0);
+}
+// One axis: lattice coordinate t (in spacings, 0 = first node), n nodes, fades below 0 only when
+// fadeLow. Writes the base index, the fraction toward base + 1 and the axis fade weight.
+bool axis(float t, uint32_t n, bool fadeLow, uint32_t& base, float& frac, float& fade) {
+    if (!std::isfinite(t)) return false;
+    const float top = float(n - 1);
+    const float outside = t < 0 ? (fadeLow ? -t : 0.f) : t > top ? t - top : 0.f;
+    const float extent = fadeLow ? .5f : 1.f;
+    if (outside >= extent) return false;
+    fade = 1 - outside / extent;
+    const float c = std::clamp(t, 0.f, top);
+    base = n == 1 ? 0 : std::min(uint32_t(c), n - 2);
+    frac = n == 1 ? 0.f : c - float(base);
+    return true;
+}
+} // namespace
+
+std::optional<ProbeFill> sampleProbeGrid(const ProbeGrid& g, float x, float y, float height) {
+    if (!gridValid(g) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(height)) return std::nullopt;
+    uint32_t i0, j0, k0;
+    float fx, fy, fz, wx, wy, wz;
+    if (!axis((x - g.x0) / g.dx, g.nx, true, i0, fx, wx) || !axis((g.y0 - y) / g.dy, g.ny, true, j0, fy, wy) ||
+        !axis((height - g.h0) / g.dh, g.nz, false, k0, fz, wz)) return std::nullopt;
+    const auto index = [&](uint32_t i, uint32_t j, uint32_t k) { return (size_t(k) * g.ny + j) * g.nx + i; };
+    const float fade = wx * wy * wz;
+    // Exactly on a node: copy it (bit-exact, keeps signed zero); an invalid node falls through to the
+    // renormalised blend, where it and every zero-weight neighbour drop out.
+    if ((fx == 0 || fx == 1) && (fy == 0 || fy == 1) && (fz == 0 || fz == 1)) {
+        const ProbeSample& node = g.data[index(i0 + (fx == 1), j0 + (fy == 1), k0 + (fz == 1))];
+        if (probeValid(node)) return ProbeFill{node, fade};
+    }
+    double acc[8]{}, total = 0;
+    const int layers = g.nz == 1 ? 1 : 2;
+    for (int dk = 0; dk < layers; ++dk)
+        for (int dj = 0; dj < 2; ++dj)
+            for (int di = 0; di < 2; ++di) {
+                const float w = (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) * (layers == 1 ? 1.f : dk ? fz : 1 - fz);
+                if (w <= 0) continue;
+                const ProbeSample& p = g.data[index(i0 + di, j0 + dj, k0 + dk)];
+                if (!probeValid(p)) continue;
+                const float v[8]{p.upper[0], p.upper[1], p.upper[2], p.lower[0], p.lower[1], p.lower[2], p.skyUp, p.skyDown};
+                for (int c = 0; c < 8; ++c) acc[c] += double(w) * v[c];
+                total += w;
+            }
+    if (!(total > 0)) return std::nullopt;
+    ProbeFill out{};
+    for (int c = 0; c < 3; ++c) { out.s.upper[c] = float(acc[c] / total); out.s.lower[c] = float(acc[3 + c] / total); }
+    out.s.skyUp = float(acc[6] / total);
+    out.s.skyDown = float(acc[7] / total);
+    out.weight = fade;
+    return out;
+}
 } // namespace mc2terrain::gi
