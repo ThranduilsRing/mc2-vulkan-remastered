@@ -94,12 +94,13 @@ inline std::string depsWithTexturePack(const std::vector<PackRow>& rows, std::st
     return result;
 }
 
-// Persist the texture pack pick; `activeMod` is rewritten unchanged because the game stores both keys together.
-inline bool saveTexturePack(const std::vector<PackRow>& rows, std::string_view activeMod, std::string_view deps, std::string_view pick) {
-    return saveContentSettings && saveContentSettings({{"ActiveMod", std::string(activeMod)}, {"ModDeps", depsWithTexturePack(rows, deps, pick)}});
+// Persist the texture pack pick (callers pass PlayerFrontEnd::saveContentSettings); `activeMod` is rewritten unchanged because the game stores both keys together.
+using Writer = bool (*)(const std::vector<std::pair<std::string, std::string>>&);
+inline bool saveTexturePack(Writer save, const std::vector<PackRow>& rows, std::string_view activeMod, std::string_view deps, std::string_view pick) {
+    return save && save({{"ActiveMod", std::string(activeMod)}, {"ModDeps", depsWithTexturePack(rows, deps, pick)}});
 }
 // The generated unit/equipment definitions add-on default (read at the next start).
-inline bool saveGeneratedDefinitions(bool on) {
-    return saveContentSettings && saveContentSettings({{"GeneratedDefinitions", on ? "1" : "0"}});
+inline bool saveGeneratedDefinitions(Writer save, bool on) {
+    return save && save({{"GeneratedDefinitions", on ? "1" : "0"}});
 }
 }
