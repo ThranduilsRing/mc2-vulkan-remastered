@@ -12,7 +12,7 @@
 
 namespace mc2::perfreadout {
 
-enum Mode { Off = 0, Fps = 1, FpsMs = 2 };
+inline constexpr int Off = 0, Fps = 1, FpsMs = 2;   // modes
 
 inline constexpr double kWindowSeconds = 0.5;
 
