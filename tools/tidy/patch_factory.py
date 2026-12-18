@@ -27,7 +27,7 @@ import cxx17_ratchet as ratchet  # noqa: E402
 PILOT_DIRS = ("code/", "mclib/", "GameOS/gameos/")
 NEVER_TOUCH = os.path.join(HERE, "patch_never_touch.txt")
 SCRATCH = "F:/mc2-tmp/cxx-factory"
-QUEUE = "F:/mc2-tmp/ember"
+QUEUE = "F:/mc2-tmp/ember/queue"
 ANSWERS = "A:/Games/mc2-ops/reviews/ember"
 CSV_PATH = "A:/Games/mc2-ops/coverage/cxx-factory.csv"
 CSV_COLS = ("path", "idiom", "job", "model", "verdict", "step", "sites_before", "sites_after")
