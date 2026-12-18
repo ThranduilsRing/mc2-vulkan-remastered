@@ -395,7 +395,10 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		file.seekBlock("General");
 		file.readIdLong("VariantCount", count);
 		if (!mc2::logistics_save::variantCountValid(count))
-			count = 0;   // readSavedVariants refuses this file below; no scan
+		{
+			MC2_LOG(Io, Error, "logistics: save VariantCount = {} is outside 0..{}; refusing the file", count, mc2::logistics_save::kMaxSavedVariants);
+			return std::unexpected(INVALID_FILE_NAME);   // refused before the catalog rebuild resets the running campaign
+		}
 		for (long i = 0; i < count; ++i)
 			if (file.seekBlock(std::format("Variant{}", i).c_str()) == NO_ERR)
 			{

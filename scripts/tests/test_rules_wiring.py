@@ -120,8 +120,8 @@ def test_resumed_rules_binds_background_before_dialog_and_skips_intro_overlay():
     begin = menu.split("bool MainMenu::beginCampaignRules", 1)[1].split("int\tMainMenu::handleMessage", 1)[0]
     assert begin.index("background.update();") < begin.index("bRulesDlg = true;")
     # A staged cross-mod pick is not mounted yet: its own mod decides stock vs mod campaign, and the dialog shows its base.
-    assert "stockCampaign = stagedMod ? stagedMod->empty() : PlayerFrontEnd::activeModId().empty();" in begin
-    assert "newCampaignStart( prefs.gameRules, stockCampaign ), true, false, stagedMod );" in begin
+    assert "stockCampaign = mc2::rules::stockCampaignFor( rulesMod, PlayerFrontEnd::activeModId() );" in begin
+    assert "newCampaignStart( prefs.gameRules, stockCampaign ), true, false, rulesMod );" in begin
     assert "renderPlanetBackground(background);" in menu
     assert "if (!bRulesDlg) intro.render();" in menu
 

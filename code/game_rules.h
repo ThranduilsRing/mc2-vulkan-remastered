@@ -102,6 +102,12 @@ inline GameRules newCampaignStart(const GameRules& remembered, bool stockCampaig
     return start;
 }
 
+// Stock or mod campaign: judged from the mod the campaign's rules start from (a staged cross-mod pick, or the session layers ACCEPT mounts),
+// and only when none is known from the mounted mod. Empty mod id = stock.
+inline bool stockCampaignFor(const std::optional<std::string>& rulesMod, std::string_view mountedMod) {
+    return rulesMod ? rulesMod->empty() : mountedMod.empty();
+}
+
 enum class Kind { Bool, Enum, Int, Percent };
 
 struct Rule {
