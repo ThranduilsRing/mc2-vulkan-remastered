@@ -1,0 +1,94 @@
+#include "autosave.h"
+#include "utils/mc2log.h"
+#include <algorithm>
+#include <cctype>
+#include <exception>
+#include <string_view>
+#include <system_error>
+
+namespace autosave {
+namespace fs = std::filesystem;
+
+std::string slotFileName(int slot) { return "Autosave" + std::to_string(slot) + ".ims"; }
+
+namespace {
+std::string lowered(std::string_view in)
+{
+    std::string s(in);
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+struct Entry { fs::path path; fs::file_time_type time; int slot; };
+std::vector<Entry> existing(const fs::path& dir)
+{
+    std::vector<Entry> out;
+    for (int s = 1; s <= kSlotCount; ++s) {
+        std::error_code ec;
+        const fs::path p = dir / slotFileName(s);
+        if (!fs::is_regular_file(p, ec)) continue;
+        const auto t = fs::last_write_time(p, ec);
+        if (ec) continue;
+        out.push_back({p, t, s});
+    }
+    return out;
+}
+}
+
+bool isSlotName(std::string_view fileName)
+{
+    const std::string lower = lowered(fileName);
+    for (int s = 1; s <= kSlotCount; ++s)
+        if (lower == lowered(slotFileName(s))) return true;
+    return false;
+}
+
+std::vector<fs::path> listNewestFirst(const fs::path& dir)
+{
+    auto e = existing(dir);
+    std::sort(e.begin(), e.end(), [](const Entry& a, const Entry& b) { return a.time != b.time ? a.time > b.time : a.slot > b.slot; });
+    std::vector<fs::path> out;
+    for (const auto& x : e) out.push_back(x.path);
+    return out;
+}
+
+fs::path nextSlotPath(const fs::path& dir)
+{
+    const auto e = existing(dir);
+    for (int s = 1; s <= kSlotCount; ++s) {
+        const bool have = std::any_of(e.begin(), e.end(), [s](const Entry& x) { return x.slot == s; });
+        if (!have) return dir / slotFileName(s);
+    }
+    const auto oldest = std::min_element(e.begin(), e.end(), [](const Entry& a, const Entry& b) { return a.time != b.time ? a.time < b.time : a.slot < b.slot; });
+    return oldest->path;
+}
+
+bool writeNext(const fs::path& dir, const std::function<bool(std::string_view)>& saver)
+{
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path target = nextSlotPath(dir);
+    bool ok = false;
+    try { ok = saver(target.string()); }
+    catch (const std::exception& e) { MC2_LOG(Io, Error, "autosave: writer threw ({}); other slots untouched", e.what()); }
+    catch (...) { MC2_LOG(Io, Error, "autosave: writer threw; other slots untouched"); }
+    return ok && fs::is_regular_file(target, ec);
+}
+
+bool due(Trigger& t, Mode mode, double missionSeconds, double intervalSeconds, bool blocked)
+{
+    if (mode == Mode::Off || blocked) return false;
+    if (t.lastWriteTime < 0.0) { t.lastWriteTime = missionSeconds; return true; }   // mission start
+    if (mode == Mode::Timed && intervalSeconds > 0.0 && missionSeconds - t.lastWriteTime >= intervalSeconds) {
+        t.lastWriteTime = missionSeconds;
+        return true;
+    }
+    return false;
+}
+
+namespace { Mode g_mode = Mode::Off; }   // static setting, default Off; the options row (lane H) sets it
+
+Mode currentMode() { return g_mode; }
+void setMode(Mode m) { g_mode = m; }
+double currentIntervalSeconds() { return 300.0; }   // every 5 minutes of mission time
+
+} // namespace autosave
