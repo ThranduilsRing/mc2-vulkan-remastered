@@ -75,7 +75,8 @@ def place(records: list[ObjRecord], side: int, stand_ins: dict, referenced: set[
                                  and 0 <= c[1] < cell_width
                                  and c not in reserved and c not in overflow), None)
                     if cell is None:
-                        raise ConvertError(f"tile {key}: no free cell within six cells for object {r.obj_id}")
+                        warnings.append(f"tile {key}: no free cell within six cells for object {r.obj_id}; dropped")
+                        continue
                     overflow.add(cell)
                     anchored = False
                 else:
