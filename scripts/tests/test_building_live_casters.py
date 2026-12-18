@@ -30,7 +30,7 @@ def test_buildings_feed_the_live_map():
 def test_buildings_never_reach_the_rt_mover_tlas_or_the_night_map():
     state = _code("GameOS/gameos/vulkan_mover_shadow.cpp")
     # RT: buildings are traced from the static snapshot, so only the non-RT day map draws them.
-    assert re.search(r"if \(!rayTraced && nightShadowFade\(\)<0\.5f\) for \(const auto& prop:buildings\) select\(prop\)", state)
+    assert re.search(r"if \(!rayTraced && nightShadowFade\(\)<0\.5f\) selectRange\(buildingCache_,buildings,", state)
     live = _code("GameOS/gameos/vulkan_shadow_island_live.cpp")
     assert "selected.data(),s->mover.rigidCount()" in live
 
