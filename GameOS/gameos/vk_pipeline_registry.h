@@ -38,6 +38,11 @@ void enumerateTerrain(const Environment&, const warm::ShaderFn&, std::vector<war
 // PERF-32 slice 2: the tier-1 props main set (8 variants) and its RT-sun variants (6, ray query only).
 void enumerateProps(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
 
+// PERF-32 slice 10: the sky pass's pipeline.
+void enumerateSky(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+// PERF-32 slice 13: the impact decals' multiply and additive pipelines.
+void enumerateImpactDecals(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+
 // All registered islands, in a fixed order.
 std::vector<warm::RegistryRecipe> enumerateAll(const Environment&, const warm::ShaderFn&);
 }

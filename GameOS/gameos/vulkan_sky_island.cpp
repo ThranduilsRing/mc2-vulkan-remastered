@@ -21,6 +21,7 @@
 #include "vk_barrier_batch_vk.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "vulkan_sky_island.h"
+#include "vk_pipeline_registry.h"
 #include "vk_hdri_source.h"
 #include "vk_shared_gbuffer_gate.h"
 #define MC2_VULKAN_SHARED_SCENE_COLOR_IMPL_ISLAND
@@ -102,6 +103,71 @@ int  g_initReachedBuild = 0;
 struct Pending { bool valid = false; float invProj[16] = {}; float rot[9] = {}; float yaw = 0.f; uint64_t hdriGeneration = 0; };
 Pending g_pending;
 
+// The sky pipeline's create info in one place: init_island builds the runtime pipeline from it and mc2vk::pipereg::enumerateSky captures the same bytes.
+// Owns every nested struct and is zeroed whole (padding included): a recipe key hashes these bytes.
+struct SkyPipelineBuild {
+    SkyPipelineBuild() { std::memset(static_cast<void*>(this), 0, sizeof *this); }
+    SkyPipelineBuild(const SkyPipelineBuild&) = delete;
+    SkyPipelineBuild& operator=(const SkyPipelineBuild&) = delete;
+    VkPipelineVertexInputStateCreateInfo vin;
+    VkPipelineInputAssemblyStateCreateInfo ia;
+    VkPipelineViewportStateCreateInfo vps;
+    VkPipelineRasterizationStateCreateInfo rs;
+    VkPipelineMultisampleStateCreateInfo ms;
+    VkDynamicState dyn[2];
+    VkPipelineDynamicStateCreateInfo dsci;
+    VkPipelineShaderStageCreateInfo stages[2];
+    VkPipelineDepthStencilStateCreateInfo ds;
+    VkPipelineColorBlendAttachmentState cba;
+    VkPipelineColorBlendStateCreateInfo cb;
+    VkFormat colorFmt;
+    VkPipelineRenderingCreateInfo rendering;
+    VkGraphicsPipelineCreateInfo gp;
+};
+VkResult sky_make_layout(VkDevice device, VkDescriptorSetLayout dsl, VkPipelineLayout* out) {
+    VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(SkyPC)};
+    VkPipelineLayoutCreateInfo plci{};
+    plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    plci.setLayoutCount = 1; plci.pSetLayouts = &dsl; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
+    return vkCreatePipelineLayout(device, &plci, nullptr, out);
+}
+void sky_fill_pipeline(SkyPipelineBuild& b, VkShaderModule vert, VkShaderModule frag, VkPipelineLayout layout, VkFormat sceneFmt, VkFormat depthFmt) {
+    b.vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    b.ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO; b.ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    b.vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO; b.vps.viewportCount = 1; b.vps.scissorCount = 1;
+    b.rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    b.rs.polygonMode = VK_POLYGON_MODE_FILL; b.rs.cullMode = VK_CULL_MODE_NONE;
+    b.rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; b.rs.lineWidth = 1.0f;
+    b.ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO; b.ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    b.dyn[0] = VK_DYNAMIC_STATE_VIEWPORT; b.dyn[1] = VK_DYNAMIC_STATE_SCISSOR;
+    b.dsci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO; b.dsci.dynamicStateCount = 2; b.dsci.pDynamicStates = b.dyn;
+    b.stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    b.stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; b.stages[0].module = vert; b.stages[0].pName = "main";
+    b.stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    b.stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; b.stages[1].module = frag; b.stages[1].pName = "main";
+    b.ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    b.ds.depthTestEnable = VK_TRUE; b.ds.depthWriteEnable = VK_FALSE; b.ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
+    b.cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    b.cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO; b.cb.attachmentCount = 1; b.cb.pAttachments = &b.cba;
+    b.colorFmt = sceneFmt;
+    b.rendering = mc2vk::dynrender::pipelineInfo(1, &b.colorFmt, depthFmt);
+    b.gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    b.gp.stageCount = 2; b.gp.pStages = b.stages; b.gp.pVertexInputState = &b.vin; b.gp.pInputAssemblyState = &b.ia;
+    b.gp.pViewportState = &b.vps; b.gp.pRasterizationState = &b.rs; b.gp.pMultisampleState = &b.ms;
+    b.gp.pDepthStencilState = &b.ds; b.gp.pColorBlendState = &b.cb; b.gp.pDynamicState = &b.dsci;
+    b.gp.pNext = &b.rendering;
+    b.gp.layout = layout; b.gp.renderPass = VK_NULL_HANDLE; b.gp.subpass = 0;
+}
+// The one-binding set layout (HDRI sampler) the island's descriptor set uses.
+VkResult sky_make_set_layout(VkDevice device, VkDescriptorSetLayout* out) {
+    VkDescriptorSetLayoutBinding b{};
+    b.binding = 0; b.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b.descriptorCount = 1; b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo lci{};
+    lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO; lci.bindingCount = 1; lci.pBindings = &b;
+    return vkCreateDescriptorSetLayout(device, &lci, nullptr, out);
+}
+
 void update_set(Island* s) {
     VkDescriptorImageInfo ii{};
     ii.sampler = s->samp.get(); ii.imageView = s->hdriTex.view(); ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -177,12 +243,7 @@ bool init_island(Island* s, int w, int h) {
         s->depthFmt = reinterpret_cast<VkImageResource*>(s->depthRes)->format;
     }
     {   // descriptor: binding 0 = HDRI sampler
-        VkDescriptorSetLayoutBinding b{};
-        b.binding = 0; b.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b.descriptorCount = 1; b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        VkDescriptorSetLayoutCreateInfo lci{};
-        lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO; lci.bindingCount = 1; lci.pBindings = &b;
-        if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); })) { setFallback("dsl_failed"); return false; }
+        if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { return sky_make_set_layout(s->device, h); })) { setFallback("dsl_failed"); return false; }
         VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO; pci.maxSets = 1; pci.poolSizeCount = 1; pci.pPoolSizes = &ps;
@@ -197,47 +258,11 @@ bool init_island(Island* s, int w, int h) {
         s->vert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "hdri_sky.vert.spv"));
         s->frag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "hdri_sky.frag.spv"));
         if (!s->vert || !s->frag) { setFallback("spv_load_failed"); return false; }
-        VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(SkyPC)};
         const VkDescriptorSetLayout dslHandle = s->dsl.get();
-        VkPipelineLayoutCreateInfo plci{};
-        plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        plci.setLayoutCount = 1; plci.pSetLayouts = &dslHandle; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
-        if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { return vkCreatePipelineLayout(s->device, &plci, nullptr, h); })) { setFallback("playout_failed"); return false; }
-        VkPipelineVertexInputStateCreateInfo vin{}; vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-        VkPipelineInputAssemblyStateCreateInfo ia{};
-        ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO; ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        VkPipelineViewportStateCreateInfo vps{};
-        vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO; vps.viewportCount = 1; vps.scissorCount = 1;
-        VkPipelineRasterizationStateCreateInfo rs{};
-        rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-        rs.polygonMode = VK_POLYGON_MODE_FILL; rs.cullMode = VK_CULL_MODE_NONE;
-        rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; rs.lineWidth = 1.0f;
-        VkPipelineMultisampleStateCreateInfo ms{};
-        ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO; ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-        VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-        VkPipelineDynamicStateCreateInfo dsci{};
-        dsci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO; dsci.dynamicStateCount = 2; dsci.pDynamicStates = dyn;
-        VkPipelineShaderStageCreateInfo stages[2]{};
-        stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = s->vert.get(); stages[0].pName = "main";
-        stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = s->frag.get(); stages[1].pName = "main";
-        VkPipelineDepthStencilStateCreateInfo ds{};
-        ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-        ds.depthTestEnable = VK_TRUE; ds.depthWriteEnable = VK_FALSE; ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
-        VkPipelineColorBlendAttachmentState cba{};
-        cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-        VkPipelineColorBlendStateCreateInfo cb{};
-        cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO; cb.attachmentCount = 1; cb.pAttachments = &cba;
-        VkGraphicsPipelineCreateInfo gp{};
-        gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-        gp.stageCount = 2; gp.pStages = stages; gp.pVertexInputState = &vin; gp.pInputAssemblyState = &ia;
-        gp.pViewportState = &vps; gp.pRasterizationState = &rs; gp.pMultisampleState = &ms;
-        gp.pDepthStencilState = &ds; gp.pColorBlendState = &cb; gp.pDynamicState = &dsci;
-        const VkPipelineRenderingCreateInfo prci = mc2vk::dynrender::pipelineInfo(1, &s->sceneFmt, s->depthFmt);
-        gp.pNext = &prci;
-        gp.layout = s->playout.get(); gp.renderPass = VK_NULL_HANDLE; gp.subpass = 0;
-        if (!mc2vk::create(s->pipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) { setFallback("pipeline_failed"); return false; }
+        if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { return sky_make_layout(s->device, dslHandle, h); })) { setFallback("playout_failed"); return false; }
+        SkyPipelineBuild b;
+        sky_fill_pipeline(b, s->vert.get(), s->frag.get(), s->playout.get(), s->sceneFmt, s->depthFmt);
+        if (!mc2vk::create(s->pipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &b.gp, nullptr, h); })) { setFallback("pipeline_failed"); return false; }
         mc2vk::nameObject(s->device, s->pipe.get(), "sky.pipe");
     }
     s->inited = true; setFallback("");
@@ -246,6 +271,23 @@ bool init_island(Island* s, int w, int h) {
 }
 
 } // namespace
+
+// ---- pipeline registry (PERF-32 slice 10): the sky pass's one pipeline, described from the device and the scene formats alone with the same sky_fill_pipeline. ----
+void mc2vk::pipereg::enumerateSky(const Environment& env, const warm::ShaderFn& shaders, std::vector<warm::RegistryRecipe>& out) {
+    const VkDevice dev = env.device;
+    if (dev == VK_NULL_HANDLE) return;
+    const mc2vk::OwnedShaderModule vert(dev, load_spv(dev, env.spvDir + "hdri_sky.vert.spv"));
+    const mc2vk::OwnedShaderModule frag(dev, load_spv(dev, env.spvDir + "hdri_sky.frag.spv"));
+    if (!vert || !frag) return;
+    VkDescriptorSetLayout dsl = VK_NULL_HANDLE; VkPipelineLayout pl = VK_NULL_HANDLE;
+    if (sky_make_set_layout(dev, &dsl) == VK_SUCCESS && sky_make_layout(dev, dsl, &pl) == VK_SUCCESS) {
+        SkyPipelineBuild b;
+        sky_fill_pipeline(b, vert.get(), frag.get(), pl, env.sceneColor, env.sceneDepth);
+        out.push_back({"sky", "sky", warm::captureGraphics(b.gp, shaders)});
+    }
+    if (pl) vkDestroyPipelineLayout(dev, pl, nullptr);
+    if (dsl) vkDestroyDescriptorSetLayout(dev, dsl, nullptr);
+}
 
 extern "C" int mc2_vk_sky_island_enabled(void) { return g_sessionDeclined ? 0 : 1; }
 
