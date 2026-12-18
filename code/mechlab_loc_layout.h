@@ -112,6 +112,8 @@ inline Rect itemRowRect(int p, int k, int) {
 }// LOCATIONS | CLASSIC switch, above the panels.
 inline Rect toggleRect() { return {252, 16, 174, 15}; }   // right end of the title bar, clear of the C-bills icon
 inline Rect actionRect(int i) { return {195.f + (i % 2) * 69, 59.f + (i / 2) * 18, 66, 17}; }
+// Notice box under the lab: the drop-refusal message and the Sarna BV readout share it (legacy 800x600 canvas).
+inline constexpr Rect noticeRect() { return {145.f, 540.f, 510.f, 48.f}; }
 inline int actionId(int i) { static constexpr int ids[]{52,53,60,61,62}; return ids[i]; }
 
 // Panel under a legacy-canvas point. Doll is not a drop target but is hit-testable.

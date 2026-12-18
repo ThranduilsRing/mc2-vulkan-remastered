@@ -383,3 +383,11 @@ TEST_CASE("overweight warning is package-only; stock Bushwacker 56/55 is not fla
     CHECK(mc2::mechlab_loc::overweight(true, 34.5f, 34.f));
     CHECK_FALSE(mc2::mechlab_loc::overweight(true, 34.f, 34.f));
 }
+
+TEST_CASE("noticeRect equals the old drop-refusal literal") {
+    const auto r = mc2::mechlab_loc::noticeRect();
+    CHECK(r.x == 145.f);
+    CHECK(r.y == 540.f);
+    CHECK(r.w == 510.f);
+    CHECK(r.h == 48.f);
+}

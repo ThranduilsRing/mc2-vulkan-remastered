@@ -97,3 +97,38 @@ TEST_CASE("canon_variants: checked-in Sarna table parses with the pinned counts"
     CHECK(mc2canon::findCanon(*table, "madcat", "MadCat Prime").has_value());
     CHECK(mc2canon::canonForStem(*table, "bloodasp2").size() == mc2canon::canonForStem(*table, "bloodasp").size());
 }
+
+TEST_CASE("canon_variants: listVariants marks inStock for three chassis") {
+    const auto table = parse("CanonVariants 1\nCount 5\nanubis|ABS-3L|951\nanubis|ABS-3R|970\n"
+                             "atlas|AS7-D|1897\nmadcat|Mad Cat A|-1\nmadcat|Prime|2000\n");
+    REQUIRE(table.has_value());
+    const auto anubis = mc2canon::listVariants(*table, "anubis", {"abs-3l"});
+    REQUIRE(anubis.size() == 2);
+    CHECK(anubis[0].inStock);
+    CHECK_FALSE(anubis[1].inStock);
+    const auto atlas = mc2canon::listVariants(*table, "atlas", {});
+    REQUIRE(atlas.size() == 1);
+    CHECK_FALSE(atlas[0].inStock);
+    const auto cat = mc2canon::listVariants(*table, "madcat", {"MadCat A", "Prime"});
+    REQUIRE(cat.size() == 2);
+    CHECK(cat[0].inStock);
+    CHECK(cat[1].inStock);
+    CHECK(mc2canon::listVariants(*table, "nope", {}).empty());
+}
+
+TEST_CASE("canon_variants: a canon-only selection never assigns a variant") {
+    const auto table = parse("CanonVariants 1\nCount 2\nanubis|ABS-3L|951\nanubis|ABS-3R|-1\n");
+    REQUIRE(table.has_value());
+    const std::vector<std::string> stock{"ABS-3L"};
+    const auto canonOnly = mc2canon::classifySelection(*table, "anubis", "ABS-3R", stock);
+    CHECK_FALSE(canonOnly.assignVariant);
+    REQUIRE(canonOnly.readout.has_value());
+    CHECK(mc2canon::readoutText(*canonOnly.readout) == "Sarna BV unknown");
+    const auto stocked = mc2canon::classifySelection(*table, "anubis", "abs 3l", stock);
+    CHECK(stocked.assignVariant);
+    REQUIRE(stocked.readout.has_value());
+    CHECK(mc2canon::readoutText(*stocked.readout) == "Sarna BV 951");
+    const auto unknown = mc2canon::classifySelection(*table, "anubis", "My Design", stock);
+    CHECK(unknown.assignVariant);
+    CHECK_FALSE(unknown.readout.has_value());
+}

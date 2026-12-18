@@ -118,4 +118,31 @@ std::vector<CanonVariant> buildEntries(const CanonTable& table, std::string_view
     return out;
 }
 
+std::vector<ListedVariant> listVariants(const CanonTable& table, std::string_view stem,
+                                        const std::vector<std::string>& stockNames) {
+    std::set<std::string> stock;
+    for (const auto& name : stockNames) stock.insert(normalizeVariantKey(name));
+    std::vector<ListedVariant> out;
+    for (const auto* row : canonForStem(table, stem))
+        out.push_back({*row, stock.contains(normalizeVariantKey(row->label))});
+    return out;
+}
+
+Selection classifySelection(const CanonTable& table, std::string_view stem, std::string_view label,
+                            const std::vector<std::string>& stockNames) {
+    Selection sel;
+    sel.readout = findCanon(table, stem, label);
+    if (sel.readout) {
+        const std::string key = normalizeVariantKey(label);
+        bool stock = false;
+        for (const auto& name : stockNames) stock = stock || normalizeVariantKey(name) == key;
+        sel.assignVariant = stock;
+    }
+    return sel;
+}
+
+std::string readoutText(const CanonVariant& v) {
+    return v.bv < 0 ? std::string("Sarna BV unknown") : "Sarna BV " + std::to_string(v.bv);
+}
+
 } // namespace mc2canon

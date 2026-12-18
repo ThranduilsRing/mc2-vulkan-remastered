@@ -40,6 +40,9 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include "mc2str.h"
 #include "component_rules.h"
 #include "mechlab_loc_layout.h"
+#include "canon_variants.h"
+#include "vfs.h"
+#include <sstream>
 #include "package_chassis.h"
 #include "../Gates/render_options.h"
 #include "../GameOS/gameos/input_capture_policy.h"
@@ -56,6 +59,40 @@ static std::string weaponRangeNumbers(int rangeType, int masterId)
 	return std::format("{:.0f} - {:.0f}", lo, hi);
 }
 static bool isPackageChassis(const LogisticsVariant* v) { return v && v->getChassis() && v->getChassis()->getPackage(); }
+// GAMEPLAY-10 slice 3: Sarna reference table (read-only; never assigns a loadout).
+static const mc2canon::CanonTable* canonTableOnce()
+{
+	static uint64_t builtGen = ~0ull;
+	static std::optional<mc2canon::CanonTable> table;
+	const uint64_t gen = mc2::vfs::generation();
+	if (builtGen != gen)
+	{
+		builtGen = gen;
+		table.reset();
+		File f;
+		if (fileExists("data/defs/ui/canon_variants.txt") && f.open("data/defs/ui/canon_variants.txt") == NO_ERR)
+		{
+			std::string text(f.fileSize(), '\0');
+			if (!text.empty()) f.read(reinterpret_cast<MemoryPtr>(text.data()), static_cast<long>(text.size()));
+			std::istringstream in(text);
+			table = mc2canon::readCanonTable(in);
+			f.close();
+		}
+		if (!table) SPEW(("MECHLAB", "canon_variants: table missing or invalid; no canon entries\n"));
+	}
+	return table ? &*table : nullptr;
+}
+static std::vector<std::string> canonStockNames;   // this lab visit's stock variant names for the chassis
+static std::string canonStem;
+static std::string canonReadout;                   // empty = nothing to show
+static std::vector<std::string> canonOnlyLabels;   // labels appended to the dropdown (readout only)
+static void setCanonReadoutFor(std::string_view label)
+{
+	canonReadout.clear();
+	const mc2canon::CanonTable* t = canonTableOnce();
+	if (!t || canonStem.empty()) return;
+	if (auto hit = mc2canon::findCanon(*t, canonStem, label)) canonReadout = mc2canon::readoutText(*hit);
+}
 static std::string dropRefusal;
 static float dropRefusalTime = 0.f;
 static bool dragCancelled = false;
@@ -351,6 +388,10 @@ void MechLabScreen::begin()
 	pInspectedComponent = nullptr;
 	locResetViewState();
 	dropRefusalTime = 0.f;
+	canonReadout.clear();
+	canonOnlyLabels.clear();
+	canonStockNames.clear();
+	canonStem.clear();
 	dragCancelled = false;
 	previewPaused = false;
 	previewHeld = -1;
@@ -400,6 +441,7 @@ void MechLabScreen::begin()
 
 			for ( int i = 0; i < maxCount; i++ )
 			{
+				canonStockNames.push_back( pVar[i]->getName() );
 				// The mech's own variant is always offered, even when some of its parts are not for sale yet (owner 12-03:
 				// a Razorback Prime missing from its own list crashed the lab).
 				const bool own = mc2::str::iequals( pVar[i]->getName(), pVariant->getName() );
@@ -431,6 +473,19 @@ void MechLabScreen::begin()
 
 
 		
+
+		// GAMEPLAY-10: canon-only labels (readout only) after the stock rows; package chassis are not in the table.
+		if ( !isPackageChassis( pVariant ) )
+		{
+			canonStem = mc2::str::file_stem( pVariant->getFileName() );
+			if ( const mc2canon::CanonTable* t = canonTableOnce() )
+				for ( const auto& e : mc2canon::buildEntries( *t, canonStem, canonStockNames ) )
+				{
+					variantList.AddItem( e.label.c_str(), 0xff8fb0c0 );
+					canonOnlyLabels.push_back( e.label );
+				}
+			setCanonReadoutFor( pVariant->getName() );
+		}
 
 		// no changes, set cost to 0
 		textObjects[5].setText( "0" );
@@ -1398,13 +1453,15 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		}
 		aObject::endGuiBridge();
 	}
-	if (dropRefusalTime > 0.f)
+	const ml::Rect notice = ml::noticeRect();
+	if (dropRefusalTime > 0.f || !canonReadout.empty())
 	{
-		GuiRuntime::DrawUiRect(145.f * tbSx + tbOx, 540.f * tbSy + tbOy,
-			510.f * tbSx, 48.f * tbSy, 0xff15212c, true);
-		GuiRuntime::DrawUiText(150.f * tbSx + tbOx, 546.f * tbSy + tbOy,
-			500.f * tbSx, 40.f * tbSy, dropRefusal.c_str(), 0xffffc060,
-			static_cast<int>(16.f * tbSy), 0, "");
+		const bool refusing = dropRefusalTime > 0.f;
+		GuiRuntime::DrawUiRect(notice.x * tbSx + tbOx, notice.y * tbSy + tbOy,
+			notice.w * tbSx, notice.h * tbSy, 0xff15212c, true);
+		GuiRuntime::DrawUiText((notice.x + 5.f) * tbSx + tbOx, (notice.y + 6.f) * tbSy + tbOy,
+			(notice.w - 10.f) * tbSx, 40.f * tbSy, refusing ? dropRefusal.c_str() : canonReadout.c_str(),
+			refusing ? 0xffffc060 : 0xff8fb0c0, static_cast<int>(16.f * tbSy), 0, "");
 	}
 
 
@@ -1549,6 +1606,23 @@ void MechLabScreen::swapVariant()
 	// variant changed
 	varName = variantList.EditBox().entry();
 
+	// GAMEPLAY-10: a canon-only label shows its readout and puts the edit box back; the loadout is never assigned.
+	if ( !canonOnlyLabels.empty() && pVariant )
+	{
+		const mc2canon::CanonTable* t = canonTableOnce();
+		if ( t )
+		{
+			const auto sel = mc2canon::classifySelection( *t, canonStem, varName, canonStockNames );
+			if ( !sel.assignVariant && sel.readout )
+			{
+				canonReadout = sel.readout->label + ": " + mc2canon::readoutText( *sel.readout ) + " (reference only)";
+				variantList.EditBox().setEntry( pVariant->getName() );
+				varName = pVariant->getName();
+				return;
+			}
+		}
+	}
+
 	LogisticsVariant* pNewVariant = LogisticsData::instance->getVariant( varName.c_str() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 	if ( pVariant && pNewVariant)
 	{
@@ -1557,6 +1631,7 @@ void MechLabScreen::swapVariant()
 		pVariant->materializeElectronics();
 		pVariant->setName( oldName );
 	}
+	if ( pNewVariant ) setCanonReadoutFor( pNewVariant->getName() ); else canonReadout.clear();
 	updateDiagram();
 	selectFirstDiagramComponent();
 }
