@@ -7,6 +7,9 @@ std::vector<warm::RegistryRecipe> enumerateAll(const Environment& env, const war
     enumerateProps(env, shaders, out);
     enumerateSky(env, shaders, out);
     enumerateImpactDecals(env, shaders, out);
+    enumerateFog(env, shaders, out);
+    enumerateAtmosphere(env, shaders, out);
+    enumerateHzb(env, shaders, out);
     return out;
 }
 }

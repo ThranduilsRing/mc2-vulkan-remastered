@@ -30,6 +30,7 @@ using mc2hzb::ProjectedProp;
 #define MC2_VULKAN_SHARED_SCENE_DEPTH_IMPL_ISLAND
 #include "vulkan_shared_scene_depth.h"
 #include "vk_shared_gbuffer_gate.h"
+#include "vk_pipeline_registry.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -295,6 +296,62 @@ bool cache_prop_bounds(gosPostProcess::VkPostHzbNative* s, uint32_t generation) 
 }
 
 
+// ---- the HZB island's pipeline create info in one place (PERF-32 slice 18): the runtime builders and mc2vk::pipereg::enumerateHzb use these, so a
+// recipe key is the runtime's. Nothing here depends on the resolution or the scene. ----
+// Cull: set 0 = the level sampler array + visibility, bounds and the color island's feed (all compute), 96 bytes of push constants.
+VkResult hzb_make_cull_set_layout(VkDevice device, VkDescriptorSetLayout* out) {
+    VkDescriptorSetLayoutBinding bindings[4] = {};
+    for (uint32_t i = 0; i < 4; ++i) {
+        bindings[i].binding = i; bindings[i].descriptorCount = i == 0 ? kCullMaxLevels : 1; bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        bindings[i].descriptorType = i == 0 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    }
+    VkDescriptorSetLayoutCreateInfo di{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    di.bindingCount = 4; di.pBindings = bindings;
+    return vkCreateDescriptorSetLayout(device, &di, nullptr, out);
+}
+VkResult hzb_make_cull_layout(VkDevice device, VkDescriptorSetLayout dsl, VkPipelineLayout* out) {
+    VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, 96};
+    VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    li.setLayoutCount = 1; li.pSetLayouts = &dsl; li.pushConstantRangeCount = 1; li.pPushConstantRanges = &push;
+    return vkCreatePipelineLayout(device, &li, nullptr, out);
+}
+// Build: set 0 = depth sampler, the storage level array, the last-group counter; HzbBuildPush constants.
+VkResult hzb_make_build_set_layout(VkDevice device, VkDescriptorSetLayout* out) {
+    VkDescriptorSetLayoutBinding binds[3]{};
+    binds[0].binding = 0;
+    binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    binds[0].descriptorCount = 1;
+    binds[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    binds[1].binding = 1;
+    binds[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    binds[1].descriptorCount = kCullMaxLevels;
+    binds[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    binds[2].binding = 2;
+    binds[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    binds[2].descriptorCount = 1;
+    binds[2].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    VkDescriptorSetLayoutCreateInfo lci{};
+    lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    lci.bindingCount = 3;
+    lci.pBindings = binds;
+    return vkCreateDescriptorSetLayout(device, &lci, nullptr, out);
+}
+VkResult hzb_make_build_layout(VkDevice device, VkDescriptorSetLayout dsl, VkPipelineLayout* out) {
+    VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(HzbBuildPush)};
+    VkPipelineLayoutCreateInfo plci{};
+    plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    plci.setLayoutCount = 1;
+    plci.pSetLayouts = &dsl;
+    plci.pushConstantRangeCount = 1;
+    plci.pPushConstantRanges = &push;
+    return vkCreatePipelineLayout(device, &plci, nullptr, out);
+}
+void hzb_fill_compute(VkComputePipelineCreateInfo& pi, VkShaderModule module, VkPipelineLayout layout) {
+    pi = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    pi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    pi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; pi.stage.module = module; pi.stage.pName = "main"; pi.layout = layout;
+}
+
 bool build_prop_cull(gosPostProcess::VkPostHzbNative& state, uint32_t count) {
     auto* s = &state;
     if (s->cullCapacity >= count) return true;
@@ -315,24 +372,12 @@ bool build_prop_cull(gosPostProcess::VkPostHzbNative& state, uint32_t count) {
     static uint64_t nextVisibilityGeneration = 0;
     s->visibilityGeneration = ++nextVisibilityGeneration;
     if (!s->cullDsl) {
-        VkDescriptorSetLayoutBinding bindings[4] = {};
-        for (uint32_t i = 0; i < 4; ++i) {
-            bindings[i].binding = i; bindings[i].descriptorCount = i == 0 ? kCullMaxLevels : 1; bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-            bindings[i].descriptorType = i == 0 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        }
-        VkDescriptorSetLayoutCreateInfo di{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        di.bindingCount = 4; di.pBindings = bindings;
-        if (!mc2vk::create(s->cullDsl, s->device, [&](VkDescriptorSetLayout* p){return vkCreateDescriptorSetLayout(s->device,&di,nullptr,p);})) return false;
-        VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, 96};
-        const VkDescriptorSetLayout layout = s->cullDsl.get();
-        VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        li.setLayoutCount = 1; li.pSetLayouts = &layout; li.pushConstantRangeCount = 1; li.pPushConstantRanges = &push;
-        if (!mc2vk::create(s->cullLayout,s->device,[&](VkPipelineLayout* p){return vkCreatePipelineLayout(s->device,&li,nullptr,p);})) return false;
+        if (!mc2vk::create(s->cullDsl, s->device, [&](VkDescriptorSetLayout* p){return hzb_make_cull_set_layout(s->device,p);})) return false;
+        if (!mc2vk::create(s->cullLayout,s->device,[&](VkPipelineLayout* p){return hzb_make_cull_layout(s->device,s->cullDsl.get(),p);})) return false;
         s->cullShader = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir()+"hzb_cull.comp.spv"));
         if (!s->cullShader) return false;
-        VkComputePipelineCreateInfo pi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-        pi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        pi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; pi.stage.module = s->cullShader.get(); pi.stage.pName = "main"; pi.layout = s->cullLayout.get();
+        VkComputePipelineCreateInfo pi;
+        hzb_fill_compute(pi, s->cullShader.get(), s->cullLayout.get());
         if (!mc2vk::create(s->cullPipe,s->device,[&](VkPipeline* p){return mc2vk::infra::compute(s->device,VK_NULL_HANDLE,1,&pi,nullptr,p);})) return false;
     }
     VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kCullMaxLevels * mc2vk::kMaxFramesInFlight}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * mc2vk::kMaxFramesInFlight}};
@@ -508,24 +553,7 @@ bool build_state(gosPostProcess::VkPostHzbNative* s, int w, int h, int mipCount)
     }
 
     {
-        VkDescriptorSetLayoutBinding binds[3]{};
-        binds[0].binding = 0;
-        binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        binds[0].descriptorCount = 1;
-        binds[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-        binds[1].binding = 1;
-        binds[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        binds[1].descriptorCount = kCullMaxLevels;
-        binds[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-        binds[2].binding = 2;
-        binds[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        binds[2].descriptorCount = 1;
-        binds[2].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutCreateInfo lci{};
-        lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 3;
-        lci.pBindings = binds;
-        if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { r = vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); return r; })) {
+        if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { r = hzb_make_build_set_layout(s->device, h); return r; })) {
             vlog("vkCreateDescriptorSetLayout failed (%d).", static_cast<int>(r));
             return false;
         }
@@ -593,24 +621,12 @@ bool build_state(gosPostProcess::VkPostHzbNative* s, int w, int h, int mipCount)
     }
 
     {
-        VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(HzbBuildPush)};
-        VkPipelineLayoutCreateInfo plci{};
-        plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        const VkDescriptorSetLayout dslHandle = s->dsl.get();
-        plci.setLayoutCount = 1;
-        plci.pSetLayouts = &dslHandle;
-        plci.pushConstantRangeCount = 1;
-        plci.pPushConstantRanges = &push;
-        if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { r = vkCreatePipelineLayout(s->device, &plci, nullptr, h); return r; })) {
+        if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { r = hzb_make_build_layout(s->device, s->dsl.get(), h); return r; })) {
             vlog("vkCreatePipelineLayout failed (%d).", static_cast<int>(r));
             return false;
         }
-        VkComputePipelineCreateInfo pi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-        pi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        pi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        pi.stage.module = s->buildShader.get();
-        pi.stage.pName = "main";
-        pi.layout = s->playout.get();
+        VkComputePipelineCreateInfo pi;
+        hzb_fill_compute(pi, s->buildShader.get(), s->playout.get());
         const bool pipeOk = mc2vk::create(s->pipe, s->device, [&](VkPipeline* h) { r = mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &pi, nullptr, h); return r; });
         mc2vk::nameObject(s->device, s->pipe.get(), "posthzb.pipe");
         if (!pipeOk) {
@@ -978,3 +994,22 @@ extern "C" void mc2_vk_post_hzb_native_health(
     if (renderUs)       *renderUs = g_health.renderUs;
 }
 
+// ---- pipeline registry (PERF-32 slice 18): the prop cull and the pyramid build, described with the same hzb_make_* / hzb_fill_compute the runtime uses. ----
+void mc2vk::pipereg::enumerateHzb(const Environment& env, const warm::ShaderFn& shaders, std::vector<warm::RegistryRecipe>& out) {
+    const VkDevice dev = env.device;
+    if (dev == VK_NULL_HANDLE) return;
+    const auto describe = [&](const char* variant, const char* spv, VkResult (*setLayout)(VkDevice, VkDescriptorSetLayout*), VkResult (*layout)(VkDevice, VkDescriptorSetLayout, VkPipelineLayout*)) {
+        const mc2vk::OwnedShaderModule module(dev, load_spv(dev, env.spvDir + spv));
+        if (!module) return;
+        VkDescriptorSetLayout dsl = VK_NULL_HANDLE; VkPipelineLayout pl = VK_NULL_HANDLE;
+        if (setLayout(dev, &dsl) == VK_SUCCESS && layout(dev, dsl, &pl) == VK_SUCCESS) {
+            VkComputePipelineCreateInfo pi;
+            hzb_fill_compute(pi, module.get(), pl);
+            out.push_back({"hzb", variant, warm::captureCompute(pi, shaders)});
+        }
+        if (pl) vkDestroyPipelineLayout(dev, pl, nullptr);
+        if (dsl) vkDestroyDescriptorSetLayout(dev, dsl, nullptr);
+    };
+    describe("cull", "hzb_cull.comp.spv", hzb_make_cull_set_layout, hzb_make_cull_layout);
+    describe("build", "hzb_reduce.comp.spv", hzb_make_build_set_layout, hzb_make_build_layout);
+}

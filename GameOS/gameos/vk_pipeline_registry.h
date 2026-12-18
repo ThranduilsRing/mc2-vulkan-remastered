@@ -43,6 +43,13 @@ void enumerateSky(const Environment&, const warm::ShaderFn&, std::vector<warm::R
 // PERF-32 slice 13: the impact decals' multiply and additive pipelines.
 void enumerateImpactDecals(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
 
+// PERF-32 slice 16: the fog island's edge/oob/valley (and RT-sun valley) fog passes, the froxel inject compute and the froxel composite.
+void enumerateFog(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+// PERF-32 slice 17: the atmosphere LUT compute and its composite.
+void enumerateAtmosphere(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+// PERF-32 slice 18: the HZB prop cull and the pyramid build computes.
+void enumerateHzb(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+
 // All registered islands, in a fixed order.
 std::vector<warm::RegistryRecipe> enumerateAll(const Environment&, const warm::ShaderFn&);
 }
