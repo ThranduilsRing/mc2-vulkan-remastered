@@ -1039,13 +1039,14 @@ void Mission::start (void)
                 watchIds.push_back(mover->getWatchID(false));
             }
         }
+        const auto rosterRefs = roster;
+        mc2::net::setRoster(std::move(roster), std::move(watchIds));
         std::vector<MoverPtr> lances[2];
         if (mc2::net::rosterTarget() > 0 && Commander::home)
-            for (const auto& ref : roster) {
+            for (const auto& ref : rosterRefs) {
                 const auto binding = std::ranges::find_if(orderRecipients, [&](const auto& b) { return b.ref == ref; });
                 if (binding != orderRecipients.end() && binding->mover) lances[mc2::net::owns(ref, 1) ? 1 : 0].push_back(binding->mover);
             }
-        mc2::net::setRoster(std::move(roster), std::move(watchIds));
         mc2::net::setGroupLookup([this](std::uint32_t group) {
             std::vector<mc2::sim::ObjectRef> refs;
             auto* commanderGroup = Commander::home ? Commander::home->getGroup(static_cast<long>(group)) : nullptr;
