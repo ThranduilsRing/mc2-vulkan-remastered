@@ -44,9 +44,11 @@
 #include <memory>
 #include <source_location>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <string_view>
 
 // VMA allocator handle (forward-declared to keep vk_mem_alloc.h out of this
@@ -62,7 +64,7 @@ namespace mc2vk {
 struct DeviceListEntry { std::string name; std::string uuid; };
 const std::vector<DeviceListEntry>& acceptedDevices();
 // The saved device UUID (options.cfg is read by the caller). Set before the context is created; empty = today's VRAM pick. MC2_VK_DEVICE still wins.
-void setPreferredDeviceUuid(const std::string& uuid);
+void setPreferredDeviceUuid(std::string_view uuid);
 class TextureResidency;
 
 // Health snapshot for the [VK_ENGINE_CONTEXT] diagnostic line + fail-soft trace.

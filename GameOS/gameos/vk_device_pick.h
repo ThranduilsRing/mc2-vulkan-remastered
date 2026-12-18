@@ -4,6 +4,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mc2vk::devpick {
@@ -22,7 +23,7 @@ struct Result {
 inline std::string lowerCopy(std::string v) { for (char& ch : v) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a'); return v; }
 
 // `hint` is MC2_VK_DEVICE ("name" or "name@uuid", substring, case-insensitive); `preferredUuid` is the saved device UUID (exact, case-insensitive).
-inline Result pick(const std::vector<Cand>& cands, std::string hint, const std::string& preferredUuid)
+inline Result pick(const std::vector<Cand>& cands, std::string hint, std::string_view preferredUuid)
 {
     Result r;
     if (!hint.empty()) {
@@ -35,7 +36,7 @@ inline Result pick(const std::vector<Cand>& cands, std::string hint, const std::
         r.hintMissed = true;
     }
     if (!preferredUuid.empty()) {
-        const std::string want = lowerCopy(preferredUuid);
+        const std::string want = lowerCopy(std::string(preferredUuid));
         for (size_t i = 0; i < cands.size(); ++i)
             if (cands[i].accepted && lowerCopy(cands[i].uuid) == want) { r.index = static_cast<int>(i); r.why = Why::Saved; return r; }
         r.savedMissed = true;
