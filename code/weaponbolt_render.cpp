@@ -332,6 +332,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					++drawingBolts;
 					mine = mine || (&a == &view);
 				}
+				if (mine && mc2_diag::tagRequested("SALVO_DRAW"))
+					mc2::fmt::print_err("[SALVO_DRAW v1] kind={} siblings={} perBolt={} rockets={} salvo={}\n", static_cast<int>(view.missileKind), siblings, static_cast<int>(view.missileCount), n, in.count);
 				// Seconds since the salvo hit: its trail keeps fading while the bolt lives on.
 				const float landed = view.missileLanded;
 				const float d = model.mesh.diameter, len = model.mesh.length;
