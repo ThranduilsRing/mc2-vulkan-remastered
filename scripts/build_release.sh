@@ -127,7 +127,11 @@ if [ -n "$PRIOR_ZIPS" ]; then
     DEPLOY="$LANE_DIR/lane"
 fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
-    echo "DEPLOY contains packed overrides. Stage the unpacked release inputs before cutting zips."
+    # A deployed install carries the pinned 6.5 GB paks/loose.mc2pak (scripts/pak-pin.json). A full cut would have to re-split it into
+    # <= 1900 MiB release paks (pack_assets.pack_release_loose) to fit GitHub's 2 GiB asset cap, and the pinned pak is never rewritten
+    # (owner 12-17). The cut that reuses paks byte-for-byte is the incremental one (MC2_RELEASE_PRIOR_ZIPS, release_incremental stage_paks).
+    echo "DEPLOY contains packed overrides (the pinned loose.mc2pak). A full cut would re-split that pak; cut incrementally with"
+    echo "MC2_RELEASE_PRIOR_ZIPS (paks reused byte-for-byte) or stage the unpacked release inputs."
     exit 1
 fi
 
