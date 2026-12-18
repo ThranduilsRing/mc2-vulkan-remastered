@@ -79,7 +79,7 @@ static const mc2canon::CanonTable* canonTableOnce()
 			table = mc2canon::readCanonTable(in);
 			f.close();
 		}
-		if (!table) MC2_LOG(Ui, Warn, "[LOGISTICS] canon_variants: table missing or invalid; no canon entries");
+		if (!table) MC2_LOG(Ui, Warn, "canon_variants: table missing or invalid; no canon entries");
 	}
 	return table ? &*table : nullptr;
 }
