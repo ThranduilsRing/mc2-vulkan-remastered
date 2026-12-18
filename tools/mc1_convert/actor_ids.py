@@ -24,6 +24,8 @@ from .mission_src import Mc1Group, Mc1Mission
 MIN_MOVER_PART_ID = 512
 GROUP_SLOTS = 12          # MAX_MOVERGROUP_COUNT_START
 MAX_GROUPS = 16           # MAX_MOVERGROUPS
+LOOSE_LITERAL = re.compile(r"\b5120\d\d\b")
+MC1_LOOSE_BASE = 512000            # MC1 scripts name an ungrouped mover (a train car) 512000 + its index among them
 COMMANDER_STRIDE = MAX_GROUPS * GROUP_SLOTS
 FORCE_COMMANDER = {"PLAYER_FORCE": 0, "CLAN_FORCE": 1, "ALLIED_FORCE": 2}
 _COMMANDER_PREFIX = {"PLAYER": 0, "CLAN": 1, "ALLIED": 2}
@@ -46,6 +48,12 @@ class Slots:
 class IdPlan:
     groups: list[Mc1Group] = field(default_factory=list)                 # runtime groups (what the FIT gets)
     remap: dict[tuple[int, int], Slots] = field(default_factory=dict)    # only entries that differ from identity
+    loose: list[int] = field(default_factory=list)                       # runtime ids of ungrouped movers, part order
+
+    def loose_id(self, literal: int) -> int | None:
+        """MC1 script literal 512000 + k -> runtime part id of the k-th ungrouped mover; None when out of range."""
+        k = literal - MC1_LOOSE_BASE
+        return self.loose[k] if 0 <= k < len(self.loose) else None
 
     def slots(self, commander: int, group: int) -> Slots:
         return self.remap.get((commander, group), Slots(group, 0, GROUP_SLOTS))
@@ -91,8 +99,8 @@ def _window(target: list[int], mates: list[int]) -> int | None:
     return None
 
 
-def build_plan(mission: Mc1Mission) -> IdPlan:
-    """Groups past the engine's 16 take a free group number, else join the nearest group (by centroid) with room."""
+def build_plan(mission: Mc1Mission, loose: bool = False) -> IdPlan:
+    """loose=True also groups the movers no MC1 group claims (see _group_loose). Groups past the engine's 16 take a free group number, else join the nearest group (by centroid) with room."""
     plan = IdPlan()
     by_cmdr: dict[int, dict[int, list[int]]] = {}
     for g in sorted(mission.groups, key=lambda g: (g.commander, g.group)):
@@ -126,7 +134,35 @@ def build_plan(mission: Mc1Mission) -> IdPlan:
             plan.remap[(cmdr, t)] = Slots(t, 0, original[t])
         for g in sorted(groups):
             plan.groups.append(Mc1Group(cmdr, g, tuple(groups[g])))
+    if loose:
+        _group_loose(mission, plan)
     return plan
+
+
+def _group_loose(mission: Mc1Mission, plan: IdPlan) -> None:
+    """Movers no group claims (the 0205/0401 train cars) get no part id from the engine, so a script naming them as
+    512000 + k addresses nothing and isDead() is true at once. Give them groups of their own on their commander
+    (free group numbers, 12 per group); loose[k] is then the runtime id of the k-th such part."""
+    placed = {m for g in plan.groups for m in g.mates if m}
+    by_cmdr: dict[int, list[int]] = {}
+    for p in mission.parts:
+        if p.index not in placed and p.exists:
+            by_cmdr.setdefault(p.commander_id, []).append(p.index)
+    ids: dict[int, int] = {}
+    for cmdr, members in sorted(by_cmdr.items()):
+        if cmdr not in (0, 1, 2):
+            continue
+        used = {g.group for g in plan.groups if g.commander == cmdr}
+        free = [n for n in range(MAX_GROUPS) if n not in used]
+        for start in range(0, len(members), GROUP_SLOTS):
+            chunk = members[start:start + GROUP_SLOTS]
+            if not free:
+                raise ConvertError(f"MC1 commander {cmdr}: no free group for {len(chunk)} ungrouped movers")
+            n = free.pop(0)
+            plan.groups.append(Mc1Group(cmdr, n, tuple(chunk) + (0,) * (GROUP_SLOTS - len(chunk))))
+            for slot, m in enumerate(chunk):
+                ids[m] = mover_id(cmdr, n, slot)
+    plan.loose = [ids[p.index] for p in mission.parts if p.index in ids]
 
 
 def table(mission: Mc1Mission, plan: IdPlan | None = None) -> dict[tuple[int, int, int], int]:
@@ -275,3 +311,8 @@ endfunction;
 
 """
     return out
+
+
+def names_loose_movers(*sources: str) -> bool:
+    """True when a script addresses an ungrouped mover as 512000 + k (only then do those movers get groups)."""
+    return any(LOOSE_LITERAL.search(s) for s in sources)
