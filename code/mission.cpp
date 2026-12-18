@@ -279,8 +279,7 @@ void Mission::topUpCoopRoster() {
         parts[++numParts] = base;
         parts[numParts].objectWID = ObjectManager->get(handle)->getWatchID();
         parts[numParts].position = pos;
-        mc2::fmt::print_err("[MP_ROSTER v1] spawned part={} slot={} of={}
-", numParts, n, target);
+        mc2::fmt::print_err("[MP_ROSTER v1] spawned part={} slot={} of={}\n", numParts, n, target);
     }
 }
 void Mission::admitAuthoredRoutes() {
