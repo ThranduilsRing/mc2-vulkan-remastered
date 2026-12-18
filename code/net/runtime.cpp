@@ -25,6 +25,11 @@
 #include <utility>
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 #endif
 
 namespace mc2::net {
@@ -817,12 +822,20 @@ void testLobbyReadFailure() {
     lobbyBegan = {};
     userDirectory = previous;
 }
+// Per-process scratch names: concurrent unit runs (merges, lanes) must not share a test directory.
+static std::string testScratch(const char* name) {
+#ifdef _WIN32
+    return std::string(name) + "-" + std::to_string(_getpid());
+#else
+    return std::string(name) + "-" + std::to_string(getpid());
+#endif
+}
 void testUserDirectoryLifecycle() {
     const auto previous = userDirectory;
     const auto previousExe = executable;
     const auto previousExplicit = explicitUserDirectory;
     explicitUserDirectory = false;
-    const auto root = std::filesystem::current_path() / "net-directory-test";
+    const auto root = std::filesystem::current_path() / testScratch("net-directory-test");
     std::filesystem::create_directories(root);
     struct Cleanup {
         std::filesystem::path previous, exe, root, cwd;
@@ -947,7 +960,7 @@ void testUserDirectoryLifecycle() {
 }
 void testTerminalRow() {
     const auto previous = userDirectory;
-    userDirectory = std::filesystem::temp_directory_path() / "mc2-mp-terminal-row-test";
+    userDirectory = std::filesystem::temp_directory_path() / testScratch("mc2-mp-terminal-row-test");
     std::filesystem::create_directories(userDirectory);
     struct Cleanup {
         std::filesystem::path previous;
@@ -982,7 +995,7 @@ void testTerminalRow() {
 }
 void testMissionLifecycle() {
     const auto previousDirectory = userDirectory;
-    userDirectory = std::filesystem::current_path() / "net-runtime-test";
+    userDirectory = std::filesystem::current_path() / testScratch("net-runtime-test");
     std::filesystem::create_directories(userDirectory);
     struct Cleanup {
         std::filesystem::path previous;
