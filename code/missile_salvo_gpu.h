@@ -48,6 +48,17 @@ struct SalvoGpuStyle {
 };
 static_assert(sizeof(SalvoGpuStyle) == 32);
 
+// Compute push constants. Mirrors Params in salvo_expand.comp.slang.
+struct alignas(16) SalvoGpuParams {
+    float camera[4]{};
+    float key[4]{};
+    uint32_t counts[4]{};
+    float ground[4]{};
+    float heightMap[4]{};
+    uint32_t pass[4]{};
+};
+static_assert(sizeof(SalvoGpuParams) == 96 && offsetof(SalvoGpuParams, pass) == 80);
+
 // Pass 1 output, 64 B. valid == 0: the rocket has not left the rack (or k >= rockets in this bolt).
 struct RocketSlot {
     float pos[3]; float launched;

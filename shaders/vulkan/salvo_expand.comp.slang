@@ -1,4 +1,4 @@
-// SHADERIZE-00 (draft, not yet dispatched by the engine): GPU-procedural missile salvo smoke.
+// SHADERIZE-00: GPU-procedural missile salvo smoke. The preview dispatches both stages before the CPU-backed VFX draw.
 // Port of code/missile_model_core.h (hash32/hash01 bit-exact: integer ops only, and hash01 is a 24-bit integer over 2^24) and of
 // the CPU mirror code/missile_salvo_gpu.h, whose per-thread decomposition tests/unit/test_missile_salvo_gpu.cpp proves bit-exact
 // against salvoRockets/trailPuffs/muzzlePuffs and drawPacket's draw order. Float drift vs the CPU comes only from exp/pow/sin/
@@ -67,8 +67,7 @@ struct Params {
     uint4 counts;       // x salvos, y vertex base, z index base, w RenderVertex.flags for the smoke (island convention)
     float4 ground;      // x: 0 = flat ground at ground.y (parity: land == nullptr -> 0), 1 = terrain height texture
     float4 heightMap;   // xy world origin, zw world units per texel (terrain height texture, R32F)
-    uint4 pass;         // x: 0 = rockets pass, 1 = puffs pass. Bind Params as UNIFORM_BUFFER_DYNAMIC with one slice per dispatch (mc2vk::ComputePipeline has
-                        // no push constants): one host write before submit would make both dispatches run pass 1.
+    uint4 pass;         // x: 0 = rockets pass, 1 = puffs pass. Each dispatch pushes its own value.
 };
 
 [[vk::binding(0,0)]] StructuredBuffer<SalvoInput> salvos;
@@ -76,7 +75,7 @@ struct Params {
 [[vk::binding(2,0)]] RWStructuredBuffer<RocketSlot> rockets;
 [[vk::binding(3,0)]] RWStructuredBuffer<RenderVertex> outVerts;
 [[vk::binding(4,0)]] RWStructuredBuffer<uint> outIndices;
-[[vk::binding(5,0)]] ConstantBuffer<Params> P;
+[[vk::push_constant]] Params P;
 [[vk::binding(6,0)]] Texture2D<float> terrainHeight;
 [[vk::binding(7,0)]] SamplerState heightSampler;
 
