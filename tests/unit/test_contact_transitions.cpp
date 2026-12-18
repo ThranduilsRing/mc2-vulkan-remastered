@@ -118,6 +118,21 @@ TEST_CASE("contact transitions: leaving and re-entering sensor range is one chan
     CHECK(r.minGapTicks >= int(mc2::DisplayContactHold::kHold * 60.0f) - 1);
 }
 
+TEST_CASE("contact transitions: a model seen then sensor-only for 20 s never drops to an icon")
+{
+    // mc2_01 run2: model, then 2-18 s of sensor-only detection, then model again popped model -> icon -> model.
+    const auto r = run([](int t) {
+        return t < 600 ? int(CONTACT_VISUAL) : t < 1800 ? int(CONTACT_SENSOR_QUALITY_2) : t < 2400 ? int(CONTACT_VISUAL) : int(CONTACT_SENSOR_QUALITY_2);
+    });
+    report("model_then_sensor_only", r);
+    CHECK(r.changes == 1);        // nothing -> model, and it stays
+    CHECK(r.downgrades == 0);
+    CHECK(r.finalLevel == 2);
+    // Detection lost for good: the model goes (one downgrade), and a later sensor-only return is an icon, not a model.
+    const auto g = run([](int t) { return t < 600 ? int(CONTACT_VISUAL) : t < 1200 ? int(CONTACT_NONE) : int(CONTACT_SENSOR_QUALITY_2); });
+    CHECK(g.finalLevel == 1);
+}
+
 TEST_CASE("contact transitions: CONTACT_VIS trace fires once per raw or shown level change")
 {
     // The [CONTACT_VIS v1] row (Mover::traceDisplayContact) prints when traceChanged is true. It must fire on the first

@@ -29,6 +29,7 @@ struct DisplayContactHold {
     float lastSeen = -100.0f;
     float lastDetected = -2.0f;
     float lastChange = -2.0f;
+    bool modelSeen = false; // a model was in view during the current detection spell
     int shownLevel = 0; // 0 nothing, 1 sensor icon, 2 model
     // CONTACT_VIS proof rows (GAMEPLAY-04.1): the raw and shown levels last traced; -1 = never traced.
     int tracedRaw = -1, tracedShown = -1;
@@ -37,10 +38,12 @@ struct DisplayContactHold {
     ContactVisibility update(ContactVisibility contact, float now) {
         if (now < lastSeen) lastSeen = -100.0f;
         if (now < lastDetected) lastDetected = -2.0f;
-        if (now < lastChange) { lastChange = -2.0f; shownLevel = 0; shown = {}; }
+        if (now < lastChange) { lastChange = -2.0f; shownLevel = 0; shown = {}; modelSeen = false; }
         if (contact.blip) { lastDetected = now; detected = contact; }
-        if (contact.model) lastSeen = now;
-        const ContactVisibility want = now - lastSeen < kModelHold ? contactVisibility(CONTACT_VISUAL)
+        if (contact.model) { lastSeen = now; modelSeen = true; }
+        else if (!contact.blip && now - lastDetected >= kHold) modelSeen = false;
+        // A contact still on sensors keeps the model it was seen with: a hold that expires while it is detected pops it to an icon and back.
+        const ContactVisibility want = (now - lastSeen < kModelHold || (modelSeen && contact.blip)) ? contactVisibility(CONTACT_VISUAL)
             : !contact.blip && now - lastDetected < kHold ? detected : contact;
         const int wantLevel = level(want);
         if (wantLevel != shownLevel) {
