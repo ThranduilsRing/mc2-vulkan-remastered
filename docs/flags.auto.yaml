@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 432
+gate_count: 433
 registry_entry_count: 120
-verified_count: 419
+verified_count: 420
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2944,6 +2944,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_DIAG_VFX_DEBUG_MODE, kind: Trace, order: -1, default_on: false}
+  - name: MC2_VFX_DEFER_STATIC_SHADOW
+    kind: Bool
+    default: false
+    rule: Lead1
+    owner: gameos
+    doc: "Sample the particle static shadow mask after alpha discard using explicit gradients."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_VFX_ORACLE_SHAPE
     kind: Bool
     default: true

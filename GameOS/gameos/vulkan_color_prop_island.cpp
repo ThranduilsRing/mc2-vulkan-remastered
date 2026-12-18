@@ -341,6 +341,7 @@ struct ColorPropIsland : mc2vk::IslandState {
     uint32_t albedoOffBuckets = 1;
     uint32_t albedoMemLoggedMap = ~0u;   // mapGeneration whose resident albedo bytes were logged
     bool descriptorsDirty[mc2vk::kMaxFramesInFlight]={};
+    float boundAlbedoExtent[mc2vk::kMaxFramesInFlight][mc2::prop_buckets::kMaxBuckets][4]{};
     std::array<VkImageView,2 * mc2::prop_buckets::kMaxBuckets> boundTextures[mc2vk::kMaxFramesInFlight]{};   // binding 3[], binding 6[]
     struct MaskBinding {
         VkDescriptorSet set = VK_NULL_HANDLE;
@@ -448,13 +449,12 @@ void sync_ring_bindings(ColorPropIsland* s, uint32_t par, const mc2vk::FrameAllo
     }
 }
 
-// PROP-ARRAY-BUCKETS: the view binding 6 names in slot b (bucket 0 for a slot this map does not use).
-VkImageView cp_alpha_on_view(const ColorPropIsland* s, uint32_t b) {
-    return b < s->albedoOnBuckets && s->albedoOnTexture[b] ? s->albedoOnTexture[b].view() : s->albedoOnTexture[0].view();
+// Unused descriptor slots in either group bind that group's bucket 0.
+const mc2vk::ResidentTextureRef& cp_alpha_on_bucket(const ColorPropIsland* s, uint32_t b) {
+    return s->albedoOnTexture[b < s->albedoOnBuckets && s->albedoOnTexture[b] ? b : 0];
 }
-// The same for the alpha-OFF group's buckets (binding 3).
-VkImageView cp_alpha_off_view(const ColorPropIsland* s, uint32_t b) {
-    return b < s->albedoOffBuckets && s->albedoTexture[b] ? s->albedoTexture[b].view() : s->albedoTexture[0].view();
+const mc2vk::ResidentTextureRef& cp_alpha_off_bucket(const ColorPropIsland* s, uint32_t b) {
+    return s->albedoTexture[b < s->albedoOffBuckets && s->albedoTexture[b] ? b : 0];
 }
 
 void write_descriptors(ColorPropIsland* s, int parity = -1) {
@@ -488,8 +488,13 @@ void write_descriptors(ColorPropIsland* s, int parity = -1) {
         wm[m].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wm[m].dstSet = s->set[i];
         wm[m].dstBinding = 2; wm[m].descriptorCount = 1;
         wm[m].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; wm[m].pBufferInfo = &layerInfo; ++m;
-        for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b)
-            albInfo[b] = {s->albedoSamp.get(), cp_alpha_off_view(s, b), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {
+            const auto& texture = cp_alpha_off_bucket(s, b);
+            albInfo[b] = {s->albedoSamp.get(), texture.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const auto [width, height] = texture.extent();
+            s->boundAlbedoExtent[i][b][0] = static_cast<float>(width);
+            s->boundAlbedoExtent[i][b][1] = static_cast<float>(height);
+        }
         wm[m].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wm[m].dstSet = s->set[i];
         wm[m].dstBinding = 3; wm[m].descriptorCount = mc2::prop_buckets::kMaxBuckets;   // PROP-ARRAY-BUCKETS
         wm[m].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wm[m].pImageInfo = albInfo; ++m;
@@ -498,8 +503,13 @@ void write_descriptors(ColorPropIsland* s, int parity = -1) {
         wm[m].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wm[m].dstSet = s->set[i];
         wm[m].dstBinding = 5; wm[m].descriptorCount = 1;
         wm[m].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; wm[m].pBufferInfo = &layerOnInfo; ++m;
-        for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b)
-            albOnInfo[b] = {s->albedoOnSamp.get(), cp_alpha_on_view(s, b), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {
+            const auto& texture = cp_alpha_on_bucket(s, b);
+            albOnInfo[b] = {s->albedoOnSamp.get(), texture.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const auto [width, height] = texture.extent();
+            s->boundAlbedoExtent[i][b][2] = static_cast<float>(width);
+            s->boundAlbedoExtent[i][b][3] = static_cast<float>(height);
+        }
         wm[m].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wm[m].dstSet = s->set[i];
         wm[m].dstBinding = 6; wm[m].descriptorCount = mc2::prop_buckets::kMaxBuckets;
         wm[m].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wm[m].pImageInfo = albOnInfo; ++m;
@@ -1746,7 +1756,7 @@ extern "C" int mc2_color_prop_island_get_alpha_arrays(void** views, uint32_t* ge
     auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
     for (uint32_t b = 0; b < s->albedoOnBuckets; ++b)
         if (!s->albedoOnTexture[b] || !textures.ready(s->albedoOnTexture[b].get())) return 0;
-    for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) views[b] = reinterpret_cast<void*>(cp_alpha_on_view(s, b));
+    for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) views[b] = reinterpret_cast<void*>(cp_alpha_on_bucket(s, b).view());
     *generation = s->mapGeneration;
     return 1;
 }
@@ -1757,7 +1767,7 @@ extern "C" int mc2_color_prop_island_get_albedo_off_arrays(void** views, uint32_
     auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
     for (uint32_t b = 0; b < s->albedoOffBuckets; ++b)
         if (!s->albedoTexture[b] || !textures.ready(s->albedoTexture[b].get())) return 0;
-    for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) views[b] = reinterpret_cast<void*>(cp_alpha_off_view(s, b));
+    for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) views[b] = reinterpret_cast<void*>(cp_alpha_off_bucket(s, b).view());
     *generation = s->mapGeneration;
     return 1;
 }
@@ -2560,8 +2570,8 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     mc2_hitch2::Scope texScope("props.texViews");
     std::array<VkImageView,2 * mc2::prop_buckets::kMaxBuckets> views{};
     for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {
-        views[b] = cp_alpha_off_view(s, b);
-        views[mc2::prop_buckets::kMaxBuckets + b] = cp_alpha_on_view(s, b);
+        views[b] = cp_alpha_off_bucket(s, b).view();
+        views[mc2::prop_buckets::kMaxBuckets + b] = cp_alpha_on_bucket(s, b).view();
     }
     if (s->descriptorsDirty[par] || s->boundTextures[par]!=views) {
         mc2_hitch2::Scope wdScope("props.writeDesc"); write_descriptors(s,static_cast<int>(par)); s->boundTextures[par]=views;
@@ -2656,6 +2666,8 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         std::memcpy(u.worldToClipGL, feed.worldToClipGL, sizeof(u.worldToClipGL));
         u.objectDepthBias = feed.objectDepthBias;
         u.instBase = 0;
+        static_assert(std::extent_v<decltype(u.albedoExtent)> == mc2::prop_buckets::kMaxBuckets);
+        std::memcpy(u.albedoExtent, s->boundAlbedoExtent[par], sizeof(u.albedoExtent));
         // VK-P11 STATIC-PROP MATERIAL: gate FS albedo sample + computePBR on the real
         // import having landed (Tier-1 only). material-disabled paths leave these zero (the shaders
         // never read them).

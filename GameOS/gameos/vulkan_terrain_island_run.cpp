@@ -973,6 +973,12 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     { mc2_hitch2::Scope syncScope("terrain.syncRing");
     sync_ring_bindings(s, par, uboSpan, lpSpans); }
     s->groundFrame.visualWaterEligible = common.visualMode != 0 && common.visualSide > 1;
+    const auto [fogWidth, fogHeight] = s->fogHeightTexture.extent();
+    const auto mapSide = static_cast<uint32_t>(common.mapSide);
+    if (mapSide > 0 && fogWidth == mapSide && fogHeight == mapSide) {
+        s->groundFrame.fogHeightView = s->fogHeightTexture.view();
+        s->groundFrame.fogHeightVersion = s->heightVersionCopied;
+    }
     if (mc2_terrain_feed_observation_enabled()) {
         // Preserve the observation boundary's expanded legacy feed for exact A/B.
         std::vector<TerrainFrameUBO> expanded(patchCount, common);

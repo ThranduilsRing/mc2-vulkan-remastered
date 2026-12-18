@@ -5,6 +5,7 @@
 #define TERRAIN_OBJECT_RECEIVER 1
 #include "include/terrain_frame_vk_set1.slang"
 #include "include/fog_froxel.slang"
+#define MC2_FOG_HEIGHT_GATHER 1
 #include "include/fog_medium.slang"
 
 [[vk::binding(0, 0)]]
@@ -142,7 +143,7 @@ float3 lampInScatter(PoolLight light, ShaftCone cone, float3 origin, float3 ray,
             profile = kBeamCore * coneProfile * (1.0 - smoothstep(0.6, 1.0, range)) / (1.0 + kBeamFade * range * range);
         }
         if (profile <= 0.0) continue;
-        // The heightmap density (four buffer reads) only where the beam profile is nonzero.
+        // Evaluate the terrain height and density only where the beam profile is nonzero.
         float sigma = fogDensity(world);
         if (sigma <= 0.0) continue;
         // Broad forward scattering retains visible side-on light at gameplay angles.

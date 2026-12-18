@@ -218,7 +218,7 @@ void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blo
         float o = 160.0 * uT.atlasOneOverWorldUnits;
         tone = 0.25 * (u_colormap.SampleLevel(c + float2(o, o), 0.0).rgb + u_colormap.SampleLevel(c + float2(-o, o), 0.0).rgb
                      + u_colormap.SampleLevel(c + float2(o, -o), 0.0).rgb + u_colormap.SampleLevel(c + float2(-o, -o), 0.0).rgb);
-        tone *= cliffDelightGain(dot(tone, float3(0.299, 0.587, 0.114)), mv_cliffRefLuma);
+        tone *= cliffDelightGain(dot(tone, float3(0.299, 0.587, 0.114)), cliffToneReferenceLuma());
     }
     float tl = dot(tone, float3(0.299, 0.587, 0.114));
     tone = lerp(lerp(float3(tl), tone, 0.6), float3(uT.tintRockR, uT.tintRockG, uT.tintRockB) * (tl / max(dot(float3(uT.tintRockR, uT.tintRockG, uT.tintRockB), float3(0.299, 0.587, 0.114)), 0.05)), 0.3) * 0.85;
