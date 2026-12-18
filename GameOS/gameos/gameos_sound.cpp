@@ -11,6 +11,7 @@
 #include <climits>
 #include <utility>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <SDL3/SDL.h>
 #include <SDL3_mixer/SDL_mixer.h>
@@ -24,7 +25,6 @@
 #include "utils/mc2log.h"
 #include "audio_focus_mute.h"
 #include "audio_device_pick.h"
-#include "gos_render.h"
 
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -97,7 +97,7 @@ class SoundEngine {
         std::unique_ptr<WavWorker> wavWorker;
         SoundEngine():frequency_(0), format_(SDL_AUDIO_UNKNOWN), channels_(0), chunksize_(0), is_initialized_(false) {}
         std::array<const void*, 32> startCaller{};
-        bool init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo, const std::string& preferredDevice = std::string());
+        bool init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo, std::string_view preferredDevice = {});
         void destroy();
 
         size_t addAudio(gosAudio* audio) {
@@ -179,7 +179,7 @@ static void listPlaybackDevices(std::vector<SDL_AudioDeviceID>& ids, std::vector
     SDL_free(devs);
 }
 
-bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo, const std::string& preferredDevice) {
+bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo, std::string_view preferredDevice) {
 
     if(!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         STOP(("Failed to initialize SoundEngine: MSDL_InitSubSystem: %s\n", SDL_GetError()));
@@ -192,8 +192,8 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
         std::vector<SDL_AudioDeviceID> ids;
         std::vector<std::string> names;
         listPlaybackDevices(ids, names);
-        const int pick = audioPickDevice(names, preferredDevice);
-        if (pick >= 0) deviceId = ids[pick];
+        const auto pick = audioPickDevice(names, preferredDevice);
+        if (pick) deviceId = ids[*pick];
         else MC2_LOG(Audio, Warn, "Audio device '{}' not found, using the default device", preferredDevice);
     }
     mixer = MIX_CreateMixerDevice(deviceId, &requested);
@@ -255,7 +255,7 @@ MIX_Track* gosAudio_GetTrack(int channel) { return g_sound_engine ? g_sound_engi
 
 ////////////////////////////////////////////////////////////////////////////////
 // possibly pass parameters
-bool gos_CreateAudioOn(const std::string& preferredDevice) {
+bool gos_CreateAudioOn(std::string_view preferredDevice) {
     if(!g_sound_engine) {
         auto engine = std::make_unique<SoundEngine>();
         if (!engine->init(48000, true, true, true, preferredDevice))
@@ -265,11 +265,11 @@ bool gos_CreateAudioOn(const std::string& preferredDevice) {
     return true;
 }
 
-bool gos_CreateAudio() { return gos_CreateAudioOn(std::string()); }
+bool gos_CreateAudio() { return gos_CreateAudioOn({}); }
 
 // Per-frame: applies the background-mute edge. Default off, so behaviour is unchanged.
-void gosAudio_FocusTick() {
-    if (g_sound_engine) g_sound_engine->focusTick(gos_WindowUnfocused());
+void gosAudio_FocusTick(bool unfocused) {
+    if (g_sound_engine) g_sound_engine->focusTick(unfocused);
 }
 void gosAudio_SetBackgroundMute(bool on) { if (g_sound_engine) g_sound_engine->setBackgroundMute(on); }
 
