@@ -1039,7 +1039,32 @@ void Mission::start (void)
                 watchIds.push_back(mover->getWatchID(false));
             }
         }
+        std::vector<MoverPtr> lances[2];
+        if (mc2::net::rosterTarget() > 0 && Commander::home)
+            for (const auto& ref : roster) {
+                const auto binding = std::ranges::find_if(orderRecipients, [&](const auto& b) { return b.ref == ref; });
+                if (binding != orderRecipients.end() && binding->mover) lances[mc2::net::owns(ref, 1) ? 1 : 0].push_back(binding->mover);
+            }
         mc2::net::setRoster(std::move(roster), std::move(watchIds));
+        mc2::net::setGroupLookup([this](std::uint32_t group) {
+            std::vector<mc2::sim::ObjectRef> refs;
+            auto* commanderGroup = Commander::home ? Commander::home->getGroup(static_cast<long>(group)) : nullptr;
+            for (long i = 0; commanderGroup && i < commanderGroup->getNumMovers(); ++i) {
+                const auto binding = std::ranges::find(orderRecipients, commanderGroup->getMover(i), &OrderRecipientBinding::mover);
+                if (binding != orderRecipients.end()) refs.push_back(binding->ref);
+            }
+            return refs;
+        });
+        // Co-op lances (GAMEPLAY-05.3 s3): slot N's roster movers are commander group N on BOTH peers (identical sim state); this
+        // peer's force-group bar shows only its own lance, the other lance stays on the map but is not selectable (Mover::setSelected).
+        for (std::uint32_t slot = 0; slot < 2; ++slot) {
+            if (lances[slot].empty()) continue;
+            Commander::home->setGroup(static_cast<long>(slot), static_cast<long>(lances[slot].size()), lances[slot].data(), 0);
+            if (slot != mc2::net::localSlot())
+                for (auto* mover : lances[slot]) { mover->setSelected(false); missionInterface->removeMover(mover); }
+            else if (mc2_diag::tagRequested("MP_ROSTER"))
+                mc2::fmt::print_err("[MP_ROSTER v1] lance slot={} group={} movers={}\n", slot, slot, lances[slot].size());
+        }
         mc2::net::bindQueue(orderIngress.queue(), std::make_unique<PeerAdmission>(*this),
             [this](mc2::sim::OrderEnvelope envelope) { return submitMissionOrder(orderSession(), std::move(envelope)).has_value(); },
             [](std::uint32_t part) -> std::optional<mc2::sim::ObjectRef> {
