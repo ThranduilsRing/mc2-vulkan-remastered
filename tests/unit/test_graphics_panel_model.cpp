@@ -191,3 +191,19 @@ TEST_CASE("graphics panel/Pilot camera row: Display section, three views, defaul
     CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nl PilotCamera = 0\n") == 1);
     CHECK(loaded.pilotCamera == 0);
 }
+
+TEST_CASE("graphics panel/Cockpit lens rows: defaults 90 deg and 10 cm, saved values round-trip") {
+    for (const char* key : {"PilotCockpitFovDeg", "PilotCockpitNearCm"}) {
+        const gp::Row* found = nullptr;
+        for (const auto& row : gp::kRows) if (std::strcmp(row.key, key) == 0) found = &row;
+        REQUIRE(found != nullptr);
+        CHECK(found->section == gp::Section::Display);
+    }
+    mo::RenderOptions fresh{};
+    CHECK(fresh.pilotCockpitFovDeg == doctest::Approx(90.0f));
+    CHECK(fresh.pilotCockpitNearCm == doctest::Approx(10.0f));
+    mo::RenderOptions loaded{};
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nf PilotCockpitFovDeg = 100\nf PilotCockpitNearCm = 25\n") == 2);
+    CHECK(loaded.pilotCockpitFovDeg == doctest::Approx(100.0f));
+    CHECK(loaded.pilotCockpitNearCm == doctest::Approx(25.0f));
+}
