@@ -515,9 +515,10 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 	// A player who has never chosen starts a campaign from newCampaignDefaults (code/game_rules.h).
 	// Owner 12-11: the stock campaign starts vanilla, any mod campaign on the Magic AI, so the AI is the campaign kind's default, never the
 	// last campaign's pick. The mods stay the player's remembered choice. A staged cross-mod pick is not mounted yet: its own mod decides.
-	const std::optional<std::string> stagedMod = stagedCampaign.layers ? std::optional<std::string>( stagedCampaign.layers->mod ) : std::nullopt;
-	const bool stockCampaign = stagedMod ? stagedMod->empty() : PlayerFrontEnd::activeModId().empty();
-	GameRulesDialog::instance()->begin( mc2::rules::newCampaignStart( prefs.gameRules, stockCampaign ), true, false, stagedMod );
+	// The mod ACCEPT will mount decides (rulesFrom: the staged pick or the session layers), not whatever is mounted now.
+	const std::optional<std::string> rulesMod = rulesFrom ? std::optional<std::string>( rulesFrom->mod ) : std::nullopt;
+	const bool stockCampaign = mc2::rules::stockCampaignFor( rulesMod, PlayerFrontEnd::activeModId() );
+	GameRulesDialog::instance()->begin( mc2::rules::newCampaignStart( prefs.gameRules, stockCampaign ), true, false, rulesMod );
 	return true;
 }
 
