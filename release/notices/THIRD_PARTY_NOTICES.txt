@@ -423,6 +423,11 @@ Magic Brain Library (mods/magic-brain-1.45)
 FixABL 1.45 corebrain by Magic. Redistributed with attribution by permission
 from Magic (MCO author), Discord, 2026-11-15. Original source header retained.
 
+GLSL Studies / Impact Crater
+The crater height stamp in GameOS/gameos/terrain_deform_stamp.h is adapted
+from https://github.com/gokayfem/glsl-studies/blob/main/terrain/lib/11_impact_crater.glsl
+(MIT, same licence text as below).
+
 GLSL Studies / Sweeping Searchlight
 The two-lobe light profile in shaders/vulkan/volumetric_fog.frag is adapted
 from https://github.com/gokayfem/glsl-studies/blob/main/volumes/lib/07_sweeping_searchlight.glsl

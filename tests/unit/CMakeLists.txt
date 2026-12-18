@@ -1354,3 +1354,4 @@ mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_isl
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")
 target_sources(mc2_tests PRIVATE test_terrain_depth_prepass.cpp)
 set_source_files_properties(test_terrain_depth_prepass.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+target_sources(mc2_tests PRIVATE test_terrain_deform_stamp.cpp)   # MODDING-11.3: impact-crater stamp for the visual height bake (GameOS/gameos/terrain_deform_stamp.h)
