@@ -43,6 +43,22 @@ cost scale, not a look match: the game view is a letterboxed band (the mission's
 
 Game run to run noise on the base pass: 3.905 vs 3.965 (1.5%). Raw JSON and the per-scope diff were kept under G:/mc2-proofs/toy-cost-1.
 
+## Shoreline parity (PERF-17.1 slice 5)
+
+The old toy `shore_low` used a synthetic 64-world-unit grid and yaw 200. The normal static-shadow feed in
+`tools/toy_scene/main.cpp` publishes heights and casters only on its 128-world-unit grid, so that shoreline never supplied
+a static bake. The cost commands now read the mission patch at the game bookmark and yaw, from the same install.
+The 49-vertex patch size is chosen so the patch stays inside the stock mission grid at the shore center; this was not
+confirmed by a toy run in this slice. Toy vs game shadow/post/water ratios on the bookmark set are NOT RUN here (no lane
+install with data/ was available and the GPUs were held by other lanes); measure.py now fails loudly if the mission terrain
+does not load at shore_low, so the next measured run cannot silently fall back to the synthetic scene.
+
+Water remains a named exception. `PatchWater::load` reads the mission's terrain and FIT water settings. The toy
+`runPatch` feed still lacks the mission's high-resolution shore height and mask fields, the HDRI generation,
+and the corresponding coast-derived wave-packet input. It can render water from its local recipes and fallbacks.
+The earlier slice 4 `shore_low` water measurement was 0.022 ms toy vs 0.310 ms game. That result predates the
+mission patch change. Water remains visible in the report with its measured verdict when both sides supply timings.
+
 ## What does not match, and why
 
 - RT sun (PERF-17.1 slice 1, `toy-props-registry`): the toy now feeds its props through `GpuStaticPropRegistry` (submit + syncStaticProp on the first frame, then
