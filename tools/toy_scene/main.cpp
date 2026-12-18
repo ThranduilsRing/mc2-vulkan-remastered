@@ -1437,7 +1437,7 @@ int main(int argc, char** argv) {
         // Movers are what a mission feeds: the swept searchlight leaves (casters[1..]) only. The preview sphere (casters[0]) is a toy object with
         // no prop BLAS (live_no_blas), the registry props are static (their shadows come from the static bake, a later slice), the mech has its own path.
         mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, casters.data() + 1,
-                                       static_cast<unsigned int>(casters.size() - 1), nullptr, 0);
+                                       static_cast<unsigned int>(casters.size() - 1), nullptr, 0, 0ull, 0u);
         mc2_vk_shadow_island_submit_frame();
         const Mc2TerrainTier1Patch patch{0, 0, gSide - 1, gSide - 1, 1};
         Mc2TerrainTier1Feed terrain{};
