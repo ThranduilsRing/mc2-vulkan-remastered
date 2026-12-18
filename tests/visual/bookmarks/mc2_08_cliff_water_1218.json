@@ -1,0 +1,11 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_08",
+  "_note": "TERRAIN-25 candidates. Shipped MapData and FIT place the four target-cell corners under water (plane 280.0 world units). The nearby 6 by 6 vertex window rises 309.2 units above the water. Confirm both surfaces and shadow visibility in the capture.",
+  "bookmarks": [
+    {"name": "water_cliff_across_12", "pos": [-4416.0, 1600.0, 280.0], "rot": 225.0, "proj": 12.0, "alt": 810.0, "covers": ["water_shadow", "cliff"]},
+    {"name": "water_cliff_across_25", "pos": [-4416.0, 1600.0, 280.0], "rot": 225.0, "proj": 25.0, "alt": 810.0, "covers": ["water_shadow", "cliff"]},
+    {"name": "water_cliff_oblique_12", "pos": [-4416.0, 1600.0, 280.0], "rot": 260.0, "proj": 12.0, "alt": 810.0, "covers": ["water_shadow", "cliff"]},
+    {"name": "water_cliff_oblique_25", "pos": [-4416.0, 1600.0, 280.0], "rot": 260.0, "proj": 25.0, "alt": 810.0, "covers": ["water_shadow", "cliff"]}
+  ]
+}
