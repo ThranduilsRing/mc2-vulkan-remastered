@@ -697,7 +697,7 @@ def main():
                          "Reports time-to-menu, mission-load ms and the first-60-frame stats in summary.json. Stock campaign mission 1 (mc2_01); one run. See smoke_lib/via_menu.py")
     ap.add_argument("--menu-shot", action="store_true",
                     help="capture the MAIN MENU: boot to the menu (no mission, no MC2_BOOT_TO_BAY), the game saves 3 frames of it "
-                         "(MC2_SCREENSHOT_AT_FRAME=-6: the 8th, 20th and 45th menu render) and quits itself; the harness waits for the process to exit. "
+                         "(MC2_SCREENSHOT_AT_FRAME=-6: the 8th menu render, then 3 s and 6 s of real time later) and quits itself; the harness waits for the process to exit. "
                          "Needs --exe; honours --gpu, --resolution, MC2_USER_DIR and MC2_ACTIVE_MOD. Shots: <artifact dir>/menu.menu1/2/3.tga, summary.json. "
                          "--duration is the timeout (default 120, cap 300). See smoke_lib/menu_shot.py")
     ap.add_argument("--resolution", default=None, metavar="WxH",

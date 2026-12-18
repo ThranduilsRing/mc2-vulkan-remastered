@@ -2,7 +2,7 @@
 """Capture the MAIN MENU (run_smoke --menu-shot): boot to the main menu, take three frames of it, and let the game end the run itself.
 
 WHAT: the engine's menu-shot hook (code/mainmenu.cpp, MC2_SCREENSHOT_AT_FRAME=-6) saves <MC2_SCREENSHOT_PATH>.menu1/.menu2/.menu3.tga on
-the 8th, 20th and 45th main-menu render after the intro movie, logs `[MENU_SHOT] ... done`, and then quits through the normal quit path.
+the 8th main-menu render after the intro movie and 3 s and 6 s of real time later, logs `[MENU_SHOT] ... done`, and then quits through the normal quit path.
 WHY: the front-end boot (MC2_BOOT_TO_BAY / a mission) would leave the menu at once, so this mode sets neither and nothing is driven or
 clicked: the harness only launches the game (nofocus.run: no focus, cursor or desktop contact, registered child, host lease) and waits for the
 process to exit within a timeout (nofocus.run's own timeout handling kills a game that never finishes).
