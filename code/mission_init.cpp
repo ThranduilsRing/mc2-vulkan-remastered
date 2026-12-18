@@ -11,6 +11,7 @@
 #include "net/runtime.h"
 #include "render_view.h"
 #include "unit_stance.h"
+#include "Gates/gate_cold.h"   // str<>()
 #include "mission_init_frame.h"
 #include "mission_commander_team.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
