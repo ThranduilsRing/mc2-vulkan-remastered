@@ -198,7 +198,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	working = start;
 	editMods = true;	// owner 12-11: every mod row and the AI are editable at any time, a running campaign included
 	inCampaign = runningCampaign;
-	stockCampaign = stagedMod ? stagedMod->empty() : PlayerFrontEnd::activeModId().empty();	// a staged cross-mod pick is not mounted yet
+	stockCampaign = mc2::rules::stockCampaignFor( stagedMod, PlayerFrontEnd::activeModId() );	// stagedMod = the mod the rules start from (not mounted yet)
 	setDefsElementText("game.mcl_gamerules.button.accept", campaignStart ? "LAUNCH" : "APPLY");
 	focusRow = -1;
 	showFocus = false;

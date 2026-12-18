@@ -501,6 +501,11 @@ TEST_CASE("game rules: new campaigns default to the Magic packs and old saves ke
     CHECK(fresh.ai == 0);   // fully vanilla (owner 12-11)
     CHECK(newCampaignDefaults(false).ai == 1);   // a mod campaign starts on the Magic AI
     CHECK(newCampaignDefaults(false).mods == fresh.mods);   // and still no rebalance pack
+    // stock vs mod comes from the mod the rules start from; the mounted mod only when none is known
+    CHECK(stockCampaignFor(std::string(), "some_mod"));            // staged/session stock, another mod mounted
+    CHECK(!stockCampaignFor(std::string("some_mod"), ""));         // staged/session mod, stock mounted
+    CHECK(stockCampaignFor(std::nullopt, ""));
+    CHECK(!stockCampaignFor(std::nullopt, "some_mod"));
     GameRules stock = fresh;
     stock.mods.clear();
     stock.ai = 0;
