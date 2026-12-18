@@ -94,7 +94,7 @@ WHY: the bookmark sweep freezes the sim, so it never shows fire; parity needs th
 
 - Game: `scripts/run_frame_sequence.py` with `MC2_CAMERA_PARK="x,y,rot,proj,alt@F>x,y,rot,proj,alt+N"`, `--start-frame 1900` (mission starts near render frame 1472; fire starts at scenarioTime 5 s), `MC2_LOG=1`, and `MC2_FX_FORCE_SPAWN=loop` (whole bank) or `3`..`8` (only the first firing mech, only weapon slot 0..5). `[FX_FORCE_SPAWN bank|packet]` log lines give the muzzle and hit points.
 - Age since fire per frame: `tools/toy_scene/fx_ages.py DIR`.
-- Toy: `--camera yaw,elev,dist` (the toy yaw is the game rot + 180), `--cam-target x,y,h`, `--fx-line mx,my,mz,tx,ty,tz` (mech-relative, heights above ground), `--time AGE`. A no-fx toy frame at the same `--time` is the toy background (water animates with time). Jobs live in `tools/toy_scene/parity_jobs/`, run by `fx_toy_batch.py` from one box `gpu:` row.
+- Toy: `--camera yaw,elev,dist` (the toy yaw is the game rot; fx_parity_jobs.camera_from_pose derives it from the pose record), `--cam-target x,y,h`, `--fx-line mx,my,mz,tx,ty,tz` (mech-relative, heights above ground), `--time AGE`. A no-fx toy frame at the same `--time` is the toy background (water animates with time). Jobs live in `tools/toy_scene/parity_jobs/`, run by `fx_toy_batch.py` from one box `gpu:` row.
 - Metrics and pick sheet: `tools/toy_scene/fx_parity.py compare`.
 - Not comparable: terrain (the toy patch is not the mission terrain), so ground-glow footprint and beam height above ground differ by design; the game's mission HUD is masked as noise.
 
