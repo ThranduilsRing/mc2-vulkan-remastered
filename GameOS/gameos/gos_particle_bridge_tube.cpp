@@ -132,9 +132,7 @@ bool submitSoa(Resolve&& resolveTexture) {
         draws.push_back(draw);
     }
     if (draws.empty()) return true;
-    return mc2_vk_vfx_tube_soa_append(ribbonFloats.data(), static_cast<uint32_t>(ribbonFloats.size()), soaHeaders.data(),
-        static_cast<uint32_t>(soaHeaders.size()), soaIndices.data(), static_cast<uint32_t>(soaIndices.size()), draws.data(),
-        static_cast<uint32_t>(draws.size()), mvp, pp->getWidth(), pp->getHeight()) != 0;
+    return mc2_vk_vfx_tube_soa_append(ribbonFloats, soaHeaders, soaIndices, draws, mvp, pp->getWidth(), pp->getHeight()) != 0;
 }
 void submit(const std::vector<mc2::fx::RenderVertex>& vertices, const std::vector<VfxParticleDraw>& draws) {
     auto* pp = getGosPostProcess();

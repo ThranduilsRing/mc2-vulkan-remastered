@@ -1035,12 +1035,11 @@ int mc2_vk_vfx_indexed_run(const void* vertices, uint32_t vertexCount,
 }
 extern "C" void mc2_vk_vfx_native_batch_begin() { g_nativeBatch.begin(); }
 extern "C" int mc2_vk_vfx_native_batch_is_open() { return g_nativeBatch.open ? 1 : 0; }
-int mc2_vk_vfx_tube_soa_append(const float* soaWords, uint32_t soaWordCount, const VfxTubeSoaHeader* headers, uint32_t headerCount,
-    const uint32_t* indices, uint32_t indexCount, const VfxParticleDraw* draws, uint32_t drawCount, const float* mvp, int w, int h) {
-    if (!g_nativeBatch.open || !soaWords || !soaWordCount || !headers || !headerCount || !indices || !indexCount || !draws || !drawCount ||
-        !mvp || w <= 0 || h <= 0) return 0;
+int mc2_vk_vfx_tube_soa_append(std::span<const float> soaWords, std::span<const VfxTubeSoaHeader> headers,
+    std::span<const uint32_t> indices, std::span<const VfxParticleDraw> draws, const float* mvp, int w, int h) {
+    if (!g_nativeBatch.open || soaWords.empty() || headers.empty() || indices.empty() || draws.empty() || !mvp || w <= 0 || h <= 0) return 0;
     ZoneScopedN("VKIsl.Vfx.AppendSoa");
-    return g_nativeBatch.appendSoa(soaWords, soaWordCount, headers, headerCount, indices, indexCount, draws, drawCount, mvp, w, h) ? 1 : 0;
+    return g_nativeBatch.appendSoa(soaWords, headers, indices, draws, mvp, w, h) ? 1 : 0;
 }
 extern "C" int mc2_vk_vfx_native_batch_end() {
     if (!g_nativeBatch.open) return 0;
