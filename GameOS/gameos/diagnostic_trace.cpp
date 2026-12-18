@@ -101,6 +101,7 @@ const std::unordered_set<std::string>& knownTags() {
         "VFX_COMBAT", // VFX combat-event trace the VFX oracle (Sol G3) reads to line effects up with weapon fire. Opt-in.
         "FX_PACKET", // Weapon bolt and carnage draw inputs. Opt-in.
         "PERF_COUNTERS", // [PERF_COUNTERS v1] per-frame means over a bench run (battle_bench.h). Opt-in; run_smoke adds it.
+        "DUST_POOF",     // [DUST_POOF v1] mech foot-dust gate and start rows (mech3d_geometry.cpp, MECHS-FX-04.4). Opt-in.
         "CULL_PARITY",   // [CULL_PARITY v1] sampled GPU-vs-CPU cull mask parity totals (vulkan_post_hzb_native.cpp). Opt-in; run_smoke adds it.
         "LIGHT_CONTRACT", // [LIGHT_CONTRACT v1] stale/mismatched light-bake row diagnostics (bdactor_lightbake.cpp). Opt-in; run_smoke adds it.
         "LIGHTBAKE",     // light-bake gather/hit diagnostics (bdactor_lightbake.cpp). Opt-in; run_smoke adds it.
