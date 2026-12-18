@@ -70,8 +70,12 @@ struct WaterFsParams {
     float4 f5;
     float4 f6;
     float4 f7;
-    float4 swash;           // tune-mode shoreline: (phase speed, front base (wu), front amplitude (wu), pulse width (wu))
-    float4 foam;            // tune-mode shore foam: (strength, 0 = off (owner 11-28), waterline gain, wash gain, unused)
+    float4 f8;
+    float4 f9;
+    float4 bake;
+    float4 debug;
+    float4 swash;           // tune-mode shoreline: (phase speed, front base (wu), front amplitude (wu), pulse width (wu)); off 240 LOCKSTEP with vulkan_water_island.h
+    float4 foam;            // tune-mode shore foam: (strength, 0 = off (owner 11-28), waterline gain, wash gain, unused); off 256
 };
 [[vk::binding(1, 0)]] ConstantBuffer<WaterFsParams> F;
 [[vk::binding(14, 0)]] StructuredBuffer<float> shoreSurface;

@@ -33,6 +33,8 @@ REGISTRY = [
     # Water island FS params (grew for the reflection port).
     ("waterfs", "GameOS/gameos/vulkan_water_island.h", "WaterFsParams",
      "shaders/vulkan/water_geom.frag.slang", "WaterFsParams"),
+    ("waterfs_vert", "GameOS/gameos/vulkan_water_island.h", "WaterFsParams",
+     "shaders/vulkan/water_geom.vert.slang", "WaterFsParams"),
     # The native fog pair reuses the subgraph's
     # shaders verbatim; its UBO PODs must stay byte-identical to those blocks.
     ("postfog_edge", "GameOS/gameos/gos_postprocess.h", "EdgeFogParams",

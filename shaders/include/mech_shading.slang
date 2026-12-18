@@ -27,7 +27,9 @@ float msh_aoFactor(float ao, float strength)
 // caller checks). Bitangent = cross(N,T), handedness w (+1 normal, -1 mirrored UV island).
 float3 msh_normalMapped(float3 N, float3 tangent, float w, float3 texel, float strength)
 {
-    float3 T  = normalize(tangent - N * dot(N, tangent));
+    float3 Tp = tangent - N * dot(N, tangent);
+    if (dot(Tp, Tp) < 1e-12) return N;                // tangent parallel to N: no defined frame, keep the geometric normal
+    float3 T  = Tp * rsqrt(dot(Tp, Tp));
     float3 B  = cross(N, T) * w;
     float3 nt = texel * 2.0 - 1.0;                    // BC7 XYZ
     float3 Nmap = normalize(mul(transpose(float3x3(T, B, N)), nt));
@@ -62,7 +64,9 @@ float msh_blinnSpecular(float3 N, float3 V, float3 negSunDir, bool isGlass,
     float rough     = isGlass ? glassRoughness : metalRoughness;
     float specMul   = isGlass ? 1.6 : 1.0;  // glass cockpit slightly hotter (modest)
     float3  L = normalize(-negSunDir);        // surface->sun
-    float3  H = normalize(L + V);
+    float3  LV = L + V;
+    if (dot(LV, LV) < 1e-12) return 0.0;      // V = -L: half vector undefined, no highlight
+    float3  H = LV * rsqrt(dot(LV, LV));
     float NdotL     = max(dot(N, L), 0.0);
     float NdotH     = max(dot(N, H), 0.0);
     float a         = max(rough, 0.04);

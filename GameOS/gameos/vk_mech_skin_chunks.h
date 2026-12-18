@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace mc2vk {
@@ -38,6 +39,19 @@ inline uint32_t maxSkinJobCount(const std::vector<MechSkinJob>& jobs) {
     uint32_t m = 0;
     for (const MechSkinJob& j : jobs) m = (std::max)(m, j.count);
     return m;
+}
+
+// Takes `flagBit` off the render-flags word of every instance with used[i] && !bad[i] (the ones the skin pass flagged), for an upload failure.
+inline void clearInstanceFlag(uint8_t* instances, size_t instanceBytes, size_t flagsWord, uint32_t count,
+                              const std::vector<uint8_t>& used, const std::vector<uint8_t>& bad, uint32_t flagBit) {
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!used[i] || bad[i]) continue;
+        uint32_t flags = 0;
+        uint8_t* w = instances + static_cast<size_t>(i) * instanceBytes + flagsWord * sizeof(uint32_t);
+        std::memcpy(&flags, w, sizeof(flags));
+        flags &= ~flagBit;
+        std::memcpy(w, &flags, sizeof(flags));
+    }
 }
 
 }  // namespace mc2vk

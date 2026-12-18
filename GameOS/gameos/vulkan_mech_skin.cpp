@@ -184,7 +184,11 @@ void MechSkinPass::plan(uint32_t slot, std::span<const Mc2MechDrawRun> runSpan, 
         ++plannedInstances_;
     }
     if (plannedInstances_ == 0) { jobs_.clear(); return; }
-    if (!jobBuf_[slot].upload(jobs_.data(), jobs_.size() * sizeof(Job))) { jobs_.clear(); plannedInstances_ = 0; return; }
+    if (!jobBuf_[slot].upload(jobs_.data(), jobs_.size() * sizeof(Job))) {
+        // The skin pass will not run: take the PRESKINNED flag back off so the draw skins these instances itself.
+        clearInstanceFlag(instances, kInstanceBytes, kRenderFlagsWord, instanceCount, used_, bad_, kMechRenderFlagPreskinned);
+        jobs_.clear(); plannedInstances_ = 0; return;
+    }
     maxCount_ = maxCount;
     jobCount_ = static_cast<uint32_t>(jobs_.size());
     active_ = true;
