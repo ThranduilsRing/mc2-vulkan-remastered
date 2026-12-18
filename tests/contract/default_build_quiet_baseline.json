@@ -72,6 +72,7 @@
       "status": "keep",
       "reason": "scripts/smoke_lib/logparse.py parses avg_fps/p50_ms/p99_ms (oracle_report.py and smoke_with_screenshots.py, the other readers, were retired 2026-10-09 and 2026-10-12). This is the perf regression signal."
     },
+    "DROP_FAIL": {"status": "keep", "reason": "code/logistics_begin.cpp: printed only when a force-group mech cannot deploy (no pilot, loadout does not fit, creation failed); the mech bay tells the player too, and the line is the receipt for the lost mech, so it must not hide behind MC2_DIAG_VERBOSE (MECH-NO-DROP)."},
     "DRAW_RECORD v1": {
       "status": "keep",
       "reason": "Prints only at MC2_SIM_OVERLAP_AUDIT>=2 (an audit run, never in a default run): per-frame static-appearance draw-record hit vs live-fallback census that proves the record path is the one drawn."
