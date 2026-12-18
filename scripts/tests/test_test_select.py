@@ -104,3 +104,13 @@ def test_real_tree_dispatch_change_is_scoped():
     selected = rtt.select_tests(mods, paths)[0]
     assert {"scripts/tests/test_dispatch.py", "scripts/tests/test_merge_lease.py"} <= set(selected)
     assert len(selected) < 40, selected
+
+
+def test_real_tree_new_tool_file_selects_the_whole_tree_drive_path_ratchet():
+    """merge-1217-173141 pushed main red: tip 208 added tools/toy_scene/toy_cost.py with a hardcoded drive path; the scoped scripts_tests row
+    reported it UNMAPPED (nightly) and never ran test_new_drive_paths, whose ratchet walks every scripts/ and tools/ .py (the nightly gate is
+    disabled). A whole-tree scanner test must be selected by any file it scans (scripts/contracts-cache-inputs.txt row new_drive_paths)."""
+    import run_scripts_tests as rst
+    mods = rtt.discover("tools") + rst.discover()
+    for p in ("tools/toy_scene/toy_cost.py", "scripts/some_new_tool.py", "tools/ops/new_helper.py"):
+        assert "scripts/tests/test_new_drive_paths.py" in rtt.select_tests(mods, [p])[0], p

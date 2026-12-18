@@ -36,6 +36,9 @@ gate_inputs: .
 
 # background_launch: rglob("*.py") under scripts/tools/.claude/tests (ignored files included) plus every launcher
 background_launch: glob:scripts/**.py glob:tools/**.py glob:.claude/**.py glob:tests/**.py glob:**.bat glob:**.cmd glob:**.ps1 +ignored
+# new_drive_paths: test_new_drive_paths ratchet walks every scripts/ and tools/ .py. Without this row a new tool file was UNMAPPED (nightly) and
+# never scanned at merge (merge-1217-173141 pushed tip 208's hardcoded F: path; main red 236823706b).
+new_drive_paths: glob:scripts/**.py glob:tools/**.py
 
 # C++ source scanners
 boundaries: .
