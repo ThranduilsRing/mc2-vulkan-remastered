@@ -6,8 +6,8 @@
   "specializationParams": [],
   "artifact": "mech.frag.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "f8b4718301f0922c799128791c305eaf3a4f7f73daf6ef13e53dcb56bee05653",
-  "spirv_sha256": "712a2b6b01f4a3cae772d21f5623fa733ea61e7be10e21d8d9d0c7492c757fff",
+  "source_sha256": "5735bca9dc7afbbfb7667a28bac10dd22d580c8b18de1bff06585df2196690a1",
+  "spirv_sha256": "4d42d88e6d95b6be20a65efc3f5040a87302ab5f4efafc7c88cd3515b2169323",
   "bindings": {
     "ubos": [
       {
@@ -25,14 +25,14 @@
         "binding": 26
       },
       {
-        "type": "_875",
+        "type": "_890",
         "name": "TerrainFrameUBO_std140",
         "block_size": 580,
         "set": 1,
         "binding": 0
       },
       {
-        "type": "_1973",
+        "type": "_1988",
         "name": "MoverShadowFrame_std140",
         "block_size": 14544,
         "set": 0,
@@ -41,7 +41,7 @@
     ],
     "ssbos": [
       {
-        "type": "_928",
+        "type": "_943",
         "name": "lightGridCells",
         "readonly": true,
         "block_size": 0,
@@ -49,7 +49,7 @@
         "binding": 12
       },
       {
-        "type": "_957",
+        "type": "_972",
         "name": "lightGridIndices",
         "readonly": true,
         "block_size": 0,
@@ -57,7 +57,7 @@
         "binding": 13
       },
       {
-        "type": "_1021",
+        "type": "_1036",
         "name": "poolLights",
         "readonly": true,
         "block_size": 0,
@@ -65,7 +65,7 @@
         "binding": 11
       },
       {
-        "type": "_957",
+        "type": "_972",
         "name": "uC_cementWordsF",
         "readonly": true,
         "block_size": 0,
@@ -353,7 +353,7 @@
         }
       ]
     },
-    "_875": {
+    "_890": {
       "name": "TerrainFrameUBO_std140",
       "members": [
         {
@@ -920,7 +920,7 @@
         }
       ]
     },
-    "_928": {
+    "_943": {
       "name": "StructuredBuffer",
       "members": [
         {
@@ -937,7 +937,7 @@
         }
       ]
     },
-    "_957": {
+    "_972": {
       "name": "StructuredBuffer",
       "members": [
         {
@@ -954,7 +954,7 @@
         }
       ]
     },
-    "_1018": {
+    "_1033": {
       "name": "PoolLight_std430",
       "members": [
         {
@@ -999,12 +999,12 @@
         }
       ]
     },
-    "_1021": {
+    "_1036": {
       "name": "StructuredBuffer",
       "members": [
         {
           "name": "__member0",
-          "type": "_1018",
+          "type": "_1033",
           "array": [
             0
           ],
@@ -1016,7 +1016,7 @@
         }
       ]
     },
-    "_1974": {
+    "_1989": {
       "name": "_Array_std140_vector<uint,4>900",
       "members": [
         {
@@ -1033,7 +1033,7 @@
         }
       ]
     },
-    "_1973": {
+    "_1988": {
       "name": "MoverShadowFrame_std140",
       "members": [
         {
@@ -1069,7 +1069,7 @@
         },
         {
           "name": "coverage",
-          "type": "_1974",
+          "type": "_1989",
           "offset": 144
         }
       ]
