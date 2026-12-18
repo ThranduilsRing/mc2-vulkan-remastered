@@ -49,6 +49,7 @@ G("MC2_SIM_IDENTITY_TRACE_DETAIL", Bool, false, "code", "", "SIM-IDENTITY-HASH-1
 L(Lead0Kill, "MC2_SIM_OVERLAP", Bool, true, "code", "", "G7b: run the banked sim tick on a worker during snapshot drawing; 0 = serial loop (permanent serial harness mode: the determinism reference).", passthrough | verified),
 P("MC2_SIM_OVERLAP_AUDIT", Int, 0, "code", "", "G7: 1 aborts on overlap violations; 2 also arms the render fence; 3..52 adds 0..(value-2) ms of jitter using a private RNG.", passthrough | clampRange(0, 52) | verified),
 P("MC2_SIM_SPEED", Float, 1.0, "code", "", "SIM-SPEED-BUTTON-1: play (wall clock) = seed of the HUD/dev-shell dt multiplier; harness fixed-step clock, unfocused = floor(N) 1/30 s steps per drawn frame.", passthrough | clampRange(0.25, 4.0) | verified),
+P("MC2_SKY_CLOUD_DECK", Float, 0.0, "post", "", "LIGHTING-04.3 look A/B: moving cloud deck over the HDRI sky, brightness (needs SkyWeather ON); 0 = off, the shipped look.", clampRange(0.0, 4.0) | verified),
 // BACKEND-DEFAULT-PARITY-1: skybox fog exclusion (was unregistered, and that
 // is what let two readers disagree in silence for the whole life of the gate).
 // history: docs/gate-history.md#MC2_SMART_LOAD

@@ -23,6 +23,7 @@ struct AtmosphereParams {
     int quality;
     int stage;
     float fade;       // 1 by day .. 0 at night: weight of the aerial perspective composite
+    float skyDeck;    // LIGHTING-04.3: brightness of the moving cloud deck drawn over the HDRI sky; 0 = off (the shipped look)
 };
 
 [[vk::push_constant]]

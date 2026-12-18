@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 431;
+inline constexpr std::size_t kGateCount = 432;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -290,6 +290,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_SIM_OVERLAP", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_SIM_OVERLAP_AUDIT", Kind::Int, Rule::Prefix, {}},
     {"MC2_SIM_SPEED", Kind::Float, Rule::Prefix, {}},
+    {"MC2_SKY_CLOUD_DECK", Kind::Float, Rule::Prefix, {}},
     {"MC2_SLOT", Kind::String, Rule::Std, {}},
     {"MC2_SMART_LOAD", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_SMOKE_ACTIVE", Kind::Bool, Rule::Lead0, {}},
