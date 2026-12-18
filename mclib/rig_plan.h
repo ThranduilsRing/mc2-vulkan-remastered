@@ -2,7 +2,7 @@
 //
 // Same tables as mc2skel::SkelPlan (mclib/mech_skel_import.cpp BuildPlan), but owned: the plan keeps the
 // shared_ptr<const Rig> and holds no pointers into an aiScene. Slice 3a is the TABLES; slice 3b adds the REST and single-CLIP
-// evaluators below; blend is slice 3c. Nothing in the game builds a RigPlan yet.
+// evaluators below; slice 3c adds the clip cross-fade. Nothing in the game builds a RigPlan yet.
 //
 // Same-name semantics (as BuildPlan): LAST node with a name owns a bone; LAST channel with a name in a clip wins and
 // binds EVERY node of that name; FIRST clip with a name wins on lookup. Channels are resolved here from the raw
@@ -51,5 +51,12 @@ std::shared_ptr<const RigPlan> BuildRigPlan(std::shared_ptr<const Rig> rig, cons
 void EvaluateRigRestGpuBones(const RigPlan& plan, std::vector<mc2skel::GpuBone>& out);
 bool EvaluateRigClipGpuBones(const RigPlan& plan, std::string_view clip, float frame, std::vector<mc2skel::GpuBone>& out,
                              double* outTimeTicks = nullptr, double* outDurTicks = nullptr);
+
+// Slice 3c: clip cross-fade, same contract as mc2skel::EvaluateClipBlendGpuBones without source/locals/extra: the local
+// TRS of both clips blends (lerp pos/scale, slerp+normalise rot) by weightB BEFORE the FK walk. weightB<=0 is exactly
+// clipA and >=1 exactly clipB (single-clip path, so only that clip must exist, as in the scene evaluator); in between,
+// false and out untouched if either clip is unknown. A node with no channel in a clip contributes its rest TRS.
+bool EvaluateRigClipBlendGpuBones(const RigPlan& plan, std::string_view clipA, float frameA, std::string_view clipB,
+                                  float frameB, float weightB, std::vector<mc2skel::GpuBone>& out);
 
 }  // namespace mc2::skin

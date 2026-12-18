@@ -347,3 +347,56 @@ TEST_CASE("rig eval: missing clip returns false and leaves out untouched; missin
     REQUIRE(got.size() == kBones.size());
     for (int i = 0; i < 16; ++i) CHECK(got[2].m[i] == ((i % 5) == 0 ? 1.0f : 0.0f));   // ghost
 }
+
+TEST_CASE("rig blend: cross-fade equals production EvaluateClipBlendGpuBones (bit-equal)")
+{
+    EvalScene fx;
+    const auto plan = planFor(fx.scene, kBones);
+    REQUIRE(plan);
+    const auto prod = mc2skel::BuildPlan(&fx.scene, kBones);
+    const float weights[] = {0.0f, 1e-6f, 0.25f, 0.5f, 1.0f - 1e-6f, 1.0f, -0.5f, 2.0f};
+    const float framesA[] = {0.0f, 1.0f, 2.5f, 4.0f, 9.0f}, framesB[] = {7.0f, 0.0f, 3.3f, 10.0f, 1.5f};
+    const std::pair<const char*, const char*> pairs[] = {{"lin", "cub"}, {"cub", "tps0"}, {"slow", "lin"}, {"lin", "lin"}, {"tps0", "slow"}};
+    int cases = 0, mixed = 0;
+    for (const auto& [a, b] : pairs)
+        for (const float w : weights)
+            for (int f = 0; f < 5; ++f) {
+                INFO("pair " << a << "->" << b << " w " << w << " frame " << f);
+                std::vector<mc2skel::GpuBone> want, got, endA;
+                REQUIRE(mc2skel::EvaluateClipBlendGpuBones(*prod, a, framesA[f], b, framesB[f], w, want));
+                REQUIRE(EvaluateRigClipBlendGpuBones(*plan, a, framesA[f], b, framesB[f], w, got));
+                CHECK(sameBones(want, got));
+                ++cases;
+                if (w > 0.0f && w < 1.0f && std::string_view(a) != b) {
+                    REQUIRE(EvaluateRigClipGpuBones(*plan, a, framesA[f], endA));
+                    if (!sameBones(endA, got)) ++mixed;
+                }
+            }
+    CHECK(cases == 200);
+    CHECK(mixed >= 60);   // the blend really moves between the clips (guards a vacuous endpoint-only pass)
+}
+
+TEST_CASE("rig blend: endpoints are exactly the single clip; unknown clips")
+{
+    EvalScene fx;
+    const auto plan = planFor(fx.scene, kBones);
+    REQUIRE(plan);
+    const auto prod = mc2skel::BuildPlan(&fx.scene, kBones);
+    std::vector<mc2skel::GpuBone> a, b, r;
+    REQUIRE(EvaluateRigClipGpuBones(*plan, "lin", 3.0f, a));
+    REQUIRE(EvaluateRigClipGpuBones(*plan, "cub", 4.0f, b));
+    REQUIRE(EvaluateRigClipBlendGpuBones(*plan, "lin", 3.0f, "cub", 4.0f, 0.0f, r));
+    CHECK(sameBones(a, r));
+    REQUIRE(EvaluateRigClipBlendGpuBones(*plan, "lin", 3.0f, "cub", 4.0f, 1.0f, r));
+    CHECK(sameBones(b, r));
+    for (const float w : {0.0f, 0.5f, 1.0f})
+        for (const auto& [ca, cb] : {std::pair<const char*, const char*>{"nope", "cub"}, {"lin", "nope"}, {"nope", "nope"}}) {
+            INFO("w " << w << " " << ca << " " << cb);
+            std::vector<mc2skel::GpuBone> want(2, mc2skel::GpuBone{}), got(2, mc2skel::GpuBone{});
+            want[0].m[0] = got[0].m[0] = 42.0f;
+            const bool pw = mc2skel::EvaluateClipBlendGpuBones(*prod, ca, 1.0f, cb, 1.0f, w, want);
+            const bool pg = EvaluateRigClipBlendGpuBones(*plan, ca, 1.0f, cb, 1.0f, w, got);
+            CHECK(pw == pg);
+            if (!pg) { CHECK(got.size() == 2); CHECK(got[0].m[0] == 42.0f); }
+        }
+}

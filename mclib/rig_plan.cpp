@@ -4,6 +4,7 @@
 #include <assimp/matrix4x4.h>
 #include <assimp/quaternion.h>
 #include <assimp/vector3.h>
+#include <assimp/vector3.inl>   // aiVector3D operators (the blend lerp)
 
 #include "clip_sample.h"
 
@@ -103,40 +104,85 @@ void EvaluateRigRestGpuBones(const RigPlan& plan, std::vector<mc2skel::GpuBone>&
     emitBones(plan, globals, out);
 }
 
+namespace {
+struct ClipTime { double t, sp; };
+ClipTime clipTime(const ClipRec& rc, float frame) {
+    const double tps = rc.ticksPerSecond != 0.0 ? rc.ticksPerSecond : 1000.0;
+    double t = static_cast<double>(frame) / 30.0 * tps;   // clipTicks: clamp to [0, duration]
+    t = std::min(t, rc.duration);
+    t = std::max<double>(t, 0);
+    return {t, 1.0 / tps};
+}
+
+aiQuaternion defaultRot(const NodeDefault& d) { return aiQuaternion(d.rot[0], d.rot[1], d.rot[2], d.rot[3]); }
+
+// Rotation of node i in a clip (rotation-only retarget): no rotation keys keeps the default rotation.
+aiQuaternion sampleRot(const RigPlan& plan, const ClipRec& rc, int channel, size_t i, const ClipTime& ct) {
+    thread_local std::vector<QuatKey> keys;
+    aiQuaternion q = defaultRot(plan.nodeDefaults[i]);
+    const std::vector<KeyQ>& rot = rc.channels[channel].rot;
+    if (rot.empty()) return q;
+    keys.clear();
+    for (const KeyQ& k : rot) keys.push_back({k.time, aiQuaternion(k.q[0], k.q[1], k.q[2], k.q[3]), k.interp});
+    return mc2skel::clip::sampleQuat<QuatKey, aiQuaternion>(
+        std::span<const QuatKey>(keys), ct.t, ct.sp,
+        [](aiQuaternion& o, const aiQuaternion& a, const aiQuaternion& b, float f) {
+            aiQuaternion::Interpolate(o, a, b, f);
+            o.Normalize();
+        });
+}
+}  // namespace
+
 bool EvaluateRigClipGpuBones(const RigPlan& plan, std::string_view clip, float frame, std::vector<mc2skel::GpuBone>& out,
                              double* outTimeTicks, double* outDurTicks) {
     const std::optional<size_t> found = plan.findClip(clip);
     if (!found) return false;
     const ClipRec& rc = plan.rig->clips[*found];
-    const double tps = rc.ticksPerSecond != 0.0 ? rc.ticksPerSecond : 1000.0;
-    double t = static_cast<double>(frame) / 30.0 * tps;   // clipTicks: clamp to [0, duration]
-    t = std::min(t, rc.duration);
-    t = std::max<double>(t, 0);
-    if (outTimeTicks) *outTimeTicks = t;
+    const ClipTime ct = clipTime(rc, frame);
+    if (outTimeTicks) *outTimeTicks = ct.t;
     if (outDurTicks) *outDurTicks = rc.duration;
-    const double sp = 1.0 / tps;
 
     const auto& chans = plan.chanByNode[*found];
     thread_local std::vector<aiMatrix4x4> globals;
-    thread_local std::vector<QuatKey> keys;
     globals.resize(plan.rest.size());
     for (size_t i = 0; i < plan.rest.size(); ++i) {
         aiMatrix4x4 local = toMatrix(plan.rest[i]);
         if (chans[i] >= 0) {
             const NodeDefault& d = plan.nodeDefaults[i];
-            const std::vector<KeyQ>& rot = rc.channels[chans[i]].rot;
-            aiQuaternion q(d.rot[0], d.rot[1], d.rot[2], d.rot[3]);   // no rotation keys: the default rotation
-            if (!rot.empty()) {
-                keys.clear();
-                for (const KeyQ& k : rot) keys.push_back({k.time, aiQuaternion(k.q[0], k.q[1], k.q[2], k.q[3]), k.interp});
-                q = mc2skel::clip::sampleQuat<QuatKey, aiQuaternion>(
-                    std::span<const QuatKey>(keys), t, sp,
-                    [](aiQuaternion& o, const aiQuaternion& a, const aiQuaternion& b, float f) {
-                        aiQuaternion::Interpolate(o, a, b, f);
-                        o.Normalize();
-                    });
-            }
+            const aiQuaternion q = sampleRot(plan, rc, chans[i], i, ct);
             local = aiMatrix4x4(aiVector3D(d.scl[0], d.scl[1], d.scl[2]), q, aiVector3D(d.pos[0], d.pos[1], d.pos[2]));
+        }
+        globals[i] = plan.parent[i] >= 0 ? globals[plan.parent[i]] * local : local;
+    }
+    emitBones(plan, globals, out);
+    return true;
+}
+
+bool EvaluateRigClipBlendGpuBones(const RigPlan& plan, std::string_view clipA, float frameA, std::string_view clipB,
+                                  float frameB, float weightB, std::vector<mc2skel::GpuBone>& out) {
+    // Endpoints take the single-clip path exactly as the scene evaluator does (only that clip must exist there).
+    if (weightB <= 0.0f) return EvaluateRigClipGpuBones(plan, clipA, frameA, out);
+    if (weightB >= 1.0f) return EvaluateRigClipGpuBones(plan, clipB, frameB, out);
+    const std::optional<size_t> ia = plan.findClip(clipA), ib = plan.findClip(clipB);
+    if (!ia || !ib) return false;
+    const ClipRec& ra = plan.rig->clips[*ia];
+    const ClipRec& rb = plan.rig->clips[*ib];
+    const ClipTime ta = clipTime(ra, frameA), tb = clipTime(rb, frameB);
+    const auto& ca = plan.chanByNode[*ia];
+    const auto& cb = plan.chanByNode[*ib];
+    thread_local std::vector<aiMatrix4x4> globals;
+    globals.resize(plan.rest.size());
+    for (size_t i = 0; i < plan.rest.size(); ++i) {
+        aiMatrix4x4 local = toMatrix(plan.rest[i]);
+        if (ca[i] >= 0 || cb[i] >= 0) {   // a clip with no channel for this node contributes the node's rest TRS
+            const NodeDefault& d = plan.nodeDefaults[i];
+            const aiQuaternion qa = ca[i] >= 0 ? sampleRot(plan, ra, ca[i], i, ta) : defaultRot(d);
+            const aiQuaternion qb = cb[i] >= 0 ? sampleRot(plan, rb, cb[i], i, tb) : defaultRot(d);
+            const aiVector3D scl(d.scl[0], d.scl[1], d.scl[2]), pos(d.pos[0], d.pos[1], d.pos[2]);
+            aiQuaternion q;
+            aiQuaternion::Interpolate(q, qa, qb, weightB);
+            q.Normalize();
+            local = aiMatrix4x4(scl + (scl - scl) * weightB, q, pos + (pos - pos) * weightB);   // rotation-only: A.scl == B.scl
         }
         globals[i] = plan.parent[i] >= 0 ? globals[plan.parent[i]] * local : local;
     }
