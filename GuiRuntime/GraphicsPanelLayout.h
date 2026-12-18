@@ -39,7 +39,7 @@ struct Metrics {
 // Current = drawPanel's numbers before HUD-UI-10.2 (keep them: the shipped layout must not move a pixel).
 inline constexpr Metrics kMetrics[kVariantCount] = {
     {9.2f, 0.9f, 1.8f, 1.2f, 0.50f},   // Current
-    {9.2f, 0.9f, 1.2f, 1.0f, 0.62f},   // ThreeColumn
+    {9.2f, 0.9f, 1.1f, 1.0f, 0.62f},   // ThreeColumn
     {7.4f, 0.5f, 0.5f, 0.8f, 0.52f},   // DenseTwoColumn
 };
 inline constexpr const Metrics& metrics(Variant v) { return kMetrics[static_cast<int>(v)]; }
