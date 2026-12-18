@@ -145,8 +145,9 @@ struct AtmosphereParams {
     float threshold[2];
     int32_t quality, stage;
     float fade;   // 1 by day .. 0 at night: weight of the aerial perspective composite
+    float skyDeck;   // LIGHTING-04.3: moving cloud deck over the HDRI sky (brightness); 0 = off, the shipped look
 };
-static_assert(sizeof(AtmosphereParams) == 84);
+static_assert(sizeof(AtmosphereParams) == 88);
 constexpr VkDeviceSize kAtmosphereLutBytes = (96 * 24 + 24 * 12 + 128 * 72 + 32 * 18 * 16) * 16;
 
 // std140 POD of shaders/vulkan/valley_fog.frag ValleyFogParams; offsets are offline-checked by check_ubo_layout.py postfog_valley.
@@ -1156,6 +1157,7 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
         p.threshold[0] = cloudThreshLo_; p.threshold[1] = cloudThreshHi_;
         p.quality = atmosphereQuality;
         p.fade = dayFade;
+        p.skyDeck = std::clamp(static_cast<float>(mc2::gate::get<"MC2_SKY_CLOUD_DECK">()), 0.0f, 4.0f);
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->atmosphereCompute.get());
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->playout.get(), 0, 1, &frame.oobSet, 0, nullptr);
         constexpr uint32_t groups[4][3] = {{12, 3, 1}, {3, 2, 1}, {16, 9, 1}, {4, 3, 16}};

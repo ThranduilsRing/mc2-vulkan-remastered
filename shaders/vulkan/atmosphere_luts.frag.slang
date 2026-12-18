@@ -2,6 +2,31 @@
 // set 0 binding 0 depth sampler / binding 1 view UBO / binding 2 readonly LUT SSBO, push
 // constants) -- see SLANG-CONVERT batch 06.
 #include "include/atmosphere.slang"
+#include "include/cloud_field.slang"
+
+// LIGHTING-04.3: the moving cloud deck over the HDRI sky, per pixel. The deck is the same field, wind and clock the cloud shadows
+// and the volumetric deck use (cloudCoverage at the deck's centre height), so a cloud seen in the sky is the cloud whose shadow
+// crosses the ground. One fbm for coverage and one toward the sun for self-shade: ~0.1 ms at 4096x2160 [ESTIMATE, NOT RUN].
+float4 skyCloudDeck(float2 uv)
+{
+    if (atmo.cloud.w < 1.0) return float4(0.0);                 // cloud shadows off: no deck
+    float3 origin = unprojectAtmosphere(uv, 1.0);
+    float3 ray = viewRay(uv, origin);
+    if (ray.z < 0.002 || origin.z >= cloudCenter) return float4(0.0);   // looking down, or above the deck
+    float t = (cloudCenter - origin.z) / ray.z;
+    float3 p = origin + ray * t;
+    float2 cuv = p.xy * atmo.cloud.z + atmo.ambient.w * atmo.cloud.xy;
+    int octaves = int(atmo.cloud.w);
+    float cover = cloudCoverage(cuv, atmo.threshold, octaves);
+    if (cover <= 0.0) return float4(0.0);
+    // Self-shade: coverage a little toward the sun darkens the lit side, as in the volumetric deck.
+    float2 toSun = atmo.sun.xy * (170.0 * atmo.cloud.z) / max(atmo.sun.z, 0.15);
+    float shade = cloudCoverage(cuv + toSun, atmo.threshold, octaves);
+    float3 light = atmo.ambient.rgb * 0.65 + atmo.sunlight.rgb * (0.35 + 1.35 * exp(-shade * 3.0));
+    // Thin out toward the horizon (long grazing paths would read as a wall) and with distance.
+    float alpha = cover * smoothstep(0.002, 0.06, ray.z) * (1.0 - smoothstep(8000.0, 18000.0, t)) * atmo.fade;
+    return float4(light * atmo.skyDeck * alpha, alpha);         // premultiplied: src ONE, dst ONE_MINUS_SRC_ALPHA
+}
 
 [[vk::binding(0, 0)]]
 Sampler2D<float4> depthTex;
@@ -11,7 +36,8 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0
 {
     float depth = depthTex.Sample(TexCoord).r;
     if (depth <= 0.0) {
-        return float4(0.0);   // sky pixels keep the HDRI sky already in the scene (src 0, dst x (1 - 0))
+        // Sky pixels keep the HDRI sky already in the scene (src 0, dst x (1 - 0)), unless the cloud deck is on.
+        return atmo.skyDeck > 0.0 ? skyCloudDeck(TexCoord) : float4(0.0);
     }
     float3 origin = unprojectAtmosphere(TexCoord, 1.0);
     float distance = length(unprojectAtmosphere(TexCoord, depth) - origin) * kmPerWorldUnit;

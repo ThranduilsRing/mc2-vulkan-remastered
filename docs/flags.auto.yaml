@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 431
+gate_count: 432
 registry_entry_count: 120
-verified_count: 418
+verified_count: 419
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2220,6 +2220,14 @@ flags:
     doc: "SIM-SPEED-BUTTON-1: play (wall clock) = seed of the HUD/dev-shell dt multiplier; harness fixed-step clock, unfocused = floor(N) 1/30 s steps per drawn frame."
     range: {lo: 0.25, hi: 4, style: clamp}
     smoke_passthrough: true
+    verified: true
+  - name: MC2_SKY_CLOUD_DECK
+    kind: Float
+    default: 0
+    rule: Prefix
+    owner: post
+    doc: "LIGHTING-04.3 look A/B: moving cloud deck over the HDRI sky, brightness (needs SkyWeather ON); 0 = off, the shipped look."
+    range: {lo: 0, hi: 4, style: clamp}
     verified: true
   - name: MC2_SLOT
     kind: String
