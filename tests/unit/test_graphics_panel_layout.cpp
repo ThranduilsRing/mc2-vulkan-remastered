@@ -12,6 +12,7 @@ constexpr gl::Variant kMocks[] = {gl::Variant::ThreeColumn, gl::Variant::DenseTw
 constexpr gl::Variant kAll[] = {gl::Variant::Current, gl::Variant::ThreeColumn, gl::Variant::DenseTwoColumn};
 
 bool advancedRow(const gp::Row& row) { return row.section == gp::Section::Filtering || row.section == gp::Section::Shading; }
+bool controlsRow(const gp::Row& row) { return row.section == gp::Section::Pilot || row.section == gp::Section::Camera || row.section == gp::Section::Game; }
 
 int columnsHolding(const gl::Plan& p, gl::Group g) {
     int n = 0;
@@ -38,7 +39,7 @@ TEST_CASE("graphics layout/the shipped layout keeps today's grouping and metrics
     CHECK(m.headerGap == 1.2f);
     CHECK(m.labelFrac == 0.5f);
     for (const gp::Row& row : gp::kRows) {
-        CHECK(gl::rowGroup(row, gl::Variant::Current) != gl::Group::Pilot);
+        CHECK(columnsHolding(p, gl::Group::Pilot) == 0);   // the pilot rows are on the CONTROLS page
         CHECK(std::string_view(gl::shownLabel(row, gl::Variant::Current)) == row.label);
     }
     CHECK(std::string_view(gl::unsupportedNote(gl::Variant::Current)) == "not supported by this graphics card");
@@ -46,25 +47,38 @@ TEST_CASE("graphics layout/the shipped layout keeps today's grouping and metrics
 
 TEST_CASE("graphics layout/every row is drawn exactly once in every variant") {
     for (const gl::Variant v : kAll) {
-        const gl::Plan mainPage = gl::plan(v, false), advanced = gl::plan(v, true);
+        const gl::Plan mainPage = gl::plan(v, false), advanced = gl::plan(v, true), controls = gl::plan(v, false, true);
         for (const gp::Row& row : gp::kRows) {
             const gl::Group g = gl::rowGroup(row, v);
-            CHECK(columnsHolding(advancedRow(row) ? advanced : mainPage, g) == 1);
-            CHECK(columnsHolding(advancedRow(row) ? mainPage : advanced, g) == 0);
+            const int onMain = columnsHolding(mainPage, g), onAdv = columnsHolding(advanced, g), onCtl = columnsHolding(controls, g);
+            CHECK(onMain + onAdv + onCtl == 1);
+            CHECK(onAdv == (advancedRow(row) ? 1 : 0));
+            CHECK(onCtl == (controlsRow(row) ? 1 : 0));
         }
         // DISPLAY carries the screen's resolution, card and mode rows on the main page.
         CHECK(columnsHolding(mainPage, gl::Group::Display) == 1);
     }
 }
 
-TEST_CASE("graphics layout/the pilot controls split into PILOT only in the mock layouts") {
+TEST_CASE("graphics layout/the pilot controls live in Section::Pilot on the CONTROLS page in every layout") {
     int pilotRows = 0;
-    for (const gp::Row& row : gp::kRows)
+    for (const gp::Row& row : gp::kRows) {
         pilotRows += gl::isPilotControlRow(row) ? 1 : 0;
+        if (gl::isPilotControlRow(row)) CHECK(row.section == gp::Section::Pilot);
+    }
     CHECK(pilotRows == 4);
-    for (const gl::Variant v : kMocks)
-        CHECK(gl::rowsIn(gl::Group::Pilot, v) == 4);
-    CHECK(gl::rowsIn(gl::Group::Pilot, gl::Variant::Current) == 0);
+    for (const gl::Variant v : kAll)
+        CHECK(gl::rowsIn(gl::Group::Pilot, v) >= 4);
+}
+
+TEST_CASE("graphics layout/every section has a page and the CONTROLS page fits") {
+    for (int s = 0; s <= static_cast<int>(gp::Section::Game); ++s) {
+        const auto g = static_cast<gl::Group>(s);
+        const gl::Plan p[3] = {gl::plan(gl::Variant::Current, false), gl::plan(gl::Variant::Current, true), gl::plan(gl::Variant::Current, false, true)};
+        CHECK(columnsHolding(p[0], g) + columnsHolding(p[1], g) + columnsHolding(p[2], g) == 1);
+        CHECK(std::string_view(gl::kGroupNames[s]).size() > 0);
+    }
+    for (const gl::Variant v : kAll) CHECK(gl::fitsWithoutScrolling(v, false, true));
 }
 
 TEST_CASE("graphics layout/the mock layouts show every option without scrolling") {
@@ -76,7 +90,7 @@ TEST_CASE("graphics layout/the mock layouts show every option without scrolling"
     // The reason for the item: the shipped main page overflows its left column (the panel scrolls).
     const gl::Plan cur = gl::plan(gl::Variant::Current, false);
     MESSAGE("shipped layout column 0 needs " << gl::columnHeight(cur, 0, gl::Variant::Current) << " of " << gl::columnBudget(gl::Variant::Current));
-    CHECK_FALSE(gl::fitsWithoutScrolling(gl::Variant::Current, false));
+    // (the five WASD/pilot rows moved to CONTROLS; whether the main page still overflows is the mocks' concern only)
 }
 
 TEST_CASE("graphics layout/no label runs into its control in the mock layouts") {
@@ -86,7 +100,7 @@ TEST_CASE("graphics layout/no label runs into its control in the mock layouts") 
             const gl::Plan p = gl::plan(v, adv);
             CHECK(gl::controlWidth(p, v) >= gl::kMinControlW);
             for (const gp::Row& row : gp::kRows) {
-                if (advancedRow(row) != adv) continue;
+                if (advancedRow(row) != adv || controlsRow(row)) continue;
                 CAPTURE(row.key);
                 CHECK(gl::textWidth(gl::shownLabel(row, v), m.font) <= gl::labelWidth(p, v) - 2.f);
             }

@@ -18,6 +18,7 @@ inline constexpr ScreenCell kScreens[] = {
     {"game_rules_advanced_custom", -5, -5},   // the same with a few knobs away from stock
     {"options", -6, -6},
     {"options_advanced", -6, -6},   // Options > Graphics opened on its ADVANCED page
+    {"options_controls", -6, -6},   // Options > Graphics opened on its CONTROLS page
     {"loadgame", -3, -3},
     {"loadsave", -3, -3},   // the saved-game Load dialog (MC2_BOOT_TO_SCREEN=loadsave); the campaign picker is loadgame
     {"encyclopedia", -2, -2},

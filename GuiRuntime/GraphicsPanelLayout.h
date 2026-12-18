@@ -1,8 +1,8 @@
 // Options > GRAPHICS layout plans (HUD-UI-10.2 owner pick): which row groups go in which column, and the row metrics, per layout variant.
 //
 // WHAT: today's two-column layout (Current, the shipped default) plus two mock layouts for the owner to choose from:
-//   ThreeColumn    DISPLAY | QUALITY + PERFORMANCE | EFFECTS + PILOT, today's font, slightly tighter row spacing.
-//   DenseTwoColumn DISPLAY + PILOT + PERFORMANCE | QUALITY + EFFECTS, a smaller font and row pitch.
+//   ThreeColumn    DISPLAY | QUALITY + PERFORMANCE | EFFECTS, today's font, slightly tighter row spacing.
+//   DenseTwoColumn DISPLAY + PERFORMANCE | QUALITY + EFFECTS, a smaller font and row pitch.
 // WHY: the owner asked for every graphics option on one page with the presets on top (owner-directives 2026-11-28); today's main page needs
 // about 450 page units in its left column against a 280-unit budget, so the panel scrolls. The plan and its height/width arithmetic are
 // header-only so the unit test proves each mock fits without scrolling and no label runs into its control; drawPanel (code/optionsarea.cpp)
@@ -16,9 +16,9 @@ namespace mc2::options::gfxpanel::layout {
 enum class Variant { Current, ThreeColumn, DenseTwoColumn };
 inline constexpr int kVariantCount = 3;
 
-// Column groups: the row table's sections, plus PILOT (the four pilot-mode control rows split out of DISPLAY in the mock layouts).
-enum class Group { Display, Quality, Effects, Performance, Filtering, Shading, Pilot };
-inline constexpr const char* kGroupNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE", "TEXTURE FILTERING", "SHADING", "PILOT"};
+// Column groups: one per Section, in the same order (rowGroup casts). Pilot, Camera and Game are the CONTROLS page.
+enum class Group { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game };
+inline constexpr const char* kGroupNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE", "TEXTURE FILTERING", "SHADING", "PILOT", "CAMERA", "GAME"};
 
 // Page geometry in page-local units: the tab area is 610 x 297 and drawPanel scales it by kx / ky. Window padding 4 x 2, column gap 8.
 inline constexpr float kPageW = 610.f, kPageH = 297.f, kPadX = 4.f, kPadY = 2.f, kColGap = 8.f;
@@ -55,30 +55,30 @@ struct Plan {
     Column cols[3];
 };
 
-inline constexpr Plan plan(Variant v, bool advanced) {
+inline constexpr Plan plan(Variant v, bool advanced, bool controls = false) {
+    if (controls)   // CONTROLS page (every variant): camera | pilot + game
+        return {2, {{{Group::Camera}, 1}, {{Group::Pilot, Group::Game}, 2}, {}}};
     if (advanced)   // ADVANCED page: texture filtering | shading in every variant
         return {2, {{{Group::Filtering}, 1}, {{Group::Shading}, 1}, {}}};
     switch (v) {
     case Variant::ThreeColumn:
-        return {3, {{{Group::Display}, 1}, {{Group::Quality, Group::Performance}, 2}, {{Group::Effects, Group::Pilot}, 2}}};
+        return {3, {{{Group::Display}, 1}, {{Group::Quality, Group::Performance}, 2}, {{Group::Effects}, 1}}};
     case Variant::DenseTwoColumn:
-        return {2, {{{Group::Display, Group::Pilot, Group::Performance}, 3}, {{Group::Quality, Group::Effects}, 2}, {}}};
+        return {2, {{{Group::Display, Group::Performance}, 2}, {{Group::Quality, Group::Effects}, 2}, {}}};
     case Variant::Current:
     default:
         return {2, {{{Group::Display, Group::Quality}, 2}, {{Group::Effects, Group::Performance}, 2}, {}}};
     }
 }
 
-// The pilot-mode controls (not pilot videos or the health bar, which are display choices).
+// The pilot-mode controls (not pilot videos or the health bar, which are display choices); they sit in Section::Pilot.
 inline constexpr bool isPilotControlRow(const Row& row) {
     const std::string_view k = row.key;
     return k == "PilotMode" || k == "PilotAimAssist" || k == "PilotCamera" || k == "PilotSteering";
 }
 
-inline constexpr Group rowGroup(const Row& row, Variant v) {
-    if (v != Variant::Current && isPilotControlRow(row))
-        return Group::Pilot;
-    return static_cast<Group>(static_cast<int>(row.section));   // Section and Group share their first six values
+inline constexpr Group rowGroup(const Row& row, Variant) {
+    return static_cast<Group>(static_cast<int>(row.section));   // Section and Group share their values
 }
 
 // Rows drawn under a group (the screen's own three rows count under DISPLAY). Counts the Trees row even when no tree models are installed.
@@ -98,8 +98,8 @@ inline constexpr float columnHeight(const Plan& p, int col, Variant v) {
     return h;
 }
 inline constexpr float columnBudget(Variant v) { return kPageH - 2.f * kPadY - framePitch(metrics(v)); }
-inline constexpr bool fitsWithoutScrolling(Variant v, bool advanced) {
-    const Plan p = plan(v, advanced);
+inline constexpr bool fitsWithoutScrolling(Variant v, bool advanced, bool controls = false) {
+    const Plan p = plan(v, advanced, controls);
     for (int c = 0; c < p.columns; ++c)
         if (columnHeight(p, c, v) > columnBudget(v))
             return false;

@@ -36,6 +36,7 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
+#include "Gates/pilot_mouse.h"
 #include "../GameOS/gameos/gos_visual_capture.h"
 #include <imgui.h>
 #include <algorithm>
@@ -60,8 +61,7 @@ constexpr float kChaseEyeMeters = 12.0f;       // chase eye height above the gro
 constexpr float kChaseBackMeters = 30.0f;      // eye distance behind the mech
 constexpr float kChaseAheadMeters = 40.0f;     // focus point distance in front of the mech
 constexpr float kShoulderMeters = 7.0f;        // over-the-shoulder rig: eye and focus shifted this far to the mech's right, so the mech is out of the reticle
-constexpr float kMouseTwistGain = 60.0f;       // full torso-twist rate for ~1.7% of the window travelled in one tick
-constexpr float kMousePitchGain = 2.0f;        // a half-window sweep moves the aim pitch across its whole range
+// Mouse gains: Gates/pilot_mouse.h (the shipped constants x the PilotMouseSens option, pitch sign flipped by PilotInvertY).
 float clamp01(float v) { return v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v; }
 constexpr float kYawFollow = 0.12f;            // per-frame fraction of the yaw error the chase camera closes
 constexpr float kCockpitRange = 400.0f;         // world units from the cockpit eye to the camera focus; long, because the engine's terrain-floor clamp re-points the view at the focus from a lifted eye (a 12-unit range looked straight down)
@@ -1144,8 +1144,9 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	if (const int step = throttleStepOf(g.cur.wops); step >= 0) in.setThrottle = throttleForStep(step);
 	if (g.view == View::Tactical) { in = Input{}; in.fullStop = true; }   // the tactical camera owns the keyboard: the mech holds a full stop
 	in.steerByMouse = g.steerMode == 0 && g.view != View::Tactical;
-	in.mouseX = clamp01(-g.cur.mouseAccX * kMouseTwistGain);
-	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * kMousePitchGain);
+	const auto& mouseOpts = mc2::options::current();   // read per tick: applies at once
+	in.mouseX = clamp01(-g.cur.mouseAccX * mc2::pilot::mouse::twistGain(mouseOpts.pilotMouseSens));
+	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * mc2::pilot::mouse::pitchGain(mouseOpts.pilotMouseSens, mouseOpts.pilotInvertY));
 	in.mouseY = g.pitchNorm;
 	if (g.shutdown) { in.fullStop = true; in.fullThrottle = false; in.throttleKey = 0.0f; }   // a shut-down mech coasts to a halt
 	{   // Blocked: the sim's collision stop, or no translation for a while although the throttle asks for it. Drop the setting and stand.

@@ -131,6 +131,7 @@ private:
 	bool fullScreenSel = false;
 	bool legacyHidden = false;
 	const char* hoveredHelp = nullptr;
+	bool controlsPage = false;   // CONTROLS graphics page (camera, pilot, game rows)
 	bool advancedPage = false;   // ADVANCED graphics page (per-class texture filtering, shading) instead of the main rows
 	aDropList		resolutionList;
 	aDropList		cardList;
