@@ -1124,7 +1124,7 @@ flags:
     default: false
     rule: Lead1
     owner: vk
-    doc: "SHADERIZE-05 draft: HUD flush keeps per-call transforms (shrink, canvas, offset, ink) out of the vertices; the present tail applies them. Default off = CPU vertex passes."
+    doc: "SHADERIZE-05: HUD flush records per-call transforms instead of rewriting vertices; the present tail applies them. Off = CPU vertex passes."
     verified: true
   - name: MC2_HZB_BUILD
     kind: Bool

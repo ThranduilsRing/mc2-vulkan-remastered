@@ -58,7 +58,7 @@ L(Lead0, "MC2_HUD_IMGUI_TABS", Bool, false, "code", "", "IN-MISSION-HUD-IMGUI-SC
 // history: docs/gate-history.md#MC2_HUD_READABILITY_V1
 L(Lead0, "MC2_HUD_READABILITY_V1", Bool, false, "unclassified", "", "IN-MISSION-HUD-IMGUI-SCOPE-1 slice A: data-first HUD readability.", registry(Feature, "MC2_FEATURE_HUD_READABILITY_V1", -1, false) | verified),
 P("MC2_HUD_SCALE", Float, 0.0, "gameos", "", "", verified),  // default not derivable from the tree
-L(Lead1, "MC2_HUD_VS_XFORM", Bool, false, "vk", "", "SHADERIZE-05 draft: HUD flush keeps per-call transforms (shrink, canvas, offset, ink) out of the vertices; the present tail applies them. Default off = CPU vertex passes.", verified),
+L(Lead1, "MC2_HUD_VS_XFORM", Bool, false, "vk", "", "SHADERIZE-05: HUD flush records per-call transforms instead of rewriting vertices; the present tail applies them. Off = CPU vertex passes.", verified),
 // history: docs/gate-history.md#MC2_HUD_TABS_TEST
 // history: docs/gate-history.md#MC2_HZB_BUILD
 G("MC2_HZB_BUILD", Bool, true, "post", "", "Render-only static-prop culling from same-frame Vulkan depth; exact ceil-ladder MIN footprints and per-object LOD. MC2_HZB_BUILD=0 keeps every instance.", passthrough | registry(Feature, "MC2_FEATURE_HZB_BUILD", 17, true) | verified),
