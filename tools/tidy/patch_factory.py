@@ -123,7 +123,7 @@ def make_jobs(items, max_n, wt=ROOT, prio=3, dry=False):
 
 
 def jobs_file():
-    return os.path.join(SCRATCH, "jobs.json")
+    return os.path.join(os.path.dirname(CSV_PATH), "cxx-factory-jobs.json")   # kept with the CSV: the answers can arrive after the lane ends
 
 
 # ---------------------------------------------------------------- answer parsing and the steps
@@ -352,7 +352,7 @@ def main(argv=None):
             return 0
         jobs = make_jobs(items, a.max, prio=a.prio, dry=a.dry)
         if not a.dry:
-            os.makedirs(SCRATCH, exist_ok=True)
+            os.makedirs(os.path.dirname(jobs_file()), exist_ok=True)
             json.dump(jobs, open(jobs_file(), "w"), indent=1)
         print("jobs: %d %s" % (len(jobs), "(dry)" if a.dry else "queued in " + QUEUE))
         return 0
