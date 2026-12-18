@@ -1,5 +1,6 @@
 // gameos_graphics: the gos_* C API: renderer lifecycle, fonts, textures, screen mode, buffers, materials and the camera preview.
 // Declared in the class headers; shared names in gameos_graphics_material_internal.h.
+#include "present_surface_policy.h"
 #include "gameos_graphics_material_internal.h"
 #include "KtxLoader.h"          // kKtxMaxEdge: the edge bound every pre-compressed texture shares with the KTX2 parser
 #include "mc2fmt.h"
@@ -416,6 +417,8 @@ bool __stdcall gos_ProbeDrawableSize( int* w, int* h )
     return mc2::platform::ProbeDrawableSize(w, h);
 }
 
+static bool g_optionsResolutionApply = false;
+
 void __stdcall gos_SetScreenMode( DWORD Width, DWORD Height, DWORD bitDepth/*=16*/, DWORD Device/*=0*/, bool disableZBuffer/*=0*/, bool AntiAlias/*=0*/, bool RenderToVram/*=0*/, bool GotoFullScreen/*=0*/, int DirtyRectangle/*=0*/, bool GotoWindowMode/*=0*/, bool EnableStencil/*=0*/, DWORD Renderer/*=0*/)
 {
     ZoneScopedN("gos_SetScreenMode");
@@ -460,19 +463,20 @@ void __stdcall gos_SetScreenMode( DWORD Width, DWORD Height, DWORD bitDepth/*=16
     // WINDOWED-8006-1 (issue #49): clamped path keeps the PHYSICAL window at
     // its current (boot/options.cfg) size — phys 0,0 = keep — while the game's
     // logical canvas goes to 800x600. Unclamped (editor) resizes for real.
-    DWORD physW = 0, physH = 0;
-    if (g_hudResClampEnabled)
-    {
-        Width  = 800;
-        Height = 600;
-    }
-    else
-    {
-        physW = Width;
-        physH = Height;
-    }
+    const mc2::present::ScreenModePlan plan = mc2::present::planScreenMode(g_hudResClampEnabled, g_optionsResolutionApply, Width, Height, 800, 600);
+    Width = plan.logicalW;
+    Height = plan.logicalH;
+    const DWORD physW = plan.physW, physH = plan.physH;
 
     g_gos_renderer->setScreenMode(Width, Height, bitDepth, GotoFullScreen, AntiAlias, physW, physH);
+}
+
+// PERF-09 s4: options resolution apply. Same clamp for the logical canvas, but the physical window/swapchain follows the request (live resize).
+void __stdcall gos_ApplyOptionsResolution( DWORD Width, DWORD Height )
+{
+    g_optionsResolutionApply = true;
+    gos_SetScreenMode(Width, Height, 32, 0, false, false, false, false, 0, false, false, 0);
+    g_optionsResolutionApply = false;
 }
 
 // [FORCE-43 v1] Centered 4:3 pillarbox rect. Single source of truth shared by
