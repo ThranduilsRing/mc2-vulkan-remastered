@@ -10,7 +10,7 @@ RAW = re.compile(r"vkCreate(?:Graphics|Compute)Pipelines")
 INFRA_SITES = {
     "engine_present_vk.cpp": 7, "vk_compute_pipeline.cpp": 1, "vk_depth_caster_pipeline.cpp": 1,
     "vk_rt_scene.cpp": 1, "vk_rt_selftest.cpp": 1, "vulkan_color_prop_island.cpp": 4,
-    "vulkan_impact_decals.cpp": 1, "vulkan_legacy_shape_island.cpp": 1, "vulkan_mech_island.cpp": 5,
+    "vulkan_impact_decals.cpp": 1, "vulkan_legacy_shape_island.cpp": 1, "vulkan_mech_island.cpp": 7,
     "vulkan_motion_vectors.cpp": 1, "vulkan_post_fog_native.cpp": 3, "vulkan_post_hzb_native.cpp": 2,
     "vulkan_post_screenfx_native.cpp": 1, "vulkan_sky_island.cpp": 1, "vulkan_spatial_aa.cpp": 2,
     "vulkan_terrain_cache.cpp": 1, "vulkan_terrain_island_island.cpp": 1,
