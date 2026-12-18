@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace mc2terrain::gi {
 namespace {
@@ -300,5 +301,46 @@ std::optional<ProbeFill> sampleProbeGrid(const ProbeGrid& g, float x, float y, f
     out.s.skyDown = acc[7] / total;
     out.weight = fade;
     return out;
+}
+
+uint64_t sourceHash(const Source& s) {
+    const uint64_t parts[]{hash(s.grid), hash(s.rgba), s.vertices, s.width, s.height,
+                           std::bit_cast<uint32_t>(s.halfMap), std::bit_cast<uint32_t>(s.atlasX),
+                           std::bit_cast<uint32_t>(s.atlasY), std::bit_cast<uint32_t>(s.atlasSpan)};
+    return hash(std::span<const uint64_t>(parts));
+}
+
+std::vector<uint8_t> writeProbeGridSidecar(const ProbeGrid& g, const Source& src) {
+    if (!validSource(src) || !gridValid(g)) throw std::invalid_argument("invalid probe grid sidecar input");
+    SidecarHeader h;
+    h.source = sourceHash(src);
+    h.nx = g.nx; h.ny = g.ny; h.nz = g.nz;
+    h.x0 = g.x0; h.y0 = g.y0; h.dx = g.dx; h.dy = g.dy; h.h0 = g.h0; h.dh = g.dh;
+    h.count = uint32_t(g.data.size());
+    h.payload = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(g.data.data()), g.data.size_bytes()));
+    std::vector<uint8_t> bytes(sizeof(h) + g.data.size_bytes());
+    std::memcpy(bytes.data(), &h, sizeof(h));
+    std::memcpy(bytes.data() + sizeof(h), g.data.data(), g.data.size_bytes());
+    return bytes;
+}
+
+std::optional<ProbeGrid> readProbeGridSidecar(std::span<const uint8_t> bytes, const Source& src, std::vector<ProbeSample>& storage) {
+    SidecarHeader h;
+    if (bytes.size() < sizeof(h) || bytes.size() > kMaxSidecarBytes) return std::nullopt;
+    std::memcpy(&h, bytes.data(), sizeof(h));
+    const SidecarHeader ref{};
+    if (h.magic != ref.magic || h.version != ref.version || !validSource(src) || h.source != sourceHash(src)) return std::nullopt;
+    const uint64_t xy = uint64_t(h.nx) * h.ny;
+    if (xy > kMaxProbes) return std::nullopt;
+    const uint64_t count = xy * h.nz;
+    if (count > kMaxProbes || count != h.count || bytes.size() != sizeof(h) + count * sizeof(ProbeSample)) return std::nullopt;
+    const auto payload = bytes.subspan(sizeof(h));
+    if (h.payload != hash(payload)) return std::nullopt;
+    std::vector<ProbeSample> data(count);
+    std::memcpy(data.data(), payload.data(), payload.size());
+    const ProbeGrid g{h.nx, h.ny, h.nz, h.x0, h.y0, h.dx, h.dy, h.h0, h.dh, data};
+    if (!gridValid(g)) return std::nullopt;
+    storage = std::move(data);
+    return ProbeGrid{h.nx, h.ny, h.nz, h.x0, h.y0, h.dx, h.dy, h.h0, h.dh, storage};
 }
 } // namespace mc2terrain::gi

@@ -133,4 +133,31 @@ struct ProbeFill { ProbeSample s; float weight; };
 // Non-goal: no cliff-aware occlusion (height-above-ground is the key); leakage mitigation is the
 // invalid-probe renormalisation only.
 std::optional<ProbeFill> sampleProbeGrid(const ProbeGrid&, float x, float y, float height);
+
+// Probe-grid sidecar v1 (slice 3, offline only; nothing reads it at runtime). Little-endian,
+// <stem>.gi: a 64-byte SidecarHeader followed by count ProbeSample records in ProbeGrid::data order.
+struct SidecarHeader {
+    uint32_t magic = 0x31504947; // GIP1
+    uint32_t version = 1;
+    uint64_t source;             // sourceHash(Source) of the bake input the probes were traced against
+    uint32_t nx, ny, nz;
+    float x0, y0, dx, dy, h0, dh;
+    uint32_t count;              // nx*ny*nz
+    uint64_t payload;            // hash() of the ProbeSample bytes
+};
+static_assert(sizeof(SidecarHeader) == 64 && sizeof(ProbeSample) == 32);
+constexpr size_t kMaxSidecarBytes = sizeof(SidecarHeader) + kMaxProbes * sizeof(ProbeSample);
+
+// hash() over everything validSource() checks: grid and atlas hashes plus dimensions and atlas placement.
+uint64_t sourceHash(const Source&);
+
+// Throws std::invalid_argument on an invalid source or grid (same rules as sampleProbeGrid's grid check:
+// dims, spacing, resolvable axes, data.size() == nx*ny*nz, at most kMaxProbes). Returns the file bytes.
+std::vector<uint8_t> writeProbeGridSidecar(const ProbeGrid&, const Source&);
+
+// Returns the grid with data pointing into `storage` (resized here; kept alive by the caller), or nullopt
+// for: short/oversized bytes, wrong magic or version, invalid source, Source hash mismatch, dims or count
+// overflow (checked in uint64), count != nx*ny*nz, size != header + count records, payload hash mismatch,
+// or a grid sampleProbeGrid would reject. Probe values (including non-finite) are returned bit-exactly.
+std::optional<ProbeGrid> readProbeGridSidecar(std::span<const uint8_t> bytes, const Source&, std::vector<ProbeSample>& storage);
 } // namespace mc2terrain::gi
