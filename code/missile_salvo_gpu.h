@@ -108,6 +108,18 @@ inline int trailCount(float age, float flight, int newest, int stride, float smo
     return n;
 }
 
+// Newest puff already born at `flown`: the CPU's `while (puffAgeAt(j + 1) <= flown) ++j` (core :378), bounded for the shader. The table part
+// is at most kMaxPuffs - 1 steps; past it the ages are linear (+0.0146 s per puff), so the start is closed form and at most 4 correction steps follow.
+inline int newestPuff(float flown) {
+    int j = 0;
+    while (j < kMaxPuffs - 1 && puffAgeAt(j + 1) <= flown) ++j;
+    if (j == kMaxPuffs - 1) {
+        j += std::max(static_cast<int>(std::floor((flown - kPuffAge[kMaxPuffs - 1]) / 0.0146f)) - 1, 0);
+        for (int c = 0; c < 4 && puffAgeAt(j + 1) <= flown; ++c) ++j;
+    }
+    return j;
+}
+
 // Thread k of pass 1 (one per rocket slot of a salvo). Equals salvoRockets(in)[k] plus the trail plan drawPacket derives.
 inline RocketSlot rocketSlot(const SalvoGpuInput& g, const SalvoGpuStyle& st, int k) {
     RocketSlot o{};
@@ -135,8 +147,7 @@ inline RocketSlot rocketSlot(const SalvoGpuInput& g, const SalvoGpuStyle& st, in
     o.muzzle = (st.landed != 0.0f || o.age < 0.0f || o.age >= kMuzzleSeconds) ? 0 : kMuzzleSlots;
     const float age = o.age + st.landed;
     const float flown = std::min(age, o.flight);
-    int j = 0;
-    while (puffAgeAt(j + 1) <= flown) ++j;
+    const int j = newestPuff(flown);
     o.newest = j;
     const int t0 = trailCount(age, o.flight, j, 1, st.smoke);
     const int per = static_cast<int>(st.perRocket);

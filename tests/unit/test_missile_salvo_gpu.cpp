@@ -204,3 +204,13 @@ TEST_CASE("salvo gpu: expected outputs for the GPU readback parity harness") {
         CHECK(puffs == kExpect[i].puffs);
     }
 }
+
+TEST_CASE("salvo gpu: newestPuff (bounded, closed form past the table) equals the CPU's unbounded loop") {
+    for (int step = 0; step <= 4000; ++step) {   // 0 .. 8 s: well past the 2.1 s table into the linear tail
+        const float flown = 0.002f * static_cast<float>(step);
+        int j = 0;
+        while (mm::puffAgeAt(j + 1) <= flown) ++j;
+        CAPTURE(flown);
+        CHECK(mg::newestPuff(flown) == j);
+    }
+}

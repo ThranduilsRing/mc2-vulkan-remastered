@@ -67,7 +67,8 @@ struct Params {
     uint4 counts;       // x salvos, y vertex base, z index base, w RenderVertex.flags for the smoke (island convention)
     float4 ground;      // x: 0 = flat ground at ground.y (parity: land == nullptr -> 0), 1 = terrain height texture
     float4 heightMap;   // xy world origin, zw world units per texel (terrain height texture, R32F)
-    uint4 pass;         // x: 0 = rockets pass, 1 = puffs pass (two dispatches, a compute->compute barrier between them)
+    uint4 pass;         // x: 0 = rockets pass, 1 = puffs pass. Bind Params as UNIFORM_BUFFER_DYNAMIC with one slice per dispatch (mc2vk::ComputePipeline has
+                        // no push constants): one host write before submit would make both dispatches run pass 1.
 };
 
 [[vk::binding(0,0)]] StructuredBuffer<SalvoInput> salvos;
@@ -154,15 +155,20 @@ void rocketsPass(uint3 tid) {
         o.muzzle = (st.landed != 0.0 || o.age < 0.0 || o.age >= kMuzzleSeconds) ? 0 : 3;
         float age = o.age + st.landed;
         float flown = min(age, o.flight);
+        // Bounded form of the CPU's while loop (gpu::newestPuff): table part, then closed form past kPuffAge with <= 4 corrections.
         int j = 0;
-        while (puffAgeAt(j + 1) <= flown) ++j;
+        while (j < kMaxPuffs - 1 && puffAgeAt(j + 1) <= flown) ++j;
+        if (j == kMaxPuffs - 1) {
+            j += max(int(floor((flown - kPuffAge[kMaxPuffs - 1]) / 0.0146)) - 1, 0);
+            for (int c = 0; c < 4 && puffAgeAt(j + 1) <= flown; ++c) ++j;
+        }
         o.newest = j;
         int t0 = trailCount(age, o.flight, j, 1, st.smoke);
         int per = max(int(st.perRocket), 1);
         o.stride = max((t0 + per - 1) / per, 1);
         o.trail = trailCount(age, o.flight, j, o.stride, st.smoke);
     }
-    rockets[st.slotBase + uint(k)] = o;
+    rockets[tid.x] = o;   // same index pass 1 reads (rocketGlobal = salvo * kMaxRockets + k); SalvoStyle.slotBase is reserved, not an offset
 }
 
 struct Puff { float3 pos; float3 drift; float radius; float alpha; float warm; uint id; };
