@@ -587,7 +587,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 			nextType = std::max( nextType, pc.objTypeNum + 1 );
 		for ( const std::string& stem : mc2purchase::compatOnlyStems( candidates, taken ) )
 		{
-			if ( !purchaseAllCompat && std::none_of( savedChassisWanted.begin(), savedChassisWanted.end(), [&]( const std::string& want ) { return mc2purchase::sameStem( stem, want ); } ) )
+			if ( !purchaseAllCompat && std::none_of( savedChassisWanted.begin(), savedChassisWanted.end(), [&]( std::string_view want ) { return mc2purchase::sameStem( stem, want ); } ) )
 				continue;
 			if ( stem.empty() || nextType >= mc2pkg::kPackageTypeLimit )
 				continue;
