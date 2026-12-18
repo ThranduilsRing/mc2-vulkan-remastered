@@ -484,8 +484,8 @@ void GuiRuntime::NewFrame() {
         const float textMul = gui_window_policy::textScaleForOption(mc2::options::current().textScale);
         ImGui::GetIO().FontDefault->Scale = scale * textMul;
         // The fonts the menus and the options page actually push (FindUiFont) are separate atlas fonts: they scale too.
-        for (auto& entry : s_uiFonts)
-            if (entry.second && entry.second != ImGui::GetIO().FontDefault) entry.second->Scale = textMul;
+        for (auto& [key, font] : s_uiFonts)
+            if (font && font != ImGui::GetIO().FontDefault) font->Scale = textMul;
         ImGui::GetStyle() = s_unscaledStyle;
         ImGui::GetStyle().ScaleAllSizes(scale);
     }
