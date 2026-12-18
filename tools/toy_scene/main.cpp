@@ -49,6 +49,7 @@
 #include "mclib/vk_scene_renderer.h"
 #include "mclib/render_submissions.h"
 #include "toy_fx.h"
+#include "toy_plume.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <span>
 #include "RenderCore/axis_convert.h"
@@ -76,6 +77,7 @@ extern void gos_DestroyRenderer();
 extern void gos_SetPropLightContract(const float*, const float*, float, const float*);
 void gos_SetNightState(bool isNight, float nightFactor);
 void gos_SetTerrainDaylightLevel(float level);
+extern "C" void mc2_vk_post_fog_set_beam_study(int profile, float seconds);   // vulkan_post_fog_native.cpp (MODDING-11.1)
 extern uint32_t g_mc2RenderFrame;
 extern FastFile** fastFiles;
 extern long maxFastFiles;
@@ -651,12 +653,15 @@ struct Options {
     float time = -1.f;      // fixed scene clock in seconds (mech loop, walk cycle, water, wave phase); < 0 = frame / 60
     float phase = -1.f;     // shoreline wave phase as a fraction of one swash cycle (0, 0.25, 0.5, 0.75 ...); < 0 = follow the clock
     float sweep = 0.f;      // degrees per second the field searchlight turns about its post (the beam, pool and glow follow)
+    int beam = 0;           // --beam stock|study07: the searchlight fog shaft (MODDING-11.1 prototype; 1 = glsl-studies 07, toy only)
     std::string forestTree = "data/tgl/pine1.tgl";   // the tree type of prop 0 and the forest (a mission's trees have alpha cutouts: pick one that does)
     float forestRadius = 0.f;   // > 0: scatter the forest inside this radius (world units) of the patch centre, else over the whole patch
     int forest = 0;         // fixed-seed pine instances scattered over the land, each registered in the static-prop registry like a mission tree
     int sequence = 0;       // > 0: save this many consecutive frames from --capture-at as <capture>_NNNN.png
     float seqDt = 0.05f;    // scene seconds between sequence frames
     float yawRate = 0.f;    // degrees per second the camera orbits with the clock (motion sequences)
+    char plume = 0;         // --plume A|B|S: toy engine plume under the mech (MODDING-11.2; S = glsl-studies 19 shock cells); 0 = off (the default)
+    float thrust = 1.f;     // --thrust F: plume thrust 0..1
     bool glow = true;       // queue the lamp cone glow (the mission's light shaft)
     std::string mech = "auto";   // mech model with a lamp: a stock name, or auto = the first stock mech that has a SpotLight_ leaf
     std::string mission = "mc2_01";   // the mission whose tuning profile the scene runs under (--mission NAME; "toy_scene" = no profile)
@@ -705,6 +710,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--phase") { std::string v; if (!value(v)) return false; char* end = nullptr; o.phase = std::strtof(v.c_str(), &end); if (*end || !(o.phase >= 0.f && o.phase <= 1.f)) return false; }
         else if (a == "--yaw-rate") { std::string v; if (!value(v)) return false; o.yawRate = std::strtof(v.c_str(), nullptr); }
         else if (a == "--sweep") { std::string v; if (!value(v)) return false; o.sweep = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--beam") { std::string v; if (!value(v) || (v != "stock" && v != "study07")) return false; o.beam = v == "study07" ? 1 : 0; }
         else if (a == "--forest-tree") { if (!value(o.forestTree)) return false; }
         else if (a == "--forest-radius") { std::string v; if (!value(v)) return false; o.forestRadius = std::strtof(v.c_str(), nullptr); }
         else if (a == "--forest") { if (!number(o.forest, 0, 60000)) return false; }
@@ -714,6 +720,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--tag") { std::string v; if (!value(v)) return false; }   // names a run (distinct output files); no effect on the picture
         else if (a == "--toggle-shadow-quality") { if (!number(o.toggleShadowQuality, 1, 100000)) return false; }
         else if (a == "--no-glow") o.glow = false;
+        else if (a == "--plume") { std::string v; if (!value(v) || (v != "A" && v != "B" && v != "S")) return false; o.plume = v[0]; }
+        else if (a == "--thrust") { std::string v; if (!value(v)) return false; o.thrust = std::strtof(v.c_str(), nullptr); }
         else if (a == "--mech") { if (!value(o.mech)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
         else if (a == "--no-eye") o.noEye = true;
@@ -795,6 +803,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
             "Usage: mc2_toy_scene [--capture out.png] [--scene patch|nightlamp|shoreline|detail] [--frames N] [--capture-at N] "
             "[--preset day|dusk|night] [--camera <bookmark>|yaw,elev,dist] [--time S] [--phase 0..1 (fraction of a swash cycle)] [--yaw-rate DEG_PER_S] "
+            "[--sweep DEG_PER_S] [--beam stock|study07] [--plume A|B|S] [--thrust 0..1] "
             "[--mech auto|<name>] [--mech-mode 0|1|2] [--no-glow] [--debug-view N] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
             "[--fx PRESET] [--fx-line mx,my,mh,tx,ty,th[,lx,ly,lz]] [--fx-tune FILE] "
             "[--headless --frames N --screenshot file.ppm]\n");
@@ -864,6 +873,7 @@ int main(int argc, char** argv) {
     std::printf("toy_scene scene=%s terrain=%s water_elevation=%.2f patch=%dx%d step=%.0f\n", options.scene.c_str(),
                 synthetic ? "synthetic" : (stockTerrain ? "mc2_01" : "flat preview"), water.elevation, gSide, gSide, gStep);
     std::printf("toy_scene mission_patch map_side=%d first_vertex=%d,%d height_datum=%.3f\n", gMapSide, gFirstX, gFirstY, heightDatum);
+    std::printf("toy_scene beam=%s\n", options.beam ? "study07" : "stock");   // MODDING-11.1: which searchlight shaft the fog composite runs
     // The mission's map side, so the play area the shared lighting reads covers the patch (zero would make everything out of bounds).
     Terrain::worldUnitsMapSide = 2.0f * (gHalf + 2.0f * 128.0f + 64.0f);
     mc2::textures::startSources();
@@ -1119,6 +1129,8 @@ int main(int argc, char** argv) {
         const float elapsed = options.sequence > 0
             ? std::max(options.time, 0.f) + float(std::max<int>(0, int(g_mc2RenderFrame) + 1 - options.captureAt)) * options.seqDt
             : options.time >= 0.f ? options.time : float(g_mc2RenderFrame) / 60.f;
+        // The night fog composite reads the beam profile from its froxel UBO; stock (0) unless --beam study07, on the scene clock.
+        mc2_vk_post_fog_set_beam_study(options.beam, elapsed);
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
@@ -1290,6 +1302,7 @@ int main(int argc, char** argv) {
         // The lamp mech's pose: stands, walks in place, or loops around the pole lamp; the camera may follow it.
         glm::vec3 mechAt = mechSpot;
         float mechHeading = 0.f;
+        float mechRotY = 0.f;
         if (nightLamp && options.mechMode == 2) {
             const auto pose = toy_scene::mechLoopPose(elapsed, 0.f, 0.f, kLoopRadius, kLoopSpeed);
             mechAt = glm::vec3(pose.x, pose.y, groundAt(heights, pose.x, pose.y));
@@ -1365,6 +1378,7 @@ int main(int argc, char** argv) {
                 rotY = mechYawSign * d;
             }
             pose(rotY);
+            mechRotY = rotY;
             GpuMechSubmitDesc mech{};
             mech.mechShape = atlas.get();
             mech.slot0TexHandle = atlasTexture;
@@ -1384,6 +1398,20 @@ int main(int argc, char** argv) {
             lamps.update(glowView, preset->night, preset->nightFactor, options.glow, frameOne || g_mc2RenderFrame == unsigned(options.captureAt));
         }
         if (frameOne) std::printf("toy_scene step lamps-updated\n");
+        if (options.plume && atlas) {   // after the lamp glow's reservations: twin nozzles at the mech's back, pointing down and aft
+            toy_plume::Params pp;
+            pp.variant = options.plume; pp.thrust = options.thrust; pp.tick = long(elapsed * 60.f); pp.worldToClip = vp;
+            gos_GetViewport(&pp.viewMulX, &pp.viewMulY, &pp.viewAddX, &pp.viewAddY);
+            pp.eye = mc2ToRender(glm::vec3(view.eye[0], view.eye[1], view.eye[2]));
+            const glm::vec3 base = mc2ToRender(mechAt);
+            const glm::mat3 yaw = glm::mat3_cast(glm::angleAxis(mechRotY, glm::vec3(0, 1, 0)));
+            const glm::vec3 axis = glm::normalize(yaw * glm::vec3(0.f, -0.45f, 1.f));
+            std::vector<toy_plume::Tri> tris;
+            for (int side = 0; side < 2; ++side)
+                toy_plume::build(tris, pp, base + yaw * glm::vec3(side ? 8.f : -8.f, 30.f, 6.f), axis, 50.f, 5.f, side);
+            const size_t triCount = toy_plume::submit(tris);
+            if (frameOne || g_mc2RenderFrame == unsigned(options.captureAt)) std::printf("toy_scene plume %c thrust=%.2f tris=%zu\n", options.plume, options.thrust, triCount);
+        }
         if (!fxShots.empty()) toy_fx::queueLights(fxShots, elapsed, preset->night);
         gos_terrain_lighting::PackAndDispatch();
         if (frameOne) std::printf("toy_scene step packed\n");
@@ -1474,7 +1502,7 @@ int main(int argc, char** argv) {
             ok = false;
             break;
         }
-        if (options.glow && preset->night) mc2::VkSceneRenderer::renderLegacyGlow();   // the lamps' cone glow (additive light shafts)
+        if ((options.glow && preset->night) || options.plume) mc2::VkSceneRenderer::renderLegacyGlow();   // the lamps' cone glow (additive light shafts)
         if (options.glow && preset->night && g_mc2RenderFrame == unsigned(options.captureAt)) {
             size_t queued = 0, flushed = 0;
             mc2_cone_glow::LastFlush(queued, flushed);

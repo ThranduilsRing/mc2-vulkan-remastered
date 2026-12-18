@@ -49,6 +49,7 @@ set_source_files_properties(${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp PROPERT
 add_executable(mc2_tests
     test_san_fault.cpp
     test_toy_scene.cpp
+    test_shock_cells_study19.cpp  # MODDING-11.2: toy plume port of glsl-studies volumes/lib/19 shock cells (tools/toy_scene/shock_cells_study19.h)
     test_career.cpp
     test_battle_value.cpp
     test_battle_value_tiers.cpp
@@ -1358,3 +1359,4 @@ mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_isl
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")
 target_sources(mc2_tests PRIVATE test_terrain_depth_prepass.cpp)
 set_source_files_properties(test_terrain_depth_prepass.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+target_sources(mc2_tests PRIVATE test_beam_study07.cpp)   # MODDING-11.1: glsl-studies 07 beam arithmetic (shaders/vulkan/include/beam_study07.slang)

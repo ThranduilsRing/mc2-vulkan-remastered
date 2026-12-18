@@ -6,6 +6,7 @@
 #include "include/terrain_frame_vk_set1.slang"
 #include "include/fog_froxel.slang"
 #include "include/fog_medium.slang"
+#include "include/beam_study07.slang"
 
 [[vk::binding(0, 0)]]
 Sampler2D<float4> depthTex;
@@ -61,6 +62,9 @@ float froxelOpacity(float2 pixel, float t) {
 // lamps light the air only in their drawn core (the receiver cone widens it for ground spill, cone_glow.cpp
 // ConfigureBeamLight: outer = clamp(2 * core + 12, 25, 60) deg) with a Gaussian cross-section and a fall along the
 // beam, so a beam reads as a shaft instead of a dim wide wash.
+// volume.shaft.z == 1 (MODDING-11.1 toy prototype, the toy's --beam study07; the game never sets it): searchlights and
+// building lamps take the glsl-studies 07 sweeping-searchlight beam instead (include/beam_study07.slang: two-lobe cone,
+// softened inverse-square falloff, their billow medium drifting with volume.medium.w seconds, their g = 0.32).
 float3 lampInScatter(PoolLight light, ShaftCone cone, float3 origin, float3 ray, float tMax, float2 pixel, float jitter) {
     uint packed = light.lightType;
     float reach = light.farDistance;
@@ -78,6 +82,7 @@ float3 lampInScatter(PoolLight light, ShaftCone cone, float3 origin, float3 ray,
     // light.position and nothing behind the lens plane lights.
     float3 aim = cone.aimEdge.xyz;
     bool mechLamp = (packed & 8u) != 0u;
+    bool study07 = !mechLamp && volume.shaft.z == 1;
     float edge = cone.aimEdge.w;
     float coreAngle = cone.lens.x;
     float lensBack = cone.lens.y;
@@ -118,7 +123,7 @@ float3 lampInScatter(PoolLight light, ShaftCone cone, float3 origin, float3 ray,
     }
     if (hi <= lo) return float3(0.0);
 
-    float g = volume.medium.y;
+    float g = study07 ? BS7_G : volume.medium.y;
     float dt = (hi - lo) / float(kShaftSamples);
     float sum = 0.0;
     LpaShadowBasis shadowBasis = lpa_localShadowBasis(light.position, packed, reach);   // per light, not per sample
@@ -136,6 +141,9 @@ float3 lampInScatter(PoolLight light, ShaftCone cone, float3 origin, float3 ray,
             float align = (cosAxis - edge) / (1.0 - edge);
             float coneProfile = 0.24 * smoothstep(0.0, 0.56, align) + 0.76 * smoothstep(0.69, 0.95, align);
             profile = kMechLampScale * coneProfile * (1.0 - smoothstep(0.65, 1.0, range)) / (1.0 + 12.0 * range * range);
+        } else if (study07) {
+            float across = lpa_acos01(cosAxis) / coreAngle;
+            profile = kBeamCore * BS7_GAIN * bs7Cone(across) * bs7Falloff(range);
         } else {
             float across = lpa_acos01(cosAxis) / coreAngle;
             float coneProfile = exp(-kBeamFalloff * across * across) * (1.0 - smoothstep(1.6, 2.0, across));
@@ -145,6 +153,7 @@ float3 lampInScatter(PoolLight light, ShaftCone cone, float3 origin, float3 ray,
         // The heightmap density (four buffer reads) only where the beam profile is nonzero.
         float sigma = fogDensity(world);
         if (sigma <= 0.0) continue;
+        if (study07) sigma *= bs7Density(world.x, world.y, world.z, volume.medium.w);
         // Broad forward scattering retains visible side-on light at gameplay angles.
         float phase = (1.0 - g * g) * pow(1.0 + g * g + 2.0 * g * dot(fromLamp, ray), -1.5);
         float transmittance = 1.0 - froxelOpacity(pixel, t);
