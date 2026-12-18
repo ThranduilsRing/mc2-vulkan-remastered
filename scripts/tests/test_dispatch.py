@@ -40,9 +40,9 @@ NOON = datetime(2026, 12, 15, 12, 0).timestamp()
 MIDNIGHT = datetime(2026, 12, 15, 23, 30).timestamp()
 
 
-def decide(ops, sl=None, blocked=False, inventory=0, refused=False, alive=lambda p: True):
+def decide(ops, sl=None, blocked=False, inventory=0, refused=False, alive=lambda p: True, now=NOON):
     q = dp.Q(ops)
-    return dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), slots() if sl is None else sl, blocked, inventory, refused, alive, now=NOON)
+    return dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), slots() if sl is None else sl, blocked, inventory, refused, alive, now=now)
 
 
 def test_parse_slots_reads_the_real_lane_slot_table():
@@ -88,11 +88,15 @@ def test_stale_slots_do_not_count_toward_the_cap(tmp_path):
 def test_wip_limits_unaccounted_busy_slots_count_as_impl(tmp_path):
     brief(tmp_path, "01-impl")
     brief(tmp_path, "02-integ", cls="integration")
-    sl = slots(free=("slot03",), busy=("a", "b", "c"), stale=())   # orchestrator runs 3 impl: at the limit, flex takes a 4th
+    sl = slots(free=("slot03",), busy=("a", "b", "c", "d"), stale=())   # orchestrator runs 4 impl: under the day impl limit 5
     assert decide(tmp_path, sl=sl)["brief"]["name"] == "01-impl"
-    sl = slots(free=("slot03",), busy=("a", "b", "c", "d"), stale=())   # 4 impl: impl and flex are full; integration still goes
+    sl = slots(free=("slot03",), busy=("a", "b", "c", "d", "e"), stale=())   # 5 lanes + the merge's place = day cap 6: nothing launches
     d = decide(tmp_path, sl=sl)
-    assert d["brief"]["name"] == "02-integ" and "impl at WIP limit" in d["skipped"][0]
+    assert d["action"] == "idle" and any("cap 6" in x for x in d["skipped"])
+    d = decide(tmp_path, sl=sl, now=MIDNIGHT)   # night: impl 5 < 6 and 6 < cap 7
+    assert d["brief"]["name"] == "01-impl"
+    sl = slots(free=("slot03",), busy=("a", "b", "c", "d", "e", "f"), stale=())
+    assert decide(tmp_path, sl=sl, now=MIDNIGHT)["action"] == "idle"   # night: 6 lanes + the merge = cap 7
 
 
 def test_running_integration_blocks_a_second_integration_but_dead_pid_does_not(tmp_path):
@@ -195,7 +199,7 @@ def test_finish_matches_the_file_name_and_a_second_finish_is_a_clean_noop(tmp_pa
 
 
 def test_class_limits_table_drives_the_wip_limits():
-    assert dp.LIMITS == {"impl": 3, "integration": 1, "urgent": 1, "flex": 1} and set(dp.CLASS_LIMITS) == set(dp.LIMITS)
+    assert dp.LIMITS == {"impl": 5, "integration": 1, "urgent": 1, "flex": 1} and set(dp.CLASS_LIMITS) == set(dp.LIMITS)
     assert all(v["claim_s"] > 0 for v in dp.CLASS_LIMITS.values())
 
 
@@ -243,7 +247,7 @@ def test_empty_slot_reading_falls_back_to_the_dispatchers_own_read_and_idle_reas
 
 def test_wip_limit_hold_is_reported(tmp_path):
     brief(tmp_path, "01-a")
-    ok, txt = dp.step(tmp_path, "dry", NOW, slots(free=("slot03",), busy=("slot01", "slot04", "slot06", "slot07")), False, alive=lambda p: True)
+    ok, txt = dp.step(tmp_path, "dry", NOW, slots(free=("slot03",), busy=("slot01", "slot04", "slot06", "slot07", "slot08")), False, alive=lambda p: True)
     assert ok and ("WIP limit" in txt or "cap" in txt)
 
 
@@ -337,12 +341,12 @@ def test_farm_host_lane_is_outside_the_pc_cap(tmp_path):
     run.mkdir(parents=True, exist_ok=True)
     (tmp_path / "queue" / "ready" / "02-port.md").rename(run / "02-port.md")
     brief(tmp_path, "03-port2", cls="flex", extra="host: laptop", branch="claude/port2")   # own branch: the HOST_WIP gate, not the branch gate
-    five_plus_port = slots(free=("slot07",), busy=("slot01", "slot02", "slot03", "slot04", "slot05", "slot06"), stale=())
+    five_plus_port = slots(free=("slot07",), busy=("slot01", "slot02", "slot03", "slot04", "slot05"), stale=())
     d = decide(tmp_path, sl=five_plus_port)
     assert any("laptop already has a live lane" in x for x in d["skipped"])
     brief(tmp_path, "00-urgent", cls="urgent", branch="claude/urgent")
     d = decide(tmp_path, sl=five_plus_port)
-    assert d["action"] == "launch" and d["brief"]["name"] == "00-urgent"    # 6 busy slots, one of them the laptop lane: 5 PC lanes < cap
+    assert d["action"] == "launch" and d["brief"]["name"] == "00-urgent"    # 5 busy slots, one the laptop lane: 4 PC lanes + the merge's place < cap 6
 
 
 def merge_slot(slot, window, merged=True):
@@ -397,17 +401,26 @@ def test_farm_lane_takes_a_pool_worktree_and_no_pc_slot(tmp_path):
     assert decide(tmp_path, sl=six)["action"] == "idle"   # the pool-root lane made no room: 6 live PC lanes
 
 
-def test_impl_wip_is_4_between_22_and_08_local_else_3():
-    assert dp.class_limits(NOON)["impl"] == 3 and dp.class_limits(MIDNIGHT)["impl"] == 4
-    assert dp.class_limits(datetime(2026, 12, 15, 7, 59).timestamp())["impl"] == 4 and dp.class_limits(datetime(2026, 12, 15, 8, 0).timestamp())["impl"] == 3
-    assert dp.class_limits(datetime(2026, 12, 15, 22, 0).timestamp())["impl"] == 4 and dp.class_limits(datetime(2026, 12, 15, 21, 59).timestamp())["impl"] == 3
-    assert dp.CAP == 6
+def test_impl_wip_is_6_between_22_and_08_local_else_5():
+    """owner 12-17 19:59 "as many as you want overnight as long as it increases throughput": impl 5 by day, 6 at night; PC cap 6 by day, 7 at night."""
+    assert dp.class_limits(NOON)["impl"] == 5 and dp.class_limits(MIDNIGHT)["impl"] == 6
+    assert dp.class_limits(datetime(2026, 12, 15, 7, 59).timestamp())["impl"] == 6 and dp.class_limits(datetime(2026, 12, 15, 8, 0).timestamp())["impl"] == 5
+    assert dp.class_limits(datetime(2026, 12, 15, 22, 0).timestamp())["impl"] == 6 and dp.class_limits(datetime(2026, 12, 15, 21, 59).timestamp())["impl"] == 5
+    assert dp.CAP == 6 and dp.pc_cap(NOON) == 6 and dp.pc_cap(MIDNIGHT) == 7
+    assert dp.pc_cap(datetime(2026, 12, 15, 7, 59).timestamp()) == 7 and dp.pc_cap(datetime(2026, 12, 15, 8, 0).timestamp()) == 6
 
 
-def test_night_admits_a_4th_impl_beyond_the_day_limit(tmp_path):
+def test_night_cap_admits_a_seventh_pc_lane_and_day_cap_does_not(tmp_path):
+    brief(tmp_path, "05-pc")
+    five = slots(free=("slot07", "slot08"), busy=("slot03", "slot04", "slot05", "slot06", "slot09"), stale=())
+    assert decide(tmp_path, sl=five)["action"] == "idle"                      # day: 5 lanes + the merge's place >= cap 6
+    assert decide(tmp_path, sl=five, now=MIDNIGHT)["action"] == "launch"      # night: cap 7 admits the 6th lane
+
+
+def test_night_admits_a_6th_impl_beyond_the_day_cap(tmp_path):
     brief(tmp_path, "01-impl")
     q = dp.Q(tmp_path)
-    sl = slots(free=("slot03",), busy=("a", "b", "c", "d"), stale=())   # 4 unaccounted impl lanes
+    sl = slots(free=("slot03",), busy=("a", "b", "c", "d", "e"), stale=())   # 5 unaccounted impl lanes
     day = dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), sl, False, 0, False, lambda p: True, now=NOON)
     night = dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), sl, False, 0, False, lambda p: True, now=MIDNIGHT)
     assert day["action"] == "idle" and night["action"] == "launch"

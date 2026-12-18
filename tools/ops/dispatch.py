@@ -63,13 +63,13 @@ MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # dri
 # only 3 items were relaunched (editor-smoke-repin x2, engine-arch-01-5 x2, shader-neutral-wins x3), all impl, none because a cap ended the run.
 # `host: laptop|mac` lanes (port/laptop) are limited by `HOST_WIP` instead of a PC slot. Merge = class integration (one session, one lease).
 CLASS_LIMITS = {
-    "impl":        {"wip": 3, "claim_s": 900},
+    "impl":        {"wip": 5, "claim_s": 900},   # owner 12-17 19:59 "as many as you want overnight as long as it increases throughput" (was 3)
     "integration": {"wip": 1, "claim_s": 900},   # the merge session
     "urgent":      {"wip": 1, "claim_s": 900},
     "flex":        {"wip": 1, "claim_s": 900},
 }
 LIMITS = {c: v["wip"] for c, v in CLASS_LIMITS.items()}
-IMPL_NIGHT_WIP = 4          # owner 12-15 07:58: impl limit 4 between 22:00 and 08:00 local, 3 otherwise (total PC cap stays 6)
+IMPL_NIGHT_WIP = 6          # owner 12-17 19:59 "as many as you want overnight as long as it increases throughput": impl 6 from 22:00 to 08:00, 5 by day (was 4/3, owner 12-15 07:58)
 NIGHT_START_H, NIGHT_END_H = 22, 8
 MERGE_MAX_AGE_S = 45 * 60   # owner 12-15 07:58 ("No merge should take that long"): a dispatcher-started merge session older than this is killed (own pid/tree) and restarted
 MERGE_TIMEOUT_NOTE = "(merge timeout 45m)"
@@ -82,14 +82,22 @@ MERGE_DIED_NOTE = "(merge died unpushed)"
 
 
 def class_limits(now: float | None = None) -> dict:
-    """LIMITS for the local hour of `now`: impl is 4 from 22:00 to 08:00, else CLASS_LIMITS' 3."""
+    """LIMITS for the local hour of `now`: impl is IMPL_NIGHT_WIP from 22:00 to 08:00, else CLASS_LIMITS' day value."""
     lim = dict(LIMITS)
     h = datetime.fromtimestamp(now if now is not None else time.time()).hour
     if h >= NIGHT_START_H or h < NIGHT_END_H:
         lim["impl"] = IMPL_NIGHT_WIP
     return lim
 HOST_WIP = 1                # port/laptop and mac lanes: one live lane per host (decide())
-CAP = 6
+CAP = 6                     # day PC cap (lanes + the merge)
+MERGE_RESERVED = 1          # the merge session's place in the PC cap, held whether or not a merge is live (decide)
+CAP_NIGHT = 7               # owner 12-17 19:59: 22:00-08:00 the PC takes lane slots 03-08 (6 lanes) + the merge; builds stay below-normal off cores 0/1 + game cores
+
+
+def pc_cap(now: float | None = None) -> int:
+    """The PC lane cap for the local hour of `now` (CAP by day, CAP_NIGHT from 22:00 to 08:00, same window as class_limits)."""
+    h = datetime.fromtimestamp(now if now is not None else time.time()).hour
+    return CAP_NIGHT if (h >= NIGHT_START_H or h < NIGHT_END_H) else CAP
 FARM_HOSTS = ("laptop", "mac")   # owner 12-14 13:10: lanes whose work runs on the laptop or the Mac (`host:` header) do not count against the PC cap
 MERGE_READY_AGE_S = 0       # no fixed wait: an idle pipeline starts a merge on the first READY line (12-14 hardening; was 300 s). The batch takes the oldest 5 runtime tips (+ tooling-only tips).
 MERGE_HB_LIVE_S = 900       # a merge heartbeat younger than this means a merge session is alive
@@ -494,10 +502,13 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
     live = [r for r in running if not str(r["header"].get("pid") or "").isdigit() or alive(int(r["header"]["pid"]))]   # hand-started (pid "manual") counts until `finish`
     farm_live = {farm_host(r) for r in live if farm_host(r)}
     pc_live = [r for r in live if not farm_host(r)]
-    pc_busy = len(busy) + int(merge_leased) - sum(1 for r in live if farm_host(r) and not is_pool_root(r["header"].get("slot")))   # a farm lane on a pool root holds no PC slot
+    # The cap counts lanes + THE merge, whose place is always reserved (owner 12-17 19:59 raise: 6 lanes + the merge at night, 5 + the merge by
+    # day), so a full lane pool can never starve the merge (decide_merge refuses at lanes >= cap).
+    pc_busy = len(busy) + MERGE_RESERVED - sum(1 for r in live if farm_host(r) and not is_pool_root(r["header"].get("slot")))   # a farm lane on a pool root holds no PC slot
     limits = class_limits(now)
+    cap = pc_cap(now)
     by_class = {c: sum(1 for r in pc_live if r["class"] == c) for c in LIMITS}
-    by_class["impl"] += max(0, pc_busy - len(pc_live) - (1 if merge_leased else 0))   # busy slots the dispatcher did not start are the orchestrator's impl lanes (the merge session's slot is not)
+    by_class["impl"] += max(0, pc_busy - len(pc_live) - MERGE_RESERVED)   # busy slots the dispatcher did not start are the orchestrator's impl lanes (the merge session's slot is not)
     if merge_leased and not by_class["integration"]:
         by_class["integration"] = 1   # an automated or hand-started merge holds the integration slot even though it has no running brief
     held = {}   # branch -> who holds it: a live running lane, or a failed acquire's memo (busy_branches)
@@ -540,8 +551,8 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
         if not free:
             skipped.append(f"{b['name']}: no free slot")
             continue
-        if pc_busy >= CAP:
-            skipped.append(f"{b['name']}: {pc_busy} live PC lanes >= cap {CAP}")
+        if pc_busy >= cap:
+            skipped.append(f"{b['name']}: {pc_busy} live PC lanes >= cap {cap}")
             continue
         c = b["class"]
         over = by_class[c] >= limits[c]
@@ -631,8 +642,8 @@ def decide_merge(open_seen: dict, hb_age: float | None, merge_pid_live: bool, ru
     busy = [s for s in slots if not s["free"] and not s["retiring"] and not s["stale"] and not MERGE_WINDOW.search(f"{s.get('claim', '')} {s.get('branch', '')}")]
     if not free:
         return idle("no free merge slot (" + ",".join(slot_lock.MERGE_SLOTS) + "): the merge waits; it never borrows a lane slot")
-    if len(busy) >= CAP:
-        return idle(f"{len(busy)} live busy slots >= cap {CAP}", free)
+    if len(busy) >= pc_cap(now):
+        return idle(f"{len(busy)} live busy slots >= cap {pc_cap(now)}", free)
     return {"action": "launch", "why": f"{len(open_seen)} READY line(s), oldest {int(oldest / 60)} min, no live merge", "free": free}
 
 
