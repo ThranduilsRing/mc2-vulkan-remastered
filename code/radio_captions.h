@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -79,6 +80,17 @@ inline Box captionBox(float screenW, float screenH, float textW, float textH) {
 inline Queue& hudQueue() {
     static Queue queue;
     return queue;
+}
+
+// Advance the HUD queue by the wall-clock time since the last tick (speech plays in real time whatever the game speed,
+// and expiry must not depend on the HUD being drawn). Captions off: the queue is emptied.
+inline void tick(bool captionsOn) {
+    static auto last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const float dt = std::chrono::duration<float>(now - last).count();
+    last = now;
+    if (!captionsOn) { hudQueue().clear(); return; }
+    hudQueue().update(dt > 1.f ? 1.f : dt);
 }
 
 }  // namespace mc2::captions
