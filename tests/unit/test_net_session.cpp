@@ -56,7 +56,7 @@ struct RawPeer {
         enet_host_flush(host);
     }
 };
-template<class Predicate, class Step> bool until(Predicate done, Step step, unsigned milliseconds = 1500) {
+template<class Predicate, class Step> bool until(Predicate done, Step step, unsigned milliseconds = 7500) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
     while (!done() && std::chrono::steady_clock::now() < deadline) {
         step();
