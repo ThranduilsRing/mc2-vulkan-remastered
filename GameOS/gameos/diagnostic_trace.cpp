@@ -99,6 +99,8 @@ const std::unordered_set<std::string>& knownTags() {
         "ICON_REGISTRY", // [ICON_REGISTRY] no art for chassis: a chassis on the class-fallback silhouette (code/icon_registry.cpp). Opt-in.
         "RNG",      // DETERMINISTIC-RNG-1: per gos_rand() result (compile-gated by MC2_RNG_TRACE). Opt-in.
         "VFX_COMBAT", // VFX combat-event trace the VFX oracle (Sol G3) reads to line effects up with weapon fire. Opt-in.
+        "SALVO_COUNT", // [SALVO_COUNT v1] rack vs bolts spawned per pull (WeaponBolt::splitSalvo). Opt-in.
+        "SALVO_DRAW",  // [SALVO_DRAW v1] rockets one drawing bolt emits for its salvo (weaponbolt_render.cpp). Opt-in.
         "FX_PACKET", // Weapon bolt and carnage draw inputs. Opt-in.
         "PERF_COUNTERS", // [PERF_COUNTERS v1] per-frame means over a bench run (battle_bench.h). Opt-in; run_smoke adds it.
         "DUST_POOF",     // [DUST_POOF v1] mech foot-dust gate and start rows (mech3d_geometry.cpp, MECHS-FX-04.4). Opt-in.
