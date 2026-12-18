@@ -251,14 +251,24 @@ void scriptOrders() {
             move.wayPath.points = {{row.x, row.y, 0}};
             move.wayPath.mode = {sim::TravelMode::Slow};
         }
-        if (row.verb == "attack") {
+        // "hunt" is "attack" for a long scripted run: a target already dead (or a mover that cannot take the order) is skipped, not fatal.
+        // The sim is identical on both peers, so the owner skips the same row at the same tick.
+        const bool hunt = row.verb == "hunt";
+        if (row.verb == "attack" || hunt) {
             e.payload.kind = sim::OrderKind::AttackObject;
             if (!targetLookup) fail("script target lookup unavailable");
             e.payload.target = targetLookup(row.target);
-            if (!e.payload.target) fail("script attack target unavailable");
+            if (!e.payload.target) {
+                if (!hunt) fail("script attack target unavailable");
+                trace << "HUNT_SKIP " << row.tick << ' ' << row.mover << ' ' << row.target << " target gone\n" << std::flush;
+                continue;
+            }
             e.payload.attack.emplace().pursue = true;
         }
-        if (!submitScriptOrder(std::move(e), playerSubmit)) fail("script order could not enter mission order path");
+        if (!submitScriptOrder(std::move(e), playerSubmit)) {
+            if (!hunt) fail("script order could not enter mission order path");
+            trace << "HUNT_SKIP " << row.tick << ' ' << row.mover << ' ' << row.target << " order refused\n" << std::flush;
+        }
     }
 }
 }
@@ -308,10 +318,10 @@ void configure(int argc, char** argv) {
                 if (!(input >> delayMs) || delayMs > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
                 continue;
             }
-            if ((row.verb != "move" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack") ||
+            if ((row.verb != "move" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt") ||
                 (row.verb == "move" && !(input >> row.x >> row.y)) ||
-                (row.verb == "attack" && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
-                throw std::runtime_error("invalid MP script (tick mover move x y | stop | attack target-part)");
+                ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
+                throw std::runtime_error("invalid MP script (tick mover move x y | stop | attack target-part | hunt target-part)");
             scripted.push_back(row);
         }
     }
