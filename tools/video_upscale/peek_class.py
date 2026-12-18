@@ -19,7 +19,7 @@ dr = ImageDraw.Draw(im)
 for i, s in enumerate(sel):
     p = os.path.join(tmp, "f.png")
     # background-launch: allow rented Linux GPU upscale host only (ffmpeg/SeedVR2); never run on the PC, never the game
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(movies, s), "-vf", "select=eq(n\\,8),scale=%d:%d" % (W, H), "-frames:v", "1", p])
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(movies, s), "-vf", "select=eq(n\\,8),scale=%d:%d" % (W, H), "-frames:v", "1", p], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     x, y = (i % C) * W, (i // C) * (H + 12)
     if os.path.exists(p):
         im.paste(Image.open(p), (x, y + 12)); os.remove(p)

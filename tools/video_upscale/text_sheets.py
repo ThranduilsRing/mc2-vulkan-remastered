@@ -18,7 +18,7 @@ for cname, (pred, n, tw, cols) in CLASSES.items():
     for x in clips:
         t = tempfile.mkdtemp()
         # background-launch: allow rented Linux GPU upscale host only (ffmpeg/SeedVR2); never run on the PC, never the game
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(movies, x["name"]), "-fps_mode", "passthrough", os.path.join(t, "%06d.png")])
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(movies, x["name"]), "-fps_mode", "passthrough", os.path.join(t, "%06d.png")], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         fs = sorted(os.listdir(t))
         for i in range(n):
             f = fs[int((i + 0.5) * len(fs) / n)]

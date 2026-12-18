@@ -5,7 +5,7 @@ import json, subprocess, sys, hashlib
 from pathlib import Path
 
 def probe(p):
-    j = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", str(p)]))
+    j = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", str(p)], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
     v = next(s for s in j["streams"] if s["codec_type"] == "video")
     a = [s for s in j["streams"] if s["codec_type"] == "audio"]
     return {"name": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "w": v["width"], "h": v["height"],
