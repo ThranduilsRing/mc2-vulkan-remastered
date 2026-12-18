@@ -130,7 +130,7 @@ def _stock_run(exe, directory, mission, expected_sha):
     declared = environment(channel, 1920, 1080)
     # Synthetic-battle A/B overrides never change stock replay settings.
     declared = {k: v for k, v in declared.items() if k not in {
-        "MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS"}}
+        "MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS", "MC2_MECH_VERTEX_PULL"}}
     env, record = capture.build_capture_env(SCENARIO, directory, 0, 30, False, declared)
     for key in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_DIR", "MC2_VISUAL_CAPTURE_FRAME", "MC2_VISUAL_SETTLE"):
         env.pop(key, None)
@@ -392,6 +392,8 @@ def environment(channel, width, height):
         declared["MC2_SIM_OVERLAP_AUDIT"] = os.environ["MC2_SIM_OVERLAP_AUDIT"]
     if os.environ.get("MC2_VFX_TUBE_VS") in ("0", "1"):   # SHADERIZE-01 A/B: tube ribbons expanded in the VS
         declared["MC2_VFX_TUBE_VS"] = os.environ["MC2_VFX_TUBE_VS"]
+    if os.environ.get("MC2_MECH_VERTEX_PULL") in ("0", "1"):   # SHADERIZE-03 A/B: one instanced draw per mech run
+        declared["MC2_MECH_VERTEX_PULL"] = os.environ["MC2_MECH_VERTEX_PULL"]
     if "MC2_VULKAN_VALIDATION" in os.environ:
         declared["MC2_VULKAN_VALIDATION"] = os.environ["MC2_VULKAN_VALIDATION"]
     if os.environ.get("MC2_FORCE_DYNAMIC_BUILDINGS") in ("0", "1"):
@@ -856,7 +858,7 @@ def main():
         raise ValueError("output already contains a run; choose --out to preserve the baseline")
     # Retain the declared overlap A/B gate as well as the host lease controls.
     for key in list(os.environ):
-        if key.startswith("MC2_") and not key.startswith("MC2_HOST_LEASE") and key not in ("MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_VFX_TUBE_VS"):
+        if key.startswith("MC2_") and not key.startswith("MC2_HOST_LEASE") and key not in ("MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_VFX_TUBE_VS", "MC2_MECH_VERTEX_PULL"):
             del os.environ[key]
     report = {"schema": "battle-bench/1", "sha": sha, "identity": identity, "scenario": scenario, "build_config": "RelWithDebInfo",
               "scenario_sha256": sha_file(SCENARIO), "content": None, "profile": "stock/default-on native Vulkan",
