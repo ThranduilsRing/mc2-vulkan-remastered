@@ -687,6 +687,7 @@ set(SOURCES
     "code/logistics_battle_value.cpp"
     "code/battle_value.cpp"
     "code/mainmenu.cpp"
+    "code/mods_window.cpp"
     "code/mechbayscreen.cpp"
     "code/mechbayscreen_update.cpp"
     "code/mechbayscreen_mechs.cpp"
