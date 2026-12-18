@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, obj_teams, parts, pilots, settings, water
+from . import terrain_look as terrain_look_mod
 from .dat import read_dat
 from .elv import read_elv
 from .errors import ConvertError
@@ -40,7 +41,8 @@ def _template_pak_vertex(template_pak: bytes) -> np.void:
     return choices[0]
 
 
-def terrain_packet(side: int, vertex_heights: list[float], body: list[bool], sample: np.void) -> bytes:
+def terrain_packet(side: int, vertex_heights: list[float], body: list[bool], sample: np.void,
+                   types: np.ndarray | None = None) -> bytes:
     from tools.mapgen.extract import VERTEX
     v = np.empty((side, side), VERTEX)
     v[:] = sample
@@ -51,6 +53,8 @@ def terrain_packet(side: int, vertex_heights: list[float], body: list[bool], sam
     for f in ("selected", "shadow", "highlight"):
         v[f] = 0
     v["water"] = np.asarray(body, dtype=np.uint8).reshape(side, side)
+    if types is not None:
+        v["type"] = np.asarray(types, dtype="<u4").reshape(side, side)
     return v.tobytes()
 
 
@@ -120,12 +124,15 @@ def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem
 
 
 def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_missions: Path,
-                    stand_ins: dict | None = None, stem: str | None = None, install_root: Path | None = None) -> dict:
+                    stand_ins: dict | None = None, stem: str | None = None, install_root: Path | None = None,
+                    terrain_look: str = "template", control_map: bool = False) -> dict:
     """Write mc1_<nnnn>.{fit,pak,abl}, mc1_*.abi and warriors/mc1_*.abl under out_missions.
 
     ``stem`` overrides the output stem (the Desperate Measures campaign uses mc1dm_<nn>).
     ``install_root``: the MC2 install the output is for; when given, every stand-in the mission names must
-    exist there (content.gate) and its mc1_pool_map.json ids replace the pool ids. None skips the check."""
+    exist there (content.gate) and its mc1_pool_map.json ids replace the pool ids. None skips the check.
+    ``terrain_look``: "template" keeps the stock sample vertex type and no colormap; "tinted"/"plain" write the
+    per-vertex type from the tile families plus data/textures/<stem>.tga (+ .burnin.tga) beside ``out_missions``."""
     stand_ins = stand_ins or json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
     mfst = Mc1Fst.open(mc1_root / "MISSION.FST")
     tfst = Mc1Fst.open(mc1_root / "TERRAIN.FST")
@@ -193,7 +200,12 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         team = obj_teams.object_team(p.mc1_id, stand_ins, enemy, overrides)
         obj_records.append((p.mc2_type, p.x, p.y, z, p.rotation, p.damage, team, -1, 0, 0))
     template_pak = (template_root / "missions" / "mc2_01.pak").read_bytes()
-    packets = [terrain_packet(side, vh, plan.body, _template_pak_vertex(template_pak)),
+    look = None
+    template_fit = (template_root / "missions" / "mc2_01.fit").read_bytes()
+    if terrain_look != "template":
+        fams = terrain_look_mod.vertex_families(elv, dat, plan.body)
+        look = (fams, terrain_look_mod.vertex_types(fams))
+    packets = [terrain_packet(side, vh, plan.body, _template_pak_vertex(template_pak), look and look[1]),
                encode_objects(obj_records), struct.pack("<i", 0),
                tacmap_packet(side, plan.body, placements), *movement]
     from tools.pak_append import PacketRecord, make_zlib_payload, write_pak
@@ -219,17 +231,23 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
             (out_missions / "warriors" / f"{name}.fit").write_bytes(pilots.convert(
                 _read_text(mfst, key), template_pilot.read_text(encoding="latin-1"), w.profile).encode("latin-1"))
             converted_pilots[w.profile.upper()] = name
+    look_report = None
+    if look:
+        look_report = terrain_look_mod.write_look(
+            out_missions.parent, stem, side, look[0], plan.body, vh, terrain_look, terrain_look_mod.vertex_colours(elv, dat),
+            terrain_look_mod.lighting_from_fit(template_fit.decode("latin-1")), control_map)
     fit_blocks = (parts.warrior_part_blocks(mission, stand_ins, converted_pilots)
                   + [("Teams", [])] + parts.group_blocks(mission)
                   + obj_blocks + extra
                   + [(f"Team{t}Objectives", [("ul", "NumObjectives", 0)]) for t in range(1, 8)]
                   + [(f"Player{t}", [("l", "DefaultTeam", 1 if t == 1 else 0)]) for t in range(8)]
                   + [("TacMap", [("l", "Rotate45", 1)]),
-                     ("Script", [("st", "ScenarioScript", stem)])])
+                     ("Script", [("st", "ScenarioScript", stem)])]
+                  + ([("ColorMap", [("st", "ColorMapName", stem)])] if look else []))
     brief_key = f"data/missions/{mission.briefing_file.lower()}"
     brief = mfst.read(brief_key) if mission.briefing_file and mfst.has(brief_key) else None
     player = next(p for p in mission.parts if p.player_part)
-    fit = _mission_fit((template_root / "missions" / "mc2_01.fit").read_bytes(), mission, fit_blocks,
+    fit = _mission_fit(template_fit, mission, fit_blocks,
                        side, wblock, stem, deploy.start_position(mission),
                        settings.settings_fields(mission, overrides, stem, brief))
     (out_missions / f"{stem}.fit").write_bytes(fit)
@@ -254,4 +272,4 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
             "anchors_rewritten": report_abl["mission"].anchors_rewritten
             + sum(r.anchors_rewritten for r in report_abl["includes"].values()),
             "move": move_summary, "water_body": sum(plan.body), "player_cell": [pr, pc],
-            "player_flags": int(flags[pr, pc]), "files": sorted(written)}
+            "player_flags": int(flags[pr, pc]), "files": sorted(written), "terrain_look": look_report}
