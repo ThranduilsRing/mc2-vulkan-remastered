@@ -1,5 +1,6 @@
 #include "Platform/Memory.hpp"
 #include "gos_render.h"
+#include "gos_display_pick.h"
 #include "window_mode.h"
 #include "loading_pump_meter.h"
 #include "load_scope.h"
@@ -588,8 +589,8 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         // HIDDEN + explicit offscreen origin means the HWND is never mapped to
         // a visible pixel, not even for the one frame between CreateWindowEx
         // and the SDL_ShowWindow below.
-        int winX = SDL_WINDOWPOS_CENTERED;
-        int winY = SDL_WINDOWPOS_CENTERED;
+        int winX = mc2::displaypick::g_chosenDisplayId ? SDL_WINDOWPOS_CENTERED_DISPLAY(mc2::displaypick::g_chosenDisplayId) : SDL_WINDOWPOS_CENTERED;
+        int winY = winX;
         if (window_offscreen_requested()) {
             winX = kOffscreenWindowX;
             winY = kOffscreenWindowY;
