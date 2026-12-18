@@ -24,6 +24,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include "economy_rules.h"
 #include "campaign_economy.h"
 #include "career_state.h"
+#include "career_launch.h"
 #include <set>
 namespace mc2::rules { struct GameRules; }
 
@@ -263,6 +264,15 @@ public:
 
 	// false (and a logged error) when the campaign file is missing or unusable; missing file: no state change
 	bool				startNewCampaign( mc2::czstring fileName = "campaign");
+
+	// Career (GAMEPLAY-18.5, B2; code/logisticsdata_career.cpp). The company plays the mounted Carver V campaign: startCareer starts it
+	// the stock way, then every contract launch is a campaign setCurrentMission, never the solo reset path, so pilots, mechs and C-bills
+	// carry over between missions. Empty string = done; otherwise the reason it was refused (nothing changed). The rules are the
+	// player's Game Rules, applied as the New Campaign menu path does (startNewCampaign, then setRules).
+	std::string			startCareer( std::string company, const mc2::rules::GameRules& rules );
+	std::vector<mc2::career::Contract> careerOffers();          // in order: qualified Carver V missions the campaign offers now
+	std::string			launchCareerContract();                     // fresh qualify + launchRefusal, then setCurrentMission + career.launch
+	mc2::career::RosterFacts careerRoster();                         // the logistics roster as ids (proof: a launch leaves it untouched)
 	// An in-session mod-layer switch: everything read from the old layers (components, pilots, variants, vehicles, buildings, the
 	// campaign tree) is dropped and the front-end data loads again from the new ones. Every screen's pointer into it is stale after.
 	void				reloadForModLayers();
