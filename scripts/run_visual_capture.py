@@ -1089,7 +1089,8 @@ WM_HFOV = 40.0                 # stock horizontal FOV (Camera::DefaultFov); rend
 # The pilot pins CameraFov=WM_HFOV through MC2_OPTIONS_OVERRIDE and checks the lens the sidecar's render_options report.
 WM_PRESET_FOV = (40.0, 55.0, 65.0)   # mirror of kCameraPresets[].fov; scripts/tests/test_whole_map_pilot.py keeps them in step
 WM_ASPECT = 16 / 9
-WM_FILL = 0.95                 # target fraction of the limiting frame axis (accept 0.90-0.98)
+WM_FILL = 0.97                 # fraction of the limiting frame axis the bounding box fills; the real terrain edge sits inside the zmin..zmax box and fogs out,
+                               # so the 233 fit at 0.95 measured 0.89-0.91 in the PNG (accept 0.90-0.98, no clipped corner)
 WM_PITCHES = (30, 60)
 WM_NORMAL_ALT = 1200.0         # gameplay-range orbit distance for the "before" frames
 WM_SIZE = (3840, 2160)

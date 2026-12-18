@@ -30,7 +30,7 @@ def test_fit_refits_for_the_actual_aim_height():
     ty, dist = rvc.fit_whole_map(*MAP, 60, tz=200.0)
     frac, worst = rvc.whole_map_frame_stats(
         rvc.whole_map_project(rvc.whole_map_corners(*MAP), ty, 200.0, dist, 60))
-    assert 0.94 <= frac <= 0.96 and worst <= 0.98
+    assert rvc.WM_FILL - 0.01 <= frac <= rvc.WM_FILL + 0.01 and worst <= 0.98
 
 
 @pytest.mark.parametrize("bad", [(0, 1, 0, 1, 30), (1, 1, 5, 1, 30), (1, 1, 0, 1, 0), (1, 1, 0, 1, 90)])
