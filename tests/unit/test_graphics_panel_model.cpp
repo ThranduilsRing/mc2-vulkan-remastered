@@ -3,6 +3,12 @@
 #include "Gates/preferences_cfg.h"
 #include "Gates/render_options_cfg.h"
 #include "Gates/pilot_mouse.h"
+#include "Gates/camera_smooth.h"
+#include "Gates/health_bars.h"
+#include "Gates/sim_speed_memory.h"
+#include "Gates/zoom_out.h"
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <set>
 #include <string>
@@ -27,9 +33,9 @@ TEST_CASE("graphics panel/every row edits a real config key and stays in its ran
     std::set<std::string> seen;
     for (const auto& row : gp::kRows) {
         CHECK(seen.insert(row.key).second);   // one row per key
-        const int targets = (row.rb ? 1 : 0) + (row.ri ? 1 : 0) + (row.rf ? 1 : 0) + (row.tb ? 1 : 0);
+        const int targets = (row.rb ? 1 : 0) + (row.ri ? 1 : 0) + (row.rf ? 1 : 0) + (row.tb ? 1 : 0) + (row.tf ? 1 : 0);
         CHECK(targets == 1);
-        if (row.tb) {
+        if (row.tb || row.tf) {
             CHECK(isPreferenceKey(row.key));
         } else {
             const mo::Option* o = findOption(row.key);
@@ -54,7 +60,7 @@ TEST_CASE("graphics panel/no player option without a row") {
     const std::set<std::string> notPlayerFacing = {
         "HdrPeakNits", "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
         "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
-        "MechLabLocations", "MechBayExperimental", "MissileModels", "MissileTrail", "MissileArc", "TerrainLadder", "TerrainLowKeep", "GroundRockLook"};
+        "MechLabLocations", "MechBayExperimental", "LastGameSpeed", "TerrainLadder", "TerrainLowKeep", "GroundRockLook"};
     std::set<std::string> rowKeys;
     for (const auto& row : gp::kRows) rowKeys.insert(row.key);
     for (const auto& o : mo::kOptions) CHECK((rowKeys.count(o.key) == 1 || notPlayerFacing.count(o.key) == 1));
@@ -159,7 +165,7 @@ TEST_CASE("graphics panel/Low renders below native, High/Ultra stay native, Rend
 TEST_CASE("graphics panel/rows round-trip through the value accessors") {
     mo::RenderOptions r; gp::Toggles t;
     for (const auto& row : gp::kRows) {
-        if (row.rf) continue;
+        if (row.rf || row.tf) continue;
         const int top = row.rb || row.tb ? 1 : row.first + row.count - 1;
         gp::setRowValue(row, r, t, top);
         CHECK(gp::rowValue(row, r, t) == top);
@@ -199,6 +205,7 @@ TEST_CASE("graphics panel/every row says when it applies; only Shadow quality ne
         const gp::Applies a = gp::rowApplies(row);
         CHECK((a == gp::Applies::Now) == (gp::appliesTag(a) == nullptr));
         if (row.tb) CHECK(a == gp::Applies::Accept);
+        if (row.tf) CHECK(a == gp::Applies::NextMission);
         if (a == gp::Applies::Restart) { ++restart; CHECK(std::string_view(row.key) == "ShadowQuality"); }
     }
     CHECK(restart == 1);
@@ -251,4 +258,74 @@ TEST_CASE("graphics panel/Pilot rows sit in Section::Pilot and the CONTROLS sect
     gp::resetControls(r);
     CHECK(r.pilotMouseSens == 1.f); CHECK_FALSE(r.pilotInvertY); CHECK(r.wasdLayout);
     CHECK(r.shadowQuality == 0);
+}
+
+TEST_CASE("graphics panel/camera smoothing: the default is today's alpha, 0 is the legacy snap, env wins") {
+    namespace cs = mc2::camsmooth;
+    const float tau = cs::tauSeconds(false, 100.f, mo::RenderOptions{}.cameraSmoothMs);
+    CHECK(tau == 100.f * 0.001f);
+    for (const float dt : {1.f / 60.f, 1.f / 240.f}) CHECK(cs::alpha(tau, dt) == std::min(1.f - std::exp(-dt / (100.f * 0.001f)), 1.f));
+    CHECK(cs::alpha(cs::tauSeconds(false, 100.f, 0.f), 1.f / 60.f) == 1.0f);
+    CHECK(cs::tauSeconds(true, 250.f, 100.f) == 250.f * 0.001f);   // MC2_CAMERA_SMOOTH still overrides
+    CHECK(cs::tauSeconds(true, 9999.f, 100.f) == 2.0f);            // env clamp [0, 2000] kept
+}
+
+TEST_CASE("graphics panel/camera and game rows: defaults are today's behaviour and survive a cfg round trip") {
+    const mo::RenderOptions d; const gp::Toggles t;
+    CHECK(d.edgeScroll); CHECK(d.rotateSpeedMult == 1.f); CHECK_FALSE(d.rememberGameSpeed); CHECK(d.lastGameSpeed == 1.f);
+    CHECK(t.scrollSpeed == 2.f); CHECK(t.zoomSpeed == 2.f);
+    mo::RenderOptions loaded{};
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nb EdgeScroll = FALSE\nf RotateSpeedMult = 2.5\nb RememberGameSpeed = TRUE\nf LastGameSpeed = 2\n") == 4);
+    CHECK_FALSE(loaded.edgeScroll); CHECK(loaded.rotateSpeedMult == 2.5f); CHECK(loaded.rememberGameSpeed); CHECK(loaded.lastGameSpeed == 2.f);
+}
+
+TEST_CASE("graphics panel/remembered game speed: env > remembered > 1.0; multiplayer never") {
+    namespace ss = mc2::sim;
+    CHECK(ss::rememberedSeed(true, true, 2.f, false) < 0.f);    // env var wins
+    CHECK(ss::rememberedSeed(false, false, 2.f, false) < 0.f);  // option off: the normal 1.0 seed
+    CHECK(ss::rememberedSeed(false, true, 2.f, true) < 0.f);    // net active: 1.0
+    CHECK(ss::rememberedSeed(false, true, 2.f, false) == 2.f);
+    CHECK(ss::rememberedSeed(false, true, 99.f, false) == 4.f);
+    CHECK(ss::shouldRecord(true, false, 2.f, 1.f, 1.f));
+    CHECK_FALSE(ss::shouldRecord(false, false, 2.f, 1.f, 1.f));
+    CHECK_FALSE(ss::shouldRecord(true, true, 2.f, 1.f, 1.f));
+    CHECK_FALSE(ss::shouldRecord(true, false, 2.f, 2.f, 1.f));  // unchanged this mission
+}
+
+TEST_CASE("graphics panel/health bar modes map to the bar predicates") {
+    namespace hb = mc2::healthbars;
+    CHECK(mo::RenderOptions{}.healthBars == hb::Targets);   // default = today
+    CHECK_FALSE(hb::showTargetBars(hb::Off));
+    for (const int m : {hb::Targets, hb::Damaged, hb::Always}) CHECK(hb::showTargetBars(m));
+    CHECK_FALSE(hb::showUnitBar(hb::Off, true)); CHECK_FALSE(hb::showUnitBar(hb::Targets, true));
+    CHECK(hb::showUnitBar(hb::Damaged, true)); CHECK_FALSE(hb::showUnitBar(hb::Damaged, false));
+    CHECK(hb::showUnitBar(hb::Always, false));
+    CHECK_FALSE(hb::needsUnitPass(hb::Off)); CHECK_FALSE(hb::needsUnitPass(hb::Targets));
+    CHECK(hb::needsUnitPass(hb::Damaged)); CHECK(hb::needsUnitPass(hb::Always));
+}
+
+TEST_CASE("graphics panel/classic look touches only the listed members and leaves performance rows alone") {
+    mo::RenderOptions d;
+    mo::RenderOptions r = d;
+    gp::applyClassicLook(r);
+    CHECK_FALSE(r.updatedTrees); CHECK_FALSE(r.remasteredBuildings); CHECK(r.stockOverlayConcrete); CHECK(r.shorelineLook == 0);
+    CHECK(r.tonemapMode == 0); CHECK(r.screenBrightness == 0.f); CHECK(r.screenGamma == 1.f); CHECK_FALSE(r.skyWeather);
+    CHECK_FALSE(r.fogOfWarDarkening); CHECK(r.impactDecals == 0); CHECK_FALSE(r.proceduralBeams); CHECK_FALSE(r.beamLighting);
+    CHECK(r.drawDistance == 0);
+    CHECK_FALSE(r.missileModels); CHECK(r.missileTrail == 0); CHECK(r.missileArc == 0);
+    // everything else is exactly as it was: undo the listed members on a copy and compare with the original
+    mo::RenderOptions undo = r;
+    for (const auto& e : gp::kClassicLook) {
+        if (e.b) undo.*e.b = d.*e.b;
+        if (e.i) undo.*e.i = d.*e.i;
+        if (e.f) undo.*e.f = d.*e.f;
+    }
+    CHECK(undo == d);
+    CHECK(d.missileModels); CHECK(d.missileTrail == 2); CHECK(d.missileArc == 1);   // the default look is unchanged
+}
+
+TEST_CASE("graphics panel/max zoom-out: Stock is x1, Far scales, default is Stock") {
+    CHECK(mc2::zoomout::factor(0) == 1.0f);
+    CHECK(mc2::zoomout::factor(1) == mc2::zoomout::kFarFactor);
+    CHECK(mo::RenderOptions{}.maxZoomOut == 0);
 }

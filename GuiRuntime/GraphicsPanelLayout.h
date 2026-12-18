@@ -22,8 +22,8 @@ inline constexpr const char* kGroupNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "
 
 // Page geometry in page-local units: the tab area is 610 x 297 and drawPanel scales it by kx / ky. Window padding 4 x 2, column gap 8.
 inline constexpr float kPageW = 610.f, kPageH = 297.f, kPadX = 4.f, kPadY = 2.f, kColGap = 8.f;
-// Resolution, Video card and Display mode: drawn by the screen itself at the top of DISPLAY (they need the display mode list).
-inline constexpr int kScreenRows = 3;
+// Resolution, Video card and Display mode (drawn by the screen itself at the top of DISPLAY: they need the display mode list) and the CLASSIC LOOK button row at its end.
+inline constexpr int kScreenRows = 4;   // + the CLASSIC LOOK row
 // Average glyph advance of the UI face ("agency", condensed) in ems; conservative so the width checks err toward clipping.
 inline constexpr float kAvgGlyphEm = 0.47f;
 // A combo/slider narrower than this cannot show a value plus its arrow.

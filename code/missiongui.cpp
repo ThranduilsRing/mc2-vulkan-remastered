@@ -33,6 +33,7 @@
 #include "missiongui_shared_internal.h"
 #include "mc2fmt.h"
 #include "tick_commit.h"
+#include "Gates/render_options.h"
 
 extern void releaseMissionSupportPreloads();
 extern long g_hoverTipNameID; // missiongui_update.cpp; refreshed at frame extraction
@@ -385,6 +386,7 @@ void MissionInterfaceManager::init (FitIniFilePtr loader)
 
 	result = loader->readIdFloat("RotationIncrement",rotationInc);
 	gosASSERT(result == NO_ERR);
+	rotationInc *= mc2::options::current().rotateSpeedMult;   // Options > Controls > Rotate speed (1 = shipped)
 	
 	result = loader->readIdFloat("ZoomIncrement",zoomInc);
 	gosASSERT(result == NO_ERR);

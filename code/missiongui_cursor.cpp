@@ -3,6 +3,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <utility>
 #include "missiongui_shared_internal.h"
+#include "Gates/render_options.h"
 #include "jump_target.h"
 constexpr float ATTILA_FACTOR = 1.0f;
 constexpr float ATTILA_ROTATION_FACTOR = 4.1f;
@@ -26,7 +27,7 @@ bool MissionInterfaceManager::moveCameraAround( bool lineOfSight, bool passable,
 	// The OS cursor sits wherever the user left it (often a screen corner),
 	// which would drive the camera differently each run and torpedo
 	// same-config visual-diff determinism.
-	if (!cameraClicked && !isPaused() && !VisualDiff::isCaptureEnabled() && !SmokeMode::state().enabled) // sebi: only scoll if not paused
+	if (!cameraClicked && !isPaused() && !VisualDiff::isCaptureEnabled() && !SmokeMode::state().enabled && mc2::options::current().edgeScroll) // sebi: only scoll if not paused
 	{
 		// A window wider than its display leaves edge strips the cursor cannot reach: the scroll zone starts at the reachable edge.
 		float padL, padR, padU, padD;

@@ -613,7 +613,12 @@ int		OptionsGraphics::handleMessage( unsigned long message, unsigned long fromWh
 		if ( advancedPage )
 			mc2::options::gfxpanel::resetAdvanced( opts );
 		else if ( controlsPage )
+		{
 			mc2::options::gfxpanel::resetControls( opts );
+			const mc2::options::gfxpanel::Toggles shipped;
+			toggles.scrollSpeed = shipped.scrollSpeed;
+			toggles.zoomSpeed = shipped.zoomSpeed;
+		}
 		else
 			mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
 		if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
@@ -924,6 +929,10 @@ void OptionsGraphics::drawPanel()
 							comboClose();
 						}
 					}
+					else if (row.tf)
+					{
+						changed |= ImGui::SliderFloat("##v", &(toggles.*row.tf), row.lo, row.hi, "%.2f");
+					}
 					else
 					{
 						float& v = opts.*row.rf;
@@ -945,6 +954,16 @@ void OptionsGraphics::drawPanel()
 						ImGui::SameLine(0.f, 4.f * kx);
 						ImGui::AlignTextToFramePadding();
 						ImGui::TextColored(amberDim, "%s", appliesText);
+					}
+					endRow();
+				}
+				if (grp == gl::Group::Display)
+				{
+					beginRow("Classic look", "Sets every look option to the original game's: Classic trees and buildings, stock concrete, no tone mapping, sky, weather or fog darkening, original beams, missiles and decals. Speed options are not changed.");
+					if (ImGui::Button("APPLY", ImVec2(colW - labelW, 0.f)))
+					{
+						gp::applyClassicLook(opts);
+						changed = true;
 					}
 					endRow();
 				}
@@ -1040,6 +1059,8 @@ void OptionsGraphics::end()
 	prefs.useShadows = toggles.objectShadows;
 	prefs.useNonWeaponEffects = toggles.nonWeaponFx;
 	prefs.asyncMouse = toggles.hardwareMouse;
+	prefs.scrollSpeedMult = toggles.scrollSpeed;
+	prefs.zoomSpeedMult = toggles.zoomSpeed;
 	prefs.fullScreen = fullScreenSel;
 
 	int sel = resolutionList.GetSelectedItem();
@@ -1120,6 +1141,8 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 	toggles.objectShadows = newPrefs.useShadows;
 	toggles.nonWeaponFx = newPrefs.useNonWeaponEffects;
 	toggles.hardwareMouse = newPrefs.asyncMouse;
+	toggles.scrollSpeed = newPrefs.scrollSpeedMult;
+	toggles.zoomSpeed = newPrefs.zoomSpeedMult;
 	fullScreenSel = newPrefs.fullScreen;
 
     // find index of mode

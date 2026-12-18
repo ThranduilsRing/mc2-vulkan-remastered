@@ -8,6 +8,9 @@
 #include "mission_internal.h"
 #include "command_replay.h"
 #include "net/runtime.h"
+#include "Gates/render_options.h"
+#include "Gates/sim_speed_memory.h"
+#include "Gates/gate.h"
 #include "render_view.h"
 #include "unit_stance.h"
 #include "mission_init_frame.h"
@@ -63,6 +66,13 @@ void Mission::initPrologue(MissionInitFrame& f) {
 	// unset). Also (re)register the dev-shell get/set command (inert without
 	// MC2_DEV_SHELL=1; re-registration replaces).
 	simSpeedResetToSeed();
+	{	// Remember game speed: env MC2_SIM_SPEED > the speed the player last chose > 1.0 (never in multiplayer)
+		const auto& o = mc2::options::current();
+		const float seed = mc2::sim::rememberedSeed(mc2::gate::isSet<"MC2_SIM_SPEED">(), o.rememberGameSpeed, o.lastGameSpeed, mc2::net::active());
+		if (seed >= 0.f)
+			simSpeedSetMultiplier(seed);
+		mc2::sim::g_speedSeen = simSpeedGetMultiplier();
+	}
 	// FREEZE-MOVERS-1: same scoping rule as sim speed above. Re-stamps the
 	// mission-frame baseline and disarms any freeze left over from a previous
 	// mission, so `freeze_movers on <frame>` counts frames from THIS mission's

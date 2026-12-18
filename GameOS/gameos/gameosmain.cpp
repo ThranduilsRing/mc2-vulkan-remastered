@@ -23,6 +23,8 @@
 #include "Gates/render_options.h"
 #include "gameos.hpp"
 #include "hitch_stats.h"
+#include "perf_readout.h"
+#include "vk_gpu_profile.h"
 #include "../../RenderCore/TextureService.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "gos_render.h"
@@ -1412,6 +1414,14 @@ int gameos_main(int argc, char** argv)
             mc2::fmt::to_buf(focusData, "{{\"regain_ms\":{},\"first_present_ms\":{},\"worst_frame_ms\":{},\"settle_frames\":{},\"away_ms\":{}}}",
                 f.regainMs, f.firstPresentMs, f.worstFrameMs, f.frames, f.awayMs);
             mc2_diag::writeEvent("FOCUS", 1, g_mc2FrameCounter.load(std::memory_order_relaxed), focusData);
+        }
+        if (mc2::perfreadout::mode() != mc2::perfreadout::Off) {   // Performance readout: CPU = the frame minus the present/cap wait when the hitch trace splits it
+            const double frameMsD = static_cast<double>(dt);
+            const double cpuMsD = g_mc2HitchEnabled ? std::max(0.0, frameMsD - g_mc2HitchAccum.phasePresentMs - g_mc2HitchAccum.phaseCapMs) : frameMsD;
+            mc2vk::gpuprof::PassStat unusedRow[1];
+            float gpuSpan = 0.f;
+            mc2vk::gpuprof::snapshot(unusedRow, 0, &gpuSpan);
+            mc2::perfreadout::frameTick(frameMsD, cpuMsD, gpuSpan > 0.f ? static_cast<double>(gpuSpan) : -1.0);
         }
         mc2_hitch::EndFrame(s_hitchFrame, static_cast<double>(dt));
         if (g_mc2HitchEnabled && g_missionReadyTrace) {
