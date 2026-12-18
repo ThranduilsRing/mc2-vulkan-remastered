@@ -54,6 +54,13 @@ struct StaticPreset { const char* name; int row; bool loop; float period; float 
 constexpr StaticPreset kStaticPresets[] = {
     {"explosion", MECH_EXPLOSION_ID, false, 3.0f, 0, 0, nullptr}, {"smoke", MECH_SMOKE_ID, true, 1000.0f, 0, 0, nullptr},
     {"ppc", 4, false, 3.0f, 1.0f, 467, nullptr}, {"missile", 8, false, 3.5f, 1.0f, 14, "SRM6 Pack"},
+    {"srm2", 8, false, 3.5f, 1.0f, 14, "SRM2 Pack"},
+    {"srm4", 8, false, 3.5f, 1.0f, 14, "SRM4 Pack"},
+    {"streak6", 8, false, 3.5f, 1.0f, 14, "Clan Streak SRM6 Pack"},
+    {"lrm5", 8, false, 3.5f, 1.0f, 14, "LRM5 Rack"},
+    {"lrm10", 8, false, 3.5f, 1.0f, 14, "LRM10 Rack"},
+    {"lrm20", 8, false, 3.5f, 1.0f, 14, "LRM20 Rack"},
+    {"thunderbolt", 8, false, 3.5f, 1.0f, 14, "Thunderbolt Missile"},
     {"streak", 8, false, 3.5f, 1.0f, 14, "Streak SRM Pack"},
 };
 
