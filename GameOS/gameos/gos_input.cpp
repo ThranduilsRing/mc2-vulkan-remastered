@@ -1,4 +1,6 @@
 #include "Platform/Input.hpp"
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <utility>
 #include <SDL3/SDL.h>
@@ -22,6 +24,8 @@
 #include "imgui_impl_sdl3.h"
 #endif
 #include "tune_mode_state.h"
+#include "gos_gamepad.h"
+#include "gos_visual_capture.h"
 
 extern SDL_Window* g_sdl_window;
 
@@ -350,9 +354,42 @@ void setImguiWantsKeyboard(bool v) {
     }
 }
 
+// OPT-14: the pad, translated once per frame into the keys / buttons / pointer motion the game already reads.
+// Pilot mode = the game owns the camera (pilot_drive sets gameOwnsCamera for the pilot views).
+static gos::gamepad::Synth s_padSynth;
+static Uint64 s_padLastTicks = 0;
+static float s_padWheelAcc = 0.0f;
+
+static void stepGamepad(MouseInfo* mi) {
+    s_padSynth = gos::gamepad::Synth{};
+    if (g_script.active || !g_pointer_capture.focused) return;
+    gos::gamepad::poll();
+    const Uint64 now = SDL_GetTicks();
+    const float dt = s_padLastTicks ? std::min(0.1f, static_cast<float>(now - s_padLastTicks) * 0.001f) : 0.0f;
+    s_padLastTicks = now;
+    int winW = 0, winH = 0;
+    if (g_sdl_window) SDL_GetWindowSize(g_sdl_window, &winW, &winH);
+    const float uiScale = winH > 0 ? static_cast<float>(winH) / 1080.0f : 1.0f;
+    gos::gamepad::synthesize(gos::gamepad::state(), gos::visual_capture::gameOwnsCamera, uiScale, dt, &s_padSynth);
+    if (!s_padSynth.any) return;
+    mi->rel_x_ += s_padSynth.aimDx;
+    mi->rel_y_ += s_padSynth.aimDy;
+    if ((s_padSynth.cursorDx != 0.0f || s_padSynth.cursorDy != 0.0f) && winW > 0 && winH > 0) {
+        mi->x_ = std::clamp(mi->x_ + s_padSynth.cursorDx, 0.0f, static_cast<float>(winW - 1));
+        mi->y_ = std::clamp(mi->y_ + s_padSynth.cursorDy, 0.0f, static_cast<float>(winH - 1));
+    }
+    if (s_padSynth.wheel != 0.0f && capture::wheelReachesGame({ s_imguiWantsMouse, s_imguiHoversMouse, s_gameModalActive })) {
+        s_padWheelAcc += s_padSynth.wheel;
+        const float ticks = std::trunc(s_padWheelAcc);
+        s_padWheelAcc -= ticks;
+        mi->wheel_vert_ += ticks;
+    }
+}
+
 void updateMouseState() {
     MouseInfo* mi = &g_mouse_info;
     g_script.tick();   // MC2_INPUT_SCRIPT: once per frame, before this frame's state is read
+    stepGamepad(mi);
 
     Uint32 button_state = mc2::platform::InputMouseButtons();
 
@@ -371,6 +408,8 @@ void updateMouseState() {
         else
             button_state &= ~mask;
     }
+    for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
+        if (s_padSynth.mouse[i]) button_state |= SDL_BUTTON_MASK(i + 1);
     button_state = g_pointer_capture.sample(button_state,
         capture::mouseButtonsReachGame({ s_imguiWantsMouse, s_imguiHoversMouse, s_gameModalActive }));
 
@@ -427,7 +466,7 @@ void updateKeyboardState() {
     for(int i=0; i<array_len; ++i) {
 
         const capture::Edge prev = static_cast<capture::Edge>(ki->last_state_[i]);
-        bool polled = state[i];
+        bool polled = state[i] || s_padSynth.key[i];
 #ifdef PLATFORM_WINDOWS
         // The MFC parent owns the keyboard for a foreign SDL child.
         if (i >= SDL_SCANCODE_LCTRL && i <= SDL_SCANCODE_RGUI &&
