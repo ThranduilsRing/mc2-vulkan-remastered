@@ -14,7 +14,7 @@ INFRA_SITES = {
     "vulkan_motion_vectors.cpp": 1, "vulkan_post_fog_native.cpp": 3, "vulkan_post_hzb_native.cpp": 2,
     "vulkan_post_screenfx_native.cpp": 1, "vulkan_sky_island.cpp": 1, "vulkan_spatial_aa.cpp": 2,
     "vulkan_terrain_cache.cpp": 1, "vulkan_terrain_island_island.cpp": 1,
-    "vulkan_terrain_island_overlay.cpp": 1, "vulkan_vfx_island.cpp": 2,
+    "vulkan_terrain_island_overlay.cpp": 1, "vulkan_vfx_island.cpp": 3,
     "vulkan_water_island_images.cpp": 3, "vulkan_water_island_init.cpp": 7,
     "vulkan_water_reflect_bake.cpp": 1,
 }
