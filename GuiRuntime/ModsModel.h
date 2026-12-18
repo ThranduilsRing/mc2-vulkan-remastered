@@ -35,7 +35,7 @@ inline std::vector<PackRow> listPacks(const std::filesystem::path& modsRoot, std
         const bool manifestExists = manifest.is_open();
         const auto json = manifestExists ? nlohmann::json::parse(manifest, nullptr, false) : nlohmann::json::object();
         const auto object = json.is_object() ? json : nlohmann::json::object();
-        const auto text = [&](const char* key) { return object.contains(key) && object[key].is_string() ? object[key].get<std::string>() : std::string(); };
+        const auto text = [&](std::string_view key) { return object.contains(key) && object[key].is_string() ? object[key].get<std::string>() : std::string(); };
         bool campaigns = false, missions = false, archives = false;
         const auto hasFit = [&](const fs::path& folder) {
             std::error_code e;
