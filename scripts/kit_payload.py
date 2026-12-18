@@ -477,7 +477,10 @@ from smoke_lib.paths import COOK_CACHE_ROOT
 COOK_CACHE_DEFAULT = COOK_CACHE_ROOT
 COOK_KEEP_KEYS = 8
 COOK_KEEP_SECONDS = 14 * 86400
-COOK_PROTECT_SECONDS = 24 * 3600
+# GUARD cook-cache 12-18: was a 24 h protect window; at ~8 new importer keys an hour nothing was ever evicted (A:/mc2-cook-cache/models hit
+# 182 GB, A: lost 60 GB in 2 h). A key now survives only its in-flight grace or a live deploy's .inuse-<pid> marker, under a hard size cap.
+COOK_PROTECT_SECONDS = 30 * 60
+COOK_CAP_BYTES = int(float(os.environ.get("MC2_COOK_CACHE_CAP_GB") or 40) * 2**30)
 COOK_LOCK_WAIT = 900
 
 
@@ -544,16 +547,122 @@ def importer_source_key(src_root, tree=None):
     return h.hexdigest()
 
 
-def prune_cook_cache(root, keep):
-    """Keep the newest COOK_KEEP_KEYS keys; older ones go only when idle beyond the 24 h protect window."""
-    now = time.time()
-    dirs = sorted((d for d in Path(root).iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
-    for i, d in enumerate(dirs):
-        age = now - d.stat().st_mtime
-        if d.name == keep or age < COOK_PROTECT_SECONDS:
+def _pid_alive(pid):
+    try:
+        import psutil  # noqa: PLC0415
+    except ImportError:
+        return True   # cannot tell: the marker protects the key (fail closed)
+    return psutil.pid_exists(pid)
+
+
+def cook_key_in_use(key_dir, alive=_pid_alive):
+    """True while a live deploy holds a .inuse-<pid> marker in this key dir (dead pids' markers are removed)."""
+    busy = False
+    for m in Path(key_dir).glob(".inuse-*"):
+        try:
+            pid = int(m.name.split("-", 1)[1])
+        except ValueError:
             continue
-        if i >= COOK_KEEP_KEYS or age > COOK_KEEP_SECONDS:
+        try:
+            fresh = time.time() - m.stat().st_mtime < COOK_KEEP_SECONDS
+        except OSError:
+            continue
+        if fresh and alive(pid):
+            busy = True
+        else:
+            m.unlink(missing_ok=True)
+    return busy
+
+
+def cook_cache_bytes(cache_root):
+    """Bytes the shared cook cache holds on disk: each hardlinked inode counted once (key entries share blobs/)."""
+    seen, total = set(), 0
+    for sub in ("models", "blobs"):
+        for dirpath, _dirs, files in os.walk(Path(cache_root) / sub):
+            for f in files:
+                try:
+                    st = os.stat(os.path.join(dirpath, f))
+                except OSError:
+                    continue
+                ident = (st.st_dev, st.st_ino) if st.st_ino else os.path.join(dirpath, f)
+                if ident not in seen:
+                    seen.add(ident)
+                    total += st.st_size
+    return total
+
+
+def prune_cook_cache(root, keep, cap=None, alive=_pid_alive):
+    """LRU eviction of importer keys under `root` (= <cache>/models) -> bytes left.
+
+    Never evicted: the caller's key, a key a live deploy has marked in use, or one touched in the last COOK_PROTECT_SECONDS.
+    Keys beyond the newest COOK_KEEP_KEYS (or idle past COOK_KEEP_SECONDS) go; then oldest-first until the cache is under `cap`.
+    Unreferenced blobs (nlink 1) are dropped. Still over the cap afterwards = ALARM line (everything left is live)."""
+    root = Path(root)
+    cache_root = root.parent
+    cap = COOK_CAP_BYTES if cap is None else cap
+    now = time.time()
+    dirs = sorted((d for d in root.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
+
+    def evictable(d):
+        return d.name != keep and now - d.stat().st_mtime >= COOK_PROTECT_SECONDS and not cook_key_in_use(d, alive)
+
+    def gc_blobs():
+        for b in (cache_root / "blobs").glob("*.mci"):
+            try:
+                if b.stat().st_nlink <= 1:
+                    b.unlink()
+            except OSError:
+                pass
+
+    left = []
+    for i, d in enumerate(dirs):
+        if (i >= COOK_KEEP_KEYS or now - d.stat().st_mtime > COOK_KEEP_SECONDS) and evictable(d):
             shutil.rmtree(d, ignore_errors=True)
+        else:
+            left.append(d)
+    gc_blobs()
+    total = cook_cache_bytes(cache_root)
+    for d in reversed(left):   # oldest first
+        if total <= cap:
+            break
+        if evictable(d):
+            shutil.rmtree(d, ignore_errors=True)
+            gc_blobs()
+            total = cook_cache_bytes(cache_root)
+    if total > cap:
+        print(f"[deploy_payload] ALARM GUARD cook-cache: {cache_root} holds {total / 2**30:.1f} GB > cap {cap / 2**30:.1f} GB "
+              f"and every remaining key is live", file=sys.stderr)
+    return total
+
+
+def publish_blob(cache_root, src, row):
+    """Content-addressed store <cache>/blobs/<sha256>.mci. Identical recipes cooked under different importer keys share one blob,
+    so a new key whose output is unchanged (12-18: byte-identical recipes under every key) writes no new cache bytes."""
+    blobs = Path(cache_root) / "blobs"
+    blobs.mkdir(parents=True, exist_ok=True)
+    blob = blobs / f"{row['sha256']}.mci"
+    try:
+        if blob.stat().st_size == row['bytes'] and sha(blob) == row['sha256']:
+            return blob
+    except OSError:
+        pass
+    pending = blobs / f"{row['sha256']}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        shutil.copyfile(src, pending)
+        if sha(pending) != row['sha256']:
+            raise ValueError(f'shared recipe copy mismatch: {pending}')
+        try:
+            os.replace(pending, blob)
+        except PermissionError:   # a stale bad blob that is read-only or held open: drop it, else publish without dedup
+            try:
+                os.chmod(blob, 0o666)
+                blob.unlink()
+                os.replace(pending, blob)
+            except OSError:
+                return Path(src)
+    finally:
+        pending.unlink(missing_ok=True)
+    return blob
 
 
 def acquire_cook_lock(lock, ready, wait=COOK_LOCK_WAIT):
@@ -657,6 +766,22 @@ def finish(target_dir, manifest, tool, cooker=subprocess.run, *, kit_rel=KIT_REL
     shared_root = cache_root / "models" / version[:16]
     shared_root.mkdir(parents=True, exist_ok=True)
     (cache_root / "locks").mkdir(exist_ok=True)
+    inuse = shared_root / f".inuse-{os.getpid()}"   # prune_cook_cache never evicts a key a live deploy is using
+    inuse.touch()
+    try:
+        _finish_keyed(manifest, tool, cooker, kit, kit_rel, hashes, models, model_shas, version, cache, receipt,
+                      cache_root, shared_root, receipt_name)
+    finally:
+        inuse.unlink(missing_ok=True)
+    try:
+        prune_cook_cache(cache_root / "models", version[:16])
+    except OSError:
+        pass
+
+
+def _finish_keyed(manifest, tool, cooker, kit, kit_rel, hashes, models, model_shas, version, cache, receipt,
+                  cache_root, shared_root, receipt_name):
+    target = cache.parent.parent
 
     try:
         prior = json.loads(receipt.read_text())
@@ -739,14 +864,7 @@ def finish(target_dir, manifest, tool, cooker=subprocess.run, *, kit_rel=KIT_REL
             row = _model_row(out)
             entry = shared_root / glb_sha
             entry.mkdir(parents=True, exist_ok=True)
-            pending = entry / (row['path'] + f'.{os.getpid()}.tmp')
-            try:
-                shutil.copyfile(out, pending)
-                if sha(pending) != row['sha256']:
-                    raise ValueError(f'shared recipe copy mismatch: {pending}')
-                os.replace(pending, entry / row['path'])
-            finally:
-                pending.unlink(missing_ok=True)
+            _link_or_copy(publish_blob(cache_root, out, row), entry / row['path'])   # dedup: one blob per recipe sha
             tmp_row = entry / f'row.json.{os.getpid()}.tmp'
             tmp_row.write_text(json.dumps(row))
             os.replace(tmp_row, entry / "row.json")
@@ -806,7 +924,3 @@ def finish(target_dir, manifest, tool, cooker=subprocess.run, *, kit_rel=KIT_REL
     print(f"[deploy_payload] pinned {label} verified: {len(rows)} recipes for {len(models)} GLBs, "
           f"{reused} reused, {len(todo)} cooked")
     os.utime(shared_root)
-    try:
-        prune_cook_cache(cache_root / "models", version[:16])
-    except OSError:
-        pass
