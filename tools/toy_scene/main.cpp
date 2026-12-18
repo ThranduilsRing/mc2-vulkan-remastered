@@ -889,6 +889,10 @@ int main(int argc, char** argv) {
     static mc2terrain::TerrainFieldStore deformFields;   // toy-owned: the game's store keeps its own bake
     float deformAmount = -1.f;                            // the amount the bake holds (< 0: not baked yet)
     if (options.deformOn) {
+        if (synthetic) {   // synthetic scenes use a 64 wu step; hiresNearClip lays the fine grid at the stock 32 wu (128 wu coarse step) only
+            std::fprintf(stderr, "toy_scene FAIL: --deform needs the patch scene (128 wu coarse step), got scene %s\n", options.scene.c_str());
+            return 2;
+        }
         if ((gSide - 1) * 4 + 1 > 255) {
             std::fprintf(stderr, "toy_scene FAIL: --deform needs --patch 64 or less (hi-res mode 1 limit), got %d\n", gSide);
             return 2;
@@ -1507,8 +1511,7 @@ int main(int argc, char** argv) {
                 if (!deformFields.setVisualHeight(deformFine.data(), deformSide, nullptr, 0)) {
                     std::fprintf(stderr, "toy_scene FAIL: deform bake rejected (side %d)\n", deformSide); ok = false; break;
                 }
-                if (frameOne || deformAmount < 0.f || g_mc2RenderFrame == unsigned(options.captureAt))
-                    std::printf("toy_scene deform frame=%u amount=%.3f rect=%d,%d..%d,%d version=%llu\n", g_mc2RenderFrame, amount, rect.x0, rect.y0,
+                std::printf("toy_scene deform frame=%u amount=%.3f rect=%d,%d..%d,%d version=%llu\n", g_mc2RenderFrame, amount, rect.x0, rect.y0,
                                 rect.x1, rect.y1, static_cast<unsigned long long>(deformFields.visualHeightVersion()));
                 deformAmount = amount;
             }
