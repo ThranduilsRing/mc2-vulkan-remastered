@@ -30,6 +30,31 @@ void damageObject (GameObjectPtr victim, float damage);   // missiongui_debugkey
 namespace mc2vk { size_t deferredDestroyDepth(); }
 
 namespace {
+// A MECH FitID past the end of Object2.pak (compat/MCO chassis: VTOL2, Leopard) has no pak packet; its chassis comes from the
+// data/objects/<File Name>.csv named by buildings.csv (mission_movers.cpp: csvFileName -> initWithAppearance). A bare
+// `spawn <objNum>` left csvFileName empty, so the appearance name was "" and the unit fell back to a MADCAT with NaN hp.
+// Returns the buildings.csv File Name for such a row, or "" (stock pak numbers keep the map's own type).
+std::string chassisStemForPostPakFitId(long fitId) {
+	if (!ObjectTypeManager::objectFile || fitId < ObjectTypeManager::objectFile->getNumPackets()) return {};
+	char path[256];
+	strcpy(path, artPath);
+	strcat(path, "buildings.csv");
+	CSVFile csv;
+	if (csv.open(path) != NO_ERR) return {};
+	for (int row = 1;; ++row) {
+		char type[64] = {0};
+		if (csv.readString(row, 4, type, sizeof(type)) != 0) break;
+		long id = 0;
+		csv.readLong(row, 5, id);
+		if (id != fitId || S_stricmp(type, "MECH") != 0) continue;
+		char name[64] = {0};
+		if (csv.readString(row, 1, name, sizeof(name)) != 0) return {};
+		return name;
+	}
+	return {};
+}
+}
+namespace {
 struct AbortReloadFixture {
     std::vector<std::string> targets;
     size_t cycle = 0;
@@ -890,6 +915,10 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 					char* end = nullptr; const long on = strtol(kind, &end, 10);
 					if (!end || *end != '\0') { ok = false; note = "kind: clone|vehicle|infantry|<objNum>|<ns:chassis>"; }
 					else data.objNumber = on;
+					if (ok) {
+						const std::string stem = chassisStemForPostPakFitId(on);
+						if (!stem.empty()) strncpy(data.csvFileName, stem.c_str(), sizeof(data.csvFileName) - 1);
+					}
 				}
 				if (ok) {
 					glm::vec3 pos; pos.x = x; pos.y = y; pos.z = 0.0f;
