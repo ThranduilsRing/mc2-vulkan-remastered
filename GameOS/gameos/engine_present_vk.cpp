@@ -2718,7 +2718,8 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
 
     // Resize: if the GL drawable changed, rebuild the shared image + swapchain to
     // match the game window's new size (OS-driven resize / DPI change).
-    if (drawableW != s.imgW || drawableH != s.imgH) {
+    if (drawableW == s.imgW && drawableH == s.imgH) { s.failedResizeW = s.failedResizeH = 0; }
+    else if (mc2::present::decideResize(s.imgW, s.imgH, drawableW, drawableH, s.failedResizeW, s.failedResizeH) == mc2::present::ResizeAction::Apply) {
         // A minimize after main sampled the drawable leaves a zero surface extent: the rebuild would fail and the failure handoff would tear the
         // whole present stack down (mc2_01 window_cycle). Skip the frame; the size is still pending next frame.
         if (!s.offscreen) {
@@ -2746,13 +2747,23 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         }
         drainReadbackBeforeImageDestroy();   // a pending image->buffer copy reads the shared image buildSharedImage is about to destroy
         s.compositePending = false;
+        // Live apply, transactional like the vsync path: a size that cannot be built is reverted to the previous extent (logged FAILED) and held,
+        // so a refused resolution keeps the working chain instead of tearing the present stack down.
+        const uint32_t resizeGen = s.swapchainGeneration;
+        const uint32_t prevW = s.imgW, prevH = s.imgH;
         std::string r;
-        if (!rebuildSwapchain(s, drawableW, drawableH, health_, r)) {
-            health_.fallback_reason = "resize: " + r; return false;
+        if (!(rebuildSwapchain(s, drawableW, drawableH, health_, r) && buildSharedImage(s, drawableW, drawableH, r) && prewarmPipelines())) {
+            plog("[PRESENT_GEN v1] gen=%u resize %ux%u FAILED (%s); reverting to %ux%u", resizeGen, drawableW, drawableH, r.c_str(), prevW, prevH);
+            s.failedResizeW = drawableW; s.failedResizeH = drawableH;
+            std::string revertReason;
+            if (prevW == 0 || prevH == 0 || !rebuildSwapchain(s, prevW, prevH, health_, revertReason) ||
+                !buildSharedImage(s, prevW, prevH, revertReason) || !prewarmPipelines()) {
+                health_.fallback_reason = "resize: " + r + "; revert failed: " + revertReason; return false;
+            }
+            return true;
         }
-        if (!buildSharedImage(s, drawableW, drawableH, r) || !prewarmPipelines()) {
-            health_.fallback_reason = "resize: " + r; return false;
-        }
+        plog("[PRESENT_GEN v1] gen=%u->%u resize %ux%u->%ux%u extent=%ux%u applied=1", resizeGen, s.swapchainGeneration, prevW, prevH,
+             drawableW, drawableH, s.scExtent.width, s.scExtent.height);
         ++health_.resize_count;
         health_.extent_w = s.scExtent.width;
         health_.extent_h = s.scExtent.height;
