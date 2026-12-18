@@ -424,6 +424,7 @@ class Mech3DAppearance: public ObjectAppearance
 
 		long						status;
 		long						sensorLevel;
+		bool						cockpitHidden = false;	// possessed mech seen from its own cockpit eye: body not submitted (setCockpitHidden)
 
 
 
@@ -953,6 +954,11 @@ class Mech3DAppearance: public ObjectAppearance
 		virtual void publishBodyHidden (bool hidden)
 		{
 			mc2::movers::hiddenKeys().set(mechRenderHandle.raw(), hidden);
+		}
+
+		void setCockpitHidden (bool hidden) override
+		{
+			cockpitHidden = hidden;
 		}
 
 		// An undrawn mech keeps its last drawn pose in the RT mover scene (its shadow may still reach the screen); one that has walked off
