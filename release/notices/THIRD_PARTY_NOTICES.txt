@@ -426,6 +426,10 @@ from Magic (MCO author), Discord, 2026-11-15. Original source header retained.
 GLSL Studies / Sweeping Searchlight
 The two-lobe light profile in shaders/vulkan/volumetric_fog.frag is adapted
 from https://github.com/gokayfem/glsl-studies/blob/main/volumes/lib/07_sweeping_searchlight.glsl
+The searchlight beam prototype in shaders/vulkan/include/beam_study07.slang adapts the same study
+and the lattice/grain/billow medium of volumes/lib/00_common.glsl.
+The toy plume in tools/toy_scene/shock_cells_study19.h adapts volumes/lib/19_shock_cells.glsl,
+volumes/lib/00_common.glsl and volumes/examples/components.glsl under the same MIT license.
 
 MIT License
 

@@ -122,7 +122,7 @@ coastal-water.glsl and ocean.glsl (golden-angle ripple trains with footprint fil
 seabed attenuation with in-scatter, artistic caustic web, crest translucency). The MIT notice applies to those adapted portions.
 
 ## glsl-studies (shoreline swash, shore break, Kelvin wake)
-MIT License, copyright (c) 2026 Gokay Aydogan. Source: https://github.com/gokayfem/glsl-studies (liquids/lib 01, 02, 04, 07, 08, 12, 13, 15 and volumes/lib 09). Not vendored: the water shaders
+MIT License, copyright (c) 2026 Gokay Aydogan. Source: https://github.com/gokayfem/glsl-studies (liquids/lib 01, 02, 04, 07, 08, 12, 13, 15 and volumes/lib 00, 07, 09, 19 and volumes/examples/components; volumes/lib 07 + 00 = the searchlight beam in shaders/vulkan/include/beam_study07.slang). The toy plume in tools/toy_scene/shock_cells_study19.h adapts volumes/lib 19 and 00 plus volumes/examples/components. Not vendored: the water shaders
 shaders/vulkan/water_geom.frag, shaders/vulkan/terrain_tier1.frag and shaders/include/water_reactive.hglsl port their swash, shore-break foam and Kelvin wake maths.
 
 ```text

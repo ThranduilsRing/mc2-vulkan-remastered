@@ -27,3 +27,9 @@ gokayfem/glsl-studies liquids/lib/12_deep_water_swell, 02_expanding_capillary_wa
 15_river_riffle_over_cobbles, 01_impact_splash_crown and volumes/lib/09_underwater_shimmer (MIT, Gokay Aydogan). Maths and constants
 kept; lengths rescaled to world units (swell 14, river 40, obstacle 2*radius, capillary 2.6*radius, crown 2*radius, caustic 10 wu per
 study unit). The crown's 3D sheet is reduced to its surface footprint (pool ripple, rim foam with the study's fingers, beads).
+
+Searchlight beam prototype (vulkan/include/beam_study07.slang, read by vulkan/volumetric_fog.frag.slang only when the toy scene's
+--beam study07 sets the froxel UBO's shaft.z): MIT-adapted from gokayfem/glsl-studies volumes/lib/07_sweeping_searchlight (two-lobe
+cone, softened inverse-square falloff, g = 0.32) and 00_common (lattice, grain, billow) @bda440a (MIT, Gokay Aydogan). Constants
+kept; the study's inner-lobe edge mapped onto one core width of the lamp, its 4-unit beam onto the lamp's reach, 100 wu per study
+unit for the medium; one gain (1.814) matches the stock shaft's side-on brightness. MODDING-11.1, owner look pending.

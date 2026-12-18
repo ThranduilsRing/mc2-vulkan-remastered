@@ -15,8 +15,8 @@ struct ShaftCone {
 struct FroxelParams {
     row_major float4x4 invViewProj;
     int4 grid; // xyz dimensions, w = range in world units
-    float4 medium; // density per world unit, anisotropy, shaft intensity, unused
-    int4 shaft; // x = coned pool lights listed in shaftLights
+    float4 medium; // density per world unit, anisotropy, shaft intensity, w = beam-study medium seconds (MODDING-11.1 toy)
+    int4 shaft; // x = coned pool lights listed in shaftLights, y = tile mask row stride, z = beam profile (0 stock, 1 glsl-studies 07: toy only)
     uint4 shaftLights[8]; // pool indices of the coned lights in view, nearest first, four per vector
     ShaftCone cone[32];   // per listed light, same order
 };

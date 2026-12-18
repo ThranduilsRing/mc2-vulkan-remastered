@@ -94,6 +94,12 @@ void vlog(const char* fmt, ...) {
     va_end(ap);
 }
 
+// MODDING-11.1 toy prototype: the searchlight beam profile the composite runs (0 = the stock Gaussian shaft; 1 = the glsl-studies
+// 07 sweeping-searchlight beam, shaders/vulkan/include/beam_study07.slang) and the scene seconds its medium drifts with. Only the
+// toy scene's --beam study07 sets them (mc2_vk_post_fog_set_beam_study); the game never does, so its froxel UBO keeps z = w = 0.
+int g_beamStudy = 0;
+float g_beamStudySeconds = 0.0f;
+
 // Health snapshot — read by debug_state_dump.cpp via the extern "C" getter below
 // (used_vulkan receipt for every VK capture, per the arc's evidence protocol).
 struct PostFogNativeHealth {
@@ -175,8 +181,8 @@ static_assert(sizeof(ShaftCone) == 48, "ShaftCone std140 stride drifted");
 struct FroxelParams {
     float invViewProj[16];
     int32_t grid[4];
-    float medium[4];
-    int32_t shaft[4];                      // x = lights in shaftLights, y = shaft tile mask row stride
+    float medium[4];                       // density, anisotropy, shaft intensity, w = beam-study medium seconds (toy only)
+    int32_t shaft[4];                      // x = lights in shaftLights, y = shaft tile mask row stride, z = beam profile (toy only)
     uint32_t shaftLights[kMaxShaftLights];  // uvec4[8]
     ShaftCone cone[kMaxShaftLights];       // per listed light, same order as shaftLights
 };
@@ -1067,6 +1073,7 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
         froxel.medium[0] = env.legacyTuning.at("nightFogDensity");
         froxel.medium[1] = env.legacyTuning.at("nightFogAnisotropy");
         froxel.medium[2] = env.legacyTuning.at("nightFogShaftIntensity");
+        froxel.medium[3] = g_beamStudySeconds;
         // The eye: the near plane (reverse-Z depth 1) at the view centre.
         const float* iv = inverseViewProj_;
         const float eyeW = iv[11] + iv[15];
@@ -1079,6 +1086,7 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
                 if (froxel.shaftLights[k] < poolCount) buildShaftCone(pool[froxel.shaftLights[k]], viewProj_, froxel.cone[k]);
         }
         froxel.shaft[1] = static_cast<int32_t>(shaftTilesX(s->width));
+        froxel.shaft[2] = g_beamStudy;
         if (void* tiles = frame.shaftTileMasks.map()) {
             auto* words = static_cast<uint32_t*>(tiles);
             buildShaftTileMasks(std::span<const ShaftCone>(froxel.cone, static_cast<size_t>(froxel.shaft[0])), s->width, s->height, std::span<uint32_t>(words, shaftTileCount(s->width, s->height)));
@@ -1233,6 +1241,14 @@ void gosPostProcess::destroyVkPostFogNative()
     }
     if (!vkPostFogNative_) return;
     vkPostFogNative_.reset();
+}
+
+// MODDING-11.1 toy prototype (tools/toy_scene --beam study07): 1 = the glsl-studies 07 searchlight beam, 0 = stock; `seconds`
+// drives the beam medium's drift. Not called by the game.
+extern "C" void mc2_vk_post_fog_set_beam_study(int profile, float seconds)
+{
+    g_beamStudy = profile == 1 ? 1 : 0;
+    g_beamStudySeconds = seconds;
 }
 
 // Debug-state dump receipt (used_vulkan receipts for every VK capture).
