@@ -764,3 +764,79 @@ TEST_CASE("terrain GI probe grid: a grid baked by bakeProbes samples its own pro
     REQUIRE(mid);
     CHECK(mid->s.skyUp < baked[0].skyUp);
 }
+
+
+TEST_CASE("terrain GI sidecar: bit-identical round trip and 1000 seeded samples") {
+    const auto terrain = valley(0);
+    const auto src = makeSource(terrain, kRed, 1, 1);
+    auto l = lattice(3, 5, 2, [](float, float, float, uint32_t i, uint32_t j, uint32_t k) {
+        return channels(float(i + 10*j + 100*k));
+    });
+    l.data[3].upper[0] = -0.f;
+    auto bytes = writeProbeGridSidecar(l.grid(), src);
+    auto loaded = readProbeGridSidecar(bytes, src);
+    REQUIRE(loaded);
+    CHECK(writeProbeGridSidecar(*loaded, src) == bytes);
+    CHECK(std::memcmp(loaded->data.data(), l.data.data(), l.data.size()*sizeof(ProbeSample)) == 0);
+    auto copy = *loaded;
+    loaded.reset();
+    bytes.clear(); // returned copies must not borrow input bytes or the original grid
+    uint32_t seed = 423;
+    for (int n = 0; n < 1000; ++n) {
+        const float x = l.x0 + (unit(seed)*3 - 0.5f)*l.dx;
+        const float y = l.y0 - (unit(seed)*5 - 0.5f)*l.dy;
+        const float h = l.h0 + (unit(seed)*3 - 1)*l.dh;
+        const auto a = sampleProbeGrid(l.grid(), x, y, h);
+        const auto b = sampleProbeGrid(copy, x, y, h);
+        REQUIRE(bool(a) == bool(b));
+        if (a) {
+            CHECK(a->weight == b->weight);
+            CHECK(std::memcmp(&a->s, &b->s, sizeof(ProbeSample)) == 0);
+        }
+    }
+}
+
+TEST_CASE("terrain GI sidecar: rejects corrupt payload and malformed headers") {
+    const auto terrain = valley(0);
+    const auto src = makeSource(terrain, kRed, 1, 1);
+    const auto l = lattice(3, 5, 2, [](float, float, float, uint32_t i, uint32_t, uint32_t) { return channels(float(i)); });
+    const auto bytes = writeProbeGridSidecar(l.grid(), src);
+    REQUIRE(readProbeGridSidecar(bytes, src));
+    // RED mutation: remove the payload-hash comparison in the reader. This
+    // assertion then fails at runtime (the corrupt float is still finite).
+    auto bad = bytes;
+    bad[64] ^= 1;
+    CHECK_FALSE(readProbeGridSidecar(bad, src));
+    for (size_t offset : {size_t(0), size_t(4), size_t(8), size_t(52), size_t(56)}) {
+        bad = bytes; bad[offset] ^= 1;
+        CHECK_FALSE(readProbeGridSidecar(bad, src));
+    }
+    for (size_t size : {size_t(0), size_t(63), size_t(64), bytes.size() - 1})
+        CHECK_FALSE(readProbeGridSidecar(std::span<const uint8_t>(bytes).first(size), src));
+    bad = bytes; bad.push_back(0);
+    CHECK_FALSE(readProbeGridSidecar(bad, src));
+    bad.resize(maxBytes + 1);
+    CHECK_FALSE(readProbeGridSidecar(bad, src));
+    const auto put = [&](size_t offset, uint32_t value) { std::memcpy(bad.data() + offset, &value, 4); };
+    for (uint32_t dim : {0u, 1u, 65536u, 1u << 22, UINT32_MAX}) {
+        bad = bytes;
+        put(16, dim); put(20, dim); put(24, dim);
+        CHECK_FALSE(readProbeGridSidecar(bad, src));
+    }
+    for (float v : {0.f, -1.f, NAN, INFINITY}) {
+        bad = bytes; put(36, std::bit_cast<uint32_t>(v));
+        CHECK_FALSE(readProbeGridSidecar(bad, src));
+    }
+    auto changed = src; changed.atlasX += 1;
+    CHECK_FALSE(readProbeGridSidecar(bytes, changed));
+    auto heights = terrain; heights[0] += 1; changed = src; changed.grid = heights;
+    CHECK_FALSE(readProbeGridSidecar(bytes, changed));
+    auto colour = std::vector<uint8_t>(kRed.begin(), kRed.end());
+    colour[0] ^= 1; changed = src; changed.rgba = colour;
+    CHECK_FALSE(readProbeGridSidecar(bytes, changed));
+    auto g = l.grid(); g.nx = UINT32_MAX;
+    CHECK_THROWS_AS(writeProbeGridSidecar(g, src), std::invalid_argument);
+    changed = src; changed.vertices = 0;
+    CHECK_FALSE(readProbeGridSidecar(bytes, changed));
+    CHECK_THROWS_AS(writeProbeGridSidecar(l.grid(), changed), std::invalid_argument);
+}

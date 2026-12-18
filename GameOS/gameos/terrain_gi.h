@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -111,7 +112,17 @@ struct ProbeGrid {
     uint32_t nx, ny, nz;
     float x0, y0, dx, dy, h0, dh;
     std::span<const ProbeSample> data;
+    // Loaded grids own aligned samples; copies retain ownership independently of input bytes.
+    std::shared_ptr<const std::vector<ProbeSample>> storage{};
 };
+// Separate little-endian v1 sidecar; the existing bake Header is unchanged.
+// Header offsets: magic 0, version 4, source hash 8, dims 16, origin/spacing
+// (x0,y0,dx,dy,h0,dh) 28, count 52, payload hash 56. Payload is 32 bytes/probe.
+// Writer throws invalid_argument for invalid source/grid or size > maxBytes.
+// Reader owns its payload and rejects malformed bytes before returning a grid.
+std::vector<uint8_t> writeProbeGridSidecar(const ProbeGrid&, const Source&);
+std::optional<ProbeGrid> readProbeGridSidecar(std::span<const uint8_t>, const Source&);
+
 // weight in (0, 1]: 1 inside the lattice volume, fading at its borders. The caller blends to its
 // existing lighting by weight: lit = mix(existing, s, weight).
 struct ProbeFill { ProbeSample s; float weight; };

@@ -266,6 +266,58 @@ bool axis(float v, float o, float d, uint32_t n, bool fadeLow, float lowWidth, f
 }
 } // namespace
 
+namespace {
+struct ProbeHeader {
+    uint32_t magic = 0x31504754, version = 1; // TGP1
+    uint64_t source;
+    uint32_t nx, ny, nz;
+    float x0, y0, dx, dy, h0, dh;
+    uint32_t count;
+    uint64_t payload;
+};
+static_assert(sizeof(ProbeHeader) == 64 && offsetof(ProbeHeader, payload) == 56);
+static_assert(sizeof(ProbeSample) == 32);
+uint64_t probeSourceHash(const Source& s) {
+    // Hash explicit words, never Source's pointers or padding.
+    const uint64_t words[]{hash(s.grid), hash(s.rgba), s.vertices,
+        std::bit_cast<uint32_t>(s.halfMap), s.width, s.height,
+        std::bit_cast<uint32_t>(s.atlasX), std::bit_cast<uint32_t>(s.atlasY),
+        std::bit_cast<uint32_t>(s.atlasSpan)};
+    return hash(std::span<const uint64_t>(words));
+}
+}
+
+std::vector<uint8_t> writeProbeGridSidecar(const ProbeGrid& g, const Source& src) {
+    if (!validSource(src) || !gridValid(g) || g.data.size() > (maxBytes - 64)/sizeof(ProbeSample))
+        throw std::invalid_argument("invalid probe sidecar source, grid or size");
+    ProbeHeader h{0x31504754, 1, probeSourceHash(src), g.nx, g.ny, g.nz,
+        g.x0, g.y0, g.dx, g.dy, g.h0, g.dh, uint32_t(g.data.size()), hash(g.data)};
+    std::vector<uint8_t> bytes(sizeof(h) + g.data.size_bytes());
+    std::memcpy(bytes.data(), &h, sizeof(h));
+    std::memcpy(bytes.data() + sizeof(h), g.data.data(), g.data.size_bytes());
+    return bytes;
+}
+
+std::optional<ProbeGrid> readProbeGridSidecar(std::span<const uint8_t> bytes, const Source& src) {
+    if (bytes.size() < 64 || bytes.size() > maxBytes || !validSource(src)) return std::nullopt;
+    ProbeHeader h;
+    std::memcpy(&h, bytes.data(), sizeof(h));
+    if (h.magic != 0x31504754 || h.version != 1 || h.source != probeSourceHash(src) ||
+        h.nx < 2 || h.ny < 2 || h.nz < 1) return std::nullopt;
+    const uint64_t xy = uint64_t(h.nx)*h.ny;
+    if (xy > kMaxProbes) return std::nullopt;
+    const uint64_t count = xy*h.nz;
+    if (count > kMaxProbes || count != h.count ||
+        count > (maxBytes - 64)/sizeof(ProbeSample) ||
+        bytes.size() != 64 + count*sizeof(ProbeSample) ||
+        h.payload != hash(bytes.subspan(64))) return std::nullopt;
+    auto data = std::make_shared<std::vector<ProbeSample>>(size_t(count));
+    std::memcpy(data->data(), bytes.data() + 64, size_t(count)*sizeof(ProbeSample));
+    ProbeGrid g{h.nx, h.ny, h.nz, h.x0, h.y0, h.dx, h.dy, h.h0, h.dh, *data, data};
+    if (!gridValid(g)) return std::nullopt;
+    return g;
+}
+
 std::optional<ProbeFill> sampleProbeGrid(const ProbeGrid& g, float x, float y, float height) {
     if (!gridValid(g) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(height)) return std::nullopt;
     uint32_t i0, j0, k0;
