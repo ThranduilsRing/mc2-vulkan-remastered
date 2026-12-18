@@ -1,7 +1,7 @@
 // Options > GRAPHICS layout plans (HUD-UI-10.2 owner pick): which row groups go in which column, and the row metrics, per layout variant.
 //
 // WHAT: today's two-column layout (Current, the shipped default) plus two mock layouts for the owner to choose from:
-//   ThreeColumn    DISPLAY + PILOT | QUALITY + PERFORMANCE | EFFECTS, today's font, slightly tighter row spacing.
+//   ThreeColumn    DISPLAY | QUALITY + PERFORMANCE | EFFECTS + PILOT, today's font, slightly tighter row spacing.
 //   DenseTwoColumn DISPLAY + PILOT + PERFORMANCE | QUALITY + EFFECTS, a smaller font and row pitch.
 // WHY: the owner asked for every graphics option on one page with the presets on top (owner-directives 2026-11-28); today's main page needs
 // about 450 page units in its left column against a 280-unit budget, so the panel scrolls. The plan and its height/width arithmetic are
@@ -60,7 +60,7 @@ inline constexpr Plan plan(Variant v, bool advanced) {
         return {2, {{{Group::Filtering}, 1}, {{Group::Shading}, 1}, {}}};
     switch (v) {
     case Variant::ThreeColumn:
-        return {3, {{{Group::Display, Group::Pilot}, 2}, {{Group::Quality, Group::Performance}, 2}, {{Group::Effects}, 1}}};
+        return {3, {{{Group::Display}, 1}, {{Group::Quality, Group::Performance}, 2}, {{Group::Effects, Group::Pilot}, 2}}};
     case Variant::DenseTwoColumn:
         return {2, {{{Group::Display, Group::Pilot, Group::Performance}, 3}, {{Group::Quality, Group::Effects}, 2}, {}}};
     case Variant::Current:
