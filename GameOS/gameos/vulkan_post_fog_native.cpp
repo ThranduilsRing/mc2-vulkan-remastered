@@ -59,6 +59,7 @@
 #include "vk_shared_gbuffer_gate.h"
 #include "vk_vegetation_ground.h"
 #include "vk_rt_descriptors.h"
+#include "vk_pipeline_registry.h"
 #include "vk_rt_scene.h"
 #include "gos_terrain_lighting.h"
 #include "terrain_field_store.h"
@@ -418,6 +419,130 @@ void destroy_state(gosPostProcess::VkPostFogNative* s) {
     s->disabled = disabled;
 }
 
+// ---- the fog island's pipeline create info in one place (PERF-32 slices 16 + 17): build_state builds the runtime objects from these and
+// mc2vk::pipereg::enumerateFog / enumerateAtmosphere describe the same bytes before any scene exists. The viewport and scissor are dynamic state
+// (set after beginPass), so no key depends on the resolution. ----
+VkResult fog_make_set_layout(VkDevice device, VkDescriptorSetLayout* out) {
+    VkDescriptorSetLayoutBinding binds[8]{};
+    binds[0].binding = 0; binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    binds[0].descriptorCount = 1; binds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    binds[1].binding = 1; binds[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    binds[1].descriptorCount = 1; binds[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+    binds[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+    binds[3] = {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    binds[4] = {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+    binds[5] = {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    binds[6] = {25, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};   // the valley fog's RT sun cache copy
+    binds[7] = {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    VkDescriptorSetLayoutCreateInfo lci{};
+    lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    lci.bindingCount = static_cast<uint32_t>(std::size(binds)); lci.pBindings = binds;
+    return vkCreateDescriptorSetLayout(device, &lci, nullptr, out);
+}
+// Render pass: 1 attachment = SHARED scene color0. LOAD (fog blends OVER the scene), STORE; layout-STABLE COLOR_ATTACHMENT both ends (GL hands it over /
+// re-acquires it in GL_LAYOUT_COLOR_ATTACHMENT_EXT: subgraph-interop pattern). Incoming + outgoing external deps (water/subgraph-interop WAW/RAW pattern:
+// sync-val can't see the GL semaphore serialization across parity slots).
+VkResult fog_make_pass(VkDevice device, VkFormat colorFormat, VkRenderPass* out) {
+    VkAttachmentDescription att{};
+    att.format = colorFormat;
+    att.samples = VK_SAMPLE_COUNT_1_BIT;
+    att.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    att.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    att.finalLayout   = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription sub{};
+    sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    sub.colorAttachmentCount = 1; sub.pColorAttachments = &ref;
+    VkSubpassDependency deps[2]{};
+    deps[0].srcSubpass = VK_SUBPASS_EXTERNAL; deps[0].dstSubpass = 0;
+    deps[0].srcStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    deps[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    deps[0].dstStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    deps[1].srcSubpass = 0; deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    deps[1].srcStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    deps[1].dstStageMask  = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+    deps[1].dstAccessMask = 0;
+    VkRenderPassCreateInfo rpci{};
+    rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    rpci.attachmentCount = 1; rpci.pAttachments = &att;
+    rpci.subpassCount = 1; rpci.pSubpasses = &sub;
+    rpci.dependencyCount = 2; rpci.pDependencies = deps;
+    return vkCreateRenderPass(device, &rpci, nullptr, out);
+}
+// Set 0 = the fog set, set 1 = the terrain lighting inputs shared by valley fog and froxel injection, set 2 (RT sun, only with ray query) the valley fog draw only.
+VkResult fog_make_layout(VkDevice device, VkDescriptorSetLayout fogSet, VkDescriptorSetLayout groundSet, VkDescriptorSetLayout sunSet, VkPipelineLayout* out) {
+    VkDescriptorSetLayout setLayouts[3] = {fogSet, groundSet, sunSet};
+    const VkPushConstantRange atmosphereRange{VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(AtmosphereParams)};
+    VkPipelineLayoutCreateInfo plci{};
+    plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    plci.setLayoutCount = sunSet ? 3u : 2u; plci.pSetLayouts = setLayouts;
+    plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &atmosphereRange;
+    return vkCreatePipelineLayout(device, &plci, nullptr, out);
+}
+// Fullscreen-triangle fog pipelines: fixed-function state IDENTICAL to the subgraph's (no vertex input, cull none, AlphaBlend SRC_ALPHA/ONE_MINUS_SRC_ALPHA,
+// no depth attachment); `srcColorFactor` is ONE for the froxel and atmosphere composites.
+struct FogPipelineBuild {
+    FogPipelineBuild() { std::memset(static_cast<void*>(this), 0, sizeof *this); }
+    FogPipelineBuild(const FogPipelineBuild&) = delete;
+    FogPipelineBuild& operator=(const FogPipelineBuild&) = delete;
+    VkPipelineVertexInputStateCreateInfo vin;
+    VkPipelineInputAssemblyStateCreateInfo ia;
+    VkPipelineViewportStateCreateInfo vps;
+    VkPipelineRasterizationStateCreateInfo rs;
+    VkPipelineMultisampleStateCreateInfo ms;
+    VkDynamicState dyn[2];
+    VkPipelineDynamicStateCreateInfo dsci;
+    VkPipelineColorBlendAttachmentState cba;
+    VkPipelineColorBlendStateCreateInfo cb;
+    VkPipelineShaderStageCreateInfo stages[2];
+    VkGraphicsPipelineCreateInfo gp;
+};
+void fog_fill_pipeline(FogPipelineBuild& b, VkShaderModule vmod, VkShaderModule fmod, VkPipelineLayout layout, VkRenderPass pass, VkBlendFactor srcColorFactor) {
+    b.vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    b.ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    b.ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    b.vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    b.vps.viewportCount = 1; b.vps.scissorCount = 1;
+    b.rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    b.rs.polygonMode = VK_POLYGON_MODE_FILL;
+    b.rs.cullMode = VK_CULL_MODE_NONE;
+    b.rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    b.rs.lineWidth = 1.0f;
+    b.ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    b.ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    b.dyn[0] = VK_DYNAMIC_STATE_VIEWPORT; b.dyn[1] = VK_DYNAMIC_STATE_SCISSOR;
+    b.dsci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO; b.dsci.dynamicStateCount = 2; b.dsci.pDynamicStates = b.dyn;
+    b.cba.blendEnable = VK_TRUE;
+    b.cba.srcColorBlendFactor = srcColorFactor;
+    b.cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    b.cba.colorBlendOp = VK_BLEND_OP_ADD;
+    b.cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    b.cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    b.cba.alphaBlendOp = VK_BLEND_OP_ADD;
+    b.cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    b.cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    b.cb.attachmentCount = 1; b.cb.pAttachments = &b.cba;
+    b.stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    b.stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; b.stages[0].module = vmod; b.stages[0].pName = "main";
+    b.stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    b.stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; b.stages[1].module = fmod; b.stages[1].pName = "main";
+    b.gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    b.gp.stageCount = 2; b.gp.pStages = b.stages;
+    b.gp.pVertexInputState = &b.vin; b.gp.pInputAssemblyState = &b.ia; b.gp.pViewportState = &b.vps;
+    b.gp.pRasterizationState = &b.rs; b.gp.pMultisampleState = &b.ms; b.gp.pColorBlendState = &b.cb; b.gp.pDynamicState = &b.dsci;
+    b.gp.layout = layout; b.gp.renderPass = pass; b.gp.subpass = 0;
+}
+void fog_fill_compute(VkComputePipelineCreateInfo& ci, VkShaderModule module, VkPipelineLayout layout) {
+    ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    ci.layout = layout;
+    ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, module, "main", nullptr};
+}
+
 // Set once build_state is past its readiness checks (device, shared GBuffer at this size): a failure before that waits, not degrades.
 static bool s_fogReachedBuild = false;
 // The frame whose init attempt failed, so the frame's second call (inject, then full) does not attempt and count it again.
@@ -494,42 +619,9 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "postfog.atmosphereLuts")) return false;
     }
 
-    // Render pass: 1 attachment = SHARED scene color0. LOAD (fog blends OVER the
-    // scene), STORE; layout-STABLE COLOR_ATTACHMENT both ends (GL hands it over /
-    // re-acquires it in GL_LAYOUT_COLOR_ATTACHMENT_EXT — subgraph-interop pattern).
+    // Render pass (fog_make_pass) and the framebuffer over the shared scene color0.
     {
-        VkAttachmentDescription att{};
-        att.format = s->sColorRes->format;
-        att.samples = VK_SAMPLE_COUNT_1_BIT;
-        att.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-        att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        att.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        att.finalLayout   = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-        VkSubpassDescription sub{};
-        sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        sub.colorAttachmentCount = 1; sub.pColorAttachments = &ref;
-        // Incoming + outgoing external deps (water/subgraph-interop WAW/RAW pattern:
-        // sync-val can't see the GL semaphore serialization across parity slots).
-        VkSubpassDependency deps[2]{};
-        deps[0].srcSubpass = VK_SUBPASS_EXTERNAL; deps[0].dstSubpass = 0;
-        deps[0].srcStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deps[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        deps[0].dstStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        deps[1].srcSubpass = 0; deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
-        deps[1].srcStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        deps[1].dstStageMask  = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-        deps[1].dstAccessMask = 0;
-        VkRenderPassCreateInfo rpci{};
-        rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        rpci.attachmentCount = 1; rpci.pAttachments = &att;
-        rpci.subpassCount = 1; rpci.pSubpasses = &sub;
-        rpci.dependencyCount = 2; rpci.pDependencies = deps;
-        if (!mc2vk::create(s->rpass, s->device, [&](VkRenderPass* h) { r = vkCreateRenderPass(s->device, &rpci, nullptr, h); return r; })) {
+        if (!mc2vk::create(s->rpass, s->device, [&](VkRenderPass* h) { r = fog_make_pass(s->device, s->sColorRes->format, h); return r; })) {
             vlog("vkCreateRenderPass failed (%d).", static_cast<int>(r)); return false;
         }
 
@@ -548,21 +640,7 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
     // 2 = the fog-floor SSBO and 3 = the terrain static-shadow mask copy.
     // The froxel set uses bindings 4/5 for the grid and binding 6 for the shaft height image.
     {
-        VkDescriptorSetLayoutBinding binds[8]{};
-        binds[0].binding = 0; binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        binds[0].descriptorCount = 1; binds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        binds[1].binding = 1; binds[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        binds[1].descriptorCount = 1; binds[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        binds[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
-        binds[3] = {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-        binds[4] = {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
-        binds[5] = {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-        binds[6] = {25, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};   // the valley fog's RT sun cache copy
-        VkDescriptorSetLayoutCreateInfo lci{};
-        lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        binds[7] = {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-        lci.bindingCount = static_cast<uint32_t>(std::size(binds)); lci.pBindings = binds;
-        if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { r = vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); return r; })) {
+        if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { r = fog_make_set_layout(s->device, h); return r; })) {
             vlog("vkCreateDescriptorSetLayout failed (%d).", static_cast<int>(r)); return false;
         }
         VkDescriptorPoolSize sizes[] = {
@@ -675,77 +753,23 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         if (!s->edgeVert || !s->edgeFrag || !s->oobVert || !s->oobFrag || !s->valleyFrag) {
             setFallback("spv_load_failed"); return false;
         }
-        VkPipelineLayoutCreateInfo plci{};
-        plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         // Set 1 shares the terrain lighting inputs between valley fog and froxel injection; set 2 (RT sun) only the valley fog draw.
         if (!s->groundLighting.init(s->device, true, true)) { setFallback("ground_lighting_init_failed"); return false; }
-        VkDescriptorSetLayout setLayouts[3] = { s->dsl.get(), s->groundLighting.layout(), VK_NULL_HANDLE };
-        plci.setLayoutCount = 2; plci.pSetLayouts = setLayouts;
-        const VkPushConstantRange atmosphereRange{VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(AtmosphereParams)};
-        plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &atmosphereRange;
+        VkDescriptorSetLayout sunLayout = VK_NULL_HANDLE;
         auto& context = mc2vk::getOrCreateEngineVulkanContext();
         if (context.rt().rayQuery) {
             for (auto& frame : s->frames)
                 if (!frame.sunSet.create(context, mc2vk::rt::kSunShadowBindings, 0, VK_SHADER_STAGE_FRAGMENT_BIT)) return false;
-            setLayouts[2] = s->frames[0].sunSet.setLayout();
-            plci.setLayoutCount = 3;
+            sunLayout = s->frames[0].sunSet.setLayout();
         }
-        if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { r = vkCreatePipelineLayout(s->device, &plci, nullptr, h); return r; })) {
+        if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { r = fog_make_layout(s->device, s->dsl.get(), s->groundLighting.layout(), sunLayout, h); return r; })) {
             vlog("vkCreatePipelineLayout failed (%d).", static_cast<int>(r)); return false;
         }
 
-        VkPipelineVertexInputStateCreateInfo vin{};
-        vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-        VkPipelineInputAssemblyStateCreateInfo ia{};
-        ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        VkViewport vp{0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f};
-        VkRect2D sc{{0, 0}, {static_cast<uint32_t>(w), static_cast<uint32_t>(h)}};
-        VkPipelineViewportStateCreateInfo vps{};
-        vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-        vps.viewportCount = 1; vps.pViewports = &vp; vps.scissorCount = 1; vps.pScissors = &sc;
-        VkPipelineRasterizationStateCreateInfo rs{};
-        rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-        rs.polygonMode = VK_POLYGON_MODE_FILL;
-        rs.cullMode = VK_CULL_MODE_NONE;
-        rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-        rs.lineWidth = 1.0f;
-        VkPipelineMultisampleStateCreateInfo ms{};
-        ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-        VkPipelineColorBlendAttachmentState cba{};
-        cba.blendEnable = VK_TRUE;
-        cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-        cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        cba.colorBlendOp = VK_BLEND_OP_ADD;
-        cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-        cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        cba.alphaBlendOp = VK_BLEND_OP_ADD;
-        cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-        VkPipelineColorBlendStateCreateInfo cb{};
-        cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-        cb.attachmentCount = 1; cb.pAttachments = &cba;
-
-        auto make_pipeline = [&](VkShaderModule vmod, VkShaderModule fmod, mc2vk::OwnedPipeline& out, std::string_view name) -> bool {
-            VkPipelineShaderStageCreateInfo stages[2]{};
-            stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = vmod; stages[0].pName = "main";
-            stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = fmod; stages[1].pName = "main";
-            VkGraphicsPipelineCreateInfo gp{};
-            gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-            gp.stageCount = 2; gp.pStages = stages;
-            gp.pVertexInputState = &vin;
-            gp.pInputAssemblyState = &ia;
-            gp.pViewportState = &vps;
-            gp.pRasterizationState = &rs;
-            gp.pMultisampleState = &ms;
-            gp.pColorBlendState = &cb;
-            gp.layout = s->playout.get();
-            gp.renderPass = s->rpass.get();
-            gp.subpass = 0;
-            if (!mc2vk::create(out, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) {
+        auto make_pipeline = [&](VkShaderModule vmod, VkShaderModule fmod, mc2vk::OwnedPipeline& out, std::string_view name, VkBlendFactor srcColor = VK_BLEND_FACTOR_SRC_ALPHA) -> bool {
+            FogPipelineBuild b;
+            fog_fill_pipeline(b, vmod, fmod, s->playout.get(), s->rpass.get(), srcColor);
+            if (!mc2vk::create(out, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &b.gp, nullptr, h); })) {
                 vlog("vkCreateGraphicsPipelines failed."); return false;
             }
             mc2vk::nameObject(s->device, out.get(), name);
@@ -754,29 +778,25 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         if (!make_pipeline(s->edgeVert.get(), s->edgeFrag.get(), s->edgePipe, "postfog.edgePipe")) return false;
         if (!make_pipeline(s->oobVert.get(), s->oobFrag.get(), s->oobPipe, "postfog.oobPipe")) return false;
         if (!make_pipeline(s->edgeVert.get(), s->valleyFrag.get(), s->valleyPipe, "postfog.valleyPipe")) return false;
-        if (setLayouts[2]) {
+        if (sunLayout) {
             s->valleySunFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "valley_fog_rt.frag.spv"));
             if (!s->valleySunFrag || !make_pipeline(s->edgeVert.get(), s->valleySunFrag.get(), s->valleySunPipe, "postfog.valleySunPipe")) return false;
         }
         const mc2vk::OwnedShaderModule inject(s->device, load_spv(s->device, spv_dir() + "volumetric_fog.comp.spv"));
         const mc2vk::OwnedShaderModule composite(s->device, load_spv(s->device, spv_dir() + "volumetric_fog.frag.spv"));
         if (!inject || !composite) { setFallback("froxel_spv_load_failed"); return false; }
-        VkComputePipelineCreateInfo compute{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-        compute.layout = s->playout.get();
-        compute.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
-                         VK_SHADER_STAGE_COMPUTE_BIT, inject.get(), "main", nullptr};
+        VkComputePipelineCreateInfo compute;
+        fog_fill_compute(compute, inject.get(), s->playout.get());
         if (!mc2vk::create(s->froxelCompute, s->device, [&](VkPipeline* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &compute, nullptr, h); })) return false;
-        cba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-        if (!make_pipeline(s->edgeVert.get(), composite.get(), s->froxelComposite, "postfog.froxelComposite")) return false;
+        if (!make_pipeline(s->edgeVert.get(), composite.get(), s->froxelComposite, "postfog.froxelComposite", VK_BLEND_FACTOR_ONE)) return false;
         const mc2vk::OwnedShaderModule atmosphereFrag(s->device, load_spv(s->device, spv_dir() + "atmosphere_luts.frag.spv"));
         const mc2vk::OwnedShaderModule atmosphereComp(s->device, load_spv(s->device, spv_dir() + "atmosphere_luts.comp.spv"));
         // The atmosphere is optional: a missing shader or failed pipeline drops only the atmosphere, never the other fog passes.
+        // (Built with the froxel composite's ONE source factor, as before: the old shared blend state was left at ONE by then.)
         if (!atmosphereFrag || !atmosphereComp) setFallback("atmosphere_spv_load_failed");
-        else if (make_pipeline(s->edgeVert.get(), atmosphereFrag.get(), s->atmosphereComposite, "postfog.atmosphereComposite")) {
-            VkComputePipelineCreateInfo atmosphereInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-            atmosphereInfo.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
-                                    VK_SHADER_STAGE_COMPUTE_BIT, atmosphereComp.get(), "main", nullptr};
-            atmosphereInfo.layout = s->playout.get();
+        else if (make_pipeline(s->edgeVert.get(), atmosphereFrag.get(), s->atmosphereComposite, "postfog.atmosphereComposite", VK_BLEND_FACTOR_ONE)) {
+            VkComputePipelineCreateInfo atmosphereInfo;
+            fog_fill_compute(atmosphereInfo, atmosphereComp.get(), s->playout.get());
             s->atmosphereReady = mc2vk::create(s->atmosphereCompute, s->device, [&](VkPipeline* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &atmosphereInfo, nullptr, h); });
             if (!s->atmosphereReady) setFallback("atmosphere_compute_pipeline_failed");
         }
@@ -1190,6 +1210,11 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
 
     // Fog blends over the shadowed scene inside the chain's render pass; depth is already in the sampleable layout (read once for the chain).
     mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
+    {   // the pipelines carry dynamic viewport/scissor (resolution-independent keys): the full target, as the baked state was
+        const VkViewport vp{0.0f, 0.0f, static_cast<float>(s->width), static_cast<float>(s->height), 0.0f, 1.0f};
+        const VkRect2D sc{{0, 0}, {static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height)}};
+        vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &sc);
+    }
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.Fog");
     if (atmosphere) {
         MC2_VK_GPU_SCOPE(atmosphereScope, cb, "VKIsl.Post.AtmosphereComposite");
@@ -1265,3 +1290,82 @@ extern "C" void mc2_vk_post_fog_native_health(
     if (renderUs)       *renderUs = g_pf.renderUs;
 }
 
+// ---- pipeline registry (PERF-32 slices 16 + 17): the fog and atmosphere pipelines, described from the device and the scene color format alone with the same
+// fog_make_* / fog_fill_* the runtime uses. The layouts and the render pass are throwaway objects whose content equals the runtime's. ----
+namespace {
+struct FogRegistryContext {
+    VkDevice dev; VkDescriptorSetLayout fogSet = VK_NULL_HANDLE, ground = VK_NULL_HANDLE, sun = VK_NULL_HANDLE; VkPipelineLayout layout = VK_NULL_HANDLE; VkRenderPass pass = VK_NULL_HANDLE;
+    explicit FogRegistryContext(const mc2vk::pipereg::Environment& env) : dev(env.device) {
+        if (fog_make_set_layout(dev, &fogSet) != VK_SUCCESS) { fogSet = VK_NULL_HANDLE; return; }
+        if (mc2veg::GroundLighting::makeLayout(dev, true, true, &ground) != VK_SUCCESS) { ground = VK_NULL_HANDLE; return; }
+        if (env.rayQuery) {
+            std::vector<VkDescriptorSetLayoutBinding> b;
+            mc2vk::rt::fillSetLayoutBindings(mc2vk::rt::kSunShadowBindings, VK_SHADER_STAGE_FRAGMENT_BIT, b);
+            VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+            lci.bindingCount = static_cast<uint32_t>(b.size()); lci.pBindings = b.data();
+            if (vkCreateDescriptorSetLayout(dev, &lci, nullptr, &sun) != VK_SUCCESS) { sun = VK_NULL_HANDLE; return; }
+        }
+        if (fog_make_layout(dev, fogSet, ground, sun, &layout) != VK_SUCCESS) { layout = VK_NULL_HANDLE; return; }
+        if (fog_make_pass(dev, env.sceneColor, &pass) != VK_SUCCESS) pass = VK_NULL_HANDLE;
+    }
+    ~FogRegistryContext() {
+        if (pass) vkDestroyRenderPass(dev, pass, nullptr);
+        if (layout) vkDestroyPipelineLayout(dev, layout, nullptr);
+        if (sun) vkDestroyDescriptorSetLayout(dev, sun, nullptr);
+        if (ground) vkDestroyDescriptorSetLayout(dev, ground, nullptr);
+        if (fogSet) vkDestroyDescriptorSetLayout(dev, fogSet, nullptr);
+    }
+    FogRegistryContext(const FogRegistryContext&) = delete;
+    FogRegistryContext& operator=(const FogRegistryContext&) = delete;
+    bool ok() const { return layout && pass; }
+};
+void fog_registry_graphics(const FogRegistryContext& c, const mc2vk::warm::ShaderFn& shaders, VkShaderModule vert, VkShaderModule frag, VkBlendFactor srcColor,
+                           const char* island, const char* variant, std::vector<mc2vk::warm::RegistryRecipe>& out) {
+    FogPipelineBuild b;
+    fog_fill_pipeline(b, vert, frag, c.layout, c.pass, srcColor);
+    out.push_back({island, variant, mc2vk::warm::captureGraphics(b.gp, shaders)});
+}
+void fog_registry_compute(const FogRegistryContext& c, const mc2vk::warm::ShaderFn& shaders, VkShaderModule comp, const char* island, const char* variant,
+                          std::vector<mc2vk::warm::RegistryRecipe>& out) {
+    VkComputePipelineCreateInfo ci;
+    fog_fill_compute(ci, comp, c.layout);
+    out.push_back({island, variant, mc2vk::warm::captureCompute(ci, shaders)});
+}
+}
+
+void mc2vk::pipereg::enumerateFog(const Environment& env, const warm::ShaderFn& shaders, std::vector<warm::RegistryRecipe>& out) {
+    if (env.device == VK_NULL_HANDLE || env.sceneColor == VK_FORMAT_UNDEFINED) return;
+    const FogRegistryContext c(env);
+    if (!c.ok()) return;
+    const VkDevice dev = env.device;
+    const mc2vk::OwnedShaderModule vert(dev, load_spv(dev, env.spvDir + "fullscreen_tri.vert.spv"));
+    const mc2vk::OwnedShaderModule edgeFrag(dev, load_spv(dev, env.spvDir + "edge_fog.frag.spv"));
+    const mc2vk::OwnedShaderModule oobFrag(dev, load_spv(dev, env.spvDir + "fog_oob.frag.spv"));
+    const mc2vk::OwnedShaderModule valleyFrag(dev, load_spv(dev, env.spvDir + "valley_fog.frag.spv"));
+    if (!vert || !edgeFrag || !oobFrag || !valleyFrag) return;
+    fog_registry_graphics(c, shaders, vert.get(), edgeFrag.get(), VK_BLEND_FACTOR_SRC_ALPHA, "fog", "edge", out);
+    fog_registry_graphics(c, shaders, vert.get(), oobFrag.get(), VK_BLEND_FACTOR_SRC_ALPHA, "fog", "oob", out);
+    fog_registry_graphics(c, shaders, vert.get(), valleyFrag.get(), VK_BLEND_FACTOR_SRC_ALPHA, "fog", "valley", out);
+    if (c.sun) {
+        const mc2vk::OwnedShaderModule valleySun(dev, load_spv(dev, env.spvDir + "valley_fog_rt.frag.spv"));
+        if (valleySun) fog_registry_graphics(c, shaders, vert.get(), valleySun.get(), VK_BLEND_FACTOR_SRC_ALPHA, "fog", "valley_rt", out);
+    }
+    const mc2vk::OwnedShaderModule inject(dev, load_spv(dev, env.spvDir + "volumetric_fog.comp.spv"));
+    const mc2vk::OwnedShaderModule composite(dev, load_spv(dev, env.spvDir + "volumetric_fog.frag.spv"));
+    if (!inject || !composite) return;
+    fog_registry_compute(c, shaders, inject.get(), "fog", "froxel_inject", out);
+    fog_registry_graphics(c, shaders, vert.get(), composite.get(), VK_BLEND_FACTOR_ONE, "fog", "froxel_composite", out);
+}
+
+void mc2vk::pipereg::enumerateAtmosphere(const Environment& env, const warm::ShaderFn& shaders, std::vector<warm::RegistryRecipe>& out) {
+    if (env.device == VK_NULL_HANDLE || env.sceneColor == VK_FORMAT_UNDEFINED) return;
+    const FogRegistryContext c(env);
+    if (!c.ok()) return;
+    const VkDevice dev = env.device;
+    const mc2vk::OwnedShaderModule vert(dev, load_spv(dev, env.spvDir + "fullscreen_tri.vert.spv"));
+    const mc2vk::OwnedShaderModule frag(dev, load_spv(dev, env.spvDir + "atmosphere_luts.frag.spv"));
+    const mc2vk::OwnedShaderModule comp(dev, load_spv(dev, env.spvDir + "atmosphere_luts.comp.spv"));
+    if (!vert || !frag || !comp) return;
+    fog_registry_graphics(c, shaders, vert.get(), frag.get(), VK_BLEND_FACTOR_ONE, "atmosphere", "composite", out);
+    fog_registry_compute(c, shaders, comp.get(), "atmosphere", "luts", out);
+}
