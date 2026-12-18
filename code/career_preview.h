@@ -56,7 +56,7 @@ inline void drawPreview() {
             ImGui::TextWrapped("Contract frozen. Launch is unavailable until the mounted edition and logistics adapter are qualified.");
             ImGui::BeginDisabled(); ImGui::Button("Launch mission"); ImGui::EndDisabled();
         } else if (state.phase == Phase::debrief) {
-            if (ImGui::Button("Settle contract")) state.settle(state.contract->id);
+            if (ImGui::Button("Settle contract")) LogisticsData::instance->settleCareer();   // pays the ledger once, then mirrors it
         } else ImGui::TextUnformatted("Awaiting mission debrief.");
     }
     // TODO(big62 P1): enter existing mech bay/pilot/salvage screens, feed real

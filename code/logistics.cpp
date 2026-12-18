@@ -152,6 +152,10 @@ void Logistics::start (long startMode)
 				missionResults = std::make_unique_for_overwrite<MissionResults>();
 				missionResults->init();
 			}
+			// GAMEPLAY-18.6 (career B3): a deployed career contract is debriefed by every single-player mission end (a win, a loss, an
+			// abort), before the campaign's own completion below; a non-career game has no deployed contract and nothing happens.
+			if ( !MPlayer )
+				LogisticsData::instance->careerDebrief( scenarioResult == mis_PLAYER_WIN_BIG );
 
 			if ( scenarioResult == mis_PLAYER_WIN_BIG || MPlayer )
 			{
@@ -401,7 +405,11 @@ long Logistics::update (void)
 							playFullScreenVideo( videoName.c_str() );
 						}
 					}
-				
+					// GAMEPLAY-18.6 (career B3): a career contract's mission returns to the main menu, where the career window settles
+					// the contract and offers the next one; the campaign's own next-mission logistics wait for that launch.
+					if ( LogisticsData::instance->career.phase == mc2::career::Phase::debrief )
+						missionBegin->beginSplash();
+
 			}
 			else if ( MPlayer )
 			{

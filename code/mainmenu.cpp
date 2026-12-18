@@ -834,14 +834,31 @@ void MainMenu::update()
 	// MC2_BOOT_CAREER=<company name> (GAMEPLAY-18.5 test hook): one-shot, with the Carver V campaign mod mounted. Starts a career company
 	// (LogisticsData::startCareer), freezes the first offered contract and launches it the way the career window does, then RESTART
 	// enters MissionBegin for that mission. Proof runs pair it with MC2_SOAK_AUTOWIN; a refusal is printed and the menu stays.
+	// GAMEPLAY-18.6: when the contract's mission returns here at debrief, the hook settles it and launches the next offer; after the
+	// second contract settles it prints "boot-career: done" (and a soak run ends), so one run proves two contracts in a row.
 	{
 		static bool s_bootCareerFired = false;
+		static int s_bootCareerSettled = 0;
+		static bool s_bootCareerStopped = false;   // a refusal ends the hook (no retry every frame)
 		const std::string bootCareer = mc2::gate::str<"MC2_BOOT_CAREER">();   // "" when unset or empty
-		if ( !s_bootCareerFired && !bootCareer.empty() && LogisticsData::instance && !introMovie )
+		const bool atDebrief = s_bootCareerFired && !s_bootCareerStopped && LogisticsData::instance &&
+			LogisticsData::instance->career.phase == mc2::career::Phase::debrief;
+		if ( ( !s_bootCareerFired || atDebrief ) && !bootCareer.empty() && LogisticsData::instance && !introMovie )
 		{
-			s_bootCareerFired = true;
 			auto& data = *LogisticsData::instance;
-			std::string why = data.startCareer( bootCareer, prefs.gameRules );
+			std::string why;
+			if ( !s_bootCareerFired )
+			{
+				s_bootCareerFired = true;
+				why = data.startCareer( bootCareer, prefs.gameRules );
+			}
+			else if ( why = data.settleCareer(); why.empty() && ++s_bootCareerSettled >= 2 )
+			{
+				mc2::fmt::print_err( "boot-career: done contracts={} cbills={}\n", s_bootCareerSettled, data.getCBills() );
+				if ( mc2::gate::get<"MC2_SOAK_AUTOWIN">() )
+					gos_TerminateApplication();
+				return;
+			}
 			if ( why.empty() )
 			{
 				const auto offers = data.careerOffers();
@@ -850,6 +867,7 @@ void MainMenu::update()
 			}
 			if ( !why.empty() )
 			{
+				s_bootCareerStopped = true;
 				mc2::fmt::print_err( "boot-career: FAILED: {}\n", why );
 				return;
 			}

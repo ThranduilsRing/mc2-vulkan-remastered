@@ -96,15 +96,22 @@ struct State {
         result = outcome; phase = Phase::debrief;
         return true;
     }
-    bool settle(long id) {
+    // What the contract itself pays at settlement: its payout when won, less its fees. The campaign's own mission pay is NOT in it
+    // (setMissionCompleted already paid that into the logistics C-bills).
+    long settlementDelta() const {
+        if (!contract) return 0;
+        return (result.won ? contract->source.payout : 0) - result.fees;
+    }
+    // One money source (owner pick 12-17 11:34, GAMEPLAY-18.1 B decision 1): the logistics C-bills. The caller pays settlementDelta()
+    // into that ledger ONCE and passes the ledger balance after it; settle only mirrors that balance, so nothing is ever paid twice.
+    bool settle(long id, long ledgerFunds) {
         if (phase != Phase::debrief || !contract || contract->id != id) return false;
-        const std::int64_t balance = std::int64_t(funds) + (result.won ? contract->source.payout : 0) - result.fees;
         const long rep = reputation + (result.won ? 1 : -1);
-        if (balance < -maxMoney || balance > maxMoney || day > maxDay - contract->days || rep < -maxReputation || rep > maxReputation) return false;
+        if (ledgerFunds < -maxMoney || ledgerFunds > maxMoney || day > maxDay - contract->days || rep < -maxReputation || rep > maxReputation) return false;
         const bool record = result.won && std::find(completed.begin(), completed.end(), contract->source.mission) == completed.end();
         if (record && std::ssize(completed) >= maxCompleted) return false;
         if (record) completed.push_back(contract->source.mission);
-        funds = static_cast<long>(balance); day += contract->days;
+        funds = ledgerFunds; day += contract->days;
         reputation = rep; phase = Phase::settled;
         return true;
     }
