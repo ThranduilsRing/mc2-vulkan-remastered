@@ -236,7 +236,7 @@ void Mission::bindOrderRecipients() {
         mc2::fmt::print_err("[ORDER_INGRESS_FIXTURE v1] event=registered recipients={}\n", orderRecipients.size());
 }
 // Co-op proof roster (--mp-roster N): clone the first Team 0 commander-0 mech's Part N-count times so the 4+4 split
-// shows in a real pair run. Runs from the mission file on both peers before bindOrderRecipients, in a fixed order and
+// shows in a real pair run. Runs after initInterface (addMover feeds the force-group bar), binding each clone as an order recipient, in a fixed order and
 // position, so the spawn is identical on host and client.
 void Mission::topUpCoopRoster() {
     const long target = static_cast<long>(mc2::net::rosterTarget());
@@ -279,6 +279,11 @@ void Mission::topUpCoopRoster() {
         parts[++numParts] = base;
         parts[numParts].objectWID = ObjectManager->get(handle)->getWatchID();
         parts[numParts].position = pos;
+        auto* spawned = static_cast<MoverPtr>(ObjectManager->get(handle));
+        orderRecipients.push_back({{static_cast<std::uint32_t>(orderRecipients.size() + 1), 1},
+            numParts, static_cast<std::uint32_t>(parts[numParts].objectWID), spawned, spawned->getPilot()});
+        orderRecipients.back().partIncarnation = nextPartIncarnation++;
+        orderRecipients.back().pilotIncarnation = nextPilotIncarnation++;
         mc2::fmt::print_err("[MP_ROSTER v1] spawned part={} slot={} of={}\n", numParts, n, target);
     }
 }
