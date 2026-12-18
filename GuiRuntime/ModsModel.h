@@ -31,7 +31,7 @@ inline std::vector<PackRow> listPacks(const std::filesystem::path& modsRoot, std
     for (const auto& dir : dirs) {
         const auto id = dir.filename().string();
         if (id.empty() || id[0] == '.') continue;
-        std::ifstream manifest(dir / "mod.json");
+        std::ifstream manifest(dir / "mod.json");   // data-path-seam: loose mod manifests
         const bool manifestExists = manifest.is_open();
         const auto json = manifestExists ? nlohmann::json::parse(manifest, nullptr, false) : nlohmann::json::object();
         const auto object = json.is_object() ? json : nlohmann::json::object();
