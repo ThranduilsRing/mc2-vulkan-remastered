@@ -15,12 +15,13 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/launch/run-editor.py` | 17 | `subprocess.call` **raw, allowed:** interactive owner editor; agents use run_editor_smoke.py | offscreen |
 | `scripts/launch/run-mc2.py` | 16 | `subprocess.call` **raw, allowed:** interactive owner launcher; agents use run_smoke.py | offscreen |
 | `scripts/launch/run-mc2.py` | 18 | `subprocess.call` **raw, allowed:** interactive owner launcher; agents use run_smoke.py | offscreen |
+| `scripts/launch_timeline.py` | 159 | `nofocus.spawn` | desktop-composite |
 | `scripts/mech_shot.py` | 87 | `nofocus.spawn` | offscreen |
 | `scripts/mechbay_preview_harness.py` | 171 | `nofocus.spawn` | offscreen |
 | `scripts/mechbay_preview_harness.py` | 185 | `nofocus.spawn` | offscreen |
 | `scripts/renderdoc_capture.py` | 251 | `nofocus.run` | offscreen |
 | `scripts/renderdoc_capture.py` | 279 | `subprocess.run` **raw, allowed:** renderdoccmd convert is a console file converter, not the game; windowless via hidden_kwargs | offscreen |
-| `scripts/run_battle_bench.py` | 545 | `subprocess.call` **raw, allowed:** re-runs this same bench script (python child); it launches the game through its own offscreen path | offscreen |
+| `scripts/run_battle_bench.py` | 666 | `subprocess.call` **raw, allowed:** re-runs this same bench script (python child); it launches the game through its own offscreen path | offscreen |
 | `scripts/run_editor_capture.py` | 52 | `nofocus.spawn` | offscreen |
 | `scripts/run_editor_playtest_smoke.py` | 219 | `nofocus.spawn` | offscreen |
 | `scripts/run_editor_smoke.py` | 925 | `nofocus.spawn` | offscreen |
@@ -40,7 +41,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/smoke_lib/runner.py` | 349 | `nofocus.spawn` | offscreen |
 | `scripts/sweep_campaign.py` | 130 | `nofocus.spawn` | offscreen |
 | `scripts/sweep_campaign.py` | 234 | `nofocus.spawn` | offscreen |
-| `scripts/test_release_zip_install.py` | 638 | `nofocus.spawn` | offscreen |
+| `scripts/test_release_zip_install.py` | 679 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_abl_static_alloc.py` | 90 | `nofocus.run` | offscreen |
 | `scripts/tests/test_abl_static_alloc.py` | 129 | `nofocus.run` | offscreen |
 | `scripts/tests/test_gpu_routing.py` | 60 | `nofocus.spawn` | offscreen |
@@ -86,7 +87,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/tracy_capture_compare.py` | 829 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
 | `tools/window_cycle.py` | 122 | `nofocus.spawn` | offscreen |
 
-Total engine launch sites: 76
+Total engine launch sites: 77
 
 ## Shell launchers (RULE 9)
 
@@ -125,6 +126,7 @@ readback path retires its entry. Enforced by RULES 6-7.
 | --- | --- |
 | `scripts/camera_sweep_smoke.py` | pyautogui.screenshot() of the whole desktop after a scripted arrow-key camera sweep; the sweep drives the engine through synthetic keys, so it needs a real on-screen window. |
 | `scripts/game_auto.py` | the interactive synthetic-input driver (keybd_event/mouse_event); its `screenshot` verb is pyautogui and its clicks target screen coordinates. |
+| `scripts/launch_timeline.py` | RELEASE-10 launch recording: PIL.ImageGrab.grab() of the whole desktop from spawn on (console flash, blank screen, first image, logo movie); the owner's complaint is about what the monitor shows, so it launches fullscreen on the real desktop (offscreen=False) under onscreen.lock. |
 | `tools/menu_oracle.py` | PIL.ImageGrab.grab(bbox=<window client rect>) -- it reads the DESKTOP pixels under the window rect, so the window must be on the desktop. Already launches show_window=True; NOFOCUS-FINISH-1 decoupled show_window from offscreen, so it now has to say offscreen=False too. |
 
-Total desktop-composite exceptions: 3
+Total desktop-composite exceptions: 4

@@ -230,6 +230,11 @@ COMPOSITE_CAPTURE_FILES = {
         "pixels under the window rect, so the window must be on the desktop. "
         "Already launches show_window=True; NOFOCUS-FINISH-1 decoupled "
         "show_window from offscreen, so it now has to say offscreen=False too.",
+    "scripts/launch_timeline.py":
+        "RELEASE-10 launch recording: PIL.ImageGrab.grab() of the whole desktop "
+        "from spawn on (console flash, blank screen, first image, logo movie); "
+        "the owner's complaint is about what the monitor shows, so it launches "
+        "fullscreen on the real desktop (offscreen=False) under onscreen.lock.",
 }
 
 #: Calls that read the desktop composite. Matched on the AST call name, so a
