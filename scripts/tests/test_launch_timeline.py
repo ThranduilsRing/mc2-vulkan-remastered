@@ -58,8 +58,17 @@ def test_verdict_counts_consoles_first_image_and_black_before_the_movie():
 
 
 def test_verdict_passes_a_clean_fast_launch():
-    v = lt.verdict(_frames((0.0, "desktop"), (0.4, "image"), (0.8, "image")), [], 0.35, {"splash_presented": 0.3})
-    assert v["pass"] and v["first_image_ok"] and v["black_s_before_movie"] is None and v["movie_first_frame_s"] is None
+    v = lt.verdict(_frames((0.0, "desktop"), (0.4, "image"), (0.8, "image")), [], 0.35,
+                   {"splash_presented": 0.3, "first_movie_frame_uploaded": 3.0})
+    assert v["pass"] and v["first_image_ok"] and v["valid_capture"]
+
+
+def test_desktop_change_before_reveal_or_missing_marks_is_not_a_pass():
+    frames = _frames((0.0, "desktop"), (0.2, "image"), (0.4, "image"))
+    v = lt.verdict(frames, [], 0.35, {"splash_presented": 0.3})          # no movie mark
+    assert v["first_image_s"] == 0.4 and not v["pass"] and not v["valid_capture"]
+    v = lt.verdict(frames, [], None, {"splash_presented": 0.3, "first_movie_frame_uploaded": 3.0})   # no reveal
+    assert v["first_image_s"] is None and not v["pass"]
 
 
 def test_verdict_without_alignment_or_frames():

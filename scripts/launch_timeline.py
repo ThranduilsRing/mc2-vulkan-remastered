@@ -80,8 +80,10 @@ def align(phases, window_shown_s):
 
 def verdict(frames, consoles, window_shown_s, phases, goal_s=1.0):
     """The owner's three complaints as numbers: console frames, time to the first game image, black time before the movie."""
-    first_image = next((f["t"] for f in frames if f["kind"] == "image"), None)
     offset = align(phases, window_shown_s)
+    # only frames at or after the game window reveal can be the game: a desktop change before it is not a first image
+    first_image = next((f["t"] for f in frames if f["kind"] == "image" and window_shown_s is not None
+                        and f["t"] >= window_shown_s), None)
     movie = phases.get("first_movie_frame_uploaded")
     movie_s = movie + offset if movie is not None and offset is not None else None
     black, last = 0.0, None
@@ -99,7 +101,9 @@ def verdict(frames, consoles, window_shown_s, phases, goal_s=1.0):
         "movie_first_frame_s": None if movie_s is None else round(movie_s, 3),
         "engine_offset_s": None if offset is None else round(offset, 3),
         "frame_interval_ms_p50": round(statistics.median(gaps) * 1000, 1) if gaps else None,
-        "pass": not consoles and first_image is not None and first_image <= goal_s,
+        "valid_capture": offset is not None and movie is not None and first_image is not None,
+        "pass": (not consoles and offset is not None and movie is not None
+                 and first_image is not None and first_image <= goal_s),
     }
 
 
@@ -248,6 +252,8 @@ def main():
     print(f"[launch-timeline] console_windows={v['console_windows']} first_image_s={v['first_image_s']} "
           f"black_s_before_movie={v['black_s_before_movie']} movie_first_frame_s={v['movie_first_frame_s']} "
           f"frame_interval_ms_p50={v['frame_interval_ms_p50']} {'PASS' if v['pass'] else 'FAIL'} -> {args.out / 'timeline.json'}")
+    if not v["valid_capture"]:
+        print("[launch-timeline] INCONCLUSIVE: no confirmed game-window capture or a startup mark is missing")
     return 0 if v["pass"] else 1
 
 
