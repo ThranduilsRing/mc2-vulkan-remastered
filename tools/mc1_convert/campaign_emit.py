@@ -97,7 +97,7 @@ def campaign_file_text(key: str, entries: list[Entry], texts: dict[str, tuple[st
 
 
 def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_missions: Path,
-                     install_root: Path | None, stand_ins: dict | None = None) -> list[dict]:
+                     install_root: Path | None, stand_ins: dict | None = None, **look) -> list[dict]:
     """Convert every mission of the keys and write data/campaign/<key>.fit next to out_missions.
     Refuses before converting anything when any mission lacks content in the install."""
     import json
@@ -115,7 +115,7 @@ def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_m
         texts = {}
         for e in entries:
             results.append(convert_mission(mc1_root, e.scenario, template_root, out_missions, stand_ins=stand_ins,
-                                           stem=e.stem, install_root=install_root))
+                                           stem=e.stem, install_root=install_root, **look))
             texts[e.stem] = _mission_texts(mfst, e.scenario)
         camp_dir = out_missions.parent / "campaign"
         camp_dir.mkdir(parents=True, exist_ok=True)
