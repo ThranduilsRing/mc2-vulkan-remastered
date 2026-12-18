@@ -441,7 +441,19 @@ if(MC2_VULKAN)
         "${MC2_VK_SHADER_SRC_DIR}/include/*.glsl"
         "${CMAKE_SOURCE_DIR}/3rdparty/smaa/SMAA.hlsl"
         "${CMAKE_SOURCE_DIR}/shaders/include/*.hglsl")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_glsl_bake "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/glsl_compile.py")
+    set(_glsl_bake_deps "${_glsl_bake}"
+        "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/slang_compile.py"
+        "${CMAKE_SOURCE_DIR}/scripts/shader_cache.py")
     if(MC2_GLSLANG_VALIDATOR OR MC2_GLSLC)
+        if(MC2_GLSLANG_VALIDATOR)
+            set(_glsl_exe "${MC2_GLSLANG_VALIDATOR}")
+            set(_glsl_flags -V --target-env vulkan1.2)
+        else()
+            set(_glsl_exe "${MC2_GLSLC}")
+            set(_glsl_flags --target-env=vulkan1.2)
+        endif()
         foreach(_base ${MC2_VK_SHADER_BASENAMES})
         foreach(_stage vert frag comp)
             set(_src_base "${_base}")
@@ -462,23 +474,15 @@ if(MC2_VULKAN)
             if(MC2_SPIRV_OPT)
                 set(_optcmd COMMAND "${MC2_SPIRV_OPT}" ${MC2_VK_SPIRV_OPT_FLAGS} "${_spv}" -o "${_spv}")
             endif()
-            if(MC2_GLSLANG_VALIDATOR)
-                add_custom_command(
-                    OUTPUT "${_spv}"
-                    COMMAND "${MC2_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 ${_defs} "${_src}" -o "${_spv}"
-                    ${_optcmd}
-                    DEPENDS "${_src}" ${MC2_VK_SHADER_INCLUDES}
-                    COMMENT "SPIR-V (glslang): ${_base}.${_stage} -> ${_spv}"
-                    VERBATIM)
-            else()
-                add_custom_command(
-                    OUTPUT "${_spv}"
-                    COMMAND "${MC2_GLSLC}" --target-env=vulkan1.2 ${_defs} "${_src}" -o "${_spv}"
-                    ${_optcmd}
-                    DEPENDS "${_src}" ${MC2_VK_SHADER_INCLUDES}
-                    COMMENT "SPIR-V (glslc): ${_base}.${_stage} -> ${_spv}"
-                    VERBATIM)
-            endif()
+            add_custom_command(
+                OUTPUT "${_spv}"
+                COMMAND "${Python3_EXECUTABLE}" "${_glsl_bake}"
+                    "${_glsl_exe}" "${_src}" "${_spv}" ${_glsl_flags} ${_defs}
+                ${_optcmd}
+                DEPENDS "${_src}" ${MC2_VK_SHADER_INCLUDES}
+                    "${_glsl_exe}" ${_glsl_bake_deps}
+                COMMENT "SPIR-V (GLSL): ${_base}.${_stage} -> ${_spv}"
+                VERBATIM)
             list(APPEND MC2_VK_SPV_OUTPUTS "${_spv}")
         endforeach()
         endforeach()
@@ -497,12 +501,14 @@ if(MC2_VULKAN)
             set(_cmaa_optcmd COMMAND "${MC2_SPIRV_OPT}" ${MC2_VK_SPIRV_OPT_FLAGS} "${_spv}" -o "${_spv}")
         endif()
         add_custom_command(OUTPUT "${_spv}"
-            COMMAND "${MC2_DXC}" -spirv -fspv-target-env=vulkan1.1 -T cs_6_0 -E "${_entry}"
+            COMMAND "${Python3_EXECUTABLE}" "${_glsl_bake}" --dxc
+                "${MC2_DXC}" "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" "${_spv}"
+                -spirv -fspv-target-env=vulkan1.1 -T cs_6_0 -E "${_entry}"
                 -fvk-t-shift 8 0 -DCMAA2_UAV_STORE_TYPED=1 -DCMAA2_UAV_STORE_CONVERT_TO_SRGB=1
                 -DCMAA2_UAV_STORE_TYPED_UNORM_FLOAT=1 -DCMAA2_STATIC_QUALITY_PRESET=1 -DCMAA_MSAA_SAMPLE_COUNT=1
-                "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" -Fo "${_spv}"
             ${_cmaa_optcmd}
-            DEPENDS "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" VERBATIM)
+            DEPENDS "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" "${MC2_DXC}" ${_glsl_bake_deps}
+            VERBATIM)
         list(APPEND MC2_VK_SPV_OUTPUTS "${_spv}")
     endforeach()
     file(GLOB MC2_VK_SLANG_STAGES CONFIGURE_DEPENDS
@@ -510,7 +516,6 @@ if(MC2_VULKAN)
         "${MC2_VK_SHADER_SRC_DIR}/*.frag.slang"
         "${MC2_VK_SHADER_SRC_DIR}/*.comp.slang")
     if(MC2_VK_SLANG_STAGES)
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
         find_program(MC2_SLANGC NAMES slangc HINTS ENV VULKAN_SDK PATH_SUFFIXES Bin bin REQUIRED)
         find_program(MC2_SPIRV_CROSS NAMES spirv-cross HINTS ENV VULKAN_SDK PATH_SUFFIXES Bin bin REQUIRED)
         # Conservative dependencies keep imports and ABI edits from leaving stale binaries.
@@ -527,7 +532,9 @@ if(MC2_VULKAN)
                 message(FATAL_ERROR "Duplicate GLSL/Slang shader output: ${_spv}")
             endif()
             set(_optargs "")
+            set(_opt_dep "")
             if(MC2_SPIRV_OPT)
+                set(_opt_dep "${MC2_SPIRV_OPT}")
                 set(_optargs --spirv-opt "${MC2_SPIRV_OPT}")
             endif()
             if(MC2_RT_RAY_CENSUS AND (_name STREQUAL "terrain_tier1_baked_rt.frag" OR _name STREQUAL "screen_shadow_rt.frag"))
@@ -539,6 +546,9 @@ if(MC2_VULKAN)
                     "${_src}" -o "${_spv}"
                     --slangc "${MC2_SLANGC}" --spirv-cross "${MC2_SPIRV_CROSS}" ${_optargs}
                 DEPENDS ${MC2_SLANG_DEPENDS}
+                    "${MC2_SLANGC}" "${MC2_SPIRV_CROSS}" ${_opt_dep}
+                    "${CMAKE_SOURCE_DIR}/scripts/shader_cache.py"
+                    "${CMAKE_SOURCE_DIR}/scripts/shader_common.py"
                     "${CMAKE_SOURCE_DIR}/3rdparty/smaa/SMAA.hlsl"
                     "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/slang_compile.py"
                     "${CMAKE_SOURCE_DIR}/tools/gpu_abi_gen.py"

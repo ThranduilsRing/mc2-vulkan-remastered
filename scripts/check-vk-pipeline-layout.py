@@ -380,9 +380,11 @@ def info_from_spv(cross, spv, base):
 def reflect_shader(glslc, cross, src, outdir, incdir, defines=(), alias=None):
     base = alias or os.path.basename(src)
     spv = os.path.join(outdir, base + ".spv")
-    r = subprocess.run([glslc, "-I", incdir, src, "-o", spv] + ["-D" + define for define in defines], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-    if r.returncode != 0:
-        return base, None, "glslc failed: " + r.stderr.strip().splitlines()[0] if r.stderr.strip() else "glslc failed"
+    sys.path.insert(0, os.path.join(ROOT, "tools", "shader_offline_build"))
+    import glsl_compile
+    ok, diagnostic = glsl_compile.compile_glsl(glslc, src, spv, ["-D" + define for define in defines], (incdir,))
+    if not ok:
+        return base, None, "glslc failed: " + (diagnostic or "unknown").splitlines()[0]
     return info_from_spv(cross, spv, base)
 
 

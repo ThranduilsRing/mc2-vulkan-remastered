@@ -250,7 +250,7 @@ def select_tests(mods, paths, index: "DepIndex | None" = None, declarations=None
     paths = [p.replace("\\", "/") for p in paths if p]
     if not paths or not mods:
         return [], {}
-    if any(p in RUNNER_PATHS for p in paths):
+    if any(p in RUNNER_PATHS or p.startswith("scripts/test_audit_site/") for p in paths):
         return list(mods), {p: "runner" for p in paths}
     index = index or DepIndex(ROOT)
     declarations = cc.load_decls(ROOT) if declarations is None else declarations
@@ -400,6 +400,8 @@ def board_share(jobs: int, board_dir: str | None = None, board_jobs: str | int |
             continue
         if label in PYTEST_ROWS:
             pytest += 1
+        elif label == "vk_shaders_compile":
+            others += int(os.environ.get("MC2_SHADER_JOBS", "1"))
         else:
             others += 1
     return max(jobs, (total - others) // max(1, pytest))
@@ -479,6 +481,7 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
             env.pop("MC2_GATE_BASE", None)  # selection belongs to this runner, not pytest's fixture repositories
             env.pop("MC2_BOARD_DIR", None)  # so does the board's slot map: a test that runs a board or a runner gets its own
             env.pop("MC2_BOARD_JOBS", None)
+            env.pop("MC2_SHADER_JOBS", None)
             w = split_workers(prior[mod], can_split)
             res = run_module(mod, env, workers=w) if w else run_module(mod, env)
             return res[1], res[3], res

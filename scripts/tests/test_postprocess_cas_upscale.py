@@ -41,9 +41,10 @@ def test_compiled_cas_reconstructs_every_tap(tmp_path):
     sdk = Path(os.environ.get("VULKAN_SDK", "")) / "Bin"
     compiler = shutil.which("glslangValidator") or str(sdk / "glslangValidator.exe")
     disassembler = shutil.which("spirv-dis") or str(sdk / "spirv-dis.exe")
-    subprocess.run([compiler, "-V", "-o", str(spv),
-                    str(ROOT / "shaders/vulkan/postprocess_visual.frag")], check=True,
-                   capture_output=True, **console_child.child_kwargs(redirected=True))
+    sys.path.insert(0, str(ROOT / "tools/shader_offline_build"))
+    import glsl_compile
+    ok, diagnostic = glsl_compile.compile_glsl(compiler, ROOT / "shaders/vulkan/postprocess_visual.frag", spv, ["-V"])
+    assert ok, diagnostic
     text = subprocess.check_output([disassembler, str(spv)], text=True,
                                    **console_child.child_kwargs(redirected=True))
     functions = {}

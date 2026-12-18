@@ -24,6 +24,8 @@ CLI (used by check-contracts.sh)
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import fnmatch
 import hashlib
 import json
@@ -272,10 +274,12 @@ def versions():
     return _versions
 
 
-def compute_key(repo, uni, cmd, specs):
+def compute_key(repo, uni, cmd, specs, *, tool_identity=None):
     nul, nl = bytes([0]), bytes([10])
     h = hashlib.sha256()
     h.update(versions().encode() + nul + cmd.encode() + nul + repr(sorted(specs)).encode() + nul)
+    if tool_identity is not None:
+        h.update(tool_identity.encode() + nul)
     items = [(p, uni.ident(p)) for p in row_inputs(repo, uni, cmd, specs)]
     for p, ident in items:
         h.update(p.encode() + nul + ident.encode() + nl)
@@ -284,6 +288,17 @@ def compute_key(repo, uni, cmd, specs):
         with open(os.path.join(dbg, hashlib.md5(cmd.encode()).hexdigest() + ".txt"), "w") as f:
             f.write(cmd + chr(10) + chr(10).join(p + " " + i for p, i in items) + chr(10))
     return h.hexdigest()
+
+
+def shader_row_key(repo, uni, cmd, specs):
+    sys.path.insert(0, str(Path(repo) / "tools"))
+    from check_vk_shaders import row_identity
+    # The trigger table catches shared C++/renderer changes too. The compile receipt depends on
+    # shader sources, flags and validation inputs, with compiler identities checked separately.
+    specs = [spec for spec in specs if spec not in ("GameOS", "RenderCore")]
+    specs.extend(("GameOS/gameos/CMakeLists.txt", "RenderCore/gpu_abi", "conftest.py",
+                  "scripts/tests/conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg"))
+    return compute_key(repo, uni, cmd, specs, tool_identity=row_identity(repo))
 
 
 def _shared_dir():
@@ -335,10 +350,11 @@ def main(argv):
         decls, cache = load_decls(repo), load_cache(repo)
         uni = Universe(repo)
         for label, cmd in rows:
-            if label not in decls or label in {"vk_shaders_compile", "audio_music_stream", "delivery_installs"}:
+            if label not in decls or label in {"audio_music_stream", "delivery_installs"}:
                 continue
             try:
-                key = compute_key(repo, uni, cmd, decls[label])
+                key_builder = shader_row_key if label == "vk_shaders_compile" else compute_key
+                key = key_builder(repo, uni, cmd, decls[label])
             except Exception:       # any doubt is a MISS (and, with no key, an uncached run)
                 continue
             print(f"{label}\t{key}\t{'HIT' if cache.get(label, {}).get('key') == key else 'MISS'}")

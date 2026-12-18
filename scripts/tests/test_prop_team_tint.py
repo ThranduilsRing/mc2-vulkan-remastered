@@ -10,17 +10,16 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child
 import shader_common
+sys.path.insert(0, str(ROOT / "tools/shader_offline_build"))
+import slang_compile
 
 
 @pytest.fixture(scope="module")
 def tint_spirv(tmp_path_factory):
     src = ROOT / "shaders/vulkan/color_prop_tier1.frag.slang"
     spv = tmp_path_factory.mktemp("team-tint") / "prop.spv"
-    subprocess.run([shader_common.find_tool('slangc'), str(src), '-I', str(ROOT / 'shaders/vulkan'),
-                    '-target', 'spirv', '-profile', 'spirv_1_5', '-matrix-layout-column-major',
-                    '-stage', 'fragment', '-entry', 'main', '-warnings-disable', '50011', '-o', str(spv)],
-                   check=True, capture_output=True,
-                   **console_child.child_kwargs(redirected=True))
+    ok, diagnostic = slang_compile.compile_raw(shader_common.find_tool("slangc"), src, "frag", spv)
+    assert ok, diagnostic
     text = subprocess.check_output([shader_common.find_tool("spirv-dis"), str(spv)],
                                    text=True, **console_child.child_kwargs(redirected=True))
     # Slang inlines propTeamTint. Bound the search to its one call site.

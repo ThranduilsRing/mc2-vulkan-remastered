@@ -1717,7 +1717,22 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def print_plan(root: str, p: dict, args, message: str, resolutions: dict, head_ref: str) -> tuple[bool, str | None]:
+def plan_python_scope():
+    """Reuse the dependency snapshot for every tip in a read-only merge plan."""
+    import run_tools_tests as rtt
+    import run_scripts_tests as rst
+
+    index = rtt.DepIndex(rtt.ROOT)
+    tools = rtt.discover()
+    scripts = rst.select_modules(rst.discover(), rst.load_ownership())
+
+    def select(paths):
+        return rtt.scoped_modules(tools, paths, index), rtt.scoped_modules(scripts, paths, index)
+
+    return select
+
+
+def print_plan(root: str, p: dict, args, message: str, resolutions: dict, head_ref: str, python_scope) -> tuple[bool, str | None]:
     """Print the dry-run plan of one tip. -> (would_abort, virtual head after this tip or None when it cannot continue)."""
     print(f"PLAN lane={p['sha'][:9]} head={p['head'][:9]} base={p['base'][:9]} "
           f"lane_files={len(p['lane_files'])} nifty_files={len(p['nifty_files'])} "
@@ -1729,15 +1744,14 @@ def print_plan(root: str, p: dict, args, message: str, resolutions: dict, head_r
         print("PLAN lane tip is already contained in HEAD: nothing to merge")
         return False, head_ref
     import contracts_cache as cc
-    import run_tools_tests as rtt
-    import run_scripts_tests as rst
     import merge_gate
     paths = p["lane_files"]
     board = Path(root, "scripts/check-contracts.sh")
     per_merge = set(re.findall(r'^run_check(?:_tri)?\s+"([^"]+)"', board.read_text(encoding="utf-8") if board.is_file() else "", re.M))
     print("PLAN contracts: " + (", ".join(sorted(cc.affected_rows(root, paths) & per_merge)) or "nightly"))
-    print("PLAN tools_tests: " + (", ".join(rtt.scoped_modules(rtt.discover(), paths)) or "nightly"))
-    print("PLAN scripts_tests: " + (", ".join(rtt.scoped_modules(rst.select_modules(rst.discover(), rst.load_ownership()), paths)) or "nightly"))
+    tools, scripts = python_scope(paths)
+    print("PLAN tools_tests: " + (", ".join(tools) or "nightly"))
+    print("PLAN scripts_tests: " + (", ".join(scripts) or "nightly"))
     print("PLAN laptop sim: " + (", ".join(merge_gate.laptop_sim_rows(paths)) or "nightly"))
     if p["overlap"]:
         raise Stop(4, "lane files are also dirty in the worktree:\n  " + "\n  ".join(p["overlap"]))
@@ -1764,6 +1778,14 @@ def plan_batch(root: str, args, refs: list[str], resolutions_for) -> bool:
     """Print the plan of every tip, each against the virtual result of the earlier ones (a conflicted tip's tree is used as is, so
     later tips are planned approximately). -> True when some tip would abort."""
     would_abort, head_ref, blocked = False, "HEAD", False
+    select = None
+
+    def python_scope(paths):
+        nonlocal select
+        if select is None:
+            select = plan_python_scope()
+        return select(paths)
+
     preview = (lane_merge_conflicts.ConflictPreview(root, args.conflict_dir, "HEAD", lambda f: is_generated(f) or is_regenerable(f))
                if getattr(args, "conflict_dir", None) else None)
     for i, ref in enumerate(refs, 1):
@@ -1776,7 +1798,7 @@ def plan_batch(root: str, args, refs: list[str], resolutions_for) -> bool:
         message = render_message(args.message, subject, i) if args.message else f"merge lane: {subject}"
         if blocked:
             print("PLAN (approximate: planned against the conflicted tree of an earlier tip)")
-        abort, head_ref = print_plan(root, p, args, message, resolutions, head_ref)
+        abort, head_ref = print_plan(root, p, args, message, resolutions, head_ref, python_scope)
         would_abort = would_abort or abort
         blocked = blocked or abort
         if head_ref is None:

@@ -1,6 +1,7 @@
 """main_red_alarm: merge-diff guard, post-push remote check and the red/unverified tick check (throwaway git repos only)."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -31,7 +32,10 @@ def _commit(repo, name, text):
     return _git(repo, "rev-parse", "HEAD")
 
 
-def _clone_pair(tmp_path):
+@pytest.fixture(scope="module")
+def pair_seed(tmp_path_factory):
+    """Build the common history once. Each test gets independent refs, index and files."""
+    tmp_path = tmp_path_factory.mktemp("main-red-pair")
     bare = tmp_path / "bare.git"
     console_child.run_console(subprocess.run, ["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
     work = tmp_path / "work"
@@ -39,32 +43,42 @@ def _clone_pair(tmp_path):
     _git(work, "checkout", "-q", "-B", "main")
     gated = _commit(work, "a.txt", "1")
     _git(work, "push", "-q", "origin", "main")
+    return tmp_path, gated
+
+
+def _clone_pair(tmp_path, pair_seed):
+    seed, gated = pair_seed
+    bare = tmp_path / "bare.git"
+    work = tmp_path / "work"
+    shutil.copytree(seed / "bare.git", bare)
+    shutil.copytree(seed / "work", work)
+    _git(work, "remote", "set-url", "origin", str(bare))
     return work, gated
 
 
-def test_guard_passes_when_pushed_main_is_the_gated_tree(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_guard_passes_when_pushed_main_is_the_gated_tree(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     assert mra.guard(str(work), gated, "origin/main", remote=True) == []
 
 
-def test_guard_refuses_a_diff_that_was_not_gated(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_guard_refuses_a_diff_that_was_not_gated(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     _commit(work, "b.txt", "extra hunk")
     _git(work, "push", "-q", "origin", "main")
     problems = mra.guard(str(work), gated, "origin/main")
     assert len(problems) == 1 and "b.txt" in problems[0] and "differs from the gated" in problems[0]
 
 
-def test_guard_remote_flags_a_push_that_did_not_land(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_guard_remote_flags_a_push_that_did_not_land(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     _commit(work, "c.txt", "local only")
     _git(work, "update-ref", "refs/remotes/origin/main", "HEAD")   # tracking ref ahead of the real remote
     problems = mra.guard(str(work), "origin/main", "origin/main", remote=True)
     assert len(problems) == 1 and "did not land" in problems[0]
 
 
-def test_guard_unresolvable_ref(tmp_path):
-    work, _ = _clone_pair(tmp_path)
+def test_guard_unresolvable_ref(tmp_path, pair_seed):
+    work, _ = _clone_pair(tmp_path, pair_seed)
     assert "cannot resolve" in mra.guard(str(work), "nope", "origin/main")[0]
 
 
@@ -78,8 +92,8 @@ def test_state_red_unverified_ok_pending():
     assert mra.state_of(tip, 0, {"b" * 40: {"status": "FAIL"}}, now, 30)[0] == "UNVERIFIED"   # a record for another sha does not count
 
 
-def test_record_roundtrip_and_check_exit_codes(tmp_path):
-    work, _ = _clone_pair(tmp_path)
+def test_record_roundtrip_and_check_exit_codes(tmp_path, pair_seed):
+    work, _ = _clone_pair(tmp_path, pair_seed)
     rec = str(tmp_path / "state" / "verify.json")
     args = ["--root", str(work), "--record-file", rec]
     assert mra.main(args + ["check", "--max-age-min", "0"]) == 1             # old enough, unrecorded -> UNVERIFIED
@@ -91,8 +105,8 @@ def test_record_roundtrip_and_check_exit_codes(tmp_path):
     assert mra.main(args + ["check"]) == 0
 
 
-def test_verify_records_the_gate_result(tmp_path):
-    work, _ = _clone_pair(tmp_path)
+def test_verify_records_the_gate_result(tmp_path, pair_seed):
+    work, _ = _clone_pair(tmp_path, pair_seed)
     rec = str(tmp_path / "v.json")
     args = ["--root", str(work), "--record-file", rec]
     tip = _git(work, "rev-parse", "origin/main")
@@ -103,8 +117,8 @@ def test_verify_records_the_gate_result(tmp_path):
 
 
 # ---- fetch failure and the default verify gate (watchdog-1) ----
-def test_failed_fetch_is_unverified_exit_1(tmp_path, capsys):
-    work, _ = _clone_pair(tmp_path)
+def test_failed_fetch_is_unverified_exit_1(tmp_path, pair_seed, capsys):
+    work, _ = _clone_pair(tmp_path, pair_seed)
     _git(work, "remote", "set-url", "origin", str(tmp_path / "does-not-exist.git"))
     rec = tmp_path / "rec.json"
     rc = mra.main(["--root", str(work), "--record-file", str(rec), "check"])
@@ -112,16 +126,16 @@ def test_failed_fetch_is_unverified_exit_1(tmp_path, capsys):
     assert rc == 1 and "UNVERIFIED" in cap.out and "fetch" in cap.err
 
 
-def test_failed_fetch_also_stops_verify(tmp_path, monkeypatch):
-    work, _ = _clone_pair(tmp_path)
+def test_failed_fetch_also_stops_verify(tmp_path, pair_seed, monkeypatch):
+    work, _ = _clone_pair(tmp_path, pair_seed)
     _git(work, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: (_ for _ in ()).throw(AssertionError("gate must not run")))
     assert mra.main(["--root", str(work), "--record-file", str(tmp_path / "r.json"), "verify"]) == 1
     assert not (tmp_path / "r.json").exists()
 
 
-def test_default_verify_is_box_build_unit_smoke_lite_recorded_per_sha(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_default_verify_is_box_build_unit_smoke_lite_recorded_per_sha(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     ran = []
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: ran.append((cmd, cwd)) or 0)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
@@ -133,8 +147,8 @@ def test_default_verify_is_box_build_unit_smoke_lite_recorded_per_sha(tmp_path, 
     assert mra.load(str(rec))[gated]["status"] == "PASS"
 
 
-def test_failing_verify_records_fail_for_that_sha(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_failing_verify_records_fail_for_that_sha(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 2)   # (3 is pc_run's deploy-infra exit, 76 its lock timeout: see test_infra_exits_*)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     rec = tmp_path / "rec.json"
@@ -143,8 +157,8 @@ def test_failing_verify_records_fail_for_that_sha(tmp_path, monkeypatch):
     assert mra.main(["--root", str(work), "--record-file", str(rec), "check"]) == 1
 
 
-def test_infra_exit_77_is_no_verdict_not_fail(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_infra_exit_77_is_no_verdict_not_fail(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 77)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     rec = tmp_path / "rec.json"
@@ -163,9 +177,9 @@ def test_reset_infra_demotes_only_exit_77_fails(tmp_path):
     assert d["a" * 40]["status"] == "NO_VERDICT" and d["b" * 40]["status"] == "FAIL"
 
 
-def test_retired_box_default_verify_runs_in_a_claimed_pool_root_at_the_tip(tmp_path, monkeypatch):
+def test_retired_box_default_verify_runs_in_a_claimed_pool_root_at_the_tip(tmp_path, pair_seed, monkeypatch):
     import make_wt
-    work, gated = _clone_pair(tmp_path)
+    work, gated = _clone_pair(tmp_path, pair_seed)
     calls, ran = [], []
     pool = str(tmp_path / "wt-pool-09")
     monkeypatch.setenv("MC2_BOX_RETIRED", "1")
@@ -178,9 +192,9 @@ def test_retired_box_default_verify_runs_in_a_claimed_pool_root_at_the_tip(tmp_p
     assert mra.load(rec)[gated]["status"] == "PASS"
 
 
-def test_retired_box_with_no_free_pool_root_is_no_verdict(tmp_path, monkeypatch):
+def test_retired_box_with_no_free_pool_root_is_no_verdict(tmp_path, pair_seed, monkeypatch):
     import make_wt
-    work, gated = _clone_pair(tmp_path)
+    work, gated = _clone_pair(tmp_path, pair_seed)
     monkeypatch.setenv("MC2_BOX_RETIRED", "1")
     monkeypatch.setattr(make_wt, "claim", lambda name, base=None: sys.exit("claim: all pool roots are busy"))
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: (_ for _ in ()).throw(AssertionError("gate must not run")))
@@ -208,15 +222,15 @@ def _pass_verify(work, tmp_path, monkeypatch):
     return mra.main(_args(work, tmp_path) + ["verify"])
 
 
-def test_verify_pass_removes_unverified_block_for_same_sha(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_verify_pass_removes_unverified_block_for_same_sha(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     p = _block(tmp_path, f"main_red_alarm: UNVERIFIED: main {gated[:9]} has no gate record 40 min after its commit (merges blocked: state/MERGE_BLOCKED)")
     assert _pass_verify(work, tmp_path, monkeypatch) == 0
     assert not p.exists()
 
 
-def test_verify_pass_removes_red_block_for_older_sha(tmp_path, monkeypatch):
-    work, old = _clone_pair(tmp_path)
+def test_verify_pass_removes_red_block_for_older_sha(tmp_path, pair_seed, monkeypatch):
+    work, old = _clone_pair(tmp_path, pair_seed)
     _commit(work, "n.txt", "new")
     _git(work, "push", "-q", "origin", "main")
     p = _block(tmp_path, f"main_red_alarm: RED: main {old[:9]} is RED: gate failed; block the next merge")
@@ -224,8 +238,8 @@ def test_verify_pass_removes_red_block_for_older_sha(tmp_path, monkeypatch):
     assert not p.exists()
 
 
-def test_check_ok_removes_block_and_fetch_failed_block(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_check_ok_removes_block_and_fetch_failed_block(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     mra.record(gated, "PASS", "", str(tmp_path / "state" / "main-verify.json"))
     monkeypatch.delenv("MC2_MERGE_BLOCKED_FILE", raising=False)
     p = _block(tmp_path, "main_red_alarm: UNVERIFIED: fetch failed")
@@ -233,23 +247,23 @@ def test_check_ok_removes_block_and_fetch_failed_block(tmp_path, monkeypatch):
     assert not p.exists()
 
 
-def test_block_for_newer_unknown_sha_is_kept(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_block_for_newer_unknown_sha_is_kept(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     p = _block(tmp_path, "main_red_alarm: RED: main deadbeef1 is RED: gate failed")
     assert _pass_verify(work, tmp_path, monkeypatch) == 0
     assert p.exists()
 
 
-def test_block_for_a_sha_newer_than_the_verified_tip_is_kept(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_block_for_a_sha_newer_than_the_verified_tip_is_kept(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     newer = _commit(work, "n.txt", "new")   # local only: origin/main stays at gated
     p = _block(tmp_path, f"main_red_alarm: RED: main {newer[:9]} is RED: gate failed")
     assert _pass_verify(work, tmp_path, monkeypatch) == 0
     assert p.exists()
 
 
-def test_block_written_by_another_tool_is_never_removed(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_block_written_by_another_tool_is_never_removed(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     p = _block(tmp_path, "owner freeze: hold all merges until 18:00")
     assert _pass_verify(work, tmp_path, monkeypatch) == 0
     assert p.exists()
@@ -265,15 +279,15 @@ def _verdict(tmp_path, head, verdict="PASS", complete=True):
     return str(p)
 
 
-def test_accept_records_pass_from_the_merges_own_gate_receipt(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_accept_records_pass_from_the_merges_own_gate_receipt(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     rec = str(tmp_path / "rec.json")
     assert mra.main(["--root", str(work), "--record-file", rec, "accept", "--verdict", _verdict(tmp_path, gated)]) == 0
     assert mra.load(rec)[gated]["status"] == "PASS"
 
 
-def test_accept_refuses_a_failed_incomplete_or_other_tree_receipt(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_accept_refuses_a_failed_incomplete_or_other_tree_receipt(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     rec = str(tmp_path / "rec.json")
     for bad in (_verdict(tmp_path, gated, "FAIL"), _verdict(tmp_path, gated, complete=False), str(tmp_path / "missing.json")):
         assert mra.main(["--root", str(work), "--record-file", rec, "accept", "--verdict", bad]) == 1
@@ -292,8 +306,8 @@ def _pass_verdict(tmp_path, head, **kw):
     return str(p)
 
 
-def test_push_receipt_needs_a_pass_for_the_exact_tree(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_push_receipt_needs_a_pass_for_the_exact_tree(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     assert mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated), "HEAD") == (True, gated)
     _commit(work, "b.txt", "survivor differs")          # surviving stack after a drop: new tree, old verdict
     ok, msg = mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated), "HEAD")
@@ -302,16 +316,16 @@ def test_push_receipt_needs_a_pass_for_the_exact_tree(tmp_path):
     assert mra.receipt_covers(str(work), _pass_verdict(tmp_path, new), "HEAD")[0]
 
 
-def test_push_receipt_refuses_partial_or_failed_verdicts(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_push_receipt_refuses_partial_or_failed_verdicts(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     assert not mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated, verdict="PARTIAL", complete=False))[0]
     assert not mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated, not_run=["det"]))[0]
     assert not mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated, failed=[{"name": "unit"}]))[0]
     assert not mra.receipt_covers(str(work), str(tmp_path / "missing.json"))[0]
 
 
-def test_push_command_refuses_without_receipt_and_pushes_with_one(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_push_command_refuses_without_receipt_and_pushes_with_one(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     new = _commit(work, "b.txt", "x")
     assert mra.main(["--root", str(work), "push"]) == 1
     assert mra.main(["--root", str(work), "push", "--verdict", _pass_verdict(tmp_path, gated)]) == 1
@@ -328,10 +342,10 @@ def _put(repo, files):
     return _git(repo, "rev-parse", "HEAD")
 
 
-def _gated_then_main_moves(tmp_path, main_files):
+def _gated_then_main_moves(tmp_path, pair_seed, main_files):
     """origin/main = base; the gated stack (a runtime file) sits on base; main moves by `main_files` during the gate; HEAD = the stack replayed onto
     the new main (what merge_run pushes after a tooling-only move, 12-17)."""
-    work, base = _clone_pair(tmp_path)
+    work, base = _clone_pair(tmp_path, pair_seed)
     gated = _put(work, {"code/x.cpp": "1"})
     _git(work, "checkout", "-q", "--detach", base)
     _put(work, main_files)
@@ -341,8 +355,8 @@ def _gated_then_main_moves(tmp_path, main_files):
     return work, gated
 
 
-def test_push_receipt_covers_the_gated_stack_replayed_over_tooling_only_main_commits(tmp_path):
-    work, gated = _gated_then_main_moves(tmp_path, {"tools/t.py": "1", "scripts/tests/test_t.py": "def test_t(): pass\n", "docs/n.md": "x"})
+def test_push_receipt_covers_the_gated_stack_replayed_over_tooling_only_main_commits(tmp_path, pair_seed):
+    work, gated = _gated_then_main_moves(tmp_path, pair_seed, {"tools/t.py": "1", "scripts/tests/test_t.py": "def test_t(): pass\n", "docs/n.md": "x"})
     v = _pass_verdict(tmp_path, gated)
     ok, msg = mra.receipt_covers(str(work), v, "HEAD")
     assert ok and msg.startswith(gated) and "3 tooling-only path(s)" in msg
@@ -357,21 +371,21 @@ def test_push_receipt_covers_the_gated_stack_replayed_over_tooling_only_main_com
     {"tools/pc_run.py": "x=1\n"},                          # the gate's own row runner
     {"CMakeLists.txt": "x"},
 ])
-def test_push_receipt_refuses_a_replay_over_runtime_or_gate_machinery_commits(tmp_path, main_files):
-    work, gated = _gated_then_main_moves(tmp_path, main_files)
+def test_push_receipt_refuses_a_replay_over_runtime_or_gate_machinery_commits(tmp_path, pair_seed, main_files):
+    work, gated = _gated_then_main_moves(tmp_path, pair_seed, main_files)
     ok, msg = mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated), "HEAD")
     assert not ok and next(iter(main_files)) in msg
 
 
-def test_push_receipt_refuses_a_tooling_file_whose_content_is_not_origin_mains(tmp_path):
-    work, gated = _gated_then_main_moves(tmp_path, {"tools/t.py": "1"})
+def test_push_receipt_refuses_a_tooling_file_whose_content_is_not_origin_mains(tmp_path, pair_seed):
+    work, gated = _gated_then_main_moves(tmp_path, pair_seed, {"tools/t.py": "1"})
     _put(work, {"tools/t.py": "2"})   # light, but nobody gated or pushed this content
     ok, msg = mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated), "HEAD")
     assert not ok and "tools/t.py" in msg
 
 
-def test_accept_records_pass_for_the_gated_stack_replayed_over_tooling_only_commits(tmp_path):
-    work, gated = _gated_then_main_moves(tmp_path, {"tools/t.py": "1"})
+def test_accept_records_pass_for_the_gated_stack_replayed_over_tooling_only_commits(tmp_path, pair_seed):
+    work, gated = _gated_then_main_moves(tmp_path, pair_seed, {"tools/t.py": "1"})
     _git(work, "push", "-q", "origin", "HEAD:main")
     head = _git(work, "rev-parse", "HEAD")
     rec = str(tmp_path / "rec.json")
@@ -379,8 +393,8 @@ def test_accept_records_pass_for_the_gated_stack_replayed_over_tooling_only_comm
     assert mra.load(rec)[head]["status"] == "PASS" and "tooling-only" in mra.load(rec)[head]["note"]
 
 
-def test_tooling_only_waiver(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_tooling_only_waiver(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     os.makedirs(work / "tools")
     _commit(work, "tools/x.py", "1")
     assert mra.tooling_only(str(work))[0]
@@ -389,8 +403,8 @@ def test_tooling_only_waiver(tmp_path):
 
 
 @pytest.mark.parametrize("rc", [3, 76, 77])
-def test_infra_exits_are_no_verdict_not_fail(tmp_path, monkeypatch, rc):
-    work, gated = _clone_pair(tmp_path)
+def test_infra_exits_are_no_verdict_not_fail(tmp_path, pair_seed, monkeypatch, rc):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: rc)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     rec = tmp_path / "rec.json"
@@ -398,8 +412,8 @@ def test_infra_exits_are_no_verdict_not_fail(tmp_path, monkeypatch, rc):
     assert mra.load(str(rec))[gated]["status"] == "NO_VERDICT"
 
 
-def test_failed_gate_exit_1_is_fail(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_failed_gate_exit_1_is_fail(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 1)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     rec = tmp_path / "rec.json"
@@ -407,8 +421,8 @@ def test_failed_gate_exit_1_is_fail(tmp_path, monkeypatch):
     assert mra.load(str(rec))[gated]["status"] == "FAIL"
 
 
-def test_verify_is_single_flight_per_sha(tmp_path, monkeypatch):
-    work, gated = _clone_pair(tmp_path)
+def test_verify_is_single_flight_per_sha(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     rec = tmp_path / "rec.json"
     ran = []
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: ran.append(1) or 0)
@@ -444,8 +458,8 @@ def _commit_pin(repo, trailer=None):
     return _git(repo, "rev-parse", "HEAD")
 
 
-def test_guard_flags_untrailered_pin_commit(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_guard_flags_untrailered_pin_commit(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     bad = _commit_pin(work)
     _commit_pin(work, "Repin-Sim: mc2_10 -- AI change")
     wrong = _commit_pin(work, "Repin-Sim: mc2_24 -- wrong mission")
@@ -453,8 +467,8 @@ def test_guard_flags_untrailered_pin_commit(tmp_path):
     assert [p.split(":")[0] for p in problems] == [f"undeclared sim re-pin in {wrong[:9]}", f"undeclared sim re-pin in {bad[:9]}"]
 
 
-def test_guard_since_defaults_to_newest_pass_ancestor(tmp_path):
-    work, gated = _clone_pair(tmp_path)
+def test_guard_since_defaults_to_newest_pass_ancestor(tmp_path, pair_seed):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     rec = str(tmp_path / "verify.json")
     mra.record(gated, "PASS", path=rec)
     mra.record(_commit_pin(work, "Repin-Sim: mc2_10 -- x"), "FAIL", path=rec)
@@ -484,8 +498,8 @@ def test_light_paths(paths, light):
     assert mra.light_paths(paths)[0] is light
 
 
-def _tooling_repo(tmp_path, touch):
-    work, gated = _clone_pair(tmp_path)
+def _tooling_repo(tmp_path, pair_seed, touch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
     rec = str(tmp_path / "rec.json")
     mra.record(gated, "PASS", path=rec)
     (work / "tools").mkdir(exist_ok=True)
@@ -497,8 +511,8 @@ def _tooling_repo(tmp_path, touch):
     return work, gated, tip, rec
 
 
-def test_tooling_only_tip_inherits_green_after_quick_check(tmp_path, monkeypatch):
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+def test_tooling_only_tip_inherits_green_after_quick_check(tmp_path, pair_seed, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["tools/a.py"])
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     calls = []
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: calls.append(cmd) or 0)
@@ -508,8 +522,8 @@ def test_tooling_only_tip_inherits_green_after_quick_check(tmp_path, monkeypatch
     assert len(calls) <= 1 and all("pytest" in c for c in map(" ".join, calls))   # only the quick pytest ran, never the box gate
 
 
-def test_quick_check_failure_is_fail(tmp_path, monkeypatch):
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+def test_quick_check_failure_is_fail(tmp_path, pair_seed, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["tools/a.py"])
     (work / "scripts" / "tests").mkdir(parents=True)
     _commit(work, "scripts/tests/test_q.py", "def test_q():\n    assert True\n")
     _git(work, "push", "-q", "origin", "main")
@@ -519,10 +533,10 @@ def test_quick_check_failure_is_fail(tmp_path, monkeypatch):
     assert mra.load(rec)[mra.rev(str(work), "origin/main")]["status"] == "FAIL"
 
 
-def test_quick_check_on_a_tree_that_lost_files_is_no_verdict_not_fail(tmp_path, monkeypatch):
+def test_quick_check_on_a_tree_that_lost_files_is_no_verdict_not_fail(tmp_path, pair_seed, monkeypatch):
     """7817d171bd (12-16): pytest died collecting a checkout whose cmake/ vanished and main went falsely RED. A red run on a tree missing
     tracked files is retried once in a fresh checkout, and a second broken tree is NO_VERDICT, never FAIL."""
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py", "tools/b.py"])
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["tools/a.py", "tools/b.py"])
     (work / "scripts" / "tests").mkdir(parents=True)
     tip = _commit(work, "scripts/tests/test_q.py", "def test_q():\n    assert True\n")
     _git(work, "push", "-q", "origin", "main")
@@ -539,8 +553,8 @@ def test_quick_check_on_a_tree_that_lost_files_is_no_verdict_not_fail(tmp_path, 
     assert mra.load(rec)[tip]["status"] == "NO_VERDICT"
 
 
-def test_quick_check_retry_on_lost_files_can_still_pass(tmp_path, monkeypatch):
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py", "tools/b.py"])
+def test_quick_check_retry_on_lost_files_can_still_pass(tmp_path, pair_seed, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["tools/a.py", "tools/b.py"])
     (work / "scripts" / "tests").mkdir(parents=True)
     tip = _commit(work, "scripts/tests/test_q.py", "def test_q():\n    assert True\n")
     _git(work, "push", "-q", "origin", "main")
@@ -563,9 +577,9 @@ def test_quick_check_retry_on_lost_files_can_still_pass(tmp_path, monkeypatch):
     ("import no_such_module_xyz\n\ndef test_q():\n    pass\n", "FAIL", 1),       # collection error on a WHOLE tree is still a FAIL
     ("def test_q():\n    assert True\n", "PASS", 0),
 ])
-def test_quick_check_runs_real_pytest_on_a_whole_checkout(tmp_path, monkeypatch, body, status, rc):
+def test_quick_check_runs_real_pytest_on_a_whole_checkout(tmp_path, pair_seed, monkeypatch, body, status, rc):
     """No run_gate mock: the real pytest runs in the real scratch checkout (hooks off). Broken tooling still fails; green passes."""
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["tools/a.py"])
     (work / "scripts" / "tests").mkdir(parents=True)
     _commit(work, "scripts/tests/test_q.py", body)
     _git(work, "push", "-q", "origin", "main")
@@ -575,8 +589,8 @@ def test_quick_check_runs_real_pytest_on_a_whole_checkout(tmp_path, monkeypatch,
     assert not [p for p in os.listdir(tmp_path) if p.startswith("main-quick-")]   # scratch checkout and hooks dir removed
 
 
-def test_syntax_error_in_changed_py_fails_quick_check(tmp_path, monkeypatch):
-    work, gated, tip, rec = _tooling_repo(tmp_path, [])
+def test_syntax_error_in_changed_py_fails_quick_check(tmp_path, pair_seed, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, [])
     (work / "tools").mkdir(exist_ok=True)
     _commit(work, "tools/bad.py", "def (:\n")
     _git(work, "push", "-q", "origin", "main")
@@ -585,8 +599,8 @@ def test_syntax_error_in_changed_py_fails_quick_check(tmp_path, monkeypatch):
     assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 1
 
 
-def test_runtime_tip_still_gets_the_full_gate(tmp_path, monkeypatch):
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py", "code/b.cpp"])
+def test_runtime_tip_still_gets_the_full_gate(tmp_path, pair_seed, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["tools/a.py", "code/b.cpp"])
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     calls = []
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: calls.append(cmd) or 0)
@@ -594,28 +608,28 @@ def test_runtime_tip_still_gets_the_full_gate(tmp_path, monkeypatch):
     assert "box_run.py" in " ".join(calls[0]) and not mra.load(rec)[tip]["note"].startswith("inherited")
 
 
-def test_inherited_pass_is_not_a_base_so_the_diff_stays_cumulative(tmp_path):
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+def test_inherited_pass_is_not_a_base_so_the_diff_stays_cumulative(tmp_path, pair_seed):
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["tools/a.py"])
     mra.record(tip, "PASS", "inherited green from x", rec)
     assert mra.full_pass_base(str(work), "HEAD", rec) == gated
 
 
-def test_check_never_blocks_a_pending_tooling_only_tip(tmp_path, monkeypatch, capsys):
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+def test_check_never_blocks_a_pending_tooling_only_tip(tmp_path, pair_seed, monkeypatch, capsys):
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["tools/a.py"])
     monkeypatch.setenv("MC2_QUICK_KICK", "0")
     rc = mra.main(["--root", str(work), "--record-file", rec, "check", "--max-age-min", "0"])
     assert rc == 0 and "PENDING" in capsys.readouterr().out
 
 
-def test_check_still_flags_unverified_runtime_tip(tmp_path, monkeypatch):
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["code/b.cpp"])
+def test_check_still_flags_unverified_runtime_tip(tmp_path, pair_seed, monkeypatch):
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["code/b.cpp"])
     monkeypatch.setenv("MC2_QUICK_KICK", "0")
     assert mra.main(["--root", str(work), "--record-file", rec, "check", "--max-age-min", "0"]) == 1
 
 
-def test_quick_check_runs_the_callers_contract_and_its_red_is_fail(tmp_path, monkeypatch):
+def test_quick_check_runs_the_callers_contract_and_its_red_is_fail(tmp_path, pair_seed, monkeypatch):
     """merge_gate's script_callers row went red on every merge after a tooling-only push added an uncalled test file (16:24)."""
-    work, gated, tip, rec = _tooling_repo(tmp_path, ["tools/a.py"])
+    work, gated, tip, rec = _tooling_repo(tmp_path, pair_seed, ["tools/a.py"])
     _commit(work, "tools/callers.py", "print('fixture')\n")
     _git(work, "push", "-q", "origin", "main")
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
@@ -627,9 +641,9 @@ def test_quick_check_runs_the_callers_contract_and_its_red_is_fail(tmp_path, mon
 
 
 # ---- brief 192: a tooling-only push runs the merge's contracts row (lint + scoped contracts + changed pytest files) before it lands ----
-def _scripts_repo(tmp_path, base_ret="1"):
+def _scripts_repo(tmp_path, pair_seed, base_ret="1"):
     """origin/main holds scripts/x.py and its test (base PASS recorded); returns (work, base sha, record file)."""
-    work, gated = _clone_pair(tmp_path)
+    work, gated = _clone_pair(tmp_path, pair_seed)
     (work / "scripts" / "tests").mkdir(parents=True)
     _commit(work, "scripts/x.py", f"def f():\n    return {base_ret}\n")
     base = _commit(work, "scripts/tests/test_x.py",
@@ -673,8 +687,8 @@ def _pc_run_present(work):
     _git(work, "fetch", "-q", "origin")
 
 
-def test_tooling_push_refused_when_an_untouched_test_breaks(tmp_path, monkeypatch, capsys):
-    work, base, rec = _scripts_repo(tmp_path)
+def test_tooling_push_refused_when_an_untouched_test_breaks(tmp_path, pair_seed, monkeypatch, capsys):
+    work, base, rec = _scripts_repo(tmp_path, pair_seed)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     calls = []
     monkeypatch.setattr(mra, "run_logged", _fake_pc_run(calls), raising=False)
@@ -686,8 +700,8 @@ def test_tooling_push_refused_when_an_untouched_test_breaks(tmp_path, monkeypatc
     assert tip not in mra.load(rec)
 
 
-def test_green_tooling_push_lands_and_records_pass(tmp_path, monkeypatch):
-    work, base, rec = _scripts_repo(tmp_path)
+def test_green_tooling_push_lands_and_records_pass(tmp_path, pair_seed, monkeypatch):
+    work, base, rec = _scripts_repo(tmp_path, pair_seed)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     calls = []
     monkeypatch.setattr(mra, "run_logged", _fake_pc_run(calls), raising=False)
@@ -703,8 +717,8 @@ def test_green_tooling_push_lands_and_records_pass(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("rc,text", [(77, "[pc_run] repo=work\n"), (127, ""), (1, "Traceback\nModuleNotFoundError: No module named 'smoke_lib'\n")])
-def test_tooling_push_infra_is_no_verdict_never_fail(tmp_path, monkeypatch, capsys, rc, text):
-    work, base, rec = _scripts_repo(tmp_path)
+def test_tooling_push_infra_is_no_verdict_never_fail(tmp_path, pair_seed, monkeypatch, capsys, rc, text):
+    work, base, rec = _scripts_repo(tmp_path, pair_seed)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     monkeypatch.setattr(mra, "run_logged", _fake_pc_run([], rcs={"contracts": rc}, texts={"contracts": text}), raising=False)
     tip = _commit(work, "scripts/y.py", "Y = 1\n")
@@ -715,8 +729,8 @@ def test_tooling_push_infra_is_no_verdict_never_fail(tmp_path, monkeypatch, caps
     assert mra.load(rec).get(tip, {}).get("status") != "FAIL"
 
 
-def test_tooling_push_reuses_a_pass_receipt(tmp_path, monkeypatch, capsys):
-    work, base, rec = _scripts_repo(tmp_path)
+def test_tooling_push_reuses_a_pass_receipt(tmp_path, pair_seed, monkeypatch, capsys):
+    work, base, rec = _scripts_repo(tmp_path, pair_seed)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     reused = "[pc_run] repo=work\n[pc_run] row=contracts reused PASS receipt (same tree abc) saved=140s log=E:/x/contracts.log\n"
     monkeypatch.setattr(mra, "run_logged", _fake_pc_run([], rcs={"contracts": 0}, texts={"contracts": reused}), raising=False)
@@ -727,8 +741,8 @@ def test_tooling_push_reuses_a_pass_receipt(tmp_path, monkeypatch, capsys):
     assert _git(work, "ls-remote", "origin", "main").split()[0] == tip
 
 
-def test_known_red_passes_only_ids_red_on_origin_main_too(tmp_path, monkeypatch, capsys):
-    work, base, rec = _scripts_repo(tmp_path, base_ret="2")   # origin/main is already red on test_x
+def test_known_red_passes_only_ids_red_on_origin_main_too(tmp_path, pair_seed, monkeypatch, capsys):
+    work, base, rec = _scripts_repo(tmp_path, pair_seed, base_ret="2")   # origin/main is already red on test_x
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     monkeypatch.setenv("MC2_W135_QUEUE", str(tmp_path / "W135.txt"))
     monkeypatch.setattr(mra, "run_logged", _fake_pc_run([]), raising=False)
@@ -741,8 +755,8 @@ def test_known_red_passes_only_ids_red_on_origin_main_too(tmp_path, monkeypatch,
     assert mra.load(rec).get(tip, {}).get("status") != "PASS"   # a red main is not called green
 
 
-def test_known_red_refused_when_the_id_is_green_on_origin_main(tmp_path, monkeypatch, capsys):
-    work, base, rec = _scripts_repo(tmp_path)   # base green
+def test_known_red_refused_when_the_id_is_green_on_origin_main(tmp_path, pair_seed, monkeypatch, capsys):
+    work, base, rec = _scripts_repo(tmp_path, pair_seed)   # base green
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     monkeypatch.setenv("MC2_W135_QUEUE", str(tmp_path / "W135.txt"))
     monkeypatch.setattr(mra, "run_logged", _fake_pc_run([]), raising=False)
@@ -752,8 +766,8 @@ def test_known_red_refused_when_the_id_is_green_on_origin_main(tmp_path, monkeyp
     assert _git(work, "ls-remote", "origin", "main").split()[0] == base
 
 
-def test_quick_run_uses_the_contracts_row_when_the_tree_has_pc_run(tmp_path, monkeypatch):
-    work, base, rec = _scripts_repo(tmp_path)
+def test_quick_run_uses_the_contracts_row_when_the_tree_has_pc_run(tmp_path, pair_seed, monkeypatch):
+    work, base, rec = _scripts_repo(tmp_path, pair_seed)
     _pc_run_present(work)
     mra.record(_git(work, "rev-parse", "HEAD"), "PASS", path=rec)
     tip = _commit(work, "scripts/x.py", "def f():\n    return 2\n")
@@ -777,9 +791,9 @@ def test_contracts_row_cap_fits_the_board_it_runs(monkeypatch):
     assert mra.CONTRACTS_FULL_ROW_TIMEOUT >= 2 * 1080
 
 
-def test_post_push_check_scopes_the_board_to_the_last_full_pass(tmp_path, monkeypatch):
+def test_post_push_check_scopes_the_board_to_the_last_full_pass(tmp_path, pair_seed, monkeypatch):
     # The quick check against the last full PASS used to run every pytest module against the parked branch (MC2_CONTRACTS_FULL alone).
-    work, base, rec = _scripts_repo(tmp_path)
+    work, base, rec = _scripts_repo(tmp_path, pair_seed)
     _pc_run_present(work)
     passed = _git(work, "rev-parse", "HEAD")
     _commit(work, "scripts/y.py", "Y = 1\n")
@@ -805,11 +819,11 @@ def test_post_push_check_scopes_the_board_to_the_last_full_pass(tmp_path, monkey
     assert "MC2_GATE_BASE" not in seen["contracts"][0] and "MC2_CONTRACTS_FULL" not in seen["contracts"][0]
 
 
-def test_tooling_push_runs_the_whole_tree_ratchets_and_a_red_one_refuses_with_an_alarm(tmp_path, monkeypatch, capsys):
+def test_tooling_push_runs_the_whole_tree_ratchets_and_a_red_one_refuses_with_an_alarm(tmp_path, pair_seed, monkeypatch, capsys):
     """12-17: 73310fc252 (pak_pin.py) and b33a4c4843 (row_watchdog.py) pushed tooling-only without test_new_drive_paths / background_launch,
     which their scoped board never selected; main went red and the next merges failed on it. A push that changes any .py runs the ratchets
     in its pytest row; a red push is refused with the tooling_push_red alarm (state/guard-alarms + a W135 GUARD line)."""
-    work, base, rec = _scripts_repo(tmp_path)
+    work, base, rec = _scripts_repo(tmp_path, pair_seed)
     _commit(work, "scripts/tests/test_new_drive_paths.py", "def test_ratchet():\n    assert True\n")
     _git(work, "push", "-q", "origin", "main")
     _git(work, "fetch", "-q", "origin")

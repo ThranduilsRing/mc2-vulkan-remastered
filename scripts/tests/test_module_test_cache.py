@@ -264,3 +264,52 @@ def test_save_keeps_a_concurrent_runs_modules(tmp_path, monkeypatch):
     b.save()
     fresh = mtc.ModuleTestCache(str(repo), "t")
     assert fresh.lookup("first", "cmd") and fresh.lookup("second", "cmd")
+
+
+def test_module_pass_reuses_pytest_and_import_inputs_between_checkouts(tmp_path, monkeypatch):
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    warm = tmp_path / "warm"
+    fresh = tmp_path / "fresh"
+    for root in (warm, fresh):
+        (root / "tests").mkdir(parents=True)
+        (root / "tools").mkdir()
+        (root / "tools/helper.py").write_text("VALUE = 1\n")
+        (root / "pytest.ini").write_text("[pytest]\n")
+        (root / "tests/test_one.py").write_text(
+            "from tools.helper import VALUE\ndef test_one():\n    assert VALUE == 1\n")
+    (warm / "build64-ninja").mkdir()
+    (warm / "tools/build-output").mkdir()
+    label = "tests/test_one.py"
+    cache = mtc.ModuleTestCache(str(warm), "checkout")
+    env, audit = cache.new_audit()
+    result = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", label],
+                            cwd=warm, env=env, capture_output=True, text=True,
+                            **console_child.child_kwargs(redirected=True))
+    assert result.returncode == 0, result.stderr + result.stdout
+    cache.finish(label, "pytest", audit, True, 0.1, None)
+    assert "pytest:tests" in cache.entries[label]["dir_views"][""]
+    assert "import:helper" in cache.entries[label]["dir_views"]["tools"]
+    cache.save()
+
+    replay = mtc.ModuleTestCache(str(fresh), "checkout")
+    assert replay.lookup(label, "pytest"), replay.miss
+    (fresh / "pytest.py").write_text("raise RuntimeError('would shadow the installed pytest')\n")
+    assert not replay.lookup(label, "pytest")
+    assert replay.miss[label] == "directory inputs changed:  (import:pytest)"
+    (fresh / "pytest.py").unlink()
+    (fresh / "new_plugin-1.0.dist-info").mkdir()
+    assert not replay.lookup(label, "pytest")
+    assert replay.miss[label] == "directory inputs changed:  (metadata)"
+
+
+def test_explicit_root_scan_still_checks_the_full_listing(tmp_path, monkeypatch):
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    repo = _repo(tmp_path)
+    with (repo / "prog.py").open("a") as f:
+        f.write("print(os.listdir('.'))\n")
+    cache = mtc.ModuleTestCache(str(repo), "root_scan")
+    _run(cache, repo)
+    assert "" in cache.entries["m"]["dirs"]
+    assert cache.lookup("m", "cmd")
+    (repo / "build-something").mkdir()
+    assert not cache.lookup("m", "cmd")

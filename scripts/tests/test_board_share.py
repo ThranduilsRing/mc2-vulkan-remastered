@@ -42,6 +42,16 @@ def test_share_takes_only_the_idle_slots_split_between_pytest_rows(tmp_path):
     assert rtt.board_share(1, board_dir=str(tmp_path), board_jobs=6) == 6      # the last long pole gets the whole board
 
 
+def test_share_reserves_the_active_shader_workers(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_SHADER_JOBS", "3")
+    _slot(tmp_path, 0, "scripts_tests")
+    _slot(tmp_path, 1, "tools_tests")
+    _slot(tmp_path, 2, "vk_shaders_compile")
+    assert rtt.board_share(1, board_dir=str(tmp_path), board_jobs=6) == 1
+    _slot(tmp_path, 2, "vk_shaders_compile", done=True)
+    assert rtt.board_share(1, board_dir=str(tmp_path), board_jobs=6) == 3
+
+
 def _run_all_width(monkeypatch, tmp_path, board_jobs, others_running):
     board = tmp_path / "board"
     board.mkdir()

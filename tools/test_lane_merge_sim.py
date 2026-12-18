@@ -12,6 +12,7 @@ from test_lane_merge import (  # noqa: F401
     _no_receipts_by_default,
     _sim_evidence,
     _stage_fixture,
+    base_repo,
     env,
     git,
     parents,
