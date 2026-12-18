@@ -284,7 +284,8 @@ void Mission::topUpCoopRoster() {
             numParts, static_cast<std::uint32_t>(parts[numParts].objectWID), spawned, spawned->getPilot()});
         orderRecipients.back().partIncarnation = nextPartIncarnation++;
         orderRecipients.back().pilotIncarnation = nextPilotIncarnation++;
-        mc2::fmt::print_err("[MP_ROSTER v1] spawned part={} slot={} of={}\n", numParts, n, target);
+        if (mc2_diag::tagRequested("MP_ROSTER"))
+            mc2::fmt::print_err("[MP_ROSTER v1] spawned part={} slot={} of={}\n", numParts, n, target);
     }
 }
 void Mission::admitAuthoredRoutes() {
