@@ -1,6 +1,7 @@
 #include "Platform/Clock.hpp"
 #include "Platform/NativeFile.hpp"
 #include "Platform/Process.hpp"
+#include "Platform/DataPath.hpp"
 #include "../mclib/campaign_mod_catalogue.h"
 #include "../mclib/mc2x_catalogue.h"
 #include "PlayerFrontEnd.h"
@@ -297,7 +298,7 @@ std::future<std::vector<CampaignMenuEntry>> scanPackMissions() {
         for (auto& entry : modMissionEntries(scanModCampaigns("mods", true), hidden))
             result.push_back({std::move(entry.key), std::move(entry.text), std::move(entry.group)});
         // MODDING-07.2: catalogue missions not installed; a missing or malformed catalogue adds nothing.
-        std::ifstream file("data/defs/ui/mc2x_catalogue.json", std::ios::binary);
+        auto file = mc2::platform::OpenDataStream("data/defs/ui/mc2x_catalogue.json", std::ios::binary);
         if (file) {
             const auto catalogue = mc2::mc2x_catalogue::parse(std::string(std::istreambuf_iterator<char>(file), {}),
                                                               mc2::mc2x_catalogue::installedMods("mods"));
