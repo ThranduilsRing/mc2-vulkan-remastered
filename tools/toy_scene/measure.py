@@ -61,8 +61,8 @@ POSES = {
     "close": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=25.0, dist=220.0, note="inland, close 25 deg"),
     "obl12": dict(x=-1280.0, y=2816.0, yaw=215.0, elev=12.0, dist=900.0, note="inland, 12 deg, looking the other way"),
     # toy_scene: the toy draws this pose from its synthetic shoreline scene (real water, 17x17 patch); the mc2_01 patch scene has no water group
-    # (its mission pak patch does not load in the toy installs), so the water pass is only measurable here. The game side ignores the key.
-    "shore_low": dict(x=2816.0, y=2176.0, yaw=35.0, elev=12.0, dist=420.0, toy_scene="shoreline", note="shoreline spot (mission vertex 72,33), low oblique"),
+    # (its mission pak patch does not load in the toy installs), so the water pass is only measurable here. The game side ignores the key. toy_yaw: the synthetic shoreline has its sea on -y, so the toy looks seaward (yaw 200) to put the water in frame (35 faced the land: water 0.025 ms).
+    "shore_low": dict(x=2816.0, y=2176.0, yaw=35.0, elev=12.0, dist=420.0, toy_scene="shoreline", toy_yaw=200.0, note="shoreline spot (mission vertex 72,33), low oblique"),
     "shore_obl15": dict(x=2816.0, y=2176.0, yaw=35.0, elev=15.0, dist=700.0, note="shoreline spot, 15 deg"),
 }
 DEFAULT_POSES = "inland_low,pulled,close,obl12"
@@ -230,7 +230,7 @@ def run_toy(a, pose, toggles, scratch, tag):
     cy = round(MAP_HALF_VERTS - p["y"] / STEP)
     frames = 120 * (a.skip_windows + a.windows) + 2
     cmd = [str(a.exe), "--headless", "--no-ui", "--frames", str(frames), "--res", f"{w}x{h}", "--hfov", str(a.hfov), "--patch", str(a.patch_side),
-           "--crop", str(a.crop), "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", p.get("toy_scene", a.scene), "--preset", a.preset,
+           "--crop", str(a.crop), "--center", f"{cx},{cy}", "--camera", f"{p.get('toy_yaw', p['yaw'])},{p['elev']},{p['dist']}", "--scene", p.get("toy_scene", a.scene), "--preset", a.preset,
            "--time", "0", "--tag", tag]
     cmd += a.toy_args or []
     env = dict(os.environ)
@@ -380,7 +380,7 @@ def watch(a):
     cx, cy = round(MAP_HALF_VERTS + p["x"] / STEP), round(MAP_HALF_VERTS - p["y"] / STEP)
     w, h = (int(round(v * a.toy_pixel_scale ** 0.5 / 2)) * 2 for v in a.res)
     cmd = [str(a.exe), "--headless", "--no-ui", "--frames", "100000", "--res", f"{w}x{h}", "--hfov", str(a.hfov), "--patch", str(a.patch_side), "--crop", str(a.crop),
-           "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", p.get("toy_scene", a.scene), "--preset", a.preset, "--time", "0", "--watch-src", str(ROOT / "shaders" / "vulkan")]
+           "--center", f"{cx},{cy}", "--camera", f"{p.get('toy_yaw', p['yaw'])},{p['elev']},{p['dist']}", "--scene", p.get("toy_scene", a.scene), "--preset", a.preset, "--time", "0", "--watch-src", str(ROOT / "shaders" / "vulkan")]
     env = dict(os.environ, MC2_VULKAN_SPV_DIR=a.spv_dir, MC2_VK_DEVICE=gpu_env(a.gpu))
     env["PATH"] = str(SDK) + os.pathsep + env.get("PATH", "")   # the toy's shader reload spawns glslangValidator / spirv-opt from PATH
     proc = subprocess.Popen(cmd, cwd=a.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **console_child.child_kwargs(redirected=True))
