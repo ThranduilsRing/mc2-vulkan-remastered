@@ -312,8 +312,11 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
                 sizeof(u.staticLightSpaceMatrix));
     mc2_vk_shadow_island_get_object_matrix(u.staticLightSpaceMatrix);
     u.lightingEnabled = feed.lightingEnabled ? 1 : 0;
-    u.reserved220 = g_terrainAuthoredMaterialsOnly ? (g_terrainAuthoredDetailNormal ? 2.0f : 1.0f) : 0.0f;
-    u.enableShadows   = (feed.lightingEnabled && feed.shadowsEnabled && s->shadowReady) ? 1 : 0;
+    // TERRAIN-04.3 (MC2_TERRAIN_MOON_LOOK, authored-only terrain only; 0 = the shipped look): bit 2 = the authored detail normal adds a
+    // finer octave (reserved220 3), bit 1 = no biome cliff rock on steep faces (concreteDetail bit 8 below).
+    const int moonLook = g_terrainAuthoredMaterialsOnly ? mc2::gate::get<"MC2_TERRAIN_MOON_LOOK">() : 0;
+    u.reserved220 = g_terrainAuthoredMaterialsOnly ? (g_terrainAuthoredDetailNormal ? ((moonLook & 2) != 0 ? 3.0f : 2.0f) : 1.0f) : 0.0f;
+    u.enableShadows  = (feed.lightingEnabled && feed.shadowsEnabled && s->shadowReady) ? 1 : 0;
     // VK-TERRAIN-DETAIL: normal perturbation. detailReady is only 1 once the GL
     // matNormalArray actually imported (else the FS uses the macro-slope-only
     // normal — still a big win over flat-up, and never a hole).
@@ -329,7 +332,8 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     u.bakedDetail    = s->bakedDetailReady ? 15 : 0;   // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8)
     u.concreteDetail = (concreteLadder && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
-    if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
+    // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission); MC2_TERRAIN_MOON_LOOK bit 1 keeps it off (owner 11-25: no cliff texture on the moon).
+    if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty() && (moonLook & 1) == 0) u.concreteDetail |= 8;
     if (u.concreteDetail && g_terrainBiomeArid) u.concreteDetail |= 4;    // TERRAIN-BIOME (bit 4: arid cliff/talus/ripple material)
     if (u.concreteDetail && g_terrainBiomeArid && g_terrainBiomeNoTalusBlocks) u.concreteDetail |= 16;   // bit 16: no scattered talus lumps
     if (u.concreteDetail && s->cliffDisplacementFlat && mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) u.concreteDetail |= 32;   // bit 32: no cliff displacement reads

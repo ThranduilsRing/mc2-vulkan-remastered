@@ -30,8 +30,21 @@ float3 mv_authoredDetailNormal(float2 worldXY, float2 uvDx, float2 uvDy) {
     float fade = mv_detailFade(mv_detailTexelGM * scale);
     if (fade <= 0.0) return float3(0.0);
     float2 uv = worldXY * (uT.detailTiling / MATV_WU_PER_TILE) * scale;
-    return 0.7 * uT.normalFlatStrength * fade * mv_detailDecode(hexTileGrad(u_matNormalArray,
+    float3 n = mv_detailDecode(hexTileGrad(u_matNormalArray,
         float(MAT_LAYER_ROCK), uv, uvDx * scale, uvDy * scale, 1.0, true, float4(0.5)).rgb);
+    // TERRAIN-04.3 (MC2_TERRAIN_MOON_LOOK bit 2 -> reserved220 3): a second, 4x finer octave of the same authored normal, offset so its
+    // hex cells never line up with the broad tap's; it fades by its own texel footprint, so mid and far ground keep today's look.
+    // Callers read only .xy (the tilt), so the two octaves' tilts add. reserved220 <= 2 returns today's expression unchanged.
+    if (uT.reserved220 > 2.5) {
+        const float fineK = 4.0;
+        float fadeF = mv_detailFade(mv_detailTexelGM * scale * fineK);
+        float3 fine = float3(0.0);
+        if (fadeF > 0.0)
+            fine = 0.6 * fadeF * mv_detailDecode(hexTileGrad(u_matNormalArray, float(MAT_LAYER_ROCK), uv * fineK + float2(0.37, 0.61),
+                uvDx * (scale * fineK), uvDy * (scale * fineK), 1.0, true, float4(0.5)).rgb);
+        return 0.7 * uT.normalFlatStrength * (fade * n + fine);
+    }
+    return 0.7 * uT.normalFlatStrength * fade * n;
 }
 // Desaturated soil falls into the colour classifier's rock remainder. Give its
 // flat areas turf relief/AO without changing the authored colour or steep rock.
