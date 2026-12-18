@@ -296,21 +296,12 @@ static void drawBracketSet (const Stuff::Vector4D& upperLeft, const Stuff::Vecto
 	Stuff::Vector4D			pos2;
 	Stuff::Vector4D			ul, br;
 
-<<<<<<< HEAD
-	ul.x = o.upperLeft.x;
-	ul.y = o.upperLeft.y;
-	ul.z = HUD_DEPTH;
-
-	br.x = o.lowerRight.x;
-	br.y = o.lowerRight.y;
-=======
 	ul.x = upperLeft.x - grow;
 	ul.y = upperLeft.y - grow;
 	ul.z = HUD_DEPTH;
 
 	br.x = lowerRight.x + grow;
 	br.y = lowerRight.y + grow;
->>>>>>> 8fa50283a5 (draft(ACCESS-08): high-contrast cursor, thick selection, health bar size)
 	br.z = HUD_DEPTH;
 
 	pos1.x = ul.x;
@@ -533,18 +524,11 @@ void Appearance::drawBarsFrom (const OverlayRecord& o)
 	//-----------------------------------------
 	// Change to GOS DrawQuad code for HWare!!
 	float			offset = 8.0 * eye->getScaleFactor();		//Remember, EVEN numbers!!!
-<<<<<<< HEAD
-	float			trueWidth = WIDTH * eye->getScaleFactor() * 2;
-	float			trueHeight = HEIGHT * eye->getScaleFactor();
-	float			topY = o.upperLeft.y - offset - trueHeight;
-	float			leftX = floor((o.upperLeft.x + o.lowerRight.x)/2.f - trueWidth / 2);
-=======
 	const float		barScale = mc2::access::healthBarScale(mc2::options::current().healthBarSize);   // ACCESS-08, 1.0 = stock
 	float			trueWidth = WIDTH * eye->getScaleFactor() * 2 * barScale;
 	float			trueHeight = HEIGHT * eye->getScaleFactor() * barScale;
-	float			topY = upperLeft.y - offset - trueHeight;
-	float			leftX = floor((upperLeft.x + lowerRight.x)/2.f - trueWidth / 2);
->>>>>>> 8fa50283a5 (draft(ACCESS-08): high-contrast cursor, thick selection, health bar size)
+	float			topY = o.upperLeft.y - offset - trueHeight;
+	float			leftX = floor((o.upperLeft.x + o.lowerRight.x)/2.f - trueWidth / 2);
 	
 	DWORD					color;
 	
