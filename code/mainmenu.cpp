@@ -827,6 +827,51 @@ void MainMenu::update()
 			return;
 		}
 	}
+	// MC2_BOOT_CAREER=<company name> (GAMEPLAY-18.5 test hook): one-shot, with the Carver V campaign mod mounted. Starts a career company
+	// (LogisticsData::startCareer), freezes the first offered contract and launches it the way the career window does, then RESTART
+	// enters MissionBegin for that mission. Proof runs pair it with MC2_SOAK_AUTOWIN; a refusal is printed and the menu stays.
+	// GAMEPLAY-18.6: when the contract's mission returns here at debrief, the hook settles it and launches the next offer; after the
+	// second contract settles it prints "boot-career: done" (and a soak run ends), so one run proves two contracts in a row.
+	{
+		static bool s_bootCareerFired = false;
+		static int s_bootCareerSettled = 0;
+		static bool s_bootCareerStopped = false;   // a refusal ends the hook (no retry every frame)
+		const std::string bootCareer = mc2::gate::str<"MC2_BOOT_CAREER">();   // "" when unset or empty
+		const bool atDebrief = s_bootCareerFired && !s_bootCareerStopped && LogisticsData::instance &&
+			LogisticsData::instance->career.phase == mc2::career::Phase::debrief;
+		if ( ( !s_bootCareerFired || atDebrief ) && !bootCareer.empty() && LogisticsData::instance && !introMovie )
+		{
+			auto& data = *LogisticsData::instance;
+			std::string why;
+			if ( !s_bootCareerFired )
+			{
+				s_bootCareerFired = true;
+				why = data.startCareer( bootCareer, prefs.gameRules );
+			}
+			else if ( why = data.settleCareer(); why.empty() && ++s_bootCareerSettled >= 2 )
+			{
+				mc2::fmt::print_err( "boot-career: done contracts={} cbills={}\n", s_bootCareerSettled, data.getCBills() );
+				if ( mc2::gate::get<"MC2_SOAK_AUTOWIN">() )
+					gos_TerminateApplication();
+				return;
+			}
+			if ( why.empty() )
+			{
+				const auto offers = data.careerOffers();
+				why = offers.empty() ? std::string( "no contract is offered" )
+					: !data.career.accept( offers.front() ) ? std::string( "the first offer could not be frozen" ) : data.launchCareerContract();
+			}
+			if ( !why.empty() )
+			{
+				s_bootCareerStopped = true;
+				mc2::fmt::print_err( "boot-career: FAILED: {}\n", why );
+				return;
+			}
+			mc2::fmt::print_err( "boot-career: launched {}\n", data.career.contract->source.mission );
+			status = RESTART;
+			return;
+		}
+	}
 
 	// MC2_BOOT_TO_SCREEN=encyclopedia: headless boot straight into the
 	// Mechlopedia from the main menu (mirrors MM_MSG_ENCYCLOPEDIA, no fade so
@@ -1579,7 +1624,8 @@ void MainMenu::render()
 	if (!coopOpen && !bOptions && !bDrawMechlopedia && !bLoad && !bSave && !bLoadSingle && !bLoadCampaign &&
 		!xDelta && !yDelta && !promptToQuit && !promptToDisconnect) {
 		if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && (intro.allAnimObjectsDone() || introOver))
-			mc2::career::drawPreview();
+			if ( mc2::career::drawPreview( prefs.gameRules ) == mc2::career::Action::launch )
+				status = RESTART;   // GAMEPLAY-18.7: the career contract's mission is the campaign's current one; MissionBegin takes it
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
 		float x = button->globalLeft(), y = button->globalTop(), w = button->width(), h = button->height();
 		float width = Environment.screenWidth, height = Environment.screenHeight;

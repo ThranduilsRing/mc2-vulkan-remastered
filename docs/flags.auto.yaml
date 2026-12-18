@@ -135,6 +135,14 @@ flags:
     doc: "Directory the Save Camera Bookmark button writes into; empty = ./saved_bookmarks."
     smoke_passthrough: true
     verified: true
+  - name: MC2_BOOT_CAREER
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    doc: "Test hook (GAMEPLAY-18.5): with Carver V mounted, the main menu starts a career for this company and launches its first contract."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_BOOT_INFO
     kind: Int
     default: 0

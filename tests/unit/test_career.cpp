@@ -47,6 +47,9 @@ std::string replaceOnce(std::string text, const std::string& from, const std::st
     const auto at = text.find(from); REQUIRE(at != std::string::npos);
     return text.replace(at, from.size(), to);
 }
+// The caller's side of a settle (LogisticsData::settleCareer): pay the contract's own delta into the ledger once, then mirror it.
+// Here the ledger is the career's own mirror (no logistics in a unit test).
+bool payAndSettle(State& s, long id) { return s.settle(id, s.funds + s.settlementDelta()); }
 State rosterCompany() {
     State s; REQUIRE(s.start("Test Company", 100000));
     s.pilots.push_back({"pilot-a", 0}); s.pilots.push_back({"pilot-b", 2});
@@ -60,18 +63,18 @@ TEST_CASE("Career: finish settle save accept second contract, through a real FIT
     CatalogGenerator generator(catalog);
     REQUIRE(company.accept(generator.offers(company).at(0)));
     const auto id = company.contract->id;
-    CHECK_FALSE(company.settle(id));
+    CHECK_FALSE(payAndSettle(company, id));
     REQUIRE(company.launch(catalog[0]));
     REQUIRE(company.finish(id, {true, 3000}));
     // Interrupted at debrief: save, reload, settle, save, reload.
     const auto first = build("loop1", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
     State restored;
     withFile("loop1r", first, [&](FitIniFile& f) { REQUIRE(read(f, restored) == Read::ok); });
-    REQUIRE(restored.settle(id));
+    REQUIRE(payAndSettle(restored, id));
     CHECK(restored.funds == 122000);
     CHECK(restored.day == 1);
     CHECK(restored.reputation == 1);
-    CHECK_FALSE(restored.settle(id));
+    CHECK_FALSE(payAndSettle(restored, id));
     const auto second = build("loop2", [&](FitIniFile& f) { REQUIRE(save(f, restored, "") == Save::wrote); });
     State again;
     withFile("loop2r", second, [&](FitIniFile& f) { REQUIRE(read(f, again) == Read::ok); });
@@ -79,12 +82,12 @@ TEST_CASE("Career: finish settle save accept second contract, through a real FIT
     CHECK(again.pilots.at(1).readyDay == 2);
     CHECK(again.mechs.at(0).pilot == "pilot-a");
     CHECK(again.mechs.at(1).pilot.empty());
-    CHECK_FALSE(again.settle(id));
+    CHECK_FALSE(payAndSettle(again, id));
     REQUIRE(again.accept(generator.offers(again).at(0)));
     CHECK(again.contract->id == id + 1);
     REQUIRE(again.launch(catalog[0]));
     REQUIRE(again.finish(id + 1, {false, 5000}));
-    REQUIRE(again.settle(id + 1));
+    REQUIRE(payAndSettle(again, id + 1));
     CHECK(again.funds == 117000);
     CHECK(again.reputation == 0);
 }
@@ -169,9 +172,9 @@ TEST_CASE("Career: mutators keep the state inside what the archive accepts") {
     REQUIRE(s.launch(catalog[0]));
     REQUIRE(s.finish(1, {true, 0}));
     s.reputation = maxReputation;
-    CHECK_FALSE(s.settle(1));                           // a settle that would pass the archive bound is refused
+    CHECK_FALSE(payAndSettle(s, 1));                           // a settle that would pass the archive bound is refused
     s.reputation = 0;
-    REQUIRE(s.settle(1));
+    REQUIRE(payAndSettle(s, 1));
     CHECK(valid(s));
 }
 

@@ -2313,6 +2313,137 @@
    "count": 1
   },
   {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "company",
+    "campaign",
+    "pilots",
+    "mechs",
+    "cbills"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "cbills",
+    "delta"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "mission",
+    "played",
+    "won",
+    "cbills"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "played"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "won",
+    "delta",
+    "cbills_before",
+    "cbills",
+    "funds",
+    "day",
+    "reputation"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mission"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mission",
+    "reason",
+    "qualify"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mod",
+    "mission",
+    "approved",
+    "fingerprint",
+    "reason"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mod",
+    "mission",
+    "fingerprint",
+    "contract"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "pilots",
+    "mechs",
+    "cbills_before",
+    "cbills",
+    "kept"
+   ],
+   "count": 1
+  },
+  {
    "tag": "CEMENT_DIAG",
    "ver": -1,
    "stream": "stdout",
@@ -16587,6 +16718,7 @@
   "BUILD_FINGERPRINT",
   "CAMERA_PARK",
   "CAMPAIGN_PICKER",
+  "CAREER",
   "COMMAND_REPLAY",
   "CONFIG",
   "CONTACT_VIS",
