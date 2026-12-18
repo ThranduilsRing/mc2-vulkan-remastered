@@ -661,6 +661,13 @@ void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT 
 bool stockMouseReaches() { return stockMouseReachesGui(hidesGui()); }
 bool possessing() { return g.mech && enabled(); }
 View view() { return g.view; }
+bool hidesOwnBody(const BattleMech* m) { return isPossessed(m) && possessing() && g.view == View::Cockpit; }
+std::optional<CockpitLens> cockpitLens() {
+	if (!possessing() || g.view != View::Cockpit) return std::nullopt;
+	constexpr float nearCm = 10.0f;
+	constexpr float horizontalFovDeg = 90.0f;
+	return cockpitLensFor(nearCm, horizontalFovDeg, worldUnitsPerMeter);
+}
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)
 
 // The session holds raw object pointers across frames. A new mission, a load, or a removed mech leaves them dangling, so every entry point
