@@ -1095,8 +1095,7 @@ int main(int argc, char** argv) {
             mc2::options::RenderOptions next = mc2::options::current();
             next.shadowQuality = next.shadowQuality == 2 ? 1 : 2;
             mc2::options::publish(next);
-            std::printf("toy_scene shadow_quality_toggle frame=%u option=%d
-", g_mc2RenderFrame, int(next.shadowQuality));
+            std::printf("toy_scene shadow_quality_toggle frame=%u option=%d\n", g_mc2RenderFrame, int(next.shadowQuality));
         }
         if (!options.fxTune.empty() && g_mc2RenderFrame % 10 == 0) {   // live tuning: edit the file, the next frames use it
             static std::filesystem::file_time_type stamp{};
