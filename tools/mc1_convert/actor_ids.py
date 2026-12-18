@@ -48,6 +48,7 @@ class Slots:
 class IdPlan:
     groups: list[Mc1Group] = field(default_factory=list)                 # runtime groups (what the FIT gets)
     remap: dict[tuple[int, int], Slots] = field(default_factory=dict)    # only entries that differ from identity
+    deferred: list[int] = field(default_factory=list)                    # runtime ids of movers placed with Exists = 0
     loose: list[int] = field(default_factory=list)                       # runtime ids of ungrouped movers, part order
 
     def loose_id(self, literal: int) -> int | None:
@@ -136,6 +137,9 @@ def build_plan(mission: Mc1Mission, loose: bool = False) -> IdPlan:
             plan.groups.append(Mc1Group(cmdr, g, tuple(groups[g])))
     if loose:
         _group_loose(mission, plan)
+    absent = {p.index for p in mission.parts if not p.exists}
+    plan.deferred = sorted(mover_id(g.commander, g.group, i) for g in plan.groups
+                           for i, m in enumerate(g.mates[:GROUP_SLOTS]) if m in absent)
     return plan
 
 
@@ -310,7 +314,20 @@ function mc1IsWithinArea(integer Unit, position Point, real Radius) : boolean;
 endfunction;
 
 """
+    if plan.deferred:
+        checks = [_DEFERRED_CHECK.format(id=i) for i in plan.deferred]
+        out += _IS_DEAD.format(first=MIN_MOVER_PART_ID - 1, checks=NL.join(checks))
     return out
+
+
+NL = chr(10)
+TAB = chr(9)
+_DEFERRED_CHECK = NL.join([TAB * 4 + "if (Unit == {id}) then", TAB * 5 + "return(FALSE);", TAB * 4 + "endif;"])
+_IS_DEAD = NL.join([
+    "function mc1IsDead(integer Unit) : boolean;", "", TAB + "code", "",
+    TAB * 2 + "// A mover placed with Exists = 0 waits for the script's objectCreate: MC1 does not count it dead yet.",
+    TAB * 2 + "if (Unit > {first}) then", TAB * 3 + "if (objectExists(Unit) == 0) then", "{checks}", TAB * 3 + "endif;",
+    TAB * 2 + "endif;", TAB * 2 + "return(isDead(Unit));", "", "endfunction;", "", ""])
 
 
 def names_loose_movers(*sources: str) -> bool:

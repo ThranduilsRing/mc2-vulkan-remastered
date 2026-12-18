@@ -335,8 +335,8 @@ _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorf
             "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage",
             "settrainspeed": "mc1SetTrainSpeed", "numvehicletype": "mc1NumVehicleType",
             "numalive": "mc1NumAlive", "numdead": "mc1NumDead",
-            "getvehicleid": "mc1VehicleID", "inhotspot": "mc1InHotSpot", "iswithinarea": "mc1IsWithinArea"}
-_MISSION_ONLY = frozenset({"numalive", "numdead", "numvehicletype", "iswithinarea"})
+            "isdead": "mc1IsDead", "getvehicleid": "mc1VehicleID", "inhotspot": "mc1InHotSpot", "iswithinarea": "mc1IsWithinArea"}
+_MISSION_ONLY = frozenset({"isdead", "numalive", "numdead", "numvehicletype", "iswithinarea"})
 _ID_CALLS = frozenset({"getvehicleid", "inhotspot"})
 _INT = re.compile(r"^\s*(\d+)\s*$")
 
@@ -379,7 +379,7 @@ def _edits(src: str, anchors: dict, report: RewriteReport, skip: frozenset = fro
                 continue
             edits.append((call.open_paren + 1, call.close_paren, f"{anchor.cell[0]},{anchor.cell[1]}"))
             report.anchors_rewritten += 1
-        elif low in _RENAMES and low not in skip:
+        elif low in _RENAMES and low not in skip and (low != "isdead" or (plan is not None and plan.deferred)):
             edits.append((call.name_start, call.name_start + len(call.name), _RENAMES[low]))
             report.renamed_calls[low] = report.renamed_calls.get(low, 0) + 1
     for tok in abl_text.tokenize(src):
