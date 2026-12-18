@@ -37,6 +37,11 @@ inline bool autoPauseDue(bool requested, bool enabled, bool multiplayer, bool pa
 // under-attack latch the sim only writes it, so a determinism chain cannot see it.
 inline std::atomic<bool>& objectivePauseLatch() { static std::atomic<bool> latch{false}; return latch; }
 inline void objectivePauseRequest() { objectivePauseLatch().store(true, std::memory_order_relaxed); }
+// Mission start/reset: a request raised by the previous mission (or a reset objective) must never pause the next one.
+inline void autoPauseReset() {
+    autoPauseLatch().store(false, std::memory_order_relaxed);
+    objectivePauseLatch().store(false, std::memory_order_relaxed);
+}
 // Both latches are taken (cleared) every frame whatever the options say, so a stale request never fires later.
 struct AutoPauseOptions { bool underAttack = false; bool objective = false; };
 inline bool autoPauseTake(AutoPauseOptions options, bool multiplayer, bool paused, bool ending) {
