@@ -140,3 +140,48 @@ def test_not_run_rows_fail_the_matrix(tmp_path):
     rc = fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game), "--toy-dir", str(toy), "--out", str(tmp_path / "out"),
                    "--game-bg", "seq_0001.png", "--not-run", "smoke:low12:no loadout"])
     assert rc == 1 and "NOT RUN: no loadout" in (tmp_path / "out" / "parity.md").read_text()
+
+
+def _bg_arm(tmp_path, name, t, fired=False, shift=False):
+    d = tmp_path / name
+    d.mkdir()
+    (d / "run_sequence.log").write_text("[FX_FORCE_SPAWN loop] event=mech_fire slot=0 scenarioTime=1.0\n" if fired else "")
+    (d / "seq_0003.json").write_text(json.dumps({"sim_identity": {"scenario_time": t}}))
+    bg = np.full((200, 300, 3), 60, np.uint8)
+    if shift:
+        bg[20:160, 20:200] += 90
+    Image.fromarray(bg).save(d / "seq_0003.png")
+    return d
+
+
+def _report_same_time(tmp_path, game, toy, manifest, *bg_dirs):
+    rc = fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game), "--toy-dir", str(toy), "--out", str(tmp_path / "out"),
+                   "--bg-dir", *map(str, bg_dirs)])
+    return rc, (tmp_path / "out" / "parity.md").read_text()
+
+
+def test_same_time_no_fire_arm_is_the_background(tmp_path):
+    game, toy, manifest = _fixture(tmp_path)
+    rc, md = _report_same_time(tmp_path, game, toy, manifest, _bg_arm(tmp_path, "bgA", 5.3), _bg_arm(tmp_path, "bgB", 5.29))
+    assert rc == 0 and "| ppc | low12 | 1 |" in md and "match" in md
+
+
+def test_same_time_arm_that_fired_or_is_off_time_is_rejected(tmp_path):
+    game, toy, manifest = _fixture(tmp_path)
+    rc, md = _report_same_time(tmp_path, game, toy, manifest, _bg_arm(tmp_path, "bgF", 5.3, fired=True))
+    assert rc == 1 and "INVALID: BACKGROUND ARM FIRED" in md
+    rc, md = _report_same_time(tmp_path, game, toy, manifest, _bg_arm(tmp_path, "bgT", 9.0))
+    assert rc == 1 and "INVALID: NO SAME-TIME BACKGROUND" in md
+
+
+def test_same_time_arm_with_a_moved_scene_is_a_cluttered_mask(tmp_path):
+    game, toy, manifest = _fixture(tmp_path)
+    rc, md = _report_same_time(tmp_path, game, toy, manifest, _bg_arm(tmp_path, "bgS", 5.3, shift=True))
+    assert rc == 1 and "INVALID: MASK COVERS" in md
+
+
+def test_fx_line_from_the_fire_log():
+    log = ("[FX_FORCE_SPAWN bank] slot=0 master=145 name=PPC rc=0 mech=-4928.0,-5397.3,400.8 facing=1.000,0.000 aim=-4552.2,-5397.3,400.8\n"
+           "[FX_FORCE_SPAWN packet] kind=bolt pos=-4903.5,-5383.6,440.2 tip=-4902.5,-5383.6,440.0 hit=-4552.2,-5397.3,400.8 aim=0,0,0 heading=87.77\n")
+    assert fpj.fx_line_from_log(log) == ("24.5,13.7,39.4,375.8,0.0,0.0", (-4928.0, -5397.3))
+    assert fpj.fx_line_from_log("no volley") is None

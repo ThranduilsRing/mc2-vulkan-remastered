@@ -118,3 +118,9 @@ explosion, smoke) into toy jobs (a fire frame and a no-fire background per game 
 `fx_toy_batch.py` runs the jobs on one GPU hold; `fx_parity_jobs.py report` writes `parity.md` / `parity.csv` (per frame, and one
 median row per effect) and the pick sheets. The bars in the table (px_diff <= 25%, IoU >= 0.5, length within 20%) are provisional
 reporting bars, not owner-set acceptance; the look call stays the owner's.
+
+## Same-scenario-time fire/no-fire game pair (MECHS-FX-08 s4)
+
+- The scenario clock is not the render frame: two runs of one mission start it 1-13 s apart at the same `--start-frame`. Capture the fire arm (`MC2_FX_FORCE_SPAWN=3..8`) and two no-fire arms (`MC2_LOG=1`, no fixture) with `--frames 200`, then pair by `sim_identity.scenario_time`: `fx_parity_jobs.py jobs --bg-dir NOFIRE1 NOFIRE2 --from-log --preset night` keeps the fire frames both arms cover and derives `--fx-line` from the log; `report --bg-dir NOFIRE1 NOFIRE2` pairs each frame (`fx_ages.match_bg`, within 0.04 s), rejects an arm that logged a volley, and masks pixels that change between the two no-fire runs.
+- Fixture: `tests/visual/bookmarks/mc2_10_fx_fire_pair.json` (mc2_10 Zeus: PPC = slot 0, Large Laser = slot 5; mc2_01/03/05 carry no medium laser or pulse laser).
+- Measured 12-18 (sha b060f55dfa): game pairs VALID for PPC and Large Laser; toy MISMATCH (PPC px_diff 97 %, toy mask ~100k px vs game ~2k: the toy PPC's light brightens a whole terrain block).
