@@ -15,9 +15,16 @@ void registerBuiltinUpscalers();
 // Picks the effective provider for a native-AA resolve of scene (wanted = the AA option allows it), fills the
 // per-frame contract and prepares it. Moves the temporal-consumer registration (scene jitter) and providerPhases()
 // with the active provider. Returns the active provider, or nullptr for the native path.
+// displayW/H = 0 means native (display == scene); below native pass the swapchain size and the provider upscales.
 RenderCore::IUpscalerProvider* selectUpscaler(RenderCore::IUpscalerProvider*& active, const VkImageResource& scene,
                                               const VkImageResource* depth, bool wanted, uint32_t frame,
-                                              RenderCore::UpscalerFrame& f);
+                                              RenderCore::UpscalerFrame& f, uint32_t displayW = 0, uint32_t displayH = 0);
+
+// Engine mode: when the scene renders below the swapchain size (renderScale < 1), resolve with the temporal provider
+// instead of the spatial upscale. Default false (spatial). Runtime only; no options.cfg key. Mechs write the reactive
+// and transparency masks at 1.0 (dispatchUpscaler), so mech pixels take no history.
+void setFsrBelowNative(bool on);
+bool fsrBelowNative();
 
 // Adds the command list and the engine motion-vector / reactive images (render size) to the frame and dispatches.
 bool dispatchUpscaler(RenderCore::IUpscalerProvider& up, RenderCore::UpscalerFrame& f, VkCommandBuffer cb,
