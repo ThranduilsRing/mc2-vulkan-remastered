@@ -3,6 +3,7 @@
 #include "doctest.h"
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "../../GameOS/gameos/terrain_deform_stamp.h"
@@ -205,4 +206,24 @@ TEST_CASE("terrain_deform_stamp: toy flag parser") {
         CHECK_FALSE(parseCrater(bad, c));
     }
     CHECK_FALSE(parseCrater(nullptr, c));
+}
+
+TEST_CASE("terrain_deform_stamp: parser rejects nonfinite, huge and inexact seed inputs; stamp survives huge coordinates") {
+    Crater c;
+    for (const char* bad : {"crater:nan,0,100", "crater:inf,0,100", "crater:0,0,inf", "crater:0,0,100,nan", "crater:1e30,0,100", "crater:0,0,1e30",
+                            "crater:0,0,100,10,1.5", "crater:0,0,100,10,16777218", "crater:0,0,100,10,4294967296", "crater:0,0,100,10,inf",
+                            "crater:0,0,100,10,nan", "crater:0,0,100,10,5,"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(parseCrater(bad, c));
+    }
+    REQUIRE(parseCrater("crater:0,0,100,10,16777216", c));
+    CHECK(c.seed == 16777216u);
+    std::vector<float> grid(17 * 17, 0.0f);
+    Crater far;
+    far.cx = 1.0e30f; far.cy = -1.0e30f; far.radius = 100.0f; far.depth = 10.0f;
+    CHECK(stamp(grid.data(), 17, 0.0f, 0.0f, 32.0f, far).empty());   // far off the grid: nothing written, no int overflow
+    far.radius = 1.0e30f;
+    CHECK_NOTHROW(stamp(grid.data(), 17, 0.0f, 0.0f, 32.0f, far));   // grid-covering reach clamps to the grid (no int overflow)
+    far.cx = std::numeric_limits<float>::quiet_NaN(); far.radius = 100.0f;
+    CHECK(stamp(grid.data(), 17, 0.0f, 0.0f, 32.0f, far).empty());
 }

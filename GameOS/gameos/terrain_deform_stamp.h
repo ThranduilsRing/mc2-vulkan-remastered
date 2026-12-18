@@ -203,10 +203,15 @@ inline Rect stamp(float* grid, int side, float originX, float originY, float spa
     Rect rc;
     if (!grid || side <= 0 || spacing <= 0.0f || c.amount <= 0.0f || c.radius <= 0.0f) return rc;
     const float rr = reach(c);
-    rc.x0 = std::max(0, int(std::floor((c.cx - rr - originX) / spacing)));
-    rc.x1 = std::min(side - 1, int(std::ceil((c.cx + rr - originX) / spacing)));
-    rc.y0 = std::max(0, int(std::floor((originY - (c.cy + rr)) / spacing)));
-    rc.y1 = std::min(side - 1, int(std::ceil((originY - (c.cy - rr)) / spacing)));
+    if (!std::isfinite(rr) || !std::isfinite(c.cx) || !std::isfinite(c.cy) || !std::isfinite(originX) || !std::isfinite(originY)) return rc;
+    // Clamp in float before the int conversion: a huge coordinate must not overflow it.
+    const float top = float(side - 1);
+    const auto cell = [&](float v) { return int(std::clamp(v, 0.0f, top)); };
+    rc.x0 = cell(std::floor((c.cx - rr - originX) / spacing));
+    rc.x1 = cell(std::ceil((c.cx + rr - originX) / spacing));
+    rc.y0 = cell(std::floor((originY - (c.cy + rr)) / spacing));
+    rc.y1 = cell(std::ceil((originY - (c.cy - rr)) / spacing));
+    if (c.cx + rr < originX || c.cx - rr > originX + top * spacing || c.cy + rr < originY - top * spacing || c.cy - rr > originY) return Rect{};
     if (rc.empty()) return Rect{};
     for (int j = rc.y0; j <= rc.y1; ++j)
         for (int i = rc.x0; i <= rc.x1; ++i)
@@ -246,14 +251,19 @@ inline bool parseCrater(const char* text, Crater& out) {
         ++count;
         p = end;
         if (*p == '\0') break;
-        if (*p != ',') return false;
+        if (*p != ',' || count == 5) return false;   // a comma after the fifth value (trailing or a sixth) is malformed
         ++p;
     }
     if (*p != '\0' || count < 3 || !(v[2] > 0.0f)) return false;
+    constexpr float kMaxWorld = 1.0e6f;   // far beyond any map; keeps every later float and int conversion in range
+    for (int i = 0; i < std::min(count, 4); ++i) if (!std::isfinite(v[i]) || std::fabs(v[i]) > kMaxWorld) return false;
     Crater c;
     c.cx = v[0]; c.cy = v[1]; c.radius = v[2];
     c.depth = count >= 4 ? v[3] : c.radius * study::kDepthStudy / study::kRimStudy;
-    if (count == 5) { if (v[4] < 0.0f) return false; c.seed = uint32_t(v[4]); }
+    if (count == 5) {   // an integer a float holds exactly (<= 2^24), so the seed is never silently rounded
+        if (!(v[4] >= 0.0f) || v[4] > 16777216.0f || v[4] != std::floor(v[4])) return false;
+        c.seed = uint32_t(v[4]);
+    }
     if (!(c.depth >= 0.0f)) return false;
     out = c;
     return true;
