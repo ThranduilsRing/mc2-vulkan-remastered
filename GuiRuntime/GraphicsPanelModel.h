@@ -5,6 +5,7 @@
 // maps to values, each row has a real config key, and no player option is left without a row. Header-only like render_options.h.
 #pragma once
 #include "../Gates/render_options.h"
+#include <string_view>
 
 namespace mc2::options::gfxpanel {
 
@@ -156,9 +157,6 @@ inline Preset detectPreset(const RenderOptions& r, const Toggles& t) {
     return Preset::Custom;
 }
 
-// The ray-traced rows: forced off (and shown disabled) on a card without ray queries.
-inline bool rowNeedsRayTracing(const Row& row) { return row.rb == &RenderOptions::rtSunShadows || row.rb == &RenderOptions::rtTreeShadows; }
-
 // Value access for one row, as an int (bool rows 0/1). Sliders use the float member directly.
 inline int rowValue(const Row& row, const RenderOptions& r, const Toggles& t) {
     if (row.rb) return r.*row.rb ? 1 : 0;
@@ -171,5 +169,33 @@ inline void setRowValue(const Row& row, RenderOptions& r, Toggles& t, int v) {
     else if (row.ri) r.*row.ri = v;
     else if (row.tb) t.*row.tb = v != 0;
 }
+
+// When a changed row takes effect: Now (live), Accept (written on ACCEPT), NextMission (read at mission load), Restart. Derived from the row,
+// matching its help text; the panel shows the tag only while the value differs from the one the screen opened with.
+enum class Applies { Now, Accept, NextMission, Restart };
+inline constexpr Applies rowApplies(const Row& row) {
+    const std::string_view k = row.key;
+    if (k == "ShadowQuality") return Applies::Restart;
+    if (k == "TextureQuality" || k == "UpdatedTrees" || k == "CameraView") return Applies::NextMission;
+    if (row.tb) return Applies::Accept;
+    return Applies::Now;
+}
+inline constexpr const char* appliesTag(Applies a) {
+    switch (a) {
+    case Applies::Accept: return "on accept";
+    case Applies::NextMission: return "next mission";
+    case Applies::Restart: return "restart";
+    default: return nullptr;
+    }
+}
+
+// True when the row's value in (r, t) differs from the one in (r0, t0).
+inline bool rowDiffers(const Row& row, const RenderOptions& r, const Toggles& t, const RenderOptions& r0, const Toggles& t0) {
+    if (row.rf) return r.*row.rf != r0.*row.rf;
+    return rowValue(row, r, t) != rowValue(row, r0, t0);
+}
+
+// The ray-traced rows: forced off (and shown disabled) on a card without ray queries.
+inline bool rowNeedsRayTracing(const Row& row) { return row.rb == &RenderOptions::rtSunShadows || row.rb == &RenderOptions::rtTreeShadows; }
 
 }  // namespace mc2::options::gfxpanel

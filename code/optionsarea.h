@@ -116,6 +116,7 @@ public:
 	void update() override;
 	void begin() override;
 	void end() override;
+	void cancel();
 	void reset( const CPrefs& newPrefs);
 	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Graphics settings save as you change them. Most apply at once."; }
 
@@ -125,6 +126,8 @@ private:
 	void drawPanel();
 	void hideLegacyElements();
 	mc2::options::gfxpanel::Toggles toggles;	// stock toggles, written to prefs on ACCEPT
+	mc2::options::gfxpanel::Toggles openToggles;	// toggles and options at screen open: apply tags compare to them, CANCEL restores them
+	mc2::options::RenderOptions openOpts;
 	bool fullScreenSel = false;
 	bool legacyHidden = false;
 	const char* hoveredHelp = nullptr;

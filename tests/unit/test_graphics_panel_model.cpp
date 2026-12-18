@@ -191,3 +191,39 @@ TEST_CASE("graphics panel/Pilot camera row: Display section, three views, defaul
     CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nl PilotCamera = 0\n") == 1);
     CHECK(loaded.pilotCamera == 0);
 }
+
+TEST_CASE("graphics panel/every row says when it applies; only Shadow quality needs a restart") {
+    int restart = 0;
+    for (const auto& row : gp::kRows) {
+        const gp::Applies a = gp::rowApplies(row);
+        CHECK((a == gp::Applies::Now) == (gp::appliesTag(a) == nullptr));
+        if (row.tb) CHECK(a == gp::Applies::Accept);
+        if (a == gp::Applies::Restart) { ++restart; CHECK(std::string_view(row.key) == "ShadowQuality"); }
+    }
+    CHECK(restart == 1);
+    CHECK(std::string_view(gp::appliesTag(gp::Applies::Restart)) == "restart");
+    CHECK(std::string_view(gp::appliesTag(gp::Applies::NextMission)) == "next mission");
+    CHECK(std::string_view(gp::appliesTag(gp::Applies::Accept)) == "on accept");
+}
+
+TEST_CASE("graphics panel/rowDiffers is false at the open values and true after a change") {
+    const mo::RenderOptions r0; const gp::Toggles t0;
+    mo::RenderOptions r = r0; gp::Toggles t = t0;
+    for (const auto& row : gp::kRows) CHECK_FALSE(gp::rowDiffers(row, r, t, r0, t0));
+    r.shadowQuality = 0;
+    int diff = 0;
+    for (const auto& row : gp::kRows) diff += gp::rowDiffers(row, r, t, r0, t0) ? 1 : 0;
+    CHECK(diff == 1);
+}
+
+TEST_CASE("graphics panel/preset then cancel: the open copies bring back the opening preset") {
+    mo::RenderOptions r; gp::Toggles t;
+    gp::applyPreset(gp::Preset::High, r, t);
+    const mo::RenderOptions r0 = r; const gp::Toggles t0 = t;
+    REQUIRE(gp::detectPreset(r, t) == gp::Preset::High);
+    gp::applyPreset(gp::Preset::Low, r, t);
+    CHECK(gp::detectPreset(r, t) == gp::Preset::Low);
+    r = r0; t = t0;   // what OptionsGraphics::cancel does
+    CHECK(gp::detectPreset(r, t) == gp::Preset::High);
+    CHECK(t == t0);
+}
