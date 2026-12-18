@@ -50,11 +50,12 @@ def native_cull_hazards(source: str) -> list[str]:
     submit = function('NativeCullSubmit', 'nativeCullSubmit')
     poll = function('bool', 'nativeCullPoll')
     failures = []
-    busy = re.search(r'if\s*\(\s*slot\.submitted\s*&&\s*!ctx\.isComplete\s*\(\s*slot\.ticket\s*\)\s*\)\s*return\s+NativeCullSubmit::Busy\s*;', submit)
+    # hostSynced(ticket, "why"): the log string is stripped above, so the call reads hostSynced(slot.ticket,).
+    busy = re.search(r'if\s*\(\s*slot\.submitted\s*&&\s*!ctx\.hostSynced\s*\(\s*slot\.ticket\s*,\s*\)\s*\)\s*return\s+NativeCullSubmit::Busy\s*;', submit)
     writes = [submit.find(token) for token in ('slot.records.upload(', 'slot.params.upload(', 'vkResetCommandPool(')]
     if not busy or any(pos < 0 or busy.end() > pos for pos in writes):
         failures.append('native cull CPU overwrite/pool reuse lacks a preceding slot-ticket guard')
-    ready = re.search(r'if\s*\(\s*!slot\.submitted\s*\|\|\s*!ctx\.isComplete\s*\(\s*slot\.ticket\s*\)[^;{}]*\)\s*return\s+false\s*;', poll)
+    ready = re.search(r'if\s*\(\s*!slot\.submitted\s*\|\|\s*!ctx\.hostSynced\s*\(\s*slot\.ticket\s*,\s*\)[^;{}]*\)\s*return\s+false\s*;', poll)
     mapping = poll.find('slot.staging.map(')
     if not ready or mapping < 0 or ready.end() > mapping:
         failures.append('native cull readback mapping lacks a preceding completion guard')

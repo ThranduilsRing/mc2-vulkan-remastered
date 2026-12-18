@@ -96,3 +96,8 @@ gpu_abi: RenderCore shaders
 
 # source pin test (tests/smoke/test_render_options_pin.py) reads these water sources
 render_options_pin: GameOS/gameos/vulkan_water_island_run.cpp GameOS/gameos/vulkan_water_island_images.cpp GameOS/gameos/water_planar_view.h GameOS/gameos/vulkan_water_reflect_bake.cpp
+
+# scripts/tests modules that read sources through built paths or rglob (the static import index cannot see them; 12-18 main red:
+# 91ddfd2ec6 and fcd2ee1b83 changed these inputs and the scoped scripts_tests row never ran the test)
+buffer_lifetime_ownership: GameOS/gameos/vk_actor_cull_native.cpp docs/render-backend-seams scripts/check-buffer-lifetime-ownership.py
+game_platform_includes: code mclib gui GuiRuntime GameOS/include
