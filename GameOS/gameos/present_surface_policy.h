@@ -29,4 +29,14 @@ constexpr ResizeAction decideResize(uint32_t curW, uint32_t curH, uint32_t reqW,
     return ResizeAction::Apply;
 }
 
+// HUD-RES-CLAMP split: the clamp always pins the LOGICAL canvas to the tuned base; whether it also pins the PHYSICAL window/swapchain depends on who asked.
+// A boot/legacy mode request keeps the physical size (phys 0,0 = keep); an options apply (or an unclamped editor) resizes it through decideResize.
+struct ScreenModePlan { uint32_t logicalW, logicalH, physW, physH; };
+
+constexpr ScreenModePlan planScreenMode(bool clampEnabled, bool fromOptionsApply, uint32_t reqW, uint32_t reqH, uint32_t baseW, uint32_t baseH) {
+    if (!clampEnabled) return {reqW, reqH, reqW, reqH};
+    if (fromOptionsApply) return {baseW, baseH, reqW, reqH};
+    return {baseW, baseH, 0, 0};
+}
+
 } // namespace mc2::present

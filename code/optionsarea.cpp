@@ -323,6 +323,8 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				prefs.save();
 				prefs.applyPrefs(0);
 				LoadScreenWrapper::changeRes();
+				if (prefs.resolutionX != oldResX || prefs.resolutionY != oldResY)
+					gos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);
 
 				int newResX = prefs.resolutionX;
 				int newResY = prefs.resolutionY;
