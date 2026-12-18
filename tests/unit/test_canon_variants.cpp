@@ -132,3 +132,33 @@ TEST_CASE("canon_variants: a canon-only selection never assigns a variant") {
     CHECK(unknown.assignVariant);
     CHECK_FALSE(unknown.readout.has_value());
 }
+
+// GAMEPLAY-10 closeout: the lab's dropdown source (canonForStem / buildEntries) lists exactly the checked-in number of
+// canon entries per stock chassis. Counts live in tests/unit/canon_stock_counts.txt (stem|canon_rows|matched|offered).
+TEST_CASE("canon_variants: per-stock-chassis canon counts match the checked-in table") {
+    const auto root = std::filesystem::path(MC2_CANON_SOURCE_ROOT);
+    std::ifstream tableIn(root / "data" / "defs" / "ui" / "canon_variants.txt", std::ios::binary);
+    REQUIRE(tableIn.good());
+    const auto table = mc2canon::readCanonTable(tableIn);
+    REQUIRE(table.has_value());
+    std::ifstream expected(root / "tests" / "unit" / "canon_stock_counts.txt");
+    REQUIRE(expected.good());
+    std::string line;
+    int checked = 0;
+    while (std::getline(expected, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream row(line);
+        std::string stem, a, b, c;
+        REQUIRE(std::getline(row, stem, '|'));
+        REQUIRE(std::getline(row, a, '|'));
+        REQUIRE(std::getline(row, b, '|'));
+        REQUIRE(std::getline(row, c));
+        const size_t canonRows = std::stoul(a), matched = std::stoul(b), offered = std::stoul(c);
+        INFO(stem);
+        CHECK(mc2canon::canonForStem(*table, stem).size() == canonRows);
+        CHECK(mc2canon::buildEntries(*table, stem, {}).size() == canonRows); // nothing stock: every row is offered
+        CHECK(canonRows - matched == offered);
+        ++checked;
+    }
+    CHECK(checked == 64);
+}
