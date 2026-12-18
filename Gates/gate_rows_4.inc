@@ -65,7 +65,7 @@ L(DefOnLead0, "MC2_VFX_ORACLE_SHAPE", Bool, true, "code", "", "", verified),
 // GOSFX-TUBE-RIBBON-1: gosFX Tube swept-quad ribbon oracle.
 // history: docs/gate-history.md#MC2_VFX_ORACLE_TUBE
 L(DefOnLead0, "MC2_VFX_ORACLE_TUBE", Bool, true, "code", "", "GOSFX-TUBE-RIBBON-1: route supported gosFX Tube trails (MissileSmoke alpha, PPC additive, polygon) through the swept-quad ribbon oracle submit path instead...", registry(Feature, "MC2_VFX_ORACLE_TUBE", -1, true) | verified),
-L(Lead0, "MC2_VFX_TUBE_VS", Bool, false, "gameos", "", "SHADERIZE-01: SoA tube ribbons to the VFX island, beam math in vfx_particle.vert (vfx_tube_soa.h); unset/0 = CPU RenderVertex repack (today's image).", verified),
+L(Lead0Kill, "MC2_VFX_TUBE_VS", Bool, true, "gameos", "", "SHADERIZE-01: SoA tube ribbons to the VFX island, beam math in vfx_particle.vert (vfx_tube_soa.h); 0 = the CPU RenderVertex repack kill-switch (same image within 1 LSB).", verified),
 // history: docs/gate-history.md#MC2_VIEWMODE_FRAMEWORK
 L(Lead0, "MC2_VIEWMODE_FRAMEWORK", Bool, false, "post", "", "VIEWMODE-POSTPROCESS-PRESENTATION-1: enables the view-mode presentation framework that wires ViewMode::ObjectIdDebug (and future sensor modes) through the...", passthrough | registry(Feature, "MC2_FEATURE_VIEWMODE_FRAMEWORK", 16, false) | verified),
 // TRACKV-TACTICAL-PRESENTATION: ViewMode seed + LowLight tunables + tactical
