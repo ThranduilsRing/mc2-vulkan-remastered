@@ -56,10 +56,12 @@ def _catalog_count(raw: bytes) -> int:
     return struct.unpack_from("<I", raw, 4)[0] // 4 - 2
 
 
-def check_content(used: dict[str, dict], install_root: Path) -> list[str]:
-    """Problems (empty = OK): csv missing, object id outside object2.pak or not a FIT, appearance tgl missing."""
+def check_content(used: dict[str, dict], install_root: Path, stock_root: Path | None = None) -> list[str]:
+    """Problems (empty = OK): csv missing, object id outside object2.pak or not a FIT, appearance tgl missing.
+    stock_root: a stock install the target is deployed over (the port install holds only loose MC1 data; stock chassis
+    csv/tgl come from the stock FSTs)."""
     from tools.mission_codec import Install, fit_sections, packet
-    inst = Install(install_root)
+    inst = Install(install_root, fallback=Install(stock_root) if stock_root else None)
     try:
         raw, _ = inst.read("data/objects/object2.pak")
     except FileNotFoundError:
@@ -95,12 +97,12 @@ def check_content(used: dict[str, dict], install_root: Path) -> list[str]:
     return problems
 
 
-def gate(mission, stand_ins: dict, install_root: Path | None) -> dict:
+def gate(mission, stand_ins: dict, install_root: Path | None, stock_root: Path | None = None) -> dict:
     """Raise ConvertError listing every missing file; returns stand_ins with the install's pool map applied."""
     if install_root is None:
         return stand_ins
     stand_ins = apply_pool_map(stand_ins, load_pool_map(install_root))
-    problems = check_content(used_profiles(mission, stand_ins), install_root)
+    problems = check_content(used_profiles(mission, stand_ins), install_root, stock_root)
     if problems:
         raise ConvertError("stand-in content missing in the target install (run tools.mc1_convert.install_pool, "
                            "or pass --no-content-check):\n  " + "\n  ".join(problems))

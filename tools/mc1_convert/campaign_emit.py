@@ -50,7 +50,8 @@ def campaign_entries(mc1_root, key: str) -> list[Entry]:
     return out
 
 
-def precheck(mc1_root, entries: list[Entry], stand_ins: dict, install_root: Path | None) -> list[str]:
+def precheck(mc1_root, entries: list[Entry], stand_ins: dict, install_root: Path | None,
+             stock_root: Path | None = None) -> list[str]:
     """One line per mission whose stand-ins are missing from the target install (empty = all convertible)."""
     if install_root is None:
         return []
@@ -59,7 +60,7 @@ def precheck(mc1_root, entries: list[Entry], stand_ins: dict, install_root: Path
     for e in entries:
         mission = read_mission(parse_fit(_read_text(mfst, f"data/missions/{e.scenario}.fit")))
         try:
-            content.gate(mission, stand_ins, install_root)
+            content.gate(mission, stand_ins, install_root, stock_root)
         except ConvertError as exc:
             bad.append(f"{e.stem} ({e.scenario}): " + str(exc).split("\n", 1)[-1].strip().replace("\n  ", "; "))
     return bad
@@ -97,7 +98,8 @@ def campaign_file_text(key: str, entries: list[Entry], texts: dict[str, tuple[st
 
 
 def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_missions: Path,
-                     install_root: Path | None, stand_ins: dict | None = None, **look) -> list[dict]:
+                     install_root: Path | None, stand_ins: dict | None = None, stock_root: Path | None = None,
+                     **look) -> list[dict]:
     """Convert every mission of the keys and write data/campaign/<key>.fit next to out_missions.
     Refuses before converting anything when any mission lacks content in the install."""
     import json
@@ -106,7 +108,7 @@ def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_m
     plan = {k: campaign_entries(mc1_root, k) for k in keys}
     problems = []
     for k, entries in plan.items():
-        problems += [f"[{k}] {p}" for p in precheck(mc1_root, entries, stand_ins, install_root)]
+        problems += [f"[{k}] {p}" for p in precheck(mc1_root, entries, stand_ins, install_root, stock_root)]
     if problems:
         raise ConvertError(f"{len(problems)} mission(s) lack content in the target install:\n  " + "\n  ".join(problems))
     mfst = Mc1Fst.open(Path(mc1_root) / "MISSION.FST")
@@ -115,7 +117,7 @@ def convert_campaign(mc1_root: Path, keys: list[str], template_root: Path, out_m
         texts = {}
         for e in entries:
             results.append(convert_mission(mc1_root, e.scenario, template_root, out_missions, stand_ins=stand_ins,
-                                           stem=e.stem, install_root=install_root, **look))
+                                           stem=e.stem, install_root=install_root, stock_root=stock_root, **look))
             texts[e.stem] = _mission_texts(mfst, e.scenario)
         camp_dir = out_missions.parent / "campaign"
         camp_dir.mkdir(parents=True, exist_ok=True)

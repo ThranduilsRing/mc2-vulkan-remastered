@@ -19,12 +19,16 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True, help="the target install's data/missions")
     ap.add_argument("--install", type=Path, help="target MC2 install for the stand-in content gate (default: two levels above --out)")
     ap.add_argument("--no-content-check", action="store_true", help="skip the stand-in content gate (scratch output only)")
+    ap.add_argument("--stock", type=Path, default=Path("F:/mc2-installs/_lean-seed"),  # drive-path: ok PC stock seed install; --stock overrides
+                    help="stock MC2 install the target is deployed over: the content gate's fallback for stock chassis csv/tgl "
+                         "(the port install holds only loose MC1 data); skipped when the folder is absent")
     ap.add_argument("--terrain-look", choices=("tinted", "plain", "template"), default="tinted",
                     help="tinted: Poly Haven colormap macro-tinted to the MC1 overview; plain: untinted; template: stock terrain")
     ap.add_argument("--control-map", action="store_true", help="also write <stem>.beauty/control_map.png (A/B, MC2_TERRAIN_CONTROLMAP)")
     args = ap.parse_args()
     look = {"terrain_look": args.terrain_look, "control_map": args.control_map}
     install = None if args.no_content_check else (args.install or args.out.resolve().parent.parent)
+    look["stock_root"] = args.stock if args.stock.is_dir() else None
     if args.campaign:
         from .campaign_emit import convert_campaign
         keys = ["base", "dm"] if args.campaign == "all" else [args.campaign]
