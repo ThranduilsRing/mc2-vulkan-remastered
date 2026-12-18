@@ -1182,15 +1182,20 @@ static float treeTopZ(State& s) {
     for (const auto& instance : s.staticInst) {
         if (!(instance.mask & kMaskTree)) continue;
         const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference);
-        const auto pad = padByBlas.find(instance.accelerationStructureReference);
-        if (it == s.sunCasterBounds.end() || pad == padByBlas.end() || !std::isfinite(it->second[2]) || !std::isfinite(it->second[5])) {
+        const auto padIt = padByBlas.find(instance.accelerationStructureReference);
+        if (it == s.sunCasterBounds.end() || padIt == padByBlas.end()) {
+            top = 1e9f;
+            break;
+        }
+        const auto& [address, local] = *it;
+        const auto& [padAddress, pad] = *padIt;
+        if (!std::isfinite(local[2]) || !std::isfinite(local[5])) {
             top = 1e9f;
             break;
         }
         const auto& row = instance.transform.matrix[2];
         float hi = row[3];
-        for (int j = 0; j < 3; ++j)
-            hi += std::max(row[j] * it->second[j], row[j] * it->second[j + 3]) + std::abs(row[j]) * pad->second;
+        for (int j = 0; j < 3; ++j) hi += std::max(row[j] * local[j], row[j] * local[j + 3]) + std::abs(row[j]) * pad;
         top = std::max(top, hi);
     }
     s.maxTreeTopZ = std::isfinite(top) ? top : 1e9f;
