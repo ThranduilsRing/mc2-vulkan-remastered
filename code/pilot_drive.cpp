@@ -669,7 +669,7 @@ unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPo
 // WHY two entry points and no flag: the presentation one (sampleFrameInput, updateCamera, drawHud) must never name the live
 // `scenarioTime`, and scripts/check-render-live-sim-globals.py scans it to keep it so. sampleFrameInput and updateCamera run in
 // Mission::update after the previous tick was joined (gameosmain: joinTail / waitWorker), so no tick is in flight there
-// (asserted below); drawHud runs inside draw_screen, which a tick overlaps only under MC2_SIM_EARLY_KICK, and
+// (asserted below); drawHud runs inside draw_screen, which a tick overlaps under the early kick (ENGINE-ARCH-01.8), and
 // the overlap hook drawReadsLiveSim defers that kick while pilot mode is on.
 void validateSessionAt(float now, bool presentation) {
 	static float s_lastSimTime = 0.0f, s_lastPresentTime = 0.0f;
