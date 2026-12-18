@@ -41,6 +41,7 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include "component_rules.h"
 #include "mechlab_loc_layout.h"
 #include "canon_variants.h"
+#include "utils/mc2log.h"
 #include "vfs.h"
 #include <sstream>
 #include "package_chassis.h"
@@ -78,7 +79,7 @@ static const mc2canon::CanonTable* canonTableOnce()
 			table = mc2canon::readCanonTable(in);
 			f.close();
 		}
-		if (!table) SPEW(("MECHLAB", "canon_variants: table missing or invalid; no canon entries\n"));
+		if (!table) MC2_LOG(Ui, Warn, "[MECHLAB] canon_variants: table missing or invalid; no canon entries");
 	}
 	return table ? &*table : nullptr;
 }
