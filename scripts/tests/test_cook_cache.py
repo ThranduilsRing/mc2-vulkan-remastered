@@ -206,3 +206,72 @@ def test_concurrent_table_writes_from_threads_do_not_collide(tmp_path):
     [t.join() for t in threads]
     assert not errors
     assert not list(tmp_path.glob("*.tmp"))
+
+
+# ---- GUARD cook-cache 12-18: A:/mc2-cook-cache/models reached 182 GB (one 1.8 GB key per importer-source change, ~8/h, a 24 h protect
+# window that evicted nothing). Recipes are byte-identical across keys, so the store dedups them; keys are LRU-capped.
+def _key(root, name, age, size=0, now=None):
+    d = root / "models" / name / "g"
+    d.mkdir(parents=True)
+    if size:
+        (d / f"model-{name}.mci").write_bytes(os.urandom(size))
+    t = (now or time.time()) - age
+    os.utime(d.parent, (t, t))
+    return d.parent
+
+
+def test_new_importer_key_with_identical_output_writes_no_new_cache_bytes(world):
+    manifest = world[2]
+    calls = []
+    a, b = install(world, "a"), install(world, "b")
+    tool = exe(world, "t.exe", b"x")
+    kit.finish(a, manifest, tool, cooker_for(a, calls), importer_key="k1")
+    one = kit.cook_cache_bytes(kit.cook_cache_root())
+    kit.finish(b, manifest, tool, cooker_for(b, calls), importer_key="k2")
+    assert len(calls) == 6                                   # a new key still cooks (correctness unchanged)
+    assert kit.cook_cache_bytes(kit.cook_cache_root()) - one < 1024  # ...but identical recipes share one blob each (only row.json grows)
+    assert len(list((kit.cook_cache_root() / "blobs").glob("*.mci"))) == 3
+
+
+def test_prune_no_longer_keeps_every_key_from_the_last_day(tmp_path):
+    for i in range(12):
+        _key(tmp_path, f"k{i:02d}", 3600 + i * 60)          # all an hour old: the old 24 h window kept all 12
+    kit.prune_cook_cache(tmp_path / "models", "k11", alive=lambda pid: False)
+    left = {d.name for d in (tmp_path / "models").iterdir()}
+    assert len(left) <= kit.COOK_KEEP_KEYS + 1 and "k11" in left
+
+
+def test_prune_lru_cap_evicts_oldest_but_never_current_or_in_use(tmp_path, capsys):
+    now = time.time()
+    for i in range(5):
+        _key(tmp_path, f"k{i}", 7200 + (5 - i) * 600, size=1000, now=now)   # k0 oldest
+    (tmp_path / "models" / "k0" / ".inuse-4242").touch()                     # a live deploy holds the oldest key
+    os.utime(tmp_path / "models" / "k0", (now - 99999, now - 99999))
+    total = kit.prune_cook_cache(tmp_path / "models", "k1", cap=2500, alive=lambda pid: pid == 4242)
+    left = {d.name for d in (tmp_path / "models").iterdir()}
+    assert {"k0", "k1"} <= left and total <= 2500
+    assert "k2" not in left                                  # oldest evictable went first
+    assert "ALARM" not in capsys.readouterr().err
+
+
+def test_prune_dead_marker_does_not_protect(tmp_path):
+    k = _key(tmp_path, "k0", 7200, size=5000)
+    (k / ".inuse-999").touch()
+    os.utime(k, (time.time() - 7200,) * 2)
+    kit.prune_cook_cache(tmp_path / "models", "other", cap=100, alive=lambda pid: False)
+    assert not k.exists()                                    # a dead deploy's marker never pins a key
+
+
+def test_prune_over_cap_with_only_live_keys_alarms(tmp_path, capsys):
+    _key(tmp_path, "k0", 7200, size=5000)
+    kit.prune_cook_cache(tmp_path / "models", "k0", cap=100, alive=lambda pid: False)
+    assert "ALARM GUARD cook-cache" in capsys.readouterr().err
+
+
+def test_unreferenced_blobs_are_collected(tmp_path):
+    blobs = tmp_path / "blobs"
+    blobs.mkdir()
+    (blobs / "dead.mci").write_bytes(b"x" * 10)
+    (tmp_path / "models").mkdir()
+    kit.prune_cook_cache(tmp_path / "models", "none", cap=10**9)
+    assert not (blobs / "dead.mci").exists()
