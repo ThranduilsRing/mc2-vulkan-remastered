@@ -42,6 +42,7 @@
   },
   "direct_spawn": {
     "scripts/build_ledger.py": "Build ledger: runs `ninja -n -d explain` (a dry run that builds nothing) and `sccache --show-stats` to completion with console_child kwargs to record why a build was cold or long; never the game.",
+    "scripts/gate_proc.py": "run_logged (moved from tools/lane_merge.py, decouple C-0 item 5) runs the gate/ratchet scripts with a variable argv through console_child.run_console; console tool, not the game",
     "scripts/row_watchdog.py": "Row watchdog: on a silent row it runs `py-spy dump` of the row's own child processes and `taskkill /T` of that row's own tree, through console_child.run_console; never the game.",
     "scripts/tests/test_board_share.py": "Test only: runs a fixture copy of check-contracts.sh through Git Bash with console_child kwargs to measure board slot sharing; never the game.",
     "scripts/tests/test_row_watchdog.py": "Test only: spawns a python -c child (prints, computes or goes silent) with console_child kwargs for row_watchdog to watch and kill; never the game.",
