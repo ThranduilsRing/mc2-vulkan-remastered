@@ -421,3 +421,29 @@ def test_gpu_budget_section_lands_in_the_report(tmp_path):
     assert bench.write_report(report, tmp_path) is None
     text = (tmp_path / "battle-bench.md").read_text(encoding="utf-8")
     assert "GPU BUDGET frame p99=2.500 vs 3.00 : PASS" in text and "GPU BUDGET terrain p50=2.400 vs 1.80 : FAIL" in text
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda b: b["passes"].update(terrain="1.8"),
+    lambda b: b["passes"].update(terrain=None),
+    lambda b: b["passes"].update(terrain=float("nan")),
+    lambda b: b["passes"].update(terrain=-1.0, post=b["passes"]["post"] + b["passes"]["terrain"] + 1.0),
+    lambda b: b.update(target_ms="3"),
+    lambda b: b.update(passes=[1, 2]),
+])
+def test_bad_budget_files_are_unavailable_rows_not_exceptions(monkeypatch, tmp_path, mutate):
+    budget = json.loads(bench.GPU_BUDGET_FILE.read_text(encoding="utf-8"))
+    mutate(budget)
+    path = tmp_path / "b.json"
+    path.write_text(json.dumps(budget), encoding="utf-8")
+    monkeypatch.setattr(bench, "GPU_BUDGET_FILE", path)
+    assert bench.gpu_budget_rows(_gpu_report())[0].startswith("GPU BUDGET unavailable:")
+
+
+@pytest.mark.parametrize("flat", [{"bogus": 1.0}, {"terrain": -1.0}, {"terrain": float("nan")}])
+def test_split_from_rejects_extra_and_invalid_measurements(tmp_path, flat):
+    full = {name: 0.1 for name in [*bench.PASSES, bench.OTHER_PASS]}
+    path = tmp_path / "flat.json"
+    path.write_text(json.dumps({**full, **flat}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        bench.split_from(path)
