@@ -1252,6 +1252,11 @@ def whole_map_pilot(exe, mission, out, declared=None, *, pitches=WM_PITCHES, nor
         frac, worst = whole_map_frame_stats(whole_map_project(whole_map_corners(half[0], half[1], zmin, zmax), ty, tz_used, dist,
                                                               pitch, hfov))
         ok, why = whole_map_check(side, whole, hfov=hfov) if side else (False, ["no sidecar"])
+        why = list(why)
+        if not 0.90 <= frac <= 0.98:
+            why.append(f"longest_dim_frac {frac:.3f} outside 0.90..0.98")
+        if worst > 0.98:
+            why.append(f"max_abs_ndc {worst:.3f} > 0.98")
         rows.append({"png": str(png), "kind": "whole", "pitch": pitch, "present": png.exists(), "fail": fail_reasons(result),
                      "side": side, "want": whole, "hfov": hfov, "longest_dim_frac": round(frac, 4), "max_abs_ndc": round(worst, 4),
                      "check_ok": ok and 0.90 <= frac <= 0.98 and worst <= 0.98, "check_why": why})
@@ -1311,8 +1316,10 @@ def whole_map_sweep(exe, missions, out, declared=None, pitches=WM_PITCHES):
             rows += [dict(r, mission=mission, side=None) for r in summary["rows"]]
             if rc:
                 failed[mission] = "; ".join(sorted({w for r in summary["rows"] for w in r["check_why"] + r["fail"]})) or "check failed"
-        except (ValueError, OSError) as exc:
-            failed[mission] = str(exc)
+        except (ValueError, OSError, RuntimeError) as exc:   # RuntimeError: StockDataError, exe guard refusal
+            failed[mission] = f"{type(exc).__name__}: {exc}"
+            if "guard" in type(exc).__name__.lower() or "exe_guard" in str(exc).lower():
+                break                                       # a refused launch is not retried on the next mission
         (out / "sweep.json").write_text(json.dumps({"missions": missions, "pitches": list(pitches), "failed": failed, "rows": rows},
                                                    indent=1), encoding="utf-8")
     sheet = whole_map_sheet(rows, out / "sheet.png")

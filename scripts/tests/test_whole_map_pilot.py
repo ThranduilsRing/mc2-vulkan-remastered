@@ -1,4 +1,5 @@
 """TERRAIN-06 pilot: whole-map fit math (elevation included) and input validation."""
+import json
 import sys
 from pathlib import Path
 
@@ -137,3 +138,15 @@ def test_sheet_captions_and_flags_failures(tmp_path):
         assert im.size == (128, 36 + 20)
         assert im.getpixel((64 + 1, 1)) == (220, 40, 40)       # the failed frame is outlined red
     assert rvc.whole_map_sheet([], tmp_path / "none.png") is None
+
+
+def test_sweep_records_stock_data_error(tmp_path, monkeypatch):
+    import run_visual_capture as rvc
+
+    def boom(*a, **k):
+        raise RuntimeError("manifest mismatch")
+    monkeypatch.setattr(rvc, "whole_map_pilot", boom)
+    monkeypatch.setattr(rvc, "whole_map_sheet", lambda rows, path, **k: path)
+    assert rvc.whole_map_sweep("x.exe", ["mc2_01", "mc2_02"], tmp_path) == 1
+    d = json.loads((tmp_path / "sweep.json").read_text(encoding="utf-8"))
+    assert set(d["failed"]) == {"mc2_01", "mc2_02"} and "manifest mismatch" in d["failed"]["mc2_01"]
