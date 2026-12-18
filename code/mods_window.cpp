@@ -1,0 +1,83 @@
+#include "mods_window.h"
+#include "imgui.h"
+#include "Platform/Process.hpp"
+#include "net/user_paths.h"
+#include "../GuiRuntime/ModsModel.h"
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace mc2::modsmenu {
+namespace {
+bool windowOpen = false, windowDrawn = false;
+std::vector<PlayerFrontEnd::modsmodel::PackRow> rows;
+PlayerFrontEnd::modsmodel::Saved saved;
+bool loaded = false;
+std::string error;
+
+void reload() {
+    saved = PlayerFrontEnd::modsmodel::readSaved(mc2::options::cfg::readTextFile(mc2::net::userFile("options.cfg").c_str()),
+        PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps());
+    rows = PlayerFrontEnd::modsmodel::listPacks("mods", saved.deps);
+    loaded = true;
+}
+}
+
+bool suppressMenuUpdate() {
+    if (!windowOpen) return false;
+    if (windowDrawn) { windowDrawn = false; return true; }
+    windowOpen = false;   // a window that stopped being drawn can never soft-lock the menu
+    return false;
+}
+void closeWindow() { windowOpen = windowDrawn = loaded = false; }
+
+void drawWindow() {
+    if (!ImGui::GetCurrentContext()) return;
+    using namespace PlayerFrontEnd;
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12, viewport->WorkPos.y + 56), ImGuiCond_Always, ImVec2(1, 0));
+    ImGui::Begin("Mods entry", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDecoration);
+    if (ImGui::Button("MODS") && !windowOpen) { windowOpen = true; loaded = false; }
+    ImGui::End();
+    if (!windowOpen) return;
+    windowDrawn = true;
+    if (!loaded) reload();
+    ImGui::SetNextWindowSize(ImVec2(520, 380), ImGuiCond_FirstUseEver);
+    ImGui::Begin("Mods", &windowOpen, ImGuiWindowFlags_NoSavedSettings);
+    ImGui::TextWrapped("Choices apply the next time the game starts.");
+    ImGui::SeparatorText("Installed packs");
+    if (rows.empty()) ImGui::TextUnformatted("No packs found in the mods folder.");
+    for (const auto& row : rows) {
+        ImGui::Text("%s [%s]%s", row.id.c_str(), row.kind.c_str(), row.enabled ? " (on)" : "");
+        ImGui::Indent();
+        if (row.status.empty()) ImGui::TextUnformatted("Ready");
+        else ImGui::TextWrapped("Problem: %s", row.status.c_str());
+        ImGui::Unindent();
+    }
+    ImGui::SeparatorText("Next start");
+    const auto pack = modsmodel::texturePackIn(rows, saved.deps);
+    if (ImGui::BeginCombo("Texture pack", pack.empty() ? "None" : pack.c_str())) {
+        std::optional<std::string> picked;
+        if (ImGui::Selectable("None", pack.empty())) picked = std::string();
+        for (const auto& row : rows) if (row.texture() && ImGui::Selectable(row.id.c_str(), row.id == pack)) picked = row.id;
+        ImGui::EndCombo();
+        if (picked && *picked != pack) {
+            if (modsmodel::saveTexturePack(rows, saved.activeMod, saved.deps, *picked)) { error.clear(); loaded = false; }
+            else error = "Could not save options.cfg.";
+        }
+    }
+    bool generated = saved.generated;
+    if (ImGui::Checkbox("Generated unit/equipment definitions", &generated)) {
+        if (modsmodel::saveGeneratedDefinitions(generated)) { error.clear(); loaded = false; }
+        else error = "Could not save options.cfg.";
+    }
+    if (ImGui::Button("Open mods folder")) {
+        std::error_code ec;
+        const auto folder = std::filesystem::absolute("mods", ec);
+        if (!ec) mc2::platform::OpenFolder(folder.wstring().c_str());
+    }
+    if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
+    ImGui::End();
+}
+}

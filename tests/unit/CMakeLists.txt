@@ -144,6 +144,7 @@ add_executable(mc2_tests
     test_order_feedback.cpp
     test_auto_quality.cpp
     test_campaign_menu.cpp
+    test_mods_model.cpp
     test_save_dir.cpp
     test_campaign_preview.cpp
     test_rendercore.cpp     # RENDERCORE-UNIT-TESTS-1: GL-free substrate invariants
