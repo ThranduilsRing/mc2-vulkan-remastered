@@ -5,11 +5,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools" / "perf"))
 
 from scripts.smoke_lib.gates import GateConfig, evaluate, load_perf_ceilings, load_window_ceilings  # noqa: E402
 from scripts.smoke_lib.logparse import LogSummary, PerfRow, parse_log, parse_perf_counters, parse_perf_window  # noqa: E402
 import main_busy  # noqa: E402
+from run_battle_bench import main_thread_distribution  # noqa: E402
 
 LINE = ("[PERF_COUNTERS v1] frames=300 draws.props=12.5 draws.terrain=3 wait_sealed_ms=0.2500 first_vk_wait_site=getOrCreateEngineVulkanContext "
         "first_vk_wait_ms_into_frame=1.5000")
@@ -89,6 +91,14 @@ def test_main_busy_columns_add_up_and_tick_frames_separate(tmp_path):
     assert t["all"]["frames"] == 10 and t["tick_frames"]["frames"] == 5
     assert t["all"]["main_exec"]["median"] == 4.0 and t["all"]["MAIN_BUSY"]["median"] == 7.0
     assert "tick_frames" in main_busy.render(t)
+
+def test_battle_bench_main_ms_uses_per_frame_wait():
+    rows = [{"main_ms": 9.0, "ms": 10.0, "wait_sim_ms": 1.0},
+            {"main_ms": 1.0, "ms": 5.0, "wait_sim_ms": 4.0},
+            {"ms": 20.0, "wait_sim_ms": 18.0}]
+    summary = main_thread_distribution(rows)
+    assert [summary[f"p{p}_ms"] for p in (50, 95, 99)] == [2.0, 9.0, 9.0]
+    assert main_thread_distribution(rows + [{"ms": 8.0}]) is None
 
 
 WIN_LINE = ("[PERF_WINDOW v1] ticks=30..120 complete=1 frames=60 draws.props=12.5 draws.mech_depth=40.0 draws.mech_color=41.0 "
