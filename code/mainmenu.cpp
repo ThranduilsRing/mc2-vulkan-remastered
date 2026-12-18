@@ -1716,7 +1716,8 @@ void MainMenu::render()
 		!xDelta && !yDelta && !promptToQuit && !promptToDisconnect) {
 		if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && (intro.allAnimObjectsDone() || introOver))
 		{
-			mc2::career::drawPreview();
+			if ( mc2::career::drawPreview( prefs.gameRules ) == mc2::career::Action::launch )
+				status = RESTART;   // GAMEPLAY-18.7: the career contract's mission is the campaign's current one; MissionBegin takes it
 			mc2::modsmenu::drawWindow();
 		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
