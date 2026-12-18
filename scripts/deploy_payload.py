@@ -4593,7 +4593,39 @@ def pack_target(src_root, target, hashes):
         cleanup_deploy_packs(scratch)
 
 
-def pack_mod_lossless(mod):
+def _split_parts(files, limit):
+    """files [(rel, path)] -> parts of at most `limit` source bytes (a single bigger file gets a part of its own)."""
+    parts, size = [[]], 0
+    for rel, path in files:
+        n = path.stat().st_size
+        if parts[-1] and size + n > limit:
+            parts.append([])
+            size = 0
+        parts[-1].append((rel, path))
+        size += n
+    return parts
+
+
+def _write_part(partial, part, unit):
+    """One pack part at `partial`: every member is read back and compared with its source; PakZip rejects 2-4 GiB packs."""
+    from assets.pack_assets import pack_zip
+    pack_zip(partial, [(rel, path, None) for rel, path in part], unit)
+    with zipfile.ZipFile(partial) as z:
+        names = {n.lower(): n for n in z.namelist()}
+        alias = {}
+        if "mc2pak.aliases" in names:
+            for line in z.read("mc2pak.aliases").decode().splitlines():
+                key, target = line.split("\t")[:2]
+                alias[key.lower()] = target.lower()
+        for rel, path in part:
+            member = names.get(rel.lower()) or names.get(alias.get(rel.lower(), ""))
+            if member is None or z.read(member) != path.read_bytes():
+                raise ValueError(f"{unit}: pack member {rel} does not match its loose file")
+    if partial.stat().st_size >= 2**31:
+        raise ValueError(f"{unit}: {partial.name} is {partial.stat().st_size} bytes; PakZip rejects 2-4 GiB packs")
+
+
+def pack_mod_lossless(mod, shared=None):
     """mods/<id>/mod.mc2pak (+ mod-2.mc2pak, ... : mclib/vfs_index.cpp mountParts) from the mod's VFS-readable files
     (pack_assets.packable: textures and tgl meshes under data/), byte for byte: Zstandard entries, identical files stored
     once per part through mc2pak.aliases. Nothing is converted, pruned or substituted (the release packer's license/backup
@@ -4601,46 +4633,33 @@ def pack_mod_lossless(mod):
     source bytes: PakZip rejects a 2-4 GiB archive (Python writes ZIP64 end records past 2 GiB but keeps the real 32-bit
     directory offset, so mclib/pak_zip.cpp parse() never takes its ZIP64 branch; measured 12-16: a 2.7 GB exodus pack was
     [PAK_REJECT]ed). Every packed member is read back and compared with its source before that loose file is removed.
+    `shared` = (lowercase rels, unit names) from share_mod_content: those files are already stored byte-identical in
+    paks/<unit>.mc2pak, so they stay out of this mod's packs; the units are listed in mods/<id>/.release-shared (the engine mounts
+    them before mod.mc2pak at the mod's own rank) and the loose copies go with the rest.
     Returns the number of loose files the packs replaced (0: nothing packable, no pack written)."""
-    from assets.pack_assets import RELEASE_PAK_LIMIT, pack_zip, packable, walk
+    from assets.pack_assets import RELEASE_PAK_LIMIT, packable, walk
     mod = Path(mod)
+    shared_rels, shared_units = shared or (frozenset(), [])
     files = sorted(((rel, path) for path, rel in walk(mod) if packable(rel)), key=lambda t: t[0].lower())
     if not files:
         return 0
-    parts, size = [[]], 0
-    for rel, path in files:
-        n = path.stat().st_size
-        if parts[-1] and size + n > RELEASE_PAK_LIMIT:
-            parts.append([])
-            size = 0
-        parts[-1].append((rel, path))
-        size += n
+    own = [(rel, path) for rel, path in files if rel.lower() not in shared_rels]
+    parts = _split_parts(own, RELEASE_PAK_LIMIT) if own else []
     written = []
     try:
         for i, part in enumerate(parts):
             pak = mod / ("mod.mc2pak" if i == 0 else f"mod-{i + 1}.mc2pak")
             partial = pak.with_name(pak.name + ".partial")
             written.append(partial)
-            pack_zip(partial, [(rel, path, None) for rel, path in part], mod.name)
-            with zipfile.ZipFile(partial) as z:
-                names = {n.lower(): n for n in z.namelist()}
-                alias = {}
-                if "mc2pak.aliases" in names:
-                    for line in z.read("mc2pak.aliases").decode().splitlines():
-                        key, target = line.split("\t")[:2]
-                        alias[key.lower()] = target.lower()
-                for rel, path in part:
-                    member = names.get(rel.lower()) or names.get(alias.get(rel.lower(), ""))
-                    if member is None or z.read(member) != path.read_bytes():
-                        raise ValueError(f"{mod.name}: pack member {rel} does not match its loose file")
-            if partial.stat().st_size >= 2**31:
-                raise ValueError(f"{mod.name}: {pak.name} is {partial.stat().st_size} bytes; PakZip rejects 2-4 GiB packs")
+            _write_part(partial, part, mod.name)
     except BaseException:
         for partial in written:
             partial.unlink(missing_ok=True)
         raise
     for partial in written:
         os.replace(partial, partial.with_name(partial.name.removesuffix(".partial")))
+    if shared_units:
+        (mod / ".release-shared").write_text("".join(f"{unit}\n" for unit in shared_units), encoding="utf-8")
     for _rel, path in files:
         path.unlink()
     for d in sorted((p for p in (mod / "data").rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
@@ -4648,6 +4667,83 @@ def pack_mod_lossless(mod):
             d.rmdir()
     (mod / ".modindex-cache").unlink(missing_ok=True)  # the loose scan it memoizes is gone
     return len(files)
+
+
+SHARE_MIN_BYTES = 8 << 20  # a set of mods sharing less than this stays duplicated: every shared unit is one more mount per mod
+
+
+def share_mod_content(target, mods, min_bytes=None):
+    """Content-addressed sharing across mod packs (owner 12-16: ~12 GB of the 36 GB v0.4 was byte-identical files repeated across
+    campaigns). A packable file with the same path and the same sha256 in 2+ of `mods` (loose mods/<id> dirs) is stored once in
+    paks/shared-N.mc2pak. One set of units per exact set of mods that hold the file, so a mod only ever mounts files it had
+    itself and its resolved file set stays byte-identical; mod-over-shared precedence is moot because the keys are disjoint
+    (shared units mount first at the mod's own rank, then its mod.mc2pak). Different bytes under one path, or equal bytes under
+    different paths, are never merged. Writes the shared packs and returns ({mod name: (lowercase rels, [unit names])}, [pack
+    paths], stats); no loose file is deleted here."""
+    from assets.pack_assets import RELEASE_PAK_LIMIT, packable, walk
+    min_bytes = SHARE_MIN_BYTES if min_bytes is None else min_bytes
+    inv, twins = {}, {}  # mod name -> {lower rel: (rel, path, size)}; a case twin inside one mod is never shared
+    for mod in mods:
+        rows, dup = inv[mod.name], twins[mod.name] = {}, set()
+        for path, rel in walk(mod):
+            low = rel.lower()
+            if not packable(rel):
+                continue
+            if low in rows or low in dup:
+                dup.add(low)
+                rows.pop(low, None)
+                continue
+            rows[low] = (rel, path, path.stat().st_size)
+    by_size = {}
+    for name, rows in inv.items():
+        for low, (_rel, _path, size) in rows.items():
+            by_size.setdefault((low, size), []).append(name)
+    by_hash = {}
+    for (low, size), names in by_size.items():
+        if len(names) >= 2 and size:
+            for name in names:
+                by_hash.setdefault((low, size, sha256_file(inv[name][low][1])), []).append(name)
+    groups = {}  # frozenset of mod names -> [(rel, path, size)]
+    for (low, size, _digest), names in by_hash.items():
+        if len(names) >= 2:
+            first = inv[sorted(names)[0]][low]
+            groups.setdefault(frozenset(names), []).append((first[0], first[1], size))
+    paks = Path(target) / "paks"
+    taken = [int(m[1]) for p in paks.glob("shared-*.mc2pak") if (m := re.fullmatch(r"shared-(\d+)(?:-\d+)?\.mc2pak", p.name))] if paks.is_dir() else []
+    number = max(taken, default=0)
+    assigned, pending = {}, []
+    stats = {"shared_files": 0, "shared_bytes": 0, "saved_bytes": 0, "units": 0, "skipped_small_files": 0}
+    try:
+        for names, rows in sorted(groups.items(), key=lambda kv: sorted(kv[0])):
+            total = sum(size for _rel, _path, size in rows)
+            if total < min_bytes:
+                stats["skipped_small_files"] += len(rows)
+                continue
+            rows.sort(key=lambda r: r[0].lower())
+            units = []
+            for part in _split_parts([(rel, path) for rel, path, _size in rows], RELEASE_PAK_LIMIT):
+                number += 1
+                unit = f"shared-{number}"
+                pak = paks / f"{unit}.mc2pak"
+                partial = pak.with_name(pak.name + ".partial")
+                pending.append((partial, pak))
+                _write_part(partial, part, unit)
+                units.append(unit)
+            for name in names:
+                rels, listed = assigned.setdefault(name, (set(), []))
+                rels.update(rel.lower() for rel, _path, _size in rows)
+                listed.extend(units)
+            stats["shared_files"] += len(rows)
+            stats["shared_bytes"] += total
+            stats["saved_bytes"] += total * (len(names) - 1)
+            stats["units"] += len(units)
+    except BaseException:
+        for partial, _pak in pending:
+            partial.unlink(missing_ok=True)
+        raise
+    for partial, pak in pending:
+        os.replace(partial, pak)
+    return assigned, [pak for _partial, pak in pending], stats
 
 
 def pack_installed_mods(src_root, target, hashes):
@@ -4663,13 +4759,20 @@ def pack_installed_mods(src_root, target, hashes):
              if rel.replace("\\", "/").startswith("mods/") and rel.count("/") >= 2}
     sys.path.insert(0, str(Path(src_root) / "tools"))
     packed, failed, before, after = [], [], 0, 0
-    for mod in sorted(p for p in mods.iterdir() if p.is_dir() and not p.name.startswith(".")):
-        if (not (mod / "mod.json").is_file() or mod.name.casefold() in owned or (mod / "mod.mc2pak").exists()
-                or (mod / ".release-packs").exists() or not (mod / "data").is_dir()):
-            continue
+    todo = [mod for mod in sorted(p for p in mods.iterdir() if p.is_dir() and not p.name.startswith("."))
+            if not ((not (mod / "mod.json").is_file() or mod.name.casefold() in owned or (mod / "mod.mc2pak").exists()
+                     or (mod / ".release-packs").exists() or not (mod / "data").is_dir()))]
+    assigned, shared_paks, share = {}, [], {}
+    if len(todo) >= 2 and not os.environ.get("MC2_DEPLOY_NO_SHARE"):  # kill-switch for the shared-pack route
+        try:
+            assigned, shared_paks, share = share_mod_content(target, todo)
+        except Exception as exc:  # every mod then packs alone, as before
+            log(f"WARN [PACK_DEPLOY] mod content sharing failed ({type(exc).__name__}: {exc}); mods pack unshared")
+    for mod in todo:
         size = sum(p.stat().st_size for p in mod.rglob("*") if p.is_file())
         try:
-            if not pack_mod_lossless(mod):
+            rels, units = assigned.get(mod.name, (frozenset(), []))
+            if not pack_mod_lossless(mod, (rels, units)):
                 continue
         except Exception as exc:  # the loose mod still works
             failed.append(f"{mod.name} ({type(exc).__name__}: {exc})")
@@ -4678,6 +4781,9 @@ def pack_installed_mods(src_root, target, hashes):
         before += size
         after += sum(p.stat().st_size for p in mod.rglob("*") if p.is_file())
     status = (f"OK packed {len(packed)} mod(s), {before >> 20} MB -> {after >> 20} MB" if packed else "OK no loose mods to pack")
+    if share.get("units"):
+        status += (f"; shared {share['shared_files']} files in {share['units']} unit(s), {share['shared_bytes'] >> 20} MB held once, "
+                   f"{share['saved_bytes'] >> 20} MB saved ({sum(p.stat().st_size for p in shared_paks) >> 20} MB of shared packs written)")
     return status + (f"; FAILED (left loose): {', '.join(failed)}" if failed else "")
 
 
