@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import actor_ids
 from .errors import ConvertError
 from .fit import FitBlock
 from .mission_src import Mc1Mission
@@ -58,13 +59,8 @@ def warrior_part_blocks(m: Mc1Mission, stand_ins: dict, converted: dict[str, str
     return blocks
 
 
-# code/unitdesg.h MAX_MOVERGROUPS: Commander::getGroup(n) is null past it and Mission::initCommanders
-# dereferences it (MIS0505 has 22 CLAN groups and crashed there).
-MAX_MOVER_GROUPS = 16
-
-
-def group_blocks(m: Mc1Mission) -> list[FitBlock]:
-    """Passed through unchanged: empty groups would make isdead(ClanStar(n)) true at once (M4).
-    Groups past the engine's 16 per commander are dropped (their units stay in the mission)."""
-    return [(f"Commander{g.commander}Group:{g.group}", [("l", "Mates", list(g.mates))])
-            for g in m.groups if g.group < MAX_MOVER_GROUPS]
+def group_blocks(m: Mc1Mission, plan: actor_ids.IdPlan | None = None) -> list[FitBlock]:
+    """Passed through unchanged: empty groups would make isdead(ClanStar(n)) true at once (M4). Groups past the
+    engine's 16 per commander (MIS0505 has 22 CLAN groups) are folded by actor_ids.build_plan, so no part loses its group."""
+    plan = plan or actor_ids.build_plan(m)
+    return [(f"Commander{g.commander}Group:{g.group}", [("l", "Mates", list(g.mates))]) for g in plan.groups]

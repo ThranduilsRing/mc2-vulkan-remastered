@@ -46,7 +46,7 @@ def test_apc_count_ignores_surviving_mech_and_other_vehicles():
 
 def test_default_body_unchanged():
     out, _ = abl_rewrite.rewrite_mission("code\n x = 1;\n", {}, {})
-    assert "Start = PLAYER_VEHICLE0_LANCE0" in out and "MC1_VEHICLE_TABLE" not in out
+    assert "Start = 512;" in out and "Start = 896;" in out and "MC1_VEHICLE_TABLE" not in out
 
 
 def test_unresolved_type_emits_every_type():

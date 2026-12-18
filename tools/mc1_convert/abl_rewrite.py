@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from . import abl_text
+from . import abl_text, actor_ids
 from .naming import include_name
 
 # Ports of library isdeadorfled/NumAlive/NumDead (stock miscfunc.abx) that also count the allied groups; plus the no-op contact helper.
@@ -306,14 +306,15 @@ def _mis0101_extras(src: str) -> str:
 _ALL_VEHICLES = (
     '\t\t// Stand-in vehicles carry MC2 type ids, never the MC1 *_TYPE constant, so VehicleType is\n'
     "\t\t// unused: every placed unit in the force's vehicle slots counts.\n"
-    '\t\tStart = PLAYER_VEHICLE0_LANCE0;\n'
+    '\t\t// Runtime ids: commander * 16 groups * 12 slots from 512 (the stock *_VEHICLE0_* constants differ).\n'
+    '\t\tStart = 512;\n'
     '\t\tif (Force == CLAN_FORCE) then\n'
-    '\t\t\tStart = CLAN_VEHICLE0_STAR0;\n'
+    '\t\t\tStart = 704;\n'
     '\t\tendif;\n'
     '\t\tif (Force == ALLIED_FORCE) then\n'
-    '\t\t\tStart = ALLIED_VEHICLE0_LANCE0;\n'
+    '\t\t\tStart = 896;\n'
     '\t\tendif;\n'
-    '\t\tStop = Start + (MAX_MOVER_GROUP_COUNT * MAX_MOVER_GROUPS) - 1;\n'
+    '\t\tStop = Start + 191;\n'
     '\n'
     '\t\tNumType = 0;\n'
     '\t\tDead = 0;\n'
@@ -333,8 +334,10 @@ _NO_ALLIES = "\t\t\treturn(0);\n"
 _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
             "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage",
             "settrainspeed": "mc1SetTrainSpeed", "numvehicletype": "mc1NumVehicleType",
-            "numalive": "mc1NumAlive", "numdead": "mc1NumDead"}
-_MISSION_ONLY = frozenset({"numalive", "numdead", "numvehicletype"})
+            "numalive": "mc1NumAlive", "numdead": "mc1NumDead",
+            "getvehicleid": "mc1VehicleID", "inhotspot": "mc1InHotSpot", "iswithinarea": "mc1IsWithinArea"}
+_MISSION_ONLY = frozenset({"numalive", "numdead", "numvehicletype", "iswithinarea"})
+_ID_CALLS = frozenset({"getvehicleid", "inhotspot"})
 _INT = re.compile(r"^\s*(\d+)\s*$")
 
 
@@ -344,6 +347,7 @@ class RewriteReport:
     anchors_rewritten: int = 0
     includes: dict[str, str] = field(default_factory=dict)
     unresolved: list[str] = field(default_factory=list)
+    vehicle_consts: int = 0
 
 
 def literal_anchor_refs(src: str) -> set[tuple[int, int]]:
@@ -357,7 +361,8 @@ def literal_anchor_refs(src: str) -> set[tuple[int, int]]:
     return refs
 
 
-def _edits(src: str, anchors: dict, report: RewriteReport, skip: frozenset = frozenset()) -> list[tuple[int, int, str]]:
+def _edits(src: str, anchors: dict, report: RewriteReport, skip: frozenset = frozenset(),
+           plan: actor_ids.IdPlan | None = None) -> list[tuple[int, int, str]]:
     edits: list[tuple[int, int, str]] = []
     for call in abl_text.find_calls(src):
         low = call.name.lower()
@@ -377,6 +382,12 @@ def _edits(src: str, anchors: dict, report: RewriteReport, skip: frozenset = fro
             edits.append((call.name_start, call.name_start + len(call.name), _RENAMES[low]))
             report.renamed_calls[low] = report.renamed_calls.get(low, 0) + 1
     for tok in abl_text.tokenize(src):
+        if tok.kind == "ident" and plan is not None:
+            pid = plan.vehicle_const(tok.text)
+            if pid is not None:
+                edits.append((tok.start, tok.end, str(pid)))
+                report.vehicle_consts += 1
+            continue
         if tok.kind != "directive":
             continue
         m = re.search(r'"([^"]+)"', tok.text)
@@ -394,9 +405,10 @@ def _apply(src: str, edits: list[tuple[int, int, str]]) -> str:
     return src
 
 
-def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False, vehicle_body: str | None = None) -> str:
+def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False, vehicle_body: str | None = None,
+                    extra: str = "") -> str:
     helpers = helpers.replace("\t\t\tMC1_ALLIED_RANGE\n", _ALLIED_RANGE if allied else _NO_ALLIES)
-    helpers = helpers.replace("\t\tMC1_VEHICLE_TABLE\n", vehicle_body or _ALL_VEHICLES)
+    helpers = helpers.replace("\t\tMC1_VEHICLE_TABLE\n", vehicle_body or _ALL_VEHICLES) + extra
     toks = [t for t in abl_text.tokenize(src) if t.kind == "ident"]
     for want in ("function", "code"):
         for t in toks:
@@ -407,11 +419,12 @@ def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False, 
 
 
 def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(), allied: bool = False,
-             vehicle_body: str | None = None) -> tuple[str, RewriteReport]:
+             vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None) -> tuple[str, RewriteReport]:
     report = RewriteReport()
-    out = _apply(src, _edits(src, anchors, report, skip))
+    out = _apply(src, _edits(src, anchors, report, skip, plan))
     if inject:
-        out = _inject_helpers(out, allied=allied, vehicle_body=vehicle_body)
+        out = _inject_helpers(out, allied=allied, vehicle_body=vehicle_body,
+                              extra=actor_ids.helpers(plan, True) if plan is not None else "")
     return out, report
 
 
@@ -420,16 +433,19 @@ _TRUNC_RANDOM = re.compile(r"\btrunc\s*\(\s*(random\s*\([^()]*\))\s*\)", re.I)
 
 
 def rewrite_mission(src: str, anchors: dict, includes: dict[str, str], allied: bool = False,
-                    vehicle_body: str | None = None) -> tuple[str, RewriteReport]:
+                    vehicle_body: str | None = None, plan: actor_ids.IdPlan | None = None) -> tuple[str, RewriteReport]:
     """The mission module always gets the helpers: its includes call them."""
     src = _mis0101_extras(src)
-    out, report = _rewrite(src, anchors, True, allied=allied, vehicle_body=vehicle_body)
+    out, report = _rewrite(src, anchors, True, allied=allied, vehicle_body=vehicle_body, plan=plan)
     return _TRUNC_RANDOM.sub(r"\1", out), report
 
 
-def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = None) -> tuple[str, RewriteReport]:
+def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = None,
+                  plan: actor_ids.IdPlan | None = None) -> tuple[str, RewriteReport]:
     # brains keep the library NumAlive/NumDead/NumVehicleType (no helper injection for them)
-    out, report = _rewrite(src, anchors or {}, False, _MISSION_ONLY)
+    out, report = _rewrite(src, anchors or {}, False, _MISSION_ONLY, plan=plan)
+    if plan is not None and (_ID_CALLS & set(report.renamed_calls) or report.vehicle_consts):
+        out = _inject_helpers(out, "", extra=actor_ids.helpers(plan, False))
     if {"isdeadorfled", "setpotentialcontact", "setsalvage", "settrainspeed"} & set(report.renamed_calls):
         out = _inject_helpers(out)
     if "patrol" in report.renamed_calls:
@@ -437,5 +453,6 @@ def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = Non
     return out, report
 
 
-def rewrite_include(src: str, anchors: dict, includes: dict[str, str]) -> tuple[str, RewriteReport]:
-    return _rewrite(src, anchors, False)
+def rewrite_include(src: str, anchors: dict, includes: dict[str, str],
+                    plan: actor_ids.IdPlan | None = None) -> tuple[str, RewriteReport]:
+    return _rewrite(src, anchors, False, plan=plan)

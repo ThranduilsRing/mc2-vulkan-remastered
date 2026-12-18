@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, content, deploy, heights, move, naming, objectives, obj_teams, parts, pilots, settings, timers, vehicle_types, water
+from . import abl_rewrite, abl_text, actor_ids, content, deploy, heights, move, naming, objectives, obj_teams, parts, pilots, settings, timers, vehicle_types, water
 from .dat import read_dat
 from .elv import read_elv
 from .errors import ConvertError
@@ -161,17 +161,18 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     out_missions.mkdir(parents=True, exist_ok=True)
     (out_missions / "warriors").mkdir(exist_ok=True)
     report_abl = {"mission": None, "includes": {}, "brains": {}}
-    new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts),
+    id_plan = actor_ids.build_plan(mission)
+    new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {}, allied=any(p.commander_id == 2 for p in mission.parts), plan=id_plan,
                                                    vehicle_body=vehicle_types.helper_body(mission, [mission_src, *inc.values()], mfst))
     report_abl["mission"] = rep
     (out_missions / f"{stem}.abl").write_text(new_mission, encoding="latin-1", newline="\n")
     for low, src in inc.items():
-        out, rep = abl_rewrite.rewrite_include(src, anchors, {})
+        out, rep = abl_rewrite.rewrite_include(src, anchors, {}, id_plan)
         report_abl["includes"][low] = rep
         (out_missions / naming.include_name(low)).write_text(out, encoding="latin-1", newline="\n")
     for b, src in brain_src.items():   # stock brains (pbrain) are not rewritten
         new = naming.brain_name(b)
-        out, rep = abl_rewrite.rewrite_brain(src, {}, anchors)
+        out, rep = abl_rewrite.rewrite_brain(src, {}, anchors, id_plan)
         report_abl["brains"][b] = rep
         (out_missions / "warriors" / f"{new}.abl").write_text(out, encoding="latin-1", newline="\n")
 
@@ -222,7 +223,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
                 _read_text(mfst, key), template_pilot.read_text(encoding="latin-1"), w.profile).encode("latin-1"))
             converted_pilots[w.profile.upper()] = name
     fit_blocks = (parts.warrior_part_blocks(mission, stand_ins, converted_pilots)
-                  + [("Teams", [])] + parts.group_blocks(mission)
+                  + [("Teams", [])] + parts.group_blocks(mission, id_plan)
                   + obj_blocks + extra
                   + [(f"Team{t}Objectives", [("ul", "NumObjectives", 0)]) for t in range(1, 8)]
                   + [(f"Player{t}", [("l", "DefaultTeam", 1 if t == 1 else 0)]) for t in range(8)]
