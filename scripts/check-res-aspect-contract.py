@@ -180,6 +180,7 @@ def rule_b(ctx: Ctx) -> list[str]:
 GAMEOSMAIN = "GameOS/gameos/gameosmain.cpp"
 GRAPHICS_MODE = "GameOS/gameos/gameos_graphics_capi.cpp"      # gos_SetScreenMode
 GRAPHICS_EVENTS = "GameOS/gameos/gameos_graphics_draw.cpp"    # gosRenderer::handleEvents
+PRESENT_POLICY = "GameOS/gameos/present_surface_policy.h"
 CAMERA = "mclib/camera_matrix.cpp"   # Camera::setOrthogonal (the drawable-aspect override) lives in the matrix piece
 
 
@@ -215,13 +216,41 @@ def rule_c(ctx: Ctx) -> list[str]:
                         % GRAPHICS_MODE)
     else:
         norm = checklib.normalize_ws(body)
-        if not re.search(r"if\s*\(\s*g_hudResClampEnabled\s*\)", norm):
+        # Two accepted shapes: the original literal `if (g_hudResClampEnabled)`
+        # block forcing Width=800/Height=600, or the PERF-09 s4 form that
+        # routes through mc2::present::planScreenMode(g_hudResClampEnabled, ...,
+        # Width, Height, 800, 600) and assigns Width/Height from the plan's
+        # logical size - valid only while the policy header pins the clamped
+        # logical canvas to baseW/baseH.
+        plan_call = re.search(
+            r"=\s*(?:mc2\s*::\s*present\s*::\s*)?planScreenMode\s*\(\s*"
+            r"g_hudResClampEnabled\s*,[^;]*?,\s*Width\s*,\s*Height\s*,\s*"
+            r"800\s*,\s*600\s*\)\s*;", norm)
+        if plan_call:
+            plan_use = (re.search(r"Width\s*=\s*\w+\s*\.\s*logicalW\s*;", norm)
+                        and re.search(r"Height\s*=\s*\w+\s*\.\s*logicalH\s*;", norm))
+            pol = checklib.strip_comments(ctx.read(PRESENT_POLICY))
+            pbody = checklib.find_function_body(pol, r"planScreenMode\s*\(")
+            pn = checklib.normalize_ws(pbody) if pbody else ""
+            policy_ok = (
+                re.search(r"if\s*\(\s*!\s*clampEnabled\s*\)\s*return\s*\{\s*reqW\s*,\s*reqH\s*,", pn)
+                and re.search(r"fromOptionsApply\s*\)\s*return\s*\{\s*baseW\s*,\s*baseH\s*,", pn)
+                and re.search(r"return\s*\{\s*baseW\s*,\s*baseH\s*,\s*0\s*,\s*0\s*\}", pn))
+            if not policy_ok:
+                problems.append("RULE C(ii): %s planScreenMode no longer pins "
+                                "the clamped logical canvas to baseW/baseH"
+                                % PRESENT_POLICY)
+            if not plan_use:
+                problems.append("RULE C(ii): gos_SetScreenMode computes "
+                                "planScreenMode but no longer assigns "
+                                "Width/Height from plan.logicalW/logicalH")
+        elif not re.search(r"if\s*\(\s*g_hudResClampEnabled\s*\)", norm):
             problems.append("RULE C(ii): gos_SetScreenMode lost its "
-                            "`if (g_hudResClampEnabled)` clamp branch — the "
+                            "`if (g_hudResClampEnabled)` clamp branch - the "
                             "handleEvents `Environment.screenWidth = width_` "
                             "rewrite is now unclamped on every mode change")
-        if not re.search(r"Width\s*=\s*800\s*;", norm) or \
-           not re.search(r"Height\s*=\s*600\s*;", norm):
+        elif not (re.search(r"Width\s*=\s*800\s*;", norm)
+                  and re.search(r"Height\s*=\s*600\s*;", norm)):
             problems.append("RULE C(ii): gos_SetScreenMode clamp no longer "
                             "forces the 800x600 logical canvas")
 
@@ -318,7 +347,27 @@ def self_test() -> int:
     t = checklib.read_text(GRAPHICS_MODE).replace(
         "if (g_hudResClampEnabled)", "if (false && g_hudResClampEnabled)", 1)
     t = t.replace("Width  = 800;", "Width  = Width;", 1)
-    failures.append(("RULE C(ii) clamp drop", run_all(Ctx({GRAPHICS_MODE: t}), True)))
+    if "if (g_hudResClampEnabled)" in checklib.read_text(GRAPHICS_MODE):
+        failures.append(("RULE C(ii) clamp drop", run_all(Ctx({GRAPHICS_MODE: t}), True)))
+    else:
+        # planScreenMode form: the whole clamp call is deleted (logical canvas
+        # would follow the request again).
+        t = re.sub(r"[^\n;]*planScreenMode\s*\([^;]*;", "", checklib.read_text(GRAPHICS_MODE), count=1)
+        failures.append(("RULE C(ii) clamp removed", run_all(Ctx({GRAPHICS_MODE: t}), True)))
+
+    # RULE C(ii) planScreenMode form: base size changed away from 800x600, the
+    # clamp argument dropped, plan result ignored, policy header unpinned.
+    t = checklib.read_text(GRAPHICS_MODE)
+    if "planScreenMode(g_hudResClampEnabled" in t:
+        t2 = t.replace("Width, Height, 800, 600)", "Width, Height, 1024, 768)", 1)
+        failures.append(("RULE C(ii) plan base", run_all(Ctx({GRAPHICS_MODE: t2}), True)))
+        t2 = t.replace("planScreenMode(g_hudResClampEnabled", "planScreenMode(false", 1)
+        failures.append(("RULE C(ii) plan noclamp", run_all(Ctx({GRAPHICS_MODE: t2}), True)))
+        t2 = t.replace("Width = plan.logicalW;", "Width = Width;", 1)
+        failures.append(("RULE C(ii) plan unused", run_all(Ctx({GRAPHICS_MODE: t2}), True)))
+        p = checklib.read_text(PRESENT_POLICY).replace(
+            "return {baseW, baseH, 0, 0};", "return {reqW, reqH, 0, 0};", 1)
+        failures.append(("RULE C(ii) policy unpin", run_all(Ctx({PRESENT_POLICY: p}), True)))
 
     # RULE C(iii): keep-window guard removed.
     t = checklib.read_text(GRAPHICS_EVENTS).replace(
