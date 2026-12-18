@@ -42,6 +42,7 @@ void launchRules(int loadType) {
 }
 bool lightingEnabled = false;
 std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconLights;
+std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconRowCandidates;
 }
 namespace gos_terrain_lighting { bool IsEnabled() { return lightingEnabled; } }
 #include "review_beacon.inc"
