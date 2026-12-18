@@ -683,7 +683,10 @@ def test_stale_mc2_scan(tmp_path):
     assert pair.stale_mc2_processes(tmp_path) == [11]
 
 
-MC2_01_FIT = Path("A:/Games/mc2-srcdata/missions/mc2_01.fit")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "mc2data"))
+import stock_missions
+_STOCK = stock_missions.stock_missions_dir_or_none(["mc2_01"])
+MC2_01_FIT = _STOCK / "mc2_01.fit" if _STOCK else Path("missing-stock-mc2_01.fit")
 SYNTH_FIT = """[Parts]
 ul NumParts = 3
 [Part1]
@@ -801,7 +804,7 @@ def test_peer_orders_uses_plan_unless_file_given(tmp_path):
     assert pair.peer_orders(args, 0) == "5 1 move\n"
 
 
-@pytest.mark.skipif(not MC2_01_FIT.is_file(), reason="mc2-srcdata not present")
+@pytest.mark.skipif(not MC2_01_FIT.is_file(), reason="no verified stock mc2_01.fit on this machine")
 def test_shipped_plan_resolves_against_stock_mc2_01():
     model = pair.mission_model(MC2_01_FIT.read_text(encoding="utf-8", errors="replace"))
     # Hangar (objective 1): the editor's CellX is the terrain row; the cell matches the world position (halfMap 6400, 3/128 cells per wu).
