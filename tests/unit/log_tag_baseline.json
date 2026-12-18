@@ -11206,6 +11206,19 @@
    "count": 1
   },
   {
+   "tag": "SALVO_DRAW",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "kind",
+    "siblings",
+    "perBolt",
+    "rockets",
+    "salvo"
+   ],
+   "count": 1
+  },
+  {
    "tag": "SALVO_COUNT",
    "ver": 1,
    "stream": "stderr",
