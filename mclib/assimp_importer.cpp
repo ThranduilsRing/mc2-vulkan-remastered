@@ -118,6 +118,7 @@ static std::string ContentFloatKey(float value) {
 #include "msl.h"
 #include "tgl.h"
 #include "mech_skel_import.h"  // BT2018-SKEL-ENGINE-1A: shared FK/skeleton math
+#include "rig_plan.h"
 #include "mech_anim_preview.h"
 #include "mech_anim_runtime.h" // BT2018-SKEL-ENGINE-1B-RUNTIME: per-frame re-bake API
 #include "file.h"              // ModCapabilityMounted (package capability)
@@ -932,7 +933,8 @@ struct ImportedAnimEntry {
     TG_TypeShape*       shape = nullptr;   // merged slot-0 shape (listOfTypeVertices)
     TG_TypeMultiShape*  multi = nullptr;   // for per-frame bbox refresh
     std::vector<std::string> names;        // skeleton, parallel to clip globals
-    std::shared_ptr<const mc2skel::SkelPlan> plan;  // flattened node/channel tables for names (borrows scene; declared after imp so it dies first)
+    std::shared_ptr<const mc2skel::SkelPlan> plan;  // scene fallback, borrowing from imp
+    std::shared_ptr<const mc2::skin::RigPlan> rigPlan;
     mc2skel::LocalRotation torsoTwist;
     std::string         pinnedClip;        // MC2_MECH_IMPORT_FORCE_CLIP (empty = 1C dynamic)
     std::string         initialClip;       // clip seeded into each new actor state
@@ -1088,6 +1090,28 @@ std::string_view entryClipName(const ImportedAnimEntry& e, unsigned i) {
     return e.rig ? std::string_view(e.rig->clips[i].name) : std::string_view(e.scene->mAnimations[i]->mName.C_Str());
 }
 
+mc2skel::Carrier entryCarryingBones(const ImportedAnimEntry& e, std::string_view name) {
+    if (e.rigPlan) return mc2::skin::carryingBones(*e.rigPlan, name);
+    return mc2skel::carryingBones(*e.plan, name);
+}
+
+bool evaluateEntryClip(const ImportedAnimEntry& e, std::string_view clip, float frame,
+                       std::vector<mc2skel::GpuBone>& out, double* time = nullptr, double* duration = nullptr) {
+    if (e.rigPlan) return mc2::skin::EvaluateRigClipGpuBones(*e.rigPlan, clip, frame, out, time, duration);
+    return mc2skel::EvaluateClipGpuBones(*e.plan, clip, frame, out, time, duration);
+}
+
+void beginEntryFade(const ImportedAnimEntry& e, mc2::sim::ImportedAnimState& state) {
+    if (e.rigPlan) mc2::skin::BeginActorClipFade(*e.rigPlan, state);
+    else mc2skel::BeginActorClipFade(*e.plan, state);
+}
+
+bool evaluateEntryActorClip(const ImportedAnimEntry& e, mc2::sim::ImportedAnimState& state,
+                            std::vector<mc2skel::GpuBone>& out, const mc2skel::LocalRotation* extra) {
+    if (e.rigPlan) return mc2::skin::EvaluateActorClipGpuBones(*e.rigPlan, state, out, extra);
+    return mc2skel::EvaluateActorClipGpuBones(*e.plan, state, out, extra);
+}
+
 // Every locomotion clip's travel curve and plant track for a registered mech. One function so the offline drift harness
 // measures exactly what the game builds. Installed MW5 and BT2018 packs carry no distanceCurves (the pack tool's curve
 // postdates the MW5 install; BT never had one): a locomotion clip's travel is derived from its feet (+Z forward), so its
@@ -1096,7 +1120,7 @@ std::string_view entryClipName(const ImportedAnimEntry& e, unsigned i) {
 // clock is refined from their grounded feet. The knees' hinges come from the most bent pose of all planted clips, so
 // every pose is gathered before any track solves.
 void buildImportedPlants(ImportedAnimEntry& e, std::string_view path) {
-    const int feet[2] = {mc2skel::carryingBones(*e.plan, "j_LFoot").bone, mc2skel::carryingBones(*e.plan, "j_RFoot").bone};
+    const int feet[2] = {entryCarryingBones(e, "j_LFoot").bone, entryCarryingBones(e, "j_RFoot").bone};
     auto matrix = [](const mc2skel::GpuBone& bone) {
         glm::mat4 m;
         for (int r = 0; r < 4; ++r)
@@ -1113,7 +1137,7 @@ void buildImportedPlants(ImportedAnimEntry& e, std::string_view path) {
         std::vector<std::array<glm::vec3, 2>> track(frames + 1);
         std::vector<mc2skel::GpuBone> bones;
         for (int f = 0; f <= frames; ++f) {
-            if (!mc2skel::EvaluateClipGpuBones(*e.plan, clip, f * *duration * 30.0f / frames, bones) ||
+            if (!evaluateEntryClip(e, clip, f * *duration * 30.0f / frames, bones) ||
                 static_cast<size_t>(feet[1]) >= bones.size() || static_cast<size_t>(feet[0]) >= bones.size()) {
                 track.clear();
                 break;
@@ -1131,7 +1155,7 @@ void buildImportedPlants(ImportedAnimEntry& e, std::string_view path) {
         std::vector<std::vector<glm::mat4>> poses;
         for (size_t f = 0; f < curve.distance.size(); ++f) {
             std::vector<mc2skel::GpuBone> bones;
-            mc2skel::EvaluateClipGpuBones(*e.plan, clip,
+            evaluateEntryClip(e, clip,
                 static_cast<float>(f) * curve.duration * 30 / static_cast<float>(curve.distance.size() - 1), bones);
             std::vector<glm::mat4> pose;
             for (const auto& bone : bones) pose.push_back(matrix(bone));
@@ -1194,8 +1218,7 @@ void measureClipStrides(ImportedAnimEntry& e) {
         "atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd", "atlas_moveCoreWalkBwd",
         "atlas_moveCoreWalkLimpFwdLeft", "atlas_moveCoreWalkLimpFwdRight" };
     // The feet are rig NODES: an installed MW5 pack animates j_LFoot but skins a coincident child (Foot0_Left_DM0).
-    const int feet[2] = {mc2skel::carryingBones(*e.plan, "j_LFoot").bone,
-                         mc2skel::carryingBones(*e.plan, "j_RFoot").bone};
+    const int feet[2] = {entryCarryingBones(e, "j_LFoot").bone, entryCarryingBones(e, "j_RFoot").bone};
     if (feet[0] < 0 || feet[1] < 0) return;
     for (const char* clip : kClips) {
         // MW5 packs carry offline stance measurements in source glTF units/s.
@@ -1210,7 +1233,7 @@ void measureClipStrides(ImportedAnimEntry& e) {
         std::vector<mc2skel::GpuBone> g;
         for (int f = 0; f <= frames; ++f) {
             double tt = 0, dd = 0;
-            if (!mc2skel::EvaluateClipGpuBones(*e.plan, clip, static_cast<float>(f), g, &tt, &dd)) break;
+            if (!evaluateEntryClip(e, clip, static_cast<float>(f), g, &tt, &dd)) break;
             for (int k = 0; k < 2; ++k) {
                 const aiMatrix4x4 M = rowMajorToAi(g[feet[k]].m);
                 pos[k].push_back(aiVector3D(M.a4, M.b4, M.c4));
@@ -1392,7 +1415,9 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     ImportedAnimEntry e;
     e.imp = std::move(imp); e.scene = scene;
     auto rig = std::make_shared<mc2::skin::Rig>(mc2::skin::extractRig(*scene));
-    if (mc2::skin::validateRig(*rig) && rig->parts.size() == scene->mNumMeshes) {
+    if (rig->parts.size() == scene->mNumMeshes)
+        e.rigPlan = mc2::skin::BuildRigPlan(rig, bake.names);
+    if (e.rigPlan) {
         for (const auto& part : rig->parts)
             if (part.nrm.size() != part.pos.size() && mc2_diag::tagRequested("MECH_IMPORT"))
                 mc2::fmt::print_err("[MECH_IMPORT] missing normals in '{}'; keeping bind vertices\n", part.meshName);
@@ -1403,8 +1428,13 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     e.shape = static_cast<TG_TypeShape*>(slot);
     e.multi = out;
     e.names = bake.names;
-    e.plan = mc2skel::BuildPlan(scene, e.names);
-    e.torsoTwist = mc2skel::ResolveTorsoTwist(*e.plan);
+    if (mc2::gate::get<"MC2_MECH_IMPORT_FORCE_POSE">()) e.rigPlan.reset();
+    if (e.rigPlan) {
+        e.torsoTwist = mc2::skin::ResolveTorsoTwist(*e.rigPlan);
+    } else {
+        e.plan = mc2skel::BuildPlan(scene, e.names);
+        e.torsoTwist = mc2skel::ResolveTorsoTwist(*e.plan);
+    }
     LoadMechPackage(path, e.nodeManifest, e.aoTexName, e.normalTexName, e.ormTexName, &e.socketOffsets, &e.showcaseClip, &e.groundingRoles, &e.strideSpeed, &e.distanceCurves);
     if (!e.showcaseClip.empty() && !entryClipDurationSec(e, e.showcaseClip)) {
         if (mc2_diag::tagRequested("MECH_IMPORT"))
@@ -1440,9 +1470,9 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
         auto& leg = e.grounding.legs[side];
         const std::string prefix = side == 0 ? "j_L" : "j_R";
         // Leg roles are rig nodes; the solver poses the skin bones that carry them (all of them under the foot).
-        const auto thigh = mc2skel::carryingBones(*e.plan, prefix + "Thigh");
-        const auto calf = mc2skel::carryingBones(*e.plan, prefix + "Calf");
-        const auto foot = mc2skel::carryingBones(*e.plan, prefix + "Foot");
+        const auto thigh = entryCarryingBones(e, prefix + "Thigh");
+        const auto calf = entryCarryingBones(e, prefix + "Calf");
+        const auto foot = entryCarryingBones(e, prefix + "Foot");
         leg.thigh = thigh.bone; leg.calf = calf.bone; leg.foot = foot.bone;
         if (leg.thigh < 0 || leg.calf < 0 || leg.foot < 0) continue;
         leg.restFoot = matrix(bake.rest[leg.foot]);
@@ -1467,8 +1497,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     // Reuse package travel, but lock the final grounded feet rather than raw ankles.
     {
         buildImportedPlants(e, path);
-        const int feet[2] = {mc2skel::carryingBones(*e.plan, "j_LFoot").bone,
-                             mc2skel::carryingBones(*e.plan, "j_RFoot").bone};
+        const int feet[2] = {entryCarryingBones(e, "j_LFoot").bone, entryCarryingBones(e, "j_RFoot").bone};
         // Measured stride per forward clip from its own foot travel, scaled to this mech (world units, metres).
         if (mc2_diag::tagRequested("MECH_STRIDE")) {
             for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"}) {
@@ -1751,7 +1780,7 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                         draw.presentAlpha * draw.travelStep, entry.scale);
             auto twist = entry.torsoTwist;
             twist.degrees = torsoYawDeg;
-            if (mc2skel::EvaluateActorClipGpuBones(*entry.plan, draw, draw.lastGlobals, &twist)) {
+            if (evaluateEntryActorClip(entry, draw, draw.lastGlobals, &twist)) {
                 groundActorPose(entry, draw, draw.lastGlobals, draw.lastFrame, ground);
                 if (ground) ground->fallenLift = fallenPoseLift(entry, draw, draw.lastGlobals, *ground);
                 if (ground && ground->world && mc2_diag::tagRequested("MECH_STRIDE")) {
@@ -2098,7 +2127,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 const auto plant = e.plants.find(c.clip);
                 if (c.locomotion && !keepPhase && plant != e.plants.end()) {
                     std::vector<mc2skel::GpuBone> bones;
-                    bool solved = mc2skel::EvaluateClipGpuBones(*e.plan, s.activeClip, s.clipTimeSec * 30.0f, bones);
+                    bool solved = evaluateEntryClip(e, s.activeClip, s.clipTimeSec * 30.0f, bones);
                     std::array<glm::vec3, 2> feet;
                     for (int side = 0; side < 2 && solved; ++side) {
                         const int bone = e.grounding.legs[side].foot;
@@ -2109,7 +2138,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                     const float phase = solved ? mc2ground::adoptionPhase(std::get<1>(*plant), feet) : -1.0f;
                     if (phase >= 0.0f) entry = phase * *nd;
                 }
-                mc2skel::BeginActorClipFade(*e.plan, s);
+                beginEntryFade(e, s);
                 adopted = true;
                 s.previousGain = s.strideGain;
                 s.strideGain = 1.0f;
@@ -2207,7 +2236,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
     }
     auto twist = e.torsoTwist;
     twist.degrees = motion.torsoYawDeg;
-    const bool evaluated = mc2skel::EvaluateActorClipGpuBones(*e.plan, s, globals, &twist);
+    const bool evaluated = evaluateEntryActorClip(e, s, globals, &twist);
     if (advanceClock) {
         // World lock: each planted foot stays where it touched down, through the body's travel and turn. A lock that
         // begins now starts from the feet of the pose as drawn (any fade from the last clip included).
