@@ -221,21 +221,44 @@ bool probeValid(const ProbeSample& p) {
         if (!std::isfinite(p.upper[c]) || !std::isfinite(p.lower[c])) return false;
     return std::isfinite(p.skyUp) && std::isfinite(p.skyDown);
 }
+// World coordinate of node i as documented in terrain_gi.h: float o + i*d (y passes d = -dy).
+float nodeCoord(float o, float d, uint32_t i) { return o + float(i) * d; }
+// Distinct nodes must stay distinct and ordered in float: the spacing has to clear 4 ulp of the largest
+// endpoint magnitude, and the far node must be finite.
+bool axisResolvable(float o, float d, uint32_t n) {
+    const float last = nodeCoord(o, d, n - 1);
+    if (!std::isfinite(last)) return false;
+    const float m = std::max(std::fabs(o), std::fabs(last));
+    return std::fabs(d) >= 4 * (std::nextafter(m, INFINITY) - m);
+}
 bool gridValid(const ProbeGrid& g) {
     const auto positive = [](float v) { return std::isfinite(v) && v > 0; };
     if (g.nx < 2 || g.ny < 2 || g.nz < 1) return false;
-    const uint64_t count = uint64_t(g.nx) * g.ny * g.nz;   // 64-bit: 32-bit products of three dims overflow
-    return count <= kMaxProbes && count == g.data.size() && positive(g.dx) && positive(g.dy) && positive(g.dh) &&
-           std::isfinite(g.x0) && std::isfinite(g.y0) && std::isfinite(g.h0);
+    if (!positive(g.dx) || !positive(g.dy) || !positive(g.dh)) return false;
+    if (!std::isfinite(g.x0) || !std::isfinite(g.y0) || !std::isfinite(g.h0)) return false;
+    // Checked product: nx*ny cannot wrap uint64 and must already be within the cap, so *nz stays below 2^52.
+    const uint64_t xy = uint64_t(g.nx) * g.ny;
+    if (xy > kMaxProbes) return false;
+    const uint64_t count = xy * g.nz;
+    if (count > kMaxProbes || count != g.data.size()) return false;
+    return axisResolvable(g.x0, g.dx, g.nx) && axisResolvable(g.y0, -g.dy, g.ny) && axisResolvable(g.h0, g.dh, g.nz);
 }
-// One axis: lattice coordinate t (in spacings, 0 = first node), n nodes, fades below 0 only when
-// fadeLow. Writes the base index, the fraction toward base + 1 and the axis fade weight.
-bool axis(float t, uint32_t n, bool fadeLow, uint32_t& base, float& frac, float& fade) {
+// One axis: query v, node coordinate o + i*d (d signed), n nodes. A query equal to a node coordinate
+// snaps to that node, so the exact-node copy does not depend on how (v - o) / d rounds; nothing else is
+// snapped. Fades below node 0 only when fadeLow (over lowWidth spacings) and above the last node over
+// highWidth spacings. Writes the base index, the fraction toward base + 1 and the axis fade weight.
+bool axis(float v, float o, float d, uint32_t n, bool fadeLow, float lowWidth, float highWidth,
+          uint32_t& base, float& frac, float& fade) {
+    float t = (v - o) / d;
     if (!std::isfinite(t)) return false;
+    const float r = std::nearbyint(t);
+    if (r >= 0 && r <= float(n - 1) && v == nodeCoord(o, d, uint32_t(r))) t = r;
     const float top = float(n - 1);
-    const float outside = t < 0 ? (fadeLow ? -t : 0.f) : t > top ? t - top : 0.f;
-    if (outside >= .5f) return false;
-    fade = 1 - 2 * outside;
+    float outside = 0, width = 1;
+    if (t < 0) { if (fadeLow) { outside = -t; width = lowWidth; } }
+    else if (t > top) { outside = t - top; width = highWidth; }
+    if (outside >= width) return false;
+    fade = 1 - outside / width;
     const float c = std::clamp(t, 0.f, top);
     base = n == 1 ? 0 : std::min(uint32_t(c), n - 2);
     frac = n == 1 ? 0.f : c - float(base);
@@ -247,8 +270,8 @@ std::optional<ProbeFill> sampleProbeGrid(const ProbeGrid& g, float x, float y, f
     if (!gridValid(g) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(height)) return std::nullopt;
     uint32_t i0, j0, k0;
     float fx, fy, fz, wx, wy, wz;
-    if (!axis((x - g.x0) / g.dx, g.nx, true, i0, fx, wx) || !axis((g.y0 - y) / g.dy, g.ny, true, j0, fy, wy) ||
-        !axis((height - g.h0) / g.dh, g.nz, false, k0, fz, wz)) return std::nullopt;
+    if (!axis(x, g.x0, g.dx, g.nx, true, .5f, .5f, i0, fx, wx) || !axis(y, g.y0, -g.dy, g.ny, true, .5f, .5f, j0, fy, wy) ||
+        !axis(height, g.h0, g.dh, g.nz, false, 1.f, 1.f, k0, fz, wz)) return std::nullopt;
     const auto index = [&](uint32_t i, uint32_t j, uint32_t k) { return (size_t(k) * g.ny + j) * g.nx + i; };
     const float fade = wx * wy * wz;
     // Exactly on a node: copy it (bit-exact, keeps signed zero); an invalid node falls through to the
