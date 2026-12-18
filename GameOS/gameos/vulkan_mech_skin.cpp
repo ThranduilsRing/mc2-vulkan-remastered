@@ -194,7 +194,7 @@ void MechSkinPass::plan(uint32_t slot, std::span<const Mc2MechDrawRun> runSpan, 
     maxCount_ = maxCount;
     jobCount_ = static_cast<uint32_t>(jobs_.size());
     active_ = true;
-    pullFrame_ = pull_ && planPull(slot, runs, runCount, instanceCount);
+    pullFrame_ = pull_ && planPull(slot, runSpan, instanceCount);
 }
 
 // ---- SHADERIZE-03: vertex pull ----------------------------------------------------------------------------------------------------------------------
@@ -206,7 +206,7 @@ bool MechSkinPass::enableVertexPull(VkPhysicalDevice phys) {
     vkGetPhysicalDeviceProperties(phys, &props);
     // The view spans the whole skinned buffer: one 4 B texel per vertex word.
     if (!(fp.bufferFeatures & VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT) || props.limits.maxTexelBufferElements < kMaxSkinVertices * (kVertexBytes / 4)) {
-        mc2::fmt::print_err("[VK_MECH_SKIN] vertex pull unavailable (R16G16_SNORM texel buffer {} / maxTexelBufferElements {}); per-instance draws stay.\n",
+        if (mc2_diag::tagRequested("VK_MECH_SKIN")) mc2::fmt::print_err("[VK_MECH_SKIN] vertex pull unavailable (R16G16_SNORM texel buffer {} / maxTexelBufferElements {}); per-instance draws stay.\n",
                             (fp.bufferFeatures & VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT) ? "ok" : "unsupported", mc2::fmt::as_u64(props.limits.maxTexelBufferElements));
         return false;
     }
@@ -231,7 +231,8 @@ bool MechSkinPass::enableVertexPull(VkPhysicalDevice phys) {
     return true;
 }
 
-bool MechSkinPass::planPull(uint32_t slot, const Mc2MechDrawRun* runs, uint32_t runCount, uint32_t instanceCount) {
+bool MechSkinPass::planPull(uint32_t slot, std::span<const Mc2MechDrawRun> runs, uint32_t instanceCount) {
+    const uint32_t runCount = static_cast<uint32_t>(runs.size());
     // skinned vertex = bind-pose vertex + delta: the pull draw's baseVertex is run.baseVertex, the per-instance draw's was the region start dst.
     delta_.assign(instanceCount, 0);
     deltaSet_.assign(instanceCount, 0);

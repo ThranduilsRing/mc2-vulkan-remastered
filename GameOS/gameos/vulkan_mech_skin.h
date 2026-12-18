@@ -137,7 +137,7 @@ private:
     using Job = MechSkinJob;   // vk_mech_skin_chunks.h
 
     bool ensure(uint32_t slot, uint64_t vertices, uint64_t jobs);
-    bool planPull(uint32_t slot, const Mc2MechDrawRun* runs, uint32_t runCount, uint32_t instanceCount);
+    bool planPull(uint32_t slot, std::span<const Mc2MechDrawRun> runs, uint32_t instanceCount);
 
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = nullptr;

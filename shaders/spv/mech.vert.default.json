@@ -6,7 +6,7 @@
   "specializationParams": [],
   "artifact": "mech.vert.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "fc8ffe2f00996759241f44abdf3abd32ae328a1561ce167a7c6367ca38758ddf",
+  "source_sha256": "7d72c40d2ad85bb1ad7e7625870e1dbb09f9d6378183357696d8dd389a2e06a0",
   "spirv_sha256": "5910e467dbbf21fff4525fecc616ba80dcda3918ea27460b90926fde378ffd31",
   "bindings": {
     "ubos": [
