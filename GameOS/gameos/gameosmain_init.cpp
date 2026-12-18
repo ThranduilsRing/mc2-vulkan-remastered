@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 #include "gos_display_pick.h"
+#include "early_cfg.h"
+#include "vulkan_context.h"   // setPreferredDeviceUuid
 
 
 // Set the DPI policy before SDL starts the video subsystem, which applies it to the process.
@@ -206,10 +208,17 @@ void initResolutionFromConfig() {
                     if (std::strcmp(lastTok, "Monitor") == 0)
                     {
                         // A display name: the text after '=' without the surrounding blanks.
-                        const char* b = eq + 1;
-                        while (*b == ' ' || *b == '\t') ++b;
-                        const char* e = b + std::strlen(b);
-                        while (e > b && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r')) --e;
+                        monitorWanted = mc2::earlycfg::stringValue(eq + 1);
+                        continue;
+                    }
+                    if (std::strcmp(lastTok, "GpuUuid") == 0)
+                    {
+                        mc2vk::setPreferredDeviceUuid(mc2::earlycfg::stringValue(eq + 1));   // the Video card the player picked, read when the device is chosen
+                        continue;
+                    }
+                    if (std::strcmp(lastTok, "AudioDevice") == 0)
+                    {
+                        mc2::earlycfg::g_audioDevice = mc2::earlycfg::stringValue(eq + 1);
                         continue;
                     }
                     const int val = std::atoi(eq + 1);

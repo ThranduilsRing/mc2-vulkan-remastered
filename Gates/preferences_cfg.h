@@ -36,6 +36,11 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("AutoPauseObjective", p.autoPauseObjective, 'b');
     f("ScrollSpeedMult", p.scrollSpeedMult, 'f');
     f("ZoomSpeedMult", p.zoomSpeedMult, 'f');
+    f("AudioInBackground", p.audioInBackground, 'l');
+    f("AudioDevice", p.audioDevice, 's');
+    f("GpuUuid", p.gpuUuid, 's');
+    f("Monitor", p.monitor, 's');
+    f("GamepadBindings", p.gamepadBindings, 's');
     f("InsigniaFile", p.insigniaFile, 's');
     for (int i = 0; i < 10; ++i) {
         f("PlayerName" + std::to_string(i), p.playerName[i], 's');

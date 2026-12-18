@@ -132,6 +132,9 @@ private:
 	bool legacyHidden = false;
 	const char* hoveredHelp = nullptr;
 	bool controlsPage = false;   // CONTROLS graphics page (camera, pilot, game rows)
+	std::string openGpuUuid, openMonitor;   // Video card and Monitor at screen open: the Restart tags compare to them
+	bool padWaitReleased = false;   // every pad button was up since the rebind click
+	int padRebind = -1;   // the gamepad action waiting for a button (gos::gamepad::Action), or -1
 	bool advancedPage = false;   // ADVANCED graphics page (per-class texture filtering, shading) instead of the main rows
 	aDropList		resolutionList;
 	aDropList		cardList;
@@ -156,8 +159,11 @@ class OptionsAudio : public LogisticsScreen
 		int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
 	private:
+		void drawExtraRows();   // In background + Output device (ImGui, right of the sliders)
 
 		ScrollX		scrollBars[5];
+		std::vector<std::string> deviceNames;   // playback devices at screen open
+		std::string openDevice;                 // AudioDevice at screen open: the restart tag compares to it
 
 };
 

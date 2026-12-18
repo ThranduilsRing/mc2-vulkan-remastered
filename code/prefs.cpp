@@ -19,8 +19,12 @@
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/AutoQuality.h"
 #include "logisticsdata.h"
+#include "autosave.h"
+#include "Gates/gamepad_bindings.h"
 
 extern void gos_SetPostFxOptions(int casEnabled, float casSharpness, int tonemapMode);   // GameOS/gameos/gos_postprocess.cpp
+extern void gosAudio_SetBackgroundMute(bool on);   // GameOS/gameos/gameos_sound.cpp
+namespace mc2vk { void setFsrBelowNative(bool on); }   // GameOS/gameos/vk_upscalers.cpp
 
 #include "Gates/preferences_legacy.h"
 extern long GameVisibleVertices;
@@ -90,6 +94,11 @@ int CPrefs::applyPrefs(bool applyRes) {
 		if (report && (mc2::options::earlyReads() > 0 || mc2::options::publishChangedValues()))
 			mc2::fmt::print_err("[OPTIONS v1] event=stale_reader early_reads={} first={}:{} changed_since_start={}\n", mc2::options::earlyReads(), mc2::fmt::safe(mc2::options::firstEarlyFile()), mc2::options::firstEarlyLine(), mc2::options::publishChangedValues() ? 1 : 0);
 		gos_SetPostFxOptions(effective.postCas ? 1 : 0, effective.postCasSharpness, effective.tonemapMode);
+		// Settings the engine holds outside RenderOptions: window-focus mute, FSR below native, the autosave trigger, the pad bindings.
+		gosAudio_SetBackgroundMute(audioInBackground == 1);
+		mc2vk::setFsrBelowNative(effective.upscaler != 0);
+		autosave::applyOption(effective.autosave);
+		gos::gamepad::g_bindings = gos::gamepad::parseBindings(gamepadBindings);
 	}
 
 	int bitDepth = this->bitDepth;

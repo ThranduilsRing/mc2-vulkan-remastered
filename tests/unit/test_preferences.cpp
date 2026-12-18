@@ -439,3 +439,41 @@ TEST_CASE("Atomic write/CPrefs commit keeps options.cfg through an interrupted r
     CPrefs reloaded; REQUIRE(reloaded.load() == 0);
     CHECK(reloaded.MusicVolume == prefs.MusicVolume);
 }
+
+TEST_CASE("Preferences/engine-row keys round-trip and a default file is left byte-identical") {
+    using namespace mc2::options;
+    const std::string text = "FITini\n[MechCommander2]\nst FutureModKey = untouched\nl AudioInBackground = 1\nst AudioDevice = \"Speakers (USB DAC)\"\nst GpuUuid = \"0a1b2c\"\nst Monitor = \"DELL U2723QE\"\nst GamepadBindings = \"FIRE1=X;VIEW=B\"\nl Autosave = 2\nl Upscaler = 1\nFITend\n";
+    Preferences p; RenderOptions render;
+    load(text, p, render);
+    CHECK(p.audioInBackground == 1);
+    CHECK(std::string(p.audioDevice) == "Speakers (USB DAC)");
+    CHECK(std::string(p.gpuUuid) == "0a1b2c");
+    CHECK(std::string(p.monitor) == "DELL U2723QE");
+    CHECK(std::string(p.gamepadBindings) == "FIRE1=X;VIEW=B");
+    CHECK(render.autosave == 2);
+    CHECK(render.upscaler == 1);
+    // Nothing changed: the file is not rewritten.
+    const auto snap = preferenceSnapshot(p, render);
+    CHECK(rewritePreferences(text, snap, snap) == text);
+    // One change rewrites only that key.
+    Preferences q = p; q.audioInBackground = 0;
+    const auto saved = rewritePreferences(text, snap, preferenceSnapshot(q, render));
+    CHECK(saved.find("st FutureModKey = untouched") != std::string::npos);
+    Preferences r2; RenderOptions render2;
+    load(saved, r2, render2);
+    CHECK(r2.audioInBackground == 0);
+    CHECK(std::string(r2.audioDevice) == "Speakers (USB DAC)");
+    // An old file without the keys loads the defaults and loading plus saving it again changes no byte.
+    const std::string old = "FITini\n[MechCommander2]\nl MusicVolume = 40\nFITend\n";
+    Preferences o; RenderOptions oldRender;
+    load(old, o, oldRender);
+    CHECK(o.audioInBackground == 0);
+    CHECK(o.audioDevice[0] == '\0');
+    CHECK(o.gpuUuid[0] == '\0');
+    CHECK(o.monitor[0] == '\0');
+    CHECK(o.gamepadBindings[0] == '\0');
+    CHECK(oldRender.autosave == 0);
+    CHECK(oldRender.upscaler == 0);
+    const auto oldSnap = preferenceSnapshot(o, oldRender);
+    CHECK(rewritePreferences(old, oldSnap, oldSnap) == old);
+}

@@ -24,6 +24,7 @@
 #include "gameos.hpp"
 #include "hitch_stats.h"
 #include "perf_readout.h"
+#include "early_cfg.h"
 #include "vk_gpu_profile.h"
 #include "../../RenderCore/TextureService.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
@@ -1134,7 +1135,7 @@ int gameos_main(int argc, char** argv)
     // RELEASE-10: every step between the window and the splash gets its own [TIME] mark, so a launch recording can attribute
     // the time before the first image (scripts/launch_timeline.py): device, renderer, GUI fonts/atlas, audio, asset scale table.
     startup_phase("gui_init_done");
-    if(!headless && !gos_CreateAudio())
+    if(!headless && !gos_CreateAudioOn(mc2::earlycfg::g_audioDevice))
     {   // not an error
         MC2_LOG(Audio, Debug, "Failed to create audio");
     }

@@ -9,6 +9,7 @@
 
 #include <SDL3/SDL.h>
 #include <cstdint>
+#include "../../Gates/gamepad_bindings.h"
 
 namespace gos::gamepad {
 
@@ -65,9 +66,14 @@ struct Synth {
     float wheel = 0;                 // zoom, wheel ticks (may be fractional; caller accumulates)
 };
 
-// Default bindings (code constants, rebinding rows come later). pilot = the game owns the camera (pilot views).
-// uiScale scales cursor speed (the caller uses window height / 1080); dt in seconds.
-void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out);
+// Is a binding source (Source in gamepad_bindings.h: a button, or a trigger past half travel) held in this frame.
+bool sourceDown(const State& s, int source);
+// The first held source, or -1: the options screen's "press a button" capture.
+int firstSourceDown(const State& s);
+
+// The digital actions follow `b` (default: the shipped bindings; the game passes g_bindings, the player's saved changes); the sticks are fixed.
+// pilot = the game owns the camera (pilot views). uiScale scales cursor speed (the caller uses window height / 1080); dt in seconds.
+void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out, const Bindings& b = kDefaultBindings);
 
 } // namespace gos::gamepad
 

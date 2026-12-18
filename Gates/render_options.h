@@ -46,6 +46,8 @@ struct RenderOptions {
     bool grass = true; // terrain grass look (the turf albedo and detail normals, terrainLadder bit 2); off drops them on the normal path; read at mission load
     int perfReadout = 0; // FPS / frame-time text in the screen corner: 0 Off (default), 1 FPS, 2 FPS + CPU ms + GPU ms (GameOS/gameos/perf_readout.h)
     int maxZoomOut = 0; // how far the camera may pull back: 0 Stock (default), 1 Far (Gates/zoom_out.h); read at mission load
+    int autosave = 0; // rotating Autosave1..3 slots: 0 Off (default), 1 Mission start, 2 Every 5 min, 3 Every 10 min (code/autosave.h)
+    int upscaler = 0; // below-native scene resolve: 0 Spatial (default: the render scale is resolved by the spatial path), 1 FSR Quality (scale 0.67), 2 FSR Balanced (scale 0.59); temporal for the world, never for mechs
     bool edgeScroll = true; // moving the mouse to the screen edge pans the camera (shipped behaviour)
     bool wasdLayout = true; // tactical WASD layout: W/A/S/D pan the camera; short-range attack, energy weapons, default attack and conserve ammo move to Z, X, R, K (code/wasd_layout.h)
     bool pilotMode = false; // MW-style pilot mode (F8 possesses a lance mech); default OFF until the owner ships it; env MC2_PILOT_MODE=1 still forces it on
@@ -212,6 +214,8 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
     detail::floatOpt("PilotMouseSens",                &RenderOptions::pilotMouseSens, 0.25, 4.0),
     detail::boolOpt ("PilotInvertY",                  &RenderOptions::pilotInvertY),
+    detail::longOpt ("Autosave",                      &RenderOptions::autosave, 0, 3),
+    detail::longOpt ("Upscaler",                      &RenderOptions::upscaler, 0, 2),
     detail::boolOpt ("EdgeScroll",                    &RenderOptions::edgeScroll),
     detail::longOpt ("MaxZoomOut",                    &RenderOptions::maxZoomOut, 0, 1),
     detail::longOpt ("PerfReadout",                   &RenderOptions::perfReadout, 0, 2),

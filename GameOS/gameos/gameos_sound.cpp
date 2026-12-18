@@ -272,6 +272,13 @@ void gosAudio_FocusTick(bool unfocused) {
     if (g_sound_engine) g_sound_engine->focusTick(unfocused);
 }
 void gosAudio_SetBackgroundMute(bool on) { if (g_sound_engine) g_sound_engine->setBackgroundMute(on); }
+// Names of the playback devices the system offers now (the options screen lists them; the saved name is read at startup).
+std::vector<std::string> gosAudio_PlaybackDeviceNames() {
+    std::vector<SDL_AudioDeviceID> ids;
+    std::vector<std::string> names;
+    listPlaybackDevices(ids, names);
+    return names;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 void gos_DestroyAudio() {

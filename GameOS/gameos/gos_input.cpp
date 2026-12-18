@@ -339,13 +339,15 @@ static void stepGamepad(MouseInfo* mi) {
     s_padSynth = gos::gamepad::Synth{};
     if (g_script.active || !g_pointer_capture.focused) return;
     gos::gamepad::poll();
+    gos::gamepad::g_heldSource = gos::gamepad::firstSourceDown(gos::gamepad::state());
+    if (gos::gamepad::g_capturing) return;   // the options screen is waiting for a button: it is not game input
     const Uint64 now = SDL_GetTicks();
     const float dt = s_padLastTicks ? std::min(0.1f, static_cast<float>(now - s_padLastTicks) * 0.001f) : 0.0f;
     s_padLastTicks = now;
     int winW = 0, winH = 0;
     if (g_sdl_window) SDL_GetWindowSize(g_sdl_window, &winW, &winH);
     const float uiScale = winH > 0 ? static_cast<float>(winH) / 1080.0f : 1.0f;
-    gos::gamepad::synthesize(gos::gamepad::state(), gos::visual_capture::gameOwnsCamera, uiScale, dt, &s_padSynth);
+    gos::gamepad::synthesize(gos::gamepad::state(), gos::visual_capture::gameOwnsCamera, uiScale, dt, &s_padSynth, gos::gamepad::g_bindings);
     if (!s_padSynth.any) return;
     mi->rel_x_ += s_padSynth.aimDx;
     mi->rel_y_ += s_padSynth.aimDy;

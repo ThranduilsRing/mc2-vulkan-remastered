@@ -89,6 +89,12 @@ namespace { Mode g_mode = Mode::Off; }   // static setting, default Off; the opt
 
 Mode currentMode() { return g_mode; }
 void setMode(Mode m) { g_mode = m; }
-double currentIntervalSeconds() { return 300.0; }   // every 5 minutes of mission time
+namespace { double g_intervalSeconds = 300.0; }
+double currentIntervalSeconds() { return g_intervalSeconds; }   // mission time between timed saves
+void setIntervalSeconds(double seconds) { g_intervalSeconds = seconds; }
+
+Mode modeFromOption(int option) { return option == 1 ? Mode::MissionStart : (option == 2 || option == 3) ? Mode::Timed : Mode::Off; }
+double intervalFromOption(int option) { return option == 3 ? 600.0 : 300.0; }
+void applyOption(int option) { setMode(modeFromOption(option)); setIntervalSeconds(intervalFromOption(option)); }
 
 } // namespace autosave

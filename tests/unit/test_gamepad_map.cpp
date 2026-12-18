@@ -110,3 +110,42 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     CHECK_FALSE(state().connected);
     shutdown();
 }
+
+#include "Gates/gamepad_bindings.h"
+
+TEST_CASE("gamepad bindings: string round-trip, unknown tokens ignored, empty means the defaults") {
+    using namespace gos::gamepad;
+    CHECK(parseBindings("") == kDefaultBindings);
+    CHECK(formatBindings(kDefaultBindings).empty());
+    Bindings b = parseBindings("FIRE1=X;VIEW=B;BOGUS=A;SELECT=NOPE;junk;=;ROTL=LT");
+    CHECK(b.src[kFire1] == kSrcX);
+    CHECK(b.src[kChangeView] == kSrcB);
+    CHECK(b.src[kRotateLeft] == kSrcLT);
+    CHECK(b.src[kSelect] == kDefaultBindings.src[kSelect]);   // the bad button left it alone
+    CHECK(b.src[kFire2] == kDefaultBindings.src[kFire2]);
+    const std::string text = formatBindings(b);
+    CHECK(text == "FIRE1=X;VIEW=B;ROTL=LT");
+    CHECK(parseBindings(text) == b);
+    for (int s = 0; s < kSourceCount; ++s) CHECK(sourceFromToken(kSourceTokens[s]) == s);
+    for (int a = 0; a < kActionCount; ++a) CHECK(actionFromToken(kActionTokens[a]) == a);
+}
+
+TEST_CASE("gamepad bindings: a rebound fire button fires and the old one does not") {
+    using namespace gos::gamepad;
+    State s; s.connected = true;
+    Bindings b = kDefaultBindings;
+    b.src[kFire1] = kSrcX;
+    Synth o;
+    s.buttons = BTN_X;
+    synthesize(s, true, 1.0f, 0.016f, &o, b);
+    CHECK(o.mouse[0]);
+    s.buttons = 0; s.rt = 1.0f;   // the default trigger no longer fires
+    synthesize(s, true, 1.0f, 0.016f, &o, b);
+    CHECK_FALSE(o.mouse[0]);
+    synthesize(s, true, 1.0f, 0.016f, &o);   // with the defaults it does
+    CHECK(o.mouse[0]);
+    CHECK(sourceDown(s, kSrcRT));
+    CHECK(firstSourceDown(s) == kSrcRT);
+    s.rt = 0.0f; s.buttons = BTN_DLEFT;
+    CHECK(firstSourceDown(s) == kSrcDLeft);
+}
