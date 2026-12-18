@@ -199,7 +199,11 @@ void BattleMech::initWithAppearance(bool create, ObjectTypePtr _type, std::strin
 
 float BattleMech::getStatusRating (void) {
 	if (!getPilot()) return 0.0f;
-	float weaponEffect = weaponEffectiveness / maxWeaponEffectiveness;
+	// Unarmed chassis (VTOL, dropship) have maxWeaponEffectiveness 0; 0/0 made hp NaN and the unit inert.
+	// Same guard GroundVehicle::getStatusRating uses. Armed stock mechs are unchanged.
+	float weaponEffect = 1.0f;
+	if (maxWeaponEffectiveness)
+		weaponEffect = weaponEffectiveness / maxWeaponEffectiveness;
 
 	float armorHead = armor[MECH_ARMOR_LOCATION_HEAD].curArmor / armor[MECH_ARMOR_LOCATION_HEAD].maxArmor * 0.6 + 0.4;
 
