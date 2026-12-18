@@ -41,12 +41,17 @@ bool enemyDestroyed = false;
 extern bool GeneralAlarm;
 
 constexpr float ALARM_TIME = 5.0f;
+static bool currentCaptioned = false;	// ACCESS-01: the current radio call already has its caption
 
 //---------------------------------------------------------------------------
 void GameSoundSystem::purgeSoundSystem (void)
 {
 	wholeMsgDone = true;
 	currentMessage = nullptr;
+#ifndef VIEWER
+	mc2::captions::hudQueue().clear();	// teardown: no caption outlives its mission
+#endif
+	currentCaptioned = false;
 	messagesInQueue = 0;
 	currentFragment = 0;
 	playingNoise = false;
@@ -322,6 +327,13 @@ void GameSoundSystem::playNextDataClip (void)
 {
 	if (currentMessage->data[currentFragment].playable() && playClip(currentMessage->data[currentFragment]))
 	{
+#ifndef VIEWER
+		// ACCESS-01: caption the call once, when its first speech is really playing (never for dropped or silent speech).
+		if (!currentCaptioned && mc2::options::runtimePreferences().captions)
+			mc2::captions::hudQueue().push(mc2::captions::radioCaption(
+				currentMessage->pilot ? currentMessage->pilot->getName() : nullptr, currentMessage->msgType));
+		currentCaptioned = true;
+#endif
 		if (currentMessage->pilot)
 			currentMessage->pilot->setMessagePlaying();
 	}
@@ -338,6 +350,10 @@ void GameSoundSystem::update (void)
 	//
 	
 	SoundSystem::update();
+
+#ifndef VIEWER
+	mc2::captions::tick(mc2::options::runtimePreferences().captions);	// caption expiry runs on the wall clock, whether or not the HUD draws
+#endif
 
 	if (GeneralAlarm && (generalAlarmTimer < ALARM_TIME))
 	{
@@ -413,10 +429,7 @@ void GameSoundSystem::update (void)
 			return;
 
 #ifndef VIEWER
-		// ACCESS-01: caption the call as it starts (Captions option, default FALSE: nothing is queued or drawn).
-		if (mc2::options::runtimePreferences().captions)
-			mc2::captions::hudQueue().push(mc2::captions::radioCaption(
-				currentMessage->pilot ? currentMessage->pilot->getName() : nullptr, currentMessage->msgType));
+		currentCaptioned = false;
 		if ( currentMessage->movieCode )
 		{
 			ControlGui::instance->playPilotVideo( 

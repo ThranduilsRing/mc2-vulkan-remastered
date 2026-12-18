@@ -103,7 +103,7 @@ void ControlGui::setActiveHudTab( int index, const char* via )
 }
 
 // ACCESS-01: the radio caption on screen, "Pilot: line" in white on a dark box above the bottom HUD block. Speech plays in
-// real time whatever the game speed, so the line times out on the wall clock. Captions OFF (the default): the queue is
+// real time whatever the game speed, so the line times out on the wall clock (mc2::captions::tick, run from GameSoundSystem::update). Captions OFF (the default): the queue is
 // cleared and nothing is drawn.
 void ControlGui::renderCaptions()
 {
@@ -113,7 +113,6 @@ void ControlGui::renderCaptions()
 		if (queue.current()) queue.clear();
 		return;
 	}
-	queue.update(ImGui::GetIO().DeltaTime);
 	const auto* line = queue.current();
 	if (!line || !drawGUIOn || gos::visual_capture::cleanFrame()) return;
 	const std::string text = mc2::captions::label(*line);
