@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 431
+gate_count: 432
 registry_entry_count: 120
-verified_count: 418
+verified_count: 419
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2606,6 +2606,15 @@ flags:
     rule: Std
     owner: terrain
     doc: ""
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_MOON_LOOK
+    kind: Int
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-04.3 look A/B, authored-only (moon) terrain: bit 1 = no biome cliff rock on steep faces, bit 2 = finer detail octave; 0 = shipped."
+    range: {lo: 0, hi: 3, style: clamp}
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_OVERLAY_V2
