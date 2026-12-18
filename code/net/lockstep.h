@@ -43,8 +43,11 @@ private:
     void sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders);
     void compare(sim::Tick tick);
 };
-// Initial Team 0 roster indices; runtime additions belong to slot 0.
-constexpr std::uint32_t moverOwner(std::uint32_t index, std::uint32_t /*count*/, bool initial = true) {
-    return initial && index > 0 ? 1u : 0u;
+// Initial Team 0 roster (GAMEPLAY-05.3 co-op): the host (slot 0) commands the first half, the client (slot 1) the second
+// half, so a two-lance drop gives each player a lance (8 -> 4 + 4; an odd count gives the client the extra unit). Up to
+// three units this is the 05.1 rule (host unit 0, client the rest: stock mc2_01 and its MP fixtures are unchanged).
+// Runtime additions (initial false) belong to slot 0. Command admission only (which peer may order a unit); solo never calls it.
+constexpr std::uint32_t moverOwner(std::uint32_t index, std::uint32_t count, bool initial = true) {
+    return initial && count > 1 && index >= count / 2 ? 1u : 0u;
 }
 }

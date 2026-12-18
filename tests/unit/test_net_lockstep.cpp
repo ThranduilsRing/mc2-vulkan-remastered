@@ -91,9 +91,30 @@ TEST_CASE("net lockstep rejects forged source, duplicate batches, future markers
     receiver.receive(packet); CHECK(receiver.error() == "MP forged order source, tick or sequence");
 }
 TEST_CASE("net lockstep partitions stock and larger rosters, additions stay with host") {
+    // Stock mc2_01 (3 units) and smaller rosters keep the 05.1 rule: host unit 0, client the rest.
+    CHECK(net::moverOwner(0, 1) == 0);
+    CHECK(net::moverOwner(0, 2) == 0); CHECK(net::moverOwner(1, 2) == 1);
     CHECK(net::moverOwner(0, 3) == 0); CHECK(net::moverOwner(1, 3) == 1); CHECK(net::moverOwner(2, 3) == 1);
-    CHECK(net::moverOwner(1, 4) == 1); CHECK(net::moverOwner(2, 4) == 1);
     CHECK(net::moverOwner(9, 3, false) == 0);
+}
+TEST_CASE("net lockstep co-op gives each player a lance: first half host, second half client (GAMEPLAY-05.3)") {
+    const auto owned = [](std::uint32_t count, std::uint32_t slot) {
+        std::uint32_t n = 0;
+        for (std::uint32_t i = 0; i < count; ++i) n += net::moverOwner(i, count) == slot ? 1u : 0u;
+        return n;
+    };
+    for (std::uint32_t count = 1; count <= 16; ++count) {
+        CHECK(owned(count, 0) + owned(count, 1) == count);         // every initial unit has exactly one owner
+        if (count >= 2) CHECK(owned(count, 1) >= 1);               // the client always commands something
+        if (count >= 2) CHECK(owned(count, 1) >= owned(count, 0));   // an odd unit goes to the client
+        if (count >= 4) CHECK(owned(count, 1) - owned(count, 0) <= 1u);   // halves from 4 units up
+        // Contiguous: host units first (the roster follows the drop's lance order).
+        for (std::uint32_t i = 1; i < count; ++i) CHECK(net::moverOwner(i, count) >= net::moverOwner(i - 1, count));
+    }
+    for (std::uint32_t i = 0; i < 8; ++i) CHECK(net::moverOwner(i, 8) == (i < 4 ? 0u : 1u));   // two lances: one each
+    CHECK(net::moverOwner(1, 4) == 0); CHECK(net::moverOwner(2, 4) == 1);
+    CHECK(net::moverOwner(1, 5) == 0); CHECK(net::moverOwner(2, 5) == 1);
+    CHECK(net::moverOwner(12, 8, false) == 0);                     // reinforcements stay with the host
 }
 TEST_CASE("net lockstep UI during a running step enters the following delayed batch") {
     net::Lockstep host(0), client(1);
