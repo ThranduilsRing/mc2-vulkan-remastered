@@ -109,11 +109,11 @@ def test_owner_probe_error_blocks_launch(monkeypatch):
 def test_t0_is_taken_after_the_spawn_returns():
     import time
 
-    def slow_spawn(*args, **kw):
+    def slow_spawn():
         time.sleep(0.2)   # vetting + host lease wait inside nofocus.spawn
         return "proc"
 
     before = time.perf_counter()
-    proc, t0 = lt.spawn_anchored(slow_spawn, ["x"])
+    proc, t0 = lt.spawn_anchored(slow_spawn)
     assert proc == "proc"
     assert t0 - before >= 0.2
