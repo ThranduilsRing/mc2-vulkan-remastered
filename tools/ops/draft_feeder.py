@@ -107,7 +107,7 @@ def read_index(ops: Path) -> dict[str, dict]:
 def write_index(ops: Path, rows: dict[str, dict]) -> None:
     p = index_path(ops)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
+    tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
     with tmp.open("w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, FIELDS, extrasaction="ignore")
         w.writeheader()
@@ -144,6 +144,68 @@ class index_lock:
             pass
 
 
+def merge_index(ops: Path, before: dict[str, dict], after: dict[str, dict]) -> list[str]:
+    """Write the rows a long pass changed (`after` vs its start snapshot `before`) into a freshly read index under index_lock, so a row
+    another process added or rewrote meanwhile is never lost. A row that changed under the pass keeps the other writer's version.
+    -> stems whose update was dropped for that reason."""
+    conflicts = []
+    with index_lock(ops):
+        fresh = read_index(ops)
+        for stem, row in after.items():
+            if row == before.get(stem):
+                continue
+            if fresh.get(stem) != before.get(stem):
+                conflicts.append(stem)
+                continue
+            fresh[stem] = row
+        write_index(ops, fresh)
+    for stem in conflicts:
+        print(f"draft_feeder: {stem} changed while this pass ran; kept the other writer's row", file=sys.stderr)
+    return conflicts
+
+
+class stem_lock:
+    """Per-stem execution lock: an OS byte lock on WORK/<stem>.lock (the OS drops it when the holder dies, so it is never stale).
+    draft_one and collect hold it while the stem's checkout is in use; gc and rebase delete a checkout only while holding it.
+    Never blocks: `with stem_lock(stem) as held:` gives False while another process holds it."""
+
+    def __init__(self, stem: str):
+        self.p = WORK / f"{stem}.lock"
+        self.f = None
+
+    def __enter__(self) -> bool:
+        WORK.mkdir(parents=True, exist_ok=True)
+        f = self.p.open("a+b", buffering=0)
+        try:
+            f.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            return False
+        self.f = f
+        return True
+
+    def __exit__(self, *a):
+        if self.f is None:
+            return
+        try:
+            self.f.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.f.fileno(), fcntl.LOCK_UN)
+        finally:
+            self.f.close()
+            self.f = None
+
+
 def log_usage(ops: Path, t0: str, t1: str, provider: str, model: str, variant: str, name: str, rc: int) -> None:
     """Same columns as ds_lane.sh / ember_runner: ts_start,ts_end,provider,model,variant,name,rc."""
     p = ops / "state" / "usage-calls.csv"
@@ -177,7 +239,7 @@ def set_brief_draft(brief: Path, row: dict) -> bool:
 
 # ---------------------------------------------------------------- targets
 def has_draft(idx: dict[str, dict], stem: str) -> bool:
-    return stem in idx and idx[stem].get("status") in ("OK", "STALE", "QUEUED")
+    return stem in idx and idx[stem].get("status") in ("OK", "STALE", "QUEUED", "PUSH-FAIL")
 
 
 def target_files(ops: Path) -> list[tuple[str, Path, str]]:
@@ -316,7 +378,10 @@ def gc_worktrees(ops: Path, host: Path = GIT_HOST, now: datetime.datetime | None
                 at = None
             if at is not None and (now or utc_now()) - at < datetime.timedelta(hours=2):
                 continue
-        drop_worktree(host, wt.name)
+        with stem_lock(wt.name) as held:
+            if not held:   # a draft or collect is using this checkout right now (a retry keeps its old FAIL row until it ends)
+                continue
+            drop_worktree(host, wt.name)
         if not wt.exists():
             gone.append(wt.name)
     return gone
@@ -343,7 +408,8 @@ def push_branch(wt: Path, branch: str) -> bool:
 
 def draft_one(stem: str, ops: Path, model: str, host: Path = GIT_HOST, dry: bool = False, runners: dict | None = None,
               now: datetime.datetime | None = None, push: bool = True) -> dict:
-    """Draft one target. Returns the index row (status OK | QUEUED | NO-DRAFT | FAIL | SKIP-WINDOW | DRY)."""
+    """Draft one target. Returns the index row (status OK | PUSH-FAIL | QUEUED | NO-DRAFT | FAIL | SKIP-WINDOW | DRY | BUSY).
+    PUSH-FAIL = committed on the host branch but the push was rejected: no brief header; `rebase` retries the push."""
     src = next((t for t in target_files(ops) if t[0] == stem), None)
     if src is None:
         raise SystemExit(f"draft_feeder: no brief in queue/ready or plan in drafts/targets.txt with stem {stem}")
@@ -352,6 +418,16 @@ def draft_one(stem: str, ops: Path, model: str, host: Path = GIT_HOST, dry: bool
     if model == "glm" and not in_glm_window(now):
         row["status"] = "SKIP-WINDOW"
         return row
+    with stem_lock(stem) as held:
+        if not held:   # another feeder is drafting or collecting this stem right now
+            row["status"] = "BUSY"
+            return row
+        return _draft_locked(row, path, kind, ops, model, host, dry, runners, push)
+
+
+def _draft_locked(row: dict, path: Path, kind: str, ops: Path, model: str, host: Path, dry: bool, runners: dict | None,
+                  push: bool) -> dict:
+    stem = row["stem"]
     base = fetch_main(host)
     row["base_sha"] = base
     wt = ensure_worktree(host, stem, base)
@@ -369,8 +445,8 @@ def draft_one(stem: str, ops: Path, model: str, host: Path = GIT_HOST, dry: bool
             row["status"] = "NO-DRAFT" if rc == 0 else "FAIL"
         else:
             row["draft_sha"], row["status"] = sha, "OK"
-            if push:
-                push_branch(wt, row["branch"])
+            if push and not push_branch(wt, row["branch"]):
+                row["status"] = "PUSH-FAIL"
         drop_worktree(host, stem)  # the commit lives on the branch; the checkout is 0.8 GB of F: per draft
     with index_lock(ops):
         rows = read_index(ops)
@@ -402,30 +478,39 @@ def replay_commit(host: Path, draft: str, old_base: str, base: str) -> str | Non
 
 def rebase_one(row: dict, ops: Path, host: Path = GIT_HOST, base: str | None = None, push: bool = True,
                now: datetime.datetime | None = None) -> dict:
-    """Move an OK/STALE draft onto current origin/main; conflict => abort, STALE (never lose the draft)."""
-    if row["status"] not in ("OK", "STALE") or not row["draft_sha"]:
+    """Move an OK/STALE draft onto current origin/main; conflict => abort, STALE (never lose the draft).
+    A PUSH-FAIL draft (never published) is pushed again, replayed first when main moved; it stays PUSH-FAIL until a push succeeds."""
+    if row["status"] not in ("OK", "STALE", "PUSH-FAIL") or not row["draft_sha"]:
         return row
     base = base or fetch_main(host)
     if row["status"] == "OK" and row["base_sha"] == base:
         return row
-    new = replay_commit(host, row["draft_sha"], row.get("base_sha", ""), base)
-    if new is None:
-        row["status"] = "STALE"
+    unpublished = row["status"] == "PUSH-FAIL"
+    if unpublished and row["base_sha"] == base:
+        new = row["draft_sha"]   # nothing to replay: the retry is the push alone
     else:
-        drop_worktree(host, row["stem"])  # a leftover checkout would now be behind its branch
+        new = replay_commit(host, row["draft_sha"], row.get("base_sha", ""), base)
+    if new is None:
+        if not unpublished:
+            row["status"] = "STALE"
+    else:
+        with stem_lock(row["stem"]) as held:
+            if held:   # never delete a checkout a draft is using
+                drop_worktree(host, row["stem"])  # a leftover checkout would now be behind its branch
         git(["update-ref", f"refs/heads/{row['branch']}", new], host)
         row["draft_sha"] = new
         row["base_sha"], row["status"] = base, "OK"
         row["at"] = stamp(now)
-        if push:
-            push_branch(host, row["branch"])
-    if Path(row["source"]).suffix == ".md" and Path(row["source"]).parent.name == "ready":
+        if push and not push_branch(host, row["branch"]):
+            row["status"] = "PUSH-FAIL"
+    if row["status"] != "PUSH-FAIL" and Path(row["source"]).suffix == ".md" and Path(row["source"]).parent.name == "ready":
         set_brief_draft(Path(row["source"]), row)
     return row
 
 
 def rebase_all(ops: Path, host: Path = GIT_HOST, only: str | None = None, push: bool = True) -> list[dict]:
     rows = read_index(ops)
+    before = {k: dict(v) for k, v in rows.items()}
     base = fetch_main(host)
     out = []
     for stem, row in rows.items():
@@ -433,7 +518,7 @@ def rebase_all(ops: Path, host: Path = GIT_HOST, only: str | None = None, push: 
             continue
         rows[stem] = rebase_one(row, ops, host, base, push)
         out.append(rows[stem])
-    write_index(ops, rows)
+    merge_index(ops, before, rows)
     return out
 
 
@@ -451,6 +536,7 @@ DIFF_RE = re.compile(r"```diff\n(.*?)\n```", re.S)
 
 def collect(ops: Path, host: Path = GIT_HOST, push: bool = True) -> list[dict]:
     rows = read_index(ops)
+    before = {k: dict(v) for k, v in rows.items()}
     done = []
     for stem, row in rows.items():
         if row["status"] != "QUEUED":
@@ -459,21 +545,24 @@ def collect(ops: Path, host: Path = GIT_HOST, push: bool = True) -> list[dict]:
         m = DIFF_RE.search(ans.read_text(encoding="utf-8", errors="replace")) if ans else None
         if not m:
             continue
-        wt = ensure_worktree(host, stem, row["base_sha"])
-        pf = WORK / f"{stem}.ember.diff"
-        pf.write_text(m.group(1) + "\n", encoding="utf-8")
-        if git(["apply", "--index", "--3way", str(pf)], wt, check=False).returncode != 0:
-            row["status"] = "FAIL"
-        else:
-            sha = finalize_commit(wt, row["base_sha"], stem)
-            row["status"], row["draft_sha"], row["at"] = ("OK", sha, stamp()) if sha else ("NO-DRAFT", "", stamp())
-            if sha and push:
-                push_branch(wt, row["branch"])
-            if sha and Path(row["source"]).parent.name == "ready":
-                set_brief_draft(Path(row["source"]), row)
-        drop_worktree(host, stem)
+        with stem_lock(stem) as held:
+            if not held:   # another pass is using this stem's checkout: collect it next time
+                continue
+            wt = ensure_worktree(host, stem, row["base_sha"])
+            pf = WORK / f"{stem}.ember.diff"
+            pf.write_text(m.group(1) + "\n", encoding="utf-8")
+            if git(["apply", "--index", "--3way", str(pf)], wt, check=False).returncode != 0:
+                row["status"] = "FAIL"
+            else:
+                sha = finalize_commit(wt, row["base_sha"], stem)
+                row["status"], row["draft_sha"], row["at"] = ("OK", sha, stamp()) if sha else ("NO-DRAFT", "", stamp())
+                if sha and push and not push_branch(wt, row["branch"]):
+                    row["status"] = "PUSH-FAIL"
+                if row["status"] == "OK" and Path(row["source"]).parent.name == "ready":
+                    set_brief_draft(Path(row["source"]), row)
+            drop_worktree(host, stem)
         done.append(row)
-    write_index(ops, rows)
+    merge_index(ops, before, rows)
     return done
 
 
@@ -487,7 +576,7 @@ def once(ops: Path, models: list[str], max_n: int, host: Path = GIT_HOST) -> lis
                 continue
             row = draft_one(stem, ops, m, host)
             out.append(row)
-            if row["status"] in ("OK", "QUEUED"):
+            if row["status"] in ("OK", "QUEUED", "PUSH-FAIL", "BUSY"):
                 break
     return out
 
