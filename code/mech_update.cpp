@@ -240,6 +240,14 @@ long BattleMech::update (void)
 			velMag *= 0.01f * control.settings.mech.throttle;
 			
 			float velFactor = 1.0;
+				static bool s_loggedOffMap = false;   // lane 602: MC1 0202/0203/0303/0505 walked a mech off the terrain
+				if (!s_loggedOffMap && !Terrain::IsValidTerrainPosition(position))
+				{
+					s_loggedOffMap = true;
+					printf("mech walk: position off the terrain part=%d name=%s pos=(%f,%f,%f) velMag=%f vel=(%f,%f) (logged once)\n",
+						static_cast<int>(getPartId()), getName() ? getName() : "(null)", position.x, position.y, position.z,
+						velMag, vel.x, vel.y);
+				}
 				float velAngle = land->getTerrainAngle(position);
 				velAngle *= DEGREES_TO_RADS;
 				velFactor = mc2::sim::math::cos(velAngle);
