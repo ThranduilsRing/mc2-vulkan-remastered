@@ -120,7 +120,7 @@ LpaShadowBasis lpa_localShadowBasis(float3 lightPos, uint packed, float farD)
     float c = float(packed >> 24) * (1.0 / 255.0);
     b.tanHalf = sqrt(max(1.0 - c * c, 1e-6)) / max(c, 1e-3) * 1.05;
     // The near plane clips the lamp's own housing, or a night mech lamp's whole hull (local_light_shadow.h nearPlane).
-    b.kNear = (packed & 4u) != 0u ? 30.0 : 12.0;
+    b.kNear = (packed & 4u) != 0u ? 26.0 : 12.0;
     uint t = b.tile1 - 1u;
     b.tileOrigin = float2(float(t % 4u), float(t / 4u));
     float F = max(farD, b.kNear + 1.0);

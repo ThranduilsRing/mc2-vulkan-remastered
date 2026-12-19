@@ -742,7 +742,7 @@ void PackAndDispatch() {
             if (eye->isNight && coned && tl->moverLamp &&
                 mc2_spotlight_diag::is_e_slot(eye, i) == mc2_spotlight_diag::Mech) {
                 gl.intensity *= visualTuning_environment().mechNightLightIntensityScale;
-                gl.farDistance *= 1.15f;
+                gl.farDistance *= 1.45f;   // OWNERFB-23b: more spill (was 1.15)
                 gl.oneOverDistance = 1.0f / (gl.farDistance - gl.closeDistance);
                 gl.lightType |= mc2localshadow::kContactBit;
             }
