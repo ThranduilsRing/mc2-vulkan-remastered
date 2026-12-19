@@ -214,3 +214,24 @@ def test_watchdog_pass_calls_the_resume_every_pass(tmp_path):
     from test_watchdog import readings
     r = wd.pass_once(p, now=1_800_000_000.0, readings=readings(), actions=acts)
     assert seen == [1] and any("build-freeze" in ln for ln in r["lines"])
+
+
+def test_list_procs_makes_no_per_process_ppid_calls(monkeypatch):
+    """Per-process ppid() rebuilt a full process snapshot each call (34 s for 953 procs, timed out lane repin)."""
+    import psutil
+
+    class FakeP:
+        def __init__(self, pid):
+            self.pid = pid
+            self.info = {"pid": pid, "ppid": 1, "name": "n%d" % pid, "cmdline": ["x"], "create_time": 1.0}
+
+        def ppid(self):
+            raise AssertionError("per-process ppid() call")
+
+        def cwd(self):
+            return "c"
+
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs=None, **k: iter([FakeP(5), FakeP(6)]))
+    monkeypatch.setattr(bf, "_ppid_snapshot", lambda: {5: 1, 6: 5})
+    out = bf.list_procs()
+    assert [(p.pid, p.ppid, p.name, p.cmdline, p.cwd) for p in out] == [(5, 1, "n5", "x", "c"), (6, 5, "n6", "x", "c")]
