@@ -15,6 +15,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -625,17 +626,28 @@ def gate_failures(rows, ceiling=None, floors=None, slack=1.25, eps=None):
     floors {pose label: {"flip_mean": f, "flip_p99": f}}: pass if metric <= floor * slack + eps[metric] (eps default 0.002 mean, 0.02 p99)."""
     eps = {"flip_mean": 0.002, "flip_p99": 0.02, **(eps or {})}
     out = []
+
+    def finite(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
     for r in rows:
         label = pose_label(r["bookmark"], r["pose"])
         for metric in ("flip_mean", "flip_p99"):
             v = r.get(metric)
-            if v is None:
+            wants_ceiling = bool(ceiling) and ceiling.get(metric) is not None
+            if not finite(v):
+                # A requested limit that cannot be evaluated (no flip-evaluator, nonfinite value) is a failure, never a skip.
+                if wants_ceiling or floors is not None:
+                    out.append((label, metric, v, None))
                 continue
-            if ceiling and ceiling.get(metric) is not None and v > ceiling[metric]:
+            if wants_ceiling and v > ceiling[metric]:
                 out.append((label, metric, v, ceiling[metric]))
-            f = (floors or {}).get(label, {}).get(metric)
-            if f is not None and v > f * slack + eps[metric]:
-                out.append((label, metric, v, f * slack + eps[metric]))
+            if floors is not None:
+                f = floors.get(label, {}).get(metric)
+                if not finite(f):
+                    out.append((label, metric, v, None))   # no usable per-pose floor to enforce
+                elif v > f * slack + eps[metric]:
+                    out.append((label, metric, v, f * slack + eps[metric]))
     return out
 
 
@@ -777,20 +789,27 @@ def evidence_problems(a_dir: Path, b_dir: Path, bookmarks) -> list:
         for pose, pa, pb in pairs:
             out += [f"{pose_label(bm, pose)}: side {name} has no usable png"
                     for name, p in (("A", pa), ("B", pb)) if not usable_png(p)]
+            if not (usable_png(pa) and usable_png(pb)):
+                continue
             sa, sb = sidecar_sim_frame(pa), sidecar_sim_frame(pb)
-            if sa is not None and sb is not None and sa != sb:   # CAPTURE-FREEZE-AT-TRIGGER: two different sim instants, not an A/B
+            bad = [n for n, v in (("A", sa), ("B", sb)) if v is None]
+            if bad:   # an absent or malformed tick cannot show the arms captured one instant
+                out.append(f"{pose_label(bm, pose)}: side {' and '.join(bad)} sim_frame missing or not an integer in the sidecar")
+            elif sa != sb:   # CAPTURE-FREEZE-AT-TRIGGER: two different sim instants, not an A/B
                 out.append(f"{pose_label(bm, pose)}: sim_frame A {sa} != B {sb} (the arms captured different sim ticks)")
     return out
 
 
 def sidecar_sim_frame(png):
-    """The sim tick a pose was captured at, from the sidecar next to its PNG; None when there is no readable sidecar."""
+    """The sim tick a pose was captured at, from the sidecar next to its PNG; None when there is no readable sidecar or its sim_frame is
+    not an integer."""
     if png is None:
         return None
     try:
-        return json.loads(Path(png).with_suffix(".json").read_text(encoding="utf-8")).get("sim_frame")
+        sf = json.loads(Path(png).with_suffix(".json").read_text(encoding="utf-8")).get("sim_frame")
     except (OSError, ValueError, AttributeError):
         return None
+    return sf if isinstance(sf, int) and not isinstance(sf, bool) else None
 
 
 def discover_bookmarks(a_dir: Path, b_dir: Path) -> list:
@@ -823,6 +842,7 @@ def compare(gl_dir: Path, vk_dir: Path, out: Path, crops, bookmarks=None, cross_
         bookmarks = discover_bookmarks(gl_dir, vk_dir)
     out.mkdir(parents=True, exist_ok=True)
     rows = []
+    size_problems = []
     gpu_a, gpu_b = capture_gpus(gl_dir), capture_gpus(vk_dir)
     ph_cfg = pixel_hist.load_thresholds()
     jobs = [(bm, pose, pg, pv) for bm in bookmarks for pose, pg, pv in pose_pairs(gl_dir, vk_dir, bm)]
@@ -834,8 +854,9 @@ def compare(gl_dir: Path, vk_dir: Path, out: Path, crops, bookmarks=None, cross_
         a, b = load(pg), load(pv)
         size_mismatch = None
         if a.size != b.size:
-            size_mismatch = {}
-            print(f"[ab] WARNING {label}: image size mismatch A={a.size} B={b.size}; resizing B (metrics unreliable)", flush=True)
+            size_mismatch = {"a": list(a.size), "b": list(b.size)}
+            size_problems.append(f"{label}: image size mismatch A={a.width}x{a.height} B={b.width}x{b.height} (not comparable; resized for the montage only)")
+            print(f"[ab] WARNING {label}: image size mismatch A={a.size} B={b.size}; this pose fails the comparison", flush=True)
             b = b.resize(a.size, Image.LANCZOS)
         A, B = np.asarray(a).astype(np.int16), np.asarray(b).astype(np.int16)
         D = np.abs(A - B)
@@ -888,12 +909,13 @@ def compare(gl_dir: Path, vk_dir: Path, out: Path, crops, bookmarks=None, cross_
         print(f"[pixel_hist] {pose_label(r['bookmark'], r['pose'])}: {pixel_hist.summary_line(r['pixel_hist'])}")
     if gpu_a and gpu_b and gpu_a != gpu_b:
         print(f"[ab] WARNING: the two sides ran on different GPUs ({gpu_a} vs {gpu_b}); the diff is not a clean A/B")
-    problems = evidence_problems(gl_dir, vk_dir, bookmarks)
+    problems = evidence_problems(gl_dir, vk_dir, bookmarks) + size_problems
     gate = getattr(compare, "gate", None)
     if gate:
         floors = {pose_label(f["bookmark"], f["pose"]): f for f in json.loads(Path(gate["floor"]).read_text())["rows"]} if gate.get("floor") else None
         for label, metric, v, limit in gate_failures(rows, gate.get("ceiling"), floors, gate.get("slack", 1.25), gate.get("eps")):
-            problems.append(f"{label} {metric} {v:.4f} > {limit:.4f}")
+            problems.append(f"{label} {metric} {v:.4f} > {limit:.4f}" if limit is not None and v is not None
+                            else f"{label} {metric} cannot be checked (value {v}, limit missing or nonfinite)")
     print(f"[ab] compared {len(rows)} poses", flush=True)
     if problems:
         print("[ab] FAIL: " + "; ".join(problems))
