@@ -943,7 +943,7 @@ void main([[vk::location(0)]] float4 Color,
         // B: the scatter takes a normal response so the fine trains read off the glint: facets toward the sky light brighter, away darker,
         // plus a continuous crest lift and the shoreward crest's shading. Same footprint fade as the trains.
         float2 skyDir2 = normalize(uEnv.sunDirLive.xy * 0.5 + float2(1e-4, 0.0));
-        float lean = clamp(-4.0 * dot(waveSlope, skyDir2), -0.3, 0.3);
+        float lean = clamp(-2.5 * dot(waveSlope, skyDir2), -0.18, 0.18);
         float occl = 0.85 + 0.15 * pow(waveN.z, 4.0);
         float lift = 0.06 * saturate(rippleCrest) + 0.07 * shoreCrest;
         col *= (1.0 + hfKeep * lean) * lerp(1.0, occl, hfKeep) * (1.0 + hfKeep * lift * 3.0);
