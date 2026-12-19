@@ -1152,11 +1152,27 @@ def grade_move_rebuild(first: Path, second: Path, fresh: Path) -> str:
     The last packet is the CoCreateGuid and is excluded; every packet before it (terrain, objects, MOVE) must match.
     """
     def read_packets(data: bytes) -> list:
+        """(index, storage type, payload) per packet, after validating the table, bounds, MOVE packets and the GUID packet."""
         magic, first_offset = struct.unpack_from("<II", data, 0)
         if magic != 0xFEEDFACE:
             raise ValueError("not a PacketFile")
-        offsets = [struct.unpack_from("<I", data, 8 + 4 * i)[0] & 0x1FFFFFFF for i in range(first_offset // 4 - 2)]
-        return [(i, 0, data[start:(offsets[i + 1] if i + 1 < len(offsets) else len(data))]) for i, start in enumerate(offsets)]
+        if first_offset < 8 or first_offset % 4 or first_offset > len(data):
+            raise ValueError(f"bad packet table size {first_offset}")
+        raw = [struct.unpack_from("<I", data, 8 + 4 * i)[0] for i in range(first_offset // 4 - 2)]
+        # Layout written by EditorData::save: 0 terrain, 1 objects, 2 reserved, 3 tacmap, 4..n-2 MOVE (at least one), n-1 GUID.
+        if len(raw) < 6:
+            raise ValueError(f"{len(raw)} packets: no MOVE packets")
+        offsets = [value & 0x1FFFFFFF for value in raw]
+        types = [value >> 29 for value in raw]
+        if offsets[0] < first_offset or offsets != sorted(offsets) or offsets[-1] > len(data):
+            raise ValueError("packet offsets out of bounds or not ascending")
+        packets = [(i, types[i], data[start:(offsets[i + 1] if i + 1 < len(offsets) else len(data))]) for i, start in enumerate(offsets)]
+        for index, kind, payload in packets[4:-1]:
+            if kind == 7 or not payload:
+                raise ValueError(f"MOVE packet {index} is empty")
+        if packets[-1][1] != 0 or len(packets[-1][2]) != 16:
+            raise ValueError("final packet is not a 16-byte GUID")
+        return packets
 
     tables = []
     for path in (first, second, fresh):
@@ -1167,8 +1183,8 @@ def grade_move_rebuild(first: Path, second: Path, fresh: Path) -> str:
     if len({len(table) for table in tables}) != 1:
         return f"packet counts differ: {[len(table) for table in tables]}"
     for index in range(len(tables[0]) - 1):
-        payloads = {table[index][2] for table in tables}
-        if len(payloads) != 1:
+        packets = {(table[index][1], table[index][2]) for table in tables}
+        if len(packets) != 1:
             return f"packet {index} differs between saves ({[len(table[index][2]) for table in tables]} bytes)"
     return ""
 
