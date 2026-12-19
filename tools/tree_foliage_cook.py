@@ -3,6 +3,7 @@ aggregate (nested-subset, area-preserving) leaf-card LOD, far proxy, coverage ga
 
   py -3 tools/tree_foliage_cook.py <source_lod0.glb> <texture_dir> <out_dir> [--sheet]
   py -3 tools/tree_foliage_cook.py <source_lod0.glb> <texture_dir> <out_dir> --recook-lod0 [CAP_TRIS] [--sheet]
+  py -3 tools/tree_foliage_cook.py --tet-proxy <species_lod2.glb> <texture_dir> <out_dir> [--species NAME] [--proofs DIR] [--ncell N]
 
 LOD0 is the source file copied unchanged. Writes lod1..lod3 and far next to it, a
 <stem>.report.json and (with --sheet) a contact sheet. Exits 1 if any gate misses.
@@ -12,6 +13,7 @@ import copy
 import ctypes
 import json
 import shutil
+import struct
 import sys
 from pathlib import Path
 
@@ -638,6 +640,318 @@ def recook_lod0(source, texdir, outdir, cap=RECOOK_CAP_TRIS, sheet=False, log=pr
     return report
 
 
+# --------------------------------------------------------------------------- tet canopy proxy (TT-2)
+# Offline cook of a coarse tetrahedral canopy volume per species (plan TREE-BVH-TETRA-1219 sections 3, 6 row TT-2):
+# alpha-weighted leaf area is voxelized into a per-cell extinction sigma, the occupied cells are split into 5 tets
+# each (parity-alternating, so shared faces conform), and face adjacency + the boundary hull are stored.
+TET_MAGIC = b'TTP1'
+TET_GAIN = 1.0                       # sigma = gain * (alpha area / 2) / cell volume (isotropic flat leaves)
+# 5-tet cube split; corner id = x + 2y + 4z. The odd-parity cell mirrors x so neighbouring faces use the same diagonal.
+_TET5 = np.array([[0, 1, 2, 4], [3, 1, 2, 7], [5, 1, 4, 7], [6, 2, 4, 7], [1, 2, 4, 7]])
+_CORNER = np.array([[x, y, z] for z in (0, 1) for y in (0, 1) for x in (0, 1)])
+TET_SAMPLES = 16                     # alpha samples per card side during voxelization
+
+
+def bounds_grid(P, ncell):
+    lo, hi = P.min(0).astype(np.float64), P.max(0).astype(np.float64)
+    cell = float((hi - lo).max()) / ncell
+    dims = np.maximum(1, np.ceil((hi - lo) / cell - 1e-9).astype(int))
+    return lo - 1e-6 * cell, cell, tuple(int(d) for d in dims)
+
+
+def voxelize_leaf_area(meshes, texs, origin, cell, dims, samples=TET_SAMPLES):
+    """Alpha-weighted leaf card area per cell. Cards are the 4-vertex quads of the LOD files (6 indices each)."""
+    area = np.zeros(dims)
+    g = (np.arange(samples) + .5) / samples
+    u, v = (a.ravel() for a in np.meshgrid(g, g))
+    w = np.stack([(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v], 1)       # (S,4) bilinear
+    dims_a = np.array(dims)
+    for m in meshes:
+        if m['cls'] != 'leaf' or not len(m['idx']):
+            continue
+        P = m['attrs']['POSITION'].astype(np.float64).reshape(-1, 4, 3)
+        UV = m['attrs']['TEXCOORD_0'].astype(np.float64).reshape(-1, 4, 2)
+        tex = texs[m['tex']]
+        A = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 3] - P[:, 0]), axis=1)
+        for s0 in range(0, len(P), 2000):
+            sl = slice(s0, s0 + 2000)
+            pos = np.einsum('sk,nkj->nsj', w, P[sl])
+            op = alpha_at(tex, np.einsum('sk,nkj->nsj', w, UV[sl]))
+            cid = np.floor((pos - origin) / cell).astype(int).clip(0, dims_a - 1)
+            wt = (A[sl][:, None] / len(w) * op).ravel()
+            np.add.at(area, (cid[..., 0].ravel(), cid[..., 1].ravel(), cid[..., 2].ravel()), wt)
+    return area
+
+
+def grid_tet_mesh(dens, origin, cell, gain=TET_GAIN):
+    """Tets for every cell with dens > 0 (dens = extinction per unit length, before gain). Returns the proxy dict."""
+    nx, ny, nz = dens.shape
+    occ = np.argwhere(dens > 0)
+    parity = occ.sum(1) & 1
+    lat = (occ[:, None, :] + _CORNER[None]).reshape(-1, 3)
+    vid = (lat[:, 0] + (nx + 1) * (lat[:, 1] + (ny + 1) * lat[:, 2])).reshape(len(occ), 8)
+    mirror = np.where(parity[:, None] == 1, np.arange(8)[None] ^ 1, np.arange(8)[None])   # odd cells: swap x
+    corners = np.take_along_axis(vid, mirror, 1)                                         # (ncell,8)
+    tets = corners[:, _TET5].reshape(-1, 4)
+    rho = dens[tuple(occ.T)].repeat(5)
+    used, inv = np.unique(tets, return_inverse=True)
+    tets = inv.reshape(-1, 4).astype(np.uint32)
+    lx, rem = used % (nx + 1), used // (nx + 1)
+    verts = (origin + cell * np.stack([lx, rem % (ny + 1), rem // (ny + 1)], 1)).astype(np.float32)
+    vd = verts.astype(np.float64)
+    vol = np.linalg.det(vd[tets[:, 1:]] - vd[tets[:, :1]])
+    neg = vol < 0                                                                        # positive orientation
+    tets[neg, 2], tets[neg, 3] = tets[neg, 3].copy(), tets[neg, 2].copy()
+    fv = np.stack([np.delete(tets, f, axis=1) for f in range(4)], 1)                    # (nt,4,3); face f is opposite vertex f
+    key = np.sort(fv, axis=2).reshape(-1, 3)
+    order = np.lexsort(key.T[::-1])
+    ks = key[order]
+    same = (ks[1:] == ks[:-1]).all(1)
+    assert not (same[1:] & same[:-1]).any(), 'face shared by more than two tets'
+    adj = np.full(len(key), -1, np.int32)
+    a, b = order[:-1][same], order[1:][same]
+    adj[a], adj[b] = b // 4, a // 4
+    adj = adj.reshape(-1, 4)
+    bt, bf = np.nonzero(adj < 0)
+    hull = fv[bt, bf].astype(np.uint32)
+    e1, e2 = vd[hull[:, 1]] - vd[hull[:, 0]], vd[hull[:, 2]] - vd[hull[:, 0]]
+    flip = (np.cross(e1, e2) * (vd[tets[bt, bf]] - vd[hull[:, 0]])).sum(1) > 0           # normal must point away from the tet
+    hull[flip, 1], hull[flip, 2] = hull[flip, 2].copy(), hull[flip, 1].copy()
+    return dict(verts=verts, tets=tets, adj=adj, sigma=(rho * gain).astype(np.float32), hull=hull,
+                hull_tet=bt.astype(np.int32), cell=float(cell), gain=float(gain), dens=rho.astype(np.float32))
+
+
+def rescale_gain(proxy, gain):
+    return dict(proxy, sigma=(proxy['dens'] * gain).astype(np.float32), gain=float(gain))
+
+
+def build_tet_proxy(model, ncell=10, gain=TET_GAIN):
+    leaves = [m for m in model['meshes'] if m['cls'] == 'leaf']
+    P = np.concatenate([m['attrs']['POSITION'] for m in leaves])
+    org, cell, dims = bounds_grid(P, ncell)
+    area = voxelize_leaf_area(leaves, model['tex'], org, cell, dims)
+    return grid_tet_mesh(area / 2 / cell ** 3, org, cell, gain)
+
+
+_HDR = '<4s5I8f'
+_FIELDS = (('verts', '<f4', 3), ('tets', '<u4', 4), ('adj', '<i4', 4), ('sigma', '<f4', 1), ('dens', '<f4', 1), ('hull', '<u4', 3), ('hull_tet', '<i4', 1))
+
+
+def write_tetproxy(path, p):
+    v = p['verts']
+    hdr = struct.pack(_HDR, TET_MAGIC, 1, len(v), len(p['tets']), len(p['hull']), 0, p['gain'], p['cell'], *v.min(0), *v.max(0))
+    with open(path, 'wb') as f:
+        f.write(hdr)
+        for k, dt, _ in _FIELDS:
+            f.write(np.ascontiguousarray(p[k], dt).tobytes())
+
+
+def read_tetproxy(path):
+    raw = Path(path).read_bytes()
+    n = struct.calcsize(_HDR)
+    magic, ver, nv, nt, nh, _, gain, cell, *_bb = struct.unpack(_HDR, raw[:n])
+    assert magic == TET_MAGIC and ver == 1
+    counts = dict(verts=nv, tets=nt, adj=nt, sigma=nt, dens=nt, hull=nh, hull_tet=nh)
+    off, out = n, dict(gain=gain, cell=cell)
+    for k, dt, w in _FIELDS:
+        a = np.frombuffer(raw, dt, counts[k] * w, off)
+        off += a.nbytes
+        out[k] = a.reshape(counts[k], w).copy() if w > 1 else a.copy()
+    assert off == len(raw)
+    return out
+
+
+def _planes(p):
+    V = p['verts'].astype(np.float64)[p['tets']]                     # (nt,4,3)
+    nrm, off = np.zeros((len(V), 4, 3)), np.zeros((len(V), 4))
+    for f in range(4):
+        a, b, c_ = (V[:, i] for i in range(4) if i != f)
+        n = np.cross(b - a, c_ - a)
+        n *= np.where(((V[:, f] - a) * n).sum(1) > 0, -1, 1)[:, None]
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        nrm[:, f], off[:, f] = n, (n * a).sum(1)
+    return nrm, off
+
+
+def _chords(nrm, off, o, d):
+    """o (N,3), d (3) -> per tet entry t, exit t, exit face (N,nt)."""
+    den = nrm @ d                                                    # (nt,4)
+    num = off[None] - np.einsum('nj,tfj->ntf', o, nrm)
+    par = np.abs(den) < 1e-12
+    with np.errstate(divide='ignore', invalid='ignore'):
+        t = num / den[None]
+    out_ = np.where(par[None] | (den[None] < 0), np.inf, t)
+    in_ = np.where(par[None] | (den[None] > 0), -np.inf, t)
+    miss = (par[None] & (num < 0)).any(2)
+    te, tx = in_.max(2), out_.min(2)
+    return np.where(miss, np.inf, te), np.where(miss, -np.inf, tx), out_.argmin(2)
+
+
+def proxy_optical_depth(p, o, d, chunk=128):
+    """Sum of sigma * chord over every tet for the lines o + t d (the exact value the adjacency walk must reproduce)."""
+    nrm, off = _planes(p)
+    o = np.asarray(o, np.float64)
+    tau = np.zeros(len(o))
+    for s in range(0, len(o), chunk):
+        te, tx, _ = _chords(nrm, off, o[s:s + chunk], np.asarray(d, np.float64))
+        tau[s:s + chunk] = (np.maximum(tx - te, 0) * p['sigma'][None]).sum(1)
+    return tau
+
+
+def walk_optical_depth(p, o, d, step_cap=4096):
+    """One ray through the tet mesh by face adjacency (the TT-3 runtime pattern: find the entry tet, step to the neighbour
+    across the exit face, re-enter via the next hull face when the ray leaves the mesh)."""
+    nrm, off = _planes(p)
+    te, tx, face = (a[0] for a in _chords(nrm, off, np.asarray(o, np.float64)[None], np.asarray(d, np.float64)))
+    tau, t_cur, steps = 0., -np.inf, 0
+    while steps < step_cap:
+        cand = np.nonzero((tx - te > 1e-9) & (te > t_cur + 1e-9))[0]
+        if not len(cand):
+            break
+        t = int(cand[np.argmin(te[cand])])
+        while t >= 0 and steps < step_cap:
+            tau += p['sigma'][t] * (tx[t] - max(te[t], t_cur))
+            t_cur = tx[t]
+            t = int(p['adj'][t, face[t]])
+            steps += 1
+    return tau
+
+
+# --------------------------------------------------------------------------- tet proxy offline check
+TET_TRAIN_DIRS = ((20., 55.), (140., 40.), (260., 70.))                    # (azimuth, sun elevation) used to fit the single gain
+TET_EVAL_DIRS = ((60., 35.), (110., 60.), (200., 25.), (300., 50.), (340., 75.))
+TET_SHEET_DIRS = ((30., 60.), (150., 30.))
+TET_HIST_EDGES = (0, .05, .10, .15, .20, .25, .30, .40, .50, 1.0001)
+TET_KILL_P95 = .25
+
+
+def _proj_pixels(P, r, u, win, res):
+    cx, cy, half = win
+    return (P @ r - cx) / half * .5 * res + res / 2, res / 2 - (P @ u - cy) / half * .5 * res
+
+
+def _sun_raster(leafmodel, proxy, az, el, res):
+    """Brute-force reference for one sun direction: ortho alpha-cut coverage along the sun, plus the beam-filtered version
+    (footprint = one proxy cell, the soft-shadow resolution the proxy is meant to reproduce)."""
+    from scipy.ndimage import uniform_filter
+    r, u, d = view_basis(az, el)
+    cc, h = window_of(leafmodel)
+    win = view_window(cc, h, az, el)
+    cov = rasterize(leafmodel, az, el, win, res)
+    foot = int(np.clip(round(proxy['cell'] / (2 * h / res)), 2, 24))
+    return dict(r=r, u=u, d=d, win=win, cov=cov, beam=uniform_filter(cov.astype(np.float32), foot, mode='constant'), foot=foot)
+
+
+def _lookup(ref, o, res):
+    fx, fy = _proj_pixels(o, ref['r'], ref['u'], ref['win'], res)
+    ix, iy = np.floor(fx).astype(int), np.floor(fy).astype(int)
+    ok = (ix >= 0) & (ix < res) & (iy >= 0) & (iy < res)
+    ixc, iyc = ix.clip(0, res - 1), iy.clip(0, res - 1)
+    return np.where(ok, 1 - ref['beam'][iyc, ixc], 1.), np.where(ok, 1 - ref['cov'][iyc, ixc], 1.)
+
+
+def tet_rays(leafmodel, proxy, dirs, nrays, rng, res):
+    """tau (gain as stored), brute beam T, brute single-ray T for random sun rays over the hull's projected bounding box."""
+    tau, tb, t1 = [], [], []
+    V = proxy['verts'].astype(np.float64)
+    for az, el in dirs:
+        ref = _sun_raster(leafmodel, proxy, az, el, res)
+        xr, yu = V @ ref['r'], V @ ref['u']
+        x = rng.uniform(xr.min(), xr.max(), nrays)
+        y = rng.uniform(yu.min(), yu.max(), nrays)
+        o = x[:, None] * ref['r'] + y[:, None] * ref['u']
+        tau.append(proxy_optical_depth(proxy, o, ref['d']))
+        b, s = _lookup(ref, o, res)
+        tb.append(b)
+        t1.append(s)
+    return np.concatenate(tau), np.concatenate(tb), np.concatenate(t1)
+
+
+def tet_error(tau, gain, tb):
+    e = np.abs(np.exp(-gain * tau) - tb)
+    hit = tau > 0
+    eh = e[hit]
+    hist = np.histogram(eh, bins=TET_HIST_EDGES)[0]
+    return dict(rays=int(len(e)), rays_hit_hull=int(hit.sum()), mean_all=float(e.mean()), mean_hit=float(eh.mean()),
+                p95_hit=float(np.percentile(eh, 95)), p99_hit=float(np.percentile(eh, 99)), max_hit=float(eh.max()),
+                hist_edges=list(TET_HIST_EDGES), hist_hit=[int(x) for x in hist])
+
+
+def fit_gain(tau, tb):
+    hit = tau > 0
+    gs = np.geomspace(.05, 20, 161)
+    cost = [np.abs(np.exp(-g * tau[hit]) - tb[hit]).mean() for g in gs]
+    return float(gs[int(np.argmin(cost))])
+
+
+def tet_sheet(leafmodel, proxy, path, res=1024, n=160, tile=256):
+    """Top-down ground shadow sheet: per sun direction, brute force | proxy | |error| over a ground plane under the tree."""
+    V = proxy['verts'].astype(np.float64)
+    lo, hi = V.min(0), V.max(0)
+    ground = hi[1]                                                       # source trees grow toward -Y
+    rows = []
+    for az, el in TET_SHEET_DIRS:
+        ref = _sun_raster(leafmodel, proxy, az, el, res)
+        reach = (hi[1] - lo[1]) / np.tan(np.radians(el))
+        ctr = (lo + hi) / 2
+        half = max(hi[0] - lo[0], hi[2] - lo[2]) / 2 + reach
+        gx, gz = np.meshgrid(np.linspace(ctr[0] - half, ctr[0] + half, n), np.linspace(ctr[2] + half, ctr[2] - half, n))
+        o = np.stack([gx.ravel(), np.full(n * n, ground), gz.ravel()], 1)
+        tb, _ = _lookup(ref, o, res)
+        tp = np.exp(-proxy_optical_depth(proxy, o, ref['d']))
+        err = np.abs(tp - tb)
+        im = [np.repeat(np.repeat(a.reshape(n, n), tile // n + 1, 0), tile // n + 1, 1)[:tile, :tile] for a in (tb, tp, err)]
+        heat = np.clip(im[2] / .5, 0, 1)
+        rgb = [np.stack([x, x, x], 2) for x in im[:2]] + [np.stack([heat, heat * .4, 1 - heat], 2)]
+        rows.append(np.concatenate(rgb, 1))
+    Image.fromarray((np.concatenate(rows, 0).clip(0, 1) * 255).astype(np.uint8)).save(path)
+
+
+def tet_proxy_cook(source, texdir, outdir, proofdir, species=None, ncell=10, nrays=2000, res=1024, log=print):
+    """Cook <species>.tetproxy.bin from a species LOD2 file and measure it against brute-force alpha-cut sun rays."""
+    import time
+    source, outdir, proofdir = Path(source), Path(outdir), Path(proofdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    proofdir.mkdir(parents=True, exist_ok=True)
+    species = species or source.parent.name
+    t0 = time.perf_counter()
+    model = load(source, texdir)
+    t_load = time.perf_counter() - t0
+    leaves = dict(model, meshes=[m for m in model['meshes'] if m['cls'] == 'leaf'])
+    t1 = time.perf_counter()
+    proxy = build_tet_proxy(model, ncell)
+    t_build = time.perf_counter() - t1
+    rng = np.random.default_rng(1219)
+    t2 = time.perf_counter()
+    tau_tr, tb_tr, _ = tet_rays(leaves, proxy, TET_TRAIN_DIRS, nrays, rng, res)
+    tau_ev, tb_ev, tb1_ev = tet_rays(leaves, proxy, TET_EVAL_DIRS, nrays, rng, res)
+    gain = fit_gain(tau_tr, tb_tr)
+    rep = dict(species=species, source=str(source), ncell=ncell, cell=proxy['cell'], leaf_cards=sum(len(m['idx']) // 6 for m in leaves['meshes']),
+               verts=len(proxy['verts']), tets=len(proxy['tets']), hull_tris=len(proxy['hull']), sigma_mean=float(proxy['dens'].mean()),
+               load_s=round(t_load, 2), build_s=round(t_build, 2), eval_s=round(time.perf_counter() - t2, 2),
+               gain_fit=gain, rays_per_dir=nrays,
+               pass1_gain1=tet_error(tau_ev, 1., tb_ev), pass2_gain_fit=tet_error(tau_ev, gain, tb_ev),
+               single_ray_binary_mean_abs_err_gain_fit=float(np.abs(np.exp(-gain * tau_ev) - tb1_ev)[tau_ev > 0].mean()))
+    proxy = rescale_gain(proxy, gain)
+    path = outdir / f'{species}.tetproxy.bin'
+    t3 = time.perf_counter()
+    write_tetproxy(path, proxy)
+    rep['write_s'] = round(time.perf_counter() - t3, 3)
+    rep['cook_s'] = round(t_load + t_build + rep['write_s'], 2)
+    rep['bin_bytes'] = path.stat().st_size
+    back = read_tetproxy(path)
+    walk = [abs(walk_optical_depth(back, o, d) - proxy_optical_depth(back, o[None], d)[0]) for o, d in
+            zip(rng.uniform(back['verts'].min(0), back['verts'].max(0), (100, 3)), (lambda v: v / np.linalg.norm(v, axis=1, keepdims=True))(rng.normal(size=(100, 3))))]
+    rep['adjacency_walk_vs_chord_sum_max_abs_diff'] = float(max(walk))
+    tet_sheet(leaves, proxy, proofdir / f'{species}.shadowsheet.png', res)
+    rep['killed'] = rep['pass2_gain_fit']['p95_hit'] > TET_KILL_P95
+    (proofdir / f'{species}.tt2.json').write_text(json.dumps(rep, indent=1))
+    log(json.dumps({k: v for k, v in rep.items() if k not in ('pass1_gain1', 'pass2_gain_fit')}))
+    log('pass1 gain=1   ' + json.dumps({k: v for k, v in rep['pass1_gain1'].items() if k.startswith(('mean', 'p9', 'max'))}))
+    log(f'pass2 gain={gain:.3f} ' + json.dumps({k: v for k, v in rep['pass2_gain_fit'].items() if k.startswith(('mean', 'p9', 'max'))}))
+    return rep
+
+
 def contact_sheet(models, path, tile=320):
     c, h = window_of(models[0])
     views = [(30., 15.), (150., 15.), (0., 90.)]
@@ -654,6 +968,18 @@ def contact_sheet(models, path, tile=320):
 
 
 if __name__ == '__main__':
+    if '--tet-proxy' in sys.argv:
+        import argparse
+        ap = argparse.ArgumentParser()
+        ap.add_argument('--tet-proxy', action='store_true')
+        ap.add_argument('source'), ap.add_argument('texdir'), ap.add_argument('outdir')
+        ap.add_argument('--species'), ap.add_argument('--proofs', default='E:/mc2-live/proofs/perf-trees-tt2-1219')
+        ap.add_argument('--ncell', type=int, default=10), ap.add_argument('--rays', type=int, default=2000)
+        a = ap.parse_args()
+        rep = tet_proxy_cook(a.source, a.texdir, a.outdir, a.proofs, a.species, a.ncell, a.rays)
+        if rep['killed']:
+            print(f'KILL: {rep["species"]} p95 {rep["pass2_gain_fit"]["p95_hit"]:.3f} > {TET_KILL_P95}')
+        sys.exit(3 if rep['killed'] else 0)
     if '--recook-lod0' in sys.argv:
         k = sys.argv.index('--recook-lod0') + 1
         cap = int(sys.argv[k]) if k < len(sys.argv) and sys.argv[k].isdigit() else RECOOK_CAP_TRIS
