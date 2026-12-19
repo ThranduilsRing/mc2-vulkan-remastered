@@ -545,6 +545,7 @@ void WeaponBolt::init (bool create, ObjectTypePtr _type)
 
 	destroy();
 	lightId = -9; // reset only after retiring the previous light id
+	launchPoint = glm::vec3(0.0f);   // a reused pool slot must not inherit the last occupant's launch origin
 	mcTextureHandle = 0;
 	gosTextureHandle = 0xffffffff;
 

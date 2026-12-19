@@ -129,6 +129,7 @@ struct FxPacket {
     EffectId effects[5]{};     // Bolt: gos, muzzle, hit, miss, water miss; Carnage: [0]
     uint32_t flags = 0;
     uint32_t watchId = 0;
+    uint32_t shooterWatchId = 0; // Bolt: the firing object, so two launchers aiming at one point stay separate salvos
     Kind kind = Kind::Bolt;
     int8_t missileKind = -1;   // Bolt: mc2::missile_model::Kind, -1 = classic look
     uint8_t missileCount = 0;  // Bolt: visual rocket count
