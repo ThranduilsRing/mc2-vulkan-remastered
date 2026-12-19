@@ -30,6 +30,7 @@ struct Preferences {
     long fogPos = 50;
     char bitDepth = 32;
     bool saveTranscripts = false;
+    bool alertPings = false;   // ACCESS-06: a unit's call for help pings the tactical map (options.cfg AlertPings)
     bool tutorials = true;
     bool careerPreview = false;   // shows the main-menu 'Career (Preview)' window; off until the owner decides (options.cfg CareerPreview)
     bool slowSpeeds = false;            // ACCESS-15: game-speed button/keys also step down to 0.25x (options.cfg SlowSpeeds)
