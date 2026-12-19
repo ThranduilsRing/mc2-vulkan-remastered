@@ -48,3 +48,17 @@ def test_write_drive_goto_first_and_empty(tmp_path):
     p = drive.write_drive(tmp_path, "mc1_0101", [{"objective": 0, "kind": "destroy", "x": 10.04, "y": -2.0, "ref": "r"}])
     assert json.loads(p.read_text())["mc1_0101"]["goto"] == "10,-2"
     assert drive.write_drive(tmp_path, "mc1_0101", []) is None and not p.exists()
+
+
+def test_part_id_target():
+    src = """
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        getObjectPosition(512001,apoint);
+        if (isDead(512001)) then a = 1; endif;
+        if (isDead(999)) then a = 1; endif;
+    endif;
+    """
+    m = _mission(parts=[SimpleNamespace(index=0, x=1.0, y=2.0, exists=1, commander_id=1),
+                        SimpleNamespace(index=1, x=11.0, y=22.0, exists=1, commander_id=1)])
+    t = drive.drive_targets([src], {}, m, 120)
+    assert [(x["objective"], x["kind"], x["x"], x["y"]) for x in t] == [(0, "part", 11.0, 22.0)]
