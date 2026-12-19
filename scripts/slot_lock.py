@@ -50,10 +50,31 @@ def slot_key(slot) -> str | None:
 
 LIVE_TREE = re.compile(r"^a:/games/(mc2-slot\d\d|mc2-maintools)(/|$)", re.I)   # the live pool + the live tools tree
 GIT_MUTATIONS = {"reset", "checkout", "switch", "clean", "cherry-pick", "merge", "rebase", "stash", "restore", "am", "apply", "commit", "update-ref", "pull"}
+GIT_GLOBAL_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source"}
+GIT_GLOBAL_FLAGS = {"-p", "-P", "--paginate", "--no-pager", "--bare", "--no-replace-objects", "--no-lazy-fetch", "--literal-pathspecs",
+                    "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs", "--no-optional-locks", "--no-advice", "--exec-path"}
 
 
 def is_live_tree(path) -> bool:
     return bool(LIVE_TREE.match(os.path.normpath(str(path or "")).replace("\\", "/") + "/"))
+
+
+def git_verb(args) -> str | None:
+    """The git subcommand after the global options (`-c k=v reset` -> reset; Astra #62: the first non-dash argument was `k=v`). None when an
+    unrecognised global option comes first: the verb cannot be known, so the caller refuses."""
+    it = iter(map(str, args))
+    for a in it:
+        if a in GIT_GLOBAL_WITH_ARG:
+            next(it, None)
+        elif a.startswith("--") and a.split("=", 1)[0] in GIT_GLOBAL_WITH_ARG | {"--exec-path"}:
+            continue
+        elif a in GIT_GLOBAL_FLAGS:
+            continue
+        elif a.startswith("-"):
+            return None
+        else:
+            return a
+    return ""
 
 
 def refuse_live_from_test(path, args, action: str = "git") -> None:
@@ -61,8 +82,8 @@ def refuse_live_from_test(path, args, action: str = "git") -> None:
     env var reaches every child), no git mutation may touch a live pool slot or the live tools tree. Raises SlotLocked (exit non-zero)."""
     if not os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("MC2_SLOT_LIVE_OK") == "1" or not is_live_tree(path):
         return
-    verb = next((a for a in args if not str(a).startswith("-")), "")
-    if verb in GIT_MUTATIONS or (verb == "worktree" and any(a in ("add", "remove", "move", "prune") for a in args)) or (verb == "branch" and any(a in ("-D", "-d", "-f", "-M", "-m") for a in args)):
+    verb = git_verb(args)
+    if verb is None or verb in GIT_MUTATIONS or (verb == "worktree" and any(a in ("add", "remove", "move", "prune") for a in args)) or (verb == "branch" and any(a in ("-D", "-d", "-f", "-M", "-m") for a in args)):
         raise SlotLocked(f"slot_test_leak: {action} {' '.join(map(str, args))[:80]} on LIVE {path} from a test ({os.environ['PYTEST_CURRENT_TEST']}) refused")
 
 
@@ -113,14 +134,31 @@ def write(slot, kind: str, branch: str, brief: str = "", pid="", ops=None, now=N
     return p
 
 
+class Unknown(Exception):
+    """Ownership state that exists but cannot be read (Astra #61): never the same as absent."""
+
+
 def read(slot, ops=None) -> dict | None:
+    try:
+        return read_strict(slot, ops)
+    except Unknown:
+        return None
+
+
+def read_strict(slot, ops=None) -> dict | None:
+    """The lock record; None only when there is none. Raises Unknown when it exists but cannot be read or parsed."""
     if slot_key(slot) is None:
         return None
+    p = lock_path(slot, ops)
     try:
-        d = json.loads(lock_path(slot, ops).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else None
-    except (OSError, ValueError):
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError) as exc:
+        raise Unknown(f"lock record {p} unreadable ({exc})") from None
+    if not isinstance(d, dict):
+        raise Unknown(f"lock record {p} is not an object")
+    return d
 
 
 def clear(slot, ops=None, branch: str | None = None) -> bool:
@@ -167,35 +205,49 @@ def pid_live(pid, started: float, now: float, alive=None) -> bool:
 
 
 def running_briefs(ops=None) -> list[tuple[str, dict]]:
+    """The readable queue/running briefs (an unreadable one or listing is skipped: ownership decisions use _running_strict)."""
+    return _running_strict(ops)[0]
+
+
+def _running_strict(ops=None) -> tuple[list[tuple[str, dict]], list[str], str]:
+    """(readable briefs, names of unreadable briefs, why the dir could not be listed or '')."""
     d = ops_dir(ops) / "queue" / "running"
-    out = []
+    out, unreadable = [], []
     try:
         files = sorted(d.glob("*.md")) if d.is_dir() else []
-    except OSError:
-        return out
+    except OSError as exc:
+        return out, unreadable, f"cannot list {d} ({exc})"
     for f in files:
         try:
             text = f.read_text(encoding="utf-8", errors="replace")
             mtime = f.stat().st_mtime
+        except FileNotFoundError:
+            continue   # finished (moved to done/) between the listing and the read: confirmed absent
         except OSError:
+            unreadable.append(f.stem)
             continue
         h = _header(text)
         h.setdefault("started", "")
         h["_mtime"] = mtime
         out.append((f.stem, h))
-    return out
+    return out, unreadable, ""
 
 
 def lane_owner(slot, ops=None, alive=None, now=None) -> dict | None:
     """The live lane that owns `slot` ({kind, brief, pid, branch, src}) or None. Sources: the slot's lock record (kind lane, its brief still in
-    queue/running) and every queue/running brief naming the slot. A merge record never makes the slot lane-owned."""
+    queue/running) and every queue/running brief naming the slot. A merge record never makes the slot lane-owned. Ownership that cannot be
+    read (an unlistable queue/running, an unreadable brief or lock record) fails closed (Astra #61): an owner with src `unknown` and the
+    reason in `brief`, unless a readable source already names the lane."""
     key = slot_key(slot)
     if key is None:
         return None
     now = now or time.time()
-    briefs = running_briefs(ops)
-    running = {name for name, _ in briefs}
-    rec = read(slot, ops)
+    briefs, unreadable, why = _running_strict(ops)
+    running = {name for name, _ in briefs} | set(unreadable)
+    try:
+        rec = read_strict(slot, ops)
+    except Unknown as exc:
+        rec, why = None, why or str(exc)
     by_name = dict(briefs)
     if rec and rec.get("kind") == "lane" and (not rec.get("brief") or rec["brief"] in running) \
             and slot_key(by_name.get(rec.get("brief"), {}).get("slot") or key) == key:   # a brief relaunched elsewhere no longer owns this slot
@@ -208,6 +260,10 @@ def lane_owner(slot, ops=None, alive=None, now=None) -> dict | None:
     for name, h in briefs:
         if slot_key(h.get("slot")) == key and pid_live(h.get("pid", ""), _started(h, h["_mtime"]), now, alive):
             return {"kind": "lane", "brief": name, "pid": h.get("pid", ""), "branch": h.get("branch", ""), "src": "running"}
+    if unreadable and not why:
+        why = "unreadable queue/running brief(s) " + ",".join(unreadable)
+    if why:
+        return {"kind": "lane", "brief": f"ownership cannot be determined: {why}", "pid": "", "branch": "", "src": "unknown"}
     return None
 
 

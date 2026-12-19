@@ -9,7 +9,8 @@ build tree for the next claimer. Builds in any other root are refused by configu
 
   py -3 tools/make_wt.py claim --name <lane> [--branch <b>] [--base <ref>] [--reset-branch]
         # prints the root. Without --branch the tree is detached at --base (default origin/main). An existing branch is checked out at its
-        # own tip (never moved; same rules as lane_slot acquire). The same --name claims the same root again (idempotent re-entry).
+        # own tip (never moved; same rules as lane_slot acquire). The same --name claims the same root again (idempotent re-entry: HEAD is
+        # kept without --branch/--base; detached commits no ref holds are never switched away from without --reset-branch).
   py -3 tools/make_wt.py release <01..08|path> [--discard]   # refuses a dirty tree (--discard archives the diff first); detaches at origin/main
   py -3 tools/make_wt.py status                              # each root: state, branch, claimer
 """
@@ -69,17 +70,34 @@ def wait_claim(name, base, seconds=600):
             time.sleep(min(10, left))
 
 
-def claim(name, branch=None, base=None, reset_branch=False):
-    """-> the claimed root. Holds the same kind of process lock as lane_slot.acquire across pick, switch and registration."""
+def _pool_lock(who):
+    """The process lock claim() and release() share (pick/switch/registration vs state read/detach/claim drop)."""
     from build_tokens import _queue_lock
     rc, common, err = lane_slot.git(lane_slot.MAIN_ROOT, "rev-parse", "--git-common-dir")
     if rc:
-        sys.exit("claim: cannot locate the shared git directory: " + err)
+        sys.exit(f"{who}: cannot locate the shared git directory: " + err)
     directory = (Path(lane_slot.MAIN_ROOT) / common).resolve() / "wt-pool-acquire"
     directory.mkdir(parents=True, exist_ok=True)
-    with _queue_lock(directory):
+    return _queue_lock(directory)
+
+
+def _unreferenced_head(path):
+    """True when HEAD is detached at a commit no ref holds (a study tree's own commits): switching away leaves them only in the reflog.
+    A failed probe counts as unreferenced (fail closed)."""
+    if lane_slot.git(path, "symbolic-ref", "-q", "HEAD")[0] == 0:
+        return False
+    rc, refs, _ = lane_slot.git(path, "for-each-ref", "--count=1", "--contains", "HEAD", "--format=%(refname)")
+    return rc != 0 or not refs
+
+
+def claim(name, branch=None, base=None, reset_branch=False):
+    """-> the claimed root. Holds the same kind of process lock as lane_slot.acquire across pick, switch and registration.
+    Re-entry (the root `name` already claims) keeps HEAD when no --branch/--base is given, and never switches away from commits no ref holds
+    unless --reset-branch (Astra #112: a detached study commit was reset to origin/main)."""
+    with _pool_lock("claim"):
         held = lane_slot.claims()
         infos = [lane_slot.slot_info(p, set(held)) for p in POOL]
+        own = _own_claim(name, held)
         picked = _pick(infos, held, name, branch)
         if not picked:
             sys.exit(f"claim: all {len(POOL)} pool roots are busy (dirty, claimed or unmerged); run `make_wt.py status`")
@@ -89,11 +107,19 @@ def claim(name, branch=None, base=None, reset_branch=False):
         else:
             start = base or lane_slot.integration()
             switch_args = ["switch", "--detach", start]
+        reentry = path == own and not create and infos[POOL.index(path)]["exists"]
+        if reentry and not branch and not base:
+            switch_args = None
+        elif reentry and not reset_branch and _unreferenced_head(path):
+            head = lane_slot.git(path, "rev-parse", "HEAD")[1]
+            if lane_slot.git(path, "rev-parse", "--verify", "-q", f"{start}^{{commit}}")[1] != head or branch:
+                sys.exit(f"claim: {name}'s root {path} is detached at {head[:9]}, which no ref holds; refusing to switch to {branch or start} "
+                         "(commit it to a branch, or pass --reset-branch to leave it in the reflog)")
         if create or not os.path.isdir(path) or not infos[POOL.index(path)]["exists"]:
             rc, _, err = lane_slot.git(lane_slot.MAIN_ROOT, "worktree", "add", "--detach", path, start)
             if rc:
                 sys.exit("claim: worktree add failed: " + err)
-        rc, _, err = lane_slot.git(path, *switch_args)
+        rc, _, err = lane_slot.git(path, *switch_args) if switch_args else (0, "", "")
         if rc:
             sys.exit(f"claim: git {' '.join(switch_args)} failed: " + err)
         import lane_registry  # noqa: PLC0415
@@ -110,17 +136,19 @@ def release(arg, discard=False):
     path = pool_path(arg)
     if lane_slot.norm(path) not in {lane_slot.norm(p) for p in POOL}:
         sys.exit(f"release: {arg} is not a pool root (wt-pool-01..{len(POOL):02d})")
-    info = lane_slot.slot_info(path, set())
-    if not info["exists"]:
-        sys.exit(f"release: {path} does not exist")
-    if not info["clean"]:
-        if not discard:
-            sys.exit(f"release: {path} has uncommitted changes; commit them, or pass --discard to archive the diff under {lane_slot.STRAY_DIR}")
-        print(f"[make_wt] discarded uncommitted changes, diff saved to {lane_slot.discard_dirty(path)}")
-    rc, _, err = lane_slot.git(path, "switch", "--detach", lane_slot.integration(path))
-    if rc:
-        sys.exit("release: detach failed: " + err)
-    print(f"released {path} (was {info['branch']}); registry claims dropped: {lane_slot.drop_claims(path) or 'none'}; build tree kept warm")
+    with _pool_lock("release"):   # Astra #111: a claim between the state read and the detach was detached and its claim dropped
+        info = lane_slot.slot_info(path, set())
+        if not info["exists"]:
+            sys.exit(f"release: {path} does not exist")
+        if not info["clean"]:
+            if not discard:
+                sys.exit(f"release: {path} has uncommitted changes; commit them, or pass --discard to archive the diff under {lane_slot.STRAY_DIR}")
+            print(f"[make_wt] discarded uncommitted changes, diff saved to {lane_slot.discard_dirty(path)}")
+        rc, _, err = lane_slot.git(path, "switch", "--detach", lane_slot.integration(path))
+        if rc:
+            sys.exit("release: detach failed: " + err)
+        dropped = lane_slot.drop_claims(path)
+    print(f"released {path} (was {info['branch']}); registry claims dropped: {dropped or 'none'}; build tree kept warm")
     try:
         if os.environ.get("MC2_LANE_END_REAP", "1") != "0":   # test conftests set 0
             lane_slot.reap_branch_installs(info["branch"])   # lane end: the branch-named install goes; the pool's own install stays (reused)
