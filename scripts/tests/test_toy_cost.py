@@ -132,3 +132,15 @@ def test_toy_shadow_run_movers_call_matches_the_engine_signature():
     hdr = (ROOT / "GameOS/gameos/vulkan_shadow_island_live.h").read_text(encoding="utf-8")
     toy = (ROOT / "tools/toy_scene/main.cpp").read_text(encoding="utf-8")
     assert _arity(toy, "mc2_vk_shadow_island_run_movers", False) == _arity(hdr, "mc2_vk_shadow_island_run_movers", True)
+
+
+def test_species_toggles_are_directory_safe_env_gates_and_pilot_poses_are_game_only(tmp_path):
+    import pytest
+    m = _measure()
+    assert set(m.ENV_TOGGLES) == {"hide_jacaranda", "hide_island_tree_01", "hide_island_tree_03", "hide_tree_small_02"}
+    assert all(":" not in k and "=" not in k and "/" not in k for k in m.ENV_TOGGLES)
+    _, env, _ = m.variant_dir(tmp_path, ["hide_jacaranda"], [], tmp_path)
+    assert env == {"MC2_TREE_HIDE": "jacaranda"}
+    assert {"pilot_chase", "pilot_cockpit"} <= set(m.POSES) and set(m.PILOT_SCRIPTS) == {"pilot_chase", "pilot_cockpit"}
+    with pytest.raises(SystemExit, match="game only"):
+        m.run_toy(type("A", (), {"spv_dir": str(tmp_path)})(), "pilot_chase", [], tmp_path, "t")

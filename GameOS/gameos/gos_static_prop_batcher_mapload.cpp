@@ -480,7 +480,20 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     }
 }
 
-void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree) {
+// MC2_TREE_HIDE (diagnostic): a tree LOD group whose model name contains the gate's text (case-insensitive) is not routed.
+static bool treeHideMatches(std::string_view modelName) {
+    static const std::string needle = [] {
+        std::string s = mc2::gate::str<"MC2_TREE_HIDE">();
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    }();
+    if (needle.empty() || modelName.empty()) return false;
+    std::string hay(modelName);
+    for (char& c : hay) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return hay.find(needle) != std::string::npos;
+}
+
+void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree, std::string_view modelName) {
     const int count = static_cast<int>(std::min(shapes.size(), distances.size()));
     if (shapes.empty() || !shapes[0] || count < 2) return;
     struct Lap {
@@ -562,6 +575,7 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
     for (size_t n = 0; n < base.size(); ++n) {
         if (base[n] == 0xFFFFFFFFu || s_lodGroups.count(base[n])) continue;
         PropLodGroup g{}; g.count = 1; g.tree = tree;
+        g.hidden = treeHideMatches(modelName);
         for (int k = 0; k < kMaxPropLods; ++k) g.target[k] = base[n];
         for (int k = 1; k < count; ++k) {
             // An unusable LOD k ends the chain: farther LODs would skip it.
