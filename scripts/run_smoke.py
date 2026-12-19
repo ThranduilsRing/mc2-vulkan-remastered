@@ -673,6 +673,93 @@ def cold_cache_extra_grace(exe, extra=COLD_CACHE_EXTRA_GRACE_S):
     return extra if cold else 0
 
 
+def _acquire_lane_lock(lock_path: Path, pid_alive=None) -> str | None:
+    """Take the lane lock. None = acquired; else the holder (pid text, or 'unknown') and the lock is left alone.
+
+    A holder is replaced only when its pid was read AND proved dead. An unreadable lock or a liveness probe that
+    raises is treated as live (fail closed): deleting a live runner's lock lets two runs share one install.
+    """
+    pid_alive = pid_alive or proc.pid_alive
+    try:
+        handle = open(lock_path, "x")
+    except FileExistsError:
+        try:
+            holder = lock_path.read_text().strip()
+            if pid_alive(int(holder)):
+                return holder
+        except Exception:
+            return "unknown"
+        lock_path.unlink(missing_ok=True)
+        handle = open(lock_path, "x")
+    handle.write(str(os.getpid()))
+    handle.flush()
+    atexit.register(lambda: lock_path.unlink(missing_ok=True))
+    return None
+
+
+# Gate -> dotted counter path in latest_render_state.json["frame_graph"]; the counter must be > 0 to prove the gate did work.
+_REQUIRE_GATE_COUNTERS: dict[str, str] = {
+    "MC2_FRAMEGRAPH_DRYRUN": "frame_graph_dryrun.frames",
+}
+
+
+def _render_state_dir(exe: str) -> Path:
+    override = os.environ.get("MC2_DEBUG_STATE_DUMP_DIR", "")
+    return Path(override) if override else Path(exe).resolve().parent / "debug_state"
+
+
+def _require_gate_failures(gates, state_dir: Path, started_at: float) -> list[str]:
+    """--require-gate for ONE child: the dump must be written by that child (not before `started_at`) and carry its counter."""
+    latest = state_dir / "latest_render_state.json"
+    try:
+        dump = json.loads(latest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return [f"{latest} unreadable ({error}); set MC2_DEBUG_STATE_DUMP=1"]
+    failures: list[str] = []
+    written = dump.get("written_at_epoch")
+    if not isinstance(written, (int, float)) or written < started_at:
+        failures.append(f"stale dump: written_at_epoch={written!r} is before this child started ({started_at:.0f})")
+    if not dump.get("session_id"):
+        failures.append("dump has no session_id")
+    if failures:
+        return failures
+    frame_graph = dump.get("frame_graph", {})
+    for gate in gates:
+        path = _REQUIRE_GATE_COUNTERS.get(gate)
+        if path is None:
+            print(f"[runner] [REQUIRE_GATE] WARNING: {gate} has no known proof-counter in "
+                  f"_REQUIRE_GATE_COUNTERS; add it to scripts/run_smoke.py.", file=sys.stderr)
+            continue
+        value: object = frame_graph
+        for part in path.split("."):
+            value = value.get(part, 0) if isinstance(value, dict) else 0
+        try:
+            count = int(value) if value else 0
+        except (TypeError, ValueError):
+            count = 0
+        if count <= 0:
+            failures.append(f"--require-gate {gate} but its dump counter frame_graph.{path}={count} "
+                            f"(var did not reach child or did nothing)")
+        else:
+            print(f"[runner] [REQUIRE_GATE] {gate}: frame_graph.{path}={count} -- PASS", file=sys.stderr)
+    return failures
+
+
+def _late_run_failures(*, veg_active: bool, veg_failures, order_active: bool, order_failures,
+                       gate_failures, diag_failure: str) -> list[str]:
+    """Run-level failures from the checks that used to run after the reports were written."""
+    out: list[str] = []
+    if veg_active and veg_failures:
+        out.append("VEG-SMOKE-FLOOR: " + "; ".join(veg_failures))
+    if order_active and order_failures:
+        out.append("ORDER-LIVENESS: " + "; ".join(order_failures))
+    if gate_failures:
+        out.append("REQUIRE_GATE: " + "; ".join(gate_failures))
+    if diag_failure:
+        out.append("DIAG_STATE: " + diag_failure)
+    return out
+
+
 def main():
     from smoke_lib import keep_awake as _keep_awake
     _keep_awake.keep_display_on()   # no screensaver/display sleep may arm during the run (it stalls every present)
@@ -867,20 +954,20 @@ def main():
         capture.parent.mkdir(parents=True, exist_ok=True)
         cwd = next((p for p in exe.parents if (p / "CMakeCache.txt").is_file()), exe.parent)
         env = dict(os.environ, MC2_VK_PRESENT_DUMP_PPM=str(capture), MC2_VK_PRESENT_DUMP_FRAME="3")
-        proc = nofocus.spawn(
+        toy = nofocus.spawn(
             [str(exe), "--headless", "--frames", "12", "--screenshot", str(capture)],
             cwd=str(cwd), env=env, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
         try:
-            output, _ = proc.communicate(timeout=30)
+            output, _ = toy.communicate(timeout=30)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            output, _ = proc.communicate()
+            toy.kill()
+            output, _ = toy.communicate()
             print(output)
             print("[TOY_CAPTURE] FAIL timeout")
             sys.exit(1)
         print(output)
-        passed = proc.returncode == 0 and capture.is_file() and "scene_ready=true" in output
+        passed = toy.returncode == 0 and capture.is_file() and "scene_ready=true" in output
         print(f"[TOY_CAPTURE] {'PASS' if passed else 'FAIL'} path={capture}")
         sys.exit(0 if passed else 1)
     import quiet_output
@@ -1402,32 +1489,15 @@ def main():
     _lane_token = _lane_lock_token(_lease_folder, args.exe, _short_name_fn)
     _LOCK_PATH = ARTIFACT_ROOT / f"smoke.{_lane_token}.lock"
     _LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        _lf = open(_LOCK_PATH, 'x')
-        _lf.write(str(os.getpid()))
-        _lf.flush()
-        atexit.register(lambda: _LOCK_PATH.unlink(missing_ok=True))
-    except FileExistsError:
-        # May be stale (previous run crashed without cleanup). Check the PID.
-        try:
-            _stale_pid = int(_LOCK_PATH.read_text().strip())
-            _still_alive = proc.pid_alive(_stale_pid)
-        except Exception:
-            _still_alive = False
-        if _still_alive:
-            print(f"[runner] ERROR: another smoke run is already in progress "
-                  f"on lane '{_lane_token}' (PID {_stale_pid}); wait for it to "
-                  f"finish or remove {_LOCK_PATH} if it is stale. A different "
-                  f"lane (--deploy <name> or a distinct --exe) can run "
-                  f"concurrently -- this lock only serializes runs on the "
-                  f"SAME lane.", file=sys.stderr)
-            sys.exit(5)
-        # Stale lock — re-acquire.
-        _LOCK_PATH.unlink(missing_ok=True)
-        _lf = open(_LOCK_PATH, 'x')
-        _lf.write(str(os.getpid()))
-        _lf.flush()
-        atexit.register(lambda: _LOCK_PATH.unlink(missing_ok=True))
+    _lock_holder = _acquire_lane_lock(_LOCK_PATH)
+    if _lock_holder is not None:
+        print(f"[runner] ERROR: another smoke run is already in progress "
+              f"on lane '{_lane_token}' (PID {_lock_holder}); wait for it to "
+              f"finish or remove {_LOCK_PATH} if it is stale. A different "
+              f"lane (--deploy <name> or a distinct --exe) can run "
+              f"concurrently -- this lock only serializes runs on the "
+              f"SAME lane.", file=sys.stderr)
+        sys.exit(5)
 
     # Existing-process safety (path-aware). Only mc2.exe launched from OUR
     # target exe path blocks the run; foreign mc2.exe from a different deploy
@@ -1681,6 +1751,7 @@ def main():
     # VEG-SMOKE-FLOOR-1: only active when MC2_VEGETATION_CARDS=1.
     _veg_floor_active = os.environ.get("MC2_VEGETATION_CARDS") == "1"
     _veg_floor_failures: list[str] = []  # accumulated across all missions
+    _rg_failures: list[str] = []         # --require-gate, one check per child session
 
     # META-FIX design F (ORDER-LIVENESS floor): only active when the fixture
     # gate is set in the runner env (VEG activation-flag pattern) — non-fixture
@@ -1922,6 +1993,7 @@ def main():
         print(f"[runner] running {label} (tier={tier} duration={duration})",
               file=sys.stderr)
         crash_watch = _crash_delta.Watch(Path(cfg.exe[0]).resolve().parent)
+        _child_started_at = time.time()
         if args.runtime_bridge or args.runtime_bridge_script or os.environ.get("MC2_BRIDGE") == "1":
             from scripts.smoke_lib.runtime_bridge import RuntimeBridge
             bridge_output = Path(cfg.exe[0]).resolve().parent / "debug_state/latest_runtime_bridge.json"
@@ -1933,6 +2005,10 @@ def main():
             # Normal harness launches cannot inherit a dev socket selector.
             cfg.env_extra.update(MC2_BRIDGE="0", MC2_BRIDGE_PORT="0", MC2_BRIDGE_SESSION="")
             result = run_one(cfg)
+        if args.require_gate:
+            # Verify this child's own dump before the next mission overwrites it.
+            _rg_failures.extend(f"{e.stem}: {_f}" for _f in _require_gate_failures(
+                args.require_gate, _render_state_dir(args.exe), _child_started_at))
         for _bundle, _reason in crash_watch.new_real():
             print(f"[runner] [CRASH_BUNDLE] {label}: {_bundle} ({_reason})", file=sys.stderr)
             result.verdict.buckets.append("crash_bundle")
@@ -2147,135 +2223,11 @@ def main():
         _run_failures.append("PAK: " + "; ".join(_pak_failures))
     if _rules_failures:
         _run_failures.append("RULES: " + "; ".join(_rules_failures))
-    _fp_record = {"reference": _fp_reference, "description": _fp_reference_text,
-                  "required": _fp_require, "hard_fail": _fp_hard_fail,
-                  "checks": _fp_checks}
-    md = report.render_markdown(rows, tier=args.tier or "adhoc",
-                                 profile=args.profile, timestamp=timestamp,
-                                 show_window=args.show_window,
-                                 run_failures=_run_failures, fingerprint=_fp_record,
-                                 host_wait=_host_wait)
-    (artifact_dir / "report.md").write_text(md, encoding="utf-8")
-    _report_json = report.render_json(rows, tier=args.tier or "adhoc",
-                                      profile=args.profile, timestamp=timestamp,
-                                      show_window=args.show_window,
-                                      run_failures=_run_failures, fingerprint=_fp_record,
-                                 host_wait=_host_wait)
-    # HARNESS-HYGIENE-3: record the env the run actually executed under, so a
-    # deliberate ambient gate is auditable after the fact instead of refused
-    # up front. Always present (empty dict = shipped default configuration).
-    if isinstance(_report_json, dict):
-        _report_json["env_manifest"] = dict(_env_manifest)
-    (artifact_dir / "report.json").write_text(
-        json.dumps(_report_json, indent=2), encoding="utf-8")
+    if args.require_gate and not _rg_failures and not rows:
+        _rg_failures.append("no mission ran, so no child dump was checked")
 
-    if args.baseline_update:
-        baselines.save(BASELINE_PATH, baseline_data)
-
-    sys.stdout.buffer.write(md.encode("utf-8"))
-    sys.stdout.buffer.write(b"\n")
-    sys.stdout.buffer.flush()
-    passed = all(r.verdict.passed for r in rows) and (menu_canary_rc in (None, 0))
-
-    # VEG-SMOKE-FLOOR-1: promote veg floor failures to hard fail when active.
-    # Only active when MC2_VEGETATION_CARDS=1; non-veg runs are never affected.
-    if _veg_floor_active and _veg_floor_failures:
-        print(f"[runner] [VEG-SMOKE-FLOOR] HARD FAIL: {len(_veg_floor_failures)} "
-              f"vegetation floor check(s) failed", file=sys.stderr)
-        for _vf in _veg_floor_failures:
-            print(f"[runner]   {_vf}", file=sys.stderr)
-        passed = False
-
-    # META-FIX design F: promote order-liveness failures to hard fail when the
-    # fixture gate is set. Non-fixture runs are never affected.
-    if _order_liveness_active and _order_liveness_failures:
-        print(f"[runner] [ORDER-LIVENESS] HARD FAIL: "
-              f"{len(_order_liveness_failures)} order-liveness check(s) failed",
-              file=sys.stderr)
-        for _of in _order_liveness_failures:
-            print(f"[runner]   {_of}", file=sys.stderr)
-        passed = False
-
-    # Fingerprint mismatch/absence => hard failure. This is ON BY DEFAULT
-    # (DEPLOY-FINGERPRINT-DEFAULT-ON-1); MC2_SMOKE_REQUIRE_FINGERPRINT=0 opts
-    # out for the narrow case of deliberately smoking an external prebuilt exe.
-    # Enforced by scripts/check-smoke-fingerprint-honesty.py -- do not weaken
-    # the default without updating that contract check.
-    if _fp_require and _fp_hard_fail:
-        print("[runner] [DEPLOY_FINGERPRINT] HARD FAIL: smoke ran an exe whose "
-              f"identity failed verification against {_fp_reference_text}.", file=sys.stderr)
-        passed = False
-
-    if _resolution_failures:
-        print(f"[runner] [RESOLUTION] HARD FAIL: {'; '.join(_resolution_failures)}", file=sys.stderr)
-        passed = False
-
-    # GPU routing mismatch (run_smoke "RUN INVALID (GPU routing)"): report.md already says FAIL; the exit code must too
-    # (W131/W132: the laptop forced AMD on a 1050 Ti, the report said FAIL, the exit was 0 and merge_gate recorded PASS).
-    if _gpu_failures:
-        print(f"[runner] [GPU] HARD FAIL: {'; '.join(_gpu_failures)}", file=sys.stderr)
-        passed = False
-
-    if _pak_failures:
-        print(f"[runner] [PAK] HARD FAIL: {'; '.join(_pak_failures)}", file=sys.stderr)
-        passed = False
-
-    if _rules_failures:
-        print(f"[runner] [RULES] HARD FAIL: {'; '.join(_rules_failures)}; pass --allow-nondefault-rules to run on purpose "
-              f"(sim_determinism: --allow-nondefault-rules)", file=sys.stderr)
-        passed = False
-
-    # SMOKE-GATE-GUARD-1: --require-gate assertion.
-    # Gate → dotted counter path in latest_render_state.json["frame_graph"].
-    # Counter must be > 0 to prove the gate reached the child and did work.
-    _REQUIRE_GATE_COUNTERS: dict[str, str] = {
-        "MC2_FRAMEGRAPH_DRYRUN": "frame_graph_dryrun.frames",
-    }
-    if args.require_gate:
-        try:
-            _rg_dir_env = os.environ.get("MC2_DEBUG_STATE_DUMP_DIR", "")
-            _rg_state_dir = (Path(_rg_dir_env)
-                             if _rg_dir_env
-                             else Path(args.exe).resolve().parent / "debug_state")
-            _rg_latest = _rg_state_dir / "latest_render_state.json"
-            if not _rg_latest.exists():
-                print(f"[runner] [REQUIRE_GATE] FATAL: latest_render_state.json not found "
-                      f"at {_rg_latest} -- cannot verify --require-gate counters. "
-                      f"Set MC2_DEBUG_STATE_DUMP=1.", file=sys.stderr)
-                passed = False
-            else:
-                _rg_ds = json.loads(_rg_latest.read_text(encoding="utf-8"))
-                _rg_fg = _rg_ds.get("frame_graph", {})
-                for _rg_gate in args.require_gate:
-                    _rg_path = _REQUIRE_GATE_COUNTERS.get(_rg_gate)
-                    if _rg_path is None:
-                        print(f"[runner] [REQUIRE_GATE] WARNING: {_rg_gate} has no "
-                              f"known proof-counter in _REQUIRE_GATE_COUNTERS; "
-                              f"add it to scripts/run_smoke.py.", file=sys.stderr)
-                        continue
-                    # Resolve dotted path (e.g. "frame_graph_dryrun.frames")
-                    _rg_val: object = _rg_fg
-                    for _rg_part in _rg_path.split("."):
-                        if isinstance(_rg_val, dict):
-                            _rg_val = _rg_val.get(_rg_part, 0)
-                        else:
-                            _rg_val = 0
-                            break
-                    _rg_count = int(_rg_val) if _rg_val else 0
-                    if _rg_count == 0:
-                        print(f"[runner] FATAL: --require-gate {_rg_gate} but its "
-                              f"dump counter frame_graph.{_rg_path}={_rg_count} "
-                              f"(var did not reach child or did nothing).",
-                              file=sys.stderr)
-                        passed = False
-                    else:
-                        print(f"[runner] [REQUIRE_GATE] {_rg_gate}: "
-                              f"frame_graph.{_rg_path}={_rg_count} -- PASS",
-                              file=sys.stderr)
-        except Exception as _rg_exc:
-            print(f"[runner] [REQUIRE_GATE] check failed: {_rg_exc}", file=sys.stderr)
-            passed = False
-
+    _diag_failure = ""
+    _diag_summary = ""
     # Diag-state check: verify V2 schema + shutdown dump + CONFIG trace event.
     # Advisory by default; MC2_SMOKE_REQUIRE_DIAG_STATE=1 = hard fail on any
     # failed check. Only runs when MC2_DEBUG_STATE_DUMP=1 was active.
@@ -2380,15 +2332,87 @@ def main():
             _diag_summary = (f"[diag-state] {_diag_verdict}: "
                              + "; ".join(_diag_checks))
             if _diag_require and not _diag_ok:
-                print(f"[runner] [DIAG_STATE] HARD FAIL: schema/trace check "
-                      f"failed and MC2_SMOKE_REQUIRE_DIAG_STATE=1",
-                      file=sys.stderr)
-                passed = False
+                _diag_failure = ("schema/trace check failed and MC2_SMOKE_REQUIRE_DIAG_STATE=1: "
+                                 + "; ".join(c for c in _diag_checks if c.startswith("FAIL")))
             print(_diag_summary, file=sys.stderr)
-            with open(artifact_dir / "report.md", "a", encoding="utf-8") as _rf:
-                _rf.write("\n" + _diag_summary + "\n")
     except Exception as _diag_exc:  # noqa: BLE001  advisory must never break the gate
         print(f"[runner] [diag-state] skipped ({_diag_exc})", file=sys.stderr)
+
+    _run_failures.extend(_late_run_failures(
+        veg_active=_veg_floor_active, veg_failures=_veg_floor_failures,
+        order_active=_order_liveness_active, order_failures=_order_liveness_failures,
+        gate_failures=_rg_failures, diag_failure=_diag_failure))
+    _fp_record = {"reference": _fp_reference, "description": _fp_reference_text,
+                  "required": _fp_require, "hard_fail": _fp_hard_fail,
+                  "checks": _fp_checks}
+    md = report.render_markdown(rows, tier=args.tier or "adhoc",
+                                 profile=args.profile, timestamp=timestamp,
+                                 show_window=args.show_window,
+                                 run_failures=_run_failures, fingerprint=_fp_record,
+                                 host_wait=_host_wait)
+    (artifact_dir / "report.md").write_text(md, encoding="utf-8")
+    _report_json = report.render_json(rows, tier=args.tier or "adhoc",
+                                      profile=args.profile, timestamp=timestamp,
+                                      show_window=args.show_window,
+                                      run_failures=_run_failures, fingerprint=_fp_record,
+                                 host_wait=_host_wait)
+    # HARNESS-HYGIENE-3: record the env the run actually executed under, so a
+    # deliberate ambient gate is auditable after the fact instead of refused
+    # up front. Always present (empty dict = shipped default configuration).
+    if isinstance(_report_json, dict):
+        _report_json["env_manifest"] = dict(_env_manifest)
+    (artifact_dir / "report.json").write_text(
+        json.dumps(_report_json, indent=2), encoding="utf-8")
+
+    if args.baseline_update:
+        baselines.save(BASELINE_PATH, baseline_data)
+
+    sys.stdout.buffer.write(md.encode("utf-8"))
+    sys.stdout.buffer.write(b"\n")
+    sys.stdout.buffer.flush()
+    if _diag_summary:
+        with open(artifact_dir / "report.md", "a", encoding="utf-8") as _rf:
+            _rf.write("\n" + _diag_summary + "\n")
+    # One verdict: the same _run_failures that went into report.md/report.json decide the exit code.
+    passed = all(r.verdict.passed for r in rows) and (menu_canary_rc in (None, 0)) and not _run_failures
+
+    for _label, _items in (("VEG-SMOKE-FLOOR", _veg_floor_failures if _veg_floor_active else []),
+                           ("ORDER-LIVENESS", _order_liveness_failures if _order_liveness_active else []),
+                           ("REQUIRE_GATE", _rg_failures),
+                           ("DIAG_STATE", [_diag_failure] if _diag_failure else [])):
+        if _items:
+            print(f"[runner] [{_label}] HARD FAIL: {len(_items)} check(s) failed", file=sys.stderr)
+            for _item in _items:
+                print(f"[runner]   {_item}", file=sys.stderr)
+
+    # Fingerprint mismatch/absence => hard failure. This is ON BY DEFAULT
+    # (DEPLOY-FINGERPRINT-DEFAULT-ON-1); MC2_SMOKE_REQUIRE_FINGERPRINT=0 opts
+    # out for the narrow case of deliberately smoking an external prebuilt exe.
+    # Enforced by scripts/check-smoke-fingerprint-honesty.py -- do not weaken
+    # the default without updating that contract check.
+    if _fp_require and _fp_hard_fail:
+        print("[runner] [DEPLOY_FINGERPRINT] HARD FAIL: smoke ran an exe whose "
+              f"identity failed verification against {_fp_reference_text}.", file=sys.stderr)
+        passed = False
+
+    if _resolution_failures:
+        print(f"[runner] [RESOLUTION] HARD FAIL: {'; '.join(_resolution_failures)}", file=sys.stderr)
+        passed = False
+
+    # GPU routing mismatch (run_smoke "RUN INVALID (GPU routing)"): report.md already says FAIL; the exit code must too
+    # (W131/W132: the laptop forced AMD on a 1050 Ti, the report said FAIL, the exit was 0 and merge_gate recorded PASS).
+    if _gpu_failures:
+        print(f"[runner] [GPU] HARD FAIL: {'; '.join(_gpu_failures)}", file=sys.stderr)
+        passed = False
+
+    if _pak_failures:
+        print(f"[runner] [PAK] HARD FAIL: {'; '.join(_pak_failures)}", file=sys.stderr)
+        passed = False
+
+    if _rules_failures:
+        print(f"[runner] [RULES] HARD FAIL: {'; '.join(_rules_failures)}; pass --allow-nondefault-rules to run on purpose "
+              f"(sim_determinism: --allow-nondefault-rules)", file=sys.stderr)
+        passed = False
 
     # Post-verdict cockpit hook (S2).  Verdict is already frozen above.
     # Any exception here is swallowed by cockpit.write_cockpit_artifacts;
