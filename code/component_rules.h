@@ -234,4 +234,19 @@ inline std::optional<long> parseMasterId(std::string_view field) {
     if (end == text.c_str() || v < 0 || v > kMaxMasterComponentId) return std::nullopt;
     return v;
 }
+
+// initEXCEL reads its row with strtok, which skips empty fields: a field is one non-empty run between commas.
+// A row cut short ("115,") leaves strtok returning null for the later fields; those must be refused, not dereferenced.
+inline constexpr int kRowFieldsThroughForm = 2;   // master id, form
+inline constexpr int kRowFieldsThroughRange = 11;  // ... name, size, recycle, heat, tonnage, damage, CV, resource points, range
+inline int countRowFields(std::string_view row) {
+    int fields = 0;
+    bool inField = false;
+    for (const char c : row) {
+        if (c == '\0') break;
+        if (c == ',') inField = false;
+        else if (!inField) { inField = true; ++fields; }
+    }
+    return fields;
+}
 }

@@ -55,15 +55,17 @@ inline long textToLong (mc2::czstring num)
 		int power = 0;
 		for (int count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -88,7 +90,7 @@ inline unsigned long textToULong (mc2::czstring num)
 	char *hexOffset = const_cast<char *>(strstr(num,"0x"));
 	if (hexOffset == nullptr)
 	{
-		result = atol(num);
+		result = static_cast<unsigned long>(strtoll(num, nullptr, 10));	// atol clamps at LONG_MAX where long is 32 bits; negative text keeps wrapping
 	}
 	else
 	{
