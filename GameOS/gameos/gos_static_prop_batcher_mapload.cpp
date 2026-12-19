@@ -493,6 +493,17 @@ static bool treeHideMatches(std::string_view modelName) {
     return hay.find(needle) != std::string::npos;
 }
 
+// Publishes a LOD group for `base` (first registration wins).
+static void publishLodGroup(uint32_t base, const PropLodGroup& g, bool tree) {
+    if (s_lodGroups.count(base)) return;
+    s_lodGroups.emplace(base, g);
+    for (int k = 0; k < g.count; ++k) ++s_lodTargetUses[g.target[k]];
+    const int shadowTier = tree ? (std::min)(2, g.count - 1) : 0;
+    for (int k = 0; k < g.count; ++k)
+        s_lodMembers[g.target[k]] = PropLodMember{g.target[g.count - 1], static_cast<uint8_t>(k), g.target[(std::max)(k, shadowTier)]};
+}
+// Publish end.
+
 void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree, std::string_view modelName) {
     const int count = static_cast<int>(std::min(shapes.size(), distances.size()));
     if (shapes.empty() || !shapes[0] || count < 2) return;
@@ -573,7 +584,7 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
     }
     distances = std::span<const float>(budgeted.data(), count);
     for (size_t n = 0; n < base.size(); ++n) {
-        if (base[n] == 0xFFFFFFFFu || s_lodGroups.count(base[n])) continue;
+        if (base[n] == 0xFFFFFFFFu) continue;
         PropLodGroup g{}; g.count = 1; g.tree = tree;
         g.hidden = treeHideMatches(modelName);
         for (int k = 0; k < kMaxPropLods; ++k) g.target[k] = base[n];
@@ -591,11 +602,7 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
             g.target[k] = lods[k][n]; g.dist[k] = distances[k]; g.count = k + 1;
         }
         if (g.count > 1) {
-            s_lodGroups.emplace(base[n], g);
-            for (int k = 0; k < g.count; ++k) ++s_lodTargetUses[g.target[k]];
-            const int shadowTier = tree ? (std::min)(2, g.count - 1) : 0;
-            for (int k = 0; k < g.count; ++k)
-                s_lodMembers[g.target[k]] = PropLodMember{g.target[g.count - 1], static_cast<uint8_t>(k), g.target[(std::max)(k, shadowTier)]};
+            publishLodGroup(base[n], g, tree);
             mc2::fmt::print_err("[{}] group base={} lods={} d1={} d2={} d3={} d4={} box_y={}..{}\n", tag, mc2::fmt::as_u32(base[n]), mc2::fmt::as_i32(g.count),
                 (g.dist[1]), (g.dist[2]), (g.dist[3]), (g.dist[4]), shapes[0]->minBox.y, shapes[0]->maxBox.y);
         }

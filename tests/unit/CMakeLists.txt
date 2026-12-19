@@ -1023,9 +1023,12 @@ mc2_height_slice(prop_lod_forget GameOS/gameos/gos_static_prop_batcher_shadow.cp
     "static uint64_t propLodKey(" "void mc2_static_prop_retype_far_tier(")
 mc2_height_slice(prop_lod_unload GameOS/gameos/gos_static_prop_batcher_mapload.cpp
     "void GpuStaticPropBatcher::onMapUnload()" "//\n// Packet enumeration:")
-foreach(part range register invalidate store forget unload)
+mc2_height_slice(prop_lod_publish GameOS/gameos/gos_static_prop_batcher_mapload.cpp
+    "// Publishes a LOD group" "// Publish end.")
+foreach(part range register invalidate store forget unload publish)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_lod_${part}.inc" CONTENT "${prop_lod_${part}}")
 endforeach()
+set_source_files_properties(test_prop_lod_evaluation.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 set_source_files_properties(test_prop_lod_state.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(prop_lod_retype GameOS/gameos/gos_static_prop_batcher_shadow.cpp
     "void mc2_static_prop_retype_far_tier(" "bool mc2_static_prop_has_gpu_tree_lods")
