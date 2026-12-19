@@ -128,3 +128,43 @@ def test_background_launch_allowlist_is_scoped_to_its_checker():
     assert len(rtt.scoped_modules(tools, [path])) < len(tools)
     assert rtt.scoped_modules(scripts, ["unowned/input.new"]) == scripts
     assert rtt.scoped_modules(tools, ["unowned/input.new"]) == tools
+
+
+def test_a_file_a_library_reads_by_a_built_path_selects_its_tests(tmp_path):
+    """GUARD scoped-tests path-literal map 12-19: merge-1219-122905 changed Gates/render_options.h and ran 83 of 453 scoped modules;
+    test_render_options_pin reads the header through scripts/smoke_lib/render_options_pin.py (`ROOT / "Gates" / "render_options.h"`),
+    a shared library whose literals were skipped, so the pin failure landed on main (76ceb4728c)."""
+    tree = dict(TREE)
+    tree.update({
+        "Gates/render_options.h": "", "Gates/other.h": "", "data/a/b.json": "",
+        "scripts/smoke_lib/pin.py": "from pathlib import Path\nROOT = Path(__file__).resolve().parents[2]\n"
+                                    "HEADER = ROOT / \"Gates\" / 'render_options.h'\n",
+        "scripts/smoke_lib/joiner.py": "import os\nP = os.path.join(ROOT, 'data', \"a\", 'b.json')\n",
+        "scripts/smoke_lib/driver.py": "from smoke_lib import pin\n",
+        "tests/smoke/test_pin.py": "from scripts.smoke_lib import pin\n",
+        "tests/smoke/test_joiner.py": "from scripts.smoke_lib import joiner\n",
+        "tests/smoke/test_driver.py": "from scripts.smoke_lib import driver\n",
+        "tests/smoke/test_own.py": "X = Path('Gates/other.h').read_text()\n",
+    })
+    for rel, text in tree.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    index = rtt.DepIndex(str(tmp_path), list(tree))
+    mods = sorted(p for p in tree if p.rsplit("/", 1)[-1].startswith("test_"))
+
+    def sel(paths):
+        return rtt.select_tests(mods, paths, index, {})[0]
+    # a module the test imports directly reads it: selected. Two imports away (driver -> pin) is that driver's business: not.
+    assert sel(["Gates/render_options.h"]) == ["tests/smoke/test_pin.py"]
+    assert sel(["data/a/b.json"]) == ["tests/smoke/test_joiner.py"]
+    assert sel(["Gates/other.h"]) == ["tests/smoke/test_own.py"]
+    # a bare literal in shared library code (merge_gate's RUN = '...cpp') still is not a dependency
+    assert sel(["GameOS/gameos/vk_rt_scene.cpp"]) == []
+
+
+def test_real_tree_render_options_header_selects_its_pin_test():
+    import run_scripts_tests as rst
+    mods = rtt.discover("all") + rst.discover()
+    selected = rtt.select_tests(mods, ["Gates/render_options.h"])[0]
+    assert "tests/smoke/test_render_options_pin.py" in selected
+    assert len(selected) < len(mods) // 4, len(selected)

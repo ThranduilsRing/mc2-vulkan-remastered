@@ -110,6 +110,11 @@ def is_art_test(path):
 #     with that module path, so an ambiguous name over-selects, never under-selects; stdlib names are skipped);
 #   * a repo file or directory named by a string literal in the closure changed (a script run by path, a fixture, a data dir
 #     such as 'data/art/gui'); a bare file name ('dup_check.py') names every tracked file with that name;
+#   * a repo file a python module READS by a built path changed: `ROOT / "Gates" / "render_options.h"`,
+#     `os.path.join(HERE, "data", "x.json")`, `Path("Gates/render_options.h")` (segments joined), in the test, its helpers AND
+#     the shared library code it imports (GUARD scoped-tests path-literal map 12-19: merge-1219-122905 changed
+#     Gates/render_options.h; test_render_options_pin reads it through scripts/smoke_lib/render_options_pin.py HEADER, was not
+#     selected, and main went red at 76ceb4728c). A bare literal in shared library code (a row input it only names) still is not;
 #   * a file under the test's own tool directory changed (tools/<x>/ for tests/<x>/; never the shared test directories);
 #   * the explicit row table (scripts/contracts-cache-inputs.txt) maps the module's stem to the changed path.
 # Shared fixtures and the runner itself select every test: a changed conftest.py selects every test below its directory and
@@ -125,6 +130,13 @@ _NATIVE_ROW_PREFIXES = tuple(d + "/" for d in _NATIVE_ROW_DIRS)
 _STRING_RE = re.compile(r"""(?:'([^'\n\\]{2,200})'|"([^"\n\\]{2,200})")""")
 _IMPORT_RE = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[A-Za-z0-9_.]*)[ \t]+import[ \t]+\(?([A-Za-z0-9_, \t*]+)"
                         r"|import[ \t]+([A-Za-z0-9_., \t]+))", re.M)
+
+_LIT = r"""(?:'[^'\n\\]{1,200}'|"[^"\n\\]{1,200}")"""
+# A path built from literal segments: `<expr> / "a" / "b"`, `os.path.join(<expr>, "a", "b")`, `Path(<expr>, "a")`, `Path("a/b")`.
+_JOIN_SLASH_RE = re.compile(r"[\w)\]]\s*/\s*(" + _LIT + r"(?:\s*/\s*" + _LIT + r")*)")
+_JOIN_CALL_RE = re.compile(r"(?:path\.join|Path|PurePosixPath|PureWindowsPath)\(\s*(?:[\w.()\[\]]+\s*,\s*)*(" + _LIT
+                           + r"(?:\s*,\s*" + _LIT + r")*)")
+_SEG_RE = re.compile(_LIT)
 
 
 class DepIndex:
@@ -152,6 +164,7 @@ class DepIndex:
                     self.by_mod.setdefault(".".join(bits[i:]), []).append(p)
         self._direct: dict[str, tuple[frozenset, frozenset]] = {}
         self._closure: dict[str, tuple[frozenset, frozenset]] = {}
+        self._reads: dict[str, frozenset] = {}
 
     def _text(self, rel: str) -> str:
         try:
@@ -208,6 +221,23 @@ class DepIndex:
         self._direct[rel] = hit
         return hit
 
+    def reads(self, rel: str) -> frozenset:
+        """The repo files `rel` reads by a BUILT path: literal segments joined by `/` or path.join/Path (see the selection notes)."""
+        hit = self._reads.get(rel)
+        if hit is not None:
+            return hit
+        text, found = self._text(rel), set()
+        for m in list(_JOIN_SLASH_RE.finditer(text)) + list(_JOIN_CALL_RE.finditer(text)):
+            segs = [x.group(0)[1:-1].strip().replace("\\", "/").strip("/") for x in _SEG_RE.finditer(m.group(1))]
+            for i in range(len(segs)):          # every suffix: ROOT / "Gates" / "x.h" and HERE / ".." / "Gates" / "x.h"
+                lit = "/".join(s for s in segs[i:] if s and s != ".")
+                if lit in self.files and not lit.startswith(_NATIVE_ROW_PREFIXES) and lit != rel:
+                    found.add(lit)
+                    break
+        hit = frozenset(found)
+        self._reads[rel] = hit
+        return hit
+
     def imports(self, roots) -> set[str]:
         """`roots` plus every local module they import, transitively."""
         seen, todo = set(roots), list(roots)
@@ -232,6 +262,9 @@ class DepIndex:
             _, f, d = self.direct(p)
             files |= f
             dirs |= d
+        own = [rel] + [c for c in code if (c.rsplit("/", 1)[0] if "/" in c else "") == here]
+        for p in set(own) | {i for o in own for i in self.direct(o)[0]}:
+            files |= self.reads(p)          # files read by a built path: by the test, its helpers and the modules THEY import directly
         files |= self.imports([p for p in files if p.endswith(".py")])
         hit = (frozenset(files), frozenset(dirs))
         self._closure[rel] = hit
