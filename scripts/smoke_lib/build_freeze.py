@@ -115,17 +115,30 @@ class Proc:
         self.pid, self.ppid, self.name, self.cmdline, self.cwd, self.created, self.handle = pid, ppid, name or "", cmdline or "", cwd or "", created, handle
 
 
+def _ppid_snapshot():
+    """pid->ppid for every process in ONE snapshot. On Windows psutil's Process.ppid() rebuilds a full
+    Toolhelp snapshot per call (~34-55 s for ~950 procs); ppid_map() is that same snapshot, taken once."""
+    try:
+        from psutil import _pswindows
+        return _pswindows.ppid_map()
+    except Exception:  # noqa: BLE001 non-Windows or psutil internals moved
+        return None
+
+
 def list_procs() -> list[Proc]:
     import psutil
     out = []
-    for p in psutil.process_iter():
+    ppids = _ppid_snapshot()
+    attrs = ["pid", "name", "cmdline", "create_time"] + ([] if ppids is not None else ["ppid"])
+    for p in psutil.process_iter(attrs):
         try:
-            with p.oneshot():
-                try:
-                    cwd = p.cwd()
-                except Exception:  # noqa: BLE001
-                    cwd = ""
-                out.append(Proc(p.pid, p.ppid(), p.name(), " ".join(p.cmdline() or []), cwd, p.create_time(), p))
+            info = p.info
+            try:
+                cwd = p.cwd()
+            except Exception:  # noqa: BLE001
+                cwd = ""
+            ppid = ppids.get(info["pid"], 0) if ppids is not None else info["ppid"]
+            out.append(Proc(info["pid"], ppid, info["name"], " ".join(info["cmdline"] or []), cwd, info["create_time"], p))
         except Exception:  # noqa: BLE001 NoSuchProcess / AccessDenied
             continue
     return out
