@@ -202,6 +202,7 @@ class GameObjectManager {
 		long					numVehicles;
 		long					numElementals;
 		long					numTerrainObjects;
+		float maxStaticFootprintReach = 0.0f;
 		long					numBuildings;
 		long					numTurrets;
 		long					numWeapons;
@@ -618,6 +619,12 @@ class GameObjectManager {
 		long updateCollisions (void);
 
 		void detectStaticCollision (GameObjectPtr obj1, GameObjectPtr obj2);
+
+		// Mover vs long-thin (segment footprint) terrain objects whose pivot is in an adjacent terrain block.
+		void detectNeighbourFenceCollisions (GameObjectPtr mover);
+		void includeStaticFootprintReach(float reach) {
+			if (reach > maxStaticFootprintReach) maxStaticFootprintReach = reach;
+		}
 		
 		void updateCaptureList (void);
 

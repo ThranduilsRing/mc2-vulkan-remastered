@@ -751,7 +751,7 @@ public:
 		{
 		}
 		
-		virtual long calcCellsCovered (glm::vec3& pos, short* cellList) {
+		virtual long calcCellsCovered (glm::vec3& pos, short* cellList, float* worldXY = nullptr) {
 			return(0);
 		}
 

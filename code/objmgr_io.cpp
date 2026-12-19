@@ -1051,6 +1051,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 				obj->Load(&data, record.cells.empty() ? nullptr : record.cells.data());
 				obj->setDamage(data.damage);
 				obj->setRotation(data.rotation);
+				obj->refreshStaticFootprint();
 
 				if (data.blockNumber != oldBlockNum)
 				{
@@ -1093,6 +1094,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 				obj->Load(&data, record.cells.empty() ? nullptr : record.cells.data());
 				obj->setDamage(data.damage);
 				obj->setRotation(data.rotation);
+				obj->refreshStaticFootprint();
 
 				if (data.blockNumber != oldBlockNum)
 				{
