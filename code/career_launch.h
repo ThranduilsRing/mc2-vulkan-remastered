@@ -31,6 +31,8 @@ inline bool rosterKept(const RosterFacts& before, const RosterFacts& after) {
 inline std::string launchRefusal(const State& s, const MissionSource& fresh, bool offered) {
     if (s.phase != Phase::ready || !s.contract) return "no contract is ready to launch";
     const auto& frozen = s.contract->source;
+    // Every State::launch precondition is checked here, before setCurrentMission moves the mission, RP and stipend.
+    if (!frozen.approved) return "the contract was frozen from a mission that did not qualify";
     if (!fresh.approved) return "the mission does not qualify any more";
     if (fresh.mod != frozen.mod || fresh.mission != frozen.mission) return "the contract names another mod or mission than the one mounted";
     if (fresh.fingerprint != frozen.fingerprint) return "the mounted Carver V edition changed since the contract was picked";

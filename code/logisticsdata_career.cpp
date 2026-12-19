@@ -30,7 +30,7 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 {
 	namespace cr = mc2::career;
 	if ( career.active() ) return "a career is already running in this save";
-	if ( !careerRaw.empty() ) return "this save holds career data this build cannot read; it is kept unchanged";
+	if ( !careerRaw.empty() || careerRawLost ) return "this save holds career data this build cannot read; it is kept unchanged";
 	if ( PlayerFrontEnd::activeModId() != cr::carverMod ) return "select the Carver V - Marik Intervention campaign mod first";
 	if ( company.empty() || !cr::textOk( company ) ) return "the company name cannot be saved";
 	if ( cr::approvedSources( cr::qualifyMounted() ).empty() ) return "no Carver V mission qualifies for a career";

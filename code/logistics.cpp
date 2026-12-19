@@ -336,6 +336,7 @@ long Logistics::update (void)
 				movieRect.bottom = Environment.screenHeight;
 
 				bMovie = std::make_unique_for_overwrite<MC2Movie>();
+				movieSkip.reset();	// the held key that skipped cinema5 must not also skip the credits
 				bMovie->init(path,movieRect,true);
 				soundSystem->playDigitalMusic(33);
 			}
