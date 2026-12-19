@@ -349,6 +349,8 @@ def _convert_cached(job):
     h.update(job_bytes(job['src']))
     if job.get('bc'):   # the BC outcome depends on the policy, the encoder binary, the file name (role) and the carried key/values
         h.update(f"|bc:{bc_cook_module().cache_id()}|{job.get('key')}|".encode() + job.get('kvd', b''))
+    elif job.get('kvd'):
+        h.update(b'|kvd|' + job['kvd'])
     if job.get('sidecar_path'):
         h.update(b'|sidecar|' + Path(job['sidecar_path']).read_bytes())
     entry = Path(job['tex_cache']) / h.hexdigest()[:2] / h.hexdigest()
@@ -1408,7 +1410,7 @@ def pack_release_sound(root, mods):
 
     path = root / "paks/pack-manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    members, loose = {}, []
+    members, loose, staged = {}, [], []
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         if manifest:
             for rel, record in manifest["units"].items():
@@ -1445,10 +1447,9 @@ def pack_release_sound(root, mods):
                                            for alias, _ in names[1:])
                         if aliases:
                             pack.writestr("mc2pak.aliases", "".join(aliases), zipfile.ZIP_STORED)
-                replacement.replace(source)
-                record.update(sha256=sha256_file(source), bytes=source.stat().st_size,
-                              members=[name for names in retained.values() for name, _ in names
-                                       if name != "mc2pak.json"])
+                # The original keeps its sound payloads until the shared pack is written and inside the budget.
+                staged.append((replacement, source, record,
+                               [name for names in retained.values() for name, _ in names if name != "mc2pak.json"]))
 
         for layer, directory in [("loose", root), *((f"mods/{mod.name.lower()}", mod) for mod in mods)]:
             disk_names = set()
@@ -1469,7 +1470,11 @@ def pack_release_sound(root, mods):
         unique = {sha256_file(source): source.stat().st_size for source in set(members.values())}
         pack_zip(out, [(name, source, None) for name, source in sorted(members.items())], "sound")
         if out.stat().st_size >= RELEASE_PAK_LIMIT:
+            out.unlink()
             raise ValueError(f"Shared sound pack exceeds release budget: {out}")
+        for replacement, source, unit_record, unit_members in staged:
+            replacement.replace(source)
+            unit_record.update(sha256=sha256_file(source), bytes=source.stat().st_size, members=unit_members)
         for source in loose:
             source.unlink()
         record = {"sha256": sha256_file(out), "bytes": out.stat().st_size, "members": list(members)}
@@ -2068,7 +2073,8 @@ def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, lo
                 if fmt in (37, 43):
                     # Direct sidecar readers need this key and its authored mip chain,
                     # independently of the legacy source-name conversion above.
-                    work.append({'src': str(root / rel), 'ext': '.ktx2', 'dst': str(stage / rel), 'legacy_alias': False, 'srgb': fmt == 43})
+                    work.append({'src': str(root / rel), 'ext': '.ktx2', 'dst': str(stage / rel), 'legacy_alias': False, 'srgb': fmt == 43,
+                                 'kvd': ktx2_kvd(data)})   # the MC2SRC marker the engine rebuilds the legacy TGA from
                     meta.append((name, pakrel, rel, key, 'self-lossless', None))
                     continue
                 if any(stem + e in keys for e in LOSSLESS_IMG):
@@ -2370,7 +2376,7 @@ def _verify_chunk(root, out_root, items):
         else:
             ref_rgba, marker = load_source(root / rel, os.path.splitext(rel)[1].lower())
             ref = mip_chain(ref_rgba)
-            ok = ok and (bc or legacy_roundtrip(data, root / rel, ref_rgba))
+            ok = ok and (bc or legacy_roundtrip(data, root / rel, ref_rgba, marker))
         if bc:   # a recooked texture matches its lossless source within the policy bar, over the whole chain
             cook = bc_cook_module()
             ok = ok and len(ref) == len(raws) and cook.is_recook(data[:4096])
@@ -2384,24 +2390,51 @@ def _verify_chunk(root, out_root, items):
         n += 1
     return n, bad
 
-def legacy_roundtrip(ktx2, source_path, ref_rgba):
-    """Rebuild TGA bytes from the KTX2 the way mclib/ktx2_legacy.cpp does and decode them: same pixels and same header fields."""
+def legacy_rebuild(ktx2):
+    """Rebuild the legacy TGA / PNG bytes from the KTX2 alone, the way mclib/ktx2_legacy.cpp does: its MC2SRC marker picks the kind,
+    channel count and descriptor. None when the engine would also fail (no marker, unknown kind, bad channel count)."""
     import io
-    fmt, sc, w, h, raws = read_ktx2_levels(ktx2)
+    try:
+        fmt, sc, w, h, raws = read_ktx2_levels(ktx2)
+        kvd = ktx2_kvd(ktx2)
+    except Exception:
+        return None
+    parts = kvd_marker(kvd).split()
+    if len(parts) < 2 or not parts[1].isdigit() or int(parts[1]) == 0 or (len(parts) > 2 and not parts[2].isdigit()):
+        return None
+    kind, n, desc = parts[0], int(parts[1]), int(parts[2]) if len(parts) > 2 else 0
+    if fmt not in (37, 43) or len(raws[0]) != w * h * 4:
+        return None
     a = np.frombuffer(raws[0], np.uint8).reshape(h, w, 4)
-    src = Path(source_path)
-    if src.suffix.lower() != '.tga':
-        return True
-    head = src.read_bytes()[:18]
-    if head[:4] == PNG_MAGIC[:4]:
-        return True   # a PNG named .tga: rebuilt as a PNG
-    bpp, desc = head[16], head[17]
-    rows = a if desc & 0x20 else a[::-1]
-    px = rows[..., [2, 1, 0, 3]] if bpp == 32 else rows[..., [0]] if bpp == 8 else rows[..., [2, 1, 0]]
-    tga = bytes([0, 0, 3 if bpp == 8 else 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, bpp, desc]) + np.ascontiguousarray(px).tobytes()
-    with Image.open(io.BytesIO(tga)) as im:
+    if kind == 'tga':
+        if n not in (8, 24, 32):
+            return None
+        rows = a if desc & 0x20 else a[::-1]
+        px = rows[..., [2, 1, 0, 3]] if n == 32 else rows[..., [0]] if n == 8 else rows[..., [2, 1, 0]]
+        return bytes([0, 0, 3 if n == 8 else 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, n, desc & 255]) + np.ascontiguousarray(px).tobytes()
+    if kind in ('png', 'jpg') and n in (3, 4):
+        buf = io.BytesIO()
+        Image.fromarray(a[..., :n], 'RGBA' if n == 4 else 'RGB').save(buf, 'PNG')
+        return buf.getvalue()
+    return None
+
+def legacy_roundtrip(ktx2, source_path, ref_rgba, src_marker=None):
+    """What the engine hands a legacy reader of the packed texture: rebuilt from the OUTPUT's own MC2SRC marker, decoded, and compared
+    with the source's pixels. The marker must also equal the source's (kind, channels/bpp, descriptor)."""
+    import io
+    rebuilt = legacy_rebuild(ktx2)
+    if rebuilt is None:
+        return False
+    if src_marker is None:
+        src_marker = load_source(source_path, Path(source_path).suffix.lower())[1]
+    out_marker = kvd_marker(ktx2_kvd(ktx2)).split()
+    want = src_marker.split()
+    if out_marker[:1] != want[:1] or out_marker[1:3] != want[1:3]:
+        return False
+    with Image.open(io.BytesIO(rebuilt)) as im:
         im.load()
-        return bool((np.asarray(im.convert('RGBA')) == ref_rgba).all())
+        got = np.asarray(im.convert('RGBA'))
+    return got.shape == ref_rgba.shape and bool((got == ref_rgba).all())
 
 # ---------------------------------------------------------------- release gate
 
