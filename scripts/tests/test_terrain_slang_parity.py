@@ -79,7 +79,7 @@ def test_cache_falls_back_locally_and_glsl_never_bakes():
     assert choose.count("return true;") == 1
     assert choose.index("terrain_tier1.frag.spv") < choose.index("return false;")
     assert "requested && slang && terrainCacheSupported(s->phys)" in island
-    assert 'slang && terrainCacheSupported(env.physical) && load("terrain_cache_bake.vert.spv")' in island
+    assert "slang && terrainCacheDeviceEligible(env.physical)" in island and "ownedLoad(\"terrain_cache_bake.vert.spv\")" in island
     assert island.count("bindingCount = cache ? 26 : 23") == 2
     assert island.count("cache ? 16u : 8u") == 2
     assert island.count("recipe.cache = cache;") == 2
