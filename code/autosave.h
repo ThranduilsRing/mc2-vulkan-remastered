@@ -27,17 +27,25 @@ std::filesystem::path nextSlotPath(const std::filesystem::path& dir);
 bool writeNext(const std::filesystem::path& dir, const std::function<bool(std::string_view)>& saver);
 
 // Trigger state for one mission.
+inline constexpr double kRetrySeconds = 30.0;   // mission seconds between attempts after a failed write (low disk)
 struct Trigger {
-    double lastWriteTime = -1.0;   // mission seconds of the last autosave; <0 before the mission-start write
+    double lastWriteTime = -1.0;   // mission seconds of the last successful autosave; <0 before the mission-start write
+    double lastAttemptTime = -1.0; // mission seconds of the last attempt; the clock moves past it within one mission
+    double retryAt = -1.0;         // after a failed write, no attempt before this mission time
     const void* mission = nullptr; // the Mission object this state belongs to
-    void reset() { lastWriteTime = -1.0; }
+    void reset() { *this = Trigger{}; }
 };
-// Decide whether to autosave now. blocked = cutscene, briefing, multiplayer, paused-by-menu. intervalSeconds is the timed period.
-bool due(Trigger& t, Mode mode, double missionSeconds, double intervalSeconds, bool blocked);
-// The per-tick call of Mission::updateTickClock: re-arms for another mission, then returns true when this tick writes.
+// Would an autosave be written now? Does not change t. blocked = cutscene, briefing, multiplayer, paused-by-menu.
+// intervalSeconds is the timed period.
+bool due(const Trigger& t, Mode mode, double missionSeconds, double intervalSeconds, bool blocked);
+// The per-tick call of Mission::updateTickClock. Re-arms for a new mission (another Mission object, or mission time back at or before
+// the last attempt: missions reuse one object and start at 0), then returns true when this tick writes. Never on the sim overlap worker:
+// the save changes presentation, mouse and progress state, so the worker leaves the trigger armed for Main.
 bool beginTick(Trigger& t, const void* mission, Mode mode, double missionSeconds, double intervalSeconds, bool blocked, bool onSimWorker);
-// The outcome of the write beginTick asked for.
+// The outcome of the write beginTick asked for: success commits the trigger, failure retries after kRetrySeconds.
 void endTick(Trigger& t, double missionSeconds, bool wrote);
+// beginTick's answer on Main, without changing t (the overlap kick hands a due tick to Main).
+bool wouldWrite(const Trigger& t, const void* mission, Mode mode, double missionSeconds, double intervalSeconds, bool blocked);
 // Static setting, defaults Off (the options row comes in a later lane and calls setMode).
 Mode currentMode();
 void setMode(Mode m);
