@@ -697,6 +697,7 @@ target_sources(mc2_tests PRIVATE
     test_bounded_text.cpp
     test_mission_init_caps.cpp
     test_camera_frustum_harness.cpp
+    test_alert_pings.cpp  # ACCESS-06: tactical-map alert pings for calls for help: which calls, life, pulse, bound (header-only code/alert_pings.h)
     test_mech_texname_harness.cpp
     test_icon_atlas_harness.cpp
     test_timing_math_harness.cpp
