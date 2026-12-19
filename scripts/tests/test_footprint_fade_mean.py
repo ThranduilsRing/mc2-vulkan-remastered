@@ -12,6 +12,8 @@ ALLOW = {
     "waveLOD": "water look held for owner; separate atmosphere lane",
     "keep": "water slope detail, mean-zero; water look held for owner",
     "keep1": "water slope detail, mean-zero (swell train fade, same family as keep)",
+    "hfKeep": "water B look (WATER-SHORE-VARIETY): fades a mean-zero slope lean and a crest lift; look held for owner",
+    "cka": "water B look (WATER-SHORE-VARIETY): fades the shoreward crest slope, mean-zero; look held for owner",
     "land": "river-flow bank gate (coverage), not a colour fade",
     "fade": "bed caustic fade with the pixel footprint; additive filament, water look reviewed by the lane",
     "resolved": "water foam look held for owner",
