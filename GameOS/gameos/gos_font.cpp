@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <array>
+#include <climits>
+#include <cstdint>
 #include <cstdio>
 // ----------------------------------------------------------------------------
 // .d3f loader (retail FontEdit format)
@@ -285,11 +287,20 @@ bool parse_v1(FILE* f, gosGlyphInfo& gi, gosD3FAtlas& atlas)
         uint32_t w   = dwWidths[c];
         int      pre = nA[c];
         int      post= nC[c];
-        int      adv = pre + static_cast<int>(w) + post;
+        // int64 sums: a hostile record must not overflow int; anything the int32 metrics cannot hold rejects the font.
+        const int64_t adv64 = static_cast<int64_t>(pre) + static_cast<int64_t>(w) + post;
+        const int64_t maxx64 = static_cast<int64_t>(pre) + static_cast<int64_t>(w);
+        if(adv64 > INT32_MAX || adv64 < INT32_MIN || maxx64 > INT32_MAX || maxx64 < INT32_MIN || w > static_cast<uint32_t>(INT32_MAX)) {
+            MC2_LOG(Assets, Debug, "d3f v1 glyph {:d} metrics out of range", mc2::fmt::as_u32(static_cast<uint32_t>(c)));
+            gi.glyphs_.reset();
+            gi.num_glyphs_ = 0;
+            return false;
+        }
+        int      adv = static_cast<int>(adv64);
 
         gosGlyphMetrics& g = gi.glyphs_[c];
         g.minx    = pre;
-        g.maxx    = pre + static_cast<int32_t>(w);
+        g.maxx    = static_cast<int32_t>(maxx64);
         g.miny    = 0;
         g.maxy    = static_cast<int32_t>(dwFontHeight);
         g.advance = adv;
@@ -412,13 +423,20 @@ bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi) {
     // log rather than silently sampling atlas col 0.
     for(uint32_t i = 0; i < gi.num_glyphs_; ++i) {
         gosGlyphMetrics& g = gi.glyphs_[i];
-        int32_t shifted_u = static_cast<int32_t>(g.u) + g.minx;
-        int32_t shifted_v = static_cast<int32_t>(g.v) + (static_cast<int32_t>(gi.font_ascent_) - g.maxy);
+        // int64 so a hostile record cannot overflow; a result the int32 sample origin cannot hold rejects the file.
+        int64_t shifted_u = static_cast<int64_t>(g.u) + g.minx;
+        int64_t shifted_v = static_cast<int64_t>(g.v) + (static_cast<int64_t>(gi.font_ascent_) - g.maxy);
+        if(shifted_u > INT32_MAX || shifted_v > INT32_MAX) {
+            MC2_LOG(Core, Debug, "glyph pre-fold overflow in {} at idx {:d}; rejecting font", mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(i));
+            gi.glyphs_.reset();
+            gi.num_glyphs_ = 0;
+            return false;
+        }
         if(shifted_u < 0 || shifted_v < 0) {
             MC2_LOG(Core, Debug, "glyph pre-fold underflow in {} at idx {:d} (u={:d} minx={:d} v={:d} maxy={:d} ascent={:d}); clamping to 0",
                   mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(i), mc2::fmt::as_u32(g.u), mc2::fmt::as_i32(g.minx), mc2::fmt::as_u32(g.v), mc2::fmt::as_i32(g.maxy), mc2::fmt::as_u32(gi.font_ascent_));
-            shifted_u = std::max(shifted_u, 0);
-            shifted_v = std::max(shifted_v, 0);
+            shifted_u = std::max<int64_t>(shifted_u, 0);
+            shifted_v = std::max<int64_t>(shifted_v, 0);
         }
         g.u = static_cast<uint32_t>(shifted_u);
         g.v = static_cast<uint32_t>(shifted_v);

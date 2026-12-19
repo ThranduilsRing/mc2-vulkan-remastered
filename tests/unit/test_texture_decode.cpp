@@ -1107,7 +1107,7 @@ TEST_CASE("Image::loadBMP rejects degenerate dimensions instead of running off t
         Image d; CHECK_FALSE(loadCraftedBmp(d, 4, 0xFFFFFFFCu, bpp, 4096)); // top-down height
     }
     Image ok;
-    CHECK(loadCraftedBmp(ok, 2, 2, 24, 2 * 2 * 3));
+    CHECK(loadCraftedBmp(ok, 2, 2, 24, 2 * 8)); // two 6-byte rows, each padded to four bytes
 }
 
 #include "utils/json_escape.h"
