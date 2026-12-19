@@ -81,17 +81,22 @@ TEST_CASE("autosave: a failed first write creates no slot; manual save names are
 
 TEST_CASE("autosave: triggers - off by default, start once, timed period, blocked states skip") {
     using autosave::Mode;
+    int m = 0;
     autosave::Trigger t;
-    CHECK_FALSE(autosave::due(t, Mode::Off, 0.0, 300.0, false));
-    CHECK_FALSE(autosave::due(t, Mode::MissionStart, 0.0, 300.0, true));   // cutscene: not consumed
-    CHECK(autosave::due(t, Mode::MissionStart, 1.0, 300.0, false));
-    CHECK_FALSE(autosave::due(t, Mode::MissionStart, 9999.0, 300.0, false));
+    // A write that succeeds, as Mission::updateTickClock does it.
+    auto tick = [&](Mode mode, double s, bool blocked) { const bool w = autosave::beginTick(t, &m, mode, s, 300.0, blocked, false); if (w) autosave::endTick(t, s, true); return w; };
+    CHECK_FALSE(tick(Mode::Off, 0.0, false));
+    CHECK_FALSE(tick(Mode::MissionStart, 0.0, true));   // cutscene: not consumed
+    CHECK(tick(Mode::MissionStart, 1.0, false));
+    CHECK_FALSE(tick(Mode::MissionStart, 9999.0, false));
     t.reset();
-    CHECK(autosave::due(t, Mode::Timed, 1.0, 300.0, false));
-    CHECK_FALSE(autosave::due(t, Mode::Timed, 200.0, 300.0, false));
-    CHECK_FALSE(autosave::due(t, Mode::Timed, 400.0, 300.0, true));        // paused by menu: skipped, still due after
-    CHECK(autosave::due(t, Mode::Timed, 401.0, 300.0, false));
-    CHECK_FALSE(autosave::due(t, Mode::Timed, 500.0, 300.0, false));
+    CHECK(tick(Mode::Timed, 1.0, false));
+    CHECK_FALSE(tick(Mode::Timed, 200.0, false));
+    CHECK_FALSE(tick(Mode::Timed, 400.0, true));        // paused by menu: skipped, still due after
+    CHECK(autosave::wouldWrite(t, &m, Mode::Timed, 401.0, 300.0, false));   // the peek does not consume
+    CHECK(tick(Mode::Timed, 401.0, false));
+    CHECK_FALSE(tick(Mode::Timed, 500.0, false));
+    CHECK_FALSE(autosave::wouldWrite(t, &m, Mode::Timed, 500.0, 300.0, false));
 }
 
 // Astra HIGH 12-19 #5: a failed write must not consume the trigger (Mission::save returns early below 5 MiB free).
@@ -143,6 +148,7 @@ TEST_CASE("autosave: never written on the sim overlap worker, and the worker doe
     int mission = 0;
     autosave::Trigger t;
     CHECK_FALSE(autosave::beginTick(t, &mission, Mode::MissionStart, 0.0, 300.0, false, true));
+    CHECK(autosave::wouldWrite(t, &mission, Mode::MissionStart, 0.0, 300.0, false));   // the kick hands this tick to Main
     CHECK(autosave::beginTick(t, &mission, Mode::MissionStart, 0.0, 300.0, false, false));
 }
 

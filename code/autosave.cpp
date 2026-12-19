@@ -67,32 +67,53 @@ bool writeNext(const fs::path& dir, const std::function<bool(std::string_view)>&
     std::error_code ec;
     fs::create_directories(dir, ec);
     const fs::path target = nextSlotPath(dir);
+    // A saver that returns early (Mission::save below 5 MiB free) leaves a rotated slot's old file: only a new or rewritten file counts.
+    const bool existed = fs::is_regular_file(target, ec);
+    const auto before = existed ? fs::last_write_time(target, ec) : fs::file_time_type{};
     bool ok = false;
     try { ok = saver(target.string()); }
     catch (const std::exception& e) { MC2_LOG(Io, Error, "autosave: writer threw ({}); other slots untouched", e.what()); }
     catch (...) { MC2_LOG(Io, Error, "autosave: writer threw; other slots untouched"); }
-    return ok && fs::is_regular_file(target, ec);
+    if (!ok || !fs::is_regular_file(target, ec)) return false;
+    const auto after = fs::last_write_time(target, ec);
+    return !ec && (!existed || after != before);
 }
 
-bool due(Trigger& t, Mode mode, double missionSeconds, double intervalSeconds, bool blocked)
+bool due(const Trigger& t, Mode mode, double missionSeconds, double intervalSeconds, bool blocked)
 {
     if (mode == Mode::Off || blocked) return false;
-    if (t.lastWriteTime < 0.0) { t.lastWriteTime = missionSeconds; return true; }   // mission start
-    if (mode == Mode::Timed && intervalSeconds > 0.0 && missionSeconds - t.lastWriteTime >= intervalSeconds) {
-        t.lastWriteTime = missionSeconds;
-        return true;
-    }
-    return false;
+    if (t.retryAt >= 0.0 && missionSeconds < t.retryAt) return false;
+    if (t.lastWriteTime < 0.0) return true;   // mission start
+    return mode == Mode::Timed && intervalSeconds > 0.0 && missionSeconds - t.lastWriteTime >= intervalSeconds;
+}
+
+namespace {
+void rearm(Trigger& t, const void* mission, double missionSeconds)
+{
+    if (t.mission != mission || missionSeconds <= t.lastAttemptTime) { t.reset(); t.mission = mission; }
+}
 }
 
 bool beginTick(Trigger& t, const void* mission, Mode mode, double missionSeconds, double intervalSeconds, bool blocked, bool onSimWorker)
 {
-    (void)onSimWorker;
-    if (t.mission != mission || missionSeconds < t.lastWriteTime) { t.reset(); t.mission = mission; }
-    return due(t, mode, missionSeconds, intervalSeconds, blocked);
+    rearm(t, mission, missionSeconds);
+    if (onSimWorker || !due(t, mode, missionSeconds, intervalSeconds, blocked)) return false;
+    t.lastAttemptTime = missionSeconds;
+    return true;
 }
 
-void endTick(Trigger&, double, bool) {}
+void endTick(Trigger& t, double missionSeconds, bool wrote)
+{
+    if (wrote) { t.lastWriteTime = missionSeconds; t.retryAt = -1.0; }
+    else t.retryAt = missionSeconds + kRetrySeconds;
+}
+
+bool wouldWrite(const Trigger& t, const void* mission, Mode mode, double missionSeconds, double intervalSeconds, bool blocked)
+{
+    Trigger probe = t;
+    rearm(probe, mission, missionSeconds);
+    return due(probe, mode, missionSeconds, intervalSeconds, blocked);
+}
 
 namespace { Mode g_mode = Mode::Off; }   // static setting, default Off; the options row (lane H) sets it
 

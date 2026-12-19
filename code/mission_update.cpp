@@ -51,6 +51,9 @@ static inline bool mc2SimTickFrozen(MissionInterfaceManager* mim)
 //: True for the second and later sim ticks of one render frame (set by Mission::update).
 static bool s_extraTickInFrame = false;
 
+//: Autosave trigger state (sim-owned: updateTickClock writes it, overlapKick and its worker loop only peek).
+static autosave::Trigger s_autosave;
+
 namespace {
 	static const bool s_misSplit = mc2::gate::get<"MC2_MISSION_SPLIT">();
 	enum class MisPhase : int { MS_LAND_UPDATE=0, MS_PATHMGR, MS_CLEAR_BLOCKS, MS_CLEAR_VERTS,
@@ -273,18 +276,19 @@ void Mission::updateTickClock(bool advanceTime) {
 
 	// Autosave (OPT-10): Off by default. Mission start and timed writes go to the rotating Autosave1..3 slots through Mission::save (staged).
 	// Skipped for multiplayer, a frozen/paused sim (menu) and ticks that do not advance mission time (briefing/cutscene run no mission ticks).
+	// The trigger commits only on a written slot (a failed save retries) and re-arms per mission; the overlap worker never writes:
+	// overlapKick hands a due tick to Main.
 	if (autosave::currentMode() != autosave::Mode::Off)
 	{
-		static autosave::Trigger s_trigger;
-		static const void* s_trigMission = nullptr;
-		if (s_trigMission != this || scenarioTime < s_trigger.lastWriteTime) { s_trigger.reset(); s_trigMission = this; }
 		const bool blocked = !advanceTime || mc2::net::active() || MPlayer || mc2SimTickFrozen(missionInterface);
-		if (autosave::due(s_trigger, autosave::currentMode(), static_cast<double>(scenarioTime), autosave::currentIntervalSeconds(), blocked))
+		const double now = static_cast<double>(scenarioTime);
+		if (autosave::beginTick(s_autosave, this, autosave::currentMode(), now, autosave::currentIntervalSeconds(), blocked, mc2::overlap::onSimWorker()))
 		{
-			autosave::writeNext(savePath, [this](std::string_view path) {
+			const bool wrote = autosave::writeNext(savePath, [this](std::string_view path) {
 				save(std::string(path).c_str());
-				return true;   // Mission::save is staged and returns void; writeNext confirms the slot file exists
+				return true;   // Mission::save is staged and returns void; writeNext confirms a new or rewritten slot file
 			});
+			autosave::endTick(s_autosave, now, wrote);
 		}
 	}
 
@@ -1359,7 +1363,7 @@ struct OverlapPre {
 	long earlyResult = 0;
 	long turn = 0;   // Mission::turn after the worker finished
 	uint32_t extraFrames = 0; // published to the main frame clock only after DrawScreen has joined
-	int unrun = 0;            // banked ticks a save request stopped; Main runs them after the frame part (none is lost)
+	int unrun = 0;            // banked ticks a save request or a due autosave stopped; Main runs them after the frame part (none is lost)
 	int deferred = 0;         // budget yield returned to the tick bank by Main after joining
 };
 OverlapPre s_pre;
@@ -1375,8 +1379,12 @@ void Mission::overlapKick()
 	if (mc2::sim::g_renderHooks.liveLighting && mc2::sim::g_renderHooks.liveLighting()) return;
 	if (!mc2::gate::get<"MC2_SIM_OVERLAP">() || !mc2::gate::get<"MC2_DETERMINISTIC_RNG">() || !active || s_pre.valid)
 		return;
+	// An autosave is due at a tick boundary: that tick runs on Main (the save is not worker-safe).
+	const auto autosaveDue = [this] {
+		return autosave::wouldWrite(s_autosave, this, autosave::currentMode(), static_cast<double>(scenarioTime), autosave::currentIntervalSeconds(), false);
+	};
 	if (MPlayer || mc2::net::active() || mc2SimTickFrozen(missionInterface) || mc2::observation::bridgePaused() || loadInMissionSave || saveInMissionSave ||
-	    LastTimeGetTime == 0xffffffff || turn != s_turnAfterLastPass)
+	    LastTimeGetTime == 0xffffffff || turn != s_turnAfterLastPass || autosaveDue())
 		return;
 	const float renderLength = frameLength;
 	const double realSeconds = pollRealFrameSeconds(renderLength);
@@ -1387,7 +1395,7 @@ void Mission::overlapKick()
 	if (ticks == 0)
 		return;
 	const uint32_t firstFrame = g_mc2FrameCounter + 1u;
-	mc2::overlap::runOnWorker([this, ticks, renderLength, firstFrame] {
+	mc2::overlap::runOnWorker([this, ticks, renderLength, firstFrame, autosaveDue] {
 		MOVE_bindPathFindMaps(1);
 		frameLength = renderLength;
 		long early = 0;
@@ -1395,6 +1403,7 @@ void Mission::overlapKick()
 		const uint64_t budget = tickBudgetBegin();
 		for (int tick = 0; tick < ticks; ++tick)
 		{
+			if (tick > 0 && autosaveDue()) { s_pre.unrun = ticks - tick; break; }   // the autosave tick and the rest run on Main
 			mc2::overlap::setSimulationFrame(firstFrame + static_cast<uint32_t>(tick));
 			s_extraTickInFrame = tick > 0;
 			if (tick > 0)
