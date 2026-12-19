@@ -493,9 +493,18 @@ static bool treeHideMatches(std::string_view modelName) {
     return hay.find(needle) != std::string::npos;
 }
 
-// Publishes a LOD group for `base` (first registration wins).
+// Publishes a LOD group for `base`. A retry that resolved more tiers (an earlier call saw one unresolved) replaces the partial
+// group, so the chain extends and the tables keep one use per target; an equal or shorter chain changes nothing.
 static void publishLodGroup(uint32_t base, const PropLodGroup& g, bool tree) {
-    if (s_lodGroups.count(base)) return;
+    if (const auto old = s_lodGroups.find(base); old != s_lodGroups.end()) {
+        if (old->second.count >= g.count) return;
+        for (int k = 0; k < old->second.count; ++k) {
+            const uint32_t target = old->second.target[k];
+            s_lodMembers.erase(target);
+            if (const auto uses = s_lodTargetUses.find(target); uses != s_lodTargetUses.end() && --uses->second == 0) s_lodTargetUses.erase(uses);
+        }
+        s_lodGroups.erase(old);
+    }
     s_lodGroups.emplace(base, g);
     for (int k = 0; k < g.count; ++k) ++s_lodTargetUses[g.target[k]];
     const int shadowTier = tree ? (std::min)(2, g.count - 1) : 0;
