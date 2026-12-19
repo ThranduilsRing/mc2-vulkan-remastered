@@ -95,7 +95,7 @@ TEST_CASE("Career debrief: with CareerPreview off and no boot hook, no contract 
     REQUIRE(gate != std::string::npos);
     const auto body = logistics.substr(gate, logistics.find('}', gate) - gate);
     CHECK(body.find("runtimePreferences().careerPreview") != std::string::npos);   // the career window is shown
-    CHECK(body.find("MC2_BOOT_CAREER") != std::string::npos);                       // or the test hook settles
+    CHECK(body.find("BOOT_CAREER\">") != std::string::npos);                        // or the boot-career test hook settles
     CHECK(logistics.find("if ( !MPlayer && careerSettleReachable() )") != std::string::npos);
     CHECK(logistics.find("Phase::debrief && careerSettleReachable() )") != std::string::npos);
     CHECK(logistics.find("careerDebrief( scenarioResult == mis_PLAYER_WIN_BIG )") != std::string::npos);
