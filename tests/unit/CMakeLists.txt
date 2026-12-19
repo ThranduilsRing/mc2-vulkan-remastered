@@ -256,6 +256,7 @@ add_executable(mc2_tests
     test_saved_objects_check.cpp  # SAVE-REJECT-1: object-packet run check of an in-mission save (offline)
     test_save_struct_zero.cpp  # SAVE-ZERO-1: MC2_SAVE_STRUCT zeroes struct padding on a dirty stack (offline)
     test_fit_number.cpp     # FIT-NUMBER-1: the FIT number readers shared with the editor keep the game's quirks
+    test_text_parser_ub.cpp # 775: FIT/CSV/component-row parsers: shift past type width, signed index, null array, unsigned decimal, truncated row
     test_save_pointer_pins.cpp  # SAVE-PTR-PIN-1: Gate closestObject and QueuedTacOrder marker are written as null (source pins)
     test_sim_identity.cpp   # SIM-IDENTITY-HASH-1: world-hash order/quantum kernel
     test_anim_binding_cache.cpp

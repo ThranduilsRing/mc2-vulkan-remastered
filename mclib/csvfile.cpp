@@ -83,20 +83,23 @@ long CSVFile::countCols (void)
 	
 	seek(0);		//Start at the top.
 	char tmp[2048];
-	char *currentChk = tmp;
 	
-	readLine(reinterpret_cast<MemoryPtr>(tmp),2047);
-	currentChk = strstr(tmp,",");
-	while (currentChk && (*currentChk != '\n') && (*currentChk != '\r'))
+	// The widest row sets the column count, not the first: seekRowCol() refuses a column past it, so a header
+	// narrower than its data hid the data's last columns. Same row walk as countRows().
+	while (!eof())
 	{
-		count++;
-		currentChk++;
-		currentChk = strstr(currentChk,",");
-	}
-	
-	maxCols = (std::max)(maxCols, count);
+		count = 0;
+		readLine(reinterpret_cast<MemoryPtr>(tmp),2047);
+		char *currentChk = strstr(tmp,",");
+		while (currentChk && (*currentChk != '\n') && (*currentChk != '\r'))
+		{
+			count++;
+			currentChk++;
+			currentChk = strstr(currentChk,",");
+		}
 		
-	readLine(reinterpret_cast<MemoryPtr>(tmp),2047);
+		maxCols = (std::max)(maxCols, count);
+	}
 	
 	//----------------------------------
 	// Move back to where we were.
@@ -226,15 +229,17 @@ long CSVFile::textToLong (char *num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -279,15 +284,17 @@ short CSVFile::textToShort (char *num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -331,15 +338,17 @@ char CSVFile::textToChar (char *num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -364,7 +373,7 @@ unsigned long CSVFile::textToULong (char *num)
 	char *hexOffset = strstr(num,"0x");
 	if (hexOffset == nullptr)
 	{
-		result = atol(num);
+		result = static_cast<unsigned long>(strtoll(num, nullptr, 10));	// atol clamps at LONG_MAX where long is 32 bits; negative text keeps wrapping
 	}
 	else
 	{
@@ -382,15 +391,17 @@ unsigned long CSVFile::textToULong (char *num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -434,15 +445,17 @@ unsigned short CSVFile::textToUShort (char *num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -486,15 +499,17 @@ unsigned char CSVFile::textToUChar (char *num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -512,12 +527,12 @@ unsigned char CSVFile::textToUChar (char *num)
 //---------------------------------------------------------------------------
 bool CSVFile::booleanToLong (char *num)
 {
-	char testChar = 0;
-	while (num[testChar] && isspace(num[testChar]))
+	size_t testChar = 0;
+	while (num[testChar] && isspace(static_cast<unsigned char>(num[testChar])))
 		testChar++;
 
 	// 'N' == NO if you can believe that
-	if ((toupper(num[testChar]) == 'F') || (toupper(num[testChar]) == '0') || (toupper(num[testChar]) == 'N') )
+	if ((toupper(static_cast<unsigned char>(num[testChar])) == 'F') || (toupper(static_cast<unsigned char>(num[testChar])) == '0') || (toupper(static_cast<unsigned char>(num[testChar])) == 'N') )
 		return FALSE;
 	else
 		return(TRUE);
