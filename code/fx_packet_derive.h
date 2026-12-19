@@ -68,28 +68,27 @@ struct SalvoMember {
     glm::vec3 aim{0.0f};
     uint32_t shooter = 0;
     uint32_t watchId = 0;
-    int packetRockets = 1;
+    int packetRockets = 1;   // the launcher's rack size, carried by every packet; the sibling bolts ARE the rockets, so it is not a multiplier
 };
 struct SalvoSlot { int count = 1; int first = 0; };
-// Rocket count of the salvo `self` belongs to and the index of its first rocket (bolts ripple in watch id order).
+// Each simulation bolt is one rocket. Rocket count of the salvo `self` belongs to and the index of its first rocket (bolts ripple in watch id order).
 inline SalvoSlot salvoSlot(const SalvoMember& self, const SalvoMember* all, size_t n, int maxRockets) {
     int siblings = 0, before = 0;
     for (size_t i = 0; i < n; ++i) {
         const SalvoMember& other = all[i];
-        if (other.kind != self.kind || other.aim != self.aim) continue;
+        if (other.kind != self.kind || other.aim != self.aim || other.shooter != self.shooter) continue;
         ++siblings;
-        if (other.watchId < self.watchId) before += other.packetRockets;
+        if (other.watchId < self.watchId) ++before;
     }
     SalvoSlot slot;
-    slot.count = std::min(std::min(siblings, maxRockets) * std::max(self.packetRockets, 1), maxRockets);
+    slot.count = std::min(siblings, maxRockets);
     slot.first = std::min(before, slot.count - 1);
     return slot;
 }
 
 // Whether a missile bolt draws its salvo this frame (flying, or fading its trail after the hit).
-inline bool drawsSalvoModels(bool hasModels, bool hitTarget, float landed) {
-    (void)landed;
-    return hasModels && !hitTarget;
+inline bool drawsSalvoModels(bool hasModels, bool /*hitTarget*/, float /*landed*/) {
+    return hasModels;   // the draw skips the bodies once landed and keeps fading the trail
 }
 
 }  // namespace mc2::fx_packet

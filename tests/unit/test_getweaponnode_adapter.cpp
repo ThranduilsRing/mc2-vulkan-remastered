@@ -118,7 +118,12 @@ TEST_CASE("round-robin: a weapon no node accepts resolves to -1; lost arms are s
 TEST_CASE("node coverage: every weapon of every stock mech variant resolves to a node (needs the stock data)") {
     using namespace stockscan;
     const fs::path root = srcDataRoot();
-    if (root.empty()) { MESSAGE("FXTEST_SRCDATA not found: stock data scan skipped"); return; }
+    // Missing stock data must not read as a pass: no weapon was tested. Dataless hosts opt out with MC2_STOCK_DATA_OPTIONAL=1.
+    if (root.empty()) {
+        const char* optional = std::getenv("MC2_STOCK_DATA_OPTIONAL");
+        if (optional && *optional == '1') { MESSAGE("FXTEST_SRCDATA not found: stock data scan skipped (MC2_STOCK_DATA_OPTIONAL=1)"); return; }
+        FAIL("FXTEST_SRCDATA stock data not found: the weapon-node coverage scan tested nothing");
+    }
     const auto weaponOf = parseCompbasWeaponTypes(readAll(root / "objects" / "compbas.csv"));
     REQUIRE_FALSE(weaponOf.empty());
     int mechs = 0, variants = 0;
