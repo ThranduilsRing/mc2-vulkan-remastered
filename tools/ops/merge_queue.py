@@ -30,6 +30,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
@@ -83,11 +86,76 @@ def parse_line(line: str) -> Entry | None:
                  t[4] if len(t) > 4 else "", line.strip())
 
 
-def read_lines(ops) -> list[str]:
+QUEUE_LOCK_WAIT_S = 30   # a queue read or write takes milliseconds; a holder this long is wedged
+_lock_depth = threading.local()
+
+
+@contextlib.contextmanager
+def queue_lock(ops, wait: float = QUEUE_LOCK_WAIT_S):
+    """Interprocess lock (OS byte lock on merge-queue.txt.lock, released by the OS if the holder dies) around every queue read and write
+    (Astra #132: a lane's READY append landed between a transition's check and its os.replace and was overwritten). Re-entrant per thread."""
+    path = Path(ops) / "merge-queue.txt.lock"
+    depth = getattr(_lock_depth, "n", {})
+    _lock_depth.n = depth
+    key = str(path.resolve())
+    if depth.get(key):
+        depth[key] += 1
+        try:
+            yield
+        finally:
+            depth[key] -= 1
+        return
+    fd = os.open(str(path), os.O_CREAT | os.O_RDWR)
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt  # noqa: PLC0415
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl  # noqa: PLC0415
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if time.monotonic() > deadline:
+                os.close(fd)
+                raise OSError(f"{path} held for over {wait:.0f}s; queue not changed") from None
+            time.sleep(0.05)
+    depth[key] = 1
     try:
-        return (Path(ops) / "merge-queue.txt").read_text(encoding="utf-8-sig", errors="replace").splitlines()
+        yield
+    finally:
+        depth[key] = 0
+        os.close(fd)   # closing releases the lock
+
+
+def read_lines(ops) -> list[str]:
+    path = Path(ops) / "merge-queue.txt"
+    if not path.exists():
+        return []
+    try:
+        with queue_lock(ops):
+            return path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
         return []
+
+
+def append_line(ops, line: str) -> None:
+    """The lane hand-back append, under the queue lock so no transition can replace the file over it."""
+    with queue_lock(ops), (Path(ops) / "merge-queue.txt").open("ab") as f:
+        f.write((line + "\n").encode("utf-8"))
+
+
+def _replace(src: Path, dst: Path, tries: int = 20) -> None:
+    """os.replace, retried while another reader (a grep, an editor) has the queue open (Windows sharing violation)."""
+    for n in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if n == tries - 1:
+                raise
+            time.sleep(0.1)
 
 
 def entries(ops) -> list[Entry]:
@@ -117,7 +185,12 @@ def _hit(e: Entry, keys: list[tuple[str, str]]) -> bool:
 
 def transition(ops, frm: tuple[str, ...], to: str, specs: list[str] | None = None, tries: int = 5, suffix: str = "") -> list[Entry]:
     """Rewrite the state word of every line in `frm` that matches `specs` (item[:sha]; None = all) to `to` (e.g. `DONE(abc)`), one write for the file,
-    re-read and retried when a lane appended between our read and write. -> the entries as they were before. One line per key."""
+    re-read and retried when a writer outside the queue lock changed it between our read and write. -> the entries as they were before. One line per key."""
+    with queue_lock(ops):
+        return _transition(ops, frm, to, specs, tries, suffix)
+
+
+def _transition(ops, frm, to, specs, tries, suffix) -> list[Entry]:
     path = Path(ops) / "merge-queue.txt"
     keys = _keys(specs) if specs is not None else None
     for _ in range(tries):
@@ -132,10 +205,12 @@ def transition(ops, frm: tuple[str, ...], to: str, specs: list[str] | None = Non
             out.append(ln)
         if not hit:
             return []
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_bytes(("\n".join(out) + "\n").encode("utf-8"))
+        fd, name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))   # per writer: no shared .tmp to clobber
+        tmp = Path(name)
+        with os.fdopen(fd, "wb") as f:
+            f.write(("\n".join(out) + "\n").encode("utf-8"))
         if path.read_bytes() == raw:
-            os.replace(tmp, path)
+            _replace(tmp, path)
             return hit
         tmp.unlink()
     raise OSError(f"{path} kept changing; transition not applied")
@@ -392,8 +467,7 @@ def ready(ops, item: str, summary: str, wt: str = ".", kind: str = "", report: s
         if rep is None or not lint_pass(rep, sha):
             return 1, f"refused: no pc_run lint PASS report for {sha[:8]} (run `py -3 tools/pc_run.py -- lint contracts unit` at this commit, or pass --report <rows.tsv>)"
         line = f"{'HOLD-OWNER-LOOK' if held else 'READY'} {date} {item} {branch} {sha} ({summary}; pc_run lint PASS {Path(rep).as_posix()} [{sha[:8]}, MEASURED])"
-    with (Path(ops) / "merge-queue.txt").open("ab") as f:
-        f.write((line + "\n").encode("utf-8"))
+    append_line(ops, line)
     (finish or _finish)(ops, item)
     return 0, line
 

@@ -64,6 +64,7 @@ import row_watchdog  # noqa: E402
 import merge_install  # noqa: E402
 import merge_lease  # noqa: E402
 import merge_queue  # noqa: E402
+import post_push  # noqa: E402  (hold_slot: the one atomic writer of state/post-push/<window>.json)
 
 OPS = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok PC ops dir
 PROOFS = os.environ.get("MC2_MERGE_PROOFS", "E:/mc2-live/proofs")  # drive-path: ok PC proof root
@@ -876,7 +877,11 @@ class Merge:
                     break
                 rest = [x for x in full if x is not t]
                 with self.step(f"probe-{t.item[:16]}"):
-                    self.build_stack(rest, probe=True)
+                    kept = self.build_stack(rest, probe=True)
+                    if [x.item for x in kept] != [x.item for x in rest]:   # Astra #133: a tip that conflicts without `t` was skipped too
+                        skipped = ",".join(x.item for x in rest if x not in kept)
+                        self.w135(f"MERGE_RUN {self.c.window} probe without {t.item} inconclusive: it also skipped {skipped} (conflict without it); not evidence")
+                        continue
                     pres, _ = self.gate_stack(set(ambiguous))
                 if pres and not self.failing(pres):
                     found.append(t)
@@ -1047,9 +1052,7 @@ class Merge:
                          "--head", self.gated or self.head, "--ops-dir", self.c.ops, "--window", self.c.window)
         try:
             pid = self.c.detach(argv, self.c.maintools)
-            hold = Path(self.c.ops) / "state" / "post-push" / f"{self.c.window}.json"   # BEFORE this process exits: no gap the dispatcher could free the slot in
-            hold.parent.mkdir(parents=True, exist_ok=True)
-            hold.write_text(json.dumps({"pid": pid, "at": time.time()}), encoding="utf-8")
+            post_push.hold_slot(Path(self.c.ops), self.c.window, pid)   # BEFORE this process exits: no gap the dispatcher could free the slot in; atomic
             self.w135(f"MERGE_RUN {self.c.window} post_push started pid {pid} (v0.4 deploy from {self.c.repo})")
         except OSError as ex:
             self.w135(f"DEPLOY-PENDING {self.head[:12]} post_push could not start: {ex}")

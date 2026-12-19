@@ -206,3 +206,32 @@ def test_cli_unfreeze_accepts_window(tmp_path):
 
 def test_default_stack_cap_is_five_runtime_tips():
     assert mq.MAX_RUNTIME_DEFAULT == 5
+
+
+def test_transition_never_drops_a_ready_line_appended_during_its_write(tmp_path, monkeypatch):
+    """#132: a lane appended READY after transition's snapshot check and before its os.replace; the replace wrote the old snapshot back and the
+    lane's line was gone. All queue writes now hold one interprocess lock (the append waits), and each writer uses its own temp file."""
+    import threading
+    put(tmp_path, A1, B)
+    late = "READY 12-19 lane-c claude/lane-c dddd4444 (late)"
+
+    def raw_append(ops, ln):
+        with (tmp_path / "merge-queue.txt").open("ab") as f:
+            f.write((ln + "\n").encode("utf-8"))
+    append = getattr(mq, "append_line", None) or raw_append   # origin/main had no locked append: the lane wrote the file directly
+    real, tmps, threads = os.replace, [], []
+
+    def racing_replace(src, dst):
+        tmps.append(str(src))
+        t = threading.Thread(target=append, args=(tmp_path, late))
+        t.start()
+        t.join(0.5)   # unlocked: the append lands now, before the replace; locked: it waits for this writer to finish
+        threads.append(t)
+        real(src, dst)
+    monkeypatch.setattr(mq.os, "replace", racing_replace)
+    assert [e.item for e in mq.transition(tmp_path, ("READY",), "CLAIMED(w)", ["lane-b"])] == ["lane-b"]
+    threads[0].join(10)
+    monkeypatch.setattr(mq.os, "replace", real)
+    got = {e.item: e.state for e in mq.entries(tmp_path)}
+    assert got == {"lane-a": "READY", "lane-b": "CLAIMED", "lane-c": "READY"}
+    assert not tmps[0].endswith("merge-queue.txt.tmp")   # a per-writer temp name, never the shared .tmp two transitions clobbered

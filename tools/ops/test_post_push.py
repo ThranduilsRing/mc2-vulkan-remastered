@@ -74,3 +74,15 @@ def test_window_hold_names_this_pid_during_the_deploy_and_is_gone_after(tmp_path
     except RuntimeError:
         pass
     assert not post_push.hold_path(tmp_path, "merge-1216-2").exists()   # a crash never leaves the slot held
+
+
+def test_hold_is_published_atomically(tmp_path, monkeypatch):
+    """#134: hold_slot truncated and rewrote the file in place; a dispatcher reading mid-write saw no hold and freed the gated slot."""
+    import json
+    import os
+    real, moved = os.replace, []
+    monkeypatch.setattr(os, "replace", lambda s, d: moved.append(str(d)) or real(s, d))
+    p = post_push.hold_slot(tmp_path, "merge-1219-1", pid=111)
+    post_push.hold_slot(tmp_path, "merge-1219-1", pid=222)   # the detached child re-publishing over the parent's record
+    assert moved == [str(p)] * 2 and json.loads(p.read_text(encoding="utf-8"))["pid"] == 222
+    assert [x.name for x in p.parent.iterdir()] == [p.name]   # no temp file left behind
