@@ -322,7 +322,7 @@ HANDLE WINAPI FindFirstFileA(LPCSTR filename, LPWIN32_FIND_DATAA result)
     }
 
     std::string normalized(filename);
-    std::replace(normalized.begin(), normalized.end(), '\', '/');
+    std::replace(normalized.begin(), normalized.end(), '\\', '/');
     const std::filesystem::path path(normalized);
     auto search = std::make_unique<FileSearch>();
     const auto folder = path.has_parent_path() ? path.parent_path().string() : std::string(".");
