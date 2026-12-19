@@ -6,7 +6,8 @@ by sha256 and size, and a read-only store holds one copy of each. A deploy (merg
   * keeps an installed pak that matches its pin (hashed, never written);
   * installs a missing pak from the store (one private copy per install, never per deploy: the engine maps paks, so no hard links);
   * NEVER replaces an installed pak that differs from its pin: it is left as it is, the deploy says so, and the NOW alarm pak_rewrite fires;
-  * removes a loose file the pak supersedes only when it is byte-identical to what was packed; a changed or new loose asset stays loose
+  * removes a loose file the pak supersedes only when it is byte-identical to what was packed AND paks/pack-manifest.json describes the
+    paks actually installed (every pin holds, every manifest unit sha256 is the installed pak); a changed or new loose asset stays loose
     and overrides the pak (mclib/vfs_index.cpp: loose files on disk win over paks/loose.mc2pak and paks/extras.mc2pak).
 Any code path that would write a pinned pak (deploy_payload pack_target / ensure_stock_pak, tools/assets/apply_pack) refuses unless
 MC2_PAK_REBUILD=owner-YYYY-MM-DD is set AND that exact token is logged in owner-directives.md first.
@@ -31,16 +32,27 @@ class PakRewriteRefused(RuntimeError):
     pass
 
 
+class PakPinInvalid(PakRewriteRefused):
+    """The pin file is missing, unreadable or malformed: the paks stay pinned (fail closed), so every pak writer refuses too."""
+
+
 def pins(path: Path | None = None) -> dict:
-    """{"store": dir, "files": {rel: {"sha256", "size"}}}, or {} when no pin file (then nothing is pinned)."""
+    """{"store": dir, "files": {rel: {"sha256", "size"}}}, or {} only for MC2_PAK_PIN_FILE=none (nothing pinned, on purpose).
+    A pin file that cannot be read or parsed, or has no valid pins, raises PakPinInvalid: it never disables the write guard."""
     override = os.environ.get("MC2_PAK_PIN_FILE", "")
     if override.lower() == "none":   # tests of the repack machinery itself (scripts/tests/conftest.py)
         return {}
+    pin_file = Path(path or override or PIN_FILE)
     try:
-        data = json.loads(Path(path or override or PIN_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if data.get("files") else {}
+        data = json.loads(pin_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise PakPinInvalid(f"[PAK_PIN] REFUSED: cannot read the pin file {pin_file}: {exc}") from exc
+    data = data if isinstance(data, dict) else {}
+    files = data.get("files")
+    if (not isinstance(data.get("store"), str) or not isinstance(files, dict) or not files
+            or not all(isinstance(pin, dict) and isinstance(pin.get("sha256"), str) for pin in files.values())):
+        raise PakPinInvalid(f"[PAK_PIN] REFUSED: {pin_file} has no valid pins (needs \"store\" and \"files\": {{rel: {{\"sha256\"}}}})")
+    return data
 
 
 def accepted(pin: dict) -> set:
@@ -74,8 +86,12 @@ def record(kind: str, detail: str, target="") -> None:
 
 def guard_write(what: str, target="") -> None:
     """Call before any step that would write a pinned pak. Raises PakRewriteRefused unless nothing is pinned or the owner's token is set."""
-    if not pins():
-        return
+    try:
+        if not pins():
+            return
+    except PakPinInvalid as exc:
+        record("refused", f"{what}: {exc}", target)
+        raise
     tok = owner_token()
     if tok:
         record("owner_rebuild", f"{what}: allowed by {TOKEN_ENV}={tok}", target)
@@ -119,11 +135,30 @@ def apply(target, hashes: dict, sha256_file, hash_with_stamp, log=print, prune: 
     if differs:
         record("differs", "; ".join(differs), target)
         log(f"WARN [PAK_PIN] installed pak differs from its pin and was NOT rewritten: {'; '.join(differs)}")
-    removed, overrides = 0, []
+    removed, overrides, skipped = 0, [], ""
     try:   # prune=False (--no-pack, editor deploys): the loose tree stays as the old pack step left it
         manifest = json.loads((target / "paks/pack-manifest.json").read_text(encoding="utf-8")) if prune else {}
     except (OSError, ValueError):
         manifest = {}
+    if manifest.get("remove"):
+        # A loose file goes only when the pak that holds it is the one installed: every pinned file on its pin, and every pak the
+        # manifest describes ("units") is the installed one, byte for byte. An accepted pak beside another variant's manifest, a
+        # pak off its pin or a manifest without units keeps every loose file (they win over the pak, so nothing is lost).
+        units = manifest.get("units") if isinstance(manifest.get("units"), dict) else {}
+        if differs:
+            skipped = "a pinned file differs from its pin"
+        elif not units:
+            skipped = "pack-manifest.json names no pak units"
+        else:
+            for rel, unit in units.items():
+                f = target / rel
+                got = hashes[rel][0] if rel in hashes else (sha256_file(f) if f.is_file() else None)
+                if not isinstance(unit, dict) or got != unit.get("sha256"):
+                    skipped = f"installed {rel} is not the pak pack-manifest.json describes"
+                    break
+        if skipped:
+            log(f"WARN [PAK_PIN] loose files NOT pruned: {skipped}")
+            manifest = {}
     for rel, packed in (manifest.get("remove") or {}).items():
         f = target / rel
         if not f.is_file():
@@ -139,4 +174,5 @@ def apply(target, hashes: dict, sha256_file, hash_with_stamp, log=print, prune: 
         log(f"[PAK_PIN] {len(overrides)} changed loose asset(s) stay loose and override the pinned pak: {', '.join(overrides[:8])}"
             + (" ..." if len(overrides) > 8 else ""))
     return (f"OK pinned paks kept={len(kept)} installed-from-store={len(installed)} differs={len(differs)}; "
-            f"{removed} superseded loose files removed, {len(overrides)} loose overrides (no repack)")
+            f"{removed} superseded loose files removed, {len(overrides)} loose overrides (no repack)"
+            + (f"; prune skipped: {skipped}" if skipped else ""))

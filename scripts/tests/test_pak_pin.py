@@ -30,7 +30,8 @@ def world(tmp_path, monkeypatch):
     (install / "paks").mkdir(parents=True)
     (install / "data").mkdir()
     pak, packed_tex = b"PAK-BYTES", b"original texture"
-    manifest = json.dumps({"remove": {"data/a.tga": hashlib.sha256(packed_tex).hexdigest(),
+    manifest = json.dumps({"units": {"paks/loose.mc2pak": {"sha256": hashlib.sha256(pak).hexdigest(), "bytes": len(pak)}},
+                           "remove": {"data/a.tga": hashlib.sha256(packed_tex).hexdigest(),
                                       "data/b.tga": hashlib.sha256(packed_tex).hexdigest()}}).encode()
     files = {"paks/loose.mc2pak": pak, "paks/pack-manifest.json": manifest}
     pins = {"store": str(store), "files": {}}
@@ -116,3 +117,53 @@ def test_deploy_payload_pak_writers_are_guarded(monkeypatch):
     pins = pak_pin.pins(pak_pin.PIN_FILE)
     assert set(pins["files"]) >= {"paks/loose.mc2pak", "paks/stock.mc2pak"}
     assert pins["files"]["paks/loose.mc2pak"]["accept"]   # the v0.4 / lean-seed game-target pak
+
+
+def _accept(tmp_path, rel, data):
+    pins = json.loads((tmp_path / "pak-pin.json").read_text(encoding="utf-8"))
+    pins["files"][rel].setdefault("accept", []).append(sha_bytes(data))
+    (tmp_path / "pak-pin.json").write_text(json.dumps(pins), encoding="utf-8")
+
+
+@pytest.mark.parametrize("case", ["pak_off_pin", "accepted_pak_other_manifest", "manifest_without_units"])
+def test_loose_files_are_kept_unless_the_manifest_matches_the_installed_paks(world, case):
+    """Astra #34: pruning trusted the manifest even when the installed pak failed its pin or belongs to another manifest variant,
+    deleting loose assets the retained pak may not hold. Every pinned file must be on its pin and every manifest unit must be the
+    pak actually installed; else the loose files stay."""
+    tmp_path, install, files = world
+    if case == "pak_off_pin":
+        (install / "paks/loose.mc2pak").write_bytes(b"UNRELATED PAK")
+    elif case == "accepted_pak_other_manifest":   # the v0.4 pak is accepted, but the store manifest describes the merge pak
+        _accept(tmp_path, "paks/loose.mc2pak", b"V04-PAK")
+        (install / "paks/loose.mc2pak").write_bytes(b"V04-PAK")
+    else:
+        bare = json.dumps({"remove": json.loads(files["paks/pack-manifest.json"])["remove"]}).encode()
+        _accept(tmp_path, "paks/pack-manifest.json", bare)
+        (install / "paks/pack-manifest.json").write_bytes(bare)
+    hashes = {"data/a.tga": 1}
+    logs = []
+    status = pak_pin.apply(install, hashes, sha, stamp, log=logs.append)
+    assert (install / "data/a.tga").read_bytes() == b"original texture" and "data/a.tga" in hashes
+    assert "0 superseded loose files removed" in status and "prune skipped" in status
+    assert any("NOT pruned" in line for line in logs)
+
+
+@pytest.mark.parametrize("problem", ["missing", "malformed", "schema", "empty_files"])
+def test_an_unreadable_or_invalid_pin_file_fails_closed(world, monkeypatch, problem):
+    """Astra #35: an unreadable/malformed pak-pin.json made pins() return {}, so guard_write allowed a repack without the owner token."""
+    tmp_path, install, _ = world
+    bad = tmp_path / "bad-pin.json"
+    if problem == "malformed":
+        bad.write_text("{not json", encoding="utf-8")
+    elif problem == "schema":
+        bad.write_text(json.dumps({"store": 3, "files": ["paks/loose.mc2pak"]}), encoding="utf-8")
+    elif problem == "empty_files":
+        bad.write_text(json.dumps({"store": str(tmp_path), "files": {}}), encoding="utf-8")
+    monkeypatch.setenv("MC2_PAK_PIN_FILE", str(bad))
+    with pytest.raises(pak_pin.PakRewriteRefused, match="PAK_PIN"):
+        pak_pin.guard_write("pack_target", install)
+    with pytest.raises(pak_pin.PakRewriteRefused):
+        pak_pin.pins()
+    monkeypatch.setenv("MC2_PAK_PIN_FILE", "none")   # the explicit, intentional off switch still works
+    assert pak_pin.pins() == {}
+    pak_pin.guard_write("pack_target", install)

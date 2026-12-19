@@ -440,3 +440,30 @@ def test_recipe_reader_cap_matches_native_reader(tmp_path):
         stream.truncate(kit.MODEL_RECIPE_MAX_BYTES + 1)
     with pytest.raises(ValueError, match="exceeds reader cap"):
         kit._model_row(path)
+
+
+def test_blob_collector_cannot_delete_a_blob_between_publication_and_its_first_link(cook_install, monkeypatch):
+    """Astra #24: deploy A published a blob (one link), deploy B's gc_blobs saw nlink 1 and deleted it before A linked it, and A's
+    link and fallback copy both failed. Publication plus first link and the collector's check plus unlink share one lock."""
+    import threading
+    target, manifest, tool, cook, calls = cook_install
+    cache_root = kit.cook_cache_root()
+    real = kit._link_or_copy
+    raced = []
+
+    def link_after_a_concurrent_gc(src, dst):
+        if Path(src).parent.name == "blobs" and not raced:
+            gc = threading.Thread(target=kit.prune_cook_cache, args=(cache_root / "models", "none"), kwargs=dict(cap=1 << 60))
+            gc.start()
+            gc.join(timeout=1.0)   # unlocked: the collector finishes here and deletes the fresh blob
+            raced.append(gc)
+        return real(src, dst)
+
+    monkeypatch.setattr(kit, "_link_or_copy", link_after_a_concurrent_gc)
+    kit.finish(target, manifest, tool, cook)
+    for gc in raced:
+        gc.join(timeout=30)
+        assert not gc.is_alive()
+    assert raced
+    blobs = list((cache_root / "blobs").glob("*.mci"))
+    assert blobs and all(b.stat().st_nlink >= 2 for b in blobs)

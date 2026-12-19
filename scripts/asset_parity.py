@@ -273,15 +273,15 @@ def _scan(base: Path, ref: Path, out: dict[str, tuple[str, int]], clock: list) -
                   file=sys.stderr, flush=True)
         try:
             entries = sorted(os.scandir(directory), key=lambda e: e.name)
-        except OSError:
-            continue
+        except OSError as exc:   # an unlisted subtree would vanish from the inventory and its files would pass unchecked
+            raise ValueError(f"{PREFIX} cannot scan {_rel(Path(directory), ref) or directory}: {exc}") from exc
         subdirs = []
         for entry in entries:
             rel = _rel(Path(entry.path), ref)
             try:
                 is_dir = entry.is_dir()
-            except OSError:
-                continue
+            except OSError as exc:
+                raise ValueError(f"{PREFIX} cannot stat {rel}: {exc}") from exc
             if is_dir:
                 if not is_excluded(rel + "/") and not entry.is_symlink():
                     subdirs.append(Path(entry.path))
@@ -290,8 +290,8 @@ def _scan(base: Path, ref: Path, out: dict[str, tuple[str, int]], clock: list) -
                 continue
             try:
                 out[_norm(rel)] = (rel, entry.stat().st_size)
-            except OSError:
-                continue
+            except OSError as exc:
+                raise ValueError(f"{PREFIX} cannot stat {rel}: {exc}") from exc
         stack.extend(reversed(subdirs))
 
 
@@ -511,6 +511,12 @@ def sync(install: Path | str, ref: Path | str, result: Result, jobs: int = 4) ->
     todo = result.missing + result.size + result.content
     # Extras are advisory: only deploy's previous manifest can authorize retirement.
     print(verdict_line(result, ref, status="DRY_RUN"), flush=True)
+    # A directory link (junction/symlink) inside the install would route a copy into another install: refuse before any copy.
+    root = install.resolve()
+    escaping = [rel for rel in todo if not (install / rel).parent.resolve().is_relative_to(root)]
+    if escaping:
+        raise ValueError(f"{PREFIX} sync refused: {len(escaping)} destination(s) resolve outside {root.as_posix()} through a "
+                         f"directory link: {', '.join(escaping[:5])}")
 
     def one(rel: str) -> int:
         _copy(ref / rel, install / rel)
@@ -588,7 +594,11 @@ def main(argv=None) -> int:
     if not ref.is_dir():
         print(f"{PREFIX} SKIPPED reference not found: {ref.as_posix()}")
         return 0
-    result = enforce(install, ref, jobs=jobs()) if args.sync else capture_drift(install, ref)
+    try:
+        result = enforce(install, ref, jobs=jobs()) if args.sync else capture_drift(install, ref)
+    except ValueError as exc:
+        print(f"{PREFIX} FAIL {exc}")
+        return 1
     print(verdict_line(result, ref))
     for line in detail_lines(result, install, ref):
         print(line)

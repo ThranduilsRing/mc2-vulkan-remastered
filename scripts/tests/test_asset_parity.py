@@ -558,3 +558,37 @@ def test_engine_normal_cook_outputs_are_never_synced_over_the_deploy_cook(work):
     ref2 = tree(work / "v04b", {"data/textures/mat0_normal.tga": b"ref"})
     inst2 = tree(work / "lane2", {"data/textures/mat0_normal.tga": b"lane-longer"})
     assert ap.enforce(inst2, ref2, sync_missing=True).synced == 1
+
+
+def test_an_unreadable_reference_subtree_fails_parity_naming_the_path(ref, work, monkeypatch):
+    """Astra #0: a reference directory the scan could not list vanished from the inventory, so an install missing those assets
+    passed. An incomplete reference inventory is an error naming the path, never OK."""
+    inst = tree(work / "lane", {rel: data for rel, data in SHARED.items() if not rel.startswith("data/art/")})
+    real = os.scandir
+    blocked = (ref / "data/art").resolve()
+
+    def scandir(path):
+        if Path(path).resolve() == blocked:
+            raise PermissionError(13, "Access is denied", str(path))
+        return real(path)
+
+    monkeypatch.setattr(ap.os, "scandir", scandir)
+    with pytest.raises(ValueError, match="data/art"):
+        ap.compare(inst, ref)
+    assert ap.main([str(inst), "--check", "--ref", str(ref)]) == 1
+
+
+def test_sync_refuses_a_destination_that_escapes_the_install_through_a_directory_link(ref, work):
+    """Astra #1: install/data/textures as a junction to another install made sync replace that other install's texture. Every sync
+    destination must resolve inside the install."""
+    _winapi = pytest.importorskip("_winapi")
+    other = tree(work / "other", {"data/textures/1.2.txm": b"OTHER-INSTALL"})
+    inst = tree(work / "lane", {rel: data for rel, data in SHARED.items() if not rel.startswith("data/textures/")})
+    _winapi.CreateJunction(str(other / "data/textures"), str(inst / "data/textures"))
+    try:
+        with pytest.raises(ValueError, match="outside"):
+            ap.enforce(inst, ref, sync_missing=True)
+        assert (other / "data/textures/1.2.txm").read_bytes() == b"OTHER-INSTALL"
+        assert not (other / "data/textures/256").exists()
+    finally:
+        os.rmdir(inst / "data/textures")   # removes the junction only

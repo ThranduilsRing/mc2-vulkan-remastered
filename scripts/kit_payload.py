@@ -14,6 +14,11 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
 import console_child
 
 KIT_REL = Path("mods/mc2-industrial-kit")
@@ -607,12 +612,13 @@ def prune_cook_cache(root, keep, cap=None, alive=_pid_alive):
         return d.name != keep and now - d.stat().st_mtime >= COOK_PROTECT_SECONDS and not cook_key_in_use(d, alive)
 
     def gc_blobs():
-        for b in (cache_root / "blobs").glob("*.mci"):
-            try:
-                if b.stat().st_nlink <= 1:
-                    b.unlink()
-            except OSError:
-                pass
+        with blob_lock(cache_root):   # a blob just published has one link until its publisher links it
+            for b in (cache_root / "blobs").glob("*.mci"):
+                try:
+                    if b.stat().st_nlink <= 1:
+                        b.unlink()
+                except OSError:
+                    pass
 
     left = []
     for i, d in enumerate(dirs):
@@ -633,6 +639,42 @@ def prune_cook_cache(root, keep, cap=None, alive=_pid_alive):
         print(f"[deploy_payload] ALARM GUARD cook-cache: {cache_root} holds {total / 2**30:.1f} GB > cap {cap / 2**30:.1f} GB "
               f"and every remaining key is live", file=sys.stderr)
     return total
+
+
+_BLOB_THREAD_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def blob_lock(cache_root, wait=COOK_LOCK_WAIT):
+    """Exclusive across threads and processes: a blob's publication plus its first link, and the collector's nlink check plus unlink.
+    Without it a collector sees a freshly published blob at one link and deletes it before the publisher links it (Astra #24)."""
+    locks = Path(cache_root) / "locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    with _BLOB_THREAD_LOCK:
+        fd = os.open(locks / "blobs.lock", os.O_CREAT | os.O_RDWR)
+        try:
+            deadline = time.monotonic() + wait
+            while True:
+                try:
+                    if os.name == "nt":
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    else:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(f"blob lock {locks / 'blobs.lock'} held for over {wait} s") from None
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                if os.name == "nt":
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 def publish_blob(cache_root, src, row):
@@ -864,7 +906,8 @@ def _finish_keyed(manifest, tool, cooker, kit, kit_rel, hashes, models, model_sh
             row = _model_row(out)
             entry = shared_root / glb_sha
             entry.mkdir(parents=True, exist_ok=True)
-            _link_or_copy(publish_blob(cache_root, out, row), entry / row['path'])   # dedup: one blob per recipe sha
+            with blob_lock(cache_root):   # the collector must not take the published blob before this first link
+                _link_or_copy(publish_blob(cache_root, out, row), entry / row['path'])   # dedup: one blob per recipe sha
             tmp_row = entry / f'row.json.{os.getpid()}.tmp'
             tmp_row.write_text(json.dumps(row))
             os.replace(tmp_row, entry / "row.json")
