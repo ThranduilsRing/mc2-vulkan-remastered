@@ -353,23 +353,48 @@ def sim_stall_failures(manifest: dict) -> "list[str]":
 
 
 def sim_frame_mismatches(first: dict, second: dict) -> "list[str]":
-    """Sidecar sim_frame per PNG ({relative png path: sim_frame}) that differ between two sweeps: two captures at different sim ticks
-    compare two different instants, whatever their pixels say."""
-    return [f"{name}: sim_frame {first[name]} vs {second.get(name)}" for name in sorted(first)
-            if name in second and first[name] != second[name]]
+    """Sidecar sim_frame per PNG ({relative png path: sim_frame or None}) that cannot prove one instant across two sweeps: a missing or
+    non-integer sim_frame on either side, or two different ticks. Two captures at different sim ticks compare two different instants,
+    whatever their pixels say; an absent tick proves nothing. A PNG absent from one sweep is reported by the caller."""
+    out = []
+    for name in sorted(first):
+        if name not in second:
+            continue
+        a, b = first[name], second[name]
+        if a is None or b is None:
+            out.append(f"{name}: sim_frame missing or invalid in the sidecar (first {a}, second {b}); the sim tick cannot be established")
+        elif a != b:
+            out.append(f"{name}: sim_frame {a} vs {b}")
+    return out
 
 
 def _sidecar_sim_frames(d: Path) -> dict:
+    """{relative png path: integer sim_frame, or None when the sidecar is absent, unreadable, or its sim_frame is not an integer}."""
     out = {}
-    for j in d.rglob("*.json"):
-        png = j.with_suffix(".png")
-        if not png.exists():
-            continue
+    for png in d.rglob("*.png"):
+        sf = None
         try:
-            sf = json.loads(j.read_text(encoding="utf-8")).get("sim_frame")
+            sf = json.loads(png.with_suffix(".json").read_text(encoding="utf-8")).get("sim_frame")
         except (OSError, ValueError, AttributeError):
-            continue
-        out[png.relative_to(d).as_posix()] = sf
+            pass
+        out[png.relative_to(d).as_posix()] = sf if isinstance(sf, int) and not isinstance(sf, bool) else None
+    return out
+
+
+def sweep_failures(manifest: dict) -> "list[str]":
+    """Every reason a sweep's PNGs are not evidence, as one line each: a crash, an incomplete or stalled pose, a pose or bookmark that was
+    never captured, a render-backend mismatch, disagreeing render options. Empty = the sweep is usable."""
+    out = [f"crash: {reason} (bundle {bundle or 'not named in the log'})"
+           for reason, bundle in (p["crash"] for p in manifest["poses"] if p.get("crash"))]
+    out += [f"capture incomplete: {m}" for m in incomplete_failures(manifest)]
+    out += [f"sim stalled: {m}" for m in sim_stall_failures(manifest)]
+    out += [f"render backend: {m}" for m in backend_failures(manifest)]
+    out += [f"{p.get('bookmark')}: not every requested pose was captured (all_present=false)"
+            for p in manifest["poses"] if p.get("all_present") is False]
+    if any(p.get("render_options_disagree") for p in manifest["poses"]):
+        out.append("render options differ from the harness reading of the install")
+    if manifest["n_captured"] != manifest["n_requested"]:
+        out.append(f"captured {manifest['n_captured']}/{manifest['n_requested']} bookmarks")
     return out
 
 
@@ -546,8 +571,17 @@ def main(argv=None) -> int:
             print(f"[vv-capture] FAIL crash: {reason} (bundle {bundle or 'not named in the log'})")
         print("[vv-capture] FAIL: the engine crashed during the sweep (see the bundles above); its PNGs are not evidence")
         return 1
-    for reason in incomplete_failures(manifest):
+    incomplete = incomplete_failures(manifest)
+    for reason in incomplete:
         print(f"[vv-capture] FAIL capture incomplete: {reason}")
+    if incomplete:
+        print("[vv-capture] FAIL: the sweep did not capture every requested pose; its PNGs are not complete evidence")
+        return 1
+    missing_poses = [p.get("bookmark") for p in manifest["poses"] if p.get("all_present") is False]
+    if missing_poses:
+        for m in missing_poses:
+            print(f"[vv-capture] FAIL {m}: not every requested pose was captured (all_present=false)")
+        return 1
     stalled = sim_stall_failures(manifest)
     if stalled:
         for reason in stalled:
@@ -576,12 +610,12 @@ def aa_check(manifest: dict, install: Path, files, out_dir: Path, args, declared
     if aa_dir.exists():
         shutil.rmtree(aa_dir)
     with open(out_dir / "capture_run_aa.log", "w", encoding="utf-8", errors="replace") as logf2:
-        capture_sweep(install, files, aa_dir, frame=args.frame, settle=args.settle, duration=args.duration,
+        manifest2 = capture_sweep(install, files, aa_dir, frame=args.frame, settle=args.settle, duration=args.duration,
                       det_clock=not args.no_fixed_clock, show_window=args.show_window, logf=logf2,
                       declared_env=declared_env or None, freeze_movers_at=args.freeze_movers_at if args.freeze_movers_at >= 0 else None)
     first = {p.relative_to(out_dir).as_posix(): p for p in out_dir.rglob("*.png")}
     second = {p.relative_to(aa_dir).as_posix(): p for p in aa_dir.rglob("*.png")}
-    bad = []
+    bad = [f"second sweep: {m}" for m in sweep_failures(manifest2)]
     for name, p in sorted(first.items()):
         q = second.get(name)
         if q is None:
