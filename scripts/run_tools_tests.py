@@ -77,7 +77,11 @@ EXCLUDE = {
     "scripts/test_linux_clean_install.py",
 }
 
-PYTEST = [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+# Test children run under the console python.exe (console_child.python_exe()), never pythonw: the mc2-main-verify task runs
+# pyw -> pythonw, and under pythonw every test that spawns sys.executable loses its child's stdout and exit code (main bc4181935
+# RED 12-19 01:30: test_console_child, test_deploy_build_layout, test_quiet_output failed only under pythonw).
+PY = console_child.python_exe()[0]
+PYTEST = [PY, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
           "--tb=short", "-rfEs"]
 # box_hygiene: 479 s alone, over 600 s under precheck load; --timeout-s / env override. owner 12-17 12:25: 1.25x the worst completed run is
 # under this (the whole tools_tests row completed in 455.9 s, E:/mc2-live/proofs/merge-gate/20261217-021523/gate.log), so it stays.
@@ -444,7 +448,7 @@ def _run_module_once(mod: str, env=None, workers: int = 0) -> tuple[str, int, li
         if rc == 5 and re.search(r"\b[1-9]\d* skipped\b", text):
             rc = 0  # module-level pytest.skip: no collected tests, not a script
         if rc == 5:  # nothing collected: script-style test, run it directly
-            p = subprocess.run([sys.executable, "-B", mod], cwd=ROOT,
+            p = subprocess.run([PY, "-B", mod], cwd=ROOT,
                                capture_output=True, text=True, encoding="utf-8", errors="replace",
                                timeout=TIMEOUT_S, env=env,
                                **console_child.child_kwargs(redirected=True))
