@@ -453,7 +453,18 @@ fi
 rm -f "$STAGE/engine/shaders/vulkan/pipeline_recipes.seed"
 if [ "$SEED_MANIFEST" = "AUTO" ]; then
     SEED_MANIFEST="$(mktemp -d)/pipeline_recipes.bin"
+    # An incremental lane has no loose/stock paks (release_incremental SKIP_BASE; stage_paks put the verified ones in the stage), so the
+    # recording run would mount empty FSTs and die on its first read (lane 711). Hardlink the staged paks in for the run only (no pak copy or rewrite).
+    SEED_PAKS=()
+    if [ -n "$PRIOR_ZIPS" ]; then
+        mkdir -p "$DEPLOY/paks"
+        for pak in loose.mc2pak stock.mc2pak pack-manifest.json; do
+            ln "$STAGE/gamedata/paks/$pak" "$DEPLOY/paks/$pak" || { echo "[seed] FAIL: cannot hardlink the staged $pak into the lane"; exit 1; }
+            SEED_PAKS+=("$DEPLOY/paks/$pak")
+        done
+    fi
     py -3 "$REPO/tools/record_pipeline_seed.py" --install "$DEPLOY" --out "$SEED_MANIFEST" || { echo "[seed] FAIL: could not record the seed (needs a GPU on this machine); set MC2_RELEASE_NO_SEED=1 to ship without one"; exit 1; }
+    rm -f "${SEED_PAKS[@]}"
 fi
 if [ -n "$SEED_MANIFEST" ]; then
     py -3 "$REPO/tools/make_pipeline_seed.py" --manifest "$SEED_MANIFEST" --exe "$STAGE/engine/mc2.exe"         --shaders "$STAGE/engine/shaders/vulkan" --force-validate --install "$STAGE/engine/shaders/vulkan"         || { echo "[seed] FAIL: the manifest does not belong to this mc2.exe; record a new one (see --help)"; exit 1; }
