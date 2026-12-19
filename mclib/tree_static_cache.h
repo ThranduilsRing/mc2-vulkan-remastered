@@ -21,7 +21,7 @@ public:
         }
         return decorationOffset_;
     }
-    void endMission() {}
+    void endMission() { radius_.clear(); decorationLoaded_ = false; }
 private:
     std::unordered_map<const void*, float> radius_;
     std::string decorationMission_;
