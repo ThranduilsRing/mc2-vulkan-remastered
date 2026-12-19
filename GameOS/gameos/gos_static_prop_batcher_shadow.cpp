@@ -315,13 +315,14 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
         static uint32_t s_statsTick = 0;
         if (s_statsOn && (++s_statsTick <= 3u || s_statsTick % 120u == 0)) {
             uint64_t inst[kMaxPropLods] = {}, tris[kMaxPropLods] = {};
-            std::unordered_map<uint32_t, std::pair<uint64_t, uint64_t>> perTid;   // tid -> instances, triangles (the per-group line below)
+            struct TidCount { uint64_t inst = 0, tris = 0; };
+            std::unordered_map<uint32_t, TidCount> perTid;   // tid -> instances, triangles (the per-group line below)
             auto countTier = [&](uint32_t tid, const auto& vec) {
                 if (!s_lodMembers.contains(tid) || tid >= s_types.size() || !s_types[tid].source) return;
                 const size_t tier = s_lodMembers.at(tid).tier;
                 inst[tier] += vec.size(); tris[tier] += vec.size() * static_cast<uint64_t>(s_types[tid].source->GetNumTypeTriangles());
                 auto& pt = perTid[tid];
-                pt.first += vec.size(); pt.second += vec.size() * static_cast<uint64_t>(s_types[tid].source->GetNumTypeTriangles());
+                pt.inst += vec.size(); pt.tris += vec.size() * static_cast<uint64_t>(s_types[tid].source->GetNumTypeTriangles());
             };
             for (const auto& [tid, vec] : s_lodOut) countTier(tid, vec);
             uint64_t blendInst = 0;   // instances in the +-8% dither band (submitted at two LODs)
@@ -330,11 +331,11 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 countTier(tid, *tier.blend);
                 blendInst += tier.blend->size();
             });
-            for (const auto& [gsrc, g] : s_lodGroups) {   // per LOD group (one species chain): instances and triangles per tier
+            if (mc2_diag::tagRequested("TREE_LOD_STATS")) for (const auto& [gsrc, g] : s_lodGroups) {   // per LOD group (one species chain): instances and triangles per tier
                 if (!g.tree) continue;
                 uint64_t gi[kMaxPropLods] = {}, gt[kMaxPropLods] = {};
                 for (int tier = 0; tier < g.count && tier < kMaxPropLods; ++tier)
-                    if (auto it = perTid.find(g.target[tier]); it != perTid.end()) { gi[tier] = it->second.first; gt[tier] = it->second.second; }
+                    if (const auto it = perTid.find(g.target[tier]); it != perTid.end()) { const auto& [tidKey, cnt] = *it; (void)tidKey; gi[tier] = cnt.inst; gt[tier] = cnt.tris; }
                 mc2::fmt::print_err("[TREE_LOD_GROUP v1] frame={} base={} inst={} {} {} {} {} tris={} {} {} {} {}\n", mainView.frame, mc2::fmt::as_u64(g.target[0]),
                     mc2::fmt::as_u64(gi[0]), mc2::fmt::as_u64(gi[1]), mc2::fmt::as_u64(gi[2]), mc2::fmt::as_u64(gi[3]), mc2::fmt::as_u64(gi[4]),
                     mc2::fmt::as_u64(gt[0]), mc2::fmt::as_u64(gt[1]), mc2::fmt::as_u64(gt[2]), mc2::fmt::as_u64(gt[3]), mc2::fmt::as_u64(gt[4]));
