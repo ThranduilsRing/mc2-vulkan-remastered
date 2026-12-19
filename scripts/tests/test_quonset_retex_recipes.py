@@ -42,3 +42,18 @@ def test_texture_root_flag_prepends(tmp_path):
     assert out["texture_roots"][0].endswith("128") and out["texture_roots"][1] == "X:/mod/data/tgl/128"
     assert recipe["texture_roots"] == ["X:/mod/data/tgl/128"]   # the loaded recipe is not mutated
     assert cook.with_texture_roots(recipe, []) is recipe
+
+
+def test_no_authored_lod1(tmp_path):
+    """713: 242's override carried the stock 10-face LOD1 (QuonsetL1) as an authored LOD; the engine switched to it at day
+    poses (alt 350-650, even at distance 5000), drawing a flat box with dark faces. Stock draws LOD0 there, so the retex
+    packs carry no LOD1."""
+    import pytest
+    recipe = _load("a")
+    if not Path(recipe["srcdata"]).is_dir() or not Path(recipe["assets"][0]["slots"][0]["normal"]).is_file():
+        pytest.skip("srcdata or CC0 source textures not on this host")
+    out = cook.cook(cook.with_texture_roots(recipe, [Path(recipe["srcdata"]) / "128"]), tmp_path / "pkg", compress=False)
+    models = json.loads((out / "data/model_overrides/models.json").read_text(encoding="utf-8"))
+    assert len(models["overrides"]) == 2
+    for rec in models["overrides"]:
+        assert not rec.get("lods"), rec["replaces"]

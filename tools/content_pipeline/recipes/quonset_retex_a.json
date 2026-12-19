@@ -48,7 +48,8 @@
           ],
           "reviewNote": "LIGHTING-03.2 option A: stock geometry, colour, windows and damage kept; CC0 corrugated relief on the upper roof strip of the shared A_Quonset.tga atlas only. Dielectric rust. Owner look pending (no default use)."
         }
-      ]
+      ],
+      "stockLods": false
     },
     {
       "frontend": "stock_ase",
@@ -92,7 +93,8 @@
           ],
           "reviewNote": "LIGHTING-03.2 option A: stock geometry, colour, windows and damage kept; CC0 corrugated relief on the upper roof strip of the shared A_Quonset.tga atlas only. Dielectric rust. Owner look pending (no default use)."
         }
-      ]
+      ],
+      "stockLods": false
     }
   ]
 }

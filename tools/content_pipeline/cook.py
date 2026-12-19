@@ -45,7 +45,7 @@ def build_asset(spec, recipe, work):
         return stock_ase.to_ir(spec["prop"], srcdata=recipe["srcdata"], texture_roots=roots,
                                slots=spec.get("slots", []), kind=spec.get("kind", "building"),
                                work_dir=work / spec["prop"], destroyed=spec.get("destroyed", True),
-                               exclude=spec.get("excludeNodes", []))
+                               exclude=spec.get("excludeNodes", []), lods=spec.get("stockLods", True))
     if front == "gltf":
         destroyed = spec.get("destroyed")
         dependencies = []
