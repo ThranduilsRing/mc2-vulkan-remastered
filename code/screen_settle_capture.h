@@ -9,17 +9,20 @@
 namespace mc2::screen_settle {
 
 // Logistics front-end grid cells (MissionBegin::screens[x][y]); the first name of a cell is its canonical id.
-struct ScreenCell { const char* name; int x; int y; };
+struct ScreenCell { const char* name; int x; int y; int page = 0; };
 inline constexpr int kPromotionCell = -4;
+// Options pages share one grid cell; the page tells them apart (0 = the main Graphics rows, also every other screen).
+inline constexpr int kPageAdvanced = 1, kPageControls = 2, kPageAccessibility = 3;
+inline int g_optionsPage = 0;   // written by OptionsGraphics each frame, read by MainMenu::render for the Options cell
 inline constexpr ScreenCell kScreens[] = {
     {"mainmenu", -1, -1},
     {"game_rules", -5, -5},
     {"game_rules_advanced", -5, -5},   // Game Rules with the Advanced panel open
     {"game_rules_advanced_custom", -5, -5},   // the same with a few knobs away from stock
     {"options", -6, -6},
-    {"options_advanced", -6, -6},   // Options > Graphics opened on its ADVANCED page
-    {"options_controls", -6, -6},   // Options > Graphics opened on its CONTROLS page
-    {"options_accessibility", -6, -6},   // ... and on its ACCESSIBILITY page (ACCESS-07)
+    {"options_advanced", -6, -6, kPageAdvanced},   // Options > Graphics opened on its ADVANCED page
+    {"options_controls", -6, -6, kPageControls},   // Options > Graphics opened on its CONTROLS page
+    {"options_accessibility", -6, -6, kPageAccessibility},   // ... and on its ACCESSIBILITY page (ACCESS-07)
     {"loadgame", -3, -3},
     {"loadsave", -3, -3},   // the saved-game Load dialog (MC2_BOOT_TO_SCREEN=loadsave); the campaign picker is loadgame
     {"encyclopedia", -2, -2},
@@ -86,8 +89,8 @@ public:
     enum class State { Off, Waiting, Settling, Requested, Done, Failed };
     enum class Action { None, Capture, Fail };
 
-    void arm(int cellX, int cellY, int settleFrames, int maxWaitFrames) {
-        x_ = cellX; y_ = cellY; settle_ = settleFrames; maxWait_ = maxWaitFrames;
+    void arm(int cellX, int cellY, int settleFrames, int maxWaitFrames, int page = 0) {
+        x_ = cellX; y_ = cellY; page_ = page; settle_ = settleFrames; maxWait_ = maxWaitFrames;
         settled_ = 0; frames_ = 0; state_ = State::Waiting; reason_ = "";
     }
     bool armed() const { return state_ != State::Off; }
@@ -97,10 +100,10 @@ public:
     const char* reason() const { return reason_; }
     bool finished() const { return state_ == State::Done || state_ == State::Failed; }
 
-    Action onFrame(int curX, int curY) {
+    Action onFrame(int curX, int curY, int page = 0) {
         if (state_ == State::Off || state_ == State::Requested || finished()) return Action::None;
         ++frames_;
-        if (curX == x_ && curY == y_) {
+        if (curX == x_ && curY == y_ && page == page_) {
             state_ = State::Settling;
             if (++settled_ >= settle_) { state_ = State::Requested; return Action::Capture; }
             return Action::None;
@@ -129,13 +132,13 @@ public:
 
 private:
     Action fail(const char* why) { state_ = State::Failed; reason_ = why; return Action::Fail; }
-    int x_ = 0, y_ = 0, settle_ = 0, maxWait_ = 0, settled_ = 0, frames_ = 0;
+    int x_ = 0, y_ = 0, page_ = 0, settle_ = 0, maxWait_ = 0, settled_ = 0, frames_ = 0;
     State state_ = State::Off;
     const char* reason_ = "";
 };
 
 // Engine hooks (code/missionbegin.cpp). The engine-free state machine above is what the doctest pins.
-void tickFrontEnd(int curX, int curY);   // MissionBegin::render, once per front-end frame (-1,-1 while the main menu/splash is up)
+void tickFrontEnd(int curX, int curY, int page = 0);   // MissionBegin::render, once per front-end frame (-1,-1 while the main menu/splash is up)
 bool promotionCaptureActive();           // MC2_SHOT_SCREEN=promotion: hold the soak's results dismissal until the panel is photographed
 void promotionTick(bool panelUp);        // PilotReviewScreen::render, once per frame; panelUp = the promotion area is on screen
 void onMissionStarted();              // logistics finished (mission launching): a still-pending capture fails

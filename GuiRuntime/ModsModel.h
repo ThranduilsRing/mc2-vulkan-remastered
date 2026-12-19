@@ -18,6 +18,8 @@ struct PackRow {
     std::string id, kind, group, status;   // status is empty for a usable pack, else the player-facing problem text
     bool enabled = false;
     bool texture() const { return group == kTextureGroup; }
+    // Only a pack with no validation problem and an id that stays one ModDeps entry may be picked (a comma would split into two dependencies).
+    bool selectableTexture() const { return texture() && status.empty() && id.find(',') == std::string::npos; }
 };
 
 inline std::vector<PackRow> listPacks(const std::filesystem::path& modsRoot, std::string_view deps) {

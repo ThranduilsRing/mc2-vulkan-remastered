@@ -205,10 +205,20 @@ std::expected<void, int> CPrefs::saveStrings(const std::vector<std::pair<std::st
 
 std::expected<void, int> CPrefs::restore(const CPrefs& opened) {
     const bool saved = sourceText_ != opened.sourceText_;
+    // The on-disk baseline (sourceText_, loadedValues_, loadedDefault_) only moves to the opening state once the write took: a failed
+    // restore keeps it, so a retry still sees the file differ from the opening text and writes it.
+    const auto diskText = std::move(sourceText_);
+    const auto diskValues = std::move(loadedValues_);
+    const bool diskDefault = loadedDefault_;
+    const auto diskKeyboard = loadedKeyboard_;
     *this = opened;
     if (!saved) return {};
-    if (sourceText_.empty()) return save();   // there was no options.cfg: write the opening values
-    return writeText(sourceText_);
+    auto written = sourceText_.empty() ? save()   // there was no options.cfg: write the opening values
+                                       : writeText(sourceText_);
+    if (!written) {
+        sourceText_ = diskText; loadedValues_ = diskValues; loadedDefault_ = diskDefault; loadedKeyboard_ = diskKeyboard;
+    }
+    return written;
 }
 
 std::expected<void, int> CPrefs::writeText(std::string text) {

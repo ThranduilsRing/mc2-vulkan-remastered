@@ -60,7 +60,7 @@ void drawWindow() {
     if (ImGui::BeginCombo("Texture pack", pack.empty() ? "None" : pack.c_str())) {
         std::optional<std::string> picked;
         if (ImGui::Selectable("None", pack.empty())) picked = std::string();
-        for (const auto& row : rows) if (row.texture() && ImGui::Selectable(row.id.c_str(), row.id == pack)) picked = row.id;
+        for (const auto& row : rows) if (row.selectableTexture() && ImGui::Selectable(row.id.c_str(), row.id == pack)) picked = row.id;
         ImGui::EndCombo();
         if (picked && *picked != pack) {
             if (modsmodel::saveTexturePack(saveContentSettings, rows, saved.activeMod, saved.deps, *picked)) { error.clear(); loaded = false; }

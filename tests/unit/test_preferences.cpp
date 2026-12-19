@@ -440,6 +440,30 @@ TEST_CASE("Atomic write/CPrefs commit keeps options.cfg through an interrupted r
     CHECK(reloaded.MusicVolume == prefs.MusicVolume);
 }
 
+// Astra #146: a failed restore must not adopt the opening baseline, or the retry sees "nothing to restore" and the changed file stays on disk.
+TEST_CASE("Atomic write/CPrefs restore keeps its baseline when the write fails so a retry still restores") {
+    ScratchDirectory scratch;
+    const auto originalRuntime = mc2::options::runtimePreferences();
+    const CPrefs originalPrefs = prefs;
+    struct Restore { mc2::options::Preferences runtime; CPrefs previous; ~Restore() { prefs = previous; mc2::options::runtimePreferences() = runtime; } } restore{originalRuntime, originalPrefs};
+    mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile;
+    const std::string text = "FITini\r\n[MechCommander2]\r\nl MusicVolume = 73\r\nFITend\r\n";
+    { std::ofstream file("options.cfg", std::ios::binary); file << text; }
+    REQUIRE(prefs.load() == 0);
+    const CPrefs opened = prefs;
+    prefs.MusicVolume = opened.MusicVolume == 101 ? 102 : 101;
+    REQUIRE(prefs.save().has_value());
+    const std::string changed = slurp("options.cfg");
+    REQUIRE(changed != text);
+
+    mc2::io::stagedWriter() = &failBefore;
+    CHECK_FALSE(prefs.restore(opened).has_value());
+    CHECK(slurp("options.cfg") == changed);
+    mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile;
+    CHECK(prefs.restore(opened).has_value());   // the retry must write the opening text
+    CHECK(slurp("options.cfg") == text);
+}
+
 TEST_CASE("Preferences/engine-row keys round-trip and a default file is left byte-identical") {
     using namespace mc2::options;
     const std::string text = "FITini\n[MechCommander2]\nst FutureModKey = untouched\nl AudioInBackground = 1\nst AudioDevice = \"Speakers (USB DAC)\"\nst GpuUuid = \"0a1b2c\"\nst Monitor = \"DELL U2723QE\"\nst GamepadBindings = \"FIRE1=X;VIEW=B\"\nl Autosave = 2\nl Upscaler = 1\nFITend\n";
