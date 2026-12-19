@@ -1,0 +1,23 @@
+# OWNER-FB-1218 lane 643: reticle on the hull EDGE of the mc2_01 hangar (part 116641) must lock. hangar_edge_commands.txt parks mech 512 20 units further west than
+# hangar_hit_commands.txt (outside the old 7 m pick sphere); the pitch rows hold the reticle level on the building. Read event=mlock in the log.
+wait 1250
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 450
+wait 5
+move 400 450
+wait 10
+move 400 440
+wait 1
+move 400 430
+wait 200
+move 400 420
+wait 1
+move 400 410
+wait 200
+move 400 400
+wait 1
+move 400 390
+wait 200
