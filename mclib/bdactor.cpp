@@ -32,6 +32,7 @@
 #include "mc2fmt.h"
 #include "angular_cull.h"
 #include "../GameOS/gameos/shadow_mover_fit.h"
+#include "../GameOS/gameos/static_caster_set.h"
 #include "../GameOS/gameos/terrain_field_store.h"
 
 // File-scope gate: one gate read per TU, process-start-constant, shared across
@@ -916,8 +917,10 @@ bool BldgAppearance::recalcBounds (void)
 
 	// 649b: a live caster off the view whose sun-swept shadow still meets it keeps being posed and captured (geometry only; the
 	// owners decide whether it is a live caster). The mover map admits by the same swept test (vulkan_mover_shadow.cpp take()).
+	// A demoted static-eligible owner is a live caster too: without it here its off-view shadow is never extracted ShadowOnly.
 	shadowInView = false;
-	if (!inView && eye && bldgShape && !isStaticEligible())
+	if (!inView && eye && bldgShape &&
+		mc2shadow::staticCasterSet().liveShadowCaster(static_cast<const Appearance*>(this), isStaticEligible()))
 	{
 		float sun[3] = {0.0f, 0.0f, 1.0f};
 		gos_GetTerrainLightDir(&sun[0], &sun[1], &sun[2]);

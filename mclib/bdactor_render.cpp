@@ -72,7 +72,7 @@ bool BldgAppearance::castsLiveShadow() const
 {
 	if (!bldgShape || !gos_IsModernShadowPathActive()) return false;
 	if (appearType && mc2WorldMarkerAppearance(appearType->name)) return false;
-	return mc2shadow::staticCasterSet().isMoverOwner(static_cast<const Appearance*>(this)) || !isStaticEligible();
+	return mc2shadow::staticCasterSet().liveShadowCaster(static_cast<const Appearance*>(this), isStaticEligible());
 }
 
 // ShadowOnly view (649b): the body is off the view but its swept shadow meets it. update() posed the shape; capture it, draw nothing.
@@ -568,7 +568,7 @@ bool BldgAppearance::renderIsNoOp() const
 	if (inView || !visible || !seen) return false;
 	const bool marker = appearType && mc2WorldMarkerAppearance(appearType->name);
 	const bool capturesMoverShadow = !marker && gos_IsModernShadowPathActive() &&
-		(mc2shadow::staticCasterSet().isMoverOwner(static_cast<const Appearance*>(this)) || !isStaticEligible());
+		mc2shadow::staticCasterSet().liveShadowCaster(static_cast<const Appearance*>(this), isStaticEligible());
 	return mc2::bldgRenderIsNoOp(inView, marker, capturesMoverShadow, visible && seen);
 }
 
