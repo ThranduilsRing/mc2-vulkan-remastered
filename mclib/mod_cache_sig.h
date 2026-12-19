@@ -26,6 +26,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <string>
+#include <string_view>
 
 struct ModCacheSignature {
     unsigned long long fileCount = 0;
@@ -56,6 +58,31 @@ inline std::optional<ModCacheSignature> parseModCacheSigLine(mc2::czstring line)
 inline void formatModCacheSigLine(const ModCacheSignature& sig,
                                   char* buf, size_t bufLen) {
     std::snprintf(buf, bufLen, "sig %llu %llu", sig.fileCount, sig.maxMtime);
+}
+
+// Cache record "count <n>\n": the newline must be present (a torn write ends the file mid-record) and <n> a
+// nonempty run of digits that fits a bounded int. Anything else is a stale cache (nullopt -> rebuild), never zero.
+inline std::optional<int> parseModCacheCountLine(std::string_view rawLine) {
+    if (rawLine.empty() || rawLine.back() != '\n') return std::nullopt;
+    rawLine.remove_suffix(1);
+    if (!rawLine.empty() && rawLine.back() == '\r') rawLine.remove_suffix(1);
+    if (!rawLine.starts_with("count ")) return std::nullopt;
+    rawLine.remove_prefix(6);
+    if (rawLine.empty() || rawLine.size() > 9) return std::nullopt;
+    int n = 0;
+    for (const char c : rawLine) {
+        if (c < '0' || c > '9') return std::nullopt;
+        n = n * 10 + (c - '0');
+    }
+    return n;
+}
+
+// Absolute mods root with a trailing separator, or nullopt when root + separator + terminator would not fit
+// a buffer of bufSize bytes (the separator is counted before the length check, not after).
+inline std::optional<std::string> modsRootWithSeparator(std::string root, size_t bufSize) {
+    if (root.empty() || root.size() + 2 > bufSize) return std::nullopt;
+    if (root.back() != '\\' && root.back() != '/') root += '/';
+    return root;
 }
 
 #endif // MOD_CACHE_SIG_H
