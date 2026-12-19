@@ -85,6 +85,15 @@ bool due(Trigger& t, Mode mode, double missionSeconds, double intervalSeconds, b
     return false;
 }
 
+bool beginTick(Trigger& t, const void* mission, Mode mode, double missionSeconds, double intervalSeconds, bool blocked, bool onSimWorker)
+{
+    (void)onSimWorker;
+    if (t.mission != mission || missionSeconds < t.lastWriteTime) { t.reset(); t.mission = mission; }
+    return due(t, mode, missionSeconds, intervalSeconds, blocked);
+}
+
+void endTick(Trigger&, double, bool) {}
+
 namespace { Mode g_mode = Mode::Off; }   // static setting, default Off; the options row (lane H) sets it
 
 Mode currentMode() { return g_mode; }

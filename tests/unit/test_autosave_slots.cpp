@@ -94,6 +94,58 @@ TEST_CASE("autosave: triggers - off by default, start once, timed period, blocke
     CHECK_FALSE(autosave::due(t, Mode::Timed, 500.0, 300.0, false));
 }
 
+// Astra HIGH 12-19 #5: a failed write must not consume the trigger (Mission::save returns early below 5 MiB free).
+TEST_CASE("autosave: a failed write leaves the trigger armed and retries later") {
+    using autosave::Mode;
+    int mission = 0;
+    autosave::Trigger t;
+    REQUIRE(autosave::beginTick(t, &mission, Mode::MissionStart, 0.0, 300.0, false, false));
+    autosave::endTick(t, 0.0, false);
+    CHECK_FALSE(autosave::beginTick(t, &mission, Mode::MissionStart, 0.05, 300.0, false, false));   // no retry every tick
+    CHECK(autosave::beginTick(t, &mission, Mode::MissionStart, 60.0, 300.0, false, false));         // space freed: retried
+    autosave::endTick(t, 60.0, true);
+    CHECK_FALSE(autosave::beginTick(t, &mission, Mode::MissionStart, 120.0, 300.0, false, false));  // written once
+
+    autosave::Trigger timed;
+    REQUIRE(autosave::beginTick(timed, &mission, Mode::Timed, 0.0, 300.0, false, false));
+    autosave::endTick(timed, 0.0, true);
+    REQUIRE(autosave::beginTick(timed, &mission, Mode::Timed, 300.0, 300.0, false, false));
+    autosave::endTick(timed, 300.0, false);
+    CHECK(autosave::beginTick(timed, &mission, Mode::Timed, 360.0, 300.0, false, false));   // not pushed to 600
+}
+
+// #5: Mission::save reports nothing; a slot that already existed and was not rewritten is not a successful autosave.
+TEST_CASE("autosave: writeNext fails when the saver left the old slot file in place") {
+    Dir d;
+    d.write("AAAA"); d.age(1, 300);
+    d.write("BBBB"); d.age(2, 200);
+    d.write("CCCC"); d.age(3, 100);
+    CHECK_FALSE(autosave::writeNext(d.dir, [](std::string_view) { return true; }));   // save aborted early, no file written
+    CHECK(slurp(d.dir / "Autosave1.ims") == "AAAA");
+}
+
+// #6: missions reuse one Mission object and each starts at mission time 0.
+TEST_CASE("autosave: every mission gets its mission-start save, even when the last write was at time 0") {
+    using autosave::Mode;
+    int mission = 0;
+    for (Mode mode : {Mode::MissionStart, Mode::Timed}) {
+        autosave::Trigger t;
+        REQUIRE(autosave::beginTick(t, &mission, mode, 0.0, 300.0, false, false));
+        autosave::endTick(t, 0.0, true);
+        CHECK_FALSE(autosave::beginTick(t, &mission, mode, 0.05, 300.0, false, false));
+        CHECK(autosave::beginTick(t, &mission, mode, 0.0, 300.0, false, false));   // next mission, same object
+    }
+}
+
+// #100: the save touches presentation, mouse and progress state, so it never runs on the overlap worker; Main takes it.
+TEST_CASE("autosave: never written on the sim overlap worker, and the worker does not consume the trigger") {
+    using autosave::Mode;
+    int mission = 0;
+    autosave::Trigger t;
+    CHECK_FALSE(autosave::beginTick(t, &mission, Mode::MissionStart, 0.0, 300.0, false, true));
+    CHECK(autosave::beginTick(t, &mission, Mode::MissionStart, 0.0, 300.0, false, false));
+}
+
 TEST_CASE("autosave: the options row maps to a mode and a period") {
     CHECK(autosave::modeFromOption(0) == autosave::Mode::Off);
     CHECK(autosave::modeFromOption(1) == autosave::Mode::MissionStart);
