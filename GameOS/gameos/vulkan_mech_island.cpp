@@ -1160,6 +1160,7 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
       u.poolI[2] = feed.poolMoverMax; u.poolI[3] = feed.poolCompress;
       u.miscI[0] = feed.specDebugMask;
       u.miscI[1] = mechFill;
+      u.miscI[3] = mc2::gate::get<"MC2_LIGHT_LIFT">() > 0 ? 1 : 0;   // OWNERFB-1218-LIGHT: ground vehicles on the mech ambient + fill path
       u.miscI[2] = objectMotion ? static_cast<int>(feed.boneCount) : 0;   // start of the previous-frame palette in the bone array
       mc2_mech_prev_from_cur_clip(u.prevFromCurClip);
       // The generated environment ABI is bound independently of terrain, also in the studio.
@@ -1490,6 +1491,7 @@ static int mech_preview_flush_impl(void* colorView, void* normalView, void* dept
       u.shadeC[0] = feed.aoStrength;       u.shadeC[1] = feed.normalStrength;
       static const int mechFill = mc2::gate::get<"MC2_MECH_FILL">();
       u.miscI[1] = mechFill;
+      u.miscI[3] = mc2::gate::get<"MC2_LIGHT_LIFT">() > 0 ? 1 : 0;   // OWNERFB-1218-LIGHT: ground vehicles on the mech ambient + fill path
       EnvironmentUBO environment; mc2::environment::fillGpu(visualTuning_environment(), 1.0f, environment,
           eye ? eye->currentLighting() : mc2::lighting::LightingState{},
           eye ? eye->bakeReferenceLighting() : mc2::lighting::LightingState{});

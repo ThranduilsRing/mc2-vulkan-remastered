@@ -2712,6 +2712,10 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         const auto& clock = mc2::render_view::clock();
         u.sway[0] = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime -
             (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
+        {   // OWNERFB-1218-LIGHT: 0 = original look, 1 = lift 0.20, 2 = lift 0.35 (day only; the shader scales by darkness)
+            static const int lightLift = mc2::gate::get<"MC2_LIGHT_LIFT">();
+            u.sway[1] = lightLift >= 2 ? 0.35f : (lightLift == 1 ? 0.20f : 0.0f);
+        }
         // VK-PROP-AMBIENT-IBL-1: IBL-SH coeffs (std140 vec3[9] tail, .w pad each) +
         // strength + lightingReady. lightingReady gates the vert shader's real
         // ObjectLights ambientTerm sum; iblShStrength==0.0 short-circuits evalShL2

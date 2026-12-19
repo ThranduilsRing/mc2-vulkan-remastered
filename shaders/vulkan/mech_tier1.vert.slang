@@ -74,7 +74,7 @@ bool GetFalloff(float len, float3 fd, out float falloff) {
 float3 calc_light(int idx, float3 normal, float3 wpos, float3 base_light, int sunAxisMc2Fix, bool legacyVehicle, out float3 sunDirGL, out int sunFound) {
     sunDirGL = float3(0.0);
     sunFound = 0;
-    const int fillMode = legacyVehicle ? 0 : uFrame.miscI.y;   // MC2_MECH_FILL; ground vehicles keep the original look
+    const int fillMode = (legacyVehicle && uFrame.miscI.w == 0) ? 0 : uFrame.miscI.y;   // MC2_MECH_FILL; ground vehicles follow it too unless MC2_LIGHT_LIFT=0
     float3 sunLc = float3(0.0);
     // Keep only the count local: copying the matrix arrays creates private indexed storage.
     ObjectLights ld;
@@ -97,7 +97,7 @@ float3 calc_light(int idx, float3 normal, float3 wpos, float3 base_light, int su
 #endif
         float3 lc = uLights[idx].light_color[i].xyz;
         if (lt == TG_LIGHT_AMBIENT) {
-            if (legacyVehicle) ambient += lc * uEnv.ambRelight.rgb;   // the light row's own ambient, not the environment's; moves like the ground (one-sun rule)
+            if (legacyVehicle && uFrame.miscI.w == 0) ambient += lc * uEnv.ambRelight.rgb;   // the light row's own ambient, not the environment's; moves like the ground (one-sun rule)
         } else if (lt == TG_LIGHT_INFINITE) {
             // One-sun rule (shaders/vulkan/include/one_sun_vk.glsl): shade against the authored sun direction and undo the live pitch in the row colour.
             // The rotation lives in the MC2 world frame; the row direction is a Stuff vector, so go through the exact swizzles and back.
@@ -133,7 +133,7 @@ float3 calc_light(int idx, float3 normal, float3 wpos, float3 base_light, int su
         }
         // TG_LIGHT_TERRAIN: ignored (spec R2, matches GL calc_light).
     }
-    if (fillMode >= 1 && !legacyVehicle) {
+    if (fillMode >= 1) {
         // Hemispheric fill sized from the sun: shade side ~40% of the sun-facing side, sky above, ground bounce below (normal is in the MC2 world frame: z = up, y = north; tests/unit/test_mech_up_axis.cpp).
         float up = clamp(normal.z * 0.5 + 0.5, 0.0, 1.0);
         float3 fill = sunLc * 0.60 * lerp(0.65, 1.0, up);
@@ -263,7 +263,8 @@ VSOut main([[vk::location(0)]] float3 a_position,
     // worldNormal is mc2ToRender(Y-up bone-space normal) = MC2 world frame: .z is up, .y is north (tests/unit/test_mech_up_axis.cpp).
     // Ground vehicles keep their legacy lighting: the row's ambient and sun, no environment ambient; point and spot lights apply (stock vehicles were lit by them).
     bool legacyVehicle = (inst.renderFlags & MECH_RENDER_FLAG_LEGACY_VEHICLE) != 0u;
-    bool mechFill = !legacyVehicle && uFrame.miscI.y >= 1;   // MC2_MECH_FILL applies to mechs only
+    bool vehicleOnMechPath = legacyVehicle && uFrame.miscI.w != 0;   // MC2_LIGHT_LIFT: vehicles share the mech environment ambient and fill (they read darker than mechs in the same light)
+    bool mechFill = (!legacyVehicle || vehicleOnMechPath) && uFrame.miscI.y >= 1;
     float ambUp = worldNormal.z;
     float3 environmentAmbient = uEnv.hemiSky.rgb * uEnv.ambRelight.rgb   // moves like the ground (R x authored/live ambient; one-sun rule)
         * lerp(0.5, 1.0, clamp(ambUp * 0.5 + 0.5, 0.0, 1.0));
@@ -275,7 +276,7 @@ VSOut main([[vk::location(0)]] float3 a_position,
     if (lightsOut) {
         baseLight = environmentAmbient;
     } else if (uFrame.lightingReady != 0) {
-        float3 base = legacyVehicle ? float3(0.0) : environmentAmbient;
+        float3 base = (legacyVehicle && !vehicleOnMechPath) ? float3(0.0) : environmentAmbient;
         float3 litRGB = calc_light(int(inst.lightDataIndex), worldNormal, worldMC2, base, (uFrame.sunAxisMc2Fix != 0 || mechFill) ? 1 : 0, legacyVehicle, output.vMechSunDirGL, output.vMechSunFound);
         baseLight = clamp(litRGB + inst.aRGBHighlight.rgb * inst.aRGBHighlight.a, 0.0, 1.0);
     } else {

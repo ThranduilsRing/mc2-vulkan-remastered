@@ -117,7 +117,13 @@ static bool frontFacing;
 [[vk::binding(6, 0)]] Sampler2DArray<float4> uAlbedoOn[PROP_ALPHA_ON_BUCKETS];
 
 #define vNormalStuff ((kTwoSided == 0 || frontFacing) ? vFrontNormalStuff : vBackNormalStuff)
-#define vArgb ((kTwoSided == 0 || frontFacing) ? vFrontArgb : vBackArgb)
+// OWNERFB-1218-LIGHT: static props (fences, quonsets, buildings) read near-black on their shaded sides; lift the baked lit colour toward
+// white by uFrame.sway.y (MC2_LIGHT_LIFT), scaled by day so a night mission keeps its dark ambient.
+float3 propAmbientLift(float3 lit) {
+    float k = uFrame.sway.y * (1.0 - uEnv.nightState.z);
+    return lit + k * (float3(1.0) - clamp(lit, float3(0.0), float3(1.0)));
+}
+#define vArgb propAmbientLift((kTwoSided == 0 || frontFacing) ? vFrontArgb : vBackArgb)
 
 // This draw's PropPacket row (VS: packetBase + gl_DrawID); the packet table the include declares is read through it.
 #include "include/prop_packet_vk.slang"

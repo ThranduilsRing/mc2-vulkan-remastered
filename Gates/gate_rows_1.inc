@@ -99,6 +99,7 @@ P("MC2_LIGHT_CONE_SPILL", Float, 1.0, "code", "", "", passthrough | clampRange(0
 L(Lead0Kill, "MC2_LIGHT_GRID", Bool, true, "terrain", "", "LIGHT-CLUSTER-PERF-1: world-space XY light GRID over the per-frame terrain light pool.", passthrough | verified | registry(Feature, "MC2_FEATURE_LIGHT_GRID", -1, true)),
 // history: docs/gate-history.md#MC2_LIGHT_GRID_DIM
 P("MC2_LIGHT_GRID_DIM", Int, 64, "terrain", "", "LIGHT-CLUSTER-PERF-1 knob: cells per axis for the light grid (grid is DIM x DIM over the XY bbox of this frame's packed lights).", passthrough | range(2, 256) | verified | registry(Trace, "MC2_TUNE_LIGHT_GRID_DIM", -1, false)),
+P("MC2_LIGHT_LIFT", Int, 1, "props", "", "Day ambient lift on props and vehicle mech-path lighting. 0 original, 1 lift 0.20, 2 lift 0.35.", clampRange(0, 2) | verified),
 // NIGHT-LIGHT-POOLS-3: overlapping pool sums are tone-compressed instead of
 // hard-clamped (5-mech group pools no longer flat-top a saturated blob).
 // history: docs/gate-history.md#MC2_LIGHT_POOL_COMPRESS
