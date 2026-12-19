@@ -1,4 +1,5 @@
 #include "vk_pipeline_warm.h"
+#include "vk_pipeline_warm_checks.h"
 #include "Gates/gate.h"
 #include "Platform/Thread.hpp"
 #include "diagnostic_trace.h"
@@ -333,23 +334,18 @@ struct Device {
     VkSubgroupFeatureFlags subgroupOps = 0; VkShaderStageFlags subgroupStages = 0;
 };
 Device& device() { static auto* d = new Device; return *d; }
-struct SpvReq { std::vector<uint32_t> caps; std::vector<std::string> exts; };
-SpvReq scanSpv(const std::vector<uint32_t>& w) {
-    SpvReq r; size_t i = 5;
-    while (i < w.size()) {
-        const uint32_t op = w[i] & 0xffff, n = w[i] >> 16; if (!n || i + n > w.size()) break;
-        if (op == 17) r.caps.push_back(w[i + 1]);
-        else if (op == 10) r.exts.emplace_back(reinterpret_cast<const char*>(&w[i + 1]), strnlen(reinterpret_cast<const char*>(&w[i + 1]), (n - 1) * 4));
-        else if (op == 14) break;   // OpMemoryModel ends the capability header
-        i += n;
-    }
-    return r;
+// The stage list shape a replay indexes (checked for every recipe, also one this device recorded: the file is still just bytes).
+const char* structuralProblem(const Entry& e) {
+    std::vector<uint32_t> st; st.reserve(e.stages.size());
+    for (auto& s : e.stages) st.push_back(static_cast<uint32_t>(s.stage));
+    return stageShapeProblem(e.compute, st);
 }
 // nullptr when the device can run the recipe, else the reason (fail closed: anything not recognised is a reason).
 const char* validate(const Entry& e) {
     const Device& d = device(); const DeviceCaps& c = d.caps;
     if (e.flags != 0) return "pipeline_flags";
     if (e.has & H_TESS) return "tessellation";
+    if (const auto bad = structuralProblem(e)) return bad;
     VkShaderStageFlags stagesSeen = 0;
     for (auto& st : e.stages) {
         if (st.stage != VK_SHADER_STAGE_VERTEX_BIT && st.stage != VK_SHADER_STAGE_FRAGMENT_BIT && st.stage != VK_SHADER_STAGE_COMPUTE_BIT) return "stage";
@@ -357,6 +353,7 @@ const char* validate(const Entry& e) {
         std::shared_ptr<const std::vector<uint32_t>> code;
         { auto& s = store(); std::lock_guard l(s.m); const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) return "missing_spirv"; code = std::get<1>(*it); }
         const SpvReq rq = scanSpv(*code);
+        if (!rq.ok) return "spv_malformed";
         for (const uint32_t cap : rq.caps) switch (cap) {
             case 1: case 49: case 50: break;   // Shader, ImageQuery, DerivativeControl
             case 61: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BASIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
@@ -480,6 +477,7 @@ bool replay(Pool& p, const Entry& e) {
         ci.pushConstantRangeCount = static_cast<uint32_t>(e.layout.push.size()); ci.pPushConstantRanges = e.layout.push.data();
         ok = origCreateLayout(p.dev, &ci, nullptr, &pl) == VK_SUCCESS;
     }
+    if (e.compute && stages.size() != 1) ok = false;   // a compute recipe is one stage (never index an empty list)
     if (ok && e.compute) {
         VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO}; ci.flags = e.flags; ci.stage = stages[0]; ci.layout = pl;
         ok = vkCreateComputePipelines(p.dev, p.cache, 1, &ci, nullptr, &pipe) == VK_SUCCESS;
@@ -719,7 +717,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         if (!capsHash) continue;
         const bool trusted = *capsHash == device().capsHash;
         for (auto& e : raw) {
-            if (!trusted) if (const auto why = validate(*e)) { ++dropped; ++reasons[why]; continue; }
+            if (const auto why = trusted ? structuralProblem(*e) : validate(*e)) { ++dropped; ++reasons[why]; continue; }
             (pass ? fromSeed : fromUser) += 1; if (stale) { ++fromOlderBuild; staleKeys.insert(e->key); } loaded.push_back(std::move(e));
         }
     }

@@ -93,7 +93,8 @@ uint64_t TextureResidency::legacyUiId(uint32_t gosHandle, uint32_t width, uint32
     // A BC7 chain uploads every level when mips are wanted; every other caller (UI) takes level 0 only.
     const bool bc7=format==VK_FORMAT_BC7_UNORM_BLOCK || format==VK_FORMAT_BC7_SRGB_BLOCK;
     const uint32_t levels=bc7 && mipmaps && mipCount>1 ? mipCount : 1;
-    const size_t count=bc7 && bytes->size()>mc2tex::bc7LevelBytes(width,height) ? mc2tex::bc7ChainBytes(width,height,levels) : bytes->size();
+    size_t count=bytes->size();
+    if (bc7) { const auto n=mc2tex::bc7UploadCount(width,height,levels,bytes->size()); if (!n) return 0; count=*n; }   // a truncated chain is refused, never read past the vector
     auto& e=legacyUi_[gosHandle | (static_cast<uint64_t>(displaySpace | (mipmaps<<1))<<32)];
     settlePendingUiTexture(e,[this](auto h) { return service_.isLive(h); },
                            [this](auto h) { return contains(h); },[this](auto h) { return ready(h); });
