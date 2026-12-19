@@ -497,11 +497,12 @@ static bool treeHideMatches(std::string_view modelName) {
 // group, so the chain extends and the tables keep one use per target; an equal or shorter chain changes nothing.
 static void publishLodGroup(uint32_t base, const PropLodGroup& g, bool tree) {
     if (const auto old = s_lodGroups.find(base); old != s_lodGroups.end()) {
-        if (old->second.count >= g.count) return;
-        for (int k = 0; k < old->second.count; ++k) {
-            const uint32_t target = old->second.target[k];
+        const auto& [oldBase, oldGroup] = *old;
+        if (oldGroup.count >= g.count) return;
+        for (int k = 0; k < oldGroup.count; ++k) {
+            const uint32_t target = oldGroup.target[k];
             s_lodMembers.erase(target);
-            if (const auto uses = s_lodTargetUses.find(target); uses != s_lodTargetUses.end() && --uses->second == 0) s_lodTargetUses.erase(uses);
+            if (const auto uses = s_lodTargetUses.find(target); uses != s_lodTargetUses.end() && --std::get<1>(*uses) == 0) s_lodTargetUses.erase(uses);
         }
         s_lodGroups.erase(old);
     }
