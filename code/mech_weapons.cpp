@@ -181,6 +181,12 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 	long attackChance = static_cast<long>(calcAttackChance(target, aimLocation, targetTime, weaponIndex, 0.0, &range, targetPoint));
 	long hitRoll = RandomNumber(100);
 	if (target && mc2::pilot::isPossessed(this) && mc2::pilot::forcedSection() >= 0) { attackChance = 100; hitRoll = 0; }   // pilot-aimed: the ray struck the target, no to-hit roll (a lock-only shot takes the stock roll)
+	// OWNER-FB-1218: a missile rack rolls each missile on its own (rack-1 extra sim draws). The salvo is a hit when any missile hits;
+	// the shot's roll is rewritten so the stock hit/miss branches below follow that outcome.
+	long salvoRack = 0;
+	const long salvoHits = WeaponBolt::rollMissileSalvo(inventory[weaponIndex].masterID, hitRoll, attackChance, salvoRack);
+	if (salvoHits >= 0) hitRoll = salvoHits > 0 ? 0 : (attackChance > 0 ? attackChance : 1);
+	WeaponBolt::setSalvoPlan(salvoHits);
 	if (target)
 	{
 		if (target->getTeamId() == TEAM2) {
@@ -264,7 +270,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 							 hitLocation,
 							 entryAngle);
 			Assert((static_cast<float>((static_cast<long>((curShotInfo.damage / 0.25)))) * 0.25) == curShotInfo.damage, 0, " WeaponHitChunk.build: damage round error ");
-			dmgDone = curShotInfo.damage;
+			dmgDone = (salvoHits >= 0 && salvoRack > 0) ? curShotInfo.damage * static_cast<float>(salvoHits) / static_cast<float>(salvoRack) : curShotInfo.damage;
 
 			if (MPlayer && MPlayer->isServer()) {
 				WeaponFireChunk chunk;

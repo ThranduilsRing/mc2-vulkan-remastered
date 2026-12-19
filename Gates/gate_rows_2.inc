@@ -22,7 +22,7 @@ G("MC2_MECH_VERTEX_PULL", Bool, false, "mech", "", "SHADERIZE-03: one instanced 
 L(Lead0Kill, "MC2_MECH_VIEWUNIFORMS", Bool, true, "mech", "", "", verified),
 L(Lead0, "MC2_MENU_CANARY_SKIP_INTRO", Bool, false, "code", "", "", passthrough | verified),
 L(Lead0, "MC2_MISSILE_SALVO_GPU", Bool, false, "code", "", "Dispatch missile salvo GPU expansion for validation with CPU rendering still active.", passthrough | verified),
-L(Lead0, "MC2_MISSILE_SALVO_PER_BOLT", Bool, false, "code", "", "MECHS-FX-09: one stock rocket model per missile bolt (LRM5 salvo 5 rockets, not 24; SRM4 4, not 16). Game and toy. Look change: off until the owner OKs it.", passthrough | verified),
+L(Lead0Kill, "MC2_MISSILE_SALVO_PER_BOLT", Bool, true, "code", "", "One rocket per missile bolt, each flying to its own impact (owner YES 12-06/12-18). =0 restores the rack-per-bolt draw.", passthrough | verified),
 L(Presence, "MC2_MISSION_CYCLE_TEST", Bool, false, "code", "", "", passthrough | verified),
 // MissionIntroLegacyRender (TRACKV-CI-GATE-RESTORE-1)
 L(Presence, "MC2_MISSION_SPLIT", Bool, false, "code", "", "", passthrough | verified),

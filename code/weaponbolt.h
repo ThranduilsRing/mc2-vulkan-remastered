@@ -419,6 +419,14 @@ class WeaponBolt : public GameObject
 
 		void splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourceHS, long targetHS);
 
+		// Per-missile hit roll (OWNER-FB-1218). Returns how many missiles of this rack hit (0..rack), drawing rack-1 extra rolls
+		// from the sim stream after the shot's own roll; -1 = this shot keeps the stock single roll (not a missile rack, Streak,
+		// defensive, rack of one, or multiplayer, whose fire chunk cannot carry a partial salvo). rack receives the rack size.
+		static long rollMissileSalvo (long masterId, long hitRoll, long attackChance, long& rack);
+		// Transient, never saved: the hits of the salvo whose head bolt connects next (consumed by that bolt's splitSalvo).
+		static void setSalvoPlan (long hits) { pendingSalvoHits = hits; }
+		static inline long pendingSalvoHits = -1;
+
 		// fireWeapon calls after connect() resets the flag, only for gated successful aimed hits.
 		void setAimedTarget (GameObjectWatchID tgtWID)
 		{

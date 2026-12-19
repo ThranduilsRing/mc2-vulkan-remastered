@@ -1,0 +1,49 @@
+#pragma once
+// Per-missile hit rolls for a missile rack (OWNER-FB-1218). The first missile uses the weapon's existing hit roll; every further
+// missile draws one more roll from the simulation stream, in index order, so the draw count depends only on the weapon.
+#include <cstdint>
+#include <cmath>
+
+namespace mc2::combat {
+
+struct SalvoRoll { int hits = 0; };
+
+// firstRoll: the shot's own 0..99 roll (missile 0). draw100: callable returning the next 0..99 roll from the sim stream.
+template <class Draw>
+inline SalvoRoll rollSalvo(long firstRoll, long attackChance, int rack, Draw&& draw100)
+{
+    SalvoRoll out;
+    if (rack < 1) return out;
+    if (firstRoll < attackChance) ++out.hits;
+    for (int i = 1; i < rack; ++i)
+        if (draw100() < attackChance) ++out.hits;
+    return out;
+}
+
+// Which missile indices hit: spread evenly over the rack so the visual interleave does not depend on which roll hit.
+// Bit 0 is set whenever hits > 0 (the head bolt of a hitting salvo is a hit); popcount == hits.
+inline uint64_t spreadMask(int hits, int rack)
+{
+    if (rack < 1 || hits < 1) return 0;
+    if (rack > 64) rack = 64;
+    if (hits > rack) hits = rack;
+    uint64_t mask = 0;
+    for (int i = 0; i < rack; ++i) {
+        const int lo = (i * hits + rack - 1) / rack;
+        const int hi = ((i + 1) * hits + rack - 1) / rack;
+        if (hi > lo) mask |= uint64_t{1} << i;
+    }
+    return mask;
+}
+
+// Fixed ground scatter (world units) for missile i of a missed salvo: golden-angle spiral, radius 6..14. No RNG.
+struct ScatterOffset { float x = 0.0f; float y = 0.0f; };
+inline ScatterOffset scatterOffset(int i)
+{
+    constexpr float kGolden = 2.39996323f;
+    const float radius = 6.0f + 8.0f * static_cast<float>(i % 8) / 7.0f;
+    const float angle = kGolden * static_cast<float>(i + 1);
+    return {radius * std::cos(angle), radius * std::sin(angle)};
+}
+
+} // namespace mc2::combat
