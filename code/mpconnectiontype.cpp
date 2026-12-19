@@ -8,6 +8,7 @@ MPConnectionType.cpp			: Implementation of the MPConnectionType component.
 \*************************************************************************************************/
 
 #include"mpconnectiontype.h"
+#include "mp_ui_guards.h"
 #include"prefs.h"
 #include"inifile.h"
 // sebi
@@ -630,8 +631,9 @@ void aTcpipPanel::update()
 			{
 				if ( bFoundConnection )
 				{
-					long sessionCount;
+					long sessionCount = 0;
 					MC2Session* pSessions =  MPlayer->getSessions( sessionCount );
+					sessionCount = mc2::mpui::usableSessionCount( pSessions, sessionCount );
 					if ( sessionCount )
 					{
 						bConnectingDlg = 0;
@@ -667,8 +669,9 @@ void aTcpipPanel::update()
 		{
 			connectingTime += frameLength;
 
-			long sessionCount;
+			long sessionCount = 0;
 			MC2Session* pSessions =  MPlayer->getSessions( sessionCount );
+					sessionCount = mc2::mpui::usableSessionCount( pSessions, sessionCount );
 			if ( sessionCount )
 			{
 				bFoundConnection = true;

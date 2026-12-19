@@ -8,6 +8,8 @@
 #include"chatwindow.h"
 #include"mclib.h"
 #include"multplyr.h"
+#include "mp_ui_guards.h"
+#include <iterator>
 #include "../res/resource.h"
 #include "mc2fmt.h"
 
@@ -82,7 +84,7 @@ int ChatWindow::initInstance()
 	ChatMessageItem item;
 	float itemHeight = item.height();
 
-	maxItems = listBox.height()/itemHeight;
+	maxItems = mc2::mpui::clampChatCapacity( static_cast<long>(listBox.height()/itemHeight), static_cast<long>(std::size(listItems)) );
 
 	edits[0].limitEntry( 128 );
 	edits[0].setSelectedColor( 0xffffffff );
@@ -198,14 +200,13 @@ void ChatWindow::update()
 		rects[2].setColor( rects[2].getColor( ) | 0xff000000 );
 	
 
-	char* chatTexts[MAX_STORED_CHATS];
-	long playerIDs[MAX_STORED_CHATS];
-
-	long count = MAX_STORED_CHATS;
-	MPlayer->getChatMessages( chatTexts, playerIDs, count );
+	mc2::mpui::ChatSnapshot<MAX_STORED_CHATS> chat;
+	chat.count = MAX_STORED_CHATS;
+	MPlayer->getChatMessages( chat.texts, chat.playerIDs, chat.count );
+	chat.count = chat.usableCount();
 	
-	refillListBox( listBox, chatTexts, playerIDs, listItems, curItem, count, maxItems );
-	refillListBox( chatWidget.listBox, chatTexts, playerIDs, chatWidget.listItems, chatWidget.curItem, count, 128 );
+	refillListBox( listBox, chat.texts, chat.playerIDs, listItems, curItem, chat.count, maxItems );
+	refillListBox( chatWidget.listBox, chat.texts, chat.playerIDs, chatWidget.listItems, chatWidget.curItem, chat.count, 128 );
 
 
 	// now do the same for the chat widget....

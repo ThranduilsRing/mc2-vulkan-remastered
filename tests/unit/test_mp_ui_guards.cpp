@@ -36,7 +36,14 @@ TEST_CASE("mp ui #19 chat snapshot starts empty")
 	CHECK(snap.texts[15] == nullptr);
 	CHECK(snap.playerIDs[15] == 0);
 	snap.count = 99;
+	CHECK(snap.usableCount() == 0); // a stub left the text pointers null
+	char text[] = "hi";
+	for (auto& t : snap.texts)
+		t = text;
 	CHECK(snap.usableCount() == 16);
+	snap.texts[3] = nullptr;
+	CHECK(snap.usableCount() == 3);
+	snap.texts[3] = text;
 	snap.count = -3;
 	CHECK(snap.usableCount() == 0);
 	const auto cpp = source("code/chatwindow.cpp");

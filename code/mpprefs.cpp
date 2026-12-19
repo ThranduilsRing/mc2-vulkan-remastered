@@ -20,6 +20,8 @@ mpprefs.cpp			: Implementation of the mpprefs component.ef
 #include"gamesound.h"
 #include"chatwindow.h"
 #include "mc2fmt.h"
+#include "mp_ui_guards.h"
+namespace { mc2::mpui::ColorSnapshot s_entryColors; }
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <string_view>
 
@@ -198,7 +200,7 @@ void MPPrefs::begin()
 			else
 			{
 				long index = comboBox[2].AddItem( pItem.release() );
-				if ( strstr( leaf, prefs.insigniaFile ) )
+				if ( mc2::mpui::insigniaNamesEqual( leaf, prefs.insigniaFile ) )
 				{
 					comboBox[2].SelectItem( index );
 					insigniaBmp.setTexture( path );
@@ -455,6 +457,7 @@ void MPPrefs::updateBaseColors( std::span<const MC2Player> players, bool bDrawRe
 	}
 
 	MC2Player* pInfo = MPlayer->getPlayerInfo( MPlayer->commanderID );
+	s_entryColors.capture( pInfo->baseColor[BASECOLOR_PREFERENCE], pInfo->stripeColor );
 
 	rects[BASE_RECT].setColor(  MPlayer->colors[pInfo->baseColor[BASECOLOR_PREFERENCE]] );
 
@@ -655,7 +658,9 @@ void MPPrefs::cancelSettings()
 
 	strcpy( pInfo->unitName, prefs.unitName[0] );
 	strcpy( pInfo->insigniaFile, prefs.insigniaFile );
+	s_entryColors.restore( pInfo->baseColor[BASECOLOR_PREFERENCE], pInfo->stripeColor );
 
+	MPlayer->sendPlayerUpdate( nullptr, 6, -1 );
 	MPlayer->sendPlayerUpdate( nullptr, 5, -1 );
 	prefs.save();
 
@@ -680,11 +685,13 @@ int aBmpListItem::setBmp( mc2::czstring pFileName )
 	FullPathFileName path;
 	path.init(path2insignia, pFileName, ".tga" );
 
-	TGAFileHeader header;
+	TGAFileHeader header = {};
 	File file;
 	if ( NO_ERR == file.open( path ) )
 	{
-		file.read( reinterpret_cast<BYTE*>(&header), sizeof( header ) );
+		const long bytesRead = file.read( reinterpret_cast<BYTE*>(&header), sizeof( header ) );
+		if ( !mc2::mpui::tgaHeaderReadComplete( bytesRead, sizeof( header ) ) )
+			return 0;
 		if ( header.width != 32 || header.height != 32 || header.pixel_depth < 24 )
 			return 0;
 	}

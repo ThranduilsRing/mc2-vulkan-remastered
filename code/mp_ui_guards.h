@@ -30,12 +30,15 @@ struct ChatSnapshot
 	long playerIDs[N] = {};
 	long count = 0;
 
-	// Never trust a count a backend wrote: clamp to what the arrays hold.
+	// Never trust a count a backend wrote: clamp to what the arrays hold and stop at the
+	// first entry that has no text.
 	long usableCount() const
 	{
-		if (count < 0)
-			return 0;
-		return count > static_cast<long>(N) ? static_cast<long>(N) : count;
+		long n = count < 0 ? 0 : (count > static_cast<long>(N) ? static_cast<long>(N) : count);
+		for (long i = 0; i < n; ++i)
+			if (!texts[i])
+				return i;
+		return n;
 	}
 };
 
