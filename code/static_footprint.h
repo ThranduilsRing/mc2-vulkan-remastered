@@ -31,7 +31,10 @@ inline Footprint2 footprintFromPoints(const float* xy, int n, float pivotX, floa
 		for (int j = i + 1; j < n; ++j) {
 			const float dx = xy[2 * j] - xy[2 * i], dy = xy[2 * j + 1] - xy[2 * i + 1];
 			const float d = dx * dx + dy * dy;
-			if (d > best) { best = d; ia = i; ib = j; }
+			const bool farther = d > best;
+			ia = farther ? i : ia;
+			ib = farther ? j : ib;
+			best = std::fmax(best, d);
 		}
 	const float len = std::sqrt(best);
 	if (len <= 0.0f) return f;
