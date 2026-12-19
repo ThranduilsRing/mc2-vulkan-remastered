@@ -55,6 +55,29 @@ TEST_CASE("Career launch: a frozen contract launches only on the same qualified 
     CHECK_FALSE(launchRefusal(board, frozen, true).empty());                                  // nothing frozen
 }
 
+TEST_CASE("Career launch: every launch the refusal lets through is one State::launch accepts") {
+    // launchRefusal runs before setCurrentMission moves the mission, RP and stipend: a launch it passes must not fail afterwards.
+    const auto fresh = source("acb_carver_01");
+    State unapproved = readyOn(fresh);
+    unapproved.contract->source.approved = false;           // a saved Approved=0 contract (the archive accepts it)
+    CHECK(valid(unapproved));
+    CHECK_FALSE(launchRefusal(unapproved, fresh, true).empty());
+    for (State s : {readyOn(fresh), unapproved}) {
+        const bool allowed = launchRefusal(s, fresh, true).empty();
+        CHECK(allowed == s.launch(fresh));
+    }
+}
+
+TEST_CASE("Career launch: a solo mission ends the career it was loaded with") {
+    // setSingleMission replaces the mission and resets the roster: the old career (and any kept raw block) must not ride into its saves.
+    const std::string src = readSource("/code/logisticsdata.cpp");
+    const auto at = src.find("void\tLogisticsData::setSingleMission(");
+    REQUIRE(at != std::string::npos);
+    const std::string body = src.substr(at, src.find("\n}", at) - at);
+    CHECK(body.find("career = {};") != std::string::npos);
+    CHECK(body.find("careerRaw.clear();") != std::string::npos);
+}
+
 TEST_CASE("Career launch: the roster check accepts campaign progression and refuses any loss") {
     RosterFacts before{{"pmw_a", "pmw_b"}, {"Bushwacker/pmw_a", "Raven/-"}, 70000};
     RosterFacts grown = before; grown.pilots.push_back("pmw_c"); grown.cbills = 95000; grown.sort();

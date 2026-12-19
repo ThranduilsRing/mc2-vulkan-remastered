@@ -3,7 +3,9 @@
 
 #include "campaign_economy.h"
 #include "preview_choice.h"
+#include "inifile.h"
 
+#include <cstdio>
 #include <map>
 #include <ostream>
 #include <string>
@@ -183,3 +185,31 @@ TEST_CASE("campaign economy: RP exchange ledger cannot mint or lose C-Bills acro
     CHECK(old.pending == 0);
 }
 
+
+TEST_CASE("campaign economy: RP ledger keeps every signed 64-bit pending value through a real FIT file") {
+    RpLedger overflow;
+    overflow.sell(2147483647); overflow.sell(1);              // a credit past 32 bits, reached through the mutators
+    for (const std::int64_t v : {std::int64_t{0}, std::int64_t{2147483647}, overflow.pending, std::int64_t{-2147483648LL},
+                                 std::int64_t{-2147483649LL}, std::int64_t{1} << 40, -(std::int64_t{1} << 40)}) {
+        CAPTURE(v);
+        const std::string path = "economy_ledger_scratch.fit";
+        std::remove(path.c_str());
+        {
+            FitIniFile f; REQUIRE(f.create(path.c_str()) == NO_ERR);
+            f.writeBlock("General");
+            RpLedger l; l.pending = v; l.save(f);
+            f.close();
+        }
+        RpLedger back; back.pending = 77;
+        {
+            FitIniFile f; REQUIRE(f.open(path.c_str()) == NO_ERR);
+            REQUIRE(f.seekBlock("General") == 0);
+            back.load(f);
+            f.close();
+        }
+        std::remove(path.c_str());
+        CHECK(back.pending == v);
+        CHECK(back.commit() == v);
+        CHECK(back.commit() == 0);
+    }
+}

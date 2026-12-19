@@ -4,6 +4,7 @@
 #include "career_archive.h"
 #include "inifile.h"
 #include <cstdio>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <algorithm>
@@ -46,6 +47,22 @@ template<class Fn> void withFile(const char* name, const std::string& bytes, Fn 
 std::string replaceOnce(std::string text, const std::string& from, const std::string& to) {
     const auto at = text.find(from); REQUIRE(at != std::string::npos);
     return text.replace(at, from.size(), to);
+}
+// What a load keeps of an unreadable [Career] block, and the next save with the career inactive (the production load/save pair).
+struct Kept { std::string raw; bool lost = false; };
+Kept capture(FitIniFile& f) { return {captureRaw(f), false}; }
+Save resave(FitIniFile& f, const Kept& k) { return save(f, State{}, k.raw); }
+// The [Career] body exactly as written to `bytes` (after its header line, up to the next block), found without the archive code.
+std::string careerBody(const std::string& bytes, const char* nextBlock) {
+    const auto head = bytes.find("[Career]\r\n"); REQUIRE(head != std::string::npos);
+    const auto from = head + 10, to = bytes.find(nextBlock, from); REQUIRE(to != std::string::npos);
+    return bytes.substr(from, to - from);
+}
+// Plain FIT lines, at least `size` bytes of them.
+std::string padLines(std::size_t size) {
+    std::string pad;
+    for (long i = 0; pad.size() < size; ++i) pad += std::format("l Pad{} = {}\r\n", i, i);
+    return pad;
 }
 State rosterCompany() {
     State s; REQUIRE(s.start("Test Company", 100000));
@@ -116,7 +133,9 @@ TEST_CASE("Career: an unreadable block never fails the load, is kept raw, and is
         std::string raw;
         withFile("bad_r", bytes, [&](FitIniFile& f) {
             CHECK(read(f, state) == Read::bad);
-            raw = captureRaw(f);
+            const auto kept = capture(f);
+            CHECK_FALSE(kept.lost);
+            raw = kept.raw;
         });
         CHECK(state.company == "untouched");          // transactional: nothing half-applied
         REQUIRE_FALSE(raw.empty());
@@ -127,9 +146,52 @@ TEST_CASE("Career: an unreadable block never fails the load, is kept raw, and is
         State viaResave;
         withFile("bad_rr", resaved, [&](FitIniFile& f) { CHECK(read(f, viaResave) == Read::bad); });   // still unreadable, not "healed" or dropped
         std::string raw2;
-        withFile("bad_rc", resaved, [&](FitIniFile& f) { raw2 = captureRaw(f); });
+        withFile("bad_rc", resaved, [&](FitIniFile& f) { raw2 = capture(f).raw; });
         CHECK(raw2 == raw);
     }
+}
+
+TEST_CASE("Career: a small unreadable block survives a large block after it") {
+    const State company = rosterCompany();
+    const auto bytes = replaceOnce(build("big_after", [&](FitIniFile& f) {
+        REQUIRE(save(f, company, "") == Save::wrote);
+        REQUIRE(f.writeBlock("Padding") == 13);
+        const auto pad = padLines(3u << 20);
+        REQUIRE(f.write(reinterpret_cast<unsigned char*>(const_cast<char*>(pad.data())), pad.size()) == static_cast<long>(pad.size()));
+    }), "l Version = 1", "l Version = 2");
+    const std::string original = careerBody(bytes, "[Padding]");
+    Kept kept;
+    withFile("big_after_r", bytes, [&](FitIniFile& f) {
+        State state;
+        CHECK(read(f, state) == Read::bad);
+        kept = capture(f);
+    });
+    CHECK_FALSE(kept.lost);
+    CHECK(kept.raw == original);                       // every original byte, compared with the file, not with another capture
+    const auto resaved = build("big_after_w", [&](FitIniFile& f) { CHECK(resave(f, kept) == Save::kept_raw); });
+    CHECK(careerBody(resaved, "FITend") == original);
+}
+
+TEST_CASE("Career: an unreadable block too large to keep is never silently dropped by the next save") {
+    const State company = rosterCompany();
+    // An unknown-version career body past the keep bound: the load cannot keep it, so the next save must refuse rather than omit it.
+    const auto bytes = replaceOnce(build("big_body", [&](FitIniFile& f) {
+        REQUIRE(save(f, company, "") == Save::wrote);
+        const auto pad = padLines(maxRawBytes + 1);
+        REQUIRE(f.write(reinterpret_cast<unsigned char*>(const_cast<char*>(pad.data())), pad.size()) == static_cast<long>(pad.size()));
+    }), "l Version = 1", "l Version = 2");
+    Kept kept;
+    withFile("big_body_r", bytes, [&](FitIniFile& f) {
+        State state;
+        CHECK(read(f, state) == Read::bad);
+        kept = capture(f);
+    });
+    CHECK(kept.raw.empty());
+    Save outcome = Save::wrote;
+    build("big_body_w", [&](FitIniFile& f) { outcome = resave(f, kept); });
+    CHECK(outcome != Save::nothing);                   // the save that would replace the only copy is refused
+    CHECK(outcome != Save::wrote);
+    CHECK(outcome != Save::kept_raw);
 }
 
 TEST_CASE("Career: invariants are checked before the first byte is written") {

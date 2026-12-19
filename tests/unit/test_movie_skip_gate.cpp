@@ -1,5 +1,8 @@
 #include "doctest.h"
 #include "../../code/movie_skip_gate.h"
+#include <fstream>
+#include <iterator>
+#include <string>
 
 // OWNERFB-26: a player New Campaign always plays the campaign intro; only a fresh Esc/Space/click skips it.
 TEST_CASE("harness video skip needs a harness boot AND the skip gate")
@@ -34,4 +37,25 @@ TEST_CASE("reset re-arms for the next video")
     CHECK(g.update(true));
     g.reset();
     CHECK_FALSE(g.update(true));
+}
+
+TEST_CASE("every logistics video re-arms the skip gate, the credits after cinema5 too")
+{
+    // A held Esc that skipped cinema5 must not also skip the credits that follow it: each new movie starts with a reset gate.
+    for (const char* rel : {"/code/logistics.cpp", "/code/logistics_begin.cpp"})
+    {
+        CAPTURE(rel);
+        std::ifstream in(std::string(MC2_REPO_ROOT) + rel, std::ios::binary);
+        REQUIRE(in.good());
+        const std::string src{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        const std::string make = "bMovie = std::make_unique_for_overwrite<MC2Movie>();";
+        int movies = 0;
+        for (auto at = src.find(make); at != std::string::npos; at = src.find(make, at + 1), ++movies)
+        {
+            const auto init = src.find("bMovie->init(", at);
+            REQUIRE(init != std::string::npos);
+            CHECK(src.substr(at, init - at).find("movieSkip.reset();") != std::string::npos);
+        }
+        CHECK(movies >= 1);
+    }
 }
