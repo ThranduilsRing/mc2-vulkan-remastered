@@ -10,9 +10,11 @@ SRC = Path(__file__).resolve().parents[2] / "GameOS" / "gameos" / "vulkan_shadow
 
 def test_mesh_rebuild_keyed_on_heights_and_basis_only():
     text = SRC.read_text(encoding="utf-8")
-    gate = [l for l in text.splitlines() if "terrainIndexCount_ == 0 ||" in l]
+    stale = [l for l in text.splitlines() if "terrainIndexCount_ == 0 ||" in l]
+    assert len(stale) == 1
+    assert "objectHeightVersion_ != store->heightVersion()" in stale[0]
+    assert "recordedObjectMatrix_ != objectMatrix_" not in stale[0]
+    gate = [l for l in text.splitlines() if "if (heightsStale || !sameBasis)" in l]
     assert len(gate) == 1
-    assert "objectHeightVersion_ != store->heightVersion()" in gate[0]
-    assert "!sameBasis" in gate[0]
     assert "recordedObjectMatrix_ != objectMatrix_" not in gate[0]
     assert "terrainRowsBasis_ = basis_;" in text
