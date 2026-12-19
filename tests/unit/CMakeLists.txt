@@ -128,6 +128,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/3rdparty/detmath/openlibm.cpp
     test_main.cpp           # owns DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
     test_abl_callback_address.cpp
+    test_mp_ui_guards.cpp
     test_crash_bundle.cpp
     test_mission_environment.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/visual_tuning_profile.cpp
