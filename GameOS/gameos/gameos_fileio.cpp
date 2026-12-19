@@ -35,10 +35,10 @@ FILE* openFileStream(mc2::czstring filename, gosEnum_FileWriteStatus access)
     {
         case READONLY:
             return mc2::platform::OpenData(filename, "rb");
-        case READWRITE:
-            return mc2::platform::OpenData(filename, "rwb");
-        case APPEND:
-            return mc2::platform::OpenData(filename, "ab");
+        case READWRITE: // read and write, created or cleared on open (toolos.hpp)
+            return mc2::platform::OpenData(filename, "w+b");
+        case APPEND:    // read and write, an existing file is kept; writes go to its end
+            return mc2::platform::OpenData(filename, "a+b");
     }
     return nullptr;
 }

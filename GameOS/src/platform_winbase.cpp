@@ -243,12 +243,25 @@ BOOL CopyFile(  LPCTSTR lpExistingFileName,
     /* rw-rw-rw- */
     int permissions = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;      
 
-    int dst_flags = O_CREAT | O_WRONLY | O_TRUNC;
+    // No O_TRUNC here: the destination may be the source itself (same path, or another link to it), and
+    // truncating it on open would erase the bytes before they are read. Truncate only once it is known to differ.
+    int dst_flags = O_CREAT | O_WRONLY;
     if(bFailIfExists)
         dst_flags |= O_EXCL;
 
     int dst = open(lpNewFileName, dst_flags, permissions);
     if(dst == -1) {
+        close(src);
+        return FALSE;
+    }
+
+    struct stat src_info = {0};
+    struct stat dst_info = {0};
+    if (fstat(src, &src_info) != 0 || fstat(dst, &dst_info) != 0 ||
+        (src_info.st_dev == dst_info.st_dev && src_info.st_ino == dst_info.st_ino) ||
+        ftruncate(dst, 0) != 0) {
+        close(src);
+        close(dst);
         return FALSE;
     }
 

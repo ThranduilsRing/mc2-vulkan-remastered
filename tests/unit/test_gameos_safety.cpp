@@ -9,6 +9,7 @@
 #include "doctest.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -68,4 +69,20 @@ TEST_CASE("gos_load_glyphs: short header, zero count and an oversized count fail
     uint32_t one[5 + 8] = {1, 0, 0, 0, 0};
     CHECK(gos_load_glyphs(writeTemp("mc2-glyph-one.bin", one, sizeof(one)).c_str(), gi));
     CHECK(gi.num_glyphs_ == 1);
+}
+
+// gosFont::load splits the request with _splitpath and joins the .d3f/.bmp/.glyph siblings from the parts. A request
+// with no directory has an empty dir part (MSVC and the POSIX shim agree), so it must stay relative, not become "/name".
+TEST_CASE("gos_font_sibling_path keeps a bare font name relative and does not double the separator")
+{
+    const auto sibling = [](const char* request, const char* ext) {
+        char dir[256] = {};
+        char fname[256] = {};
+        _splitpath(request, nullptr, dir, fname, nullptr);
+        return gos_font_sibling_path(dir, fname, ext);
+    };
+    CHECK(sibling("font.d3f", ".glyph") == "font.glyph");
+    CHECK(sibling("font", ".bmp") == "font.bmp");
+    CHECK(sibling("data/art/arial8.d3f", ".glyph") == "data/art/arial8.glyph");
+    CHECK(sibling("data/art/arial8", ".bmp") == "data/art/arial8.bmp");
 }

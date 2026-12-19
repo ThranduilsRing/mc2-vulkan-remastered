@@ -426,3 +426,9 @@ bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi) {
 
     return true;
 }
+
+std::string gos_font_sibling_path(mc2::czstring dir, mc2::czstring name, mc2::czstring ext)
+{
+    // A non-empty dir already ends in a separator; an empty one means the working directory, so the result stays relative.
+    return std::string(dir) + name + ext;
+}

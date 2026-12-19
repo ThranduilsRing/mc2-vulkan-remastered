@@ -464,8 +464,14 @@ MemoryStream&
    uint32_t string_length;
 
 	Read(stream, &string_length);
-	// The length is file data: reject one that is zero-wrapping (+1) or larger than the bytes left in the stream.
-	if (string_length > 0 && string_length < stream->GetBytesRemaining())
+	// The length is file data: one that is zero-wrapping (+1) or larger than the bytes left makes the stream malformed. Report it
+	// and consume the rest, as ReadBytes does for a truncated stream, so the next field cannot read this string's payload.
+	if (string_length > 0 && string_length >= stream->GetBytesRemaining())
+	{
+		STOP(("MString stream read: length %u exceeds the %zu bytes left in the stream", string_length, stream->GetBytesRemaining()));
+		stream->AdvancePointer(static_cast<DWORD>(stream->GetBytesRemaining()));
+	}
+	else if (string_length > 0)
 	{
 		auto ptrOwner = std::make_unique<char[]>(static_cast<size_t>(string_length) + 1);
 		char *ptr = ptrOwner.get();
@@ -563,10 +569,12 @@ MString&
 	MString::operator = (mc2::czstring cstr)
 {
 	Check_Object(representation);
+	// cstr may point into this string's own text: copy it before the old representation can be freed.
+	MStringRepresentation *replacement = new MStringRepresentation(cstr);
+	Register_Object(replacement);
+	replacement->IncrementReferenceCount();
 	representation->DecrementReferenceCount();
-	representation = new MStringRepresentation(cstr);
-	Register_Object(representation);
-	representation->IncrementReferenceCount();
+	representation = replacement;
 	return *this;
 }
 
