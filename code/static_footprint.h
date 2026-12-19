@@ -1,6 +1,7 @@
 // Static-collision footprint of long thin terrain objects (fences): pure predicates, no engine types.
 // Trigger paths: code/static_footprint.h, code/collsn.cpp, code/terrobj.cpp.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -16,7 +17,7 @@ struct Footprint2 {
 	bool segment = false;
 };
 
-// xy: n world-space (x,y) pairs of the stock collision shape. Segment only when the two farthest points are at least 2x the
+// xy: n world-space (x,y) pairs of the stock collision shape. Segment only when the two farthest points are at least 4x the
 // widest perpendicular offset apart (and 2x the authored extent); otherwise the legacy circle.
 inline Footprint2 footprintFromPoints(const float* xy, int n, float pivotX, float pivotY, float extent) {
 	Footprint2 f;
@@ -41,7 +42,7 @@ inline Footprint2 footprintFromPoints(const float* xy, int n, float pivotX, floa
 		const float px = xy[2 * i] - ax, py = xy[2 * i + 1] - ay;
 		w = std::fmax(w, std::fabs(px * uy - py * ux));
 	}
-	if (len < 2.0f * w || len < 2.0f * extent) return f;
+	if (len < 4.0f * w || len < 2.0f * extent) return f;
 	f.ax = ax; f.ay = ay; f.bx = bx; f.by = by; f.halfWidth = w; f.segment = true;
 	return f;
 }
@@ -57,7 +58,7 @@ inline bool moverTouches(const Footprint2& f, float px, float py, float moverR) 
 	const float abx = f.bx - f.ax, aby = f.by - f.ay;
 	const float l2 = abx * abx + aby * aby;
 	float t = l2 > 0.0f ? ((px - f.ax) * abx + (py - f.ay) * aby) / l2 : 0.0f;
-	t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+	t = std::clamp(t, 0.0f, 1.0f);
 	const float cx = f.ax + t * abx - px, cy = f.ay + t * aby - py;
 	const float r = moverR + f.halfWidth;
 	return cx * cx + cy * cy <= r * r;
