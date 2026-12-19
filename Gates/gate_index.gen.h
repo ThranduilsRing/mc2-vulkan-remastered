@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 436;
+inline constexpr std::size_t kGateCount = 437;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -444,6 +444,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_WATER_SHORE_FEATHER_WU", Kind::Float, Rule::Prefix, {}},
     {"MC2_WATER_SHORE_MASK", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_WATER_SHORE_MODE", Kind::Enum, Rule::Std, "|0|1|2|3"},
+    {"MC2_WATER_SHORE_VARIETY", Kind::Int, Rule::Prefix, {}},
     {"MC2_WATER_SKYTINT", Kind::Bool, Rule::Lead0, {}},
     {"MC2_WIDTH", Kind::Int, Rule::Prefix, {}},
     {"MC2_WINDOWED", Kind::Bool, Rule::Lead0, {}},

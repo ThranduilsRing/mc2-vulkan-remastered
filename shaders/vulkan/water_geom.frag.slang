@@ -807,6 +807,11 @@ void main([[vk::location(0)]] float4 Color,
     float packetSize = float(texSize3D(u_wavePackets).x);
     if (kLowWater == 0 && debugMode != 3) waveSlope = waterWaveSlope(WorldPos.xy, time, footprint, RIPPLE_GAIN / 0.22, packetSize, farBits, waveVar);
     int shorelineLook = max(int(F.f3.w + 0.5) - 1, 0);
+    // WATER-SHORE-VARIETY (owner 12-18 WATER-B): F.foam.w picks the look, 0 = A (main as before), 1 = B (shore run-up + patch variety + HF
+    // shading off the glint), 2 = C (cheaper: run-up lip, wider near reflection floor; wave breakup is on for B and C via F.f9.w).
+    const int wv = int(F.foam.w + 0.5);
+    float slick = 0.0;
+    float hfKeep = 1.0 - smoothstep(1.5, 5.0, footprint);   // HF facet shading fades as the facets drop under a few pixels (no far sparkle)
     float coastWeight = (1.0 - (shorelineLook == 1 ? smoothstep(170.0, 260.0, shoreDistance)   // coastal look: reaches the shelf break
                                                    : smoothstep(36.0, 100.0, shoreDistance)))
                       * smoothstep(0.04, 0.08, length(shoreGrad));
@@ -822,6 +827,7 @@ void main([[vk::location(0)]] float4 Color,
         float2  gp = WorldPos.xy + float2(0.0, 6.0) * time;
         float gustBig = smoothstep(0.3, 0.7, vnoise(gp / 900.0 + 3.1)), gustSmall = smoothstep(0.25, 0.75, vnoise(gp / 260.0 + 11.7));
         float gust = lerp(0.06, 1.6, gustBig * (0.35 + 0.65 * gustSmall));
+        slick = 1.0 - gustBig;
         float2  warpP = WorldPos.xy + 70.0 * (float2(vnoise(WorldPos.xy / 650.0), vnoise(WorldPos.xy / 650.0 + 23.0)) - 0.5);
         waveSlope *= 0.3 * gust; waveVar *= 0.09 * gust * gust;
         for (int i = 0; i < 10; ++i) {   // trains 8-9 (L 6.6-4.5) break the near glint into sparkle
@@ -861,6 +867,16 @@ void main([[vk::location(0)]] float4 Color,
         float openAmt = 1.0 - (1.0 - smoothstep(8.0, 40.0, shoreDistance)) * smoothstep(0.04, 0.08, length(shoreGrad));
         if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec)) * openAmt;
     }
+    // B: a shoreward-travelling crest train (L 40 wu) in the shallows, so waves visibly arrive (the swell fades out toward the shore).
+    float shoreCrest = 0.0;
+    if (wv == 1 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3 && coastWeight > 0.0 && length(shoreGrad) > 0.04) {
+        float2 nin = shoreGrad / length(shoreGrad);
+        float cph = 0.157 * shoreDistance + 2.0 * time + 1.7 * vnoise(WorldPos.xy / 500.0);
+        float cka = smoothstep(2.0, 6.0, 40.0 / max(footprint, 1e-3));
+        shoreCrest = cka * coastWeight;
+        waveSlope -= nin * (0.07 * shoreCrest * cos(cph));
+        shoreCrest *= sin(cph);
+    }
     float3  waveN     = normalize(float3(-waveSlope, 1.0));  // world-XZ wave trains only: no screen-space or noise gradient
     float3  vdir      = normalize(cameraPos.xyz - WorldPos);  // MC2 Z-up
     // Specular AA: the normal's own screen-space variance (Kaplanyan-Hoffman) on top of the unresolved train variance.
@@ -868,7 +884,7 @@ void main([[vk::location(0)]] float4 Color,
     float kernelVar = 0.25 * (dot(dNx, dNx) + dot(dNy, dNy));
     float nearGloss = (1.0 - smoothstep(NEAR_GLOSS_START, NEAR_GLOSS_END, length(viewVec)))
                     * (1.0 - clamp((0.6 * uEnv.nightState.z) / 0.6, 0.0, 1.0));
-    float alpha0 = lerp(WATER_ALPHA0, NEAR_ALPHA0, nearGloss);
+    float alpha0 = lerp(WATER_ALPHA0, NEAR_ALPHA0, nearGloss) * (wv == 1 ? lerp(1.0, 0.7, slick) : 1.0);   // B: glassy slicks tighten the GGX
     float specAlpha2 = clamp(alpha0 * alpha0
                              + 2.0 * (waveVar + RIPPLE_SLOPE_VAR * (1.0 - waveLOD) * (RIPPLE_GAIN / 0.22))
                              + min(2.0 * kernelVar, 0.18), 0.0, 0.36);
@@ -888,6 +904,10 @@ void main([[vk::location(0)]] float4 Color,
                  * (1.0 - exp(-float3(0.07, 0.022, 0.024) * tintThick * (1.0 + 1.0 / max(vdir.z, 0.25))))
                  * (1.0 - 0.4 * coastNight);
     if (shorelineLook == 1) waterCol = lerp(waterCol, dot(waterCol, float3(0.2126, 0.7152, 0.0722)) * float3(0.6, 0.9, 1.4), 0.6 * coastNight);
+    if (wv == 1 && shorelineLook == 1 && kLowWater == 0) {   // B: large-scale body colour / in-scatter drift (2-4 km patches), a slight navy-teal hue shift
+        float vm = 0.75 * (2.0 * vnoise(WorldPos.xy / 3000.0 + float2(5.3, 8.9)) - 1.0) + 0.25 * (2.0 * vnoise(WorldPos.xy / 1100.0 + float2(17.1, 2.3)) - 1.0);
+        waterCol *= float3(1.0 - 0.08 * vm, 1.0 + 0.14 * vm, 1.0 + 0.22 * vm);
+    }
 
     float shoreBlend = max(alphaDepth, 1.0);
     float shore = smoothstep(-shoreBlend * 0.5, shoreBlend, WaterThickness);
@@ -919,6 +939,16 @@ void main([[vk::location(0)]] float4 Color,
     float3  col = incidentLight(waterCol * SKY_AMBIENT * 0.5 * nightSky,
                        waterCol * max(vertexLightRGB, float3(SKY_AMBIENT * nightSky)), float3(1), 1.0);
     // No crest or glint brightening: highlights come only from the sun/lamp specular on the perturbed normal.
+    if (wv == 1 && shorelineLook == 1 && kLowWater == 0 && debugMode != 3) {
+        // B: the scatter takes a normal response so the fine trains read off the glint: facets toward the sky light brighter, away darker,
+        // plus a continuous crest lift and the shoreward crest's shading. Same footprint fade as the trains.
+        float2 skyDir2 = normalize(uEnv.sunDirLive.xy * 0.5 + float2(1e-4, 0.0));
+        float lean = clamp(-4.0 * dot(waveSlope, skyDir2), -0.3, 0.3);
+        float occl = 0.85 + 0.15 * pow(waveN.z, 4.0);
+        float lift = 0.06 * saturate(rippleCrest) + 0.07 * shoreCrest;
+        col *= (1.0 + hfKeep * lean) * lerp(1.0, occl, hfKeep) * (1.0 + hfKeep * lift * 3.0);
+        col += waterCol * max(vertexLightRGB, float3(SKY_AMBIENT * nightSky)) * (hfKeep * lift);
+    }
     //PORT-END:waterBaseColor
     // A shallow wash rolls toward the coast and recedes in the SAME water draw.
     // Coverage and depth stay owned by the existing shore field: no new surface to z-fight.
@@ -948,6 +978,16 @@ void main([[vk::location(0)]] float4 Color,
             float foamMean = 0.24 * reach / filteredReach;
             float lip = 1.0 - smoothstep(0.0, filteredReach, distanceToEdge);
             foamMix = lerp(0.0, 2.0 * foamMean, lip) * coastWeight;
+            if (wv != 0 && shorelineLook == 1 && coastNight < 0.5) {
+                // B/C: run-up and back-wash. A foam lip travels 18 +- 14 wu in and out of the shallows (period 4.3 s, phase varies along
+                // the coast); it is bright and wide on the run-up and thin on the retreat.
+                float sp = time * 1.45 + dot(WorldPos.xy, float2(0.003, 0.002)) + 2.5 * vnoise(WorldPos.xy / 450.0);
+                float front = 18.0 + 14.0 * sin(sp);
+                float runUp = saturate(cos(sp));
+                float w = lerp(2.5, 7.0, runUp) + foamAA;
+                float band = 1.0 - smoothstep(0.0, w, abs(shoreDistance - front));
+                foamMix = max(foamMix, band * lerp(0.12, 0.42, runUp) * coastWeight);
+            }
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
             float cap = u_shoreFoam.SampleGrad(frac(q * 3.1), foamDx * 3.1, foamDy * 3.1).r;
@@ -1012,6 +1052,7 @@ void main([[vk::location(0)]] float4 Color,
         float grazeW = pow(1.0 - max(vdir.z, 0.0), GRAZE_SKY_EXP);
         skyReflCol = lerp(skyReflCol, F.f9.xyz, GRAZE_SKY_PULL * grazeW) * nightSky;
         skyReflCol *= 1.0 + NEAR_SKY_LIFT * nearGloss;   // WATER-GLOSS-NEAR: nearGloss is 0 at night
+        if (wv == 1) skyReflCol *= 1.0 + 0.12 * slick;   // B: slicks mirror a brighter sky
         // Night: the pale horizon haze mirrored in grazing ripple facets read as white dashes; the moonlit sky reflects dim.
         if (shorelineLook == 1) skyReflCol *= float3(0.80, 0.95, 1.03) * (1.0 - 0.6 * coastNight);   // coastal: deep water reads blue, not grey (owner refs)
         reflectCol = skyReflCol;   // default reflection = sky (fallback/base)
@@ -1048,7 +1089,7 @@ void main([[vk::location(0)]] float4 Color,
             float rs = (ci - 1.333 * ct) / (ci + 1.333 * ct), rp = (1.333 * ci - ct) / (1.333 * ci + ct);
             fres = 0.5 * (rs * rs + rp * rp);
         }
-        fres = max(fres, NEAR_REFL_FLOOR * nearGloss);   // WATER-GLOSS-NEAR
+        fres = max(fres, (wv == 2 ? 0.2 : NEAR_REFL_FLOOR) * nearGloss);   // WATER-GLOSS-NEAR
         // WATER-GRAZE-REFL-1: grazing fragments keep full reflection at distance.
         reflMix = clamp(fres * u_waterReflStrength * max(waveLOD, fres), 0.0, REFL_MAX);
         // Ripple LOD fades only the legacy sky treatment. Geometry retains

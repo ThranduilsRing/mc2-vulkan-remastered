@@ -10,6 +10,7 @@
 #include "vk_one_shot.h"
 #include "vk_dynamic_rendering.h"
 #include "vk_barrier_batch_vk.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <type_traits>
@@ -608,7 +609,10 @@ static int run_water(
         std::memset(&fsLocal, 0, sizeof(fsLocal));
         std::memcpy(&fsLocal, fsParams, offsetof(WaterFsParams, hazeColor));   // the caller packs the legacy 272 B (gameos_graphics_water.cpp VkWaterFsP); the haze tail is filled below
         fsLocal.debug[0] = static_cast<float>(gos_GetWaterFsDebugMode());
-        fsLocal.f9[3] = ::g_waterWaveBreakup;    // F.f9.w: waterWaveBreakup key (projAspect slot, unread by water_geom.frag)
+        // WATER-SHORE-VARIETY: 0 = A (main), 1 = B, 2 = C. B and C turn the wave breakup on (the owner's "too uniform") unless the tuning key sets it.
+        const int shoreVariety = (std::clamp)(mc2::gate::get<"MC2_WATER_SHORE_VARIETY">(), 0, 2);
+        fsLocal.f9[3] = (::g_waterWaveBreakup == 0.0f && shoreVariety != 0) ? 0.4f : ::g_waterWaveBreakup;   // F.f9.w: waterWaveBreakup key (projAspect slot, unread by water_geom.frag)
+        fsLocal.foam[3] = static_cast<float>(shoreVariety);   // F.foam.w: the look pick (slot unused elsewhere)
         fsLocal.debug[3] = ::g_waterGlintWarm;  // F.debug.w: waterGlintWarm key (slot unused elsewhere)
         {   // LOOK-FOG-REFL-1: the post pass's haze inputs, so the reflected leg (water->hit) hazes by the same curve and colour.
             EdgeFogParams hz{};
