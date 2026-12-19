@@ -55,6 +55,10 @@ inline constexpr float kDx = 72;   // record sheet shifted right by kDx; the fre
 inline constexpr float kAreaX = 217 + kDx, kAreaY = 150, kColW = 102, kGap = 5;
 inline constexpr int kCellW = 52;
 inline constexpr Rect kPreview{25,130,184 + kDx,356};   // below the LOCATIONS | CLASSIC strip, ends above the armor/heat counters (y 488)
+// Classic-view electronics slots (sensor, ECM, probe): a row along the top of the component grid (rects[13] is kAreaX..+316, from y 130),
+// in the empty area above the weapon grid. Inside rects[13] so click/drag/REMOVE reach them; the old slot sat over the preview, outside it.
+inline constexpr int kElectronicsSlotW = 2 * kCellW, kElectronicsSlotGap = 2, kElectronicsSlotY = 134, kElectronicsSlotMax = 3;
+inline constexpr int electronicsSlotX(int n) { return static_cast<int>(kAreaX) + n * (kElectronicsSlotW + kElectronicsSlotGap); }
 inline constexpr float kHeaderH = 58, kRowItemH = 11, kRefusalH = 0;
 inline constexpr int kRowsPerColumn = 8, kMaxItemRows = 8;
 inline Rect panelRect(int p) {

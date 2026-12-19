@@ -146,14 +146,6 @@ void drawPreviewControls(const SimpleCamera& camera, bool enabled)
 std::unique_ptr<LogisticsVariantDialog> MechLabScreen::saveDlg = nullptr;
 std::unique_ptr<LogisticsAcceptVariantDialog> MechLabScreen::acceptDlg = nullptr;
 
-GUI_RECT MechLabScreen::sensorRects[4] = { 35, 126, 35 + 64, 126 + 64,
-											35, 126, 35 + 79, 126 + 64,
-											35, 126, 35 + 94, 126 + 64,
-											249, 126, 249 + 79, 126 + 64 };
-
-long	MechLabScreen::sensorHelpIDs[4] = { IDS_HELP_COMP14, IDS_HELP_COMP15, IDS_HELP_COMP17, IDS_HELP_COMP38 };
-
-
 MechLabScreen::MechLabScreen(  ) 
 {
 	status = RUNNING;
@@ -825,33 +817,16 @@ void MechLabScreen::update()
 
 	variantList.update();
 
-	bool vals[4];
-	if ( pVariant && status == RUNNING ) // sensor help texts
+	if ( pVariant && status == RUNNING && !helpTextID ) // electronics help texts: hover the slot rect
 	{
-		int sensorID = pVariant->getSensorID().value_or(-1);
-		for ( int i = 0; i < 3; i++ )
+		long x, y;
+		getMouseDiagramCoords( x, y );
+		if ( x == -3 )
 		{
-			if ( sensorID == sensorHelpIDs[i] - IDS_HELP_COMP0 )
-				vals[i] = true;
-			else
-				vals[i] = false;
-		}
-		vals[3] = pVariant->getECM().value_or(-1) > 0;
-
-		for (int i = 0; i < 4; i++ )
-		{
-			if ( vals[i] )
-			{
-				if ( sensorRects[i].left <= userInput->getMouseX() &&
-					sensorRects[i].right >= userInput->getMouseX() &&
-					sensorRects[i].top <= userInput->getMouseY() && 
-					sensorRects[i].bottom >= userInput->getMouseY()
-					&& !helpTextID )
-				{
-					helpTextID = sensorHelpIDs[i];
-					break;
-				}
-			}
+			long realX, realY;
+			LogisticsComponent* pc = pVariant->getCompAtLocation( x, y, realX, realY ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+			if ( pc )
+				helpTextID = IDS_HELP_COMP0 + pc->getID();
 		}
 	}
 
@@ -2242,12 +2217,12 @@ void MechLabScreen::endDrag( )
 	
 }
 
-// The dedicated Classic slot of the n-th installed electronics part (sensor, ECM, probe): upper-left corner of the mech preview.
+// The dedicated Classic slot of the n-th installed electronics part (sensor, ECM, probe): a row above the weapon grid, inside the diagram's input rect.
 // Electronics are stored off-grid as (-3, -3-id) (logisticsvariant.cpp), so this is the only place they have a screen position.
 static void electronicsSlot( int n, long& x, long& y )
 {
-	x = static_cast<long>( ml::kPreview.x ) + 8 + n * ( 2 * static_cast<long>( ml::kCellW ) + 6 );
-	y = static_cast<long>( ml::kPreview.y ) + 4;
+	x = ml::electronicsSlotX( n );
+	y = ml::kElectronicsSlotY;
 }
 
 void MechLabScreen::getMouseDiagramCoords( long& x, long& y )
@@ -2386,7 +2361,7 @@ void MechLabScreen::updateDiagram()
 		else if ( pComponent->isElectronics() )
 		{
 			// Sensors, ECM and probes are stored off-grid ((-3, -3-id), logisticsvariant.cpp) and have a dedicated slot in the
-			// upper-left corner of the preview, like the original sensor indicators. The grid maths above would put them off screen.
+			// row above the weapon grid. The grid maths above would put them off screen.
 			electronicsSlot( electronicsShown++, xLoc, yLoc );
 		}
 

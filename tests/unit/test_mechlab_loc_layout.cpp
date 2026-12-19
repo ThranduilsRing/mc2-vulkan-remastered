@@ -391,3 +391,16 @@ TEST_CASE("noticeRect equals the old drop-refusal literal") {
     CHECK(r.w == 510.f);
     CHECK(r.h == 48.f);
 }
+
+// OWNER-FB-1218: electronics (sensor / ECM / probe) must sit inside the diagram's input rect (rects[13]), or select/REMOVE/drag-out never reaches them.
+TEST_CASE("mechlab classic: every electronics slot lies inside the diagram input rect and clear of the mech preview") {
+    const Rect diagram{kAreaX, 130, 316, 344};   // MechLabScreen::rects[13]
+    for (int n = 0; n < kElectronicsSlotMax; ++n) {
+        const Rect slot{static_cast<float>(electronicsSlotX(n)), static_cast<float>(kElectronicsSlotY),
+                        static_cast<float>(kElectronicsSlotW), 2.f * 32.f};
+        CHECK(diagram.contains(slot.x, slot.y));
+        CHECK(diagram.contains(slot.x + slot.w - 1, slot.y + slot.h - 1));
+        CHECK_FALSE(kPreview.contains(slot.x, slot.y));
+        if (n > 0) CHECK(electronicsSlotX(n) >= electronicsSlotX(n - 1) + kElectronicsSlotW);
+    }
+}

@@ -120,8 +120,6 @@ class MechLabScreen: public LogisticsScreen
 
 		std::string			varName;
 
-		static				GUI_RECT	sensorRects[4];
-		static				long		sensorHelpIDs[4];
 
 		float				countDownTime;
 		float				curCount;
