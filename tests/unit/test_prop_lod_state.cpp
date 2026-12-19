@@ -374,6 +374,17 @@ TEST_CASE("prop_lod_state: triangle budget moves dense tree tiers in, never out,
     CHECK(sparse[2] == doctest::Approx(50.5f));
 }
 
+TEST_CASE("prop_lod_state: pxPerTri scales the budget by 1/sqrt(pxPerTri); 1 is identical") {
+    const uint64_t tris[5] = {4180000, 1640000, 78000, 35000, 8800};
+    float base[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f}, one[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f}, four[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f};
+    propLodApplyTriangleBudget(base, tris, 1800.f);
+    propLodApplyTriangleBudget(one, tris, 1800.f, 1.0f);
+    propLodApplyTriangleBudget(four, tris, 1800.f, 4.0f);
+    for (int k = 0; k < 5; ++k) CHECK(one[k] == base[k]);
+    CHECK(four[1] == doctest::Approx(1080.f * std::sqrt(1800.f / (4.f * 4180000.f))));
+    for (int k = 1; k < 5; ++k) { CHECK(four[k] <= base[k]); CHECK(four[k] > four[k - 1]); }
+}
+
 TEST_CASE("prop_lod_state: zero key and stale erases preserve all value bits") {
     PropLodStateMap map;
     map.erase(0); CHECK(map.find(0) == nullptr);
