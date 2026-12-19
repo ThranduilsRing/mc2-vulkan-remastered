@@ -110,7 +110,9 @@ def pose_ms(windows, min_n=100) -> dict:
     if len(full) < 2:
         return {"veg_ms": None, "span_ms": None, "windows": len(full)}
     veg = [sum(w["scopes"].get(s, 0.0) for s in VEG_SCOPES) for w in full]
-    return {"veg_ms": round(_median(veg), 3), "span_ms": round(_median([w["span"] for w in full]), 3), "windows": len(full)}
+    # the window line lists only the top scopes: a missing VKIsl.Vegetation is not 0 ms, it is NOT MEASURED (the span still is)
+    has_veg = any("VKIsl.Vegetation" in w["scopes"] for w in full)
+    return {"veg_ms": round(_median(veg), 3) if has_veg else None, "span_ms": round(_median([w["span"] for w in full]), 3), "windows": len(full)}
 
 
 def tag(value, sha, log) -> str:
