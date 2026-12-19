@@ -852,3 +852,37 @@ def test_a_red_pass_runs_the_receipts_it_reused_fresh_on_the_retry(world):
     assert len(builds) == 2 and "--fresh" not in builds[0] and "--fresh" in builds[1]   # the retry did not ride the receipt again
     assert not any("--fresh" in a for a in rows.argvs if Rows.name(a) in ("lint", "unit"))   # rows that took no receipt keep their reuse
     assert "receipts it reused (build) are not reused again" in w135(world) and len(seen) == 2
+
+
+def test_merge_run_publishes_the_post_push_hold_atomically(world, monkeypatch):
+    """#134: merge_run wrote state/post-push/<window>.json in place too (partial JSON = no hold for the dispatcher)."""
+    import os
+    world["tip"]("01-a", {"code/a.cpp": "a2\n"})
+    real, moved = os.replace, []
+    monkeypatch.setattr(os, "replace", lambda s, d: moved.append(Path(d)) or real(s, d))
+    m, _, pushed, _ = make(world, Rows())
+    assert m.run() == 0
+    hold = world["ops"] / "state" / "post-push" / "merge-1216-160000.json"
+    assert hold in moved and json.loads(hold.read_text())["pid"] == 4321
+
+
+def test_drop_one_probe_that_also_skipped_a_conflicting_tip_blames_nobody(world, monkeypatch):
+    """#133: build_stack(rest, probe=True) silently skips a tip that conflicts without the dropped one; a green probe then blamed the dropped tip
+    although the stack it tested lacked two tips. Only a probe that kept exactly `rest` is evidence."""
+    m, _, _, _ = make(world, Rows())
+    a, b, c = (mr.Tip(n, f"claude/{n}", "0" * 40) for n in ("01-a", "02-b", "03-c"))
+    m.tips = [a, b, c]
+    probed = []
+
+    def build_stack(tips, probe=False):
+        kept = [t for t in tips if not (t is b and a not in tips)]   # without 01-a, 02-b conflicts: the probe skips it
+        probed.append([t.item for t in kept])
+        return kept
+    red = lambda: int("01-a" in probed[-1] or "02-b" in probed[-1])   # noqa: E731  both 01-a and 02-b break the row
+    monkeypatch.setattr(m, "build_stack", build_stack)
+    monkeypatch.setattr(m, "gate_stack", lambda only=None: ({"determinism:mc2_10": mr.Row("determinism:mc2_10", red(), 1.0)}, ""))
+    monkeypatch.setattr(m, "left", lambda: 3600.0)
+    monkeypatch.setattr(mr, "row_text", lambda log: "desync at frame 4410")
+    assert m.culprits({"determinism:mc2_10": mr.Row("determinism:mc2_10", 1, 1.0)}) == []   # -01-a was green only because 02-b was skipped too
+    assert probed == [["01-a", "02-b"], ["01-a", "03-c"], ["03-c"]] and m.tips == [a, b, c]
+    assert "inconclusive" in w135(world)

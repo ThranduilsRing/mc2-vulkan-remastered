@@ -12,10 +12,12 @@ Then `lane_slot.py refresh-free` (free slots to the new main + warm). A skipped 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -96,10 +98,25 @@ def hold_path(ops: Path, window: str) -> Path:
 def hold_slot(ops: Path, window: str, pid: int | None = None) -> Path:
     """While the deploy reads the gated slot tree, the dispatcher must not hand that slot to a lane (it would switch the branch under the deploy):
     dispatch.post_push_holds() skips releasing the window's slot while this file names a live pid. merge_run exits right after the push, so
-    without it the dispatcher (which this script triggers first) freed the slot within a minute."""
+    without it the dispatcher (which this script triggers first) freed the slot within a minute.
+    Published atomically (own temp file + os.replace; Astra #134): a reader sees the old record or the new one, never a truncated file."""
     p = hold_path(ops, window)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"pid": pid or os.getpid(), "at": time.time()}), encoding="utf-8")
+    fd, name = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"pid": pid or os.getpid(), "at": time.time()}, f)
+        for n in range(20):   # the dispatcher may have the record open for a moment (Windows sharing violation)
+            try:
+                os.replace(name, p)
+                break
+            except PermissionError:
+                if n == 19:
+                    raise
+                time.sleep(0.1)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(name)
     return p
 
 

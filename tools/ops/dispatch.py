@@ -539,6 +539,9 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
             continue
         host = farm_host(b)
         if host:   # farm lane: outside the PC cap, WIP limits and merge inventory, takes a pool worktree (no PC slot); one live lane per host
+            if blocked and b["class"] not in ("urgent", "integration"):   # but never outside a RED main (Astra #125)
+                skipped.append(f"{b['name']}: main RED (MERGE_BLOCKED)")
+                continue
             if host in farm_live and sum(1 for r in live if farm_host(r) == host) >= HOST_WIP:
                 skipped.append(f"{b['name']}: {host} already has a live lane")
                 continue
@@ -649,12 +652,22 @@ def decide_merge(open_seen: dict, hb_age: float | None, merge_pid_live: bool, ru
 
 def post_push_holds(q: Q, window: str, alive=pid_alive) -> bool:
     """True while a detached post_push for `window` (state/post-push/<window>.json, written by post_push.py --window) is alive: its v0.4 deploy reads
-    that merge's slot tree, so the slot is not released to a lane yet (merge_run exits right after its push)."""
+    that merge's slot tree, so the slot is not released to a lane yet (merge_run exits right after its push).
+    A present but unreadable file (a writer mid-publish, Astra #134) holds too, until it is HOLD_UNREADABLE_S old (a crashed writer)."""
+    p = q.state / "post-push" / f"{window}.json"
     try:
-        pid = json.loads((q.state / "post-push" / f"{window}.json").read_text(encoding="utf-8")).get("pid")
-    except (OSError, ValueError, AttributeError):
+        pid = json.loads(p.read_text(encoding="utf-8")).get("pid")
+    except FileNotFoundError:
         return False
+    except (OSError, ValueError, AttributeError):
+        try:
+            return time.time() - p.stat().st_mtime < HOLD_UNREADABLE_S
+        except OSError:
+            return False
     return isinstance(pid, int) and alive(pid)
+
+
+HOLD_UNREADABLE_S = 120   # hold files are published atomically now; an unreadable one older than this is left over from a crashed writer
 
 
 MERGE_FALLBACK_FILE = "merge-use-agent.json"   # written by tools/ops/merge_run.py when it cannot decide (or below when a merge_run died with lines)
@@ -1006,6 +1019,16 @@ def _merge_finished(q: Q, window: str) -> bool:
     return not any(e.state == "CLAIMED" and e.detail == window for e in merge_queue.entries(q.ops))
 
 
+def kill_failed(q: Q, now: float, pid: int, window: str, what: str) -> str:
+    """Astra #124: the merge's pid may still be working, so it keeps its ownership: no merge_expired mark, CLAIMED lines, lease, heartbeat and slot stay,
+    and the next pass retries the kill. One W135 line per window (the retry runs every pass)."""
+    txt = f"{what} {window} pid {pid}: kill FAILED; lease, CLAIMED lines and slot kept (ownership never revoked from a live process); retrying next pass"
+    if load_meta(q).get("merge_kill_failed") != window:
+        save_meta(q, merge_kill_failed=window)
+        w135(q, txt, now)
+    return txt
+
+
 def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slots: list[dict] | None = None, in_main=None) -> str | None:
     """Merge time cap (owner 12-15): the dispatcher-started merge session recorded in state/dispatch.json (merge_pid/merge_at) that is older than
     MERGE_MAX_AGE_S while alive AND still holding the merge lease under that same pid (never a reused pid) is killed (its own process tree), its
@@ -1042,7 +1065,8 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
             return None
         if now - meta.get("merge_fin_at", now) < MERGE_FINISH_GRACE_S:
             return None
-        killed = kill(pid)
+        if not kill(pid):
+            return kill_failed(q, now, pid, window, "MERGE FINISHED (lingering)")
         save_meta(q, merge_expired=window)
         merge_queue.orphan_frozen(q.ops, window, in_main, 0)
         if lease.get("session"):
@@ -1050,7 +1074,7 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
         for s in slots or []:
             if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}" and not post_push_holds(q, window):
                 release_slot(q, s, now, release)
-        txt = f"MERGE FINISHED {window} pid {pid} (hb done, no CLAIMED lines) but the process lingered {int((now - meta.get('merge_fin_at', now)) // 60)} min: {'killed' if killed else 'kill FAILED'}; lease cleared; slot release checked; starting a fresh merge"
+        txt = f"MERGE FINISHED {window} pid {pid} (hb done, no CLAIMED lines) but the process lingered {int((now - meta.get('merge_fin_at', now)) // 60)} min: killed; lease cleared; slot release checked; starting a fresh merge"
         w135(q, txt, now)
         return txt
     if now - at <= MERGE_MAX_AGE_S or not lease_ours:
@@ -1071,7 +1095,8 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
         txt = f"MERGE FINISHED {window} pid {pid} past {MERGE_MAX_AGE_S // 60} min but holds no CLAIMED lines (push landed): not killed, not a timeout; lease cleared; slot release checked; starting a fresh merge"
         w135(q, txt, now)
         return txt
-    killed = kill(pid)
+    if not kill(pid):
+        return kill_failed(q, now, pid, window, "MERGE TIMEOUT")
     save_meta(q, merge_expired=window)
     back, back_specs = [], []
     for e in merge_queue.entries(q.ops):
@@ -1092,7 +1117,7 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
             release_slot(q, s, now, release)
     if back and meta.get("merge_mode") == "run":
         flag_agent(q, window, f"merge_run {window} timed out holding {len(back)} line(s)", now)
-    txt = f"MERGE TIMEOUT {window} pid {pid} older than {MERGE_MAX_AGE_S // 60} min: {'killed' if killed else 'kill FAILED'}; {len(back)} CLAIMED line(s) back to READY {MERGE_TIMEOUT_NOTE} ({', '.join(back) or 'none'}); starting a fresh merge"
+    txt = f"MERGE TIMEOUT {window} pid {pid} older than {MERGE_MAX_AGE_S // 60} min: killed; {len(back)} CLAIMED line(s) back to READY {MERGE_TIMEOUT_NOTE} ({', '.join(back) or 'none'}); starting a fresh merge"
     fz = merge_queue.orphan_frozen(q.ops, window, in_main, len(back))
     if fz:
         txt += f"; frozen stack {fz['branch']}@{fz['sha'][:12]} kept for the next merge to gate as-is"
@@ -1549,7 +1574,7 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
 def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_in, trigger, blocked: bool = False, kill=None, release=None, in_main=None):
     """Auto-start merge pass (before lane dispatch; the merge is the integration slot, never held by lane WIP). -> a step() result when it acted, else None.
     A RED/UNVERIFIED main (`blocked`) admits only recovery READY lines."""
-    if mode != "dry":
+    if mode in ("launch", "auto"):   # dry and wake are observational: never kill, requeue or free a merge (Astra #123)
         expire_merge(q, now, alive, kill, release, slots, in_main)   # marks the expired merge's slot free in `slots`
     open_seen = track_ready(q, merge_ready_lines(q, blocked), now)
     meta = load_meta(q)

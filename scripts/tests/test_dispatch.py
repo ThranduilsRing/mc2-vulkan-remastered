@@ -333,7 +333,7 @@ def test_farm_host_lane_is_outside_the_pc_cap(tmp_path):
     six = slots(free=("slot07",), busy=("slot01", "slot02", "slot03", "slot04", "slot05", "slot06"), stale=())
     brief(tmp_path, "01-impl")
     brief(tmp_path, "02-port", cls="flex", extra="host: laptop")
-    d = decide(tmp_path, sl=six, inventory=99, blocked=True)
+    d = decide(tmp_path, sl=six, inventory=99)   # a RED main still blocks it (test_red_main_blocks_farm_impl_lanes_but_not_urgent_ones)
     assert d["action"] == "launch" and d["brief"]["name"] == "02-port"
     assert any("cap 6" in x for x in d["skipped"])
     # a second laptop lane waits while one is live; the live one does not use up a PC lane
@@ -858,3 +858,75 @@ def test_watchdog_slot_rows_count_live_lanes_plus_one_merge_1217(tmp_path, monke
     else:
         assert d["action"] == "launch" and d["brief"]["name"] == "01-a"
     assert "slot02" in dp.finished_merge_slots(q, sl, NOW, lambda p: False)   # the pushed merge's slot is released on the next pass
+
+
+# ---- 791 Astra HIGH 12-19: wake mode is observational; a failed kill never revokes the merge's ownership; RED main gates farm lanes too
+def _overdue_merge(tmp_path, lines=None, age=None):
+    w = "merge-1219-090000"
+    age = age or dp.MERGE_MAX_AGE_S + 600
+    q = _died_setup(tmp_path, lines or [f"CLAIMED({w}) 12-19 01-a claude/01-a aaa111 (x)\n"], window=w, pid=os.getpid(), age=age)
+    (tmp_path / "state").mkdir(exist_ok=True)
+    dp.merge_lease.acquire(str(tmp_path), w, pid=os.getpid(), now=NOW - age)
+    return q, w
+
+
+def test_wake_mode_never_expires_an_overdue_merge(tmp_path):
+    """#123: `once --mode wake` ran expire_merge (only dry was excluded): an observational pass could kill a merge and requeue its lines."""
+    q, w = _overdue_merge(tmp_path)
+    killed = []
+    noclaim = lambda b: (_ for _ in ()).throw(AssertionError("claimed"))  # noqa: E731
+    dp.merge_step(q, "wake", NOW, [merge_slot("slot07", w, merged=False)], lambda p: True, noclaim, None, lambda: False, lambda: (False, ""),
+                  kill=lambda p: killed.append(p) or True, release=lambda s: (_ for _ in ()).throw(AssertionError("released")), in_main=lambda s: False)
+    assert killed == [] and dp.load_meta(q).get("merge_expired") != w
+    assert dp.merge_queue.entries(tmp_path)[0].state == "CLAIMED" and (tmp_path / "state" / "merge.lease").exists()
+
+
+def test_failed_kill_of_a_timed_out_merge_keeps_its_lease_claims_and_slot_and_retries(tmp_path):
+    """#124: kill(pid) failed, yet the timeout path marked the window expired, put its CLAIMED lines back to READY and freed lease + slot."""
+    q, w = _overdue_merge(tmp_path)
+    freed = []
+    kw = dict(alive=lambda p: True, release=lambda s: (freed.append(s) or True, "ok"), slots=[merge_slot("slot07", w, merged=False)], in_main=lambda s: False)
+    txt = dp.expire_merge(q, NOW, kill=lambda p: False, **kw)
+    assert txt and "kill FAILED" in txt
+    assert dp.load_meta(q).get("merge_expired") != w and dp.merge_queue.entries(tmp_path)[0].state == "CLAIMED"
+    assert (tmp_path / "state" / "merge.lease").exists() and freed == []
+    txt = dp.expire_merge(q, NOW + 60, kill=lambda p: True, **kw)   # the next pass retries and, once the kill holds, takes the work back
+    assert txt and "MERGE TIMEOUT" in txt and dp.merge_queue.entries(tmp_path)[0].state == "READY" and freed == ["slot07"]
+    assert not (tmp_path / "state" / "merge.lease").exists()
+
+
+def test_failed_kill_of_a_lingering_finished_merge_keeps_its_lease_and_slot(tmp_path):
+    """#124 (finished-process cleanup): same rule for the `hb done` + no CLAIMED line path."""
+    q, w = _overdue_merge(tmp_path, ["DONE(abc) 12-19 01-a claude/01-a aaa111 (x)\n"], age=15 * 60)
+    freed = []
+    kw = dict(alive=lambda p: True, release=lambda s: (freed.append(s) or True, "ok"), slots=[merge_slot("slot07", w, merged=False)], in_main=lambda s: True)
+    assert dp.expire_merge(q, NOW, kill=lambda p: False, **kw) is None                       # grace starts
+    txt = dp.expire_merge(q, NOW + dp.MERGE_FINISH_GRACE_S + 1, kill=lambda p: False, **kw)
+    assert txt and "kill FAILED" in txt and dp.load_meta(q).get("merge_expired") != w
+    assert (tmp_path / "state" / "merge.lease").exists() and freed == []
+    txt = dp.expire_merge(q, NOW + dp.MERGE_FINISH_GRACE_S + 61, kill=lambda p: True, **kw)
+    assert txt and "MERGE FINISHED" in txt and freed == ["slot07"] and not (tmp_path / "state" / "merge.lease").exists()
+
+
+def test_red_main_blocks_farm_impl_lanes_but_not_urgent_ones(tmp_path):
+    """#125: a READY host: laptop/mac impl brief launched before the MERGE_BLOCKED check."""
+    brief(tmp_path, "01-farm", extra="host: laptop", branch="claude/farm")
+    brief(tmp_path, "02-mac", cls="flex", extra="host: mac", branch="claude/mac")
+    d = decide(tmp_path, blocked=True)
+    assert d["action"] == "idle" and sum("main RED" in x for x in d["skipped"]) == 2
+    brief(tmp_path, "03-fix", cls="urgent", extra="host: laptop", branch="claude/fix")
+    d = decide(tmp_path, blocked=True)
+    assert d["action"] == "launch" and d["brief"]["name"] == "03-fix"
+
+
+def test_partial_post_push_hold_file_still_holds_the_slot(tmp_path):
+    """#134: a hold file read mid-write (empty/partial JSON) was treated as no hold, so the dispatcher could free the gated slot under the deploy."""
+    q = dp.Q(tmp_path)
+    hold = tmp_path / "state" / "post-push" / "merge-1219-090000.json"
+    hold.parent.mkdir(parents=True)
+    for partial in ("", '{"pid": 12'):
+        hold.write_text(partial, encoding="utf-8")
+        assert dp.post_push_holds(q, "merge-1219-090000", alive=lambda p: False) is True
+    os.utime(hold, (1, 1))   # an unreadable file nobody finished writing for minutes is a crashed writer, not a hold
+    assert dp.post_push_holds(q, "merge-1219-090000", alive=lambda p: False) is False
+    assert dp.post_push_holds(q, "merge-none", alive=lambda p: True) is False
