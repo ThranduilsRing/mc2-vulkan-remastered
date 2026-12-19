@@ -231,7 +231,7 @@ def test_pythonw_parent_adopts_one_shared_console_and_children_get_no_window_fla
         import console_child
         before = console_child.has_console()
         kw = console_child.child_kwargs(redirected=True)
-        r = subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-c",
+        r = subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-c",  # background-launch: allow test child python, never the game
                             "import ctypes; b=(ctypes.c_uint*8)(); print(ctypes.windll.kernel32.GetConsoleProcessList(b, 8))"],
                            capture_output=True, text=True, **kw)
         open({str(out)!r}, "w").write(f"{{before}} {{console_child._SHARED_CONSOLE}} {{kw['creationflags'] & 0x08000000}} {{r.stdout.strip()}}")
