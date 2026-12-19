@@ -466,6 +466,13 @@ class BldgAppearance : public ObjectAppearance
 		// FRAME-JOBS-1: worker-path bounds. Calls recalcBounds() then stamps boundsFrame.
 		void recalcBoundsAndStamp();
 		bool isRecalcBoundsWorkerSafe() const override { return true; }
+		void renderShadowOnly (void) override;
+		bool castsLiveShadow (void) const override;
+		// 649b: the building clip animation drawn between the previous tick's frame and the latest one (same alpha as mech roots).
+		void presentInterpolatedFrame (float alpha, unsigned turn);
+		float animTickPrev_ = 0.0f, animTickCur_ = 0.0f;
+		unsigned animTickTurn_ = 0xFFFFFFFFu;
+		long animTickState_ = -1;
 		bool isTouchWorkerSafe() const override { return true; }
 
 		// FRAME-JOBS-2D: split touch prepass

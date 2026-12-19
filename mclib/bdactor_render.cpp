@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <string>
 #include <utility>
+#include "../GameOS/gameos/shadow_mover_fit.h"
 #include "../GameOS/gameos/static_caster_set.h"   // shadow-bake caster events
 extern uint32_t mc2LightSlotBakedHighWater();
 
@@ -64,6 +65,22 @@ void BldgAppearance::commitDrawHighLight()
 	if (drawFlash) argb = flashColor;
 	if (const uint32_t forced = captureForcedBuildingHighlight()) argb = forced;
 	bldgShape->SetARGBHighLight(argb);
+}
+
+// A live caster feeds the mover shadow map: a demoted static owner or a building the static bake cannot hold.
+bool BldgAppearance::castsLiveShadow() const
+{
+	if (!bldgShape || !gos_IsModernShadowPathActive()) return false;
+	if (appearType && mc2WorldMarkerAppearance(appearType->name)) return false;
+	return mc2shadow::staticCasterSet().isMoverOwner(static_cast<const Appearance*>(this)) || !isStaticEligible();
+}
+
+// ShadowOnly view (649b): the body is off the view but its swept shadow meets it. update() posed the shape; capture it, draw nothing.
+void BldgAppearance::renderShadowOnly()
+{
+	if (!eye || !castsLiveShadow()) return;
+	mc2shadow::g_shadowOnlyCaptured.fetch_add(1, std::memory_order_relaxed);
+	GpuStaticPropBatcher::instance().captureMoverShadowShape(static_cast<const Appearance*>(this),bldgShape);
 }
 
 long BldgAppearance::render (long depthFixup)
@@ -126,8 +143,7 @@ long BldgAppearance::render (long depthFixup)
 			if (rec && rec->node) rec->node->SetNoShadow(true);
 		}
 	}
-	if (!marker && gos_IsModernShadowPathActive() &&
-		(mc2shadow::staticCasterSet().isMoverOwner(static_cast<const Appearance*>(this)) || !isStaticEligible()))
+	if (!marker && castsLiveShadow())
 		GpuStaticPropBatcher::instance().captureMoverShadowShape(static_cast<const Appearance*>(this),bldgShape);
 	// GPU-batcher path bypasses inView here — the whole point of C2 is
 	// letting the GPU clipper decide visibility. The legacy angular-cull

@@ -69,6 +69,7 @@ inline constexpr uint32_t SeenAtExtract = 1u << 5; // artillery: appearance->can
 inline constexpr uint32_t BoltGeometry = 1u << 6; // owns copied native beam/laser draw inputs
 inline constexpr uint32_t BombRun = 1u << 7;      // artillery: the bomber run had started at extract
 inline constexpr uint32_t MissileModels = 1u << 9; // bolts: draw the salvo as stock missile models (missileKind/missileCount)
+inline constexpr uint32_t ShadowOnly = 1u << 10;   // buildings, turrets, gates: off the view but the swept sun shadow meets it; capture the caster, draw nothing
 inline constexpr uint32_t NoTimerText = 1u << 8; // artillery: sensor strike, the countdown text stays empty
 
 // What a mover's render() decided from the sim (contact status vs home, team, isOnGui, status).
