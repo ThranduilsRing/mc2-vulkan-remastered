@@ -68,12 +68,28 @@ inline void jitterPixels(uint32_t frame, uint32_t phases, float out[2]) {
     out[1] = halton(i, 3) - 0.5f;
 }
 
+// Jitter the scene feeds last applied, with the render frame it was applied for (frame is meaningful only when valid != 0).
+struct SceneJitterSnapshot { uint32_t frame = 0; float x = 0.0f, y = 0.0f; uint32_t valid = 0; };
+inline std::atomic<SceneJitterSnapshot>& sceneJitterSnapshot() {
+    static std::atomic<SceneJitterSnapshot> s{SceneJitterSnapshot{}};
+    return s;
+}
+
 // Viewport offset (pixels, +x right, +y down) the scene feeds apply for a render frame at 1:1 render/display.
 // Zero unless a consumer is active, so every feed is unchanged with the provider off.
 inline void sceneJitterPixels(uint32_t frame, float out[2]) {
     out[0] = out[1] = 0.0f;
     const uint32_t provider = providerPhases().load(std::memory_order_relaxed);
     if (consumerActive()) jitterPixels(frame, provider ? provider : phaseCount(1, 1), out);
+    sceneJitterSnapshot().store(SceneJitterSnapshot{frame, out[0], out[1], 1u}, std::memory_order_relaxed);
+}
+
+// Jitter the scene feeds actually applied for `frame` (what the upscaler must be told). Zero when no feed ran with a consumer.
+inline void sceneJitterApplied(uint32_t frame, float out[2]) {
+    const SceneJitterSnapshot s = sceneJitterSnapshot().load(std::memory_order_relaxed);
+    const bool ran = s.valid && s.frame == frame;
+    out[0] = ran ? s.x : 0.0f;
+    out[1] = ran ? s.y : 0.0f;
 }
 
 // Clip-space offset for a render extent: 2 * jitterPx / extent (y follows the GL clip convention).

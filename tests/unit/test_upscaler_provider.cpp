@@ -113,3 +113,55 @@ TEST_CASE("upscaler defaults: jitter phase count and mip bias") {
     CHECK(m.mipLodBias(0.5f) == doctest::Approx(-2.0f));
     CHECK(temporal::consumerCount().load() == 0);   // registry use never registers a temporal consumer
 }
+
+namespace {
+struct HistoryMock final : IUpscalerProvider {
+    int resets = 0, deactivated = 0;
+    UpscalerCaps c{kModes, static_cast<int>(std::size(kModes))};
+    std::string_view name() const override { return "hist"; }
+    bool available() const override { return true; }
+    const UpscalerCaps& caps() const override { return c; }
+    bool prepare(const UpscalerFrame&) override { return true; }
+    bool dispatch(const UpscalerFrame&) override { return true; }
+    UpscalerImage output() const override { return {}; }
+    void deactivate() override { ++deactivated; }
+    void resetHistory() override { ++resets; }
+    void releaseResources() override {}
+};
+}  // namespace
+
+TEST_CASE("upscaler activation: history resets when a provider is (re)activated, not while it stays active") {
+    std::atomic<int> consumers{0};
+    HistoryMock fsr;
+    IUpscalerProvider* active = nullptr;
+    switchActiveUpscaler(active, &fsr, consumers);
+    CHECK(active == &fsr); CHECK(consumers.load() == 1); CHECK(fsr.resets == 1);
+    switchActiveUpscaler(active, &fsr, consumers);   // still active: no reset
+    CHECK(fsr.resets == 1);
+    switchActiveUpscaler(active, nullptr, consumers);   // TAA off while the camera moves
+    CHECK(active == nullptr); CHECK(consumers.load() == 0); CHECK(fsr.deactivated == 1);
+    switchActiveUpscaler(active, &fsr, consumers);   // re-enabled: stale history must not blend
+    CHECK(fsr.resets == 2);
+}
+
+TEST_CASE("upscaler jitter: the reported jitter is the one the scene applied, including the first activation frame") {
+    namespace T = RenderCore::temporal;
+    T::consumerCount().store(0); T::providerPhases().store(0);
+    float scene[2], reported[2];
+    // frame 5: no consumer yet, the scene rendered with zero jitter; the provider activates afterwards
+    T::sceneJitterPixels(5, scene);
+    T::consumerCount().store(1); T::providerPhases().store(16);
+    T::sceneJitterApplied(5, reported);
+    CHECK(scene[0] == 0.0f); CHECK(scene[1] == 0.0f);
+    CHECK(reported[0] == scene[0]); CHECK(reported[1] == scene[1]);
+    // frame 6: scene ran with the provider's phases; reported matches
+    T::sceneJitterPixels(6, scene);
+    T::sceneJitterApplied(6, reported);
+    CHECK(scene[0] != 0.0f);
+    CHECK(reported[0] == scene[0]); CHECK(reported[1] == scene[1]);
+    // phase count changes after the scene rendered: the report follows the scene, not the new count
+    T::providerPhases().store(32);
+    T::sceneJitterApplied(6, reported);
+    CHECK(reported[0] == scene[0]); CHECK(reported[1] == scene[1]);
+    T::consumerCount().store(0); T::providerPhases().store(0);
+}
