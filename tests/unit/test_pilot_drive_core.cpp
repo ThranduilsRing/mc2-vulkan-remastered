@@ -475,6 +475,39 @@ TEST_CASE("journal carries the steering mode") {
 	CHECK(b2->steer == 0); CHECK(b2->assist == 2); CHECK(b2->sw == -1);
 }
 
+TEST_CASE("journal carries the pilot mouse settings; rows without them decode as unset (Astra HIGH 12-19 #140)") {
+	TickInput t; t.mouseSet = true; t.mouseSens = 2.5f; t.invertY = true;
+	CHECK_FALSE(isIdle(t));
+	const auto back = decodeTick(encodeTick(t));
+	REQUIRE(back.has_value());
+	CHECK(back->mouseSet); CHECK(back->mouseSens == 2.5f); CHECK(back->invertY);
+	TickInput u; u.held.throttleKey = 1.0f; u.mouseSens = 3.0f; u.invertY = true;   // not journaled this tick: the settings stay out of the row
+	const auto b2 = decodeTick(encodeTick(u));
+	REQUIRE(b2.has_value());
+	CHECK_FALSE(b2->mouseSet); CHECK(b2->mouseSens == 1.0f); CHECK_FALSE(b2->invertY);
+	const auto legacy = decodeTick("0 0 3f800000 0 0 0 0");   // a row recorded before weapon ops and mouse settings
+	REQUIRE(legacy.has_value());
+	CHECK_FALSE(legacy->mouseSet);
+	CHECK_FALSE(decodeTick("1000 0 0 0 0 0 0 0").has_value());   // the mouse-settings flag without its tokens is malformed
+}
+
+TEST_CASE("blocked mech: a collision drops the numpad cruise too, so it stays stopped with no key held (Astra HIGH 12-19 #141)") {
+	State s; Chassis c; bool blocked = false;
+	Input set; set.setThrottle = 0.5f;
+	for (int i = 0; i < 60; ++i) step(s, i == 0 ? set : Input{}, c, kDt);
+	REQUIRE(s.cruise == 0.5f); REQUIRE(s.throttle > 0.0f);
+	Input none;
+	blockStep(s, none, blocked, true);   // the collision tick
+	CHECK(s.throttle == 0.0f);
+	CHECK_FALSE(blocked);                // no throttle key held: the block clears at once
+	for (int i = 0; i < 30; ++i) { Input idle; blockStep(s, idle, blocked, false); step(s, idle, c, kDt); }
+	CHECK(s.throttle == 0.0f);           // it does not drive back into the obstacle
+	CHECK(s.cruise < 0.0f);
+	Input again; again.setThrottle = 0.5f;   // a new numpad step restarts it
+	blockStep(s, again, blocked, false); step(s, again, c, kDt);
+	CHECK(s.cruise == 0.5f); CHECK(s.throttle > 0.0f);
+}
+
 TEST_CASE("cockpit lens: options clamp to their ranges and the near plane keeps the engine's negative sign") {
 	const float wupm = 5.01f;
 	const CockpitLens l = cockpitLensFor(10.0f, 90.0f, wupm);

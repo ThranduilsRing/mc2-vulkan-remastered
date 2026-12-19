@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in controlgui_internal.h.
 #include "controlgui_internal.h"
 #include "net/runtime.h"
+#include "mission_results_gate.h"
 #include "gos_smoke.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
@@ -148,7 +149,8 @@ bool ControlGui::resultsDone()
 	// Runs in updateTermination on the sim worker while the draw advances these timers: decide from the Main latch.
 	// A --headless multiplayer peer draws no HUD, so no results screen ever latches: the natural mission end (objectives done, 5 s counted)
 	// is the end. Both peers take the same branch on the same sim tick; every other mode keeps waiting for the results latch.
-	if (mc2::net::active() && SmokeMode::state().headless) return true;
+	const bool headless = SmokeMode::state().headless;
+	if (mc2::net::active() && headless) return true;
 	const ResultsLatch latch = resultsLatch;
 	if (mc2_diag::tagRequested("RESULTS")) {
 		static int s_calls = 0;
@@ -156,7 +158,7 @@ bool ControlGui::resultsDone()
 			mc2::fmt::print_out("[RESULTS v1] resultsDone renderStatusInfo={:d} objectiveTime={:.2f} resultsTime={:.2f}\n",
 				mc2::fmt::as_i32(static_cast<int>(latch.statusInfo)), static_cast<double>(latch.objectiveTime), static_cast<double>(latch.resultsTime));
 	}
-	if (latch.ready)
+	if (resultsCountdownDone(mc2::net::active(), headless, latch.ready))
 	{
 		if (mc2_diag::tagRequested("RESULTS"))
 			mc2::fmt::print_out("[RESULTS v1] resultsDone complete objectiveTime={:.2f} forceGroupBar.removeAll next\n", static_cast<double>(latch.objectiveTime));

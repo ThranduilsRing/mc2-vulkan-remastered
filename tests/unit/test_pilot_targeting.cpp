@@ -238,3 +238,16 @@ TEST_CASE("pilot structure lock: the volume angle is 0 inside and under the acqu
 	float wide[3] = {80.0f, 100.0f, 0.0f}; const float wn = std::sqrt(wide[0] * wide[0] + wide[1] * wide[1]); wide[0] /= wn; wide[1] /= wn;
 	CHECK(angleToVolumeDeg(eye, wide, centre, 18.0f) > kLockAcquireDeg);
 }
+
+TEST_CASE("pilot structure lock: an eye inside the volume is 0 degrees from it in every direction (Astra HIGH 12-19 #142)") {
+	const float eye[3] = {1.0f, 0.0f, 0.0f};
+	const float centre[3] = {0.0f, 0.0f, 0.0f};
+	const float away[3] = {1.0f, 0.0f, 0.0f}, toward[3] = {-1.0f, 0.0f, 0.0f}, up[3] = {0.0f, 0.0f, 1.0f};
+	CHECK(angleToVolumeDeg(eye, away, centre, 2.0f) == doctest::Approx(0.0f));
+	CHECK(angleToVolumeDeg(eye, toward, centre, 2.0f) == doctest::Approx(0.0f));
+	CHECK(angleToVolumeDeg(eye, up, centre, 2.0f) == doctest::Approx(0.0f));
+	const float onSurface[3] = {2.0f, 0.0f, 0.0f};
+	CHECK(angleToVolumeDeg(onSurface, away, centre, 2.0f) == doctest::Approx(0.0f));
+	const float outside[3] = {4.0f, 0.0f, 0.0f};
+	CHECK(angleToVolumeDeg(outside, away, centre, 2.0f) == doctest::Approx(150.0f));   // 180 off the centre, the 30 degree half-angle nearer
+}

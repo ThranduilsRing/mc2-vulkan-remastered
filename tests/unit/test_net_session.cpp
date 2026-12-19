@@ -231,6 +231,9 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
     CHECK(net::checkHello(net::hello(remote), id) == "mission mismatch");
     remote = id; ++remote.seed;
     CHECK(net::checkHello(net::hello(remote), id) == "seed mismatch");
+    remote = id; remote.roster = 8;   // host --mp-roster 8, client without it (Astra HIGH 12-19 #126)
+    CHECK(net::checkHello(net::hello(remote), id) == "MP roster mismatch");
+    CHECK(net::checkHello(net::hello(id), remote) == "MP roster mismatch");
     auto wrong = packet; wrong[4] = net::protocolVersion + 1;
     CHECK(net::checkHello(wrong, id) == "protocol version mismatch");
     CHECK(packet[0] == 'M'); CHECK(packet[1] == '2');

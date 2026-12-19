@@ -89,6 +89,21 @@ TEST_CASE("combat hash/per-location armor and internal structure change bytes (w
     mover.numArmorLocations = 127; CHECK(bytes() != baseline);   // a corrupt count stays inside the arrays
 }
 
+TEST_CASE("combat hash/weapon disabled and health change bytes (Astra HIGH 12-19 #21)") {
+    // Mover::isWeaponReady reads inventory[w].disabled: two states differing only there fire differently, so the hash must differ.
+    MechData mover{};
+    mover.numOther = 1; mover.numWeapons = 2;
+    for (int w : {1, 2}) mover.inventory[w].health = 3;
+    auto bytes = [&] { mc2::save::Archive a; combatMoverFields(a, mover); REQUIRE(a.good()); return a.bytes(); };
+    const auto baseline = bytes();
+    for (int w : {1, 2}) {
+        mover.inventory[w].disabled = true; CHECK(bytes() != baseline); mover.inventory[w].disabled = false;
+        mover.inventory[w].health = 2; CHECK(bytes() != baseline); mover.inventory[w].health = 3;
+    }
+    CHECK(bytes() == baseline);
+    mover.inventory[0].disabled = true; mover.inventory[0].health = 0; CHECK(bytes() == baseline);   // not a weapon slot
+}
+
 TEST_CASE("called shot/save restore keeps aimed missile impact; v1 defaults to splash") {
     using namespace mc2::save;
     struct Impact {

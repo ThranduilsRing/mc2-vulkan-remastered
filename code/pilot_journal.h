@@ -24,6 +24,9 @@ struct TickInput {
 	std::uint32_t wops = 0;              // weapon-group edit ops of this tick (pilot_weapon_groups.h)
 	int assist = 0;                      // 0 = no change this tick, else aim-assist mode + 1 (set when the mode changes, and at the start of a recording)
 	int steer = 0;                       // 0 = no change this tick, else steering mode + 1 (0 Mouse, 1 Keys), journaled like the aim-assist mode
+	bool mouseSet = false;               // the pilot mouse settings below are journaled this tick (set when they change, and at the start of a recording)
+	float mouseSens = 1.0f;              // pilot mouse sensitivity in force (options PilotMouseSens)
+	bool invertY = false;                // pilot invert-Y in force
 };
 
 inline bool isIdle(const TickInput& t) {
