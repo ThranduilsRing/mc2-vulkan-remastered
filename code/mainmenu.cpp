@@ -1598,7 +1598,7 @@ void MainMenu::render()
 	if ( bOptions )
 	{
 		optionsScreenWrapper->render();
-		mc2::screen_settle::tickFrontEnd(-6, -6);
+		mc2::screen_settle::tickFrontEnd(-6, -6, mc2::screen_settle::g_optionsPage);
 		return;
 	}
 

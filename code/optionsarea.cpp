@@ -71,6 +71,7 @@ CPrefs originalSettings;
 #include "game_rules.h"
 #include <cctype>
 #include <string>
+#include "screen_settle_capture.h"
 
 // "AI: STOCK", "AI: MAGIC ENHANCED", "AI: TECHBRAIN: VETERAN" (upper case like the other option buttons).
 static std::string aiButtonText(long ai)
@@ -689,6 +690,7 @@ void OptionsGraphics::drawPanel()
 	namespace gl = mc2::options::gfxpanel::layout;
 	if (!ImGui::GetCurrentContext())
 		return;
+	mc2::screen_settle::g_optionsPage = accessPage ? mc2::screen_settle::kPageAccessibility : advancedPage ? mc2::screen_settle::kPageAdvanced : controlsPage ? mc2::screen_settle::kPageControls : 0;
 	// HUD-UI-10.2 mock layouts for the owner's pick (GuiRuntime/GraphicsPanelLayout.h); unset = the shipped layout, unchanged.
 	const gl::Variant lv = mc2::gate::is<"MC2_OPTIONS_LAYOUT", "three">()   ? gl::Variant::ThreeColumn
 	                     : mc2::gate::is<"MC2_OPTIONS_LAYOUT", "dense">()   ? gl::Variant::DenseTwoColumn

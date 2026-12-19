@@ -52,3 +52,22 @@ TEST_CASE("mods model/texture pack pick rewrites deps and saves") {
     CHECK(written[1] == std::pair<std::string, std::string>{"ModDeps", "addon,tex-hi"});
     CHECK_FALSE(modsmodel::saveGeneratedDefinitions(nullptr, true));   // no writer installed
 }
+
+// Astra #113: a texture pack with a validation error (or an id that cannot be one dependency) must not be selectable.
+TEST_CASE("mods model: invalid texture packs are not selectable") {
+    const fs::path root = fs::temp_directory_path() / "mc2_mods_model_selectable" / "mods";
+    fs::remove_all(root.parent_path());
+    put(root / "ok" / "mod.json", "{\"id\":\"ok\",\"type\":\"assets\",\"radioGroup\":\"texture-quality\"}");
+    put(root / "ok" / "data" / "x.txt", "x");
+    put(root / "foo,bar" / "mod.json", "{\"id\":\"foo,bar\",\"type\":\"assets\",\"radioGroup\":\"texture-quality\"}");
+    put(root / "foo,bar" / "data" / "x.txt", "x");
+    put(root / "broken" / "mod.json", "{\"id\":\"broken\",\"type\":");
+    put(root / "broken" / "data" / "x.txt", "x");
+    const auto rows = modsmodel::listPacks(root, "");
+    CHECK(row(rows, "ok").selectableTexture());
+    CHECK_FALSE(row(rows, "foo,bar").selectableTexture());
+    modsmodel::PackRow failing;
+    failing.id = "bad"; failing.group = modsmodel::kTextureGroup; failing.status = "Problem";
+    CHECK_FALSE(failing.selectableTexture());
+    fs::remove_all(root.parent_path());
+}
