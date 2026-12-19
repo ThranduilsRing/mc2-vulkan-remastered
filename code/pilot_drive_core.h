@@ -19,7 +19,8 @@ inline constexpr int kGestureStanding = 1, kGestureWalking = 2, kGestureRunning 
 // Throttle setting runs -kMaxReverse..1. 0 is stop; up to kWalkTop is a walk, above it a run (when the chassis can run).
 inline constexpr float kMaxReverse = 0.5f;
 inline constexpr float kWalkTop = 0.5f;
-inline constexpr float kThrottleRatePerSec = 0.5f;   // holding the key sweeps the whole range in 3 s
+inline constexpr float kThrottleRatePerSec = 0.5f;   // throttle setting rises toward its target at this rate (a walk in 1 s, a run in 2 s)
+inline constexpr float kThrottleDecelPerSec = 0.5f;  // and falls at this rate: releasing W slows a walk to 0 in 1 s, a run in 2 s
 inline constexpr float kMinWalkPct = 35.0f;          // MC2's own walking floor (mech_move.cpp minThrottle)
 
 struct Chassis {
@@ -35,7 +36,7 @@ struct Chassis {
 struct Input {
 	float throttleKey = 0.0f;   // +1 W held, -1 S held
 	bool fullStop = false;      // X
-	bool fullThrottle = false;  // Shift+W / script
+	bool fullThrottle = false;  // Shift+W / script: W runs instead of walking
 	bool centerTorso = false;   // C: the torso swings back to the legs' heading at the twist rate
 	float setThrottle = -1.0f;  // >= 0: jump the throttle setting to this (numpad steps); negative = none
 	float turn = 0.0f;          // +1 turns left (A). Keys steering: turns the legs. Mouse steering: leans the legs' heading off the aim
@@ -52,6 +53,7 @@ struct State {
 	float throttle = 0.0f;   // -kMaxReverse..1
 	float aimPitchDeg = 0.0f;
 	float torsoDeg = 0.0f;   // torso yaw relative to the legs, mirrors BattleMech::torsoRotation
+	float cruise = -1.0f;    // numpad-set cruise target (>= 0); negative = none. W or S cancels it
 };
 
 struct Output {
@@ -126,19 +128,33 @@ inline float mouseSteerTurn(float aimRelDeg, float torsoLimitDeg, float turnCapD
 	return clampf(want, -turnCapDeg, turnCapDeg);
 }
 
+// The heading (degrees, + = left, the legs' rotation sign) a possessed mech translates along: the torso's world heading, i.e. the camera's ground
+// heading. Mouse steering adds the A/D lean so it equals the heading the legs are already steering to (mouseSteerTurn); keys steering has none.
+inline float moveYawDeg(float legsDeg, float torsoDeg, float lean, bool steerByMouse) {
+	return legsDeg + torsoDeg + (steerByMouse ? clampf(lean, -1.0f, 1.0f) * kLeanDeg : 0.0f);
+}
+
 // Advance one sim tick of dt seconds. The torso rides with the legs (the chase camera follows the torso, so A/D steer the view);
 // twist input moves it relative to the legs, clamped to the chassis limits.
 inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	Output o;
-	if (in.fullStop) s.throttle = 0.0f;
-	else if (in.setThrottle >= 0.0f) s.throttle = clampf(in.setThrottle, 0.0f, 1.0f);
-	else if (in.fullThrottle) s.throttle = 1.0f;
+	// W walks (target kWalkTop), Shift+W runs (target 1), S reverses; with nothing held the setting falls to the numpad cruise or to 0.
+	float targetThr;
+	if (in.fullStop) { s.throttle = 0.0f; s.cruise = -1.0f; targetThr = 0.0f; }
 	else {
+		if (in.setThrottle >= 0.0f) s.cruise = clampf(in.setThrottle, 0.0f, 1.0f);
+		if (in.throttleKey > 0.0f) { s.cruise = -1.0f; targetThr = (in.fullThrottle && c.canRun) ? 1.0f : kWalkTop; }
+		else if (in.throttleKey < 0.0f) { s.cruise = -1.0f; targetThr = -kMaxReverse; }
+		else targetThr = s.cruise >= 0.0f ? s.cruise : 0.0f;
 		const float before = s.throttle;
-		s.throttle = clampf(s.throttle + in.throttleKey * kThrottleRatePerSec * dt, -kMaxReverse, 1.0f);
-		// Crossing zero stops there, as a real throttle detent would: forward and reverse need a second press.
-		if (before != 0.0f && ((before > 0.0f) != (s.throttle > 0.0f)) && s.throttle != 0.0f && in.throttleKey != 0.0f)
-			s.throttle = 0.0f;
+		const float diff = targetThr - before;
+		// Growing in magnitude uses the rise rate, shrinking the decel rate; crossing zero stops there (a throttle detent): forward and reverse need a second press.
+		const bool grows = std::fabs(targetThr) > std::fabs(before) && (before == 0.0f || (targetThr > 0.0f) == (before > 0.0f));
+		const float rate = (grows ? kThrottleRatePerSec : kThrottleDecelPerSec) * dt;
+		if (std::fabs(diff) <= rate) s.throttle = targetThr;
+		else s.throttle = before + (diff > 0.0f ? rate : -rate);
+		if (before != 0.0f && ((before > 0.0f) != (s.throttle > 0.0f)) && s.throttle != 0.0f && in.throttleKey != 0.0f) s.throttle = 0.0f;
+		s.throttle = clampf(s.throttle, -kMaxReverse, 1.0f);
 	}
 	gaitFor(s.throttle, c.canRun, o.gesture, o.throttlePct);
 
@@ -149,7 +165,9 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	if (in.centerTorso) { const float maxStep = c.torsoYawRateDegPerSec * dt; twist = clampf(-s.torsoDeg, -maxStep, maxStep); }   // centring overrides twist input
 	if (in.steerByMouse) o.rotate = mouseSteerTurn(s.torsoDeg + twist, c.torsoYawLimitDeg, turnCap, s.throttle != 0.0f, in.turn);
 	else o.rotate = clampf(in.turn, -1.0f, 1.0f) * turnCap;
-	float target = s.torsoDeg + twist - o.rotate;          // the aim heading is the mouse's alone: the legs swing under the torso, so a leg turn is cancelled in the relative torso angle (until the twist limit drags the aim along)
+	// Mouse steering: the aim heading is the mouse's alone, the legs swing under the torso, so a leg turn is cancelled in the relative torso angle (until the twist limit drags the aim along).
+	// Keys steering: the torso rides with the legs, so A/D turn the view and the heading together and W still goes where the camera looks.
+	float target = s.torsoDeg + twist - (in.steerByMouse ? o.rotate : 0.0f);
 	target = clampf(target, -c.torsoYawLimitDeg, c.torsoYawLimitDeg);
 	o.rotateTorso = target - s.torsoDeg;
 	s.torsoDeg = target;

@@ -151,6 +151,41 @@ inline float raySphereHit(const float eye[3], const float dir[3], const float c[
 	return th > 0.0f ? th : -1.0f;
 }
 
+// Upright cylinder pick volume (a building's footprint radius r up to height h above `base`): the distance along the ray to its first
+// surface (side or top cap), or -1 for a miss, from inside, or behind the eye. z is the up axis.
+// WHAT: the structure pick volume. WHY: the extent sphere (7 m for the mc2_01 hangar) is far narrower than the visible hull, so a reticle on the hull edge struck nothing and never locked.
+inline float rayCylinderHit(const float eye[3], const float dir[3], const float base[3], float r, float h) {
+	float tEnter = 0.0f, tExit = 1.0e30f;
+	const float ox = eye[0] - base[0], oy = eye[1] - base[1];
+	const float a = dir[0] * dir[0] + dir[1] * dir[1];
+	if (a > 1.0e-12f) {
+		const float b = ox * dir[0] + oy * dir[1], c = ox * ox + oy * oy - r * r;
+		const float disc = b * b - a * c;
+		if (disc < 0.0f) return -1.0f;
+		const float sq = std::sqrt(disc);
+		tEnter = (-b - sq) / a; tExit = (-b + sq) / a;
+	} else if (ox * ox + oy * oy > r * r) return -1.0f;
+	if (std::fabs(dir[2]) > 1.0e-9f) {
+		float t0 = (base[2] - eye[2]) / dir[2], t1 = (base[2] + h - eye[2]) / dir[2];
+		if (t0 > t1) std::swap(t0, t1);
+		tEnter = std::max(tEnter, t0); tExit = std::min(tExit, t1);
+	} else if (eye[2] < base[2] || eye[2] > base[2] + h) return -1.0f;
+	if (tEnter > tExit || tEnter <= 0.0f) return -1.0f;
+	return tEnter;
+}
+
+// Angle (degrees) between the ray and the nearest edge of a sphere of radius r around `centre`: 0 when the ray passes through it.
+// WHAT: how far a structure's volume is from the reticle. WHY: the acquire and hold cones measure to the volume, not to its centre point.
+inline float angleToVolumeDeg(const float eye[3], const float dir[3], const float centre[3], float r) {
+	const float ox = centre[0] - eye[0], oy = centre[1] - eye[1], oz = centre[2] - eye[2];
+	const float len = std::sqrt(ox * ox + oy * oy + oz * oz);
+	if (len < 1.0e-3f) return 0.0f;
+	const float cs = std::clamp((ox * dir[0] + oy * dir[1] + oz * dir[2]) / len, -1.0f, 1.0f);
+	const float ang = std::acos(cs) * (180.0f / 3.14159265358979f);
+	const float half = std::asin(std::min(1.0f, std::max(r, 0.0f) / len)) * (180.0f / 3.14159265358979f);
+	return std::max(0.0f, ang - half);
+}
+
 // What a building/turret sphere hit at distance th does to the aim, given the nearest hit so far (terrain or mover) tBest:
 // None = missed or farther than tBest; Target = a non-friendly structure becomes the shot's target; Block = a friendly one only stops the ray.
 enum class StructureStrike { None, Target, Block };

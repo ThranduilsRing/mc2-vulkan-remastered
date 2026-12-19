@@ -6,6 +6,7 @@
 #pragma once
 
 #include <array>
+#include "math/glm_config.h"
 #include <optional>
 #include <string_view>
 
@@ -21,6 +22,7 @@ bool enabled();                       // MC2_PILOT_MODE
 void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
 void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
 bool isPossessed(const BattleMech* m);
+glm::vec3 moveVector(const BattleMech* m);   // translation direction of the possessed mech: the torso (camera) ground heading
 bool holdsBrake(const BattleMech* m);   // the appearance brake: on for every mech but a possessed one that is under throttle
 View view();
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long drawFlags);   // the possessed mech wears no tactical bar, brackets or name in pilot views (hover and selection set them every frame)

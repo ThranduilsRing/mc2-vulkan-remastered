@@ -127,6 +127,8 @@ struct Session {
 	int lockId = 0;
 	MissileLock mlock;                          // LRM / Streak lock: reticle dwell state (derived from the sim each tick, never journaled)
 	GameObjectPtr mlockTarget = nullptr;
+	float moveLean = 0.0f;                      // A/D lean of the last driven tick (Mouse steering): part of the translation heading
+	bool moveByMouse = false;                   // the last driven tick steered by mouse
 	long noLockTick = -1000;                    // last tick a lock-required weapon was asked to fire without a lock (HUD flash)
 	GameObjectPtr lockTarget = nullptr;
 	float lockMeters = 0.0f;
@@ -211,6 +213,28 @@ float longestRangeM(BattleMech* m, bool lockOnly) {
 		best = std::max(best, weaponMaxRange(m->inventory[w].masterID));
 	}
 	return best;
+}
+
+// Pick volume of a building or turret (world units). A building with a footprint: an upright cylinder from its base to its top, radius its OBB radius
+// (clamped 2..60 m, never under the extent radius). Anything else (turrets): the old extent sphere. WHY: see rayCylinderHit.
+struct StructVolume { bool cylinder = false; float base[3] = {0, 0, 0}; float centre[3] = {0, 0, 0}; float r = 0.0f; float h = 0.0f; };
+StructVolume structureVolume(const GameObjectPtr& o) {
+	StructVolume v;
+	const float wupm = worldUnitsPerMeter;
+	const glm::vec3 p = o->getPosition();
+	const float ext = std::max(o->getExtentRadius(), 4.0f * wupm);
+	v.base[0] = p.x; v.base[1] = p.y; v.base[2] = p.z;
+	v.r = ext; v.centre[0] = p.x; v.centre[1] = p.y; v.centre[2] = p.z + ext * 0.5f;
+	if (auto* ba = dynamic_cast<BldgAppearance*>(o->getAppearance())) {
+		const float top = ba->getTopZ() - p.z;
+		if (top > 1.0f) {
+			v.cylinder = true;
+			v.r = std::max(std::clamp(ba->getRadius(), 2.0f * wupm, 60.0f * wupm), ext);
+			v.h = std::max(top, ext);
+			v.centre[2] = p.z + v.h * 0.5f;
+		}
+	}
+	return v;
 }
 
 // World xy heading of the torso (the pilot's aim yaw) as a unit vector.
@@ -306,10 +330,10 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	// the sim's own fire path and damages it by the stock rules.
 	auto structure = [&](GameObjectPtr o) {
 		if (!o || o->isDestroyed()) return;
-		const float r = std::max(o->getExtentRadius(), 4.0f * wupm);
+		const StructVolume v = structureVolume(o);
 		const glm::vec3 p = o->getPosition();
-		const float e[3] = {eye.x, eye.y, eye.z}, d[3] = {dir.x, dir.y, dir.z}, c[3] = {p.x, p.y, p.z + r * 0.5f};
-		const float th = raySphereHit(e, d, c, r);
+		const float e[3] = {eye.x, eye.y, eye.z}, d[3] = {dir.x, dir.y, dir.z};
+		const float th = v.cylinder ? rayCylinderHit(e, d, v.base, v.r, v.h) : raySphereHit(e, d, v.centre, v.r);
 		const bool ours = m->getTeam() && o->getTeam() == m->getTeam();
 		const StructureStrike ss = structureStrike(th, tBest, ours);
 		if (ss == StructureStrike::None) return;
@@ -632,6 +656,12 @@ float actualMps(BattleMech* m, float dt);
 int forcedSection() { return g.section; }
 bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
+// The possessed mech translates along the torso's ground heading (the camera's), not the legs': W goes where the view looks. Same Rotate() the legs vector uses.
+glm::vec3 moveVector(const BattleMech* m) {
+	glm::vec3 v(0.0f, -1.0f, 0.0f);
+	Rotate(v, -moveYawDeg(m->rotation, m->torsoRotation, g.moveLean, g.moveByMouse));
+	return v;
+}
 bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f && !g.turnedLegs); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
 static bool s_menuOpen = false;
 void setMenuOpen(bool open) { s_menuOpen = open; }
@@ -738,7 +768,8 @@ void sampleFrameInput() {
 
 	MoveKeys mk;
 	mk.w = userInput->getKeyDown(KEY_W); mk.a = userInput->getKeyDown(KEY_A); mk.s = userInput->getKeyDown(KEY_S);
-	mk.d = userInput->getKeyDown(KEY_D); mk.x = userInput->getKeyDown(KEY_X) || userInput->getKeyDown(KEY_BACK);   // Backspace is a second full-stop key (journaled with X) mk.shift = userInput->shift();
+	mk.d = userInput->getKeyDown(KEY_D); mk.x = userInput->getKeyDown(KEY_X) || userInput->getKeyDown(KEY_BACK);   // Backspace is a second full-stop key (journaled with X)
+	mk.shift = userInput->shift();
 	Input in = inputFromMoveKeys(mk);
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
 	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
@@ -986,7 +1017,15 @@ void simTickBegin() {
 					if (o && !o->isDestroyed()) {
 						ls.targetExists = true;
 						const bool seen = !o->isMover() || detectedEnemy(static_cast<MoverPtr>(o), g.mech);
-						if (seen && inReach(o)) { ls.heldValid = true; ls.heldAngleDeg = angleTo(o); }
+						if (seen && inReach(o)) {
+							ls.heldValid = true;
+							if (o->isMover()) ls.heldAngleDeg = angleTo(o);
+							else {   // a structure is held by its volume, not its base point
+								const StructVolume v = structureVolume(o);
+								const float e[3] = {aim.eye.x, aim.eye.y, aim.eye.z}, d[3] = {aim.dir.x, aim.dir.y, aim.dir.z};
+								ls.heldAngleDeg = angleToVolumeDeg(e, d, v.centre, std::max(v.r, v.h * 0.5f));
+							}
+						}
 					}
 				} else if (aim.target && !aim.lockOnly && aim.meters <= reach) { ls.reticleId = static_cast<std::uint32_t>(aim.target->getPartId()); ls.targetExists = true; }
 				else {   // nothing under the reticle: the nearest detected enemy inside the acquire cone, with nothing of the ray's in front of it
@@ -998,6 +1037,22 @@ void simTickBegin() {
 						const float ang = angleTo(o);
 						if (ang >= bestAng || glm::length(o->getPosition() - aim.eye) > rayLen) continue;
 						bestAng = ang; acquired = o;
+					}
+					if (!acquired) {   // a mover in the cone beats a structure; else the non-friendly building or turret whose volume is nearest the ray (ties: lower part id)
+						float bestStruct = kLockAcquireDeg;
+						const auto consider = [&](const GameObjectPtr& o) {
+							if (!o || o->isDestroyed() || !inReach(o) || (g.mech->getTeam() && o->getTeam() == g.mech->getTeam())) return;
+							const StructVolume v = structureVolume(o);
+							const float e[3] = {aim.eye.x, aim.eye.y, aim.eye.z}, d[3] = {aim.dir.x, aim.dir.y, aim.dir.z};
+							const float rEff = std::max(v.r, v.h * 0.5f);
+							if (glm::length(glm::vec3(v.centre[0], v.centre[1], v.centre[2]) - aim.eye) - rEff > rayLen) return;
+							const float ang = angleToVolumeDeg(e, d, v.centre, rEff);
+							if (ang > bestStruct || (ang == bestStruct && acquired && o->getPartId() >= acquired->getPartId())) return;
+							if (ang >= kLockAcquireDeg) return;
+							bestStruct = ang; acquired = o;
+						};
+						for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) consider(ObjectManager->getBuilding(i));
+						for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) consider(ObjectManager->getTurret(i));
 					}
 					if (acquired) { ls.reticleId = static_cast<std::uint32_t>(acquired->getPartId()); ls.targetExists = true; }
 				}
@@ -1162,6 +1217,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 			else { in.throttleKey = 0.0f; in.fullThrottle = false; in.setThrottle = -1.0f; }
 		}
 	}
+	g.moveLean = in.turn; g.moveByMouse = in.steerByMouse;
 	const Output o = step(g.state, in, c, dt);
 	g.lastGesture = o.gesture;
 	g.turnedLegs = o.rotate != 0.0f;
@@ -1696,7 +1752,7 @@ void drawHud(GameTacMap* radarSource) {
 	if (full) {
 		const bool jets = g.mech->canJump();
 		const char* lines[24]; int n = 0;
-		lines[n++] = "W / S   throttle";       lines[n++] = g.steerMode == 0 ? "A / D   lean legs off aim" : "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
+		lines[n++] = "W walk  Shift+W run";   lines[n++] = "S   reverse";       lines[n++] = g.steerMode == 0 ? "A / D   lean legs off aim" : "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
 		lines[n++] = "Q / E   twist torso";    lines[n++] = "C   centre torso";       lines[n++] = "X   full stop";
 		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T R Y U   lock target";  lines[n++] = "LMB RMB MMB G   groups";
 		lines[n++] = "[ ]   pick weapon";      lines[n++] = "1-4   in/out of group"; lines[n++] = "F   alpha strike";
