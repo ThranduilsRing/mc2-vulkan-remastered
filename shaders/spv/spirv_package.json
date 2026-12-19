@@ -40,7 +40,7 @@
   ],
   "hashes": {
     "spirv_index_sha256": "fa906a2f33f70510d4a389d1128fd9d43f2f43de6e1f4dbdeb128c1c2dfa93a0",
-    "sidecars_sha256": "d98f53c498d9fa468aef979089becbcd1bf93b54b0865ac22bc8d9f46daa9bba",
-    "source_set_sha256": "b8e50664aa9e51790ef228403ae6b10c03533ed28de39d7340a6302ed06f4c97"
+    "sidecars_sha256": "b6f903f01acc4c2d3e54c19e3441bcff83d5bfb3d4708a8cdcc5b47cfb7a0297",
+    "source_set_sha256": "c4ab5afbbc6ab0fe158d0e79fa652807f0ccd0682730feb5d88fba0c890caa5a"
   }
 }
