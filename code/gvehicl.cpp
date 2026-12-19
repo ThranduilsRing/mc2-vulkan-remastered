@@ -6,6 +6,7 @@
 //===========================================================================//
 
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
+#include "mech_load_bounds.h"
 #include "gvehicl_internal.h"
 #include "target_move_row.h"
 #include "mc2fmt.h"
@@ -804,6 +805,10 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 	result = vehicleFile->readIdUChar("NumAmmo", numAmmos);
 	if (result != NO_ERR)
 		return(result);
+
+	// Declared counts index the fixed inventory array below; a modded profile must not exceed it.
+	if (!mc2::mech_load::inventoryCountsFit(numOther, numWeapons, numAmmos))
+		return(-1);
 
 	//--------------------------------------------------------
 	// Read in the vehicle's non-weapon/non-ammo components...

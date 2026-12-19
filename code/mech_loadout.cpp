@@ -1,5 +1,6 @@
 // BattleMech: loadout build: BattleMech::init(variant) and resetComponents.
 // Declared in the class headers; shared names in mech_internal.h.
+#include "mech_load_bounds.h"
 #include "mech_internal.h"
 #include "content_error.h"
 #include "Gates/gate.h"
@@ -331,6 +332,9 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 
 	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
 	{
+		if (!mc2::mech_load::inventorySlotAvailable(realItemNum))
+			break;	// inventory full: this pass writes inventory[realItemNum] before the row is known valid
+
 		mechFile.readUChar((26 + (97 * variantNum)) + curItem, 5, inventory[realItemNum].masterID);
 
 		// LOADOUT-EQUIPMENT-ID-ALIAS-1 (E5): ADDITIVE string-id override (weapons
@@ -418,7 +422,17 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 
 	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
 	{
+		if (!mc2::mech_load::inventorySlotAvailable(realItemNum))
+			break;	// inventory full: this pass writes inventory[realItemNum] before the row is known valid
+
 		mechFile.readUChar((26 + (97 * variantNum)) + curItem, 5, inventory[realItemNum].masterID);
+
+		// LOADOUT-EQUIPMENT-ID-ALIAS-1 (E5): same optional EquipmentId override the two earlier passes apply;
+		// without it an ammo row whose numeric id is 0 but whose EquipmentId resolves is dropped.
+		{
+			if (const auto aliasId = resolveOptionalEquipmentIdColumn(&mechFile, (26 + (97 * variantNum)) + curItem))
+				inventory[realItemNum].masterID = static_cast<unsigned char>(*aliasId);
+		}
 
 		// MECH-INV-IDX-GUARD-1: masterID is read from an untrusted .mdf and used to
 		// index MasterComponent::masterList (sized numComponents). A corrupt, modded
