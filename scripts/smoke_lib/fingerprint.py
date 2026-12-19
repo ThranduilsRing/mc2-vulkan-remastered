@@ -38,9 +38,21 @@ FINGERPRINT_RE = re.compile(
     r"src=(?P<src>\S+)")
 
 
+# The same stamp, printed first on the [VERSION] line (before the Vulkan validation
+# callback runs): build=MC2FP1|sha|dirty|branch|built|src|FP1END.
+# FP-BANNER-INTERLEAVE-1219: with MC2_VULKAN_VALIDATION=sync a validation-callback
+# write can interleave into the later [BUILD_FINGERPRINT v1] banner, so the banner
+# regex missed and a correct exe failed the merge gate as "fingerprint absent".
+VERSION_LITERAL_RE = re.compile(
+    r"MC2FP1\|(?P<sha>[0-9a-fA-F]+)\|(?P<dirty>[01])\|(?P<branch>[^|\s]+)\|"
+    r"(?P<built>[^|\s]+)\|(?P<src>[^|\r\n]+)\|FP1END")
+
+
 def parse_fingerprint(log_text: str) -> Optional[dict]:
-    """Return {sha, dirty, branch, built, src} from the first banner line, or None."""
-    m = FINGERPRINT_RE.search(log_text or "")
+    """Return {sha, dirty, branch, built, src} from the first banner line, else from
+    the [VERSION] MC2FP1 literal, or None."""
+    m = (FINGERPRINT_RE.search(log_text or "")
+         or VERSION_LITERAL_RE.search(log_text or ""))
     if not m:
         return None
     d = m.groupdict()
