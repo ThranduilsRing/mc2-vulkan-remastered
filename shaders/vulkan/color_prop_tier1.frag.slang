@@ -196,7 +196,8 @@ float treeVisibility(float3 N) {
         }
     }
 #ifdef MC2_RT_SUN_SHADOWS
-    if (kPlanarReflection == 0 && uT.enableShadows != 0) visibility = min(visibility, rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz));
+    // The ray returns [0,1]: where raster visibility is already 0 it cannot change the result, so skip the trace.
+    if (visibility > 0.0 && kPlanarReflection == 0 && uT.enableShadows != 0) visibility = min(visibility, rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz));
 #endif
     return visibility;
 }
