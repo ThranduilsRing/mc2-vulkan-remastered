@@ -305,7 +305,7 @@ long Logistics::update (void)
 	if ( bMovie )
 	{
 		userInput->mouseOff();
-		if (userInput->getKeyDown(KEY_SPACE) || userInput->getKeyDown(KEY_ESCAPE) || userInput->getKeyDown(KEY_LMOUSE))
+		if (movieSkip.update(userInput->getKeyDown(KEY_SPACE) || userInput->getKeyDown(KEY_ESCAPE) || userInput->getKeyDown(KEY_LMOUSE)))
 		{
 			bMovie->stop();
 		}
