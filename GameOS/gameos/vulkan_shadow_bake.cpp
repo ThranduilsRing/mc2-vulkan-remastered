@@ -254,6 +254,7 @@ void ShadowBake::invalidate() {
     topInitialized_ = false;
     terrainVbo_.reset(); terrainIbo_.reset(); objectInstances_.reset(); objectUbo_.reset();
     terrainIndexCount_ = 0;
+    terrainMesh_ = {};
     objectHeightVersion_ = ~0ull;
     typeBounds_.clear();
     geomHashValid_ = false;
@@ -1630,46 +1631,70 @@ bool ShadowBake::recordObjectMap(VkCommandBuffer cb, const ShadowBakeInputs& in,
     // The mesh is world-space positions and the rows are light-basis boxes: only a height edit or a sun (basis) change invalidates them. A caster-top change
     // only moves the object window (the matrix), which the pass re-uploads; rebuilding the 2.4 M-index mesh for it cost 32 ms at mission start.
     const bool sameBasis = terrainRowsBasis_.toward.x == basis_.toward.x && terrainRowsBasis_.toward.y == basis_.toward.y && terrainRowsBasis_.toward.z == basis_.toward.z;
-    if (terrainIndexCount_ == 0 || objectHeightVersion_ != store->heightVersion() || !sameBasis) {
+    const bool heightsStale = terrainIndexCount_ == 0 || objectHeightVersion_ != store->heightVersion();
+    if (heightsStale || !sameBasis) {
         const bool visual = terrainVisualDisplaceGateOn() && !store->visualHeight().empty() && store->visualSide() == (store->mapSide() - 1) * 4 + 1;
         const int side = visual ? store->visualSide() : store->mapSide();
-        const auto height = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), side, side - 1,
-                                                   visual, store->height(), terrainVisualDisplaceFarParam());
-        const float spacing = visual ? 32.0f : mc2shadow::kWorldUnitsPerVertex;
-        std::vector<float> positions(static_cast<size_t>(side) * side * 3);
-        for (int ay = 0; ay < side; ++ay)
-            for (int ax = 0; ax < side; ++ax) {
-                const size_t v = static_cast<size_t>(ax) + static_cast<size_t>(ay) * side;
-                positions[v * 3 + 0] = static_cast<float>(ax) * spacing - halfMap_;
-                positions[v * 3 + 1] = halfMap_ - static_cast<float>(ay) * spacing;
-                positions[v * 3 + 2] = height[v];
+        const std::span<const float> raw = visual ? std::span<const float>(store->visualHeight()) : std::span<const float>();
+        // PERF-03.3 S5: a height edit patches the retained mesh mirror (the changed vertices and flipped diagonals) and uploads just those byte ranges in
+        // place; the full rebuild (positions, a 2.4 M-entry index list, two fresh GPU buffers) cost 31-47 ms on a crater's frame. Same bytes either way.
+        const bool canPatch = terrainIndexCount_ != 0 && terrainMesh_.side == side && terrainMesh_.visual == visual && terrainVbo_ && terrainIbo_ &&
+                              terrainMesh_.positions.size() == static_cast<size_t>(side) * side * 3;
+        int rowLo = 0, rowHi = -1;   // the row boxes to rebuild (all of them when rowHi < 0 and !patched)
+        bool patched = false, rowsFromMirror = false;
+        if (heightsStale) {
+            mc2_hitch2::Scope objHeights("shadow.obj.heights");
+            const auto height = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), side, side - 1,
+                                                       visual, store->height(), terrainVisualDisplaceFarParam());
+            objHeights.end();
+            if (canPatch) {
+                mc2_hitch2::Scope objPatch("shadow.obj.patch");
+                const mc2shadow::ObjectMeshDelta d = mc2shadow::patchObjectMesh(terrainMesh_, height, raw);
+                objPatch.end();
+                mc2_hitch2::Scope objUpload("shadow.obj.upload");
+                if (d.vtxHi > 0 && !terrainVbo_.upload(terrainMesh_.positions.data() + d.vtxLo * 3, (d.vtxHi - d.vtxLo) * 3 * sizeof(float), d.vtxLo * 3 * sizeof(float))) {
+                    terrainIndexCount_ = 0;
+                    blog("object map terrain vertex patch failed.");
+                    return false;
+                }
+                if (d.quadHi > 0 && !terrainIbo_.upload(terrainMesh_.indices.data() + d.quadLo * 6, (d.quadHi - d.quadLo) * 6 * sizeof(uint32_t), d.quadLo * 6 * sizeof(uint32_t))) {
+                    terrainIndexCount_ = 0;
+                    blog("object map terrain index patch failed.");
+                    return false;
+                }
+                patched = true;
+                rowsFromMirror = true;
+                rowLo = d.rowLo; rowHi = d.rowHi;
+            } else {
+                mc2_hitch2::Scope objBuild("shadow.obj.build");
+                mc2shadow::buildObjectMesh(terrainMesh_, height, side, visual ? 32.0f : mc2shadow::kWorldUnitsPerVertex, halfMap_, visual, raw);
+                if (!terrainVbo_.createFilled(allocator_, device_, terrainMesh_.positions.data(), terrainMesh_.positions.size() * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "shadow.bake.terrainVbo") ||
+                    !terrainIbo_.createFilled(allocator_, device_, terrainMesh_.indices.data(), terrainMesh_.indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, "shadow.bake.terrainIbo")) {
+                    terrainIndexCount_ = 0;
+                    blog("object map terrain mesh failed.");
+                    return false;
+                }
+                terrainIndexCount_ = static_cast<uint32_t>(terrainMesh_.indices.size());
+                rowsFromMirror = true;
             }
-        std::vector<uint32_t> indices;
-        indices.reserve(static_cast<size_t>(side - 1) * (side - 1) * 6);
-        for (int ay = 0; ay < side - 1; ++ay)
-            for (int ax = 0; ax < side - 1; ++ax) {
-                const uint32_t v0 = static_cast<uint32_t>(ax + ay * side), v1 = v0 + 1, v3 = v0 + static_cast<uint32_t>(side), v2 = v3 + 1;
-                const auto& raw = store->visualHeight();
-                const bool trBl = visual && mc2terrain::quadSplitsTrBl(raw[v0], raw[v1], raw[v3], raw[v2]);
-                if (visual ? !trBl : (ax & 1) == (ay & 1)) indices.insert(indices.end(), {v0, v1, v2, v0, v2, v3});
-                else                      indices.insert(indices.end(), {v0, v1, v3, v1, v2, v3});
+        } else rowsFromMirror = true;   // only the light basis moved: the mirror is current, re-box every row
+        if (rowsFromMirror) {
+            mc2_hitch2::Scope objRows("shadow.obj.rows");
+            const int rows = side - 1;
+            if (patched && sameBasis && terrainRows_.size() == static_cast<size_t>(rows)) {
+                for (int y = rowLo; y <= rowHi; ++y) {
+                    mc2shadow::Vec3 lo, hi;
+                    mc2shadow::objectRowBounds(terrainMesh_, y, lo, hi);
+                    terrainRows_[static_cast<size_t>(y)] = mc2shadow::lightBox(basis_, lo, hi);
+                }
+            } else {
+                terrainRows_.clear();
+                for (int y = 0; y < rows; ++y) {
+                    mc2shadow::Vec3 lo, hi;
+                    mc2shadow::objectRowBounds(terrainMesh_, y, lo, hi);
+                    terrainRows_.push_back(mc2shadow::lightBox(basis_, lo, hi));
+                }
             }
-        if (!terrainVbo_.createFilled(allocator_, device_, positions.data(), positions.size() * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "shadow.bake.terrainVbo") ||
-            !terrainIbo_.createFilled(allocator_, device_, indices.data(), indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, "shadow.bake.terrainIbo")) {
-            blog("object map terrain mesh failed.");
-            return false;
-        }
-        terrainIndexCount_ = static_cast<uint32_t>(indices.size());
-        terrainRows_.clear();
-        for (int y = 0; y < side - 1; ++y) {
-            mc2shadow::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-            for (int row = y; row <= y + 1; ++row) for (int x = 0; x < side; ++x) {
-                const size_t v = static_cast<size_t>(x + row * side) * 3;
-                lo.x = (std::min)(lo.x, positions[v]); hi.x = (std::max)(hi.x, positions[v]);
-                lo.y = (std::min)(lo.y, positions[v + 1]); hi.y = (std::max)(hi.y, positions[v + 1]);
-                lo.z = (std::min)(lo.z, positions[v + 2]); hi.z = (std::max)(hi.z, positions[v + 2]);
-            }
-            terrainRows_.push_back(mc2shadow::lightBox(basis_, lo, hi));
         }
         objectHeightVersion_ = store->heightVersion();
         terrainRowsBasis_ = basis_;

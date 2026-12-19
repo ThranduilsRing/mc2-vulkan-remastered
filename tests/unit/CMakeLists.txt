@@ -228,6 +228,7 @@ add_executable(mc2_tests
     test_light_feed_sync.cpp  # LIGHTING-CPU-CUT: light-feed slot sync (revision fast exit + journal) equals the source rows
     test_local_lights.cpp   # LOCAL-LIGHTS: pool packing vs shader decode, shadow-tile selection, mission light profile (offline)
     test_shadow_bake_stage.cpp   # PERF-03.4: retained shadow-bake staging equals the per-call-local algorithm (offline)
+    test_shadow_object_mesh.cpp   # PERF-03.3 S5: patched object-map terrain mesh equals a full rebuild (offline)
     test_texture_service.cpp  # P4a texture/material identity: key dedupe, mod precedence, paint variants, stale handles, material sets (offline)
     test_visibility_history.cpp # native actor visibility: paired IDs, lagged tiers, OR, stale fail-open
     test_texture_sources.cpp    # session source admission, strong refs, mission scopes, no renderer
