@@ -28,6 +28,7 @@ def _identity():
 def _shot(d, bm, color):
     (d / bm).mkdir(parents=True)
     Image.new("RGB", (40, 20), color).save(d / bm / f"{bm}.png")
+    (d / bm / f"{bm}.json").write_text(json.dumps({"sim_frame": 431}), encoding="utf-8")   # a proof compare needs the sim tick
     ab.stamp_identity(d, _identity())
 
 

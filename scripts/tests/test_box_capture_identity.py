@@ -71,6 +71,7 @@ def test_platform_payload_stamp_and_compare(tmp_path, monkeypatch, exe):
         directory = tmp_path / arm
         (directory / "day").mkdir(parents=True)
         Image.new("RGB", (32, 32)).save(directory / "day/day.png")
+        (directory / "day/day.json").write_text('{"sim_frame": 431}')   # a proof compare needs the sim tick
         ab.stamp_identity(directory, identity)
         assert ab.captured_identity(directory) == identity
     with pytest.raises(SystemExit) as verdict:
@@ -98,6 +99,7 @@ def test_gate_compare_lists_the_windows_data_delta(tmp_path, monkeypatch, capsys
     for arm, ident in (("a", identity), ("b", after)):
         (tmp_path / arm / "day").mkdir(parents=True)
         Image.new("RGB", (32, 32)).save(tmp_path / arm / "day/day.png")
+        (tmp_path / arm / "day/day.json").write_text('{"sim_frame": 431}')   # a proof compare needs the sim tick
         ab.stamp_identity(tmp_path / arm, ident)
     with pytest.raises(SystemExit) as verdict:
         ab.main(["--compare-only", str(tmp_path / "a"), str(tmp_path / "b"), "--out-root", str(tmp_path / "cmp")]
@@ -190,6 +192,7 @@ def test_data_delta_scope_maps_repo_paths_to_install_paths(tmp_path, monkeypatch
         after = dict(identity, manifest=dict(identity["manifest"], **extra))
         (tmp_path / arm / "day").mkdir(parents=True)
         Image.new("RGB", (32, 32)).save(tmp_path / arm / "day/day.png")
+        (tmp_path / arm / "day/day.json").write_text('{"sim_frame": 431}')   # a proof compare needs the sim tick
         ab.stamp_identity(tmp_path / arm, after)
     with pytest.raises(SystemExit) as verdict:
         ab.main(["--compare-only", str(tmp_path / "a"), str(tmp_path / "b"), "--out-root", str(tmp_path / "cmp1"),
