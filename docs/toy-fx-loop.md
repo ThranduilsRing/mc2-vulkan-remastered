@@ -45,7 +45,7 @@ On the PC use the 2070 only (`--gpu 2070`, `MC2_VK_DEVICE=2070`), headless and o
 
 Beam readability numbers (LOOK-TGT-A, look-neutral): `py -3 tools/pc_run.py -- "toybeam:laser,mlaser,pulse,mpulse:day:1920x1080,4096x2160:game;low;close"`
 renders every shot with its beams and without (`--ab "fire=" "bg=--fx none"`), then `tools/toy_scene/beam_readability.py batch` writes
-`toybeam/beam_table.md`: beam FWHM, endpoint flash diameter and flash/beam hierarchy per shot, as px and % of image height, beside the
+`toybeam/beam_table.md` (one fx per scene, one subdir per fx): beam FWHM, endpoint flash diameter and flash/beam hierarchy per shot, as px and % of image height, beside the
 reference measurements of reviews/look-target-images-astra-1212.md section 4.1 (ref 13: beam 3 px, impact 32 px at 864 high = 10.7x).
 
 ## The loop for a look lane

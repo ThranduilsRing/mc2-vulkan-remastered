@@ -131,16 +131,18 @@ def _tag(value: str, sha, log) -> str:
     return f"{value} [{sha}, {log}, MEASURED]" if sha else value
 
 
-def table(docs: "list[dict]", sha=None, log=None) -> str:
+def table(docs: "list[dict]", sha=None, log=None, top: int = 1) -> str:
+    """One row per shot: the longest component is the beam; the rest (impact glow, ground light, debris) stay in the .beam.json and are counted."""
     rows = ["| source | size | beam px (% of height) | flash px (% of height) | flash / beam |", "|---|---|---|---|---|"]
     for doc in docs:
         w, h = doc["size"]
-        for i, b in enumerate(doc["beams"]):
+        extra = max(0, len(doc["beams"]) - top)
+        for i, b in enumerate(doc["beams"][:top]):
             big = max((f for f in b["flash_px"] if f is not None), default=None)
             beam = f"{b['beam_px']:.2f} ({100 * b['beam_px'] / h:.2f}%)" if b["beam_px"] else "n/a"
             flash = f"{big:.1f} ({100 * big / h:.2f}%)" if big else "none"
             ratio = f"{b['hierarchy']:.1f}x" if b["hierarchy"] else "n/a"
-            rows.append(f"| {Path(doc['fire']).name} #{i} | {w}x{h} | {_tag(beam, sha, log)} | {_tag(flash, sha, log)} | {_tag(ratio, sha, log)} |")
+            rows.append(f"| {Path(doc['fire']).name}{f' (+{extra} minor)' if extra else ''} | {w}x{h} | {_tag(beam, sha, log)} | {_tag(flash, sha, log)} | {_tag(ratio, sha, log)} |")
     for r in REFERENCES:
         flash = f"{r['flash_px']:.0f} ({100 * r['flash_px'] / r['height']:.2f}%)" if r["flash_px"] else "-"
         ratio = f"{r['flash_px'] / r['beam_px']:.1f}x" if r["flash_px"] else "-"

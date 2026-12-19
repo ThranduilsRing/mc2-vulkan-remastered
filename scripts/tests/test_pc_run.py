@@ -586,10 +586,11 @@ def test_a_game_receipt_is_not_reused_over_an_exe_stamped_with_another_commit(tm
 
 def test_toybeam_renders_fire_and_no_fire_pairs_then_measures_them(tmp_path):
     s = pc_run.plan("toybeam:laser,pulse:day,night:1920x1080,4096x2160:game;close", ctx(tmp_path))
-    assert s.kind == "game" and s.needs_toy and len(s.cmds) == 2
+    assert s.kind == "game" and s.needs_toy and len(s.cmds) == 4
     sheet, measure = s.cmds[0]["argv"], s.cmds[1]["argv"]
-    assert sheet[sheet.index("--fx") + 1] == "laser,pulse" and sheet[sheet.index("--cameras") + 1] == "game;close"
+    assert sheet[sheet.index("--fx") + 1] == "laser" and sheet[sheet.index("--cameras") + 1] == "game;close"
     assert sheet[sheet.index("--res") + 1] == "1920x1080,4096x2160" and sheet[-3:] == ["--ab", "fire=", "bg=--fx none"]
     assert measure[1:3] == ["tools/toy_scene/beam_readability.py", "batch"] and measure[3] == sheet[sheet.index("--out") + 1]
-    d = pc_run.plan("toybeam:", ctx(tmp_path)).cmds[0]["argv"]
-    assert d[d.index("--fx") + 1] == "laser,mlaser,pulse,mpulse" and d[d.index("--presets") + 1] == "day"
+    c = pc_run.plan("toybeam:all", ctx(tmp_path)).cmds
+    d = c[0]["argv"]
+    assert [x["argv"][x["argv"].index("--fx") + 1] for x in c[::2]] == ["laser", "mlaser", "pulse", "mpulse"] and d[d.index("--presets") + 1] == "day"

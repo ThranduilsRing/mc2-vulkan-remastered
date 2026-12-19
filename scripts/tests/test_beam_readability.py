@@ -103,6 +103,6 @@ def test_batch_pairs_fire_and_bg_shots_and_writes_the_table(tmp_path, capsys):
     (tmp_path / 'lonely_fire.png').write_bytes((tmp_path / 'day_low_1920x1080_fire.png').read_bytes())   # no bg: skipped
     assert beam_readability.main(['batch', str(tmp_path)]) == 0
     assert sorted(p.name for p in tmp_path.glob('*.beam.json')) == ['day_game_1920x1080.beam.json', 'day_low_1920x1080.beam.json']
-    assert (tmp_path / 'beam_table.md').read_text().count('_fire.png #0') == 2
+    assert (tmp_path / 'beam_table.md').read_text().count('_fire.png') == 2
     capsys.readouterr()
     assert beam_readability.main(['batch', str(tmp_path / 'day_game_1920x1080')]) == 1   # no pair there
