@@ -425,6 +425,7 @@ add_executable(mc2_tests
     test_terrain_lod_rules.cpp  # stitch stride pairs crack-free, cull z range; header-only (mclib/terrain_lod_rules.h)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_surface_cook.cpp
     test_vk_render_pass_timer.cpp  # VK pass timer tick math (counter wrap, valid bits); header-only, no Vulkan
+    test_terrain_skirt_edges.cpp  # skirt N/S/W/E strips lie on their own patch border; slices vulkan_terrain_island_island.cpp
     test_vk_island_fail_policy.cpp  # VK island init failure -> wait/retry/degrade/fatal; header-only, no Vulkan
     test_vk_desc_write_cache.cpp  # descriptor-write cache key (skip, key change, epoch bump, invalidate); header-only, no Vulkan
     test_vk_pipeline_warm_checks.cpp  # pipeline warm-up manifest checks: SPIR-V header scan bounds, compute stage shape; header-only, no Vulkan
@@ -958,6 +959,10 @@ foreach(viewport IN LISTS camera_viewports)
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/camera_viewports.inc" CONTENT "${camera_viewport_checks}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/mclib/camera.h")
+# Terrain skirt edges: N/S/W/E strips must lie on the matching patch border (not transposed).
+mc2_height_slice(terrain_skirt_edges GameOS/gameos/vulkan_terrain_island_island.cpp
+    "    // Mirrors GL's buildEdge lambda (" "    if (skirtVerts.empty() || skirtIdx.empty()) return nullptr;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_skirt_edges.inc" CONTENT "${terrain_skirt_edges}")
 mc2_height_slice(control_gui_region code/controlgui.cpp
     "bool ControlGui::inRegion(" "void ControlGui::addMover")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/control_gui_region.inc" CONTENT "${control_gui_region}")
@@ -1417,3 +1422,4 @@ mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_isl
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")
 target_sources(mc2_tests PRIVATE test_terrain_depth_prepass.cpp)
 set_source_files_properties(test_terrain_depth_prepass.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+set_source_files_properties(test_terrain_skirt_edges.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
