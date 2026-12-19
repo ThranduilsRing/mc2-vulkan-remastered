@@ -1,0 +1,18 @@
+# OWNER-FB-1218: mc2_01 start (2496,-1941) faces +y; offset the line east so it crosses the far half of the diagonal fence pivot (2496,-1258.7) -> (2539,-1301.4) (legacy pivot circle misses it).
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 10
+keydown W
+wait 100
+keydown D
+wait 12
+keyup D
+wait 45
+keydown A
+wait 12
+keyup A
+wait 300
+keyup W
+wait 30
