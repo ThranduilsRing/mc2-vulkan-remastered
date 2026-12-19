@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 438
+gate_count: 439
 registry_entry_count: 120
-verified_count: 425
+verified_count: 426
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2844,6 +2844,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_TREE_DIAG_TRACE, kind: Trace, order: -1, default_on: false}
+  - name: MC2_TREE_HIDE
+    kind: String
+    default: ""
+    rule: Std
+    owner: props
+    doc: "DIAGNOSTIC: =<substring of a tree LOD model name> stops routing that species (drawn nowhere) to measure its cost alone. Unset = off."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_UI_COMMAND_FILE
     kind: String
     default: ""

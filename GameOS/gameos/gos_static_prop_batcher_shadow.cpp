@@ -257,6 +257,7 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
         };
         { ZoneScopedN("MainFeed.LODRoute.Groups"); MC2_HITCH_CAUSE("MainFeed.LODRoute.Groups");
         for (const auto& [src, g] : s_lodGroups) {
+            if (g.hidden) continue;   // MC2_TREE_HIDE diagnostic: this species is drawn nowhere
             const auto bt = s_bucketsByType.find(src);
             const bool hasDynamic = bt != s_bucketsByType.end() && !std::get<1>(*bt).instances.empty();
             bool overlapping = false;

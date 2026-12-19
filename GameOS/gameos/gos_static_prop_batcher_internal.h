@@ -293,7 +293,7 @@ extern std::unordered_map<TG_TypeNodeId, uint32_t>  s_typeIndex;
 // Distance LOD for model-override statics: base (LOD0) typeID -> the typeID that draws each LOD of the same shape node.
 // target[0] == the base type; dist[k] is the authored switch distance of LOD k (render units == MC2 units).
 inline constexpr int kMaxPropLods = 5;   // LOD0-3 + far proxy for override trees; buildings use up to 3
-struct PropLodGroup { uint32_t target[kMaxPropLods]; float dist[kMaxPropLods]; int count; bool tree; };
+struct PropLodGroup { uint32_t target[kMaxPropLods]; float dist[kMaxPropLods]; int count; bool tree; bool hidden = false; };
 extern std::unordered_map<uint32_t, PropLodGroup> s_lodGroups;
 extern std::unordered_map<uint32_t, unsigned> s_lodTargetUses;
 // Every type of a registered tree LOD chain (base included) -> its tier, the chain's far tier type and the type that casts its

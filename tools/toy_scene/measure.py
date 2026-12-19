@@ -9,7 +9,7 @@
 
 WHAT: runs the toy (or the game, off-screen, through scripts/run_smoke.py) at fixed poses and reads the engine's own `[VK_GPU_PASSES v1]`
 timestamp-query lines (one window mean per 120 frames). A sample is one window; the reported number is the MEDIAN over the windows after the
-warm-up windows, with the spread (min / max / MAD) next to it. Groups: terrain, water, props, shadow, post, mech, total (the GPU span).
+warm-up windows, with the spread (min / max / MAD) next to it. Poses pilot_chase / pilot_cockpit (game only) drive the pilot camera. Groups: terrain, water, props, shadow, post, mech, total (the GPU span).
 WHY: the toy scene stands in for GPU COST only (docs/toy-scene-perf.md); this is the one command that turns a toy run into numbers and compares
 shader variants without rebuilding the engine.
 
@@ -63,6 +63,14 @@ POSES = {
     "shore_low": dict(x=2816.0, y=2176.0, yaw=35.0, elev=12.0, dist=420.0, note="mission shoreline (vertex 72,33), low oblique"),
     "shore_obl15": dict(x=2816.0, y=2176.0, yaw=35.0, elev=15.0, dist=700.0, note="shoreline spot, 15 deg"),
 }
+# Pilot-height poses (game target only): MC2_PILOT_MODE=1 and a scripted possess (F8); the camera is the pilot rig's (docs/VEGETATION-MODULE.md 6.6:
+# cockpit eye 6.5 m, chase 12 m up / 30 m back), standing at the possessed mech's mission start. The park string only arms the run.
+PILOT_SCRIPTS = {
+    "pilot_chase": "\n".join(["wait 30", "keydown F8", "wait 2", "keyup F8", "wait 600", ""]),
+    "pilot_cockpit": "\n".join(["wait 30", "keydown F8", "wait 2", "keyup F8", "wait 20", "keydown F7", "wait 2", "keyup F7", "wait 600", ""]),
+}
+for _name, _note in (("pilot_chase", "pilot mode, chase eye 12 m up / 30 m back"), ("pilot_cockpit", "pilot mode, cockpit eye 6.5 m")):
+    POSES[_name] = dict(x=-1280.0, y=2816.0, yaw=35.0, elev=12.0, dist=420.0, pilot=_name, note=_note)
 DEFAULT_POSES = "inland_low,pulled,close,obl12"
 MAP_HALF_VERTS = 50   # mission vertex = MAP_HALF_VERTS + x / 128 (verified against toy_inland.json); the toy's --center takes the vertex
 STEP = 128.0
@@ -80,6 +88,14 @@ SHADER_TOGGLES = {
     "albedo_only": [(_BAKED, r"#define TS_lightingEnabled \(kSp_lightingEnabled < 0 \? uT\.lightingEnabled : kSp_lightingEnabled\)", "#define TS_lightingEnabled 0")],
     "shadows_off": [(_BAKED, r"#define TS_enableShadows \(kSp_enableShadows < 0 \? uT\.enableShadows : kSp_enableShadows\)", "#define TS_enableShadows 0"),
                     ("terrain/ground_shadow.slang", r"(float terrainDynamicShadow\(float3 worldPos,float3 N\) \{)", r"\1\n    if (true) return 1.0;")],
+}
+# Engine-gate toggles with directory-safe names (a --toggle name never carries a colon or an equals sign). MC2_TREE_HIDE is a diagnostic: the
+# matching tree species is drawn nowhere, so the delta against base is that species' cost.
+ENV_TOGGLES = {
+    "hide_jacaranda": "MC2_TREE_HIDE=jacaranda",
+    "hide_island_tree_01": "MC2_TREE_HIDE=island_tree_01",
+    "hide_island_tree_03": "MC2_TREE_HIDE=island_tree_03",
+    "hide_tree_small_02": "MC2_TREE_HIDE=tree_small_02",
 }
 # Option toggles: the player options the game reads (render_options.h), so the toy and the game take the same switch.
 OPTION_TOGGLES = {
@@ -172,13 +188,16 @@ def variant_dir(base_spv, toggles, extra_patches, scratch):
             shader_patches += [(t, *p) for p in SHADER_TOGGLES[t]]
         elif t in OPTION_TOGGLES:
             options.append(OPTION_TOGGLES[t])
+        elif t in ENV_TOGGLES:
+            k, _, v = ENV_TOGGLES[t].partition("=")
+            env[k] = v
         elif t.startswith("opt:"):
             options.append(t[4:])
         elif t.startswith("ENV:"):
             k, _, v = t[4:].partition("=")
             env[k] = v
         else:
-            raise SystemExit(f"unknown toggle {t!r}; shader: {sorted(SHADER_TOGGLES)}, option: {sorted(OPTION_TOGGLES)}, or opt:Key=Value / ENV:NAME=VALUE")
+            raise SystemExit(f"unknown toggle {t!r}; shader: {sorted(SHADER_TOGGLES)}, option: {sorted(OPTION_TOGGLES)}, env: {sorted(ENV_TOGGLES)}, or opt:Key=Value / ENV:NAME=VALUE")
     for spec in extra_patches:
         f, _, rest = spec.partition(":")
         old, _, new = rest.partition("=>")
@@ -220,6 +239,8 @@ def gpu_env(gpu):
 # --- one run ---------------------------------------------------------------------------------------------------------------------------
 def run_toy(a, pose, toggles, scratch, tag):
     p = POSES[pose]
+    if p.get("pilot"):
+        raise SystemExit(f"pose {pose!r} is a pilot-mode pose: --target game only")
     spv, tenv, topts = variant_dir(Path(a.spv_dir), toggles, a.patch or [], scratch)
     # Cost-equivalent size: the game's terrain pass costs ~1.6x the toy's per pixel at the same size (2070 SUPER, 1080p: detail_off -2.07 ms game vs
     # -1.30 toy; hex_off -1.22 vs -0.81; the same ratio at three poses), so the toy draws TOY_PIXEL_SCALE x the pixels. docs/toy-scene-perf.md.
@@ -270,6 +291,10 @@ def run_game(a, pose, toggles, scratch, tag):
     if topts:
         env["MC2_OPTIONS_OVERRIDE"] = ",".join(topts)
     env.update(tenv)
+    if p.get("pilot"):
+        script = d / "pilot.script"
+        script.write_text(PILOT_SCRIPTS[p["pilot"]], encoding="utf-8")
+        env.update(MC2_PILOT_MODE="1", MC2_INPUT_SCRIPT=str(script))
     exe = Path(a.install) / "mc2.exe"
     cmd = [sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", a.mission, "--duration", str(a.duration), "--keep-logs", "--exe", str(exe),
            "--gpu", a.gpu]   # size: ambient MC2_WIDTH/HEIGHT (run_smoke keeps an explicit pair)
