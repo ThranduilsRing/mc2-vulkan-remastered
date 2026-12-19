@@ -1,3 +1,4 @@
+#include "mp_ui_guards.h"
 #include "Platform/FileSystem.hpp"
 #include <algorithm>
 #include "mc2str.h"
@@ -411,8 +412,10 @@ void MPLoadMap::seedFromCampaign()
 								mc2::fmt::to_buf(blockName, "Group{:d}Mission{:d}", mc2::fmt::as_i32(i), mc2::fmt::as_i32(j));
 								if ( NO_ERR == campaignFile.seekBlock( blockName ) )
 								{
-									char tmpFileName[255];
-									campaignFile.readIdString( "FileName", tmpFileName, 255 );
+									char tmpFileName[255] = {};
+									const long fileNameResult = campaignFile.readIdString( "FileName", tmpFileName, 255 );
+									if ( !mc2::mpui::fitStringUsable( fileNameResult, tmpFileName, sizeof(tmpFileName) ) )
+										continue;
 
 									aLocalizedListItem* pEntry = new aLocalizedListItem();
 									*pEntry = templateItem;
