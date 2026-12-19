@@ -88,6 +88,7 @@ struct UiElement {
     Rect textRect;
     bool hasTextRect = false;
     bool visible = true;
+    int shiftY = 0;               // runtime vertical offset applied to rect/textRect (setElementShiftY)
     bool forceDisabled = false;   // runtime grey-out for defs-only buttons (no legacy aButton)
     bool fromAnimation = false;
     bool outline = false;
