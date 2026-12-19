@@ -338,7 +338,7 @@ long BattleMech::init (FitIniFile* mechFile) {
 	char thisMechName[128] = "";
 	result = mechFile->readIdString ("Name", thisMechName, 127);
 	if (result != NO_ERR)
-		thisMechName[0] = ' ';	// a profile without Name keeps an empty unit name, never stack garbage
+		thisMechName[0] = 0;	// a profile without Name keeps an empty unit name, never stack garbage
 	strncpy(name, thisMechName, MAXLEN_MOVER_NAME - 1);
 	name[MAXLEN_MOVER_NAME-1] = '\0'; 
 
