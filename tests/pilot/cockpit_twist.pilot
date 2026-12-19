@@ -1,0 +1,81 @@
+# OWNER-FB-1218 lane 643 (same sequence as throttle_shift.pilot; the log rows are sim state, identical in chase and cockpit): mouse twist then W goes along the torso heading.
+wait 165
+keydown F8
+wait 1
+keyup F8
+wait 10
+keydown W
+wait 60
+keydown Left Shift
+wait 60
+keyup Left Shift
+wait 40
+keyup W
+wait 80
+keydown Left Shift
+keydown W
+wait 80
+keyup W
+keyup Left Shift
+wait 100
+move 400 300
+wait 1
+move 430 300
+wait 1
+move 460 300
+wait 1
+move 490 300
+wait 1
+move 520 300
+wait 1
+move 550 300
+wait 1
+move 580 300
+wait 1
+move 610 300
+wait 1
+move 640 300
+wait 1
+move 670 300
+wait 1
+move 700 300
+wait 1
+move 730 300
+wait 1
+wait 10
+keydown W
+wait 90
+keyup W
+wait 80
+move 760 300
+wait 1
+move 730 300
+wait 1
+move 700 300
+wait 1
+move 670 300
+wait 1
+move 640 300
+wait 1
+move 610 300
+wait 1
+move 580 300
+wait 1
+move 550 300
+wait 1
+move 520 300
+wait 1
+move 490 300
+wait 1
+move 460 300
+wait 1
+move 430 300
+wait 1
+wait 10
+keydown W
+wait 60
+keydown Left Shift
+wait 60
+keyup W
+keyup Left Shift
+wait 120
