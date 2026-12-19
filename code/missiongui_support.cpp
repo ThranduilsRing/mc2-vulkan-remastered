@@ -236,7 +236,7 @@ MoverPtr BringInReinforcement (long vehicleID, long rosterIndex, long commanderI
 	if (!vehicleFile) {
 		char s[1024];
 		mc2::fmt::to_buf(s, "BringInReinforcement: null behicleFile ({:d})", mc2::fmt::as_i32(vehicleID));
-		STOP((s));
+		STOP(("%s", s));
 	}
 	strcpy( data.pilotFileName, vehicleFile );
 	strcpy( data.brainFileName, "pbrain" );
@@ -333,7 +333,7 @@ void MissionInterfaceManager::beginVtol (long supportID, long commanderID, glm::
 	if (vehicleID[commanderID] == 0) {
 		char s[1024];
 		mc2::fmt::to_buf(s, "beginvtol: supportID = {:d}, commanderID = {:d}, vehicleID = {:d}, vehicleFile = {}", mc2::fmt::as_i32(supportID), mc2::fmt::as_i32(commanderID), mc2::fmt::as_i32(vehicleID[commanderID]), mc2::fmt::safe(vehicleFile));
-		PAUSE((s));
+		PAUSE(("%s", s));
 	}
 
 	if ( !vTol[commanderID] )
