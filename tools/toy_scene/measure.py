@@ -97,6 +97,7 @@ ENV_TOGGLES = {
     "hide_island_tree_03": "MC2_TREE_HIDE=island_tree_03",
     "hide_tree_small_02": "MC2_TREE_HIDE=tree_small_02",
     # MC2_TREE_SUN_RAY looks (value = mode + 10 * near radius in wu): B one hard ray, C movers only, 25 / 60 = the full ring kept near the camera.
+    "sunray_a": "MC2_TREE_SUN_RAY=0",
     "sunray_b": "MC2_TREE_SUN_RAY=1",
     "sunray_c": "MC2_TREE_SUN_RAY=2",
     "sunray_b25": "MC2_TREE_SUN_RAY=251",
