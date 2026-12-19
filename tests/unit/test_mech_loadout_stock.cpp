@@ -92,7 +92,8 @@ TEST_CASE("mech loadout/rejects exhaustion without changing the deployed equipme
     mech.start();
     REQUIRE(mech.load({ENGINE, LASER}, {-1, HEAD}));
     CHECK(mech.inventory[mech.numOther].bodyLocation == HEAD);
-    CHECK_FALSE(mech.load(std::vector<long>(12, AC), std::vector<int>(12, LARM)));
+    // A full placed location spills (MECH-NO-DROP, #60); only exhausting every weapon/ammo slot rejects the loadout.
+    CHECK_FALSE(mech.load(std::vector<long>(28, AC), std::vector<int>(28, LARM)));
     CHECK(mech.numWeapons == 1);
     CHECK(mech.inventory[mech.numOther].bodyLocation == HEAD);
     REQUIRE(mech.load(std::vector<long>(27, AC), {}));
@@ -126,6 +127,31 @@ TEST_CASE("mech loadout/stock variant mounts weapons sequentially from slot 17 i
         CHECK(mech.inventory[inv].bodyLocation == mc2::loadout::kLogisticsTable[slot].bodyLocation);
     }
     CHECK(static_cast<unsigned char>(mech.ItemLocationToInvLocation[17 + byTable.size()]) == 0xff);
+}
+
+// GitHub #60 (0.1.4): a lab-edited stock mech maps its weapons round-robin from table slot 17 (mapLegacyLocations:
+// LLEG4, LLEG5, RLEG3, RLEG4, RLEG5, ...), but a weapon's implicit ammo mounts in the weapon's own location. A
+// weapon with ammo on the last right-leg entry asks RLEG for a fourth slot; with the chassis's fixed equipment
+// (13 items: engine, gyro, actuators, cockpit, life support, shoulders, hips, sensors) holding the low table
+// indices there is none, and 0.1.4 removed the whole mech from the mission. It must deploy, the ammo spilling over.
+TEST_CASE("mech loadout/issue 60: a weapon's ammo past a full leg location spills instead of dropping the mech") {
+    using namespace loadout_stock_test;
+    using namespace mc2::loadout;
+    Fixture fixture;
+    Mech mech;
+    mech.start();
+    for (auto& slot : mech.ItemLocationToInvLocation) slot = 0xff;
+    for (long i = 0; i < 13; ++i) mech.inventory[i].masterID = ENGINE;
+    mech.numOther = 13;
+    mech.numWeapons = mech.numAmmos = 0;
+    REQUIRE(mech.load({ENGINE, LASER, LASER, LASER, LASER, AC, LASER}, {-1, LLEG, LLEG, RLEG, RLEG, RLEG, LARM}));
+    CHECK(mech.weaponsMountedByLocation);
+    CHECK(mech.numWeapons == 6);
+    CHECK(mech.numAmmos == 1);
+    long inRightLeg = 0;
+    for (long i = mech.numOther; i < mech.numOther + mech.numWeapons + mech.numAmmos; ++i)
+        if (mech.inventory[i].bodyLocation == RLEG) ++inRightLeg;
+    CHECK(inRightLeg == 3);
 }
 
 TEST_CASE("mech loadout/destroyBodyLocation: stock keeps the per-item hit, location-mounted force-disables, empty location is safe") {
