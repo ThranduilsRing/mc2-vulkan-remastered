@@ -15,6 +15,7 @@
 
 #ifndef COLLSN_H
 #include"collsn.h"
+#include"terrobj.h"
 #endif
 
 #ifndef GAMEOBJ_H
