@@ -257,9 +257,11 @@ long	LogisticsData::save( FitIniFile& file )
 
 	if ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused or short write above (the sub-saves' results are not returned)
 
-	switch (mc2::career::save(file, career, careerRaw))
+	switch (mc2::career::save(file, career, careerRaw, careerRawLost))
 	{
 		case mc2::career::Save::io_error: return BAD_WRITE_ERR;
+		// The last load found a career block too large to keep: this save would be the first without it and would replace its only copy.
+		case mc2::career::Save::raw_lost: MC2_LOG(Io, Error, "career: the loaded save's [Career] block could not be kept; save refused, the previous save is kept"); return BAD_WRITE_ERR;
 		// Fable save review M2: a save without the career block would replace the previous save (which may hold the last valid
 		// career) and silently end the career on disk. Refuse the whole save; saveStaged keeps the previous file.
 		case mc2::career::Save::invalid: MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; save refused, the previous save is kept"); return BAD_WRITE_ERR;
@@ -385,11 +387,20 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	// career stays inactive.
 	mc2::career::State restoredCareer;
 	std::string restoredCareerRaw;
+	bool restoredCareerRawLost = false;
 	if (mc2::career::read(file, restoredCareer) == mc2::career::Read::bad)
 	{
 		restoredCareer = {};
-		restoredCareerRaw = mc2::career::captureRaw(file);
-		MC2_LOG(Io, Warn, "career: the save's [Career] block is unreadable or from a newer build; loading the campaign without it (kept {} raw bytes)", std::ssize(restoredCareerRaw));
+		if (auto kept = mc2::career::captureRaw(file))
+		{
+			restoredCareerRaw = std::move(*kept);
+			MC2_LOG(Io, Warn, "career: the save's [Career] block is unreadable or from a newer build; loading the campaign without it (kept {} raw bytes)", std::ssize(restoredCareerRaw));
+		}
+		else
+		{
+			restoredCareerRawLost = true;
+			MC2_LOG(Io, Error, "career: the save's [Career] block is unreadable and too large to keep; the campaign loads, saving over this file is refused");
+		}
 	}
 	if (auto validated = validateCampaignSave(file); !validated)
 		return validated;
@@ -589,6 +600,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	updateAvailability();
 	career = std::move(restoredCareer);
 	careerRaw = std::move(restoredCareerRaw);
+	careerRawLost = restoredCareerRawLost;
 
 
 	//Start finding the Leaks

@@ -50,8 +50,8 @@ std::string replaceOnce(std::string text, const std::string& from, const std::st
 }
 // What a load keeps of an unreadable [Career] block, and the next save with the career inactive (the production load/save pair).
 struct Kept { std::string raw; bool lost = false; };
-Kept capture(FitIniFile& f) { return {captureRaw(f), false}; }
-Save resave(FitIniFile& f, const Kept& k) { return save(f, State{}, k.raw); }
+Kept capture(FitIniFile& f) { auto raw = captureRaw(f); return raw ? Kept{std::move(*raw), false} : Kept{{}, true}; }
+Save resave(FitIniFile& f, const Kept& k) { return save(f, State{}, k.raw, k.lost); }
 // The [Career] body exactly as written to `bytes` (after its header line, up to the next block), found without the archive code.
 std::string careerBody(const std::string& bytes, const char* nextBlock) {
     const auto head = bytes.find("[Career]\r\n"); REQUIRE(head != std::string::npos);

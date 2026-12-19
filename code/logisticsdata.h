@@ -42,6 +42,7 @@ class LogisticsData
 public:
     mc2::career::State career; // Preview company; existing pilots/inventory remain logistics-owned.
     std::string careerRaw;     // A [Career] block this build could not read, kept verbatim so the next save does not destroy it.
+    bool careerRawLost = false; // The loaded save had one too large to keep: saves are refused rather than drop it (career_archive.h).
 
 	struct Building;
 
