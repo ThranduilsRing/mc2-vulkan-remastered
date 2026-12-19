@@ -108,7 +108,7 @@ TEST_CASE("fx packet parity: an LRM5 rack of five bolts draws five rockets, not 
     for (size_t i = 0; i < bolts.size(); ++i) {
         const auto slot = fp::salvoSlot(bolts[i], bolts.data(), bolts.size(), 24);
         CHECK(slot.count == 5);
-        CHECK(slot.first == int(i));
+        CHECK(slot.firstRocket == int(i));
     }
 }
 
@@ -119,7 +119,7 @@ TEST_CASE("fx packet parity: two launchers aiming at one point stay separate sal
     CHECK(fp::salvoSlot(all[0], all.data(), all.size(), 24).count == 5);
     const auto slot = fp::salvoSlot(all[14], all.data(), all.size(), 24);
     CHECK(slot.count == 10);
-    CHECK(slot.first == 9);
+    CHECK(slot.firstRocket == 9);
 }
 
 TEST_CASE("fx packet parity: a hit missile bolt keeps drawing its fading trail") {

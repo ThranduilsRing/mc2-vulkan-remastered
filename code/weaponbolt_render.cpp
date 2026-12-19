@@ -268,7 +268,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const mc2::fx_packet::SalvoMember self{view.missileKind, view.aux[2], view.shooterWatchId, view.watchId, view.missileCount};
 				const auto slot = mc2::fx_packet::salvoSlot(self, members.data(), members.size(), mm::kMaxRockets);
 				in.count = slot.count;
-				in.firstRocket = slot.first;
+				in.firstRocket = slot.firstRocket;
 				in.flight = view.missileFlight;
 				mm::Rocket rockets[mm::kMaxRockets];
 				const int n = mm::salvoRockets(in, rockets, mm::kMaxRockets);
