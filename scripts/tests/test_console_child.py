@@ -13,6 +13,7 @@ Run:
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -240,3 +241,11 @@ def test_pythonw_parent_adopts_one_shared_console_and_children_get_no_window_fla
     before, shared, nowin, nproc = out.read_text().split()
     assert before == "False" and shared == "True" and nowin == "0"
     assert int(nproc) >= 3   # helper + parent + child share the one console
+
+
+def test_test_runner_children_are_never_pythonw(monkeypatch):
+    """12-19 01:30 main bc4181935 RED: the mc2-main-verify task runs pyw -> pythonw, run_tools_tests spawned pytest with sys.executable
+    (pythonw), and every test spawning sys.executable lost its child's stdout and exit code. Test children run under python_exe()."""
+    import run_tools_tests as rtt
+    assert rtt.PYTEST[0] == rtt.PY == console_child.python_exe()[0]
+    assert not os.path.basename(rtt.PY).lower().startswith("pythonw")
