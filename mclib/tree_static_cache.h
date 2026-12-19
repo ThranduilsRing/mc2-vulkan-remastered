@@ -8,7 +8,7 @@ public:
     // Footprint radius by shape address. A later mission can allocate another model at the same address.
     template <class Key, class Compute>
     float rootRadius(Key key, Compute compute) {
-        if (const auto it = radius_.find(reinterpret_cast<const void*>(key)); it != radius_.end()) return it->second;
+        if (const auto it = radius_.find(reinterpret_cast<const void*>(key)); it != radius_.end()) { const auto& [cachedKey, cachedRadius] = *it; return cachedRadius; }
         return radius_[reinterpret_cast<const void*>(key)] = compute();
     }
     // Decoration offset of the mission resource, read once per mission name.
