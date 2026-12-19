@@ -182,7 +182,7 @@ inline float angleToVolumeDeg(const float eye[3], const float dir[3], const floa
 	if (len < 1.0e-3f) return 0.0f;
 	const float cs = std::clamp((ox * dir[0] + oy * dir[1] + oz * dir[2]) / len, -1.0f, 1.0f);
 	const float ang = std::acos(cs) * (180.0f / 3.14159265358979f);
-	const float half = std::asin(std::min(1.0f, std::max(r, 0.0f) / len)) * (180.0f / 3.14159265358979f);
+	const float half = std::asin(std::clamp(r / len, 0.0f, 1.0f)) * (180.0f / 3.14159265358979f);
 	return std::max(0.0f, ang - half);
 }
 
