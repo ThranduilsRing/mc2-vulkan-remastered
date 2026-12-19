@@ -846,3 +846,48 @@ def test_tooling_push_runs_the_whole_tree_ratchets_and_a_red_one_refuses_with_an
     alarm = json.loads((ops / "state" / "guard-alarms" / "tooling_push_red.json").read_text(encoding="utf-8"))
     assert "test_new_drive_paths.py::test_ratchet" in alarm["detail"]
     assert "GUARD TOOLING_PUSH_RED" in (ops / "W135-queue.txt").read_text(encoding="utf-8")
+
+
+# ---- Astra HIGH 12-19 #108 #109 #110: the tooling push judges the pushed commit, keeps every row's outcome, and trusts only a completed test failure ----
+def test_tooling_push_judges_the_committed_tree_not_a_dirty_worktree(tmp_path, pair_seed, monkeypatch, capsys):
+    """#108: HEAD holds a broken script, an uncommitted edit fixes it; the row must run on the committed tree and refuse the push."""
+    work, base, rec = _scripts_repo(tmp_path, pair_seed)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run([]), raising=False)
+    _commit(work, "scripts/x.py", "def f():\n    return 2\n")                   # committed: breaks test_x
+    (work / "scripts" / "x.py").write_text("def f():\n    return 1\n", encoding="utf-8")   # uncommitted fix
+    assert _push(work, rec) == 1
+    assert "PUSH REFUSED" in capsys.readouterr().out
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == base
+
+
+def test_known_red_push_refused_when_another_row_has_no_verdict(tmp_path, pair_seed, monkeypatch, capsys):
+    """#109: contracts is red on an allowed id while the pytest row timed out: the timeout must not be lost behind RED."""
+    work, base, rec = _scripts_repo(tmp_path, pair_seed, base_ret="2")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.setenv("MC2_W135_QUEUE", str(tmp_path / "W135.txt"))
+    monkeypatch.setattr(mra, "run_logged", _fake_pc_run([], rcs={"pytest:scripts/tests/test_y.py": 124}), raising=False)
+    _commit(work, "scripts/tests/test_y.py", "def test_y():\n    assert True\n")
+    _commit(work, "scripts/y.py", "Y = 1\n")
+    assert _push(work, rec, "--known-red", "scripts/tests/test_x.py::test_f") == mra.INFRA_RC
+    assert "NO_VERDICT" in capsys.readouterr().out
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == base
+
+
+def test_base_reds_collection_error_is_no_verdict_not_red(tmp_path, pair_seed, monkeypatch):
+    """#110: pytest exit 2 (collection/import error) never ran the requested test: it must not waive the id via --known-red."""
+    work, gated = _clone_pair(tmp_path, pair_seed)
+    (work / "scripts" / "tests").mkdir(parents=True)
+    base = _commit(work, "scripts/tests/test_z.py", "import module_that_does_not_exist_zz\n\n\ndef test_f():\n    pass\n")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    with pytest.raises(RuntimeError):
+        mra.base_reds(str(work), base, ["scripts/tests/test_z.py::test_f"], str(tmp_path / "state" / "rec.json"))
+
+
+def test_base_reds_requires_the_exact_node_to_have_failed(tmp_path, pair_seed, monkeypatch):
+    work, gated = _clone_pair(tmp_path, pair_seed)
+    (work / "scripts" / "tests").mkdir(parents=True)
+    base = _commit(work, "scripts/tests/test_z.py", "def test_f():\n    assert False\n\n\ndef test_g():\n    assert True\n")
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    rec = str(tmp_path / "state" / "rec.json")
+    assert mra.base_reds(str(work), base, ["scripts/tests/test_z.py::test_f", "scripts/tests/test_z.py::test_g"], rec) == {"scripts/tests/test_z.py::test_f"}
