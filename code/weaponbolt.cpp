@@ -436,7 +436,7 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 	const long count = std::min<long>(component.getWeaponRackSize(), mc2::components::kMaxRack);
 	if (count <= 1) {
 		if (mc2_diag::tagRequested("SALVO_COUNT"))
-			mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={}\n", component.getName(), 1, 1);
+			mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={} hits={}\n", component.getName(), 1, 1, planHits);
 		return;
 	}
 	// Create first, divide by what launched: a pool miss must not drop the rest of the rack's damage.
@@ -448,7 +448,7 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 		extra[launched++ - 1] = bolt;
 	}
 	if (mc2_diag::tagRequested("SALVO_COUNT"))
-		mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={}\n", component.getName(), count, launched);
+		mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={} hits={}\n", component.getName(), count, launched, planHits);
 	weaponShot.damage = mc2::components::salvoShare(weaponShot.damage, static_cast<int>(launched));
 	const uint64_t hitMask = planHits >= 0 ? mc2::combat::spreadMask(static_cast<int>(planHits), static_cast<int>(count)) : ~uint64_t{0};
 	// Where the missed share of a hitting salvo lands: the stock miss point beside the target, checked for line of sight.

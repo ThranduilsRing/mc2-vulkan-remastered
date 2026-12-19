@@ -11225,7 +11225,8 @@
    "keys": [
     "weapon",
     "rack",
-    "spawned"
+    "spawned",
+    "hits"
    ],
    "count": 1
   },
