@@ -137,7 +137,8 @@ def test_toy_shadow_run_movers_call_matches_the_engine_signature():
 def test_species_toggles_are_directory_safe_env_gates_and_pilot_poses_are_game_only(tmp_path):
     import pytest
     m = _measure()
-    assert set(m.ENV_TOGGLES) == {"hide_jacaranda", "hide_island_tree_01", "hide_island_tree_03", "hide_tree_small_02"}
+    assert set(m.ENV_TOGGLES) == {"hide_jacaranda", "hide_island_tree_01", "hide_island_tree_03", "hide_tree_small_02",
+                                "sunray_a", "sunray_b", "sunray_c", "sunray_b25", "sunray_c25", "sunray_c60"}
     assert all(":" not in k and "=" not in k and "/" not in k for k in m.ENV_TOGGLES)
     _, env, _ = m.variant_dir(tmp_path, ["hide_jacaranda"], [], tmp_path)
     assert env == {"MC2_TREE_HIDE": "jacaranda"}
