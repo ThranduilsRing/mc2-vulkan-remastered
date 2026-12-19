@@ -1322,8 +1322,11 @@ float MapData::terrainAngle (const glm::vec3 &position, glm::vec3* normal)
 	
 	if (!Terrain::IsValidTerrainPosition(position))
 	{
-		normal->x = normal->y = 0.0f;
-		normal->z = 1.0f;
+		if (normal)   // default nullptr: BattleMech::update off the map faulted here (lane 602, MC1 0203/0303/0505)
+		{
+			normal->x = normal->y = 0.0f;
+			normal->z = 1.0f;
+		}
 		return(0.0f);
 	}
 
