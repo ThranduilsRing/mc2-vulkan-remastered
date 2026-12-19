@@ -889,15 +889,19 @@ def release(path, discard=False, warm=False):
     path = slot_path(path)
     if norm(path) not in {norm(p) for p in known_slots()}:
         sys.exit(f"release: {path} is not a slot")
-    info = slot_info(path, set())
-    if not info["exists"]:
-        sys.exit(f"release: {path} does not exist")
-    slot_lock.check(path, None, "release" + (" --discard" if discard else ""))   # 12-17 11:56: a live lane's slot was released under it
-    if not info["clean"]:
-        if not discard:
-            sys.exit(f"release: {path} has uncommitted changes; commit them, or pass --discard to archive the diff under {STRAY_DIR} and drop them")
-        print(f"[lane_slot] discarded uncommitted changes, diff saved to {discard_dirty(path)}")
-    with _slot_lock("release"):  # detach, claim drop, reap and prune are one critical section with acquire(); the warm build is outside it
+    # State read, ownership check, discard, detach, claim drop, reap and prune are one critical section with acquire() (Astra #104: an acquire
+    # between a check made outside the lock and the detach lost its claim); the warm build is outside it. The first check refuses a known
+    # owner before any git call; the one inside the lock is the authoritative one.
+    slot_lock.check(path, None, "release" + (" --discard" if discard else ""))
+    with _slot_lock("release"):
+        info = slot_info(path, set())
+        if not info["exists"]:
+            sys.exit(f"release: {path} does not exist")
+        slot_lock.check(path, None, "release" + (" --discard" if discard else ""))   # 12-17 11:56: a live lane's slot was released under it
+        if not info["clean"]:
+            if not discard:
+                sys.exit(f"release: {path} has uncommitted changes; commit them, or pass --discard to archive the diff under {STRAY_DIR} and drop them")
+            print(f"[lane_slot] discarded uncommitted changes, diff saved to {discard_dirty(path)}")
         target = integration(path)
         rc, _, err = git(path, "switch", "--detach", target)
         if rc:
@@ -1003,7 +1007,8 @@ def gc(hours=install_gc.LANE_TTL_H, dry_run=False):
         with lane_registry._lock(store):
             held2, names2, protected2 = _protection(read_entries())
             base = os.path.basename(d)
-            if norm(d) in protected2 or (root in install_roots() and branch in names2):
+            nd = norm(d)   # Astra #105: a protected path nested under the victim (a deploy registered after planning) keeps it too
+            if any(p == nd or p.startswith(nd + "/") or nd.startswith(p + "/") for p in protected2) or (root in install_roots() and branch in names2):
                 return None
             if root == SCRATCH and any(base.startswith(os.path.basename(h) + "-") for h in held2):
                 return None
