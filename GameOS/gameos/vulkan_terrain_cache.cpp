@@ -280,7 +280,7 @@ TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed&
         for (auto& level : c->slots) for (auto& row : level) for (auto& slot : row) slot = Slot{};
         c->hardKey = hard.v;
         c->texel[0] = std::clamp(static_cast<int>(mc2::gate::get<"MC2_TERRAIN_CACHE_TEXEL">()), 12, 400) / 100.0f;
-        c->texel[1] = c->texel[0] * 4.0f;
+        c->texel[1] = c->texel[0] * static_cast<float>(std::clamp(static_cast<int>(mc2::gate::get<"MC2_TERRAIN_CACHE_L1_MUL">()), 1, 8));
         c->texel[2] = std::max(c->texel[1], 2.0f * u.halfMap / static_cast<float>(kSide - 16));
     }
     if (flush || soft.v != c->inputKey) {
@@ -366,6 +366,7 @@ TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed&
         info.level[l][1] = 1.0f / (c->texel[l] * kSide);
         info.level[l][2] = l == 0 ? c->texel[l] * 192.0f : c->texel[l] * 128.0f;
         info.level[l][3] = static_cast<float>(mc2::gate::get<"MC2_TERRAIN_CACHE_DETAIL">());
+        if (l == 1) info.level[l][3] = static_cast<float>(mc2::gate::get<"MC2_TERRAIN_CACHE_LIVE_REACH">());   // shader: live detail reach (see terrain_tier1_baked.frag.slang)
         if (any) {   // world space: x as is, y negated (min/max swap), shrunk by a filter border
             const float border = c->texel[l] * 16.0f;
             info.rect[l][0] = x0 * tileWu + border; info.rect[l][2] = x1 * tileWu - border;
