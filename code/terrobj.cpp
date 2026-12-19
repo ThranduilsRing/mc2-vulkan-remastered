@@ -1453,6 +1453,11 @@ void TerrainObject::refreshStaticFootprint (void) {
 	if (numCoords < 4)
 		return;
 	staticFootprint = mc2::collision::footprintFromPoints(worldXY, static_cast<int>(numCoords / 2), pos.x, pos.y, staticFootprint.extent);
+	static int s_logged = 0;
+	if (staticFootprint.segment && s_logged++ < 200)
+		mc2::fmt::print_out("[COLLIDE v1] fence_footprint name={} pivot={:.1f},{:.1f} a={:.1f},{:.1f} b={:.1f},{:.1f} halfw={:.2f} extent={:.1f}
+",
+			getName(), pos.x, pos.y, staticFootprint.ax, staticFootprint.ay, staticFootprint.bx, staticFootprint.by, staticFootprint.halfWidth, staticFootprint.extent);
 }
 
 void TerrainObject::calcCellFootprint (glm::vec3& pos) {
