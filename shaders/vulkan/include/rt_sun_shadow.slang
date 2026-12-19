@@ -314,6 +314,19 @@ float rtMoverSunVisibility(float3 worldPos, float3 N, float3 sun) {   // raw vis
     if (moverShadowFloor(0.4) >= 0.999) return 1.0;
     return rtSunVisibilityMasked(worldPos, N, sun, sunShadowFloor(0.4) >= 0.999 ? 0x02u : 0x06u, false);
 }
+// PERF-TREES-3 tree receivers: mode 0 = rtMoverSunVisibility (the 16-ray ring, look A); 1 = the static-prop term is one hard ray along the sun (look B);
+// 2 = movers only (look C: static props and trees reach a tree through the raster tree-object map and the baked static map).
+float rtTreeSunVisibility(float3 worldPos, float3 N, float3 sun, int mode) {
+    if (mode == 0 || moverShadowFloor(0.4) >= 0.999) return rtMoverSunVisibility(worldPos, N, sun);
+    if (dot(N, sun) <= 0.0) return 1.0;
+    SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
+    float v = 1.0;
+    if (mode == 1 && sunShadowFloor(0.4) < 0.999 && RT_SUN_PROP_MASK != 0) {
+        v = terrainSunVisibility(worldPos, moverFrame.sun);
+        if (v < 0.0) v = rtSunRayBlocked(g.origin, g.L) ? 0.0 : 1.0;
+    }
+    return v > 0.0 ? min(v, rtSunMoverVisibility(g)) : v;
+}
 // min(ceiling, the sun shadow factor with floors applied). `ceiling` is what the receiver's raster shadow terms already cap the result at: a term whose
 // floor is at or above it cannot lower the result (a term is never below its floor), so its rays are skipped. ceiling = 1.0 is the plain factor.
 // A receiver whose own body is in the movers TLAS (a mech) passes Nf, its facet normal, and moverWeight, a fade over that facet's own terminator:

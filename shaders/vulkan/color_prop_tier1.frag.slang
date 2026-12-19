@@ -100,6 +100,9 @@ static bool frontFacing;
 [[vk::constant_id(12)]] const int kReflectCutDetail = 1;
 [[vk::constant_id(13)]] const int kReflectCutPools = 1;
 [[vk::constant_id(14)]] const int kReflectCutMovers = 1;
+// MC2_TREE_SUN_RAY: the tree receivers' sun ray look. 0 = A (16-ray ring), 1 = B (one hard ray), 2 = C (movers only); kTreeSunNear = world units from the camera inside which A is kept.
+[[vk::constant_id(21)]] const int kTreeSunRay = 0;
+[[vk::constant_id(22)]] const int kTreeSunNear = 0;
 
 // Per-frame UBO: generated from RenderCore/gpu_abi/GpuColorFrameUBO.h.
 #include "include/retain_bindings.slang"
@@ -197,7 +200,10 @@ float treeVisibility(float3 N) {
     }
 #ifdef MC2_RT_SUN_SHADOWS
     // The ray returns [0,1]: where raster visibility is already 0 it cannot change the result, so skip the trace.
-    if (visibility > 0.0 && kPlanarReflection == 0 && uT.enableShadows != 0) visibility = min(visibility, rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz));
+    if (visibility > 0.0 && kPlanarReflection == 0 && uT.enableShadows != 0) {
+        int rayMode = (kTreeSunRay != 0 && kTreeSunNear > 0 && distance(vWorldPos, uFrame.cameraWorldPos.xyz) < float(kTreeSunNear)) ? 0 : kTreeSunRay;
+        visibility = min(visibility, rayMode == 0 ? rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz) : rtTreeSunVisibility(vWorldPos, N, moverFrame.sun.xyz, rayMode));
+    }
 #endif
     return visibility;
 }
