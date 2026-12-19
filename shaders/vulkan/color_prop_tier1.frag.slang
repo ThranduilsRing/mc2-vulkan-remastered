@@ -184,6 +184,38 @@ float3 propPoolLight(float3 albedo) {
 #include "include/prop_material_vk.slang"
 #include "include/prop_lighting_compat_vk.slang"
 
+/* PT1_RED_TEST_BEGIN
+# Run from the repository root with Python: extract this block and exec it.
+# test_tree_visibility_skips_zero_ray: evaluates the shader's actual RT predicate.
+import re
+import subprocess
+from pathlib import Path
+path = "shaders/vulkan/color_prop_tier1.frag.slang"
+def test_tree_visibility_skips_zero_ray(source):
+    source = re.sub(r"/[*].*?[*]/|//[^\n]*", "", source, flags=re.S)
+    body = source.split("float treeVisibility(float3 N) {", 1)[1].split("return visibility;", 1)[0]
+    condition = re.search(r"if \(([^\n]+)\) visibility = min\(visibility, rtMoverSunVisibility", body).group(1)
+    condition = condition.replace("&&", " and ").replace("uT.enableShadows", "shadows")
+    for visibility in (0.0, 1e-30, 0.25, 1.0):
+        for kPlanarReflection in (0, 1):
+            for shadows in (0, 1):
+                calls = int(eval(condition, {}, locals()))
+                assert calls == int(visibility > 0 and kPlanarReflection == 0 and shadows != 0)
+                for ray in (0.0, 0.25, 1.0):
+                    result = min(visibility, ray) if calls else visibility
+                    expected = min(visibility, ray) if kPlanarReflection == 0 and shadows != 0 else visibility
+                    assert result == expected
+base = subprocess.check_output(["git", "show", "origin/main:" + path], encoding="utf-8")
+try:
+    test_tree_visibility_skips_zero_ray(base)
+except AssertionError:
+    print("RED: origin/main traces at zero visibility")
+else:
+    raise AssertionError("baseline unexpectedly passes")
+test_tree_visibility_skips_zero_ray(Path(path).read_text(encoding="utf-8"))
+print("PASS: test_tree_visibility_skips_zero_ray")
+PT1_RED_TEST_END */
+
 float treeVisibility(float3 N) {
     float visibility = kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : moverVisibility(vWorldPos, N);
     if (uFrame.poolF.w > 1.0 && uT.enableShadows != 0) {
@@ -196,7 +228,8 @@ float treeVisibility(float3 N) {
         }
     }
 #ifdef MC2_RT_SUN_SHADOWS
-    if (kPlanarReflection == 0 && uT.enableShadows != 0) visibility = min(visibility, rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz));
+    // A nonnegative ray result cannot lower zero raster visibility.
+    if (visibility > 0.0 && kPlanarReflection == 0 && uT.enableShadows != 0) visibility = min(visibility, rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz));
 #endif
     return visibility;
 }
