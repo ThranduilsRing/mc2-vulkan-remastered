@@ -163,7 +163,7 @@ const SkirtMesh* getOrBuildSkirtMesh(TerrainIsland* s, int qcX, int qcY, int lod
     std::vector<SkirtVertex> skirtVerts;
     std::vector<uint16_t>    skirtIdx;
 
-    // Mirrors GL's buildEdge lambda exactly (gos_terrain_lod_chunk.cpp:477-494).
+    // Mirrors GL's buildEdge lambda (gos_terrain_lod_chunk.cpp:477-494); N/S = fixed Y (varying X), W/E = fixed X (varying Y).
     auto buildEdge = [&](const std::vector<int>& uPos, int fixedCoord, bool fixedIsY) {
         int base = static_cast<int>(skirtVerts.size());
         int n    = static_cast<int>(uPos.size());
@@ -183,10 +183,10 @@ const SkirtMesh* getOrBuildSkirtMesh(TerrainIsland* s, int qcX, int qcY, int lod
     };
 
     SkirtMesh sm;
-    sm.edgeOffset[0] = static_cast<uint32_t>(skirtIdx.size()); buildEdge(xs, static_cast<int>(ys.front()), false); sm.edgeCount[0] = static_cast<uint32_t>(skirtIdx.size()) - sm.edgeOffset[0]; // North
-    sm.edgeOffset[1] = static_cast<uint32_t>(skirtIdx.size()); buildEdge(xs, static_cast<int>(ys.back()),  false); sm.edgeCount[1] = static_cast<uint32_t>(skirtIdx.size()) - sm.edgeOffset[1]; // South
-    sm.edgeOffset[2] = static_cast<uint32_t>(skirtIdx.size()); buildEdge(ys, static_cast<int>(xs.front()), true ); sm.edgeCount[2] = static_cast<uint32_t>(skirtIdx.size()) - sm.edgeOffset[2]; // West
-    sm.edgeOffset[3] = static_cast<uint32_t>(skirtIdx.size()); buildEdge(ys, static_cast<int>(xs.back()),  true ); sm.edgeCount[3] = static_cast<uint32_t>(skirtIdx.size()) - sm.edgeOffset[3]; // East
+    sm.edgeOffset[0] = static_cast<uint32_t>(skirtIdx.size()); buildEdge(xs, static_cast<int>(ys.front()), true ); sm.edgeCount[0] = static_cast<uint32_t>(skirtIdx.size()) - sm.edgeOffset[0]; // North
+    sm.edgeOffset[1] = static_cast<uint32_t>(skirtIdx.size()); buildEdge(xs, static_cast<int>(ys.back()),  true ); sm.edgeCount[1] = static_cast<uint32_t>(skirtIdx.size()) - sm.edgeOffset[1]; // South
+    sm.edgeOffset[2] = static_cast<uint32_t>(skirtIdx.size()); buildEdge(ys, static_cast<int>(xs.front()), false); sm.edgeCount[2] = static_cast<uint32_t>(skirtIdx.size()) - sm.edgeOffset[2]; // West
+    sm.edgeOffset[3] = static_cast<uint32_t>(skirtIdx.size()); buildEdge(ys, static_cast<int>(xs.back()),  false); sm.edgeCount[3] = static_cast<uint32_t>(skirtIdx.size()) - sm.edgeOffset[3]; // East
 
     if (skirtVerts.empty() || skirtIdx.empty()) return nullptr;
 
