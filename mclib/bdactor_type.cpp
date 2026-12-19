@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in bdactor_internal.h.
 #include "mc2_czstring.h"
 #include "bdactor_internal.h"
+#include "tree_static_cache.h"
 #include "content_error.h"
 #include "texture_assets.h"
 #include "texture_probe_memo.h"
@@ -1039,6 +1040,7 @@ void TreeAppearanceType::registerRenderShapes()
 
 void TreeAppearanceType::destroy (void)
 {
+    treeStaticCaches().endMission();
     textureBindings.clear();
     treeDmgRenderShape.reset();
     propMaterialSource = nullptr;
