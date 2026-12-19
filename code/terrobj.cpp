@@ -1329,6 +1329,8 @@ long TerrainObject::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 					curDamage = type->getDamageLevel();
 					setStatus(OBJECT_STATUS_DESTROYED);
 					setTangible(false);
+					if (staticFootprint.segment)
+						mc2::fmt::print_out("[COLLIDE v1] fence_destroyed pivot={:.1f},{:.1f}\n", position.x, position.y);
 
 					appearance->markLOS(true);
 					appearance->setObjStatus(OBJECT_STATUS_DESTROYED);
