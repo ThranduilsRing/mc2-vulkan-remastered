@@ -1,0 +1,33 @@
+#pragma once
+#include <string>
+#include <unordered_map>
+
+// Per-mission caches of the static tree path. endMission() runs when the tree appearance types are destroyed (their shapes are freed).
+class TreeStaticCaches {
+public:
+    // Footprint radius by shape address. A later mission can allocate another model at the same address.
+    template <class Key, class Compute>
+    float rootRadius(Key key, Compute compute) {
+        if (const auto it = radius_.find(reinterpret_cast<const void*>(key)); it != radius_.end()) return it->second;
+        return radius_[reinterpret_cast<const void*>(key)] = compute();
+    }
+    // Decoration offset of the mission resource, read once per mission name.
+    template <class Load>
+    float decorationOffset(const std::string& mission, Load load) {
+        if (!decorationLoaded_ || decorationMission_ != mission) {
+            decorationLoaded_ = true;
+            decorationMission_ = mission;
+            decorationOffset_ = load();
+        }
+        return decorationOffset_;
+    }
+    void endMission() {}
+private:
+    std::unordered_map<const void*, float> radius_;
+    std::string decorationMission_;
+    float decorationOffset_ = 0.0f;
+    bool decorationLoaded_ = false;
+};
+
+// The process-wide instance used by bdactor_tree_static.cpp and TreeAppearanceType::destroy().
+TreeStaticCaches& treeStaticCaches();
