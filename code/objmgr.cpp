@@ -109,6 +109,7 @@ void GameObjectManager::init (void) {
 	numVehicles = 0;
 	numElementals = 0;
 	numTerrainObjects = 0;
+	maxStaticFootprintReach = 0.0f;
 	numBuildings = 0;
 	numTurrets = 0;
 	numWeapons = 0;
@@ -825,6 +826,7 @@ void GameObjectManager::addObject (ObjDataLoader *objData, long& curTerrainObjec
 			if (obj->isTerrainObject()) {
 				glm::vec3 pos = objData->vector;
 				(static_cast<TerrainObjectPtr>(obj))->calcCellFootprint(pos);
+				(static_cast<TerrainObjectPtr>(obj))->refreshStaticFootprint();
 				if (obj->getObjectClass() == BUILDING) {
 					if (objType->getSubType() == BUILDING_SUBTYPE_WALL) {
 						for (long i = 0; i < tempNumSpecialAreas; i++)

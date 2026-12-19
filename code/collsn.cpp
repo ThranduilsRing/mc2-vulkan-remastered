@@ -15,6 +15,7 @@
 
 #ifndef COLLSN_H
 #include"collsn.h"
+#include"terrobj.h"
 #endif
 
 #ifndef GAMEOBJ_H
@@ -537,6 +538,23 @@ void CollisionSystem::detectStaticCollision (GameObjectPtr obj1, GameObjectPtr o
 	float distMag = pos.x * pos.x + pos.y * pos.y;
 
 	float dist0 = obj1->getExtentRadius();
+
+	//-----------------------------------------------------------------------------------------------------------
+	// A long thin fence has its pivot at one end: the legacy circle at the pivot misses the far part of the fence.
+	// Movers test the segment footprint instead; every other caller and every non-segment object keeps the circle.
+	if (obj1->isMover() && obj2->getObjectClass() == TERRAINOBJECT)
+	{
+		const mc2::collision::Footprint2& fp = static_cast<TerrainObjectPtr>(obj2)->staticFootprint;
+		if (fp.segment)
+		{
+			if (mc2::collision::moverTouches(fp, obj1Pos.x, obj1Pos.y, dist0))
+			{
+				checkExtents(obj1,obj2,timeOfClosest);
+			}
+			return;
+		}
+	}
+
 	float dist1 = obj2->getExtentRadius();
 	float maxDist = dist1 + dist0;
 	maxDist *= maxDist;
