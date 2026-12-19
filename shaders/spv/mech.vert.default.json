@@ -6,8 +6,8 @@
   "specializationParams": [],
   "artifact": "mech.vert.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "7d72c40d2ad85bb1ad7e7625870e1dbb09f9d6378183357696d8dd389a2e06a0",
-  "spirv_sha256": "5910e467dbbf21fff4525fecc616ba80dcda3918ea27460b90926fde378ffd31",
+  "source_sha256": "2a1a9737ba05ed1fd69b604c790b8917bc865c030da5eba39e9d1d778e368d88",
+  "spirv_sha256": "dae997d8072e0f5f338a8c88fcf52a89cd99a4c19ec3f9615a9f457a0bfaa9ea",
   "bindings": {
     "ubos": [
       {
@@ -541,6 +541,10 @@
       {
         "name": "entryPointParam_main.vPrevClip",
         "location": 13
+      },
+      {
+        "name": "entryPointParam_main.vDamage01",
+        "location": 14
       }
     ]
   },

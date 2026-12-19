@@ -40,7 +40,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_1067"
+          "type": "_1082"
         }
       ],
       "name": "poolLights"
@@ -1018,7 +1018,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_2020"
+          "type": "_2035"
         }
       ],
       "name": "MoverShadowFrame_std140"

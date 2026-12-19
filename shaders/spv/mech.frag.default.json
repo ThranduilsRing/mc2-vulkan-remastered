@@ -6,33 +6,33 @@
   "specializationParams": [],
   "artifact": "mech.frag.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "cc7789aabf6e85df55cb8cf79b71c1f5aab63a37e9553f5079f4cedf7d6be32c",
-  "spirv_sha256": "82832485455e8f93eb3816d9a1d641dd0cc61466b1b74f77078d75d80a903d09",
+  "source_sha256": "6c7aa48cc8210c48285cbfd7d0eba7aec99439c55dad5636b909bbe577497a25",
+  "spirv_sha256": "74dff86f669708e3da32fbdf1ba23f687c704ad4b520e0ce2dfe87b4d9c6efb4",
   "bindings": {
     "ubos": [
       {
-        "type": "_105",
+        "type": "_107",
         "name": "MechFrameUBO_std140",
         "block_size": 272,
         "set": 0,
         "binding": 0
       },
       {
-        "type": "_232",
+        "type": "_234",
         "name": "EnvironmentUBO_std140",
         "block_size": 416,
         "set": 0,
         "binding": 26
       },
       {
-        "type": "_890",
+        "type": "_939",
         "name": "TerrainFrameUBO_std140",
         "block_size": 580,
         "set": 1,
         "binding": 0
       },
       {
-        "type": "_2000",
+        "type": "_2046",
         "name": "MoverShadowFrame_std140",
         "block_size": 14544,
         "set": 0,
@@ -41,7 +41,7 @@
     ],
     "ssbos": [
       {
-        "type": "_943",
+        "type": "_992",
         "name": "lightGridCells",
         "readonly": true,
         "block_size": 0,
@@ -49,7 +49,7 @@
         "binding": 12
       },
       {
-        "type": "_972",
+        "type": "_1021",
         "name": "lightGridIndices",
         "readonly": true,
         "block_size": 0,
@@ -57,7 +57,7 @@
         "binding": 13
       },
       {
-        "type": "_1036",
+        "type": "_1085",
         "name": "poolLights",
         "readonly": true,
         "block_size": 0,
@@ -65,7 +65,7 @@
         "binding": 11
       },
       {
-        "type": "_972",
+        "type": "_1021",
         "name": "uC_cementWordsF",
         "readonly": true,
         "block_size": 0,
@@ -127,7 +127,7 @@
     "images": []
   },
   "types": {
-    "_105": {
+    "_107": {
       "name": "MechFrameUBO_std140",
       "members": [
         {
@@ -204,7 +204,7 @@
         }
       ]
     },
-    "_118": {
+    "_120": {
       "name": "MechRunPC_std430",
       "members": [
         {
@@ -234,7 +234,7 @@
         }
       ]
     },
-    "_233": {
+    "_235": {
       "name": "_Array_std140_vector<float,4>9",
       "members": [
         {
@@ -251,7 +251,7 @@
         }
       ]
     },
-    "_236": {
+    "_238": {
       "name": "_Array_std140_vector<float,4>3",
       "members": [
         {
@@ -268,12 +268,12 @@
         }
       ]
     },
-    "_232": {
+    "_234": {
       "name": "EnvironmentUBO_std140",
       "members": [
         {
           "name": "shDiffuse",
-          "type": "_233",
+          "type": "_235",
           "offset": 0
         },
         {
@@ -293,7 +293,7 @@
         },
         {
           "name": "sunAuthFromLive",
-          "type": "_236",
+          "type": "_238",
           "offset": 192
         },
         {
@@ -353,7 +353,7 @@
         }
       ]
     },
-    "_890": {
+    "_939": {
       "name": "TerrainFrameUBO_std140",
       "members": [
         {
@@ -920,7 +920,7 @@
         }
       ]
     },
-    "_943": {
+    "_992": {
       "name": "StructuredBuffer",
       "members": [
         {
@@ -937,7 +937,7 @@
         }
       ]
     },
-    "_972": {
+    "_1021": {
       "name": "StructuredBuffer",
       "members": [
         {
@@ -954,7 +954,7 @@
         }
       ]
     },
-    "_1033": {
+    "_1082": {
       "name": "PoolLight_std430",
       "members": [
         {
@@ -999,12 +999,12 @@
         }
       ]
     },
-    "_1036": {
+    "_1085": {
       "name": "StructuredBuffer",
       "members": [
         {
           "name": "__member0",
-          "type": "_1033",
+          "type": "_1082",
           "array": [
             0
           ],
@@ -1016,7 +1016,7 @@
         }
       ]
     },
-    "_2001": {
+    "_2047": {
       "name": "_Array_std140_vector<uint,4>900",
       "members": [
         {
@@ -1033,7 +1033,7 @@
         }
       ]
     },
-    "_2000": {
+    "_2046": {
       "name": "MoverShadowFrame_std140",
       "members": [
         {
@@ -1069,7 +1069,7 @@
         },
         {
           "name": "coverage",
-          "type": "_2001",
+          "type": "_2047",
           "offset": 144
         }
       ]
@@ -1088,6 +1088,10 @@
       {
         "name": "vImportedMech",
         "location": 9
+      },
+      {
+        "name": "vDamage01",
+        "location": 14
       },
       {
         "name": "vTangentGL",
