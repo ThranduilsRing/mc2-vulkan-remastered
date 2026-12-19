@@ -95,6 +95,8 @@ class BldgAppearanceType : public AppearanceType
 		bool						worldMarker = false;	//mc2WorldMarkerAppearance: drawn at the water level when that is higher
 		bool						cliffWall = false;	//MarbleCliff: registerStatic draws it on the cliff frame
 
+		bool streetLamp = false;   // OWNERFB-24: emits a real warm point light at the lamp head at night
+		
 		long						numWeaponNodes;
 		NodeData					*nodeData;			//View of nodeDataStore
 		std::unique_ptr<NodeData[]>	nodeDataStore;		//Owns the node table, built once by init(file)

@@ -120,10 +120,23 @@ void BldgAppearance::updateFrameEffects()
 				pointLight->SetaRGB(0xffd0e8ff);   // blue-white; stock 0x99cccc is too dim at the 1.0 intensity ceiling
 				coilLit = true;
 			}
+			// OWNERFB-24: a street lamp is a real point light at the lamp head with a ground pool,
+			// not the faint terrain-vertex occupancy spill the stock definition authors.
+			if (appearType->streetLamp && !coilLit)
+			{
+				glm::vec3 head = position + glm::vec3(0.0f, 0.0f, 24.0f);   // pole height; the leaf origin sits at ground level
+				pointLight->SetPosition(&head);
+				pointLight->spotDir = glm::vec3(0.0f, 0.0f, -1.0f);
+				pointLight->spotCosOuter = 0.0f;   // plain point: no cone, no shadow tile, cheapest in the pool
+				pointLight->SetFalloffDistances(0.0f, 110.0f);
+				pointLight->lightType = TG_LIGHT_POINT;
+				pointLight->SetaRGB(0xffffd8a0);   // warm sodium white
+				coilLit = true;
+			}
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
 			// base centre (owner: "too bright in the middle compared to the ambient").
-			// The Coil's lamp is a real light (street-lamp family), not occupancy spill.
-			const float buildingLightIntensity = coilLit ? 1.0f : appearType->stockTerrainLamp
+			// The Coil's and street lamps' lights are real lights, not occupancy spill.
+			const float buildingLightIntensity = coilLit ? (appearType->streetLamp ? 0.8f : 1.0f) : appearType->stockTerrainLamp
 				? std::min(appearType->terrainLightIntensity * 1.5f, 0.15f) : appearType->terrainLightIntensity;
 			pointLight->SetIntensity(buildingLightIntensity * eye->getNightFactor() *
                 visualTuning_environment().buildingSpillIntensityScale);
