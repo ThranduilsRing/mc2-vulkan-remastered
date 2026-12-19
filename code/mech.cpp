@@ -90,7 +90,8 @@ void BattleMech::rederiveHeatCapacity() {
 	chassisHeatPoints = heatSinkAdjustmentPoints = 0;
 	CSVFile file;
 	FullPathFileName path;
-	path.init(objectPath, getObjectType()->getAppearanceTypeName(), ".csv");
+	const char* appearName = getObjectType() ? getObjectType()->getAppearanceTypeName() : nullptr;
+	path.init(objectPath, appearName ? appearName : "", ".csv"); // a stub type has no name: zero base, not a strlen(NULL) crash
 	long points = 0;
 	if (file.open(path) == NO_ERR && file.readLong(4, 5, points) == NO_ERR)
 		chassisHeatPoints = static_cast<int>(std::clamp<long>(points, 0, mc2::heat::maxLabPoints));
