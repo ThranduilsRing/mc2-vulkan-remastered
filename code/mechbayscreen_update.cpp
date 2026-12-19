@@ -9,6 +9,7 @@
 #include "campaign_mods.h"
 #include "paths.h"
 #include "logistics_battle_value.h"
+#include "Gates/gate.h"
 
 
 void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
@@ -97,7 +98,8 @@ void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 // WHAT: the lance-vs-mission line in the bay. WHY: the player sees what a lance of this strength faces before launching; stock campaign missions only.
 void MechBayScreen::updateDifficulty()
 {
-	const std::string text = mc2bv::lanceDifficultyLine();
+	// Tier names are developer-only (owner 12-18): empty text hides the line and its hover help.
+	const std::string text = mc2::gate::get<"MC2_DEV_SHELL">() ? mc2bv::lanceDifficultyLine() : std::string();
 	if ( text != difficultyText.text ) difficultyText.setText( text );
 }
 
