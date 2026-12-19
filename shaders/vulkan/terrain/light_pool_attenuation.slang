@@ -155,10 +155,11 @@ float lpa_localShadowEval(LpaShadowBasis b, float3 wp)
     // shadowing the ground under them while props and trees (tens of units tall) still cast.
     float bias = 3.0 + 0.06 * z;
     float4 lit = step(float4(z - bias), zs);
-    // A night mech lamp's shadow is a contact shadow: an occluder far in front of the receiver (35..85 wu) fades out. Distant
-    // silhouettes in a 512 px tile spread over the whole cone show as stair-stepped blocks on the ground at 4K (owner 12-05).
+    // A night mech lamp's shadow fades out once its occluder is far in front of the receiver (90..200 wu): distant silhouettes in
+    // a 512 px tile spread over the whole cone show as stair-stepped blocks on the ground at 4K (owner 12-05). The old 35..85 wu
+    // fade also erased the shadow a mech casts in a squadmate's beam (owner 12-18 OWNERFB-23).
     if (b.contact)
-        lit = lerp(lit, float4(1.0), smoothstep(float4(35.0), float4(85.0), float4(z) - zs));
+        lit = lerp(lit, float4(1.0), smoothstep(float4(90.0), float4(200.0), float4(z) - zs));
     float2 w = frac(uv * float2(2048.0, 1024.0) - 0.5);
     return lerp(lerp(lit.w, lit.z, w.x), lerp(lit.x, lit.y, w.x), w.y);
 #else
@@ -189,7 +190,8 @@ bool lpa_evaluate(float3 wp, float3 lightPos, uint packed, float aimRes, bool mo
     // visible. The occlusion fades out with the lamp's own falloff, so a weakly lit stretch of ground never shows a shadow
     // shape: no map-wide fans, and a blocked spot is never darker than its unlit night value (the pool is additive).
     // A blocked spot keeps (1 - kLampOcclusion) of the lamp: the occlusion reads as a soft dimming of the lit pool, never a dark wedge.
-    const float kLampOcclusion = 0.65;
+    // A night mech lamp (bit 2, local_light_shadow.h kContactBit) blocks 0.9: a mech in a squadmate's beam casts a readable shadow (OWNERFB-23).
+    const float kLampOcclusion = (packed & 4u) != 0u ? 0.9 : 0.65;
     const float lit = smoothstep(0.03, 0.30, falloff) * kLampOcclusion;
     // lit is exactly 0 below falloff 0.03 and lerp(1, s, 0) is exactly 1: that fringe of every lamp skips the shadow lookup and the ray.
     if (lit > 0.0) falloff *= lerp(1.0, lpa_localShadow(wp, lightPos, packed, farD), lit);
