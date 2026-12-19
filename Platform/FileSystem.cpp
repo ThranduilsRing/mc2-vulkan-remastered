@@ -39,9 +39,11 @@ void ResetFileAttributes(const char* path) { SetFileAttributes(path, FILE_ATTRIB
 
 void ProbeStartupMemory()
 {
+#ifdef PLATFORM_WINDOWS
     constexpr std::size_t size = 123000000;
     if (void* allocation = VirtualAlloc(nullptr, size, MEM_COMMIT, PAGE_READWRITE))
         VirtualFree(allocation, size, MEM_RELEASE);
+#endif
 }
 
 namespace {
