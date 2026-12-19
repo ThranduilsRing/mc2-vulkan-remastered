@@ -514,10 +514,9 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 	long hitRoll = RandomNumber(100);
 	// OWNER-FB-1218: a missile rack rolls each missile on its own (rack-1 extra sim draws). The salvo is a hit when any missile hits;
 	// the shot's roll is rewritten so the stock hit/miss branches below follow that outcome.
-	long salvoRack = 0;
-	const long salvoHits = WeaponBolt::rollMissileSalvo(inventory[weaponIndex].masterID, hitRoll, attackChance, salvoRack);
-	if (salvoHits >= 0) hitRoll = salvoHits > 0 ? 0 : (attackChance > 0 ? attackChance : 1);
-	WeaponBolt::setSalvoPlan(salvoHits);
+	const auto salvo = WeaponBolt::rollMissileSalvo(inventory[weaponIndex].masterID, hitRoll, attackChance);
+	if (salvo) hitRoll = salvo->hits > 0 ? 0 : (attackChance > 0 ? attackChance : 1);
+	WeaponBolt::setSalvoPlan(salvo ? std::optional<long>(salvo->hits) : std::nullopt);
 	if (target && (target->getTeamId() == TEAM2))
 		pilot->incNumSkillUses(COMBAT_STAT_MISSION, MWS_GUNNERY);
 
@@ -608,7 +607,7 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 							 hitLocation,
 							 entryAngle);
 	
-			dmgDone = (salvoHits >= 0 && salvoRack > 0) ? curShotInfo.damage * static_cast<float>(salvoHits) / static_cast<float>(salvoRack) : curShotInfo.damage;
+			dmgDone = salvo ? curShotInfo.damage * static_cast<float>(salvo->hits) / static_cast<float>(salvo->rack) : curShotInfo.damage;
 
 			if (MPlayer && MPlayer->isServer()) {
 				WeaponFireChunk chunk;

@@ -348,7 +348,7 @@ inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
 inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
     const int total = std::clamp(in.count, 1, kMaxRockets);
     const int first = std::clamp(in.firstRocket, 0, total - 1);
-    const int n = std::clamp(in.ownCount > 0 ? std::min(in.ownCount, total - first) : total - first, 1, std::min(kMaxRockets, maxOut));
+    const int n = std::clamp(std::min(in.ownCount > 0 ? in.ownCount : kMaxRockets, total - first), 1, std::min(kMaxRockets, maxOut));
     const float p = salvoProgress(in);
     const float step = rippleStep(in, total);
     int w = 0;

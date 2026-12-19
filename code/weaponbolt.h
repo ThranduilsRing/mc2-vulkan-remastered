@@ -36,6 +36,7 @@
 #include<gosfx/gosfxheaders.hpp>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include "particles/gpu_trail.h"
 //---------------------------------------------------------------------------
 // Macro Definitions
@@ -419,13 +420,14 @@ class WeaponBolt : public GameObject
 
 		void splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourceHS, long targetHS);
 
-		// Per-missile hit roll (OWNER-FB-1218). Returns how many missiles of this rack hit (0..rack), drawing rack-1 extra rolls
-		// from the sim stream after the shot's own roll; -1 = this shot keeps the stock single roll (not a missile rack, Streak,
-		// defensive, rack of one, or multiplayer, whose fire chunk cannot carry a partial salvo). rack receives the rack size.
-		static long rollMissileSalvo (long masterId, long hitRoll, long attackChance, long& rack);
+		// Per-missile hit roll (OWNER-FB-1218): how many missiles of the rack hit, drawing rack-1 extra rolls from the sim stream after
+		// the shot's own roll. nullopt = this shot keeps the stock single roll (not a missile rack, Streak, defensive, rack of one, or
+		// multiplayer, whose fire chunk cannot carry a partial salvo).
+		struct SalvoOutcome { long hits = 0; long rack = 0; };
+		static std::optional<SalvoOutcome> rollMissileSalvo (long masterId, long hitRoll, long attackChance);
 		// Transient, never saved: the hits of the salvo whose head bolt connects next (consumed by that bolt's splitSalvo).
-		static void setSalvoPlan (long hits) { pendingSalvoHits = hits; }
-		static inline long pendingSalvoHits = -1;
+		static void setSalvoPlan (std::optional<long> hits) { pendingSalvoHits = hits; }
+		static inline std::optional<long> pendingSalvoHits{};
 
 		// fireWeapon calls after connect() resets the flag, only for gated successful aimed hits.
 		void setAimedTarget (GameObjectWatchID tgtWID)
