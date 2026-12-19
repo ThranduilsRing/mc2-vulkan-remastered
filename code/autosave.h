@@ -29,10 +29,15 @@ bool writeNext(const std::filesystem::path& dir, const std::function<bool(std::s
 // Trigger state for one mission.
 struct Trigger {
     double lastWriteTime = -1.0;   // mission seconds of the last autosave; <0 before the mission-start write
+    const void* mission = nullptr; // the Mission object this state belongs to
     void reset() { lastWriteTime = -1.0; }
 };
 // Decide whether to autosave now. blocked = cutscene, briefing, multiplayer, paused-by-menu. intervalSeconds is the timed period.
 bool due(Trigger& t, Mode mode, double missionSeconds, double intervalSeconds, bool blocked);
+// The per-tick call of Mission::updateTickClock: re-arms for another mission, then returns true when this tick writes.
+bool beginTick(Trigger& t, const void* mission, Mode mode, double missionSeconds, double intervalSeconds, bool blocked, bool onSimWorker);
+// The outcome of the write beginTick asked for.
+void endTick(Trigger& t, double missionSeconds, bool wrote);
 // Static setting, defaults Off (the options row comes in a later lane and calls setMode).
 Mode currentMode();
 void setMode(Mode m);
