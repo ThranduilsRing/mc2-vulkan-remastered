@@ -135,11 +135,20 @@ _HELPER_CODE = (
 )
 
 
+def helper_argv() -> list:
+    """argv of the shared-console helper: the console python.exe (python_exe()), never pythonw (no console to attach to)."""
+    return python_exe()[:1] + ["-I", "-S", "-c", _HELPER_CODE, str(os.getpid())]
+
+
 def _adopt_shared_console() -> bool:
     """Give THIS process one hidden console (once). False -> caller keeps the old flag path.
 
     A helper is spawned with CREATE_NO_WINDOW (its own single hidden console, never visible, never focused); we AttachConsole to it.
     The helper waits on our process handle, so it dies with us. Any failure leaves the process console-less.
+    The helper is python_exe() (the console python.exe), NEVER sys.executable: under pythonw (the mc2-dispatch scheduled task runs
+    pyw -> pythonw) a pythonw helper is a GUI-subsystem process with no console, AttachConsole failed for 5 s and every child fell back to
+    its OWN hidden console (12-18 21:26 owner: "python flashes ... 3-4x in a row ... take the keyboard/mouse focus"; measured 21:36:35:
+    the dispatch's `git merge-base` hidden console took EVENT_SYSTEM_FOREGROUND). One shared console = one creation per process, not per child.
     """
     global _SHARED_CONSOLE, _SHARED_TRIED
     if _SHARED_TRIED:
@@ -152,7 +161,7 @@ def _adopt_shared_console() -> bool:
         import time
         k32 = ctypes.windll.kernel32
         helper = subprocess.Popen(  # background-launch: allow single helper owning the shared hidden console
-            [sys.executable, "-I", "-S", "-c", _HELPER_CODE, str(os.getpid())],
+            helper_argv(),
             creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
         deadline = time.monotonic() + 5.0

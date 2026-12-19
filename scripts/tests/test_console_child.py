@@ -206,3 +206,37 @@ def test_scratch_env_sets_missing_and_opt_out(tmp_path):
     assert console_child.scratch_env(keep)["TEMP"] == "C:/t"
 
 
+
+
+def test_shared_console_helper_is_never_pythonw(monkeypatch):
+    """12-18 21:26 (owner: "python flashes ... take the keyboard/mouse focus"): under pythonw the helper was pythonw (no console), so the
+    shared console never formed and every child of the scheduled dispatch made its own console. The helper is the console python.exe."""
+    monkeypatch.setattr(console_child, "_PY_EXE", [r"C:\Py\python.exe"])
+    argv = console_child.helper_argv()
+    assert argv[0].lower().endswith("python.exe") and "-c" in argv
+
+
+@win32
+def test_pythonw_parent_adopts_one_shared_console_and_children_get_no_window_flag(tmp_path):
+    """A console-less pythonw parent (the mc2-dispatch task shape) attaches ONE hidden console; child_kwargs then adds no CREATE_NO_WINDOW,
+    so its git/python children share that console and none of them creates (or focuses) a console window of its own."""
+    pyw = Path(sys.executable).with_name("pythonw.exe")
+    if not pyw.is_file():
+        pytest.skip("no pythonw.exe next to this python")
+    out = tmp_path / "out.txt"
+    script = tmp_path / "parent.py"
+    script.write_text(textwrap.dedent(f"""
+        import subprocess, sys
+        sys.path.insert(0, {str(ROOT / "scripts")!r})
+        import console_child
+        before = console_child.has_console()
+        kw = console_child.child_kwargs(redirected=True)
+        r = subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-c",
+                            "import ctypes; b=(ctypes.c_uint*8)(); print(ctypes.windll.kernel32.GetConsoleProcessList(b, 8))"],
+                           capture_output=True, text=True, **kw)
+        open({str(out)!r}, "w").write(f"{{before}} {{console_child._SHARED_CONSOLE}} {{kw['creationflags'] & 0x08000000}} {{r.stdout.strip()}}")
+    """), encoding="utf-8")
+    subprocess.run([str(pyw), str(script)], timeout=60, creationflags=0x08000000)   # background-launch: allow test parent, pythonw has no console
+    before, shared, nowin, nproc = out.read_text().split()
+    assert before == "False" and shared == "True" and nowin == "0"
+    assert int(nproc) >= 3   # helper + parent + child share the one console
