@@ -418,6 +418,9 @@ add_executable(mc2_tests
     test_vk_render_pass_timer.cpp  # VK pass timer tick math (counter wrap, valid bits); header-only, no Vulkan
     test_vk_island_fail_policy.cpp  # VK island init failure -> wait/retry/degrade/fatal; header-only, no Vulkan
     test_vk_desc_write_cache.cpp  # descriptor-write cache key (skip, key change, epoch bump, invalidate); header-only, no Vulkan
+    test_vk_pipeline_warm_checks.cpp  # pipeline warm-up manifest checks: SPIR-V header scan bounds, compute stage shape; header-only, no Vulkan
+    test_shadow_draw_plan.cpp  # shadow draw ring chunk growth and indirect count split; header-only, no Vulkan
+    test_shadow_instance_box.cpp  # shadow bake instance bounds; header-only
     test_vk_mech_skin_chunks.cpp  # mech skin job chunking covers every vertex once, unchunked fallback; header-only, no Vulkan
     test_vk_desc_pool_chain.cpp  # chained descriptor pools past the 192/480/64 caps, injected pool errors, stable chain on reset; header-only, no Vulkan
     test_vk_rt_caps.cpp  # RT tier selection + [VK_RT v1] line from faked caps; header-only, no Vulkan

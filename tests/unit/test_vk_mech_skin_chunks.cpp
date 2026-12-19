@@ -61,6 +61,20 @@ TEST_CASE("skin chunks: over the job limit falls back to the unchunked nodes") {
     CHECK(chunkSkinJobs({}).empty());
 }
 
+TEST_CASE("skin chunks: an unchunked list over the dispatch limit is rejected, not returned") {
+    std::vector<MechSkinJob> nodes;
+    for (uint32_t i = 0; i < 65536; ++i) nodes.push_back({i * 3, 3, i * 3, i});   // 65536 distinct three-vertex nodes: one job each, one past the Y limit
+    const auto jobs = chunkSkinJobs(nodes);
+    CHECK(jobs.size() <= kMaxSkinJobs);
+    CHECK(jobs.empty());
+    std::vector<MechSkinJob> out{{1, 1, 1, 1}};
+    CHECK_FALSE(chunkSkinJobsInto(nodes, out));
+    CHECK(out.empty());
+    nodes.pop_back();   // 65535 is the limit itself
+    CHECK(chunkSkinJobsInto(nodes, out));
+    CHECK(out.size() == kMaxSkinJobs);
+}
+
 TEST_CASE("skin chunks: chunkSkinJobsInto matches chunkSkinJobs and reuses the output storage") {
     std::vector<MechSkinJob> nodes = {{0, 1000, 0, 1}, {1000, 500, 1000, 2}};
     std::vector<MechSkinJob> out;

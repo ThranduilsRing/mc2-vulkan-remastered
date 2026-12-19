@@ -1,0 +1,41 @@
+// Shadow draw ring planning: every draw is placed (chunks grow instead of truncating) and no multi-draw exceeds the indirect count limit.
+#include "doctest.h"
+
+#include "shadow_draw_plan.h"
+
+using namespace mc2vk;
+
+static uint64_t total(const std::vector<DrawPiece>& v) { uint64_t t = 0; for (const auto& p : v) t += p.count; return t; }
+
+TEST_CASE("draw plan: a list that fits the chunk is one piece") {
+    uint32_t chunk = 0, cursor = 10;
+    const auto p = planDrawPieces(100, 1000, 65535, chunk, cursor);
+    REQUIRE(p.size() == 1);
+    CHECK(p[0].chunk == 0); CHECK(p[0].first == 10); CHECK(p[0].count == 100);
+    CHECK(cursor == 110);
+}
+
+TEST_CASE("draw plan: exhausting the chunk moves to the next one and keeps every draw") {
+    uint32_t chunk = 0, cursor = 0;
+    const auto a = planDrawPieces(300, 256, 65535, chunk, cursor);   // two passes share a ring: the first nearly fills it
+    CHECK(total(a) == 300);
+    const auto b = planDrawPieces(300, 256, 65535, chunk, cursor);
+    CHECK(total(b) == 300);
+    for (const auto* v : {&a, &b}) for (const auto& pc : *v) CHECK(pc.first + pc.count <= 256);
+    CHECK(chunk == 2);   // 600 draws over 256-record chunks
+}
+
+TEST_CASE("draw plan: no piece exceeds the indirect draw count limit") {
+    uint32_t chunk = 0, cursor = 0;
+    const auto p = planDrawPieces(65536, 1u << 17, kMinMaxDrawIndirectCount, chunk, cursor);   // fits the bake's 131072 ring, not one call
+    CHECK(total(p) == 65536);
+    for (const auto& pc : p) CHECK(pc.count <= kMinMaxDrawIndirectCount);
+    CHECK(p.size() == 2);
+    CHECK(p[1].first == p[0].first + p[0].count);   // the second call starts where the first ended
+}
+
+TEST_CASE("draw plan: an empty list or empty ring plans nothing") {
+    uint32_t chunk = 0, cursor = 0;
+    CHECK(planDrawPieces(0, 256, 65535, chunk, cursor).empty());
+    CHECK(planDrawPieces(5, 0, 65535, chunk, cursor).empty());
+}

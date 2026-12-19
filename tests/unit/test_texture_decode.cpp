@@ -461,6 +461,16 @@ TEST_CASE("texture decode: a TGA file goes through the same header check") {
     std::remove(goodPath);
 }
 
+TEST_CASE("bc7UploadCount never reports more bytes than were supplied") {
+    // 8x8 BC7, two levels: 64 + 16 = 80 bytes expected.
+    CHECK(mc2tex::bc7UploadCount(8, 8, 2, 65) == std::nullopt);   // truncated chain
+    CHECK(mc2tex::bc7UploadCount(8, 8, 2, 79) == std::nullopt);
+    CHECK(mc2tex::bc7UploadCount(8, 8, 2, 80) == std::optional<size_t>(80));
+    CHECK(mc2tex::bc7UploadCount(8, 8, 2, 96) == std::optional<size_t>(80));   // trailing bytes are not read
+    CHECK(mc2tex::bc7UploadCount(8, 8, 2, 64) == std::optional<size_t>(64));   // level 0 only: handed on as is
+    CHECK(mc2tex::bc7UploadCount(8, 8, 1, 65) == std::optional<size_t>(64));
+}
+
 TEST_CASE("texture decode: a placeholder keeps the requested format and refuses a zero size") {
     const auto t = mc2tex::makePlaceholder(2, 1, gos_Texture_Keyed, gosHint_MipmapFilter0);
     REQUIRE(t);
