@@ -1,6 +1,7 @@
 // Native scene-target ownership. Islands, presentation and explicit readbacks
 // share these images; no parallel texture or framebuffer allocations exist.
 #define MC2_VULKAN_SHARED_SCENE_COLOR_IMPL_ISLAND
+#define MC2_VULKAN_SHARED_SCENE_DEPTH_IMPL_ISLAND
 #include "mc2_czstring.h"
 #include "gos_postprocess_internal.h"
 #include "Gates/render_options.h"
@@ -8,6 +9,7 @@
 #include "vulkan_impact_decals.h"
 #include "vulkan_context.h"
 #include "vk_image_resource.h"
+#include "vk_render_infra.h"
 #include <cstdlib>
 
 namespace {
@@ -49,6 +51,10 @@ void gosPostProcess::createSceneTargets(int w, int h) {
         sharedSceneObjectId_ = mc2SharedSceneColorCreate(MC2_SHARED_SCENE_OBJECT_ID,width_,height_,&reason);
         require(sharedSceneObjectId_ != nullptr,"objectId");
     }
+    mc2vk::infra::warmScenePipelines(width_, height_,
+        mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0)->format,
+        mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL)->format,
+        mc2SharedSceneDepthGetResource()->format);
     using namespace RenderCore;
     auto describe = [&](RenderResourceId id,RenderResourceFormat format,mc2::czstring name,uint32_t bytes,bool ready) {
         RenderResourceDesc d;

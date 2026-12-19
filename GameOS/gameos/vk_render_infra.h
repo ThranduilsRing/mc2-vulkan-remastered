@@ -41,6 +41,8 @@ bool materialBiasStale(float usedBias);   // the sampler was built at usedBias; 
 void materialBiasTick();                  // once per present frame: logs [VK_PRESENT] material_mip_bias on every change
 // Publishes the per-island registry's recipes and starts the warm-up workers. Call once, right after init() and before the first scene exists.
 void startWarmup(VkDriverId driverId, bool shaderInt64, bool rayQuery);
+// Queues recipes with static viewport state as soon as the real scene targets exist.
+void warmScenePipelines(int width, int height, VkFormat color, VkFormat normal, VkFormat depth);
 void reportPipereg(std::string_view when);   // one [VK_PIPEREG v1] row per registered island
 void shutdown();
 void frame();

@@ -32,6 +32,7 @@
 
 #include "vk_image_resource.h"
 #include "vk_island_util.h"
+#include "vk_pipeline_registry.h"
 #include "vk_owned.h"
 #include "vulkan_context.h"
 #include "vk_dynamic_rendering.h"
@@ -410,10 +411,8 @@ std::optional<VkDescriptorSet> get_page(VfxIsland* s,uint32_t handle,uint32_t pa
     return page.set[par];
 }
 
-// VfxDrawGroup::additive values (LOCKSTEP with ADDITIVE_* in shaders/vulkan/vfx_particle.vert.slang).
-inline constexpr uint32_t VFX_ADD_ALPHA = 0, VFX_ADD_SRC_ALPHA = 1, VFX_ADD_ONE_ONE = 2;
-
-mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bool oneOne = false, bool vegetation = false, unsigned tubeMode = 0, bool indexed = false, bool depthOnly = false, bool fringe = false, bool sunShadow = false) {
+auto with_vfx_pipeline(const VfxIsland* s, int w, int h, bool additive, bool oneOne, bool vegetation,
+        unsigned tubeMode, bool indexed, bool depthOnly, bool fringe, bool sunShadow, const auto& use) {
     VkPipelineVertexInputStateCreateInfo vin{};
     vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;  // procedural
     VkPipelineInputAssemblyStateCreateInfo ia{};
@@ -493,30 +492,114 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
     gp.pNext = &sceneRendering;
     gp.layout = vegetation ? s->vegLayout.get() : s->playout.get(); gp.renderPass = VK_NULL_HANDLE; gp.subpass = 0;
     if (indexed) gp.layout = s->indexedLayout.get();
-    mc2vk::OwnedPipeline pipe;
-    if (!mc2vk::create(pipe, s->device, [&](VkPipeline* out) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, out); })) {
-        vlog("mc2vk::infra::graphics(%s) failed.", additive ? "additive" : "alpha");
-        return {};
-    }
-    mc2vk::nameObject(s->device, pipe.get(), additive ? "vfx.pipe.additive" : "vfx.pipe.alpha");
-    return pipe;
+    return use(gp);
 }
+
+mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bool oneOne = false, bool vegetation = false, unsigned tubeMode = 0, bool indexed = false, bool depthOnly = false, bool fringe = false, bool sunShadow = false) {
+    return with_vfx_pipeline(s, w, h, additive, oneOne, vegetation, tubeMode, indexed, depthOnly, fringe, sunShadow,
+        [&](const VkGraphicsPipelineCreateInfo& gp) -> mc2vk::OwnedPipeline {
+            mc2vk::OwnedPipeline pipe;
+            if (!mc2vk::create(pipe, s->device, [&](auto* out) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, out); })) {
+                vlog("mc2vk::infra::graphics(%s) failed.", additive ? "additive" : "alpha");
+                return {};
+            }
+            mc2vk::nameObject(s->device, pipe.get(), additive ? "vfx.pipe.additive" : "vfx.pipe.alpha");
+            return pipe;
+        });
+}
+
+struct ParticleBlend {
+    const char* name;
+    mc2vk::OwnedPipeline VfxIsland::* pipe;
+    bool additive;
+    bool oneOne;
+    unsigned tubeMode;
+};
+
+// Blend indexes match VfxDrawGroup::additive and vfx_particle.vert.slang.
+constexpr ParticleBlend kParticleBlends[]{
+    {"particle-alpha", &VfxIsland::alphaPipe, false, false, 0},
+    {"particle-additive", &VfxIsland::addPipe, true, false, 0},
+    {"particle-one-one", &VfxIsland::oneOnePipe, true, true, 0},
+    {"particle-opaque", &VfxIsland::opaquePipe, false, false, 3},
+    {"particle-one-alpha", &VfxIsland::oneAlphaPipe, false, false, 4},
+    {"particle-one-inv-alpha", &VfxIsland::oneInvAlphaPipe, false, false, 5},
+};
+struct IndexedBlend { unsigned mode; const char* name; };
+constexpr IndexedBlend kIndexedBlends[]{
+    {0, "indexed-premultiplied"}, {3, "indexed-opaque"}, {4, "indexed-one-alpha"},
+};
 
 // The non-indexed pipeline set draws only when native indexed geometry is present or a call exceeds the page table, but every member is still built at
 // mission load (init_island) so no first draw compiles one; this accessor is the lazy fallback.
 mc2vk::OwnedPipeline& plain_pipe(VfxIsland* s, uint32_t additive) {
-    mc2vk::OwnedPipeline& p = additive == VFX_ADD_ONE_ONE ? s->oneOnePipe : additive == VFX_ADD_SRC_ALPHA ? s->addPipe :
-        additive == 4 ? s->oneAlphaPipe : additive == 5 ? s->oneInvAlphaPipe : additive == 3 ? s->opaquePipe : s->alphaPipe;
-    if (!p) {
-        const bool add = &p == &s->addPipe || &p == &s->oneOnePipe;
-        const unsigned mode = &p == &s->oneAlphaPipe ? 4u : &p == &s->oneInvAlphaPipe ? 5u : &p == &s->opaquePipe ? 3u : 0u;
-        p = make_pipeline(s, s->w, s->h, add, &p == &s->oneOnePipe, false, mode);
-    }
+    const auto& blend = kParticleBlends[additive < std::size(kParticleBlends) ? additive : 0u];
+    auto& p = s->*blend.pipe;
+    if (!p) p = make_pipeline(s, s->w, s->h, blend.additive, blend.oneOne, false, blend.tubeMode);
     return p;
 }
 bool ensure_plain_pipes(VfxIsland* s) {
-    for (const uint32_t a : {0u, 1u, 2u, 3u, 4u, 5u}) if (!plain_pipe(s, a)) return false;
+    for (uint32_t mode = 0; mode < std::size(kParticleBlends); ++mode) if (!plain_pipe(s, mode)) return false;
     return true;
+}
+
+VkResult create_particle_layout(VkDevice device, VkDescriptorSetLayout* out) {
+    VkDescriptorSetLayoutBinding b[7]{};
+    b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[1].binding = 1; b[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+    b[1].descriptorCount = 1; b[1].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    b[2].binding = 17; b[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[2].descriptorCount = 1; b[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[3].binding = 24; b[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[3].descriptorCount = 1; b[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[4].binding = 25; b[4].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    b[4].descriptorCount = 1; b[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[5] = {26, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    b[6].binding = 27; b[6].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    b[6].descriptorCount = 1; b[6].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    lci.bindingCount = 7; lci.pBindings = b;
+    return vkCreateDescriptorSetLayout(device, &lci, nullptr, out);
+}
+
+VkResult create_sprite_layout(VkDevice device, VkDescriptorSetLayout* out) {
+    VkDescriptorSetLayoutBinding sb{};
+    sb.binding = 0; sb.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sb.descriptorCount = 1; sb.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo slci{};
+    slci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    slci.bindingCount = 1; slci.pBindings = &sb;
+    return vkCreateDescriptorSetLayout(device, &slci, nullptr, out);
+}
+
+VkResult create_indexed_layout(VkDevice device, VkDescriptorSetLayout* out) {
+    const VkDescriptorSetLayoutBinding bindings[] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSpritePagesPerPool, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+        {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}};
+    VkDescriptorSetLayoutCreateInfo ilci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    ilci.bindingCount = 2; ilci.pBindings = bindings;
+    return vkCreateDescriptorSetLayout(device, &ilci, nullptr, out);
+}
+
+VkResult create_vfx_layout(VkDevice device, VkDescriptorSetLayout particles, VkDescriptorSetLayout pages,
+        VkDescriptorSetLayout sprite, VkDescriptorSetLayout ground, VkPipelineLayout* out) {
+    const VkDescriptorSetLayout sets[]{particles, pages, sprite, ground};
+    const VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(VfxGroupPush)};
+    VkPipelineLayoutCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    ci.setLayoutCount = static_cast<uint32_t>(std::size(sets));
+    ci.pSetLayouts = sets;
+    ci.pushConstantRangeCount = 1;
+    ci.pPushConstantRanges = &push;
+    return vkCreatePipelineLayout(device, &ci, nullptr, out);
+}
+
+bool supports_indexed_vfx(const mc2vk::VulkanContext& ctx) {
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
+    return mc2vk::profile::featureEnabled(ctx.profile(), "shaderSampledImageArrayNonUniformIndexing") &&
+        props.limits.maxPerStageDescriptorSamplers >= kSpritePagesPerPool + 7 &&
+        props.limits.maxPerStageDescriptorSampledImages >= kSpritePagesPerPool + 7;
 }
 
 bool init_island(VfxIsland* s, int w, int h) {
@@ -556,24 +639,7 @@ bool init_island(VfxIsland* s, int w, int h) {
 
     // Descriptor set: UBO(0, vert) + particle SSBO(1, vert).
     {
-        VkDescriptorSetLayoutBinding b[7]{};
-        b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-        b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[1].binding = 1; b[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
-        b[1].descriptorCount = 1; b[1].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-        b[2].binding = 17; b[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[2].descriptorCount = 1; b[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[3].binding = 24; b[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[3].descriptorCount = 1; b[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[4].binding = 25; b[4].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        b[4].descriptorCount = 1; b[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[5] = {26, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-        VkDescriptorSetLayoutCreateInfo lci{};
-        lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        b[6].binding = 27; b[6].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        b[6].descriptorCount = 1; b[6].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        lci.bindingCount = 7; lci.pBindings = b;
-        if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* o) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, o); })) { vlog("vkCreateDescriptorSetLayout failed."); return false; }
+        if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* o) { return create_particle_layout(s->device, o); })) { vlog("vkCreateDescriptorSetLayout failed."); return false; }
         VkDescriptorPoolSize sizes[4]{};
         sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; sizes[0].descriptorCount = kVfxSlots;
         sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC; sizes[1].descriptorCount = kVfxSlots;
@@ -618,13 +684,7 @@ bool init_island(VfxIsland* s, int w, int h) {
         sci.maxAnisotropy = std::min(8.0f, vegetationProps.limits.maxSamplerAnisotropy);
         if (GosVegetation::isEnabled() && !mc2vk::create(s->vegetationSampler, s->device, [&](VkSampler* o) { return vkCreateSampler(s->device, &sci, nullptr, o); })) return false;
 
-        VkDescriptorSetLayoutBinding sb{};
-        sb.binding = 0; sb.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        sb.descriptorCount = 1; sb.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        VkDescriptorSetLayoutCreateInfo slci{};
-        slci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        slci.bindingCount = 1; slci.pBindings = &sb;
-        if (!mc2vk::create(s->spriteDsl, s->device, [&](VkDescriptorSetLayout* o) { return vkCreateDescriptorSetLayout(s->device, &slci, nullptr, o); })) { vlog("vkCreateDescriptorSetLayout(sprite) failed."); return false; }
+        if (!mc2vk::create(s->spriteDsl, s->device, [&](VkDescriptorSetLayout* o) { return create_sprite_layout(s->device, o); })) { vlog("vkCreateDescriptorSetLayout(sprite) failed."); return false; }
         // Sets are never freed one by one: the chain is reset as a whole at mission unload (mc2_vk_vfx_island_reset).
         VkDescriptorPoolSize spriteSize{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kVfxSlots * kSpritePagesPerPool };
         VkDescriptorPoolCreateInfo spci{};
@@ -632,14 +692,10 @@ bool init_island(VfxIsland* s, int w, int h) {
         spci.maxSets = kVfxSlots * kSpritePagesPerPool; spci.poolSizeCount = 1; spci.pPoolSizes = &spriteSize;
         if (const VkResult r = s->spritePool.init(s->device, spci); r != VK_SUCCESS) { vlog("vkCreateDescriptorPool(sprite) failed result=%d.", static_cast<int>(r)); return false; }
 
-        VkPipelineLayoutCreateInfo plci{};
-        plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         if (!s->groundLighting.init(s->device)) return false;
-        const VkDescriptorSetLayout dslHandles[4] = { s->dsl.get(), s->spriteDsl.get(), s->spriteDsl.get(), s->groundLighting.layout() };
-        plci.setLayoutCount = 4; plci.pSetLayouts = dslHandles;
-        const VkPushConstantRange pcr{ VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(VfxGroupPush) };
-        plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
-        if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* o) { return vkCreatePipelineLayout(s->device, &plci, nullptr, o); })) { vlog("vkCreatePipelineLayout failed."); return false; }
+        if (!mc2vk::create(s->playout, s->device, [&](auto* o) {
+            return create_vfx_layout(s->device, s->dsl.get(), s->spriteDsl.get(), s->spriteDsl.get(), s->groundLighting.layout(), o);
+        })) { vlog("vkCreatePipelineLayout failed."); return false; }
         if (GosVegetation::isEnabled()) {
             // Vegetation: its own vertex shader and a third descriptor set (the GPU-resident population and survivor list).
             mc2veg::State& veg = mc2veg::State::instance();
@@ -675,23 +731,14 @@ bool init_island(VfxIsland* s, int w, int h) {
         }
         if (GosVegetation::isEnabled() && (!s->vegetationPipe || !s->vegetationDepthPipe || !s->vegetationFringePipe)) { setFallback("pipeline_create_failed"); return false; }
 
-        VkPhysicalDeviceProperties props{};
-        vkGetPhysicalDeviceProperties(s->phys, &props);
-        s->indexed = mc2vk::profile::featureEnabled(ctx.profile(), "shaderSampledImageArrayNonUniformIndexing") &&
-            props.limits.maxPerStageDescriptorSamplers >= kSpritePagesPerPool + 7 &&
-            props.limits.maxPerStageDescriptorSampledImages >= kSpritePagesPerPool + 7;
+        s->indexed = supports_indexed_vfx(ctx);
         // Built at load on every device: a descriptor-indexed device otherwise compiled these inside the first frame that drew smoke or weapon fire (a 36 ms hitch).
         if (!ensure_plain_pipes(s)) { setFallback("pipeline_create_failed"); return false; }
         if (s->indexed) {
             s->indexedVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.vert.spv"));
             s->indexedFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.frag.spv"));
             if (!s->indexedVert || !s->indexedFrag) return false;
-            const VkDescriptorSetLayoutBinding bindings[] = {
-                {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSpritePagesPerPool, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-                {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}};
-            VkDescriptorSetLayoutCreateInfo ilci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-            ilci.bindingCount = 2; ilci.pBindings = bindings;
-            if (!mc2vk::create(s->indexedDsl, s->device, [&](VkDescriptorSetLayout* o) { return vkCreateDescriptorSetLayout(s->device, &ilci, nullptr, o); })) return false;
+            if (!mc2vk::create(s->indexedDsl, s->device, [&](VkDescriptorSetLayout* o) { return create_indexed_layout(s->device, o); })) return false;
             const VkDescriptorPoolSize sizes[] = {
                 {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kVfxSlots * kSpritePagesPerPool},
                 {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kVfxSlots}};
@@ -703,12 +750,12 @@ bool init_island(VfxIsland* s, int w, int h) {
             VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
             alloc.descriptorPool = s->indexedPool.get(); alloc.descriptorSetCount = kVfxSlots; alloc.pSetLayouts = layouts;
             if (MC2_VK_ALLOC_SETS(s->device, &alloc, s->indexedSet) != VK_SUCCESS) return false;
-            const VkDescriptorSetLayout indexedLayouts[] = {s->dsl.get(), s->indexedDsl.get(), s->spriteDsl.get(), s->groundLighting.layout()};
-            plci.pSetLayouts = indexedLayouts;
-            if (!mc2vk::create(s->indexedLayout, s->device, [&](VkPipelineLayout* o) { return vkCreatePipelineLayout(s->device, &plci, nullptr, o); })) return false;
-            for (const unsigned mode : {0u, 3u, 4u}) {
-                s->indexedPipes[mode] = make_pipeline(s, w, h, false, false, false, mode, true);
-                if (!s->indexedPipes[mode]) return false;
+            if (!mc2vk::create(s->indexedLayout, s->device, [&](auto* o) {
+                return create_vfx_layout(s->device, s->dsl.get(), s->indexedDsl.get(), s->spriteDsl.get(), s->groundLighting.layout(), o);
+            })) return false;
+            for (const auto& blend : kIndexedBlends) {
+                s->indexedPipes[blend.mode] = make_pipeline(s, w, h, false, false, false, blend.mode, true);
+                if (!s->indexedPipes[blend.mode]) return false;
             }
         }
     }
@@ -822,6 +869,45 @@ bool prepare_shadow_descriptors(VfxIsland* s, uint32_t par) {
 }
 
 }  // namespace
+
+void mc2vk::pipereg::enumerateVfx(const Environment& env, const VulkanContext& ctx, int w, int h,
+        const warm::ShaderFn& shaders, std::vector<warm::RegistryRecipe>& out) {
+    VfxIsland recipe;
+    recipe.device = env.device;
+    recipe.sceneFmts[0] = env.sceneColor;
+    recipe.sceneFmts[1] = env.sceneNormal;
+    recipe.sceneDepthFmt = env.sceneDepth;
+    const auto load = [&](std::string_view name) {
+        return mc2vk::OwnedShaderModule(env.device, vk_island_util::loadSpv(env.device, env.spvDir + std::string(name), nullptr));
+    };
+    recipe.vert = load("vfx_particle.vert.spv");
+    recipe.frag = load("vfx_particle.frag.spv");
+    if (!recipe.vert || !recipe.frag) return;
+    mc2vk::OwnedDescriptorSetLayout ground;
+    if (!mc2vk::create(recipe.dsl, env.device, [&](auto* h) { return create_particle_layout(env.device, h); }) ||
+        !mc2vk::create(recipe.spriteDsl, env.device, [&](auto* h) { return create_sprite_layout(env.device, h); }) ||
+        !mc2vk::create(ground, env.device, [&](auto* h) { return mc2veg::GroundLighting::makeLayout(env.device, false, false, h); })) return;
+    if (!mc2vk::create(recipe.playout, env.device, [&](auto* h) {
+        return create_vfx_layout(env.device, recipe.dsl.get(), recipe.spriteDsl.get(), recipe.spriteDsl.get(), ground.get(), h);
+    })) return;
+    for (const auto& blend : kParticleBlends) {
+        with_vfx_pipeline(&recipe, w, h, blend.additive, blend.oneOne, false, blend.tubeMode, false, false, false, false,
+            [&](const VkGraphicsPipelineCreateInfo& gp) { out.push_back({"vfx", blend.name, warm::captureGraphics(gp, shaders)}); });
+    }
+
+    if (!supports_indexed_vfx(ctx)) return;
+    recipe.indexedVert = load("vfx_indexed.vert.spv");
+    recipe.indexedFrag = load("vfx_indexed.frag.spv");
+    if (!recipe.indexedVert || !recipe.indexedFrag ||
+        !mc2vk::create(recipe.indexedDsl, env.device, [&](auto* h) { return create_indexed_layout(env.device, h); })) return;
+    if (!mc2vk::create(recipe.indexedLayout, env.device, [&](auto* h) {
+        return create_vfx_layout(env.device, recipe.dsl.get(), recipe.indexedDsl.get(), recipe.spriteDsl.get(), ground.get(), h);
+    })) return;
+    for (const auto& blend : kIndexedBlends) {
+        with_vfx_pipeline(&recipe, w, h, false, false, false, blend.mode, true, false, false, false,
+            [&](const VkGraphicsPipelineCreateInfo& gp) { out.push_back({"vfx", blend.name, warm::captureGraphics(gp, shaders)}); });
+    }
+}
 
 // ===========================================================================
 // PUBLIC ENTRY POINTS
