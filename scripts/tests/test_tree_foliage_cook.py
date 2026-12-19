@@ -125,3 +125,18 @@ def test_coarse_crown_cannot_get_fuller_than_nearer_cards():
     for az, el in c.VIEWS:
         win = c.view_window(center, half, az, el)
         assert c.rasterize(coarse, az, el, win, 64).sum() <= c.rasterize(nearer, az, el, win, 64).sum()
+
+
+def test_recook_lod0_caps_tris_and_chains_lod1(tmp_path, monkeypatch):
+    m = _leaf_mesh(n=40)
+    cards = c.card_hulls(m, TEX)
+    model = dict(doc={}, meshes=[m], tex={0: TEX})
+    # budget arithmetic of recook_lod0 on a leaf-only tree: bark share is unused, 2 tris per kept card
+    cap = 60
+    budget = (cap - int(cap * c.RECOOK_BARK_SHARE)) // 2
+    n0 = max(1, int(cards['nc'] * min(1., budget / cards['nc'])))
+    n1 = max(1, int(n0 * c.RECOOK_LOD1_SHARE))
+    a0, i0, s0 = c.leaf_level(m, cards, np.arange(40), n_keep=n0)
+    a1, i1, s1 = c.leaf_level(m, cards, np.arange(40), n_keep=n1)
+    assert len(i0) // 3 <= cap and len(i1) < len(i0) and s1 >= s0 >= 1.
+    assert c.RECOOK_GATE_COVERAGE[0] <= c.RECOOK_GATE_COVERAGE[1]

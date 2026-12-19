@@ -2,6 +2,7 @@
 aggregate (nested-subset, area-preserving) leaf-card LOD, far proxy, coverage gates.
 
   py -3 tools/tree_foliage_cook.py <source_lod0.glb> <texture_dir> <out_dir> [--sheet]
+  py -3 tools/tree_foliage_cook.py <source_lod0.glb> <texture_dir> <out_dir> --recook-lod0 [CAP_TRIS] [--sheet]
 
 LOD0 is the source file copied unchanged. Writes lod1..lod3 and far next to it, a
 <stem>.report.json and (with --sheet) a contact sheet. Exits 1 if any gate misses.
@@ -32,6 +33,12 @@ LEAF_FAR_TRIS = 1200
 GATE_LOD3 = .015
 GATE_FAR = 2000
 GATE_BYTES = 1.3
+# recook mode (PT-5): LOD0 = nested subset of the leaflet hull cards, area-preserving (fewer, larger alpha cards)
+RECOOK_CAP_TRIS = 400_000
+RECOOK_BARK_SHARE = .4            # share of the cap spent on bark at LOD0 (source bark is ~1.46 M tris)
+RECOOK_LOD1_BARK = .6             # LOD1 bark tris as a share of the recooked LOD0 bark (chained)
+RECOOK_LOD1_SHARE = .8            # LOD1 keeps this share of the recooked LOD0 cards (nested prefix)
+RECOOK_GATE_COVERAGE = (.11, .14)  # lod0, lod1 low-pass alpha density error vs the original LOD0
 # low-pass (8x8 px blocks of a 256 px view) alpha density error vs LOD0, mean over 9 views, per level
 GATE_COVERAGE = (0., .10, .20, .30, .45)
 FLOAT_ATTRS = ('POSITION', 'NORMAL', 'TEXCOORD_0', 'TEXCOORD_1', 'COLOR_0')
@@ -560,6 +567,77 @@ def cook(source, texdir, outdir, sheet=False, log=print):
     return report
 
 
+def recook_lod0(source, texdir, outdir, cap=RECOOK_CAP_TRIS, sheet=False, log=print):
+    """Re-cook LOD0 and LOD1 only: LOD0 keeps all bark and the first n leaflet hull cards (random
+    nested order, survivors scaled up about their centroid so visible area is preserved) so total
+    tris <= cap; LOD1 keeps RECOOK_LOD1_SHARE of those cards with the bark chain of the full cook.
+    LOD2/LOD3/far are untouched. Gates: cap, coverage vs the source, LOD1 < LOD0, node count."""
+    source, outdir = Path(source), Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    stem = source.name.replace('lod0', '{}')
+    m0 = load(source, texdir)
+    base = m0['meshes']
+    c, h = window_of(m0)
+    diag = 2 * h / 1.03
+    leaves = [i for i, m in enumerate(base) if m['cls'] == 'leaf']
+    barks = [i for i, m in enumerate(base) if m['cls'] == 'bark']
+    cards = {i: card_hulls(base[i], m0['tex'][base[i]['tex']]) for i in leaves}
+    rng = np.random.default_rng(1114)
+    order = {i: rng.permutation(cards[i]['nc']) for i in leaves}
+    ncards = sum(cards[i]['nc'] for i in leaves)
+    bark0 = tris(base, 'bark')
+    bark_cap = int(cap * RECOOK_BARK_SHARE)
+    budget = (cap - bark_cap) // 2
+    f0 = min(1., budget / ncards)
+    n0 = {i: max(1, int(cards[i]['nc'] * f0)) for i in leaves}
+    n1 = {i: max(1, int(n0[i] * RECOOK_LOD1_SHARE)) for i in leaves}
+    prev = {i: dedupe_tris(base[i]['attrs']['POSITION'], base[i]['idx']) for i in barks}
+    lvl = {0: [], 1: []}
+    for i, m in enumerate(base):
+        if m['cls'] == 'leaf':
+            for L, n in ((0, n0), (1, n1)):
+                attrs, idx, scale = leaf_level(m, cards[i], order[i], n_keep=n[i])
+                lvl[L].append(dict(m, attrs=attrs, idx=idx, scale=scale))
+        else:
+            share = len(m['idx']) // 3 / bark0
+            tgt0 = max(4, int(bark_cap * share))
+            idx0, _ = simplify_bark(m['attrs'], prev[i], tgt0, BARK_ERR[1] * diag, True, True)
+            idx1, _ = simplify_bark(m['attrs'], idx0, max(4, int(tgt0 * RECOOK_LOD1_BARK)), BARK_ERR[2] * diag, True, True)
+            for L, ix in ((0, idx0), (1, idx1)):
+                attrs, cidx = compact(m['attrs'], ix)
+                lvl[L].append(dict(m, attrs=attrs, idx=cidx))
+    shutil.copyfile(source, outdir / stem.format('orig'))
+    models = {}
+    for L in (0, 1):
+        p = outdir / stem.format(LEVELS[L])
+        write_level(m0, lvl[L], p)
+        models[L] = load(p, texdir)
+    fails, report = [], dict(source=str(source), cap=cap, source_tris=tris(base), cards_source=ncards,
+                             cards_lod0=sum(n0.values()), cards_lod1=sum(n1.values()), levels={})
+    nodes0 = sum('mesh' in n for n in m0['doc']['nodes'])
+    for L in (0, 1):
+        ms = models[L]['meshes']
+        row = dict(level=LEVELS[L], tris=tris(ms), bark_tris=tris(ms, 'bark'), leaf_tris=tris(ms, 'leaf'),
+                   file_bytes=(outdir / stem.format(LEVELS[L])).stat().st_size, shape_nodes=len(ms),
+                   leaf_scales=[round(m['scale'], 2) for m in lvl[L] if 'scale' in m],
+                   coverage_error=coverage_error(m0, models[L]))
+        if row['tris'] > cap:
+            fails.append(f'{LEVELS[L]} tris {row["tris"]} > cap {cap}')
+        if row['coverage_error']['mean'] > RECOOK_GATE_COVERAGE[L]:
+            fails.append(f'coverage {LEVELS[L]} {row["coverage_error"]["mean"]:.3f} > {RECOOK_GATE_COVERAGE[L]}')
+        if row['shape_nodes'] != nodes0:
+            fails.append(f'shape nodes {LEVELS[L]} {row["shape_nodes"]} != {nodes0}')
+        report['levels'][LEVELS[L]] = row
+        log(json.dumps(row))
+    if report['levels']['lod1']['tris'] >= report['levels']['lod0']['tris']:
+        fails.append('chain not monotonic lod0 -> lod1')
+    report['gates'] = dict(failed=fails, passed=not fails, coverage_bound=RECOOK_GATE_COVERAGE)
+    (outdir / stem.format('recook.report').replace('.glb', '.json')).write_text(json.dumps(report, indent=1))
+    if sheet:
+        contact_sheet({0: m0, 1: models[0], 2: models[1], 3: models[1], 4: models[1]}, outdir / stem.format('recook.sheet').replace('.glb', '.png'))
+    return report
+
+
 def contact_sheet(models, path, tile=320):
     c, h = window_of(models[0])
     views = [(30., 15.), (150., 15.), (0., 90.)]
@@ -576,7 +654,12 @@ def contact_sheet(models, path, tile=320):
 
 
 if __name__ == '__main__':
-    rep = cook(sys.argv[1], sys.argv[2], sys.argv[3], sheet='--sheet' in sys.argv)
+    if '--recook-lod0' in sys.argv:
+        k = sys.argv.index('--recook-lod0') + 1
+        cap = int(sys.argv[k]) if k < len(sys.argv) and sys.argv[k].isdigit() else RECOOK_CAP_TRIS
+        rep = recook_lod0(sys.argv[1], sys.argv[2], sys.argv[3], cap, sheet='--sheet' in sys.argv)
+    else:
+        rep = cook(sys.argv[1], sys.argv[2], sys.argv[3], sheet='--sheet' in sys.argv)
     for f in rep['gates']['failed']:
         print('GATE FAIL:', f)
     print('GATES', 'PASS' if rep['gates']['passed'] else 'FAIL')
