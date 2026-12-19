@@ -37,10 +37,11 @@ def test_options_differ_only_in_relief():
 
 
 def test_texture_root_flag_prepends(tmp_path):
-    recipe = {"texture_roots": ["X:/mod/data/tgl/128"]}
+    mod_root = str(tmp_path / "mod" / "textures")
+    recipe = {"texture_roots": [mod_root]}
     out = cook.with_texture_roots(recipe, [tmp_path / "install/data/tgl/128"])
-    assert out["texture_roots"][0].endswith("128") and out["texture_roots"][1] == "X:/mod/data/tgl/128"
-    assert recipe["texture_roots"] == ["X:/mod/data/tgl/128"]   # the loaded recipe is not mutated
+    assert out["texture_roots"][0].endswith("128") and out["texture_roots"][1] == mod_root
+    assert recipe["texture_roots"] == [mod_root]   # the loaded recipe is not mutated
     assert cook.with_texture_roots(recipe, []) is recipe
 
 
