@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 445;
+inline constexpr std::size_t kGateCount = 446;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -374,6 +374,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_TRACE_EXIT", Kind::Bool, Rule::Presence, {}},
     {"MC2_TREE_DIAG_TRACE", Kind::Bool, Rule::Presence, {}},
     {"MC2_TREE_HIDE", Kind::String, Rule::Std, {}},
+    {"MC2_TREE_LOD_PX_PER_TRI", Kind::Float, Rule::Prefix, {}},
     {"MC2_TREE_SUN_RAY", Kind::Int, Rule::Std, {}},
     {"MC2_UI_COMMAND_FILE", Kind::String, Rule::Std, {}},
     {"MC2_UI_DEFS_IGNORE_PACKAGE_VERSION", Kind::Bool, Rule::Std, {}},

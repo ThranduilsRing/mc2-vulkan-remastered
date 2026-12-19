@@ -588,7 +588,8 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
                     tris[k] += static_cast<TG_TypeShape*>(node)->GetNumTypeTriangles();
         const auto& lo = shapes[0]->minBox; const auto& hi = shapes[0]->maxBox;
         const float side = (std::max)(hi.x - lo.x, hi.z - lo.z), area = side * (hi.y - lo.y);
-        propLodApplyTriangleBudget(std::span<float>(budgeted.data(), count), std::span<const uint64_t>(tris.data(), count), area);
+        propLodApplyTriangleBudget(std::span<float>(budgeted.data(), count), std::span<const uint64_t>(tris.data(), count), area,
+            mc2::gate::get<"MC2_TREE_LOD_PX_PER_TRI">());
         mc2::fmt::print_err("[TREE_LOD] budget area={} tris={} {} {} {} {} dist={} {} {} {}\n", area, mc2::fmt::as_u64(tris[0]), mc2::fmt::as_u64(tris[1]),
             mc2::fmt::as_u64(tris[2]), mc2::fmt::as_u64(tris[3]), mc2::fmt::as_u64(tris[4]), budgeted[1], budgeted[2], budgeted[3], budgeted[4]);
     }

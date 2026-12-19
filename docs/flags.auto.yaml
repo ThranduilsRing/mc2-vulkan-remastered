@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 445
+gate_count: 446
 registry_entry_count: 120
-verified_count: 432
+verified_count: 433
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2893,6 +2893,14 @@ flags:
     owner: props
     doc: "DIAGNOSTIC: =<substring of a tree LOD model name> stops routing that species (drawn nowhere) to measure its cost alone. Unset = off."
     smoke_passthrough: true
+    verified: true
+  - name: MC2_TREE_LOD_PX_PER_TRI
+    kind: Float
+    default: 1
+    rule: Prefix
+    owner: props
+    doc: "PERF-TREES-4 look knob: pixels per triangle in the tree LOD budget (1 = authored; 2, 4 = next LOD nearer)."
+    range: {lo: 1, hi: 16, style: clamp}
     verified: true
   - name: MC2_TREE_SUN_RAY
     kind: Int
