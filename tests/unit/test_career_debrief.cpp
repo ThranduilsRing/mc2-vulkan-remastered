@@ -86,3 +86,21 @@ TEST_CASE("Career debrief: the hooks sit where the campaign ends a mission, and 
     CHECK(preview.find("state.settle(") == std::string::npos);          // the window settles through the ledger, never the bare state
     CHECK(preview.find("settleCareer()") != std::string::npos);
 }
+
+TEST_CASE("Career debrief: with CareerPreview off and no boot hook, no contract is left at debrief with no settle in reach") {
+    // Astra HIGH-1 (pre-312): a save holding a deployed contract, played with the career window hidden, went to debrief and the won
+    // mission returned to the main menu with nothing that could settle it. Both the debrief and the return wait on the settle path.
+    const std::string logistics = readSource("/code/logistics.cpp");
+    const auto gate = logistics.find("static bool careerSettleReachable()");
+    REQUIRE(gate != std::string::npos);
+    const auto body = logistics.substr(gate, logistics.find('}', gate) - gate);
+    CHECK(body.find("runtimePreferences().careerPreview") != std::string::npos);   // the career window is shown
+    CHECK(body.find("MC2_BOOT_CAREER") != std::string::npos);                       // or the test hook settles
+    CHECK(logistics.find("if ( !MPlayer && careerSettleReachable() )") != std::string::npos);
+    CHECK(logistics.find("Phase::debrief && careerSettleReachable() )") != std::string::npos);
+    CHECK(logistics.find("careerDebrief( scenarioResult == mis_PLAYER_WIN_BIG )") != std::string::npos);
+    // Only those two career lines: nothing else in the campaign flow changes when the window is hidden.
+    std::size_t uses = 0;
+    for (auto at = logistics.find("careerSettleReachable()"); at != std::string::npos; at = logistics.find("careerSettleReachable()", at + 1)) ++uses;
+    CHECK(uses == 3);                                                    // the definition and the two gated career lines
+}
