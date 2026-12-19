@@ -789,7 +789,7 @@ def evidence_problems(a_dir: Path, b_dir: Path, bookmarks) -> list:
         for pose, pa, pb in pairs:
             out += [f"{pose_label(bm, pose)}: side {name} has no usable png"
                     for name, p in (("A", pa), ("B", pb)) if not usable_png(p)]
-            if not (usable_png(pa) and usable_png(pb)):
+            if pa is None or pb is None:   # the missing png is reported above
                 continue
             sa, sb = sidecar_sim_frame(pa), sidecar_sim_frame(pb)
             bad = [n for n, v in (("A", sa), ("B", sb)) if v is None]
