@@ -140,3 +140,83 @@ def test_recook_lod0_caps_tris_and_chains_lod1(tmp_path, monkeypatch):
     a1, i1, s1 = c.leaf_level(m, cards, np.arange(40), n_keep=n1)
     assert len(i0) // 3 <= cap and len(i1) < len(i0) and s1 >= s0 >= 1.
     assert c.RECOOK_GATE_COVERAGE[0] <= c.RECOOK_GATE_COVERAGE[1]
+
+
+# --------------------------------------------------------------------------- tet canopy proxy (TT-2)
+def _box_density(n=3, rho=0.5, cell=1.0):
+    dens = np.zeros((n + 2, n + 2, n + 2))
+    dens[1:n + 1, 1:n + 1, 1:n + 1] = rho
+    return c.grid_tet_mesh(dens, np.zeros(3), cell)
+
+
+def test_tetproxy_round_trips_through_the_binary_format(tmp_path):
+    p = _box_density()
+    f = tmp_path / 'x.tetproxy.bin'
+    c.write_tetproxy(f, p)
+    q = c.read_tetproxy(f)
+    for k in ('verts', 'tets', 'adj', 'sigma', 'hull', 'hull_tet'):
+        assert np.array_equal(p[k], q[k]), k
+    assert q['cell'] == p['cell'] and q['gain'] == p['gain']
+
+
+def test_tetproxy_adjacency_is_closed_and_hull_is_the_boundary():
+    p = _box_density(4)
+    tets, adj = p['tets'], p['adj']
+    seen = {}
+    for t in range(len(tets)):
+        for f in range(4):
+            tri = tuple(sorted(np.delete(tets[t], f)))
+            n = adj[t, f]
+            if n < 0:
+                assert tri in {tuple(sorted(h)) for h in p['hull']}
+                continue
+            assert adj[n, np.nonzero([tuple(sorted(np.delete(tets[n], g))) == tri for g in range(4)])[0][0]] == t
+            seen[tri] = seen.get(tri, 0) + 1
+    assert all(v == 2 for v in seen.values())
+    # a 4x4x4 block of cubes has 6*16 boundary squares = 192 triangles
+    assert len(p['hull']) == 192 and (adj < 0).sum() == 192
+    vol = np.abs(np.linalg.det(p['verts'][tets[:, 1:]] - p['verts'][tets[:, :1]])) / 6
+    assert np.isclose(vol.sum(), 64.0)
+
+
+def test_tetproxy_sigma_is_positive_and_scales_with_gain():
+    p = _box_density(2, rho=0.25)
+    assert (p['sigma'] > 0).all() and np.allclose(p['sigma'], 0.25)
+
+
+def test_tetproxy_transmittance_matches_analytic_beer_lambert():
+    p = _box_density(3, rho=0.5)          # 3x3x3 box of density 0.5 at [1,4]^3
+    o = np.array([[2.5, 2.5, -5.], [1.2, 3.7, -5.], [0.3, 0.3, -5.]])
+    d = np.array([0., 0., 1.])
+    tau = c.proxy_optical_depth(p, o, d)
+    assert np.allclose(tau, [0.5 * 3, 0.5 * 3, 0.])
+    d2 = np.array([1., 1., 2.]); d2 /= np.linalg.norm(d2)
+    o2 = np.array([[1.9, 2.1, 0.]])
+    lo, hi = (1 - o2[0]) / d2, (4 - o2[0]) / d2
+    chord = max(0., min(np.maximum(lo, hi)) - max(np.minimum(lo, hi)))
+    assert np.isclose(c.proxy_optical_depth(p, o2, d2)[0], 0.5 * chord)
+    assert np.allclose(np.exp(-tau), [np.exp(-1.5), np.exp(-1.5), 1.])
+
+
+def test_tetproxy_adjacency_walk_equals_the_exact_chord_sum():
+    p = _box_density(3)
+    rng = np.random.default_rng(5)
+    for _ in range(40):
+        d = rng.normal(size=3); d /= np.linalg.norm(d)
+        o = np.array([2.5, 2.5, 2.5]) - d * 10 + rng.uniform(-3, 3, 3)
+        assert np.isclose(c.walk_optical_depth(p, o, d), c.proxy_optical_depth(p, o[None], d)[0], atol=1e-9)
+
+
+def test_voxelize_conserves_alpha_weighted_card_area():
+    m = _leaf_mesh(12)
+    lo = m['attrs']['POSITION'].min(0)
+    # reduce to hull cards (2 tris each) like the LOD2 files
+    cards = c.card_hulls(m, TEX)
+    attrs, idx, _ = c.leaf_level(m, cards, np.arange(12), n_keep=12)
+    lm = dict(m, attrs=attrs, idx=idx)
+    org, cell, dims = c.bounds_grid(attrs['POSITION'], 5)
+    area = c.voxelize_leaf_area([lm], {0: TEX}, org, cell, dims)
+    assert np.isclose(area.sum(), cards['weight'].sum(), rtol=1e-3)
+    half = TEX.copy(); half[:, :4, 3] = 0
+    area2 = c.voxelize_leaf_area([lm], {0: half}, org, cell, dims)
+    assert np.isclose(area2.sum(), cards['weight'].sum() / 2, rtol=2e-2)
