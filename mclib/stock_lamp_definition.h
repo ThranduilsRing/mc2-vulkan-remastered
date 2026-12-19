@@ -18,6 +18,13 @@ inline bool is_street_lamp(std::string_view name)
     return true;
 }
 
+// The lamp override (forced warm light, radius, intensity) applies to stock street lamp definitions only;
+// a mod-owned definition keeps exactly what it authored.
+inline bool street_lamp_override(std::string_view name, bool modOwned)
+{
+    return !modOwned && is_street_lamp(name);
+}
+
 inline bool definition(std::string_view name, std::string_view bytes, bool overridden)
 {
     if (overridden) return false;
