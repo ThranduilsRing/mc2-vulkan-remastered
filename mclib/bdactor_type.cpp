@@ -654,6 +654,16 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 		terrainLightOuterRadius = 96.0f;
 	}
 
+	// OWNERFB-24: street lamps get a real lamp light even when the definition authors none (streetlight3).
+	streetLamp = mc2_stock_lamp::is_street_lamp(fileName) && !isForestClump;
+	if (streetLamp && terrainLightRGB == 0xffffffff)
+	{
+		terrainLightRGB = 0xffffe0a8;
+		terrainLightIntensity = 0.5f;
+		terrainLightInnerRadius = 0.0f;
+		terrainLightOuterRadius = 120.0f;
+	}
+
 	// Stock-derived override GLBs carry the stock lighting tags (COLOR_0), so the
 	// hot colours apply to them exactly as to the stock shapes.
 	for (TG_TypeMultiShape* rs : {bldgRenderShape.get(), bldgDmgRenderShape.get()})

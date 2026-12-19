@@ -322,3 +322,12 @@ TEST_CASE("night moon shadow keeps only the named faint share of the day darknes
     CHECK(moonShadowFade(0.0f) == 0.0f);                          // day: the full shadow
     CHECK(moonShadowFade(0.5f, 0.2f) == doctest::Approx(0.4f));   // evening blends linearly
 }
+
+TEST_CASE("OWNERFB-24: street lamp props are recognized by name, nothing else") {
+    CHECK(mc2_stock_lamp::is_street_lamp("streetlight"));
+    CHECK(mc2_stock_lamp::is_street_lamp("StreetLight3"));
+    CHECK(mc2_stock_lamp::is_street_lamp("data/tgl/streetlight.ini"));
+    CHECK_FALSE(mc2_stock_lamp::is_street_lamp("runwaylight"));
+    CHECK_FALSE(mc2_stock_lamp::is_street_lamp("2civliving"));
+    CHECK_FALSE(mc2_stock_lamp::is_street_lamp("street"));
+}
