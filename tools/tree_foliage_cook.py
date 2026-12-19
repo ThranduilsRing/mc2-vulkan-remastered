@@ -973,10 +973,10 @@ if __name__ == '__main__':
         ap = argparse.ArgumentParser()
         ap.add_argument('--tet-proxy', action='store_true')
         ap.add_argument('source'), ap.add_argument('texdir'), ap.add_argument('outdir')
-        ap.add_argument('--species'), ap.add_argument('--proofs', default='E:/mc2-live/proofs/perf-trees-tt2-1219')
+        ap.add_argument('--species'), ap.add_argument('--proofs')
         ap.add_argument('--ncell', type=int, default=10), ap.add_argument('--rays', type=int, default=2000)
         a = ap.parse_args()
-        rep = tet_proxy_cook(a.source, a.texdir, a.outdir, a.proofs, a.species, a.ncell, a.rays)
+        rep = tet_proxy_cook(a.source, a.texdir, a.outdir, a.proofs or Path(a.outdir) / 'proofs', a.species, a.ncell, a.rays)
         if rep['killed']:
             print(f'KILL: {rep["species"]} p95 {rep["pass2_gain_fit"]["p95_hit"]:.3f} > {TET_KILL_P95}')
         sys.exit(3 if rep['killed'] else 0)
