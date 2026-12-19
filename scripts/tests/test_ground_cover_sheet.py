@@ -91,3 +91,22 @@ def test_tuned_variants_exist_for_every_default_preset_and_cut_the_blade_count()
         lean = json.loads((base / f'{name}-b.json').read_text(encoding='utf-8'))
         mid = json.loads((base / f'{name}-c.json').read_text(encoding='utf-8'))
         assert lean['field']['spacing'] > mid['field']['spacing']
+
+
+def _w(scopes, n=120, span=7.0):
+    return {'frame': 0, 'n': n, 'span': span, 'scopes': scopes}
+
+
+def test_pose_ms_uses_only_windows_with_both_veg_scopes():
+    # Astra HIGH 12-19: a missing scope counted as 0 ms and one window with Vegetation was enough to report MEASURED
+    both = {'VKIsl.Vegetation': 1.0, 'VKIsl.VegCull': 0.5}
+    hitch = _w({'VKIsl.Vegetation': 9.0, 'VKIsl.VegCull': 9.0})
+    # partially missing Vegetation: one window of three usable has it -> NOT MEASURED, the span still is
+    r = gcs.pose_ms([hitch, _w(both), _w({'VKIsl.VegCull': 0.5}), _w({'VKIsl.Terrain': 1.0})])
+    assert r['veg_ms'] is None and r['span_ms'] == 7.0
+    # missing VegCull everywhere -> NOT MEASURED, not Vegetation alone
+    r = gcs.pose_ms([hitch, _w({'VKIsl.Vegetation': 1.0}), _w({'VKIsl.Vegetation': 1.2}), _w({'VKIsl.Vegetation': 1.1})])
+    assert r['veg_ms'] is None
+    # two complete windows -> measured over those only (the window without VegCull is not counted as 0)
+    r = gcs.pose_ms([hitch, _w(both), _w({'VKIsl.Vegetation': 0.2}), _w({'VKIsl.Vegetation': 2.0, 'VKIsl.VegCull': 0.5})])
+    assert r['veg_ms'] == 2.0

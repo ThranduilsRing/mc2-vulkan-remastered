@@ -11,7 +11,8 @@ RULE
 ----
 In the portable source dirs (PORTABLE_DIRS), a WIN_ONLY token outside a Windows-only preprocessor branch (#ifdef _WIN32 / _MSC_VER /
 WIN32 / _WIN64, #ifndef LINUX_BUILD, and their #else twins) is a violation. A token the project itself #defines outside such a branch
-(a shim) is not Windows-only and is skipped. A line may opt out with `// win-only: ok <why>`.
+(a shim) is not Windows-only and is skipped, but only in a file that defines it or #includes the shim header (directly or
+transitively, outside Windows-only branches; headers resolved by file name). A line may opt out with `// win-only: ok <why>`.
 
 USAGE
 -----
@@ -40,6 +41,7 @@ WIN_SYM = r"(?:_WIN32|_WIN64|WIN32|_MSC_VER|_WINDOWS)"
 WIN_IF = re.compile(rf"^#\s*(?:ifdef\s+{WIN_SYM}\b|if\s+\(?\s*defined\s*\(?\s*{WIN_SYM}\s*\)?\s*\)?\s*$|if\s+{WIN_SYM}\s*$|ifndef\s+LINUX_BUILD\b)")
 NOTWIN_IF = re.compile(rf"^#\s*(?:ifndef\s+{WIN_SYM}\b|if\s+!\s*defined\s*\(?\s*{WIN_SYM}\s*\)?\s*$|ifdef\s+LINUX_BUILD\b)")
 DEFINE_RE = re.compile(r"^(?:#\s*define\s+(\w+)|(?:inline\s+)?(?:static\s+)?(?:constexpr|const)\s+[\w:]+\s+(\w+)\s*=)")
+INCLUDE_RE = re.compile(r'^#\s*include\s*[<"]([^>"]+)[>"]')
 OPT_OUT = "win-only: ok"
 
 
@@ -71,8 +73,9 @@ def strip_comments(line, in_block):
     return "".join(out), in_block
 
 
-def scan(text):
-    """-> ([(lineno, token, line)] outside Windows-only branches, {tokens #defined outside them})."""
+def scan(text, includes=None):
+    """-> ([(lineno, token, line)] outside Windows-only branches, {tokens #defined outside them}); appends the names #included outside
+    them to `includes` when given."""
     stack = []   # per open #if: "win" | "notwin" | "other", and whether we are in its #else
     hits, shims, in_block = [], set(), False
     for no, raw in enumerate(text.splitlines(), 1):
@@ -91,6 +94,9 @@ def scan(text):
         win = any((k == "win" and not e) or (k == "notwin" and e) for k, e in stack)
         if win:
             continue
+        inc = s.startswith("#") and INCLUDE_RE.match(raw.strip())   # the raw line: strip_comments blanks the "name"
+        if inc and includes is not None:
+            includes.append(inc.group(1))
         m = DEFINE_RE.match(s)
         name = m and (m.group(1) or m.group(2))
         if name in WIN_ONLY:
@@ -112,19 +118,52 @@ def files(root):
                     yield os.path.join(base, n)
 
 
+def _read(path, cache):
+    """-> (hits, shims, includes) of one file, cached; None when unreadable."""
+    key = os.path.normcase(os.path.abspath(path))
+    if key not in cache:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                inc = []
+                cache[key] = (*scan(f.read(), inc), inc)
+        except OSError:
+            cache[key] = None
+    return cache[key]
+
+
+def reachable_shims(path, by_name, cache):
+    """Tokens shimmed by `path` itself or by any header it #includes, transitively. An include resolves next to the including file,
+    else by file name to every scanned file of that name (the build's include dirs are not modelled)."""
+    seen, todo, shims = set(), [path], set()
+    while todo:
+        p = todo.pop()
+        key = os.path.normcase(os.path.abspath(p))
+        if key in seen:
+            continue
+        seen.add(key)
+        info = _read(p, cache)
+        if info is None:
+            continue
+        shims |= info[1]
+        for name in info[2]:
+            local = os.path.join(os.path.dirname(p), name)
+            todo += [local] if os.path.isfile(local) else by_name.get(os.path.basename(name).lower(), [])
+    return shims
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     paths = argv or list(files(ROOT))
-    found, shims = [], set()
+    cache, by_name = {}, {}
     for p in paths:
-        try:
-            with open(p, encoding="utf-8", errors="replace") as f:
-                hits, sh = scan(f.read())
-        except OSError:
+        by_name.setdefault(os.path.basename(p).lower(), []).append(p)
+    bad = []
+    for p in paths:
+        info = _read(p, cache)
+        if info is None or not info[0]:
             continue
-        shims |= sh
-        found += [(p, *h) for h in hits]
-    bad = [h for h in found if h[2] not in shims]
+        shims = reachable_shims(p, by_name, cache)
+        bad += [(p, *h) for h in info[0] if h[1] not in shims]
     for p, no, tok, line in bad:
         try:
             rel = os.path.relpath(p, ROOT).replace("\\", "/")

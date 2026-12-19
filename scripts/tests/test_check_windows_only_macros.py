@@ -39,3 +39,22 @@ def test_comments_strings_optout_and_shims():
 
 def test_the_tree_is_clean():
     assert cwom.main([]) == 0
+
+
+def test_a_shim_exempts_only_files_that_include_it(tmp_path):
+    # Astra HIGH 12-19: shims were unioned over every scanned file, so platform_winerror.h defining ERROR_ALREADY_EXISTS exempted the
+    # token in any portable file, included or not
+    shim = tmp_path / "platform_winerror.h"
+    shim.write_text("#pragma once\nconstexpr auto ERROR_ALREADY_EXISTS = 183L;\n")
+    mid = tmp_path / "platform_windows.h"
+    mid.write_text('#pragma once\n#include "platform_winerror.h"\n')
+    stray = tmp_path / "stray.cpp"
+    stray.write_text("int f() { return ERROR_ALREADY_EXISTS; }\n")
+    direct = tmp_path / "direct.cpp"
+    direct.write_text('#include "platform_winerror.h"\nint f() { return ERROR_ALREADY_EXISTS; }\n')
+    transitive = tmp_path / "transitive.cpp"
+    transitive.write_text('#include <gameos/platform_windows.h>\nint f() { return ERROR_ALREADY_EXISTS; }\n')
+    assert cwom.main([str(shim), str(mid), str(stray)]) == 1
+    assert cwom.main([str(shim), str(mid), str(direct)]) == 0
+    assert cwom.main([str(shim), str(mid), str(transitive)]) == 0
+    assert cwom.main([str(shim), str(mid), str(direct), str(stray)]) == 1
