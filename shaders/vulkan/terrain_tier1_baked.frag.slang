@@ -846,7 +846,7 @@ void main() {
                 float turf = detailW.y * (1.0 - mv_forestMix) * (1.0 - mv_sandW);
                 if (uT.detailStrength != 0.0 && turf > 0.01) cacheSrcAoW = turf;
                 if (uCache.level[0].w > 1.5 && uT.detailStrength != 0.0)   // full once a texel spans 2 pixels on the finer axis, none at 1
-                    liveShare = saturate(uCache.level[0].x / max(min(length(tcDx), length(tcDy)), 1e-4) - 1.0);
+                    liveShare = saturate((uCache.level[1].w > 0.5 ? uCache.level[1].x : uCache.level[0].x) / max(min(length(tcDx), length(tcDy)), 1e-4) - 1.0);   // level[1].w: reach the live detail out to the level 1 texel (MC2_TERRAIN_CACHE_LIVE_REACH)
                 float2 n2 = tc.detail.rg;
                 if (any(mv_groundPomShift != float2(0.0)))   // the parallax shift moves the normal lookup only
                     n2 = terrainCacheSample(v_worldPos.xy + seabedOffset + mv_groundPomShift, tcDx, tcDy).detail.rg;
