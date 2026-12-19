@@ -559,6 +559,14 @@ GAME_DATA_PAYLOAD = [
     "data/vegetation/presets/boulders-slopes.json",
     "data/vegetation/presets/savanna-dry.json",
     "data/vegetation/presets/meadow-mixed.json",
+    "data/vegetation/presets/meadow-mixed-b.json",
+    "data/vegetation/presets/meadow-mixed-c.json",
+    "data/vegetation/presets/savanna-dry-b.json",
+    "data/vegetation/presets/savanna-dry-c.json",
+    "data/vegetation/presets/boulders-slopes-b.json",
+    "data/vegetation/presets/boulders-slopes-c.json",
+    "data/vegetation/presets/knee-field-b.json",
+    "data/vegetation/presets/knee-field-c.json",
 
 
 ]
