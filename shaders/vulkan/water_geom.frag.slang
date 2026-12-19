@@ -1089,7 +1089,8 @@ void main([[vk::location(0)]] float4 Color,
             float rs = (ci - 1.333 * ct) / (ci + 1.333 * ct), rp = (1.333 * ci - ct) / (1.333 * ci + ct);
             fres = 0.5 * (rs * rs + rp * rp);
         }
-        fres = max(fres, (wv == 2 ? 0.2 : NEAR_REFL_FLOOR) * nearGloss);   // WATER-GLOSS-NEAR
+        fres = max(fres, NEAR_REFL_FLOOR * nearGloss);   // WATER-GLOSS-NEAR
+        if (wv == 2) fres = max(fres, 0.2 * nearGloss);   // C: wider near reflection floor   // WATER-GLOSS-NEAR
         // WATER-GRAZE-REFL-1: grazing fragments keep full reflection at distance.
         reflMix = clamp(fres * u_waterReflStrength * max(waveLOD, fres), 0.0, REFL_MAX);
         // Ripple LOD fades only the legacy sky treatment. Geometry retains
