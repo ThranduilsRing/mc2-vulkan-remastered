@@ -143,8 +143,19 @@ bool propHidden(uint id) {
         } else { viewLo = float2(-3.402823466e+38); viewHi = -viewLo; }
         if (any(ndc.xy <= float2(-1.0)) || any(ndc.xy >= float2(1.0))) occlusionSafe = false;
         float2 pixels = (ndc.xy + 1) * 0.5 * params.viewportDepth.xy;
-        lo = min(lo, pixels); hi = max(hi, pixels);
-        nearest = max(nearest, ndc.z);
+        float2 swayPx = float2(0.0);
+        float swayNear = ndc.z;
+        if (swayPad.w > 0.0 || any(swayPad.xyz > 0.0)) {
+            // Leaf sway moves the drawn geometry by up to swayPad in clip space: grow the HZB rectangle and the nearest depth by that
+            // envelope. A corner whose swayed w reaches the eye (or whose swayed depth reaches the near plane) cannot be bounded: keep.
+            float swayW = clip.w - swayPad.w;
+            if (!(swayW > 1e-5)) { projectable = false; continue; }
+            swayPx = (swayPad.xy + abs(ndc.xy) * swayPad.w) / swayW * 0.5 * params.viewportDepth.xy;
+            swayNear = max(ndc.z, (biasedZ + padZ) / swayW);
+            if (swayNear >= 1.0) { projectable = false; continue; }
+        }
+        lo = min(lo, pixels - swayPx); hi = max(hi, pixels + swayPx);
+        nearest = max(nearest, swayNear);
     }
     if (any(maxClip < float3(-1e-5)) || any(maxSide < float4(-1e-5))) return true;
     if (!projectable) return false;
