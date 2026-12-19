@@ -69,10 +69,8 @@ def download(zips: Path, tag: str = TAG, repo: str = GH_REPO) -> None:
     want = [name for name in (SUMS, *ZIPS) if not (zips / name).is_file()]
     if not want:
         return
-    cmd = ["gh", "release", "download", tag, "-R", repo, "--dir", str(zips)]
-    for name in want:
-        cmd += ["-p", name]
-    console_child.run_console(subprocess.run, cmd, check=True)
+    patterns = [arg for name in want for arg in ("-p", name)]
+    console_child.run_console(subprocess.run, ["gh", "release", "download", tag, "-R", repo, "--dir", str(zips), *patterns], check=True)
 
 
 def verify_zips(zips: Path, names=ZIPS) -> list[str]:
