@@ -636,7 +636,7 @@ long save(DWORD asset, mc2::czstring path) {
     Bytes encoded;
     const Bytes* out=source->bytes.get();
     if (!source->file) {
-        encoded=mc2::tga::encodeBgra(source->bytes->data(),source->bytes->size(),source->width,source->height);
+        encoded=mc2::tga::encodeBgra(*source->bytes,source->width,source->height);
         if (encoded.empty()) return ~NO_ERR;
         out=&encoded;
     }
