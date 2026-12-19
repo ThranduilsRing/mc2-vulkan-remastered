@@ -1,0 +1,8 @@
+{
+  "name": "boulders-slopes-b",
+  "plain": "Boulders-slopes, lean: the same boulder and satellite layout, grass cut to spacing 16 so the rocks read and the cost drops to near stock. Loses most of the grass between the rocks.",
+  "clumps": {"keep": 0.1, "woody_keep": 0.0},
+  "field": {"spacing": 16.0, "height": 3.0, "keep": 0.6, "gap_below": 0.25, "gap_scale": 18.0, "height_low": 0.75, "height_high": 1.05, "ramp_width": 0.4, "flowers": 0.2},
+  "rocks": {"per100": 4.0, "min": 1.0, "max": 3.5, "boulder_chance": 0.18, "boulder_min": 6.0, "boulder_max": 16.0, "satellites": 4.0, "slope_boost": 6.0, "cluster": 0.7},
+  "look": {"wind": 0.8, "dry": 0.1, "variation": 1.0, "lift": 1.0}
+}
