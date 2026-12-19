@@ -1968,7 +1968,7 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (!plan.embedded && vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
-    if (plan.coreStats) vkCmdResetQueryPool(cb, plan.coreStats, 0, 1);
+    if (plan.coreStats) vkCmdResetQueryPool(cb, plan.coreStats, 0, 2);
     if (!plan.embedded) vk_render_pass_timer::Begin(cb, gos_render_pass_timer::Pass_SpColor);
 
     // Compaction: the HZB pass's last barrier targets VERTEX|HOST, so this pass first orders itself after the HZB compute writes, and the draw
@@ -2024,7 +2024,9 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
     // Each stage draws its single-sided list (CULL_BACK) then its double-sided list (cull none).
     {
         MC2_VK_GPU_SCOPE(opaqueScope, cb, "VKIsl.Props.Opaque");
+        if (plan.coreStats) vkCmdBeginQuery(cb, plan.coreStats, 1, 0);   // query 1: opaque list fragment invocations ([PROP_OPAQUE_STATS])
         for (uint32_t d = 0; d < 2; ++d) drawList(d ? plan.opaqueDblPipe : plan.opaquePipe, plan.listStart[kListOpaque + d], plan.counts[kListOpaque + d], kListOpaque + d);
+        if (plan.coreStats) vkCmdEndQuery(cb, plan.coreStats, 1);
     }
     {
         MC2_VK_GPU_SCOPE(coreScope, cb, plan.embedded ? "VKIsl.Props.Refl.Core" : "VKIsl.Props.Core");
@@ -2459,18 +2461,21 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     // No cached slot data is overwritten until BOTH submissions above retire.
     if (!target && propPerfGateRequested()) {
         if (s->coreStats[par]) {
-            uint64_t values[3]{}; // result order follows the statistic bit order: IA primitives, clipping primitives, FS invocations (colour pass only: fragment_invocations excludes the depth pre-pass)
+            uint64_t values[6]{}; // query 0 = core colour pass, query 1 = opaque list; result order follows the statistic bit order: IA primitives, clipping primitives, FS invocations (colour pass only: fragment_invocations excludes the depth pre-pass)
             // invocations_per_pixel divides by the whole framebuffer (w*h), not the covered/visible pixels; field name is pinned by the log tag baseline.
-            if (s->coreStatsRecorded[par] && vkGetQueryPoolResults(s->device, s->coreStats[par].get(), 0, 1, sizeof(values), values, sizeof(values), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
-                g_mc2RenderFrame % 120 == 0 && mc2_diag::tagRequested("PROP_CORE_STATS"))
+            if (s->coreStatsRecorded[par] && vkGetQueryPoolResults(s->device, s->coreStats[par].get(), 0, 2, sizeof(values), values, 3 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
+                g_mc2RenderFrame % 120 == 0 && mc2_diag::tagRequested("PROP_CORE_STATS")) {
+                mc2::fmt::print_err("[PROP_OPAQUE_STATS] frame={} slot={} ia_primitives={} raster_triangles={} fragment_invocations={} invocations_per_pixel={:.3f}\n",
+                    g_mc2RenderFrame, par, values[3], values[4], values[5], static_cast<double>(values[5]) / (w * static_cast<double>(h)));
                 mc2::fmt::print_err("[PROP_CORE_STATS] frame={} slot={} ia_primitives={} raster_triangles={} fragment_invocations={} invocations_per_pixel={:.3f}\n",
                     g_mc2RenderFrame, par, values[0], values[1], values[2], static_cast<double>(values[2]) / (w * static_cast<double>(h)));
+            }
         } else {
             VkPhysicalDeviceFeatures features{};
             vkGetPhysicalDeviceFeatures(s->phys, &features);
             if (features.pipelineStatisticsQuery) {
                 VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-                qi.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS; qi.queryCount = 1;
+                qi.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS; qi.queryCount = 2;
                 qi.pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_INPUT_ASSEMBLY_PRIMITIVES_BIT | VK_QUERY_PIPELINE_STATISTIC_CLIPPING_PRIMITIVES_BIT | VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT;
                 VkQueryPool pool = VK_NULL_HANDLE;
                 if (vkCreateQueryPool(s->device, &qi, nullptr, &pool) == VK_SUCCESS) s->coreStats[par] = mc2vk::OwnedQueryPool(s->device, pool);
