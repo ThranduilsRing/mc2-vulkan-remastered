@@ -350,7 +350,7 @@ inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
     const int first = std::clamp(in.firstRocket, 0, total - 1);
     const int span = total - first;
     const int want = in.ownCount > 0 ? in.ownCount : span;   // one bolt = ownCount rockets, else the rest of the salvo
-    const int n = std::clamp(want, 1, std::min(span, std::min(kMaxRockets, maxOut)));
+    const int n = std::clamp(want, 1, std::min(kMaxRockets, maxOut));
     const float p = salvoProgress(in);
     const float step = rippleStep(in, total);
     int w = 0;
