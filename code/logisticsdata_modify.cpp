@@ -423,7 +423,7 @@ std::expected<void, const char*> LogisticsData::acceptMechModifications( mc2::cz
 				{
 					FitIniFile file;
 					const std::string scratchName = scratchPath.string();
-					if (file.create(scratchName.c_str()) != NO_ERROR)
+					if (file.create(scratchName.c_str()) != NO_ERR)
 						failedStep = "scratch_create";
 					else
 					{
