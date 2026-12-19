@@ -6,6 +6,8 @@
 #include "texture_probe_memo.h"
 #include "../GameOS/gameos/gos_frame_context.h"
 #include "footprints.h"
+#include "../RenderCore/water_reactive.h"
+#include "../code/render_view.h"
 #include "render_snap.h"
 #include "terrain_runtime.h"
 #include "../RenderCore/axis_convert.h"
@@ -734,6 +736,8 @@ void Mech3DAppearance::updateGeometry (void)
 			
 			if (!isWaking)
 				Footprints::add(mechType->rightFootprintType,rFootPos,rotation);
+			else
+				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, rFootPos.x, rFootPos.y, getRadius() * 0.3f);
 		}
 		
 		if (!rightFootDone1 && 
@@ -765,6 +769,8 @@ void Mech3DAppearance::updateGeometry (void)
 			
 			if (!isWaking)
 				Footprints::add(mechType->rightFootprintType,rFootPos,rotation);
+			else
+				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, rFootPos.x, rFootPos.y, getRadius() * 0.3f);
 		}
 		
 		if (rightFootDone0 &&
@@ -810,6 +816,8 @@ void Mech3DAppearance::updateGeometry (void)
 			
 			if (!isWaking)
 				Footprints::add(mechType->leftFootprintType,lFootPos,rotation);
+			else
+				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, lFootPos.x, lFootPos.y, getRadius() * 0.3f);
 		}
 		
 		if (!leftFootDone1 && 
@@ -841,6 +849,8 @@ void Mech3DAppearance::updateGeometry (void)
 			
 			if (!isWaking)
 				Footprints::add(mechType->leftFootprintType,lFootPos,rotation);
+			else
+				mc2::waterreactive::buffer().submitFootPlant(mc2::render_view::clock().scenarioTime, lFootPos.x, lFootPos.y, getRadius() * 0.3f);
 		}
 		
 		if (leftFootDone0 &&

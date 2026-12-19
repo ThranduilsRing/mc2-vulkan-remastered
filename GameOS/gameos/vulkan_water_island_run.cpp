@@ -691,6 +691,7 @@ static int run_water(
         // The snapshot is written straight into the frame-ring slot (no 139 KB stack frame, no copy). GpuFrame is trivially copyable.
         static_assert(std::is_trivially_copyable_v<mc2::waterreactive::GpuFrame>);
         auto& reactive = *reinterpret_cast<mc2::waterreactive::GpuFrame*>(base + reactiveOff);
+        mc2::waterreactive::buffer().setMode(mc2::gate::get<"MC2_WATER_WAKE">());   // 0 = A (main), 1 = B, 2 = C
         mc2::waterreactive::buffer().snapshot(scenarioTime, reactive);
         {
             static auto lastLog = clk::now() - std::chrono::seconds(2);
