@@ -74,7 +74,8 @@ std::string valueText( const mc2::rules::GameRules& g, const mc2::rules::Rule& r
 	return v == mc2::rules::getLong( mc2::rules::GameRules{}, r ) ? "MC2 Default (" + text + ")" : text;
 }
 
-// Rules no sim/economy code reads yet (the drop-limit and combat lanes consume them later): shown greyed, "(not yet active)".
+// Rules no sim/economy code reads yet (the drop-limit and combat lanes consume them later): not shown at all (owner 12-18); a rule
+// reappears, and the rows below make room, as soon as its key leaves this list.
 bool ruleActive( std::string_view key )
 {
 	for ( std::string_view k : { "DropLimitMode", "DropWeightPurchase", "DropWeightStep", "Heat", "AmmoExplosions" } )
@@ -228,10 +229,31 @@ void GameRulesDialog::refreshRows()
 {
 	refreshMods();
 	setDefsElementText( "game.mcl_gamerules.text.title", "GAME RULES" );
+	// Hidden (inactive) rows leave no gap: every row below one moves up a row stride.
+	constexpr int kRowStride = 36;
+	int hiddenAbove = 0, aiShift = 0;
 	for ( std::size_t i = 0; i < kPageRows; ++i )
 	{
 		const std::size_t ri = ruleOfSlot( i );
-		const bool used = ri < mc2::rules::kRuleCount;
+		const bool hidden = ri < mc2::rules::kRuleCount && !ruleActive( mc2::rules::kRules[ri].key );
+		const int shift = -kRowStride * hiddenAbove;
+		if ( i == aiSlot() ) aiShift = shift;
+		for ( const char* kind : { "text", "button", "slider" } )
+			setDefsElementShiftY( rowKey( kind, i ), shift );
+		setDefsElementShiftY( valueKey( i ), shift );
+		if ( hidden )
+		{
+			for ( const char* kind : { "text", "button", "slider" } )
+				setDefsElementVisible( rowKey( kind, i ), false );
+			setDefsElementVisible( valueKey( i ), false );
+			++hiddenAbove;
+		}
+	}
+	for ( const char* k : kAiKeys ) setDefsElementShiftY( aiKey( k ), aiShift );
+	for ( std::size_t i = 0; i < kPageRows; ++i )
+	{
+		const std::size_t ri = ruleOfSlot( i );
+		const bool used = ri < mc2::rules::kRuleCount && ruleActive( mc2::rules::kRules[ri].key );
 		if ( i == kAmmoSlot )	// not a rule: the UnlimitedAmmo preference, on this screen so the base game's ammo option is findable (player 12-06)
 		{
 			std::string vt = ammoUnlimited ? "Unlimited" : "Limited";
@@ -260,19 +282,18 @@ void GameRulesDialog::refreshRows()
 			setDefsSliderValue( sliderKey( i ), static_cast<int>( lastSlider[i] ) );
 			const long v = mc2::rules::getLong( working, r );
 			setDefsElementText( valueKey( i ), std::to_string( v ) + ( r.kind == mc2::rules::Kind::Percent ? "%" : "" ) );
-			setDefsElementTextColor( valueKey( i ), ruleActive( r.key ) ? kActiveValueColor : kGreyColor );
+			setDefsElementTextColor( valueKey( i ), kActiveValueColor );
 		}
-		const bool active = ruleActive( r.key );
-		setDefsElementText( rowKey( "text", i ), labelFor( r.key ) + ( active ? "" : "  (not yet active)" ) );
+		setDefsElementText( rowKey( "text", i ), labelFor( r.key ) );
 		if ( !slider )	// setting text reveals an element, so a slider row's value button is never given any
 		{
 			// Upper case, like the labels: Agency's lower-case 'u' glyph renders a stray superscript ("est") over the letter.
 			std::string vt = valueText( working, r );
 			for ( char& c : vt ) c = static_cast<char>( std::toupper( static_cast<unsigned char>( c ) ) );
 			setDefsElementText( rowKey( "button", i ), vt );
-			setDefsElementTextColor( rowKey( "button", i ), active ? kActiveValueColor : kGreyColor );
+			setDefsElementTextColor( rowKey( "button", i ), kActiveValueColor );
 		}
-		setDefsElementTextColor( rowKey( "text", i ), active ? kActiveColor : kGreyColor );
+		setDefsElementTextColor( rowKey( "text", i ), kActiveColor );
 		setDefsElementVisible( rowKey( "button", i ), !slider );
 		setDefsElementVisible( sliderKey( i ), slider );
 		setDefsElementVisible( valueKey( i ), slider );
@@ -547,7 +568,7 @@ void GameRulesDialog::moveFocus( int dir )
 	for ( int k = 1; k <= n; ++k )
 	{
 		const int i = ( ( focusRow < 0 ? ( dir > 0 ? -1 : 0 ) : focusRow ) + dir * k % n + n ) % n;
-		if ( mc2::rules::isSlider( mc2::rules::kRules[i] ) ) { focusRow = i; return; }
+		if ( mc2::rules::isSlider( mc2::rules::kRules[i] ) && ruleActive( mc2::rules::kRules[i].key ) ) { focusRow = i; return; }
 	}
 }
 
@@ -605,7 +626,7 @@ void GameRulesDialog::update()
     for (std::size_t slot = 0; slot < kPageRows && !inList; ++slot) {
         const auto ri = ruleOfSlot(slot);
         float x, y, w, h;
-        if ((ri >= mc2::rules::kRuleCount && slot != kAmmoSlot) || !getDefsElementScreenRect(rowKey("text", slot), x, y, w, h)) continue;
+        if ((ri >= mc2::rules::kRuleCount && slot != kAmmoSlot) || (ri < mc2::rules::kRuleCount && !ruleActive(mc2::rules::kRules[ri].key)) || !getDefsElementScreenRect(rowKey("text", slot), x, y, w, h)) continue;
         const Area band{x, y, 540 * w / 290, h};
         if (listUp && mc2::dropdown::covers(true, listArea, band)) continue;   // under the open list: no highlight, no help switch
         if (mc2::dropdown::contains(band, mouse.x, mouse.y)) { highlightedRow = static_cast<int>(slot); showFocus = false; }

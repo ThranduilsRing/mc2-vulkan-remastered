@@ -352,6 +352,21 @@ bool UiDefs::GameOSPage::setElementVisible(const std::string& elementKey, bool v
     return false;
 }
 
+bool UiDefs::GameOSPage::setElementShiftY(const std::string& elementKey, int shiftY)
+{
+    if (!isLoaded()) return false;
+    for (UiElement& e : impl->elements) {
+        if (e.key == elementKey) {
+            const int d = shiftY - e.shiftY;
+            e.rect.y += d;
+            e.textRect.y += d;
+            e.shiftY = shiftY;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool UiDefs::GameOSPage::setElementTexture(const std::string& key, const std::string& texturePath)
 {
     if (!isLoaded()) return false;

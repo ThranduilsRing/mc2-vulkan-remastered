@@ -1428,87 +1428,55 @@ bool drawMenuBackdrop(int choice)
 	return true;
 }
 
-// MENU-BACKDROP-4: layout A. The stock planet limb (mcl_sp.fit AnimObjects 13..20, 800x324 legacy units at y=276) is replaced by a
-// looping flipbook of NASA Earth footage (data/art/mcl_menu_planet_anim_NN.ktx2, BC7 with alpha (sky transparent, soft atmosphere rim), 1920x780, kPlanetFrames frames over
-// kPlanetLoopSeconds, seam crossfaded offline). Neighbouring frames are blended on screen so 6 fps reads as continuous drift.
-// The clock is real time. Frames load a few per menu frame, so the menu never hitches; until all are in, the stock limb shows.
-constexpr int kPlanetFrames = 36;
-constexpr int kPlanetStatFrames = 60;
-constexpr double kPlanetLoopSeconds = 6.0;
+// MENU-BACKDROP-4: layout A. The stock planet limb (mcl_sp.fit AnimObjects 13..20, 800x324 legacy units at y=276) is replaced by one static
+// high-resolution still: a frame of the NASA Earth set (data/art/mcl_menu_planet_anim_NN.ktx2, BC7 with alpha (sky transparent, soft atmosphere
+// rim), 1920x780). Owner 12-18: the flipbook flashed; a still, no drift, no frame loop. Only the one still is loaded; until it is in (or when the
+// file is missing, e.g. a mod install without it) the stock limb shows.
+constexpr int kPlanetStillFrame = 0;
 constexpr long kPlanetLimbX = 0, kPlanetLimbY = 276, kPlanetLimbW = 800, kPlanetLimbH = 324;   // legacy 800x600 units
 
-struct PlanetLoop {
-	DWORD asset[kPlanetFrames] = {};
-	double loadMsTotal = 0.0, loadMsMax = 0.0;   // frame-load pump cost, logged once all frames are in
-	double drawUsTotal = 0.0, drawUsMax = 0.0;   // CPU cost of drawing the limb, logged every kPlanetStatFrames draws
-	int drawCount = 0;
-	uint64_t ui[kPlanetFrames] = {};
-	int loaded = 0;      // frames attempted so far
-	bool failed = false;
-	bool ready() const { return !failed && loaded == kPlanetFrames; }
+struct PlanetStill {
+	DWORD asset = 0;
+	uint64_t ui = 0;
+	bool tried = false;
+	bool ready() const { return ui != 0; }
 };
 
-PlanetLoop& planetLoop()
+PlanetStill& planetStill()
 {
-	static PlanetLoop loop;
-	return loop;
+	static PlanetStill still;
+	return still;
 }
 
-// Loads up to `perCall` frames; any missing file disables the loop (the stock limb is the fallback, e.g. a mod install without it).
-void planetLoopPump(int perCall)
+void planetStillPump()
 {
-	PlanetLoop& pl = planetLoop();
-	if (!mc2::options::current().animatedMenuPlanet || pl.failed || pl.loaded >= kPlanetFrames) return;
-	const auto t0 = std::chrono::steady_clock::now();
-	for (int n = 0; n < perCall && !pl.failed && pl.loaded < kPlanetFrames; ++n) {
-		const int i = pl.loaded;
-		char name[64];
-		std::snprintf(name, sizeof(name), "data/art/mcl_menu_planet_anim_%02d.ktx2", i);
-		const DWORD asset = mc2::textures::load(name, gos_Texture_Alpha, gosHint_DontShrink | gosHint_MipmapFilter0);
-		if (asset == 0 || asset == 0xffffffffu) {
-			pl.failed = true;
-			mc2::fmt::print_out("[MENU_PLANET] frame {} missing: stock limb\n", i);
-			break;
-		}
-		mc2::textures::pin(asset);
-		pl.asset[i] = asset;
-		pl.ui[i] = mc2::textures::uiId(asset);
-		++pl.loaded;
+	PlanetStill& ps = planetStill();
+	if (!mc2::options::current().animatedMenuPlanet || ps.tried) return;
+	ps.tried = true;
+	char name[64];
+	std::snprintf(name, sizeof(name), "data/art/mcl_menu_planet_anim_%02d.ktx2", kPlanetStillFrame);
+	const DWORD asset = mc2::textures::load(name, gos_Texture_Alpha, gosHint_DontShrink | gosHint_MipmapFilter0);
+	if (asset == 0 || asset == 0xffffffffu) {
+		mc2::fmt::print_out("[MENU_PLANET] still {} missing: stock limb
+", name);
+		return;
 	}
-	const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-	pl.loadMsTotal += ms;
-	pl.loadMsMax = std::max(pl.loadMsMax, ms);
-	if (pl.loaded == kPlanetFrames)
-		mc2::fmt::print_out("[MENU_PLANET] {} frames loaded, load total {:.1f} ms, worst menu frame {:.2f} ms\n", kPlanetFrames, pl.loadMsTotal, pl.loadMsMax);
+	mc2::textures::pin(asset);
+	ps.asset = asset;
+	ps.ui = mc2::textures::uiId(asset);
+	mc2::fmt::print_out("[MENU_PLANET] still {} loaded
+", name);
 }
 
-// Draws the limb at the stock tile rectangle (canvas transform, same drift as the stock tiles). False when it could not draw.
-bool drawPlanetLoop(int driftX, int driftY)
+// Draws the still at the stock tile rectangle (canvas transform). False when it could not draw.
+bool drawPlanetStill()
 {
-	PlanetLoop& pl = planetLoop();
-	if (!mc2::options::current().animatedMenuPlanet || !pl.ready()) return false;
+	PlanetStill& ps = planetStill();
+	if (!mc2::options::current().animatedMenuPlanet || !ps.ready()) return false;
 	float sx = 1.f, sy = 1.f, ox = 0.f, oy = 0.f;
 	aObject::getCanvasTransform(sx, sy, ox, oy);
-	const float x = ox + static_cast<float>(kPlanetLimbX + driftX) * sx;
-	const float y = oy + static_cast<float>(kPlanetLimbY + driftY) * sy;
-	const float w = static_cast<float>(kPlanetLimbW) * sx, h = static_cast<float>(kPlanetLimbH) * sy;
-	const auto t0 = std::chrono::steady_clock::now();
-	const double pos = std::fmod(gos_GetElapsedTime() * (kPlanetFrames / kPlanetLoopSeconds), static_cast<double>(kPlanetFrames));
-	const int a = std::clamp(static_cast<int>(pos), 0, kPlanetFrames - 1);
-	const int b = (a + 1) % kPlanetFrames;
-	const float f = static_cast<float>(pos - a);
-	if (!pl.ui[a] || !pl.ui[b]) return false;
-	GuiRuntime::DrawUiImage(pl.ui[a], x, y, w, h, 0.f, 0.f, 1.f, 1.f, 0xffffffffu);
-	const uint32_t alpha = static_cast<uint32_t>(std::lround(f * 255.f));
-	if (alpha) GuiRuntime::DrawUiImage(pl.ui[b], x, y, w, h, 0.f, 0.f, 1.f, 1.f, (alpha << 24) | 0x00ffffffu);
-	const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
-	pl.drawUsTotal += us;
-	pl.drawUsMax = std::max(pl.drawUsMax, us);
-	if (++pl.drawCount % kPlanetStatFrames == 0) {
-		mc2::fmt::print_out("[MENU_PLANET] draw cpu over {} frames: avg {:.1f} us, max {:.1f} us\n", kPlanetStatFrames, pl.drawUsTotal / kPlanetStatFrames, pl.drawUsMax);
-		pl.drawUsTotal = 0.0;
-		pl.drawUsMax = 0.0;
-	}
+	GuiRuntime::DrawUiImage(ps.ui, ox + static_cast<float>(kPlanetLimbX) * sx, oy + static_cast<float>(kPlanetLimbY) * sy,
+		static_cast<float>(kPlanetLimbW) * sx, static_cast<float>(kPlanetLimbH) * sy, 0.f, 0.f, 1.f, 1.f, 0xffffffffu);
 	return true;
 }
 
@@ -1526,26 +1494,26 @@ void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 {
 	hideTopFramePieces(scene);
 	// New backdrop: drawn first, full screen, in the UI layer; it replaces only the starfield tiles (AnimObjects 0-11). The moon (12) and
-	// the planet limb draw over it (layout A): the NASA loop once its frames are loaded, the eight stock tiles (13-20) until then.
+	// the planet limb draw over it (layout A): the hi-res still once loaded, the eight stock tiles (13-20) until then.
 	const bool newBackdrop = drawMenuBackdrop(menuBackdropChoice());
 	const long animCount = scene.animObjectsCount;
 	const long stars = std::min(kBackdropFirstBody, animCount);
 	if (newBackdrop)
 		for (long i = 0; i < stars; ++i)
 			scene.animObjects[i].showGUIWindow(false);
-	// The eight Planet tiles move together; the moon, stars and menu frame stay fixed.
+	// The eight stock Planet tiles move together; the moon, stars and menu frame stay fixed. The still does not drift (owner 12-18).
 	const double driftTime = gos_GetElapsedTime();
 	const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
 	const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
 	bool loopDrawn = false;
 	if (newBackdrop && scene.animObjectsCount > 20) {
-		planetLoopPump(1);
-		if (planetLoop().ready()) {
+		planetStillPump();
+		if (planetStill().ready()) {
 			// Draw order moon, limb, then the frame (AnimObjects 21+) from scene.render(); the moon and tiles are hidden there.
 			aObject::beginGuiBridgeCanvas();
 			scene.animObjects[kBackdropFirstBody].render();
 			aObject::endGuiBridge();
-			loopDrawn = drawPlanetLoop(driftX, driftY);
+			loopDrawn = drawPlanetStill();
 			if (loopDrawn)
 				for (long i = kBackdropFirstBody; i < kBackdropAnimObjects; ++i)
 					scene.animObjects[i].showGUIWindow(false);

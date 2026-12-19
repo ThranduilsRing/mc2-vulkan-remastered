@@ -247,7 +247,8 @@ void MechBayScreen::update()
 	setDefsElementVisible( "game.mcl_mb_layout.button.buy_drop_weight_button", dropweight::purchaseAvailable( MPlayer != nullptr ) );
 	mc2::fmt::to_buf( str, "-{:d} T", mc2::fmt::as_i32( LogisticsData::instance->rules().dropWeightStep ) );
 	setDefsElementText( "game.mcl_mb_layout.button.refund_drop_weight_button", str );
-	setDefsElementDisabled( "game.mcl_mb_layout.button.refund_drop_weight_button", !LogisticsData::instance->canRefundDropWeight() );
+	// Stays clickable while a step is bought but in use: the click explains why nothing sells (owner 12-18).
+	setDefsElementDisabled( "game.mcl_mb_layout.button.refund_drop_weight_button", LogisticsData::instance->getDropWeightPurchases() <= 0 );
 	setDefsElementVisible( "game.mcl_mb_layout.button.refund_drop_weight_button", dropweight::purchaseAvailable( MPlayer != nullptr ) );
 
 
@@ -497,7 +498,15 @@ int	MechBayScreen::handleMessage( unsigned long message, unsigned long who )
 		if ( !MPlayer && LogisticsData::instance->refundDropWeight() > 0 )
 			soundSystem->playDigitalSample( LOG_SELECT );
 		else
+		{
 			soundSystem->playDigitalSample( LOG_WRONGBUTTON );
+			if ( !MPlayer && LogisticsData::instance->getDropWeightPurchases() > 0 )
+			{
+				LogisticsOneButtonDialog::instance()->setText( "Cannot sell tonnage while it is in use. Remove a 'Mech first." );
+				LogisticsOneButtonDialog::instance()->begin();
+				noticeOpen = true;
+			}
+		}
 		break;
 
 	case MB_MSG_PREV:

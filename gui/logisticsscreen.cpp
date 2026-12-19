@@ -1310,6 +1310,12 @@ bool LogisticsScreen::setDefsElementVisible(const std::string& key, bool visible
 	return defsUiPage->setElementVisible(key, visible);
 }
 
+bool LogisticsScreen::setDefsElementShiftY(const std::string& key, int shiftY)
+{
+	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
+	return defsUiPage->setElementShiftY(key, shiftY);
+}
+
 bool LogisticsScreen::setDefsElementTexture(const std::string& key, const std::string& texturePath)
 {
 	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
