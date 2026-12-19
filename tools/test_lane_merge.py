@@ -1107,7 +1107,8 @@ def test_early_rows_are_the_contract_commands():
     assert dict((l, (s, a)) for l, s, a in lm.EARLY_ROWS) == {
         "sim_include_firewall": ("scripts/check_sim_include_firewall.py", []),
         "log_tag_census": ("tools/log_tag_census.py", ["--check"]),
-        "doc_links": ("scripts/check-doc-links.py", ["--quiet"])}
+        "doc_links": ("scripts/check-doc-links.py", ["--quiet"]),
+        "windows_only_macros": ("scripts/check-windows-only-macros.py", [])}
 
 
 def test_precheck_runs_the_early_rows(env, monkeypatch):

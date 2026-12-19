@@ -1677,6 +1677,7 @@ run_nightly "anim_parity"                 "py -3 -B -m pytest tools/anim_parity/
 run_nightly "ktx2_valid"                  "py -3 -B tools/mc2texcook/check_ktx2_valid.py"
 run_check "terrain_slang_parity"        "py -3 -B -m pytest scripts/tests/test_terrain_slang_parity.py -q -p no:cacheprovider"   # Slang ports must match the shared GLSL includes (a shader-only diff once shipped red)
 run_check "sim_include_firewall"        "py -3 -B scripts/tests/test_sim_include_firewall.py && py -3 scripts/check_sim_include_firewall.py"
+run_check "windows_only_macros"         "py -3 -B -m pytest scripts/tests/test_check_windows_only_macros.py -q -p no:cacheprovider && py -3 scripts/check-windows-only-macros.py"   # 12-18: NO_ERROR in portable code turned the Mac build red
 fi   # end of the real board (skipped under --selftest-render, above)
 if [ "$PARALLEL" -eq 1 ]; then _drain_queue; fi
 

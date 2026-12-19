@@ -632,7 +632,8 @@ VERIFY_STEPS = {
 
 #: Seconds-cheap contract rows a lane must see before the window (W109 found them late): (label, script relative to the root, args).
 EARLY_ROWS = [("sim_include_firewall", "scripts/check_sim_include_firewall.py", []),
-              ("log_tag_census", "tools/log_tag_census.py", ["--check"]), ("doc_links", "scripts/check-doc-links.py", ["--quiet"])]   # W127: a broken link
+              ("log_tag_census", "tools/log_tag_census.py", ["--check"]), ("doc_links", "scripts/check-doc-links.py", ["--quiet"]),
+              ("windows_only_macros", "scripts/check-windows-only-macros.py", [])]   # 12-18: NO_ERROR turned the Mac build red. W127: a broken link
 
 
 #: Seconds-cheap ownership/callers checks, run before the ~18 min build + doctest so a duplicate-ownership red shows at once.
@@ -1507,7 +1508,8 @@ def cooked_outputs_check(root: str) -> tuple[str, str]:
 
 #: pre-gate step label -> the contracts-board row (scripts/check-contracts.sh run_check/run_nightly label) it mirrors.
 PRE_GATE_CONTRACT_ROWS = {"gate_gen": "gate_gen_check", "cxx17": "cxx17_ratchet", "sim_include_firewall": "sim_include_firewall",
-                          "log_tag_census": "log_tag_census", "doc_links": "doc_links", "stock_mission_data": "stock_mission_data"}
+                          "log_tag_census": "log_tag_census", "doc_links": "doc_links", "stock_mission_data": "stock_mission_data",
+                          "windows_only_macros": "windows_only_macros"}
 #: gate rows (scripts/merge_gate.py plan) whose INPUTS a pre-gate row checks, though the row itself needs the laptop.
 PRE_GATE_INPUT_ROWS = {"deploy": "exe-fingerprint", "capture-before": "cooked_outputs", "capture-after": "cooked_outputs",
                        "compare-captures": "cooked_outputs", "determinism-": "data_fingerprint", "saveload-": "data_fingerprint"}
