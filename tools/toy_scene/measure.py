@@ -64,7 +64,7 @@ POSES = {
     "shore_obl15": dict(x=2816.0, y=2176.0, yaw=35.0, elev=15.0, dist=700.0, note="shoreline spot, 15 deg"),
 }
 # Pilot-height poses (game target only): MC2_PILOT_MODE=1 and a scripted possess (F8); the camera is the pilot rig's (docs/VEGETATION-MODULE.md 6.6:
-# cockpit eye 6.5 m, chase 12 m up / 30 m back), standing at the possessed mech's mission start. The park string only arms the run.
+# cockpit eye 6.5 m, chase 12 m up / 30 m back), standing at the possessed mech's mission start (a teleport to the inland_low spot did not move the view; no trees are in view there). The park string only arms the run.
 PILOT_SCRIPTS = {
     "pilot_chase": "\n".join(["wait 30", "keydown F8", "wait 2", "keyup F8", "wait 600", ""]),
     "pilot_cockpit": "\n".join(["wait 30", "keydown F8", "wait 2", "keyup F8", "wait 20", "keydown F7", "wait 2", "keyup F7", "wait 600", ""]),
@@ -284,8 +284,8 @@ def run_game(a, pose, toggles, scratch, tag):
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     park_frame = a.park_frame
-    # A pilot pose parks with altitude 0: the park only marks the frame, the pilot rig owns the camera (scripts/run_pilot_sequence.py --keep-camera).
-    park = f"0,0,0,30,0@{park_frame}" if p.get("pilot") else f"{p['x']},{p['y']},{p['yaw']},{p['elev']},{p['dist']}@{park_frame}"
+    # A pilot pose arms the park with a dummy pose: the pilot rig owns the camera while a mech is possessed (scripts/run_pilot_sequence.py).
+    park = f"0,0,0,30,500@{park_frame}" if p.get("pilot") else f"{p['x']},{p['y']},{p['yaw']},{p['elev']},{p['dist']}@{park_frame}"
     env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d), MC2_CAMERA_PARK=park,
                MC2_WIDTH=str(w), MC2_HEIGHT=str(h))
     if spv:
