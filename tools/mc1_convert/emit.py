@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import abl_rewrite, abl_text, actor_ids, content, deploy, heights, move, naming, objectives, obj_teams, parts, pilots, settings, timers, vehicle_types, water
+from . import abl_rewrite, abl_text, actor_ids, content, deploy, drive, heights, move, naming, objectives, obj_teams, parts, pilots, settings, timers, vehicle_types, water
 from . import terrain_look as terrain_look_mod
 from .dat import read_dat
 from .elv import read_elv
@@ -225,6 +225,10 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     obj_blocks = objectives.objective_blocks(mission.objectives,
                                              objectives.static_markers(list(inc.values()), anchors))
     obj_blocks = timers.add_objective_limits(obj_blocks, mission)
+    srcs = [mission_src, *inc.values()]
+    drive_t = drive.drive_targets(srcs, anchors, mission, side)
+    drive_t += drive.marker_fallback(srcs, {t["objective"] for t in drive_t})
+    drive.write_drive(out_missions, stem, drive_t)
     extra = settings.extra_marker_objectives(overrides, len(mission.objectives))
     if extra:
         obj_blocks[1] = ("Team0Objectives", [("ul", "NumObjectives", len(mission.objectives) + len(extra) // 2)])
