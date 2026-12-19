@@ -122,7 +122,7 @@ TEST_CASE("ui ub #55: variant File Name read goes through readCsvFileName") {
 
 TEST_CASE("ui ub #59: logisticsdialog blurb buffer is initialised") {
     const auto src = readSource("code/logisticsdialog.cpp");
-    const auto fn = slice(src, "char blurb[1024];", "int LogisticsMapInfoDialog::init()");
+    const auto fn = slice(src, "char blurb[1024]", "int LogisticsMapInfoDialog::init()");
     REQUIRE_FALSE(fn.empty());
     CHECK(declInitialized(fn, "char blurb[1024]"));
 }
