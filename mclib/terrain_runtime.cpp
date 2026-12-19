@@ -71,7 +71,7 @@ static float sampleSurface(const glm::vec3& worldPos, const std::vector<float>& 
 		static bool s_loggedNonFinite = false;
 		if (!s_loggedNonFinite && !(std::isfinite(worldPos.x) && std::isfinite(worldPos.y))) {
 			s_loggedNonFinite = true;
-			std::fprintf(stderr, "[TERRAIN_RUNTIME] event=non_finite_sample x=%f y=%f (gameplay fallback)\n", worldPos.x, worldPos.y);
+			std::fprintf(stderr, "terrain runtime: non-finite surface sample x=%f y=%f, gameplay fallback (logged once)\n", worldPos.x, worldPos.y);
 		}
 		return sampleGameplayHeight(worldPos);
 	}

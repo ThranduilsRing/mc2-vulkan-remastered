@@ -1159,7 +1159,7 @@ float Mech3DAppearance::poseGroundLift (float rootDelta)
 			static bool s_loggedNonFinite = false;   // lane 602: MC1 missions fed NaN node positions to the surface sample
 			if (!s_loggedNonFinite) {
 				s_loggedNonFinite = true;
-				std::fprintf(stderr, "[FOOT_GROUNDING] event=non_finite_node mech=%s node=%ld gesture=%ld status=%ld\n",
+				std::fprintf(stderr, "foot grounding: non-finite node position mech=%s node=%ld gesture=%ld status=%ld, skipped (logged once)\n",
 					mechType->name ? mechType->name : "?", node, gesture, static_cast<long>(status));
 			}
 			continue;
