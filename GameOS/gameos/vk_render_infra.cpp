@@ -257,25 +257,45 @@ namespace {
 struct PendingWarm { std::filesystem::path manifest, seed; uint64_t buildId=0; bool enabled=false, pending=false; std::unordered_set<uint64_t> shaders; };
 PendingWarm g_pendingWarm;
 }
+static mc2vk::warm::ShaderFn registryShaderLookup() {
+    // Described under the infra lock only for the lookup: the island loads shader modules (which register here) while it builds each description.
+    return [](VkShaderModule m,uint64_t& hash,const uint32_t*& code,size_t& words) {
+        auto& st=state(); std::lock_guard l(st.mutex); const auto it=st.shaders.find(m); if(it==st.shaders.end()) return false;
+        hash=it->second.hash; code=it->second.code.data(); words=it->second.code.size(); return true; };
+}
+static std::atomic<bool> g_sceneWarmPending{false};
+
 void startWarmup(VkDriverId driverId, bool shaderInt64, bool rayQuery) {
     if(!g_pendingWarm.pending) return;
     g_pendingWarm.pending=false;
     auto& s=state();
-    // Described under the infra lock only for the lookup: the island loads shader modules (which register here) while it builds each description.
-    const mc2vk::warm::ShaderFn lookup=[](VkShaderModule m,uint64_t& hash,const uint32_t*& code,size_t& words) {
-        auto& st=state(); std::lock_guard l(st.mutex); const auto it=st.shaders.find(m); if(it==st.shaders.end()) return false;
-        hash=it->second.hash; code=it->second.code.data(); words=it->second.code.size(); return true; };
     std::vector<mc2vk::warm::RegistryRecipe> recipes;
     if(g_pendingWarm.enabled) {
         mc2vk::pipereg::Environment env; env.device=s.dev; env.physical=s.phys; env.driverId=driverId; env.shaderInt64=shaderInt64; env.rayQuery=rayQuery;
         env.sceneColor=mc2SharedSceneFormatFor(0); env.sceneNormal=mc2SharedSceneFormatFor(1); env.sceneDepth=mc2vk::pipereg::kSceneDepthFormat;
         env.spvDir=vk_island_util::spvDir();
         const auto t0=std::chrono::steady_clock::now();
-        recipes=mc2vk::pipereg::enumerateAll(env,lookup);
+        recipes=mc2vk::pipereg::enumerateAll(env,registryShaderLookup());
         if (mc2_diag::tagRequested("VK_PIPEREG")) mc2::fmt::print_err("[VK_PIPEREG v1] when=enumerate recipes={:d} ms={:.2f}\n",mc2::fmt::as_u32(static_cast<uint32_t>(recipes.size())),std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count());
     }
-    mc2vk::warm::start(s.dev,s.cache,g_pendingWarm.manifest,g_pendingWarm.seed,g_pendingWarm.buildId,g_pendingWarm.enabled,g_pendingWarm.shaders,std::move(recipes));
+    g_sceneWarmPending = g_pendingWarm.enabled;
+    mc2vk::warm::start(s.dev,s.cache,g_pendingWarm.manifest,g_pendingWarm.seed,g_pendingWarm.buildId,g_pendingWarm.enabled,g_pendingWarm.shaders,std::move(recipes),g_pendingWarm.enabled);
     reportPipereg("start");
+}
+void warmScenePipelines(int width, int height, VkFormat color, VkFormat normal, VkFormat depth) {
+    if (!g_sceneWarmPending.exchange(false)) return;
+    const auto& ctx = getOrCreateEngineVulkanContext();
+    mc2vk::pipereg::Environment env;
+    env.device = ctx.device();
+    env.physical = ctx.physicalDevice();
+    env.sceneColor = color;
+    env.sceneNormal = normal;
+    env.sceneDepth = depth;
+    env.spvDir = vk_island_util::spvDir();
+    std::vector<mc2vk::warm::RegistryRecipe> recipes;
+    mc2vk::pipereg::enumerateVfx(env, ctx, width, height, registryShaderLookup(), recipes);
+    mc2vk::warm::publishSceneRecipes(std::move(recipes));
+    reportPipereg("scene");
 }
 void reportPipereg(std::string_view when) {
     if (!mc2_diag::tagRequested("VK_PIPEREG")) return;   // quiet by default: MC2_DIAG_TAGS=VK_PIPEREG prints the per-island rows

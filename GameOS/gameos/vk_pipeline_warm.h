@@ -56,7 +56,9 @@ struct RegistryRecipe { std::string island, variant; EntryPtr entry; };
 struct IslandStats { std::string name; uint32_t enumerated = 0, accepted = 0, dropped = 0, duplicate = 0, uncapturable = 0, completed = 0, failed = 0, claimedByMain = 0, waited = 0, runtimeMatched = 0; };
 std::vector<IslandStats> islandStats();
 void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled,
-           const std::unordered_set<uint64_t>& currentShaders = {}, std::vector<RegistryRecipe> registry = {});
+           const std::unordered_set<uint64_t>& currentShaders = {}, std::vector<RegistryRecipe> registry = {}, bool awaitScene = false);
+// Publishes the one batch that needs the first scene extent and lets idle workers finish.
+void publishSceneRecipes(std::vector<RegistryRecipe> registry);
 void save();   // merge this run's pipelines into the user manifest when the set changed
 void stop();   // joins the workers; call before the pipeline cache and device go away
 // Counters for the diagnostic row.
