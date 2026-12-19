@@ -15,6 +15,8 @@
 
 #include <bit>
 
+namespace vk_water_detail { bool reflect_live_active(); }
+
 namespace vk_terrain_detail {
 
 bool make_buffer(TerrainIsland* s, mc2vk::OwnedBuffer& out, VkDeviceSize size, VkBufferUsageFlags usage,
@@ -468,7 +470,7 @@ void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[26]) {
 
 bool terrain_use_slang(bool shaderInt64) { return mc2::gate::get<"MC2_TERRAIN_SLANG">() && shaderInt64; }
 
-void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe& r, const mc2::terrain::TerrainSpecKey* key) {
+void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe& r, const mc2::terrain::TerrainSpecKey* key, VkDriverId driver) {
     // The complete main/planar/skirt recipe. No pointers into the island or caller.
     B.vib.binding = 0; B.vib.stride = sizeof(LocalVertex); B.vib.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
     if (r.skirt) B.vib.stride = sizeof(SkirtVertex); // fixed recipe, not an uninitialized geometry stride
@@ -530,8 +532,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     if (r.planar) {
         add(10, 1);
         // Metal (KosmicKrisp / MoltenVK) draws a garbage polygon over water from the shoreline wet/foam band in this pass; other drivers keep it.
-        const VkDriverId drv = mc2vk::getOrCreateEngineVulkanContext().driverId();
-        if (drv == VK_DRIVER_ID_MESA_KOSMICKRISP || drv == VK_DRIVER_ID_MOLTENVK) add(16, 1);
+        if (driver == VK_DRIVER_ID_MESA_KOSMICKRISP || driver == VK_DRIVER_ID_MOLTENVK) add(16, 1);
     }
     else if (mc2::options::lowCost() && !mc2::options::terrainLadder(2) && !mc2::options::terrainLadder(4)) add(15, 1);   // Low preset: the reflected pass's parallax and detail cuts on the main view (the GLSL shader has no ladder switches)
     if (!r.planar) {   // TerrainLadder: the detail-normal and parallax cuts as separate switches (the Low preset above implies both); ids 17/18, 16 is kReflectNoShore
@@ -567,7 +568,8 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     const mc2::terrain::TerrainSpecKey* key) {
     TerrainPipelineBuild b;
-    terrain_fill_pipeline(b, r, key);
+    const auto driver = r.planar ? mc2vk::getOrCreateEngineVulkanContext().driverId() : VK_DRIVER_ID_MAX_ENUM;
+    terrain_fill_pipeline(b, r, key, driver);
     // PERF-54 (MC2_DIAG_TAGS=TERRAIN_SPEC only): every specialisation (id=value), the data size and FNV-1a, the create flags and the recipe
     // fields of each terrain pipeline, so a cold compile and a pipeline-cache hit can be compared line by line. Off by default; no image change.
     if (mc2_diag::tagRequested("TERRAIN_SPEC")) {
@@ -867,71 +869,87 @@ std::optional<Mc2GroundLightingFrame> mc2_vk_ground_lighting_frame() {
     return s->groundFrame;
 }
 
-// ---- pipeline registry: the terrain island's main, RT-sun and skirt pipelines, described from the device and options alone ----
+// ---- pipeline registry: terrain startup variants, with the same builders used at mission load ----
 void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::ShaderFn& shaders, std::vector<warm::RegistryRecipe>& out) {
     using namespace vk_terrain_detail;
     const VkDevice dev = env.device;
     if (dev == VK_NULL_HANDLE) return;
-    const auto load = [&](std::string_view name) { return mc2vk::OwnedShaderModule(dev, vk_island_util::loadSpv(dev, env.spvDir + std::string(name), nullptr)); };
-    // The shader choice and fallbacks are init_island's: Slang baked first, GLSL when absent.
-    const auto vert = load("terrain_tier1.vert.spv");
-    const bool slang = terrain_use_slang(env.shaderInt64);
-    mc2vk::OwnedShaderModule frag, sunFrag;
-    const bool cache = terrain_fragments(load, slang, env.rayQuery,
-        slang && terrainCacheSupported(env.physical) && load("terrain_cache_bake.vert.spv"), frag, sunFrag);
-    const auto skirtVert = load("terrain_tier1_skirt.vert.spv");
-    if (!vert || !frag || !skirtVert) return;
+    const auto load = [&](std::string_view name) {
+        return vk_island_util::loadSpv(dev, env.spvDir + std::string(name), nullptr);
+    };
+    const auto ownedLoad = [&](std::string_view name) { return mc2vk::OwnedShaderModule(dev, load(name)); };
+    const auto vert = ownedLoad("terrain_tier1.vert.spv");
+    const auto skirtVert = ownedLoad("terrain_tier1_skirt.vert.spv");
+    if (!vert || !skirtVert) return;
 
-    VkDescriptorSetLayoutBinding b[26]{};
-    terrain_set_bindings(b);
-    VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    lci.bindingCount = cache ? 26 : 23; lci.pBindings = b;
-    VkDescriptorSetLayout set0 = VK_NULL_HANDLE, set1 = VK_NULL_HANDLE; VkPipelineLayout pl = VK_NULL_HANDLE;
-    if (vkCreateDescriptorSetLayout(dev, &lci, nullptr, &set0) == VK_SUCCESS) {
+    mc2vk::OwnedDescriptorSetLayout sunLayout;
+    if (env.rayQuery) {
         std::vector<VkDescriptorSetLayoutBinding> sun;
-        bool ok = true;
-        if (env.rayQuery) {
-            mc2vk::rt::fillSetLayoutBindings(mc2vk::rt::kSunShadowBindings, VK_SHADER_STAGE_FRAGMENT_BIT, sun);
-            VkDescriptorSetLayoutCreateInfo sci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-            sci.bindingCount = static_cast<uint32_t>(sun.size()); sci.pBindings = sun.data();
-            ok = vkCreateDescriptorSetLayout(dev, &sci, nullptr, &set1) == VK_SUCCESS;
-        }
-        if (ok) {
-            VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-            VkDescriptorSetLayout setLayouts[2] = {set0, set1};
-            plci.setLayoutCount = set1 ? 2u : 1u; plci.pSetLayouts = setLayouts;
-            const VkPushConstantRange patchRange{VK_SHADER_STAGE_VERTEX_BIT, 0, cache ? 16u : 8u};
-            plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &patchRange;
-            if (vkCreatePipelineLayout(dev, &plci, nullptr, &pl) != VK_SUCCESS) pl = VK_NULL_HANDLE;
-        }
+        mc2vk::rt::fillSetLayoutBindings(mc2vk::rt::kSunShadowBindings, VK_SHADER_STAGE_FRAGMENT_BIT, sun);
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        ci.bindingCount = static_cast<uint32_t>(sun.size());
+        ci.pBindings = sun.data();
+        if (!mc2vk::create(sunLayout, dev, [&](auto* h) { return vkCreateDescriptorSetLayout(dev, &ci, nullptr, h); })) return;
     }
-    if (pl) {
-        const int32_t csmDebugSpec = std::atoi(mc2::gate::str<"MC2_SHADOW_DEBUG_MODE">().c_str());
-        TerrainPipelineRecipe recipe{dev, vert.get(), frag.get(), pl, env.sceneColor, env.sceneNormal, env.sceneDepth, csmDebugSpec};
-        recipe.cache = cache;
-        const auto describe = [&](const char* variant) {
+
+    const auto describeView = [&](bool planar) {
+        const bool sun = env.rayQuery && !planar;
+        const bool slang = terrain_use_slang(env.shaderInt64);
+        mc2vk::OwnedShaderModule bakeVert, frag, sunFrag;
+        if (!planar && slang && terrainCacheDeviceEligible(env.physical))
+            bakeVert = ownedLoad("terrain_cache_bake.vert.spv");
+        const bool cache = terrain_fragments(ownedLoad, slang, sun, static_cast<bool>(bakeVert), frag, sunFrag);
+        if (!frag || (sun && !sunFrag)) return;
+
+        VkDescriptorSetLayoutBinding bindings[26]{};
+        terrain_set_bindings(bindings);
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        ci.bindingCount = cache ? 26 : 23;
+        ci.pBindings = bindings;
+        mc2vk::OwnedDescriptorSetLayout terrainLayout;
+        if (!mc2vk::create(terrainLayout, dev, [&](auto* h) { return vkCreateDescriptorSetLayout(dev, &ci, nullptr, h); })) return;
+
+        const VkDescriptorSetLayout sets[]{terrainLayout.get(), sunLayout.get()};
+        const VkPushConstantRange patchRange{VK_SHADER_STAGE_VERTEX_BIT, 0, cache ? 16u : 8u};
+        VkPipelineLayoutCreateInfo ciLayout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        ciLayout.setLayoutCount = sunLayout ? 2u : 1u; ciLayout.pSetLayouts = sets;
+        ciLayout.pushConstantRangeCount = 1; ciLayout.pPushConstantRanges = &patchRange;
+        mc2vk::OwnedPipelineLayout layout;
+        if (!mc2vk::create(layout, dev, [&](auto* h) { return vkCreatePipelineLayout(dev, &ciLayout, nullptr, h); })) return;
+
+        const auto describe = [&](std::string_view variant, const TerrainPipelineRecipe& recipe) {
             TerrainPipelineBuild build;
-            terrain_fill_pipeline(build, recipe);
-            out.push_back({"terrain", variant, warm::captureGraphics(build.gp, shaders)});
+            terrain_fill_pipeline(build, recipe, nullptr, env.driverId);
+            out.push_back({"terrain", std::string(variant), warm::captureGraphics(build.gp, shaders)});
         };
+        const int32_t csmDebug = std::atoi(mc2::gate::str<"MC2_SHADOW_DEBUG_MODE">().c_str());
+        TerrainPipelineRecipe recipe{dev, vert.get(), frag.get(), layout.get(), env.sceneColor, env.sceneNormal, env.sceneDepth, csmDebug};
+        recipe.cache = cache;
+        recipe.planar = planar;
+        if (planar) {
+            describe("planar", recipe);
+            return;
+        }
+
+        if (cache) out.push_back({"terrain", "cache-bake", describeTerrainCacheBake(bakeVert.get(), frag.get(), layout.get(), shaders)});
         recipe.depthEqual = mc2::gate::get<"MC2_TERRAIN_DEPTH_PREPASS">();
-        describe("main");
-        if (set1 && sunFrag) {
-            auto sunRecipe = recipe; sunRecipe.frag = sunFrag.get();
-            TerrainPipelineBuild build; terrain_fill_pipeline(build, sunRecipe);
-            out.push_back({"terrain", "sun", warm::captureGraphics(build.gp, shaders)});
+        describe(cache ? "main-baked" : "main-live", recipe);
+        if (sun) {
+            auto sunRecipe = recipe;
+            sunRecipe.frag = sunFrag.get();
+            describe(cache ? "sun-baked" : "sun-live", sunRecipe);
         }
         recipe.vert = skirtVert.get(); recipe.skirt = true;
-        describe("skirt");
+        describe(cache ? "skirt-baked" : "skirt-live", recipe);
         if (recipe.depthEqual) {
             recipe.depthEqual = false; recipe.depthOnly = true;
-            describe("skirt-depth");
+            describe("skirt-depth", recipe);
             recipe.vert = vert.get(); recipe.skirt = false;
-            describe("main-depth");
+            describe("main-depth", recipe);
         }
-        // Not listed (first-use): the reflection island's planar pipeline (exists only on a wet map with live reflections) and the content-keyed specializations (TerrainSpecKey).
-    }
-    if (pl) vkDestroyPipelineLayout(dev, pl, nullptr);
-    if (set1) vkDestroyDescriptorSetLayout(dev, set1, nullptr);
-    if (set0) vkDestroyDescriptorSetLayout(dev, set0, nullptr);
+    };
+
+    describeView(false);
+    if (vk_water_detail::reflect_live_active()) describeView(true);
+    // TerrainSpecKey uses mission and frame data, so its specialized recipes stay on-demand.
 }
