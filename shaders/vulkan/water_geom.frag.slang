@@ -853,33 +853,13 @@ void main([[vk::location(0)]] float4 Color,
                 + 0.5 * dot(fftSlope, fftSlope) * coastWeight * coastWeight * (1.0 - resolved * resolved);
         waveSlope = waveSlope * retained + fftSlope * resolved * coastWeight;
     }
-    // glsl-studies 12 swell and 04/15 river flow. Open water takes the swell; narrow water (land within reach across the
-    // channel) takes the flow. MC2 carries no river-flow data: the flow follows the bank, signed by a fixed world direction
-    // and fading to still where the channel runs across it (continuous: no seam).
+    // glsl-studies 12 swell. The river-flow term is gone (owner 12-18: MC2 has no flow data, it drew zig-zag line fields in channels).
     float2  riverFlow = float2(0.0, -1.0);
     float riverAmt = 0.0;
     if (kLowWater == 0 && debugMode != 3 && F.debug.y < 0.5) {
         // The swell runs right up to the swash zone (owner 11-29: no calm band along the coast); the swash takes over there.
         float openAmt = 1.0 - (1.0 - smoothstep(8.0, 40.0, shoreDistance)) * smoothstep(0.04, 0.08, length(shoreGrad));
         if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec)) * openAmt;
-        if (hasVisual && coastWeight > 0.0 && length(shoreGrad) > 0.04) {
-            float2 nin = shoreGrad / length(shoreGrad);
-            float land = 0.0;
-            for (int i = 0; i < 3; ++i) {
-                float reach = 80.0 * float(1 << i);
-                land = max(land, smoothstep(0.0, 4.0, waterFineHeight(WorldPos.xy + nin * reach) - F.f7.x));   // soft: a step drew the flow patch's edge
-            }
-            float2 tang = float2(-nin.y, nin.x);
-            float along = dot(tang, float2(0.547785938, -0.836618543));
-            // The near bank must be dry land too: over a submerged shoal the depth gradient points at no shore, and the
-            // flow fired as a speckled patch in open water (owner paradise 11-29 "speckled dark blob").
-            float nearBank = smoothstep(0.0, 4.0, waterFineHeight(WorldPos.xy - nin * (shoreDistance + 16.0)) - F.f7.x);
-            riverAmt = land * nearBank * smoothstep(0.08, 0.35, abs(along)) * smoothstep(0.0, 3.0, shoreDepth);
-            if (riverAmt > 0.0) {
-                riverFlow = tang * (along < 0.0 ? -1.0 : 1.0);
-                waveSlope += gsRiverSlope(WorldPos.xy, riverFlow, nin, time * 0.6, shoreDistance, footprint) * riverAmt;
-            }
-        }
     }
     float3  waveN     = normalize(float3(-waveSlope, 1.0));  // world-XZ wave trains only: no screen-space or noise gradient
     float3  vdir      = normalize(cameraPos.xyz - WorldPos);  // MC2 Z-up
@@ -971,7 +951,7 @@ void main([[vk::location(0)]] float4 Color,
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
             float cap = u_shoreFoam.SampleGrad(frac(q * 3.1), foamDx * 3.1, foamDy * 3.1).r;
-            foamMix = max(foamMix, 0.5 * smoothstep(0.65, 0.95, rippleCrest) * smoothstep(0.55, 0.8, cap)
+            foamMix = max(foamMix, 0.5 * smoothstep(0.8, 1.0, rippleCrest) * (1.0 - smoothstep(1.0, 3.0, footprint)) * smoothstep(0.55, 0.8, cap)
                                  * smoothstep(0.55, 0.75, vnoise(WorldPos.xy / 900.0)) * (1.0 - coastWeight));
         }
     }
@@ -1006,11 +986,6 @@ void main([[vk::location(0)]] float4 Color,
         sunVis *= moverLit;
     }
     col = lerp(col, F.f9.xyz * nightSky, clamp(F.f8.w, 0.0, 1.0));
-    if (shorelineLook == 1) {   // ocean.glsl: sunlight glowing through thin crests seen against the sun
-        float2 toSun = normalize(uEnv.sunDirLive.xy + float2(1e-4, 0.0)), toEye = normalize(vdir.xy + float2(1e-4, 0.0));
-        float back = pow(clamp(-dot(toSun, toEye), 0.0, 1.0), 4.0);
-        col += vertexLightRGB * sunVis * float3(0.05, 0.26, 0.25) * smoothstep(0.55, 0.95, rippleCrest) * (0.03 + 0.5 * back);
-    }
     float reflAmount = 0.0;
 
     // ---- RUNG-6.5 WATER-REFLECTION PORT (WATER-SKY-REFLECTION-1 + WATER-HDRI-REFL-1) ----
