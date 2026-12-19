@@ -147,8 +147,9 @@ void ControlGui::latchResults()
 bool ControlGui::resultsDone()
 {
 	// Runs in updateTermination on the sim worker while the draw advances these timers: decide from the Main latch.
-	// A --headless multiplayer peer draws no HUD, so no results screen ever latches: the natural mission end (objectives done, 5 s counted)
-	// is the end. Both peers take the same branch on the same sim tick; every other mode keeps waiting for the results latch.
+	// Multiplayer: the natural mission end (objectives done, 5 s counted) is the end on every peer, headless or not, so both peers set
+	// scenarioResult on the same sim tick (the draw-driven latch would differ per peer). Only single player waits for the results latch.
+	// A --headless peer draws no HUD and has no force group bar to empty.
 	const bool headless = SmokeMode::state().headless;
 	if (mc2::net::active() && headless) return true;
 	const ResultsLatch latch = resultsLatch;
@@ -396,7 +397,7 @@ void ControlGui::renderChatText()
 				chatEdit.setColor( chatInfos[i].chatTextColor );
 				chatEdit.move( playerNameEdit.right() - chatEdit.left() + 4, curLine * (height+1) );
 				int oldHeight = chatEdit.font.height();
-				chatEdit.resize( chatEdit.width(), chatInfos->messageLength * oldHeight );
+				chatEdit.resize( chatEdit.width(), chatInfos[i].messageLength * oldHeight );
 				playerNameEdit.render();
 				chatEdit.render();
 				chatEdit.resize( chatEdit.width(), oldHeight );

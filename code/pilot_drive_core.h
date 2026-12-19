@@ -221,9 +221,10 @@ inline bool stallStep(int& stalled, bool wantsMove, float actualMps) {
 	return ++stalled >= kStallTicks;
 }
 // Blocked (a collision stop, or stallStep): the throttle setting drops and the mech stands. Releasing the keys, a numpad step, a turn or X
-// clears it; holding W keeps it, with the throttle input suppressed. `hit` is this tick's collision or stall.
+// clears it; holding W keeps it, with the throttle input suppressed. `hit` is this tick's collision or stall. The numpad cruise target is
+// part of the setting: kept, it would drive the mech back into the obstacle on the next tick with no key held.
 inline void blockStep(State& s, Input& in, bool& blocked, bool hit) {
-	if (hit) { blocked = true; s.throttle = 0.0f; }
+	if (hit) { blocked = true; s.throttle = 0.0f; s.cruise = -1.0f; }
 	if (!blocked) return;
 	if ((in.throttleKey <= 0.0f && !in.fullThrottle) || in.setThrottle >= 0.0f || in.turn != 0.0f || in.fullStop) { blocked = false; s.throttle = 0.0f; }
 	else { in.throttleKey = 0.0f; in.fullThrottle = false; in.setThrottle = -1.0f; }
