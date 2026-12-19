@@ -94,7 +94,7 @@
     "scripts/tests/test_campaign_marker_selection.py": "Runs only the compiled mission-selection input fixture and its C++ compiler through console_child with captured stdio; never the game or a visible window.",
     "scripts/tests/test_font_shutdown_lifetime.py": "Runs only the compiled renderer lifetime unit fixture through console_child.child_kwargs; never the game or a visible window.",
     "scripts/tests/test_slang_build.py": "Runs only the Slang build/check scripts with the current Python and the SDK shader tools (spirv-dis, spirv-val) through console_child.child_kwargs with captured stdio; never the game.",
-    "scripts/tests/test_gate_parity.py":"Runs cmake -P on a probe script and the stock-data checker with the current Python (console_child, captured stdio); never the game.",
+    "scripts/tests/test_gate_parity.py": "Runs cmake -P on a probe script and the stock-data checker with the current Python (console_child, captured stdio); never the game.",
     "scripts/tests/test_logistics_edit_lifetime.py": "Runs only the compiled fake-mech lifetime probe with captured stdio through console_child; no engine or desktop interaction.",
     "scripts/deps_guard.py": "Deps guard: runs only the Ninja binary `-t deps` on a build tree (console_child, captured stdio, 300 s timeout); never the game.",
     "scripts/build_tokens.py": "Pool sizing: runs only configure_ninja.NINJA `-n` (dry run, console_child, captured stdio, 120 s timeout) to count the edges a build will run; never the game.",
@@ -187,7 +187,7 @@
     "tools/menu_planet/cook_alpha.py": "program is a variable (DirectXTex texconv path from MC2_TEXCONV); offline console encoder, never the game; child_kwargs used.",
     "tools/cook/veg_card_cook.py": "Offline card cooker invokes only the supplied local KTX CLI (create/transcode), never the game; captured console output uses console_child.child_kwargs.",
     "tools/cook_sky_tiers.py": "program is a variable (the DirectXTex texconv path via cook_bc6h_hdri); console tool, not the game",
-    "tools/cook_bc6h_hdri.py":"program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
+    "tools/cook_bc6h_hdri.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/cxx17_ratchet/cxx17_ratchet.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/cxx17_ratchet/test_cxx17_ratchet.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/dup_check.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
@@ -254,7 +254,9 @@
     "scripts/build_release_macos.py": "macOS-only release bundler: runs otool, install_name_tool and codesign to completion on a Mac; never the game, no Windows window.",
     "scripts/launch/run-mc2.py": "User-facing install-root launcher (deployed as run-mc2.py): starts the game the player asked for, from the install folder; the repo copy lives here only so the repo root stays small.",
     "scripts/launch/run-editor.py": "User-facing install-root launcher (deployed as run-editor.py): starts the editor the player asked for, from the install folder; the repo copy lives here only so the repo root stays small.",
-    "scripts/test_linux_clean_install.py": "Linux-only clean-install check: unzips the release and runs ./run-mc2 headless under xvfb-run on the box (ssh/scp from the operator shell); never a Windows desktop window."
+    "scripts/test_linux_clean_install.py": "Linux-only clean-install check: unzips the release and runs ./run-mc2 headless under xvfb-run on the box (ssh/scp from the operator shell); never a Windows desktop window.",
+    "scripts/console_child.py": "Shared hidden console helper: python_exe() (the console python.exe, never pythonw) waits on the parent pid so a console-less parent's children share ONE hidden console; plus one captured launcher lookup; never the game.",
+    "scripts/tests/test_console_child.py": "Test only: a pythonw parent and a python -c child prove the shared hidden console (no per-child CREATE_NO_WINDOW console); never the game."
   },
   "input_injection": {
     "scripts/game_auto.py": "synthetic-input driver; keys, chords and clicks gated by keys_allowed()/allow_foreground()",
