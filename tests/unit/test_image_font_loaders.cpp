@@ -198,7 +198,7 @@ TEST_CASE("TGA encoder: raw BGRA pixels round-trip through the loader (#116)")
 	const unsigned char bgra[2 * 2 * 4] = {
 		1, 2, 3, 255,   4, 5, 6, 200,
 		7, 8, 9, 100,  10, 11, 12, 0};
-	const Bytes tga = mc2::tga::encodeBgra(bgra, sizeof(bgra), 2, 2);
+	const Bytes tga = mc2::tga::encodeBgra(bgra, 2, 2);
 	REQUIRE(tga.size() == 18 + sizeof(bgra));
 	Image img;
 	REQUIRE(img.loadTGA(tga.data(), tga.size()));
@@ -212,7 +212,7 @@ TEST_CASE("TGA encoder: raw BGRA pixels round-trip through the loader (#116)")
 TEST_CASE("TGA encoder: a size that does not match the dimensions encodes nothing (#116)")
 {
 	const unsigned char px[4] = {};
-	CHECK(mc2::tga::encodeBgra(px, 4, 2, 2).empty());
-	CHECK(mc2::tga::encodeBgra(px, 4, 0, 1).empty());
-	CHECK(mc2::tga::encodeBgra(nullptr, 4, 1, 1).empty());
+	CHECK(mc2::tga::encodeBgra(px, 2, 2).empty());
+	CHECK(mc2::tga::encodeBgra(px, 0, 1).empty());
+	CHECK(mc2::tga::encodeBgra({}, 1, 1).empty());
 }
