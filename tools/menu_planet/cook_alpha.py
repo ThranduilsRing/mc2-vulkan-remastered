@@ -5,7 +5,7 @@
 #     then a slight blur so the detail level reads like the stock tile at 1920 (4K keeps the extra resolution);
 #   * atmosphere: above each column's limb the alpha and colour follow the stock tile's own vertical haze profile
 #     (distance above the limb -> straight RGBA), so the horizon dissolves into the stars exactly as the original does.
-import sys,glob,os
+import sys,glob,os,threading
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0,'G:/mc2-tmp/menu-backdrop-4/wt/tools')  # drive-path: ok operator-run provenance script, paths are the lane layout
 os.environ.setdefault('MC2_TEXCONV','A:/Games/mc2-tools/texconv/texconv.exe')  # drive-path: ok operator-run provenance script, paths are the lane layout
@@ -17,7 +17,6 @@ STOCK='G:/mc2-proofs/menu-backdrop-3/source_stock_planet_limb_4x_gpu_3072x1296.p
 SRC='G:/mc2-assets-src/nasa-earth/carver-loop/frames/carver_*.png'  # drive-path: ok operator-run provenance script, paths are the lane layout
 out='G:/mc2-tmp/menu-backdrop-4/wt/data/art'  # drive-path: ok operator-run provenance script, paths are the lane layout
 dbg='G:/mc2-assets-src/nasa-earth/carver-loop/frames_alpha'  # drive-path: ok operator-run provenance script, paths are the lane layout
-os.makedirs(dbg,exist_ok=True)
 SCALE=4.0/2.4          # stock render px per loop px (stock tile 768 wide at 4x, loop 1920 wide over the same 800-unit rect: 2.4 px/unit)
 BLUR=float(os.environ.get('MENU_PLANET_BLUR','1.1'))
 HAZE_MAX=420           # stock px above the limb the haze profile is sampled to
@@ -25,6 +24,17 @@ NQ=2001
 CONTRAST=float(os.environ.get('MP_CONTRAST','1.35')); GAMMA=float(os.environ.get('MP_GAMMA','1.15'))
 TINT=(0.88,0.95,1.03)
 GLOW_FULL=40.0; GLOW_FADE=230.0; GLOW_A=0.85; GLOW_RGB=(78,112,168)
+
+def write_atomic(dest,data):
+    # sibling temp file, flushed, then os.replace: a failed or interrupted write never truncates an existing frame
+    tmp=f'{dest}.{os.getpid()}.{threading.get_ident()}.tmp'
+    try:
+        with open(tmp,'wb') as f:
+            f.write(data); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp,dest)
+    except BaseException:
+        if os.path.exists(tmp): os.remove(tmp)
+        raise
 
 def limb_rows(alpha,th): return np.argmax(alpha>=th,axis=0)
 
@@ -124,8 +134,9 @@ def one(p):
     vk,blocks=gpu_bc7(rgba)
     h,w=rgba.shape[:2]
     n=n.replace('carver_','mcl_menu_planet_anim_').replace('.png','.ktx2')
-    open(f'{out}/{n}','wb').write(texcook.write_ktx2(vk,w,h,blocks)); return n
+    write_atomic(f'{out}/{n}',texcook.write_ktx2(vk,w,h,blocks)); return n
 if __name__=='__main__':
+    os.makedirs(dbg,exist_ok=True)
     fs=sorted(glob.glob(SRC))
     if os.environ.get('MP_ONE'): fs=fs[:1]
     with ThreadPoolExecutor(2) as ex:

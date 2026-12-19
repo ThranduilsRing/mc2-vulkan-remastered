@@ -16,10 +16,12 @@ point/edge semantics or composited on the CPU and block compression corrupts the
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -84,6 +86,20 @@ def encode_level(bc7enc: Path, level: np.ndarray, role: str, workdir: Path) -> b
         raise RuntimeError(f"unexpected block payload {len(blocks)} for {w}x{h}")
     return blocks
 
+def write_atomic(dest: Path, data: bytes) -> None:
+    """Write a sibling temp file, flush it to disk, then replace dest: a failed or interrupted write never leaves dest missing or partial."""
+    dest = Path(dest)
+    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
 
 def cook_one(bc7enc: Path, src: Path, role: str, out: Path) -> str:
     rgba = texcook.load_rgba(src.read_bytes())
@@ -91,7 +107,7 @@ def cook_one(bc7enc: Path, src: Path, role: str, out: Path) -> str:
     levels = texcook.mip_chain(rgba, role)
     with tempfile.TemporaryDirectory(prefix="bc7cook-") as d:
         blocks = [encode_level(bc7enc, lv, role, Path(d)) for lv in levels]
-    out.write_bytes(texcook.write_ktx2(texcook.ROLES[role].vk_format, w, h, blocks))
+    write_atomic(out, texcook.write_ktx2(texcook.ROLES[role].vk_format, w, h, blocks))
     return f"{src.name} -> {out.name} {role} {w}x{h} mips={len(levels)} bytes={out.stat().st_size}"
 
 
@@ -114,6 +130,13 @@ def main() -> int:
             print(f"skip (up to date) {p}")
             continue
         todo.append((p, role_of(p, a.role), out))
+    seen: dict[str, Path] = {}
+    for p, _, out in todo:   # two inputs must not cook to one destination (--out-dir flattens the source directory)
+        key = os.path.normcase(os.path.abspath(out))
+        if key in seen:
+            print(f"FAIL destination collision: {seen[key]} and {p} both write {out}")
+            return 1
+        seen[key] = p
     failed = 0
     with ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
         futs = [(p, ex.submit(cook_one, a.bc7enc, p, role, out)) for p, role, out in todo]
