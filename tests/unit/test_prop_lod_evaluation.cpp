@@ -32,3 +32,40 @@ TEST_CASE("prop_lod_evaluation: unresolved base or target remains retryable") {
     CHECK(memo.containsAll(base));
     CHECK_FALSE(memo.containsAll(target));
 }
+
+// The production publish function is compiled verbatim from gos_static_prop_batcher_mapload.cpp (see CMakeLists).
+#include <algorithm>
+#include <unordered_map>
+namespace publish_lod {
+inline constexpr int kMaxPropLods = 5;
+struct PropLodGroup { uint32_t target[kMaxPropLods]; float dist[kMaxPropLods]; int count; bool tree; bool hidden = false; };
+struct PropLodMember { uint32_t farType; uint8_t tier; uint32_t shadowType; };
+std::unordered_map<uint32_t, PropLodGroup> s_lodGroups;
+std::unordered_map<uint32_t, unsigned> s_lodTargetUses;
+std::unordered_map<uint32_t, PropLodMember> s_lodMembers;
+#include "prop_lod_publish.inc"
+PropLodGroup chain(std::initializer_list<uint32_t> targets) {
+    PropLodGroup g{}; g.tree = true; g.count = static_cast<int>(targets.size());
+    int k = 0;
+    for (uint32_t t : targets) { g.target[k] = t; g.dist[k] = static_cast<float>(k * 100); ++k; }
+    return g;
+}
+}
+TEST_CASE("prop_lod_registration_retry_extends_partial_chain") {
+    using namespace publish_lod;
+    s_lodGroups.clear(); s_lodTargetUses.clear(); s_lodMembers.clear();
+    publishLodGroup(1, chain({1, 2}), true);
+    CHECK(s_lodGroups.at(1).count == 2);
+    publishLodGroup(1, chain({1, 2, 3}), true);   // LOD2 resolved on retry
+    REQUIRE(s_lodGroups.at(1).count == 3);
+    CHECK(s_lodGroups.at(1).target[0] == 1);
+    CHECK(s_lodGroups.at(1).target[1] == 2);
+    CHECK(s_lodGroups.at(1).target[2] == 3);
+    for (uint32_t t : {1u, 2u, 3u}) CHECK(s_lodTargetUses.at(t) == 1);
+    CHECK(s_lodMembers.at(1).farType == 3);
+    CHECK(s_lodMembers.at(3).tier == 2);
+    publishLodGroup(1, chain({1, 2, 3}), true);   // a third registration changes nothing
+    CHECK(s_lodGroups.at(1).count == 3);
+    for (uint32_t t : {1u, 2u, 3u}) CHECK(s_lodTargetUses.at(t) == 1);
+    CHECK(s_lodMembers.size() == 3);
+}
