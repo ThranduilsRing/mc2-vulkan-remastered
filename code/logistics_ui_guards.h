@@ -12,7 +12,7 @@ namespace mc2::logistics_ui {
 // in/out argument when the array was too small; only the first `capacity` slots were written.
 inline int clampListCount(int reportedCount, int capacity)
 {
-    return std::max(0, std::min(reportedCount, capacity));
+    return std::clamp(reportedCount, 0, capacity);
 }
 
 // Equipment slot bytes: 255 means "none". Stored in a plain `char` (signed on MSVC) the sentinel becomes -1 and
