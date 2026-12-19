@@ -220,6 +220,14 @@ inline bool stallStep(int& stalled, bool wantsMove, float actualMps) {
 	if (!wantsMove || actualMps >= kStallMps) { stalled = 0; return false; }
 	return ++stalled >= kStallTicks;
 }
+// Blocked (a collision stop, or stallStep): the throttle setting drops and the mech stands. Releasing the keys, a numpad step, a turn or X
+// clears it; holding W keeps it, with the throttle input suppressed. `hit` is this tick's collision or stall.
+inline void blockStep(State& s, Input& in, bool& blocked, bool hit) {
+	if (hit) { blocked = true; s.throttle = 0.0f; }
+	if (!blocked) return;
+	if ((in.throttleKey <= 0.0f && !in.fullThrottle) || in.setThrottle >= 0.0f || in.turn != 0.0f || in.fullStop) { blocked = false; s.throttle = 0.0f; }
+	else { in.throttleKey = 0.0f; in.fullThrottle = false; in.setThrottle = -1.0f; }
+}
 // The gait the legs may play: what the throttle asks for unless the mech is blocked, then it stands.
 // A pilot session is stale when its mech vanished from the object list or the mission clock went backwards (new mission / load).
 inline bool sessionStale(bool haveMech, bool mechInList, float timeNow, float timeBefore) { return (haveMech && !mechInList) || timeNow + 0.5f < timeBefore; }

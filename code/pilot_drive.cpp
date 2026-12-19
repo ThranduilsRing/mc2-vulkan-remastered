@@ -1218,13 +1218,10 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 		const bool stuck = stallStep(g.stalled, wants, actualMps(g.mech, dt));
 		if (g.collided || stuck) {
 			if (!g.blocked) mc2::fmt::print_out("[PILOT v1] tick={} event=blocked reason={} thr={:.2f}\n", g.tick, g.collided ? "collision" : "stall", g.state.throttle);
-			g.blocked = true; g.state.throttle = 0.0f; g.stalled = 0;
+			g.stalled = 0;
 		}
+		blockStep(g.state, in, g.blocked, g.collided || stuck);
 		g.collided = false;
-		if (g.blocked) {
-			if ((in.throttleKey <= 0.0f && !in.fullThrottle) || in.setThrottle >= 0.0f || in.turn != 0.0f || in.fullStop) { g.blocked = false; g.state.throttle = 0.0f; }
-			else { in.throttleKey = 0.0f; in.fullThrottle = false; in.setThrottle = -1.0f; }
-		}
 	}
 	g.moveLean = in.turn; g.moveByMouse = in.steerByMouse;
 	const Output o = step(g.state, in, c, dt);
