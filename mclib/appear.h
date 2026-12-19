@@ -183,6 +183,9 @@ public:
 	public:
 
 		bool						inView;			//Can I be Seen?
+		// Off the view, but the sun-swept shadow of this live caster meets it (recalcBounds, geometry only; 649b). The owner
+		// still poses and captures the caster so its shadow does not pop with the body leaving the view.
+		bool						shadowInView = false;
 		// alpha-Stage 1 v3 §4: producer-side decomposed gates. Set by
 		// recalcBounds() via setVisibilityGatesFromLegacy(). Stage 1 ships
 		// them with byte-identical semantics (all four = inView per the
@@ -310,6 +313,10 @@ public:
 
 		// perf-terrain-walk: true when render() would draw and capture nothing with the current presentation state, so
 		// the render extract may leave the object out of the frame's walk. Conservative default: it always draws.
+		// Capture-only draw for a ShadowOnly view: the live shadow caster, no colour, bars or name.
+		virtual void renderShadowOnly (void) {}
+		// True when this appearance feeds the live (mover) shadow map, i.e. a ShadowOnly view is worth keeping.
+		virtual bool castsLiveShadow (void) const { return false; }
 		virtual bool renderIsNoOp (void) const
 		{
 			return false;

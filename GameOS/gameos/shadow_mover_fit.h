@@ -2,6 +2,7 @@
 #pragma once
 #include "shadow_bake_math.h"
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -35,6 +36,9 @@ struct alignas(16) MoverShadowFrame {
 static_assert(kMoverCoverageSide * kMoverCoverageSide % 16 == 0 && kMoverCoverageSide * kMoverCoverageSide / 16 == 900); // GLSL uvec4 coverage[900]
 static_assert(sizeof(MoverShadowFrame) == 14544);
 static_assert(offsetof(MoverShadowFrame, coverage) == 144);
+
+// Buildings, gates and turrets captured this frame as ShadowOnly (off the view, swept shadow in it); the MOVER_SHADOW line reports and clears it.
+inline std::atomic<uint32_t> g_shadowOnlyCaptured{0};
 
 inline Vec3 shadowEnd(MoverSphere s, Vec3 sun, float ground) {
     const float reach = (std::max)(0.0f, s.center.z + s.radius - ground) / (std::max)(sun.z, 0.001f);

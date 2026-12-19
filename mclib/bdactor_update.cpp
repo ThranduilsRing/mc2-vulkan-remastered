@@ -574,7 +574,7 @@ long BldgAppearance::update (bool animate)
 	// Under the GPU static-prop path, compute xlatPosition/rot + fog/light
 	// for every building so the later TransformMultiShape (also gated on inView)
 	// has valid inputs.
-	if (inView)
+	if (inView || shadowInView)
 	{
 		if (appearType->spinMe)
 			rotation += SPINRATE * frameLength;
@@ -599,6 +599,7 @@ long BldgAppearance::update (bool animate)
 		xlatPosition.y += mc2WorldMarkerAppearance(appearType->name) ? TerrainRuntime::markerElevation(position) - position.z
 			: TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position);
 
+		if (inView) {   // the light and fog latch stays on the visible body; a ShadowOnly caster only needs its pose
 		if (!fogLightSet)
 		{
 			unsigned char lightr,lightg,lightb;
@@ -631,6 +632,7 @@ long BldgAppearance::update (bool animate)
 			bldgShape->SetFogRGB(fogRGB);
 		else
 			bldgShape->SetFogRGB(0xffffffff);
+		}
 	
 		if (S_stricmp(appearType->elevationNodeId, "NONE") == 0) {
 		glm::quat turretRot;
@@ -649,7 +651,12 @@ long BldgAppearance::update (bool animate)
 	// Under the GPU static-prop path we need listOfColors / shapeToWorld
 	// fresh every frame regardless of inView so the batcher can safely
 	// memcpy from shape->listOfColors during submit().
-	if (inView)
+	if (!inView && shadowInView)
+	{
+		// ShadowOnly: pose the leaves for captureMoverShadowShape; no light bake, no colour submit.
+		bldgShape->TransformMultiShape_HierarchyOnly (&xlatPosition,&rot);
+	}
+	else if (inView)
 	{
 		bldgShape->SetUseShadow(false);
 
@@ -1014,4 +1021,23 @@ void BldgAppearance::flashBuilding (float dur, float fDuration, DWORD color)
 	flashColor = color;
 	drawFlash = true;
 	currentFlash = flashDuration;
+}
+
+// 649b: building animation advances on the 30 Hz tick only; draw it between the previous tick's frame and the latest one with the
+// same alpha as the mech roots. Called after the sim frame was presented (renderAnim_ == sim) and before update().
+void BldgAppearance::presentInterpolatedFrame(float alpha, unsigned turn)
+{
+	if (!simPresentationPass) return;
+	const auto& anim = static_cast<const Appearance&>(*this).unitAnim();
+	if (anim.bdAnimationState < 0 || anim.bdFrameRate == 0.0f || !appearType) { animTickState_ = -1; return; }
+	const float simFrame = anim.currentFrame;
+	if (animTickState_ != anim.bdAnimationState) {   // a new clip: nothing to blend from
+		animTickState_ = anim.bdAnimationState; animTickPrev_ = animTickCur_ = simFrame; animTickTurn_ = turn;
+		return;
+	}
+	if (animTickTurn_ != turn) { animTickPrev_ = animTickCur_; animTickTurn_ = turn; }
+	animTickCur_ = simFrame;
+	const long frames = appearType->getNumFrames(anim.bdAnimationState);
+	const float frame = mc2::sim::blendLinearFrame(animTickPrev_, animTickCur_, frames, anim.isLooping, alpha);
+	if (frame != simFrame) unitAnim().currentFrame = frame;   // the next present re-copies the sim frame (unitAnim() clears the settled flag)
 }

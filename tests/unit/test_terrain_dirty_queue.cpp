@@ -418,6 +418,11 @@ TEST_CASE("terrain_walk_skip/off-view buildings and building-appearance terrain 
     CHECK(mc2::visibleFlagWalkSkips(BUILDING, false));
     CHECK(mc2::visibleFlagWalkSkips(TURRET, false));
     CHECK(mc2::visibleFlagWalkSkips(GATE, false));
+    // Off the view but the swept sun shadow meets it (ShadowOnly): the visit captures the caster, so it stays.
+    CHECK(!mc2::visibleFlagWalkSkips(BUILDING, false, true));
+    CHECK(!mc2::visibleFlagWalkSkips(TURRET, false, true));
+    CHECK(!mc2::visibleFlagWalkSkips(GATE, false, true));
+    CHECK(mc2::visibleFlagWalkSkips(GATE, false, false));
     // In view (also damaged, burning or selected ones: bars and the name are only captured under Visible): visited.
     CHECK(!mc2::visibleFlagWalkSkips(BUILDING, true));
     CHECK(!mc2::visibleFlagWalkSkips(TURRET, true));
@@ -460,4 +465,30 @@ TEST_CASE("terrain_dirty_queue/only a destroyed generator requeues the whole tab
     CHECK(mc2::terrainPowerLossRequeuesAll(true, true));
     CHECK_FALSE(mc2::terrainPowerLossRequeuesAll(true, false));   // tree/building/turret kill: own mark only
     CHECK_FALSE(mc2::terrainPowerLossRequeuesAll(false, true));   // generator damaged, not destroyed
+}
+
+// 649b: building animation presented between the previous and the latest tick frame, taking the short way round a loop wrap.
+TEST_CASE("building animation blend/frames lerp with the tick alpha and wrap like the mech clip clock")
+{
+    using mc2::sim::blendLinearFrame;
+    CHECK(blendLinearFrame(2.0f, 3.0f, 10, true, 0.0f) == doctest::Approx(2.0f));
+    CHECK(blendLinearFrame(2.0f, 3.0f, 10, true, 0.25f) == doctest::Approx(2.25f));
+    CHECK(blendLinearFrame(2.0f, 3.0f, 10, true, 1.0f) == doctest::Approx(3.0f));
+    CHECK(blendLinearFrame(2.0f, 3.0f, 10, true, 5.0f) == doctest::Approx(3.0f));   // alpha clamps
+    // Forward wrap 9.5 -> 0.5 passes 10 == 0: the half way point is 0, not 5.
+    CHECK(blendLinearFrame(9.5f, 0.5f, 10, true, 0.5f) == doctest::Approx(0.0f));
+    CHECK(blendLinearFrame(9.5f, 0.5f, 10, true, 0.75f) == doctest::Approx(0.25f));
+    CHECK(blendLinearFrame(9.5f, 0.5f, 10, true, 0.25f) == doctest::Approx(9.75f));
+    // Reversed wrap 0.5 -> 9.5.
+    CHECK(blendLinearFrame(0.5f, 9.5f, 10, true, 0.75f) == doctest::Approx(9.75f));
+    // A one-shot clip blends directly; no frames means the tick's frame.
+    CHECK(blendLinearFrame(8.0f, 9.0f, 10, false, 0.5f) == doctest::Approx(8.5f));
+    CHECK(blendLinearFrame(1.0f, 2.0f, 0, true, 0.5f) == doctest::Approx(2.0f));
+    // Uniform step per presentation frame: a 4-frame 30 Hz tick shown at 144 Hz moves by equal amounts.
+    float last = blendLinearFrame(4.0f, 5.0f, 12, true, 0.0f);
+    for (int i = 1; i <= 4; ++i) {
+        const float f = blendLinearFrame(4.0f, 5.0f, 12, true, i * 0.25f);
+        CHECK(f - last == doctest::Approx(0.25f));
+        last = f;
+    }
 }

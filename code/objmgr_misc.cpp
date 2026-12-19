@@ -696,10 +696,12 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 						if (countVisits) ++walkByClass[kind];
 						mc2::lastAngularTest.valid = false;
 						const bool inView = appearance->recalcBounds();
+						// 649b: off the view, but this live caster's swept sun shadow meets it: pose it, the extract keeps it ShadowOnly.
+						const bool shadowOnly = !inView && appearance->shadowInView && appearance->castsLiveShadow();
 						const auto angularTest = mc2::lastAngularTest;
 						const bool terrainKind = kind == TERRAINOBJECT || kind == TREE || kind == BRIDGE || kind == BUILDING;
 
-						if (inView)
+						if (inView || shadowOnly)
 						{
 							++walkRecalc; ++walkGround;
 							// Must force here as well.
@@ -725,6 +727,8 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 
                             // Skips the copy and effects when the sim state is unchanged since the last present.
                             appearance->presentSettledAnimation();
+							if (appearance->getAppearanceClass() == BUILDING_APPR_TYPE)
+								static_cast<BldgAppearance*>(appearance)->presentInterpolatedFrame(s_presentationAlpha, static_cast<unsigned>(turn));
                             if (appearance->IsStaticNow() && !walkObj->getFlag(OBJECT_FLAG_FALLING))
                                 { appearance->touch(); ++walkTouch; }
                             else
@@ -734,7 +738,7 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 						// Offscreen bake recovery waits for camera invalidation, as update()
 						// above cannot service it until recalcBounds admits the object.
 						auto* building = appearance->getAppearanceClass() == BUILDING_APPR_TYPE ? static_cast<BldgAppearance*>(appearance) : nullptr;
-						const unsigned requeueReasons = mc2::terrainRequeueReasons(inView, inView ? appearance->IsStaticNow() : true,
+						const unsigned requeueReasons = mc2::terrainRequeueReasons(inView || shadowOnly, (inView || shadowOnly) ? appearance->IsStaticNow() : true,
 							walkObj->getFlag(OBJECT_FLAG_FALLING), inView && building && building->hasFrameLights(),
 							building && building->residentRenderBlocker() == BldgAppearance::ResidentBlocker::Light,
 							terrainKind && static_cast<TerrainObject*>(walkObj)->hasPresentationEffects());
@@ -850,7 +854,9 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 						turrets[i]->getAppearance()->invalidateStaticRegistration();
 					}
 					turrets[i]->getAppearance()->flushSimEvents();
-					if (turrets[i]->getAppearance()->recalcBounds())
+					const bool turretInView = turrets[i]->getAppearance()->recalcBounds();
+					const bool turretShadowOnly = !turretInView && turrets[i]->getAppearance()->shadowInView && turrets[i]->getAppearance()->castsLiveShadow();
+					if (turretInView || turretShadowOnly)
 					{
 						if (countVisits) {
 							++otherTurrets;
@@ -879,7 +885,7 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 						appearance->presentSettledAnimation();
 						if (appearance->IsStaticNow()) appearance->touch();
 						else appearance->update(false);
-						turrets[i]->getAppearance()->setInView( 1 );
+						turrets[i]->getAppearance()->setInView( turretInView ? 1 : 0 );
 					}
 					else
 						turrets[i]->getAppearance()->setInView( 0 );
