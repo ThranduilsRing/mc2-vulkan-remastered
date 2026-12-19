@@ -1108,8 +1108,8 @@ void ShadowBake::recordRegion(VkCommandBuffer cb, const ShadowBakeInputs& in, co
     const uint32_t offs0[2] = {paramOff, passBase};
     pcss_.bind(cb, computeSet, offs0);
     vkCmdDispatch(cb, groups, groups, 1);
-    // The penumbra filter runs over the listed texels only.
-    cmdBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+    // The penumbra filter runs over the listed texels only and overwrites pass-0 texels (write-after-write).
+    cmdBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
     const uint32_t offs1[2] = {paramOff, passBase + static_cast<uint32_t>(kSlice)};
     pcss_.bind(cb, computeSet, offs1);
     vkCmdDispatchIndirect(cb, staging_.get(), static_cast<VkDeviceSize>(mc2shadow::kTileTexels) * mc2shadow::kTileTexels);
