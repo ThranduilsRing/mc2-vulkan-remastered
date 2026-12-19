@@ -1379,10 +1379,9 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 	long hitRoll = RandomNumber(100);
 	// OWNER-FB-1218: a missile rack rolls each missile on its own (rack-1 extra sim draws). The salvo is a hit when any missile hits;
 	// the shot's roll is rewritten so the stock hit/miss branches below follow that outcome.
-	long salvoRack = 0;
-	const long salvoHits = WeaponBolt::rollMissileSalvo(weaponMasterId, hitRoll, attackChance, salvoRack);
-	if (salvoHits >= 0) hitRoll = salvoHits > 0 ? 0 : (attackChance > 0 ? attackChance : 1);
-	WeaponBolt::setSalvoPlan(salvoHits);
+	const auto salvo = WeaponBolt::rollMissileSalvo(weaponMasterId, hitRoll, attackChance);
+	if (salvo) hitRoll = salvo->hits > 0 ? 0 : (attackChance > 0 ? attackChance : 1);
+	WeaponBolt::setSalvoPlan(salvo ? std::optional<long>(salvo->hits) : std::nullopt);
 	
 	long hitLocation = -2;
 

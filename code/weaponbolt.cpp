@@ -413,23 +413,23 @@ void WeaponBolt::armRetireDeadline()
             policy.ticks ? std::format("{}", *policy.ticks) : std::string("null")));
 }
 
-long WeaponBolt::rollMissileSalvo(long masterId, long hitRoll, long attackChance, long& rack)
+std::optional<WeaponBolt::SalvoOutcome> WeaponBolt::rollMissileSalvo(long masterId, long hitRoll, long attackChance)
 {
-	rack = 0;
-	if (MPlayer || !weaponBoltMasterIdInRange(masterId, MasterComponent::numComponents)) return -1;
+	if (MPlayer || !weaponBoltMasterIdInRange(masterId, MasterComponent::numComponents)) return std::nullopt;
 	auto& component = MasterComponent::masterList[masterId];
-	if (component.getForm() != COMPONENT_FORM_WEAPON_MISSILE || component.isDefensiveWeapon() || component.getWeaponStreak()) return -1;
-	rack = std::min<long>(component.getWeaponRackSize(), mc2::components::kMaxRack);
-	if (rack <= 1) return -1;
-	return mc2::combat::rollSalvo(hitRoll, attackChance, static_cast<int>(rack), [] { return static_cast<long>(RandomNumber(100)); }).hits;
+	if (component.getForm() != COMPONENT_FORM_WEAPON_MISSILE || component.isDefensiveWeapon() || component.getWeaponStreak()) return std::nullopt;
+	const long rack = std::min<long>(component.getWeaponRackSize(), mc2::components::kMaxRack);
+	if (rack <= 1) return std::nullopt;
+	return SalvoOutcome{mc2::combat::rollSalvo(hitRoll, attackChance, static_cast<int>(rack), [] { return static_cast<long>(RandomNumber(100)); }).hits, rack};
 }
 
 // Each projectile owns its share of the rack damage and can be intercepted independently. With a salvo plan (per-missile roll)
 // each projectile also has its own outcome: hit bolts connect to the target, the rest land on scattered ground points.
 void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourceHS, long targetHS)
 {
-	const long planHits = pendingSalvoHits;
-	pendingSalvoHits = -1;
+	const std::optional<long> plan = pendingSalvoHits;
+	pendingSalvoHits.reset();
+	const long planHits = plan.value_or(-1);   // -1: no per-missile plan (stock all-or-nothing salvo)
 	if (!weaponBoltMasterIdInRange(weaponShot.masterId, MasterComponent::numComponents)) return;
 	auto& component = MasterComponent::masterList[weaponShot.masterId];
 	if (component.getForm() != COMPONENT_FORM_WEAPON_MISSILE || component.isDefensiveWeapon()) return;

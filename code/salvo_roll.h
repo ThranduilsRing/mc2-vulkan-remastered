@@ -1,6 +1,7 @@
 #pragma once
 // Per-missile hit rolls for a missile rack (OWNER-FB-1218). The first missile uses the weapon's existing hit roll; every further
 // missile draws one more roll from the simulation stream, in index order, so the draw count depends only on the weapon.
+#include <algorithm>
 #include <cstdint>
 #include <cmath>
 
@@ -25,8 +26,8 @@ inline SalvoRoll rollSalvo(long firstRoll, long attackChance, int rack, Draw&& d
 inline uint64_t spreadMask(int hits, int rack)
 {
     if (rack < 1 || hits < 1) return 0;
-    if (rack > 64) rack = 64;
-    if (hits > rack) hits = rack;
+    rack = std::min(rack, 64);
+    hits = std::min(hits, rack);
     uint64_t mask = 0;
     for (int i = 0; i < rack; ++i) {
         const int lo = (i * hits + rack - 1) / rack;
