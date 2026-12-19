@@ -284,7 +284,9 @@ def run_game(a, pose, toggles, scratch, tag):
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     park_frame = a.park_frame
-    env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d), MC2_CAMERA_PARK=f"{p['x']},{p['y']},{p['yaw']},{p['elev']},{p['dist']}@{park_frame}",
+    # A pilot pose parks with altitude 0: the park only marks the frame, the pilot rig owns the camera (scripts/run_pilot_sequence.py --keep-camera).
+    park = f"0,0,0,30,0@{park_frame}" if p.get("pilot") else f"{p['x']},{p['y']},{p['yaw']},{p['elev']},{p['dist']}@{park_frame}"
+    env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d), MC2_CAMERA_PARK=park,
                MC2_WIDTH=str(w), MC2_HEIGHT=str(h))
     if spv:
         env["MC2_VULKAN_SPV_DIR"] = str(spv)
