@@ -385,6 +385,7 @@ struct ColorPropIsland : mc2vk::IslandState {
     bool debugViewBuilt = false;   // a scene debug view was active when the tier-1 pipelines were built (color_prop_tier1.frag kDebugViewSpec)
     mc2vk::OwnedPipeline t1_opaquePipe;   // t1_pipe with the FS discards compiled out (kOpaqueOnly), so early Z runs
     mc2vk::OwnedPipeline t1_fringePipe;   // PROP-COVERAGE-1: depth test only, MRT0 alpha-blended, MRT1 masked
+    mc2vk::OwnedPipeline t1_opaqueDepthPipe, t1_opaqueDepthDblPipe;   // opaque (bark) depth pre-pass; t1_opaquePipe/t1_opaqueDblPipe are the colour pass at depth EQUAL
     mc2vk::OwnedPipeline t1_depthPipe, t1_depthDblPipe;   // core depth pre-pass (kDepthOnly: colour masked, depth write); t1_pipe/t1_dblPipe are the colour pass at depth EQUAL
     mc2vk::OwnedPipeline t1_dblPipe, t1_opaqueDblPipe, t1_fringeDblPipe;   // the three above with cull none and back-face lighting (kTwoSided)
     mc2vk::OwnedCommandPool cpool;   // one-shot command buffers only (allocated and freed per use)
@@ -1040,7 +1041,7 @@ void prop_set_layout(PropSetLayoutDesc& d, bool tier1, bool materialBindings, bo
 
 // One tier-1 main-set pipeline. The variants are the colour pass's phases: opaque (FS discards compiled out), the core depth pre-pass, the
 // core colour pass (EQUAL, no write) and the coverage fringe; each single-sided (cull back) or double-sided (cull none, kTwoSided).
-enum class PropVariant : uint8_t { Opaque, OpaqueDbl, Depth, DepthDbl, Core, CoreDbl, Fringe, FringeDbl };
+enum class PropVariant : uint8_t { OpaqueDepth, OpaqueDepthDbl, Opaque, OpaqueDbl, Depth, DepthDbl, Core, CoreDbl, Fringe, FringeDbl };
 struct PropPipelineRecipe {
     VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -1076,9 +1077,10 @@ struct PropPipelineBuild {
 };
 // Fills `b` exactly as init_island's main-set sequence left its locals for this variant (same state, same specialization bytes).
 void prop_fill_pipeline(PropPipelineBuild& b, const PropPipelineRecipe& r, PropVariant v) {
-    const bool dbl = v == PropVariant::OpaqueDbl || v == PropVariant::DepthDbl || v == PropVariant::CoreDbl || v == PropVariant::FringeDbl;
-    const bool opaque = v == PropVariant::Opaque || v == PropVariant::OpaqueDbl;
-    const bool depthOnly = v == PropVariant::Depth || v == PropVariant::DepthDbl;
+    const bool dbl = v == PropVariant::OpaqueDbl || v == PropVariant::OpaqueDepthDbl || v == PropVariant::DepthDbl || v == PropVariant::CoreDbl || v == PropVariant::FringeDbl;
+    const bool opaqueColor = v == PropVariant::Opaque || v == PropVariant::OpaqueDbl;   // colour pass at depth EQUAL after the opaque depth pre-pass
+    const bool opaque = opaqueColor || v == PropVariant::OpaqueDepth || v == PropVariant::OpaqueDepthDbl;
+    const bool depthOnly = v == PropVariant::Depth || v == PropVariant::DepthDbl || v == PropVariant::OpaqueDepth || v == PropVariant::OpaqueDepthDbl;
     const bool core = v == PropVariant::Core || v == PropVariant::CoreDbl;
     const bool fringe = v == PropVariant::Fringe || v == PropVariant::FringeDbl;
     b.vib.binding = 0;
@@ -1105,8 +1107,8 @@ void prop_fill_pipeline(PropPipelineBuild& b, const PropPipelineRecipe& r, PropV
     b.ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     b.ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     b.ds.depthTestEnable = VK_TRUE;
-    b.ds.depthWriteEnable = (core || fringe) ? VK_FALSE : VK_TRUE;   // the fringe follows the core pass, which turned the write off
-    b.ds.depthCompareOp = core ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
+    b.ds.depthWriteEnable = (core || fringe || opaqueColor) ? VK_FALSE : VK_TRUE;   // the fringe follows the core pass, which turned the write off
+    b.ds.depthCompareOp = (core || opaqueColor) ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
     const VkColorComponentFlags all = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     for (auto& a : b.cba) { a.blendEnable = VK_FALSE; a.colorWriteMask = all; }
     if (!r.haveId) b.cba[2].colorWriteMask = 0;
@@ -1539,6 +1541,7 @@ bool init_island(ColorPropIsland* s, int w, int h) {
             }
             return true;
         };
+        if (!makePipe(s->t1_opaqueDepthPipe, "colorprop.tier1OpaqueDepthPipe", PropVariant::OpaqueDepth, true, false, true) || !makePipe(s->t1_opaqueDepthDblPipe, "colorprop.tier1OpaqueDepthDblPipe", PropVariant::OpaqueDepthDbl, true, true, true)) return false;
         if (!makePipe(s->t1_opaquePipe, "colorprop.tier1OpaquePipe", PropVariant::Opaque, true, false, false, 0) || !makePipe(s->t1_opaqueDblPipe, "colorprop.tier1OpaqueDblPipe", PropVariant::OpaqueDbl, true, true, false, 1)) return false;
         {   // Core depth pre-pass: the colour pass's discards and coverage cut, depth written, every colour output masked.
             const VkColorComponentFlags masks[3] = {cba[0].colorWriteMask, cba[1].colorWriteMask, cba[2].colorWriteMask};
@@ -1954,7 +1957,7 @@ struct PropRecPlan {
     bool logPlanarRecord = false;
     uint64_t frame = 0;
     uint32_t mapGeneration = 0;
-    VkImageView views[3], depthView; VkFormat depthFmt; VkPipeline cullPipe, opaquePipe, corePipe, fringePipe, opaqueDblPipe, coreDblPipe, fringeDblPipe, depthPipe = VK_NULL_HANDLE, depthDblPipe = VK_NULL_HANDLE;
+    VkImageView views[3], depthView; VkFormat depthFmt; VkPipeline cullPipe, opaquePipe, corePipe, fringePipe, opaqueDblPipe, coreDblPipe, fringeDblPipe, depthPipe = VK_NULL_HANDLE, depthDblPipe = VK_NULL_HANDLE, opaqueDepthPipe = VK_NULL_HANDLE, opaqueDepthDblPipe = VK_NULL_HANDLE;
     VkDescriptorSet sunSet = VK_NULL_HANDLE;   // non-null: the six colour pipelines above are the sun variants and set 2 is bound
     VkPipelineLayout cullLayout, playout; VkDescriptorSet set, groundSet; VkBuffer vbo, ibo, cmdBuf;
     VkDeviceAddress pktAddr; uint32_t nDyn, dynOffsets[3], groundOffsets[4], runCount, drawLimit, listStart[kListCount + 1], counts[kListCount];
@@ -2024,6 +2027,8 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
     // Each stage draws its single-sided list (CULL_BACK) then its double-sided list (cull none).
     {
         MC2_VK_GPU_SCOPE(opaqueScope, cb, "VKIsl.Props.Opaque");
+        if (plan.opaqueDepthPipe)   // depth pre-pass over both opaque lists; the colour pass below (depth EQUAL) shades only the surviving fragment
+            for (uint32_t d = 0; d < 2; ++d) drawList(d ? plan.opaqueDepthDblPipe : plan.opaqueDepthPipe, plan.listStart[kListOpaque + d], plan.counts[kListOpaque + d], kListOpaque + d);
         if (plan.coreStats) vkCmdBeginQuery(cb, plan.coreStats, 1, 0);   // query 1: opaque list fragment invocations ([PROP_OPAQUE_STATS])
         for (uint32_t d = 0; d < 2; ++d) drawList(d ? plan.opaqueDblPipe : plan.opaquePipe, plan.listStart[kListOpaque + d], plan.counts[kListOpaque + d], kListOpaque + d);
         if (plan.coreStats) vkCmdEndQuery(cb, plan.coreStats, 1);
@@ -2283,6 +2288,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
     plan.cullPipe = s->cullPipe.get(); plan.opaquePipe = s->t1_opaquePipe.get(); plan.corePipe = s->t1_pipe.get(); plan.fringePipe = s->t1_fringePipe.get();
     plan.opaqueDblPipe = s->t1_opaqueDblPipe.get(); plan.coreDblPipe = s->t1_dblPipe.get(); plan.fringeDblPipe = s->t1_fringeDblPipe.get();
     plan.depthPipe = s->t1_depthPipe.get(); plan.depthDblPipe = s->t1_depthDblPipe.get();
+    plan.opaqueDepthPipe = s->t1_opaqueDepthPipe.get(); plan.opaqueDepthDblPipe = s->t1_opaqueDepthDblPipe.get();
     s->sunSetNow = VK_NULL_HANDLE;
     if (!target && s->sunReady) {
         const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
@@ -2315,6 +2321,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
         plan.depthView = target->depth; plan.depthFmt = VK_FORMAT_D32_SFLOAT;
         plan.opaquePipe = s->planarOpaquePipe.get(); plan.corePipe = s->planarCorePipe.get(); plan.fringePipe = s->planarFringePipe.get();
         plan.opaqueDblPipe = s->planarOpaqueDblPipe.get(); plan.coreDblPipe = s->planarCoreDblPipe.get(); plan.fringeDblPipe = s->planarFringeDblPipe.get();
+        plan.opaqueDepthPipe = plan.opaqueDepthDblPipe = VK_NULL_HANDLE;   // the reflection opaque list keeps its single GREATER+write pass
         plan.depthPipe = plan.depthDblPipe = VK_NULL_HANDLE;   // the reflection Core keeps its single GREATER+write pass (follow-up)
         plan.jx = plan.jy = 0;
     }
@@ -3034,10 +3041,11 @@ void mc2vk::pipereg::enumerateProps(const Environment& env, const warm::ShaderFn
         r.depthFmt = env.sceneDepth;
         r.texSlots = texSlots;
         r.debugView = RenderCore::sceneDebugShaderActive();
-        // init_island's order: opaque, opaque double, depth, depth double, core, core double, fringe, fringe double; a sun variant after each
+        // init_island's order: opaque depth, opaque depth double, opaque, opaque double, depth, depth double, core, core double, fringe, fringe double; a sun variant after each
         // colour pipeline that has one (all but the depth pre-pass).
         struct V { PropVariant v; const char* name; const char* sunName; };
         static constexpr V kVariants[] = {
+            {PropVariant::OpaqueDepth, "opaque_depth", nullptr}, {PropVariant::OpaqueDepthDbl, "opaque_depth_dbl", nullptr},
             {PropVariant::Opaque, "opaque", "opaque_sun"}, {PropVariant::OpaqueDbl, "opaque_dbl", "opaque_dbl_sun"},
             {PropVariant::Depth, "depth", nullptr}, {PropVariant::DepthDbl, "depth_dbl", nullptr},
             {PropVariant::Core, "core", "core_sun"}, {PropVariant::CoreDbl, "core_dbl", "core_dbl_sun"},
