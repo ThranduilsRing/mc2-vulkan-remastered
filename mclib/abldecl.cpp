@@ -33,6 +33,7 @@
 
 #ifndef ABLEXEC_H
 #include"ablexec.h"
+#include"abl_bounds.h"
 #endif
 
 //***************************************************************************
@@ -57,6 +58,7 @@ extern long					NumStaticVariables;
 extern long					MaxStaticVariables;
 extern long*				StaticVariablesSizes;
 extern long*				EternalVariablesSizes;
+extern long					MaxEternalVariables;
 extern ABLModulePtr			CurLibrary;
 
 //***************************************************************************
@@ -662,10 +664,16 @@ void varOrFieldDeclarations (SymTableNodePtr routineIdPtr, long offset) {
 				idPtr->defn.info.data.varType = varType;
 				switch (varType) {
 					case VAR_TYPE_NORMAL:
-						totalSize += size;
+						// Checked sum: a wrapped total would slip past the 32000-byte local limit.
+						if (!abl::addWithinLimit(totalSize, size, 32000))
+							syntaxError(ABL_ERR_SYNTAX_TOO_MANY_LOCAL_VARIABLES);
 						idPtr->defn.info.data.offset = offset++;
 						break;
 					case VAR_TYPE_ETERNAL: {
+						// The slot must exist in both the eternal size table and the root stack.
+						if (!abl::tableHasRoom(eternalOffset, MaxEternalVariables) ||
+							!abl::tableHasRoom(eternalOffset, static_cast<long>(stackCount)))
+							syntaxError(ABL_ERR_SYNTAX_TOO_MANY_ETERNAL_VARS);
 						idPtr->defn.info.data.offset = eternalOffset;
 						//-----------------------------------
 						// Initialize the variable to zero...

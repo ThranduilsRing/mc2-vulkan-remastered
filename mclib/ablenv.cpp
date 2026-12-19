@@ -876,6 +876,8 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 		}
 		for (size_t w = 0; w < record.orderFlags.size(); ++w)
 			orderCallFlags[w] = record.orderFlags[w];
+		// Restoring in place clears quarantine, like a fresh load of the same save.
+		quarantine.reset();
 	}
 	if (fresh) {
 		ModuleRegistry[handle].numInstances++;
@@ -1055,9 +1057,7 @@ struct AblFrameScope {
 
 // Quarantine only this failed instance; existing tactical orders keep running. The frame's AblFrameScope has already unwound it.
 long ABLModule::stopAfterRuntimeError(mc2::czstring message) {
-	if (lastRuntimeError == message) ++runtimeErrorRepeats;
-	else { lastRuntimeError = message; runtimeErrorRepeats = 1; }
-	runtimeFailed = runtimeErrorRepeats >= 3;
+	const bool runtimeFailed = quarantine.noteError(message);
 	mc2::fmt::print_err("[ABL_FALLBACK] module={} file={} line={} action={} retain-orders message={}\n",
 		getName(), getFileName(), g_ablExec->execLineNumber, runtimeFailed ? "disable-instance" : "retry-instance", message);
 	fflush(stderr);
@@ -1066,7 +1066,7 @@ long ABLModule::stopAfterRuntimeError(mc2::czstring message) {
 }
 
 long ABLModule::execute (ABLParamPtr paramList) try {
-	if (runtimeFailed) return 0;
+	if (quarantine.failed) return 0;
 	AblFrameScope frame(ModuleRegistry[handle].fileName);
 
 	// Errored modules may contain malformed bytecode that underflows the VM stack.
@@ -1147,7 +1147,7 @@ long ABLModule::execute (ABLParamPtr paramList) try {
 
 	memcpy(&returnVal, &g_ablExec->returnValue, sizeof(StackItem));
 
-	runtimeErrorRepeats = 0;
+	quarantine.noteSuccess();
 	return(g_ablExec->execStatementCount);	
 } catch (const ABLRuntimeFailure& error) {
 	// A stock script keeps the shipped path: only the base stack-overflow throw ever reaches here, and it propagates as before.
@@ -1158,7 +1158,7 @@ long ABLModule::execute (ABLParamPtr paramList) try {
 //---------------------------------------------------------------------------
 
 long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionIdPtr) try {
-	if (runtimeFailed) return 0;
+	if (quarantine.failed) return 0;
 	AblFrameScope frame(ModuleRegistry[handle].fileName);
 
 	// OMNITECH-ABL-EXECEXPRESSION-RECON-1: skip errored-compile modules (see overload above).
@@ -1300,7 +1300,7 @@ long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionId
 
 	//-----------
 	// Summary...
-	runtimeErrorRepeats = 0;
+	quarantine.noteSuccess();
 	return(g_ablExec->execStatementCount);	
 } catch (const ABLRuntimeFailure& error) {
 	// A stock script keeps the shipped path: only the base stack-overflow throw ever reaches here, and it propagates as before.
@@ -1481,7 +1481,7 @@ int ABLModule::setStaticIntegerArray (char* name, int numValues, int* values) {
 	// Reject a count that does not fit the declared array (4 = not an array).
 	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
 		return(4);
-	if (numValues < 0 || static_cast<long>(sizeof(values[0])) * numValues > symbol->typePtr->size)
+	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
 		return(4);
 
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
@@ -1505,6 +1505,13 @@ int ABLModule::getStaticIntegerArray (char* name, int numValues, int* values) {
 	// beware!
 
 	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC)
+		return(0);
+
+	//-----------------------------------------------------------------
+	// Copy only from a real array, and never past its declared extent.
+	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
+		return(0);
+	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
 		return(0);
 
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
@@ -1533,7 +1540,7 @@ int ABLModule::setStaticRealArray (char* name, int numValues, float* values) {
 	// Reject a count that does not fit the declared array (4 = not an array).
 	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
 		return(4);
-	if (numValues < 0 || static_cast<long>(sizeof(values[0])) * numValues > symbol->typePtr->size)
+	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
 		return(4);
 
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
@@ -1557,6 +1564,13 @@ int ABLModule::getStaticRealArray (char* name, int numValues, float* values) {
 	// beware!
 
 	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC)
+		return(0);
+
+	//-----------------------------------------------------------------
+	// Copy only from a real array, and never past its declared extent.
+	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
+		return(0);
+	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
 		return(0);
 
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;

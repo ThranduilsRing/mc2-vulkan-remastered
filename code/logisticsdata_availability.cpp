@@ -86,7 +86,7 @@ long LogisticsData::updateAvailability()
 	if ( NO_ERR != file.open( purchaseFileName.c_str() ) )
 	{
 		const std::string error = std::format( "Couldn't open {}", purchaseFileName );
-		PAUSE((const_cast<char*>(error.c_str()) ));
+		PAUSE(("%s", error.c_str()));
 		return NO_PURCHASE_FILE;
 	}
 

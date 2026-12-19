@@ -179,7 +179,7 @@ void ablFatalCallback (long code, mc2::czstring s) {
 	for (int i = 0; i < slotCount; ++i) {
 		if (slots[i].hash == h) {
 			if (++slots[i].count <= kMaxPrints)
-				STOP((s));
+				STOP(("%s", s));
 			else if (slots[i].count == kMaxPrints + 1)
 				STOP(("[ABL] suppressing further identical errors (hash %08x): %s", h, s));
 			return;
@@ -192,7 +192,7 @@ void ablFatalCallback (long code, mc2::czstring s) {
 			code, g_ablExec->CurModule ? g_ablExec->CurModule->getName() : "(none)",
 			g_ablExec->execLineNumber, s ? s : "");
 		fflush(stderr);
-		STOP((s));
+		STOP(("%s", s));
 	} else if (!tableFull) {
 		tableFull = true;
 		STOP(("[ABL] fatal callback: %d unique errors tracked; further distinct messages suppressed", kSlots));
