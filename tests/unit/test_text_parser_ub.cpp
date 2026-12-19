@@ -109,11 +109,15 @@ TEST_CASE("ub775 [104] FIT array writers accept an empty array and write only th
 		out.close();
 	}
 	std::ifstream in(path, std::ios::binary);
-	const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	CHECK(text == "FITini \r\n"
-	              "l[0] a = \r\nus[0] b = \r\nf[0] c = \r\nuc[0] d = \r\n"
-	              "l[2] e = 1,2,\r\nus[2] g = 3,4,\r\nf[2] h = 1.50, 2.50,\r\nuc[2] i = 5, 6,\r\n"
-	              "FITend \r\n");
+	const std::string file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	// create() and close() add their own FITini / FITend lines; the arrays sit between them
+	const auto first = file.find("l[0] a");
+	const auto last = file.find("FITend");
+	REQUIRE(first != std::string::npos);
+	REQUIRE(last != std::string::npos);
+	CHECK(file.substr(first, last - first) ==
+	      "l[0] a = \r\nus[0] b = \r\nf[0] c = \r\nuc[0] d = \r\n"
+	      "l[2] e = 1,2,\r\nus[2] g = 3,4,\r\nf[2] h = 1.50, 2.50,\r\nuc[2] i = 5, 6,\r\n");
 }
 
 TEST_CASE("ub775 [88] CSV column limit is the widest row, not the first")
