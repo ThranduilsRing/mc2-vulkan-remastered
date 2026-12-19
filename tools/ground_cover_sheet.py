@@ -64,7 +64,7 @@ def launch_row(mission, variant, res) -> str:
     w, h = res.split("x")
     declare = " ".join(f"--env-declare {e}" for e in [f"MC2_WIDTH={w}", f"MC2_HEIGHT={h}", *env])
     return (f"gpu:{' '.join(env)} python3 scripts/run_visual_capture.py --mission {mission} --bookmarks tests/visual/bookmarks/{MISSIONS[mission]}.json "
-            f"--exe $I/mc2 --classic-assets --settle {SETTLE} --duration {DURATION} {declare} --out-dir $OUT/gc_{mission}_{variant}")
+            f"--exe $I/mc2.exe --classic-assets --settle {SETTLE} --duration {DURATION} {declare} --out-dir $OUT/gc_{mission}_{variant}")
 
 
 def build_rows(presets, missions, res) -> "list[str]":
