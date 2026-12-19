@@ -385,7 +385,7 @@ float3 reactiveWater(float2 worldXY, float pixelWidth, float2 flowDir, float riv
         float2 delta = worldXY - s.positionRadiusAge.xy;
         if (dot(delta, delta) < 224.0 * 224.0)
             result += wr_profile(delta, s.velocityType.xy, s.positionRadiusAge.z,
-                                 s.positionRadiusAge.w, s.velocityType.z, pixelWidth);
+                                 s.positionRadiusAge.w, s.velocityType.z, pixelWidth, s.velocityType.w);
         // Wading movers split a river's flow (glsl-studies 15): only the newest stamps of a mover's trail.
         if (riverAmt > 0.0 && s.velocityType.z > 0.5 && s.velocityType.z < 1.5 && s.positionRadiusAge.w < 0.5)
             result.xy += gsObstacleSlope(delta, flowDir, s.positionRadiusAge.z, time) * (riverAmt * (1.0 - smoothstep(0.2, 0.5, s.positionRadiusAge.w)));

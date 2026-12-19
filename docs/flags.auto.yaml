@@ -3462,6 +3462,14 @@ flags:
     owner: gameos
     doc: ""
     verified: true
+  - name: MC2_WATER_WAKE
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: gameos
+    doc: "WATER-WAKE look pick: 0 = A (main), 1 = B (head V, turn skew, foot rings), 2 = C (smoothed velocity)."
+    range: {lo: 0, hi: 2, style: clamp}
+    verified: true
   - name: MC2_WIDTH
     kind: Int
     default: 0

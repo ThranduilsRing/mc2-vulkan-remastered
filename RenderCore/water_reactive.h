@@ -44,15 +44,25 @@ class Buffer {
     struct Source {
         uintptr_t key = 0;
         float x = 0, y = 0, seen = 0, emitted = -10;
+        // WATER-WAKE B/C: smoothed velocity (EMA), its heading and a smoothed turn rate in [-1, 1] (+ = left).
+        float vx = 0, vy = 0, theta = 0, turn = 0, radius = 0;
+        bool hasTheta = false, vehicle = false;
     };
+    // Stable per-mover value in [0, 1): offsets the wake's noise so two movers do not share one wake.
+    static float seedOf(uintptr_t key) {
+        const uint32_t h = static_cast<uint32_t>((key >> 4) * 2654435761u);
+        return static_cast<float>((h >> 8) & 0xffffu) * (1.0f / 65536.0f);
+    }
     std::array<Event, kCapacity> events_{};
     std::array<Source, kCapacity> sources_{};
     uint32_t count_ = 0;
     float time_ = -1;
+    int mode_ = 0; // MC2_WATER_WAKE: 0 = A (legacy stamps), 1 = B (head V + trail + foot plants), 2 = C (smoothed velocity only)
     uint32_t submits_ = 0, wetVisible_ = 0, emitted_ = 0, wet_ = 0, vis_ = 0;
     float firstX_ = 0, firstY_ = 0, firstVx_ = 0, firstVy_ = 0;
 
 public:
+    void setMode(int mode) { mode_ = std::clamp(mode, 0, 2); }
     void clear() { count_ = 0; time_ = -1; sources_ = {}; }
     uint32_t size() const { return count_; }
     // Diagnostics for the once-per-second [WATER_REACTIVE v1] log; reset by takeStats.
@@ -109,6 +119,30 @@ public:
             const float scale = std::clamp(200.0f / std::max(std::hypot(vx, vy), 0.001f), 0.0f, 1.0f);
             vx *= scale; vy *= scale;
         }
+        float turn = 0;
+        if (mode_ != 0) {
+            // The presented position can step at the sim tick: a one-frame difference alternates 0 and spikes. Smooth it
+            // over ~0.3 s so the wake shape is steady, and derive the turn rate from the smoothed heading.
+            if (discontinuity) { source->vx = source->vy = source->turn = 0; source->hasTheta = false; }
+            else if (dt > 0) {
+                const float a = 1.0f - std::exp(-dt / 0.3f);
+                source->vx += (vx - source->vx) * a; source->vy += (vy - source->vy) * a;
+                const float speed = std::hypot(source->vx, source->vy);
+                const float b = 1.0f - std::exp(-dt / 0.4f);
+                if (speed > 8.0f) {
+                    const float th = std::atan2(source->vy, source->vx);
+                    if (source->hasTheta) {
+                        float d = th - source->theta;
+                        while (d > 3.14159265f) d -= 6.2831853f;
+                        while (d < -3.14159265f) d += 6.2831853f;
+                        source->turn += (std::clamp(d / dt, -1.0f, 1.0f) - source->turn) * b;
+                    }
+                    source->theta = th; source->hasTheta = true;
+                } else { source->turn -= source->turn * b; source->hasTheta = false; }
+            }
+            vx = source->vx; vy = source->vy; turn = source->turn;
+            source->radius = radius; source->vehicle = vehicle;
+        }
         source->x = x; source->y = y; source->seen = now;
         if (discontinuity) source->emitted = now; // No connecting wake on teleport/reappearance.
         if (now - source->emitted < (vehicle ? 0.25f : 0.55f)) return;
@@ -118,8 +152,21 @@ public:
             for (uint32_t i = 1; i < count_; ++i) events_[i - 1] = events_[i];
             --count_;
         }
+        // Type 1 = legacy full wake; B emits a trail stamp (type 4 + 0.4 turn: churn and foam only, no V).
+        const float type = !vehicle ? 0.0f : mode_ == 1 ? 4.0f + 0.4f * turn : 1.0f;
         events_[count_++] = {Stamp{{x, y, std::clamp(radius, 8.0f, 40.0f), 0},
-                                  {vx, vy, vehicle ? 1.0f : 0.0f, 0}}, key};
+                                  {vx, vy, type, mode_ == 1 ? seedOf(key) : 0.0f}}, key};
+    }
+
+    // Look B: a foot-down while wading puts one capillary ring at the foot (the walking rhythm).
+    void submitFootPlant(float now, float x, float y, float radius) {
+        if (mode_ != 1 || !std::isfinite(now) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(radius)) return;
+        advance(now);
+        if (count_ == kCapacity) {
+            for (uint32_t i = 1; i < count_; ++i) events_[i - 1] = events_[i];
+            --count_;
+        }
+        events_[count_++] = {Stamp{{x, y, std::clamp(radius, 8.0f, 40.0f), 0}, {0, 0, 0.0f, 0}}, 0};
     }
 
     // A weapon hit on water (stamp type 2: the splash crown). One-shot, not tied to a mover.
@@ -139,9 +186,20 @@ public:
         // Keep counts local for write-combined frame-ring memory; inactive indices/stamps are unread.
         std::array<uint32_t, kTiles> counts{};
         std::mdspan<uint32_t, std::extents<std::size_t, kTiles, kPerTile>> lists(out.indices.data());
-        for (uint32_t i = 0; i < count_; ++i) {
-            out.stamps[i] = events_[i].stamp;
-            const auto& p = events_[i].stamp.positionRadiusAge;
+        // Look B: one steady head stamp per live mover (the Kelvin V in the mover frame), after the trail events.
+        std::array<Stamp, kCapacity> heads{};
+        uint32_t nHeads = 0;
+        if (mode_ == 1) {
+            for (const auto& s : sources_) {
+                if (!s.key || !s.vehicle || count_ + nHeads >= kCapacity || time_ - s.seen > 0.3f) continue;
+                heads[nHeads++] = Stamp{{s.x, s.y, std::clamp(s.radius, 8.0f, 40.0f), 0.5f},
+                                        {s.vx, s.vy, 3.0f + 0.4f * s.turn, seedOf(s.key)}};
+            }
+        }
+        for (uint32_t i = 0; i < count_ + nHeads; ++i) {
+            const Stamp& st = i < count_ ? events_[i].stamp : heads[i - count_];
+            out.stamps[i] = st; // write-only: the frame-ring memory is write-combined
+            const auto& p = st.positionRadiusAge;
             const int x0 = static_cast<int>(std::floor((p[0] - kReach) / kTileWidth));
             const int x1 = static_cast<int>(std::floor((p[0] + kReach) / kTileWidth));
             const int y0 = static_cast<int>(std::floor((p[1] - kReach) / kTileWidth));

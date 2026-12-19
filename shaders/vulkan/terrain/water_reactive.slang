@@ -147,7 +147,7 @@ WR_INLINE float3 wr_crown(float2 d, float radius, float age, float pixelWidth) {
 // XY = normal slope, Z = foam weight; no displacement or history image. `vehicle` is the stamp type: 0 impact,
 // landing or standing mech (capillary packet), 1 moving mover (Kelvin wake), 2 weapon hit on water (splash crown).
 WR_INLINE float3 wr_profile(float2 d, float2 velocity, float radius, float age,
-                          float vehicle, float pixelWidth) {
+                          float vehicle, float pixelWidth, float seed) {
     float dist = length(d);
     if (dist >= 224.0f || age < 0.0f || age >= 3.0f) return float3(0.0f);
     float fade = smoothstep(0.0f, 0.12f, age) * (1.0f - smoothstep(1.2f, 2.8f, age));
@@ -155,12 +155,22 @@ WR_INLINE float3 wr_profile(float2 d, float2 velocity, float radius, float age,
     // Fade subpixel structure rather than aliasing it at the RTS zoom limit.
     fade *= 1.0f - smoothstep(5.0f, 18.0f, pixelWidth);
     float speed = length(velocity);
-    if (vehicle > 1.5f) {
+    // Stamp type: 0 ring, 1 legacy full wake (look A/C), 2 crown, 3 head (steady V in the mover frame), 4 trail (churn and
+    // foam only). Types 3 and 4 carry the smoothed turn rate (+ = left) as the offset of vehicle from its integer, and the
+    // per-mover seed in `seed`.
+    float ty = floor(vehicle + 0.5f);
+    float turn = clamp(vehicle - ty, -0.4f, 0.4f) * 2.5f;
+    bool isHead = ty > 2.5f && ty < 3.5f, isTrail = ty > 3.5f;
+    if (isHead && speed <= 3.0f) return float3(0.0f);
+    if (isTrail) fade = smoothstep(0.0f, 0.35f, age) * (1.0f - smoothstep(1.2f, 2.8f, age)) * (1.0f - smoothstep(160.0f, 224.0f, dist))
+                      * (1.0f - smoothstep(5.0f, 18.0f, pixelWidth));
+    if (isHead) fade *= smoothstep(3.0f, 14.0f, speed);
+    if (ty > 1.5f && ty < 2.5f) {
         float crownFade = 1.0f - smoothstep(160.0f, 224.0f, dist);
         return wr_crown(d, radius, age, pixelWidth) * float3(1.0f, 1.0f, 1.0f)
              * (smoothstep(0.0f, 0.05f, age) * crownFade * (1.0f - smoothstep(5.0f, 18.0f, pixelWidth)));
     }
-    if (vehicle > 0.5f && speed > 3.0f) {
+    if (ty > 0.5f && speed > 3.0f) {
         // Kelvin ship wake, MIT-adapted from gokayfem/glsl-studies liquids/lib/07 (constants verbatim). The mover frame
         // is the study's boat frame (+y forward) in hull units: the study hull is 0.444 long, ours is 2*radius.
         float2 heading = velocity / speed;
@@ -171,10 +181,11 @@ WR_INLINE float3 wr_profile(float2 d, float2 velocity, float radius, float age,
         float root = sqrt(max(0.0f, 1.0f - 8.0f * ratio * ratio));
         float k1 = 2.0f * ratio / (1.0f + root), k2 = min(4.0f, (1.0f + root) / max(0.006f, 4.0f * ratio));
         float spd = 30.0f / speed;
-        float K = 33.0f * clamp(spd * spd, 0.25f, 2.5f);   // study's 33 is g/U^2: wavelength grows with speed squared
+        // Study's 33 is g/U^2: wavelength grows with speed squared. The head widens the range so a run is a narrower V.
+        float K = 33.0f * clamp(spd * spd, isHead ? 0.10f : 0.25f, 2.5f);
         float c1 = sqrt(1.0f + k1 * k1), c2 = sqrt(1.0f + k2 * k2);
-        float modulation = gs_terrain(7.0f * float2(qx, qy) + float2(0.12f * age, 0.0f));
-        float pa = K * c1 * (aft - ax * k1);
+        float modulation = gs_terrain(7.0f * float2(qx, qy) + float2(0.12f * age + 37.0f * seed, 11.0f * seed));
+        float pa = K * c1 * (aft - ax * k1) + 1.5f * seed;
         float pb = K * c2 * (aft - ax * k2) + 0.48f * (modulation - 0.5f);
         float pixel = pixelWidth / unit;
         float filterA = exp(-0.12f * pow(K * pixel * (1.0f + k1 * k1), 2.0f));
@@ -183,6 +194,9 @@ WR_INLINE float3 wr_profile(float2 d, float2 velocity, float radius, float age,
         // Analytic gradient of the study's height (stationary phase: the amplitude gradient is dropped).
         float ampA = 0.012f * 33.0f * fan * filterA * cos(pa) * c1;
         float ampB = 0.008f * 33.0f * fan * (0.61f + 0.66f * modulation) * smoothstep(0.08f, 0.31f, ratio) * filterB * cos(pb) * c2;
+        // A turning mover leans on its outer arm: that arm is stronger, the inner one weaker.
+        float skew = isHead ? clamp(1.0f + 0.45f * turn * (qx < 0.0f ? 1.0f : -1.0f), 0.3f, 1.6f) : 1.0f;
+        ampA *= skew; ampB *= skew;
         float hx = -(qx < 0.0f ? -1.0f : 1.0f) * (ampA * k1 + ampB * k2), hy = -(ampA + ampB);
         float2 slope = side * hx + heading * hy;
         // Churn stream and V bow foam lines.
@@ -195,6 +209,8 @@ WR_INLINE float3 wr_profile(float2 d, float2 velocity, float radius, float age,
         float bow = exp(-abs(ax - (0.055f + 0.26f * max(0.0f, 0.10f - qy))) / (0.008f + 0.006f * af + 0.7f * pixel))
                   * smoothstep(-0.70f, -0.13f, qy) * (1.0f - smoothstep(0.04f, 0.15f, qy));
         float foam = stirred * smoothstep(0.25f, 0.66f, turbulent) + bow * (0.30f + 0.62f * turbulent);
+        if (isHead) foam = bow * (0.30f + 0.62f * turbulent);   // the head carries the V and the bow; the trail carries the churn
+        if (isTrail) { foam = stirred * smoothstep(0.25f, 0.66f, turbulent); slope = float2(0.0f); }
         return float3(slope * fade, clamp(1.30f * foam, 0.0f, 0.97f) * fade);
     }
     // Capillary packet: the study's pool at the stamp, sized by the mover radius (13 -> the study's own 33.8 units/unit).
