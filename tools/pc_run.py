@@ -467,13 +467,17 @@ def plan(row: str, ctx: Ctx) -> Step:
     if r.startswith("toybeam:"):
         # LOOK-TGT-A (look-neutral): every shot with its beams and without (`--fx none`: the toy ignores an unknown name, the last --fx wins),
         # then beam width / flash size / hierarchy per pair against the review's reference table (toybeam/beam_table.md).
+        # One fx per scene: a scene with every fx draws all beams at once and the table cannot tell them apart ("all" = the four beam fx).
         f = (r.split(":") + ["", "", "", ""])[1:5]
-        d = str(out / "toybeam")
-        argv = [PY, "tools/toy_scene/fx_sheet.py", "--exe", ctx.toy_exe, "--cwd", inst, "--out", d, "--fx", f[0] or "laser,mlaser,pulse,mpulse",
-                "--presets", f[1] or "day", "--res", f[2] or "1920x1080", "--cameras", f[3] or "game;low;close", "--gpu", LANE_GPU,
-                "--ab", "fire=", "bg=--fx none"]
-        return Step(r, name, "game", [{"argv": argv, "env": GPU_ENV}, {"argv": [PY, "tools/toy_scene/beam_readability.py", "batch", d]}], 1800,
-                    needs_toy=True)
+        fxs = [x for x in (f[0] if f[0] not in ("", "all") else "laser,mlaser,pulse,mpulse").split(",") if x]
+        cmds = []
+        for fx in fxs:
+            d = str(out / "toybeam" / fx)
+            argv = [PY, "tools/toy_scene/fx_sheet.py", "--exe", ctx.toy_exe, "--cwd", inst, "--out", d, "--fx", fx,
+                    "--presets", f[1] or "day", "--res", f[2] or "1920x1080", "--cameras", f[3] or "game;low;close", "--gpu", LANE_GPU,
+                    "--ab", "fire=", "bg=--fx none"]
+            cmds += [{"argv": argv, "env": GPU_ENV}, {"argv": [PY, "tools/toy_scene/beam_readability.py", "batch", d]}]
+        return Step(r, name, "game", cmds, 1800 * len(fxs), needs_toy=True)
     if r.startswith("ab:"):
         return Step(r, name, "game", [], 3600, prep="ab", note="builds the before ref in a scratch worktree (sccache), captures both arms, compares")
     if r.startswith("nvprof:"):
