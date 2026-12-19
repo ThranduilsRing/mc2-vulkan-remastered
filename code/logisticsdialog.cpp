@@ -328,6 +328,7 @@ int LogisticsOKDialog::handleMessage( unsigned long, unsigned long who )
 void	LogisticsOKDialog::setText( int textID, int CancelButton, int OKButton )
 {
 	textObjects[0].setText( textID );
+	setDefsElementText( "game.mcl_dialog.text.text", textObjects[0].textString() );
 	buttons[0].setText( CancelButton );
 	buttons[1].setText( OKButton );
 
@@ -336,6 +337,8 @@ void	LogisticsOKDialog::setText( int textID, int CancelButton, int OKButton )
 void				LogisticsOKDialog::setText( mc2::czstring mainText )
 {
 	textObjects[0].setText( mainText );
+	// the defs page draws the fit's static prompt ("quit") unless its text element is overridden too
+	setDefsElementText( "game.mcl_dialog.text.text", textObjects[0].textString() );
 }
 
 
