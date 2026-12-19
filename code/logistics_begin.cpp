@@ -483,7 +483,7 @@ void Logistics::playFullScreenVideo( mc2::czstring fileName )
 	// automated boot reaches the bay/purchase screens deterministically instead
 	// of sitting on the intro for the capture window. Only with MC2_MENU_CANARY_SKIP_INTRO:
 	// run_smoke --via-menu boots the campaign too and plays the videos like a player.
-	if ( ( mc2::gate::isNonEmpty<"MC2_BOOT_TO_BAY">() || mc2::gate::isNonEmpty<"MC2_BOOT_LOAD_SAVE">() ) && mc2::gate::get<"MC2_MENU_CANARY_SKIP_INTRO">() )
+	if ( harnessSkipsVideos( mc2::gate::isNonEmpty<"MC2_BOOT_TO_BAY">(), mc2::gate::isNonEmpty<"MC2_BOOT_LOAD_SAVE">(), mc2::gate::get<"MC2_MENU_CANARY_SKIP_INTRO">() ) )
 	{
 		MC2_EVENT(Core, "VIDEO", 1, "event=skip name={} reason=boot_to_bay", std::string_view( fileName ));
 		return;
@@ -505,6 +505,7 @@ void Logistics::playFullScreenVideo( mc2::czstring fileName )
 	movieRect.bottom = Environment.screenHeight;
 
 	bMovie = std::make_unique_for_overwrite<MC2Movie>();
+	movieSkip.reset();
 	bMovie->init(path,movieRect,true);
 	MC2_EVENT(Core, "VIDEO", 1, "event=play name={}", std::string_view( fileName ));
 
