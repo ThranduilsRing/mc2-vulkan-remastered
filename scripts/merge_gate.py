@@ -1872,7 +1872,10 @@ def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, ti
                 stage_table=[dict(name=n, status=r["status"], seconds=round(r.get("seconds", 0.0), 1),
                                   scheduler_wait_s=round(r.get("scheduler_wait_seconds", 0.0), 1))
                              for n, r in sorted(ROW_RESULTS.items(), key=lambda kv: -kv[1].get("seconds", 0.0))],
-                not_run=[n for n, _, _ in steps if n not in ROW_RESULTS and n not in skipped],
+                # N/A rows (MC2_GATE_NA: the diff has no inputs for them) are recorded apart, never as not_run: the push guard
+                # (main_red_alarm) refuses any not_run, so a test-only tip passed and was still refused (merge-1218-185750).
+                not_applicable=[n for n, _, e in steps if e.get("MC2_GATE_NA") and n not in ROW_RESULTS],
+                not_run=[n for n, _, e in steps if n not in ROW_RESULTS and n not in skipped and not e.get("MC2_GATE_NA")],
                 failed=[dict(name=n, status=s) for n, s in FAILED_STAGES],
                 crashes=list(CRASHES),
                 advisory=[dict(name=n, status=r["status"]) for n, r in ROW_RESULTS.items() if r["status"].startswith(ADVISORY_PREFIX)],

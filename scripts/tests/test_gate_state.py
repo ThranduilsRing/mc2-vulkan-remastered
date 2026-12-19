@@ -594,3 +594,17 @@ def test_queue_tooling_is_not_a_runtime_input():
     assert gate.change_domains(["tools/ops/merge_run.py", "tools/ops/dispatch.py", "tools/claudewatch/app.py", "scripts/tests/conftest.py"]) == {"tooling"}
     for p in ("tools/pc_run.py", "scripts/smoke_lib/host_lease.py", "scripts/merge_gate.py", "code/mech.cpp"):
         assert gate.change_domains([p]) == {"engine"}, p
+
+
+def test_na_rows_are_not_applicable_not_not_run(tmp_path):
+    """merge-1218-185750: a test-only tip gated PASS but main_red_alarm refused the push on not_run=[deploy, mission-load, tier1] (all N/A)."""
+    gate.ROW_RESULTS.clear()
+    gate.FAILED_STAGES.clear()
+    gate.ROW_RESULTS["contracts"] = dict(status="PASS", seconds=1.0)
+    steps = [("contracts", [], {}), ("deploy", [], {"MC2_GATE_NA": "1"}), ("tier1", [], {"MC2_GATE_NA": "1"}), ("mission-load", [], {})]
+    out = tmp_path / "gate-verdict.json"
+    gate.write_verdict([out], head="h", branch="b", verdict="PASS", steps=steps, skipped=[], artifacts={}, timings={}, cleanup_errors=[])
+    d = json.loads(out.read_text())
+    assert d["not_applicable"] == ["deploy", "tier1"]
+    assert d["not_run"] == ["mission-load"]   # a required row that is neither run nor N/A still blocks the push
+    gate.ROW_RESULTS.clear()
