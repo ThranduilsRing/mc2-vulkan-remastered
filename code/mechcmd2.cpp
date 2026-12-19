@@ -1,3 +1,4 @@
+#include "mech_load_bounds.h"
 #include "Platform/Memory.hpp"
 #include "steady_ticks.h"
 #include "vk_scene_renderer.h"
@@ -549,6 +550,7 @@ void __stdcall InitializeGameEngine()
 				long result = systemFile.readIdLong("NumFastFiles",maxFastFiles);
 				if (result != NO_ERR)
 					maxFastFiles = 0;
+				maxFastFiles = mc2::mech_load::sanitizeFastFileCount(maxFastFiles);	// negative or huge counts would fail the allocation below
 	
 				if (maxFastFiles)
 				{
