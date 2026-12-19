@@ -7,7 +7,7 @@ writes them beside the mission as mc1_<stem>.drive.json. It never touches the .f
 decides the objectives.
 
 File format ({"<stem>": {...}}): "goto" = "X,Y" of the first target (what tools/play_mission.py --goto takes);
-"targets" = ordered list of {objective, kind, x, y, ref}, kind = destroy | capture | area | group | marker.
+"targets" = ordered list of {objective, kind, x, y, ref}, kind = destroy | capture | area | group | part | marker.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 from . import abl_text
+from .actor_ids import MC1_LOOSE_BASE
 from .geom import anchor_cell, cell_center_world, vertex_of
 from .mission_src import Mc1Mission
 
@@ -56,6 +57,8 @@ def _group_centroid(mission: Mc1Mission, commander: int, group: int) -> tuple[fl
 def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: int) -> list[dict]:
     """Ordered targets (by objective index, then script order). `anchors`: (block, vertex) -> placement Anchor."""
     found: list[dict] = []
+    placed = {m for g in mission.groups for m in g.mates if m}
+    loose = [p for p in mission.parts if p.index not in placed and p.exists and p.commander_id in (0, 1, 2)]
     for src in sources:
         calls = abl_text.find_calls(src)
         for obj, start, end in _segments(src):
@@ -72,6 +75,9 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                     if a is not None:
                         items.append((c.name_start, {"kind": "capture" if captured else "destroy", "x": a.x, "y": a.y,
                                                      "ref": f"building {m[0].group(1)},{m[1].group(1)}"}))
+                elif low in ("isdead", "mc1isdead", "getobjectposition") and c.args and _INT.match(c.args[0])                         and 0 <= int(c.args[0]) - MC1_LOOSE_BASE < len(loose):
+                    p = loose[int(c.args[0]) - MC1_LOOSE_BASE]   # an ungrouped mover named 512000 + k (0205 train cars)
+                    items.append((c.name_start, {"kind": "part", "x": p.x, "y": p.y, "ref": f"part {p.index} (loose {int(c.args[0])})"}))
                 elif low in ("isdead", "isdeadorfled", "numdead", "mc1isdead", "mc1numdead", "mc1isdeadorfled") and c.args:
                     g = _GROUP.match(c.args[0])
                     pos = g and _group_centroid(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2)))
