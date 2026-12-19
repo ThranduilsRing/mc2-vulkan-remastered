@@ -1165,6 +1165,10 @@ def affected_plan(steps, paths, full=False):
         and Path(p).suffix.lower() in (".cpp", ".h", ".hpp", ".inc")) for p in paths)
     game = bool(domains & {"engine", "shaders", "art"})
     sim = "engine" in domains
+    # C++ test sources (tests/unit, tests/contract) are what the harnesses row builds and runs, though they are tooling
+    # for every runtime row (merge-1218-183746: a tests/unit-only tip SKIPped harnesses and ended PARTIAL).
+    harness = sim or any(p.replace("\\", "/").lower().startswith("tests/") and (
+        Path(p).suffix.lower() in (".cpp", ".h", ".hpp", ".inc") or Path(p).name.lower() == "cmakelists.txt") for p in paths)
     selected = []
     names = {step[0] for step in steps}
     shared_smokes = {"determinism-" + WINDOWED_DETERMINISM}
@@ -1176,9 +1180,12 @@ def affected_plan(steps, paths, full=False):
         if not full:
             if (name.startswith("determinism-") and not sim) or (name.startswith("saveload-") and not (sim or "art" in domains or classic_saves)):
                 reason = "diff has no engine/simulation inputs (" + ", ".join(sorted(domains)) + ")"
+                if not game:
+                    env["MC2_GATE_NA"] = "1"   # no runtime input at all: N/A, never PARTIAL
             elif name not in ("contracts", "pytest", "harnesses") and not game:
                 reason = "docs/tooling-only diff has no runtime inputs"
-            elif name == "harnesses" and not sim:
+                env["MC2_GATE_NA"] = "1"   # a game row cannot judge a diff with no runtime inputs: N/A, never PARTIAL
+            elif name == "harnesses" and not harness:
                 reason = "diff has no C++ harness inputs"
                 env["MC2_GATE_NA"] = "1"   # not applicable: N/A for the verdict (verdict_of), never PARTIAL
         if name == "editor":

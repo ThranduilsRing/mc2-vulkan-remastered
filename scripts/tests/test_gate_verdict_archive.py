@@ -60,3 +60,21 @@ def test_affected_plan_marks_harness_na_for_docs_diff():
     out = merge_gate.affected_plan(steps, ["docs/a.md"])
     env = dict((n, e) for n, _, e in out)["harnesses"]
     assert env.get("MC2_GATE_NA") == "1" and env.get("MC2_GATE_SKIP_REASON")
+
+
+def test_test_only_cpp_tip_runs_harnesses_and_passes(monkeypatch):
+    # merge-1218-183746: a tests/unit-only tip (issue #60 regression test) SKIPped harnesses and its game rows ended PARTIAL.
+    monkeypatch.setattr(merge_gate, "ROW_RESULTS", {})
+    out = merge_gate.affected_plan(merge_gate.plan(6), ["tests/unit/test_mech_loadout_stock.cpp"])
+    env = {n: e for n, _, e in out}
+    assert not env["harnesses"].get("MC2_GATE_SKIP_REASON") and not env["contracts"].get("MC2_GATE_SKIP_REASON")
+    skipped = [n for n, e in env.items() if e.get("MC2_GATE_SKIP_REASON")]
+    assert skipped and all(env[n].get("MC2_GATE_NA") == "1" for n in skipped)
+    assert merge_gate.verdict_of(0, out, failed=[]) == ("PASS", [])
+
+
+def test_runtime_diff_skipped_rows_stay_partial(monkeypatch):
+    monkeypatch.setattr(merge_gate, "ROW_RESULTS", {})
+    out = merge_gate.affected_plan(merge_gate.plan(6), ["shaders/terrain.frag"])
+    assert not any(e.get("MC2_GATE_NA") for n, _, e in out if n != "harnesses")
+    assert merge_gate.verdict_of(0, out, failed=[])[0] == "PARTIAL"
