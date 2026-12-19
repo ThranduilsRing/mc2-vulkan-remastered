@@ -318,12 +318,24 @@ float rtMoverSunVisibility(float3 worldPos, float3 N, float3 sun) {   // raw vis
 // 2 = movers only (look C: static props and trees reach a tree through the raster tree-object map and the baked static map).
 float rtTreeSunVisibility(float3 worldPos, float3 N, float3 sun, int mode) {
     if (mode == 0 || moverShadowFloor(0.4) >= 0.999) return rtMoverSunVisibility(worldPos, N, sun);
+    RT_CENSUS(RT_CENSUS_PIXELS);
+    RT_CENSUS_IF(!(dot(N, sun) > 0.0), RT_CENSUS_TREE_NDOTL_SKIP);
     if (dot(N, sun) <= 0.0) return 1.0;
     SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
     float v = 1.0;
     if (mode == 1 && sunShadowFloor(0.4) < 0.999 && RT_SUN_PROP_MASK != 0) {
         v = terrainSunVisibility(worldPos, moverFrame.sun);
-        if (v < 0.0) v = rtSunRayBlocked(g.origin, g.L) ? 0.0 : 1.0;
+        RT_CENSUS_IF(v >= 0.0, RT_CENSUS_SUN_CACHE_HIT);
+        RT_CENSUS_IF(v == 0.0, RT_CENSUS_TREE_CACHE_SHADOWED);
+        RT_CENSUS_IF(v < 0.0 && rtCensusMiss == 1, RT_CENSUS_TREE_MISS_UNUSABLE);
+        RT_CENSUS_IF(v < 0.0 && rtCensusMiss == 2, RT_CENSUS_TREE_MISS_ABOVE);
+        RT_CENSUS_IF(v < 0.0 && rtCensusMiss == 3, RT_CENSUS_TREE_MISS_OTHER);
+        RT_CENSUS_IF(v < 0.0, RT_CENSUS_TREE_HARD_RAY);
+        if (v < 0.0) {
+            bool blocked = rtSunRayBlocked(g.origin, g.L);
+            RT_CENSUS_IF(blocked, RT_CENSUS_TREE_HARD_BLOCKED);
+            v = blocked ? 0.0 : 1.0;
+        }
     }
     return v > 0.0 ? min(v, rtSunMoverVisibility(g)) : v;
 }

@@ -12,13 +12,14 @@
 namespace census = mc2vk::rt::census;
 
 TEST_CASE("rt ray census/layout: slots per pass, word index, binding after the bake's 14/15") {
-    CHECK(census::kSlots == 16);
-    CHECK(census::kPasses == 2);
-    CHECK(census::kWords == 32);
+    CHECK(census::kSlots == 24);
+    CHECK(census::kPasses == 3);
+    CHECK(census::kWords == 72);
     CHECK(census::kBinding == 16);
     CHECK(census::wordIndex(0, census::kPixels) == 0);
-    CHECK(census::wordIndex(1, census::kPixels) == 16);
-    CHECK(census::wordIndex(1, census::kLampUnblocked) == 31);
+    CHECK(census::wordIndex(1, census::kPixels) == 24);
+    CHECK(census::wordIndex(1, census::kLampUnblocked) == 39);
+    CHECK(census::wordIndex(2, census::kTreeHardBlocked) == 71);
     CHECK(census::kSlotNames[census::kTreeRay] == "tree_ray");
     CHECK(census::kPassNames[1] == "shadow_resolve");
 }
@@ -48,7 +49,8 @@ TEST_CASE("rt ray census/window: counters wrap without a huge delta") {
 TEST_CASE("rt ray census/window: invalid input gives no line") {
     std::array<uint32_t, census::kWords> a{};
     std::array<uint32_t, 3> shortSpan{};
-    CHECK(census::formatWindow(2, a, a, 1).empty());
+    CHECK(census::formatWindow(3, a, a, 1).empty());
+    CHECK(!census::formatWindow(2, a, a, 1).empty());   // the tree pass (TT-0)
     CHECK(census::formatWindow(0, a, a, 0).empty());
     CHECK(census::formatWindow(0, shortSpan, a, 1).empty());
 }

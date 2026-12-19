@@ -30,15 +30,24 @@ inline constexpr uint32_t kLampShortSkip = 12;   // RT_CENSUS_LAMP_SHORT_SKIP
 inline constexpr uint32_t kLampPropRays = 13;    // RT_CENSUS_LAMP_PROP_RAYS
 inline constexpr uint32_t kLampMoverRays = 14;   // RT_CENSUS_LAMP_MOVER_RAYS
 inline constexpr uint32_t kLampUnblocked = 15;   // RT_CENSUS_LAMP_UNBLOCKED
-inline constexpr uint32_t kSlots = 16;    // RT_CENSUS_SLOTS
-inline constexpr uint32_t kPasses = 2;    // RT_CENSUS_PASSES: 0 terrain patches, 1 ShadowResolve
+inline constexpr uint32_t kTreeRasterZero = 16;      // RT_CENSUS_TREE_RASTER_ZERO
+inline constexpr uint32_t kTreeNdotLSkip = 17;       // RT_CENSUS_TREE_NDOTL_SKIP
+inline constexpr uint32_t kTreeCacheShadowed = 18;   // RT_CENSUS_TREE_CACHE_SHADOWED
+inline constexpr uint32_t kTreeMissUnusable = 19;    // RT_CENSUS_TREE_MISS_UNUSABLE
+inline constexpr uint32_t kTreeMissAbove = 20;       // RT_CENSUS_TREE_MISS_ABOVE
+inline constexpr uint32_t kTreeMissOther = 21;       // RT_CENSUS_TREE_MISS_OTHER
+inline constexpr uint32_t kTreeHardRay = 22;         // RT_CENSUS_TREE_HARD_RAY
+inline constexpr uint32_t kTreeHardBlocked = 23;     // RT_CENSUS_TREE_HARD_BLOCKED
+inline constexpr uint32_t kSlots = 24;    // RT_CENSUS_SLOTS
+inline constexpr uint32_t kPasses = 3;    // RT_CENSUS_PASSES: 0 terrain patches, 1 ShadowResolve, 2 tree receivers (color_prop_tier1)
 inline constexpr uint32_t kWords = kSlots * kPasses;
 inline constexpr uint32_t kBinding = 16;  // the sun set's binding for the counter buffer (after the bake's 14 / 15)
 
 inline constexpr std::array<std::string_view, kSlots> kSlotNames = {
     "pixels", "ndotl_skip", "ceil_skip", "sun_cache_hit", "sun_ring", "sun_ring_rays", "sun_ring_ceil_out", "sun_single_ray",
-    "mover_ray", "tree_ray", "tree_floor_skip", "lamp_call", "lamp_short_skip", "lamp_prop_rays", "lamp_mover_rays", "lamp_unblocked"};
-inline constexpr std::array<std::string_view, kPasses> kPassNames = {"terrain", "shadow_resolve"};
+    "mover_ray", "tree_ray", "tree_floor_skip", "lamp_call", "lamp_short_skip", "lamp_prop_rays", "lamp_mover_rays", "lamp_unblocked",
+    "tree_raster_zero", "tree_ndotl_skip", "tree_cache_shadowed", "tree_miss_unusable", "tree_miss_above", "tree_miss_other", "tree_hard_ray", "tree_hard_blocked"};
+inline constexpr std::array<std::string_view, kPasses> kPassNames = {"terrain", "shadow_resolve", "tree"};
 
 constexpr uint32_t wordIndex(uint32_t pass, uint32_t slot) { return pass * kSlots + slot; }
 

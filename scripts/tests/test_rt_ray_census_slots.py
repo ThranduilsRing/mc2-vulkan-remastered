@@ -28,17 +28,17 @@ def header_slots():
 def test_slot_numbers_match_header():
     g = glsl_slots()
     h = header_slots()
-    assert len(h) == 16
+    assert len(h) == 24
     for name, value in h.items():
         assert g[name] == value, name
-    assert g["SLOTS"] == 16 and g["PASSES"] == 2
-    assert sorted(h.values()) == list(range(16))
+    assert g["SLOTS"] == 24 and g["PASSES"] == 3
+    assert sorted(h.values()) == list(range(24))
 
 
 def test_header_names_cover_every_slot():
     text = HDR.read_text(encoding="utf-8")
     names = re.search(r"kSlotNames = \{(.*?)\};", text, re.S).group(1)
-    assert len(re.findall(r'"[a-z_0-9]+"', names)) == 16
+    assert len(re.findall(r'"[a-z_0-9]+"', names)) == 24
 
 
 def test_census_is_compiled_out_by_default():
@@ -56,11 +56,11 @@ def test_census_binding_is_conditional_and_bake_slots_kept():
     assert "bindings[n] = {14," in text and "bindings[n + 1] = {15," in text
 
 
-def test_census_calls_only_in_terrain_and_resolve_passes():
+def test_census_calls_only_in_terrain_resolve_and_tree_passes():
     passes = {}
     for p in (ROOT / "shaders").rglob("*"):
         if p.suffix in (".frag", ".slang", ".glsl", ".comp", ".vert") and p.is_file():
             m = re.search(r"#define MC2_RT_RAY_CENSUS_PASS (\d+)", p.read_text(encoding="utf-8", errors="replace"))
             if m:
                 passes[p.name] = int(m.group(1))
-    assert passes == {"terrain_tier1_baked.frag.slang": 0, "screen_shadow_csm.frag.slang": 1}
+    assert passes == {"terrain_tier1_baked.frag.slang": 0, "screen_shadow_csm.frag.slang": 1, "color_prop_tier1.frag.slang": 2}

@@ -23,8 +23,18 @@
 #define RT_CENSUS_LAMP_PROP_RAYS    13  // lamp rim rays against the static props
 #define RT_CENSUS_LAMP_MOVER_RAYS   14  // lamp rim rays against the movers TLAS
 #define RT_CENSUS_LAMP_UNBLOCKED    15  // lamp calls whose rays all missed: visibility 1.0, mix(1, 1, lit) == 1 exactly, the rays changed no bit
-#define RT_CENSUS_SLOTS             16
-#define RT_CENSUS_PASSES            2   // MC2_RT_RAY_CENSUS_PASS: 0 terrain patches, 1 ShadowResolve (screen_shadow_rt)
+// TT-0 tree-receiver census (pass 2, color_prop_tier1.frag treeVisibility -> rtTreeSunVisibility look B). Slot 0 counts the tree fragments that asked for the
+// sun ray, slot 3 the cache hits; the rest are below.
+#define RT_CENSUS_TREE_RASTER_ZERO     16  // tree fragments whose raster visibility was already 0: the ray was not asked
+#define RT_CENSUS_TREE_NDOTL_SKIP      17  // dot(N, sun) <= 0: answered 1 without a cache read or ray
+#define RT_CENSUS_TREE_CACHE_SHADOWED  18  // cache hit that answered 0 (the other hits are lit: slot 3 minus this)
+#define RT_CENSUS_TREE_MISS_UNUSABLE   19  // cache miss: footprint / not ready / sun mismatch / off the map / chunk not baked
+#define RT_CENSUS_TREE_MISS_ABOVE      20  // cache miss: usable cell, the fragment is above the cell ceiling + tolerance (canopy over the terrain)
+#define RT_CENSUS_TREE_MISS_OTHER      21  // cache miss: edge cell (word 0) or below the cell floor
+#define RT_CENSUS_TREE_HARD_RAY        22  // hard rays against the 0x0C static props actually issued (= the three misses)
+#define RT_CENSUS_TREE_HARD_BLOCKED    23  // of those, rays that hit a static prop
+#define RT_CENSUS_SLOTS             24
+#define RT_CENSUS_PASSES            3   // MC2_RT_RAY_CENSUS_PASS: 0 terrain patches, 1 ShadowResolve (screen_shadow_rt), 2 tree receivers (color_prop_tier1)
 
 #if defined(MC2_RT_RAY_CENSUS) && defined(MC2_RT_RAY_CENSUS_PASS)
 // Binding 16 of the sun set: after the bake's 14/15 so the bake layout (kSunBakeBindings) keeps its slots. Host: vk_rt_descriptors.h.

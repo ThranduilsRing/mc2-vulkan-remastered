@@ -168,6 +168,7 @@ float propCoverage(float a, float lod) {
 #include "terrain/debug_view.slang"   // before rt_sun_shadow.slang: a hidden category drops out of the sun ray's instance mask
 #ifdef MC2_RT_SUN_SHADOWS
 #define MC2_SUN_TLAS_SET 2
+#define MC2_RT_RAY_CENSUS_PASS 2   // TT-0 census pass id: tree receivers (rt_ray_census.glsl; inert unless MC2_RT_RAY_CENSUS)
 #include "include/rt_sun_shadow.slang"   // mechs are not in the raster mover map: the sun ray traces them, as on the terrain
 #endif
 [[vk::binding(14, 0)]] Sampler2DShadow uTreeObjectMap;
@@ -200,6 +201,7 @@ float treeVisibility(float3 N) {
     }
 #ifdef MC2_RT_SUN_SHADOWS
     // The ray returns [0,1]: where raster visibility is already 0 it cannot change the result, so skip the trace.
+    RT_CENSUS_IF(!(visibility > 0.0) && kPlanarReflection == 0 && uT.enableShadows != 0, RT_CENSUS_TREE_RASTER_ZERO);
     if (visibility > 0.0 && kPlanarReflection == 0 && uT.enableShadows != 0) {
         int rayMode = (kTreeSunRay != 0 && kTreeSunNear > 0 && distance(vWorldPos, uFrame.cameraWorldPos.xyz) < float(kTreeSunNear)) ? 0 : kTreeSunRay;
         visibility = min(visibility, rayMode == 0 ? rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz) : rtTreeSunVisibility(vWorldPos, N, moverFrame.sun.xyz, rayMode));
