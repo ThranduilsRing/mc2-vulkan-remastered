@@ -10,6 +10,7 @@
 #include "../mclib/file.h"
 #include "../code/net/user_paths.h"
 #include "GuiWindowPolicy.h"
+#include "Gates/render_options.h"
 #include "TuneMode.h"
 #include <optional>
 #include "mc2fmt.h"
@@ -479,7 +480,7 @@ void GuiRuntime::NewFrame() {
             ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
         }
         const float scale = gui_window_policy::scaleForHeight(ImGui::GetIO().DisplaySize.y);
-        ImGui::GetIO().FontDefault->Scale = scale;
+        gui_window_policy::applyTextScale(ImGui::GetIO(), scale, mc2::options::current().textScale);
         ImGui::GetStyle() = s_unscaledStyle;
         ImGui::GetStyle().ScaleAllSizes(scale);
     }
