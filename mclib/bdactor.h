@@ -517,7 +517,7 @@ class BldgAppearance : public ObjectAppearance
 		
 		virtual void setObjStatus (long oStatus);
 		
-		virtual long calcCellsCovered (glm::vec3& pos, short* cellList);
+		virtual long calcCellsCovered (glm::vec3& pos, short* cellList, float* worldXY = nullptr);
 
 		void markTerrain(const mc2::movegrid::MoveCellGrid& grid, int type, int counter) override;
 		
