@@ -2163,6 +2163,18 @@ static void updatePropsNow(uint64_t propVbo) {
         ctx->retire(std::move(s.moverTlas));
     s.staticInst = std::move(s.pendingInst);
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
+    {   // TT-0: what the tree instances are in the static TLAS (0x10 alone = swaying canopy, procedural leaf AABBs; 0x1C/0x14 = rigid trunks that the 0x0C ray also sees)
+        uint32_t byMask[256] = {};
+        for (const auto& inst : s.staticInst) ++byMask[inst.mask];
+        uint32_t treeInst = 0, treeOnly = 0, treeAndProp = 0;
+        for (uint32_t m = 0; m < 256; ++m)
+            if (m & kMaskTree) { treeInst += byMask[m]; (m == kMaskTree ? treeOnly : treeAndProp) += byMask[m]; }
+        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tree census tlas_instances={} tree_instances={} mask_0x10_only={} tree_and_prop_mask={} procedural_aabbs={} procedural_types={}",
+                  s.staticInst.size(), treeInst, treeOnly, treeAndProp, bounds.size(),
+                  static_cast<size_t>(std::count_if(boundsOffsets.begin(), boundsOffsets.end(), [](const auto& v) { return !v.empty(); })));
+        for (uint32_t m = 0; m < 256; ++m)
+            if (byMask[m]) MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tree census mask=0x{:02x} instances={}", m, byMask[m]);
+    }
     s.treeTopDirty = true;
     s.moverTlasDirty = true;
     { mc2_hitch2::Scope hs("rt.publishMat"); publishMaterials(*ctx, s); }

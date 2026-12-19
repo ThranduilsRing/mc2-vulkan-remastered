@@ -537,7 +537,7 @@ if(MC2_VULKAN)
                 set(_opt_dep "${MC2_SPIRV_OPT}")
                 set(_optargs --spirv-opt "${MC2_SPIRV_OPT}")
             endif()
-            if(MC2_RT_RAY_CENSUS AND (_name STREQUAL "terrain_tier1_baked_rt.frag" OR _name STREQUAL "screen_shadow_rt.frag"))
+            if(MC2_RT_RAY_CENSUS AND (_name STREQUAL "terrain_tier1_baked_rt.frag" OR _name STREQUAL "screen_shadow_rt.frag" OR _name STREQUAL "color_prop_tier1_rt.frag"))
                 list(APPEND _optargs --define MC2_RT_RAY_CENSUS=1)   # PERF-52 census build only
             endif()
             add_custom_command(OUTPUT "${_spv}"

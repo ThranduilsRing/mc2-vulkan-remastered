@@ -55,9 +55,17 @@ float rtSunFinestPixelWorld(float2 dx, float2 dy) {
 // Which path answered the last terrainSunVisibility call (MC2_SHADOW_DEBUG_MODE 23 path view): 1 cache, 2 traced (footprint), 3 traced
 // (edge test or height check), 4 traced (cache not ready).
 static int rtSunPath = 0;
+#ifdef MC2_RT_RAY_CENSUS
+// TT-0 tree census (counting builds only): why the last terrainSunVisibility call returned -1. 1 the cache was unusable (footprint, not ready, sun
+// mismatch, off the map, chunk not baked), 2 the cell is usable but the point is above its ceiling + tolerance, 3 other (edge cell, below the floor).
+static int rtCensusMiss = 0;
+#endif
 
 float terrainSunVisibility(float3 world, float4 sun) {
     rtSunPath = 4;
+#ifdef MC2_RT_RAY_CENSUS
+    rtCensusMiss = 1;
+#endif
     if (bufLength(terrainSun) <= int(kTerrainSunHeader)) return -1.0;
     rtSunPath = 2;
     if (rtSunPixelWorld <= 0.0 || kTerrainSunTexelWorld > asfloat(terrainSun[6]) * rtSunPixelWorld) return -1.0;
@@ -76,11 +84,17 @@ float terrainSunVisibility(float3 world, float4 sun) {
     // all shadowed; a thin caster whose shadow touches any of them forces the trace) and its corner heights to a cell word. Chunk-border
     // cells have no neighbours: word 0, traced.
     uint cell = terrainSun[terrainSunCellBase(side * side, chunk) + ij.x + ij.y * kTerrainSunIntervals];
+#ifdef MC2_RT_RAY_CENSUS
+    rtCensusMiss = 3;
+#endif
     if ((cell & 1u) == 0u) return -1.0;
     // At grazing sun angles a small height error moves the shadow across many texels.
     float heightTolerance = min(4.0, 0.5 * kTerrainSunTexelWorld * sun.z / max(length(sun.xy), 0.001));
     float heightMin = float((cell >> 2) & 0x7FFFu) * kTerrainSunCellHeightStep + kTerrainSunCellHeightBase;
     float heightMax = float(cell >> 17) * kTerrainSunCellHeightStep + kTerrainSunCellHeightBase;
+#ifdef MC2_RT_RAY_CENSUS
+    if (world.z > heightMax + heightTolerance) rtCensusMiss = 2;
+#endif
     if (world.z < heightMin - heightTolerance || world.z > heightMax + heightTolerance) return -1.0;
     rtSunPath = 1;
     return (cell & 2u) != 0u ? 1.0 : 0.0;
