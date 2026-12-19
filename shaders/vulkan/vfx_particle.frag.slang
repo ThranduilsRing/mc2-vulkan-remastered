@@ -94,6 +94,11 @@ float4 fogEffect(float4 c, float2 fragCoordXY, float3 v_worldPos, uint v_blend) 
     float2 ndc = fragCoordXY * float2(U.camRight.w, U.camUp.w) - 1.0;
     float4 fog = mc2WorldFog(v_worldPos, ndc);
     // Additive light loses radiance to extinction but introduces no fog coverage.
+    if (v_blend == 5u) {
+        // Premultiplied (ONE, ONE_MINUS_SRC_ALPHA): the fog colour joins at the texel's own coverage, so a zero-coverage texel stays (0,0,0,0).
+        c.rgb = c.rgb * (1.0 - fog.a) + fog.rgb * (fog.a * c.a);
+        return c;
+    }
     c.rgb = lerp(c.rgb, (v_blend == 1u || v_blend == 2u) ? float3(0) : fog.rgb, fog.a);
     return c;
 }
