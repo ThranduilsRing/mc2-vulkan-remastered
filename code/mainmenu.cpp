@@ -1457,15 +1457,13 @@ void planetStillPump()
 	std::snprintf(name, sizeof(name), "data/art/mcl_menu_planet_anim_%02d.ktx2", kPlanetStillFrame);
 	const DWORD asset = mc2::textures::load(name, gos_Texture_Alpha, gosHint_DontShrink | gosHint_MipmapFilter0);
 	if (asset == 0 || asset == 0xffffffffu) {
-		mc2::fmt::print_out("[MENU_PLANET] still {} missing: stock limb
-", name);
+		mc2::fmt::print_out("[MENU_PLANET] still {} missing: stock limb\n", name);
 		return;
 	}
 	mc2::textures::pin(asset);
 	ps.asset = asset;
 	ps.ui = mc2::textures::uiId(asset);
-	mc2::fmt::print_out("[MENU_PLANET] still {} loaded
-", name);
+	mc2::fmt::print_out("[MENU_PLANET] still {} loaded\n", name);
 }
 
 // Draws the still at the stock tile rectangle (canvas transform). False when it could not draw.
