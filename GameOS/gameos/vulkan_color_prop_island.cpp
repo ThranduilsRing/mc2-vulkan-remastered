@@ -1069,8 +1069,8 @@ struct PropPipelineBuild {
     VkDynamicState dyn[2];
     VkPipelineDynamicStateCreateInfo dsci;
     VkPipelineShaderStageCreateInfo stages[2];
-    int specData[6];
-    VkSpecializationMapEntry entries[6];
+    int specData[8];
+    VkSpecializationMapEntry entries[8];
     VkSpecializationInfo spec;
     VkPipelineRenderingCreateInfo rendering;
     VkGraphicsPipelineCreateInfo gp;
@@ -1130,13 +1130,14 @@ void prop_fill_pipeline(PropPipelineBuild& b, const PropPipelineRecipe& r, PropV
     b.dyn[0] = VK_DYNAMIC_STATE_VIEWPORT; b.dyn[1] = VK_DYNAMIC_STATE_SCISSOR;
     b.dsci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
     b.dsci.dynamicStateCount = 2; b.dsci.pDynamicStates = b.dyn;
-    // Constant 0 quality, 1 uPropTex[] length, 2 kOpaqueOnly, 11 kTwoSided, 15 kDepthOnly, 20 kDebugViewSpec.
+    // Constant 0 quality, 1 uPropTex[] length, 2 kOpaqueOnly, 11 kTwoSided, 15 kDepthOnly, 20 kDebugViewSpec, 21 kTreeSunRay, 22 kTreeSunNear.
     const int quality = mc2::options::lowCost() ? (mc2::options::current().baseQuality == 0 ? 0 : 1) : 2;
-    const int data[6] = {quality, static_cast<int>(r.texSlots), opaque ? 1 : 0, dbl ? 1 : 0, depthOnly ? 1 : 0, r.debugView ? 1 : 0};
+    const int treeSun = static_cast<int>(mc2::gate::get<"MC2_TREE_SUN_RAY">());   // mode = value % 10, near radius (world units) = value / 10
+    const int data[8] = {quality, static_cast<int>(r.texSlots), opaque ? 1 : 0, dbl ? 1 : 0, depthOnly ? 1 : 0, r.debugView ? 1 : 0, treeSun % 10, treeSun / 10};
     std::memcpy(b.specData, data, sizeof data);
-    const VkSpecializationMapEntry entries[6] = {{0, 0, sizeof(int)}, {1, sizeof(int), sizeof(int)}, {2, 2 * sizeof(int), sizeof(int)}, {11, 3 * sizeof(int), sizeof(int)}, {15, 4 * sizeof(int), sizeof(int)}, {20, 5 * sizeof(int), sizeof(int)}};
+    const VkSpecializationMapEntry entries[8] = {{0, 0, sizeof(int)}, {1, sizeof(int), sizeof(int)}, {2, 2 * sizeof(int), sizeof(int)}, {11, 3 * sizeof(int), sizeof(int)}, {15, 4 * sizeof(int), sizeof(int)}, {20, 5 * sizeof(int), sizeof(int)}, {21, 6 * sizeof(int), sizeof(int)}, {22, 7 * sizeof(int), sizeof(int)}};
     std::memcpy(b.entries, entries, sizeof entries);
-    b.spec = {6, b.entries, sizeof(b.specData), b.specData};
+    b.spec = {8, b.entries, sizeof(b.specData), b.specData};
     b.stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     b.stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; b.stages[0].module = r.vert; b.stages[0].pName = "main"; b.stages[0].pSpecializationInfo = &b.spec;
     b.stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -1499,12 +1500,13 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         // Constant 2 (kOpaqueOnly) is 0 here; the opaque pipeline below sets it to 1.
         // Constant 11 (kTwoSided) is 0 for the single-sided pipelines, 1 for the double-sided variants; both stages read it.
         s->debugViewBuilt = RenderCore::sceneDebugShaderActive();
-        int specData[6] = {mc2::options::lowCost() ? (mc2::options::current().baseQuality == 0 ? 0 : 1) : 2,
-                           static_cast<int>(s->propTexSlots), 0, 0, 0, s->debugViewBuilt ? 1 : 0};
+        const int treeSun = static_cast<int>(mc2::gate::get<"MC2_TREE_SUN_RAY">());
+        int specData[8] = {mc2::options::lowCost() ? (mc2::options::current().baseQuality == 0 ? 0 : 1) : 2,
+                           static_cast<int>(s->propTexSlots), 0, 0, 0, s->debugViewBuilt ? 1 : 0, treeSun % 10, treeSun / 10};
         // Constant 15 (kDepthOnly) is 1 only for the core depth pre-pass pipelines.
         // Constant 20 (kDebugViewSpec) is 1 only while a scene debug view is active; a change rebuilds the island (acquire).
-        const VkSpecializationMapEntry qualityEntry[6] = {{0, 0, sizeof(int)}, {1, sizeof(int), sizeof(int)}, {2, 2 * sizeof(int), sizeof(int)}, {11, 3 * sizeof(int), sizeof(int)}, {15, 4 * sizeof(int), sizeof(int)}, {20, 5 * sizeof(int), sizeof(int)}};
-        const VkSpecializationInfo qualityInfo{6, qualityEntry, sizeof(specData), specData};
+        const VkSpecializationMapEntry qualityEntry[8] = {{0, 0, sizeof(int)}, {1, sizeof(int), sizeof(int)}, {2, 2 * sizeof(int), sizeof(int)}, {11, 3 * sizeof(int), sizeof(int)}, {15, 4 * sizeof(int), sizeof(int)}, {20, 5 * sizeof(int), sizeof(int)}, {21, 6 * sizeof(int), sizeof(int)}, {22, 7 * sizeof(int), sizeof(int)}};
+        const VkSpecializationInfo qualityInfo{8, qualityEntry, sizeof(specData), specData};
         stages[0].pSpecializationInfo = &qualityInfo;
         stages[1].pSpecializationInfo = &qualityInfo;
         VkGraphicsPipelineCreateInfo gp{};
