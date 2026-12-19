@@ -318,7 +318,7 @@ def exclude_nodes(scene, materials, names):
 
 
 def to_ir(prop, *, srcdata, texture_roots, slots=(), kind="building", work_dir=None, destroyed=True,
-          provenance_extra=(), detail_size=512, exclude=()):
+          provenance_extra=(), detail_size=512, exclude=(), lods=True):
     """IR for one stock appearance; slots are reviewed detail mappings (may be empty)."""
     prop = checked_name(prop)
     srcdata = Path(srcdata)
@@ -331,7 +331,7 @@ def to_ir(prop, *, srcdata, texture_roots, slots=(), kind="building", work_dir=N
     scene, materials, _ = scene_from_ase(src, texture_roots, work_dir)
     provenance.append(ir.Source.of("geometry", src))
     states = {"intact": [ir.Lod(scene)]}
-    for level in range(1, 16):
+    for level in range(1, 16 if lods else 1):
         stem = ase.ini_str(ini, "TGLData", f"FileName{level}", "")
         if not stem:
             break
