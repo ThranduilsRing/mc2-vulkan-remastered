@@ -2648,6 +2648,16 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         health_.present_mode_name = presentModeName(s.presentMode);
         plog("[PRESENT_GEN v1] gen=%u->%u mode=%s option_vsync=%d applied=%d", previousGen, s.swapchainGeneration, presentModeName(s.presentMode),
              mc2::options::current().vsync, ok ? 1 : 0);
+        // The rebuild dropped the HDR encode framebuffers with the old chain; without this the tail blits the raw scene into the HDR swapchain.
+        if (mc2::present::swapchainRebuildNeedsPresentStack(s.hdr, s.sharedImg.format != s.presentFmt)) {
+            drainReadbackBeforeImageDestroy();
+            s.compositePending = false;
+            std::string stackReason;
+            if (!buildSharedImage(s, drawableW, drawableH, stackReason) || !prewarmPipelines()) {
+                health_.fallback_reason = "HDR swapchain prewarm: " + stackReason; return false;
+            }
+            return true;
+        }
     }
 
     // WSI results are consumed only after main has transferred the next frame.
@@ -2701,7 +2711,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
                 health_.fallback_reason = reason;
                 return false;
             }
-            if (s.hdr || s.sharedImg.format != s.presentFmt) {
+            if (mc2::present::swapchainRebuildNeedsPresentStack(s.hdr, s.sharedImg.format != s.presentFmt)) {
                 drainReadbackBeforeImageDestroy();
                 s.compositePending = false;
                 if (!buildSharedImage(s, drawableW, drawableH, reason) || !prewarmPipelines()) {
@@ -2718,8 +2728,8 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
 
     // Resize: if the GL drawable changed, rebuild the shared image + swapchain to
     // match the game window's new size (OS-driven resize / DPI change).
-    if (drawableW == s.imgW && drawableH == s.imgH) { s.failedResizeW = s.failedResizeH = 0; }
-    else if (mc2::present::decideResize(s.imgW, s.imgH, drawableW, drawableH, s.failedResizeW, s.failedResizeH) == mc2::present::ResizeAction::Apply) {
+    s.failedResize.onFrame(s.imgW, s.imgH, drawableW, drawableH);
+    if (mc2::present::decideResize(s.imgW, s.imgH, drawableW, drawableH, s.failedResize.w, s.failedResize.h) == mc2::present::ResizeAction::Apply) {
         // A minimize after main sampled the drawable leaves a zero surface extent: the rebuild would fail and the failure handoff would tear the
         // whole present stack down (mc2_01 window_cycle). Skip the frame; the size is still pending next frame.
         if (!s.offscreen) {
@@ -2754,7 +2764,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         std::string r;
         if (!(rebuildSwapchain(s, drawableW, drawableH, health_, r) && buildSharedImage(s, drawableW, drawableH, r) && prewarmPipelines())) {
             plog("[PRESENT_GEN v1] gen=%u resize %ux%u FAILED (%s); reverting to %ux%u", resizeGen, drawableW, drawableH, r.c_str(), prevW, prevH);
-            s.failedResizeW = drawableW; s.failedResizeH = drawableH;
+            s.failedResize.onFailed(drawableW, drawableH);
             std::string revertReason;
             if (prevW == 0 || prevH == 0 || !rebuildSwapchain(s, prevW, prevH, health_, revertReason) ||
                 !buildSharedImage(s, prevW, prevH, revertReason) || !prewarmPipelines()) {
@@ -2762,6 +2772,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
             }
             return true;
         }
+        s.failedResize.onApplied();
         plog("[PRESENT_GEN v1] gen=%u->%u resize %ux%u->%ux%u extent=%ux%u applied=1", resizeGen, s.swapchainGeneration, prevW, prevH,
              drawableW, drawableH, s.scExtent.width, s.scExtent.height);
         ++health_.resize_count;

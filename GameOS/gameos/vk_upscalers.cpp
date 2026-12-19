@@ -73,7 +73,7 @@ RenderCore::IUpscalerProvider* selectUpscaler(RenderCore::IUpscalerProvider*& ac
         f.renderHeight = scene.h;
         f.displayWidth = displayW ? displayW : scene.w;   // native AA: render == display
         f.displayHeight = displayH ? displayH : scene.h;
-        T::jitterPixels(frame, up->jitterPhaseCount(f.renderWidth, f.displayWidth), f.jitterPx);
+        T::sceneJitterApplied(frame, f.jitterPx);
         RenderCore::motionVectorScaleFor(up->caps(), f.renderWidth, f.renderHeight, f.motionVectorScale);
         static std::chrono::steady_clock::time_point last{};
         const auto now = std::chrono::steady_clock::now();
@@ -86,11 +86,7 @@ RenderCore::IUpscalerProvider* selectUpscaler(RenderCore::IUpscalerProvider*& ac
         logInputsOnChange(*up, f);
         if (!up->prepare(f)) up = nullptr;   // failed or unusable this frame: native path, bias back to 0
     }
-    if (up != active) {   // present owns the temporal-consumer registration that turns on the scene-feed jitter
-        if (active) { active->deactivate(); T::consumerCount().fetch_sub(1); }
-        if (up) T::consumerCount().fetch_add(1);
-        active = up;
-    }
+    RenderCore::switchActiveUpscaler(active, up, T::consumerCount());
     T::providerPhases().store(up ? up->jitterPhaseCount(f.renderWidth, f.displayWidth) : 0);
     return up;
 }

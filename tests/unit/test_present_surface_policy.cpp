@@ -37,3 +37,36 @@ TEST_CASE("clamp policy split: options apply resizes the physical window, boot/l
 	const ScreenModePlan editor = planScreenMode(false, false, 1280, 720, 800, 600);
 	CHECK(editor.logicalW == 1280); CHECK(editor.physW == 1280); CHECK(editor.physH == 720);
 }
+
+TEST_CASE("a failed resize hold does not survive a later successful resize (A fails, B applies, A requested again)")
+{
+	ResizeHold hold;
+	uint32_t curW = 1920, curH = 1080;
+	// frame 1: size A fails and rolls back
+	hold.onFrame(curW, curH, 2560, 1440);
+	CHECK(decideResize(curW, curH, 2560, 1440, hold.w, hold.h) == ResizeAction::Apply);
+	hold.onFailed(2560, 1440);
+	// frame 2: size B applies
+	hold.onFrame(curW, curH, 3840, 2160);
+	CHECK(decideResize(curW, curH, 3840, 2160, hold.w, hold.h) == ResizeAction::Apply);
+	curW = 3840; curH = 2160; hold.onApplied();
+	// frame 3: A is requested again; the earlier (possibly transient) failure must not hold it
+	hold.onFrame(curW, curH, 2560, 1440);
+	CHECK(decideResize(curW, curH, 2560, 1440, hold.w, hold.h) == ResizeAction::Apply);
+}
+
+TEST_CASE("a failed resize is still held until the drawable changes when nothing else applied")
+{
+	ResizeHold hold;
+	hold.onFailed(2560, 1440);
+	hold.onFrame(1920, 1080, 2560, 1440);
+	CHECK(decideResize(1920, 1080, 2560, 1440, hold.w, hold.h) == ResizeAction::HoldFailed);
+}
+
+TEST_CASE("every swapchain rebuild under HDR (or a shared image of another format) re-runs the present-stack build")
+{
+	CHECK(swapchainRebuildNeedsPresentStack(true, false));    // VSync change while HDR: encode framebuffers were dropped with the chain
+	CHECK(swapchainRebuildNeedsPresentStack(false, true));
+	CHECK(swapchainRebuildNeedsPresentStack(true, true));
+	CHECK_FALSE(swapchainRebuildNeedsPresentStack(false, false));   // plain SDR: nothing to rebuild
+}
