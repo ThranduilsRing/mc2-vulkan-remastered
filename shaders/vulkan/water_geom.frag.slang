@@ -884,7 +884,8 @@ void main([[vk::location(0)]] float4 Color,
     float kernelVar = 0.25 * (dot(dNx, dNx) + dot(dNy, dNy));
     float nearGloss = (1.0 - smoothstep(NEAR_GLOSS_START, NEAR_GLOSS_END, length(viewVec)))
                     * (1.0 - clamp((0.6 * uEnv.nightState.z) / 0.6, 0.0, 1.0));
-    float alpha0 = lerp(WATER_ALPHA0, NEAR_ALPHA0, nearGloss) * (wv == 1 ? lerp(1.0, 0.7, slick) : 1.0);   // B: glassy slicks tighten the GGX
+    float alpha0 = lerp(WATER_ALPHA0, NEAR_ALPHA0, nearGloss);
+    if (wv == 1) alpha0 *= lerp(1.0, 0.7, slick);   // B: glassy slicks tighten the GGX
     float specAlpha2 = clamp(alpha0 * alpha0
                              + 2.0 * (waveVar + RIPPLE_SLOPE_VAR * (1.0 - waveLOD) * (RIPPLE_GAIN / 0.22))
                              + min(2.0 * kernelVar, 0.18), 0.0, 0.36);
