@@ -255,7 +255,7 @@ constexpr int WEAPONFIRECHUNK_SPECIAL_CAMERADRONE = 0;
 
 //---------------------------------------------------------------------------
 
-void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float _damage, long _hitLocation, float _entryAngle) {
+void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float _damage, long _hitLocation, float _entryAngle, bool assists) {
 
 	attackerWID = _attackerWID;
 	masterId = _masterId;
@@ -287,8 +287,8 @@ void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float
 				damage = applyDifficultyWeapon(_damage,isPlayer);
 			}
 
-			// ACCESS-12 assist: a hit by a unit hostile to the player, scaled by DamageTaken. Stock (100) runs none of this.
-			if (const long taken = mc2::rules::current().damageTaken; taken != 100)
+			// ACCESS-12 assist: a hit by a unit hostile to the player, scaled by DamageTaken once (the operator= copy passes assists=false). Stock (100) runs none of this.
+			if (const long taken = mc2::rules::current().damageTaken; assists && taken != 100)
 			{
 				const TeamPtr team = _attacker->getTeam();
 				if (Team::home && team && team->isEnemy(Team::home))
