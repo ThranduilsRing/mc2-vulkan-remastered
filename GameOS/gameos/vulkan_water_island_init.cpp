@@ -382,10 +382,10 @@ bool init_island(WaterIsland* s, int w, int h) {
         if (!s->fragEarly) { setFallback("spv_load_failed"); return false; }
         const int debugMode = gos_GetWaterFsDebugMode();
         if (!visit_water_pipelines(s, ctx.driverId(), debugMode == 10 || debugMode == 11,
-                [&](const char* name, mc2vk::OwnedPipeline& pipe, const VkGraphicsPipelineCreateInfo& gp) {
+                [&](std::string_view name, mc2vk::OwnedPipeline& pipe, const VkGraphicsPipelineCreateInfo& gp) {
             if (mc2vk::create(pipe, s->device, [&](auto* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); }))
                 return true;
-            vlog("vkCreateGraphicsPipelines failed for water %s.", name);
+            vlog("vkCreateGraphicsPipelines failed for water %.*s.", static_cast<int>(name.size()), name.data());
             return false;
         })) return false;
         mc2vk::nameObject(s->device, s->pipe.get(), "water.pipe");
@@ -465,8 +465,8 @@ void mc2vk::pipereg::enumerateWater(const Environment& env, const warm::ShaderFn
 
     const int debugMode = gos_GetWaterFsDebugMode();
     visit_water_pipelines(&recipe, env.driverId, debugMode == 10 || debugMode == 11,
-        [&](const char* name, mc2vk::OwnedPipeline&, const VkGraphicsPipelineCreateInfo& gp) {
-            out.push_back({"water", name, warm::captureGraphics(gp, shaders)});
+        [&](std::string_view name, mc2vk::OwnedPipeline&, const VkGraphicsPipelineCreateInfo& gp) {
+            out.push_back({"water", std::string(name), warm::captureGraphics(gp, shaders)});
             return true;
         });
     if (reflect_live_active()) {
