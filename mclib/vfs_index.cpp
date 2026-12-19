@@ -798,6 +798,9 @@ uint64_t contentDigest(std::string_view path, bool verify)
 			uint64_t digest = mc2::content::fastHash(bytes);
 			if (!digest) digest = 1;
 			++pakIo.digestMisses; pakIo.digestBytes += bytes.size(); pakIo.digestMissNs += ioNow() - missBegin;
+			// A corrupt member makes File::open serve another provider's bytes: they are not this pack's content, so the
+			// pack stamp must not memoise them (the fallback file can change while the pack stays untouched).
+			if (!e->pak->find(e->member())) return digest;
 			std::lock_guard<std::mutex> dl(g_digestMutex);
 			g_digestMemo[pakMemoKey] = {pstamp, digest};
 			g_digestDirty = true;

@@ -386,10 +386,12 @@ static std::optional<int> LoadModIndexCache(
     }
     // count
     if (!fgets(line, sizeof(line), f)) { fclose(f); return std::nullopt; }
+    const std::string countRaw = line;   // a torn record (no newline) is a miss, never an empty cache
     line[strcspn(line, "\r\n")] = '\0';
     if (strncmp(line, "count ", 6) != 0) { fclose(f); return std::nullopt; }
-    int count = atoi(line + 6);
-    if (count < 0) { fclose(f); return std::nullopt; }
+    const auto parsedCount = parseModCacheCountLine(countRaw);
+    if (!parsedCount) { fclose(f); return std::nullopt; }
+    const int count = *parsedCount;
 
     // Stage every row and publish only a complete cache: a truncated file (short count, torn row, read error) is a
     // clean miss. Publishing a prefix would silently drop mod files and invent shadow losers.
@@ -673,7 +675,7 @@ static std::vector<std::string> JsonGetStringArray(const char* json, const char*
     const char* p = strstr(json, needle);
     if (!p) return {};
     p += strlen(needle);
-    while (*p == ' ' || *p == ':' || *p == '\t') p++;
+    while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\r' || *p == '\n') p++;
     if (*p != '[') return {};
     p++;
     const char* end = strchr(p, ']');
@@ -681,7 +683,7 @@ static std::vector<std::string> JsonGetStringArray(const char* json, const char*
 
     std::vector<std::string> result;
     while (p < end) {
-        while (p < end && (*p == ' ' || *p == '\t' || *p == ',')) p++;
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ',')) p++;
         if (*p == '"') {
             p++;
             const char* se = strchr(p, '"');
@@ -1079,16 +1081,12 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     std::error_code pathError;
     const std::filesystem::path modsPath(std::u8string_view(reinterpret_cast<const char8_t*>(modsRoot)));
     const auto absolute = std::filesystem::absolute(modsPath, pathError).lexically_normal().u8string();
-    if (pathError || absolute.empty() || absolute.size() >= sizeof(absRoot)) {
+    const auto rootWithSep = pathError ? std::nullopt : modsRootWithSeparator(std::string(absolute.begin(), absolute.end()), sizeof(absRoot));
+    if (!rootWithSep) {
         mc2::fmt::print_out("[mod] failed to resolve mods root: {}\n", mc2::fmt::safe(modsRoot)); fflush(stdout);
         return;
     }
-    std::memcpy(absRoot, absolute.c_str(), absolute.size() + 1);
-    size_t rootLen = absolute.size();
-    if (rootLen > 0 && absRoot[rootLen-1] != '\\' && absRoot[rootLen-1] != '/') {
-        absRoot[rootLen]   = '/';
-        absRoot[rootLen+1] = '\0';
-    }
+    std::memcpy(absRoot, rootWithSep->c_str(), rootWithSep->size() + 1);
     state.modsAbsRoot = absRoot;   // the VFS index derives shadowed-mod physical paths from it
 
     // Read active mod's mod.json for dependencies.

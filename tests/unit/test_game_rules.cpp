@@ -707,6 +707,12 @@ TEST_CASE("game rules: compat-core is the one MODS pick; the hidden extras mount
     deps = {"compat-core", "mco-compat"};
     mc2::mods::expandDependencies(deps, sub);
     CHECK(deps == std::vector<std::string>{"mco-compat", "compat-core"});
+    // Sibling priority survives: parent declares {override, base}; override stays above base.
+    deps = {"parent"};
+    mc2::mods::expandDependencies(deps, [](const std::string& id) {
+        return id == "parent" ? std::vector<std::string>{"override", "base"} : std::vector<std::string>{};
+    });
+    CHECK(deps == std::vector<std::string>{"parent", "override", "base"});
     // A dependency cycle terminates.
     deps = {"a", "b"};
     mc2::mods::expandDependencies(deps, [](const std::string& id) { return std::vector<std::string>{id == "a" ? "b" : "a"}; });

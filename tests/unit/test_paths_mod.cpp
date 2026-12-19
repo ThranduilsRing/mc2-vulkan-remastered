@@ -444,6 +444,37 @@ TEST_CASE("mod.json found: its id and declared dependency are what get mounted")
 	_putenv_s(kEnvRebuildCache, "");
 }
 
+TEST_CASE("mod.json dependencies array on its own line still mounts the dep (CR/LF whitespace)")
+{
+	removeJsonTree();
+	_mkdir(kJsonModsRoot);
+	_mkdir(jsonBase().c_str());
+	_mkdir((jsonBase() + "/data").c_str());
+	_mkdir((jsonBase() + "/data/mvh_scratch_data").c_str());
+	writeFile(jsonBase() + "/mod.json",
+		"{\r\n  \"id\": \"jsontestmod\",\r\n  \"dependencies\":\r\n  [\r\n    \"jsondep\"\r\n  ]\r\n}\r\n");
+	writeFile(jsonBase() + "/" + kModRelPath, "FROM-JSON-MOD");
+	_mkdir(depBase().c_str());
+	_mkdir((depBase() + "/data").c_str());
+	_mkdir((depBase() + "/data/mvh_scratch_data").c_str());
+	writeFile(depBase() + "/" + kDepRelPath, "FROM-JSON-DEP");
+
+	_putenv_s(kEnvModDeps, "");
+	_putenv_s(kEnvRebuildCache, "1");
+	setActiveMod(kJsonFolder);
+	InitModSearchPaths(kJsonModsRoot);
+
+	const char *owner = LookupModOwner(kDepRelPath);
+	REQUIRE(owner != nullptr);
+	CHECK(std::string(owner) == kDepId);
+
+	setActiveMod(nullptr);
+	InitModSearchPaths(kJsonModsRoot);
+	_putenv_s(kEnvModDeps, "");
+	removeJsonTree();
+	_putenv_s(kEnvRebuildCache, "");
+}
+
 TEST_CASE("mod.json not found or without an id: the folder name becomes the id")
 {
 	removeJsonTree();

@@ -3,6 +3,7 @@
 // so the resolved file set per mod is what its own loose tree gave, and the mod's own pack still resolves at its rank.
 #include "doctest.h"
 #include "pak_zip.h"
+#include "fast_hash.h"
 #include "vfs.h"
 #include "file.h"
 #include "paths.h"
@@ -12,6 +13,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <span>
 #include <string>
 #include <vector>
 #ifdef _WIN32
@@ -104,4 +107,34 @@ TEST_CASE("vfs/shared mod pack: an all-shared mod has no mod.mc2pak and still re
     s.activate("a");
     CHECK(read("data/art/t0.tga") == "t0");
     CHECK(read("data/art/t1.tga") == "t1");
+}
+
+TEST_CASE("vfs/content digest: a corrupt packed member is digested from the bytes actually served, not memoised under the pack") {
+    Scratch s;
+    const std::string payload = "PACKED-MEMBER-PAYLOAD-0123456789-0123456789-0123456789";
+    pack("mods/a/mod.mc2pak", {{"data/art/dig.tga", payload.c_str()}});
+    {
+        uint64_t at = 0;
+        {
+            mc2::vfs::PakZip zip("mods/a/mod.mc2pak");
+            REQUIRE(zip.valid());
+            const auto* e = zip.find("data/art/dig.tga");
+            REQUIRE(e != nullptr);
+            at = e->offset + 30 + e->nameLen + 8;   // inside the member's stored/compressed data, past its local header
+        }
+        std::fstream f("mods/a/mod.mc2pak", std::ios::in | std::ios::out | std::ios::binary);
+        REQUIRE(f.good());
+        f.seekg(static_cast<std::streamoff>(at)); const int old = f.get();
+        f.clear(); f.seekp(static_cast<std::streamoff>(at)); f.put(static_cast<char>(old ^ 0x5A));
+    }
+    save("data/art/dig.tga", "FALLBACK-A");
+    s.activate("a");
+    auto digestOf = [](const std::string& b) { return mc2::content::fastHash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(b.data()), b.size())); };
+    // No read first: a read flags the member corrupt and the resolver then skips the pack, hiding the stale memo.
+    CHECK(mc2::vfs::contentDigest("data/art/dig.tga") == digestOf("FALLBACK-A"));
+    save("data/art/dig.tga", "FALLBACK-B-longer");   // the pack is unchanged: its stamp cannot be the cache key for these bytes
+    mc2::vfs::flushContentDigests();                  // persist the memo, then reopen the pack: a new session (corrupt flag gone, memo kept)
+    mc2::vfs::rebuild();
+    CHECK(mc2::vfs::contentDigest("data/art/dig.tga") == digestOf("FALLBACK-B-longer"));
+    CHECK(read("data/art/dig.tga") == "FALLBACK-B-longer");
 }
