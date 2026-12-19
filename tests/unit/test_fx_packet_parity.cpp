@@ -4,6 +4,7 @@
 #include "../../code/fx_packet_derive.h"
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace fp = mc2::fx_packet;
 
@@ -91,4 +92,38 @@ TEST_CASE("fx packet parity: missile flight seconds from launch point and aim, c
     CHECK(fp::missileFlightSeconds(launch, aim, velocity) == want);
     CHECK(fp::missileFlightSeconds(launch, launch, velocity) == 0.3f);
     CHECK(fp::missileFlightSeconds(launch, aim, 0.0f) == 20.0f);
+}
+
+namespace {
+// An LRM5 launch is five simulation bolts, each packet carrying the rack size.
+std::vector<fp::SalvoMember> rack(uint32_t shooter, uint32_t firstWatch, int bolts, const glm::vec3& aim) {
+    std::vector<fp::SalvoMember> out;
+    for (int i = 0; i < bolts; ++i) out.push_back({3, aim, shooter, firstWatch + unsigned(i), bolts});
+    return out;
+}
+}  // namespace
+
+TEST_CASE("fx packet parity: an LRM5 rack of five bolts draws five rockets, not 5x5") {
+    const auto bolts = rack(7, 100, 5, {1, 2, 3});
+    for (size_t i = 0; i < bolts.size(); ++i) {
+        const auto slot = fp::salvoSlot(bolts[i], bolts.data(), bolts.size(), 24);
+        CHECK(slot.count == 5);
+        CHECK(slot.first == int(i));
+    }
+}
+
+TEST_CASE("fx packet parity: two launchers aiming at one point stay separate salvos") {
+    auto all = rack(7, 100, 5, {1, 2, 3});
+    const auto other = rack(9, 200, 10, {1, 2, 3});
+    all.insert(all.end(), other.begin(), other.end());
+    CHECK(fp::salvoSlot(all[0], all.data(), all.size(), 24).count == 5);
+    const auto slot = fp::salvoSlot(all[14], all.data(), all.size(), 24);
+    CHECK(slot.count == 10);
+    CHECK(slot.first == 9);
+}
+
+TEST_CASE("fx packet parity: a hit missile bolt keeps drawing its fading trail") {
+    CHECK(fp::drawsSalvoModels(true, false, 0.0f));
+    CHECK(fp::drawsSalvoModels(true, true, 0.4f));
+    CHECK_FALSE(fp::drawsSalvoModels(false, true, 0.4f));
 }
