@@ -84,6 +84,7 @@ SHADER_TOGGLES = {
 # Option toggles: the player options the game reads (render_options.h), so the toy and the game take the same switch.
 OPTION_TOGGLES = {
     "rt_sun_off": "RtSunShadows=false",          # terrain loses the ray-query sun visibility (the non-RT fragment variant is selected)
+    "trees_on": "UpdatedTrees=true",             # remastered trees (install default is false)
     "rt_tree_off": "RtTreeShadows=false",
     "ground_ao_off": "GroundAo=false",
     "aniso0": "TexAnisoTerrain=0",
