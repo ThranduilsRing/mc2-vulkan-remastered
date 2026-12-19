@@ -18,6 +18,7 @@
 #include "shadow_bake_math.h"
 #include "shadow_dirty_tiles.h"
 #include "shadow_mask_asset.h"
+#include "shadow_object_mesh.h"
 #include "static_caster_set.h"
 #include "vk_compute_pipeline.h"
 #include "vk_owned.h"
@@ -299,6 +300,7 @@ private:
     VkRect2D objectScissor_{};
     std::vector<mc2shadow::LightBox> terrainRows_;
     OwnedBuffer terrainVbo_, terrainIbo_;
+    mc2shadow::ObjectMesh terrainMesh_;   // CPU mirror of terrainVbo_/terrainIbo_: a height edit patches it and uploads only the touched ranges
     uint32_t terrainIndexCount_ = 0;
     uint64_t objectHeightVersion_ = ~0ull;
     mc2shadow::LightBasis terrainRowsBasis_{};   // the light basis terrainRows_ were boxed in; the mesh itself is world-space and survives a window change
