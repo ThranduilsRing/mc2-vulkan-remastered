@@ -6,7 +6,8 @@
 #include "mc2fmt.h"
 inline constexpr float HEIGHT_THRESHOLD = 10.0f;
 
-long BldgAppearance::calcCellsCovered (glm::vec3& pos, short* cellList) {
+// worldXY (optional, same capacity as cellList): the world (x,y) of each recorded cover vertex, parallel to cellList pairs.
+long BldgAppearance::calcCellsCovered (glm::vec3& pos, short* cellList, float* worldXY) {
 
 	gosASSERT((Terrain::realVerticesMapSide * MAPCELL_DIM) == GameMap->width);
 	long numCoords = 0;
@@ -72,6 +73,10 @@ long BldgAppearance::calcCellsCovered (glm::vec3& pos, short* cellList) {
 						if (numCoords > (maxCoords - 2))
 							Fatal(numCoords, "BldgAppearance.markMoveMap: too many coords for cellList ");
 							
+						if (worldXY) {
+							worldXY[numCoords] = worldPos.x;
+							worldXY[numCoords + 1] = worldPos.y;
+						}
 						cellList[numCoords++] = static_cast<short>(cellR);
 						cellList[numCoords++] = static_cast<short>(cellC);
 				}

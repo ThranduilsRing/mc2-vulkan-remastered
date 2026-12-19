@@ -29,6 +29,7 @@
 
 #include<gosfx/gosfxheaders.hpp>
 #include"tick_commit.h"
+#include"static_footprint.h"
 //---------------------------------------------------------------------------
 // Macro Definitions
 //#define NO_RAM_FOR_BUILDING				0xDCDC0006
@@ -148,6 +149,7 @@ class TerrainObject : public GameObject {
 		
 		unsigned char				numCellsCovered;
 		short*						cellsCovered;
+		mc2::collision::Footprint2	staticFootprint;	// derived (never saved): segment for long thin fences, else legacy circle
 		gosFX::EffectPtr				bldgDustPoofEffect;
 			
 		static long					cellArray[9];
@@ -168,6 +170,7 @@ class TerrainObject : public GameObject {
 			cellFootprint[1] = -1;
 			cellFootprint[2] = -1;
 			cellFootprint[3] = -1;
+			staticFootprint = mc2::collision::Footprint2{};
 			numSubAreas0 = 0;
 			numSubAreas1 = 0;
 			subAreas0 = nullptr;
@@ -273,6 +276,9 @@ class TerrainObject : public GameObject {
 		}
 
 		virtual void calcCellFootprint (glm::vec3& pos);
+
+		// Rebuilds staticFootprint from the stock collision shape (new-mission and save-load paths).
+		void refreshStaticFootprint (void);
 
 		virtual bool calcAdjacentAreaCell (long moveLevel, long areaID, long& adjRow, long& adjCol);
 

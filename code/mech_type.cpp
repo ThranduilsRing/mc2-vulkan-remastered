@@ -662,5 +662,6 @@ void BattleMech::handleStaticCollision (void) {
 			if (isTangible)
 				ObjectManager->detectStaticCollision(this, terrainObj);
 		}
+		ObjectManager->detectNeighbourFenceCollisions(this);
 	}
 }	

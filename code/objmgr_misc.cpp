@@ -341,6 +341,33 @@ void GameObjectManager::detectStaticCollision (GameObjectPtr obj1, GameObjectPtr
 }
 
 //---------------------------------------------------------------------------
+// A fence belongs to the block of its pivot but extends up to ~one fence length across a block line: a mover near the line
+// also tests the SEGMENT-footprint terrain objects of the adjacent blocks. Trees, rocks and buildings stay own-block only.
+void GameObjectManager::detectNeighbourFenceCollisions (GameObjectPtr mover) {
+
+	constexpr float kFenceReach = 128.0f;	// longest stock fence segment (~60 wu diag) with margin
+	const glm::vec3 p = mover->getPosition();
+	const float blockSide = static_cast<float>(Terrain::verticesBlockSide) * Terrain::worldUnitsPerVertex;
+	const float fx = (p.x / Terrain::worldUnitsPerVertex + Terrain::halfVerticesMapSide) / Terrain::verticesBlockSide;
+	const float fy = (Terrain::halfVerticesMapSide - p.y / Terrain::worldUnitsPerVertex - 1.0f) / Terrain::verticesBlockSide;
+	const int col = static_cast<int>(std::floor(fx)), row = static_cast<int>(std::floor(fy));
+	const std::vector<int32_t> blocks = mc2::collision::blocksToScan(col, row, (fx - col) * blockSide, (fy - row) * blockSide,
+		blockSide, static_cast<int>(Terrain::blocksMapSide), mover->getExtentRadius() + kFenceReach);
+	for (int32_t block : blocks) {
+		const long numCollidables = getObjBlockNumCollidables(block);
+		const long firstHandle = getObjBlockFirstHandle(block);
+		for (long i = 0; i < numCollidables; i++) {
+			GameObjectPtr obj = get(firstHandle + i);
+			if (obj->getObjectClass() != TERRAINOBJECT || !obj->getTangible())
+				continue;
+			if (!static_cast<TerrainObjectPtr>(obj)->staticFootprint.segment)
+				continue;
+			detectStaticCollision(mover, obj);
+		}
+	}
+}
+
+//---------------------------------------------------------------------------
 
 void GameObjectManager::updateCaptureList (void) {
 
