@@ -185,7 +185,28 @@ def check_toggle_sources(root=ROOT):
 
 
 # --- variants --------------------------------------------------------------------------------------------------------------------------
-def variant_dir(base_spv, toggles, extra_patches, scratch):
+def _tree_digest(h, root, skip=()):
+    for f in sorted(p for p in Path(root).rglob("*") if p.is_file() and not p.name.endswith(skip)):
+        h.update(f.relative_to(root).as_posix().encode() + b"\0" + hashlib.sha1(f.read_bytes()).digest())
+
+
+def _variant_key(shader_patches, base_spv, tools):
+    """Cache key over every compilation input: the patches, the Slang sources, the base SPIR-V contents, the variant table and the compiler tools
+    (path, size, mtime). A path alone is not an identity: the shaders get rebuilt at the same path."""
+    h = hashlib.sha1(repr((shader_patches, sorted(TERRAIN_VARIANTS.items()), [str(t) for t in tools])).encode())
+    for t in tools:
+        try:
+            st = Path(str(t)).stat()
+            h.update(f"{st.st_size}:{st.st_mtime_ns}".encode())
+        except OSError:
+            pass
+    _tree_digest(h, ROOT / "shaders" / "vulkan", (".spv",))
+    _tree_digest(h, ROOT / "shaders" / "include")
+    _tree_digest(h, base_spv)
+    return h.hexdigest()[:16]
+
+
+def variant_dir(base_spv,toggles, extra_patches, scratch):
     """SPIR-V directory for a toggle set: a private copy of base_spv with the patched terrain fragment variants recompiled. Returns (dir, env, options)."""
     shader_patches, options, env = [], [], {}
     for t in toggles:
@@ -211,7 +232,10 @@ def variant_dir(base_spv, toggles, extra_patches, scratch):
         shader_patches.append(("--patch", f, re.escape(old), new.replace("\\", "\\\\")))
     if not shader_patches:
         return None, env, options
-    key = hashlib.sha1(repr((shader_patches, str(base_spv))).encode()).hexdigest()[:10]
+    slangc = slang_compile.find_slangc()
+    spirv_cross = shader_common.find_tool("spirv-cross")
+    spirv_opt = str(SDK / "spirv-opt")
+    key = _variant_key(shader_patches, base_spv, (slangc, spirv_cross, spirv_opt))
     out = Path(scratch) / "variants" / key
     if (out / ".done").exists():
         return out / "spv", env, options
@@ -220,9 +244,6 @@ def variant_dir(base_spv, toggles, extra_patches, scratch):
     shutil.copytree(ROOT / "shaders" / "vulkan", src / "vulkan", ignore=shutil.ignore_patterns("*.spv", "*.tune.spv"))
     shutil.copytree(ROOT / "shaders" / "include", src / "include")
     shutil.copytree(Path(base_spv), out / "spv")
-    slangc = slang_compile.find_slangc()
-    spirv_cross = shader_common.find_tool("spirv-cross")
-    spirv_opt = str(SDK / "spirv-opt")
     for tname, f, pat, rep in shader_patches:
         p = src / "vulkan" / f
         text = p.read_text(encoding="utf-8")
@@ -311,6 +332,8 @@ def run_game(a, pose, toggles, scratch, tag):
     r = subprocess.run(cmd, env=env, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=a.timeout, **console_child.child_kwargs(redirected=True))
     wall = time.time() - t0
     (d / "run_smoke.out").write_text(r.stdout + r.stderr, encoding="utf-8")
+    if r.returncode:
+        raise SystemExit(f"game run_smoke exited {r.returncode}: its samples are not accepted; tail:\n" + (r.stdout + r.stderr)[-2000:])
     log = "\n".join(q.read_text(encoding="utf-8", errors="replace") for q in sorted(d.rglob("*.log")) if q.stat().st_mtime >= t0)
     park = re.search(r"\[CAMERA_PARK v1\] frame=(\d+)", log)
     if not park:

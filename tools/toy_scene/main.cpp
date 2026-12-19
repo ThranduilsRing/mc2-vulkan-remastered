@@ -757,11 +757,12 @@ bool parseArgs(int argc, char** argv, Options& o) {
             const int n = std::sscanf(v.c_str(), "%f,%f,%f,%f,%f,%f,%f,%f,%f", &l[0], &l[1], &l[2], &l[3], &l[4], &l[5],
                 &launch.x, &launch.y, &launch.z);
             if (n != 6 && n != 9) return false;
+            if (!toy_scene::allFinite(l.data(), 6) || (n == 9 && !toy_scene::allFinite(&launch.x, 3))) return false;   // groundAt() indexes the grid with these
             if (n == 9) line.launch = launch;
             o.fxLines.push_back(line);
             o.hasFxLine = true;
         }
-        else if (a == "--cam-target") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%f,%f,%f", &o.camTarget[0], &o.camTarget[1], &o.camTarget[2]) != 3) return false; o.hasCamTarget = true; }
+        else if (a == "--cam-target") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%f,%f,%f", &o.camTarget[0], &o.camTarget[1], &o.camTarget[2]) != 3 || !toy_scene::allFinite(o.camTarget, 3)) return false; o.hasCamTarget = true; }
         else if (a == "--center") {   // mission vertex column,row the patch is centred on (the stock map is 100 x 100)
             std::string v; if (!value(v)) return false;
             if (std::sscanf(v.c_str(), "%d,%d", &gCenterX, &gCenterY) != 2) return false;
@@ -840,6 +841,8 @@ int main(int argc, char** argv) {
     }
     const auto captureFrame = std::to_string(options.captureAt);
     if (screenshot) {
+        std::error_code staleIgnored;
+        std::filesystem::remove(screenshot, staleIgnored);   // an image from an earlier run must not pass for this run's capture
         dumpPath.emplace(screenshot);
         if (options.sequence <= 0) dumpFrame.emplace(captureFrame.c_str());   // a sequence takes every frame: the dump is rewritten each present
     }
@@ -1143,6 +1146,7 @@ int main(int argc, char** argv) {
         if (!options.beamsOnly) std::printf("toy_scene fx effects=%d\n", toy_fx::initEffects() ? 1 : 0);
     }
     if (options.hasCamTarget) camera.target = {options.camTarget[0], options.camTarget[1], groundAt(heights, options.camTarget[0], options.camTarget[1]) + options.camTarget[2]};
+    bool captureFrameReached = false;   // set when the loop renders --capture-at: the screenshot is only this run's proof if it got there
     while (running) {
         if (options.toggleShadowQuality > 0 && g_mc2RenderFrame > 0 && g_mc2RenderFrame % unsigned(options.toggleShadowQuality) == 0) {
             mc2::options::RenderOptions next = mc2::options::current();
@@ -1595,6 +1599,7 @@ int main(int argc, char** argv) {
             std::fflush(stdout);
         }
         if (g_mc2RenderFrame == static_cast<uint32_t>(options.captureAt)) {
+            captureFrameReached = true;
             std::printf("toy_scene captured_frame_ms=%.3f frame=%u scene_clock=%.3f\n", msSince(start), g_mc2RenderFrame, elapsed);
             std::fflush(stdout);
         }
@@ -1615,7 +1620,8 @@ int main(int argc, char** argv) {
     gos::host::shutdownVulkanBackend();
     graphics::destroy_window(window);
     SDL_Quit();
-    bool wrote = !screenshot || std::filesystem::exists(screenshot);
+    bool wrote = toy_scene::screenshotProvesThisRun(screenshot != nullptr, screenshot && std::filesystem::exists(screenshot), captureFrameReached);
+    if (!wrote && screenshot) std::fprintf(stderr, "toy_scene FAIL: screenshot %s not produced by this run (capture frame %d %s)\n", screenshot, options.captureAt, captureFrameReached ? "reached" : "NOT reached");
     if (wrote && !options.capture.empty()) {
         wrote = writePngFromPpm(options.screenshot, options.capture);
         std::error_code ignored;
