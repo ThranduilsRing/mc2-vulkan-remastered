@@ -1,0 +1,8 @@
+{
+  "name": "knee-field-b",
+  "plain": "Knee-field, lean: knee-high blades at spacing 9 (about an eighth of the original count) with the same height and wind. Loses the dense carpet; reads as a tall open field.",
+  "clumps": {"keep": 0.2, "woody_keep": 0.1},
+  "field": {"spacing": 9.0, "height": 8.5, "keep": 1.0, "gap_below": 0.06, "gap_scale": 14.0, "height_low": 0.9, "height_high": 1.2, "ramp_width": 0.5, "flowers": 0.15},
+  "rocks": {"per100": 0.0},
+  "look": {"wind": 1.2, "dry": 0.0, "variation": 0.8, "lift": 1.0}
+}

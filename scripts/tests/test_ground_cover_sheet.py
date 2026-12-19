@@ -78,3 +78,16 @@ def test_assemble_writes_sheets_and_a_tagged_cost_table(tmp_path):
     assert doc['mc2_01/ab_oblique12']['knee-field']['veg_ms'] == 0.57      # Vegetation + VegCull
     assert doc['mc2_01/ab_oblique12']['stock']['png'].endswith('mc2_01_ab_oblique12.png')
     assert doc['mc2_01/ab_oblique12']['meadow-mixed']['instances'] == 81234
+
+
+def test_tuned_variants_exist_for_every_default_preset_and_cut_the_blade_count():
+    base = REPO / 'data' / 'vegetation' / 'presets'
+    for name in gcs.DEFAULT_PRESETS:
+        orig = json.loads((base / f'{name}.json').read_text(encoding='utf-8'))
+        for suffix in ('b', 'c'):
+            tuned = json.loads((base / f'{name}-{suffix}.json').read_text(encoding='utf-8'))
+            assert tuned['name'] == f'{name}-{suffix}' and tuned['plain']
+            assert tuned['field']['spacing'] > orig['field']['spacing']   # the cost lever: fewer blades
+        lean = json.loads((base / f'{name}-b.json').read_text(encoding='utf-8'))
+        mid = json.loads((base / f'{name}-c.json').read_text(encoding='utf-8'))
+        assert lean['field']['spacing'] > mid['field']['spacing']
