@@ -335,8 +335,7 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 uint64_t gi[kMaxPropLods] = {}, gt[kMaxPropLods] = {};
                 for (int tier = 0; tier < g.count && tier < kMaxPropLods; ++tier)
                     if (auto it = perTid.find(g.target[tier]); it != perTid.end()) { gi[tier] = it->second.first; gt[tier] = it->second.second; }
-                mc2::fmt::print_err("[TREE_LOD_GROUP v1] frame={} base={} inst={} {} {} {} {} tris={} {} {} {} {}
-", mainView.frame, mc2::fmt::as_u64(g.target[0]),
+                mc2::fmt::print_err("[TREE_LOD_GROUP v1] frame={} base={} inst={} {} {} {} {} tris={} {} {} {} {}\n", mainView.frame, mc2::fmt::as_u64(g.target[0]),
                     mc2::fmt::as_u64(gi[0]), mc2::fmt::as_u64(gi[1]), mc2::fmt::as_u64(gi[2]), mc2::fmt::as_u64(gi[3]), mc2::fmt::as_u64(gi[4]),
                     mc2::fmt::as_u64(gt[0]), mc2::fmt::as_u64(gt[1]), mc2::fmt::as_u64(gt[2]), mc2::fmt::as_u64(gt[3]), mc2::fmt::as_u64(gt[4]));
             }
