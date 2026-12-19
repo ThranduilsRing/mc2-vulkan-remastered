@@ -539,14 +539,19 @@ def contracts_row(wt: str, base: str, timeout: int | None = None) -> tuple[int, 
             f.write(f"FAILED {i}\n")
     use = f"; reused {', '.join(reused)}" if reused else ""
     if red:
-        return 1, f"contracts row RED ({', '.join(red)}) in {secs:.0f}s: failing {' '.join(ids + [f'lint:{c}' for c in checks]) or '(no node ids parsed; see the row logs)'}{use}", summary
+        # a row without a verdict stays in the note: a red row must not hide that another required row never finished (Astra #109)
+        lost = f"; {NO_VERDICT_ROWS} {', '.join(f'{r} rc={c}' for r, c in infra)}" if infra else ""
+        return 1, f"contracts row RED ({', '.join(red)}) in {secs:.0f}s: failing {' '.join(ids + [f'lint:{c}' for c in checks]) or '(no node ids parsed; see the row logs)'}{lost}{use}", summary
     if infra:
         return infra[0][1], f"contracts row NO_VERDICT ({', '.join(f'{r} rc={c}' for r, c in infra)}) in {secs:.0f}s: infrastructure, not a red tree{use}", summary
     return 0, f"contracts row PASS ({', '.join(rows)}) in {secs:.0f}s{use}", summary
 
 
+NO_VERDICT_ROWS = "rows without a verdict:"
+
+
 def red_ids_of(note: str) -> list[str]:
-    m = re.search(r"failing (.*?)(?:; reused|$)", note)
+    m = re.search(rf"failing (.*?)(?:; {NO_VERDICT_ROWS}|; reused|$)", note)
     return [i for i in (m[1].split() if m else []) if "::" in i]
 
 
@@ -559,7 +564,7 @@ def base_reds(root: str, base: str, ids: list[str], record_file: str) -> set[str
             cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
-    todo = [i for i in ids if i not in cache]
+    todo = [i for i in ids if _base_verdict(cache.get(i)) is None]   # no verdict is never cached as an answer: probe again
     if todo:
         wt = _quick_checkout(root, base)
         try:
@@ -568,9 +573,11 @@ def base_reds(root: str, base: str, ids: list[str], record_file: str) -> set[str
                     cache[i] = {"red": False, "rc": None, "why": "absent on main"}
                     continue
                 try:
-                    r = console_child.run_console(subprocess.run, [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", i], cwd=wt,
+                    r = console_child.run_console(subprocess.run, [sys.executable, "-m", "pytest", "-q", "-rf", "-p", "no:cacheprovider", i], cwd=wt,
                                                   capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
-                    cache[i] = {"red": r.returncode in (1, 2), "rc": r.returncode, "tail": (r.stdout or "")[-200:]}
+                    out = (r.stdout or "") + (r.stderr or "")
+                    failed = r.returncode == 1 and re.search(r"(?m)^FAILED " + re.escape(i) + r"(?: - .*)?\s*$", out) is not None
+                    cache[i] = {"red": failed, "rc": r.returncode, "tail": (r.stdout or "")[-200:]}
                 except subprocess.TimeoutExpired:
                     cache[i] = {"red": False, "rc": 124}
         finally:
@@ -581,7 +588,25 @@ def base_reds(root: str, base: str, ids: list[str], record_file: str) -> set[str
                 json.dump(cache, f, indent=1)
         except OSError:
             pass
-    return {i for i in ids if cache.get(i, {}).get("red")}
+    unjudged = [i for i in ids if _base_verdict(cache.get(i)) is None]
+    if unjudged:   # collection errors, interruptions and timeouts never ran the node: no verdict, never a waiver (Astra #110)
+        raise RuntimeError(f"no completed test result for {' '.join(unjudged)} on {base[:9]} (pytest exit {[cache.get(i, {}).get('rc') for i in unjudged]})")
+    return {i for i in ids if _base_verdict(cache.get(i))}
+
+
+def _base_verdict(entry: dict | None) -> bool | None:
+    """True = the node completed and failed on base, False = it completed green (or is absent there), None = no verdict (never ran, or an
+    older cache entry that took pytest exit 2 for a red)."""
+    if not entry:
+        return None
+    if entry.get("why") == "absent on main":
+        return False
+    rc = entry.get("rc")
+    if rc == 0:
+        return False
+    if rc == 1 and entry.get("red"):
+        return True
+    return None
 
 
 def w135(text: str) -> None:
@@ -595,15 +620,30 @@ def w135(text: str) -> None:
         print(f"main_red_alarm: W135 line not written ({ex}): {text}")
 
 
-def tooling_push_row(root: str, known_red: list[str], record_file: str) -> tuple[int, str, bool]:
+def tooling_push_row(root: str, known_red: list[str], record_file: str, sha: str | None = None) -> tuple[int, str, bool]:
     """push --tooling-only: the contracts row on HEAD against origin/main. -> (rc, message, green). rc 0 = may push (green, or red only on
-    --known-red ids that fail on origin/main too), 1 = refused red, INFRA_RC = refused NO_VERDICT."""
-    rc, note, log = contracts_row(root, "origin/main")
+    --known-red ids that fail on origin/main too), 1 = refused red, INFRA_RC = refused NO_VERDICT. The row runs in a clean detached checkout of `sha`
+    (default HEAD), the commit that gets pushed: a dirty worktree must not vouch for it (Astra #108)."""
+    sha = sha or rev(root, "HEAD") or "HEAD"
+    try:
+        wt = _quick_checkout(root, sha)
+    except RuntimeError as ex:
+        return INFRA_RC, f"NO_VERDICT: no clean checkout of {sha[:9]} to judge: {ex}; push refused", False
+    try:
+        return _tooling_push_row(root, wt, known_red, record_file)
+    finally:
+        git(root, "worktree", "remove", "--force", wt, timeout=300)
+
+
+def _tooling_push_row(root: str, wt: str, known_red: list[str], record_file: str) -> tuple[int, str, bool]:
+    rc, note, log = contracts_row(wt, "origin/main")
     if rc == 0:
         return 0, f"{note} (log {log})", True
     if rc != 1:
         return INFRA_RC, f"NO_VERDICT: {note}; push refused, rerun when the row can run (log {log})", False
-    lost = _lost_files(root)
+    if NO_VERDICT_ROWS in note:
+        return INFRA_RC, f"NO_VERDICT: {note}; a required row never finished, so no recovery push (log {log})", False
+    lost = _lost_files(wt)
     if lost:
         return INFRA_RC, f"NO_VERDICT: {note}, but the worktree is missing {len(lost)} tracked file(s) (e.g. {lost[0]}): not a verdict (log {log})", False
     ids = red_ids_of(note)
@@ -806,13 +846,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"main_red_alarm: guard ok: {args.ref} tree equals gated {args.gated}")
         return 1 if problems else 0
     if args.cmd == "push":
-        ok, info = receipt_covers(args.root, args.verdict, "HEAD") if args.verdict else (False, "no --verdict")
+        push_sha = rev(args.root, "HEAD")   # one commit judged and pushed: HEAD may move while the rows run
+        ok, info = receipt_covers(args.root, args.verdict, push_sha or "HEAD") if args.verdict else (False, "no --verdict")
         row_green = False
         if not ok and args.tooling_only:
-            ok, info = tooling_only(args.root)
+            ok, info = tooling_only(args.root, push_sha or "HEAD")
             info = info or "tooling-only stack (no runtime path changed)"
             if ok:   # brief 192: no tooling-only push lands without the merge's contracts row on this exact tree
-                prc, pmsg, row_green = tooling_push_row(args.root, args.known_red, args.record_file)
+                prc, pmsg, row_green = tooling_push_row(args.root, args.known_red, args.record_file, push_sha)
                 if prc:
                     print(f"main_red_alarm: PUSH REFUSED: {pmsg}")
                     if prc == 1:   # a red tooling push is refused loudly: NOW alarm + W135 GUARD line (owner 12-17 12:08 hard caps)
@@ -827,8 +868,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"main_red_alarm: push receipt ok ({info[:60]})")
         if args.dry_run:
             return 0
-        head = rev(args.root, "HEAD")
-        rc, out = git(args.root, "push", "origin", "HEAD:main", timeout=300)
+        head = push_sha
+        rc, out = git(args.root, "push", "origin", f"{head or 'HEAD'}:refs/heads/main", timeout=300)
         print(out)
         if rc == 0 and row_green and head:
             base, files = tooling_only_since_pass(args.root, head, args.record_file)

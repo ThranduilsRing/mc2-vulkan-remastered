@@ -69,6 +69,34 @@ def rev(root: str, ref: str) -> str:
     return sha
 
 
+def branch_tip(root: str, branch: str) -> str:
+    """Tip of branch from refs/heads/<branch>, then refs/remotes/origin/<branch>; never a tag (a tag named like the branch must not
+    stand in for it). Qualified refs/heads/ and refs/remotes/origin/ (or origin/) names are normalized. RefError when neither exists."""
+    name = branch
+    for pre in ("refs/heads/", "refs/remotes/origin/", "origin/"):
+        if name.startswith(pre):
+            name = name[len(pre):]
+            break
+    for ref in ("refs/heads/" + name, "refs/remotes/origin/" + name):   # 12-17 199g: a tip pushed from another clone has only origin/<branch>
+        try:
+            return rev(root, ref)
+        except RefError:
+            continue
+    raise RefError(f"branch {branch} does not exist (nor origin/{name})")
+
+
+def merges_not_on_main(root: str, main: str, reviewed: str) -> list[tuple[str, str]]:
+    """Merge commits reachable from `reviewed` and not from `main`. `git cherry` skips merges, so their own resolution changes
+    would otherwise go unchecked; a merge that is not an ancestor of main is not proven landed."""
+    r = _git_util.git(root, "rev-list", "--merges", reviewed, "--not", main)
+    if r.returncode != 0:
+        raise RefError(f"git rev-list --merges {reviewed} --not {main} failed: {r.stderr.strip()}")
+    out = []
+    for sha in r.stdout.split():
+        out.append((sha, _git_util.git(root, "log", "-1", "--format=%s", sha).stdout.strip()))
+    return out
+
+
 def missing_on_main(root: str, main: str, reviewed: str) -> list[tuple[str, str]]:
     """Commits of `reviewed` that `git cherry main reviewed` marks '+' (no patch-equivalent commit on main), oldest first."""
     r = _git_util.git(root, "cherry", main, reviewed)
@@ -93,12 +121,10 @@ def check(root: str, reviewed: str, *, item: str = "", branch: str | None = None
         rc.main = rev(root, main)
     if branch:
         tip = ""
-        for ref in (branch, "origin/" + branch):   # 12-17 199g: a tip pushed from another clone has only origin/<branch> here
-            try:
-                tip = rev(root, ref)
-                break
-            except RefError:
-                continue
+        try:
+            tip = branch_tip(root, branch)
+        except RefError:
+            pass
         if not tip:
             rc.fail(f"branch {branch} does not exist (nor origin/{branch})")
         elif tip != rc.reviewed:
@@ -115,6 +141,11 @@ def check(root: str, reviewed: str, *, item: str = "", branch: str | None = None
         rc.missing = missing_on_main(root, main, rc.reviewed)
         if rc.missing:
             rc.fail(f"{len(rc.missing)} reviewed commit(s) not on {main} (git cherry shows '+')")
+        merges = merges_not_on_main(root, main, rc.reviewed)
+        if merges:   # git cherry ignores merge commits: fail closed, their resolution changes are unverified
+            rc.missing += [m for m in merges if m not in rc.missing]
+            rc.fail(f"{len(merges)} reviewed merge commit(s) not on {main} (git cherry cannot see merges; "
+                    f"resolution changes unverified): " + ", ".join(sha[:10] for sha, _ in merges))
     return rc
 
 

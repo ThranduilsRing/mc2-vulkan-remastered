@@ -347,3 +347,22 @@ def test_scripts_tests_failures_are_named_by_node_id_not_by_the_whole_pytest_tai
     assert first == second == ['scripts_tests\nscripts/tests/test_a.py::test_x', 'scripts_tests\nscripts/tests/test_b.py']
     assert finish.inherited(first, second, Path('.'), Path('.'))
     assert finish.failures('contracts', 1, log('1').replace('FAIL: ', 'x: ')) == ['<runner>']
+
+
+def test_scripts_tests_module_with_several_failing_nodes_keeps_every_node():
+    """#25: run_scripts_tests prints up to five node ids per FAIL: line; the parser used to drop the whole module when there were two."""
+    log = ('--- scripts_tests ---\n'
+           'FAIL: scripts/tests/test_a.py (rc=1) scripts/tests/test_a.py::test_old\n'
+           'FAIL: scripts/tests/test_b.py (rc=1) scripts/tests/test_b.py::test_n1 scripts/tests/test_b.py::test_n2[a b]\n'
+           '=====\n  CONTRACT CHECK RESULTS\n  scripts_tests  9.00s  FAIL  <---  why> x\n')
+    assert finish.failures('contracts', 1, log) == ['scripts_tests\nscripts/tests/test_a.py::test_old',
+                                                   'scripts_tests\nscripts/tests/test_b.py::test_n1',
+                                                   'scripts_tests\nscripts/tests/test_b.py::test_n2[a b]']
+
+
+def test_scripts_tests_unparsed_fail_line_is_rejected_not_ignored():
+    log = ('--- scripts_tests ---\n'
+           'FAIL: scripts/tests/test_a.py (rc=1) scripts/tests/test_a.py::test_old\n'
+           'FAIL: ownership: something odd\n'
+           '=====\n  CONTRACT CHECK RESULTS\n  scripts_tests  9.00s  FAIL  <---  why> x\n')
+    assert '<runner>' in finish.failures('contracts', 1, log)
