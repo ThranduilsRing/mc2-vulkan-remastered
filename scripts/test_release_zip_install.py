@@ -531,16 +531,11 @@ def verify_tree(install: Path) -> list[str]:
 
     failures.extend(f"Root FST duplicates stock pak: {path.name}" for path in install.glob("*.fst"))
 
-    # Vulkan runtime consumes baked SPIR-V, not the GLSL sources alone.
-    shaders = install / "shaders"
+    # Vulkan runtime consumes baked SPIR-V: every built .spv must be installed byte for byte. (The sources are Slang since the
+    # slang(convert) batches, so a .vert/.frag source check no longer says anything about the install.)
     failures.extend(verify_shader_inventory(install))
     if (install / PIPELINE_SEED).is_file():   # a missing seed is already reported by REQUIRED_FILES
         failures.extend(verify_pipeline_seed(install))
-    if shaders.is_dir():
-        if not any(shaders.glob("**/*.vert")):
-            failures.append("shaders/ contains no .vert files")
-        if not any(shaders.glob("**/*.frag")):
-            failures.append("shaders/ contains no .frag files")
 
     # data/ sanity: missions subdir must exist (needed to load any mission).
     if not (install / "data" / "missions").is_dir():
