@@ -77,9 +77,19 @@ inline ProjectedProp project_prop(const GpuStaticPropInstance& inst, const float
             viewLo[1] = (std::min)(viewLo[1], y-marginY); viewHi[1] = (std::max)(viewHi[1], y+marginY);
         } else { viewLo[0] = viewLo[1] = -FLT_MAX; viewHi[0] = viewHi[1] = FLT_MAX; }
         if (x <= -1 || x >= 1 || y <= -1 || y >= 1) occlusionSafe = false;
-        x0 = (std::min)(x0, (x+1)*0.5f*w); x1 = (std::max)(x1, (x+1)*0.5f*w);
-        y0 = (std::min)(y0, (y+1)*0.5f*h); y1 = (std::max)(y1, (y+1)*0.5f*h);
-        nearest = (std::max)(nearest, z);
+        float swayPxX = 0, swayPxY = 0, swayNear = z;
+        if (swayPad[0] > 0 || swayPad[1] > 0 || swayPad[2] > 0 || swayPad[3] > 0) {
+            // mirrors hzb_cull.comp.slang: grow the HZB rectangle and nearest depth by the sway envelope; unbounded => keep
+            const float swayW = clip[3] - swayPad[3];
+            if (!(swayW > 1e-5f)) { projectable = false; continue; }
+            swayPxX = (swayPad[0] + std::abs(x) * swayPad[3]) / swayW * 0.5f * w;
+            swayPxY = (swayPad[1] + std::abs(y) * swayPad[3]) / swayW * 0.5f * h;
+            swayNear = (std::max)(z, (biasedZ + padZ) / swayW);
+            if (swayNear >= 1.0f) { projectable = false; continue; }
+        }
+        x0 = (std::min)(x0, (x+1)*0.5f*w - swayPxX); x1 = (std::max)(x1, (x+1)*0.5f*w + swayPxX);
+        y0 = (std::min)(y0, (y+1)*0.5f*h - swayPxY); y1 = (std::max)(y1, (y+1)*0.5f*h + swayPxY);
+        nearest = (std::max)(nearest, swayNear);
     }
     if (maxClipW < -1e-5f || maxClipZ < -1e-5f || maxClipFar < -1e-5f ||
         maxSide[0] < -1e-5f || maxSide[1] < -1e-5f || maxSide[2] < -1e-5f || maxSide[3] < -1e-5f) { out.keep = 0; out.tiny = 1; return out; }
