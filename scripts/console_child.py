@@ -161,7 +161,7 @@ def _adopt_shared_console() -> bool:
         import time
         k32 = ctypes.windll.kernel32
         helper = subprocess.Popen(  # background-launch: allow single helper owning the shared hidden console
-            helper_argv(),
+            helper_argv(),  # background-launch: allow the shared-console helper is python.exe waiting on our pid, never the game
             creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
         deadline = time.monotonic() + 5.0
