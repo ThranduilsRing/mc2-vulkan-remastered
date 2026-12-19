@@ -657,6 +657,7 @@ int			LogisticsVariant::getOptimalRangeString( uint32_t& color ) const
 
 	memset( rangeDamage, 0, sizeof ( float ) * 3 );
 
+	color = rangeColors[0];		// written even when no weapon contributes (callers pass an uninitialised colour)
 	float maxDamage = -1.f;
 
 	for ( int i = 0; i < componentCount; i++ )

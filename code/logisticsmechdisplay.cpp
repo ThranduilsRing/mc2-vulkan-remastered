@@ -149,7 +149,7 @@ void LogisticsMechDisplay::setMech( LogisticsMech* pMech, bool bFromLB )
 				textObjects[3].setText( text );
 				setDefsElementText( "game.mcl_mechinfo.text.for_mech_weight", text );
 
-				uint32_t tmpColor;
+				uint32_t tmpColor = 0xff000000;
 				int rangeID = pCurMech->getVariant()->getOptimalRangeString( tmpColor );
 				textObjects[2].setText( rangeID );
 				textObjects[2].setColor( tmpColor );

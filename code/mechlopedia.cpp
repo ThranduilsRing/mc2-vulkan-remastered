@@ -16,6 +16,7 @@ Mechlopedia.cpp			: Implementation of the Mechlopedia component.
 #include"inifile.h"
 #include"mclib.h"
 #include"logisticsdata.h"
+#include "logistics_ui_guards.h"
 #include"unitprofile.h"   // EQUIP-ADD-UI-NAME-1 (S3): equipmentAddUiTextForStringId
 #include"mission.h"   // ENCYCLO-LAZYLOAD-1: initTGLForLogistics
 #include <cstdlib>
@@ -338,8 +339,9 @@ void Mechlopedia::begin()
 		handleMessage( 0, bootTab );
 		listBox.setScrollPos( 0 );
 	}
-	else if ( !currentScreen )
+	else
 	{
+		// every sub screen end() ran on exit (camera cleared): re-enter through the mechs tab even when currentScreen != 0
 		getButton( ENCYCLO_MECHS )->press( true );
 		handleMessage( 0, ENCYCLO_MECHS );
 
@@ -421,6 +423,8 @@ void Mechlopedia::MechScreen::begin()
 		const LogisticsVariant* pCopters[256];
 		int copterCount = 256;
 		LogisticsData::instance->getHelicopters( pCopters, copterCount );
+		count = mc2::logistics_ui::clampListCount( count, 256 );
+		copterCount = mc2::logistics_ui::clampListCount( copterCount, 256 );
 
 		for ( int i = 1; i < count; ++i )
 		{
@@ -991,6 +995,7 @@ void Mechlopedia::WeaponScreen::begin()
 	LogisticsComponent* comps[256];
 	int count = 256;
 	LogisticsData::instance->getAllComponents( comps, count );
+	count = mc2::logistics_ui::clampListCount( count, 256 );
 
 	qsort( comps, count, sizeof( LogisticsComponent* ), sortWeapon );
 

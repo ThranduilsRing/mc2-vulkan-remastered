@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <cstdio>
 #include "logisticsdata_internal.h"
+#include "logistics_ui_guards.h"
 #include "mc2fmt.h"
 #include "content_error.h"
 #include "logistics_csv.h"
@@ -229,7 +230,8 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 
 		if ( !tmp.init( pLine ) ) // failure
 		{
-			Ammo[counter] = static_cast<long>(tmp.getRecycleTime());
+			if ( mc2::logistics_ui::ammoIndexValid( counter, 512 ) )
+				Ammo[counter] = static_cast<long>(tmp.getRecycleTime());
 			components.pop_back();
 		}
 
@@ -242,7 +244,7 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 	{
 		if (component.getAmmo() )
 		{
-			component.setAmmo( Ammo[component.getAmmo()] );
+			component.setAmmo( mc2::logistics_ui::ammoIndexValid( component.getAmmo(), 512 ) ? Ammo[component.getAmmo()] : 0 );
 		}
 	}
 
@@ -524,7 +526,11 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		if ( NO_ERR != scaleReadResult || scale <= 0.0f )
 			scale = 1.0;
 
-		variantFile.readString( i, 1, variantFileName, 256 );
+		if ( !readCsvFileName( variantFile, i, variantFileName, 256 ) )
+		{
+			i++;
+			continue;
+		}
 
 		// ENCYCLO-3D-2 diagnostic: what does the buildings.csv scale column
 		// actually yield per mech row? (fresh-boot chassis scale observed 0.0)

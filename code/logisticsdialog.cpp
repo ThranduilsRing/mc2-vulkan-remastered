@@ -2422,7 +2422,7 @@ void LogisticsMapInfoDialog::setMap( mc2::czstring pFileName )
 
 			textObjects[1].setText( totalText );
 
-			char blurb[1024];
+			char blurb[1024] = {};
 			long result = file.readIdString("Blurb2", blurb, 1023 );
 
 			bool tmpBool = false;
