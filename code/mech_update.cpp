@@ -229,7 +229,7 @@ long BattleMech::update (void)
 		}
 
 		glm::vec3 newPosition;
-		glm::vec3 vel = getRotationVector();
+		glm::vec3 vel = mc2::pilot::isPossessed(this) ? mc2::pilot::moveVector(this) : getRotationVector();
 
 		if (!appearance->isJumpAirborne())
 		{

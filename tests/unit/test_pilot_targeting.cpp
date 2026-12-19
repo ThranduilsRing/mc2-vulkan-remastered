@@ -187,3 +187,54 @@ TEST_CASE("missile lock: leaving the target fades the dwell, a new target restar
 	s = MissileLock{}; a.reticleId = 4; s = lockStep(s, a);
 	CHECK(s.id == 4u); CHECK(s.dwell == 1);
 }
+
+TEST_CASE("pilot structure pick: the cylinder hits at the hull edge where the 7 m sphere missed") {
+	// A hangar-like building: base at the origin, 7 m extent sphere, 18 m hull radius, 12 m high. The eye is 100 m south at 5 m height.
+	const float eye[3] = {0.0f, -100.0f, 5.0f};
+	const float base[3] = {0.0f, 0.0f, 0.0f};
+	const float sphereC[3] = {0.0f, 0.0f, 3.5f};
+	// Aim at the hull's east edge (x = 15), level.
+	float dir[3] = {15.0f, 100.0f, 0.0f};
+	const float n = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1]);
+	dir[0] /= n; dir[1] /= n;
+	CHECK(raySphereHit(eye, dir, sphereC, 7.0f) < 0.0f);                 // the old pick volume misses the edge
+	const float t = rayCylinderHit(eye, dir, base, 18.0f, 12.0f);
+	CHECK(t > 0.0f);
+	CHECK(t < n);                                                        // it strikes the near side, before the building's centre line
+	// Past the hull radius it still misses; over the top it misses; from inside or behind it misses.
+	float out[3] = {23.0f / 100.0f, 1.0f, 0.0f};
+	const float on = std::sqrt(out[0] * out[0] + out[1] * out[1]); out[0] /= on; out[1] /= on;
+	CHECK(rayCylinderHit(eye, out, base, 18.0f, 12.0f) < 0.0f);
+	const float eyeHi[3] = {0.0f, -100.0f, 30.0f};
+	const float lvl[3] = {0.0f, 1.0f, 0.0f};
+	CHECK(rayCylinderHit(eyeHi, lvl, base, 18.0f, 12.0f) < 0.0f);
+	const float away[3] = {0.0f, -1.0f, 0.0f};
+	CHECK(rayCylinderHit(eye, away, base, 18.0f, 12.0f) < 0.0f);
+	const float inside[3] = {0.0f, 0.0f, 5.0f};
+	CHECK(rayCylinderHit(inside, lvl, base, 18.0f, 12.0f) < 0.0f);
+	// A steeply descending ray strikes the top cap.
+	const float eyeUp[3] = {0.0f, -10.0f, 40.0f};
+	float down[3] = {0.0f, 10.0f, -28.0f}; const float dn = std::sqrt(down[1] * down[1] + down[2] * down[2]); down[1] /= dn; down[2] /= dn;
+	CHECK(rayCylinderHit(eyeUp, down, base, 18.0f, 12.0f) > 0.0f);
+}
+
+TEST_CASE("pilot structure lock: the volume angle is 0 inside and under the acquire cone at the edge; a grazing rim holds the dwell") {
+	const float eye[3] = {0.0f, -100.0f, 5.0f};
+	const float centre[3] = {0.0f, 0.0f, 6.0f};
+	const float lvl[3] = {0.0f, 1.0f, 0.0f};
+	CHECK(angleToVolumeDeg(eye, lvl, centre, 18.0f) == doctest::Approx(0.0f));
+	// Reticle 20 m off the centre line (2 m past the 18 m hull edge): about 1.1 deg from the volume, inside the 6 deg cone.
+	float dir[3] = {20.0f, 100.0f, 1.0f}; const float n = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+	dir[0] /= n; dir[1] /= n; dir[2] /= n;
+	CHECK(angleToVolumeDeg(eye, dir, centre, 18.0f) < kLockAcquireDeg);
+	CHECK(angleToVolumeDeg(eye, dir, centre, 18.0f) > 0.0f);
+	// Acquisition on the edge completes in kLockDwellTicks; a flicker on and off the rim never resets, it only decays.
+	MissileLock s; LockSample a; a.reticleId = 116641; a.targetExists = true;
+	for (int i = 0; i < kLockDwellTicks - 1; ++i) s = lockStep(s, a);
+	CHECK_FALSE(s.locked);
+	s = lockStep(s, a);
+	CHECK(s.locked);
+	// Far outside the cone (60 m off) the angle exceeds it.
+	float wide[3] = {80.0f, 100.0f, 0.0f}; const float wn = std::sqrt(wide[0] * wide[0] + wide[1] * wide[1]); wide[0] /= wn; wide[1] /= wn;
+	CHECK(angleToVolumeDeg(eye, wide, centre, 18.0f) > kLockAcquireDeg);
+}
