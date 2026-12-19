@@ -281,7 +281,7 @@ void Mission::topUpCoopRoster() {
         parts[numParts].position = pos;
         auto* spawned = static_cast<MoverPtr>(ObjectManager->get(handle));
         orderRecipients.push_back({{static_cast<std::uint32_t>(orderRecipients.size() + 1), 1},
-            numParts, static_cast<std::uint32_t>(parts[numParts].objectWID), spawned, spawned->getPilot()});
+            static_cast<std::int64_t>(numParts), static_cast<std::uint32_t>(parts[numParts].objectWID), spawned, spawned->getPilot()});
         orderRecipients.back().partIncarnation = nextPartIncarnation++;
         orderRecipients.back().pilotIncarnation = nextPilotIncarnation++;
         if (mc2_diag::tagRequested("MP_ROSTER"))
