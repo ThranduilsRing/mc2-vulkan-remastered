@@ -618,6 +618,9 @@ class GameObjectManager {
 		long updateCollisions (void);
 
 		void detectStaticCollision (GameObjectPtr obj1, GameObjectPtr obj2);
+
+		// Mover vs long-thin (segment footprint) terrain objects whose pivot is in an adjacent terrain block.
+		void detectNeighbourFenceCollisions (GameObjectPtr mover);
 		
 		void updateCaptureList (void);
 

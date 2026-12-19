@@ -1435,6 +1435,26 @@ long TerrainObject::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 
 //---------------------------------------------------------------------------
 
+void TerrainObject::refreshStaticFootprint (void) {
+
+	const glm::vec3 pos = getPosition();
+	staticFootprint = mc2::collision::Footprint2{};
+	staticFootprint.pivotX = pos.x;
+	staticFootprint.pivotY = pos.y;
+	staticFootprint.extent = getExtentRadius();
+	// Only TERRAINOBJECTs backed by a building appearance (fences); TreeAppearance reports no cover cells.
+	if (objectClass != TERRAINOBJECT || !appearance)
+		return;
+	short cellList[MAX_CELL_COORDS];
+	float worldXY[MAX_CELL_COORDS];
+	cellList[0] = MAX_CELL_COORDS;
+	glm::vec3 p = pos;
+	const long numCoords = appearance->calcCellsCovered(p, cellList, worldXY);
+	if (numCoords < 4)
+		return;
+	staticFootprint = mc2::collision::footprintFromPoints(worldXY, static_cast<int>(numCoords / 2), pos.x, pos.y, staticFootprint.extent);
+}
+
 void TerrainObject::calcCellFootprint (glm::vec3& pos) {
 
 	short cellList[MAX_CELL_COORDS];
