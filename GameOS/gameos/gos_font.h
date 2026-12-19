@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <string>
 #include "mc2_czstring.h"
 
 // Binary record used by the legacy .glyph loader.
@@ -39,3 +40,6 @@ struct gosD3FAtlas {
 
 bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi);
 bool gos_load_d3f(mc2::czstring d3fFile, gosGlyphInfo& gi, gosD3FAtlas& atlas);
+
+// Sibling file (.d3f, .bmp, .glyph) of a font request split by _splitpath: dir is empty or ends in a separator.
+std::string gos_font_sibling_path(mc2::czstring dir, mc2::czstring name, mc2::czstring ext);

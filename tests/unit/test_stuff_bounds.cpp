@@ -14,6 +14,9 @@
 #include <cstring>
 #include <vector>
 
+extern bool g_mc2TestStopFatal; // heap_shim.cpp: cleared to count a STOP the engine only logs
+extern int  g_mc2TestStopCount;
+
 TEST_SUITE("StuffBounds")
 {
 
@@ -74,7 +77,7 @@ TEST_CASE("MemoryStream: a write that does not fit a fixed buffer is dropped, a 
 	Stuff::RegisteredClass::TerminateClass();
 }
 
-TEST_CASE("MString read: a length that exceeds the stream yields an empty string; a valid one reads")
+TEST_CASE("MString read: a length that exceeds the stream yields an empty string and reports it; a valid one reads")
 {
 	Stuff::RegisteredClass::InitializeClass();
 	Stuff::MemoryStream::InitializeClass();
@@ -91,9 +94,14 @@ TEST_CASE("MString read: a length that exceeds the stream yields an empty string
 			const char* got = static_cast<const char*>(s);   // an empty MString has a null text
 			return std::string(got ? got : "");
 		};
+		g_mc2TestStopFatal = false;
+		g_mc2TestStopCount = 0;
 		CHECK(roundtrip(3, "abc", 4, "keep") == "abc");          // valid: 3 chars + NUL
+		CHECK(g_mc2TestStopCount == 0);
 		CHECK(roundtrip(0xFFFFFFFFu, "", 0, "keep") == "");      // length+1 wraps to 0
 		CHECK(roundtrip(64, "ab", 3, "keep") == "");             // longer than the data that follows
+		CHECK(g_mc2TestStopCount == 2);                          // each malformed length is reported
+		g_mc2TestStopFatal = true;
 	}
 	Stuff::MemoryStream::TerminateClass();
 	Stuff::RegisteredClass::TerminateClass();

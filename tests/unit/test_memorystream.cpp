@@ -12,6 +12,9 @@
 #include <cstring>
 #include <vector>
 
+extern bool g_mc2TestStopFatal; // heap_shim.cpp: cleared to count a STOP the engine only logs
+extern int  g_mc2TestStopCount;
+
 TEST_SUITE("MemoryStream")
 {
 
@@ -233,6 +236,62 @@ TEST_CASE("std::vector stream payload matches DynamicArrayOf for CurveKey, Vecto
 	}
 	Stuff::MemoryStream::TerminateClass();
 	Stuff::RegisteredClass::TerminateClass();
+}
+
+// A string's length prefix is file data. A length longer than the bytes left is a malformed stream: the read reports it
+// and consumes the rest, so the next field cannot reinterpret the string's payload bytes as its own value.
+TEST_CASE("MString stream read: an over-long length reports a failure and does not leave its payload for the next field")
+{
+	Stuff::RegisteredClass::InitializeClass();
+	Stuff::MemoryStream::InitializeClass();
+	{
+		unsigned char src[8] = {100, 0, 0, 0, 'w', 'x', 'y', 'z'};
+		Stuff::MemoryStream ms(src, sizeof(src));
+
+		g_mc2TestStopFatal = false;
+		g_mc2TestStopCount = 0;
+		Stuff::MString name;
+		MemoryStreamIO::Read(&ms, &name);
+		const int stops = g_mc2TestStopCount;
+		g_mc2TestStopFatal = true;
+
+		CHECK(name.GetLength() == 0);
+		CHECK(stops == 1);
+		CHECK(ms.GetBytesRemaining() == 0);
+		DWORD next = 0xFFFFFFFFu;
+		ms.ReadBytes(&next, sizeof(next));
+		CHECK(next == 0);
+	}
+	Stuff::MemoryStream::TerminateClass();
+	Stuff::RegisteredClass::TerminateClass();
+}
+
+TEST_CASE("MString stream read: a valid string round-trips and leaves the next field intact")
+{
+	Stuff::RegisteredClass::InitializeClass();
+	Stuff::MemoryStream::InitializeClass();
+	{
+		// The writer's layout: uint32 length, the text and its terminator, then the next field.
+		unsigned char buffer[12] = {3, 0, 0, 0, 'a', 'b', 'c', 0, 4, 3, 2, 1};
+		Stuff::MemoryStream in(buffer, sizeof(buffer));
+		Stuff::MString read;
+		MemoryStreamIO::Read(&in, &read);
+		DWORD next = 0;
+		in.ReadBytes(&next, sizeof(next));
+		CHECK(std::strcmp(static_cast<char*>(read), "abc") == 0);
+		CHECK(next == 0x01020304u);
+		CHECK(in.GetBytesRemaining() == 0);
+	}
+	Stuff::MemoryStream::TerminateClass();
+	Stuff::RegisteredClass::TerminateClass();
+}
+
+// Assigning a pointer into the string's own text must read it before the old text is released.
+TEST_CASE("MString assignment from a pointer into its own text keeps the suffix")
+{
+	Stuff::MString s("abcdefghijklmnopqrstuvwxyz0123456789");
+	s = static_cast<char*>(s) + 1;
+	CHECK(std::strcmp(static_cast<char*>(s), "bcdefghijklmnopqrstuvwxyz0123456789") == 0);
 }
 
 }
