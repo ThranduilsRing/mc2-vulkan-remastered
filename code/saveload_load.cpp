@@ -426,6 +426,7 @@ void Mission::loadParts(MissionLoadFrame& f) {
 			result = missionFile.readIdBoolean("Captureable", parts[i].captureable);
 			if (result != NO_ERR)
 				parts[i].captureable = FALSE;
+			missionFile.readIdString("CSVFile", parts[i].csvFile, sizeof(parts[i].csvFile) - 1); // optional: absent in older saves and stock movers
 		}
 	}
 }
@@ -458,6 +459,16 @@ void Mission::loadTeamsAndObjects(MissionLoadFrame& f) {
 	//		If NOT NULL, 
 	// 			Call Save DOWN the heirarchy.
 	//
+	// MC1 csvMover types are stub BattleMechTypes with no appearance name; createPartObject back-fills it
+	// from the part's CSVFile on a fresh start. A save load builds the movers itself, so do it first.
+	for (long i = 1; i <= numParts; i++) {
+		if (!parts[i].csvFile[0]) continue;
+		ObjectTypePtr type = ObjectManager->loadObjectType(parts[i].objNumber, true);
+		if (!type) type = ObjectManager->getObjectType(parts[i].objNumber);
+		if (type && !type->getAppearanceTypeName())
+			type->setAppearanceTypeName(parts[i].csvFile);
+	}
+
 	currentPacket = ObjectManager->Load( &loadFile, currentPacket,
 		f.sections.find(mc2::save::tagObjectManager) != nullptr,
 		f.sections.find(mc2::save::tagWatchList) != nullptr,

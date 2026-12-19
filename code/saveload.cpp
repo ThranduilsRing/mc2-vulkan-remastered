@@ -83,6 +83,7 @@ void Part::Save (FitIniFilePtr file, long partNum)
 	file->writeIdULong("Pilot",pilot);
 	file->writeIdBoolean("Captureable",captureable);
 	file->writeIdULong("VariantNum",variantNum);
+	if (csvFile[0]) file->writeIdString("CSVFile",csvFile); // MC1 csvMover chassis; a quickload needs it to name the stub type
 }
 
 // QUICKSAVE-TRACE-1 (field bug 2026-07-18: quickload brought up a DIFFERENT
