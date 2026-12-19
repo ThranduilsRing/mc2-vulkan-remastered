@@ -1155,6 +1155,15 @@ float Mech3DAppearance::poseGroundLift (float rootDelta)
 		const glm::vec3 at = getNodePosition(node);
 		if (at.x == 0.0f && at.y == 0.0f && at.z == 0.0f)
 			continue;   // node absent from this shape
+		if (!(std::isfinite(at.x) && std::isfinite(at.y) && std::isfinite(at.z))) {
+			static bool s_loggedNonFinite = false;   // lane 602: MC1 missions fed NaN node positions to the surface sample
+			if (!s_loggedNonFinite) {
+				s_loggedNonFinite = true;
+				std::fprintf(stderr, "[FOOT_GROUNDING] event=non_finite_node mech=%s node=%ld gesture=%ld status=%ld\n",
+					mechType->name ? mechType->name : "?", node, gesture, static_cast<long>(status));
+			}
+			continue;
+		}
 		int k = count;
 		while (k > 0 && low[k - 1].z > at.z)
 			--k;
