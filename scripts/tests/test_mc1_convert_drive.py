@@ -62,3 +62,86 @@ def test_part_id_target():
                         SimpleNamespace(index=1, x=11.0, y=22.0, exists=1, commander_id=1)])
     t = drive.drive_targets([src], {}, m, 120)
     assert [(x["objective"], x["kind"], x["x"], x["y"]) for x in t] == [(0, "part", 11.0, 22.0)]
+
+
+def _force_mission():
+    parts = [SimpleNamespace(index=0, x=0.0, y=0.0, exists=1, commander_id=0),
+             SimpleNamespace(index=1, x=1000.0, y=0.0, exists=1, commander_id=1),
+             SimpleNamespace(index=2, x=300.0, y=400.0, exists=1, commander_id=1),
+             SimpleNamespace(index=3, x=50.0, y=50.0, exists=0, commander_id=1),
+             SimpleNamespace(index=4, x=9.0, y=9.0, exists=1, commander_id=2)]
+    return _mission(parts=parts, groups=[Mc1Group(0, 1, (0,)), Mc1Group(1, 1, (1, 2))])
+
+
+def _kinds(t):
+    return [(x["objective"], x["kind"], x["x"], x["y"]) for x in t]
+
+
+def test_force_destroy_units_nearest_first():
+    src = """
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        if (mc1IsDead(CLAN_FORCE)) then a = 1; endif;
+    endif;
+    """
+    t = drive.drive_targets([src], {}, _force_mission(), 120)
+    assert _kinds(t) == [(0, "destroy", 300.0, 400.0), (0, "destroy", 1000.0, 0.0)]
+    assert t[0]["ref"] == "CLAN_FORCE unit 2"
+
+
+def test_force_capture_units():
+    src = """
+    if (checkObjectiveStatus(1) == INCOMPLETE) then
+        if (isCaptured(CLAN_FORCE) >= 4) then a = 1; endif;
+        if (7 - NumCaptureDeadorFled(CLAN_FORCE) < 4) then a = 2; endif;
+    endif;
+    """
+    t = drive.drive_targets([src], {}, _force_mission(), 120)
+    assert _kinds(t) == [(1, "capture", 300.0, 400.0), (1, "capture", 1000.0, 0.0)]
+
+
+def test_force_ignores_failure_only_calls_and_player_force():
+    src = """
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        if (mc1IsDeadOrFled(PLAYER_FORCE)) then a = 1; endif;
+        if (NumWithdrawn(CLAN_FORCE) > 0) then a = 1; endif;
+    endif;
+    """
+    assert drive.drive_targets([src], {}, _force_mission(), 120) == []
+
+
+def test_force_escort_allied_force_path_end():
+    src = """
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        if (mc1IsDeadOrFled(ALLIED_FORCE)) then a = 1; endif;
+        aPoint[0] = 700; aPoint[1] = 800; aPoint[2] = 0.0;
+        if (mc1IsWithinArea(ALLIED_FORCE,aPoint,50)) then a = 1; endif;
+    endif;
+    """
+    t = drive.drive_targets([src], {}, _force_mission(), 120)
+    assert _kinds(t) == [(0, "area", 700.0, 800.0)]
+
+
+def test_hintless_stems_get_a_drive_file(tmp_path):
+    # the four 606 hintless stems (0303 0405 0502 dm_06) only name CLAN_FORCE; each must now yield targets
+    for stem, call in (("0303", "isCaptured(CLAN_FORCE) >= 4"), ("0405", "mc1IsDead(CLAN_FORCE)"),
+                       ("0502", "isDead(CLAN_FORCE)"), ("dm_06", "isCaptured(CLAN_FORCE) >= 7")):
+        src = f"if (checkObjectiveStatus(0) == INCOMPLETE) then\n if ({call}) then a = 1; endif;\nendif;\n"
+        t = drive.drive_targets([src], {}, _force_mission(), 120)
+        p = drive.write_drive(tmp_path, stem, t)
+        assert p is not None and json.loads(p.read_text())[stem]["goto"] == "300,400"
+
+
+def test_hint_source_summary():
+    t = [{"objective": 0, "kind": "destroy", "x": 1.0, "y": 2.0, "ref": "CLAN_FORCE unit 2"},
+         {"objective": 1, "kind": "area", "x": 1.0, "y": 2.0, "ref": "extraction area"},
+         {"objective": 2, "kind": "marker", "x": 1.0, "y": 2.0, "ref": "SetObjectivePos"}]
+    assert drive.hint_source(t) == "targets=3 objectives=3 kinds=area:1,destroy:1,marker:1"
+    assert drive.hint_source([]) == "none"
+
+
+def test_force_units_spawned_by_script_use_their_placed_position():
+    # 0405: every enemy part is exists=0 (the script creates them), the spawn point is still the place to go
+    m = _mission(parts=[SimpleNamespace(index=0, x=0.0, y=0.0, exists=1, commander_id=0),
+                        SimpleNamespace(index=1, x=500.0, y=600.0, exists=0, commander_id=1)])
+    src = "if (checkObjectiveStatus(0) == INCOMPLETE) then\n if (mc1IsDead(CLAN_FORCE)) then a = 1; endif;\nendif;\n"
+    assert _kinds(drive.drive_targets([src], {}, m, 120)) == [(0, "destroy", 500.0, 600.0)]
