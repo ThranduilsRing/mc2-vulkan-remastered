@@ -802,6 +802,7 @@ def test_post_push_check_scopes_the_board_to_the_last_full_pass(tmp_path, pair_s
     _commit(work, "scripts/z.py", "Z = 1\n")
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     monkeypatch.delenv("MC2_GATE_BASE", raising=False)
+    monkeypatch.delenv("MC2_CONTRACTS_FULL", raising=False)  # 12-19: a FULL-board verify exports it to its pytest; contracts_row must add neither
     seen = {}
 
     def run(argv, cwd, log, timeout, env=None):
