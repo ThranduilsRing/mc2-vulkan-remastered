@@ -42,14 +42,39 @@ def group_ms(run: dict | None, group: str) -> float | None:
     return g["median"] if g else None
 
 
+def input_problems(game: dict, toy: dict) -> list[str]:
+    """Identity of the two documents: the first must be a game measurement, the second a toy one, on the same GPU at the same size.
+    The same file passed twice, or a game run on a different card, would otherwise certify parity without a toy measurement."""
+    out = []
+    if game.get("target") != "game":
+        out.append(f"first input must be a --target game measurement (target={game.get('target')!r})")
+    if toy.get("target") != "toy":
+        out.append(f"second input must be a --target toy measurement (target={toy.get('target')!r})")
+    for key in ("gpu", "res"):
+        g, t = game.get(key), toy.get(key)
+        if g is None or t is None or g != t:
+            out.append(f"{key} mismatch: game={g!r} toy={t!r}")
+    return out
+
+
+def coverage(game: dict, toy: dict, poses=None) -> tuple[list[str], list[str]]:
+    """(poses compared, bookmark poses NOT covered). Default = every bookmark plus any extra pose either document has."""
+    extra = sorted((set(game.get("poses", {})) | set(toy.get("poses", {}))) - set(BOOKMARKS))
+    names = list(poses) if poses else list(BOOKMARKS) + extra
+    return names, [b for b in BOOKMARKS if b not in names]
+
+
 def cost_rows(game: dict, toy: dict, tol: float = 15.0, abs_tol: float = 0.05, optional: tuple = (), poses=None):
-    """Per pose x pass x group: game cost, toy cost, ratio, verdict. Returns (rows, bad)."""
+    """Per pose x pass x group: game cost, toy cost, ratio, verdict. Returns (rows, bad).
+    Default (no explicit poses) = the whole BOOKMARKS set: a bookmark absent from either document fails every pass at that pose."""
     rows, bad = [], 0
-    for pose in poses or list(game.get("poses", {})):
+    for pose in coverage(game, toy, poses)[0]:
         gp, tp = game.get("poses", {}).get(pose), toy.get("poses", {}).get(pose)
         if gp is None or tp is None:
-            rows.append(dict(pose=pose, pass_="-", group="-", verdict="MISSING pose in " + ("game" if gp is None else "toy")))
-            bad += 1
+            sides = "+".join(n for n, v in (("game", gp), ("toy", tp)) if v is None)
+            for pname in PASSES:
+                rows.append(dict(pose=pose, pass_=pname, group="-", verdict=f"MISSING pose in {sides}"))
+                bad += 1
             continue
         for pname, (toggle, groups) in PASSES.items():
             for grp in groups:
@@ -109,9 +134,10 @@ def fmt(v, spec):
     return "-" if v is None or v != v else format(v, spec)
 
 
-def markdown(game: dict, toy: dict, rows, info, verdicts, tol: float) -> str:
+def markdown(game: dict, toy: dict, rows, info, verdicts, tol: float, notes=()) -> str:
     head = (f"# Toy cost report (PERF-17.1)\n\ngame: target={game.get('target')} gpu={game.get('gpu')} res={game.get('res')}; "
-            f"toy: gpu={toy.get('gpu')} res={toy.get('res')}; tolerance {tol:g}%\n\n")
+            f"toy: target={toy.get('target')} gpu={toy.get('gpu')} res={toy.get('res')}; tolerance {tol:g}%\n\n")
+    head += "".join(f"**{n}**\n\n" for n in notes)
     lines = [head, "## Pass cost (GATED: toggle minus base, ms)\n", "| pose | pass | group | game base | game cost | toy base | toy cost | toy/game | verdict |",
              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in rows:
@@ -158,12 +184,17 @@ def main(argv=None) -> int:
     info = base_rows(game, toy, poses)
     verdicts = per_pass_verdict(rows)
     bad += sum(v == "NOT COMPARED" for v in verdicts.values())
-    md = markdown(game, toy, rows, info, verdicts, a.tol)
+    notes = [f"INPUT INVALID: {p}" for p in input_problems(game, toy)]
+    bad += len(notes)
+    uncovered = coverage(game, toy, poses)[1]
+    if uncovered:
+        notes.append("LIMITED COVERAGE: bookmark poses not compared: " + ", ".join(uncovered) + " (the PERF-17.1 done test needs the full set)")
+    md = markdown(game, toy, rows, info, verdicts, a.tol, notes)
     print(md)
     if a.md:
         a.md.write_text(md)
     if a.json:
-        a.json.write_text(json.dumps({"rows": rows, "base": info, "verdict": verdicts, "bad": bad}, indent=1, default=str))
+        a.json.write_text(json.dumps({"rows": rows, "base": info, "verdict": verdicts, "bad": bad, "notes": notes, "uncovered": uncovered}, indent=1, default=str))
     return 1 if bad else 0
 
 

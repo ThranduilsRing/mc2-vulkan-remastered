@@ -1,4 +1,6 @@
 #include "doctest.h"
+#include <limits>
+#include <cstdio>
 #include "../../tools/toy_scene/ToySceneHost.h"
 
 TEST_CASE("toy scene orbit stays orthonormal at low and overhead angles") {
@@ -95,4 +97,23 @@ TEST_CASE("mech loop keeps its radius, heads along the tangent, and wave phase s
     CHECK(wavePhaseFraction(0.5f, 1.0f) == doctest::Approx(3.14159265f));
     CHECK(wavePhaseFraction(0.25f, 1.0f) == doctest::Approx(1.5707963f));
     CHECK(wavePhaseFraction(1.0f, 1.0f) == doctest::Approx(0.f));
+}
+
+TEST_CASE("toy scene rejects non-finite coordinates before they index the height grid (--cam-target nan,0,0 / --fx-line)") {
+    const float ok[3] = {1.f, -2.f, 3.f};
+    const float nan[3] = {std::nanf(""), 0.f, 0.f};
+    const float inf[3] = {0.f, std::numeric_limits<float>::infinity(), 0.f};
+    CHECK(toy_scene::allFinite(ok, 3));
+    CHECK_FALSE(toy_scene::allFinite(nan, 3));
+    CHECK_FALSE(toy_scene::allFinite(inf, 3));
+    float parsed[3];
+    REQUIRE(std::sscanf("nan,0,0", "%f,%f,%f", &parsed[0], &parsed[1], &parsed[2]) == 3);   // the sscanf validation alone accepts it
+    CHECK_FALSE(toy_scene::allFinite(parsed, 3));
+}
+
+TEST_CASE("toy scene screenshot proves only the run that reached its capture frame") {
+    CHECK(toy_scene::screenshotProvesThisRun(false, false, false));    // none requested
+    CHECK(toy_scene::screenshotProvesThisRun(true, true, true));
+    CHECK_FALSE(toy_scene::screenshotProvesThisRun(true, true, false)); // old.ppm exists, run ended before --capture-at
+    CHECK_FALSE(toy_scene::screenshotProvesThisRun(true, false, true));
 }
