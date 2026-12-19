@@ -18,6 +18,7 @@ MissionSelectionScreen.cpp			: Implementation of the MissionSelectionScreen comp
 #include "mc2fmt.h"
 #include "utils/mc2log.h"
 #include "battle_value_tiers.h"
+#include "Gates/gate.h"
 #include "file.h"
 #include <format>
 #include <optional>
@@ -517,6 +518,8 @@ void MissionSelectionScreen::updateListBox()
 	// runtime_text defs elements (runtimeTextBinding = mission.selection.descriptionList).
 	const std::string mn = LogisticsData::instance->getCurrentMissionFriendlyName();
 	std::string md = LogisticsData::instance->getCurrentMissionDescription();
+	// Tier/estimate text is developer-only (owner 12-18): shown just under MC2_DEV_SHELL.
+	if ( mc2::gate::get<"MC2_DEV_SHELL">() )
 	if ( const std::string tier = missionTierLabel( LogisticsData::instance->getCurrentMission() ); !tier.empty() )
 		md = tier + "\n" + md;
 	setDefsElementText( "game.mission_selection.runtime_text.current_mission_name", mn.c_str() );
