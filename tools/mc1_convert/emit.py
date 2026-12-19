@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import struct
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -229,6 +230,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     drive_t = drive.drive_targets(srcs, anchors, mission, side)
     drive_t += drive.marker_fallback(srcs, {t["objective"] for t in drive_t})
     drive.write_drive(out_missions, stem, drive_t)
+    print(f"drive {stem}: {drive.hint_source(drive_t)}", file=sys.stderr)
     extra = settings.extra_marker_objectives(overrides, len(mission.objectives))
     if extra:
         obj_blocks[1] = ("Team0Objectives", [("ul", "NumObjectives", len(mission.objectives) + len(extra) // 2)])

@@ -26,6 +26,9 @@ _INCOMPLETE = re.compile(r"\s*==\s*INCOMPLETE\b", re.IGNORECASE)
 _APOINT = re.compile(r"aPoint\s*\[\s*([01])\s*\]\s*=\s*(-?\d+(?:\.\d*)?)\s*;", re.IGNORECASE)
 _GROUP = re.compile(r"^\s*(ClanStar|AlliedLance)\s*\(\s*(\d+)\s*\)\s*$", re.IGNORECASE)
 _GROUP_COMMANDER = {"clanstar": 1, "alliedlance": 2}
+_FORCE = re.compile(r"^\s*CLAN_FORCE\s*$", re.IGNORECASE)   # the whole enemy force: 0303, 0405, 0502, dm_06 name nothing else
+_FORCE_CALLS = ("isdead", "isdeadorfled", "numdead", "numdeadorfled", "mc1isdead", "mc1numdead", "mc1isdeadorfled",
+                "iscaptured", "numcapturedeadorfled")
 
 
 def tile_to_world(block: int, vertex: int, side: int) -> tuple[float, float]:
@@ -54,6 +57,16 @@ def _group_centroid(mission: Mc1Mission, commander: int, group: int) -> tuple[fl
     return None
 
 
+def _force_units(mission: Mc1Mission, commander: int) -> list:
+    """Placed units of one force, nearest to the player lance first (the driver walks the list in order)."""
+    own = [p for p in mission.parts if p.exists and p.commander_id == 0]
+    cx = sum(p.x for p in own) / len(own) if own else 0.0
+    cy = sum(p.y for p in own) / len(own) if own else 0.0
+    units = [p for p in mission.parts if p.exists and p.commander_id == commander]
+    units = units or [p for p in mission.parts if p.commander_id == commander]   # 0405: the force is spawned by the script
+    return sorted(units, key=lambda p: ((p.x - cx) ** 2 + (p.y - cy) ** 2, p.index))
+
+
 def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: int) -> list[dict]:
     """Ordered targets (by objective index, then script order). `anchors`: (block, vertex) -> placement Anchor."""
     found: list[dict] = []
@@ -78,6 +91,10 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                 elif low in ("isdead", "mc1isdead", "getobjectposition") and c.args and _INT.match(c.args[0])                         and 0 <= int(c.args[0]) - MC1_LOOSE_BASE < len(loose):
                     p = loose[int(c.args[0]) - MC1_LOOSE_BASE]   # an ungrouped mover named 512000 + k (0205 train cars)
                     items.append((c.name_start, {"kind": "part", "x": p.x, "y": p.y, "ref": f"part {p.index} (loose {int(c.args[0])})"}))
+                elif low in _FORCE_CALLS and c.args and _FORCE.match(c.args[0]):
+                    for k, u in enumerate(_force_units(mission, 1)):
+                        items.append((c.name_start + k * 1e-6, {"kind": "capture" if captured else "destroy", "x": u.x, "y": u.y,
+                                                               "ref": f"CLAN_FORCE unit {u.index}"}))
                 elif low in ("isdead", "isdeadorfled", "numdead", "mc1isdead", "mc1numdead", "mc1isdeadorfled") and c.args:
                     g = _GROUP.match(c.args[0])
                     pos = g and _group_centroid(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2)))
@@ -114,6 +131,17 @@ def marker_fallback(sources: list[str], have: set[int]) -> list[dict]:
                     have.add(n)
                     out.append({"objective": n, "kind": "marker", "x": x, "y": y, "ref": "SetObjectivePos"})
     return out
+
+
+def hint_source(targets: list[dict]) -> str:
+    """One-line log of where a stem's drive hint came from (per-stem source log)."""
+    if not targets:
+        return "none"
+    kinds: dict[str, int] = {}
+    for t in targets:
+        kinds[t["kind"]] = kinds.get(t["kind"], 0) + 1
+    return (f"targets={len(targets)} objectives={len({t['objective'] for t in targets})} kinds="
+            + ",".join(f"{k}:{n}" for k, n in sorted(kinds.items())))
 
 
 def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | None:
