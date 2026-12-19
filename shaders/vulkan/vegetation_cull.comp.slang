@@ -11,7 +11,8 @@
 #include "include/vegetation_cull_common.slang"
 groupshared uint s_count;
 groupshared uint s_last;
-groupshared uint s_sub[64];
+groupshared uint s_sub[64];   // per-lid chunk sums, then their exclusive prefix
+groupshared uint s_total;
 #include "include/retain_bindings.slang"
 [shader("compute")]
 [numthreads(64, 1, 1)]
@@ -55,16 +56,17 @@ void main(uint3 gid : SV_GroupID, uint lid : SV_GroupIndex)
     uint per = (regions + 63u) / 64u, start = min(lid * per, regions), stop = min(start + per, regions);
     uint sum = 0u;
     for (uint i = start; i < stop; ++i) sum += counts[i];
-    uint scope = 3u; // SPIR-V Scope Subgroup
-    uint incl = spirv_asm { result : $$uint = OpGroupNonUniformIAdd $scope InclusiveScan $sum };
-    uint tot = WaveActiveSum(sum);
-    uint subgroupId = vegSubgroupId();
-    if (WaveIsFirstLane()) s_sub[subgroupId] = tot;
+    // Chunks are assigned by lid, so the prefix is ordered by lid too: Vulkan does not guarantee lid == SubgroupId * size + lane.
+    s_sub[lid] = sum;
     GroupMemoryBarrierWithGroupSync();
-    uint base = 0u, total = 0u;
-    uint numSubgroups = vegNumSubgroups();
-    for (uint s = 0u; s < numSubgroups; ++s) { uint t = s_sub[s]; if (s < subgroupId) base += t; total += t; }
-    uint run = base + incl - sum, cap = P.flags.w, drawn = min(total, cap);
+    if (lid == 0u) {
+        uint acc = 0u;
+        for (uint s = 0u; s < 64u; ++s) { uint t = s_sub[s]; s_sub[s] = acc; acc += t; }
+        s_total = acc;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint total = s_total;
+    uint run = s_sub[lid], cap = P.flags.w, drawn = min(total, cap);
     // Over the visible cap every region keeps the same fraction of its survivors (compact keeps the lowest fixed per-instance priorities), so the cap thins
     // the whole view instead of dropping the regions that come last in population order. offsets[] become scaled starts.
     float ratio = total > cap ? float(cap) / float(total) : 1.0;
