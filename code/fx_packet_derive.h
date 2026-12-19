@@ -70,7 +70,7 @@ struct SalvoMember {
     uint32_t watchId = 0;
     int packetRockets = 1;   // the launcher's rack size, carried by every packet; the sibling bolts ARE the rockets, so it is not a multiplier
 };
-struct SalvoSlot { int count = 1; int first = 0; };
+struct SalvoSlot { int count = 1; int firstRocket = 0; };
 // Each simulation bolt is one rocket. Rocket count of the salvo `self` belongs to and the index of its first rocket (bolts ripple in watch id order).
 inline SalvoSlot salvoSlot(const SalvoMember& self, const SalvoMember* all, size_t n, int maxRockets) {
     int siblings = 0, before = 0;
@@ -82,7 +82,7 @@ inline SalvoSlot salvoSlot(const SalvoMember& self, const SalvoMember* all, size
     }
     SalvoSlot slot;
     slot.count = std::min(siblings, maxRockets);
-    slot.first = std::min(before, slot.count - 1);
+    slot.firstRocket = std::min(before, slot.count - 1);
     return slot;
 }
 
