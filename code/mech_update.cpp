@@ -244,7 +244,7 @@ long BattleMech::update (void)
 				if (!s_loggedOffMap && !Terrain::IsValidTerrainPosition(position))
 				{
 					s_loggedOffMap = true;
-					printf("mech walk: position off the terrain part=%d name=%s pos=(%f,%f,%f) velMag=%f vel=(%f,%f) (logged once)\n",
+					std::printf("mech walk: position off the terrain part=%d name=%s pos=(%f,%f,%f) velMag=%f vel=(%f,%f) (logged once)\n",
 						static_cast<int>(getPartId()), getName() ? getName() : "(null)", position.x, position.y, position.z,
 						velMag, vel.x, vel.y);
 				}
