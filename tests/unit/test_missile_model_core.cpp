@@ -149,6 +149,27 @@ TEST_CASE("missile model: the bolts of one salvo ripple as one") {
     in.firstRocket = 9; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);   // a stale index cannot run past the salvo
 }
 
+TEST_CASE("missile model: one bolt draws exactly its own rocket, and after its impact the rocket finishes its path (OWNER-FB-1218)") {
+    mm::SalvoInput in; in.seed = 11; in.launch = {0, 0, 10}; in.target = in.aim = {600, 0, 10}; in.flight = 4.0f; in.count = 20;
+    mm::Rocket r[mm::kMaxRockets];
+    in.current = {540, 0, 10};                                      // the bolt is 90 % along: every rocket of the 20 has left
+    in.ownCount = 1;
+    for (int own = 0; own < 20; ++own) {
+        in.firstRocket = own;
+        CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);
+        CHECK(r[0].index == own);
+        CHECK(r[0].launched < 1.0f);                                // still in the air: it keeps flying after a sibling's hit
+    }
+    in.firstRocket = 19;
+    mm::SalvoInput atHit = in; atHit.current = {570, 0, 10};        // the bolt hit at 95 %: the last rocket is short of its end
+    CHECK(mm::salvoRockets(atHit, r, mm::kMaxRockets) == 1);
+    CHECK(r[0].launched < 1.0f);
+    atHit.extraProgress = 0.1f;                                     // after the remainder of the flight it lands exactly
+    CHECK(mm::salvoRockets(atHit, r, mm::kMaxRockets) == 1);
+    CHECK(r[0].launched == doctest::Approx(1.0f));
+    CHECK(glm::length(r[0].pos - in.target) < 0.5f);
+}
+
 TEST_CASE("missile model: the smoke trail is stateless: each puff is born where the rocket passed, stays there, widens and fades") {
     mm::SalvoInput in; in.seed = 3; in.launch = {0, 0, 10}; in.target = in.aim = {600, 0, 10}; in.count = 5; in.flight = 4.0f; in.current = {300, 0, 10};
     mm::Rocket r[mm::kMaxRockets]; mm::Puff p[mm::kMaxPuffs], q[mm::kMaxPuffs];
