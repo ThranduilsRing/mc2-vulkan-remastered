@@ -177,3 +177,76 @@ def test_openrouterfree_name_and_old_ember_alias():
     """owner 12-17 19:03 Ember -> openRouterFree: new name is the model, 'ember' still maps to it."""
     assert "openrouterfree" in df.MODELS and df.MODEL_ALIASES["ember"] == "openrouterfree"
     assert df.RUNNERS["openrouterfree"] is df.RUNNERS["ember"]
+
+
+def _concurrent_draft_row(ops, stem, status="OK"):
+    """What a concurrent draft_one does to the index while another pass is between its read and its write."""
+    with df.index_lock(ops):
+        rows = df.read_index(ops)
+        rows[stem] = {"stem": stem, "branch": f"draft/{stem}", "draft_sha": "c" * 40, "base_sha": "d" * 40, "model": "glm",
+                      "at": "2026-12-19T10:00:00Z", "status": status, "source": "x"}
+        df.write_index(ops, rows)
+
+
+def test_rebase_all_keeps_rows_added_or_changed_while_it_ran(env, monkeypatch):
+    """Astra #126: rebase_all wrote its stale snapshot of the index without index_lock, deleting a row a concurrent draft_one added
+    and overwriting a row that changed under it."""
+    df.draft_one("9-x", env["ops"], "astra", env["host"], runners={"astra": writer("new.txt", "x")})
+    push_main(env, "b.txt", "b")
+    real = df.rebase_one
+
+    def racing(row, *a, **k):
+        out = real(row, *a, **k)
+        _concurrent_draft_row(env["ops"], "7-new")
+        _concurrent_draft_row(env["ops"], "9-x", status="NO-DRAFT")   # a retry rewrote 9-x meanwhile: it wins over our rebase
+        return out
+    monkeypatch.setattr(df, "rebase_one", racing)
+    df.rebase_all(env["ops"], env["host"])
+    idx = df.read_index(env["ops"])
+    assert "7-new" in idx and idx["9-x"]["status"] == "NO-DRAFT"
+
+
+def test_collect_keeps_rows_added_while_it_ran(env, monkeypatch):
+    """Astra #126: collect() also rewrote the whole index from its start-of-pass snapshot."""
+    monkeypatch.setattr(df, "EMBER_Q", env["tmp"] / "q")
+    df.draft_one("9-x", env["ops"], "openrouterfree", env["host"])
+    (env["ops"] / "reviews" / "ember").mkdir(parents=True)
+    diff = "diff --git a/e.txt b/e.txt\nnew file mode 100644\n--- /dev/null\n+++ b/e.txt\n@@ -0,0 +1 @@\n+hello"
+    (env["ops"] / "reviews" / "ember" / "3-draft-9-x.md").write_text(f"ok\n```diff\n{diff}\n```\n")
+    real = df.drop_worktree
+
+    def racing(host, stem):
+        real(host, stem)
+        _concurrent_draft_row(env["ops"], "7-new")
+    monkeypatch.setattr(df, "drop_worktree", racing)
+    df.collect(env["ops"], env["host"], push=False)
+    idx = df.read_index(env["ops"])
+    assert "7-new" in idx and idx["9-x"]["status"] == "OK"
+
+
+def test_gc_never_deletes_the_checkout_of_a_running_retry(env):
+    """Astra #127: a retry left the old FAIL row (old timestamp) in place while the model ran; gc force-deleted its live checkout."""
+    df.write_index(env["ops"], {"9-x": {"stem": "9-x", "branch": "draft/9-x", "draft_sha": "", "base_sha": "", "model": "astra",
+                                        "at": "2026-12-01T00:00:00Z", "status": "FAIL", "source": str(env["brief"])}})
+    seen = []
+
+    def model(wt, pf, name, ops):
+        (Path(wt) / "new.txt").write_text("x")
+        df.gc_worktrees(ops, env["host"])   # a concurrent `gc` / `once` pass while the model works
+        seen.append((Path(wt) / "new.txt").exists())
+        return 0
+    row = df.draft_one("9-x", env["ops"], "astra", env["host"], runners={"astra": model}, push=False)
+    assert seen == [True] and row["status"] == "OK"
+
+
+def test_rejected_push_is_a_retryable_failure_not_ok(env):
+    """Astra #128: a rejected push still wrote OK and a brief header naming a sha the remote did not have; rebase never retried it."""
+    g(env["host"], "remote", "set-url", "--push", "origin", str(env["tmp"] / "no-such-remote.git"))
+    row = df.draft_one("9-x", env["ops"], "astra", env["host"], runners={"astra": writer("new.txt", "x")})
+    assert row["status"] == "PUSH-FAIL" and df.read_index(env["ops"])["9-x"]["status"] == "PUSH-FAIL"
+    assert "draft:" not in env["brief"].read_text()
+    assert [t[0] for t in df.pending_targets(env["ops"])] == []   # the local draft is kept, not redrafted
+    g(env["host"], "remote", "set-url", "--push", "origin", str(env["origin"]))
+    out = df.rebase_all(env["ops"], env["host"])[0]   # main has not moved: the retry is the push alone
+    assert out["status"] == "OK" and g(env["origin"], "rev-parse", "draft/9-x") == out["draft_sha"]
+    assert f"@{out['draft_sha'][:12]}" in env["brief"].read_text()

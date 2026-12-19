@@ -239,6 +239,10 @@ class Real:
         if old and self.pid_alive(old):   # one transfer at a time: never stack mac-start children
             return False, f"mac-start already running (pid {old})", None
         try:
+            start_result_path(OPS_DEFAULT).unlink(missing_ok=True)   # a record left by an earlier child must never describe this launch
+        except OSError:
+            pass
+        try:
             log = open(Path(OPS_DEFAULT) / "state" / "farm-mac-start.log", "ab")
             kw = dict(cwd=str(MAIN_ROOT), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=NT_FLAGS if os.name == "nt" else 0)
             child = subprocess.Popen(argv, **kw)  # background-launch: allow hidden python transfer child (bundle + ssh), never the game
@@ -262,6 +266,25 @@ def save(path, d):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
     os.replace(tmp, path)
+
+
+def start_result_path(ops):
+    """Completion record of the last mac-start child ({sha, rc, at}); only the child writes it, only the pass consumes it."""
+    return Path(ops) / "state" / "farm-mac-start.result.json"
+
+
+def reconcile_start_result(ops, st, consume=True):
+    """A mac-start child that failed (rc != 0) for the sha the parent recorded clears last_sha, so the next decision retries it."""
+    p = start_result_path(ops)
+    rec = load(p)
+    if not rec:
+        return
+    h = st.get("mac") or {}
+    if rec.get("rc") and rec.get("sha") and h.get("last_sha") == rec["sha"]:
+        h.pop("last_sha", None)
+        h["result"] = f"start failed rc={rec['rc']}"
+    if consume:
+        p.unlink(missing_ok=True)
 
 
 def host_pass(host, st, now, io, sha, dry=False):
@@ -350,6 +373,7 @@ def step(ops, now=None, io=None, dry=False, force=False):
     lease.write_text(str(int(now + GAP_S)), encoding="utf-8")   # lease first: a hung probe is never retried in a loop
     io = io or Real()
     st = load(state / "farm.json")
+    reconcile_start_result(ops, st, consume=not dry)
     sha = io.origin_sha()
     lines = []
     for host in HOSTS:
@@ -400,16 +424,19 @@ def mac_start(sha, io=None):
     try:
         script = (HERE.parent / "farm" / "mac_farm_job.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
         base = io.ssh_argv("mac")
+        real_guard("mac", "mac-start upload")   # the switch may have been set during the bundle: recheck before every remote mutation
         rc, out = io._run(base + ["zsh -s"], 60, input="mkdir -p ~/mc2-lanes/farm-feeder/results; cat > ~/mc2-lanes/farm-feeder/mac_farm_job.sh <<'FARM_EOF'\n" + script + "\nFARM_EOF\nchmod +x ~/mc2-lanes/farm-feeder/mac_farm_job.sh; echo OK\n")
         if rc != 0 or "OK" not in out:
             print("script upload failed:", out[-200:])
             return 1
         scp = ["scp", "-i", io.key, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=accept-new",
                "-o", f"UserKnownHostsFile={KNOWN_HOSTS}", str(bundle), f"{host_addr('mac')}:mc2-lanes/farm-feeder/in.bundle"]
+        real_guard("mac", "mac-start copy")
         rc, out = io._run(scp, 1800)
         if rc != 0:
             print("bundle copy failed:", out[-200:])
             return 1
+        real_guard("mac", "mac-start launch")   # the copy can take 30 min: the last check is right before the job starts
         rc, out = io._run(base + ["zsh -s"], 60, input=f"cd ~/mc2-lanes/farm-feeder && nohup ./mac_farm_job.sh {sha} </dev/null >job.out 2>&1 &\nsleep 2; pgrep -f '[m]ac_farm_job' >/dev/null && echo STARTED\n")
         print("mac job", "STARTED" if "STARTED" in (out or "") else "NOT confirmed: " + (out or "")[-120:])
         return 0 if "STARTED" in (out or "") else 1
@@ -434,12 +461,14 @@ def main(argv=None):
     if a.cmd == "mac-start":
         if not re.fullmatch(r"[0-9a-f]{40}", a.sha):
             return 2
-        rc = mac_start(a.sha)
-        if rc:   # let the next pass retry (bounded by MAX_ATTEMPTS)
-            f = Path(OPS_DEFAULT) / "state" / "farm.json"
-            st = load(f)
-            st.get("mac", {}).pop("last_sha", None)
-            save(f, st)
+        try:
+            rc = mac_start(a.sha)
+        except Exception as ex:  # noqa: BLE001 - a crashed child is a failed launch: record it so the sha is retried
+            print(f"mac-start failed: {type(ex).__name__}: {ex}")
+            rc = 3 if isinstance(ex, FarmRefused) else 1
+        # The parent owns farm.json (this child can finish before the parent saves it): report through a separate completion record,
+        # which the next pass reconciles so a failed launch is retried (bounded by MAX_ATTEMPTS).
+        save(start_result_path(OPS_DEFAULT), {"sha": a.sha, "rc": rc, "at": time.time()})
         return rc
     ok, txt = step(OPS_DEFAULT, io=None, dry=a.dry, force=True)
     print(txt or "nothing to start")

@@ -274,3 +274,43 @@ def test_mac_start_flags_never_detached_console():
     spec.loader.exec_module(m)
     assert m.NT_FLAGS & 0x08000000
     assert not m.NT_FLAGS & 0x00000008
+
+
+def test_a_failed_mac_start_child_is_retried_even_when_it_beat_the_parent_save(monkeypatch):
+    """Astra #129: the mac-start child cleared last_sha in farm.json before the parent saved last_sha=sha; the parent's save won and
+    every later pass skipped the sha although no remote job ever started."""
+    ops = Path(ff.OPS_DEFAULT)
+    monkeypatch.setattr(ff, "mac_start", lambda sha, io=None: 1)
+    io = FakeIO()
+
+    def start_child_fails_first(host, sha):
+        io.started.append((host, sha))
+        assert ff.main(["mac-start", sha]) == 1   # the detached child finishes before the parent's save
+        return True, f"{host}-job", f"cwfarm-{host}-{sha[:8]}"
+    io.start = start_child_fails_first
+    ff.step(ops, NOW, io)
+    ff.step(ops, NOW + 700, io)
+    assert io.started == [("mac", SHA), ("mac", SHA)]
+
+
+def test_off_switch_set_during_the_transfer_stops_the_remote_launch(tmp_path, monkeypatch):
+    """Astra #130: FARM-REFUSED created during bundle creation or the 30 min scp still let mac-start launch the remote job."""
+    monkeypatch.setenv("MC2_LANE_SCRATCH", str(tmp_path / "farm"))
+
+    def guard(host, what):
+        if ff.off_reason():
+            raise ff.FarmRefused(f"farm {what} {host} refused: farm is off")
+    monkeypatch.setattr(ff, "real_guard", guard)
+    remote = []
+
+    def fake_run(self, argv, timeout, input=None, **k):
+        if "bundle" in argv:
+            (Path(ff.OPS_DEFAULT) / "state").mkdir(parents=True, exist_ok=True)
+            (Path(ff.OPS_DEFAULT) / "state" / "FARM-REFUSED").write_text("owner off")   # switched off mid-transfer
+            return 0, ""
+        remote.append(input or argv)
+        return 0, "OK STARTED"
+    io = type("IO", (), {"key": "k", "_run": fake_run, "ssh_argv": lambda self, h: ["ssh", h]})()
+    with pytest.raises(ff.FarmRefused):
+        ff.mac_start(SHA, io=io)
+    assert remote == []
