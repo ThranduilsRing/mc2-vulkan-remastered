@@ -497,7 +497,7 @@ struct TerrainPipelineBuild {
     VkPipelineRenderingCreateInfo rendering{};
     VkGraphicsPipelineCreateInfo gp{};
 };
-void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key = nullptr);
+void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key, VkDriverId driver);
 // The terrain descriptor set (23 bindings), written once for the island and the registry.
 void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[26]);
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.

@@ -51,6 +51,8 @@ const std::unordered_set<std::string>& knownTags() {
         "TERRAIN_SOLID_AB",
         "CONFIG",
         "ENV",
+        "VK_PIPEREG", // Pipeline registry enumeration, matches and terrain key comparisons.
+        "VK_BG_PIPE", // Background pipeline warm-up worker and claim statistics.
         "FIRST60",  // [FIRST60 v1]: frame-time summary of the first 60 frames after mission_ready (gos_smoke.cpp). Opt-in; scripts/smoke_lib/via_menu.py sets it.
         "MECH_PREWARM", // [MECH_PREWARM v1]: movers prewarmed at load and the one-shot guard trip line (objmgr_io.cpp, gos_mech_batcher_flush.cpp). Opt-in.
         "GRAVEYARD", // [GRAVEYARD v1]: graveyard drain/command counter every 10th non-empty drain (tick_commit.cpp). Opt-in; the video_decode graveyard row sets it.

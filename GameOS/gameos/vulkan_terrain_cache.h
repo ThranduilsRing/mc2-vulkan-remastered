@@ -4,6 +4,7 @@
 #define VULKAN_TERRAIN_CACHE_H
 
 #include <volk.h>
+#include "vk_pipeline_warm.h"
 
 #include <cstdint>
 #include <memory>
@@ -31,7 +32,10 @@ struct TerrainCacheBake {
     explicit operator bool() const { return !tiles.empty(); }
 };
 
-// Warm-up and runtime share the device checks. Only runtime allocates the cache.
+// Warm-up checks device eligibility before VMA exists. Runtime also checks the budget.
+bool terrainCacheDeviceEligible(VkPhysicalDevice phys);
+mc2vk::warm::EntryPtr describeTerrainCacheBake(VkShaderModule vert, VkShaderModule frag,
+    VkPipelineLayout layout, const mc2vk::warm::ShaderFn& shaders);
 bool terrainCacheSupported(VkPhysicalDevice phys);
 bool terrainCacheInit(TerrainIsland* s);
 void terrainCacheWriteDescriptors(TerrainIsland* s, int parity);
