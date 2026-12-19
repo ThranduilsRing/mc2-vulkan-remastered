@@ -331,3 +331,19 @@ TEST_CASE("OWNERFB-24: street lamp props are recognized by name, nothing else") 
     CHECK_FALSE(mc2_stock_lamp::is_street_lamp("2civliving"));
     CHECK_FALSE(mc2_stock_lamp::is_street_lamp("street"));
 }
+
+TEST_CASE("OWNERFB-24: the street lamp override applies to stock definitions only") {
+    CHECK(mc2_stock_lamp::street_lamp_override("streetlight", false));
+    CHECK(mc2_stock_lamp::street_lamp_override("streetlight3", false));
+    // A mod-owned streetlight (authored blue light, custom radius, zero intensity, or no light) stays as authored.
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight", true));
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight_blue", true));
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("runwaylight", false));
+
+    const auto source = std::filesystem::path(MC2_REPO_ROOT);
+    std::ifstream caller(source / "mclib/bdactor_type.cpp");
+    REQUIRE(caller.good());
+    const std::string code{std::istreambuf_iterator<char>(caller), {}};
+    CHECK(code.find("street_lamp_override(fileName, modOwnedDefinition)") != std::string::npos);
+    CHECK(code.find("streetLamp = mc2_stock_lamp::is_street_lamp(fileName)") == std::string::npos);
+}
