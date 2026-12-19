@@ -33,6 +33,7 @@ InfoWindow.cpp			: Implementation of the InfoWindow component.
 #include"unitprofile.h"	// EQUIP-ADD-UI-NAME-1 (S3): equipmentAddUiTextForStringId
 #include "Gates/gate.h"
 #include "mc2fmt.h"
+#include "logistics_ui_guards.h"
 #include "unit_display_name.h"
 #include "cmponent.h"
 #include "RenderCore/HudCanvasRemap.h"
@@ -422,7 +423,7 @@ void InfoWindow::extractHudSnapshot()
     hudInfo.equipment[0] = pUnit->ecm; hudInfo.equipment[1] = pUnit->probe;
     hudInfo.equipment[2] = pUnit->jumpJets; hudInfo.equipment[3] = pUnit->isMech() ? pUnit->sensor : 255;
     for (int i = 0; i < 4; ++i)
-        if (hudInfo.equipment[i] != 255) hudInfo.equipmentMaster[i] = pUnit->inventory[hudInfo.equipment[i]].masterID;
+        if (mc2::logistics_ui::equipmentSlotPresent(hudInfo.equipment[i])) hudInfo.equipmentMaster[i] = pUnit->inventory[hudInfo.equipment[i]].masterID;
 }
 
 int InfoWindow::gatherWeaponRows(unsigned char names[60], char disabled[60][2], long ammo[60], char ranges[60], bool draw[4]) const
@@ -1323,7 +1324,7 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 	}
 
 	// equipment: ecm / probe / jumpJets / sensor (same enumeration as legacy).
-	char eq[4];
+	unsigned char eq[4];
 	eq[0] = pUnit->ecm;
 	eq[1] = pUnit->probe;
 	eq[2] = pUnit->jumpJets;
@@ -1331,7 +1332,7 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 
 	for (const auto eqElem : eq)
 	{
-		if ( eqElem != 255 )
+		if ( mc2::logistics_ui::equipmentSlotPresent( eqElem ) )
 		{
 			char tmpName[256];
 			loadComponentAbbr( pUnit->inventory[eqElem].masterID, tmpName, 255 );
