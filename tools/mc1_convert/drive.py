@@ -1,0 +1,129 @@
+"""Per-objective drive targets for the headless player brain (MC1 port lane 601).
+
+The brain (code/player_unit_intent.h) only walks to a marker carried by a non-gating objective condition, and every
+converted objective holds BooleanFlagIsSet(mc1_script_hold) (objectives.py), so it never goes to the building, capture
+target or extraction point an MC1 objective names. This module reads the MC1 mission script for those places and
+writes them beside the mission as mc1_<stem>.drive.json. It never touches the .fit: the script, not the engine,
+decides the objectives.
+
+File format ({"<stem>": {...}}): "goto" = "X,Y" of the first target (what tools/play_mission.py --goto takes);
+"targets" = ordered list of {objective, kind, x, y, ref}, kind = destroy | capture | area | group | part | marker.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from . import abl_text
+from .actor_ids import MC1_LOOSE_BASE
+from .geom import anchor_cell, cell_center_world, vertex_of
+from .mission_src import Mc1Mission
+
+_INT = re.compile(r"^\s*(\d+)\s*$")
+_INCOMPLETE = re.compile(r"\s*==\s*INCOMPLETE\b", re.IGNORECASE)
+_APOINT = re.compile(r"aPoint\s*\[\s*([01])\s*\]\s*=\s*(-?\d+(?:\.\d*)?)\s*;", re.IGNORECASE)
+_GROUP = re.compile(r"^\s*(ClanStar|AlliedLance)\s*\(\s*(\d+)\s*\)\s*$", re.IGNORECASE)
+_GROUP_COMMANDER = {"clanstar": 1, "alliedlance": 2}
+
+
+def tile_to_world(block: int, vertex: int, side: int) -> tuple[float, float]:
+    """MC1 (block, vertex) tile reference -> MC2 world X,Y of the tile's anchor cell centre."""
+    row, col = vertex_of(block, vertex, side // 20)
+    return cell_center_world(*anchor_cell(row, col), side)
+
+
+def _segments(src: str) -> list[tuple[int, int, int]]:
+    """(objective index, start, end) of every `if (checkObjectiveStatus(N) == INCOMPLETE)` block, to the next one."""
+    marks = []
+    for c in abl_text.find_calls(src, "checkobjectivestatus"):
+        m = _INT.match(c.args[0]) if len(c.args) == 1 else None
+        if m and _INCOMPLETE.match(src, c.close_paren + 1):
+            marks.append((int(m.group(1)), c.name_start))
+    return [(n, s, marks[i + 1][1] if i + 1 < len(marks) else len(src)) for i, (n, s) in enumerate(marks)]
+
+
+def _group_centroid(mission: Mc1Mission, commander: int, group: int) -> tuple[float, float] | None:
+    by_index = {p.index: p for p in mission.parts}
+    for g in mission.groups:
+        if g.commander == commander and g.group == group:
+            pts = [(by_index[m].x, by_index[m].y) for m in g.mates if m in by_index]
+            if pts:
+                return (sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts))
+    return None
+
+
+def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: int) -> list[dict]:
+    """Ordered targets (by objective index, then script order). `anchors`: (block, vertex) -> placement Anchor."""
+    found: list[dict] = []
+    placed = {m for g in mission.groups for m in g.mates if m}
+    loose = [p for p in mission.parts if p.index not in placed and p.exists and p.commander_id in (0, 1, 2)]
+    for src in sources:
+        calls = abl_text.find_calls(src)
+        for obj, start, end in _segments(src):
+            seg = src[start:end]
+            captured = re.search(r"\biscaptured\s*\(", seg, re.IGNORECASE) is not None
+            items: list[tuple[int, dict]] = []
+            for c in calls:
+                if not start <= c.name_start < end:
+                    continue
+                low = c.name.lower()
+                if low == "getterrainobjectpartid" and len(c.args) == 2:
+                    m = [_INT.match(a) for a in c.args]
+                    a = anchors.get((int(m[0].group(1)), int(m[1].group(1)))) if all(m) else None
+                    if a is not None:
+                        items.append((c.name_start, {"kind": "capture" if captured else "destroy", "x": a.x, "y": a.y,
+                                                     "ref": f"building {m[0].group(1)},{m[1].group(1)}"}))
+                elif low in ("isdead", "mc1isdead", "getobjectposition") and c.args and _INT.match(c.args[0])                         and 0 <= int(c.args[0]) - MC1_LOOSE_BASE < len(loose):
+                    p = loose[int(c.args[0]) - MC1_LOOSE_BASE]   # an ungrouped mover named 512000 + k (0205 train cars)
+                    items.append((c.name_start, {"kind": "part", "x": p.x, "y": p.y, "ref": f"part {p.index} (loose {int(c.args[0])})"}))
+                elif low in ("isdead", "isdeadorfled", "numdead", "mc1isdead", "mc1numdead", "mc1isdeadorfled") and c.args:
+                    g = _GROUP.match(c.args[0])
+                    pos = g and _group_centroid(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2)))
+                    if pos:
+                        items.append((c.name_start, {"kind": "group", "x": pos[0], "y": pos[1],
+                                                     "ref": f"{g.group(1)}({g.group(2)}) centroid"}))
+            if re.search(r"iswithinarea\s*\(", seg, re.IGNORECASE):
+                xy = {m.group(1): float(m.group(2)) for m in _APOINT.finditer(seg)}
+                if "0" in xy and "1" in xy:
+                    items.append((start, {"kind": "area", "x": xy["0"], "y": xy["1"], "ref": "extraction area"}))
+            for _, t in sorted(items, key=lambda i: i[0]):
+                found.append({"objective": obj, **t})
+    out: list[dict] = []
+    seen = set()
+    for t in sorted(found, key=lambda t: t["objective"]):   # stable: script order inside an objective
+        key = (t["objective"], t["kind"], round(t["x"]), round(t["y"]))
+        if key not in seen:
+            seen.add(key)
+            out.append(t)
+    return out
+
+
+def marker_fallback(sources: list[str], have: set[int]) -> list[dict]:
+    """Objectives with no target of their own but a literal SetObjectivePos(N, x, y, z) in the script."""
+    out = []
+    for src in sources:
+        for c in abl_text.find_calls(src, "setobjectivepos"):
+            if len(c.args) >= 3:
+                try:
+                    n, x, y = int(c.args[0]), float(c.args[1]), float(c.args[2])
+                except ValueError:
+                    continue
+                if n not in have:
+                    have.add(n)
+                    out.append({"objective": n, "kind": "marker", "x": x, "y": y, "ref": "SetObjectivePos"})
+    return out
+
+
+def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | None:
+    """mc1_<stem>.drive.json; no file when the script names nothing to walk to."""
+    path = out_missions / f"{stem}.drive.json"
+    if not targets:
+        path.unlink(missing_ok=True)
+        return None
+    rounded = [{**t, "x": round(t["x"], 1), "y": round(t["y"], 1)} for t in targets]
+    first = rounded[0]
+    path.write_text(json.dumps({stem: {"goto": f"{first['x']:g},{first['y']:g}", "targets": rounded}}, indent=1) + "\n",
+                    encoding="utf-8")
+    return path
