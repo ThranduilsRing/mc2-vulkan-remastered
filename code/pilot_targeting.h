@@ -179,7 +179,7 @@ inline float rayCylinderHit(const float eye[3], const float dir[3], const float 
 inline float angleToVolumeDeg(const float eye[3], const float dir[3], const float centre[3], float r) {
 	const float ox = centre[0] - eye[0], oy = centre[1] - eye[1], oz = centre[2] - eye[2];
 	const float len = std::sqrt(ox * ox + oy * oy + oz * oz);
-	if (len < 1.0e-3f) return 0.0f;
+	if (len < 1.0e-3f || len <= r) return 0.0f;   // the eye is inside the volume: every ray starts in it
 	const float cs = std::clamp((ox * dir[0] + oy * dir[1] + oz * dir[2]) / len, -1.0f, 1.0f);
 	const float ang = std::acos(cs) * (180.0f / 3.14159265358979f);
 	const float half = std::asin(std::clamp(r / len, 0.0f, 1.0f)) * (180.0f / 3.14159265358979f);

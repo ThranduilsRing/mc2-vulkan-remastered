@@ -121,6 +121,12 @@ struct Session {
 	int assistJournaled = -1; // last mode written to the journal this recording (-1 = none yet)
 	int steerMode = 1;        // leg steering in force this tick: 0 Mouse, 1 Keys. The option live, the journal row under replay (Keys until a row says otherwise: recordings made before the option)
 	int steerJournaled = -1;  // last steering mode written to the journal this recording (-1 = none yet)
+	float mouseSens = 1.0f;   // pilot mouse settings in force this tick: the options live, the journal row under replay
+	bool invertY = false;
+	bool mouseFromJournal = false;   // replay: a row set them (recordings made before the row keep the live options)
+	bool mouseJournaled = false;     // a row with the settings was written this recording
+	float sensJournaled = 0.0f;      // the settings that row carried
+	bool invertJournaled = false;
 	bool turnedLegs = false;  // the legs were commanded to turn this tick (the stock brake must not hold them still)
 	std::uint8_t prevFire = 0;
 	// Target lock: the part id of the locked enemy (0 = none), resolved to the object each sim tick, with its range and the keys edge-held for the sampler.
@@ -896,13 +902,20 @@ void simTickBegin() {
 			g.steerMode = std::clamp(mc2::options::current().pilotSteering, 0, 1);
 			if (!mc2::replay::active()) g.steerJournaled = -1;
 			else if (g.steerJournaled != g.steerMode) { t.steer = g.steerMode + 1; g.steerJournaled = g.steerMode; }
-		}
+			g.mouseSens = mc2::options::current().pilotMouseSens; g.invertY = mc2::options::current().pilotInvertY;
+			if (!mc2::replay::active()) g.mouseJournaled = false;
+			else if (!g.mouseJournaled || g.sensJournaled != g.mouseSens || g.invertJournaled != g.invertY) {
+				t.mouseSet = true; t.mouseSens = g.mouseSens; t.invertY = g.invertY;
+				g.mouseJournaled = true; g.sensJournaled = g.mouseSens; g.invertJournaled = g.invertY;
+			}
+		} else if (!g.mouseFromJournal) { g.mouseSens = mc2::options::current().pilotMouseSens; g.invertY = mc2::options::current().pilotInvertY; }
 		if (mc2::replay::playing()) {
 			const auto row = mc2::replay::pilotPlayback(static_cast<std::uint64_t>(g.tick));
 			t = (row ? decodeTick(*row) : std::optional<TickInput>(TickInput{})).value_or(TickInput{});
 		} else if (mc2::replay::active() && !isIdle(t)) mc2::replay::journalPilot(static_cast<std::uint64_t>(g.tick), encodeTick(t));
 		g.cur = t;
 		if (t.steer) { g.steerMode = std::clamp(t.steer - 1, 0, 1); mc2::fmt::print_out("[PILOT v1] tick={} event=steer mode={}\n", g.tick, g.steerMode); }
+		if (t.mouseSet && mc2::replay::playing()) { g.mouseSens = t.mouseSens; g.invertY = t.invertY; g.mouseFromJournal = true; }
 		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }
 		g.jumpPending = t.held.jump && !g.prevJump;   // a press, not a hold: one hop per press
 		g.prevJump = t.held.jump;
@@ -1208,9 +1221,9 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	if (const int step = throttleStepOf(g.cur.wops); step >= 0) in.setThrottle = throttleForStep(step);
 	if (g.view == View::Tactical) { in = Input{}; in.fullStop = true; }   // the tactical camera owns the keyboard: the mech holds a full stop
 	in.steerByMouse = g.steerMode == 0 && g.view != View::Tactical;
-	const auto& mouseOpts = mc2::options::current();   // read per tick: applies at once
-	in.mouseX = clamp01(-g.cur.mouseAccX * mc2::pilot::mouse::twistGain(mouseOpts.pilotMouseSens));
-	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * mc2::pilot::mouse::pitchGain(mouseOpts.pilotMouseSens, mouseOpts.pilotInvertY));
+	// The settings in force this tick (simTickBegin): the options live, read per tick so they apply at once; the journal's under replay.
+	in.mouseX = clamp01(-g.cur.mouseAccX * mc2::pilot::mouse::twistGain(g.mouseSens));
+	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * mc2::pilot::mouse::pitchGain(g.mouseSens, g.invertY));
 	in.mouseY = g.pitchNorm;
 	if (g.shutdown) { in.fullStop = true; in.fullThrottle = false; in.throttleKey = 0.0f; }   // a shut-down mech coasts to a halt
 	{   // Blocked: the sim's collision stop, or no translation for a while although the throttle asks for it. Drop the setting and stand.

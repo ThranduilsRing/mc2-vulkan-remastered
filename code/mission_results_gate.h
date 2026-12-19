@@ -4,6 +4,7 @@
 // either one ends the mission on different sim ticks on the two peers (Astra HIGH 12-19 #24).
 #pragma once
 
-inline bool resultsCountdownDone(bool netActive, bool headless, bool latchReady) {
-	return (netActive && headless) || latchReady;
+// A network peer ends at the natural mission end (objectives done, the 5 s countdown) whatever its headless setting.
+inline bool resultsCountdownDone(bool netActive, [[maybe_unused]] bool headless, bool latchReady) {
+	return netActive || latchReady;
 }

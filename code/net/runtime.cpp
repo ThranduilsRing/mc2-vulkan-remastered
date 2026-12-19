@@ -421,6 +421,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         prepareLobbyDirectory();
         lobbyIdentity = Identity{executableHash(), {}, "lobby", 0};
         lobbyIdentity.syncData = true;
+        lobbyIdentity.roster = rosterTargetCount;
         lobbyEntries = simEntries();
         if (lobbyEntries.empty()) fail("simulation manifest is empty");
         endpoint = address;
@@ -541,6 +542,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     Identity identity = fromLobby ? lobbyIdentity : Identity{executableHash(), {}, {}, 0};
     identity.mission = mission;
     identity.seed = seed;
+    identity.roster = rosterTargetCount; // both peers must top up the same roster (checkHello refuses a mismatch)
     SimFiles files;
     if (!fromLobby) {
         files = readSimFiles();
