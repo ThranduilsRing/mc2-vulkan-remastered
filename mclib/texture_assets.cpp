@@ -36,6 +36,7 @@
 #include <string_view>
 #include <unordered_set>
 #include "../GameOS/gameos/load_scope.h"
+#include "tga_encode.h"
 
 namespace mc2::textures {
 // A root FST that is not the shipped stock archive (standalone mods replace root FSTs without a mod.json owner).
@@ -630,10 +631,19 @@ DWORD fromRawPixels(DWORD* data, gos_TextureFormat format, DWORD hints, DWORD wi
 long save(DWORD asset, mc2::czstring path) {
     auto source=liveSource(asset);
     if (!source || !source->bytes || source->bytes->empty()) return ~NO_ERR;
+    // A file-backed source holds the original TGA bytes. Anything else (cooked sidecar, solid colour, raw pixel upload)
+    // holds tightly packed BGRA pixels, so it needs a TGA header before it is a file.
+    Bytes encoded;
+    const Bytes* out=source->bytes.get();
+    if (!source->file) {
+        encoded=mc2::tga::encodeBgra(source->bytes->data(),source->bytes->size(),source->width,source->height);
+        if (encoded.empty()) return ~NO_ERR;
+        out=&encoded;
+    }
     File file; const auto error=file.create(path);
     if (error!=NO_ERR) return error;
-    const auto size=static_cast<long>(source->bytes->size());
-    return file.write(const_cast<uint8_t*>(source->bytes->data()),size)==size ? NO_ERR : ~NO_ERR;
+    const auto size=static_cast<long>(out->size());
+    return file.write(const_cast<uint8_t*>(out->data()),size)==size ? NO_ERR : ~NO_ERR;
 }
 long refresh(mc2::czstring match, long& missing) {
     missing=0; if (!match || !*match || !sourcesIfReady()) return 0;
