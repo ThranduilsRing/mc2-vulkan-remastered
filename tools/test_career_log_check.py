@@ -42,6 +42,15 @@ def test_ledger_arithmetic_must_hold():
     assert any("paid twice or not at all" in p for p in problems)
 
 
+def test_ledger_moved_between_debrief_and_settle_fails():
+    # Astra HIGH-2 (pre-312): a settle row that is self-consistent (before + delta == cbills == funds) still hides a payment made
+    # between the debrief and the settle; settle.cbills_before must be the debrief's cbills.
+    lines = contract(1, 70000, 120000)
+    lines[2] = lines[2].replace("cbills=120000", "cbills=95000")
+    problems, _ = run([START, *lines])
+    assert any("moved between debrief and settle" in p for p in problems)
+
+
 def test_roster_reset_fails():
     problems, _ = run([START, *contract(1, 70000, 95000, kept=0)])
     assert any("did not keep the roster" in p for p in problems)

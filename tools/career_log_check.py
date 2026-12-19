@@ -4,7 +4,7 @@
 WHAT: reads a game log (a stdout/stderr capture or mc2.log), keeps the `[CAREER v1] event=...` lines and checks the contract loop
 (GAMEPLAY-18.5/18.6, career B): one `start`, then per contract `launch` -> `roster kept=1` -> `debrief` -> `settle`, contract ids rising
 by one, every settle mirroring the ledger (`funds` == `cbills`, `cbills` == `cbills_before` + `delta`: one money source, nothing paid
-twice), and no `roster_changed` / `settle_refused` / `debrief_refused` / `launch_refused` line. `qualify` lines may appear anywhere.
+twice; `cbills_before` == the debrief's `cbills`: no ledger movement between them), and no `roster_changed` / `settle_refused` / `debrief_refused` / `launch_refused` line. `qualify` lines may appear anywhere.
 WHY: the career B proofs (briefs 311-314) read these lines instead of eyeballing a log.
 
   py -3 tools/career_log_check.py LOG [--contracts N] [--allow-refused]
@@ -45,6 +45,7 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
     state = "none"          # none -> started -> launched -> rostered -> debriefed -> settled -> launched ...
     contract = 0
     settled = 0
+    debrief_cbills: int | None = None   # the ledger at the last debrief; the settle must start from it
     for i, (event, f) in enumerate(events, 1):
         where = f"line {i} event={event}"
         if event == "qualify":
@@ -79,6 +80,7 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
                 problems.append(f"{where}: debrief while {state}")
             if _int(f, "contract") != contract:
                 problems.append(f"{where}: debrief of contract {f.get('contract')}, expected {contract}")
+            debrief_cbills = _int(f, "cbills")
             state = "debriefed"
         elif event == "settle":
             if state != "debriefed":
@@ -90,6 +92,8 @@ def check(events: list[tuple[str, dict[str, str]]], contracts: int = 1, allow_re
                 problems.append(f"{where}: career funds {funds} do not mirror the ledger {cbills}")
             if None in (cbills, before, delta) or cbills != before + delta:
                 problems.append(f"{where}: ledger {before} + delta {delta} != {cbills} (paid twice or not at all)")
+            if state == "debriefed" and (debrief_cbills is None or before != debrief_cbills):
+                problems.append(f"{where}: ledger moved between debrief and settle ({debrief_cbills} -> {before})")
             settled += 1
             state = "settled"
     if state == "none":
