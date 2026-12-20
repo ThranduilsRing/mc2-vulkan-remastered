@@ -281,6 +281,47 @@ def test_a_merge_holder_has_a_longer_but_bounded_idle_allowance(lease):
     assert any("reclaimed idle holder merge-gate-123" in m for m in logs)
 
 
+def test_a_holder_whose_lane_engine_runs_is_not_reclaimed_as_idle(lease, monkeypatch):
+    """Astra #65: the owner-game scan leaves lane-install engines out; idle reclamation must still see them."""
+    _foreign_holder(lease, os.getppid())
+    host_lease._write_record(lease.with_suffix(".idle.json"), {f"{os.getppid()}:None": time.time() - host_lease.IDLE_RECLAIM_S - 60})
+    monkeypatch.setattr(host_lease, "foreign_engines", lambda: [])                               # no owner game
+    monkeypatch.setattr(host_lease, "engine_inventory", lambda: [(4242, "mc2.exe")], raising=False)  # the holder's lane engine
+    logs = []
+    with pytest.raises(host_lease.HostLeaseBusy):
+        host_lease.acquire("t", wait=False, log=logs.append)
+    assert host_lease._read(lease)["pid"] == os.getppid()
+    assert not any("reclaimed" in m for m in logs)
+
+
+def test_another_holders_engine_does_not_keep_an_idle_holder(lease, monkeypatch):
+    other = {"pid": 777, "created": None}
+    monkeypatch.setattr(host_lease.child_registry, "read_record", lambda pid: {"create_time": None, "lease_holder": other} if pid == 4242 else None)
+    monkeypatch.setattr(host_lease.child_registry, "process_create_time", lambda pid: None)
+    idle = {"pid": os.getppid(), "created": None, "label": "idle lane"}
+    path = lease.with_suffix(".s1.json")
+    reads = {path: idle, lease.with_suffix(".idle.json"): {f"{os.getppid()}:None": time.time() - host_lease.IDLE_RECLAIM_S - 60}}
+    monkeypatch.setattr(host_lease, "_read", reads.get)
+    removed = []
+    monkeypatch.setattr(host_lease, "_remove_records", removed.extend)
+    monkeypatch.setattr(host_lease, "_write_record", lambda *a: None)
+    live = [(path, idle), (lease.with_suffix(".s2.json"), dict(other, label="busy lane"))]
+    host_lease._reclaim_idle(live, [(4242, "mc2.exe")], lambda m: None)
+    assert removed == [(path, idle)]
+
+
+def test_a_failed_engine_scan_blocks_the_lease(lease, monkeypatch):
+    """Astra #67: an incomplete process scan is not "no game running"."""
+    def broken(*a, **k):
+        raise OSError("snapshot failed")
+    monkeypatch.setattr(host_lease, "redirected", lambda: False)
+    monkeypatch.setattr(host_lease.child_registry, "engine_processes", broken)
+    assert host_lease.foreign_engines() == [host_lease.ENUM_FAILED]
+    assert host_lease.unleased_lane_engines([]) == [host_lease.ENUM_FAILED]
+    with pytest.raises(host_lease.HostLeaseBusy, match="process-enumeration-failed"):
+        host_lease.acquire("t", wait=False, scan=host_lease.foreign_engines, log=lambda m: None)
+
+
 def test_waits_until_the_foreign_game_exits(lease):
     games = [[(4242, "mc2.exe")], [(4242, "mc2.exe")], []]
     sleeps = []
@@ -365,7 +406,7 @@ def test_headless_simulations_do_not_block_gpu_lease(monkeypatch):
     psutil = pytest.importorskip("psutil")
     monkeypatch.setattr(host_lease, "redirected", lambda: False)
     engines = [(1, "mc2.exe"), (2, "mc2.exe"), (3, "mc2.exe"), (4, "EditRel.exe"), (5, "mc2.exe")]
-    monkeypatch.setattr(host_lease.child_registry, "engine_processes", lambda: engines)
+    monkeypatch.setattr(host_lease.child_registry, "engine_processes", lambda *a, **k: engines)
 
     class Process:
         def __init__(self, pid):
