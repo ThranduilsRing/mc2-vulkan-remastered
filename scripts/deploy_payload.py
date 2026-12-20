@@ -612,7 +612,7 @@ TERRAIN_LAYER_PAYLOAD = [
 
 # The two concrete/road detail KTX2s are generated, not tracked (about 1.4 MB each): cooked on demand at deploy time when absent.
 CONCRETE_DETAIL_COOK = "tools/mc2texcook/cook_concrete_detail.py"
-CONCRETE_DETAIL_SRC = "E:/mc2-assets/pbr/concrete-road"
+CONCRETE_DETAIL_SRC = "E:/mc2-assets/pbr/concrete-road"  # drive-path: ok PC-only deploy source
 
 
 ALLOW_STOCK_TREES = False   # --allow-stock-trees: a failed cook downgrades to a WARN and the install ships stock data
