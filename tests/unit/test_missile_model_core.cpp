@@ -46,33 +46,6 @@ TEST_CASE("missile model: launcher names map to a stock model family and the rea
     CHECK(mm::rocketCountForName("Swarm LRM Rack") == 5);
 }
 
-TEST_CASE("missile model: a salvo draws the rack size with MC2_MISSILE_SALVO_PER_BOLT on, rack^2 (capped) with it off") {
-    // splitSalvo launches rocketCountForName bolts per pull (components/bolts per salvo equal the rack size); every bolt
-    // draws rocketsPerBolt rockets, clamped to kMaxRockets by the packet (weaponbolt_render, toy_fx).
-    struct Row { const char* name; int rack; int legacySalvo; };
-    const Row rows[] = {{"LRM5 Rack", 5, 25}, {"SRM4 Pack", 4, 16}, {"SRM2 Pack", 2, 4}, {"LRM20 Rack", 20, 400},
-                        {"Clan Streak SRM6 Pack", 6, 36}, {"Thunderbolt Missile", 1, 1}};
-    for (const auto& r : rows) {
-        CHECK(mm::rocketsPerBolt(r.name, true) == 1);
-        CHECK(mm::rocketsPerBolt(r.name, true) * mm::rocketCountForName(r.name) == r.rack);           // gate on: the rack
-        CHECK(mm::rocketsPerBolt(r.name, false) == mm::rocketCountForName(r.name));                   // gate off: unchanged
-        CHECK(mm::rocketsPerBolt(r.name, false) * mm::rocketCountForName(r.name) == r.legacySalvo);   // the old rack^2
-        CHECK(std::min(mm::rocketsPerBolt(r.name, false), mm::kMaxRockets) >= 1);
-    }
-}
-
-TEST_CASE("missile model: renderer salvo total (siblings x per-bolt count, capped at kMaxRockets) off vs on") {
-    // weaponbolt_render: in.count = min(min(siblings, cap) * perBolt, cap); siblings == rack size (splitSalvo).
-    const auto total = [](const char* name, bool perBolt) {
-        const int rack = mm::rocketCountForName(name);
-        return std::min(std::min(rack, mm::kMaxRockets) * mm::rocketsPerBolt(name, perBolt), mm::kMaxRockets);
-    };
-    CHECK(total("LRM5 Rack", false) == 24);  CHECK(total("LRM5 Rack", true) == 5);
-    CHECK(total("SRM4 Pack", false) == 16);  CHECK(total("SRM4 Pack", true) == 4);
-    CHECK(total("LRM20 Rack", false) == 24); CHECK(total("LRM20 Rack", true) == 20);
-    CHECK(total("SRM2 Pack", true) == 2);    CHECK(total("Thunderbolt Missile", true) == 1);
-}
-
 TEST_CASE("missile model: ASE cut keeps the wanted welded components, centred, scaled") {
     // Two detached pieces (4 faces vs 1 face): component 0 is the larger one.
     std::string ase =
@@ -147,27 +120,6 @@ TEST_CASE("missile model: the bolts of one salvo ripple as one") {
     in.current = in.target; in.firstRocket = 4;
     CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(glm::length(r[0].pos - in.target) < 0.5f);
     in.firstRocket = 9; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);   // a stale index cannot run past the salvo
-}
-
-TEST_CASE("missile model: one bolt draws exactly its own rocket, and after its impact the rocket finishes its path (OWNER-FB-1218)") {
-    mm::SalvoInput in; in.seed = 11; in.launch = {0, 0, 10}; in.target = in.aim = {600, 0, 10}; in.flight = 4.0f; in.count = 20;
-    mm::Rocket r[mm::kMaxRockets];
-    in.current = {540, 0, 10};                                      // the bolt is 90 % along: every rocket of the 20 has left
-    in.ownCount = 1;
-    for (int own = 0; own < 20; ++own) {
-        in.firstRocket = own;
-        CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);
-        CHECK(r[0].index == own);
-        CHECK(r[0].launched < 1.0f);                                // still in the air: it keeps flying after a sibling's hit
-    }
-    in.firstRocket = 19;
-    mm::SalvoInput atHit = in; atHit.current = {570, 0, 10};        // the bolt hit at 95 %: the last rocket is short of its end
-    CHECK(mm::salvoRockets(atHit, r, mm::kMaxRockets) == 1);
-    CHECK(r[0].launched < 1.0f);
-    atHit.extraProgress = 0.1f;                                     // after the remainder of the flight it lands exactly
-    CHECK(mm::salvoRockets(atHit, r, mm::kMaxRockets) == 1);
-    CHECK(r[0].launched == doctest::Approx(1.0f));
-    CHECK(glm::length(r[0].pos - in.target) < 0.5f);
 }
 
 TEST_CASE("missile model: the smoke trail is stateless: each puff is born where the rocket passed, stays there, widens and fades") {

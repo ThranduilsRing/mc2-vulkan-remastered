@@ -11,7 +11,4 @@ struct Loaded { Mesh mesh; bool ok = false; };
 std::optional<std::reference_wrapper<const Loaded>> load(Kind kind);
 // Player option (options.cfg MissileModels; MC2_OPTIONS_OVERRIDE="MissileModels=0" for dev).
 bool enabled();
-// rocketsPerBolt(name, MC2_MISSILE_SALVO_PER_BOLT) (missile_model_core.h): 1 with the gate on, the legacy rack size per
-// bolt with it off (default; the shipped look until the owner OKs the change). Game (weaponbolt_render) and toy (toy_fx).
-int rocketsPerBolt(std::string_view weaponName);
 }

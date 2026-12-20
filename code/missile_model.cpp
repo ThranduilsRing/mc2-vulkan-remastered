@@ -1,7 +1,6 @@
 // See missile_model.h.
 #include "missile_model.h"
 #include "../Gates/render_options.h"
-#include "../Gates/gate.h"
 #include "../mclib/file.h"
 #include "../mclib/paths.h"
 #include "../mclib/cident.h"
@@ -11,10 +10,6 @@
 namespace mc2::missile_model {
 
 bool enabled() { return mc2::options::current().missileModels; }
-
-int rocketsPerBolt(std::string_view weaponName) {
-	return rocketsPerBolt(weaponName, mc2::gate::get<"MC2_MISSILE_SALVO_PER_BOLT">());
-}
 
 // Trimmed stock missile meshes shipped in the repo (the stock .ase sources are not in an install; tgl.fst holds only compiled .tgl).
 static const char* const kMeshDir = "data\\missile_models\\";

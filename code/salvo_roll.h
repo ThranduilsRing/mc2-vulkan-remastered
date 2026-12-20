@@ -37,6 +37,16 @@ inline uint64_t spreadMask(int hits, int rack)
     return mask;
 }
 
+// Where missile `index` (1..rack-1; the head bolt carries the stock connect) of a rolled salvo goes. planHits < 0: no plan (stock).
+// A missile that rolled a miss never goes back to the target, whatever the line of sight to its miss point says.
+enum class SalvoRoute { Stock, MissPoint, FullMissScatter };
+inline SalvoRoute routeFor(int planHits, int rack, int index, bool hasDest, bool hasTargetPoint)
+{
+    if (planHits > 0 && !((spreadMask(planHits, rack) >> index) & 1u)) return SalvoRoute::MissPoint;
+    if (planHits == 0 && !hasDest && hasTargetPoint) return SalvoRoute::FullMissScatter;
+    return SalvoRoute::Stock;
+}
+
 // Fixed ground scatter (world units) for missile i of a missed salvo: golden-angle spiral, radius 6..14. No RNG.
 struct ScatterOffset { float x = 0.0f; float y = 0.0f; };
 inline ScatterOffset scatterOffset(int i)
