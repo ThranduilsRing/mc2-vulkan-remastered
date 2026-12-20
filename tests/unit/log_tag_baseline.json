@@ -2429,6 +2429,17 @@
    "stream": "log",
    "keys": [
     "event",
+    "granted",
+    "variants"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
     "item",
     "cbills"
    ],
@@ -2495,6 +2506,16 @@
     "mission",
     "fingerprint",
     "contract"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "next_id"
    ],
    "count": 1
   },
