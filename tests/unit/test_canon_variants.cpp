@@ -185,7 +185,12 @@ TEST_CASE("canon_variants: bushwacker dropdown, stock rows assign and BSW rows a
 // Three mechs from the checked-in table; the canon-only labels buildEntries yields are exactly the rows the lab no longer lists.
 TEST_CASE("canon_variants: every row the lab lists assigns a loadout, canon-only rows are not listed") {
     const auto table = parse(
-        "CanonVariants 1\nCount 3\nbushwacker|BSW-L1|1513\nanubis|ABS-3R|1200\nraven|RVN-2X|900\n");
+        "CanonVariants 1
+Count 3
+anubis|ABS-3R|1200
+bushwacker|BSW-L1|1513
+raven|RVN-2X|900
+");
     REQUIRE(table.has_value());
     for (const char* stem : {"bushwacker", "anubis", "raven"}) {
         const std::vector<std::string> listed{"Prime", "W", "My Design"};
