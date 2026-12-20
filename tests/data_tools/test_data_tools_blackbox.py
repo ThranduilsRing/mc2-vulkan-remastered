@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
+import console_child  # noqa: E402
 EXE = ".exe" if sys.platform == "win32" else ""
 
 TOOLS = Path(os.environ.get("MC2_DATATOOLS_DIR") or REPO / "build64-ninja" / "out" / "data_tools")
@@ -24,7 +26,8 @@ pytestmark = pytest.mark.skipif(not (TOOLS / ("pak" + EXE)).exists(), reason="da
 
 
 def run(tool_dir, name, args, cwd):
-    return subprocess.run([str(Path(tool_dir) / (name + EXE)), *args], cwd=cwd, capture_output=True, timeout=120)
+    return subprocess.run([str(Path(tool_dir) / (name + EXE)), *args], cwd=cwd, capture_output=True, timeout=120,
+                          **console_child.child_kwargs(redirected=True))
 
 
 def tool_dirs():
