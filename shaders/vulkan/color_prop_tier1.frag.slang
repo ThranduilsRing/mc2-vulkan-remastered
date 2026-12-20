@@ -196,7 +196,13 @@ float3 propPoolLight(float3 albedo) {
 
 float treeVisibility(float3 N) {
     float visibility = kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : moverVisibility(vWorldPos, N);
-    if (uFrame.poolF.w > 1.0 && uT.enableShadows != 0) {
+#ifdef MC2_RT_SUN_SHADOWS
+    // TREE-TT-3: with the tet canopy proxies published (sunTreesPresent bit 1) the RT proxies are the trees' only shadow source: the raster tree-object map would darken a second time.
+    const bool tetCasters = (sunParams.sunTreesPresent & 2u) != 0u;
+#else
+    const bool tetCasters = false;
+#endif
+    if (uFrame.poolF.w > 1.0 && uT.enableShadows != 0 && !tetCasters) {
         float4 p = mul(transpose(uT.staticLightSpaceMatrix), float4(vWorldPos + N * 0.25, 1.0));
         float3 q = p.xyz / p.w; q.xy = q.xy * 0.5 + 0.5;
         if (all(q == clamp(q,0.0,1.0))) {
@@ -211,6 +217,8 @@ float treeVisibility(float3 N) {
     if (visibility > 0.0 && kPlanarReflection == 0 && uT.enableShadows != 0) {
         int rayMode = (kTreeSunRay != 0 && kTreeSunNear > 0 && distance(vWorldPos, uFrame.cameraWorldPos.xyz) < float(kTreeSunNear)) ? 0 : kTreeSunRay;
         visibility = min(visibility, rayMode == 0 ? rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz) : rtTreeSunVisibility(vWorldPos, N, moverFrame.sun.xyz, rayMode));
+        if (tetCasters && visibility > 0.0 && dot(N, moverFrame.sun.xyz) > 0.0)
+            visibility = min(visibility, rtTreeTetTransmittance(vWorldPos + N * 0.5, normalize(moverFrame.sun.xyz), 512.0));
     }
 #endif
     return visibility;

@@ -100,7 +100,7 @@ float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0 {
     // Buildings keep the same live tree reception at every camera distance.
     float treeWeight = prop ? 1.0 : rtSunTreeWeight(worldPos.xy, u.terrainMaskTexel);
     RT_CENSUS(RT_CENSUS_PIXELS);
-    if (u.terrainMaskTexel > 0.0 && u.enableShadows != 0 && sunParams.sunTreesPresent != 0u && treeWeight > 0.0 && sunShadowFloor(0.4) < 0.999) {
+    if (u.terrainMaskTexel > 0.0 && u.enableShadows != 0 && (sunParams.sunTreesPresent & 3u) != 0u && treeWeight > 0.0 && sunShadowFloor(0.4) < 0.999) {
         float baseShadow = prop ? 1.0 : objectStaticVisibility(treeFreeShadowMap,u.treeFreeLightMatrix,worldPos);
         RT_CENSUS_IF(baseShadow <= sunShadowFloor(0.4), RT_CENSUS_TREE_FLOOR_SKIP);
         shadow = lerp(shadow, baseShadow <= sunShadowFloor(0.4) ? baseShadow : min(baseShadow, rtSunTreeShadow(worldPos, N, 512.0)), treeWeight);

@@ -26,6 +26,7 @@ struct SunVboParams {
 [[vk::binding(10, MC2_SUN_TLAS_SET)]] Sampler2DArray<float4> sunAlphaOn2;
 [[vk::binding(11, MC2_SUN_TLAS_SET)]] Sampler2DArray<float4> sunAlphaOn3;
 [[vk::binding(12, MC2_SUN_TLAS_SET)]] RaytracingAccelerationStructure sunMoverTlas;
+[[vk::binding(17, MC2_SUN_TLAS_SET)]] StructuredBuffer<uint> sunTetData;   // TREE-TT-3 tet canopy proxies (rt_tree_tet.slang)
 #include "rt_terrain_sun_cache.slang"
 #define MC2_RT_RAY_CENSUS_SLANG 1
 #include "rt_ray_census.glsl"   // PERF-52 census: compiled out unless MC2_RT_RAY_CENSUS
@@ -232,6 +233,7 @@ float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
 // soft penumbra above. Visibility of the receiver for the masks asked: the penumbra rays of the static props, the single ray of the movers.
 #ifndef MC2_RT_SUN_BAKE
 #include "tree_sway.slang"
+#include "rt_tree_tet.slang"
 
 float3 sunTreeVertex(uint i, float3x4 objectToWorld, float3 canopy) {
     uint at = sunUvIndex[i] * sunParams.sunVboStride / 4u;
@@ -257,11 +259,17 @@ bool sunTreeIntersection(uint row, uint prim, float3x4 objectToWorld, float3 ori
         t >= 0.5 && t <= rayEnd && sunCutoutKeeps(row, prim, bary);
 }
 
+float rtSunTreeVisibilityLeaves(float3 origin, float3 dir, float rayEnd);
+// Tree casters: the per-leaf procedural rays (trees without remastered LODs) and the tet canopy proxies (bit 1; TREE-TT-3) multiply.
 float rtSunTreeVisibility(float3 origin, float3 dir, float rayEnd) {
-    if (sunParams.sunTreesPresent == 0u) return 1.0;
+    if ((sunParams.sunTreesPresent & 3u) == 0u) return 1.0;
 #ifdef DEBUG_VIEW_VK_GLSL
     if (dvHidden(DV_TREES)) return 1.0;
 #endif
+    float v = (sunParams.sunTreesPresent & 1u) != 0u ? rtSunTreeVisibilityLeaves(origin, dir, rayEnd) : 1.0;
+    return v > 0.0 ? v * rtTreeTetTransmittance(origin, dir, rayEnd) : 0.0;
+}
+float rtSunTreeVisibilityLeaves(float3 origin, float3 dir, float rayEnd) {
     RayDesc ray = { origin, 0.5, dir, rayEnd };
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
     RT_CENSUS(RT_CENSUS_TREE_RAY);

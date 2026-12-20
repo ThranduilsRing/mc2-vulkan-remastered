@@ -28,6 +28,7 @@ readonly [[vk::binding(3, 1)]] GLSLShaderStorageBuffer<SunVboParams> sunParams;
 [[vk::binding(11, 1)]] Sampler2DArray<float4> sunAlphaOn3;
 [[vk::binding(12, 1)]] RaytracingAccelerationStructure sunMoverTlas;
 [[vk::binding(13, 1)]] StructuredBuffer<uint> terrainSun;
+[[vk::binding(17, 1)]] StructuredBuffer<uint> sunTetData;
 #elif MC2_SUN_TLAS_SET == 2
 [[vk::binding(0, 2)]] RaytracingAccelerationStructure sunPropTlas;
 [[vk::binding(1, 2)]] StructuredBuffer<SunMaterialRow> sunRows;
@@ -43,6 +44,7 @@ readonly [[vk::binding(3, 2)]] GLSLShaderStorageBuffer<SunVboParams> sunParams;
 [[vk::binding(11, 2)]] Sampler2DArray<float4> sunAlphaOn3;
 [[vk::binding(12, 2)]] RaytracingAccelerationStructure sunMoverTlas;
 [[vk::binding(13, 2)]] StructuredBuffer<uint> terrainSun;
+[[vk::binding(17, 2)]] StructuredBuffer<uint> sunTetData;
 #endif
 
 // One texture grid per 20-cell terrain LOD chunk. Shared boundary samples
@@ -338,11 +340,18 @@ bool sunTreeIntersection(uint row, uint prim, float3x4 objectToWorld, float3 ori
         t >= 0.5 && t <= rayEnd && sunCutoutKeeps(row, prim, bary);
 }
 
+#include "rt_tree_tet.slang"
+// Tree casters: the per-leaf procedural rays (trees without remastered LODs) and the tet canopy proxies (bit 1; TREE-TT-3) multiply.
+float rtSunTreeVisibilityLeaves(float3 origin, float3 dir, float rayEnd);
 float rtSunTreeVisibility(float3 origin, float3 dir, float rayEnd) {
-    if (sunParams.sunTreesPresent == 0u) return 1.0;
+    if ((sunParams.sunTreesPresent & 3u) == 0u) return 1.0;
 #ifdef DEBUG_VIEW_VK_GLSL
     if (dvHidden(DV_TREES)) return 1.0;
 #endif
+    float v = (sunParams.sunTreesPresent & 1u) != 0u ? rtSunTreeVisibilityLeaves(origin, dir, rayEnd) : 1.0;
+    return v > 0.0 ? v * rtTreeTetTransmittance(origin, dir, rayEnd) : 0.0;
+}
+float rtSunTreeVisibilityLeaves(float3 origin, float3 dir, float rayEnd) {
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(sunPropTlas, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0x10, sunRay(origin, dir, rayEnd));
     while (query.Proceed()) {
@@ -375,7 +384,7 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
     float span = 128.0 * float(max(uT.mapSide - 1, 1));
     float2 uv = float2(worldPos.x + uT.halfMap, uT.halfMap - worldPos.y) / span;
     float2 uvDx = ddx(uv), uvDy = ddy(uv);
-    if (sunParams.sunTreesPresent == 0u || weight <= 0.0 || texSize2D(treeFreeGroundMask).x <= 1 || sunShadowFloor(0.4) >= 0.999)
+    if ((sunParams.sunTreesPresent & 3u) == 0u || weight <= 0.0 || texSize2D(treeFreeGroundMask).x <= 1 || sunShadowFloor(0.4) >= 0.999)
         return baked;
     if (any(uv < float2(0.0)) || any(uv > float2(1.0))) return baked;
     float terrainAndProps = lerp(sunShadowFloor(0.4), 1.0, treeFreeGroundMask.SampleGrad(uv, uvDx, uvDy).r);
