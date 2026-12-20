@@ -722,6 +722,7 @@ TEST_CASE("save fields: MechData inherited census and legacy values") {
     sample.numOther = sample.numWeapons = sample.numAmmos = 8;
     sample.numAmmoTypes = 3; sample.numAntiMissileSystems = 2;
     sample.numBodyLocations = 8; sample.numArmorLocations = 11;
+    sample.pathLockLength = MAX_LOCK_RANGE;
     const auto bytes = mc2::save::encodeTaggedRecord(mc2::save::MechRecord{sample}, mc2::save::mechTag);
     mc2::save::MechRecord decoded;
     REQUIRE(mc2::save::decodeTaggedRecord(bytes, decoded, mc2::save::mechTag));
