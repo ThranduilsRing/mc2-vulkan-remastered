@@ -76,6 +76,26 @@ TEST_CASE("cockpit glb: malformed files are refused with a reason") {
     CHECK_FALSE(badCount.error().empty());
 }
 
+TEST_CASE("cockpit glb: out-of-range glTF indices and byte ranges are refused, not read") {
+    const auto refused = [](const std::string& from, const std::string& to) {
+        std::string j = kJson;
+        j.replace(j.find(from), from.size(), to);
+        const auto r = mc2::cockpit::parseGlb(makeGlb(j, triBin()), false);
+        REQUIRE_FALSE(r.has_value());
+        CHECK_FALSE(r.error().empty());
+    };
+    refused("\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}]", "\"bufferViews\":[]");                    // missing bufferView
+    refused("\"bufferView\":0,", "\"bufferView\":7,");                                                          // bufferView index past the array
+    refused("\"bufferView\":0,", "\"bufferView\":-1,");
+    refused("{\"buffer\":0,\"byteLength\":36}", "{\"buffer\":0,\"byteOffset\":40,\"byteLength\":36}");           // view offset past the chunk
+    refused("{\"buffer\":0,\"byteLength\":36}", "{\"buffer\":0,\"byteOffset\":4294967295,\"byteLength\":36}");   // wrapping offset
+    refused("{\"buffer\":0,\"byteLength\":36}", "{\"buffer\":0,\"byteLength\":4000}");                          // view longer than the chunk
+    refused("\"bufferView\":0,\"componentType\"", "\"bufferView\":0,\"byteOffset\":30,\"componentType\"");       // accessor runs past its view
+    refused("\"POSITION\":0},\"material\":1", "\"POSITION\":5},\"material\":1");                               // accessor index past the array
+    refused("{\"mesh\":0}", "{\"mesh\":9}");                                                                    // mesh index past the array
+    refused("\"count\":3", "\"count\":\"three\"");                                                              // wrong-typed field, no exception
+}
+
 TEST_CASE("cockpit glb: tonnage picks the kit") {
     CHECK(mc2::cockpit::variantForTonnage(20.0f) == 0);
     CHECK(mc2::cockpit::variantForTonnage(35.0f) == 0);
