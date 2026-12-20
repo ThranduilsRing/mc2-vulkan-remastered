@@ -12,6 +12,7 @@
 // Include Files
 
 #include "terrain_internal.h"
+#include "terrain_packet_side.h"
 #include "terrain_lod_rules.h"
 #include "terrain_field_store.h"
 #include <algorithm>
@@ -361,7 +362,9 @@ long Terrain::init (PacketFile* pakFile, int whichPacket, unsigned long visibleV
 		STOP(("Unable to seek Packet %d in file %s",whichPacket,pakFile->getFilename()));
 	
 	int tmp = pakFile->getPacketSize();
-	realVerticesMapSide = sqrt( static_cast<float>(tmp/ sizeof(PostcompVertex)));
+	realVerticesMapSide = mc2terrain::exactSquareSide(static_cast<size_t>(tmp), sizeof(PostcompVertex));
+	if (realVerticesMapSide == 0)
+		STOP(("Terrain packet %d in %s is %d bytes: not an exact square grid of vertices",whichPacket,pakFile->getFilename(),tmp));
 	
 	if (!justResaveAllMaps)
 	{
