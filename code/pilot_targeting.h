@@ -54,6 +54,22 @@ inline int clampAimAssist(int m) { return (m >= 0 && m < kAimAssistModes) ? m : 
 inline bool aimFallsBackToLock(int mode, bool rayStruckUnit, bool haveLock) { return clampAimAssist(mode) == kAimAssistLock && !rayStruckUnit && haveLock; }
 inline const char* aimAssistTag(int mode) { return clampAimAssist(mode) == kAimAssistLock ? "FIRE: LOCK ASSIST" : "FIRE: MANUAL AIM"; }
 
+// A unit that still counts as a target or a map contact: a destroyed or disabled wreck is neither (stock tactical map rule, gametacmap.cpp extractBlips).
+inline bool liveContact(bool destroyed, bool disabled) { return !destroyed && !disabled; }
+
+// Close combat: a ray that struck nothing still fires at the lock when the lock is this near (the camera sits behind the mech, so a target
+// beside or under it can fall outside the reticle ray). Owner 12-20: "it doesn't shoot at what I am actually aiming at".
+inline constexpr float kCloseLockMeters = 60.0f;
+inline bool closeLockFallback(bool rayStruckUnit, bool haveLock, float lockMeters) { return !rayStruckUnit && haveLock && lockMeters <= kCloseLockMeters; }
+
+// Where a lock-required missile (LRM family, Streak) goes. The pilot's own target lock (what the HUD shows as LOCK) wins: an indirect
+// arcing weapon flies to it whatever the reticle ray hit on the way (rocks, props). Else the reticle-dwell lock; else no shot.
+enum class MissileAim { None, TargetLock, ReticleLock };
+inline MissileAim missileAimSource(bool haveTargetLock, bool targetLockInReach, bool reticleLocked) {
+	if (haveTargetLock && targetLockInReach) return MissileAim::TargetLock;
+	return reticleLocked ? MissileAim::ReticleLock : MissileAim::None;
+}
+
 struct TargetCand { int id = 0; float distM = 0.0f; };
 
 inline bool candBefore(const TargetCand& a, const TargetCand& b) { return a.distM != b.distM ? a.distM < b.distM : a.id < b.id; }

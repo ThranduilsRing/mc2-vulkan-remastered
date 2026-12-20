@@ -3,6 +3,7 @@
 #include "radar_filter.h"
 #include "iff_palette.h"
 #include "alert_pings.h"
+#include "pilot_targeting.h"
 #include <algorithm>
 #include "Gates/preferences_legacy.h"
 #include "../GameOS/gameos/ui_texture.h"
@@ -1021,7 +1022,7 @@ void GameTacMap::drawPilotRadar( ImDrawList* dl, float x, float y, float size, c
 		for ( long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i )
 		{
 			MoverPtr m = ObjectManager->getMover( i );
-			if ( !m || m->isDestroyed() ) continue;
+			if ( !m || !mc2::pilot::liveContact( m->isDestroyed(), m->isDisabled() ) ) continue;   // wrecks drop off, as on the stock tactical map
 			const bool ours = m->getTeamId() == Team::home->id;
 			if ( !ours && !m->contactView.blip ) continue;   // an enemy shows only while a sensor holds it
 			const float dx = m->getPosition().x - centre.x, dy = m->getPosition().y - centre.y;

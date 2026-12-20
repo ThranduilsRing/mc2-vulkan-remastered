@@ -263,3 +263,25 @@ TEST_CASE("distToVolume measures to the cylinder surface: a tall narrow building
 	CHECK(distToVolume(inside, true, base, centre, 10.0f, 100.0f) == doctest::Approx(0.0f));
 	CHECK(distToVolume(own, false, base, centre, 10.0f, 0.0f) == doctest::Approx(std::sqrt(100.0f * 100.0f + 50.0f * 50.0f) - 10.0f));
 }
+
+TEST_CASE("pilot missile aim: the HUD lock wins over the reticle lock; no lock, no shot") {
+	CHECK(missileAimSource(true, true, true) == MissileAim::TargetLock);     // lock + manual aim on rocks (reticle lock may sit on a rock)
+	CHECK(missileAimSource(true, true, false) == MissileAim::TargetLock);
+	CHECK(missileAimSource(true, false, false) == MissileAim::None);         // lock just past range: no shot at the rocks
+	CHECK(missileAimSource(true, false, true) == MissileAim::ReticleLock);
+	CHECK(missileAimSource(false, false, true) == MissileAim::ReticleLock);
+	CHECK(missileAimSource(false, false, false) == MissileAim::None);        // no lock at all
+}
+
+TEST_CASE("pilot dead and disabled units drop off lock and map; close lock fallback") {
+	CHECK(liveContact(false, false));
+	CHECK_FALSE(liveContact(true, false));
+	CHECK_FALSE(liveContact(false, true));
+	TargetCand live[1] = {{7, 57.0f}};
+	CHECK(pickTarget(0, live, 7, 0) == 7);
+	CHECK(pickTarget(0, std::span<TargetCand>{}, 7, 0) == 0);                // the wreck left the candidate set: lock clears
+	CHECK(closeLockFallback(false, true, 45.0f));
+	CHECK_FALSE(closeLockFallback(false, true, 61.0f));
+	CHECK_FALSE(closeLockFallback(true, true, 45.0f));                       // the ray struck a unit: that unit is the aim
+	CHECK_FALSE(closeLockFallback(false, false, 45.0f));
+}
