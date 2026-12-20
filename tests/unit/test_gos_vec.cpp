@@ -499,3 +499,124 @@ TEST_CASE("gos_vec: view, shadow, mirror, cubemap"){
     const float pegged[16] = {1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 13, 14, 15, 16};
     CHECK(nearMat(pegToFarPlane(src), pegged, 0));
 }
+
+namespace {
+
+// Relative-error pins against a long double reference. The bounds are the
+// standard ones: a normwise inverse error of at most c * kappa * eps, and
+// elementwise relative error of a few eps for the closed-form ortho matrix.
+
+struct Lcg {
+    unsigned long long s = 88172645463325252ull;
+    float next(){
+        s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+        return (static_cast<int>((s >> 16) % 2000001ull) - 1000000) / 100000.0f;
+    }
+};
+
+constexpr long double kEps = 1.1920929e-7L;
+
+long double infNorm(int n, const long double *m){
+    long double best = 0;
+    for (int i = 0; i < n; ++i){
+        long double row = 0;
+        for (int j = 0; j < n; ++j) row += std::fabs(m[i * n + j]);
+        if (row > best) best = row;
+    }
+    return best;
+}
+
+// Gauss-Jordan with partial pivoting in long double.
+void referenceInverse(int n, const long double *m, long double *out){
+    long double a[4][8];
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < 2 * n; ++j) a[i][j] = j < n ? m[i * n + j] : (j - n == i ? 1.0L : 0.0L);
+    for (int c = 0; c < n; ++c){
+        int p = c;
+        for (int r = c + 1; r < n; ++r)
+            if (std::fabs(a[r][c]) > std::fabs(a[p][c])) p = r;
+        for (int j = 0; j < 2 * n; ++j){ const long double t = a[c][j]; a[c][j] = a[p][j]; a[p][j] = t; }
+        const long double d = a[c][c];
+        for (int j = 0; j < 2 * n; ++j) a[c][j] /= d;
+        for (int r = 0; r < n; ++r){
+            if (r == c) continue;
+            const long double f = a[r][c];
+            for (int j = 0; j < 2 * n; ++j) a[r][j] -= f * a[c][j];
+        }
+    }
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) out[i * n + j] = a[i][j + n];
+}
+
+// Worst normwise relative error of got against the exact inverse, in units of kappa * eps.
+long double inverseErrorInKappaEps(int n, const float *in, const float *got, bool &usable){
+    long double m[16], r[16];
+    for (int i = 0; i < n * n; ++i) m[i] = in[i];
+    referenceInverse(n, m, r);
+    const long double kappa = infNorm(n, m) * infNorm(n, r);
+    usable = kappa < 1e6L;
+    long double err = 0;
+    for (int i = 0; i < n * n; ++i){
+        const long double d = std::fabs(static_cast<long double>(got[i]) - r[i]);
+        if (d > err) err = d;
+    }
+    return err / infNorm(n, r) / (kappa * kEps);
+}
+
+}
+
+TEST_CASE("gos_vec: inverse relative error is bounded by kappa * eps"){
+    Lcg rng;
+    int checked3 = 0, checked4 = 0;
+    for (int it = 0; it < 4000; ++it){
+        float v[16];
+        for (float &x : v) x = rng.next();
+        bool usable = false;
+
+        const mat3 m3(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]);
+        const mat3 i3 = !m3;
+        const long double e3 = inverseErrorInKappaEps(3, v, &i3.elem[0][0], usable);
+        if (usable){
+            CHECK(e3 <= 2.0L);
+            ++checked3;
+        }
+
+        const mat4 m4(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15]);
+        const mat4 a = inverseMat4(m4), b = !m4;
+        const long double ea = inverseErrorInKappaEps(4, v, &a.elem[0][0], usable);
+        const long double eb = inverseErrorInKappaEps(4, v, &b.elem[0][0], usable);
+        if (usable){
+            CHECK(ea <= 2.0L);
+            CHECK(eb <= 2.0L);
+            ++checked4;
+        }
+    }
+    CHECK(checked3 > 1000);
+    CHECK(checked4 > 1000);
+}
+
+TEST_CASE("gos_vec: orthoMatrix entries are within 4 eps relative of the closed form"){
+    Lcg rng;
+    for (int it = 0; it < 4000; ++it){
+        const float l = -1 - std::fabs(rng.next()), r = 1 + std::fabs(rng.next());
+        const float t = 1 + std::fabs(rng.next()), b = -1;
+        const float zn = 0.1f + std::fabs(rng.next()), zf = zn + 10 + std::fabs(rng.next());
+        for (int d3 = 0; d3 < 2; ++d3){
+            const mat4 o = orthoMatrix(l, r, t, b, zn, zf, d3 != 0);
+            const long double w = static_cast<long double>(r) - l, h = static_cast<long double>(t) - b;
+            const long double range = static_cast<long double>(zf) - zn;
+            const long double ref[16] = {
+                2.0L / w, 0, 0, -(static_cast<long double>(r) + l) / w,
+                0, 2.0L / h, 0, -(static_cast<long double>(t) + b) / h,
+                0, 0, d3 ? -1.0L / range : -2.0L / range,
+                d3 ? static_cast<long double>(zn) / (static_cast<long double>(zn) - zf)
+                   : (static_cast<long double>(zf) + zn) / (static_cast<long double>(zn) - zf),
+                0, 0, 0, 1};
+            const float *p = &o.elem[0][0];
+            for (int i = 0; i < 16; ++i){
+                if (ref[i] == 0){ CHECK(p[i] == 0); continue; }
+                CHECK(std::fabs(static_cast<long double>(p[i]) - ref[i]) / std::fabs(ref[i]) <= 4 * kEps);
+            }
+        }
+    }
+}
