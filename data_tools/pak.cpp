@@ -1,298 +1,231 @@
-#include <queue>
+// pak: pack a response-file list of files into a packet file, or unpack a
+// packet file into packet_<n> files. Written from the command-line contract.
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
 #include "gameos.hpp"
 #include "toolos.hpp"
 
 #include "mclib.h"
-#include <stdio.h>
 
 #include "common.hpp"
 
 // NS3: systemHeap defined in mclib/heap.cpp (engine boundary).
 // NS3: fastFiles/numFastFiles/maxFastFiles defined in mclib/fastfile.cpp (engine boundary).
 
-#define NULL_RECORD_STR "<NULL>"
+namespace {
 
-void usage(char** argv) {
-    printf("%s [-d] [-c] <-f pak_file> [-r rsp_file] [-p path]\n", argv[0]);
-    printf("\\t-d - unpack\n");
-    printf("\\t-c - compress (when packing)\n");
-    printf("\\t-r - rsp file with file list\n");
+const char kNullMarker[] = "<NULL>";
+
+struct Options
+{
+    const char* pakPath = nullptr;
+    const char* rspPath = nullptr;
+    const char* outDir = ".";
+    bool unpackMode = false;
+};
+
+void printUsage(const char* program)
+{
+    std::printf("%s [-d] [-c] <-f pak_file> [-r rsp_file] [-p path]\n", program);
+    std::printf("\\t-d - unpack\n");
+    std::printf("\\t-c - compress (when packing)\n");
+    std::printf("\\t-r - rsp file with file list\n");
 }
 
-
-int unpack(const char* pak_file, const char* out_path)
+char asciiLower(char c)
 {
-    if(!pak_file || !out_path)
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+// One packet slot of the output: a path to load, or none for a NUL packet.
+struct Entry
+{
+    bool isNull;
+    std::string path;
+};
+
+// Turns one rsp line (newline already removed) into an entry.
+Entry makeEntry(std::string line, const std::string& baseDir)
+{
+    if (line.compare(0, sizeof(kNullMarker) - 1, kNullMarker) == 0)
+        return Entry{true, std::string()};
+
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\n'))
+        line.pop_back();
+
+    std::string full = baseDir + PATH_SEPARATOR + line;
+    for (char& c : full) {
+        if (c == '\\')
+            c = PATH_SEPARATOR_AS_CHAR;
+        c = asciiLower(c);
+    }
+    return Entry{false, full};
+}
+
+bool readWholeFile(const std::string& path, std::vector<uint8_t>& bytes)
+{
+    FILE* fp = std::fopen(path.c_str(), "rb");
+    if (!fp)
+        return false;
+    std::fseek(fp, 0, SEEK_END);
+    const long size = std::ftell(fp);
+    std::fseek(fp, 0, SEEK_SET);
+    bytes.assign(size > 0 ? static_cast<size_t>(size) : 0, 0);
+    const size_t got = bytes.empty() ? 0 : std::fread(bytes.data(), 1, bytes.size(), fp);
+    std::fclose(fp);
+    return got == bytes.size();
+}
+
+int unpackPacketFile(const char* pakPath, const char* outDir)
+{
+    if (!pakPath || !outDir)
         return -1;
 
-    PacketFile pakFile;
-    int result = pakFile.open(pak_file, READ, 50, true); // do not lower name
-
-	if (NO_ERR != result) {
+    PacketFile packets;
+    if (NO_ERR != packets.open(pakPath, READ, 50, true)) { // true: keep name case
         PAUSE(("Error opening packet file\n"));
-		return -1;
-	}
-
-    if(create_path(out_path))
+        return -1;
+    }
+    if (create_path(outDir))
         return -1;
 
-	MemoryPtr packet_buffer = NULL;
-	size_t packet_buffer_len = 0;
+    std::vector<uint8_t> scratch;
+    const int count = packets.getNumPackets();
+    for (int n = 0; n < count; ++n) {
+        if (NO_ERR != packets.seekPacket(n))
+            continue;
+        const size_t size = static_cast<size_t>(packets.getPacketSize());
+        if (scratch.size() < size)
+            scratch.resize(size);
+        packets.readPacket(n, scratch.data());
 
-    const int num_packets = pakFile.getNumPackets();
-
-    for(int i=0; i<num_packets;++i) {
-        if(NO_ERR == pakFile.seekPacket(i)) {
-            const int messageSize = pakFile.getPacketSize();
-            int storage_type = pakFile.getStorageType();
-            if(!packet_buffer || packet_buffer_len<messageSize) {
-                if(packet_buffer)
-                    delete[] packet_buffer;
-                packet_buffer = (MemoryPtr) new unsigned char[messageSize];
-                packet_buffer_len = messageSize;
-            }
-
-            pakFile.readPacket(i, packet_buffer);
-
-			char fname[1024];
-            S_snprintf(fname, 1024, "%s" PATH_SEPARATOR "packet_%d", out_path, i);
-            FILE* fh = fopen(fname, "wb");
-            if(fh) {
-                size_t bytes = fwrite(packet_buffer, 1, messageSize, fh);
-                if(bytes!=messageSize) {
-		            SPEW(("unpack: ", "Failed to write data to packet_%d file\n", i));
-                }
-                fclose(fh);
-            } else {
-		        SPEW(("unpack: ", "Failed to open packet_%d file for writing\n", i));
-            }
+        char target[1024];
+        S_snprintf(target, sizeof(target), "%s" PATH_SEPARATOR "packet_%d", outDir, n);
+        FILE* out = std::fopen(target, "wb");
+        if (!out) {
+            SPEW(("unpack: ", "Failed to open packet_%d file for writing\n", n));
+            continue;
         }
+        if (std::fwrite(scratch.data(), 1, size, out) != size)
+            SPEW(("unpack: ", "Failed to write data to packet_%d file\n", n));
+        std::fclose(out);
+    }
+    return 0;
+}
+
+int packFromList(const char* pakPath, const char* rspPath, bool compress)
+{
+    if (!pakPath || !rspPath)
+        return -1;
+
+    PacketFile packets;
+    if (NO_ERR != packets.create(pakPath)) {
+        SPEW(("pack: ", "Failed to create new pack file %s\n", pakPath));
+        return -1;
     }
 
+    // Entries are relative to the directory holding the rsp file.
+    std::string baseDir = ".";
+    {
+        std::string rsp(rspPath);
+        for (char& c : rsp) {
+            if (c == '\\')
+                c = PATH_SEPARATOR_AS_CHAR;
+        }
+        const size_t cut = rsp.rfind(PATH_SEPARATOR_AS_CHAR);
+        if (cut != std::string::npos)
+            baseDir = rsp.substr(0, cut);
+    }
+
+    FILE* rsp = std::fopen(rspPath, "r");
+    if (!rsp) {
+        SPEW(("pack: ", "Failed to open rsp file %s\n", rspPath));
+        return -1;
+    }
+
+    std::vector<Entry> entries;
+    char raw[1024];
+    while (std::fgets(raw, sizeof(raw), rsp)) {
+        std::string line(raw);
+        const bool hadNewline = !line.empty() && line.back() == '\n';
+        if (hadNewline)
+            line.pop_back();
+        if (hadNewline && !line.empty() && line.back() == '\r')
+            line.pop_back();
+        if (line.empty())
+            continue;
+        entries.push_back(makeEntry(line, baseDir));
+    }
+    std::fclose(rsp);
+
+    packets.reserve(static_cast<unsigned int>(entries.size()));
+
+    const int storage = compress ? STORAGE_TYPE_ZLIB : STORAGE_TYPE_RAW;
+    std::vector<uint8_t> content;
+    int slot = 0;
+    for (const Entry& entry : entries) {
+        const bool usable = !entry.isNull && gos_FileExists(entry.path.c_str());
+        if (!usable) {
+            if (!entry.isNull)
+                SPEW(("DBG", "File %s does not exists though present in .rsp file, will be insluded as NULL packet instead\n", entry.path.c_str()));
+            packets.writePacket(slot++, nullptr, 0, STORAGE_TYPE_NUL);
+            continue;
+        }
+        SPEW(("DBG", "File: %s\n", entry.path.c_str()));
+        if (!readWholeFile(entry.path, content)) {
+            STOP(("Cannot open file: %s\n", entry.path.c_str()));
+            continue;
+        }
+        packets.writePacket(slot++, content.data(), content.size(), storage);
+    }
+
+    packets.close();
     return 0;
 }
 
-int pack(const char* pak_file, const char* rsp_file, bool b_compress) {
-
-	if (!pak_file || !rsp_file)
-		return -1;
-
-	PacketFile pakFile;
-
-	if (NO_ERR != pakFile.create(pak_file)) {
-		SPEW(("pack: ", "Failed to create new pack file %s\n", pak_file));
-		return -1;
-	}
-
-
-    std::queue<char*> files2pack;
-    size_t num_files2pack = 0;
-
-	const char* rsp_path_prefix = ".";
-
-	size_t rsp_file_len = strlen(rsp_file);
-	char* rsp_file_dir = new char[rsp_file_len + 1];
-	for (int i = 0; i < rsp_file_len; ++i)
-	{
-		if (rsp_file[i] == '\\')
-			rsp_file_dir[i] = PATH_SEPARATOR_AS_CHAR;
-		else
-			rsp_file_dir[i] = rsp_file[i];
-
-	}
-	rsp_file_dir[rsp_file_len] = '\0';
-
-	char* final_ps = strrchr(rsp_file_dir, PATH_SEPARATOR_AS_CHAR);
-	if (final_ps) {
-		*final_ps = '\0';
-		rsp_path_prefix = rsp_file_dir;
-	}
-
-    const size_t CHUNK_SIZE = 4 * 1024;
-    char* chunk = new char[CHUNK_SIZE];
-
-	const size_t record_size = 1024;
-	char* record = new char[record_size];
-
-    size_t packet_buffer_size = CHUNK_SIZE;
-    uint8_t* packet_buffer = new uint8_t[packet_buffer_size];
-
-	FILE* rsp_fh = fopen(rsp_file, "r");
-
-	if (!rsp_fh) {
-		SPEW(("pack: ", "Failed to open rsp file %s\n", rsp_file));
-		return -1;
-	}
-
-	int packet = 0;
-	while (!feof(rsp_fh) && fgets(record, record_size, rsp_fh))
-	{
-		const size_t rec_len = strlen(record);
-
-		if (rec_len > 0 && record[rec_len - 1] == '\n')
-			record[rec_len - 1] = '\0';
-
-		if (rec_len > 1 && record[rec_len - 2] == '\r')
-			record[rec_len - 2] = '\0';
-
-		if (record[0] == '\0')
-			continue;
-
-		if (0 != strncmp(record, NULL_RECORD_STR, strlen(NULL_RECORD_STR)))
-		{
-			const size_t rec_len = strlen(record);
-			for(int i=rec_len-1; i>=0; --i) {
-				if(record[i] == '\r' || record[i] == ' ' || record[i] == '\n') {
-					record[i] = '\0';
-				} else {
-					break;
-				}
-			}
-            
-            size_t record_len = strlen(record);
-            for(int i=0;i<rec_len;++i) {
-                if(record[i] == '\\') {
-                    record[i] = PATH_SEPARATOR_AS_CHAR;
-                }
-            }
-
-			size_t fpath_len = strlen(rsp_path_prefix) + strlen(PATH_SEPARATOR) + record_len + 1;
-			char* fpath = new char[fpath_len];
-			S_snprintf(fpath, fpath_len, "%s" PATH_SEPARATOR "%s", rsp_path_prefix, record);
-			fpath[fpath_len - 1] = '\0';
-			S_strlwr(fpath);
-			files2pack.push(fpath);
-		} else {
-			files2pack.push(nullptr);
-		}
-	}
-
-	pakFile.reserve((unsigned int)files2pack.size());
-
-    int i=0;
-	while(!files2pack.empty()) {
-
-		char* fpath = files2pack.front();
-		files2pack.pop();
-
-		if (nullptr != fpath && gos_FileExists(fpath))
-		{
-			int storage_type = b_compress ? STORAGE_TYPE_ZLIB : STORAGE_TYPE_RAW;
-
-            SPEW(("DBG", "File: %s\n", fpath));
-
-			FILE* fh = fopen(fpath, "rb");
-			if (!fh) {
-				STOP(("Cannot open file: %s\n", fpath));
-			}
-			else {
-
-				// TODO: move to common section
-				fseek(fh, 0, SEEK_END);
-				size_t len = ftell(fh);
-				if (packet_buffer_size < len) {
-					delete[] packet_buffer;
-					packet_buffer_size = len;
-					packet_buffer = new uint8_t[packet_buffer_size];
-				}
-				fseek(fh, 0, SEEK_SET);
-
-				size_t num_read = 0;
-				while (num_read != len) {
-					size_t bytes2read = min(CHUNK_SIZE, len - num_read);
-					size_t num_cur_read = fread(chunk, bytes2read, 1, fh);
-					assert(num_cur_read == 1);
-					memcpy(packet_buffer + num_read, chunk, num_cur_read * bytes2read);
-
-					num_read += num_cur_read * bytes2read;
-				}
-				assert(len == num_read);
-				fclose(fh);
-
-				pakFile.writePacket(packet++, packet_buffer, len, storage_type);
-			}
-		} else {
-            
-            if(fpath && !gos_FileExists(fpath)) {
-                SPEW(("DBG", "File %s does not exists though present in .rsp file, will be insluded as NULL packet instead\n", fpath));
-            }
-			pakFile.writePacket(packet++, nullptr, 0, STORAGE_TYPE_NUL);
-		}
-
-        i++;
-	}
-
-    pakFile.close();
-
-    delete[] chunk;
-    delete[] packet_buffer;
-	delete[] record;
-
-
-    return 0;
-}
-
+} // namespace
 
 int main(int argc, char** argv)
 {
-    const char* pak_file = nullptr;
-    const char* rsp_file = nullptr;
-    const char* out_path = ".";
-
-    if(argc < 2) {
-        usage(argv);
+    if (argc < 2) {
+        printUsage(argv[0]);
         return 1;
     }
-
 
     Environment.checkCDForFiles = false;
 
-    bool b_unpack = false;
-    bool b_compress = false;
-
-    for(int i=1;i<argc;++i) {
-        if(0 == strcmp(argv[i], "-d"))
-            b_unpack = true;
-
-        if(0 == strcmp(argv[i], "-c"))
-            b_compress = true;
-
-        if(0 == strcmp(argv[i], "-f") && i+1 < argc) {
-           pak_file = argv[i+1];
-           ++i;
-        }
-
-        if(0 == strcmp(argv[i], "-p") && i+1 < argc) {
-           out_path = argv[i+1];
-           ++i;
-        }
-
-        if(0 == strcmp(argv[i], "-r") && i+1 < argc) {
-           rsp_file = argv[i+1];
-           ++i;
+    Options opt;
+    for (int i = 1; i < argc; ++i) {
+        const bool hasValue = i + 1 < argc;
+        if (0 == std::strcmp(argv[i], "-d")) {
+            opt.unpackMode = true;
+        } else if (0 == std::strcmp(argv[i], "-f") && hasValue) {
+            opt.pakPath = argv[++i];
+        } else if (0 == std::strcmp(argv[i], "-p") && hasValue) {
+            opt.outDir = argv[++i];
+        } else if (0 == std::strcmp(argv[i], "-r") && hasValue) {
+            opt.rspPath = argv[++i];
         }
     }
 
-    // always compress, because no way to read uncompressed fast files yet
-	b_compress = true;
-	
-	if(!pak_file) {
+    if (!opt.pakPath) {
         SPEW(("DBG", "No pack file given\n"));
-        usage(argv);
+        printUsage(argv[0]);
         return 1;
-	}
-
-	if(!rsp_file && false == b_unpack) {
+    }
+    if (!opt.rspPath && !opt.unpackMode) {
         SPEW(("DBG", "No rsp file given\n"));
-        usage(argv);
+        printUsage(argv[0]);
         return 1;
-	}
+    }
 
-    if(b_unpack)
-        return unpack(pak_file, out_path);
-    else
-        return pack(pak_file, rsp_file, b_compress);
-
-
+    if (opt.unpackMode)
+        return unpackPacketFile(opt.pakPath, opt.outDir);
+    // Always compressed: the fast-file reader has no raw-packet path.
+    return packFromList(opt.pakPath, opt.rspPath, true);
 }
-
