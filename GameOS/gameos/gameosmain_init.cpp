@@ -192,8 +192,7 @@ void initResolutionFromConfig() {
                         const auto mp = mc2::displaypick::pick(names, monitorWanted);
                         if (mp.index >= 0) chosenDisplay = ids[mp.index];
                         else if (mp.fellBack)
-                            mc2::fmt::print_out("[MONITOR] saved display \"{}\" is not attached; using the primary display (options.cfg unchanged)
-", monitorWanted);
+                            mc2::fmt::print_out("[MONITOR] saved display \"{}\" is not attached; using the primary display (options.cfg unchanged)\n", monitorWanted);
                         mc2::displaypick::g_displayNames = names;
                         mc2::displaypick::g_chosenDisplayId = static_cast<unsigned>(chosenDisplay);
                         SDL_free(ids);
@@ -228,13 +227,10 @@ void initResolutionFromConfig() {
             }
         }
         if (envSize)
-            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} (from MC2_WIDTH/MC2_HEIGHT env)
-", mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight));
+            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} (from MC2_WIDTH/MC2_HEIGHT env)\n",mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight));
         else if (haveCfg)
-            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} fullscreen={:d} (from options.cfg)
-", mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight), mc2::fmt::as_i32(Environment.fullScreen));
+            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} fullscreen={:d} (from options.cfg)\n",mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight), mc2::fmt::as_i32(Environment.fullScreen));
         else
-            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} (options.cfg not found, using defaults)
-", mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight));
+            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} (options.cfg not found, using defaults)\n",mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight));
     }
 }
