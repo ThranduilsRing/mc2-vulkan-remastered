@@ -100,9 +100,59 @@ def test_batch_pairs_fire_and_bg_shots_and_writes_the_table(tmp_path, capsys):
         fire, bg = _scene(d, [((40, 260), (400, 90), 3.0, 90.0, 30.0, 140.0)])
         Path(fire).rename(tmp_path / f'{shot}_fire.png')
         Path(bg).rename(tmp_path / f'{shot}_bg.png')
-    (tmp_path / 'lonely_fire.png').write_bytes((tmp_path / 'day_low_1920x1080_fire.png').read_bytes())   # no bg: skipped
     assert beam_readability.main(['batch', str(tmp_path)]) == 0
     assert sorted(p.name for p in tmp_path.glob('*.beam.json')) == ['day_game_1920x1080.beam.json', 'day_low_1920x1080.beam.json']
     assert (tmp_path / 'beam_table.md').read_text().count('_fire.png') == 2
     capsys.readouterr()
     assert beam_readability.main(['batch', str(tmp_path / 'day_game_1920x1080')]) == 1   # no pair there
+
+
+def _rgb(path, arr):
+    Image.fromarray(arr).save(path)
+    return str(path)
+
+
+def test_darkened_rectangle_is_not_a_beam(tmp_path):
+    bg = np.full((120, 200, 3), 100, np.uint8)
+    fire = bg.copy()
+    fire[50:53, 30:130] = 50                                             # 100x3 darkened, zero light
+    doc = beam_readability.measure(_rgb(tmp_path / 'f.png', fire), [_rgb(tmp_path / 'b.png', bg)])
+    assert doc['beams'] == []
+    assert beam_readability.main(['measure', '--fire', str(tmp_path / 'f.png'), '--bg', str(tmp_path / 'b.png')]) == 1
+
+
+def test_long_dark_component_does_not_displace_the_bright_beam(tmp_path):
+    fire, bg = _scene(tmp_path, [((40, 260), (400, 90), 3.0, 90.0, 30.0, 140.0)])
+    f = np.asarray(Image.open(fire).convert('RGB')).copy()
+    f[300:306, 5:470] = 0                                                # longer than the beam, darker than its background (200)
+    b = np.asarray(Image.open(bg).convert('RGB')).copy()
+    b[300:306, 5:470] = 200
+    beams = beam_readability.measure(_rgb(tmp_path / 'f2.png', f), [_rgb(tmp_path / 'b2.png', b)])['beams']
+    assert len(beams) == 1 and abs(beams[0]['beam_px'] - 3.0) < 0.5
+
+
+def _batch_dir(tmp_path):
+    d = tmp_path / 'good'
+    d.mkdir()
+    fire, bg = _scene(d, [((40, 260), (400, 90), 3.0, 90.0, 30.0, 140.0)])
+    Path(fire).rename(tmp_path / 'day_fire.png')
+    Path(bg).rename(tmp_path / 'day_bg.png')
+    return tmp_path
+
+
+def test_batch_fails_when_a_shot_has_no_measurement(tmp_path, capsys):
+    root = _batch_dir(tmp_path)
+    flat = np.full((320, 480, 3), 20, np.uint8)
+    _rgb(root / 'night_fire.png', flat)
+    _rgb(root / 'night_bg.png', flat)
+    assert beam_readability.main(['batch', str(root)]) == 1
+    out = capsys.readouterr().out
+    assert 'night_fire.png' in out and 'NO MEASUREMENT' in out and 'day_fire.png' in out
+
+
+def test_batch_fails_and_names_a_shot_with_no_background(tmp_path, capsys):
+    root = _batch_dir(tmp_path)
+    (root / 'lonely_fire.png').write_bytes((root / 'day_fire.png').read_bytes())
+    assert beam_readability.main(['batch', str(root)]) == 1
+    out = capsys.readouterr().out
+    assert 'lonely_fire.png' in out and 'MISSING BACKGROUND' in out

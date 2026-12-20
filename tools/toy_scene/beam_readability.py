@@ -119,10 +119,12 @@ def measure(fire: str, bgs: "list[str]", thr: float = 12, min_px: int = 40) -> d
     delta, mask = fx_parity.effect(img, [fx_parity.load(p) for p in bgs], int(thr))
     pos = np.clip(delta, 0, None).astype(np.float64)
     light = pos[..., 0] * 0.2126 + pos[..., 1] * 0.7152 + pos[..., 2] * 0.0722
+    mask = mask & (pos.max(axis=2) > thr)   # brightening only: a darkened region is not a beam
     labels, count = ndimage.label(mask, structure=np.ones((3, 3), bool))
     sizes = ndimage.sum(mask, labels, range(1, count + 1)) if count else []
     h, w = mask.shape
-    beams = [measure_component(light, labels == i + 1, thr, h) for i, size in enumerate(sizes) if size >= min_px]
+    beams = [measure_component(light, labels == i + 1, thr, h) for i, size in enumerate(sizes)
+             if size >= min_px and light[labels == i + 1].sum() > 0]
     beams.sort(key=lambda b: -b["length_px"])
     return {"fire": fire, "bg": list(bgs), "size": [w, h], "thr": thr, "beams": beams}
 
@@ -135,7 +137,10 @@ def table(docs: "list[dict]", sha=None, log=None, top: int = 1) -> str:
     """One row per shot: the longest component is the beam; the rest (impact glow, ground light, debris) stay in the .beam.json and are counted."""
     rows = ["| source | size | beam px (% of height) | flash px (% of height) | flash / beam |", "|---|---|---|---|---|"]
     for doc in docs:
-        w, h = doc["size"]
+        w, h = doc["size"] or ("?", "?")
+        if doc.get("error") or not doc["beams"]:
+            rows.append(f"| {Path(doc['fire']).name} | {w}x{h} | {doc.get('error') or 'NO MEASUREMENT'} | - | - |")
+            continue
         extra = max(0, len(doc["beams"]) - top)
         for i, b in enumerate(doc["beams"][:top]):
             big = max((f for f in b["flash_px"] if f is not None), default=None)
@@ -151,7 +156,8 @@ def table(docs: "list[dict]", sha=None, log=None, top: int = 1) -> str:
 
 
 def batch(folder: str, thr: float = 12, sha=None, log=None):
-    """Measure every <shot>_fire.png / <shot>_bg.png pair in folder: <shot>.beam.json each, beam_table.md for all. None if no pair."""
+    """Measure every <shot>_fire.png / <shot>_bg.png pair in folder: <shot>.beam.json each, beam_table.md for all. None if no _fire.png.
+    Every shot gets a row; a missing background (doc["error"]) or an empty measurement (no beams) is marked and counts as a failure."""
     root = Path(folder)
     docs = []
     for fire in sorted(root.glob("*_fire.png")):
@@ -159,7 +165,9 @@ def batch(folder: str, thr: float = 12, sha=None, log=None):
         if bg.exists():
             doc = measure(str(fire), [str(bg)], thr)
             fire.with_name(fire.name[: -len("_fire.png")] + ".beam.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
-            docs.append(doc)
+        else:
+            doc = {"fire": str(fire), "bg": [], "size": None, "thr": thr, "beams": [], "error": "MISSING BACKGROUND"}
+        docs.append(doc)
     if not docs:
         return None
     text = table(docs, sha, log)
@@ -200,11 +208,14 @@ def main(argv=None) -> int:
     if a.cmd == "batch":
         got = batch(a.dir, a.thr, a.sha, a.log)
         if not got:
-            print(f"beam_readability: no <shot>_fire.png + <shot>_bg.png pair in {a.dir}", file=sys.stderr)
+            print(f"beam_readability: no <shot>_fire.png in {a.dir}", file=sys.stderr)
             return 1
         docs, text = got
         print(text, end="")
-        return 0 if any(d["beams"] for d in docs) else 1
+        bad = [Path(d["fire"]).name for d in docs if d.get("error") or not d["beams"]]
+        if bad:
+            print(f"beam_readability: no measurement for {len(bad)} of {len(docs)} shot(s): {', '.join(bad)}", file=sys.stderr)
+        return 1 if bad else 0
     if a.cmd == "table":
         print(table([json.loads(Path(p).read_text(encoding="utf-8")) for p in a.json], a.sha, a.log), end="")
         return 0
