@@ -664,13 +664,14 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
 
 class GateState:
     """Crash-safe stage journal with an OS lock (released even after a crash)."""
-    def __init__(self, path, head, exe, proof, steps, resume=False, read_only=False):
+    def __init__(self, path, head, exe, proof, steps, resume=False, read_only=False, fresh=False):
         self.path, self.head, self.exe = Path(path), head, Path(exe)
         self.mutex = threading.Lock()
         self.lock = None
         self.data = dict(pid=os.getpid(), head=head, artefact_dir=str(proof),
                          order=[n for n, _, _ in steps], stages={})
         self.resume = resume
+        self.fresh = fresh   # --fresh: no stage verdict is reused, whatever the journal holds
         self.read_only = read_only
         self.reused = []
         self.started_signatures = {}
@@ -820,6 +821,8 @@ class GateState:
         def refuse(clause):
             print(f'[merge_gate] {name}: reuse refused: {clause}; rerunning', flush=True)
             return False
+        if self.fresh:
+            return refuse('--fresh requested')
         row = self.data["stages"].get(name, {})
         sha = self.exe_sha()
         offline = name in OFFLINE_STAGES
@@ -919,16 +922,16 @@ def should_auto_resume(previous, head, args):
     """A failed or interrupted merge gate rerun at the SAME head resumes instead of redoing the stages that passed (the measured det and deploy stages alone
     are 30 min per retry). Only the merge's own runs: not nightly (--install / --isolated-verdict), preflight or dry runs. Safe because every reused stage is
     still checked by GateState.reusable (head, exe sha, recorded evidence hashes, command/environment/input signature): a changed input reruns its stage."""
-    return bool(previous and previous.get("head") == head and not (args.resume or args.install or args.isolated_verdict or args.dry_run or args.preflight))
+    return bool(previous and previous.get("head") == head and not (getattr(args, 'fresh', False) or args.resume or args.install or args.isolated_verdict or args.dry_run or args.preflight))
 
 
 @contextmanager
-def gate_journal(path, head, exe, proof, steps, resume, dry_run):
+def gate_journal(path, head, exe, proof, steps, resume, dry_run, fresh=False):
     global ACTIVE_STATE
     if dry_run:
         yield None
         return
-    with GateState(path, head, exe, proof, steps, resume) as state:
+    with GateState(path, head, exe, proof, steps, resume, fresh=fresh) as state:
         ACTIVE_STATE = state
         try:
             yield state
@@ -2514,7 +2517,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
             # Keep original elapsed time and evidence paths in the receipt.
             continue
         reuse_note = None
-        if not dry_run and not overrides.get("MC2_GATE_SKIP_REASON"):
+        if not dry_run and not overrides.get("MC2_GATE_SKIP_REASON") and not (ACTIVE_STATE and ACTIVE_STATE.fresh):
             if name == 'mods' and (entry := gate_reuse.mods_begin(command, overrides, ROOT, head)):
                 reuse_note = f"REUSED: gate-reuse mods key={entry['key'][:16]} stored={entry['created']}"
             elif name == 'deploy' and '--allow-new-target' in command and \
@@ -2917,7 +2920,7 @@ def main(argv=None):
         if should_auto_resume(previous, git('rev-parse', 'HEAD'), args):
             args.resume = True
             print("[merge_gate] same HEAD as the previous run: resuming (stages whose inputs are unchanged are reused, the rest rerun)", flush=True)
-        if args.resume or previous.get('head') == git('rev-parse', 'HEAD'):
+        if not args.fresh and (args.resume or previous.get('head') == git('rev-parse', 'HEAD')):
             resumed_proof = Path(previous['artefact_dir'])
     proof = args.proofs_dir or resumed_proof or Path(PROOF_ROOT + "/merge-gate") / time.strftime("%Y%m%d-%H%M%S")
     own_marks = not args.install and not args.isolated_verdict
@@ -3047,7 +3050,7 @@ def main(argv=None):
         log_path.parent.mkdir(parents=True, exist_ok=True)
     # Acquire before opening the log: a refused duplicate must not truncate it.
     try:
-        journal = gate_journal(state_path, head, ROOT / "build64-ninja/mc2.exe", proof, steps, args.resume, args.dry_run)
+        journal = gate_journal(state_path, head, ROOT / "build64-ninja/mc2.exe", proof, steps, args.resume, args.dry_run, fresh=args.fresh)
         journal.__enter__()
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"[merge_gate] REFUSED: {exc}")

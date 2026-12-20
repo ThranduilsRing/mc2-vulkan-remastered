@@ -515,6 +515,29 @@ def test_git_bash_never_picks_the_wsl_launcher():
     assert lm.git_bash(which=which, exists=lambda p: True, environ={"MC2_BASH": "X:/b.exe"}) == "X:/b.exe"
 
 
+def test_verify_fails_on_tools_tests_exit_3_and_skips_the_board(tmp_path, monkeypatch):
+    """pytest exit 3 is an internal error: it must never read as verify=OK (#102)."""
+    lm = _load_module()
+    monkeypatch.setattr(lm, "git_out", lambda *a: "")
+    (tmp_path / "scripts").mkdir()
+    for n in ("ninja_build.py", "run_scripts_tests.py", "run_tools_tests.py", "check-contracts.sh"):
+        (tmp_path / "scripts" / n).write_text("")
+    ran = []
+    def runner(root, cmd, env=None):
+        ran.append(os.path.basename(cmd[1]))
+        return _R(3 if cmd[1].endswith("run_tools_tests.py") else 0, "internal error")
+    verdict, results = lm.verify_merged(str(tmp_path), "full", runner)
+    assert verdict == "FAIL" and "check-contracts.sh" not in ran
+    assert ("tools_tests", 3) in [(r[0], r[1]) for r in results]
+
+
+def test_print_plan_returns_a_pair_for_a_reverted_tip(capsys):
+    """A reverted tip is skipped and planning continues; a bare None crashed plan_batch's unpack (#103)."""
+    lm = _load_module()
+    p = {"sha": "a" * 40, "head": "b" * 40, "base": "c" * 40, "lane_files": [], "nifty_files": [], "overlap": [], "reverted": True}
+    assert lm.print_plan(".", p, None, "m", {}, "head-ref", None) == (False, "head-ref")
+
+
 def test_verify_is_skipped_without_the_scripts_or_when_switched_off(tmp_path):
     lm = _load_module()
     assert lm.verify_merged(str(tmp_path), "build")[0] == "SKIPPED"

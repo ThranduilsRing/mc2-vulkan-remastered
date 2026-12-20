@@ -865,10 +865,10 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         results = [r for r in pool.map(check, [s for s in steps if s[0] != "board"]) if r]
     if not results:
         return "SKIPPED", []
-    if mode == "full" and all(r[1] in (0, 3) if r[0] == "tools_tests" else r[1] == 0 for r in results):
+    if mode == "full" and all(r[1] == 0 for r in results):
         if result := check(steps[-1]):
             results.append(result)
-    return ("FAIL" if any(rc != 0 and not (label == "tools_tests" and rc == 3) for label, rc, _ in results) else "OK"), results
+    return ("FAIL" if any(rc != 0 for _, rc, _ in results) else "OK"), results
 
 
 def exe_matches_head(root: str, tree: str = "build64-ninja") -> bool | None:
@@ -1741,7 +1741,7 @@ def print_plan(root: str, p: dict, args, message: str, resolutions: dict, head_r
           f"overlap={len(p['overlap'])}")
     if p.get("reverted"):
         print("PLAN lane tip was reverted in HEAD")
-        return
+        return False, head_ref
     if p["contained"]:
         print("PLAN lane tip is already contained in HEAD: nothing to merge")
         return False, head_ref

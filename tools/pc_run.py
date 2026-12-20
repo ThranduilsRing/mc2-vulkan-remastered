@@ -592,6 +592,11 @@ def git(repo: Path, *a: str) -> str:
     return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def tree_dirty(repo: Path) -> str:
+    """Porcelain status of the tree for run.json provenance. Non-ignored untracked files count: an untracked failing test is part of what ran."""
+    return git(repo, "status", "--porcelain", "--untracked-files=normal")
+
+
 def bash_exe() -> str:
     g = shutil.which("git")
     if g and len(Path(g).parents) > 2:
@@ -719,13 +724,13 @@ def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
         for bm in ("mc2_01_saved_205644", "mc2_10_saved_204523"):
             d = ctx.out / f"val_{mode}_{bm}"
             cmd = [PY, "tools/visual_verify/capture.py", "--install", str(ctx.install), "--bookmarks", bm, "--duration", "300", "--env-declare", f"MC2_VULKAN_VALIDATION={mode}", "--out", str(d)]
-            run_cmd({"argv": cmd, "env": {**GPU_ENV, "MC2_SMOKE_ARTIFACT_ROOT": str(ctx.out / "smokes" / "valsum")}}, ctx, log, 1500)   # leases itself
+            rc = run_cmd({"argv": cmd, "env": {**GPU_ENV, "MC2_SMOKE_ARTIFACT_ROOT": str(ctx.out / "smokes" / "valsum")}}, ctx, log, 1500)   # leases itself
             lines = [ln for f in d.rglob("*") if f.is_file() for ln in f.read_text(errors="replace").splitlines() if "VK_VALIDATION v1" in ln] if d.is_dir() else []
             err = sum("severity=error" in ln for ln in lines)
             hz = sum("SYNC-HAZARD" in ln for ln in lines)
             live = any("id=layer_enabled" in ln for ln in lines)
-            summary.append(f"=== {mode} {bm} total={len(lines)} err={err} hazard={hz} layer_live={live}")
-            if not live or err or hz:
+            summary.append(f"=== {mode} {bm} total={len(lines)} err={err} hazard={hz} layer_live={live} capture_rc={rc}")
+            if rc != 0 or not live or err or hz:   # a capture that crashed or timed out after logging layer_enabled proves nothing
                 bad = 1
     (ctx.out / "valsum.txt").write_text("\n".join(summary) + "\n")
     log.write(("\n".join(summary) + "\n").encode())
@@ -814,7 +819,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             ensure_built(ctx, any(s.needs_toy for s in steps), True)
         return 0
     out.mkdir(parents=True, exist_ok=True)
-    dirty = git(repo, "status", "--porcelain", "--untracked-files=no")
+    dirty = tree_dirty(repo)
     (out / "run.json").write_text(json.dumps({"repo": str(repo), "branch": branch, "sha": sha, "dirty": bool(dirty)}), encoding="utf-8")   # provenance for main_run_proof
     if dirty:
         print("[pc_run] note: uncommitted changes are built and tested as-is; the exe fingerprint is tagged -dirty (untracked files enter the receipt key too)", flush=True)

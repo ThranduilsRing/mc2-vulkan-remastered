@@ -608,3 +608,25 @@ def test_na_rows_are_not_applicable_not_not_run(tmp_path):
     assert d["not_applicable"] == ["deploy", "tier1"]
     assert d["not_run"] == ["mission-load"]   # a required row that is neither run nor N/A still blocks the push
     gate.ROW_RESULTS.clear()
+
+
+def test_fresh_run_never_reuses_a_passed_stage(journal, monkeypatch):
+    """--fresh must execute every stage: a prior PASS at the same head/exe/inputs is not evidence of the requested fresh checks (#31)."""
+    steps = [("one", ["one", *evidence(journal, "one")], {})]
+    ran = []
+    def runner(cmd, **kw):
+        ran.append(cmd[0])
+        return types.SimpleNamespace(returncode=0)
+    run_state(journal, monkeypatch, steps, runner)
+    path, exe = journal
+    with gate.GateState(path, "head", exe, path.parent / "proof", steps, True, fresh=True) as state:
+        monkeypatch.setattr(gate, "ACTIVE_STATE", state)
+        gate.execute(steps, "head", runner=runner)
+    monkeypatch.setattr(gate, "ACTIVE_STATE", None)
+    assert ran == ["one", "one"] and state.reused == []
+
+
+def test_fresh_overrides_auto_resume():
+    import argparse
+    args = argparse.Namespace(resume=False, fresh=True, install=None, isolated_verdict=False, dry_run=False, preflight=False)
+    assert not gate.should_auto_resume({"head": "abc", "artefact_dir": "x"}, "abc", args)

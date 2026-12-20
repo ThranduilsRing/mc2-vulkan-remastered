@@ -45,7 +45,7 @@ def _file_sha(path):
 
 
 class ShaCache:
-    """Persistent {label/rel: [size, mtime_ns, sha]}; a stat mismatch always rehashes."""
+    """Persistent {label/rel@path: [size, mtime_ns, ino, ctime_ns, sha]}; a stat mismatch always rehashes."""
 
     def __init__(self, path=None):
         self.path = Path(path) if path else CACHE_ROOT / "shacache.json"
@@ -59,13 +59,16 @@ class ShaCache:
 
     def sha(self, label, rel, path):
         st = os.stat(path)
-        key = f"{label}/{rel}"
+        # Namespaced by the canonical source path: two installs holding a same-named file never share an entry. A replacement that keeps
+        # size and mtime still moves inode / ctime, so the stat tuple carries both (entries without them rehash).
+        key = f"{label}/{rel}@{os.path.normcase(os.path.realpath(path))}"
+        stat = [st.st_size, st.st_mtime_ns, st.st_ino, st.st_ctime_ns]
         hit = self.data.get(key)
-        if hit and hit[0] == st.st_size and hit[1] == st.st_mtime_ns and len(hit[2]) == 64:
-            return hit[2]
+        if hit and len(hit) == 5 and hit[:4] == stat and len(hit[4]) == 64:
+            return hit[4]
         value = _file_sha(path)
         with self.lock:
-            self.data[key] = [st.st_size, st.st_mtime_ns, value]
+            self.data[key] = [*stat, value]
             self.dirty = True
         return value
 

@@ -753,7 +753,7 @@ def test_gate_log_includes_child_stdout_and_stderr(tmp_path, monkeypatch, capsys
     windows = []
     monkeypatch.setattr(gate, "write_verdict", lambda *a, **k: windows.append(k["window"]))
     monkeypatch.setattr(gate, "preflight", lambda *a, **k: 0)
-    monkeypatch.setattr(gate, "gate_journal", lambda *a: nullcontext())
+    monkeypatch.setattr(gate, "gate_journal", lambda *a, **kw: nullcontext())
     monkeypatch.setattr(host_lease, "close_gate_window", lambda: None)
     monkeypatch.setattr(gate, "execute_window", lambda steps, head, dry, **k: gate.execute(steps, head))
     log = tmp_path / "proof" / "gate.log"   # --proofs-dir routes the log
