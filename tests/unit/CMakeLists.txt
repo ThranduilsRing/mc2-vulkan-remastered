@@ -1282,6 +1282,7 @@ target_sources(mc2_tests PRIVATE test_campaign_supply_seam.cpp)
 # Campaign guards: LogisticsMissionInfo init rejection and null-groups accessors (the class TUs, game-free).
 target_sources(mc2_tests PRIVATE
     test_dropweight_save.cpp
+    test_campaign_load_state.cpp  # Astra HIGH 12-19 #63 #64 #65 #147 #47 #48: campaign load restores selection, balance, completions, awards
     test_logistics_mission_info_guards.cpp
     test_game_rules.cpp
     ${MC2_WORKTREE_ROOT}/code/logisticsmissioninfo.cpp

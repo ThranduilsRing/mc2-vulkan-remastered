@@ -38,6 +38,17 @@ TEST_CASE("inventory_restore/missing custom loadout falls back to the chassis st
     CHECK(d.index == 0);
 }
 
+TEST_CASE("inventory_restore/a custom variant that only matches a stock variant's name is a stock fallback, not exact (#43)") {
+    // The saved custom "Atlas" (designer=false) is gone; the stock "Atlas" of the same chassis is what the player gets, and is reported.
+    const auto d = ir::decide({"data/objects/atlas.csv", std::string(""), "Atlas", false}, catalog());
+    CHECK(d.kind == ir::Match::StockFallback);
+    CHECK(d.index == 0);
+    const auto older = ir::decide({"data/objects/atlas.csv", std::string("some-removed-pack"), "Atlas", false}, catalog());
+    CHECK(older.kind == ir::Match::StockFallback);
+    const auto stock = ir::decide({"data/objects/atlas.csv", std::string(""), "Atlas", true}, catalog());
+    CHECK(stock.kind == ir::Match::Exact);
+}
+
 TEST_CASE("inventory_restore/a pack spelling that differs still returns the stock loadout") {
     const auto d = ir::decide({"data/objects/madcat.csv", std::string("some-removed-pack"), "Gone Variant", false}, catalog());
     CHECK(d.kind == ir::Match::StockFallback);
