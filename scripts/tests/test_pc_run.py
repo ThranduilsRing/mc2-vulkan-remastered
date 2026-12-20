@@ -232,9 +232,9 @@ def test_merge_deploy_is_saved_as_the_gates_deployed_seed(tmp_path, monkeypatch)
 def test_merge_sim_rows_share_one_install_clone(tmp_path, monkeypatch):
     """SSD-WEAR-1215: one ~8.8 GB clone for all sim rows (one per row wrote 532 GB on 12-15)."""
     c = ctx(tmp_path)
-    steps = [pc_run.plan(r, c) for r in ("build", "lint", "smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")]
+    steps = [pc_run.plan(r, c) for r in ("build", "lint", "smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_16")]
     sim, rest = pc_run.sim_row_split(steps)
-    assert [s.row for s in sim] == ["determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10"]
+    assert [s.row for s in sim] == ["determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_16"]
     assert [s.row for s in rest] == ["build", "lint", "smoke-lite"]
     ran = []
     monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: ran.append(cmd) or 0)
@@ -255,8 +255,8 @@ def test_merge_sim_rows_run_serially_on_the_shared_clone_and_it_is_removed(tmp_p
     monkeypatch.setenv("MC2_BOX_MERGE", "1")
     install = tmp_path / "installs" / "merge-x"
     clones = _sim_merge_env(monkeypatch)
-    pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"], repo, install=install, fresh=True)
-    assert clones == [["determinism:mc2_10", "saveload:mc2_10"]]            # ONE clone for both sim rows
+    pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_16"], repo, install=install, fresh=True)
+    assert clones == [["determinism:mc2_10", "saveload:mc2_16"]]            # ONE clone for both sim rows
     assert any("sim_determinism.py" in c and "merge-x-sim" in c for c in calls) and any("saveload_roundtrip.py" in c for c in calls)
     assert not (tmp_path / "installs" / "merge-x-sim").exists()             # our scratch clone is removed
 
@@ -288,13 +288,13 @@ def test_sim_receipts_key_on_the_source_install_and_reused_rows_make_no_clone(tm
     monkeypatch.setenv("MC2_BOX_MERGE", "1")
     install = tmp_path / "installs" / "merge-x"
     clones = _sim_merge_env(monkeypatch)
-    rows = ["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"]
+    rows = ["smoke-lite", "determinism:mc2_10", "saveload:mc2_16"]
     assert pc_run.run_rows(rows, repo, install=install) == 0
     assert len(clones) == 1
     capsys.readouterr()
     assert pc_run.run_rows(rows, repo, install=install) == 0
     out = capsys.readouterr().out
-    assert "row=determinism:mc2_10 reused PASS" in out and "row=saveload:mc2_10 reused PASS" in out
+    assert "row=determinism:mc2_10 reused PASS" in out and "row=saveload:mc2_16 reused PASS" in out
     assert len(clones) == 1                                                  # lazy: no second clone for reused rows
 
 
@@ -327,7 +327,7 @@ def test_sim_clone_is_deleted_only_after_the_sim_worker_joins_even_on_an_excepti
     real_release = pc_run.release_sim_clone
     monkeypatch.setattr(pc_run, "release_sim_clone", lambda d: (order.append("release"), real_release(d)))
     with pytest.raises(RuntimeError):
-        pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_10"], repo, install=install, fresh=True)
+        pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_16"], repo, install=install, fresh=True)
     assert order == ["sim-row-done", "sim-row-done", "release"]
     assert not (tmp_path / "installs" / "merge-x-sim").exists()
 
