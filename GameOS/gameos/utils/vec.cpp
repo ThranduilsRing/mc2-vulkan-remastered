@@ -388,17 +388,32 @@ mat3 identity3(){ return identityM<mat3, 3>(); }
 mat4 identity4(){ return identityM<mat4, 4>(); }
 
 mat2 scale2(const float x, const float y){
-    return mat2(x, 0, 0, y);
+    mat2 r = identity2();
+    r.elem[0][0] = x;
+    r.elem[1][1] = y;
+    return r;
 }
 mat3 scale3(const float x, const float y, const float z){
-    return mat3(x, 0, 0, 0, y, 0, 0, 0, z);
+    mat3 r = identity3();
+    r.elem[0][0] = x;
+    r.elem[1][1] = y;
+    r.elem[2][2] = z;
+    return r;
 }
 mat4 scale4(const float x, const float y, const float z){
-    return mat4(x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1);
+    mat4 r = identity4();
+    r.elem[0][0] = x;
+    r.elem[1][1] = y;
+    r.elem[2][2] = z;
+    return r;
 }
 
 mat4 translate(const float x, const float y, const float z){
-    return mat4(1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1);
+    mat4 r = identity4();
+    r.elem[0][3] = x;
+    r.elem[1][3] = y;
+    r.elem[2][3] = z;
+    return r;
 }
 mat4 translate(const vec3 &v){ return translate(v.x, v.y, v.z); }
 

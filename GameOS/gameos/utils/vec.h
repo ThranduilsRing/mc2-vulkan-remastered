@@ -10,7 +10,7 @@ Matrices are row-major (elem[row][col]) and multiply column vectors.
 
 #include <math.h>
 #ifndef PI
-#define PI 3.1415926535f
+#define PI 3.14159265358979f
 #endif
 #ifndef M_PI
 #define M_PI PI
@@ -70,13 +70,13 @@ struct vec3 {
     operator float *() { return &x; }
     operator const float *() const { return &x; }
 
-    vec2 xy() const { return vec2(x, y); }
+    vec2 xy() const { return vec2{x, y}; }
 
-    vec3 xzy() const { return vec3(x, z, y); }
-    vec3 zyx() const { return vec3(z, y, x); }
-    vec3 yxz() const { return vec3(y, x, z); }
-    vec3 yzx() const { return vec3(y, z, x); }
-    vec3 zxy() const { return vec3(z, x, y); }
+    vec3 xzy() const { return vec3{x, z, y}; }
+    vec3 zyx() const { return vec3{z, y, x}; }
+    vec3 yxz() const { return vec3{y, x, z}; }
+    vec3 yzx() const { return vec3{y, z, x}; }
+    vec3 zxy() const { return vec3{z, x, y}; }
 
     void operator += (const vec3 &v);
     void operator -= (const vec3 &v);
@@ -116,25 +116,25 @@ struct vec4 {
     vec4(const vec3 &xyz, const float iw) : x(xyz.x), y(xyz.y), z(xyz.z), w(iw) {}
     explicit vec4(const vec3 &xyz) : x(xyz.x), y(xyz.y), z(xyz.z), w(0.0f) {}
 
-    vec3 getXYZ() { return vec3(x, y, z); }
+    vec3 getXYZ() { return vec3{x, y, z}; }
 
     operator float *() { return &x; }
     operator const float *() const { return &x; }
 
-    vec2 xy()  const { return vec2(x, y); }
-    vec3 xyz() const { return vec3(x, y, z); }
+    vec2 xy()  const { return vec2{x, y}; }
+    vec3 xyz() const { return vec3{x, y, z}; }
 
-    vec3 xzy() const { return vec3(x, z, y); }
-    vec3 zyx() const { return vec3(z, y, x); }
-    vec3 yxz() const { return vec3(y, x, z); }
-    vec3 yzx() const { return vec3(y, z, x); }
-    vec3 zxy() const { return vec3(z, x, y); }
+    vec3 xzy() const { return vec3{x, z, y}; }
+    vec3 zyx() const { return vec3{z, y, x}; }
+    vec3 yxz() const { return vec3{y, x, z}; }
+    vec3 yzx() const { return vec3{y, z, x}; }
+    vec3 zxy() const { return vec3{z, x, y}; }
 
-    vec4 xzyw() const { return vec4(x, z, y, w); }
-    vec4 zyxw() const { return vec4(z, y, x, w); }
-    vec4 yxzw() const { return vec4(y, x, z, w); }
-    vec4 yzxw() const { return vec4(y, z, x, w); }
-    vec4 zxyw() const { return vec4(z, x, y, w); }
+    vec4 xzyw() const { return vec4{x, z, y, w}; }
+    vec4 zyxw() const { return vec4{z, y, x, w}; }
+    vec4 yxzw() const { return vec4{y, x, z, w}; }
+    vec4 yzxw() const { return vec4{y, z, x, w}; }
+    vec4 zxyw() const { return vec4{z, x, y, w}; }
 
     void operator += (const vec4 &v);
     void operator -= (const vec4 &v);
@@ -184,7 +184,8 @@ vec4  lerp(const vec4 &u, const vec4 &v, const float x);
 
 /** Smooth S-curve of t: 3t^2 - 2t^3 */
 inline float sCurve(const float t){
-    return t * t * (3 - 2 * t);
+    const float shaped = 3.0f - 2.0f * t;
+    return shaped * (t * t);
 }
 
 #ifdef min
@@ -198,13 +199,15 @@ inline float sCurve(const float t){
 /** Lesser of two values */
 template <typename DATA_TYPE>
 inline DATA_TYPE min(const DATA_TYPE x, const DATA_TYPE y){
-    return (x < y) ? x : y;
+    if (x < y) return x;
+    return y;
 }
 
 /** Greater of two values */
 template <typename DATA_TYPE>
 inline DATA_TYPE max(const DATA_TYPE x, const DATA_TYPE y){
-    return (x > y) ? x : y;
+    if (x > y) return x;
+    return y;
 }
 
 vec2 min(const vec2 u, const vec2 v);
@@ -217,11 +220,12 @@ vec4 max(const vec4 u, const vec4 v);
 /** Clamp x into [lower, upper] */
 template <typename DATA_TYPE>
 inline DATA_TYPE clamp(const DATA_TYPE x, const float lower, const float upper){
-    return max(min(x, DATA_TYPE(upper)), DATA_TYPE(lower));
+    const DATA_TYPE capped = min(x, DATA_TYPE(upper));
+    return max(capped, DATA_TYPE(lower));
 }
 
 /** Clamp x into [0, 1] */
-#define saturate(x) clamp(x, 0, 1)
+#define saturate(x) clamp((x), 0, 1)
 
 int signP(const int x);     /**< +1 for x >= 0, -1 otherwise */
 int signN(const int x);     /**< +1 for x > 0, -1 otherwise */
@@ -269,12 +273,16 @@ struct mat2 {
     mat2(){}
     mat2(const float m00, const float m01,
          const float m10, const float m11){
-        elem[0][0] = m00; elem[0][1] = m01;
-        elem[1][0] = m10; elem[1][1] = m11;
+        elem[0][0] = m00;
+        elem[0][1] = m01;
+        elem[1][0] = m10;
+        elem[1][1] = m11;
     }
     mat2(const vec2 &v0, const vec2 &v1){
-        elem[0][0] = v0.x; elem[0][1] = v0.y;
-        elem[1][0] = v1.x; elem[1][1] = v1.y;
+        elem[0][0] = v0.x;
+        elem[0][1] = v0.y;
+        elem[1][0] = v1.x;
+        elem[1][1] = v1.y;
     }
 
     operator const float *() const { return reinterpret_cast<const float *>(elem); }
@@ -297,14 +305,26 @@ struct mat3 {
     mat3(const float m00, const float m01, const float m02,
          const float m10, const float m11, const float m12,
          const float m20, const float m21, const float m22){
-        elem[0][0] = m00; elem[0][1] = m01; elem[0][2] = m02;
-        elem[1][0] = m10; elem[1][1] = m11; elem[1][2] = m12;
-        elem[2][0] = m20; elem[2][1] = m21; elem[2][2] = m22;
+        elem[0][0] = m00;
+        elem[0][1] = m01;
+        elem[0][2] = m02;
+        elem[1][0] = m10;
+        elem[1][1] = m11;
+        elem[1][2] = m12;
+        elem[2][0] = m20;
+        elem[2][1] = m21;
+        elem[2][2] = m22;
     }
     mat3(const vec3 &v0, const vec3 &v1, const vec3 &v2){
-        elem[0][0] = v0.x; elem[0][1] = v0.y; elem[0][2] = v0.z;
-        elem[1][0] = v1.x; elem[1][1] = v1.y; elem[1][2] = v1.z;
-        elem[2][0] = v2.x; elem[2][1] = v2.y; elem[2][2] = v2.z;
+        elem[0][0] = v0.x;
+        elem[0][1] = v0.y;
+        elem[0][2] = v0.z;
+        elem[1][0] = v1.x;
+        elem[1][1] = v1.y;
+        elem[1][2] = v1.z;
+        elem[2][0] = v2.x;
+        elem[2][1] = v2.y;
+        elem[2][2] = v2.z;
     }
 
     vec3 &getRow(const unsigned int index){ return *(reinterpret_cast<vec3 *>(elem[index])); }
@@ -332,10 +352,22 @@ struct mat4 {
          const float m10, const float m11, const float m12, const float m13,
          const float m20, const float m21, const float m22, const float m23,
          const float m30, const float m31, const float m32, const float m33){
-        elem[0][0] = m00; elem[0][1] = m01; elem[0][2] = m02; elem[0][3] = m03;
-        elem[1][0] = m10; elem[1][1] = m11; elem[1][2] = m12; elem[1][3] = m13;
-        elem[2][0] = m20; elem[2][1] = m21; elem[2][2] = m22; elem[2][3] = m23;
-        elem[3][0] = m30; elem[3][1] = m31; elem[3][2] = m32; elem[3][3] = m33;
+        elem[0][0] = m00;
+        elem[0][1] = m01;
+        elem[0][2] = m02;
+        elem[0][3] = m03;
+        elem[1][0] = m10;
+        elem[1][1] = m11;
+        elem[1][2] = m12;
+        elem[1][3] = m13;
+        elem[2][0] = m20;
+        elem[2][1] = m21;
+        elem[2][2] = m22;
+        elem[2][3] = m23;
+        elem[3][0] = m30;
+        elem[3][1] = m31;
+        elem[3][2] = m32;
+        elem[3][3] = m33;
     }
     mat4(const vec4 &v0, const vec4 &v1, const vec4 &v2, const vec4 &v3){
         setRow(0, v0);
@@ -344,9 +376,9 @@ struct mat4 {
         setRow(3, v3);
     }
 
-    vec3 getRightVec()   const { return vec3(elem[0][0], elem[0][1], elem[0][2]); }
-    vec3 getUpVec()      const { return vec3(elem[1][0], elem[1][1], elem[1][2]); }
-    vec3 getForwardVec() const { return vec3(elem[2][0], elem[2][1], elem[2][2]); }
+    vec3 getRightVec()   const { return vec3{elem[0][0], elem[0][1], elem[0][2]}; }
+    vec3 getUpVec()      const { return vec3{elem[1][0], elem[1][1], elem[1][2]}; }
+    vec3 getForwardVec() const { return vec3{elem[2][0], elem[2][1], elem[2][2]}; }
 
     operator const float *() const { return reinterpret_cast<const float *>(elem); }
 
@@ -381,7 +413,7 @@ struct mat4 {
     float getElem(int c, int r) const { return elem[r][c]; }
 
     static mat4 identity();
-    vec3 getTranslation() const { return vec3(elem[0][3], elem[1][3], elem[2][3]); }
+    vec3 getTranslation() const { return vec3{elem[0][3], elem[1][3], elem[2][3]}; }
     void setTranslation(const vec3 &tr) { setCol3(vec4(tr.x, tr.y, tr.z, elem[3][3])); }
 
 private:
