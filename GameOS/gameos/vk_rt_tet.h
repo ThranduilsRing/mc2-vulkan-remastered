@@ -61,7 +61,8 @@ public:
     bool first(uint32_t slot, const float transform[12]) {
         std::array<float, 12> t;
         std::memcpy(t.data(), transform, sizeof(t));
-        return seen_.emplace(slot, t).second;
+        const auto [it, inserted] = seen_.emplace(slot, t);
+        return inserted;
     }
 private:
     std::set<std::pair<uint32_t, std::array<float, 12>>> seen_;
