@@ -592,7 +592,7 @@ void main() {
     float materialSnow = materials.z;
     float4 materialW = float4(max(1.0 - materials.x - materials.y - materials.w, 0.0), materials.x, materials.y, materials.w);
     float3 baseNormal = mv_smoothTerrainNormal(v_worldPos.xy);
-    TerrainCacheSample tc;
+    TerrainCacheSample tc = (TerrainCacheSample)0;
     float2 tcDx = float2(0.0), tcDy = float2(0.0);
     float tcSand = 0.0;
     if (cached) {
@@ -1124,7 +1124,7 @@ void main() {
         lit = lerp(lit, dot(lit, float3(0.299, 0.587, 0.114)) * float3(0.80, 0.98, 1.0) * 0.6, 0.75 * seaNight);
     }
 
-    if (kTerrainCache == 3) lit *= tc.weight.x * float3(0.6, 1.0, 0.6) + tc.weight.y * float3(1.0, 1.0, 0.5) + tc.weight.z * float3(1.0, 0.6, 0.6);
+    if (cached && kTerrainCache == 3) lit *= tc.weight.x * float3(0.6, 1.0, 0.6) + tc.weight.y * float3(1.0, 1.0, 0.5) + tc.weight.z * float3(1.0, 0.6, 0.6);
     float3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
