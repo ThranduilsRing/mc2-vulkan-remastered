@@ -50,3 +50,22 @@ TEST_CASE("Career hub: a launch hands the mission to the main menu's RESTART") {
     const auto call = menu.find("CareerDialog::instance()->launchRequested) status = RESTART");
     CHECK(call != std::string::npos);
 }
+
+TEST_CASE("Career hub (astra r2 HIGH): a random board never offers the opening mission, whose quickstart replaces the owned lance") {
+    const std::string hub = body(readSource("/code/career_preview.h"), "inline Action drawPreview(");
+    CHECK(readSource("/code/career_preview.h").find("inline constexpr std::string_view openingMission = \"acb_carver_01\";") != std::string::npos);
+    const auto offers = hub.find("data.careerOffers()");
+    const auto skip = hub.find("state.order == Order::random && offer.source.mission == openingMission");
+    REQUIRE(offers != std::string::npos); REQUIRE(skip != std::string::npos);
+    CHECK(offers < skip);
+    CHECK(skip < hub.find("Pick contract"));                                    // filtered before the pick button exists
+}
+
+TEST_CASE("Career hub (astra r2 MED): a loaded active career keeps its window when the preview preference is off") {
+    const std::string src = readSource("/code/career_preview.h");
+    const auto enabled = src.find("inline bool previewEnabled()");
+    REQUIRE(enabled != std::string::npos);
+    const std::string line = src.substr(enabled, src.find('\n', enabled) - enabled);
+    CHECK(line.find("careerPreview") != std::string::npos);
+    CHECK(line.find("LogisticsData::instance->career.active()") != std::string::npos);   // settlement UI stays reachable for a saved career
+}
