@@ -280,7 +280,7 @@ void UserInput::setMouseCursor (long state)
     */
 
 	if (mc2::gate::get<"MC2_CURSOR_LOG">() && mouseState != state)
-		MC2_LOG(Ui, Info, "[CURSOR_LOG] set state {} -> {} frame={}", static_cast<long>(mouseState), static_cast<long>(state), static_cast<long>(mouseFrame));
+		MC2_LOG(Ui, Info, "cursor-log: set state {} -> {} frame={}", static_cast<long>(mouseState), static_cast<long>(state), static_cast<long>(mouseFrame));
 	mouseState = state;
 	nativeCursorDirty = true;
 }
