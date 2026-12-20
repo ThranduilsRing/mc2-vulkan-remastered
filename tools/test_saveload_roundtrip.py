@@ -266,7 +266,7 @@ def test_run_retains_failed_smoke_evidence_and_limits_liveness_fixture(tmp_path,
         other.mkdir(exist_ok=True)
         (other / "mc2_01.log").write_text("foreign green run")
         return subprocess.CompletedProcess(args, 1, f"[runner] artifacts: {artifact}\nfailed gate")
-    monkeypatch.setattr(rt.subprocess, "run", smoke)
+    monkeypatch.setattr(rt, "run_streaming", smoke)
     for duration in (20, 120):
         dest = tmp_path / f"out-{duration}"
         ok, report = rt.run("mc2_01", 60, False, str(dest), "lane3", save_dir=str(save_dir),
@@ -291,7 +291,7 @@ def test_run_fixture_without_save_dir_uses_a_private_dir_under_out(tmp_path, mon
         seen["dir"] = kwargs["env"]["MC2_SAVE_DIR"]
         (Path(seen["dir"]) / "testgame.ims").write_bytes(b"save")
         return subprocess.CompletedProcess(args, 0, f"[runner] artifacts: {artifact}\n")
-    monkeypatch.setattr(rt.subprocess, "run", smoke)
+    monkeypatch.setattr(rt, "run_streaming", smoke)
     out = tmp_path / "out"
     _, first, _, _, _ = rt.run_fixture("m", 10, 20, False, str(out), headless=True)
     assert seen["dir"] == str(out / "savegame") and Path(first).read_bytes() == b"save"

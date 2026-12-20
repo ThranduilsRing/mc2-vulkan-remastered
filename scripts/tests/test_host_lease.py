@@ -779,6 +779,21 @@ def test_gate_tickets_go_ahead_of_a_queued_pass_fail_run(lease, monkeypatch, in_
         waiting.wait()
 
 
+def test_gate_row_outranks_a_queued_exclusive_lane_lease(lease, monkeypatch):
+    queued = []
+    orig = host_lease._write_record
+    monkeypatch.setattr(host_lease, "_write_record", lambda p, r: (queued.extend(r.get("tickets", [])), orig(p, r))[1])
+    monkeypatch.delenv("MC2_IN_GATE", raising=False)
+    with pytest.raises(host_lease.HostLeaseBusy):          # a game this process did not start keeps the lane ticket queued
+        host_lease.acquire("perf baseline", exclusive=True, wait=False, scan=lambda: [(4242, "mc2.exe")], log=lambda m: None)
+    lane_priority = max(t["priority"] for t in queued if t.get("exclusive"))
+    queued.clear()
+    monkeypatch.setenv("MC2_IN_GATE", "1")
+    with pytest.raises(host_lease.HostLeaseBusy):
+        host_lease.acquire("gate row", wait=False, scan=lambda: [(4242, "mc2.exe")], log=lambda m: None)
+    assert max(t["priority"] for t in queued) < lane_priority
+
+
 def test_lane_run_waits_out_the_gap_between_gate_stages(lease, monkeypatch):
     """A live gate window blocks pass/fail runs even when no gate ticket is queued; gate stages pass."""
     holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], **console_child.child_kwargs(redirected=True))
