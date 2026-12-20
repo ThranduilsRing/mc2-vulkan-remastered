@@ -822,6 +822,7 @@ endif()
 target_sources(mc2_tests PRIVATE
     test_save_archive.cpp
     test_unit_stance.cpp
+    test_trigger_area.cpp  # trigger-area map bounds and the TRIG save round trip (header-only)
     test_terrain_cache_key.cpp
     test_terrain_spec.cpp
     ${MC2_WORKTREE_ROOT}/code/save_archive.cpp
