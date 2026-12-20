@@ -12,7 +12,9 @@
 #include <assimp/anim.h>
 #include <assimp/scene.h>
 
+#include <chrono>
 #include <cstring>
+#include <random>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -432,9 +434,14 @@ TEST_CASE("rig blend: endpoints are exactly the single clip; unknown clips")
 
 // PRECOOK-03 S5a: the cache round trip the importer runs (mc2::skin::loadRig / rigCacheKey).
 namespace {
+uint64_t uniqueRunId() {
+    static const uint64_t id = (uint64_t(std::chrono::steady_clock::now().time_since_epoch().count()) << 16)
+                               ^ uint64_t(std::random_device{}());
+    return id;
+}
 struct CacheDir {
     std::filesystem::path path;
-    explicit CacheDir(const char* tag) : path(std::filesystem::temp_directory_path() / (std::string("mc2_rigcache_") + tag)) {
+    explicit CacheDir(const char* tag) : path(std::filesystem::temp_directory_path() / (std::string("mc2_rigcache_") + tag + "_" + std::to_string(uniqueRunId()))) {
         std::filesystem::remove_all(path);
     }
     ~CacheDir() { std::filesystem::remove_all(path); }
