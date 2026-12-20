@@ -314,6 +314,10 @@ def main(argv: list[str] | None = None) -> int:
         print("repin_stale: --repin / --check-valid needs --install")
         return 2
     root = scratch_root(args.out_root)
+    if args.repin:   # the gate checks <kind dir>/<mission>.json; another file naming the mission (mc2_10-stock.json) is a reference, not a pin
+        for r in [r for r in bad if Path(r["path"]).stem != r["mission"]]:
+            print(f"skip {r['kind']} {Path(r['path']).name}: not a gate pin (the gate checks {r['mission']}.json)")
+            bad.remove(r)
     if args.check_valid:
         import sim_determinism as sd
         install = sd.resolve_install(args.install)

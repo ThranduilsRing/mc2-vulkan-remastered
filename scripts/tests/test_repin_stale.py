@@ -258,8 +258,8 @@ def _batch_world(monkeypatch, busy=False):
     import contextlib
     import merge_gate
     from smoke_lib import host_lease
-    rows = [{"kind": "determinism", "mission": "mc2_10", "path": "d", "sha": "x", "behind": 9, "data": {}},
-            {"kind": "saveload", "mission": "mc2_10", "path": "s", "sha": "x", "behind": 9, "data": {}}]
+    rows = [{"kind": "determinism", "mission": "mc2_10", "path": "det/mc2_10.json", "sha": "x", "behind": 9, "data": {}},
+            {"kind": "saveload", "mission": "mc2_10", "path": "sv/mc2_10.json", "sha": "x", "behind": 9, "data": {}}]
     seen = {"batches": 0, "env": []}
 
     @contextlib.contextmanager
@@ -300,3 +300,22 @@ def test_a_merge_repin_without_the_host_lease_exits_lease_rc(monkeypatch, capsys
     monkeypatch.setenv("MC2_BOX_MERGE", "1")
     assert rs.main(["--repin", "--only", "mc2_10", "--max-behind", "0", "--install", "x"]) == rs.LEASE_RC == 3
     assert "no host lease" in capsys.readouterr().out
+
+
+def test_repin_skips_a_pin_file_not_named_for_its_mission(tmp_path, monkeypatch, capsys):
+    # dry run 12-20 (854): mc2_10-stock.json (a stock-data reference, mission "mc2_10") is not the gate's pin; re-pinning it re-ran the
+    # gate row of mc2_10.json into the same run dir and failed rc 2 after mc2_10.json was already re-pinned
+    det, sv = tmp_path / "det", tmp_path / "sv"
+    det.mkdir()
+    sv.mkdir()
+    (det / "mc2_10.json").write_text(json.dumps({"mission": "mc2_10", "sha": "old", "frames": 10}))
+    (det / "mc2_10-stock.json").write_text(json.dumps({"mission": "mc2_10", "sha": "old", "frames": 10}))
+    real_scan = rs.scan
+    monkeypatch.setattr(rs, "scan", lambda: real_scan(str(det), str(sv)))
+    monkeypatch.setattr(rs, "commits_behind", lambda sha: 99)
+    monkeypatch.setattr(rs, "scratch_root", lambda out: "tmp")
+    done = []
+    monkeypatch.setattr(rs, "repin", lambda row, *a: done.append(Path(row["path"]).name) or True)
+    assert rs.main(["--repin", "--only", "mc2_10", "--max-behind", "0", "--install", "x"]) == 0
+    assert done == ["mc2_10.json"]
+    assert "not a gate pin" in capsys.readouterr().out
