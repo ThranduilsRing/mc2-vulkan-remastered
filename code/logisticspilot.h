@@ -159,6 +159,7 @@ class LogisticsPilot
 
 		// last second hack
 		friend class LogisticsData;
+		friend struct CareerScenarioHarness;   // tests/unit/test_career_scenarios.cpp marks pilots dead the way a mission would
 
 
 };

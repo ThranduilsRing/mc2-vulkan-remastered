@@ -47,42 +47,59 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 	if ( !startNewCampaign( std::string( cr::carverCampaign ).c_str() ) ) return "the Carver V campaign could not be started";
 	setRules( rules );
 	if ( !career.start( std::move( company ), getCBills(), order ) ) return "the company could not be started";
-	ensureCareerRoster();   // a random company skips the opening mission that supplies the authored units: it starts with the stock lance
+	// A random company skips the opening mission that supplies the authored units: it starts with the stock lance, or is not started.
+	if ( career.order == cr::Order::random && !ensureCareerRoster() )
+	{
+		career = {};
+		return "the company could not be started: the campaign has no pilot and mech to build a starting lance from";
+	}
 	const auto roster = careerRoster();
 	MC2_LOG(Core, Info, "[CAREER v1] event=start company=\"{}\" campaign={} order={} seed={} pilots={} mechs={} cbills={}", career.company,
 		cr::carverCampaign, career.order == cr::Order::random ? "random" : "campaign", career.seed, roster.pilots.size(), roster.mechs.size(),
 		roster.cbills);
+	saveHubTransaction();
 	return {};
 }
 
-// GAMEPLAY-18.3 r5: the starter lance for a random company: the cheapest stock BattleMechs, each seated with a pilot that is alive, available
-// and free, and put in the force group. Idempotent: the grant is planned first, and when it cannot make the roster deployable nothing is
-// changed (no mech without a pilot is ever added). Called at company start and on board entry, never per frame.
+// GAMEPLAY-18.3 r6: the starter lance for a random company: the cheapest stock BattleMechs, each seated with a pilot that is alive and free,
+// and put in the force group. The campaign's purchase file may list no pilot at all (Carver V's opening purchase file does not), so a pilot
+// the campaign has not made available joins as a default pilot of the company (the hired-pilot set: it stays on the roster and in the save).
+// Idempotent: the grant is planned first, and when it cannot make the roster deployable nothing is changed.
 bool LogisticsData::ensureCareerRoster()
 {
 	namespace cr = mc2::career;
 	if ( !cr::needsStarterLance( career.order, careerRoster() ) ) return true;
-	std::vector<LogisticsPilot*> seatable;
+	std::vector<LogisticsPilot*> crew;   // available pilots first, then default pilots in roster order
+	std::vector<LogisticsPilot*> spare;
 	for ( auto& pilot : pilots )
 	{
-		if ( !pilot.isAvailable() ) continue;   // dead or unavailable pilots are never seated
+		if ( pilot.isDead() ) continue;   // dead pilots are never seated
 		const bool seated = std::any_of( inventory.begin(), inventory.end(),
 			[&]( const auto& m ) { LogisticsPilot* p = m->getPilot(); return p && p->getID() == pilot.getID(); } );
-		if ( !seated ) seatable.push_back( &pilot );
+		if ( seated ) continue;
+		if ( pilot.isAvailable() ) crew.push_back( &pilot );
+		else if ( !hiredPilots.contains( pilot.getFileName() ) ) spare.push_back( &pilot );
 	}
+	crew.insert( crew.end(), spare.begin(), spare.end() );
 	std::vector<cr::VariantFact> facts;
 	for ( const auto& v : variants )
 		facts.push_back( { v->getCost(), v->getChassis() && v->getChassis()->isVehicle(), v->isAvailable() } );
-	const auto plan = cr::planStarterGrant( career.order, careerRoster(), facts, seatable.size() );
+	const auto plan = cr::planStarterGrant( career.order, careerRoster(), facts, crew.size() );
 	if ( plan.empty() )
 	{
-		MC2_LOG(Core, Warn, "[CAREER v1] event=starter_lance_unavailable variants={} free_pilots={}", facts.size(), seatable.size());
+		MC2_LOG(Core, Warn, "[CAREER v1] event=starter_lance_unavailable variants={} free_pilots={}", facts.size(), crew.size());
 		return false;
 	}
 	long granted = 0;
 	for ( const std::size_t at : plan )
 	{
-		addMechToInventory( variants[at].get(), seatable[static_cast<std::size_t>( granted )], 0 );   // 0 = not in a force group yet
+		LogisticsPilot* pilot = crew[static_cast<std::size_t>( granted )];
+		if ( !pilot->isAvailable() )
+		{
+			pilot->setAvailable( true );
+			hiredPilots.insert( pilot->getFileName() );
+		}
+		addMechToInventory( variants[at].get(), pilot, 0 );   // 0 = not in a force group yet
 		LogisticsMech* mech = inventory.back().get();
 		if ( canAddMechToForceGroup( mech ) ) addMechToForceGroup( mech, static_cast<int>( granted ) + 1 );   // force group slots start at 1
 		++granted;
@@ -91,10 +108,36 @@ bool LogisticsData::ensureCareerRoster()
 	return cr::rosterDeployable( careerRoster() );
 }
 
+// The hub's board-entry check, called every frame the board is drawn: cheap when the roster is deployable, and a grant that found nothing
+// to seat is not retried (or logged) again until a pilot, a mech or an availability changed (a hire, a settlement, a load).
+bool LogisticsData::careerBoardEntry()
+{
+	namespace cr = mc2::career;
+	if ( !career.active() || career.order != cr::Order::random ) return true;   // campaign order: the authored opening mission supplies its units
+	if ( cr::rosterDeployable( careerRoster() ) ) return true;
+	std::string facts = std::format( "{}|{}", inventory.size(), std::count_if( variants.begin(), variants.end(), []( const auto& v ) { return v->isAvailable(); } ) );
+	for ( const auto& pilot : pilots )
+		facts += std::format( "|{}{}{}", pilot.getFileName(), pilot.bAvailable ? 'a' : '-', pilot.isDead() ? 'd' : '-' );
+	const std::size_t signature = std::hash<std::string>{}( facts );
+	if ( starterFailedSig && *starterFailedSig == signature ) return false;
+	const bool ok = ensureCareerRoster();
+	starterFailedSig = ok ? std::nullopt : std::optional<std::size_t>( signature );
+	return ok;
+}
+
+std::string LogisticsData::acceptCareerContract( const mc2::career::Contract& offer )
+{
+	if ( !career.accept( offer ) ) return "this contract can no longer be picked";
+	MC2_LOG(Core, Info, "[CAREER v1] event=contract_accepted id={} mission={}", offer.id, offer.source.mission);
+	saveHubTransaction();
+	return {};
+}
+
 std::string LogisticsData::cancelCareerContract()
 {
 	if ( !career.cancel() ) return "no frozen contract can be dropped now";
 	MC2_LOG(Core, Info, "[CAREER v1] event=contract_cancelled next_id={}", career.nextId);
+	saveHubTransaction();
 	return {};
 }
 
@@ -102,16 +145,22 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 {
 	namespace cr = mc2::career;
 	if ( !career.active() || !missionInfo ) return {};
-	// Never offer what the roster cannot deploy. Pure read (called every frame): the starter grant runs at start and on board entry only.
-	if ( ( career.phase == cr::Phase::board || career.phase == cr::Phase::settled ) && !cr::rosterDeployable( careerRoster() ) ) return {};
 	const auto catalog = cr::approvedSources( cr::qualifyMounted() );
-	if ( career.order == cr::Order::random ) return cr::RandomContractGenerator( catalog ).offers( career );   // GAMEPLAY-18.12
+	// Never offer what the roster cannot deploy; the opening mission quickstarts its own authored units (PlayLogistics = FALSE), so it
+	// needs none. Pure read (called every frame): the starter grant runs at start and on board entry only.
+	const bool deployable = cr::rosterDeployable( careerRoster() );
+	auto deployableOffers = [&]( std::vector<cr::Contract> offers ) {
+		if ( deployable ) return offers;
+		std::erase_if( offers, []( const cr::Contract& c ) { return c.source.mission != cr::openingMission; } );
+		return offers;
+	};
+	if ( career.order == cr::Order::random ) return deployable ? cr::RandomContractGenerator( catalog ).offers( career ) : std::vector<cr::Contract>{};   // GAMEPLAY-18.12
 	std::vector<std::string> available;
 	const char* names[64];
 	long count = 64;
 	if ( getAvailableMissions( names, count ) == 0 )
 		for ( long i = 0; i < count && i < 64; ++i ) available.emplace_back( names[i] ? names[i] : "" );
-	return cr::CampaignOrderGenerator( catalog, available ).offers( career );
+	return deployableOffers( cr::CampaignOrderGenerator( catalog, available ).offers( career ) );
 }
 
 std::string LogisticsData::launchCareerContract()
@@ -203,6 +252,7 @@ std::string LogisticsData::settleCareer()
 	}
 	MC2_LOG(Core, Info, "[CAREER v1] event=settle contract={} won={} delta={} cbills_before={} cbills={} funds={} day={} reputation={}", id,
 		career.result.won ? 1 : 0, delta, before, getCBills(), career.funds, career.day, career.reputation);
+	saveHubTransaction();
 	return {};
 }
 
@@ -228,6 +278,7 @@ std::string LogisticsData::hireCareerPilot( std::string_view fileName )
 		MC2_LOG(Core, Error, "[CAREER v1] event=mirror_refused pilot={} cbills={}", fileName, getCBills());
 	MC2_LOG(Core, Info, "[CAREER v1] event=hire pilot={} cost={} cbills_before={} cbills={} funds={}", fileName, *paid, before, getCBills(),
 		career.funds);
+	saveHubTransaction();
 	return {};
 }
 
@@ -269,6 +320,7 @@ std::string LogisticsData::sellCareerVehicle( std::string_view name )
 		MC2_LOG(Core, Error, "[CAREER v1] event=mirror_refused item={} cbills={}", name, getCBills());
 	MC2_LOG(Core, Info, "[CAREER v1] event=sale kind=vehicle item={} price={} cbills_before={} cbills={} funds={}", name, price, before,
 		getCBills(), career.funds);
+	saveHubTransaction();
 	return {};
 }
 
@@ -287,6 +339,7 @@ std::string LogisticsData::sellCareerMech( std::string_view variantName )
 		MC2_LOG(Core, Error, "[CAREER v1] event=mirror_refused item={} cbills={}", variantName, getCBills());
 	MC2_LOG(Core, Info, "[CAREER v1] event=sale kind=mech item={} price={} cbills_before={} cbills={} funds={}", variantName,
 		getCBills() - before, before, getCBills(), career.funds);
+	saveHubTransaction();
 	return {};
 }
 
@@ -307,7 +360,26 @@ std::string LogisticsData::travelCareer( std::string_view to )
 	}
 	MC2_LOG(Core, Info, "[CAREER v1] event=travel from={} to={} days={} cost={} cbills_before={} cbills={} funds={} day={}", from, to,
 		route->days, route->cost, before, getCBills(), career.funds, career.day);
+	saveHubTransaction();
 	return {};
+}
+
+// The save's file stem. A loaded career has no last mission (loading clears it): it saves under the campaign's current mission, or the
+// company name. Same autosave naming as MissionResults::end.
+std::string LogisticsData::hubSavePath()
+{
+	const std::string last = mc2::career::hubSaveStem( getLastMission(), getCurrentMission(), career.company );
+	char name[256];
+	cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
+	char fullName[256];
+	sprintf( fullName, name, last.c_str() );
+	return fullName;
+}
+
+// Every hub transaction saves itself when it succeeds (the UI cannot forget one); a failed write leaves hubSaveFailed set for the window to tell.
+void LogisticsData::saveHubTransaction()
+{
+	hubSaveFailed = !autosaveCareerHub();
 }
 
 // A hub transaction (settlement, jump, hire, sale) is saved the moment it succeeds: the hub's menu has Save disabled, so quitting after it
@@ -315,14 +387,9 @@ std::string LogisticsData::travelCareer( std::string_view to )
 bool LogisticsData::autosaveCareerHub()
 {
 	if ( !career.active() || isSingleMission() || MPlayer ) return false;
-	// A loaded career has no last mission (loading clears it): it saves under the campaign's current mission, or the company name.
-	const std::string last = mc2::career::hubSaveStem( getLastMission(), getCurrentMission(), career.company );
-	char name[256];
-	cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
-	char fullName[256];
-	sprintf( fullName, name, last.c_str() );
+	const std::string saveName = hubSavePath();
 	FullPathFileName path;
-	path.init( savePath, fullName, ".fit" );
+	path.init( savePath, saveName.c_str(), ".fit" );
 	mc2::platform::CreateSaveDirectory( savePath );
 	FitIniFile file;
 	const bool saved = mc2::saveStaged( std::string( path ),

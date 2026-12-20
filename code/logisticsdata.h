@@ -43,6 +43,8 @@ class LogisticsData
 
 public:
     mc2::career::State career; // Preview company; existing pilots/inventory remain logistics-owned.
+    bool hubSaveFailed = false;   // the last hub transaction stands in memory but its autosave did not write
+    std::optional<std::size_t> starterFailedSig; // roster facts of the last starter grant that found nothing to seat (never saved)
     std::string careerRaw;     // A [Career] block this build could not read, kept verbatim so the next save does not destroy it.
     bool careerRawLost = false; // The loaded save had one too large to keep: saves are refused rather than drop it (career_archive.h).
 
@@ -278,6 +280,10 @@ public:
 							 mc2::career::Order order = mc2::career::Order::campaign );   // random: GAMEPLAY-18.12
 	std::vector<mc2::career::Contract> careerOffers();          // in order: qualified Carver V missions the campaign offers now
 	bool				ensureCareerRoster();                       // a random company with nothing to deploy gets the starter lance; false = still none
+	bool				careerBoardEntry();                         // hub, every board frame: the starter grant, retried only when the roster facts changed
+	void				saveHubTransaction();                       // autosave after a successful hub transaction; sets hubSaveFailed
+	std::string			acceptCareerContract( const mc2::career::Contract& offer );   // freeze the picked offer and save it ("" = done)
+	std::string			hubSavePath();                              // the file a hub transaction saves to
 	std::string			cancelCareerContract();                     // drops a frozen, not yet launched contract back to the board
 	std::string			launchCareerContract();                     // fresh qualify + launchRefusal, then setCurrentMission + career.launch
 	mc2::career::RosterFacts careerRoster();                         // the logistics roster as ids (proof: a launch leaves it untouched)
@@ -355,6 +361,7 @@ public:
 
 
 private:
+	friend struct CareerScenarioHarness;   // tests/unit/test_career_scenarios.cpp reads and edits the roster the way a mission would
 
 	bool		bNewMechs;
 	bool		bNewPilots;

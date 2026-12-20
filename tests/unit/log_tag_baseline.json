@@ -2440,6 +2440,17 @@
    "stream": "log",
    "keys": [
     "event",
+    "id",
+    "mission"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
     "item",
     "cbills"
    ],

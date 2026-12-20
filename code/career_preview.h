@@ -8,7 +8,8 @@
 
 namespace mc2::career {
 // The preview is OFF by default (options.cfg CareerPreview = TRUE shows it); the owner decides whether it ships.
-inline bool previewEnabled() { return mc2::options::runtimePreferences().careerPreview; }
+// A career already in the save keeps its hub with the preference off: the mission-end debrief runs for it regardless, so its settlement must stay reachable.
+inline bool previewEnabled() { return mc2::options::runtimePreferences().careerPreview || (LogisticsData::instance && LogisticsData::instance->career.active()); }
 // previewOpen: the player opened the window. previewDrawn: unused by the dialog (kept for suppressMenuUpdate). The menu's update() is suppressed only
 // while the window is really being drawn, so a window that stops being drawn (dialog, context loss, menu exit) can never soft-lock the menu.
 inline bool previewOpen = false;
@@ -84,8 +85,12 @@ inline Action previewPrimary(const mc2::rules::GameRules& rules) {
         if (notice.empty()) notice = "Company started on the Carver V campaign.";
         break;
     case Phase::board: case Phase::settled: {
+        if (!data.careerBoardEntry()) { notice = "No contract can be offered: the company has no pilot who can take a mech."; break; }
         const auto offers = data.careerOffers();
-        if (!offers.empty()) notice = state.accept(offers.front()) ? "Contract frozen." : "This contract can no longer be picked.";
+        if (!offers.empty()) {
+            notice = data.acceptCareerContract(offers.front());   // refusal text, or "" when frozen
+            if (notice.empty()) notice = "Contract frozen.";
+        }
         break;
     }
     case Phase::ready:
@@ -98,6 +103,7 @@ inline Action previewPrimary(const mc2::rules::GameRules& rules) {
         break;
     default: break;
     }
+    if (data.hubSaveFailed) notice += " The autosave failed: this change is not saved yet.";
     return Action::none;
 }
 }

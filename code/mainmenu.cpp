@@ -882,8 +882,8 @@ void MainMenu::update()
 			if ( why.empty() )
 			{
 				const auto offers = data.careerOffers();
-				why = offers.empty() ? std::string( "no contract is offered" )
-					: !data.career.accept( offers.front() ) ? std::string( "the first offer could not be frozen" ) : data.launchCareerContract();
+				why = offers.empty() ? std::string( "no contract is offered" ) : data.acceptCareerContract( offers.front() );
+				if ( why.empty() ) why = data.launchCareerContract();
 			}
 			if ( !why.empty() )
 			{
