@@ -85,7 +85,7 @@ TEST_CASE("Career random contracts: a won mission leaves the board for good; the
     const RandomContractGenerator generator(catalog);
     State s = randomCompany();
     std::set<std::string> won;
-    for (int round = 0; round < 4; ++round) {
+    for (int round = 0; round < 3; ++round) {   // 4 missions, the opening one is never on a random board
         const auto board = generator.offers(s);
         REQUIRE_FALSE(board.empty());
         for (const auto& c : board) CHECK_FALSE(won.contains(c.source.mission));
