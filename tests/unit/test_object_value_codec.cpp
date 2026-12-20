@@ -1199,6 +1199,9 @@ TEST_CASE("mech save decode rejects counts that would index past the fixed array
     CHECK(rejects([](MechData& v) { v.numAntiMissileSystems = 17; }));
     CHECK(rejects([](MechData& v) { v.numBodyLocations = 9; }));
     CHECK(rejects([](MechData& v) { v.numArmorLocations = 12; }));
+    CHECK(rejects([](MechData& v) { v.pathLockLength = MAX_LOCK_RANGE + 1; }));
+    CHECK(rejects([](MechData& v) { v.pathLockLength = -1; }));
+    sample.value.pathLockLength = MAX_LOCK_RANGE;
     sample.value.numOther = 24; sample.value.numWeapons = 24; sample.value.numAmmos = 24;
     sample.value.numAmmoTypes = 10; sample.value.numAntiMissileSystems = 16;
     sample.value.numBodyLocations = 8; sample.value.numArmorLocations = 11;
@@ -1210,3 +1213,17 @@ TEST_CASE("mech save decode rejects counts that would index past the fixed array
 #undef ARTILLERY_MEMBERS
 #undef CARNAGE_MEMBERS
 #undef BASE_MEMBERS
+
+TEST_CASE("warrior memory safety call sites retain bounds and initialization") {
+    const auto warrior = compactSource("code/warrior.cpp");
+    CHECK(warrior.find("sizeof(GameObject*)*MAX_WARRIOR_KILLED") == std::string::npos);
+    const auto header = compactSource("code/warrior.h");
+    CHECK(header.find("getIntegerMemory(longindex){if(!isValidBrainMemoryCell(index))return0;") != std::string::npos);
+    CHECK(header.find("getRealMemory(longindex){if(!isValidBrainMemoryCell(index))return0.0f;") != std::string::npos);
+    const auto brain = compactSource("code/warrior_brain.cpp");
+    CHECK(brain.find("intvalues[1024]{};") != std::string::npos);
+    CHECK(brain.find("floatvalues[1024]{};") != std::string::npos);
+    const auto orders = compactSource("code/warrior_core_orders.cpp");
+    CHECK(orders.find("for(longgap=targetPriorityList.size;gap<index;++gap)") != std::string::npos);
+    CHECK(orders.find("if(index<-1)return(2);") != std::string::npos);
+}

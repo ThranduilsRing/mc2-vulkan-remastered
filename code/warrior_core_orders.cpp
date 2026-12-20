@@ -135,6 +135,8 @@ long MechWarrior::setTargetPriority (long index, long type, long param1, long pa
 
 	if (index < 0 || index >= MAX_TARGET_PRIORITIES)
 		return(-1);	// HUNT-022-01: list[] has MAX_TARGET_PRIORITIES entries
+	for (long gap = targetPriorityList.size; gap < index; ++gap)
+		targetPriorityList.list[gap] = {TARGET_PRIORITY_NONE, {0, 0, 0}};
 	targetPriorityList.list[index].type = type;
 	targetPriorityList.list[index].params[0] = param1;
 	targetPriorityList.list[index].params[1] = param2;
@@ -146,6 +148,7 @@ long MechWarrior::setTargetPriority (long index, long type, long param1, long pa
 
 long MechWarrior::insertTargetPriority (long index, long type, long param1, long param2, long param3) {
 
+	if (index < -1) return(2);
 	TargetPriority priority;
 	priority.type = type;
 	priority.params[0] = param1;
