@@ -66,9 +66,11 @@ def scan(det_dir: str = DET_DIR, save_dir: str = SAVE_DIR) -> list[dict]:
             try:
                 with open(path, encoding="utf-8") as fh:
                     data = json.load(fh)
-            except (OSError, ValueError):
-                continue
-            if not isinstance(data, dict):
+                if not isinstance(data, dict):
+                    raise ValueError("baseline is not a JSON object")
+            except (OSError, ValueError) as exc:  # never drop it: an unreadable baseline must fail the audit
+                rows.append({"kind": kind, "mission": os.path.basename(path)[:-5], "path": path, "sha": None, "behind": None,
+                             "data": {}, "invalid": str(exc)})
                 continue
             sha = pick(data)
             rows.append({"kind": kind, "mission": data.get("mission") or os.path.basename(path)[:-5], "path": path,
@@ -269,12 +271,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.only:
         keep = {s.strip() for s in args.only.split(",")}
         rows = [r for r in rows if r["mission"] in keep]
+    invalid = [r for r in rows if r.get("invalid")]
+    rows = [r for r in rows if not r.get("invalid")]
+    for r in invalid:
+        print(f"INVALID {r['kind']:11} {r['mission']:8} {r['path']}: {r['invalid']}")
     bad = stale(rows, args.max_behind)
     for r in rows:
         mark = "STALE" if r in bad else "ok"
         behind = "unknown sha" if r["behind"] is None else f"{r['behind']} commits behind"
         print(f"{mark:5} {r['kind']:11} {r['mission']:8} {r['sha'] or '-':14} {behind}")
     print(f"repin_stale: {len(bad)} stale of {len(rows)} (limit {args.max_behind})")
+    if invalid:
+        print(f"repin_stale: FAILED {len(invalid)} unreadable or malformed baseline(s); nothing was re-pinned or checked")
+        return 1
     if not ((args.repin or args.check_valid) and bad):
         return 1 if bad else 0
     if not args.install:
