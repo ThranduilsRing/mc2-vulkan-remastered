@@ -21,6 +21,7 @@ using namespace Microsoft::Xna::Arm;
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -171,32 +172,30 @@ void loadAndDiscardMesh(IProviderAssetPtr& asset, const char* label, const char*
 
 void loadAnimation(IProviderAssetPtr& asset, const char* asePath, TG_TypeMultiShape* owner)
 {
-	TG_AnimateShape* anim = new TG_AnimateShape;
-	gosASSERT(anim != NULL);
+	auto anim = std::make_unique<TG_AnimateShape>();
 
 	printf("Processing Animation %s\n", asePath);
 
 	asset->AddRelationship("Animation", asePath);
 	anim->LoadTGMultiShapeAnimationFromASE(asePath, owner, true);
-	delete anim;
 }
 
 // Handles everything one object .ini asks for. Returns the ini open error, if any.
 long convertObjectIni(const WIN32_FIND_DATA& found)
 {
-	FullPathFileName iniName;
-	iniName.init(prefixPath, found.cFileName, "");
+	FullPathFileName iniPath;
+	iniPath.init(prefixPath, found.cFileName, "");
 
 	FitIniFile ini;
-	long status = ini.open(iniName);
+	long status = ini.open(iniPath);
 	if (status != NO_ERR)
 		return status;
 
-	IProviderAssetPtr asset = armProvider->OpenAsset(iniName, AssetType_Physical, ProviderType_Primary);
+	IProviderAssetPtr asset = armProvider->OpenAsset(iniPath, AssetType_Physical, ProviderType_Primary);
 	asset->AddProperty("Type", "Object Definition");
 	asset->AddProperty("Version", "1.0");
 
-	TG_TypeMultiShape* shape = NULL;
+	TG_TypeMultiShape* shape = nullptr;
 
 	if (ini.seekBlock("TGLData") == NO_ERR) {
 		char name[kPathBuf] = {};
@@ -254,7 +253,7 @@ long convertObjectIni(const WIN32_FIND_DATA& found)
 
 			for (long g = MaxGestures; g < MaxGestures + 2; ++g) {
 				delete shape;
-				shape = NULL;
+				shape = nullptr;
 				loadAndDiscardMesh(asset, "Animation", "Destroyed Shape", mechAnimPath(base, g));
 			}
 		}
@@ -321,8 +320,8 @@ int main(int argc, char** argv)
 	std::strcpy(dstPath, "." PATH_SEPARATOR);
 
 	std::string commandLine;
-	for (int i = 0; i < argc; ++i) {
-		commandLine += argv[i];
+	for (int a = 0; a < argc; ++a) {
+		commandLine += argv[a];
 		commandLine += ' ';
 	}
 	applyCommandLine(commandLine);
