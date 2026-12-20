@@ -9,6 +9,7 @@
 #include "mc2fmt.h"
 #include "sim_overlap.h"
 #include "../../RenderCore/EngineView.h"
+#include "../../Gates/render_options.h"
 #include "tune_mode_state.h"
 #include "hitch_stats.h"
 
@@ -54,7 +55,7 @@ void gosPostProcess::setSkyNumber(int skyNumber)
     if (skyNumber < 1 || skyNumber > 21) return;
 
     const RenderCore::IblHdriSet& hdriSet =
-        RenderCore::lookupHdriForSkyNumber(skyNumber);
+        RenderCore::lookupHdriForSkyNumber(skyNumber, mc2::options::current().brightDaySky);
     const char* newPath = hdriSet.exrPath;
 
     // Skip reload if the path hasn't changed (same mission reloaded, etc.).

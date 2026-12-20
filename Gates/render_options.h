@@ -126,6 +126,8 @@ struct RenderOptions {
     bool groundPebbles = false;
     // Sky + weather engine module (GameAdapters/SkyWeatherModule.h): the atmosphere (aerial perspective), volumetric cloud shadows and authored mission weather. Off = the classic frame (HDRI sky, legacy cloud shadows and rain). Ships OFF (owner 12-11: mc2_01 read too dark).
     bool skyWeather = false;
+    // Bright-day sky: the overcast-mapped daylight missions (sky 4, mc2_01) use the clear-day HDRI instead of the grey-purple one (owner 12-20, "too dark for 2 PM on an island"). Night and dusk missions unchanged. Ships OFF until the owner accepts the look.
+    bool brightDaySky = false;
     // Fog-of-war darkening (LIGHTING-08): terrain outside the visual range of your units is mildly darkened (the tuned strength, 15%). Render only; ships OFF (owner 12-11).
     bool fogOfWarDarkening = false;
     // Advanced texture filtering, per texture class: anisotropy level 0 trilinear, 1..4 = 2x/4x/8x/16x (clamped to the device). Ships at 16x.
@@ -248,6 +250,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
     detail::boolOpt ("SkyWeather",                    &RenderOptions::skyWeather),
+    detail::boolOpt ("BrightDaySky",                  &RenderOptions::brightDaySky),
     detail::boolOpt ("FogOfWarDarkening",             &RenderOptions::fogOfWarDarkening),
     detail::longOpt ("UiScale",                       &RenderOptions::uiScale, 0, 3),
     detail::longOpt ("CursorSize",                    &RenderOptions::cursorSize, 0, 3),

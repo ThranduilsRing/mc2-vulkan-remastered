@@ -157,6 +157,16 @@ inline const IblHdriSet& lookupHdriForSkyNumber(int skyNumber) {
     return kIblHdriSets[0]; // "default"
 }
 
+// Bright-day sky (option BrightDaySky): the daylight missions whose authored sky 4 maps to the grey-purple overcast HDRI read as
+// dusk at midday (owner 12-20, mc2_01 "like 2 PM on an island, it should be pretty bright"); with the option on they use the
+// clear-day HDRI. Night, dusk and every other sky number are untouched.
+inline const IblHdriSet& lookupHdriForSkyNumber(int skyNumber, bool brightDaySky) {
+    constexpr int kOvercastDaySky = 4;
+    if (brightDaySky && skyNumber == kOvercastDaySky)
+        if (const IblHdriSet* s = findHdriSetByName("day_clear")) return *s;
+    return lookupHdriForSkyNumber(skyNumber);
+}
+
 // Resolution tiers of one sky. The registry names the 16K master ("..._16k.exr"); releases ship the cooked 8K/4K BC6H
 // tiers instead ("..._8k.ktx2", "..._4k.ktx2": tools/cook_sky_tiers.py) and keep the masters out. The loader tries the
 // tiers highest first and uses the first one present. Paths without "_16k." (the 4K default) have a single tier.
