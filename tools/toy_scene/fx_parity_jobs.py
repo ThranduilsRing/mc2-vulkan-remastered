@@ -63,8 +63,10 @@ def camera_from_pose(pose: dict, mech_pos: "tuple[float, float]") -> "tuple[str,
 
 
 def build_jobs(effect: str, tag: str, frames: "list[tuple[str, float]]", camera: str, cam_target: str, fx_line: str,
-               res: str = "1920x1080", preset: str = "mc2_01") -> "tuple[list[dict], list[dict]]":
-    """frames = [(game png name, age s)]. Returns (toy jobs, manifest rows)."""
+               res: str = "1920x1080", preset: str = "mc2_01", game_dir: "Path | None" = None,
+               bg_dirs: "list[Path] | None" = None) -> "tuple[list[dict], list[dict]]":
+    """frames = [(game png name, age s)]. Returns (toy jobs, manifest rows). game_dir / bg_dirs are the game runs the frame names live in:
+    persisted per row so a manifest accumulated from several runs resolves each row against its own run."""
     if effect not in EFFECTS:
         raise ValueError(f"unknown effect {effect!r}; known: {sorted(EFFECTS)}")
     view = f"{SCENE.format(res=res, preset=preset)} --camera {camera} --cam-target {cam_target}"
@@ -75,7 +77,12 @@ def build_jobs(effect: str, tag: str, frames: "list[tuple[str, float]]", camera:
         line = f" --fx-line {fx_line}" if fx_line else ""
         jobs.append({"out": bg, "args": f"{view} --time {age:g}"})
         jobs.append({"out": fire, "args": f"{view} --fx {EFFECTS[effect]}{line} --time {age:g}"})
-        manifest.append({"effect": effect, "tag": tag, "game": name, "age": age, "toy": fire, "toy_bg": [bg]})
+        row = {"effect": effect, "tag": tag, "game": name, "age": age, "toy": fire, "toy_bg": [bg]}
+        if game_dir is not None:
+            row["game_dir"] = str(Path(game_dir).resolve())
+        if bg_dirs:
+            row["bg_dirs"] = [str(Path(d).resolve()) for d in bg_dirs]
+        manifest.append(row)
     return jobs, manifest
 
 
@@ -107,7 +114,11 @@ def check_isolation(game_dir: Path, m: dict, game_bg: "list[str]") -> str:
     for b in game_bg:
         if Path(b).parent.resolve() != game_dir.resolve():   # a no-fire ARM (separate run): same scenario time, and no volley at all
             bt = ages.scenario_time(Path(b).parent, Path(b).name)
-            if ages.volleys(Path(b).parent):
+            try:
+                arm_fires = ages.volleys(Path(b).parent)
+            except ages.MissingSequenceLog:
+                return f"BACKGROUND ARM HAS NO SEQUENCE LOG: {Path(b).parent.name} (cannot show it is a no-fire run)"
+            if arm_fires:
                 return f"BACKGROUND ARM FIRED: {Path(b).parent.name} logged a volley (it is not a no-fire run)"
             if bt is None or abs(bt - t) > SAME_TIME_TOL:
                 return f"BACKGROUND IS NOT SAME-TIME: {Path(b)} (scenario_time {bt} vs fire frame {t})"
@@ -121,9 +132,7 @@ def check_isolation(game_dir: Path, m: dict, game_bg: "list[str]") -> str:
 
 
 def ages_fires(game_dir: Path) -> "list[float]":
-    log = next(iter(sorted(game_dir.glob("*sequence.log"))), None)
-    rx = _load("fx_ages").FIRE
-    return [float(mm.group(1)) for line in log.read_text(errors="replace").splitlines() if (mm := rx.search(line))] if log else []
+    return _load("fx_ages").volleys(game_dir)
 
 
 def summarize(rows: "list[dict]") -> "list[dict]":
@@ -207,7 +216,7 @@ def cmd_jobs(a) -> int:
     if not frames:
         print(f"[fx_parity_jobs] no fire frames with age <= {a.max_age} s in {a.game_dir}", file=sys.stderr)
         return 1
-    jobs, manifest = build_jobs(a.effect, a.tag, frames, a.camera, a.cam_target, a.fx_line, a.res, a.preset)
+    jobs, manifest = build_jobs(a.effect, a.tag, frames, a.camera, a.cam_target, a.fx_line, a.res, a.preset, a.game_dir, a.bg_dir)
     old = json.loads(a.manifest.read_text()) if a.manifest.exists() else []
     old = [m for m in old if (m["effect"], m["tag"]) != (a.effect, a.tag)]   # re-running one effect replaces its rows only
     a.out.write_text(json.dumps(jobs, indent=1))
@@ -222,28 +231,30 @@ def cmd_report(a) -> int:
     rows = []
     for m in json.loads(a.manifest.read_text()):
         row = {k: m[k] for k in ("effect", "tag", "game", "age", "toy")}
-        game_bg = [str(a.game_dir / b) for b in (m.get("game_bg") or a.game_bg)]
-        if not game_bg and a.bg_dir:   # same-time pair: the no-fire arm frame(s) at this frame's scenario time
-            same = [_load("fx_ages").match_bg(a.game_dir, d, m["game"]) for d in a.bg_dir]
+        gdir = Path(m["game_dir"]) if m.get("game_dir") else a.game_dir   # a row keeps the run it came from; legacy rows use --game-dir
+        bg_dirs = [Path(d) for d in m["bg_dirs"]] if m.get("bg_dirs") else a.bg_dir
+        game_bg = [str(gdir / b) for b in (m.get("game_bg") or a.game_bg)]
+        if not game_bg and bg_dirs:   # same-time pair: the no-fire arm frame(s) at this frame's scenario time
+            same = [_load("fx_ages").match_bg(gdir, d, m["game"]) for d in bg_dirs]
             if None in same:
-                row["error"] = "NO SAME-TIME BACKGROUND: " + ", ".join(d.name for d, q in zip(a.bg_dir, same) if q is None) + f" has no frame within {SAME_TIME_TOL} s"
+                row["error"] = "NO SAME-TIME BACKGROUND: " + ", ".join(d.name for d, q in zip(bg_dirs, same) if q is None) + f" has no frame within {SAME_TIME_TOL} s"
                 rows.append(row)
                 continue
             game_bg = [str(q) for q in same]
-        paths = [a.game_dir / m["game"], a.toy_dir / m["toy"]] + [a.toy_dir / b for b in m["toy_bg"]] + [Path(p) for p in game_bg]
+        paths = [gdir / m["game"], a.toy_dir / m["toy"]] + [a.toy_dir / b for b in m["toy_bg"]] + [Path(p) for p in game_bg]
         missing = [str(p) for p in paths if not p.exists()]
         if not game_bg or missing:
             row["error"] = "missing " + (", ".join(missing) if missing else "game background (--game-bg)")
             rows.append(row)
             continue
-        bad = check_isolation(a.game_dir, m, game_bg)
+        bad = check_isolation(gdir, m, game_bg)
         if bad:
             row["error"] = bad
             rows.append(row)
             continue
-        r = fxp.compare(str(a.game_dir / m["game"]), game_bg, str(a.toy_dir / m["toy"]), [str(a.toy_dir / b) for b in m["toy_bg"]], a.thr)
+        r = fxp.compare(str(gdir / m["game"]), game_bg, str(a.toy_dir / m["toy"]), [str(a.toy_dir / b) for b in m["toy_bg"]], a.thr)
         name = f"{m['effect']}_{m['tag']}_{Path(m['game']).stem}"
-        fxp.sheet(str(a.game_dir / m["game"]), str(a.toy_dir / m["toy"]), r, a.out / f"{name}_pick.png")
+        fxp.sheet(str(gdir / m["game"]), str(a.toy_dir / m["toy"]), r, a.out / f"{name}_pick.png")
         row.update({k: v for k, v in r.items() if not k.startswith("_")}, pick=f"{name}_pick.png")
         rows.append(row)
     summary = summarize(rows) + [not_run(*n.split(":", 2)) for n in a.not_run]

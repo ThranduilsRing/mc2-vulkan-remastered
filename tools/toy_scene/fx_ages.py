@@ -64,9 +64,16 @@ def match_bg(directory: Path, bg_dir: Path, name: str, tol: float = 0.04) -> "Pa
     return best[1] if best and best[1].exists() else None
 
 
+class MissingSequenceLog(ValueError):
+    """The run dir has no *sequence.log: nothing proves what it fired."""
+
+
 def volleys(directory: Path) -> "list[float]":
+    """Every logged volley's scenario time; [] only for a log that exists and holds none. A missing log raises MissingSequenceLog."""
     log = next(iter(sorted(directory.glob("*sequence.log"))), None)
-    return [float(m.group(1)) for line in log.read_text(errors="replace").splitlines() if (m := FIRE.search(line))] if log else []
+    if log is None:
+        raise MissingSequenceLog(f"no *sequence.log in {directory}")
+    return [float(m.group(1)) for line in log.read_text(errors="replace").splitlines() if (m := FIRE.search(line))]
 
 
 def main() -> int:

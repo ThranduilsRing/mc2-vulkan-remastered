@@ -201,3 +201,52 @@ def test_opposite_signed_deltas_are_not_a_parity_match(tmp_path):
     assert same["px_diff_pct"] == 0
     opp = fxp.compare(p("up"), [p("bg")], p("down"), [p("bg")], 12)
     assert opp["px_diff_pct"] == 100.0
+
+
+def _run(tmp_path, name, fire_t, bolt):
+    """A game fire run (own dir, filenames seq_0001/seq_0007 shared with every other run) plus its toy captures."""
+    game = tmp_path / name
+    game.mkdir()
+    (game / "run_sequence.log").write_text(f"[FX_FORCE_SPAWN loop] event=mech_fire slot=0 scenarioTime={fire_t}\n")
+    for n, t in (("seq_0001", fire_t - 0.1), ("seq_0007", fire_t + 0.297)):
+        (game / f"{n}.json").write_text(json.dumps({"sim_identity": {"scenario_time": t}}))
+    _png(game / "seq_0001.png")
+    _png(game / "seq_0007.png", bolt)
+    return game
+
+
+def test_accumulated_manifest_keeps_each_rows_game_run(tmp_path):
+    a = _run(tmp_path, "runA", 5.0, (80, 84, 100, 150))
+    b = _run(tmp_path, "runB", 7.0, (30, 34, 10, 200))
+    jobs, manifest, toy = tmp_path / "jobs.json", tmp_path / "manifest.json", tmp_path / "toy"
+    toy.mkdir()
+    for eff, game, bolt in (("ppc", a, (80, 84, 100, 150)), ("laser", b, (30, 34, 10, 200))):
+        assert fpj.main(["jobs", "--game-dir", str(game), "--effect", eff, "--tag", "low12", "--camera", "1,1,1",
+                         "--cam-target", "0,0,0", "--out", str(jobs), "--manifest", str(manifest)]) == 0
+        _png(toy / f"toybg_{eff}_low12_seq_0007.png")
+        _png(toy / f"toy_{eff}_low12_seq_0007.png", bolt)
+    rows = json.loads(manifest.read_text())
+    assert [Path(r["game_dir"]).name for r in rows] == ["runA", "runB"]
+    out = tmp_path / "out"
+    rc = fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(a), "--toy-dir", str(toy), "--out", str(out), "--game-bg", "seq_0001.png"])
+    md = (out / "parity.md").read_text()
+    assert rc == 0, md   # the laser row is compared against run B's pixels, not run A's
+    assert "| laser | low12 | 1 |" in md and "| ppc | low12 | 1 |" in md
+
+
+def test_row_bg_dirs_are_persisted_and_used(tmp_path):
+    game, toy, manifest = _fixture(tmp_path)
+    arm = _bg_arm(tmp_path, "bgA", 5.3)
+    rows = json.loads(manifest.read_text())
+    rows[0]["bg_dirs"] = [str(arm)]
+    manifest.write_text(json.dumps(rows))
+    rc = fpj.main(["report", "--manifest", str(manifest), "--game-dir", str(game), "--toy-dir", str(toy), "--out", str(tmp_path / "out")])
+    assert rc == 0, (tmp_path / "out" / "parity.md").read_text()
+
+
+def test_background_arm_without_a_log_is_invalid_in_the_report(tmp_path):
+    game, toy, manifest = _fixture(tmp_path)
+    arm = _bg_arm(tmp_path, "bgN", 5.3)
+    (arm / "run_sequence.log").unlink()
+    rc, md = _report_same_time(tmp_path, game, toy, manifest, arm)
+    assert rc == 1 and "NO SEQUENCE LOG" in md
