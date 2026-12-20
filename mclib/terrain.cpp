@@ -13,6 +13,7 @@
 
 #include "terrain_internal.h"
 #include "terrain_packet_side.h"
+#include "terrain_runtime.h"
 #include "terrain_lod_rules.h"
 #include "terrain_field_store.h"
 #include <algorithm>
@@ -944,8 +945,13 @@ bool Terrain::load( FitIniFile* fitFile )
 	waterElevation = mapData->waterDepth;
 	gos_SetWaterElevation(waterElevation);
 	if (auto* fields = gos_TerrainFieldStore())   // the visual height was stored before this plane was known
-		if (const size_t lifted = fields->liftShallowPonds(waterElevation); lifted && mc2_diag::tagRequested("VISUAL_HEIGHT"))
+	{
+		const size_t lifted = fields->liftShallowPonds(waterElevation);
+		if (lifted)   // the CPU visual/ground copies (picking, placement, camera) follow the lifted field the GPU feed reads
+			TerrainRuntime::setCpuVisualHeight(fields->visualHeight().data(), fields->visualSide());
+		if (lifted && mc2_diag::tagRequested("VISUAL_HEIGHT"))
 			mc2::fmt::print_err("[VISUAL_HEIGHT v1] lifted {:d} vertices of shallow isolated ponds above the water plane\n", mc2::fmt::as_size(lifted));
+	}
 	result = fitFile->readIdFloat( "Frequency", waterFreq );
 	gosASSERT( result == NO_ERR );
 	result = fitFile->readIdFloat( "Ampliture", waterAmplitude );
