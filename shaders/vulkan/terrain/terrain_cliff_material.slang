@@ -162,7 +162,7 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
     for (int i = 0; i < 3; ++i) {
         if (w[i] < 0.05) continue;
         float2 uv = (i == 0 ? float2(wp.y, -wp.z) : i == 1 ? float2(wp.x, -wp.z) : wp.xy) / CN_TS;
-        float2 du = (i == 0 ? dx.yz : i == 1 ? dx.xz : dx.xy) / CN_TS, dv = (i == 0 ? dy.yz : i == 1 ? dy.xz : dy.xy) / CN_TS;
+        float2 du = (i == 0 ? float2(dx.y, -dx.z) : i == 1 ? float2(dx.x, -dx.z) : dx.xy) / CN_TS, dv = (i == 0 ? float2(dy.y, -dy.z) : i == 1 ? float2(dy.x, -dy.z) : dy.xy) / CN_TS;
         float4 a = hexTileGrad(u_matNormalArray, float(MAT_LAYER_ROCK), uv, du, dv, 1.0, true, float4(0.5, 0.5, 0.5, 0.31), 5.0);   // 0.31 = the scan's mean height; mip 5 low-pass removed so no hex cell is tonally different
         float2 t = a.rg * 2.0 - 1.0;
         tilt += (i == 0 ? float3(0.0, t.x, t.y) : i == 1 ? float3(t.x, 0.0, t.y) : float3(t.x, t.y, 0.0)) * w[i];
@@ -194,8 +194,8 @@ void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blo
         if (wi < 0.05) continue;
         // X plane: (y, -z); Y plane: (x, -z); Z plane: (x, -y). Image rows run top-down, so v = -up keeps the scan upright.
         float2 uv  = (i == 0 ? float2(wp.y, -wp.z) : i == 1 ? float2(wp.x, -wp.z) : float2(wp.x, -wp.y)) / CR_TS;
-        float2 du  = (i == 0 ? wpDx.yz : i == 1 ? wpDx.xz : wpDx.xy) / CR_TS;
-        float2 dv  = (i == 0 ? wpDy.yz : i == 1 ? wpDy.xz : wpDy.xy) / CR_TS;
+        float2 du  = (i == 0 ? float2(wpDx.y, -wpDx.z) : i == 1 ? float2(wpDx.x, -wpDx.z) : float2(wpDx.x, -wpDx.y)) / CR_TS;
+        float2 dv  = (i == 0 ? float2(wpDy.y, -wpDy.z) : i == 1 ? float2(wpDy.x, -wpDy.z) : float2(wpDy.x, -wpDy.y)) / CR_TS;
         float4 a = hexTileGrad(u_concreteDetail, 2.0, uv, du, dv, HEX_ROT_CLIFF, false, float4(0.5));
         float4 b = hexTileGrad(u_concreteDetail, 3.0, uv, du, dv, HEX_ROT_CLIFF, true, float4(0.5, 0.5, 0.5, 0.85));
         float2 t = float2(b.x * 2.0 - 1.0, b.y * 2.0 - 1.0);   // GL normal: +y = image up = world up (or north on the Z plane)
