@@ -172,10 +172,14 @@ public:
 // Derived storage, not additional simulation state. Each inactive array tail
 // rebuilds as zero; its count remains encoded. Paused paths retain all
 // numStepsWhenNotPaused steps. Wide global paths remain owned by WQT2.
+// A saved alarm numTriggers indexes trigger[] on the next triggerAlarm().
+inline bool alarmTriggersInRange(const PilotAlarm& a) { return a.numTriggers <= std::size(a.trigger); }
 // Saved counts index killed[] and attackers[] on use; a count outside its array is a corrupt save.
 inline bool warriorCountsInRange(const MechWarriorData& v) {
     return v.numKilled >= 0 && v.numKilled <= static_cast<int>(std::size(v.killed)) &&
-        v.numAttackers >= 0 && v.numAttackers <= static_cast<int>(std::size(v.attackers));
+        v.numAttackers >= 0 && v.numAttackers <= static_cast<int>(std::size(v.attackers)) &&
+        std::all_of(std::begin(v.alarm), std::end(v.alarm), alarmTriggersInRange) &&
+        std::all_of(std::begin(v.alarmHistory), std::end(v.alarmHistory), alarmTriggersInRange);
 }
 
 inline bool canonicalizeWarrior(MechWarriorData& v) {

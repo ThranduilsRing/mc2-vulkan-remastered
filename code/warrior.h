@@ -1237,10 +1237,14 @@ class MechWarrior {
 		}
 
 		long getIntegerMemory (long index) {
+			if (!isValidBrainMemoryCell(index))
+				return(0);
 			return(memory[index].integer);
 		}
 
 		float getRealMemory (long index) {
+			if (!isValidBrainMemoryCell(index))
+				return(0.0f);
 			return(memory[index].real);
 		}
 

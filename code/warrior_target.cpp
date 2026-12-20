@@ -28,6 +28,8 @@ int32_t TargetPriorityList::insert (int32_t index, TargetPriorityPtr priority) {
 
 	if (size == MAX_TARGET_PRIORITIES)
 		return(1);
+	if (index < -1)
+		return(2);	// only -1 means append
 	if (index == -1)
 		index = size;
 	if (index > size)
