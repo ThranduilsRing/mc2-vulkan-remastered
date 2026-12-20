@@ -2931,6 +2931,7 @@ flags:
     rule: Std
     owner: props
     doc: "TREE-TT-3 look item: trees cast sun shadows from tetrahedral canopy proxies (<species>.tetproxy.bin); needs every tree species cooked. Default 0."
+    verified: true
   - name: MC2_UI_COMMAND_FILE
     kind: String
     default: ""

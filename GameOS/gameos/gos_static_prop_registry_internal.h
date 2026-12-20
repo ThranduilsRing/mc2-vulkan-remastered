@@ -4,6 +4,7 @@
 #define GOS_STATIC_PROP_REGISTRY_INTERNAL_H
 
 #include <atomic>
+#include <optional>
 #include <string>
 #include "gos_static_prop_registry.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
@@ -54,7 +55,7 @@ extern bool mc2PeekStaticPropTypeInfo(uint32_t typeID, const char** outName,
 // Tree crown dims of a type: local crown Y, radius, signed half height (false if not a tree).
 extern bool mc2PeekStaticPropTreeCanopy(uint32_t typeID, float out[3]);
 // TREE-TT-3: the model-override species of a tree LOD type (false for a stock tree or any other type).
-extern bool mc2_static_prop_tree_species(uint32_t typeID, std::string& species);
+extern std::optional<std::string> mc2_static_prop_tree_species(uint32_t typeID);
 
 #define SP_TRACE(fmt, ...) \
     do { if (s_trace) { printf("[STATIC_PROP] " fmt "\n", ##__VA_ARGS__); \
