@@ -127,14 +127,35 @@ class RepinDeclarationError(ValueError):
 _REPIN_LINE_RE = re.compile(r"^[ \t]*repin-sim[ \t]*(?::(.*))?$", re.I)
 
 
-def parse_repin_message(message: str, where: str = "commit message") -> set[str]:
-    """Missions declared by `Repin-Sim: <m>[,<m>] -- <reason>` lines ANYWHERE in a commit message.
+#: A git trailer line (`Token: value`) or a continuation line of one (leading whitespace).
+_TRAILER_LINE_RE = re.compile(r"^(?:[A-Za-z0-9-]+[ \t]*:|[ \t]+\S)")
 
-    Not only git's final trailer paragraph: lane commit a2490b18a9 had a blank line between its Repin-Sim line and
-    Co-Authored-By, so git's trailer parser saw nothing and the re-pin silently selected zero rows.
-    A Repin-Sim line that names no mission raises RepinDeclarationError (fail loudly, never select nothing)."""
+
+def _trailer_block_start(lines: list[str]) -> int | None:
+    """Index of the first line of the final paragraph when git reads it as the trailer block (every line a trailer or a
+    continuation, and not the subject paragraph), else None."""
+    end = len(lines)
+    while end and not lines[end - 1].strip():
+        end -= 1
+    start = end
+    while start and lines[start - 1].strip():
+        start -= 1
+    if start == 0 or start == end:   # the subject paragraph is never a trailer block
+        return None
+    return start if all(_TRAILER_LINE_RE.match(ln) for ln in lines[start:end]) else None
+
+
+def parse_repin_message(message: str, where: str = "commit message") -> set[str]:
+    """Missions declared by `Repin-Sim: <m>[,<m>] -- <reason>` lines of a commit message.
+
+    A declaration lives in git's final trailer paragraph (with Co-Authored-By), so lint, lane_merge, merge_run and
+    main_red_alarm's `%(trailers)` all read the same thing. A Repin-Sim line anywhere else (a2490b18a9 and 702's
+    44736fbce5 put a blank line before Co-Authored-By) is REFUSED with RepinDeclarationError, never read as empty and
+    never silently accepted; so is a Repin-Sim line that names no mission."""
     out: set[str] = set()
-    for line in message.splitlines():
+    lines = message.splitlines()
+    start = _trailer_block_start(lines)
+    for i, line in enumerate(lines):
         m = _REPIN_LINE_RE.match(line)
         if not m:
             continue
@@ -142,17 +163,21 @@ def parse_repin_message(message: str, where: str = "commit message") -> set[str]
         if not got:
             raise RepinDeclarationError(f"{where}: Repin-Sim line names no mission: {line.strip()!r} "
                                         "(want 'Repin-Sim: <mission>[,<mission>] -- <why>')")
+        if start is None or i < start:
+            raise RepinDeclarationError(f"{where}: Repin-Sim line is not in the final trailer paragraph, so git's trailer parser "
+                                        f"cannot see it: {line.strip()!r}. Put it in the last paragraph with Co-Authored-By, no blank "
+                                        "line between them (git commit --amend, or an empty commit with --trailer 'Repin-Sim: <m> -- <why>')")
         out |= got
     return out
 
 
 def commit_repins(root: str, sha: str) -> set[str]:
-    """Missions declared by Repin-Sim lines in one commit's message (see parse_repin_message)."""
+    """Missions declared by Repin-Sim trailers in one commit's message (see parse_repin_message)."""
     return parse_repin_message(git_out(root, "log", "-1", "--format=%B", sha), f"commit {sha[:10]}")
 
 
 def declared_repins(root: str, rng: str) -> set[str]:
-    """Missions declared by Repin-Sim lines (trailer block or body) on any commit in the git range `rng`."""
+    """Missions declared by Repin-Sim trailers on any commit in the git range `rng` (a misplaced or empty one raises; see parse_repin_message)."""
     out: set[str] = set()
     for rec in git_out(root, "log", "--format=%H%x00%B%x1e", rng).split("\x1e"):
         sha, _, body = rec.strip("\n").partition("\x00")

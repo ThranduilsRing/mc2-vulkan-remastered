@@ -1734,15 +1734,35 @@ def test_non_pin_test_edit_needs_no_trailer(env):
     assert lm.plan(str(env[0]), "lane")["declared"] == []
 
 
-def test_repin_declared_in_body_before_coauthor_paragraph_passes(env):
-    # a2490b18a9 layout: blank line between Repin-Sim and Co-Authored-By, so git's trailer parser sees nothing
+def test_repin_declared_in_body_before_coauthor_paragraph_is_refused(env):
+    # a2490b18a9 layout: blank line between Repin-Sim and Co-Authored-By, so git's trailer parser sees nothing: refused loudly
     repo, _ = env
     git(repo, "checkout", "-q", "-b", "lane")
     write(repo, PIN, "{}\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "LRM salvo\n\n- details\n\nRepin-Sim: mc2_10 -- per-missile roll\n\nCo-Authored-By: a <b@c>")
     git(repo, "checkout", "-q", "main")
-    assert lm.plan(str(repo), "lane")["declared"] == ["mc2_10"]
+    with pytest.raises(lm.Stop) as e:
+        lm.plan(str(repo), "lane")
+    assert e.value.code == 5 and "MALFORMED SIM RE-PIN" in str(e.value) and "final trailer paragraph" in str(e.value)
+
+
+def test_misplaced_declaration_is_refused_even_when_no_pin_file_changed(env):
+    # 702 (fd70cf56e7/44736fbce5): code-only lane, declaration for the merge to re-pin, blank line before Co-Authored-By
+    repo, _ = env
+    git(repo, "checkout", "-q", "-b", "lane")
+    write(repo, "code/fence.cpp", "x\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "declare sim repin\n\nRepin-Sim: mc2_10 -- fence footprint\n\nCo-Authored-By: a <b@c>")
+    git(repo, "checkout", "-q", "main")
+    with pytest.raises(lm.Stop) as e:
+        lm.plan(str(repo), "lane")
+    assert e.value.code == 5 and "MALFORMED SIM RE-PIN" in str(e.value)
+
+
+def test_declaration_without_pin_change_is_reported_for_the_merge(env):
+    _pin_lane(env, {"code/fence.cpp": "x\n"}, trailer="Repin-Sim: mc2_10 -- fence footprint")
+    assert lm.plan(str(env[0]), "lane")["declared"] == ["mc2_10"]
 
 
 def test_repin_line_naming_no_mission_is_refused(env):

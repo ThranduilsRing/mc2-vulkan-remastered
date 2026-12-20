@@ -88,11 +88,33 @@ def _commit_msg(repo, msg):
     return gu.git_out(repo, "rev-parse", "HEAD")
 
 
-def test_repin_line_outside_the_trailer_block_is_declared(repo):
-    # git's own trailer parser misses this layout: the bug that made the re-pin select zero rows
+def test_repin_line_outside_the_trailer_block_is_refused_loudly(repo):
+    # git's own trailer parser misses this layout (the bug that made the re-pin select zero rows): refuse it, never read it as empty
     assert gu.git_out(repo, "log", "-1", "--format=%(trailers:key=Repin-Sim,valueonly)", _commit_msg(repo, A2490_MSG)) == ""
-    assert gu.declared_repins(repo, "HEAD~1..HEAD") == {"mc2_10", "mc2_16", "mc2_24"}
-    assert gu.commit_repins(repo, "HEAD") == {"mc2_10", "mc2_16", "mc2_24"}
+    with pytest.raises(gu.RepinDeclarationError, match="not in the final trailer paragraph"):
+        gu.declared_repins(repo, "HEAD~1..HEAD")
+    with pytest.raises(gu.RepinDeclarationError, match="not in the final trailer paragraph"):
+        gu.commit_repins(repo, "HEAD")
+
+
+# 702's 44736fbce5 layout: the Repin-Sim trailer alone, a blank line, then Co-Authored-By
+F702_MSG = ("terrobj.cpp: restore CRLF line endings; declare sim repin\n\n"
+            "Repin-Sim: mc2_10 -- fence segment footprint (OWNERFB-09)\n\n"
+            "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\n")
+MIXED_MSG = "x\n\nRepin-Sim: mc2_10 -- why\nnot a trailer line\nCo-Authored-By: a <b@c>\n"
+
+
+@pytest.mark.parametrize("msg", [F702_MSG, MIXED_MSG, "Repin-Sim: mc2_10 -- subject line\n",
+                                 "x\n\nRepin-Sim: mc2_10 -- why\n", "x\n\nRepin-Sim: mc2_10 -- why\nCo-Authored-By: a <b@c>\n"])
+def test_parser_agrees_with_git_trailers_or_refuses(repo, msg):
+    sha = _commit_msg(repo, msg)
+    git_sees = gu.git_out(repo, "log", "-1", "--format=%(trailers:key=Repin-Sim,valueonly)", sha).strip()
+    try:
+        ours = gu.commit_repins(repo, sha)
+    except gu.RepinDeclarationError:
+        assert msg in (F702_MSG, MIXED_MSG, "Repin-Sim: mc2_10 -- subject line\n")   # refused: never a silent empty set
+        return
+    assert git_sees.startswith("mc2_10") and ours == {"mc2_10"}
 
 
 def test_repin_trailer_block_still_declared(repo):
@@ -113,13 +135,16 @@ def test_prose_mentions_are_not_declarations():
     assert gu.parse_repin_message("fix the Repin-Sim parser\n- Repin-Sim lines anywhere\n") == set()
 
 
-def test_repin_stale_declared_range_with_a2490_layout_selects_the_missions(repo, monkeypatch, capsys):
+def test_repin_stale_declared_range_with_a2490_layout_refuses(repo, monkeypatch, capsys):
     import repin_stale
     _commit_msg(repo, A2490_MSG)
     monkeypatch.setattr(repin_stale, "ROOT", repo)
+    monkeypatch.setattr(repin_stale, "scan", lambda: (_ for _ in ()).throw(AssertionError("must refuse before scanning")))
+    assert repin_stale.main(["--declared", "HEAD~1..HEAD", "--only", "mc2_10"]) == 2
+    assert "not in the final trailer paragraph" in capsys.readouterr().out
+    _commit_msg(repo, "fixed\n\nRepin-Sim: mc2_10 -- why\nCo-Authored-By: a <b@c>\n")
     monkeypatch.setattr(repin_stale, "scan", lambda: [])
-    repin_stale.main(["--declared", "HEAD~1..HEAD", "--only", "mc2_10"])
-    assert "REFUSED" not in capsys.readouterr().out
+    assert repin_stale.main(["--declared", "HEAD~1..HEAD", "--only", "mc2_10"]) == 0
 
 
 def test_repin_stale_declared_range_declaring_nothing_refuses(repo, monkeypatch, capsys):
@@ -134,7 +159,7 @@ def test_repin_stale_declared_range_declaring_nothing_refuses(repo, monkeypatch,
     assert "names no mission" in capsys.readouterr().out
 
 
-def test_main_red_alarm_reads_repin_lines_outside_the_trailer_block(repo):
+def test_main_red_alarm_flags_repin_lines_outside_the_trailer_block(repo):
     import main_red_alarm
     base = gu.git_out(repo, "rev-parse", "HEAD")
     pin = os.path.join(repo, "tests", "smoke", "sim_determinism")
@@ -143,7 +168,12 @@ def test_main_red_alarm_reads_repin_lines_outside_the_trailer_block(repo):
         open(os.path.join(pin, m + ".json"), "w").write("{}\n")
     _run(repo, "add", "-A")
     _commit_msg(repo, A2490_MSG)
-    assert main_red_alarm.undeclared_repins(repo, base, "HEAD") == []
+    assert any("malformed" in p and "final trailer paragraph" in p for p in main_red_alarm.undeclared_repins(repo, base, "HEAD"))
+    good = gu.git_out(repo, "rev-parse", "HEAD")
+    open(os.path.join(pin, "mc2_16.json"), "w").write("{ }\n")
+    _run(repo, "add", "-A")
+    _commit_msg(repo, "ok\n\nRepin-Sim: mc2_16 -- why\nCo-Authored-By: a <b@c>\n")
+    assert main_red_alarm.undeclared_repins(repo, good, "HEAD") == []
     open(os.path.join(pin, "mc2_10.json"), "w").write("{ }\n")
     _run(repo, "add", "-A")
     _commit_msg(repo, "bad\n\nRepin-Sim: -- no mission\n")
