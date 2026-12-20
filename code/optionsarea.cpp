@@ -751,7 +751,8 @@ void OptionsGraphics::drawPanel()
 		const char* help = nullptr;
 
 		// Presets row (main page) with the ACCESSIBILITY and ADVANCED buttons; each of those pages shows only its title and BACK.
-		const float advW = 80.f * kx, accW = 110.f * kx;
+		const float advW = gl::kPageBtnW * kx, accW = gl::kAccW * kx;
+		const float btnGap = gl::kPageBtnGap * kx;
 		const auto pageButton = [&]() {
 			if (advancedPage || controlsPage || accessPage)
 			{
@@ -762,17 +763,17 @@ void OptionsGraphics::drawPanel()
 					help = "Back to the main graphics options.";
 				return;
 			}
-			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW * 2.f - accW - 8.f * kx);
+			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW * 2.f - accW - 2.f * btnGap);
 			if (ImGui::Button("ACCESSIBILITY", ImVec2(accW, 0.f)))
 				accessPage = true;
 			if (ImGui::IsItemHovered())
 				help = "Options for players sensitive to flashing light, or with low vision, hearing or motor needs. Each is off until you change it.";
-			ImGui::SameLine(0.f, 4.f * kx);
+			ImGui::SameLine(0.f, btnGap);
 			if (ImGui::Button("CONTROLS", ImVec2(advW, 0.f)))
 				controlsPage = true;
 			if (ImGui::IsItemHovered())
 				help = "Camera, pilot mode and game options.";
-			ImGui::SameLine(0.f, 4.f * kx);
+			ImGui::SameLine(0.f, btnGap);
 			if (ImGui::Button("ADVANCED", ImVec2(advW, 0.f)))
 				advancedPage = true;
 			if (ImGui::IsItemHovered())
@@ -791,10 +792,10 @@ void OptionsGraphics::drawPanel()
 			const gp::Preset active = shown.preset;
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("PRESETS");
-			const float bw = 62.f * kx;
+			const float bw = gl::kPresetW * kx;
 			for (int i = 0; i < 5; ++i)
 			{
-				ImGui::SameLine(i == 0 ? 70.f * kx : 0.f, i == 0 ? -1.f : 4.f * kx);
+				ImGui::SameLine(i == 0 ? gl::kPresetX0 * kx : 0.f, i == 0 ? -1.f : gl::kPresetGap * kx);
 				const bool on = (static_cast<int>(active) == i);
 				ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
 				ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.f, 1.f, 1.f, 1.f) : amber);
@@ -813,7 +814,7 @@ void OptionsGraphics::drawPanel()
 			// An automatic choice says so until the player saves a setting from this screen.
 			if (aq::g_chosen.active && active == aq::g_chosen.pick.preset)
 			{
-				ImGui::SameLine(0.f, 6.f * kx);
+				ImGui::SameLine(0.f, gl::kHdrNoteGap * kx);
 				ImGui::AlignTextToFramePadding();
 				ImGui::TextColored(amberDim, "chosen for your card");
 				if (ImGui::IsItemHovered())
