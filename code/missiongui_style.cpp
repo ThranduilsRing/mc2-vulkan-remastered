@@ -21,6 +21,7 @@
 #include "wasd_layout.h"
 #include "gameos_debug_keys.h"
 #include "Gates/render_options.h"
+#include "waypoint_latch.h"
 
 namespace {
 // Bounded, NUL-terminated copy (replaces MSVC-only strncpy_s(_TRUNCATE) so the Linux box build compiles).
