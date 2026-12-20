@@ -1580,6 +1580,7 @@ void MechLabScreen::swapVariant()
 {
 	locResetViewState();
 	// variant changed
+	const std::string previousName = varName;
 	varName = variantList.EditBox().entry();
 
 	// GAMEPLAY-10: a canon-only label shows its readout and puts the edit box back; the loadout is never assigned.
@@ -1592,8 +1593,8 @@ void MechLabScreen::swapVariant()
 			if ( !sel.assignVariant && sel.readout )
 			{
 				canonReadout = sel.readout->label + ": " + mc2canon::readoutText( *sel.readout ) + " (reference only)";
-				variantList.EditBox().setEntry( pVariant->getName() );
-				varName = pVariant->getName();
+				variantList.EditBox().setEntry( previousName );	// the last real selection, not the draft's retained name
+				varName = previousName;
 				return;
 			}
 		}
@@ -2718,7 +2719,7 @@ void MechLabScreen::endDragLocation()
 	else if ( mc2::components::restoreGridDrag( bDragLeft, false,
 		panel < 0 && componentListBox.pointInside( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) ), false ) )
 	{	// a drop on empty space or a refused drop returns to its slot; a row dropped on the inventory list stays removed (legacy grid endDrag)
-		addComponent( pDragComponent, selI, selJ );
+		addComponent( pDragComponent, selI, selJ, dragBodyLocation );
 		pSelectedComponent = pDragComponent;
 	}
 	else if ( -1 == componentListBox.GetSelectedItem() && -1 == selI )
@@ -2726,6 +2727,7 @@ void MechLabScreen::endDragLocation()
 	updateDiagram();
 	pDragComponent = nullptr;
 	bDragLeft = 0;
+	dragBodyLocation = -1;
 }
 
 void MechLabScreen::updateLocationInput()
@@ -2739,11 +2741,12 @@ void MechLabScreen::updateLocationInput()
 	{
 		if ( mc2::components::restoreGridDrag( bDragLeft, false, false, true ) )
 		{
-			addComponent( pDragComponent, selI, selJ );
+			addComponent( pDragComponent, selI, selJ, dragBodyLocation );
 			pSelectedComponent = pDragComponent;
 		}
 		pDragComponent = nullptr;
 		bDragLeft = false;
+		dragBodyLocation = -1;
 		dragCancelled = true;
 		updateDiagram();
 		return;
@@ -2806,6 +2809,7 @@ void MechLabScreen::updateLocationInput()
 				dragStarted = true;
 				pSelectedComponent = it.comp;
 				bDragLeft = true;
+				dragBodyLocation = dragPanel;
 				removeComponent( it.x, it.y );
 				setComponent( it.comp );
 				updateDiagram();

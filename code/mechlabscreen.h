@@ -82,6 +82,7 @@ class MechLabScreen: public LogisticsScreen
 		LogisticsComponent*	pSelectedComponent;
 		long				selI;
 		long				selJ;
+		int					dragBodyLocation = -1; // body location a location drag started from (-1: classic grid / no drag)
 
 		ComponentIconListBox	componentListBox;
 		aComboBox				variantList;
