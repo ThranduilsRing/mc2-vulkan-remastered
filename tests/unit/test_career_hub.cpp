@@ -58,7 +58,7 @@ TEST_CASE("Career hub (astra r2 HIGH): a random board never offers the opening m
     const auto skip = hub.find("state.order == Order::random && offer.source.mission == openingMission");
     REQUIRE(offers != std::string::npos); REQUIRE(skip != std::string::npos);
     CHECK(offers < skip);
-    CHECK(skip < hub.find("Pick contract"));                                    // filtered before the pick button exists
+    CHECK(skip < hub.find("ImGui::Button(\"Pick contract\")"));                                    // filtered before the pick button exists
 }
 
 TEST_CASE("Career hub (astra r2 MED): a loaded active career keeps its window when the preview preference is off") {
