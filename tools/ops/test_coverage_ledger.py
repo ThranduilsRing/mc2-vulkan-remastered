@@ -129,3 +129,25 @@ def test_large_file_splits_and_is_covered_only_when_all_parts_collected(env, mon
             assert states()["code/big.cpp"] != "covered"
     cl.collect()
     assert states()["code/big.cpp"] == "covered"
+
+
+def test_long_line_text_is_never_dropped_and_every_part_is_required(env, monkeypatch):
+    # Astra HIGH 12-19 #122: text past column 400 was cut before review yet the whole blob was credited
+    tail = "DEFECT_AFTER_COL_400"
+    line = "x" * 1000 + tail
+    rows = "\n".join(cl.chunks_of("int a;\n" + line + "\nint b;\n")[k][2] for k in range(len(cl.chunks_of("int a;\n" + line + "\nint b;\n"))))
+    assert tail in rows and "[cut]" not in rows
+    assert "".join(r.split("|", 1)[1] for r in rows.splitlines() if r.startswith("2")) == line
+    monkeypatch.setattr(cl, "SHARD_BYTES", 600)
+    put(env, "code/long.cpp", "int a;\n" + line + "\n")
+    g(env, "add", "code/long.cpp"); g(env, "commit", "-qm", "long")
+    cl.feed(cl.DEFAULT_PASS, 100, dry=False)
+    parts = [f for f in sorted(cl.SHARDS.glob("3-cov-*.txt")) if "code/long.cpp" in f.read_text(encoding="utf-8")]
+    assert len(parts) >= 2
+    for i, sc in enumerate(parts):
+        (cl.OUT / f"{sc.stem}.md").write_text("BULK x: DEFECT=0 QUESTION=0\n", encoding="utf-8")
+        if i < len(parts) - 1:
+            cl.collect()
+            assert states()["code/long.cpp"] != "covered"
+    cl.collect()
+    assert states()["code/long.cpp"] == "covered"
