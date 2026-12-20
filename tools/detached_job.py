@@ -11,7 +11,7 @@ parent's job object when allowed), which writes <jobs>/<name>.json (pid, cmd, lo
   py -3 tools/detached_job.py run [--name N] ... -- <command...>   start-or-attach, then wait (what gate_wait.py and laptop_gate.py use)
 
 `start`/`run` with a NAME whose job is still running re-attach instead of relaunching, so a resumed agent never starts a second copy.
-State dir: G:/mc2-tmp/jobs (env MC2_JOBS_DIR overrides; used by the tests).
+State dir: F:/mc2-tmp/jobs (env MC2_JOBS_DIR overrides; used by the tests).
 """
 import argparse
 import json
@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 from verified import ledger_lock
@@ -49,14 +50,23 @@ def read_state(name):
         return None
 
 
-def write_state(st):
+def write_state(st, only_run=None):
+    """Replace the snapshot. With `only_run`, write only while the file still belongs to that execution (-> False if it does not)."""
     path = state_path(st["name"])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"
     with ledger_lock(Path(path)):
+        if only_run is not None:
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    if json.load(fh).get("run_id") != only_run:
+                        return False
+            except (OSError, ValueError):
+                return False
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(st, fh, indent=1)
         os.replace(tmp, path)
+    return True
 
 
 def _scripts_on_path():
@@ -85,15 +95,17 @@ def status(name):
 def start(cmd, name=None, log=None, timeout=None, cwd=None):
     """Launch `cmd` under a detached supervisor. A still-running job of the same name is returned untouched (re-attach)."""
     name = name or f"job-{int(time.time())}-{os.getpid()}"
-    cur = status(name)
-    if cur and cur["state"] in ("starting", "running"):
-        return cur
-    log = log or os.path.join(jobs_dir(), name + ".log")
-    os.makedirs(os.path.dirname(os.path.abspath(log)), exist_ok=True)
-    st = {"name": name, "cmd": list(cmd), "cwd": cwd or os.getcwd(), "log": log, "timeout": timeout, "started": time.time(),
-          "state": "starting", "supervisor_pid": None, "pid": None, "rc": None, "ended": None}
-    write_state(st)
-    argv = [sys.executable, os.path.abspath(__file__), "_run", state_path(name)]
+    # Check-and-reserve is one transaction per name: two concurrent starts must never both see "no job" and launch two supervisors.
+    with ledger_lock(Path(state_path(name) + ".launch")):
+        cur = status(name)
+        if cur and cur["state"] in ("starting", "running"):
+            return cur
+        log = log or os.path.join(jobs_dir(), name + ".log")
+        os.makedirs(os.path.dirname(os.path.abspath(log)), exist_ok=True)
+        st = {"name": name, "cmd": list(cmd), "cwd": cwd or os.getcwd(), "log": log, "timeout": timeout, "started": time.time(),
+              "state": "starting", "supervisor_pid": None, "pid": None, "rc": None, "ended": None, "run_id": uuid.uuid4().hex}
+        write_state(st)
+    argv = [sys.executable, os.path.abspath(__file__), "_run", state_path(name), st["run_id"]]
     kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     if os.name == "nt":
         flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
@@ -151,35 +163,46 @@ def _kill_tree(pid):
     proc.kill_tree(pid)
 
 
-def supervise(path):
-    """Supervisor body (runs detached): start the command, record its pid, wait, record the exit code."""
+def supervise(path, run_id=None):
+    """Supervisor body (runs detached): start the command, record its pid, wait, record the exit code.
+    `run_id` is the execution start() reserved; a supervisor whose run is no longer the file's never runs or writes anything."""
     with open(path, encoding="utf-8") as fh:
         st = json.load(fh)
+    run_id = run_id or st.get("run_id")
+    if st.get("run_id") != run_id:
+        return 0
     st["supervisor_pid"] = os.getpid()
     rc = 127
     try:
         flags = (CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
         with open(st["log"], "ab") as out:
-            kw = dict(stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=st["cwd"])
+            _scripts_on_path()
+            import console_child
+            kw = dict(stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=st["cwd"], env=console_child.scratch_env())
             if os.name == "nt":
                 kw["creationflags"] = flags
             else:
                 kw["start_new_session"] = True
             # background-launch: allow runs the merge-window build/gate command a caller gave (gate_wait/laptop_gate), CREATE_NO_WINDOW, never the game
             p = subprocess.Popen(st["cmd"], **kw)
-            st.update(pid=p.pid, state="running")
-            write_state(st)
             try:
+                st.update(pid=p.pid, state="running")
+                write_state(st, only_run=run_id)
                 rc = p.wait(timeout=st.get("timeout"))
             except subprocess.TimeoutExpired:
                 _kill_tree(p.pid)
                 p.wait()
                 rc = 124
+            except BaseException as exc:   # e.g. a ledger-lock timeout on the running snapshot: never leave the command running untracked
+                _kill_tree(p.pid)
+                p.wait()
+                rc = 125
+                out.write(f"detached_job: supervisor fault, command killed: {exc!r}\n".encode())
     except OSError as exc:
         with open(st["log"], "ab") as out:
             out.write(f"detached_job: cannot start {st['cmd']}: {exc}\n".encode())
     st.update(state="done", rc=rc, ended=time.time())
-    write_state(st)
+    write_state(st, only_run=run_id)
     return 0
 
 
@@ -201,9 +224,10 @@ def main(argv=None):
     p.add_argument("--timeout", type=float)
     p = sub.add_parser("_run")
     p.add_argument("path")
+    p.add_argument("run_id", nargs="?")
     a = ap.parse_args(argv)
     if a.verb == "_run":
-        return supervise(a.path)
+        return supervise(a.path, a.run_id)
     if a.verb in ("start", "run"):
         cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
         if not cmd:
