@@ -237,3 +237,17 @@ def test_commits_behind_counts_first_parent_only(monkeypatch):
     monkeypatch.setattr(rs, "git", lambda *a: seen.append(a) or ("commit" if a[0] == "cat-file" else "7"))
     assert rs.commits_behind("abc") == 7
     assert "--first-parent" in seen[-1] and seen[-1][-1] == "abc..HEAD"
+
+
+def test_malformed_baseline_fails_audit(tmp_path, monkeypatch, capsys):
+    det, sv = tmp_path / "det", tmp_path / "sv"
+    det.mkdir()
+    sv.mkdir()
+    (sv / "mc2_01.json").write_text("{not json")
+    (det / "mc2_01.json").write_text("[1]")
+    rows = rs.scan(str(det), str(sv))
+    assert sorted((r["kind"], r["mission"]) for r in rows if r.get("invalid")) == [("determinism", "mc2_01"), ("saveload", "mc2_01")]
+    real_scan = rs.scan
+    monkeypatch.setattr(rs, "scan", lambda: real_scan(str(det), str(sv)))
+    assert rs.main(["--check-valid", "--only", "mc2_01", "--install", "x"]) == 1
+    assert "INVALID" in capsys.readouterr().out

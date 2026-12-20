@@ -70,6 +70,7 @@ def parse_reports(text, mission):
             if fm and cur is not None:
                 cur['frames'].append(fm.groups())
         if len(accs) < 2:
+            others[f'incomplete data race (truncated report, {len(accs)} access) {mission}'] += 1
             continue
         a, b = accs[0], accs[1]
         ao, bo = ours(a['frames']), ours(b['frames'])
@@ -110,7 +111,11 @@ def render_md(title, deduped, others, census, files, frames_note=''):
     for i, (p, fix, run) in enumerate(HISTORY, 1):
         L.append(f'| {i} | {p} | {fix} | {run} |')
     L += ['', '## 2. Residual pairs on this run', '']
-    if not deduped:
+    incomplete = sum(v for k, v in others.items() if k.startswith('incomplete data race'))
+    if incomplete:
+        L.append(f'INCOMPLETE: {incomplete} truncated data-race warning(s) could not be parsed; the absence of pairs below proves nothing.')
+        L.append('')
+    if not deduped and not incomplete:
         L.append('None: no data-race report in the run (setup-noise suppressions in tools/box/tsan.supp are third-party only).')
     else:
         L += ['| # | Write | Read | Data | Reports | Missions |', '|---|---|---|---|---|---|']
@@ -156,7 +161,7 @@ def main(argv=None):
     else:
         sys.stdout.write(md)
     print(f'pairs={len(deduped)} reports={len(races)} other={sum(others.values())} census_sites={len(census)}', file=sys.stderr)
-    return 0
+    return 1 if any(k.startswith('incomplete data race') for k in others) else 0
 
 
 if __name__ == '__main__':
