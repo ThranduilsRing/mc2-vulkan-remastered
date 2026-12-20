@@ -136,3 +136,12 @@ def test_close_sheet_is_two_panels_per_row(tmp_path):
     assert len(sheets) == 2
     im = Image.open(sheets[0])
     assert im.width == 2 * gcs.THUMB_W and im.height == 2 * (gcs.CAPTION_H + round(gcs.THUMB_W * 34 / 64))
+
+
+def test_gap_rows_do_not_overwrite_the_pass_scope():
+    # the window line lists "gap:VKIsl.Vegetation=0.000" after "VKIsl.Vegetation=6.8": it read as 0 ms (860)
+    line = (b'[VK_GPU_PASSES v1] frame=122 n=120 span_ms=14.0 sum_ms=1 unattributed_ms=0 scopes=3 dropped=0 overflow=0 pose=- max_frame_ms=1 '
+            b'max_scope=x:1 | VKIsl.VegCull=0.050(x1.0) VKIsl.Vegetation=6.810(x1.0) gap:VKIsl.VegCull=0.001(x1.0) gap:VKIsl.Vegetation=0.000(x1.0)')
+    m = gcs.WINDOW.search(line)
+    scopes = {k.decode(): float(v) for k, v in gcs.SCOPE.findall(m.group(5))}
+    assert scopes == {'VKIsl.VegCull': 0.05, 'VKIsl.Vegetation': 6.81}
