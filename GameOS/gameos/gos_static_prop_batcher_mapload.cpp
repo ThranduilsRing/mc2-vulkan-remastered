@@ -19,6 +19,9 @@
 #include "load_scope.h"
 #include "../../mclib/prewarm.h"
 
+// TREE-TT-3: the model-override species ("jacaranda_tree": the first directory of the model source path) of every tree LOD type, for the tet proxy sidecar lookup.
+static std::unordered_map<uint32_t, std::string> s_treeSpecies;
+
 namespace { PropLodEvaluation s_lodEvaluated; }
 
 // A TREE_LOD error also goes to the owner-install diagnostic trace (default LOAD_TRACE tag), where stderr is not kept.
@@ -154,7 +157,7 @@ void GpuStaticPropBatcher::onMapUnload() {
     s_materialGpuSidecarValid = false;
     s_sortedPacketOrder.clear(); s_alphaOffCmdCount = s_alphaOnCmdCount = 0;
     s_bucketsByType.clear(); s_persistentStaticStore.clear();
-    s_lodGroups.clear(); s_lodTargetUses.clear(); s_lodMembers.clear(); s_lodState.clear();
+    s_lodGroups.clear(); s_lodTargetUses.clear(); s_lodMembers.clear(); s_lodState.clear(); s_treeSpecies.clear();
     s_persistentLodSlots.clear();
     s_lodEvaluated.clear();
     s_persistentStaticGen = s_staticBaseBuiltGen = 0xFFFFFFFFFFFFFFFFull;
@@ -514,6 +517,13 @@ static void publishLodGroup(uint32_t base, const PropLodGroup& g, bool tree) {
 }
 // Publish end.
 
+bool mc2_static_prop_tree_species(uint32_t typeID, std::string& species) {
+    const auto it = s_treeSpecies.find(typeID);
+    if (it == s_treeSpecies.end()) return false;
+    species = it->second;
+    return true;
+}
+
 void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree, std::string_view modelName) {
     const int count = static_cast<int>(std::min(shapes.size(), distances.size()));
     if (shapes.empty() || !shapes[0] || count < 2) return;
@@ -614,6 +624,13 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
         }
         if (g.count > 1) {
             publishLodGroup(base[n], g, tree);
+            if (tree) {
+                const size_t space = modelName.rfind(' '), slash = modelName.find('/', space == std::string_view::npos ? 0 : space + 1);
+                if (slash != std::string_view::npos) {
+                    const std::string species(modelName.substr(space == std::string_view::npos ? 0 : space + 1, slash - (space == std::string_view::npos ? 0 : space + 1)));
+                    for (int k = 0; k < g.count; ++k) s_treeSpecies[g.target[k]] = species;
+                }
+            }
             mc2::fmt::print_err("[{}] group base={} lods={} d1={} d2={} d3={} d4={} box_y={}..{}\n", tag, mc2::fmt::as_u32(base[n]), mc2::fmt::as_i32(g.count),
                 (g.dist[1]), (g.dist[2]), (g.dist[3]), (g.dist[4]), shapes[0]->minBox.y, shapes[0]->maxBox.y);
         }

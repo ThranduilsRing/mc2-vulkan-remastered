@@ -90,6 +90,7 @@ TEST_CASE("rt scene: sun consumer coexists with selftest and excludes unsafe cas
     CHECK(tlasKeepsInstance(kMaskMover, true));
     CHECK_FALSE(tlasKeepsInstance(kMaskStatic, true));             // terrain and the untextured/other statics: dead for the sun ray
     CHECK(tlasKeepsInstance(kMaskStatic, false));                  // the self-test keeps every instance
+    CHECK(tlasKeepsInstance(kMaskTetProxy, true));                 // the tet canopy proxy hull is a sun-ray caster (TREE-TT-3)
     float placement[16];
     model(0, 0, 0, placement);
     const PropPlacement props[] = {{1, 0x100001, placement, 4}, {1, 0x100001, placement, 0}};
