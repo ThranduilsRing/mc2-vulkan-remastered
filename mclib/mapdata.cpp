@@ -595,6 +595,16 @@ void MapData::calcWater (float wDepth, float sDepth, float aDepth)
 		currentVertex++;		//Do not flip odd here so each row starts opposite the previous
 	}
 
+    // Refresh the boundary vertices without consuming animation RNG.
+    const long side = Terrain::realVerticesMapSide;
+    for (long i = 0; i < side; ++i)
+    {
+        auto& right = blocks[i * side + side - 1];
+        auto& bottom = blocks[(side - 1) * side + i];
+        right.water = (right.water & 0xc0) | (right.elevation < wDepth ? 1 : 0);
+        bottom.water = (bottom.water & 0xc0) | (bottom.elevation < wDepth ? 1 : 0);
+    }
+
 	Terrain::waterElevation = wDepth + sDepth;
 	waterDepth = wDepth;
 	shallowDepth = sDepth;
@@ -636,6 +646,16 @@ void MapData::recalcWater (void)
 
 		currentVertex++;		//Do not flip odd here so each row starts opposite the previous
 	}
+
+    // Refresh the boundary vertices without consuming animation RNG.
+    const long side = Terrain::realVerticesMapSide;
+    for (long i = 0; i < side; ++i)
+    {
+        auto& right = blocks[i * side + side - 1];
+        auto& bottom = blocks[(side - 1) * side + i];
+        right.water = (right.water & 0xc0) | (right.elevation < waterDepth ? 1 : 0);
+        bottom.water = (bottom.water & 0xc0) | (bottom.elevation < waterDepth ? 1 : 0);
+    }
 }	
 
 //---------------------------------------------------------------------------

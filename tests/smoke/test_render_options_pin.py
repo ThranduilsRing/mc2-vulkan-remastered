@@ -250,3 +250,20 @@ def test_high_reflection_stays_the_live_full_res_planar_pass():
     assert not re.search(r"^ {4}reflectThisFrame\s*=\s*false;", run, re.M)
     assert re.search(r"if \(reflect_bake_active\(\)\) reflectThisFrame = false;", run)
     assert "image.extent = live ? planar : VkExtent3D{1,1,1};" in images  # owner 12-03 "Just keep it": live planar at half res
+
+
+@pytest.mark.parametrize("routine,depth", [("calcWater", "wDepth"), ("recalcWater", "waterDepth")])
+def test_water_boundary_flags_are_refreshed_without_random_draws(routine, depth):
+    """Static contract: both skipped edges refresh wetness without advancing sim RNG."""
+    source = (ROOT / "mclib/mapdata.cpp").read_text(encoding="utf-8")
+    body = source.split("void MapData::" + routine + " (", 1)[1]
+    body = body.split("\n}\t", 1)[0]
+    edge = body.split("// Refresh the boundary vertices without consuming animation RNG.", 1)
+    assert len(edge) == 2, "last row and column retain stale water flags"
+    edge = edge[1]
+    assert "for (long i = 0; i < side; ++i)" in edge
+    assert "blocks[i * side + side - 1]" in edge
+    assert "blocks[(side - 1) * side + i]" in edge
+    for name in ("right", "bottom"):
+        assert f"{name}.water = ({name}.water & 0xc0) | ({name}.elevation < {depth} ? 1 : 0);" in edge
+    assert "RollDice" not in edge
