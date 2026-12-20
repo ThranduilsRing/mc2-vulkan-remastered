@@ -324,6 +324,8 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			const std::string who = mech->getVariant() ? mech->getVariant()->getName() : mech->getFileName();
 			MC2_LOG(Core, Error, "[DROP_FAIL] mech={} reason={}", who, reason);
 			notDeployed.push_back( std::format( "{} ({})", who, reason ) );
+			// No mover carries it into the mission, so the victory clear-out of the force group would delete it: it stays in the inventory, pilot freed.
+			LogisticsData::instance->removeMechFromForceGroup( mech, true );
 		};
 		for (auto & iter : list) {
 			scaled = vector;
@@ -458,8 +460,7 @@ void Logistics::initializeLogData()
 			LogisticsPilot* pPilot = LogisticsData::instance->getPilot(pMover->getPilot()->getName()).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 
 			DWORD base, highlight1, highlight2;
-			(static_cast<Mech3DAppearance*>(pMover->getAppearance()))->getPaintScheme( highlight1,
-				highlight2, base );
+			(static_cast<Mech3DAppearance*>(pMover->getAppearance()))->getPaintScheme( base, highlight1, highlight2 );
 			
 			
 			if ( pMover->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE )

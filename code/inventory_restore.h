@@ -82,8 +82,10 @@ inline Decision decide(const Saved& saved, const std::vector<Candidate>& candida
     const auto nameAndChassis = [&](const Candidate& c) { return sameText(c.variant, saved.variant) && (!hasChassis || sameChassis(c.chassisPath, saved.chassis)); };
     if (auto i = find([&](const Candidate& c) { return nameAndChassis(c) && packAgrees(c, saved) && (!saved.designer || c.designer == *saved.designer); }))
         return {Match::Exact, *i};
-    if (auto i = find([&](const Candidate& c) { return nameAndChassis(c) && packAgrees(c, saved); })) return {Match::Exact, *i};
-    if (auto i = find(nameAndChassis)) return {Match::Exact, *i};
+    // A saved custom loadout that only finds a stock (designer) variant of the same name comes back on the stock loadout and is reported.
+    const auto kindOf = [&](std::size_t i) { return saved.designer && !*saved.designer && candidates[i].designer ? Match::StockFallback : Match::Exact; };
+    if (auto i = find([&](const Candidate& c) { return nameAndChassis(c) && packAgrees(c, saved); })) return {kindOf(*i), *i};
+    if (auto i = find(nameAndChassis)) return {kindOf(*i), *i};
     if (hasChassis) {
         if (auto i = find([&](const Candidate& c) { return c.designer && sameChassis(c.chassisPath, saved.chassis) && packAgrees(c, saved); }))
             return {Match::StockFallback, *i};
