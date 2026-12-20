@@ -320,6 +320,34 @@ def resave_env(save_at: int, load_at: int) -> dict:
     return dict(sd.GATES, MC2_SMOKE_FREEZE_ANIM="1", MC2_BOOT_QUICKSAVE_AT=str(save_at), MC2_BOOT_QUICKLOAD_AT=str(load_at))
 
 
+LIVENESS_MARKER = "[host-lease]"   # run_smoke's lease wait prints this every 30 s; the row watchdog counts it as output
+
+
+def run_streaming(cmd, timeout=None, **kw):
+    """subprocess.run(stdout=PIPE, stderr=STDOUT) that forwards each host-lease wait line as it appears, so a row queued behind a lane
+    lease is not killed as a HANG (12-20). The lease wait has its own bound (HOST_LEASE timeout, 600 s), so a real deadlock still dies."""
+    import threading
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **kw)
+    lines = []
+
+    def pump():
+        for line in proc.stdout:
+            lines.append(line)
+            if LIVENESS_MARKER in line:
+                print(line.rstrip(), flush=True)
+    t = threading.Thread(target=pump, daemon=True)
+    t.start()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        proc.kill()
+        proc.wait()
+        t.join(5)
+        raise subprocess.TimeoutExpired(cmd, timeout, output="".join(lines)) from exc
+    t.join()
+    return subprocess.CompletedProcess(cmd, proc.returncode, "".join(lines), None)
+
+
 def run_fixture(mission: str, save_at: int, load_at: int, deploy: bool, out: str | None, duration: int = 28, plant: str | None = None,
                 install: str = sd.INSTALL_DIR, save_dir: str | None = None, ref_exe: str | None = None, ref_commit: str | None = None,
                 sim_speed: int = 1, headless: bool = False, continuation: bool = False, extra_env: dict | None = None):
@@ -352,10 +380,10 @@ def run_fixture(mission: str, save_at: int, load_at: int, deploy: bool, out: str
         os.remove(os.path.join(sdir, "testgame.ims"))
     if plant:
         shutil.copy2(plant, os.path.join(sdir, "testgame.ims"))
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "run_smoke.py"), "--mission", mission, "--duration", str(duration),
+    r = run_streaming([sys.executable, os.path.join(ROOT, "scripts", "run_smoke.py"), "--mission", mission, "--duration", str(duration),
                         *smoke_target(install, ref_exe, ref_commit), "--keep-logs", *speed_args(sim_speed),
                         # headless: no window or GPU; the run ends on a tick budget past the quickload and its re-save
-                        *(["--headless", "--ticks", str(headless_ticks)] if headless else [])], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                        *(["--headless", "--ticks", str(headless_ticks)] if headless else [])], env=env,
                        timeout=RUN_TIMEOUT, **console_child.child_kwargs(redirected=True))
     with open(os.path.join(dest, "runner.txt"), "w", encoding="utf-8") as fh:
         fh.write(r.stdout)
