@@ -3,7 +3,7 @@ aggregate (nested-subset, area-preserving) leaf-card LOD, far proxy, coverage ga
 
   py -3 tools/tree_foliage_cook.py <source_lod0.glb> <texture_dir> <out_dir> [--sheet]
   py -3 tools/tree_foliage_cook.py <source_lod0.glb> <texture_dir> <out_dir> --recook-lod0 [CAP_TRIS] [--sheet]
-  py -3 tools/tree_foliage_cook.py --tet-proxy <species_lod2.glb> <texture_dir> <out_dir> [--species NAME] [--proofs DIR] [--ncell N]
+  py -3 tools/tree_foliage_cook.py --tet-proxy <species_lod2.glb> <texture_dir> <out_dir> [--species NAME] [--proofs DIR] [--ncell N] [--no-fit]
 
 LOD0 is the source file copied unchanged. Writes lod1..lod3 and far next to it, a
 <stem>.report.json and (with --sheet) a contact sheet. Exits 1 if any gate misses.
@@ -798,6 +798,38 @@ def proxy_optical_depth(p, o, d, chunk=128):
     return tau
 
 
+def chord_matrix(p, o, d, chunk=500):
+    """Sparse (rays, tets) chord lengths, so tau = L @ sigma for any sigma (the linear map the sigma fit works in)."""
+    nrm, off = _planes(p)
+    o = np.asarray(o, np.float64)
+    rows = []
+    for s in range(0, len(o), chunk):
+        te, tx, _ = _chords(nrm, off, o[s:s + chunk], np.asarray(d, np.float64))
+        L = np.maximum(tx - te, 0)
+        L[~np.isfinite(L)] = 0
+        rows.append(sp.csr_matrix(L))
+    return sp.vstack(rows).tocsr()
+
+
+TET_FIT_ITERS = 60
+TET_SIGMA_FLOOR = 1e-6               # fitted sigma stays strictly positive
+
+
+def fit_sigma(proxy, L, T, iters=TET_FIT_ITERS):
+    """Per-tet sigma >= 0 minimizing sum (exp(-L sigma) - T)^2 over the training rays, started at the voxel density.
+    L (rays,tets) chord lengths, T the brute-force beam transmittance of the same rays."""
+    from scipy.optimize import least_squares
+    s0 = proxy['dens'].astype(np.float64)
+
+    def res(s):
+        return np.exp(-(L @ s)) - T
+
+    def jac(s):
+        return -sp.diags(np.exp(-(L @ s))) @ L
+    r = least_squares(res, s0, jac=jac, bounds=(0, np.inf), method='trf', tr_solver='lsmr', max_nfev=iters)
+    return dict(proxy, sigma=np.maximum(r.x, TET_SIGMA_FLOOR).astype(np.float32), gain=1.0)
+
+
 def walk_optical_depth(p, o, d, step_cap=4096):
     """One ray through the tet mesh by face adjacency (the TT-3 runtime pattern: find the entry tet, step to the neighbour
     across the exit face, re-enter via the next hull face when the ray leaves the mesh)."""
@@ -819,6 +851,8 @@ def walk_optical_depth(p, o, d, step_cap=4096):
 
 # --------------------------------------------------------------------------- tet proxy offline check
 TET_TRAIN_DIRS = ((20., 55.), (140., 40.), (260., 70.))                    # (azimuth, sun elevation) used to fit the single gain
+TET_FIT_DIRS = tuple((float(a), float(e)) for a in range(20, 360, 40) for e in (25, 45, 65, 80))   # per-tet sigma fit; disjoint from EVAL
+TET_FIT_RAYS = 3000
 TET_EVAL_DIRS = ((60., 35.), (110., 60.), (200., 25.), (300., 50.), (340., 75.))
 TET_SHEET_DIRS = ((30., 60.), (150., 30.))
 TET_HIST_EDGES = (0, .05, .10, .15, .20, .25, .30, .40, .50, 1.0001)
@@ -851,8 +885,8 @@ def _lookup(ref, o, res):
 
 
 def tet_rays(leafmodel, proxy, dirs, nrays, rng, res):
-    """tau (gain as stored), brute beam T, brute single-ray T for random sun rays over the hull's projected bounding box."""
-    tau, tb, t1 = [], [], []
+    """Chord matrix (rays, tets) plus brute beam T and single-ray T for random sun rays over the hull's projected bounding box."""
+    Ls, tb, t1 = [], [], []
     V = proxy['verts'].astype(np.float64)
     for az, el in dirs:
         ref = _sun_raster(leafmodel, proxy, az, el, res)
@@ -860,11 +894,11 @@ def tet_rays(leafmodel, proxy, dirs, nrays, rng, res):
         x = rng.uniform(xr.min(), xr.max(), nrays)
         y = rng.uniform(yu.min(), yu.max(), nrays)
         o = x[:, None] * ref['r'] + y[:, None] * ref['u']
-        tau.append(proxy_optical_depth(proxy, o, ref['d']))
+        Ls.append(chord_matrix(proxy, o, ref['d']))
         b, s = _lookup(ref, o, res)
         tb.append(b)
         t1.append(s)
-    return np.concatenate(tau), np.concatenate(tb), np.concatenate(t1)
+    return sp.vstack(Ls).tocsr(), np.concatenate(tb), np.concatenate(t1)
 
 
 def tet_error(tau, gain, tb):
@@ -907,8 +941,23 @@ def tet_sheet(leafmodel, proxy, path, res=1024, n=160, tile=256):
     Image.fromarray((np.concatenate(rows, 0).clip(0, 1) * 255).astype(np.uint8)).save(path)
 
 
-def tet_proxy_cook(source, texdir, outdir, proofdir, species=None, ncell=10, nrays=2000, res=1024, log=print):
-    """Cook <species>.tetproxy.bin from a species LOD2 file and measure it against brute-force alpha-cut sun rays."""
+def tet_error_sources(tau, tb):
+    """Where the error lives: signed mean and p95 of |exp(-tau) - T| binned by proxy optical depth and by brute-force T."""
+    e = np.exp(-tau) - tb
+    hit = tau > 0
+    out = dict(by_tau=[], by_brute_T=[])
+    for key, v, edges in (('by_tau', tau, (0, .1, .3, .6, 1, 2, 4, 8, 1e9)), ('by_brute_T', tb, (0, .2, .5, .8, .95, 1.01))):
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            m = hit & (v >= lo) & (v < hi)
+            if m.any():
+                out[key].append(dict(lo=lo, hi=hi if hi < 1e8 else None, n=int(m.sum()), signed_mean=float(e[m].mean()),
+                                     p95_abs=float(np.percentile(np.abs(e[m]), 95))))
+    return out
+
+
+def tet_proxy_cook(source, texdir, outdir, proofdir, species=None, ncell=18, nrays=2000, res=1024, fit=True, log=print):
+    """Cook <species>.tetproxy.bin from a species LOD2 file and measure it against brute-force alpha-cut sun rays.
+    fit=True adds the per-tet sigma fit (trained on TET_FIT_DIRS, scored on the disjoint TET_EVAL_DIRS)."""
     import time
     source, outdir, proofdir = Path(source), Path(outdir), Path(proofdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -923,32 +972,53 @@ def tet_proxy_cook(source, texdir, outdir, proofdir, species=None, ncell=10, nra
     t_build = time.perf_counter() - t1
     rng = np.random.default_rng(1219)
     t2 = time.perf_counter()
-    tau_tr, tb_tr, _ = tet_rays(leaves, proxy, TET_TRAIN_DIRS, nrays, rng, res)
-    tau_ev, tb_ev, tb1_ev = tet_rays(leaves, proxy, TET_EVAL_DIRS, nrays, rng, res)
-    gain = fit_gain(tau_tr, tb_tr)
+    L_tr, tb_tr, _ = tet_rays(leaves, proxy, TET_TRAIN_DIRS, nrays, rng, res)
+    L_ev, tb_ev, tb1_ev = tet_rays(leaves, proxy, TET_EVAL_DIRS, nrays, rng, res)
+    dens = proxy['dens'].astype(np.float64)
+    tau_ev = L_ev @ dens
+    gain = fit_gain(L_tr @ dens, tb_tr)
     rep = dict(species=species, source=str(source), ncell=ncell, cell=proxy['cell'], leaf_cards=sum(len(m['idx']) // 6 for m in leaves['meshes']),
                verts=len(proxy['verts']), tets=len(proxy['tets']), hull_tris=len(proxy['hull']), sigma_mean=float(proxy['dens'].mean()),
-               load_s=round(t_load, 2), build_s=round(t_build, 2), eval_s=round(time.perf_counter() - t2, 2),
+               load_s=round(t_load, 2), build_s=round(t_build, 2),
                gain_fit=gain, rays_per_dir=nrays,
                pass1_gain1=tet_error(tau_ev, 1., tb_ev), pass2_gain_fit=tet_error(tau_ev, gain, tb_ev),
-               single_ray_binary_mean_abs_err_gain_fit=float(np.abs(np.exp(-gain * tau_ev) - tb1_ev)[tau_ev > 0].mean()))
+               single_ray_binary_mean_abs_err_gain_fit=float(np.abs(np.exp(-gain * tau_ev) - tb1_ev)[tau_ev > 0].mean()),
+               error_sources_gain1=tet_error_sources(tau_ev, tb_ev))
     proxy = rescale_gain(proxy, gain)
+    if fit:
+        L_fit, tb_fit, _ = tet_rays(leaves, proxy, TET_FIT_DIRS, TET_FIT_RAYS, np.random.default_rng(7), res)
+        t3 = time.perf_counter()
+        proxy = fit_sigma(proxy, L_fit, tb_fit)
+        rep['fit_s'] = round(time.perf_counter() - t3, 2)
+        tau_f = L_ev @ proxy['sigma'].astype(np.float64)
+        rep['pass3_sigma_fit'] = tet_error(tau_f, 1., tb_ev)
+        rep['error_sources_sigma_fit'] = tet_error_sources(tau_f, tb_ev)
+        rep['fit_rays'] = int(L_fit.shape[0])
+        rep['single_ray_binary_mean_abs_err_sigma_fit'] = float(np.abs(np.exp(-tau_f) - tb1_ev)[tau_f > 0].mean())
+        rep['sigma_fit_min_max_mean'] = [float(proxy['sigma'].min()), float(proxy['sigma'].max()), float(proxy['sigma'].mean())]
+    rep['eval_s'] = round(time.perf_counter() - t2, 2)
     path = outdir / f'{species}.tetproxy.bin'
     t3 = time.perf_counter()
     write_tetproxy(path, proxy)
     rep['write_s'] = round(time.perf_counter() - t3, 3)
-    rep['cook_s'] = round(t_load + t_build + rep['write_s'], 2)
+    rep['cook_s'] = round(t_load + t_build + rep['write_s'] + rep.get('fit_s', 0), 2)
     rep['bin_bytes'] = path.stat().st_size
+    rep['lod2_mesh_bytes'] = geometry_bytes(leaves['meshes'])
+    rep['bin_over_lod2_mesh'] = round(rep['bin_bytes'] / max(1, rep['lod2_mesh_bytes']), 3)
     back = read_tetproxy(path)
     walk = [abs(walk_optical_depth(back, o, d) - proxy_optical_depth(back, o[None], d)[0]) for o, d in
             zip(rng.uniform(back['verts'].min(0), back['verts'].max(0), (100, 3)), (lambda v: v / np.linalg.norm(v, axis=1, keepdims=True))(rng.normal(size=(100, 3))))]
     rep['adjacency_walk_vs_chord_sum_max_abs_diff'] = float(max(walk))
     tet_sheet(leaves, proxy, proofdir / f'{species}.shadowsheet.png', res)
-    rep['killed'] = rep['pass2_gain_fit']['p95_hit'] > TET_KILL_P95
-    (proofdir / f'{species}.tt2.json').write_text(json.dumps(rep, indent=1))
-    log(json.dumps({k: v for k, v in rep.items() if k not in ('pass1_gain1', 'pass2_gain_fit')}))
+    final = rep['pass3_sigma_fit'] if fit else rep['pass2_gain_fit']
+    rep['final_pass'] = 'sigma_fit' if fit else 'gain_fit'
+    rep['killed'] = final['p95_hit'] > TET_KILL_P95
+    (proofdir / f'{species}.tt2b.json').write_text(json.dumps(rep, indent=1))
+    log(json.dumps({k: v for k, v in rep.items() if not isinstance(v, dict)}))
     log('pass1 gain=1   ' + json.dumps({k: v for k, v in rep['pass1_gain1'].items() if k.startswith(('mean', 'p9', 'max'))}))
     log(f'pass2 gain={gain:.3f} ' + json.dumps({k: v for k, v in rep['pass2_gain_fit'].items() if k.startswith(('mean', 'p9', 'max'))}))
+    if fit:
+        log('pass3 sigma fit ' + json.dumps({k: v for k, v in rep['pass3_sigma_fit'].items() if k.startswith(('mean', 'p9', 'max'))}))
     return rep
 
 
@@ -974,11 +1044,12 @@ if __name__ == '__main__':
         ap.add_argument('--tet-proxy', action='store_true')
         ap.add_argument('source'), ap.add_argument('texdir'), ap.add_argument('outdir')
         ap.add_argument('--species'), ap.add_argument('--proofs')
-        ap.add_argument('--ncell', type=int, default=10), ap.add_argument('--rays', type=int, default=2000)
+        ap.add_argument('--ncell', type=int, default=18), ap.add_argument('--rays', type=int, default=2000)
+        ap.add_argument('--no-fit', action='store_true')
         a = ap.parse_args()
-        rep = tet_proxy_cook(a.source, a.texdir, a.outdir, a.proofs or Path(a.outdir) / 'proofs', a.species, a.ncell, a.rays)
+        rep = tet_proxy_cook(a.source, a.texdir, a.outdir, a.proofs or Path(a.outdir) / 'proofs', a.species, a.ncell, a.rays, fit=not a.no_fit)
         if rep['killed']:
-            print(f'KILL: {rep["species"]} p95 {rep["pass2_gain_fit"]["p95_hit"]:.3f} > {TET_KILL_P95}')
+            print(f'KILL: {rep["species"]} p95 {(rep.get("pass3_sigma_fit") or rep["pass2_gain_fit"])["p95_hit"]:.3f} > {TET_KILL_P95}')
         sys.exit(3 if rep['killed'] else 0)
     if '--recook-lod0' in sys.argv:
         k = sys.argv.index('--recook-lod0') + 1
