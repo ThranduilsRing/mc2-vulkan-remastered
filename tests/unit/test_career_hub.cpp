@@ -51,14 +51,48 @@ TEST_CASE("Career hub: a launch hands the mission to the main menu's RESTART") {
     CHECK(call != std::string::npos);
 }
 
-TEST_CASE("Career hub (astra r2 HIGH): a random board never offers the opening mission, whose quickstart replaces the owned lance") {
-    const std::string hub = body(readSource("/code/career_preview.h"), "inline Action drawPreview(");
-    CHECK(readSource("/code/career_preview.h").find("inline constexpr std::string_view openingMission = \"acb_carver_01\";") != std::string::npos);
-    const auto offers = hub.find("data.careerOffers()");
-    const auto skip = hub.find("state.order == Order::random && offer.source.mission == openingMission");
-    REQUIRE(offers != std::string::npos); REQUIRE(skip != std::string::npos);
-    CHECK(offers < skip);
-    CHECK(skip < hub.find("ImGui::Button(\"Pick contract\")"));                                    // filtered before the pick button exists
+TEST_CASE("Career hub (astra r3 HIGH): the opening mission is excluded at generation, acceptance and launch, not only at draw time") {
+    const std::string hub = readSource("/code/career_preview.h");
+    CHECK(hub.find("openingMission") == std::string::npos);                    // no draw-time patch: the board itself never holds it
+    CHECK(readSource("/code/career_state.h").find("inline constexpr std::string_view openingMission = \"acb_carver_01\";") != std::string::npos);
+    CHECK(readSource("/code/career_contracts.h").find("!randomExcludes(state.order, source.mission)") != std::string::npos);
+    CHECK(readSource("/code/career_launch.h").find("randomExcludes(s.order, frozen.mission)") != std::string::npos);
+    const std::string boot = readSource("/code/mainmenu.cpp");
+    CHECK(boot.find("data.careerOffers()") != std::string::npos);               // the boot hook takes the generated board
+}
+
+TEST_CASE("Career hub (astra r3 HIGH): a loaded career between missions returns to the hub, never the stock logistics") {
+    const std::string src = readSource("/code/career_preview.h");
+    const auto fn = src.find("inline bool loadReachesHub()");
+    REQUIRE(fn != std::string::npos);
+    const std::string reach = src.substr(fn, src.find("What the window asks", fn) - fn);
+    for (const char* phase : {"Phase::board", "Phase::ready", "Phase::debrief", "Phase::settled"}) CHECK(reach.find(phase) != std::string::npos);
+    CHECK(reach.find("Phase::deployed") == std::string::npos);                 // a deployed contract keeps the stock RESTART
+    const std::string menu = readSource("/code/mainmenu.cpp");
+    const auto load = menu.find("else if ( mc2::career::loadReachesHub() )");
+    REQUIRE(load != std::string::npos);
+    const std::string hubBranch = menu.substr(load, menu.find("status = RESTART;", load) - load);
+    CHECK(hubBranch.find("setDrawBackground( true );") != std::string::npos);   // the career window draws only on the background menu
+    CHECK(hubBranch.find("mc2::career::previewOpen = true;") != std::string::npos);
+    const auto boot = menu.find("boot-load-save: loaded {}");
+    REQUIRE(boot != std::string::npos);
+    CHECK(menu.find("mc2::career::loadReachesHub()", boot) - boot < 200);        // the boot-load hook routes the same way
+}
+
+TEST_CASE("Career hub (astra r3 MED): every successful hub transaction is autosaved") {
+    const std::string hub = body(readSource("/code/career_preview.h"), "inline void drawHiring(");
+    std::size_t count = 0;
+    for (auto at = hub.find("data.autosaveCareerHub();"); at != std::string::npos; at = hub.find("data.autosaveCareerHub();", at + 1)) ++count;
+    CHECK(count == 5);                                                          // hire, sell vehicle, sell mech, jump, settle
+    for (const char* kind : {"joined the company.", "Sold a {} for {} C-Bills.", "Sold a {}.", "Arrived at {}.", "Contract settled."}) {
+        const auto at = hub.find(kind);
+        REQUIRE(at != std::string::npos);
+        CHECK(hub.find("data.autosaveCareerHub();", at) - at < 120);            // inside the success branch, right after the notice
+    }
+    const std::string adapter = readSource("/code/logisticsdata_career.cpp");
+    const auto save = adapter.find("bool LogisticsData::autosaveCareerHub()");
+    REQUIRE(save != std::string::npos);
+    CHECK(adapter.find("mc2::saveStaged(", save) != std::string::npos);          // staged: a failed write keeps the previous save
 }
 
 TEST_CASE("Career hub (astra r2 MED): a loaded active career keeps its window when the preview preference is off") {

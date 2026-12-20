@@ -120,3 +120,19 @@ TEST_CASE("Career random contracts: the adapter launches any stage only in rando
     const std::string menu = readSource("/code/mainmenu.cpp");
     CHECK(menu.find("mc2::gate::str<\"MC2_BOOT_CAREER_ORDER\">() == \"random\"") != std::string::npos);
 }
+
+TEST_CASE("Career random contracts (astra r3): the opening mission is never generated, accepted or launched on a random board") {
+    const auto catalog = carverCatalog(3);
+    State s = randomCompany();
+    for (long salt = 0; salt < 40; ++salt) {   // every board of many seeds/ids: the opening mission never appears
+        s.seed = salt; s.nextId = 1 + salt;
+        for (const auto& c : RandomContractGenerator(catalog).offers(s)) CHECK(c.source.mission != openingMission);
+    }
+    const auto board = RandomContractGenerator(catalog).offers(s);
+    CHECK(board.size() == 2);                                                  // 3 missions, the opening one removed
+    Contract opening{s.nextId, catalog[0], 1};
+    REQUIRE(opening.source.mission == openingMission);
+    CHECK_FALSE(s.accept(opening));
+    State campaign; REQUIRE(campaign.start("Campaign Co", 100000));
+    CHECK(campaign.accept({campaign.nextId, catalog[0], 1}));                   // campaign order still starts on it
+}

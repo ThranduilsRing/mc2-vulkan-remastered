@@ -803,7 +803,13 @@ void MainMenu::update()
 			{
 				file.close();
 				mc2::fmt::print_err( "boot-load-save: loaded {}\n", name );
-				status = RESTART;
+				if ( mc2::career::loadReachesHub() )
+				{
+					setDrawBackground( true );   // a career between missions returns to the hub window (see loadReachesHub)
+					mc2::career::previewOpen = true;
+				}
+				else
+					status = RESTART;
 			}
 			else
 				mc2::fmt::print_err( "boot-load-save: FAILED to load {}\n", name );
@@ -1183,6 +1189,17 @@ void MainMenu::update()
 					bSave = bLoad = 0;
 					file.close();
 					showCampaignRefusal( bHostLeftDlg, "This saved game could not be loaded: its campaign file is missing or damaged." );
+				}
+				else if ( mc2::career::loadReachesHub() )
+				{
+					// A career between missions (a debrief waiting to settle included) returns to the hub window, not into the stock logistics.
+					LogisticsSaveDialog::instance()->end();
+					bSave = bLoad = 0;
+					file.close();
+					endAnim.end();
+					beginAnim.begin();
+					setDrawBackground( true );
+					mc2::career::previewOpen = true;
 				}
 				else
 				{
