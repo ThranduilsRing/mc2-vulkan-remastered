@@ -1,0 +1,8 @@
+{
+  "name": "meadow-mixed-c",
+  "plain": "Meadow-mixed, mid: spacing 6.5 and slightly taller blades, clumps thinned, same colour variation and flowers. Loses roughly 60 percent of the blade count against the original.",
+  "clumps": {"keep": 0.5, "woody_keep": 0.3},
+  "field": {"spacing": 6.5, "height": 5.5, "keep": 1.0, "gap_below": 0.14, "gap_scale": 20.0, "height_low": 0.8, "height_high": 1.2, "ramp_width": 0.5, "flowers": 1.0},
+  "rocks": {"per100": 3.0, "min": 0.8, "max": 3.0, "cluster": 0.5},
+  "look": {"wind": 1.6, "dry": 0.2, "variation": 1.8, "lift": 1.0}
+}
