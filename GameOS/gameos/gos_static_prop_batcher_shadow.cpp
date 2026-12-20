@@ -134,6 +134,18 @@ void mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance> instanc
     }
 }
 
+// MC2_TREE_HIDE diagnostic: erase hidden-species instances from out[from..), keeping order. The shadow and RT feeds call this so a
+// hidden species is drawn nowhere, as the colour routing already does. Returns the instances left in out[from..).
+size_t mc2_static_prop_drop_hidden(std::vector<GpuStaticPropInstance>& out, size_t from) {
+    const auto hidden = [](const GpuStaticPropInstance& inst) {
+        const auto it = s_lodGroups.find(inst.typeID);
+        return it != s_lodGroups.end() && it->second.hidden;
+    };
+    if (s_lodGroups.empty()) return out.size() - from;
+    out.erase(std::remove_if(out.begin() + static_cast<std::ptrdiff_t>(from), out.end(), hidden), out.end());
+    return out.size() - from;
+}
+
 int mc2_static_prop_lod_skips_late(uint32_t typeID) {
     const auto it = s_lodMembers.find(typeID);
     if (it == s_lodMembers.end()) return 0;
