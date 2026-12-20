@@ -13,7 +13,36 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _tga(path: Path, w: int, h: int) -> None:
-    path.write_bytes(bytes([0, 0, 2]) + bytes(9) + w.to_bytes(2, "little") + h.to_bytes(2, "little") + bytes([24, 0]))
+    path.write_bytes(bytes([0, 0, 2]) + bytes(9) + w.to_bytes(2, "little") + h.to_bytes(2, "little") + bytes([24, 0]) + bytes(w * h * 3))
+
+
+@pytest.mark.parametrize("damage", ["header_only", "truncated", "no_image", "color_map", "bad_depth", "zero_width", "missing_id"])
+def test_capture_rejects_invalid_tga(tmp_path, damage):
+    def fake_run(argv, **kw):
+        for name in menu_shot.SHOT_NAMES:
+            path = tmp_path / f"menu.{name}.tga"
+            _tga(path, 2, 2)
+            data = bytearray(path.read_bytes())
+            if damage == "header_only":
+                data = data[:18]
+            elif damage == "truncated":
+                data = data[:-1]
+            elif damage == "no_image":
+                data[2] = 0
+            elif damage == "color_map":
+                data[1] = 1
+            elif damage == "bad_depth":
+                data[16] = 0
+            elif damage == "zero_width":
+                data[12:14] = bytes(2)
+            elif damage == "missing_id":
+                data[0] = 255
+            path.write_bytes(data)
+        return _Res(0, "[MENU_SHOT] done ok=True 2x2")
+
+    result = menu_shot.run_menu_shot(tmp_path / "mc2.exe", tmp_path, 2, 2, run=fake_run)
+    assert result["result"] == "fail"
+    assert result["reason"] == "shots_missing"
 
 
 def test_env_sets_the_hook_and_never_leaves_the_menu():

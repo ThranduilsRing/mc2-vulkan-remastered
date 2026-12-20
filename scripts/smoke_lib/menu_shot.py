@@ -49,12 +49,19 @@ def game_argv(exe: Path) -> "list[str]":
 
 
 def tga_size(path: Path) -> Optional["tuple[int, int]"]:
-    """(width, height) of a TGA from its 18-byte header, None when the file is missing or short."""
+    """Dimensions of a complete, uncompressed true-color screenshot TGA."""
     try:
-        head = path.read_bytes()[:18]
+        with path.open("rb") as stream:
+            head = stream.read(18)
+            size = os.fstat(stream.fileno()).st_size
     except OSError:
         return None
-    return struct.unpack("<HH", head[12:16]) if len(head) == 18 else None
+    if len(head) != 18 or head[1] != 0 or head[2] != 2 or head[16] not in (24, 32):
+        return None
+    width, height = struct.unpack("<HH", head[12:16])
+    if not width or not height or size < 18 + head[0] + width * height * (head[16] // 8):
+        return None
+    return width, height
 
 
 def parse_log(text: str) -> dict:
