@@ -10,6 +10,8 @@
 // The production retype bodies are compiled verbatim from gos_static_prop_batcher_shadow.cpp (see CMakeLists).
 struct PropLodMember { uint32_t farType; uint8_t tier; uint32_t shadowType; };
 static std::unordered_map<uint32_t, PropLodMember> s_lodMembers;
+struct PropLodGroup { bool hidden = false; };
+static std::unordered_map<uint32_t, PropLodGroup> s_lodGroups;
 
 #include "prop_lod_retype.inc"
 
@@ -108,4 +110,35 @@ TEST_CASE("prop_lod_retype: empty table is a no-op") {
     mc2_static_prop_retype_shadow_tier(a);
     CHECK(same(a, b));
     CHECK(mc2_static_prop_lod_skips_late(5) == 0);
+}
+
+TEST_CASE("prop_lod_retype: MC2_TREE_HIDE species leave the shadow and RT feeds, gate off keeps them") {
+    table();
+    s_lodGroups.clear();
+    auto feed = [] { auto v = mixed(); return v; };
+    auto count = [](const std::vector<GpuStaticPropInstance>& v, uint32_t t) {
+        return std::count_if(v.begin(), v.end(), [t](const GpuStaticPropInstance& i) { return i.typeID == t; });
+    };
+
+    auto off = feed();
+    CHECK(mc2_static_prop_drop_hidden(off, 0) == off.size());   // diagnostic gate off: nothing hidden, unchanged
+    CHECK(same(off, mixed()));
+
+    s_lodGroups[5].hidden = true;
+    s_lodGroups[9] = {};   // known but visible
+    auto shadow = feed();
+    const size_t left = mc2_static_prop_drop_hidden(shadow, 0);
+    CHECK(count(shadow, 5) == 0);
+    CHECK(left == shadow.size());
+    CHECK(shadow.size() == mixed().size() - 3);
+    CHECK(count(shadow, 9) == 2);
+
+    // Only the tail from `from` is filtered: instances already in the feed stay.
+    auto rt = feed();
+    const size_t before = rt.size();
+    auto tail = feed();
+    rt.insert(rt.end(), tail.begin(), tail.end());
+    CHECK(mc2_static_prop_drop_hidden(rt, before) == before - 3);
+    CHECK(count(rt, 5) == 3);   // the head copy kept its three
+    s_lodGroups.clear();
 }
