@@ -138,6 +138,11 @@ def main(argv: list[str] | None = None) -> int:
     except (ShowcaseError, OSError, ValueError, KeyError) as e:
         print(f"[showcase] {e}", file=sys.stderr)
         return 2
+    out = a.out.resolve()
+    pack_dir = a.pack.resolve()
+    if out == pack_dir or pack_dir in out.parents or (a.bookmarks and out == a.bookmarks.resolve()):
+        print(f"[showcase] --out {a.out} is inside the pack or is an input file; refusing to overwrite", file=sys.stderr)
+        return 2
     move = tuple(float(v) for v in a.move.split(","))
     lines = script(units, anchor, a.spacing, move)
     a.out.parent.mkdir(parents=True, exist_ok=True)
