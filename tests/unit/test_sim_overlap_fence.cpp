@@ -2,6 +2,7 @@
 // beginFrameDraw() checks g_inFlight; otherwise live-sim reads on Main escape the timing-independent audit.
 #include "doctest.h"
 #include "../../mclib/sim_overlap.h"
+#include "mission_warmup.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include <atomic>
@@ -20,6 +21,7 @@ void joinJob() { mc2::overlap::waitWorker(); }
 
 TEST_CASE("sim_overlap/fence_armed_for_job_finished_before_beginFrameDraw") {
     mc2::gate::ScopedOverride<"MC2_SIM_OVERLAP_AUDIT"> audit("2");
+    mc2::warmup::reset();   // an earlier case may leave a warm-up open: a warm-up frame kicks nothing
     mc2::overlap::installHooks({kickFastJob, joinJob});
     mc2::overlap::beginFrameDraw();
     REQUIRE_FALSE(mc2::overlap::jobInFlight());
