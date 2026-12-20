@@ -33,6 +33,12 @@ def test_pass():
     assert v.verdict(_log()) == []
 
 
+def test_orders_lost_between_swaps():
+    lines = [line.replace("cur=5 last=5", "cur=0 last=0")
+             if "at=possess" in line else line for line in _log()]
+    assert any("differ" in failure for failure in v.verdict(lines))
+
+
 def test_missing_swap():
     assert any("count 2" in f for f in v.verdict(_log()[:-8]))
 

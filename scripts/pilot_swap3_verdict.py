@@ -61,7 +61,8 @@ def verdict(lines):
     if not fails:
         if lance[("possess", 1)] == lance[("release", 1)]:
             fails.append("lancemate rows unchanged between possess#1 and release#1 (F2 order not observed)")
-        for a, b in ((("release", 1), ("release", 2)), (("release", 2), ("release", 3)), (("possess", 2), ("possess", 3))):
+        a = ("release", 1)
+        for b in (("possess", 2), ("release", 2), ("possess", 3), ("release", 3)):
             if _last(lance[a]) != _last(lance[b]):
                 fails.append("lancemate rows differ: %s#%d vs %s#%d" % (a + b))
     return fails

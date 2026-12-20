@@ -178,6 +178,9 @@ def main() -> None:
     matrix_path = resolve_matrix_path(args.matrix)
     matrix = load_matrix(matrix_path)
     entries: list[dict] = matrix.get("entries", [])
+    if not isinstance(entries, list) or not entries:
+        print("[MATRIX] ERROR: entries must be a nonempty list", file=sys.stderr)
+        sys.exit(1)
 
     if args.list:
         print(f"Matrix: {matrix['matrix_id']}  ({matrix_path})")
