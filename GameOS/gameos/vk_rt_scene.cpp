@@ -559,6 +559,8 @@ void ensureTetProxies(VulkanContext& ctx, State& s, const std::vector<GpuStaticP
     for (const auto& [ty, name] : speciesOf) species.insert(name);
     std::string key;
     for (const std::string& n : species) key += n + ";";
+    if (key != s.tetKey && species.empty())
+        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tet proxies off: no tree type of this scene names a data/model_overrides species (tree-maker trees have no cooked proxy)");
     if (key != s.tetKey) {
         for (AccelStructure& a : s.tetBlas) if (a) ctx.retire(std::move(a));
         s.tetBlas.clear();
