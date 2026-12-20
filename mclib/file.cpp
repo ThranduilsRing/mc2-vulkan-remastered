@@ -21,6 +21,7 @@
 #include <filesystem>
 #endif
 #include <algorithm>
+#include <climits>
 #include "../GameOS/gameos/load_scope.h"
 
 #ifndef HEAP_H
@@ -744,15 +745,15 @@ void File::close (void)
 		parent = nullptr;
 	}
 
-	// Only an image this file loaded itself goes away; a caller's buffer (open(buffer, length)) stays attached, as it always did.
-	if (!m_ownedImage.empty())
-	{
-		m_ownedImage.clear();
-		m_ownedImage.shrink_to_fit();
-		fileImage = nullptr;
-		m_writableImage = nullptr;
-		inRAM = FALSE;
-	}
+	// Only an image this file loaded itself is freed; a caller's buffer (openReadOnly / openWritable) is only detached, so a closed file
+	// reports closed and never reads or writes memory its caller may have released.
+	m_ownedImage.clear();
+	m_ownedImage.shrink_to_fit();
+	fileImage = nullptr;
+	m_writableImage = nullptr;
+	inRAM = FALSE;
+	physicalLength = 0;
+	logicalPosition = 0;
 }
 
 //---------------------------------------------------------------------------
@@ -907,12 +908,14 @@ long File::read (unsigned long pos, MemoryPtr buffer, long length)
 	{
 		if (isOpen())
 		{
-			if (logicalPosition != pos)
-				seek(pos);
+			if (logicalPosition != pos && seek(static_cast<long>(pos)) != NO_ERR)
+				return 0;	// never read from wherever the descriptor happened to be
 
 			result = mc2::platform::ReadLooseDescriptor(handle,buffer,length);
 			if (result != length)
 				lastError = errno;
+			if (result > 0)
+				logicalPosition += result;	// the descriptor moved past the bytes: keep the cached position with it
 		}
 		else
 		{
@@ -1283,12 +1286,14 @@ long File::write (unsigned long pos, MemoryPtr buffer, long bytes)
 	{
 		if (isOpen())
 		{
-			if (logicalPosition != pos)
-				seek(pos);
+			// A negative length, or a seek that failed, would put the bytes at the wrong offset: write nothing and latch the failure.
+			if (bytes < 0 || pos > static_cast<unsigned long>(LONG_MAX) || (logicalPosition != pos && seek(static_cast<long>(pos)) != NO_ERR))
+				{ m_writeFailed = true; return BAD_WRITE_ERR; }
 
 			if ( inRAM )
 			{
-				if ( !m_writableImage || logicalPosition +bytes > physicalLength )
+				// Compared as a remaining length: logicalPosition + bytes can wrap.
+				if ( !m_writableImage || logicalPosition > physicalLength || static_cast<unsigned long>(bytes) > physicalLength - logicalPosition )
 					{ m_writeFailed = true; return BAD_WRITE_ERR; }
 				memcpy( m_writableImage + logicalPosition, buffer, bytes );
 				result = bytes;
@@ -1299,6 +1304,8 @@ long File::write (unsigned long pos, MemoryPtr buffer, long bytes)
 				result = mc2::platform::WriteLooseDescriptor(handle,buffer,bytes);
 				if (result != static_cast<unsigned long>(bytes))
 					{ lastError = errno; m_writeFailed = true; }
+				else
+					logicalPosition += result;	// the descriptor moved past the bytes: keep the cached position with it
 			}
 		}
 		else

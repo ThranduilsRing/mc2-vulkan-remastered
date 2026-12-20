@@ -326,6 +326,7 @@ add_executable(mc2_tests
     test_menu_save_staged.cpp  # campaign menu save seam: a close-time failure must not replace the previous save (offline)
     ${MC2_WORKTREE_ROOT}/mclib/ablfile.cpp
     test_file_family_contract.cpp   # step 4 B3.0: the File family's name/child/buffer contract before B3.1
+    test_file_io_bounds.cpp     # Astra HIGH 1219: positioned write seek/bounds/cursor, borrowed-image close, FST truncated count + readFast capacity
     test_pak_read_exact.cpp     # step 4 B4.1: mc2::pak::readExact, the size-checked packet read of the move maps (malformed pak rejected with one log line)
     test_tga_scratch.cpp        # step 4 B4.2a: the whole-file read and the TGA body-size check of the terrain texture loaders
     test_terrain_overlay_tiles.cpp  # overlay-load-used-tiles-1: used-tile derivation of the overlay loader
