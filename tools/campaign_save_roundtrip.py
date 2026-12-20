@@ -118,7 +118,12 @@ def compare(a: str, b: str, show: int = 40) -> int:
     same_head = len(head) == 2 and all(x == y for x, y in head)
     print("packets 0-1 (version, campaign name): " + ("identical" if same_head else "DIFFERENT"))
     bad += 0 if same_head else 1
-    pilots = [(i, x[1], y[1]) for i, (x, y) in enumerate(zip(pa, pb)) if si.packet_kind(*x) == "MechWarriorData" and si.packet_kind(*y) == "MechWarriorData"]
+    pilot_a = {i for i, x in enumerate(pa) if si.packet_kind(*x) == "MechWarriorData"}
+    pilot_b = {i for i, x in enumerate(pb) if si.packet_kind(*x) == "MechWarriorData"}
+    if pilot_a != pilot_b:
+        bad += 1
+        print(f"pilot packet positions: DIFFERENT {sorted(pilot_a ^ pilot_b)}")
+    pilots = [(i, pa[i][1], pb[i][1]) for i in sorted(pilot_a & pilot_b)]
     off = [i for i, x, y in pilots if pilot_state(x) != pilot_state(y)]
     skipped = ", ".join(f"byte {o} skipped" for o in sorted(PILOT_RUN_NOISE))
     print(f"pilot records: {len(pilots)} compared, bytes 0-{PILOT_STATE_BYTES - 1} ({skipped}) " + ("identical" if not off and pilots else f"DIFFERENT in packets {off[:10]}"))
