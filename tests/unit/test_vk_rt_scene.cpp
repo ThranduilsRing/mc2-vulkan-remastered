@@ -807,7 +807,7 @@ TEST_CASE("TT-3 sidecar version, magic and length are checked") {
     m[0] = 'X';
     CHECK_FALSE(parses(m));
     CHECK_FALSE(parses(good.substr(0, good.size() - 4)));   // truncated
-    CHECK_FALSE(parses(good + std::string(4, ' ')));       // trailing bytes
+    CHECK_FALSE(parses(good + std::string(4, '\0')));       // trailing bytes
     CHECK_FALSE(parses(good.substr(0, 55)));                // short header
 }
 
