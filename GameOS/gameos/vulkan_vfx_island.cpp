@@ -1157,7 +1157,7 @@ static int run_vfx(
         }
     }
     if (dustTrace && !nativeIdx && (dustFrame.n[0][0] | dustFrame.n[1][0] | dustFrame.n[2][0]) != 0u)
-        mc2::fmt::print_err("[DUST_POOF v1] event=islandrun run={:d} draws={:d} particles={:d} range_skip={:d}/{:d} no_page={:d}/{:d} queued={:d}/{:d} groups={}\n",
+        mc2::fmt::print_err("[DUST_POOF v1] event=islandrun run={:d} draws={:d} particles={:d} range_skip={:d}/{:d} no_page={:d}/{:d} queued={:d}/{:d} frustum={:d}/{:d} behind={:d} first_pos={:.0f},{:.0f},{:.0f} first_ndc={:.3f},{:.3f},{:.3f} w={:.1f} groups={}\n",
             mc2::fmt::as_u32(dustRun), mc2::fmt::as_u32(drawCount), mc2::fmt::as_u32(particleCount), mc2::fmt::as_u32(dustFrame.n[0][0]), mc2::fmt::as_u32(dustFrame.n[0][1]),
             mc2::fmt::as_u32(dustFrame.n[1][0]), mc2::fmt::as_u32(dustFrame.n[1][1]), mc2::fmt::as_u32(dustFrame.n[2][0]), mc2::fmt::as_u32(dustFrame.n[2][1]),
             mc2::fmt::as_u32(dustFrame.inFrustum), mc2::fmt::as_u32(dustFrame.total), mc2::fmt::as_u32(dustFrame.behind), dustFrame.firstPos[0], dustFrame.firstPos[1], dustFrame.firstPos[2],
