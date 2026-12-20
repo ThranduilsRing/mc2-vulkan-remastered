@@ -1,0 +1,8 @@
+{
+  "name": "meadow-mixed-b",
+  "plain": "Meadow-mixed, lean: a third of the blades at a wider spacing but taller and with more bare gaps, same colour variation; fewer clumps. Loses fine density at close range.",
+  "clumps": {"keep": 0.3, "woody_keep": 0.2},
+  "field": {"spacing": 10.0, "height": 6.5, "keep": 0.9, "gap_below": 0.18, "gap_scale": 20.0, "height_low": 0.8, "height_high": 1.25, "ramp_width": 0.5, "flowers": 1.0},
+  "rocks": {"per100": 2.0, "min": 0.8, "max": 3.0, "cluster": 0.5},
+  "look": {"wind": 1.5, "dry": 0.2, "variation": 1.8, "lift": 1.0}
+}
