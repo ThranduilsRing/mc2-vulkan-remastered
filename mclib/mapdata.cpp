@@ -195,7 +195,9 @@ void MapData::newInit (PacketFile* newFile, long numVertices)
 {
 	newInit( numVertices );
 
-	newFile->readPacket(newFile->getCurrentPacket(), reinterpret_cast<MemoryPtr>(blocks) );
+	const long expected = numVertices * static_cast<long>(sizeof(PostcompVertex));
+	if (newFile->readPacket(newFile->getCurrentPacket(), reinterpret_cast<MemoryPtr>(blocks)) != expected)
+		STOP(("Terrain packet %d in %s did not read %d bytes",newFile->getCurrentPacket(),newFile->getFilename(),expected));
 
 	calcTransitions();
 }
