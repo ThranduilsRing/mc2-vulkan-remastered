@@ -2,6 +2,7 @@
 // Engine free so the unit tests include it; TriggerAreaManager::setHit, which reads movers, lives in trigger.cpp.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
@@ -74,16 +75,7 @@ class TriggerAreaManager {
 				triggerAreas[i].param = param;
 				triggerAreas[i].hit = false;
 
-				std::array<long, 4> tileDims;
-				tileDims[0] = ULrow / 3;
-				tileDims[1] = ULcol / 3 + 1;
-				tileDims[2] = LRrow / 3;
-				tileDims[3] = LRcol / 3 + 1;
-				for (long r = tileDims[0]; r < tileDims[2]; r++)
-					for (long c = tileDims[1]; c < tileDims[3]; c++) {
-						//assert((map[r][c] == 0) || (map[r][c] == i), i," Duplicate Trigger ");
-						map[r][c] = i;
-					}
+				fillMap(triggerAreas[i].dim, static_cast<unsigned char>(i));
 				return(i);
 			}
 			return(0);
@@ -95,11 +87,7 @@ class TriggerAreaManager {
 			if (triggerAreas[areaHandle].type == std::to_underlying(TRIGGER_AREA_NONE))
 				return;
 
-			std::array<long, 4> tileDims;
-			tileDims[0] = triggerAreas[areaHandle].dim[0] / 3;
-			tileDims[1] = triggerAreas[areaHandle].dim[1] / 3 + 1;
-			tileDims[2] = triggerAreas[areaHandle].dim[2] / 3;
-			tileDims[3] = triggerAreas[areaHandle].dim[3] / 3 + 1;
+			const auto tileDims = tileSpan(triggerAreas[areaHandle].dim);
 			for (long r = tileDims[0]; r < tileDims[2]; r++)
 				for (long c = tileDims[1]; c < tileDims[3]; c++)
 					if (map[r][c] == areaHandle)
@@ -124,12 +112,91 @@ class TriggerAreaManager {
 
 		void setHit (Mover* mover);
 
-		// RED STAND-IN for origin/main: no trigger state is saved, and a load leaves the fresh manager.
+		// TRIG v1 (optional save section): count, then (handle u8, type i8, param i32, dim i32[4], hit) per live area.
+		// Empty when no area is live, so the section is absent and the load keeps its fresh manager, as every legacy load did.
+		static constexpr std::uint32_t kSectionVersion = 1;
+
 		mc2::save::Bytes saveSection (void) const {
-			return {};
+			mc2::save::Archive a;
+			std::uint32_t count = 0;
+			for (long i = 1; i < MAX_TRIGGER_AREAS; i++)
+				if (triggerAreas[i].type != static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE)))
+					count++;
+			if (count == 0)
+				return {};
+			a(count);
+			for (long i = 1; i < MAX_TRIGGER_AREAS; i++) {
+				const TriggerArea& area = triggerAreas[i];
+				if (area.type == static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE)))
+					continue;
+				auto handle = static_cast<std::uint8_t>(i);
+				auto type = static_cast<std::int8_t>(area.type);
+				auto param = static_cast<std::int32_t>(area.param);
+				std::array<std::int32_t, 4> dim{};
+				for (int d = 0; d < 4; d++)
+					dim[d] = static_cast<std::int32_t>(area.dim[d]);
+				bool hit = area.hit;
+				a(handle, type, param, dim, hit);
+			}
+			return a.good() ? a.bytes() : mc2::save::Bytes{};
 		}
 
-		bool restoreSection (std::span<const std::uint8_t>, std::uint32_t) {
-			return false;
+		// Replaces every area and rebuilds the map. False (bad version, payload or handle) leaves the manager untouched.
+		bool restoreSection (std::span<const std::uint8_t> payload, std::uint32_t version) {
+			if (version != kSectionVersion)
+				return false;
+			mc2::save::Archive a(payload);
+			std::uint32_t count = 0;
+			a(count);
+			if (a.good() && count >= MAX_TRIGGER_AREAS)
+				a.reject("trigger_count");
+			std::array<TriggerArea, MAX_TRIGGER_AREAS> staged{};
+			for (std::uint32_t k = 0; a.good() && k < count; k++) {
+				std::uint8_t handle = 0;
+				std::int8_t type = 0;
+				std::int32_t param = 0;
+				std::array<std::int32_t, 4> dim{};
+				bool hit = false;
+				a(handle, type, param, dim, hit);
+				if (!a.good())
+					break;
+				if (handle < 1 || handle >= MAX_TRIGGER_AREAS || type == std::to_underlying(TRIGGER_AREA_NONE) ||
+				    staged[handle].type != static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE))) {
+					a.reject("trigger_entry");
+					break;
+				}
+				staged[handle].type = static_cast<char>(type);
+				staged[handle].param = param;
+				for (int d = 0; d < 4; d++)
+					staged[handle].dim[d] = dim[d];
+				staged[handle].hit = hit;
+			}
+			if (!a.finish())
+				return false;
+			init();
+			for (long i = 1; i < MAX_TRIGGER_AREAS; i++) {
+				if (staged[i].type == static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE)))
+					continue;
+				triggerAreas[i] = staged[i];
+				fillMap(triggerAreas[i].dim, static_cast<unsigned char>(i));
+			}
+			return true;
+		}
+
+	private:
+
+		// Map tiles an area covers, clamped to the map: ABL passes script coordinates unchecked (#159).
+		static std::array<long, 4> tileSpan (const long dim[4]) {
+			auto clampTile = [](long tile) { return std::clamp(tile, 0L, kTriggerMapTiles); };
+			return {clampTile(dim[0] / 3), clampTile(dim[1] / 3 + 1), clampTile(dim[2] / 3), clampTile(dim[3] / 3 + 1)};
+		}
+
+		void fillMap (const long dim[4], unsigned char handle) {
+			const auto tileDims = tileSpan(dim);
+			for (long r = tileDims[0]; r < tileDims[2]; r++)
+				for (long c = tileDims[1]; c < tileDims[3]; c++) {
+					//assert((map[r][c] == 0) || (map[r][c] == i), i," Duplicate Trigger ");
+					map[r][c] = handle;
+				}
 		}
 };
