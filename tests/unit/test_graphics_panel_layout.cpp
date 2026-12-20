@@ -129,3 +129,16 @@ TEST_CASE("graphics layout/MC2_OPTIONS_LAYOUT tokens") {
     CHECK(gl::parseVariant("Three") == gl::Variant::Current);
     CHECK(gl::parseVariant("bogus") == gl::Variant::Current);
 }
+
+TEST_CASE("graphics layout/the page buttons do not overlap the presets row in any layout") {
+    for (const gl::Variant v : kAll) {
+        CAPTURE(static_cast<int>(v));
+        const float font = gl::metrics(v).font;
+        for (int i = 1; i < 5; ++i) CHECK(gl::presetRect(i).x0 >= gl::presetRect(i - 1).x1);
+        CHECK(gl::noteRect(font).x0 >= gl::presetRect(4).x1);
+        CHECK(gl::noteRect(font).x1 <= gl::pageButtonRect(0).x0);
+        CHECK(gl::presetRect(4).x1 <= gl::pageButtonRect(0).x0);
+        for (int i = 1; i < 3; ++i) CHECK(gl::pageButtonRect(i).x0 >= gl::pageButtonRect(i - 1).x1);
+        CHECK(gl::pageButtonRect(2).x1 <= gl::kPageContentMaxX + 0.001f);
+    }
+}

@@ -127,6 +127,23 @@ inline constexpr const char* unsupportedNote(Variant v) {
     return v == Variant::Current ? "not supported by this graphics card" : "not supported";
 }
 
+// Main-page header row (page units): "PRESETS", five preset buttons, the "chosen for your card" note, then ACCESSIBILITY / CONTROLS / ADVANCED
+// right-aligned. One shared plan so drawPanel and the unit test cannot drift (the page buttons once overlapped the presets).
+inline constexpr float kPresetX0 = 48.f, kPresetW = 40.f, kPresetGap = 4.f, kHdrNoteGap = 6.f, kHdrNoteChars = 20.f;
+inline constexpr float kAccW = 100.f, kPageBtnW = 70.f, kPageBtnGap = 4.f;
+inline constexpr float kPageContentMaxX = kPageW - kPadX;
+struct HdrRect { float x0, x1; };
+inline constexpr HdrRect presetRect(int i) { return {kPresetX0 + i * (kPresetW + kPresetGap), kPresetX0 + i * (kPresetW + kPresetGap) + kPresetW}; }
+inline constexpr HdrRect noteRect(float font) {
+    const float x0 = presetRect(4).x1 + kHdrNoteGap;
+    return {x0, x0 + kHdrNoteChars * kAvgGlyphEm * font};
+}
+inline constexpr float pageButtonsX0() { return kPageContentMaxX - (kAccW + 2.f * kPageBtnW + 2.f * kPageBtnGap); }
+inline constexpr HdrRect pageButtonRect(int i) {   // 0 ACCESSIBILITY, 1 CONTROLS, 2 ADVANCED
+    const float x0 = i == 0 ? pageButtonsX0() : pageButtonsX0() + kAccW + kPageBtnGap + (i - 1) * (kPageBtnW + kPageBtnGap);
+    return {x0, x0 + (i == 0 ? kAccW : kPageBtnW)};
+}
+
 // MC2_OPTIONS_LAYOUT token -> variant ("" and anything else: the shipped layout).
 inline constexpr Variant parseVariant(std::string_view s) {
     if (s == "three") return Variant::ThreeColumn;
