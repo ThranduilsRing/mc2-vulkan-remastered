@@ -3,10 +3,43 @@
 Lost once in the GL retirement (overlay, decal and vegetation had no RT or mover term) and once in a revert (the mover bit of the sun ray mask).
 """
 import math
+import ast
 import re
 from pathlib import Path
 
 SHADERS = Path(__file__).resolve().parents[2] / "shaders" / "vulkan"
+
+
+def test_shadow_edit_grader_requires_successful_drain():
+    # Execute the shipping grader without importing the editor launcher and its
+    # host dependencies. This tests behavior, not the spelling of its checks.
+    source = SHADERS.parents[1] / "scripts" / "run_editor_smoke.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    function = next(node for node in tree.body
+                    if isinstance(node, ast.FunctionDef) and node.name == "grade_shadow_edits")
+    namespace = {"re": re}
+    exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), "exec"), namespace)
+    grade = namespace["grade_shadow_edits"]
+
+    def transcript(failed_stage=None):
+        lines = []
+        for stage in range(6):
+            lines.append(f"[EDITOR_CLI v1] event=shadow_edit stage={stage} ok=1 frame={stage + 1}")
+            if stage in (3, 5):
+                lines.append("[EDITOR_CLI v1] event=shadow_delete recipe=7 tracked_recipe=7 undo_index=1 found=1")
+            if stage >= 2:
+                lines.append(f"[SHADOW_BAKE] caster event: {'added' if stage % 2 == 0 else 'removed'}")
+            lines.append(f"[SHADOW_BAKE] dirty queue drained: drained={int(stage != failed_stage)} sub_tiles=1")
+        return "\n".join(lines)
+
+    assert grade(transcript()) == ""
+    assert grade(transcript().replace("drained=1", "drained=true")) == ""
+    for stage in range(6):
+        assert grade(transcript(stage)) == f"shadow edits: stage {stage} did not drain"
+        assert grade(transcript(stage).replace("drained=0", "drained=false"))
+    assert grade(transcript().replace("drained=1", "drained=10"))
+    assert grade(transcript().replace("drained=1 ", ""))
+
 RECEIVERS = {
     "terrain_tier1.frag.slang": "terrainDynamicShadow",
     "terrain_overlay_tier1.frag.slang": "terrainDynamicShadow",
