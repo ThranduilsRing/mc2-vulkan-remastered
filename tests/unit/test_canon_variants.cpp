@@ -180,3 +180,18 @@ TEST_CASE("canon_variants: bushwacker dropdown, stock rows assign and BSW rows a
         CHECK(sel.readout.has_value());
     }
 }
+
+// OWNER-FB-1220 r2: the lab dropdown lists only stock rows and saved designs, so every listed row must assign a loadout.
+// Three mechs from the checked-in table; the canon-only labels buildEntries yields are exactly the rows the lab no longer lists.
+TEST_CASE("canon_variants: every row the lab lists assigns a loadout, canon-only rows are not listed") {
+    const auto table = parse(
+        "CanonVariants 1\nCount 3\nbushwacker|BSW-L1|1513\nanubis|ABS-3R|1200\nraven|RVN-2X|900\n");
+    REQUIRE(table.has_value());
+    for (const char* stem : {"bushwacker", "anubis", "raven"}) {
+        const std::vector<std::string> listed{"Prime", "W", "My Design"};
+        for (const auto& label : listed)
+            CHECK(mc2canon::classifySelection(*table, stem, label, listed).assignVariant);
+        for (const auto& e : mc2canon::buildEntries(*table, stem, listed))
+            CHECK_FALSE(mc2canon::classifySelection(*table, stem, e.label, listed).assignVariant);
+    }
+}

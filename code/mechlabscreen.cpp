@@ -467,16 +467,11 @@ void MechLabScreen::begin()
 
 		
 
-		// GAMEPLAY-10: canon-only labels (readout only) after the stock rows; package chassis are not in the table.
+		// OWNER-FB-1220: canon-only (reference) rows carry no loadout, so picking one did nothing; the dropdown lists only
+		// variants that load (stock + saved designs). The Sarna readout still shows for the selected stock row.
 		if ( !isPackageChassis( pVariant ) )
 		{
 			canonStem = mc2::str::file_stem( pVariant->getFileName() );
-			if ( const mc2canon::CanonTable* t = canonTableOnce() )
-				for ( const auto& e : mc2canon::buildEntries( *t, canonStem, canonStockNames ) )
-				{
-					variantList.AddItem( e.label.c_str(), 0xff8fb0c0 );
-					canonOnlyLabels.push_back( e.label );
-				}
 			setCanonReadoutFor( pVariant->getName() );
 		}
 
