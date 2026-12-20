@@ -219,6 +219,7 @@ struct Mover {
     uint32_t slot = 0;         // custom index kMechIdFirst + slot
     AccelStructure blas;
     uint32_t refits = 0;       // since the last build
+    uint64_t pose = 0;         // MC2_PERF_AS_SKIP: the combined pose id the BLAS last built or refitted from successfully (0 = none)
     uint64_t lastSeen = 0;     // the frame it was last drawn
     float anchor[3] = {};      // root bone, MC2 world, at lastSeen
     bool vehicle = false;
@@ -263,6 +264,7 @@ public:
     uint64_t moverBuilds = 0, moverRefits = 0, moverRebuilds = 0, moverRetired = 0, moverLeft = 0, moverDropped = 0, moverFailed = 0;
     uint64_t lastLedgerFrame = 0, lastLiveFrame = 0, firstMoverFrame = 0;
     uint32_t lastLedgerLive = ~0u;
+    uint64_t moverPoseSkips = 0;                    // MC2_PERF_AS_SKIP: BLAS jobs skipped for an unchanged pose
     uint32_t moverProbe = 0;                        // MC2_VK_RT_SELFTEST: 0 pending, 1 victim despawned, 2 done
     uint32_t moverTlasFailed = 0;                   // frame TLAS build failures (first three logged)
     uint64_t moverTlasFrame = ~0ull;
@@ -2393,6 +2395,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         size_t start, count;   // into tris
         float anchor[3];
         bool vehicle;
+        uint64_t pose;   // combined moverPoseId of the actor's runs (0 = unknown)
     };
     std::vector<TriangleGeometry> tris;
     std::vector<Actor> actors;
@@ -2403,7 +2406,8 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         if (std::find(s.suppressed.begin(), s.suppressed.end(), g.key) != s.suppressed.end()) continue;
         if (mc2::movers::hiddenKeys().contains(g.key)) continue;
         if (actors.empty() || actors.back().key != g.key)
-            actors.push_back({g.key, tris.size(), 0, {g.anchor[0], g.anchor[1], g.anchor[2]}, g.vehicle});
+            actors.push_back({g.key, tris.size(), 0, {g.anchor[0], g.anchor[1], g.anchor[2]}, g.vehicle, 1469598103934665603ull});
+        actors.back().pose = (actors.back().pose == 0 || g.pose == 0) ? 0 : (actors.back().pose ^ g.pose) * 1099511628211ull;
         TriangleGeometry t;
         t.vertices = g.vertices;
         t.vertexStride = g.vertexStride;
@@ -2451,6 +2455,8 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     // Pass 2: one job per drawn actor. Refit while the topology and flags hold and fewer than kRefitsBeforeRebuild refits ran; otherwise rebuild.
     std::vector<BlasJob> jobs;
     std::vector<Mover*> jobMover;
+    std::vector<uint64_t> jobPose;
+    static const bool poseSkip = mc2::gate::get<"MC2_PERF_AS_SKIP">();
     std::vector<GeometrySignature> sigs;
     jobs.reserve(actors.size());
     for (const Actor& a : actors) {
@@ -2464,6 +2470,10 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         sigs.clear();
         for (const TriangleGeometry& t : g) sigs.push_back(signatureOf(t));
         const RefitAction act = refitAction(m.blas.signature(), m.blas ? m.blas.buildFlagBits() : 0u, sigs, kBuildAllowUpdate, m.refits);
+        if (act == RefitAction::Refit && moverPoseUnchanged(poseSkip, static_cast<bool>(m.blas), m.pose, a.pose)) {   // same skin input as the last good build: the BLAS holds this pose
+            ++s.moverPoseSkips;
+            continue;
+        }
         BlasJob j;
         j.geometries = g;
         j.blas = &m.blas;
@@ -2482,6 +2492,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         }
         jobs.push_back(j);
         jobMover.push_back(&m);
+        jobPose.push_back(a.pose);
     }
 
     // Live rigid props: placed against their type's shared BLAS (built from the registry; a type without one casts raster-only this frame).
@@ -2517,6 +2528,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         return;
     }
     if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty() || liveHash != s.liveHash)) {
+        if (poseSkip && s.moverTlas && !s.moverTlasDirty) s.moverTlasFrame = frame;   // the retained TLAS is current for this frame (sunMoversReady)
         logMoverLedger(*ctx, s, frame, s.moverLive);   // the retained TLAS: its instance count, live props included
         return;
     }
@@ -2529,11 +2541,13 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         flags.allowUpdate = true;          // refit every frame
         flags.allowCompaction = false;     // never compacted (and forbidden with ALLOW_UPDATE on AMD proprietary: compactionAllowed)
         flags.preferFastTrace = false;     // PREFER_FAST_BUILD
+        MC2_VK_GPU_SCOPE(blasScope, cmd, "VKIsl.RT.MoverBLAS");
         if (!recordBlasJobs(*ctx, cmd, jobs, flags, "rt_scene.mover", s.moverScratch)) {
             ++s.moverFailed;
             if (s.moverFailed == 1) MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FAIL mover scratch reserve jobs={}", jobs.size());
         }
         for (size_t i = 0; i < jobs.size(); ++i) {
+            jobMover[i]->pose = jobs[i].ok ? jobPose[i] : 0;
             if (jobs[i].ok && jobs[i].refit) {
                 ++jobMover[i]->refits;
                 ++s.moverRefits;
@@ -2594,6 +2608,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (ok) ok = s.moverInst[fs].upload(s.instStage.data(), static_cast<VkDeviceSize>(count) * kInstanceBytes);
     if (ok) s.moverInstFrame[fs] = frame;
     if (ok) {
+        MC2_VK_GPU_SCOPE(tlasScope, cmd, "VKIsl.RT.MoverTLAS");
         BuildFlags flags;
         flags.preferFastTrace = false;   // a handful of movers, rebuilt whenever a pose changed: build speed wins
         const uint32_t capacity = s.moverInstCap[fs];
@@ -2604,6 +2619,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
             ok = recordTlasRebuild(*ctx, cmd, instBase, count, capacity, flags, "rt_scene.mover_tlas", s.moverTlas, s.moverScratch);
         }
         if (ok) recordBarrier(*ctx, cmd, Phase::Tlas, Phase::Consumer);
+        tlasScope.end();
     }
     if (!ok && count > 0 && ++s.moverTlasFailed <= 3)
         MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FAIL mover tlas count={} cap={} inst_addr=0x{:x} tlas_bytes={} scratch_bytes={}", count, s.moverInstCap[fs],

@@ -157,6 +157,13 @@ constexpr bool moverInstancesNeedFresh(uint32_t capacity, uint32_t count, uint64
 void moverTransform(float out[12]);
 void stuffToWorld(const float in[3], float out[3]);
 bool moverAnchor(const void* instances64, const void* bones64, uint32_t instanceCount, uint32_t boneCount, uint32_t i, float out[3]);
+// MC2_PERF_AS_SKIP: the identity of one instance's skin input, never 0: its type/LOD record and its actor's whole bone palette (the span from its
+// baseBoneOffset to the next actor's, as MechMotionHistory spans it). 0 = unknown (a bad index or a palette outside the bone array): the caller must
+// refit. moverPoseRun folds in one run's vertex/index ranges and the geometry generation (0 stays 0).
+uint64_t moverPoseId(const void* instances64, const void* bones64, uint32_t instanceCount, uint32_t boneCount, uint32_t i);
+uint64_t moverPoseRun(uint64_t pose, uint32_t baseVertex, uint32_t vertexCount, uint32_t firstIndex, uint32_t indexCount, uint32_t geomGen);
+// A mover whose every run kept the pose id of its last successful build, with the same BLAS and the same refit budget, needs no BLAS job.
+constexpr bool moverPoseUnchanged(bool gate, bool haveBlas, uint64_t built, uint64_t now) { return gate && haveBlas && now != 0 && built == now; }
 
 // A record's identity: kind, object ID and the occurrence of that ID (props of one type share the type's object ID; the ordinal is the instance's rank among
 // them in registry order, so the key of a given placed prop is stable while the registry is).
@@ -447,6 +454,7 @@ struct MoverGeometry {
     uint32_t triangleCount = 0;
     float anchor[3] = {};
     bool vehicle = false;
+    uint64_t pose = 0;   // moverPoseId of this run (0 = unknown: always refit)
 };
 // A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
 // kMaskLiveProp: one hard sun ray like a mech), with the type's own material rows so cutout geometry keeps its alpha test.

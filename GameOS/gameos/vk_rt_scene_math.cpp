@@ -53,6 +53,39 @@ bool moverAnchor(const void* instances64, const void* bones64, uint32_t instance
     return true;
 }
 
+uint64_t moverPoseRun(uint64_t pose, uint32_t baseVertex, uint32_t vertexCount, uint32_t firstIndex, uint32_t indexCount, uint32_t geomGen) {
+    if (pose == 0) return 0;
+    uint64_t h = pose;
+    for (uint32_t w : {baseVertex, vertexCount, firstIndex, indexCount, geomGen}) h = (h ^ w) * 1099511628211ull;
+    return h != 0 ? h : 1;
+}
+
+uint64_t moverPoseId(const void* instances64, const void* bones64, uint32_t instanceCount, uint32_t boneCount, uint32_t i) {
+    if (!instances64 || !bones64 || i >= instanceCount) return 0;
+    const auto* inst = static_cast<const uint8_t*>(instances64);
+    const auto* bones = static_cast<const uint8_t*>(bones64);
+    uint32_t typeLod = 0, base = 0;
+    std::memcpy(&typeLod, inst + static_cast<size_t>(i) * 64, sizeof(typeLod));
+    std::memcpy(&base, inst + static_cast<size_t>(i) * 64 + 4, sizeof(base));
+    if (base >= boneCount) return 0;
+    uint32_t end = boneCount;
+    for (uint32_t k = 0; k < instanceCount; ++k) {
+        uint32_t b = 0;
+        std::memcpy(&b, inst + static_cast<size_t>(k) * 64 + 4, sizeof(b));
+        if (b > base && b < end) end = b;
+    }
+    uint64_t h = 1469598103934665603ull;
+    const auto mix = [&h](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    for (uint32_t w : {typeLod, end - base}) mix(w);
+    const auto* words = reinterpret_cast<const uint8_t*>(bones + static_cast<size_t>(base) * 64);
+    for (size_t o = 0, n = static_cast<size_t>(end - base) * 64; o < n; o += 4) {
+        uint32_t w;
+        std::memcpy(&w, words + o, sizeof(w));
+        mix(w);
+    }
+    return h != 0 ? h : 1;
+}
+
 std::vector<uint32_t> sunCasterOccupancy(std::span<const SunCasterBox> casters, const float (&sun)[4], float floorZ) {
     constexpr float kReach = 512.0f, kCell = 64.0f, kMargin = 1.0f;   // kReach: rtSunRayBlocked's tMax
     constexpr uint64_t kMaxCells = 1u << 18;
