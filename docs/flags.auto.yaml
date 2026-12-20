@@ -2603,7 +2603,7 @@ flags:
     default: 1
     rule: Prefix
     owner: terrain
-    doc: "TERRAIN-CACHE-PROTO: live detail reach: 0 only where the finest cache texel is magnified, 1 out to the level 1 texel (LOD1 chunks), 2 out to the level 2 texel (LOD2 chunks too); fades to the cached detail at the outer edge."
+    doc: "TERRAIN-CACHE-PROTO: live detail reach: 0 finest texel only, 1 to the level 1 texel (LOD1 chunks), 2 to level 2 (LOD2 too); fades out at the edge."
     range: {lo: 0, hi: 2, style: clamp}
     smoke_passthrough: true
     verified: true
