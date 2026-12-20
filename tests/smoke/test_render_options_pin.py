@@ -243,10 +243,31 @@ def test_smoke_report_records_the_options():
     assert "Render options:** not recorded" in render_markdown([Row(stem="x", verdict=row.verdict, summary=row.summary)], tier="tier1", profile="stock", timestamp="t")
 
 
+def high_reflection_problems(run, images):
+    problems = []
+    if re.search(r"^ {4}reflectThisFrame\s*=\s*false;", run, re.M):
+        problems.append("unconditional reflectThisFrame = false")
+    if not re.search(r"if \(reflect_bake_active\(\)\) reflectThisFrame = false;", run):
+        problems.append("bake guard missing")
+    if "image.extent = live ? planar : VkExtent3D{1,1,1};" not in images:
+        problems.append("live planar extent missing")
+    return problems
+
+
 def test_high_reflection_stays_the_live_full_res_planar_pass():
     """High (ReflectionQuality 3) renders the live planar pass (half-res since water-refl-1, owner-approved 12-03); fc2ee9c34 once forced it off and shrank the image to 1x1."""
     run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text(encoding="utf-8")
     images = (ROOT / "GameOS/gameos/vulkan_water_island_images.cpp").read_text(encoding="utf-8")
-    assert not re.search(r"^ {4}reflectThisFrame\s*=\s*false;", run, re.M)
-    assert re.search(r"if \(reflect_bake_active\(\)\) reflectThisFrame = false;", run)
-    assert "image.extent = live ? planar : VkExtent3D{1,1,1};" in images  # owner 12-03 "Just keep it": live planar at half res
+    assert high_reflection_problems(run, images) == []  # owner 12-03 "Just keep it": live planar at half res
+
+
+def test_high_reflection_check_rejects_equivalent_disablers():
+    """The check must not depend on one spelling of the assignment."""
+    run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text(encoding="utf-8")
+    images = (ROOT / "GameOS/gameos/vulkan_water_island_images.cpp").read_text(encoding="utf-8")
+    marker = "    if (reflectThisFrame) {"
+    assert marker in run
+    for disabler in ("        reflectThisFrame = false;", "    reflectThisFrame=false ;", "    if (true) reflectThisFrame = false;",
+                     "    reflectThisFrame = reflectThisFrame && false;", "    reflectThisFrame = 0;"):
+        mutated = run.replace(marker, disabler + "\n" + marker, 1)
+        assert high_reflection_problems(mutated, images), disabler
