@@ -22,6 +22,8 @@ def verdict(lines):
     seq = []        # ("possess"|"release"|"view:<name>")
     lance = {}      # (at, ordinal) -> {part: (cur, last)}
     counts = {"possess": 0, "release": 0}
+    sent1 = 0       # recipients of the successful move dispatch during swap #1
+    refused1 = False
     for ln in lines:
         if CRASH.search(ln):
             fails.append("crash/assert token: " + ln.strip()[:120])
@@ -36,6 +38,12 @@ def verdict(lines):
             v = re.search(r"view=(\w+)", rest)
             if v:
                 seq.append("view:" + v.group(1))
+        elif ev == "lance" and counts["possess"] == 1 and counts["release"] == 0:
+            d = re.search(r"order=move mechs=(\d+)", rest)
+            if d:
+                sent1 += int(d.group(1))
+            elif re.search(r"order=move refused", rest):
+                refused1 = True
         elif ev == "lance_orders":
             r = LANCE.search(rest)
             if r:
@@ -59,11 +67,14 @@ def verdict(lines):
         if not lance.get(key):
             fails.append("no event=lance_orders rows at=%s #%d" % key)
     if not fails:
+        if sent1 <= 0:
+            fails.append("no successful F2 move dispatch with recipients during swap 1" + (" (refused)" if refused1 else ""))
         if lance[("possess", 1)] == lance[("release", 1)]:
             fails.append("lancemate rows unchanged between possess#1 and release#1 (F2 order not observed)")
-        for a, b in ((("release", 1), ("release", 2)), (("release", 2), ("release", 3)), (("possess", 2), ("possess", 3))):
-            if _last(lance[a]) != _last(lance[b]):
-                fails.append("lancemate rows differ: %s#%d vs %s#%d" % (a + b))
+        ref = ("release", 1)
+        for b in (("possess", 2), ("release", 2), ("possess", 3), ("release", 3)):
+            if _last(lance[ref]) != _last(lance[b]):
+                fails.append("lancemate rows differ: %s#%d vs %s#%d" % (ref + b))
     return fails
 
 

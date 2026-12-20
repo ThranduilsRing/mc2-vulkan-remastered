@@ -1,0 +1,41 @@
+"""run_mp_loopback_proof.py: Linux-only options are refused, and --render needs a capture per selected peer."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import run_mp_loopback_proof as lp  # noqa: E402
+
+
+@pytest.mark.parametrize("extra", [["--complete-mission", "--ticks", "64"], ["--host-orders", "h.txt"],
+                                   ["--client-orders", "c.txt"], ["--orders-plan", "p.json"], ["--mission-fit", "m.fit"]])
+def test_linux_only_options_are_refused_before_any_run(tmp_path, monkeypatch, capsys, extra):
+    out = tmp_path / "proof"
+    monkeypatch.setattr(sys, "argv", ["run_mp_loopback_proof.py", "--install", str(tmp_path), "--out", str(out), *extra])
+    monkeypatch.setattr(lp, "run_pair", lambda *a, **k: pytest.fail("a run was started"))
+    assert lp.main() == 2
+    assert not out.exists()
+    assert "run_mp_pair_linux.py" in capsys.readouterr().err
+
+
+def _peers(tmp_path, with_png):
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for i, p in enumerate(peers):
+        p.mkdir()
+        if i in with_png:
+            (p / "cap.png").write_bytes(b"x")
+    return peers
+
+
+@pytest.mark.parametrize("render,with_png,missing", [
+    ("both", (0,), ["client"]), ("both", (1,), ["host"]), ("both", (0, 1), []), ("both", (), ["host", "client"]),
+    ("host", (1,), ["host"]), ("client", (0,), ["client"]), ("host", (0,), []), ("none", (), [])])
+def test_each_selected_peer_needs_a_capture(tmp_path, render, with_png, missing):
+    assert lp.missing_captures(render, _peers(tmp_path, with_png)) == missing
+
+
+def test_killed_peer_is_exempt_from_capture(tmp_path):
+    assert lp.missing_captures("both", _peers(tmp_path, (0,)), killed=1) == []

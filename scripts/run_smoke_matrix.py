@@ -75,6 +75,15 @@ def load_matrix(path: Path) -> dict:
         return json.load(fh)
 
 
+def matrix_entries(matrix) -> list[dict]:
+    """The matrix workload; a missing, empty or malformed entries list is an error, never a 0/0 pass."""
+    entries = matrix.get("entries") if isinstance(matrix, dict) else None
+    if not isinstance(entries, list) or not entries or not all(isinstance(e, dict) and "id" in e for e in entries):
+        print("[MATRIX] ERROR: matrix has no entries (need a nonempty list of entries with ids).", file=sys.stderr)
+        sys.exit(1)
+    return entries
+
+
 def resolve_matrix_path(name_or_path: str) -> Path:
     p = Path(name_or_path)
     if p.exists():
@@ -177,7 +186,7 @@ def main() -> None:
 
     matrix_path = resolve_matrix_path(args.matrix)
     matrix = load_matrix(matrix_path)
-    entries: list[dict] = matrix.get("entries", [])
+    entries = matrix_entries(matrix)
 
     if args.list:
         print(f"Matrix: {matrix['matrix_id']}  ({matrix_path})")

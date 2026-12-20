@@ -69,8 +69,9 @@ for b in bm["bookmarks"]:
     if mode == "missing_focus" and b["name"] == "az45": doc = {"cap_alt": zoom}
     else:
         sha = "bbb" if (mode == "mixed" and zoom == 500) else "aaa"
-        doc = {"focus": {"target": "mech:0", "found": True}, "build": {"sha": sha, "dirty": False}, "mission": "mc2_01",
+        doc = {"focus": {"target": "mech:0", "found": True}, "build": {"sha": sha, "dirty": False}, "mission": "wrong" if mode == "wrong_mission" else "mc2_01",
                "backend": "vulkan", "deterministic": True, "cap_rot": b["rot"], "cap_proj": b["proj"], "cap_alt": zoom}
+        if mode == "no_identity": del doc["build"], doc["mission"]
     (out / (b["name"] + ".json")).write_text(json.dumps(doc))
 '''
 
@@ -90,7 +91,9 @@ def test_capture_ok_writes_sheet_and_receipt(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("mode,why", [("missing_image", "sidecar missing"), ("missing_focus", "sidecar missing"),
-                                      ("mixed", "mixed identities")])
+                                      ("mixed", "mixed identities"),
+                                      ("no_identity", "build sha missing"), ("no_identity", "mission None"),
+                                      ("wrong_mission", "mission 'wrong'")])
 def test_capture_failures_exit_nonzero(tmp_path, monkeypatch, mode, why):
     rc, rec = _run_capture(tmp_path, monkeypatch, mode)
     assert rc == 1 and not rec["ok"] and any(why in p for p in rec["problems"])
@@ -101,7 +104,7 @@ def test_corrupt_png_and_png_missing(tmp_path):
     doc = {"focus": {"target": "mech:0", "found": True}}
     (tmp_path / "x_az45.json").write_text(json.dumps(doc))
     (tmp_path / "x_az135.json").write_text(json.dumps(doc))
-    _, problems = m.validate_panels(m.collect_focus(tmp_path), 0, 200)
+    _, problems = m.validate_panels(m.collect_focus(tmp_path), 0, 200, "mc2_01")
     assert any("corrupt" in p for p in problems) and any("png missing" in p for p in problems)
 
 
