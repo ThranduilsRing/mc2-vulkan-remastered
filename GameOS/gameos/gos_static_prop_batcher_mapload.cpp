@@ -517,11 +517,11 @@ static void publishLodGroup(uint32_t base, const PropLodGroup& g, bool tree) {
 }
 // Publish end.
 
-bool mc2_static_prop_tree_species(uint32_t typeID, std::string& species) {
+std::optional<std::string> mc2_static_prop_tree_species(uint32_t typeID) {
     const auto it = s_treeSpecies.find(typeID);
-    if (it == s_treeSpecies.end()) return false;
-    species = it->second;
-    return true;
+    if (it == s_treeSpecies.end()) return std::nullopt;
+    const auto& [id, species] = *it;
+    return species;
 }
 
 void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree, std::string_view modelName) {

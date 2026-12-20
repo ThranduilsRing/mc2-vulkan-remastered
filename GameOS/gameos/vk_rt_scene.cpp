@@ -522,19 +522,22 @@ struct TetSidecar {
     std::vector<uint32_t> tets, hull;
     std::vector<int32_t> adj, hullTet;
 };
-bool readTetSidecar(const std::string& species, TetSidecar& out) {
-    std::ifstream in("data/model_overrides/" + species + "/" + species + ".tetproxy.bin", std::ios::binary);   // path-audit: loose-only (beside the species' glb files)
-    if (!in) return false;
+std::optional<TetSidecar> readTetSidecar(std::string_view species) {
+    TetSidecar out;
+    const std::string name(species);
+    std::ifstream in("data/model_overrides/" + name + "/" + name + ".tetproxy.bin", std::ios::binary);   // path-audit: loose-only (beside the species' glb files)
+    if (!in) return std::nullopt;
     uint32_t head[6];
     char magic[4];
     float tail[8];
-    if (!in.read(magic, 4) || !in.read(reinterpret_cast<char*>(head), sizeof(head)) || !in.read(reinterpret_cast<char*>(tail), sizeof(tail))) return false;
-    if (std::memcmp(magic, "TTP1", 4) != 0 || head[0] != 1) return false;
+    if (!in.read(magic, 4) || !in.read(reinterpret_cast<char*>(head), sizeof(head)) || !in.read(reinterpret_cast<char*>(tail), sizeof(tail))) return std::nullopt;
+    if (std::memcmp(magic, "TTP1", 4) != 0 || head[0] != 1) return std::nullopt;
     const size_t nv = head[1], nt = head[2], nh = head[3];
-    if (nv == 0 || nt == 0 || nh == 0 || nt > (1u << 22) || nv > (1u << 22)) return false;
+    if (nv == 0 || nt == 0 || nh == 0 || nt > (1u << 22) || nv > (1u << 22)) return std::nullopt;
     auto take = [&](auto& v, size_t n) { v.resize(n); return static_cast<bool>(in.read(reinterpret_cast<char*>(v.data()), static_cast<std::streamsize>(n * sizeof(v[0])))); };
     std::vector<float> dens;
-    return take(out.verts, nv * 3) && take(out.tets, nt * 4) && take(out.adj, nt * 4) && take(out.sigma, nt) && take(dens, nt) && take(out.hull, nh * 3) && take(out.hullTet, nh);
+    if (!(take(out.verts, nv * 3) && take(out.tets, nt * 4) && take(out.adj, nt * 4) && take(out.sigma, nt) && take(dens, nt) && take(out.hull, nh * 3) && take(out.hullTet, nh))) return std::nullopt;
+    return out;
 }
 
 // Publishes the proxies for the tree types of `instances`. Every tree species in the scene needs a sidecar (a species without one would lose its tree shadow
@@ -552,8 +555,8 @@ void ensureTetProxies(VulkanContext& ctx, State& s, const std::vector<GpuStaticP
     }
     std::map<uint32_t, std::string> speciesOf;
     for (const GpuStaticPropInstance& g : instances) {
-        std::string species;
-        if (!speciesOf.contains(g.typeID) && mc2_static_prop_tree_species(g.typeID, species)) speciesOf.emplace(g.typeID, std::move(species));
+        if (speciesOf.contains(g.typeID)) continue;
+        if (auto name = mc2_static_prop_tree_species(g.typeID)) speciesOf.emplace(g.typeID, std::move(*name));
     }
     std::set<std::string> species;
     for (const auto& [ty, name] : speciesOf) species.insert(name);
@@ -568,14 +571,15 @@ void ensureTetProxies(VulkanContext& ctx, State& s, const std::vector<GpuStaticP
         if (s.tetData) ctx.retire(std::move(s.tetData));
         s.tetKey = key;
         s.tetRefused = false;
-        std::vector<TetSidecar> sidecars(species.size());
-        size_t slot = 0;
+        std::vector<TetSidecar> sidecars;
         for (const std::string& n : species) {
-            if (!readTetSidecar(n, sidecars[slot++])) {
+            auto sidecar = readTetSidecar(n);
+            if (!sidecar) {
                 MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tet proxies off: no readable data/model_overrides/{0}/{0}.tetproxy.bin", n);
                 s.tetRefused = true;
                 break;
             }
+            sidecars.push_back(std::move(*sidecar));
         }
         if (!s.tetRefused && !sidecars.empty()) {
             std::vector<uint32_t> blob(4 * sidecars.size());
@@ -718,8 +722,10 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
         }
         inst.push_back(makeInstance(blas, r.transform, customIndexOf(r.key), mask, sbt));
         if (r.key.kind == Kind::StaticProp && (mask & kMaskTree) != 0) {   // TREE-TT-3: the species' canopy proxy hull rides on the tree's own transform
-            if (const auto slot = s.tetSlotOfType.find(r.typeId); slot != s.tetSlotOfType.end() && slot->second < s.tetBlas.size() && s.tetBlas[slot->second])
-                inst.push_back(makeInstance(s.tetBlas[slot->second].address(), r.transform, slot->second, kMaskTetProxy, kMoverRow));
+            if (const auto slot = s.tetSlotOfType.find(r.typeId); slot != s.tetSlotOfType.end()) {
+                const auto& [type, index] = *slot;
+                if (index < s.tetBlas.size() && s.tetBlas[index]) inst.push_back(makeInstance(s.tetBlas[index].address(), r.transform, index, kMaskTetProxy, kMoverRow));
+            }
         }
     }
     s.deadInstances = deadSkipped;
