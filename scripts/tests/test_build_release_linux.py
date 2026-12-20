@@ -193,3 +193,20 @@ def test_any_zip_layout_works(tmp_path):
         notes = archive.extractfile("INSTALL-LINUX.txt").read().decode()
     assert "system.cfg" in names and "data/a.txt" not in names and "mc2.exe" not in names
     assert "unzip -o release-part1.zip" in notes and "unzip -o release-part2.zip" in notes
+
+
+def test_rejected_rerun_keeps_the_previous_valid_release(tmp_path):
+    assert cut(tmp_path, "--bundle-data") == 0
+    tarball = tmp_path / "out" / linux.BUNDLE_TARBALL
+    manifest = tmp_path / "out" / (linux.BUNDLE_TARBALL + ".manifest.txt")
+    before = (tarball.read_bytes(), manifest.read_bytes())
+    with zipfile.ZipFile(tmp_path / "zips" / "mc2-gamedata.zip", "w") as zf:
+        zf.writestr("data/missions/mc2_01.fit", b"fit")      # data, but no stock pak
+    old, sys.argv = sys.argv, ["x", "--zip-dir", str(tmp_path / "zips"), "--linux-install", str(tmp_path / "inst"),
+                               "--out", str(tmp_path / "out"), "--bundle-data"]
+    try:
+        assert linux.main() == 1
+    finally:
+        sys.argv = old
+    assert (tarball.read_bytes(), manifest.read_bytes()) == before
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == sorted([tarball.name, manifest.name])

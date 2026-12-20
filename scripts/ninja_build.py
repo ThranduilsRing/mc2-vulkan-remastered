@@ -57,6 +57,11 @@ def drop_oversize_pdb(root, tree, limit=PDB_MAX_BYTES):
     return False
 
 
+def relinks_mc2(argv):
+    """True when this invocation builds mc2 itself: only then may the PDB guard delete mc2.pdb and mc2.exe (ninja rebuilds both)."""
+    return any(a in ("mc2", "mc2.exe", "all") for a in argv if not a.startswith("-"))
+
+
 def ensure_tree(root, tree):
     if not all(os.path.isfile(f"{root}/{tree}/{name}") for name in ("build.ninja", "CMakeCache.txt")):
         configure(root, tree)
@@ -427,7 +432,7 @@ def main():
         warning = build_warning(root, tree)
         if warning:
             print(warning, flush=True)
-        if drop_oversize_pdb(root, tree) and ledger is not None:
+        if relinks_mc2(argv) and drop_oversize_pdb(root, tree) and ledger is not None:
             ledger["notes"].append("pdb growth guard relink")
         if tree_uses_cache(root, tree) and not tree_cache_current(root, tree):   # configured under an older cc_launcher: its deps records cannot be trusted
             print("[DEPS_GUARD] cc_launcher revision changed: reconfiguring and dropping .ninja_deps", flush=True)
@@ -456,7 +461,7 @@ def main():
         if lock is not None:
             lock.close()
         return 0
-    if rc == 0 and not dry_run and drop_oversize_pdb(root, tree):
+    if rc == 0 and not dry_run and relinks_mc2(argv) and drop_oversize_pdb(root, tree):
         rc = under_vcvars(command, env)  # Fresh full symbols from the same objects; no second compile.
     if rc == 0 and not dry_run:   # fresh build.ninja (cmake regenerated it): drop shader outputs whose source is gone
         prune_orphan_spv(root, tree, ninja_outputs(root, tree))

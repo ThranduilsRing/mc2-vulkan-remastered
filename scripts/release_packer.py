@@ -305,7 +305,10 @@ def pack_base(stage: Path, out_dir: Path, flagged: tuple[str, ...] | None = None
     """The base game: frozen data and paks first, the still-changing engine files together in the last part."""
     # data/tree_maker is one pack the asset guard verifies per zip against its manifest, so it lives whole in the last part.
     flagged = (flagged_from_env() if flagged is None else flagged) + tuple(LATE_DATA) + (TREE_MAKER_GLOB,)
-    paths, _ = write_parts(base_entries(stage), out_dir, BASE_STEM, notice_entries(),
+    entries = base_entries(stage)   # validated before write_parts touches the output: a bad stage must not replace a release
+    if not (stage / "engine").is_dir() or not any(e.name == "mc2.exe" for e in entries):
+        raise ValueError(f"stage {stage} has no engine/mc2.exe; refusing to overwrite {out_dir}")
+    paths, _ = write_parts(entries, out_dir, BASE_STEM, notice_entries(),
                            volatile=lambda name: is_volatile(name, flagged))
     return paths
 
@@ -331,6 +334,7 @@ def append_guides(out_dir: Path, repo: Path = REPO) -> None:
                 texts[name] = (Path(scratch) / name).read_bytes()
         return texts
 
+    done = False
     try:
         shutil.copyfile(pristine, part1)
         texts = render()
@@ -341,11 +345,15 @@ def append_guides(out_dir: Path, repo: Path = REPO) -> None:
                     archive.writestr(fixed_info(name), data)
             final = render()
             if final == texts:
+                done = True
                 return
             texts = final
         raise RuntimeError("the player guides did not settle on part sizes")
     finally:
-        pristine.unlink()
+        if done:
+            pristine.unlink()
+        else:   # the pristine copy is the only intact original: put it back, never delete it
+            os.replace(pristine, part1)
 
 
 def file_sha256(path: Path) -> str:
