@@ -277,6 +277,7 @@ void ShadowBake::invalidate() {
     bakedKey_ = objectKey_ = recordedKey_ = recordedObjectKey_ = 0;
     objectGeneration_ = recordedObjectGeneration_ = 0;
     waitFrames_ = 0;
+    heldAlphaMode_ = 0;
     loggedWait_ = loggedHeightDrift_ = false;
     bakedHeightVersion_ = 0;
     bakedSetVersion_ = 0;
@@ -313,7 +314,8 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     h = mc2shadow::fnv1a(&setVersion, sizeof(setVersion), h);
     const uint32_t casterCategories = mc2shadow::casterCategoryMask();   // scene debug view: a toggled category rebakes
     h = mc2shadow::fnv1a(&casterCategories, sizeof(casterCategories), h);
-    const uint32_t alphaMode = mc2shadow::bakeAlphaMode(!set.entries().empty(), in.alphaReady, in.alphaAbsent);   // late alpha replaces the opaque fallback
+    heldAlphaMode_ = mc2shadow::holdAlphaMode(heldAlphaMode_, mc2shadow::bakeAlphaMode(!set.entries().empty(), in.alphaReady, in.alphaAbsent));
+    const uint32_t alphaMode = heldAlphaMode_;   // late alpha replaces the opaque fallback
     h = mc2shadow::fnv1a(&alphaMode, sizeof(alphaMode), h);
     h = mc2shadow::fnv1a(&side, sizeof(side), h);
     h = mc2shadow::fnv1a(&halfMap, sizeof(halfMap), h);

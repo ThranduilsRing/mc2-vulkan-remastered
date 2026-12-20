@@ -196,6 +196,7 @@ private:
     uint64_t objectGeneration_ = 0, recordedObjectGeneration_ = 0;
     std::array<float,16> objectMatrix_{}, recordedObjectMatrix_{};
     uint32_t waitFrames_ = 0;
+    uint32_t heldAlphaMode_ = 0;   // highest bakeAlphaMode this map reached (the key must not follow a one-frame alpha dropout)
     bool loggedWait_ = false, loggedHeightDrift_ = false;
     uint64_t bakedHeightVersion_ = 0, bakedSetVersion_ = 0;
 
