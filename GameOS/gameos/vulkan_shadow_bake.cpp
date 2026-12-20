@@ -240,6 +240,8 @@ void ShadowBake::releaseTransients() {
 
 void ShadowBake::invalidate() {
     mirroredEvents_.clear();
+    mirroredPatches_.clear();
+    retryGate_.clear();
     // A map boundary may wait for its disk worker; gameplay frames never wait for it.
     if (cacheStore_.valid()) cacheStore_.get();
     coldPending_ = false; coldNextTile_ = 0;
@@ -311,6 +313,8 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     h = mc2shadow::fnv1a(&setVersion, sizeof(setVersion), h);
     const uint32_t casterCategories = mc2shadow::casterCategoryMask();   // scene debug view: a toggled category rebakes
     h = mc2shadow::fnv1a(&casterCategories, sizeof(casterCategories), h);
+    const uint32_t alphaMode = mc2shadow::bakeAlphaMode(!set.entries().empty(), in.alphaReady, in.alphaAbsent);   // late alpha replaces the opaque fallback
+    h = mc2shadow::fnv1a(&alphaMode, sizeof(alphaMode), h);
     h = mc2shadow::fnv1a(&side, sizeof(side), h);
     h = mc2shadow::fnv1a(&halfMap, sizeof(halfMap), h);
     h = mc2shadow::fnv1a(&sun, sizeof(sun), h);
@@ -503,18 +507,19 @@ bool ShadowBake::update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInpu
     const bool needMask = key != bakedKey_ || diagForceFull_;
     const bool needObject = needMask || objectKey != objectKey_;
     if (!needMask && !needObject) { mc2_hitch2::Scope incScope("shadow.bake.incremental"); return updateIncremental(cb, epoch, in); }
-    if (incActive_ && epoch < lastIncEpoch_ + 2) return false;   // a dirty batch still in flight shares the transients
+    if (incActive_ && epoch < lastIncEpoch_ + mc2shadow::incRetireEpochs(mc2vk::kMaxFramesInFlight)) return false;   // a dirty batch still in flight shares the transients
+    if (retryGate_.blocked(key, objectKey, epoch)) return false;
     recordedKey_ = key;
     recordedObjectKey_ = objectKey;
     recordedMask_ = needMask;
     mc2_hitch2::Scope recordScope("shadow.bake.record");
     if (!recordBake(cb, in)) {
         if (cacheLoad_.valid()) return false;   // cache I/O is pending, not a failed bake
-        // A failed input is not retried every frame: the keys are taken; a producer edit (new caster set, sun, map) asks again.
-        bakedKey_ = key;
-        objectKey_ = objectKey;
+        // A failed bake publishes no keys: unchanged inputs ask again after a backoff, changed inputs at once.
+        retryGate_.fail(key, objectKey, epoch);
         return false;
     }
+    retryGate_.clear();
     recorded_ = true;
     submitted_ = false;
     recordedEpoch_ = epoch;
@@ -524,7 +529,7 @@ bool ShadowBake::update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInpu
 
 bool ShadowBake::wantsFrame() const {
     if (!inited_) return false;
-    if (recorded_ || objectDirty_ || incActive_ || !mirroredEvents_.empty() ||
+    if (recorded_ || objectDirty_ || incActive_ || !mirroredEvents_.empty() || !mirroredPatches_.empty() ||
         (!excludeTrees_ && mc2shadow::staticCasterSet().hasEvents())) return true;
     return mc2shadow::staticCasterSet().version() != 0 && !maskReady_;
 }
@@ -627,6 +632,8 @@ bool ShadowBake::readHeightGrid() {
                 heights_[count + i] = mc2terrain::quadSplitsTrBl(raw[i], raw[i + 1], raw[i + sourceSide], raw[i + sourceSide + 1]) ? 1.0f : 0.0f;
             }
     }
+    terrainTop_ = -1e30f;   // the march ceiling follows the grid just read, not the one the last object-map record saw
+    for (size_t i = 0; i < count; ++i) terrainTop_ = (std::max)(terrainTop_, heights_[i]);
     heightsMoved_ = false;
     readHeightVersion_ = store->heightVersion();
     ++heightsGen_;
@@ -1220,13 +1227,19 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         eventsSinceDrain_ = true;
     }
     if (store) {
-        const auto patches = store->takeHeightPatches();
+        const auto patches = mc2shadow::claimHeightPatches<mc2terrain::TerrainFieldStore::HeightPatch>(
+            excludeTrees_, mirroredPatches_, casterEventMirror_ ? &casterEventMirror_->mirroredPatches_ : nullptr,
+            [store] { return store->takeHeightPatches(); });
         if (!patches.empty()) {
+            const int coarseSide = store->mapSide();
+            const int oldScale = heightSide_ > coarseSide ? (heightSide_ - 1) / (coarseSide - 1) : 1;
             const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
             for (const auto& hp : patches) {
                 float top = -1e30f;
                 for (int gy = hp.y0; gy <= hp.y1; ++gy)
                     for (int gx = hp.x0; gx <= hp.x1; ++gx) top = (std::max)(top, store->height()[static_cast<size_t>(gx) + static_cast<size_t>(gy) * store->mapSide()]);
+                // The heights the patch had at the last read are still in heights_: their shadow must clear too.
+                top = (std::max)(top, mc2shadow::heightPatchOldTop(std::span<const float>(heights_.data(), heights_.size() / 2), heightSide_, oldScale, hp.x0, hp.y0, hp.x1, hp.y1));
                 const mc2shadow::Vec3 lo{hp.x0 * mc2shadow::kWorldUnitsPerVertex - halfMap_, halfMap_ - hp.y1 * mc2shadow::kWorldUnitsPerVertex, terrainMin_};
                 const mc2shadow::Vec3 hi{hp.x1 * mc2shadow::kWorldUnitsPerVertex - halfMap_, halfMap_ - hp.y0 * mc2shadow::kWorldUnitsPerVertex, (std::max)(top, terrainMin_)};
                 dirty_.add(mc2shadow::subTilesForRect(layout_, grownForDirty(mc2shadow::shadowFootprint(lo, hi, sun_, terrainMin_, tanT)), 0));
@@ -1252,7 +1265,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     if (dirty_.empty()) {
         // Reuse the regular object-only submission/retirement path after the
         // last dirty batch has stopped reading the shared caster resources.
-        if (objectDirty_ && (!incActive_ || epoch >= lastIncEpoch_ + 2)) {
+        if (objectDirty_ && (!incActive_ || epoch >= lastIncEpoch_ + mc2shadow::incRetireEpochs(mc2vk::kMaxFramesInFlight))) {
             recordedKey_ = bakedKey_;
             recordedObjectKey_ = objectKey_;
             recordedMask_ = false;
@@ -1264,7 +1277,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
             recordedEpoch_ = incRecordedEpoch_ = epoch;
             return true;
         }
-        if (incActive_ && epoch >= lastIncEpoch_ + 2) {
+        if (incActive_ && epoch >= lastIncEpoch_ + mc2shadow::incRetireEpochs(mc2vk::kMaxFramesInFlight)) {
             incActive_ = false;
             if (!statsDue) logDirtyStats();
             incSubTiles_ = incBatches_ = incTimed_ = 0;

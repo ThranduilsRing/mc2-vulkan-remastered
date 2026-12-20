@@ -20,6 +20,7 @@
 #include "shadow_mask_asset.h"
 #include "shadow_object_mesh.h"
 #include "static_caster_set.h"
+#include "terrain_field_store.h"
 #include "vk_compute_pipeline.h"
 #include "vk_owned.h"
 #include "vk_frame_ring.h"
@@ -118,6 +119,8 @@ private:
     const bool excludeTrees_;
     ShadowBake* casterEventMirror_ = nullptr;
     std::vector<mc2shadow::StaticCasterSet::CasterEvent> mirroredEvents_;
+    std::vector<mc2terrain::TerrainFieldStore::HeightPatch> mirroredPatches_;   // the store hands patches out once: the tree-free bake gets a copy
+    mc2shadow::BakeRetryGate retryGate_;
     struct TileWork {
         mc2shadow::Window window;
         float casterTop = 0.0f;
