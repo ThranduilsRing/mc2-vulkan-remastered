@@ -144,8 +144,13 @@ def undeclared_repins(root: str, since: str, ref: str) -> list[str]:
         touched = _git_util.pin_missions(files.splitlines()) if rc == 0 else set()
         if not touched:
             continue
-        rc, vals = git(root, "log", "-1", "--format=%(trailers:key=Repin-Sim,valueonly,separator=%x1f)", sha)
-        missing = touched - _git_util.parse_repin_trailers(vals if rc == 0 else "")
+        rc, body = git(root, "log", "-1", "--format=%B", sha)   # Repin-Sim lines anywhere, not only the trailer block (a2490b18a9)
+        try:
+            declared = _git_util.parse_repin_message(body if rc == 0 else "", f"commit {sha[:9]}")
+        except _git_util.RepinDeclarationError as e:
+            problems.append(f"malformed sim re-pin declaration: {e}")
+            continue
+        missing = touched - declared
         if missing:
             problems.append(f"undeclared sim re-pin in {sha[:9]}: {', '.join(sorted(missing))}")
     return problems

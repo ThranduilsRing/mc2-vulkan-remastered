@@ -236,9 +236,12 @@ def plan(root: str, ref: str, head_ref: str = "HEAD") -> dict:
     base = git_out(root, "merge-base", head, sha) if not contained else sha
     lane_files = lines(git_out(root, "diff", "--name-only", base, sha))
     touched = pin_missions(lane_files)
-    declared = declared_repins(root, f"{base}..{sha}") if touched else set()
+    try:   # Repin-Sim lines count anywhere in a message, not only in git's final trailer paragraph (a2490b18a9)
+        declared = declared_repins(root, f"{base}..{sha}") if touched else set()
+    except _git_util.RepinDeclarationError as e:
+        raise Stop(5, f"MALFORMED SIM RE-PIN DECLARATION: {e}")
     if touched - declared:
-        raise Stop(5, f"UNDECLARED SIM RE-PIN: {sha[:10]} changes pins for {', '.join(sorted(touched - declared))} without a Repin-Sim: trailer naming them; "
+        raise Stop(5, f"UNDECLARED SIM RE-PIN: {sha[:10]} changes pins for {', '.join(sorted(touched - declared))} without a Repin-Sim: line naming them; "
                      "lanes declare, the merge re-pins (lane-rules 7). Fix: git commit --allow-empty -m declare --trailer 'Repin-Sim: <mission> -- <why>'")
     nifty_files = lines(git_out(root, "diff", "--name-only", base, head))
     dirty = {p for _, p in entries}

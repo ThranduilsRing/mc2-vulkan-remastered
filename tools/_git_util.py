@@ -119,6 +119,43 @@ def parse_repin_trailers(values: str) -> set[str]:
     return out
 
 
+class RepinDeclarationError(ValueError):
+    """A commit message has a Repin-Sim line that names no mission (a declaration that would silently select nothing)."""
+
+
+#: `Repin-Sim:` (or a bare `Repin-Sim`) at the start of a line, any case; group 1 = the value after the colon.
+_REPIN_LINE_RE = re.compile(r"^[ \t]*repin-sim[ \t]*(?::(.*))?$", re.I)
+
+
+def parse_repin_message(message: str, where: str = "commit message") -> set[str]:
+    """Missions declared by `Repin-Sim: <m>[,<m>] -- <reason>` lines ANYWHERE in a commit message.
+
+    Not only git's final trailer paragraph: lane commit a2490b18a9 had a blank line between its Repin-Sim line and
+    Co-Authored-By, so git's trailer parser saw nothing and the re-pin silently selected zero rows.
+    A Repin-Sim line that names no mission raises RepinDeclarationError (fail loudly, never select nothing)."""
+    out: set[str] = set()
+    for line in message.splitlines():
+        m = _REPIN_LINE_RE.match(line)
+        if not m:
+            continue
+        got = parse_repin_trailers(m.group(1) or "")
+        if not got:
+            raise RepinDeclarationError(f"{where}: Repin-Sim line names no mission: {line.strip()!r} "
+                                        "(want 'Repin-Sim: <mission>[,<mission>] -- <why>')")
+        out |= got
+    return out
+
+
+def commit_repins(root: str, sha: str) -> set[str]:
+    """Missions declared by Repin-Sim lines in one commit's message (see parse_repin_message)."""
+    return parse_repin_message(git_out(root, "log", "-1", "--format=%B", sha), f"commit {sha[:10]}")
+
+
 def declared_repins(root: str, rng: str) -> set[str]:
-    """Missions declared by Repin-Sim trailers on any commit in the git range `rng`."""
-    return parse_repin_trailers(git_out(root, "log", "--format=%(trailers:key=Repin-Sim,valueonly,separator=%x1f)", rng))
+    """Missions declared by Repin-Sim lines (trailer block or body) on any commit in the git range `rng`."""
+    out: set[str] = set()
+    for rec in git_out(root, "log", "--format=%H%x00%B%x1e", rng).split("\x1e"):
+        sha, _, body = rec.strip("\n").partition("\x00")
+        if sha:
+            out |= parse_repin_message(body, f"commit {sha[:10]}")
+    return out
