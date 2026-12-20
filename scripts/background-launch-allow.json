@@ -43,7 +43,6 @@
   "direct_spawn": {
     "scripts/build_ledger.py": "Build ledger: runs `ninja -n -d explain` (a dry run that builds nothing) and `sccache --show-stats` to completion with console_child kwargs to record why a build was cold or long; never the game.",
     "scripts/row_watchdog.py": "Row watchdog: on a silent row it runs `py-spy dump` of the row's own child processes and `taskkill /T` of that row's own tree, through console_child.run_console; never the game.",
-    "scripts/tests/test_box_filler_bootstrap.py": "Test only: `bash -n` syntax check of a repo shell script (program from shutil.which); never the game, no window.",
     "scripts/tests/test_farm_fixes_1213.py": "Runs a bash snippet (the Mac farm job's prefs-seed block) to completion with console_child kwargs; never launches the game.",
     "tools/box/pick_repro.py": "GAMEPLAY-04.2 pick repro, runs ONLY on the Linux box as a gpu: row: launches ./mc2 under xvfb-run in its own process group (no console or desktop window exists there), own-pgid kill on teardown.",
     "tools/claudewatch/build.py": "Operator-run offline PyInstaller build of claudewatch.exe to completion; never launches the game.",
@@ -83,7 +82,6 @@
     "tools/import_campaign.py": "Runs only innoextract --extract with console_child and captured stdio; never executes the supplied installer or the game.",
     "scripts/tests/test_campaign_marker_selection.py": "Runs only the compiled mission-selection input fixture and its C++ compiler through console_child with captured stdio; never the game or a visible window.",
     "scripts/tests/test_font_shutdown_lifetime.py": "Runs only the compiled renderer lifetime unit fixture through console_child.child_kwargs; never the game or a visible window.",
-    "scripts/tests/test_slang_build.py": "Runs only the Slang build/check scripts with the current Python and the SDK shader tools (spirv-dis, spirv-val) through console_child.child_kwargs with captured stdio; never the game.",
     "scripts/tests/test_gate_parity.py": "Runs cmake -P on a probe script and the stock-data checker with the current Python (console_child, captured stdio); never the game.",
     "scripts/tests/test_logistics_edit_lifetime.py": "Runs only the compiled fake-mech lifetime probe with captured stdio through console_child; no engine or desktop interaction.",
     "scripts/deps_guard.py": "Deps guard: runs only the Ninja binary `-t deps` on a build tree (console_child, captured stdio, 300 s timeout); never the game.",
@@ -115,7 +113,6 @@
     "tools/play_mission.py": "Launches scripts/run_smoke.py under sys.executable with console_child; the smoke harness owns the offscreen engine launch.",
     "scripts/run_battle_bench.py": "--baseline-exe re-invokes this same script as a python child (program is sys.executable); the game itself is launched only inside the child through the existing bench path.",
     "tools/lane_sim_rows.py": "precheck sim rows: runs the merge gate's own saveload_roundtrip.py / sim_determinism.py command lists (and git) with console_child; the game is launched by those harnesses through their own offscreen path and host lease.",
-    "tools/saveload_roundtrip.py": "run_streaming runs scripts/run_smoke.py (sys.executable) with captured stdio and console_child.child_kwargs, forwarding lease-wait lines; the smoke harness owns the offscreen engine launch.",
     "tools/pc_run.py": "Runs only repo harness scripts (run_smoke, run_visual_capture, sim_determinism, ...), ninja_build, deploy_payload, git and bash from command lists with console_child.child_kwargs; the game itself is launched by those harnesses (nofocus, off-screen, MC2_VK_DEVICE=2070) or by the toy-scene exe on the 2070 under the 2070's host_lease slot.",
     "tools/box_run.py": "runs only ssh, scp and git from command lists (with console_child); the game runs on the remote Linux box inside its own Xvfb, never on this desktop.",
     "tools/repin_stale.py": "runs repo baseline tools (saveload_roundtrip, run_smoke) and git queries from a command list; the game is launched by those tools through their own offscreen path.",
@@ -245,7 +242,8 @@
     "scripts/launch/run-editor.py": "User-facing install-root launcher (deployed as run-editor.py): starts the editor the player asked for, from the install folder; the repo copy lives here only so the repo root stays small.",
     "scripts/test_linux_clean_install.py": "Linux-only clean-install check: unzips the release and runs ./run-mc2 headless under xvfb-run on the box (ssh/scp from the operator shell); never a Windows desktop window.",
     "scripts/console_child.py": "Shared hidden console helper: python_exe() (the console python.exe, never pythonw) waits on the parent pid so a console-less parent's children share ONE hidden console; plus one captured launcher lookup; never the game.",
-    "scripts/tests/test_console_child.py": "Test only: a pythonw parent and a python -c child prove the shared hidden console (no per-child CREATE_NO_WINDOW console); never the game."
+    ".claude/hooks/check_game_running.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
+    "tools/check_vk_shaders.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game"
   },
   "input_injection": {
     "scripts/game_auto.py": "synthetic-input driver; keys, chords and clicks gated by keys_allowed()/allow_foreground()",

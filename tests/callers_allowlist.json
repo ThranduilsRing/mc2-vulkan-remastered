@@ -403,5 +403,6 @@
   "scripts/launch/run-editor.py": "Install-root launcher: deploy_payload copies scripts/launch/run-editor.py into the install as run-editor.py; the player runs it there, nothing in the repo calls it.",
   "scripts/launch/run-mc2.bat": "Install-root launcher: deploy_payload copies scripts/launch/run-mc2.bat into the install as run-mc2.bat; the player runs it there, nothing in the repo calls it.",
   "scripts/launch/run-mc2.py": "Install-root launcher: deploy_payload copies scripts/launch/run-mc2.py into the install as run-mc2.py; the player runs it there, nothing in the repo calls it.",
-  "scripts/launch/run-with-log.bat": "Install-root launcher: deploy_payload copies scripts/launch/run-with-log.bat into the install as run-with-log.bat; the player runs it there, nothing in the repo calls it."
+  "scripts/launch/run-with-log.bat": "Install-root launcher: deploy_payload copies scripts/launch/run-with-log.bat into the install as run-with-log.bat; the player runs it there, nothing in the repo calls it.",
+  "tools/mc1_convert/__main__.py": "Operator-run MC1 data converter package entry (py -m tools.mc1_convert); no repo caller by design."
 }
