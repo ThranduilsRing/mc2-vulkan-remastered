@@ -24,7 +24,7 @@ TEST_CASE("footprintFromPoints: fence becomes a segment at any yaw") {
 	for (float yawDeg : {0.0f, 90.0f, 45.0f, -30.0f}) {
 		const float yaw = yawDeg * 3.14159265f / 180.0f;
 		const auto xy = fencePoints(100.0f, -50.0f, yaw);
-		const Footprint2 f = footprintFromPoints(xy.data(), static_cast<int>(xy.size() / 2), 100.0f, -50.0f, 20.0f);
+		const Footprint2 f = footprintFromPoints(xy, 100.0f, -50.0f, 20.0f);
 		REQUIRE(f.segment);
 		const float ex = 100.0f - 43.3f * std::sin(yaw), ey = -50.0f + 43.3f * std::cos(yaw);
 		const float dPivotA = std::hypot(f.ax - 100.0f, f.ay + 50.0f), dPivotB = std::hypot(f.bx - 100.0f, f.by + 50.0f);
@@ -38,7 +38,7 @@ TEST_CASE("footprintFromPoints: fence becomes a segment at any yaw") {
 
 TEST_CASE("footprintFromPoints: a square hut stays the authored circle") {
 	const float xy[] = {-30, -30, 30, -30, 30, 30, -30, 30};
-	const Footprint2 f = footprintFromPoints(xy, 4, 5.0f, 6.0f, 40.0f);
+	const Footprint2 f = footprintFromPoints(xy, 5.0f, 6.0f, 40.0f);
 	CHECK_FALSE(f.segment);
 	CHECK(f.extent == 40.0f);
 	CHECK(f.pivotX == 5.0f);
@@ -46,7 +46,7 @@ TEST_CASE("footprintFromPoints: a square hut stays the authored circle") {
 
 TEST_CASE("moverTouches: far end of a fence hits, beside the middle does not") {
 	const auto xy = fencePoints(0.0f, 0.0f, 0.0f);
-	const Footprint2 f = footprintFromPoints(xy.data(), static_cast<int>(xy.size() / 2), 0.0f, 0.0f, 20.0f);
+	const Footprint2 f = footprintFromPoints(xy, 0.0f, 0.0f, 20.0f);
 	REQUIRE(f.segment);
 	CHECK(moverTouches(f, 0.0f, 40.0f, 5.0f));       // far end: the legacy pivot circle missed this
 	CHECK(moverTouches(f, 3.0f, 21.0f, 5.0f));       // middle, crossing
