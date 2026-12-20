@@ -185,3 +185,19 @@ def test_fx_line_from_the_fire_log():
            "[FX_FORCE_SPAWN packet] kind=bolt pos=-4903.5,-5383.6,440.2 tip=-4902.5,-5383.6,440.0 hit=-4552.2,-5397.3,400.8 aim=0,0,0 heading=87.77\n")
     assert fpj.fx_line_from_log(log) == ("24.5,13.7,39.4,375.8,0.0,0.0", (-4928.0, -5397.3))
     assert fpj.fx_line_from_log("no volley") is None
+
+
+def test_opposite_signed_deltas_are_not_a_parity_match(tmp_path):
+    fxp = importlib.util.module_from_spec(spec_fx := importlib.util.spec_from_file_location("fx_parity", ROOT / "tools/toy_scene/fx_parity.py"))
+    spec_fx.loader.exec_module(fxp)
+    bg = np.full((60, 80, 3), 128, np.uint8)
+    up, down = bg.copy(), bg.copy()
+    up[20:30, 10:60] += 100
+    down[20:30, 10:60] -= 100
+    for name, arr in (("bg", bg), ("up", up), ("down", down)):
+        Image.fromarray(arr).save(tmp_path / f"{name}.png")
+    p = lambda n: str(tmp_path / f"{n}.png")
+    same = fxp.compare(p("up"), [p("bg")], p("up"), [p("bg")], 12)
+    assert same["px_diff_pct"] == 0
+    opp = fxp.compare(p("up"), [p("bg")], p("down"), [p("bg")], 12)
+    assert opp["px_diff_pct"] == 100.0
