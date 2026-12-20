@@ -217,7 +217,7 @@ int __stdcall gos_rand()
 {
     mc2::overlap::assertSimQuiescent("rng::sim");
     if (!deterministic_rng_on())
-        return rand() % (1 << 15);
+        return rand() & 0x7FFF; // RAND_MAX is 32767 here, so this equals the old modulo
 
     const int drawn = static_cast<int>(mc2_det_rng::next15(s_lcg_state));
 #ifdef MC2_RNG_TRACE // compile-time define AND the runtime "RNG" tag; default builds pay nothing
