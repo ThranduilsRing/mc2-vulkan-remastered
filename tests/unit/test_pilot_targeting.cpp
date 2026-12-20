@@ -251,3 +251,15 @@ TEST_CASE("pilot structure lock: an eye inside the volume is 0 degrees from it i
 	const float outside[3] = {4.0f, 0.0f, 0.0f};
 	CHECK(angleToVolumeDeg(outside, away, centre, 2.0f) == doctest::Approx(150.0f));   // 180 off the centre, the 30 degree half-angle nearer
 }
+
+TEST_CASE("distToVolume measures to the cylinder surface: a tall narrow building beyond reach is not accepted") {
+	const float base[3] = {0.0f, 100.0f, 0.0f}, centre[3] = {0.0f, 100.0f, 50.0f};
+	const float own[3] = {0.0f, 0.0f, 0.0f};
+	// 100 m tall, 10 m radius, base 100 m away: the near surface is 90 m away, not 100 - 50 = 50 m.
+	CHECK(distToVolume(own, true, base, centre, 10.0f, 100.0f) == doctest::Approx(90.0f));
+	const float above[3] = {0.0f, 100.0f, 130.0f};
+	CHECK(distToVolume(above, true, base, centre, 10.0f, 100.0f) == doctest::Approx(30.0f));
+	const float inside[3] = {2.0f, 100.0f, 40.0f};
+	CHECK(distToVolume(inside, true, base, centre, 10.0f, 100.0f) == doctest::Approx(0.0f));
+	CHECK(distToVolume(own, false, base, centre, 10.0f, 0.0f) == doctest::Approx(std::sqrt(100.0f * 100.0f + 50.0f * 50.0f) - 10.0f));
+}

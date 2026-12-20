@@ -1031,14 +1031,18 @@ void simTickBegin() {
 					const float len = glm::length(toT);
 					return len > 1.0e-3f ? glm::degrees(std::acos(glm::clamp(glm::dot(toT / len, aim.dir), -1.0f, 1.0f))) : 180.0f;
 				};
-				const auto inReach = [&](const GameObjectPtr& o, float volumeRadius = 0.0f) { return (glm::length(o->getPosition() - own) - volumeRadius) / worldUnitsPerMeter <= reach; };   // a structure is in reach when its near surface is
+				const auto inReach = [&](const GameObjectPtr& o, const StructVolume* vol = nullptr) {   // a structure is in reach when its near surface is
+					if (!vol) return glm::length(o->getPosition() - own) / worldUnitsPerMeter <= reach;
+					const float p[3] = {own.x, own.y, own.z};
+					return distToVolume(p, vol->cylinder, vol->base, vol->centre, vol->r, vol->h) / worldUnitsPerMeter <= reach;
+				};
 				if (g.mlock.locked) {
 					const GameObjectPtr o = g.mlockTarget;
 					if (o && !o->isDestroyed()) {
 						ls.targetExists = true;
 						const bool seen = !o->isMover() || detectedEnemy(static_cast<MoverPtr>(o), g.mech);
 						const StructVolume hv = o->isMover() ? StructVolume{} : structureVolume(o);
-						if (seen && inReach(o, std::max(hv.r, hv.h * 0.5f))) {
+						if (seen && inReach(o, o->isMover() ? nullptr : &hv)) {
 							ls.heldValid = true;
 							if (o->isMover()) ls.heldAngleDeg = angleTo(o);
 							else {   // a structure is held by its volume, not its base point
@@ -1064,7 +1068,7 @@ void simTickBegin() {
 						const auto consider = [&](const GameObjectPtr& o) {
 							if (!o || o->isDestroyed() || (g.mech->getTeam() && o->getTeam() == g.mech->getTeam())) return;
 							const StructVolume v = structureVolume(o);
-							if (!inReach(o, std::max(v.r, v.h * 0.5f))) return;
+							if (!inReach(o, &v)) return;
 							const float e[3] = {aim.eye.x, aim.eye.y, aim.eye.z}, d[3] = {aim.dir.x, aim.dir.y, aim.dir.z};
 							const float rEff = std::max(v.r, v.h * 0.5f);
 							if (glm::length(glm::vec3(v.centre[0], v.centre[1], v.centre[2]) - aim.eye) - rEff > rayLen) return;
