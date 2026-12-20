@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -42,6 +43,29 @@ def _cc_kw(redirected=False):
 
 
 GATE_INSTALL = os.environ.get("MC2_GATE_INSTALL", MERGE_GATE_INSTALL)
+LEASE_RC = 3   # every failed row failed for want of the host lease: merge_run reads this as the environment, not the tip
+
+
+@contextmanager
+def merge_batch():
+    """A merge's declared re-pin (merge_run sets MC2_BOX_MERGE) holds merge_gate's own exclusive merge-gate batch for one row's game chain
+    (check before, re-record, check after), so it takes the gate's priority over lane leases. Dry run 12-20 (854): queued as a plain lane, the
+    re-pin waited out every 600 s lease bound behind a perf lane's run_smoke loop. A lane's re-pin queues as before. Raises HostLeaseBusy."""
+    if not os.environ.get("MC2_BOX_MERGE"):
+        yield
+        return
+    import merge_gate
+    with merge_gate.game_batch() as env:
+        saved = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)   # gate_check and the re-record commands inherit os.environ
+        try:
+            yield
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 def git(*args: str) -> str:
@@ -300,9 +324,21 @@ def main(argv: list[str] | None = None) -> int:
             if rc:
                 failed.append(row)
         return 1 if failed else 0
-    failed = [r for r in bad if not (print(f"re-pin {r['kind']} {r['mission']}") or repin(r, args.install, args.det_duration, root))]
+    from smoke_lib.host_lease import HostLeaseBusy
+    failed, busy = [], []
+    for r in bad:
+        print(f"re-pin {r['kind']} {r['mission']}")
+        try:
+            with merge_batch():
+                ok = repin(r, args.install, args.det_duration, root)
+        except HostLeaseBusy as exc:
+            print(f"  no host lease for the re-pin: {exc}")
+            ok = False
+            busy.append(r)
+        if not ok:
+            failed.append(r)
     print("repin_stale: " + ("FAILED " + ", ".join(f"{r['kind']}:{r['mission']}" for r in failed) if failed else "re-pinned all"))
-    return 1 if failed else 0
+    return (LEASE_RC if len(busy) == len(failed) else 1) if failed else 0
 
 
 if __name__ == "__main__":
