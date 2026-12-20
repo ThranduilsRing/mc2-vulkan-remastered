@@ -115,6 +115,20 @@ class ShadowEditGradingTests(unittest.TestCase):
         self.assertTrue(smoke.grade_mover_population(proof.replace("actors_visible=100","actors_visible=99")))
         self.assertTrue(smoke.grade_mover_population(proof.replace("format=D16","format=D32")))
 
+    def test_shadow_edits_reject_false_or_missing_drained(self):
+        lines = []
+        for stage in range(6):
+            if stage >= 3 and stage % 2 == 1:
+                lines.append("[EDITOR_CLI v1] event=shadow_delete recipe=7 tracked_recipe=7 undo_index=0 found=1")
+            lines.append(f"[EDITOR_CLI v1] event=shadow_edit stage={stage} ok=1 frame={240 * (stage + 1)}")
+            if stage >= 2:
+                lines.append(f"[SHADOW_BAKE] caster event: {'added' if stage % 2 == 0 else 'removed'} leaves 1")
+            lines.append("[SHADOW_BAKE] dirty queue drained: drained=true sub_tiles=4")
+        proof = "\n".join(lines)
+        self.assertEqual(smoke.grade_shadow_edits(proof), "")
+        for bad in ("drained=false", "drained=0", ""):
+            self.assertTrue(smoke.grade_shadow_edits(proof.replace("drained=true", bad, 1).replace("  ", " ")), bad)
+
     def test_each_edit_must_reach_and_drain_the_renderer(self):
         lines = []
         for stage in range(6):
