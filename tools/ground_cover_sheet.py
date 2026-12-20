@@ -40,7 +40,8 @@ SETTLE = 400      # frames per bookmark: >= 3 full 120-frame GPU windows per pos
 DURATION = 850    # engine wall budget per launch
 
 WINDOW = re.compile(rb"\[VK_GPU_PASSES v1\] frame=(\d+) n=(\d+) span_ms=([\d.]+) .*?pose=(\S+) .*?\|(.*)")
-SCOPE = re.compile(rb"([A-Za-z0-9_.]+)=([\d.]+)\(x")
+# not after ":": the engine also lists "gap:<pass>" rows, and "gap:VKIsl.Vegetation=0.000" must not overwrite the pass itself
+SCOPE = re.compile(rb"(?<![A-Za-z0-9_.:])([A-Za-z0-9_.]+)=([\d.]+)\(x")
 POPULATION = re.compile(rb"\[VEG_GPU\] population identity: .*?instances=(\d+)")
 VEG_SCOPES = ("VKIsl.Vegetation", "VKIsl.VegCull")
 
