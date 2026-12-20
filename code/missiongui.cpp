@@ -493,8 +493,11 @@ void MissionInterfaceManager::extractHudSnapshot()
     rows.clear();
     for (int i = 0; i < MAX_TEAMS; ++i)
         if (paintingVtol[i] && vTol[i])
+        {
+            vTol[i]->captureDrawRecord();   // not in the object lists, so the object extract never reached it: the draw reads this copy, not the live members
             rows.push_back({vTol[i].get(), dustCloud[i] && dustCloud[i]->IsExecuted() ? dustCloud[i].get() : nullptr,
                 recoveryBeam[i] && recoveryBeam[i]->IsExecuted() ? recoveryBeam[i].get() : nullptr, vTol[i]->position});
+        }
 }
 
 void MissionInterfaceManager::drawVTOL (void)
