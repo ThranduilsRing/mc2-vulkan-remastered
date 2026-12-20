@@ -7,6 +7,7 @@
 #include "career_content.h"
 #include "career_contracts.h"
 #include "career_launch.h"
+#include "career_roster.h"
 #include "career_repair.h"
 #include "career_salvage.h"
 #include "career_travel.h"
@@ -45,6 +46,7 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 	if ( !startNewCampaign( std::string( cr::carverCampaign ).c_str() ) ) return "the Carver V campaign could not be started";
 	setRules( rules );
 	if ( !career.start( std::move( company ), getCBills(), order ) ) return "the company could not be started";
+	ensureCareerRoster();   // a random company skips the opening mission that supplies the authored units: it starts with the stock lance
 	const auto roster = careerRoster();
 	MC2_LOG(Core, Info, "[CAREER v1] event=start company=\"{}\" campaign={} order={} seed={} pilots={} mechs={} cbills={}", career.company,
 		cr::carverCampaign, career.order == cr::Order::random ? "random" : "campaign", career.seed, roster.pilots.size(), roster.mechs.size(),
@@ -52,10 +54,42 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 	return {};
 }
 
+// GAMEPLAY-18.3 r4: the starter lance for a random company: the cheapest stock BattleMechs, each seated with a free pilot and put in the
+// force group. Runs at the start, and again at the board if the roster was ever emptied (a loaded r3 save, sales): no dead end.
+bool LogisticsData::ensureCareerRoster()
+{
+	namespace cr = mc2::career;
+	if ( !cr::needsStarterLance( career.order, careerRoster() ) ) return true;
+	std::vector<cr::VariantFact> facts;
+	for ( const auto& v : variants )
+		facts.push_back( { v->getCost(), v->getChassis() && v->getChassis()->isVehicle(), v->isAvailable() } );
+	long granted = 0;
+	for ( const std::size_t at : cr::pickStarterLance( facts ) )
+	{
+		LogisticsPilot* pilot = getFirstAvailablePilot().transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+		if ( !pilot ) break;
+		addMechToInventory( variants[at].get(), pilot, 0 );   // 0 = not in a force group yet
+		LogisticsMech* mech = inventory.back().get();
+		if ( canAddMechToForceGroup( mech ) ) addMechToForceGroup( mech, static_cast<int>( granted ) + 1 );   // force group slots start at 1
+		++granted;
+	}
+	MC2_LOG(Core, Info, "[CAREER v1] event=starter_lance granted={} variants={}", granted, facts.size());
+	return cr::rosterDeployable( careerRoster() );
+}
+
+std::string LogisticsData::cancelCareerContract()
+{
+	if ( !career.cancel() ) return "no frozen contract can be dropped now";
+	MC2_LOG(Core, Info, "[CAREER v1] event=contract_cancelled next_id={}", career.nextId);
+	return {};
+}
+
 std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 {
 	namespace cr = mc2::career;
 	if ( !career.active() || !missionInfo ) return {};
+	// Never offer what the roster cannot deploy: a company with nothing to field is given its starter lance, and with none possible no board.
+	if ( ( career.phase == cr::Phase::board || career.phase == cr::Phase::settled ) && !ensureCareerRoster() ) return {};
 	const auto catalog = cr::approvedSources( cr::qualifyMounted() );
 	if ( career.order == cr::Order::random ) return cr::RandomContractGenerator( catalog ).offers( career );   // GAMEPLAY-18.12
 	std::vector<std::string> available;
@@ -267,8 +301,8 @@ std::string LogisticsData::travelCareer( std::string_view to )
 bool LogisticsData::autosaveCareerHub()
 {
 	if ( !career.active() || isSingleMission() || MPlayer ) return false;
-	const std::string last = getLastMission();
-	if ( last.empty() ) return false;
+	// A loaded career has no last mission (loading clears it): it saves under the campaign's current mission, or the company name.
+	const std::string last = mc2::career::hubSaveStem( getLastMission(), getCurrentMission(), career.company );
 	char name[256];
 	cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
 	char fullName[256];

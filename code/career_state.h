@@ -94,6 +94,12 @@ struct State {
         contract = offer; ++nextId; result = {}; phase = Phase::ready;
         return true;
     }
+    // A frozen contract can be dropped until it deploys: back to the board it was picked from (same id, so the same board is offered).
+    bool cancel() {
+        if (phase != Phase::ready || !contract || nextId < 2) return false;
+        contract.reset(); --nextId; result = {}; phase = Phase::board;
+        return true;
+    }
     bool launch(const MissionSource& mounted) {
         if (phase != Phase::ready || !contract || !mounted.approved ||
             !contract->source.approved || mounted.mod != contract->source.mod ||

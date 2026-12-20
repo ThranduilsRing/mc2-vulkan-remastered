@@ -2,6 +2,7 @@
 // are live behind CareerPreview and go through the LogisticsData career adapter only. The dialog needs the engine and the engine, so these
 // pins read the source; the adapter's rules are tested in test_career_launch.cpp / test_career_debrief.cpp.
 #include "doctest.h"
+#include "career_roster.h"
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -82,12 +83,12 @@ TEST_CASE("Career hub (astra r3 HIGH): a loaded career between missions returns 
 TEST_CASE("Career hub (astra r3 MED): every successful hub transaction is autosaved") {
     const std::string hub = body(readSource("/code/career_preview.h"), "inline void drawHiring(");
     std::size_t count = 0;
-    for (auto at = hub.find("data.autosaveCareerHub();"); at != std::string::npos; at = hub.find("data.autosaveCareerHub();", at + 1)) ++count;
+    for (auto at = hub.find("saveHub(data, notice);"); at != std::string::npos; at = hub.find("saveHub(data, notice);", at + 1)) ++count;
     CHECK(count == 5);                                                          // hire, sell vehicle, sell mech, jump, settle
     for (const char* kind : {"joined the company.", "Sold a {} for {} C-Bills.", "Sold a {}.", "Arrived at {}.", "Contract settled."}) {
         const auto at = hub.find(kind);
         REQUIRE(at != std::string::npos);
-        CHECK(hub.find("data.autosaveCareerHub();", at) - at < 120);            // inside the success branch, right after the notice
+        CHECK(hub.find("saveHub(data, notice);", at) - at < 120);            // inside the success branch, right after the notice
     }
     const std::string adapter = readSource("/code/logisticsdata_career.cpp");
     const auto save = adapter.find("bool LogisticsData::autosaveCareerHub()");
@@ -102,4 +103,64 @@ TEST_CASE("Career hub (astra r2 MED): a loaded active career keeps its window wh
     const std::string line = src.substr(enabled, src.find('\n', enabled) - enabled);
     CHECK(line.find("careerPreview") != std::string::npos);
     CHECK(line.find("LogisticsData::instance->career.active()") != std::string::npos);   // settlement UI stays reachable for a saved career
+}
+
+TEST_CASE("Career r4 (astra HIGH): a random company always has a starter lance; a roster that cannot deploy gets one, never an empty board") {
+    using namespace mc2::career;
+    const std::vector<VariantFact> catalog{{900, false, true}, {300, true, true}, {500, false, true}, {100, false, false}, {500, false, true}, {700, false, true}, {200, false, true}};
+    const auto lance = pickStarterLance(catalog);
+    REQUIRE(lance.size() == starterLanceSize);
+    CHECK(lance == std::vector<std::size_t>{6, 2, 4, 5});                      // cheapest first, no vehicle, no hidden variant, ties in catalog order
+    CHECK(pickStarterLance(std::vector<VariantFact>{{100, true, true}}).empty());   // a catalog of only vehicles gives none
+    RosterFacts empty;                                                          // what startNewCampaign leaves for a company that skips the opening mission
+    CHECK_FALSE(rosterDeployable(empty));
+    CHECK(needsStarterLance(Order::random, empty));
+    CHECK_FALSE(needsStarterLance(Order::campaign, empty));                     // campaign order keeps the authored opening mission's supply
+    RosterFacts unseated; unseated.mechs = {"Hunchback/-"};
+    CHECK_FALSE(rosterDeployable(unseated));                                    // a mech and no pilot to seat is still nothing to field
+    unseated.pilots = {"pilot-a"};
+    CHECK(rosterDeployable(unseated));
+    RosterFacts seated; seated.mechs = {"Hunchback/pilot-a"};
+    CHECK(rosterDeployable(seated));
+    CHECK_FALSE(needsStarterLance(Order::random, seated));
+}
+
+TEST_CASE("Career r4 (astra HIGH): the adapter grants the lance at start and at the board, and offers nothing the roster cannot deploy") {
+    const std::string adapter = readSource("/code/logisticsdata_career.cpp");
+    const auto start = adapter.find("std::string LogisticsData::startCareer(");
+    REQUIRE(start != std::string::npos);
+    const auto grant = adapter.find("ensureCareerRoster();", start);
+    const auto roster = adapter.find("const auto roster = careerRoster();", start);
+    REQUIRE(grant != std::string::npos);
+    CHECK(grant < roster);                                                      // the lance exists before the start is logged
+    const auto offers = adapter.find("std::vector<mc2::career::Contract> LogisticsData::careerOffers()");
+    REQUIRE(offers != std::string::npos);
+    const auto guard = adapter.find("!ensureCareerRoster() ) return {};", offers);
+    REQUIRE(guard != std::string::npos);
+    CHECK(guard < adapter.find("RandomContractGenerator", offers));              // before any board is generated
+}
+
+TEST_CASE("Career r4 (astra HIGH): a frozen contract can be dropped until it launches") {
+    const std::string hub = body(readSource("/code/career_preview.h"), "inline Action drawPreview(");
+    const auto ready = hub.find("state.phase == Phase::ready");
+    REQUIRE(ready != std::string::npos);
+    const auto cancel = hub.find("data.cancelCareerContract()", ready);
+    REQUIRE(cancel != std::string::npos);
+    CHECK(cancel < hub.find("state.phase == Phase::debrief", ready));           // offered in the ready phase, next to Launch
+    CHECK(hub.find("state.cancel(") == std::string::npos);                     // the window goes through the adapter
+}
+
+TEST_CASE("Career r4 (astra MED): the hub save has a destination after a load, and a failed save is told to the player") {
+    using namespace mc2::career;
+    CHECK(hubSaveStem("acb_carver_03", "acb_carver_04", "Co") == "acb_carver_03");   // a played session keeps the mission-end autosave name
+    CHECK(hubSaveStem("", "acb_carver_04", "Co") == "acb_carver_04");                // a loaded career: loading cleared the last mission
+    CHECK(hubSaveStem("", "", "Ember Quay Company") == "Ember Quay Company");
+    CHECK(hubSaveStem("", "", "") == "career");
+    const std::string adapter = readSource("/code/logisticsdata_career.cpp");
+    const auto save = adapter.find("bool LogisticsData::autosaveCareerHub()");
+    REQUIRE(save != std::string::npos);
+    CHECK(adapter.find("hubSaveStem( getLastMission(), getCurrentMission(), career.company )", save) != std::string::npos);
+    CHECK(adapter.find("if ( last.empty() ) return false;", save) == std::string::npos);   // no silent do-nothing
+    const std::string hub = readSource("/code/career_preview.h");
+    CHECK(hub.find("The autosave failed") != std::string::npos);
 }
