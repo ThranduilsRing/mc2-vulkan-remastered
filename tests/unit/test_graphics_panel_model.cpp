@@ -404,7 +404,7 @@ TEST_CASE("graphics panel/Reduce flashes row: VISUAL column of the ACCESSIBILITY
     CHECK(loaded.reduceFlashes);
 }
 
-TEST_CASE("graphics panel/ACCESS-02 map colour and shape rows: Display, default the stock map") {
+TEST_CASE("graphics panel/ACCESS-02 map colour and shape rows: ACCESSIBILITY visual column, default the stock map") {
     const gp::Row* colours = nullptr;
     const gp::Row* shapes = nullptr;
     for (const auto& row : gp::kRows) {
@@ -413,8 +413,8 @@ TEST_CASE("graphics panel/ACCESS-02 map colour and shape rows: Display, default 
     }
     REQUIRE(colours != nullptr);
     REQUIRE(shapes != nullptr);
-    CHECK(colours->section == gp::Section::Display);
-    CHECK(shapes->section == gp::Section::Display);
+    CHECK(colours->section == gp::Section::AccessVisual);
+    CHECK(shapes->section == gp::Section::AccessVisual);
     CHECK(colours->count == 4);
     CHECK(std::string(colours->choices[0]) == "Stock");
     CHECK(mo::RenderOptions{}.iffPalette == 0);

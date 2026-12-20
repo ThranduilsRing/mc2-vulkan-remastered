@@ -21,7 +21,7 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 91   # +TextScale, +ReduceFlashes, +CursorOutline, +ThickSelection, +HealthBarSize (ACCESS-03/07/08: c98102e3d7, 11d8182a9b, 463ced9b90), +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678), +ScreenBrightness, +ScreenGamma, +AnimatedMenuPlanet, +MenuStyle, +PilotMouseSens, +PilotInvertY, +EdgeScroll, +RotateSpeedMult, +CameraSmoothMs, +RememberGameSpeed, +LastGameSpeed, +HealthBars, +Grass, +PerfReadout, +MaxZoomOut, +Autosave, +Upscaler
+    assert len(t) == 93   # +IffPalette, +IffShapes (ACCESS-02), +TextScale, +ReduceFlashes, +CursorOutline, +ThickSelection, +HealthBarSize (ACCESS-03/07/08: c98102e3d7, 11d8182a9b, 463ced9b90), +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678), +ScreenBrightness, +ScreenGamma, +AnimatedMenuPlanet, +MenuStyle, +PilotMouseSens, +PilotInvertY, +EdgeScroll, +RotateSpeedMult, +CameraSmoothMs, +RememberGameSpeed, +LastGameSpeed, +HealthBars, +Grass, +PerfReadout, +MaxZoomOut, +Autosave, +Upscaler
     # ACCESS-03/07/08 accessibility rows ship OFF / at the stock size.
     assert t["TextScale"].default == 0 and (t["TextScale"].lo, t["TextScale"].hi) == (0, 4)
     assert t["ReduceFlashes"].default is False and t["CursorOutline"].default is False and t["ThickSelection"].default is False
