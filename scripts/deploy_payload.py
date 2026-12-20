@@ -67,6 +67,7 @@ from contextlib import contextmanager
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import proc  # noqa: E402
 import paths  # noqa: E402
+import pak_pin  # noqa: E402  (owner 12-17: the game asset paks are pinned, never rewritten)
 
 try:
     import psutil
@@ -75,6 +76,7 @@ except ImportError:
     _PSUTIL_OK = False
 
 MANIFEST_NAME = ".deployed_manifest.csv"
+MODINDEX_CACHE = ".modindex-cache"   # runtime-written by the engine VFS; exempt from payload and drift checks
 MANIFEST_VERSION = "v1"
 REUSE_NAME = ".deploy-inputs.json"
 
@@ -147,15 +149,15 @@ def deploy_phase(name, timeout=600):
 
 def deploy_inputs(src_root):
     """Hash authored inputs, never the multi-GB kit store or cooked outputs."""
-    roots = ["data", "mods", "examples", "assets", "scripts", "tools", "cmake", "CMakeLists.txt",
-             "run-mc2.bat", "run-editor.bat", "run-with-log.bat", "3rdparty/smaa", "3rdparty/cmaa2"]
+    roots = ["data", "mods", "assets", "scripts", "tools", "cmake", "CMakeLists.txt",
+             "3rdparty/smaa", "3rdparty/cmaa2"]
     result = console_child.run_console(subprocess.run, ["git", "-C", str(src_root), "ls-files", "-z", "--cached",
                              "--others", "--exclude-standard", "--", *roots],
                             capture_output=True, check=True, timeout=30)
     names = set(os.fsdecode(p) for p in result.stdout.split(b"\0") if p)
     # Loose deploy members may be ignored by Git, but are still live inputs.
-    names.update(rel for rel in IMPORTED_STRUCTURE_PAYLOAD + GAME_DATA_PAYLOAD + TERRAIN_LAYER_PAYLOAD
-                 if (Path(src_root) / rel).is_file())
+    names.update(payload_src_rel(rel) for rel in IMPORTED_STRUCTURE_PAYLOAD + GAME_DATA_PAYLOAD + TERRAIN_LAYER_PAYLOAD
+                 if (Path(src_root) / payload_src_rel(rel)).is_file())
     names.update(p.relative_to(src_root).as_posix()
                  for p in (Path(src_root) / EXAMPLE_MODS_SRC).rglob("*") if p.is_file())
     # The importer consumes engine sources too; changes to its source closure
@@ -254,8 +256,10 @@ SHADER_EXTS = (".vert", ".frag", ".tesc", ".tese", ".comp")
 EDITOR_EXE = "mission editor.exe"
 
 # Launch scripts that belong in a user download, by target. Sourced from
-# src_root (tracked at repo root). run-with-log.bat is the generic stderr-
-# capturing launcher and ships with both.
+# src_root/scripts/launch (LAUNCH_SRC_DIR) and installed at the install root
+# under the bare name. run-with-log.bat is the generic stderr-capturing
+# launcher and ships with both.
+LAUNCH_SRC_DIR = "scripts/launch"
 SUPPORT_SCRIPTS = {
     "game":   ["run-mc2.bat", "run-with-log.bat"],
     "editor": ["run-editor.bat", "run-with-log.bat"],
@@ -285,7 +289,7 @@ GAME_LOOSE_ART_TREES = ["data/textures/vehicle_pbr", "data/textures/256Overlays"
 # Building/prop replacements ship as mounted content packages (tools/content_pipeline), not here.
 # The owner-accepted cooked tree pack (tree-maker-2 pack-v2). Remastered trees are the default option, but they draw only when the pack
 # is installed, and a plain deploy used to prune it; so the pack ships by default whenever this folder exists.
-DEFAULT_TREE_MAKER_PACK = "G:/mc2-release-inputs/tree-maker-2/pack-v2"  # drive-path: ok release host default, overridden by MC2_TREE_MAKER_PACK
+DEFAULT_TREE_MAKER_PACK = "E:/mc2-live/release-inputs/tree-maker-2/pack-v2"  # drive-path: ok release host default, overridden by MC2_TREE_MAKER_PACK
 
 
 def tree_maker_pack_dir(src_root):
@@ -490,6 +494,17 @@ def prune_retired_seed_payload(target_dir, preserve=()):
 # ship even though neither is a build output. Missing file = silent no-op at
 # runtime (both readers tolerate absence), but shipping without them silently
 # drops per-mission/material tuning that was authored assuming the file loads.
+# Install-relative payload names whose repo source is not the same relative path (the install name stays flat).
+PAYLOAD_SRC = {
+    "CREDITS.txt": "release/notices/CREDITS.txt",
+    "THIRD_PARTY_NOTICES.txt": "release/notices/THIRD_PARTY_NOTICES.txt",
+}
+
+
+def payload_src_rel(rel):
+    return PAYLOAD_SRC.get(rel, rel)
+
+
 GAME_DATA_PAYLOAD = [
     "data/textures/moon_detail_normal.ktx2",         # Existing moon inventory normal, selected by mc2_13.biome.fit.
     "CREDITS.txt",
@@ -544,6 +559,14 @@ GAME_DATA_PAYLOAD = [
     "data/vegetation/presets/boulders-slopes.json",
     "data/vegetation/presets/savanna-dry.json",
     "data/vegetation/presets/meadow-mixed.json",
+    "data/vegetation/presets/meadow-mixed-b.json",
+    "data/vegetation/presets/meadow-mixed-c.json",
+    "data/vegetation/presets/savanna-dry-b.json",
+    "data/vegetation/presets/savanna-dry-c.json",
+    "data/vegetation/presets/boulders-slopes-b.json",
+    "data/vegetation/presets/boulders-slopes-c.json",
+    "data/vegetation/presets/knee-field-b.json",
+    "data/vegetation/presets/knee-field-c.json",
 
 
 ]
@@ -576,7 +599,7 @@ TERRAIN_LAYER_PAYLOAD = [
     "data/terrain_layers/dirt_sand_normal.ktx2",       # TERRAIN-NORMAL-UNIFORM (cook_dirt_sand.py), detail-normal layer 2
     "data/terrain_layers/forest_floor_normal.ktx2",    # TERRAIN-NORMAL-UNIFORM (cook_forest_floor.py), optional detail-normal layer 6
     "data/terrain_layers/beach_sand_normal.ktx2",      # SHORELINE-SAND-1 (cook_beach_sand.py), optional detail-normal layer 7 (needs layer 6)
-    # TERRAIN-BAKE: baked ground detail (tools/mc2texcook/bake_terrain_detail.py); all ten or none, source set G:/mc2-release-inputs/terrain-detail-bake-r3/baked
+    # TERRAIN-BAKE: baked ground detail (tools/mc2texcook/bake_terrain_detail.py); all ten or none, source set E:/mc2-live/release-inputs/terrain-detail-bake-r3/baked
     "data/terrain_layers/baked/grass_L.ktx2", "data/terrain_layers/baked/dirt_L.ktx2",
     "data/terrain_layers/baked/rock_L.ktx2", "data/terrain_layers/baked/forest_L.ktx2",
     "data/terrain_layers/baked/grass_D.ktx2", "data/terrain_layers/baked/dirt_D.ktx2",
@@ -589,7 +612,7 @@ TERRAIN_LAYER_PAYLOAD = [
 
 # The two concrete/road detail KTX2s are generated, not tracked (about 1.4 MB each): cooked on demand at deploy time when absent.
 CONCRETE_DETAIL_COOK = "tools/mc2texcook/cook_concrete_detail.py"
-CONCRETE_DETAIL_SRC = "G:/mc2-assets/pbr/concrete-road"
+CONCRETE_DETAIL_SRC = "E:/mc2-assets/pbr/concrete-road"
 
 
 ALLOW_STOCK_TREES = False   # --allow-stock-trees: a failed cook downgrades to a WARN and the install ships stock data
@@ -631,7 +654,7 @@ def cook_concrete_detail(src_root, out, two_k, cooker):
 # TERRAIN-BAKE: the ten baked ground-detail KTX2s (tools/mc2texcook/bake_terrain_detail.py, a long bake) are not tracked: a clean tree gets them
 # from the pinned release set, each file checked against tools/mc2texcook/baked_detail_set.sha256. Absent source = soft WARN (the engine then
 # logs "baked ground detail: off (old taps)" and the terrain looks as before).
-BAKED_DETAIL_SRC = os.environ.get("MC2_BAKED_DETAIL_SRC") or "G:/mc2-release-inputs/terrain-detail-bake-r3/baked"  # drive-path: ok the orchestrator's pinned release set; MC2_BAKED_DETAIL_SRC overrides it and an absent set is a soft WARN
+BAKED_DETAIL_SRC = os.environ.get("MC2_BAKED_DETAIL_SRC") or "E:/mc2-live/release-inputs/terrain-detail-bake-r3/baked"  # drive-path: ok the orchestrator's pinned release set; MC2_BAKED_DETAIL_SRC overrides it and an absent set is a soft WARN
 BAKED_DETAIL_PINS = "tools/mc2texcook/baked_detail_set.sha256"
 BAKED_DETAIL_DIR = "data/terrain_layers/baked"
 
@@ -750,7 +773,7 @@ def tree_upscale_payload(src_root):
     return {f"data/tgl/128/{stem}.ktx2": row["ktx2_sha256"] for stem, row in sorted(pins.items())}
 
 
-from smoke_lib.paths import ASSET_STORE_ROOT, INSTALL_ROOT, LEAN_SEED_ROOT
+from smoke_lib.paths import ASSET_STORE_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, LEAN_SEED_ROOT, install_budget_refusal, is_protected_install
 
 def ensure_tree_upscale(src_root, cooker=subprocess.run):
     """Generate the upscaled tree sidecars when absent or not the pinned bytes (soft: stock trees render without them)."""
@@ -856,7 +879,7 @@ def ensure_actor_pbr(src_root, cooker=subprocess.run):
 # GRASS-GROUND-NORMAL: the top-down turf normal that replaces detail-normal layer 1 (grass), generated from CC0 Poly Haven
 # sparse_grass + dry_ground_01 (owner download 2026-10-23). Recooked when absent or older than its cooker.
 GRASS_TURF_COOK = "tools/mc2texcook/cook_grass_turf.py"
-GRASS_TURF_SRC = "G:/mc2-assets/pbr/dl-2026-10-23/ground"  # drive-path: ok PC-only cook source; absent on the laptop (soft skip, the laptop gets the published ktx2)
+GRASS_TURF_SRC = "E:/mc2-assets/pbr/dl-2026-10-23/ground"  # drive-path: ok PC-only cook source; absent on the laptop (soft skip, the laptop gets the published ktx2)
 GRASS_TURF_REL = "data/terrain_layers/grass_turf_normal.ktx2"
 
 
@@ -972,11 +995,11 @@ def ensure_beach_sand(src_root, cooker=subprocess.run):
     _ensure_cooked_normal(src_root, BEACH_SAND_COOK, BEACH_SAND_REL, "beach sand normal", cooker)
 
 # EXAMPLE-MODS-1: worked example checkbox mods, source-tracked under
-# examples/mods/. Ship to <target>/mods/<id>/ so the launcher enumerates them
+# mods/examples/. Ship to <target>/mods/<id>/ so the launcher enumerates them
 # as add-on checkboxes (a mods/ folder needs mod.json AND a data/ overlay dir
 # to count as a stackable add-on; data-less examples like sample_bad_mod /
 # core_unlocks are lint/doc fixtures and are NOT shipped).
-EXAMPLE_MODS_SRC = "examples/mods"
+EXAMPLE_MODS_SRC = "mods/examples"
 
 # UNIT/EQUIPMENT-DEFS deploy: generated definition sidecars consumed by the
 # source-flip loaders (MC2_UNIT_DEFINITION_SOURCE=generated reads
@@ -1051,7 +1074,7 @@ def generate_defs_payload(src_root, build64_root):
 
 def example_mods_payload(src_root):
     """Enumerate shippable example mods (mod.json + data/ overlay) from
-    examples/mods/ -> <target>/mods/<id>/ payload items."""
+    mods/examples/ -> <target>/mods/<id>/ payload items."""
     root = os.path.join(src_root, EXAMPLE_MODS_SRC)
     items = []
     if not os.path.isdir(root):
@@ -1071,6 +1094,8 @@ def example_mods_payload(src_root):
         n = 0
         for dirpath, _dirs, files in os.walk(mod_dir):
             for fn in sorted(files):
+                if fn == MODINDEX_CACHE:
+                    continue   # the engine rewrites it at runtime (mclib/vfs.cpp); never payload, never manifested
                 sp = os.path.join(dirpath, fn)
                 rel = "mods/" + entry + "/" + os.path.relpath(sp, mod_dir).replace(os.sep, "/")
                 items.append((sp, rel, "support"))
@@ -2170,10 +2195,11 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
 
     # Portable community importer and docs; the batch launcher is Windows-only.
     if not native:
-        items.append((os.path.join(src_root, "import-campaign.bat"), "import-campaign.bat", "support"))
+        items.append((os.path.join(src_root, LAUNCH_SRC_DIR, "import-campaign.bat"), "import-campaign.bat", "support"))
     for rel in ("import-campaign.py", "tools/import_campaign.py", "THIRD_PARTY_NOTICES.txt", "docs/modding/IMPORT-CAMPAIGNS.md",
                 "docs/modding/campaign-import-status.md", "docs/modding/campaign-import-window.jpg"):
-        items.append((os.path.join(src_root, rel), rel, "support"))
+        src_rel = LAUNCH_SRC_DIR + "/" + rel if rel == "import-campaign.py" else payload_src_rel(rel)
+        items.append((os.path.join(src_root, src_rel), rel, "support"))
     # Mech-import kit: a modder adds a chassis from a glTF with these (docs/howto/add-a-mech.md).
     items.append((os.path.join(src_root, "tools", "validate_mod_package.py"), "tools/validate_mod_package.py", "support"))
     for tree in ("tools/mc2_import", "tools/mc2x_import", "tools/mco_import", "tools/mech_import"):
@@ -2194,7 +2220,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         items.append((p, rel, "support"))
 
     for rel in GAME_DATA_PAYLOAD:
-        p = os.path.join(src_root, rel)
+        p = os.path.join(src_root, payload_src_rel(rel))
         if require_build and not os.path.isfile(p):
             fail(f"game data payload missing in source: {p}")
         items.append((p, rel, "support"))
@@ -2215,7 +2241,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     for path in sorted((Path(src_root) / "data/art").glob("mc2_component_*.tga")):
         items.append((str(path), path.relative_to(src_root).as_posix(), "support"))
     # MENU-PLANET-MODERN-1: main-menu backdrop (hi-res tiles + the fit that places them).
-    for pat in ("mcl_menu_*.tga", "mcl_menu_backdrop_d.ktx2", "mcl_sp.fit"):  # MENU-BACKDROP-1: cooked nebula backdrop crops
+    for pat in ("mcl_menu_*.tga", "mcl_menu_backdrop_d.ktx2", "mcl_menu_planet_anim_*.ktx2", "mcl_sp.fit"):  # MENU-BACKDROP-1: cooked nebula backdrop crops
         for path in sorted((Path(src_root) / "data/art").glob(pat)):
             items.append((str(path), path.relative_to(src_root).as_posix(), "support"))
     # Optional cooked logistics overrides; missing art retains the original PAK/atlas.
@@ -2301,13 +2327,13 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     # manifest-only tolerates a missing TARGET copy downstream as usual.
     is_editor = exe_name.lower() == EDITOR_EXE
     for script in (() if native else SUPPORT_SCRIPTS["editor" if is_editor else "game"]):
-        sp = os.path.join(src_root, script)
+        sp = os.path.join(src_root, LAUNCH_SRC_DIR, script)
         items.append((sp, script, "support"))
     for script in SUPPORT_SCRIPTS["editor" if is_editor else "game"]:
         name = str(Path(script).with_suffix(".py"))
-        items.append((os.path.join(src_root, name), name, "support"))
+        items.append((os.path.join(src_root, LAUNCH_SRC_DIR, name), name, "support"))
     if is_editor:
-        items.append((os.path.join(src_root, "run-mc2.py"), "run-mc2.py", "support"))
+        items.append((os.path.join(src_root, LAUNCH_SRC_DIR, "run-mc2.py"), "run-mc2.py", "support"))
         for tree in EDITOR_SUPPORT_TREES:
             tree_abs = os.path.join(src_root, tree)
             if require_build and not os.path.isdir(tree_abs):
@@ -2961,6 +2987,8 @@ def staleness_report(target_dir, full=False, notice=None):
     data = [row for row in rows[2:] if len(row) >= 3]
     for n, row in enumerate(data):
         rel, expect_hash = row[0], row[1]
+        if rel.startswith("mods/") and rel.rsplit("/", 1)[-1] == MODINDEX_CACHE:
+            continue   # rows from older deploys: the game regenerates this file, so its bytes are not drift
         if rep["src_commit"] is None and len(row) >= 4:
             rep["src_commit"] = row[3]
         p = os.path.join(target_dir, rel)
@@ -2998,21 +3026,74 @@ def staleness_report(target_dir, full=False, notice=None):
 REQUIRED_DIRS = ("assets", "data", "shaders")
 
 
+def _pe_import_names(data):
+    """Imported + delay-loaded DLL names (lowercase) from PE bytes, stdlib only. Raises ValueError on a malformed PE."""
+    if data[:2] != b"MZ" or len(data) < 0x40:
+        raise ValueError("no MZ header")
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError("no PE signature")
+    nsec, opt_size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    opt = pe + 24
+    magic = struct.unpack_from("<H", data, opt)[0]
+    if magic == 0x10B:
+        image_base, ndirs_at, dirs_at = struct.unpack_from("<I", data, opt + 28)[0], opt + 92, opt + 96
+    elif magic == 0x20B:
+        image_base, ndirs_at, dirs_at = struct.unpack_from("<Q", data, opt + 24)[0], opt + 108, opt + 112
+    else:
+        raise ValueError(f"unknown optional header magic {magic:#x}")
+    ndirs = struct.unpack_from("<I", data, ndirs_at)[0]
+    size_of_headers = struct.unpack_from("<I", data, opt + 60)[0]
+    sections = [struct.unpack_from("<IIII", data, opt + opt_size + 40 * i + 8) for i in range(nsec)]
+
+    def off(rva):
+        if rva < size_of_headers:
+            return rva
+        for vsize, va, raw_size, raw_ptr in sections:
+            if va <= rva < va + max(vsize, raw_size):
+                if rva - va >= raw_size:
+                    raise ValueError(f"rva {rva:#x} lies past its section's raw data")
+                return raw_ptr + rva - va
+        raise ValueError(f"rva {rva:#x} is in no section")
+
+    def cstr(rva):
+        o = off(rva)
+        end = data.index(b"\0", o)
+        return data[o:end].decode("ascii").lower()
+
+    def directory(index):
+        return struct.unpack_from("<II", data, dirs_at + 8 * index) if index < ndirs else (0, 0)
+
+    names = set()
+    rva, _ = directory(1)  # IMAGE_DIRECTORY_ENTRY_IMPORT: 20-byte descriptors, Name rva at +12, all-zero terminator
+    if rva:
+        o = off(rva)
+        while True:
+            desc = struct.unpack_from("<5I", data, o)
+            if not any(desc):
+                break
+            names.add(cstr(desc[3]))
+            o += 20
+    rva, _ = directory(13)  # IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT: 32-byte descriptors, Attributes then DllName
+    if rva:
+        o = off(rva)
+        while True:
+            desc = struct.unpack_from("<8I", data, o)
+            if not any(desc):
+                break
+            attrs, name = desc[0], desc[1]
+            names.add(cstr(name if attrs & 1 else name - image_base))  # attrs bit 0 clear = old VC6 VA-based descriptor
+            o += 32
+    return names
+
+
 def _pe_imports(path):
-    """Imported + delay-loaded DLL names (lowercase) of a PE file. Raises RuntimeError when pefile is missing (py -3 -m pip
-    install pefile) or the file is not a readable PE: an empty answer would let the completeness check pass having parsed nothing."""
+    """Imported + delay-loaded DLL names (lowercase) of a PE file. Raises RuntimeError when the file is not a readable PE: an
+    empty answer would let the completeness check pass having parsed nothing. Stdlib only (no pefile): the ClaudeWatch service
+    runs as LocalSystem, whose Python user site is not Joe's, so a user-site pefile vanished there (main 70ebdaeac2 NO_VERDICT)."""
     try:
-        import pefile
-    except ImportError as e:
-        raise RuntimeError("the install completeness check needs pefile (py -3 -m pip install pefile)") from e
-    try:
-        pe = pefile.PE(path, fast_load=True)
-        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
-                                               pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
-        names = {e.dll.decode().lower() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])}
-        names |= {e.dll.decode().lower() for e in getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", [])}
-        pe.close()
-        return names
+        with open(path, "rb") as f:
+            return _pe_import_names(f.read())
     except Exception as e:  # noqa: BLE001
         raise RuntimeError(f"cannot read PE imports of {path}: {e}") from e
 
@@ -3150,10 +3231,26 @@ def refuse_golden_target(target):
         fail(f"golden install is never a deploy target: {target}")
 
 
+def under_install_roots(target):
+    """True when `target` (resolved) is under the F: install root or the A: lane install root."""
+    t = Path(target).resolve()
+    return any(t.is_relative_to(Path(r).resolve()) for r in dict.fromkeys((INSTALL_ROOT, LANE_INSTALL_ROOT)))
+
+
+def misplaced_new_install(target, install_root=INSTALL_ROOT, lane_root=LANE_INSTALL_ROOT):
+    """12-17: a NEW lane install belongs on the lane root next to the seed (A:), not on F:/mc2-installs (merge-standing, merge-gate* and
+    legacy installs only; F: is mostly the owner's data). -> refusal text naming the right path, or None (protected merge/gate names pass)."""
+    t, iroot, lroot = (Path(x).resolve() for x in (target, install_root, lane_root))
+    if not t.is_relative_to(iroot) or iroot.drive.upper() == lroot.drive.upper() or is_protected_install(t.name):
+        return None
+    return (f"SKIP: new lane installs live under {lane_root} (next to the lean seed; F: is full of the owner's data): "
+            f"deploy to {lane_root}/{t.name} instead of {target}")
+
+
 def require_allowed_target(target, allow_new_target):
     if not allow_new_target and os.path.basename(os.path.normpath(target)) not in DEPLOY_ALLOWLIST:
         fail(f"deploy target '{target}' requires --allow-new-target.\n"
-             f"  Lane installs belong under {INSTALL_ROOT}/<branch>.\n"
+             f"  Lane installs belong under {LANE_INSTALL_ROOT}/<branch>.\n"
              "  Only the orchestrator deploys to owner-test-* installs.")
 
 
@@ -3166,7 +3263,7 @@ def implicit_target_refusal(src_root, explicit_target):
     parent, name = os.path.split(root)
     if parent.lower() == "a:/games" and name.lower().startswith("mc2-") and name.lower() != "mc2-main":
         return (f"no deploy target named, and {name} is a lane worktree: the implicit default install is mc2-main's. "
-                f"Name your own install, e.g. G:/mc2-installs/<lane> with --allow-new-target.")
+                f"Name your own install, e.g. F:/mc2-installs/<lane> with --allow-new-target.")
     return None
 
 
@@ -3266,6 +3363,9 @@ def bootstrap_install(src, target, exe_name, pdb_name):
     rc, _ = disk_space(os.path.dirname(target) or target, need, label="bootstrap")
     if rc == 3:
         fail(f"bootstrap: not enough free space for {need / 2**30:.1f} GiB", 3)
+    why = install_budget_refusal(os.path.dirname(target) or target, need)   # 12-17: keep A: and F: >= 30 GiB; rc 3 = skip, not a lane failure
+    if why:
+        fail(f"bootstrap: {why}", 3)
     log(f"bootstrap: copying {len(files)} files ({need / 2**30:.1f} GiB; {len(lean)} lean data/mods rows) {src} -> {target}")
     parent, basename = os.path.dirname(target), os.path.basename(target)
     os.makedirs(parent, exist_ok=True)
@@ -3856,10 +3956,14 @@ def main():
         fail("--bootstrap-from creates a new install: pass --allow-new-target too")
     lane_base = (args.allow_new_target and not args.from_payload and not args.shaders_only
                  and exe_name.lower() == "mc2.exe"
-                 and Path(target).resolve().is_relative_to(Path(INSTALL_ROOT).resolve())
+                 and under_install_roots(target)
                  and not (Path(target) / MANIFEST_NAME).is_file())
     if lane_base:
         fresh = not os.path.exists(target) or (os.path.isdir(target) and not any(os.scandir(target)))
+        if fresh:
+            why = misplaced_new_install(target)
+            if why:
+                fail(why, 3)
         if fresh:
             bootstrap = bootstrap or LEAN_SEED_ROOT
         require_lane_base(bootstrap if fresh else target)
@@ -3884,6 +3988,11 @@ def main():
         sweep_asides(target)
     if getattr(args, "verdict", None) and (args.from_payload or not is_v04_game_publish(target, exe_name)):
         print("WARNING: --verdict is ignored (it applies only to a v0.4 game build deploy)", file=sys.stderr)
+    import deploy_coherence_gate
+    if deploy_coherence_gate.in_progress(target) is not None:   # an earlier deploy was killed mid-write: nothing in this install is trusted
+        log(f"[DEPLOY_MARKER] {target} carries {deploy_coherence_gate.MARKER_NAME} from an interrupted deploy: forcing full verification")
+        args.full_verify = True
+    deploy_coherence_gate.write_marker(target, f"deploy_payload {' '.join(sys.argv[1:])}"[:300])   # before the first write into the install
     try:
         if args.from_payload:
             head = args.payload_head or console_child.run_console(subprocess.check_output, ['git', '-C', src_root, 'rev-parse', 'HEAD'],
@@ -3903,7 +4012,7 @@ def main():
             release_folder_lease(target)
 
     # A finished deploy must itself be coherent (exe sha == shaders/data sha); MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged).
-    import deploy_coherence_gate
+    deploy_coherence_gate.clear_marker(target)   # complete and verified: only a deploy that reached here may lift the marker
     deploy_coherence_gate.enforce(target, "deploy_payload", exe_name)
 
     if not args.shaders_only:
@@ -4168,7 +4277,10 @@ def prepare_seed_delta(items, target, full_verify=False, allow_legacy=False):
     return verified
 
 
-PAK_CACHE_ROOT = Path(os.environ.get("MC2_PAK_CACHE", (INSTALL_ROOT + '/_pak-cache')))
+# A cook cache, so it sits beside COOK_CACHE_ROOT on the build drive: on F: (installs; the owner's data fills the rest) the 6.8 GB loose-pack
+# entry was refused at the 30 GiB floor after a 461 s convert, so every merge deploy repacked and failed again (merge-1217-002757).
+from smoke_lib.paths import BUILD_DRIVE as _BUILD_DRIVE  # noqa: E402
+PAK_CACHE_ROOT = Path(os.environ.get("MC2_PAK_CACHE", (_BUILD_DRIVE + '/mc2-pak-cache')))
 PAK_REL = "paks/stock.mc2pak"
 
 
@@ -4404,10 +4516,22 @@ def cleanup_deploy_packs(scratch):
         log(f'WARN deploy pack cleanup failed: {scratch}: {exc}')
 
 
+def pack_scratch_root(target):
+    """Where a deploy's pak build stages: next to an install under an install root (same volume as the target, never the full F: scratch for
+    an A: install); anything else (the owner's v0.4 install) keeps the lane scratch root, so nothing is written into the owner's folders."""
+    from smoke_lib.paths import SCRATCH_ROOT
+    t = Path(target).resolve()
+    for r in dict.fromkeys((INSTALL_ROOT, LANE_INSTALL_ROOT)):
+        if t.is_relative_to(Path(r).resolve()) and t != Path(r).resolve():
+            return Path(r) / "_deploy-packs"
+    return Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)
+
+
 def sweep_deploy_packs():
     from proc import pid_alive
     from smoke_lib.paths import SCRATCH_ROOT
-    roots = {Path(SCRATCH_ROOT), Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)}
+    roots = {Path(SCRATCH_ROOT), Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT),
+             Path(INSTALL_ROOT) / "_deploy-packs", Path(LANE_INSTALL_ROOT) / "_deploy-packs"}
     for root in roots:
         for scratch in root.glob('deploy-packs-*'):
             match = re.fullmatch(r'deploy-packs-(\d+)(?:-[\w-]+)?', scratch.name)
@@ -4422,6 +4546,10 @@ def pack_target(src_root, target, hashes):
     files they supersede are removed (sha256-checked), and so are the lossy BC7 sidecars of stock TGAs. paks/pack-manifest.json
     records what was superseded so asset parity does not sync it back from an unpacked reference. Already packed = no-op.
     Returns a status string; a failure leaves the target as it was (loose) and says so loudly."""
+    try:
+        pak_pin.guard_write("pack_target (repack paks/loose.mc2pak, paks/stock.mc2pak)", target)
+    except pak_pin.PakRewriteRefused as exc:
+        return f"FAIL {exc}"
     pa, ap = pack_tools(src_root)
     receipt = Path(target) / ".pack-inputs.json"
     manifest_path = Path(target) / "paks/pack-manifest.json"
@@ -4441,8 +4569,7 @@ def pack_target(src_root, target, hashes):
             return "OK unchanged packed inputs (repack skipped)"
     except (OSError, ValueError, KeyError):
         pass
-    from smoke_lib.paths import SCRATCH_ROOT
-    root = Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)
+    root = pack_scratch_root(target)
     root.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=f'deploy-packs-{os.getpid()}-', dir=root))
     atexit.register(cleanup_deploy_packs, scratch)
@@ -4472,6 +4599,200 @@ def pack_target(src_root, target, hashes):
         return f"FAIL {type(exc).__name__}: {exc}"
     finally:
         cleanup_deploy_packs(scratch)
+
+
+def _split_parts(files, limit):
+    """files [(rel, path)] -> parts of at most `limit` source bytes (a single bigger file gets a part of its own)."""
+    parts, size = [[]], 0
+    for rel, path in files:
+        n = path.stat().st_size
+        if parts[-1] and size + n > limit:
+            parts.append([])
+            size = 0
+        parts[-1].append((rel, path))
+        size += n
+    return parts
+
+
+def _write_part(partial, part, unit):
+    """One pack part at `partial`: every member is read back and compared with its source; PakZip rejects 2-4 GiB packs."""
+    from assets.pack_assets import pack_zip
+    pack_zip(partial, [(rel, path, None) for rel, path in part], unit)
+    with zipfile.ZipFile(partial) as z:
+        names = {n.lower(): n for n in z.namelist()}
+        alias = {}
+        if "mc2pak.aliases" in names:
+            for line in z.read("mc2pak.aliases").decode().splitlines():
+                key, target = line.split("\t")[:2]
+                alias[key.lower()] = target.lower()
+        for rel, path in part:
+            member = names.get(rel.lower()) or names.get(alias.get(rel.lower(), ""))
+            if member is None or z.read(member) != path.read_bytes():
+                raise ValueError(f"{unit}: pack member {rel} does not match its loose file")
+    if partial.stat().st_size >= 2**31:
+        raise ValueError(f"{unit}: {partial.name} is {partial.stat().st_size} bytes; PakZip rejects 2-4 GiB packs")
+
+
+def pack_mod_lossless(mod, shared=None):
+    """mods/<id>/mod.mc2pak (+ mod-2.mc2pak, ... : mclib/vfs_index.cpp mountParts) from the mod's VFS-readable files
+    (pack_assets.packable: textures and tgl meshes under data/), byte for byte: Zstandard entries, identical files stored
+    once per part through mc2pak.aliases. Nothing is converted, pruned or substituted (the release packer's license/backup
+    pruning and pixel-equal tier swaps are for public zips, not an owner's install). Parts hold at most RELEASE_PAK_LIMIT
+    source bytes: PakZip rejects a 2-4 GiB archive (Python writes ZIP64 end records past 2 GiB but keeps the real 32-bit
+    directory offset, so mclib/pak_zip.cpp parse() never takes its ZIP64 branch; measured 12-16: a 2.7 GB exodus pack was
+    [PAK_REJECT]ed). Every packed member is read back and compared with its source before that loose file is removed.
+    `shared` = (lowercase rels, unit names) from share_mod_content: those files are already stored byte-identical in
+    paks/<unit>.mc2pak, so they stay out of this mod's packs; the units are listed in mods/<id>/.release-shared (the engine mounts
+    them before mod.mc2pak at the mod's own rank) and the loose copies go with the rest.
+    Returns the number of loose files the packs replaced (0: nothing packable, no pack written)."""
+    from assets.pack_assets import RELEASE_PAK_LIMIT, packable, walk
+    mod = Path(mod)
+    shared_rels, shared_units = shared or (frozenset(), [])
+    files = sorted(((rel, path) for path, rel in walk(mod) if packable(rel)), key=lambda t: t[0].lower())
+    if not files:
+        return 0
+    own = [(rel, path) for rel, path in files if rel.lower() not in shared_rels]
+    parts = _split_parts(own, RELEASE_PAK_LIMIT) if own else []
+    written = []
+    try:
+        for i, part in enumerate(parts):
+            pak = mod / ("mod.mc2pak" if i == 0 else f"mod-{i + 1}.mc2pak")
+            partial = pak.with_name(pak.name + ".partial")
+            written.append(partial)
+            _write_part(partial, part, mod.name)
+    except BaseException:
+        for partial in written:
+            partial.unlink(missing_ok=True)
+        raise
+    for partial in written:
+        os.replace(partial, partial.with_name(partial.name.removesuffix(".partial")))
+    if shared_units:
+        (mod / ".release-shared").write_text("".join(f"{unit}\n" for unit in shared_units), encoding="utf-8")
+    for _rel, path in files:
+        path.unlink()
+    for d in sorted((p for p in (mod / "data").rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
+        if not any(d.iterdir()):
+            d.rmdir()
+    (mod / ".modindex-cache").unlink(missing_ok=True)  # the loose scan it memoizes is gone
+    return len(files)
+
+
+SHARE_MIN_BYTES = 8 << 20  # a set of mods sharing less than this stays duplicated: every shared unit is one more mount per mod
+
+
+def share_mod_content(target, mods, min_bytes=None):
+    """Content-addressed sharing across mod packs (owner 12-16: ~12 GB of the 36 GB v0.4 was byte-identical files repeated across
+    campaigns). A packable file with the same path and the same sha256 in 2+ of `mods` (loose mods/<id> dirs) is stored once in
+    paks/shared-N.mc2pak. One set of units per exact set of mods that hold the file, so a mod only ever mounts files it had
+    itself and its resolved file set stays byte-identical; mod-over-shared precedence is moot because the keys are disjoint
+    (shared units mount first at the mod's own rank, then its mod.mc2pak). Different bytes under one path, or equal bytes under
+    different paths, are never merged. Writes the shared packs and returns ({mod name: (lowercase rels, [unit names])}, [pack
+    paths], stats); no loose file is deleted here."""
+    from assets.pack_assets import RELEASE_PAK_LIMIT, packable, walk
+    min_bytes = SHARE_MIN_BYTES if min_bytes is None else min_bytes
+    inv, twins = {}, {}  # mod name -> {lower rel: (rel, path, size)}; a case twin inside one mod is never shared
+    for mod in mods:
+        rows, dup = inv[mod.name], twins[mod.name] = {}, set()
+        for path, rel in walk(mod):
+            low = rel.lower()
+            if not packable(rel):
+                continue
+            if low in rows or low in dup:
+                dup.add(low)
+                rows.pop(low, None)
+                continue
+            rows[low] = (rel, path, path.stat().st_size)
+    by_size = {}
+    for name, rows in inv.items():
+        for low, (_rel, _path, size) in rows.items():
+            by_size.setdefault((low, size), []).append(name)
+    by_hash = {}
+    for (low, size), names in by_size.items():
+        if len(names) >= 2 and size:
+            for name in names:
+                by_hash.setdefault((low, size, sha256_file(inv[name][low][1])), []).append(name)
+    groups = {}  # frozenset of mod names -> [(rel, path, size)]
+    for (low, size, _digest), names in by_hash.items():
+        if len(names) >= 2:
+            first = inv[sorted(names)[0]][low]
+            groups.setdefault(frozenset(names), []).append((first[0], first[1], size))
+    paks = Path(target) / "paks"
+    taken = [int(m[1]) for p in paks.glob("shared-*.mc2pak") if (m := re.fullmatch(r"shared-(\d+)(?:-\d+)?\.mc2pak", p.name))] if paks.is_dir() else []
+    number = max(taken, default=0)
+    assigned, pending = {}, []
+    stats = {"shared_files": 0, "shared_bytes": 0, "saved_bytes": 0, "units": 0, "skipped_small_files": 0}
+    try:
+        for names, rows in sorted(groups.items(), key=lambda kv: sorted(kv[0])):
+            total = sum(size for _rel, _path, size in rows)
+            if total < min_bytes:
+                stats["skipped_small_files"] += len(rows)
+                continue
+            rows.sort(key=lambda r: r[0].lower())
+            units = []
+            for part in _split_parts([(rel, path) for rel, path, _size in rows], RELEASE_PAK_LIMIT):
+                number += 1
+                unit = f"shared-{number}"
+                pak = paks / f"{unit}.mc2pak"
+                partial = pak.with_name(pak.name + ".partial")
+                pending.append((partial, pak))
+                _write_part(partial, part, unit)
+                units.append(unit)
+            for name in names:
+                rels, listed = assigned.setdefault(name, (set(), []))
+                rels.update(rel.lower() for rel, _path, _size in rows)
+                listed.extend(units)
+            stats["shared_files"] += len(rows)
+            stats["shared_bytes"] += total
+            stats["saved_bytes"] += total * (len(names) - 1)
+            stats["units"] += len(units)
+    except BaseException:
+        for partial, _pak in pending:
+            partial.unlink(missing_ok=True)
+        raise
+    for partial, pak in pending:
+        os.replace(partial, pak)
+    return assigned, [pak for _partial, pak in pending], stats
+
+
+def pack_installed_mods(src_root, target, hashes):
+    """Pack each imported mod (mods/<id> with a mod.json, no mod.mc2pak / .release-packs yet, and no deploy-owned rows) into
+    mods/<id>/mod.mc2pak (pack_mod_lossless). The engine mounts mod.mc2pak at the mod's own loose rung (mclib/vfs_index.cpp
+    mountParts), so precedence is unchanged. Owner 12-16 ("why the hell is my install that big"): pack_target only ever packed
+    data/, so every imported campaign stayed loose at its original size (v0.4: 37 GB of mods/). Deploy-owned mods are
+    skipped (the next deploy would recopy them). A mod whose pack fails is left loose and named. Returns a status string."""
+    mods = Path(target) / "mods"
+    if not mods.is_dir():
+        return "SKIP no mods/"
+    owned = {rel.replace("\\", "/").split("/")[1].casefold() for rel in hashes
+             if rel.replace("\\", "/").startswith("mods/") and rel.count("/") >= 2}
+    sys.path.insert(0, str(Path(src_root) / "tools"))
+    packed, failed, before, after = [], [], 0, 0
+    todo = [mod for mod in sorted(p for p in mods.iterdir() if p.is_dir() and not p.name.startswith("."))
+            if not ((not (mod / "mod.json").is_file() or mod.name.casefold() in owned or (mod / "mod.mc2pak").exists()
+                     or (mod / ".release-packs").exists() or not (mod / "data").is_dir()))]
+    assigned, shared_paks, share = {}, [], {}
+    if len(todo) >= 2 and not os.environ.get("MC2_DEPLOY_NO_SHARE"):  # kill-switch for the shared-pack route
+        try:
+            assigned, shared_paks, share = share_mod_content(target, todo)
+        except Exception as exc:  # every mod then packs alone, as before
+            log(f"WARN [PACK_DEPLOY] mod content sharing failed ({type(exc).__name__}: {exc}); mods pack unshared")
+    for mod in todo:
+        size = sum(p.stat().st_size for p in mod.rglob("*") if p.is_file())
+        try:
+            rels, units = assigned.get(mod.name, (frozenset(), []))
+            if not pack_mod_lossless(mod, (rels, units)):
+                continue
+        except Exception as exc:  # the loose mod still works
+            failed.append(f"{mod.name} ({type(exc).__name__}: {exc})")
+            continue
+        packed.append(mod.name)
+        before += size
+        after += sum(p.stat().st_size for p in mod.rglob("*") if p.is_file())
+    status = (f"OK packed {len(packed)} mod(s), {before >> 20} MB -> {after >> 20} MB" if packed else "OK no loose mods to pack")
+    if share.get("units"):
+        status += (f"; shared {share['shared_files']} files in {share['units']} unit(s), {share['shared_bytes'] >> 20} MB held once, "
+                   f"{share['saved_bytes'] >> 20} MB saved ({sum(p.stat().st_size for p in shared_paks) >> 20} MB of shared packs written)")
+    return status + (f"; FAILED (left loose): {', '.join(failed)}" if failed else "")
 
 
 def kit_payload_jobs():
@@ -4532,6 +4853,10 @@ def _ensure_stock_pak(src_root, target, hashes):
                 return 'OK unchanged seeded stock pack (repack skipped)'
         except (OSError, ValueError, KeyError):
             pass
+        try:
+            pak_pin.guard_write("ensure_stock_pak (pack or replace paks/stock.mc2pak)", target)
+        except pak_pin.PakRewriteRefused as exc:
+            return fail_status(str(exc))
         py = _mc2pak_python()
         if py is None:
             return fail_status("Python 3.14 is not available (tools/mc2pak.py needs ZIP Zstandard)")
@@ -4719,8 +5044,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     # the guard covers every file this run will write, not just the copied
     # ones.
     write_set = items + [(None, MANIFEST_NAME, "manifest")]
-    legacy_lane = (getattr(args, "allow_new_target", False) and
-                   Path(target).resolve().is_relative_to(Path(INSTALL_ROOT).resolve()))
+    legacy_lane = (getattr(args, "allow_new_target", False) and under_install_roots(target))
     with deploy_phase("hardlink isolation", 300):
         verified = prepare_seed_delta(write_set, target, args.full_verify, allow_legacy=legacy_lane)
         check_hardlink_isolation([item for item in items if item[1] not in verified] + [(None, MANIFEST_NAME, "manifest")],
@@ -4762,7 +5086,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         try:
             # Resumable: models publish to the per-model shared cache, so a rerun after a timeout continues. Under heavy
             # box/XTX load 900 s can be too short; MC2_TREE_COOK_TIMEOUT_S raises it for that deploy.
-            with deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
+            import build_ledger
+            with build_ledger.step("tree-cook", src_root, target), deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
                 # The importer build is a ninja_build child that queues behind the XTX quiet lease (minutes to hours while
                 # perf lanes renew it); queueing is not work, so the phase clocks are paused for it.
                 with phase_paused():
@@ -4804,16 +5129,32 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             log(f"MC2X campaign credit: {mod_id}")
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
+    pinned = bool(pak_pin.pins()) and not pak_pin.owner_token()
     if reuse:
         require_pak_ok(target)  # the reuse receipt already checked the pack's recorded stamp and sampled bytes
+    elif pinned:
+        # Owner 12-17 12:08: "never rewrite the game asset pak. it is correct." No repack, no pak copy over an installed pak.
+        with deploy_phase("pinned paks", 1800):
+            pin_status = pak_pin.apply(target, hashes, sha256_file, hash_with_stamp, log,
+                                       prune=not args.no_pack and exe_name.lower() != EDITOR_EXE)
+        log(f"[PAK_PIN] {pin_status}")
+        write_pak_status(target, pin_status if pin_status.startswith("OK") else "FALLBACK " + pin_status)
+        if pin_status.startswith("FAIL"):
+            fail(f"pinned paks: {pin_status}", 8)
     else:
         ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
-    if not reuse and not args.no_pack and exe_name.lower() != EDITOR_EXE:
-        with deploy_phase("pack assets", 3600):
+    if not reuse and not pinned and not args.no_pack and exe_name.lower() != EDITOR_EXE:
+        import build_ledger   # one ledger row per pack (owner 12-17: a full repack needs a reason)
+        receipt_before = (Path(target) / ".pack-inputs.json").is_file()
+        with build_ledger.step("pack-assets", src_root, target) as ledger_row, deploy_phase("pack assets", 3600):
             pack_status = pack_target(src_root, target, hashes)
+            ledger_row.update(build_ledger.pack_row(pack_status, receipt_before))
         log(f"[PACK_DEPLOY] {pack_status}")
         if pack_status.startswith("FAIL") and args.target == "game":
             fail(f"pack step failed on the game target: {pack_status}", 8)
+        if not args.skip_kit:  # lane installs leave mods/ untouched
+            with deploy_phase("pack mods", 3600):
+                log(f"[PACK_DEPLOY] mods: {pack_installed_mods(src_root, target, hashes)}")
     gone = remove_stale_leftovers(target, keep=hashes)
     if gone:
         log(f"removed {len(gone)} stale leftover(s): {', '.join(gone)}")
