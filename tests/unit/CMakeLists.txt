@@ -1391,3 +1391,15 @@ mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_isl
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")
 target_sources(mc2_tests PRIVATE test_terrain_depth_prepass.cpp)
 set_source_files_properties(test_terrain_depth_prepass.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+
+# Execute the actual campaign writer guard and migration metadata transfer.
+mc2_height_slice(campaign_save_guard code/logisticsdata_save.cpp
+    "long\tLogisticsData::save( FitIniFile& file )" "\tint variantCount = 0;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/campaign_save_guard.inc"
+    CONTENT "${campaign_save_guard}return 0; }\n")
+mc2_height_slice(campaign_migration_metadata code/logisticsdata_save.cpp
+    "\t\tauto migrated = pVariant->locationRecord();" "\t\tif (!pVariant->restoreLocationRecord(std::move(migrated)))")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/campaign_migration_metadata.inc"
+    CONTENT "${campaign_migration_metadata}")
+target_sources(mc2_tests PRIVATE test_campaign_save_integrity.cpp)
+set_source_files_properties(test_campaign_save_integrity.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")

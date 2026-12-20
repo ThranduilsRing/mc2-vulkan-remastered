@@ -180,6 +180,10 @@ long	LogisticsData::save( FitIniFile& file )
 			std::ssize(pilots), std::ssize(inventory), hiredPilots.size(), mc2::logistics_save::kMaxSavedCount);
 		return BAD_WRITE_ERR;
 	}
+	const auto customVariantCount = std::count_if(variants.begin(), variants.end(),
+		[](const auto& variant) { return !variant->isDesignerMech(); });
+	if (customVariantCount > mc2::logistics_save::kMaxSavedVariants)
+		return BAD_WRITE_ERR;
 	int variantCount = 0;
 	bool revisedLayout = false;   // a saved variant on a layout-revised package chassis: older builds must refuse this save
 	// save the player created variants
@@ -754,6 +758,7 @@ std::expected<void, long> LogisticsData::readSavedVariant(
 		auto migrated = pVariant->locationRecord();
 		migrated.armor = record->armor;
 		migrated.armorExplicit = record->armorExplicit;
+		migrated.electronicsExplicit = record->electronicsExplicit;
 		if (!pVariant->restoreLocationRecord(std::move(migrated))) {
 			return std::unexpected(INVALID_FILE_NAME);
 		}
