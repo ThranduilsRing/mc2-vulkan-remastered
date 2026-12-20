@@ -1347,6 +1347,8 @@ namespace {
 // very slow pan (default off).
 constexpr int kMenuBackdrop = 4;   // owner pick 2026-12-07: crop D (only D ships; 1-3 fall back to 0)
 constexpr long kBackdropAnimObjects = 21;   // mcl_sp.fit AnimObjects 0..20: stars (0-11), moon (12), planet tiles (13-20); 21+ is the frame
+// Owner 12-20 15:12: the hi-res planet still looks wrong; the stock planet limb tiles (13-20) are back. The still code stays for a later pick.
+constexpr bool kPlanetStillEnabled = false;
 constexpr long kBackdropFirstBody = 12;     // first AnimObject kept over the new backdrop (the moon); 0-11 are the star tiles it replaces
 
 int menuBackdropChoice()
@@ -1504,7 +1506,7 @@ void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 	const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
 	const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
 	bool loopDrawn = false;
-	if (newBackdrop && scene.animObjectsCount > 20) {
+	if (kPlanetStillEnabled && newBackdrop && scene.animObjectsCount > 20) {
 		planetStillPump();
 		if (planetStill().ready()) {
 			// Draw order moon, limb, then the frame (AnimObjects 21+) from scene.render(); the moon and tiles are hidden there.
