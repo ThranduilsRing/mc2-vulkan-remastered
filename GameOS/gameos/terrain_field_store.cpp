@@ -131,7 +131,8 @@ bool TerrainFieldStore::setVisualHeight(const float* fine, int side, const float
     const auto finite = [](float value) { return std::isfinite(value); };
     if (!std::all_of(fine, fine + fineCount, finite) ||
         (mipFloats > 0 && !std::all_of(mipMaxes, mipMaxes + mipFloats, finite))) {
-        MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected non-finite visual height samples (side {:d})", mc2::fmt::as_i32(side));
+        if (mc2_diag::tagRequested("TERRAIN_FIELDS"))
+            MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected non-finite visual height samples (side {:d})", mc2::fmt::as_i32(side));
         return false;
     }
     const auto shoreStart = std::chrono::steady_clock::now();
