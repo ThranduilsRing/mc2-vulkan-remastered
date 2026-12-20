@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 446
+gate_count: 447
 registry_entry_count: 120
-verified_count: 433
+verified_count: 434
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -1278,6 +1278,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_TUNE_LIGHT_GRID_DIM, kind: Trace, order: -1, default_on: false}
+  - name: MC2_LIGHT_LIFT
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: props
+    doc: "Day ambient lift on props and vehicle mech-path lighting. 0 original, 1 lift 0.20, 2 lift 0.35."
+    range: {lo: 0, hi: 2, style: clamp}
+    verified: true
   - name: MC2_LIGHT_POOL_COMPRESS
     kind: Bool
     default: true
