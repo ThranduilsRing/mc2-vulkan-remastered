@@ -794,6 +794,9 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
     if (const auto* stances = sections.find(mc2::save::tagStance)) {
         if (!mc2::stance::restoreSection(stances->payload)) reject("stance_section");
     } // default: every unit Default (a save from before stances)
+    if (const auto* triggers = sections.find(mc2::save::tagTriggerAreas)) {
+        if (!Mover::triggerAreaMgr || !Mover::triggerAreaMgr->restoreSection(triggers->payload, triggers->version)) reject("trigger_section");
+    } // default: the fresh manager loadAblAndManagers built (a save from before TRIG, or no live area)
     if (const auto* fix = sections.find(mc2::save::tagFix)) {
         const std::int32_t musicCount = (soundSystem && soundSystem->musicTrackCount() > 0)
             ? static_cast<std::int32_t>(soundSystem->musicTrackCount()) : std::numeric_limits<std::int32_t>::max();
