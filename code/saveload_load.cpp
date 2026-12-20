@@ -1,4 +1,5 @@
 #include "Gates/gate.h"
+#include "saved_objects_check.h"
 #include "veg_dumps.h"
 #include "../GameOS/gameos/gos_static_prop_registry.h"
 #include "steady_ticks.h"
@@ -676,8 +677,7 @@ void Mission::loadLogistics(MissionLoadFrame& f) {
 
 	//-------------------------------------------------------------------------------------------
 	// Load the CurrentMission number in logistics cause Heidi don't save it with logisticsData.
-	long currentMissionNum = 0;
-	loadFile.readPacket(currentPacket,reinterpret_cast<MemoryPtr>(&currentMissionNum));
+	const long currentMissionNum = mc2_saved_objects::readCurrentMissionNum(loadFile, currentPacket);
 
 	LogisticsData::instance->setCurrentMissionNum(currentMissionNum);
 	currentPacket++;
