@@ -284,6 +284,20 @@ class Dump:
                 return self.d[rva + addr - start:rva + addr - start + n]
         return None
 
+    def read_upto(self, addr, n):
+        """Read up to n bytes at addr, following adjacent captured ranges; stops at the first gap."""
+        out = b""
+        while len(out) < n:
+            cur = addr + len(out)
+            for start, rva, size in self.mem:
+                if start <= cur < start + size:
+                    take = min(n - len(out), start + size - cur)
+                    out += self.d[rva + cur - start:rva + cur - start + take]
+                    break
+            else:
+                break
+        return out
+
     def module_at(self, addr):
         for m in self.modules:
             if m["base"] <= addr < m["base"] + m["size"]:
@@ -369,7 +383,7 @@ def symbolize(dump_path, root, max_frames=40):
         out.append("frames (rip, then stack scan: return-address candidates found on the stack, nearest first):")
         out.append("  #0  " + frame_text(dump.ctx["rip"], False))
         rsp = dump.ctx["rsp"]
-        stack = dump.read(rsp, 0x2000) or b""
+        stack = dump.read_upto(rsp, 0x2000)
         n = 1
         seen = {dump.ctx["rip"]}
         for i in range(0, len(stack) - 7, 8):
