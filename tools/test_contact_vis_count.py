@@ -70,7 +70,7 @@ def test_late_first_shown_fails_and_window_limits_counting():
 def test_detected_but_never_shown_fails_and_open_approach_is_not_failed():
     never = [row(4, 5.0, 1, 0), row(4, 10.0, 0, 0)]
     assert run(never)[1] == "FAIL"
-    assert run([row(4, 5.0, 1, 0)])[1] == "PASS"       # log ended mid-approach: incomplete, not a verdict
+    assert run([row(4, 5.0, 1, 0)])[1] == "FAIL"       # log ended mid-approach but the detection row never showed it
 
 
 def test_same_printed_time_but_later_row_is_late(tmp_path):
@@ -89,3 +89,18 @@ def test_parts_are_independent_and_main_exit_codes(tmp_path):
     empty = tmp_path / "empty.log"
     empty.write_text("no rows here\n", encoding="utf-8")
     assert cvc.main([str(empty)]) == 2
+
+
+def test_json_output_aliasing_the_input_log_is_rejected(tmp_path):
+    log = tmp_path / "stderr.log"
+    text = row(1, 0.0, 2, 2)
+    log.write_text(text, encoding="utf-8")
+    assert cvc.main([str(log), "--json", str(log)]) == 2
+    assert log.read_text(encoding="utf-8") == text
+    link = tmp_path / "link.log"
+    try:
+        os.link(log, link)
+    except OSError:
+        return
+    assert cvc.main([str(log), "--json", str(link)]) == 2
+    assert log.read_text(encoding="utf-8") == text
