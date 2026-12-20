@@ -265,9 +265,9 @@ void Mission::updateMissionTest(bool report) {
             for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
                 BattleMech* pM = ObjectManager->getMech(mi);
                 if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
-                const glm::vec3 near = pM->getPosition();
+                const glm::vec3 mechPos = pM->getPosition();
                 const auto [cx, cy] = route[routeIndex];
-                if (routeIndex < last && std::hypot(near.x - cx, near.y - cy) < 60.0f) {
+                if (routeIndex < last && std::hypot(mechPos.x - cx, mechPos.y - cy) < 60.0f) {
                     ++routeIndex;
                     break;
                 }
@@ -283,8 +283,7 @@ void Mission::updateMissionTest(bool report) {
                 const glm::vec3 pos = pM->getPosition();
                 if (std::hypot(pos.x - gx, pos.y - gy) < 60.0f) continue;
                 pilot->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, goal, -1, TACORDER_PARAM_RUN);
-                if (mc2_diag::tagRequested("MISSION_GOTO")) mc2::fmt::print_err("[MISSION_GOTO v1] mech={} leg={}/{} from={:.0f},{:.0f} to={:.0f},{:.0f}
-",
+                if (mc2_diag::tagRequested("MISSION_GOTO")) mc2::fmt::print_err("[MISSION_GOTO v1] mech={} leg={}/{} from={:.0f},{:.0f} to={:.0f},{:.0f}\n",
                     mi, routeIndex + 1, route.size(), pos.x, pos.y, gx, gy);
             }
         }
