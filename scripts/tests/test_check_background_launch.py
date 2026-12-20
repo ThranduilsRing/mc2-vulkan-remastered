@@ -127,3 +127,14 @@ def _problems(tmp_path, body, name="scripts/fixture_launch.py"):
 def test_cursor_write_found_by_dynamic_lookup_in_production_scan(tmp_path):
     body = "import ctypes\nu = ctypes.windll.user32\ngetattr(u, 'SetCursorPos')(1, 2)\n"
     assert any("SetCursorPos" in p for p in _problems(tmp_path, body))
+
+
+def test_python_variant_does_not_cancel_engine_variant(tmp_path):
+    body = ("import subprocess, sys\n"
+            "def helper():\n"
+            "    cmd = [sys.executable, 'helper.py']\n"
+            "    return subprocess.run(cmd)\n"
+            "def game():\n"
+            "    cmd = ['mc2.exe']\n"
+            "    return subprocess.Popen(cmd)\n")
+    assert any("launches the engine" in p for p in _problems(tmp_path, body))
