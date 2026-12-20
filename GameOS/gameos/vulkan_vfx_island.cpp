@@ -1,5 +1,7 @@
 #include "mission_environment_gpu.h"
 #include "hitch_stats.h"
+#include "mc2fmt.h"
+#include "diagnostic_trace.h"
 #include "visual_tuning_profile.h"
 #include "../../mclib/camera.h"
 #include "../../RenderCore/EngineView.h"
@@ -1105,15 +1107,25 @@ static int run_vfx(
     for (uint32_t gi = 0; gi < drawCount; ++gi) {
         const VfxParticleDraw& d = draws[gi];
         if (d.count == 0) continue;
-        if (static_cast<uint64_t>(d.start) + d.count > (nativeIdx ? indexCount : particleCount)) continue;
+        // MECHS-FX-04.4 S4 (MC2_DIAG_TAGS=DUST_POOF): each group's fate in the island, by resolved texture. Dust cards are non-native, 6 records per card.
+        static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
+        static int dustRows = 0;
+        const auto dustRow = [&](const char* fate) {
+            if (dustTrace && !nativeIdx && dustRows < 400) {
+                ++dustRows;
+                mc2::fmt::print_err("[DUST_POOF v1] event=island gi={:d} fate={} tex={:d} start={:d} count={:d} records={:d} blend={:d} atlas={:d}\n", mc2::fmt::as_i32(gi), fate, mc2::fmt::as_u32(d.texture), mc2::fmt::as_u32(d.start), mc2::fmt::as_u32(d.count), mc2::fmt::as_u32(particleCount), mc2::fmt::as_u32(d.additive), mc2::fmt::as_u32(d.atlasColumns));
+            }
+        };
+        if (static_cast<uint64_t>(d.start) + d.count > (nativeIdx ? indexCount : particleCount)) { dustRow("range_skip"); continue; }
         if (nativeIdx && d.atlasColumns == kVfxSoaTubeAtlas) {   // ribbon-local indices against the draw's own header
             if (d.soaHeader >= soaHeaderCount) continue;
             const uint32_t n = soaHeaders[d.soaHeader].numVerts;
             if (std::any_of(indices + d.start, indices + d.start + d.count, [=](auto i) { return i >= n; })) continue;
         } else if (nativeIdx && (d.atlasColumns != kVfxCompactGeometryAtlas ||
             std::any_of(indices + d.start, indices + d.start + d.count, [=](auto i) { return i >= particleCount; }))) continue;
-        if (!groupPage[gi]) continue;   // no resident texture: skipped, as the GL path does
+        if (!groupPage[gi]) { dustRow("no_page_skip"); continue; }   // no resident texture: skipped, as the GL path does
         if (d.atlasColumns == kVfxVegetationAtlas) continue;   // vegetation draws through mc2_vk_vfx_vegetation_run
+        dustRow("queued");
         items.push_back({d.start, d.count, d.additive, d.atlasColumns, mc2vk::descKeyWord(*groupPage[gi]), d.u0, d.v0, d.us, d.vs, gi});
         if (d.atlasColumns == kVfxGeometryAtlas) {
             const auto flags = static_cast<const VfxGeometryVertex*>(particles)[d.start].flags;
