@@ -14,6 +14,7 @@ GPU: one toy process at a time, headless and offscreen; the caller picks the GPU
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -90,7 +91,7 @@ def parse_variants(items):
     return out
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--exe", required=True)
     ap.add_argument("--cwd", required=True, help="install-like directory (archives, data/, shaders/vulkan)")
@@ -108,7 +109,7 @@ def main():
     ap.add_argument("--ab-spv", nargs="*", help="NAME=shader spv dir (one variant each); combined with --ab by position")
     ap.add_argument("--gpu", default="")
     ap.add_argument("--timeout", type=int, default=240)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     out = Path(a.out)
     try:
         import PIL  # noqa: F401
@@ -124,6 +125,7 @@ def main():
     if len(spvs) > len(variants):
         variants += [(n, "") for n, _ in spvs[len(variants):]]
     times = {}
+    failed = []   # every requested capture that failed or left no output; any entry makes the command exit nonzero
     shots = []
     for res in resolutions:
         for preset in presets:
@@ -134,18 +136,22 @@ def main():
                     for i, (vname, vargs) in enumerate(variants):
                         p = out / f"{tag}_{vname}.png"
                         spv = spvs[i][1] if i < len(spvs) and spvs[i][1] else None
-                        if run_toy(a, f"{tag}_{vname}", preset, cam, res, p, vargs.split(), spv):
+                        if run_toy(a, f"{tag}_{vname}", preset, cam, res, p, vargs.split(), spv) is not None and p.is_file():
                             paths.append(p); labels.append(f"{vname}  {tag}")
+                        else:
+                            failed.append(f"{tag}_{vname}")
                     if paths:
                         shots.append((tile(paths, labels, a.cell, len(paths)), tag))
                 else:
                     p = out / f"{tag}.png"
                     secs = run_toy(a, tag, preset, cam, res, p, [])
-                    if secs is not None:
+                    if secs is not None and p.is_file():
                         times[tag] = secs
                         shots.append((p, tag))
+                    else:
+                        failed.append(tag)
     if getattr(a, "nosheet", False):
-        return 0 if shots else 1
+        return 0 if shots and not failed else 1
     if variants:
         sheets = [im for im, _ in shots]
         if sheets:
@@ -157,7 +163,7 @@ def main():
                 ab.paste(s, (0, y)); y += s.height
             ab.save(out / "ab.png")
             print(f"[fx_sheet] wrote {out / 'ab.png'}")
-        return 0
+        return 1 if failed or not sheets else 0
     if shots:
         cols = max(1, len(resolutions) * len(cameras))
         sheet = tile([p for p, _ in shots], [t for _, t in shots], a.cell, min(cols, 4))
@@ -165,13 +171,21 @@ def main():
         print(f"[fx_sheet] wrote {out / 'contact.png'} ({len(shots)} shots)")
     if a.strip and shots:
         res, preset, cam = resolutions[0], presets[0], cameras[0]
-        base = out / f"strip_{preset}_{cam.replace(',', '_')}_{res}.png"
-        if run_toy(a, "strip", preset, cam, res, base, [], seq=a.strip):
-            frames = sorted(out.glob(f"{base.stem}_*.png"))
-            if frames:
-                tile(frames, [f"t+{i * a.seq_dt:.2f}s" for i in range(len(frames))], a.cell // 2, min(4, len(frames))).save(out / "strip.png")
-                print(f"[fx_sheet] wrote {out / 'strip.png'} ({len(frames)} frames)")
-    return 0 if len(shots) else 1
+        # a fresh per-run directory: frames left by an earlier run (a longer strip, other effects or timing) must not be picked up
+        sdir = out / "strip_run"
+        shutil.rmtree(sdir, ignore_errors=True)
+        sdir.mkdir(parents=True)
+        base = sdir / f"strip_{preset}_{cam.replace(',', '_')}_{res}.png"
+        frames = [sdir / f"{base.stem}_{k:04d}.png" for k in range(a.strip)]
+        if run_toy(a, "strip", preset, cam, res, base, [], seq=a.strip) is not None and all(f.is_file() for f in frames):
+            tile(frames, [f"t+{i * a.seq_dt:.2f}s" for i in range(len(frames))], a.cell // 2, min(4, len(frames))).save(out / "strip.png")
+            print(f"[fx_sheet] wrote {out / 'strip.png'} ({len(frames)} frames)")
+        else:
+            print(f"[fx_sheet] strip failed: {a.strip} frames requested", file=sys.stderr)
+            failed.append("strip")
+    if failed:
+        print(f"[fx_sheet] FAILED captures: {', '.join(failed)}", file=sys.stderr)
+    return 0 if shots and not failed else 1
 
 
 if __name__ == "__main__":
