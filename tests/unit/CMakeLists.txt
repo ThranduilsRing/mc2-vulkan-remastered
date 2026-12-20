@@ -1206,6 +1206,11 @@ ${angle_query_b}")
         COMPILE_OPTIONS "$<$<BOOL:${MSVC}>:/fp:precise>")
 endif()
 
+mc2_height_slice(water_depth_slice mclib/mapdata.cpp
+    "long lowElevation = 255;" "float MapData::getTopLeftElevation")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/water_depth_slice.inc" CONTENT "${water_depth_slice}")
+target_sources(mc2_tests PRIVATE test_water_depth.cpp)
+set_source_files_properties(test_water_depth.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_tgl_registry.cpp)
 target_sources(mc2_tests PRIVATE test_content_error.cpp ${MC2_WORKTREE_ROOT}/mclib/content_error.cpp)
 
