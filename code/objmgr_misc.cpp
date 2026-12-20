@@ -348,10 +348,10 @@ void GameObjectManager::detectNeighbourFenceCollisions (GameObjectPtr mover) {
 	constexpr float kFenceReach = 128.0f;	// longest stock fence segment (~60 wu diag) with margin
 	const glm::vec3 p = mover->getPosition();
 	const float blockSide = static_cast<float>(Terrain::verticesBlockSide) * Terrain::worldUnitsPerVertex;
-	const float fx = (p.x / Terrain::worldUnitsPerVertex + Terrain::halfVerticesMapSide) / Terrain::verticesBlockSide;
-	const float fy = (Terrain::halfVerticesMapSide - p.y / Terrain::worldUnitsPerVertex - 1.0f) / Terrain::verticesBlockSide;
-	const int col = static_cast<int>(std::floor(fx)), row = static_cast<int>(std::floor(fy));
-	const std::vector<int32_t> blocks = mc2::collision::blocksToScan(col, row, (fx - col) * blockSide, (fy - row) * blockSide,
+	// Same block mapping as GameObject::getBlockAndVertexNumber (floor of the vertex cell, rows grow as y falls).
+	const mc2::collision::BlockPos bp = mc2::collision::blockOfPoint(p.x, p.y, Terrain::worldUnitsPerVertex,
+		Terrain::halfVerticesMapSide, Terrain::verticesBlockSide);
+	const std::vector<int32_t> blocks = mc2::collision::blocksToScan(bp.col, bp.row, bp.offX, bp.offY,
 		blockSide, static_cast<int>(Terrain::blocksMapSide), mover->getExtentRadius() + kFenceReach);
 	for (int32_t block : blocks) {
 		const long numCollidables = getObjBlockNumCollidables(block);

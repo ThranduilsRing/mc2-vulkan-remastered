@@ -1444,6 +1444,9 @@ void TerrainObject::refreshStaticFootprint (void) {
 	staticFootprint.pivotX = pos.x;
 	staticFootprint.pivotY = pos.y;
 	staticFootprint.extent = getExtentRadius();
+	// The cover vertices are rotated by the appearance's yaw: feed it the authoritative object yaw before extraction.
+	if (auto* objectAppearance = dynamic_cast<ObjectAppearance*>(appearance))
+		objectAppearance->rotation = rotation;
 	// Only TERRAINOBJECTs backed by a building appearance (fences); TreeAppearance reports no cover cells.
 	if (objectClass != TERRAINOBJECT || !appearance)
 		return;

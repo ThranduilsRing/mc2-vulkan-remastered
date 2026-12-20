@@ -67,6 +67,21 @@ inline bool moverTouches(const Footprint2& f, float px, float py, float moverR) 
 	return cx * cx + cy * cy <= r * r;
 }
 
+// Own block of a world point, matching GameObject::getBlockAndVertexNumber: vertex column = floor(x / wuPerVertex) + half,
+// vertex row = half - floor(y / wuPerVertex) - 1 (rows grow as y falls). offX is the distance from the block's low-x edge,
+// offY the distance from its high-y edge (the edge towards row - 1), both in world units.
+struct BlockPos { int col = 0, row = 0; float offX = 0.0f, offY = 0.0f; };
+inline BlockPos blockOfPoint(float x, float y, float wuPerVertex, int halfVerticesMapSide, int verticesBlockSide) {
+	BlockPos b;
+	const int vx = static_cast<int>(std::floor(x / wuPerVertex)) + halfVerticesMapSide;
+	const int vy = halfVerticesMapSide - static_cast<int>(std::floor(y / wuPerVertex)) - 1;
+	b.col = vx / verticesBlockSide;
+	b.row = vy / verticesBlockSide;
+	b.offX = x - static_cast<float>(b.col * verticesBlockSide - halfVerticesMapSide) * wuPerVertex;
+	b.offY = static_cast<float>(halfVerticesMapSide - b.row * verticesBlockSide) * wuPerVertex - y;
+	return b;
+}
+
 // Neighbour terrain blocks (ascending id, no duplicates, never the own block) a mover circle at (px,py) can reach segment
 // footprints in. blockSide = world units per block edge, blocksPerRow = blocks along the map edge, reach = moverR + the
 // longest segment. Block id = row * blocksPerRow + col, with col from x and row from -y is the engine's business: the caller
