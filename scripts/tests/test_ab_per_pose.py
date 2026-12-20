@@ -15,6 +15,8 @@ import ab  # noqa: E402
 def _png(d, bm, pose, color):
     (d / bm).mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (40, 20), color).save(d / bm / f"{pose}.png")
+    # ea93be36a2 (Astra HIGH #60): ab requires each pose's sidecar sim_frame on both arms
+    (d / bm / f"{pose}.json").write_text(json.dumps({"sim_frame": 100}), encoding="utf-8")
 
 
 def _run(tmp_path):
