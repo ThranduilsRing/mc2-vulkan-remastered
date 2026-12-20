@@ -1426,8 +1426,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
         auto loaded = mc2::skin::loadRig(mc2::skin::kRigCacheDir, mc2::skin::rigCacheKey(keyIn), rigBlobMode,
                                          [&] { return mc2::skin::extractRig(*scene); });
         if (mc2_diag::tagRequested("PRECOOK_RIG"))
-            mc2::fmt::print_err("[PRECOOK_RIG v1] mech={} hit={:d} equal={:d} bytes={:d} read_ms={:.2f} extract_ms={:.2f}
-", path,
+            mc2::fmt::print_err("[PRECOOK_RIG v1] mech={} hit={:d} equal={:d} bytes={:d} read_ms={:.2f} extract_ms={:.2f}\n", path,
                                 loaded.hit ? 1 : 0, loaded.equal ? 1 : 0, mc2::fmt::as_size(loaded.bytes), loaded.readMs, loaded.extractMs);
         rig = std::make_shared<mc2::skin::Rig>(std::move(loaded.rig));
     } else {
