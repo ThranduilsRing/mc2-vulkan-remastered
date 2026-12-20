@@ -1,5 +1,7 @@
 // early_cfg.h - options.cfg string values the engine needs before CPrefs exists (it reads the file text itself at startup).
 #pragma once
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <string_view>
 
@@ -12,6 +14,62 @@ inline std::string stringValue(std::string_view afterEq)
     while (!afterEq.empty() && (afterEq.back() == ' ' || afterEq.back() == '\t' || afterEq.back() == '\r' || afterEq.back() == '\n')) afterEq.remove_suffix(1);
     if (afterEq.size() >= 2 && afterEq.front() == '"' && afterEq.back() == '"') afterEq = afterEq.substr(1, afterEq.size() - 2);
     return afterEq == "-" ? std::string() : std::string(afterEq);
+}
+
+// What startup needs from options.cfg's [MechCommander2] block before CPrefs exists. width/height 0 = key absent.
+struct StartupCfg {
+    int width = 0, height = 0;
+    bool fullscreenSet = false, fullscreen = false;
+    std::string monitor, gpuUuid, audioDevice;
+};
+
+// Scans the cfg text for the [MechCommander2] block. Lines look like "lg ResolutionX = 1920"; the key is the last word before '='.
+inline StartupCfg parseStartup(std::string_view text)
+{
+    StartupCfg cfg;
+    bool inBlock = false;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view line = text.substr(pos, end - pos);
+        pos = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.remove_suffix(1);
+        if (line.find("[MechCommander2]") != std::string_view::npos) { inBlock = true; continue; }
+        if (inBlock && !line.empty() && line[0] == '[') break;
+        if (!inBlock) continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string_view::npos || eq == 0 || eq >= 63) continue;
+        std::string_view before = line.substr(0, eq);
+        while (!before.empty() && (before.back() == ' ' || before.back() == '\t')) before.remove_suffix(1);
+        const size_t sp = before.find_last_of(" \t");
+        const std::string_view key = sp == std::string_view::npos ? before : before.substr(sp + 1);
+        if (key.empty()) continue;
+        const std::string rest(line.substr(eq + 1));
+        if (key == "Monitor") { cfg.monitor = stringValue(rest); continue; }
+        if (key == "GpuUuid") { cfg.gpuUuid = stringValue(rest); continue; }
+        if (key == "AudioDevice") { cfg.audioDevice = stringValue(rest); continue; }
+        const int val = std::atoi(rest.c_str());
+        if (key == "ResolutionX" && val > 0) cfg.width = val;
+        else if (key == "ResolutionY" && val > 0) cfg.height = val;
+        else if (key == "FullScreen") {
+            cfg.fullscreenSet = true;
+            bool sawTrue = false;   // the game writes "b FullScreen = TRUE"
+            for (size_t i = 0; i + 4 <= rest.size() && !sawTrue; ++i)
+                sawTrue = (rest[i] | 32) == 't' && (rest[i + 1] | 32) == 'r' && (rest[i + 2] | 32) == 'u' && (rest[i + 3] | 32) == 'e';
+            cfg.fullscreen = val != 0 || sawTrue;
+        }
+    }
+    return cfg;
+}
+
+// MC2_WIDTH / MC2_HEIGHT override only their own axis and never stop the device, monitor and fullscreen settings from being read.
+inline void applySizeOverride(int& width, int& height, const StartupCfg& cfg, int envW, int envH)
+{
+    if (cfg.width > 0) width = cfg.width;
+    if (cfg.height > 0) height = cfg.height;
+    if (envW > 0) width = envW;
+    if (envH > 0) height = envH;
 }
 
 // Playback device name from options.cfg AudioDevice; read by gos_CreateAudioOn at startup. Empty = the system default.

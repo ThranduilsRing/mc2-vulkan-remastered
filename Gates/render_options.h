@@ -470,7 +470,11 @@ inline int resolveTextureTier(int option, unsigned long long vramBytes) {
 }
 inline int textureTier() { return resolveTextureTier(current().textureQuality, g_deviceVramBytes); }
 // Legacy launcher Low used ShadowQuality=0. Keep that preset on the lean path too.
-inline bool lowCost() { return current().baseQuality < 2 || current().shadowQuality == 0; }
+// The shadow quality the renderer was built with (-1: not yet, follows current()). The Options screen changes current() live, but a change to or
+// from Low only applies after a restart, so the lean paths key on this applied value, not the requested one.
+inline int g_appliedShadowQuality = -1;
+inline int costShadowQuality() { return g_appliedShadowQuality >= 0 ? g_appliedShadowQuality : current().shadowQuality; }
+inline bool lowCost() { return current().baseQuality < 2 || costShadowQuality() == 0; }
 // Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
 // Grass off drops ladder bit 2 (detail normals + turf albedo: the terrain grass) on the normal path; the Low/Potato path is unchanged.
 inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : (current().terrainLadder & (current().grass ? ~0 : ~2))) & bit) != 0; }

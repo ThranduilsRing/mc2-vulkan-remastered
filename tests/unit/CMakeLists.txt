@@ -112,6 +112,7 @@ add_executable(mc2_tests
     test_display_fit.cpp   # DISPLAY-FIT: resolutions the display cannot show are hidden; saved-size startup fallback
     test_vk_device_pick.cpp   # OPT-08: saved-UUID device pick precedence
     test_display_pick.cpp     # OPT-08: saved Monitor name -> display
+    test_astra_options_devices.cpp  # Astra HIGH 12-19: env size keeps devices, display list, duplicate monitors, device index 0, Low restart
     test_cursor_map.cpp    # CURSOR-SCALE-1: logical 2D space -> ImGui display mapping of the software cursor
     test_ui_scale.cpp      # UI-SCALE-1: HUD scale transform, inverse and screen-width clamp
     test_hud_vs_xform.cpp  # SHADERIZE-05: deferred HUD flush transform == CPU vertex passes, bitwise

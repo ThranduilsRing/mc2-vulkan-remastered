@@ -1,6 +1,7 @@
 // gameos_graphics: the gos_* C API: renderer lifecycle, fonts, textures, screen mode, buffers, materials and the camera preview.
 // Declared in the class headers; shared names in gameos_graphics_material_internal.h.
 #include "present_surface_policy.h"
+#include "device_enum_pick.h"
 #include "gameos_graphics_material_internal.h"
 #include "KtxLoader.h"          // kKtxMaxEdge: the edge bound every pre-compressed texture shares with the KTX2 parser
 #include "mc2fmt.h"
@@ -540,7 +541,7 @@ size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1/*=0*/, in
         return true;
     if(mi == gos_Info_NumberDevices)
         return mc2vk::acceptedDevices().empty() ? 1 : mc2vk::acceptedDevices().size();
-    if(mi == gos_Info_GetDeviceName && Param1 > 0 && static_cast<size_t>(Param1) < mc2vk::acceptedDevices().size())
+    if(mi == gos_Info_GetDeviceName && mc2::deviceenum::fromAcceptedList(Param1, mc2vk::acceptedDevices().size()))
         return reinterpret_cast<size_t>(mc2vk::acceptedDevices()[static_cast<size_t>(Param1)].name.c_str());
     if(mi == gos_Info_GetDeviceName) {
         return mc2vk::engineVulkanContextValid()
