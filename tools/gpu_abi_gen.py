@@ -512,7 +512,7 @@ def verify_mirrors(root):
     return problems
 
 
-_SHADER_EXTS = (".vert", ".frag", ".comp", ".geom", ".glsl", ".hglsl")
+_SHADER_EXTS = (".vert", ".frag", ".comp", ".geom", ".glsl", ".hglsl", ".slang")
 
 
 def find_redeclarations(root, results):
@@ -524,7 +524,8 @@ def find_redeclarations(root, results):
     for src, _, _ in STRUCTS:
         with open(os.path.join(root, src), "r", encoding="utf-8", newline="") as f:
             info = parse_source(f.read().replace("\r\n", "\n"), src)
-        kw = r"uniform\s+" if info["block"] else r"struct\s+"
+        # Native Slang represents uniform blocks as ConstantBuffer structs.
+        kw = r"(?:uniform|struct)\s+" if info["block"] else r"struct\s+"
         pats.append((info["glsl"], re.compile(r"\b" + kw + info["glsl"] + r"\s*\{")))
     bad = []
     for dirpath, dirnames, files in os.walk(os.path.join(root, "shaders")):
