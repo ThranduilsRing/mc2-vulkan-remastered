@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import pc_profile  # noqa: E402
 import pc_run  # noqa: E402
 import console_child  # noqa: E402
+from merge_gate import HEADLESS_SAVELOAD  # noqa: E402
 
 
 def ctx(tmp_path):
@@ -57,10 +58,23 @@ def test_game_rows_ask_for_the_xtx(tmp_path):
 
 def test_headless_rows_hold_no_gpu(tmp_path):
     c = ctx(tmp_path)
-    for row in ("determinism:mc2_10", "saveload:mc2_01", "unit", "lint", "contracts", "pytest"):
+    for row in ("determinism:mc2_10", "saveload:mc2_16", "unit", "lint", "contracts", "pytest"):
         assert pc_run.plan(row, c).kind == "cpu", row
     assert "--headless-both" in flat(pc_run.plan("determinism:mc2_10", c))[0]
-    assert "--headless" in flat(pc_run.plan("saveload", c))[0]
+    assert "--headless" in flat(pc_run.plan("saveload:mc2_16", c))[0]
+
+
+def test_pc_saveload_modes_match_merge_gate(tmp_path):
+    missions = {p.stem for p in (ROOT / "tests/saveload/baselines").glob("mc2_*.json")}
+    assert "mc2_03" in missions
+    for mission in sorted(missions | set(HEADLESS_SAVELOAD)):
+        step = pc_run.plan(f"saveload:{mission}", ctx(tmp_path))
+        headless = mission in HEADLESS_SAVELOAD
+        assert ("--headless" in step.cmds[0]["argv"]) == headless, mission
+        assert step.kind == ("cpu" if headless else "game"), mission
+    default = pc_run.plan("saveload", ctx(tmp_path))
+    assert "--headless" not in default.cmds[0]["argv"]
+    assert default.kind == "game"
 
 
 def test_determinism_mc2_24_ticks_and_audit(tmp_path):
