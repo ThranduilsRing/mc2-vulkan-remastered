@@ -8,6 +8,7 @@ MechPurchaseScreen.h			: Interface for the MechPurchaseScreen component.
 \*************************************************************************************************/
 
 #ifndef LOGISTICSSCREEN_H
+#include <optional>
 #include <vector>
 #include"logisticsscreen.h"
 #endif
@@ -82,6 +83,7 @@ class MechPurchaseScreen: public LogisticsScreen
 		float				curCount;
 		float				previousAmount;
 		float				oldCBillsAmount;
+		std::optional<int>	openingCBills;
 
 		float				flashTime;
 

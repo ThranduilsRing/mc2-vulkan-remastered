@@ -16,6 +16,7 @@
 #include <cmath>
 #include <optional>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -307,7 +308,44 @@ inline LoadoutResult solveLoadout(const mc2pkg::PackageChassis& c, const std::ve
         if (sticky) for (size_t i : cls) keep(i);
         for (size_t i : cls) if (!r.kept[i]) move(i);
     };
-    runClass(order([](const LoadoutItem& it) { return !it.slot && it.p.category != mc2pkg::Mount::None; }));   // weapons
+    // Weapons: first-fit region choice can strand a later weapon behind an earlier one that had another region to go to, so the
+    // placement is a bounded depth-first search over region choices (region order first, so a first-fit success is unchanged).
+    {
+        const std::vector<size_t> cls = order([](const LoadoutItem& it) { return !it.slot && it.p.category != mc2pkg::Mount::None; });
+        if (sticky) for (size_t i : cls) keep(i);
+        std::vector<size_t> todo;
+        for (size_t i : cls) if (!r.kept[i]) todo.push_back(i);
+        struct Choice { size_t item; int x, y; };
+        std::vector<Choice> cur, best;
+        bool haveBest = false;
+        int budget = 20000;
+        std::function<void(size_t)> dfs = [&](size_t k) {
+            if (budget <= 0 || (haveBest && best.size() == todo.size())) return;
+            --budget;
+            if (k == todo.size()) {
+                if (!haveBest || cur.size() > best.size()) { best = cur; haveBest = true; }
+                return;
+            }
+            if (haveBest && cur.size() + (todo.size() - k) <= best.size()) return;
+            const mc2pkg::Placed& p = items[todo[k]].p;
+            Candidate cd;
+            cd.w = p.w; cd.h = p.h; cd.category = p.category; cd.ordinal = p.ordinal; cd.weight = p.weight;
+            for (size_t ri = 0; ri < c.regions.size(); ++ri) {
+                const Explained e = explain(c, existing, cd, static_cast<int>(ri));
+                if (e.reason != Reason::Legal) continue;
+                mc2pkg::Placed placed = p;
+                placed.x = e.x; placed.y = e.y;
+                existing.push_back(placed);
+                cur.push_back({todo[k], e.x, e.y});
+                dfs(k + 1);
+                cur.pop_back();
+                existing.pop_back();
+            }
+            dfs(k + 1);   // this weapon stays unplaced
+        };
+        dfs(0);
+        for (const Choice& ch : best) place(ch.item, ch.x, ch.y);
+    }
     for (size_t i : order([](const LoadoutItem& it) { return it.slot; })) {                                       // slot items: mass only
         mc2pkg::Placed probe = items[i].p;
         probe.x = probe.y = -1; probe.category = mc2pkg::Mount::None;
