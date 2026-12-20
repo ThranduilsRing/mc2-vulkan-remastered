@@ -378,3 +378,54 @@ TEST_CASE("q2 ledger admits the 16384x8192 BC6H HDRI mip chain plus its staging 
     CHECK(gpuFits(budget, live, 0, chain));
     CHECK_FALSE(gpuFits(budget, live, chain, chain));
 }
+
+TEST_CASE("shadow bake: a lowered ridge keeps its old reach (terrain edit == fresh load)") {
+    std::vector<float> grid(9 * 9, 0.0f);
+    grid[4 + 4 * 9] = 1024.0f;   // the old ridge, still in the baked snapshot
+    CHECK(heightPatchOldTop(grid, 9, 1, 3, 3, 5, 5) == doctest::Approx(1024.0f));
+    CHECK(heightPatchOldTop(grid, 9, 1, 0, 0, 2, 2) == doctest::Approx(0.0f));
+    std::vector<float> fine(33 * 33, 0.0f);
+    fine[16 + 16 * 33] = 512.0f;   // 4x finer grid: coarse vertex 4 maps to fine 16
+    CHECK(heightPatchOldTop(fine, 33, 4, 4, 4, 4, 4) == doctest::Approx(512.0f));
+}
+
+TEST_CASE("shadow bake: both bake products see a height patch") {
+    struct P { int x0, y0, x1, y1; };
+    std::vector<P> store{{1, 2, 3, 4}}, mirror;
+    auto take = [&] { std::vector<P> o; o.swap(store); return o; };
+    const auto normal = claimHeightPatches<P>(false, mirror, &mirror, take);
+    CHECK(normal.size() == 1);
+    std::vector<P> unused;
+    const auto treeFree = claimHeightPatches<P>(true, mirror, nullptr, [&] { return unused; });
+    REQUIRE(treeFree.size() == 1);
+    CHECK(treeFree[0].x1 == 3);
+    CHECK(mirror.empty());
+}
+
+TEST_CASE("shadow bake: a failed bake is retried with unchanged inputs") {
+    BakeRetryGate gate;
+    CHECK_FALSE(gate.blocked(7, 7, 10));
+    gate.fail(7, 7, 10);
+    CHECK(gate.blocked(7, 7, 11));
+    CHECK_FALSE(gate.blocked(8, 7, 11));                      // changed inputs ask again at once
+    CHECK_FALSE(gate.blocked(7, 7, 10 + kBakeRetryEpochs));   // unchanged inputs ask again after the backoff
+    gate.clear();
+    CHECK_FALSE(gate.blocked(7, 7, 11));
+}
+
+TEST_CASE("shadow bake: late alpha changes the bake key input") {
+    CHECK(bakeAlphaMode(true, false, false) != bakeAlphaMode(true, true, false));
+    CHECK(bakeAlphaMode(false, false, false) == bakeAlphaMode(false, true, false));
+    CHECK(bakeAlphaMode(true, false, true) == 0);
+}
+
+TEST_CASE("shadow bake: a dirty batch is retired after a full frame ring") {
+    CHECK(incRetireEpochs(3) >= 3);
+}
+
+TEST_CASE("shadow island: a 1x1 placeholder never serves a real map request") {
+    CHECK_FALSE(parkedShadowIslandServes(1, true, 4096));
+    CHECK(parkedShadowIslandServes(1, true, 1));
+    CHECK(parkedShadowIslandServes(2048, false, 4096));
+    CHECK_FALSE(parkedShadowIslandServes(4096, false, 2048));
+}
