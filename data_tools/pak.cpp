@@ -88,7 +88,7 @@ int unpackPacketFile(const char* pakPath, const char* outDir)
 
     PacketFile packets;
     if (NO_ERR != packets.open(pakPath, READ, 50, true)) { // true: keep name case
-        PAUSE(("Error opening packet file\n"));
+        PAUSE(("Cannot open packet file\n"));
         return -1;
     }
     if (create_path(outDir))
@@ -200,16 +200,16 @@ int main(int argc, char** argv)
     Environment.checkCDForFiles = false;
 
     Options opt;
-    for (int i = 1; i < argc; ++i) {
-        const bool hasValue = i + 1 < argc;
-        if (0 == std::strcmp(argv[i], "-d")) {
+    for (int a = 1; a < argc; ++a) {
+        const bool hasValue = a + 1 < argc;
+        if (0 == std::strcmp(argv[a], "-d")) {
             opt.unpackMode = true;
-        } else if (0 == std::strcmp(argv[i], "-f") && hasValue) {
-            opt.pakPath = argv[++i];
-        } else if (0 == std::strcmp(argv[i], "-p") && hasValue) {
-            opt.outDir = argv[++i];
-        } else if (0 == std::strcmp(argv[i], "-r") && hasValue) {
-            opt.rspPath = argv[++i];
+        } else if (0 == std::strcmp(argv[a], "-f") && hasValue) {
+            opt.pakPath = argv[++a];
+        } else if (0 == std::strcmp(argv[a], "-p") && hasValue) {
+            opt.outDir = argv[++a];
+        } else if (0 == std::strcmp(argv[a], "-r") && hasValue) {
+            opt.rspPath = argv[++a];
         }
     }
 
