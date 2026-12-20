@@ -249,3 +249,16 @@ def test_test_runner_children_are_never_pythonw(monkeypatch):
     import run_tools_tests as rtt
     assert rtt.PYTEST[0] == rtt.PY == console_child.python_exe()[0]
     assert not os.path.basename(rtt.PY).lower().startswith("pythonw")
+
+
+@win32
+def test_scratch_env_replaces_windows_temp_fallback_and_missing(tmp_path):
+    for env in ({"TEMP": r"C:\WINDOWS\TEMP", "TMP": r"C:\WINDOWS\TEMP"}, {}):
+        out = console_child.scratch_env({**env, "MC2_TMP": str(tmp_path)})
+        assert out["TEMP"] == out["TMP"] == str(tmp_path)
+
+
+def test_ninja_build_main_forces_scratch_env_first():
+    src = (Path(__file__).resolve().parents[1] / "ninja_build.py").read_text(encoding="utf-8")
+    body = src.split("def main():", 1)[1]
+    assert body.index("os.environ.update(console_child.scratch_env())") < body.index("provision()")
