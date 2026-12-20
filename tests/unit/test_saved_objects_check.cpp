@@ -45,6 +45,29 @@ TEST_CASE("saved objects: home identities reject malformed tagged and legacy fix
         auto valid = [&] { return mc2_saved_objects::checkHomes(file, 2, 3, tagged, tagged); };
         fixture();
         CHECK(valid());
+        // A prefix alone must not promise entries absent from the packet.
+        team.rosterSize = 121;
+        fixture();
+        CHECK_FALSE(valid());
+        auto extended = [&] {
+            fixture();
+            mc2::save::Archive archive;
+            std::vector<uint32_t> roster(121, 1);
+            archive.sequence(roster, MAX_MOVERS_PER_TEAM);
+            const auto& tail = archive.bytes();
+            file.data[1].insert(file.data[1].end(), tail.begin(), tail.end());
+        };
+        extended();
+        CHECK(valid());
+        file.data[1].pop_back();
+        CHECK_FALSE(valid());
+        extended();
+        file.data[1].push_back(0);
+        CHECK_FALSE(valid());
+        team.rosterSize = 122;
+        extended();
+        CHECK_FALSE(valid());
+        team.rosterSize = 0;
         teams.homeTeamId = 5;
         fixture();
         CHECK_FALSE(valid());

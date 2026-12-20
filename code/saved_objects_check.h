@@ -19,6 +19,7 @@
 #include <optional>
 #include <string_view>
 #include <cstring>
+#include <type_traits>
 #include "team_save_data.h"
 #include "commander_save_data.h"
 
@@ -34,8 +35,17 @@ bool checkHomes(File& file, long objectPacket, long commanderPacket, bool teamVa
         if (size < expected || (!prefix && size != expected) || size > expected + 4 + 1024 * 4) return false;
         mc2::save::Bytes bytes(size);
         if (file.readPacket(packet, bytes.data()) != size) return false;
-        if (tagged) return mc2::save::decodeTaggedRecord(std::span(bytes).first(expected), value, tag);
-        std::memcpy(&value, bytes.data(), sizeof(T));
+        if (tagged) {
+            if (!mc2::save::decodeTaggedRecord(std::span(bytes).first(expected), value, tag)) return false;
+        } else std::memcpy(&value, bytes.data(), sizeof(T));
+        if constexpr (std::is_same_v<T, TeamData>) {
+            if (size > expected) {
+                mc2::save::Archive archive(std::span(bytes).subspan(expected));
+                std::vector<uint32_t> roster;
+                archive.sequence(roster, MAX_MOVERS_PER_TEAM);
+                if (!archive.finish() || roster.size() != value.rosterSize) return false;
+            } else if (value.rosterSize > 120) return false;
+        }
         return true;
     };
     TeamStaticData teams{};
