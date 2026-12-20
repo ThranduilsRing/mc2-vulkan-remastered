@@ -450,8 +450,7 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 	if (mc2_diag::tagRequested("SALVO_COUNT"))
 		mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={} hits={}\n", component.getName(), count, launched, planHits);
 	weaponShot.damage = mc2::components::salvoShare(weaponShot.damage, static_cast<int>(launched));
-	const uint64_t hitMask = planHits >= 0 ? mc2::combat::spreadMask(static_cast<int>(planHits), static_cast<int>(count)) : ~uint64_t{0};
-	// Where the missed share of a hitting salvo lands: the stock miss point beside the target, checked for line of sight.
+	// Where the missed share of a hitting salvo lands: the stock miss point beside the target, preferring one in line of sight.
 	// Computed once and draws no RNG. The all-miss case already has its point in targetPosition (the stock miss path made it).
 	glm::vec3 missPoint{0.0f};
 	bool missPointValid = false;
@@ -462,18 +461,22 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 		for (const auto& step : kStep) {
 			missPoint = centre + glm::vec3(step[0], step[1], 0.0f) * radius;
 			missPoint.z = TerrainRuntime::groundElevation(missPoint);
-			if ((missPointValid = source->lineOfSight(missPoint))) break;
+			if (source->lineOfSight(missPoint)) break;
 		}
+		// All four blocked: the last candidate stands. The rolled miss still lands on the ground there (terrain or obstruction
+		// takes the rocket); it never falls back to a direct hit on the target.
+		missPointValid = true;
 	}
 	// The head (index 0) already carries the stock connect; the extras are indices 1..launched-1.
 	for (long i = 0; i < launched - 1; ++i) {
 		const int index = static_cast<int>(i + 1);
 		const auto scatter = mc2::combat::scatterOffset(index);
-		if (planHits > 0 && !((hitMask >> index) & 1u) && missPointValid) {
+		const auto route = mc2::combat::routeFor(static_cast<int>(planHits), static_cast<int>(count), index, dest != nullptr, targetPosition != nullptr);
+		if (route == mc2::combat::SalvoRoute::MissPoint && missPointValid) {
 			glm::vec3 at = missPoint + glm::vec3(scatter.x, scatter.y, 0.0f);
 			at.z = TerrainRuntime::groundElevation(at);
 			extra[i]->connect(source, at, &weaponShot, sourceHS, false);
-		} else if (planHits == 0 && !dest && targetPosition) {
+		} else if (route == mc2::combat::SalvoRoute::FullMissScatter) {
 			// Full miss: the stock miss point plus a fixed per-missile scatter, so a full miss shows N craters, not one.
 			glm::vec3 at = *targetPosition + glm::vec3(scatter.x, scatter.y, 0.0f);
 			at.z = TerrainRuntime::groundElevation(at);
@@ -790,13 +793,15 @@ void WeaponBolt::finishNow (void)
         mc2::tick::releaseEffect(gosEffect);
         mc2::tick::releaseLight(pointLight, eye, lightId);
 		GameObjectPtr target = ObjectManager->getByWatchID(targetWID);
-		if (target && !((static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg > 0.0f &&
+		// An impacted bolt lingers through its retirement delay and has already dealt its damage and splash: only clean up.
+		const bool dealt = hitTarget;
+		if (!dealt && target && !((static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg > 0.0f &&
 			(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad > 0.0f))
 		{
 			submitDamage(target);
 		}
 
-		if ((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum &&
+		if (!dealt && (static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum &&
 			((static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg > 0.0f) &&
 			((static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad > 0.0f))
 		{
@@ -813,7 +818,7 @@ void WeaponBolt::finishNow (void)
 			deliverAimedAreaHit(explosion);
 		}
 
-		applySoftSplash(target ? target->getPosition() : (targetPosition ? *targetPosition : position), targetWID);
+		if (!dealt) applySoftSplash(target ? target->getPosition() : (targetPosition ? *targetPosition : position), targetWID);
 		traceCombatRetire("forced_finish");
 		MC2_DESTROY(this, "bolt_impact");
 	}

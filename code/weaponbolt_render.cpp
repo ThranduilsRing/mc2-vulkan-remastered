@@ -143,10 +143,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		const auto kind = mc2::missile_model::kindForMissileWeapon(master.getName());
 		if (kind != mc2::missile_model::Kind::None && mc2::missile_model::load(kind))
 		{
-			// splitSalvo launches one bolt per rack slot, so each bolt is exactly one rocket (the rack total is the sibling count;
-			// counting the rack size per bolt as well drew min(rack^2, 24) rockets: LRM5 24, SRM4 16). MECHS-FX-09 look change:
-			// one per bolt only with MC2_MISSILE_SALVO_PER_BOLT=1 until the owner OKs it; off keeps the shipped rack-per-bolt.
-			const long count = mc2::missile_model::rocketsPerBolt(master.getName());
+			const long count = mc2::missile_model::rocketCountForName(master.getName());
 			// A missile bolt travels at twice the type's velocity: its flight time paces the ripple fire.
 			// The packet carries where it left the launcher: the live hard point moves on with the firing unit.
 			view.missileLaunch = glm::dot(launchPoint, launchPoint) > 0.0f ? launchPoint : position;
@@ -332,8 +329,6 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					++drawingBolts;
 					mine = mine || (&a == &view);
 				}
-				if (mine && mc2_diag::tagRequested("SALVO_DRAW"))
-					mc2::fmt::print_err("[SALVO_DRAW v1] kind={} siblings={} perBolt={} rockets={} salvo={}\n", static_cast<int>(view.missileKind), siblings, static_cast<int>(view.missileCount), n, in.count);
 				// Seconds since the salvo hit: its trail keeps fading while the bolt lives on.
 				const float landed = view.missileLanded;
 				const float d = model.mesh.diameter, len = model.mesh.length;

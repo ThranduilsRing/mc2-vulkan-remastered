@@ -55,11 +55,6 @@ constexpr StaticPreset kStaticPresets[] = {
     {"explosion", MECH_EXPLOSION_ID, false, 3.0f, 0, 0, nullptr}, {"smoke", MECH_SMOKE_ID, true, 1000.0f, 0, 0, nullptr},
     {"ppc", 4, false, 3.0f, 1.0f, 467, nullptr}, {"missile", 8, false, 3.5f, 1.0f, 14, "SRM6 Pack"},
     {"streak", 8, false, 3.5f, 1.0f, 14, "Streak SRM Pack"},
-    // MECHS-FX-09 per-rack counting presets: one salvo per rack type (rack size = bolts per pull).
-    {"srm2", 8, false, 3.5f, 1.0f, 14, "SRM2 Pack"}, {"srm4", 8, false, 3.5f, 1.0f, 14, "SRM4 Pack"},
-    {"streak6", 8, false, 3.5f, 1.0f, 14, "Clan Streak SRM6 Pack"},
-    {"lrm5", 8, false, 3.5f, 1.0f, 14, "LRM5 Rack"}, {"lrm10", 8, false, 3.5f, 1.0f, 14, "LRM10 Rack"},
-    {"lrm20", 8, false, 3.5f, 1.0f, 14, "LRM20 Rack"}, {"thunderbolt", 8, false, 3.5f, 1.0f, 14, "Thunderbolt Missile"},
 };
 
 unsigned bgrToRgb(unsigned c) { return ((c & 0x00ff0000u) >> 16) + (c & 0x0000ff00u) + ((c & 0x000000ffu) << 16); }   // the game's bgrTorgb
@@ -483,8 +478,7 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
                 packet.missileFlight = mc2::fx_packet::missileFlightSeconds(s.launch, s.target, s.velocity);
                 packet.missileLanded = 0.0f;
                 packet.missileKind = static_cast<int8_t>(kind);
-                // One shot per rack slot (out.insert above), like splitSalvo; each draws what the game draws per bolt (MECHS-FX-09 gate).
-                packet.missileCount = static_cast<uint8_t>(std::clamp(mc2::missile_model::rocketsPerBolt(s.missileWeapon), 1, mc2::missile_model::kMaxRockets));
+                packet.missileCount = static_cast<uint8_t>(s.missileCount);
                 packet.flags |= rv::MissileModels;
             }
         } else if (s.missileCount > 0 && hit) {

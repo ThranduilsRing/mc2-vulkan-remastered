@@ -86,9 +86,6 @@ inline int rocketCountForName(std::string_view name) {
     if (has("lrm")) return 5;
     return 2;   // SRM / Streak packs
 }
-// Rocket models one bolt of a salvo draws (MECHS-FX-09). splitSalvo launches rocketCountForName bolts per pull, so one per
-// bolt is the true count; the legacy look drew the rack size on every bolt (min(rack^2, kMaxRockets) per salvo).
-inline int rocketsPerBolt(std::string_view name, bool perBolt) { return perBolt ? 1 : rocketCountForName(name); }
 
 struct MeshVertex { glm::vec3 pos; glm::vec3 nrm; glm::vec2 uv; glm::vec3 albedo{1.0f}; };
 // Triangle soup, three vertices per face, centred on the rocket, nose along -X (the authored axis), scaled to world units.
@@ -283,8 +280,6 @@ struct SalvoInput {
     glm::vec3 current{0.0f};      // the bolt's sim position: only its progress along the chord is read (the visual path lands with it)
     int count = 1;                // rockets in the whole salvo
     int firstRocket = 0;          // index of this bolt's first rocket (the bolts of one salvo ripple as one)
-    int ownCount = 0;             // > 0: this bolt draws only that many rockets from firstRocket (one bolt = one rocket); 0 = the rest of the salvo
-    float extraProgress = 0.0f;   // flight fraction added to the bolt's progress: a rocket finishing its path after its bolt hit
     float flight = 0.0f;          // seconds the bolt flies launch->target; 0 = every rocket leaves with it
     float fan = 1.0f;             // scale of the sideways launch scatter (flight style x trail option)
     float apex = 0.0f;            // height of the arc's top over the chord, world units
@@ -301,7 +296,7 @@ inline float salvoProgress(const SalvoInput& in) {
     const glm::vec2 chord(in.aim.x - in.launch.x, in.aim.y - in.launch.y);
     const float len = glm::length(chord);
     if (len < 0.001f) return 1.0f;
-    return std::clamp(glm::length(glm::vec2(in.current.x - in.launch.x, in.current.y - in.launch.y)) / len + in.extraProgress, 0.0f, 1.0f);
+    return std::clamp(glm::length(glm::vec2(in.current.x - in.launch.x, in.current.y - in.launch.y)) / len, 0.0f, 1.0f);
 }
 
 // Ripple fire: the bolt fraction between two rockets leaving the launcher. The last rocket still leaves with time to fly.
@@ -348,9 +343,7 @@ inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
 inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
     const int total = std::clamp(in.count, 1, kMaxRockets);
     const int first = std::clamp(in.firstRocket, 0, total - 1);
-    const int span = total - first;
-    const int want = in.ownCount > 0 ? in.ownCount : span;   // one bolt = ownCount rockets, else the rest of the salvo
-    const int n = std::clamp(want, 1, std::min(kMaxRockets, maxOut));
+    const int n = std::clamp(total - first, 1, std::min(kMaxRockets, maxOut));
     const float p = salvoProgress(in);
     const float step = rippleStep(in, total);
     int w = 0;

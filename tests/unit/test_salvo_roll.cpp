@@ -63,3 +63,22 @@ TEST_CASE("salvo roll/scatter offsets are fixed and inside the 6..14 unit ring")
         CHECK(r <= 14.01f);
     }
 }
+
+TEST_CASE("salvo roll/a rolled miss never reconnects to the target, even when its miss point has no line of sight")
+{
+    using mc2::combat::SalvoRoute;
+    using mc2::combat::routeFor;
+    // LRM20, one rolled hit: the head bolt (index 0) is the hit, every other index is a miss that lands on the ground.
+    int toTarget = 0, toGround = 0;
+    for (int index = 1; index < 20; ++index)
+        (routeFor(1, 20, index, true, true) == SalvoRoute::Stock ? toTarget : toGround)++;
+    CHECK(toTarget == 0);
+    CHECK(toGround == 19);
+    // Hits spread over the rack keep their direct connect; the rest go to the ground.
+    int hits = 0;
+    for (int index = 1; index < 20; ++index) hits += routeFor(10, 20, index, true, true) == SalvoRoute::Stock;
+    CHECK(hits == 9);   // 10 hits in the rack, one of them the head bolt
+    // A full miss at a ground point scatters; a stock salvo (no plan) is untouched.
+    CHECK(routeFor(0, 20, 5, false, true) == SalvoRoute::FullMissScatter);
+    CHECK(routeFor(-1, 20, 5, true, true) == SalvoRoute::Stock);
+}
