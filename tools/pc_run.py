@@ -9,14 +9,15 @@ Why: the vast.ai box is being retired. Every row a lane or gate asked of the box
 run_visual_capture, sim_determinism, ...); this module is the table that maps `row -> command` so lanes keep one vocabulary.
 
 Rules it enforces (lane-rules 6 and the owner's GPU discipline):
-  * Game rows run on the RTX 2070 ONLY (MC2_VK_DEVICE=2070, run_smoke --gpu 2070), never the XTX, background and off-screen through the
-    harness. `whose_mc2.py` is run before the first game row and its verdict is printed (the 2070 is used either way).
-  * ONE game at a time on the 2070 across every lane, through the ONE host lease (scripts/smoke_lib/host_lease.py, the 2070's own slot): the
+  * Game rows run on the PC's ONE GPU, the RX 7900 XTX (12-16: the RTX 2070 is gone; MC2_VK_DEVICE=AMD, run_smoke --gpu xtx), background
+    and off-screen through the harness. `whose_mc2.py` is run before the first game row: an owner game (rc 3) ends every game row as
+    LOCK_TIMEOUT (the owner's card is never shared).
+  * ONE game at a time on the XTX across every lane, through the ONE host lease (scripts/smoke_lib/host_lease.py, the XTX's slot): the
     harnesses (run_smoke, run_visual_capture, capture.py) take it themselves; the toy-scene exe is launched here, so pc_run takes the same
     slot around it. A wait over --lock-wait seconds (default 600 = the 10 minute lane rule) ends the row as LOCK_TIMEOUT 76.
     Builds, unit, lint, pytest and analysis hold nothing.
-  * Build width = scripts/pc_profile.py (4 jobs at 8 cores, 8 at 16); override with -j / MC2_BUILD_JOBS.
-  * The lane install is G:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
+  * Build width = scripts/pc_profile.py (4 jobs at 8 cores, 14 at 16); override with -j / MC2_BUILD_JOBS.
+  * The lane install is F:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
 
 Rows (same grammar as tools/box_run.py):
   build | lint | contracts | pytest[:args] | unit[:<only>] | unit-san | cpu:<cmd> | sh:<cmd> | gpu:<cmd> | bm:...
@@ -24,18 +25,25 @@ Rows (same grammar as tools/box_run.py):
   capture:<mission>:<bookmark-stem-or-FILE>[:K=V+K=V][@WxH] | seq:<mission>:<bookmark>[:frames[:drot[,dx,dy]]][@WxH]
   screen:<id> | determinism:<mission>[:audit] | saveload[:<mission>] | mission-load:<m1,m2,..> | scripted-moves | gpu-passes
   toy:<preset>[:<camera>] | scene:<scene>[:<camera>[:<preset>[:<args, + for spaces>]]] | toyfx:<fx|all>[:<presets>[:<WxH,..>[:<strip>]]]
+  toybeam:<fx|all>[:<presets>[:<WxH,..>[:<cameras ;-separated>]]]   (fire / no-fire toy pairs + tools/toy_scene/beam_readability.py table)
   ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH]   (builds the before ref in a scratch worktree, captures both, compares)
 Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux). unit-san[:asan-ubsan|:tsan] runs in WSL (tools/unit_san.py); syncval:imgui|resize|canary
 run through tools/local_syncval.py / tools/local_canary.py (docs/box-exit.md).
   tools/box_run.py routes to this runner whenever the box is retired, so these are the only rows that still end in a non-zero exit.
 
-Output: G:/mc2-proofs/pc-run/<worktree>/<sha8>/<nonce>/ (MC2_PC_RUN_PROOFS overrides) with rows.tsv, one <row>.log per row, run.log.
-Exit: 0 all rows PASS, 1 a row FAILed, 2 usage / unsupported row, 3 infra (build or deploy failed), 4 NO_BASELINE, 76 LOCK_TIMEOUT.
+Output: E:/mc2-live/proofs/pc-run/<worktree>/<sha8>/<nonce>/ (MC2_PC_RUN_PROOFS overrides) with rows.tsv, one <row>.log per row, run.log.
+Reuse (default): a PASS writes a receipt under <proofs>/_receipts/<worktree>/ keyed by the tested tree (HEAD tree + a hash of any uncommitted diff),
+the exe sha (rows that need the build), the row string, its commands + env and its declared inputs. A rerun of the SAME tree runs only rows with no
+matching PASS receipt and logs `reused ... saved=Ns` per reused row. A changed tree or exe changes every key (all rows rerun). A FAIL, LOCK_TIMEOUT or
+infra rc is never written, so it is never reused. `--fresh` ignores receipts and reruns every row.
+Exit: 0 all rows PASS, 1 a row FAILed or the compile failed (a red tree), 2 usage / unsupported row, 3 infra (the deploy failed: not a verdict about the tree), 4 NO_BASELINE, 76 LOCK_TIMEOUT.
 """
 from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -49,15 +57,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402
+import row_watchdog  # noqa: E402  (a silent, idle row dies as HANG; owner 12-17 12:18)
+import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
 from smoke_lib import host_lease  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
-INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "G:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
+INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "F:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
 SEED = INSTALL_ROOT / "_lean-seed"
-PROOFS = Path(os.environ.get("MC2_PC_RUN_PROOFS") or "G:/mc2-proofs/pc-run")  # drive-path: ok PC-only runner; MC2_PC_RUN_PROOFS overrides
-GPU_ENV = {"MC2_VK_DEVICE": "2070", "MC2_HARNESS_GPU": "2070"}
+
+
+def lane_install_root(root: Path = None, real_seed: Path = None) -> Path:
+    """Where new per-root installs go: next to the lean seed's REAL location. make-isolated-deploy hardlinks from the seed and refuses a
+    cross-volume projection, so a seed moved to another volume behind a link (12-17: A:/mc2-seed, F: under its floor) takes the installs with it."""
+    root = INSTALL_ROOT if root is None else root
+    if real_seed is None:
+        try:
+            real_seed = (root / "_lean-seed").resolve()
+        except OSError:
+            return root
+    return real_seed.parent if real_seed.drive.upper() != Path(root).drive.upper() else root
+
+
+PROOFS = Path(os.environ.get("MC2_PC_RUN_PROOFS") or "E:/mc2-live/proofs/pc-run")  # drive-path: ok PC-only runner; MC2_PC_RUN_PROOFS overrides
+LANE_GPU = "xtx"   # run_smoke --gpu / MC2_HARNESS_GPU value for lane game rows (12-16: the XTX is the only GPU)
+GPU_ENV = {"MC2_VK_DEVICE": "AMD", "MC2_HARNESS_GPU": LANE_GPU}
 RC_NO_BASELINE, RC_LOCK_TIMEOUT, RC_UNSUPPORTED, RC_INFRA = 4, 76, 2, 3
 PY = sys.executable
 AB_MARKS = "mc2_01_saved_205644,mc2_10_saved_204523,mc2_01_ab_lowoblique,mc2_10_ab_night_lowoblique"
@@ -87,13 +112,101 @@ class Step:
     """One row's work. cmds run in order and stop at the first non-zero rc; kind says what it needs."""
     row: str
     name: str
-    kind: str = "cpu"                    # cpu: holds nothing | game: a 2070 game (a self-leasing harness, or the toy exe under the host lease slot) | unsupported
+    kind: str = "cpu"                    # cpu: holds nothing | game: an XTX game (a self-leasing harness, or the toy exe under the host lease slot) | unsupported
     cmds: list = field(default_factory=list)   # each: argv list, or {"argv": [...], "env": {...}, "cwd": path, "shell": "bash cmd"}
     timeout: int = 1800
     needs_build: bool = True             # the lane install must hold HEAD's exe first
     needs_toy: bool = False              # mc2_toy_scene must be built
     note: str = ""
     prep: str = ""                       # python hook name run before cmds (scratch worktree for ab:)
+    key_cmds: list | None = None         # cmds as planned on the source install: the receipt key never sees a clone path (SSD-WEAR-1215)
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+UNTRACKED_BIG = 8 << 20   # an untracked file over this is keyed by size + mtime_ns, not content
+
+
+def untracked_key(repo: Path) -> bytes:
+    """Paths + content of untracked, non-ignored files (b'' when none): a new or edited test file is an input a receipt must not outlive."""
+    out = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "ls-files", "-o", "--exclude-standard", "-z"], capture_output=True, check=True).stdout
+    h = hashlib.sha256()
+    n = 0
+    for rel in sorted(x for x in out.split(b"\0") if x):
+        p = repo / rel.decode("utf-8", "surrogateescape")
+        try:
+            st = p.stat()
+            body = f"{st.st_size}:{st.st_mtime_ns}".encode() if st.st_size > UNTRACKED_BIG else p.read_bytes()
+        except OSError:
+            body = b"unreadable"
+        h.update(rel + b"\0" + _sha(body).encode() + b"\0")
+        n += 1
+    return h.digest() if n else b""
+
+
+def tree_key(repo: Path) -> str:
+    """Identity of the tested tree: HEAD's tree object plus a hash of the uncommitted tracked diff and the untracked (non-ignored) files (empty when clean)."""
+    tree = git(repo, "rev-parse", "HEAD^{tree}")
+    diff = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "diff", "HEAD", "--binary"], capture_output=True, check=True).stdout
+    extra = untracked_key(repo)
+    return tree + ("-dirty" + _sha(diff + extra)[:16] if diff or extra else "")
+
+
+def runtime_tree_key(repo: Path) -> str:
+    """Identity of the tree's GAME inputs: HEAD's runtime-input entries (merge_gate.change_domains engine/shaders/art: unclassified paths
+    count as engine) plus tree_key's dirty suffix. A row that runs the built game is keyed on this and the exe sha, so a base that moved
+    only by tooling/docs commits (tools/ops, scripts/tests, docs) keeps its PASS receipts (owner 12-17 14:38: "it should only have to redo
+    the one check"; merge-1217-143145 reran build+sim+unit+gate after main moved by two tooling pushes). Unreadable -> the full tree key."""
+    full = tree_key(repo)
+    try:
+        import merge_gate  # noqa: PLC0415  (scripts/: the one runtime-domain classifier, also behind merge_gate's own stage reuse)
+        entries = [e for e in git(repo, "ls-tree", "-rz", "HEAD").split("\0") if "\t" in e]
+        engine = [e for e in entries if merge_gate.change_domains([e.split("\t", 1)[1]]) & {"engine", "shaders", "art"}]
+    except Exception:   # noqa: BLE001 - never a wrong reuse: fall back to the whole tree
+        return full
+    dirty = full.partition("-dirty")[2]
+    return "rt-" + _sha("\0".join(engine).encode())[:40] + ("-dirty" + dirty if dirty else "")
+
+
+def exe_sha(path: str) -> str:
+    p = Path(path)
+    return _sha(p.read_bytes()) if p.is_file() else "no-exe"
+
+
+def exe_at_head(exe: str, head: str) -> bool:
+    """The install's game exe carries HEAD's build fingerprint (a -dirty build of HEAD counts: the dirty suffix is in the receipt key).
+    merge_gate's preflight and run_smoke's DEPLOY_FINGERPRINT both refuse an exe stamped with another commit, so a row on the built game
+    (the build row included) is never reused over one: merge-1217-153443 reused 4c7597cb's build + game receipts after the tooling-only
+    base move b8eea133a7 (same runtime_tree_key, same exe), skipped the relink, and its gate failed preflight (mc2.exe embedded
+    4c7597cbe59c vs HEAD c7eda5ba83) while every determinism/saveload row HARD FAILed DEPLOY_FINGERPRINT."""
+    try:
+        from exe_fingerprint import extract, sha_agrees  # noqa: PLC0415  (scripts/: the same reader merge_gate.stale_exe uses)
+    except ImportError:
+        return False
+    fp = extract(exe)
+    return bool(fp.get("present")) and bool(sha_agrees(fp.get("sha"), head))
+
+
+def row_inputs(row: str, repo: Path) -> str:
+    """Declared inputs beyond the tree: the repo-tracked baselines/bookmarks a row reads are inside the tree key; what is left is files outside it
+    (a bookmark given as a G:/... path) which are hashed by content."""
+    h = hashlib.sha256()
+    for m in re.findall(r"[A-Za-z]:[/\\][^:@+\s]+", row):
+        p = Path(m)
+        if p.is_file():
+            h.update(p.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def step_key(s: "Step", ctx: Ctx, tree: str, exe: str) -> str:
+    cmds = json.dumps(s.key_cmds if s.key_cmds is not None else s.cmds, sort_keys=True, default=str).replace(str(ctx.out), "<out>").replace(ctx.nonce, "<nonce>")
+    return _sha("|".join([tree, exe if s.needs_build else "", s.row, s.kind, s.prep, cmds, row_inputs(s.row, ctx.repo)]).encode())
+
+
+def receipt_path(ctx: Ctx, key: str) -> Path:
+    return PROOFS / "_receipts" / re.sub(r"[^A-Za-z0-9._-]", "_", ctx.repo.name) / f"{key}.json"
 
 
 def row_name(row: str) -> str:
@@ -134,7 +247,79 @@ def env_declares(res: str, cev: str) -> list:
 
 
 def smoke_cmd(ctx: Ctx, *extra: str) -> list:
-    return [PY, "scripts/run_smoke.py", *extra, "--keep-logs", "--exe", ctx.exe, "--gpu", "2070"]
+    return [PY, "scripts/run_smoke.py", *extra, "--keep-logs", "--exe", ctx.exe, "--gpu", LANE_GPU]
+
+
+# Touched-area selection for the lane `contracts` row (review merge-and-lane-speed-1216 S11). check-contracts.sh already runs only the rows whose declared
+# inputs (scripts/contracts-cache-inputs.txt) the diff touches, but its default base is the ancient claude/nifty-mendeleev, so every lane diffed 77+ commits
+# of other people's work and ran ~58 rows (wall 2209 s at jobs=4 on 99b3a2a6, 1220 s median). Scoping the base to the lane's own merge-base with origin/main
+# runs only the rows the lane touches. SAFETY FLOOR: unknown mapping, the board's own machinery, build files or a SHARED header => the full default board.
+# Gate/merge/deploy tooling (merge_gate, deploy_payload, lane_*, tools/ops/, pc_run, ...) is NOT on the floor since 12-17: a row whose own command imports
+# it runs by contracts_cache.code_triggers, the pytest rows pick its importers (run_tools_tests.select_tests), and the nightly runs everything. On the floor
+# it sent every tooling change to the whole board against claude/nifty-mendeleev (wt-193 tools/lane_slot.py: 913 s; slot06 merge_gate.py: 2083 s).
+FULL_BOARD_PATHS = ("scripts/check-contracts.sh", "scripts/contracts_cache.py", "scripts/contracts-cache-inputs.txt", "scripts/test_ownership.json",
+                    "scripts/run_scripts_tests.py", "scripts/run_tools_tests.py", "scripts/module_test_cache.py",
+                    "CMakeLists.txt", "cmake/", "CMakePresets.json", "conftest.py", "pytest.ini", ".claude/agents/", "tests/unit/CMakeLists.txt")
+HEADER_EXT = (".h", ".hpp", ".hh", ".inl", ".inc")
+SHARED_HEADER_REFS = 6     # a header named by this many other files is shared: its change can break rows far from its own directory
+MAX_SCOPED_FILES = 300     # a diff this wide is a refactor: run the whole board
+
+
+def main_run_proof(run_dir, sha: str, ref_sha: str | None = None) -> tuple:
+    """-> (ok, why). May this pc_run result be cited as "red/green AT MAIN <sha>"? Only when the run's own provenance (run.json, written by pc_run) says the
+    repo was a CLEAN, DETACHED checkout (no lane branch) of exactly that sha. A lane slot run (branch checked out, unmerged code) or a run with no
+    provenance proves nothing about main: re-run the row on a detached checkout of main instead (12-16: a merge parked a green stack 50 min on a
+    skin-rig lane's red cited as base-red at adc65b30)."""
+    try:
+        meta = json.loads((Path(run_dir) / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, "no run.json provenance: not proof about main"
+    full = (ref_sha or sha)
+    if meta.get("branch") not in ("HEAD", ""):
+        return False, f"run was on branch {meta.get('branch')} (a lane tree), not a detached main checkout"
+    if meta.get("dirty"):
+        return False, "run tree had uncommitted changes"
+    if not str(meta.get("sha", "")).startswith(sha) and not full.startswith(str(meta.get("sha", "x"))):
+        return False, f"run sha {str(meta.get('sha'))[:12]} is not {sha[:12]}"
+    return True, "clean detached checkout of that sha"
+
+
+def main_run_proof_main(argv=None) -> int:
+    a = argv if argv is not None else sys.argv[1:]
+    ok, why = main_run_proof(a[0], a[1])
+    print(("OK: " if ok else "NOT PROOF: ") + why)
+    return 0 if ok else 1
+
+
+def shared_header(repo: Path, rel: str, grep=None) -> bool:
+    """True when `rel` (a header) is included/mentioned by SHARED_HEADER_REFS or more other tracked files."""
+    name = rel.rsplit("/", 1)[-1]
+    try:
+        out = (grep or (lambda *a: git(repo, "grep", "-l", "-F", "-e", f'"{name}"', "-e", f"/{name}\"", "-e", f"<{name}>", "--",
+                                                    "*.cpp", "*.cc", "*.h", "*.hpp", "*.inl", "*.inc")))(rel)   # C++ includers only: baselines/docs naming it are not includes
+    except subprocess.CalledProcessError:   # git grep exits 1 with no hits
+        return False
+    return len([x for x in out.splitlines() if x and x != rel]) >= SHARED_HEADER_REFS
+
+
+def contracts_scope(repo: Path, ref: str = "origin/main", gitf=None, shared=None) -> tuple:
+    """-> (base sha | None, why). None = run the full default board (no MC2_GATE_BASE); a sha = scope the board to files changed since it."""
+    gitf = gitf or (lambda *a: git(repo, *a))
+    shared = shared or (lambda rel: shared_header(repo, rel))
+    try:
+        base = gitf("merge-base", ref, "HEAD")
+        paths = [p for p in (gitf("diff", "--name-only", "-z", base).split("\0") + gitf("ls-files", "--others", "--exclude-standard", "-z").split("\0")) if p]
+    except (subprocess.CalledProcessError, OSError):
+        return None, f"no {ref} merge-base: full board"
+    if len(paths) > MAX_SCOPED_FILES:
+        return None, f"{len(paths)} files changed (> {MAX_SCOPED_FILES}): full board"
+    for p in paths:
+        if p.startswith(FULL_BOARD_PATHS):
+            return None, f"{p} is board/tooling/build: full board"
+    for p in paths:
+        if p.endswith(HEADER_EXT) and shared(p):
+            return None, f"{p} is a shared header: full board"
+    return base, f"{len(paths)} file(s) since {base[:10]}: rows mapped by contracts-cache-inputs.txt"
 
 
 def plan(row: str, ctx: Ctx) -> Step:
@@ -149,7 +334,11 @@ def plan(row: str, ctx: Ctx) -> Step:
     if r == "lint":
         return Step(r, name, "cpu", [[PY, "tools/lane_merge.py", "--lint", "HEAD", "--base", "origin/main"]], 3600, needs_build=False)
     if r == "contracts":
-        return Step(r, name, "cpu", [{"shell": "bash scripts/check-contracts.sh --quiet"}], 3600, needs_build=False)
+        base, why = contracts_scope(ctx.repo) if os.environ.get("MC2_CONTRACTS_FULL") != "1" else (None, "MC2_CONTRACTS_FULL=1: full board")
+        spec = {"shell": "bash scripts/check-contracts.sh --quiet"}
+        if base:
+            spec["env"] = {"MC2_GATE_BASE": base}
+        return Step(r, name, "cpu", [spec], 3600, needs_build=False, note=f"contracts scope: {why}")
     if r == "pytest" or r.startswith("pytest:"):
         args = r.partition(":")[2].split() or ["scripts/tests/"]
         return Step(r, name, "cpu", [[PY, "-B", "-m", "pytest", *args, "-q", "-p", "no:cacheprovider", "-n", str(pc_profile.pytest_workers())]], 3600, needs_build=False)
@@ -189,13 +378,13 @@ def plan(row: str, ctx: Ctx) -> Step:
             home = str(out / "coldhome")
             c = [{"argv": smoke_cmd(ctx, "--lite"), "env": {**sv, "USERPROFILE": home, "APPDATA": home, "LOCALAPPDATA": home, "MC2_USER_DIR": home}}]
         elif arm == "nowater":
-            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "gaea_peaks_01", "--allow-any-mission", "--keep-logs", "--exe", exe, "--gpu", "2070"], "env": sv}]
+            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "gaea_peaks_01", "--allow-any-mission", "--keep-logs", "--exe", exe, "--gpu", LANE_GPU], "env": sv}]
         elif arm == "gpuav":
-            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "mc2_01", "--duration", "30", "--grace-s", "900", "--keep-logs", "--exe", exe, "--gpu", "2070"],
+            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "mc2_01", "--duration", "30", "--grace-s", "900", "--keep-logs", "--exe", exe, "--gpu", LANE_GPU],
                   "env": {**env_smoke, "MC2_VULKAN_VALIDATION": "gpu-assisted"}}]
         elif arm in ("imgui", "resize"):
-            # one direct launch on the 2070 (tools/local_syncval.py leases the host slot through nofocus.spawn); the four engine VUIDs the
-            # 2070 reports today are waived by name and printed, anything else is red
+            # one direct launch on the XTX (tools/local_syncval.py leases the host slot through nofocus.spawn); the four engine VUIDs the
+            # 2070 reported are waived by name (XTX baseline not re-measured yet, 12-16) and printed, anything else is red
             c = [{"argv": [PY, "tools/local_syncval.py", arm, "--install", inst, "--out", str(out / name), "--waive-2070-baseline"], "env": {"MC2_LANE_SCRATCH": str(out)}}]
             return Step(r, name, "game", c, 1800)
         else:  # canary: temp-commits the patch in THIS worktree, rebuilds, deploys, runs, restores (tools/local_canary.py)
@@ -203,7 +392,7 @@ def plan(row: str, ctx: Ctx) -> Step:
                         note="rebuilds the canary exe in this worktree and redeploys the clean exe afterwards (needs a clean tracked tree)")
         return Step(r, name, "game", c, 3600 if arm != "gpuav" else 1500)
     if r == "valsum":
-        return Step(r, name, "game", [], 3600, prep="valsum", note="2 modes x 2 bookmarks, 300 s each, each capture leases the 2070 slot itself")
+        return Step(r, name, "game", [], 3600, prep="valsum", note="2 modes x 2 bookmarks, 300 s each, each capture leases the XTX slot itself")
     if r.startswith("capture:"):
         mission, bm, cev, res = split_capture(r)
         cmd = [PY, "scripts/run_visual_capture.py", "--mission", mission, "--bookmarks", bookmark_path(ctx.repo, bm), "--exe", exe, "--classic-assets",
@@ -240,12 +429,16 @@ def plan(row: str, ctx: Ctx) -> Step:
             cmd += ["--ticks", "2600"]
         return Step(r, name, "cpu", [{"argv": cmd, "env": env}], 900)   # headless: no GPU, no window, no host slot
     if r == "saveload" or r.startswith("saveload:"):
+        from merge_gate import HEADLESS_SAVELOAD   # the gate's mode, not a copy: headless has no audio, so mc2_03's tutorial ABL diverges (728)
         m = r.partition(":")[2] or "mc2_01"
+        headless = m in HEADLESS_SAVELOAD
         cmd = [PY, "tools/saveload_roundtrip.py", "check", "--mission", m, "--install", inst, "--mask", "tools/save_noise_mask.json", "--first-save-only",
-               "--headless", "--out", str(out / name), "--save-dir", str(out / (name + ".savegame"))]
-        return Step(r, name, "cpu", [{"argv": cmd, "env": env_smoke}], 900)
+               *(["--headless"] if headless else []), "--out", str(out / name), "--save-dir", str(out / (name + ".savegame"))]
+        if headless:
+            return Step(r, name, "cpu", [{"argv": cmd, "env": env_smoke}], 900)
+        return Step(r, name, "game", [{"argv": cmd, "env": {**GPU_ENV, **env_smoke}}], 900)   # windowed: run_smoke leases the XTX itself
     if r.startswith("mission-load:"):
-        cmds = [{"argv": [PY, "scripts/run_smoke.py", "--duration", "0", "--mission", m, "--keep-logs", "--exe", exe, "--gpu", "2070", "--wait-timeout", "600"],
+        cmds = [{"argv": [PY, "scripts/run_smoke.py", "--duration", "0", "--mission", m, "--keep-logs", "--exe", exe, "--gpu", LANE_GPU, "--wait-timeout", "600"],
                  "env": {"MC2_SMOKE_ARTIFACT_ROOT": str(out / f"load-{m}")}} for m in r.partition(":")[2].split(",")]
         return Step(r, name, "game", cmds, 660 * max(1, len(cmds)))
     if r == "scripted-moves":
@@ -253,7 +446,7 @@ def plan(row: str, ctx: Ctx) -> Step:
                     note="mc2_scripted_moves is a build target; play_mission drives the lane install")
     if r == "gpu-passes":
         return Step(r, name, "game", [{"argv": [PY, "tools/box_gpu_passes.py", "run", "--install", inst, "--out", str(out), "--name", "gpu_passes"], "env": env_smoke}], 1500,
-                    note="2070 numbers are ratio-only (lane rules); ms come from the XTX perf rows the orchestrator runs")
+                    note="lane XTX numbers run beside builds: ratio-only; ms come from the quiet-lease XTX perf rows")
     if r.startswith("toy:"):
         _, tp, *tc = r.split(":")
         tc = (tc[0] if tc else "low")
@@ -273,8 +466,22 @@ def plan(row: str, ctx: Ctx) -> Step:
     if r.startswith("toyfx:"):
         f = (r.split(":") + ["", "", "", ""])[1:5]
         argv = [PY, "tools/toy_scene/fx_sheet.py", "--exe", ctx.toy_exe, "--cwd", inst, "--out", str(out / "toyfx"), "--fx", f[0] or "all",
-                "--presets", f[1] or "day,night", "--res", f[2] or "1920x1080", "--strip", f[3] or "0", "--gpu", "2070"]
+                "--presets", f[1] or "day,night", "--res", f[2] or "1920x1080", "--strip", f[3] or "0", "--gpu", LANE_GPU]
         return Step(r, name, "game", [{"argv": argv, "env": GPU_ENV}], 1800, needs_toy=True)
+    if r.startswith("toybeam:"):
+        # LOOK-TGT-A (look-neutral): every shot with its beams and without (`--fx none`: the toy ignores an unknown name, the last --fx wins),
+        # then beam width / flash size / hierarchy per pair against the review's reference table (toybeam/beam_table.md).
+        # One fx per scene: a scene with every fx draws all beams at once and the table cannot tell them apart ("all" = the four beam fx).
+        f = (r.split(":") + ["", "", "", ""])[1:5]
+        fxs = [x for x in (f[0] if f[0] not in ("", "all") else "laser,mlaser,pulse,mpulse").split(",") if x]
+        cmds = []
+        for fx in fxs:
+            d = str(out / "toybeam" / fx)
+            argv = [PY, "tools/toy_scene/fx_sheet.py", "--exe", ctx.toy_exe, "--cwd", inst, "--out", d, "--fx", fx,
+                    "--presets", f[1] or "day", "--res", f[2] or "1920x1080", "--cameras", f[3] or "game;low;close", "--gpu", LANE_GPU,
+                    "--ab", "fire=", "bg=--fx none"]
+            cmds += [{"argv": argv, "env": GPU_ENV}, {"argv": [PY, "tools/toy_scene/beam_readability.py", "batch", d]}]
+        return Step(r, name, "game", cmds, 1800 * len(fxs), needs_toy=True)
     if r.startswith("ab:"):
         return Step(r, name, "game", [], 3600, prep="ab", note="builds the before ref in a scratch worktree (sccache), captures both arms, compares")
     if r.startswith("nvprof:"):
@@ -284,8 +491,114 @@ def plan(row: str, ctx: Ctx) -> Step:
 
 # ---------------------------------------------------------------------------------------------------------------- execution
 
+def merge_jobs() -> int | None:
+    """Merge-window build width: the whole host build pool (12 at 8 cores; ninja_build still takes tokens from it, and the compile mask keeps
+    cores 0/1 free), not the 4 a lane build gets. None outside a merge (MC2_IN_GATE / MC2_BOX_MERGE)."""
+    if not (os.environ.get("MC2_IN_GATE") == "1" or os.environ.get("MC2_BOX_MERGE") == "1"):
+        return None
+    import build_tokens
+    return max(1, int(build_tokens.pool_size()))
+
+
+def overlappable(s: Step) -> bool:
+    """Only the allowlisted independent rows (lint, unit[:name]) may run beside the game rows: they read the source tree, write only their own logs and
+    hold no GPU lease. Every other cpu row (pytest, contracts, cpu:/sh: commands ...) may depend on, or be consumed by, an earlier or later row, so it
+    stays an ordering barrier on the main thread until it declares its dependencies."""
+    return s.kind == "cpu" and not s.needs_build and not s.prep and bool(s.cmds) and (s.row == "lint" or s.row == "unit" or s.row.startswith("unit:"))
+
+
+def overlap_split(steps: list) -> tuple:
+    """-> (cpu_steps, main_steps): the allowlisted independent rows (lint, unit) run beside the game rows on their own thread; everything else keeps its order."""
+    side = [s for s in steps if overlappable(s)]
+    return side, [s for s in steps if s not in side]
+
+
+SIM_ROWS = ("determinism:", "saveload")
+
+
+def sim_row_split(steps: list) -> tuple:
+    """-> (sim_steps, rest): headless determinism / saveload rows. One install holds ONE smoke run at a time (smoke.<token>.lock), so in a merge
+    they share ONE clone of the install and run one after another there, in parallel with the game rows on the main install."""
+    sim = [s for s in steps if s.kind == "cpu" and s.needs_build and s.row.startswith(SIM_ROWS) and s.cmds]
+    return sim, [s for s in steps if s not in sim]
+
+
+def clone_install_for(steps, ctx: Ctx, log) -> Path | None:
+    """Snapshot ctx.install beside it as <install>-sim (make-isolated-deploy hardlinks the read-only data) and point every step at it.
+    None (steps stay on the shared install, serialised by the smoke lock) when the clone fails.
+    SSD-WEAR-1215: ONE clone for all sim rows. Each clone is a real copy of ~8.8 GB (paks/ are never hardlinked: a mapped pak blocks
+    deletes), and one clone per row wrote 532 GB on 12-15 (59 clones); the rows run serially on the shared clone instead."""
+    steps = [steps] if isinstance(steps, Step) else list(steps)
+    dest = ctx.install.with_name(f"{ctx.install.name}-sim")
+    owner = _SIM_OWNERS.get(str(dest)) or sim_clone_owner(dest)
+    if owner is None:   # another pc_run holds this install's clone: never delete it under it; run on the shared install instead
+        if log is not None:
+            log.write(f"[pc_run] {dest} is owned by another live run; sim rows stay on the shared install\n".encode())
+        return None
+    _SIM_OWNERS[str(dest)] = owner
+    shutil.rmtree(dest, ignore_errors=True)
+    if run_cmd([PY, "scripts/make-isolated-deploy.py", "--from", str(ctx.install), "--to", str(dest), "--snapshot"], ctx, log, 1800):
+        release_sim_clone(dest)
+        return None
+    old, new = str(ctx.install), str(dest)
+    for step in steps:
+        if step.key_cmds is None:
+            step.key_cmds = step.cmds
+        step.cmds = [dict(c, argv=[new if a == old else a for a in c["argv"]]) for c in step.cmds]
+    return dest
+
+
+_SIM_OWNERS: dict = {}   # str(clone) -> open lock file this process holds for the clone's whole life
+
+
+def sim_clone_owner(dest: Path):
+    """Take <clone>.owner exclusively (non-blocking OS byte lock, freed by the OS if this process dies) -> open file, or None when another
+    live run holds it. The clone is created, used and deleted only under this lock, so no run deletes a clone another run's rows use."""
+    path = dest.with_name(dest.name + ".owner")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(path, "a+b")
+    except OSError:
+        return None
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
+def release_sim_clone(dest: Path) -> None:
+    """Delete our own clone (only while we still hold its owner lock), then drop the lock."""
+    fh = _SIM_OWNERS.pop(str(dest), None)
+    if fh is None:
+        return
+    try:
+        shutil.rmtree(dest, ignore_errors=True)
+    finally:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+        fh.close()
+
+
 def git(repo: Path, *a: str) -> str:
     return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def tree_dirty(repo: Path) -> str:
+    """Porcelain status of the tree for run.json provenance. Non-ignored untracked files count: an untracked failing test is part of what ran."""
+    return git(repo, "status", "--porcelain", "--untracked-files=normal")
 
 
 def bash_exe() -> str:
@@ -298,7 +611,7 @@ def bash_exe() -> str:
 
 
 def child_env(extra: dict | None, ctx: Ctx) -> dict:
-    env = dict(os.environ)
+    env = console_child.scratch_env()   # TEMP/TMP never on C:
     launcher = shutil.which("py")
     if launcher:
         env["PATH"] = str(Path(launcher).parent) + os.pathsep + env.get("PATH", "")
@@ -307,7 +620,7 @@ def child_env(extra: dict | None, ctx: Ctx) -> dict:
     return env
 
 
-def run_cmd(cmd, ctx: Ctx, log, timeout: int) -> int:
+def run_cmd(cmd, ctx: Ctx, log, timeout: int, row: str = "") -> int:
     spec = cmd if isinstance(cmd, dict) else {"argv": cmd}
     argv = spec.get("argv")
     if argv is None:
@@ -315,48 +628,50 @@ def run_cmd(cmd, ctx: Ctx, log, timeout: int) -> int:
     cwd = spec.get("cwd") or str(ctx.repo)
     log.write(f"\n$ {' '.join(map(str, argv))}   (cwd {cwd})\n".encode())
     log.flush()
-    try:
-        return subprocess.run(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, env=child_env(spec.get("env"), ctx), timeout=timeout,
-                              **console_child.child_kwargs(redirected=True)).returncode
-    except subprocess.TimeoutExpired:
+    proc = subprocess.Popen(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, env=child_env(spec.get("env"), ctx),
+                            **console_child.child_kwargs(redirected=True))
+    rc, how = row_watchdog.watch(proc, log, row or Path(str(argv[1] if len(argv) > 1 else argv[0])).name, timeout, where="pc_run")
+    if how == "timeout":
         log.write(f"\n[pc_run] TIMEOUT after {timeout}s\n".encode())
-        return 124
+    return rc
 
 
 @contextlib.contextmanager
-def lane_2070_slot(label: str, wait_s: int):
-    """The 2070's host-lease slot around a launch pc_run makes itself (the toy exe). Harness rows never call this: run_smoke and
+def lane_gpu_slot(label: str, wait_s: int):
+    """The XTX's host-lease slot around a launch pc_run makes itself (the toy exe). Harness rows never call this: run_smoke and
     run_visual_capture lease the same slot, and a second holder in the parent would deadlock them. Yields False when the wait ran out."""
     old = os.environ.get("MC2_VK_DEVICE")
-    os.environ["MC2_VK_DEVICE"] = "2070"     # host_lease.device_hint() reads this to pick the 2070's slot, never the XTX's
+    os.environ["MC2_VK_DEVICE"] = "AMD"     # host_lease.device_hint() reads this to pick the XTX slot (the only GPU since 12-16)
     t0 = time.monotonic()
     got = False
     try:
         try:
             host_lease.acquire(label, timeout_s=wait_s)
             got = True
-            print(f"[pc_run] 2070 lease slot taken for {label} (waited {time.monotonic() - t0:.0f}s)", flush=True)
+            print(f"[pc_run] XTX lease slot taken for {label} (waited {time.monotonic() - t0:.0f}s)", flush=True)
         except host_lease.HostLeaseBusy as exc:
-            print(f"[pc_run] 2070 lease wait ran out for {label}: {exc}", flush=True)
+            print(f"[pc_run] XTX lease wait ran out for {label}: {exc}", flush=True)
         yield got
     finally:
         if got:
             host_lease.release()
-            print(f"[pc_run] 2070 lease slot released after {label}", flush=True)
+            print(f"[pc_run] XTX lease slot released after {label}", flush=True)
         if old is None:
             os.environ.pop("MC2_VK_DEVICE", None)
         else:
             os.environ["MC2_VK_DEVICE"] = old
 
 
-def whose_mc2() -> None:
+def whose_mc2() -> int:
+    """whose_mc2.py exit code (0 free, 3 owner game, 4 lane game; -1 when the script is missing); printed."""
     p = OPS / "whose_mc2.py"
     if not p.is_file():
-        print("[pc_run] whose_mc2.py not found; continuing on the 2070 only", flush=True)
-        return
+        print("[pc_run] whose_mc2.py not found; continuing", flush=True)
+        return -1
     r = console_child.run_console(subprocess.run, [PY, str(p)], capture_output=True, text=True)
     tail = (r.stdout or "").strip().splitlines()[-1:] or [""]
-    print(f"[pc_run] whose_mc2 rc={r.returncode} {tail[0][:160]} ({'owner game running: 2070 only, never the XTX' if r.returncode == 3 else 'no owner game'})", flush=True)
+    print(f"[pc_run] whose_mc2 rc={r.returncode} {tail[0][:160]} ({'owner game running: game rows end LOCK_TIMEOUT (one GPU, the owner\'s)' if r.returncode == 3 else 'no owner game'})", flush=True)
+    return r.returncode
 
 
 def bootstrap_cmds(install: Path, seed: Path = None) -> tuple:
@@ -372,7 +687,8 @@ def bootstrap_cmds(install: Path, seed: Path = None) -> tuple:
 
 
 def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
-    """Build HEAD (ninja_build) and deploy it to the lane install (deploy_payload). 3 on failure."""
+    """Build HEAD (ninja_build) and deploy it to the lane install (deploy_payload). 1 when a ninja_build step fails (the tree does not compile: a red tree,
+    never infra), RC_INFRA (3) when anything else fails (deploy, bootstrap)."""
     ctx.out.mkdir(parents=True, exist_ok=True)
     with open(ctx.out / "build.log", "ab") as log:
         steps = [[PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"]]
@@ -389,8 +705,20 @@ def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
             rc = run_cmd({"argv": s}, ctx, log, 7200)
             print(f"[pc_run] {' '.join(Path(s[1]).name if i == 1 else a for i, a in enumerate(s))[:100]} rc={rc} secs={time.monotonic() - t0:.0f}", flush=True)
             if rc:
-                return RC_INFRA
+                return 1 if Path(s[1]).name == "ninja_build.py" else RC_INFRA
+    if not dry and merge_jobs():
+        snapshot_for_gate(ctx)
     return 0
+
+
+def snapshot_for_gate(ctx: Ctx) -> None:
+    """Merge only: right after the deploy (install still pristine) save it as merge_gate's deployed seed, so the gate's own deploy stage hits
+    gate_reuse.deployed_seed instead of redeploying the same HEAD payload (825 s measured 12-14). Best effort: a miss only costs the redeploy."""
+    try:
+        import gate_reuse  # noqa: PLC0415
+        gate_reuse.save_deployed(ctx.install, ctx.repo, ctx.sha)
+    except Exception as ex:  # noqa: BLE001 - never fail the rows over a cache write
+        print(f"[pc_run] gate seed not saved: {ex}", flush=True)
 
 
 def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
@@ -400,13 +728,13 @@ def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
         for bm in ("mc2_01_saved_205644", "mc2_10_saved_204523"):
             d = ctx.out / f"val_{mode}_{bm}"
             cmd = [PY, "tools/visual_verify/capture.py", "--install", str(ctx.install), "--bookmarks", bm, "--duration", "300", "--env-declare", f"MC2_VULKAN_VALIDATION={mode}", "--out", str(d)]
-            run_cmd({"argv": cmd, "env": {**GPU_ENV, "MC2_SMOKE_ARTIFACT_ROOT": str(ctx.out / "smokes" / "valsum")}}, ctx, log, 1500)   # leases itself
+            rc = run_cmd({"argv": cmd, "env": {**GPU_ENV, "MC2_SMOKE_ARTIFACT_ROOT": str(ctx.out / "smokes" / "valsum")}}, ctx, log, 1500)   # leases itself
             lines = [ln for f in d.rglob("*") if f.is_file() for ln in f.read_text(errors="replace").splitlines() if "VK_VALIDATION v1" in ln] if d.is_dir() else []
             err = sum("severity=error" in ln for ln in lines)
             hz = sum("SYNC-HAZARD" in ln for ln in lines)
             live = any("id=layer_enabled" in ln for ln in lines)
-            summary.append(f"=== {mode} {bm} total={len(lines)} err={err} hazard={hz} layer_live={live}")
-            if not live or err or hz:
+            summary.append(f"=== {mode} {bm} total={len(lines)} err={err} hazard={hz} layer_live={live} capture_rc={rc}")
+            if rc != 0 or not live or err or hz:   # a capture that crashed or timed out after logging layer_enabled proves nothing
                 bad = 1
     (ctx.out / "valsum.txt").write_text("\n".join(summary) + "\n")
     log.write(("\n".join(summary) + "\n").encode())
@@ -414,7 +742,7 @@ def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
 
 
 def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
-    """ab:<ref>[=marks][@WxH]: the before ref builds in a scratch worktree, both arms capture on the 2070, ab.py compares."""
+    """ab:<ref>[=marks][@WxH]: the before ref builds in a scratch worktree, both arms capture on the XTX, ab.py compares."""
     body = step.row[3:]
     res = ""
     m = re.search(r"@(\d+x\d+)$", body)
@@ -423,8 +751,8 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
     ref, _, marks = body.partition("=")
     marks = marks or AB_MARKS
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
-    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"G:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
-    ainst = INSTALL_ROOT / f"{ctx.install.name}-abbefore"
+    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"F:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
+    ainst = ctx.install.parent / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     made_wt = not (wt / ".git").exists()
     try:
@@ -435,7 +763,7 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
 
 def _ab_cleanup(ctx: Ctx, log, wt: Path, ainst: Path, made_wt: bool) -> None:
     """DISK-G-RCA-1211: the before install (~8-12 GB) and the pc-ab worktree (a scratch tree we made) are deleted when the row ends."""
-    if ainst.name.endswith("-abbefore") and ainst.parent == INSTALL_ROOT and ainst.is_dir():
+    if ainst.name.endswith("-abbefore") and ainst.parent in (INSTALL_ROOT, lane_install_root()) and ainst.is_dir():
         shutil.rmtree(ainst, ignore_errors=True)
         log.write(f"[pc_run] ab cleanup: removed {ainst}\n".encode())
     if made_wt and (wt / ".git").exists():
@@ -471,7 +799,7 @@ def verdict_code(row: str, rc: int, logtext: str) -> int:
 
 
 def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int | None = None, dry_run: bool = False, lock_wait: int = 600,
-             no_build: bool = False) -> int:
+             no_build: bool = False, fresh: bool = False) -> int:
     repo = Path(repo)
     sha = git(repo, "rev-parse", "HEAD")
     branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
@@ -480,7 +808,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     leaf = branch.split("/")[-1] if branch not in ("", "HEAD") else (re.sub(r"[^A-Za-z0-9._-]", "_", repo.name).strip("._") or f"detached-{sha[:8]}")
     nonce = uuid.uuid4().hex
     out = PROOFS / re.sub(r"[^A-Za-z0-9._-]", "_", repo.name) / sha[:8] / nonce
-    ctx = Ctx(repo, Path(install) if install else INSTALL_ROOT / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or pc_profile.jobs()), sha, nonce)
+    ctx = Ctx(repo, Path(install) if install else lane_install_root() / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or merge_jobs() or pc_profile.jobs()), sha, nonce)
     steps = [plan(r, ctx) for r in rows]
     print(f"[pc_run] repo={repo.name} branch={branch} sha={sha[:12]} install={ctx.install} jobs={ctx.jobs} reports={out}", flush=True)
     if dry_run:
@@ -495,36 +823,83 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             ensure_built(ctx, any(s.needs_toy for s in steps), True)
         return 0
     out.mkdir(parents=True, exist_ok=True)
-    dirty = git(repo, "status", "--porcelain", "--untracked-files=no")
+    dirty = tree_dirty(repo)
+    (out / "run.json").write_text(json.dumps({"repo": str(repo), "branch": branch, "sha": sha, "dirty": bool(dirty)}), encoding="utf-8")   # provenance for main_run_proof
     if dirty:
-        print("[pc_run] note: uncommitted changes are built and tested as-is; the exe fingerprint is tagged -dirty", flush=True)
+        print("[pc_run] note: uncommitted changes are built and tested as-is; the exe fingerprint is tagged -dirty (untracked files enter the receipt key too)", flush=True)
     t0 = time.monotonic()
     results = []
-    if any(s.needs_build for s in steps) and not no_build and not any(s.kind == "unsupported" for s in steps if len(steps) == 1):
-        rc = ensure_built(ctx, any(s.needs_toy for s in steps), False)
+    tree = tree_key(repo)
+    rtree = runtime_tree_key(repo)
+
+    def tree_of(s) -> str:   # a row on the built game is keyed on the game inputs (+ the exe sha); every other row on the whole tree
+        return rtree if s.needs_build else tree
+    reused = {}   # id(step) -> receipt
+
+    def find_reuse(pending: list) -> None:
+        if fresh:
+            return
+        exe = exe_sha(ctx.exe)
+        stamped = None   # the install exe embeds HEAD (read once per pass, only when a game row is pending)
+        for s in pending:
+            if s.kind == "unsupported" or id(s) in reused:
+                continue
+            rp = receipt_path(ctx, step_key(s, ctx, tree_of(s), exe))
+            try:
+                rec = json.loads(rp.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if rec.get("rc") == 0 and rec.get("row") == s.row and rec.get("tree") == tree_of(s):
+                if s.needs_build:
+                    if stamped is None:
+                        stamped = exe_at_head(ctx.exe, ctx.sha)
+                    if not stamped:   # same game inputs, but the exe is stamped with another commit: relink + deploy first (merge-1217-153443)
+                        print(f"[pc_run] row={s.row} PASS receipt not reused: install exe does not embed HEAD {ctx.sha[:12]} (relink first)", flush=True)
+                        continue
+                reused[id(s)] = rec
+
+    find_reuse(steps)   # before the build: an unchanged exe + tree can skip the build when every row that needs it is reused
+    if any(s.needs_build and id(s) not in reused for s in steps) and not no_build and not any(s.kind == "unsupported" for s in steps if len(steps) == 1):
+        rc = ensure_built(ctx, any(s.needs_toy and id(s) not in reused for s in steps), False)
         if rc:
-            print("[pc_run] BUILD/DEPLOY FAILED (see build.log)", flush=True)
-            (out / "rows.tsv").write_text("build\t3\n")
-            return RC_INFRA
-    announced = False
-    for s in steps:
+            print(f"[pc_run] {'BUILD' if rc == 1 else 'DEPLOY'} FAILED (see build.log)", flush=True)
+            (out / "rows.tsv").write_text(f"build\t{rc}\n")
+            return rc
+    find_reuse([s for s in steps if id(s) not in reused])   # the build may have produced the exe a receipt was keyed on
+    announced = owner_game = False
+    done = {}
+    saved = []
+
+    def run_step(s) -> None:
+        nonlocal announced, owner_game
         t1 = time.monotonic()
         rc = 0
+        if id(s) in reused:
+            rec = reused[id(s)]
+            print(f"[pc_run] row={s.row} reused PASS receipt (same tree {tree[:12]}) saved={rec.get('secs', 0):.0f}s log={rec.get('log')}", flush=True)
+            done[id(s)] = 0
+            saved.append(rec.get("secs", 0))
+            return
         if s.kind == "unsupported":
             print(f"[pc_run] row={s.row} NOT SUPPORTED on the PC: {s.note}", flush=True)
-            results.append((s.row, RC_UNSUPPORTED))
-            continue
+            done[id(s)] = RC_UNSUPPORTED
+            return
         if s.kind == "game" and not s.needs_toy:
             try:   # HARD STOP: exe vs shaders/data from different commits (MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides, logged)
                 deploy_coherence_gate.enforce(ctx.install, f"pc_run row {s.row}", None)
             except SystemExit as e:
-                results.append((s.row, int(e.code or 2)))
-                continue
+                done[id(s)] = int(e.code or 2)
+                return
         if s.kind == "game" and not announced:
-            whose_mc2()
+            owner_game = whose_mc2() == 3
             announced = True
+        if s.kind == "game" and owner_game:
+            (out / f"{s.name}.log").write_text("[pc_run] owner game on the only GPU (whose_mc2 rc 3): row not run\n", encoding="utf-8")
+            done[id(s)] = RC_LOCK_TIMEOUT
+            return
         logpath = out / f"{s.name}.log"
-        with open(logpath, "wb") as log:
+        # The build row's log IS ensure_built's build.log (ninja + deploy output): append, never truncate it (merge-1217-011201: 0 bytes).
+        with open(logpath, "ab" if s.row == "build" else "wb") as log:
             if s.note:
                 log.write(f"[pc_run] {s.note}\n".encode())
             if s.prep == "valsum":
@@ -532,7 +907,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             elif s.prep == "ab":
                 rc = prep_ab(s, ctx, log, lock_wait, False)
             elif s.kind == "game" and s.needs_toy:
-                with lane_2070_slot(s.row, lock_wait) as got:
+                with lane_gpu_slot(s.row, lock_wait) as got:
                     if not got:
                         rc = RC_LOCK_TIMEOUT
                     else:
@@ -551,31 +926,122 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         print(f"[pc_run] row={s.row} rc={rc} secs={time.monotonic() - t1:.0f} log={logpath}", flush=True)
         for ln in tailsel:
             print("    " + ln[:200], flush=True)
-        results.append((s.row, rc))
+        done[id(s)] = rc
+        if rc == 0 and s.kind != "unsupported":
+            rp = receipt_path(ctx, step_key(s, ctx, tree_of(s), exe_sha(ctx.exe)))
+            rp.parent.mkdir(parents=True, exist_ok=True)
+            rp.write_text(json.dumps({"row": s.row, "rc": 0, "tree": tree_of(s), "sha": sha, "secs": time.monotonic() - t1, "log": str(logpath)}), encoding="utf-8")
+
+    import threading
+
+    def guarded(group: list) -> None:
+        """A worker thread that dies must not leave its rows without a verdict (the main thread would KeyError past them): record RC_INFRA for every
+        row that never finished, so the run ends as an infrastructure failure instead of a missing result."""
+        for x in group:
+            try:
+                run_step(x)
+            except Exception as ex:  # noqa: BLE001 - recorded as the row's infra verdict
+                print(f"[pc_run] row={x.row} worker crashed: {type(ex).__name__}: {ex}", flush=True)
+                done.setdefault(id(x), RC_INFRA)
+    # Clones cost ~140 s each (parallel, disk-bound; MEASURED 12-14): worth it only beside game rows to overlap with, else serial is faster.
+    sim, rest = sim_row_split(steps) if merge_jobs() and any(s.kind == "game" for s in steps) else ([], steps)
+    sim = [s for s in sim if id(s) not in reused]   # lazy: a reused row needs no clone, and no clone is made when every sim row is reused
+    clones = []
+    workers = []
+    if len(sim) >= 2:   # a single sim row gains nothing from a clone
+        rest = [s for s in steps if s not in sim]
+
+        def run_sim() -> None:   # one clone (~8.8 GB written, ~100 s), then the sim rows one after another on it, overlapping the game rows
+            with open(out / "sim.clone.log", "ab") as clog:
+                made = clone_install_for(sim, ctx, clog)
+            if made:
+                clones.append(made)
+            guarded(sim)
+        t = threading.Thread(target=run_sim, name="pc_run-sim")
+        t.start()
+        workers.append(t)
+    else:
+        rest = steps
+    try:
+        side, main_steps = overlap_split(rest)
+        if len(side) and any(m.kind == "game" for m in main_steps):
+            t = threading.Thread(target=lambda: guarded(side), name="pc_run-cpu-rows")
+            t.start()
+            workers.append(t)
+            for s in main_steps:
+                run_step(s)
+        else:
+            for s in rest:
+                run_step(s)
+    finally:   # every row worker joins BEFORE our scratch clone goes (a main-thread exception must not delete it under a running sim row)
+        for t in workers:
+            t.join()
+        for d in clones:
+            if d.name == ctx.install.name + "-sim" and d != ctx.install:
+                release_sim_clone(d)
+        if clones:
+            seed_restamp.restamp(log=lambda m: print(m, flush=True))  # clone deletes bumped the seed's ChangeTime
+    results = [(s.row, done[id(s)]) for s in steps]
     (out / "rows.tsv").write_text("".join(f"{r}\t{c}\n" for r, c in results))
     bad = [c for _, c in results if c]
     final = RC_UNSUPPORTED if any(c == RC_UNSUPPORTED for _, c in results) and len(bad) == sum(c == RC_UNSUPPORTED for _, c in results) else \
         (RC_LOCK_TIMEOUT if RC_LOCK_TIMEOUT in bad else RC_NO_BASELINE if RC_NO_BASELINE in bad else 1 if bad else 0)
+    if saved:
+        print(f"[pc_run] reused {len(saved)}/{len(results)} rows, saved ~{sum(saved):.0f}s", flush=True)
     print(f"[pc_run] verdict={'PASS' if not bad else 'FAIL'} rows={len(results)} total={time.monotonic() - t0:.0f}s reports={out}", flush=True)
     return final
 
 
+def check_merge_binding(raw_args, repo, expect_head, merge: bool) -> str | None:
+    """-> why the run must not start, else None. A merge run must name its repo and expected HEAD explicitly; any run that names --expect-head must match it."""
+    flags = [x for x in raw_args if isinstance(x, str)]
+    if merge:
+        if not any(x == "--repo" or x.startswith("--repo=") for x in flags):
+            return "MC2_BOX_MERGE=1 requires an explicit --repo <the merge slot worktree> (the default is the tool's own checkout)"
+        if not expect_head:
+            return "MC2_BOX_MERGE=1 requires --expect-head <stack sha>"
+    if expect_head:
+        try:
+            head = git(Path(repo), "rev-parse", "HEAD")
+        except Exception as ex:  # noqa: BLE001
+            return f"cannot read HEAD of {repo}: {ex}"
+        if not head.startswith(expect_head.lower()):
+            return f"{repo} HEAD is {head[:12]}, expected {expect_head[:12]} (wrong checkout?)"
+    return None
+
+
 def main(argv=None) -> int:
+    if argv is None and len(sys.argv) > 1 and sys.argv[1] == "--main-run-proof":   # --main-run-proof <run dir> <main sha>: may this run be cited as base-red/green at main?
+        return main_run_proof_main(sys.argv[2:])
     try:   # lane builds run BELOW_NORMAL off the game cores from birth; children inherit (scripts/smoke_lib/lane_pin.py)
         from smoke_lib import lane_pin
         lane_pin.pin_self(__file__)
     except Exception:  # noqa: BLE001 a pin failure never fails a build
         pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--repo", default=str(ROOT))
+    ap.add_argument("--repo", default=str(ROOT), help="worktree to build/test. A merge run (MC2_BOX_MERGE=1) must pass it explicitly with --expect-head")
+    ap.add_argument("--expect-head", help="refuse to run unless <repo> HEAD starts with this sha (merge-1216-012159 spent 29 min on the tool checkout's HEAD instead of the stack)")
     ap.add_argument("--install", help="lane install (default: INSTALL_ROOT/<branch leaf>)")
     ap.add_argument("-j", dest="jobs", type=int, help="build jobs (default: scripts/pc_profile.py, 4 at 8 cores)")
     ap.add_argument("--dry-run", action="store_true", help="print each row's commands and the build steps, run nothing")
     ap.add_argument("--no-build", action="store_true", help="the install already holds HEAD's exe")
-    ap.add_argument("--lock-wait", type=int, default=600, help="seconds to wait for the 2070 before a row ends as LOCK_TIMEOUT (10 min lane rule)")
+    ap.add_argument("--lock-wait", type=int, default=600, help="seconds to wait for the XTX before a row ends as LOCK_TIMEOUT (10 min lane rule)")
+    ap.add_argument("--fresh", action="store_true", help="ignore PASS receipts: rerun every row (default reuses a PASS from the same tree)")
     ap.add_argument("rows", nargs="+")
     a = ap.parse_args([x for x in (argv if argv is not None else sys.argv[1:]) if x != "--"])
-    return run_rows(a.rows, Path(a.repo), install=Path(a.install) if a.install else None, jobs=a.jobs, dry_run=a.dry_run, lock_wait=a.lock_wait, no_build=a.no_build)
+    bad = check_merge_binding(argv if argv is not None else sys.argv[1:], a.repo, a.expect_head, os.environ.get("MC2_BOX_MERGE") == "1")
+    if bad:
+        print(f"[pc_run] REFUSED: {bad}", file=sys.stderr, flush=True)
+        return 2
+    if not a.dry_run:   # owner 12-16: the G: scratch SSD died; refuse before building rather than write onto whatever drive holds the letter
+        from smoke_lib import drive_guard
+        try:
+            drive_guard.check(Path(a.install) if a.install else lane_install_root(), drive_guard.FAST)
+            drive_guard.check(PROOFS, drive_guard.BULK)
+        except drive_guard.DriveRefused as ex:
+            print(f"[pc_run] REFUSED: {ex}", file=sys.stderr, flush=True)
+            return 2
+    return run_rows(a.rows, Path(a.repo), install=Path(a.install) if a.install else None, jobs=a.jobs, dry_run=a.dry_run, lock_wait=a.lock_wait, no_build=a.no_build, fresh=a.fresh)
 
 
 if __name__ == "__main__":
