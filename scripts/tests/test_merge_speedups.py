@@ -1375,7 +1375,7 @@ def test_saveload_rows_use_private_save_dirs_and_never_wait_for_mods(tmp_path, m
     def fake_run(cmd, env=None, **kw):
         seen.update(env)
         raise RuntimeError("stop")
-    monkeypatch.setattr(rt.subprocess, "run", fake_run)
+    monkeypatch.setattr(rt, "run_streaming", fake_run)
     sdir = tmp_path / "sv"
     with pytest.raises(RuntimeError):
         rt.run_fixture("mc2_01", 10, 20, False, str(tmp_path / "o"), save_dir=str(sdir))
