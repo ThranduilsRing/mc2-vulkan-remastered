@@ -144,7 +144,7 @@ def collect_focus(capture_dir):
     return out
 
 
-def validate_panels(found, mech_index, zoom):
+def validate_panels(found, mech_index, zoom, mission):
     """found: collect_focus() of one zoom sweep. Returns (panels, problems); any problem fails capture mode."""
     from PIL import Image
     panels, problems = [], []
@@ -172,6 +172,12 @@ def validate_panels(found, mech_index, zoom):
         row["size"] = list(size)
         row["identity"] = [b.get("sha"), b.get("dirty"), doc.get("mission"), f.get("target")]
         bad = []
+        if not isinstance(b.get("sha"), str) or not b.get("sha"):
+            bad.append("build sha missing")
+        if not isinstance(b.get("dirty"), bool):
+            bad.append("build dirty flag missing")
+        if doc.get("mission") != mission:
+            bad.append(f"mission {doc.get('mission')!r}, want {mission!r}")
         if size != FRAME_SIZE:
             bad.append(f"size {size}")
         if not f.get("found"):
@@ -233,7 +239,7 @@ def capture(exe, mission, mech_index, out_dir, runner=None):
                              "--no-kill"], **console_child.child_kwargs()).returncode
         if rc:
             problems.append(f"sweep zoom {zoom}: run_visual_capture exit {rc}")
-        p, m = validate_panels(collect_focus(sub), mech_index, zoom)
+        p, m = validate_panels(collect_focus(sub), mech_index, zoom, mission)
         panels += p
         problems += m
     if mixed_identity(panels):

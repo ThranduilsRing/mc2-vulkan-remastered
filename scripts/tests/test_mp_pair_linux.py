@@ -815,3 +815,22 @@ def test_shipped_plan_resolves_against_stock_mc2_01():
     assert len(set(ids)) == 8 and 704 in [pair.part_id_at(model, 2880.000244, 2112.0)]
     host, client = pair.resolve_plan(Path(pair.__file__).parent / "mp_orders" / "mc2_01_complete.json", MC2_01_FIT)
     assert host.startswith("30 0 move 3136.000 -789.333")
+
+
+@pytest.mark.parametrize("value", ["0", "1", "30"])
+def test_complete_mission_strips_ambient_autowin(tmp_path, monkeypatch, value):
+    for key in ("MC2_SOAK_AUTOWIN", "MC2_SOAK_WIN_AFTER_SEC", "MC2_SOAK_AUTOWIN_COUNTDOWN"):
+        monkeypatch.setenv(key, value)
+    _, env = pair.peer_command(options(tmp_path, complete_mission=True), tmp_path, 0)
+    assert not [k for k in env if k.startswith("MC2_SOAK_AUTOWIN") or k == "MC2_SOAK_WIN_AFTER_SEC"]
+
+
+def test_autowin_telemetry_fails_complete_mission(tmp_path):
+    peers = []
+    for name, line in (("host", "[SOAK] autowin: objectives forced"), ("client", "ok")):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "stdout.log").write_text(line + "\n", encoding="utf-8")
+        peers.append(d)
+    errors = pair.autowin_errors(peers)
+    assert len(errors) == 1 and errors[0].startswith("host:")

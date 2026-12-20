@@ -19,6 +19,7 @@ from contextlib import ExitStack
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from smoke_lib import host_lease, nofocus, deploy_lease
@@ -483,8 +484,9 @@ def run_pair(args, out, kill_peer=None):
                         raise ValueError("unexpected stop during wall-clock proof")
             if args.loss and shim.dropped == 0:
                 raise ValueError("loss injection did not drop a datagram")
-            if args.render != "none" and not any(out.rglob("*.png")):
-                raise ValueError("requested off-screen capture is missing")
+            missing = missing_captures(args.render, peers, killed)
+            if missing:
+                raise ValueError("requested off-screen capture is missing: " + ", ".join(missing))
             result.update(result="PASS", graceful_shutdown=True)
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         result = {"result": "FAIL", "error": str(error)}
@@ -511,8 +513,26 @@ def run_pair(args, out, kill_peer=None):
     return result
 
 
+def missing_captures(render: str, peers, killed=None) -> list[str]:
+    """Peer directories selected by --render that hold no PNG (the peer killed by the fault run is exempt)."""
+    wanted = {"host": (0,), "client": (1,), "both": (0, 1)}.get(render, ())
+    return [peers[slot].name for slot in wanted if slot != killed and not any(peers[slot].rglob("*.png"))]
+
+
+def linux_only_options(args) -> list[str]:
+    """Options only the Linux pair runner implements; here they would be silently ignored."""
+    used = [flag for flag, on in (("--complete-mission", args.complete_mission), ("--host-orders", args.host_orders),
+                                  ("--client-orders", args.client_orders), ("--orders-plan", args.orders_plan),
+                                  ("--mission-fit", args.mission_fit)) if on]
+    return used
+
+
 def main() -> int:
     args = arguments()
+    refused = linux_only_options(args)
+    if refused:
+        print("run_mp_loopback_proof: " + ", ".join(refused) + " only supported by run_mp_pair_linux.py (not implemented here)", file=sys.stderr)
+        return 2
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=args.compare_only or args.role != "both")
     directions = ["client", "host"] if args.kill_peer == "both" else [args.kill_peer]

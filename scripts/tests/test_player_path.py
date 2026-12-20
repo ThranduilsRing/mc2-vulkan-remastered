@@ -176,3 +176,61 @@ def test_orphan_record_from_first_attempt_does_not_fail_retry(tmp_path, monkeypa
     result = pp.run_scenario(tmp_path / "mc2.exe", pp.parse_scenario(scenario), out, {})
     assert result["result"] == "PASS"
     assert orphan in (out / "game.log").read_text(encoding="utf-8")
+
+
+def _fake_game(monkeypatch, tmp_path, rc=None):
+    import time
+    from types import SimpleNamespace
+    import smoke_lib.playpath_checks as ppc
+    gone = []
+
+    def stdout():
+        yield "[INPUT_SCRIPT v1] frame=1 cmd=mark harness-attached\n"
+        script = tmp_path / "proof" / "input.script"
+        for _ in range(100):   # the engine acknowledges `mark done` only once the harness has fed it
+            if "mark done" in script.read_text(encoding="utf-8"):
+                break
+            time.sleep(0.05)
+        yield "[INPUT_SCRIPT v1] frame=2 cmd=mark done\n"
+        gone.append(1)   # the game exits by itself after acknowledging `mark done`
+
+    proc = SimpleNamespace(pid=456, stdout=stdout(), poll=lambda: rc if gone and rc is not None else None,
+                           terminate=lambda: None, wait=lambda timeout: 0, kill=lambda: None)
+    proc.returncode = rc
+    monkeypatch.setattr(pp.nofocus, "spawn", lambda *a, **kw: proc)
+    monkeypatch.setattr(pp.via_menu, "lease_check", lambda: {})
+    monkeypatch.setattr(pp, "fingerprint_problems", lambda *a: [])
+    monkeypatch.setattr(pp, "REAL_SAVE_DIR", tmp_path / "real-saves")
+    monkeypatch.setattr(ppc, "child_pids", lambda pid: [])
+
+
+def test_nonzero_exit_after_mark_done_fails(tmp_path, monkeypatch):
+    scenario = tmp_path / "exit.pp"
+    scenario.write_text("mark done\n", encoding="utf-8")
+    _fake_game(monkeypatch, tmp_path, rc=3)
+    result = pp.run_scenario(tmp_path / "mc2.exe", pp.parse_scenario(scenario), tmp_path / "proof", {})
+    assert result["result"] == "FAIL" and any("exit code 3" in p for p in result["problems"])
+
+
+def test_zero_exit_after_mark_done_passes(tmp_path, monkeypatch):
+    scenario = tmp_path / "exit0.pp"
+    scenario.write_text("mark done\n", encoding="utf-8")
+    _fake_game(monkeypatch, tmp_path, rc=0)
+    result = pp.run_scenario(tmp_path / "mc2.exe", pp.parse_scenario(scenario), tmp_path / "proof", {})
+    assert result["result"] == "PASS", result["problems"]
+
+
+def test_stale_captures_in_reused_out_do_not_satisfy_nonblank(tmp_path, monkeypatch):
+    pil = pytest.importorskip("PIL.Image")
+    scenario = tmp_path / "shot.pp"
+    scenario.write_text("#! nonblank shot\nmark done\n", encoding="utf-8")
+    out = tmp_path / "proof"
+    out.mkdir()
+    import random
+    img = pil.new("RGB", (64, 64))
+    img.putdata([(random.randrange(256), random.randrange(256), random.randrange(256)) for _ in range(64 * 64)])
+    img.save(out / "shot.tga")
+    _fake_game(monkeypatch, tmp_path)
+    result = pp.run_scenario(tmp_path / "mc2.exe", pp.parse_scenario(scenario), out, {})
+    assert result["result"] == "FAIL" and any("screen shot" in p for p in result["problems"])
+    assert not (out / "shot.tga").exists()

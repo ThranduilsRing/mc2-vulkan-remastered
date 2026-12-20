@@ -50,6 +50,10 @@ def peer_command(args, root, slot):
                                 else "2450,-2100,90,50,1200@30"))
     if getattr(args, "win_after_sec", 0):
         env.update(MC2_SOAK_AUTOWIN="1", MC2_SOAK_WIN_AFTER_SEC=str(getattr(args, "win_after_sec", 0)))
+    if getattr(args, "complete_mission", False):
+        # The mission must end by its own objectives: the soak autowin gates use presence semantics, so "0" would still arm them.
+        for key in [k for k in env if k.startswith("MC2_SOAK_AUTOWIN") or k == "MC2_SOAK_WIN_AFTER_SEC"]:
+            del env[key]
     if args.combat:
         env["MC2_CAMERA_PARK"] = "3000,1900,0,60,1700@30"
     argv = [str(peer_exe(args.install)), "--mission", "mc2_01", "--profile", "tier1",
@@ -548,6 +552,13 @@ def run_pair(args):
     return result
 
 
+def autowin_errors(peers):
+    """A forced soak win is not a completed mission: its telemetry in a peer log fails complete-mission mode."""
+    return [f"{peer.name}: forced soak win telemetry ({marker}) in a complete-mission run"
+            for peer in peers for marker in ("[SOAK] autowin", "[SOAK] campaign-complete")
+            if any(marker in text(peer / name) for name in ("stdout.log", "launcher.log"))]
+
+
 def evaluate_run(args, peers, codes, ticks, receipt):
     events, cleanup, exits = (receipt[key] for key in ("events", "cleanup_kill", "exit_wall_seconds"))
     killed = next((0 if e["peer"] == "host" else 1 for e in events
@@ -560,6 +571,7 @@ def evaluate_run(args, peers, codes, ticks, receipt):
                       args.loss, args.latency, cleanup, killed, strict=complete)
     errors = result["errors"]
     if complete:
+        errors.extend(autowin_errors(peers))
         # The tick and wall caps are failure limits: the mission must end by itself below them.
         if min(ticks) >= args.ticks:
             errors.append("mission end was not reached before the tick cap")

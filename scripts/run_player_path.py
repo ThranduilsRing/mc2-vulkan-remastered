@@ -204,6 +204,8 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
                "lease": None, "videos_opened": [], "captures": [], "log": "", "env": {}, "failure_class": "HARNESS"}
         (out / "result.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
         return res
+    for stale in [*out.glob("*.tga"), *out.glob("*.png")]:
+        stale.unlink()   # this run's own capture outputs: an earlier run's image must never satisfy nonblank/differ
     script = out / "input.script"
     script.write_text("mark harness-attached\n", encoding="utf-8")
     Path(str(script) + ".resume").unlink(missing_ok=True)   # a relaunched child resumes from this checkpoint; a fresh run starts at 0
@@ -383,7 +385,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
         if bp:
             problems.append(f"screen {name}: {bp}")
     problems += fingerprint_problems(text, exe)
-    if rc is not None and rc != 0 and not done:
+    if rc is not None and rc != 0:   # rc is only set when the game left by itself; harness termination below leaves it None
         problems.append(f"exit code {rc} (0x{rc & 0xFFFFFFFF:08X})")
     for m in re.finditer(r"\[SAVELOAD\] op=\S+ file=(\S+)", text):
         fp = Path(m.group(1).replace("//", "/"))
