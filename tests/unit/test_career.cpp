@@ -376,3 +376,26 @@ TEST_CASE("Career: LogisticsData::save refuses the whole save when the career is
     CHECK(qs.find("logisticsResult = LogisticsData::instance->save(tmpSaveFile)") != std::string::npos);
     CHECK(qs.find("&& logisticsResult == 0") != std::string::npos);
 }
+
+TEST_CASE("Career r4: a frozen contract is dropped back to the board, through a real FIT file, and picked again") {
+    State company = rosterCompany();
+    CatalogGenerator generator(catalog);
+    const auto offer = generator.offers(company).at(0);
+    REQUIRE(company.accept(offer));
+    const auto frozen = build("cancel_a", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
+    State restored;
+    withFile("cancel_ar", frozen, [&](FitIniFile& f) { REQUIRE(read(f, restored) == Read::ok); });
+    REQUIRE(restored.phase == Phase::ready);
+    REQUIRE(restored.cancel());                                                 // a loaded frozen contract can be dropped too
+    CHECK(restored.phase == Phase::board);
+    CHECK_FALSE(restored.contract.has_value());
+    CHECK(restored.nextId == offer.id);                                         // the same board is offered again
+    CHECK_FALSE(restored.cancel());                                             // nothing left to drop
+    const auto dropped = build("cancel_b", [&](FitIniFile& f) { REQUIRE(save(f, restored, "") == Save::wrote); });
+    State back;
+    withFile("cancel_br", dropped, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
+    REQUIRE(back.accept(generator.offers(back).at(0)));
+    CHECK(back.contract->id == offer.id);
+    REQUIRE(back.launch(catalog[0]));
+    CHECK_FALSE(back.cancel());                                                 // a deployed contract cannot be dropped
+}
