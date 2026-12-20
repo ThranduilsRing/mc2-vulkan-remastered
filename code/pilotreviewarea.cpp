@@ -346,6 +346,7 @@ void PilotReviewScreen::update()
 		buttons[i].update();
 		if ( buttons[i].pointInside( userInput->getMouseX(), userInput->getMouseY() )
 			&& userInput->isLeftClick()
+			&& !s_curPromotion	// a promotion the list box opened this frame owns the click: Done must not skip the specialty pick
 			&& buttons[i].isEnabled() )
 		{
 			// PILOT-REVIEW-SKIP: the Done/advance button (buttons[0]) doubles as the
@@ -897,6 +898,10 @@ void		ActivePilotListItem::update()
 	}
 	
 	PilotListItem::update();
+
+	// The same finish test render() applies, so a burst of update() calls (SPACE fast-forward) can complete the pilot.
+	if ( 2.0 * ( currentTime - 1.5 ) > 1.0 && promotionShown && currentTime > flashTime() )
+		bDone = true;
 }
 
 float ActivePilotListItem::flashTime()

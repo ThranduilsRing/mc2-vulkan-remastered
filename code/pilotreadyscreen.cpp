@@ -835,7 +835,8 @@ void PilotReadyScreen::removeSelectedPilot()
 	{
 		if ( pIcons[i].isSelected() )
 		{
-			if ( pIcons[i].getPilot() )
+			// An auto-assigned vehicle pilot is hidden from the roster (isAvailable() false): it is never listed or removed.
+			if ( pIcons[i].getPilot() && pIcons[i].getPilot()->get().isAvailable() )
 			{
 				// add the pilot back into the list
 				int oldSel = pilotListBox.GetSelectedItem();

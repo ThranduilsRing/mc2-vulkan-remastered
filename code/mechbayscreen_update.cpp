@@ -3,6 +3,9 @@
 #include "mechbayscreen_internal.h"
 #include "mc2fmt.h"
 #include <algorithm>
+#include <filesystem>
+#include <format>
+#include <system_error>
 #include "dropweight_rules.h"
 #include "rules_switch.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -148,9 +151,16 @@ void MechBayScreen::update()
 				if ( mc2::mods::layerSelectionDiffers( before.mods, dlg->rules().mods ) )
 				{
 					FullPathFileName path;
-					path.init( savePath, "rules-switch", ".fit" );
+					// Never a name a player save could hold: the main menu deletes this path after the reload.
+					bool freeName = false;
+					for ( int n = 0; n < 1000 && !freeName; ++n )
+					{
+						path.init( savePath, std::format( "rules-switch-{}", n ).c_str(), ".fit" );
+						std::error_code existsError;
+						freeName = !std::filesystem::exists( static_cast<const char*>( path ), existsError ) && !existsError;
+					}
 					FitIniFile file;
-					bool written = NO_ERR == file.create( path ) && LogisticsData::instance->save( file ) == 0;
+					bool written = freeName && NO_ERR == file.create( path ) && LogisticsData::instance->save( file ) == 0;
 					if ( written )
 					{
 						file.close();

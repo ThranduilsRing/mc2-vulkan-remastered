@@ -9,6 +9,7 @@
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
+#include <chrono>
 #include <format>
 
 namespace mc2::career {
@@ -61,16 +62,33 @@ MissionFacts missionFacts(std::string_view mission) {
     return f;
 }
 
+namespace {
+// An edit to a mission FIT or PAK that the VFS index did not see (no rebuild, so no generation bump) still changes the digests
+// the launch recomputes. contentDigest is a stat-only memo hit, but the career window asks every frame: look at most once a second.
+bool factsStale(const std::vector<MissionFacts>& cachedFacts) {
+    static std::chrono::steady_clock::time_point lastLook;
+    const auto now = std::chrono::steady_clock::now();
+    if (lastLook != std::chrono::steady_clock::time_point{} && now - lastLook < std::chrono::seconds(1)) return false;
+    lastLook = now;
+    for (const MissionFacts& f : cachedFacts) {
+        const MissionFacts fresh = missionFacts(f.mission);
+        if (fresh.fitDigest != f.fitDigest || fresh.pakDigest != f.pakDigest) return true;
+    }
+    return false;
+}
+}
+
 std::vector<Qualified> qualifyMounted() {
     // The career window asks every frame: the verdicts are kept until the mounted mod or the VFS index changes (a mod switch or a
     // rebuild bumps the generation), so the FIT parse, the digests and the log lines run once per mount.
     static std::string cachedMod;
     static std::uint64_t cachedGeneration = 0;
     static std::vector<Qualified> cached;
+    static std::vector<MissionFacts> cachedFacts;
     static bool haveCache = false;
     const std::string active = PlayerFrontEnd::activeModId();
     const std::uint64_t generation = mc2::vfs::generation();
-    if (haveCache && cachedMod == active && cachedGeneration == generation) return cached;
+    if (haveCache && cachedMod == active && cachedGeneration == generation && !factsStale(cachedFacts)) return cached;
     std::vector<MissionFacts> facts;
     if (active == carverMod)
         for (const auto& name : campaignMissionOrder(carverCampaign)) facts.push_back(missionFacts(name));
@@ -81,7 +99,7 @@ std::vector<Qualified> qualifyMounted() {
     if (verdicts.empty())
         MC2_LOG(Core, Info, "[CAREER v1] event=qualify mod={} mission=- approved=0 fingerprint=- reason=\"no Carver V campaign mounted\"",
             active.empty() ? "-" : active);
-    cachedMod = active; cachedGeneration = mc2::vfs::generation(); cached = verdicts; haveCache = true;
+    cachedMod = active; cachedGeneration = mc2::vfs::generation(); cached = verdicts; cachedFacts = std::move(facts); haveCache = true;
     return verdicts;
 }
 
