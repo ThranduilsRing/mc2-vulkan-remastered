@@ -43,6 +43,7 @@
   },
   "direct_spawn": {
     "tests/data_tools/test_data_tools_blackbox.py": "Test only: runs the offline pak and aseconv data tools to completion with captured stdio and console_child kwargs; never launches the game.",
+    "tests/data_tools/test_text_tool_blackbox.py": "Test only: runs the offline text_tool font baker to completion with captured stdio and console_child kwargs; never launches the game.",
     "scripts/shader_cache.py": "Queries offline Vulkan compiler versions and runs their shader compiles with captured stdio and console_child.child_kwargs; never launches the game.",
     "tools/tidy/patch_factory.py": "Patch factory: runs git (argv built from a list) and the object ninja build through idle_run.py with console_child.run_console; console tools, never the game.",
     "scripts/build_ledger.py": "Build ledger: runs `ninja -n -d explain` (a dry run that builds nothing) and `sccache --show-stats` to completion with console_child kwargs to record why a build was cold or long; never the game.",

@@ -1,227 +1,164 @@
+// text_tool: bake a TrueType font into a glyph atlas (<out>.bmp) and a metrics table (<out>.glyph).
+//
+//   text_tool <font.ttf> <pixel size 1..99> <output base name>
+//
+// The atlas is a grid of cells, 32 glyphs per row, one cell per code point in [32, 255). Every cell
+// is as wide as the widest advance in the font and as tall as the font's line skip. The bitmap is
+// padded up to power-of-two dimensions. The .glyph file is the layout gos_load_glyphs reads back.
 #include "gameos.hpp"
 #include "gos_font.h"
-#include <stdio.h>
 
-// errno + strerror
-#include <errno.h>
-#include <string.h>
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3_ttf/SDL_ttf.h>
 
-static const uint32_t NUM_GLYPHS = 255 - 32;
-static const uint32_t START_GLYPH = 32;
+namespace {
 
-gosGlyphMetrics gm[NUM_GLYPHS];
-SDL_Surface* gs[NUM_GLYPHS];
+constexpr int kFirstCode = 32;
+constexpr int kCodeEnd = 255;
+constexpr int kGlyphCount = kCodeEnd - kFirstCode;
+constexpr int kCellsPerRow = 32;
+constexpr int kMaxPixelSize = 99;
 
-void usage(char** argv) {
-    printf("%s <font_name.ttf> <size> <out_font_name>\n", argv[0]);
+int next_pow2(int n)
+{
+    int p = 1;
+    while (p < n)
+        p *= 2;
+    return p;
 }
 
-bool gos_save_glyphs(const char* glyphFile, const gosGlyphInfo& gi)
+// Fixed field order of the .glyph header, followed by the raw metrics records.
+bool write_glyph_file(const std::string& path, const gosGlyphInfo& info)
 {
-    FILE* glyph_info = fopen(glyphFile, "wb");
-    if(!glyph_info) {
-        int last_err = errno;
-        printf("fopen: %s\n", strerror(errno));
+    std::FILE* out = std::fopen(path.c_str(), "wb");
+    if (!out) {
+        std::printf("fopen: %s\n", std::strerror(errno));
         return false;
     }
-
-    fwrite(&gi.num_glyphs_, sizeof(gi.num_glyphs_), 1, glyph_info);
-    fwrite(&gi.start_glyph_, sizeof(gi.start_glyph_), 1, glyph_info);
-
-    fwrite(&gi.max_advance_, sizeof(gi.max_advance_), 1, glyph_info);
-    fwrite(&gi.font_ascent_, sizeof(gi.font_ascent_), 1, glyph_info);
-    fwrite(&gi.font_line_skip_, sizeof(gi.font_line_skip_), 1, glyph_info);
-
-    size_t num_structs_written = 0;
-
-    while(num_structs_written != gi.num_glyphs_) {
-        num_structs_written += fwrite(&gi.glyphs_[num_structs_written], 
-                sizeof(gosGlyphMetrics), 
-                gi.num_glyphs_ - num_structs_written, 
-                glyph_info);
-    }
-
-    fclose(glyph_info);
-
-    return true;
+    const std::uint32_t header[5] = {info.num_glyphs_, info.start_glyph_, info.max_advance_, info.font_ascent_,
+                                     info.font_line_skip_};
+    bool ok = std::fwrite(header, sizeof header[0], 5, out) == 5;
+    ok = ok && std::fwrite(info.glyphs_.get(), sizeof(gosGlyphMetrics), info.num_glyphs_, out) == info.num_glyphs_;
+    std::fclose(out);
+    return ok;
 }
+
+struct Rendered {
+    gosGlyphMetrics metrics{};
+    SDL_Surface* image = nullptr;
+};
+
+} // namespace
 
 int main(int argc, char** argv)
 {
-    char* glyphFile = {0};
-    char* textureFile = {0};
-    const char* tex_ext = ".bmp";
-    const char* glyph_ext = ".glyph";
-
-    if(argc < 4) {
-        usage(argv);
+    if (argc < 4) {
+        std::printf("%s <font_name.ttf> <size> <out_font_name>\n", argv[0]);
         return 1;
     }
 
-    const char* const fontFile = argv[1];
-    const char* size = argv[2];
-    const char* outFile = argv[3];
-
-    int fontSize = atoi(size);
-    if(fontSize<=0 || fontSize>=100) {
-        printf("Invalid font size: %d\n", fontSize);
+    const char* fontPath = argv[1];
+    const int pixelSize = std::atoi(argv[2]);
+    const std::string base = argv[3];
+    if (pixelSize <= 0 || pixelSize > kMaxPixelSize) {
+        std::printf("Invalid font size: %d\n", pixelSize);
         return 1;
     }
-
-    //int size_width = 2; // 2 chars enough to store 0 to 99
-    //textureFile = new char[strlen(outFile) + strlen(tex_ext) + size_width + 1];
-    //glyphFile = new char[strlen(outFile) + strlen(glyph_ext) + size_width + 1];
-
-    //sprintf(textureFile, "%s%d%s", outFile, fontSize, tex_ext);
-    //sprintf(glyphFile, "%s%d%s", outFile, fontSize, glyph_ext);
-    
-    textureFile = new char[strlen(outFile) + strlen(tex_ext) + 1];
-    glyphFile = new char[strlen(outFile) + strlen(glyph_ext) + 1];
-    sprintf(textureFile, "%s%s", outFile, tex_ext);
-    sprintf(glyphFile, "%s%s", outFile, glyph_ext);
+    const std::string bitmapPath = base + ".bmp";
+    const std::string glyphPath = base + ".glyph";
 
     if (!SDL_Init(0)) {
-        printf("SDL_Init: %s\n", SDL_GetError());
+        std::printf("SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
-
-    if(!TTF_Init()) {
-        printf("TTF_Init: %s\n", SDL_GetError());
-        exit(1);
+    if (!TTF_Init()) {
+        std::printf("TTF_Init: %s\n", SDL_GetError());
+        return 1;
     }
-
-    int outlinePixelSize = 0;
-
-    TTF_Font* font = TTF_OpenFont(fontFile, fontSize);
-    if(!font) {
-        printf("TTF_OpenFont: %s\n", SDL_GetError());
-        exit(1);
+    TTF_Font* font = TTF_OpenFont(fontPath, static_cast<float>(pixelSize));
+    if (!font) {
+        std::printf("TTF_OpenFont: %s\n", SDL_GetError());
+        return 1;
     }
-
     TTF_SetFontStyle(font, TTF_STYLE_NORMAL);
-    TTF_SetFontOutline(font, outlinePixelSize);
+    TTF_SetFontOutline(font, 0);
 
-    // get the loaded font's max height
-    const int maxFontHeight = TTF_GetFontHeight(font);
-    const int maxFontAscent = TTF_GetFontAscent(font);
-    const int maxFontDescent = TTF_GetFontDescent(font);
-    const int fontLineSkip = TTF_GetFontLineSkip(font);
-    //TTF_SetFontHinting(font, TTF_HINTING_MONO);
+    const int height = TTF_GetFontHeight(font);
+    const int ascent = TTF_GetFontAscent(font);
+    const int descent = TTF_GetFontDescent(font);
+    const int lineSkip = TTF_GetFontLineSkip(font);
 
-    printf("The font max height is: %d\n", maxFontHeight);
-    printf("The font ascent is: %d\n", maxFontAscent);
-    printf("The font descent is: %d\n", maxFontDescent);
+    std::printf("The font max height is: %d\n", height);
+    std::printf("The font ascent is: %d\n", ascent);
+    std::printf("The font descent is: %d\n", descent);
+    std::printf("family: %s, style: %s, size:%d\n", TTF_GetFontFamilyName(font), TTF_GetFontStyleName(font), pixelSize);
 
-	printf("family: %s, style: %s, size:%d\n",
-            TTF_GetFontFamilyName(font),
-			TTF_GetFontStyleName(font),
-            fontSize);
-
-    int max_advance = 0;
-	const SDL_Color fg = { 255, 255, 255, 255 };
-	const SDL_Color bg = { 0, 0, 0, 0};
-
-    for(int i=0;i<NUM_GLYPHS;++i) {
-
-        const int glyph_id = i + START_GLYPH;
-        gs[i] = TTF_RenderGlyph_Solid(font, glyph_id, fg);
-        gm[i].valid = true;
-
-        if(!gs[i]) {
-            printf("TTF_RenderGlyph+Blended: %d : %s\n", glyph_id, SDL_GetError());
-            gm[i].valid = false;
+    // Pass 1: rasterise every code point and find the widest advance.
+    const SDL_Color white = {255, 255, 255, 255};
+    std::vector<Rendered> glyphs(kGlyphCount);
+    int widest = 0;
+    for (int n = 0; n < kGlyphCount; ++n) {
+        const int code = kFirstCode + n;
+        Rendered& g = glyphs[n];
+        g.metrics.valid = 1;
+        g.image = TTF_RenderGlyph_Solid(font, code, white);
+        if (!g.image) {
+            std::printf("TTF_RenderGlyph+Blended: %d : %s\n", code, SDL_GetError());
+            g.metrics.valid = 0;
             continue;
         }
-
-        TTF_GetGlyphMetrics(font, glyph_id,
-                &gm[i].minx, &gm[i].maxx,
-                &gm[i].miny, &gm[i].maxy,
-                &gm[i].advance);
-
-        max_advance = gm[i].advance > max_advance ? gm[i].advance : max_advance;
-
+        TTF_GetGlyphMetrics(font, code, &g.metrics.minx, &g.metrics.maxx, &g.metrics.miny, &g.metrics.maxy,
+                            &g.metrics.advance);
+        if (g.metrics.advance > widest)
+            widest = g.metrics.advance;
     }
 
-    // calculate required texture width and height
-    int num_chars_in_line = 32;
-    int fontTextureWidth = num_chars_in_line * max_advance;
-    int num_lines = (NUM_GLYPHS + num_chars_in_line - 1) / num_chars_in_line;
-    int fontTextureHeight = num_lines * fontLineSkip;
+    // Pass 2: lay the cells out on a grid and blit.
+    const int rows = (kGlyphCount + kCellsPerRow - 1) / kCellsPerRow;
+    SDL_Surface* atlas = SDL_CreateSurface(next_pow2(kCellsPerRow * widest), next_pow2(rows * lineSkip),
+                                           SDL_PIXELFORMAT_ARGB8888);
+    if (!atlas) {
+        std::printf("SDL_CreateSurface: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_FillSurfaceRect(atlas, nullptr, SDL_MapSurfaceRGBA(atlas, 0, 0, 0, 0));
 
-	int finalTextureWidth = 1;
-	int finalTextureHeight = 1;
-	while(finalTextureWidth < fontTextureWidth)
-		finalTextureWidth <<= 1;
-	while(finalTextureHeight < fontTextureHeight)
-		finalTextureHeight <<= 1;
-
-    SDL_Surface* fontTexture = SDL_CreateSurface(finalTextureWidth, finalTextureHeight, SDL_PIXELFORMAT_ARGB8888);
-
-    const Uint32 black = SDL_MapSurfaceRGBA(fontTexture, 0,0,0, 0);
-    const Uint32 white = SDL_MapSurfaceRGBA(fontTexture, 255,255,255, 255);
-
-    SDL_FillSurfaceRect(fontTexture, 0, black);
-
-    int x = 0;
-    int y = 0;
-    for(int i=0;i<NUM_GLYPHS;++i) {
-
-        if(!gm[i].valid)
+    for (int n = 0; n < kGlyphCount; ++n) {
+        Rendered& g = glyphs[n];
+        if (!g.metrics.valid)
             continue;
-
-        char buf[256];
-        sprintf(buf, "tmp/glyph%d.bmp", i);
-        SDL_SaveBMP(gs[i], buf);
-
-        SDL_Rect r;
-
-		r.x = x;// + gm[i].minx;
-		r.y = y;// + maxFontAscent - gm[i].maxy;
-
-        //r.x -= outlinePixelSize;
-        //r.y -= outlinePixelSize;
-
-        x += max_advance;
-        
-        if(i>0 && (0 == (i+1) % num_chars_in_line))
-        {
-            x = 0;
-            y += fontLineSkip;
-        }
-
-		SDL_BlitSurface(gs[i], 0, fontTexture, &r);
-
-        gm[i].u = r.x;
-        gm[i].v = r.y;
+        SDL_Rect cell = {(n % kCellsPerRow) * widest, (n / kCellsPerRow) * lineSkip, 0, 0};
+        SDL_BlitSurface(g.image, nullptr, atlas, &cell);
+        g.metrics.u = static_cast<std::uint32_t>(cell.x);
+        g.metrics.v = static_cast<std::uint32_t>(cell.y);
     }
 
-    gosGlyphInfo gi;
-    gi.num_glyphs_ = NUM_GLYPHS;
-    gi.start_glyph_ = START_GLYPH;
-    gi.glyphs_ = std::make_unique<gosGlyphMetrics[]>(NUM_GLYPHS);
-    for (int i = 0; i < NUM_GLYPHS; ++i) gi.glyphs_[i] = gm[i];
-    gi.max_advance_ = max_advance;
-    gi.font_ascent_ = maxFontAscent;
-    gi.font_line_skip_ = fontLineSkip;
+    gosGlyphInfo info;
+    info.num_glyphs_ = kGlyphCount;
+    info.start_glyph_ = kFirstCode;
+    info.max_advance_ = static_cast<std::uint32_t>(widest);
+    info.font_ascent_ = static_cast<std::uint32_t>(ascent);
+    info.font_line_skip_ = static_cast<std::uint32_t>(lineSkip);
+    info.glyphs_ = std::make_unique<gosGlyphMetrics[]>(kGlyphCount);
+    for (int n = 0; n < kGlyphCount; ++n)
+        info.glyphs_[n] = glyphs[n].metrics;
 
-    // save glyph information
-    gos_save_glyphs(glyphFile, gi);
-    
-    SDL_SaveBMP(fontTexture, textureFile);
+    write_glyph_file(glyphPath, info);
+    SDL_SaveBMP(atlas, bitmapPath.c_str());
 
-    delete[] textureFile;
-    delete[] glyphFile;
-
+    for (Rendered& g : glyphs)
+        SDL_DestroySurface(g.image);
+    SDL_DestroySurface(atlas);
     TTF_CloseFont(font);
-
     TTF_Quit();
-
     SDL_Quit();
-
     return 0;
 }
-
