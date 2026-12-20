@@ -9,7 +9,20 @@ namespace mc2::displaypick {
 
 struct Result { int index = -1; bool fellBack = false; };   // index -1: the primary display
 
-// names[i] is the name of display i (the order SDL lists them). Empty `wanted`: primary, no fallback line. A name nothing matches: primary, fellBack.
+// The saved identity of each display: its name, and for the second and later displays sharing a name "name #2", "name #3", so two
+// identical monitors can be told apart. A name nobody repeats is unchanged (existing options.cfg files keep working).
+inline std::vector<std::string> labels(const std::vector<std::string>& names)
+{
+    std::vector<std::string> out;
+    for (size_t i = 0; i < names.size(); ++i) {
+        int nth = 1;
+        for (size_t j = 0; j < i; ++j) if (names[j] == names[i]) ++nth;
+        out.push_back(nth == 1 ? names[i] : names[i] + " #" + std::to_string(nth));
+    }
+    return out;
+}
+
+// names[i] is the label (see labels()) of display i (the order SDL lists them). Empty `wanted`: primary, no fallback line. A name nothing matches: primary, fellBack.
 inline Result pick(const std::vector<std::string>& names, std::string_view wanted)
 {
     if (wanted.empty()) return {};

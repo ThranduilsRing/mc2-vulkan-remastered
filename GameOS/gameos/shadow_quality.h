@@ -59,6 +59,7 @@ inline ShadowQualityState& shadowQualityState() {
     // Options are published before renderer startup. Image dimensions stay fixed until adoptShadowQuality() and are part of cook keys.
     static ShadowQualityState state=[] {
         const int option=mc2::options::current().shadowQuality;
+        mc2::options::g_appliedShadowQuality=option;
         return ShadowQualityState{option,resolveShadowQuality(option),0};
     }();
     return state;
@@ -74,6 +75,7 @@ inline uint32_t shadowQualityGeneration() { return detail::shadowQualityState().
 inline const ShadowQuality& adoptShadowQuality(int option) {
     auto& state=detail::shadowQualityState();
     state.option=option;
+    mc2::options::g_appliedShadowQuality=option;
     state.value=detail::resolveShadowQuality(option);
     ++state.generation;
     return state.value;
