@@ -60,6 +60,7 @@ G("MC2_OVERLAY_TILE_HIRES", String, "256", "terrain", "", "OVERLAY-TILE-HIRES-1:
 L(Lead0Kill, "MC2_PAK", Bool, true, "code", "2026-12-31", "Temporary kill-switch: MC2_PAK=0 forces the FST archives (no pak mount). Default ON. Remove at M5.", passthrough | verified),
 G("MC2_PERF_AS_SKIP", Bool, false, "vk", "", "PERF-AS-SKIP: skip the mover BLAS refit for actors whose bone palette and runs are unchanged since their last good build.", passthrough | verified),
 G("MC2_PERF_TREE_TLAS", Bool, false, "vk", "", "PERF-52 structural control: build a tree-only rest-pose TLAS alongside the animated scene.", passthrough | verified),
+G("MC2_PERF_WAVES_OFFSHORE_LOD", Bool, false, "vk", "", "PERF-849: Real-waves shoreline: offshore water quads draw 6 vertices instead of 384 (same pixels). Default OFF.", passthrough | verified),
 G("MC2_PILOT_MODE", Bool, false, "code", "", "MECH-PILOT-1 dev toggle: ON enables the MW-style pilot mode hotkeys (possess a lance mech, chase/cockpit view); OFF is byte-identical to stock.", passthrough | verified),
 G("MC2_PIPELINE_CACHE_DISCARD", Bool, false, "gameos", "", "Recovery: ignore the on-disk Vulkan pipeline cache at startup and rebuild it. Set if draws go missing after a driver or shader change.", passthrough | verified),
 G("MC2_PLAYTEST_EXE", String, "", "editor", "", "", verified),

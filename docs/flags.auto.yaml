@@ -1808,6 +1808,14 @@ flags:
     doc: "PERF-52 structural control: build a tree-only rest-pose TLAS alongside the animated scene."
     smoke_passthrough: true
     verified: true
+  - name: MC2_PERF_WAVES_OFFSHORE_LOD
+    kind: Bool
+    default: false
+    rule: Std
+    owner: vk
+    doc: "PERF-849: Real-waves shoreline: offshore water quads draw 6 vertices instead of 384 (same pixels). Default OFF."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_PILOT_MODE
     kind: Bool
     default: false

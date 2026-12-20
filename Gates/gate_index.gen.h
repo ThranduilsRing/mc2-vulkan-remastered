@@ -239,6 +239,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_PAK", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_PERF_AS_SKIP", Kind::Bool, Rule::Std, {}},
     {"MC2_PERF_TREE_TLAS", Kind::Bool, Rule::Std, {}},
+    {"MC2_PERF_WAVES_OFFSHORE_LOD", Kind::Bool, Rule::Std, {}},
     {"MC2_PILOT_MODE", Kind::Bool, Rule::Std, {}},
     {"MC2_PIPELINE_CACHE_DISCARD", Kind::Bool, Rule::Std, {}},
     {"MC2_PLAYTEST_EXE", Kind::String, Rule::Std, {}},
