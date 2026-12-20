@@ -96,6 +96,61 @@ TEST_CASE("cockpit glb: out-of-range glTF indices and byte ranges are refused, n
     refused("\"count\":3", "\"count\":\"three\"");                                                              // wrong-typed field, no exception
 }
 
+TEST_CASE("cockpit glb: integers beyond 32 bits and bad texture sources are refused") {
+    const auto refused = [](const std::string& from, const std::string& to) {
+        std::string j = kJson;
+        j.replace(j.find(from), from.size(), to);
+        const auto r = mc2::cockpit::parseGlb(makeGlb(j, triBin()), false);
+        REQUIRE_FALSE(r.has_value());
+        CHECK_FALSE(r.error().empty());
+    };
+    refused("{\"buffer\":0,\"byteLength\":36}", "{\"buffer\":0,\"byteOffset\":4294967296,\"byteLength\":36}");   // 2^32 must not narrow to 0
+    refused("\"bufferView\":0,", "\"bufferView\":4294967296,");                                                  // 2^32 must not narrow to view 0
+    refused("\"POSITION\":0},\"material\":1", "\"POSITION\":4294967296},\"material\":1");                      // 2^32 must not narrow to accessor 0
+    refused("\"count\":3", "\"count\":4294967299");                                                              // 2^32 + 3 must not narrow to 3
+    refused("\"count\":3", "\"count\":-3");
+    // A texture whose source is past the (empty) images array.
+    refused("\"materials\":[{\"name\":\"M_Panel\",",
+            "\"textures\":[{\"source\":999}],\"images\":[],\"materials\":[{\"name\":\"M_Panel\",\"normalTexture\":{\"index\":0},");
+}
+
+TEST_CASE("cockpit glb: index accessors decode as unsigned integers only") {
+    const auto withIndices = [](int ctype, const std::vector<uint8_t>& bytes, int count) {
+        std::vector<uint8_t> bin = triBin();
+        bin.insert(bin.end(), bytes.begin(), bytes.end());
+        const std::string j = std::string(R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+"bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":)") + std::to_string(bytes.size()) + R"(}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+{"bufferView":1,"componentType":)" + std::to_string(ctype) + R"(,"count":)" + std::to_string(count) + R"(,"type":"SCALAR"}]})";
+        return mc2::cockpit::parseGlb(makeGlb(j, bin), false);
+    };
+    const uint8_t ok[3] = {0, 1, 2};
+    CHECK(withIndices(5121, {ok, ok + 3}, 3).has_value());
+    CHECK_FALSE(withIndices(5120, {ok, ok + 3}, 3).has_value());                          // signed byte
+    const uint8_t neg[6] = {0xFF, 0xFF, 0, 0, 1, 0};
+    CHECK_FALSE(withIndices(5122, {neg, neg + 6}, 3).has_value());                       // signed short
+    const uint8_t big[12] = {0xFF, 0xFF, 0xFF, 0xFF, 1, 0, 0, 0, 2, 0, 0, 0};
+    CHECK_FALSE(withIndices(5125, {big, big + 12}, 3).has_value());                      // UINT32_MAX is past the vertex count
+}
+
+TEST_CASE("cockpit glb: the index cap holds across mesh instances") {
+    // Two instances of one 9M-entry byte index accessor: each is under the 12M cap alone, together they are not.
+    std::vector<uint8_t> bin = triBin();
+    bin.resize(36 + 9000000, 0);
+    const char* j = R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0,1]}],"nodes":[{"mesh":0},{"mesh":0}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+"bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":9000000}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+{"bufferView":1,"componentType":5121,"count":9000000,"type":"SCALAR"}]})";
+    const auto r = mc2::cockpit::parseGlb(makeGlb(j, bin), false);
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error() == "model too large");
+    std::string one = j;
+    one.replace(one.find("\"nodes\":[0,1]"), 13, "\"nodes\":[0]");
+    CHECK(mc2::cockpit::parseGlb(makeGlb(one, bin), false).has_value());
+}
+
 TEST_CASE("cockpit glb: tonnage picks the kit") {
     CHECK(mc2::cockpit::variantForTonnage(20.0f) == 0);
     CHECK(mc2::cockpit::variantForTonnage(35.0f) == 0);
