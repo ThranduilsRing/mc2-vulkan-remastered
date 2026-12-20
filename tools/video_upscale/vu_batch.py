@@ -59,16 +59,12 @@ def save_m(st, d):
     tmp = str(mpath(st)) + ".tmp"; json.dump(d, open(tmp, "w"), indent=1); os.replace(tmp, mpath(st))
 
 def pid_alive(pid):
-    if os.name == "nt":  # os.kill(pid, 0) would terminate the process on Windows
+    if os.name == "nt":
         import ctypes
         h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if h: ctypes.windll.kernel32.CloseHandle(h)
         return bool(h)
-    try: os.kill(pid, 0)  # background-launch: allow POSIX-only branch (nt returned above); standalone Linux box script cannot import smoke_lib
-    except ProcessLookupError: return False
-    except PermissionError: return True
-    except OSError: return False
-    return True
+    return os.path.exists(f"/proc/{int(pid)}")  # POSIX box; never os.kill (TerminateProcess on Windows)
 
 def lock_owner_alive(st):
     """True when the lock for st names a live worker pid. A lock with no readable pid is a legacy/abandoned lock."""
