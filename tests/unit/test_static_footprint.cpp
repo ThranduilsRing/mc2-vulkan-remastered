@@ -93,6 +93,12 @@ TEST_CASE("blockOfPoint matches the engine block mapping and scans the fence's b
 	const auto scan = blocksToScan(mover.col, mover.row, mover.offX, mover.offY, 2560.0f, 8, 150.0f);
 	REQUIRE(scan.size() >= 1);
 	CHECK(std::find(scan.begin(), scan.end(), 3 * 8 + 4) != scan.end());   // the fence pivot's block
+	// Negative fractions truncate toward zero before the shift (engine float2long), so (-0.5,1280) is column 4, not 3.
+	const BlockPos neg = blockOfPoint(-0.5f, 1280.0f, 128.0f, 80, 20);
+	CHECK(neg.col == 4);
+	CHECK(neg.row == 3);
+	const BlockPos negY = blockOfPoint(10.0f, -0.5f, 128.0f, 80, 20);
+	CHECK(negY.row == 3);
 	// Map edge cells stay inside the 8x8 grid.
 	const BlockPos corner = blockOfPoint(-10240.0f, 10239.0f, 128.0f, 80, 20);
 	CHECK(corner.col == 0);

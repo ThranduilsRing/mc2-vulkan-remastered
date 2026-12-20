@@ -69,14 +69,15 @@ inline bool moverTouches(const Footprint2& f, float px, float py, float moverR) 
 	return cx * cx + cy * cy <= r * r;
 }
 
-// Own block of a world point, matching GameObject::getBlockAndVertexNumber: vertex column = floor(x / wuPerVertex) + half,
-// vertex row = half - floor(y / wuPerVertex) - 1 (rows grow as y falls). offX is the distance from the block's low-x edge,
+// Own block of a world point, matching GameObject::getBlockAndVertexNumber: vertex column = (trunc(x) >> 7) + half,
+// vertex row = half - ((trunc(y) >> 7) + 1) (rows grow as y falls). offX is the distance from the block's low-x edge,
 // offY the distance from its high-y edge (the edge towards row - 1), both in world units.
 struct BlockPos { int col = 0, row = 0; float offX = 0.0f, offY = 0.0f; };
 inline BlockPos blockOfPoint(float x, float y, float wuPerVertex, int halfVerticesMapSide, int verticesBlockSide) {
 	BlockPos b;
-	const int vx = static_cast<int>(std::floor(x / wuPerVertex)) + halfVerticesMapSide;
-	const int vy = halfVerticesMapSide - static_cast<int>(std::floor(y / wuPerVertex)) - 1;
+	// Engine order: truncate the coordinate to an int, then shift by 7 (wuPerVertex is asserted 128). Not floor(): at -0.5 the engine's column is 0.
+	const int vx = (static_cast<int>(x) >> 7) + halfVerticesMapSide;
+	const int vy = halfVerticesMapSide - ((static_cast<int>(y) >> 7) + 1);
 	b.col = vx / verticesBlockSide;
 	b.row = vy / verticesBlockSide;
 	b.offX = x - static_cast<float>(b.col * verticesBlockSide - halfVerticesMapSide) * wuPerVertex;
