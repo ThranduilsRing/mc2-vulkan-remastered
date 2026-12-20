@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 447;
+inline constexpr std::size_t kGateCount = 448;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -249,6 +249,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_PLAY_MISSION_INVULNERABLE", Kind::Bool, Rule::Std, {}},
     {"MC2_PLAY_MISSION_SECONDS", Kind::Int, Rule::Std, {}},
     {"MC2_PLAY_MISSION_SKIP_CINEMATICS", Kind::Bool, Rule::Std, {}},
+    {"MC2_PRECOOK_RIG_BLOB", Kind::Int, Rule::Prefix, {}},
     {"MC2_PRESENTATION_DISABLED", Kind::Bool, Rule::Std, {}},
     {"MC2_PREVIEW_FBO_SCALE", Kind::Int, Rule::Prefix, {}},
     {"MC2_PROJECTILE_SPEED_MULT", Kind::Float, Rule::Prefix, {}},

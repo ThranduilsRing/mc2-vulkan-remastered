@@ -5,12 +5,16 @@
 #include "doctest.h"
 #include "mech_skel_import.h"
 #include "rig_plan.h"
+#include "rig_blob_cache.h"
+#include "gameos/cook_cache.h"
 #include "skin_rig.h"
 
 #include <assimp/anim.h>
 #include <assimp/scene.h>
 
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 
 using namespace mc2::skin;
@@ -424,4 +428,113 @@ TEST_CASE("rig blend: endpoints are exactly the single clip; unknown clips")
             CHECK(pw == pg);
             if (!pg) { CHECK(got.size() == 2); CHECK(got[0].m[0] == 42.0f); }
         }
+}
+
+// PRECOOK-03 S5a: the cache round trip the importer runs (mc2::skin::loadRig / rigCacheKey).
+namespace {
+struct CacheDir {
+    std::filesystem::path path;
+    explicit CacheDir(const char* tag) : path(std::filesystem::temp_directory_path() / (std::string("mc2_rigcache_") + tag)) {
+        std::filesystem::remove_all(path);
+    }
+    ~CacheDir() { std::filesystem::remove_all(path); }
+    std::string dir() const { return path.string(); }
+};
+RigKeyInputs baseKey() {
+    return {5, 4, 3, 0x1234u, {{"mech.glb", 111u}, {"mech.bin", 222u}}};
+}
+}  // namespace
+
+TEST_CASE("rig cache: every key input invalidates on its own, dependency order does not") {
+    const uint64_t base = rigCacheKey(baseKey());
+    auto k = baseKey(); k.assimpMajor++;                    CHECK(rigCacheKey(k) != base);
+    k = baseKey(); k.assimpMinor++;                         CHECK(rigCacheKey(k) != base);
+    k = baseKey(); k.assimpRevision++;                      CHECK(rigCacheKey(k) != base);
+    k = baseKey(); k.postProcessFlags ^= 1u;                CHECK(rigCacheKey(k) != base);
+    k = baseKey(); k.dependencies[0].second++;              CHECK(rigCacheKey(k) != base);   // the GLB bytes changed
+    k = baseKey(); k.dependencies[1].second++;              CHECK(rigCacheKey(k) != base);   // an external buffer changed
+    k = baseKey(); k.dependencies[1].first = "other.bin";   CHECK(rigCacheKey(k) != base);
+    k = baseKey(); k.dependencies.push_back({"extra.png", 1}); CHECK(rigCacheKey(k) != base);
+    k = baseKey(); std::swap(k.dependencies[0], k.dependencies[1]); CHECK(rigCacheKey(k) == base);
+}
+
+TEST_CASE("rig cache: miss extracts and writes, a valid hit never extracts and supplies the decoded rig") {
+    CacheDir cd("hit");
+    PlanScene fx;
+    int extracts = 0;
+    const auto extract = [&] { ++extracts; return extractRig(fx.scene); };
+    const uint64_t key = rigCacheKey(baseKey());
+
+    auto first = loadRig(cd.dir(), key, 1, extract);
+    CHECK_FALSE(first.hit);
+    CHECK(first.wrote);
+    CHECK_FALSE(first.fromBlob);
+    CHECK(extracts == 1);
+
+    auto second = loadRig(cd.dir(), key, 1, extract);
+    CHECK(second.hit);
+    CHECK(second.fromBlob);
+    CHECK(extracts == 1);                                  // extraction stayed unused
+    CHECK(rigEqual(second.rig, extractRig(fx.scene)));     // the decoded rig is complete (nodes, hierarchy, clips, channels)
+}
+
+TEST_CASE("rig cache: a stale key misses and extracts") {
+    CacheDir cd("stale");
+    PlanScene fx;
+    int extracts = 0;
+    const auto extract = [&] { ++extracts; return extractRig(fx.scene); };
+    loadRig(cd.dir(), rigCacheKey(baseKey()), 1, extract);
+    auto changed = baseKey(); changed.dependencies[0].second++;     // the GLB hash changed
+    auto r = loadRig(cd.dir(), rigCacheKey(changed), 1, extract);
+    CHECK_FALSE(r.hit);
+    CHECK(r.wrote);
+    CHECK(extracts == 2);
+}
+
+TEST_CASE("rig cache: a truncated or corrupt blob falls back to extraction and is rewritten") {
+    CacheDir cd("trunc");
+    PlanScene fx;
+    int extracts = 0;
+    const auto extract = [&] { ++extracts; return extractRig(fx.scene); };
+    const uint64_t key = rigCacheKey(baseKey());
+    loadRig(cd.dir(), key, 1, extract);
+    REQUIRE(extracts == 1);
+
+    // Find the entry file and cut it in half.
+    std::filesystem::path entry;
+    for (const auto& f : std::filesystem::directory_iterator(cd.path)) entry = f.path();
+    REQUIRE_FALSE(entry.empty());
+    const auto size = std::filesystem::file_size(entry);
+    std::filesystem::resize_file(entry, size / 2);
+
+    auto r = loadRig(cd.dir(), key, 1, extract);
+    CHECK_FALSE(r.hit);
+    CHECK_FALSE(r.fromBlob);
+    CHECK(extracts == 2);
+    CHECK(rigEqual(r.rig, extractRig(fx.scene)));
+    CHECK(loadRig(cd.dir(), key, 1, extract).hit);          // rewritten whole
+    CHECK(extracts == 2);
+}
+
+TEST_CASE("rig cache: verify mode compares the complete rig and reports a mismatch") {
+    CacheDir cd("verify");
+    PlanScene fx;
+    const auto extract = [&] { return extractRig(fx.scene); };
+    const uint64_t key = rigCacheKey(baseKey());
+    CHECK_FALSE(loadRig(cd.dir(), key, 2, extract).hit);    // run 1 writes
+    auto ok = loadRig(cd.dir(), key, 2, extract);           // run 2 hits and matches
+    CHECK(ok.hit);
+    CHECK(ok.equal);
+    CHECK_FALSE(ok.fromBlob);                               // verify mode installs the extracted rig
+
+    // A blob that differs in one node transform (a rest matrix) is a mismatch, not a silent pass.
+    Rig tampered = extractRig(fx.scene);
+    tampered.nodes[1].rest16[12] += 1.0f;
+    CHECK_FALSE(rigEqual(tampered, extractRig(fx.scene)));
+    const auto bytes = writeRig(tampered);
+    REQUIRE(bytes.has_value());
+    REQUIRE(mc2cache::writeEntry(cd.dir(), mc2cache::CacheKind{"rig-", ".psk", 256, 1ull << 30}, key, *bytes));
+    auto bad = loadRig(cd.dir(), key, 2, extract);
+    CHECK(bad.hit);
+    CHECK_FALSE(bad.equal);
 }

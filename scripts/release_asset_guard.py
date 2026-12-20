@@ -85,6 +85,8 @@ MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 MACHO_ALLOWED = {"mc2", "crashpad_handler"}
 TOKENS = tuple(b"chr" + name for name in (b"TxrMech_", b"PrfMech_", b"MatMech_"))
 NODES = (b"j_" + b"COCKPIT", b"atlas_" + b"moveCore")
+# PRECOOK-03 MC2PSKN1 rig blob (mclib/skin_rig.h kMagic): cooked from MW5/BT2018 GLBs, so it never ships.
+RIG_BLOB_MAGIC = b"MC2PSKN1"
 MW5_GENERATOR = b"tools/" + b"mw5_mechs"
 MW5_NODES = (b"Torso_" + b"Twist", b"Foot0" + b"_", b"Weld" + b"Target_", b"_DM" + b"0")
 PAK_MAGIC = struct.pack("<I", 0x5A6F12E1)
@@ -325,6 +327,8 @@ def _inspect(name: str, stream, *, reject_archives: bool = False, pak: str | Non
             mc2_packet = chunk.startswith(MC2_PACKET_MAGIC)
             if reject_archives and chunk.startswith(ARCHIVE_MAGICS):
                 return [f"{name}: nested archive not allowed in release payload"]
+            if chunk.startswith(RIG_BLOB_MAGIC):
+                reasons.add("MW5/BT2018-derived rig blob (MC2PSKN1)")
             if chunk.startswith(MAGICS):
                 reasons.add("Unity/FBX binary magic")
             if chunk.startswith(UNREAL_MAGICS):

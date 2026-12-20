@@ -70,6 +70,7 @@ G("MC2_PLAY_MISSION_INVULNERABLE", Bool, false, "code", "", "Dev-only home-team 
 G("MC2_PLAY_MISSION_SECONDS", Int, 300, "code", "", "Dev-only mission test simulation timeout in seconds.", passthrough | verified),
 G("MC2_PLAY_MISSION_SKIP_CINEMATICS", Bool, false, "code", "", "Dev-only mission test cinematic skip; direct mission harness skips briefing.", passthrough | verified),
 // POST-FX-CAS-1: AMD FidelityFX Contrast Adaptive Sharpening (GL composite).
+P("MC2_PRECOOK_RIG_BLOB", Int, 1, "mech", "", "Mech rig blob cache: 0 = extract each load, 1 = read cache, 2 = verify (read + extract + compare).", clampRange(0, 2) | verified),
 G("MC2_PRESENTATION_DISABLED", Bool, false, "code", "", "Replay proof: suppress presentation extraction updates while simulation continues.", passthrough | registry(Trace, "MC2_PRESENTATION_DISABLED", -1, false) | verified),
 P("MC2_PREVIEW_FBO_SCALE", Int, 0, "gameos", "", "", verified),  // default not derivable from the tree
 // PPC / direct-fire projectile knobs (gameplay; launcher-toggleable)

@@ -119,6 +119,7 @@ static std::string ContentFloatKey(float value) {
 #include "tgl.h"
 #include "mech_skel_import.h"  // BT2018-SKEL-ENGINE-1A: shared FK/skeleton math
 #include "rig_plan.h"
+#include "rig_blob_cache.h"
 #include "mech_anim_preview.h"
 #include "mech_anim_runtime.h" // BT2018-SKEL-ENGINE-1B-RUNTIME: per-frame re-bake API
 #include "file.h"              // ModCapabilityMounted (package capability)
@@ -798,12 +799,14 @@ long PopulateMergedSkinnedShape(const aiScene* scene, mc2::content::Asset& out, 
 		bake.simVertices.resize(verts.size());
 		for (unsigned v = 0; v < me->mNumVertices; ++v) {
 			aiVector3D p, n;
+			// Skinned point/line primitives carry no normals (GenSmoothNormals only covers faces): up is the neutral stand-in.
+			const aiVector3D srcNormal = me->mNormals ? me->mNormals[v] : aiVector3D(0.0f, 1.0f, 0.0f);
 			if (rm) {
 				p = applyRowMajor16(rm, off * me->mVertices[v]);
-				n = rotRowMajor16(rm, aiMatrix3x3(off) * me->mNormals[v]);
+				n = rotRowMajor16(rm, aiMatrix3x3(off) * srcNormal);
 			} else {
 				p = me->mVertices[v];
-				n = me->mNormals[v];
+				n = srcNormal;
 			}
 			n.Normalize();
 			bake.simVertices[vOff + v] = mechToMC2Pos(p * bake.simScale);
@@ -1407,14 +1410,29 @@ void LoadMechPackage(mc2::czstring glbPath, std::map<std::string, std::string>& 
 // hands over its Importer). Ownership transfers only once the entry is stored.
 void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const SkelBake& bake,
                           const std::vector<ImportPartRec>& parts, float groundDy,
-                          std::unique_ptr<Assimp::Importer>& imp) {
+                          std::unique_ptr<Assimp::Importer>& imp,
+                          const std::vector<std::pair<std::string, uint64_t>>& sourceDeps) {
     TG_TypeNodePtr slot = out->GetTypeNode(0);
     if (!slot || slot->GetNodeType() != SHAPE_NODE) return;
     const aiScene* scene = imp->GetScene();
     if (!scene) return;
     ImportedAnimEntry e;
     e.imp = std::move(imp); e.scene = scene;
-    auto rig = std::make_shared<mc2::skin::Rig>(mc2::skin::extractRig(*scene));
+    std::shared_ptr<mc2::skin::Rig> rig;
+    const int rigBlobMode = mc2::gate::get<"MC2_PRECOOK_RIG_BLOB">();
+    if (rigBlobMode == 1 || rigBlobMode == 2) {
+        mc2::skin::RigKeyInputs keyIn{aiGetVersionMajor(), aiGetVersionMinor(), aiGetVersionRevision(),
+                                      mc2mechanim::kImportPostProcessFlags, sourceDeps};
+        auto loaded = mc2::skin::loadRig(mc2::skin::kRigCacheDir, mc2::skin::rigCacheKey(keyIn), rigBlobMode,
+                                         [&] { return mc2::skin::extractRig(*scene); });
+        if (mc2_diag::tagRequested("PRECOOK_RIG"))
+            mc2::fmt::print_err("[PRECOOK_RIG v1] mech={} hit={:d} equal={:d} bytes={:d} read_ms={:.2f} extract_ms={:.2f}
+", path,
+                                loaded.hit ? 1 : 0, loaded.equal ? 1 : 0, mc2::fmt::as_size(loaded.bytes), loaded.readMs, loaded.extractMs);
+        rig = std::make_shared<mc2::skin::Rig>(std::move(loaded.rig));
+    } else {
+        rig = std::make_shared<mc2::skin::Rig>(mc2::skin::extractRig(*scene));
+    }
     if (rig->parts.size() == scene->mNumMeshes)
         e.rigPlan = mc2::skin::BuildRigPlan(rig, bake.names);
     if (e.rigPlan) {
@@ -2723,7 +2741,7 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
 	// auto-ground so the stored offset matches the static pose. Reuses the forced
 	// clip as the loop. Keeps its own Assimp scene alive (session lifetime).
 	if (animateImport && bake.active && !animParts.empty())
-		RegisterImportedAnim(path, out, bake, animParts, groundDyApplied, impOwner);
+		RegisterImportedAnim(path, out, bake, animParts, groundDyApplied, impOwner, sources->dependencies);
 
 	SPEW(("ASSIMP", "%s: %u meshes, %u materials imported",
 	      path, scene->mNumMeshes, scene->mNumMaterials));
