@@ -276,3 +276,107 @@ TEST_CASE("saved objects: sizes read back from a real PacketFile drive the check
 	}
 	remove(path.c_str());
 }
+
+TEST_CASE("saved objects: team roster beyond the prefix needs a matching extended roster (Astra #150)") {
+    struct Packets {
+        std::vector<mc2::save::Bytes> data;
+        long cursor = 0;
+        long getNumPackets() const { return static_cast<long>(data.size()); }
+        int seekPacket(long p) { cursor = p; return 0; }
+        size_t getPacketSize() const { return data[cursor].size(); }
+        size_t readPacket(long p, unsigned char* out) {
+            std::memcpy(out, data[p].data(), data[p].size());
+            return data[p].size();
+        }
+    } file;
+    for (bool tagged : {false, true}) {
+        auto bytes = [tagged](auto value, uint32_t tag) {
+            if (tagged) return mc2::save::encodeTaggedRecord(value, tag);
+            const auto* p = reinterpret_cast<const uint8_t*>(&value);
+            return mc2::save::Bytes(p, p + sizeof(value));
+        };
+        TeamStaticData teams{};
+        teams.numTeams = 1;
+        teams.homeTeamId = 6;
+        TeamData team{};
+        team.id = 6;
+        StaticCommanderData commanders{1, 7};
+        CommanderData commander{};
+        commander.id = 7;
+        commander.teamId = 6;
+        auto fixture = [&](const mc2::save::Bytes& extra) {
+            auto t = bytes(team, mc2::save::teamDataTag);
+            t.insert(t.end(), extra.begin(), extra.end());
+            file.data = {bytes(teams, mc2::save::teamStaticTag), t, {},
+                         bytes(commanders, mc2::save::commanderStaticTag), bytes(commander, mc2::save::commanderDataTag)};
+        };
+        auto valid = [&] { return mc2_saved_objects::checkHomes(file, 2, 3, tagged, tagged); };
+        team.rosterSize = 121;
+        fixture({});
+        CHECK_FALSE(valid()); // oversize roster with no extended part
+        fixture({1, 2, 3});
+        CHECK_FALSE(valid()); // malformed extended part
+        team.rosterSize = 120;
+        fixture({});
+        CHECK(valid());
+    }
+}
+
+TEST_CASE("saved objects: gate control append is refused at capacity (Astra #131)") {
+    CHECK(mc2_saved_objects::canAppendGateControl(0, 50));
+    CHECK(mc2_saved_objects::canAppendGateControl(49, 50));
+    CHECK_FALSE(mc2_saved_objects::canAppendGateControl(50, 50));
+    CHECK_FALSE(mc2_saved_objects::canAppendGateControl(-1, 50));
+}
+
+TEST_CASE("saved objects: watch restore covers the last valid id (Astra #130)") {
+    CHECK(mc2_saved_objects::watchRestoreCount(10) == 11);
+}
+
+namespace {
+struct FakePackets {
+    std::vector<std::vector<unsigned char>> data;
+    long cursor = 0;
+    int seekPacket(long p) { if (p < 0 || p >= static_cast<long>(data.size())) return 1; cursor = p; return 0; }
+    int getPacketSize() const { return static_cast<int>(data[cursor].size()); }
+    int readPacket(long p, unsigned char* out) {
+        std::memcpy(out, data[p].data(), data[p].size());
+        return static_cast<int>(data[p].size());
+    }
+};
+struct FakeScratch {
+    bool createOk = true;
+    long writeResult = -1; // -1: full write
+    bool failed = false;
+    std::vector<unsigned char> written;
+    long create(const char*) { return createOk ? 0 : -1; }
+    long write(unsigned char* b, size_t n) {
+        if (writeResult >= 0) { failed = true; return writeResult; }
+        written.assign(b, b + n); return static_cast<long>(n);
+    }
+    void close() {}
+    bool writeFailed() const { return failed; }
+};
+}
+
+TEST_CASE("saved objects: current-mission packet larger than a long is read safely (Astra #152)") {
+    FakePackets f;
+    f.data = {{7, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9}};
+    CHECK(mc2_saved_objects::readCurrentMissionNum(f, 0) == 7);
+    f.data = {{1, 2}};
+    CHECK(mc2_saved_objects::readCurrentMissionNum(f, 0) == 0);
+    CHECK(mc2_saved_objects::readCurrentMissionNum(f, 5) == 0);
+}
+
+TEST_CASE("saved objects: scratch copy failures are reported (Astra #151)") {
+    FakePackets f;
+    f.data = {{1, 2, 3, 4, 5}};
+    FakeScratch ok;
+    CHECK(mc2_saved_objects::copyPacketToScratch(f, 0, ok, "x"));
+    CHECK(ok.written.size() == 5);
+    FakeScratch noCreate; noCreate.createOk = false;
+    CHECK_FALSE(mc2_saved_objects::copyPacketToScratch(f, 0, noCreate, "x"));
+    FakeScratch shortWrite; shortWrite.writeResult = 2;
+    CHECK_FALSE(mc2_saved_objects::copyPacketToScratch(f, 0, shortWrite, "x"));
+    CHECK_FALSE(mc2_saved_objects::copyPacketToScratch(f, 3, ok, "x"));
+}

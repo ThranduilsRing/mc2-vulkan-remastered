@@ -319,7 +319,8 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 		if (mc2::mission::parentCell(gates[i]->parentId).has_value())
 		{
 			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
-			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING)) 
+			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) &&
+				mc2_saved_objects::canAppendGateControl(numGateControls, MAX_GATE_CONTROLS)) 
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
 				controlBuilding->listID = numGateControls;
@@ -1396,7 +1397,8 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 		if (mc2::mission::parentCell(gates[i]->parentId).has_value())
 		{
 			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
-			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING)) 
+			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) &&
+				mc2_saved_objects::canAppendGateControl(numGateControls, MAX_GATE_CONTROLS)) 
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
 				controlBuilding->listID = numGateControls;
@@ -1477,7 +1479,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	// bounded by the allocated capacity (getMaxObjects()), not any serialized
 	// value.
 	const long _maxObj = getMaxObjects();
-	for (int j=0;j<_maxObj;j++)
+	for (int j=0;j<mc2_saved_objects::watchRestoreCount(_maxObj);j++)
 	{
 		const int32_t _idx = watchSave[j];
 		if (!mc2watch::isValidWatchSaveIndex(_idx, _maxObj))
