@@ -52,7 +52,7 @@ def test_lossy_baseline_does_not_waive_new_resave_corruption(tmp_path):
     assert sl.check_baseline_record(base, sl.baseline_record('m', 10, 20, first, lossy, fp, first_save_only=True, rc=0))[0]
     ok, report = sl.check_baseline_record(base, sl.baseline_record('m', 10, 20, first, corrupt, fp, first_save_only=True, rc=0))
     assert not ok, report
-    assert 're-save' in ' '.join(report) and 'run 2' in ' '.join(report), report
+    assert 're-save' in ' '.join(report) and 'run 1 differs' in ' '.join(report), report
 
 
 @pytest.mark.parametrize('rel', ['data/missions/example.fit', 'data/objects/example.csv'])

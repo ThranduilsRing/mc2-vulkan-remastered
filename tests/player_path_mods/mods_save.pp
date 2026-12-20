@@ -2,6 +2,7 @@
 #! timeout 400
 #! needs mods/MechCommanderOmnitech
 #! expect \[SCREENSHOT v1\] wrote \S*save_done\.tga
+#! save mco.fit
 #! forbid \[CRASHBUNDLE\]
 #! forbid smoke mode active
 wait 150

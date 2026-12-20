@@ -164,6 +164,7 @@ def data_fingerprint(install: str = INSTALL_DIR, manifest: dict | None = None) -
     declared = manifest.get("overlay", {})
     render_only = render_only_sidecar_sizes(TREE_UPSCALE_PINS)
     stock = hashlib.sha256()
+    content = hashlib.sha256()
     inputs = []
     for name in FINGERPRINT_ARCHIVES:
         p = os.path.join(install, name)
@@ -188,15 +189,20 @@ def data_fingerprint(install: str = INSTALL_DIR, manifest: dict | None = None) -
                 rel = os.path.relpath(full, install).replace(os.sep, "/")
                 size = os.path.getsize(full)
                 pin = render_only.get(rel.lower())
+                sha = None
                 if pin is not None:
                     upscaled, pinned_sha, stock_size = pin
                     if stock_size is not None and size == upscaled and pinned_sha and _sha256(full) == pinned_sha:
                         size = stock_size  # only the exact pinned upscale counts as the stock cook it replaced; any other content moves the digest
+                        sha = "stock-cook"
                 if rel not in declared:
-                    entries.append(f"{rel} {size}")
-        for e in sorted(entries):
+                    # WHY content too: a same-size edit (one digit of a mission or object file) leaves "rel size" unchanged.
+                    entries.append((f"{rel} {size}", f"{rel} {sha or _sha256(full)}"))
+        for e, c in sorted(entries):
             stock.update(e.encode("utf-8", "replace"))
             stock.update(b"\n")
+            content.update(c.encode("utf-8", "replace"))
+            content.update(b"\n")
         inputs.append(tree + "/")
     overlay, problems = {}, []
     for rel in sorted(declared):
@@ -211,7 +217,18 @@ def data_fingerprint(install: str = INSTALL_DIR, manifest: dict | None = None) -
     h = hashlib.sha256(stock_digest.encode())
     for rel in sorted(overlay):
         h.update(f"{rel} {overlay[rel]}\n".encode())
-    return {"digest": h.hexdigest()[:16], "inputs": inputs, "stock_digest": stock_digest, "overlay": overlay, "problems": problems}
+    return {"digest": h.hexdigest()[:16], "content_digest": content.hexdigest()[:16], "inputs": inputs, "stock_digest": stock_digest,
+            "overlay": overlay, "problems": problems}
+
+
+def fingerprint_mismatch(base: dict | None, cur: dict | None) -> bool:
+    """True when two data fingerprints name different data. `digest` always counts; `content_digest` (loose files by content) counts
+    when both carry it, so a pin recorded before it existed still compares by path and size."""
+    if not base or not cur:
+        return False
+    if base.get("digest") != cur.get("digest"):
+        return True
+    return bool(base.get("content_digest") and cur.get("content_digest") and base["content_digest"] != cur["content_digest"])
 
 
 class SimidLines(list):
@@ -378,7 +395,7 @@ def check_baseline(lines, baseline_path: str, seed: str = "", fingerprint: dict 
         base = json.load(fh)
     if base.get("seed") and seed and base["seed"] != seed:
         return False, f"this run's mission seed {seed} is not the baseline's {base['seed']} (MC2_RNG_SEED set, or another mission name?)"
-    if base.get("data_fingerprint") and fingerprint and base["data_fingerprint"]["digest"] != fingerprint["digest"]:
+    if fingerprint_mismatch(base.get("data_fingerprint"), fingerprint):
         return False, (f"the install data fingerprint {fingerprint['digest']} is not the baseline's {base['data_fingerprint']['digest']}: "
                        "the baseline pins other data (re-record it after a data change, with the reason in the commit)"
                        + "".join("; " + pr for pr in (fingerprint.get("problems") or [])))

@@ -356,6 +356,9 @@ extern "C" void mc2SimIdentityTraceFrame(double scenarioTimeNow, long simFrame) 
 	mc2_sim_identity::toHex16(mc2_sim_identity::digestObjects(objs), ho);
 	mc2_sim_identity::toHex16(mc2_sim_identity::digestAbl(abl), ha);
 
+    // SIMID-NORMAL-COVERAGE (docs/known_issues.md): the combat (heat), VTOL, animation-pose and RNG-STATE hashes below
+    // reach only the replay/net streams. The normal [SIMID v1] line sees combat state only once it moves position, damage, target or
+    // gesture, and RNG state only through draw counts; adding them to the line changes every pinned chain, so it waits for a re-pin.
     if (mc2::replay::active() || mc2::net::active()) {
         mc2::save::Archive animation;
         mc2::save::Archive objects;
