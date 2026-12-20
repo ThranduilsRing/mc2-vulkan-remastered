@@ -295,10 +295,18 @@ inline bool slideStep(float px, float py, float vx, float vy, Passable&& passabl
 			nx = px + (-fy * sd) * len * 0.6f; ny = py + (fx * sd) * len * 0.6f;
 			return true;
 		}
-		// No opening within reach: a wall longer than the search still has free ground alongside it. Follow the wall (tangent step,
-		// left first, a fixed order so the side never flips) instead of stopping dead head-on.
+		// No opening within reach: a wall longer than the search still has free ground alongside it. Follow the wall (tangent step) instead of
+		// stopping dead head-on. The side is the one with more free run along the tangent (up to eight cells), left on a tie: a fixed left-first
+		// order reversed a rightward escape at a corner and shuffled in place. Stateless, so the same position always picks the same side.
+		int run[2] = {0, 0};   // [0] left, [1] right: consecutive passable cells along the tangent
 		for (int si = 0; si < 2; ++si) {
 			const float sd = si == 0 ? 1.0f : -1.0f;
+			const float lx = -fy * sd, ly = fx * sd;
+			while (run[si] < 8 && passable(px + lx * cell * static_cast<float>(run[si] + 1), py + ly * cell * static_cast<float>(run[si] + 1))) ++run[si];
+		}
+		for (int si = 0; si < 2; ++si) {
+			const int pick = run[1] > run[0] ? 1 - si : si;
+			const float sd = pick == 0 ? 1.0f : -1.0f;
 			const float tx = px + (-fy * sd) * len * 0.6f, ty = py + (fx * sd) * len * 0.6f;
 			if (passable(tx, ty)) { nx = tx; ny = ty; return true; }
 		}

@@ -326,6 +326,20 @@ TEST_CASE("slideStep slides along a wall and only stops when boxed in") {
 	CHECK(nx != doctest::Approx(15.0f));
 }
 
+TEST_CASE("slideStep wall follow keeps its escape direction at a corner (no oscillation)") {
+	// Passable only x<10 && y<10; at (9.9,9.8) heading +x the straight and angled steps are blocked, the wall to the east has no opening.
+	auto corner = [](float x, float y) { return x < 10.0f && y < 10.0f; };
+	float x = 9.9f, y = 9.8f;
+	float prevY = y;
+	for (int i = 0; i < 40; ++i) {
+		float nx = 0.0f, ny = 0.0f;
+		REQUIRE(slideStep(x, y, 0.5f, 0.0f, corner, nx, ny));
+		if (i > 0) CHECK(ny <= prevY);   // once it escapes towards -y it never turns back
+		prevY = y; x = nx; y = ny;
+	}
+	CHECK(y < 0.0f);
+}
+
 TEST_CASE("slideStep keeps one side along a block: no shuffle when the near opening is on the reach boundary") {
 	// Hut 2 cells (20 units) wide at x in [0,20) blocked above y=0; beyond it west the ground opens only at x < -29.5 (just past three cells from x=0.5, cell 10), east at x >= 20.
 	// Walking +y head-on at the hut's west corner used to flip sides every tick; the mech has to leave the block and make ground north.
