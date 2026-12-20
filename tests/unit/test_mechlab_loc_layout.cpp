@@ -404,3 +404,26 @@ TEST_CASE("mechlab classic: every electronics slot lies inside the diagram input
         if (n > 0) CHECK(electronicsSlotX(n) >= electronicsSlotX(n - 1) + kElectronicsSlotW);
     }
 }
+
+// Astra HIGH #82: first-fit region choice put the ballistic weapon in the one region that could also take the energy weapon.
+TEST_CASE("mechlab loc #82: migration keeps both weapons when first-fit region choice would strand one") {
+    mc2pkg::PackageChassis c;
+    c.payload = 20.0f;
+    c.regions = {{"A", 0, 0, 1, 1}, {"B", 1, 0, 1, 1}};
+    auto hp = [&](const char* id, const char* loc, mc2pkg::Mount m) {
+        mc2pkg::Hardpoint h; h.id = id; h.location = loc; h.mount = m; h.key = mc2pkg::hardpointKey(id);
+        c.hardpoints.push_back(h);
+    };
+    hp("A.Ballistic.0", "A", mc2pkg::Mount::Ballistic);
+    hp("A.Energy.0", "A", mc2pkg::Mount::Energy);
+    hp("B.Ballistic.0", "B", mc2pkg::Mount::Ballistic);
+    const std::vector<LoadoutItem> in = {
+        {placedItem(7, 7, 1, 1, mc2pkg::Mount::Ballistic, 100, 1.0f), false},
+        {placedItem(8, 8, 1, 1, mc2pkg::Mount::Energy, 156, 1.0f), false}};
+    const LoadoutResult r = migrateLoadout(c, in);
+    CHECK(r.droppedWeapons == 0);
+    CHECK(r.dropped == 0);
+    CHECK(r.kept[0]);
+    CHECK(r.kept[1]);
+    checkInvariants(c, in, r);
+}

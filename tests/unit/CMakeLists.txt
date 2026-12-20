@@ -284,6 +284,7 @@ add_executable(mc2_tests
     test_logistics_component_cap.cpp  # HUNT-027 01: vehicle FIT loader component cap 54 (offline)
     test_logistics_ui_ub_guards.cpp  # HIGH-1219: logistics UI UB guards (fixed arrays vs counts, uninitialised buffers, signed sentinel) (offline)
     test_package_chassis.cpp  # BT2018-FIRST-CLASS P3/P7: package chassis regions/mounts/payload + type-number allocation (offline)
+    test_astra_purchase_pilot_flows.cpp  # Astra HIGH 12-19: purchase cancel colors/balance, rules-switch scratch save, vehicle pilot removal, pilot review skip/promotion, career cache (source-slice pins)
     test_purchase_catalog.cpp
     test_inventory_restore.cpp  # GULAG-SAVE-1: saved inventory mechs restore by chassis stem, fall back to stock loadout, never vanish silently
     test_dropweight_rules.cpp
