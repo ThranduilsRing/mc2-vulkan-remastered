@@ -139,7 +139,9 @@ void mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance> instanc
 size_t mc2_static_prop_drop_hidden(std::vector<GpuStaticPropInstance>& out, size_t from) {
     const auto hidden = [](const GpuStaticPropInstance& inst) {
         const auto it = s_lodGroups.find(inst.typeID);
-        return it != s_lodGroups.end() && it->second.hidden;
+        if (it == s_lodGroups.end()) return false;
+        const auto& [key, g] = *it;
+        return g.hidden;
     };
     if (s_lodGroups.empty()) return out.size() - from;
     out.erase(std::remove_if(out.begin() + static_cast<std::ptrdiff_t>(from), out.end(), hidden), out.end());
