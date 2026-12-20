@@ -38,6 +38,7 @@
 #include "Gates/render_options.h"
 
 extern void releaseMissionSupportPreloads();
+extern void commandVerbsReset(); // missiongui_uicmd_verbs.cpp
 extern long g_hoverTipNameID; // missiongui_update.cpp; refreshed at frame extraction
 
 	const char* terrainStr[NUM_TERRAIN_TYPES] = {
@@ -260,6 +261,7 @@ void MissionInterfaceManager::init (void)
 	bPaused = 0;
 	bPausedWithoutMenu = 0;
 	mc2::sim::autoPauseReset();               // ACCESS-05/15: no request from a previous mission pauses this one
+	commandVerbsReset();                      // uicmd verb pins / walk leg are mission-scoped
 	mc2::input::waypointLatch().reset();      // ACCESS-04: waypoint state is mission-scoped
 	resolution = Environment.screenWidth;
 	s_instance = this;

@@ -1420,7 +1420,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 				pMover->handleTacticalOrder(tacOrder);
 				continue;
 			}
-			if ( pMover->isSelected() && !pMover->getPilot()->getExecutingTacOrderQueue() && commanderIsHome(pMover->getCommander()) )
+			if ( pMover->isSelected() && mc2::guiinput::pilotQueueIdle( pMover->getPilot() ) && commanderIsHome(pMover->getCommander()) )
 			{
 				if (MPlayer && !MPlayer->isServer()) {
 					TacticalOrder tacOrder;
@@ -1436,6 +1436,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 		}
 		bRetVal = 1;
 	}
+	mc2::input::waypointLatch().consumeRelease();
 
 	mouseX = MouseX;
 	mouseY = mouseY;
