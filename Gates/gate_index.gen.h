@@ -378,6 +378,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_TREE_HIDE", Kind::String, Rule::Std, {}},
     {"MC2_TREE_LOD_PX_PER_TRI", Kind::Float, Rule::Prefix, {}},
     {"MC2_TREE_SUN_RAY", Kind::Int, Rule::Std, {}},
+    {"MC2_TREE_TET_SHADOW", Kind::Bool, Rule::Std, {}},
     {"MC2_UI_COMMAND_FILE", Kind::String, Rule::Std, {}},
     {"MC2_UI_DEFS_IGNORE_PACKAGE_VERSION", Kind::Bool, Rule::Std, {}},
     {"MC2_UI_SCRIPT", Kind::String, Rule::Std, {}},
