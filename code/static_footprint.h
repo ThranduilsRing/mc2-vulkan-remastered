@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace mc2::collision {
@@ -19,11 +20,12 @@ struct Footprint2 {
 
 // xy: n world-space (x,y) pairs of the stock collision shape. Segment only when the two farthest points are at least 4x the
 // widest perpendicular offset apart (and 2x the authored extent); otherwise the legacy circle.
-inline Footprint2 footprintFromPoints(const float* xy, int n, float pivotX, float pivotY, float extent) {
+inline Footprint2 footprintFromPoints(std::span<const float> xy, float pivotX, float pivotY, float extent) {
 	Footprint2 f;
 	f.pivotX = pivotX; f.pivotY = pivotY; f.extent = extent;
 	f.ax = f.bx = pivotX; f.ay = f.by = pivotY;
-	if (!xy || n < 2) return f;
+	const int n = static_cast<int>(xy.size() / 2);
+	if (n < 2) return f;
 	// Farthest pair, O(n^2): cover lists are tiny (<= a few hundred points).
 	int ia = 0, ib = 1;
 	float best = -1.0f;

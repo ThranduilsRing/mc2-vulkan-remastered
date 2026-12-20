@@ -307,7 +307,9 @@ TEST_CASE("slideStep slides along a wall and only stops when boxed in") {
 	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.5f, wallEast, nx, ny));        // diagonal into the wall: slides north-ish, keeps x below 10
 	CHECK(nx < 10.0f);
 	CHECK(ny > 0.0f);
-	CHECK_FALSE(slideStep(9.9f, 0.0f, 0.5f, 0.0f, wallEast, nx, ny));   // head-on into the wall: no slide makes ground, so it is a (reported) stop
+	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.0f, wallEast, nx, ny));         // head-on into a long wall: follows it along the tangent instead of stopping
+	CHECK(nx == doctest::Approx(9.9f));
+	CHECK(ny != doctest::Approx(0.0f));
 	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.2f, wallEast, nx, ny));         // a shallow angle still slides
 	auto box = [](float, float) { return false; };
 	CHECK_FALSE(slideStep(0.0f, 0.0f, 1.0f, 0.0f, box, nx, ny));        // boxed in
@@ -318,8 +320,10 @@ TEST_CASE("slideStep slides along a wall and only stops when boxed in") {
 	CHECK(slideStep(15.0f, 0.45f, 0.0f, 0.5f, corner, nx, ny, 10.0f));   // standing at the edge, moving +y into the block: no angled step leaves it, the sideways slide does
 	CHECK(ny == doctest::Approx(0.45f));                    // no ground made forward, only sideways
 	CHECK(nx != doctest::Approx(15.0f));
-	auto longWall = [](float, float y) { return y < 0.5f; };              // blocked ahead for every x: no sideways escape, a stop
-	CHECK_FALSE(slideStep(15.0f, 0.45f, 0.0f, 0.5f, longWall, nx, ny, 10.0f));
+	auto longWall = [](float, float y) { return y < 0.5f; };              // blocked ahead for every x: no opening, but the ground alongside is free
+	CHECK(slideStep(15.0f, 0.45f, 0.0f, 0.5f, longWall, nx, ny, 10.0f));   // slideStep follows the wall tangent (Astra HIGH 12-19 #6)
+	CHECK(ny == doctest::Approx(0.45f));
+	CHECK(nx != doctest::Approx(15.0f));
 }
 
 TEST_CASE("slideStep keeps one side along a block: no shuffle when the near opening is on the reach boundary") {

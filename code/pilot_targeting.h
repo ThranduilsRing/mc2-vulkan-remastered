@@ -194,7 +194,7 @@ inline float distToVolume(const float p[3], bool cylinder, const float base[3], 
 		return std::max(0.0f, std::sqrt(ox * ox + oy * oy + oz * oz) - r);
 	}
 	const float dxy = std::max(0.0f, std::sqrt((base[0] - p[0]) * (base[0] - p[0]) + (base[1] - p[1]) * (base[1] - p[1])) - r);
-	const float dz = std::max(0.0f, std::max(base[2] - p[2], p[2] - (base[2] + h)));
+	const float dz = std::max({0.0f, base[2] - p[2], p[2] - (base[2] + h)});
 	return std::sqrt(dxy * dxy + dz * dz);
 }
 

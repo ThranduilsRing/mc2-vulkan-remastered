@@ -295,6 +295,13 @@ inline bool slideStep(float px, float py, float vx, float vy, Passable&& passabl
 			nx = px + (-fy * sd) * len * 0.6f; ny = py + (fx * sd) * len * 0.6f;
 			return true;
 		}
+		// No opening within reach: a wall longer than the search still has free ground alongside it. Follow the wall (tangent step,
+		// left first, a fixed order so the side never flips) instead of stopping dead head-on.
+		for (int si = 0; si < 2; ++si) {
+			const float sd = si == 0 ? 1.0f : -1.0f;
+			const float tx = px + (-fy * sd) * len * 0.6f, ty = py + (fx * sd) * len * 0.6f;
+			if (passable(tx, ty)) { nx = tx; ny = ty; return true; }
+		}
 	}
 	return false;
 }
