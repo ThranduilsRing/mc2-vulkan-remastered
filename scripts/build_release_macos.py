@@ -251,12 +251,14 @@ def copy_engine_tarball(archive: Path, stage: Path) -> int:
     count = 0
     with tarfile.open(archive, "r|*") as source:
         for member in source:
-            name = member.name.removeprefix("./")
+            name = member.name.replace("\\", "/").removeprefix("./")
             if not member.isfile() or name in FOREIGN_NAMES or name.startswith("shaders/") or is_data(name):
                 continue
             if release_asset_guard._unsafe(name):
                 raise SystemExit(f"[macos-release] unsafe archive path {name} in {archive.name}")
             target = stage / name
+            if not target.resolve().is_relative_to(stage.resolve()):
+                raise SystemExit(f"[macos-release] archive path {name} in {archive.name} resolves outside the staging directory")
             target.parent.mkdir(parents=True, exist_ok=True)
             with source.extractfile(member) as stream, target.open("wb") as sink:
                 shutil.copyfileobj(stream, sink, 1 << 20)

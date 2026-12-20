@@ -1072,3 +1072,31 @@ def test_nightly_install_dir_is_under_gate_eroot():
     src = (Path(laptop_gate.__file__)).read_text(encoding="utf-8")
     assert 'G + "/drv/E/mc2-installs/merge-gate"' in src
     assert 'G + "/mc2-installs/merge-gate"' not in src
+
+
+def _spy_port_smoke(monkeypatch):
+    called = []
+    monkeypatch.setattr(laptop_gate, "port_smoke_main", lambda a: called.append(a) or 0)
+    return called
+
+
+def test_port_smoke_dry_run_is_refused_before_any_side_effect(monkeypatch):
+    called = _spy_port_smoke(monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["laptop_gate.py", "port-smoke", "--branch", "B", "--dry-run", "--clean-build"])
+    with pytest.raises(SystemExit) as stopped:
+        laptop_gate.main()
+    assert stopped.value.code == 2 and called == []
+
+
+@pytest.mark.parametrize("make_src", [False, True])
+def test_missions_all_with_no_converted_mission_fails_before_provisioning(tmp_path, monkeypatch, make_src):
+    src = tmp_path / "src"
+    if make_src:
+        src.mkdir()   # exists but holds no mc1_*.fit
+    monkeypatch.setattr(laptop_gate, "laptop_probe", lambda tries=3: pytest.fail("provisioning reached"))
+    a = laptop_gate.argparse.Namespace(branch="B", missions="all", mission=[], missions_src=str(src), clean_build=False, play=None)
+    monkeypatch.setattr(laptop_gate.console_child, "run_console", lambda fn, *args, **kw: "0" * 40 + "\n")
+    with pytest.raises(SystemExit, match="no converted mc1_"):
+        laptop_gate.port_smoke_main(a)
+    with pytest.raises(SystemExit, match="no converted mc1_"):
+        laptop_gate.port_stage_files(src, ["all"])

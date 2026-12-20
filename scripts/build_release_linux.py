@@ -218,17 +218,27 @@ def main() -> int:
             for archive in data_zips(args.zip_dir):
                 copy_zip(archive, stage, lambda n: not is_data(n))
         write_install_notes(stage, args.zip_dir, args.bundle_data)
-        rows = tar_stage(stage, args.out / name)
+        # Build beside the published files and replace them only after the guard passes: a rejected
+        # rerun must not destroy the previous valid release.
+        partial = args.out / (".partial-" + name)
+        rows = tar_stage(stage, partial)
     tarball = args.out / name
     manifest = args.out / (name + ".manifest.txt")
-    manifest.write_text("".join(f"{digest}  {size:>12}  {path}\n" for path, size, digest in rows), encoding="utf-8")
-    violations = release_asset_guard.scan(tarball, extra_executables=())
-    if args.bundle_data and STOCK_PAK not in {path for path, _, _ in rows}:
-        violations.append(f"{STOCK_PAK}: a data-included bundle must carry the stock pak")
-    for violation in violations:
-        print(f"[linux-release] guard: {violation}")
-    if violations:
-        return 1
+    partial_manifest = args.out / (".partial-" + name + ".manifest.txt")
+    try:
+        partial_manifest.write_text("".join(f"{digest}  {size:>12}  {path}\n" for path, size, digest in rows), encoding="utf-8")
+        violations = release_asset_guard.scan(partial, extra_executables=())
+        if args.bundle_data and STOCK_PAK not in {path for path, _, _ in rows}:
+            violations.append(f"{STOCK_PAK}: a data-included bundle must carry the stock pak")
+        for violation in violations:
+            print(f"[linux-release] guard: {violation}")
+        if violations:
+            return 1
+        os.replace(partial, tarball)
+        os.replace(partial_manifest, manifest)
+    finally:
+        partial.unlink(missing_ok=True)
+        partial_manifest.unlink(missing_ok=True)
     print(f"[linux-release] guard PASS {name} ({tarball.stat().st_size} bytes, {len(rows)} files)")
     print(f"[linux-release] manifest {manifest}")
     return 0

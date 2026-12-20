@@ -412,7 +412,9 @@ def port_stage_files(src, specs):
     """Names under src to stage for the converted MC1 missions: every <stem>.* file plus the shared mc1_*.abi scripts and warriors/mc1_* brains.
     specs: stems and/or 'all' (every mc1_* stem that has a .fit). A stem with no .fit raises SystemExit."""
     src = Path(src)
-    have = {p.stem for p in src.glob("mc1_*.fit")}
+    have = {p.stem for p in src.glob("mc1_*.fit")} if src.is_dir() else set()
+    if "all" in specs and not have:   # 'all' must never certify zero missions (only the stock control would run)
+        sys.exit(f"port-smoke: --missions all found no converted mc1_*.fit in {src}")
     stems = sorted(have) if "all" in specs else list(dict.fromkeys(specs))
     for st in stems:
         if st not in have:
@@ -1645,6 +1647,9 @@ def port_smoke_main(a):
     branch = a.branch
     head = console_child.run_console(subprocess.check_output, ["git", "rev-parse", branch], text=True).strip()
     w = "port-" + head[:8]
+    specs = [x for x in a.missions.split(",") if x] + [m for m in a.mission if m.startswith("mc1_")]
+    if specs:
+        port_stage_files(a.missions_src, specs)   # a missing source or an empty 'all' fails here, before the laptop is touched
     ok, detail = laptop_probe(tries=3)
     if not ok:
         print(f"port-smoke INFRA: laptop unreachable at {HOST}: {detail}", flush=True)
@@ -1660,7 +1665,6 @@ def port_smoke_main(a):
         return INFRA_RC
     stage = []
     if a.missions or a.mission:
-        specs = [x for x in a.missions.split(",") if x] + [m for m in a.mission if m.startswith("mc1_")]
         stems, names = port_stage_files(a.missions_src, specs) if specs else ([], [])
         if names:
             PC_TMP.mkdir(parents=True, exist_ok=True)
@@ -1781,6 +1785,8 @@ def main():
     if a.window == "port-smoke":
         if not a.branch:
             ap.error("port-smoke needs --branch")
+        if a.dry_run:   # port_smoke_main pushes, builds, deploys and launches: there is no side-effect-free plan
+            ap.error("port-smoke has no --dry-run (it pushes the branch, builds and runs tests on the laptop)")
         return port_smoke_main(a)
     if not a.window:
         ap.error("window required")
