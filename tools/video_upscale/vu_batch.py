@@ -64,7 +64,7 @@ def pid_alive(pid):
         h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if h: ctypes.windll.kernel32.CloseHandle(h)
         return bool(h)
-    try: os.kill(pid, 0)
+    try: os.kill(pid, 0)  # background-launch: allow POSIX-only branch (nt returned above); standalone Linux box script cannot import smoke_lib
     except ProcessLookupError: return False
     except PermissionError: return True
     except OSError: return False
