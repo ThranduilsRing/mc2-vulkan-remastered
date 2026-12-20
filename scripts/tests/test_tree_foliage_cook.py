@@ -220,3 +220,44 @@ def test_voxelize_conserves_alpha_weighted_card_area():
     half = TEX.copy(); half[:, :4, 3] = 0
     area2 = c.voxelize_leaf_area([lm], {0: half}, org, cell, dims)
     assert np.isclose(area2.sum(), cards['weight'].sum() / 2, rtol=2e-2)
+
+
+# --------------------------------------------------------------------------- tet canopy proxy, per-tet sigma fit (TT-2b)
+def _random_sun_rays(p, n, seed):
+    rng = np.random.default_rng(seed)
+    lo, hi = p['verts'].min(0), p['verts'].max(0)
+    out = []
+    for _ in range(n):
+        d = rng.normal(size=3)
+        d /= np.linalg.norm(d)
+        o = (lo + hi) / 2 - d * 20 + rng.uniform(-1, 1, 3) * (hi - lo) / 2
+        out.append((o, d))
+    return out
+
+
+def test_chord_matrix_times_sigma_is_the_optical_depth():
+    p = _box_density(3, rho=0.5)
+    p['sigma'] = np.random.default_rng(2).uniform(.1, 1., len(p['tets'])).astype(np.float32)
+    for o, d in _random_sun_rays(p, 6, 3):
+        L = c.chord_matrix(p, o[None], d)
+        assert np.isclose(L @ p['sigma'].astype(np.float64), c.proxy_optical_depth(p, o[None], d)[0])
+
+
+def test_fit_sigma_recovers_a_known_per_tet_density_on_held_out_rays():
+    truth = _box_density(3, rho=0.4)
+    truth['sigma'] = np.random.default_rng(4).uniform(.05, .8, len(truth['tets'])).astype(np.float32)
+
+    def sample(seed):
+        rs = _random_sun_rays(truth, 150, seed)
+        L = c.sp.vstack([c.chord_matrix(truth, o[None], d) for o, d in rs]).tocsr()
+        return L, np.exp(-(L @ truth['sigma'].astype(np.float64)))
+    L, T = sample(10)
+    start = _box_density(3, rho=0.4)
+    fit = c.fit_sigma(start, L, T)
+    assert (fit['sigma'] > 0).all() and fit['sigma'].dtype == np.float32
+    Le, Te = sample(11)
+    hit = np.asarray(Le.sum(1)).ravel() > 0
+    err = np.abs(np.exp(-(Le @ fit['sigma'].astype(np.float64))) - Te)[hit]
+    prior = np.abs(np.exp(-(Le @ start['sigma'].astype(np.float64))) - Te)[hit]
+    assert err.max() < .05 and err.mean() < prior.mean() / 4
+    assert np.array_equal(fit['dens'], start['dens'])          # the voxel density prior stays in the file
