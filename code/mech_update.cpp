@@ -15,6 +15,7 @@
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "gos_profiler.h"
+#include "vehicle_crush.h"
 
 // MC2_GPU_CULL_LIFECYCLE=1 routes AI canBeSeen() combat gates to GPU-lagged visibility (same env var as objmgr.cpp).
 // Read at static-init like the other readers, before any in-main env application.
@@ -275,6 +276,30 @@ long BattleMech::update (void)
 					vel = glm::vec3(0.0f);
 					setVelocity(vel);
 					mc2::pilot::noteBlocked(this, wantedPosition.x, wantedPosition.y);
+				}
+			}
+			// A mech never walks through a vehicle it cannot crush (heavier than half its tonnage): stop short of it.
+			if (!isDestroyed() && (newPosition.x != position.x || newPosition.y != position.y))
+			{
+				for (long mi = 0; mi < ObjectManager->getNumMovers(); ++mi)
+				{
+					MoverPtr other = ObjectManager->getMover(mi);
+					if (!other || other == this || other->getObjectClass() != GROUNDVEHICLE || other->isDestroyed() || !other->getExists())
+						continue;
+					if (mc2::collision::vehicleContact(getTonnage(), other->getTonnage()) != mc2::collision::VehicleContact::Block)
+						continue;
+					const glm::vec3 op = other->getPosition();
+					const float r = other->getExtentRadius() + getExtentRadius();
+					const float nd = (newPosition.x - op.x) * (newPosition.x - op.x) + (newPosition.y - op.y) * (newPosition.y - op.y);
+					const float cd = (position.x - op.x) * (position.x - op.x) + (position.y - op.y) * (position.y - op.y);
+					if (nd < r * r && nd < cd)   // closing inside the pair's extent: moving apart stays free
+					{
+						newPosition = position;
+						vel = glm::vec3(0.0f);
+						setVelocity(vel);
+						if (mc2::pilot::isPossessed(this)) mc2::pilot::noteBlocked(this, op.x, op.y);
+						break;
+					}
 				}
 			}
 			if ((getMoveType() == MOVETYPE_AIR) &&

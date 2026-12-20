@@ -1418,7 +1418,7 @@ void updateCamera(GameCamera& cam) {
 	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
 	const float target = legsYaw + (drawn ? drawn->torsoRotation : g.mech->torsoRotation);   // the torso heading AS DRAWN: the tick's own twist against the blended legs sawtoothed by the leg turn every tick of a pivot; measured with projectZ: azimuth L looks along the legs heading L; the camera follows the torso heading
 	if (!g.camValid) { g.camYaw = target; g.camValid = true; }
-	const float d = std::fmod(target - g.camYaw + 540.0f, 360.0f) - 180.0f;
+	const float d = mc2::pilot::angleDeltaDeg(target, g.camYaw);   // fmod of a negative sum returned a delta outside +-180 when the yaw had drifted far past a wrap
 	g.camYaw += (g.view == View::Cockpit ? 1.0f : kYawFollow) * d;   // the cockpit looks exactly where the torso points
 	const float yawRad = glm::radians(g.camYaw);
 	const glm::vec2 look(std::sin(yawRad), -std::cos(yawRad));   // world heading the camera looks along
