@@ -240,9 +240,7 @@ void installHooks(const Hooks& hooks) { g_hooks = hooks; }
 void extractRender() { if (g_hooks.extract) g_hooks.extract(); }
 void beginFrameDraw() {
     if (mc2::warmup::warming()) return;   // a warm-up frame banks no tick and starts no worker job: the sim has not started
-    if (g_hooks.kick) g_hooks.kick();
-    if (g_inFlight.load(std::memory_order_acquire) && mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">() >= 2)
-        g_renderFence.store(true, std::memory_order_release);
+    if (g_hooks.kick) g_hooks.kick();   // runOnWorker armed the fence: a tick that already finished still holds it
     jitterSleep();
 }
 void joinTail() { if (g_hooks.join) g_hooks.join(); }
@@ -255,6 +253,8 @@ void runOnWorker(std::function<void()> job) {
         g_worker.job = std::move(job);
         g_worker.posted = true;
         g_inFlight.store(true, std::memory_order_release);
+        // Armed before the worker can run and held until waitWorker, so the audit does not depend on the tick's speed.
+        if (mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">() >= 2) g_renderFence.store(true, std::memory_order_release);
     }
     g_worker.cv.notify_all();
 }

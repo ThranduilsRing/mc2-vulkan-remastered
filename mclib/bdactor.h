@@ -862,7 +862,9 @@ class TreeAppearance : public ObjectAppearance
 		bool drawRecordCurrent() const;
 		void captureDrawRecord() override;
 		virtual void touch() override;
-		void selectActiveLOD();  // TREE-OVERRIDE-LOD-MVP: per-frame distance LOD pick (update+touch)
+		void selectActiveLOD();  // TREE-OVERRIDE-LOD-MVP: per-frame distance LOD pick (update+touch); instance-local, marks rtTreeRecipePending_
+		void commitRtTreeRecipe();  // serial: publishes a pending LOD switch to the shared RT tree recipe registry
+		bool rtTreeRecipePending_ = false;
 		// Fixed terrain tilt is a pose; the owner supplies actual falling motion.
 		bool shadowIsMoving() const { return shadowMoving; }
 		void setShadowMoving(bool moving)

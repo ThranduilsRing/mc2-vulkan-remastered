@@ -207,9 +207,12 @@ void ShadowMechCasters::stage(uint64_t epoch) {
     const VkBuffer oldInst = instBuf_[parity].get(), oldBone = boneBuf_[parity].get();
     {
         ZoneScopedN("MechStage.Ensure");
-        if (!ensureBuffer(instBuf_[parity], instCap_[parity], instBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.mechInst") ||
-            !ensureBuffer(boneBuf_[parity], boneCap_[parity], boneBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.mechBone")) return;
-        if (instBuf_[parity].get() != oldInst || boneBuf_[parity].get() != oldBone) writeDescriptors(parity);
+        const bool sized = ensureBuffer(instBuf_[parity], instCap_[parity], instBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.mechInst") &&
+                           ensureBuffer(boneBuf_[parity], boneCap_[parity], boneBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.mechBone");
+        // A buffer replaced before the other failed to grow still needs its descriptors on the next stage of this parity.
+        if (instBuf_[parity].get() != oldInst || boneBuf_[parity].get() != oldBone) descDirty_[parity] = true;
+        if (!sized) return;
+        if (descDirty_[parity]) { writeDescriptors(parity); descDirty_[parity] = false; }
     }
     { ZoneScopedN("MechStage.BoneUpload"); if (!boneBuf_[parity].upload(feed.bones64, boneBytes)) return; }
 

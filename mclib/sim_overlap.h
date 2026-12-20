@@ -53,10 +53,10 @@ void assertSimQuiescent(std::string_view site);     // render side: reads live s
 inline void assertMainThread(std::string_view site) { assertOwner(Owner::Main, site); }  // sound/ABL/RNG entry points
 void beginFrameDraw(); // main thread: bank and kick after native recording (no-op if not eligible)
 
-// MC2_SIM_OVERLAP_AUDIT>=2: "render owns" fence. From beginFrameDraw until waitWorker the frame thread draws the
+// MC2_SIM_OVERLAP_AUDIT>=2: "render owns" fence. From the job post (runOnWorker) until waitWorker the frame thread draws the
 // snapshot only; a live GameObject read on Main inside that window is a violation even if the tick already finished.
 // Audit levels 3..52 sleep 0..(value-2) ms (private RNG) at tick start and before DrawScreen.
-extern std::atomic<bool> g_renderFence;   // armed at audit level >=2 while a tick was kicked this frame
+extern std::atomic<bool> g_renderFence;   // armed at audit level >=2 from the job post until the join
 void fenceRead(std::string_view site);
 // The sim tick of the last render extract (Main, sim quiescent). Diagnostics that run on any thread while a tick is in
 // flight (GPU breadcrumbs) stamp this, never the live `turn`.
