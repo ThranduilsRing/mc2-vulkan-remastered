@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 447
+gate_count: 448
 registry_entry_count: 120
-verified_count: 434
+verified_count: 435
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -1886,6 +1886,14 @@ flags:
     owner: code
     doc: "Dev-only mission test cinematic skip; direct mission harness skips briefing."
     smoke_passthrough: true
+    verified: true
+  - name: MC2_PRECOOK_RIG_BLOB
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: mech
+    doc: "Mech rig blob cache: 0 = extract each load, 1 = read cache, 2 = verify (read + extract + compare)."
+    range: {lo: 0, hi: 2, style: clamp}
     verified: true
   - name: MC2_PRESENTATION_DISABLED
     kind: Bool
