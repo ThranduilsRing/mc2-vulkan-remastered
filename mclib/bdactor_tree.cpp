@@ -373,6 +373,7 @@ long TreeAppearance::update (bool animate)
 	// and touch() — registered trees take the touch() skip path every frame, so
 	// selecting only in update() froze activeLOD at first registration.
 	selectActiveLOD();
+	commitRtTreeRecipe();
 
 	glm::quat rot;
 	float yawAngle = (rotation * DEGREES_TO_RADS) + (yaw * DEGREES_TO_RADS);
@@ -757,7 +758,8 @@ void TreeAppearance::selectActiveLOD()
 	if (_wantLOD != activeLOD) {
 		mc2::lodpop::census().note(mc2::lodpop::Kind::Tree, _eyeMeters);   // ENGINE-ARCH-02.5: log only
 		activeLOD = _wantLOD;
-		GpuStaticPropRegistry::setRtTreeRecipe(getShadowCasterRecipeIndex(), getStaticRecipeIndex());
+		// The touch prepass runs this on worker threads: the shared RT recipe registry is updated by commitRtTreeRecipe() on the serial side.
+		rtTreeRecipePending_ = true;
 		// Only force a full re-bake if the target LOD isn't already registered+baked.
 		// Switching between pre-registered LODs (shared LOD0 light slot) needs NO
 		// re-bake — stay on the cheap touch() path; markVisible(staticReg[activeLOD])
@@ -766,6 +768,13 @@ void TreeAppearance::selectActiveLOD()
 		if (!staticReg[activeLOD].registered)
 			needsFullBakeNextFrame = true;
 	}
+}
+
+void TreeAppearance::commitRtTreeRecipe()
+{
+	if (!rtTreeRecipePending_) return;
+	rtTreeRecipePending_ = false;
+	GpuStaticPropRegistry::setRtTreeRecipe(getShadowCasterRecipeIndex(), getStaticRecipeIndex());
 }
 
 void TreeAppearance::destroy (void)

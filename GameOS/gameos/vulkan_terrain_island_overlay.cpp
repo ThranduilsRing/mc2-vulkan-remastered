@@ -496,6 +496,16 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
         vkUpdateDescriptorSets(s->device,1,&w,0,nullptr); t.bound[par]=view;
     }
 
+    // The frame ring grew after this frame's terrain run bound set[par] (its live submit was excluded from the wait above, and its deferred record
+    // still uses the old buffer): the set must not be rewritten now. Skip the overlay for this one growth frame; the next frame binds the new buffer.
+    if (s->setBoundFrame[par] == frameNo) {
+        bool stale = s->ringBound[par][0] != uboSpan.buffer;
+        for (uint32_t k = 0; k < 3; ++k) stale = stale || s->ringBound[par][1 + k] != lpSpans[k].buffer;
+        if (stale) {
+            vlog("[VK_TERRAIN_OVERLAY] LOUD: frame ring grew after the terrain bound set %u this frame; overlay skipped for this frame.", par);
+            return 0;
+        }
+    }
     sync_ring_bindings(s, par, uboSpan, lpSpans);
 
     VkCommandBuffer cb = o->cbuf[par];

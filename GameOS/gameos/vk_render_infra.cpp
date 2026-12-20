@@ -649,6 +649,11 @@ struct Recipe {
         }
         info.pName="main"; info.pSpecializationInfo=nullptr; info.pNext=nullptr; stages.push_back(info);
     }
+    // The capture saw LatestStages' temporary modules (destroyed when graphics()/compute() return): keep the caller's live handles.
+    void keepCallerModules(std::span<const VkPipelineShaderStageCreateInfo> caller) {
+        for(size_t i=0;i<stages.size() && i<caller.size();++i) stages[i].module=caller[i].module;
+        wire();
+    }
     void capture(const VkGraphicsPipelineCreateInfo& in) {
         g=in;
         for(uint32_t i=0;i<in.stageCount;++i) stage(in.pStages[i]);
@@ -896,7 +901,7 @@ static uint32_t shaderTotal(uint32_t done) { const uint32_t m=mc2vk::warm::stats
 VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
     if (frame == UINT64_MAX) frame = getOrCreateEngineVulkanContext().tracker().frameNo();
     auto& s=state(); std::unique_lock lock(s.mutex); const auto begin=std::chrono::steady_clock::now();
-    std::vector<VkGraphicsPipelineCreateInfo> updated(info,info+n);
+    const VkGraphicsPipelineCreateInfo* const caller=info; std::vector<VkGraphicsPipelineCreateInfo> updated(info,info+n);
     std::vector<std::vector<VkPipelineShaderStageCreateInfo>> stages(n); LatestStages latest;
     for(uint32_t i=0;i<n;++i) {
         stages[i].assign(info[i].pStages,info[i].pStages+info[i].stageCount);
@@ -924,7 +929,7 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
     if(feedback) { feedback->report("graphics",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }   // the recipe below captures the caller's chain, not the feedback struct
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(); s.creationMs+=ms; s.creations+=n; s.dirty=true; mc2_hitch2::stats().pipelineCreates.fetch_add(n,std::memory_order_relaxed);
-    for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->capture(info[i]);
+    for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->capture(info[i]); r->keepCallerModules({caller[i].pStages,caller[i].stageCount});
         if(warmEntries[i]) { r->warmKey=mc2vk::warm::keyOf(*warmEntries[i]); mc2vk::warm::created(std::move(warmEntries[i])); } breadcrumb("pipeline","graphics",r->hash,VK_NULL_HANDLE,frame); const uint64_t token=++nextPipelineToken; pipelineTokens()[out[i]]=token; recipes()[token]=std::move(r); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CREATE v1] kind=graphics count={:d} ms={:.3f} frame={:d}\n",mc2::fmt::as_u32(n),ms,mc2::fmt::as_u64(frame));
     return result;
@@ -932,7 +937,7 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
 VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
     if (frame == UINT64_MAX) frame = getOrCreateEngineVulkanContext().tracker().frameNo();
     auto& s=state(); std::unique_lock lock(s.mutex); const auto begin=std::chrono::steady_clock::now();
-    std::vector<VkComputePipelineCreateInfo> updated(info,info+n); LatestStages latest;
+    const VkComputePipelineCreateInfo* const caller=info; std::vector<VkComputePipelineCreateInfo> updated(info,info+n); LatestStages latest;
     for(auto& item:updated) if(const auto result=latest.update(item.stage); result!=VK_SUCCESS) { std::fill(out,out+n,VK_NULL_HANDLE); return result; }
     std::vector<mc2vk::warm::EntryPtr> warmEntries(n);
     for(uint32_t i=0;i<n;++i) warmEntries[i]=mc2vk::warm::captureCompute(updated[i],warmShaderLookup());
@@ -953,7 +958,7 @@ VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipeline
     if(feedback) { feedback->report("compute",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(); s.creationMs+=ms; s.creations+=n; s.dirty=true; mc2_hitch2::stats().pipelineCreates.fetch_add(n,std::memory_order_relaxed);
-    for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->isCompute=true; r->c=info[i]; r->stage(info[i].stage);
+    for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->isCompute=true; r->c=info[i]; r->stage(info[i].stage); r->keepCallerModules({&caller[i].stage,1});
         if(warmEntries[i]) { r->warmKey=mc2vk::warm::keyOf(*warmEntries[i]); mc2vk::warm::created(std::move(warmEntries[i])); } if(info[i].pNext) r->reloadable=false; breadcrumb("pipeline","compute",r->hash,VK_NULL_HANDLE,frame); const uint64_t token=++nextPipelineToken; pipelineTokens()[out[i]]=token; recipes()[token]=std::move(r); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CREATE v1] kind=compute count={:d} ms={:.3f} frame={:d}\n",mc2::fmt::as_u32(n),ms,mc2::fmt::as_u64(frame)); return result;
 }
@@ -988,8 +993,13 @@ VkPipeline wireframeTwin(VkPipeline fill) {
         r.wire();
         VkGraphicsPipelineCreateInfo g=r.g;
         VkPipelineRasterizationStateCreateInfo rs=r.rs; rs.polygonMode=VK_POLYGON_MODE_LINE; g.pRasterizationState=&rs;
+        // The recipe holds the caller's modules; a reloaded shader reaches the twin through LatestStages, as for any later variant.
+        std::vector<VkPipelineShaderStageCreateInfo> stages(r.stages); LatestStages latest;
+        VkResult result=VK_SUCCESS;
+        for(auto& stage:stages) if(result==VK_SUCCESS) result=latest.update(stage);
+        g.pStages=stages.data();
         VkPipeline twin=VK_NULL_HANDLE;
-        const VkResult result=vkCreateGraphicsPipelines(s.dev,s.cache,1,&g,nullptr,&twin);
+        if(result==VK_SUCCESS) result=vkCreateGraphicsPipelines(s.dev,s.cache,1,&g,nullptr,&twin);
         if(result==VK_SUCCESS) r.line=twin;
         else { r.wireFailed=true; if(mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[WIREFRAME_TWIN] line pipeline failed: result {}\n",mc2::fmt::as_u32(result)); }
     }

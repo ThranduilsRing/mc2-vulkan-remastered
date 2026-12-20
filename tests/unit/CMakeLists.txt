@@ -238,6 +238,8 @@ add_executable(mc2_tests
     test_visibility_history.cpp # native actor visibility: paired IDs, lagged tiers, OR, stale fail-open
     test_texture_sources.cpp    # session source admission, strong refs, mission scopes, no renderer
     test_tick_commit.cpp
+    test_sim_overlap_fence.cpp  # Astra HIGH #26: audit fence armed for a job finished before beginFrameDraw
+    test_astra_high_1219.cpp  # Astra HIGH 12-19 #51 #57 #73: mech caster descriptors, pool retire, tree RT recipe off the worker
     test_draw_record_threads.cpp  # census counters: 2 writers + flusher (TSan)
     test_actor_pool.cpp  # session-owned typed actor pool: spawn/retire/reuse, stale IDs, render-packet deferred destruction (offline)
     ${MC2_WORKTREE_ROOT}/code/tick_commit.cpp
@@ -1244,6 +1246,17 @@ mc2_height_slice(tree_recovery_gate mclib/bdactor_render.cpp
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tree_recovery_gate.inc" CONTENT "${tree_recovery_gate}")
 target_sources(mc2_tests PRIVATE test_tree_bake_recovery.cpp)
 set_source_files_properties(test_tree_bake_recovery.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+# Astra HIGH 12-19: the real source text of each fixed block, compiled against a fake context (test_astra_high_1219.cpp).
+mc2_height_slice(astra_mech_desc GameOS/gameos/vulkan_shadow_mech_casters.cpp
+    "    const VkBuffer oldInst = instBuf_[parity].get(), oldBone = boneBuf_[parity].get();" "    { ZoneScopedN(\"MechStage.BoneUpload\")")
+mc2_height_slice(astra_pool_retire GameOS/gameos/vulkan_terrain_island_run.cpp
+    "    // A reload reuses the parked island:" "    if (!s->colorRes || !s->normalRes || !s->depthRes) return;")
+mc2_height_slice(astra_tree_lod mclib/bdactor_tree.cpp
+    "	if (_wantLOD != activeLOD) {" "		if (!staticReg[activeLOD].registered)\n			needsFullBakeNextFrame = true;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/astra_mech_desc.inc" CONTENT "${astra_mech_desc}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/astra_pool_retire.inc" CONTENT "${astra_pool_retire}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/astra_tree_lod.inc" CONTENT "${astra_tree_lod}")
+set_source_files_properties(test_astra_high_1219.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(terrain_anim_access mclib/appear.h "    mc2::sim::UnitAnimState& unitAnim(" "    auto simulationAnimation()")
 mc2_height_slice(terrain_tick mclib/bdactor_update.cpp "    if (!simPresentationPass || !simulationOwned()) {" "        if (simulationOwned() || mc2::overlap::onSimWorker())")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_anim_access.inc" CONTENT "${terrain_anim_access}")

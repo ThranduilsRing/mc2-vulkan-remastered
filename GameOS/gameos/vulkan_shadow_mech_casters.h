@@ -87,6 +87,7 @@ private:
     uint64_t iboIndexCount_ = 0;
     VkBuffer vertexBuf_ = VK_NULL_HANDLE, indexBuf_ = VK_NULL_HANDLE;   // borrowed from the mech island (device-local, shared)
     VkDeviceSize instCap_[kMaxFramesInFlight] = {}, boneCap_[kMaxFramesInFlight] = {};
+    bool descDirty_[kMaxFramesInFlight] = {};   // a parity buffer changed since its descriptors were last written (survives a failed stage)
     std::vector<Mc2MechDrawRun> runs_;   // the runs that passed validation this epoch
     MechSkinPass skin_;                  // compute pre-skin of the staged instances; the casters read its regions through the 0x80 instance flag
     std::vector<uint8_t> skinInstances_; // the instance records uploaded this epoch (the feed copy plus the pre-skin flags)

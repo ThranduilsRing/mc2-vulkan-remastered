@@ -180,8 +180,11 @@ static void warm_command_buffers(TerrainIsland* s, int w, int h) {
         mc2vk::VulkanContext& rctx = mc2vk::getOrCreateEngineVulkanContext();
         for (uint32_t i = 0; i < mc2vk::kMaxFramesInFlight; ++i) {
             const auto t = mc2vk::GpuTicket::both(mc2vk::GpuTicket::both(s->submitted[i], s->ovlSubmitted[i]), s->clearSubmitted[i]);
-            if (!rctx.wait(t, 5000000000ull, "terrain prewarm pool retire"))
-                vlog("[VK_TERRAIN_ISLAND] LOUD: prewarm pool retire wait timed out (5 s) for slot %u; pools %u/%u", i, i, mc2vk::kMaxFramesInFlight + i);
+            if (!rctx.wait(t, 5000000000ull, "terrain prewarm pool retire")) {
+                // A pool with a pending command buffer must not be reset or re-recorded: skip the warm-up (the first frames pay it instead).
+                vlog("[VK_TERRAIN_ISLAND] LOUD: prewarm pool retire wait timed out (5 s) for slot %u; pools %u/%u; warm-up skipped", i, i, mc2vk::kMaxFramesInFlight + i);
+                return;
+            }
         }
     }
     for (uint32_t i = 0; i < 2 * mc2vk::kMaxFramesInFlight; ++i) {

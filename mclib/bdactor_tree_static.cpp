@@ -54,6 +54,7 @@ void TreeAppearance::touch()
 	}
 
 	selectActiveLOD();  // re-evaluate LOD every frame on the skip path
+	commitRtTreeRecipe();
 	// Stage 3.C: called by the outer-skip gate instead of update() when this
 	// tree is registered and stable. Re-submits the cached lightData_ (set
 	// during the last update() call) to get a fresh UBO slot index for this
@@ -106,7 +107,7 @@ void TreeAppearance::touch()
 }
 
 // FRAME-JOBS-2D: lock-free per-instance prep; runs on worker threads.
-// selectActiveLOD() reads per-instance state only (no shared mutation).
+// selectActiveLOD() writes per-instance state only; touchSerialCommit() publishes its RT recipe switch.
 // treeShape->Touch() is lock-free (verified: sets lastTurnTransformed only, tgl.cpp).
 void TreeAppearance::touchWorkerPrepass()
 {
@@ -125,6 +126,7 @@ void TreeAppearance::touchSerialCommit()
 		touchEntryDiagRollFrame(g_mc2FrameCounter.load(std::memory_order_relaxed));
 		++s_touchEntryDiag.serial_commit_hits;
 	}
+	commitRtTreeRecipe();   // the LOD switch the worker prepass picked
 
 	if (!treeShape) {
 		return;
