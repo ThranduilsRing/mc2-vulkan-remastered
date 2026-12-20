@@ -8,6 +8,7 @@
 #include <vector>
 #include <cmath>
 #include <random>
+#include <limits>
 #include "water_shore_cells.h"
 
 namespace shore_reference {
@@ -489,4 +490,60 @@ TEST_CASE("fog floor: the regional low ground under each vertex, rebuilt after a
     REQUIRE(store.setHeight(flat.data(), side));
     CHECK(floorAt(0, 0) == doctest::Approx(100.0f));
     CHECK(store.fogFloorMax() == doctest::Approx(100.0f));
+}
+
+TEST_CASE("terrain load: non-finite visual samples preserve the previous field") {
+    mc2terrain::TerrainFieldStore store;
+    std::vector<float> fine(16, 380.0f);
+    float mip = 390.0f;
+    REQUIRE(store.setVisualHeight(fine.data(), 4, &mip, 1));
+    const auto before = store.visualHeight();
+    const auto shore = store.waterShoreCells();
+    const auto version = store.visualHeightVersion();
+    for (float bad : {std::numeric_limits<float>::quiet_NaN(),
+                      std::numeric_limits<float>::infinity(),
+                      -std::numeric_limits<float>::infinity()}) {
+        fine[5] = bad;
+        CHECK_FALSE(store.setVisualHeight(fine.data(), 4, &mip, 1));
+        fine[5] = 380.0f;
+        CHECK_FALSE(store.setVisualHeight(fine.data(), 4, &bad, 1));
+        CHECK(store.visualHeight() == before);
+        CHECK(store.waterShoreCells() == shore);
+        CHECK(store.visualHeightVersion() == version);
+    }
+}
+
+TEST_CASE("terrain load: patch integer extremes reject without mutation") {
+    mc2terrain::TerrainFieldStore store;
+    const std::vector<float> heights(16, 0.0f);
+    REQUIRE(store.setHeight(heights.data(), 4));
+    const auto version = store.heightVersion();
+    const int huge = (std::numeric_limits<int>::max)();
+    float value = 1.0f;
+    CHECK_FALSE(store.patchHeight(&value, huge, 0, 1, 0, 4));
+    CHECK_FALSE(store.patchHeight(&value, 0, huge, 0, 1, 4));
+    CHECK_FALSE(store.patchHeight(&value, 0, 0, huge, 0, 4));
+    CHECK_FALSE(store.patchHeight(&value, 0, 0, 0, huge, 4));
+    CHECK(store.height() == heights);
+    CHECK(store.heightVersion() == version);
+    CHECK(store.takeHeightPatches().empty());
+}
+
+TEST_CASE("terrain load: saturated dirty queue covers subsequent updates") {
+    mc2terrain::TerrainFieldStore store;
+    const std::vector<float> heights(16, 0.0f);
+    REQUIRE(store.setHeight(heights.data(), 4));
+    float value = 1.0f;
+    for (int i = 0; i < 4096; ++i)
+        REQUIRE(store.patchHeight(&value, 0, 0, 0, 0, 4));
+    REQUIRE(store.patchHeight(&value, 3, 3, 0, 0, 4));
+    REQUIRE(store.patchHeight(&value, 2, 1, 0, 0, 4));
+    const auto patches = store.takeHeightPatches();
+    for (const auto point : {std::pair{0, 0}, std::pair{3, 3}, std::pair{2, 1}})
+        CHECK(std::any_of(patches.begin(), patches.end(), [&](const auto& p) {
+            return p.x0 <= point.first && point.first <= p.x1 &&
+                   p.y0 <= point.second && point.second <= p.y1;
+        }));
+    CHECK(store.height()[15] == value);
+    CHECK(store.takeHeightPatches().empty());
 }
