@@ -28,6 +28,16 @@
 #include "sim_speed.h"
 #include "waypoint_latch.h"
 
+// Mover::getDamage() is the GameObject stub (always 0): "damaged" means any armor location below its maximum.
+static bool moverBelowFullArmor( MoverPtr m )
+{
+	float cur[MAX_MOVER_ARMOR_LOCATIONS];
+	unsigned char mx[MAX_MOVER_ARMOR_LOCATIONS];
+	const int n = std::min<int>( m->numArmorLocations, MAX_MOVER_ARMOR_LOCATIONS );
+	for ( int i = 0; i < n; i++ ) { cur[i] = m->armor[i].curArmor; mx[i] = m->armor[i].maxArmor; }
+	return mc2::guiinput::belowFullArmor( cur, mx, n );
+}
+
 namespace {
 
 	// MC2_TERRAIN_PICK_PARITY: every 40 cursor-change frames compare the ray pick
@@ -150,7 +160,7 @@ bool MissionInterfaceManager::waypointDown()
 bool MissionInterfaceManager::waypointReleased()
 {
 	const auto& latch = mc2::input::waypointLatch();
-	return latch.released() || ( !latch.toggleMode() && gos_GetKeyStatus( WAYPOINT_KEY ) == KEY_RELEASED );
+	return latch.pendingRelease() || ( !latch.toggleMode() && gos_GetKeyStatus( WAYPOINT_KEY ) == KEY_RELEASED );
 }
 
 // ACCESS-04: did a click or a non-modifier key (other than the waypoint key) go down this frame?

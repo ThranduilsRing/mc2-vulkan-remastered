@@ -291,7 +291,7 @@ void MissionInterfaceManager::doDrag(bool bGui)
 	
 	else if ((gos_GetKeyStatus( KEY_LMOUSE ) == KEY_HELD)
 		&& !isDragging && ( !(dragStart.x == 0.f && dragStart.y == 0.f )
-		&& (dragStart.x != wPos.x && dragStart.y != wPos.y ) ) )
+		&& mc2::guiinput::dragMoved( dragStart.x, dragStart.y, wPos.x, wPos.y ) ) )
 	{
 		isDragging = TRUE;
 		dragEnd.x = userInput->getRawMouseX();
@@ -934,36 +934,7 @@ long MissionInterfaceManager::calcRotation()
 	
 
 	//Do it the MC1 way!
-	float slope = 0.0f;
-	if (fabs(screenPosGoal.x - screenPosMover.x) > Stuff::SMALL)
-		slope = fabs(screenPosGoal.y - screenPosMover.y) / fabs(screenPosGoal.x - screenPosMover.x);
-
-	long counter = 0;
-	long rotation = 0;
-	//while (slope > slopeTest[counter] && counter < 8)
-    // sebi: ORIG BUG FIX: thanks AddressSanitizer
-	while (counter < 8 && slope > slopeTest[counter])
-		counter++;
-	if (screenPosGoal.y < screenPosMover.y)
-	{
-		if (screenPosGoal.x < screenPosMover.x)	// quadrant 0
-			rotation = counter;
-		else							// quadrant 1
-			rotation = 8 + (8 - counter);
-	}
-	else
-	{
-		if (screenPosGoal.x > screenPosMover.x)	// quadrant 2
-		{
-			rotation = 16 + counter;
-		}
-		else							// quadrant 3
-		{
-			rotation = 24 + (8 - counter);
-			if (rotation == 32)
-				rotation = 0;
-		}
-	}
+	long rotation = mc2::guiinput::moveArrowRotation(screenPosGoal.x - screenPosMover.x, screenPosGoal.y - screenPosMover.y);
 
 	return rotation;
 }

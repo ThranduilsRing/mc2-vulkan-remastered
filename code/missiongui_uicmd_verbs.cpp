@@ -34,15 +34,11 @@ void damageObject (GameObjectPtr victim, float damage);   // missiongui_debugkey
 extern std::atomic<uint32_t> g_mc2FrameCounter;
 
 namespace {
-std::vector<long> s_pinned;   // select-object targets that are not movers (`select-object add <id>` keeps several); flags are re-asserted each frame (extract clears them)
+mc2::guiinput::VerbsState s_verbs;
+std::vector<long>& s_pinned = s_verbs.pinned;   // select-object targets that are not movers (`select-object add <id>` keeps several); flags are re-asserted each frame (extract clears them)
 
-struct WalkLeg {
-	bool active = false;
-	bool returning = false;
-	long partId = -1;
-	glm::vec3 origin{0.0f}, target{0.0f};
-	uint32_t startFrame = 0;
-} s_walk;
+using mc2::guiinput::WalkLeg;
+WalkLeg s_walk;
 
 constexpr uint32_t kWalkFrameCap = 6000;   // a leg that never arrives still turns around
 
@@ -242,6 +238,8 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 	}
 	return false;
 }
+
+void commandVerbsReset() { s_verbs.reset(); }   // mission load: part ids are reused, pins and legs are not carried over
 
 void MissionInterfaceManager::commandVerbsTick()
 {

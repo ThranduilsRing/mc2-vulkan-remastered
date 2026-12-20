@@ -28,6 +28,7 @@ public:
             toggle_ = false;
             wasDown_ = keyDown;
             spoiled_ = false;
+            if (released_) pending_ = true;
             return;
         }
         toggle_ = true;
@@ -42,11 +43,16 @@ public:
             }
         }
         wasDown_ = keyDown;
+        if (released_) pending_ = true;
     }
     // New mission / mission reset: waypoint state is mission-scoped, so nothing latched or pending carries over.
     void reset() { *this = WaypointLatch(); }
     bool latched() const { return latched_; }     // waypoint mode stays on without the key
     bool released() const { return released_; }   // waypoint mode ended this frame (toggle mode only)
+    // A release nobody took yet: survives frames where GUI input is suspended (movie, freeze) until the code that sends the
+    // waypoints calls consumeRelease().
+    bool pendingRelease() const { return pending_; }
+    void consumeRelease() { pending_ = false; }
     bool toggleMode() const { return toggle_; }
     bool held(bool keyDown) const { return keyDown || latched_; }
 
@@ -56,6 +62,7 @@ private:
     bool latched_ = false;
     bool released_ = false;
     bool toggle_ = false;
+    bool pending_ = false;
 };
 
 // The one latch the mission interface uses (main thread).
