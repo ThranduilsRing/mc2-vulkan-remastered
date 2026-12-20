@@ -49,7 +49,7 @@ def test_merge_sim_rows_make_exactly_one_install_copy(tmp_path, monkeypatch):
     """The real clone helper over three sim rows: ONE make-isolated-deploy, every row pointed at the same clone."""
     import pc_run
     c = pc_run.Ctx(tmp_path / "repo", tmp_path / "inst", tmp_path / "out", 4)
-    sim, _ = pc_run.sim_row_split([pc_run.plan(r, c) for r in ("smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")])
+    sim, _ = pc_run.sim_row_split([pc_run.plan(r, c) for r in ("smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_16")])
     copies = []
     monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: copies.append(cmd) if "make-isolated-deploy" in " ".join(map(str, cmd)) else 0)
     made = pc_run.clone_install_for(sim, c, None)
