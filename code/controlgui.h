@@ -152,7 +152,7 @@ class ControlGui
 		void update( bool bPaused, bool bLOS );
 		void initTacMapBuildings( unsigned char* data, int size ){ tacMap.initBuildings( data, size ); }
 		void initTacMap( unsigned char* data, int size ){ tacMap.init( data, size ); }
-		void initMechs();
+		void initMechs(bool preserveSelection = false);
 		void unPressAllVehicleButtons();
 		void disableAllVehicleButtons();
 		void addMover (MoverPtr mover);

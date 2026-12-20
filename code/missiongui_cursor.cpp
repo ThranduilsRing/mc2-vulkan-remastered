@@ -5,6 +5,10 @@
 #include "missiongui_shared_internal.h"
 #include "Gates/render_options.h"
 #include "jump_target.h"
+#include "cursor_selection_policy.h"
+#include "Gates/gate.h"
+#include "utils/mc2log.h"
+#include <vector>
 constexpr float ATTILA_FACTOR = 1.0f;
 constexpr float ATTILA_ROTATION_FACTOR = 4.1f;
 constexpr float ATTILA_THRESHOLD = 0.01f;
@@ -506,29 +510,28 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 	}
 	else if ( target->isCaptureable(Team::home->getId() ) && moverCount )
 	{
+		std::vector<mc2cursor::CaptureCandidate> candidates;
 		for ( int i = 0; i < Team::home->getRosterSize(); i++ )
 		{
 			Mover* pMvr = Team::home->getMover( i );
 			if ( pMvr->isSelected() && commanderIsHome(pMvr->getCommander()) )
 			{
-				if ((pMvr->getObjectClass() == BATTLEMECH) &&
-					(pMvr->getMoveType() == MOVETYPE_GROUND))
-				{
-					if ( target->getCaptureBlocker( pMvr) )
-					{
-						currentCursor = mState_XCAPTURE;
-						break;
-					}
-					else
-					{
-						currentCursor = mState_CAPTURE;
-					}
-				}
-				else
-				{
-					currentCursor = mState_XCAPTURE;
-				}
+				const bool groundMech = (pMvr->getObjectClass() == BATTLEMECH) &&
+					(pMvr->getMoveType() == MOVETYPE_GROUND);
+				candidates.push_back({ groundMech, groundMech && target->getCaptureBlocker( pMvr ) });
 			}
+		}
+		if (mc2::gate::get<"MC2_CURSOR_LOG">())
+		{
+			for (const auto& cand : candidates)
+				MC2_LOG(Ui, Info, "[CURSOR_LOG] capture candidate groundMech={} blocked={}", cand.groundMech, cand.blocked);
+		}
+		// GH-53: the verdict must not depend on roster order (see cursor_selection_policy.h).
+		switch (mc2cursor::captureVerdict(candidates.begin(), candidates.end()))
+		{
+			case mc2cursor::CaptureVerdict::Capture: currentCursor = mState_CAPTURE; break;
+			case mc2cursor::CaptureVerdict::XCapture: currentCursor = mState_XCAPTURE; break;
+			case mc2cursor::CaptureVerdict::None: break;
 		}
 	}	
 

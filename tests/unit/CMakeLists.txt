@@ -90,6 +90,7 @@ add_executable(mc2_tests
     test_unit_display.cpp
     test_support_craft.cpp
     test_jump_target.cpp
+    test_cursor_selection_policy.cpp
     test_path_work.cpp
     test_contact_pick.cpp
     test_contact_transitions.cpp

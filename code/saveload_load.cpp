@@ -1,3 +1,4 @@
+#include "Gates/gate.h"
 #include "veg_dumps.h"
 #include "../GameOS/gameos/gos_static_prop_registry.h"
 #include "steady_ticks.h"
@@ -608,7 +609,9 @@ void Mission::loadInterface(MissionLoadFrame& f) {
 		STOP(("Unable to open mission screen layout %s", static_cast<const char*>(missionScreenName)));
 	
 	missionInterface->init(&missionLoader);
-	missionInterface->initMechs();
+	missionInterface->initMechs(true);	// GH-53: objects already restored their saved selection
+	if (mc2::gate::get<"MC2_CURSOR_LOG">())
+		MC2_LOG(Ui, Info, "[CURSOR_LOG] quickload: selection preserved, cursor state={}", static_cast<long>(userInput->getMouseCursor()));
 	missionInterface->Load(&missionFile);
 	missionLoader.close();
 	

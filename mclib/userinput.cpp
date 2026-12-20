@@ -101,7 +101,12 @@ void MouseCursorData::initCursors (mc2::czstring cursorFileName)
 	}
 	gosASSERT(result == NO_ERR);
 
-	gosASSERT( numCursors < MAX_MOUSE_STATES );
+	if (numCursors < 0 || numCursors > MAX_MOUSE_STATES)
+	{
+		MC2_LOG(Ui, Error, "cursor file declares NumCursors = {}; the limit is {}, loading no cursors", static_cast<long>(numCursors), static_cast<long>(MAX_MOUSE_STATES));
+		numCursors = 0;
+		return;
+	}
 
 	cursorInfos = std::make_unique<StaticInfo[]>(numCursors);
 		
@@ -274,6 +279,8 @@ void UserInput::setMouseCursor (long state)
 		printf("Go Flash");
     */
 
+	if (mc2::gate::get<"MC2_CURSOR_LOG">() && mouseState != state)
+		MC2_LOG(Ui, Info, "[CURSOR_LOG] set state {} -> {} frame={}", static_cast<long>(mouseState), static_cast<long>(state), static_cast<long>(mouseFrame));
 	mouseState = state;
 	nativeCursorDirty = true;
 }

@@ -361,7 +361,7 @@ void ControlGui::removeMover (MoverPtr mover) {
     }
 }
 
-void ControlGui::initMechs()
+void ControlGui::initMechs(bool preserveSelection)
 {
 	forceGroupBar.removeAll();
 
@@ -377,7 +377,8 @@ void ControlGui::initMechs()
 		{
 			if (commanderIsHome(pMover->getCommander()))
 			{
-				pMover->setSelected( 1 );
+				if (!preserveSelection)
+					pMover->setSelected( 1 );
 		
 				addMover(pMover);
 			}
