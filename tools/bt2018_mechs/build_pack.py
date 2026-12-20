@@ -303,6 +303,20 @@ def _build_into(args, out: Path):
     return report
 
 
+def tree_hashes(root):
+    return {p.relative_to(root).as_posix(): sha256(p) for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def diff_trees(installed, fresh):
+    """Compare the real installed bytes (mod.json included) with a fresh build: missing, extra, differing."""
+    if not installed.is_dir():
+        return [f"missing: installed mod {installed}"]
+    a, b = tree_hashes(installed), tree_hashes(fresh)
+    return ([f"missing: {r}" for r in sorted(b.keys() - a.keys())]
+            + [f"extra: {r}" for r in sorted(a.keys() - b.keys())]
+            + [f"differs: {r}" for r in sorted(r for r in a.keys() & b.keys() if a[r] != b[r])])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--install", required=True)
@@ -320,10 +334,11 @@ def main():
     if args.check:
         with tempfile.TemporaryDirectory() as td:
             fresh = build(args, Path(td) / args.mod_id)
-            prev = json.loads((out / "content" / "report.json").read_text(encoding="utf-8"))
-            same = fresh["generated"] == prev["generated"] and fresh["assets"] == prev["assets"]
-            print("reproducible" if same else "DIFFERS from the existing build")
-            return 0 if same else 1
+            diffs = diff_trees(out, Path(td) / args.mod_id)
+            print("reproducible" if not diffs else "DIFFERS from the existing build")
+            for d in diffs[:20]:
+                print(f"  {d}")
+            return 0 if not diffs else 1
     report = build(args, out)
     for rel, h in {**report["generated"], **report["assets"]}.items():
         print(f"{h[:12]}  {rel}")
