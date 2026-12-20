@@ -95,3 +95,25 @@ def test_cli_fails_loud_on_a_missing_unit(tmp_path, capsys):
     assert rc == 2
     assert "overlord" in capsys.readouterr().err
     assert not (tmp_path / "x.txt").exists()
+
+
+@pytest.mark.parametrize("target", ["data/art/Buildings.csv", "data/tgl/VTOL2.ini", "data/new/showcase.txt"])
+def test_cli_refuses_an_output_inside_the_pack(tmp_path, capsys, target):
+    p = pack(tmp_path / "p", ROWS)
+    before = (p / "data" / "art" / "Buildings.csv").read_bytes()
+    rc = us.main(["--pack", str(p), "--anchor", "0,0", "--units", "VTOL2", "--out", str(p / target)])
+    assert rc == 2
+    assert "pack" in capsys.readouterr().err
+    assert (p / "data" / "art" / "Buildings.csv").read_bytes() == before
+    assert (p / "data" / "tgl" / "VTOL2.ini").read_text(encoding="ascii") == "[Main]\n"
+    assert not (p / "data" / "new").exists()
+
+
+def test_cli_refuses_an_output_that_is_the_bookmark_input(tmp_path, capsys):
+    p = pack(tmp_path / "p", ROWS)
+    marks = tmp_path / "b.json"
+    text = json.dumps({"bookmarks": [{"name": "a", "pos": [1.0, 2.0, 3.0]}]})
+    marks.write_text(text, encoding="utf-8")
+    rc = us.main(["--pack", str(p), "--bookmarks", str(marks), "--units", "VTOL2", "--out", str(marks)])
+    assert rc == 2
+    assert marks.read_text(encoding="utf-8") == text

@@ -212,6 +212,7 @@ def main(argv=None) -> int:
     stems = args.stems.split(",") if args.stems else sorted(STEM_PAGES)
     rows, report = [], {"source": f"Sarna.net chassis pages ({SOURCE}), snapshot {time.strftime('%Y-%m-%d')}",
                         "counts": {}, "skipped": {}}
+    failed = []
     for stem in stems:
         target = STEM_PAGES.get(stem)
         if target is None:
@@ -222,12 +223,17 @@ def main(argv=None) -> int:
             found = parse_page(stem, fetch(title, args.cache), name)
         except (OSError, ValueError) as exc:
             report["skipped"][stem] = f"fetch failed: {exc}"
+            failed.append(stem)
             continue
         if not found:
             report["skipped"][stem] = f"no variants parsed from {title}"
+            failed.append(stem)
             continue
         rows.extend(found)
         report["counts"][stem] = len(found)
+    if failed:  # keep the existing snapshot: a partial or empty one would replace complete data
+        print(f"sarna_snapshot: {len(failed)} mapped stems failed ({', '.join(failed)}); {args.out} left unchanged", file=sys.stderr)
+        return 1
     args.out.write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8", newline="\n")
     args.out.with_suffix(".report.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8", newline="\n")
     with_bv = sum(r["bv"] != -1 for r in rows)

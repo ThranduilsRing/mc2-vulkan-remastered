@@ -80,3 +80,28 @@ def test_checked_in_table_counts_match_its_header():
     assert int(lines[1].split()[1]) == len(lines) - 2
     stems = {line.split("|")[0] for line in lines[2:]}
     assert stems <= {stem for stem, page in sn.STEM_PAGES.items() if page}
+
+
+def _pages(monkeypatch, failing):
+    def fake(title, cache):
+        if title in failing:
+            raise TimeoutError("timed out")
+        return IS_PAGE
+    monkeypatch.setattr(sn, "fetch", fake)
+
+
+def test_total_fetch_failure_keeps_the_existing_snapshot(tmp_path, monkeypatch):
+    out = tmp_path / "snap.json"
+    out.write_text('[{"stem": "atlas"}]\n', encoding="utf-8")
+    _pages(monkeypatch, failing={sn.STEM_PAGES["atlas"][0]})
+    assert sn.main([str(out), "--stems", "atlas"]) == 1
+    assert out.read_text(encoding="utf-8") == '[{"stem": "atlas"}]\n'
+    assert not out.with_suffix(".report.json").exists()
+
+
+def test_partial_fetch_failure_fails_and_keeps_the_existing_snapshot(tmp_path, monkeypatch):
+    out = tmp_path / "snap.json"
+    out.write_text('[{"stem": "complete"}]\n', encoding="utf-8")
+    _pages(monkeypatch, failing={sn.STEM_PAGES["anubis"][0]})
+    assert sn.main([str(out), "--stems", "atlas,anubis"]) == 1
+    assert out.read_text(encoding="utf-8") == '[{"stem": "complete"}]\n'
