@@ -152,12 +152,31 @@ vec2 lerp(const vec2 &u, const vec2 &v, const float x){ return u * (1.0f - x) + 
 vec3 lerp(const vec3 &u, const vec3 &v, const float x){ return u * (1.0f - x) + v * x; }
 vec4 lerp(const vec4 &u, const vec4 &v, const float x){ return u * (1.0f - x) + v * x; }
 
-vec2 min(const vec2 u, const vec2 v){ return vec2(min(u.x, v.x), min(u.y, v.y)); }
-vec2 max(const vec2 u, const vec2 v){ return vec2(max(u.x, v.x), max(u.y, v.y)); }
-vec3 min(const vec3 u, const vec3 v){ return vec3(min(u.x, v.x), min(u.y, v.y), min(u.z, v.z)); }
-vec3 max(const vec3 u, const vec3 v){ return vec3(max(u.x, v.x), max(u.y, v.y), max(u.z, v.z)); }
-vec4 min(const vec4 u, const vec4 v){ return vec4(min(u.x, v.x), min(u.y, v.y), min(u.z, v.z), min(u.w, v.w)); }
-vec4 max(const vec4 u, const vec4 v){ return vec4(max(u.x, v.x), max(u.y, v.y), max(u.z, v.z), max(u.w, v.w)); }
+namespace {
+
+float lesser(const float a, const float b){ return (a < b) ? a : b; }
+float greater(const float a, const float b){ return (a > b) ? a : b; }
+
+}
+
+vec2 min(const vec2 u, const vec2 v){
+    return vec2(lesser(u.x, v.x), lesser(u.y, v.y));
+}
+vec2 max(const vec2 u, const vec2 v){
+    return vec2(greater(u.x, v.x), greater(u.y, v.y));
+}
+vec3 min(const vec3 u, const vec3 v){
+    return vec3(lesser(u.x, v.x), lesser(u.y, v.y), lesser(u.z, v.z));
+}
+vec3 max(const vec3 u, const vec3 v){
+    return vec3(greater(u.x, v.x), greater(u.y, v.y), greater(u.z, v.z));
+}
+vec4 min(const vec4 u, const vec4 v){
+    return vec4(lesser(u.x, v.x), lesser(u.y, v.y), lesser(u.z, v.z), lesser(u.w, v.w));
+}
+vec4 max(const vec4 u, const vec4 v){
+    return vec4(greater(u.x, v.x), greater(u.y, v.y), greater(u.z, v.z), greater(u.w, v.w));
+}
 
 int signP(const int x){ return (x >= 0) ? 1 : -1; }
 int signN(const int x){ return (x > 0) ? 1 : -1; }
