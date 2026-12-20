@@ -4,8 +4,8 @@
 WHAT: reads a game stderr log run with MC2_DIAG_TAGS=CONTACT_VIS (rows from Mover::traceDisplayContact, one per change of
 an enemy's raw (detected) or shown level: 0 nothing, 1 sensor icon, 2 model) and checks, per contact and per approach:
   * the model comes up at most once in the first 60 s of the approach ("changes visible state at most once per approach");
-  * the contact is first shown on the row it is first detected, and a detected approach that never shows a sensor icon or
-    model FAILs once it closes. The verdict covers PRESENTATION TIMING only; dist/range are nearest-home-mover context (that
+  * the contact is first shown on the row it is first detected, and a detected approach whose first detection row shows nothing
+    FAILs, even if the log ends mid-approach. The verdict covers PRESENTATION TIMING only; dist/range are nearest-home-mover context (that
     mover may not be the detecting sensor), not sensor-edge evidence.
 An approach starts at a row with raw > 0 and ends once raw has stayed 0 for more than 3 s (the next raw > 0 row starts a
 new one).
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -95,7 +96,7 @@ def verdict(approaches):
     pops = [a for a in approaches if a.model_ups > 1]
     # Compare row order, not the rounded t: a detection row and a later display row can print the same t.
     late = [a for a in approaches if a.first_shown_row is not None and a.first_shown_row > a.start_row]
-    never = [a for a in approaches if a.first_shown_row is None and a.closed]
+    never = [a for a in approaches if a.first_shown_row is None]
     return ("PASS" if not pops and not late and not never else "FAIL"), pops, late + never
 
 
@@ -106,6 +107,9 @@ def main(argv=None):
     ap.add_argument("--window", type=float, default=60.0)
     ap.add_argument("--gap", type=float, default=3.0)
     args = ap.parse_args(argv)
+    if args.json and os.path.exists(args.json) and os.path.exists(args.log) and os.path.samefile(args.log, args.json):
+        print("[CONTACT_VIS_COUNT v1] error: --json must not be the input log", file=sys.stderr)
+        return 2
     with open(args.log, encoding="utf-8", errors="replace") as f:
         approaches = count(f, args.window, args.gap)
     if not approaches:
