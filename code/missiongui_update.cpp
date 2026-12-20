@@ -35,7 +35,7 @@ static bool moverBelowFullArmor( MoverPtr m )
 	unsigned char mx[MAX_MOVER_ARMOR_LOCATIONS];
 	const int n = std::min<int>( m->numArmorLocations, MAX_MOVER_ARMOR_LOCATIONS );
 	for ( int i = 0; i < n; i++ ) { cur[i] = m->armor[i].curArmor; mx[i] = m->armor[i].maxArmor; }
-	return mc2::guiinput::belowFullArmor( cur, mx, n );
+	return mc2::guiinput::belowFullArmor( std::span<const float>( cur, n ), std::span<const unsigned char>( mx, n ) );
 }
 
 namespace {
