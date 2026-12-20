@@ -33,6 +33,7 @@
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
 #include <assimp/material.h>
+#include <assimp/version.h>
 #include <assimp/IOSystem.hpp>
 #include <assimp/IOStream.hpp>
 
