@@ -81,3 +81,20 @@ TEST_CASE("blocksToScan: near a line one neighbour, corner three, mid-block none
 	CHECK(corner[2] == 2 * 8 + 1);
 	CHECK(blocksToScan(0, 0, 5.0f, 5.0f, side, 8, 150).empty());   // map edge: nothing outside
 }
+
+TEST_CASE("blockOfPoint matches the engine block mapping and scans the fence's block across a row line") {
+	// 80 half-vertices, 20-vertex blocks, 128 wu per vertex: 8x8 blocks, row line at y = 0.
+	const BlockPos mover = blockOfPoint(10.0f, -40.0f, 128.0f, 80, 20);
+	CHECK(mover.row == 4);
+	CHECK(mover.col == 4);
+	CHECK(mover.offY == doctest::Approx(40.0f));
+	const BlockPos pivot = blockOfPoint(10.0f, 0.0f, 128.0f, 80, 20);
+	CHECK(pivot.row == 3);
+	const auto scan = blocksToScan(mover.col, mover.row, mover.offX, mover.offY, 2560.0f, 8, 150.0f);
+	REQUIRE(scan.size() >= 1);
+	CHECK(std::find(scan.begin(), scan.end(), 3 * 8 + 4) != scan.end());   // the fence pivot's block
+	// Map edge cells stay inside the 8x8 grid.
+	const BlockPos corner = blockOfPoint(-10240.0f, 10239.0f, 128.0f, 80, 20);
+	CHECK(corner.col == 0);
+	CHECK(corner.row == 0);
+}
