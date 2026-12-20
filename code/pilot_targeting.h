@@ -186,6 +186,18 @@ inline float angleToVolumeDeg(const float eye[3], const float dir[3], const floa
 	return std::max(0.0f, ang - half);
 }
 
+// Distance from a point to the nearest surface of a structure's volume: a vertical cylinder (base centre, radius r, height h) when
+// cylinder, else a sphere of radius r around `centre`. 0 inside. WHY: reach is measured to the near surface, not to the base point.
+inline float distToVolume(const float p[3], bool cylinder, const float base[3], const float centre[3], float r, float h) {
+	if (!cylinder) {
+		const float ox = centre[0] - p[0], oy = centre[1] - p[1], oz = centre[2] - p[2];
+		return std::max(0.0f, std::sqrt(ox * ox + oy * oy + oz * oz) - r);
+	}
+	const float dxy = std::max(0.0f, std::sqrt((base[0] - p[0]) * (base[0] - p[0]) + (base[1] - p[1]) * (base[1] - p[1])) - r);
+	const float dz = std::max(0.0f, std::max(base[2] - p[2], p[2] - (base[2] + h)));
+	return std::sqrt(dxy * dxy + dz * dz);
+}
+
 // What a building/turret sphere hit at distance th does to the aim, given the nearest hit so far (terrain or mover) tBest:
 // None = missed or farther than tBest; Target = a non-friendly structure becomes the shot's target; Block = a friendly one only stops the ray.
 enum class StructureStrike { None, Target, Block };
