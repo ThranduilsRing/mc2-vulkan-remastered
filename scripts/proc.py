@@ -195,3 +195,68 @@ def wait(procs, timeout: float | None = None):
         except ps.NoSuchProcess:
             pass
     return ps.wait_procs(targets, timeout=timeout)
+
+
+# ---- bounded, handle-free image checks ------------------------------------------------------------------------
+# A full `tasklist` (window-title/"not responding" probing) took ~78 s and `wmic` hung for minutes on 12-16 while hung GUI
+# processes existed; every probe below is one in-process snapshot with a deadline and a three-valued answer: True, False,
+# or None = UNKNOWN (never a guess). Do not shell out to tasklist/wmic/Get-CimInstance for "is X running".
+UNKNOWN = None
+
+
+def _toolhelp_snapshot() -> dict:
+    """{pid: lower-case image name} via CreateToolhelp32Snapshot: no child process, no per-process handle (Windows only)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class ENTRY(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+    k32 = ctypes.windll.kernel32
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)   # TH32CS_SNAPPROCESS
+    if snap in (None, wintypes.HANDLE(-1).value):
+        raise InventoryUnavailable("CreateToolhelp32Snapshot failed")
+    out = {}
+    try:
+        e = ENTRY()
+        e.dwSize = ctypes.sizeof(ENTRY)
+        ok = k32.Process32FirstW(wintypes.HANDLE(snap), ctypes.byref(e))
+        while ok:
+            out[int(e.th32ProcessID)] = e.szExeFile.strip().casefold()
+            ok = k32.Process32NextW(wintypes.HANDLE(snap), ctypes.byref(e))
+    finally:
+        k32.CloseHandle(wintypes.HANDLE(snap))
+    return out
+
+
+def snapshot_names(timeout: float = 5.0):
+    """{pid: lower-case image name}, or None (UNKNOWN) when the inventory cannot be read within `timeout` seconds.
+    Windows: Toolhelp snapshot; elsewhere psutil. Runs in a daemon thread so a wedged query cannot hold the caller."""
+    import threading
+    box = {}
+
+    def work():
+        try:
+            if _is_windows():
+                box["v"] = _toolhelp_snapshot()
+            else:
+                box["v"] = {p.info["pid"]: (p.info.get("name") or "").casefold() for p in _processes()}
+        except Exception as exc:  # noqa: BLE001 -- any failure is UNKNOWN, never a guess
+            box["err"] = exc
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(timeout)
+    return box.get("v") if "v" in box else UNKNOWN
+
+
+def image_running(*images: str, timeout: float = 5.0):
+    """True when any of `images` (e.g. 'mc2.exe') runs, False when none does, None (UNKNOWN) when the inventory timed out/failed."""
+    snap = snapshot_names(timeout)
+    if snap is None:
+        return UNKNOWN
+    wanted = {i.casefold() for i in images}
+    return bool(wanted & set(snap.values()))

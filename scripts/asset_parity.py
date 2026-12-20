@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lane installs must carry the v0.4 install's assets (owner 2026-11-11).
 
-A lane install deployed with --skip-kit (G:/mc2-installs/quiet-A) was missing 800 MB / 16,254 v0.4 data
+A lane install deployed with --skip-kit (F:/mc2-installs/quiet-A) was missing 800 MB / 16,254 v0.4 data
 files and had 2,354 textures of a different size; its captures showed stock concrete. Every lane deploy
 now compares data/, assets/ and the root *.fst archives with the v0.4 install by path and size, plus
 sha256 for a sampled subset, SYNCS missing or different files from v0.4 (read only), and deletes
@@ -11,8 +11,8 @@ reports unowned extras without deleting them. With
 The one-line `[ASSET_PARITY] OK|SYNCED|FAIL|SKIPPED ...` verdict is printed by deploy_payload and
 run_smoke; the capture tools refuse a drifted install unless --allow-asset-drift is given.
 
-  py -3 scripts/asset_parity.py --check G:/mc2-installs/<lane>    # counts only, no copy
-  py -3 scripts/asset_parity.py --sync  G:/mc2-installs/<lane>
+  py -3 scripts/asset_parity.py --check F:/mc2-installs/<lane>    # counts only, no copy
+  py -3 scripts/asset_parity.py --sync  F:/mc2-installs/<lane>
 """
 from __future__ import annotations
 
@@ -46,7 +46,9 @@ DETAIL_LIMIT = 8
 SKIP_SUFFIXES = (".cookstamp",)
 # v0.4 is the read-only reference; the golden install is never a parity target either.
 GOLDEN_NAMES = {"mc2-win64-v0.4c", "mc2-win64-0.4c"}
-INTENTIONAL = "intentional-asset-changes.json"
+INTENTIONAL = "scripts/intentional-asset-changes.json"
+# Pre-move executable commits keep the manifest at the repo root.
+LEGACY_INTENTIONAL = "intentional-asset-changes.json"
 AUXILIARY = {"crashpad_handler.exe", "mc2res_64.dll"}
 
 RELEASE_ADDITIONS = {
@@ -68,24 +70,30 @@ RELEASE_SIDECARS = Path(__file__).with_name("release-parity-sidecars.json")
 def intentional_changes(commit: str | None, root: Path | None = None) -> dict[str, str]:
     """Read the candidate's tracked {install-relative path: sha256} list at its deployed commit.
 
-    Each lane commits intentional-asset-changes.json with its candidate. No working-copy or
+    Each lane commits its intentional-asset-changes.json (scripts/ path, else the legacy root path of
+    older commits) with its candidate. No working-copy or
     environment allowlist is trusted. Baseline arms use only their own commit's declarations.
     """
     if not commit or not re.fullmatch(r"[0-9a-f]{40}", commit):
         return {}
     import console_child
     root = root or Path(__file__).resolve().parents[1]
-    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", INTENTIONAL],
+    manifest = None
+    for candidate in (INTENTIONAL, LEGACY_INTENTIONAL):
+        proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", candidate],
+                              capture_output=True, text=True)
+        if proc.returncode:
+            # An unavailable commit grants no exceptions; ancestry/identity gates own commit availability.
+            return {}
+        if proc.stdout.strip():
+            manifest = candidate
+            break
+    if manifest is None:
+        return {}
+    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "show", f"{commit}:{manifest}"],
                           capture_output=True, text=True)
     if proc.returncode:
-        # An unavailable commit grants no exceptions; ancestry/identity gates own commit availability.
-        return {}
-    if not proc.stdout.strip():
-        return {}
-    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "show", f"{commit}:{INTENTIONAL}"],
-                          capture_output=True, text=True)
-    if proc.returncode:
-        raise ValueError(f"cannot read {INTENTIONAL} at {commit}")
+        raise ValueError(f"cannot read {manifest} at {commit}")
     entries = json.loads(proc.stdout)
     if not isinstance(entries, dict):
         raise ValueError(f"{INTENTIONAL}: expected path -> sha256 object")
@@ -265,15 +273,15 @@ def _scan(base: Path, ref: Path, out: dict[str, tuple[str, int]], clock: list) -
                   file=sys.stderr, flush=True)
         try:
             entries = sorted(os.scandir(directory), key=lambda e: e.name)
-        except OSError:
-            continue
+        except OSError as exc:   # an unlisted subtree would vanish from the inventory and its files would pass unchecked
+            raise ValueError(f"{PREFIX} cannot scan {_rel(Path(directory), ref) or directory}: {exc}") from exc
         subdirs = []
         for entry in entries:
             rel = _rel(Path(entry.path), ref)
             try:
                 is_dir = entry.is_dir()
-            except OSError:
-                continue
+            except OSError as exc:
+                raise ValueError(f"{PREFIX} cannot stat {rel}: {exc}") from exc
             if is_dir:
                 if not is_excluded(rel + "/") and not entry.is_symlink():
                     subdirs.append(Path(entry.path))
@@ -282,8 +290,8 @@ def _scan(base: Path, ref: Path, out: dict[str, tuple[str, int]], clock: list) -
                 continue
             try:
                 out[_norm(rel)] = (rel, entry.stat().st_size)
-            except OSError:
-                continue
+            except OSError as exc:
+                raise ValueError(f"{PREFIX} cannot stat {rel}: {exc}") from exc
         stack.extend(reversed(subdirs))
 
 
@@ -503,6 +511,12 @@ def sync(install: Path | str, ref: Path | str, result: Result, jobs: int = 4) ->
     todo = result.missing + result.size + result.content
     # Extras are advisory: only deploy's previous manifest can authorize retirement.
     print(verdict_line(result, ref, status="DRY_RUN"), flush=True)
+    # A directory link (junction/symlink) inside the install would route a copy into another install: refuse before any copy.
+    root = install.resolve()
+    escaping = [rel for rel in todo if not (install / rel).parent.resolve().is_relative_to(root)]
+    if escaping:
+        raise ValueError(f"{PREFIX} sync refused: {len(escaping)} destination(s) resolve outside {root.as_posix()} through a "
+                         f"directory link: {', '.join(escaping[:5])}")
 
     def one(rel: str) -> int:
         _copy(ref / rel, install / rel)
@@ -580,7 +594,11 @@ def main(argv=None) -> int:
     if not ref.is_dir():
         print(f"{PREFIX} SKIPPED reference not found: {ref.as_posix()}")
         return 0
-    result = enforce(install, ref, jobs=jobs()) if args.sync else capture_drift(install, ref)
+    try:
+        result = enforce(install, ref, jobs=jobs()) if args.sync else capture_drift(install, ref)
+    except ValueError as exc:
+        print(f"{PREFIX} FAIL {exc}")
+        return 1
     print(verdict_line(result, ref))
     for line in detail_lines(result, install, ref):
         print(line)

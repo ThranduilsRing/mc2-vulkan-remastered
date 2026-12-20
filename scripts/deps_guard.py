@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """deps_guard.py -- find (and optionally delete) Ninja objects whose recorded header deps point into ANOTHER checkout.
 
-WHY: an object whose .ninja_deps record names headers of a different checkout (A:/Games/mc2-slotNN/..., G:/mc2-wt/<x>/...) is never
+WHY: an object whose .ninja_deps record names headers of a different checkout (A:/Games/mc2-slotNN/..., F:/mc2-wt/<x>/...) is never
 dirtied by edits to THIS checkout's headers, so warm builds ship stale objects (crash at mission launch, 2026-11). The cause was
 sccache replaying /showIncludes output written by another checkout (see cc_launcher.py). One scan, shared by ninja_build.py,
 deploy_payload.py and cc_launcher.py. Stdlib only (cc_launcher runs under python -S -E).
@@ -15,7 +15,7 @@ import sys
 
 NINJA = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe"
 
-# A path that looks like a checkout of this project: A:/Games/mc2-main, A:/Games/mc2-slotNN, G:/mc2-wt/<x>, G:/mc2-installs/...
+# A path that looks like a checkout of this project: A:/Games/mc2-main, A:/Games/mc2-slotNN, F:/mc2-wt/<x>, F:/mc2-installs/...
 # System/SDK/vcpkg paths (C:/Program Files, vcpkg trees, ...) never match.
 _PROJECT = re.compile(r"^[a-z]:/(?:games/)?mc2[-_]", re.I)
 
