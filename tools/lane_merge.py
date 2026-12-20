@@ -236,8 +236,9 @@ def plan(root: str, ref: str, head_ref: str = "HEAD") -> dict:
     base = git_out(root, "merge-base", head, sha) if not contained else sha
     lane_files = lines(git_out(root, "diff", "--name-only", base, sha))
     touched = pin_missions(lane_files)
-    try:   # Repin-Sim lines count anywhere in a message, not only in git's final trailer paragraph (a2490b18a9)
-        declared = declared_repins(root, f"{base}..{sha}") if touched else set()
+    try:   # always, not only when a pin file changed: a declaring lane leaves the pins to the merge (702 changed none and its misplaced
+        # Repin-Sim line was invisible); a Repin-Sim line outside the final trailer paragraph is refused here (lint) and in merge_run
+        declared = declared_repins(root, f"{base}..{sha}")
     except _git_util.RepinDeclarationError as e:
         raise Stop(5, f"MALFORMED SIM RE-PIN DECLARATION: {e}")
     if touched - declared:
