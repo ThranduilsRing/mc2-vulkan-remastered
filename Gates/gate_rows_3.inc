@@ -127,7 +127,7 @@ L(DefOnAtoiNZ, "MC2_TACTIC_WEIGHTS", Bool, true, "code", "", "TACTIC-WEIGHTS-A: 
 P("MC2_TERRAIN_CACHE", Int, 1, "terrain", "", "World-space terrain material cache (0 off, 1 on, 2 on with a level tint).", clampRange(0, 2) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_DETAIL", Int, 2, "terrain", "", "TERRAIN-CACHE-PROTO: near detail: 0 cached only, 1 live high-pass, 2 live normal and material AO.", clampRange(0, 2) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_L1_MUL", Int, 4, "terrain", "", "TERRAIN-CACHE-PROTO: level 1 texel as a multiple of the finest texel (4 = prior; lower = finer ground detail beyond the near window).", clampRange(1, 8) | passthrough | verified),
-P("MC2_TERRAIN_CACHE_LIVE_REACH", Int, 0, "terrain", "", "TERRAIN-CACHE-PROTO: 0 live detail only where the finest cache texel is magnified, 1 out to the level 1 texel (no cache-window edge in the detail).", clampRange(0, 1) | passthrough | verified),
+P("MC2_TERRAIN_CACHE_LIVE_REACH", Int, 1, "terrain", "", "TERRAIN-CACHE-PROTO: live detail reach: 0 only where the finest cache texel is magnified, 1 out to the level 1 texel (LOD1 chunks), 2 out to the level 2 texel (LOD2 chunks too); fades to the cached detail at the outer edge.", clampRange(0, 2) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_TEXEL", Int, 50, "terrain", "", "TERRAIN-CACHE-PROTO: finest cache texel in 1/100 world unit.", clampRange(12, 400) | passthrough | verified),
 // GATE-REGISTRATION-BACKFILL-1 (terrain-V2 catch-up): register terrain-V2
 // arc gates flagged UNREGISTERED by check-new-gates / check-env-registry.
