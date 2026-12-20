@@ -7,11 +7,12 @@ Writes <name>_cutaway.png (exterior x-ray: hull faint, interior opaque) and <nam
 hull hidden). Textures come from the extraction's source PNGs, not the cooked KTX2 (Blender cannot read KTX2). Local proof only.
 """
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
-BLENDER = r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe"
+BLENDER = os.environ.get("BLENDER_EXE", "blender")
 
 
 def driver():
