@@ -309,7 +309,7 @@ def run_game(a, pose, toggles, scratch, tag):
     p = POSES[pose]
     spv, tenv, topts = variant_dir(Path(a.install) / "shaders" / "vulkan", toggles, a.patch or [], scratch)
     w, h = a.res
-    d = Path(scratch) / tag
+    d = Path(scratch) / re.sub(r'[^A-Za-z0-9_.+=-]', '_', tag)  # an ENV:/opt: toggle name has ':' (not a Windows path char)
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     park_frame = a.park_frame
