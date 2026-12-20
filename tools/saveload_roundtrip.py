@@ -62,6 +62,9 @@ def analyze(text_lines, frames_needed: int = 300):
     if frames_needed < 1:
         return False, ["continuation window must contain at least one frame"]
     frames, movers = parse(text_lines)
+    for frame, _, digest in frames:
+        if not re.search(r"(?:^|\s)graded=\S+(?=\s|$)", digest):
+            return False, [f"missing state digest at sim frame {frame}"]
     jumps = [i for i in range(1, len(frames)) if frames[i][1] < frames[i - 1][1] - 0.01]
     if not jumps:
         return False, ["no load found: the scenario clock never went back (SAVE_AT/LOAD_AT are fixed ticks; an intro camera can defer both fixtures)"]
