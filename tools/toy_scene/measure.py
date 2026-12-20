@@ -59,6 +59,7 @@ POSES = {
     "inland_mid": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=40.0, dist=700.0, note="inland, 40 deg"),
     "pulled": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=30.0, dist=1800.0, note="inland, pulled back 30 deg"),
     "close": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=25.0, dist=220.0, note="inland, close 25 deg"),
+    "forest_25": dict(x=-700.0, y=3400.0, yaw=35.0, elev=25.0, dist=1300.0, note="NE forest, 25 deg, 1300 wu (densest 25 deg pose of a 22-pose scan: ~1030 tree instances in view; 1500 not reached anywhere)"),
     "obl12": dict(x=-1280.0, y=2816.0, yaw=215.0, elev=12.0, dist=900.0, note="inland, 12 deg, looking the other way"),
     "shore_low": dict(x=2816.0, y=2176.0, yaw=35.0, elev=12.0, dist=420.0, note="mission shoreline (vertex 72,33), low oblique"),
     "shore_obl15": dict(x=2816.0, y=2176.0, yaw=35.0, elev=15.0, dist=700.0, note="shoreline spot, 15 deg"),
