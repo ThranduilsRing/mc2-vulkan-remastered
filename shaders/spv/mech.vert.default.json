@@ -6,19 +6,19 @@
   "specializationParams": [],
   "artifact": "mech.vert.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "2a1a9737ba05ed1fd69b604c790b8917bc865c030da5eba39e9d1d778e368d88",
-  "spirv_sha256": "dae997d8072e0f5f338a8c88fcf52a89cd99a4c19ec3f9615a9f457a0bfaa9ea",
+  "source_sha256": "5dfcaf734c2175409112b8dd4e0bbfcf4e11cddcf83a089e6f2de35437a9b6eb",
+  "spirv_sha256": "c3c286155c670ccba6d78a16882aa5e9efa887ab4a7d22cb5ea7856288cc592f",
   "bindings": {
     "ubos": [
       {
-        "type": "_388",
+        "type": "_399",
         "name": "MechFrameUBO_std140",
         "block_size": 272,
         "set": 0,
         "binding": 0
       },
       {
-        "type": "_673",
+        "type": "_699",
         "name": "EnvironmentUBO_std140",
         "block_size": 416,
         "set": 0,
@@ -27,7 +27,7 @@
     ],
     "ssbos": [
       {
-        "type": "_178",
+        "type": "_189",
         "name": "StructuredBuffer",
         "readonly": true,
         "block_size": 0,
@@ -35,7 +35,7 @@
         "binding": 1
       },
       {
-        "type": "_243",
+        "type": "_254",
         "name": "StructuredBuffer",
         "readonly": true,
         "block_size": 0,
@@ -43,7 +43,7 @@
         "binding": 2
       },
       {
-        "type": "_874",
+        "type": "_924",
         "name": "StructuredBuffer",
         "readonly": true,
         "block_size": 0,
@@ -55,7 +55,7 @@
     "images": []
   },
   "types": {
-    "_175": {
+    "_186": {
       "name": "GpuMechInstance_std430",
       "members": [
         {
@@ -110,12 +110,12 @@
         }
       ]
     },
-    "_178": {
+    "_189": {
       "name": "StructuredBuffer",
       "members": [
         {
           "name": "__member0",
-          "type": "_175",
+          "type": "_186",
           "array": [
             0
           ],
@@ -127,7 +127,7 @@
         }
       ]
     },
-    "_240": {
+    "_251": {
       "name": "GpuMechBone_std430",
       "members": [
         {
@@ -152,12 +152,12 @@
         }
       ]
     },
-    "_243": {
+    "_254": {
       "name": "StructuredBuffer",
       "members": [
         {
           "name": "__member0",
-          "type": "_240",
+          "type": "_251",
           "array": [
             0
           ],
@@ -169,7 +169,7 @@
         }
       ]
     },
-    "_388": {
+    "_399": {
       "name": "MechFrameUBO_std140",
       "members": [
         {
@@ -246,7 +246,7 @@
         }
       ]
     },
-    "_674": {
+    "_700": {
       "name": "_Array_std140_vector<float,4>9",
       "members": [
         {
@@ -263,7 +263,7 @@
         }
       ]
     },
-    "_677": {
+    "_703": {
       "name": "_Array_std140_vector<float,4>3",
       "members": [
         {
@@ -280,12 +280,12 @@
         }
       ]
     },
-    "_673": {
+    "_699": {
       "name": "EnvironmentUBO_std140",
       "members": [
         {
           "name": "shDiffuse",
-          "type": "_674",
+          "type": "_700",
           "offset": 0
         },
         {
@@ -305,7 +305,7 @@
         },
         {
           "name": "sunAuthFromLive",
-          "type": "_677",
+          "type": "_703",
           "offset": 192
         },
         {
@@ -365,7 +365,7 @@
         }
       ]
     },
-    "_869": {
+    "_919": {
       "name": "LightTransform_std430",
       "members": [
         {
@@ -376,12 +376,12 @@
         }
       ]
     },
-    "_867": {
+    "_917": {
       "name": "_Array_std430_LightTransform32",
       "members": [
         {
           "name": "data",
-          "type": "_869",
+          "type": "_919",
           "array": [
             32
           ],
@@ -393,7 +393,7 @@
         }
       ]
     },
-    "_870": {
+    "_920": {
       "name": "_Array_std430_vector<float,4>32",
       "members": [
         {
@@ -410,27 +410,27 @@
         }
       ]
     },
-    "_866": {
+    "_916": {
       "name": "ObjectLights_std430",
       "members": [
         {
           "name": "light_to_world",
-          "type": "_867",
+          "type": "_917",
           "offset": 0
         },
         {
           "name": "light_dir",
-          "type": "_870",
+          "type": "_920",
           "offset": 2048
         },
         {
           "name": "light_color",
-          "type": "_870",
+          "type": "_920",
           "offset": 2560
         },
         {
           "name": "light_falloff",
-          "type": "_870",
+          "type": "_920",
           "offset": 3072
         },
         {
@@ -440,12 +440,12 @@
         }
       ]
     },
-    "_874": {
+    "_924": {
       "name": "StructuredBuffer",
       "members": [
         {
           "name": "__member0",
-          "type": "_866",
+          "type": "_916",
           "array": [
             0
           ],

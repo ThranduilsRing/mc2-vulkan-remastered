@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 446;
+inline constexpr std::size_t kGateCount = 447;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -174,6 +174,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_LIGHT_CONE_SPILL", Kind::Float, Rule::Prefix, {}},
     {"MC2_LIGHT_GRID", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_LIGHT_GRID_DIM", Kind::Int, Rule::Prefix, {}},
+    {"MC2_LIGHT_LIFT", Kind::Int, Rule::Prefix, {}},
     {"MC2_LIGHT_POOL_COMPRESS", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_LIGHT_POOL_MAX", Kind::Int, Rule::Prefix, {}},
     {"MC2_LIGHT_POOL_MOVER_COLOR", Kind::String, Rule::Std, {}},
