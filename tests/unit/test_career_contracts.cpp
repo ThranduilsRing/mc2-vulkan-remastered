@@ -112,7 +112,7 @@ TEST_CASE("Career random contracts: a won mission leaves the board for good; the
 
 TEST_CASE("Career random contracts: the adapter launches any stage only in random order and never resets the company") {
     const std::string src = readSource("/code/logisticsdata_career.cpp");
-    CHECK(src.find("if ( career.order == cr::Order::random ) return cr::RandomContractGenerator( catalog ).offers( career );") != std::string::npos);
+    CHECK(src.find("if ( career.order == cr::Order::random ) return deployable ? cr::RandomContractGenerator( catalog ).offers( career )") != std::string::npos);
     CHECK(src.find("random ? setCurrentMissionAnyStage( mission.c_str() ) : setCurrentMission( mission.c_str() )") != std::string::npos);
     CHECK(src.find("random ? !cr::hasWon( career, mission ) : getMissionAvailable( mission.c_str() )") != std::string::npos);
     CHECK(src.find("setSingleMission") == std::string::npos);
