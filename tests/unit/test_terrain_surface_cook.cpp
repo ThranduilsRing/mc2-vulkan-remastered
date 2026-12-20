@@ -472,7 +472,12 @@ TEST_CASE("packed surface cache: exact upload and material samples, key changes 
 // Optional large fixtures are resolved from an install by the offline proof, never by a game launch.
 TEST_CASE("packed surface mission fixtures: prepare resolved JPEG atlas") {
     const char* root = std::getenv("TERRAIN_PARITY_FIXTURES");
-    if (!root) { MESSAGE("mission fixtures not supplied"); return; }
+    if (!root || !std::filesystem::is_directory(root)) {
+        // TERRAIN_PARITY_REQUIRED=1 is the parity-evidence invocation: no fixtures is a failure, not a pass.
+        if (std::getenv("TERRAIN_PARITY_REQUIRED")) FAIL("TERRAIN_PARITY_REQUIRED set but mission fixtures are not available");
+        MESSAGE("mission fixtures not supplied: parity NOT RUN (this pass is not parity evidence)");
+        return;
+    }
     for (const char* mission : {"mc2_01", "mc2_10"}) {
         const auto stem = std::filesystem::path(root) / mission;
         int w = 0, h = 0, channels = 0;
@@ -493,7 +498,12 @@ TEST_CASE("packed surface mission fixtures: prepare resolved JPEG atlas") {
 
 TEST_CASE("packed surface mission parity: independent base versus tip miss and hit") {
     const char* root = std::getenv("TERRAIN_PARITY_FIXTURES");
-    if (!root) { MESSAGE("mission fixtures not supplied"); return; }
+    if (!root || !std::filesystem::is_directory(root)) {
+        // TERRAIN_PARITY_REQUIRED=1 is the parity-evidence invocation: no fixtures is a failure, not a pass.
+        if (std::getenv("TERRAIN_PARITY_REQUIRED")) FAIL("TERRAIN_PARITY_REQUIRED set but mission fixtures are not available");
+        MESSAGE("mission fixtures not supplied: parity NOT RUN (this pass is not parity evidence)");
+        return;
+    }
     for (const char* mission : {"mc2_01", "mc2_10"}) {
         INFO(mission);
         const auto stem = (std::filesystem::path(root) / mission).string();
