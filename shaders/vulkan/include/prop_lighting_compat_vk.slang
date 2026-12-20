@@ -40,6 +40,8 @@ float3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, fl
     float nightFloor = 0.06 * envAmbientKey();
     float dayFloor = (alphaTest || stockAlphaLighting) ? 0.21404114 * envAmbientKey() : 0.0;   // legacy 0.5 encoded floor
     lit = max(lit, float3(lerp(dayFloor, nightFloor, uEnv.nightState.z)));
+    // OWNERFB-1218-LIGHT: the authored path replaces vArgb, so the prop ambient lift (MC2_LIGHT_LIFT) is applied here too, in encoded space like the legacy path.
+    lit = propDecodeColor(propAmbientLift(propEncodeColor(lit)));
     float3 color = s.baseColor * lit * (1.0 - 0.65*s.metallic);
     float3 V = uFrame.cameraWorldPos.xyz - vWorldPos;
     if (authoredOrm && dot(V,V) > 1e-8 && dot(vSunColor,vSunColor) > 0.0) {
