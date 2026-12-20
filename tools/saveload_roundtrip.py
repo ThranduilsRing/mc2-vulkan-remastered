@@ -320,7 +320,7 @@ def resave_env(save_at: int, load_at: int) -> dict:
     return dict(sd.GATES, MC2_SMOKE_FREEZE_ANIM="1", MC2_BOOT_QUICKSAVE_AT=str(save_at), MC2_BOOT_QUICKLOAD_AT=str(load_at))
 
 
-LIVENESS_MARKER = "[host-lease]"   # run_smoke's lease wait prints this every 30 s; the row watchdog counts it as output
+LIVENESS_MARKERS = ("[host-lease]", "[wait]")   # the lease wait (bounded_wait.countdown_line) and the queue-lock wait print these every 30 s; the row watchdog counts them as output
 
 
 def run_streaming(cmd, timeout=None, **kw):
@@ -333,7 +333,7 @@ def run_streaming(cmd, timeout=None, **kw):
     def pump():
         for line in proc.stdout:
             lines.append(line)
-            if LIVENESS_MARKER in line:
+            if any(m in line for m in LIVENESS_MARKERS):
                 print(line.rstrip(), flush=True)
     t = threading.Thread(target=pump, daemon=True)
     t.start()

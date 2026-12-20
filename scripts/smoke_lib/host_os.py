@@ -234,19 +234,36 @@ def _norm(p: str) -> str:
 from contextlib import contextmanager
 
 
+FILE_LOCK_REPORT_S = 30.0
+FILE_LOCK_BOUND_S = 600.0
+
+
 @contextmanager
-def file_lock(fh):
+def file_lock(fh, what: str = "queue lock", bound_s: float = FILE_LOCK_BOUND_S):
+    """Exclusive lock on `fh`. While it waits (Windows) it prints a bounded_wait countdown line every 30 s and raises TimeoutError after `bound_s`."""
     if sys.platform == "win32":
         import msvcrt
+        try:
+            from . import bounded_wait
+        except ImportError:
+            import bounded_wait                   # type: ignore
         if fh.tell() == 0:
             fh.write(b"0")
             fh.flush()
+        start = last = time.monotonic()
         while True:
             fh.seek(0)
             try:
                 msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
                 break
             except OSError:
+                now = time.monotonic()
+                left = bound_s - (now - start)
+                if left <= 0:
+                    raise TimeoutError(f"{what}: still held by another process after {bound_s:.0f} s")
+                if now - last >= FILE_LOCK_REPORT_S:
+                    last = now
+                    print(bounded_wait.countdown_line(what, "held by another process", left, bound_s), file=sys.stderr, flush=True)
                 time.sleep(0.02)
     else:
         import fcntl

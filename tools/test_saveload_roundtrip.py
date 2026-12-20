@@ -298,6 +298,33 @@ def test_run_fixture_without_save_dir_uses_a_private_dir_under_out(tmp_path, mon
     assert seen["dir"] != os.path.join(os.path.expanduser("~"), ".mechcommander2", "savegame")
 
 
+def test_run_streaming_forwards_the_real_lease_wait_line_before_the_child_exits(tmp_path, capsys):
+    """The real countdown format ([wait] host game lease: ...) reaches our stdout while the child still runs, and stays in the captured output."""
+    import threading
+    import time
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "scripts"))
+    from smoke_lib import bounded_wait
+    line = bounded_wait.countdown_line("host game lease", "the host game lease is held by x", 590, 600)
+    flag = tmp_path / "go"
+    child = ("import time,pathlib\n"
+             f"print({line!r}, flush=True)\n"
+             f"p=pathlib.Path({str(flag)!r})\n"
+             "t=time.time()\n"
+             "while not p.exists() and time.time()-t<20: time.sleep(0.05)\n"
+             "print('done')\n")
+    result = {}
+    worker = threading.Thread(target=lambda: result.setdefault("r", rt.run_streaming([sys.executable, "-c", child], timeout=30)))
+    worker.start()
+    got, end = "", time.time() + 15
+    while time.time() < end and line not in got:
+        got += capsys.readouterr().out
+        time.sleep(0.05)
+    assert line in got and worker.is_alive()
+    flag.write_text("x")
+    worker.join(20)
+    assert line in result["r"].stdout and "done" in result["r"].stdout
+
+
 def test_camera_pose_runs_saved_then_moved_and_compares_the_save_bytes(tmp_path, monkeypatch, capsys):
     """The camera-pose option: one run with nothing parked (the saved camera), one with MC2_CAMERA_PARK; identical save bytes are IDENTICAL."""
     envs, saves = [], {}
