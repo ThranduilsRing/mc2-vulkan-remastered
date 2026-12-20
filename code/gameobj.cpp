@@ -287,7 +287,7 @@ void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float
 				damage = applyDifficultyWeapon(_damage,isPlayer);
 			}
 
-			// ACCESS-12 assist: a hit by a unit hostile to the player, scaled by DamageTaken once (the operator= copy passes assists=false). Stock (100) runs none of this.
+			// ACCESS-12 assist: a hit by a unit hostile to the player, scaled by DamageTaken once (value copies do not reinitialize the shot). Stock (100) runs none of this.
 			if (const long taken = mc2::rules::current().damageTaken; assists && taken != 100)
 			{
 				const TeamPtr team = _attacker->getTeam();

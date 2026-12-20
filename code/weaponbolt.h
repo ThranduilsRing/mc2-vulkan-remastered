@@ -270,6 +270,10 @@ class WeaponBolt : public GameObject
 			targetPosition = nullptr;
 			
 			distanceToTarget = 0.0;
+			halfDistanceToTarget = 0.0f;
+			laserPosition = glm::vec3(0.0f);
+			for (auto& vertex : laserVertices) vertex = glm::vec3(0.0f);
+			for (auto& vertex : laserSide) vertex = glm::vec3(0.0f);
 
 			ownerWID = targetWID = 0;
 			aimedTargetWID = 0;
@@ -296,7 +300,7 @@ class WeaponBolt : public GameObject
 			mcTextureHandle = 0;
 			gosTextureHandle = 0xffffffff;
 
-			weaponShot.damage = 0.0f;
+			weaponShot = WeaponShotInfo{};
 
 			goalHeight = 0.0f;
 
