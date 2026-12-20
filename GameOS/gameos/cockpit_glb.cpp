@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <optional>
 #include <string_view>
 
@@ -31,6 +32,15 @@ struct Reader {
 
     std::nullopt_t fail(std::string_view msg) { if (err && err->empty()) *err = std::string(msg); return std::nullopt; }
 
+    // A bufferView on buffer 0 whose whole byte range lies inside the binary chunk, or null with the error set.
+    const json* bufferView(int index) {
+        if (index < 0 || !doc.contains("bufferViews") || static_cast<size_t>(index) >= doc["bufferViews"].size()) { fail("bufferView index"); return nullptr; }
+        const json& bv = doc["bufferViews"][index];
+        const size_t off = bv.value("byteOffset", 0u), len = bv.value("byteLength", 0u);
+        if (bv.value("buffer", 0) != 0 || off > binSize || len > binSize - off) { fail("bufferView range outside the binary chunk"); return nullptr; }
+        return &bv;
+    }
+
     // One accessor's layout in the binary chunk (normalized integer attributes are decoded as glTF defines them).
     struct Accessor { size_t count = 0; int comps = 0, ctype = 0; const uint8_t* base = nullptr; size_t stride = 0; bool normalized = false; };
     std::optional<Accessor> accessorInfo(int index) {
@@ -40,7 +50,9 @@ struct Reader {
         const json& a = doc["accessors"][index];
         if (a.contains("sparse")) return fail("sparse accessors are not supported");
         if (!a.contains("bufferView")) return fail("accessor without bufferView");
-        const json& bv = doc["bufferViews"][a["bufferView"].get<int>()];
+        const json* bvp = bufferView(a["bufferView"].get<int>());
+        if (!bvp) return std::nullopt;
+        const json& bv = *bvp;
         count = a.value("count", 0u);
         ctype = a.value("componentType", 0);
         normalized = a.value("normalized", false);
@@ -49,12 +61,13 @@ struct Reader {
         if (!comps) return fail("accessor type");
         const size_t csize = (ctype == 5126 || ctype == 5125) ? 4 : (ctype == 5123 || ctype == 5122) ? 2 : (ctype == 5121 || ctype == 5120) ? 1 : 0;
         if (!csize) return fail("accessor component type");
-        const size_t off = bv.value("byteOffset", 0u) + a.value("byteOffset", 0u);
+        const size_t viewOff = bv.value("byteOffset", 0u), viewLen = bv.value("byteLength", 0u), accOff = a.value("byteOffset", 0u);
         stride = bv.value("byteStride", 0u);
         if (!stride) stride = csize * comps;
+        if (count > kMaxIndices || stride > (1u << 20)) return fail("accessor count or stride too large");
         const size_t len = count ? (count - 1) * stride + csize * comps : 0;
-        if (bv.value("buffer", 0) != 0 || off + len > binSize) return fail("accessor range outside the binary chunk");
-        base = bin + off;
+        if (accOff > viewLen || len > viewLen - accOff) return fail("accessor range outside its bufferView");
+        base = bin + viewOff + accOff;
         return acc;
     }
 
@@ -120,7 +133,21 @@ std::optional<int> imageOfTexture(const json& doc, const json& texInfo) {
 
 }  // namespace
 
+namespace {
+std::expected<Model, std::string> parseGlbUnchecked(std::span<const std::uint8_t> file, bool decodeImages);
+}
+
+// Wrong-typed glTF fields make nlohmann throw; a bad file is an error value, never an exception.
 std::expected<Model, std::string> parseGlb(std::span<const std::uint8_t> file, bool decodeImages) {
+    try {
+        return parseGlbUnchecked(file, decodeImages);
+    } catch (const std::exception& e) {
+        return std::unexpected(std::string("bad glTF field: ") + e.what());
+    }
+}
+
+namespace {
+std::expected<Model, std::string> parseGlbUnchecked(std::span<const std::uint8_t> file, bool decodeImages) {
     const uint8_t* const data = file.data();
     const size_t size = file.size();
     Model out;
@@ -145,13 +172,15 @@ std::expected<Model, std::string> parseGlb(std::span<const std::uint8_t> file, b
     if (doc.is_discarded() || !doc.contains("meshes") || !doc.contains("nodes")) return std::unexpected(std::string("bad glTF json"));
 
     // Images first: material slots point at them. Only embedded (bufferView) images are read.
+    Reader rd{doc, bin, binSize, &err};
     if (doc.contains("images")) {
         for (const json& im : doc["images"]) {
             Image img;
             if (decodeImages && im.contains("bufferView")) {
-                const json& bv = doc["bufferViews"][im["bufferView"].get<int>()];
-                const size_t off = bv.value("byteOffset", 0u), len = bv.value("byteLength", 0u);
-                if (off + len <= binSize) {
+                const json* bv = rd.bufferView(im["bufferView"].get<int>());
+                if (!bv) return std::unexpected(err);
+                const size_t off = bv->value("byteOffset", 0u), len = bv->value("byteLength", 0u);
+                {
                     ::Image decoded;
                     if (decoded.loadPNG(bin + off, len) && decoded.getPixels()) {
                         img.w = decoded.getWidth(); img.h = decoded.getHeight();
@@ -192,7 +221,6 @@ std::expected<Model, std::string> parseGlb(std::span<const std::uint8_t> file, b
     }
     if (out.materials.empty()) out.materials.emplace_back();
 
-    Reader rd{doc, bin, binSize, &err};
     struct PendingDraw { uint32_t material; std::vector<uint32_t> idx; };
     std::vector<PendingDraw> pending;
     bool haveBounds = false;
@@ -215,7 +243,9 @@ std::expected<Model, std::string> parseGlb(std::span<const std::uint8_t> file, b
         for (const json& c : node.value("children", json::array())) stack.push_back({c.get<int>(), world});
         if (!node.contains("mesh")) continue;
         const glm::mat3 nrmMat = glm::transpose(glm::inverse(glm::mat3(world)));
-        for (const json& prim : doc["meshes"][node["mesh"].get<int>()].value("primitives", json::array())) {
+        const int meshIndex = node["mesh"].get<int>();
+        if (meshIndex < 0 || static_cast<size_t>(meshIndex) >= doc["meshes"].size()) return std::unexpected(std::string("mesh index"));
+        for (const json& prim : doc["meshes"][meshIndex].value("primitives", json::array())) {
             if (prim.value("mode", 4) != 4 || !prim.contains("attributes") || !prim["attributes"].contains("POSITION")) continue;
             const auto readFailed = [&] { return std::unexpected(err.empty() ? std::string("attribute count mismatch") : err); };
             std::optional<std::vector<float>> posRead = rd.readFloats(prim["attributes"]["POSITION"].get<int>(), 3);
@@ -265,6 +295,8 @@ std::expected<Model, std::string> parseGlb(std::span<const std::uint8_t> file, b
     }
     return out;
 }
+
+}  // namespace
 
 int variantForTonnage(float tonnage) { return tonnage <= 35.0f ? 0 : tonnage <= 55.0f ? 1 : 2; }
 
