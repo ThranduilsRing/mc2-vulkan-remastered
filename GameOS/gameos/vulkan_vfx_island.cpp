@@ -77,6 +77,7 @@
 #include <cstddef>   // offsetof (M2 layout asserts)
 #include <memory>
 #include <optional>
+#include <cmath>
 #include <format>
 #include <string>
 #include <unordered_map>
@@ -1111,10 +1112,21 @@ static int run_vfx(
     struct DustFrame {
         std::string groups;
         uint32_t n[3][2]{};
+        uint32_t inFrustum = 0, behind = 0, total = 0;   // queued records of geometry-path groups projected with the frame's world-to-clip
+        float firstNdc[3]{}, firstW = 0.0f, firstPos[3]{};
         void add(uint32_t gi, const char* fate, uint32_t tex, uint32_t count, uint32_t blend) {
             const int k = fate[0] == 'r' ? 0 : fate[0] == 'n' ? 1 : 2;
             ++n[k][0]; n[k][1] += count;
             if (groups.size() < 600) groups += std::format(" {:d}:{}:t{:d}:r{:d}:b{:d}", mc2::fmt::as_i32(gi), fate, mc2::fmt::as_u32(tex), mc2::fmt::as_u32(count), mc2::fmt::as_u32(blend));
+        }
+        // Clip-space fate of one record: render space is (-x, z, y) of the MC2 position, clip = column-major M * (p, 1).
+        void project(const float* m, const float* pos) {
+            const float v[4] = {-pos[0], pos[2], pos[1], 1.0f};
+            float c[4];
+            for (int i = 0; i < 4; ++i) c[i] = m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i] * v[3];
+            if (total++ == 0) { firstW = c[3]; firstPos[0] = pos[0]; firstPos[1] = pos[1]; firstPos[2] = pos[2]; for (int i = 0; i < 3; ++i) firstNdc[i] = c[3] != 0.0f ? c[i] / c[3] : 0.0f; }
+            if (c[3] <= 0.0f) { ++behind; return; }
+            if (std::fabs(c[0]) <= c[3] && std::fabs(c[1]) <= c[3] && std::fabs(c[2]) <= c[3]) ++inFrustum;
         }
     } dustFrame;
     if (dustTrace) ++dustRun;
@@ -1135,6 +1147,8 @@ static int run_vfx(
         if (!groupPage[gi]) { dustRow("no_page_skip"); continue; }   // no resident texture: skipped, as the GL path does
         if (d.atlasColumns == kVfxVegetationAtlas) continue;   // vegetation draws through mc2_vk_vfx_vegetation_run
         dustRow("queued");
+        if (dustTrace && !nativeIdx)
+            for (uint32_t r = 0; r < d.count; ++r) dustFrame.project(worldToClipGL, static_cast<const VfxGeometryVertex*>(particles)[d.start + r].position);
         items.push_back({d.start, d.count, d.additive, d.atlasColumns, mc2vk::descKeyWord(*groupPage[gi]), d.u0, d.v0, d.us, d.vs, gi});
         if (d.atlasColumns == kVfxGeometryAtlas) {
             const auto flags = static_cast<const VfxGeometryVertex*>(particles)[d.start].flags;
@@ -1145,7 +1159,9 @@ static int run_vfx(
     if (dustTrace && !nativeIdx && (dustFrame.n[0][0] | dustFrame.n[1][0] | dustFrame.n[2][0]) != 0u)
         mc2::fmt::print_err("[DUST_POOF v1] event=islandrun run={:d} draws={:d} particles={:d} range_skip={:d}/{:d} no_page={:d}/{:d} queued={:d}/{:d} groups={}\n",
             mc2::fmt::as_u32(dustRun), mc2::fmt::as_u32(drawCount), mc2::fmt::as_u32(particleCount), mc2::fmt::as_u32(dustFrame.n[0][0]), mc2::fmt::as_u32(dustFrame.n[0][1]),
-            mc2::fmt::as_u32(dustFrame.n[1][0]), mc2::fmt::as_u32(dustFrame.n[1][1]), mc2::fmt::as_u32(dustFrame.n[2][0]), mc2::fmt::as_u32(dustFrame.n[2][1]), dustFrame.groups);
+            mc2::fmt::as_u32(dustFrame.n[1][0]), mc2::fmt::as_u32(dustFrame.n[1][1]), mc2::fmt::as_u32(dustFrame.n[2][0]), mc2::fmt::as_u32(dustFrame.n[2][1]),
+            mc2::fmt::as_u32(dustFrame.inFrustum), mc2::fmt::as_u32(dustFrame.total), mc2::fmt::as_u32(dustFrame.behind), dustFrame.firstPos[0], dustFrame.firstPos[1], dustFrame.firstPos[2],
+            dustFrame.firstNdc[0], dustFrame.firstNdc[1], dustFrame.firstNdc[2], dustFrame.firstW, dustFrame.groups);
     // Table writes happen only after this slot's previous submission retired. Fill
     // every descriptor; devices need neither partially-bound nor update-after-bind.
     bool indexed = s->indexed && !items.empty() && !nativeIdx;
