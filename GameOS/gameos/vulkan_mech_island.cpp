@@ -860,6 +860,8 @@ static void record_ray_movers(MechIsland* s, VkCommandBuffer cb, uint32_t par, c
             g.indices = ibo + static_cast<uint64_t>(run.firstIndex) * 4u;
             g.triangleCount = run.indexCount / 3;
             if (inst && bones) mc2vk::rt::scene::moverAnchor(inst, bones, feed.instanceCount, feed.boneCount, i, g.anchor);
+            g.pose = mc2vk::rt::scene::moverPoseRun(mc2vk::rt::scene::moverPoseId(inst, bones, feed.instanceCount, feed.boneCount, i), static_cast<uint32_t>(run.baseVertex),
+                                                     run.vertexCount, run.firstIndex, run.indexCount, s->geomGen);
             geos.push_back(g);
         }
     }

@@ -736,3 +736,31 @@ TEST_CASE("PERF-55: a clear occupancy cell has no sun-cone ray into any caster b
     const float low[4] = {1.0f, 0.0f, 0.01f, 0.05f};
     CHECK(sunCasterOccupancy({}, low, 0.0f).empty());   // the cone dips below the horizon: no table, every pixel traces
 }
+
+TEST_CASE("rt scene: mover pose id follows the actor's bone palette and the run, never 0 for a valid actor") {
+    uint32_t inst[32] = {};   // two 64-byte instances: type/LOD word 0, baseBoneOffset word 1
+    inst[0] = 5; inst[1] = 0;
+    inst[16] = 6; inst[17] = 2;
+    float bones[4 * 16] = {};
+    for (int i = 0; i < 64; ++i) bones[i] = static_cast<float>(i);
+    const uint64_t a = moverPoseId(inst, bones, 2, 4, 0);
+    REQUIRE(a != 0);
+    CHECK(moverPoseId(inst, bones, 2, 4, 0) == a);
+    bones[16 + 3] += 1.0f;                                   // bone 1 belongs to actor 0 (bones 0..1): its pose changed
+    CHECK(moverPoseId(inst, bones, 2, 4, 0) != a);
+    const uint64_t b = moverPoseId(inst, bones, 2, 4, 1);
+    bones[16 + 3] -= 1.0f;
+    CHECK(moverPoseId(inst, bones, 2, 4, 1) == b);           // actor 1 (bones 2..3) never saw it
+    bones[3 * 16 + 5] += 1.0f;
+    CHECK(moverPoseId(inst, bones, 2, 4, 1) != b);           // its last bone counts
+    CHECK(moverPoseId(inst, bones, 2, 4, 2) == 0);           // no such instance
+    CHECK(moverPoseId(inst, bones, 2, 2, 1) == 0);           // palette outside the bone array
+    CHECK(moverPoseRun(0, 1, 2, 3, 4, 5) == 0);              // unknown stays unknown
+    const uint64_t r = moverPoseRun(a, 1, 2, 3, 4, 5);
+    CHECK(r != 0); CHECK(r != moverPoseRun(a, 1, 2, 3, 4, 6)); CHECK(r != moverPoseRun(a, 1, 2, 3, 5, 5));
+    CHECK(moverPoseUnchanged(true, true, r, r));
+    CHECK_FALSE(moverPoseUnchanged(false, true, r, r));      // gate off: always refit
+    CHECK_FALSE(moverPoseUnchanged(true, false, r, r));      // no BLAS held
+    CHECK_FALSE(moverPoseUnchanged(true, true, 0, 0));       // never built / unknown pose
+    CHECK_FALSE(moverPoseUnchanged(true, true, r, r + 1));
+}
