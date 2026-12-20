@@ -2559,6 +2559,17 @@
    "count": 1
   },
   {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "variants",
+    "free_pilots"
+   ],
+   "count": 1
+  },
+  {
    "tag": "CEMENT_DIAG",
    "ver": -1,
    "stream": "stdout",

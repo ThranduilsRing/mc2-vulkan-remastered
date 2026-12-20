@@ -32,6 +32,13 @@ inline bool rosterDeployable(const RosterFacts& roster) {
 }
 // A random company with nothing to deploy gets the starter lance (at its start, and again if sales or losses ever emptied the roster).
 inline bool needsStarterLance(Order order, const RosterFacts& roster) { return order == Order::random && !rosterDeployable(roster); }
+// The starter grant, decided before anything is touched: the lance, cut to the pilots that can actually be seated (alive, available, not
+// already in a mech). Empty when nothing is needed or the grant could not make the roster deployable: then the caller changes nothing, so
+// repeated calls can never grow the inventory.
+inline std::vector<std::size_t> planStarterGrant(Order order, const RosterFacts& roster, std::span<const VariantFact> variants, std::size_t seatablePilots) {
+    if (!needsStarterLance(order, roster) || seatablePilots == 0) return {};
+    return pickStarterLance(variants, std::min(starterLanceSize, seatablePilots));
+}
 // The staged file a hub transaction is saved to: the last finished mission's autosave name when there is one, else the mission the campaign
 // is on (a loaded career has no last mission: loading clears it), else the company name. Never empty, so a save always has a destination.
 inline std::string hubSaveStem(std::string_view lastMission, std::string_view currentMission, std::string_view company) {
