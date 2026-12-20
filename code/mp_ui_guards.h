@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 
 namespace mc2::mpui
 {
@@ -50,9 +51,9 @@ inline long usableSessionCount(const void* sessions, long count)
 
 // A buffer filled by a FIT string read: usable only when the read succeeded and the
 // buffer holds a non-empty NUL-terminated string.
-inline bool fitStringUsable(long readResult, const char* buffer, std::size_t size)
+inline bool fitStringUsable(long readResult, std::string_view buffer)
 {
-	return readResult == 0 && buffer && size && buffer[0] != '\0' && std::memchr(buffer, '\0', size) != nullptr;
+	return readResult == 0 && !buffer.empty() && buffer[0] != '\0' && std::memchr(buffer.data(), '\0', buffer.size()) != nullptr;
 }
 
 // DropWeightLimit arrives as a float from a mission FIT; reject anything that cannot
@@ -66,21 +67,20 @@ inline bool dropWeightToLong(float value, long& out)
 }
 
 // Whole-name, case-insensitive equality (the insignia preference is a file name).
-inline bool insigniaNamesEqual(const char* a, const char* b)
+inline bool insigniaNamesEqual(std::string_view a, std::string_view b)
 {
-	if (!a || !b)
+	if (a.size() != b.size())
 		return false;
-	for (;; ++a, ++b)
+	for (std::size_t i = 0; i < a.size(); ++i)
 	{
-		const unsigned char ca = static_cast<unsigned char>(*a);
-		const unsigned char cb = static_cast<unsigned char>(*b);
+		const unsigned char ca = static_cast<unsigned char>(a[i]);
+		const unsigned char cb = static_cast<unsigned char>(b[i]);
 		const unsigned char la = (ca >= 'A' && ca <= 'Z') ? ca + 32 : ca;
 		const unsigned char lb = (cb >= 'A' && cb <= 'Z') ? cb + 32 : cb;
 		if (la != lb)
 			return false;
-		if (la == 0)
-			return true;
 	}
+	return true;
 }
 
 // Colors the local player held when the prefs screen opened; cancel puts them back.

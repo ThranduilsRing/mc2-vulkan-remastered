@@ -414,7 +414,7 @@ void MPLoadMap::seedFromCampaign()
 								{
 									char tmpFileName[255] = {};
 									const long fileNameResult = campaignFile.readIdString( "FileName", tmpFileName, 255 );
-									if ( !mc2::mpui::fitStringUsable( fileNameResult, tmpFileName, sizeof(tmpFileName) ) )
+									if ( !mc2::mpui::fitStringUsable( fileNameResult, std::string_view( tmpFileName, sizeof(tmpFileName) ) ) )
 										continue;
 
 									aLocalizedListItem* pEntry = new aLocalizedListItem();
