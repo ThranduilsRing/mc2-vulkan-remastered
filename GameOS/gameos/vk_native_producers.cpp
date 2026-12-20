@@ -62,7 +62,7 @@ bool NativeProducers::prewarmPipelines(const VulkanContext& ctx) {
     const VkDescriptorType S = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, U = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     const VkDescriptorType SD = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, UD = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;   // frame-ring bindings
     if (!lightP_.create(device_, dir + "terrain_lighting.comp.spv", {{0, SD}, {1, S}, {2, UD}, {26, UD}}, "producers.terrainLighting")) return false;
-    if (!cullP_.create(device_, dir + "water_cull_pack.comp.spv", {{0, S}, {1, S}, {2, S}, {3, UD}, {4, S}}, "producers.waterCull")) return false;
+    if (!cullP_.create(device_, dir + "water_cull_pack.comp.spv", {{0, S}, {1, S}, {2, S}, {3, UD}, {4, S}, {5, S}}, "producers.waterCull")) return false;
     if (!argsP_.create(device_, dir + "water_draw_args.comp.spv", {{0, S}, {1, S}, {2, U}}, "producers.waterArgs")) return false;
     if (!lightSets_.create(device_, lightP_, kSlots, "producers.lightSets") || !cullSets_.create(device_, cullP_, kSlots, "producers.cullSets") ||
         !argsSets_.create(device_, argsP_, kSlots, "producers.argsSets")) return false;
@@ -97,7 +97,7 @@ bool NativeProducers::init(const VulkanContext& ctx, uint32_t numVertices, uint3
         VkDrawArgsParams ap{{static_cast<int32_t>(maxThin_), 6, 0, 0}};
         if (!argsUbo_[p].upload(&ap, sizeof(ap))) return false;
         if (!makeDevice(header_[p], 16, kStorage | dst | src, "producers.header", static_cast<int>(p)) ||
-            !makeDevice(drawArgs_[p], 16, kStorage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, "producers.drawArgs", static_cast<int>(p)) ||
+            !makeDevice(drawArgs_[p], 32, kStorage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, "producers.drawArgs", static_cast<int>(p)) ||
             !makeDevice(thin_[p], static_cast<VkDeviceSize>(maxThin_) * 48u, kStorage | src, "producers.thin", static_cast<int>(p))) return false;
         if (!healthHdr_[p].createHostWritable(allocator_, device_, 16, dst, "producers.healthHdr", static_cast<int>(p))) return false;
     }
@@ -266,10 +266,18 @@ void NativeProducers::writeAll() {
         cullSets_.write(device_, p, 1, S, lightOut_.get());
         cullSets_.write(device_, p, 2, S, thin_[p].get());
         cullSets_.write(device_, p, 4, S, header_[p].get());
+        cullSets_.write(device_, p, 5, S, shoreSurface_ ? shoreSurface_ : recipes_);   // placeholder until the island bakes the shore grid; the shader reads it only when the split is on
         argsSets_.write(device_, p, 0, S, header_[p].get());
         argsSets_.write(device_, p, 1, S, drawArgs_[p].get());
         argsSets_.write(device_, p, 2, U, argsUbo_[p].get());
     }
+}
+
+void NativeProducers::setShoreSurface(VkBuffer buffer) {
+    if (buffer == shoreSurface_) return;
+    shoreSurface_ = buffer;
+    if (!ready_ || !buffer) return;   // before init writeAll() picks it up
+    for (uint32_t p = 0; p < kSlots; ++p) cullSets_.write(device_, p, 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, buffer);
 }
 
 void NativeProducers::syncInputs(uint32_t p, VkBuffer buffer, VkDeviceSize range) {
@@ -284,7 +292,10 @@ bool NativeProducers::record(VkCommandBuffer cb, uint32_t par, const gos_terrain
     if (!ready_) return false;
     par %= kSlots;
 
-    const VkDrawArgsParams args{{static_cast<int32_t>(maxThin_), W.waterVertices, 0, 0}};
+    // Offshore split needs the baked shore grid; without it the record is the classic single draw.
+    const bool split = W.shoreSide > 1 && shoreSurface_ != VK_NULL_HANDLE;
+    drawCount_[par] = split ? 2u : 1u;
+    const VkDrawArgsParams args{{static_cast<int32_t>(maxThin_), W.waterVertices, split ? 1 : 0, 0}};
     if (!argsUbo_[par].upload(&args, sizeof(args))) return false;
 
     // ---- health: slot `par` completed its previous frame (the island host-waits the slot before re-recording it), so its header copy is readable ----
@@ -292,15 +303,16 @@ bool NativeProducers::record(VkCommandBuffer cb, uint32_t par, const gos_terrain
         healthPending_[par] = false;
         uint32_t hdr[4] = {0, 0, 0, 0};
         if (void* p = healthHdr_[par].map()) { std::memcpy(hdr, p, 16); healthHdr_[par].unmap(); }
-        lastVisible_ = hdr[0];
+        lastVisible_ = hdr[0] + hdr[1];   // hdr[1] = offshore run (split only)
         // visible > eligible bound = the cull admitted quads the CPU bound says cannot exist; visible > capacity = records were dropped.
         // Always on, rate limited: one line per 600 completed frames, and an anomaly (records dropped or over the CPU bound) at most once per 120 frames.
-        const bool dropped = hdr[0] > maxThin_, overBound = eligibleBound_ != 0 && hdr[0] > eligibleBound_;
+        const uint32_t visibleAll = hdr[0] + hdr[1];
+        const bool dropped = visibleAll > maxThin_, overBound = eligibleBound_ != 0 && visibleAll > eligibleBound_;
         const uint32_t frameDone = healthFrameIdx_[par];
         const bool anomaly = (dropped || overBound) && frameDone - lastAnomalyFrame_ >= 120u;
         if (anomaly) lastAnomalyFrame_ = frameDone;
         if ((healthFrames_++ % 600u) == 0 || anomaly || mc2_diag::tagRequested("WATER_FRAME"))
-            std::fprintf(stderr, "[WATER] health frame=%u slot=%u visible=%u eligible_bound=%u capacity=%u over_bound=%d dropped=%d gate_skips=%u\n", frameDone, par, hdr[0], eligibleBound_, maxThin_,
+            std::fprintf(stderr, "[WATER] health frame=%u slot=%u visible=%u eligible_bound=%u capacity=%u over_bound=%d dropped=%d gate_skips=%u\n", frameDone, par, visibleAll, eligibleBound_, maxThin_,
                          overBound, dropped, W.gateSkips);
     }
     healthFrameIdx_[par] = W.frameIdx;
@@ -320,6 +332,7 @@ bool NativeProducers::record(VkCommandBuffer cb, uint32_t par, const gos_terrain
     wp.misc0[0] = W.waterElevation; wp.misc0[1] = W.frameCos; wp.misc0[2] = W.shoreExt;
     wp.misc1[0] = static_cast<int32_t>(recipeCount_); wp.misc1[1] = static_cast<int32_t>(maxThin_);
     wp.misc1[2] = static_cast<int32_t>(W.mapSide); wp.misc1[3] = W.biasLegacy;
+    wp.shore[0] = W.shoreHalfMap; wp.shore[1] = split ? static_cast<float>(W.shoreSide) : 0.0f;
     VulkanContext& rctx = getOrCreateEngineVulkanContext();
     const VkDeviceSize al = rctx.frameAlignment();
     EnvironmentUBO env;

@@ -42,6 +42,12 @@ void gos_RequestWaterProfile(bool);
 extern std::atomic<uint32_t> g_mc2FrameCounter;
 static uint32_t g_gateSkips = 0;   // frames the CPU chunk gate skipped since the last recorded cull (health log)
 
+// The water draw: one indirect command, or two (coastal then offshore) after an offshore-split cull. Two separate calls: no multiDrawIndirect needed.
+static void draw_water_indirect(WaterIsland* s, VkCommandBuffer cb, uint32_t par) {
+    const uint32_t n = s->native->drawCount(par);
+    for (uint32_t i = 0; i < n; ++i) vkCmdDrawIndirect(cb, s->native->drawArgs(par), i * 16u, 1, 16);
+}
+
 static VkRect2D planarScissor(const VkRect2D& rect) {
     constexpr int divisor = mc2::waterplanar::WP_LIVE_DIVISOR;
     const int x = rect.offset.x / divisor, y = rect.offset.y / divisor;
@@ -104,7 +110,7 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     vkCmdSetScissor(cb,0,1,&coverage.area);
     mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->maskCoverage.get());
     vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->playout.get(),0,1,&s->set[par],2,offsets);
-    vkCmdDrawIndirect(cb,s->native->drawArgs(par),0,1,16);
+    draw_water_indirect(s,cb,par);
     dr::end(ctx,cb);
     }
     {
@@ -817,6 +823,18 @@ static int run_water(
             wf.mapSide = nat->mapSide; wf.biasLegacy = nat->biasLegacy;
             wf.frameIdx = g_mc2FrameCounter.load(std::memory_order_relaxed); wf.gateSkips = g_gateSkips; g_gateSkips = 0;
             wf.waterVertices = mc2::options::current().shorelineLook == 2 ? 384 : 6;
+            if (wf.waterVertices == 384 && mc2::gate::get<"MC2_PERF_WAVES_OFFSHORE_LOD">()) {
+                // Offshore split: the cull partitions flat offshore quads (6 verts) from coastal ones (384). Needs the baked shore grid.
+                const auto* fields = gos_TerrainFieldStore();
+                int gridSide = 0; float halfMap = 0.0f;
+                gos_GetTerrainChunkGridInfo(&gridSide, &halfMap);
+                if (fields && fields->visualSide() > 1 && s->shoreSurface) {
+                    if (s->native->shoreSurface() != s->shoreSurface.get()) {   // first split frame after init: the other slot may still read the placeholder binding
+                        mc2vk::getOrCreateEngineVulkanContext().waitIdle("water offshore split bind");
+                        s->native->setShoreSurface(s->shoreSurface.get());
+                    }
+                    wf.shoreSide = fields->visualSide(); wf.shoreHalfMap = halfMap; }
+            }
             // D0 must include field-dry recipes: scene depth alone defines submersion.
             if (gos_GetWaterFsDebugMode() == 10) { wf.shoreExt = 1.0e9f; wf.frameCos = 0.0f; }
             if (reflectThisFrame) {
@@ -888,17 +906,17 @@ static int run_water(
         if (gos_GetWaterFsDebugMode() == 10 || gos_GetWaterFsDebugMode() == 11) {
             for (const auto& pipeline : s->debugWater) {
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.get());
-                vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
+                draw_water_indirect(s, cb, par);
             }
         } else {
             if (mc2::options::current().shorelineLook == 1) {
                 MC2_VK_GPU_SCOPE(absorbScope, cb, "VKIsl.Water.Absorb");   // PERF-55: absorb vs colour split
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->absorption.get());
-                vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
+                draw_water_indirect(s, cb, par);
                 absorbScope.end();
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, shadePipe);
             }
-            mc2::battlebench::add(mc2::battlebench::DrawWater), vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
+            mc2::battlebench::add(mc2::battlebench::DrawWater), draw_water_indirect(s, cb, par);
         }
         if (profileMode >= 0) {
             vkCmdEndQuery(cb, s->profileSamples.get(), par);

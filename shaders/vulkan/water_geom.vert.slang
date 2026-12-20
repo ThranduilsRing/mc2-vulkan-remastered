@@ -154,8 +154,11 @@ void main(uint vertexIndex : SV_VulkanVertexID,
     float uvScale        = U.p1.z;
     float2  uvOffset       = float2(U.p1.w, U.p2.x);
 
-    uint vid          = vertexIndex;
-    uint divisions = U.p3.w == 2.0 ? 64u : 1u;
+    // Offshore split (water_draw_args.comp.slang): the top two bits of the vertex index tag the draw. 0 = classic single draw,
+    // 1 = coastal run (subdivided, already classified by the cull), 2 = offshore run (original two triangles).
+    uint vidTag       = vertexIndex >> 30u;
+    uint vid          = vertexIndex & 0x3FFFFFFFu;
+    uint divisions = (U.p3.w == 2.0 && vidTag != 2u) ? 64u : 1u;
     uint subTriangle = (vid / 3u) % divisions;
     uint vertInRecord = (vid / (divisions * 3u)) % 2u * 3u + vid % 3u;
     uint triIdx       = vertInRecord / 3u;
@@ -168,7 +171,7 @@ void main(uint vertexIndex : SV_VulkanVertexID,
     WaterRecipe rec = recipes[recipeIdx];
 
     // Preserve the original triangles offshore, including their interpolation.
-    if (divisions > 1u && U.p3.z > 1.0) {
+    if (divisions > 1u && vidTag == 0u && U.p3.z > 1.0) {
         float2 diagonal = cornerXY(rec, 2u) - cornerXY(rec, 0u);
         float2 center = cornerXY(rec, 0u) + diagonal * 0.5;
         float2 gradient = float2(shoreBed(center+float2(32,0))-shoreBed(center-float2(32,0)),

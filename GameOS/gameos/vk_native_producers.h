@@ -41,8 +41,9 @@ struct VkWaterCullParams {
     float   clip[16];       // the four columns of u_worldToClipGL: the raw 16 floats the GL path uploads with GL_FALSE
     float   misc0[4];       // waterElevation, frameCos, shoreExt, unused
     int32_t misc1[4];       // recipeCount, maxThinRecords, mapSide, biasLegacy
+    float   shore[4];       // halfMap, shoreSurface side (> 1 = offshore split on), unused, unused
 };
-static_assert(sizeof(VkWaterCullParams) == 96, "WaterCullParams std140 size (water_cull_pack.comp.slang)");
+static_assert(sizeof(VkWaterCullParams) == 112, "WaterCullParams std140 size (water_cull_pack.comp.slang)");
 
 // Mirror of DrawArgsParams in shaders/vulkan/water_draw_args.comp.slang.
 struct VkDrawArgsParams { int32_t v[4]; };
@@ -57,6 +58,8 @@ struct WaterCullFrame {
     uint32_t mapSide;
     int32_t  biasLegacy;
     int32_t  waterVertices = 6;
+    float    shoreHalfMap = 0.0f;   // offshore split (PERF-849): the shoreBed grid origin and side; side <= 1 = split off
+    int32_t  shoreSide = 0;
     uint32_t frameIdx = 0;   // engine frame counter, for the health log only
     uint32_t gateSkips = 0;  // frames since the last record the CPU chunk gate skipped (health log only)
 };
@@ -90,6 +93,11 @@ public:
 
     VkBuffer thin(uint32_t par) const noexcept { return thin_[par % kSlots].get(); }
     VkBuffer drawArgs(uint32_t par) const noexcept { return drawArgs_[par % kSlots].get(); }
+    // Offshore split: the island's baked shoreBed grid, read by the cull. Re-pointed whenever the island re-bakes it (device idle then).
+    void setShoreSurface(VkBuffer buffer);
+    VkBuffer shoreSurface() const noexcept { return shoreSurface_; }
+    // Indirect commands the water draw issues this frame: 2 after a split record, else 1 (the second command sits 16 B after the first).
+    uint32_t drawCount(uint32_t par) const noexcept { return drawCount_[par % kSlots]; }
     uint32_t maxThin() const noexcept { return maxThin_; }
     // Visible quads from the last completed slot.
     uint32_t lastVisible() const noexcept { return lastVisible_; }
@@ -119,6 +127,8 @@ private:
     uint32_t numVertices_ = 0, recipeCount_ = 0, maxThin_ = 0;
     uint32_t eligibleBound_ = 0;
     uint32_t lastVisible_ = 0, healthFrames_ = 0, lastAnomalyFrame_ = 0;
+    uint32_t drawCount_[kSlots] = {1, 1};
+    VkBuffer shoreSurface_ = VK_NULL_HANDLE;
     uint32_t healthFrameIdx_[kSlots] = {};   // the engine frame each slot's pending header belongs to
     bool healthPending_[kSlots] = {};   // slot `par`'s healthHdr_ holds a completed frame's header (read when the slot is recorded again, after its host wait)
     VkBuffer recipes_ = VK_NULL_HANDLE;
