@@ -135,6 +135,8 @@ long MechWarrior::setTargetPriority (long index, long type, long param1, long pa
 
 	if (index < 0 || index >= MAX_TARGET_PRIORITIES)
 		return(-1);	// HUNT-022-01: list[] has MAX_TARGET_PRIORITIES entries
+	for (long i = targetPriorityList.size; i < index; i++)
+		targetPriorityList.list[i] = TargetPriority();	// sparse write: calcTarget reads every slot below size
 	targetPriorityList.list[index].type = type;
 	targetPriorityList.list[index].params[0] = param1;
 	targetPriorityList.list[index].params[1] = param2;
