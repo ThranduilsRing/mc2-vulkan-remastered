@@ -745,6 +745,28 @@ def literal_program(node: ast.Call):
     return None
 
 
+def _local_engine_argv(tree: ast.AST, call: ast.Call, src: str) -> bool:
+    """True when the call's argv is a bare variable that the call's own function
+    assigns an engine argv (and no python/process-query argv in the same
+    function): another function's `cmd = [sys.executable, ...]` is a different
+    variable and must not cancel it."""
+    expr = _launch_argv(call)
+    if not isinstance(expr, ast.Name):
+        return False
+    fn = None
+    for cand in ast.walk(tree):
+        if isinstance(cand, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+                n is call for n in ast.walk(cand)):
+            fn = cand            # ast.walk is breadth-first: the last hit is the innermost
+    if fn is None:
+        return False
+    vals = [source_segment(src, n.value) or "" for n in ast.walk(fn)
+            if isinstance(n, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == expr.id for t in n.targets)]
+    return (bool(vals) and not any(NOT_ENGINE_ARGV.search(v) for v in vals)
+            and any(ENGINE_ARGV.search(v) for v in vals))
+
+
 def collect_sites(tree: ast.AST, scan: FileScan | None = None) -> dict:
     """What a file does that RULE 14 / RULE 15 care about (AST, not grep)."""
     out = {"nofocus": False, "direct": False, "inject": [], "image_kill": [], "os_kill": []}
@@ -913,7 +935,11 @@ def check(root: Path = ROOT, use_git: bool = True, allow=None):
                             names_engine_file and ENGINE_ARGV_LOOSE.search(v)):
                         is_engine = True
                         break
-                if is_engine and NOT_ENGINE_ARGV.search(variants[0]):
+                # A polluted combined expansion vetoes, unless one assigned argv
+                # names the engine outright: a python variant of the same
+                # variable (another function's `cmd`) must not cancel it.
+                if (is_engine and NOT_ENGINE_ARGV.search(variants[0])
+                        and not _local_engine_argv(tree, node, src)):
                     is_engine = False
 
             if is_engine:
