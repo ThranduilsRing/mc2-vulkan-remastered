@@ -211,3 +211,18 @@ def test_touch_without_content_change_keeps_key(tmp_path):
     f.write_text("int a;\n")                  # same bytes, fresh mtime: git sees it as stat-dirty until refreshed
     os.utime(f, (1, 1))
     assert _key(r) == k0
+
+
+def test_release_markdown_triggers_doc_links():
+    from pathlib import Path
+    root = str(Path(__file__).resolve().parents[2])
+    assert "doc_links" in cc.affected_rows(root, ["release/notices/x.md"])
+
+
+def test_deleted_check_script_still_triggers_its_row(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / "scripts" / "check-contracts.sh").write_text('run_check "rowa" "py -3 scripts/chk.py"\n')
+    _git(repo, "add", "-A"); _git(repo, "commit", "-qm", "board")
+    (repo / "scripts" / "chk.py").unlink()
+    _git(repo, "add", "-A"); _git(repo, "commit", "-qm", "delete check")
+    assert "rowa" in cc.affected_rows(str(repo), ["scripts/chk.py"])

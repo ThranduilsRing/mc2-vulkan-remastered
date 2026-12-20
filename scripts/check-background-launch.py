@@ -416,7 +416,10 @@ class FileScan:
                 attrs.add(node.attr)
                 if node.attr == CURSOR_WRITE_API:
                     cursor_hits.append((node.lineno, node.attr))
-            elif kind is ast.Assign:
+            if (kind is ast.Call and call_names[id(node)].rsplit(".", 1)[-1] in ("getattr", "GetProcAddress")
+                    and any(isinstance(a, ast.Constant) and a.value == CURSOR_WRITE_API for a in node.args)):
+                cursor_hits.append((node.lineno, CURSOR_WRITE_API))   # looked up by name, not spelled
+            if kind is ast.Assign:
                 for tgt in node.targets:
                     if type(tgt) is ast.Name:
                         assigns.setdefault(tgt.id, []).append(

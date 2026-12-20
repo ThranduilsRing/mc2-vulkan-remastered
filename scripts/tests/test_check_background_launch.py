@@ -104,3 +104,26 @@ def test_allow_json_keys_are_unique():
         json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
     for path in (root / "tests").rglob("*allow*.json"):
         json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+
+def _checker():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_background_launch_mod", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _problems(tmp_path, body, name="scripts/fixture_launch.py"):
+    mod = _checker()
+    f = tmp_path / name
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(body, encoding="utf-8", newline="\n")
+    problems, _launches, _extras = mod.check(tmp_path, use_git=False)
+    return [p for p in problems if p.startswith(name)]
+
+
+def test_cursor_write_found_by_dynamic_lookup_in_production_scan(tmp_path):
+    body = "import ctypes\nu = ctypes.windll.user32\ngetattr(u, 'SetCursorPos')(1, 2)\n"
+    assert any("SetCursorPos" in p for p in _problems(tmp_path, body))

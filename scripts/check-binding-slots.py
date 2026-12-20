@@ -219,7 +219,7 @@ def scan_glsl(root):
                 role = "heights"
             blocks.append({"file": rel, "line": source_line,
                            "source": os.path.relpath(source, root).replace(os.sep, "/"),
-                           "kind": kind, "block": role, "type": typ, "binding_token": str(slot),
+                           "kind": kind, "block": role, "var": name, "type": typ, "binding_token": str(slot),
                            "set": descriptor_set, "std": None, "branch": branch_paths.get(line, {})})
         for m in RE_GLSL_BLOCK.finditer(text):
             layout, kind, block, resource = m.groups()
@@ -239,7 +239,7 @@ def scan_glsl(root):
             std = RE_STD.search(layout)
             entry = {"file": rel, "line": source_line,
                      "source": os.path.relpath(source, root).replace(os.sep, '/'), "kind": kind,
-                     "block": resource or block, "type": block if resource else kind,
+                     "block": resource or block, "var": resource or block, "type": block if resource else kind,
                      "binding_token": str(slot), "set": descriptor_set,
                      "std": ("std" + std.group(1)) if std else None,
                      "branch": branch_paths.get(line, {})}
@@ -324,7 +324,7 @@ def main():
             v, _ = resolve_token(b["binding_token"], glsl_defs, {})
             key = (b["set"], v)
             for prev in seen.get(key, []):
-                if (prev["block"], prev["type"]) == (b["block"], b["type"]):
+                if (prev["block"], prev["type"], prev["var"]) == (b["block"], b["type"], b["var"]):
                     continue  # same block re-declared (e.g. include) — fine
                 if mutually_exclusive(prev["branch"], b["branch"]):
                     warns.append(

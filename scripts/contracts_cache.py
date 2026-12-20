@@ -138,8 +138,8 @@ def code_triggers(repo, labels):
     out = {}
     for label, cmd in board_commands(repo).items():
         if label in labels:
-            named = {t.replace("\\", "/").removeprefix("./") for t in TOKEN_RE.findall(cmd)} & index.files
-            out[label] = named | index.imports([p for p in named if p.endswith(".py")])
+            named = {t.replace("\\", "/").removeprefix("./") for t in TOKEN_RE.findall(cmd)}   # absent paths stay: a deleted check must still trigger its row
+            out[label] = named | index.imports([p for p in named & index.files if p.endswith(".py")])
     return out
 
 
