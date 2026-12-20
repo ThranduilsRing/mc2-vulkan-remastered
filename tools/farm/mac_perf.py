@@ -48,12 +48,13 @@ MAC_W = "~/mc2-lanes/farm-feeder"
 FIELDS = ["date", "sha", "label", "mission", "pose", "run", "scope", "windows", "gpu_ms_median", "gpu_ms_p90", "spread_ms"]
 
 PARK_AT, PARK_SETTLE = 60, 200
+SLOW_PARK_DUR = 420      # ~1 s/frame: park frame + settle (260) plus room for windows past it
 POSES = {  # pose name -> (mission, park string or None, duration s)
     "mc2_01/run30": ("mc2_01", None, 60), "mc2_10/run30": ("mc2_10", None, 130),
     "mc2_01/p12": ("mc2_01", "3604.4360,648.5728,-174.5,12,1729.8385", 75),
     "mc2_01/p25": ("mc2_01", "3604.4360,648.5728,-174.5,25,1729.8385", 75),
-    "mc2_10/p12": ("mc2_10", "-2880,2752,0,12,6000", 130),
-    "mc2_10/p25": ("mc2_10", "-2880,2752,0,25,6000", 130),
+    "mc2_10/p12": ("mc2_10", "-2880,2752,0,12,6000", SLOW_PARK_DUR),
+    "mc2_10/p25": ("mc2_10", "-2880,2752,0,25,6000", SLOW_PARK_DUR),
 }
 MIN_WINDOWS = 3
 SLOW = {"mc2_10": 1}   # ~1 s/frame on the Mac (night, 120-frame windows never fill): every window incl. the shutdown flush counts, 1 sample is enough
@@ -218,9 +219,11 @@ def one_run(sha, key):
     if rc is None or "RC=" not in (out or ""):
         return None, f"run failed: {(out or '')[-160:]}", time.time() - t0
     gm = re.search(r"RC=(\d+)", out)
+    if int(gm.group(1)) != 0:
+        return None, f"run failed: rc={gm.group(1)}", time.time() - t0
     text = "\n".join(l for l in out.splitlines() if "VK_GPU_PASSES v1] frame=" in l)
     slow = mission in SLOW
-    min_frame = 0 if slow else (PARK_AT + PARK_SETTLE) if park else 0
+    min_frame = (PARK_AT + PARK_SETTLE) if park else 0   # slow missions keep the settle too: pre-park frames are not the pose
     scopes = box_gpu_passes.parse_log(text, skip_windows=2 if not (park or slow) else 0, min_frame=min_frame)
     return {"rc": int(gm.group(1)), "scopes": scopes}, "", time.time() - t0
 
@@ -255,27 +258,31 @@ def read_csv():
         return list(csv.DictReader(f))
 
 
-def measure_set(plan, passes, label, poses=None):
-    """plan = [(sha, label)] ; runs interleaved per pass, per pose. -> rows"""
+def measure_set(plan, passes, label, poses=None, warmup=True):
+    """plan = [(sha, label)] ; runs interleaved per pass, per pose. -> (rows, failed run names). Rows are written only when every run is complete."""
     date = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
-    rows = []
-    for sha, _ in plan:   # untimed warm-up: fills the shader/pipeline caches, kept across the timed runs and dropped at the end
+    rows, failed = [], []
+    for sha, _ in (plan if warmup else []):   # untimed warm-up: fills the shader/pipeline caches, kept across the timed runs and dropped at the end
         one_run(sha, "mc2_01/run30")
         print(f"[mac_perf] {sha[:8]} warm-up done", flush=True)
     for p in range(1, passes + 1):
         for key in (poses or POSES):
             for sha, lab in plan:
                 res, err, dt = one_run(sha, key)
-                if res is None or not res["scopes"]:
-                    print(f"[mac_perf] {sha[:8]} {key} pass{p}: NO DATA {err}")
+                r = rows_for(sha, lab, key, p, res, date) if res and res["scopes"] else []
+                if not r:
+                    print(f"[mac_perf] {sha[:8]} {key} pass{p}: NO DATA {err or 'insufficient valid windows'}")
+                    failed.append(f"{sha[:8]}/{key}/pass{p}")
                     continue
-                r = rows_for(sha, lab, key, p, res, date)
                 rows += r
                 span = res["scopes"].get("Frame.span") or [0]
                 print(f"[mac_perf] {sha[:8]} {lab} {key} pass{p}: rc={res['rc']} windows={len(span)} span_med={statistics.median(span):.3f} ms ({dt:.0f}s)", flush=True)
-    append_csv(rows)
+    if failed:
+        print(f"[mac_perf] INCOMPLETE, nothing recorded: {', '.join(failed)}")
+    else:
+        append_csv(rows)
     mac("rm -rf ~/.local/share/mechcommander2/cache ~/.cache/mechcommander2\n", 60)   # farm junk filled the Mac once
-    return rows
+    return rows, failed
 
 
 def medians(rows, sha=None, label=None):
@@ -304,7 +311,9 @@ def cmd_aa(a):
     ok, why = mac_build(sha)
     if not ok:
         raise SystemExit("build failed: " + why)
-    rows = measure_set([(sha, "AA1"), (sha, "AA2")], a.passes, "AA")
+    rows, failed = measure_set([(sha, "AA1"), (sha, "AA2")], a.passes, "AA")
+    if failed:
+        return 1
     m1, m2 = medians(rows, label="AA1"), medians(rows, label="AA2")
     nb = {}
     for k in m1:
@@ -324,8 +333,8 @@ def cmd_measure(a):
     ok, why = mac_build(sha)
     if not ok:
         raise SystemExit("build failed: " + why)
-    measure_set([(sha, a.label)], a.passes, a.label)
-    return 0
+    _, failed = measure_set([(sha, a.label)], a.passes, a.label)
+    return 1 if failed else 0
 
 
 def cmd_ab(a):
@@ -334,8 +343,10 @@ def cmd_ab(a):
         ok, why = mac_build(s)
         if not ok:
             raise SystemExit(f"build failed {s[:8]}: {why}")
-    rows = measure_set([(base, "ab-base"), (br, "ab-" + a.branch.split("/")[-1])], a.passes, "ab",
+    rows, failed = measure_set([(base, "ab-base"), (br, "ab-" + a.branch.split("/")[-1])], a.passes, "ab",
                        poses=["mc2_01/run30", "mc2_01/p12", "mc2_01/p25", "mc2_10/p25"])
+    if failed:
+        return 1
     mb, mt = medians(rows, sha=base), medians(rows, sha=br)
     nb = noise_band()
     print(f"A/B {base[:8]} -> {br[:8]} ({a.branch}); delta = branch - base, median of {a.passes} passes; band = max(A/A noise, {MIN_DELTA_MS} ms)")
@@ -395,7 +406,10 @@ def cmd_main(a):
     rc, out = mac(f"set -- {MAC_W}/perf/run-{sha[:8]} {sha[:8]}\n" + SMOKE_SH, 900)
     smoke = (re.search(r"SMOKE direct=(\d+) menu=(\d+)", out or "") or [None])[0] or "SMOKE no-result"
     print("[mac_perf]", sha[:10], smoke)
-    measure_set([(sha, "main")], a.passes, "main")
+    _, failed = measure_set([(sha, "main")], a.passes, "main")
+    if failed:
+        print(f"MAC-PERF {sha[:10]} FAIL incomplete measurement")
+        return 1
     flags = check_regression(sha, read_csv())
     print("\n".join(flags) or "no regression flag")
     verdict = "PASS" if smoke == "SMOKE direct=0 menu=0" else "FAIL"
