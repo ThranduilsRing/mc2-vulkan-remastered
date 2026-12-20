@@ -70,6 +70,28 @@ def _tolerate_unencodable_output() -> None:
 _tolerate_unencodable_output()
 
 
+def scratch_env(env=None) -> dict:
+    """Child env whose TEMP/TMP/TMPDIR never point at C: (owner rule: nothing of ours on C:).
+
+    WHY: a lane/dispatch/service parent often carries %TEMP% = C:\\Users\\Joe\\AppData\\Local\\Temp; every cl/link/pytest/codex/node child then
+    writes its scratch there (C: swung 39 -> 28 GB in 30 min, 2026-12-16). Redirect any C:-rooted (or unset) value to MC2_TMP (default
+    F:/mc2-tmp); values already on another drive are kept. MC2_KEEP_TEMP=1 opts out; an unmakeable scratch dir leaves the env untouched.
+    """
+    out = dict(os.environ if env is None else env)
+    if sys.platform != "win32" or out.get("MC2_KEEP_TEMP") == "1":
+        return out
+    root = out.get("MC2_TMP") or "F:/mc2-tmp"  # drive-path: ok the one home of the PC scratch default (scripts/paths.py TMP)
+    for key in ("TEMP", "TMP", "TMPDIR"):
+        cur = (out.get(key) or "").replace("/", "\\").lower()
+        if not cur or cur[:2] == "c:":
+            try:
+                os.makedirs(root, exist_ok=True)
+            except OSError:
+                return out
+            out[key] = root
+    return out
+
+
 def has_console() -> bool:
     """True when this process is attached to a console (visible or hidden).
 
@@ -113,11 +135,20 @@ _HELPER_CODE = (
 )
 
 
+def helper_argv() -> list:
+    """argv of the shared-console helper: the console python.exe (python_exe()), never pythonw (no console to attach to)."""
+    return python_exe()[:1] + ["-I", "-S", "-c", _HELPER_CODE, str(os.getpid())]
+
+
 def _adopt_shared_console() -> bool:
     """Give THIS process one hidden console (once). False -> caller keeps the old flag path.
 
     A helper is spawned with CREATE_NO_WINDOW (its own single hidden console, never visible, never focused); we AttachConsole to it.
     The helper waits on our process handle, so it dies with us. Any failure leaves the process console-less.
+    The helper is python_exe() (the console python.exe), NEVER sys.executable: under pythonw (the mc2-dispatch scheduled task runs
+    pyw -> pythonw) a pythonw helper is a GUI-subsystem process with no console, AttachConsole failed for 5 s and every child fell back to
+    its OWN hidden console (12-18 21:26 owner: "python flashes ... 3-4x in a row ... take the keyboard/mouse focus"; measured 21:36:35:
+    the dispatch's `git merge-base` hidden console took EVENT_SYSTEM_FOREGROUND). One shared console = one creation per process, not per child.
     """
     global _SHARED_CONSOLE, _SHARED_TRIED
     if _SHARED_TRIED:
@@ -130,7 +161,7 @@ def _adopt_shared_console() -> bool:
         import time
         k32 = ctypes.windll.kernel32
         helper = subprocess.Popen(  # background-launch: allow single helper owning the shared hidden console
-            [sys.executable, "-I", "-S", "-c", _HELPER_CODE, str(os.getpid())],
+            helper_argv(),  # background-launch: allow the shared-console helper is python.exe waiting on our pid, never the game
             creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
         deadline = time.monotonic() + 5.0
@@ -145,6 +176,34 @@ def _adopt_shared_console() -> bool:
     except Exception:
         pass
     return False
+
+
+_PY_EXE: list = []
+
+
+def python_exe() -> list:
+    """[the real python.exe] for spawning python children: NEVER the py.exe launcher (12-17 12:38: the watchdog's farm pass started
+    `py -3 farm_feeder.py mac-start` with CREATE_NO_WINDOW|NEW_PROCESS_GROUP from ClaudeWatch and a visible console titled ...\\py.exe opened on
+    the owner's desktop). sys.executable when it is a python (pythonw -> its python.exe: a console child of a console-less pythonw would
+    open one per grandchild); a frozen exe resolves the launcher's python ONCE, hidden and captured. Lint: test_no_detached_no_window.py."""
+    if _PY_EXE:
+        return list(_PY_EXE)
+    exe = sys.executable or ""
+    cand = None
+    if exe and not getattr(sys, "frozen", False) and os.path.basename(exe).lower().startswith("python"):
+        sib = os.path.join(os.path.dirname(exe), "python.exe")
+        cand = sib if os.path.basename(exe).lower() == "pythonw.exe" and os.path.isfile(sib) else exe
+    if cand is None and sys.platform == "win32":
+        try:
+            r = subprocess.run(["py", "-3", "-c", "import sys; print(sys.executable)"], capture_output=True, text=True, timeout=30,  # background-launch: allow one hidden, captured launcher lookup
+                               stdin=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+            p = (r.stdout or "").strip()
+            if r.returncode == 0 and os.path.isfile(p):
+                cand = p
+        except (OSError, subprocess.SubprocessError):
+            pass
+    _PY_EXE[:] = [cand or exe or "python"]
+    return list(_PY_EXE)
 
 
 def run_console(launch, argv, /, **kwargs):
