@@ -118,7 +118,13 @@ def compare(a: str, b: str, show: int = 40) -> int:
     same_head = len(head) == 2 and all(x == y for x, y in head)
     print("packets 0-1 (version, campaign name): " + ("identical" if same_head else "DIFFERENT"))
     bad += 0 if same_head else 1
-    pilots = [(i, x[1], y[1]) for i, (x, y) in enumerate(zip(pa, pb)) if si.packet_kind(*x) == "MechWarriorData" and si.packet_kind(*y) == "MechWarriorData"]
+    # WHY membership first: comparing only the pairs where BOTH packets are pilots let a retyped or missing pilot drop out of the set unseen.
+    ia = [i for i, x in enumerate(pa) if si.packet_kind(*x) == "MechWarriorData"]
+    ib = [i for i, y in enumerate(pb) if si.packet_kind(*y) == "MechWarriorData"]
+    if ia != ib:
+        bad += 1
+        print(f"pilot membership: DIFFERENT ({len(ia)} vs {len(ib)} pilot packets; only in one save: packets {sorted(set(ia) ^ set(ib))[:10]})")
+    pilots = [(i, pa[i][1], pb[i][1]) for i in ia if i in set(ib)]
     off = [i for i, x, y in pilots if pilot_state(x) != pilot_state(y)]
     skipped = ", ".join(f"byte {o} skipped" for o in sorted(PILOT_RUN_NOISE))
     print(f"pilot records: {len(pilots)} compared, bytes 0-{PILOT_STATE_BYTES - 1} ({skipped}) " + ("identical" if not off and pilots else f"DIFFERENT in packets {off[:10]}"))

@@ -173,6 +173,8 @@ this lane changes no editor code and supplies no editor runtime receipt.
 
 ## Save format
 
+- **SIMID-NORMAL-COVERAGE: the normal `[SIMID v1]` line does not observe heat, VTOL, animation pose or RNG state (Astra 12-19 testgap-save-load #6).** `code/sim_identity.cpp` hashes `combatSimulationHash`, `vtolSimulationHash`, the simulation-owned animation poses and the sim/anim RNG state only when replay or net is active. A save/load or determinism run (neither active) therefore passes while a heat-only or RNG-state-only difference stays invisible, until it moves position, damage, target or gesture or a later draw changes observed state. Adding those hashes to the line changes every pinned SIMID chain (sim_determinism, saveload, strict-sim baselines), so it needs a coordinated re-pin and was left. Guarded by `scripts/tests/test_save_proof_honesty.py::test_normal_simid_line_gap_is_documented`.
+
 - **Mech weapon-node tables lose most entries across a save (superseded for new saves).** ANIM v3 plus its WNOD marker now persist the full tables and win over the legacy copy on load; only a save older than that still carries the 10-byte copy described next. `Mech3DAppearance::copyTo` / `copyFrom` (`mclib/mech3d.cpp`) copy 10 BYTES of the 10-element tables `MechAppearanceData::nodeUsed` (`long[10]`) and `nodeRecycle` (`float[10]`) (`mclib/mech3d.h`), so a mech with three or more weapon nodes keeps only the first 2 longs / 2 floats of the stagger and recycle state across save and load. Fixing the size to 10 elements changes the saved bytes and post-load sim behaviour: it needs a save version bump and a baseline re-record, so it is left. B5.5a only bounded the copy to the real table size.
 
 ## Options / config

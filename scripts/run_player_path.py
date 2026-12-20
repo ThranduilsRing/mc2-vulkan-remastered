@@ -15,6 +15,7 @@ Scenario files live in tests/player_path/<name>.pp, one line each:
   #! watch                  play-path gate: FAIL on a MAIN_STALL, a missing EXIT_REASON, a crash bundle, a frame over 250 ms after load; the run ends by WM_CLOSE (clean exit required)
   #! needs PATH             install-relative file/dir that must exist (the owner's mods, launcher_env.json); a gate install without it FAILS, never passes unprepared
   #! nonblank NAME          capture {out}/NAME.tga must be a drawn screen (not missing, flat, or a white/black wash)
+  #! save NAME              the run must write savegame/NAME (new or rewritten) and it must parse as a campaign save; a screenshot is no save
   focuscycle N [hold_s]     harness-side: N alt-tab cycles as window messages (minimise/restore without activation); the window must answer after each
   await <regex> [seconds]   harness-side: wait until a log line matches (default 120 s), then continue
   setup save <src> <name>   harness-side: copy a fixture save into the profile savegame folder before launch
@@ -65,6 +66,43 @@ def real_saves_snapshot() -> dict:
     return {f.name: (f.stat().st_mtime_ns, f.stat().st_size) for f in REAL_SAVE_DIR.glob("*")} if REAL_SAVE_DIR.is_dir() else {}
 
 
+def saves_snapshot(save_dir: Path) -> dict:
+    return {f.name: (f.stat().st_mtime_ns, f.stat().st_size) for f in save_dir.glob("*")} if save_dir.is_dir() else {}
+
+
+def campaign_save_problem(path: Path) -> str:
+    """'' when `path` reads as a whole campaign save (FITini ... FITend with [Version] VersionNumber and [General] PilotCount/CampaignFile)."""
+    try:
+        lines = [ln.strip() for ln in path.read_bytes().decode("latin-1").splitlines() if ln.strip()]
+    except OSError as e:
+        return f"unreadable ({e})"
+    if not lines or lines[0] != "FITini" or lines[-1] != "FITend":
+        return "not a whole FIT file (FITini ... FITend)"
+    for want in ("[Version]", "[General]"):
+        if want not in lines:
+            return f"no {want} block"
+    for rx in (r"l VersionNumber = \d+", r"l PilotCount = \d+", r'st CampaignFile = "[^"]+"'):
+        if not any(re.fullmatch(rx, ln) for ln in lines):
+            return f"no /{rx}/ line"
+    return ""
+
+
+def save_problems(save_dir: Path, names: list, before: dict) -> list:
+    """The `#! save` checks: each named save exists, was written during this run (not left from `before`) and parses."""
+    now = saves_snapshot(save_dir)
+    problems = []
+    for name in names:
+        if name not in now:
+            problems.append(f"save {name} was not written (no {save_dir / name})")
+        elif before.get(name) == now[name]:
+            problems.append(f"save {name} is unchanged since before the run: this run did not write it")
+        else:
+            why = campaign_save_problem(save_dir / name)
+            if why:
+                problems.append(f"save {name} does not parse as a campaign save: {why}")
+    return problems
+
+
 def require_save_redirect(env: dict, out: Path) -> Path:
     """MC2_SAVE_DIR must point inside this run's evidence dir (never the player's savegame folder), or the run is refused."""
     d = env.get("MC2_SAVE_DIR", "")
@@ -91,7 +129,7 @@ def diff_fraction(a: Path, b: Path) -> float:
 
 def parse_scenario(path: Path) -> dict:
     sc = {"name": path.stem, "timeout": 600.0, "expect": [], "forbid": list(DEFAULT_FORBID), "differ": [], "steps": [], "setup": [],
-          "watch": False, "nonblank": [], "needs": []}
+          "watch": False, "nonblank": [], "needs": [], "saves": []}
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line:
@@ -110,6 +148,8 @@ def parse_scenario(path: Path) -> dict:
                 sc["needs"].append(val.strip())
             elif key == "nonblank":
                 sc["nonblank"].append(val.strip())
+            elif key == "save":
+                sc["saves"].append(val.strip())
             elif key == "differ":
                 a, b, frac = val.split()
                 sc["differ"].append((a, b, float(frac)))
@@ -172,11 +212,13 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     SAVE_DIR = out / "savegame"
     SAVE_DIR.mkdir(parents=True, exist_ok=True)
     real_before = real_saves_snapshot()
+    saves_before = None
     for s in sc["setup"]:
         if s[0] == "save" and len(s) == 3:
             src = ROOT / "tests" / "player_path" / "fixtures" / s[1]
             for f in src.parent.glob(src.name + ".*") if not src.exists() else [src]:
                 shutil.copy2(f, SAVE_DIR / (s[2] + f.suffix if src.suffix == "" else s[2] + ".fit"))
+    saves_before = saves_snapshot(SAVE_DIR)   # after the setup copies: a fixture save is not one this run wrote
     lease = via_menu.lease_check()
     env = dict(build_env(extra_env, script), MC2_SAVE_DIR=str(SAVE_DIR))
     trace = exe.resolve().parent / "debug_state" / "diagnostic_trace.jsonl"
@@ -349,6 +391,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             problems.append(f"save redirect not active: [SAVELOAD] wrote {fp} outside {SAVE_DIR}")
     if real_saves_snapshot() != real_before:
         problems.append(f"the player's savegame folder {REAL_SAVE_DIR} changed during the run (save redirect broken)")
+    problems += save_problems(SAVE_DIR, sc["saves"], saves_before)
     for rx in sc["expect"]:
         if not re.search(rx, text, re.M):
             problems.append(f"missing expected /{rx}/")
