@@ -58,6 +58,30 @@ def load_m(st):
 def save_m(st, d):
     tmp = str(mpath(st)) + ".tmp"; json.dump(d, open(tmp, "w"), indent=1); os.replace(tmp, mpath(st))
 
+def pid_alive(pid):
+    if os.name == "nt":  # os.kill(pid, 0) would terminate the process on Windows
+        import ctypes
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if h: ctypes.windll.kernel32.CloseHandle(h)
+        return bool(h)
+    try: os.kill(pid, 0)
+    except ProcessLookupError: return False
+    except PermissionError: return True
+    except OSError: return False
+    return True
+
+def lock_owner_alive(st):
+    """True when the lock for st names a live worker pid. A lock with no readable pid is a legacy/abandoned lock."""
+    try: return pid_alive(int((LOCKS / st / "owner").read_text().strip()))
+    except (OSError, ValueError): return False
+
+def reset_failed(st):
+    """Retry planning: drop a failed manifest and its lock, unless a live worker still owns the lock."""
+    if lock_owner_alive(st): return False
+    shutil.rmtree(LOCKS / st, ignore_errors=True)
+    mpath(st).unlink(missing_ok=True)
+    return True
+
 def plan():
     for d in (MAN, LOCKS, WORK, QC, LOGS, OUT): d.mkdir(parents=True, exist_ok=True)
     inv = json.load(open(ROOT / "inventory.json"))
@@ -70,6 +94,7 @@ def plan():
         if why:
             save_m(st, dict(clip=x["name"], source_sha256=x["sha256"], frames=x["frames"], fps=x["r_fps"], size=[x["w"], x["h"]], status=why))
             continue
+        if m and str(m.get("status", "")).startswith("failed") and reset_failed(st): print("reset failed clip", st)
         q.append(dict(x, stage=stage_of(x)))
     q.sort(key=lambda x: (x["stage"], -x["frames"]))
     json.dump(q, open(ROOT / "queue.json", "w"), indent=1)
@@ -199,10 +224,12 @@ def worker(gpu):
         if m and str(m.get("status", "")).startswith("failed"): continue  # retry only on explicit re-plan
         try: os.mkdir(LOCKS / st)
         except FileExistsError: continue
+        (LOCKS / st / "owner").write_text(str(os.getpid()))
         while free_gb() < 15: print("disk low, waiting", flush=True); time.sleep(60)
         try: process(x, gpu)
         except Exception as e:
             m = load_m(st) or {"clip": x["name"]}; m["status"] = "failed: " + repr(e)[:200]; save_m(st, m); print(st, "EXC", repr(e), flush=True)
+        finally: shutil.rmtree(LOCKS / st, ignore_errors=True)  # release on completion; a failed manifest still blocks until re-plan
     print("worker", gpu, "queue empty", flush=True)
 
 def merge():

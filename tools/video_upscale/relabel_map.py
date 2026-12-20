@@ -182,9 +182,16 @@ def render(img, T, labels, spec, font_path, dbg=None):
     out = (out.astype(np.float32) * (1 - a[..., 3:4]) + rgb * a[..., 3:4]).clip(0, 255).astype(np.uint8)
     return out
 
+def check_out_dir(fdir, outd):
+    """Reject an output dir that is, contains or sits inside the source dir (aliases and symlinks resolved)."""
+    a = os.path.normcase(os.path.realpath(fdir)); b = os.path.normcase(os.path.realpath(outd))
+    if a == b or b.startswith(a + os.sep) or a.startswith(b + os.sep):
+        sys.exit(f"relabel_map: out_dir {outd} overlaps frames_dir {fdir}; refusing to overwrite source frames")
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     fdir, trackp, csvp, ref, outd = args[:5]
+    check_out_dir(fdir, outd)
     font = args[5] if len(args) > 5 else FONT
     files = sorted(glob.glob(os.path.join(fdir, "*.png"))); os.makedirs(outd, exist_ok=True)
     track = json.load(open(trackp)); labels = read_labels(csvp)
