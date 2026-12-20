@@ -104,3 +104,15 @@ def test_allow_json_keys_are_unique():
         json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
     for path in (root / "tests").rglob("*allow*.json"):
         json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+
+def test_dynamic_cursor_lookup_production_scan():
+    import importlib
+    checker = importlib.import_module("check-background-launch")
+    for expression in ("getattr(u, 'SetCursorPos')(1, 2)",
+                       "u.GetProcAddress(handle, 'SetCursorPos')"):
+        tree = ast.parse(expression)
+        expected = checker.cursor_write_problems("tools/example.py", tree)
+        assert expected
+        scan = checker.FileScan(tree, expression)
+        assert checker.cursor_write_problems("tools/example.py", tree, scan) == expected

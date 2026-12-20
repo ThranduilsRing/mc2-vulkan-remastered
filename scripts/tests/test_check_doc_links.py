@@ -25,3 +25,28 @@ def test_tracked_docs_enforced_local_history_excluded(tmp_path, monkeypatch):
     for name in checker.collect_md_files():
         (tmp_path / name).write_text('# Valid\n', encoding='utf-8')
     assert checker.main() == 0
+
+
+def test_release_markdown_invalidates_doc_link_cache(monkeypatch):
+    import contracts_cache as cache
+    root = str(Path(__file__).resolve().parents[2])
+    specs = cache.load_decls(root)["doc_links"]
+    path = "release/new.md"
+
+    class Inputs:
+        content = "# Valid"
+
+        def paths(self, with_ignored):
+            return {path}
+
+        def ident(self, name):
+            return self.content
+
+    inputs = Inputs()
+    monkeypatch.setattr(cache, "versions", lambda: "test")
+    before = cache.compute_key(root, inputs, "", specs)
+    inputs.content = "[broken](missing.md)"
+    assert cache.compute_key(root, inputs, "", specs) != before
+    monkeypatch.setattr(cache, "code_triggers", lambda *args: {})
+    monkeypatch.setattr(cache, "tip_passed", lambda *args: False)
+    assert "doc_links" in cache.affected_rows(root, [path])

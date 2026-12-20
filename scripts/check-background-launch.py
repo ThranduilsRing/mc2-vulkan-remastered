@@ -407,6 +407,10 @@ class FileScan:
             if kind is ast.Call:
                 calls.append(node)
                 call_names[id(node)] = call_name(node)
+                if (call_names[id(node)].rsplit(".", 1)[-1] in ("getattr", "GetProcAddress")
+                        and any(isinstance(a, ast.Constant) and a.value == CURSOR_WRITE_API
+                                for a in node.args)):
+                    cursor_hits.append((node.lineno, CURSOR_WRITE_API))
             elif kind is ast.Constant:
                 if isinstance(node.value, str):
                     strings.append(node)
