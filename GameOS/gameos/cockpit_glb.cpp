@@ -22,16 +22,19 @@ namespace {
 using json = nlohmann::json;
 
 constexpr uint32_t kGlbMagic = 0x46546C67u, kChunkJson = 0x4E4F534Au, kChunkBin = 0x004E4942u;
-constexpr size_t kMaxVertices = 4u << 20, kMaxIndices = 12u << 20;
+constexpr size_t kMaxVertices = 4u << 20, kMaxIndices = 12u << 20, kMaxNodes = 100000;
+constexpr uint64_t kMaxInt = 0x7FFFFFFFu;   // INT32_MAX: the largest value any index, count, size or enum field may hold
 
-// A JSON non-negative integer as 64-bit, with no narrowing; nullopt for any other type or a negative or fractional number.
+// THE checked-integer read: a JSON non-negative integer no larger than INT32_MAX, with no narrowing or float conversion;
+// nullopt for any other type, a negative or fractional number, or a value past INT32_MAX. Every index/count/enum/size read uses it.
 std::optional<uint64_t> asUint(const json& v) {
-    if (v.is_number_unsigned()) return v.get<uint64_t>();
+    if (v.is_number_unsigned()) { const uint64_t u = v.get<uint64_t>(); if (u <= kMaxInt) return u; }
     return std::nullopt;
 }
 
-// An optional integer member: `def` when absent, nullopt when present but not a non-negative integer.
+// An optional integer member: `def` when absent, nullopt when present but not a checked integer (asUint).
 std::optional<uint64_t> uintField(const json& o, const char* key, uint64_t def) {
+    if (!o.is_object()) return std::nullopt;
     const auto it = o.find(key);
     return it == o.end() ? std::optional<uint64_t>(def) : asUint(*it);
 }
@@ -149,7 +152,7 @@ glm::mat4 nodeMatrix(const json& n) {
 std::optional<int> imageOfTexture(const json& doc, const json& texInfo, bool& bad) {
     if (!texInfo.is_object() || !texInfo.contains("index")) return std::nullopt;
     const auto t = asUint(texInfo["index"]);
-    if (!t || !doc.contains("textures") || *t >= doc["textures"].size()) return std::nullopt;
+    if (!t || !doc.contains("textures") || *t >= doc["textures"].size()) { bad = true; return std::nullopt; }
     const json& tex = doc["textures"][static_cast<size_t>(*t)];
     if (!tex.contains("source")) return std::nullopt;
     const auto source = asUint(tex["source"]);
@@ -192,11 +195,15 @@ std::expected<Model, std::string> parseGlbUnchecked(std::span<const std::uint8_t
         if (pos + len > total) return std::unexpected(std::string("chunk past the end of the file"));
         if (type == kChunkJson && !jsonData) { jsonData = data + pos; jsonSize = len; }
         else if (type == kChunkBin && !bin) { bin = data + pos; binSize = len; }
-        pos += (len + 3u) & ~3u;
+        pos += (static_cast<size_t>(len) + 3u) & ~static_cast<size_t>(3);
     }
     if (!jsonData || !bin) return std::unexpected(std::string("missing json or binary chunk"));
     json doc = json::parse(jsonData, jsonData + jsonSize, nullptr, false);
-    if (doc.is_discarded() || !doc.contains("meshes") || !doc.contains("nodes")) return std::unexpected(std::string("bad glTF json"));
+    if (doc.is_discarded() || !doc.is_object() || !doc.contains("meshes") || !doc.contains("nodes")) return std::unexpected(std::string("bad glTF json"));
+    // Every collection the walk indexes must be an array (an object or number would iterate or size as something else).
+    for (const char* key : {"meshes", "nodes", "scenes", "images", "materials", "textures", "bufferViews", "accessors"})
+        if (doc.contains(key) && !doc[key].is_array()) return std::unexpected(std::string("glTF collection is not an array: ") + key);
+    if (doc["nodes"].size() > kMaxNodes) return std::unexpected(std::string("too many nodes"));
 
     // Images first: material slots point at them. Only embedded (bufferView) images are read.
     Reader rd{doc, bin, binSize, &err};
@@ -256,35 +263,59 @@ std::expected<Model, std::string> parseGlbUnchecked(std::span<const std::uint8_t
     bool haveBounds = false;
 
     // Walk the scene's node tree, baking each mesh instance's world transform into its vertices.
+    // A node is marked visited when it is PUSHED: a cycle or a node reached twice is refused before it can grow the stack,
+    // so the pending stack never holds more than one entry per node (and the node count is capped above).
+    const size_t nodeCount = doc["nodes"].size();
+    std::vector<bool> visited(nodeCount, false);
     std::vector<std::pair<uint64_t, glm::mat4>> stack;
-    const int sceneIndex = doc.value("scene", 0);
-    if (doc.contains("scenes") && static_cast<size_t>(sceneIndex) < doc["scenes"].size())
-        for (const json& r : doc["scenes"][sceneIndex].value("nodes", json::array())) {
-            const auto ri = asUint(r);
-            if (!ri) return std::unexpected(std::string("bad node graph"));
-            stack.push_back({*ri, glm::mat4(1.0f)});
+    const auto pushNode = [&](const json& ref, const glm::mat4& parent) {
+        const auto ni = asUint(ref);
+        if (!ni || *ni >= nodeCount || visited[static_cast<size_t>(*ni)] || stack.size() >= nodeCount) return false;
+        visited[static_cast<size_t>(*ni)] = true;
+        stack.push_back({*ni, parent});
+        return true;
+    };
+    const auto sceneField = uintField(doc, "scene", 0);
+    if (!sceneField) return std::unexpected(std::string("scene index"));
+    if (doc.contains("scenes")) {
+        if (*sceneField >= doc["scenes"].size()) return std::unexpected(std::string("scene index"));
+        const json& sc = doc["scenes"][static_cast<size_t>(*sceneField)];
+        if (sc.is_object() && sc.contains("nodes")) {
+            if (!sc["nodes"].is_array()) return std::unexpected(std::string("bad node graph"));
+            for (const json& r : sc["nodes"]) if (!pushNode(r, glm::mat4(1.0f))) return std::unexpected(std::string("bad node graph"));
         }
-    else
-        for (size_t i = 0; i < doc["nodes"].size(); ++i) stack.push_back({i, glm::mat4(1.0f)});
-    size_t guard = 0;
+    } else {
+        // No scenes: every node that is nobody's child is a root.
+        std::vector<bool> isChild(nodeCount, false);
+        for (const json& n : doc["nodes"])
+            if (n.is_object() && n.contains("children") && n["children"].is_array())
+                for (const json& c : n["children"]) if (const auto ci = asUint(c); ci && *ci < nodeCount) isChild[static_cast<size_t>(*ci)] = true;
+        for (size_t i = 0; i < nodeCount; ++i) if (!isChild[i]) pushNode(json(static_cast<uint64_t>(i)), glm::mat4(1.0f));
+    }
     while (!stack.empty()) {
         auto [ni, parent] = stack.back();
         stack.pop_back();
-        if (ni >= doc["nodes"].size() || ++guard > 100000) return std::unexpected(std::string("bad node graph"));
         const json& node = doc["nodes"][static_cast<size_t>(ni)];
+        if (!node.is_object()) return std::unexpected(std::string("bad node graph"));
         const glm::mat4 world = parent * nodeMatrix(node);
+        for (int i = 0; i < 16; ++i) if (!std::isfinite(world[i / 4][i % 4])) return std::unexpected(std::string("non-finite node transform"));
         if (node.contains("extras") && node["extras"].contains("attach_bone")) out.attachBone = node["extras"]["attach_bone"].get<std::string>();
-        for (const json& c : node.value("children", json::array())) {
-            const auto ci = asUint(c);
-            if (!ci) return std::unexpected(std::string("bad node graph"));
-            stack.push_back({*ci, world});
+        if (node.contains("children")) {
+            if (!node["children"].is_array()) return std::unexpected(std::string("bad node graph"));
+            for (const json& c : node["children"]) if (!pushNode(c, world)) return std::unexpected(std::string("bad node graph"));
         }
         if (!node.contains("mesh")) continue;
         const glm::mat3 nrmMat = glm::transpose(glm::inverse(glm::mat3(world)));
         const auto meshIndex = asUint(node["mesh"]);
         if (!meshIndex || *meshIndex >= doc["meshes"].size()) return std::unexpected(std::string("mesh index"));
-        for (const json& prim : doc["meshes"][static_cast<size_t>(*meshIndex)].value("primitives", json::array())) {
-            if (prim.value("mode", 4) != 4 || !prim.contains("attributes") || !prim["attributes"].contains("POSITION")) continue;
+        const json& meshJson = doc["meshes"][static_cast<size_t>(*meshIndex)];
+        if (!meshJson.is_object() || !meshJson.contains("primitives")) continue;
+        if (!meshJson["primitives"].is_array()) return std::unexpected(std::string("bad primitives"));
+        for (const json& prim : meshJson["primitives"]) {
+            if (!prim.is_object()) return std::unexpected(std::string("bad primitives"));
+            const auto mode = uintField(prim, "mode", 4);
+            if (!mode) return std::unexpected(std::string("primitive mode"));
+            if (*mode != 4 || !prim.contains("attributes") || !prim["attributes"].is_object() || !prim["attributes"].contains("POSITION")) continue;
             const auto readFailed = [&] { return std::unexpected(err.empty() ? std::string("attribute count mismatch") : err); };
             std::optional<std::vector<float>> posRead = rd.readFloats(asUint(prim["attributes"]["POSITION"]), 3);
             if (!posRead) return readFailed();
@@ -301,13 +332,25 @@ std::expected<Model, std::string> parseGlbUnchecked(std::span<const std::uint8_t
             for (uint32_t v : idx) if (v >= n) return std::unexpected(std::string("index past the vertex count"));
             if (out.vertices.size() + n > kMaxVertices || pendingIndices + idx.size() > kMaxIndices) return std::unexpected(std::string("model too large"));
             const uint32_t base = static_cast<uint32_t>(out.vertices.size());
+            // Missing normals: area-weighted face normals from the triangle winding (counter-clockwise is the front), in mesh space.
+            std::vector<glm::vec3> faceN;
+            if (!hasN) {
+                faceN.assign(n, glm::vec3(0.0f));
+                const auto P = [&](uint32_t k) { return glm::vec3(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]); };
+                for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+                    const glm::vec3 fn = glm::cross(P(idx[t + 1]) - P(idx[t]), P(idx[t + 2]) - P(idx[t]));
+                    for (size_t k = 0; k < 3; ++k) faceN[idx[t + k]] += fn;
+                }
+            }
             for (size_t i = 0; i < n; ++i) {
                 Vertex v{};
                 const glm::vec3 p = glm::vec3(world * glm::vec4(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], 1.0f));
-                glm::vec3 nn = hasN ? glm::vec3(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]) : glm::vec3(0.0f, 1.0f, 0.0f);
+                glm::vec3 nn = hasN ? glm::vec3(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]) : faceN[i];
+                if (!hasN && !(glm::length(nn) > 1e-12f)) nn = glm::vec3(0.0f, 1.0f, 0.0f);   // unreferenced or degenerate vertex
                 nn = nrmMat * nn;
                 const float len = glm::length(nn);
-                if (len > 1e-8f) nn /= len;
+                if (len > 1e-8f && std::isfinite(len)) nn /= len;
+                else nn = glm::vec3(0.0f, 1.0f, 0.0f);
                 v.pos[0] = p.x; v.pos[1] = p.y; v.pos[2] = p.z;
                 v.nrm[0] = nn.x; v.nrm[1] = nn.y; v.nrm[2] = nn.z;
                 if (hasUv) { v.uv[0] = uv[i * 2]; v.uv[1] = uv[i * 2 + 1]; }
@@ -317,8 +360,9 @@ std::expected<Model, std::string> parseGlbUnchecked(std::span<const std::uint8_t
             }
             pendingIndices += idx.size();
             for (uint32_t& v : idx) v += base;
-            const int mi = prim.value("material", 0);
-            pending.push_back({mi >= 0 && static_cast<size_t>(mi) < out.materials.size() ? static_cast<uint32_t>(mi) : 0u, std::move(idx)});
+            const auto mi = uintField(prim, "material", 0);
+            if (!mi || *mi >= out.materials.size()) return std::unexpected(std::string("material index"));
+            pending.push_back({static_cast<uint32_t>(*mi), std::move(idx)});
         }
     }
     if (out.vertices.empty() || pending.empty()) return std::unexpected(std::string("no triangles"));
