@@ -611,7 +611,7 @@ void Mission::loadInterface(MissionLoadFrame& f) {
 	missionInterface->init(&missionLoader);
 	missionInterface->initMechs(true);	// GH-53: objects already restored their saved selection
 	if (mc2::gate::get<"MC2_CURSOR_LOG">())
-		MC2_LOG(Ui, Info, "[CURSOR_LOG] quickload: selection preserved, cursor state={}", static_cast<long>(userInput->getMouseCursor()));
+		MC2_LOG(Ui, Info, "cursor-log: quickload: selection preserved, cursor state={}", static_cast<long>(userInput->getMouseCursor()));
 	missionInterface->Load(&missionFile);
 	missionLoader.close();
 	
