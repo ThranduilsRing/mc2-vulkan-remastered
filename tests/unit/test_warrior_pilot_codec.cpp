@@ -314,3 +314,20 @@ TEST_CASE("save fields: killed/attacker counts outside their arrays fail canonic
         CHECK_FALSE(mc2::save::canonicalizeWarrior(v));
     }
 }
+
+TEST_CASE("save fields: alarm trigger counts outside trigger[] fail canonicalize (Astra 12-19 #170)") {
+    for (const int n : {0, 1, MAX_ALARM_TRIGGERS}) {
+        MechWarriorData v{};
+        v.alarm[0].numTriggers = static_cast<unsigned char>(n);
+        v.alarmHistory[0].numTriggers = static_cast<unsigned char>(n);
+        CHECK(mc2::save::canonicalizeWarrior(v));
+    }
+    for (const int n : {MAX_ALARM_TRIGGERS + 1, 255}) {
+        MechWarriorData a{};
+        a.alarm[1].numTriggers = static_cast<unsigned char>(n);
+        CHECK_FALSE(mc2::save::canonicalizeWarrior(a));
+        MechWarriorData h{};
+        h.alarmHistory[1].numTriggers = static_cast<unsigned char>(n);
+        CHECK_FALSE(mc2::save::canonicalizeWarrior(h));
+    }
+}
