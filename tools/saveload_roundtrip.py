@@ -327,7 +327,7 @@ def run_streaming(cmd, timeout=None, **kw):
     """subprocess.run(stdout=PIPE, stderr=STDOUT) that forwards each host-lease wait line as it appears, so a row queued behind a lane
     lease is not killed as a HANG (12-20). The lease wait has its own bound (HOST_LEASE timeout, 600 s), so a real deadlock still dies."""
     import threading
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **kw)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **console_child.child_kwargs(redirected=True), **kw)
     lines = []
 
     def pump():
@@ -384,7 +384,7 @@ def run_fixture(mission: str, save_at: int, load_at: int, deploy: bool, out: str
                         *smoke_target(install, ref_exe, ref_commit), "--keep-logs", *speed_args(sim_speed),
                         # headless: no window or GPU; the run ends on a tick budget past the quickload and its re-save
                         *(["--headless", "--ticks", str(headless_ticks)] if headless else [])], env=env,
-                       timeout=RUN_TIMEOUT, **console_child.child_kwargs(redirected=True))
+                       timeout=RUN_TIMEOUT)
     with open(os.path.join(dest, "runner.txt"), "w", encoding="utf-8") as fh:
         fh.write(r.stdout)
     for line in r.stdout.splitlines():  # forward the perf WARN so the gate row shows it (merge_gate.perf_warn_status)
