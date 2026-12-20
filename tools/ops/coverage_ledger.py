@@ -262,16 +262,21 @@ def order(cands: list[str], cls: dict[str, str]) -> list[str]:
 
 
 def chunks_of(text: str) -> list[tuple[int, int, str, int]]:
-    """Split one file into numbered chunks of <= SHARD_BYTES: (first, last, text, bytes)."""
-    lines, out, i = text.splitlines(), [], 0
-    while i < len(lines):
-        chunk, size, j = [], 0, i
-        while j < len(lines):
-            l = lines[j] if len(lines[j]) <= 400 else lines[j][:400] + " [cut]"
-            if chunk and size + len(l) + 8 > SHARD_BYTES:
+    """Split one file into numbered chunks of <= SHARD_BYTES: (first, last, text, bytes).
+    A line over 400 chars is kept whole as `N|` plus `N+k|` continuation rows, so no source text is dropped and every part is a tracked chunk."""
+    items = []
+    for n, line in enumerate(text.splitlines(), 1):
+        segs = [line[o:o + 400] for o in range(0, len(line), 400)] or [""]
+        items += [(n, f"{n}|{segs[0]}")] + [(n, f"{n}+{k}|{seg}") for k, seg in enumerate(segs[1:], 1)]
+    out, i = [], 0
+    while i < len(items):
+        rows, size, j = [], 0, i
+        while j < len(items):
+            row = items[j][1]
+            if rows and size + len(row) + 1 > SHARD_BYTES:
                 break
-            chunk.append(f"{j + 1}|{l}"); size += len(l) + 8; j += 1
-        out.append((i + 1, j, "\n".join(chunk), size)); i = j
+            rows.append(row); size += len(row) + 1; j += 1
+        out.append((items[i][0], items[j - 1][0], "\n".join(rows), size)); i = j
     return out
 
 
