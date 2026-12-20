@@ -60,10 +60,25 @@ def parse(text: str) -> "list[Message]":
     return out
 
 
+STALE_MANIFEST_RE = re.compile(r"loader_get_json: Failed to open JSON file ")
+
+
+def host_loader_noise(m: Message) -> bool:
+    """The loader could not open an implicit-layer manifest the host's registry still lists (merge-1217-021403: four Nsight entries in HKLM
+    ImplicitLayers pointing at the dead G: drive, 8 errors per run). That layer is never part of the run and the API calls are not validated by
+    it: host configuration, not a validation error. Counted as a warning. A missing Khronos validation manifest stays red (coverage), and so does
+    every other loader error."""
+    return (m.severity == ERROR and m.id == "Loader_Message" and bool(STALE_MANIFEST_RE.search(m.text))
+            and "khronos_validation" not in m.text.lower())
+
+
 def summarize(messages: "list[Message]") -> Summary:
     s = Summary()
     for m in messages:
-        if m.severity == ERROR:
+        if host_loader_noise(m):
+            s.warnings += 1
+            s.warning_ids[m.id] += 1
+        elif m.severity == ERROR:
             s.errors += 1
             s.error_ids[m.id] += 1
         elif m.severity == WARNING:
@@ -154,7 +169,7 @@ def is_known(msg_id: str, text: str, entries: "list[dict]") -> bool:
 def known_error_count(messages: "list[Message]", entries: "list[dict] | None" = None) -> int:
     """Error messages covered by an unexpired known entry (not red)."""
     entries = known_entries() if entries is None else entries
-    return sum(1 for m in messages if m.severity == ERROR and is_known(m.id, m.text, entries))
+    return sum(1 for m in messages if m.severity == ERROR and (is_known(m.id, m.text, entries) or host_loader_noise(m)))
 
 
 def raw_is_known(line: str, entries: "list[dict] | None" = None) -> bool:

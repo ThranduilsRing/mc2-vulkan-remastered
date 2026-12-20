@@ -88,6 +88,13 @@ REPORT_EVERY_S = 30.0
 IDLE_RECLAIM_S = float(os.environ.get("MC2_HOST_LEASE_IDLE_S") or 300)   # holder alive but no engine on the host this long -> reclaim
 BATCH_IDLE_S = float(os.environ.get("MC2_HOST_LEASE_BATCH_IDLE_S") or 120)   # a batch whose owner launched no engine this long between runs -> reclaim
 MERGE_IDLE_TTL_S = 1200.0                # merge holders get at most 20 idle minutes
+# GUARD lease-hog (merge-1218-140120: a lane's nofocus run_visual_capture.py held one plain lease 616 s with no heartbeat; the merge gate's
+# tier1 waited its 600 s bound, FAILED and the stack SHRANK). Merges have priority: a plain lane lease (not a batch, not exclusive, not a
+# merge/gate holder) older than HOG_S with no heartbeat in that time is broken when a merge-gate ticket heads the queue; the lane's next
+# launch re-queues behind the gate (a lane that already holds yields at its next launch while a gate waits). Raises guard alarm lease_hog.
+# Nothing is killed: the record goes, the lane's engine finishes (a loaded GPU is a WARN for gate timing, owner 12-17 11:49). The owner's
+# game takes no lease record, so it is never broken here (it stays a foreign engine).
+HOG_S = float(os.environ.get("MC2_HOST_LEASE_HOG_S") or 180)
 
 
 def cores_per_slot() -> int:
@@ -245,21 +252,31 @@ def pin_device(device: Optional[str]) -> Optional[str]:
 
 
 _HOST_GPU_NAMES: Optional[List[str]] = None
+#: Win32_VideoController reads (timeout s each). 12-17 merge-1217-141235: the one 20 s read timed out under a loaded board, the empty list
+#: was cached, and merge_gate's tier1 failed "host gate GPU could not be verified (adapter list unreadable)", shrinking a green stack.
+HOST_GPU_READS = (20, 60)
+HOST_GPU_RETRY_S = 300   # a failed read is retried by a later call after this long (never cached for the process)
+_HOST_GPU_FAILED_AT = float("-inf")
 
 
 def host_gpu_names() -> Optional[List[str]]:
     """Lower-case adapter names of THIS host (Win32_VideoController), cached; None when it cannot be read or a test redirects the lease."""
-    global _HOST_GPU_NAMES
+    global _HOST_GPU_NAMES, _HOST_GPU_FAILED_AT
     if redirected():
         return None
-    if _HOST_GPU_NAMES is None:
-        try:
-            from smoke_lib import crash_evidence
-            info = crash_evidence._gpu_info(20)
-            rows = info if isinstance(info, list) else [info] if isinstance(info, dict) else []
-            _HOST_GPU_NAMES = [str(r.get("Name", "")).lower() for r in rows if isinstance(r, dict) and r.get("Name")]
-        except Exception:
-            _HOST_GPU_NAMES = []
+    if not _HOST_GPU_NAMES and time.monotonic() - _HOST_GPU_FAILED_AT >= HOST_GPU_RETRY_S:
+        for timeout in HOST_GPU_READS:
+            try:
+                from smoke_lib import crash_evidence
+                info = crash_evidence._gpu_info(timeout)
+                rows = info if isinstance(info, list) else [info] if isinstance(info, dict) else []
+                _HOST_GPU_NAMES = [str(r.get("Name", "")).lower() for r in rows if isinstance(r, dict) and r.get("Name")]
+            except Exception:
+                _HOST_GPU_NAMES = []
+            if _HOST_GPU_NAMES:
+                break
+        else:
+            _HOST_GPU_FAILED_AT = time.monotonic()
     return _HOST_GPU_NAMES or None
 
 
@@ -273,7 +290,7 @@ def device_on_host(label: str, names: Optional[List[str]] = None) -> Optional[bo
     return any(t in n for n in names for t in tokens)
 
 
-GATE_DEFAULT_GPU = "2070"   # the PC gate card (the XTXs are reserved for timing/owner games); override per host with MC2_GATE_GPU
+GATE_DEFAULT_GPU = "AMD"   # the PC gate card: the one RX 7900 XTX since 12-16 (the RTX 2070 is gone); override per host with MC2_GATE_GPU
 _NOT_A_GATE_GPU = ("microsoft basic", "remote display", "virtual", "parsec", "indirect display", "displaylink", "vnc")
 _INTEGRATED = ("intel", "uhd graphics", "hd graphics", "iris")
 _VENDORS = ("nvidia", "amd", "radeon", "intel")
@@ -866,20 +883,42 @@ def _describe(rec: Optional[dict]) -> str:
             f"age={age('since')} heartbeat_age={age('heartbeat')} cwd={rec.get('cwd', '?')!r}")
 
 
+#: Stands in for the engine list when the host process scan failed or was incomplete: it blocks like a running game, so a failed
+#: safety check never reads as a free host (Astra #67). pid 0 is never an engine and never a kill target.
+ENUM_FAILED = (0, "process-enumeration-failed")
+
+
+def _host_engines() -> List[Tuple[int, str]]:
+    """Every engine on the host as (pid, image), or [ENUM_FAILED] when the scan could not be completed."""
+    try:
+        return list(child_registry.engine_processes(strict=True))
+    except OSError:
+        return [ENUM_FAILED]
+
+
+def engine_inventory() -> List[Tuple[int, str]]:
+    """Every engine on the host, lane installs included: what idle reclamation looks at (a live lane engine is not an idle holder,
+    Astra #65). Empty under a private lease file."""
+    return [] if redirected() else _host_engines()
+
+
 def foreign_engines() -> List[Tuple[int, str]]:
     """Engines running on the host as (pid, image). Empty under a private lease file: a test never looks at the real host."""
     if redirected():
         return []
     # An engine running from a lane's scratch, slot or install is a lane's process, not the owner's game (a hung lane editor must not
     # block every other lane); an image path that cannot be read still counts as foreign.
-    engines = [(pid, image) for pid, image in child_registry.engine_processes()
-               if not host_os.is_lane_image(child_registry.image_path(pid))]
+    engines = [(pid, image) for pid, image in _host_engines()
+               if (pid, image) == ENUM_FAILED or not host_os.is_lane_image(child_registry.image_path(pid))]
     try:
         import psutil
     except ImportError:
         return engines
     blocking = []
     for pid, image in engines:
+        if (pid, image) == ENUM_FAILED:
+            blocking.append((pid, image))
+            continue
         try:
             # These simulation-only runs open no GPU device and intentionally take no slot.
             if image.lower() in ("mc2.exe", "mc2") and "--headless" in psutil.Process(pid).cmdline():
@@ -920,10 +959,13 @@ def _reclaim_idle(live, engines, log):
     side = lease_path().with_suffix(".idle.json")
     now, seen, keep = time.time(), (_read(side) or {}), []
     marks = {}
+    holders = [r for _, r in live]
     for p, rec in live:
         cur = _read(p)
         key = f"{rec.get('pid')}:{rec.get('created')}"
-        mine = engines
+        # `engines` is the full inventory, lane installs included (Astra #65). Its own engines, and engines no live holder claims (the
+        # owner's game, an unregistered or unleased lane run, a failed scan), keep a holder; another holder's engine does not.
+        mine = [e for e in engines if _managed_engine(e[0], [cur or rec]) or not _managed_engine(e[0], holders)]
         if cur and cur.get("batch") and cur.get("heartbeat") is not None:
             mine = [e for e in engines if _managed_engine(e[0], [cur])]   # a live batch (it heartbeats): only ITS engines count, another lane's run does not keep it alive
         if not cur or cur.get("legacy_guard") or mine:
@@ -1003,7 +1045,10 @@ def unleased_lane_engines(holders: list) -> List[Tuple[int, str]]:
     if redirected():
         return []
     out = []
-    for pid, image in child_registry.engine_processes():
+    for pid, image in _host_engines():
+        if (pid, image) == ENUM_FAILED:
+            out.append((pid, image))      # an incomplete scan cannot prove the GPU free
+            continue
         if not host_os.is_lane_image(child_registry.image_path(pid)) or _managed_engine(pid, holders):
             continue
         try:
@@ -1031,7 +1076,8 @@ def _wait_quiet_lease(label: str, timeout_s: Optional[float], log: Callable[[str
 def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None, kill_orphans: bool = False,
             log: Callable[[str], None] = _log_default,
             sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
-            scan: Optional[Callable[..., List[Tuple[int, str]]]] = None, exclusive: Optional[bool] = None) -> None:
+            scan: Optional[Callable[..., List[Tuple[int, str]]]] = None, exclusive: Optional[bool] = None,
+            inventory: Optional[Callable[[], List[Tuple[int, str]]]] = None) -> None:
     """Hold the host lease, or raise HostLeaseBusy. See the module docstring for the rules."""
     global _registered
     if disabled(log):
@@ -1054,6 +1100,8 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
         raise LockOrderError(f"lock order: {label} (pid {os.getpid()}) asks for a host game slot while it holds the deploy-folder "
                              f"lease of {', '.join(folders)}; take the slot first (smoke_lib/host_lease.py LOCK ORDER), "
                              "or pass --headless for a run that needs no slot")
+    # Idle reclamation needs every engine, lane installs included (Astra #65); an injected scan alone (tests) stands for both.
+    inventory = inventory or (engine_inventory if scan is None else None)
     scan = scan or foreign_engines
     if timeout_s is None:
         timeout_s = float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
@@ -1062,12 +1110,15 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
         deadline = clock() + timeout_s
     last_report = -REPORT_EVERY_S
     # Merge-gate stages and exclusive holds queue ahead of pass/fail runs; an exclusive at the head admits nobody behind it.
-    priority = 0 if exclusive or os.environ.get("MC2_IN_GATE") == "1" else 1
-    if (timing_reservation() or {}).get("pid") == os.getpid():
-        priority = -1          # the timing run that posted the reservation goes first
+    # A gate row outranks an exclusive lane lease (12-20: merge-1220-035455 waited behind a perf baseline and was killed as a HANG).
+    priority = 0 if os.environ.get("MC2_IN_GATE") == "1" else 0.5 if exclusive else 1
+    res_pid = (timing_reservation() or {}).get("pid")
+    if res_pid and (res_pid == os.getpid() or res_pid in _ancestor_pids()):
+        priority = -1          # the timing run that posted the reservation (or its batch holder / launcher child) goes first;
+        #                        12-17: the gate's batch holder child queued at 0 behind a lane ticket that waited on that reservation
     res_logged = False
     ticket = {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "exclusive": exclusive,
-              "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd()}
+              "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd(), "gate": _in_gate()}
     granted = False
     try:
         while True:
@@ -1088,10 +1139,14 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
                 live = [(p, r) for p, r in records if _holder_alive(r)]
                 foreign = scan() if queue[0] == ticket else []
                 if queue[0] == ticket:
-                    live = _reclaim_idle(live, foreign, log)
+                    live = _reclaim_idle(live, inventory() if inventory else foreign, log)
+                    if ticket["gate"]:
+                        live = _break_hogs(live, log)
                 pc_adapter = runtime_lane_adapter()
                 if foreign and kill_orphans and not pc_adapter:
                     for pid, _img in foreign:
+                        if (pid, _img) == ENUM_FAILED:
+                            continue
                         killed, note = child_registry.kill_if_orphan(pid)
                         log(f"[host-lease] game PID {pid}: {note}")
                     foreign = scan()
@@ -1208,9 +1263,76 @@ def _managed_engine(pid, holders):
                 rec.get("runner_pid") == holder["pid"]) for holder in holders)
 
 
-def ensure_held(label: str) -> None:
-    """Hold the lease before an engine launch (re-entrant)."""
-    acquire(label)
+def _in_gate() -> bool:
+    return os.environ.get("MC2_IN_GATE") == "1"
+
+
+def gate_waiting() -> Optional[dict]:
+    """A live merge-gate ticket queued for a slot (GUARD lease-hog), else None."""
+    path = lease_path().with_suffix(".queue.json")
+    return next((t for t in (_read(path) or {}).get("tickets", []) if t.get("gate") and t.get("pid") != os.getpid() and _holder_alive(t)),
+                None)
+
+
+def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
+    """Hold the lease before an engine launch (re-entrant). A lane that already holds a plain lease while a merge gate waits gives it back
+    first and queues again (GUARD lease-hog: merges have priority; the run it just finished was its current capture)."""
+    if not _in_gate() and any(r and r.get("pid") == os.getpid() and not r.get("batch") and not r.get("exclusive") for _, r in _records()):
+        waiting = gate_waiting()
+        if waiting and not _folders_held_here():   # LOCK ORDER: a folder-lease holder never re-queues for a slot; the gate's hog break covers it
+            log(f"[host-lease] {label}: yielding the lease to the waiting merge gate ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
+            release()
+    acquire(label, log=log)
+
+
+def _hog(rec: Optional[dict], now: float) -> bool:
+    """A plain lane lease held past HOG_S with no heartbeat in that time (GUARD lease-hog). Batches, exclusive (timing) holds, merge/gate
+    holders and the legacy guard are never hogs here: they have their own bounds."""
+    if not rec or rec.get("batch") or rec.get("exclusive") or rec.get("legacy_guard"):
+        return False
+    tag = _holder_tag(rec).lower()
+    if tag.startswith(("merge", "gate")) or "merge_gate" in " ".join(map(str, rec.get("argv") or [])):
+        return False
+    try:
+        last = float(rec.get("heartbeat") or rec.get("since") or now)
+    except (TypeError, ValueError):
+        return False
+    return now - last > HOG_S
+
+
+def lease_hog_alarm(detail: str) -> None:
+    """state/guard-alarms/lease_hog.json (watchdog GUARD_ALARMS -> NOW ALARM) + a W135 GUARD line (scripts/slot_lock.alarm's format).
+    A private lease file (tests) writes only under MC2_LEASE_HOG_OPS; never the live ops dir. Never raises."""
+    ops = os.environ.get("MC2_LEASE_HOG_OPS") or (None if redirected() else os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok
+    if not ops:
+        return
+    now = time.time()
+    try:
+        d = Path(ops) / "state" / "guard-alarms"
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / "lease_hog.json"
+        old = _read(p) or {}
+        hits = (old.get("hits") or [])[-19:] + [{"at": now, "detail": detail[:300]}]
+        p.write_text(json.dumps({"name": "lease_hog", "at": now, "detail": detail[:300], "hits": hits}), encoding="utf-8")
+        with (Path(ops) / "W135-queue.txt").open("ab") as f:
+            f.write(f"{time.strftime('%H:%M', time.localtime(now))} GUARD LEASE_HOG {detail[:300]}\n".encode("utf-8"))
+    except OSError:
+        pass
+
+
+def _break_hogs(live, log):
+    """A merge-gate ticket at the head of the queue breaks every lane hog (see HOG_S); returns the records still live."""
+    now, keep = time.time(), []
+    for p, rec in live:
+        cur = _read(p)
+        if cur and _hog(cur, now):
+            detail = f"merge gate pid {os.getpid()} broke the host game lease of {_describe(cur)} (held > {HOG_S:.0f} s, no heartbeat)"
+            log(f"[host-lease] LEASE_HOG: {detail}")
+            _remove_records([(p, cur)])
+            lease_hog_alarm(detail)
+            continue
+        keep.append((p, rec))
+    return keep
 
 
 # ---------------------------------------------------------------- batch lease (hold / release)

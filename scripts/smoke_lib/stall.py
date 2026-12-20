@@ -36,9 +36,12 @@ def last_stage(summary, lease_waited_never_launched: bool = False) -> str:
     return "launch"
 
 
-LOAD_IDLE_S = 60.0       # a load whose log is still moving past the cap is cooking/loading, not hung (matches heartbeat_timeout_load)
-LOAD_HARD_CAP_S = 900.0  # absolute stop for a load that keeps printing but never presents a frame
-PLAY_GRACE_S = 30.0      # play window = duration + this, counted from first_frame (big maps load past duration+grace)
+# owner 12-17: load-tolerant (worst seen: 12 s frame stalls and 5.8 s load gaps on a loaded PC; cold mc2_03 load 64 s): the seconds-scale
+# idle/grace limits are 5x the old 60/30 s; the 900 s hard cap stays (owner 12-17 12:25: minute-scale = ~1.25x the worst completed load; mc2_04 first frame 119.8 s).
+# A game that never presents or never ends is still killed at these limits.
+LOAD_IDLE_S = 300.0       # a load whose log is still moving past the cap is cooking/loading, not hung (matches heartbeat_timeout_load)
+LOAD_HARD_CAP_S = 900.0   # absolute stop for a load that keeps printing but never presents a frame
+PLAY_GRACE_S = 150.0      # play window = duration + this, counted from first_frame (big maps load past duration+grace)
 
 
 def walltime_exceeded(elapsed: float, cap: float, duration: float, first_frame_at: Optional[float],

@@ -33,7 +33,9 @@ def is_timed(name: str) -> bool:
 def timed_row(name, *, lease=host_lease, freezer=build_freeze.build_freeze, drain_wait_s=None, hold_s=None,
               sleep=time.sleep, clock=time.monotonic, log=lambda m: print(m, flush=True)):
     """Reservation + drain + build freeze around one timed row. A no-op for other rows and when MC2_GATE_TIMED_ROW=0."""
-    if not is_timed(name) or os.environ.get("MC2_GATE_TIMED_ROW", "1") == "0":
+    # OFF by default (owner 12-17): the timed rows now tolerate a loaded host (playpath_checks.LOADED_LIMIT_MS), so draining the
+    # PC and freezing lane builds only cost minutes and deadlocked with lane leases. MC2_GATE_TIMED_ROW=1 turns it back on.
+    if not is_timed(name) or os.environ.get("MC2_GATE_TIMED_ROW", "0") != "1":
         yield None
         return
     drain_wait_s = DRAIN_WAIT_S if drain_wait_s is None else drain_wait_s

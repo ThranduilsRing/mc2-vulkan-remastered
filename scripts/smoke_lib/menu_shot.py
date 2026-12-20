@@ -2,7 +2,7 @@
 """Capture the MAIN MENU (run_smoke --menu-shot): boot to the main menu, take three frames of it, and let the game end the run itself.
 
 WHAT: the engine's menu-shot hook (code/mainmenu.cpp, MC2_SCREENSHOT_AT_FRAME=-6) saves <MC2_SCREENSHOT_PATH>.menu1/.menu2/.menu3.tga on
-the 8th, 20th and 45th main-menu render after the intro movie, logs `[MENU_SHOT] ... done`, and then quits through the normal quit path.
+the 8th main-menu render after the intro movie and 3 s and 6 s of real time later, logs `[MENU_SHOT] ... done`, and then quits through the normal quit path.
 WHY: the front-end boot (MC2_BOOT_TO_BAY / a mission) would leave the menu at once, so this mode sets neither and nothing is driven or
 clicked: the harness only launches the game (nofocus.run: no focus, cursor or desktop contact, registered child, host lease) and waits for the
 process to exit within a timeout (nofocus.run's own timeout handling kills a game that never finishes).
@@ -49,12 +49,22 @@ def game_argv(exe: Path) -> "list[str]":
 
 
 def tga_size(path: Path) -> Optional["tuple[int, int]"]:
-    """(width, height) of a TGA from its 18-byte header, None when the file is missing or short."""
+    """(width, height) of a TGA, None when the file is missing, short, not an image type, 0x0, or truncated before its pixel data."""
     try:
-        head = path.read_bytes()[:18]
+        with path.open("rb") as f:
+            head = f.read(18)
+        total = path.stat().st_size
     except OSError:
         return None
-    return struct.unpack("<HH", head[12:16]) if len(head) == 18 else None
+    if len(head) != 18:
+        return None
+    id_len, _cmap, img_type = head[0], head[1], head[2]
+    w, h = struct.unpack("<HH", head[12:16])
+    bpp = head[16]
+    if img_type not in (2, 3, 10, 11) or w == 0 or h == 0 or bpp not in (8, 16, 24, 32):
+        return None
+    need = 18 + id_len + (w * h * (bpp // 8) if img_type in (2, 3) else 1)
+    return (w, h) if total >= need else None
 
 
 def parse_log(text: str) -> dict:

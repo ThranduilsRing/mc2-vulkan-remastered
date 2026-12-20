@@ -14,6 +14,8 @@ from ctypes import wintypes
 from pathlib import Path
 
 HITCH_LIMIT_MS = 250.0      # a frame this long after the load is a hang the player feels
+LOADED_LIMIT_MS = 10000.0   # owner 12-17: the merge gate shares a loaded PC, so load/stall/hitch limits relax to 10 s there;
+                            # a real hang still fails (MAIN_STALL begin with no end = hang-kill -> no EXIT_REASON, crash bundle)
 SLOW_LOAD_WARN_ONLY = False  # strict again: mission-load-stalls-1 landed (the owner 12-01 warn-only window is closed)
 BLANK_MIN_DISTINCT = 12     # sampled byte values in a drawn screen; a blank clear colour has 1-3
 WM_NULL, WM_ACTIVATE, WM_CLOSE = 0x0000, 0x0006, 0x0010
@@ -187,16 +189,23 @@ def exit_problems(events: list, pids: set, hitch_ms: list, crash_dirs: list, gat
         if e.get("tag") == "SLOW_LOAD":
             data = e.get("data") or {}
             gap = max(data.get("gap_ms", 0), data.get("real_pump_gap_ms", 0), data.get("watchdog_late_ms", 0))
+            limit = LOADED_LIMIT_MS if gate_load else 2000
             if gap > 2000:
-                message = f"SLOW_LOAD {gap} ms > 2000 ms pid={e.get('pid')} frame={e.get('frame')}"
-                if SLOW_LOAD_WARN_ONLY:
+                message = f"SLOW_LOAD {gap} ms > {limit:.0f} ms pid={e.get('pid')} frame={e.get('frame')}"
+                if gap <= limit:
+                    print(f"WARN: SLOW_LOAD {gap} ms > 2000 ms pid={e.get('pid')} frame={e.get('frame')} (loaded merge host: limit {limit:.0f} ms)", flush=True)
+                elif SLOW_LOAD_WARN_ONLY:
                     print(f"WARN: {message} (warn-only until mission-load-stalls-1)", flush=True)
                 else:
                     problems.append(message)
         if e.get("tag") == "MAIN_STALL" and (e.get("data") or {}).get("event") == "begin":
             message = f"MAIN_STALL begin gap_ms={(e.get('data') or {}).get('gap_ms')} pid={e.get('pid')} frame={e.get('frame')}"
+            stall = max(((x.get("data") or {}).get("gap_ms") or 0 for x in mine
+                         if x.get("tag") == "MAIN_STALL" and x.get("pid") == e.get("pid")), default=0)
             if not nightly and e.get("frame") == 0:
                 print(f"WARN: {message} (startup)", flush=True)
+            elif gate_load and stall <= LOADED_LIMIT_MS:
+                print(f"WARN: {message} (loaded merge host: longest stall {stall} ms <= {LOADED_LIMIT_MS:.0f} ms)", flush=True)
             else:
                 problems.append(message)
     reasons = {e.get("pid"): (e.get("data") or {}).get("reason") for e in mine if e.get("tag") == "EXIT_REASON"}
@@ -207,8 +216,8 @@ def exit_problems(events: list, pids: set, hitch_ms: list, crash_dirs: list, gat
         if ms <= HITCH_LIMIT_MS:
             continue
         message = f"frame {ms:.0f} ms > {HITCH_LIMIT_MS:.0f} ms after load"
-        if gate_load and ms <= 1000:
-            print(f"WARN: {message} (explicit merge hitch policy)", flush=True)
+        if gate_load and ms <= LOADED_LIMIT_MS:
+            print(f"WARN: {message} (loaded merge host: limit {LOADED_LIMIT_MS:.0f} ms)", flush=True)
         else:
             problems.append(message)
     problems += [f"crash bundle {d}" for d in crash_dirs]
