@@ -245,8 +245,12 @@ def test_smoke_report_records_the_options():
 
 def high_reflection_problems(run, images):
     problems = []
-    if re.search(r"^ {4}reflectThisFrame\s*=\s*false;", run, re.M):
-        problems.append("unconditional reflectThisFrame = false")
+    # Every assignment to the flag, whatever its spelling, must be one of the known five.
+    rhs = [" ".join(m.split()) for m in re.findall(r"\breflectThisFrame\s*=(?!=)([^;]*);", run)]
+    known = sorted(["false", "false", "false", "reflectThisFrame && !reuse"])
+    rest = [r for r in rhs if not r.startswith("!patchLighting")]
+    if len(rhs) - len(rest) != 1 or sorted(rest) != known:
+        problems.append("unexpected reflectThisFrame assignment set: %r" % rhs)
     if not re.search(r"if \(reflect_bake_active\(\)\) reflectThisFrame = false;", run):
         problems.append("bake guard missing")
     if "image.extent = live ? planar : VkExtent3D{1,1,1};" not in images:
