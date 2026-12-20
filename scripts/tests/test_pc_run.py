@@ -601,7 +601,7 @@ def test_provenance_dirty_counts_untracked_files(tmp_path):
     repo = tmp_path / "r"
     repo.mkdir()
     for args in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]):
-        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+        console_child.run_console(subprocess.run, ["git", "-C", str(repo), *args], check=True, capture_output=True)
     assert not pc_run.tree_dirty(repo)
     (repo / "test_untracked.py").write_text("def test_x():\n    assert False\n")
     assert pc_run.tree_dirty(repo)
