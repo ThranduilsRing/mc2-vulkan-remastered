@@ -211,7 +211,7 @@ bool sunTreeIntersection(uint row, uint prim, mat4x3 objectToWorld, vec3 origin,
 }
 
 float rtSunTreeVisibility(vec3 origin, vec3 dir, float rayEnd) {
-    if (sunTreesPresent == 0u) return 1.0;
+    if ((sunTreesPresent & 1u) == 0u) return 1.0;
 #ifdef DEBUG_VIEW_VK_GLSL
     if (dvHidden(DV_TREES)) return 1.0;
 #endif
@@ -248,7 +248,7 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
     float span = 128.0 * float(max(uT.mapSide - 1, 1));
     vec2 uv = vec2(worldPos.x + uT.halfMap, uT.halfMap - worldPos.y) / span;
     vec2 uvDx = dFdx(uv), uvDy = dFdy(uv);
-    if (sunTreesPresent == 0u || weight <= 0.0 || textureSize(treeFreeGroundMask, 0).x <= 1 || sunShadowFloor(0.4) >= 0.999)
+    if ((sunTreesPresent & 1u) == 0u || weight <= 0.0 || textureSize(treeFreeGroundMask, 0).x <= 1 || sunShadowFloor(0.4) >= 0.999)
         return baked;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return baked;
     float terrainAndProps = mix(sunShadowFloor(0.4), 1.0, textureGrad(treeFreeGroundMask, uv, uvDx, uvDy).r);
