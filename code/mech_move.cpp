@@ -773,7 +773,9 @@ bool BattleMech::updatePilotMovement (void) {
 		}
 	}
 	const long ton = tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0);
-	const mc2::pilot::DriveOut out = mc2::pilot::driveStep(mc2::pilot::chassisTurnRate(tonnage), static_cast<float>(dynamics.max.mech.torsoYaw),
+	const float torsoLimit = mc2::pilot::sanitizeTorsoLimit(static_cast<float>(dynamics.max.mech.torsoYaw));
+	torsoRotation = mc2::pilot::sanitizeTorso(torsoRotation, torsoLimit);   // a garbage torso angle sent the move heading and the camera elsewhere (Turkina, 12-20)
+	const mc2::pilot::DriveOut out = mc2::pilot::driveStep(mc2::pilot::chassisTurnRate(tonnage), torsoLimit,
 		static_cast<float>(dynamics.max.mech.torsoYawRate), torsoRotation, canRun(), frameLength);   // core +left; the camera yaw is -legsRotation + torsoRotation, so both inputs map to it with the signs below
 
 	// rotate is signed like the AI path's (positive turns toward the right of the heading); the core's +1 is "turn left".
