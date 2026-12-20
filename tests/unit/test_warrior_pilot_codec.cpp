@@ -99,6 +99,8 @@ template<class T> bool same(T& a, T& b) {
 void fillAll(MechWarriorData& v) {
     unsigned seed = 1;
     pattern(v, seed);
+    for (auto& alarm : v.alarm) alarm.numTriggers = std::size(alarm.trigger);
+    for (auto& alarm : v.alarmHistory) alarm.numTriggers = std::size(alarm.trigger);
     v.lastGoalPathSize = MAX_SAVED_GLOBAL_PATH;
     v.moveOrders.numGlobalSteps = MAX_SAVED_GLOBAL_PATH;
     v.moveOrders.numWayPts = MAX_WAYPTS;
@@ -312,5 +314,20 @@ TEST_CASE("save fields: killed/attacker counts outside their arrays fail canonic
         MechWarriorData v{};
         v.numAttackers = n;
         CHECK_FALSE(mc2::save::canonicalizeWarrior(v));
+    }
+}
+
+TEST_CASE("save fields: alarm and history trigger counts respect capacity") {
+    MechWarriorData v;
+    clear(v);
+    REQUIRE(mc2::save::warriorCountsInRange(v));
+    for (auto* alarms : {&v.alarm, &v.alarmHistory}) {
+        for (auto& alarm : *alarms) {
+            alarm.numTriggers = std::size(alarm.trigger);
+            CHECK(mc2::save::warriorCountsInRange(v));
+            alarm.numTriggers = std::size(alarm.trigger) + 1;
+            CHECK_FALSE(mc2::save::warriorCountsInRange(v));
+            alarm.numTriggers = 0;
+        }
     }
 }

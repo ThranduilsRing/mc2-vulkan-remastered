@@ -174,6 +174,10 @@ public:
 // numStepsWhenNotPaused steps. Wide global paths remain owned by WQT2.
 // Saved counts index killed[] and attackers[] on use; a count outside its array is a corrupt save.
 inline bool warriorCountsInRange(const MechWarriorData& v) {
+    for (const auto& alarm : v.alarm)
+        if (alarm.numTriggers > std::size(alarm.trigger)) return false;
+    for (const auto& alarm : v.alarmHistory)
+        if (alarm.numTriggers > std::size(alarm.trigger)) return false;
     return v.numKilled >= 0 && v.numKilled <= static_cast<int>(std::size(v.killed)) &&
         v.numAttackers >= 0 && v.numAttackers <= static_cast<int>(std::size(v.attackers));
 }

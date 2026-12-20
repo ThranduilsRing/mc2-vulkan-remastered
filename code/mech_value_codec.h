@@ -103,7 +103,8 @@ inline Bytes encodeTaggedRecord(MechRecord record, std::uint32_t tag) {
 }
 // Decode-side bounds: counts that later index fixed arrays (inventory, ammo, anti-missile, body, armor).
 inline bool validCounts(const MechData& v) {
-    return static_cast<int>(v.numOther) + v.numWeapons + v.numAmmos <= MAX_MOVER_INVENTORY_ITEMS &&
+    return v.pathLockLength >= 0 && v.pathLockLength <= MAX_LOCK_RANGE &&
+        static_cast<int>(v.numOther) + v.numWeapons + v.numAmmos <= MAX_MOVER_INVENTORY_ITEMS &&
         v.numAmmoTypes >= 0 && v.numAmmoTypes <= MAX_AMMO_TYPES &&
         v.numAntiMissileSystems >= 0 && v.numAntiMissileSystems <= MAX_ANTI_MISSILE_SYSTEMS &&
         v.numBodyLocations >= 0 && v.numBodyLocations <= MAX_MOVER_BODY_LOCATIONS &&

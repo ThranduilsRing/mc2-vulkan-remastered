@@ -297,7 +297,7 @@ void MechWarrior::init (bool create) {
 	vehicleWID = 0;
 
 	numKilled = 0;
-	memset( killed, 0, sizeof( GameObject* ) * MAX_WARRIOR_KILLED );
+	memset( killed, 0, sizeof(killed) );
 
 	for (auto & numMechKill : numMechKills)
 		for (int j = 0; j < NUM_COMBAT_STATS; j++)
@@ -815,7 +815,7 @@ void MechWarrior::clear (void) {
 	vehicleWID = 0;
 
 	numKilled = 0;
-	memset( killed, 0, sizeof( GameObject* ) * MAX_WARRIOR_KILLED );
+	memset( killed, 0, sizeof(killed) );
 
 	for (auto & numMechKill : numMechKills)
 		for (int j = 0; j < NUM_COMBAT_STATS; j++)
