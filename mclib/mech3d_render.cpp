@@ -866,10 +866,10 @@ long Mech3DAppearance::render (long depthFixup)
 				drawInfo.m_state = mlrState;
 				drawInfo.m_clippingFlags = 0x0;
 				
-				// MECHS-FX-04.4 S3 (MC2_DIAG_TAGS=DUST_POOF): does a live poof reach its Draw, and which gate stops it. First 400 rows.
+				// MECHS-FX-04.4 S3 (MC2_DIAG_TAGS=DUST_POOF): does a live poof reach its Draw, and which gate stops it. First 6000 rows.
 				static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
 				static int dustDrawRows = 0;
-				if (dustTrace && dustDrawRows < 400)
+				if (dustTrace && dustDrawRows < 6000)
 					for (long i=0;i<MAX_DUST_POOFS;i++)
 						for (int foot = 0; foot < 2; ++foot)
 						{

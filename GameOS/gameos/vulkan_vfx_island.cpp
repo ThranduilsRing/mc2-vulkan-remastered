@@ -77,6 +77,7 @@
 #include <cstddef>   // offsetof (M2 layout asserts)
 #include <memory>
 #include <optional>
+#include <format>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -1103,18 +1104,26 @@ static int run_vfx(
     std::vector<mc2vfx::PlanItem> items;
     std::vector<mc2vfx::PlanDraw> plan;
     unsigned long meshDraws = 0, tubeDraws = 0, vegetationDraws = 0;
+    // MECHS-FX-04.4 S4 (MC2_DIAG_TAGS=DUST_POOF): one row per island run (run id = frame id) with each non-native group's fate by resolved texture;
+    // dust cards are non-native, 6 records per card. No row cap: the window is the whole run, rows appear only while such groups exist.
+    static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
+    static uint32_t dustRun = 0;
+    struct DustFrame {
+        std::string groups;
+        uint32_t n[3][2]{};
+        void add(uint32_t gi, const char* fate, uint32_t tex, uint32_t count, uint32_t blend) {
+            const int k = fate[0] == 'r' ? 0 : fate[0] == 'n' ? 1 : 2;
+            ++n[k][0]; n[k][1] += count;
+            if (groups.size() < 600) groups += std::format(" {:d}:{}:t{:d}:r{:d}:b{:d}", mc2::fmt::as_i32(gi), fate, mc2::fmt::as_u32(tex), mc2::fmt::as_u32(count), mc2::fmt::as_u32(blend));
+        }
+    } dustFrame;
+    if (dustTrace) ++dustRun;
     items.reserve(drawCount);
     for (uint32_t gi = 0; gi < drawCount; ++gi) {
         const VfxParticleDraw& d = draws[gi];
         if (d.count == 0) continue;
-        // MECHS-FX-04.4 S4 (MC2_DIAG_TAGS=DUST_POOF): each group's fate in the island, by resolved texture. Dust cards are non-native, 6 records per card.
-        static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
-        static int dustRows = 0;
         const auto dustRow = [&](const char* fate) {
-            if (dustTrace && !nativeIdx && dustRows < 400) {
-                ++dustRows;
-                mc2::fmt::print_err("[DUST_POOF v1] event=island gi={:d} fate={} tex={:d} start={:d} count={:d} records={:d} blend={:d} atlas={:d}\n", mc2::fmt::as_i32(gi), fate, mc2::fmt::as_u32(d.texture), mc2::fmt::as_u32(d.start), mc2::fmt::as_u32(d.count), mc2::fmt::as_u32(particleCount), mc2::fmt::as_u32(d.additive), mc2::fmt::as_u32(d.atlasColumns));
-            }
+            if (dustTrace && !nativeIdx) dustFrame.add(gi, fate, d.texture, d.count, d.additive);
         };
         if (static_cast<uint64_t>(d.start) + d.count > (nativeIdx ? indexCount : particleCount)) { dustRow("range_skip"); continue; }
         if (nativeIdx && d.atlasColumns == kVfxSoaTubeAtlas) {   // ribbon-local indices against the draw's own header
@@ -1133,6 +1142,10 @@ static int run_vfx(
             if ((flags & VfxGeometryTube) != 0u) ++tubeDraws;
         }
     }
+    if (dustTrace && !nativeIdx && (dustFrame.n[0][0] | dustFrame.n[1][0] | dustFrame.n[2][0]) != 0u)
+        mc2::fmt::print_err("[DUST_POOF v1] event=islandrun run={:d} draws={:d} particles={:d} range_skip={:d}/{:d} no_page={:d}/{:d} queued={:d}/{:d} groups={}\n",
+            mc2::fmt::as_u32(dustRun), mc2::fmt::as_u32(drawCount), mc2::fmt::as_u32(particleCount), mc2::fmt::as_u32(dustFrame.n[0][0]), mc2::fmt::as_u32(dustFrame.n[0][1]),
+            mc2::fmt::as_u32(dustFrame.n[1][0]), mc2::fmt::as_u32(dustFrame.n[1][1]), mc2::fmt::as_u32(dustFrame.n[2][0]), mc2::fmt::as_u32(dustFrame.n[2][1]), dustFrame.groups);
     // Table writes happen only after this slot's previous submission retired. Fill
     // every descriptor; devices need neither partially-bound nor update-after-bind.
     bool indexed = s->indexed && !items.empty() && !nativeIdx;

@@ -787,10 +787,10 @@ void gosFX::CardCloud::DrawState(DrawInfo *info) const
 			                   blend, 0xffffffffu);
 			for (unsigned i = 0; i < m_activeParticleCount; ++i) {
 				if (GetParticle(i)->m_age >= 1.0f) continue;
-				// MECHS-FX-04.4 S3 (MC2_DIAG_TAGS=DUST_POOF): what a stock foot poof card hands the particle batcher. First 60 cards.
+				// MECHS-FX-04.4 S3 (MC2_DIAG_TAGS=DUST_POOF): what a stock foot poof card hands the particle batcher. First 3000 cards.
 				static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
 				static int dustCardRows = 0;
-				if (dustTrace && dustCardRows < 60 && std::string_view(static_cast<const char*>(m_specification->m_name)) == "large_poof") {
+				if (dustTrace && dustCardRows < 3000 && std::string_view(static_cast<const char*>(m_specification->m_name)) == "large_poof") {
 					++dustCardRows;
 					const auto* dp = GetParticle(i);
 					const auto dw = mc2::math::transformPoint(m_P_vertices[i * 4], local_to_world);
