@@ -1,4 +1,5 @@
 // Astra HIGH 12-19 mission GUI input fixes (#104-#111): the pure helpers behind each call site (code/missiongui_input_fix.h).
+#include <span>
 #include "doctest.h"
 #include "../../code/missiongui_input_fix.h"
 #include "../../code/waypoint_latch.h"
@@ -68,8 +69,8 @@ TEST_CASE("#105 a waypoint release survives frames until it is consumed") {
 TEST_CASE("#111 damaged health bar detects armor below max") {
     const float cur[3] = {10.f, 20.f, 5.f};
     const unsigned char mx[3] = {10, 20, 10};
-    CHECK(belowFullArmor(cur, mx, 3));
+    CHECK(belowFullArmor(cur, mx));
     const float full[2] = {10.f, 20.f};
-    CHECK_FALSE(belowFullArmor(full, mx, 2));
-    CHECK_FALSE(belowFullArmor(cur, mx, 0));
+    CHECK_FALSE(belowFullArmor(full, mx));
+    CHECK_FALSE(belowFullArmor(std::span<const float>(cur, 0), mx));
 }

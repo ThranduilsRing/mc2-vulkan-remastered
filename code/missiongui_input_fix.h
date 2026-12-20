@@ -2,6 +2,7 @@
 
 // Pure helpers behind the mission GUI input fixes (Astra HIGH 12-19, #104-#111). Header-only so the unit test pins each one.
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "../mclib/math/glm_config.h"
@@ -53,8 +54,9 @@ struct VerbsState {
 };
 
 // #111: GameObject::getDamage() is always 0 for movers; read the armor locations instead.
-inline bool belowFullArmor(const float* cur, const unsigned char* mx, int n) {
-    for (int i = 0; i < n; ++i) if (cur[i] < static_cast<float>(mx[i])) return true;
+inline bool belowFullArmor(std::span<const float> cur, std::span<const unsigned char> mx) {
+    const size_t n = cur.size() < mx.size() ? cur.size() : mx.size();
+    for (size_t i = 0; i < n; ++i) if (cur[i] < static_cast<float>(mx[i])) return true;
     return false;
 }
 
