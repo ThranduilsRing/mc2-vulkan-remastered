@@ -39,6 +39,23 @@ def _cc_kw(redirected=False):
 DEFAULT_KTX = r"A:/Games/mc2-tools/ktx/ktx.exe"
 
 
+def safe_stem(name):
+    """Lowercased stem of an embedded image name, or None if the name is not a plain file name
+    (separators, drive prefix, absolute or traversal components)."""
+    if not name or "/" in name or "\\" in name or ":" in name or name in (".", ".."):
+        return None
+    stem = os.path.splitext(name)[0].lower()
+    if not stem or stem in (".", "..") or os.path.basename(stem) != stem:
+        return None
+    return stem
+
+
+def _inside(root, path):
+    root = os.path.realpath(root)
+    p = os.path.realpath(path)
+    return os.path.commonpath([root, p]) == root and p != root
+
+
 def img_png_bytes(g, im):
     bv = g.bufferViews[im.bufferView]
     blob = g.binary_blob()
@@ -94,17 +111,27 @@ def main():
             # decoder accepts only BC7 vkFormat 145/146), homogeneous. blip atlas skipped.
             if "blip" in n or not any(k in n for k in ("alb", "amb", "nrm")):
                 continue
-            stem = os.path.splitext(im.name)[0].lower()        # chrtxrmech_<...>-alb
+            stem = safe_stem(im.name)                          # chrtxrmech_<...>-alb
+            if stem is None:
+                print(f"[ktx2] {bt}: SKIP unsafe image name {im.name!r}")
+                continue
             png = os.path.join(tmp, stem + ".png")
+            if not _inside(tmp, png):
+                print(f"[ktx2] {bt}: SKIP {im.name!r} resolves outside {tmp}")
+                continue
             open(png, "wb").write(img_png_bytes(g, im))
             ktx2 = os.path.join(tmp, stem + ".ktx2")
             if not cook_one_png(args.ktx, png, ktx2, os.path.join(tmp, stem + ".uastc.ktx2")):
                 continue
             import shutil
             for d in (args.deploy, size_dir):
-                shutil.copy2(ktx2, os.path.join(d, stem + ".ktx2"))
+                dst = os.path.join(d, stem + ".ktx2")
+                old_tga = os.path.join(d, stem + ".tga")
+                if not (_inside(d, dst) and _inside(d, old_tga)):
+                    print(f"[ktx2] {bt}: SKIP deploy of {stem} outside {d}")
+                    continue
+                shutil.copy2(ktx2, dst)
                 if not args.keep_tga:
-                    old_tga = os.path.join(d, stem + ".tga")
                     if os.path.isfile(old_tga):
                         os.remove(old_tga)
             cooked += 1
