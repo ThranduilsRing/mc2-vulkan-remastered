@@ -1,0 +1,9 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "860 ground-cover close-up poses on the mc2_01 hill grass in front of the start position (focus of mc2_01_ab_obl, yaw 3.25): a low angle (proj 6, range 30) and from above (proj 60, range 40). Run with MC2_TERRAIN_LOD_CHUNK_FORCE_LOD=0 so the chunk under the camera is full detail. Verify by opening the capture.",
+  "bookmarks": [
+    {"name": "gc_close_low", "pos": [2453.333, -1984.0001, 411.1892], "rot": 3.25, "proj": 6.0, "alt": 30.0, "covers": ["terrain", "vegetation_grass"]},
+    {"name": "gc_close_above", "pos": [2453.333, -1984.0001, 411.1892], "rot": 3.25, "proj": 60.0, "alt": 40.0, "covers": ["terrain", "vegetation_grass"]}
+  ]
+}

@@ -110,3 +110,29 @@ def test_pose_ms_uses_only_windows_with_both_veg_scopes():
     # two complete windows -> measured over those only (the window without VegCull is not counted as 0)
     r = gcs.pose_ms([hitch, _w(both), _w({'VKIsl.Vegetation': 0.2}), _w({'VKIsl.Vegetation': 2.0, 'VKIsl.VegCull': 0.5})])
     assert r['veg_ms'] == 2.0
+
+
+def test_close_set_forces_lod0_uses_close_bookmarks_and_all_12_presets():
+    rows = gcs.build_rows(list(gcs.ALL_PRESETS), ['mc2_01'], '4096x2160', close=True)
+    assert len(gcs.ALL_PRESETS) == 12 and len(rows) == 13
+    for row in rows:
+        assert '--bookmarks tests/visual/bookmarks/mc2_01_gc_close.json' in row
+        assert '--env-declare MC2_TERRAIN_LOD_CHUNK_FORCE_LOD=0' in row
+    assert rows[0].endswith('--out-dir $OUT/gcc_mc2_01_stock')
+    assert gcs.poses('mc2_01', close=True) == ['gc_close_low', 'gc_close_above']
+    marks = json.loads((REPO / 'tests' / 'visual' / 'bookmarks' / 'mc2_01_gc_close.json').read_text())['bookmarks']
+    assert [(m['proj'], m['alt']) for m in marks] == [(6.0, 30.0), (60.0, 40.0)]
+
+
+def test_close_sheet_is_two_panels_per_row(tmp_path):
+    run = tmp_path / 'run'
+    run.mkdir()
+    for v in ('stock', 'knee-field', 'pebbles'):
+        d = run / f'gcc_mc2_01_{v}'
+        d.mkdir()
+        for p in gcs.poses('mc2_01', close=True):
+            Image.new('RGB', (64, 34), (40, 90, 40)).save(d / f'mc2_01_{p}.png')
+    sheets = gcs.assemble([run], tmp_path / 'out', 'abc', ['knee-field', 'pebbles'], ['mc2_01'], close=True, cols_per_row=2)
+    assert len(sheets) == 2
+    im = Image.open(sheets[0])
+    assert im.width == 2 * gcs.THUMB_W and im.height == 2 * (gcs.CAPTION_H + round(gcs.THUMB_W * 34 / 64))
