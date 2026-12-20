@@ -400,7 +400,11 @@ struct mat4 {
         return vec4(elem[row][0], elem[row][1], elem[row][2], elem[row][3]);
     }
     void setRow(int idx, const vec4 &row) {
-        elem[idx][0] = row.x; elem[idx][1] = row.y; elem[idx][2] = row.z; elem[idx][3] = row.w;
+        float *dst = elem[idx];
+        dst[0] = row.x;
+        dst[1] = row.y;
+        dst[2] = row.z;
+        dst[3] = row.w;
     }
 
     vec4 getCol0() const { return getCol(0); }
@@ -409,12 +413,18 @@ struct mat4 {
     vec4 getCol3() const { return getCol(3); }
 
     /** Element at column c, row r */
-    void setElem(int c, int r, float el) { elem[r][c] = el; }
-    float getElem(int c, int r) const { return elem[r][c]; }
+    void setElem(int c, int r, float el) {
+        elem[r][c] = el;
+    }
+    float getElem(int c, int r) const {
+        return elem[r][c];
+    }
 
     static mat4 identity();
     vec3 getTranslation() const { return vec3{elem[0][3], elem[1][3], elem[2][3]}; }
-    void setTranslation(const vec3 &tr) { setCol3(vec4(tr.x, tr.y, tr.z, elem[3][3])); }
+    void setTranslation(const vec3 &tr) {
+        setCol3(vec4(tr, elem[3][3]));
+    }
 
 private:
     void setCol(int c, const vec4 &v){
