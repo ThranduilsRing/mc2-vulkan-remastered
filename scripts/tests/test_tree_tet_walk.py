@@ -141,3 +141,23 @@ def test_shader_wiring_is_pinned():
     for f in ('rt_sun_shadow.slang', 'receiver_sun_shadow.slang'):
         t = (ROOT / 'shaders/vulkan/include' / f).read_text()
         assert 'rt_tree_tet.slang' in t and 'sunTetData' in t and 'rtTreeTetTransmittance' in t, f
+
+
+FIXTURE = ROOT / 'tests' / 'unit' / 'data' / 'tetproxy_min.bin'
+
+
+def _fixture_proxy():
+    dens = np.zeros((2, 2, 1))
+    dens[0, 0, 0], dens[1, 0, 0], dens[1, 1, 0] = 0.5, 1.0, 2.0
+    return c.grid_tet_mesh(dens, np.array([0.0, 0.0, 0.0]), 1.0, 1.0)
+
+
+def test_sidecar_header_is_56_bytes_and_the_cooker_output_is_the_cpp_fixture(tmp_path):
+    """The C++ loader (vk_rt_tet.h parseSidecar, tests/unit/test_vk_rt_scene.cpp) loads exactly this file: cook -> load round trip across the language boundary."""
+    assert c.struct.calcsize(c._HDR) == 56
+    out = tmp_path / 'x.tetproxy.bin'
+    c.write_tetproxy(out, _fixture_proxy())
+    data = out.read_bytes()
+    p = c.read_tetproxy(out)
+    assert len(data) == 56 + len(p['verts']) * 12 + len(p['tets']) * 32 + len(p['tets']) * 8 + len(p['hull']) * 12 + len(p['hull']) * 4
+    assert FIXTURE.read_bytes() == data, 'regenerate tests/unit/data/tetproxy_min.bin with c.write_tetproxy(path, _fixture_proxy()) and update the C++ counts'

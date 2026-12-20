@@ -5,11 +5,15 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <random>
 #include <vector>
 
 #define MC2_RT_PURE_ONLY
 #include "vk_rt_scene.h"
+#include "vk_rt_tet.h"
 #include "mover_hidden_keys.h"
 #include "terrain_diagonal.h"
 #include "../../RenderCore/gpu_abi/GpuStaticPropInstance.h"
@@ -764,4 +768,89 @@ TEST_CASE("rt scene: mover pose id follows the actor's bone palette and the run,
     CHECK_FALSE(moverPoseUnchanged(true, false, r, r));      // no BLAS held
     CHECK_FALSE(moverPoseUnchanged(true, true, 0, 0));       // never built / unknown pose
     CHECK_FALSE(moverPoseUnchanged(true, true, r, r + 1));
+}
+
+// TREE-TT-3 (vk_rt_tet.h). tests/unit/data/tetproxy_min.bin is the cooker's own output (scripts/tests/test_tree_tet_walk.py pins the bytes).
+static std::string tetFixtureBytes() {
+    std::ifstream f(std::filesystem::path(__FILE__).parent_path() / "data" / "tetproxy_min.bin", std::ios::binary);
+    std::ostringstream o;
+    o << f.rdbuf();
+    return o.str();
+}
+
+TEST_CASE("TT-3 the runtime loads the sidecar the cooker writes") {
+    const std::string bytes = tetFixtureBytes();
+    REQUIRE(bytes.size() == 1296);
+    std::istringstream in(bytes);
+    const auto sc = mc2vk::rt::tet::parseSidecar(in);
+    REQUIRE(sc.has_value());
+    CHECK(sc->verts.size() == 16 * 3);
+    CHECK(sc->sigma.size() == 15);
+    CHECK(sc->tets.size() == 15 * 4);
+    CHECK(sc->adj.size() == 15 * 4);
+    CHECK(sc->hull.size() == 28 * 3);
+    CHECK(sc->hullTet.size() == 28);
+    CHECK(sc->sigma[0] == doctest::Approx(0.5f));
+    for (uint32_t t : sc->tets) CHECK(t < 16);
+    for (int32_t a : sc->adj) CHECK(a < 15);
+    for (int32_t h : sc->hullTet) CHECK((h >= 0 && h < 15));
+}
+
+TEST_CASE("TT-3 sidecar version, magic and length are checked") {
+    const std::string good = tetFixtureBytes();
+    auto parses = [](const std::string& b) { std::istringstream in(b); return mc2vk::rt::tet::parseSidecar(in).has_value(); };
+    REQUIRE(parses(good));
+    std::string v = good;
+    v[4] = 2;   // version word
+    CHECK_FALSE(parses(v));
+    std::string m = good;
+    m[0] = 'X';
+    CHECK_FALSE(parses(m));
+    CHECK_FALSE(parses(good.substr(0, good.size() - 4)));   // truncated
+    CHECK_FALSE(parses(good + std::string(4, ' ')));       // trailing bytes
+    CHECK_FALSE(parses(good.substr(0, 55)));                // short header
+}
+
+TEST_CASE("TT-3 a mixed scene publishes no proxies unless every tree type has a species") {
+    using mc2vk::rt::tet::coversEveryTree;
+    const std::map<uint32_t, std::string> species{{1, "jacaranda_tree"}, {2, "jacaranda_tree"}};
+    CHECK(coversEveryTree({1, 2}, species));
+    CHECK_FALSE(coversEveryTree({1, 2, 7}, species));   // type 7 is a stock / tm_* tree: it keeps the baked / raster shadow, so nothing publishes
+    CHECK_FALSE(coversEveryTree({}, species));
+    CHECK_FALSE(coversEveryTree({7}, {}));
+}
+
+TEST_CASE("TT-3 one proxy per tree instance, not per node") {
+    mc2vk::rt::tet::ProxyPlacements placed;
+    const float a[12] = {1, 0, 0, 10, 0, 1, 0, 0, 0, 0, 1, 5};
+    float b[12];
+    std::copy(a, a + 12, b);
+    b[3] = 20;
+    CHECK(placed.first(0, a));        // first node of tree A
+    CHECK_FALSE(placed.first(0, a));  // its second node (same transform)
+    CHECK_FALSE(placed.first(0, a));
+    CHECK(placed.first(0, b));        // tree B
+    CHECK(placed.first(1, a));        // another species at the same spot is its own proxy
+}
+
+TEST_CASE("TT-3 a failed TLAS build keeps the live proxies whole") {
+    struct Proxies { std::string key; int blas = 0; };
+    std::vector<std::string> retired;
+    auto retire = [&](Proxies&& p) { retired.push_back(p.key); };
+    Proxies live{"old;", 3};
+    std::optional<Proxies> staged = Proxies{"new;", 5};
+    CHECK_FALSE(mc2vk::rt::tet::publishStaged(live, staged, false, retire));
+    CHECK(live.key == "old;");
+    CHECK(live.blas == 3);
+    CHECK(retired == std::vector<std::string>{"new;"});   // only the unpublished stage is freed
+    CHECK_FALSE(staged.has_value());
+    staged = Proxies{"new;", 5};
+    retired.clear();
+    CHECK(mc2vk::rt::tet::publishStaged(live, staged, true, retire));
+    CHECK(live.key == "new;");
+    CHECK(retired == std::vector<std::string>{"old;"});
+    staged.reset();
+    CHECK(mc2vk::rt::tet::publishStaged(live, staged, true, retire));   // no stage: nothing changes
+    CHECK(live.key == "new;");
+    CHECK_FALSE(mc2vk::rt::tet::publishStaged(live, staged, false, retire));
 }
