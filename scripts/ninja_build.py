@@ -366,6 +366,7 @@ def ledger_end(root, tree, ledger, rc, argv, tokens, lock_wait, env, note=""):
 def main():
     from build_tokens import OWNER_TOKENS, OWNER_WORKTREE
     t_main = time.time()   # build-ledger wall clock: includes the tree-lock and token waits
+    os.environ.update(console_child.scratch_env())   # every child (ninja, cl, link, the sccache server, the warm re-launch) inherits TEMP/TMP off C: (a stripped parent env falls back to C:\WINDOWS\TEMP)
 
     if "-n" not in sys.argv:
         from provision_deps import provision
