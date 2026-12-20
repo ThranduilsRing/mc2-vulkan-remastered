@@ -652,6 +652,28 @@ TEST_CASE("chassis_layout: production armor edits preserve cost tonnage and plat
     CHECK(v.armorAllocation() == chassis.baseArmorLoc);
 }
 // Owner 11-28 mech lab mockup: STRIP WEAPONS, MAX ARMOR and STRIP ARMOR buttons, on the lab's working copy.
+TEST_CASE("chassis_layout: placement-only edits change variant equality") {
+    using namespace deployment_seam;
+    Chassis chassis;
+    LogisticsComponent laser{41, COMPONENT_FORM_WEAPON_ENERGY};
+    LogisticsVariant original;
+    original.chassis = &chassis;
+    original.componentCount = 1;
+    original.components[0] = {0, 0, CHEST, &laser};
+    auto edited = original;
+    REQUIRE(edited == original);
+    SECTION("grid column") { ++edited.components[0].xCoord; }
+    SECTION("grid row") { ++edited.components[0].yCoord; }
+    SECTION("legacy location") {
+        edited.components[0].location = static_cast<LOGISTICS_COMPONENT_LOCATION>(static_cast<int>(CHEST) + 1);
+    }
+    SECTION("body location") { edited.components[0].bodyLocation = 4; }
+    SECTION("body slot") { edited.components[0].bodySlot = 2; }
+    SECTION("package hardpoint") { edited.components[0].layoutHardpoint = 91; }
+    CHECK_FALSE(edited == original);
+    CHECK_FALSE(original == edited);
+}
+
 TEST_CASE("chassis_layout: lab bulk edits strip weapons, fill armor to every limit and strip it to zero") {
     using namespace deployment_seam;
     LogisticsData database; database.components = {{25, COMPONENT_FORM_BULK, 32}}; LogisticsData::instance = &database;

@@ -427,7 +427,13 @@ bool LogisticsVariant::operator==( const LogisticsVariant& src ) const
 		
 		for ( int i = 0; i < componentCount; ++i )
 		{
-			if ( components[i].component->getID() != src.components[i].component->getID() )
+			if ( components[i].component->getID() != src.components[i].component->getID() ||
+                components[i].xCoord != src.components[i].xCoord ||
+                components[i].yCoord != src.components[i].yCoord ||
+                components[i].location != src.components[i].location ||
+                components[i].bodyLocation != src.components[i].bodyLocation ||
+                components[i].bodySlot != src.components[i].bodySlot ||
+                components[i].layoutHardpoint != src.components[i].layoutHardpoint )
 			{
 				return 0;
 			}
