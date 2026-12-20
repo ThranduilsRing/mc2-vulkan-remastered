@@ -20,11 +20,20 @@ def _cc_kw(redirected=False):
     except Exception:
         return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
 
-target, src = sys.argv[1], sys.argv[2]
-out = subprocess.check_output([NINJA, '-C', DEFAULT_TREE, '-t', 'commands', target], text=True, **_cc_kw(True))
-cmd = [l for l in out.splitlines() if src in l][-1]
-cmd = cmd.replace('-DMC2_VULKAN_ISLAND ', '')
-cmd = re.sub(r' -c ', ' /Zs -c ', cmd, 1) if ' -c ' in cmd else cmd + ' /Zs'
-cmd = re.sub(r'/Fo\S+|-Fo\S+', '', cmd)
-cmd = re.sub(r'/Fd\S+|-Fd\S+', '', cmd)
-sys.exit(under_vcvars(cmd))
+_ISLAND_DEF = re.compile(r'[-/]D\s*"?MC2_VULKAN_ISLAND(?:=[^\s"]*)?"?(?=\s|$)')
+
+
+def nonisland_command(cmd):
+    """Compile command -> syntax-only command with MC2_VULKAN_ISLAND removed (all -D/ /D forms) and explicitly undefined."""
+    cmd = _ISLAND_DEF.sub('', cmd)
+    cmd = re.sub(r' -c ', ' /UMC2_VULKAN_ISLAND /Zs -c ', cmd, count=1) if ' -c ' in cmd else cmd + ' /UMC2_VULKAN_ISLAND /Zs'
+    cmd = re.sub(r'/Fo\S+|-Fo\S+', '', cmd)
+    cmd = re.sub(r'/Fd\S+|-Fd\S+', '', cmd)
+    return cmd
+
+
+if __name__ == "__main__":
+    target, src = sys.argv[1], sys.argv[2]
+    out = subprocess.check_output([NINJA, '-C', DEFAULT_TREE, '-t', 'commands', target], text=True, **_cc_kw(True))
+    cmd = [l for l in out.splitlines() if src in l][-1]
+    sys.exit(under_vcvars(nonisland_command(cmd)))

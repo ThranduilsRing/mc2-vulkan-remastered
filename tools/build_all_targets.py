@@ -64,7 +64,8 @@ def configure(root: str, preset=None, log_dir=None, cache=False, build_root=None
     tree_path = os.path.join(build_root or root, bd.tree_name(TREE, preset)).replace("\\", "/")
     cache_env = None
     if preset:
-        args = [find_cmake(), "--preset", preset]
+        # EXTRA applies to presets too: the preset's MC2_EDITOR_IN_ALL=OFF would otherwise skip EditRel in this all-targets proof.
+        args = [find_cmake(), "--preset", preset] + EXTRA
         if build_root:
             args += ["-B", tree_path]
         if preset != "clang-cl-nmake":
