@@ -177,10 +177,7 @@ long FastFile::open (mc2::czstring fName)
     logicalPosition += FASTFILE_VERSION_BYTESIZE;
 
 	if (result != FASTFILE_VERSION_BYTESIZE)
-	{
-		long lastError = errno;
-		return lastError;
-	}
+		return READ_PAST_EOF_ERR;	// a short read at EOF need not set errno
 
 	if (version != FASTFILE_VERSION && version != FASTFILE_VERSION_LZ)
 		return FASTFILE_VERSION;
@@ -190,30 +187,24 @@ long FastFile::open (mc2::czstring fName)
 
 	//---------------------------------------------
 	//-- Second Long is number of filenames present.
-	result = static_cast<unsigned long>(fread((&numFiles),1, 4,handle));
+	// Read into a local: numFiles is published only with the table it counts, so close() never walks a missing table.
+	DWORD count = 0;
+	result = static_cast<unsigned long>(fread((&count),1, 4,handle));
 
 	logicalPosition += 4;
 
 	if (result != 4)
-	{
-		long lastError = errno;
-		return lastError;
-	}
+		return READ_PAST_EOF_ERR;	// a short read at EOF need not set errno
 
 	// A damaged or hostile header can claim more entries than the archive holds;
 	// the index must fit inside the file or the open fails before any allocation.
-	if (numFiles > (length > static_cast<DWORD>(FASTFILE_ENTRY_TABLE_START) ? (length - FASTFILE_ENTRY_TABLE_START) / sizeof(FILEENTRY) : 0))
-	{
-		numFiles = 0;
+	if (count > (length > static_cast<DWORD>(FASTFILE_ENTRY_TABLE_START) ? (length - FASTFILE_ENTRY_TABLE_START) / sizeof(FILEENTRY) : 0))
 		return READ_PAST_EOF_ERR;
-	}
 
-	files = static_cast<FILE_HANDLE*>(malloc(sizeof(FILE_HANDLE) * numFiles));
-	if (!files && numFiles)
-	{
-		numFiles = 0;
+	files = static_cast<FILE_HANDLE*>(malloc(sizeof(FILE_HANDLE) * count));
+	if (!files && count)
 		return NO_RAM_FOR_SEEK_TABLE;
-	}
+	numFiles = count;
 
 	for (DWORD i = 0; i != numFiles; ++i)
 	{
@@ -283,7 +274,7 @@ void FastFile::close (void)
 
 	//---------------------------------------------
 	//-- First Long is number of filenames present.
-	for (DWORD i = 0; i != numFiles; ++i)
+	for (DWORD i = 0; files && i != numFiles; ++i)
 	{
 		free(files[i].pfe);
 	}
@@ -448,12 +439,15 @@ long FastFile::seekFast(DWORD fastFileHandle, DWORD off, DWORD how)
 long FastFile::readFast(DWORD fastFileHandle, void* bfr, DWORD size)
 {
 	const std::lock_guard<std::mutex> ioLock(s_fastFileIo);
-	size;
 
 	long result = 0;
 
 	if ((fastFileHandle >= 0) && (fastFileHandle < numFiles) && files[fastFileHandle].inuse)
 	{
+		// The whole member is always decoded into bfr: a destination smaller than it is refused before any byte is written.
+		if (size < files[fastFileHandle].pfe->realSize)
+			return 0;
+
 		logicalPosition = fseek(handle,files[fastFileHandle].pos + files[fastFileHandle].pfe->offset,SEEK_SET);
 
 		//ALL files in the fast file are now zLib compressed. NO EXCEPTIONS!!
