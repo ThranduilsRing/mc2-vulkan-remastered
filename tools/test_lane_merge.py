@@ -177,6 +177,8 @@ def _no_receipts_by_default(monkeypatch, tmp_path):
     monkeypatch.setenv('MC2_PRECHECK_RECEIPTS', str(finish.RECEIPTS))
     # these tests grade THIS tree's lane_merge.py: without it, a copy outside mc2-main (a precheck clone) hands off to the trusted mc2-main copy
     monkeypatch.setenv("MC2_LANE_MERGE_TRUSTED", "1")
+    # the quick check runs this suite with MC2_GATE_BASE set to a real main sha; fixture repos do not hold it
+    monkeypatch.delenv("MC2_GATE_BASE", raising=False)
 
 
 @pytest.fixture(scope="module")
