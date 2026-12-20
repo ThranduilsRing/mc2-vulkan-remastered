@@ -419,6 +419,17 @@ TEST_CASE("shadow bake: late alpha changes the bake key input") {
     CHECK(bakeAlphaMode(true, false, true) == 0);
 }
 
+TEST_CASE("shadow bake: a one-frame alpha dropout does not change the bake key input") {
+    uint32_t held = 0;
+    held = holdAlphaMode(held, bakeAlphaMode(true, false, false));   // opaque fallback
+    held = holdAlphaMode(held, bakeAlphaMode(true, true, false));    // alpha arrives: key changes once
+    const uint32_t withAlpha = held;
+    held = holdAlphaMode(held, bakeAlphaMode(true, false, false));   // residency drops the array for a frame
+    CHECK(held == withAlpha);
+    held = holdAlphaMode(held, bakeAlphaMode(true, true, false));
+    CHECK(held == withAlpha);
+}
+
 TEST_CASE("shadow bake: a dirty batch is retired after a full frame ring") {
     CHECK(incRetireEpochs(3) >= 3);
 }
