@@ -1186,10 +1186,24 @@ def whole_map_view_text(ty, dist, pitch):
     return f"X=0 Y={ty} Z=0 ROT=0 ANGLE={pitch} ALT={dist} NOCLAMP=1"
 
 
-def whole_map_check(side, want, tol_dist=0.01, tol_pitch=0.5, hfov=None):
+def whole_map_check(side, want, tol_dist=0.01, tol_pitch=0.5, hfov=None, tol_pos=1.0, tol_rot=0.5):
     """Sidecar vs request: (ok, reasons). Distance error <=1 percent, pitch error <=0.5 deg and, with `hfov`, the lens the engine
-    reports (sidecar render_options) equals the lens the frame was fitted for."""
+    reports (sidecar render_options) equals the lens the frame was fitted for. A request with a pose (`pos`, `rot`) also pins the
+    captured pivot X/Y (<= tol_pos world units) and the yaw (<= tol_rot deg, wrapped): a wrong pivot or yaw clips the map."""
     reasons = []
+    if "pos" in want:
+        cp = side.get("cap_pos")
+        if not cp or len(cp) < 2:
+            reasons.append("sidecar has no cap_pos")
+        else:
+            for axis, got, req in zip("XY", cp[:2], want["pos"][:2]):
+                if abs(got - req) > tol_pos:
+                    reasons.append(f"pivot {axis} {got:.1f} vs {req:.1f}")
+    if "rot" in want:
+        if side.get("cap_rot") is None:
+            reasons.append("sidecar has no cap_rot")
+        elif abs((side["cap_rot"] - want["rot"] + 180.0) % 360.0 - 180.0) > tol_rot:
+            reasons.append(f"rotation {side['cap_rot']:.2f} vs {want['rot']:.2f}")
     if hfov is not None:
         lens = whole_map_lens(side.get("render_options") or {})
         if abs(lens - hfov) > 0.01:
@@ -1260,8 +1274,10 @@ def whole_map_pilot(exe, mission, out, declared=None, *, pitches=WM_PITCHES, nor
                 break
             tz = side["cap_pos"][2]
         tz_used = side["cap_pos"][2] if side else (zmin + zmax) / 2
-        frac, worst = whole_map_frame_stats(whole_map_project(whole_map_corners(half[0], half[1], zmin, zmax), ty, tz_used, dist,
-                                                              pitch, hfov))
+        # frame from the camera the engine reported, not the request (a wrong pivot or pitch must show in the framing numbers)
+        ty_c, dist_c, pitch_c = ((WM_ENGINE_Y_SIGN * side["cap_pos"][1], side["cap_alt"], side["cap_proj"]) if side else (ty, dist, pitch))
+        frac, worst = whole_map_frame_stats(whole_map_project(whole_map_corners(half[0], half[1], zmin, zmax), ty_c, tz_used, dist_c,
+                                                              pitch_c, hfov))
         ok, why = whole_map_check(side, whole, hfov=hfov) if side else (False, ["no sidecar"])
         why = list(why)
         if not 0.90 <= frac <= 0.98:
@@ -1537,6 +1553,10 @@ def main() -> int:
     if n_warmup >= n_runs:
         print(f"[viscap] ERROR --warmup {n_warmup} >= --runs {n_runs} "
               f"(nothing left to compare)", file=sys.stderr)
+        return 4
+    if n_runs > 1 and n_runs - n_warmup < 2:
+        print(f"[viscap] ERROR --runs {n_runs} --warmup {n_warmup} keeps one run; stability needs >= 2 retained runs "
+              f"(a lone run's hash trivially equals itself)", file=sys.stderr)
         return 4
 
     # Single-run mode: capture once, no stability claim.

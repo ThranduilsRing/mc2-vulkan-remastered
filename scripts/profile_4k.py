@@ -52,6 +52,13 @@ def scene_names(text):
     return [s for part in text.split(",") for s in PRESETS.get(part, (part,))]
 
 
+def acceptance_pinned(scenes_text):
+    """True when the request is an acceptance run: an explicit preset, or a pose scene (name has @) from the set. Plain battle-day/battle-night
+    are ordinary profiling scenes and keep the default 3840x2160."""
+    parts = scenes_text.split(",")
+    return any(p in PRESETS for p in parts) or any("@" in n and n in ACCEPT_SCENES for n in scene_names(scenes_text))
+
+
 def accept_rows(scenes):
     """Acceptance table rows: (scene, GPU p50, GPU p95-or-p99, verdict vs ACCEPT_TARGET_MS, top three passes). Battles are reported, never PASS/FAIL."""
     rows = []
@@ -60,6 +67,8 @@ def accept_rows(scenes):
         tail = g.get("p95_ms", g.get("p99_ms"))
         battle = s["scene"].startswith("battle")
         verdict = "REPORTED" if battle else ("PASS" if g["p50_ms"] <= ACCEPT_TARGET_MS else f"FAIL (+{g['p50_ms'] - ACCEPT_TARGET_MS:.2f})")
+        if (s.get("meta") or {}).get("gpu_contention"):
+            verdict = "REPORTED (GPU contended)" if battle else f"WARN (GPU contended, unqualified; p50 would be {verdict})"
         top = sorted(s["passes"].items(), key=lambda kv: kv[1]["p50_ms"], reverse=True)[:3]
         rows.append((s["scene"], g["p50_ms"], tail, verdict, ", ".join(f"{k} {v['p50_ms']:.2f}" for k, v in top)))
     return rows
@@ -452,6 +461,10 @@ def write_reports(out, sha, scenes, note):
         md += [f"## 3 ms acceptance (GPU frame p50 at native 4096x2160; target {ACCEPT_TARGET_MS} ms; battles reported separately)", "",
                "| scene | GPU p50 | GPU tail | verdict | top passes p50 |", "|---|---:|---:|---|---|"]
         md += [f"| {a} | {b:.3f} | {c:.3f} | {d} | {e} |" for a, b, c, d, e in accept_rows([s for s in scenes if s["scene"] in ACCEPT_SCENES])] + [""]
+        contended = [s for s in scenes if s["scene"] in ACCEPT_SCENES and (s.get("meta") or {}).get("gpu_contention")]
+        if contended:
+            md += ["GPU contention recorded during capture (these scenes cannot establish an uncontended verdict):", ""]
+            md += [f"- {s['scene']}: " + "; ".join(s["meta"]["gpu_contention"]) for s in contended] + [""]
     md += ["Per-frame lists: profile-4k.json (`per_frame`); raw rows: <scene>/frames.jsonl."]
     (out / "profile-4k.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     hl = ["# Ranked hitch list", "", f"Build: main {sha}. Scenes: {', '.join(s['scene'] for s in scenes)}.", "",
@@ -859,7 +872,7 @@ def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size
     Owner rule 12-11: the quiet lease covers this one run only and is never held while waiting on the quiet gate."""
     tag = f"{name}" + (f" arm {label}" if label else "")
     if (d / "machine-load.json").exists():
-        check_receipt(d, exe_hash, args.sha, size)   # a kept scene must be the same exe, sha and size, else it is stale input
+        check_receipt(d, exe_hash, args.sha, size, arm_env=arm_env, gpu=args.gpu)   # a kept scene must be the same exe, sha and size, else it is stale input
         print(f"[profile-4k] {tag}: kept", flush=True)
         return
     if (d / "frames.jsonl").exists() or (d / "commands.txt.ack").exists():
@@ -904,8 +917,12 @@ def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size
         gate["passed"] += 1
 
 
-def check_receipt(d, exe_hash, sha, size, need_quiet=True):
-    """The machine-load.json of a scene directory must describe this run's exe, sha and size and a passed quiet gate. -> the receipt."""
+_UNSET = object()
+
+
+def check_receipt(d, exe_hash, sha, size, need_quiet=True, arm_env=_UNSET, gpu=_UNSET):
+    """The machine-load.json of a scene directory must describe this run's exe, sha and size and a passed quiet gate. -> the receipt.
+    A capture request (run_one) also passes the arm env overrides and GPU: a kept scene captured under other ones is another experiment."""
     path = d / "machine-load.json"
     if not path.exists():
         raise ValueError(f"{d}: no machine-load.json receipt (incomplete or foreign scene)")
@@ -917,6 +934,10 @@ def check_receipt(d, exe_hash, sha, size, need_quiet=True):
         problems.append(f"expected_sha {rec.get('expected_sha')} != {sha}")
     if size and rec.get("size") != list(size):
         problems.append(f"size {rec.get('size')} != {list(size)}")
+    if arm_env is not _UNSET and (rec.get("arm_env") or {}) != (arm_env or {}):
+        problems.append(f"arm_env {rec.get('arm_env') or {}} != {arm_env or {}}")
+    if gpu is not _UNSET and rec.get("gpu") != gpu:
+        problems.append(f"gpu {rec.get('gpu')} != {gpu}")
     if need_quiet and rec.get("quiet_gate_passed") is False:
         problems.append("quiet gate did not pass")
     if problems:
@@ -1088,7 +1109,7 @@ def run(args):
     scenario = json.loads(rbb.SCENARIO.read_text(encoding="utf-8"))
     size = (args.width, args.height)
     names = scene_names(args.scenes)
-    if set(names) & set(ACCEPT_SCENES) and (args.width, args.height) != (4096, 2160):
+    if acceptance_pinned(args.scenes) and (args.width, args.height) != (4096, 2160):
         raise RuntimeError("the 3 ms acceptance poses are defined at native 4096x2160: pass --width 4096 --height 2160")
     if args.onscreen:
         onscreen_setup()

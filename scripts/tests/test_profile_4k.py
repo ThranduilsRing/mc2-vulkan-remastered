@@ -285,3 +285,50 @@ def test_pass_table_keeps_nested_and_gap_rows_out_of_top_level_but_visible(monke
     assert set(s["passes"]) == {"VKIsl.Water", "VKIsl.Post.Fog"}
     assert set(s["nested_passes"]) == {"VKIsl.Water.Absorb", "VKIsl.Post.FroxelComposite"}
     assert s["gpu_gap_sum"]["p50_ms"] == 0.75
+
+
+# Astra HIGH 12-19 (#38, #39, #40): acceptance guard scope, contended verdicts, kept-capture identity.
+def run_args(tmp_path, scenes, width):
+    return argparse.Namespace(exe=tmp_path / "mc2.exe", out=tmp_path / "o", scenes=scenes, width=width, height=2160, gpu="2070", quiet_pct=None,
+                              arm=[], pairs=3, onscreen=False, sha=None)
+
+
+@pytest.mark.parametrize("scenes,width,guarded", [
+    (",".join(profile_4k.ALL_SCENES), 3840, False),     # default invocation: ordinary battle profiling at 3840
+    ("battle-day,battle-night", 3840, False),
+    ("mc2_01@p12", 3840, True),
+    ("accept-3ms", 3840, True),
+    ("accept-3ms", 4096, False)])
+def test_acceptance_guard_only_for_acceptance_poses_or_preset(tmp_path, monkeypatch, scenes, width, guarded):
+    monkeypatch.setattr(profile_4k, "preflight", lambda *a, **k: (_ for _ in ()).throw(ValueError("stop")))
+    args = run_args(tmp_path, scenes, width)
+    if guarded:
+        with pytest.raises(RuntimeError, match="4096"):
+            profile_4k.run(args)
+    else:
+        assert profile_4k.run(args) == 1   # past the guard, stopped by the stubbed preflight
+
+
+def test_contended_acceptance_scene_is_warn_not_pass_and_report_names_evidence(monkeypatch, tmp_path):
+    rows = [{"type": "clock", "frame": 0}]
+    for f in range(2000):
+        rows.append({"type": "cpu", "frame": f, "ms": 4.0})
+        rows.append({"type": "gpu", "frame": f, "ms": 2.0, "recorded": 3, "valid": 3, "passes": {"P": 2.0}})
+    monkeypatch.setattr(bench, "read_frames", lambda _: rows)
+    evidence = ["other engine pid 7 on the XTX"]
+    s = profile_4k.analyze_scene("mc2_01@p12", tmp_path, {"gpu_contention": evidence})
+    verdict = profile_4k.accept_rows([s])[0][3]
+    assert verdict.startswith("WARN") and "contended" in verdict
+    assert profile_4k.accept_rows([profile_4k.analyze_scene("mc2_01@p12", tmp_path, {})])[0][3] == "PASS"
+    profile_4k.write_reports(tmp_path, SHA, [s], "note")
+    md = (tmp_path / "profile-4k.md").read_text(encoding="utf-8")
+    assert "WARN" in md and evidence[0] in md
+
+
+@pytest.mark.parametrize("kw,match", [({"arm_env": {"MC2_X": "2"}}, "arm_env"), ({"gpu": "2070"}, "gpu")])
+def test_kept_capture_must_match_requested_arm_env_and_gpu(tmp_path, kw, match):
+    d = scene_dir(tmp_path, "s", frames(10), arm_env={"MC2_X": "1"})
+    kept = {"arm_env": {"MC2_X": "1"}, "gpu": "xtx"} | kw
+    with pytest.raises(ValueError, match=match):
+        profile_4k.check_receipt(d, EXE, SHA, (3840, 2160), **kept)
+    profile_4k.check_receipt(d, EXE, SHA, (3840, 2160), arm_env={"MC2_X": "1"}, gpu="xtx")
