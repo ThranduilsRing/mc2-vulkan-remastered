@@ -13,8 +13,8 @@ everything is resumed. Bounds, so a freeze can never wedge a lane:
   * one freeze at a time: a second timing job waits (bounded) for the record to clear instead of freezing again.
 
 Only lane build tools are frozen: cl link lib ninja cmake clang* slangc glslang* dxc rc mt, and python running pytest, and only when the command line
-or working directory is under a lane tree (A:/Games/mc2-slot*, A:/Games/mc2-wt-*, G:/mc2-tmp, wt-pool*). Never the owner's builds, the game, ClaudeWatch,
-git, ssh, Claude/Codex sessions, system processes, or this process and its ancestors.
+or working directory is under a lane tree (A:/Games/mc2-slot*, A:/Games/mc2-wt-*, F:/mc2-tmp, wt-pool*). Never the owner's builds, the game, ClaudeWatch,
+git, ssh, Claude/Codex sessions, system processes, merge windows, or this process and its ancestors.
 
   py -3 scripts/smoke_lib/build_freeze.py scan      # what a freeze would suspend now (nothing is suspended)
   py -3 scripts/smoke_lib/build_freeze.py status
@@ -48,7 +48,7 @@ BUILD_PREFIXES = ("clang", "glslang")
 PROTECTED_PREFIXES = ("claudewatch", "git", "ssh", "scp", "claude", "codex", "mc2", "msmpeng", "mpdefender", "system", "svchost", "explorer",
                       "conhost", "csrss", "wininit", "services", "lsass", "winlogon", "dwm", "tracy", "radeon", "rgp", "node", "tailscale")
 #: lowercase path fragments of lane trees
-LANE_MARKERS = ("a:/games/mc2-slot", "a:/games/mc2-wt-", "g:/mc2-tmp", "/wt-pool", "/mc2-wt-pool")
+LANE_MARKERS = ("a:/games/mc2-slot", "a:/games/mc2-wt-", "f:/mc2-tmp", "/wt-pool", "/mc2-wt-pool")
 #: command lines of timing tools themselves (a pytest run of them is still left alone)
 SELF_TOOLS = ("profile_4k", "timing_ab", "build_freeze", "quiet_lease", "claudewatch")
 
@@ -115,17 +115,37 @@ class Proc:
         self.pid, self.ppid, self.name, self.cmdline, self.cwd, self.created, self.handle = pid, ppid, name or "", cmdline or "", cwd or "", created, handle
 
 
+def _ppid_snapshot():
+    """pid->ppid for every process in ONE snapshot. On Windows psutil's Process.ppid() rebuilds a full
+    Toolhelp snapshot per call (~34-55 s for ~950 procs); ppid_map() is that same snapshot, taken once."""
+    try:
+        from psutil import _pswindows
+        return _pswindows.ppid_map()
+    except Exception:  # noqa: BLE001 non-Windows or psutil internals moved
+        return None
+
+
 def list_procs() -> list[Proc]:
     import psutil
     out = []
-    for p in psutil.process_iter():
+    ppids = _ppid_snapshot()
+    attrs = ["pid", "name", "cmdline", "create_time"] + ([] if ppids is not None else ["ppid"])
+    for p in psutil.process_iter(attrs):
         try:
-            with p.oneshot():
+            info = p.info
+            try:
+                cwd = p.cwd()
+            except Exception:  # noqa: BLE001
+                cwd = ""
+            ppid = ppids.get(info["pid"]) if ppids is not None else info["ppid"]
+            if ppid is None:
+                # Started after the snapshot (a merge's pytest child, Astra #63): ask this one process for its parent; when that fails
+                # too the parent stays unknown (None) and select_targets leaves the process alone until a later consistent scan.
                 try:
-                    cwd = p.cwd()
+                    ppid = p.ppid()
                 except Exception:  # noqa: BLE001
-                    cwd = ""
-                out.append(Proc(p.pid, p.ppid(), p.name(), " ".join(p.cmdline() or []), cwd, p.create_time(), p))
+                    ppid = None
+            out.append(Proc(info["pid"], ppid, info["name"], " ".join(info["cmdline"] or []), cwd, info["create_time"], p))
         except Exception:  # noqa: BLE001 NoSuchProcess / AccessDenied
             continue
     return out
@@ -139,30 +159,40 @@ def _ancestors(procs: dict[int, Proc], pid: int) -> set[int]:
     return seen
 
 
-def select_targets(procs: Iterable[Proc], me: Optional[int] = None) -> list[Proc]:
-    """Lane build roots plus all their unprotected descendants; never this process, its ancestors or its descendants."""
+def _is_merge_driver(proc: Proc) -> bool:
+    if not _norm(proc.name).startswith(("python", "py.exe")):
+        return False
+    args = _norm(proc.cmdline).split()
+    return "--window" in args and any(arg.strip('"').rsplit("/", 1)[-1] == "merge_run.py" for arg in args[1:])
+
+
+def select_targets(procs: Iterable[Proc], me: Optional[int] = None, *, protect_merges: bool = False) -> list[Proc]:
+    """Lane build roots and their unprotected descendants, excluding this process tree and its ancestors."""
     by_pid = {p.pid: p for p in procs}
     me = os.getpid() if me is None else me
     skip = _ancestors(by_pid, me)
     children: dict[int, list[Proc]] = {}
     for p in by_pid.values():
         children.setdefault(p.ppid, []).append(p)
-    # our own children (the game being timed) are never touched
-    stack, mine = [me], set()
+    # Merge contracts use the same slot paths as lane pytest. A timing freeze must
+    # spare the merge tree so its wall-clock watchdogs can keep running.
+    protected_roots = {p.pid for p in by_pid.values() if _is_merge_driver(p)} if protect_merges else set()
+    skip.update(protected_roots)
+    stack, descendants = [me, *protected_roots], set()
     while stack:
         for c in children.get(stack.pop(), []):
-            if c.pid not in mine:
-                mine.add(c.pid)
+            if c.pid not in descendants:
+                descendants.add(c.pid)
                 stack.append(c.pid)
-    skip |= mine
+    skip |= descendants
     chosen: dict[int, Proc] = {}
     for p in by_pid.values():
-        if p.pid in skip or p.pid in chosen or not is_lane_build_root(p.name, p.cmdline, p.cwd):
+        if p.pid in skip or p.pid in chosen or p.ppid is None or not is_lane_build_root(p.name, p.cmdline, p.cwd):
             continue
         stack = [p]
         while stack:
             q = stack.pop()
-            if q.pid in chosen or q.pid in skip or is_protected(q.name) or q.pid <= 4:
+            if q.pid in chosen or q.pid in skip or q.ppid is None or is_protected(q.name) or q.pid <= 4:
                 continue
             chosen[q.pid] = q
             stack.extend(children.get(q.pid, []))
@@ -198,18 +228,49 @@ def _pid_matches(pid: int, created: Optional[float]):
         return None
 
 
-def resume_record(rec: dict, *, finder: Callable = _pid_matches) -> int:
-    """Resume every recorded process that is still the same process. -> how many were resumed. Never raises."""
-    n = 0
+def _gone(ex: BaseException) -> bool:
+    """True when a resume failed because the process no longer exists (nothing is left suspended)."""
+    try:
+        import psutil
+        return isinstance(ex, psutil.NoSuchProcess)
+    except ImportError:
+        return False
+
+
+def resume_entries(rec: dict, *, finder: Optional[Callable] = None) -> tuple[int, list]:
+    """Resume every recorded process that is still the same process. -> (resumed, entries whose live process could not be resumed).
+    Never raises. A process that is gone or replaced is done; a failed resume of a live one stays for a retry (Astra #64)."""
+    finder = finder or _pid_matches
+    n, failed = 0, []
     for e in rec.get("procs", []):
         try:
             p = finder(int(e["pid"]), e.get("created"))
-            if p is not None:
-                p.resume()
-                n += 1
-        except Exception:  # noqa: BLE001
-            pass
-    return n
+        except Exception:  # noqa: BLE001 malformed entry: nothing can be resumed from it
+            continue
+        if p is None:
+            continue
+        try:
+            p.resume()
+            n += 1
+        except Exception as ex:  # noqa: BLE001
+            if not _gone(ex):
+                failed.append(e)
+    return n, failed
+
+
+def resume_record(rec: dict, *, finder: Optional[Callable] = None) -> int:
+    """Resume every recorded process that is still the same process. -> how many were resumed. Never raises."""
+    return resume_entries(rec, finder=finder)[0]
+
+
+def _keep_unresumed(rec: dict, failed: list, now: float) -> None:
+    """Rewrite the record to name only the processes still suspended, already past its deadline, so ClaudeWatch and the next
+    resume_stale retry them instead of finding no record."""
+    try:
+        deadline = min(float(rec.get("deadline")), now)
+    except (TypeError, ValueError):
+        deadline = now
+    _write_record(dict(rec, procs=failed, deadline=deadline))
 
 
 def _holder_alive(rec: dict) -> bool:
@@ -234,7 +295,11 @@ def resume_stale(now: Optional[float] = None) -> Optional[str]:
     rec = read_record()
     if not rec or active_record(now):
         return None
-    n = resume_record(rec)
+    n, failed = resume_entries(rec)
+    if failed:
+        _keep_unresumed(rec, failed, now)
+        return (f"resumed {n}/{len(rec.get('procs', []))} stale-frozen pids of '{rec.get('tag')}'; resume FAILED for pids "
+                f"{[e.get('pid') for e in failed]}: record kept for a retry")
     try:
         record_path().unlink()
     except OSError:
@@ -257,8 +322,9 @@ class BuildFreeze:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.resumed = 0
+        self.unresumed: dict[int, Proc] = {}     # live processes whose resume failed: stop() retries them
 
-    def _record(self) -> dict:
+    def _record(self, procs: Optional[dict] = None) -> dict:
         me = os.getpid()
         created = None
         try:
@@ -267,14 +333,14 @@ class BuildFreeze:
         except Exception:  # noqa: BLE001
             pass
         return {"id": self.id, "tag": self.tag, "owner_pid": me, "owner_created": created, "started": self.t0, "deadline": self.deadline,
-                "procs": [{"pid": q.pid, "created": q.created, "name": q.name} for q in self.frozen.values()]}
+                "procs": [{"pid": q.pid, "created": q.created, "name": q.name} for q in (self.frozen if procs is None else procs).values()]}
 
     def sweep(self) -> int:
         """Suspend any not-yet-frozen lane build process (record first, then suspend). -> newly frozen count."""
         with self._lock:
             if self._stop.is_set() or self.clock() >= self.deadline:
                 return 0
-            new = [q for q in select_targets(self.lister()) if q.pid not in self.frozen]
+            new = [q for q in select_targets(self.lister(), protect_merges=True) if q.pid not in self.frozen]
             for q in new:
                 self.frozen[q.pid] = q
             if new:
@@ -307,25 +373,37 @@ class BuildFreeze:
         self._thread.start()
         return self
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
+        """Resume everything frozen. -> True when nothing is left suspended. A live process whose resume failed stays in the record
+        (already past its deadline, so ClaudeWatch retries it) and a later stop() retries it here (Astra #64)."""
         with self._lock:
-            if self._stop.is_set():
-                return
+            first = not self._stop.is_set()
+            if not first and not self.unresumed:
+                return True
             self._stop.set()
-            for q in self.frozen.values():
+            failed: dict[int, Proc] = {}
+            for q in (self.frozen if first else self.unresumed).values():
                 try:
                     q.handle.resume()
                     self.resumed += 1
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as ex:  # noqa: BLE001
+                    if not _gone(ex):
+                        failed[q.pid] = q
+            self.unresumed = failed
             rec = read_record()
             if not rec or rec.get("id") == self.id:
-                try:
-                    record_path().unlink()
-                except OSError:
-                    pass
-            dur = self.clock() - self.t0
-            self.log_w135(dur)
+                if failed:
+                    _write_record(dict(self._record(failed), deadline=min(self.deadline, self.clock())))
+                else:
+                    try:
+                        record_path().unlink()
+                    except OSError:
+                        pass
+            if failed:
+                self.log(f"[build-freeze] resume FAILED for pids {sorted(failed)}: kept in {record_path()} for a retry")
+            if first:
+                self.log_w135(self.clock() - self.t0)
+            return not failed
 
     def log_w135(self, dur: float) -> None:
         line = (f"{time.strftime('%H:%M')} BUILD-FREEZE '{self.tag}' {dur:.0f}s cap {self.cap_s:.0f}s pids {len(self.frozen)} resumed {self.resumed}"
@@ -357,6 +435,12 @@ def build_freeze(tag: str, *, cap_s: Optional[float] = None, wait_s: float = 0.0
             return
         sleep(2.0)
     resume_stale(clock())
+    left = read_record()
+    if left and left.get("procs"):
+        # A stale record whose processes could not all be resumed: freezing again would overwrite it and lose them.
+        log(f"[build-freeze] {len(left['procs'])} pids of '{left.get('tag')}' are still suspended after a failed resume; not freezing")
+        yield None
+        return
     fz = BuildFreeze(tag, cap, lister=lister, clock=clock, log=log)
     try:
         fz.start()
@@ -409,7 +493,7 @@ def loading_report(cores: list[int], *, window_s: float = 1.0, top: int = 6) -> 
 def main(argv=None) -> int:
     cmd = (argv if argv is not None else sys.argv[1:]) or ["status"]
     if cmd[0] == "scan":
-        for q in select_targets(list_procs()):
+        for q in select_targets(list_procs(), protect_merges=True):
             print(q.pid, q.name, q.cmdline[:140])
         return 0
     if cmd[0] == "status":
@@ -419,7 +503,12 @@ def main(argv=None) -> int:
     if cmd[0] == "resume":
         rec = read_record()
         if rec:
-            print(f"resumed {resume_record(rec)}/{len(rec.get('procs', []))}")
+            n, failed = resume_entries(rec)
+            print(f"resumed {n}/{len(rec.get('procs', []))}")
+            if failed:
+                _keep_unresumed(rec, failed, time.time())
+                print(f"resume FAILED for pids {[e.get('pid') for e in failed]}: record kept for a retry")
+                return 1
             record_path().unlink(missing_ok=True)
         else:
             print("no freeze record")

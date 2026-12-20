@@ -15,9 +15,9 @@ ENGINE_IMAGES = frozenset({"mc2.exe", "mc2-asan.exe", "mc2", "editrel.exe", "mis
 
 #: Where agents run their own games from (slot scratch, slot worktrees, lane installs). An engine whose image lives here is a LANE's
 #: process, never the owner's: classifying a hung lane editor as the owner's game blocked every lane game for an hour (2026-12-08).
-LANE_ROOTS = ("g:/mc2-tmp/", "e:/mc2-tmp/", "a:/games/mc2-slot", "g:/mc2-installs/")
+LANE_ROOTS = ("f:/mc2-tmp/", "g:/mc2-tmp/", "e:/mc2-tmp/", "a:/games/mc2-slot", "f:/mc2-installs/", "g:/mc2-installs/", "a:/mc2-installs/", "a:/mc2-tmp/", "a:/mc2-seed/")   # 12-16: F: is the lane drive; old G: roots kept for a stray image; 12-17: A: homes off the full F: (pc_run puts new installs next to the seed, A:/mc2-seed/<leaf>)
 #: The owner's own installs sit under a lane root; they stay the owner's.
-OWNER_INSTALL_PREFIXES = ("g:/mc2-installs/owner-test-",)
+OWNER_INSTALL_PREFIXES = ("f:/mc2-installs/owner-test-", "g:/mc2-installs/owner-test-", "a:/mc2-installs/owner-test-", "a:/mc2-seed/owner-test-")
 
 
 def is_lane_image(path: Optional[str]) -> bool:
@@ -28,9 +28,31 @@ def is_lane_image(path: Optional[str]) -> bool:
     return norm.startswith(LANE_ROOTS) and not norm.startswith(OWNER_INSTALL_PREFIXES)
 
 
-def _open(pid: int):
+_ERROR_INVALID_PARAMETER = 87     # OpenProcess on a pid with no process behind it
+_ERROR_NO_MORE_FILES = 18         # Process32NextW at the normal end of the snapshot
+_k32 = None
+
+
+class EnumerationError(OSError):
+    """The process inventory could not be read completely: callers must not read the result as "no engine is running"."""
+
+
+def _kernel32():
+    """kernel32 with use_last_error, so the error of a failed call survives until _last_error() reads it."""
+    global _k32
+    if _k32 is None:
+        import ctypes
+        _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    return _k32
+
+
+def _last_error() -> int:
     import ctypes
-    return ctypes.windll.kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, int(pid))
+    return ctypes.get_last_error()
+
+
+def _open(pid: int):
+    return _kernel32().OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, int(pid))
 
 
 def pid_alive(pid: int) -> bool:
@@ -42,7 +64,9 @@ def pid_alive(pid: int) -> bool:
         k32 = ctypes.windll.kernel32
         h = _open(pid)
         if not h:
-            return False
+            # Only "no such process" is death; access denied (a live runner that refuses the query) and any other error are alive,
+            # so an orphan check never authorizes a kill on a process it merely could not open (Astra #66).
+            return _last_error() != _ERROR_INVALID_PARAMETER
         try:
             code = ctypes.c_ulong(0)
             if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
@@ -114,10 +138,12 @@ class _PROCESSENTRY32W:
         return cls._cls
 
 
-def engine_processes(images=ENGINE_IMAGES, exclude: Optional[set] = None) -> List[tuple]:
+def engine_processes(images=ENGINE_IMAGES, exclude: Optional[set] = None, *, strict: bool = False) -> List[tuple]:
     """Running engine processes as (pid, image name), read from a Toolhelp snapshot: no subprocess, no desktop call, never kills.
     WHY here and not behind the cursor-guard switch: whether another lane's engine is running is a fact the lease needs in every
-    environment, including one that has the test switch set."""
+    environment, including one that has the test switch set.
+    strict=True raises EnumerationError when the snapshot could not be read completely, instead of returning what was read: a safety
+    check (the host lease) must not read a failed scan as "no engine is running" (Astra #67)."""
     if sys.platform == "linux":
         out = []
         for entry in Path("/proc").glob("[0-9]*"):
@@ -138,24 +164,33 @@ def engine_processes(images=ENGINE_IMAGES, exclude: Optional[set] = None) -> Lis
     import ctypes
     exclude = exclude or set()
     out: List[tuple] = []
+    failed = None
     try:
-        k32 = ctypes.windll.kernel32
+        k32 = _kernel32()
+        k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
         snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)            # TH32CS_SNAPPROCESS
         if not snap or snap == ctypes.c_void_p(-1).value:
-            return []
-        try:
-            entry = _PROCESSENTRY32W.get()()
-            entry.dwSize = ctypes.sizeof(entry)
-            ok = k32.Process32FirstW(snap, ctypes.byref(entry))
-            while ok:
-                name = entry.szExeFile
-                if name.lower() in images and entry.th32ProcessID not in exclude:
-                    out.append((int(entry.th32ProcessID), name))
-                ok = k32.Process32NextW(snap, ctypes.byref(entry))
-        finally:
-            k32.CloseHandle(snap)
-    except Exception:
-        return out
+            failed = f"CreateToolhelp32Snapshot failed (error {_last_error()})"
+        else:
+            try:
+                entry = _PROCESSENTRY32W.get()()
+                entry.dwSize = ctypes.sizeof(entry)
+                ok = k32.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(entry))
+                if not ok:
+                    failed = f"Process32FirstW failed (error {_last_error()})"
+                while ok:
+                    name = entry.szExeFile
+                    if name.lower() in images and entry.th32ProcessID not in exclude:
+                        out.append((int(entry.th32ProcessID), name))
+                    ok = k32.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(entry))
+                    if not ok and _last_error() != _ERROR_NO_MORE_FILES:
+                        failed = f"Process32NextW stopped early (error {_last_error()})"
+            finally:
+                k32.CloseHandle(ctypes.c_void_p(snap))
+    except Exception as ex:  # noqa: BLE001
+        failed = f"{type(ex).__name__}: {ex}"
+    if failed and strict:
+        raise EnumerationError(f"engine process enumeration incomplete: {failed}")
     return out
 
 
@@ -199,19 +234,36 @@ def _norm(p: str) -> str:
 from contextlib import contextmanager
 
 
+FILE_LOCK_REPORT_S = 30.0
+FILE_LOCK_BOUND_S = 600.0
+
+
 @contextmanager
-def file_lock(fh):
+def file_lock(fh, what: str = "queue lock", bound_s: float = FILE_LOCK_BOUND_S):
+    """Exclusive lock on `fh`. While it waits (Windows) it prints a bounded_wait countdown line every 30 s and raises TimeoutError after `bound_s`."""
     if sys.platform == "win32":
         import msvcrt
+        try:
+            from . import bounded_wait
+        except ImportError:
+            import bounded_wait                   # type: ignore
         if fh.tell() == 0:
             fh.write(b"0")
             fh.flush()
+        start = last = time.monotonic()
         while True:
             fh.seek(0)
             try:
                 msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
                 break
             except OSError:
+                now = time.monotonic()
+                left = bound_s - (now - start)
+                if left <= 0:
+                    raise TimeoutError(f"{what}: still held by another process after {bound_s:.0f} s")
+                if now - last >= FILE_LOCK_REPORT_S:
+                    last = now
+                    print(bounded_wait.countdown_line(what, "held by another process", left, bound_s), file=sys.stderr, flush=True)
                 time.sleep(0.02)
     else:
         import fcntl
