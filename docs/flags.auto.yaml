@@ -2600,11 +2600,11 @@ flags:
     verified: true
   - name: MC2_TERRAIN_CACHE_LIVE_REACH
     kind: Int
-    default: 0
+    default: 1
     rule: Prefix
     owner: terrain
-    doc: "TERRAIN-CACHE-PROTO: 0 live detail only where the finest cache texel is magnified, 1 out to the level 1 texel (no cache-window edge in the detail)."
-    range: {lo: 0, hi: 1, style: clamp}
+    doc: "TERRAIN-CACHE-PROTO: live detail reach: 0 only where the finest cache texel is magnified, 1 out to the level 1 texel (LOD1 chunks), 2 out to the level 2 texel (LOD2 chunks too); fades to the cached detail at the outer edge."
+    range: {lo: 0, hi: 2, style: clamp}
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_CACHE_TEXEL
