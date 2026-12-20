@@ -1114,7 +1114,7 @@ static int run_vfx(
         uint32_t n[3][2]{};
         uint32_t inFrustum = 0, behind = 0, total = 0;   // queued records of geometry-path groups projected with the frame's world-to-clip
         float firstNdc[3]{}, firstW = 0.0f, firstPos[3]{};
-        void add(uint32_t gi, const char* fate, uint32_t tex, uint32_t count, uint32_t blend) {
+        void add(uint32_t gi, std::string_view fate, uint32_t tex, uint32_t count, uint32_t blend) {
             const int k = fate[0] == 'r' ? 0 : fate[0] == 'n' ? 1 : 2;
             ++n[k][0]; n[k][1] += count;
             if (groups.size() < 600) groups += std::format(" {:d}:{}:t{:d}:r{:d}:b{:d}", mc2::fmt::as_i32(gi), fate, mc2::fmt::as_u32(tex), mc2::fmt::as_u32(count), mc2::fmt::as_u32(blend));
@@ -1156,7 +1156,7 @@ static int run_vfx(
             if ((flags & VfxGeometryTube) != 0u) ++tubeDraws;
         }
     }
-    if (dustTrace && !nativeIdx && (dustFrame.n[0][0] | dustFrame.n[1][0] | dustFrame.n[2][0]) != 0u)
+    if (dustTrace && !nativeIdx && mc2_diag::tagRequested("DUST_POOF") && (dustFrame.n[0][0] | dustFrame.n[1][0] | dustFrame.n[2][0]) != 0u)
         mc2::fmt::print_err("[DUST_POOF v1] event=islandrun run={:d} draws={:d} particles={:d} range_skip={:d}/{:d} no_page={:d}/{:d} queued={:d}/{:d} frustum={:d}/{:d} behind={:d} first_pos={:.0f},{:.0f},{:.0f} first_ndc={:.3f},{:.3f},{:.3f} w={:.1f} groups={}\n",
             mc2::fmt::as_u32(dustRun), mc2::fmt::as_u32(drawCount), mc2::fmt::as_u32(particleCount), mc2::fmt::as_u32(dustFrame.n[0][0]), mc2::fmt::as_u32(dustFrame.n[0][1]),
             mc2::fmt::as_u32(dustFrame.n[1][0]), mc2::fmt::as_u32(dustFrame.n[1][1]), mc2::fmt::as_u32(dustFrame.n[2][0]), mc2::fmt::as_u32(dustFrame.n[2][1]),
