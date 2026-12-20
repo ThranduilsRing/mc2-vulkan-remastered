@@ -11,6 +11,7 @@
 #include "target_move_row.h"
 #include "mc2fmt.h"
 #include "world/visibility_input.h"
+#include "vehicle_crush.h"
 
 
 constexpr double TURN_THRESHOLD = 20.0;
@@ -253,6 +254,22 @@ bool GroundVehicleType::handleCollision (GameObjectPtr collidee, GameObjectPtr c
 		{
 			if (collidee->isFriendly(collider) && (collidee->getCommanderId() == collider->getCommanderId()))
 				sameTeam = true;
+
+			// A mech steps on any light vehicle, friend or foe: crushed, wreck left (mech_update keeps a heavier one from being walked through).
+			if (collider->getObjectClass() == BATTLEMECH && !collidee->isDestroyed() &&
+				mc2::collision::vehicleContact(collider->getTonnage(), collidee->getTonnage()) == mc2::collision::VehicleContact::Crush) {
+				const auto pilot = static_cast<MoverPtr>(collider)->getPilot();
+				const auto order = pilot ? pilot->getCurTacOrder() : nullptr;
+				if (!(order && order->code == TACTICAL_ORDER_CAPTURE && order->targetWID == collidee->getWatchID(false) && collidee->isCaptureable(collider->getTeamId()))) {
+					long hitLocation = collidee->calcHitLocation(collider, -1, ATTACKSOURCE_COLLISION, 0);
+					WeaponShotInfo crushShot;
+					crushShot.init(collider->getWatchID(), -1, 10000, hitLocation, collidee->relFacingTo(collider->getPosition()));
+					collidee->handleWeaponHit(&crushShot, (MPlayer != nullptr));
+					(static_cast<GroundVehiclePtr>(collidee))->deadByCrushed = true;
+					soundSystem->playDigitalSample(MECH_COLLIDE, collider->getPosition());
+					return(false);
+				}
+			}
 
 			if (sameTeam)
 				collide = false;

@@ -1,6 +1,7 @@
 // Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h.
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
+#include "vehicle_crush.h"
 #include "doctest.h"
 
 using namespace mc2::pilot;
@@ -556,4 +557,39 @@ TEST_CASE("cockpit FOV restore: the FOV live on entry comes back exactly on leav
 	CHECK(r.step(&lens, fov));
 	CHECK(r.step(nullptr, fov));
 	CHECK(fov == 60.0f);
+}
+
+TEST_CASE("vehicle contact: at most half the mech's tonnage is crushed, heavier blocks") {
+	using mc2::collision::VehicleContact; using mc2::collision::vehicleContact;
+	CHECK(vehicleContact(80.0f, 20.0f) == VehicleContact::Crush);   // light LRM carrier under an Atlas
+	CHECK(vehicleContact(80.0f, 40.0f) == VehicleContact::Crush);   // exactly half
+	CHECK(vehicleContact(80.0f, 40.5f) == VehicleContact::Block);
+	CHECK(vehicleContact(35.0f, 60.0f) == VehicleContact::Block);   // a light mech never crushes a heavy tank
+	CHECK(vehicleContact(35.0f, 17.5f) == VehicleContact::Crush);
+}
+
+TEST_CASE("vehicle contact: ground circles overlap only when closer than the radii sum") {
+	using mc2::collision::circlesOverlap;
+	CHECK(circlesOverlap(0, 0, 3, 5, 0, 3));
+	CHECK_FALSE(circlesOverlap(0, 0, 3, 6, 0, 3));
+	CHECK(circlesOverlap(-4, -4, 3, 0, 0, 3));
+}
+
+TEST_CASE("pilot camera follow: the shortest-way delta is within +-180 for every pair of headings, including drifted ones") {
+	for (float a = -1080.0f; a <= 1080.0f; a += 15.0f)
+		for (float b = -1080.0f; b <= 1080.0f; b += 15.0f) {
+			const float d = angleDeltaDeg(a, b);
+			CHECK(d >= -180.0f); CHECK(d <= 180.0f);
+			float wrapped = std::fmod(b + d - a, 360.0f);
+			CHECK(std::fabs(wrapped) < 1e-3f);   // b + d lands on a modulo 360
+		}
+}
+
+TEST_CASE("pilot camera follow: a yaw chasing a target across the +-180 seam never turns the long way") {
+	for (float start = -540.0f; start <= 540.0f; start += 10.0f) {
+		float yaw = start; const float target = 179.0f;
+		const float expect = angleDeltaDeg(target, start);
+		yaw += angleDeltaDeg(target, yaw) * 0.5f;
+		CHECK(std::fabs(angleDeltaDeg(target, yaw)) <= std::fabs(expect) + 1e-3f);
+	}
 }
