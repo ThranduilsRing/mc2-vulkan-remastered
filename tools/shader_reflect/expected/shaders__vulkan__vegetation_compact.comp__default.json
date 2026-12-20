@@ -1,140 +1,199 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/vegetation_compact.comp",
   "ssbos": [
     {
       "binding": 1,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "blockVis"
+      "name": "blockVis",
+      "set": 0
     },
     {
       "binding": 2,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 16,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "_396"
         }
       ],
-      "name": "inst"
+      "name": "inst",
+      "set": 0
     },
     {
       "binding": 3,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 32,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "_140"
         }
       ],
-      "name": "region"
+      "name": "region",
+      "set": 0
     },
     {
       "binding": 5,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "counts"
+      "name": "counts",
+      "set": 0
     },
     {
       "binding": 6,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "offsets"
+      "name": "offsets",
+      "set": 0
     },
     {
       "binding": 7,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "dense"
+      "name": "dense",
+      "set": 0
     },
     {
       "binding": 8,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "args"
+      "name": "args",
+      "set": 0
     },
     {
       "binding": 9,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "visList"
+      "name": "visList",
+      "set": 0
     },
     {
       "binding": 10,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "surviveBits"
+      "name": "surviveBits",
+      "set": 0
     }
   ],
   "stage": "comp",
   "ubos": [
     {
       "binding": 0,
+      "block_size": 176,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "P",
           "offset": 0,
+          "row_major": false,
           "type": "_602"
         }
       ],
-      "name": "VegParams_std140"
+      "name": "VegParams_std140",
+      "set": 0
     }
   ],
   "variant": "default"

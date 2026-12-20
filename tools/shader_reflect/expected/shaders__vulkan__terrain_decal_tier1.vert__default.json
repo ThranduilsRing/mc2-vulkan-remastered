@@ -1,5 +1,6 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/terrain_decal_tier1.vert",
   "ssbos": [],
@@ -7,16 +8,20 @@
   "ubos": [
     {
       "binding": 0,
+      "block_size": 64,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": 16,
           "name": "worldToClipGL",
           "offset": 0,
+          "row_major": false,
           "type": "mat4"
         }
       ],
-      "name": "OverlayFrame_std140"
+      "name": "OverlayFrame_std140",
+      "set": 0
     }
   ],
   "variant": "default"

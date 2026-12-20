@@ -1,5 +1,23 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "textures",
+      "name": "sceneDepthTex",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 1,
+      "class": "textures",
+      "name": "sceneNormalTex",
+      "set": 0,
+      "type": "sampler2D"
+    }
+  ],
   "outputs": [
     {
       "location": 0,
@@ -13,23 +31,29 @@
   "ubos": [
     {
       "binding": 2,
+      "block_size": 12,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "fxScreenSize",
           "offset": 0,
+          "row_major": false,
           "type": "vec2"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "fxTime",
           "offset": 8,
+          "row_major": false,
           "type": "float"
         }
       ],
-      "name": "ShorelineFxParams_std140"
+      "name": "ShorelineFxParams_std140",
+      "set": 0
     }
   ],
   "variant": "default"

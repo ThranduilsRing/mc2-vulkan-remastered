@@ -1,5 +1,23 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "textures",
+      "name": "sceneTex",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 1,
+      "class": "textures",
+      "name": "objectIdTex",
+      "set": 0,
+      "type": "usampler2D"
+    }
+  ],
   "outputs": [
     {
       "location": 0,
@@ -11,59 +29,75 @@
     {
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "p0",
           "offset": 0,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "p1",
           "offset": 16,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "p2",
           "offset": 32,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "p3",
           "offset": 48,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "p4",
           "offset": 64,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "p5",
           "offset": 80,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "p6",
           "offset": 96,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "p7",
           "offset": 112,
+          "row_major": false,
           "type": "vec4"
         }
       ],

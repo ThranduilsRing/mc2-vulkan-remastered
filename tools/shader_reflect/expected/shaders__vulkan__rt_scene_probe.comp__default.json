@@ -1,59 +1,157 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "acceleration_structures",
+      "name": "uTlas",
+      "set": 0,
+      "type": "accelerationStructureNV"
+    },
+    {
+      "array": [],
+      "binding": 5,
+      "class": "textures",
+      "name": "uAlphaOff",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 6,
+      "class": "textures",
+      "name": "uAlphaOn",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 7,
+      "class": "textures",
+      "name": "uAlphaOn1",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 8,
+      "class": "textures",
+      "name": "uAlphaOn2",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 9,
+      "class": "textures",
+      "name": "uAlphaOn3",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 10,
+      "class": "textures",
+      "name": "uAlphaOff1",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 11,
+      "class": "textures",
+      "name": "uAlphaOff2",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 12,
+      "class": "textures",
+      "name": "uAlphaOff3",
+      "set": 0,
+      "type": "sampler2DArray"
+    }
+  ],
   "outputs": [],
   "shader": "shaders/vulkan/rt_scene_probe.comp",
   "ssbos": [
     {
       "binding": 1,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 16,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "vec4"
         }
       ],
-      "name": "StructuredBuffer"
+      "name": "StructuredBuffer",
+      "set": 0
     },
     {
       "binding": 2,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 16,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "vec4"
         }
       ],
-      "name": "RWStructuredBuffer"
+      "name": "RWStructuredBuffer",
+      "set": 0
     },
     {
       "binding": 3,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 48,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "_70"
         }
       ],
-      "name": "StructuredBuffer"
+      "name": "StructuredBuffer",
+      "set": 0
     },
     {
       "binding": 4,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "StructuredBuffer"
+      "name": "StructuredBuffer",
+      "set": 0
     }
   ],
   "stage": "comp",

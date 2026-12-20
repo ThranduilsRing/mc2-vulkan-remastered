@@ -249,6 +249,12 @@ def _emit_record(args, fails, built, index, cfg, spv_dir, base, stage, vname,
             fails.append(f"{art}: sidecar missing {sc_path.name}")
         elif json.load(open(sc_path, encoding="utf-8")) != sidecar:
             fails.append(f"{art}: compiled shader or metadata drift vs sidecar")
+        # --check compiles into a temp dir; the packaged artifact itself must match too.
+        packaged = spv_dir / art
+        if not packaged.is_file():
+            fails.append(f"{art}: packaged SPIR-V missing {packaged.name}")
+        elif sha256(packaged.read_bytes()) != spirv_hash:
+            fails.append(f"{art}: packaged SPIR-V differs from the compiled shader (corrupt or stale {packaged.name})")
     else:
         sc_path.write_text(json.dumps(sidecar, indent=2), encoding="utf-8")
     index.append({"key": index_key(base, stage, defines), "artifact": art,

@@ -1,5 +1,15 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "textures",
+      "name": "u_hdri",
+      "set": 0,
+      "type": "sampler2D"
+    }
+  ],
   "outputs": [
     {
       "location": 0,

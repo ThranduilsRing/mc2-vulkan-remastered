@@ -1,59 +1,84 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/mech_skin.comp",
   "ssbos": [
     {
       "binding": 0,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "StructuredBuffer"
+      "name": "StructuredBuffer",
+      "set": 0
     },
     {
       "binding": 1,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 64,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "_225"
         }
       ],
-      "name": "StructuredBuffer"
+      "name": "StructuredBuffer",
+      "set": 0
     },
     {
       "binding": 2,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 16,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "_76"
         }
       ],
-      "name": "StructuredBuffer"
+      "name": "StructuredBuffer",
+      "set": 0
     },
     {
       "binding": 3,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "RWStructuredBuffer"
+      "name": "RWStructuredBuffer",
+      "set": 0
     }
   ],
   "stage": "comp",

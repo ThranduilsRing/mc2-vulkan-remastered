@@ -1,20 +1,46 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "textures",
+      "name": "uDepth",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [
+        16
+      ],
+      "binding": 1,
+      "class": "images",
+      "name": "uLevel",
+      "set": 0,
+      "type": "image2D"
+    }
+  ],
   "outputs": [],
   "shader": "shaders/vulkan/hzb_reduce.comp",
   "ssbos": [
     {
       "binding": 2,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "RWStructuredBuffer"
+      "name": "RWStructuredBuffer",
+      "set": 0
     }
   ],
   "stage": "comp",

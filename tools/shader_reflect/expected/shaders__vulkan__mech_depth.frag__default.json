@@ -1,5 +1,37 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [
+        0
+      ],
+      "binding": 0,
+      "class": "separate_images",
+      "name": "gTex",
+      "set": 2,
+      "type": "texture2D"
+    },
+    {
+      "array": [
+        16
+      ],
+      "binding": 1,
+      "class": "separate_samplers",
+      "name": "gSamp",
+      "set": 2,
+      "type": "sampler"
+    },
+    {
+      "array": [
+        1
+      ],
+      "binding": 2,
+      "class": "separate_images",
+      "name": "gTexArr",
+      "set": 2,
+      "type": "texture2DArray"
+    }
+  ],
   "outputs": [],
   "shader": "shaders/vulkan/mech_depth.frag",
   "ssbos": [],
@@ -7,107 +39,137 @@
   "ubos": [
     {
       "binding": 0,
+      "block_size": 272,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": 16,
           "name": "worldToClipGL",
           "offset": 0,
+          "row_major": false,
           "type": "mat4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "objectDepthBias",
           "offset": 64,
+          "row_major": false,
           "type": "float"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "materialReady",
           "offset": 68,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "lightingReady",
           "offset": 72,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunAxisMc2Fix",
           "offset": 76,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "fogColorRGB",
           "offset": 80,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "cameraWorldPos",
           "offset": 96,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "shadeA",
           "offset": 112,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "shadeB",
           "offset": 128,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "shadeC",
           "offset": 144,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "poolF",
           "offset": 160,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "poolI",
           "offset": 176,
+          "row_major": false,
           "type": "ivec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "miscI",
           "offset": 192,
+          "row_major": false,
           "type": "ivec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": 16,
           "name": "prevFromCurClip",
           "offset": 208,
+          "row_major": false,
           "type": "mat4"
         }
       ],
-      "name": "MechFrameUBO_std140"
+      "name": "MechFrameUBO_std140",
+      "set": 0
     }
   ],
   "variant": "default"
