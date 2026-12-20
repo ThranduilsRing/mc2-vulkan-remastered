@@ -405,12 +405,15 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 	auto tryFire = [&](int i, int grp) -> bool {
 		const long w = m->numOther + i;
 		const bool needLock = lockRequired(m, w);
-		if (needLock && !g.mlock.locked) { if (g.tick - g.noLockTick >= 20) mc2::fmt::print_out("[PILOT v1] tick={} event=nolock grp={} w={} (lock-required weapon, no lock: refused)\n", g.tick, grp, w); g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
-		if (!m->weaponInRange(w, needLock && g.mlockTarget ? glm::length(g.mlockTarget->getPosition() - m->getPosition()) / worldUnitsPerMeter : aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
+		// A lock-required missile goes to the HUD target lock when it is in reach (arcing, so rocks on the way never catch it), else to the reticle-dwell lock.
+		const MissileAim src = needLock ? missileAimSource(g.lockTarget != nullptr, g.lockTarget && m->weaponInRange(w, g.lockMeters, MapCellDiagonal), g.mlock.locked) : MissileAim::None;
+		GameObjectPtr const missileTarget = src == MissileAim::TargetLock ? g.lockTarget : g.mlockTarget;
+		if (needLock && src == MissileAim::None) { if (g.tick - g.noLockTick >= 20) mc2::fmt::print_out("[PILOT v1] tick={} event=nolock grp={} w={} (lock-required weapon, no lock: refused)\n", g.tick, grp, w); g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
+		if (!m->weaponInRange(w, needLock && missileTarget ? glm::length(missileTarget->getPosition() - m->getPosition()) / worldUnitsPerMeter : aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
 		g.section = (aim.target && !aim.lockOnly) ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
-		const long rc = needLock ? m->fireWeapon(g.mlockTarget, scenarioTime, w, 0, -1, nullptr, dmg)   // a locked missile homes on its target by the stock rules
+		const long rc = needLock ? m->fireWeapon(missileTarget, scenarioTime, w, 0, -1, nullptr, dmg)   // a locked missile homes on its target by the stock rules
 			: m->fireWeapon(aim.target, scenarioTime, w, 0, -1, aim.lockOnly ? nullptr : &pt, dmg);   // lock-only: the stock to-hit roll against the locked target
 		g.section = -1;
 		if (rc != 0) {
@@ -997,7 +1000,7 @@ void simTickBegin() {
 			const glm::vec3 mp = g.mech->getPosition();
 			for (long i = 0, n = ObjectManager->getNumMovers(); i < n && nc < 256; ++i) {
 				MoverPtr o = ObjectManager->getMover(i);
-				if (!o || o == g.mech || o->isDestroyed() || !detectedEnemy(o, g.mech)) continue;   // an enemy that drops off sensors leaves the set: pickTarget clears its lock
+				if (!o || o == g.mech || !liveContact(o->isDestroyed(), o->isDisabled()) || !detectedEnemy(o, g.mech)) continue;   // a wreck or an enemy that drops off sensors leaves the set: pickTarget clears its lock
 				cand[nc].id = o->getPartId();
 				cand[nc].distM = glm::length(glm::vec2(o->getPosition().x - mp.x, o->getPosition().y - mp.y)) / worldUnitsPerMeter;
 				++nc;
@@ -1038,7 +1041,7 @@ void simTickBegin() {
 				};
 				if (g.mlock.locked) {
 					const GameObjectPtr o = g.mlockTarget;
-					if (o && !o->isDestroyed()) {
+					if (o && liveContact(o->isDestroyed(), o->isMover() && static_cast<MoverPtr>(o)->isDisabled())) {
 						ls.targetExists = true;
 						const bool seen = !o->isMover() || detectedEnemy(static_cast<MoverPtr>(o), g.mech);
 						const StructVolume hv = o->isMover() ? StructVolume{} : structureVolume(o);
@@ -1094,7 +1097,7 @@ void simTickBegin() {
 				g.mlock.locked ? "dwell" : (!ls.targetExists ? "destroyed" : (!ls.heldValid ? "undetected-or-out-of-range" : "reticle-left")));
 		}
 		Aim shot = aim;
-		if (!shot.target && aimFallsBackToLock(g.assistMode, false, g.lockTarget != nullptr)) { shot.target = g.lockTarget; shot.meters = g.lockMeters; shot.lockOnly = true; shot.valid = true; }
+		if (!shot.target && (aimFallsBackToLock(g.assistMode, false, g.lockTarget != nullptr) || closeLockFallback(false, g.lockTarget != nullptr, g.lockMeters))) { shot.target = g.lockTarget; shot.meters = g.lockMeters; shot.lockOnly = true; shot.valid = true; }
 		if (shot.valid) fireHeld(g.mech, shot);
 		g.prevFire = g.cur.held.fireGroups;
 	}
