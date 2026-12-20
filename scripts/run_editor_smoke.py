@@ -144,7 +144,7 @@ def grade_shadow_edits(text: str) -> str:
     for i, stage in enumerate(stages):
         end = stages[i + 1].start() if i + 1 < len(stages) else len(text)
         segment = text[stage.end():end]
-        if "[SHADOW_BAKE] dirty queue drained:" not in segment:
+        if "[SHADOW_BAKE] dirty queue drained: drained=true" not in segment:
             return f"shadow edits: stage {i} did not drain"
         if i >= 2 and f"[SHADOW_BAKE] caster event: {'added' if i % 2 == 0 else 'removed'}" not in segment:
             return f"shadow edits: stage {i} missing caster event"

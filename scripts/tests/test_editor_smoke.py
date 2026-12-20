@@ -137,7 +137,7 @@ class ShadowEditGradingTests(unittest.TestCase):
             lines.append(f"[EDITOR_CLI v1] event=shadow_edit stage={stage} ok=1 frame={240 * (stage + 1)}")
             if stage >= 2:
                 lines.append(f"[SHADOW_BAKE] caster event: {'added' if stage % 2 == 0 else 'removed'} leaves 1")
-            lines.append("[SHADOW_BAKE] dirty queue drained: sub_tiles=4")
+            lines.append("[SHADOW_BAKE] dirty queue drained: drained=true sub_tiles=4")
         proof = "\n".join(lines)
         self.assertEqual(smoke.grade_shadow_edits(proof), "")
         for line in lines:

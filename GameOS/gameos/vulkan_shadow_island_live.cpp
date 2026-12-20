@@ -126,6 +126,7 @@ struct ShadowIsland : mc2vk::IslandState {
     bool directChain = false;
 
     int size = 0;   // square shadow map side (getDynamicShadowMapSize())
+    bool placeholder = false;   // a 1x1 island made for a consumer that bound before the producer: it never serves a real map request
     VkFormat depthFormat = VK_FORMAT_D16_UNORM;
 
     // Borrowed from the shared engine context (NOT owned).
@@ -1182,7 +1183,8 @@ static void record_local_shadows(ShadowIsland* s) {
 
 static bool ensure_island(int size) {
     // A reduced map remains valid for the requested tier; pressure must not cause per-frame rebuilds.
-    if (const ShadowIsland* parked=parkedIsland(); parked && parked->size<=size) return true;
+    if (const ShadowIsland* parked=parkedIsland(); parked && mc2shadow::parkedShadowIslandServes(parked->size, parked->placeholder, size)) return true;
+    const bool placeholder = size <= 1;
     size=static_cast<int>(mc2vk::infra::shadowTier(static_cast<uint32_t>(size),2));
     if(!size) { setFallback("shadow_residency_budget"); return false; }
     // Lazy init / rebuild on size change.
@@ -1190,6 +1192,7 @@ static bool ensure_island(int size) {
     if (const ShadowIsland* parked = parkedIsland(); parked && parked->size != size) slotCtx.retireIsland(mc2vk::IslandSlot::Shadow);
     if (!islandSlot()) {
         auto fresh = std::make_unique<ShadowIsland>();
+        fresh->placeholder = placeholder;
         (void)mc2vk::takeLastCreateFailure();
         if (!init_island(fresh.get(), size)) {
             slotCtx.waitIdle("shadow_init_failure");   // objects made before the failure may have been submitted

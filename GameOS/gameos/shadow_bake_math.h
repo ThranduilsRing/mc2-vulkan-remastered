@@ -291,4 +291,51 @@ inline std::vector<float> maskHeightGrid(std::span<const float> source, int sour
     return out;
 }
 
+// Terrain-edit invalidation. A patch's shadow reach covers the heights it had BEFORE the edit as well as the ones it has now:
+// lowering a ridge must clear the shadow the old ridge cast. `scale` is fine-grid vertices per coarse vertex (1 or 4).
+inline float heightPatchOldTop(std::span<const float> grid, int gridSide, int scale, int x0, int y0, int x1, int y1) {
+    float top = -1e30f;
+    if (gridSide < 1 || grid.size() < static_cast<size_t>(gridSide) * static_cast<size_t>(gridSide)) return top;
+    const int fx0 = (std::max)(0, x0 * scale), fy0 = (std::max)(0, y0 * scale);
+    const int fx1 = (std::min)(gridSide - 1, x1 * scale), fy1 = (std::min)(gridSide - 1, y1 * scale);
+    for (int y = fy0; y <= fy1; ++y)
+        for (int x = fx0; x <= fx1; ++x) top = (std::max)(top, grid[static_cast<size_t>(x) + static_cast<size_t>(y) * gridSide]);
+    return top;
+}
+
+// Height patches are consumed destructively from the field store; the tree-free bake gets its own copy from the normal bake.
+template <class P, class Take>
+std::vector<P> claimHeightPatches(bool treeFree, std::vector<P>& ownMirror, std::vector<P>* otherMirror, Take take) {
+    std::vector<P> out;
+    if (treeFree) { out.swap(ownMirror); return out; }
+    out = take();
+    if (otherMirror) otherMirror->insert(otherMirror->end(), out.begin(), out.end());
+    return out;
+}
+
+// A failed bake is not published as done: the same inputs are asked again after a backoff.
+inline constexpr uint64_t kBakeRetryEpochs = 300;
+struct BakeRetryGate {
+    uint64_t key = 0, objectKey = 0, retryEpoch = 0;
+    bool failed = false;
+    bool blocked(uint64_t k, uint64_t o, uint64_t epoch) const { return failed && k == key && o == objectKey && epoch < retryEpoch; }
+    void fail(uint64_t k, uint64_t o, uint64_t epoch) { failed = true; key = k; objectKey = o; retryEpoch = epoch + kBakeRetryEpochs; }
+    void clear() { failed = false; }
+};
+
+// What the foliage casters were baked with: 0 not applicable (no casters, or no alpha array on this map), 1 opaque fallback, 2 alpha-tested.
+// It is a bake-key input, so alpha arriving after the wait limit replaces the opaque fallback.
+inline uint32_t bakeAlphaMode(bool hasCasters, bool alphaReady, bool alphaAbsent) {
+    if (!hasCasters || alphaAbsent) return 0;
+    return alphaReady ? 2u : 1u;
+}
+
+// A dirty batch shares the transients until its parity slot's fence is waited: one full ring of frames, not two.
+inline uint64_t incRetireEpochs(uint32_t framesInFlight) { return framesInFlight < 2u ? 2u : framesInFlight; }
+
+// A parked shadow island serves a request unless it is a 1x1 consumer placeholder and the request wants a real map.
+inline bool parkedShadowIslandServes(int parkedSize, bool placeholder, int requested) {
+    return parkedSize <= requested && (!placeholder || parkedSize == requested);
+}
+
 }  // namespace mc2shadow
