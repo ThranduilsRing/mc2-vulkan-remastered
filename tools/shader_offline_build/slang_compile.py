@@ -199,11 +199,11 @@ def validate_reflection(raw, src, root=ROOT, allow_glsl=False):
             slot = (r.get('set'), r.get('binding'))
             if None in slot or slot in seen:
                 errors.append(f"{r.get('name')}: missing or duplicate descriptor {slot}")
+            seen.add(slot)   # every reflected slot counts for duplicates, bridged or not
             if slot not in {(d['set'], d['binding']) for d in declarations}:
                 if allow_glsl:
                     continue   # declared by a GLSL-style global of the bridged file; the UBO ABI check below still runs
                 errors.append(f"{r.get('name')}: descriptor {slot} has no explicit source binding")
-            seen.add(slot)
             ns = {'ubos': 'ubo', 'ssbos': 'ssbo', 'images': 'image',
                   'acceleration_structures': 'acceleration_structure',
                   'textures': 'texture', 'separate_images': 'texture',
@@ -463,7 +463,19 @@ def _validate_compile(src, out, entry, defines, exe, cross):
     return True, diag, True
 
 
+def _aliases_source(src, out):
+    """True when out is the source or one of its dependencies (bake unlinks out before compiling)."""
+    try:
+        guarded = {Path(src).resolve(), *dependencies(Path(src)).keys()}
+    except (OSError, ValueError):
+        guarded = {Path(src).resolve()}
+    target = Path(out).resolve()
+    return any(target == g or (g.exists() and target.exists() and os.path.samefile(target, g)) for g in guarded)
+
+
 def bake(src, out, entry='main', defines=(), exe=None, cross=None, spirv_opt=None):
+    if _aliases_source(src, out):
+        return False, f'refusing output {out}: it is the shader source or one of its dependencies'
     out.unlink(missing_ok=True)
     exe = exe or find_slangc()
     cross = cross or shader_common.find_tool('spirv-cross')

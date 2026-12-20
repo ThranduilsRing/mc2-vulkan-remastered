@@ -1,36 +1,56 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 1,
+      "class": "textures",
+      "name": "u_src",
+      "set": 0,
+      "type": "sampler2D"
+    }
+  ],
   "outputs": [],
   "shader": "shaders/vulkan/shadow_bake_bc4.comp",
   "ssbos": [
     {
       "binding": 2,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "RWStructuredBuffer"
+      "name": "RWStructuredBuffer",
+      "set": 0
     }
   ],
   "stage": "comp",
   "ubos": [
     {
       "binding": 0,
+      "block_size": 16,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "level",
           "offset": 0,
+          "row_major": false,
           "type": "ivec4"
         }
       ],
-      "name": "Bc4Level_std140"
+      "name": "Bc4Level_std140",
+      "set": 0
     }
   ],
   "variant": "default"

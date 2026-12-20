@@ -1,5 +1,39 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "textures",
+      "name": "sceneDepth",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 1,
+      "class": "textures",
+      "name": "sceneNormal",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 2,
+      "class": "textures",
+      "name": "surfaceAtlas",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 3,
+      "class": "textures",
+      "name": "normalAtlas",
+      "set": 0,
+      "type": "sampler2DArray"
+    }
+  ],
   "outputs": [
     {
       "location": 0,
@@ -11,60 +45,78 @@
   "ssbos": [
     {
       "binding": 5,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 128,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "_63"
         }
       ],
-      "name": "StructuredBuffer"
+      "name": "StructuredBuffer",
+      "set": 0
     }
   ],
   "stage": "frag",
   "ubos": [
     {
       "binding": 4,
+      "block_size": 176,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": 16,
           "name": "viewProj",
           "offset": 0,
+          "row_major": false,
           "type": "mat4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": 16,
           "name": "invViewProj",
           "offset": 64,
+          "row_major": false,
           "type": "mat4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "eye",
           "offset": 128,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "lightDir",
           "offset": 144,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "screen",
           "offset": 160,
+          "row_major": false,
           "type": "vec4"
         }
       ],
-      "name": "ImpactFrame_std140"
+      "name": "ImpactFrame_std140",
+      "set": 0
     }
   ],
   "variant": "default"

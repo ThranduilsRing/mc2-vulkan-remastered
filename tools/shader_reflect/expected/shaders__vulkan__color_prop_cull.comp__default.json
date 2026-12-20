@@ -1,59 +1,84 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/color_prop_cull.comp",
   "ssbos": [
     {
       "binding": 9,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "uHzb"
+      "name": "uHzb",
+      "set": 0
     },
     {
       "binding": 16,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 80,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "_85"
         }
       ],
-      "name": "uRuns"
+      "name": "uRuns",
+      "set": 0
     },
     {
       "binding": 17,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "uCompact"
+      "name": "uCompact",
+      "set": 0
     },
     {
       "binding": 18,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "uCmds"
+      "name": "uCmds",
+      "set": 0
     }
   ],
   "stage": "comp",

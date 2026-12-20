@@ -1,0 +1,222 @@
+{
+  "defines": [],
+  "descriptors": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/mech_depth_pull.vert",
+  "ssbos": [
+    {
+      "binding": 1,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 64,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_62"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 0
+    },
+    {
+      "binding": 2,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 64,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_186"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 0
+    },
+    {
+      "binding": 0,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 3
+    },
+    {
+      "binding": 2,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "int"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 3
+    }
+  ],
+  "stage": "vert",
+  "ubos": [
+    {
+      "binding": 0,
+      "block_size": 272,
+      "members": [
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "worldToClipGL",
+          "offset": 0,
+          "row_major": false,
+          "type": "mat4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "objectDepthBias",
+          "offset": 64,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "materialReady",
+          "offset": 68,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightingReady",
+          "offset": 72,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunAxisMc2Fix",
+          "offset": 76,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "fogColorRGB",
+          "offset": 80,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "cameraWorldPos",
+          "offset": 96,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shadeA",
+          "offset": 112,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shadeB",
+          "offset": 128,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shadeC",
+          "offset": 144,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "poolF",
+          "offset": 160,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "poolI",
+          "offset": 176,
+          "row_major": false,
+          "type": "ivec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "miscI",
+          "offset": 192,
+          "row_major": false,
+          "type": "ivec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "prevFromCurClip",
+          "offset": 208,
+          "row_major": false,
+          "type": "mat4"
+        }
+      ],
+      "name": "MechFrameUBO_std140",
+      "set": 0
+    }
+  ],
+  "variant": "default"
+}

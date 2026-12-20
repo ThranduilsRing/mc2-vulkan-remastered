@@ -1,90 +1,119 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/water_fft.comp",
   "ssbos": [
     {
       "binding": 0,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 24,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "_378"
         }
       ],
-      "name": "RWStructuredBuffer"
+      "name": "RWStructuredBuffer",
+      "set": 0
     },
     {
       "binding": 1,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 16,
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "vec4"
         }
       ],
-      "name": "RWStructuredBuffer"
+      "name": "RWStructuredBuffer",
+      "set": 0
     }
   ],
   "stage": "comp",
   "ubos": [
     {
       "binding": 2,
+      "block_size": 32,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "fog",
           "offset": 0,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "timeCamera",
           "offset": 16,
+          "row_major": false,
           "type": "vec4"
         }
       ],
-      "name": "Frame_std140"
+      "name": "Frame_std140",
+      "set": 0
     },
     {
       "binding": 3,
+      "block_size": 16,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "axis",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "pad0",
           "offset": 4,
+          "row_major": false,
           "type": "uint"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "pad1",
           "offset": 8,
+          "row_major": false,
           "type": "uint"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "pad2",
           "offset": 12,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "Pass_std140"
+      "name": "Pass_std140",
+      "set": 0
     }
   ],
   "variant": "default"

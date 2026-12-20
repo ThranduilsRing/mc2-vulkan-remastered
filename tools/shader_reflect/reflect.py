@@ -348,7 +348,9 @@ def _norm_stride(v) -> int | None:
 
 def _norm_member(m: dict) -> dict:
     return {
+        "array": [int(d) for d in m.get("array", [])],
         "array_stride": _norm_stride(m.get("array_stride")),
+        "row_major": bool(m.get("row_major", False)),
         "matrix_stride": _norm_stride(m.get("matrix_stride")),
         "name": m["name"],
         "offset": int(m["offset"]),
@@ -370,9 +372,31 @@ def _norm_block(raw: dict, b: dict) -> dict:
     )
     return {
         "binding": int(b["binding"]),
+        "block_size": int(b.get("block_size", 0)),
         "members": members,
         "name": b["name"],
+        "set": int(b.get("set", 0)),
     }
+
+
+# Every non-buffer descriptor class spirv-cross --reflect reports; ubos/ssbos are recorded as blocks.
+DESCRIPTOR_CLASSES = ("textures", "separate_images", "separate_samplers", "images",
+                      "subpass_inputs", "acceleration_structures", "atomic_counters")
+
+
+def _norm_descriptors(raw: dict) -> list[dict]:
+    out = [
+        {
+            "array": [int(d) for d in r.get("array", [])],
+            "binding": int(r.get("binding", -1)),
+            "class": cls,
+            "name": r["name"],
+            "set": int(r.get("set", 0)),
+            "type": _norm_type(r.get("type", "unknown")),
+        }
+        for cls in DESCRIPTOR_CLASSES for r in raw.get(cls, [])
+    ]
+    return sorted(out, key=lambda d: (d["set"], d["binding"], d["class"], d["name"]))
 
 
 def _norm_output(o: dict) -> dict:
@@ -398,11 +422,11 @@ def normalize(
     """
     ubos = sorted(
         [_norm_block(raw, b) for b in raw.get("ubos", [])],
-        key=lambda b: (b["binding"], b["name"]),
+        key=lambda b: (b["set"], b["binding"], b["name"]),
     )
     ssbos = sorted(
         [_norm_block(raw, b) for b in raw.get("ssbos", [])],
-        key=lambda b: (b["binding"], b["name"]),
+        key=lambda b: (b["set"], b["binding"], b["name"]),
     )
     outputs: list[dict] = []
     if stage == "frag":
@@ -412,6 +436,7 @@ def normalize(
         )
     contract = {
         "defines": list(defines),
+        "descriptors": _norm_descriptors(raw),
         "outputs": outputs,
         "shader": shader_rel,
         "ssbos": ssbos,

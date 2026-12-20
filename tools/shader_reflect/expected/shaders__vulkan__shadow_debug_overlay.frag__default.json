@@ -1,5 +1,15 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "textures",
+      "name": "shadowDebugArray",
+      "set": 0,
+      "type": "sampler2DArray"
+    }
+  ],
   "outputs": [
     {
       "location": 0,
