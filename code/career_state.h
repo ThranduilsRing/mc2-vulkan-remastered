@@ -52,6 +52,10 @@ struct Result { bool won = false; long fees = 0; };
 // GAMEPLAY-18.9 (career C, [Career] v2): how contracts are offered. campaign = the Carver V campaign in order (career B);
 // random = any qualified mission the company has not won yet (GAMEPLAY-18.12; the owner's toggle is GAMEPLAY-18.3).
 enum class Order : long { campaign, random };
+// The campaign's opening mission has PlayLogistics = FALSE: it quickstarts its authored units instead of the owned force group, so a random
+// board never offers it, a random contract naming it is never accepted, and a restored one never launches (launchRefusal).
+inline constexpr std::string_view openingMission = "acb_carver_01";
+inline bool randomExcludes(Order order, std::string_view mission) { return order == Order::random && mission == openingMission; }
 inline constexpr long maxCompleted = 256;
 // GAMEPLAY-18.12: a random-order company's board seed, from its name (FNV-1a): the same company sees the same boards on every PC.
 inline long seedFor(std::string_view company) {
@@ -81,6 +85,7 @@ struct State {
     }
     // Only a qualified (approved, fingerprinted) mission can be frozen into a contract.
     bool accept(const Contract& offer) {
+        if (randomExcludes(order, offer.source.mission)) return false;
         if ((phase != Phase::board && phase != Phase::settled) || offer.id != nextId ||
             nextId >= maxId || offer.source.mission.empty() || offer.source.fingerprint.empty() || !offer.source.approved ||
             !sourceTextOk(offer.source) || offer.source.payout < 0 || offer.source.payout > maxFee ||

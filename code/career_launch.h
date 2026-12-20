@@ -31,6 +31,7 @@ inline bool rosterKept(const RosterFacts& before, const RosterFacts& after) {
 inline std::string launchRefusal(const State& s, const MissionSource& fresh, bool offered) {
     if (s.phase != Phase::ready || !s.contract) return "no contract is ready to launch";
     const auto& frozen = s.contract->source;
+    if (randomExcludes(s.order, frozen.mission)) return "the opening mission is not offered on a random board";   // also a restored contract
     // Every State::launch precondition is checked here, before setCurrentMission moves the mission, RP and stipend.
     if (!frozen.approved) return "the contract was frozen from a mission that did not qualify";
     if (!fresh.approved) return "the mission does not qualify any more";

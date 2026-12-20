@@ -40,7 +40,7 @@ public:
         if (state.phase != Phase::board && state.phase != Phase::settled) return {};
         std::vector<const MissionSource*> open;
         for (const auto& source : catalog)
-            if (source.approved && !source.fingerprint.empty() && !hasWon(state, source.mission)) open.push_back(&source);
+            if (source.approved && !source.fingerprint.empty() && !randomExcludes(state.order, source.mission) && !hasWon(state, source.mission)) open.push_back(&source);
         std::uint64_t rng = splitmix(static_cast<std::uint64_t>(state.seed) * 0x100000001b3ull + static_cast<std::uint64_t>(state.nextId));
         for (unsigned char c : state.location) rng = splitmix(rng ^ c);
         std::vector<Contract> board;

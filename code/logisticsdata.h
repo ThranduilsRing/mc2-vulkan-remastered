@@ -284,6 +284,7 @@ public:
 	void				careerDebrief( bool won );
 	std::vector<mc2::career::MechDamage> careerMechDamage();          // GAMEPLAY-18.14: player BattleMech damage at mission end
 	std::string			settleCareer();
+	bool				autosaveCareerHub();                      // saves the career after a successful hub transaction (the hub menu cannot Save)
 	std::string			travelCareer( std::string_view to );   // GAMEPLAY-18.10: jump between contracts; fee from the C-bills once
 	std::vector<LogisticsPilot*> careerHirable();                    // GAMEPLAY-18.13: the campaign's Pilot Hire list, between contracts
 	std::string			hireCareerPilot( std::string_view fileName );   // hirePilot (fee from the C-bills once), funds mirror

@@ -12,6 +12,9 @@
 #include "career_travel.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include "save_staged.h"
+#include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 
 #include <format>
 
@@ -257,4 +260,30 @@ std::string LogisticsData::travelCareer( std::string_view to )
 	MC2_LOG(Core, Info, "[CAREER v1] event=travel from={} to={} days={} cost={} cbills_before={} cbills={} funds={} day={}", from, to,
 		route->days, route->cost, before, getCBills(), career.funds, career.day);
 	return {};
+}
+
+// A hub transaction (settlement, jump, hire, sale) is saved the moment it succeeds: the hub's menu has Save disabled, so quitting after it
+// would lose it. Same file the mission-end autosave writes (MissionResults::end), staged, so a failed write keeps the previous save.
+bool LogisticsData::autosaveCareerHub()
+{
+	if ( !career.active() || isSingleMission() || MPlayer ) return false;
+	const std::string last = getLastMission();
+	if ( last.empty() ) return false;
+	char name[256];
+	cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
+	char fullName[256];
+	sprintf( fullName, name, last.c_str() );
+	FullPathFileName path;
+	path.init( savePath, fullName, ".fit" );
+	mc2::platform::CreateSaveDirectory( savePath );
+	FitIniFile file;
+	const bool saved = mc2::saveStaged( std::string( path ),
+		[&]( const auto& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
+		[&]() { return save( file ); },
+		[&]() { file.close(); return !file.writeFailed(); },
+		[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+		[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
+	if ( saved ) MC2_LOG(Core, Info, "[CAREER v1] event=hub_autosave file={}", std::string( path ));
+	else MC2_LOG(Core, Warn, "[CAREER v1] event=hub_autosave_failed file={}", std::string( path ));
+	return saved;
 }

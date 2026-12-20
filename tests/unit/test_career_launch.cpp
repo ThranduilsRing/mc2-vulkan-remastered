@@ -95,3 +95,13 @@ TEST_CASE("Career launch: the adapter never goes through the solo reset path") {
     CHECK(src.find("setCurrentMission( mission.c_str() )") != std::string::npos);
     CHECK(src.find("qualifyMountedMission( mission )") != std::string::npos);   // the launch qualifies again; never the stored copy
 }
+
+TEST_CASE("Career launch (astra r3): a restored random contract naming the opening mission never launches") {
+    auto frozen = source("acb_carver_01");
+    State st; REQUIRE(st.start("Co", 70000, Order::random));
+    st.phase = Phase::ready; st.contract = Contract{1, frozen, 1};             // a frozen contract restored from a save bypasses accept()
+    CHECK_FALSE(launchRefusal(st, frozen, true).empty());
+    st.contract = Contract{1, source("acb_carver_02"), 1};
+    CHECK(launchRefusal(st, source("acb_carver_02"), true).empty());
+    CHECK(launchRefusal(readyOn(frozen), frozen, true).empty());               // campaign order keeps the opening mission
+}
