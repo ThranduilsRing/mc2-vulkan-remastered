@@ -289,7 +289,9 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
     for (size_t i = 0; i < shots.size(); ++i) {
         const Shot& s = shots[i];
         auto& st = g_shotFx[i];
-        if (s.effectRow < 0) continue;
+        // A bolt without an effects.csv row (the blue beam) still flies: drawFrame reads its head and UV phase; only the effects need the row.
+        if (s.effectRow < 0 && !isBolt(s)) continue;
+        const bool hasRow = s.effectRow >= 0;
         const int cycle = s.oneShot ? 0 : int(std::floor(time / s.period));
         const double cycleStart = double(cycle) * s.period;
         const float hitAt = hitSeconds(s);
@@ -307,11 +309,13 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
                 st.uv = 0.0f;
                 advanceBolt(s, st, dt, true);
                 st.gosOrigin = flightOrigin(s, st.head);
+                if (hasRow) {
                 st.gos = makeEffect(g_weaponEffects.GetEffectName(s.effectRow), gosFX::Effect::ExecuteFlag | gosFX::Effect::LoopFlag);
                 st.muzzle = makeEffect(g_weaponEffects.GetEffectMuzzleFlashName(s.effectRow));
                 st.hit = makeEffect(g_weaponEffects.GetEffectHitName(s.effectRow));
                 st.miss = makeEffect(g_weaponEffects.GetEffectMissName(s.effectRow));
-                if (s.effectRow != 11) st.water = makeEffect(g_weaponEffects.GetEffectName(WATER_MISS_FX));   // no water miss for machine guns
+                }
+                if (hasRow && s.effectRow != 11) st.water = makeEffect(g_weaponEffects.GetEffectName(WATER_MISS_FX));   // no water miss for machine guns
                 glm::vec3 at;
                 mc2ToRender(at, st.head);
                 glm::mat4 origin(1.0f);
