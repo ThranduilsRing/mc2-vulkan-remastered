@@ -144,21 +144,21 @@ def read(rel: str) -> str:
 
 
 def split_comments(text: str):
-    """-> (code_text, [(lineno, comment_text)]). Line-oriented `//` only.
+    """Separate both comment forms, retaining source lines and token spacing."""
+    comments = []
+    tokens = re.compile(r'"(?:\\.|[^"\\])*"|/\*.*?\*/|//[^\n]*', re.S)
 
-    Block comments are not stripped. No file in the set uses them for this
-    text today, and introducing one would surface as a NEW finding, which is
-    the safe direction to fail.
-    """
-    code, comments = [], []
-    for i, ln in enumerate(text.splitlines(), 1):
-        if "//" in ln:
-            c, m = ln.split("//", 1)
-            code.append(c)
-            comments.append((i, m.strip()))
-        else:
-            code.append(ln)
-    return "\n".join(code), comments
+    def replace(match):
+        token = match.group(0)
+        if not token.startswith(("/*", "//")):
+            return token
+        first = text.count("\n", 0, match.start()) + 1
+        body = token[2:-2] if token.startswith("/*") else token[2:]
+        comments.extend((first + i, line.strip())
+                        for i, line in enumerate(body.splitlines()))
+        return re.sub(r"[^\n]", " ", token)
+
+    return tokens.sub(replace, text), comments
 
 
 # ---------------------------------------------------------------------------
@@ -204,11 +204,14 @@ def reader_bounds(header_code: str, fn: str):
                   header_code, re.S)
     if not m:
         return None
-    body = m.group(1)
-    lo = re.search(r"\.a\s*>\s*([\d.]+)", body)
-    hi = re.search(r"\.a\s*<=\s*([\d.]+)", body)
-    return (float(lo.group(1)) if lo else None,
-            float(hi.group(1)) if hi else None)
+    predicate = re.fullmatch(
+        r"\s*return\s+(\w+)\.a\s*>\s*(\d*\.\d+)"
+        r"(?:\s*&&\s*\1\.a\s*<=\s*(\d*\.\d+))?\s*;\s*",
+        m.group(1))
+    if not predicate:
+        return None
+    return (float(predicate.group(2)),
+            float(predicate.group(3)) if predicate.group(3) else None)
 
 
 def run() -> int:
@@ -289,6 +292,22 @@ def run() -> int:
         fails.append(f"B: screenShadowEligible (mech) emits {mech}, which is "
                      f"inside the static-prop band (> {plo}) -- mechs would "
                      f"lose their dynamic self-shadow")
+
+    # Vulkan owns independent readers; prove their actual bands too.
+    vk_reader = "shaders/vulkan/screen_shadow_csm.frag.slang"
+    native, _ = split_comments(read(vk_reader))
+    vp = reader_bounds(native, "rc_isStaticPropNoSelfShadow")
+    vo = reader_bounds(native, "rc_pixelHandlesOwnShadow")
+    if not vp or vp[1] is None or not vo or vo[1] is not None:
+        die_blind(f"{vk_reader}: cannot parse Vulkan reader predicates")
+    if not all(inband(v, *vp) for v in (float(vk_solid), float(vk_cutout))):
+        fails.append(f"B: Vulkan emitted props fall outside Vulkan prop band {vp}")
+    if mech is not None and inband(float(mech), *vp):
+        fails.append("B: Vulkan prop reader misclassifies mechs")
+    if terrain is not None and float(terrain) <= vo[0]:
+        fails.append("B: Vulkan own-shadow reader excludes terrain")
+    if any(v > vo[0] for v in (float(vk_solid), float(vk_cutout), float(mech))):
+        fails.append("B: Vulkan own-shadow reader excludes screen-shadow classes")
 
     # ---- C ----------------------------------------------------------------
     code_nums, comment_rows = set(), []
