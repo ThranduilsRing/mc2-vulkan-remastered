@@ -839,18 +839,19 @@ TEST_CASE("TT-3 a failed TLAS build keeps the live proxies whole") {
     auto retire = [&](Proxies&& p) { retired.push_back(p.key); };
     Proxies live{"old;", 3};
     std::optional<Proxies> staged = Proxies{"new;", 5};
-    CHECK_FALSE(mc2vk::rt::tet::publishStaged(live, staged, false, retire));
+    mc2vk::rt::tet::publishStaged(live, staged, false, retire);
     CHECK(live.key == "old;");
     CHECK(live.blas == 3);
     CHECK(retired == std::vector<std::string>{"new;"});   // only the unpublished stage is freed
     CHECK_FALSE(staged.has_value());
     staged = Proxies{"new;", 5};
     retired.clear();
-    CHECK(mc2vk::rt::tet::publishStaged(live, staged, true, retire));
+    mc2vk::rt::tet::publishStaged(live, staged, true, retire);
     CHECK(live.key == "new;");
     CHECK(retired == std::vector<std::string>{"old;"});
     staged.reset();
-    CHECK(mc2vk::rt::tet::publishStaged(live, staged, true, retire));   // no stage: nothing changes
+    mc2vk::rt::tet::publishStaged(live, staged, true, retire);   // no stage: nothing changes
     CHECK(live.key == "new;");
-    CHECK_FALSE(mc2vk::rt::tet::publishStaged(live, staged, false, retire));
+    mc2vk::rt::tet::publishStaged(live, staged, false, retire);
+    CHECK(live.key == "new;");
 }

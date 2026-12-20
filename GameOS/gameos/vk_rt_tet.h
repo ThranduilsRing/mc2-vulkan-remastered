@@ -71,17 +71,15 @@ private:
 // Staged publish: `staged` holds freshly built proxy resources (or an empty replacement). The live state changes only when the TLAS that references them
 // is built; on failure the live state stays whole and the staged resources are retired unpublished. Retire receives each Proxies by rvalue.
 template <class Proxies, class Retire>
-bool publishStaged(Proxies& live, std::optional<Proxies>& staged, bool tlasBuilt, Retire&& retire) {
-    if (!staged) return tlasBuilt;
-    if (!tlasBuilt) {
+void publishStaged(Proxies& live, std::optional<Proxies>& staged, bool tlasBuilt, Retire&& retire) {
+    if (!staged) return;
+    if (tlasBuilt) {
+        retire(std::move(live));
+        live = std::move(*staged);
+    } else {
         retire(std::move(*staged));
-        staged.reset();
-        return false;
     }
-    retire(std::move(live));
-    live = std::move(*staged);
     staged.reset();
-    return true;
 }
 
 }  // namespace mc2vk::rt::tet
