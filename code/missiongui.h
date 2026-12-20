@@ -232,7 +232,7 @@ public:
 	void extractHudSnapshot();
 		virtual void render (void);
 						
-		void	initMechs(){ controlGui.initMechs(); }	
+		void	initMechs(bool preserveSelection = false){ controlGui.initMechs(preserveSelection); }	
 
 		const char* getSupportVehicleNameFromID (long ID) { return controlGui.getVehicleNameFromID(ID); }
 

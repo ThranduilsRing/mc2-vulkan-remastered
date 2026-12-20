@@ -105,6 +105,7 @@ G("MC2_CONTRACT_REPO_ROOT", String, "", "unclassified", "", ""),
 // rationale as MC2_ASSET_FAILLOUD above, which is also a default-ON
 // killswitch registered here.
 L(Presence, "MC2_CRASH_FAST_EXIT", Bool, false, "gameos", "", "Headless crash fast-exit: write the bundle, then terminate WITHOUT the modal dialog so an automated soak/harness process exits immediately on crash (the...", verified),
+L(Lead1, "MC2_CURSOR_LOG", Bool, false, "code", "", "GH-53 debug: log cursor shape changes, capture-cursor selection and quickload cursor state.", passthrough | verified),
 G("MC2_DEBUG_OVERLAY_PREDICATE_MODE", Enum, "", "code", "", "", tokens("|Legacy|Modern") | verified),
 // history: docs/gate-history.md#MC2_DEBUG_STATE_DUMP
 L(Lead0, "MC2_DEBUG_STATE_DUMP", Bool, false, "gameos", "", "DEBUG-STATE-DUMP-1: write a JSON render-state snapshot to debug_state/latest_render_state.json every 300 frames (and at frame 1).", passthrough | registry(Trace, "MC2_DIAG_DEBUG_STATE_DUMP", -1, false) | verified),

@@ -303,6 +303,7 @@ class UserInput
 
 			mouseLeftUpTime = mouseRightUpTime = mouseMiddleUpTime = 0.0;
 			mouseDragX = mouseDragY = 0.0;
+			wasLeftMouseDrag = wasRightMouseDrag = false;
 
 			lastLeftMouseButtonState = lastRightMouseButtonState = lastMiddleMouseButtonState = MC2_MOUSE_UP;
 

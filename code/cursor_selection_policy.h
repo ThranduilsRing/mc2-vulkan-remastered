@@ -1,0 +1,40 @@
+// GH-53: pure policy for the two selection/capture-cursor defects found after quickload.
+#pragma once
+
+namespace mc2cursor {
+
+enum class CaptureVerdict { None, Capture, XCapture };
+
+struct CaptureCandidate {
+	bool groundMech;	// BATTLEMECH with MOVETYPE_GROUND
+	bool blocked;		// target->getCaptureBlocker(unit) is set
+};
+
+// Mirrors the click rule in missiongui_orders.cpp: any selected unit that is not a ground mech, or that
+// is blocked, rejects the capture. The verdict must not depend on roster order, so stop at the first
+// invalidating unit instead of letting a later valid mech overwrite it.
+template <typename It>
+CaptureVerdict captureVerdict(It first, It last)
+{
+	CaptureVerdict verdict = CaptureVerdict::None;
+	for (; first != last; ++first) {
+		if (first->groundMech && !first->blocked) {
+			verdict = CaptureVerdict::Capture;
+			continue;
+		}
+		return CaptureVerdict::XCapture;
+	}
+	return verdict;
+}
+
+// A fresh mission selects every home mover; a quickload keeps the selection the objects just restored.
+template <typename It>
+void applyInitSelection(It first, It last, bool preserveSelection)
+{
+	if (preserveSelection)
+		return;
+	for (; first != last; ++first)
+		first->setSelected(1);
+}
+
+} // namespace mc2cursor
