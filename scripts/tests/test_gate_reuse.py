@@ -1,5 +1,6 @@
 """Offline tests of the merge-gate reuse keys (scripts/gate_reuse.py): hit, a miss per input, corrupt cache = miss."""
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -157,6 +158,38 @@ def test_sha_cache_never_serves_a_changed_file(tmp_path):
     first = cache.sha("l", "f", f)
     f.write_bytes(b"bbbbb")  # size changes: stat mismatch must rehash
     assert cache.sha("l", "f", f) != first
+
+
+def test_sha_cache_is_namespaced_by_source_path(tmp_path):
+    """Two installs with different bytes at the same rel path, equal size and mtime, must not share a cached hash (#23)."""
+    cache = gr.ShaCache(tmp_path / "c.json")
+    a, b = tmp_path / "a" / "x.bin", tmp_path / "b" / "x.bin"
+    for path, data in ((a, b"AAAA"), (b, b"BBBB")):
+        path.parent.mkdir()
+        path.write_bytes(data)
+        os.utime(path, ns=(10**18, 10**18))
+    assert cache.sha("base", "x.bin", a) != cache.sha("base", "x.bin", b)
+
+
+def test_sha_cache_rehashes_a_same_stat_in_place_replacement(tmp_path):
+    cache = gr.ShaCache(tmp_path / "c.json")
+    f = tmp_path / "f"
+    f.write_bytes(b"aaaa")
+    os.utime(f, ns=(10**18, 10**18))
+    first = cache.sha("l", "f", f)
+    g = tmp_path / "g"
+    g.write_bytes(b"bbbb")
+    os.utime(g, ns=(10**18, 10**18))
+    os.replace(g, f)  # new file, same size and mtime
+    assert cache.sha("l", "f", f) != first
+
+
+def test_sha_cache_drops_legacy_entries(tmp_path):
+    f = tmp_path / "f"
+    f.write_bytes(b"aaaa")
+    st = f.stat()
+    (tmp_path / "c.json").write_text(json.dumps({"l/f": [st.st_size, st.st_mtime_ns, "0" * 64]}))
+    assert gr.ShaCache(tmp_path / "c.json").sha("l", "f", f) != "0" * 64
 
 
 def test_dynamic_import_falls_back_to_hashing_all_code(world):

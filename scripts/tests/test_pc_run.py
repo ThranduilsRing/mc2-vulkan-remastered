@@ -594,3 +594,33 @@ def test_toybeam_renders_fire_and_no_fire_pairs_then_measures_them(tmp_path):
     c = pc_run.plan("toybeam:all", ctx(tmp_path)).cmds
     d = c[0]["argv"]
     assert [x["argv"][x["argv"].index("--fx") + 1] for x in c[::2]] == ["laser", "mlaser", "pulse", "mpulse"] and d[d.index("--presets") + 1] == "day"
+
+
+def test_provenance_dirty_counts_untracked_files(tmp_path):
+    """An untracked failing test in a detached main checkout must not be recorded as clean (#139)."""
+    repo = tmp_path / "r"
+    repo.mkdir()
+    for args in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+    assert not pc_run.tree_dirty(repo)
+    (repo / "test_untracked.py").write_text("def test_x():\n    assert False\n")
+    assert pc_run.tree_dirty(repo)
+
+
+def test_prep_valsum_fails_when_a_capture_exits_nonzero(tmp_path, monkeypatch):
+    """A capture that logged layer_enabled and then crashed or timed out must not pass (#140)."""
+    out = tmp_path / "out"
+    c = pc_run.Ctx(tmp_path / "repo", tmp_path / "inst", out, 4)
+    rc = {"v": 1}
+    def fake_run_cmd(spec, ctx, log, timeout, row=""):
+        d = Path(spec["argv"][spec["argv"].index("--out") + 1])
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "log.txt").write_text("VK_VALIDATION v1 id=layer_enabled\n")
+        return rc["v"]
+    monkeypatch.setattr(pc_run, "run_cmd", fake_run_cmd)
+    class Log:
+        def write(self, b):
+            pass
+    assert pc_run.prep_valsum(c, Log(), 60) == 1
+    rc["v"] = 0
+    assert pc_run.prep_valsum(c, Log(), 60) == 0
