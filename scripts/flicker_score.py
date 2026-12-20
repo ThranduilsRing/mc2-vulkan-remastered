@@ -31,14 +31,23 @@ def mask_stats(std, mask) -> dict:
             "flicker_pct": round(float((v > 2.0).mean() * 100), 3)}
 
 
+def hf_stats(hf, mask) -> dict:
+    """Second-difference score: smooth motion (a wave, a walking mech) cancels, a frame-to-frame toggle does not."""
+    if int(mask.sum()) == 0:
+        return {"hf_mean": None, "hf_pct": None}
+    v = hf[mask]
+    return {"hf_mean": round(float(v.mean()), 4), "hf_pct": round(float((v > 6.0).mean() * 100), 3)}
+
+
 def score(stack, masks: "dict") -> dict:
     """stack: (N,H,W) luminance. masks: name -> (H,W) bool. Adds the shadow proxy mask from the median frame."""
     import numpy as np
     std = stack.std(axis=0)
     med = np.median(stack, axis=0)
-    out = {"frames": int(stack.shape[0]), "all": mask_stats(std, np.ones(std.shape, bool))}
+    hf = np.abs(stack[1:-1] - 0.5 * (stack[:-2] + stack[2:])).mean(axis=0) if stack.shape[0] >= 3 else np.zeros(std.shape, np.float32)
+    out = {"frames": int(stack.shape[0]), "all": {**mask_stats(std, np.ones(std.shape, bool)), **hf_stats(hf, np.ones(std.shape, bool))}}
     for name, m in masks.items():
-        out[name] = mask_stats(std, m)
+        out[name] = {**mask_stats(std, m), **hf_stats(hf, m)}
     return out
 
 
