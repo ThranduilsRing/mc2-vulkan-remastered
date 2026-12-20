@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-#include <glm/vec3.hpp>
+#include "../mclib/math/glm_config.h"
 
 namespace mc2::guiinput {
 
