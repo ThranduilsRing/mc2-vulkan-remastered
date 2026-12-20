@@ -842,3 +842,88 @@ TEST_CASE("campaign save validation rejects unsupported versions before loading 
     save.close();
     std::filesystem::remove(path);
 }
+
+TEST_CASE("WeaponBoltSave/fractional_damage_round_trip") {
+    World world;
+    Commander commander;
+    auto* oldHome = Commander::home;
+    struct RestoreHome {
+        Commander* value;
+        ~RestoreHome() { Commander::home = value; }
+    } restore{oldHome};
+    Commander::home = &commander;
+    struct Shooter : GameObject {
+        long getCommanderId() override { return Commander::home->getId(); }
+    } shooter;
+    world.objects->entries[1] = &shooter;
+    WeaponBoltType type;
+    loadType(type, "");
+    Bolt bolt(type);
+    WeaponBoltData seed{};
+    seed.weaponShot.attackerWID = 1;
+    seed.weaponShot.masterId = -1;
+    seed.weaponShot.damage = 0.05f;
+    seed.weaponShot.hitLocation = 3;
+    seed.weaponShot.entryAngle = 12.5f;
+    for (int i = 0; i < 3; ++i) {
+        bolt.Load(&seed);
+        bolt.CopyTo(&seed);
+        CHECK(std::bit_cast<unsigned>(seed.weaponShot.damage) == std::bit_cast<unsigned>(0.05f));
+        CHECK(seed.weaponShot.attackerWID == 1);
+        CHECK(seed.weaponShot.hitLocation == 3);
+        CHECK(seed.weaponShot.entryAngle == 12.5f);
+    }
+}
+
+TEST_CASE("WeaponBoltSave/finished_impact_is_not_delivered_again") {
+    World world;
+    struct Target : GameObject {
+        int hits = 0;
+        long handleWeaponHit(WeaponShotInfoPtr, bool = false) override { ++hits; return NO_ERR; }
+    } target;
+    world.objects->entries[1] = &target;
+    WeaponBoltType type;
+    loadType(type, "");
+    Bolt bolt(type);
+    WeaponBoltData seed{};
+    seed.targetWID = 1;
+    seed.hitTarget = true;
+    seed.weaponShot.damage = 10;
+    bolt.Load(&seed);
+    bolt.setExists(true);
+    bolt.finishNow();
+    CHECK(target.hits == 0);
+}
+
+// Pending regression: requires an explicit presence bit in the versioned codec.
+TEST_CASE("WeaponBoltSave/equal_coordinate_ground_target_survives_load") {
+    World world;
+    WeaponBoltType type;
+    loadType(type, "");
+    Bolt bolt(type);
+    WeaponBoltData seed{};
+    for (float coordinate : {0.0f, 100.0f}) {
+        seed.targetPosition = glm::vec3(coordinate);
+        bolt.Load(&seed);
+        CHECK(bolt.hasPresentation());
+    }
+}
+
+TEST_CASE("WeaponBoltSave/unused_pool_slot_has_initialized_save_fields") {
+    World world;
+    WeaponBoltType type;
+    loadType(type, "");
+    // Recycled storage must not leak prior bytes into a never-fired bolt.
+    alignas(Bolt) unsigned char storage[sizeof(Bolt)];
+    std::memset(storage, 0xa5, sizeof(storage));
+    auto* bolt = new (storage) Bolt(type);
+    WeaponBoltData saved{};
+    bolt->CopyTo(&saved);
+    CHECK(saved.halfDistanceToTarget == 0.0f);
+    CHECK(saved.weaponShot.attackerWID == 0);
+    CHECK(saved.weaponShot.masterId == 0);
+    CHECK(saved.weaponShot.damage == 0.0f);
+    CHECK(saved.weaponShot.hitLocation == 0);
+    CHECK(saved.weaponShot.entryAngle == 0.0f);
+    bolt->~Bolt();
+}

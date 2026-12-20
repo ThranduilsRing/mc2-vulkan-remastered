@@ -95,16 +95,14 @@ struct _WeaponShotInfo {
 	int32_t				hitLocation;		// hit location on target
 	float				entryAngle;			// angle from which target was hit
 
-	// assists=false: the copy below re-runs init on damage already scaled once, so the ACCESS-12 DamageTaken assist must not apply again.
+	// Initialization applies gameplay rules once; copies preserve the resulting shot values.
 	void init (GameObjectWatchID _attackerWID, long _masterId, float _damage, long _hitLocation, float _entryAngle, bool assists = true);
 	
 	void setDamage (float _damage);
 
 	void setEntryAngle (float _entryAngle);
 
-	void operator = (_WeaponShotInfo copy) {
-		init(copy.attackerWID, copy.masterId, copy.damage, copy.hitLocation, copy.entryAngle, false);
-	}
+	_WeaponShotInfo& operator = (const _WeaponShotInfo&) = default;
 	
 }; using WeaponShotInfo = _WeaponShotInfo;
 

@@ -726,6 +726,8 @@ bool WeaponBolt::deliverAimedAreaHit (CarnagePtr explosion)
 void WeaponBolt::finishNow (void)
 {
 	if (!getExists()) { destroy(); return; }
+	// AfterHitTime keeps an impacted bolt alive for presentation only.
+	if (hitTarget) { MC2_DESTROY(this, "bolt_impact"); return; }
 	if (getExists())
 	{
 
