@@ -162,3 +162,21 @@ TEST_CASE("canon_variants: per-stock-chassis canon counts match the checked-in t
     }
     CHECK(checked == 64);
 }
+
+// OWNER-FB-1220: the Bushwacker dropdown lists stock rows (assign a loadout) and canon-only BSW-* rows (reference
+// readout only; the table carries BV, not loadouts). Pin which rows swap so a regression to "stock does nothing" is caught.
+TEST_CASE("canon_variants: bushwacker dropdown, stock rows assign and BSW rows are reference only") {
+    const auto table = parse(
+        "CanonVariants 1\nCount 2\nbushwacker|BSW-L1|1513\nbushwacker|BSW-S2|1293\n");
+    REQUIRE(table.has_value());
+    const std::vector<std::string> stock{"Bushwacker Prime", "W"};
+    const auto entries = mc2canon::buildEntries(*table, "bushwacker", stock);
+    REQUIRE(entries.size() == 2);
+    for (const char* label : {"Bushwacker Prime", "W", "an unknown design"})
+        CHECK(mc2canon::classifySelection(*table, "bushwacker", label, stock).assignVariant);
+    for (const auto& e : entries) {
+        const auto sel = mc2canon::classifySelection(*table, "bushwacker", e.label, stock);
+        CHECK_FALSE(sel.assignVariant);
+        CHECK(sel.readout.has_value());
+    }
+}
