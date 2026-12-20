@@ -429,10 +429,14 @@ def plan(row: str, ctx: Ctx) -> Step:
             cmd += ["--ticks", "2600"]
         return Step(r, name, "cpu", [{"argv": cmd, "env": env}], 900)   # headless: no GPU, no window, no host slot
     if r == "saveload" or r.startswith("saveload:"):
+        from merge_gate import HEADLESS_SAVELOAD   # the gate's mode, not a copy: headless has no audio, so mc2_03's tutorial ABL diverges (728)
         m = r.partition(":")[2] or "mc2_01"
+        headless = m in HEADLESS_SAVELOAD
         cmd = [PY, "tools/saveload_roundtrip.py", "check", "--mission", m, "--install", inst, "--mask", "tools/save_noise_mask.json", "--first-save-only",
-               "--headless", "--out", str(out / name), "--save-dir", str(out / (name + ".savegame"))]
-        return Step(r, name, "cpu", [{"argv": cmd, "env": env_smoke}], 900)
+               *(["--headless"] if headless else []), "--out", str(out / name), "--save-dir", str(out / (name + ".savegame"))]
+        if headless:
+            return Step(r, name, "cpu", [{"argv": cmd, "env": env_smoke}], 900)
+        return Step(r, name, "game", [{"argv": cmd, "env": {**GPU_ENV, **env_smoke}}], 900)   # windowed: run_smoke leases the XTX itself
     if r.startswith("mission-load:"):
         cmds = [{"argv": [PY, "scripts/run_smoke.py", "--duration", "0", "--mission", m, "--keep-logs", "--exe", exe, "--gpu", LANE_GPU, "--wait-timeout", "600"],
                  "env": {"MC2_SMOKE_ARTIFACT_ROOT": str(out / f"load-{m}")}} for m in r.partition(":")[2].split(",")]
