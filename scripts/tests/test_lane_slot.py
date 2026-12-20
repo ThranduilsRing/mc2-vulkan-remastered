@@ -143,7 +143,7 @@ def test_registered_worktrees_never_change_the_cache_roots(monkeypatch, tmp_path
 
 def test_pool_roots_are_fixed_and_cache_covered():
     pool = configure_ninja.WT_POOL_ROOTS
-    assert pool == [f"F:/mc2-tmp/wt-pool-{n:02d}" for n in range(1, 5)]
+    assert pool == [f"F:/mc2-tmp/wt-pool-{n:02d}" for n in range(1, 9)]   # 12-19: 8 roots (make_wt docs say 01..08)
     assert all(configure_ninja.root_in_fixed_list(p) for p in pool)
     assert not configure_ninja.root_in_fixed_list("F:/mc2-tmp/wt-some-lane")
 

@@ -62,7 +62,7 @@ LAUNCHER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_l
 # lanes build (it used to be rebuilt from every registered worktree: 39 roots wanted, 37 on the server, and a restart only ever happens idle).
 SLOT_COUNT = 9                      # tools/lane_slot.py pool: A:/Games/mc2-slot01..09
 RETIRING_SLOT_NUMBERS = (11,)       # still on disk, never handed out; tools/lane_slot.py retire removes them
-WT_POOL_COUNT = 4                   # tools/make_wt.py pool of cache-covered scratch worktrees: F:/mc2-tmp/wt-pool-01..04 (12-16: F: is small)
+WT_POOL_COUNT = 8                   # tools/make_wt.py pool of cache-covered scratch worktrees: F:/mc2-tmp/wt-pool-01..08 (12-19: 4 -> 8, finished lanes held all 4; F: has room)
 WT_POOL_DIR = "F:/mc2-tmp"  # drive-path: ok fixed PC pool identity
 WT_POOL_ROOTS = [f"{WT_POOL_DIR}/wt-pool-{n:02d}" for n in range(1, WT_POOL_COUNT + 1)]
 from smoke_lib.paths import INSTALL_ROOT
