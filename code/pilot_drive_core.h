@@ -147,6 +147,20 @@ inline float mouseSteerTurn(float aimRelDeg, float torsoLimitDeg, float turnCapD
 	return clampf(want, -turnCapDeg, turnCapDeg);
 }
 
+// WHAT: the chassis torso-twist limit and the mech's torso angle made safe before the pilot reads them. A limit that is not finite or outside 0..180 is
+// unusable (a chassis whose dynamics row is empty or misread), so it falls back to kDefaultTorsoLimitDeg; a torso angle that is not finite, or sits
+// outside the limit after wrapping to +-180, is wrapped and clamped (non-finite = centred).
+// WHY: the owner's Turkina read a torso of -1.1e9 degrees (HUD, 12-20 15:32): the move heading (legs + torso), the chase-camera yaw and the aim all
+// took that number, so the mech walked off along a wrapped garbage heading ("drives backwards") and the camera sat nowhere near it.
+inline constexpr float kDefaultTorsoLimitDeg = 90.0f;
+inline float sanitizeTorsoLimit(float limitDeg) {
+	return (std::isfinite(limitDeg) && limitDeg >= 0.0f && limitDeg <= 180.0f) ? limitDeg : kDefaultTorsoLimitDeg;
+}
+inline float sanitizeTorso(float torsoDeg, float limitDeg) {
+	if (!std::isfinite(torsoDeg)) return 0.0f;
+	return clampf(angleDeltaDeg(torsoDeg, 0.0f), -limitDeg, limitDeg);
+}
+
 // The heading (degrees, + = left, the legs' rotation sign) a possessed mech translates along: the torso's world heading, i.e. the camera's ground
 // heading. Mouse steering adds the A/D lean so it equals the heading the legs are already steering to (mouseSteerTurn); keys steering has none.
 inline float moveYawDeg(float legsDeg, float torsoDeg, float lean, bool steerByMouse) {

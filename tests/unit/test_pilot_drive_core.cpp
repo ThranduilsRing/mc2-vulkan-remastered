@@ -3,6 +3,7 @@
 #include "pilot_journal.h"
 #include "vehicle_crush.h"
 #include "doctest.h"
+#include <limits>
 
 using namespace mc2::pilot;
 static constexpr float kDt = 1.0f / 30.0f;
@@ -591,5 +592,40 @@ TEST_CASE("pilot camera follow: a yaw chasing a target across the +-180 seam nev
 		const float expect = angleDeltaDeg(target, start);
 		yaw += angleDeltaDeg(target, yaw) * 0.5f;
 		CHECK(std::fabs(angleDeltaDeg(target, yaw)) <= std::fabs(expect) + 1e-3f);
+	}
+}
+
+TEST_CASE("pilot torso sanitising: garbage angles and limits never reach the move heading or the camera (Turkina read -1121747200)") {
+	const float bad[] = {-1121747200.0f, 1.0e9f, -3.0e38f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+	                     -std::numeric_limits<float>::infinity(), 540.0f, -271.0f, 0.0f, 179.9f, -180.0f, 180.0f};
+	for (float limit : {0.0f, 45.0f, 90.0f, 120.0f, 180.0f, -5.0f, 400.0f, std::numeric_limits<float>::quiet_NaN(), -1.1e9f}) {
+		const float lim = sanitizeTorsoLimit(limit);
+		CHECK(lim >= 0.0f); CHECK(lim <= 180.0f);
+		for (float t : bad) {
+			const float v = sanitizeTorso(t, lim);
+			CHECK(std::isfinite(v)); CHECK(v >= -lim); CHECK(v <= lim);
+			const float yaw = moveYawDeg(37.0f, v, 1.0f, true);   // move heading stays within legs +- (limit + lean)
+			CHECK(std::fabs(angleDeltaDeg(yaw, 37.0f)) <= lim + kLeanDeg + 1e-3f);
+		}
+	}
+	CHECK(sanitizeTorso(30.0f, 90.0f) == 30.0f);     // a sane torso is untouched
+	CHECK(sanitizeTorso(-90.0f, 90.0f) == -90.0f);
+	CHECK(sanitizeTorsoLimit(90.0f) == 90.0f);
+	CHECK(sanitizeTorso(-1121747200.0f, 90.0f) == sanitizeTorso(-1121747200.0f, 90.0f));
+}
+
+TEST_CASE("pilot steering sweep: at every legs heading and torso angle in range, W moves along the screen forward and A turns the view left") {
+	// screen forward = the torso's world heading (the camera follows it); the mover translates along moveYawDeg. They must agree at every angle incl. the wrap.
+	for (float legs = -540.0f; legs <= 540.0f; legs += 15.0f)
+		for (float torso = -120.0f; torso <= 120.0f; torso += 15.0f) {
+			const float camHeading = legs + torso;
+			CHECK(std::fabs(angleDeltaDeg(moveYawDeg(legs, torso, 0.0f, false), camHeading)) < 1e-3f);
+			CHECK(std::fabs(angleDeltaDeg(moveYawDeg(legs, torso, 0.0f, true), camHeading)) < 1e-3f);
+		}
+	for (float torso0 : {-170.0f, -90.0f, 0.0f, 90.0f, 170.0f}) {   // A (turn left, keys steering) turns the heading left, never right, wherever the torso is
+		State s; s.torsoDeg = torso0; Chassis c; Input in; in.turn = 1.0f;
+		CHECK(step(s, in, c, kDt).rotate > 0.0f);
+		in.turn = -1.0f;
+		CHECK(step(s, in, c, kDt).rotate < 0.0f);
 	}
 }
