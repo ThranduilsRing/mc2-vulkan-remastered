@@ -883,20 +883,42 @@ def _describe(rec: Optional[dict]) -> str:
             f"age={age('since')} heartbeat_age={age('heartbeat')} cwd={rec.get('cwd', '?')!r}")
 
 
+#: Stands in for the engine list when the host process scan failed or was incomplete: it blocks like a running game, so a failed
+#: safety check never reads as a free host (Astra #67). pid 0 is never an engine and never a kill target.
+ENUM_FAILED = (0, "process-enumeration-failed")
+
+
+def _host_engines() -> List[Tuple[int, str]]:
+    """Every engine on the host as (pid, image), or [ENUM_FAILED] when the scan could not be completed."""
+    try:
+        return list(child_registry.engine_processes(strict=True))
+    except OSError:
+        return [ENUM_FAILED]
+
+
+def engine_inventory() -> List[Tuple[int, str]]:
+    """Every engine on the host, lane installs included: what idle reclamation looks at (a live lane engine is not an idle holder,
+    Astra #65). Empty under a private lease file."""
+    return [] if redirected() else _host_engines()
+
+
 def foreign_engines() -> List[Tuple[int, str]]:
     """Engines running on the host as (pid, image). Empty under a private lease file: a test never looks at the real host."""
     if redirected():
         return []
     # An engine running from a lane's scratch, slot or install is a lane's process, not the owner's game (a hung lane editor must not
     # block every other lane); an image path that cannot be read still counts as foreign.
-    engines = [(pid, image) for pid, image in child_registry.engine_processes()
-               if not host_os.is_lane_image(child_registry.image_path(pid))]
+    engines = [(pid, image) for pid, image in _host_engines()
+               if (pid, image) == ENUM_FAILED or not host_os.is_lane_image(child_registry.image_path(pid))]
     try:
         import psutil
     except ImportError:
         return engines
     blocking = []
     for pid, image in engines:
+        if (pid, image) == ENUM_FAILED:
+            blocking.append((pid, image))
+            continue
         try:
             # These simulation-only runs open no GPU device and intentionally take no slot.
             if image.lower() in ("mc2.exe", "mc2") and "--headless" in psutil.Process(pid).cmdline():
@@ -937,10 +959,13 @@ def _reclaim_idle(live, engines, log):
     side = lease_path().with_suffix(".idle.json")
     now, seen, keep = time.time(), (_read(side) or {}), []
     marks = {}
+    holders = [r for _, r in live]
     for p, rec in live:
         cur = _read(p)
         key = f"{rec.get('pid')}:{rec.get('created')}"
-        mine = engines
+        # `engines` is the full inventory, lane installs included (Astra #65). Its own engines, and engines no live holder claims (the
+        # owner's game, an unregistered or unleased lane run, a failed scan), keep a holder; another holder's engine does not.
+        mine = [e for e in engines if _managed_engine(e[0], [cur or rec]) or not _managed_engine(e[0], holders)]
         if cur and cur.get("batch") and cur.get("heartbeat") is not None:
             mine = [e for e in engines if _managed_engine(e[0], [cur])]   # a live batch (it heartbeats): only ITS engines count, another lane's run does not keep it alive
         if not cur or cur.get("legacy_guard") or mine:
@@ -1020,7 +1045,10 @@ def unleased_lane_engines(holders: list) -> List[Tuple[int, str]]:
     if redirected():
         return []
     out = []
-    for pid, image in child_registry.engine_processes():
+    for pid, image in _host_engines():
+        if (pid, image) == ENUM_FAILED:
+            out.append((pid, image))      # an incomplete scan cannot prove the GPU free
+            continue
         if not host_os.is_lane_image(child_registry.image_path(pid)) or _managed_engine(pid, holders):
             continue
         try:
@@ -1048,7 +1076,8 @@ def _wait_quiet_lease(label: str, timeout_s: Optional[float], log: Callable[[str
 def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None, kill_orphans: bool = False,
             log: Callable[[str], None] = _log_default,
             sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
-            scan: Optional[Callable[..., List[Tuple[int, str]]]] = None, exclusive: Optional[bool] = None) -> None:
+            scan: Optional[Callable[..., List[Tuple[int, str]]]] = None, exclusive: Optional[bool] = None,
+            inventory: Optional[Callable[[], List[Tuple[int, str]]]] = None) -> None:
     """Hold the host lease, or raise HostLeaseBusy. See the module docstring for the rules."""
     global _registered
     if disabled(log):
@@ -1071,6 +1100,8 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
         raise LockOrderError(f"lock order: {label} (pid {os.getpid()}) asks for a host game slot while it holds the deploy-folder "
                              f"lease of {', '.join(folders)}; take the slot first (smoke_lib/host_lease.py LOCK ORDER), "
                              "or pass --headless for a run that needs no slot")
+    # Idle reclamation needs every engine, lane installs included (Astra #65); an injected scan alone (tests) stands for both.
+    inventory = inventory or (engine_inventory if scan is None else None)
     scan = scan or foreign_engines
     if timeout_s is None:
         timeout_s = float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
@@ -1107,12 +1138,14 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
                 live = [(p, r) for p, r in records if _holder_alive(r)]
                 foreign = scan() if queue[0] == ticket else []
                 if queue[0] == ticket:
-                    live = _reclaim_idle(live, foreign, log)
+                    live = _reclaim_idle(live, inventory() if inventory else foreign, log)
                     if ticket["gate"]:
                         live = _break_hogs(live, log)
                 pc_adapter = runtime_lane_adapter()
                 if foreign and kill_orphans and not pc_adapter:
                     for pid, _img in foreign:
+                        if (pid, _img) == ENUM_FAILED:
+                            continue
                         killed, note = child_registry.kill_if_orphan(pid)
                         log(f"[host-lease] game PID {pid}: {note}")
                     foreign = scan()

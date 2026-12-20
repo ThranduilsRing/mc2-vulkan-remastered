@@ -28,9 +28,31 @@ def is_lane_image(path: Optional[str]) -> bool:
     return norm.startswith(LANE_ROOTS) and not norm.startswith(OWNER_INSTALL_PREFIXES)
 
 
-def _open(pid: int):
+_ERROR_INVALID_PARAMETER = 87     # OpenProcess on a pid with no process behind it
+_ERROR_NO_MORE_FILES = 18         # Process32NextW at the normal end of the snapshot
+_k32 = None
+
+
+class EnumerationError(OSError):
+    """The process inventory could not be read completely: callers must not read the result as "no engine is running"."""
+
+
+def _kernel32():
+    """kernel32 with use_last_error, so the error of a failed call survives until _last_error() reads it."""
+    global _k32
+    if _k32 is None:
+        import ctypes
+        _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    return _k32
+
+
+def _last_error() -> int:
     import ctypes
-    return ctypes.windll.kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, int(pid))
+    return ctypes.get_last_error()
+
+
+def _open(pid: int):
+    return _kernel32().OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, int(pid))
 
 
 def pid_alive(pid: int) -> bool:
@@ -42,7 +64,9 @@ def pid_alive(pid: int) -> bool:
         k32 = ctypes.windll.kernel32
         h = _open(pid)
         if not h:
-            return False
+            # Only "no such process" is death; access denied (a live runner that refuses the query) and any other error are alive,
+            # so an orphan check never authorizes a kill on a process it merely could not open (Astra #66).
+            return _last_error() != _ERROR_INVALID_PARAMETER
         try:
             code = ctypes.c_ulong(0)
             if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
@@ -114,10 +138,12 @@ class _PROCESSENTRY32W:
         return cls._cls
 
 
-def engine_processes(images=ENGINE_IMAGES, exclude: Optional[set] = None) -> List[tuple]:
+def engine_processes(images=ENGINE_IMAGES, exclude: Optional[set] = None, *, strict: bool = False) -> List[tuple]:
     """Running engine processes as (pid, image name), read from a Toolhelp snapshot: no subprocess, no desktop call, never kills.
     WHY here and not behind the cursor-guard switch: whether another lane's engine is running is a fact the lease needs in every
-    environment, including one that has the test switch set."""
+    environment, including one that has the test switch set.
+    strict=True raises EnumerationError when the snapshot could not be read completely, instead of returning what was read: a safety
+    check (the host lease) must not read a failed scan as "no engine is running" (Astra #67)."""
     if sys.platform == "linux":
         out = []
         for entry in Path("/proc").glob("[0-9]*"):
@@ -138,24 +164,33 @@ def engine_processes(images=ENGINE_IMAGES, exclude: Optional[set] = None) -> Lis
     import ctypes
     exclude = exclude or set()
     out: List[tuple] = []
+    failed = None
     try:
-        k32 = ctypes.windll.kernel32
+        k32 = _kernel32()
+        k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
         snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)            # TH32CS_SNAPPROCESS
         if not snap or snap == ctypes.c_void_p(-1).value:
-            return []
-        try:
-            entry = _PROCESSENTRY32W.get()()
-            entry.dwSize = ctypes.sizeof(entry)
-            ok = k32.Process32FirstW(snap, ctypes.byref(entry))
-            while ok:
-                name = entry.szExeFile
-                if name.lower() in images and entry.th32ProcessID not in exclude:
-                    out.append((int(entry.th32ProcessID), name))
-                ok = k32.Process32NextW(snap, ctypes.byref(entry))
-        finally:
-            k32.CloseHandle(snap)
-    except Exception:
-        return out
+            failed = f"CreateToolhelp32Snapshot failed (error {_last_error()})"
+        else:
+            try:
+                entry = _PROCESSENTRY32W.get()()
+                entry.dwSize = ctypes.sizeof(entry)
+                ok = k32.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(entry))
+                if not ok:
+                    failed = f"Process32FirstW failed (error {_last_error()})"
+                while ok:
+                    name = entry.szExeFile
+                    if name.lower() in images and entry.th32ProcessID not in exclude:
+                        out.append((int(entry.th32ProcessID), name))
+                    ok = k32.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(entry))
+                    if not ok and _last_error() != _ERROR_NO_MORE_FILES:
+                        failed = f"Process32NextW stopped early (error {_last_error()})"
+            finally:
+                k32.CloseHandle(ctypes.c_void_p(snap))
+    except Exception as ex:  # noqa: BLE001
+        failed = f"{type(ex).__name__}: {ex}"
+    if failed and strict:
+        raise EnumerationError(f"engine process enumeration incomplete: {failed}")
     return out
 
 

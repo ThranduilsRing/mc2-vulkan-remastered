@@ -1261,20 +1261,37 @@ def act_build_freeze_resume(p: Paths, now=None, created=None, resume=None, alive
         past, owner_gone = True, True
     if not (past or owner_gone):
         return None, ""
-    n = 0
+    n, failed = 0, []
     procs = rec.get("procs") or []
     for e in procs:
         try:
             pid, cr = int(e["pid"]), e.get("created")
-            if alive(pid, cr) and resume(pid):
+        except (KeyError, TypeError, ValueError):
+            continue                     # malformed entry: nothing to resume from it
+        try:
+            if not alive(pid, cr):
+                continue                 # gone or replaced: done
+            if resume(pid):
                 n += 1
-        except (KeyError, TypeError, ValueError, OSError):
+                continue
+        except OSError:
             pass
+        failed.append(e)                 # live and still suspended: keep it for the next pass (Astra #138)
+    why = 'past its deadline' if past else 'holder gone'
+    if failed:
+        try:
+            tmp = rec_path.with_suffix(".watchdog.tmp")
+            tmp.write_text(json.dumps(dict(rec, procs=failed)), encoding="utf-8")
+            os.replace(tmp, rec_path)
+        except OSError as ex:
+            return False, f"build-freeze '{rec.get('tag')}' {why}: resume FAILED for pids {[e.get('pid') for e in failed]} and the record could not be rewritten: {ex}"
+        return False, (f"build-freeze '{rec.get('tag')}' {why}: resumed {n}/{len(procs)} pids, resume FAILED for pids "
+                       f"{[e.get('pid') for e in failed]}; record kept, retried next pass")
     try:
         rec_path.unlink()
     except OSError:
         pass
-    return True, f"build-freeze '{rec.get('tag')}' {'past its deadline' if past else 'holder gone'}: resumed {n}/{len(procs)} pids, record cleared"
+    return True, f"build-freeze '{rec.get('tag')}' {why}: resumed {n}/{len(procs)} pids, record cleared"
 
 
 LANE_REPIN_EVERY_S = 30.0

@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 
 import pytest
 
@@ -235,3 +236,98 @@ def test_list_procs_makes_no_per_process_ppid_calls(monkeypatch):
     monkeypatch.setattr(bf, "_ppid_snapshot", lambda: {5: 1, 6: 5})
     out = bf.list_procs()
     assert [(p.pid, p.ppid, p.name, p.cmdline, p.cwd) for p in out] == [(5, 1, "n5", "x", "c"), (6, 5, "n6", "x", "c")]
+
+
+class StuckHandle(FakeHandle):
+    """resume() fails `fails` times (access denied, not a vanished process), then works."""
+    def __init__(self, fails=1):
+        super().__init__()
+        self.fails = fails
+
+    def resume(self):
+        if self.fails:
+            self.fails -= 1
+            raise PermissionError("access denied")
+        super().resume()
+
+
+def _fake_iter(monkeypatch, procs, snapshot):
+    import psutil
+
+    class FakeP:
+        def __init__(self, pid, ppid, name, cmd, cwd):
+            self.pid, self._ppid, self._cwd = pid, ppid, cwd
+            self.info = {"pid": pid, "name": name, "cmdline": cmd.split(), "create_time": 1.0}
+
+        def ppid(self):
+            if self._ppid is None:
+                raise psutil.AccessDenied(self.pid)
+            return self._ppid
+
+        def cwd(self):
+            return self._cwd
+
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs=None, **k: iter([FakeP(*p) for p in procs]))
+    monkeypatch.setattr(bf, "_ppid_snapshot", lambda: snapshot)
+
+
+@pytest.mark.parametrize("late_ppid", [10, None])
+def test_merge_child_started_after_the_ppid_snapshot_is_not_frozen(monkeypatch, late_ppid):
+    """Astra #63: a merge's pytest child absent from the ppid snapshot got ppid 0 and was frozen as an independent lane build."""
+    procs = [(10, 0, "python.exe", "python tools/ops/merge_run.py --window m", LANE),
+             (13, late_ppid, "python.exe", "python -m pytest scripts/tests/test_row_watchdog.py", LANE),
+             (20, 0, "python.exe", "python -m pytest scripts/tests/test_x.py", LANE)]
+    _fake_iter(monkeypatch, procs, {10: 0, 20: 0})                       # 13 started after the snapshot
+    got = [q.pid for q in bf.select_targets(bf.list_procs(), protect_merges=True)]
+    assert got == [20]                                                   # the merge child is spared, its parent read or unknown
+
+
+def test_failed_resume_keeps_the_record_and_a_second_stop_retries():
+    """Astra #64: a failed resume must not erase the recovery record or make later stop() calls no-ops."""
+    procs = [P(10, 99, "cl.exe", "cl", LANE), bf.Proc(11, 99, "link.exe", "link", LANE, 100.0, StuckHandle())]
+    logs = []
+    with bf.build_freeze("stuck", cap_s=60, lister=lambda: procs, log=logs.append) as fz:
+        pass
+    rec = bf.read_record()
+    assert rec and [e["pid"] for e in rec["procs"]] == [11] and rec["deadline"] <= time.time()
+    assert bf.active_record() is None                                    # already past its deadline: ClaudeWatch retries it
+    assert any("resume FAILED" in m for m in logs)
+    assert fz.stop() is True and procs[1].handle.resumed == 1 and not bf.record_path().exists()
+
+
+def test_cli_resume_reports_partial_failure_and_keeps_the_record(monkeypatch, capsys):
+    rec = {"id": "x", "tag": "t", "owner_pid": 1, "deadline": 1, "procs": [{"pid": 7, "created": 1.0}, {"pid": 8, "created": 1.0}]}
+    bf.record_path().write_text(json.dumps(rec))
+    handles = {7: FakeHandle(), 8: StuckHandle(fails=5)}
+    monkeypatch.setattr(bf, "_pid_matches", lambda pid, created: handles.get(pid))
+    assert bf.main(["resume"]) == 1
+    assert [e["pid"] for e in bf.read_record()["procs"]] == [8] and handles[7].resumed == 1
+    assert "FAILED" in capsys.readouterr().out
+
+
+def test_stale_record_with_a_failed_resume_blocks_a_new_freeze(monkeypatch):
+    rec = {"id": "old", "tag": "dead", "owner_pid": 1, "owner_created": 1.0, "started": 0, "deadline": 1,
+           "procs": [{"pid": 77, "created": 5.0, "name": "cl.exe"}]}
+    bf.record_path().write_text(json.dumps(rec))
+    monkeypatch.setattr(bf, "_holder_alive", lambda r: False)
+    monkeypatch.setattr(bf, "_pid_matches", lambda pid, created: StuckHandle(fails=5))
+    procs = [P(10, 99, "cl.exe", "cl", LANE)]
+    with bf.build_freeze("next", lister=lambda: procs, log=lambda m: None) as fz:
+        assert fz is None and procs[0].handle.suspended == 0
+    assert [e["pid"] for e in bf.read_record()["procs"]] == [77]
+
+
+def test_watchdog_keeps_the_record_when_a_resume_fails_and_retries_next_pass(tmp_path):
+    """Astra #138: a failed resume after a holder crash must not delete build-freeze.json and report success."""
+    p = wd.Paths(tmp_path)
+    p.state.mkdir(parents=True)
+    rec = {"tag": "crash", "owner_pid": 4242, "owner_created": 50.0, "started": 1000, "deadline": 1180,
+           "procs": [{"pid": 7, "created": 60.0}, {"pid": 8, "created": 61.0}]}
+    f = p.state / "build-freeze.json"
+    f.write_text(json.dumps(rec))
+    alive = lambda pid, cr: pid in (7, 8)  # noqa: E731                          # holder gone, both builds still there
+    ok, txt = wd.act_build_freeze_resume(p, now=1100, created=lambda pid: None, resume=lambda pid: pid == 7, alive=alive)
+    assert ok is False and "FAILED" in txt and f.exists()
+    assert [e["pid"] for e in json.loads(f.read_text())["procs"]] == [8]
+    ok, txt = wd.act_build_freeze_resume(p, now=1100, created=lambda pid: None, resume=lambda pid: True, alive=alive)
+    assert ok is True and "resumed 1/1" in txt and not f.exists()
