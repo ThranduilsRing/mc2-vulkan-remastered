@@ -68,10 +68,10 @@ TEST_CASE("mp ui #120 campaign FileName read is checked")
 	char good[8] = "a.fit";
 	char empty[8] = {};
 	char unterminated[4] = {'a', 'b', 'c', 'd'};
-	CHECK(fitStringUsable(0, good, sizeof(good)));
-	CHECK_FALSE(fitStringUsable(1, good, sizeof(good)));
-	CHECK_FALSE(fitStringUsable(0, empty, sizeof(empty)));
-	CHECK_FALSE(fitStringUsable(0, unterminated, sizeof(unterminated)));
+	CHECK(fitStringUsable(0, std::string_view(good, sizeof(good))));
+	CHECK_FALSE(fitStringUsable(1, std::string_view(good, sizeof(good))));
+	CHECK_FALSE(fitStringUsable(0, std::string_view(empty, sizeof(empty))));
+	CHECK_FALSE(fitStringUsable(0, std::string_view(unterminated, sizeof(unterminated))));
 	const auto cpp = source("code/mploadmap.cpp");
 	CHECK_MESSAGE(has(cpp, "fitStringUsable("), "mploadmap.cpp must check the FileName read");
 }
