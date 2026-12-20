@@ -1210,3 +1210,19 @@ TEST_CASE("mech save decode rejects counts that would index past the fixed array
 #undef ARTILLERY_MEMBERS
 #undef CARNAGE_MEMBERS
 #undef BASE_MEMBERS
+
+TEST_CASE("mech decode rejects pathLockLength beyond pathLockList (Astra 12-19 #79)") {
+    using namespace mc2::save;
+    MechRecord sample;
+    sample.value.screenPos = Stuff::Vector4D(0, 0, 0, 0);
+    sample.value.objectClass = BATTLEMECH; sample.value.handle = 1;
+    MechRecord decoded;
+    for (const int n : {0, MAX_LOCK_RANGE}) {
+        sample.value.pathLockLength = n;
+        CHECK(decodeTaggedRecord(encodeTaggedRecord(sample, mechTag), decoded, mechTag));
+    }
+    for (const int n : {MAX_LOCK_RANGE + 1, -1, INT32_MAX}) {
+        sample.value.pathLockLength = n;
+        CHECK_FALSE(decodeTaggedRecord(encodeTaggedRecord(sample, mechTag), decoded, mechTag));
+    }
+}
