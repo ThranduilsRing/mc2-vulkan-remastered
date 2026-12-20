@@ -250,9 +250,29 @@ void Mission::updateMissionTest(bool report) {
             }
             return;
         }
-        float gx = 0.0f, gy = 0.0f;
-        if (!gotoSpec.empty() && eye && !eye->inMovieMode && std::sscanf(gotoSpec.c_str(), "%f,%f", &gx, &gy) == 2 &&
-            (gotoTick++ % 900) == 0) {
+        // "x,y" or a route "x,y;x,y;...": the lance walks the points in order, advancing when any home mech is within 60 of the current one.
+        std::vector<std::pair<float, float>> route;
+        for (size_t at = 0; at < gotoSpec.size();) {
+            const size_t end = std::min(gotoSpec.find(';', at), gotoSpec.size());
+            float px = 0.0f, py = 0.0f;
+            if (std::sscanf(gotoSpec.substr(at, end - at).c_str(), "%f,%f", &px, &py) == 2) route.emplace_back(px, py);
+            at = end + 1;
+        }
+        static size_t routeIndex = 0;
+        if (!route.empty() && eye && !eye->inMovieMode && (gotoTick++ % 900) == 0) {
+            const size_t last = route.size() - 1;
+            routeIndex = std::min(routeIndex, last);
+            for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
+                BattleMech* pM = ObjectManager->getMech(mi);
+                if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
+                const glm::vec3 near = pM->getPosition();
+                const auto [cx, cy] = route[routeIndex];
+                if (routeIndex < last && std::hypot(near.x - cx, near.y - cy) < 60.0f) {
+                    ++routeIndex;
+                    break;
+                }
+            }
+            const auto [gx, gy] = route[routeIndex];
             for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
                 BattleMech* pM = ObjectManager->getMech(mi);
                 if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
@@ -263,8 +283,9 @@ void Mission::updateMissionTest(bool report) {
                 const glm::vec3 pos = pM->getPosition();
                 if (std::hypot(pos.x - gx, pos.y - gy) < 60.0f) continue;
                 pilot->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, goal, -1, TACORDER_PARAM_RUN);
-                if (mc2_diag::tagRequested("MISSION_GOTO")) mc2::fmt::print_err("[MISSION_GOTO v1] mech={} from={:.0f},{:.0f} to={:.0f},{:.0f}\n",
-                    mi, pos.x, pos.y, gx, gy);
+                if (mc2_diag::tagRequested("MISSION_GOTO")) mc2::fmt::print_err("[MISSION_GOTO v1] mech={} leg={}/{} from={:.0f},{:.0f} to={:.0f},{:.0f}
+",
+                    mi, routeIndex + 1, route.size(), pos.x, pos.y, gx, gy);
             }
         }
         return;

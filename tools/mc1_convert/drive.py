@@ -7,7 +7,7 @@ writes them beside the mission as mc1_<stem>.drive.json. It never touches the .f
 decides the objectives.
 
 File format ({"<stem>": {...}}): "goto" = "X,Y" of the first target (what tools/play_mission.py --goto takes);
-"targets" = ordered list of {objective, kind, x, y, ref}, kind = destroy | capture | area | group | part | marker.
+"route" = every target as "X,Y;X,Y;..." (the engine walks it in order, MC2_PLAY_MISSION_GOTO); "targets" = ordered list of {objective, kind, x, y, ref}, kind = destroy | capture | area | group | part | marker.
 """
 
 from __future__ import annotations
@@ -152,6 +152,7 @@ def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | No
         return None
     rounded = [{**t, "x": round(t["x"], 1), "y": round(t["y"], 1)} for t in targets]
     first = rounded[0]
-    path.write_text(json.dumps({stem: {"goto": f"{first['x']:g},{first['y']:g}", "targets": rounded}}, indent=1) + "\n",
+    route = ";".join(f"{t['x']:g},{t['y']:g}" for t in rounded)
+    path.write_text(json.dumps({stem: {"goto": f"{first['x']:g},{first['y']:g}", "route": route, "targets": rounded}}, indent=1) + "\n",
                     encoding="utf-8")
     return path
