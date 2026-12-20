@@ -17,6 +17,7 @@
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 
+#include <algorithm>
 #include <format>
 
 mc2::career::RosterFacts LogisticsData::careerRoster()
@@ -54,21 +55,34 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 	return {};
 }
 
-// GAMEPLAY-18.3 r4: the starter lance for a random company: the cheapest stock BattleMechs, each seated with a free pilot and put in the
-// force group. Runs at the start, and again at the board if the roster was ever emptied (a loaded r3 save, sales): no dead end.
+// GAMEPLAY-18.3 r5: the starter lance for a random company: the cheapest stock BattleMechs, each seated with a pilot that is alive, available
+// and free, and put in the force group. Idempotent: the grant is planned first, and when it cannot make the roster deployable nothing is
+// changed (no mech without a pilot is ever added). Called at company start and on board entry, never per frame.
 bool LogisticsData::ensureCareerRoster()
 {
 	namespace cr = mc2::career;
 	if ( !cr::needsStarterLance( career.order, careerRoster() ) ) return true;
+	std::vector<LogisticsPilot*> seatable;
+	for ( auto& pilot : pilots )
+	{
+		if ( !pilot.isAvailable() ) continue;   // dead or unavailable pilots are never seated
+		const bool seated = std::any_of( inventory.begin(), inventory.end(),
+			[&]( const auto& m ) { LogisticsPilot* p = m->getPilot(); return p && p->getID() == pilot.getID(); } );
+		if ( !seated ) seatable.push_back( &pilot );
+	}
 	std::vector<cr::VariantFact> facts;
 	for ( const auto& v : variants )
 		facts.push_back( { v->getCost(), v->getChassis() && v->getChassis()->isVehicle(), v->isAvailable() } );
-	long granted = 0;
-	for ( const std::size_t at : cr::pickStarterLance( facts ) )
+	const auto plan = cr::planStarterGrant( career.order, careerRoster(), facts, seatable.size() );
+	if ( plan.empty() )
 	{
-		LogisticsPilot* pilot = getFirstAvailablePilot().transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
-		if ( !pilot ) break;
-		addMechToInventory( variants[at].get(), pilot, 0 );   // 0 = not in a force group yet
+		MC2_LOG(Core, Warn, "[CAREER v1] event=starter_lance_unavailable variants={} free_pilots={}", facts.size(), seatable.size());
+		return false;
+	}
+	long granted = 0;
+	for ( const std::size_t at : plan )
+	{
+		addMechToInventory( variants[at].get(), seatable[static_cast<std::size_t>( granted )], 0 );   // 0 = not in a force group yet
 		LogisticsMech* mech = inventory.back().get();
 		if ( canAddMechToForceGroup( mech ) ) addMechToForceGroup( mech, static_cast<int>( granted ) + 1 );   // force group slots start at 1
 		++granted;
@@ -88,8 +102,8 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 {
 	namespace cr = mc2::career;
 	if ( !career.active() || !missionInfo ) return {};
-	// Never offer what the roster cannot deploy: a company with nothing to field is given its starter lance, and with none possible no board.
-	if ( ( career.phase == cr::Phase::board || career.phase == cr::Phase::settled ) && !ensureCareerRoster() ) return {};
+	// Never offer what the roster cannot deploy. Pure read (called every frame): the starter grant runs at start and on board entry only.
+	if ( ( career.phase == cr::Phase::board || career.phase == cr::Phase::settled ) && !cr::rosterDeployable( careerRoster() ) ) return {};
 	const auto catalog = cr::approvedSources( cr::qualifyMounted() );
 	if ( career.order == cr::Order::random ) return cr::RandomContractGenerator( catalog ).offers( career );   // GAMEPLAY-18.12
 	std::vector<std::string> available;
