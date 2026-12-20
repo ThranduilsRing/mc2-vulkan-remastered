@@ -58,6 +58,8 @@ TEST_CASE("cockpit glb: draws put glass last, transforms bake, attach bone and e
     CHECK(m.materials[0].roughness == doctest::Approx(0.4f));
     CHECK(m.vertices[0].pos[1] == doctest::Approx(2.0f));   // the root node's translation is baked in
     CHECK(m.boundsMax[1] == doctest::Approx(3.0f));
+    // POSITION-only: the z=1 counter-clockwise triangle gets a +Z face normal (translation does not rotate it).
+    for (const auto& v : m.vertices) { CHECK(v.nrm[0] == doctest::Approx(0.0f)); CHECK(v.nrm[1] == doctest::Approx(0.0f)); CHECK(v.nrm[2] == doctest::Approx(1.0f)); }
 }
 
 TEST_CASE("cockpit glb: malformed files are refused with a reason") {
@@ -149,6 +151,40 @@ TEST_CASE("cockpit glb: the index cap holds across mesh instances") {
     std::string one = j;
     one.replace(one.find("\"nodes\":[0,1]"), 13, "\"nodes\":[0]");
     CHECK(mc2::cockpit::parseGlb(makeGlb(one, bin), false).has_value());
+}
+
+TEST_CASE("cockpit glb: node cycles, duplicate edges and oversized enum fields are refused") {
+    const auto refused = [](const std::string& from, const std::string& to) {
+        std::string j = kJson;
+        j.replace(j.find(from), from.size(), to);
+        const auto r = mc2::cockpit::parseGlb(makeGlb(j, triBin()), false);
+        REQUIRE_FALSE(r.has_value());
+        CHECK_FALSE(r.error().empty());
+    };
+    refused("{\"mesh\":0}", "{\"mesh\":0,\"children\":[1]}");                     // node 1 is its own child
+    refused("\"children\":[1,2]", "\"children\":[0]");                              // root is its own child
+    refused("\"children\":[1,2]", "\"children\":[1,1,1,1,1,1,1,1]");               // one node referenced many times
+    refused("\"scene\":0", "\"scene\":4294967296");                                 // 2^32 must not narrow to scene 0
+    refused("\"POSITION\":0},\"material\":1", "\"POSITION\":0,\"x\":0},\"mode\":4294967300,\"material\":1");   // 2^32+4 must not become triangles
+    refused("\"material\":1}]}", "\"material\":4294967297}]}");                     // 2^32+1 must not select material 1
+    // A self-referencing node with thousands of child entries is refused up front, not after allocating them.
+    std::string many = "[";
+    for (int i = 0; i < 20000; ++i) many += i ? ",1" : "1";
+    refused("{\"mesh\":0}", "{\"mesh\":0,\"children\":" + many + "]}");
+}
+
+TEST_CASE("cockpit glb: missing normals follow the triangle winding") {
+    // Clockwise winding (indices 0,2,1) of the z=1 triangle faces -Z.
+    std::vector<uint8_t> bin = triBin();
+    const uint8_t idx[3] = {0, 2, 1};
+    bin.insert(bin.end(), idx, idx + 3);
+    const char* j = R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+"bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":3}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"}]})";
+    const auto r = mc2::cockpit::parseGlb(makeGlb(j, bin), false);
+    REQUIRE(r.has_value());
+    for (const auto& v : r->vertices) CHECK(v.nrm[2] == doctest::Approx(-1.0f));
 }
 
 TEST_CASE("cockpit glb: tonnage picks the kit") {
