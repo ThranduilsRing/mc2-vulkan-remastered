@@ -157,13 +157,32 @@ def simplify_bark(attrs, idx, target_tris, abs_err, with_attrs=True, sloppy_ok=F
     return out[:c].copy(), False
 
 
-def dedupe_tris(pos, idx):
+def dedupe_tris(pos, idx, uv=None):
     """Drop coincident triangles (same welded vertex triple, either winding). Some source bark
-    carries every face twice (4 faces per edge), which meshopt classes non-manifold and locks."""
-    _, inv = np.unique(np.round(pos, 4), axis=0, return_inverse=True)
+    carries every face twice (4 faces per edge), which meshopt classes non-manifold and locks.
+    With uv, vertices weld on position and uv, so a kept copy shades exactly like the dropped one."""
+    key = np.round(pos, 4) if uv is None else np.hstack([np.round(pos, 4), np.round(uv, 4)])
+    _, inv = np.unique(key, axis=0, return_inverse=True)
     t = np.sort(inv.ravel()[idx.reshape(-1, 3)], axis=1)
     _, first = np.unique(t, axis=0, return_index=True)
     return idx.reshape(-1, 3)[np.sort(first)].ravel().copy()
+
+
+def dedup_lod0(source, texdir, out, log=print):
+    """Write LOD0 with coincident duplicate triangles removed (PERF-TREES S6 r3). Doubled faces
+    rasterize the same pixels twice on a doubleSided material, so the output is pixel-identical.
+    -> dict(per-primitive before/after tris)"""
+    m0 = load(source, texdir)
+    rows, meshes = [], []
+    for m in m0['meshes']:
+        uv = m['attrs'].get('TEXCOORD_0')
+        idx = dedupe_tris(m['attrs']['POSITION'], m['idx'], uv)
+        rows.append(dict(node=m['node'], cls=m['cls'], before=len(m['idx']) // 3, after=len(idx) // 3))
+        meshes.append(dict(m, idx=idx))
+    write_level(m0, meshes, Path(out))
+    rep = dict(source=str(source), prims=rows, before=sum(r['before'] for r in rows), after=sum(r['after'] for r in rows))
+    log(f"dedup lod0 {Path(source).name}: {rep['before']} -> {rep['after']} tris")
+    return rep
 
 
 def drop_degenerate(attrs, idx):
@@ -523,7 +542,7 @@ def cook(source, texdir, outdir, sheet=False, log=print):
         lvl[L] = out
     # write + read back (the gates measure the files, not the in-memory arrays)
     models = {0: m0}
-    shutil.copyfile(source, outdir / stem.format('lod0'))
+    dedup_lod0(source, texdir, outdir / stem.format('lod0'), log=log)
     for L in range(1, 5):
         p = outdir / stem.format(LEVELS[L])
         if L >= 3:
@@ -1130,6 +1149,9 @@ if __name__ == '__main__':
         if rep['killed']:
             print(f'KILL: {rep["species"]} p95 {(rep.get("pass3_sigma_fit") or rep["pass2_gain_fit"])["p95_hit"]:.3f} > {TET_KILL_P95}')
         sys.exit(3 if rep['killed'] else 0)
+    if '--dedup-lod0' in sys.argv:
+        r = dedup_lod0(sys.argv[1], sys.argv[2], sys.argv[3])
+        sys.exit(0)
     if '--mid-lod' in sys.argv:
         k = sys.argv.index('--mid-lod') + 1
         share = float(sys.argv[k]) if k < len(sys.argv) and not sys.argv[k].startswith('--') else MID_SHARE
