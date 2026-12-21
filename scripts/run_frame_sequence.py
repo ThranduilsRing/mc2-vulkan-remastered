@@ -23,12 +23,13 @@ import run_visual_capture as rvc  # noqa: E402
 from smoke_lib import nofocus, render_resolution  # noqa: E402
 
 
-def pan_spec(pose: dict, frames: int, drot: float, dpos: "tuple[float, float]", start_frame: int) -> str:
-    """The MC2_CAMERA_PARK string for a start pose (a bookmark) panning by drot degrees and dpos world units over `frames` captures."""
+def pan_spec(pose: dict, frames: int, drot: float, dpos: "tuple[float, float]", start_frame: int, span: int = 0) -> str:
+    """The MC2_CAMERA_PARK string for a start pose (a bookmark) panning by drot degrees and dpos world units over `frames` captures
+    (span > 0: continuously over `span` render frames, the camera moving every frame as in play)."""
     x, y = float(pose["pos"][0]), float(pose["pos"][1])
     rot, proj, alt = float(pose["rot"]), float(pose["proj"]), float(pose["alt"])
     return (f"{x:.4f},{y:.4f},{rot:.4f},{proj:.4f},{alt:.4f}@{start_frame}>"
-            f"{x + dpos[0]:.4f},{y + dpos[1]:.4f},{rot + drot:.4f},{proj:.4f},{alt:.4f}+{frames}")
+            f"{x + dpos[0]:.4f},{y + dpos[1]:.4f},{rot + drot:.4f},{proj:.4f},{alt:.4f}+{frames}" + (f"~{span}" if span > 0 else ""))
 
 
 def frame_diffs(pngs: "list[Path]") -> "list[dict]":
@@ -92,7 +93,7 @@ def main() -> int:
         if not marks:
             raise SystemExit(f"[seq] no poses in {a.bookmarks}")
         dx, dy = (float(v) for v in a.dpos.split(","))
-        spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame) + (f"~{a.span}" if a.span > 0 else "")
+        spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame, a.span)
         declared = {"MC2_CAMERA_PARK": spec}
     if a.commands:
         a.out_dir.mkdir(parents=True, exist_ok=True)

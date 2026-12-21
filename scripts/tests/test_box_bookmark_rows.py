@@ -34,6 +34,13 @@ def test_pan_spec_round_trips_the_park_grammar():
     assert head == "1.0000,2.0000,10.0000,50.0000,900.0000" and tail == "6.0000,-3.0000,50.0000,50.0000,900.0000+30"
 
 
+def test_pan_spec_continuous_span_suffix():
+    """--span S asks the engine to move the camera every render frame over S frames (gos_visual_capture.cpp parses `+N~S`)."""
+    pose = {"pos": [1, 2, 3], "rot": 10, "proj": 50, "alt": 900}
+    assert rfs.pan_spec(pose, 30, 0, (120, 0), 400, 120).endswith("+30~120")
+    assert "~" not in rfs.pan_spec(pose, 30, 0, (120, 0), 400)
+
+
 def test_default_ab_set_includes_low_oblique_pulled_back_poses():
     """The owner camera is 360 azimuth, 10-90 deg elevation, low-angle/cinematic: the default A/B must not be overhead-only."""
     import re
