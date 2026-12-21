@@ -73,15 +73,18 @@ inline void objectRowBounds(const ObjectMesh& m, int y, Vec3& lo, Vec3& hi) {
 }
 
 // Brings `m` (built for the same side/visual/spacing) to the new heights. Compares every vertex height and quad diagonal: exact without a patch list.
-inline ObjectMeshDelta patchObjectMesh(ObjectMesh& m, std::span<const float> height, std::span<const float> raw) {
+// `only` (vertex rect) limits the compare to where the heights can have changed; the caller guarantees nothing outside it did.
+inline ObjectMeshDelta patchObjectMesh(ObjectMesh& m, std::span<const float> height, std::span<const float> raw, const TexelRect* only = nullptr) {
     ObjectMeshDelta d;
     const int side = m.side;
+    const int vx0 = only ? (std::max)(0, only->x0) : 0, vx1 = only ? (std::min)(side - 1, only->x1) : side - 1;
+    const int vy0 = only ? (std::max)(0, only->y0) : 0, vy1 = only ? (std::min)(side - 1, only->y1) : side - 1;
     size_t vLo = SIZE_MAX, vHi = 0;
     int rLo = side, rHi = -1;
-    for (int ay = 0; ay < side; ++ay) {
+    for (int ay = vy0; ay <= vy1; ++ay) {
         const size_t rowBase = static_cast<size_t>(ay) * side;
         bool rowChanged = false;
-        for (int ax = 0; ax < side; ++ax) {
+        for (int ax = vx0; ax <= vx1; ++ax) {
             const size_t v = rowBase + ax;
             if (m.positions[v * 3 + 2] == height[v]) continue;
             m.positions[v * 3 + 2] = height[v];
@@ -92,8 +95,8 @@ inline ObjectMeshDelta patchObjectMesh(ObjectMesh& m, std::span<const float> hei
     }
     size_t qLo = SIZE_MAX, qHi = 0;
     if (m.visual) {
-        for (int ay = 0; ay < side - 1; ++ay)
-            for (int ax = 0; ax < side - 1; ++ax) {
+        for (int ay = (std::max)(0, vy0 - 1); ay <= (std::min)(side - 2, vy1); ++ay)
+            for (int ax = (std::max)(0, vx0 - 1); ax <= (std::min)(side - 2, vx1); ++ax) {
                 const size_t q = static_cast<size_t>(ax) + static_cast<size_t>(ay) * (side - 1);
                 uint32_t* out = m.indices.data() + q * 6;
                 const bool first = objectQuadFirstSplit(true, raw, side, ax, ay);

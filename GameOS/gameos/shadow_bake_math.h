@@ -254,11 +254,9 @@ inline float visualCliffHeight(std::span<const float> source, int side, int x, i
     return cliffFilteredHeight(c, n + s + e + w, at(-2, -2) + at(2, -2) + at(-2, 2) + at(2, 2), rise);
 }
 
-inline std::vector<float> maskHeightGrid(std::span<const float> source, int sourceSide, int maskTexels, bool visual = false,
-                                       std::span<const float> coarse = {}, float blend = 1.0f) {
-    if (sourceSide < 2 || source.size() < static_cast<size_t>(sourceSide) * sourceSide || maskTexels < 1) return {};
-    const int side = (std::min)(sourceSide, maskTexels + 1);
-    std::vector<float> out(static_cast<size_t>(side) * side);
+// Fills out[] (side*side, side = min(sourceSide, maskTexels+1)) for the texels in [x0,x1]x[y0,y1]; the one place the sampling arithmetic lives.
+inline void maskHeightRows(std::span<float> out, std::span<const float> source, int sourceSide, int side, bool visual, std::span<const float> coarse,
+                           float blend, int x0, int y0, int x1, int y1) {
     const double scale = static_cast<double>(sourceSide - 1) / (side - 1);
     const auto at = [&](int x, int y) {
         if (!visual) return source[static_cast<size_t>(y) * sourceSide + x];
@@ -274,11 +272,11 @@ inline std::vector<float> maskHeightGrid(std::span<const float> source, int sour
         const int edge = (std::min)({x, y, sourceSide - 1 - x, sourceSide - 1 - y});
         return hc + (fine - hc) * std::clamp(blend, 0.0f, 1.0f) * std::clamp(static_cast<float>(edge) * 0.125f, 0.0f, 1.0f);
     };
-    for (int y = 0; y < side; ++y) {
+    for (int y = y0; y <= y1; ++y) {
         const double gy = y * scale;
         const int iy = (std::min)(static_cast<int>(gy), sourceSide - 2);
         const float fy = static_cast<float>(gy - iy);
-        for (int x = 0; x < side; ++x) {
+        for (int x = x0; x <= x1; ++x) {
             const double gx = x * scale;
             const int ix = (std::min)(static_cast<int>(gx), sourceSide - 2);
             const float fx = static_cast<float>(gx - ix);
@@ -288,8 +286,49 @@ inline std::vector<float> maskHeightGrid(std::span<const float> source, int sour
             out[static_cast<size_t>(y) * side + x] = a + fy * (b - a);
         }
     }
+}
+
+inline std::vector<float> maskHeightGrid(std::span<const float> source, int sourceSide, int maskTexels, bool visual = false,
+                                       std::span<const float> coarse = {}, float blend = 1.0f) {
+    if (sourceSide < 2 || source.size() < static_cast<size_t>(sourceSide) * sourceSide || maskTexels < 1) return {};
+    const int side = (std::min)(sourceSide, maskTexels + 1);
+    std::vector<float> out(static_cast<size_t>(side) * side);
+    maskHeightRows(out, source, sourceSide, side, visual, coarse, blend, 0, 0, side - 1, side - 1);
     return out;
 }
+
+// Full-resolution grid (side == sourceSide) only: the texels a coarse height patch [px0,px1]x[py0,py1] can change, as a clamped texel rect.
+// A visual texel reads its source within 2 (cliff taps) and the coarse cell it sits in (4 texels), so 4 texels of margin cover both.
+struct TexelRect { int x0, y0, x1, y1; };
+inline TexelRect heightPatchTexels(int px0, int py0, int px1, int py1, int side, bool visual) {
+    const int scale = visual ? 4 : 1, margin = visual ? 4 : 0;
+    return {(std::max)(0, px0 * scale - margin), (std::max)(0, py0 * scale - margin), (std::min)(side - 1, px1 * scale + margin),
+            (std::min)(side - 1, py1 * scale + margin)};
+}
+
+// Recomputes just `r` of a grid previously produced by maskHeightGrid(source, sourceSide, sourceSide - 1, ...); bit-identical to a full recompute
+// when only the coarse patch behind `r` changed since.
+inline void maskHeightRegion(std::vector<float>& grid, std::span<const float> source, int sourceSide, bool visual, std::span<const float> coarse,
+                             float blend, const TexelRect& r) {
+    if (grid.size() < static_cast<size_t>(sourceSide) * sourceSide || r.x1 < r.x0 || r.y1 < r.y0) return;
+    maskHeightRows(grid, source, sourceSide, sourceSide, visual, coarse, blend, r.x0, r.y0, r.x1, r.y1);
+}
+
+// Which coarse height edits a cached derivation has seen. The store hands each patch out once and counts them (patchSerial); the region path is
+// only exact when every patch since the last full compute was claimed here, otherwise the caller recomputes in full.
+struct HeightEditTracker {
+    uint64_t baseSerial = 0, claimed = 0;
+    bool any = false;
+    int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
+    void add(int px0, int py0, int px1, int py1) {
+        ++claimed;
+        x0 = any ? (std::min)(x0, px0) : px0; y0 = any ? (std::min)(y0, py0) : py0;
+        x1 = any ? (std::max)(x1, px1) : px1; y1 = any ? (std::max)(y1, py1) : py1;
+        any = true;
+    }
+    bool exactFor(uint64_t serial) const { return serial - baseSerial == claimed; }
+    void reset(uint64_t serial) { baseSerial = serial; claimed = 0; any = false; }
+};
 
 // Terrain-edit invalidation. A patch's shadow reach covers the heights it had BEFORE the edit as well as the ones it has now:
 // lowering a ridge must clear the shadow the old ridge cast. `scale` is fine-grid vertices per coarse vertex (1 or 4).

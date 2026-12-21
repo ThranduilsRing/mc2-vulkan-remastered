@@ -208,6 +208,17 @@ private:
     int mapSide_ = 0, heightSide_ = 0;
     float heightSpacing_ = 0.0f;
     std::vector<float> heights_;
+    // What heights_ / the object-map mesh were derived from, and the coarse patches claimed since: a patch recomputes only its own texels.
+    struct HeightStamp {
+        uint64_t generation = ~0ull, visualVersion = ~0ull;
+        int side = 0;
+        bool visual = false;
+        float blend = 0.0f;
+        bool operator==(const HeightStamp&) const = default;
+    };
+    HeightStamp heightsStamp_, meshStamp_;
+    mc2shadow::HeightEditTracker heightEdits_, meshEdits_;
+    std::vector<float> rowTop_, rowMin_;   // per-row extremes of heights_' first plane, so a region edit rescans only its rows
     uint64_t readHeightVersion_ = ~0ull;
     std::vector<GpuStaticPropInstance> leaves_;
     struct TypeBounds { float mn[3], mx[3]; bool valid; };

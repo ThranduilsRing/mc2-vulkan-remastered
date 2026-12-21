@@ -103,6 +103,7 @@ bool TerrainFieldStore::patchHeight(const float* rows, int originX, int originY,
         patches_.clear();
         patches_.push_back({0, 0, mapSide_ - 1, mapSide_ - 1});
     }
+    ++patchSerial_;
     heightVersion_ = nextVersion();
     return true;
 }
