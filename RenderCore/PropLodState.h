@@ -129,11 +129,13 @@ inline void propLodApplyTriangleBudget(std::span<float> dist, std::span<const ui
     }
 }
 
-// Tunable: cap the LOD0 -> LOD1 switch at `cap` (projected 2160p-reference distance; 0 or less = unchanged; the shipped default 400 is the authored stock switch). Farther levels stay
-// increasing (each at least 1% past the one before), so the chain is never cut by the cap.
+// Tunable: cap the LOD0 -> LOD1 switch at `cap` (projected 2160p-reference distance; 0 or less = unchanged). Farther levels are touched only when the cap
+// actually moved the first switch; then they stay increasing (each at least 1% past the one before), so the chain is never cut by the cap.
 inline void propLodCapFirstSwitch(std::span<float> dist, float cap) {
     if (!(cap > 0.0f) || dist.size() < 2 || !(dist[1] > 0.0f)) return;
-    dist[1] = (std::min)(dist[1], (std::max)(cap, dist[0] * 1.01f));
+    const float capped = (std::min)(dist[1], (std::max)(cap, dist[0] * 1.01f));
+    if (capped == dist[1]) return;
+    dist[1] = capped;
     for (size_t k = 2; k < dist.size(); ++k)
         if (dist[k] > 0.0f) dist[k] = (std::max)(dist[k], dist[k - 1] * 1.01f);
 }
