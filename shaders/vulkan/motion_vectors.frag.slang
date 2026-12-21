@@ -63,6 +63,20 @@ FSOut main([[vk::location(0)]] float2 TexCoord, float4 fragCoord : SV_Position)
         if (objectMotion.x < 1000.0) {
             motion = objectMotion;
             reactive = 1.0;   // moving units must not accumulate history
+        } else {
+            // Halo: the unit's cast shadow lands on static terrain that the camera vector calls unchanged, so history would
+            // trail it. Taps mirror RenderCore::temporal::moverHaloTap (3 rings x 8 dirs, radii 8/20/40 render px).
+            const float radii[3] = {8.0, 20.0, 40.0};
+            uint tw, th;
+            objectMv.GetDimensions(tw, th);
+            int2 size = int2(tw, th);
+            [unroll] for (int ring = 0; ring < 3; ++ring) {
+                [unroll] for (int dir = 0; dir < 8; ++dir) {
+                    float a = 6.2831853 * (float(dir) + ((ring & 1) != 0 ? 0.5 : 0.0)) / 8.0;
+                    int2 p = clamp(int2(fragCoord.xy + radii[ring] * float2(cos(a), sin(a))), int2(0), size - 1);
+                    if (objectMv.Load(int3(p, 0)).x < 1000.0) reactive = 0.7;
+                }
+            }
         }
     }
     if ((u.objectValid & 2u) != 0u) {

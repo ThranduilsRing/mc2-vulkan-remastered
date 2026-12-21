@@ -153,4 +153,19 @@ inline void motionVector(const float reproj[16], const float uv[2], float depth,
     out[1] = 0.5f * o[1] / o[3] + 0.5f - (uv[1] - 0.5f * jClip[1]);
 }
 
+// Reactive halo around moving units (mirrors motion_vectors.frag). A mech's cast shadow falls on static terrain whose camera
+// vector says "unchanged", so temporal history drags the shadow behind the mover. Pixels within kMoverHaloMaxRadiusPx (render
+// pixels) of a unit's object vector get kMoverHaloReactive so the resolve discounts history there; the unit itself stays 1.0.
+constexpr int kMoverHaloRings = 3;
+constexpr int kMoverHaloDirs = 8;
+constexpr float kMoverHaloRadiiPx[kMoverHaloRings] = {8.0f, 20.0f, 40.0f};
+constexpr float kMoverHaloMaxRadiusPx = 40.0f;
+constexpr float kMoverHaloReactive = 0.7f;
+inline void moverHaloTap(int i, float out[2]) {
+    const int ring = i / kMoverHaloDirs, dir = i % kMoverHaloDirs;
+    const float a = 6.2831853f * (static_cast<float>(dir) + 0.5f * static_cast<float>(ring & 1)) / static_cast<float>(kMoverHaloDirs);
+    out[0] = kMoverHaloRadiiPx[ring] * std::cos(a);
+    out[1] = kMoverHaloRadiiPx[ring] * std::sin(a);
+}
+
 }  // namespace RenderCore::temporal
