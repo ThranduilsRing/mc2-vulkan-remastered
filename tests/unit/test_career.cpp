@@ -117,13 +117,13 @@ TEST_CASE("Career v2: settle records a won mission once; a loss records nothing"
     REQUIRE(s.accept(generator.offers(s).at(0)));
     REQUIRE(s.launch(catalog[0]));
     REQUIRE(s.finish(s.contract->id, {false, 0}));
-    REQUIRE(s.settle(s.contract->id));
+    REQUIRE(payAndSettle(s, s.contract->id));
     CHECK(s.completed.empty());
     for (int i = 0; i < 2; ++i) {
         REQUIRE(s.accept(generator.offers(s).at(0)));
         REQUIRE(s.launch(catalog[0]));
         REQUIRE(s.finish(s.contract->id, {true, 0}));
-        REQUIRE(s.settle(s.contract->id));
+        REQUIRE(payAndSettle(s, s.contract->id));
     }
     CHECK(s.completed == std::vector<std::string>{"fixture_mission"});
     CHECK(valid(s));
