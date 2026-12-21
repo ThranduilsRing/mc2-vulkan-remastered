@@ -2,13 +2,14 @@
  "mission": "mc2_24",
  "frames": 1000,
  "chain_schema": 2,
- "chain": "e2e8d29042aa9393",
- "full": "970abb0111d32a5b",
- "visible_chain": "92d893e3c9481d7b",
- "sha": "f8e396ee1da7",
+ "chain": "a33769311ba61577",
+ "full": "e5f636f343dadaa0",
+ "visible_chain": "34c55a18db32529c",
+ "sha": "08994a0e864e",
  "seed": "0x8777174C",
  "data_fingerprint": {
   "digest": "83436998c4ddbf5f",
+  "content_digest": "b0434cb5043f616c",
   "inputs": [
    "mission.fst",
    "tgl.fst",
