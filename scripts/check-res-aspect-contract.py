@@ -227,8 +227,12 @@ def rule_c(ctx: Ctx) -> list[str]:
             r"g_hudResClampEnabled\s*,[^;]*?,\s*Width\s*,\s*Height\s*,\s*"
             r"800\s*,\s*600\s*\)\s*;", norm)
         if plan_call:
-            plan_use = (re.search(r"Width\s*=\s*\w+\s*\.\s*logicalW\s*;", norm)
-                        and re.search(r"Height\s*=\s*\w+\s*\.\s*logicalH\s*;", norm))
+            # (a) Width/Height assigned from the plan, or (b) the plan's
+            # logical size passed straight into setScreenMode(...).
+            plan_use = ((re.search(r"Width\s*=\s*\w+\s*\.\s*logicalW\s*;", norm)
+                         and re.search(r"Height\s*=\s*\w+\s*\.\s*logicalH\s*;", norm))
+                        or re.search(r"setScreenMode\s*\(\s*\w+\s*\.\s*logicalW\s*,"
+                                     r"\s*\w+\s*\.\s*logicalH\s*,", norm))
             pol = checklib.strip_comments(ctx.read(PRESENT_POLICY))
             pbody = checklib.find_function_body(pol, r"planScreenMode\s*\(")
             pn = checklib.normalize_ws(pbody) if pbody else ""
@@ -364,7 +368,15 @@ def self_test() -> int:
         t2 = t.replace("planScreenMode(g_hudResClampEnabled", "planScreenMode(false", 1)
         failures.append(("RULE C(ii) plan noclamp", run_all(Ctx({GRAPHICS_MODE: t2}), True)))
         t2 = t.replace("Width = plan.logicalW;", "Width = Width;", 1)
+        t2 = t2.replace("setScreenMode(plan.logicalW, plan.logicalH,",
+                        "setScreenMode(Width, Height,", 1)
         failures.append(("RULE C(ii) plan unused", run_all(Ctx({GRAPHICS_MODE: t2}), True)))
+        # Shape (b) accepted: plan passed straight to setScreenMode, no assignment.
+        t3 = t.replace("setScreenMode(Width, Height,", "setScreenMode(plan.logicalW, plan.logicalH,", 1)
+        if run_all(Ctx({GRAPHICS_MODE: t3}), True) != EXIT_OK:
+            print("res-aspect-contract --self-test: FAIL (setScreenMode(plan.logicalW,"
+                  " plan.logicalH) shape rejected)", file=sys.stderr)
+            return EXIT_VIOLATION
         p = checklib.read_text(PRESENT_POLICY).replace(
             "return {baseW, baseH, 0, 0};", "return {reqW, reqH, 0, 0};", 1)
         failures.append(("RULE C(ii) policy unpin", run_all(Ctx({PRESENT_POLICY: p}), True)))
