@@ -10,6 +10,7 @@ usage: py -3 scripts/deps_guard.py [<tree dir>] [--delete]      (default tree: <
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -108,6 +109,52 @@ def guard_before(tree_path, root=None):
     else:
         print("[DEPS_GUARD] 0 objects with foreign deps", flush=True)
     return len(found)
+
+
+_DRIVE_PATH = re.compile(rb"(?<![A-Za-z0-9])([A-Za-z]):[/\\][A-Za-z0-9_.$-]")
+
+
+def dead_drives(blob):
+    """Drive letters named by path-looking bytes in `blob` (.ninja_deps / CMakeCache.txt) whose root no longer exists."""
+    dead = set()
+    for m in _DRIVE_PATH.finditer(blob):
+        letter = m.group(1).decode().upper()
+        if letter not in dead and not os.path.exists(letter + ":/"):
+            dead.add(letter)
+    return sorted(dead)
+
+
+def drop_dead_drive_state(tree_path):
+    """12-21: the scratch volume F: became D:. Every slot's .ninja_deps still named F:/mc2-deps headers; ninja's stat of them fails with
+    'device not ready', so the build dies before compiling. A tree whose .ninja_deps names a vanished drive loses it (a full header re-scan
+    on the next build); a CMakeCache.txt naming one is dropped so the next configure starts fresh. Returns the list of files dropped."""
+    tree = os.path.abspath(tree_path)
+    dropped = []
+    for name in (".ninja_deps", "CMakeCache.txt"):
+        f = os.path.join(tree, name)
+        try:
+            with open(f, "rb") as fh:
+                blob = fh.read()
+        except OSError:
+            continue
+        dead = dead_drives(blob)
+        if not dead:
+            continue
+        print(f"[DEPS_GUARD] {tree}/{name} names missing drive {dead[0]}: ; dropping it so the next build starts from live paths", flush=True)
+        try:
+            os.remove(f)
+        except OSError as exc:
+            print(f"[DEPS_GUARD] could not delete {f}: {exc}", file=sys.stderr, flush=True)
+            continue
+        dropped.append(name)
+        if name == "CMakeCache.txt":
+            shutil.rmtree(os.path.join(tree, "CMakeFiles"), ignore_errors=True)
+            for r in ("mc2_unit_configure.json",):
+                try:
+                    os.remove(os.path.join(tree, r))
+                except OSError:
+                    pass
+    return dropped
 
 
 def refusal_after(tree_path, root=None):

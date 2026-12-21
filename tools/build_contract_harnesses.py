@@ -24,6 +24,7 @@ import time
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import console_child
+import deps_guard
 from proc import kill_tree as _kill_tree
 import build_tokens
 import configure_ninja as cn
@@ -178,6 +179,7 @@ def prepare_unit_tree(bdir, configure):
     receipt = bdir / "mc2_unit_configure.json"
     signature = json.dumps(configure)
     drop_stale_toolchain_cache(bdir)
+    deps_guard.drop_dead_drive_state(bdir)
     configured = ((bdir / "CMakeCache.txt").is_file() and receipt.is_file()
                   and receipt.read_text(encoding="utf-8") == signature)
     if configured:
@@ -415,6 +417,7 @@ def build_and_run_order_seam(run, cache=False, jobs=None, seam_tree=None, seam_p
     bdir = REPO_ROOT / (seam_tree or ("build-cc-order-seam" if cache else "build64-order-seam"))
     cache_env = None
     if cache:
+        deps_guard.drop_dead_drive_state(bdir)
         cfg, cache_env = cached_configure(REPO_ROOT, bdir, cache_args(str(REPO_ROOT)))
         build = [cmake_exe(), "--build", str(bdir), "--target", "mc2_authored_order_seam",
                  "--parallel", str(jobs or "2").lstrip("j")]

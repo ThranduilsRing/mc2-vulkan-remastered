@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_tokens  # noqa: E402
 import configure_ninja as cn  # noqa: E402
 import console_child  # noqa: E402
+import deps_guard  # noqa: E402
 from bootstrap_worktree_build import cache_args, find_cmake  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "cmake"))
 import build_driver as bd  # noqa: E402
@@ -130,6 +131,7 @@ def build_standalone(src: str, tree: str, target: str, jobs: str, preset=None, k
     print(f"[build_all_targets] standalone {src} -> {tree}" + (" (compile cache)" if cache else ""), flush=True)
     env = None
     if cache:
+        deps_guard.drop_dead_drive_state(tree_abs)
         cache_flags, env = cn.cache_cmake_args(ROOT)
         cfg = [cmake, "-S", src_abs.replace("\\", "/"), "-B", tree_abs.replace("\\", "/"), "-G", "Ninja",
                f"-DCMAKE_MAKE_PROGRAM={cn.NINJA}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo"] + cache_flags

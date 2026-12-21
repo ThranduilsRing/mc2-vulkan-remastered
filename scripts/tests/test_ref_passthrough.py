@@ -35,7 +35,9 @@ def _capture_argv(module, invoke):
         seen.append(argv)
         raise _Stop()
 
-    with patch.object(module.subprocess, "run", fake_run):
+    # saveload_roundtrip streams its child through run_streaming (Popen, 12-20); sim_determinism still uses subprocess.run.
+    target, name = (module, "run_streaming") if hasattr(module, "run_streaming") else (module.subprocess, "run")
+    with patch.object(target, name, fake_run):
         with pytest.raises(_Stop):
             invoke()
     assert seen and seen[0][1].endswith("run_smoke.py")
