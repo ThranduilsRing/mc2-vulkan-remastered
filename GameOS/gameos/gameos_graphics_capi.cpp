@@ -43,12 +43,13 @@ void gosRendererDeleteTexture(DWORD texId)
     getGosRenderer()->deleteTexture(texId);
 }
 
-//
+// Line-list submission.
 void _stdcall gos_DrawLines(gos_VERTEX* Vertices, int NumVertices)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DrawLines");
-    gosASSERT(g_gos_renderer);
-    g_gos_renderer->drawLines(Vertices, NumVertices);
+    gosRenderer* const renderer = g_gos_renderer;
+    gosASSERT(renderer);
+    renderer->drawLines(Vertices, NumVertices);
 }
 void _stdcall gos_DrawPoints(gos_VERTEX* Vertices, int NumVertices)
 {
@@ -200,18 +201,21 @@ DWORD __stdcall gos_NewEmptyTexture( gos_TextureFormat Format, const char* Name,
 
     return g_gos_renderer->addTexture(ptex);
 }
+// Prepares a freshly built texture and hands it to the renderer; a texture that cannot
+// be prepared is a fatal asset error.
+static DWORD registerPreparedTexture(gosTexture* texture)
+{
+    if (texture->prepareSource())
+        return g_gos_renderer->addTexture(texture);
+    STOP(("Failed to create texture\n"));
+    return INVALID_TEXTURE_ID;
+}
+
 DWORD __stdcall gos_NewTextureFromMemory( gos_TextureFormat Format, const char* FileName, BYTE* pBitmap, DWORD Size, DWORD Hints/*=0*/, gos_RebuildFunction pFunc/*=0*/, void *pInstance/*=0*/)
 {
     mc2::overlap::requireOwner(mc2::overlap::Owner::Render, "gos_NewTextureFromMemory");   // GPU resource entry: never from the sim worker
     gosASSERT(pFunc == 0);
-
-    gosTexture* ptex = new gosTexture(Format, FileName, Hints, pBitmap, Size, true);
-    if(!ptex->prepareSource()) {
-        STOP(("Failed to create texture\n"));
-        return INVALID_TEXTURE_ID;
-    }
-
-    return g_gos_renderer->addTexture(ptex);
+    return registerPreparedTexture(new gosTexture(Format, FileName, Hints, pBitmap, Size, true));
 }
 
 // TEXMGR-COMPRESSED-UPLOAD-1: upload a single-level BC7 (or other block-
@@ -275,13 +279,9 @@ DWORD gos_NewTerrainNormalTexture(const unsigned char* rgbaData, int width)
 DWORD __stdcall gos_NewTextureFromFile( gos_TextureFormat Format, const char* FileName, DWORD Hints/*=0*/, gos_RebuildFunction pFunc/*=0*/, void *pInstance/*=0*/)
 {
     mc2::overlap::requireOwner(mc2::overlap::Owner::Render, "gos_NewTextureFromFile");   // GPU resource entry: never from the sim worker
-    gosTexture* ptex = new gosTexture(Format, FileName, Hints, nullptr, 0, false);
-    if(!ptex->prepareSource()) {
-        STOP(("Failed to create texture\n"));
-        return INVALID_TEXTURE_ID;
-    }
-    return g_gos_renderer->addTexture(ptex);
+    return registerPreparedTexture(new gosTexture(Format, FileName, Hints, nullptr, 0, false));
 }
+
 void __stdcall gos_DestroyTexture( DWORD Handle )
 {
     mc2::overlap::requireOwner(mc2::overlap::Owner::Render, "gos_DestroyTexture");   // GPU resource entry: never from the sim worker
@@ -293,45 +293,46 @@ void __stdcall gos_DestroyTexture( DWORD Handle )
     g_gos_renderer->deleteTexture(Handle);
 }
 
+// Null for a handle outside the list or one whose texture failed to build.
+static gosTexture* textureForLock(DWORD handle)
+{
+    if (handle >= g_gos_renderer->getTextureListSize()) return nullptr;
+    return g_gos_renderer->getTexture(handle);
+}
+
 void __stdcall gos_LockTexture( DWORD Handle, DWORD MipMapSize, bool ReadOnly, TEXTUREPTR* TextureInfo )
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_LockTexture");
-    // TODO: does not really locks texture
-    
+    // Not a real lock: the texture stays readable by the renderer meanwhile.
     gosASSERT(MipMapSize == 0);
-    int mip_level = 0; //func(MipMapSize);
 
-    gosTextureInfo info;
-    int pitch = 0;
-    gosTexture* ptex = (Handle < g_gos_renderer->getTextureListSize()) ? g_gos_renderer->getTexture(Handle) : nullptr;
-    if (!ptex)
-    {
+    gosTexture* texture = textureForLock(Handle);
+    if (!texture) {
         // A texture that failed to build must not take the process down; the
         // caller sees an empty lock (null pixels, zero size).
         mc2::fmt::print_out("[LOCK_TEXTURE_NULL] no texture for handle {}\n", mc2::fmt::as_u32(Handle));
         *TextureInfo = TEXTUREPTR{};
         return;
     }
-    ptex->getTextureInfo(&info);
-    BYTE* pdata = ptex->Lock(mip_level, ReadOnly, &pitch);
+    gosTextureInfo info;
+    texture->getTextureInfo(&info);
+    int pitch = 0;
+    BYTE* const pixels = texture->Lock(0, ReadOnly, &pitch);
 
-    TextureInfo->pTexture = reinterpret_cast<DWORD*>(pdata);
+    *TextureInfo = TEXTUREPTR{};
+    TextureInfo->pTexture = reinterpret_cast<DWORD*>(pixels);
     TextureInfo->Width = info.width_;
     TextureInfo->Height = info.height_;
     TextureInfo->Pitch = pitch;
     TextureInfo->Type = info.format_;
-
 }
 
 void __stdcall gos_UnLockTexture( DWORD Handle )
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_UnLockTexture");
     // Pairs with gos_LockTexture: a handle that gave an empty lock has nothing to release.
-    gosTexture* ptex = (Handle < g_gos_renderer->getTextureListSize()) ? g_gos_renderer->getTexture(Handle) : nullptr;
-    if (!ptex)
-        return;
-    ptex->Unlock();
-
+    if (gosTexture* texture = textureForLock(Handle))
+        texture->Unlock();
 }
 
 void __stdcall gos_PushRenderStates()
@@ -528,31 +529,29 @@ const char* gos_ActiveDeviceName() { auto* ctx = mc2vk::engineVulkanContextIfVal
 
 size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1/*=0*/, int Param2/*=0*/, int Param3/*=0*/, int Param4/*=0*/)
 {
-    // TODO:
-    if(mi == gos_Info_GetDeviceLocalMemory)
-        return 1024*1024*1024;
-    if(mi == gos_Info_GetDeviceAGPMemory)
-        return 512*1024*1024; 
-    if (mi == gos_Info_CanMultitextureDetail)
-        return true;
-    if(mi == gos_Info_NumberDevices)
-        return mc2vk::acceptedDevices().empty() ? 1 : mc2vk::acceptedDevices().size();
-    if(mi == gos_Info_GetDeviceName && mc2::deviceenum::fromAcceptedList(Param1, mc2vk::acceptedDevices().size()))
-        return reinterpret_cast<size_t>(mc2vk::acceptedDevices()[static_cast<size_t>(Param1)].name.c_str());
-    if(mi == gos_Info_GetDeviceName) {
-        return mc2vk::engineVulkanContextValid()
-            ? reinterpret_cast<size_t>(mc2vk::getOrCreateEngineVulkanContext().health().deviceName) : 0;
-    }
-    if(mi == gos_Info_ValidMode) {
-        int xres = Param2;
-        int yres = Param3;
-        int bpp = Param4;
-        return graphics::is_mode_supported(xres, yres, bpp) ? 1 : 0;
-    }
-    if(mi == gos_Info_GetIMECaretStatus)
+    const auto& devices = mc2vk::acceptedDevices();
+    switch (mi) {
+    case gos_Info_GetDeviceLocalMemory:
+        return size_t{1} << 30;
+    case gos_Info_GetDeviceAGPMemory:
+        return size_t{512} << 20;
+    case gos_Info_CanMultitextureDetail:
         return 1;
-
-    return 0;
+    case gos_Info_NumberDevices:
+        return devices.empty() ? size_t{1} : devices.size();
+    case gos_Info_GetDeviceName:
+        if (mc2::deviceenum::fromAcceptedList(Param1, devices.size()))
+            return reinterpret_cast<size_t>(devices[static_cast<size_t>(Param1)].name.c_str());
+        if (!mc2vk::engineVulkanContextValid())
+            return 0;
+        return reinterpret_cast<size_t>(mc2vk::getOrCreateEngineVulkanContext().health().deviceName);
+    case gos_Info_ValidMode:
+        return graphics::is_mode_supported(Param2, Param3, Param4) ? 1 : 0;
+    case gos_Info_GetIMECaretStatus:
+        return 1;
+    default:
+        return 0;
+    }
 }
 
 int gos_GetWindowDisplayIndex()
@@ -593,18 +592,17 @@ bool gos_GetDesktopDisplaySize(int DisplayIndex, int* Width, int* Height)
 void __stdcall gos_DestroyBuffer(gosBuffer* buffer)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DestroyBuffer");
-    // gos_CreateBuffer was removed with the heap family: no gosBuffer exists to destroy.
+    // Buffers were dropped along with the heap family, so only a null handle is valid here.
     gosASSERT(!buffer);
 }
 
 void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION vdecl)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DestroyVertexDeclaration");
-	gosASSERT(vdecl);
+    gosASSERT(vdecl);
     gosASSERT(g_gos_renderer);
-	bool rv = g_gos_renderer->deleteVertexDeclaration(vdecl);
-    (void)rv;
-	gosVertexDeclaration::destroy(vdecl);
+    [[maybe_unused]] const bool unregistered = g_gos_renderer->deleteVertexDeclaration(vdecl);
+    gosVertexDeclaration::destroy(vdecl);
 }
 
 // RENDER_STATES v1: invalidation hook for fast paths that disturb GL state outside

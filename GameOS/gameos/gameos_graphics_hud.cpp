@@ -46,15 +46,9 @@ void gosRenderer::endHudPanel(size_t firstDraw, float scale) {
     }
 }
 
+// Length of the run before the next space or newline (or the whole string).
 static int get_next_break(const char* text) {
-    const char* start = text;
-    do {
-        char c = *text;
-        if(c==' ' || c=='\n')
-            return static_cast<int32_t>((text - start));
-    } while(*text++);
-
-    return static_cast<int32_t>((text - start - 1));
+    return static_cast<int>(std::strcspn(text, " \n"));
 }
 
 int findTextBreak(const char* text, const int count, const gosFont* font, const int region_width, int* out_str_width) {
@@ -956,34 +950,27 @@ void gos_TextDrawSingleLine(mc2::czstring text)
 
 void __stdcall gos_TextDrawBackground( int Left, int Top, int Right, int Bottom, DWORD Color )
 {
-    // TODO: Is it correctly Implemented?
+    // Unverified against the original engine's behaviour.
     gosASSERT(g_gos_renderer);
 
-
-    gos_VERTEX v[4];
-    v[0].x = static_cast<float>(Left);
-    v[0].y = static_cast<float>(Top);
-    v[0].z = 0;
-	v[0].argb = Color;
-	v[0].frgb = 0;
-	v[0].u = 0;	
-	v[0].v = 0;	
-    memcpy(&v[1], &v[0], sizeof(gos_VERTEX));
-    memcpy(&v[2], &v[0], sizeof(gos_VERTEX));
-    memcpy(&v[3], &v[0], sizeof(gos_VERTEX));
-    v[1].x = static_cast<float>(Right);
-    v[1].u = 1.0f;
-
-    v[2].x = static_cast<float>(Right);
-    v[2].y = static_cast<float>(Bottom);
-    v[2].u = 1.0f;
-    v[2].v = 0.0f;
-
-    v[1].y = static_cast<float>(Bottom);
-    v[1].v = 1.0f;
-
-    if(g_disable_quads == false )
-        g_gos_renderer->drawQuads(v, 4);
+    const float x0 = static_cast<float>(Left), x1 = static_cast<float>(Right);
+    const float y0 = static_cast<float>(Top), y1 = static_cast<float>(Bottom);
+    // x, y, u, v per vertex. The shape is kept exactly as the game has always drawn it:
+    // the second and third vertices coincide in position, and the fourth repeats the first.
+    const float corner[4][4] = {{x0, y0, 0.0f, 0.0f}, {x1, y1, 1.0f, 1.0f},
+                                {x1, y1, 1.0f, 0.0f}, {x0, y0, 0.0f, 0.0f}};
+    gos_VERTEX quad[4];
+    for (int i = 0; i < 4; ++i) {
+        gos_VERTEX& vert = quad[i];
+        std::memset(&vert, 0, sizeof(vert));
+        vert.x = corner[i][0];
+        vert.y = corner[i][1];
+        vert.argb = Color;
+        vert.u = corner[i][2];
+        vert.v = corner[i][3];
+    }
+    if (!g_disable_quads)
+        g_gos_renderer->drawQuads(quad, 4);
 }
 
 void __stdcall gos_TextSetAttributes( HGOSFONT3D FontHandle, DWORD Foreground, float Size, bool WordWrap, bool Proportional, bool Bold, bool Italic, DWORD WrapType/*=0*/, bool DisableEmbeddedCodes/*=0*/)
