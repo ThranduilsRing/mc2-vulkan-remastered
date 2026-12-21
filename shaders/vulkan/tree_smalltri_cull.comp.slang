@@ -1,12 +1,11 @@
 // PERF-TREES S5 small-triangle filter (gate MC2_TREE_SMALLTRI_CULL, default off). One workgroup per type run. For a run whose packets carry a
-// triangle table (tree LOD0/LOD1, built at geometry upload), it finds the run's nearest instance, turns the longest-edge bound of each triangle
-// into pixels there, and shortens every indirect command of the run to the triangles that can still reach half a pixel. The table is sorted by
+// triangle table (tree LOD0/LOD1, built at geometry upload), it finds the run's nearest instance, turns the size key of each triangle (sqrt of twice
+// its area) into pixels there, and shortens every indirect command of the run to the triangles that can still cover a pixel's worth of area. The table is sorted by
 // that bound, descending, within each packet (the island reorders its own copy of the index buffer the same way), so the surviving triangles are
 // a prefix: the pass only rewrites indexCount, with a binary search per command. No per-triangle work, no scratch index buffer.
 // A triangle is dropped when its bound is under kMinPx at the NEAREST instance, so it is under kMinPx at every instance of the run; the result
 // depends only on the camera, the instance transforms and the mesh, so it cannot flicker frame to frame.
-// Table layout (uint2 per triangle, indexed by firstIndex / 3 + t): x = float bits of the longest edge of the triangle's bounding box in model
-// space, y = 0 except in a packet's first slot: bits 0..23 packet triangle count, bits 24..31 packet radius coded q = ceil(255 * sqrt(r / 1024)) (255 = does not fit).
+// Table layout (uint2 per triangle, indexed by firstIndex / 3 + t): x = float bits of the size key sqrt(2 * model-space area), rounded up to a quarter octave, y = 0 except in a packet's first slot: bits 0..23 packet triangle count, bits 24..31 packet radius coded q = ceil(255 * sqrt(r / 1024)) (255 = does not fit).
 
 #include "include/color_frame_ubo_vk.slang"
 #include "../include/gpu_abi_static_prop_instance.gen.slang"
