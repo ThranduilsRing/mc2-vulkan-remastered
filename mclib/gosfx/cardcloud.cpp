@@ -782,7 +782,8 @@ void gosFX::CardCloud::DrawState(DrawInfo *info) const
 			state.Combine(info->m_state, spec->m_state);
 			const auto alpha = state.GetAlphaMode();
 			static const bool dustFix = mc2::gate::get<"MC2_MECH_DUST_POOF_FIX">();
-			const bool dustCards = dustFix && std::string_view(static_cast<const char*>(m_specification->m_name)) == "large_poof";
+			const bool largePoof = std::string_view(static_cast<const char*>(m_specification->m_name)) == "large_poof";
+			const bool dustCards = dustFix && largePoof;
 			const bool additive = alpha == MidLevelRenderer::MLRState::OneOneMode;
 			const int blend = additive ? 2 : alpha == MidLevelRenderer::MLRState::AlphaOneMode ? 1 : 0;
 			auto& batcher = mc2::particles::Batcher::Instance();
@@ -793,7 +794,7 @@ void gosFX::CardCloud::DrawState(DrawInfo *info) const
 				// MECHS-FX-04.4 S3 (MC2_DIAG_TAGS=DUST_POOF): what a stock foot poof card hands the particle batcher. First 3000 cards.
 				static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
 				static int dustCardRows = 0;
-				if (dustTrace && dustCardRows < 3000 && std::string_view(static_cast<const char*>(m_specification->m_name)) == "large_poof") {
+				if (dustTrace && dustCardRows < 3000 && largePoof) {
 					++dustCardRows;
 					const auto* dp = GetParticle(i);
 					const auto dw = mc2::math::transformPoint(m_P_vertices[i * 4], local_to_world);
