@@ -1,0 +1,52 @@
+#include "RenderCore/TreeSmallTriTable.h"
+#include "doctest.h"
+
+namespace {
+struct Mesh { std::vector<uint8_t> vbo; std::vector<uint32_t> ibo; uint32_t stride = 40; };
+uint32_t addVertex(Mesh& m, float x, float y, float z) {
+    const size_t at = m.vbo.size();
+    m.vbo.resize(at + m.stride, 0);
+    const float p[3] = {x, y, z};
+    std::memcpy(m.vbo.data() + at, p, sizeof(p));
+    return static_cast<uint32_t>(at / m.stride);
+}
+void addTri(Mesh& m, float size, float ox) {
+    const uint32_t a = addVertex(m, ox, 0, 0), b = addVertex(m, ox + size, 0, 0), c = addVertex(m, ox, size, 0);
+    m.ibo.insert(m.ibo.end(), {a, b, c});
+}
+}
+
+TEST_CASE("tree_smalltri: a packet sorts by bound descending and keeps a prefix") {
+    Mesh m;
+    addTri(m, 0.1f, 0); addTri(m, 4.0f, 10); addTri(m, 0.01f, 20); addTri(m, 1.0f, 30);
+    std::vector<TreeSmallTri::Slot> table(m.ibo.size() / 3);
+    REQUIRE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 0, 12, 0));
+    // sorted bounds 4, 1, 0.1, 0.01; original triangle 1 (the 4.0 one) is first
+    CHECK(m.ibo[0] == 3);
+    CHECK((table[0].head & TreeSmallTri::kMaxPacketTris) == 4u);
+    CHECK(TreeSmallTri::keptTriangles(table, 0, 0.5f) == 2u);
+    CHECK(TreeSmallTri::keptTriangles(table, 0, 0.05f) == 3u);
+    CHECK(TreeSmallTri::keptTriangles(table, 0, 100.0f) == 0u);
+    CHECK(TreeSmallTri::keptTriangles(table, 0, 0.0f) == 4u);   // a zero threshold keeps everything
+}
+
+TEST_CASE("tree_smalltri: equal bounds keep authored order and the reorder is a permutation") {
+    Mesh m;
+    for (int i = 0; i < 6; ++i) addTri(m, 1.0f, static_cast<float>(i) * 5.0f);
+    const std::vector<uint32_t> before = m.ibo;
+    std::vector<TreeSmallTri::Slot> table(m.ibo.size() / 3);
+    REQUIRE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 0, 18, 0));
+    CHECK(m.ibo == before);
+}
+
+TEST_CASE("tree_smalltri: the packet header carries the radius and a bad packet is refused untouched") {
+    Mesh m;
+    addTri(m, 1.0f, 0); addTri(m, 1.0f, 100.0f);   // second triangle reaches x = 101: radius over 63.75 model units
+    std::vector<TreeSmallTri::Slot> table(2);
+    REQUIRE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 0, 6, 0));
+    CHECK((table[0].head >> 24) == TreeSmallTri::kRadiusSkip);
+    std::vector<uint32_t> copy = m.ibo;
+    CHECK_FALSE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 0, 7, 0));   // not whole triangles
+    CHECK_FALSE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 3, 6, 0));   // runs past the index buffer
+    CHECK(m.ibo == copy);
+}
