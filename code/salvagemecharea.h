@@ -68,7 +68,7 @@ public:
 	virtual int			handleMessage( unsigned long, unsigned long );
 
 	void updateSalvage(); // put into inventory
-	void scrollListToEnd() { salvageListBox.setScrollPos( 1000000 ); }	// RESULTS-CAPTURE-1 only: shows the rows below the fold
+	void scrollListToEnd() { if ( salvageListBox.GetItemCount() > 0 ) salvageListBox.setScrollPos( static_cast<int>( salvageListBox.GetItemCount() * ( salvageListBox.GetItem( 0 )->height() + 5.f ) - salvageListBox.height() ) ); }	// RESULTS-CAPTURE-1 only: shows the rows below the fold
 
 	bool				bDone;
 
