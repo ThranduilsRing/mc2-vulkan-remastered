@@ -164,7 +164,14 @@ def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | No
         return None
     rounded = [{**t, "x": round(t["x"], 1), "y": round(t["y"], 1)} for t in targets]
     first = rounded[0]
-    route = ";".join(f"{t['x']:g},{t['y']:g}@{t['objective']}{DWELL_TAG.get(t['kind'], 'k')}" for t in rounded)
+    legs, parted = [], set()
+    for t in rounded:
+        if t["kind"] == "part":   # moving cars: one leg per objective, the lance holds the first car's start and the cars come to it (0205 won this way; a leg to the second car's start pulled the lance back around a ridge)
+            if t["objective"] in parted:
+                continue
+            parted.add(t["objective"])
+        legs.append(t)
+    route = ";".join(f"{t['x']:g},{t['y']:g}@{t['objective']}{DWELL_TAG.get(t['kind'], 'k')}" for t in legs)
     path.write_text(json.dumps({stem: {"goto": f"{first['x']:g},{first['y']:g}", "route": route, "targets": rounded}}, indent=1) + "\n",
                     encoding="utf-8")
     return path
