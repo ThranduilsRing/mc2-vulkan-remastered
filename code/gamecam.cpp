@@ -24,6 +24,7 @@
 #include"gamecam.h"
 #include"lighting_state.h"
 #include"../RenderCore/FramePackets.h"
+#include"../RenderCore/CameraClipHistory.h"
 #include"tex_resolve_table.h"
 #endif
 
@@ -266,23 +267,11 @@ void GameCamera::renderViewUniforms() {
 		stuffToRowMajor(eye->worldToClipGL(), vu.worldToClipGL);
 		stuffToRowMajor(eye->worldToViewGL(), vu.worldToViewGL);
 		{
-			// Previous-frame clip matrix for motion vectors (docs/plans/2026-11-06-temporal-aa.md).
-			// This runs more than once per frame; "previous" is the last matrix of frame N-1.
-			// Any other gap (first frame, load, skipped frame) is a history reset:
-			// previous = current, so the reprojection is identity and motion is zero.
-			extern std::atomic<uint32_t> g_mc2FrameCounter;
-			static float s_lastClip[16]{}, s_prevClip[16]{};
-			static uint32_t s_lastFrame = 0;
-			static bool s_have = false;
-			const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
-			if (!s_have || (frame != s_lastFrame && frame != s_lastFrame + 1u))
-				std::memcpy(s_prevClip, vu.worldToClipGL, sizeof(s_prevClip));
-			else if (frame == s_lastFrame + 1u)
-				std::memcpy(s_prevClip, s_lastClip, sizeof(s_prevClip));
-			std::memcpy(s_lastClip, vu.worldToClipGL, sizeof(s_lastClip));
-			s_lastFrame = frame;
-			s_have = true;
-			std::memcpy(vu.previousWorldToClipGL, s_prevClip, sizeof(s_prevClip));
+			// Previous-frame clip matrix for motion vectors, keyed on the render clock: the sim counter skips a value on
+			// every multi-tick frame and that read as a camera cut (zero motion under zoom/orbit, FSR smear; 870 r12).
+			extern uint32_t g_mc2RenderFrame;
+			static RenderCore::CameraClipHistory s_clipHistory;
+			std::memcpy(vu.previousWorldToClipGL, s_clipHistory.update(g_mc2RenderFrame, vu.worldToClipGL), sizeof(vu.previousWorldToClipGL));
 		}
 		const glm::vec3 orig = eye->cameraOriginGL();
 		vu.cameraWorldPos[0] = orig.x;

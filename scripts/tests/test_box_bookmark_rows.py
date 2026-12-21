@@ -41,6 +41,13 @@ def test_pan_spec_continuous_span_suffix():
     assert "~" not in rfs.pan_spec(pose, 30, 0, (120, 0), 400)
 
 
+def test_pan_spec_tilt_and_zoom():
+    """--dproj/--dalt move the end pose's projection angle and altitude (the owner's zoom/tilt motion, 870 r12)."""
+    pose = {"pos": [1, 2, 3], "rot": 10, "proj": 50, "alt": 900}
+    tail = rfs.pan_spec(pose, 30, 20, (0, 0), 400, 120, -10, 400).split("@400>")[1]
+    assert tail == "1.0000,2.0000,30.0000,40.0000,1300.0000+30~120"
+
+
 def test_default_ab_set_includes_low_oblique_pulled_back_poses():
     """The owner camera is 360 azimuth, 10-90 deg elevation, low-angle/cinematic: the default A/B must not be overhead-only."""
     import re

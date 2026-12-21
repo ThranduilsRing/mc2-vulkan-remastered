@@ -67,6 +67,7 @@ add_executable(mc2_tests
     test_hdr_output.cpp
     test_surface_format.cpp
     test_mech_motion_history.cpp
+    test_camera_clip_history.cpp
     test_mech_flush_buckets.cpp
     ../../code/battle_value.cpp
     ../../code/battle_value_tiers.cpp
