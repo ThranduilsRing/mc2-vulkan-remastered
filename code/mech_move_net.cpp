@@ -632,7 +632,7 @@ void BattleMech::updateDynamics (void) {
 			static bool s_logged = false;
 			if (!s_logged) {
 				s_logged = true;   // the torso write itself went out of range: log the inputs once
-				mc2::fmt::print_err("[TORSO_ASSERT v1] updateDynamics part={} torso={} limit={} rateIn={} rotateTorso={}\n", getPartId(), torsoRotation,
+				mc2::fmt::print_err("[PILOT v1] event=torso_assert site=updateDynamics part={} torso={} limit={} rateIn={} rotateTorso={}\n", getPartId(), torsoRotation,
 					static_cast<long>(dynamics.max.mech.torsoYaw), torsoYawRate, control.settings.mech.rotateTorso);
 			}
 		}

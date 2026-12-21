@@ -779,7 +779,7 @@ bool BattleMech::updatePilotMovement (void) {
 		const float rawLimit = static_cast<float>(dynamics.max.mech.torsoYaw);
 		if (!s_logged && (torsoLimit != rawLimit || !std::isfinite(torsoRotation) || std::fabs(torsoRotation) > torsoLimit + 1.0f)) {
 			s_logged = true;   // guarded assert: the sim should never hand the pilot a torso outside its limit; log the first time with the evidence
-			mc2::fmt::print_err("[TORSO_ASSERT v1] part={} torso={} limitRaw={} limitUsed={} rate={} rotateTorso={} tonnage={}\n", getPartId(), torsoRotation, rawLimit, torsoLimit,
+			mc2::fmt::print_err("[PILOT v1] event=torso_assert site=pilot_read part={} torso={} limitRaw={} limitUsed={} rate={} rotateTorso={} tonnage={}\n", getPartId(), torsoRotation, rawLimit, torsoLimit,
 				static_cast<long>(dynamics.max.mech.torsoYawRate), control.settings.mech.rotateTorso, tonnage);
 		}
 	}
