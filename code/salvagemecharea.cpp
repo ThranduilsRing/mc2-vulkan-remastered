@@ -14,10 +14,13 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include"inifile.h"
 #include"objmgr.h"
 #include"mech.h"
+#include"gvehicl.h"
 #include"logisticsvariant.h"
 #include"mechicon.h"
 #include"logisticsdata.h"
 #include "economy_rules.h"
+#include "../mclib/campaign_mod_catalogue.h"
+#include "team.h"
 #include "../res/resource.h"
 #include"gamesound.h"
 #include"mc2str.h"
@@ -202,6 +205,20 @@ void SalvageMechScreen::init(FitIniFile* file)
 	}
 
 
+	// Wrecked enemy vehicles: listed when SALVAGE EVERYTHING > VEHICLES is on. Settlement already moved them into the bay or stockpile.
+	for ( int i = 0; i < ObjectManager->numVehicles; i++ )
+	{
+		GroundVehicle* pVehicle = ObjectManager->getVehicle( i );
+		if ( !mc2::rules::salvageVehicleEligible( mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-all" ), mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-vehicles" ),
+				pVehicle->isEnemy( Team::home ), pVehicle->getMoveType() == MOVETYPE_AIR, pVehicle->isDisabled(), pVehicle->isDestroyed() ) )
+			continue;
+		if ( !LogisticsData::instance->vehicleVariantByFitID( pVehicle->getTypeHandle() ) )
+			continue;
+		SalvageListItem* pItem = new SalvageListItem( pVehicle );
+		salvageListBox.AddItem( pItem );
+		pItem->setParent( this );
+	}
+
 	selMechArea.init( file );
 	salvageListBox.SelectItem( 0 );
 	exitAnim.initWithBlockName( file, "SalvageAreaDoneAnimation" );
@@ -342,11 +359,9 @@ void SalvageMechScreen::updateSalvage()
 	{
 		SalvageListItem* item = static_cast<SalvageListItem*>(salvageListBox.GetItem( i ));
 		if ( !item || !item->isChecked() ) continue;
-		// Vehicles and infantry go to the vehicle stockpile, or to the deployable inventory when PurchaseVehicles is on.
-		if ( mc2::rules::salvageEntersMechBay( item->isVehicle(), true ) || mc2::rules::salvagedVehicleDeployable( LogisticsData::instance->rules().purchaseVehicles ) )
-			LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
-		else
-			LogisticsData::instance->stockVehicle( item->getMech() );
+		// Vehicle rows are informational: mission settlement already stocked them (bay or stockpile), so a tick must not add a second copy.
+		if ( item->isVehicle() ) continue;
+		LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
 	}
 }
 
@@ -412,7 +427,7 @@ void	SalvageListItem::init( FitIniFile* file )
 		
 }
 
-SalvageListItem::SalvageListItem( BattleMech* pMech )
+SalvageListItem::SalvageListItem( Mover* pMech )
 {
 	gosASSERT( pMech );
 
@@ -421,7 +436,10 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	long width = rect.right - rect.left;
 	aObject::init( 0, 2, width, rect.bottom - rect.top );
 
-	pVariant = LogisticsData::instance->getVariant( pMech->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+	const bool isMechUnit = pMech->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE;
+	pVariant = isMechUnit
+		? LogisticsData::instance->getVariant( static_cast<BattleMech*>(pMech)->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr)
+		: LogisticsData::instance->vehicleVariantByFitID( pMech->getTypeHandle() );
 	isVehicleUnit = pVariant && pVariant->getChassis() && pVariant->getChassis()->isVehicle();
 	// Vehicles and infantry draw their own force-group icon, never a mech silhouette.
 	icon = ( isVehicleUnit ? std::unique_ptr<ForceGroupIcon>( std::make_unique<VehicleIcon>() ) : std::unique_ptr<ForceGroupIcon>( std::make_unique<MechIcon>() ) ).release();
@@ -433,7 +451,7 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	// Guard before deref so the salvage list survives it instead of crashing
 	// (SalvageMechScreen::init, salvagemecharea.cpp).
 	psRed = psGreen = psBlue = 0;
-	Mech3DAppearance* salvAppr = static_cast<Mech3DAppearance*>(pMech->getAppearance());
+	Mech3DAppearance* salvAppr = isMechUnit ? static_cast<Mech3DAppearance*>(pMech->getAppearance()) : nullptr;
 	if ( salvAppr )
 		salvAppr->getPaintScheme( psRed, psGreen, psBlue );
 
@@ -470,7 +488,7 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	addChild( pText );
 
 	// add tonnage
-	long tonnage = pMech->tonnage;
+	long tonnage = isMechUnit ? static_cast<BattleMech*>(pMech)->tonnage : static_cast<long>(pVariant->getMaxWeight());
 	mc2::fmt::to_buf( text, "{:d}", mc2::fmt::as_i32(tonnage) );
 	pText = new aText(  );
 	*pText = *weightText;

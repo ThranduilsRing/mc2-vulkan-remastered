@@ -806,6 +806,17 @@ void Mission::updateSoakKillEnemy() {
 				}
 				++killed;
 			}
+			// Enemy ground vehicles too, so SALVAGE EVERYTHING > VEHICLES has wrecks to list.
+			int killedVehicles = 0;
+			for (int vi = 0; vi < ObjectManager->numVehicles; ++vi)
+			{
+				GroundVehiclePtr pV = ObjectManager->getVehicle(vi);
+				if (!pV || pV->isDisabled() || pV->isDestroyed()) continue;
+				if (Team::home && pV->getTeamId() == Team::home->id) continue;
+				pV->setStatus(OBJECT_STATUS_DISABLED, /*force=*/true);
+				++killedVehicles;
+			}
+			mc2::fmt::print_out("[SOAK] kill-enemy-vehicles killed={:d}\n", mc2::fmt::as_i32(killedVehicles));
 			mc2::fmt::print_out("[SOAK] kill-enemy killed={:d} first={}\n",
 				mc2::fmt::as_i32(killed), mc2::fmt::safe(s_soakKilledVariant[0] ? s_soakKilledVariant : "(none)"));
 			fflush(stdout);
