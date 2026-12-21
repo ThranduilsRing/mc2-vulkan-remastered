@@ -5,6 +5,7 @@
     py -3 tools/toy_scene/measure.py --toggle hex_off --toggle opt:GroundAo=false     # one run per toggle set, plus the baseline
     py -3 tools/toy_scene/measure.py --ab base hex_off --repeat 3                     # A B A B A B back to back, delta with noise bounds
     py -3 tools/toy_scene/measure.py --target game --install F:/mc2-installs/pc-lane-03 --mission mc2_01 --poses inland_low
+    py -3 tools/toy_scene/measure.py --target game --install <install> --poses jl25,jl12,jpull --res 4096x2160 --tree-census --repeat 3   # tree ms per pass
     py -3 tools/toy_scene/measure.py --watch                                          # keep one toy open, print a number after every shader save
 
 WHAT: runs the toy (or the game, off-screen, through scripts/run_smoke.py) at fixed poses and reads the engine's own `[VK_GPU_PASSES v1]`
@@ -72,6 +73,11 @@ PILOT_SCRIPTS = {
 }
 for _name, _note in (("pilot_chase", "pilot mode, chase eye 12 m up / 30 m back"), ("pilot_cockpit", "pilot mode, cockpit eye 6.5 m")):
     POSES[_name] = dict(x=-1280.0, y=2816.0, yaw=35.0, elev=12.0, dist=420.0, pilot=_name, note=_note)
+# Jacaranda-cluster poses (game only, brief 887 / 842): the densest jacaranda cluster (-106.667, 2581.333) at LOD0 range (60 wu, [TREE_LOD_GROUP v1] inst=5 at LOD0) and pulled.
+JL_X, JL_Y = -106.667, 2581.333
+for _name, _el, _dist, _note in (("jl25", 25.0, 60.0, "jacaranda cluster, 25 deg at 60 wu (LOD0)"), ("jl12", 12.0, 60.0, "jacaranda cluster, 12 deg at 60 wu (LOD0)"),
+                                 ("jpull", 30.0, 700.0, "jacaranda cluster, pulled back 30 deg at 700 wu")):
+    POSES[_name] = dict(x=JL_X, y=JL_Y, yaw=35.0, elev=_el, dist=_dist, game_only=True, note=_note)
 DEFAULT_POSES = "inland_low,pulled,close,obl12"
 MAP_HALF_VERTS = 50   # mission vertex = MAP_HALF_VERTS + x / 128 (verified against toy_inland.json); the toy's --center takes the vertex
 STEP = 128.0
@@ -146,6 +152,48 @@ def parse_log(text, skip_windows, min_frame=0):
         for name, val in re.findall(r"(\S+?)=([\d.]+)\(x[\d.]+\)", tail):
             scopes.setdefault(name, []).append(float(val))
     return scopes
+
+
+def parse_tree_groups(text, min_frame=0):
+    """[TREE_LOD_GROUP v1] lines after min_frame -> {base: (instances per LOD, triangles per LOD)} of the LAST frame logged (the parked camera is still)."""
+    last = {}
+    for m in re.finditer(r"\[TREE_LOD_GROUP v1\] frame=(\d+) base=(\d+) inst=((?:\d+ ){4}\d+) tris=((?:\d+ ){4}\d+)", text):
+        if int(m[1]) >= min_frame:
+            last[m[2]] = (int(m[1]), [int(v) for v in m[3].split()], [int(v) for v in m[4].split()])
+    return last
+
+
+# per-pass tree scopes the census reports: the engine's own scopes, each one's tree cost = (base) - (MC2_TREE_HIDE=jacaranda)
+CENSUS_SCOPES = ("VKIsl.Props", "VKIsl.Props.Opaque", "VKIsl.Props.Core", "VKIsl.Props.Core.Depth", "VKIsl.Props.Fringe", "VKIsl.Shadow.Bake",
+                 "VKIsl.Shadow.BakeDirty", "VKIsl.Shadow.Dyn", "VKIsl.Terrain.Patches", "Frame.span")
+
+
+def census_row(base_runs, hide_runs):
+    """Tree ms per scope over paired runs: median of (base median - hidden median) per run pair, with the run-to-run spread as a percentage of the median."""
+    rows = {}
+    for sc in CENSUS_SCOPES:
+        pairs = []
+        for b, h in zip(base_runs, hide_runs):
+            bs, hs = b["scopes"].get(sc), h["scopes"].get(sc)
+            if bs and hs:
+                pairs.append(bs["median"] - hs["median"])
+        if pairs:
+            med = statistics.median(pairs)
+            rows[sc] = {"tree_ms": round(med, 4), "runs": [round(v, 4) for v in pairs],
+                        "spread_pct": round(100 * (max(pairs) - min(pairs)) / abs(med), 2) if med else None}
+    return rows
+
+
+def px_height(height_wu, dist_wu, vfov_deg, res_h):
+    """On-screen height (px) of an object height_wu tall at dist_wu from the camera (pinhole, vertical fov): the P of the 886 census table."""
+    import math
+    return height_wu / dist_wu * res_h / (2 * math.tan(math.radians(vfov_deg) / 2))
+
+
+def dist_for_px(height_wu, px, vfov_deg, res_h):
+    """World distance at which an object height_wu tall is px tall on screen (inverse of px_height)."""
+    import math
+    return height_wu * res_h / (2 * px * math.tan(math.radians(vfov_deg) / 2))
 
 
 def stats(vals):
@@ -268,8 +316,8 @@ def gpu_env(gpu):
 # --- one run ---------------------------------------------------------------------------------------------------------------------------
 def run_toy(a, pose, toggles, scratch, tag):
     p = POSES[pose]
-    if p.get("pilot"):
-        raise SystemExit(f"pose {pose!r} is a pilot-mode pose: --target game only")
+    if p.get("pilot") or p.get("game_only"):
+        raise SystemExit(f"pose {pose!r} is a pilot-mode / jacaranda-cluster pose: --target game only")
     spv, tenv, topts = variant_dir(Path(a.spv_dir), toggles, a.patch or [], scratch)
     # Cost-equivalent size: the game's terrain pass costs ~1.6x the toy's per pixel at the same size (2070 SUPER, 1080p: detail_off -2.07 ms game vs
     # -1.30 toy; hex_off -1.22 vs -0.81; the same ratio at three poses), so the toy draws TOY_PIXEL_SCALE x the pixels. docs/toy-scene-perf.md.
@@ -317,6 +365,7 @@ def run_game(a, pose, toggles, scratch, tag):
     park = f"0,0,0,30,500@{park_frame}" if p.get("pilot") else f"{p['x']},{p['y']},{p['yaw']},{p['elev']},{p['dist']}@{park_frame}"
     env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d), MC2_CAMERA_PARK=park,
                MC2_WIDTH=str(w), MC2_HEIGHT=str(h))
+    env.setdefault("MC2_DIAG_TAGS", "TREE_LOD_STATS")
     if spv:
         env["MC2_VULKAN_SPV_DIR"] = str(spv)
     if topts:
@@ -341,7 +390,8 @@ def run_game(a, pose, toggles, scratch, tag):
         raise SystemExit("no [CAMERA_PARK v1] line: the park pose did not apply; tail:\n" + (r.stdout + r.stderr)[-2000:])
     scopes = parse_log(log, a.skip_windows, int(park[1]) + a.settle)
     res = summarize(scopes)
-    res.update(wall_s=round(wall, 2), rc=r.returncode, cmd=" ".join(cmd))
+    res.update(wall_s=round(wall, 2), rc=r.returncode, cmd=" ".join(cmd),
+               tree_groups={k: {"frame": v[0], "inst": v[1], "tris": v[2]} for k, v in parse_tree_groups(log, int(park[1]) + a.settle).items()})
     return res
 
 
@@ -369,6 +419,7 @@ def main():
     ap.add_argument("--windows", type=int, default=7, help="measured windows of 120 frames per run (the median is taken over these)")
     ap.add_argument("--skip-windows", type=int, default=3, help="warm-up windows dropped (the terrain colormap cook imports asynchronously)")
     ap.add_argument("--toggle", action="append", default=[], help="repeat; each --toggle is ONE variant (join several with +: hex_off+aniso0)")
+    ap.add_argument("--tree-census", action="store_true", help="per pose: --repeat paired runs of base and MC2_TREE_HIDE=jacaranda; the per-scope difference is the tree cost per pass")
     ap.add_argument("--ab", nargs=2, metavar=("A", "B"), help="two toggle sets (+ joined, 'base' = none); runs A B A B ... back to back")
     ap.add_argument("--repeat", type=int, default=3, help="--ab rounds")
     ap.add_argument("--patch", action="append", help="FILE:OLD=>NEW ad-hoc source patch applied to every run")
@@ -400,7 +451,16 @@ def main():
         if p not in POSES:
             raise SystemExit(f"unknown pose {p!r}; known: {sorted(POSES)}")
     result = {"target": a.target, "gpu": a.gpu, "res": f"{a.res[0]}x{a.res[1]}", "poses": {}}
-    if a.ab:
+    if a.tree_census:
+        for pose in poses:
+            base_runs, hide_runs = [], []
+            for rnd in range(a.repeat):
+                base_runs.append(run_one(a, pose, ["base"], scratch, f"{pose}_cbase{rnd}"))
+                hide_runs.append(run_one(a, pose, ["hide_jacaranda"], scratch, f"{pose}_chide{rnd}"))
+            result["poses"][pose] = {"tree_ms": census_row(base_runs, hide_runs), "tree_groups": [r.get("tree_groups") for r in base_runs],
+                                     "base_runs": base_runs, "hide_runs": hide_runs}
+            print(f"[census {pose}] " + " ".join(f"{k.replace('VKIsl.', '')}={v['tree_ms']}(+-{v['spread_pct']}%)" for k, v in result["poses"][pose]["tree_ms"].items()), flush=True)
+    elif a.ab:
         sets = [s.split("+") for s in a.ab]
         for pose in poses:
             samples = {0: [], 1: []}
