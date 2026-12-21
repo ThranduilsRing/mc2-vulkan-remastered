@@ -2912,10 +2912,10 @@ flags:
     verified: true
   - name: MC2_TREE_LOD0_DIST
     kind: Float
-    default: 0
+    default: 400
     rule: Prefix
     owner: props
-    doc: "PERF-TREES-S4 look knob: caps the tree LOD0 to LOD1 switch at this projected distance (2160p world units). 0 = off."
+    doc: "PERF-TREES-S4 tunable: caps the tree LOD0 to LOD1 switch at this projected distance (2160p world units). 400 = the authored stock switch, so no change; lower pulls LOD1 in (measured in the 892 proof)."
     range: {lo: 0, hi: 100000, style: clamp}
     verified: true
   - name: MC2_TREE_LOD_PX_PER_TRI
