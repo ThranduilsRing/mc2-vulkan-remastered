@@ -278,6 +278,7 @@ void MissionResults::render()
 			static const void* s_salvageSeen = nullptr;   // per screen instance, so a campaign walk shoots every mission
 			static int s_salvageShots = 0;
 			if ( s_salvageSeen != pSalvageScreen.get() ) { s_salvageSeen = pSalvageScreen.get(); s_salvageFrames = 0; }
+			if ( s_shotResults && s_salvageFrames == 20 && ( s_salvageShots % 2 ) == 1 ) pSalvageScreen->scrollListToEnd();   // every second capture shows the bottom of the list
 			if ( s_shotResults && s_salvageFrames >= 0 && ++s_salvageFrames == 30 )
 			{
 				gos_dev_shell::scheduleScreenshot( ("results_salvage_" + std::to_string( ++s_salvageShots )).c_str() );
