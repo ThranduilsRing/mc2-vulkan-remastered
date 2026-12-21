@@ -401,9 +401,15 @@ TEST_CASE("prop_lod_state: LOD0 switch cap moves only the first switch in, keeps
     float stock[5] = {0.f, 400.f, 800.f, 1200.f, 0.f};   // the shipped default cap (400) leaves the authored stock chain as is
     propLodCapFirstSwitch(stock, 400.f);
     CHECK(stock[1] == 400.f); CHECK(stock[2] == 800.f); CHECK(stock[3] == 1200.f); CHECK(stock[4] == 0.f);
-    float squeeze[3] = {0.f, 100.f, 100.5f};       // a successor at or under the new switch is pushed 1% past it
+    float squeeze[3] = {0.f, 200.f, 200.5f};       // a cap that moves the first switch pushes a successor at or under it 1% past it
     propLodCapFirstSwitch(squeeze, 100.f);
-    CHECK(squeeze[2] > squeeze[1]);
+    CHECK(squeeze[1] == 100.f); CHECK(squeeze[2] == 200.5f);
+    float untouched[3] = {0.f, 100.f, 100.5f};     // a cap that does nothing leaves later thresholds exactly as authored
+    propLodCapFirstSwitch(untouched, 100.f);
+    CHECK(untouched[1] == 100.f); CHECK(untouched[2] == 100.5f);
+    float mod[4] = {0.f, 600.f, 1200.f, 1800.f};   // unset gate = cap 0: an authored 600 first switch (modern tree pack) stays 600
+    propLodCapFirstSwitch(mod, 0.f);
+    CHECK(mod[1] == 600.f); CHECK(mod[2] == 1200.f); CHECK(mod[3] == 1800.f);
 }
 
 TEST_CASE("prop_lod_state: zero key and stale erases preserve all value bits") {
