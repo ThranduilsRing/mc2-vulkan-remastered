@@ -26,6 +26,7 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include"mc2str.h"
 #include "Platform/StackAllocation.hpp"
 #include "mc2fmt.h"
+#include "prefs.h"
 
 // Interactive cheat gates — read once at startup, default OFF
 // The launcher writes these into launcher_env.json, which main() applies after static initialization, so they
@@ -221,7 +222,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 		pItem->setParent( this );
 		++vehiclesListed;
 	}
-	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} mods={}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ) );
+	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} mods={} prefsMods={} purchaseVehicles={:d}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ), mc2::fmt::safe( prefs.gameRules.mods.c_str() ), mc2::fmt::as_i32( LogisticsData::instance->rules().purchaseVehicles ? 1 : 0 ) );
 
 	selMechArea.init( file );
 	salvageListBox.SelectItem( 0 );
