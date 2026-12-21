@@ -68,6 +68,7 @@ public:
 	virtual int			handleMessage( unsigned long, unsigned long );
 
 	void updateSalvage(); // put into inventory
+	void scrollListToEnd() { salvageListBox.setScrollPos( 1000000 ); }	// RESULTS-CAPTURE-1 only: shows the rows below the fold
 
 	bool				bDone;
 
