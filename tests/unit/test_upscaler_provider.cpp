@@ -165,3 +165,19 @@ TEST_CASE("upscaler jitter: the reported jitter is the one the scene applied, in
     CHECK(reported[0] == scene[0]); CHECK(reported[1] == scene[1]);
     T::consumerCount().store(0); T::providerPhases().store(0);
 }
+
+TEST_CASE("mover reactive halo: taps stay inside the max radius, cover all rings and directions, and are distinct") {
+    namespace T = RenderCore::temporal;
+    float seen[T::kMoverHaloRings * T::kMoverHaloDirs][2];
+    float maxR = 0.0f;
+    for (int i = 0; i < T::kMoverHaloRings * T::kMoverHaloDirs; ++i) {
+        T::moverHaloTap(i, seen[i]);
+        const float r = std::hypot(seen[i][0], seen[i][1]);
+        CHECK(r == doctest::Approx(T::kMoverHaloRadiiPx[i / T::kMoverHaloDirs]).epsilon(1e-4));
+        maxR = std::fmax(maxR, r);
+        for (int j = 0; j < i; ++j) CHECK((std::fabs(seen[i][0] - seen[j][0]) + std::fabs(seen[i][1] - seen[j][1])) > 1.0f);
+    }
+    CHECK(maxR == doctest::Approx(T::kMoverHaloMaxRadiusPx));
+    CHECK(T::kMoverHaloReactive > 0.0f);
+    CHECK(T::kMoverHaloReactive < 1.0f);   // the unit itself (1.0) stays the strongest reactive class
+}
