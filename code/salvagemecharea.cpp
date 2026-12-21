@@ -218,7 +218,11 @@ void SalvageMechScreen::init(FitIniFile* file)
 		if ( !LogisticsData::instance->vehicleVariantByFitID( pVehicle->getTypeHandle() ) )
 			continue;
 		SalvageListItem* pItem = new SalvageListItem( pVehicle, false );
-		salvageListBox.AddItem( pItem );
+		if ( !mc2::rules::salvageRowInserted( salvageListBox.AddItem( pItem ) ) )
+		{
+			delete pItem;	// list full (128 rows): the row never joined the list, so free it and do not count it
+			continue;
+		}
 		pItem->setParent( this );
 		++vehiclesListed;
 		if ( vehiclesListed <= 3 )
@@ -508,6 +512,8 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 	pButton->setID( CHECK_BUTTON );
 	addChild( pButton );
 	checkButton = pButton;
+	if ( isVehicleUnit )
+		pButton->disable( 1 );	// info-only row: a tick would only move C-Bills
 
 	// add the icons
 	aObject* pObject = new aObject;
@@ -657,10 +663,11 @@ int SalvageListItem::handleMessage( unsigned long message, unsigned long who )
 	{
 		if ( who == CHECK_BUTTON )
 		{
-			if ( checkButton->isPressed() )
-				LogisticsData::instance->decrementCBills( costToSalvage );
-			else
-				LogisticsData::instance->addCBills( costToSalvage );
+			const long delta = mc2::rules::salvageRowBalanceDelta( isVehicleUnit, checkButton->isPressed(), static_cast<long>(costToSalvage) );
+			if ( delta < 0 )
+				LogisticsData::instance->decrementCBills( -delta );
+			else if ( delta > 0 )
+				LogisticsData::instance->addCBills( delta );
 		}
 
 		return 1;
