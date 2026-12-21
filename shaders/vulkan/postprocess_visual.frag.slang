@@ -29,7 +29,7 @@ float3 gradeSample(float3 sampleColor, float2 uv)
     if (u.p1.x != 0.0) return sampleColor;
     float3 color = sampleColor * u.p0.x;
     if (u.p7.w != 0.0)
-        color *= 1.0 + u.p7.w * (1.0 - smoothstep(0.0, 0.5, dot(color, float3(0.299, 0.587, 0.114))));
+        color *= 1.0 + u.p7.w * (1.0 - smoothstep(0.05, 0.85, dot(color, float3(0.299, 0.587, 0.114))));
 
     color *= u.p4.rgb;
     float lum = dot(color, float3(0.299, 0.587, 0.114));
