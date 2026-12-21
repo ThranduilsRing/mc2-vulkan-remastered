@@ -102,7 +102,7 @@ public:
 	LogisticsVariant*	getMech(){ return pVariant; }
 	bool				isVehicle() const { return isVehicleUnit; }
 
-	SalvageListItem( Mover* pUnit );
+	SalvageListItem( Mover* pUnit, bool isMech );
 
 private:
 	static std::unique_ptr<aAnimButton>	templateCheckButton;

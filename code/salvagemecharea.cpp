@@ -197,7 +197,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 		BattleMech* pMech = pSortedMechs[i];
 		if (pMech->moveLevel != 2 && mc2wreck::salvageable(pMech->isDisabled(), pMech->isDestroyed(), pMech->causeOfDeath, cheatSalvageAll())) // don't put copters in the list
 		{
-			SalvageListItem* pItem = new SalvageListItem( pMech );
+			SalvageListItem* pItem = new SalvageListItem( pMech, true );
 			salvageListBox.AddItem( pItem );
 			pItem->setParent( this );
 		}
@@ -214,7 +214,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 			continue;
 		if ( !LogisticsData::instance->vehicleVariantByFitID( pVehicle->getTypeHandle() ) )
 			continue;
-		SalvageListItem* pItem = new SalvageListItem( pVehicle );
+		SalvageListItem* pItem = new SalvageListItem( pVehicle, false );
 		salvageListBox.AddItem( pItem );
 		pItem->setParent( this );
 	}
@@ -427,7 +427,7 @@ void	SalvageListItem::init( FitIniFile* file )
 		
 }
 
-SalvageListItem::SalvageListItem( Mover* pMech )
+SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 {
 	gosASSERT( pMech );
 
@@ -436,7 +436,6 @@ SalvageListItem::SalvageListItem( Mover* pMech )
 	long width = rect.right - rect.left;
 	aObject::init( 0, 2, width, rect.bottom - rect.top );
 
-	const bool isMechUnit = pMech->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE;
 	pVariant = isMechUnit
 		? LogisticsData::instance->getVariant( static_cast<BattleMech*>(pMech)->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr)
 		: LogisticsData::instance->vehicleVariantByFitID( pMech->getTypeHandle() );
