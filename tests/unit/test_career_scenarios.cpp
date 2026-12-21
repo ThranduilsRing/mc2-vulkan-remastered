@@ -3,7 +3,7 @@
 // and purchase data, read-only from a lane install (CAREER_SCENARIO_INSTALL = a directory with system.cfg, the .fst files, data/ and
 // mods/carver-v-marik-intervention-4d783818; tools/career_scenario_install.py builds one from junctions; data/savegame is written).
 // The state machine and the scenario table are E:/mc2-live/proofs/327-gameplay-18-3-career-order-toggle-r6-1220/state-machine.md; each
-// TEST_CASE below is one row of that table (S01..S19). A save is written by the adapter's own hub autosave and read back with
+// TEST_CASE below is one row of that table (S01..S21). A save is written by the adapter's own hub autosave and read back with
 // LogisticsData::load after a full wipe (startNewCampaign), the way quit -> load goes.
 #include "doctest.h"
 
@@ -30,6 +30,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <process.h>
 #include <string>
 
 namespace cr = mc2::career;
@@ -139,6 +140,9 @@ World& world() {
     return w;
 }
 
+// Relative to the install (the cwd of a row). The install is shared by every run; the save folder is not.
+std::string saveDir() { return "data/savegame-run" + std::to_string(_getpid()) + "/"; }
+
 // One row = one LogisticsData in the install, then everything the row changed in the process is put back (the cwd, the mod, the sound
 // system, the singleton), so the seam's other cases still find their relative fixtures and may construct their own LogisticsData.
 struct ScenarioScope {
@@ -148,7 +152,7 @@ struct ScenarioScope {
     explicit ScenarioScope(const std::string& root) {
         std::filesystem::current_path(root);
         _putenv_s(activeModKey(), std::string(cr::carverMod).c_str());
-        std::strcpy(savePath, "data/savegame/");
+        std::strcpy(savePath, saveDir().c_str());   // this process's own folder: concurrent runs never overwrite each other's saves
         static GameSoundSystem* const sound = new GameSoundSystem;   // never init()ed, never destroyed: the front end only needs a non-null system
         soundSystem = sound;
         owned = std::make_unique<LogisticsData>();
@@ -160,6 +164,8 @@ struct ScenarioScope {
         owned.reset();
         LogisticsData::instance = nullptr;
         soundSystem = nullptr;
+        std::error_code ignored;
+        std::filesystem::remove_all(saveDir(), ignored);
         std::strcpy(savePath, savedPath.c_str());
         _putenv_s(activeModKey(), "");
         std::filesystem::current_path(previous);
@@ -542,4 +548,43 @@ TEST_CASE("S19 an active career keeps its window when the preview preference is 
     CHECK_FALSE(cr::previewEnabled());
     REQUIRE(startCompany(data, cr::Order::campaign).empty());
     CHECK(cr::previewEnabled());   // the settlement window of a saved career is never hidden
+}
+
+TEST_CASE("S20 a lost debrief is saved at the debrief itself: quit -> load shows the result before the first win and after a load") {
+    SCENARIO_WORLD();
+    REQUIRE(startCompany(data, cr::Order::random).empty());
+    CHECK(data.getLastMission().empty());   // before the first win MissionResults::end has nothing to save under
+    deployFirstOffer(data);
+    missionEnd(data, false);   // no explicit save: the debrief transition saves
+    REQUIRE(data.career.phase == cr::Phase::debrief);
+    const long fees = data.career.result.fees;
+    quitAndLoad(data);
+    CHECK(data.career.phase == cr::Phase::debrief);
+    CHECK_FALSE(data.career.result.won);
+    CHECK(data.career.result.fees == fees);
+    REQUIRE(settleContract(data).empty());
+    CHECK(boardEntry(data));
+    CHECK(data.getLastMission().empty());   // a loaded career has no last mission either
+    deployFirstOffer(data);
+    missionEnd(data, false);
+    REQUIRE(data.career.phase == cr::Phase::debrief);
+    quitAndLoad(data);
+    CHECK(data.career.phase == cr::Phase::debrief);
+    CHECK_FALSE(data.career.result.won);
+}
+
+TEST_CASE("S21 campaign order: a completed career never reoffers the mission it won, before or after a reload") {
+    SCENARIO_WORLD();
+    REQUIRE(startCompany(data, cr::Order::campaign).empty());
+    const auto has = [&](const char* mission) {
+        const auto offers = data.careerOffers();
+        return std::any_of(offers.begin(), offers.end(), [&](const cr::Contract& c) { return c.source.mission == mission; });
+    };
+    REQUIRE(has(cr::openingMission.data()));
+    data.career.completed.push_back(std::string(cr::openingMission));
+    CHECK_FALSE(has(cr::openingMission.data()));
+    REQUIRE(data.autosaveCareerHub());
+    quitAndLoad(data);
+    CHECK_FALSE(data.career.completed.empty());
+    CHECK_FALSE(has(cr::openingMission.data()));
 }

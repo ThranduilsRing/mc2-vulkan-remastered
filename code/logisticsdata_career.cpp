@@ -160,7 +160,10 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 	long count = 64;
 	if ( getAvailableMissions( names, count ) == 0 )
 		for ( long i = 0; i < count && i < 64; ++i ) available.emplace_back( names[i] ? names[i] : "" );
-	return deployableOffers( cr::CampaignOrderGenerator( catalog, available ).offers( career ) );
+	// A reloaded save clamps the campaign group, so a completed company would be offered its last mission again: a won mission is never offered.
+	auto board = deployableOffers( cr::CampaignOrderGenerator( catalog, available ).offers( career ) );
+	std::erase_if( board, [&]( const cr::Contract& c ) { return cr::hasWon( career, c.source.mission ); } );
+	return board;
 }
 
 std::string LogisticsData::launchCareerContract()
@@ -228,6 +231,8 @@ void LogisticsData::careerDebrief( bool won )
 	}
 	MC2_LOG(Core, Info, "[CAREER v1] event=debrief contract={} mission={} played={} won={} mechs={} fees={} cbills={}", id,
 		career.contract->source.mission, played, result.won ? 1 : 0, damage.size(), result.fees, getCBills());
+	// The debrief is saved here, not left to MissionResults::end (it saves only with a last mission: none before the first win or after a load).
+	saveHubTransaction();
 }
 
 std::string LogisticsData::settleCareer()
