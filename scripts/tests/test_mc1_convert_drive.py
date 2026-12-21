@@ -159,3 +159,10 @@ def test_clan_force_dead_flag_hunts_the_force():
     m = _mission(parts=[SimpleNamespace(index=5, x=7.0, y=8.0, exists=True, commander_id=1)])
     t = drive.drive_targets([src], {(1, 2): SimpleNamespace(x=30.0, y=40.0)}, m, 120)
     assert [(x["kind"], x["x"], x["y"]) for x in t] == [("destroy", 30.0, 40.0), ("destroy", 7.0, 8.0)]
+
+
+def test_route_tags_dwell_by_kind(tmp_path):
+    targets = [{"objective": 0, "kind": "part", "x": 1.0, "y": 2.0, "ref": "r"}, {"objective": 1, "kind": "area", "x": 3.0, "y": 4.0, "ref": "r"},
+               {"objective": 1, "kind": "group", "x": 5.0, "y": 6.0, "ref": "r"}]
+    p = drive.write_drive(tmp_path, "mc1_x", targets)
+    assert json.loads(p.read_text())["mc1_x"]["route"] == "1,2@0;3,4@1k;5,6@1u"   # moving cars: no dwell

@@ -25,7 +25,7 @@ _INT = re.compile(r"^\s*(\d+)\s*$")
 _INCOMPLETE = re.compile(r"\s*==\s*INCOMPLETE\b", re.IGNORECASE)
 _APOINT = re.compile(r"aPoint\s*\[\s*([01])\s*\]\s*=\s*(-?\d+(?:\.\d*)?)\s*;", re.IGNORECASE)
 _GROUP = re.compile(r"^\s*(ClanStar|AlliedLance)\s*\(\s*(\d+)\s*\)\s*$", re.IGNORECASE)
-DWELL_TAG = {"destroy": "u", "group": "u", "part": "u"}   # engine walker leg tag after "@<objective>": u = dwell 30 s, k = dwell 90 s (area, capture, marker: the lance must stay)
+DWELL_TAG = {"destroy": "u", "group": "u", "part": ""}   # engine walker leg tag after "@<objective>": u = dwell 30 s, k = dwell 90 s (area, capture, marker: the lance must stay), none = advance on arrival (0205 train cars move on)
 _GROUP_COMMANDER = {"clanstar": 1, "alliedlance": 2}
 _FORCE = re.compile(r"^\s*CLAN_FORCE\s*$", re.IGNORECASE)   # the whole enemy force: 0303, 0405, 0502, dm_06 name nothing else
 _CLAN_DEAD_FLAG = re.compile(r"\bClanForceDead\b", re.IGNORECASE)
