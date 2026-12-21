@@ -3,6 +3,7 @@ aggregate (nested-subset, area-preserving) leaf-card LOD, far proxy, coverage ga
 
   py -3 tools/tree_foliage_cook.py <source_lod0.glb> <texture_dir> <out_dir> [--sheet]
   py -3 tools/tree_foliage_cook.py <source_lod0.glb> <texture_dir> <out_dir> --recook-lod0 [CAP_TRIS] [--sheet]
+  py -3 tools/tree_foliage_cook.py <source_lod0.glb> <texture_dir> <out_dir> --mid-lod [SHARE] [--sheet]
   py -3 tools/tree_foliage_cook.py --tet-proxy <species_lod2.glb> <texture_dir> <out_dir> [--species NAME] [--proofs DIR] [--ncell N] [--no-fit]
 
 LOD0 is the source file copied unchanged. Writes lod1..lod3 and far next to it, a
@@ -40,6 +41,9 @@ RECOOK_CAP_TRIS = 400_000
 RECOOK_BARK_SHARE = .4            # share of the cap spent on bark at LOD0 (source bark is ~1.46 M tris)
 RECOOK_LOD1_BARK = .6             # LOD1 bark tris as a share of the recooked LOD0 bark (chained)
 RECOOK_LOD1_SHARE = .8            # LOD1 keeps this share of the recooked LOD0 cards (nested prefix)
+MID_SHARE = .25                   # mid LOD (PERF-TREES S3): total tris as a share of the source LOD0
+MID_BARK_SHARE = .4               # share of the mid budget spent on bark
+MID_GATE_COVERAGE = .11           # low-pass alpha density error vs the source LOD0
 RECOOK_GATE_COVERAGE = (.11, .14)  # lod0, lod1 low-pass alpha density error vs the original LOD0
 # low-pass (8x8 px blocks of a 256 px view) alpha density error vs LOD0, mean over 9 views, per level
 GATE_COVERAGE = (0., .10, .20, .30, .45)
@@ -654,6 +658,67 @@ def recook_lod0(source, texdir, outdir, cap=RECOOK_CAP_TRIS, sheet=False, log=pr
     return report
 
 
+def mid_budget(source_tris, share=MID_SHARE, bark_share=MID_BARK_SHARE):
+    """-> (bark_tris, max_cards): the mid LOD tri target split into bark tris and 2-tri leaf cards."""
+    target = int(source_tris * share)
+    bark = int(target * bark_share)
+    return bark, (target - bark) // 2
+
+
+def cook_mid_lod(source, texdir, outdir, share=MID_SHARE, sheet=False, log=print):
+    """Cook one intermediate LOD (<stem>_mid.glb) at `share` of the source LOD0 triangles: the first n leaflet
+    hull cards of the same nested order as recook_lod0 (survivors scaled up about their centroid, so visible
+    leaf area is preserved) plus bark simplified to its budget. The source and the other levels are untouched.
+    Gates: tris <= share * source, coverage vs the source <= MID_GATE_COVERAGE, node count."""
+    source, outdir = Path(source), Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    stem = source.name.replace('lod0', '{}')
+    m0 = load(source, texdir)
+    base = m0['meshes']
+    c, h = window_of(m0)
+    diag = 2 * h / 1.03
+    leaves = [i for i, m in enumerate(base) if m['cls'] == 'leaf']
+    barks = [i for i, m in enumerate(base) if m['cls'] == 'bark']
+    cards = {i: card_hulls(base[i], m0['tex'][base[i]['tex']]) for i in leaves}
+    rng = np.random.default_rng(1114)
+    order = {i: rng.permutation(cards[i]['nc']) for i in leaves}
+    ncards = sum(cards[i]['nc'] for i in leaves)
+    src_tris = tris(base)
+    bark_cap, max_cards = mid_budget(src_tris, share)
+    f = min(1., max_cards / ncards)
+    bark0 = tris(base, 'bark')
+    out = []
+    for i, m in enumerate(base):
+        if m['cls'] == 'leaf':
+            attrs, idx, scale = leaf_level(m, cards[i], order[i], n_keep=max(1, int(cards[i]['nc'] * f)))
+            out.append(dict(m, attrs=attrs, idx=idx, scale=scale))
+        else:
+            tgt = max(4, int(bark_cap * (len(m['idx']) // 3) / bark0))
+            idx, _ = simplify_bark(m['attrs'], dedupe_tris(m['attrs']['POSITION'], m['idx']), tgt, BARK_ERR[1] * diag, True, True)
+            attrs, cidx = compact(m['attrs'], idx)
+            out.append(dict(m, attrs=attrs, idx=cidx))
+    p = outdir / stem.format('mid')
+    write_level(m0, out, p)
+    mm = load(p, texdir)
+    row = dict(level='mid', tris=tris(mm['meshes']), bark_tris=tris(mm['meshes'], 'bark'), leaf_tris=tris(mm['meshes'], 'leaf'),
+               file_bytes=p.stat().st_size, shape_nodes=len(mm['meshes']), leaf_scales=[round(m['scale'], 2) for m in out if 'scale' in m],
+               coverage_error=coverage_error(m0, mm))
+    fails = []
+    if row['tris'] > share * src_tris:
+        fails.append(f'mid tris {row["tris"]} > {share * src_tris:.0f}')
+    if row['coverage_error']['mean'] > MID_GATE_COVERAGE:
+        fails.append(f'coverage mid {row["coverage_error"]["mean"]:.3f} > {MID_GATE_COVERAGE}')
+    if row['shape_nodes'] != sum('mesh' in n for n in m0['doc']['nodes']):
+        fails.append(f'shape nodes mid {row["shape_nodes"]}')
+    log(json.dumps(row))
+    report = dict(source=str(source), share=share, source_tris=src_tris, cards_source=ncards, level=row,
+                  gates=dict(failed=fails, passed=not fails, coverage_bound=MID_GATE_COVERAGE))
+    (outdir / stem.format('mid.report').replace('.glb', '.json')).write_text(json.dumps(report, indent=1))
+    if sheet:
+        contact_sheet({0: m0, 1: mm, 2: mm, 3: mm, 4: mm}, outdir / stem.format('mid.sheet').replace('.glb', '.png'))
+    return report
+
+
 # --------------------------------------------------------------------------- tet canopy proxy (TT-2)
 # Offline cook of a coarse tetrahedral canopy volume per species (plan TREE-BVH-TETRA-1219 sections 3, 6 row TT-2):
 # alpha-weighted leaf area is voxelized into a per-cell extinction sigma, the occupied cells are split into 5 tets
@@ -1065,7 +1130,11 @@ if __name__ == '__main__':
         if rep['killed']:
             print(f'KILL: {rep["species"]} p95 {(rep.get("pass3_sigma_fit") or rep["pass2_gain_fit"])["p95_hit"]:.3f} > {TET_KILL_P95}')
         sys.exit(3 if rep['killed'] else 0)
-    if '--recook-lod0' in sys.argv:
+    if '--mid-lod' in sys.argv:
+        k = sys.argv.index('--mid-lod') + 1
+        share = float(sys.argv[k]) if k < len(sys.argv) and not sys.argv[k].startswith('--') else MID_SHARE
+        rep = cook_mid_lod(sys.argv[1], sys.argv[2], sys.argv[3], share, sheet='--sheet' in sys.argv)
+    elif '--recook-lod0' in sys.argv:
         k = sys.argv.index('--recook-lod0') + 1
         cap = int(sys.argv[k]) if k < len(sys.argv) and sys.argv[k].isdigit() else RECOOK_CAP_TRIS
         rep = recook_lod0(sys.argv[1], sys.argv[2], sys.argv[3], cap, sheet='--sheet' in sys.argv)

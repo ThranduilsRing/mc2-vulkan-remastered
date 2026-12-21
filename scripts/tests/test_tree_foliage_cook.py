@@ -142,6 +142,20 @@ def test_recook_lod0_caps_tris_and_chains_lod1(tmp_path, monkeypatch):
     assert c.RECOOK_GATE_COVERAGE[0] <= c.RECOOK_GATE_COVERAGE[1]
 
 
+def test_mid_budget_splits_a_quarter_of_the_source_into_bark_and_cards():
+    bark, cards = c.mid_budget(1_000_000)
+    assert bark + 2 * cards <= 250_000 and bark == 100_000 and cards == 75_000
+    assert c.mid_budget(0) == (0, 0)
+
+
+def test_mid_level_keeps_leaf_area_with_fewer_cards():
+    m = _leaf_mesh(n=40)
+    cards = c.card_hulls(m, TEX)
+    _, idx, s = c.leaf_level(m, cards, np.arange(40), n_keep=10)
+    assert len(idx) // 3 == 20 and s > 1.
+    assert c.MID_GATE_COVERAGE <= c.RECOOK_GATE_COVERAGE[0]
+
+
 # --------------------------------------------------------------------------- tet canopy proxy (TT-2)
 def _box_density(n=3, rho=0.5, cell=1.0):
     dens = np.zeros((n + 2, n + 2, n + 2))
