@@ -37,6 +37,8 @@ class SalvageMechArea : public LogisticsScreen
 	void init( FitIniFile* file );
 	void setMech( LogisticsVariant* pMech, long red, long green, long blue, ForceGroupIcon* vehicleIcon = nullptr );
 
+	void forgetIcon( ForceGroupIcon* gone ) { if ( unitIcon == gone ) unitIcon = nullptr; }
+
 	virtual void render(long xOffset, long yOffset);
 	virtual void update();
 

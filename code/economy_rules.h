@@ -47,6 +47,8 @@ inline long salvageRowBalanceDelta(bool vehicleUnit, bool pressedNow, long cost)
     return pressedNow ? -cost : cost;
 }
 // aListBox::AddItem returns the new index, or the negative TOO_MANY_ITEMS code when the 128-row list is full.
+// Checked BEFORE a row is built: each row owns a slot of the fixed 240-slot force-group icon pool.
+inline bool salvageRowHasRoom(long itemCount, long maxItems) { return itemCount < maxItems; }
 inline bool salvageRowInserted(long addItemResult) { return addItemResult >= 0; }
 
 struct WeaponSupply {

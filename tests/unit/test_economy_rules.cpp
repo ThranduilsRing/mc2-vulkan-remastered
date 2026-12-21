@@ -113,3 +113,9 @@ TEST_CASE("economy rules: a salvage row counts only when the list accepted it") 
     CHECK_FALSE(salvageRowInserted(kTooMany));
     CHECK_FALSE(salvageRowInserted(-1));
 }
+
+TEST_CASE("economy rules: a salvage row is built only while the list has room") {
+    CHECK(salvageRowHasRoom(0, 128));
+    CHECK(salvageRowHasRoom(127, 128));
+    CHECK_FALSE(salvageRowHasRoom(128, 128));
+}
