@@ -77,6 +77,14 @@ float gate_for(float authoredPitch) {
 
 }
 
+TEST_CASE("terrain_daylight_harness/daylight_boost_is_gated_by_option_and_daylight") {
+    CHECK((td::boost_strength(false, 1.0f) == 0.0f));   // option off: no lift even at noon
+    CHECK((td::boost_strength(true, gate_for(180.0f)) == 0.0f));   // mc2_10 night
+    CHECK((td::boost_strength(true, gate_for(270.0f)) == 0.0f));
+    CHECK((td::boost_strength(true, gate_for(50.0f)) > 0.0f));   // mc2_01 daylight
+    CHECK((td::boost_strength(true, 0.0f) == 0.0f));   // menus
+}
+
 TEST_CASE("terrain_daylight_harness/mc2_10_horizon_sun_gates_fully_off") {
 
     CHECK((gate_for(180.0f) == 0.0f));

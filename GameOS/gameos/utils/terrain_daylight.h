@@ -161,4 +161,10 @@ inline float level(float authoredPitchDeg, bool isNight, float nightFactor) {
     return (a < r) ? a : r;
 }
 
+// DaylightBoost option: the composite shadow-lift strength. 0 when the option is off, and 0 whenever the daylight level is 0
+// (menus, night, dusk), so only daylight missions are lifted.
+inline float boost_strength(bool optionOn, float daylightLevel) {
+    return optionOn ? daylightLevel * 0.55f : 0.0f;
+}
+
 } // namespace terrain_daylight
