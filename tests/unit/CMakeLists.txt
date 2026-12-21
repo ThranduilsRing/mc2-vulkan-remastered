@@ -173,6 +173,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/mclib/mech_skel_import.cpp
     test_skin_rig.cpp  # PRECOOK-03 S2: MC2PSKN1 rig schema, round trip, reader validation, aiScene extractor (links Assimp unconditionally in mc2_tests)
     test_gameos_debug_keys.cpp  # INFRA-06.2 S11: RAlt debug-key cycles
+    test_gameos_sound_mix.cpp  # INFRA-06.2 S14: sound gain, pan and video PCM ring arithmetic
     ${MC2_WORKTREE_ROOT}/mclib/skin_rig.cpp
     test_precook_scene_contract.cpp  # PRECOOK-03 S1: production Assimp flags separate (not remove) point/line meshes
     ${MC2_WORKTREE_ROOT}/mclib/skin_rig_extract.cpp
