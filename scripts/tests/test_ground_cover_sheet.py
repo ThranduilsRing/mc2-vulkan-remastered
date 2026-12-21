@@ -121,7 +121,7 @@ def test_close_set_forces_lod0_uses_close_bookmarks_and_all_12_presets():
     assert rows[0].endswith('--out-dir $OUT/gcc_mc2_01_stock')
     assert gcs.poses('mc2_01', close=True) == ['gc_close_low', 'gc_close_above']
     marks = json.loads((REPO / 'tests' / 'visual' / 'bookmarks' / 'mc2_01_gc_close.json').read_text())['bookmarks']
-    assert [(m['proj'], m['alt']) for m in marks] == [(6.0, 30.0), (60.0, 40.0)]
+    assert [(m['proj'], m['alt']) for m in marks] == [(7.0, 150.0), (60.0, 100.0)]
 
 
 def test_close_sheet_is_two_panels_per_row(tmp_path):
