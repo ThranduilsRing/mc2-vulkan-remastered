@@ -289,3 +289,19 @@ def test_drop_degenerate_removes_only_zero_area_triangles():
     pos = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 0, 0], [1, 0, 0]], np.float32)
     idx = np.array([0, 1, 2, 0, 1, 3, 0, 0, 1, 1, 4, 1, 1, 2, 0], np.uint32)
     assert c.drop_degenerate({'POSITION': pos}, idx).tolist() == [0, 1, 2, 1, 2, 0]
+
+
+def test_exact_dedupe_keeps_back_to_back_faces_and_drops_true_duplicates():
+    pos = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32)
+    nrm = np.array([[0, 0, 1]] * 3, np.float32)
+    uv = np.array([[0, 0], [1, 0], [0, 1]], np.float32)
+    attrs = dict(POSITION=pos, NORMAL=nrm, TEXCOORD_0=uv)
+    # 0 1 2 and its rotation 1 2 0 are the same face; 0 2 1 is the back face
+    idx = np.array([0, 1, 2, 1, 2, 0, 0, 2, 1], np.uint32)
+    assert c.dedupe_exact_tris(attrs, idx).reshape(-1, 3).tolist() == [[0, 1, 2], [0, 2, 1]]
+    # same positions and winding but a different normal is a different surface
+    attrs2 = dict(attrs, NORMAL=np.vstack([nrm, -nrm]))
+    pos2 = np.vstack([pos, pos])
+    a2 = dict(POSITION=pos2, NORMAL=attrs2['NORMAL'], TEXCOORD_0=np.vstack([uv, uv]))
+    idx2 = np.array([0, 1, 2, 3, 4, 5], np.uint32)
+    assert len(c.dedupe_exact_tris(a2, idx2)) == 6
