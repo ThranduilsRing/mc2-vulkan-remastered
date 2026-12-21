@@ -385,6 +385,24 @@ TEST_CASE("prop_lod_state: pxPerTri scales the budget by 1/sqrt(pxPerTri); 1 is 
     for (int k = 1; k < 5; ++k) { CHECK(four[k] <= base[k]); CHECK(four[k] > four[k - 1]); }
 }
 
+TEST_CASE("prop_lod_state: LOD0 switch cap moves only the first switch in, keeps the chain increasing; 0 is off") {
+    const float orig[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f};
+    float off[5], cut[5], far[5], tight[5];
+    std::copy(orig, orig + 5, off); std::copy(orig, orig + 5, cut); std::copy(orig, orig + 5, far); std::copy(orig, orig + 5, tight);
+    propLodCapFirstSwitch(off, 0.f);
+    for (int k = 0; k < 5; ++k) CHECK(off[k] == orig[k]);
+    propLodCapFirstSwitch(far, 5000.f);   // a cap past the switch never moves it out
+    for (int k = 0; k < 5; ++k) CHECK(far[k] == orig[k]);
+    propLodCapFirstSwitch(cut, 100.f);
+    CHECK(cut[1] == 100.f);
+    for (int k = 2; k < 5; ++k) CHECK(cut[k] == orig[k]);
+    propLodCapFirstSwitch(tight, 200.f);
+    CHECK(tight[1] == 200.f);
+    float squeeze[3] = {0.f, 100.f, 100.5f};       // a successor at or under the new switch is pushed 1% past it
+    propLodCapFirstSwitch(squeeze, 100.f);
+    CHECK(squeeze[2] > squeeze[1]);
+}
+
 TEST_CASE("prop_lod_state: zero key and stale erases preserve all value bits") {
     PropLodStateMap map;
     map.erase(0); CHECK(map.find(0) == nullptr);
