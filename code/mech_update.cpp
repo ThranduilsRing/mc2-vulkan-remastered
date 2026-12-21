@@ -298,6 +298,12 @@ long BattleMech::update (void)
 						vel = glm::vec3(0.0f);
 						setVelocity(vel);
 						if (mc2::pilot::isPossessed(this)) mc2::pilot::noteBlocked(this, op.x, op.y);
+							static long s_lastBlockedPart = -1;
+							if (s_lastBlockedPart != other->getPartId())   // one line per vehicle met, not one per tick
+							{
+								s_lastBlockedPart = other->getPartId();
+								mc2::fmt::print_out("[VEHICLE_CONTACT v1] event=block mech={} tons={} vehicle={} tons={}\n", getPartId(), getTonnage(), other->getPartId(), other->getTonnage());
+							}
 						break;
 					}
 				}
