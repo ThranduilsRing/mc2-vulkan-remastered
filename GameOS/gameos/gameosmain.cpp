@@ -52,7 +52,7 @@
 #include <vector>
 #include <unordered_set>
 #include <cstring>
-#include <time.h>
+#include <ctime>
 #include "gameosmain_internal.h"
 #include "focus_regain_meter.h"
 #include "present_thread.h"
@@ -82,7 +82,7 @@
 #include "gos_smoke.h"
 #include "gpu_memory_report.h"   // [VRAM v1] load_end / run_end lines and the Tracy VRAM plot
 
-#include <signal.h>
+#include <csignal>
 #include "gos_profiler.h"
 #include "tgl.h"
 #include "gos_object_recon_tracy.h"  // [OBJECT_RECON v1] slice-2 recon zero (env-gated)
@@ -132,7 +132,7 @@ static constexpr const char* kReleaseName = "MechCommander 2 Vulkan 0.1";
 // makersp) that link mclib without gameosmain still resolve the symbol.
 // This TU owns the per-frame increment; everyone else is a read-only extern.
 
-static bool g_exit = false;
+static bool g_exit{};
 static std::string_view g_exitWhy = "game_request";   // first requester wins; written once as the EXIT_REASON trace event when the frame loop ends
 static void request_exit(std::string_view why) { if (!g_exit) g_exitWhy = why; g_exit = true; }
 static void request_window_close(std::string_view why)
@@ -140,7 +140,7 @@ static void request_window_close(std::string_view why)
     if (!game_editor::confirmWindowClose(why))
         request_exit(why);
 }
-static bool g_focus_lost = false;
+static bool g_focus_lost{};   // set while the window is unfocused
 static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> first frame, first present, worst settle frame
 
 // Owned by gos_render.cpp; needed here to query SDL_WINDOW_MINIMIZED so the
@@ -175,7 +175,7 @@ static void handle_key_down( SDL_KeyboardEvent* keysym ) {
 
     switch (key) {
         case 'd':
-            gos_RenderEnableDebugDrawCalls();
+            gos_RenderEnableDebugDrawCalls();   // turns on per-draw debug markers
             break;
         case SDLK_F2:
             if (post) flip(post->showShadowDebug_, "Shadow Debug", "CSM view", "OFF");
@@ -368,7 +368,7 @@ void process_events( void ) {
     input::updateKeyboardState();
 }
 
-extern bool g_disable_quads;
+extern bool g_disable_quads;   // owned by the quad renderer
 
 // META-FIX design D (MC2_RES_ASSERT) chokepoint (ii): per-frame frame-level
 // resolution contract. Only called when the gate is armed (default OFF =
@@ -462,7 +462,7 @@ static void mc2resFrameAudit(int viewport_w, int viewport_h)
 
 static void draw_screen( void )
 {
-    g_disable_quads = false;
+    g_disable_quads = false;   // quads are drawn again each frame
 
     gosPostProcess* pp = getGosPostProcess();
 
@@ -473,8 +473,7 @@ static void draw_screen( void )
     }
 
 
-	const int viewport_w = Environment.drawableWidth;
-	const int viewport_h = Environment.drawableHeight;
+    const int viewport_w = Environment.drawableWidth, viewport_h = Environment.drawableHeight;
 
 	// META-FIX design D (MC2_RES_ASSERT): per-frame resolution contract audit.
 	// Default OFF = one static bool test, tier1 byte-identical.
@@ -488,7 +487,7 @@ static void draw_screen( void )
     }
 
 
-    // TODO: reset all states to sane defaults!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+    // Render state is not reset here; each pass sets what it needs.
 
     // Blue-grey sky during gameplay, black for menus/loading/mech bay
     // Uses previous frame's terrain flag (set during rendering, cleared in beginScene)
@@ -591,7 +590,7 @@ static void draw_screen( void )
 #endif
 }
 
-extern float frameRate;
+extern float frameRate;   // measured fps, owned by the frame timer
 
 
 // External linkage: the gameosmain_*.cpp pieces call startup_phase().
@@ -836,7 +835,7 @@ extern "C" void mission_phase_report()
     g_missionReadyTrace = SDL_GetPerformanceCounter();
 }
 
-#ifndef DISABLE_GAMEOS_MAIN
+#if !defined(DISABLE_GAMEOS_MAIN)
 namespace {
 
 }  // namespace
@@ -982,27 +981,14 @@ int gameos_main(int argc, char** argv)
     }
     initInstrBanner();
 
-    //signal(SIGTRAP, SIG_IGN);
-
     crashbundle_init();
     startup_phase("process_start");
 
-    // gather command line
-	size_t cmdline_len = 0;
-    for(int i=0;i<argc;++i) {
-        cmdline_len += strlen(argv[i]);
-        cmdline_len += 1; // ' '
+    // Join argv into one space-terminated string, the form GetGameOSEnvironment expects.
+    std::string joinedArgs;
+    for (int arg = 0; arg < argc; ++arg) {
+        joinedArgs.append(argv[arg]).push_back(' ');
     }
-    auto cmdlineOwner = std::make_unique_for_overwrite<char[]>(cmdline_len + 1);
-    char* cmdline = cmdlineOwner.get();
-    size_t offset = 0;
-    for(int i=0;i<argc;++i) {
-        size_t arglen = strlen(argv[i]);
-        memcpy(cmdline + offset, argv[i], arglen);
-        cmdline[offset + arglen] = ' ';
-        offset += arglen + 1;
-    }
-    cmdline[cmdline_len] = '\0';
 
     // Parse validation args before GameOS consumes the command line
     validateParseArgs(argc, argv);
@@ -1012,20 +998,17 @@ int gameos_main(int argc, char** argv)
     SmokeMode::parseArgs(argc, argv);
     SmokeMode::installAtexitSummary();
 
-    // fills in Environment structure
-    GetGameOSEnvironment(cmdline);
+    GetGameOSEnvironment(joinedArgs.c_str());
     initRenderOptionsFromConfig();
     initResolutionFromConfig();
 
-    cmdlineOwner.reset();
-    cmdline = nullptr;
+    joinedArgs = std::string();
 
     // WINDOWED-8006-1: explicit windowed-mode override (launcher "Windowed
     // mode" checkbox). Wins over options.cfg fullscreen.
     if (mc2::gate::get<"MC2_WINDOWED">()) Environment.fullScreen = 0;
 
-    int w = Environment.screenWidth;
-    int h = Environment.screenHeight;
+    const int w = Environment.screenWidth, h = Environment.screenHeight;
 
     // ISSUE-49: pass the windowed boot state (options.cfg FullScreen=FALSE or
     // MC2_WINDOWED already folded into Environment.fullScreen above) so the
@@ -1078,10 +1061,8 @@ int gameos_main(int argc, char** argv)
     // RELEASE-10: every step between the window and the splash gets its own [TIME] mark, so a launch recording can attribute
     // the time before the first image (scripts/launch_timeline.py): device, renderer, GUI fonts/atlas, audio, asset scale table.
     startup_phase("gui_init_done");
-    if(!headless && !gos_CreateAudioOn(mc2::earlycfg::g_audioDevice))
-    {   // not an error
-        MC2_LOG(Audio, Debug, "Failed to create audio");
-    }
+    if (!headless && !gos_CreateAudioOn(mc2::earlycfg::g_audioDevice))
+        MC2_LOG(Audio, Debug, "Failed to create audio");  // running without sound is allowed
     startup_phase("audio_created");
 
     // AssetScale must load BEFORE InitializeGameEngine — that call creates
@@ -1112,8 +1093,7 @@ int gameos_main(int argc, char** argv)
     }
     startup_phase("engine_init_done");
 
-	timing::init();
-
+    timing::init();
 
     mc2::platform::TimerResolution(true);
 
@@ -1141,7 +1121,7 @@ int gameos_main(int argc, char** argv)
         mc2::battlebench::beginFrame();
         const auto benchFrameStart = mc2::battlebench::output ? mc2::battlebench::Clock::now() : mc2::battlebench::Clock::time_point{};
 
-		uint64_t start_tick = timing::gettickcount();
+        const uint64_t start_tick = timing::gettickcount();
 		const uint64_t frameClockStart = SDL_GetPerformanceCounter();
         mc2_hitch::BeginFrame(s_hitchFrame);
         // The frame containing mission load is excluded: time the first five
@@ -1441,7 +1421,7 @@ int gameos_main(int argc, char** argv)
 
     if (!headless) graphics::destroy_window(win);
 
-    gos_DestroyAudio();
+    gos_DestroyAudio();   // last use of the audio device
     mc2::fmt::print_err("[SHUTDOWN] audio end\n"); std::fflush(stderr);
 
     // Return validation exit code if in validate mode
@@ -1451,4 +1431,4 @@ int gameos_main(int argc, char** argv)
     if (mc2::net::exitStatus()) return mc2::net::exitStatus();
     return 0;
 }
-#endif // DISABLE_GAMEOS_MAIN
+#endif  // !DISABLE_GAMEOS_MAIN

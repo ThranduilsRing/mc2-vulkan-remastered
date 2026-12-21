@@ -1,6 +1,4 @@
-//===========================================================================//
-// Copyright (C) Microsoft Corporation. All rights reserved.                 //
-//===========================================================================//
+// Copyright (C) Microsoft Corporation. All rights reserved.
 
 // aseconv: for every object .ini in a directory (or the one named with -file,
 // or each line of a -list file) load the .ase meshes and animations it refers
@@ -9,7 +7,7 @@
 #include "platform_windows.h"
 #include "gameos.hpp"
 
-static const char versionStamp[1024] = "00.05.10.2712";
+static const char versionStamp[] = "00.05.10.2712";
 
 #include "../3rdparty/ARM/Microsoft.Xna.Arm.h"
 using namespace Microsoft::Xna::Arm;
@@ -40,26 +38,25 @@ extern bool silentMode;
 extern HGOSFONT3D FontHandle;
 
 // Engine-linked globals the renderer and mclib objects expect from the host.
-bool hasGuardBand = false;
+bool hasGuardBand{};
 Camera* eye = NULL;
 float MaxMinUV = 8.0f;
-static LPCTSTR lpszAppName = "MechCmdr2";
-bool useLOSAngle = false;
+static LPCTSTR lpszAppName{"MechCmdr2"};
+bool useLOSAngle{};
 IProviderEngine* armProvider = NULL;
 HWND appWnd = NULL;
-FloatHelpPtr globalFloatHelp = NULL;
-unsigned long currentFloatHelp = 0;
+FloatHelpPtr globalFloatHelp{};
+unsigned long currentFloatHelp{};
 
 // Command-line state.
-char fileName[1024];
-char listName[1024];
-char prefixPath[1024];
-char dstPath[1024];
-static bool createARM = false;
+constexpr size_t kPathBuf = 1024;
+char fileName[kPathBuf];
+char listName[kPathBuf];
+char prefixPath[kPathBuf];
+char dstPath[kPathBuf];
+static bool createARM{};
 
 namespace {
-
-constexpr size_t kPathBuf = 1024;
 
 // Splits a command line on spaces; a run of spaces is one separator.
 std::vector<std::string> splitOnSpaces(const std::string& text)
