@@ -206,18 +206,22 @@ void SalvageMechScreen::init(FitIniFile* file)
 
 
 	// Wrecked enemy vehicles: listed when SALVAGE EVERYTHING > VEHICLES is on. Settlement already moved them into the bay or stockpile.
+	int vehiclesEligible = 0, vehiclesListed = 0;
 	for ( int i = 0; i < ObjectManager->numVehicles; i++ )
 	{
 		GroundVehicle* pVehicle = ObjectManager->getVehicle( i );
 		if ( !mc2::rules::salvageVehicleEligible( mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-all" ), mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-vehicles" ),
 				pVehicle->isEnemy( Team::home ), pVehicle->getMoveType() == MOVETYPE_AIR, pVehicle->isDisabled(), pVehicle->isDestroyed() ) )
 			continue;
+		++vehiclesEligible;
 		if ( !LogisticsData::instance->vehicleVariantByFitID( pVehicle->getTypeHandle() ) )
 			continue;
 		SalvageListItem* pItem = new SalvageListItem( pVehicle, false );
 		salvageListBox.AddItem( pItem );
 		pItem->setParent( this );
+		++vehiclesListed;
 	}
+	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} mods={}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ) );
 
 	selMechArea.init( file );
 	salvageListBox.SelectItem( 0 );
