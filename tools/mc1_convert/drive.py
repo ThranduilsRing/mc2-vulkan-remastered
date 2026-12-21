@@ -7,7 +7,7 @@ writes them beside the mission as mc1_<stem>.drive.json. It never touches the .f
 decides the objectives.
 
 File format ({"<stem>": {...}}): "goto" = "X,Y" of the first target (what tools/play_mission.py --goto takes);
-"route" = every target as "X,Y;X,Y;..." (the engine walks it in order, MC2_PLAY_MISSION_GOTO); "targets" = ordered list of {objective, kind, x, y, ref}, kind = destroy | capture | area | group | part | marker.
+"route" = every target as "X,Y@N[k];..." (N = script objective, k = kill leg; the engine walks it in order, MC2_PLAY_MISSION_GOTO); "targets" = ordered list of {objective, kind, x, y, ref}, kind = destroy | capture | area | group | part | marker.
 """
 
 from __future__ import annotations
@@ -25,8 +25,10 @@ _INT = re.compile(r"^\s*(\d+)\s*$")
 _INCOMPLETE = re.compile(r"\s*==\s*INCOMPLETE\b", re.IGNORECASE)
 _APOINT = re.compile(r"aPoint\s*\[\s*([01])\s*\]\s*=\s*(-?\d+(?:\.\d*)?)\s*;", re.IGNORECASE)
 _GROUP = re.compile(r"^\s*(ClanStar|AlliedLance)\s*\(\s*(\d+)\s*\)\s*$", re.IGNORECASE)
+KILL_KINDS = ("destroy", "group", "part")   # legs the lance dwells on until the objective flips (engine walker: "@<objective>k")
 _GROUP_COMMANDER = {"clanstar": 1, "alliedlance": 2}
 _FORCE = re.compile(r"^\s*CLAN_FORCE\s*$", re.IGNORECASE)   # the whole enemy force: 0303, 0405, 0502, dm_06 name nothing else
+_CLAN_DEAD_FLAG = re.compile(r"\bClanForceDead\b", re.IGNORECASE)
 _FORCE_CALLS = ("isdead", "isdeadorfled", "numdead", "numdeadorfled", "mc1isdead", "mc1numdead", "mc1isdeadorfled",
                 "iscaptured", "numcapturedeadorfled")
 
@@ -47,14 +49,21 @@ def _segments(src: str) -> list[tuple[int, int, int]]:
     return [(n, s, marks[i + 1][1] if i + 1 < len(marks) else len(src)) for i, (n, s) in enumerate(marks)]
 
 
-def _group_centroid(mission: Mc1Mission, commander: int, group: int) -> tuple[float, float] | None:
+def _group_units(mission: Mc1Mission, commander: int, group: int) -> list:
+    """Placed members of one script group, chained nearest-neighbour from the player lance (the driver walks the list in order).
+
+    A group objective completes only when every member is dead, so the lance has to reach each member, not the centroid."""
     by_index = {p.index: p for p in mission.parts}
-    for g in mission.groups:
-        if g.commander == commander and g.group == group:
-            pts = [(by_index[m].x, by_index[m].y) for m in g.mates if m in by_index]
-            if pts:
-                return (sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts))
-    return None
+    mates = [by_index[m] for g in mission.groups if g.commander == commander and g.group == group for m in g.mates if m in by_index]
+    own = [p for p in mission.parts if p.exists and p.commander_id == 0]
+    at = (sum(p.x for p in own) / len(own), sum(p.y for p in own) / len(own)) if own else (0.0, 0.0)
+    chain = []
+    while mates:
+        nxt = min(mates, key=lambda p: ((p.x - at[0]) ** 2 + (p.y - at[1]) ** 2, p.index))
+        mates.remove(nxt)
+        chain.append(nxt)
+        at = (nxt.x, nxt.y)
+    return chain
 
 
 def _force_units(mission: Mc1Mission, commander: int) -> list:
@@ -97,10 +106,13 @@ def drive_targets(sources: list[str], anchors: dict, mission: Mc1Mission, side: 
                                                                "ref": f"CLAN_FORCE unit {u.index}"}))
                 elif low in ("isdead", "isdeadorfled", "numdead", "mc1isdead", "mc1numdead", "mc1isdeadorfled") and c.args:
                     g = _GROUP.match(c.args[0])
-                    pos = g and _group_centroid(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2)))
-                    if pos:
-                        items.append((c.name_start, {"kind": "group", "x": pos[0], "y": pos[1],
-                                                     "ref": f"{g.group(1)}({g.group(2)}) centroid"}))
+                    units = _group_units(mission, _GROUP_COMMANDER[g.group(1).lower()], int(g.group(2))) if g else []
+                    for k, u in enumerate(units):
+                        items.append((c.name_start + k * 1e-6, {"kind": "group", "x": u.x, "y": u.y,
+                                                               "ref": f"{g.group(1)}({g.group(2)}) unit {u.index}"}))
+            if not any("CLAN_FORCE" in t["ref"] for _, t in items) and _CLAN_DEAD_FLAG.search(seg):
+                for k, u in enumerate(_force_units(mission, 1)):   # 0305: success is ClanForceDead, the protected buildings only fail
+                    items.append((end - 1 + k * 1e-6, {"kind": "destroy", "x": u.x, "y": u.y, "ref": f"CLAN_FORCE unit {u.index}"}))
             if re.search(r"iswithinarea\s*\(", seg, re.IGNORECASE):
                 xy = {m.group(1): float(m.group(2)) for m in _APOINT.finditer(seg)}
                 if "0" in xy and "1" in xy:
@@ -152,7 +164,7 @@ def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | No
         return None
     rounded = [{**t, "x": round(t["x"], 1), "y": round(t["y"], 1)} for t in targets]
     first = rounded[0]
-    route = ";".join(f"{t['x']:g},{t['y']:g}" for t in rounded)
+    route = ";".join(f"{t['x']:g},{t['y']:g}@{t['objective']}{'k' if t['kind'] in KILL_KINDS else ''}" for t in rounded)
     path.write_text(json.dumps({stem: {"goto": f"{first['x']:g},{first['y']:g}", "route": route, "targets": rounded}}, indent=1) + "\n",
                     encoding="utf-8")
     return path
