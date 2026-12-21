@@ -40,6 +40,15 @@ inline bool salvageVehicleEligible(bool all, bool vehicles, bool enemy, bool air
     return all && vehicles && enemy && !air && (disabled || destroyed);
 }
 
+// Salvage screen rows. A vehicle row is info-only (settlement already stocked it), so a click on it never moves C-Bills; a mech row
+// debits its price when ticked on and refunds it when ticked off. Returns the balance change.
+inline long salvageRowBalanceDelta(bool vehicleUnit, bool pressedNow, long cost) {
+    if (vehicleUnit) return 0;
+    return pressedNow ? -cost : cost;
+}
+// aListBox::AddItem returns the new index, or the negative TOO_MANY_ITEMS code when the 128-row list is full.
+inline bool salvageRowInserted(long addItemResult) { return addItemResult >= 0; }
+
 struct WeaponSupply {
     std::map<long, long> spare, bought;
     bool allows(long cap, const std::map<long, long>& delta) const {

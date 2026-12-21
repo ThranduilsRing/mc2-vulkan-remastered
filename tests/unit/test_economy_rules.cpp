@@ -98,3 +98,18 @@ TEST_CASE("economy rules: a pre-stockpile save moves its inventory vehicles to t
     CHECK_FALSE(migrateVehicleToStockpile(false, true, true, false));    // a deployed (force group) vehicle stays
     CHECK_FALSE(migrateVehicleToStockpile(false, true, false, true));    // bought vehicles are legitimate inventory
 }
+
+TEST_CASE("economy rules: ticking a vehicle salvage row never changes the balance") {
+    CHECK(salvageRowBalanceDelta(true, true, 500) == 0);
+    CHECK(salvageRowBalanceDelta(true, false, 500) == 0);
+    CHECK(salvageRowBalanceDelta(false, true, 500) == -500);   // a mech row debits when ticked on
+    CHECK(salvageRowBalanceDelta(false, false, 500) == 500);   // and refunds when ticked off
+}
+
+TEST_CASE("economy rules: a salvage row counts only when the list accepted it") {
+    constexpr long kTooMany = static_cast<long>(0xEEEE0001u);
+    CHECK(salvageRowInserted(0));
+    CHECK(salvageRowInserted(127));          // the 128th row (index 127) is the last that fits
+    CHECK_FALSE(salvageRowInserted(kTooMany));
+    CHECK_FALSE(salvageRowInserted(-1));
+}
