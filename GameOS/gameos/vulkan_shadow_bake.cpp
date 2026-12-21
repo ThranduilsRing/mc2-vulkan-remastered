@@ -300,7 +300,7 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
         if (++waitFrames_ < kMaxAlphaWaitFrames) return std::nullopt;
         if (!loggedWait_) { loggedWait_ = true; blog("the alpha-ON array never arrived: baking with foliage casters opaque."); }
     }
-    if (mc2shadow::deferBakeForAlpha(heldAlphaMode_, !set.entries().empty(), in.alphaReady, in.alphaAbsent)) return std::nullopt;
+    if (mc2shadow::deferBakeForAlpha(heldAlphaMode_, !set.entries().empty(), in.alphaReady, in.alphaAbsent, maskReady_)) return std::nullopt;
     int side = 0;
     float halfMap = 0.0f;
     gos_GetTerrainChunkGridInfo(&side, &halfMap);
@@ -315,8 +315,9 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     h = mc2shadow::fnv1a(&setVersion, sizeof(setVersion), h);
     const uint32_t casterCategories = mc2shadow::casterCategoryMask();   // scene debug view: a toggled category rebakes
     h = mc2shadow::fnv1a(&casterCategories, sizeof(casterCategories), h);
-    heldAlphaMode_ = mc2shadow::holdAlphaMode(heldAlphaMode_, mc2shadow::bakeAlphaMode(!set.entries().empty(), in.alphaReady, in.alphaAbsent));
-    const uint32_t alphaMode = heldAlphaMode_;   // late alpha replaces the opaque fallback
+    const uint32_t nowAlphaMode = mc2shadow::bakeAlphaMode(!set.entries().empty(), in.alphaReady, in.alphaAbsent);
+    heldAlphaMode_ = mc2shadow::holdAlphaMode(heldAlphaMode_, nowAlphaMode);
+    const uint32_t alphaMode = mc2shadow::keyAlphaMode(heldAlphaMode_, nowAlphaMode, maskReady_);   // late alpha replaces the opaque fallback
     h = mc2shadow::fnv1a(&alphaMode, sizeof(alphaMode), h);
     h = mc2shadow::fnv1a(&side, sizeof(side), h);
     h = mc2shadow::fnv1a(&halfMap, sizeof(halfMap), h);

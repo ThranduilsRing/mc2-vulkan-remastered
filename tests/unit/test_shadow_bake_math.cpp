@@ -431,11 +431,19 @@ TEST_CASE("shadow bake: a one-frame alpha dropout does not change the bake key i
 }
 
 TEST_CASE("shadow bake: a held alpha key never bakes opaque while the array is down") {
-    CHECK(deferBakeForAlpha(2u, true, false, false));
-    CHECK_FALSE(deferBakeForAlpha(2u, true, true, false));    // array back: bake proceeds
-    CHECK_FALSE(deferBakeForAlpha(1u, true, false, false));   // never reached alpha: the opaque fallback is the key
-    CHECK_FALSE(deferBakeForAlpha(2u, true, false, true));    // map has no alpha array
-    CHECK_FALSE(deferBakeForAlpha(2u, false, false, false));  // no casters
+    CHECK(deferBakeForAlpha(2u, true, false, false, true));
+    CHECK_FALSE(deferBakeForAlpha(2u, true, true, false, true));    // array back: bake proceeds
+    CHECK_FALSE(deferBakeForAlpha(1u, true, false, false, true));   // never reached alpha: the opaque fallback is the key
+    CHECK_FALSE(deferBakeForAlpha(2u, true, false, true, true));    // map has no alpha array
+    CHECK_FALSE(deferBakeForAlpha(2u, false, false, false, true));  // no casters
+}
+
+TEST_CASE("shadow bake: a cold bake with the array down keys as opaque, not as the held alpha mode") {
+    CHECK_FALSE(deferBakeForAlpha(2u, true, false, false, false));  // nothing published: bake, do not leave the map unshadowed
+    CHECK(keyAlphaMode(2u, 1u, false) == 1u);                       // cold: the opaque fallback keeps its own key
+    CHECK(keyAlphaMode(2u, 1u, true) == 2u);                        // published: the held key stands
+    CHECK(keyAlphaMode(2u, 2u, false) == 2u);                       // array present: alpha key
+    CHECK(keyAlphaMode(0u, 0u, false) == 0u);
 }
 
 TEST_CASE("shadow bake: a dirty batch is retired after a full frame ring") {
