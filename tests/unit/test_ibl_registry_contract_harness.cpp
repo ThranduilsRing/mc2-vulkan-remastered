@@ -248,4 +248,18 @@ TEST_CASE("ibl_registry_contract_harness/manifest_entries_match_registry") {
     return;
 }
 
+
+TEST_CASE("ibl_registry/bright_day_sky_swaps_only_sky_4") {
+    const auto& clear = rc::lookupHdriForSkyNumber(1);   // sky 1 maps to day_clear
+    CHECK(std::string(clear.name) == "day_clear");
+    CHECK(std::string(rc::lookupHdriForSkyNumber(4).name) != "day_clear");   // authored overcast
+    CHECK(std::string(rc::lookupHdriForSkyNumber(4, true).exrPath) == clear.exrPath);
+    CHECK(std::string(rc::lookupHdriForSkyNumber(4, false).exrPath) == rc::lookupHdriForSkyNumber(4).exrPath);   // option off: parity
+    for (int sky = 1; sky <= 21; ++sky) {
+        if (sky == 4) continue;
+        CHECK(std::string(rc::lookupHdriForSkyNumber(sky, true).exrPath) == rc::lookupHdriForSkyNumber(sky).exrPath);   // other skies unchanged
+        CHECK(std::string(rc::lookupHdriForSkyNumber(sky, false).exrPath) == rc::lookupHdriForSkyNumber(sky).exrPath);
+    }
+}
+
 }
