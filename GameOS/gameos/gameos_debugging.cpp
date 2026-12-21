@@ -1,96 +1,84 @@
 #include "mc2_czstring.h"
 #include "gameos.hpp"
-
-#include <cstdarg>
-
-#include <cstdio>
-#include <cassert>
-#include <cstring>
 #include "mc2fmt.h"
 #include "mc2_debug_out.h"
 
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+
+namespace {
+
+// Whether STOP / PAUSE / ErrorHandler ask the caller to break into the debugger.
 #ifdef _DEBUG
-static int enter_debugger = 1;
+constexpr int kBreakIntoDebugger = 1;
 #else
-static int enter_debugger = 0;
+constexpr int kBreakIntoDebugger = 0;
 #endif
 
-static const int MAX_LOG_LINE = 1024;
+constexpr size_t kLineCapacity = 1024;
 
-static void output_debug_text(mc2::czstring text)
+void emitText(mc2::czstring text)
 {
 #ifdef LINUX_BUILD
-    std::fprintf(stderr, "%s", text);
+    std::fputs(text, stderr);
 #else
     mc2::fmt::debug_out(text);
 #endif
 }
 
-static void logmsg(mc2::czstring header, const char* fmt, va_list ap) 
+// Writes "<tag>: <formatted message>" as one line, cut to fit kLineCapacity.
+void emitTagged(mc2::czstring tag, mc2::czstring format, std::va_list args)
 {
-	assert(fmt);
-	if (!strlen(fmt)) return;
+    if (!format || !*format)
+        return;
 
-	char				text[MAX_LOG_LINE] = {0};
-
-    size_t header_len = strlen(header);
-
-    mc2::fmt::to_buf(text, "{}: ", mc2::fmt::safe(header));
-	vsnprintf(text + header_len, MAX_LOG_LINE - header_len - 1, fmt, ap);
-
-	size_t len = strlen(text);
-	text[len] = '\0';
-    output_debug_text(text);
+    char line[kLineCapacity] = {};
+    mc2::fmt::to_buf(line, "{}: ", mc2::fmt::safe(tag));
+    const size_t used = std::strlen(line);
+    std::vsnprintf(line + used, kLineCapacity - used, format, args);
+    emitText(line);
 }
 
-// those are game specific callbacks (should move them outside to game)
-int __cdecl InternalFunctionStop( const char* fmt, ... )
+} // namespace
+
+int __cdecl InternalFunctionStop(const char* fmt, ...)
 {
-	assert(fmt);
-	va_list	ap;
-
-    va_start(ap, fmt);
-    logmsg("STOP", fmt, ap);
-    va_end(ap);
-
-    //exit(1);
-    return enter_debugger;
+    std::va_list args;
+    va_start(args, fmt);
+    emitTagged("STOP", fmt, args);
+    va_end(args);
+    return kBreakIntoDebugger;
 }
 
-int __cdecl InternalFunctionStop( mc2::czstring Message, mc2::czstring value)
+int __cdecl InternalFunctionStop(mc2::czstring Message, mc2::czstring value)
 {
-    fprintf(stderr, Message, value);
-    return enter_debugger;
+    std::fprintf(stderr, Message, value);
+    return kBreakIntoDebugger;
 }
 
-int __cdecl InternalFunctionPause( const char* fmt, ... )
+int __cdecl InternalFunctionPause(const char* fmt, ...)
 {
-	assert(fmt);
-	va_list	ap;
-
-    va_start(ap, fmt);
-    logmsg("PAUSE", fmt, ap);
-    va_end(ap);
-
-    return enter_debugger;
-
-}
-void __cdecl InternalFunctionSpew( const char* Group, const char* fmt, ... )
-{
-	assert(fmt);
-	va_list	ap;
-
-    char buf[256];
-    std::snprintf(buf, sizeof(buf) - 1, "SPEW: <%s>", Group ? Group : "");
-
-    va_start(ap, fmt);
-    logmsg(buf, fmt, ap);
-    va_end(ap);
+    std::va_list args;
+    va_start(args, fmt);
+    emitTagged("PAUSE", fmt, args);
+    va_end(args);
+    return kBreakIntoDebugger;
 }
 
-int __stdcall ErrorHandler( int Flags, mc2::czstring Text )
+void __cdecl InternalFunctionSpew(const char* Group, const char* fmt, ...)
 {
-    // TODO: additionally check flags to decide if enter debugger or not
-    fputs(Text, stderr);
-    return enter_debugger;
+    char tag[256];
+    std::snprintf(tag, sizeof tag, "SPEW: <%s>", Group ? Group : "");
+
+    std::va_list args;
+    va_start(args, fmt);
+    emitTagged(tag, fmt, args);
+    va_end(args);
+}
+
+int __stdcall ErrorHandler(int Flags, mc2::czstring Text)
+{
+    std::fputs(Text, stderr);
+    return kBreakIntoDebugger;
 }

@@ -1,14 +1,15 @@
-#include "gos_input.h"
-#include "input_capture_policy.h"
-#include "Platform/Input.hpp"
+#include <SDL3/SDL.h>
+
 #include <algorithm>
 #include <cmath>
-#include <optional>
-#include <utility>
-#include <SDL3/SDL.h>
-#include <string.h> // memset
 #include <cstdio>
 #include <cstring>
+#include <optional>
+#include <utility>
+
+#include "Platform/Input.hpp"
+#include "gos_input.h"
+#include "input_capture_policy.h"
 #include <deque>
 #include <format>
 #include <initializer_list>
@@ -245,8 +246,10 @@ const KeyboardInfo* getKeyboardInfo() {
 }
 
 void resetKeypress() {
-    g_keyboard_info.key_pressed_ = g_keyboard_info.key_released_ = false;
-    g_keyboard_info.first_pressed_ = UINT32_MAX;
+    KeyboardInfo& ki = g_keyboard_info;
+    ki.key_pressed_ = false;
+    ki.key_released_ = false;
+    ki.first_pressed_ = UINT32_MAX;
 }
 
 void setInputFocus(bool focused) {
@@ -255,14 +258,12 @@ void setInputFocus(bool focused) {
 }
 
 static std::optional<int> sdl2idx(int button) {
-    switch (button) {
-        case SDL_BUTTON_LEFT: return 0;
-        case SDL_BUTTON_MIDDLE: return 1;
-        case SDL_BUTTON_RIGHT: return 2;
-        case SDL_BUTTON_X1: return 3;
-        case SDL_BUTTON_X2: return 4;
-        default: return std::nullopt;
-    }
+    // Slot order is the GameOS button-bit order: left, middle, right, X1, X2.
+    static constexpr int kSlotButtons[] = {SDL_BUTTON_LEFT, SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT, SDL_BUTTON_X1, SDL_BUTTON_X2};
+    const auto found = std::find(std::begin(kSlotButtons), std::end(kSlotButtons), button);
+    if (found == std::end(kSlotButtons))
+        return std::nullopt;
+    return static_cast<int>(found - std::begin(kSlotButtons));
 }
 
 void handleMouseMotion(const SDL_Event* event) {
@@ -411,19 +412,19 @@ void handleKeyEvent(const SDL_Event* event) {
 void updateKeyboardState() {
     KeyboardInfo* ki = &g_keyboard_info;
     if (!g_pointer_capture.focused) {
-        memset(ki->last_state_, 0, sizeof(ki->last_state_));
+        std::memset(ki->last_state_, 0, sizeof(ki->last_state_));
         resetKeypress();
         return;
     }
 
-    int array_len;
-    const bool* state = SDL_GetKeyboardState(&array_len);
-    assert(array_len <= sizeof(ki->last_state_)/sizeof(ki->last_state_[0]));
+    int keyCount = 0;
+    const bool* state = SDL_GetKeyboardState(&keyCount);
+    assert(keyCount <= static_cast<int>(sizeof(ki->last_state_)));
 
-    ki->first_pressed_ = -1;
+    ki->first_pressed_ = static_cast<std::uint32_t>(-1);
     const auto edges = s_keyEdges.take(true);
 
-    for(int i=0; i<array_len; ++i) {
+    for (int i = 0; i < keyCount; ++i) {
 
         const capture::Edge prev = static_cast<capture::Edge>(ki->last_state_[i]);
         bool polled = state[i] || s_padSynth.key[i];
@@ -445,13 +446,10 @@ void updateKeyboardState() {
         }
         const capture::Edge next = capture::keyboardEdge(prev, down, s_imguiWantsKeyboard || consumeEscape, s_blockedKeys[i], isDialogKey(i) && !consumeEscape);
         ki->last_state_[i] = static_cast<uint8_t>(next);
-
-
-        if (next == capture::Edge::Pressed && (ki->first_pressed_ == -1 || i == edges.firstPress)) {
-            ki->first_pressed_ = i;
-        }
+        const bool firstCandidate = ki->first_pressed_ == static_cast<std::uint32_t>(-1) || i == edges.firstPress;
+        if (next == capture::Edge::Pressed && firstCandidate)
+            ki->first_pressed_ = static_cast<std::uint32_t>(i);
     }
-
 }
 namespace {
 // Runs only when requested by the existing off-screen input script. Exercise

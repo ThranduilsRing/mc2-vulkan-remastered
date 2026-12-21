@@ -3,26 +3,16 @@
 #include "gameos.hpp"
 #include "toolos.hpp"
 #include "fileio.hpp"
-
-#include<string.h>
-
-// gos_FileSize
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <fcntl.h>
-//#include <unistd.h> // close()
 #include "platform_io.h"
-//
-
-#include <cstdio>
-#include "platform_io.h"
-
-#include <errno.h>
-
-#include "platform_io.h" // will be removed
 #include "mc2fmt.h"
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <string>
 #include <string_view>
+
 
 namespace {
 
@@ -95,112 +85,124 @@ gosFileStream::~gosFileStream()
         std::fclose(static_cast<FILE*>(m_hFile));
 }
 
-void __stdcall gos_FileSetReadWrite(mc2::czstring FileName)
+namespace {
+
+// The unimplemented GameOS file entry points all report the same way.
+void reportUnsupported()
 {
     STOP(("gos function not implemented"));
+}
+
+} // namespace
+
+void __stdcall gos_FileSetReadWrite(mc2::czstring)
+{
+    reportUnsupported();
 }
 
 DWORD __stdcall gos_FileSize(mc2::czstring FileName)
 {
-	int fd = _open(FileName, O_RDONLY);
-    if(fd == -1) {
+    std::error_code ec;
+    const auto bytes = std::filesystem::file_size(FileName, ec);
+    if (ec)
+    {
         STOP(("gos_FileSize failed"));
         return 0;
     }
-
-    struct stat buf;
-    fstat(fd, &buf);
-    _close(fd);
-    
-    return buf.st_size;
+    return static_cast<DWORD>(bytes);
 }
-__int64 __stdcall gos_FileTimeStamp(mc2::czstring FileName)
+
+__int64 __stdcall gos_FileTimeStamp(mc2::czstring)
 {
     return 0;
 }
-// HGOSFILE = gosFileStream*
-void __stdcall gos_OpenFile(gosFileStream** out_fstream, mc2::czstring path, gosEnum_FileWriteStatus fwstatus)
+
+void __stdcall gos_OpenFile(HGOSFILE* hfile, mc2::czstring path, gosEnum_FileWriteStatus status)
 {
-    *out_fstream = new gosFileStream(path, fwstatus);
+    *hfile = new gosFileStream(path, status);
 }
 
-DWORD __stdcall gos_ReadFile(HGOSFILE hfile, void* buf, DWORD size)
+DWORD __stdcall gos_ReadFile(HGOSFILE hfile, void* buffer, DWORD size)
 {
-    gosFileStream* fstream = hfile;
-    return fstream->Read(buf, size);
+    return hfile->Read(buffer, size);
 }
 
-DWORD __stdcall gos_WriteFile(HGOSFILE hfile, void const* buf, DWORD size)
+DWORD __stdcall gos_WriteFile(HGOSFILE hfile, const void* buffer, DWORD size)
 {
-    gosFileStream* fstream = hfile;
-    return fstream->Write(buf, size);
+    return hfile->Write(buffer, size);
 }
 
-void __stdcall gos_CloseFile(gosFileStream* hfile)
+void __stdcall gos_CloseFile(HGOSFILE hfile)
 {
-    gosFileStream* fstream = hfile;
-    delete fstream;
+    delete hfile;
 }
-////////////////////////////////////////////////////////////////////////////////
-bool __stdcall gos_DoesFileExist(mc2::czstring FileName)
+
+bool __stdcall gos_DoesFileExist(mc2::czstring)
 {
-    STOP(("gos function not implemented"));
+    reportUnsupported();
     return false;
 }
-bool __stdcall gos_CreateDirectory(mc2::czstring FileName)
+
+bool __stdcall gos_CreateDirectory(mc2::czstring)
 {
-    STOP(("gos function not implemented"));
+    reportUnsupported();
     return false;
 }
-char* __stdcall gos_FindDirectories(mc2::czstring DirectoryName)
+
+char* __stdcall gos_FindDirectories(mc2::czstring)
 {
-    STOP(("gos function not implemented"));
+    reportUnsupported();
     return nullptr;
 }
+
 void __stdcall gos_FindDirectoriesClose()
 {
-    STOP(("gos function not implemented"));
+    reportUnsupported();
 }
+
 char* __stdcall gos_FindDirectoriesNext()
 {
-    STOP(("gos function not implemented"));
+    reportUnsupported();
     return nullptr;
 }
-char* __stdcall gos_FindFiles(mc2::czstring PathFileName)
+
+char* __stdcall gos_FindFiles(mc2::czstring)
 {
-    STOP(("gos function not implemented"));
+    reportUnsupported();
     return nullptr;
 }
+
 void __stdcall gos_FindFilesClose()
 {
-    STOP(("gos function not implemented"));
+    reportUnsupported();
 }
+
 char* __stdcall gos_FindFilesNext()
 {
-    STOP(("gos function not implemented"));
+    reportUnsupported();
     return nullptr;
 }
 
 void __stdcall gos_GetCurrentPath(char* Buffer, int buf_len)
 {
     gosASSERT(Buffer);
-    if(getcwd(Buffer, buf_len) == nullptr) {
-        int last_error = errno;
-        STOP(("Current path is longer than buffer provided for it, getwd: %s\n", strerror(last_error)));
+    std::error_code ec;
+    const std::string cwd = std::filesystem::current_path(ec).string();
+    if (ec || buf_len <= 0 || cwd.size() >= static_cast<size_t>(buf_len))
+    {
+        STOP(("Current path is longer than buffer provided for it"));
+        return;
     }
+    std::memcpy(Buffer, cwd.c_str(), cwd.size() + 1);
 }
 
-void __stdcall gos_GetFile(mc2::czstring FileName, BYTE** MemoryImage, SIZE_T* Size)
+void __stdcall gos_GetFile(mc2::czstring, BYTE**, SIZE_T*)
 {
-    STOP(("gos function not implemented"));
+    reportUnsupported();
 }
 
-// sebi
 bool __stdcall gos_FileExists(mc2::czstring FileName)
 {
-    if(0 == access(FileName, F_OK))
-        return true;
-    return false;
+    std::error_code ec;
+    return std::filesystem::exists(FileName, ec);
 }
-
-////////////////////////////////////////////////////////////////////////////////

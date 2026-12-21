@@ -1,7 +1,9 @@
 #pragma once
 
-#include <SDL3/SDL.h>
+// SDL-backed mouse and keyboard state, refreshed once per frame by the update calls below.
 #include <cstdint>
+
+#include <SDL3/SDL.h>
 
 namespace input
 {
@@ -12,7 +14,7 @@ enum class KeyState : int
     KS_HELD = 2,
     KS_RELEASED = 3,
 };
-using enum KeyState;
+using enum KeyState;  // the KS_* names are used unqualified by callers
 
 struct MouseInfo
 {
@@ -24,7 +26,7 @@ struct MouseInfo
     float wheel_vert_ = 0;
     float wheel_hor_ = 0;
     KeyState button_state_[NUM_BUTTONS]{};
-};
+};  // MouseInfo
 
 struct KeyboardInfo
 {
@@ -34,7 +36,7 @@ struct KeyboardInfo
     SDL_KeyboardEvent released_keysym_{};
     std::uint32_t first_pressed_ = UINT32_MAX;
     std::uint8_t last_state_[512]{};
-};
+};  // KeyboardInfo
 
 const MouseInfo* getMouseInfo();
 const KeyboardInfo* getKeyboardInfo();

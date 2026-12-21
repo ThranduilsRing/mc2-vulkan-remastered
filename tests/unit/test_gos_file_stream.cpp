@@ -145,3 +145,37 @@ TEST_CASE("gosFileStream APPEND reads existing bytes after a seek and appends wi
 
     CHECK(slurp(file.path()) == "012345");
 }
+
+TEST_CASE("gos_FileSize of an empty file is zero and gos_FileExists accepts a directory")
+{
+    TempFile empty("");
+    CHECK(gos_FileSize(empty.path().c_str()) == 0);
+    CHECK(gos_FileExists(std::filesystem::temp_directory_path().string().c_str()));
+}
+
+TEST_CASE("gos_GetCurrentPath reports the working directory and respects the buffer size")
+{
+    const std::string expected = std::filesystem::current_path().string();
+
+    std::vector<char> roomy(expected.size() + 16, 'z');
+    gos_GetCurrentPath(roomy.data(), static_cast<int>(roomy.size()));
+    CHECK(std::string(roomy.data()) == expected);
+
+    // Exactly enough room for the text plus its terminator.
+    std::vector<char> exact(expected.size() + 1, 'z');
+    gos_GetCurrentPath(exact.data(), static_cast<int>(exact.size()));
+    CHECK(std::string(exact.data()) == expected);
+}
+
+TEST_CASE("gos_FileTimeStamp is zero and gos_OpenFile of a missing file yields an inert stream")
+{
+    TempFile file("abc");
+    CHECK(gos_FileTimeStamp(file.path().c_str()) == 0);
+
+    gosFileStream* stream = nullptr;
+    gos_OpenFile(&stream, (file.path() + ".missing").c_str(), READONLY);
+    REQUIRE(stream != nullptr);
+    char byte = 0;
+    CHECK(gos_ReadFile(stream, &byte, 1) == 0);
+    gos_CloseFile(stream);
+}
