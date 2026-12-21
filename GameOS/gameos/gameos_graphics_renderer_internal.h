@@ -68,9 +68,8 @@ class gosRenderer {
                 return nullptr;
             }
             gosASSERT(textureList_[texture_id] != nullptr);
-            return textureList_[texture_id];
-        }
-
+            return textureList_.at(texture_id);
+        } // getTexture
         // Bound-check helper for gos_GetGLTextureId. Avoids the hard
         // assert in getTexture() for bogus handle values seen on
         // TG_TinyTexture entries that were never loaded (e.g. 0xFFFFFFFF).
@@ -101,14 +100,14 @@ class gosRenderer {
         }
 
         // Maps a 0..1 viewport rectangle to pixels: x' = x * mulX + addX, y' = y * mulY + addY.
-        void getViewportTransform(float* viewMulX, float* viewMulY, float* viewAddX, float* viewAddY) {
-            gosASSERT(viewMulX && viewMulY && viewAddX && viewAddY);
+        void getViewportTransform(float* outMulX, float* outMulY, float* outAddX, float* outAddY) {
+            gosASSERT(outMulX && outMulY && outAddX && outAddY);
             const float w = static_cast<float>(width_);
             const float h = static_cast<float>(height_);
-            *viewMulX = (viewport_.right - viewport_.left) * w;
-            *viewMulY = (viewport_.bottom - viewport_.top) * h;
-            *viewAddX = viewport_.left * w;
-            *viewAddY = viewport_.top * h;
+            *outMulX = (viewport_.right - viewport_.left) * w;
+            *outMulY = (viewport_.bottom - viewport_.top) * h;
+            *outAddX = viewport_.left * w;
+            *outAddY = viewport_.top * h;
         }
 
         void setRenderViewport(const vec4& vp) { renderViewport_ = vp; }
@@ -121,7 +120,6 @@ class gosRenderer {
 
         void setRenderState(gos_RenderState RenderState, int Value) { renderStates_[RenderState] = Value; }
         int getRenderState(gos_RenderState RenderState) const { return renderStates_[RenderState]; }
-
         void setScreenMode(DWORD width, DWORD height, DWORD bit_depth, bool GotoFullScreen, bool anti_alias,
                            DWORD physWidth = 0, DWORD physHeight = 0) {
             // WINDOWED-8006-1 (issue #49): under the HUD-RES clamp the LOGICAL
@@ -140,15 +138,14 @@ class gosRenderer {
         }
 
         void pushRenderStates(); void popRenderStates(); void applyRenderStates();
-
-        void drawQuads(gos_VERTEX* vertices, int count);
-        void drawLines(gos_VERTEX* vertices, int count);
+        void drawQuads(gos_VERTEX* verts, int numVerts);
+        void drawLines(gos_VERTEX* verts, int numVerts);
         void flushHUDBatch();
         size_t beginHudPanel() const { return hudBatch_.size(); }
         void endHudPanel(size_t firstDraw, float scale);
-        void drawPoints(gos_VERTEX* vertices, int count);
-        void drawTris(gos_VERTEX* vertices, int count);
-        void drawIndexedTris(gos_VERTEX* vertices, int num_vertices, WORD* indices, int num_indices);
+        void drawPoints(gos_VERTEX* verts, int numVerts);
+        void drawTris(gos_VERTEX* verts, int numVerts);
+        void drawIndexedTris(gos_VERTEX* verts, int numVerts, WORD* indices, int numIndices);
         void drawText(mc2::czstring text, bool singleLine = false);
         // Water fast path (Stage 2 of renderWater architectural slice).
         // Issues 1-2 instanced draws against the WaterRecipe + WaterFrame SSBOs.
@@ -173,21 +170,17 @@ class gosRenderer {
             float sprayOffsetX,
             float sprayOffsetY,
             float maxMinUV);
-
         void beginFrame(); void endFrame();
 
         void init(); void destroy(); void flush();
 
-        void setNumDrawCallsToDraw(uint32_t num) { num_draw_calls_to_draw_ = num; }
-        uint32_t getNumDrawCallsToDraw() { return num_draw_calls_to_draw_; }
-        void setBreakOnDrawCall(bool b_break) { break_on_draw_call_ = b_break; }
-        bool getBreakOnDrawCall() { return break_on_draw_call_; }
-        void setBreakDrawCall(uint32_t num) { break_draw_call_num_ = num; }
-
+        void setNumDrawCallsToDraw(uint32_t n) { num_draw_calls_to_draw_ = n; }
+        uint32_t getNumDrawCallsToDraw() { return num_draw_calls_to_draw_; }  // draw-call debug limit
+        void setBreakOnDrawCall(bool enable) { break_on_draw_call_ = enable; }
+        bool getBreakOnDrawCall() { return break_on_draw_call_; }  // debug break toggle
+        void setBreakDrawCall(uint32_t n) { break_draw_call_num_ = n; }
         graphics::RenderWindowHandle getRenderWindowHandle() { return win_h_; }
-
-        uint32_t getRenderState(gos_RenderState render_state) { return curStates_[render_state]; }
-
+        uint32_t getRenderState(gos_RenderState state) { return curStates_[state]; }
 		void handleEvents();
 
         void setTerrainTessParams(float level, float near_dist, float far_dist) {
@@ -430,9 +423,9 @@ class gosRenderer {
         void initRenderStates();
 
         // Handle tables: a handle is an index; a deleted texture leaves a null slot.
-        std::vector<gosTexture*> textureList_;
-        std::vector<gosFont*> fontList_;
-        std::vector<gosVertexDeclaration*> vertexDeclarationList_;
+        std::vector<gosTexture*> textureList_;  // by handle
+        std::vector<gosFont*> fontList_;  // by handle
+        std::vector<gosVertexDeclaration*> vertexDeclarationList_;  // by handle
 
         // The mode the game asked for in setScreenMode, applied by handleEvents while pendingRequest is set.
         DWORD reqWidth = 0;
@@ -446,7 +439,6 @@ class gosRenderer {
 
         RenderState curStates_ = {};
         RenderState renderStates_ = {};
-
         // RENDER_STATES v1: state-equality early-out cache for applyRenderStates().
         // stateCacheValid_=false forces a full apply on the next call (used after
         // any external GL state disturbance: bridges, post-process, shadow draws).
