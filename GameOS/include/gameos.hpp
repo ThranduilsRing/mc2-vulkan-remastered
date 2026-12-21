@@ -7,42 +7,34 @@
 //---------------------------------------------------------------------------//
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
-//
-// Pragmas needed to compile at Warning 4
-//
-//
-#ifdef PLATFORM_WINDOWS
-#pragma warning( disable: 4725 )					// fdiv generates a warning
-#pragma warning( disable: 4127 )					// conditional expression is constant eg: Asserts will not work otherwise
-#pragma warning( disable: 4200 )					// zero size array
-#pragma warning( disable: 4201 )					// Nameless struct or union
-#pragma warning( disable: 4514 )					// Unreferenced inline function
-#endif
+// Compiler warning suppression (MSVC builds only).
+#if defined(PLATFORM_WINDOWS)
+#pragma warning(disable: 4725 4127 4200 4201 4514)  // fdiv, constant conditional, zero-size array, nameless struct, unreferenced inline
+#endif  // PLATFORM_WINDOWS
 
-#ifdef _ICECAP
+#if defined(_ICECAP)
 #include "icecap.h"
 #endif
 
-#include<inttypes.h>
-#include <cstdarg> // va_list
-#include <string>  // TERRAIN-SHADOW-GUARD-1: mc2TerrainShadowSunDefine()
+#include <inttypes.h>
+#include <cstdarg>  // va_list
+#include <string>   // TERRAIN-SHADOW-GUARD-1: mc2TerrainShadowSunDefine()
 #include <span>
 #include "../../mclib/mc2_czstring.h"
-//#include <new> because we have our own new / delete
-
-#ifndef PLATFORM_WINDOWS
+// <new> is deliberately not included: GameOS supplies its own operator new / delete.
+// Platform split: calling conventions and the cycle counter.
+#if !defined(PLATFORM_WINDOWS)
+// The calling-convention keywords mean nothing off Windows.
 #define __stdcall
 #define _stdcall
 #define __cdecl
-//#pragma warning( disable: 4091)					// typedef was ignored on this declaration
-#include<inttypes.h>
-//typedef int64_t __int64;
-#include<stdlib.h> // size_t 
-#include<errno.h> // size_t 
-#include<signal.h> // size_t 
-#include<string.h> // memcmp
+#include <stdlib.h>  // size_t
+#include <errno.h>
+#include <signal.h>  // raise, SIGTRAP
+#include <string.h>  // memcmp
 #include "platform_windows.h"
 
+// Cycle counter: the x86 timestamp register where there is one, the platform shim elsewhere.
 static __inline__ unsigned long long rdtsc(void)
 {
 #if defined(__i386__) || defined(__x86_64__)
@@ -53,29 +45,23 @@ static __inline__ unsigned long long rdtsc(void)
     return mc2ReadCycleCounter();
 #endif
 }
-// or just use clock_gettime(CLOCK_MONOTONIC_RAW);
-// or 
-//clock_gettime(CLOCK_PROCESS_CPUTIME_ID)
-#else
-#include <memory.h> // memcmp
-#include <inttypes.h>
+#else  // PLATFORM_WINDOWS
+#include <memory.h>  // memcmp
 #include "../../Platform/win32/NativeSdk.hpp"
-#ifdef _WIN64
-static inline unsigned long long rdtsc(void)
-{
-	return __rdtsc();
-}
-#else
-static inline unsigned long long rdtsc(void)
-{
-    unsigned long x;
-	_asm rdtsc
-	_asm mov x, eax
-    return x;
-}
-#endif //!_WIN64
-#endif // PLATFORM_WINDOWS
 
+#if defined(_WIN64)
+static inline unsigned long long rdtsc(void) { return __rdtsc(); }
+#else  // !_WIN64
+static inline unsigned long long rdtsc()
+{
+    unsigned long lo;
+    _asm rdtsc
+    _asm mov lo, eax
+    return lo;
+}  // rdtsc, 32-bit
+#endif  // _WIN64
+#endif  // PLATFORM_WINDOWS
+// Vector and matrix types.
 #include "utils/vec.h"
 
 #pragma pack(push,4)
@@ -93,15 +79,12 @@ static inline unsigned long long rdtsc(void)
 //
 // Enter the visual C debugger
 //
-#ifndef PLATFORM_WINDOWS
-	#define ENTER_DEBUGGER raise(SIGTRAP); // __builtin_trap(); // GCC
-	//asm volatile ("int 3;");
+#if !defined(PLATFORM_WINDOWS)
+#define ENTER_DEBUGGER raise(SIGTRAP);
+#elif defined(_WIN64)
+#define ENTER_DEBUGGER DebugBreak();
 #else
-	#ifdef _WIN64
-		#define ENTER_DEBUGGER DebugBreak();
-	#else
-		#define ENTER_DEBUGGER _asm int 3
-	#endif //!_WIN64
+#define ENTER_DEBUGGER _asm int 3
 #endif
 //
 // Check !=0 only in debug builds (can be continued)
@@ -144,17 +127,18 @@ static inline unsigned long long rdtsc(void)
 #endif
 
 
+// Element count of a true array; passing a pointer fails to compile.
 template <typename T, size_t N>
-char(&COUNTOF_REQUIRES_ARRAY_ARGUMENT(T(&)[N]))[N];
+char (&COUNTOF_REQUIRES_ARRAY_ARGUMENT(T (&)[N]))[N];
 #define COUNTOF(x) sizeof(COUNTOF_REQUIRES_ARRAY_ARGUMENT(x))
 
 
-void* operator new(size_t sz);
-void operator delete(void* ptr)
-#ifndef PLATFORM_WINDOWS
-noexcept 
-#endif
-;
+void* operator new(size_t size);
+#if defined(PLATFORM_WINDOWS)
+void operator delete(void* ptr);
+#else
+void operator delete(void* ptr) noexcept;
+#endif  // PLATFORM_WINDOWS
 
 //
 // Types used by GameOS
@@ -168,14 +152,12 @@ struct _GUID
     unsigned short Data2;
     unsigned short Data3;
     unsigned char Data4[8];
-
-    bool operator==(const _GUID& other) {
-        return Data1 == other.Data1 && Data2 == other.Data2 && Data3 == other.Data3 && (memcmp(Data4, other.Data4, sizeof(Data4))==0);
-    }
-
-    bool operator!=(const _GUID& other) {
-        return !(*this == other);
-    }
+    bool operator==(const _GUID& rhs) const
+    {
+        return Data1 == rhs.Data1 && Data2 == rhs.Data2 && Data3 == rhs.Data3
+            && memcmp(Data4, rhs.Data4, sizeof(Data4)) == 0;
+    }  // operator==
+    bool operator!=(const _GUID& rhs) const { return !(*this == rhs); }
 }; using GUID = _GUID;
 #endif /* GUID_DEFINED */
 
@@ -183,25 +165,22 @@ struct _GUID
 //
 // Handles to internal structures
 //
-//typedef struct	SoundResource*	HGOSAUDIO;
 using HGOSAUDIO = class gosAudio*; // sebi
 using HGOSMUSIC = struct gos_Music*;
 using HGOSVIDEO = struct gos_Video*;
 using HGOSFILE = struct gosFileStream*;
-//typedef struct	_FontInfo*		HGOSFONT3D;
 using HGOSFONT3D = class gosFont*;
 using HGOSFORCEEFFECT = struct gosForceEffect*;
 using HSTRRES = struct gos_StringRes*; //sebi
 using HGOSBUFFER = class gosBuffer*; //sebi
 using HGOSVERTEXDECLARATION = class gosVertexDeclaration*; //sebi
 using HGOSRENDERMATERIAL = class gosRenderMaterial*; //sebi
-
+// Application-level settings
 //////////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////
 // **********************  Environment Settings  ****************************** //
 //////////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////////
-
 struct gosEnvironment
 {
 //
@@ -215,16 +194,15 @@ struct gosEnvironment
 	bool	allowMultipleApps;		// Allows the game to be run more than once on a single system (network testing)
 	DWORD	MegMemoryRequired;		// Megabytes of virtual memory required to run game (default is 64Meg)
 	bool	dontClearRegistry;		// When true, the registry is not cleared when the .exe is changed
-    // sebi:
-    bool    checkCDForFiles;        // Whether to check for files on CD when File::open is called 
+    // Port addition.
+    bool checkCDForFiles;  // check the CD for files when File::open is called
 //
 // Current screen mode (application can check, but may change from frame to frame)
 //
 	int		screenWidth;			// 640
 	int		screenHeight;			// 480
-	int		drawableWidth;			// 640
-	int		drawableHeight;			// 480
-
+	int		drawableWidth;			// drawable pixels, e.g. 640
+	int		drawableHeight;			// drawable pixels, e.g. 480
 	int		bitDepth;				// 16 or 32
 	int		FullScreenDevice;		// 0=Primary, 1=2nd video card (ie: 3Dfx) etc...
 	int		Renderer;				// 0=Try hardware, fallback to software, 1=RGB, 2=Refrast, 3=Blade
@@ -768,7 +746,6 @@ struct _gosIME_Appearance
 	DWORD			compColorText;
 }; using gosIME_Appearance = _gosIME_Appearance;
 
-
 //
 // Opens a DLL and returns a handle
 //
@@ -1040,7 +1017,7 @@ void* __stdcall gos_OpenMemoryMappedFile( mc2::czstring FileName, BYTE** MemoryI
 //
 // Closes a memory mapped file
 //
-void __stdcall gos_CloseMemoryMappedFile( void* Handle );
+void __stdcall gos_CloseMemoryMappedFile(void* Handle);
 
 
 
@@ -1219,11 +1196,11 @@ enum gosEnum_KeyIndex
 	KEY_APPS		= 0x5D,		// AppMenu key
 	KEY_NUMLOCK		= 0x90,		// NUMLOCK
 	KEY_PAUSE		= 0x13,		// PAUSE Key
-	KEY_LALT		= 0xE2,		// Left Alt key
-	KEY_RALT		= 0xE6,		// Right Alt key
+	KEY_LALT		= 0xE2,		// left Alt
+	KEY_RALT		= 0xE6,		// right Alt
 	KEY_LMOUSE		= 1,		// Left mouse button
-	KEY_MMOUSE		= 2,		// Middle mouse button
-	KEY_RMOUSE		= 3,		// Right mouse button
+	KEY_MMOUSE		= 2,		// middle mouse button
+	KEY_RMOUSE		= 3,		// right mouse button
 	KEY_MOUSEX1		= 4,		// New mouse button 1
 	KEY_MOUSEX2		= 5,		// New mouse button 2
 };
@@ -1248,7 +1225,7 @@ enum { KEYDEV_MASK = 0xff000000 };
 // Get the status of key <index>. TRUE means it is pressed, while FALSE means
 // it is unpressed.
 //
-// Mouse buttons are keys, 1,2,3,4 and 5  (1 is Left, 3 is right, 2 is middle, 4 and 5 are on the 5 button mice)
+// Mouse buttons are keys 1 to 5: 1 left, 2 middle, 3 right, 4 and 5 the extra buttons of a five-button mouse.
 //
 gosEnum_KeyStatus __stdcall gos_GetKeyStatus( gosEnum_KeyIndex index );
 
@@ -1281,7 +1258,7 @@ DWORD __stdcall gos_GetKey();
 //
 // Returns the displayable name of a key press returned from gos_GetKey() eg: "A", "Cursor Left" or "Enter"
 //
-const char* __stdcall gos_DescribeKey( DWORD Key );
+const char* __stdcall gos_DescribeKey(DWORD Key);
 
 //////////////////////////////////////////////////////////////////////////////////
 // Clear the client keyboard buffer
@@ -1588,7 +1565,7 @@ void __stdcall gos_SaveDataToRegistry( mc2::czstring keyName,  void* pData,  DWO
 
 
 
-// sebi:
+// Port addition.
 bool __stdcall gos_GetUserDataDirectory(std::span<char> user_dir);
 
 
@@ -2147,11 +2124,8 @@ void __stdcall gos_RenderIndexedArray( gos_VERTEX* pVertexArray, DWORD NumberVer
 void __stdcall gos_RenderIndexedArray( gos_VERTEX_2UV* pVertexArray, DWORD NumberVertices, WORD* lpwIndices, DWORD NumberIndices );
 void __stdcall gos_RenderIndexedArray( gos_VERTEX_3UV* pVertexArray, DWORD NumberVertices, WORD* lpwIndices, DWORD NumberIndices );
 
-
-
-
-void __stdcall gos_SetRenderViewport(float x, float y, float w, float h);
-
+// Restrict rendering to a viewport rectangle, in pixels.
+void __stdcall gos_SetRenderViewport(float left, float top, float width, float height);
 void __stdcall gos_InvalidateRenderStateCache();
 
 // Terrain tessellation API
@@ -2474,36 +2448,12 @@ enum gosVERTEXTYPE
 //
 // Vector definition (Identical to D3DVECTOR)
 //
-/*
-typedef struct
-{
-	float x,y,z;
-
-} gosVECTOR;
-*/
 using gosVECTOR = vec3;
 
 
 //
 // Matrix definition (Identical to D3DMATRIX)
 //
-/*
-typedef struct
-{
-	union
-	{
-		struct
-		{
-			float _11, _12, _13, _14;
-			float _21, _22, _23, _24;
-			float _31, _32, _33, _34;
-			float _41, _42, _43, _44;
-		};
-		float m[4][4];
-	};
-
-} gosMATRIX;
-*/
 using gosMATRIX = mat4;
 
 
@@ -2616,45 +2566,47 @@ void __stdcall gos_SetupObjectShadows(HGOSRENDERMATERIAL material);
 
 
 
-enum class gosBUFFER_TYPE {
-	VERTEX = 0,
-	INDEX,
-	UNIFORM,
-	NUM_BUFFER_TYPES
-};
+enum class gosBUFFER_TYPE
+{
+    VERTEX = 0,
+    INDEX,
+    UNIFORM,
+    NUM_BUFFER_TYPES,
+};  // gosBUFFER_TYPE
 
-enum class gosBUFFER_USAGE {
-	STREAM_DRAW = 0,
-	STATIC_DRAW,
-	DYNAMIC_DRAW,
-	NUM_BUFFER_USAGE
-};
+enum class gosBUFFER_USAGE
+{
+    STREAM_DRAW = 0,
+    STATIC_DRAW,
+    DYNAMIC_DRAW,
+    NUM_BUFFER_USAGE,
+};  // gosBUFFER_USAGE
 
-enum class gosVERTEX_ATTRIB_TYPE {
-	BYTE,
-	UNSIGNED_BYTE,
-	SHORT, 
-	UNSIGNED_SHORT,
-	INT, 
-	UNSIGNED_INT,
-	FLOAT,
-};
+enum class gosVERTEX_ATTRIB_TYPE
+{
+    BYTE,
+    UNSIGNED_BYTE,
+    SHORT,
+    UNSIGNED_SHORT,
+    INT,
+    UNSIGNED_INT,
+    FLOAT,
+};  // gosVERTEX_ATTRIB_TYPE
 
-struct gosVERTEX_FORMAT_RECORD {
-	int index;
-	int num_components;
-	bool normalized;
-	int stride;
-	int offset;
-	gosVERTEX_ATTRIB_TYPE type;
-};
+struct gosVERTEX_FORMAT_RECORD
+{
+    int index;                   // attribute slot
+    int num_components;          // components per vertex
+    bool normalized;             // integer data mapped to [0,1] / [-1,1]
+    int stride;                  // bytes between consecutive vertices
+    int offset;                  // byte offset inside a vertex
+    gosVERTEX_ATTRIB_TYPE type;  // component type
+};  // gosVERTEX_FORMAT_RECORD
 
-HGOSBUFFER __stdcall gos_CreateBuffer(gosBUFFER_TYPE type, gosBUFFER_USAGE usage, int element_size, uint32_t count, void* pdata);
-void __stdcall gos_DestroyBuffer(HGOSBUFFER buffer);
-
-
+HGOSBUFFER __stdcall gos_CreateBuffer(gosBUFFER_TYPE type, gosBUFFER_USAGE usage, int elementSize, uint32_t count, void* initialData);
+void __stdcall gos_DestroyBuffer(HGOSBUFFER handle);
 HGOSVERTEXDECLARATION __stdcall gos_CreateVertexDeclaration(std::span<gosVERTEX_FORMAT_RECORD> records);
-void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION buffer);
+void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION handle);
 
 
 //
@@ -3147,11 +3099,11 @@ enum MachineInfo
 //
 // Returns machine information, valid for THE CURRENT FRAME ONLY
 //
-size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1=0, int Param2=0, int Param3=0, int Param4=0 );
+size_t __stdcall gos_GetMachineInformation(MachineInfo info, int Param1 = 0, int Param2 = 0, int Param3 = 0, int Param4 = 0);
 
-int gos_GetWindowDisplayIndex();
-int gos_GetNumDisplayModes(int DisplayIndex);
-bool gos_GetDisplayModeByIndex(int DisplayIndex, int ModeIndex, int* XRes, int* YRes, int* BitDepth);
+int gos_GetWindowDisplayIndex(void);
+int gos_GetNumDisplayModes(int displayIndex);
+bool gos_GetDisplayModeByIndex(int displayIndex, int modeIndex, int* width, int* height, int* bitDepth);
 // Desktop mode size of a display, for hiding resolutions it cannot show. False when unknown or when the run is a harness/offscreen
 // run (the display there is not the one being tested), so nothing is clamped.
 bool gos_GetDesktopDisplaySize(int DisplayIndex, int* Width, int* Height);
@@ -3280,7 +3232,7 @@ public:
 
 class GosEventLog
 {
-	static uint64_t		*pLogBase;
+	static uint64_t*	pLogBase;
 	static DWORD		LogOffset;		// Offset into log in DWORDS
 	static DWORD		LogMod;			// Mod in DWORDS
 	static DWORD		NullLog[16];
@@ -3296,11 +3248,10 @@ class GosEventLog
 public:
 	static void Log( DWORD id )
 	{
-		uint64_t time;
 		LogOffset &= LogMod;
 		pLogBase[LogOffset++] = id;
-        time = rdtsc();
-		pLogBase[LogOffset++] = time;
+		const uint64_t stamp = rdtsc();
+		pLogBase[LogOffset++] = stamp;
 	}
 	static void LogStart();
 	static void LogStartPoint();
