@@ -6,6 +6,7 @@
 // gosRendererDeleteTexture) so the gosRenderer class stays private there.
 
 #include <memory>
+#include <utility>
 #include "gameos_graphics_internal.h"
 
 #include "platform_str.h"
@@ -152,9 +153,10 @@ gosFont* gosFont::load(const char* fontFile) {
     DWORD tex_id = gosRendererAddFontBmpTexture(textureName);
 
     gosFont* font = new gosFont();   // ref-counted, private dtor: stays raw (destroy())
-    if(!gos_load_glyphs(glyphName, font->gi_)) {
-        delete font;
-        STOP(("Failed to load font glyphs: %s\n", glyphName));
+    const bool glyphsLoaded = gos_load_glyphs(glyphName, font->gi_);
+    if (!glyphsLoaded) {
+        delete std::exchange(font, nullptr);
+        STOP(("Failed to load font glyphs: %s\n", glyphPath.c_str()));
         return nullptr;
     }
 

@@ -133,37 +133,34 @@ int mc2WaterBiasLegacy() {
     return 0;
 }
 
-gosRenderer* getGosRenderer() {
-    return g_gos_renderer;
+gosRenderer* getGosRenderer() { return g_gos_renderer; }
+
+const std::string gosRenderer::s_Foreground("Foreground");
+
+// The HUD-scale and UI-canvas state globals live in gameos_graphics_params.cpp and are
+// declared extern in gameos_graphics_internal.h.
+
+static void reservePlaceholderTexture() {
+    // Handle 0 means "no texture" throughout the game, so slot 0 is taken by a 1x1 stand-in.
+    ZoneScopedN("gosRenderer::init dummyTexture");
+    const DWORD handle = gos_NewEmptyTexture(gos_Texture_Solid, "DEBUG_this_is_not_a_real_texture_debug_it!", 1);
+    (void)handle;
+    gosASSERT(handle == INVALID_TEXTURE_ID);
 }
-
-;
-
-const std::string gosRenderer::s_Foreground = std::string("Foreground");
-
-// ──────────────────────────────────────────────────────────────────────────
-
-// GAMEOS-GRAPHICS-SPLIT-1 slice 5: the HUD-scale / UI-canvas state globals
-// moved to gameos_graphics_params.cpp (extern-declared in
-// gameos_graphics_internal.h; flushHUDBatch et al. still reference them
-// directly).
 
 void gosRenderer::init() {
     ZoneScopedN("gosRenderer::init");
     initRenderStates();
 
-    // x = 1/w; x =2*x - 1;
-    // y = 1/h; y= 1- y; y =2*y - 1;
-    // z = z;
-    projection_ = mat4(
-            2.0f / static_cast<float>(width_), 0, 0.0f, -1.0f,
-            0, -2.0f / static_cast<float>(height_), 0.0f, 1.0f,
-            0, 0, 1.0f, 0.0f,
-            0, 0, 0.0f, 1.0f);
+    // Pixel space to clip space: x' = 2x/w - 1, y' = 1 - 2y/h, z unchanged.
+    const float invHalfW = 2.0f / static_cast<float>(width_);
+    const float invHalfH = -2.0f / static_cast<float>(height_);
+    projection_ = mat4(vec4(invHalfW, 0.0f, 0.0f, -1.0f),
+                       vec4(0.0f, invHalfH, 0.0f, 1.0f),
+                       vec4(0.0f, 0.0f, 1.0f, 0.0f),
+                       vec4(0.0f, 0.0f, 0.0f, 1.0f));
 
-	graphics::get_drawable_size(win_h_, &Environment.drawableWidth, &Environment.drawableHeight);
-
-    // setup viewport
+    graphics::get_drawable_size(win_h_, &Environment.drawableWidth, &Environment.drawableHeight);
     setupViewport(true, 1.0f, true, 0, 0.0f, 0.0f, 1.0f, 1.0f);
 
     {
@@ -173,35 +170,19 @@ void gosRenderer::init() {
     }
 
     pendingRequest = false;
-
-    num_draw_calls_ = 0;
-    num_draw_calls_to_draw_ = 0;
+    num_draw_calls_ = num_draw_calls_to_draw_ = break_draw_call_num_ = 0;
     break_on_draw_call_ = false;
-    break_draw_call_num_ = 0;
-
-    // Reserve slot 0 with a placeholder texture: handle 0 means "no texture" everywhere else.
-    {
-        ZoneScopedN("gosRenderer::init dummyTexture");
-        const DWORD placeholder = gos_NewEmptyTexture(gos_Texture_Solid, "DEBUG_this_is_not_a_real_texture_debug_it!", 1);
-        (void)placeholder;
-        gosASSERT(placeholder == INVALID_TEXTURE_ID);
-    }
-
-	fog_color_ = vec4(1.0f, 1.0f, 1.0f, 1.0f);
-
+    reservePlaceholderTexture();
+    fog_color_ = vec4(1.0f);
     gos_TerrainLodChunk_Init();
 }
 
 void gosRenderer::initHeadless() {
     pendingRequest = false;
-    num_draw_calls_ = 0;
-    num_draw_calls_to_draw_ = 0;
+    num_draw_calls_ = num_draw_calls_to_draw_ = break_draw_call_num_ = 0;
     break_on_draw_call_ = false;
-    break_draw_call_num_ = 0;
-    DWORD tex_id = gos_NewEmptyTexture( gos_Texture_Solid, "DEBUG_this_is_not_a_real_texture_debug_it!", 1);
-    (void)tex_id;
-    gosASSERT(tex_id == INVALID_TEXTURE_ID);
-    fog_color_ = vec4(1.0f, 1.0f, 1.0f, 1.0f);
+    reservePlaceholderTexture();
+    fog_color_ = vec4(1.0f);
 }
 
 void gosRenderer::destroy() {
@@ -303,31 +284,31 @@ void gos_CreateRendererHeadless(int w, int h) {
 }
 
 void gos_DestroyRenderer() {
-
-    // Write shutdown state dump and flush diagnostics BEFORE any resource teardown.
-    // Both functions read render/postprocess state — must run while it is still valid.
+    // Flush diagnostics first: both calls read render and postprocess state that the
+    // teardown below invalidates.
     mc2_debug_state::writeShutdownState();
     mc2_diag::shutdown();
 
-    gosPostProcess* pp = getGosPostProcess();
-    if (pp) { pp->destroy(); delete pp; }
-
-    g_gos_renderer->destroy();
-    delete g_gos_renderer;
-    g_gos_renderer = nullptr;
+    if (gosPostProcess* post = getGosPostProcess()) {
+        post->destroy();
+        delete post;
+    }
+    gosRenderer* renderer = std::exchange(g_gos_renderer, nullptr);
+    renderer->destroy();
+    delete renderer;
 }
 
 void gos_RendererBeginFrame() {
     gosASSERT(g_gos_renderer);
-    // Both hosts must admit legacy quads before world and selection overlays.
+    // Both hosts must let legacy quads through ahead of world and selection overlays.
     g_disable_quads = false;
     mc2::load::g_rendererFrameDepth.fetch_add(1, std::memory_order_relaxed);
-    { g_gos_renderer->beginFrame(); }
+    g_gos_renderer->beginFrame();
 }
 
 void gos_RendererEndFrame() {
     gosASSERT(g_gos_renderer);
-    { g_gos_renderer->endFrame(); }
+    g_gos_renderer->endFrame();
     if (mc2::load::g_rendererFrameDepth.load(std::memory_order_relaxed) > 0) mc2::load::g_rendererFrameDepth.fetch_sub(1, std::memory_order_relaxed);
     // [B1 C16] gosFX heap + child counter tick; env-gated; no-op when OFF.
     ::gosFX::DiagFrameTick();
