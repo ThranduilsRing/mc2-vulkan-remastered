@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 // Per-mission caches of the static tree path. endMission() runs when the tree appearance types are destroyed (their shapes are freed).
@@ -13,10 +14,10 @@ public:
     }
     // Decoration offset of the mission resource, read once per mission name.
     template <class Load>
-    float decorationOffset(const std::string& mission, Load load) {
+    float decorationOffset(std::string_view mission, Load load) {
         if (!decorationLoaded_ || decorationMission_ != mission) {
             decorationLoaded_ = true;
-            decorationMission_ = mission;
+            decorationMission_.assign(mission);
             decorationOffset_ = load();
         }
         return decorationOffset_;
