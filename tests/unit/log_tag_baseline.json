@@ -931,6 +931,15 @@
    "count": 1
   },
   {
+   "tag": "BRAIN",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "NumValues"
+   ],
+   "count": 2
+  },
+  {
    "tag": "BRAIN_ALIAS_REG",
    "ver": -1,
    "stream": "stderr",
@@ -2313,6 +2322,83 @@
    "count": 1
   },
   {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "company",
+    "campaign",
+    "pilots",
+    "mechs",
+    "cbills"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mission"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mission",
+    "reason",
+    "qualify"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mod",
+    "mission",
+    "approved",
+    "fingerprint",
+    "reason"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "mod",
+    "mission",
+    "fingerprint",
+    "contract"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "pilots",
+    "mechs",
+    "cbills_before",
+    "cbills",
+    "kept"
+   ],
+   "count": 1
+  },
+  {
    "tag": "CEMENT_DIAG",
    "ver": -1,
    "stream": "stdout",
@@ -2423,6 +2509,41 @@
     "rec.selected",
     "staticNow",
     "markAll"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "COLLIDE",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "id",
+    "shape",
+    "block",
+    "dist"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "COLLIDE",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "name",
+    "pivot",
+    "a",
+    "b",
+    "halfw",
+    "extent"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "COLLIDE",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "pivot"
    ],
    "count": 1
   },
@@ -3230,12 +3351,119 @@
    "count": 1
   },
   {
+   "tag": "DROP_FAIL",
+   "ver": -1,
+   "stream": "log",
+   "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "DROP_FAIL",
+   "ver": -1,
+   "stream": "log",
+   "keys": [
+    "mech",
+    "reason"
+   ],
+   "count": 1
+  },
+  {
    "tag": "DT",
    "ver": -1,
    "stream": "stdout",
    "keys": [
     "f",
     "t"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "DUST_POOF",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "event",
+    "cloudAge",
+    "i",
+    "n",
+    "pAge",
+    "scale",
+    "half",
+    "rgba",
+    "tex",
+    "blend",
+    "x",
+    "y",
+    "z"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "DUST_POOF",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "event",
+    "id",
+    "editor",
+    "effects",
+    "poofname",
+    "spec"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "DUST_POOF",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "event",
+    "id",
+    "home",
+    "name",
+    "t",
+    "foot",
+    "slot",
+    "gesture",
+    "frame",
+    "x",
+    "y",
+    "z"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "DUST_POOF",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "event",
+    "id",
+    "home",
+    "name",
+    "t",
+    "on",
+    "visible",
+    "sensor",
+    "editor",
+    "effects"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "DUST_POOF",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "event",
+    "id",
+    "t",
+    "foot",
+    "slot",
+    "waking",
+    "effects",
+    "executed",
+    "vertexLimit"
    ],
    "count": 1
   },
@@ -4353,6 +4581,23 @@
     "rmin",
     "rmax",
     "strength"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "FPLOD",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "view",
+    "frames",
+    "near_m",
+    "bldg_near",
+    "tree_near",
+    "mech_near",
+    "bldg_all",
+    "tree_all",
+    "mech_all"
    ],
    "count": 1
   },
@@ -6835,7 +7080,7 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [],
-   "count": 6
+   "count": 8
   },
   {
    "tag": "MECH_IMPORT",
@@ -7094,6 +7339,13 @@
    "count": 1
   },
   {
+   "tag": "MENU_PLANET",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 2
+  },
+  {
    "tag": "MENU_READY",
    "ver": 1,
    "stream": "stdout",
@@ -7121,6 +7373,22 @@
    "stream": "stdout",
    "keys": [
     "ok"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MENU_STYLE",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "MENU_STYLE",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "style"
    ],
    "count": 1
   },
@@ -7252,6 +7520,17 @@
     "goal_target",
     "x",
     "y"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_CRATER",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "n",
+    "vertex"
    ],
    "count": 1
   },
@@ -7499,6 +7778,13 @@
    "count": 1
   },
   {
+   "tag": "MODCLIP",
+   "ver": -1,
+   "stream": "buffer",
+   "keys": [],
+   "count": 1
+  },
+  {
    "tag": "MODOVERRIDE",
    "ver": -1,
    "stream": "stderr",
@@ -7622,6 +7908,13 @@
    "count": 1
   },
   {
+   "tag": "MONITOR",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 1
+  },
+  {
    "tag": "MOUSE_RECON",
    "ver": 1,
    "stream": "stdout",
@@ -7698,6 +7991,7 @@
     "mask_ready",
     "props_total",
     "casters_total",
+    "shadow_only_live",
     "movers_in_view",
     "texel_wu",
     "sharp",
@@ -7970,6 +8264,28 @@
     "object",
     "part",
     "state"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MP_ROSTER",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "part",
+    "slot",
+    "of"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MP_ROSTER",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "slot",
+    "group",
+    "movers"
    ],
    "count": 1
   },
@@ -9718,6 +10034,20 @@
    "count": 1
   },
   {
+   "tag": "PRECOOK_RIG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "mech",
+    "hit",
+    "equal",
+    "bytes",
+    "read_ms",
+    "extract_ms"
+   ],
+   "count": 1
+  },
+  {
    "tag": "PRESENT_THREAD",
    "ver": -1,
    "stream": "stderr",
@@ -10034,6 +10364,20 @@
     "ambient",
     "sunColor",
     "sunFound"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PROP_OPAQUE_STATS",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "frame",
+    "slot",
+    "ia_primitives",
+    "raster_triangles",
+    "fragment_invocations",
+    "invocations_per_pixel"
    ],
    "count": 1
   },
@@ -10710,6 +11054,76 @@
    "count": 1
   },
   {
+   "tag": "RUNWAY_SPILL",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "beacon_queued",
+    "accepted",
+    "capped",
+    "preBeaconLights",
+    "cap"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "RUNWAY_SPILL",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "candidates",
+    "kept"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "RUNWAY_SPILL",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "fixture",
+    "pos",
+    "aim",
+    "radius",
+    "intensity",
+    "rgb",
+    "n"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "RUNWAY_SPILL",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "fixture",
+    "realism",
+    "glow",
+    "shape",
+    "camValid",
+    "night",
+    "peak"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "RUNWAY_SPILL",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "fixture",
+    "runwayName",
+    "night",
+    "peak",
+    "radius",
+    "walked",
+    "billboards",
+    "untransformed",
+    "call"
+   ],
+   "count": 1
+  },
+  {
    "tag": "SALVAGE",
    "ver": -1,
    "stream": "stdout",
@@ -10789,6 +11203,17 @@
     "active"
    ],
    "count": 2
+  },
+  {
+   "tag": "SAVE",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "packet",
+    "numKilled",
+    "numAttackers"
+   ],
+   "count": 1
   },
   {
    "tag": "SAVE",
@@ -12703,7 +13128,7 @@
    "ver": 1,
    "stream": "log",
    "keys": [],
-   "count": 8
+   "count": 9
   },
   {
    "tag": "TERRAIN_FIELDS",
@@ -13181,6 +13606,18 @@
    "keys": [
     "frame",
     "blend_inst"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "TREE_LOD_GROUP",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "frame",
+    "base",
+    "inst",
+    "tris"
    ],
    "count": 1
   },
@@ -14126,7 +14563,7 @@
    "keys": [
     "path"
    ],
-   "count": 4
+   "count": 5
   },
   {
    "tag": "VISUAL_HEIGHT",
@@ -14721,7 +15158,7 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "VK_MEM",
@@ -14893,7 +15330,9 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [
-    "island"
+    "island",
+    "variant",
+    "dropped"
    ],
    "count": 1
   },
@@ -14904,7 +15343,9 @@
    "keys": [
     "island",
     "variant",
-    "dropped"
+    "matched",
+    "registry",
+    "runtime"
    ],
    "count": 1
   },
@@ -15380,6 +15821,22 @@
    "count": 1
   },
   {
+   "tag": "VK_RT_CENSUS",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "VK_RT_CENSUS",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "frame"
+   ],
+   "count": 1
+  },
+  {
    "tag": "VK_RT_SCENE",
    "ver": 1,
    "stream": "stderr",
@@ -15564,6 +16021,16 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [
+    "mask",
+    "instances"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_RT_SCENE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
     "movers"
    ],
    "count": 1
@@ -15719,6 +16186,20 @@
     "key",
     "stage",
     "why"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_RT_SCENE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "tlas_instances",
+    "tree_instances",
+    "mask_0x10_only",
+    "tree_and_prop_mask",
+    "procedural_aabbs",
+    "procedural_types"
    ],
    "count": 1
   },
@@ -16531,6 +17012,21 @@
    "count": 1
   },
   {
+   "tag": "WINDOW_REQ",
+   "ver": -1,
+   "stream": "log",
+   "keys": [
+    "fullscreen",
+    "size",
+    "position",
+    "grab",
+    "grab_skipped",
+    "focus_gained",
+    "focus_lost"
+   ],
+   "count": 1
+  },
+  {
    "tag": "WIREFRAME_TWIN",
    "ver": -1,
    "stream": "stderr",
@@ -16680,8 +17176,10 @@
   "TEXLOAD",
   "TEXMGR_MISSING",
   "TGL_POOL",
+  "TIME",
   "TIMING",
   "TOOLVK",
+  "TREE_LOD_GROUP",
   "UI_SCRIPT",
   "VEG_GPU",
   "VEG_REG",
