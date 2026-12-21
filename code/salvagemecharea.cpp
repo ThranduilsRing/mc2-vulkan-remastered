@@ -221,6 +221,8 @@ void SalvageMechScreen::init(FitIniFile* file)
 		salvageListBox.AddItem( pItem );
 		pItem->setParent( this );
 		++vehiclesListed;
+		if ( vehiclesListed <= 3 )
+			mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicle row {:d} variant={} icon={:d}\n", mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( pItem->getMech() ? pItem->getMech()->getName().c_str() : "(null)" ), mc2::fmt::as_i32( pItem->isVehicle() ? 1 : 0 ) );
 	}
 	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} mods={} prefsMods={} purchaseVehicles={:d}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ), mc2::fmt::safe( prefs.gameRules.mods.c_str() ), mc2::fmt::as_i32( LogisticsData::instance->rules().purchaseVehicles ? 1 : 0 ) );
 
