@@ -129,6 +129,15 @@ inline void propLodApplyTriangleBudget(std::span<float> dist, std::span<const ui
     }
 }
 
+// Look knob: cap the LOD0 -> LOD1 switch at `cap` (projected 2160p-reference distance; 0 or less = unchanged). Farther levels stay
+// increasing (each at least 1% past the one before), so the chain is never cut by the cap.
+inline void propLodCapFirstSwitch(std::span<float> dist, float cap) {
+    if (!(cap > 0.0f) || dist.size() < 2 || !(dist[1] > 0.0f)) return;
+    dist[1] = (std::min)(dist[1], (std::max)(cap, dist[0] * 1.01f));
+    for (size_t k = 2; k < dist.size(); ++k)
+        if (dist[k] > 0.0f) dist[k] = (std::max)(dist[k], dist[k - 1] * 1.01f);
+}
+
 // One hysteresis step: advance `lod` for camera distance d with a +-band so an instance never flickers at a boundary.
 inline void propLodAdvance(uint8_t& lod, float d, std::span<const float> dist, float band) {
     const int count = static_cast<int>(dist.size());
