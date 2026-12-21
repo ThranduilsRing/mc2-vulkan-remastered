@@ -2926,6 +2926,13 @@ flags:
     doc: "PERF-TREES-4 look knob: pixels per triangle in the tree LOD budget (1 = authored; 2, 4 = next LOD nearer)."
     range: {lo: 1, hi: 16, style: clamp}
     verified: true
+  - name: MC2_TREE_SMALLTRI_CULL
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: props
+    doc: "PERF-TREES S5, default OFF (look change): drop tree LOD0/LOD1 triangles under half a pixel at the nearest visible instance."
+    verified: true
   - name: MC2_TREE_SUN_RAY
     kind: Int
     default: 1

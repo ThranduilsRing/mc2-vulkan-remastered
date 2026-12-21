@@ -20,6 +20,7 @@
 #include "../../mclib/battle_bench_wait.h"
 #include "../../RenderCore/TemporalInputs.h"
 #include "../../RenderCore/PropListRoute.h"
+#include "../../RenderCore/TreeSmallTriTable.h"
 #include "../../RenderCore/PropCullPlan.h"
 extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include <optional>
@@ -188,6 +189,10 @@ struct PropRunRow { uint32_t first, count; uint32_t range[kListCount][2]; struct
 static_assert(sizeof(PropRunRow) == 80);
 struct PropDrawCmd { uint32_t indexCount, instanceCount, firstIndex; int32_t baseVertex; uint32_t firstInstance; };
 static_assert(sizeof(PropDrawCmd) == 20);
+// tree_smalltri_cull.comp.slang push block: the viewport in pixels, the smallest triangle bound kept (pixels) and the HZB-active flag.
+struct TriFilterPush { float viewW, viewH, minPx; uint32_t hzb; };
+static_assert(sizeof(TriFilterPush) == 16);
+constexpr float kTriFilterMinPx = 0.5f;
 constexpr VkDeviceSize kPropCmdHeader = kListCount * 4;   // the list counts precede the commands
 
 struct ColorPropIsland : mc2vk::IslandState {
@@ -326,6 +331,12 @@ struct ColorPropIsland : mc2vk::IslandState {
     mc2vk::OwnedShaderModule cullShader;
     mc2vk::OwnedPipelineLayout cullLayout;
     mc2vk::OwnedPipeline cullPipe;
+    mc2vk::OwnedShaderModule triFilterShader;   // PERF-TREES S5 (MC2_TREE_SMALLTRI_CULL): shortens tree packets' indirect index counts
+    mc2vk::OwnedPipelineLayout triFilterLayout;
+    mc2vk::OwnedPipeline triFilterPipe;
+    mc2vk::OwnedBuffer triTable;   // uint2 per index-buffer triangle (see tree_smalltri_cull.comp.slang); main island only
+    VkBuffer triTableBound[mc2vk::kMaxFramesInFlight] = {};
+    uint64_t triFilterTris = 0, triFilterPackets = 0;
 
     // Owned objects are declared in creation order and released in reverse by the destructor, while the device is alive (the engine context releases the
     // parked island ahead of the device). An image is declared before its view so the view is released first.
@@ -979,9 +990,11 @@ void prop_set_layout(PropSetLayoutDesc& d, bool tier1, bool materialBindings, bo
     VkDescriptorSetLayoutBinding* b = d.b;
     uint32_t nb = 0;
     b[nb].binding = 0; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; ++nb;
+    const bool triFilter = tier1 && mc2::gate::get<"MC2_TREE_SMALLTRI_CULL">();   // PERF-TREES S5: the filter pass reads the frame UBO and the instances too
+    const VkShaderStageFlags filterStage = triFilter ? VK_SHADER_STAGE_COMPUTE_BIT : 0;
+    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | filterStage; ++nb;
     b[nb].binding = 1; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
-    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
+    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | filterStage; ++nb;
     if (materialBindings) {
         b[nb].binding = 2; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; ++nb;
@@ -1011,6 +1024,10 @@ void prop_set_layout(PropSetLayoutDesc& d, bool tier1, bool materialBindings, bo
         b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT; ++nb;
         b[nb].binding = 18; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; ++nb;
+        if (triFilter) {   // the small-triangle table (edge bound per triangle of the tree packets), written once the map's geometry is up
+            b[nb].binding = 19; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; ++nb;
+        }
     }
     b[nb].binding = 10; b[nb].descriptorCount = 1;
     b[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -1325,7 +1342,7 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         uint32_t nsz = 0;
         sizes[nsz++] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, mc2vk::kMaxFramesInFlight};
         sizes[nsz++] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, mc2vk::kMaxFramesInFlight * (1u + (lightBinding ? 1u : 0u))};
-        sizes[nsz++] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, mc2vk::kMaxFramesInFlight * ((materialBindings ? 2u : 0u) + (s->tier1 ? 5u : 0u) + 2u)};
+        sizes[nsz++] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, mc2vk::kMaxFramesInFlight * ((materialBindings ? 2u : 0u) + (s->tier1 ? 5u : 0u) + (s->tier1 && mc2::gate::get<"MC2_TREE_SMALLTRI_CULL">() ? 1u : 0u) + 2u)};
         sizes[nsz++] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, mc2vk::kMaxFramesInFlight * ((materialBindings ? 2u * mc2::prop_buckets::kMaxBuckets : 0u) + 4u + s->propTexSlots)};
         sizes[nsz++] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, mc2vk::kMaxFramesInFlight};
         VkDescriptorPoolCreateInfo pci{};
@@ -1414,6 +1431,19 @@ bool init_island(ColorPropIsland* s, int w, int h) {
             if (!mc2vk::create(s->cullPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &cpi, nullptr, h); })) {
                 vlog("TIER-1 cull compute pipeline failed."); return false;
             }
+        }
+        if (mc2::gate::get<"MC2_TREE_SMALLTRI_CULL">()) {   // PERF-TREES S5: the filter is an extra pass; a failure to build it leaves the props unfiltered
+            s->triFilterShader = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "tree_smalltri_cull.comp.spv"));
+            const VkPushConstantRange fpcr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(TriFilterPush)};
+            const VkDescriptorSetLayout filterSetLayout = s->dsl.get();
+            VkPipelineLayoutCreateInfo fli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+            fli.setLayoutCount = 1; fli.pSetLayouts = &filterSetLayout; fli.pushConstantRangeCount = 1; fli.pPushConstantRanges = &fpcr;
+            VkComputePipelineCreateInfo fpi;
+            if (s->triFilterShader && mc2vk::create(s->triFilterLayout, s->device, [&](VkPipelineLayout* h) { return vkCreatePipelineLayout(s->device, &fli, nullptr, h); })) {
+                prop_fill_cull_pipeline(fpi, s->triFilterShader.get(), s->triFilterLayout.get());
+                if (!mc2vk::create(s->triFilterPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &fpi, nullptr, h); }))
+                    vlog("TIER-1 small-triangle filter pipeline failed; props stay unfiltered.");
+            } else vlog("TIER-1 small-triangle filter shader or layout failed; props stay unfiltered.");
         }
 
         VkVertexInputBindingDescription vib{};
@@ -1662,18 +1692,48 @@ bool upload_geometry_once(ColorPropIsland* s) {
     if (!s->imageSource) {
         // Static geometry is read every frame. Keep the identical bytes in device
         // memory rather than the CPU-writable allocation createFilled() provides.
-        mc2vk::OwnedBuffer stageVertices, stageIndices;
+        mc2vk::OwnedBuffer stageVertices, stageIndices, stageTable;
+        // PERF-TREES S5: with the filter gate on, the island's own index copy has each tree LOD0/LOD1 packet's triangles sorted by size and a table
+        // of those sizes sits beside it (the shared batcher copy, the shadow island and the RT scene keep the authored order).
+        std::vector<uint32_t> filterIndices;
+        std::vector<TreeSmallTri::Slot> filterTable;
+        if (mc2::gate::get<"MC2_TREE_SMALLTRI_CULL">() && s->triFilterPipe) {
+            filterIndices.assign(static_cast<const uint32_t*>(iboCpu), static_cast<const uint32_t*>(iboCpu) + iboBytes / sizeof(uint32_t));
+            filterTable.assign(filterIndices.size() / 3u, TreeSmallTri::Slot{0u, 0u});
+            std::vector<uint8_t> done(feed.packetCount, 0);
+            uint64_t tris = 0, packets = 0;
+            for (uint32_t t = 0; t < feed.typeCount; ++t) {
+                const int tier = mc2_static_prop_tree_lod_tier(t);
+                if (tier < 0 || tier > 1) continue;
+                for (uint32_t p = 0; p < feed.typePacketCount[t]; ++p) {
+                    const uint32_t pk = feed.typeFirstPacket[t] + p;
+                    if (pk >= feed.packetCount || done[pk]) continue;
+                    done[pk] = 1;
+                    const Mc2ShadowPacket& pkt = feed.packets[pk];
+                    if (TreeSmallTri::buildPacket(filterIndices, filterTable, static_cast<const uint8_t*>(vboCpu), vboBytes, feed.vertexStride,
+                                                  pkt.firstIndex, pkt.indexCount, pkt.baseVertex)) { tris += pkt.indexCount / 3u; ++packets; }
+                }
+            }
+            s->triFilterTris = tris; s->triFilterPackets = packets;
+            if (packets == 0) { filterIndices.clear(); filterTable.clear(); }
+            vlog("small-triangle filter table: %llu packets, %llu triangles sorted.", static_cast<unsigned long long>(packets), static_cast<unsigned long long>(tris));
+        }
+        const void* iboUpload = filterIndices.empty() ? iboCpu : filterIndices.data();
+        const uint64_t tableBytes = filterIndices.empty() ? 0 : filterTable.size() * sizeof(TreeSmallTri::Slot);
         // The RT scene (vk_rt_scene.h) builds the static-prop BLASes straight from this VBO.
         const VkBufferUsageFlags rtBuildInput = mc2vk::getOrCreateEngineVulkanContext().rt().accel
             ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR : 0;
         if (!stageVertices.createFilled(s->allocator, s->device, vboCpu, vboBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "colorprop.stage.vertices") ||
-            !stageIndices.createFilled(s->allocator, s->device, iboCpu, iboBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "colorprop.stage.indices") ||
+            !stageIndices.createFilled(s->allocator, s->device, iboUpload, iboBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "colorprop.stage.indices") ||
             !s->vbo.createDeviceLocal(s->allocator, s->device, vboBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | rtBuildInput,
                                       "colorprop.vbo") ||
-            !s->ibo.createDeviceLocal(s->allocator, s->device, iboBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "colorprop.ibo")) {
+            !s->ibo.createDeviceLocal(s->allocator, s->device, iboBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "colorprop.ibo") ||
+            (tableBytes && (!stageTable.createFilled(s->allocator, s->device, filterTable.data(), tableBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "colorprop.stage.trifilter") ||
+                            !s->triTable.createDeviceLocal(s->allocator, s->device, tableBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "colorprop.trifilter")))) {
             vlog("geometry upload failed (buffer creation or map); retrying next frame.");
             s->vbo.reset();
             s->ibo.reset();
+            s->triTable.reset();
             return false;
         }
         auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
@@ -1681,6 +1741,12 @@ bool upload_geometry_once(ColorPropIsland* s) {
             const VkBufferCopy vertices{0, 0, vboBytes}, indices{0, 0, iboBytes};
             vkCmdCopyBuffer(cb, stageVertices.get(), s->vbo.get(), 1, &vertices);
             vkCmdCopyBuffer(cb, stageIndices.get(), s->ibo.get(), 1, &indices);
+            if (tableBytes) {
+                const VkBufferCopy table{0, 0, tableBytes};
+                vkCmdCopyBuffer(cb, stageTable.get(), s->triTable.get(), 1, &table);
+                mc2vk::sync::cmdMemoryBarrier(ctx, cb, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                              VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+            }
             mc2vk::sync::cmdMemoryBarrier(ctx, cb, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                                           VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
                                           VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT);
@@ -1688,6 +1754,7 @@ bool upload_geometry_once(ColorPropIsland* s) {
             vlog("geometry upload failed (copy submit); retrying next frame.");
             s->vbo.reset();
             s->ibo.reset();
+            s->triTable.reset();
             return false;
         }
 
@@ -1728,6 +1795,7 @@ extern "C" void mc2_vk_color_prop_island_invalidate_geometry() {
     // The map's geometry retires on the open-frame ticket: in-flight submits may still draw it.
     if (s->vbo) mc2vk::getOrCreateEngineVulkanContext().retire(std::move(s->vbo));
     if (s->ibo) mc2vk::getOrCreateEngineVulkanContext().retire(std::move(s->ibo));
+    if (s->triTable) { mc2vk::getOrCreateEngineVulkanContext().retire(std::move(s->triTable)); for (VkBuffer& b : s->triTableBound) b = VK_NULL_HANDLE; }
     s->geomUploaded = false;
     s->packets.clear();
     s->lateCount[0] = s->lateCount[1] = 0;
@@ -1964,6 +2032,7 @@ struct PropRecPlan {
     VkPipelineLayout cullLayout, playout; VkDescriptorSet set, groundSet; VkBuffer vbo, ibo, cmdBuf;
     VkDeviceAddress pktAddr; uint32_t nDyn, dynOffsets[3], groundOffsets[4], runCount, drawLimit, listStart[kListCount + 1], counts[kListCount];
     float jx, jy; int w, h; bool hzbCulled;
+    VkPipeline filterPipe = VK_NULL_HANDLE; VkPipelineLayout filterLayout = VK_NULL_HANDLE;   // PERF-TREES S5: non-null = shorten the tree packets' index counts first
     bool direct = false;   // HZB off: no compaction dispatch, the vertex shader reads gl_InstanceIndex (PropList::decideCull)
 };
 // Pure vkCmd half, matching record_terrain_cmds: no island or camera-global reads.
@@ -1993,6 +2062,23 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
                              0, 1, &post, 0, nullptr, 0, nullptr);
         cullScope.end();
+    }
+
+    // PERF-TREES S5: after the compaction (same set, same dynamic offsets), shorten each filtered packet's indexCount to the triangles that can reach a pixel.
+    if (plan.filterPipe && plan.runCount != 0) {
+        MC2_VK_GPU_SCOPE(filterScope, cb, "VKIsl.Props.SmallTri");
+        VkMemoryBarrier pre{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        pre.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT; pre.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &pre, 0, nullptr, 0, nullptr);
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, plan.filterPipe);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, plan.filterLayout, 0, 1, &plan.set, plan.nDyn, plan.dynOffsets);
+        const TriFilterPush fpc{static_cast<float>(plan.w), static_cast<float>(plan.h), kTriFilterMinPx, plan.hzbCulled ? 1u : 0u};
+        vkCmdPushConstants(cb, plan.filterLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(fpc), &fpc);
+        vkCmdDispatch(cb, plan.runCount, 1, 1);
+        VkMemoryBarrier post{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        post.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT; post.dstAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0, 1, &post, 0, nullptr, 0, nullptr);
+        filterScope.end();
     }
 
     // Begin the LOAD pass: all attachments LOAD, no clear values.
@@ -2301,6 +2387,16 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
             plan.corePipe = s->t1_sunPipes[2].get(); plan.coreDblPipe = s->t1_sunPipes[3].get();
             plan.fringePipe = s->t1_sunPipes[4].get(); plan.fringeDblPipe = s->t1_sunPipes[5].get();
         }
+    }
+    if (!target && s->triFilterPipe && s->triTable) {
+        if (s->triTableBound[par] != s->triTable.get()) {   // the table lives as long as the map's geometry; each parity's set is pointed at it once
+            const VkDescriptorBufferInfo info{s->triTable.get(), 0, VK_WHOLE_SIZE};
+            VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            wr.dstSet = s->set[par]; wr.dstBinding = 19; wr.descriptorCount = 1; wr.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; wr.pBufferInfo = &info;
+            vkUpdateDescriptorSets(s->device, 1, &wr, 0, nullptr);
+            s->triTableBound[par] = s->triTable.get();
+        }
+        plan.filterPipe = s->triFilterPipe.get(); plan.filterLayout = s->triFilterLayout.get();
     }
     plan.cullLayout = s->cullLayout.get(); plan.playout = s->playout.get();
     plan.set = s->set[par]; plan.groundSet = s->groundLighting.set(par);
