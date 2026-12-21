@@ -628,6 +628,14 @@ void BattleMech::updateDynamics (void) {
 
 		newTorsoRotation += torsoYawRate;
 		torsoRotation = newTorsoRotation;
+		if (!std::isfinite(torsoRotation) || std::fabs(torsoRotation) > static_cast<float>(dynamics.max.mech.torsoYaw) + 1.0f) {
+			static bool s_logged = false;
+			if (!s_logged) {
+				s_logged = true;   // the torso write itself went out of range: log the inputs once
+				mc2::fmt::print_err("[TORSO_ASSERT v1] updateDynamics part={} torso={} limit={} rateIn={} rotateTorso={}\n", getPartId(), torsoRotation,
+					static_cast<long>(dynamics.max.mech.torsoYaw), torsoYawRate, control.settings.mech.rotateTorso);
+			}
+		}
 	}
 
 	// Rotate rightArm by rightArm yaw rate, making sure we don't turn too far.
