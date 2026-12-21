@@ -582,51 +582,51 @@ RenderWindow* create_window(const char* title, int width, int height, bool windo
     const SDL_WindowFlags flags = choose_window_flags(windowed_hint, offscreen, &deferShow);
     g_show_deferred = deferShow;
 
-    SDL_Window* window = SDL_CreateWindow(title ? title : "--", width, height, flags | SDL_WINDOW_HIDDEN);
-    if (!window) {
+    SDL_Window* sdlWin = SDL_CreateWindow(title ? title : "--", width, height, flags | SDL_WINDOW_HIDDEN);
+    if (!sdlWin) {
         mc2::fmt::print_err("Couldn't create window: {}\n", mc2::fmt::safe(SDL_GetError()));
         return nullptr;
     }
     mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Position);
-    SDL_SetWindowPosition(window, originX, originY);
+    SDL_SetWindowPosition(sdlWin, originX, originY);
 #ifndef PLATFORM_WINDOWS
-    apply_window_icon(window);
+    apply_window_icon(sdlWin);
 #endif
 
     // ISSUE-49 verification line (MC2_RES_DIAG): whether the OS window carries the resizable flag.
     if (mc2::gate::get<"MC2_RES_DIAG">()) {
         mc2::fmt::print_out("[RES_DIAG] window flags: resizable={} windowed_env={} windowed_hint={}\n",
-            (SDL_GetWindowFlags(window) & SDL_WINDOW_RESIZABLE) ? 1 : 0,
+            (SDL_GetWindowFlags(sdlWin) & SDL_WINDOW_RESIZABLE) ? 1 : 0,
             mc2::gate::get<"MC2_WINDOWED">() ? 1 : 0, windowed_hint ? 1 : 0);
         fflush(stdout);
     }
 
-    SDL_GetWindowSize(window, &width, &height);
+    SDL_GetWindowSize(sdlWin, &width, &height);
 
     // nullptr: take the window size and the display refresh rate; only matters when the window is fullscreen.
-    if (!SDL_SetWindowFullscreenMode(window, nullptr)) {
+    if (!SDL_SetWindowFullscreenMode(sdlWin, nullptr)) {
         mc2::fmt::print_err("Can't set up display mode: {}\n", mc2::fmt::safe(SDL_GetError()));
-        SDL_DestroyWindow(window);
+        SDL_DestroyWindow(sdlWin);
         return nullptr;
     }
 
-    // NOFOCUS-HARDEN-1: SDL_SetWindowFullscreenMode can move a window; re-assert the origin right before the only
+    // NOFOCUS-HARDEN-1: SDL_SetWindowFullscreenMode can move the window; re-assert the origin right before the only
     // ShowWindow so the first mapped frame is already off the visible desktop.
-    apply_offscreen_position(window);
+    apply_offscreen_position(sdlWin);
     // CURSOR-GRAB-FIX-1: non-activating styles go on BEFORE the window is ever mapped, so an unattended window can never
     // be Alt-Tabbed to and take the user's keystrokes.
-    apply_unattended_window_styles(window);
-    if (!g_show_deferred) SDL_ShowWindow(window);
-    apply_offscreen_position(window);
+    apply_unattended_window_styles(sdlWin);
+    if (!g_show_deferred) SDL_ShowWindow(sdlWin);
+    apply_offscreen_position(sdlWin);
     if (offscreen && mc2::gate::get<"MC2_RES_DIAG">()) {
         int px = 0, py = 0;
-        SDL_GetWindowPosition(window, &px, &py);
+        SDL_GetWindowPosition(sdlWin, &px, &py);
         mc2::fmt::print_out("[RES_DIAG] offscreen window origin={},{} size={}x{}\n", px, py, width, height);
         fflush(stdout);
     }
 
-    RenderWindow* created = new RenderWindow{window, width, height};
-    g_sdl_window = window;
+    RenderWindow* created = new RenderWindow{sdlWin, width, height};
+    g_sdl_window = sdlWin;
     g_window_thread = SDL_GetCurrentThreadID();
     note_window_pumped();
     static const bool watchdogStarted = (start_main_stall_watchdog(), true);
