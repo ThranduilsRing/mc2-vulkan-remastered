@@ -319,12 +319,13 @@ void __stdcall gos_LockTexture( DWORD Handle, DWORD MipMapSize, bool ReadOnly, T
     int pitch = 0;
     BYTE* const pixels = texture->Lock(0, ReadOnly, &pitch);
 
-    *TextureInfo = TEXTUREPTR{};
-    TextureInfo->pTexture = reinterpret_cast<DWORD*>(pixels);
-    TextureInfo->Width = info.width_;
-    TextureInfo->Height = info.height_;
-    TextureInfo->Pitch = pitch;
-    TextureInfo->Type = info.format_;
+    TEXTUREPTR locked{};
+    locked.Type = info.format_;
+    locked.Pitch = pitch;
+    locked.Height = info.height_;
+    locked.Width = info.width_;
+    locked.pTexture = reinterpret_cast<DWORD*>(pixels);
+    *TextureInfo = locked;
 }
 
 void __stdcall gos_UnLockTexture( DWORD Handle )

@@ -169,18 +169,16 @@ void gosRenderer::init() {
         gosASSERT(text_);
     }
 
-    pendingRequest = false;
+    break_on_draw_call_ = pendingRequest = false;
     num_draw_calls_ = num_draw_calls_to_draw_ = break_draw_call_num_ = 0;
-    break_on_draw_call_ = false;
     reservePlaceholderTexture();
     fog_color_ = vec4(1.0f);
     gos_TerrainLodChunk_Init();
 }
 
 void gosRenderer::initHeadless() {
-    pendingRequest = false;
+    break_on_draw_call_ = pendingRequest = false;
     num_draw_calls_ = num_draw_calls_to_draw_ = break_draw_call_num_ = 0;
-    break_on_draw_call_ = false;
     reservePlaceholderTexture();
     fog_color_ = vec4(1.0f);
 }

@@ -1012,19 +1012,15 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
         return;
     }
 
-    const int   MAX_TEXT_LEN = 4096;
-	char        text[MAX_TEXT_LEN] = {0};
-	va_list	    ap;
+    char text[4096] = {};
+    {
+        va_list args;
+        va_start(args, fmt);
+        std::vsnprintf(text, sizeof(text) - 1, fmt, args);
+        va_end(args);
+    }
 
-    va_start(ap, fmt);
-	vsnprintf(text, MAX_TEXT_LEN - 1, fmt, ap);
-    va_end(ap);
-
-	size_t len = strlen(text);
-    text[len] = '\0';
-
-    const gosTextAttribs& ta = g_gos_renderer->getTextAttributes();
-    const gosFont* font = ta.FontHandle;
+    const gosFont* font = g_gos_renderer->getTextAttributes().FontHandle;
     if(!font) { *Width = 0; *Height = 0; return; }   // no font could be loaded (see gos_LoadFont)
 
     int num_newlines = 0;
