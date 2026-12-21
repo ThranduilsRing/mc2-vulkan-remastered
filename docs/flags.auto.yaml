@@ -2915,7 +2915,7 @@ flags:
     default: 400
     rule: Prefix
     owner: props
-    doc: "Caps the tree LOD0 to LOD1 switch at this projected distance (2160p units). Unset = authored switches untouched; 400 = stock; lower pulls LOD1 in."
+    doc: "Caps the tree LOD0 to LOD1 switch at this projected distance (2160p units). 400 = the authored stock switch (no change); lower pulls LOD1 in."
     range: {lo: 0, hi: 100000, style: clamp}
     verified: true
   - name: MC2_TREE_LOD_PX_PER_TRI
