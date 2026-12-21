@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 448;
+inline constexpr std::size_t kGateCount = 449;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -200,6 +200,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_MATERIAL_GPU", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_MATERIAL_GPU_SAMPLE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_MECH_BATCHER_STATS", Kind::Bool, Rule::Presence, {}},
+    {"MC2_MECH_DUST_POOF_FIX", Kind::Bool, Rule::Lead1, {}},
     {"MC2_MECH_FILL", Kind::Int, Rule::Prefix, {}},
     {"MC2_MECH_IMPORT_ANIMATE", Kind::Bool, Rule::Lead1, {}},
     {"MC2_MECH_IMPORT_FORCE_BONE", Kind::String, Rule::Std, {}},
