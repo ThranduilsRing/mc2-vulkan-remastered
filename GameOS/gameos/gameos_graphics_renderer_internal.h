@@ -7,101 +7,67 @@
 
 #include "debug_renderer.h"
 
-
-// The renderer class and the types only it uses.
-
-
+// The renderer owns every texture, font and vertex declaration the game creates (handles are indices into those tables),
+// the render-state stack, the current text cursor and the per-frame draw queues.
 class gosRenderer {
-
-    friend class gosShapeRenderer;
-
     using RenderState = uint32_t[gos_MaxState];
-	static const std::string s_Foreground;
+    static const std::string s_Foreground;
+
+    friend class gosShapeRenderer;   // reaches the draw queues directly
 
     public:
-        gosRenderer(graphics::RenderWindowHandle win_h, int w, int h) {
-            width_ = w;
-            height_ = h;
-            win_h_ = win_h;
-            hudFlushed_ = false;
-        }
+        gosRenderer(graphics::RenderWindowHandle win_h, int w, int h)
+            : width_(w), height_(h), win_h_(win_h), hudFlushed_(false)
+        {}
 
         void initHeadless();   // --headless: state only, no device calls (gameos_graphics.cpp)
 
-        uint32_t addTexture(gosTexture* texture) {
-            const auto slot = static_cast<uint32_t>(textureList_.size());
-            textureList_.emplace_back(texture);
-            return slot;
-        }
-
-        uint32_t addFont(gosFont* font) {
-            const auto slot = static_cast<uint32_t>(fontList_.size());
-            fontList_.emplace_back(font);
-            return slot;
-        }
-
-        uint32_t addVertexDeclaration(gosVertexDeclaration* declaration) {
-            const auto slot = static_cast<uint32_t>(vertexDeclarationList_.size());
-            vertexDeclarationList_.emplace_back(declaration);
-            return slot;
-        }
+        // The add* calls append and answer the new slot; a slot number is the handle callers keep.
+        uint32_t addTexture(gosTexture* texture) { return appendTo(textureList_, texture); }
+        uint32_t addFont(gosFont* font) { return appendTo(fontList_, font); }
+        uint32_t addVertexDeclaration(gosVertexDeclaration* declaration) { return appendTo(vertexDeclarationList_, declaration); }
 
         void deleteFont(gosFont* font) {
-            const auto entry = std::find(fontList_.begin(), fontList_.end(), font);
-            if (entry == fontList_.end()) {
+            auto at = std::find(fontList_.begin(), fontList_.end(), font);
+            if (at == fontList_.end())
                 return;
-            }
-            const bool wasCurrent = (curTextAttribs_.FontHandle == *entry);
-            if (gosFont::destroy(*entry) == 0) {
-                fontList_.erase(entry);
-                // the current text font must not dangle: drawText / TextStringLength treat null as "no font"
-                if (wasCurrent) {
-                    curTextAttribs_.FontHandle = nullptr;
-                }
-            }
+            const bool selected = textAttribs_.FontHandle == *at;
+            if (gosFont::destroy(*at) != 0)
+                return;   // still referenced elsewhere: it stays in the table
+            fontList_.erase(at);
+            // the selected text font must not dangle: drawText / TextStringLength treat null as "no font"
+            if (selected)
+                textAttribs_.FontHandle = nullptr;
         }
 
         bool deleteVertexDeclaration(gosVertexDeclaration* declaration) {
-            const auto entry = std::find(vertexDeclarationList_.begin(),
-                                         vertexDeclarationList_.end(), declaration);
-            if (entry == vertexDeclarationList_.end()) {
+            auto at = std::find(vertexDeclarationList_.begin(), vertexDeclarationList_.end(), declaration);
+            if (at == vertexDeclarationList_.end())
                 return false;
-            }
-            vertexDeclarationList_.erase(entry);
+            vertexDeclarationList_.erase(at);
             return true;
         }
 
+        // The font registered under `font_id`, or null.
         gosFont* findFont(const char* font_id) {
-            
-            struct equals_to {
-                const char* font_id_;
-                bool operator()(const gosFont* fnt) {
-                    return strcmp(fnt->getId(), font_id_)==0;
-                }
-            };
-
-            equals_to eq;
-            eq.font_id_ = font_id;
-
-            std::vector<gosFont*>::iterator it = 
-                std::find_if(fontList_.begin(), fontList_.end(), eq);
-            if(it != fontList_.end())
-                return *it;
+            for (gosFont* candidate : fontList_) {
+                if (std::strcmp(candidate->getId(), font_id) == 0)
+                    return candidate;
+            }
             return nullptr;
         }
 
         gosTexture* getTexture(DWORD texture_id) {
-            // TODO: return default texture
-            if(texture_id == INVALID_TEXTURE_ID) {
-                gosASSERT(0 && "Should not be requested");
+            if (texture_id == INVALID_TEXTURE_ID) {
+                gosASSERT(0 && "the invalid handle was looked up");
                 return nullptr;
             }
             // gosASSERT is compiled out in release: an out-of-range handle must not index past the list
-            if(texture_id >= textureList_.size()) {
+            if (texture_id >= textureList_.size()) {
                 gosASSERT(0 && "texture handle out of range");
                 return nullptr;
             }
-            gosASSERT(textureList_[texture_id] != 0);
+            gosASSERT(textureList_[texture_id] != nullptr);
             return textureList_[texture_id];
         }
 
@@ -111,89 +77,69 @@ class gosRenderer {
         size_t getTextureListSize() const { return textureList_.size(); }
         gosTexture* getTextureIfPresent(size_t handle) const { return handle < textureList_.size() ? textureList_[handle] : nullptr; }
 
+        // Frees the texture and leaves its slot empty: handles are table indices, so later handles keep their numbers.
         void deleteTexture(DWORD texture_id) {
-            // FIXME: bad use object list, with stable ids
-            // to not waste space
-            if(texture_id >= textureList_.size()) {
+            if (texture_id >= textureList_.size()) {
                 gosASSERT(0 && "texture handle out of range");
                 return;
             }
-            delete textureList_[texture_id];
-            textureList_[texture_id] = nullptr;
+            delete std::exchange(textureList_[texture_id], nullptr);
         }
 
-        gosTextAttribs& getTextAttributes() { return curTextAttribs_; }
-        void setTextPos(int x, int y) { curTextPosX_ = x; curTextPosY_ = y; }
-        void getTextPos(int& x, int& y) { x = curTextPosX_; y = curTextPosY_; }
-        void setTextRegion(int Left, int Top, int Right, int Bottom) {
-            curTextLeft_ = Left;
-            curTextTop_ = Top;
-            curTextRight_ = Right;
-            curTextBottom_ = Bottom;
+        gosTextAttribs& getTextAttributes() { return textAttribs_; }
+        void setTextPos(int x, int y) { textCursor_ = {x, y}; }
+        void getTextPos(int& x, int& y) { x = textCursor_.x; y = textCursor_.y; }
+        void setTextRegion(int Left, int Top, int Right, int Bottom) { textRegion_ = {Left, Top, Right, Bottom}; }
+
+        int getTextRegionWidth() { return textRegion_.right - textRegion_.left; }
+        int getTextRegionHeight() { return textRegion_.bottom - textRegion_.top; }
+
+        void setupViewport(bool FillZ, float ZBuffer, bool FillBG, DWORD BGColor, float top, float left, float bottom, float right,
+                           bool ClearStencil = 0, DWORD StencilValue = 0) {
+            clearRequest_ = {FillZ, ZBuffer, FillBG, BGColor, ClearStencil, StencilValue};
+            viewport_ = {top, left, bottom, right};
         }
 
-        int getTextRegionWidth() { return curTextRight_ - curTextLeft_; }
-        int getTextRegionHeight() { return curTextBottom_ - curTextTop_; }
-
-        void setupViewport(bool FillZ, float ZBuffer, bool FillBG, DWORD BGColor, float top, float left, float bottom, float right, bool ClearStencil = 0, DWORD StencilValue = 0) {
-
-            clearDepth_ = FillZ;
-            clearDepthValue_ = ZBuffer;
-            clearColor_ = FillBG;
-            clearColorValue_ = BGColor;
-            clearStencil_ = ClearStencil;
-            clearStencilValue_ = StencilValue;
-            viewportTop_ = top;
-            viewportLeft_ = left;
-            viewportBottom_ = bottom;
-            viewportRight_ = right;
-        }
-
+        // Maps a 0..1 viewport rectangle to pixels: x' = x * mulX + addX, y' = y * mulY + addY.
         void getViewportTransform(float* viewMulX, float* viewMulY, float* viewAddX, float* viewAddY) {
             gosASSERT(viewMulX && viewMulY && viewAddX && viewAddY);
-            *viewMulX = (viewportRight_ - viewportLeft_)*width_;
-            *viewMulY = (viewportBottom_ - viewportTop_)*height_;
-            *viewAddX = viewportLeft_ * width_;
-            *viewAddY = viewportTop_ * height_;
+            const float w = static_cast<float>(width_);
+            const float h = static_cast<float>(height_);
+            *viewMulX = (viewport_.right - viewport_.left) * w;
+            *viewMulY = (viewport_.bottom - viewport_.top) * h;
+            *viewAddX = viewport_.left * w;
+            *viewAddY = viewport_.top * h;
         }
 
-		void setRenderViewport(const vec4& vp) { render_viewport_ = vp; }
-		vec4 getRenderViewport() { return render_viewport_; }
+        void setRenderViewport(const vec4& vp) { renderViewport_ = vp; }
+        vec4 getRenderViewport() { return renderViewport_; }
 
-		const mat4& getProj2Screen() { return projection_; }
-		int getWidth()  const { return width_; }
-		int getHeight() const { return height_; }
+        const mat4& getProj2Screen() { return projection_; }
+        int getWidth()  const { return width_; }
+        int getHeight() const { return height_; }
         const vec4& getFogColor() const { return fog_color_; }
 
-        void setRenderState(gos_RenderState RenderState, int Value) {
-            renderStates_[RenderState] = Value;
-        }
-
-        int getRenderState(gos_RenderState RenderState) const {
-            return renderStates_[RenderState];
-        }
+        void setRenderState(gos_RenderState RenderState, int Value) { renderStates_[RenderState] = Value; }
+        int getRenderState(gos_RenderState RenderState) const { return renderStates_[RenderState]; }
 
         void setScreenMode(DWORD width, DWORD height, DWORD bit_depth, bool GotoFullScreen, bool anti_alias,
                            DWORD physWidth = 0, DWORD physHeight = 0) {
-            reqWidth = width;
-            reqHeight = height;
-            reqBitDepth = bit_depth;
-            reqAntiAlias = anti_alias;
-            reqGotoFullscreen = GotoFullScreen;
             // WINDOWED-8006-1 (issue #49): under the HUD-RES clamp the LOGICAL
-            // canvas is 800x600 but the PHYSICAL window must not shrink to it —
-            // that trapped windowed mode at an 800x600 window. physWidth==0 =
+            // canvas is 800x600 but the PHYSICAL window must not shrink to it,
+            // which trapped windowed mode at an 800x600 window. physWidth==0 =
             // "keep the current OS window size" (the boot size from options.cfg);
             // nonzero = explicit physical resize.
-            reqPhysWidth  = physWidth;
+            reqPhysWidth = physWidth;
             reqPhysHeight = physHeight;
+            reqGotoFullscreen = GotoFullScreen;
+            reqAntiAlias = anti_alias;
+            reqBitDepth = bit_depth;
+            reqHeight = height;
+            reqWidth = width;
             pendingRequest = true;
         }
 
-        void pushRenderStates();
-        void popRenderStates();
-
-        void applyRenderStates();
+        void pushRenderStates(); void popRenderStates(); void applyRenderStates();
 
         void drawQuads(gos_VERTEX* vertices, int count);
         void drawLines(gos_VERTEX* vertices, int count);
@@ -228,12 +174,9 @@ class gosRenderer {
             float sprayOffsetY,
             float maxMinUV);
 
-        void beginFrame();
-        void endFrame();
+        void beginFrame(); void endFrame();
 
-        void init();
-        void destroy();
-        void flush();
+        void init(); void destroy(); void flush();
 
         void setNumDrawCallsToDraw(uint32_t num) { num_draw_calls_to_draw_ = num; }
         uint32_t getNumDrawCallsToDraw() { return num_draw_calls_to_draw_; }
@@ -244,7 +187,6 @@ class gosRenderer {
         graphics::RenderWindowHandle getRenderWindowHandle() { return win_h_; }
 
         uint32_t getRenderState(gos_RenderState render_state) { return curStates_[render_state]; }
-
 
 		void handleEvents();
 
@@ -467,9 +409,13 @@ class gosRenderer {
         void invalidateRenderStateCache() { stateCacheValid_ = false; }
 
     private:
+        template <class T>
+        static uint32_t appendTo(std::vector<T*>& table, T* entry) {
+            table.push_back(entry);
+            return static_cast<uint32_t>(table.size() - 1);
+        }
 
-        bool beforeDrawCall();
-        void afterDrawCall();
+        bool beforeDrawCall(); void afterDrawCall();
 
         // The debug-line queue lives and dies with the render context (see debug_renderer.h).
         DebugRenderer::Queue debugQueue_;
@@ -478,32 +424,32 @@ class gosRenderer {
         int height_;
         graphics::RenderWindowHandle win_h_;
 
-        // fits vertices into viewport
-        mat4 projection_;
-
-		vec4 fog_color_;
+        mat4 projection_;   // fits vertices into the viewport
+        vec4 fog_color_;
 
         void initRenderStates();
 
+        // Handle tables: a handle is an index; a deleted texture leaves a null slot.
         std::vector<gosTexture*> textureList_;
         std::vector<gosFont*> fontList_;
         std::vector<gosVertexDeclaration*> vertexDeclarationList_;
 
-        DWORD reqWidth;
+        // The mode the game asked for in setScreenMode, applied by handleEvents while pendingRequest is set.
+        DWORD reqWidth = 0;
+        DWORD reqHeight = 0;
         DWORD reqPhysWidth = 0;   // WINDOWED-8006-1: physical window size (logical may be clamped)
         DWORD reqPhysHeight = 0;
-        DWORD reqHeight;
-        DWORD reqBitDepth;
-        DWORD reqAntiAlias;
-        bool reqGotoFullscreen;
-        bool pendingRequest;
+        DWORD reqBitDepth = 0;
+        DWORD reqAntiAlias = 0;
+        bool reqGotoFullscreen = false;
+        bool pendingRequest = false;
 
-        RenderState curStates_;
-        RenderState renderStates_;
+        RenderState curStates_ = {};
+        RenderState renderStates_ = {};
 
         // RENDER_STATES v1: state-equality early-out cache for applyRenderStates().
         // stateCacheValid_=false forces a full apply on the next call (used after
-        // any external GL state disturbance — bridges, post-process, shadow draws).
+        // any external GL state disturbance: bridges, post-process, shadow draws).
         // cachedResolvedTexId_[u] tracks the resolved GL texture id we last bound
         // on unit u; texture handles mutate per-frame (see memory note
         // mc2_texture_handle_is_live.md), so an unchanged gos_State_TextureN
@@ -516,43 +462,39 @@ class gosRenderer {
         uint32_t rsApplied_ = 0;
         uint32_t rsFrames_ = 0;
 
+        // push/pop stack of whole render-state tables
         static const int RENDER_STATES_STACK_SIZE = 16;
-        int renderStatesStackPointer;
-        RenderState statesStack_[RENDER_STATES_STACK_SIZE];
-        //
+        int renderStatesStackPointer = 0;
+        RenderState statesStack_[RENDER_STATES_STACK_SIZE] = {};
 
-        gosTextAttribs curTextAttribs_;
+        // text cursor, clip region and the attributes drawText uses
+        struct TextCursor { int x = 0, y = 0; };
+        struct TextRegion { int left = 0, top = 0, right = 0, bottom = 0; };
+        gosTextAttribs textAttribs_;
+        TextCursor textCursor_;
+        TextRegion textRegion_;
 
-        int curTextPosX_;
-        int curTextPosY_;
+        // what setupViewport last asked for: which buffers to clear, and the 0..1 target rectangle
+        struct ClearRequest {
+            bool depth = false;
+            float depthValue = 0.0f;
+            bool color = false;
+            DWORD colorValue = 0;
+            bool stencil = false;
+            DWORD stencilValue = 0;
+        };
+        struct ViewportRect { float top = 0.0f, left = 0.0f, bottom = 0.0f, right = 0.0f; };
+        ClearRequest clearRequest_;
+        ViewportRect viewport_;
 
-        int curTextLeft_;
-        int curTextTop_;
-        int curTextRight_;
-        int curTextBottom_;
-        //
-        
-        bool clearDepth_;
-        float clearDepthValue_;
-        bool clearColor_;
-        DWORD clearColorValue_;
-        bool clearStencil_;
-        DWORD clearStencilValue_;
-        float viewportTop_;
-        float viewportLeft_;
-        float viewportBottom_;
-        float viewportRight_;
-        //
+        vec4 renderViewport_;
 
-		vec4 render_viewport_;
-        
-        gosMesh* text_;
+        gosMesh* text_ = nullptr;
 
-        //
-        uint32_t num_draw_calls_;
-        uint32_t num_draw_calls_to_draw_;
-        bool break_on_draw_call_;
-        uint32_t break_draw_call_num_;
+        uint32_t num_draw_calls_ = 0;
+        uint32_t num_draw_calls_to_draw_ = 0;
+        bool break_on_draw_call_ = false;
+        uint32_t break_draw_call_num_ = 0;
 
         std::vector<HudDrawCall> hudBatch_;
         bool                     hudFlushed_;
