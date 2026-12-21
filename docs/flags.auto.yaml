@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 448
+gate_count: 449
 registry_entry_count: 120
-verified_count: 435
+verified_count: 436
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -1501,6 +1501,13 @@ flags:
     rule: Presence
     owner: mech
     doc: ""
+    verified: true
+  - name: MC2_MECH_DUST_POOF_FIX
+    kind: Bool
+    default: false
+    rule: Lead1
+    owner: mech
+    doc: "LOOK, owner OK pending: foot-dust cards take alpha from the dust page RGB (page alpha is 0 on the dust texels)."
     verified: true
   - name: MC2_MECH_FILL
     kind: Int
