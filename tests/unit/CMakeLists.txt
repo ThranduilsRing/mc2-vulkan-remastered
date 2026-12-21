@@ -526,6 +526,7 @@ add_executable(mc2_tests
 
     # gameos safety batch: failed-open stream, indexed-tri check, glyph header validation.
     test_gameos_safety.cpp
+    test_gos_texture_state.cpp  # INFRA-06.2 S15: gosTexture state contract
     # Astra HIGH 12-19: BMP/TGA loader, font metric overflow, TGA encode for textures::save.
     test_image_font_loaders.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/gos_font.cpp
