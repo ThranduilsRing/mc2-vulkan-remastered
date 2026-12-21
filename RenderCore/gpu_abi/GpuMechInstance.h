@@ -25,7 +25,7 @@ struct alignas(16) GpuMechInstance {
     uint32_t typeLodRecordIndex;  // resolved Mech3DAppearanceType x LOD record index
     uint32_t baseBoneOffset;      // index into per-frame bone SSBO for this actor's nodes
     uint32_t lightDataIndex;      // into LightsData UBO
-    uint32_t renderFlags;         // bit 0: ALPHA_TEST, bit 1: lightsOut, bit 2: isHighlighted
+    uint32_t renderFlags;         // bit 0: ALPHA_TEST, bit 1: lightsOut, bit 2: isHighlighted; bit 9: shadow-only (gos_mech_batcher.h)
     float    aRGBHighlight[4];    // @vec4 forwarded to FS as v_highlightColor
     float    fogRGB[4];           // @vec4 forwarded to FS as v_fogRGB; .a = per-actor haze factor
     uint32_t objectIdRaw;         // RenderObjectHandle.raw() for the object-id buffer; 0 = invalid

@@ -110,6 +110,9 @@ constexpr uint32_t kMechRenderFlagLegacyVehicle = 0x40u;
 constexpr uint32_t kMechRenderFlagPreskinned = 0x80u;
 // Slot 6 is packed AO/roughness/metallic, rather than the imported grayscale AO.
 constexpr uint32_t kMechRenderFlagOrm = 0x100u;
+// Instance renderFlags bit 9: the body is off the view (or hidden by the cockpit eye) but its sun-swept shadow meets the view.
+// The mech island skips it in its depth and colour draws; the skin pass, shadow casters and RT movers keep it (649c).
+constexpr uint32_t kMechRenderFlagShadowOnly = 0x200u;
 
 struct GpuMechSubmitDesc {
     TG_MultiShape*              mechShape;      // live per-instance shape (shapeToWorld only)

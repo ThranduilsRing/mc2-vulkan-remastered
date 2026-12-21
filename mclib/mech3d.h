@@ -34,6 +34,7 @@ extern float g_pilotJumpFlameScale;   // mclib/mech3d_render.cpp
 #include "../GameOS/gameos/mover_hidden_keys.h"
 #include "sim_overlap.h"
 #include "sim_pose_kernel.h"
+#include "mech_body_draw.h"   // 649c
 
 #include"memfunc.h"
 
@@ -363,6 +364,11 @@ struct _MechAppearanceData
 	long& hitLeftNodeIndex = pv_.hitLeft; long& hitRightNodeIndex = pv_.hitRight; const long currentLOD = pv_.lod; \
 	const glm::vec3 position = pv_.pos; const float rotation = pv_.rot;
 
+// 649c: true when a mover body sphere (MC2 world) off the view still casts its sun-swept shadow into it: the mover map's
+// admission test (shadow_mover_fit.h sweptShadowInView) against the live camera. Mechs and ground vehicles then stay posed
+// and are submitted shadow-only (kMechRenderFlagShadowOnly), so their shadow neither freezes nor vanishes at the view edge.
+bool mc2MoverShadowInView(const glm::vec3& center, float radius);
+
 class Mech3DAppearance: public ObjectAppearance
 {
 	//-------------------------------------------------------------------------------------
@@ -671,6 +677,7 @@ class Mech3DAppearance: public ObjectAppearance
 		// take the arm); submitArmGpu hands the arm to the mech batcher at render time. False = the CPU fallback draws it.
 		void poseArmForDraw (TG_MultiShape* arm);
 		bool submitArmGpu (TG_MultiShape* arm, float haze);
+		bool submitBodyGpu (uint32_t gpuHighlightARGB, uint32_t extraRenderFlags);   // 649c: extraRenderFlags may carry kMechRenderFlagShadowOnly
 		virtual long renderShadows (void);
 
 		virtual void updateFootprints (void);

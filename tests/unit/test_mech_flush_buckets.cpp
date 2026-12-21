@@ -3,6 +3,7 @@
 #include <cstring>
 #include <map>
 #include <random>
+#include <utility>
 #include <vector>
 #include "../../GameOS/gameos/mech_flush_buckets.h"
 
@@ -312,4 +313,46 @@ TEST_CASE("per-submit bone base equals the old actorBoneBase copy") {
     std::vector<uint32_t> actorBoneBase(std::size(subs), 0u);
     for (uint32_t si = 0; si < static_cast<uint32_t>(std::size(subs)); ++si) actorBoneBase[si] = subs[si].boneOffset;
     for (uint32_t si = 0; si < std::size(subs); ++si) CHECK(actorBoneBase[si] == subs[si].boneOffset);
+}
+
+// ---- 649c / Astra 18: the packet pool holds asset ids, resolved to a CPU texture exactly once (collectRuns) ----
+TEST_CASE("mech nonzero material slots resolve asset IDs exactly once") {
+    struct Shape {   // slot 0 is the paint (desc.slot0TexHandle), slot 1 a material asset
+        long GetNumTextures() { return 2; }
+        uint32_t GetTextureHandle(uint32_t slot) const { return slot == 1 ? 17u : 0xffffffffu; }
+    } shape;
+    const std::map<uint32_t, uint32_t> sourceId{{5u, 60u}, {17u, 91u}};   // asset -> CPU texture; no asset 91
+    const auto resolve = [&](uint32_t asset) { const auto it = sourceId.find(asset); return it == sourceId.end() ? 0u : it->second; };
+    std::vector<uint32_t> pool;
+    const uint32_t slots[] = {0, 1, 1};
+    const uint32_t off = appendMechPacketAssets(pool, 3, shape, 5u, [&](uint32_t p) { return slots[p]; });
+    CHECK(pool[off + 0] == 5u);
+    CHECK(pool[off + 1] == 17u);
+    CHECK(pool[off + 2] == 17u);
+    CHECK(resolve(pool[off + 0]) == 60u);
+    CHECK(resolve(pool[off + 1]) == 91u);   // resolving twice (91 as an asset) left the run without a texture
+}
+
+// ---- 649c: shadow-only instances leave the depth/colour draws, the rest of the run still draws ----
+namespace {
+std::vector<std::pair<uint32_t, uint32_t>> drawnRanges(const std::vector<uint8_t>& skip, uint32_t count, uint32_t first) {
+    std::vector<std::pair<uint32_t, uint32_t>> out;
+    forEachDrawnInstanceRange(skip, count, first, [&](uint32_t n, uint32_t at) { out.emplace_back(n, at); });
+    return out;
+}
+}  // namespace
+
+TEST_CASE("forEachDrawnInstanceRange skips shadow-only instances") {
+    using R = std::vector<std::pair<uint32_t, uint32_t>>;
+    CHECK(drawnRanges({}, 4, 10) == R{{4, 10}});   // no shadow-only instance: one draw, unchanged
+    CHECK(drawnRanges({}, 0, 3).empty());
+    std::vector<uint8_t> skip(8, 0);
+    CHECK(drawnRanges(skip, 5, 2) == R{{5, 2}});
+    skip[4] = 1;
+    CHECK(drawnRanges(skip, 5, 2) == R{{2, 2}, {2, 5}});   // a mixed run splits around it
+    CHECK(drawnRanges(skip, 1, 4).empty());                // a per-instance (pre-skinned) draw of it is dropped
+    skip[2] = skip[6] = 1;
+    CHECK(drawnRanges(skip, 5, 2) == R{{1, 3}, {1, 5}});
+    skip.assign(8, 1);
+    CHECK(drawnRanges(skip, 8, 0).empty());
 }

@@ -637,7 +637,8 @@ long GVAppearance::update (bool animate)
 		const bool gpuVis = s_gpuCullLifecycle
 			? gpu_cull::readback_isActorVisibleLagged(static_cast<uint32_t>(actorHandle_))
 			: inView;
-		if ((turn < 3) || gpuVis || g_useGpuStaticProps)
+		// 649c: a body off the view whose swept shadow meets it still casts (the rigid capture reads these matrices).
+		if ((turn < 3) || gpuVis || shadowInView || g_useGpuStaticProps)
 			updateGeometry();
 	}
 		
