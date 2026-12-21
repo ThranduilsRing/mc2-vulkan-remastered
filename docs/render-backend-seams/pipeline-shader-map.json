@@ -11,6 +11,7 @@
     "atmosphere_composite": {"stages": ["shaders/vulkan/atmosphere_luts.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
     "cloud_shadow": {"stages": ["shaders/vulkan/cloud_shadow.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
     "color_prop_cull": {"stages": ["shaders/vulkan/color_prop_cull.comp"], "includes": []},
+    "tree_smalltri_cull": {"stages": ["shaders/vulkan/tree_smalltri_cull.comp"], "includes": []},
     "color_prop_tier1": {"stages": ["shaders/vulkan/color_prop_tier1.frag", "shaders/vulkan/color_prop_tier1.vert"], "includes": []},
     "edge_fog": {"stages": ["shaders/vulkan/edge_fog.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
     "fog_oob": {"stages": ["shaders/vulkan/fog_oob.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},

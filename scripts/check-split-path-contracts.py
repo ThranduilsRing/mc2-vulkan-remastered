@@ -192,6 +192,8 @@ ISLANDS = {
         "Native Vulkan vegetation GPU cull (packet V2/V3 of the 2026-10-20 VK optimization design); no GL shader pair. Replaces the CPU per-instance walk; proof is the CPU/GPU survivor comparison, viewed A/B captures and the Tracy vegetationFlush before/after.",
     "shaders/vulkan/color_prop_cull.comp.slang":
         "Native Vulkan static-prop instance compaction (vk-gpu-props): an ordered prefix-scan pass over the HZB visibility words that feeds vkCmdDrawIndexedIndirectCount; no GL shader pair. Proof is the viewed day and night A/B captures (night glows) against the per-packet draw loop it replaces.",
+    "shaders/vulkan/tree_smalltri_cull.comp.slang":
+        "Native Vulkan tree small-triangle filter (PERF-TREES S5, gate MC2_TREE_SMALLTRI_CULL, default off): shortens each tree LOD0/LOD1 packet's indirect index count to the triangles that can reach half a pixel; no GL shader pair. Proof is the tri count before/after, the Props ms on/off and the on/off captures.",
     "shaders/vulkan/mech_skin.comp.slang":
         "Native Vulkan mech pre-skin compute (perf-hotspot d81e20c81): skins each skinnable mech instance once per frame for the depth, colour, shadow and preview stages; no GL shader pair. Proof is the viewed tier1 captures with mechs on screen and the Tracy mech-skin before/after (RGP owed per the lane report).",
     "shaders/vulkan/hzb_cull.comp.slang":

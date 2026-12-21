@@ -158,7 +158,9 @@ int mc2_static_prop_lod_skips_late(uint32_t typeID) {
 // PERF-TREES S5: the tier (0 = LOD0, 1 = LOD1, ...) of a registered tree LOD chain's type, -1 for any other type.
 int mc2_static_prop_tree_lod_tier(uint32_t typeID) {
     const auto it = s_lodMembers.find(typeID);
-    return it == s_lodMembers.end() ? -1 : static_cast<int>(it->second.tier);
+    if (it == s_lodMembers.end()) return -1;
+    const auto& [key, member] = *it;
+    return static_cast<int>(member.tier);
 }
 
 bool mc2_static_prop_has_gpu_tree_lods() {
