@@ -95,9 +95,9 @@ double __stdcall gos_GetElapsedTime(int /*RealTime*/)
 double __stdcall gos_GetHiResTime()
 {
 #ifdef PLATFORM_LINUX
-    timespec now{};
-    clock_gettime(CLOCK_MONOTONIC_RAW, &now);
-    return static_cast<double>(now.tv_sec) + static_cast<double>(now.tv_nsec) * 1e-9;
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
+    return ts.tv_nsec * 1e-9 + ts.tv_sec;
 #else
     return static_cast<double>(mc2::time::ticks32()) * 0.001;
 #endif
@@ -122,8 +122,9 @@ namespace {
 // A replaced operator new must never hand back null, so the throwing forms funnel through here.
 void* must_have(void* block)
 {
-    if (!block)
-        throw std::bad_alloc();
+    if (block == nullptr) {
+        throw std::bad_alloc{};
+    }
     return block;
 }
 void* plain_block(size_t bytes) { return gos_Malloc(bytes ? bytes : 1); }

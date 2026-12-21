@@ -22,6 +22,7 @@
 #include "mc2fmt.h"
 #include "Gates/render_options.h"
 #include "gameos.hpp"
+#include "gameos_debug_keys.h"
 #include "hitch_stats.h"
 #include "perf_readout.h"
 #include "early_cfg.h"
@@ -152,149 +153,91 @@ static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> fi
 // data-tool executables that link mclib but not gameos_main still resolve
 // the symbol. Toggled at runtime via RAlt+0 (see handle_key_down).
 
+// RAlt+<key> developer toggles. Each reports its new state on the diagnostic stream.
 static void handle_key_down( SDL_KeyboardEvent* keysym ) {
-    const bool alt_debug = (keysym->mod & SDL_KMOD_ALT) != 0;
-    switch (SDL_GetKeyFromScancode(keysym->scancode, SDL_KMOD_NONE, false)) {
-        case SDLK_ESCAPE:
-            // Documented quit is RAlt+Escape (docs/modding-guide.md). LAlt+Esc is the Windows window-cycle shortcut and must not end the game.
-            if (!keysym->repeat && (keysym->mod & SDL_KMOD_RALT) != 0)
-                request_window_close("ralt_escape");
-            break;
+    const bool altHeld = (keysym->mod & SDL_KMOD_ALT) != 0;
+    const SDL_Keycode key = SDL_GetKeyFromScancode(keysym->scancode, SDL_KMOD_NONE, false);
+
+    if (key == SDLK_ESCAPE) {
+        // The documented quit chord is RAlt+Escape (docs/modding-guide.md); LAlt+Esc belongs to Windows window cycling.
+        if (!keysym->repeat && (keysym->mod & SDL_KMOD_RALT) != 0)
+            request_window_close("ralt_escape");
+        return;
+    }
+    if (!altHeld)
+        return;
+
+    gosPostProcess* const post = getGosPostProcess();
+    auto flip = [](bool& flag, const char* name, const char* on, const char* off) {
+        flag = !flag;
+        mc2::fmt::print_err("{}: {}\n", name, flag ? on : off);
+    };
+
+    switch (key) {
         case 'd':
-            if(alt_debug)
-                gos_RenderEnableDebugDrawCalls();
+            gos_RenderEnableDebugDrawCalls();
             break;
         case SDLK_F2:
-            if (alt_debug) {
-                gosPostProcess* pp = getGosPostProcess();
-                if (pp) {
-                    pp->showShadowDebug_ = !pp->showShadowDebug_;
-                    mc2::fmt::print_err("Shadow Debug: {}\n", pp->showShadowDebug_ ? "CSM view" : "OFF");
-                }
-            }
+            if (post) flip(post->showShadowDebug_, "Shadow Debug", "CSM view", "OFF");
             break;
         case SDLK_F3:
-            if (alt_debug) {
-                gosPostProcess* pp = getGosPostProcess();
-                if (pp) {
-                    pp->shadowsEnabled_ = !pp->shadowsEnabled_;
-                    mc2::fmt::print_err("Shadows: {}\n", pp->shadowsEnabled_ ? "ON" : "OFF");
-                }
-            }
+            if (post) flip(post->shadowsEnabled_, "Shadows", "ON", "OFF");
             break;
-        case SDLK_F5:
-            if (alt_debug) {
-                bool cur = gos_GetTerrainDrawEnabled();
-                gos_SetTerrainDrawEnabled(!cur);
-                mc2::fmt::print_err("Terrain Draw: {}\n", !cur ? "ON" : "OFF");
-            }
+        case SDLK_F5: {
+            const bool wasOn = gos_GetTerrainDrawEnabled();
+            gos_SetTerrainDrawEnabled(!wasOn);
+            mc2::fmt::print_err("Terrain Draw: {}\n", wasOn ? "OFF" : "ON");
             break;
-        case SDLK_1:
-            if (alt_debug) {
-                // Toggle cement-word diagnostic visualization (terrain frag
-                // mode 8).  R = CEMENT_LAYER_VALID bit, G = layer index low
-                // byte, B = useCementAtlas == 0.  See gos_terrain.frag.
-                float cur = gos_GetTerrainDebugMode();
-                float next = (cur > 7.5f) ? 0.0f : 8.0f;
-                gos_SetTerrainDebugMode(next);
-                mc2::fmt::print_err("Surface Debug: {}\n",
-                    (next > 7.5f)
-                        ? "CEMENT-WORD VIZ (R=valid, G=layer&0xFF, B=!useCementAtlas)"
-                        : "OFF");
-            }
+        }
+        case SDLK_1: {
+            const float mode = gosdebugkeys::nextCementMode(gos_GetTerrainDebugMode());
+            gos_SetTerrainDebugMode(mode);
+            mc2::fmt::print_err("Surface Debug: {}\n",
+                mode > 7.5f ? "CEMENT-WORD VIZ (R=valid, G=layer&0xFF, B=!useCementAtlas)" : "OFF");
             break;
+        }
         case SDLK_4:
-            if (alt_debug) {
-                gosPostProcess* pp = getGosPostProcess();
-                if (pp) {
-                    if (!pp->screenShadowEnabled_) {
-                        pp->screenShadowEnabled_ = true;
-                        pp->screenShadowDebug_ = 0;
-                        mc2::fmt::print_err("Screen Shadows: ON\n");
-                    } else if (pp->screenShadowDebug_ == 0) {
-                        pp->screenShadowDebug_ = 1;
-                        mc2::fmt::print_err("Screen Shadows: DEBUG (red=terrain, green=lit, blue=shadowed, black=sky)\n");
-                    } else {
-                        pp->screenShadowEnabled_ = false;
-                        pp->screenShadowDebug_ = 0;
-                        mc2::fmt::print_err("Screen Shadows: OFF\n");
-                    }
-                }
+            if (post) {
+                const auto next = gosdebugkeys::nextScreenShadow({post->screenShadowEnabled_, post->screenShadowDebug_});
+                post->screenShadowEnabled_ = next.enabled;
+                post->screenShadowDebug_ = next.debug;
+                if (!next.enabled)
+                    mc2::fmt::print_err("Screen Shadows: OFF\n");
+                else if (next.debug == 0)
+                    mc2::fmt::print_err("Screen Shadows: ON\n");
+                else
+                    mc2::fmt::print_err("Screen Shadows: DEBUG (red=terrain, green=lit, blue=shadowed, black=sky)\n");
             }
             break;
-        case SDLK_8:
-            if (alt_debug) {
-                int mode = (static_cast<int>(gos_GetTerrainDebugMode()) + 1) % 8;
-                gos_SetTerrainDebugMode(static_cast<float>(mode));
-                switch (mode) {
-                    case 0: mc2::fmt::print_err("Surface Debug: OFF\n"); break;
-                    case 1: mc2::fmt::print_err("Surface Debug: DEPTH (R=actual G=undisplaced)\n"); break;
-                    case 2: mc2::fmt::print_err("Surface Debug: RAW colormap (all terrain)\n"); break;
-                    case 3: mc2::fmt::print_err("Surface Debug: BLURRED colormap\n"); break;
-                    case 4: mc2::fmt::print_err("Surface Debug: MATERIAL weights (RGB=rock/grass/dirt)\n"); break;
-                    case 5: mc2::fmt::print_err("Surface Debug: NORMAL lighting\n"); break;
-                    case 6: mc2::fmt::print_err("Surface Debug: TERRAIN shadow factor\n"); break;
-                    case 7: mc2::fmt::print_err("Surface Debug: CLOUD factor\n"); break;
-                }
-            }
+        case SDLK_5: {
+            const float scale = gosdebugkeys::nextHudScale(gos_GetHudScale());
+            gos_SetHudScale(scale);
+            mc2::fmt::print_err("HUD Scale: {:.2f}\n", scale);
             break;
-        case SDLK_9:
-            if (alt_debug) {
-                // Repurposed from SSAO toggle to GPU static prop frag debug cycle.
-                // SSAO infrastructure removed entirely in F1 unified-projection
-                // retirement (2026-05-22 spec). Key no longer toggles SSAO.
-                gos_GpuPropsCycleDebugMode();
-                int m = gos_GpuPropsGetDebugMode();
-                const char* name = "?";
-                switch (m) {
-                    case 0: name = "normal"; break;
-                    case 1: name = "addr-gradient"; break;
-                    case 2: name = "addr-hash"; break;
-                    case 3: name = "WHITE"; break;
-                    case 4: name = "ARGB-only"; break;
-                    case 5: name = "TEX-only"; break;
-                    case 6: name = "HIGHLIGHT-only"; break;
-                    case 7: name = "TEX+HIGHLIGHT"; break;
-                }
-                mc2::fmt::print_err("GPU Props Debug: {} ({})\n", m, name);
-            }
-            break;
-        case SDLK_5:
-            if (alt_debug) {
-                // Cycle HUD scale: 1.0 -> 0.90 -> 0.85 -> 0.80 -> 1.0
-                float s = gos_GetHudScale();
-                if      (s > 0.99f) s = 0.90f;
-                else if (s > 0.88f) s = 0.85f;
-                else if (s > 0.83f) s = 0.80f;
-                else                s = 1.00f;
-                gos_SetHudScale(s);
-                mc2::fmt::print_err("HUD Scale: {:.2f}\n", s);
-            }
-            break;
+        }
         case SDLK_7:
-            if (alt_debug) {
-                gosPostProcess* pp = getGosPostProcess();
-                if (pp) {
-                    pp->shorelineEnabled_ = !pp->shorelineEnabled_;
-                    mc2::fmt::print_err("Shorelines: {}\n", pp->shorelineEnabled_ ? "ON" : "OFF");
-                }
-            }
+            if (post) flip(post->shorelineEnabled_, "Shorelines", "ON", "OFF");
             break;
+        case SDLK_8: {
+            const int mode = gosdebugkeys::nextSurfaceMode(gos_GetTerrainDebugMode());
+            gos_SetTerrainDebugMode(static_cast<float>(mode));
+            mc2::fmt::print_err("Surface Debug: {}\n", gosdebugkeys::surfaceModeLabel(mode));
+            break;
+        }
+        case SDLK_9: {
+            // The key once toggled SSAO; that path is gone, so it now cycles the GPU static-prop fragment debug view.
+            gos_GpuPropsCycleDebugMode();
+            const int mode = gos_GpuPropsGetDebugMode();
+            mc2::fmt::print_err("GPU Props Debug: {} ({})\n", mode, gosdebugkeys::propModeLabel(mode));
+            break;
+        }
         case 'p':
-            // RAlt+P: cycle the projectZ debug overlay through candidate
-            // predicates (off -> legacyRectFinite -> homogClip -> rectSignedW
-            // -> rectNearFar -> rectGuard -> off ...). See projectz_overlay.h.
-            if (alt_debug) {
-                projectz_overlay_advance();
-            }
+            projectz_overlay_advance();   // steps the projectZ overlay through its candidate predicates (projectz_overlay.h)
             break;
         case 'c':
-            // RAlt+Shift+C: deliberate crash-bundle smoke test.
-            // Must be gated with both ALT and SHIFT to avoid colliding with
-            // normal gameplay 'c' bindings.
-            if (alt_debug && (keysym->mod & SDL_KMOD_SHIFT) != 0) {
+            // Crash-bundle smoke test; requires Shift as well so plain gameplay 'c' bindings never reach it.
+            if ((keysym->mod & SDL_KMOD_SHIFT) != 0)
                 crashbundle_trigger_test_crash();
-            }
             break;
     }
 }
