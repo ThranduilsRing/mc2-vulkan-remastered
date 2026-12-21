@@ -2341,6 +2341,60 @@
    "stream": "log",
    "keys": [
     "event",
+    "contract",
+    "cbills",
+    "delta"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "mission",
+    "played",
+    "won",
+    "cbills"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "played"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
+    "contract",
+    "won",
+    "delta",
+    "cbills_before",
+    "cbills",
+    "funds",
+    "day",
+    "reputation"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
     "mission"
    ],
    "count": 1
@@ -3464,6 +3518,27 @@
     "effects",
     "executed",
     "vertexLimit"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "DUST_POOF",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "event",
+    "run",
+    "draws",
+    "particles",
+    "range_skip",
+    "no_page",
+    "queued",
+    "frustum",
+    "behind",
+    "first_pos",
+    "first_ndc",
+    "w",
+    "groups"
    ],
    "count": 1
   },
