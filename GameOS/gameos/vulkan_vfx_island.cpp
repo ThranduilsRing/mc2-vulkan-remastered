@@ -1134,7 +1134,7 @@ static int run_vfx(
     for (uint32_t gi = 0; gi < drawCount; ++gi) {
         const VfxParticleDraw& d = draws[gi];
         if (d.count == 0) continue;
-        const auto dustRow = [&](const char* fate) {
+        const auto dustRow = [&](std::string_view fate) {
             if (dustTrace && !nativeIdx) dustFrame.add(gi, fate, d.texture, d.count, d.additive);
         };
         if (static_cast<uint64_t>(d.start) + d.count > (nativeIdx ? indexCount : particleCount)) { dustRow("range_skip"); continue; }
