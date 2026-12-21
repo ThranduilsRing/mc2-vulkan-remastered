@@ -250,17 +250,17 @@ void Mission::updateMissionTest(bool report) {
             }
             return;
         }
-        // "x,y" or a route "x,y[@N[k]];x,y;...": the lance walks the points in order. @N names the script objective the point serves, k marks a
-        // kill leg (a group, building or force that must die). A kill leg is held until objective N resolves or 90 s after arrival; a leg whose
-        // objective already resolved is skipped; any other leg advances when a home mech is within 60 of it.
-        struct Leg { float x, y; int objective; bool kill; };
+        // "x,y" or a route "x,y[@N[u|k]];x,y;...": the lance walks the points in order. @N names the script objective the point serves; the tag is
+        // the dwell on arrival (u 30 s: a unit or building that must die, k 90 s: an area or capture the lance must hold). A leg is held until its
+        // objective N resolves or the dwell ends; a leg whose objective already resolved is skipped; an untagged leg advances on arrival (within 60).
+        struct Leg { float x, y; int objective; float dwell; };
         std::vector<Leg> route;
         for (size_t at = 0; at < gotoSpec.size();) {
             const size_t end = std::min(gotoSpec.find(';', at), gotoSpec.size());
             float px = 0.0f, py = 0.0f;
             int objective = -1;
             char kill = 0;
-            if (std::sscanf(gotoSpec.substr(at, end - at).c_str(), "%f,%f@%d%c", &px, &py, &objective, &kill) >= 2) route.push_back({px, py, objective, kill == 'k'});
+            if (std::sscanf(gotoSpec.substr(at, end - at).c_str(), "%f,%f@%d%c", &px, &py, &objective, &kill) >= 2) route.push_back({px, py, objective, kill == 'k' ? 90.0f : kill == 'u' ? 30.0f : 0.0f});
             at = end + 1;
         }
         static size_t routeIndex = 0;
@@ -285,7 +285,7 @@ void Mission::updateMissionTest(bool report) {
                 const auto& leg = route[routeIndex];
                 if (routeIndex < last && std::hypot(mechPos.x - leg.x, mechPos.y - leg.y) < 60.0f) {
                     if (legArrived < 0.0f) legArrived = scenarioTime;
-                    if (!leg.kill || scenarioTime - legArrived >= 90.0f) {
+                    if (scenarioTime - legArrived >= leg.dwell) {
                         ++routeIndex;
                         legArrived = -1.0f;
                     }

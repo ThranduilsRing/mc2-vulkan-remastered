@@ -7,7 +7,7 @@ writes them beside the mission as mc1_<stem>.drive.json. It never touches the .f
 decides the objectives.
 
 File format ({"<stem>": {...}}): "goto" = "X,Y" of the first target (what tools/play_mission.py --goto takes);
-"route" = every target as "X,Y@N[k];..." (N = script objective, k = kill leg; the engine walks it in order, MC2_PLAY_MISSION_GOTO); "targets" = ordered list of {objective, kind, x, y, ref}, kind = destroy | capture | area | group | part | marker.
+"route" = every target as "X,Y@N[u|k];..." (N = script objective, u/k = dwell tag; the engine walks it in order, MC2_PLAY_MISSION_GOTO); "targets" = ordered list of {objective, kind, x, y, ref}, kind = destroy | capture | area | group | part | marker.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ _INT = re.compile(r"^\s*(\d+)\s*$")
 _INCOMPLETE = re.compile(r"\s*==\s*INCOMPLETE\b", re.IGNORECASE)
 _APOINT = re.compile(r"aPoint\s*\[\s*([01])\s*\]\s*=\s*(-?\d+(?:\.\d*)?)\s*;", re.IGNORECASE)
 _GROUP = re.compile(r"^\s*(ClanStar|AlliedLance)\s*\(\s*(\d+)\s*\)\s*$", re.IGNORECASE)
-KILL_KINDS = ("destroy", "group", "part")   # legs the lance dwells on until the objective flips (engine walker: "@<objective>k")
+DWELL_TAG = {"destroy": "u", "group": "u", "part": "u"}   # engine walker leg tag after "@<objective>": u = dwell 30 s, k = dwell 90 s (area, capture, marker: the lance must stay)
 _GROUP_COMMANDER = {"clanstar": 1, "alliedlance": 2}
 _FORCE = re.compile(r"^\s*CLAN_FORCE\s*$", re.IGNORECASE)   # the whole enemy force: 0303, 0405, 0502, dm_06 name nothing else
 _CLAN_DEAD_FLAG = re.compile(r"\bClanForceDead\b", re.IGNORECASE)
@@ -164,7 +164,7 @@ def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | No
         return None
     rounded = [{**t, "x": round(t["x"], 1), "y": round(t["y"], 1)} for t in targets]
     first = rounded[0]
-    route = ";".join(f"{t['x']:g},{t['y']:g}@{t['objective']}{'k' if t['kind'] in KILL_KINDS else ''}" for t in rounded)
+    route = ";".join(f"{t['x']:g},{t['y']:g}@{t['objective']}{DWELL_TAG.get(t['kind'], 'k')}" for t in rounded)
     path.write_text(json.dumps({stem: {"goto": f"{first['x']:g},{first['y']:g}", "route": route, "targets": rounded}}, indent=1) + "\n",
                     encoding="utf-8")
     return path
