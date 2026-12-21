@@ -334,3 +334,14 @@ def test_the_tree_maker_pack_is_always_flagged_into_the_last_base_part():
     assert packer.is_volatile("data/tree_maker/oak/mesh.glb", (packer.TREE_MAKER_GLOB,))
     assert packer.is_volatile("data/tree_maker/mapping.json", (packer.TREE_MAKER_GLOB,))
     assert not packer.is_volatile("data/art/x.tga", (packer.TREE_MAKER_GLOB,))
+
+
+
+def test_the_oracle_expects_the_stock_campaign_to_start_with_stock_ai():
+    """Owner 12-11: the stock campaign's New Campaign default is vanilla; the oracle demanded Magic Enhanced (lane 711 r2)."""
+    import test_release_zip_install as release
+    stock = "  186.301 [BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-stock\n"
+    magic = "  186.301 [BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-smarter-magic-1.45\n"
+    assert release.stock_brain_problem("[MENU_READY v1]\n" + stock) is None
+    assert "Stock AI" in release.stock_brain_problem("[MENU_READY v1]\n" + magic)
+    assert release.stock_brain_problem("") is not None
