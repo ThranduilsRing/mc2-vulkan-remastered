@@ -17,6 +17,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include"logisticsdata.h"
 #include "icon_registry.h"
 #include "career_preview.h"
+#include "career_dialog.h"
 #include "mods_window.h"
 #include "prewarm.h"
 #include"logisticsdialog.h"
@@ -726,7 +727,18 @@ void MainMenu::skipIntro()
 
 void MainMenu::update()
 {
-    if (coopOpen || mc2::career::suppressMenuUpdate() || mc2::modsmenu::suppressMenuUpdate()) return;
+    if (mc2::career::previewOpen && CareerDialog::instance())
+    {
+        CareerDialog::instance()->update();
+        if (CareerDialog::instance()->isDone())
+        {
+            if (CareerDialog::instance()->launchRequested) status = RESTART;   // GAMEPLAY-18.7: MissionBegin takes the career contract's mission
+            CareerDialog::instance()->launchRequested = false;
+            mc2::career::closePreview();
+        }
+        return;
+    }
+    if (coopOpen || mc2::modsmenu::suppressMenuUpdate()) return;
 	{	// via-menu timing marker (scripts/run_smoke.py --via-menu reads its wallclock stamp): the first time the main menu runs
 		static bool s_menuMarked = false;
 		if ( !s_menuMarked ) { s_menuMarked = true; mc2::fmt::print_out("[VIA_MENU v1] event=main_menu\n"); }
@@ -1597,7 +1609,7 @@ void MainMenu::render()
     if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
         // Owner 11-15: the community/credits panel appears only once the real menu
         // does, i.e. after the splash logo animation (render() returns early until then).
-        PlayerFrontEnd::drawMainMenu(bDrawBackground && !bLegal && !bRulesDlg &&
+        PlayerFrontEnd::drawMainMenu(bDrawBackground && !bLegal && !bRulesDlg && !mc2::career::previewOpen &&
                                      !bSave && !bLoad && !bLoadSingle && !bLoadCampaign &&
                                      (intro.allAnimObjectsDone() || introOver || bHostLeftDlg));
     if (!introMovie && bDrawBackground && !bOptions && !bDrawMechlopedia)
@@ -1724,10 +1736,13 @@ void MainMenu::render()
  
 	if (!coopOpen && !bOptions && !bDrawMechlopedia && !bLoad && !bSave && !bLoadSingle && !bLoadCampaign &&
 		!xDelta && !yDelta && !promptToQuit && !promptToDisconnect) {
-		if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && (intro.allAnimObjectsDone() || introOver))
+		if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen && (intro.allAnimObjectsDone() || introOver))
 		{
-			if ( mc2::career::drawPreview( prefs.gameRules ) == mc2::career::Action::launch )
-				status = RESTART;   // GAMEPLAY-18.7: the career contract's mission is the campaign's current one; MissionBegin takes it
+			if (mc2::career::previewEnabled() && CareerDialog::init())
+			{
+				CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle());
+				if (CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
+			}
 			mc2::modsmenu::drawWindow();
 		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
@@ -1746,6 +1761,7 @@ void MainMenu::render()
 	{
 		LogisticsLegalDialog::instance()->render();
 	}
+	if ( mc2::career::previewOpen && CareerDialog::instance() ) CareerDialog::instance()->render();
 	if ( bRulesDlg )
 	{
 		GameRulesDialog::instance()->render();

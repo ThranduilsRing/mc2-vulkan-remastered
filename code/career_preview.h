@@ -1,12 +1,15 @@
 #pragma once
 #include "logisticsdata.h"
-#include "imgui.h"
+#include <cstdio>
+#include <string>
+#include <format>
+#include <vector>
 #include "Gates/preferences_values.h"
 
 namespace mc2::career {
 // The preview is OFF by default (options.cfg CareerPreview = TRUE shows it); the owner decides whether it ships.
 inline bool previewEnabled() { return mc2::options::runtimePreferences().careerPreview; }
-// previewOpen: the player opened the window. previewDrawn: drawPreview submitted it this frame. The menu's update() is suppressed only
+// previewOpen: the player opened the window. previewDrawn: unused by the dialog (kept for suppressMenuUpdate). The menu's update() is suppressed only
 // while the window is really being drawn, so a window that stops being drawn (dialog, context loss, menu exit) can never soft-lock the menu.
 inline bool previewOpen = false;
 inline bool previewDrawn = false;
@@ -18,77 +21,83 @@ inline bool suppressMenuUpdate() {
     return false;
 }
 inline void closePreview() { previewOpen = previewDrawn = false; }
-// What the window asks the main menu to do this frame.
+// What the dialog asks the main menu to do this frame.
 enum class Action { none, launch };   // launch: the contract's mission is the campaign's current one; the menu RESTARTs into MissionBegin
-// GAMEPLAY-18.7 (career B4): the career hub behind CareerPreview. Start / Pick / Launch / Settle go through the LogisticsData career
-// adapter (code/logisticsdata_career.cpp): the company plays the mounted Carver V campaign in order and keeps its roster and C-bills.
-// A refusal is shown as the reason the adapter gave; nothing changes on a refusal. Never calls setSingleMission (the solo reset path).
-inline Action drawPreview(const mc2::rules::GameRules& rules) {
-    if (!previewEnabled()) { closePreview(); return Action::none; }
-    if (!ImGui::GetCurrentContext() || !LogisticsData::instance) return Action::none;
-    auto& open = previewOpen;
-    const auto* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12,
-        viewport->WorkPos.y + 12), ImGuiCond_Always, ImVec2(1, 0));
-    ImGui::Begin("Career entry", nullptr, ImGuiWindowFlags_AlwaysAutoResize |
-        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDecoration);
-    if (ImGui::Button("Career (Preview)")) open = true;
-    ImGui::End();
-    if (!open) return Action::none;
-    previewDrawn = true;
-    static std::string notice;                        // the last refusal or confirmation, shown until the next click
-    static char companyName[64] = "Ember Quay Company";
+// GAMEPLAY-18.7 (career B4): the career hub behind CareerPreview, shown by the MC2 dialog (code/career_dialog.h), not an ImGui window.
+// Start / Pick / Launch / Settle go through the LogisticsData career adapter (code/logisticsdata_career.cpp): the company plays the mounted
+// Carver V campaign in order and keeps its roster and C-bills. A refusal is shown as the reason the adapter gave; nothing changes on a refusal.
+// Never calls setSingleMission (the solo reset path).
+inline std::string& previewNotice() { static std::string notice; return notice; }   // last refusal or confirmation, until the next click
+inline std::vector<std::string> previewLines() {
+    std::vector<std::string> out{"START COMPANY > PICK CONTRACT > LAUNCH > DEBRIEF > SETTLE",
+        "Preview: the company plays the Carver V campaign in order; pilots, mechs and C-bills carry over."};
+    if (!LogisticsData::instance) return out;
     auto& data = *LogisticsData::instance;
     auto& state = data.career;
-    Action action = Action::none;
-    ImGui::SetNextWindowSize(ImVec2(520, 380), ImGuiCond_FirstUseEver);
-    ImGui::Begin("Carver V career (Preview)", &open, ImGuiWindowFlags_NoSavedSettings);
-    ImGui::TextWrapped("Start company > Pick contract > Launch > Debrief > Settle > Next contract");
-    ImGui::TextWrapped("Preview: the company plays the Carver V - Marik Intervention campaign in order; pilots, mechs and C-bills carry over.");
-    ImGui::Separator();
     if (state.phase == Phase::inactive) {
-        if (!data.careerRaw.empty())
-            ImGui::TextWrapped("This save holds career data this build cannot read; it is kept unchanged and a new company cannot be started over it.");
+        if (data.careerRaw.empty()) out.push_back("No company yet.");
         else {
-            ImGui::InputText("Company", companyName, sizeof(companyName));
-            if (ImGui::Button("Start career")) {
-                notice = data.startCareer(companyName, rules);
-                if (notice.empty()) notice = "Company started on the Carver V campaign.";
-            }
+            out.push_back("This save holds career data this build cannot read;");
+            out.push_back("it is kept unchanged and no new company can start over it.");
         }
     } else {
         const auto here = findSector(state.location);
-        ImGui::Text("%s | C-Bills: %d | Day: %ld | Reputation: %ld", state.company.c_str(), data.getCBills(), state.day, state.reputation);
-        ImGui::TextUnformatted(here ? here->name : state.location.c_str());
+        out.push_back(std::format("{} | C-Bills: {} | Day: {} | Reputation: {}", state.company, data.getCBills(), state.day, state.reputation));
+        out.push_back(here ? here->name : state.location.c_str());
         if (state.phase == Phase::board || state.phase == Phase::settled) {
             const auto offers = data.careerOffers();
-            if (offers.empty())
-                ImGui::TextWrapped("No contract is offered: the campaign is over, or no Carver V mission it offers now qualifies.");
-            for (const auto& offer : offers) {
-                ImGui::PushID(offer.source.mission.c_str());
-                ImGui::Text("%s | %s", offer.source.mission.c_str(), offer.source.employer.c_str());
-                ImGui::TextWrapped("%s. Pay: the mission's own objectives.", offer.source.objective.c_str());
-                if (ImGui::Button("Pick contract"))
-                    notice = state.accept(offer) ? "Contract frozen." : "This contract can no longer be picked.";
-                ImGui::PopID();
+            if (offers.empty()) out.push_back("No contract is offered: the campaign is over, or no mission qualifies.");
+            else {
+                out.push_back(std::format("{} | {}", offers.front().source.mission, offers.front().source.employer));
+                out.push_back(offers.front().source.objective);
             }
-        } else if (state.phase == Phase::ready) {
-            ImGui::Text("Contract %ld: %s", state.contract->id, state.contract->source.mission.c_str());
-            if (ImGui::Button("Launch mission")) {
-                notice = data.launchCareerContract();
-                if (notice.empty()) action = Action::launch;
-            }
-        } else if (state.phase == Phase::debrief) {
-            ImGui::Text("Contract %ld: %s | %s", state.contract->id, state.contract->source.mission.c_str(), state.result.won ? "Won" : "Not won");
-            if (ImGui::Button("Settle contract")) {
-                notice = data.settleCareer();                 // pays the ledger once, then mirrors it
-                if (notice.empty()) notice = "Contract settled.";
-            }
-        } else ImGui::TextUnformatted("Awaiting mission debrief.");
+        } else if (state.phase == Phase::ready) out.push_back(std::format("Contract frozen: {} ({})", state.contract->id, state.contract->source.mission));
+        else if (state.phase == Phase::debrief)
+            out.push_back(std::format("Contract {}: {} | {}", state.contract->id, state.contract->source.mission, state.result.won ? "Won" : "Not won"));
+        else out.push_back("Awaiting mission debrief.");
     }
-    if (!notice.empty()) { ImGui::Separator(); ImGui::TextWrapped("%s", notice.c_str()); }
-    ImGui::End();
-    if (action == Action::launch) { notice.clear(); closePreview(); }
-    return action;
+    if (!previewNotice().empty()) out.push_back(previewNotice());
+    return out;
+}
+// The one action button: "" = hidden. previewPrimary() performs it and says whether the mission should launch.
+inline const char* previewPrimaryLabel() {
+    if (!LogisticsData::instance) return "";
+    auto& data = *LogisticsData::instance;
+    switch (data.career.phase) {
+    case Phase::inactive: return data.careerRaw.empty() ? "START" : "";
+    case Phase::board: case Phase::settled: return data.careerOffers().empty() ? "" : "PICK";
+    case Phase::ready: return "LAUNCH";
+    case Phase::debrief: return "SETTLE";
+    default: return "";
+    }
+}
+inline Action previewPrimary(const mc2::rules::GameRules& rules) {
+    if (!LogisticsData::instance) return Action::none;
+    auto& data = *LogisticsData::instance;
+    auto& state = data.career;
+    auto& notice = previewNotice();
+    notice.clear();
+    switch (state.phase) {
+    case Phase::inactive:
+        if (!data.careerRaw.empty()) break;
+        notice = data.startCareer("Ember Quay Company", rules);
+        if (notice.empty()) notice = "Company started on the Carver V campaign.";
+        break;
+    case Phase::board: case Phase::settled: {
+        const auto offers = data.careerOffers();
+        if (!offers.empty()) notice = state.accept(offers.front()) ? "Contract frozen." : "This contract can no longer be picked.";
+        break;
+    }
+    case Phase::ready:
+        notice = data.launchCareerContract();
+        if (notice.empty()) return Action::launch;
+        break;
+    case Phase::debrief:
+        notice = data.settleCareer();                 // pays the ledger once, then mirrors it
+        if (notice.empty()) notice = "Contract settled.";
+        break;
+    default: break;
+    }
+    return Action::none;
 }
 }
