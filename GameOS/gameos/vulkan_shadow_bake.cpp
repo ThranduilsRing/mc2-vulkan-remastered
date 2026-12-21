@@ -619,25 +619,49 @@ bool ShadowBake::readHeightGrid() {
     const int coarseSide = store->mapSide();
     const bool visual = terrainVisualDisplaceGateOn() && !store->visualHeight().empty() && store->visualSide() == (coarseSide - 1) * 4 + 1;
     const int sourceSide = visual ? store->visualSide() : coarseSide;
-    heights_ = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), sourceSide, sourceSide - 1,
-                                      visual, store->height(), terrainVisualDisplaceFarParam());
-    if (heights_.empty()) return false;
-    heightSide_ = sourceSide;
-    heightSpacing_ = static_cast<float>(coarseSide - 1) * mc2shadow::kWorldUnitsPerVertex / static_cast<float>(heightSide_ - 1);
-    // Second plane: the draw mesh chooses diagonals from RAW bake corners,
-    // then the vertex shader applies the crest filter to their heights.
-    const size_t count = heights_.size();
-    heights_.resize(count * 2, 0.0f);
-    if (visual) {
-        const auto& raw = store->visualHeight();
-        for (int y = 0; y < sourceSide - 1; ++y)
-            for (int x = 0; x < sourceSide - 1; ++x) {
-                const size_t i = static_cast<size_t>(x) + static_cast<size_t>(y) * sourceSide;
-                heights_[count + i] = mc2terrain::quadSplitsTrBl(raw[i], raw[i + 1], raw[i + sourceSide], raw[i + sourceSide + 1]) ? 1.0f : 0.0f;
-            }
+    const float blend = terrainVisualDisplaceFarParam();
+    const std::span<const float> source = visual ? std::span<const float>(store->visualHeight()) : std::span<const float>(store->height());
+    const HeightStamp stamp{store->heightGeneration(), store->visualHeightVersion(), sourceSide, visual, blend};
+    const size_t plane = static_cast<size_t>(sourceSide) * sourceSide;
+    // PERF-03.3 slice 4: when only claimed coarse patches changed since the last read, recompute just their texels (bit-identical to the full pass).
+    const bool region = stamp == heightsStamp_ && heights_.size() == plane * 2 && rowTop_.size() == static_cast<size_t>(sourceSide) &&
+                        heightEdits_.exactFor(store->patchSerial());
+    int rowLo = 0, rowHi = sourceSide - 1;
+    if (region) {
+        if (heightEdits_.any) {
+            const auto r = mc2shadow::heightPatchTexels(heightEdits_.x0, heightEdits_.y0, heightEdits_.x1, heightEdits_.y1, sourceSide, visual);
+            mc2shadow::maskHeightRegion(heights_, source, sourceSide, visual, store->height(), blend, r);
+            rowLo = r.y0; rowHi = r.y1;
+        } else rowHi = -1;
+    } else {
+        heights_ = mc2shadow::maskHeightGrid(source, sourceSide, sourceSide - 1, visual, store->height(), blend);
+        if (heights_.empty()) return false;
+        heightSide_ = sourceSide;
+        heightSpacing_ = static_cast<float>(coarseSide - 1) * mc2shadow::kWorldUnitsPerVertex / static_cast<float>(heightSide_ - 1);
+        // Second plane: the draw mesh chooses diagonals from RAW bake corners,
+        // then the vertex shader applies the crest filter to their heights.
+        heights_.resize(plane * 2, 0.0f);
+        if (visual) {
+            const auto& raw = store->visualHeight();
+            for (int y = 0; y < sourceSide - 1; ++y)
+                for (int x = 0; x < sourceSide - 1; ++x) {
+                    const size_t i = static_cast<size_t>(x) + static_cast<size_t>(y) * sourceSide;
+                    heights_[plane + i] = mc2terrain::quadSplitsTrBl(raw[i], raw[i + 1], raw[i + sourceSide], raw[i + sourceSide + 1]) ? 1.0f : 0.0f;
+                }
+        }
+        rowTop_.assign(static_cast<size_t>(sourceSide), -1e30f);
+        rowMin_.assign(static_cast<size_t>(sourceSide), 1e30f);
+    }
+    for (int y = rowLo; y <= rowHi; ++y) {
+        const float* row = heights_.data() + static_cast<size_t>(y) * sourceSide;
+        float top = -1e30f, mn = 1e30f;
+        for (int x = 0; x < sourceSide; ++x) { top = (std::max)(top, row[x]); mn = (std::min)(mn, row[x]); }
+        rowTop_[static_cast<size_t>(y)] = top; rowMin_[static_cast<size_t>(y)] = mn;
     }
     terrainTop_ = -1e30f;   // the march ceiling follows the grid just read, not the one the last object-map record saw
-    for (size_t i = 0; i < count; ++i) terrainTop_ = (std::max)(terrainTop_, heights_[i]);
+    for (const float t : rowTop_) terrainTop_ = (std::max)(terrainTop_, t);
+    heightsStamp_ = stamp;
+    heightEdits_.reset(store->patchSerial());
     heightsMoved_ = false;
     readHeightVersion_ = store->heightVersion();
     ++heightsGen_;
@@ -691,8 +715,8 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     if ((recordedMask_ || heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion()) && !readHeightGrid()) { blog("height field malformed: no bake."); return false; }
     terrainTop_ = -1e30f;
     terrainMin_ = 1e30f;
-    for (size_t i = 0; i < static_cast<size_t>(heightSide_) * heightSide_; ++i) {
-        terrainTop_ = (std::max)(terrainTop_, heights_[i]); terrainMin_ = (std::min)(terrainMin_, heights_[i]);
+    for (int y = 0; y < heightSide_; ++y) {
+        terrainTop_ = (std::max)(terrainTop_, rowTop_[static_cast<size_t>(y)]); terrainMin_ = (std::min)(terrainMin_, rowMin_[static_cast<size_t>(y)]);
     }
     terrainMin_ = (std::max)(terrainMin_, waterZ_);
     const double heightMs = std::chrono::duration<double, std::milli>(clk::now() - tHeight).count();
@@ -1239,6 +1263,8 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
             const int oldScale = heightSide_ > coarseSide ? (heightSide_ - 1) / (coarseSide - 1) : 1;
             const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
             for (const auto& hp : patches) {
+                heightEdits_.add(hp.x0, hp.y0, hp.x1, hp.y1);
+                meshEdits_.add(hp.x0, hp.y0, hp.x1, hp.y1);
                 float top = -1e30f;
                 for (int gy = hp.y0; gy <= hp.y1; ++gy)
                     for (int gx = hp.x0; gx <= hp.x1; ++gx) top = (std::max)(top, store->height()[static_cast<size_t>(gx) + static_cast<size_t>(gy) * store->mapSide()]);
@@ -1661,12 +1687,27 @@ bool ShadowBake::recordObjectMap(VkCommandBuffer cb, const ShadowBakeInputs& in,
         bool patched = false, rowsFromMirror = false;
         if (heightsStale) {
             mc2_hitch2::Scope objHeights("shadow.obj.heights");
-            const auto height = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), side, side - 1,
-                                                       visual, store->height(), terrainVisualDisplaceFarParam());
+            // The dirty path's grid is this very field (same source, side and blend) when it was read at this height version: share it.
+            const float blend = terrainVisualDisplaceFarParam();
+            const HeightStamp stamp{store->heightGeneration(), store->visualHeightVersion(), side, visual, blend};
+            const size_t plane = static_cast<size_t>(side) * side;
+            std::vector<float> ownHeight;
+            std::span<const float> height;
+            if (stamp == heightsStamp_ && readHeightVersion_ == store->heightVersion() && heights_.size() == plane * 2) height = std::span<const float>(heights_.data(), plane);
+            else {
+                ownHeight = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), side, side - 1, visual, store->height(), blend);
+                height = ownHeight;
+            }
             objHeights.end();
+            // Only the claimed patches' texels differ from the mirror when nothing else moved since it was patched.
+            const bool meshRegion = canPatch && stamp == meshStamp_ && meshEdits_.exactFor(store->patchSerial());
+            const mc2shadow::TexelRect meshRect = meshRegion && meshEdits_.any ?
+                mc2shadow::heightPatchTexels(meshEdits_.x0, meshEdits_.y0, meshEdits_.x1, meshEdits_.y1, side, visual) : mc2shadow::TexelRect{0, 0, -1, -1};
+            meshStamp_ = stamp;
+            meshEdits_.reset(store->patchSerial());
             if (canPatch) {
                 mc2_hitch2::Scope objPatch("shadow.obj.patch");
-                const mc2shadow::ObjectMeshDelta d = mc2shadow::patchObjectMesh(terrainMesh_, height, raw);
+                const mc2shadow::ObjectMeshDelta d = mc2shadow::patchObjectMesh(terrainMesh_, height, raw, meshRegion ? &meshRect : nullptr);
                 objPatch.end();
                 mc2_hitch2::Scope objUpload("shadow.obj.upload");
                 if (d.vtxHi > 0 && !terrainVbo_.upload(terrainMesh_.positions.data() + d.vtxLo * 3, (d.vtxHi - d.vtxLo) * 3 * sizeof(float), d.vtxLo * 3 * sizeof(float))) {

@@ -64,3 +64,21 @@ TEST_CASE("object mesh patch equals a full rebuild: coarse grid, mid-map crater"
 TEST_CASE("object mesh patch equals a full rebuild: coarse grid, crater on the border") { check(false, 1, 95); }
 TEST_CASE("object mesh patch equals a full rebuild: visual grid, mid-map crater") { check(true, 40, 55); }
 TEST_CASE("object mesh patch equals a full rebuild: visual grid, crater on the border") { check(true, 96, 0); }
+
+TEST_CASE("object mesh patch limited to the edit rect equals a full rebuild") {
+    for (const bool visual : {false, true}) {
+        const int side = 97;
+        const float spacing = visual ? 32.0f : 128.0f, half = spacing * (side - 1) * 0.5f;
+        std::vector<float> before = terrain(side, 0.0f), after = before;
+        crater(after, side, 40, 55, 6);
+        const auto raw = [&](const std::vector<float>& h) { return visual ? std::span<const float>(h) : std::span<const float>(); };
+        ObjectMesh patched, full;
+        buildObjectMesh(patched, before, side, spacing, half, visual, raw(before));
+        const TexelRect rect{40 - 8, 55 - 8, 40 + 8, 55 + 8};
+        const ObjectMeshDelta d = patchObjectMesh(patched, after, raw(after), &rect);
+        REQUIRE(d.any);
+        buildObjectMesh(full, after, side, spacing, half, visual, raw(after));
+        CHECK(patched.positions == full.positions);
+        CHECK(patched.indices == full.indices);
+    }
+}

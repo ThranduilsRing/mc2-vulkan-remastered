@@ -8,6 +8,7 @@
 #include "../../shaders/vulkan/include/shadow_bake_common.glsl"
 
 #include <algorithm>
+#include <cstring>
 
 #include <cmath>
 
@@ -455,4 +456,46 @@ TEST_CASE("shadow island: a 1x1 placeholder never serves a real map request") {
     CHECK(parkedShadowIslandServes(1, true, 1));
     CHECK(parkedShadowIslandServes(2048, false, 4096));
     CHECK_FALSE(parkedShadowIslandServes(4096, false, 2048));
+}
+
+namespace {
+// A field with cliffs (so the visual cliff filter fires) over a coarse grid; the visual fine grid is 4x denser.
+void checkRegionRecompute(bool visual, int px0, int py0, int px1, int py1, float blend) {
+    const int cs = 17, fs = (cs - 1) * 4 + 1;
+    std::vector<float> coarse(cs * cs), fine(fs * fs);
+    for (int y = 0; y < cs; ++y) for (int x = 0; x < cs; ++x) coarse[y * cs + x] = float((x * 37 + y * 11) % 29) * 6.0f;
+    for (int y = 0; y < fs; ++y) for (int x = 0; x < fs; ++x) fine[y * fs + x] = float((x * 13 + y * 7) % 23) * 9.0f + ((x / 6 + y / 5) % 2 ? 60.0f : 0.0f);
+    const int side = visual ? fs : cs;
+    const std::span<const float> fineSrc(fine);
+    auto grid = maskHeightGrid(visual ? fineSrc : std::span<const float>(coarse), side, side - 1, visual, coarse, blend);
+    for (int y = py0; y <= py1; ++y) for (int x = px0; x <= px1; ++x) coarse[y * cs + x] += 40.0f + float(x + y);
+    const auto source = visual ? fineSrc : std::span<const float>(coarse);
+    const auto full = maskHeightGrid(source, side, side - 1, visual, coarse, blend);
+    maskHeightRegion(grid, source, side, visual, coarse, blend, heightPatchTexels(px0, py0, px1, py1, side, visual));
+    CHECK(grid.size() == full.size());
+    CHECK(std::memcmp(grid.data(), full.data(), full.size() * sizeof(float)) == 0);
+}
+}  // namespace
+
+TEST_CASE("shadow bake: a region recompute is bit-identical to the full height grid") {
+    checkRegionRecompute(false, 5, 6, 9, 8, 1.0f);
+    checkRegionRecompute(false, 0, 0, 16, 16, 1.0f);
+    checkRegionRecompute(true, 5, 6, 9, 8, 1.0f);
+    checkRegionRecompute(true, 5, 6, 9, 8, 0.6f);
+    checkRegionRecompute(true, 0, 0, 3, 3, 1.0f);
+    checkRegionRecompute(true, 13, 12, 16, 16, 0.6f);
+    checkRegionRecompute(true, 8, 8, 8, 8, 1.0f);
+}
+
+TEST_CASE("shadow bake: the edit tracker is exact only when every patch was claimed") {
+    HeightEditTracker t;
+    t.reset(10);
+    CHECK(t.exactFor(10));
+    t.add(4, 5, 6, 7); t.add(2, 9, 3, 12);
+    CHECK_FALSE(t.exactFor(10));
+    CHECK(t.exactFor(12));
+    CHECK_FALSE(t.exactFor(13));   // a patch the store counted but nobody claimed: recompute in full
+    CHECK((t.x0 == 2 && t.y0 == 5 && t.x1 == 6 && t.y1 == 12));
+    t.reset(12);
+    CHECK((t.exactFor(12) && !t.any));
 }
