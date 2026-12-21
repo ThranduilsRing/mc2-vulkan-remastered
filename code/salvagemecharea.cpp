@@ -370,6 +370,7 @@ void SalvageMechScreen::updateSalvage()
 		if ( item->isVehicle() ) continue;
 		LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
 	}
+	mc2::fmt::print_out( "[SALVAGE_SCREEN] done vehicleInventory={:d} stockpile={:d}\n", mc2::fmt::as_i32( LogisticsData::instance->vehiclesInInventory() ), mc2::fmt::as_i32( LogisticsData::instance->vehicleStockpile().total() ) );
 }
 
 
