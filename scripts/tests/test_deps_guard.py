@@ -101,3 +101,36 @@ def test_installed_vcpkg_sdk_under_project_named_scratch(tmp_path, monkeypatch):
     assert not deps_guard.is_foreign(header, ROOT)
     assert deps_guard.is_foreign(str(sdk / "code" / "game.h"), ROOT)
     assert deps_guard.is_foreign("A:/Games/mc2-slot06/code/game.h", ROOT)
+
+
+def _dead_letter():
+    return next(c for c in "QXYZWVUTSR" if not os.path.exists(c + ":/"))
+
+
+def test_dead_drive_state_is_dropped(tmp_path):
+    """12-21 main red: F: became D:; every slot's .ninja_deps and CMakeCache still named F:/mc2-deps, so ninja died 'device not ready'."""
+    dead = _dead_letter()
+    tree = tmp_path / "build-cc-tests"
+    (tree / "CMakeFiles").mkdir(parents=True)
+    (tree / "mc2_unit_configure.json").write_text("[]", encoding="utf-8")
+    live = (tmp_path / "deps").as_posix()
+    (tree / ".ninja_deps").write_bytes(b"\x01\x00\x00\x00" + f"{dead}:/mc2-deps/sdl3/include/SDL.h".encode() + b"\x00\x02")
+    (tree / "CMakeCache.txt").write_text(f"SDL3_DIR:PATH={dead}:/mc2-deps/sdl3\n", encoding="utf-8")
+    assert deps_guard.drop_dead_drive_state(tree) == [".ninja_deps", "CMakeCache.txt"]
+    assert not (tree / ".ninja_deps").exists() and not (tree / "CMakeCache.txt").exists()
+    assert not (tree / "CMakeFiles").exists() and not (tree / "mc2_unit_configure.json").exists()
+    # live drives (and a tree with no state) are left alone
+    (tree / ".ninja_deps").write_bytes(f"{live}/x.h".encode() + b"\x00C:/Program Files/x.h")
+    (tree / "CMakeCache.txt").write_text(f"A:={live}\nB:INTERNAL={live}\n", encoding="utf-8")
+    assert deps_guard.drop_dead_drive_state(tree) == []
+    assert deps_guard.drop_dead_drive_state(tmp_path / "nothing") == []
+
+
+def test_harness_prepare_unit_tree_drops_dead_drive_deps(tmp_path):
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
+    import build_contract_harnesses as bch
+    tree = tmp_path / "build-cc-tests"
+    tree.mkdir()
+    (tree / ".ninja_deps").write_bytes(f"{_dead_letter()}:/mc2-deps/a.h".encode())
+    bch.prepare_unit_tree(tree, ["cmake", "-S", str(tmp_path)])
+    assert not (tree / ".ninja_deps").exists()
