@@ -118,6 +118,7 @@ public:
 	bool				canAddMechToForceGroup( LogisticsMech* pMech );
 	// Salvaged ground vehicles and infantry are held in a stockpile, never in the mech inventory (owner 11-27).
 	void stockVehicle( LogisticsVariant* pVar );
+	LogisticsVariant* vehicleVariantByFitID( long fitID );
 	const mc2::rules::VehicleStockpile& vehicleStockpile() const { return vehicleStock; }
 	bool canAddWeapon(LogisticsComponent* component);
 	bool hasRecoveredWeapon(LogisticsComponent* component);

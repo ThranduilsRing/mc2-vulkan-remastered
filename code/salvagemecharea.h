@@ -17,6 +17,7 @@ SalvageMechArea.h			: Interface for the SalvageMechArea component.
 
 class aButton;
 class MechIcon;
+class Mover;
 class ForceGroupIcon;
 class BattleMech;
 class LogisticsVariant;
@@ -101,7 +102,7 @@ public:
 	LogisticsVariant*	getMech(){ return pVariant; }
 	bool				isVehicle() const { return isVehicleUnit; }
 
-	SalvageListItem( BattleMech* pUnit );
+	SalvageListItem( Mover* pUnit );
 
 private:
 	static std::unique_ptr<aAnimButton>	templateCheckButton;
