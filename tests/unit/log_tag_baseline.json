@@ -10486,6 +10486,17 @@
    "count": 1
   },
   {
+   "tag": "PURCHASE_LIST",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "listed",
+    "vehicles",
+    "purchaseVehicles"
+   ],
+   "count": 1
+  },
+  {
    "tag": "QUADSETUP_SKIP",
    "ver": 1,
    "stream": "stdout",
@@ -11235,6 +11246,41 @@
    "count": 1
   },
   {
+   "tag": "SALVAGE_SCREEN",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "total",
+    "eligible",
+    "listed",
+    "mods",
+    "prefsMods",
+    "purchaseVehicles",
+    "iconSlots"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SALVAGE_SCREEN",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "variant",
+    "icon"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SALVAGE_SCREEN",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "vehicleInventory",
+    "stockpile"
+   ],
+   "count": 1
+  },
+  {
    "tag": "SALVO_COUNT",
    "ver": 1,
    "stream": "stderr",
@@ -11244,7 +11290,7 @@
     "spawned",
     "hits"
    ],
-   "count": 1
+   "count": 2
   },
   {
    "tag": "SAVE",
@@ -12384,6 +12430,15 @@
    "keys": [
     "items",
     "first"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SOAK",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "killed"
    ],
    "count": 1
   },
