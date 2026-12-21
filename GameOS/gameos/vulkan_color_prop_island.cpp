@@ -1703,8 +1703,8 @@ bool upload_geometry_once(ColorPropIsland* s) {
             std::vector<uint8_t> done(feed.packetCount, 0);
             uint64_t tris = 0, packets = 0;
             for (uint32_t t = 0; t < feed.typeCount; ++t) {
-                const int tier = mc2_static_prop_tree_lod_tier(t);
-                if (tier < 0 || tier > 1) continue;
+                const auto tier = mc2_static_prop_tree_lod_tier(t);
+                if (!tier || *tier > 1) continue;
                 for (uint32_t p = 0; p < feed.typePacketCount[t]; ++p) {
                     const uint32_t pk = feed.typeFirstPacket[t] + p;
                     if (pk >= feed.packetCount || done[pk]) continue;
