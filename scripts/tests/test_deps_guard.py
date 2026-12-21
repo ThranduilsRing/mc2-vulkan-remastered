@@ -134,3 +134,15 @@ def test_harness_prepare_unit_tree_drops_dead_drive_deps(tmp_path):
     (tree / ".ninja_deps").write_bytes(f"{_dead_letter()}:/mc2-deps/a.h".encode())
     bch.prepare_unit_tree(tree, ["cmake", "-S", str(tmp_path)])
     assert not (tree / ".ninja_deps").exists()
+
+
+def test_ninja_build_ensure_tree_drops_dead_drive_cache(tmp_path, monkeypatch):
+    import ninja_build
+    calls = []
+    monkeypatch.setattr(ninja_build, "configure", lambda root, tree: calls.append((root, tree)))
+    tree = tmp_path / "build64-ninja"
+    tree.mkdir()
+    (tree / "build.ninja").write_text("x", encoding="utf-8")
+    (tree / "CMakeCache.txt").write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={_dead_letter().lower()}:/mc2-tmp/wt\n", encoding="utf-8")
+    ninja_build.ensure_tree(tmp_path.as_posix(), "build64-ninja")
+    assert not (tree / "CMakeCache.txt").exists() and calls == [(tmp_path.as_posix(), "build64-ninja")]
