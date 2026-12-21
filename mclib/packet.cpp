@@ -194,7 +194,7 @@ long PacketFile::afterOpen (void)
 		const size_t tableBytes = numPackets * sizeof(int);
 		m_seekTable.resize(numPackets);
 		seek(2 * sizeof(int));
-		if (read(MemoryPtr(m_seekTable.data()), tableBytes) != tableBytes)
+		if (static_cast<size_t>(read(MemoryPtr(m_seekTable.data()), static_cast<long>(tableBytes))) != tableBytes)
 			return PACKET_OUT_OF_RANGE;
 
 		for (const auto entry : m_seekTable)
