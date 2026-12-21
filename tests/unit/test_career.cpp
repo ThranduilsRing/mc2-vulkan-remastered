@@ -167,6 +167,28 @@ TEST_CASE("Career: finish settle save accept second contract, through a real FIT
     CHECK(again.reputation == 0);
 }
 
+TEST_CASE("Career: a save taken in debrief reloads in debrief and settles exactly once, funds equal to the ledger") {
+    // Astra HIGH (312 r3): MissionResults::end() autosaves at debrief; the load must hand the player the settle step, not a lost contract.
+    State company = rosterCompany();
+    CatalogGenerator generator(catalog);
+    REQUIRE(company.accept(generator.offers(company).at(0)));
+    const auto id = company.contract->id;
+    REQUIRE(company.launch(catalog[0]));
+    REQUIRE(company.finish(id, {true, 3000}));
+    long ledger = company.funds;   // the logistics C-bills the career mirrors
+    const auto bytes = build("debrief_reload", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
+    State loaded;
+    withFile("debrief_reloadr", bytes, [&](FitIniFile& f) { REQUIRE(read(f, loaded) == Read::ok); });
+    CHECK(loaded.phase == Phase::debrief);
+    CHECK(loaded.funds == ledger);
+    const long delta = loaded.settlementDelta();
+    ledger += delta;   // the ledger is paid once ...
+    REQUIRE(loaded.settle(id, ledger));
+    CHECK(loaded.funds == ledger);   // ... and the mirror equals it
+    CHECK_FALSE(loaded.settle(id, ledger + delta));   // a second settle is refused: no double payout
+    CHECK(loaded.funds == ledger);
+}
+
 TEST_CASE("Career: an inactive career writes nothing (a no-career save is byte-identical)") {
     const auto without = build("none_a", [](FitIniFile&) {});
     const auto withCall = build("none_b", [](FitIniFile& f) { CHECK(save(f, State{}, "") == Save::nothing); });

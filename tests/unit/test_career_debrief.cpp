@@ -104,3 +104,14 @@ TEST_CASE("Career debrief: with CareerPreview off and no boot hook, no contract 
     for (auto at = logistics.find("careerSettleReachable()"); at != std::string::npos; at = logistics.find("careerSettleReachable()", at + 1)) ++uses;
     CHECK(uses == 3);                                                    // the definition and the two gated career lines
 }
+
+TEST_CASE("Career debrief: loading a save taken at debrief stays on the menu so the contract can settle") {
+    const std::string menu = readSource("/code/mainmenu.cpp");
+    const auto at = menu.find("a save taken at a career debrief");
+    REQUIRE(at != std::string::npos);
+    const auto body = menu.substr(at, 900);
+    CHECK(body.find("Phase::debrief") != std::string::npos);
+    CHECK(body.find("previewEnabled()") != std::string::npos);
+    CHECK(body.find("setDrawBackground( true )") != std::string::npos);
+    CHECK(body.find("status = RESTART") != std::string::npos);   // every other load still restarts into logistics
+}

@@ -1174,8 +1174,18 @@ void MainMenu::update()
 				{
 					LogisticsSaveDialog::instance()->end();
 					bSave = bLoad = 0;
-					status = RESTART;
 					file.close();
+					// GAMEPLAY-18.6: a save taken at a career debrief (the post-mission autosave) reloads onto the menu with the career window
+					// (or the boot hook) in reach, so the contract is settled once; RESTART would enter logistics with the window hidden.
+					if ( LogisticsData::instance->career.phase == mc2::career::Phase::debrief &&
+						( mc2::career::previewEnabled() || !mc2::gate::str<"MC2_BOOT_CAREER">().empty() ) )
+					{
+						setDrawBackground( true );
+						endAnim.end();
+						beginAnim.begin();
+					}
+					else
+						status = RESTART;
 				}
 
 			}
