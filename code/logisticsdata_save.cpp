@@ -911,11 +911,14 @@ void	LogisticsData::setMissionCompleted( )
 		if (!mc2::rules::salvageVehicleEligible(
 			mc2::mods::selected(rules().mods, "@salvage-all"), mc2::mods::selected(rules().mods, "@salvage-vehicles"),
 			vehicle->isEnemy(Team::home), vehicle->getMoveType() == MOVETYPE_AIR, vehicle->isDisabled(), vehicle->isDestroyed())) continue;
-		if (LogisticsVariant* variant = vehicleVariantByFitID(vehicle->getTypeHandle())) {
-			if (mc2::rules::salvagedVehicleDeployable(rules().purchaseVehicles))
-				addMechToInventory(variant, static_cast<LogisticsPilot*>(nullptr), 0);
-			else
-				stockVehicle(variant);
+		for (auto& variant : variants) {
+			if (variant->getChassis()->isVehicle() && variant->getChassis()->fitID == vehicle->getTypeHandle()) {
+				if (mc2::rules::salvagedVehicleDeployable(rules().purchaseVehicles))
+					addMechToInventory(variant.get(), static_cast<LogisticsPilot*>(nullptr), 0);
+				else
+					stockVehicle(variant.get());
+				break;
+			}
 		}
 	}
 	// Recover surviving pilots and their vehicles for the next mission.
