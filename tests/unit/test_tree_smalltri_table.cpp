@@ -41,10 +41,18 @@ TEST_CASE("tree_smalltri: equal bounds keep authored order and the reorder is a 
 
 TEST_CASE("tree_smalltri: the packet header carries the radius and a bad packet is refused untouched") {
     Mesh m;
-    addTri(m, 1.0f, 0); addTri(m, 1.0f, 100.0f);   // second triangle reaches x = 101: radius over 63.75 model units
+    addTri(m, 1.0f, 0); addTri(m, 1.0f, 150.0f);   // second triangle reaches x = 151: a jacaranda-sized radius must still be coded
     std::vector<TreeSmallTri::Slot> table(2);
     REQUIRE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 0, 6, 0));
-    CHECK((table[0].head >> 24) == TreeSmallTri::kRadiusSkip);
+    const uint32_t q = table[0].head >> 24;
+    CHECK(q != TreeSmallTri::kRadiusSkip);
+    CHECK(TreeSmallTri::decodeRadius(q) >= 151.0f);
+    CHECK(TreeSmallTri::decodeRadius(q) <= 151.0f * 1.05f);
+    Mesh far;
+    addTri(far, 1.0f, 0); addTri(far, 1.0f, 2000.0f);   // beyond kRadiusMax: the shader keeps the whole packet
+    std::vector<TreeSmallTri::Slot> farTable(2);
+    REQUIRE(TreeSmallTri::buildPacket(far.ibo, farTable, far.vbo.data(), far.vbo.size(), far.stride, 0, 6, 0));
+    CHECK((farTable[0].head >> 24) == TreeSmallTri::kRadiusSkip);
     std::vector<uint32_t> copy = m.ibo;
     CHECK_FALSE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 0, 7, 0));   // not whole triangles
     CHECK_FALSE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 3, 6, 0));   // runs past the index buffer
