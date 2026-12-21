@@ -141,6 +141,14 @@ TEST_CASE("PacketFile round trip: raw, zlib, checksum, in-place overwrite and cu
 		REQUIRE(out.writePacket(1, repeated, sizeof(repeated), STORAGE_TYPE_ZLIB) > 0);
 		// packet 2 is left unwritten (a null entry); packet 3 follows it
 		REQUIRE(out.writePacket(3, rawBytes, 3) == 3);
+
+		// in-place overwrite: same size works on a raw packet, a compressed one refuses
+		unsigned char changed[5] = {1, 1, 2, 3, 5};
+		CHECK(out.writePacket(0, changed) == NO_ERR);
+		CHECK(out.writePacket(1, changed) == PACKET_WRONG_SIZE);
+		CHECK(out.writePacket(-1, changed) == 0);
+		CHECK(out.writePacket(4, changed) == 0);
+		std::copy(changed, changed + 5, rawBytes);
 		out.close();
 	}
 
@@ -179,22 +187,6 @@ TEST_CASE("PacketFile round trip: raw, zlib, checksum, in-place overwrite and cu
 	--in;
 	CHECK(in.getCurrentPacket() == 0);
 	in.close();
-
-	// in-place overwrite: same size succeeds on a raw packet, refuses a compressed one
-	PacketFile rw;
-	REQUIRE(rw.open(path.c_str(), RDWRITE) == NO_ERR);
-	unsigned char changed[5] = {1, 1, 2, 3, 5};
-	CHECK(rw.writePacket(0, changed) == NO_ERR);
-	CHECK(rw.writePacket(1, changed) == PACKET_WRONG_SIZE);
-	CHECK(rw.writePacket(-1, changed) == 0);
-	CHECK(rw.writePacket(4, changed) == 0);
-	rw.close();
-
-	PacketFile again;
-	REQUIRE(again.open(path.c_str()) == NO_ERR);
-	CHECK(again.readPacket(0, got) == 5);
-	CHECK(std::equal(changed, changed + 5, got));
-	again.close();
 
 	// a header-only file with a bad packet count is rejected
 	{

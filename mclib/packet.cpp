@@ -40,6 +40,7 @@ namespace
 	constexpr unsigned int kMaxUnpackedBytes = 64u * 1024u * 1024u;
 	constexpr int kTableStart = 8;			// version word + first-offset word
 	constexpr int kDefaultMaxPacket = 65535;
+	constexpr int kNoOffset = ~0;			// what readPacketOffset reports for an index outside the table
 
 	// The shared inflate scratch buffer: allocated on first use and grown to hold
 	// the largest packed packet seen so far.
@@ -267,9 +268,9 @@ int PacketFile::readPacketOffset (int packet, int* lastType)
 {
 	// A negative index must not reach the seek table.
 	if (packet < 0 || packet >= numPackets)
-		return -1;
+		return kNoOffset;
 
-	unsigned int entry = static_cast<unsigned int>(-1);
+	unsigned int entry = static_cast<unsigned int>(kNoOffset);
 	if (static_cast<size_t>(packet) < m_seekTable.size())
 		entry = m_seekTable[packet];
 
