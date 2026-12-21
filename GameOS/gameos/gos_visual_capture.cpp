@@ -756,6 +756,7 @@ struct SeqCfg {
     float a[5] = {0, 0, 0, 0, 0}, b[5] = {0, 0, 0, 0, 0};
     int taken = 0;
     int every = 0;             // >0: LIVE mode (MC2_CAMERA_PARK="live@F+N/K"): a still every K frames, the camera is left to the mission script (intro pan)
+    long span = 0;             // >0: CONTINUOUS pan ("...+N~S"): the pose moves every render frame over S frames; captures ride along as readback allows
 };
 SeqCfg g_seq;
 
@@ -780,6 +781,7 @@ void parse_seq_cfg() {
     const size_t plus = text.find('+', gt);
     if (plus == std::string::npos) return;
     g_seq.n = atoi(text.c_str() + plus + 1);
+    if (const size_t tilde = text.find('~', plus); tilde != std::string::npos) g_seq.span = atol(text.c_str() + tilde + 1);
     const std::string head = text.substr(0, atFirst ? at : gt);
     const std::string tail = text.substr(gt + 1, plus - gt - 1);
     if (g_seq.n < 1 || sscanf(head.c_str(), "%f,%f,%f,%f,%f", &g_seq.a[0], &g_seq.a[1], &g_seq.a[2], &g_seq.a[3], &g_seq.a[4]) != 5) return;
@@ -794,10 +796,9 @@ bool seq_active() {
     return g_seq.enabled && g_seq.taken <= g_seq.n && g_replay.path == nullptr;
 }
 
-void seq_set_pose(int k) {
+void seq_set_pose_t(float t) {
     if (!eye || gos::visual_capture::gameOwnsCamera) return;
     if (g_seq.a[4] <= 0.0f) return;   // altitude 0 = record the frames and leave the camera to the game (pilot hand-back checks)
-    const float t = g_seq.n > 0 ? static_cast<float>(k) / static_cast<float>(g_seq.n) : 0.0f;
     float v[5];
     for (int i = 0; i < 5; ++i) v[i] = g_seq.a[i] + (g_seq.b[i] - g_seq.a[i]) * t;
     glm::vec3 p; p.x = v[0]; p.y = v[1]; p.z = 0.0f;
@@ -805,6 +806,7 @@ void seq_set_pose(int k) {
     glm::vec3 rot; rot.x = v[3]; rot.y = v[2]; rot.z = v[4];
     eye->setRotation(rot);
 }
+void seq_set_pose(int k) { seq_set_pose_t(g_seq.n > 0 ? static_cast<float>(k) / static_cast<float>(g_seq.n) : 0.0f); }
 
 }  // namespace
 
@@ -881,6 +883,9 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
 
     // ---- (0) frame sequence: live sim, scripted camera pan (see SeqCfg) -----
     if (seqActive) {
+        // Continuous pan: the camera moves every render frame as in play (step-and-hold leaves zero camera motion at most captures).
+        if (g_seq.span > 0 && static_cast<long>(frame) >= g_seq.startFrame)
+            seq_set_pose_t(std::min(1.0f, static_cast<float>(static_cast<long>(frame) - g_seq.startFrame) / static_cast<float>(g_seq.span)));
         if (g_vkReq.pending) {
             if (++g_vkReq.heldFrames >= kMaxCaptureHold) {
                 if (mc2_diag::tagRequested("VISUAL_CAPTURE")) mc2::fmt::print_err("[VISUAL_CAPTURE v1] WARN no present readback for {} after {:d} frames -- capture dropped\n", g_vkReq.png.c_str(), mc2::fmt::as_u32(kMaxCaptureHold));
@@ -898,7 +903,7 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
             mc2::fmt::to_buf(base, "seq_{:04d}", mc2::fmt::as_u32(static_cast<unsigned>(g_seq.taken)));
             capture_to(g_cap.dir, base, mission, "seq", frame, sceneW, sceneH, static_cast<int>(g_seq.startFrame), /*deterministic=*/false);
             ++g_seq.taken;
-            if (g_seq.taken <= g_seq.n) seq_set_pose(g_seq.taken);
+            if (g_seq.taken <= g_seq.n && g_seq.span <= 0) seq_set_pose(g_seq.taken);
         }
         return;
     }

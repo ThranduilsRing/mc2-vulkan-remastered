@@ -2,7 +2,7 @@
 """Frame SEQUENCE capture: N+1 PNGs of the LIVE sim (units keep moving) while the camera pans, plus a per-frame diff summary.
 
 WHAT: launches the engine through run_visual_capture's env pin and spawn (no second capture path), with MC2_CAMERA_PARK
-"x,y,rot,proj,alt@F>x1,y1,rot1,proj1,alt1+N" (gos_visual_capture.cpp writes seq_0000.png.. into the out dir), then writes
+"x,y,rot,proj,alt@F>x1,y1,rot1,proj1,alt1+N[~S]" (gos_visual_capture.cpp writes seq_0000.png.. into the out dir), then writes
 seq_summary.json/.txt: per consecutive pair the mean |RGB| delta, the share of pixels changed by more than 8/255, and the max delta.
 WHY: popping, lag and shimmer show only across frames; the bookmark sweep freezes the sim, so stills cannot show them.
 The start pose is the first bookmark of --bookmarks; the end pose is that pose moved by --drot degrees and --dpos x,y.
@@ -76,6 +76,7 @@ def main() -> int:
     ap.add_argument("--drot", type=float, default=40.0, help="azimuth degrees panned over the sequence")
     ap.add_argument("--dpos", default="0,0", help="world-unit x,y translation over the sequence")
     ap.add_argument("--start-frame", type=int, default=300, help="render frame the sequence starts at (the mission is live by then)")
+    ap.add_argument("--span", type=int, default=0, help="S > 0: continuous pan, the camera moves every render frame over S frames (as in play); 0 = one step per capture")
     ap.add_argument("--size", default="", help="WxH (default: the pinned 1920x1080)")
     ap.add_argument("--classic-assets", action="store_true")
     ap.add_argument("--budget", type=int, default=240, help="seconds allowed after the mission starts")
@@ -91,7 +92,7 @@ def main() -> int:
         if not marks:
             raise SystemExit(f"[seq] no poses in {a.bookmarks}")
         dx, dy = (float(v) for v in a.dpos.split(","))
-        spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame)
+        spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame) + (f"~{a.span}" if a.span > 0 else "")
         declared = {"MC2_CAMERA_PARK": spec}
     if a.commands:
         a.out_dir.mkdir(parents=True, exist_ok=True)
