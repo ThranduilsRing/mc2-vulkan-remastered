@@ -302,7 +302,7 @@ long BattleMech::update (void)
 							if (s_lastBlockedPart != other->getPartId())   // one line per vehicle met, not one per tick
 							{
 								s_lastBlockedPart = other->getPartId();
-								mc2::fmt::print_out("[VEHICLE_CONTACT v1] event=block mech={} tons={} vehicle={} tons={}\n", getPartId(), getTonnage(), other->getPartId(), other->getTonnage());
+								mc2::fmt::print_out("[PILOT v1] event=vehicle_block mech={} tons={} vehicle={} tons={}\n", getPartId(), getTonnage(), other->getPartId(), other->getTonnage());
 							}
 						break;
 					}
