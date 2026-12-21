@@ -14,7 +14,7 @@ Outputs in --out:
   mc2.log        the engine's stdout
 
 On-screen by design: a desktop-composite grabber (scripts/check-background-launch.py COMPOSITE_CAPTURE_FILES). It refuses to
-run while the owner's game runs (whose_mc2 exit 3) and holds F:/mc2-tmp/onscreen.lock (one on-screen run across lanes).
+run while the owner's game runs (whose_mc2 exit 3) and holds D:/mc2-tmp/onscreen.lock (one on-screen run across lanes).
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402
 
-ONSCREEN_LOCK = Path("F:/mc2-tmp/onscreen.lock")  # drive-path: ok the cross-lane on-screen lock on the owner PC (profile_4k.py)
+ONSCREEN_LOCK = Path("D:/mc2-tmp/onscreen.lock")  # drive-path: ok the cross-lane on-screen lock on the owner PC (profile_4k.py)
 WHOSE_MC2 = Path("A:/Games/mc2-ops/whose_mc2.py")  # drive-path: ok owner-state probe lives in the ops folder on the owner PC
 CONSOLE_CLASSES = ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow")
 PHASE_RE = re.compile(r"\[TIME\] t=\s*(?P<t>[\d.]+)s\s+phase=(?P<name>\S+)")

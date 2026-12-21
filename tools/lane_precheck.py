@@ -103,8 +103,8 @@ def _inside(path: str, root: str) -> bool:
 
 
 def precheck_scratch_base(root: str) -> str | None:
-    """Scratch parent for the fast path: F:/mc2-tmp (lane-rules), else the OS temp dir. Never inside the main worktree."""
-    base = "F:/mc2-tmp" if os.name == "nt" and os.path.isdir("F:/mc2-tmp") else None
+    """Scratch parent for the fast path: D:/mc2-tmp (lane-rules), else the OS temp dir. Never inside the main worktree."""
+    base = "D:/mc2-tmp" if os.name == "nt" and os.path.isdir("D:/mc2-tmp") else None
     if _inside(base or tempfile.gettempdir(), root):
         raise Stop(5, f"precheck scratch {base or tempfile.gettempdir()} is inside {root}")
     return base

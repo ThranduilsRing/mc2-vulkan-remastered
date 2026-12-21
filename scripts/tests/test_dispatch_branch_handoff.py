@@ -1,5 +1,5 @@
 """12-17 12:52-13:31 incident: MC1 lane 163 FINISHED on the shared chain branch claude/mc1-port with 6 commits unpushed and the branch still
-checked out in F:/mc2-tmp/wt-pool-01; lane 164 (same branch, after: 163) was skipped 40 min as "branch claimed" while the branch_busy memo
+checked out in D:/mc2-tmp/wt-pool-01; lane 164 (same branch, after: 163) was skipped 40 min as "branch claimed" while the branch_busy memo
 renewed, until the orchestrator pushed, detached and deleted the memo by hand. Guard: dispatch.handoff_branch (finish + branch-claimed acquire).
 Isolation (test_hard_guards_1217 pattern): a tmp ops dir, a fake git, injected hooks. No real git, slot, pool tree or maintools is touched."""
 import json
@@ -16,7 +16,7 @@ import dispatch as dp  # noqa: E402
 
 T = datetime(2026, 12, 17, 12, 52).timestamp()
 BR = "claude/mc1-port"
-POOL1 = "F:/mc2-tmp/wt-pool-01"  # drive-path: ok (a string the fake git reports; nothing reads it)
+POOL1 = "D:/mc2-tmp/wt-pool-01"  # drive-path: ok (a string the fake git reports; nothing reads it)
 OLD, NEW = "466c89c787aaaa", "58b7728c3fbbbb"
 CLAIMED = f"acquire: {BR} is checked out in {POOL1}, which another lane claims (`lane_slot.py status`)"
 
@@ -134,13 +134,13 @@ def test_branch_claimed_acquire_hands_off_and_launches_164_in_the_same_pass(tmp_
 
     def claim_pool(branch, name):
         claims.append(name)
-        return (False, CLAIMED) if git.holder else (True, "F:/mc2-tmp/wt-pool-04")  # drive-path: ok
+        return (False, CLAIMED) if git.holder else (True, "D:/mc2-tmp/wt-pool-04")  # drive-path: ok
 
     ok, txt = dp.step(ops, "launch", T, [], False, claim=lambda b: pytest.fail("PC claim for a laptop lane"), claim_pool=claim_pool,
                       start=lambda argv, cwd, log: started.append(cwd) or 63520, release=lambda s: (True, "ok"), alive=lambda pid: False,
                       kill=lambda pid: pytest.fail("kill"), in_main=lambda sha: False, git=git)
     assert ok and "launched 164-mc1-vehicle-standins-1216 in wt-pool-04" in txt, txt
-    assert claims == ["164-mc1-vehicle-standins-1216"] * 2 and started == ["F:/mc2-tmp/wt-pool-04"]  # drive-path: ok
+    assert claims == ["164-mc1-vehicle-standins-1216"] * 2 and started == ["D:/mc2-tmp/wt-pool-04"]  # drive-path: ok
     log = _w135(ops)
     assert "HANDOFF" in log and "SKIPPED 164" not in log and "REFUSED" not in log
     assert BR not in dp.load_meta(dp.Q(ops)).get("branch_busy", {})
@@ -164,4 +164,4 @@ def test_live_lane_or_non_lane_tree_is_never_touched(tmp_path, monkeypatch):
 
 def test_real_git_refuses_from_a_test():
     with pytest.raises(dp.LiveHookFromTest):
-        dp.real_git("F:/mc2-tmp/wt-pool-01", ["push", "origin", BR])  # drive-path: ok
+        dp.real_git("D:/mc2-tmp/wt-pool-01", ["push", "origin", BR])  # drive-path: ok

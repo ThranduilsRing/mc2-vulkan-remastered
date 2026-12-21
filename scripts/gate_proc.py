@@ -130,7 +130,7 @@ def recorded_data_fingerprint(root: str) -> dict | None:
 
 
 def candidate_data_fingerprint(root: str, install: str | None = None) -> tuple[dict | None, str]:
-    """The data fingerprint for the selected install (default F:/mc2-installs/merge-gate)
+    """The data fingerprint for the selected install (default D:/mc2-installs/merge-gate)
     read with the candidate tree's declared overlay manifest (its tests/smoke/sim_determinism/
     data_overlay.json). -> (fingerprint, skip_reason): fingerprint is None, with a one-line reason, when there is no stock
     install to read. Read-only: it walks and hashes the install but never writes to it. The stock parts are gitignored and

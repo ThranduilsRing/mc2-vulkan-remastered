@@ -4,7 +4,7 @@
     py -3 tools/toy_scene/measure.py --gpu xtx --res 1920x1080 --poses inland_low,pulled,close,obl12
     py -3 tools/toy_scene/measure.py --toggle hex_off --toggle opt:GroundAo=false     # one run per toggle set, plus the baseline
     py -3 tools/toy_scene/measure.py --ab base hex_off --repeat 3                     # A B A B A B back to back, delta with noise bounds
-    py -3 tools/toy_scene/measure.py --target game --install F:/mc2-installs/pc-lane-03 --mission mc2_01 --poses inland_low
+    py -3 tools/toy_scene/measure.py --target game --install D:/mc2-installs/pc-lane-03 --mission mc2_01 --poses inland_low
     py -3 tools/toy_scene/measure.py --target game --install <install> --poses jl25,jl12,jpull --res 4096x2160 --tree-census --repeat 3   # tree ms per pass
     py -3 tools/toy_scene/measure.py --watch                                          # keep one toy open, print a number after every shader save
 
@@ -434,14 +434,14 @@ def main():
     ap.add_argument("--duration", type=int, default=30, help="game seconds")
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--out", help="JSON output path (default: stdout only)")
-    ap.add_argument("--scratch", default=os.environ.get("MC2_LANE_SCRATCH", "F:/mc2-tmp/toy-measure"))
+    ap.add_argument("--scratch", default=os.environ.get("MC2_LANE_SCRATCH", "D:/mc2-tmp/toy-measure"))
     ap.add_argument("--watch", action="store_true")
     a = ap.parse_args()
     a.exe = str(Path(a.exe).resolve()); a.spv_dir = str(Path(a.spv_dir).resolve())
     a.res = tuple(int(v) for v in a.res.lower().split("x"))
     a.res = (a.res[0], a.res[1])
     if a.cwd is None:
-        a.cwd = os.environ.get("MC2_TOY_CWD") or (a.install if a.install else "F:/mc2-installs/pc-lane-03")  # drive-path: ok PC lane install default, overridden by --install / MC2_TOY_CWD
+        a.cwd = os.environ.get("MC2_TOY_CWD") or (a.install if a.install else "D:/mc2-installs/pc-lane-03")  # drive-path: ok PC lane install default, overridden by --install / MC2_TOY_CWD
     if a.watch:
         return watch(a)
     scratch = Path(a.scratch) / "measure"

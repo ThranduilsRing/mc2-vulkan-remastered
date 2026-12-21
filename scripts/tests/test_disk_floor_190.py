@@ -27,15 +27,15 @@ def pc_layout(monkeypatch):
     monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (30, 40, 10))
     monkeypatch.setattr(lane_slot, "LANE_INSTALLS", "A:/mc2-seed")
     monkeypatch.setattr(lane_slot, "MAIN_ROOT", "A:/Games/mc2-main")
-    monkeypatch.setattr(lane_slot, "INSTALLS", "F:/mc2-installs")
-    monkeypatch.setattr(lane_slot, "SCRATCH", "F:/mc2-tmp")
+    monkeypatch.setattr(lane_slot, "INSTALLS", "D:/mc2-installs")
+    monkeypatch.setattr(lane_slot, "SCRATCH", "D:/mc2-tmp")
 
 
 def test_one_floor_per_root_and_gc_never_below_it(pc_layout):
     assert lane_slot.acquire_floor("A:/mc2-seed") == 40              # max(installs 30, worktrees 40)
-    assert lane_slot.acquire_floor("F:/mc2-installs") == lane_slot.SCRATCH_FLOOR_GB
+    assert lane_slot.acquire_floor("D:/mc2-installs") == lane_slot.SCRATCH_FLOOR_GB
     assert lane_slot.gc_floor("A:/mc2-seed") == 40                   # == the acquire floor on A:
-    assert lane_slot.gc_floor("F:/mc2-installs") == 30               # F: unchanged (standing 30 GB floor)
+    assert lane_slot.gc_floor("D:/mc2-installs") == 30               # F: unchanged (standing 30 GB floor)
 
 
 def test_floor_refusal_is_machine_readable(pc_layout, monkeypatch):
@@ -114,13 +114,13 @@ def test_other_claim_failures_still_refuse(tmp_path):
 
 def test_watchdog_triggers_on_a_and_reports_each_drive(tmp_path):
     p = wd.Paths(tmp_path)
-    trig = wd.install_gc_triggers(floor_of=lambda r: 40 if str(r).upper().startswith("A:") else 30, roots=["F:/mc2-installs", "A:/mc2-seed"])
-    assert dict(trig) == {"F:": 40, "A:": 45}   # F: steady-state target 40; A: = floor 40 + 5
+    trig = wd.install_gc_triggers(floor_of=lambda r: 40 if str(r).upper().startswith("A:") else 30, roots=["D:/mc2-installs", "A:/mc2-seed"])
+    assert dict(trig) == {"D:": 40, "A:": 45}   # D: steady-state target 40; A: = floor 40 + 5
     runs = []
     runner = lambda: (runs.append(1), (0, "[lane_slot] gc freed 3.00 GB in 2 dirs"))[1]  # noqa: E731
-    wd.act_install_gc(p, NOW, runner=runner, pruner=lambda: 0, drafts=lambda: 0, triggers=trig, frees={"F:": 200, "A:": 200})
+    wd.act_install_gc(p, NOW, runner=runner, pruner=lambda: 0, drafts=lambda: 0, triggers=trig, frees={"D:": 200, "A:": 200})
     assert wd.act_install_gc(p, NOW + 400, runner=runner, pruner=lambda: 0, drafts=lambda: 0, triggers=trig,
-                             frees={"F:": 200, "A:": 46}) == (None, "install gc lease held")          # A: at 46: not low, 30 min lease holds
-    ok, txt = wd.act_install_gc(p, NOW + 400, runner=runner, pruner=lambda: 0, drafts=lambda: 2, triggers=trig, frees={"F:": 200, "A:": 35})
-    assert ok and "low-disk trigger A:" in txt and "A: free 35" in txt and "F: free 200" in txt and "draft worktrees dropped 2" in txt
+                             frees={"D:": 200, "A:": 46}) == (None, "install gc lease held")          # A: at 46: not low, 30 min lease holds
+    ok, txt = wd.act_install_gc(p, NOW + 400, runner=runner, pruner=lambda: 0, drafts=lambda: 2, triggers=trig, frees={"D:": 200, "A:": 35})
+    assert ok and "low-disk trigger A:" in txt and "A: free 35" in txt and "D: free 200" in txt and "draft worktrees dropped 2" in txt
     assert len(runs) == 2

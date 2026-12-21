@@ -900,7 +900,7 @@ def reap_zombie_lanes(q: Q, now: float, alive=None, release=None, count=None, sl
             keep[b["name"]] = first
             continue
         h = b["header"]
-        log = Path(os.environ.get("MC2_DISPATCH_LOGS", "F:/mc2-tmp/dispatch")) / f"{b['name']}.log"  # drive-path: ok
+        log = Path(os.environ.get("MC2_DISPATCH_LOGS", "D:/mc2-tmp/dispatch")) / f"{b['name']}.log"  # drive-path: ok
         try:
             quiet = min(first, log.stat().st_mtime)
         except OSError:
@@ -1152,7 +1152,7 @@ def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> t
     slot_lock.write(slot_path, "merge", "claude/" + window, brief=window, pid="starting", ops=q.ops, now=now)
     exe = shutil.which("claude") or "claude"
     pm = os.environ.get("MC2_DISPATCH_PERMISSION_MODE") or "auto"
-    scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "F:/mc2-tmp/dispatch"))  # drive-path: ok
+    scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "D:/mc2-tmp/dispatch"))  # drive-path: ok
     mode, why = merge_mode(q)
     specs, timedout = None, agent_timedout(q)
     if mode == "agent":
@@ -1272,7 +1272,7 @@ def real_claim(branch: str) -> tuple[bool, str]:
 
 
 def real_claim_pool(branch: str, name: str = "") -> tuple[bool, str]:
-    """A pool worktree (F:/mc2-tmp/wt-pool-NN) for a farm-host lane: its builds and games run on the laptop or Mac, so it takes no PC slot."""
+    """A pool worktree (D:/mc2-tmp/wt-pool-NN) for a farm-host lane: its builds and games run on the laptop or Mac, so it takes no PC slot."""
     live_hook("claim_pool")
     name = name or branch.split("/")[-1]
     rc, out = run(PY + [str(MAIN_ROOT / "tools" / "make_wt.py"), "claim", "--name", name, "--branch", branch, *branch_base_args(branch)], CLASS_LIMITS["impl"]["claim_s"], cwd=str(MAIN_ROOT))
@@ -1431,7 +1431,7 @@ def branch_holder(branch: str, git) -> tuple[str | None, str]:
 
 def handoff_branch(q: Q, branch: str, now: float, git=None, why: str = "") -> tuple[bool | None, str]:
     """12-17 12:52-13:31: MC1 lane 163 finished on the shared chain branch claude/mc1-port with 6 commits unpushed and the branch still checked
-    out in F:/mc2-tmp/wt-pool-01, so 164 (same branch, `after: 163`) was skipped 40 min as "branch claimed" while the branch_busy memo renewed.
+    out in D:/mc2-tmp/wt-pool-01, so 164 (same branch, `after: 163`) was skipped 40 min as "branch claimed" while the branch_busy memo renewed.
     When a READY brief names `branch` and no running lane does, the finished lane's tree that holds it (a pool root or mc2-slotNN) is handed
     off: push the branch to origin if it is ahead (never force), detach the tree (clean trees only), drop the branch_busy memo, one W135 line.
     A dirty tree or a failed push/detach raises alarm lane_branch_stranded naming the worktree and changes nothing.
@@ -1546,7 +1546,7 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
     model = h.get("model") or "sonnet"
     pm = h.get("permission-mode") or os.environ.get("MC2_DISPATCH_PERMISSION_MODE") or "auto"
     exe = shutil.which("claude") or "claude"
-    scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "F:/mc2-tmp/dispatch"))  # drive-path: ok
+    scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "D:/mc2-tmp/dispatch"))  # drive-path: ok
     started = datetime.fromtimestamp(now).isoformat(timespec="seconds")
     if not farm_host(b):   # the slot's lock record names this lane from before its brief moves until it finishes (scripts/slot_lock.py)
         slot_lock.write(slot_path, "lane", h["branch"], brief=b["name"], pid="starting", ops=q.ops, now=now)

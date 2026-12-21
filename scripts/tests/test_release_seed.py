@@ -2,7 +2,7 @@
 
 Hermetic: every case builds a fake install (tiny SPIR-V set plus a stub exe holding a 64-hex pipeline-source hash) and a manifest for it in
 tmp_path and computes the expected exe_def itself. One OPTIONAL integration case uses E:/mc2-live/proofs/update-012-a/recipes_recorded.bin and
-F:/mc2-installs/merge-gate, and skips when either is absent or the install is not the recorded build.
+D:/mc2-installs/merge-gate, and skips when either is absent or the install is not the recorded build.
 """
 import pathlib
 import re
@@ -19,7 +19,7 @@ import console_child  # noqa: E402
 import make_pipeline_seed as mps  # noqa: E402
 
 FIX = pathlib.Path("E:/mc2-live/proofs/update-012-a")
-CAND = pathlib.Path("F:/mc2-installs/merge-gate")
+CAND = pathlib.Path("D:/mc2-installs/merge-gate")
 SRC_HASH = "ab" * 32
 
 

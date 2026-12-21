@@ -51,7 +51,7 @@ def seed_install(source, target, hash_cache=None):
     """
     if hash_cache is None:
         lane = hashlib.sha256(str(Path(__file__).resolve().parents[1]).encode()).hexdigest()[:16]
-        hash_cache = Path('F:/mc2-tmp') / f'shared-data-sha256-{lane}.json'
+        hash_cache = Path('D:/mc2-tmp') / f'shared-data-sha256-{lane}.json'
     source, raw_target = Path(source).resolve(), Path(target).absolute()
     target = raw_target.resolve()
     if target != raw_target:

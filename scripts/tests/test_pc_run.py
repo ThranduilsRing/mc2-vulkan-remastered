@@ -503,13 +503,13 @@ def test_the_build_rows_log_keeps_the_ninja_and_deploy_output(tmp_path, monkeypa
 
 
 def test_installs_follow_the_lean_seed_onto_its_volume(tmp_path):
-    """12-17 02:02: _lean-seed moved to A:/mc2-seed (F: under its floor) behind a link at F:/mc2-installs/_lean-seed; make-isolated-deploy
+    """12-17 02:02: _lean-seed moved to A:/mc2-seed (F: under its floor) behind a link at D:/mc2-installs/_lean-seed; make-isolated-deploy
     refuses a cross-volume hardlink projection, so every new pc_run install on F: failed DEPLOY (main verify NO_VERDICT, merges blocked)."""
     same = tmp_path / "installs"
     (same / "_lean-seed").mkdir(parents=True)
     assert pc_run.lane_install_root(same) == same
-    assert pc_run.lane_install_root(Path("F:/mc2-installs"), real_seed=Path("A:/mc2-seed/_lean-seed")) == Path("A:/mc2-seed")
-    assert pc_run.lane_install_root(Path("F:/mc2-installs"), real_seed=Path("F:/mc2-installs/_lean-seed")) == Path("F:/mc2-installs")
+    assert pc_run.lane_install_root(Path("D:/mc2-installs"), real_seed=Path("A:/mc2-seed/_lean-seed")) == Path("A:/mc2-seed")
+    assert pc_run.lane_install_root(Path("D:/mc2-installs"), real_seed=Path("D:/mc2-installs/_lean-seed")) == Path("D:/mc2-installs")
 
 
 def _commit_file(repo, rel, text):

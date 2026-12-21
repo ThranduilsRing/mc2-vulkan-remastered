@@ -76,7 +76,7 @@ def main():
                    MC2_VK_POST_SCREENFX_SHADOW="0", MC2_CLOUD_SHADOW="0",
                    MC2_WIDTH="1920", MC2_HEIGHT="1080",
                    MC2_HOST_LEASE_TIMEOUT="1200",
-                   TMP="F:/mc2-tmp", TEMP="F:/mc2-tmp", TMPDIR="F:/mc2-tmp",
+                   TMP="D:/mc2-tmp", TEMP="D:/mc2-tmp", TMPDIR="D:/mc2-tmp",
                    MC2_SMOKE_ARTIFACT_ROOT=str(artifacts))
         with (output / f"{gpu.replace(' ', '-')}.log").open("w", encoding="utf-8") as log:
             result = subprocess.run([sys.executable, str(ROOT / "scripts/run_smoke.py"),

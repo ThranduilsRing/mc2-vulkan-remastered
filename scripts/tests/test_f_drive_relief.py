@@ -87,25 +87,25 @@ def test_acquire_budget_checks_the_lane_install_drive_not_full_f(monkeypatch):
     monkeypatch.delenv("MC2_MIN_FREE_GB", raising=False)
     monkeypatch.setattr(lane_slot, "LANE_INSTALLS", "A:/lane-installs")
     monkeypatch.setattr(lane_slot, "MAIN_ROOT", "A:/Games/mc2-main")
-    monkeypatch.setattr(lane_slot, "SCRATCH", "F:/mc2-tmp")
-    free = {"A": 100, "F": 21, "C": 50}
+    monkeypatch.setattr(lane_slot, "SCRATCH", "D:/mc2-tmp")
+    free = {"A": 100, "D": 21, "C": 50}
     monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=free[str(p)[0].upper()] * 2**30))
-    lane_slot.check_disk_budget()          # F: at 21 GiB no longer refuses a merge (12-17 DISPATCH-REFUSED merge-1217-042948)
-    free["F"] = 5
-    with pytest.raises(SystemExit, match=r"F: \(scratch\)"):
+    lane_slot.check_disk_budget()          # D: (was F:) at 21 GiB no longer refuses a merge (12-17 DISPATCH-REFUSED merge-1217-042948)
+    free["D"] = 5
+    with pytest.raises(SystemExit, match=r"D: \(scratch\)"):
         lane_slot.check_disk_budget()
-    free["F"], free["A"] = 21, 25
+    free["D"], free["A"] = 21, 25
     with pytest.raises(SystemExit, match=r"A: \(installs\)"):
         lane_slot.check_disk_budget()
 
 
 def test_new_lane_install_on_f_is_refused_with_the_lane_root_path(tmp_path):
     import deploy_payload as dp
-    f_root, a_root = "F:/mc2-installs", "A:/mc2-seed"
-    why = dp.misplaced_new_install("F:/mc2-installs/terrain-depth-prepass-default-on-1216", f_root, a_root)
+    f_root, a_root = "D:/mc2-installs", "A:/mc2-seed"
+    why = dp.misplaced_new_install("D:/mc2-installs/terrain-depth-prepass-default-on-1216", f_root, a_root)
     assert why and why.startswith("SKIP:") and "A:/mc2-seed/terrain-depth-prepass-default-on-1216" in why
-    assert dp.misplaced_new_install("F:/mc2-installs/merge-standing", f_root, a_root) is None          # merge installs stay on F:
-    assert dp.misplaced_new_install("F:/mc2-installs/merge-gate-candidate", f_root, a_root) is None
+    assert dp.misplaced_new_install("D:/mc2-installs/merge-standing", f_root, a_root) is None          # merge installs stay on F:
+    assert dp.misplaced_new_install("D:/mc2-installs/merge-gate-candidate", f_root, a_root) is None
     assert dp.misplaced_new_install("A:/mc2-seed/lane-x", f_root, a_root) is None
     assert dp.misplaced_new_install(str(tmp_path / "x"), str(tmp_path), str(tmp_path / "lane")) is None   # one volume: nothing to move
 

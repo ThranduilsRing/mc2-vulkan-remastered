@@ -31,7 +31,7 @@ judged) resumes the same frozen stack once (passing rows reuse their receipts), 
 `MERGE_RUN <window> ENV|CRASH` and shrinks nothing. No LLM merge agent ever (owner 12-17 10:11: "Either fast or fail and fix").
 
   py -3 tools/ops/merge_run.py --window merge-1216-153000 --repo A:/Games/mc2-slot02          # what the dispatcher runs (cwd = the slot)
-  py -3 tools/ops/merge_run.py --window merge-dry-1 --repo <slot> --no-push --install F:/mc2-installs/<other>   # measure: no queue change, no push
+  py -3 tools/ops/merge_run.py --window merge-dry-1 --repo <slot> --no-push --install D:/mc2-installs/<other>   # measure: no queue change, no push
 
 Exit: 0 pushed / nothing to do / --no-push green, 10 tip(s) handed back and the rest READY, 11 shrank (next window = merge_run on fewer tips), 12 BLOCKED on main red (a failing
 pytest id is red on origin/main too: no tip handed back, all READY; state/merge-blocked-main-red.json holds later windows until main moves or a new
@@ -101,7 +101,7 @@ FALLBACK_FILE = "merge-use-agent.json"   # retired (brief 191): merge_run never 
 # A failing pytest node id that is red on origin/main too is no tip's fault (merge-1217-011201/-025038/-035903: main reds in test_merge_speedups,
 # test_box_run_robust, test_laptop_host_env each handed back slang-s5 and cost a window). The ids run alone on a standing origin/main worktree (cached
 # per main sha in state/main-red/<sha>.json); a red one BLOCKS the window: every tip READY, state/BLOCKED_FILE holds the next windows until main moves.
-BASE_TREE = os.environ.get("MC2_MERGE_BASE_TREE", "F:/mc2-tmp/merge-base-tree")  # drive-path: ok fast scratch, one standing worktree
+BASE_TREE = os.environ.get("MC2_MERGE_BASE_TREE", "D:/mc2-tmp/merge-base-tree")  # drive-path: ok fast scratch, one standing worktree
 BLOCKED_FILE = "merge-blocked-main-red.json"
 RC_MAIN_RED = 12
 MAX_BASE_IDS = 40       # every failing id of a red board (130726 had 6; a red main after a bad tooling push can have dozens), cached per main sha

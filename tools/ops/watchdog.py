@@ -44,7 +44,7 @@ except ImportError:  # pragma: no cover - the live copy always finds main's scri
 CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
-    hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "F:/", "E:/"],  # drive-path: ok
+    hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "D:/", "E:/"],  # drive-path: ok
     qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, install_gc_gap_s=1800, install_gc_min_gap_s=300, install_gc_free_gb=40, install_gc_timeout=1500, orch_silent_s=1200, orch_reboot_grace_s=300,
     build_unexplained_window_s=4 * 3600,   # a cold/long build with no reason alarms for 4 h (or until acked)
 )
@@ -1055,7 +1055,7 @@ def install_gc_triggers(floor_of=None, roots=None) -> list:
             import lane_slot  # noqa: PLC0415
             floor_of, roots = floor_of or lane_slot.gc_floor, roots if roots is not None else lane_slot.install_roots()
         except Exception:  # noqa: BLE001 lane_slot unimportable: the old F:-only probe
-            return [("F:", CFG["install_gc_free_gb"])]  # drive-path: ok F: (installs) fallback probe
+            return [("D:", CFG["install_gc_free_gb"])]  # drive-path: ok F: (installs) fallback probe
     out = {}
     for r in roots:
         drive = os.path.splitdrive(os.path.abspath(str(r)))[0].upper()
@@ -1078,7 +1078,7 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None, pruner=None, fre
     now = now or now_s()
     triggers = install_gc_triggers() if triggers is None else triggers
     if frees is None:
-        frees = {d: (free_gb if free_gb is not None and d == "F:" else (None if free_gb is not None else _drive_free(d))) for d, _t in triggers}  # drive-path: ok F: legacy scalar
+        frees = {d: (free_gb if free_gb is not None and d in ("D:", "F:") else (None if free_gb is not None else _drive_free(d))) for d, _t in triggers}  # drive-path: ok F: legacy scalar
     lows = [d for d, t in triggers if frees.get(d) is not None and frees[d] < t]
     low = bool(lows)
     leases = [((p.state / "install-gc.min.until") if p else None, CFG["install_gc_min_gap_s"], True),
@@ -1099,7 +1099,7 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None, pruner=None, fre
     script = tools_dir() / "lane_slot.py"
     rc, out = (runner or (lambda: run(PY + [str(script), "gc"], CFG["install_gc_timeout"])))()
     pruned = ""
-    if pruner is None and runner is None:   # live tick: also prune leaked test scratch (2 h old) at the top of F:/mc2-tmp (12-17: ~600 dirs in 2 h)
+    if pruner is None and runner is None:   # live tick: also prune leaked test scratch (2 h old) at the top of D:/mc2-tmp (12-17: ~600 dirs in 2 h)
         try:
             if str(tools_dir()) not in sys.path:
                 sys.path.insert(0, str(tools_dir()))

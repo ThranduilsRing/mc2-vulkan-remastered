@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_smoke  # noqa: E402
 
-TGT = "F:/mc2-installs/a/mc2.exe"
+TGT = "D:/mc2-installs/a/mc2.exe"
 
 
 def _clock():
@@ -27,5 +27,5 @@ def test_still_alive_after_bound_is_returned():
 
 def test_foreign_install_does_not_wait():
     t, clock, nap = _clock()
-    got = run_smoke._wait_same_install_exit(TGT, lambda: [(2, "F:/mc2-installs/b/mc2.exe", "")], nap, clock, 60)
+    got = run_smoke._wait_same_install_exit(TGT, lambda: [(2, "D:/mc2-installs/b/mc2.exe", "")], nap, clock, 60)
     assert got == [] and t[0] == 0

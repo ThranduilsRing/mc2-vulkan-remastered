@@ -71,7 +71,7 @@ GOLDEN_WIN = "A:/Games/mc2-opengl/mc2-win64-v0.4c"
 # The install the determinism/saveload baselines were pinned on (read only here). The box golden's simulation-input archives and loose
 # files must equal it, or every determinism:* and saveload:* row is REFUSED by the data-fingerprint precheck (v0.4c carries an older
 # tgl.fst and extra loose files).
-FINGERPRINT_REF = "F:/mc2-installs/merge-gate"
+FINGERPRINT_REF = "D:/mc2-installs/merge-gate"
 _SSH_OPTS = ["-i", KEY, "-p", PORT, "-o", "LogLevel=ERROR", "-o", "ServerAliveInterval=30", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new", HOST]
 SSH = ["ssh", "-n", *_SSH_OPTS]        # -n: ssh must not swallow our stdin (every call that does not pipe a script in)
 SSH_STDIN = ["ssh", *_SSH_OPTS]        # the two calls that pipe the remote script in

@@ -5,7 +5,7 @@ crash dumps) on the archive HDD under E:/mc2-live only. scripts/smoke_lib/drive_
 roots and network/huge drives for FAST roots. Env: MC2_WRITE_DRIVE moves the FAST roots, MC2_BULK_ROOT the BULK ones."""
 import os
 
-WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "F:").rstrip("/\\")  # drive-path: ok PC FAST root (12-16 layout)
+WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "D:").rstrip("/\\")  # drive-path: ok PC FAST root (12-21: the F: SSD's volume came back as D:)
 BULK_ROOT = (os.environ.get("MC2_BULK_ROOT") or "E:/mc2-live").rstrip("/\\")  # drive-path: ok PC BULK root on the archive HDD (12-16 layout)
 BUILD_DRIVE = "A:"  # drive-path: ok PC build-side caches next to the slot worktrees (12-16 layout)
 INSTALL_ROOT = WRITE_DRIVE + "/mc2-installs"
@@ -15,11 +15,11 @@ SCRATCH_ROOT = WRITE_DRIVE + "/mc2-tmp"
 STRAY_ROOT = PROOF_ROOT + "/stray-diffs"
 ASSET_STORE_ROOT = BUILD_DRIVE + "/mc2-asset-store"
 COOK_CACHE_ROOT = BUILD_DRIVE + "/mc2-cook-cache"
-# 12-17: the 26 GB read-only seed lives on A: (F: is mostly the owner's data and ran under its 30 GB floor). F:/mc2-installs/_lean-seed is a
+# 12-17: the 26 GB read-only seed lives on A: (F: is mostly the owner's data and ran under its 30 GB floor). D:/mc2-installs/_lean-seed is a
 # junction to it so tools that still spell the old path (merge_gate CANDIDATE_SEED) keep working. MC2_LEAN_SEED overrides.
 LEAN_SEED_ROOT = (os.environ.get("MC2_LEAN_SEED") or BUILD_DRIVE + "/mc2-seed/_lean-seed").replace("\\", "/").rstrip("/")
 # 12-17: NEW lane installs live next to the seed (make-isolated-deploy hardlinks from it and refuses a cross-volume projection; tools/pc_run.py
-# lane_install_root()). F:/mc2-installs keeps only the merge installs (merge-standing, merge-gate*) and legacy lane installs. MC2_LANE_INSTALL_ROOT overrides.
+# lane_install_root()). D:/mc2-installs keeps only the merge installs (merge-standing, merge-gate*) and legacy lane installs. MC2_LANE_INSTALL_ROOT overrides.
 LANE_INSTALL_ROOT = (os.environ.get("MC2_LANE_INSTALL_ROOT") or os.path.dirname(LEAN_SEED_ROOT)).replace("\\", "/").rstrip("/")
 INSTALL_FLOOR_GB = 30   # a new install never takes its drive under this (owner floor; F: and A: both)
 MERGE_GATE_INSTALL = INSTALL_ROOT + "/merge-gate"

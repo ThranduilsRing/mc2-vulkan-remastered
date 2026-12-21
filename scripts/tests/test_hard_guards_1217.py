@@ -140,7 +140,7 @@ def test_lane_own_acquire_and_lock_record_lifecycle(tmp_path, monkeypatch):
     assert slot_lock.lane_owner("A:/Games/mc2-slot04", now=T_LAUNCH + 60)
     assert slot_lock.lane_owner("A:/Games/mc2-slot04", now=T_LAUNCH + slot_lock.STARTING_GRACE_S + 1) is None
     assert slot_lock.slot_allowed("A:/Games/mc2-slot01", MERGE) and not slot_lock.slot_allowed("A:/Games/mc2-slot03", MERGE)
-    assert not slot_lock.slot_allowed("A:/Games/mc2-slot02", "claude/lane") and slot_lock.slot_allowed("F:/mc2-tmp/wt-pool-01", MERGE)
+    assert not slot_lock.slot_allowed("A:/Games/mc2-slot02", "claude/lane") and slot_lock.slot_allowed("D:/mc2-tmp/wt-pool-01", MERGE)
 
 
 def test_incident2_zombie_lanes_are_reaped_and_requeued_without_losing_commits(tmp_path, monkeypatch):

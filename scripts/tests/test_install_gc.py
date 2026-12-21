@@ -37,9 +37,9 @@ def test_protected_names_are_never_transient_and_shared(name):
 
 
 def test_holders_matches_exe_cwd_and_cmdline_with_boundary():
-    inst = "F:/mc2-installs/lane-x"
-    inv = [(1, ["F:\\mc2-installs\\lane-x\\mc2.exe"]), (2, ["python", "cap.py", "--install", "F:/mc2-installs/lane-x"]),
-           (3, ["F:/mc2-installs/lane-xyz/mc2.exe"]), (4, ["C:/other.exe"]), (5, ["x", '"F:/mc2-installs/lane-x/mods"'])]
+    inst = "D:/mc2-installs/lane-x"
+    inv = [(1, ["D:\\mc2-installs\\lane-x\\mc2.exe"]), (2, ["python", "cap.py", "--install", "D:/mc2-installs/lane-x"]),
+           (3, ["D:/mc2-installs/lane-xyz/mc2.exe"]), (4, ["C:/other.exe"]), (5, ["x", '"D:/mc2-installs/lane-x/mods"'])]
     assert install_gc.holders(inst, inv) == [1, 2, 5]
 
 

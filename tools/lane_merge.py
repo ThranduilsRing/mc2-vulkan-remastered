@@ -10,10 +10,10 @@ staged files into the merge commit.
 Usage:
   py -3 tools/lane_merge.py --precheck <tip> [--with-link]
       fast early filter (minutes): virtual nifty merge conflicts, 5 ratchets, callers refresh+check, Python suites,
-      per-stage seconds table; runs in a disposable clone under F:/mc2-tmp, never inside the main worktree.
+      per-stage seconds table; runs in a disposable clone under D:/mc2-tmp, never inside the main worktree.
       No native build: --batch --verify full and the gate still build everything. --with-link additionally links
       mc2, mc2fx, mc2fx_preview incrementally in a persistent warm worktree ($MC2_PRECHECK_TREE, default
-      F:/mc2-installs/_precheck/tree, exclusive lock; the first run is a one-time cold build).
+      D:/mc2-installs/_precheck/tree, exclusive lock; the first run is a one-time cold build).
   py -3 tools/lane_merge.py <sha-or-branch> [--message "..."] [--dry-run]
   py -3 tools/lane_merge.py --batch A B C [--dry-run]   check each tip, tighten/regenerate once after the batch,
                                                         the build + doctest verify (step e) once at the end
@@ -1690,7 +1690,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--base", help="--lint/--precheck merge target (default: active/documented play branch, then nifty)")
     ap.add_argument("--with-link", action="store_true",
                     help="with --precheck: also link mc2, mc2fx, mc2fx_preview incrementally in the warm tree "
-                         "($MC2_PRECHECK_TREE, default F:/mc2-installs/_precheck/tree; first use is a one-time cold build)")
+                         "($MC2_PRECHECK_TREE, default D:/mc2-installs/_precheck/tree; first use is a one-time cold build)")
     ap.add_argument("--no-receipt-check", action="store_true", help="compatibility no-op; precheck receipts are informational")
     ap.add_argument("--owner-skip-finish-receipts", metavar="OWNER_QUOTE", default="",
                     help="compatibility no-op; lane_finish_check receipts are not required (owner 12-03)")
@@ -1699,7 +1699,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--no-link", action="store_true", help="with --precheck: skip the link even when the tip changes compiled inputs")
     ap.add_argument("--no-sim-rows", action="store_true", help="compatibility no-op; precheck never runs games")
     ap.add_argument("--sim-install", help="compatibility no-op; precheck never runs games")
-    ap.add_argument("--install", help="with --pre-gate: read-only install to fingerprint (default F:/mc2-installs/merge-gate)")
+    ap.add_argument("--install", help="with --pre-gate: read-only install to fingerprint (default D:/mc2-installs/merge-gate)")
     ap.add_argument("--pre-gate", action="store_true",
                     help="at the merged HEAD run the real regenerate-all (lists the changed files; commit them once), "
                          "check-background-launch, gate_gen --check and cxx17; all run, one PRE-GATE PASS/FAIL line; --root picks the tree")

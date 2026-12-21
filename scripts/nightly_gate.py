@@ -27,7 +27,7 @@ PROOF_ROOT = (PROOF_ROOT + '/merge-gate')
 # The ref the nightly tests. It WAS the pin "claude/play-1113" (= 12eec0e499, Dec 3): the 12-13 07:05 PC fallback checked that out
 # while the tool tree ran from origin/main, so merge_gate.py rejected the stage list. Now the integration ref (origin/main).
 NIFTY = integration_ref.name()
-TMP_DIR = "F:/mc2-tmp"
+TMP_DIR = "D:/mc2-tmp"
 LEASE_WAIT_S = 10 * 60
 CPU_ROWS = ("deploy", "contracts", "harnesses")   # no game launch: these still run when the host lease stays held
 

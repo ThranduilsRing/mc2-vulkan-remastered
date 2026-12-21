@@ -50,10 +50,10 @@ def names(procs):
 
 def test_classification_lane_vs_owner_vs_protected():
     assert bf.is_lane_build_root("cl.exe", f"cl.exe /c {LANE}\\a.cpp", "")
-    assert bf.is_lane_build_root("link.exe", "link.exe", "f:\\mc2-tmp\\x\\build")
+    assert bf.is_lane_build_root("link.exe", "link.exe", "d:\\mc2-tmp\\x\\build")
     assert bf.is_lane_build_root("ninja.exe", "ninja", "A:/Games/mc2-wt-sep-movers-fx/build64")
     assert bf.is_lane_build_root("python.exe", "python -m pytest scripts/tests", "A:/Games/mc2-slot05")
-    assert bf.is_lane_build_root("clang-cl.exe", "clang-cl x", "F:/mc2-tmp/lane/wt-pool3")
+    assert bf.is_lane_build_root("clang-cl.exe", "clang-cl x", "D:/mc2-tmp/lane/wt-pool3")
     assert not bf.is_lane_build_root("cl.exe", f"cl.exe {OWNER}\\a.cpp", OWNER)                 # owner's build
     assert not bf.is_lane_build_root("python.exe", "python gate.py", LANE)                      # not pytest
     assert not bf.is_lane_build_root("git.exe", "git status", LANE)

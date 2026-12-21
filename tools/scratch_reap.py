@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """scratch_reap.py -- delete a lane slot's own scratch, or one legacy E:/mc2-tmp-<name> dir. Dry run unless --apply.
 
-  py -3 tools/scratch_reap.py <slot|slot05|5> [--apply]     # E:/mc2-tmp/<slotNN>/ and F:/mc2-tmp/<slotNN>/
+  py -3 tools/scratch_reap.py <slot|slot05|5> [--apply]     # E:/mc2-tmp/<slotNN>/ and D:/mc2-tmp/<slotNN>/
   py -3 tools/scratch_reap.py --legacy <path> [--apply]      # one allow-listed legacy E:/mc2-tmp-<name> dir
   py -3 tools/scratch_reap.py --legacy-list [--dry-run|--apply]   # every allow-listed legacy dir: size, owner lane, verdict
-  py -3 tools/scratch_reap.py --test-scratch [--hours 2] [--apply] # leaked test/tool temp dirs at the top of F:/mc2-tmp older than --hours
+  py -3 tools/scratch_reap.py --test-scratch [--hours 2] [--apply] # leaked test/tool temp dirs at the top of D:/mc2-tmp older than --hours
 
 Deletes only: <root>/<slotNN> under the two scratch roots, or a name in LEGACY. Refuses (and prints why): anything outside those,
 the archive, owner-test-*, v0.4/v0.4c, A:/Games/mc2-opengl, a worktree, a slot with a live (registry-claimed) lane, and any tree

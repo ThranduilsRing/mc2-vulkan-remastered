@@ -17,7 +17,7 @@ Rules it enforces (lane-rules 6 and the owner's GPU discipline):
     slot around it. A wait over --lock-wait seconds (default 600 = the 10 minute lane rule) ends the row as LOCK_TIMEOUT 76.
     Builds, unit, lint, pytest and analysis hold nothing.
   * Build width = scripts/pc_profile.py (4 jobs at 8 cores, 14 at 16); override with -j / MC2_BUILD_JOBS.
-  * The lane install is F:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
+  * The lane install is D:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
 
 Rows (same grammar as tools/box_run.py):
   build | lint | contracts | pytest[:args] | unit[:<only>] | unit-san | cpu:<cmd> | sh:<cmd> | gpu:<cmd> | bm:...
@@ -64,7 +64,7 @@ import pc_profile  # noqa: E402
 from smoke_lib import host_lease  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
-INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "F:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
+INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "D:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
 SEED = INSTALL_ROOT / "_lean-seed"
 
 
@@ -751,7 +751,7 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
     ref, _, marks = body.partition("=")
     marks = marks or AB_MARKS
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
-    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"F:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
+    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"D:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
     ainst = ctx.install.parent / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     made_wt = not (wt / ".git").exists()
