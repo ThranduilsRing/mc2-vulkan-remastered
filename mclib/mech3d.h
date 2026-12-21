@@ -677,7 +677,6 @@ class Mech3DAppearance: public ObjectAppearance
 		// take the arm); submitArmGpu hands the arm to the mech batcher at render time. False = the CPU fallback draws it.
 		void poseArmForDraw (TG_MultiShape* arm);
 		bool submitArmGpu (TG_MultiShape* arm, float haze);
-		bool submitBodyGpu (uint32_t gpuHighlightARGB, uint32_t extraRenderFlags);   // 649c: extraRenderFlags may carry kMechRenderFlagShadowOnly
 		virtual long renderShadows (void);
 
 		virtual void updateFootprints (void);
