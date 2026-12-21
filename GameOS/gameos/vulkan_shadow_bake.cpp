@@ -300,6 +300,7 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
         if (++waitFrames_ < kMaxAlphaWaitFrames) return std::nullopt;
         if (!loggedWait_) { loggedWait_ = true; blog("the alpha-ON array never arrived: baking with foliage casters opaque."); }
     }
+    if (mc2shadow::deferBakeForAlpha(heldAlphaMode_, !set.entries().empty(), in.alphaReady, in.alphaAbsent)) return std::nullopt;
     int side = 0;
     float halfMap = 0.0f;
     gos_GetTerrainChunkGridInfo(&side, &halfMap);

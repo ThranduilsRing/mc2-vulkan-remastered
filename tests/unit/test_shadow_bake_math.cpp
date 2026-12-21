@@ -430,6 +430,14 @@ TEST_CASE("shadow bake: a one-frame alpha dropout does not change the bake key i
     CHECK(held == withAlpha);
 }
 
+TEST_CASE("shadow bake: a held alpha key never bakes opaque while the array is down") {
+    CHECK(deferBakeForAlpha(2u, true, false, false));
+    CHECK_FALSE(deferBakeForAlpha(2u, true, true, false));    // array back: bake proceeds
+    CHECK_FALSE(deferBakeForAlpha(1u, true, false, false));   // never reached alpha: the opaque fallback is the key
+    CHECK_FALSE(deferBakeForAlpha(2u, true, false, true));    // map has no alpha array
+    CHECK_FALSE(deferBakeForAlpha(2u, false, false, false));  // no casters
+}
+
 TEST_CASE("shadow bake: a dirty batch is retired after a full frame ring") {
     CHECK(incRetireEpochs(3) >= 3);
 }
