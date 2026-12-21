@@ -1,3 +1,4 @@
+// Sound API of the game OS layer: sampled resources, 32 mixer channels, streamed music and the video PCM feed.
 #include "Platform/VideoAudio.hpp"
 #include "mc2_czstring.h"
 #include "gameos.hpp"
@@ -7,6 +8,7 @@
 #include "gos_profiler.h"
 #include "wav_worker.h"
 #include "diagnostic_trace.h"
+#include "gameos_sound_mix.h"
 #include <memory>
 #include <climits>
 #include <utility>
@@ -29,659 +31,559 @@
 #if defined(_MSC_VER)
 #include <intrin.h>
 #endif
-static const DWORD INVALID_AUDIO_ID = -1;
-static const DWORD MAX_VOLUME = 254;
 
-class gosAudio {
+namespace {
 
-    public:
+constexpr int kChannelCount = 32;
+constexpr int kSilenceCarrierBytes = 4096;
+constexpr float kStartTrackGain = 50.0f / 128.0f;
 
-        static gosAudio* makeAudio(SDL_AudioFormat fmt, int channels, int freq, std::shared_ptr<uint8_t[]> pdata, uint32_t size) {
-            gosAudio* audio = new gosAudio(fmt, channels, freq, std::move(pdata), size);
-            if (size) {
-                const SDL_AudioSpec spec{fmt, channels, freq};
-                audio->decoded.reset(MIX_LoadRawAudio(nullptr, audio->pdata_.get(), size, &spec));
-            }
-            return audio;
-        }
+// One loaded sound: either decoded PCM, a decode still in flight, or a silent carrier for a music stream.
+struct SoundResource {
+    std::unique_ptr<MusicStream> stream;
+    std::string musicPath;
+    std::string sourcePath;
+    size_t admissionId = 0;
+    WavDelivery pending;
+    WavChunk decoded{nullptr, MIX_DestroyAudio};
 
-        static void destroyAudio(gosAudio* paudio) {
-            delete paudio;
-        }
-
-    private:
-
-        gosAudio(SDL_AudioFormat fmt, int channels, int freq, std::shared_ptr<uint8_t[]> pdata, uint32_t size):
-            fmt_(fmt),
-            channels_(channels),
-            freq_(freq),
-            pdata_(std::move(pdata)),
-            len_(size)
-            {
-            }
-
-        ~gosAudio() {
-            pdata_.reset();
-        }
-
-        SDL_AudioFormat fmt_;
-        int channels_;
-        int freq_;
-        std::shared_ptr<uint8_t[]> pdata_;
-        uint32_t len_;
-
-    public:
-        const std::shared_ptr<uint8_t[]>& data() const { return pdata_; }
-        std::unique_ptr<MusicStream> stream;
-        std::string musicPath;
-        std::string sourcePath;
-        size_t admissionId = 0;
-        WavDelivery pending;
-        WavChunk decoded{nullptr, MIX_DestroyAudio};
-        bool admit() {
-            if (!pending.future.valid()) return true;
-            if (!pending.take(decoded)) return false;
-            return true;
-        }
-
-};
-
-class SoundEngine {
-
-    public:
-        // Catalog entries are paths only; only active slots own bounded PCM queues.
-        std::unordered_set<std::string> musicPaths;
-        std::array<std::unique_ptr<MusicStream>, 32> channelStreams;
-        std::array<bool, 32> waiting{};
-        std::array<gosAudio_PlayMode, 32> waitingMode{};
-        std::unique_ptr<WavWorker> wavWorker;
-        SoundEngine():frequency_(0), format_(SDL_AUDIO_UNKNOWN), channels_(0), chunksize_(0), is_initialized_(false) {}
-        std::array<const void*, 32> startCaller{};
-        bool init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo, std::string_view preferredDevice = {});
-        void destroy();
-
-        size_t addAudio(gosAudio* audio) {
-            gosASSERT(audio);
-            audio->admissionId = nextAdmissionId_++;
-            audioList_.push_back(audio);
-            return audioList_.size()-1;
-        }
-
-        gosAudio* getAudio(DWORD audio_id) {
-            // TODO: return default audio
-            if(audio_id == INVALID_AUDIO_ID) {
-                return nullptr;
-            }
-            gosASSERT(audioList_.size() > audio_id);
-            gosASSERT(audioList_[audio_id] != 0);
-            return audioList_[audio_id];
-        }
-
-        void deleteAudio(gosAudio* audio) {
-            gosAudio::destroyAudio(audio);
-            std::vector<gosAudio*>::iterator it = std::remove(audioList_.begin(), audioList_.end(), audio);
-            audioList_.erase(it, audioList_.end());
-        }
-
-        SDL_AudioFormat getFormat() const { return format_; }
-        bool isFloat() const { return format_ == SDL_AUDIO_F32; }
-        int getNumChannels() const { return channels_; }
-        int getFrequency() const { return frequency_; }
-
-        gosAudio_ChannelInfo* getChannelsInfo() { return channel_info_; }
-        const gosAudio_ChannelInfo* getChannelsInfo() const { return channel_info_; }
-
-        gosAudio_ChannelInfo* getChannel(int i) {
-            gosASSERT(i<NUM_CHANNELS); return &channel_info_[i];
-        }
-        const gosAudio_ChannelInfo* getChannel(int i) const {
-            gosASSERT(i<NUM_CHANNELS); return &channel_info_[i];
-        }
-
-        bool needsConversion(int format, int channels, int freq) const {
-            return format != format_ || channels != channels_ || freq != frequency_;
-        }
-
-        void setBackgroundMute(bool on) { focusMute_.enabled = on; }
-        void focusTick(bool unfocused) {
-            if (!mixer) return;
-            const float g = focusMute_.update(unfocused, MIX_GetMixerGain(mixer));
-            if (g >= 0.0f) MIX_SetMixerGain(mixer, g);
-        }
-
-        MIX_Mixer* mixer = nullptr;
-        std::array<MIX_Track*, 32> tracks{};
-        static const int NUM_CHANNELS = 32;
-    private:
-        AudioFocusMute focusMute_;
-        std::vector<gosAudio*> audioList_;
-        size_t nextAdmissionId_ = 0;
-        int frequency_; // Hz
-        SDL_AudioFormat format_; // see SDL_audio.h
-        int channels_; // mono/stereo
-        int chunksize_;
-
-        bool is_initialized_;
-
-        gosAudio_ChannelInfo channel_info_[NUM_CHANNELS];
-
-};
-
-
-static void listPlaybackDevices(std::vector<SDL_AudioDeviceID>& ids, std::vector<std::string>& names) {
-    int count = 0;
-    SDL_AudioDeviceID* devs = SDL_GetAudioPlaybackDevices(&count);
-    for (int i = 0; devs && i < count; ++i) {
-        const char* n = SDL_GetAudioDeviceName(devs[i]);
-        ids.push_back(devs[i]);
-        names.push_back(n ? n : "");
+    // True once the decoded audio is available (or nothing was pending).
+    bool ready()
+    {
+        return !pending.future.valid() || pending.take(decoded);
     }
-    SDL_free(devs);
+};
+
+struct DeviceList {
+    std::vector<SDL_AudioDeviceID> ids;
+    std::vector<std::string> names;
+};
+
+DeviceList enumeratePlayback()
+{
+    DeviceList out;
+    int found = 0;
+    SDL_AudioDeviceID* raw = SDL_GetAudioPlaybackDevices(&found);
+    if (raw) {
+        for (int k = 0; k < found; ++k) {
+            const char* label = SDL_GetAudioDeviceName(raw[k]);
+            out.ids.push_back(raw[k]);
+            out.names.emplace_back(label ? label : "");
+        }
+    }
+    SDL_free(raw);
+    return out;
 }
 
-bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo, std::string_view preferredDevice) {
+const void* callerAddress()
+{
+#if defined(_MSC_VER)
+    return _ReturnAddress();
+#else
+    return __builtin_return_address(0);
+#endif
+}
 
-    if(!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+}  // namespace
+
+class SoundEngine {
+public:
+    static const int NUM_CHANNELS = kChannelCount;
+
+    // Catalog entries are paths only; only active slots own bounded PCM queues.
+    std::unordered_set<std::string> musicPaths;
+    std::array<std::unique_ptr<MusicStream>, kChannelCount> channelStreams;
+    std::array<bool, kChannelCount> waiting{};
+    std::array<gosAudio_PlayMode, kChannelCount> waitingMode{};
+    std::array<const void*, kChannelCount> startCaller{};
+    std::array<MIX_Track*, kChannelCount> tracks{};
+    std::unique_ptr<WavWorker> wavWorker;
+    MIX_Mixer* mixer = nullptr;
+
+    bool init(int frequency, bool stereo, std::string_view preferredDevice);
+    void destroy();
+
+    SoundResource* adopt(SoundResource* res)
+    {
+        gosASSERT(res);
+        res->admissionId = admissionCounter_++;
+        resources_.push_back(res);
+        return res;
+    }
+
+    void release(SoundResource* res)
+    {
+        delete res;
+        resources_.erase(std::remove(resources_.begin(), resources_.end(), res), resources_.end());
+    }
+
+    SDL_AudioFormat sampleFormat() const { return SDL_AUDIO_F32; }
+    bool floatSamples() const { return outFormat_ == SDL_AUDIO_F32; }
+    int channelsOut() const { return outChannels_; }
+    int rateOut() const { return outRate_; }
+
+    gosAudio_ChannelInfo* channel(int index)
+    {
+        gosASSERT(index < NUM_CHANNELS);
+        return &slots_[index];
+    }
+    gosAudio_ChannelInfo* allChannels() { return slots_; }
+
+    void setBackgroundMute(bool on) { focus_.enabled = on; }
+    void focusTick(bool unfocused)
+    {
+        if (!mixer) return;
+        const float next = focus_.update(unfocused, MIX_GetMixerGain(mixer));
+        if (next >= 0.0f) MIX_SetMixerGain(mixer, next);
+    }
+
+private:
+    AudioFocusMute focus_;
+    std::vector<SoundResource*> resources_;
+    size_t admissionCounter_ = 0;
+    int outRate_ = 0;
+    SDL_AudioFormat outFormat_ = SDL_AUDIO_UNKNOWN;
+    int outChannels_ = 0;
+    gosAudio_ChannelInfo slots_[kChannelCount];
+};
+
+bool SoundEngine::init(int frequency, bool stereo, std::string_view preferredDevice)
+{
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         STOP(("Failed to initialize SoundEngine: MSDL_InitSubSystem: %s\n", SDL_GetError()));
     }
+    if (!MIX_Init()) {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        return false;
+    }
+    const auto bailOut = [&]() {
+        if (mixer) { MIX_DestroyMixer(mixer); mixer = nullptr; }
+        MIX_Quit();
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        return false;
+    };
 
-    if (!MIX_Init()) { SDL_QuitSubSystem(SDL_INIT_AUDIO); return false; }
-    SDL_AudioSpec requested{SDL_AUDIO_F32, b_stereo ? 2 : 1, (std::min)(frequency, 48000)};
-    SDL_AudioDeviceID deviceId = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+    SDL_AudioDeviceID device = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
     if (!preferredDevice.empty()) {
-        std::vector<SDL_AudioDeviceID> ids;
-        std::vector<std::string> names;
-        listPlaybackDevices(ids, names);
-        const auto pick = audioPickDevice(names, preferredDevice);
-        if (pick) deviceId = ids[*pick];
-        else MC2_LOG(Audio, Warn, "Audio device '{}' not found, using the default device", preferredDevice);
+        const DeviceList devices = enumeratePlayback();
+        if (const auto chosen = audioPickDevice(devices.names, preferredDevice))
+            device = devices.ids[*chosen];
+        else
+            MC2_LOG(Audio, Warn, "Audio device '{}' not found, using the default device", preferredDevice);
     }
-    mixer = MIX_CreateMixerDevice(deviceId, &requested);
+
+    SDL_AudioSpec want{SDL_AUDIO_F32, stereo ? 2 : 1, (std::min)(frequency, 48000)};
+    mixer = MIX_CreateMixerDevice(device, &want);
     if (!mixer) {
-        requested.format = SDL_AUDIO_S16;
-        mixer = MIX_CreateMixerDevice(deviceId, &requested);
+        want.format = SDL_AUDIO_S16;
+        mixer = MIX_CreateMixerDevice(device, &want);
     }
-    if (!mixer) { MIX_Quit(); SDL_QuitSubSystem(SDL_INIT_AUDIO); return false; }
-    SDL_AudioSpec actual{};
-    if (!MIX_GetMixerFormat(mixer, &actual)) { MIX_DestroyMixer(mixer); mixer = nullptr; MIX_Quit(); SDL_QuitSubSystem(SDL_INIT_AUDIO); return false; }
-    mc2::fmt::print_out("Opened audio: {} Hz, {} channels, format {}\n", actual.freq, actual.channels, SDL_GetAudioFormatName(actual.format));
-    frequency_ = actual.freq;
-    format_ = SDL_AUDIO_F32; // track callbacks and worker PCM are float32
-    channels_ = actual.channels;
-    for (auto& track : tracks) {
-        track = MIX_CreateTrack(mixer);
-        if (!track) { destroy(); return false; }
-        MIX_SetTrackGain(track, 50.0f / 128.0f);
+    if (!mixer) return bailOut();
+
+    SDL_AudioSpec got{};
+    if (!MIX_GetMixerFormat(mixer, &got)) return bailOut();
+    mc2::fmt::print_out("Opened audio: {} Hz, {} channels, format {}\n", got.freq, got.channels,
+        SDL_GetAudioFormatName(got.format));
+    outRate_ = got.freq;
+    outFormat_ = SDL_AUDIO_F32;   // track callbacks and worker PCM are float32
+    outChannels_ = got.channels;
+
+    for (MIX_Track*& t : tracks) {
+        t = MIX_CreateTrack(mixer);
+        if (!t) { destroy(); return false; }
+        MIX_SetTrackGain(t, kStartTrackGain);
     }
     wavWorker = std::make_unique<WavWorker>();
-    memset(&channel_info_, 0, sizeof(channel_info_));
-    for(auto & i : channel_info_) {
-        i.ePlayMode = gosAudio_Stop;
-        //Mix_Volume(i, 127);
-    }
-
+    std::fill(std::begin(slots_), std::end(slots_), gosAudio_ChannelInfo{});
+    for (auto& slot : slots_) slot.ePlayMode = gosAudio_Stop;
     return true;
 }
 
-void SoundEngine::destroy() {
-
+void SoundEngine::destroy()
+{
     wavWorker.reset();
-
-    for(int i=0; i<NUM_CHANNELS;++i) {
-        MIX_StopTrack(tracks[i], 0);
-        MIX_DestroyTrack(tracks[i]);
-        tracks[i] = nullptr;
-        channelStreams[i].reset();
+    for (int n = 0; n < NUM_CHANNELS; ++n) {
+        MIX_StopTrack(tracks[n], 0);
+        MIX_DestroyTrack(tracks[n]);
+        tracks[n] = nullptr;
+        channelStreams[n].reset();
     }
-
-    std::vector<gosAudio*>::iterator it = audioList_.begin();
-    for(;it!=audioList_.end();++it) {
-            gosAudio::destroyAudio(*it);
-    }
-    audioList_.clear();
+    for (SoundResource* res : resources_) delete res;
+    resources_.clear();
     musicPaths.clear();
 
     MIX_DestroyMixer(mixer);
     mixer = nullptr;
     MIX_Quit();
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
-
-    is_initialized_ = false;
 }
 
 SoundEngine* g_sound_engine = nullptr;
 MIX_Mixer* gosAudio_GetMixer() { return g_sound_engine ? g_sound_engine->mixer : nullptr; }
 MIX_Track* gosAudio_GetTrack(int channel) { return g_sound_engine ? g_sound_engine->tracks[channel] : nullptr; }
 
-////////////////////////////////////////////////////////////////////////////////
-// possibly pass parameters
-bool gos_CreateAudioOn(std::string_view preferredDevice) {
-    if(!g_sound_engine) {
-        auto engine = std::make_unique<SoundEngine>();
-        if (!engine->init(48000, true, true, true, preferredDevice))
-            return false;
-        g_sound_engine = engine.release();
-    }
+bool gos_CreateAudioOn(std::string_view preferredDevice)
+{
+    if (g_sound_engine) return true;
+    auto fresh = std::make_unique<SoundEngine>();
+    if (!fresh->init(48000, true, preferredDevice)) return false;
+    g_sound_engine = fresh.release();
     return true;
 }
 
 bool gos_CreateAudio() { return gos_CreateAudioOn({}); }
 
 // Per-frame: applies the background-mute edge. Default off, so behaviour is unchanged.
-void gosAudio_FocusTick(bool unfocused) {
+void gosAudio_FocusTick(bool unfocused)
+{
     if (g_sound_engine) g_sound_engine->focusTick(unfocused);
 }
-void gosAudio_SetBackgroundMute(bool on) { if (g_sound_engine) g_sound_engine->setBackgroundMute(on); }
+
+void gosAudio_SetBackgroundMute(bool on)
+{
+    if (g_sound_engine) g_sound_engine->setBackgroundMute(on);
+}
+
 // Names of the playback devices the system offers now (the options screen lists them; the saved name is read at startup).
-std::vector<std::string> gosAudio_PlaybackDeviceNames() {
-    std::vector<SDL_AudioDeviceID> ids;
-    std::vector<std::string> names;
-    listPlaybackDevices(ids, names);
-    return names;
+std::vector<std::string> gosAudio_PlaybackDeviceNames()
+{
+    return enumeratePlayback().names;
 }
 
-////////////////////////////////////////////////////////////////////////////////
-void gos_DestroyAudio() {
-    if(g_sound_engine) {
-        g_sound_engine->destroy();
-        delete g_sound_engine;
-        g_sound_engine = nullptr;
-    }
+void gos_DestroyAudio()
+{
+    if (!g_sound_engine) return;
+    g_sound_engine->destroy();
+    delete g_sound_engine;
+    g_sound_engine = nullptr;
 }
 
-//////////////////////////////////////////////////////////////////////////////////
-// Creates a resource to be played later
-//
-void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_ResourceType res_type, mc2::czstring file_name, gosAudio_Format* ga_wf, void* data, int size, bool only2D)
+// Registers a sound for later playback. Sampled data is copied and converted on the worker; a
+// streamed file either opens at once (music catalog) or is decoded on the worker.
+void __stdcall gosAudio_CreateResource(HGOSAUDIO* out, enum gosAudio_ResourceType kind, mc2::czstring file,
+    gosAudio_Format* fmt, void* data, int size, bool /*only2D*/)
 {
     ZoneNamedN(createResourceZone, "Audio.CreateResource", true);
-    gosASSERT(hgosaudio);
-    if(!g_sound_engine) { *hgosaudio = nullptr; return; }   // --headless: no audio engine
-    gosASSERT((res_type == gosAudio_UserMemory && data && ga_wf) || (res_type == gosAudio_StreamedFile && file_name));
+    gosASSERT(out);
+    SoundEngine* eng = g_sound_engine;
+    if (!eng) { *out = nullptr; return; }   // --headless: no audio engine
+    gosASSERT((kind == gosAudio_UserMemory && data && fmt) || (kind == gosAudio_StreamedFile && file));
 
-	//WORD  wFormatTag;				// Waveform-audio format type. 1=PCM, 2=Microsoft ADPCM.
-	//WORD  nChannels; 				// 1=Mono, 2=Stereo.
-    //DWORD nSamplesPerSec;			// Sample rate, 11025Hz, 22050Hz or 44100Hz.
-	//DWORD nAvgBytesPerSec;          // Normally, nBlockAlign * nSamplesPerSec
-	//WORD  nBlockAlign; 				// Normally, wBitsPerSample / 8 * nChannels
-    //WORD  wBitsPerSample;			// Bits per sample for the wFormatTag format type. If wFormatTag is 1 (PCM), then wBitsPerSample should be equal to 8 or 16.
-	//WORD  cbSize;					// Size, in bytes, of extra format information appended to the end of the WAVEFORMATEX structure. For PCM's, this should be set to 0. For ADPCM, this should be set to 32.
+    const int outRate = eng->rateOut();
+    const int outChans = eng->channelsOut();
+    const bool useFloat = eng->floatSamples();
 
-    uint8_t* databuf = nullptr;
-    uint32_t src_datasize = 0;
-
-    SDL_AudioFormat src_fmt = SDL_AUDIO_UNKNOWN;
-    int src_channels = 0;
-    int src_freq = 0;
-
-    const SDL_AudioFormat dst_fmt = g_sound_engine->getFormat();
-    const int dst_channels = g_sound_engine->getNumChannels();
-    const int dst_freq = g_sound_engine->getFrequency();
-
-    if(res_type == gosAudio_StreamedFile) {
+    if (kind == gosAudio_StreamedFile) {
         ZoneScopedN("Audio.Stream.LoadFile");
-        ZoneText(file_name, std::min<size_t>(std::strlen(file_name), 192));
+        ZoneText(file, std::min<size_t>(std::strlen(file), 192));
 
-        if (g_sound_engine->musicPaths.contains(file_name)) {
-            std::unique_ptr<MusicStream> stream;
-            { ZoneScopedN("Audio.Stream.LoadFile.MusicOpen"); stream = MusicStream::open(file_name, dst_freq, dst_channels, g_sound_engine->isFloat()); }
-            if (!stream) {
-                MC2_LOG(Audio, Warn, "[MOD] streamed audio '{}' could not be opened or is not a readable wave; it is not played", file_name);
-                *hgosaudio = nullptr; return;
+        auto* res = new SoundResource;
+        res->sourcePath = file;
+        if (eng->musicPaths.contains(file)) {
+            std::unique_ptr<MusicStream> opened;
+            {
+                ZoneScopedN("Audio.Stream.LoadFile.MusicOpen");
+                opened = MusicStream::open(file, outRate, outChans, useFloat);
+            }
+            if (!opened) {
+                delete res;
+                MC2_LOG(Audio, Warn, "[MOD] streamed audio '{}' could not be opened or is not a readable wave; it is not played", file);
+                *out = nullptr;
+                return;
             }
             // A silent carrier lets SDL keep per-channel volume, pause and pan.
-            auto silence = std::make_shared<uint8_t[]>(4096);
-            auto* audio = gosAudio::makeAudio(dst_fmt, dst_channels, dst_freq, std::move(silence), 4096);
-            audio->stream = std::move(stream);
-            audio->musicPath = file_name;
-            audio->sourcePath = file_name;
-            g_sound_engine->addAudio(audio);
-            *hgosaudio = audio;
-            return;
+            const std::vector<uint8_t> quiet(kSilenceCarrierBytes, 0);
+            const SDL_AudioSpec carrierSpec{eng->sampleFormat(), outChans, outRate};
+            res->decoded.reset(MIX_LoadRawAudio(nullptr, quiet.data(), quiet.size(), &carrierSpec));
+            res->stream = std::move(opened);
+            res->musicPath = file;
+        } else {
+            res->pending = eng->wavWorker->request(file, outRate, outChans, useFloat);
         }
-
-        auto* audio = gosAudio::makeAudio(dst_fmt, dst_channels, dst_freq, {}, 0);
-        audio->sourcePath = file_name;
-        audio->pending = g_sound_engine->wavWorker->request(file_name, dst_freq, dst_channels, g_sound_engine->isFloat());
-        g_sound_engine->addAudio(audio);
-        *hgosaudio = audio;
+        *out = eng->adopt(res);
         return;
-
-    } else {
-        gosASSERT(res_type == gosAudio_UserMemory);
-        src_freq = ga_wf->nSamplesPerSec;
-        // WAV spec: 8-bit PCM is UNSIGNED (silence=128), 16-bit PCM is signed.
-        src_fmt = ga_wf->wBitsPerSample==8 ? SDL_AUDIO_U8 : SDL_AUDIO_S16LE;
-        src_channels = ga_wf->nChannels;
-        databuf = static_cast<uint8_t*>(data);
-        src_datasize = size;
     }
 
-    if (src_channels < 1 || src_freq < 1 || (src_fmt != SDL_AUDIO_U8 && src_fmt != SDL_AUDIO_S16LE)) { *hgosaudio = nullptr; return; }
-    if (!g_sound_engine->wavWorker) { *hgosaudio = nullptr; return; }
-    const bool eightBit = src_fmt == SDL_AUDIO_U8;
+    gosASSERT(kind == gosAudio_UserMemory);
+    const int srcRate = fmt->nSamplesPerSec;
+    const int srcChans = fmt->nChannels;
+    const bool eightBit = fmt->wBitsPerSample == 8;   // 8-bit PCM is unsigned, 16-bit is signed
+    if (srcChans < 1 || srcRate < 1) { *out = nullptr; return; }
+    if (!eng->wavWorker) { *out = nullptr; return; }
+
     // The game may free its buffer after this call; the copy is the only main-thread work.
     // Decode, band-limited resample and format conversion run on the WAV worker, and the
     // channel waits on the delivery exactly like a file WAV.
-    std::vector<uint8_t> bytes;
-    { ZoneScopedN("Audio.Stream.LoadFile.Copy"); bytes.assign(databuf, databuf + src_datasize); }
-    gosAudio* paudio = gosAudio::makeAudio(dst_fmt, dst_channels, dst_freq, {}, 0);
-    paudio->pending = g_sound_engine->wavWorker->requestPcm(std::move(bytes), eightBit, src_channels, src_freq,
-        dst_freq, dst_channels, g_sound_engine->isFloat());
-    g_sound_engine->addAudio(paudio);
-    *hgosaudio = paudio;
+    std::vector<uint8_t> copy;
+    {
+        ZoneScopedN("Audio.Stream.LoadFile.Copy");
+        const auto* first = static_cast<const uint8_t*>(data);
+        copy.assign(first, first + static_cast<uint32_t>(size));
+    }
+    auto* res = new SoundResource;
+    res->pending = eng->wavWorker->requestPcm(std::move(copy), eightBit, srcChans, srcRate, outRate, outChans, useFloat);
+    *out = eng->adopt(res);
 }
 
 // Blocks until every queued WAV conversion is admitted-ready; tests use it for deterministic playback.
-void gosAudio_WaitForConversions() {
+void gosAudio_WaitForConversions()
+{
     if (g_sound_engine && g_sound_engine->wavWorker) g_sound_engine->wavWorker->drain();
 }
 
-bool gosAudio_PreloadMusic(std::string_view path) {
+bool gosAudio_PreloadMusic(std::string_view path)
+{
     if (!g_sound_engine || path.empty()) return false;
     g_sound_engine->musicPaths.emplace(path);
     return true;
 }
 
-void gosAudio_ClearMusicCache() {
-    if (!g_sound_engine) return;
+void gosAudio_ClearMusicCache()
+{
     // Live streams own their decoders and survive catalog release.
-    g_sound_engine->musicPaths.clear();
+    if (g_sound_engine) g_sound_engine->musicPaths.clear();
 }
 
-//////////////////////////////////////////////////////////////////////////////////
-// Destroy a resource; any sounds currently playing using the ResourceID will be
-//  stopped.
-//  Any memory the SoundAPI associated with the resource will be freed.
-//
+// Frees a sound; every channel still bound to it is stopped and unbound first.
 void __stdcall gosAudio_DestroyResource(HGOSAUDIO* handle)
 {
     if (!handle || !*handle) return;
-    auto* audio = static_cast<gosAudio*>(*handle);
+    auto* res = static_cast<SoundResource*>(*handle);
     *handle = nullptr;
-    // Engine shutdown already freed its complete resource list.
-    if (!g_sound_engine) return;
-    auto* channels = g_sound_engine->getChannelsInfo();
-    for (int i = 0; i < SoundEngine::NUM_CHANNELS; ++i) {
-        if (channels[i].hAudio == audio) {
-            MIX_StopTrack(g_sound_engine->tracks[i], 0);
-            MIX_SetTrackAudio(g_sound_engine->tracks[i], nullptr);
-            g_sound_engine->channelStreams[i].reset();
-            channels[i].hAudio = nullptr;
-            channels[i].ePlayMode = gosAudio_Stop;
-            g_sound_engine->waiting[i] = false;
-        }
+    SoundEngine* eng = g_sound_engine;
+    if (!eng) return;   // engine shutdown already freed its complete resource list
+
+    for (int n = 0; n < SoundEngine::NUM_CHANNELS; ++n) {
+        gosAudio_ChannelInfo& slot = *eng->channel(n);
+        if (slot.hAudio != res) continue;
+        MIX_StopTrack(eng->tracks[n], 0);
+        MIX_SetTrackAudio(eng->tracks[n], nullptr);
+        eng->channelStreams[n].reset();
+        eng->waiting[n] = false;
+        slot.hAudio = nullptr;
+        slot.ePlayMode = gosAudio_Stop;
     }
     // Resources may be unbound, or shared by several channels. Free exactly once.
-    g_sound_engine->deleteAudio(audio);
+    eng->release(res);
 }
 
-//////////////////////////////////////////////////////////////////////////////////
-// This prepares the channel for a specific type of sound playback. Optimally,
-// allocate only the properties that will need modification. Use a bitwise'd group
-// of gosAudio_Properties to set what is needed.
-//
-void __stdcall gosAudio_AllocateChannelSliders( int Channel, DWORD properties)
+void __stdcall gosAudio_AllocateChannelSliders(int channel, DWORD properties)
 {
-    if(!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(g_sound_engine->NUM_CHANNELS > Channel);
-    gosAudio_ChannelInfo* ci = g_sound_engine->getChannel(Channel);
-    if(!ci)
-        return;
-
-    ci->dwProperties = properties;
-    // do some real work here?
+    if (!g_sound_engine) return;   // --headless: no audio engine
+    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (auto* slot = g_sound_engine->channel(channel)) slot->dwProperties = properties;
 }
 
-//////////////////////////////////////////////////////////////////////////////////
-// Prepare a channel to play a resource of any type.
-//
-void __stdcall gosAudio_AssignResourceToChannel( int Channel, HGOSAUDIO hgosaudio)
+// Binds a sound to a channel without starting it.
+void __stdcall gosAudio_AssignResourceToChannel(int channel, HGOSAUDIO sound)
 {
-    if(!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(g_sound_engine->NUM_CHANNELS > Channel);
-    gosAudio_ChannelInfo* ci = g_sound_engine->getChannel(Channel);
-    if(!ci)
-        return;
-
-    // this should only assign resource to channel but not play it
-    gosAudio* audio = static_cast<gosAudio*>(hgosaudio);
-    g_sound_engine->waiting[Channel] = false;
-    ci->hAudio = audio;
+    if (!g_sound_engine) return;   // --headless: no audio engine
+    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    auto* slot = g_sound_engine->channel(channel);
+    if (!slot) return;
+    g_sound_engine->waiting[channel] = false;
+    slot->hAudio = sound;
 }
 
-//////////////////////////////////////////////////////////////////////////////////
-// Get and Set functions only operate if a channel has the property enabled
-//  Channel number -1 used in SetVolume and SetPanning will alter the windows master
-//  volume and balance
-void __stdcall gosAudio_SetChannelSlider( int Channel, enum gosAudio_Properties prop, float value1, float value2, float value3)
+void __stdcall gosAudio_SetChannelSlider(int channel, enum gosAudio_Properties prop, float v1, float v2, float v3)
 {
     ZoneScopedN("Audio.Channel.Slider");
-    if(!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(g_sound_engine->NUM_CHANNELS > Channel);
-    gosAudio_ChannelInfo* ci = g_sound_engine->getChannel(Channel);
-    if(!ci)
-        return;
+    if (!g_sound_engine) return;   // --headless: no audio engine
+    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    auto* slot = g_sound_engine->channel(channel);
+    if (!slot) return;
+    MIX_Track* track = g_sound_engine->tracks[channel];
 
-    switch(prop) {
-        case gosAudio_Common: break; //?
-        case gosAudio_Volume:
-        {
-            ci->fVolume = saturate(value1);
-            MIX_SetTrackGain(g_sound_engine->tracks[Channel],
-                std::clamp(ci->fVolume * MAX_VOLUME / 128.0f, 0.0f, 1.0f) * (50.0f / 128.0f));
-            //printf("Mix_Volume(%d, %d)\n", Channel, (DWORD)(ci->fVolume*MAX_VOLUME));
-            break;
-        }
-        case gosAudio_Panning:
-        {
-            const float pan = std::isfinite(value1) ? std::clamp(value1, -1.0f, 1.0f) : 0.0f;
-            ci->fPanning = pan;
-            // SDL panning attenuates stereo sides independently of Mix_Volume.
-            // Center leaves both sides at full gain; either extreme silences only its opposite side.
-            const auto left = static_cast<Uint8>(255.0f * (pan > 0.0f ? 1.0f - pan : 1.0f));
-            const auto right = static_cast<Uint8>(255.0f * (pan < 0.0f ? 1.0f + pan : 1.0f));
-            const MIX_StereoGains gains{left / 255.0f, right / 255.0f};
-            MIX_SetTrackStereo(g_sound_engine->tracks[Channel], &gains);
-            break;
-        }
-        case gosAudio_Frequency:
-        {
-            PAUSE(("Cannot change frequency on a specific channel\n"));
-            break;
-        }
-        default:
-            PAUSE(("Slider not supported yet\n"));
+    if (prop == gosAudio_Common) return;
+    if (prop == gosAudio_Volume) {
+        slot->fVolume = saturate(v1);
+        MIX_SetTrackGain(track, gosmix::volumeToTrackGain(slot->fVolume));
+    } else if (prop == gosAudio_Panning) {
+        slot->fPanning = std::isfinite(v1) ? std::clamp(v1, -1.0f, 1.0f) : 0.0f;
+        const gosmix::StereoPair sides = gosmix::panToGains(v1);
+        const MIX_StereoGains gains{sides.left, sides.right};
+        MIX_SetTrackStereo(track, &gains);
+    } else if (prop == gosAudio_Frequency) {
+        PAUSE(("Cannot change frequency on a specific channel\n"));
+    } else {
+        PAUSE(("Slider not supported yet\n"));
     }
 }
 
-void __stdcall gosAudio_GetChannelSlider( int Channel, enum gosAudio_Properties prop, float* value1, float* value2, float* value3)
+void __stdcall gosAudio_GetChannelSlider(int channel, enum gosAudio_Properties prop, float* v1, float* v2, float* v3)
 {
-    if(!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(g_sound_engine->NUM_CHANNELS > Channel);
-    gosAudio_ChannelInfo* ci = g_sound_engine->getChannel(Channel);
-    if(!ci)
-        return;
+    if (!g_sound_engine) return;   // --headless: no audio engine
+    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    auto* slot = g_sound_engine->channel(channel);
+    if (!slot) return;
+    gosASSERT(v1);
 
-    gosASSERT(value1);
-
-    switch(prop) {
-        case gosAudio_Common: break; //?
-        case gosAudio_Volume: *value1 = ci->fVolume; break;
-        case gosAudio_Panning: *value1 = ci->fPanning; break; // -1 ... +1
-        case gosAudio_Frequency:
-        {
-            PAUSE(("Cannot change frequency on a specific channel\n"));
-            break;
-        }
-        default:
-            PAUSE(("Slider not supported yet\n"));
+    if (prop == gosAudio_Common) return;
+    if (prop == gosAudio_Volume) {
+        *v1 = slot->fVolume;
+    } else if (prop == gosAudio_Panning) {
+        *v1 = slot->fPanning;   // -1 ... +1
+    } else if (prop == gosAudio_Frequency) {
+        PAUSE(("Cannot change frequency on a specific channel\n"));
+    } else {
+        PAUSE(("Slider not supported yet\n"));
     }
 }
 
-//////////////////////////////////////////////////////////////////////////////////
-// Play, Loop, Stop, Pause, or Continue a particular channel
-//
-void __stdcall gosAudio_SetChannelPlayMode( int Channel, enum gosAudio_PlayMode ga_pm )
+namespace {
+
+void silenceTrack(SoundEngine& eng, int channel)
+{
+    MIX_StopTrack(eng.tracks[channel], 0);
+    MIX_SetTrackRawCallback(eng.tracks[channel], nullptr, nullptr);
+}
+
+void pumpMusic(void* context, MIX_Track*, const SDL_AudioSpec*, float* pcm, int sampleCount)
+{
+    static_cast<MusicStream*>(context)->read(
+        {reinterpret_cast<std::byte*>(pcm), static_cast<size_t>(sampleCount) * sizeof(float)});
+}
+
+// Starts a sampled or streamed sound on a channel. Returns false when the sound is not decoded yet
+// (the channel then waits for it).
+bool startPlayback(SoundEngine& eng, int channel, gosAudio_ChannelInfo& slot, gosAudio_PlayMode mode)
+{
+    auto* res = static_cast<SoundResource*>(slot.hAudio);
+    if (!res) return true;
+
+    if (!res->ready()) {
+        silenceTrack(eng, channel);
+        eng.waiting[channel] = true;
+        eng.waitingMode[channel] = mode;
+        return false;
+    }
+    eng.waiting[channel] = false;
+    if (!res->decoded) { slot.ePlayMode = gosAudio_Stop; return true; }
+
+    silenceTrack(eng, channel);
+    auto& live = eng.channelStreams[channel];
+    live.reset();
+    if (!res->musicPath.empty()) {
+        live = res->stream ? std::move(res->stream)
+                           : MusicStream::open(res->musicPath.c_str(), eng.rateOut(), eng.channelsOut(), eng.floatSamples());
+        if (!live) { slot.ePlayMode = gosAudio_Stop; return true; }
+    }
+    const bool looping = slot.ePlayMode == gosAudio_Loop;
+    if (live) live->setLoop(looping);
+    const int repeat = (live || looping) ? -1 : 0;
+
+    MIX_Track* track = eng.tracks[channel];
+    MIX_SetTrackAudio(track, res->decoded.get());
+    if (live) MIX_SetTrackRawCallback(track, pumpMusic, live.get());
+
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetNumberProperty(props, MIX_PROP_PLAY_LOOPS_NUMBER, repeat);
+    const bool started = MIX_PlayTrack(track, props);
+    SDL_DestroyProperties(props);
+    if (started) {
+        std::fprintf(stderr, "[AUDIO_START] ticks=%llu id=%zu resource=%p path=%s channel=%d caller=%p\n",
+            static_cast<unsigned long long>(SDL_GetTicks()), res->admissionId, static_cast<void*>(res),
+            res->sourcePath.empty() ? "memory" : res->sourcePath.c_str(), channel, eng.startCaller[channel]);
+    }
+    gosAudio_SetChannelSlider(channel, gosAudio_Panning, slot.fPanning);
+    return true;
+}
+
+}  // namespace
+
+// Play, loop, stop, pause or continue a channel.
+void __stdcall gosAudio_SetChannelPlayMode(int channel, enum gosAudio_PlayMode mode)
 {
     ZoneScopedN("Audio.Channel.PlayMode");
-    if(!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(g_sound_engine->NUM_CHANNELS > Channel);
-    gosAudio_ChannelInfo* ci = g_sound_engine->getChannel(Channel);
-    if(!ci)
-        return;
+    if (!g_sound_engine) return;   // --headless: no audio engine
+    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    SoundEngine& eng = *g_sound_engine;
+    gosAudio_ChannelInfo* slot = eng.channel(channel);
+    if (!slot) return;
 
-    if (ga_pm == gosAudio_Continue && g_sound_engine->waiting[Channel])
-        ga_pm = g_sound_engine->waitingMode[Channel];
-#if defined(_MSC_VER)
-    const void* caller = _ReturnAddress();
-#else
-    const void* caller = __builtin_return_address(0);
-#endif
-    if (!g_sound_engine->waiting[Channel]) g_sound_engine->startCaller[Channel] = caller;
-    ci->ePlayMode = ga_pm;
-    if (ga_pm == gosAudio_Stop) g_sound_engine->waiting[Channel] = false;
+    if (mode == gosAudio_Continue && eng.waiting[channel]) mode = eng.waitingMode[channel];
+    if (!eng.waiting[channel]) eng.startCaller[channel] = callerAddress();
+    slot->ePlayMode = mode;
+    if (mode == gosAudio_Stop) eng.waiting[channel] = false;
 
-    switch(ga_pm) {
+    switch (mode) {
         case gosAudio_PlayOnce:
         case gosAudio_Loop:
-        {
-            gosAudio* audio = static_cast<gosAudio*>(ci->hAudio);
-            if(audio) {
-                if (!audio->admit()) {
-                    MIX_StopTrack(g_sound_engine->tracks[Channel], 0);
-                MIX_SetTrackRawCallback(g_sound_engine->tracks[Channel], nullptr, nullptr);
-                    g_sound_engine->waiting[Channel] = true;
-                    g_sound_engine->waitingMode[Channel] = ga_pm;
-                    break;
-                }
-                g_sound_engine->waiting[Channel] = false;
-                if (!audio->decoded) { ci->ePlayMode = gosAudio_Stop; break; }
-                MIX_StopTrack(g_sound_engine->tracks[Channel], 0);
-                MIX_SetTrackRawCallback(g_sound_engine->tracks[Channel], nullptr, nullptr);
-                auto& stream = g_sound_engine->channelStreams[Channel];
-                stream.reset();
-                if (!audio->musicPath.empty()) {
-                    stream = audio->stream ? std::move(audio->stream) :
-                        MusicStream::open(audio->musicPath.c_str(),
-                            g_sound_engine->getFrequency(), g_sound_engine->getNumChannels(), g_sound_engine->isFloat());
-                    if (!stream) { ci->ePlayMode = gosAudio_Stop; break; }
-                }
-                int loops = stream || ci->ePlayMode == gosAudio_Loop ? -1 : 0;
-                if (stream) stream->setLoop(ci->ePlayMode == gosAudio_Loop);
-                auto* track = g_sound_engine->tracks[Channel];
-                MIX_SetTrackAudio(track, audio->decoded.get());
-                if (stream) MIX_SetTrackRawCallback(track,
-                    [](void* context, MIX_Track*, const SDL_AudioSpec*, float* pcm, int samples) {
-                        static_cast<MusicStream*>(context)->read({reinterpret_cast<std::byte*>(pcm), static_cast<size_t>(samples) * sizeof(float)});
-                    }, stream.get());
-                const SDL_PropertiesID options = SDL_CreateProperties();
-                SDL_SetNumberProperty(options, MIX_PROP_PLAY_LOOPS_NUMBER, loops);
-                const bool played = MIX_PlayTrack(track, options);
-                SDL_DestroyProperties(options);
-                if (played)
-                    std::fprintf(stderr, "[AUDIO_START] ticks=%llu id=%zu resource=%p path=%s channel=%d caller=%p\n",
-                        static_cast<unsigned long long>(SDL_GetTicks()), audio->admissionId, static_cast<void*>(audio),
-                        audio->sourcePath.empty() ? "memory" : audio->sourcePath.c_str(), Channel,
-                        g_sound_engine->startCaller[Channel]);
-                gosAudio_SetChannelSlider(Channel, gosAudio_Panning, ci->fPanning);
-            }
+            startPlayback(eng, channel, *slot, mode);
             break;
-        }
         case gosAudio_Pause:
-        {
-            MIX_PauseTrack(g_sound_engine->tracks[Channel]);
+            MIX_PauseTrack(eng.tracks[channel]);
             break;
-        }
         case gosAudio_Continue:
-        {
-            MIX_ResumeTrack(g_sound_engine->tracks[Channel]);
+            MIX_ResumeTrack(eng.tracks[channel]);
             break;
-        }
         case gosAudio_Stop:
-        {
-            MIX_StopTrack(g_sound_engine->tracks[Channel], 0);
-                MIX_SetTrackRawCallback(g_sound_engine->tracks[Channel], nullptr, nullptr);
-            g_sound_engine->channelStreams[Channel].reset();
+            silenceTrack(eng, channel);
+            eng.channelStreams[channel].reset();
             break;
-        }
     }
 }
-//////////////////////////////////////////////////////////////////////////////////
-// Determine the current play mode of a channel
-//
-gosAudio_PlayMode __stdcall gosAudio_GetChannelPlayMode( int Channel )
+
+// Current play mode of a channel; a channel still waiting for its decode retries the start here.
+gosAudio_PlayMode __stdcall gosAudio_GetChannelPlayMode(int channel)
 {
     ZoneScopedN("Audio.Channel.Query");
-    if(!g_sound_engine) return gosAudio_Stop;   // --headless: no audio engine
-    gosASSERT(g_sound_engine->NUM_CHANNELS > Channel);
-    gosAudio_ChannelInfo* ci = g_sound_engine->getChannel(Channel);
-    if(!ci) {
-        return gosAudio_PlayOnce;
+    if (!g_sound_engine) return gosAudio_Stop;   // --headless: no audio engine
+    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    SoundEngine& eng = *g_sound_engine;
+    gosAudio_ChannelInfo* slot = eng.channel(channel);
+    if (!slot) return gosAudio_PlayOnce;
+
+    if (eng.waiting[channel]) {
+        if (slot->ePlayMode == gosAudio_Pause) return gosAudio_Pause;
+        const gosAudio_PlayMode asked = slot->ePlayMode;
+        gosAudio_SetChannelPlayMode(channel, asked);
+        if (eng.waiting[channel]) return asked;
     }
-    if (g_sound_engine->waiting[Channel]) {
-        if (ci->ePlayMode == gosAudio_Pause) return gosAudio_Pause;
-        const auto requested = ci->ePlayMode;
-        gosAudio_SetChannelPlayMode(Channel, requested);
-        if (g_sound_engine->waiting[Channel]) return requested;
-    }
-    int playing = MIX_TrackPlaying(g_sound_engine->tracks[Channel]) || MIX_TrackPaused(g_sound_engine->tracks[Channel]);
-    const auto& stream = g_sound_engine->channelStreams[Channel];
-    if (stream && stream->ended()) return gosAudio_Stop;
-    return playing ? ci->ePlayMode : gosAudio_Stop;
+    const auto& live = eng.channelStreams[channel];
+    const bool sounding = MIX_TrackPlaying(eng.tracks[channel]) || MIX_TrackPaused(eng.tracks[channel]);
+    if (live && live->ended()) return gosAudio_Stop;
+    return sounding ? slot->ePlayMode : gosAudio_Stop;
 }
 
-
 //---------------------------------------------------------------------------
-// Video PCM push adapter — file-scope state + mixer callback
+// Video PCM feed: the video thread pushes samples, the mixer pulls them through a raw track callback.
 //---------------------------------------------------------------------------
 namespace {
-    struct VideoAudioState {
-        std::vector<int16_t>  ring;
-        size_t                cap = 0;
-        SDL_SpinLock          lock = 0;
-        size_t                head = 0;   // producer index
-        size_t                tail = 0;   // consumer index
-        SDL_AtomicInt          consumedFrames;
-        int                   rate = 0;
-        int                   channels = 0;
-        std::atomic<bool>     active{false};
-        MIX_Track* track = nullptr;
-        MIX_Audio* silence = nullptr;
-    };
-    VideoAudioState g_va;
 
-    void SDLCALL videoMixHook(void*, MIX_Track*, const SDL_AudioSpec*, float* stream, int samples)
-    {
-        float* outF = stream;
-        const int outSamples = samples;
-        SDL_LockSpinlock(&g_va.lock);
-        int consumedSamples = 0;
-        for (int i = 0; i < outSamples; ++i) {
-            if (g_va.tail == g_va.head) {
-                outF[i] = 0.0f;   // underrun = silence
-            } else {
-                outF[i] = g_va.ring[g_va.tail] * (1.0f / 32768.0f);
-                ++consumedSamples;
-                g_va.tail = (g_va.tail + 1) % g_va.cap;
-            }
-        }
-        int framesWritten = (g_va.channels > 0)
-                             ? (consumedSamples / g_va.channels)
-                             : consumedSamples;
-        SDL_AddAtomicInt(&g_va.consumedFrames, framesWritten);
-        SDL_UnlockSpinlock(&g_va.lock);
-    }
-} // namespace
+struct VideoFeed {
+    gosmix::PcmRing ring;
+    SDL_SpinLock lock = 0;
+    SDL_AtomicInt framesPlayed;
+    int channels = 0;
+    std::atomic<bool> live{false};
+    MIX_Track* track = nullptr;
+    MIX_Audio* carrier = nullptr;
+};
+VideoFeed g_feed;
+
+void SDLCALL pullVideoSamples(void*, MIX_Track*, const SDL_AudioSpec*, float* out, int count)
+{
+    SDL_LockSpinlock(&g_feed.lock);
+    const int frames = g_feed.ring.pop(out, count);
+    SDL_AddAtomicInt(&g_feed.framesPlayed, frames);
+    SDL_UnlockSpinlock(&g_feed.lock);
+}
+
+bool mixerSpec(SDL_AudioSpec& spec)
+{
+    MIX_Mixer* m = gosAudio_GetMixer();
+    return m && MIX_GetMixerFormat(m, &spec);
+}
+
+}  // namespace
 
 namespace mc2::platform {
-//---------------------------------------------------------------------------
-// Video PCM adapter methods
-//---------------------------------------------------------------------------
+
 bool QueryVideoPcmFormat(int* rate, int* channels)
 {
     SDL_AudioSpec spec{};
-    if (!gosAudio_GetMixer() || !MIX_GetMixerFormat(gosAudio_GetMixer(), &spec)) return false;
+    if (!mixerSpec(spec)) return false;
     if (rate) *rate = spec.freq;
     if (channels) *channels = spec.channels;
     return true;
@@ -689,74 +591,79 @@ bool QueryVideoPcmFormat(int* rate, int* channels)
 
 bool BeginVideoPcm(int rate, int channels)
 {
-    if (g_va.active) return false;
+    if (g_feed.live) return false;
     SDL_AudioSpec spec{};
-    if (!gosAudio_GetMixer() || !MIX_GetMixerFormat(gosAudio_GetMixer(), &spec)) return false;
+    if (!mixerSpec(spec)) return false;
     if (rate != spec.freq || channels != spec.channels) return false;
     spec.format = SDL_AUDIO_F32;
-    g_va.track = MIX_CreateTrack(gosAudio_GetMixer());
-    if (!g_va.track) return false;
-    const std::vector<float> silence(1024 * channels, 0.0f);
-    g_va.silence = MIX_LoadRawAudio(gosAudio_GetMixer(), silence.data(), silence.size() * sizeof(float), &spec);
-    if (!g_va.silence) { MIX_DestroyTrack(g_va.track); g_va.track = nullptr; return false; }
-    g_va.rate = rate; g_va.channels = channels;
-    g_va.cap  = (static_cast<size_t>(rate) * 2 + 1) * channels;  // 2 s ring buffer
-    g_va.ring.assign(g_va.cap, 0);
-    g_va.head = g_va.tail = 0;
-    SDL_SetAtomicInt(&g_va.consumedFrames, 0);
-    MIX_SetTrackAudio(g_va.track, g_va.silence);
-    MIX_SetTrackRawCallback(g_va.track, videoMixHook, nullptr);
-    const auto options = SDL_CreateProperties();
-    SDL_SetNumberProperty(options, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
-    const bool playing = MIX_PlayTrack(g_va.track, options);
-    SDL_DestroyProperties(options);
-    if (!playing) {
-        MIX_DestroyTrack(g_va.track); MIX_DestroyAudio(g_va.silence);
-        g_va.track = nullptr; g_va.silence = nullptr;
+
+    MIX_Mixer* mixer = gosAudio_GetMixer();
+    g_feed.track = MIX_CreateTrack(mixer);
+    if (!g_feed.track) return false;
+    const std::vector<float> hush(static_cast<size_t>(1024) * channels, 0.0f);
+    g_feed.carrier = MIX_LoadRawAudio(mixer, hush.data(), hush.size() * sizeof(float), &spec);
+    if (!g_feed.carrier) {
+        MIX_DestroyTrack(g_feed.track);
+        g_feed.track = nullptr;
         return false;
     }
-    g_va.active = true;
+
+    g_feed.channels = channels;
+    g_feed.ring.configure(rate, channels);
+    SDL_SetAtomicInt(&g_feed.framesPlayed, 0);
+    MIX_SetTrackAudio(g_feed.track, g_feed.carrier);
+    MIX_SetTrackRawCallback(g_feed.track, pullVideoSamples, nullptr);
+
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetNumberProperty(props, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
+    const bool started = MIX_PlayTrack(g_feed.track, props);
+    SDL_DestroyProperties(props);
+    if (!started) {
+        MIX_DestroyTrack(g_feed.track);
+        MIX_DestroyAudio(g_feed.carrier);
+        g_feed.track = nullptr;
+        g_feed.carrier = nullptr;
+        return false;
+    }
+    g_feed.live = true;
     return true;
 }
 
 void PushVideoPcm(const int16_t* samples, int frameCount)
 {
-    if (!g_va.active || !samples || frameCount <= 0) return;
-    SDL_LockSpinlock(&g_va.lock);
-    const size_t freeSamples = (g_va.tail + g_va.cap - g_va.head - 1) % g_va.cap;
-    int interleaved = static_cast<int>(std::min<size_t>(frameCount, freeSamples / g_va.channels)) * g_va.channels;
-    for (int i = 0; i < interleaved; ++i) {
-        size_t next = (g_va.head + 1) % g_va.cap;
-        g_va.ring[g_va.head] = samples[i];
-        g_va.head = next;
-    }
-    SDL_UnlockSpinlock(&g_va.lock);
+    if (!g_feed.live || !samples || frameCount <= 0) return;
+    SDL_LockSpinlock(&g_feed.lock);
+    g_feed.ring.push(samples, frameCount);
+    SDL_UnlockSpinlock(&g_feed.lock);
 }
 
-void PauseVideoPcm(bool paused) {
-    if (g_va.active) {
-        if (paused) MIX_PauseTrack(g_va.track); else MIX_ResumeTrack(g_va.track);
-    }
+void PauseVideoPcm(bool paused)
+{
+    if (!g_feed.live) return;
+    if (paused) MIX_PauseTrack(g_feed.track);
+    else MIX_ResumeTrack(g_feed.track);
 }
 
 void EndVideoPcm()
 {
-    if (!g_va.active) return;
-    MIX_StopTrack(g_va.track, 0);
-    MIX_DestroyTrack(g_va.track);
-    MIX_DestroyAudio(g_va.silence);
-    g_va.track = nullptr; g_va.silence = nullptr;
-    g_va.active = false;
-    g_va.ring.clear();
+    if (!g_feed.live) return;
+    MIX_StopTrack(g_feed.track, 0);
+    MIX_DestroyTrack(g_feed.track);
+    MIX_DestroyAudio(g_feed.carrier);
+    g_feed.track = nullptr;
+    g_feed.carrier = nullptr;
+    g_feed.live = false;
+    g_feed.ring.clear();
 }
 
 bool IsVideoPcmActive()
 {
-    return g_va.active.load(std::memory_order_relaxed);
+    return g_feed.live.load(std::memory_order_relaxed);
 }
 
 int VideoPcmFramesConsumed()
 {
-    return SDL_GetAtomicInt((&g_va.consumedFrames));
+    return SDL_GetAtomicInt(&g_feed.framesPlayed);
 }
-}
+
+}  // namespace mc2::platform
