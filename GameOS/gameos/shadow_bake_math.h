@@ -333,6 +333,9 @@ inline uint32_t bakeAlphaMode(bool hasCasters, bool alphaReady, bool alphaAbsent
 // alphaReady is a per-frame fact (texture residency can drop the array for a frame); the key must not follow it down or the whole shadow map rebakes
 // on every flip. The mode a map has reached is held until the map changes; it only rises.
 inline uint32_t holdAlphaMode(uint32_t held, uint32_t now) { return now > held ? now : held; }
+// A held alpha-tested key must never be paired with an opaque bake: while the array is down, a map that already reached mode 2 keeps its
+// published bake (no new bake) until the array returns, so the shadow recovers instead of latching the opaque fallback.
+inline bool deferBakeForAlpha(uint32_t held, bool hasCasters, bool alphaReady, bool alphaAbsent) { return held == 2u && hasCasters && !alphaAbsent && !alphaReady; }
 
 // A dirty batch shares the transients until its parity slot's fence is waited: one full ring of frames, not two.
 inline uint64_t incRetireEpochs(uint32_t framesInFlight) { return framesInFlight < 2u ? 2u : framesInFlight; }
