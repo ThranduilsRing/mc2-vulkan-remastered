@@ -291,9 +291,10 @@ void gos_DestroyRenderer() {
         post->destroy();
         delete post;
     }
-    gosRenderer* renderer = std::exchange(g_gos_renderer, nullptr);
+    gosRenderer* const renderer = g_gos_renderer;
     renderer->destroy();
     delete renderer;
+    g_gos_renderer = nullptr;
 }
 
 void gos_RendererBeginFrame() {
