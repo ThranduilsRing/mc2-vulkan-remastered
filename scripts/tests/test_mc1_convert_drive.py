@@ -166,3 +166,10 @@ def test_route_tags_dwell_by_kind(tmp_path):
                {"objective": 1, "kind": "group", "x": 5.0, "y": 6.0, "ref": "r"}]
     p = drive.write_drive(tmp_path, "mc1_x", targets)
     assert json.loads(p.read_text())["mc1_x"]["route"] == "1,2@0;3,4@1k;5,6@1u"   # moving cars: no dwell
+
+
+def test_route_one_leg_per_moving_part_objective(tmp_path):
+    targets = [{"objective": 0, "kind": "part", "x": 775.0, "y": 9448.0, "ref": "r"}, {"objective": 0, "kind": "part", "x": 775.0, "y": 9648.0, "ref": "r"}]
+    p = drive.write_drive(tmp_path, "mc1_0205", targets)
+    data = json.loads(p.read_text())["mc1_0205"]
+    assert data["route"] == "775,9448@0" and len(data["targets"]) == 2
