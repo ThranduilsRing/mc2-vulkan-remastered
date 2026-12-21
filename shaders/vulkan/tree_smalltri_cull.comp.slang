@@ -6,7 +6,7 @@
 // A triangle is dropped when its bound is under kMinPx at the NEAREST instance, so it is under kMinPx at every instance of the run; the result
 // depends only on the camera, the instance transforms and the mesh, so it cannot flicker frame to frame.
 // Table layout (uint2 per triangle, indexed by firstIndex / 3 + t): x = float bits of the longest edge of the triangle's bounding box in model
-// space, y = 0 except in a packet's first slot: bits 0..23 packet triangle count, bits 24..31 packet radius in quarter model units (ceil).
+// space, y = 0 except in a packet's first slot: bits 0..23 packet triangle count, bits 24..31 packet radius coded q = ceil(255 * sqrt(r / 1024)) (255 = does not fit).
 
 #include "include/color_frame_ubo_vk.slang"
 #include "../include/gpu_abi_static_prop_instance.gen.slang"
@@ -89,7 +89,8 @@ void main(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
             if (tris == 0u) continue;
             uint kept = tris;
             if (anyVisible) {
-                const float radius = 0.25 * float(head.y >> 24u);
+                const float qr = float(head.y >> 24u) * (1.0 / 255.0);
+                const float radius = 1024.0 * qr * qr;
                 // A packet whose radius does not fit the 8 bits, or that reaches the near plane, keeps every triangle.
                 const float depth = runW - radius * runScale;
                 if (head.y >> 24u != 255u && depth > 1e-3) {
