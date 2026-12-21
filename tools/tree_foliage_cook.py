@@ -51,8 +51,10 @@ FLOAT_ATTRS = ('POSITION', 'NORMAL', 'TEXCOORD_0', 'TEXCOORD_1', 'COLOR_0')
 
 
 # --------------------------------------------------------------------------- model
-def load(path, texdir):
-    """-> dict(doc, meshes=[dict(node, cls, attrs, idx, tex)], tex={index: rgba array})"""
+def load(path, texdir, placeholder_missing=False):
+    """-> dict(doc, meshes=[dict(node, cls, attrs, idx, tex)], tex={index: rgba array}).
+    placeholder_missing: a texture file that is not on disk becomes an opaque white 4x4 (callers that
+    only move geometry); otherwise a missing texture raises."""
     doc, bin_ = read_glb(path)
     for n in doc['nodes']:
         assert not ({'matrix', 'translation', 'rotation', 'scale'} & set(n)), 'node transforms not supported'
@@ -73,7 +75,11 @@ def load(path, texdir):
         tex = mat['pbrMetallicRoughness']['baseColorTexture']['index']
         if tex not in texcache:
             uri = doc['images'][doc['textures'][tex]['source']]['uri']
-            texcache[tex] = np.asarray(Image.open(Path(texdir) / uri).convert('RGBA'))
+            tp = Path(texdir) / uri
+            if placeholder_missing and not tp.exists():
+                texcache[tex] = np.full((4, 4, 4), 255, np.uint8)
+            else:
+                texcache[tex] = np.asarray(Image.open(tp).convert('RGBA'))
         meshes.append(dict(node=ni, cls='leaf' if mat.get('alphaMode') in ('MASK', 'BLEND') else 'bark',
                            attrs=attrs, idx=accessor(doc, bin_, p['indices']).ravel().astype(np.uint32), tex=tex))
     return dict(doc=doc, meshes=meshes, tex=texcache)
@@ -168,19 +174,37 @@ def dedupe_tris(pos, idx, uv=None):
     return idx.reshape(-1, 3)[np.sort(first)].ravel().copy()
 
 
+def dedupe_exact_tris(attrs, idx, eps=1e-4):
+    """Drop true duplicate triangles only: the same corners in the same winding (any cyclic rotation)
+    with equal position, normal, uv and every other float attribute within eps. A back-to-back face
+    (same positions, reversed winding or different normals) is a distinct surface and stays."""
+    cols = [np.asarray(attrs[k], np.float64).reshape(len(attrs['POSITION']), -1) for k in FLOAT_ATTRS if k in attrs]
+    key = np.round(np.hstack(cols) / eps).astype(np.int64)
+    _, vid = np.unique(key, axis=0, return_inverse=True)
+    t = vid.ravel()[idx.reshape(-1, 3)]
+    r = np.argmin(t, axis=1)                                    # rotate the smallest corner id first; winding survives
+    rows = np.arange(len(t))[:, None]
+    t = t[rows, (r[:, None] + np.arange(3)) % 3]
+    _, first = np.unique(t, axis=0, return_index=True)
+    return idx.reshape(-1, 3)[np.sort(first)].ravel().copy()
+
+
 def dedup_lod0(source, texdir, out, log=print):
-    """Write LOD0 with coincident duplicate triangles removed (PERF-TREES S6 r3). Doubled faces
-    rasterize the same pixels twice on a doubleSided material, so the output is pixel-identical.
-    -> dict(per-primitive before/after tris)"""
-    m0 = load(source, texdir)
+    """Write LOD0 with true duplicate triangles removed (PERF-TREES S6 r4). A repeated face (same
+    winding, position, normal, uv) rasterizes the same pixels with the same shading, so the output is
+    pixel-identical. The written file is read back so the report describes it.
+    -> dict(per-primitive before/after tris, model=the written LOD0)"""
+    m0 = load(source, texdir, placeholder_missing=True)
     rows, meshes = [], []
     for m in m0['meshes']:
-        uv = m['attrs'].get('TEXCOORD_0')
-        idx = dedupe_tris(m['attrs']['POSITION'], m['idx'], uv)
+        idx = dedupe_exact_tris(m['attrs'], m['idx'])
         rows.append(dict(node=m['node'], cls=m['cls'], before=len(m['idx']) // 3, after=len(idx) // 3))
         meshes.append(dict(m, idx=idx))
     write_level(m0, meshes, Path(out))
-    rep = dict(source=str(source), prims=rows, before=sum(r['before'] for r in rows), after=sum(r['after'] for r in rows))
+    written = load(out, texdir, placeholder_missing=True)
+    rep = dict(source=str(source), prims=rows, before=sum(r['before'] for r in rows),
+               after=tris(written['meshes']), model=written)
+    assert rep['after'] == sum(r['after'] for r in rows)
     log(f"dedup lod0 {Path(source).name}: {rep['before']} -> {rep['after']} tris")
     return rep
 
@@ -542,7 +566,7 @@ def cook(source, texdir, outdir, sheet=False, log=print):
         lvl[L] = out
     # write + read back (the gates measure the files, not the in-memory arrays)
     models = {0: m0}
-    dedup_lod0(source, texdir, outdir / stem.format('lod0'), log=log)
+    models[0] = dedup_lod0(source, texdir, outdir / stem.format('lod0'), log=log)['model']
     for L in range(1, 5):
         p = outdir / stem.format(LEVELS[L])
         if L >= 3:
@@ -565,7 +589,7 @@ def cook(source, texdir, outdir, sheet=False, log=print):
             write_level(m0, models[L]['meshes'], p)
             models[L] = load(p, texdir)
     nodes0 = sum('mesh' in n for n in m0['doc']['nodes'])
-    b0 = geometry_bytes(base)
+    b0 = geometry_bytes(models[0]['meshes'])
     fails = []
     prevt = None
     for L in range(5):
