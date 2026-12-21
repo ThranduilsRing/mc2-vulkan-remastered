@@ -905,7 +905,7 @@ void	LogisticsData::setMissionCompleted( )
 		if (missionInfo->campaignOver()) { observation->Finish(); }
 	}
 	missionInfo->weaponSupply.bought.clear(); // a completed mission replenishes the purchase allowance
-	// Salvaged vehicles go to the vehicle stockpile, not the mech bay.
+	// Salvaged vehicles go to the vehicle bay inventory when PurchaseVehicles is on, else to the vehicle stockpile.
 	for (int i = 0; i < ObjectManager->numVehicles; ++i) {
 		auto* vehicle = ObjectManager->getVehicle(i);
 		if (!mc2::rules::salvageVehicleEligible(
@@ -913,7 +913,10 @@ void	LogisticsData::setMissionCompleted( )
 			vehicle->isEnemy(Team::home), vehicle->getMoveType() == MOVETYPE_AIR, vehicle->isDisabled(), vehicle->isDestroyed())) continue;
 		for (auto& variant : variants) {
 			if (variant->getChassis()->isVehicle() && variant->getChassis()->fitID == vehicle->getTypeHandle()) {
-				stockVehicle(variant.get());
+				if (mc2::rules::salvagedVehicleDeployable(rules().purchaseVehicles))
+					addMechToInventory(variant.get(), static_cast<LogisticsPilot*>(nullptr), 0);
+				else
+					stockVehicle(variant.get());
 				break;
 			}
 		}

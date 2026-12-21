@@ -342,8 +342,8 @@ void SalvageMechScreen::updateSalvage()
 	{
 		SalvageListItem* item = static_cast<SalvageListItem*>(salvageListBox.GetItem( i ));
 		if ( !item || !item->isChecked() ) continue;
-		// Vehicles and infantry go to the vehicle stockpile, never the mech bay or mech inventory.
-		if ( mc2::rules::salvageEntersMechBay( item->isVehicle(), true ) )
+		// Vehicles and infantry go to the vehicle stockpile, or to the deployable inventory when PurchaseVehicles is on.
+		if ( mc2::rules::salvageEntersMechBay( item->isVehicle(), true ) || mc2::rules::salvagedVehicleDeployable( LogisticsData::instance->rules().purchaseVehicles ) )
 			LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
 		else
 			LogisticsData::instance->stockVehicle( item->getMech() );

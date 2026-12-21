@@ -21,6 +21,8 @@ namespace mc2::rules {
 inline long weaponSupplyCap(long mode) { return mode == 1 ? 2 : mode == 2 ? 1 : mode == 3 ? 3 : 0; }
 // Post-mission salvage list: a ticked row enters the mech bay only when it is a mech; vehicles and infantry are salvage-only.
 inline bool salvageEntersMechBay(bool vehicleUnit, bool ticked) { return ticked && !vehicleUnit; }
+// With PurchaseVehicles ON the vehicle bay is live, so a salvaged vehicle joins the deployable inventory; with it OFF it goes to the stockpile.
+inline bool salvagedVehicleDeployable(bool purchaseVehicles) { return purchaseVehicles; }
 // The vehicle stockpile: salvaged ground vehicles and infantry held by variant name. It is not the mech bay (no pilots, no loadout, never
 // deployed as a mech); it persists in the campaign save and is shown on the salvage screen.
 struct VehicleStockpile {
