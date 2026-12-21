@@ -683,6 +683,13 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/CardCloud draw flush and clip leav
     for (const auto alignment : {std::pair{true, false}, std::pair{false, true}, std::pair{true, true}})
             checkFrozenCloud<gosFX::CardCloud>(alignment.first, alignment.second);
 }
+TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/unnamed CardCloud draws with no name and the dust gates off")
+{
+    // MECHS-FX-04.4: an unnamed spec (spec_library) has a null name; DrawState must not build a string_view from it.
+    gosFX::CardCloud__Specification spec;
+    CHECK(static_cast<const char*>(spec.m_name) == nullptr);
+    checkFrozenCloud<gosFX::CardCloud>();
+}
 TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/PointCloud draw flush and clip leave RNG unchanged")
 {
     checkFrozenCloud<gosFX::PointCloud>();

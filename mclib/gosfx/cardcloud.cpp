@@ -10,7 +10,6 @@
 #include<cstdio>   // VFX-ORACLE diagnostics
 #include<vector>
 #include "mc2fmt.h"
-#include "Gates/gate.h"
 #include "diagnostic_trace.h"
 //------------------------------------------------------------------------------
 //
@@ -781,10 +780,8 @@ void gosFX::CardCloud::DrawState(DrawInfo *info) const
 			MidLevelRenderer::MLRState state;
 			state.Combine(info->m_state, spec->m_state);
 			const auto alpha = state.GetAlphaMode();
-			static const bool dustFix = mc2::gate::get<"MC2_MECH_DUST_POOF_FIX">();
 			const char* const specName = m_specification->m_name;
-			const bool largePoof = std::string_view(specName) == "large_poof";
-			const bool dustCards = dustFix && largePoof;
+			const bool largePoof = specName != nullptr && std::string_view(specName) == "large_poof";
 			const bool additive = alpha == MidLevelRenderer::MLRState::OneOneMode;
 			const int blend = additive ? 2 : alpha == MidLevelRenderer::MLRState::AlphaOneMode ? 1 : 0;
 			auto& batcher = mc2::particles::Batcher::Instance();
@@ -821,8 +818,7 @@ void gosFX::CardCloud::DrawState(DrawInfo *info) const
 					vertex.size = particle->m_scale * std::max(particle->m_halfX, particle->m_halfY);
 					vertex.kind_flags = 8u | 64u | (additive ? 2u : 0u) |
 						(state.GetTextureWrapMode() == MidLevelRenderer::MLRState::TextureClamp ? 16u : 0u) |
-						(state.GetTextureHandle() == 0 ? 32u : 0u) |
-						(dustCards ? 8192u : 0u);
+						(state.GetTextureHandle() == 0 ? 32u : 0u);
 					batcher.Emit(vertex);
 				}
 			}
