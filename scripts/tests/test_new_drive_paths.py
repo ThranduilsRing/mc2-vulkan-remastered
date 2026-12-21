@@ -41,8 +41,8 @@ def test_added_hardcoded_drive_path_is_flagged(tmp_path, monkeypatch):
 def test_env_default_docstring_comment_marker_and_tests_are_fine(tmp_path, monkeypatch):
     new = ('"""Mentions E:/mc2-archive in prose."""\nimport os\n'
            'R = os.environ.get("MC2_ROOT", "A:/Games/mc2-main")\n'
-           '# F:/mc2-tmp in a comment\n'
-           'T = "F:/mc2-tmp"  # drive-path: ok PC-only tool\n')
+           '# D:/mc2-tmp in a comment\n'
+           'T = "D:/mc2-tmp"  # drive-path: ok PC-only tool\n')
     _repo(tmp_path, "X = 1\n", new)
     assert _check(tmp_path, monkeypatch) == []
     assert not ndp.checked("scripts/tests/test_a.py") and not ndp.checked("tools/lane_slot.py") and ndp.checked("scripts/merge_gate.py")
@@ -50,10 +50,10 @@ def test_env_default_docstring_comment_marker_and_tests_are_fine(tmp_path, monke
 
 def test_pc_write_roots_use_g():
     from smoke_lib import paths
-    assert paths.INSTALL_ROOT == "F:/mc2-installs"
+    assert paths.INSTALL_ROOT == "D:/mc2-installs"
     assert paths.PROOF_ROOT == "E:/mc2-live/proofs"
     assert paths.CRASH_ROOT == "E:/mc2-live/crashes"
-    assert paths.SCRATCH_ROOT == "F:/mc2-tmp"
+    assert paths.SCRATCH_ROOT == "D:/mc2-tmp"
 
 
 def _tree(root, files):
@@ -66,7 +66,7 @@ def _tree(root, files):
 def test_ratchet_counts_every_drive_letter_including_test_files(tmp_path):
     _tree(tmp_path, {
         "scripts/a.py": '"""E:/docstring"""\nX = "C:/Windows"\nY = r"D:\\x"\n'
-                        'import os\nE = os.environ.get("R", "A:/env-default")\nM = "F:/mc2-tmp"  # drive-path: ok PC-only\n',
+                        'import os\nE = os.environ.get("R", "A:/env-default")\nM = "D:/mc2-tmp"  # drive-path: ok PC-only\n',
         "tools/b.py": 'Z = "e:/lower-case"\n',
         "tests/smoke/harness.py": 'T = "A:/Games/x"\n',
         "tests/t/test_c.py": 'T = "A:/Games/x"\n',
@@ -83,7 +83,7 @@ def test_ratchet_fails_on_a_new_site_and_on_an_unknown_file(tmp_path):
     assert ndp.check_ratchet(tmp_path, baseline) == ["scripts/a.py: 1 hardcoded drive path(s), baseline allows 0 (lines 1)"]
     assert ndp.write_baseline(tmp_path, baseline) == 1
     assert ndp.check_ratchet(tmp_path, baseline) == []
-    _tree(tmp_path, {"scripts/a.py": 'X = "A:/x"\nX2 = "A:/y"\n', "scripts/new.py": 'N = "F:/mc2-tmp"\n'})
+    _tree(tmp_path, {"scripts/a.py": 'X = "A:/x"\nX2 = "A:/y"\n', "scripts/new.py": 'N = "D:/mc2-tmp"\n'})
     bad = ndp.check_ratchet(tmp_path, baseline)
     assert [b.split(":")[0] for b in bad] == ["scripts/a.py", "scripts/new.py"]
     _tree(tmp_path, {"scripts/a.py": 'X = 1\n', "scripts/new.py": 'N = 1\n'})   # a drop never fails

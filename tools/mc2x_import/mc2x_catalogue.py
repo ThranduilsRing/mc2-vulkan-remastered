@@ -10,7 +10,7 @@
             extracted folder with tools/mc2_import/import_tool.py (the folder name = the catalogue mod_id).
 
   py -3 -I tools/mc2x_import/mc2x_catalogue.py fetch --out data/defs/ui/mc2x_catalogue.json
-  py -3 -I tools/mc2x_import/mc2x_catalogue.py download Amber "Lone Pine" --dir F:/mc2-tmp/<lane>/mc2x-dl
+  py -3 -I tools/mc2x_import/mc2x_catalogue.py download Amber "Lone Pine" --dir D:/mc2-tmp/<lane>/mc2x-dl
 
 Every listed mission needs the mc2x-compat base (the page: "adapted to MC2X (R20+)"). Pure stdlib.
 """

@@ -676,7 +676,7 @@ def _warm_slot(path, no_warm):
         # Only the G: root is printed: lanes never write to E: (the legacy E: root is reaped, never handed out).
         scratch = scratch_reap.ensure_slot_scratch(os.path.basename(norm(path)))[0]
         os.environ["MC2_LANE_SCRATCH"] = scratch
-        print(f"[lane_slot] scratch (ALL lane scratch goes here; no new top-level F:/mc2-tmp-* dirs; never E:): {scratch}")
+        print(f"[lane_slot] scratch (ALL lane scratch goes here; no new top-level D:/mc2-tmp-* dirs; never E:): {scratch}")
         print(f"export MC2_LANE_SCRATCH={scratch}")
     # Warm the slot's own tree at the branch tip (no --base: that would detach the branch we just created). The warm build holds
     # the tree's build lock (scripts/ninja_build.py), so the lane's own build waits for it; its PID is recorded in <tree>/warm.pid.

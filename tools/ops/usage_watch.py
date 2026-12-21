@@ -32,7 +32,7 @@ IDLE_S, STARVE_FRAC, STARVE_HOURS, BEHIND_PTS, CACHE_S, REGRACE_S = 1800, 0.5, 6
 OFFPEAK_TZ, OFFPEAK_HOURS = timezone(timedelta(hours=-6), "CST"), (8, 18)   # owner 12-13 22:20: GLM off-peak = our daytime, 08:00-18:00 CST
 EFFORT = {"minimal": 1, "low": 2, "medium": 3, "high": 4, "max": 5}
 EFFORT_MAX_AVG = EFFORT["medium"]
-EMBER = Path(os.environ.get("MC2_EMBER_DIR", "F:/mc2-tmp/ember"))
+EMBER = Path(os.environ.get("MC2_EMBER_DIR", "D:/mc2-tmp/ember"))
 BASH = "C:/Program Files/Git/bin/bash.exe"
 GIT_USR_BIN = "C:/Program Files/Git/usr/bin"   # the ClaudeWatch service (SYSTEM) has no coreutils on PATH: `find` resolved to find.exe and codex_usage.sh timed out
 

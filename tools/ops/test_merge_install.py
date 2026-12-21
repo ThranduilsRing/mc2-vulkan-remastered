@@ -32,7 +32,7 @@ def test_rebuild_on_missing_exe_or_request_and_siblings_untouched(tmp_path):
 
 
 def test_gate_mods_are_staged_once_from_the_durable_source_never_per_merge(tmp_path):
-    """merge-1217-021403: F:/mc2-installs/merge-gate/mods was gone, merge-standing had no gate mods, and playpath could not run (the agent
+    """merge-1217-021403: D:/mc2-installs/merge-gate/mods was gone, merge-standing had no gate mods, and playpath could not run (the agent
     copied 6 mods by hand). The standing install takes the missing ones from the durable source once; present ones are never copied again."""
     src, inst = tmp_path / "gate-mods", tmp_path / "merge-standing"
     for n in ("a", "b"):
@@ -48,15 +48,15 @@ def test_gate_mods_are_staged_once_from_the_durable_source_never_per_merge(tmp_p
 
 
 def test_standing_install_lives_on_the_seed_volume(tmp_path, monkeypatch):
-    """F-FLOOR-1217: F:/mc2-installs/_lean-seed is a junction to A:/mc2-seed/_lean-seed; a standing install on F: could not hardlink the seed
+    """F-FLOOR-1217: D:/mc2-installs/_lean-seed is a junction to A:/mc2-seed/_lean-seed; a standing install on F: could not hardlink the seed
     (cross-volume), its first deploy wrote 17 GB of copies and F: fell to 12 GB free. The standing install goes next to the seed's real home."""
     from pathlib import PureWindowsPath as W
     monkeypatch.delenv("MC2_MERGE_INSTALL_ROOT", raising=False)
-    assert mi.default_root(W("F:/mc2-installs"), real_seed=W("A:/mc2-seed/_lean-seed")) == W("A:/mc2-seed")
-    assert mi.default_root(W("F:/mc2-installs"), real_seed=W("F:/mc2-installs/_lean-seed")) == W("F:/mc2-installs")   # same volume: unchanged
+    assert mi.default_root(W("D:/mc2-installs"), real_seed=W("A:/mc2-seed/_lean-seed")) == W("A:/mc2-seed")
+    assert mi.default_root(W("D:/mc2-installs"), real_seed=W("D:/mc2-installs/_lean-seed")) == W("D:/mc2-installs")   # same volume: unchanged
     assert mi.default_root(tmp_path) == tmp_path                                                                        # no seed at all: the install root
     monkeypatch.setenv("MC2_MERGE_INSTALL_ROOT", str(tmp_path / "x"))
-    assert mi.default_root(W("F:/mc2-installs"), real_seed=W("A:/mc2-seed/_lean-seed")) == tmp_path / "x"
+    assert mi.default_root(W("D:/mc2-installs"), real_seed=W("A:/mc2-seed/_lean-seed")) == tmp_path / "x"
 
 
 def test_legacy_f_standing_install_is_retired_only_when_free(tmp_path, monkeypatch):

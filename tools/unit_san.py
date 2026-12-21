@@ -57,7 +57,7 @@ def wsl_path(p: Path) -> str:
 
 
 def scratch() -> Path:
-    root = Path(os.environ.get("MC2_LANE_SCRATCH") or "F:/mc2-tmp/unit_san")  # drive-path: ok lane scratch default; MC2_LANE_SCRATCH overrides
+    root = Path(os.environ.get("MC2_LANE_SCRATCH") or "D:/mc2-tmp/unit_san")  # drive-path: ok lane scratch default; MC2_LANE_SCRATCH overrides
     root.mkdir(parents=True, exist_ok=True)
     return root
 

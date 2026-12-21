@@ -195,7 +195,7 @@ class Real:
         return out if rc == 0 and re.fullmatch(r"[0-9a-f]{40}", out) else None
 
     def jobs_dir(self):
-        return Path(os.environ.get("MC2_JOBS_DIR") or "F:/mc2-tmp/jobs")  # drive-path: ok detached_job state dir
+        return Path(os.environ.get("MC2_JOBS_DIR") or "D:/mc2-tmp/jobs")  # drive-path: ok detached_job state dir
 
     def pid_alive(self, pid):
         if self._pid_alive:
@@ -409,7 +409,7 @@ def mac_start(sha, io=None):
     if not io.key:
         print("no ssh key")
         return 2
-    tmp = Path(os.environ.get("MC2_LANE_SCRATCH", "F:/mc2-tmp/farm"))  # drive-path: ok scratch for the bundle
+    tmp = Path(os.environ.get("MC2_LANE_SCRATCH", "D:/mc2-tmp/farm"))  # drive-path: ok scratch for the bundle
     tmp.mkdir(parents=True, exist_ok=True)
     # 12-17: 188 runs failed "Unable to create ...bundle.lock ... opened by 'git commit'": a killed or stacked mac-start left <bundle>.lock behind
     # and every retry of that sha used the same name. mac-start is single-flight (state/farm-mac-start.pid), so any earlier bundle or lock here is

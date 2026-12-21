@@ -538,7 +538,7 @@ def test_box_retired_no_box_alarms_and_no_box_probes(tmp_path, monkeypatch):
 
 def test_ssd_writes_over_budget_alarms_with_the_top_writer_and_clears(tmp_path):
     """SSD-WEAR-1215: a drive over its 24 h write budget is an ALARM naming the biggest recent writer; back under budget CLEARs."""
-    over = {"gb": {"G:": 2100}, "covered_h": 24.0, "over": {"G:": 2100}, "top": [(532.0, "F:/mc2-installs/merge-x-sim")], "err": None}
+    over = {"gb": {"G:": 2100}, "covered_h": 24.0, "over": {"G:": 2100}, "top": [(532.0, "D:/mc2-installs/merge-x-sim")], "err": None}
     rows = {x.check: x for x in wd.evaluate(readings(ssd=over), {"checks": {}, "aux": {}}, NOW)}
     assert rows["ssd_writes"].bad == "ALARM" and "merge-x-sim 532.0 GB" in rows["ssd_writes"].detail
     rows = {x.check: x for x in wd.evaluate(readings(ssd=dict(over, over={}, top=[])), {"checks": {}, "aux": {}}, NOW)}

@@ -2790,10 +2790,10 @@ def build_parser():
     ap.add_argument("--farm-determinism", action=argparse.BooleanOptionalAction, default=False, help="offer determinism to the farm (default OFF; --no-farm-determinism keeps it local); an unreachable farm or a job no live worker claims within the probe window runs on this PC, and each row logs its host")
     ap.add_argument("--publish", action="store_true", help="after viewing the montage: deploy the verified build to v0.4 (needs a complete green gate for HEAD)")
     candidate = ap.add_mutually_exclusive_group()
-    candidate.add_argument("--keep-candidate", action="store_true", help="leave the deployed candidate (with MechCommanderOmnitech + mco-compat mods) at F:/mc2-installs/merge-gate-candidate for campaign walks; --publish or --drop-candidate removes it")  # drive-path: ok PC path in user-facing help
+    candidate.add_argument("--keep-candidate", action="store_true", help="leave the deployed candidate (with MechCommanderOmnitech + mco-compat mods) at D:/mc2-installs/merge-gate-candidate for campaign walks; --publish or --drop-candidate removes it")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--drop-candidate", action="store_true", help="remove the kept candidate install and exit")
     ap.add_argument("--declared-view", action="append", default=[], help="NAME[=maxMAD]: bookmark whose pixels are expected to change; flagged only above maxMAD (default 0.5) and still needs a numeric row")
-    candidate.add_argument("--install", type=Path, help="explicit lane-owned F:/mc2-installs target for a real rehearsal (retained in place)")  # drive-path: ok PC path in user-facing help
+    candidate.add_argument("--install", type=Path, help="explicit lane-owned D:/mc2-installs target for a real rehearsal (retained in place)")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--dry-run", action="store_true", help="print commands only; no builds, deploys, or game launches")
     ap.add_argument("--capture-before-runs", type=int, default=1,
                     help="pre-deploy capture sweeps; extra runs are compared with the first to measure noise")
@@ -3012,7 +3012,7 @@ def main(argv=None):
     if args.install:
         install = args.install.resolve()
         if install.parent not in install_parents() or install.name.lower() in ("v0.4", "mc2-win64-v0.4", "lane2", "lane3"):
-            ap.error("--install must be a dedicated lane directory directly under F:/mc2-installs or the lean seed's root (A:/mc2-seed)")  # drive-path: ok PC path in user-facing help
+            ap.error("--install must be a dedicated lane directory directly under D:/mc2-installs or the lean seed's root (A:/mc2-seed)")  # drive-path: ok PC path in user-facing help
         steps = install_plan(steps, install)
     for name, command, env in steps:
         # Rows with no output folder of their own write smoke artefacts here, so --resume has evidence to hash.

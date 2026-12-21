@@ -81,7 +81,7 @@ def deploy_tmp_path(tmp_path):
     """Deploy fixtures must exercise permitted installs, never the system-drive refusal."""
     if os.name == "nt" and tmp_path.drive.casefold() == os.environ.get("SystemDrive", "C:").casefold():
         from pathlib import Path
-        scratch = Path("F:/mc2-tmp")
+        scratch = Path("D:/mc2-tmp")
         scratch.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="deploy-test-", dir=scratch) as work:
             yield Path(work)

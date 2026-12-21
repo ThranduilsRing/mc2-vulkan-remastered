@@ -104,7 +104,7 @@ def test_release_refuses_dirty_and_non_slot(monkeypatch):
 
 def test_install_dirs_never_protected():
     lane = lane_slot.LANE_INSTALLS   # conftest points it at a private temp root, never the real A: lane installs
-    assert lane_slot.install_dirs("claude/foo") == ["F:/mc2-installs/claude/foo", f"{lane}/claude/foo", "F:/mc2-installs/foo", f"{lane}/foo", "F:/mc2-installs/claude-foo", f"{lane}/claude-foo"]
+    assert lane_slot.install_dirs("claude/foo") == ["D:/mc2-installs/claude/foo", f"{lane}/claude/foo", "D:/mc2-installs/foo", f"{lane}/foo", "D:/mc2-installs/claude-foo", f"{lane}/claude-foo"]
     assert lane_slot.install_dirs("owner-test-1") == []
 
 
@@ -126,14 +126,14 @@ def test_slot_info_merge_rules(monkeypatch, tmp_path):
 
 def test_fixed_root_list():
     r = configure_ninja.SCCACHE_FIXED_ROOTS
-    assert "A:/Games/mc2-main" in r and "F:/mc2-installs/_precheck/tree" in r
+    assert "A:/Games/mc2-main" in r and "D:/mc2-installs/_precheck/tree" in r
     assert [p for p in r if "/mc2-slot" in p] == lane_slot.SLOT_PATHS
     env = configure_ninja.compile_cache_env("A:/Games/mc2-whatever")
     assert env["SCCACHE_BASEDIRS"].split(";") == r  # constant, independent of the root
 
 
 def test_registered_worktrees_never_change_the_cache_roots(monkeypatch, tmp_path):
-    """The list is constant: an ad-hoc worktree under F:/mc2-tmp/wt-* used to be appended (39 roots wanted, 37 on the server) and
+    """The list is constant: an ad-hoc worktree under D:/mc2-tmp/wt-* used to be appended (39 roots wanted, 37 on the server) and
     could never be applied on a busy host; now only the fixed pool shares the cache."""
     calls = []
     monkeypatch.setattr(configure_ninja.subprocess, "run", lambda *a, **k: calls.append(a))
@@ -143,9 +143,9 @@ def test_registered_worktrees_never_change_the_cache_roots(monkeypatch, tmp_path
 
 def test_pool_roots_are_fixed_and_cache_covered():
     pool = configure_ninja.WT_POOL_ROOTS
-    assert pool == [f"F:/mc2-tmp/wt-pool-{n:02d}" for n in range(1, 9)]   # 12-19: 8 roots (make_wt docs say 01..08)
+    assert pool == [f"D:/mc2-tmp/wt-pool-{n:02d}" for n in range(1, 9)]   # 12-19: 8 roots (make_wt docs say 01..08)
     assert all(configure_ninja.root_in_fixed_list(p) for p in pool)
-    assert not configure_ninja.root_in_fixed_list("F:/mc2-tmp/wt-some-lane")
+    assert not configure_ninja.root_in_fixed_list("D:/mc2-tmp/wt-some-lane")
 
 
 def test_slot_list_and_retiring_slots_agree():
@@ -167,12 +167,12 @@ def test_foreign_root_is_refused_unless_cold_allowed(monkeypatch, capsys):
     with pytest.raises(SystemExit, match="REFUSED.*make_wt.py"):
         configure_ninja.ensure_cache_server("A:/Games/mc2-lane9", {"SCCACHE_DIR": "G:/x"})
     with pytest.raises(SystemExit, match="REFUSED"):
-        configure_ninja.ensure_cache_server("F:/mc2-tmp/wt-adhoc", {"SCCACHE_DIR": "G:/x"})
+        configure_ninja.ensure_cache_server("D:/mc2-tmp/wt-adhoc", {"SCCACHE_DIR": "G:/x"})
     monkeypatch.setenv("MC2_ALLOW_COLD", "1")
     configure_ninja.ensure_cache_server("A:/Games/mc2-lane9", {"SCCACHE_DIR": "G:/x"})
     assert "MC2_ALLOW_COLD=1" in capsys.readouterr().out
     monkeypatch.delenv("MC2_ALLOW_COLD")
-    for root in ("A:/Games/mc2-slot03", "F:/mc2-tmp/wt-pool-03", "F:/mc2-tmp/wt-pool-03/build64-ninja"):
+    for root in ("A:/Games/mc2-slot03", "D:/mc2-tmp/wt-pool-03", "D:/mc2-tmp/wt-pool-03/build64-ninja"):
         configure_ninja.ensure_cache_server(root, {"SCCACHE_DIR": "G:/x"})
         assert "WARNING" not in capsys.readouterr().out
 

@@ -27,7 +27,7 @@ FAST, BULK = "fast", "bulk"
 MARKER = ".mc2-scratch-ssd"
 BULK_HOME_E = "E:/mc2-live"  # drive-path: ok the guard names the PC drives it polices
 HUGE_BYTES = 4 * 2**40
-NEW_HOMES = ("new homes: fast scratch/worktrees/installs -> F:/mc2-tmp or A:/mc2-tmp; bulk proofs/crash dumps -> E:/mc2-live/ (HDD). "  # drive-path: ok user-facing new-home hint
+NEW_HOMES = ("new homes: fast scratch/worktrees/installs -> D:/mc2-tmp or A:/mc2-tmp; bulk proofs/crash dumps -> E:/mc2-live/ (HDD). "  # drive-path: ok user-facing new-home hint
              "Set MC2_WRITE_DRIVE=F: (moves every smoke_lib/paths root) or the tool's own override env ( MC2_INSTALL_ROOT, MC2_PC_RUN_PROOFS, MC2_MERGE_PROOFS, MC2_DISPATCH_LOGS, "
              "MC2_EMBER_ROOT ...) at a new home; a replacement G: SSD needs the marker file G:/.mc2-scratch-ssd")
 

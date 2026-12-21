@@ -313,7 +313,7 @@ def test_install_task_xml_has_no_trigger_and_runs_as_interactive_user():
     import install_dispatch_task as it
     x = it.task_xml(["once", "--mode", "launch"], "PC\\Joe", "C:/py/pyw.exe")
     assert "<Triggers/>" in x and "InteractiveToken" in x and "<Hidden>true</Hidden>" in x and "<Password" not in x
-    assert "dispatch.py --log F:/mc2-tmp/dispatch-task.log once --mode launch" in x and "<WorkingDirectory>A:/Games/mc2-maintools" in x
+    assert "dispatch.py --log D:/mc2-tmp/dispatch-task.log once --mode launch" in x and "<WorkingDirectory>A:/Games/mc2-maintools" in x
     seen = []
     rc = it.install(["status"], run=lambda argv, **k: seen.append(argv) or type("R", (), {"returncode": 0, "stdout": "ok", "stderr": ""})())
     assert rc == 0 and seen[0][:5] == ["schtasks", "/Create", "/F", "/TN", "mc2-dispatch"]
@@ -476,7 +476,7 @@ def test_live_young_merge_is_left_alone_and_other_windows_lease_is_kept(tmp_path
 def test_dead_merge_keeps_frozen_stack_and_next_prompt_resumes_it(tmp_path):
     w = "merge-1215-102955"
     q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 02-b claude/02-b bbb222 (x)\n"])
-    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "F:/mc2-tmp/rep")
+    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "D:/mc2-tmp/rep")
     assert "RESUME" not in dp.merge_prompt("merge-new", tmp_path)   # live / not yet orphaned: today's prompt
     txt = dp.expire_merge(q, NOW, alive=lambda p: False, in_main=lambda s: False)
     assert "claude/stack-x@feed1234beef" in txt
@@ -493,11 +493,11 @@ def test_merge_prompt_without_frozen_stack_is_the_capped_claim(tmp_path):
 def test_dead_merge_whose_stack_landed_drops_the_frozen_record(tmp_path):
     w = "merge-1215-170219"
     q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 02-b claude/02-b bbb222 (x)\n"], window=w)
-    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "F:/mc2-tmp/rep")
+    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "D:/mc2-tmp/rep")
     txt = dp.expire_merge(q, NOW, alive=lambda p: False, in_main=lambda s: False)   # tips unpushed, but the frozen sha is checked separately
     assert "kept for the next merge" in txt
     q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 02-b claude/02-b bbb222 (x)\n"], window=w)
-    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "F:/mc2-tmp/rep")
+    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "D:/mc2-tmp/rep")
     dp.save_meta(q, merge_expired="")
     txt = dp.expire_merge(q, NOW, alive=lambda p: False, in_main=lambda s: s == "feed1234beef")
     assert "frozen stack" not in txt and not (tmp_path / "state" / "frozen-stack.json").exists()
@@ -669,12 +669,12 @@ def test_merge_prompt_names_the_seed_volume_standing_install(tmp_path, monkeypat
     import merge_install
     monkeypatch.setattr(merge_install, "ROOT", tmp_path / "seedvol")
     p = dp.merge_prompt("merge-x", tmp_path)
-    assert (tmp_path / "seedvol" / "merge-standing").as_posix() in p and "F:/mc2-installs/merge-standing" not in p
+    assert (tmp_path / "seedvol" / "merge-standing").as_posix() in p and "D:/mc2-installs/merge-standing" not in p
 
 
 # ---- same-branch serial lanes (MC1 port 163-171 on ONE branch claude/mc1-port, 12-17: a branch-claimed acquire wrote DISPATCH-REFUSED and
 # ---- stopped every merge and PC lane until a human removed it)
-CLAIMED = "acquire: claude/mc1-port is checked out in F:/mc2-tmp/wt-pool-02, which another lane claims (`lane_slot.py status`)"
+CLAIMED = "acquire: claude/mc1-port is checked out in D:/mc2-tmp/wt-pool-02, which another lane claims (`lane_slot.py status`)"
 
 
 def NO_GIT(wt, args, timeout=120):   # handoff_branch cannot list worktrees: the claimed branch is memoed as before
@@ -710,8 +710,8 @@ def test_brief_whose_branch_a_live_lane_holds_is_skipped_and_the_next_brief_laun
     assert d["action"] == "launch" and d["brief"]["name"] == "05-pc"
     assert any("03-port: branch claude/mc1-port claimed by live lane 02-port" in x for x in d["skipped"])
     q = dp.Q(tmp_path)   # a branch the memo says is claimed (seen on a failed acquire) is skipped the same way
-    d = dp.decide(dp.read_queue(q, q.ready), [], slots(), False, 0, False, now=NOON, busy_branches={"claude/mc1-port": "F:/mc2-tmp/wt-pool-02"})
-    assert d["action"] == "launch" and d["brief"]["name"] == "05-pc" and any("03-port: branch claude/mc1-port claimed by another lane (F:/mc2-tmp/wt-pool-02)" in x for x in d["skipped"])
+    d = dp.decide(dp.read_queue(q, q.ready), [], slots(), False, 0, False, now=NOON, busy_branches={"claude/mc1-port": "D:/mc2-tmp/wt-pool-02"})
+    assert d["action"] == "launch" and d["brief"]["name"] == "05-pc" and any("03-port: branch claude/mc1-port claimed by another lane (D:/mc2-tmp/wt-pool-02)" in x for x in d["skipped"])
 
 
 def test_branch_claimed_acquire_never_writes_refused_and_the_pass_launches_the_next_brief(tmp_path):

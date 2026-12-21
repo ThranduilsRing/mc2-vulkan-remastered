@@ -3238,7 +3238,7 @@ def under_install_roots(target):
 
 
 def misplaced_new_install(target, install_root=INSTALL_ROOT, lane_root=LANE_INSTALL_ROOT):
-    """12-17: a NEW lane install belongs on the lane root next to the seed (A:), not on F:/mc2-installs (merge-standing, merge-gate* and
+    """12-17: a NEW lane install belongs on the lane root next to the seed (A:), not on D:/mc2-installs (merge-standing, merge-gate* and
     legacy installs only; F: is mostly the owner's data). -> refusal text naming the right path, or None (protected merge/gate names pass)."""
     t, iroot, lroot = (Path(x).resolve() for x in (target, install_root, lane_root))
     if not t.is_relative_to(iroot) or iroot.drive.upper() == lroot.drive.upper() or is_protected_install(t.name):
@@ -3263,7 +3263,7 @@ def implicit_target_refusal(src_root, explicit_target):
     parent, name = os.path.split(root)
     if parent.lower() == "a:/games" and name.lower().startswith("mc2-") and name.lower() != "mc2-main":
         return (f"no deploy target named, and {name} is a lane worktree: the implicit default install is mc2-main's. "
-                f"Name your own install, e.g. F:/mc2-installs/<lane> with --allow-new-target.")
+                f"Name your own install, e.g. D:/mc2-installs/<lane> with --allow-new-target.")
     return None
 
 

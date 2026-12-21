@@ -76,8 +76,8 @@ def test_cli_exit_codes_and_report(tmp_path):
 
 
 def test_commands_cover_the_bookmark_set():
-    cmds = tc.commands("F:/mc2-installs/x", "xtx")
-    assert '--cwd "F:/mc2-installs/x"' in cmds[0]
+    cmds = tc.commands("D:/mc2-installs/x", "xtx")
+    assert '--cwd "D:/mc2-installs/x"' in cmds[0]
     assert "--patch-side 49" in cmds[0]
     assert all(",".join(tc.BOOKMARKS) in c for c in cmds[:2])
     assert all(f"--toggle {t}" in cmds[0] and f"--toggle {t}" in cmds[1] for t in tc.TOGGLES)

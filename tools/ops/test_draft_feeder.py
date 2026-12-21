@@ -108,7 +108,7 @@ def test_rebase_conflict_marks_stale_and_keeps_draft(env):
 
 
 def test_draft_and_rebase_leave_no_worktree_on_disk(env):
-    """12-17: every draft and every rebase left a ~0.8 GB checkout under F:/mc2-tmp/drafts (13 GB in 15 min)."""
+    """12-17: every draft and every rebase left a ~0.8 GB checkout under D:/mc2-tmp/drafts (13 GB in 15 min)."""
     row = df.draft_one("9-x", env["ops"], "astra", env["host"], runners={"astra": writer("new.txt", "x")})
     assert row["status"] == "OK" and not (df.WORK / "9-x").exists()
     assert g(env["host"], "show", f"{row['draft_sha']}:new.txt") == "x"

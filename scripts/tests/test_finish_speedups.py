@@ -67,7 +67,7 @@ def test_wait_claim_waits_out_a_busy_pool_but_not_other_failures(monkeypatch):
 def test_maintools_is_a_cache_covered_root():
     import configure_ninja
     assert configure_ninja.root_in_fixed_list("A:/Games/mc2-maintools")      # lane_merge verify builds there; it must not be a cold rebuild
-    assert not configure_ninja.root_in_fixed_list("F:/mc2-tmp/ad-hoc-worktree")
+    assert not configure_ninja.root_in_fixed_list("D:/mc2-tmp/ad-hoc-worktree")
 
 
 def test_verify_module_selection_drops_list_notes(tmp_path):

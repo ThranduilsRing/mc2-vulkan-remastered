@@ -484,7 +484,7 @@ def write_reports(out, sha, scenes, note):
     return ranked
 
 
-ONSCREEN_LOCK = Path("F:/mc2-tmp/onscreen.lock")  # drive-path: ok on-screen runs happen only on the owner PC, where the cross-lane lock lives on G:
+ONSCREEN_LOCK = Path("D:/mc2-tmp/onscreen.lock")  # drive-path: ok on-screen runs happen only on the owner PC, where the cross-lane lock lives on G:
 WHOSE_MC2 = Path("A:/Games/mc2-ops/whose_mc2.py")  # drive-path: ok owner-state probe lives in the ops folder on A: of the owner PC
 
 
@@ -517,7 +517,7 @@ def owner_probe(remaining, *args):
 
 
 class OnscreenLock:
-    """F:/mc2-tmp/onscreen.lock: created only if absent, deleted on exit; one on-screen run at a time across lanes."""
+    """D:/mc2-tmp/onscreen.lock: created only if absent, deleted on exit; one on-screen run at a time across lanes."""
 
     def __init__(self, remaining):
         self.remaining = remaining

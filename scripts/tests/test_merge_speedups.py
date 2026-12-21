@@ -1524,8 +1524,8 @@ def test_gate_children_get_a_private_lane_scratch(monkeypatch):
     import merge_gate as gate
     monkeypatch.delenv("MC2_LANE_SCRATCH", raising=False)
     assert gate.gate_env("tier1")["MC2_LANE_SCRATCH"].replace("\\", "/").endswith("build64-ninja/gate-scratch")
-    monkeypatch.setenv("MC2_LANE_SCRATCH", "F:/mc2-tmp/slot06")
-    assert gate.gate_env("tier1")["MC2_LANE_SCRATCH"] == "F:/mc2-tmp/slot06"
+    monkeypatch.setenv("MC2_LANE_SCRATCH", "D:/mc2-tmp/slot06")
+    assert gate.gate_env("tier1")["MC2_LANE_SCRATCH"] == "D:/mc2-tmp/slot06"
 
 
 def test_serial_batch_path_holds_exe_rows_after_failed_deploy(monkeypatch):

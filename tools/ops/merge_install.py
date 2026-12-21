@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "F:/mc2-installs")  # drive-path: ok PC-only tool; MC2_INSTALL_ROOT overrides
+INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "D:/mc2-installs")  # drive-path: ok PC-only tool; MC2_INSTALL_ROOT overrides
 
 
 def default_root(install_root: Path = INSTALL_ROOT, real_seed: Path | None = None) -> Path:

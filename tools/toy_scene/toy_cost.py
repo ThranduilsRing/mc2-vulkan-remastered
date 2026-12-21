@@ -2,7 +2,7 @@
 """toy_cost.py -- the toy-cost report (PERF-17.1): toy vs game GPU ms per pass on the toy-cost bookmark set.
 
     py -3 tools/toy_scene/toy_cost.py game.json toy.json [--tol 15] [--abs 0.05] [--md report.md] [--json report.json]
-    py -3 tools/toy_scene/toy_cost.py --commands [--install F:/mc2-installs/<lane>] [--gpu xtx]   # print the two measure.py runs
+    py -3 tools/toy_scene/toy_cost.py --commands [--install D:/mc2-installs/<lane>] [--gpu xtx]   # print the two measure.py runs
 
 WHAT: reads two measure.py toggle documents (same poses, same toggles; one --target game, one toy) and writes one table per pass:
   * cost rows (GATED): the pass's cost is the GPU ms its own toggle removes (toggle minus base) in the pass group measure.py sums

@@ -54,7 +54,7 @@ def provenance_row(row: dict) -> dict:
         "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
         "source_url": m.get("link") or f"https://huggingface.co/datasets/gvecchio/MatSynth (source: {m.get('source')})",
         "files": [f"MatSynth {mp}" for mp in m.get("maps", [])],
-        "local": "F:/mc2-tmp/neural-n2/ms (scratch; not committed)",
+        "local": "D:/mc2-tmp/neural-n2/ms (scratch; not committed)",
     }
 
 

@@ -3,7 +3,7 @@
 
 WHAT: a script, not a person, decides which model-drafted diffs are kept. Pilot idioms: LG08 (.first/.second -> structured bindings) and LG09 (C-style cast).
   patch_factory.py worklist [--idiom LG08 --idiom LG09]       files with sites (ratchet) minus patch_never_touch.txt; .cpp only (a header has no object of its own)
-  patch_factory.py jobs --max N [--dry] [--prio P]            one queue file per (file, idiom): F:/mc2-tmp/ember/<P>-cxx-<idiom>-<path_>.md
+  patch_factory.py jobs --max N [--dry] [--prio P]            one queue file per (file, idiom): D:/mc2-tmp/ember/<P>-cxx-<idiom>-<path_>.md
   patch_factory.py collect [--branch B] [--max-files 20]      judge every finished answer; accepted patches become one commit per file on B
 A patch is REJECTed with the step name and never repaired. Steps: a blob current (else STALE), b git apply --check, c only listed site lines change (<= 150),
 d rebuild the file's object, e canonical object digest equal to the unpatched object, f ratchet count of the idiom drops and no other idiom rises."""
@@ -28,7 +28,7 @@ import console_child  # noqa: E402  (scripts/ is on the path through the ratchet
 PILOT_DIRS = ("code/", "mclib/", "GameOS/gameos/")
 NEVER_TOUCH = os.path.join(HERE, "patch_never_touch.txt")
 OPS = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok the ops dir default, env first
-QUEUE = os.environ.get("MC2_EMBER_QUEUE", "F:/mc2-tmp/ember/queue")  # drive-path: ok the runner queue default, env first
+QUEUE = os.environ.get("MC2_EMBER_QUEUE", "D:/mc2-tmp/ember/queue")  # drive-path: ok the runner queue default, env first
 ANSWERS = OPS + "/reviews/ember"
 CSV_PATH = OPS + "/coverage/cxx-factory.csv"
 CSV_COLS = ("path", "idiom", "job", "model", "verdict", "step", "sites_before", "sites_after")

@@ -4,8 +4,8 @@
 Every per-mech fact lives in recipes/<family>.json (object paths, clip names, hardpoint table, cockpit bone).
 Game bytes stay in --work (outside git); the pack is written to <install>/mods/<mod id>/.
 
-  py -3 tools/mw5_mechs/make_mech.py --recipe recipes/hunchback.json --work F:/mc2-tmp/x/hunchback \
-      --install F:/mc2-installs/mw5-poc [--steps extract,glb,bake,pack] [--mod-id mw5_mechs]
+  py -3 tools/mw5_mechs/make_mech.py --recipe recipes/hunchback.json --work D:/mc2-tmp/x/hunchback \
+      --install D:/mc2-installs/mw5-poc [--steps extract,glb,bake,pack] [--mod-id mw5_mechs]
 
   --cockpit-interior builds the first-person interior (cockpit_interior.glb, rigid-skinned to j_COCKPIT, own materials and
   BC5/BC7 KTX2 textures) into <install>/mods/<mod id>/data/cockpit_interior/<stem>/ from the body GLB left in --work by
