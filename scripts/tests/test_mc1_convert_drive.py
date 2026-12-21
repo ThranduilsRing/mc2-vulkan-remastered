@@ -173,3 +173,11 @@ def test_route_one_leg_per_moving_part_objective(tmp_path):
     p = drive.write_drive(tmp_path, "mc1_0205", targets)
     data = json.loads(p.read_text())["mc1_0205"]
     assert data["route"] == "775,9448@0" and len(data["targets"]) == 2
+
+
+def test_route_merges_near_legs_of_one_objective(tmp_path):
+    targets = [{"objective": 3, "kind": "destroy", "x": 0.0, "y": 0.0, "ref": "r"}, {"objective": 3, "kind": "destroy", "x": 100.0, "y": 100.0, "ref": "r"},
+               {"objective": 3, "kind": "destroy", "x": 900.0, "y": 0.0, "ref": "r"}, {"objective": 4, "kind": "destroy", "x": 900.0, "y": 50.0, "ref": "r"}]
+    p = drive.write_drive(tmp_path, "mc1_x", targets)
+    data = json.loads(p.read_text())["mc1_x"]
+    assert data["route"] == "0,0@3u;900,0@3u;900,50@4u" and len(data["targets"]) == 4

@@ -26,6 +26,7 @@ _INCOMPLETE = re.compile(r"\s*==\s*INCOMPLETE\b", re.IGNORECASE)
 _APOINT = re.compile(r"aPoint\s*\[\s*([01])\s*\]\s*=\s*(-?\d+(?:\.\d*)?)\s*;", re.IGNORECASE)
 _GROUP = re.compile(r"^\s*(ClanStar|AlliedLance)\s*\(\s*(\d+)\s*\)\s*$", re.IGNORECASE)
 DWELL_TAG = {"destroy": "u", "group": "u", "part": ""}   # engine walker leg tag after "@<objective>": u = dwell 30 s, k = dwell 90 s (area, capture, marker: the lance must stay), none = advance on arrival (0205 train cars move on)
+ROUTE_MERGE = 200.0   # world units: a leg this close to the previous one of the same objective and kind adds no reach
 _GROUP_COMMANDER = {"clanstar": 1, "alliedlance": 2}
 _FORCE = re.compile(r"^\s*CLAN_FORCE\s*$", re.IGNORECASE)   # the whole enemy force: 0303, 0405, 0502, dm_06 name nothing else
 _CLAN_DEAD_FLAG = re.compile(r"\bClanForceDead\b", re.IGNORECASE)
@@ -170,6 +171,8 @@ def write_drive(out_missions: Path, stem: str, targets: list[dict]) -> Path | No
             if t["objective"] in parted:
                 continue
             parted.add(t["objective"])
+        if legs and legs[-1]["objective"] == t["objective"] and legs[-1]["kind"] == t["kind"]                 and (legs[-1]["x"] - t["x"]) ** 2 + (legs[-1]["y"] - t["y"]) ** 2 < ROUTE_MERGE ** 2:
+            continue   # within weapon reach of the previous leg: the remote command line carries the whole route (dm_10 had 60 legs and overran cmd's limit)
         legs.append(t)
     route = ";".join(f"{t['x']:g},{t['y']:g}@{t['objective']}{DWELL_TAG.get(t['kind'], 'k')}" for t in legs)
     path.write_text(json.dumps({stem: {"goto": f"{first['x']:g},{first['y']:g}", "route": route, "targets": rounded}}, indent=1) + "\n",
