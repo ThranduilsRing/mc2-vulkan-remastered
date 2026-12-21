@@ -46,10 +46,11 @@ BUILD_DIR="${MC2_UNIT_BUILD_DIR:-$ROOT/build-cc-tests}"   # lane_merge verify se
 
 DOCTEST_ONLY=0
 DOCTEST_ARGS=()
+USER_FILTER=0
 for arg in "$@"; do
     case "$arg" in
         --doctest-only) DOCTEST_ONLY=1 ;;
-        *) DOCTEST_ARGS+=("$arg") ;;
+        *) DOCTEST_ARGS+=("$arg"); USER_FILTER=1 ;;
     esac
 done
 if [ "${MC2_GATE_NIGHTLY:-0}" != "1" ] && [ "${#DOCTEST_ARGS[@]}" -eq 0 ]; then
@@ -104,7 +105,7 @@ if [ "${#DOCTEST_ARGS[@]}" -eq 0 ]; then
 fi
 
 if [ "$DOCTEST_ONLY" -eq 1 ]; then
-    note "--doctest-only: skipping test_render_contract_3 and the CTest tier"
+    note "--doctest-only: skipping test_render_contract_3, test_gameos_debugging and the CTest tier"
     exit "$FAILED"
 fi
 
@@ -121,6 +122,21 @@ else
     fi
     note "run test_render_contract_3"
     run_test "$BUILD_DIR/${UNIT_CFG}test_render_contract_3.exe" || FAILED=1
+fi
+
+# test_gameos_debugging also has its own int main() and no suite filter; the default
+# exclusion list is not a user filter, so it still runs.
+if [ "$USER_FILTER" -eq 1 ]; then
+    note "suite filter given: skipping test_gameos_debugging (no --ts support)"
+else
+    note "build test_gameos_debugging ($CFG)"
+    if [ "$UNIT_CACHED" -eq 1 ]; then
+        MC2_NINJA_TREE=build-cc-tests py -3 "$ROOT/scripts/ninja_build.py" -j"$JOBS" test_gameos_debugging
+    else
+        "$CMAKE" --build "$BUILD_DIR" --config "$CFG" --target test_gameos_debugging --parallel "$JOBS"
+    fi
+    note "run test_gameos_debugging"
+    run_test "$BUILD_DIR/${UNIT_CFG}test_gameos_debugging.exe" || FAILED=1
 fi
 
 # ---------------------------------------------------------------------------
