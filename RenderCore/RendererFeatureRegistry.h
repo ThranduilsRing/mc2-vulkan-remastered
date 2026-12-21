@@ -399,7 +399,7 @@ static constexpr EnvVarDesc kAuxEnvVars[] = {
     },
     {
         "MC2_FX_FORCE_SPAWN", "MC2_FX_FORCE_SPAWN", EnvVarKind::Trace, false,
-        "FX-FORCE-SPAWN v1 fixture: default-OFF. =impact: impact-decal volley.",
+        "FX-FORCE-SPAWN v1 fixture: default-OFF. =impact: impact-decal volley. =sN: fire bank slot N only.",
     },
     {
         "MC2_GPU_PARTICLES", "MC2_GPU_PARTICLES", EnvVarKind::Feature, true,

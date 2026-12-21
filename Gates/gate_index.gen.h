@@ -125,7 +125,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_FRAME_JOBS_WORKERS", Kind::Int, Rule::Prefix, {}},
     {"MC2_FRAME_PASS_STATS", Kind::Bool, Rule::Exact1, {}},
     {"MC2_FRAME_PASS_STATS_EVERY", Kind::Int, Rule::Prefix, {}},
-    {"MC2_FX_FORCE_SPAWN", Kind::Enum, Rule::Std, "|0|1|2|3|4|5|6|7|8|9|loop|impact"},
+    {"MC2_FX_FORCE_SPAWN", Kind::Enum, Rule::Std, "|0|1|2|3|4|5|6|7|8|9|loop|impact|s6|s7|s8|s9|s10|s11|s12|s13|s14|s15"},
     {"MC2_FX_TRACE", Kind::Bool, Rule::Lead1, {}},
     {"MC2_GATE_GPU", Kind::String, Rule::Std, {}},
     {"MC2_GATE_INSTALL", Kind::String, Rule::Std, {}},
