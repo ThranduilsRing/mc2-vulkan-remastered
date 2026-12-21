@@ -68,7 +68,7 @@ namespace
 }
 //---------------------------------------------------------------------------
 // class PacketFile
-void PacketFile::clear (void)
+void PacketFile::clear()
 {
 	currentPacket = -1;
 	packetSize = 0;
@@ -78,7 +78,7 @@ void PacketFile::clear (void)
 }
 
 //---------------------------------------------------------------------------
-void PacketFile::atClose (void)
+void PacketFile::atClose()
 {
 	if (isOpen() && fileMode != READ)
 	{
@@ -137,7 +137,7 @@ void PacketFile::atClose (void)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::checkSumFile (void)
+int PacketFile::checkSumFile()
 {
 	// Sum of every byte after the leading checksum word, as an unsigned wrap.
 	const uint32_t savedPosition = logicalPosition;
@@ -257,14 +257,14 @@ long PacketFile::createWithCase(mc2::czstring fName )
 }
 
 //---------------------------------------------------------------------------
-void PacketFile::close (void)
+void PacketFile::close()
 {
 	atClose();
 	File::close();
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::readPacketOffset (int packet, int* lastType)
+int PacketFile::readPacketOffset(int packet, int* lastType)
 {
 	// A negative index must not reach the seek table.
 	if (packet < 0 || packet >= numPackets)
@@ -280,7 +280,7 @@ int PacketFile::readPacketOffset (int packet, int* lastType)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::readPacket (int packet, unsigned char *buffer)
+int PacketFile::readPacket(int packet, unsigned char *buffer)
 {
 	if (packet == -1)
 		packet = currentPacket;
@@ -327,7 +327,7 @@ int PacketFile::readPacket (int packet, unsigned char *buffer)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::readPackedPacket (int packet, unsigned char *buffer)
+int PacketFile::readPackedPacket(int packet, unsigned char *buffer)
 {
 	if (packet == -1)
 		packet = currentPacket;
@@ -351,7 +351,7 @@ int PacketFile::readPackedPacket (int packet, unsigned char *buffer)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::seekPacket (int packet)
+int PacketFile::seekPacket(int packet)
 {
 	// A negative index is a plain range error (no STOP): it used to fall through to
 	// seekTable[packet], an out-of-bounds read.
@@ -447,37 +447,37 @@ void PacketFile::operator -- (void)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::getNumPackets (void)
+int PacketFile::getNumPackets()
 {
 	return numPackets;
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::getCurrentPacket (void)
+int PacketFile::getCurrentPacket()
 {
 	return currentPacket;
 }
 
 //---------------------------------------------------------------------------
-inline int PacketFile::getPacketOffset(void)
+inline int PacketFile::getPacketOffset()
 {
 	return packetBase;
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::getPackedPacketSize (void)
+int PacketFile::getPackedPacketSize()
 {
 	return packetSize;
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::getStorageType (void)
+int PacketFile::getStorageType()
 {
 	return packetType;
 }
 
 //---------------------------------------------------------------------------
-void PacketFile::reserve (unsigned int count, bool useCheckSum)
+void PacketFile::reserve(unsigned int count, bool useCheckSum)
 {
 	// Only a fresh file is set up; a file that already has packets is left alone.
 	// Call before the first write to a newly created file.
@@ -488,7 +488,7 @@ void PacketFile::reserve (unsigned int count, bool useCheckSum)
 	numPackets = count;
 
 	const int tableEnd = TABLE_ENTRY(numPackets);
-	writeInt(PACKET_FILE_VERSION);
+	writeInt(static_cast<int>(PACKET_FILE_VERSION));
 	writeInt(tableEnd);
 
 	for (unsigned int i = 0; i < count; ++i)
@@ -505,7 +505,7 @@ void PacketFile::reserve (unsigned int count, bool useCheckSum)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::writePacket (int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
+int PacketFile::writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
 {
 	// Appends the packet at the end of the file and records its start in the
 	// table. It cannot replace an existing packet; the two-argument overload
@@ -554,7 +554,7 @@ int PacketFile::writePacket (int packet, MemoryPtr buffer, unsigned int nbytes, 
 	int result;
 	if (packetType == STORAGE_TYPE_ZLIB)
 	{
-		writeInt(packetUnpackedSize);
+		writeInt(static_cast<int>(packetUnpackedSize));
 		result = write(scratch, packetSize);
 	}
 	else
@@ -595,7 +595,7 @@ int PacketFile::writePacket (int packet, MemoryPtr buffer, unsigned int nbytes, 
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::insertPacket (int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
+int PacketFile::insertPacket(int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
 {
 	// Used by the editor: rebuild the whole file into a temporary one with the
 	// new payload at the given index, then swap it in place of the original.
@@ -653,7 +653,7 @@ int PacketFile::insertPacket (int packet, MemoryPtr buffer, unsigned int nbytes,
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::writePacket (int packet, MemoryPtr buffer)
+int PacketFile::writePacket(int packet, MemoryPtr buffer)
 {
 	// Overwrites the packet in place. The new payload must be exactly the old
 	// size and the packet must be stored uncompressed.
