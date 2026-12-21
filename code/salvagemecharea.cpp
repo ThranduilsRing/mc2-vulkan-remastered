@@ -217,6 +217,8 @@ void SalvageMechScreen::init(FitIniFile* file)
 		++vehiclesEligible;
 		if ( !LogisticsData::instance->vehicleVariantByFitID( pVehicle->getTypeHandle() ) )
 			continue;
+		if ( !mc2::rules::salvageRowHasRoom( salvageListBox.GetItemCount(), MAX_LIST_ITEMS ) )
+			continue;	// list full: never build a row (each owns a force-group icon slot) that cannot join the list
 		SalvageListItem* pItem = new SalvageListItem( pVehicle, false );
 		if ( !mc2::rules::salvageRowInserted( salvageListBox.AddItem( pItem ) ) )
 		{
@@ -228,7 +230,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 		if ( vehiclesListed <= 3 )
 			mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicle row {:d} variant={} icon={:d}\n", mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( pItem->getMech() ? pItem->getMech()->getName().c_str() : "(null)" ), mc2::fmt::as_i32( pItem->isVehicle() ? 1 : 0 ) );
 	}
-	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} mods={} prefsMods={} purchaseVehicles={:d}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ), mc2::fmt::safe( prefs.gameRules.mods.c_str() ), mc2::fmt::as_i32( LogisticsData::instance->rules().purchaseVehicles ? 1 : 0 ) );
+	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} mods={} prefsMods={} purchaseVehicles={:d} iconSlots={:d}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ), mc2::fmt::safe( prefs.gameRules.mods.c_str() ), mc2::fmt::as_i32( LogisticsData::instance->rules().purchaseVehicles ? 1 : 0 ), mc2::fmt::as_i32( ForceGroupIcon::slotsInUse() ) );
 
 	selMechArea.init( file );
 	salvageListBox.SelectItem( 0 );
@@ -382,6 +384,10 @@ void SalvageMechScreen::updateSalvage()
 
 SalvageListItem::~SalvageListItem()
 {
+	if ( SalvageMechArea::instance )
+		SalvageMechArea::instance->forgetIcon( icon );	// the viewer panel only borrows the row's icon
+	delete icon;	// returns its slot to the fixed 240-slot icon pool
+	icon = nullptr;
 	removeAllChildren( true );  // frees checkButton (it is a child)
 	checkButton = nullptr;         // don't leave a dangling member behind
 }
