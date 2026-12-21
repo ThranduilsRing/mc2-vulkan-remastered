@@ -58,3 +58,18 @@ TEST_CASE("tree_smalltri: the packet header carries the radius and a bad packet 
     CHECK_FALSE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 3, 6, 0));   // runs past the index buffer
     CHECK(m.ibo == copy);
 }
+
+TEST_CASE("tree_smalltri: the size key is the area-equivalent edge, rounded up, and a thin sliver is small") {
+    Mesh m;
+    addTri(m, 1.0f, 0);   // area 0.5: key 1
+    const uint32_t a = addVertex(m, 0, 0, 0), b = addVertex(m, 100.0f, 0, 0), c = addVertex(m, 0, 0.001f, 0);   // 100 long, 0.001 high: area 0.05, key sqrt(0.1)
+    m.ibo.insert(m.ibo.end(), {a, b, c});
+    std::vector<TreeSmallTri::Slot> table(m.ibo.size() / 3);
+    REQUIRE(TreeSmallTri::buildPacket(m.ibo, table, m.vbo.data(), m.vbo.size(), m.stride, 0, 6, 0));
+    float k0, k1;
+    std::memcpy(&k0, &table[0].edgeBits, sizeof(k0)); std::memcpy(&k1, &table[1].edgeBits, sizeof(k1));
+    CHECK(k0 == doctest::Approx(1.0f));
+    CHECK(k1 >= 0.3162f);
+    CHECK(k1 <= 0.3162f * 1.19f);   // a quarter octave is 2^0.25 = 1.189
+    CHECK(TreeSmallTri::keptTriangles(table, 0, 0.5f) == 1u);
+}
