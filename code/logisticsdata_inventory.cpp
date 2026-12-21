@@ -93,7 +93,12 @@ int LogisticsData::getPurchasableMechs( LogisticsVariant** array, int& count )
 		}
 	}
 
-	mc2::fmt::print_out( "[PURCHASE_LIST] listed={:d} vehicles={:d} purchaseVehicles={:d}\n", mc2::fmt::as_i32( count ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::as_i32( rules().purchaseVehicles ? 1 : 0 ) );
+	static int s_lastListed = -1, s_lastVehicles = -1;
+	if ( count != s_lastListed || vehiclesListed != s_lastVehicles )
+	{
+		mc2::fmt::print_out( "[PURCHASE_LIST] listed={:d} vehicles={:d} purchaseVehicles={:d}\n", mc2::fmt::as_i32( count ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::as_i32( rules().purchaseVehicles ? 1 : 0 ) );
+		s_lastListed = count; s_lastVehicles = vehiclesListed;
+	}
 	return retVal;
 
 }
