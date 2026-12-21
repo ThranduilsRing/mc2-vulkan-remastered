@@ -31,6 +31,14 @@ def _leaf_mesh(n=40, seed=3):
 TEX = np.full((8, 8, 4), 255, np.uint8)
 
 
+def test_dedupe_drops_coincident_triangles_of_either_winding_and_keeps_uv_distinct_ones():
+    pos = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0]], np.float32)
+    uv = np.array([[0, 0], [1, 0], [0, 1], [.5, .5]], np.float32)
+    idx = np.array([0, 1, 2, 0, 2, 1, 3, 1, 2], np.uint32)
+    assert c.dedupe_tris(pos, idx).reshape(-1, 3).tolist() == [[0, 1, 2]]
+    assert c.dedupe_tris(pos, idx, uv).reshape(-1, 3).tolist() == [[0, 1, 2], [3, 1, 2]]
+
+
 def test_hull_collapses_each_leaf_to_two_triangles_with_exact_uv():
     m = _leaf_mesh()
     cards = c.card_hulls(m, TEX)
