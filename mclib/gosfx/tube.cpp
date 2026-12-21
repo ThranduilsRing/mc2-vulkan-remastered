@@ -237,23 +237,20 @@ namespace
 		prop.m_seeded = false;
 		prop.m_seedCurve.SetCurve(1.0f);
 	}
-
-	// Worst-case UV extent: the (non-positive-clamped) lower end of the size range plus the offset range.
-	template <class SizeProp, class OffsetProp>
-	bool UvExtentOutOfBounds(SizeProp& size, OffsetProp& offset)
-	{
-		Stuff::Scalar sizeLo, sizeHi, offLo, offHi;
-		size.ExpensiveComputeRange(&sizeLo, &sizeHi);
-		offset.ExpensiveComputeRange(&offLo, &offHi);
-		const Stuff::Scalar lo = std::min(sizeLo, 0.0f) + offLo;
-		const Stuff::Scalar hi = sizeHi + offHi;
-		return hi > 99.0f || lo < -99.0f;
-	}
 }
 
 bool gosFX::Tube__Specification::IsDataValid(bool fix_data)
 {
 	Check_Object(this);
+
+	// Worst-case UV extent: the (non-positive-clamped) lower end of the size range plus the offset range.
+	auto uvExtentOutOfBounds = [](auto& size, auto& offset)
+	{
+		Stuff::Scalar sizeLo, sizeHi, offLo, offHi;
+		size.ExpensiveComputeRange(&sizeLo, &sizeHi);
+		offset.ExpensiveComputeRange(&offLo, &offHi);
+		return sizeHi + offHi > 99.0f || std::min(sizeLo, 0.0f) + offLo < -99.0f;
+	};
 
 	if (m_maxProfileCount < 2)
 	{
@@ -275,7 +272,7 @@ bool gosFX::Tube__Specification::IsDataValid(bool fix_data)
 		}
 	}
 
-	if (UvExtentOutOfBounds(m_pUSize, m_pVOffset))
+	if (uvExtentOutOfBounds(m_pUSize, m_pVOffset))
 	{
 		if (!fix_data)
 			return false;
@@ -283,7 +280,7 @@ bool gosFX::Tube__Specification::IsDataValid(bool fix_data)
 		PAUSE(("Warning: Curve \"VOffset\" in Effect \"%s\" Is Out of Range and has been Reset", static_cast<char *>(m_name)));
 	}
 
-	if (UvExtentOutOfBounds(m_pVSize, m_pUOffset))
+	if (uvExtentOutOfBounds(m_pVSize, m_pUOffset))
 	{
 		if (!fix_data)
 			return false;
