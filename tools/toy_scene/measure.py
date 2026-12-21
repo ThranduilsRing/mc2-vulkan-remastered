@@ -164,7 +164,7 @@ def parse_tree_groups(text, min_frame=0):
 
 
 # per-pass tree scopes the census reports: the engine's own scopes, each one's tree cost = (base) - (MC2_TREE_HIDE=jacaranda)
-CENSUS_SCOPES = ("VKIsl.Props", "VKIsl.Props.Opaque", "VKIsl.Props.Core", "VKIsl.Props.Core.Depth", "VKIsl.Props.Fringe", "VKIsl.Shadow.Bake",
+CENSUS_SCOPES = ("VKIsl.Props", "VKIsl.Props.Opaque", "VKIsl.Props.Core", "VKIsl.Props.Core.Depth", "VKIsl.Props.Late", "VKIsl.Props.Fringe", "VKIsl.Shadow.Bake",
                  "VKIsl.Shadow.BakeDirty", "VKIsl.Shadow.Dyn", "VKIsl.Terrain.Patches", "Frame.span")
 
 
@@ -391,7 +391,7 @@ def run_game(a, pose, toggles, scratch, tag):
     scopes = parse_log(log, a.skip_windows, int(park[1]) + a.settle)
     res = summarize(scopes)
     res.update(wall_s=round(wall, 2), rc=r.returncode, cmd=" ".join(cmd),
-               tree_groups={k: {"frame": v[0], "inst": v[1], "tris": v[2]} for k, v in parse_tree_groups(log, int(park[1]) + a.settle).items()})
+               tree_groups={k: {"frame": v[0], "inst": v[1], "tris": v[2]} for k, v in parse_tree_groups(log, int(park[1]) + a.settle).items() if any(v[1])})
     return res
 
 
