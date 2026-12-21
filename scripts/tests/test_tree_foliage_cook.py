@@ -261,3 +261,9 @@ def test_fit_sigma_recovers_a_known_per_tet_density_on_held_out_rays():
     prior = np.abs(np.exp(-(Le @ start['sigma'].astype(np.float64))) - Te)[hit]
     assert err.max() < .05 and err.mean() < prior.mean() / 4
     assert np.array_equal(fit['dens'], start['dens'])          # the voxel density prior stays in the file
+
+
+def test_drop_degenerate_removes_only_zero_area_triangles():
+    pos = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 0, 0], [1, 0, 0]], np.float32)
+    idx = np.array([0, 1, 2, 0, 1, 3, 0, 0, 1, 1, 4, 1, 1, 2, 0], np.uint32)
+    assert c.drop_degenerate({'POSITION': pos}, idx).tolist() == [0, 1, 2, 1, 2, 0]

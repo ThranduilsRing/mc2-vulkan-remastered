@@ -162,6 +162,18 @@ def dedupe_tris(pos, idx):
     return idx.reshape(-1, 3)[np.sort(first)].ravel().copy()
 
 
+def drop_degenerate(attrs, idx):
+    """Drop zero-area triangles (repeated index, repeated position, or collinear corners). They
+    rasterize no pixel, so the file is lossless to the eye; the survivors keep their order."""
+    t = idx.reshape(-1, 3)
+    p = attrs['POSITION'].astype(np.float64)
+    a, b, c = p[t[:, 0]], p[t[:, 1]], p[t[:, 2]]
+    cr = np.cross(b - a, c - a)
+    keep = (cr * cr).sum(1) > 0
+    keep &= (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])
+    return t[keep].ravel().copy()
+
+
 def compact(attrs, idx):
     used, inv = np.unique(idx, return_inverse=True)
     return {k: v[used] for k, v in attrs.items()}, inv.astype(np.uint32)
@@ -446,6 +458,8 @@ def write_level(src_model, meshes, path):
         if 'mesh' not in node:
             continue
         m = by_node[ni]
+        if m['cls'] != 'leaf':
+            m = dict(m, idx=drop_degenerate(m['attrs'], m['idx']))
         prim = doc['meshes'][node['mesh']]['primitives'][0]
         for key, arr in m['attrs'].items():
             arr = np.ascontiguousarray(arr, np.float32)
