@@ -732,6 +732,17 @@ def verify_packs(install: Path) -> list[str]:
     return failures
 
 
+# Owner 12-11: a New Campaign of the stock campaign opens fully vanilla (code/game_rules.h newCampaignDefaults: Stock AI); only mod
+# campaigns default to Magic Enhanced. The shipped Magic profile itself is checked by the cut (build_release.sh [engine]).
+STOCK_BRAIN_POLICY = "[BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-stock"
+
+
+def stock_brain_problem(trace: str) -> str | None:
+    if any(line.endswith(STOCK_BRAIN_POLICY) for line in trace.splitlines()):
+        return None
+    return "the first stock mission did not run the New Campaign default (Stock AI, reason=player-stock)"
+
+
 def loading_screen_problem(trace: str) -> str | None:
     # The mission-load summary is the last LOAD_PRESENT before LOAD_PHASES. Other load
     # scopes in the same log include startup and can legitimately present once.
@@ -811,9 +822,8 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         if problem := loading_screen_problem(menu_trace):
             log(f"FAIL: {problem}")
             return 1
-        policy = "[BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-smarter-magic-1.45"
-        if not any(line.endswith(policy) for line in menu_trace.splitlines()):
-            log("FAIL: the first stock mission did not activate the Magic Enhanced profile")
+        if problem := stock_brain_problem(menu_trace):
+            log(f"FAIL: {problem}")
             return 1
         rows = json.loads((exe.parent / "mods/.release-campaigns.json").read_text(encoding="utf-8"))["campaigns"]             if bundled_campaigns else []
         discovered = {line.partition("[release-campaign] ")[2].strip()
