@@ -154,7 +154,7 @@ TEST_CASE("Career r6: every adapter hub transaction saves itself; the window onl
     const std::string adapter = readSource("/code/logisticsdata_career.cpp");
     std::size_t saves = 0;
     for (auto at = adapter.find("saveHubTransaction();"); at != std::string::npos; at = adapter.find("saveHubTransaction();", at + 1)) ++saves;
-    CHECK(saves == 8);                                                          // start, accept, cancel, settle, hire, two sales, jump
+    CHECK(saves == 9);                                                          // start, accept, cancel, debrief, settle, hire, two sales, jump
     const std::string hub = body(readSource("/code/career_preview.h"), "inline void saveHub(");
     CHECK(hub.find("data.hubSaveFailed") < hub.find("inline void drawHiring("));
     CHECK(hub.find("autosaveCareerHub") == std::string::npos);                  // the window never saves on its own: the real flows are the scenario rows
