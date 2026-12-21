@@ -43,10 +43,10 @@ TEST_CASE("sound mix: video ring holds two seconds minus one slot")
     ring.configure(100, 2);
     CHECK(ring.capacity() == 402);
     std::vector<std::int16_t> in(1000, 16384);
-    CHECK(ring.push(in.data(), 500) == 200);   // 401 free slots, whole frames only
-    CHECK(ring.push(in.data(), 1) == 0);
-    CHECK(ring.push(nullptr, 4) == 0);
-    CHECK(ring.push(in.data(), 0) == 0);
+    CHECK(ring.push({in.data(), 1000}) == 200);   // 401 free slots, whole frames only
+    CHECK(ring.push({in.data(), 2}) == 0);
+    CHECK(ring.push({}) == 0);
+    CHECK(ring.push({in.data(), 0}) == 0);
 }
 
 TEST_CASE("sound mix: video ring pops converted samples, then silence")
@@ -54,7 +54,7 @@ TEST_CASE("sound mix: video ring pops converted samples, then silence")
     PcmRing ring;
     ring.configure(10, 2);
     const std::int16_t in[6] = {-32768, 0, 16384, 8192, 32767, 1};
-    CHECK(ring.push(in, 3) == 3);
+    CHECK(ring.push({in, 6}) == 3);
     float out[10];
     CHECK(ring.pop(std::span<float>(out, 10)) == 3);
     CHECK(out[0] == -1.0f);
@@ -72,10 +72,10 @@ TEST_CASE("sound mix: video ring wraps and reports partial frames")
     PcmRing ring;
     ring.configure(2, 2);   // 10 slots, 9 usable
     std::int16_t in[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-    CHECK(ring.push(in, 4) == 4);
+    CHECK(ring.push({in, 8}) == 4);
     float out[8];
     CHECK(ring.pop(std::span<float>(out, 5)) == 2);   // five samples: two whole frames
-    CHECK(ring.push(in, 4) == 3);   // three free frames; wraps past the end
+    CHECK(ring.push({in, 8}) == 3);   // three free frames; wraps past the end
     CHECK(ring.pop(std::span<float>(out, 8)) == 4);   // 3 left over + 3 new frames: 8 samples
     CHECK(out[0] == doctest::Approx(6.0f / 32768.0f));
 }
