@@ -249,6 +249,7 @@ def pool_jobs(argv, owner=False, edges=None, tree=None):
     tokens = build_tokens.acquire(
         want, owner=owner, timeout_s=warm_queue_wait_s() if warm_run else None, edges=edges, tree=tree, elastic=not (owner or warm_run),
         **({"sleep": warm_wait} if warm_run else {}),
+        on_still_waiting=lambda total, busy, waited: print(f"[build-tokens] still queued ({busy}/{total} busy, waited {waited:.0f}s)", flush=True),
         on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; "
                                     f"queued ({'warm' if warm_run else 'owner' if owner else 'lane'})", flush=True))
     if not len(tokens):
