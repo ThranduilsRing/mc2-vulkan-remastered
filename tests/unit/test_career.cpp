@@ -2,6 +2,7 @@
 // Everything below goes through the REAL FitIniFile (disk parse and write), not a stand-in.
 #include "doctest.h"
 #include "career_archive.h"
+#include "career_travel.h"
 #include "inifile.h"
 #include <cstdio>
 #include <format>
@@ -93,6 +94,22 @@ TEST_CASE("Career v2: order and the won-mission list survive a real FIT round tr
     CHECK(back.completed == company.completed);
     const auto again = build("v2_rt2", [&](FitIniFile& f) { REQUIRE(save(f, back, "") == Save::wrote); });
     CHECK(again == bytes);   // write(read(x)) == x
+}
+
+TEST_CASE("Career travel: a jump survives a save v2 round trip; a reload keeps the location, day and funds") {
+    State company = rosterCompany();
+    const auto route = *findRoute(company.location, "glassmere");
+    REQUIRE(travelRefusal(company, "glassmere", company.funds).empty());
+    REQUIRE(travel(company, "glassmere", company.funds - route.cost));
+    const auto bytes = build("travel_rt", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
+    State back;
+    withFile("travel_rtr", bytes, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
+    CHECK(back.location == "glassmere");
+    CHECK(back.day == company.day);
+    CHECK(back.funds == company.funds);
+    CHECK(valid(back));
+    const auto again = build("travel_rt2", [&](FitIniFile& f) { REQUIRE(save(f, back, "") == Save::wrote); });
+    CHECK(again == bytes);
 }
 
 TEST_CASE("Career v2: a v1 block (career B saves) still reads, as campaign order with nothing completed") {

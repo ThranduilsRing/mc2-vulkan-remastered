@@ -86,6 +86,9 @@ TEST_CASE("Career travel: the adapter takes the fee once, before the jump, and p
     const auto fee = fn.find("decrementCBills( static_cast<int>( route->cost ) )");
     const auto apply = fn.find("cr::travel( career, to, getCBills() )");
     REQUIRE(refusal != std::string::npos); REQUIRE(fee != std::string::npos); REQUIRE(apply != std::string::npos);
+    std::size_t fees = 0;
+    for (auto at2 = fn.find("decrementCBills("); at2 != std::string::npos; at2 = fn.find("decrementCBills(", at2 + 1)) ++fees;
+    CHECK(fees == 1);   // the fee leaves the ledger once
     CHECK(refusal < fee);
     CHECK(fee < apply);
     CHECK(fn.find("addCBills( static_cast<int>( route->cost ) )") > apply);   // the refund only on the refused path
