@@ -1118,6 +1118,7 @@ def test_unit_runner_engine_cache_layout_and_required_coverage(tmp_path, generat
     (root / engine / "CMakeCache.txt").write_bytes(("CMAKE_GENERATOR:INTERNAL=" + generator.replace('-fallback', '') + "\r\n").encode())
     cfg = "" if generator.startswith("Ninja") else "RelWithDebInfo/"
     outputs = ["build64-tests/RelWithDebInfo/mc2_tests.exe", "build64-tests/RelWithDebInfo/test_render_contract_3.exe",
+               "build64-tests/RelWithDebInfo/test_gameos_debugging.exe",
                engine + "/tests/model_override/" + cfg + "model_override_tests.exe",
                engine + "/tests/static_natural_skip/" + cfg + "static_natural_skip_policy_tests.exe"]
     (root / "scripts/ninja_build.py").write_text(
@@ -1133,13 +1134,13 @@ def test_unit_runner_engine_cache_layout_and_required_coverage(tmp_path, generat
         f"    exe.write_text('#!/usr/bin/env bash\\nexit {7 if failure == 'native' else 0}\\n', newline='\\n')\n"
         "    exe.chmod(0o755)\n")
     # A wrong-tree build leaves these failing stale binaries behind.
-    for rel in outputs[2:]:
+    for rel in outputs[3:]:
         exe = root / rel
         exe.parent.mkdir(parents=True, exist_ok=True)
         exe.write_text('#!/usr/bin/env bash\nexit 8\n', newline='\n')
     fake = root / "cmake.sh"
     fake.write_text('#!/usr/bin/env bash\nset -eu\nhere="$(cd "$(dirname "$0")" && pwd)"\n'
-                    'echo "$*" >> "$here/cmake-calls"\nfor rel in ' + " ".join(outputs[:2] if generator.startswith('Ninja') else outputs) + '; do\n'
+                    'echo "$*" >> "$here/cmake-calls"\nfor rel in ' + " ".join(outputs[:3] if generator.startswith('Ninja') else outputs) + '; do\n'
                     'mkdir -p "$(dirname "$here/$rel")"\nprintf "#!/usr/bin/env bash\\nexit 0\\n" > "$here/$rel"\n'
                     'chmod +x "$here/$rel"\ndone\n', encoding="utf-8", newline="\n")
     fake.chmod(0o755)
