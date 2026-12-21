@@ -58,15 +58,15 @@ public:
 
     std::size_t capacity() const { return slots_; }
 
-    // Stores as many whole frames as fit; returns the frames stored.
-    int push(const std::int16_t* samples, int frames)
+    // Stores as many whole frames of `interleaved` as fit; returns the frames stored.
+    int push(std::span<const std::int16_t> interleaved)
     {
-        if (!samples || frames <= 0 || slots_ == 0) return 0;
+        if (interleaved.empty() || slots_ == 0) return 0;
+        const std::size_t offered = interleaved.size() / channels_;
         const std::size_t room = (read_ + slots_ - write_ - 1) % slots_;
-        const std::size_t whole = std::min<std::size_t>(static_cast<std::size_t>(frames), room / channels_);
-        const std::size_t count = whole * channels_;
-        for (std::size_t n = 0; n < count; ++n) {
-            data_[write_] = samples[n];
+        const std::size_t whole = std::min(offered, room / channels_);
+        for (const std::int16_t sample : interleaved.first(whole * channels_)) {
+            data_[write_] = sample;
             write_ = (write_ + 1) % slots_;
         }
         return static_cast<int>(whole);

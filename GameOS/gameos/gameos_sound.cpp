@@ -42,7 +42,8 @@ constexpr float kStartTrackGain = 50.0f / 128.0f;
 }  // namespace
 
 // One loaded sound: either decoded PCM, a decode still in flight, or a silent carrier for a music stream.
-struct gosAudio {
+class gosAudio {
+public:
     std::unique_ptr<MusicStream> stream;
     std::string musicPath;
     std::string sourcePath;
@@ -637,7 +638,7 @@ void PushVideoPcm(const int16_t* samples, int frameCount)
 {
     if (!g_feed.live || !samples || frameCount <= 0) return;
     SDL_LockSpinlock(&g_feed.lock);
-    g_feed.ring.push(samples, frameCount);
+    g_feed.ring.push({samples, static_cast<size_t>(frameCount) * static_cast<size_t>(g_feed.channels)});
     SDL_UnlockSpinlock(&g_feed.lock);
 }
 
