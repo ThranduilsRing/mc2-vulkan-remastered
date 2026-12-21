@@ -475,9 +475,9 @@ bool startPlayback(SoundEngine& eng, int channel, gosAudio_ChannelInfo& slot, go
     MIX_Track* track = eng.tracks[channel];
     MIX_SetTrackAudio(track, res->decoded.get());
     if (live) MIX_SetTrackRawCallback(track,
-        [](void* context, MIX_Track*, const SDL_AudioSpec*, float* pcm, int sampleCount) {
+        [](void* context, MIX_Track*, const SDL_AudioSpec*, float* pcm, int samples) {
             static_cast<MusicStream*>(context)->read(
-                {reinterpret_cast<std::byte*>(pcm), static_cast<size_t>(sampleCount) * sizeof(float)});
+                {reinterpret_cast<std::byte*>(pcm), static_cast<size_t>(samples) * sizeof(float)});
         },
         live.get());
 
@@ -567,10 +567,10 @@ struct VideoFeed {
 };
 VideoFeed g_feed;
 
-void SDLCALL pullVideoSamples(void*, MIX_Track*, const SDL_AudioSpec*, float* out, int count)
+void SDLCALL pullVideoSamples(void*, MIX_Track*, const SDL_AudioSpec*, float* out, int samples)
 {
     SDL_LockSpinlock(&g_feed.lock);
-    const int frames = g_feed.ring.pop(std::span<float>(out, static_cast<size_t>(count)));
+    const int frames = g_feed.ring.pop(std::span<float>(out, static_cast<size_t>(samples)));
     SDL_AddAtomicInt(&g_feed.framesPlayed, frames);
     SDL_UnlockSpinlock(&g_feed.lock);
 }
