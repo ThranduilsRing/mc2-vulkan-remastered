@@ -457,12 +457,13 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 	if (planHits > 0 && planHits < count && source) {
 		const glm::vec3 centre = dest ? dest->getPosition() : (targetPosition ? *targetPosition : position);
 		const float radius = dest ? 25.0f : 5.0f;
-		static constexpr float kStep[4][2] = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
-		for (const auto& step : kStep) {
-			missPoint = centre + glm::vec3(step[0], step[1], 0.0f) * radius;
-			missPoint.z = TerrainRuntime::groundElevation(missPoint);
-			if (source->lineOfSight(missPoint)) break;
-		}
+		const auto pick = mc2::combat::pickMissPoint(centre.x, centre.y, radius, [&](float x, float y) {
+			glm::vec3 candidate(x, y, 0.0f);
+			candidate.z = TerrainRuntime::groundElevation(candidate);
+			return source->lineOfSight(candidate);
+		});
+		missPoint = glm::vec3(pick.x, pick.y, 0.0f);
+		missPoint.z = TerrainRuntime::groundElevation(missPoint);
 		// All four blocked: the last candidate stands. The rolled miss still lands on the ground there (terrain or obstruction
 		// takes the rocket); it never falls back to a direct hit on the target.
 		missPointValid = true;
