@@ -82,3 +82,19 @@ TEST_CASE("salvo roll/a rolled miss never reconnects to the target, even when it
     CHECK(routeFor(0, 20, 5, false, true) == SalvoRoute::FullMissScatter);
     CHECK(routeFor(-1, 20, 5, true, true) == SalvoRoute::Stock);
 }
+
+TEST_CASE("salvo roll/miss point: first visible candidate, and with all four blocked the last stands (never the target)")
+{
+    using mc2::combat::pickMissPoint;
+    int calls = 0;
+    auto p = pickMissPoint(100.0f, 200.0f, 25.0f, [&](float, float) { ++calls; return true; });
+    CHECK(calls == 1);
+    CHECK(p.x == 125.0f);
+    CHECK(p.y == 200.0f);
+    calls = 0;
+    p = pickMissPoint(100.0f, 200.0f, 25.0f, [&](float, float) { ++calls; return false; });   // all four blocked
+    CHECK(calls == 4);
+    CHECK(p.x == 100.0f);
+    CHECK(p.y == 175.0f);   // the last candidate, 25 units from the centre: a ground point, not the target
+    CHECK((p.x != 100.0f || p.y != 200.0f));
+}

@@ -47,6 +47,22 @@ inline SalvoRoute routeFor(int planHits, int rack, int index, bool hasDest, bool
     return SalvoRoute::Stock;
 }
 
+// The stock miss point beside the centre: the first of four compass candidates (radius out) the shooter can see, else the last one.
+// All four blocked: the last candidate stands (terrain or obstruction takes the rocket there); never a fallback to the target.
+// los(x, y) -> bool is called in order and may stop early; no RNG.
+struct MissCandidate { float x = 0.0f; float y = 0.0f; };
+template <class Los>
+inline MissCandidate pickMissPoint(float centreX, float centreY, float radius, Los&& los)
+{
+    static constexpr float kStep[4][2] = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
+    MissCandidate at;
+    for (const auto& step : kStep) {
+        at = {centreX + step[0] * radius, centreY + step[1] * radius};
+        if (los(at.x, at.y)) break;
+    }
+    return at;
+}
+
 // Fixed ground scatter (world units) for missile i of a missed salvo: golden-angle spiral, radius 6..14. No RNG.
 struct ScatterOffset { float x = 0.0f; float y = 0.0f; };
 inline ScatterOffset scatterOffset(int i)
