@@ -2400,6 +2400,16 @@
    "stream": "log",
    "keys": [
     "event",
+    "file"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CAREER",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "event",
     "from",
     "to",
     "cbills"

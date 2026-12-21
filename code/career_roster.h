@@ -27,7 +27,7 @@ inline std::vector<std::size_t> pickStarterLance(std::span<const VariantFact> va
 // Something the player can put in a mission: at least one owned mech, and a pilot for it (a pilot already seated, or one still free).
 inline bool rosterDeployable(const RosterFacts& roster) {
     if (roster.mechs.empty()) return false;
-    const bool seated = std::any_of(roster.mechs.begin(), roster.mechs.end(), [](const std::string& m) { return !m.ends_with("/-"); });
+    const bool seated = std::any_of(roster.mechs.begin(), roster.mechs.end(), [](std::string_view m) { return !m.ends_with("/-"); });
     return seated || !roster.pilots.empty();
 }
 // A random company with nothing to deploy gets the starter lance (at its start, and again if sales or losses ever emptied the roster).
