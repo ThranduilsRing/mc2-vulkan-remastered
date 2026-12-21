@@ -63,6 +63,7 @@ def relinks_mc2(argv):
 
 
 def ensure_tree(root, tree):
+    deps_guard.drop_dead_drive_state(f"{root}/{tree}")   # 12-21: a CMakeCache/.ninja_deps naming a vanished drive (F: -> D:) fails configure/ninja before compiling
     if not all(os.path.isfile(f"{root}/{tree}/{name}") for name in ("build.ninja", "CMakeCache.txt")):
         configure(root, tree)
 
