@@ -17,7 +17,7 @@ struct Params
     float4 p4; // grade.rgb, vignette strength
     float4 p5; // shadows.rgb, top warmth strength
     float4 p6; // highlights.rgb, 1/screenGamma
-    float4 p7; // top warmth.rgb, reserved
+    float4 p7; // top warmth.rgb, daylight shadow lift
 };
 
 [[vk::push_constant]]
@@ -28,6 +28,8 @@ float3 gradeSample(float3 sampleColor, float2 uv)
 {
     if (u.p1.x != 0.0) return sampleColor;
     float3 color = sampleColor * u.p0.x;
+    if (u.p7.w != 0.0)
+        color *= 1.0 + u.p7.w * (1.0 - smoothstep(0.0, 0.5, dot(color, float3(0.299, 0.587, 0.114))));
 
     color *= u.p4.rgb;
     float lum = dot(color, float3(0.299, 0.587, 0.114));
