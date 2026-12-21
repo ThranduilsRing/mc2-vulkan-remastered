@@ -398,6 +398,9 @@ TEST_CASE("prop_lod_state: LOD0 switch cap moves only the first switch in, keeps
     for (int k = 2; k < 5; ++k) CHECK(cut[k] == orig[k]);
     propLodCapFirstSwitch(tight, 200.f);
     CHECK(tight[1] == 200.f);
+    float stock[5] = {0.f, 400.f, 800.f, 1200.f, 0.f};   // the shipped default cap (400) leaves the authored stock chain as is
+    propLodCapFirstSwitch(stock, 400.f);
+    CHECK(stock[1] == 400.f); CHECK(stock[2] == 800.f); CHECK(stock[3] == 1200.f); CHECK(stock[4] == 0.f);
     float squeeze[3] = {0.f, 100.f, 100.5f};       // a successor at or under the new switch is pushed 1% past it
     propLodCapFirstSwitch(squeeze, 100.f);
     CHECK(squeeze[2] > squeeze[1]);
