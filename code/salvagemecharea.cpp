@@ -87,6 +87,7 @@ SalvageMechScreen::SalvageMechScreen()
 
 SalvageMechScreen::~SalvageMechScreen()
 {
+	salvageListBox.destroy();	// aListBox has no destructor of its own: without this every row (and its icon slot) leaks per debrief
 	SalvageListItem::s_pressedAnim.reset();
 	SalvageListItem::s_pressedAnim = nullptr;
 	SalvageListItem::s_highlightAnim.reset();
