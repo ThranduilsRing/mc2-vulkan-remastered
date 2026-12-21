@@ -686,6 +686,24 @@ endif()
 # render_contract.cpp reads its gates through the typed registry.
 mc2_link_gate(test_render_contract_3)
 
+# GameOS debug entry points: standalone binary (own main) so the debugger text sink can be captured.
+add_executable(test_gameos_debugging
+    test_gameos_debugging.cpp
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_debugging.cpp
+)
+target_include_directories(test_gameos_debugging PRIVATE
+    ${MC2_WORKTREE_ROOT}
+    ${MC2_WORKTREE_ROOT}/mclib
+    ${MC2_WORKTREE_ROOT}/GameOS
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils
+    ${MC2_WORKTREE_ROOT}/GameOS/include
+    ${MC2_WORKTREE_ROOT}/3rdparty/include
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_compile_definitions(test_gameos_debugging PRIVATE _CRT_SECURE_NO_WARNINGS
+    $<$<PLATFORM_ID:Windows>:PLATFORM_WINDOWS> USE_ASSEMBLER_CODE=0)
+
 # UNIT-MODLINT-CLI-1 (Phase-3 slice 3): the offline modder validator CLI.
 # Standalone binary that reads a unit facts-JSON, runs the AUTHORITATIVE pure
 # validateUnitDefinition() (single source of truth, shared with mc2_tests + the

@@ -1,21 +1,19 @@
-#include "gameos.hpp"
-#include "gos_input.h"
-#include "Platform/Window.hpp"
-#include "WindowInput.hpp"
+#include <SDL3/SDL.h>
 
 #include <algorithm>
-#include <memory>
-#include <SDL3/SDL.h>
-// CURSOR-GRAB-FIX-1: the cursor-capture policy declared there is DEFINED here,
-// so include it -- a declaration this TU cannot see is a signature mismatch the
-// compiler would never catch.
-#include "gos_render.h"
 #include <cstdlib>
+#include <memory>
+
+#include "gameos.hpp"
+#include "gos_input.h"
+#include "gos_render.h"  // declares the cursor-capture policy this file defines
 #include "Gates/gate.h"
-#include "mc2fmt.h"
-#include "tune_mode_state.h"
+#include "Platform/Window.hpp"
 #include "RenderCore/CursorMap.h"
 #include "RenderCore/EdgePanReach.h"
+#include "WindowInput.hpp"
+#include "mc2fmt.h"
+#include "tune_mode_state.h"
 
 extern SDL_Window* g_sdl_window;
 
@@ -185,27 +183,11 @@ void gos_TestSetRawMouse(float winPtX, float winPtY)
     input::setMouseInfoRaw(winPtX, winPtY);
 }
 
-//
-// The mouse position and buttons are read once a frame.
-//
-// Position returns values converted into position on window. Range is 0.0 to 1.0  (0 to 639 on a 640 wide screen)
-// When running in a window this may not match the sum of the deltas, as the windows mouse cursor can have acceleration
-//
-//
-// Deltas returns values as a percentage of screen size. Range is -1.0 to 1.0
-//
-// ie: 0.5 means half a screen to the right or down
-//
-// The wheel position is only available as a delta value, Range is -1.0 to 1.0 (999.0 means no wheel)
-//
-//
-// ButtonsPressed are bitflags, 0=Left Button, 2=Right, 1=Middle, 3=X1, 4=X2 (X1 and X2 are on 5 button mice)
-//
-// If you want to make sure you do not miss mouse clicks, check for the mouse buttons with
-//
-// You may pass zero as any parameter you do not wish to query
-//
-////////////////////////////////////////////////////////////////////////////////
+// gos_GetMouseInfo is polled once per frame. Every output pointer is optional (pass null to skip it).
+//   position  normalised 0..1 across the active UI canvas
+//   delta     pointer movement in window points, clamped to the window size
+//   wheel     vertical wheel movement
+//   buttons   one bit per slot: 0 left, 1 middle, 2 right, 3 X1, 4 X2
 static mc2::CursorMap mouseCanvasMap(int winW, int winH)
 {
     const int dw = Environment.drawableWidth > 0 ? Environment.drawableWidth : winW;
@@ -268,6 +250,23 @@ void gos_GetVisibleRectFractions(float* left, float* top, float* right, float* b
     if (bottom) *bottom = s_visible[3];
 }
 
+// Bit n is set while mouse slot n is pressed or held; a scripted left-button override replaces bit 0.
+static DWORD buttonMask(const input::MouseInfo& info)
+{
+    DWORD mask = 0;
+    for (int slot = 0; slot < input::MouseInfo::NUM_BUTTONS; ++slot) {
+        const auto state = info.button_state_[slot];
+        if (state == input::KS_PRESSED || state == input::KS_HELD)
+            mask |= DWORD{1} << slot;
+    }
+    const int forced = s_testLeftButtonForMouseInfo();   // scripted click: HUD buttons read this, not gos_GetKeyStatus
+    if (forced >= 0) {
+        const bool leftDown = forced == KEY_PRESSED || forced == KEY_HELD;
+        mask = (mask & ~1u) | (leftDown ? 1u : 0u);
+    }
+    return mask;
+}
+
 void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDelta, int* pYDelta, int* pWheelDelta, DWORD* pButtonsPressed )
 {
     // MOUSE-DPI-COORD (BUG-A fix): normalize the raw mouse by the SDL WINDOW size
@@ -326,20 +325,8 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
     if (pWheelDelta)
         *pWheelDelta = static_cast<int>(mi->wheel_vert_);
 
-    if (pButtonsPressed) {
-        DWORD bs = 0;
-        for (int slot = 0; slot < input::MouseInfo::NUM_BUTTONS; ++slot) {
-            const auto state = mi->button_state_[slot];
-            if (state == input::KS_PRESSED || state == input::KS_HELD)
-                bs |= DWORD{1} << slot;
-        }
-        if (s_testLeftButtonForMouseInfo() >= 0)   // scripted click: HUD buttons read this, not gos_GetKeyStatus
-        {
-            const int t = s_testLeftButtonForMouseInfo();
-            bs = (bs & ~1u) | ((t == KEY_PRESSED || t == KEY_HELD) ? 1u : 0u);
-        }
-        *pButtonsPressed = bs;
-    }
+    if (pButtonsPressed)
+        *pButtonsPressed = buttonMask(*mi);
 }
 
 void __stdcall gos_SetMousePosition(float XPosition, float YPosition) {
