@@ -321,9 +321,6 @@ FOut main(
         uv = clamp(uv, edge, 1.0 - edge);
     }
     float4 tex = ((v_flags & 32u) != 0u ? float4(1.0) : VFX_SAMPLE(uv)) * keep;
-    // Bit 13 (MC2_MECH_DUST_POOF_FIX, foot-dust cards): the dust page stores its coverage in RGB with alpha 0, so the alpha cut below
-    // discarded every texel. Take the coverage from the brightest channel.
-    if ((v_flags & 8192u) != 0u) tex.a = max(tex.a, max(tex.r, max(tex.g, tex.b)) * keep);
     if ((v_flags & 12u) != 0u) {
         float4 c = tex * v_color;
         const bool lit = !effectIsEmissive(v_flags, v_blend);
