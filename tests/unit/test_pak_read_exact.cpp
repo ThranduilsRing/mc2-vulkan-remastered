@@ -11,6 +11,7 @@
 
 #include "../../GameOS/gameos/utils/mc2log.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -117,4 +118,94 @@ TEST_CASE("readExact accepts an exact packet and rejects a wrong-size or missing
 	CHECK(countOf(logged, "packed4 packet 2 is 8 bytes, expected 4") == 1);
 	CHECK(countOf(logged, "height packet") == 0);
 	CHECK(countOf(logged, "packed packet") == 0);
+}
+
+TEST_CASE("PacketFile round trip: raw, zlib, checksum, in-place overwrite and cursor stepping")
+{
+	TestStateGuard guard;
+	guard.path = (std::filesystem::temp_directory_path() / "mc2_pak_roundtrip_scratch.pak").string();
+	const std::string& path = guard.path;
+
+	unsigned char rawBytes[5] = {9, 8, 7, 6, 5};
+	unsigned char repeated[64];
+	for (auto& b : repeated)
+		b = 0x41;
+	unsigned char repeatedCopy[64];
+	std::copy(std::begin(repeated), std::end(repeated), repeatedCopy);
+
+	{
+		PacketFile out;
+		REQUIRE(out.create(path.c_str()) == NO_ERR);
+		out.reserve(4, true);
+		REQUIRE(out.writePacket(0, rawBytes, sizeof(rawBytes)) == static_cast<int>(sizeof(rawBytes)));
+		REQUIRE(out.writePacket(1, repeated, sizeof(repeated), STORAGE_TYPE_ZLIB) > 0);
+		// packet 2 is left unwritten (a null entry); packet 3 follows it
+		REQUIRE(out.writePacket(3, rawBytes, 3) == 3);
+		out.close();
+	}
+
+	PacketFile in;
+	REQUIRE(in.open(path.c_str()) == NO_ERR);
+	CHECK(in.getNumPackets() == 4);
+
+	unsigned char got[64] = {};
+	REQUIRE(in.seekPacket(0) == NO_ERR);
+	CHECK(in.getStorageType() == STORAGE_TYPE_RAW);
+	CHECK(in.getPacketSize() == 5);
+	CHECK(in.readPacket(0, got) == 5);
+	CHECK(std::equal(rawBytes, rawBytes + 5, got));
+
+	REQUIRE(in.seekPacket(1) == NO_ERR);
+	CHECK(in.getStorageType() == STORAGE_TYPE_ZLIB);
+	CHECK(in.getPacketSize() == 64);
+	CHECK(in.getPackedPacketSize() < 64);
+	CHECK(in.readPacket(1, got) == 64);
+	CHECK(std::equal(repeatedCopy, repeatedCopy + 64, got));
+	CHECK(in.getCurrentPacket() == 1);
+
+	REQUIRE(in.seekPacket(2) == NO_ERR);
+	CHECK(in.getStorageType() == STORAGE_TYPE_NUL);
+	CHECK(in.getPacketSize() == 0);
+
+	CHECK(in.readPacket(3, got) == 3);
+	CHECK(in.seekPacket(-1) == PACKET_OUT_OF_RANGE);
+
+	// stepping clamps at both ends
+	++in;
+	CHECK(in.getCurrentPacket() == 3);
+	--in;
+	--in;
+	--in;
+	--in;
+	CHECK(in.getCurrentPacket() == 0);
+	in.close();
+
+	// in-place overwrite: same size succeeds on a raw packet, refuses a compressed one
+	PacketFile rw;
+	REQUIRE(rw.open(path.c_str(), RDWRITE) == NO_ERR);
+	unsigned char changed[5] = {1, 1, 2, 3, 5};
+	CHECK(rw.writePacket(0, changed) == NO_ERR);
+	CHECK(rw.writePacket(1, changed) == PACKET_WRONG_SIZE);
+	CHECK(rw.writePacket(-1, changed) == 0);
+	CHECK(rw.writePacket(4, changed) == 0);
+	rw.close();
+
+	PacketFile again;
+	REQUIRE(again.open(path.c_str()) == NO_ERR);
+	CHECK(again.readPacket(0, got) == 5);
+	CHECK(std::equal(changed, changed + 5, got));
+	again.close();
+
+	// a header-only file with a bad packet count is rejected
+	{
+		std::FILE* f = std::fopen(path.c_str(), "wb");
+		REQUIRE(f != nullptr);
+		const unsigned int header[2] = {PACKET_FILE_VERSION, 0x7FFFFF00u};
+		std::fwrite(header, sizeof(header), 1, f);
+		std::fclose(f);
+	}
+	g_mc2TestStopFatal = false;
+	PacketFile bad;
+	CHECK(bad.open(path.c_str()) == PACKET_OUT_OF_RANGE);
+	CHECK(bad.getNumPackets() == 0);
 }
