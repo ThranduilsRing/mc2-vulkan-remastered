@@ -62,8 +62,8 @@ void _stdcall gos_DrawQuads(gos_VERTEX* Vertices, int NumVertices)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DrawQuads");
     gosASSERT(g_gos_renderer);
-    if(g_disable_quads == false )
-        g_gos_renderer->drawQuads(Vertices, NumVertices);
+    if (g_disable_quads) return;
+    g_gos_renderer->drawQuads(Vertices, NumVertices);
 }
 void _stdcall gos_DrawTriangles(gos_VERTEX* Vertices, int NumVertices)
 {
@@ -88,23 +88,20 @@ static gosFont* gosLoadFontCached(std::string_view fontView)
 {
     const std::string fontStr(fontView);
     gosRenderer* r = getGosRenderer();
-    gosFont* font = r->findFont(fontStr.c_str());
-    if(font) {
-        font->addRef();
-        return font;
+    if (gosFont* known = r->findFont(fontStr.c_str())) {
+        known->addRef();
+        return known;
     }
-    font = gosFont::load(fontStr.c_str());
-    if(font)
-        r->addFont(font);   // never register a null font: findFont() dereferences every entry
-    return font;
+    gosFont* loaded = gosFont::load(fontStr.c_str());
+    // findFont() walks every registered entry without a null check, so only real fonts go in.
+    if (loaded) r->addFont(loaded);
+    return loaded;
 }
 
 HGOSFONT3D __stdcall gos_LoadFont( const char* FontFile, DWORD StartLine/* = 0*/, int CharCount/* = 256*/, DWORD TextureHandle/*=0*/)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_LoadFont");
-    if(!FontFile || !g_gos_renderer)
-        return nullptr;
-
+    if (!FontFile || !g_gos_renderer) return nullptr;
     gosFont* font = gosLoadFontCached(FontFile);
     if(!font && _stricmp(FontFile, kFontFallbackId) != 0) {
         MC2_LOG(Assets, Warn, "[FONT_FALLBACK v1] font '{}' failed to load; using '{}'",
@@ -465,23 +462,22 @@ void __stdcall gos_SetScreenMode( DWORD Width, DWORD Height, DWORD bitDepth/*=16
     // its current (boot/options.cfg) size — phys 0,0 = keep — while the game's
     // logical canvas goes to 800x600. Unclamped (editor) resizes for real.
     const mc2::present::ScreenModePlan plan = mc2::present::planScreenMode(g_hudResClampEnabled, g_optionsResolutionApply, Width, Height, 800, 600);
-    Width = plan.logicalW;
-    Height = plan.logicalH;
-    const DWORD physW = plan.physW, physH = plan.physH;
-
-    g_gos_renderer->setScreenMode(Width, Height, bitDepth, GotoFullScreen, AntiAlias, physW, physH);
+    g_gos_renderer->setScreenMode(plan.logicalW, plan.logicalH, bitDepth, GotoFullScreen, AntiAlias, plan.physW, plan.physH);
 }
 
-// PERF-09 s4: options resolution apply. Same clamp for the logical canvas, but the physical window/swapchain follows the request (live resize).
+// PERF-09 s4: apply a resolution picked in the options screen. The logical canvas is clamped as usual;
+// the window and swapchain follow the request, so the change takes effect live.
 void __stdcall gos_ApplyOptionsResolution( DWORD Width, DWORD Height )
 {
-    g_optionsResolutionApply = true;
+    struct FlagScope {
+        FlagScope() { g_optionsResolutionApply = true; }
+        ~FlagScope() { g_optionsResolutionApply = false; }
+    } scope;
     gos_SetScreenMode(Width, Height, 32, 0, false, false, false, false, 0, false, false, 0);
-    g_optionsResolutionApply = false;
 }
 
-// [FORCE-43 v1] Centered 4:3 pillarbox rect. Single source of truth shared by
-// the scene composite letterbox, the mouse box-relative remap, and HUD viewport.
+// [FORCE-43 v1] The centred 4:3 pillarbox rectangle. The scene composite, the mouse remap
+// and the HUD viewport all read this one definition.
 bool __stdcall gos_Compute43Box( int w, int h, int* ox, int* oy, int* obw, int* obh )
 {
     // Default-OFF gate (matches the launcher toggle model: checked -> MC2_FORCE_43=1,
@@ -601,11 +597,6 @@ void __stdcall gos_DestroyBuffer(gosBuffer* buffer)
     gosASSERT(!buffer);
 }
 
-
-
-
-
-
 void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION vdecl)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DestroyVertexDeclaration");
@@ -614,9 +605,7 @@ void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION vdecl)
 	bool rv = g_gos_renderer->deleteVertexDeclaration(vdecl);
     (void)rv;
 	gosVertexDeclaration::destroy(vdecl);
-
 }
-
 
 // RENDER_STATES v1: invalidation hook for fast paths that disturb GL state outside
 // of applyRenderStates() (terrain bridges, water fast path, post-process composite,

@@ -340,35 +340,29 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
 #ifdef MC2_VULKAN
 static bool vkHudDrawRepresentable(const mc2vk::VkHudDraw& draw)
 {
-    // AlphaMode 1 (OneZero/opaque), 3 (AlphaInvAlpha) and 4 (OneInvAlpha, the
-    // effect-sprite blend) are all rasterizable by the tail. AlphaMode 4 now binds a
-    // dedicated OneInvAlpha textured pipe (ONE, 1-srcA) in engine_present_vk.cpp that
-    // matches GL's glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) — the additive-glow
-    // effect blend — so beams/tracers/explosions composite at GL brightness.
-    // VK-FIELD-VFX-7: AlphaMode 2 (OneOne, pure additive — muzzle flashes / tracer
-    // sprites) now binds a dedicated (ONE,ONE) pipe in engine_present_vk.cpp.
-    if (draw.alphaMode != 1 && draw.alphaMode != 2 && draw.alphaMode != 3 && draw.alphaMode != 4)
-        return false;
-    const bool textured = draw.textureHandle != 0 && draw.textureHandle != INVALID_TEXTURE_ID;
-    if (textured) {
-        if (draw.textureWidth == 0 || draw.textureHeight == 0 ||
-            draw.textureSerial == 0 || !draw.textureRgba || draw.textureRgba->empty())
-            return false;
-        if (draw.kind == std::to_underlying(kHudQuadBatch))
-            return draw.vertices.size() >= 4 && (draw.vertices.size() % 4) == 0;
-        if (draw.kind == std::to_underlying(kHudTextQuadBatch))
-            return draw.vertices.size() >= 4 &&
-                   (((draw.vertices.size() % 4) == 0) || ((draw.vertices.size() % 3) == 0));
-        if (draw.kind == std::to_underlying(kHudTriBatch))
-            return !draw.vertices.empty() && (draw.vertices.size() % 3) == 0;
-        return false;
+    // Blend modes the Vulkan tail can rasterize: opaque, additive (ONE,ONE), alpha and
+    // premultiplied (ONE,1-srcA). Each has its own pipeline in engine_present_vk.cpp.
+    const bool blendOk = draw.alphaMode >= 1 && draw.alphaMode <= 4;
+    if (!blendOk) return false;
+
+    const size_t n = draw.vertices.size();
+    const auto kind = draw.kind;
+    const bool isQuads = kind == std::to_underlying(kHudQuadBatch);
+    const bool isText = kind == std::to_underlying(kHudTextQuadBatch);
+    const bool isLines = kind == std::to_underlying(kHudLineBatch);
+    const bool isTris = kind == std::to_underlying(kHudTriBatch);
+
+    const bool hasTexture = draw.textureHandle != 0 && draw.textureHandle != INVALID_TEXTURE_ID;
+    if (hasTexture) {
+        const bool pixelsOk = draw.textureWidth != 0 && draw.textureHeight != 0 &&
+                              draw.textureSerial != 0 && draw.textureRgba && !draw.textureRgba->empty();
+        if (!pixelsOk) return false;
+        if (isLines) return false;
     }
-    if (draw.kind == std::to_underlying(kHudQuadBatch))
-        return draw.vertices.size() >= 4 && (draw.vertices.size() % 4) == 0;
-    if (draw.kind == std::to_underlying(kHudLineBatch))
-        return !draw.vertices.empty() && (draw.vertices.size() % 2) == 0;
-    if (draw.kind == std::to_underlying(kHudTriBatch))
-        return !draw.vertices.empty() && (draw.vertices.size() % 3) == 0;
+    if (isQuads) return n >= 4 && n % 4 == 0;
+    if (isText) return hasTexture && n >= 4 && (n % 4 == 0 || n % 3 == 0);
+    if (isLines) return n != 0 && n % 2 == 0;
+    if (isTris) return n != 0 && n % 3 == 0;
     return false;
 }
 #endif
@@ -394,28 +388,12 @@ void gosRenderer::flushHUDBatch()
     render_contract::beginPassScope(render_contract::PassIdentity::UI,
                                     "gosRenderer_flushHUDBatch");
 
-    // HUD scale — shrink only in-game HUD (gated by gos_SetHudScaleActive, set
-    // to true by mission->start() and false by mission->destroy()). Menus and
-    // modal dialogs run through the same HUD buffer but stay at 100%; we skip
-    // any call whose centroid is above 60% of the screen height.
-    //
-    // Anchor is SINGLE — bottom-center (sw/2, sh). Every bottom-band primitive
-    // shrinks toward that one point. Previously we used 9-slice L/C/R anchoring
-    // which pulled the tacmap/command clusters apart rather than compressing
-    // the HUD strip as a coherent whole. Single-anchor keeps the strip
-    // contiguous: tacmap drifts slightly inward-right, force-group stays put,
-    // command panel drifts slightly inward-left, all without visible gaps.
-    // HUD scale — shrink only in-game HUD (gated by gos_SetHudScaleActive, set
-    // true by Mission::start and false by Mission::destroy). Menus and modal
-    // dialogs run through the same HUD buffer but stay at 100%.
-    //
-    // Single bottom-center anchor (sw/2, sh). Every qualifying primitive
-    // shrinks toward that one point. Centroid-based gate at 60% of screen
-    // height — draws whose centroid is above that threshold are left alone
-    // (catches dialogs, menus). This was the variant that looked good in
-    // iteration; later attempts at max-Y gating / shrink-in-place broke more
-    // than they fixed (touched scene/overlay draws, pulled tall panels out
-    // of their corners, etc.).
+    // In-game HUD scaling. Active only between mission start and destroy
+    // (gos_SetHudScaleActive); menus and dialogs share this buffer and stay at 100%.
+    // Every primitive in the bottom 40% of the screen shrinks toward one point, the
+    // bottom-centre (sw/2, sh); anything whose centroid sits higher is left untouched.
+    // Other schemes (max-Y gating, shrinking in place, per-third anchors) either hit
+    // scene overlays or split the strip apart, so this one stays.
     // HUD-SCALE-SPACE-1: env override for harness A/B (MC2_HUD_SCALE=0.4 etc.);
     // read once, wins over the default until the ImGui slider changes it.
     {
