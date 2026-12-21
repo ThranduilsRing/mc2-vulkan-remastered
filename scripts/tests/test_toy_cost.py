@@ -274,3 +274,29 @@ def test_missing_pose_fails_every_pass_not_just_the_exit_code(tmp_path):
     t.write_text(json.dumps(dict(toy, target="toy")))
     assert tc.main([str(g), str(t), "--json", str(js)]) == 1
     assert set(json.loads(js.read_text())["verdict"].values()) == {"FAIL"}
+
+
+# --- brief 887 (PERF-TREES S1): jacaranda-cluster poses and the tree census ---------------------------------------------------------------
+def test_jacaranda_cluster_poses_are_game_only_and_match_842(tmp_path):
+    import pytest
+    m = _measure()
+    for name, el, dist in (("jl25", 25.0, 60.0), ("jl12", 12.0, 60.0), ("jpull", 30.0, 700.0)):
+        p = m.POSES[name]
+        assert (p["x"], p["y"], p["yaw"], p["elev"], p["dist"]) == (-106.667, 2581.333, 35.0, el, dist) and p["game_only"]
+    with pytest.raises(SystemExit, match="game only"):
+        m.run_toy(type("A", (), {"spv_dir": str(tmp_path)})(), "jl25", [], tmp_path, "t")
+
+
+def test_tree_group_parse_and_census_row():
+    m = _measure()
+    log = ("[TREE_LOD_GROUP v1] frame=100 base=140 inst=1 0 0 0 0 tris=9 0 0 0 0\n"
+           "[TREE_LOD_GROUP v1] frame=300 base=140 inst=5 0 0 0 0 tris=1500000 0 0 0 0\n")
+    assert m.parse_tree_groups(log, 200) == {"140": (300, [5, 0, 0, 0, 0], [1500000, 0, 0, 0, 0])}
+    mk = lambda v: {"scopes": {"VKIsl.Props.Core": {"median": v}}}
+    row = m.census_row([mk(3.6), mk(3.62), mk(3.58)], [mk(1.0), mk(1.0), mk(1.0)])["VKIsl.Props.Core"]
+    assert row["tree_ms"] == 2.6 and row["spread_pct"] < 5
+
+
+def test_px_height_and_distance_are_inverse():
+    m = _measure()
+    assert abs(m.px_height(30, m.dist_for_px(30, 400, 40, 2160), 40, 2160) - 400) < 1e-6
