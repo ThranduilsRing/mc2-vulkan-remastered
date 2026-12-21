@@ -782,7 +782,8 @@ void gosFX::CardCloud::DrawState(DrawInfo *info) const
 			state.Combine(info->m_state, spec->m_state);
 			const auto alpha = state.GetAlphaMode();
 			static const bool dustFix = mc2::gate::get<"MC2_MECH_DUST_POOF_FIX">();
-			const bool largePoof = std::string_view(static_cast<const char*>(m_specification->m_name)) == "large_poof";
+			const char* const specName = m_specification->m_name;
+			const bool largePoof = std::string_view(specName) == "large_poof";
 			const bool dustCards = dustFix && largePoof;
 			const bool additive = alpha == MidLevelRenderer::MLRState::OneOneMode;
 			const int blend = additive ? 2 : alpha == MidLevelRenderer::MLRState::AlphaOneMode ? 1 : 0;
