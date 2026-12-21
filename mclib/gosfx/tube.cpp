@@ -227,97 +227,71 @@ void
 
 //------------------------------------------------------------------------------
 //
+namespace
+{
+	// Resets a curve property to a flat default: age curve ageValue, unseeded, unit seed curve.
+	template <class Prop>
+	void FlattenProperty(Prop& prop, Stuff::Scalar ageValue)
+	{
+		prop.m_ageCurve.SetCurve(ageValue);
+		prop.m_seeded = false;
+		prop.m_seedCurve.SetCurve(1.0f);
+	}
+
+	// Worst-case UV extent: the (non-positive-clamped) lower end of the size range plus the offset range.
+	template <class SizeProp, class OffsetProp>
+	bool UvExtentOutOfBounds(SizeProp& size, OffsetProp& offset)
+	{
+		Stuff::Scalar sizeLo, sizeHi, offLo, offHi;
+		size.ExpensiveComputeRange(&sizeLo, &sizeHi);
+		offset.ExpensiveComputeRange(&offLo, &offHi);
+		const Stuff::Scalar lo = std::min(sizeLo, 0.0f) + offLo;
+		const Stuff::Scalar hi = sizeHi + offHi;
+		return hi > 99.0f || lo < -99.0f;
+	}
+}
+
 bool gosFX::Tube__Specification::IsDataValid(bool fix_data)
 {
+	Check_Object(this);
 
-    Check_Object(this);
-    if(m_maxProfileCount<2) {
-        if(fix_data)
-        {
-            m_maxProfileCount=2;
-            PAUSE(("Warning: Value \"maxProfileCount\" in Effect \"%s\" Is Out of Range and has been Reset",static_cast<char *>(m_name)));
+	if (m_maxProfileCount < 2)
+	{
+		if (!fix_data)
+			return false;
+		m_maxProfileCount = 2;
+		PAUSE(("Warning: Value \"maxProfileCount\" in Effect \"%s\" Is Out of Range and has been Reset", static_cast<char *>(m_name)));
+	}
 
-        }
-        else
-            return false;
-    }
+	{
+		Stuff::Scalar scaleLo, scaleHi;
+		m_pScale.ExpensiveComputeRange(&scaleLo, &scaleHi);
+		if (scaleLo < 0.0f)
+		{
+			if (!fix_data)
+				return false;
+			FlattenProperty(m_pScale, 1.0f);
+			PAUSE(("Warning: Curve \"pScale\" in Effect \"%s\" Is Out of Range and has been Reset", static_cast<char *>(m_name)));
+		}
+	}
 
-    Stuff::Scalar min,max;
-    m_pScale.ExpensiveComputeRange(&min,&max);
-    if(min<0.0f) {
-        if(fix_data)
-        {
-            m_pScale.m_ageCurve.SetCurve(1.0f);
-            m_pScale.m_seeded = false;
-            m_pScale.m_seedCurve.SetCurve(1.0f);
-            PAUSE(("Warning: Curve \"pScale\" in Effect \"%s\" Is Out of Range and has been Reset",static_cast<char *>(m_name)));
+	if (UvExtentOutOfBounds(m_pUSize, m_pVOffset))
+	{
+		if (!fix_data)
+			return false;
+		FlattenProperty(m_pVOffset, 0.0f);
+		PAUSE(("Warning: Curve \"VOffset\" in Effect \"%s\" Is Out of Range and has been Reset", static_cast<char *>(m_name)));
+	}
 
-        }
-        else
-            return false;
-    }
+	if (UvExtentOutOfBounds(m_pVSize, m_pUOffset))
+	{
+		if (!fix_data)
+			return false;
+		FlattenProperty(m_pUOffset, 0.0f);
+		PAUSE(("Warning: Curve \"UOffset\" in Effect \"%s\" Is Out of Range and has been Reset", static_cast<char *>(m_name)));
+	}
 
-    Stuff::Scalar max_offset, min_offset;
-    Stuff::Scalar max_scale, min_scale;
-    m_pUSize.ExpensiveComputeRange(&min_scale, &max_scale);
-    Stuff::Scalar lower = min_scale;
-    lower = std::min(lower, 0.0f);
-    Stuff::Scalar upper = max_scale;
-
-    //
-    //------------------------------------
-    // Calculate the worst case UV offsets
-    //------------------------------------
-    //
-    m_pVOffset.ExpensiveComputeRange(&min_offset, &max_offset);
-    lower += min_offset;
-    upper += max_offset;
-
-    if (upper > 99.0f || lower < -99.0f)
-    {
-        if(fix_data)
-        {
-            m_pVOffset.m_ageCurve.SetCurve(0.0f);
-            m_pVOffset.m_seeded = false;
-            m_pVOffset.m_seedCurve.SetCurve(1.0f);
-            PAUSE(("Warning: Curve \"VOffset\" in Effect \"%s\" Is Out of Range and has been Reset",static_cast<char *>(m_name)));
-
-        }
-        else
-            return false;
-    }
-
-    m_pVSize.ExpensiveComputeRange(&min_scale, &max_scale);
-    lower = min_scale;
-    lower = std::min(lower, 0.0f);
-    upper = max_scale;
-
-    //
-    //------------------------------------
-    // Calculate the worst case UV offsets
-    //------------------------------------
-    //
-    //max_offset, min_offset;
-    m_pUOffset.ExpensiveComputeRange(&min_offset, &max_offset);
-    lower += min_offset;
-    upper += max_offset;
-
-    if (upper > 99.0f || lower < -99.0f)
-    {
-        if(fix_data)
-        {
-            m_pUOffset.m_ageCurve.SetCurve(0.0f);
-            m_pUOffset.m_seeded = false;
-            m_pUOffset.m_seedCurve.SetCurve(1.0f);
-            PAUSE(("Warning: Curve \"UOffset\" in Effect \"%s\" Is Out of Range and has been Reset",static_cast<char *>(m_name)));
-
-        }
-        else
-            return false;
-    }
-
-
-    return Effect__Specification::IsDataValid(fix_data);
+	return Effect__Specification::IsDataValid(fix_data);
 }
 
 //------------------------------------------------------------------------------
