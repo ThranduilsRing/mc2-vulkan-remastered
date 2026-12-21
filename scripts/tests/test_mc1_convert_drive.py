@@ -37,17 +37,18 @@ def test_destroy_capture_area_group():
     endif;
     """
     anchors = {(109, 232): SimpleNamespace(x=10.0, y=20.0), (1, 2): SimpleNamespace(x=30.0, y=40.0)}
-    m = _mission(parts=[SimpleNamespace(index=5, x=100.0, y=200.0), SimpleNamespace(index=6, x=300.0, y=400.0)],
+    m = _mission(parts=[SimpleNamespace(index=5, x=300.0, y=400.0, exists=True, commander_id=1),
+                        SimpleNamespace(index=6, x=100.0, y=200.0, exists=True, commander_id=1)],
                  groups=[Mc1Group(1, 1, (5, 6))])
     t = drive.drive_targets([src], anchors, m, 120)
     assert [(x["objective"], x["kind"], x["x"], x["y"]) for x in t] == [
-        (0, "destroy", 10.0, 20.0), (1, "capture", 30.0, 40.0), (2, "area", 1509.0, 2731.0), (3, "group", 200.0, 300.0)]
+        (0, "destroy", 10.0, 20.0), (1, "capture", 30.0, 40.0), (2, "area", 1509.0, 2731.0), (3, "group", 100.0, 200.0), (3, "group", 300.0, 400.0)]   # every member, nearest first, not the centroid
 
 
 def test_write_drive_goto_first_and_empty(tmp_path):
     p = drive.write_drive(tmp_path, "mc1_0101", [{"objective": 0, "kind": "destroy", "x": 10.04, "y": -2.0, "ref": "r"}])
     assert json.loads(p.read_text())["mc1_0101"]["goto"] == "10,-2"
-    assert json.loads(p.read_text())["mc1_0101"]["route"] == "10,-2"
+    assert json.loads(p.read_text())["mc1_0101"]["route"] == "10,-2@0k"
     assert drive.write_drive(tmp_path, "mc1_0101", []) is None and not p.exists()
 
 
@@ -146,3 +147,15 @@ def test_force_units_spawned_by_script_use_their_placed_position():
                         SimpleNamespace(index=1, x=500.0, y=600.0, exists=0, commander_id=1)])
     src = "if (checkObjectiveStatus(0) == INCOMPLETE) then\n if (mc1IsDead(CLAN_FORCE)) then a = 1; endif;\nendif;\n"
     assert _kinds(drive.drive_targets([src], {}, m, 120)) == [(0, "destroy", 500.0, 600.0)]
+
+
+def test_clan_force_dead_flag_hunts_the_force():
+    src = """
+    if (checkObjectiveStatus(0) == INCOMPLETE) then
+        x = getterrainobjectpartid(1,2);
+        if (isDead(x)) then a = 1; else if ((gettimeleft == 0.0) OR (ClanForceDead)) then b = 1; endif; endif;
+    endif;
+    """
+    m = _mission(parts=[SimpleNamespace(index=5, x=7.0, y=8.0, exists=True, commander_id=1)])
+    t = drive.drive_targets([src], {(1, 2): SimpleNamespace(x=30.0, y=40.0)}, m, 120)
+    assert [(x["kind"], x["x"], x["y"]) for x in t] == [("destroy", 30.0, 40.0), ("destroy", 7.0, 8.0)]

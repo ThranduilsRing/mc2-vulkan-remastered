@@ -250,29 +250,49 @@ void Mission::updateMissionTest(bool report) {
             }
             return;
         }
-        // "x,y" or a route "x,y;x,y;...": the lance walks the points in order, advancing when any home mech is within 60 of the current one.
-        std::vector<std::pair<float, float>> route;
+        // "x,y" or a route "x,y[@N[k]];x,y;...": the lance walks the points in order. @N names the script objective the point serves, k marks a
+        // kill leg (a group, building or force that must die). A kill leg is held until objective N resolves or 90 s after arrival; a leg whose
+        // objective already resolved is skipped; any other leg advances when a home mech is within 60 of it.
+        struct Leg { float x, y; int objective; bool kill; };
+        std::vector<Leg> route;
         for (size_t at = 0; at < gotoSpec.size();) {
             const size_t end = std::min(gotoSpec.find(';', at), gotoSpec.size());
             float px = 0.0f, py = 0.0f;
-            if (std::sscanf(gotoSpec.substr(at, end - at).c_str(), "%f,%f", &px, &py) == 2) route.emplace_back(px, py);
+            int objective = -1;
+            char kill = 0;
+            if (std::sscanf(gotoSpec.substr(at, end - at).c_str(), "%f,%f@%d%c", &px, &py, &objective, &kill) >= 2) route.push_back({px, py, objective, kill == 'k'});
             at = end + 1;
         }
         static size_t routeIndex = 0;
+        static float legArrived = -1.0f;
         if (!route.empty() && eye && !eye->inMovieMode && (gotoTick++ % 900) == 0) {
             const size_t last = route.size() - 1;
             routeIndex = std::min(routeIndex, last);
+            const auto objectiveOpen = [](int n) {
+                int id = 0;
+                for (auto* objective : Team::home->objectives)
+                    if (id++ == n) return objective->ReportedStatus() == OS_UNDETERMINED;
+                return true;
+            };
+            while (routeIndex < last && route[routeIndex].objective >= 0 && !objectiveOpen(route[routeIndex].objective)) {
+                ++routeIndex;
+                legArrived = -1.0f;
+            }
             for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
                 BattleMech* pM = ObjectManager->getMech(mi);
                 if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
                 const glm::vec3 mechPos = pM->getPosition();
-                const auto [cx, cy] = route[routeIndex];
-                if (routeIndex < last && std::hypot(mechPos.x - cx, mechPos.y - cy) < 60.0f) {
-                    ++routeIndex;
+                const auto& leg = route[routeIndex];
+                if (routeIndex < last && std::hypot(mechPos.x - leg.x, mechPos.y - leg.y) < 60.0f) {
+                    if (legArrived < 0.0f) legArrived = scenarioTime;
+                    if (!leg.kill || scenarioTime - legArrived >= 90.0f) {
+                        ++routeIndex;
+                        legArrived = -1.0f;
+                    }
                     break;
                 }
             }
-            const auto [gx, gy] = route[routeIndex];
+            const auto [gx, gy] = std::pair{route[routeIndex].x, route[routeIndex].y};
             for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
                 BattleMech* pM = ObjectManager->getMech(mi);
                 if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
