@@ -69,6 +69,8 @@ TEST_CASE("economy rules: ticked vehicle or infantry salvage never enters the me
     CHECK_FALSE(salvageEntersMechBay(false, false));
     CHECK_FALSE(salvageEntersMechBay(true, true));
     CHECK_FALSE(salvageEntersMechBay(true, false));
+    CHECK(salvagedVehicleDeployable(true));   // PurchaseVehicles ON: salvaged vehicles are deployable, not stockpile-only
+    CHECK_FALSE(salvagedVehicleDeployable(false));
 }
 
 TEST_CASE("economy rules: the vehicle stockpile counts by name and ignores empty or non-positive adds") {
