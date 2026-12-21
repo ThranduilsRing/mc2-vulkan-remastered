@@ -6,6 +6,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <utility>
 #include <atomic>
+#include <cstring>
 #include "../GameOS/gameos/hitch_stats.h"
 #include <string>
 #include "../3rdparty/glm/glm/gtc/matrix_transform.hpp"
@@ -19,6 +20,8 @@
 #include "mc2fmt.h"
 #include "diagnostic_trace.h"
 #include "../RenderCore/water_reactive.h"
+#include "../GameOS/gameos/shadow_mover_fit.h"   // 649c: sweptShadowInView
+#include "../GameOS/gameos/terrain_field_store.h"
 
 // M2.5 (Q6 amendment 2): always-on MLR mech draw counter. Incremented
 // at the legacy mechShape->Render(true) fallback site (~line 2623) so
@@ -118,6 +121,30 @@ namespace {
 
 float g_pilotJumpFlameScale = 1.0f;   // jump-jet flame size: pilot mode sets it below 1 while a pilot view is active
 bool g_pilotLiftJumpCull = false;   // set by pilot mode (code/pilot_drive.cpp) while a pilot view is active
+
+// The lowest terrain height: the same reach the mover map uses for its swept test (vulkan_mover_shadow.cpp updateGround).
+static float mc2MoverShadowGround()
+{
+	static std::atomic<uint64_t> version{~0ull};
+	static std::atomic<float> ground{0.0f};
+	if (const auto* store = gos_TerrainFieldStore(); store && store->heightVersion() != version.load(std::memory_order_relaxed)) {
+		const auto& h = store->height();
+		ground.store(h.empty() ? 0.0f : *std::min_element(h.begin(), h.end()), std::memory_order_relaxed);
+		version.store(store->heightVersion(), std::memory_order_relaxed);
+	}
+	return ground.load(std::memory_order_relaxed);
+}
+
+bool mc2MoverShadowInView(const glm::vec3& center, float radius)
+{
+	if (!eye) return false;
+	float sun[3] = {0.0f, 0.0f, 1.0f};
+	gos_GetTerrainLightDir(&sun[0], &sun[1], &sun[2]);
+	const glm::mat4 camera = eye->worldToClipGL();
+	float rows[16];
+	std::memcpy(rows, &camera, sizeof(rows));
+	return mc2shadow::sweptShadowInView({{center.x, center.y, center.z}, radius}, {sun[0], sun[1], sun[2]}, mc2MoverShadowGround(), rows);
+}
 
 bool Mech3DAppearance::recalcBounds (void)
 {
@@ -420,6 +447,15 @@ bool Mech3DAppearance::recalcBounds (void)
 		}
 	}
 
+	// 649c: off the view, the body box swept along the sun may still put its shadow on screen (the type box, as the selection box).
+	shadowInView = false;
+	if (!inView && eye && mechType)
+	{
+		const glm::vec3 lo = mechType->typeUpperLeft, hi = mechType->typeLowerRight;
+		const glm::vec3 center = position + (lo + hi) * 0.5f + glm::vec3(0.0f, 0.0f, baseRootNodeDifference + visualDelta_);
+		shadowInView = mc2MoverShadowInView(center, glm::length(hi - lo) * 0.5f);
+	}
+
 	return(inView);
 }
 
@@ -477,11 +513,15 @@ long Mech3DAppearance::render (long depthFixup)
 		position.x, position.y, getRadius() * 0.35f,
 		presentedAnimation().wakeRequested && status == OBJECT_STATUS_NORMAL && !isHelicopter && presentedAnimation().currentGestureId != 20,
 		visible && mechShouldRender && mc2_vis::meshDrawn(buildVisState()), true);
+	// The lagged GPU cull skip is decided below and gates only the drawn submit.
+	const MechBodyDraw bodyDraw = mechBodyDraw(mechShouldRender, visible && contactView.model, false, cockpitHidden, shadowInView);
 	if (mechShouldRender)
 	{
 		// The native batch has no per-instance fade alpha. Stock hides sensor
 		// bodies via mesh alpha; do not submit a known blip as an opaque mech.
-		if (visible && contactView.model && !cockpitHidden)
+		// The cockpit eye hides only the body geometry (submitted shadow-only below) and its bars and labels; its
+		// attached effects (dust, jump jets, smoke) keep drawing.
+		if (bodyDraw.effects)
 		{
 			uint32_t color = SD_BLUE;
 			uint32_t highLight = 0x007f7f7f;
@@ -559,222 +599,7 @@ long Mech3DAppearance::render (long depthFixup)
 					gpuHighlightARGB = static_cast<uint32_t>(highlightColor);
 				if (drawFlash)
 					gpuHighlightARGB = static_cast<uint32_t>(flashColor);
-
-				GpuMechSubmitDesc desc{};
-				desc.mechShape      = mechShape;
-				desc.mechType       = mechType;
-				// Damaged shapes have different vertices/node counts from the living
-				// LOD. Submit their pre-registered shape record, as vehicles do.
-				if (mechShape->GetMultiType() != mechType->mechShape[currentLOD].get())
-					desc.mechType = nullptr;
-				desc.currentLOD     = static_cast<int>(currentLOD);
-				desc.slot0TexHandle = static_cast<uint32_t>(localTextureHandle);
-				// AO-1: carry the AO slot (0 when no/failed AO). HAS_AO bit (4) added
-				// below ONLY if aoValid, so the shader samples unit 6 iff a real AO loaded.
-				desc.slot6TexHandle = stockPbr.orm ? stockPbr.orm.get() : (aoValid ? static_cast<uint32_t>(aoTextureHandle) : 0u);
-				// NORMALS-1: carry the normal-map slot. HAS_NORMAL bit (5) added below ONLY
-				// if normalValid, so the shader samples unit 7 iff a real normal map loaded.
-				desc.slot7TexHandle = stockPbr.normal ? stockPbr.normal.get() : (normalValid ? static_cast<uint32_t>(normalTextureHandle) : 0u);
-				// Slice B1: use the dedup-cache slot populated by
-				// CacheGpuLightData() in update() (mech3d.cpp — the ONLY
-				// writer that ever runs on a mech shape).
-				// MECH-LIGHTROW-FRESHNESS-1 (default-ON; =0 reverts bit-for-bit)
-				// THE DEFECT. cachedGpuLightIndex_ names a DYNAMIC light-table
-				// slot, and dynamic slots are rebased EVERY FRAME:
-				// legacy texture manager::resetLightData (mclib/txmmgr.cpp)
-				// resets lightDataStructuresCount to the static high-water and
-				// clears every dedup map, its own comment (txmmgr.cpp)
-				// stating that prior-frame hash->slot entries "are invalid". An
-				// index minted on frame N can therefore name a DIFFERENT actor's
-				// row -- or no written row at all -- on frame N+1. cachedFrame_
-				// is the companion stamp saying which frame it was minted on.
-				// This site was the ONLY one of the four consumers of that field
-				// that never read the stamp. The other three all do:
-				//   msl.cpp          requires it, re-gathers
-				//   gos_static_prop_registry.cpp  requires it, drops the draw
-				//   gos_static_prop_batcher.cpp   requires it, re-gathers
-				// shaders/mech.vert and index light[] with NO bounds
-				// check, so a stale or never-written row shades the mech with
-				// zeroes. The pre-slice fallback was `= 0` -- a REAL slot, not a
-				// sentinel -- which is exactly what made the failure silent.
-				// WHY THIS PATH NO LONGER DECLINES -- MECH-DECLINE-FIX-1.
-				// db221dcc2 shipped a DECLINE here on the stated ground that
-				// "declining leaves gpuMechSubmitted false and the CPU MLR path
-				// draws the mech at mechShape->Render(true)". THAT IS FALSE IN
-				// THE CONFIGURATION WHERE THE DECLINE CAN FIRE, and the proof is
-				// the enclosing gate of this very block:
-				//     if (!mechGpuCullSkip && g_drawMechs
-				//         && !previewContext)                     <--
-				// Both surviving terms are exactly the conditions under which
-				// updateGeometry picks a FAST-TRANSFORM variant for mechShape
-				//: previewContext forces the full TransformMultiShape,
-				// So whenever we are inside this block, mechShape was transformed
-				// by _HierarchyOnly (the default: MC2_GPU_MECHS is on and
-				// the modern shadow path is active) or by _PositionsOnly.
-				// _HierarchyOnly delegates to
-				// TransformMultiShape_BuildRecipe (msl.cpp), which sets
-				// s_buildRecipeOnly, and msl.cpp then does `continue` BEFORE
-				// the per-leaf dispatch -- so TG_Shape::MultiTransformShape never
-				// runs, `lastTurnTransformed` is never advanced (its only writers
-				// are tgl.cpp, all inside the skipped per-leaf
-				// dispatchers, plus Touch() which is called on building
-				// and tree shapes only, never on mechShape), and TG_Shape::Render
-				// returns at the staleness guard tgl.cpp without drawing.
-				// The engine already documents this twice, in-tree:
-				// "The GPU fast-transform variants (_PositionsOnly /
-				//        _HierarchyOnly) leave listOfVertices stale, so
-				//        TG_Shape::Render early-returns and the preview goes blank."
-				// (MECH-CULL-CPU-FIX) "we skipped the GPU submit and
-				//        fell back to the CPU mechShape->Render() path, WHICH DOES
-				//        NOT ACTUALLY DRAW while GPU mech batching owns rendering
-				//        -> the mech vanished for that frame -> center-screen
-				//        flicker."
-				// That second one is an OBSERVED runtime bug this file already
-				// fixed once. Declining here reintroduced it.
-				// AND THE DECLINE WAS WORST IN ITS OWN TARGET CASE. It cannot fire
-				// in steady state: Mission::update() calls clearArrays() ->
-				// resetLightData() (mission.cpp), then CacheGpuLightData()
-				// stamps cachedFrame_ = g_mc2FrameCounter (ungated by cull),
-				// then draw_screen() runs this check -- and g_mc2FrameCounter is
-				// only incremented AFTER draw_screen (gameosmain.cpp). Reset,
-				// stamp and check therefore all sit in one counter epoch and the
-				// stamp always matches. The stamp can only go stale when
-				// Mech3DAppearance::update() does not run at render cadence, i.e.
-				// the Alt+D / Ctrl+R debug toggles the original rationale named --
-				// but those skip Mission::update() itself, so resetLightData() does
-				// not run either, the light table is NOT rebased, and the "stale"
-				// index still names its own correct row. Pre-fix those frames
-				// rendered CORRECTLY; post-fix they declined and the mech vanished.
-				// SO: keep the detection, drop the diversion. The freshness verdict
-				// is now RECORDED and reported (per-mission, always-on, via
-				// consumeAndResetMechLightRowCounters) and the submit proceeds with
-				// the same index the pre-slice read resolved. If the counter comes
-				// back non-zero on a supervised run, the right repair is the one
-				// the original slice itself named -- re-stamp the row at update()
-				// time -- not a render-time decline onto a path that does not draw.
-				// The range check SURVIVES, because mech.vert index light[]
-				// with no bounds check and an out-of-range read is undefined. But it
-				// now CLAMPS to slot 0 instead of declining: clamping is the
-				// pre-slice substitute (a defined, in-range row -- the static/baked
-				// prefix under LIGHTBAKE), and unlike declining it still draws. An
-				// invisible mech is a worse outcome than a mistinted one for the
-				// actors the player aims at and is shot by.
-				const uint32_t cachedLI = mechShape->getCachedGpuLightIndex();
-				{
-					const uint32_t cachedFR = mechShape->getCachedFrame();
-					const bool cacheSet   = (cachedLI != 0xFFFFFFFFu);
-					const bool cacheFresh = (cachedFR == g_mc2FrameCounter.load(std::memory_order_relaxed));
-					// Same index the pre-slice read resolved. The freshness
-					// verdict below RECORDS; it never diverts the submit.
-					uint32_t resolvedLI = cacheSet ? cachedLI : 0u;
-					if (!cacheSet || !cacheFresh) {
-						++s_mechStaleLightRowStale;
-						// FAIL-LOUD: one line per distinct mech type, uncapped
-						// counter inline. Silence is what let this ship.
-						static std::set<const void*> s_loggedStaleMechTypes;
-						const auto [loggedType, inserted] = s_loggedStaleMechTypes.insert(static_cast<const void*>(mechType));
-						if (inserted) {
-							mc2::fmt::print_err("[LIGHTROW_FRESHNESS v1] event=mech_stale_row_detected mechType={:016X} lod={:d} staleIndex={:d} cachedFrame={:d} currentFrame={:d} stale_so_far={:d} (prior-frame light slot; submit PROCEEDS with it -- declining would not draw, see MECH-DECLINE-FIX-1)\n", mc2::fmt::as_ptr(static_cast<void*>(mechType)), mc2::fmt::as_i32(static_cast<int>(currentLOD)), mc2::fmt::as_u32(cachedLI), mc2::fmt::as_u32(cachedFR), mc2::fmt::as_u32(static_cast<unsigned>(g_mc2FrameCounter.load(std::memory_order_relaxed))), mc2::fmt::as_u64(static_cast<unsigned long long>(s_mechStaleLightRowStale)));
-							fflush(stderr);
-						}
-					}
-					// RANGE CHECK, now applied to the resolved index on EVERY
-					// path (stale included -- a stale index is exactly the one
-					// most likely to be out of range after a rebase). Clamps
-					// rather than declines; see the block comment above.
-					if (mc2::textures::ready() &&
-					    resolvedLI >= mc2::vkLights::getLightStructCount()) {
-						++s_mechLightRowOutOfRange;
-						static bool s_loggedMechOob = false;
-						if (!s_loggedMechOob) {
-							s_loggedMechOob = true;
-							mc2::fmt::print_err("[LIGHTROW_FRESHNESS v1] event=mech_row_out_of_range mechType={:016X} index={:d} liveRowCount={:d} currentFrame={:d} (INVARIANT BREAK -- shader would read light[] out of bounds; CLAMPED to slot 0)\n", mc2::fmt::as_ptr(static_cast<void*>(mechType)), mc2::fmt::as_u32(resolvedLI), mc2::fmt::as_u32(mc2::vkLights::getLightStructCount()), mc2::fmt::as_u32(static_cast<unsigned>(g_mc2FrameCounter.load(std::memory_order_relaxed))));
-							fflush(stderr);
-						}
-						resolvedLI = 0u;
-					}
-					desc.lightDataIndex = resolvedLI;
-				}
-				// Slice B+ (2026-05-09): per-actor lightsOut from object
-				// status. CPU path at mech3d.cpp sets
-				// mechShape->SetLightsOut(true) for these states; GPU path
-				// reads bit 1 of inst.renderFlags in mech.vert and skips
-				// per-light contributions, leaving only the ambient floor.
-				// Owner 11-15: shut-down mechs stay lit.
-				const bool lightsOut =
-					(status == OBJECT_STATUS_DESTROYED) ||
-					(status == OBJECT_STATUS_DISABLED);
-				desc.renderFlags    = lightsOut ? 0x2u : 0x0u;  // bit 1
-				if (mech_texname::useOrm(static_cast<bool>(stockPbr.orm), aoValid,
-					mc2mechanim::ImportedMechOrmTexName(mechType ? mechType->mechShape[currentLOD].get() : nullptr) != nullptr)) desc.renderFlags |= kMechRenderFlagOrm | 0x10u;
-				if (stockPbr.normal) desc.renderFlags |= 0x20u;
-				if (aoValid) desc.renderFlags |= 0x10u;          // AO-1: bit 4 = HAS_AO (handle loaded)
-				if (normalValid) desc.renderFlags |= 0x20u;      // NORMALS-1: bit 5 = HAS_NORMAL (handle loaded)
-				desc.highlightARGB  = gpuHighlightARGB;
-				// Slice B2: pack actor hazeFactor [0,1] into the alpha
-				// byte of fogARGB. mech.vert combines it with
-				// g_scene.fogColor.rgb to drive per-actor fog mix in
-				// mech.frag. RGB of fogARGB is unused (the engine fog
-				// color is global; per-actor color tinting deferred).
-				const float hazeClamped = (hazeFactor < 0.0f) ? 0.0f : (hazeFactor > 1.0f ? 1.0f : hazeFactor);
-				const uint8_t hazeByte  = static_cast<uint8_t>((hazeClamped * 255.0f + 0.5f));
-				desc.fogARGB        = static_cast<uint32_t>(hazeByte) << 24;
-
-				// M2.5 (Q3 unconditional): forward the M2-stored RenderWorld handle
-				// to the GPU. M2 stored the handle on Mech3DAppearance::mechRenderHandle
-				// via GameAdapters::Mech::registerMech. M2.5 emits the bits to
-				// attachment-2 via mech.frag under MC2_OBJECT_ID_BUFFER.
-				// CPU fill is UNCONDITIONAL per spec Q3: env-OFF still pays the
-				// load+store (< 10 ns per instance) so instance data shape stays
-				// stable; the env gate lives at the GLSL macro level. Realistic
-				// cost at mc2_24 (46 mechs): < 1 us per frame.
-				// Handle::invalid().raw() == 0 by definition, so any pre-register
-				// frame or actor that missed registration writes 0 -- correctly
-				// classified as "background" by RenderWorld::lookupAtPixel.
-				desc.objectIdRaw    = getRenderWorldHandle().raw();
-
-				// GAMEADAPTERS-VISUAL-STATE-BRIDGE-1: forward the sanitized
-				// per-mech visual state pushed by BattleMech::render(). Slice 1
-				// only carries it to the SSBO/debug dump; no shader consumes it
-				// yet (byte-identical). damage01/flags land in GpuMechInstance;
-				// heat01 rides along for the debug dump (always 0, USEHEAT off).
-				{
-					const RenderCore::MechVisualState& vs = getVisualState();
-					desc.heat01      = vs.heat01;
-					desc.damage01    = vs.damage01;
-					desc.visualFlags = vs.flags;
-				}
-
-				// MECH-DECLINE-FIX-1: the light-row freshness verdict no longer
-				// gates this submit. db221dcc2 skipped it on a stale row and
-				// recorded GpuMechFallbackReason::StaleLightRow, on the false
-				// premise that the CPU MLR draw below would pick the mech up;
-				// inside this block that draw provably does not draw (see the
-				// block comment at the lightDataIndex resolve above). The
-				// StaleLightRow reason is therefore no longer recorded -- it can
-				// never be a *fallback*, because nothing falls back. The enum
-				// member is retained so the reason numbering, kFallbackNames and
-				// the kGpuMechFallbackReasonCount static_assert stay stable; the
-				// stale-row signal now rides the always-on per-mission
-				// [MECHBATCHER v1] event=stale_light_row_summary line instead.
-				{
-					gpuMechSubmitted = GpuMechBatcher::instance().submitActor(desc);
-					if (gpuMechSubmitted) bodySubmitted_.store(true, std::memory_order_release);
-					// Only count as a fallback if the GPU path was nominally
-					// enabled at this point. submitActor returns false on
-					// (killswitch off || !finalized || shader fail || late
-					// registration). Killswitch-off and not-yet-finalized are
-					// not "fallbacks" — they're "GPU path not active." Without
-					// this gate, every actor in MC2_GPU_MECHS=0 mode is logged
-					// as ShaderInitFailure, making the [MECHBATCHER v1]
-					// event=summary fallback counters useless.
-					if (!gpuMechSubmitted) {
-						GpuMechBatcher::instance().recordCpuFallback(
-							GpuMechBatcher::instance().wasLastFailureLateRegistration()
-								? GpuMechFallbackReason::UnregisteredType
-								: GpuMechFallbackReason::ShaderInitFailure);
-					}
-				}
+				gpuMechSubmitted = submitBodyGpu(gpuHighlightARGB, bodyDraw.shadowOnly ? kMechRenderFlagShadowOnly : 0u);
 			}
 
 			// MECH-CULL-CPU-FIX: mechGpuCullSkip gates GPU submit (correct), but must
@@ -816,15 +641,15 @@ long Mech3DAppearance::render (long depthFixup)
 				}
 			}
 
-			if (contactView.bar && (selected & DRAW_BARS))
+			if (bodyDraw.overlays && contactView.bar && (selected & DRAW_BARS))
 			{
 				drawBars();
 			}
-			if (contactView.model && (selected & DRAW_BRACKETS))
+			if (bodyDraw.overlays && (selected & DRAW_BRACKETS))
 			{
 				drawSelectBrackets(color);
 			}
-			if (contactView.tag && (objectNameId != -1) && (selected & DRAW_TEXT))
+			if (bodyDraw.overlays && contactView.tag && (objectNameId != -1) && (selected & DRAW_TEXT))
 			{
 				drawBars();
 
@@ -1051,6 +876,12 @@ long Mech3DAppearance::render (long depthFixup)
 			}
 		}
 	}
+	else if (bodyDraw.submit && g_drawMechs)
+	{
+		// 649c: off the view, but its sun-swept shadow meets it: posed this frame (update) and submitted shadow-only. The
+		// lagged GPU cull skip, bars and effects belong to a drawn body; nothing of this one reaches the scene.
+		submitBodyGpu(static_cast<uint32_t>(highlightColor), kMechRenderFlagShadowOnly);
+	}
 
 	if (contactView.model && presentedAnimation().rightArmOff && rightArm && rightArmInView)
 	{
@@ -1199,6 +1030,230 @@ bool Mech3DAppearance::submitPreviewGpu (bool freshSession)
 	desc.fogARGB        = 0u;
 	desc.objectIdRaw    = 0u;
 	return batcher.submitActor(desc);
+}
+
+// The body on the GPU mech batcher: the light row, materials and haze ride the instance; the live bones come from the shape.
+// extraRenderFlags carries kMechRenderFlagShadowOnly for a body that only casts (649c). False when the batcher declined it.
+bool Mech3DAppearance::submitBodyGpu (uint32_t gpuHighlightARGB, uint32_t extraRenderFlags)
+{
+	bool gpuMechSubmitted = false;
+	GpuMechSubmitDesc desc{};
+	desc.mechShape      = mechShape;
+	desc.mechType       = mechType;
+	// Damaged shapes have different vertices/node counts from the living
+	// LOD. Submit their pre-registered shape record, as vehicles do.
+	if (mechShape->GetMultiType() != mechType->mechShape[currentLOD].get())
+		desc.mechType = nullptr;
+	desc.currentLOD     = static_cast<int>(currentLOD);
+	desc.slot0TexHandle = static_cast<uint32_t>(localTextureHandle);
+	// AO-1: carry the AO slot (0 when no/failed AO). HAS_AO bit (4) added
+	// below ONLY if aoValid, so the shader samples unit 6 iff a real AO loaded.
+	desc.slot6TexHandle = stockPbr.orm ? stockPbr.orm.get() : (aoValid ? static_cast<uint32_t>(aoTextureHandle) : 0u);
+	// NORMALS-1: carry the normal-map slot. HAS_NORMAL bit (5) added below ONLY
+	// if normalValid, so the shader samples unit 7 iff a real normal map loaded.
+	desc.slot7TexHandle = stockPbr.normal ? stockPbr.normal.get() : (normalValid ? static_cast<uint32_t>(normalTextureHandle) : 0u);
+	// Slice B1: use the dedup-cache slot populated by
+	// CacheGpuLightData() in update() (mech3d.cpp — the ONLY
+	// writer that ever runs on a mech shape).
+	// MECH-LIGHTROW-FRESHNESS-1 (default-ON; =0 reverts bit-for-bit)
+	// THE DEFECT. cachedGpuLightIndex_ names a DYNAMIC light-table
+	// slot, and dynamic slots are rebased EVERY FRAME:
+	// legacy texture manager::resetLightData (mclib/txmmgr.cpp)
+	// resets lightDataStructuresCount to the static high-water and
+	// clears every dedup map, its own comment (txmmgr.cpp)
+	// stating that prior-frame hash->slot entries "are invalid". An
+	// index minted on frame N can therefore name a DIFFERENT actor's
+	// row -- or no written row at all -- on frame N+1. cachedFrame_
+	// is the companion stamp saying which frame it was minted on.
+	// This site was the ONLY one of the four consumers of that field
+	// that never read the stamp. The other three all do:
+	//   msl.cpp          requires it, re-gathers
+	//   gos_static_prop_registry.cpp  requires it, drops the draw
+	//   gos_static_prop_batcher.cpp   requires it, re-gathers
+	// shaders/mech.vert and index light[] with NO bounds
+	// check, so a stale or never-written row shades the mech with
+	// zeroes. The pre-slice fallback was `= 0` -- a REAL slot, not a
+	// sentinel -- which is exactly what made the failure silent.
+	// WHY THIS PATH NO LONGER DECLINES -- MECH-DECLINE-FIX-1.
+	// db221dcc2 shipped a DECLINE here on the stated ground that
+	// "declining leaves gpuMechSubmitted false and the CPU MLR path
+	// draws the mech at mechShape->Render(true)". THAT IS FALSE IN
+	// THE CONFIGURATION WHERE THE DECLINE CAN FIRE, and the proof is
+	// the enclosing gate of this very block:
+	//     if (!mechGpuCullSkip && g_drawMechs
+	//         && !previewContext)                     <--
+	// Both surviving terms are exactly the conditions under which
+	// updateGeometry picks a FAST-TRANSFORM variant for mechShape
+	//: previewContext forces the full TransformMultiShape,
+	// So whenever we are inside this block, mechShape was transformed
+	// by _HierarchyOnly (the default: MC2_GPU_MECHS is on and
+	// the modern shadow path is active) or by _PositionsOnly.
+	// _HierarchyOnly delegates to
+	// TransformMultiShape_BuildRecipe (msl.cpp), which sets
+	// s_buildRecipeOnly, and msl.cpp then does `continue` BEFORE
+	// the per-leaf dispatch -- so TG_Shape::MultiTransformShape never
+	// runs, `lastTurnTransformed` is never advanced (its only writers
+	// are tgl.cpp, all inside the skipped per-leaf
+	// dispatchers, plus Touch() which is called on building
+	// and tree shapes only, never on mechShape), and TG_Shape::Render
+	// returns at the staleness guard tgl.cpp without drawing.
+	// The engine already documents this twice, in-tree:
+	// "The GPU fast-transform variants (_PositionsOnly /
+	//        _HierarchyOnly) leave listOfVertices stale, so
+	//        TG_Shape::Render early-returns and the preview goes blank."
+	// (MECH-CULL-CPU-FIX) "we skipped the GPU submit and
+	//        fell back to the CPU mechShape->Render() path, WHICH DOES
+	//        NOT ACTUALLY DRAW while GPU mech batching owns rendering
+	//        -> the mech vanished for that frame -> center-screen
+	//        flicker."
+	// That second one is an OBSERVED runtime bug this file already
+	// fixed once. Declining here reintroduced it.
+	// AND THE DECLINE WAS WORST IN ITS OWN TARGET CASE. It cannot fire
+	// in steady state: Mission::update() calls clearArrays() ->
+	// resetLightData() (mission.cpp), then CacheGpuLightData()
+	// stamps cachedFrame_ = g_mc2FrameCounter (ungated by cull),
+	// then draw_screen() runs this check -- and g_mc2FrameCounter is
+	// only incremented AFTER draw_screen (gameosmain.cpp). Reset,
+	// stamp and check therefore all sit in one counter epoch and the
+	// stamp always matches. The stamp can only go stale when
+	// Mech3DAppearance::update() does not run at render cadence, i.e.
+	// the Alt+D / Ctrl+R debug toggles the original rationale named --
+	// but those skip Mission::update() itself, so resetLightData() does
+	// not run either, the light table is NOT rebased, and the "stale"
+	// index still names its own correct row. Pre-fix those frames
+	// rendered CORRECTLY; post-fix they declined and the mech vanished.
+	// SO: keep the detection, drop the diversion. The freshness verdict
+	// is now RECORDED and reported (per-mission, always-on, via
+	// consumeAndResetMechLightRowCounters) and the submit proceeds with
+	// the same index the pre-slice read resolved. If the counter comes
+	// back non-zero on a supervised run, the right repair is the one
+	// the original slice itself named -- re-stamp the row at update()
+	// time -- not a render-time decline onto a path that does not draw.
+	// The range check SURVIVES, because mech.vert index light[]
+	// with no bounds check and an out-of-range read is undefined. But it
+	// now CLAMPS to slot 0 instead of declining: clamping is the
+	// pre-slice substitute (a defined, in-range row -- the static/baked
+	// prefix under LIGHTBAKE), and unlike declining it still draws. An
+	// invisible mech is a worse outcome than a mistinted one for the
+	// actors the player aims at and is shot by.
+	const uint32_t cachedLI = mechShape->getCachedGpuLightIndex();
+	{
+		const uint32_t cachedFR = mechShape->getCachedFrame();
+		const bool cacheSet   = (cachedLI != 0xFFFFFFFFu);
+		const bool cacheFresh = (cachedFR == g_mc2FrameCounter.load(std::memory_order_relaxed));
+		// Same index the pre-slice read resolved. The freshness
+		// verdict below RECORDS; it never diverts the submit.
+		uint32_t resolvedLI = cacheSet ? cachedLI : 0u;
+		if (!cacheSet || !cacheFresh) {
+			++s_mechStaleLightRowStale;
+			// FAIL-LOUD: one line per distinct mech type, uncapped
+			// counter inline. Silence is what let this ship.
+			static std::set<const void*> s_loggedStaleMechTypes;
+			const auto [loggedType, inserted] = s_loggedStaleMechTypes.insert(static_cast<const void*>(mechType));
+			if (inserted) {
+				mc2::fmt::print_err("[LIGHTROW_FRESHNESS v1] event=mech_stale_row_detected mechType={:016X} lod={:d} staleIndex={:d} cachedFrame={:d} currentFrame={:d} stale_so_far={:d} (prior-frame light slot; submit PROCEEDS with it -- declining would not draw, see MECH-DECLINE-FIX-1)\n", mc2::fmt::as_ptr(static_cast<void*>(mechType)), mc2::fmt::as_i32(static_cast<int>(currentLOD)), mc2::fmt::as_u32(cachedLI), mc2::fmt::as_u32(cachedFR), mc2::fmt::as_u32(static_cast<unsigned>(g_mc2FrameCounter.load(std::memory_order_relaxed))), mc2::fmt::as_u64(static_cast<unsigned long long>(s_mechStaleLightRowStale)));
+				fflush(stderr);
+			}
+		}
+		// RANGE CHECK, now applied to the resolved index on EVERY
+		// path (stale included -- a stale index is exactly the one
+		// most likely to be out of range after a rebase). Clamps
+		// rather than declines; see the block comment above.
+		if (mc2::textures::ready() &&
+		    resolvedLI >= mc2::vkLights::getLightStructCount()) {
+			++s_mechLightRowOutOfRange;
+			static bool s_loggedMechOob = false;
+			if (!s_loggedMechOob) {
+				s_loggedMechOob = true;
+				mc2::fmt::print_err("[LIGHTROW_FRESHNESS v1] event=mech_row_out_of_range mechType={:016X} index={:d} liveRowCount={:d} currentFrame={:d} (INVARIANT BREAK -- shader would read light[] out of bounds; CLAMPED to slot 0)\n", mc2::fmt::as_ptr(static_cast<void*>(mechType)), mc2::fmt::as_u32(resolvedLI), mc2::fmt::as_u32(mc2::vkLights::getLightStructCount()), mc2::fmt::as_u32(static_cast<unsigned>(g_mc2FrameCounter.load(std::memory_order_relaxed))));
+				fflush(stderr);
+			}
+			resolvedLI = 0u;
+		}
+		desc.lightDataIndex = resolvedLI;
+	}
+	// Slice B+ (2026-05-09): per-actor lightsOut from object
+	// status. CPU path at mech3d.cpp sets
+	// mechShape->SetLightsOut(true) for these states; GPU path
+	// reads bit 1 of inst.renderFlags in mech.vert and skips
+	// per-light contributions, leaving only the ambient floor.
+	// Owner 11-15: shut-down mechs stay lit.
+	const bool lightsOut =
+		(status == OBJECT_STATUS_DESTROYED) ||
+		(status == OBJECT_STATUS_DISABLED);
+	desc.renderFlags    = lightsOut ? 0x2u : 0x0u;  // bit 1
+	if (mech_texname::useOrm(static_cast<bool>(stockPbr.orm), aoValid,
+		mc2mechanim::ImportedMechOrmTexName(mechType ? mechType->mechShape[currentLOD].get() : nullptr) != nullptr)) desc.renderFlags |= kMechRenderFlagOrm | 0x10u;
+	if (stockPbr.normal) desc.renderFlags |= 0x20u;
+	if (aoValid) desc.renderFlags |= 0x10u;          // AO-1: bit 4 = HAS_AO (handle loaded)
+	if (normalValid) desc.renderFlags |= 0x20u;      // NORMALS-1: bit 5 = HAS_NORMAL (handle loaded)
+	desc.highlightARGB  = gpuHighlightARGB;
+	// Slice B2: pack actor hazeFactor [0,1] into the alpha
+	// byte of fogARGB. mech.vert combines it with
+	// g_scene.fogColor.rgb to drive per-actor fog mix in
+	// mech.frag. RGB of fogARGB is unused (the engine fog
+	// color is global; per-actor color tinting deferred).
+	const float hazeClamped = (hazeFactor < 0.0f) ? 0.0f : (hazeFactor > 1.0f ? 1.0f : hazeFactor);
+	const uint8_t hazeByte  = static_cast<uint8_t>((hazeClamped * 255.0f + 0.5f));
+	desc.fogARGB        = static_cast<uint32_t>(hazeByte) << 24;
+
+	// M2.5 (Q3 unconditional): forward the M2-stored RenderWorld handle
+	// to the GPU. M2 stored the handle on Mech3DAppearance::mechRenderHandle
+	// via GameAdapters::Mech::registerMech. M2.5 emits the bits to
+	// attachment-2 via mech.frag under MC2_OBJECT_ID_BUFFER.
+	// CPU fill is UNCONDITIONAL per spec Q3: env-OFF still pays the
+	// load+store (< 10 ns per instance) so instance data shape stays
+	// stable; the env gate lives at the GLSL macro level. Realistic
+	// cost at mc2_24 (46 mechs): < 1 us per frame.
+	// Handle::invalid().raw() == 0 by definition, so any pre-register
+	// frame or actor that missed registration writes 0 -- correctly
+	// classified as "background" by RenderWorld::lookupAtPixel.
+	desc.objectIdRaw    = getRenderWorldHandle().raw();
+
+	// GAMEADAPTERS-VISUAL-STATE-BRIDGE-1: forward the sanitized
+	// per-mech visual state pushed by BattleMech::render(). Slice 1
+	// only carries it to the SSBO/debug dump; no shader consumes it
+	// yet (byte-identical). damage01/flags land in GpuMechInstance;
+	// heat01 rides along for the debug dump (always 0, USEHEAT off).
+	{
+		const RenderCore::MechVisualState& vs = getVisualState();
+		desc.heat01      = vs.heat01;
+		desc.damage01    = vs.damage01;
+		desc.visualFlags = vs.flags;
+	}
+
+	// MECH-DECLINE-FIX-1: the light-row freshness verdict no longer
+	// gates this submit. db221dcc2 skipped it on a stale row and
+	// recorded GpuMechFallbackReason::StaleLightRow, on the false
+	// premise that the CPU MLR draw below would pick the mech up;
+	// inside this block that draw provably does not draw (see the
+	// block comment at the lightDataIndex resolve above). The
+	// StaleLightRow reason is therefore no longer recorded -- it can
+	// never be a *fallback*, because nothing falls back. The enum
+	// member is retained so the reason numbering, kFallbackNames and
+	// the kGpuMechFallbackReasonCount static_assert stay stable; the
+	// stale-row signal now rides the always-on per-mission
+	// [MECHBATCHER v1] event=stale_light_row_summary line instead.
+	{
+		desc.renderFlags |= extraRenderFlags;
+		gpuMechSubmitted = GpuMechBatcher::instance().submitActor(desc);
+		if (gpuMechSubmitted) bodySubmitted_.store(true, std::memory_order_release);
+		// Only count as a fallback if the GPU path was nominally
+		// enabled at this point. submitActor returns false on
+		// (killswitch off || !finalized || shader fail || late
+		// registration). Killswitch-off and not-yet-finalized are
+		// not "fallbacks" — they're "GPU path not active." Without
+		// this gate, every actor in MC2_GPU_MECHS=0 mode is logged
+		// as ShaderInitFailure, making the [MECHBATCHER v1]
+		// event=summary fallback counters useless.
+		if (!gpuMechSubmitted) {
+			GpuMechBatcher::instance().recordCpuFallback(
+				GpuMechBatcher::instance().wasLastFailureLateRegistration()
+					? GpuMechFallbackReason::UnregisteredType
+					: GpuMechFallbackReason::ShaderInitFailure);
+		}
+	}
+	return gpuMechSubmitted;
 }
 
 // Blown arm on the GPU mech batcher (a vehicle-style record keyed by the arm's type shape). Eligible when the arm type is

@@ -325,6 +325,13 @@ long GVAppearance::render (long depthFixup)
 			}
 		}
 	}
+	else if (visible && contactView.model && shadowInView && gpuPose_ && !renderShape)
+	{
+		// 649c: off the view, but its sun-swept shadow meets it: posed this frame (update) and submitted shadow-only, so the RT
+		// mover scene keeps its current pose. An override body casts through the rigid capture above only.
+		if (submitToMechBatcher(static_cast<uint32_t>(highlightColor), kMechRenderFlagShadowOnly))
+			bodySubmitted_.store(true, std::memory_order_release);
+	}
 	return NO_ERR;
 }
 
@@ -338,7 +345,7 @@ void GVAppearance::prewarmGpuTextures()
 // Hand the stock body to the mech batcher: it reads the node matrices only; the paint texture, light row and
 // haze ride the instance. False declines (no paint texture, light row missing or out of range): the caller
 // draws on the CPU.
-bool GVAppearance::submitToMechBatcher(uint32_t highlightARGB)
+bool GVAppearance::submitToMechBatcher(uint32_t highlightARGB, uint32_t extraRenderFlags)
 {
 	// Decline counters by reason; one summary line per mission (the frame counter restarts per mission).
 	static uint32_t s_ok = 0, s_paint = 0, s_row = 0, s_range = 0, s_batcher = 0, s_lastFrame = 0;
@@ -354,7 +361,7 @@ bool GVAppearance::submitToMechBatcher(uint32_t highlightARGB)
 	GpuMechSubmitDesc desc{};
 	desc.mechShape = gvShape;
 	desc.mechType = nullptr;
-	desc.renderFlags = kMechRenderFlagLegacyVehicle;	// legacy vehicle lighting: sun and ambient, no point or spot lights
+	desc.renderFlags = kMechRenderFlagLegacyVehicle | extraRenderFlags;	// legacy vehicle lighting: sun and ambient, no point or spot lights
 	desc.slot0TexHandle = static_cast<uint32_t>(localTextureHandle);
 	if (stockPbr.orm) {
 		desc.slot6TexHandle = stockPbr.orm.get();

@@ -39,6 +39,7 @@
 #include "vk_dynamic_rendering.h"
 #include "vulkan_mech_island.h"
 #include "gos_mech_batcher.h"
+#include "mech_flush_buckets.h"   // forEachDrawnInstanceRange: shadow-only instances skip the scene draws
 #include "vulkan_mech_skin.h"
 #include "vk_texture_residency.h"
 #include "vk_texture_table.h"
@@ -885,6 +886,7 @@ struct MechRecPlan {
     int poolN = 0, w = 0, h = 0;
     VkQueryPool timerPool = VK_NULL_HANDLE; uint32_t timerCount = 0;
     mc2vk::MechSkinPass::Frozen skin;
+    std::vector<uint8_t> shadowOnly;   // per feed instance, 1 = kMechRenderFlagShadowOnly (no depth/colour draw); empty when none is
 };
 static bool record_mech_cmds(const MechRecPlan& p, VkCommandBuffer cb, MechIsland* rayIsland, const Mc2MechFrameFeed* rayFeed, uint32_t par) {
     ZoneScopedN("VKIsl.Mech.Record");
@@ -945,7 +947,9 @@ static bool record_mech_cmds(const MechRecPlan& p, VkCommandBuffer cb, MechIslan
     const VkBuffer vertexBuffer = p.vbo;
     vkCmdBindVertexBuffers(cb, 0, 1, &vertexBuffer, &vboOff);
     VkBuffer boundVertex = vertexBuffer;   // tracks the vertex buffer a pre-skinned draw swapped in
-    const auto emit = [cb](const Mc2MechDrawRun& r, mc2::battlebench::Field pass) { return [cb, &r, pass](uint32_t n, uint32_t first, int32_t bv) { mc2::battlebench::add(pass), vkCmdDrawIndexed(cb, r.indexCount, n, r.firstIndex, bv, first); }; };
+    // Shadow-only instances (649c) split a draw around them: they are skinned and cast, never rasterized into the scene.
+    const auto emit = [cb, &p](const Mc2MechDrawRun& r, mc2::battlebench::Field pass) { return [cb, &r, &p, pass](uint32_t n, uint32_t first, int32_t bv) {
+        forEachDrawnInstanceRange(p.shadowOnly, n, first, [&](uint32_t count, uint32_t at) { mc2::battlebench::add(pass), vkCmdDrawIndexed(cb, r.indexCount, count, r.firstIndex, bv, at); }); }; };
     vkCmdBindIndexBuffer(cb, p.ibo, 0, VK_INDEX_TYPE_UINT32);
 
     // VK-DRAW-PERF-1: stamp draws-start (gap 0->1 = setup + binds).
@@ -1200,6 +1204,14 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
     std::copy_n(dynOffsets, 6, plan.dyn); std::copy_n(ground->offsets.data(), 4, plan.groundOffsets); plan.boneOffset = dynOffsets[2];
     plan.runs.assign(feed.runs, feed.runs + feed.runCount); plan.frameSet = s->frameSets[par]; plan.materials = std::move(materials); plan.textureSet = rctx.textures().table().set(rctx.frameContext().slot);
     plan.poolN = poolN; plan.w = w; plan.h = h;
+    {
+        const auto* inst = static_cast<const GpuMechInstance*>(feed.instances64);
+        for (uint32_t i = 0; inst && i < feed.instanceCount; ++i) {
+            if ((inst[i].renderFlags & kMechRenderFlagShadowOnly) == 0) continue;
+            if (plan.shadowOnly.empty()) plan.shadowOnly.assign(feed.instanceCount, 0);
+            plan.shadowOnly[i] = 1;
+        }
+    }
     plan.timerCount = s->gpuTimer.count; plan.timerPool = s->gpuTimer.claim();   // the pool is taken here, on main; the recording only issues commands on it
     { mc2_hitch2::Scope hsSkin("mech.skinFreeze");
     s->skin.writeDescriptors(s->vbo.get(), s->vboBytes, mainSpan.buffer, mainSpan.range);

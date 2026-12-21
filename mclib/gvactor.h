@@ -232,7 +232,7 @@ class GVAppearance : public ObjectAppearance
 		float poseFog_ = 0.0f;
 		DWORD poseLightRGB_ = 0xffffffff;
 		void transformSensorShapes();
-		bool submitToMechBatcher(uint32_t highlightARGB);
+		bool submitToMechBatcher(uint32_t highlightARGB, uint32_t extraRenderFlags = 0u);   // 649c: may carry kMechRenderFlagShadowOnly
 		TG_MultiShapePtr							gvShadowShape;
 		
 		TG_MultiShapePtr							sensorCircleShape;
