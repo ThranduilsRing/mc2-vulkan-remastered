@@ -10,6 +10,7 @@
 #include "diagnostic_trace.h"
 #include "gameos_sound_mix.h"
 #include <memory>
+#include <span>
 #include <climits>
 #include <utility>
 #include <string>
@@ -38,8 +39,10 @@ constexpr int kChannelCount = 32;
 constexpr int kSilenceCarrierBytes = 4096;
 constexpr float kStartTrackGain = 50.0f / 128.0f;
 
+}  // namespace
+
 // One loaded sound: either decoded PCM, a decode still in flight, or a silent carrier for a music stream.
-struct SoundResource {
+struct gosAudio {
     std::unique_ptr<MusicStream> stream;
     std::string musicPath;
     std::string sourcePath;
@@ -53,6 +56,8 @@ struct SoundResource {
         return !pending.future.valid() || pending.take(decoded);
     }
 };
+
+namespace {
 
 struct DeviceList {
     std::vector<SDL_AudioDeviceID> ids;
@@ -103,7 +108,7 @@ public:
     bool init(int frequency, bool stereo, std::string_view preferredDevice);
     void destroy();
 
-    SoundResource* adopt(SoundResource* res)
+    gosAudio* adopt(gosAudio* res)
     {
         gosASSERT(res);
         res->admissionId = admissionCounter_++;
@@ -111,7 +116,7 @@ public:
         return res;
     }
 
-    void release(SoundResource* res)
+    void release(gosAudio* res)
     {
         delete res;
         resources_.erase(std::remove(resources_.begin(), resources_.end(), res), resources_.end());
@@ -139,7 +144,7 @@ public:
 
 private:
     AudioFocusMute focus_;
-    std::vector<SoundResource*> resources_;
+    std::vector<gosAudio*> resources_;
     size_t admissionCounter_ = 0;
     int outRate_ = 0;
     SDL_AudioFormat outFormat_ = SDL_AUDIO_UNKNOWN;
@@ -208,7 +213,7 @@ void SoundEngine::destroy()
         tracks[n] = nullptr;
         channelStreams[n].reset();
     }
-    for (SoundResource* res : resources_) delete res;
+    for (gosAudio* res : resources_) delete res;
     resources_.clear();
     musicPaths.clear();
 
@@ -277,7 +282,7 @@ void __stdcall gosAudio_CreateResource(HGOSAUDIO* out, enum gosAudio_ResourceTyp
         ZoneScopedN("Audio.Stream.LoadFile");
         ZoneText(file, std::min<size_t>(std::strlen(file), 192));
 
-        auto* res = new SoundResource;
+        auto* res = new gosAudio;
         res->sourcePath = file;
         if (eng->musicPaths.contains(file)) {
             std::unique_ptr<MusicStream> opened;
@@ -320,7 +325,7 @@ void __stdcall gosAudio_CreateResource(HGOSAUDIO* out, enum gosAudio_ResourceTyp
         const auto* first = static_cast<const uint8_t*>(data);
         copy.assign(first, first + static_cast<uint32_t>(size));
     }
-    auto* res = new SoundResource;
+    auto* res = new gosAudio;
     res->pending = eng->wavWorker->requestPcm(std::move(copy), eightBit, srcChans, srcRate, outRate, outChans, useFloat);
     *out = eng->adopt(res);
 }
@@ -348,7 +353,7 @@ void gosAudio_ClearMusicCache()
 void __stdcall gosAudio_DestroyResource(HGOSAUDIO* handle)
 {
     if (!handle || !*handle) return;
-    auto* res = static_cast<SoundResource*>(*handle);
+    auto* res = static_cast<gosAudio*>(*handle);
     *handle = nullptr;
     SoundEngine* eng = g_sound_engine;
     if (!eng) return;   // engine shutdown already freed its complete resource list
@@ -438,17 +443,11 @@ void silenceTrack(SoundEngine& eng, int channel)
     MIX_SetTrackRawCallback(eng.tracks[channel], nullptr, nullptr);
 }
 
-void pumpMusic(void* context, MIX_Track*, const SDL_AudioSpec*, float* pcm, int sampleCount)
-{
-    static_cast<MusicStream*>(context)->read(
-        {reinterpret_cast<std::byte*>(pcm), static_cast<size_t>(sampleCount) * sizeof(float)});
-}
-
 // Starts a sampled or streamed sound on a channel. Returns false when the sound is not decoded yet
 // (the channel then waits for it).
 bool startPlayback(SoundEngine& eng, int channel, gosAudio_ChannelInfo& slot, gosAudio_PlayMode mode)
 {
-    auto* res = static_cast<SoundResource*>(slot.hAudio);
+    auto* res = static_cast<gosAudio*>(slot.hAudio);
     if (!res) return true;
 
     if (!res->ready()) {
@@ -474,7 +473,12 @@ bool startPlayback(SoundEngine& eng, int channel, gosAudio_ChannelInfo& slot, go
 
     MIX_Track* track = eng.tracks[channel];
     MIX_SetTrackAudio(track, res->decoded.get());
-    if (live) MIX_SetTrackRawCallback(track, pumpMusic, live.get());
+    if (live) MIX_SetTrackRawCallback(track,
+        [](void* context, MIX_Track*, const SDL_AudioSpec*, float* pcm, int sampleCount) {
+            static_cast<MusicStream*>(context)->read(
+                {reinterpret_cast<std::byte*>(pcm), static_cast<size_t>(sampleCount) * sizeof(float)});
+        },
+        live.get());
 
     const SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetNumberProperty(props, MIX_PROP_PLAY_LOOPS_NUMBER, repeat);
@@ -565,7 +569,7 @@ VideoFeed g_feed;
 void SDLCALL pullVideoSamples(void*, MIX_Track*, const SDL_AudioSpec*, float* out, int count)
 {
     SDL_LockSpinlock(&g_feed.lock);
-    const int frames = g_feed.ring.pop(out, count);
+    const int frames = g_feed.ring.pop(std::span<float>(out, static_cast<size_t>(count)));
     SDL_AddAtomicInt(&g_feed.framesPlayed, frames);
     SDL_UnlockSpinlock(&g_feed.lock);
 }
