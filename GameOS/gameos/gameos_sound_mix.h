@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace gosmix {
@@ -71,16 +72,16 @@ public:
         return static_cast<int>(whole);
     }
 
-    // Fills `out` with `count` floats; an empty ring yields zeros. Returns whole frames consumed.
-    int pop(float* out, int count)
+    // Fills `out`; an empty ring yields zeros. Returns whole frames consumed.
+    int pop(std::span<float> out)
     {
         std::size_t taken = 0;
-        for (int n = 0; n < count; ++n) {
+        for (float& slot : out) {
             if (read_ == write_) {
-                out[n] = 0.0f;
+                slot = 0.0f;
                 continue;
             }
-            out[n] = static_cast<float>(data_[read_]) / 32768.0f;
+            slot = static_cast<float>(data_[read_]) / 32768.0f;
             read_ = (read_ + 1) % slots_;
             ++taken;
         }
