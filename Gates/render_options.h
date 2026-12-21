@@ -128,7 +128,7 @@ struct RenderOptions {
     bool skyWeather = false;
     // Bright-day sky: the overcast-mapped daylight missions (sky 4, mc2_01) use the clear-day HDRI instead of the grey-purple one (owner 12-20, "too dark for 2 PM on an island"). Night and dusk missions unchanged. Ships OFF until the owner accepts the look.
     bool brightDaySky = false;
-    // Daylight boost (owner 12-20, "2 PM on an island, it should be pretty bright"): daylight missions get +0.3 EV and a shadow-weighted lift in the final composite (dark canopies and shaded ground rise most, highlights barely move); scaled by the mission daylight level, so night and dusk missions are unchanged. Ships OFF until the owner accepts the look.
+    // Daylight boost (owner 12-20, "2 PM on an island, it should be pretty bright"): daylight missions get a shadow-weighted gain in the final composite (dark canopies and shaded ground rise most; sky, sand highlights and paint barely move); scaled by the mission daylight level, so night and dusk missions are unchanged. Ships OFF until the owner accepts the look.
     bool daylightBoost = false;
     // Fog-of-war darkening (LIGHTING-08): terrain outside the visual range of your units is mildly darkened (the tuned strength, 15%). Render only; ships OFF (owner 12-11).
     bool fogOfWarDarkening = false;
