@@ -652,6 +652,7 @@ set(SOURCES
     "code/logisticsdata_career.cpp"
     code/logisticsdialog.cpp
     "code/gamerulesdialog.cpp"
+    code/career_dialog.cpp
     code/logisticsmech.cpp
     code/logisticsmechdisplay.cpp
     code/logisticsmechicon.cpp

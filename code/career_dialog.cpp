@@ -1,0 +1,124 @@
+#include "career_dialog.h"
+#include "career_preview.h"
+#include "imgui.h"
+#include "mainmenu.h"
+#include "mclib.h"
+#include "abutton.h"
+#include "inifile.h"
+#include "prefs.h"
+#include "gamesound.h"
+#include "sounds.h"
+#include "utils/mc2log.h"
+#include "../GuiRuntime/GuiRuntime.h"
+#include <string>
+
+extern CPrefs prefs;
+
+std::unique_ptr<CareerDialog> CareerDialog::s_instance = nullptr;
+
+namespace {
+constexpr long kMountX = 169, kMountY = 200;   // as the Game Rules dialog's rules column
+constexpr unsigned long kPrimary = 90, kBack = 93;
+constexpr int kLines = 8;
+std::string lineKey( int i ) { return "game.mcl_career.text.line" + std::to_string( i ); }
+}  // namespace
+
+CareerDialog::CareerDialog() = default;
+CareerDialog::~CareerDialog() = default;
+
+bool CareerDialog::init()
+{
+	if ( s_instance ) return true;
+	auto d = std::make_unique<CareerDialog>();
+	FullPathFileName backgroundPath;
+	backgroundPath.init(artPath, "mcl_sp", ".fit");
+	FitIniFile backgroundFile;
+	if (backgroundFile.open(backgroundPath) != NO_ERR) return false;
+	d->menuBackground.init(backgroundFile, "Static", "Text", "Rect", "Button", nullptr, "AnimObject");
+	if ( !d->tryInitDefsOnly( "mcl_career.fit" ) )
+	{
+		MC2_LOG( Ui, Warn, "career dialog: mcl_career defs page not available; the career preview is skipped" );
+		return false;
+	}
+	if ( !d->useSoloMissionFrame( kMountX, kMountY, false ) ) return false;
+	s_instance = std::move( d );
+	return true;
+}
+
+void CareerDialog::begin()
+{
+	moveTo( kMountX, kMountY );
+	status = RUNNING;
+	bDone = false;
+	mc2::career::previewOpen = true;
+	refresh();
+	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
+	gos_KeyboardFlush();
+}
+
+void CareerDialog::refresh()
+{
+	const auto lines = mc2::career::previewLines();
+	for ( int i = 0; i < kLines; ++i ) setDefsElementText( lineKey( i ), i < static_cast<int>( lines.size() ) ? lines[i].c_str() : "" );
+	const std::string primary = mc2::career::previewPrimaryLabel();
+	setDefsElementVisible( "game.mcl_career.button.accept", !primary.empty() );
+	setDefsElementDisabled( "game.mcl_career.button.accept", primary.empty() );
+	if ( !primary.empty() ) setDefsElementText( "game.mcl_career.button.accept", primary.c_str() );
+}
+
+int CareerDialog::handleMessage( unsigned long, unsigned long who )
+{
+	if ( bDone ) return 0;
+	if ( who == kPrimary || who == YES ) {
+		if ( mc2::career::previewPrimary( prefs.gameRules ) == mc2::career::Action::launch ) { launchRequested = true; status = YES; bDone = true; }
+		refresh();
+	}
+	else if ( who == kBack || who == NO ) { status = NO; bDone = true; }
+	return 0;
+}
+
+void CareerDialog::update()
+{
+	if ( bDone ) return;
+	menuBackground.update();
+	userInput->mouseOn();
+	userInput->setMouseCursor( mState_NORMAL );
+	LogisticsScreen::update();
+	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED ) handleMessage( 0, kBack );
+}
+
+void CareerDialog::render()
+{
+	MainMenu::renderPlanetBackground(menuBackground);
+	gos_SetHudScaleExempt( true );
+	GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
+	drawRect( rect, 0xaf000000 );
+	LogisticsScreen::render( 0, 0 );
+}
+
+// The entry button sits one menu-button stride under EXIT, in the same canvas column.
+bool CareerDialog::entryRect( LogisticsScreen& menu, float& x, float& y, float& w, float& h )
+{
+	float ex, ey, ew, eh, ox, oy, ow, oh, nx, ny, nw, nh;
+	if ( !menu.getDefsElementScreenRect( "game.mcl_mm.button.exit", ex, ey, ew, eh ) ||
+		!menu.getDefsElementScreenRect( "game.mcl_mm.button.options", ox, oy, ow, oh ) ||
+		!menu.getDefsElementScreenRect( "game.mcl_mm.button.encyclopedia", nx, ny, nw, nh ) ) return false;
+	x = ex; w = ew; h = eh; y = ey + ( ny - oy );
+	return true;
+}
+
+void CareerDialog::drawEntry( LogisticsScreen& menu, HGOSFONT3D )
+{
+	float x, y, w, h;
+	if ( !entryRect( menu, x, y, w, h ) ) return;
+	const auto mouse = ImGui::GetIO().MousePos;
+	const bool over = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
+	menu.drawDefsButtonArt( "game.mcl_mm.button.exit", x, y, w, h, "CAREER (PREVIEW)", static_cast<int>( h * 0.36f ), over && userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN );
+}
+
+bool CareerDialog::entryClicked( LogisticsScreen& menu )
+{
+	float x, y, w, h;
+	const auto mouse = ImGui::GetIO().MousePos;
+	return userInput->isLeftClick() && entryRect( menu, x, y, w, h ) && mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
+}

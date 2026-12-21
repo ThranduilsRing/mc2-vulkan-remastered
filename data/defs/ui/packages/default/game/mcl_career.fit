@@ -1,0 +1,242 @@
+// Career preview dialog page (hand-authored, defs-only: no legacy FIT). Lines are filled at runtime by code/career_dialog.cpp.
+
+GuiPage {
+    key = "game.mcl_career"
+    title = "Career"
+    sourceSystem = "game"
+    sourceScreen = "mcl_career"
+    sourceKind = "defs_only_screen"
+    layout = "absolute"
+    coordinateSpace = "screen_absolute"
+    localWidth = 1778
+    localHeight = 1000
+    mountOffset = "0,0"
+    overlayGameOS = true
+    renderMode = "gameos_overlay"
+    backgroundPolicy = "transparent_overlay"
+}
+
+GuiText {
+    key = "game.mcl_career.text.title"
+    pageKey = "game.mcl_career"
+    role = "text"
+    layer = "text"
+    rect = "130,66,540,32"
+    controlRect = "130,66,540,32"
+    textRect = "130,66,540,32"
+    visibleText = "CAREER (PREVIEW)"
+    font = "Agency Bold"
+    fontSize = 34
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiText {
+    key = "game.mcl_career.text.line0"
+    pageKey = "game.mcl_career"
+    role = "text"
+    layer = "text"
+    rect = "130,0,540,32"
+    controlRect = "130,0,540,32"
+    textRect = "130,7,540,25"
+    visibleText = ""
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiText {
+    key = "game.mcl_career.text.line1"
+    pageKey = "game.mcl_career"
+    role = "text"
+    layer = "text"
+    rect = "130,36,540,32"
+    controlRect = "130,36,540,32"
+    textRect = "130,43,540,25"
+    visibleText = ""
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiText {
+    key = "game.mcl_career.text.line2"
+    pageKey = "game.mcl_career"
+    role = "text"
+    layer = "text"
+    rect = "130,72,540,32"
+    controlRect = "130,72,540,32"
+    textRect = "130,79,540,25"
+    visibleText = ""
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiText {
+    key = "game.mcl_career.text.line3"
+    pageKey = "game.mcl_career"
+    role = "text"
+    layer = "text"
+    rect = "130,108,540,32"
+    controlRect = "130,108,540,32"
+    textRect = "130,115,540,25"
+    visibleText = ""
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiText {
+    key = "game.mcl_career.text.line4"
+    pageKey = "game.mcl_career"
+    role = "text"
+    layer = "text"
+    rect = "130,144,540,32"
+    controlRect = "130,144,540,32"
+    textRect = "130,151,540,25"
+    visibleText = ""
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiText {
+    key = "game.mcl_career.text.line5"
+    pageKey = "game.mcl_career"
+    role = "text"
+    layer = "text"
+    rect = "130,180,540,32"
+    controlRect = "130,180,540,32"
+    textRect = "130,187,540,25"
+    visibleText = ""
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiText {
+    key = "game.mcl_career.text.line6"
+    pageKey = "game.mcl_career"
+    role = "text"
+    layer = "text"
+    rect = "130,216,540,32"
+    controlRect = "130,216,540,32"
+    textRect = "130,223,540,25"
+    visibleText = ""
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiText {
+    key = "game.mcl_career.text.line7"
+    pageKey = "game.mcl_career"
+    role = "text"
+    layer = "text"
+    rect = "130,252,540,32"
+    controlRect = "130,252,540,32"
+    textRect = "130,259,540,25"
+    visibleText = ""
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiButton {
+    key = "game.mcl_career.button.accept"
+    pageKey = "game.mcl_career"
+    role = "button"
+    layer = "control"
+    rect = "116,524,145,40"
+    controlRect = "116,524,145,40"
+    hitRect = "116,524,145,40"
+    textRect = "116,524,145,40"
+    visibleText = "LAUNCH"
+    legacyId = 90
+    font = "Agency Regular"
+    fontSize = 16
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = false
+    normalTextColorArgb = "0xffc66600"
+    colorArgb = "0xffc66600"
+    pressedTextColorArgb = "0xffffffff"
+    highlightTextColorArgb = "0xffffffff"
+    disabledTextColorArgb = "0xff373737"
+    fillColorArgb = "0xff101c28"
+    borderColorArgb = "0xff005392"
+    legacyAnimateBmp = false
+    legacyAnimateText = false
+}
+
+GuiButton {
+    key = "game.mcl_career.button.back"
+    pageKey = "game.mcl_career"
+    role = "button"
+    layer = "control"
+    rect = "590,74,80,22"
+    controlRect = "590,74,80,22"
+    hitRect = "590,74,80,22"
+    textRect = "590,74,80,22"
+    visibleText = "BACK"
+    legacyId = 93
+    font = "Agency Regular"
+    fontSize = 16
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = false
+    normalTextColorArgb = "0xffc66600"
+    colorArgb = "0xffc66600"
+    pressedTextColorArgb = "0xffffffff"
+    highlightTextColorArgb = "0xffffffff"
+    disabledTextColorArgb = "0xff373737"
+    fillColorArgb = "0xff101c28"
+    borderColorArgb = "0xff005392"
+    legacyAnimateBmp = false
+    legacyAnimateText = false
+}
