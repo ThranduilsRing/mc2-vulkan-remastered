@@ -774,6 +774,15 @@ bool BattleMech::updatePilotMovement (void) {
 	}
 	const long ton = tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0);
 	const float torsoLimit = mc2::pilot::sanitizeTorsoLimit(static_cast<float>(dynamics.max.mech.torsoYaw));
+	{
+		static bool s_logged = false;
+		const float rawLimit = static_cast<float>(dynamics.max.mech.torsoYaw);
+		if (!s_logged && (torsoLimit != rawLimit || !std::isfinite(torsoRotation) || std::fabs(torsoRotation) > torsoLimit + 1.0f)) {
+			s_logged = true;   // guarded assert: the sim should never hand the pilot a torso outside its limit; log the first time with the evidence
+			mc2::fmt::print_err("[TORSO_ASSERT v1] part={} torso={} limitRaw={} limitUsed={} rate={} rotateTorso={} tonnage={}\n", getPartId(), torsoRotation, rawLimit, torsoLimit,
+				static_cast<long>(dynamics.max.mech.torsoYawRate), control.settings.mech.rotateTorso, tonnage);
+		}
+	}
 	torsoRotation = mc2::pilot::sanitizeTorso(torsoRotation, torsoLimit);   // a garbage torso angle sent the move heading and the camera elsewhere (Turkina, 12-20)
 	const mc2::pilot::DriveOut out = mc2::pilot::driveStep(mc2::pilot::chassisTurnRate(tonnage), torsoLimit,
 		static_cast<float>(dynamics.max.mech.torsoYawRate), torsoRotation, canRun(), frameLength);   // core +left; the camera yaw is -legsRotation + torsoRotation, so both inputs map to it with the signs below
