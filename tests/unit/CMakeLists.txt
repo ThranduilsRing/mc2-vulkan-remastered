@@ -391,6 +391,7 @@ add_executable(mc2_tests
     test_ui_defs_lockstep.cpp  # UI-DEFS-LOCKSTEP-HARDEN-1: defs/ui package version + zero-element/zero-draw fail-soft (offline)
     test_hud_tab_registry.cpp  # HUD-IMGUI slice C: tab registry order/cycle invariants (offline)
     test_objectives_panel.cpp
+    test_gos_debug_keys.cpp  # gameos_graphics_debug.cpp draw-call stepping keys (clean-room pins)
     test_input_capture_policy.cpp  # I3: pure input capture/focus/modal policy + press/release edge kernel (offline)
     test_gamepad_map.cpp  # OPT-14: pad response curve, default bindings, virtual-pad hotplug/poll (offline)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/gos_gamepad.cpp
@@ -1126,6 +1127,10 @@ set_source_files_properties(test_hud_frame.cpp PROPERTIES INCLUDE_DIRECTORIES "$
 mc2_height_slice(objectives_canvas GameOS/gameos/gameos_graphics_params.cpp
     "static bool computeUiCanvas16x9(" "bool __stdcall gos_ComputeUiCanvasBox(")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objectives_canvas.inc" CONTENT "${objectives_canvas}")
+file(READ "${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_graphics_debug.cpp" debug_keys_source)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/debug_keys.inc" CONTENT "${debug_keys_source}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_graphics_debug.cpp")
+set_source_files_properties(test_gos_debug_keys.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(camera_screen_xy mclib/camera.h
     "float rhw = 1.0f;" "screen.w = fabs(rhw);")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/camera_screen_xy.inc" CONTENT "${camera_screen_xy}")

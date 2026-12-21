@@ -1,47 +1,33 @@
+// Draw-call stepping aid: while enabled, the arrow keys limit how many draw calls a frame
+// submits, B arms a break at the current count, R clears both, Escape clears and leaves.
 static bool g_debug_draw_calls;
-bool gos_RenderGetEnableDebugDrawCalls() {
-    return g_debug_draw_calls;
-}
 
-void gos_RenderEnableDebugDrawCalls() {
-    g_debug_draw_calls = true;
-}
+bool gos_RenderGetEnableDebugDrawCalls() { return g_debug_draw_calls; }
+
+void gos_RenderEnableDebugDrawCalls() { g_debug_draw_calls = true; }
 
 void gos_RenderUpdateDebugInput() {
-
     gosASSERT(g_gos_renderer);
-    const uint32_t n = g_gos_renderer->getNumDrawCallsToDraw();
+    gosRenderer& renderer = *g_gos_renderer;
+    const uint32_t current = renderer.getNumDrawCallsToDraw();
+    const uint32_t step = gos_GetKeyStatus(KEY_LSHIFT) != KEY_FREE ? 10u : 1u;
+    auto clearLimits = [&renderer] {
+        renderer.setBreakOnDrawCall(false);
+        renderer.setNumDrawCallsToDraw(0);
+    };
 
-    const DWORD key = gos_GetKey()>>8;
-    const bool b_shift = gos_GetKeyStatus(KEY_LSHIFT) != KEY_FREE;
-    //const bool b_ctrl = gos_GetKeyStatus(KEY_LCONTROL) != KEY_FREE;
-    const uint32_t delta = b_shift ? 10 : 1;
-
-    switch(key) {
-        case KEY_LEFT:
-            g_gos_renderer->setNumDrawCallsToDraw(n >= delta ? n - delta : 0);
-            break;
-        case KEY_RIGHT:
-            g_gos_renderer->setNumDrawCallsToDraw(n + delta);
-            break;
-        case KEY_B:
-            {
-                bool b_break = g_gos_renderer->getBreakOnDrawCall();
-                g_gos_renderer->setBreakOnDrawCall(!b_break);
-                g_gos_renderer->setBreakDrawCall(n);
-            }
-            break;
-        case KEY_R:
-            {
-                g_gos_renderer->setBreakOnDrawCall(false);
-                g_gos_renderer->setNumDrawCallsToDraw(0);
-            }
-            break;
-        case KEY_ESCAPE:
-            g_gos_renderer->setBreakOnDrawCall(false);
-            g_gos_renderer->setNumDrawCallsToDraw(0);
-            g_debug_draw_calls = false;
-            break;
+    const DWORD pressed = gos_GetKey() >> 8;
+    if (pressed == KEY_LEFT) {
+        renderer.setNumDrawCallsToDraw(current > step ? current - step : 0u);
+    } else if (pressed == KEY_RIGHT) {
+        renderer.setNumDrawCallsToDraw(current + step);
+    } else if (pressed == KEY_B) {
+        renderer.setBreakOnDrawCall(!renderer.getBreakOnDrawCall());
+        renderer.setBreakDrawCall(current);
+    } else if (pressed == KEY_R) {
+        clearLimits();
+    } else if (pressed == KEY_ESCAPE) {
+        clearLimits();
+        g_debug_draw_calls = false;
     }
 }
-
