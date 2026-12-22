@@ -11,8 +11,8 @@ published (players who have them keep them; new players download them from that 
   release_update.py build --prior DIR [--installed-update ZIP]... --current DIR --engine DIR --out DIR --version X.Y.Z
                           --base-version TEXT --base-url URL [--repo DIR]
         --prior    the published base and campaign zips (mc2-base-pt*.zip, mc2-campaigns-pt*.zip; any other zip is refused)
-        --installed-update  an older update zip players may have extracted over that base (once per update); a file ships when it
-                   differs from the base alone or from the base plus any of these
+        --installed-update  an older update zip players may have extracted over that base; give it once for EVERY published
+                   update on that base. A file ships when it differs from the base alone or from the base plus any of these
         --base-version, --base-url  how the guides name the base zips' version, and the release page that hosts them
         --current  a full cut of this release (build_release.sh output; its base zips supply every new or changed data file)
         --engine   the release build's install: mc2.exe, crashpad_handler.exe and "Mission Editor.exe" are taken from here
@@ -359,6 +359,9 @@ def build(args) -> int:
     for flag, folder in inputs.items():
         if folder.resolve() == out:
             raise SystemExit(f"[update] FAIL: --out {args.out} is the folder of {flag}; write the update somewhere else")
+    others = sorted(p.name for p in args.out.glob(f"{UPDATE_STEM}-*.zip") if p.name != f"{UPDATE_STEM}-{args.version}.zip")
+    if others:
+        raise SystemExit(f"[update] FAIL: --out {args.out} holds another update {others}; nothing is deleted, use an empty folder")
     prior = index_prior(args.prior)
     current = index_current(args.current)
     if not current:
@@ -405,8 +408,6 @@ def build(args) -> int:
         if findings:
             raise SystemExit("[update] FAIL: asset guard: " + "; ".join(findings))
         args.out.mkdir(parents=True, exist_ok=True)
-        for old in args.out.glob(f"{UPDATE_STEM}-*.zip"):
-            old.unlink()
         shutil.copyfile(scratch / zip_name, args.out / zip_name)
     release_packer.write_sums(args.out)
     problems = verify_update(prior, current, args.out / zip_name, head, args.installed_update)
