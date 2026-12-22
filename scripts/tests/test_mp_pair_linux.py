@@ -2,7 +2,6 @@
 import argparse
 import json
 import os
-import re
 import socket
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,15 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_mp_pair_linux as pair
 
 POPEN_CLASS = subprocess.Popen
-
-
-@pytest.fixture(autouse=True)
-def synthetic_stock_manifest(request, monkeypatch):
-    """The synthetic .fit counts as the stock file of every mission, except in tests marked real_manifest."""
-    if request.node.get_closest_marker("real_manifest") is None:
-        import hashlib
-        monkeypatch.setattr(pair, "stock_fit_md5", lambda mission: hashlib.md5(SYNTH_FIT.replace("\n", os.linesep).encode("utf-8")).hexdigest())
-
 
 def options(tmp_path, **changes):
     # Reserve an OS-selected adjacent pair while checking both endpoints. Never
@@ -197,6 +187,7 @@ def fake_peer(tmp_path, monkeypatch):
 p = argparse.ArgumentParser()
 p.add_argument('--mp-user-dir')
 p.add_argument('--ticks', type=int)
+p.add_argument('--mission')
 a, unknown = p.parse_known_args()
 root = pathlib.Path(a.mp_user_dir)
 print('launcher stdout', flush=True)
@@ -220,7 +211,7 @@ if os.environ.get('PAIR_FAKE_RELAY'):
 assert (root / 'orders.txt').is_file()
 assert os.environ['MC2_SAVE_DIR'] == str(root / 'saves')
 assert os.environ['MC2_DIAGNOSTIC_TRACE_FILE'] == str(root / 'diagnostic.jsonl')
-(root / 'stdout.log').write_text('fake stdout')
+(root / 'stdout.log').write_text(os.environ.get('PAIR_FAKE_STDOUT', 'fake stdout'))
 (root / 'stderr.log').write_text('fake stderr')
 if os.environ.get('MC2_INPUT_SCRIPT') and not os.environ.get('PAIR_FAKE_INCOMPLETE'):
     names = ['Multiplayer', 'Host' if root.name == 'host' else 'Join', 'Ready']
@@ -234,7 +225,8 @@ if os.environ.get('MC2_INPUT_SCRIPT') and not os.environ.get('PAIR_FAKE_INCOMPLE
         while pathlib.Path(os.environ['MC2_INPUT_SCRIPT']).read_text().count('click ') <= step:
             time.sleep(0.01)
 (root / 'diagnostic.jsonl').write_text('{}\\n')
-(root / 'session.trace').write_text('IDENTITY executable=abc content=def\\nNETWORK rtt_ms=0\\nC 1 00\\n' + ''.join(f'H {t} a b c d {t:x}\\n' for t in range(1, a.ticks + 1 - int(os.environ.get('PAIR_FAKE_SHORT') == root.name))))
+head = os.environ.get('PAIR_FAKE_HEAD', 'IDENTITY executable=abc content=def|NETWORK rtt_ms=0|C 1 00|')
+(root / 'session.trace').write_text(head.replace('{mission}', str(a.mission)).replace('|', '\\n') + ''.join(f'H {t} a b c d {t:x}\\n' for t in range(1, a.ticks + 1 - int(os.environ.get('PAIR_FAKE_SHORT') == root.name))))
 if os.environ.get('PAIR_FAKE_DIE') == root.name:
     raise SystemExit(2)
 if os.environ.get('PAIR_FAKE_HANG') in ('1', root.name):
@@ -700,22 +692,16 @@ MC2_01_FIT = _STOCK / "mc2_01.fit" if _STOCK else Path("missing-stock-mc2_01.fit
 SYNTH_FIT = """[Parts]
 ul NumParts = 3
 [Part1]
-ul ObjectNumber = 45
-l Exists = 1
 c TeamID = 0
 c CommanderID = 0
 f PositionX = 10.0
 f PositionY = 20.0
 [Part2]
-ul ObjectNumber = 45
-l Exists = 1
 c TeamID = 1
 c CommanderID = 1
 f PositionX = 100.0
 f PositionY = 200.0
 [Part3]
-ul ObjectNumber = 45
-l Exists = 1
 c TeamID = 1
 c CommanderID = 1
 f PositionX = 300.0
@@ -852,201 +838,236 @@ def test_autowin_telemetry_fails_complete_mission(tmp_path):
     assert len(errors) == 1 and errors[0].startswith("host:")
 
 
-def test_mission_flag_reaches_both_peers_and_defaults_to_mc2_01(tmp_path):
-    own, rest = pair.mission_options(["--install", ".", "--out", "o", "--mission", "mc2_14"])
-    assert own.mission == "mc2_14" and rest == ["--install", ".", "--out", "o"]
-    for slot in (0, 1):
-        argv, _ = pair.peer_command(options(tmp_path, mission="mc2_14"), tmp_path / str(slot), slot)
-        assert argv[1:3] == ["--mission", "mc2_14"]
-        argv, _ = pair.peer_command(options(tmp_path), tmp_path / str(slot), slot)
-        assert argv[1:3] == ["--mission", "mc2_01"]
-    assert pair.mission_options(["--install", "."])[0].mission is None
-    for bad in ("mc2_25", "mc2_00", "mis0101", "../mc2_01"):
-        with pytest.raises(SystemExit):
-            pair.mission_options(["--mission", bad])
+CLEAN_BUILD = "[BUILD_FINGERPRINT v1] sha=abc123 dirty=0 branch=b\n"
+MISSION_HEAD = "IDENTITY executable=abc content=def mission={mission} seed=1|NETWORK rtt_ms=0|"
 
 
-def test_mission_row_counts_only_when_both_traces_name_it(tmp_path):
+@pytest.mark.parametrize("case,head,stdout,files,verdict", [
+    ("no orders", MISSION_HEAD, CLEAN_BUILD, False, "PASS"),
+    ("files, none applied", MISSION_HEAD, CLEAN_BUILD, True, "no scripted orders were applied"),
+    ("files, all refused", MISSION_HEAD + "C 1 00|R 4 100 1 Permission(2)|", CLEAN_BUILD, True, "refused order"),
+    ("files, applied", MISSION_HEAD + "C 1 00|", CLEAN_BUILD, True, "PASS"),
+    ("other mission", MISSION_HEAD.replace("{mission}", "mc2_01"), CLEAN_BUILD, False, "trace names mission ['mc2_01']"),
+    ("dirty build", MISSION_HEAD, CLEAN_BUILD.replace("dirty=0", "dirty=1"), False, "dirty build"),
+    ("no build line", MISSION_HEAD, "fake stdout", False, "no [BUILD_FINGERPRINT v1] line"),
+])
+def test_mission_run_through_run_pair(tmp_path, monkeypatch, fake_peer, case, head, stdout, files, verdict):
+    monkeypatch.setenv("PAIR_FAKE_HEAD", head)
+    monkeypatch.setenv("PAIR_FAKE_STDOUT", stdout)
+    orders = {}
+    if files:
+        for slot, name in enumerate(("host", "client")):
+            orders[name] = tmp_path / f"{name}.txt"
+            orders[name].write_bytes(b"5 %d move 1 2\n0 0 delay 1\n" % slot)
+    args = options(tmp_path, mission="mc2_05", host_orders=orders.get("host"), client_orders=orders.get("client"))
+    result = pair.run_pair(args)
+    assert result["orders"] == ("file" if files else "none") and result["mission"] == "mc2_05"
+    assert result["result"] == "PASS" if verdict == "PASS" else any(verdict in e for e in result["errors"])
+    for name in ("host", "client"):
+        sent = (args.out / "session" / name / "orders.txt").read_bytes()
+        assert sent == (orders[name].read_bytes() if files else b"")
+
+
+def test_run_without_mission_keeps_the_mc2_01_fixture(tmp_path, fake_peer):
+    result = pair.run_pair(options(tmp_path))
+    assert result["result"] == "PASS" and result["orders"] == "fixture" and result["mission"] == "mc2_01"
+
+
+def peer_dirs(tmp_path, host_trace, client_trace, client_stdout=""):
     peers = [tmp_path / "host", tmp_path / "client"]
-    for peer, mission in zip(peers, ("mc2_14", "mc2_01")):
-        trace(peer)
-        path = peer / "session.trace"
-        path.write_text(path.read_text().replace("IDENTITY executable=abc", f"IDENTITY executable=abc mission={mission} seed=1"))
-    assert pair.mission_identity_errors(peers, "mc2_14") == ["client: trace names mission ['mc2_01'], asked mc2_14"]
-    assert pair.mission_identity_errors(peers[:1], "mc2_14") == []
+    for peer, body in zip(peers, (host_trace, client_trace)):
+        peer.mkdir()
+        if body is not None:
+            (peer / "session.trace").write_text(body, encoding="utf-8")
+    (peers[1] / "stdout.log").write_text(client_stdout, encoding="utf-8")
+    return peers
 
 
-def test_mission_fixture_orders_come_from_roster_and_refuse_other_side(tmp_path):
-    roster = [(100.0, 200.0), (110.0, 210.0), (120.0, 220.0), (130.0, 230.0)]
-    host = pair.mission_fixture_orders(0, 700, roster)
-    client = pair.mission_fixture_orders(1, 700, roster)
-    assert host[0] == "0 2 reject" and client[:2] == ["0 0 delay 1", "0 0 reject"]
-    moved = lambda rows: sorted({int(r.split()[1]) for r in rows if " move " in r})
-    assert moved(host) == [0, 1] and moved(client) == [2, 3]
-    assert "300 0 move 180.000 280.000" in host
-    # a one-unit mission: the second player owns nothing, the host has nobody to refuse
-    solo = pair.mission_fixture_orders(1, 700, [(1.0, 2.0)])
-    assert solo == ["0 0 delay 1", "0 0 reject"] and pair.mission_fixture_orders(0, 700, [(1.0, 2.0)])[0] != "0 0 reject"
+STEPS = "IDENTITY mission=mc2_05|NETWORK rtt_ms=0|" + "".join(f"H {t} a b c d {t:x}|" for t in range(1, 101))
 
 
-def test_peer_orders_for_a_mission_reads_that_missions_units(tmp_path):
-    fit = tmp_path / "m.fit"
-    fit.write_text(SYNTH_FIT, encoding="utf-8")
-    text_ = pair.peer_orders(options(tmp_path, mission="mc2_14", mission_fit=fit), 1)
-    assert text_ == "0 0 delay 1\n0 0 reject\n"
-    assert pair.unit_split("mc2_14", fit) == (1, 0)
+@pytest.mark.parametrize("case,host,client,stdout,runner,codes,expected", [
+    ("client load error", STEPS + "STOP MP peer disconnected|", STEPS, "STOP MP content load errors\n", None, [3, 3],
+     "client: STOP MP content load errors"),
+    ("client crash", STEPS, STEPS, "", "RuntimeError: client exited 3221225477", [1, 3221225477],
+     "runner: RuntimeError: client exited 3221225477"),
+    ("mission ends early", STEPS + "T 100 Lost|", STEPS + "T 100 Lost|", "", "RuntimeError: host exited before tick target", [0, 0],
+     "host: mission ended at step 100: T 100 Lost"),
+    ("no trace", STEPS, None, "", None, [0, 1], "client: no session.trace"),
+    ("differing step", STEPS, STEPS.replace("H 50 a", "H 50 z"), "STOP MP desync\n", None, [3, 3], "first differing step 50 H[2]"),
+])
+def test_first_failure_names_the_cause(tmp_path, case, host, client, stdout, runner, codes, expected):
+    peers = peer_dirs(tmp_path, host.replace("|", "\n"), client and client.replace("|", "\n"), stdout)
+    result = pair.evaluate(peers, 1800, codes, require_commands=False)
+    result.update(runner_error=runner, requested_ticks=1800)
+    if runner:
+        result["result"] = "FAIL"
+    result["first_failure"] = pair.first_failure(result, peers)
+    assert result["first_failure"].startswith(expected)
+    row = pair.sweep_row("mc2_05", result, seconds=12, limit=780)
+    assert row["result"] == "FAIL" and row["first_error"].startswith(expected)
 
 
-def test_complete_mission_refuses_a_plan_for_another_mission(tmp_path):
-    plan, _ = write_plan(tmp_path, [])
-    with pytest.raises(SystemExit, match="plan is for mc2_01, not mc2_14"):
-        pair.main(["--install", ".", "--out", "o", "--complete-mission", "--orders-plan", str(plan), "--mission", "mc2_14"])
-    with pytest.raises(SystemExit, match="not mc2_14"):
-        pair.main(["--install", ".", "--out", "o", "--complete-mission", "--mission", "mc2_14"])
+@pytest.mark.parametrize("runner,diff,stop,last_wall,expected", [
+    (pair.RUNNER_LIMIT, None, None, [779.9, 779.9], "NOT RUN"),
+    (pair.RUNNER_LIMIT, None, None, [None, None], "NOT RUN"),
+    ("TimeoutError: transport shutdown exceeded 20 seconds", None, None, [779.9, 779.9], "FAIL"),
+    (pair.RUNNER_LIMIT, 400, None, [779.9, 779.9], "FAIL"),
+    (pair.RUNNER_LIMIT, None, "STOP MP content load errors", [779.9, 779.9], "FAIL"),
+    (pair.RUNNER_LIMIT, None, None, [500.0, 500.0], "FAIL"),
+])
+def test_runner_cutoff_is_not_run_only_while_the_pair_progressed(tmp_path, runner, diff, stop, last_wall, expected):
+    peers = peer_dirs(tmp_path, "", "", stop or "")
+    result = dict(result="FAIL", runner_error=runner, first_divergent_tick=diff, first_divergent_field="H[2]" if diff else None,
+                  equal_ticks=513, ticks_reached=[513, 513], peer_exit_codes=[1, 1], last_tick_wall=last_wall,
+                  rendezvous_seconds=161.0 if last_wall[0] else None, requested_ticks=1800, first_failing_line="x")
+    result["first_failure"] = pair.first_failure(result, peers)
+    row = pair.sweep_row("mc2_10", result, seconds=781, limit=780)
+    assert row["result"] == expected
+    if expected == "NOT RUN":
+        assert "780 s" in row["first_error"] and "513 equal steps" in row["first_error"]
+        assert ("161 s" if last_wall[0] else "still loading") in row["first_error"]
 
 
-def test_sweep_rows_continue_after_failure_and_mark_not_run(tmp_path, monkeypatch):
-    fit = tmp_path / "m.fit"
-    fit.write_text(SYNTH_FIT, encoding="utf-8")
+@pytest.mark.parametrize("mission", [None, "mc2_05"])
+def test_mission_peers_get_no_mod_and_no_launcher_json(tmp_path, monkeypatch, mission):
+    for key, value in dict(MC2_ACTIVE_MOD="x", MC2_MOD_DEPS="y", MC2_LAUNCHER_ENV_JSON="1", MC2_SOAK_AUTOWIN="1").items():
+        monkeypatch.setenv(key, value)
+    for slot in (0, 1):
+        argv, env = pair.peer_command(options(tmp_path, mission=mission), tmp_path / str(slot), slot)
+        assert argv[1:3] == ["--mission", mission or "mc2_01"]
+        if mission:
+            assert not {"MC2_ACTIVE_MOD", "MC2_MOD_DEPS", "MC2_SOAK_AUTOWIN"} & set(env) and env["MC2_LAUNCHER_ENV_JSON"] == "0"
+        else:   # as on main: no key is set to anything the shell did not give
+            assert all(env[key] == os.environ[key] for key in ("MC2_ACTIVE_MOD", "MC2_MOD_DEPS", "MC2_LAUNCHER_ENV_JSON") if key in env)
+
+
+def ok_result(args):
+    return dict(result="PASS", equal_ticks=1800, ticks_reached=[1800, 1800], first_divergent_tick=None, first_divergent_field=None,
+                peer_exit_codes=[0, 0], first_failing_line=None, orders="none", build=[["abc123", False]] * 2)
+
+
+def sweep_args(tmp_path, **changes):
+    return options(tmp_path, sweep=True, sweep_seconds=780, **changes)
+
+
+def test_sweep_runs_24_without_orders_and_goes_on(tmp_path, monkeypatch):
     monkeypatch.setattr(pair, "machine_busy", lambda *a, **k: False)
+    monkeypatch.setattr(pair, "ports_free", lambda port: True)
     seen = []
 
-    def fake_run(args):
-        seen.append((args.mission, args.ticks, args.timeout))
+    def run(args):
+        seen.append((args.mission, args.ticks, args.timeout, args.host_orders, args.win_after_sec))
         if args.mission == "mc2_02":
-            raise RuntimeError("boom")
-        return dict(result="PASS", equal_ticks=1800, ticks_reached=[1800, 1800], first_divergent_tick=None,
-                    first_divergent_field=None, peer_exit_codes=[0, 0], first_failing_line=None, classification="connected")
+            raise FileExistsError("out folder")
+        result = ok_result(args)
+        if args.mission == "mc2_04":
+            result["equal_ticks"] = 64
+        return result
 
-    monkeypatch.setattr(pair, "run_pair", fake_run)
-    rows = pair.run_sweep(options(tmp_path, mission=None, sweep=True, sweep_seconds=180, mission_fit=fit))
-    assert [r["mission"] for r in rows] == [f"mc2_{n:02d}" for n in range(1, 25)]
-    assert seen[0] == ("mc2_01", 1800, 180) and len(seen) == 24
-    assert rows[1]["result"] == "FAIL" and "boom" in rows[1]["first_error"] and rows[2]["result"] == "PASS"
+    monkeypatch.setattr(pair, "run_pair", run)
+    rows = pair.run_sweep(sweep_args(tmp_path, win_after_sec=1))
+    assert [r["mission"] for r in rows] == [f"mc2_{n:02d}" for n in range(1, 25)] and len(seen) == 24
+    assert seen[0] == ("mc2_01", 1800, 780, None, 0)
+    assert rows[1]["result"] == "NOT RUN" and "no game started" in rows[1]["first_error"]
+    assert rows[3]["result"] == "FAIL" and "64 equal steps" in rows[3]["first_error"] and rows[2]["result"] == "PASS"
+    assert "| mc2_01 | PASS | none | abc123 |" in (tmp_path / "proof" / "sweep.md").read_text()
     monkeypatch.setattr(pair, "ports_free", lambda port: False)
-    again = pair.run_sweep(options(tmp_path, out=tmp_path / "again", sweep=True, sweep_seconds=180, mission_fit=fit))
-    assert {r["result"] for r in again} == {"NOT RUN"}
+    again = pair.run_sweep(sweep_args(tmp_path, out=tmp_path / "again"))
+    assert {r["result"] for r in again} == {"NOT RUN"} and "taken" in again[0]["first_error"]
+    monkeypatch.setattr(pair, "ports_free", lambda port: True)
+    monkeypatch.setattr(pair, "machine_busy", lambda *a, **k: True)
+    assert "too busy" in pair.run_sweep(sweep_args(tmp_path, out=tmp_path / "busy"))[0]["first_error"]
 
 
-def test_sweep_row_with_fewer_than_1800_equal_steps_is_not_a_pass(tmp_path, monkeypatch):
-    fit = tmp_path / "m.fit"
-    fit.write_text(SYNTH_FIT, encoding="utf-8")
+def test_sweep_keeps_rows_on_stop_and_ends_on_ctrl_c(tmp_path, monkeypatch):
     monkeypatch.setattr(pair, "machine_busy", lambda *a, **k: False)
-    wins = []
+    monkeypatch.setattr(pair, "ports_free", lambda port: True)
 
-    def short_run(args):
-        wins.append(args.win_after_sec)
-        return dict(result="PASS", equal_ticks=64, ticks_reached=[64, 64], first_divergent_tick=None,
-                    first_divergent_field=None, peer_exit_codes=[0, 0], first_failing_line=None, classification="connected")
+    def stopped(args):
+        if args.mission == "mc2_03":
+            raise SystemExit("lane stopped")
+        return ok_result(args)
 
-    monkeypatch.setattr(pair, "run_pair", short_run)
-    rows = pair.run_sweep(options(tmp_path, sweep=True, sweep_seconds=180, mission_fit=fit, win_after_sec=1))
-    assert {r["result"] for r in rows} == {"FAIL"} and "64 equal steps" in rows[0]["first_error"] and set(wins) == {0}
-    with pytest.raises(SystemExit, match="win-after-sec"):
-        pair.main(["--install", ".", "--out", "o", "--sweep", "--win-after-sec", "1"])
+    monkeypatch.setattr(pair, "run_pair", stopped)
+    with pytest.raises(SystemExit):
+        pair.run_sweep(sweep_args(tmp_path))
+    assert len(json.loads((tmp_path / "proof" / "sweep.json").read_text())) == 2
+    assert (tmp_path / "proof" / "sweep.md").read_text().count("| PASS |") == 2
 
+    def interrupted(args):
+        return dict(ok_result(args), result="FAIL", runner_error="KeyboardInterrupt: ") if args.mission == "mc2_02" else ok_result(args)
 
-def test_complete_mission_plan_is_checked_against_the_default_mission(tmp_path):
-    plan, _ = write_plan(tmp_path, [])
-    data = json.loads(plan.read_text(encoding="utf-8"))
-    data["mission"] = "mc2_14"
-    plan.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(SystemExit, match="plan is for mc2_14, not mc2_01"):
-        pair.main(["--install", ".", "--out", "o", "--complete-mission", "--orders-plan", str(plan)])
+    monkeypatch.setattr(pair, "run_pair", interrupted)
+    rows = pair.run_sweep(sweep_args(tmp_path, out=tmp_path / "ctrl"))
+    assert len(rows) == 2 and rows[1]["result"] == "NOT RUN" and "interrupted" in rows[1]["first_error"]
 
 
-def test_roster_follows_part_number_order_not_mate_order():
-    fit = SYNTH_FIT.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 1\nc CommanderID = 1",
-                            "[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 0")
-    fit = fit.replace("f PositionX = 100.0\n" "f PositionY = 200.0", "f PositionX = 1000.0\n" "f PositionY = 1000.0")
-    fit = fit.replace("Mates = 1,0,0", "Mates = 2,1,0")
-    roster = pair.mission_roster(pair.mission_model(fit))
-    assert roster == [(10.0, 20.0), (1000.0, 1000.0)]
-    host = pair.mission_fixture_orders(0, 700, roster)
-    client = pair.mission_fixture_orders(1, 700, roster)
-    assert "0 0 move 50.000 60.000" in host and "0 1 move 1040.000 1040.000" in client
-
-
-def altered(fit):
-    """SYNTH_FIT with Part2 made a player part (Team 0, Commander 0, in the group)."""
-    fit = fit.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 1\nc CommanderID = 1",
-                      "[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 0")
-    return fit.replace("Mates = 1,0,0", "Mates = 1,2,0")
-
-
-def stock_tree_or_skip():
-    stock = stock_missions.stock_missions_dir_or_none([f"mc2_{n:02d}" for n in range(1, 25)])
-    if stock is None:
-        pytest.skip("verified stock mission tree absent")
-    return stock
-
-
-def test_one_changed_byte_is_refused_in_a_single_run_before_any_game(tmp_path, monkeypatch, capsys):
-    fit = tmp_path / "m.fit"
-    fit.write_text(SYNTH_FIT.replace("PositionX = 10.0", "PositionX = 11.0"), encoding="utf-8")
+@pytest.mark.parametrize("used", ["sweep.json", "mc2_07"])
+def test_sweep_refuses_a_used_out_before_any_launch(tmp_path, monkeypatch, used):
     monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
-    assert pair.main(["--install", ".", "--out", str(tmp_path / "o"), "--mission", "mc2_05", "--mission-fit", str(fit)]) == 2
-    assert "RosterNotProvable: mc2_05: not the stock mission file" in capsys.readouterr().err
-
-
-def test_one_changed_byte_is_a_not_run_row_in_a_sweep(tmp_path, monkeypatch):
-    fit = tmp_path / "m.fit"
-    fit.write_text(SYNTH_FIT + " ", encoding="utf-8")
-    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
-    rows = pair.run_sweep(options(tmp_path, sweep=True, sweep_seconds=180, mission_fit=fit))
-    assert {r["result"] for r in rows} == {"NOT RUN"} and "RosterNotProvable: mc2_01: not the stock mission file" in rows[0]["first_error"]
-
-
-def test_alternate_part_example_is_refused_by_the_fingerprint(tmp_path, monkeypatch):
-    fit = tmp_path / "m.fit"
-    fit.write_text(altered(SYNTH_FIT).replace("[Part2]\n", "[Part2]\nl NumAlternatives = 1\n", 1), encoding="utf-8")
-    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
-    assert pair.main(["--install", ".", "--out", str(tmp_path / "o"), "--mission", "mc2_05", "--mission-fit", str(fit)]) == 2
-
-
-@pytest.mark.real_manifest
-def test_install_with_an_altered_loose_fit_is_refused_although_the_stock_tree_is_fine(tmp_path):
-    stock = stock_tree_or_skip()
-    (tmp_path / "data" / "missions").mkdir(parents=True)
-    (tmp_path / "data" / "missions" / "mc2_01.fit").write_bytes((stock / "mc2_01.fit").read_bytes() + b"\n")
-    with pytest.raises(pair.RosterNotProvable, match="not the stock mission file"):
-        pair.mission_fit_text("mc2_01", stock / "mc2_01.fit", tmp_path, stock_only=True)
-    with pytest.raises(pair.RosterNotProvable):
-        pair.peer_orders(options(tmp_path, mission="mc2_01", mission_fit=stock / "mc2_01.fit"), 0)
-
-
-@pytest.mark.real_manifest
-def test_all_24_stock_missions_are_accepted(tmp_path):
-    stock = stock_tree_or_skip()
-    for n in range(1, 25):
-        name = f"mc2_{n:02d}"
-        text = pair.mission_fit_text(name, stock / f"{name}.fit", tmp_path, stock_only=True)
-        assert pair.mission_roster(pair.mission_model(text))
-        assert pair.unit_split(name, stock / f"{name}.fit", tmp_path)
-
-
-@pytest.mark.parametrize("argv,refused", [(["--lobby", "--mission", "mc2_02"], True), (["--lobby", "--sweep"], True),
-                                          (["--lobby", "--mission", "mc2_01"], False), (["--lobby"], False)])
-def test_lobby_only_with_mc2_01(tmp_path, monkeypatch, argv, refused):
-    monkeypatch.setattr(pair, "run_pair", lambda args: dict(result="PASS"))
-    monkeypatch.setattr(pair, "peer_orders", lambda args, slot: "")
-    call = lambda: pair.main(["--install", str(tmp_path), "--out", str(tmp_path / "o"), "--render", "both", *argv])
-    if refused:
-        with pytest.raises(SystemExit, match="--lobby always starts mc2_01"):
-            call()
+    out = tmp_path / "out"
+    out.mkdir()
+    if used == "sweep.json":
+        (out / used).write_text("old")
     else:
-        assert call() == 0
+        (out / used).mkdir()
+    with pytest.raises(SystemExit) as exc:
+        pair.main(["--install", str(tmp_path), "--out", str(out), "--sweep"])
+    assert exc.value.code == 2
+    assert used != "sweep.json" or (out / used).read_text() == "old"
 
 
-def test_game_error_is_the_first_stop_line_and_shows_in_the_table(tmp_path):
-    peers = [tmp_path / "host", tmp_path / "client"]
-    for peer in peers:
-        peer.mkdir()
-    (peers[0] / "session.trace").write_text("TICK 1\n", encoding="utf-8")
-    (peers[1] / "session.trace").write_text("TICK 1\nSTOP MP peer disconnected\n", encoding="utf-8")
-    assert pair.game_error(peers) == "client: STOP MP peer disconnected"
-    assert pair.game_error(peers[:1]) is None
-    result = dict(result="FAIL", equal_ticks=1800, ticks_reached=[1800, 1800], first_divergent_tick=None, first_divergent_field=None,
-                  peer_exit_codes=[0, 3], first_failing_line="peer exit codes [0, 3]", game_error="client: STOP MP peer disconnected")
-    table = pair.sweep_table([pair.sweep_row("mc2_03", None, result, (2, 2))])
-    assert "client: STOP MP peer disconnected; peer exit codes [0, 3]" in table
+@pytest.mark.parametrize("extra", [
+    ["--sweep", "--host-orders", "a", "--client-orders", "b"], ["--mission", "mc2_05", "--host-orders", "a"],
+    ["--mission", "mc2_05", "--combat"], ["--mission", "mc2_05", "--orders-plan", "p.json"],
+    ["--mission", "mc2_05", "--mission-fit", "m.fit"], ["--sweep", "--mission-fit", "m.fit"],
+    ["--lobby", "--render", "both", "--mission", "mc2_02"], ["--lobby", "--render", "both", "--sweep"], ["--mission", "mc2_25"],
+    ["--sweep", "--mission", "mc2_02"], ["--sweep", "--sweep-seconds", "0"], ["--sweep", "--loss", "5"], ["--sweep", "--latency", "5"],
+    ["--sweep", "--win-after-sec", "1"], ["--mod", "x", "--mission", "mc2_05"],
+])
+def test_refused_option_sets_exit_2(tmp_path, monkeypatch, extra):
+    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
+    with pytest.raises(SystemExit) as exc:
+        pair.main(["--install", str(tmp_path), "--out", str(tmp_path / "o"), *extra])
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("extra", [["--lobby", "--render", "both", "--mission", "mc2_01"], ["--lobby", "--render", "both"],
+                                   ["--complete-mission", "--orders-plan", "{plan}", "--mission-fit", "{fit}"],
+                                   ["--complete-mission", "--mission", "mc2_05", "--host-orders", "{fit}", "--client-orders", "{fit}"],
+                                   ["--mission", "mc2_05", "--host-orders", "{fit}", "--client-orders", "{fit}"]])
+def test_accepted_option_sets(tmp_path, monkeypatch, extra):
+    plan, fit = write_plan(tmp_path, [])
+    monkeypatch.setattr(pair, "run_pair", lambda args: dict(result="PASS"))
+    argv = ["--install", str(tmp_path), "--out", str(tmp_path / "o"), *(a.format(plan=plan, fit=fit) for a in extra)]
+    assert pair.main(argv) == 0
+
+
+@pytest.mark.parametrize("plan_for,extra", [("mc2_01", ["--mission", "mc2_14"]), ("mc2_14", [])])
+def test_complete_mission_refuses_a_plan_for_another_mission(tmp_path, monkeypatch, plan_for, extra):
+    plan, _ = write_plan(tmp_path, [])
+    plan.write_text(plan.read_text().replace("mc2_01", plan_for))
+    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
+    with pytest.raises(SystemExit) as exc:
+        pair.main(["--install", ".", "--out", "o", "--complete-mission", "--orders-plan", str(plan), *extra])
+    assert exc.value.code == 2
+
+
+def test_compare_only_reads_mission_and_orders_from_the_verdict(tmp_path, monkeypatch):
+    out = tmp_path / "o"
+    for name in ("host", "client"):
+        peer = out / "session" / name
+        peer.mkdir(parents=True)
+        body = MISSION_HEAD.replace("{mission}", "mc2_05").replace("|", "\n") + "".join(f"H {t} a b c d {t:x}\n" for t in range(1, 65))
+        (peer / "session.trace").write_text(body)
+        (peer / "stdout.log").write_text(CLEAN_BUILD)
+    verdict = dict(peer_exit_codes=[0, 0], ticks_reached=[64, 64], cleanup_kill=[False, False], exit_wall_seconds=[1, 1],
+                   events=[], faults=dict(dropped=0), errors=[], mission="mc2_05", orders="none")
+    (out / "verdict.json").write_text(json.dumps(verdict))
+    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("compare-only launched peers"))
+    argv = ["--install", str(tmp_path), "--out", str(out), "--compare-only", "--ticks", "64"]
+    assert pair.main(argv) == 0
+    verdict["orders"] = "file"
+    (out / "verdict.json").write_text(json.dumps(verdict))
+    assert pair.main(argv) == 1
