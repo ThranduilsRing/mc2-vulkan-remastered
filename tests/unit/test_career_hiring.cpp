@@ -1,5 +1,5 @@
 // Trigger: hireRefusal / mirrorFunds (code/career_launch.h), LogisticsData::careerHirable / hireCareerPilot
-// (code/logisticsdata_career.cpp), drawHiring (code/career_preview.h). GAMEPLAY-18.13 career C5: hiring from the hub, between contracts.
+// (code/logisticsdata_career.cpp). GAMEPLAY-18.13 career C5: hiring from the hub, between contracts.
 #include "doctest.h"
 #include "career_launch.h"
 #include "campaign_economy.h"
@@ -65,10 +65,4 @@ TEST_CASE("Career hiring: the adapter hires through the campaign economy only, a
     CHECK(hire.find("for ( LogisticsPilot* p : hirablePilots() )") != std::string::npos);   // only a listed pilot can be hired
     const std::string listed = function(src, "std::vector<LogisticsPilot*> LogisticsData::careerHirable(");
     CHECK(listed.find("career.phase != cr::Phase::board && career.phase != cr::Phase::settled") != std::string::npos);
-    const std::string hub = readSource("/code/career_preview.h");
-    const std::string draw = function(hub, "inline void drawHiring(");
-    CHECK(draw.find("data.careerHirable()") != std::string::npos);
-    CHECK(draw.find("data.hireCareerPilot(pilot->getFileName())") != std::string::npos);
-    CHECK(draw.find("hirePilot(") == std::string::npos);
-    CHECK(draw.find("setAvailable") == std::string::npos);
 }

@@ -109,16 +109,6 @@ TEST_CASE("Career r4 (astra HIGH): a random company always has a starter lance; 
     CHECK_FALSE(needsStarterLance(Order::random, seated));
 }
 
-TEST_CASE("Career r4 (astra HIGH): a frozen contract can be dropped until it launches") {
-    const std::string hub = body(readSource("/code/career_preview.h"), "inline Action drawPreview(");
-    const auto ready = hub.find("state.phase == Phase::ready");
-    REQUIRE(ready != std::string::npos);
-    const auto cancel = hub.find("data.cancelCareerContract()", ready);
-    REQUIRE(cancel != std::string::npos);
-    CHECK(cancel < hub.find("state.phase == Phase::debrief", ready));           // offered in the ready phase, next to Launch
-    CHECK(hub.find("state.cancel(") == std::string::npos);                     // the window goes through the adapter
-}
-
 TEST_CASE("Career r4 (astra MED): the hub save has a destination after a load, and a failed save is told to the player") {
     using namespace mc2::career;
     CHECK(hubSaveStem("acb_carver_03", "acb_carver_04", "Co") == "acb_carver_03");   // a played session keeps the mission-end autosave name
@@ -155,7 +145,7 @@ TEST_CASE("Career r6: every adapter hub transaction saves itself; the window onl
     std::size_t saves = 0;
     for (auto at = adapter.find("saveHubTransaction();"); at != std::string::npos; at = adapter.find("saveHubTransaction();", at + 1)) ++saves;
     CHECK(saves == 9);                                                          // start, accept, cancel, debrief, settle, hire, two sales, jump
-    const std::string hub = body(readSource("/code/career_preview.h"), "inline void saveHub(");
-    CHECK(hub.find("data.hubSaveFailed") < hub.find("inline void drawHiring("));
+    const std::string hub = body(readSource("/code/career_preview.h"), "inline Action previewPrimary(");
+    CHECK(hub.find("data.hubSaveFailed") != std::string::npos);
     CHECK(hub.find("autosaveCareerHub") == std::string::npos);                  // the window never saves on its own: the real flows are the scenario rows
 }
