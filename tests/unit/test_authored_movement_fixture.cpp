@@ -895,6 +895,26 @@ TEST_CASE("AuthoredOrderProduction/terminal routes cancel movement and cannot fa
     }
 }
 
+TEST_CASE("Camera/mission load clears a skipped solo intro") {
+    SavedGlobals saved;
+    saved.keep(Camera::inMovieMode);
+    saved.keep(Camera::forceMovieEnd);
+    Camera camera;
+    Camera::inMovieMode = false;
+    camera.setMovieMode();
+    camera.forceMovieToEnd();
+    REQUIRE(Camera::forceMovieEnd);
+
+    Camera::resetMovieModeForMissionLoad();
+    CHECK_FALSE(Camera::inMovieMode);
+    CHECK_FALSE(Camera::forceMovieEnd);
+    camera.setMovieMode();
+    CHECK(Camera::inMovieMode);
+    CHECK_FALSE(Camera::forceMovieEnd);
+    camera.forceMovieToEnd();
+    CHECK(Camera::forceMovieEnd);
+}
+
 TEST_CASE("CampaignCompletion/outro can end before the first letterbox update") {
     SavedGlobals saved;
     saved.keep(Camera::inMovieMode);

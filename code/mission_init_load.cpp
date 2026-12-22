@@ -934,7 +934,7 @@ void Mission::initWeatherCamera(MissionInitFrame& f) {
 	result = eye->init(missionFile);
 	gosASSERT(result == NO_ERR);
 
-	eye->inMovieMode = false;
+	Camera::resetMovieModeForMissionLoad();
 
 	loadProgress = 99.0;
 
