@@ -2,10 +2,12 @@
 import contextlib
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import profile_4k  # noqa: E402
 import run_battle_bench as bench  # noqa: E402
 
 
@@ -117,8 +119,36 @@ def test_a_run_that_began_is_not_repeated(monkeypatch):
     assert ran == [1]
 
 
+@pytest.mark.parametrize("batch, held_s", [(False, bench.FOLDER_GRACE_S), (True, bench.INSTALL_WAIT_S)])
+def test_a_timing_capture_gives_the_card_back_when_somebody_took_its_folder(monkeypatch, batch, held_s):
+    """profile_4k held the card, the timing reservation and the build freeze through a wait of up to 120 s for its folder. Now a run_one that does not
+    get the folder at once lets go of all three (QuietLost) and starts over. In a batch the card is not its own to give back."""
+    world = World(monkeypatch, folder_free_at=1e9, batch=batch)
+    world.card = True
+    with pytest.raises(profile_4k.QuietLost, match="taken while"):
+        with profile_4k.locked_install(Path("C:/install"), bench.host_lease):
+            pytest.fail("the folder was not free")
+    assert world.now == 1000 + held_s and not world.folder
+
+
+@pytest.mark.parametrize("in_batch", [False, True])
+def test_a_timing_capture_waits_for_its_folder_before_it_asks_for_the_card(monkeypatch, tmp_path, in_batch):
+    world, seen = World(monkeypatch, folder_free_at=100, batch=in_batch), []
+    args = SimpleNamespace(quiet_wait_s=600, drain_wait_s=10, sha="x", gpu="2070")
+
+    @contextlib.contextmanager
+    def capture_lease(tag, wait_s, remaining):
+        seen.append(("card asked at", world.now))
+        yield
+    monkeypatch.setattr(profile_4k, "time", bench.time)
+    monkeypatch.setattr(profile_4k, "capture_lease", capture_lease)
+    monkeypatch.setattr(profile_4k, "capture_one", lambda *a, **k: None)
+    profile_4k.run_one(args, "mc2_10", tmp_path / "run", tmp_path / "mc2.exe", {}, None, out=tmp_path, scenario={}, exe_hash="f" * 64, size=(1, 1), cores=[0],
+                       quiet_pct=0, timing=True, stable_clocks=False, lease=bench.host_lease, gate={"runs": 0, "passed": 0})
+    assert seen == [("card asked at", 1000.0 if in_batch else 1100.0)] and world.card_idle_s == 0
+
+
 def test_a_run_that_has_the_card_never_waits_for_a_folder_without_end(monkeypatch):
-    """profile_4k takes the folder through hold_install under its timing lease."""
     world = World(monkeypatch, folder_free_at=1e9)
     with pytest.raises(bench.deploy_lease.FolderBusy):
         with bench.hold_install("C:/install"):

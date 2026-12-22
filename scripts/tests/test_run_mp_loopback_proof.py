@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -39,3 +40,21 @@ def test_each_selected_peer_needs_a_capture(tmp_path, render, with_png, missing)
 
 def test_killed_peer_is_exempt_from_capture(tmp_path):
     assert lp.missing_captures("both", _peers(tmp_path, (0,)), killed=1) == []
+
+
+@pytest.mark.parametrize("render, want", [("host", ["card", "folder", "plays", "folder back", "card back"]), ("none", ["folder", "plays", "folder back"])])
+def test_a_rendered_role_takes_the_card_before_its_folder(tmp_path, monkeypatch, render, want):
+    """The other way round host_lease refuses (LockOrderError), so until 12-22 no rendered role ever ran."""
+    did = []
+
+    def peer_start(install, directory, *a, **k):
+        did.append("plays")
+        (Path(directory) / "stderr.log").write_text("[SHUTDOWN] audio end")
+        return SimpleNamespace(wait=lambda timeout=None: 0, poll=lambda: 0, returncode=0, pid=1)
+    monkeypatch.setattr(lp, "peer_start", peer_start)
+    monkeypatch.setattr(lp.host_lease, "acquire", lambda *a, **k: did.append("card"))
+    monkeypatch.setattr(lp.host_lease, "release", lambda: did.append("card back"))
+    monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: did.append("folder"))
+    monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a: did.append("folder back"))
+    args = SimpleNamespace(role="host", render=render, install=tmp_path, ticks=64, force_desync=0, combat=False, roster=0, port=23460, timeout=5, address="127.0.0.1")
+    assert lp.run_role(args, tmp_path / "out")["result"] == "PASS" and did == want

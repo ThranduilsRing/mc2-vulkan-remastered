@@ -273,10 +273,10 @@ def test_run_one_holds_the_lease_per_run_and_not_while_waiting_on_the_gate(tmp_p
     monkeypatch.setattr(profile_4k, "stock_scene", lambda *a, **k: seen.append(("run", quiet_lease.active() is not None)))
     monkeypatch.setattr(profile_4k, "RETRY_PAUSE_S", 0.0)
     monkeypatch.setattr(profile_4k.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout='{"processes": [], "lease_holds": []}'))
-    monkeypatch.setattr(profile_4k.rbb, "hold_install", lambda d: contextlib.nullcontext())
+    monkeypatch.setattr(profile_4k.rbb, "hold_install", lambda d, **k: contextlib.nullcontext())
     monkeypatch.setattr(profile_4k.rbb, "machine_load", lambda: {})
     monkeypatch.setattr(profile_4k, "drain_host_lease", lambda *a, **k: None)   # the host drain has its own tests (test_timing_reservation.py)
-    lease = SimpleNamespace(exclusive_window=lambda *a, **k: contextlib.nullcontext(), holds=lambda: True, holds_xtx_timing=lambda: False)
+    lease = SimpleNamespace(exclusive_window=lambda *a, **k: contextlib.nullcontext(), holds=lambda: True, holds_alone=lambda: True, holds_xtx_timing=lambda: False)
     args = SimpleNamespace(quiet_wait_s=600, drain_wait_s=10, onscreen=False, dwell=1.0, sha="x", gpu="xtx")
     monkeypatch.setattr(profile_4k.rbb.ms, "exe_block", lambda exe: {"sha256": "f" * 64})
     gate = {"runs": 0, "passed": 0}
@@ -327,7 +327,7 @@ def test_redeploy_at_install_lock_blocks_launch(tmp_path, monkeypatch, capsys):
     exe.write_bytes(b"before")
 
     @contextlib.contextmanager
-    def redeploy(root):
+    def redeploy(root, **k):
         (root / "mc2.exe").write_bytes(b"after")
         yield
 
@@ -369,7 +369,7 @@ def test_admission_budget_spans_scenes_but_excludes_capture(tmp_path, monkeypatc
     monkeypatch.setattr(profile_4k, "stock_scene", capture)
     monkeypatch.setattr(profile_4k.rbb.ms, "exe_block", lambda exe: {"sha256": "f" * 64})
     monkeypatch.setattr(profile_4k.rbb.host_lease, "acquire", lambda *a, **k: None)
-    monkeypatch.setattr(profile_4k.rbb, "hold_install", lambda d: contextlib.nullcontext())
+    monkeypatch.setattr(profile_4k.rbb, "hold_install", lambda d, **k: contextlib.nullcontext())
     monkeypatch.setattr(profile_4k.rbb, "machine_load", lambda: {})
     assert profile_request(tmp_path, monkeypatch, "--exe", "a.exe") == 1
     assert waits == [300, 90]

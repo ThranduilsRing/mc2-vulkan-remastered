@@ -321,11 +321,11 @@ def run_role(args, out):
     proc = None
     try:
         with ExitStack() as logs:
-            deploy_lease.acquire_lease(str(args.install), intended_test="mp LAN role proof")
-            logs.callback(deploy_lease.release_lease, str(args.install))
-            if args.render != "none":
+            if args.render != "none":     # the card first (host_lease LOCK ORDER): the other way round every rendered role was a LockOrderError
                 host_lease.acquire("mp LAN role proof", timeout_s=120)
                 logs.callback(host_lease.release)
+            deploy_lease.acquire_lease(str(args.install), intended_test="mp LAN role proof")
+            logs.callback(deploy_lease.release_lease, str(args.install))
             proc = peer_start(str(args.install), str(peer), slot, args.port, args.ticks,
                               args.timeout, args.render != "none", logs, args.address, args.combat, roster=args.roster)
             rc = proc.wait(timeout=args.timeout)
