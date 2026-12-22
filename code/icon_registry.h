@@ -196,6 +196,9 @@ std::string sheetCellPick(std::string_view sheet, long index, std::string_view s
 // A named HUD picture serves a vehicle only when a mod owns it: the install's own vehicle pictures (bulldog, rommel, schrek, ...) are
 // helicopters cut from the mech sheet and sit in the never rewritten loose pak.
 inline bool namedHudServesVehicle(bool vehicle, int rank) { return !vehicle || modOwned(rank); }
+// sheetCellPick's bay picture past the vehicle strip: an MC2X transport's own picture, ranked at or above the sheet. The install's
+// loose mech/<stem> pictures (bulldog, rommel, schrek, condor, pegasus) are helicopters, never a vehicle's cell.
+inline bool bayPictureServes(int bayRank, int sheetRank) { return modOwned(bayRank) && bayRank <= sheetRank; }
 
 // What the resolver knows about the unit it finds art for: the chassis CSV path (its stem is the first
 // own-art name) and the name the author wrote in that file (the second; MCO ships "mechicons/Storm crow.tga").
@@ -209,6 +212,7 @@ struct Query {
     long index = 0;
     int dataRank = 0, sheetRank = 0;
     std::vector<std::string> hud;  // HUD front art keys for the stem, best first
+    bool vehicle = false;          // a named picture serves it only when a mod owns it (namedHudServesVehicle)
 };
 struct Pick { const Icon* icon = nullptr; const Icon* hud = nullptr; bool own = false; bool named = false; };
 
@@ -281,7 +285,7 @@ public:
         const auto namedRank = rank(named);
         // A stem another source owns names that source's mech, as little this chassis' art as its HUD file is.
         const int sheetRank = sheetServes(q.sheetRank, q.dataRank) ? q.sheetRank : std::numeric_limits<int>::max();
-        const bool individual = here(named) && *namedRank <= sheetRank;
+        const bool individual = here(named) && *namedRank <= sheetRank && namedHudServesVehicle(q.vehicle, *namedRank);
         Pick pick;
         int bestRank = individual ? *namedRank : sheetRank;
         // Use the HUD front art in the existing logistics rectangle, from the chassis' own source like every
@@ -295,6 +299,17 @@ public:
         if (individual) { pick.icon = find(named); pick.own = pick.named = true; }
         if (!pick.icon && sheetServes(q.sheetRank, q.dataRank)) pick.icon = find(legacyKey(q.sheet, q.index));
         return pick;
+    }
+
+    // storage, purchase and deployment (apply) for a vehicle with a cell of its own (ownSheet, the strip or a mod sheet): select()'s
+    // HUD art or mod-owned picture, else the cell the salvage row and force group (blit) draw, by the same sheetCellPick; never the
+    // template's mech cell. Empty: no art (the caller's fallbacks).
+    Pick vehiclePick(const std::map<std::string, int>& priority, const Query& q, const std::string& ownSheet, bool stockServes, bool bayServes) const {
+        Pick pick = select(priority, q);
+        if (ownSheet.empty() || pick.hud || pick.named) return pick;
+        const std::string key = sheetCellPick(ownSheet, q.index, q.stem, stockServes, bayServes, [&](const std::string& k) { return find(k) != nullptr; });
+        const Icon* own = key.empty() ? nullptr : find(key);
+        return own ? Pick{own, own, false, false} : Pick{};
     }
 
     // Lower VFS rank wins: a mod atlas must beat a base game's split icon.
