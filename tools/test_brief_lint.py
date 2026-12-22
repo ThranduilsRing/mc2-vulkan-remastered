@@ -86,3 +86,12 @@ def test_fix_under_test_waiver_own_branch_and_main_are_admitted():
 def test_foreign_check_stacks_with_bug_requirements():
     r = bl.refusals("KIND: bug\nREPRO: x\nACCEPT: 3 px\nKILL: 30 min\nSee claude/other-lane.\n")
     assert len(r) == 1 and "FIX UNDER TEST" in r[0]
+
+def test_the_orders_own_draft_line_is_not_foreign_work():
+    line = "draft: draft/960-mp-queued-moves-start-together-1222@384753b76116 model=astra at=2026-12-22T17:33:52Z base=e72befffc698\n"
+    assert not bl.names_foreign_work(line)
+    assert not bl.names_foreign_work(line.replace("\n", "\r\n"))
+    assert bl.names_foreign_work(line + "Start from claude/other-lane-1220.\n")
+    assert bl.names_foreign_work(line + "Needs other-lane@384753b76116.\n")
+    assert bl.names_foreign_work("draft: claude/other-lane-1220@384753b76116 model=astra\n")
+    assert bl.names_foreign_work("See draft/960-mp@384753b76116 for the code.\n")

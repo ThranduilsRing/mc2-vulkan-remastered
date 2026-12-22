@@ -58,9 +58,15 @@ def is_merge_brief(text: str) -> bool:
 FIX_UNDER_TEST_RE = re.compile(r"^\s*(?:[-*]\s*)?\**FIX UNDER TEST\**\s*:\**\s*[0-9a-f]{7,40}\b", re.I | re.M)
 
 
+#: The `draft: draft/<stem>@<sha> model=... base=...` line of draft_feeder.py names this order's OWN pre-written code, not foreign work (12-22: it got every
+#: pre-written order refused). Only that exact shape is left out; a claude/ branch or another sha elsewhere in the brief still counts.
+DRAFT_LINE_RE = re.compile(r"^draft:[ \t]*draft/[\w.\-]+@[0-9a-f]{7,40}(?=[ \t\r]|$)", re.M)
+
+
 def names_foreign_work(text: str, own_branch: str | None = None) -> bool:
     """True when the brief names another lane's branch or tip or a box release id (its own branch, origin/main and the legacy pins do not count)."""
     own = (own_branch or "").strip()
+    text = DRAFT_LINE_RE.sub("draft:", text)
     for rx in FOREIGN_REF_RES:
         for m in rx.finditer(text):
             if own and own in m.group(0):
