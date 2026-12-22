@@ -2,7 +2,23 @@
 #include "doctest.h"
 #include "gameos.hpp"
 #include "gameos_music_cache.h"
+#include "../../mclib/file.h"
+namespace {
+// Count only the opening thread; worker refills must not race with the probe.
+struct MusicReadProbe : File {
+    static inline thread_local size_t calls = 0;
+    long read(MemoryPtr buffer, long length) {
+        ++calls;
+        return File::read(buffer, length);
+    }
+};
+}
+#define File MusicReadProbe
+#define MusicStream ProbedMusicStream
 #include "../../GameOS/gameos/music_stream.h"
+#undef MusicStream
+#undef File
+using MusicStream = ProbedMusicStream;
 #include "../../GameOS/gameos/wav_worker.h"
 #include "alloc_probe.h"
 #include <SDL3/SDL.h>
@@ -464,25 +480,200 @@ TEST_CASE("AudioBackend/Microsoft ADPCM music decodes and loops as resident PCM"
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove(path); } } cleanup{path};
     SDL_IOStream* file = SDL_IOFromFile(path.string().c_str(), "wb");
     REQUIRE(file);
-    SDL_WriteIO(file, "RIFF", 4); SDL_WriteU32LE(file, 90);
+    SDL_WriteIO(file, "RIFF", 4); SDL_WriteU32LE(file, 82 + 8 * 10003);
     SDL_WriteIO(file, "WAVEfmt ", 8); SDL_WriteU32LE(file, 50);
     SDL_WriteU16LE(file, 2); SDL_WriteU16LE(file, 1); SDL_WriteU32LE(file, 22050);
     SDL_WriteU32LE(file, 44100); SDL_WriteU16LE(file, 8); SDL_WriteU16LE(file, 4);
     SDL_WriteU16LE(file, 32); SDL_WriteU16LE(file, 4); SDL_WriteU16LE(file, 7);
     const std::array<short, 14> coefficients{256,0, 512,-256, 0,0, 192,64, 240,0, 460,-208, 392,-232};
     for (short coefficient : coefficients) SDL_WriteU16LE(file, static_cast<Uint16>(coefficient));
-    SDL_WriteIO(file, "fact", 4); SDL_WriteU32LE(file, 4); SDL_WriteU32LE(file, 4);
-    SDL_WriteIO(file, "data", 4); SDL_WriteU32LE(file, 8);
+    SDL_WriteIO(file, "fact", 4); SDL_WriteU32LE(file, 4); SDL_WriteU32LE(file, 4 * 10003);
+    SDL_WriteIO(file, "data", 4); SDL_WriteU32LE(file, 8 * 10003);
     const Uint8 predictor = 0, codes = 0;
-    SDL_WriteIO(file, &predictor, 1); SDL_WriteU16LE(file, 16);
-    SDL_WriteU16LE(file, 1000); SDL_WriteU16LE(file, 1000); SDL_WriteIO(file, &codes, 1);
+    for (int block = 0; block < 10003; ++block) {
+        SDL_WriteIO(file, &predictor, 1); SDL_WriteU16LE(file, 16);
+        const auto sample = static_cast<Uint16>(100 + block % 12000);
+        SDL_WriteU16LE(file, sample); SDL_WriteU16LE(file, sample); SDL_WriteIO(file, &codes, 1);
+    }
     SDL_CloseIO(file);
+    MusicReadProbe::calls = 0;
     auto stream = MusicStream::open(path.string().c_str(), 22050, 2);
     REQUIRE(stream);
+    CHECK(MusicReadProbe::calls <= (std::filesystem::file_size(path) + 32767) / 32768);
     stream->setLoop(true);
-    std::array<short, 8 * MusicStream::PrebufferChunks> out{};
-    CHECK(stream->read(std::as_writable_bytes(std::span(out))) == sizeof(out));
-    for (short sample : out) CHECK(sample == 1000);
+    drwav reference{};
+    REQUIRE(drwav_init_file(&reference, path.string().c_str(), nullptr));
+    std::vector<short> expected(static_cast<size_t>(reference.totalPCMFrameCount));
+    REQUIRE(drwav_read_pcm_frames_s16(&reference, reference.totalPCMFrameCount, expected.data()) == expected.size());
+    drwav_uninit(&reference);
+    std::array<short, 2048> out{};
+    size_t consumed = 0;
+    const size_t goal = expected.size() * 2 * 3;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (consumed < goal && std::chrono::steady_clock::now() < deadline) {
+        const int bytes = stream->read(std::as_writable_bytes(std::span(out)));
+        for (int i = 0; i < bytes / 2; ++i)
+            CHECK(out[i] == expected[((consumed + i) / 2) % expected.size()]);
+        consumed += bytes / 2;
+        if (!bytes) std::this_thread::yield();
+    }
+    CHECK(consumed >= goal);
+}
+namespace {
+// A 16-bit 22.05 kHz wave whose samples all differ (k * 37 mod 65536): 44 + 2 * frames * channels bytes.
+std::vector<unsigned char> distinctWave(int frames, int channels) {
+    std::vector<unsigned char> bytes(44 + 2 * static_cast<size_t>(frames) * static_cast<size_t>(channels));
+    const auto put = [&](size_t at, unsigned value, int count) {
+        for (int i = 0; i < count; ++i) bytes[at + static_cast<size_t>(i)] = static_cast<unsigned char>(value >> (8 * i));
+    };
+    std::memcpy(bytes.data(), "RIFF", 4); put(4, static_cast<unsigned>(bytes.size() - 8), 4);
+    std::memcpy(bytes.data() + 8, "WAVEfmt ", 8); put(16, 16, 4);
+    put(20, 1, 2); put(22, static_cast<unsigned>(channels), 2); put(24, 22050, 4);
+    put(28, 44100u * static_cast<unsigned>(channels), 4); put(32, 2u * static_cast<unsigned>(channels), 2); put(34, 16, 2);
+    std::memcpy(bytes.data() + 36, "data", 4); put(40, 2u * static_cast<unsigned>(frames) * static_cast<unsigned>(channels), 4);
+    for (size_t k = 0; k < static_cast<size_t>(frames) * static_cast<size_t>(channels); ++k)
+        put(44 + 2 * k, static_cast<unsigned>(k * 37 % 65536), 2);
+    return bytes;
+}
+std::filesystem::path writeWave(const char* name, const std::vector<unsigned char>& bytes) {
+    const auto path = std::filesystem::temp_directory_path() /
+        (std::string(name) + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".wav");
+    SDL_IOStream* file = SDL_IOFromFile(path.string().c_str(), "wb");
+    REQUIRE(file != nullptr);
+    REQUIRE(SDL_WriteIO(file, bytes.data(), bytes.size()) == bytes.size());
+    SDL_CloseIO(file);
+    return path;
+}
+struct RemoveWaves {
+    std::vector<std::filesystem::path> paths;
+    ~RemoveWaves() { for (const auto& path : paths) std::filesystem::remove(path); }
+};
+// The decoder's three callbacks on a stream without a decoder: where it is, and seeks from there, inside
+// the block and outside it. A template on the stream type so the test can name it.
+template <class Stream>
+void checkDecoderCallbacks(const std::vector<unsigned char>& bytes) {
+    RemoveWaves cleanup;
+    cleanup.paths.push_back(writeWave("mc2-stream-callbacks-", bytes));
+    const auto& path = cleanup.paths.back();
+    auto stream = Stream::openFile(path.string().c_str());
+    REQUIRE(stream);
+    const auto size = static_cast<drwav_int64>(bytes.size());
+    std::vector<unsigned char> got(100);
+    drwav_int64 position = -1;
+    const auto tell = [&] { Stream::tellCallback(stream.get(), &position); return position; };
+    // Reads 100 bytes where the decoder is and holds them against the file at offset.
+    const auto read = [&](size_t offset) {
+        REQUIRE(Stream::readCallback(stream.get(), got.data(), got.size()) == got.size());
+        CHECK(std::equal(got.begin(), got.end(), bytes.begin() + static_cast<std::ptrdiff_t>(offset)));
+    };
+    read(0);
+    CHECK(tell() == 100);        // the fill read further; the decoder is where its own reads ended
+    REQUIRE(Stream::seekCallback(stream.get(), -100, DRWAV_SEEK_CUR) != 0u);
+    CHECK(tell() == 0);
+    read(0);                     // the first bytes again, not what the fill read past them
+    REQUIRE(Stream::seekCallback(stream.get(), -100, DRWAV_SEEK_END) != 0u);
+    CHECK(tell() == size - 100);
+    read(bytes.size() - 100);    // the short last block
+    CHECK(tell() == size);
+    REQUIRE(Stream::readCallback(stream.get(), got.data(), got.size()) == 0);
+    CHECK(Stream::seekCallback(stream.get(), 1, DRWAV_SEEK_CUR) == 0u);
+    CHECK(Stream::seekCallback(stream.get(), -1, DRWAV_SEEK_SET) == 0u);
+    CHECK(tell() == size);       // a refused seek leaves the decoder where it was
+    // drwav itself over the same callbacks: back to the first frame while the block holds later bytes.
+    drwav wav{};
+    REQUIRE(Stream::seekCallback(stream.get(), 0, DRWAV_SEEK_SET) != 0u);
+    REQUIRE(drwav_init(&wav, Stream::readCallback, Stream::seekCallback, Stream::tellCallback, stream.get(), nullptr) != 0u);
+    std::array<short, 100> first{}, again{};
+    REQUIRE(drwav_read_pcm_frames_s16(&wav, first.size(), first.data()) == first.size());
+    CHECK(tell() == 244);
+    REQUIRE(drwav_seek_to_pcm_frame(&wav, 0) != 0u);
+    REQUIRE(drwav_read_pcm_frames_s16(&wav, again.size(), again.data()) == again.size());
+    CHECK(again == first);
+    drwav_uninit(&wav);
+    if (bytes.size() <= 64u * 1024u) return;
+    // Past the block's end and back: each seek outside it empties the block; the bytes still come out right.
+    REQUIRE(Stream::seekCallback(stream.get(), 0, DRWAV_SEEK_SET) != 0u);
+    read(0);
+    REQUIRE(Stream::seekCallback(stream.get(), 65500, DRWAV_SEEK_CUR) != 0u);
+    CHECK(tell() == 65600);
+    read(65600);
+    REQUIRE(Stream::seekCallback(stream.get(), -65700, DRWAV_SEEK_CUR) != 0u);
+    read(0);
+    CHECK(tell() == 100);
+    // A request over the block goes straight to the file: all bytes, the position after them, the next read goes on.
+    // The block sits at 65,600 first, so the seek to 0 lands outside it and empties it; no block bytes serve the read.
+    REQUIRE(Stream::seekCallback(stream.get(), 65600, DRWAV_SEEK_SET) != 0u);
+    read(65600);
+    REQUIRE(Stream::seekCallback(stream.get(), 0, DRWAV_SEEK_SET) != 0u);
+    std::vector<unsigned char> large(65600);
+    REQUIRE(Stream::readCallback(stream.get(), large.data(), large.size()) == large.size());
+    CHECK(std::equal(large.begin(), large.end(), bytes.begin()));
+    CHECK(tell() == 65600);
+    read(65600);
+    CHECK(tell() == 65700);
+}
+// drwav decoding the file itself: every sample of one pass, interleaved.
+std::vector<short> directSamples(const std::filesystem::path& path) {
+    drwav reference{};
+    REQUIRE(drwav_init_file(&reference, path.string().c_str(), nullptr));
+    std::vector<short> samples(static_cast<size_t>(reference.totalPCMFrameCount) * reference.channels);
+    REQUIRE(drwav_read_pcm_frames_s16(&reference, reference.totalPCMFrameCount, samples.data()) == samples.size() / reference.channels);
+    drwav_uninit(&reference);
+    return samples;
+}
+// One looping stream with two output channels against its file: every sample it gives must be the file's
+// next one (a mono file on both channels).
+struct ReferenceLoop {
+    std::vector<short> samples;
+    int channels = 1;
+    size_t consumed = 0;        // output samples checked so far
+    size_t goal(int loops) const { return samples.size() / static_cast<size_t>(channels) * 2 * static_cast<size_t>(loops); }
+    void step(MusicStream& stream) {
+        std::array<short, 2048> out{};
+        const int bytes = stream.read(std::as_writable_bytes(std::span(out)));
+        const size_t frames = samples.size() / static_cast<size_t>(channels);
+        for (int i = 0; i < bytes / 2; ++i) {
+            const size_t at = consumed + static_cast<size_t>(i);
+            const size_t frame = at / 2 % frames;
+            CHECK(out[i] == samples[channels == 1 ? frame : frame * static_cast<size_t>(channels) + at % 2]);
+        }
+        consumed += static_cast<size_t>(bytes) / 2;
+        if (!bytes) std::this_thread::yield();
+    }
+};
+}
+TEST_CASE("AudioBackend/music file block tells and seeks from the position the decoder sees") {
+    // 300 bytes sit in the first block; 65,836 run into a short second one.
+    checkDecoderCallbacks<MusicStream>(distinctWave(128, 1));
+    checkDecoderCallbacks<MusicStream>(distinctWave(32896, 1));
+}
+TEST_CASE("AudioBackend/plain PCM music over several blocks plays the file's samples across three loops") {
+    // Longer than the 64 KiB read block and not a multiple of it: refills, a short last block, and a loop
+    // seek that lands outside the block. Two streams at once, each on its own block.
+    RemoveWaves cleanup;
+    cleanup.paths = {writeWave("mc2-stream-pcm-stereo-", distinctWave(20000, 2)),
+                     writeWave("mc2-stream-pcm-mono-", distinctWave(40000, 1))};
+    const auto& stereo = cleanup.paths[0];
+    const auto& mono = cleanup.paths[1];
+    MusicReadProbe::calls = 0;
+    auto left = MusicStream::open(stereo.string().c_str(), 22050, 2);
+    REQUIRE(left);
+    CHECK(MusicReadProbe::calls <= (std::filesystem::file_size(stereo) + 32767) / 32768);
+    MusicReadProbe::calls = 0;
+    auto right = MusicStream::open(mono.string().c_str(), 22050, 2);
+    REQUIRE(right);
+    CHECK(MusicReadProbe::calls <= (std::filesystem::file_size(mono) + 32767) / 32768);
+    left->setLoop(true);
+    right->setLoop(true);
+    ReferenceLoop first{directSamples(stereo), 2}, second{directSamples(mono), 1};
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while ((first.consumed < first.goal(3) || second.consumed < second.goal(3)) &&
+           std::chrono::steady_clock::now() < deadline) {
+        first.step(*left);
+        second.step(*right);
+    }
+    CHECK(first.consumed >= first.goal(3));
+    CHECK(second.consumed >= second.goal(3));
 }
 #if defined(_WIN32)
 TEST_CASE("AudioBackend/start log counts plays but not pause or resume") {
