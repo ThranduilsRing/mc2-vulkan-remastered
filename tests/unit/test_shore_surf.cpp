@@ -118,10 +118,10 @@ TEST_CASE("ShoreSurf/film, lip, lace and wet sand go over from wave to wave with
     using namespace shoresurf;
     Jump film, edge, lace, wet;
     const auto take = [](Jump& worst, const Jump& j) { worst.step = std::max(worst.step, j.step); worst.wrap = std::max(worst.wrap, j.wrap); worst.highest = std::max(worst.highest, j.highest); };
-    for (int wave = 2; wave < 12; ++wave)
-        for (int place = 0; place < 5; ++place)
-            for (const float z : {0.0f, 0.05f, 0.3f, 1.0f, 2.0f, 3.0f, 4.5f, 6.0f})
-                for (const float soft : {0.02f, 0.1f, 0.4f}) {
+    for (int wave = 2; wave < 7; ++wave)
+        for (int place = 0; place < 2; ++place)
+            for (const float z : {0.0f, 0.05f, 0.3f, 1.0f, 3.0f, 4.5f})   // the sweeps below take the whole range; this one names the wrap itself
+                for (const float soft : {0.02f, 0.4f}) {
                     const float2 at(137.0f * static_cast<float>(place), -61.0f * static_cast<float>(place));
                     const auto n = static_cast<float>(wave);
                     const float2 dir(0.0f, 1.0f);
@@ -135,4 +135,147 @@ TEST_CASE("ShoreSurf/film, lip, lace and wet sand go over from wave to wave with
     // The lip runs up the sand 1 to 3 wu in a second, so a fixed point sees it come in a few hundredths of a period: no jump, but fast.
     CHECK(film.step < 0.1f); CHECK(edge.step < 0.1f); CHECK(lace.step < 0.1f); CHECK(wet.step < 0.1f);
     CHECK(film.highest > 0.9f); CHECK(edge.highest > 0.5f); CHECK(lace.highest > 0.2f); CHECK(wet.highest > 0.9f);
+}
+
+// ---- the whole range the shaders can pass, not chosen examples ----
+// A jump keeps its size however short the step; a fast but smooth change does not. So every interval in which the result changes by more than
+// 0.01 is halved, toward the larger change, down to 0.1 ms, 0.0005 of height or 0.0005 wu. What is left there must be below kSweep.
+namespace shoresurf {
+constexpr float kSweep = 0.02f;
+template <size_t N> float change(const std::array<float, N>& a, const std::array<float, N>& b) {
+    float c = 0;
+    for (size_t i = 0; i < N; ++i) c = std::max(c, std::fabs(a[i] - b[i]));
+    return c;
+}
+struct Sweep { float jump = 0, at = 0, high = 0; };
+template <class F> void sweep(Sweep& worst, double from, double to, double step, double fine, const F& f) {
+    auto last = f(static_cast<float>(from));
+    for (double x = from + step; x < to; x += step) {
+        auto now = f(static_cast<float>(x));
+        for (const float v : now) worst.high = std::max(worst.high, v);
+        if (change(now, last) > 0.01f) {
+            double lo = x - step, hi = x;
+            auto a = last, b = now;
+            while (hi - lo > fine) {
+                const double m = 0.5 * (lo + hi);
+                const auto c = f(static_cast<float>(m));
+                if (change(a, c) > change(c, b)) { hi = m; b = c; } else { lo = m; a = c; }
+            }
+            if (change(a, b) > worst.jump) { worst.jump = change(a, b); worst.at = static_cast<float>(hi); }
+        }
+        last = now;
+    }
+}
+constexpr double kPeriod = 6.2831853 / (0.91 * 0.95);   // seconds between two waves
+constexpr double kTime = 1.0e-4, kWide = 5.0e-4;
+constexpr float kPixels[] = {0.1f, 0.5f, 3.0f, 12.0f, 40.0f, 76.0f, 152.0f, 500.0f};   // world units one pixel spans
+constexpr float kSlopes[] = {0.01f, 0.05f, 0.1f, 0.2f, 0.31f, 0.45f, 0.59f, 0.8f, 2.0f};
+// A new place and start time for every case, so that the cases do not all look at the same waves.
+struct Case { float2 at; float time; };
+Case place(int i) {
+    const auto k = static_cast<float>(i);
+    return {float2(-3900.0f + std::fmod(k * 611.7f, 7800.0f), -3900.0f + std::fmod(k * 397.3f, 7800.0f)), 20.0f + std::fmod(k * 13.77f, 400.0f)};
+}
+using Ground = std::array<float, 5>;
+Ground ground(float2 at, float z, float tanS, float px, float time) {
+    const SurfGround g = ssGround(at, z, float2(0.0f, -1.0f), tanS, px, time);
+    return {g.wet, g.gloss, g.film, g.foam, g.pale};
+}
+// What water_geom.frag does with the breakers: foam cover, its bright part and the slope at one place.
+std::array<float, 3> breakers(float2 at, float h, float d, float strength, float px, float time) {
+    if (!(h < 16.0f && d < SS_REACH_WU)) return {0, 0, 0};
+    const SurfWave w = ssWave(at, float2(0.0f, 1.0f), 1.0f, time);
+    const float s = strength * ssSurfZone(h, d);
+    const SurfCrest c = ssCrest(ssBreak(at, w.n - 1.0f, h, d, s), ssBreak(at, w.n, h, d, s), ssBreak(at, w.n + 1.0f, h, d, s), w.u, max(0.025f, 1.5f * px * SS_K0 / SS_TWO_PI));
+    return {c.cover, c.fresh, c.slope};
+}
+std::array<float, 1> rockFoam(float2 rock, float angle, float off, float radius, float px, float time) {
+    if (off > ssRockReach(radius)) return {0};
+    const float2 delta = float2(std::cos(angle), std::sin(angle)) * (radius + off);
+    return {ssRock(rock + delta, delta, radius, 31.0f, ssWave(rock, float2(0.0f, 1.0f), 1.0f, time), px)};
+}
+} // namespace shoresurf
+
+TEST_CASE("ShoreSurf/sweep: the ground has no jump in height, in time or along the coast, for every slope and pixel size") {
+    using namespace shoresurf;
+    Sweep height, time, coast;
+    int i = 0;
+    for (const float tanS : kSlopes)
+        for (const float px : kPixels) {
+            for (int k = 0; k < 12; ++k) {
+                const Case c = place(++i);
+                sweep(height, -45.0, 20.0, 0.02, kWide, [&](float z) { return ground(c.at, z, tanS, px, c.time); });
+            }
+            for (const float z : {-1.0f, -0.4f, -0.01f, 0.01f, 0.3f, 1.0f, 2.0f, 3.5f, 5.0f, 6.0f, 6.9f, 7.1f, 7.8f, 8.7f, 10.0f, 13.0f}) {
+                const Case c = place(++i);
+                sweep(time, c.time, c.time + 4.0 * kPeriod, 0.02, kTime, [&](float t) { return ground(c.at, z, tanS, px, t); });
+                sweep(coast, 0.0, 300.0, 0.15, kWide, [&](float x) { return ground(c.at + float2(x, 0.3f * x), z, tanS, px, c.time); });
+            }
+        }
+    CAPTURE(height.jump); CAPTURE(height.at); CAPTURE(time.jump); CAPTURE(time.at); CAPTURE(coast.jump); CAPTURE(coast.at);
+    CHECK(height.jump < kSweep); CHECK(time.jump < kSweep); CHECK(coast.jump < kSweep);
+    CHECK(height.high > 0.9f); CHECK(time.high > 0.9f);
+}
+
+TEST_CASE("ShoreSurf/sweep: the sand of any strength and pixel height has no jump") {
+    using namespace shoresurf;
+    Sweep height, time;
+    int i = 0;
+    const auto sand = [](const Case& c, float expo, float z, float jitter, float soft, float t) {
+        SurfWave w = ssWave(c.at, float2(0.0f, 1.0f), 1.0f, t);
+        w.expo = expo;
+        const SurfSand s = ssSand(c.at, w, z, jitter, soft);
+        return std::array<float, 4>{s.film, s.edge, s.lace, s.wet};
+    };
+    for (const float expo : {0.0f, 0.3f, 1.0f})
+        for (const float soft : {0.001f, 0.05f, 0.5f, 5.0f, 60.0f, 300.0f})
+            for (const float jitter : {-0.675f, 0.0f, 0.675f}) {
+                for (int k = 0; k < 6; ++k) {
+                    const Case c = place(++i);
+                    sweep(height, -2.0, 20.0, 0.02, kWide, [&](float z) { return sand(c, expo, z, jitter, soft, c.time); });
+                }
+                for (const float z : {-0.5f, 0.0f, 0.1f, 1.0f, 3.0f, 5.0f, 7.0f}) {
+                    const Case c = place(++i);
+                    sweep(time, c.time, c.time + 4.0 * kPeriod, 0.01, kTime, [&](float t) { return sand(c, expo, z, jitter, soft, t); });
+                }
+            }
+    CAPTURE(height.jump); CAPTURE(height.at); CAPTURE(time.jump); CAPTURE(time.at);
+    CHECK(height.jump < kSweep); CHECK(time.jump < kSweep);
+}
+
+TEST_CASE("ShoreSurf/sweep: the breakers have no jump in time, depth, distance or along the coast, for every strength and pixel size") {
+    using namespace shoresurf;
+    Sweep time, depth, distance, coast;
+    int i = 0;
+    for (const float strength : {0.0f, 0.1f, 0.4f, 0.75f, 1.0f})
+        for (const float px : kPixels)
+            for (int k = 0; k < 8; ++k) {
+                const Case c = place(++i);
+                const float h = 0.2f + 1.9f * static_cast<float>(k), d = 108.0f - 14.0f * static_cast<float>(k);
+                sweep(time, c.time, c.time + 4.0 * kPeriod, 0.01, kTime, [&](float t) { return breakers(c.at, h, d, strength, px, t); });
+                sweep(depth, 0.0, 18.0, 0.01, kWide, [&](float x) { return breakers(c.at, x, d, strength, px, c.time); });
+                sweep(distance, 0.0, 112.0, 0.05, kWide, [&](float x) { return breakers(c.at, h, x, strength, px, c.time); });
+                sweep(coast, 0.0, 300.0, 0.05, kWide, [&](float x) { return breakers(c.at + float2(x, 0.3f * x), h, d, strength, px, c.time); });
+            }
+    CAPTURE(time.jump); CAPTURE(time.at); CAPTURE(depth.jump); CAPTURE(depth.at); CAPTURE(distance.jump); CAPTURE(distance.at); CAPTURE(coast.jump);
+    CHECK(time.jump < kSweep); CHECK(depth.jump < kSweep); CHECK(distance.jump < kSweep); CHECK(coast.jump < kSweep);
+    CHECK(time.high > 0.4f);
+}
+
+TEST_CASE("ShoreSurf/sweep: the foam of a rock has no jump in time or away from the stone, for every radius and pixel size") {
+    using namespace shoresurf;
+    Sweep time, away, round;
+    int i = 0;
+    for (const float radius : {0.5f, 2.0f, 9.0f, 25.0f, 60.0f})
+        for (const float px : kPixels)
+            for (int k = 0; k < 8; ++k) {
+                const Case c = place(++i);
+                const float angle = 0.785398f * static_cast<float>(k) + 0.2f, off = ssRockReach(radius) * 0.14f * static_cast<float>(k);
+                sweep(time, c.time, c.time + 4.0 * kPeriod, 0.01, kTime, [&](float t) { return rockFoam(c.at, angle, off, radius, px, t); });
+                sweep(away, -0.5 * radius, ssRockReach(radius) + 5.0, 0.02, kWide, [&](float x) { return rockFoam(c.at, angle, x, radius, px, c.time); });
+                sweep(round, 0.0, 6.3, 0.002, 1.0e-5, [&](float a) { return rockFoam(c.at, a, off, radius, px, c.time); });
+            }
+    CAPTURE(time.jump); CAPTURE(time.at); CAPTURE(away.jump); CAPTURE(away.at); CAPTURE(round.jump); CAPTURE(round.at);
+    CHECK(time.jump < kSweep); CHECK(away.jump < kSweep); CHECK(round.jump < kSweep);
+    CHECK(time.high > 0.4f);
 }

@@ -28,16 +28,18 @@ def profile(img, x0, y0, x1, y1, width=0):
     """Mean luminance along the line, `width` pixels wide. The whole strip must lie in the picture: border pixels are never repeated, or a
     profile that misses the shore would read as smooth and pass."""
     n = max(abs(x1 - x0), abs(y1 - y0))
-    if n < 8:
-        raise ValueError(f"profile ({x0},{y0})-({x1},{y1}) is too short to show a band")
+    if n < 8 or width < 0:
+        raise ValueError(f"profile ({x0},{y0})-({x1},{y1}) width {width} is too short to show a band, or its width is negative")
     length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
     ax, ay = -(y1 - y0) / length, (x1 - x0) / length   # along the shore
-    offsets = range(-(width // 2), width // 2 + 1, 3)
+    # The strip is convex: it lies in the picture when both ends of its middle line and of its two borders do. Not the sampled offsets: they
+    # need not reach the middle or the borders.
     for cx, cy in ((x0, y0), (x1, y1)):
-        for k in (offsets[0], offsets[-1]):
-            px, py = round(cx + ax * k), round(cy + ay * k)
-            if not (0 <= px < img.width and 0 <= py < img.height):
+        for k in (0.0, -width / 2, width / 2):
+            px, py = cx + ax * k, cy + ay * k
+            if not (0 <= px <= img.width - 1 and 0 <= py <= img.height - 1):
                 raise ValueError(f"profile ({x0},{y0})-({x1},{y1}) width {width} leaves the {img.width}x{img.height} picture at ({px},{py})")
+    offsets = range(-(width // 2), width // 2 + 1, 3)
     lum = []
     for i in range(n + 1):
         cx, cy = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n
@@ -53,7 +55,15 @@ def test_a_profile_outside_the_picture_is_refused():
     assert reversals(profile(img, 5, 45, 85, 45), 5.0) >= 3
     bad = [(100, 45, 180, 45, 0), (5, 45, 95, 45, 0), (-1, 45, 85, 45, 0), (45, 5, 45, 90, 0),   # outside, or one end outside
            (5, 10, 85, 10, 48),                                                                  # the line is inside, its strip is not
-           (45, 45, 45, 45, 0), (45, 45, 48, 45, 0)]                                             # a point, too short
+           (45, 45, 45, 45, 0), (45, 45, 48, 45, 0), (5, 45, 85, 45, -4)]                        # a point, too short, no width
+    # One pixel outside on each side, at every width: the sampled offsets of widths 2 to 5 miss the middle line or a border.
+    for width in range(0, 9):
+        half = (width + 1) // 2
+        bad += [(5, 90, 85, 90, width), (5, -1, 85, -1, width), (90, 5, 90, 85, width), (-1, 5, -1, 85, width)]
+        if width:
+            bad += [(5, 90 - half, 85, 90 - half, width), (5, half - 1, 85, half - 1, width), (85, 90 - half, 5, 90 - half, width),
+                    (90 - half, 5, 90 - half, 85, width), (half - 1, 5, half - 1, 85, width)]
+        assert len(profile(img, 5, 89 - half, 85, 89 - half, width)) == 81 and len(profile(img, half, 5, half, 85, width)) == 81   # just inside
     for x0, y0, x1, y1, width in bad:
         with pytest.raises(ValueError):
             profile(img, x0, y0, x1, y1, width)

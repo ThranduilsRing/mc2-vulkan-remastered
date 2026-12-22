@@ -1014,7 +1014,7 @@ void main() {
             baseColor *= lerp(float3(1.0), float3(0.56, 0.53, 0.49), surfG.wet);
             baseColor = lerp(baseColor, baseColor * float3(1.30, 1.24, 1.12) + float3(0.060, 0.052, 0.038), 0.75 * surfG.pale);   // rock the sea keeps washing
             // The bed seen through moving water is soft: its fine relief goes with the first metre. A film of water smooths the sand too.
-            float under = bare * smoothstep(0.0, 5.0, uT.shorelineWaterElev - v_worldPos.z);
+            float under = bare * smoothstep(0.0, 5.0, uT.shorelineWaterElev - v_worldPos.z) * (1.0 - smoothstep(25.0, 40.0, uT.shorelineWaterElev - v_worldPos.z));
             N = normalize(lerp(N, macroN, max(0.88 * under, 0.6 * surfG.film)));
             normalLight = lerp(normalLight, 1.0, max(0.85 * under, 0.55 * surfG.film));   // the relief light was taken from N above
             g_groundAoMul = lerp(g_groundAoMul, 1.0, 0.85 * under);
