@@ -210,7 +210,7 @@ def test_release_symbols_match_the_staged_build_and_stay_beside_the_zips(tmp_pat
     build, engine, out, crashes = [tmp_path / name for name in ("build", "engine", "zip-set", "crashes")]
     engine.mkdir()
     out.mkdir()
-    binaries = ("mc2.exe", "out/editor/Mission Editor.exe", "out/tools/editor_launcher/Mission Editor Launcher.exe")
+    binaries = ("mc2.exe", "out/tools/editor_launcher/Mission Editor Launcher.exe")
     expected = {"mc2.exe": b"game"}
     for name in binaries:
         exe = build / name
@@ -370,3 +370,58 @@ def test_a_failed_guide_copy_keeps_the_original_part(tmp_path, monkeypatch):
         packer.append_guides(out)
     assert parts[-1].read_bytes() == original
     assert not list(out.glob("*.base"))
+
+
+def test_symbols_without_retired_editor(tmp_path, monkeypatch):
+    # build_release.sh no longer builds out/editor/Mission Editor.exe (ce9805c02c): asking for it stopped the cut at its very end.
+    import types
+    archived = []
+    monkeypatch.setitem(sys.modules, "symstore", types.SimpleNamespace(archive=lambda exe, *a, **k: archived.append(Path(exe).name)))
+    build, engine = tmp_path / "build", tmp_path / "engine"
+    engine.mkdir()
+    for rel, staged in (("mc2.exe", "mc2.exe"), ("out/tools/editor_launcher/Mission Editor Launcher.exe", "Mission Editor.exe")):
+        exe = build / rel
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_bytes(b"exe")
+        exe.with_suffix(".pdb").write_bytes(b"symbols")
+        (engine / staged).write_bytes(b"exe")
+    packer.archive_symbols(engine, build, tmp_path / "out", tmp_path / "crashes", "abcdef12")
+    assert (tmp_path / "out-symbols/mc2.pdb").is_file()
+    assert archived == ["mc2.exe"]
+
+
+def _smoke_with_trace(tmp_path, monkeypatch, text):
+    import types
+
+    def fake_run(cmd, env, **kwargs):
+        trace = Path(env["MC2_SMOKE_ARTIFACT_ROOT"]) / "run" / "lite.log"
+        trace.parent.mkdir(parents=True)
+        trace.write_text(text, encoding="utf-8")
+        return types.SimpleNamespace(returncode=0)
+    monkeypatch.setattr(release.subprocess, "run", fake_run)
+    return release.run_smoke(tmp_path / "mc2.exe", tmp_path, "--lite", 1)
+
+
+@pytest.mark.parametrize("line", ["[SPLATTING] baked ground detail: off (old taps)",
+                                  "shore foam missing or truncated: shaders/shore_foam.rgba; keeping water with neutral foam."])
+def test_release_smoke_fails_on_old_ground_and_missing_foam(tmp_path, monkeypatch, line):
+    # The exact lines of mclib/terrtxm2_load.cpp and GameOS/gameos/vulkan_water_island_images.cpp.
+    assert _smoke_with_trace(tmp_path, monkeypatch, f"[SPLATTING] baked ground detail: on\n{line}\n") == 1
+
+
+def test_release_smoke_passes_with_baked_ground_and_foam(tmp_path, monkeypatch):
+    assert _smoke_with_trace(tmp_path, monkeypatch, "[SPLATTING] baked ground detail: on\n") == 0
+
+
+def test_release_tree_requires_the_build_resource_dll(tmp_path):
+    build, install = tmp_path / "build", tmp_path / "install"
+    build.mkdir()
+    install.mkdir()
+    (build / "mc2res_64.dll").write_bytes(b"current")
+    message = "mc2res_64.dll missing or differs from the build"
+    (install / "mc2res_64.dll").write_bytes(b"0.1.4")
+    assert message in release.verify_tree(install, build)
+    (install / "mc2res_64.dll").write_bytes(b"current")
+    assert message not in release.verify_tree(install, build)
+    (install / "mc2res_64.dll").unlink()
+    assert message in release.verify_tree(install, build)

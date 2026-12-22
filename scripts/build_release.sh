@@ -34,9 +34,15 @@ Pipeline seed (Windows cut; always present: recorded by the cut itself unless yo
                             shaders/vulkan/pipeline_recipes.seed so the first mission load does not wait on a driver-cold compile.
   MC2_RELEASE_NO_SEED=1     explicit opt-out: ship without a seed (and drop any stale seed from the install).
 
-Remastered Trees (optional):
+Remastered Trees (required choice):
   MC2_RELEASE_TREE_PACK=<dir>  the cooked tree pack (manifest.json + GLB/KTX2, e.g. E:/mc2-live/release-inputs/tree-maker-2/pack-v2); staged under
-                            data/tree_maker with the repo's mapping.json and verified by release_asset_guard. Unset = no pack in the zips.
+                            data/tree_maker with the repo's mapping.json and verified by release_asset_guard.
+  MC2_RELEASE_TREE_PACK=none   cut without a pack on purpose (data/tree_maker is removed). Unset = the cut stops before any work.
+
+Baked ground detail (required):
+  MC2_BAKED_DETAIL_SRC=<dir>   the ten files of tools/mc2texcook/baked_detail_set.sha256 (not in git; restore them with
+                            scripts/restore_release_inputs.py --loose-pak <v0.4 paks/loose.mc2pak>). Each is checked against its pin
+                            before any work and staged under data/terrain_layers/baked; unset, missing or wrong = the cut stops.
 
 Mission Editor (Windows cut; always built here):
   The supported editor is inside mc2.exe (mc2.exe --editor). The cut builds the small launcher for it (target mc2_editor_launcher via
@@ -100,12 +106,15 @@ elif [ ! -f "$SEED_MANIFEST" ]; then
     echo "[seed] FAIL: MC2_RELEASE_SEED_MANIFEST not found: $SEED_MANIFEST"; exit 1
 fi
 [ -d "$DEPLOY" ]   || { echo "DEPLOY not found: $DEPLOY"; exit 1; }
+# Fail closed before any work: no tree pack choice would ship the previous trees, no baked set the old ground.
+: "${MC2_RELEASE_TREE_PACK:?set MC2_RELEASE_TREE_PACK to the cooked tree pack directory, or none to cut without one}"
+py -3 "$REPO/scripts/release_incremental.py" require-baked
 if [ -n "$PRIOR_ZIPS" ]; then
     [ -d "$PRIOR_ZIPS" ] || { echo "MC2_RELEASE_PRIOR_ZIPS not found: $PRIOR_ZIPS"; exit 1; }
     # Fail closed before any work: a cut without the Omnitech object tables silently yields a different campaigns zip.
     py -3.14 "$REPO/scripts/release_incremental.py" require-omni ${MC2_OMNI_OBJECTS:+--omni "$MC2_OMNI_OBJECTS"}
     [ -f "$RELEASE_PAKS/pack-manifest.json" ] || { echo "RELEASE_PAKS needs the recook's pack-manifest.json: $RELEASE_PAKS"; exit 1; }
-    for need in mc2.exe crashpad_handler.exe shaders/vulkan; do
+    for need in mc2.exe crashpad_handler.exe mc2res_64.dll shaders/vulkan; do
         [ -e "$DEPLOY/$need" ] || { echo "DEPLOY is missing $need (incremental cut: DEPLOY supplies the build output)"; exit 1; }
     done
 else
@@ -123,7 +132,7 @@ if [ -n "$PRIOR_ZIPS" ]; then
     LANE_DIR="$(mktemp -d)"
     CAMP_DIR="$LANE_DIR/campaigns"
     py -3.14 "$REPO/scripts/release_incremental.py" lane --prior "$PRIOR_ZIPS" --engine "$DEPLOY" \
-        --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"         ${MC2_RELEASE_TREE_PACK:+--tree-pack "$MC2_RELEASE_TREE_PACK"}
+        --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"         --tree-pack "$MC2_RELEASE_TREE_PACK"
     DEPLOY="$LANE_DIR/lane"
 fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
@@ -308,8 +317,10 @@ echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
 # MC2_RELEASE_TREE_PACK=<cooked tree pack dir> (e.g. E:/mc2-live/release-inputs/tree-maker-2/pack-v2) ships the Remastered Trees under
-# data/tree_maker (an incremental cut stages it in the lane step above). Unset = the release carries no pack.
-if [ -n "${MC2_RELEASE_TREE_PACK:-}" ] && [ -z "$PRIOR_ZIPS" ]; then
+# data/tree_maker (an incremental cut stages it in the lane step above); none omits the pack on purpose (checked at the top).
+if [ "$MC2_RELEASE_TREE_PACK" = "none" ]; then
+    rm -rf "$STAGE/gamedata/data/tree_maker"
+elif [ -z "$PRIOR_ZIPS" ]; then
     py -3.14 "$REPO/scripts/release_incremental.py" tree-pack --pack "$MC2_RELEASE_TREE_PACK" --dest "$STAGE/gamedata"
 fi
 # Owner 12-05: no high-poly tree models and no vegetation population in the release. Every model_overrides tree dir
@@ -414,6 +425,9 @@ fi
 if [ -z "$PRIOR_ZIPS" ]; then
     py -3 -c "import sys, os, pathlib; sys.path.insert(0, sys.argv[1]); import release_packer as p; p.stage_ui_remaster_sets(pathlib.Path(sys.argv[2]))" "$REPO/scripts" "$STAGE"
 fi
+
+# The ten baked ground files (not in git), verified again against their pins as they are staged.
+py -3 "$REPO/scripts/release_incremental.py" require-baked --stage "$STAGE"
 
 # ---------- engine (packed into mc2-base-ptN.zip) ----------
 # mc2.exe + shaders/ + runtime DLLs at the install root + assets/ (font data)
@@ -642,7 +656,7 @@ ls -lh "$OUTDIR"/*.zip
 
 echo
 echo "RELEASE GATE (do NOT publish until this passes):"
-echo "  py -3 scripts/test_release_zip_install.py --zip-dir \"$OUTDIR\""
+echo "  py -3 scripts/test_release_zip_install.py --engine-build \"$REPO/build64-ninja\" --zip-dir \"$OUTDIR\""
 echo "  -> installs the zips ONLY (no dev deploy) into a temp tree, verifies,"
 echo "     runs lite and menu smokes, writes release_install_{manifest.csv,report.json}."
 echo "  Archive release_install_report.json (verdict must be PASS) WITH the zips."

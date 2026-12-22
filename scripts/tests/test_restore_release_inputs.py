@@ -117,3 +117,23 @@ def test_download_only_fetches_absent_parts_read_only(tmp_path, monkeypatch):
     calls.clear()
     rri.download(tmp_path)
     assert calls == []
+
+
+def test_restore_baked_from_read_only_pak(tmp_path, monkeypatch):
+    import hashlib
+    import zipfile
+    import release_incremental as inc
+    import restore_release_inputs as restore
+    rel = "data/terrain_layers/baked/dirt_D.ktx2"
+    monkeypatch.setattr(inc, "baked_pins", lambda: {rel: hashlib.sha256(b"baked").hexdigest()})
+    pak = tmp_path / "loose.mc2pak"
+    with zipfile.ZipFile(pak, "w") as archive:
+        archive.writestr(rel, b"baked")
+    before = pak.read_bytes()
+    assert restore.main(["--loose-pak", str(pak), "--out", str(tmp_path / "out")]) == 0
+    assert (tmp_path / "out/terrain-detail-bake-r3/baked/dirt_D.ktx2").read_bytes() == b"baked"   # the cut's MC2_BAKED_DETAIL_SRC default
+    assert pak.read_bytes() == before
+    with zipfile.ZipFile(pak, "w") as archive:
+        archive.writestr(rel, b"other bake")
+    assert restore.main(["--loose-pak", str(pak), "--out", str(tmp_path / "wrong")]) == 1
+    assert not (tmp_path / "wrong/terrain-detail-bake-r3/baked/dirt_D.ktx2").exists()
