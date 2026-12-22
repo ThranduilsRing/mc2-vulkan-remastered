@@ -10,8 +10,13 @@
 #include "ablmc2_internal.h"
 #include "abl.h"
 #include "ablscan.h"
+#include "ablenv.h"
 #include "ablexec.h"
 
+#include "Gates/gate_cold.h"
+#include "ablxstd.h"
+#include <filesystem>
+#include <chrono>
 #include <cstring>
 #include <map>
 #include <string>
@@ -146,4 +151,79 @@ TEST_CASE("ABL gate query: the real isgateopen consumes its id; compound express
 	CHECK(m.getStaticData()[0].integer == 5);
 	CHECK(probeDepth == kFrameDepth);
 	CHECK(fixture.fatal.empty());
+}
+
+
+namespace {
+struct LogDirectory {
+	std::filesystem::path root = std::filesystem::temp_directory_path() /
+		("MC2-Script-Logs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) / std::filesystem::u8path("MixedCase-\xc3\xa9");
+	std::string path = [this] { const auto utf8 = root.u8string(); return std::string(reinterpret_cast<const char*>(utf8.c_str())); }();
+	mc2::gate::ScopedOverride<"MC2_USER_DIR"> overrideDir{path.c_str()};
+	LogDirectory() { std::filesystem::create_directories(root); }
+	~LogDirectory() { std::error_code ec; std::filesystem::remove_all(root.parent_path(), ec); }
+};
+}
+
+TEST_CASE("ABL script logs reject paths and devices and allocate deterministic handles")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	// Successful virtual sink on the base: unsafe names must fail for validation,
+	// not because the fixture's create callback happens to fail.
+	ABLFile::createCB = [](void** file, mc2::czstring) -> long { *file = new Fixture::Reader{}; return 0; };
+	ABLFile::writeStringCB = [](void*, mc2::czstring) -> long { return 0; };
+	const std::string names[] = {"plain.txt", "..\\x", "../x", "C:\\x", "C:x",
+		"\\\\server\\x", "/x", "a:b", "CON", "NUL.txt", "", std::string(5000, 'a')};
+	for (unsigned i = 0; i < 12; ++i) {
+		auto* file = UserFile::getNewFile();
+		REQUIRE(file != nullptr);
+		CHECK(file->open(names[i].c_str()) == (i == 0 ? 0 : -1));
+		if (file->inUse) { file->write("hello"); file->close(); }
+	}
+	REQUIRE(std::filesystem::exists(directory.root / "script-logs/plain.txt"));
+	CHECK(std::filesystem::file_size(directory.root / "script-logs/plain.txt") > 0);
+	for (unsigned i = 1; i < 16; ++i) {
+		auto* file = UserFile::getNewFile();
+		CHECK(file->open("plain.txt") == 0);
+		file->close();
+	}
+	CHECK(UserFile::getNewFile()->open("last.txt") == -1);
+}
+
+TEST_CASE("ABL script log successful sink stays bounded after twenty megabytes")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	ABLFile::createCB = [](void** file, mc2::czstring) -> long { *file = new Fixture::Reader{}; return 0; };
+	ABLFile::writeStringCB = [](void*, mc2::czstring) -> long { return 0; };
+	auto* file = UserFile::getNewFile();
+	REQUIRE(file->open("quota.txt") == 0);
+	const std::string line(190, 'x');
+	for (unsigned i = 0; i < 120000; ++i) file->write(line.c_str());
+	file->close();
+	const auto size = std::filesystem::file_size(directory.root / "script-logs/quota.txt");
+	CHECK(size > 0);
+	CHECK(size <= 8 * 1024 * 1024);
+}
+
+TEST_CASE("ABL script language file builtins preserve rejection handles")
+{
+	const char* names[] = {"plain.txt", "..\\x", "../x", "C:\\x", "C:x",
+		"\\\\server\\x", "/x", "a:b", "CON", "NUL.txt", ""};
+	for (unsigned i = 0; i < 11; ++i) {
+		LogDirectory directory;
+		Fixture fixture;
+		ABLFile::createCB = [](void** file, mc2::czstring) -> long { *file = new Fixture::Reader{}; return 0; };
+		ABLFile::writeStringCB = [](void*, mc2::czstring) -> long { return 0; };
+		fixture.sources["m.abl"] = std::string("module m : integer;\nvar\nstatic integer result;\ncode\nresult = fileopen(\"") +
+			names[i] + "\");\nfilewrite(result, \"hello\");\nfileclose(result);\nreturn(result);\nendmodule.\n";
+		const int handle = ABLi_preProcess("m.abl");
+		REQUIRE(handle >= 0);
+		ABLModule m;
+		REQUIRE(m.init(handle) == ABL_NO_ERR);
+		m.execute();
+		CHECK(m.getStaticData()[0].integer == (i == 0 ? 0 : -1));
+		CHECK(fixture.fatal.empty());
+	}
 }
