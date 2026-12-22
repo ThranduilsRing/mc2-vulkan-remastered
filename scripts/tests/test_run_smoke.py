@@ -421,7 +421,7 @@ def test_a_run_whose_card_the_merge_gate_took_has_no_verdict(smoke, capsys):
 
     def game(cfg):
         path = card.lease_path()
-        card._write_record(path, dict(card._read(path), since=run_smoke.time.time() - 193))
+        card._write_record(path, dict(card._read(path), since=run_smoke.time.time() - 193, since_boot=card._boot() - 193))
         gates.append(_Other(_GATE, MC2_IN_GATE="1"))
     smoke.on_game = game
     try:

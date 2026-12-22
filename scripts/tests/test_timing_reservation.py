@@ -99,8 +99,8 @@ def test_exclusive_window_waits_for_a_lane_engine_without_a_lease_record(lease, 
     monkeypatch.setattr(host_lease, "unleased_lane_engines", lambda holders: [(65744, "mc2.exe")])
     with pytest.raises(host_lease.HostLeaseBusy, match="no lease record"):
         host_lease.acquire("timing", exclusive=True, wait=False, scan=lambda: [])
-    host_lease.acquire("normal run", wait=False, scan=lambda: [])  # a normal launch is not held up by it
-    host_lease.release()
+    with pytest.raises(host_lease.HostLeaseBusy, match="no lease record"):     # since launch queue slice 4 a normal launch waits too, with a bound
+        host_lease.acquire("normal run", wait=False, scan=lambda: [])
     monkeypatch.setattr(host_lease, "unleased_lane_engines", lambda holders: [])
     host_lease.acquire("timing", exclusive=True, wait=False, scan=lambda: [])
 

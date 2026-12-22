@@ -817,12 +817,36 @@ def gate_window_blocks(now: Optional[float] = None) -> bool:
     return True                                  # pid alive (and same create time) is the only staleness test: a gate may run for hours
 
 
+# ---------------------------------------------------------------- ages (launch queue slice 4, 12-22)
+# WHY: a record's age decides whether a batch is dead, a lane a hog, a waiter frozen. By the wall clock, a jump forward (a time sync, a PC that wakes
+# up) made every one of them old at once: a living batch lost the card under its running game. So a stamp is written twice: `<field>` by the wall
+# clock, for people and for older checkouts, and `<field>_boot` by the clock of this boot, which decides wherever it is there.
+_boot = host_os.boot_clock
+
+
+def _stamp(field: str, wall: Optional[float] = None) -> dict:
+    return {field: time.time() if wall is None else wall, field + "_boot": _boot()}
+
+
+def _age(rec: dict, field: str, unknown: float = float("inf"), now: Optional[float] = None) -> float:
+    """Seconds since the stamp `field`; `unknown` when it has none. `now`: the wall clock, for the stamps of older checkouts."""
+    boot, wall = _number(rec.get(field + "_boot"), -1.0), _number(rec.get(field), float("nan"))
+    if boot >= 0:
+        return max(0.0, _boot() - boot)
+    return unknown if wall != wall else (time.time() if now is None else now) - wall
+
+
+def _left(rec: dict, field: str, now: Optional[float] = None) -> float:
+    """Seconds until the stamp `field`, which lies ahead (an end)."""
+    boot = _number(rec.get(field + "_boot"), -1.0)
+    return boot - _boot() if boot >= 0 else _number(rec.get(field), 0.0) - (time.time() if now is None else now)
+
+
 def _holder_alive(rec: Optional[dict]) -> bool:
     if not rec:
         return False
     if rec.get("batch") and "heartbeat" in rec:
-        heartbeat = rec["heartbeat"]
-        if time.time() - heartbeat > HEARTBEAT_MAX_AGE_S or _owner_alive(rec) is False:
+        if _age(rec, "heartbeat") > HEARTBEAT_MAX_AGE_S or _owner_alive(rec) is False:
             return False
     try:
         pid = int(rec.get("pid", 0))
@@ -840,7 +864,7 @@ def _try_take(path: Path, label: str) -> Tuple[bool, Optional[dict]]:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".{os.getpid()}.take.tmp")
     tmp.write_text(json.dumps({"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()),
-                               "label": label, "cwd": os.getcwd(), "argv": sys.argv[:3], "since": time.time()}), encoding="utf-8")
+                               "label": label, "cwd": os.getcwd(), "argv": sys.argv[:3], **_stamp("since")}), encoding="utf-8")
     try:
         for _ in range(3):
             try:
@@ -909,13 +933,14 @@ def _plays(rec: dict) -> Optional[bool]:
     return None if unleased_lane_engines([r for _, r in _records() if _holder_alive(r)]) else False
 
 
-def _note_taken(rec: dict, why: str, game: Optional[bool] = None, over: bool = False) -> None:
+def _note_taken(rec: dict, why: str, game: Optional[bool] = None, over: bool = False, hog: bool = False) -> None:
     """Under the queue lock: leave word for whoever plays under `rec`, whose record goes. `game`: see _plays. `over`: a batch that ended, which is no
-    loss for its holder but one for a member that still plays. The last 20 are kept."""
+    loss for its holder but one for a member that still plays. `hog`: a merge took the card from a lane. The last 20 are kept."""
     old = (_read(taken_path()) or {}).get("taken")
     rows = [r for r in old if isinstance(r, dict)][-19:] if isinstance(old, list) else []
     try:
-        _write_record(taken_path(), {"taken": rows + [{**{k: rec.get(k) for k in ("pid", "created", "id")}, "at": time.time(), "why": why, "game": game, "over": over}]})
+        _write_record(taken_path(), {"taken": rows + [{**{k: rec.get(k) for k in ("pid", "created", "id")}, **_stamp("at"), "why": why, "game": game,
+                                                       "over": over, "hog": hog}]})
     except OSError:
         pass                # the holder still sees that its record is gone
 
@@ -977,7 +1002,7 @@ def _beside(hold: dict, note: Optional[dict]) -> bool:
     launched = hold.get("launched")
     if launched is False:
         return False
-    return not note or note.get("game") is not False or (launched is not None and _number(note.get("at"), 0.0) - launched < 10)
+    return not note or note.get("game") is not False or (launched is not None and _age(note, "at") > _boot() - launched - 10)
 
 
 def _close_hold(lost: str = "") -> None:
@@ -1158,9 +1183,9 @@ def _reclaim_idle(live, engines, log):
     A batch whose owner process is gone is an orphan (2026-11-11: a killed batch run left a holder for 2 h): drop it at once.
     A batch with a live owner but no engine is bounded by IDLE_RECLAIM_S; `merge*` holders get 20 minutes.
     First-seen-idle times live in a sidecar file (the slot records stay untouched)."""
-    side = lease_path().with_suffix(".idle.json")
-    now, seen, keep = time.time(), (_read(side) or {}), []
-    marks = {}
+    side, side_boot = lease_path().with_suffix(".idle.json"), lease_path().with_suffix(".idle-boot.json")   # the second by _boot(); older checkouts write the first
+    now, seen, seen_boot, keep = time.time(), (_read(side) or {}), (_read(side_boot) or {}), []
+    marks, marks_boot = {}, {}
     holders = [r for _, r in live]
     for p, rec in live:
         cur = _read(p)
@@ -1179,15 +1204,18 @@ def _reclaim_idle(live, engines, log):
             _remove_records([(p, cur)])
             continue
         limit = MERGE_IDLE_TTL_S if _holder_tag(cur).startswith("merge") else BATCH_IDLE_S if cur.get("batch") else IDLE_RECLAIM_S
-        if now - float(seen.get(key, now)) > limit:
-            log(f"[host-lease] reclaimed idle holder {_holder_tag(cur)} after {now - float(seen[key]):.0f} s: {_describe(cur)}")
-            _note_taken(cur, f"pid {os.getpid()} reclaimed it: no game ran under it for {now - float(seen[key]):.0f} s", game=False)
+        idle = _boot() - _number(seen_boot[key], 0.0) if key in seen_boot else now - _number(seen.get(key), now)
+        if idle > limit:
+            log(f"[host-lease] reclaimed idle holder {_holder_tag(cur)} after {idle:.0f} s: {_describe(cur)}")
+            _note_taken(cur, f"pid {os.getpid()} reclaimed it: no game ran under it for {idle:.0f} s", game=False)
             _remove_records([(p, cur)])
         else:
-            marks[key] = seen.get(key, now)
+            marks[key], marks_boot[key] = seen.get(key, now), seen_boot.get(key, _boot() - idle)
             keep.append((p, rec))
     if marks != seen:
         _write_record(side, marks)
+    if marks_boot != seen_boot:
+        _write_record(side_boot, marks_boot)
     return keep
 
 
@@ -1206,10 +1234,7 @@ def reserve_path() -> Path:
 def timing_reservation(now: Optional[float] = None) -> Optional[dict]:
     """The live timing reservation (any process), else None. Dead owner or past expiry = no reservation."""
     rec = _read(reserve_path())
-    now = time.time() if now is None else now
-    if rec and _holder_alive(rec) and now < float(rec.get("expires", 0)):
-        return rec
-    return None
+    return rec if rec and _holder_alive(rec) and _left(rec, "expires", now) > 0 else None
 
 
 def reserved_by_other() -> Optional[dict]:
@@ -1227,7 +1252,7 @@ def reserve_timing(label: str, ttl_s: Optional[float] = None) -> bool:
             return False
         now = time.time()
         _write_record(reserve_path(), {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "merge": _merge_row(),
-                                       "label": label, "since": (cur or {}).get("since", now), "expires": now + ttl})
+                                       "label": label, "since": (cur or {}).get("since", now), "expires": now + ttl, "expires_boot": _boot() + ttl})
         return True
 
 
@@ -1263,6 +1288,75 @@ def unleased_lane_engines(holders: list) -> List[Tuple[int, str]]:
             pass
         out.append((pid, image))
     return out
+
+
+# ---------------------------------------------------------------- a game that outlived its lease (launch queue slice 4, 12-22)
+# WHY: a killed runner's lease counts for nothing at once, but its game could play on, and the next run started beside it. Since slice 4 the game ends
+# with its runner (host_os.end_with_this_process); that takes a moment, and a game of an older checkout has no such tie. Until the game is gone the
+# card is taken. Three kinds of games, and only the first is ever ended:
+#   * our launcher's record names this very process (pid, start time, exe under a lane root) and its runner is gone: ended here;
+#   * its runner lives but has no lease (a batch past its limit, a lease a merge took), or there is no record (somebody started a lane's exe by hand):
+#     it is waited for, STRAY_S at most, then an alarm; a merge waits HOG_S at most, and not at all for a game whose lease a merge has just taken;
+#   * any other game is the owner's: foreign_engines, waited for as before.
+STRAY_S = 600.0
+
+
+def _runner_died(pid: int) -> bool:
+    """True when our launcher's record is about this very process, a lane's game, and its runner is gone. Anything uncertain: False."""
+    rec = child_registry.read_record(pid)
+    return bool(rec and rec.get("role") != "user" and rec.get("create_time") and rec["create_time"] == child_registry.process_create_time(pid)
+                and host_os.is_lane_image(rec.get("exe")) and child_registry.runner_gone(rec))
+
+
+def _end_orphan(pid: int, image: str, log: Callable[[str], None]) -> None:
+    ended, why = child_registry.kill_if_orphan(pid)
+    log(f"[host-lease] {image} pid {pid}: its runner is gone, " + ("ended" if ended else f"and it is still there ({why})") + "; the card is taken until it has ended")
+
+
+def _taken_by_merge(pid: int) -> bool:
+    """Was the lease of this game taken by a merge (_break_hogs)? The merge goes first, beside the game if need be (merge-1218-140120)."""
+    rec = child_registry.read_record(pid) or {}
+    holder = rec.get("lease_holder") or {"pid": rec.get("runner_pid")}
+    notes = (_read(taken_path()) or {}).get("taken")
+    return any(isinstance(n, dict) and n.get("hog") and n.get("pid") == holder.get("pid") and holder.get("created") in (None, n.get("created"))
+               for n in (notes if isinstance(notes, list) else []))
+
+
+def _in_the_way(strays: List[Tuple[int, str]], merge: bool, exclusive: bool, log: Callable[[str], None]) -> List[Tuple[int, str]]:
+    """Those of `strays` (unleased_lane_engines) this run waits for. The caller holds the queue lock. An exclusive run waits for all of them."""
+    side = lease_path().with_suffix(".stray.json")
+    seen, marks, out = _read(side) or {}, {}, []
+    for pid, image in strays:
+        if (pid, image) == ENUM_FAILED:
+            out += [(pid, image)] if exclusive else []        # for the others foreign_engines says the same
+            continue
+        if _runner_died(pid):
+            _end_orphan(pid, image, log)
+        key = f"{pid}:{child_registry.process_create_time(pid)}"
+        old = seen.get(key) if isinstance(seen.get(key), dict) else {}
+        mark = marks[key] = {"first_boot": _number(old.get("first_boot"), _boot()), "told": bool(old.get("told"))}
+        limit = (0.0 if _taken_by_merge(pid) else HOG_S) if merge else STRAY_S
+        if exclusive or _boot() - mark["first_boot"] < limit:
+            out.append((pid, image))
+        elif not mark["told"] and limit:
+            mark["told"] = True
+            detail = f"{image} pid {pid} ({child_registry.image_path(pid)}) uses the card without a lease for {limit:.0f} s; runs start beside it now"
+            log(f"[host-lease] STRAY_GAME: {detail}")
+            _alarm("stray_game", detail)
+    if marks != seen:
+        _write_record(side, marks)
+    return out
+
+
+def _orphans(log: Callable[[str], None]) -> List[Tuple[int, str]]:
+    """Games on the card whose runner is gone, each told to end. For a launch that has the lease already: in a batch, the game of a member that was
+    killed counts as the batch's own (_managed_engine), so nothing else looks for it."""
+    if redirected() or not _launch_queue().part_on("guard"):
+        return []
+    found = [(pid, image) for pid, image in unleased_lane_engines([]) if (pid, image) != ENUM_FAILED and _runner_died(pid)]
+    for pid, image in found:
+        _end_orphan(pid, image, log)
+    return found
 
 
 def _wait_quiet_lease(label: str, timeout_s: Optional[float], log: Callable[[str], None], merge: bool = False) -> None:
@@ -1318,8 +1412,8 @@ def turn_path() -> Path:
 def _tickets() -> List[dict]:
     """The live tickets, in the file's order. A damaged file or entry counts as absent: its owner writes itself back at its next look. So does the
     ticket of a process that lives but stopped looking (suspended, or stuck in a write nobody reads): at the head it would stop every launch on the PC."""
-    found, now = (_read(queue_path()) or {}).get("tickets"), time.time()
-    return [t for t in found if isinstance(t, dict) and now - _number(t.get("polled"), now) <= WAITER_STALE_S and _holder_alive(t)] if isinstance(found, list) else []
+    found = (_read(queue_path()) or {}).get("tickets")
+    return [t for t in found if isinstance(t, dict) and _age(t, "polled", 0.0) <= WAITER_STALE_S and _holder_alive(t)] if isinstance(found, list) else []
 
 
 def _damaged(path: Path) -> bool:
@@ -1349,7 +1443,7 @@ def _rank(ticket: dict, now: float) -> float:
         return p
     if "id" not in ticket:
         return 0.5 if p < 0 else 1.0
-    return 1.0 if p < 0 and now - _number(ticket.get("polled"), 0.0) > TURN_STALE_S else p
+    return 1.0 if p < 0 and _age(ticket, "polled", now=now) > TURN_STALE_S else p
 
 
 def _join(queue: List[dict], ticket: dict, now: float) -> None:
@@ -1360,7 +1454,7 @@ def _join(queue: List[dict], ticket: dict, now: float) -> None:
 
 
 def _aged(ticket: dict, now: float) -> bool:
-    return "id" in ticket and now - _number(ticket.get("queued"), now) >= min(AGE_LIMIT_S, max(AGE_MIN_S, AGE_SHARE * _number(ticket.get("limit_s"), 0.0)))
+    return "id" in ticket and _age(ticket, "queued", 0.0, now) >= min(AGE_LIMIT_S, max(AGE_MIN_S, AGE_SHARE * _number(ticket.get("limit_s"), 0.0)))
 
 
 def _has_turn(ticket: dict, queue: List[dict], now: float) -> bool:
@@ -1411,6 +1505,7 @@ def line_text(now: Optional[float] = None) -> str:
         out.append(f"has the card: {_who(r)}, {lane(r)}, for {max(0, now - _number(r.get('since'), now)):.0f} s{beat}, pid {r.get('pid')}: {r.get('label')}")
     if not held:
         out.append("has the card: nobody")
+    out += [f"plays without a lease: {image} pid {pid} ({child_registry.image_path(pid)})" for pid, image in unleased_lane_engines(held) if pid]
     queue = sorted(_tickets(), key=lambda t: _rank(t, now))
     for n, t in enumerate(queue, 1):
         waited = f"{max(0, now - _number(t['queued'], now)):.0f} s" if "queued" in t else "?"
@@ -1527,7 +1622,8 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
     asked = time.time() if queued is None else queued
     ticket = {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "exclusive": exclusive,
               "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd(), "gate": merge,
-              "id": f"{asked:.0f}-{os.getpid()}-{time.monotonic_ns() % 10**6}", "queued": asked, "limit_s": timeout_s,
+              "id": f"{asked:.0f}-{os.getpid()}-{time.monotonic_ns() % 10**6}", "queued": asked, "queued_boot": _boot() - max(0.0, time.time() - asked),
+              "limit_s": timeout_s,
               "class": _launch_queue().game_class(_launch_queue().tool_name(sys.argv[0])), "lane": Path.cwd().name}
     behind, blocker, looked = {}, "", started
     granted = joined = False
@@ -1547,7 +1643,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 tally()
                 now = time.time()
                 queue = [ticket if t.get("pid") == ticket["pid"] and t.get("id") == ticket["id"] else t for t in _tickets()]
-                ticket["polled"] = now
+                ticket.update(_stamp("polled", now))
                 if not any(t is ticket for t in queue):
                     _join(queue, ticket, now) if order else queue.append(ticket)
                 # merge without _merge_row(): the batch of a gate that merge_run did not start. It never waited out a window, which is its own gate's.
@@ -1607,7 +1703,10 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                 reservation = reserved_by_other()
                 if order and reservation and not reservation.get("merge") and (merge or turn):
                     reservation = None                           # a lane's reservation holds up lanes, not a merge and not the lane whose turn it is
-                unleased = unleased_lane_engines([r for _, r in live]) if exclusive and head and not live and not reservation else []
+                guard = _launch_queue().part_on("guard")
+                unleased = unleased_lane_engines([r for _, r in live]) if (exclusive or guard) and head and not live and not reservation else []
+                if guard and head and not live and not reservation:
+                    unleased = _in_the_way(unleased, merge, exclusive, later)
                 eligible = head and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not window and (not live if exclusive else
                             bool(free) and not any(r.get("exclusive") for _, r in live))
                 if eligible:
@@ -1620,7 +1719,7 @@ def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None
                             eligible = False
                             break
                         rec = {"pid": os.getpid(), "created": ticket["created"], "label": label,
-                               "cwd": os.getcwd(), "argv": sys.argv[:3], "since": time.time()} if guard else _read(slot_path(i))
+                               "cwd": os.getcwd(), "argv": sys.argv[:3], **_stamp("since")} if guard else _read(slot_path(i))
                         _write_record(slot_path(i), dict(rec, slot=i, exclusive=exclusive, device=slot_device(i),
                                                        cores_per_slot=cores_per_slot(), merge=merge, lane=ticket["lane"],
                                                        **{k: ticket[k] for k in ("id", "class", "queued")},
@@ -1745,7 +1844,7 @@ def _yield_batch(label: str, log: Callable[[str], None] = _log_default) -> None:
     engines = engine_inventory()
     if ENUM_FAILED in engines or any(_managed_engine(pid, [rec]) for pid, _ in engines):
         return
-    tag, left = rec["batch"], float(rec.get("expires") or 0) - time.time()
+    tag, left = rec["batch"], _left(rec, "expires")
     _process_state().pop("member", None)     # given back between two runs, not lost
     log(f"[host-lease] {label}: batch {tag} yields the lease to the waiting merge row ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
     release_batch(tag)
@@ -1778,7 +1877,7 @@ def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
         raise
     hold = _my_hold()
     if hold:
-        hold["launched"] = time.time()
+        hold["launched"] = _boot()
 
 
 def _ensure_held(label: str, log: Callable[[str], None]) -> None:
@@ -1828,7 +1927,7 @@ def _wait_owner_game(label: str, log: Callable[[str], None] = _log_default) -> N
     seen, beat = [""], [time.monotonic()]
 
     def busy() -> str:
-        engines = owner_engines()
+        engines = owner_engines() + _orphans(log)
         seen[0] = "a game this process did not start is running: " + ", ".join(f"{img} pid {pid}" for pid, img in engines) if engines else ""
         if engines and time.monotonic() - beat[0] >= HEARTBEAT_INTERVAL_S:
             beat[0] = time.monotonic()
@@ -1847,7 +1946,7 @@ def heartbeat(clock: Callable[[], float] = time.time) -> int:
     with _after_the_lock(_log_default) as later, _queue_lock():
         for path, rec in _records():
             if rec and rec.get("pid") == os.getpid() and not rec.get("batch"):
-                n += _beat(path, dict(rec, heartbeat=clock()), later)
+                n += _beat(path, dict(rec, **_stamp("heartbeat", clock())), later)
     return n
 
 
@@ -1871,15 +1970,15 @@ def _hog(rec: Optional[dict], now: float) -> bool:
     tag = _holder_tag(rec).lower()
     if tag.startswith(("merge", "gate")) or "merge_gate" in " ".join(map(str, rec.get("argv") or [])):
         return False
-    try:
-        last = float(rec.get("heartbeat") or rec.get("since") or now)
-    except (TypeError, ValueError):
-        return False
-    return now - last > HOG_S
+    return _age(rec, "heartbeat" if rec.get("heartbeat") else "since", 0.0, now) > HOG_S
 
 
 def lease_hog_alarm(detail: str) -> None:
-    """state/guard-alarms/lease_hog.json (watchdog GUARD_ALARMS -> NOW ALARM) + a W135 GUARD line (scripts/slot_lock.alarm's format).
+    _alarm("lease_hog", detail)
+
+
+def _alarm(name: str, detail: str) -> None:
+    """state/guard-alarms/<name>.json (watchdog GUARD_ALARMS -> NOW ALARM) + a W135 GUARD line (scripts/slot_lock.alarm's format).
     A private lease file (tests) writes only under MC2_LEASE_HOG_OPS; never the live ops dir. Never raises."""
     ops = os.environ.get("MC2_LEASE_HOG_OPS") or (None if redirected() else os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok
     if not ops:
@@ -1888,12 +1987,12 @@ def lease_hog_alarm(detail: str) -> None:
     try:
         d = Path(ops) / "state" / "guard-alarms"
         d.mkdir(parents=True, exist_ok=True)
-        p = d / "lease_hog.json"
+        p = d / f"{name}.json"
         old = _read(p) or {}
         hits = (old.get("hits") or [])[-19:] + [{"at": now, "detail": detail[:300]}]
-        p.write_text(json.dumps({"name": "lease_hog", "at": now, "detail": detail[:300], "hits": hits}), encoding="utf-8")
+        p.write_text(json.dumps({"name": name, "at": now, "detail": detail[:300], "hits": hits}), encoding="utf-8")
         with (Path(ops) / "W135-queue.txt").open("ab") as f:
-            f.write(f"{time.strftime('%H:%M', time.localtime(now))} GUARD LEASE_HOG {detail[:300]}\n".encode("utf-8"))
+            f.write(f"{time.strftime('%H:%M', time.localtime(now))} GUARD {name.upper()} {detail[:300]}\n".encode("utf-8"))
     except OSError:
         pass
 
@@ -1906,8 +2005,8 @@ def _break_hogs(live, log):
         if cur and _hog(cur, now):
             detail = f"merge gate pid {os.getpid()} broke the host game lease of {_describe(cur)} (held > {HOG_S:.0f} s, no heartbeat)"
             log(f"[host-lease] LEASE_HOG: {detail}")
-            _note_taken(cur, f"the merge took it (pid {os.getpid()}) after {now - _number(cur.get('since'), now):.0f} s without a heartbeat; a lane has it "
-                             f"for {HOG_S:.0f} s at most while a merge waits", game=_plays(cur))
+            _note_taken(cur, f"the merge took it (pid {os.getpid()}) after {_age(cur, 'since', 0.0, now):.0f} s without a heartbeat; a lane has it "
+                             f"for {HOG_S:.0f} s at most while a merge waits", game=_plays(cur), hog=True)
             _remove_records([(p, cur)])
             lease_hog_alarm(detail)
             continue
@@ -1966,9 +2065,9 @@ def _end_batch(why: str) -> None:
 
 def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, owner_pid: Optional[int] = None,
                 owner_created: Optional[str] = None, log: Callable[[str], None] = _log_default,
-                sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time, timeout_s: Optional[float] = None) -> int:
+                sleep: Callable[[float], None] = time.sleep, clock: Optional[Callable[[], float]] = None, timeout_s: Optional[float] = None) -> int:
     """Body of the holder process: take the lease (waiting as usual), mark it as batch `tag`, keep it until it is released, taken
-    away, its owner process dies, or the TTL passes. -> 0 on a normal end, 4 when the lease could not be taken.
+    away, its owner process dies, or the TTL passes. -> 0 on a normal end, 4 when the lease could not be taken. `clock` (tests): instead of _boot.
     `owner_pid` 0 means unowned (the CLI `hold`, whose caller exits on purpose): then only the TTL and idle reclaim bound it."""
     ttl_s = min(ttl_s, batch_cap_s(tag))                         # defence in depth: the holder never outlives the cap even when called directly
     owner = int(owner_pid) if owner_pid is not None else 0     # 0 = unowned: no caller process outlives this hold
@@ -1980,10 +2079,12 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
     except HostLeaseBusy as exc:
         log(f"[host-lease] batch {tag}: {exc}")
         return 4
+    clock = clock or _boot
+    end, beat = clock() + ttl_s, clock()
     with _queue_lock():
         paths = [p for p, r in _records() if _ours(r)]
         for path in paths:
-            rec = dict(_read(path) or {}, batch=tag, heartbeat=clock(), expires=clock() + ttl_s, label=f"batch {tag}")
+            rec = dict(_read(path) or {}, batch=tag, **_stamp("heartbeat"), expires=time.time() + ttl_s, expires_boot=_boot() + ttl_s, label=f"batch {tag}")
             if owner:
                 rec.update(owner_pid=owner, owner_created=created)
             _write_record(path, rec)
@@ -1993,7 +2094,7 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
         if not cur or cur.get("pid") != os.getpid() or cur.get("batch") != tag:
             _batch_over()
             return 0                                   # released (or cleared) from outside
-        if clock() >= float(cur.get("expires", 0)):
+        if clock() >= end:
             log(f"[host-lease] BATCH CAP: batch {tag} held the lease its full {ttl_s:.0f} s wall clock (a batch may cover only back-to-back game runs), releasing it NOW; re-queue per run")
             _end_batch(f"the batch reached its limit of {ttl_s:.0f} s")
             return 0
@@ -2001,12 +2102,12 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
             log(f"[host-lease] reclaimed orphan batch holder {tag} (owner pid {cur.get('owner_pid')} dead)")
             _end_batch(f"the process that started the batch (pid {cur.get('owner_pid')}) is gone")
             return 0
-        if clock() - cur["heartbeat"] >= HEARTBEAT_INTERVAL_S:
+        if clock() - beat >= HEARTBEAT_INTERVAL_S:
             with _after_the_lock(log) as later, _queue_lock():
                 for held_path in paths:
                     rec = _read(held_path)
-                    if rec and rec.get("pid") == os.getpid() and rec.get("batch") == tag:
-                        _beat(held_path, dict(rec, heartbeat=clock()), later)
+                    if rec and rec.get("pid") == os.getpid() and rec.get("batch") == tag and _beat(held_path, dict(rec, **_stamp("heartbeat")), later):
+                        beat = clock()
         sleep(POLL_S)
 
 

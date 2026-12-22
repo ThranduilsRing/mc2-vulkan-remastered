@@ -397,7 +397,7 @@ def _desktop_blocked(what: str) -> bool:
     return False
 
 
-def _record_child(proc, argv: Sequence[str]) -> None:
+def _record_child(proc, argv: Sequence[str], role: str = "engine") -> None:
     try:
         from . import exe_guard, child_registry, host_lease
     except ImportError:
@@ -405,7 +405,7 @@ def _record_child(proc, argv: Sequence[str]) -> None:
     if argv and exe_guard.engine_kind(argv[0]) is not None:
         holder = next((r for _, r in host_lease._records() if host_lease._ours(r)), None)
         identity = {key: holder[key] for key in ("pid", "created")} if holder else None
-        child_registry.record(proc.pid, argv[0], lease_holder=identity)
+        child_registry.record(proc.pid, argv[0], role=role, lease_holder=identity)
         _mark_harness_stops(proc, argv[0])
 
 
@@ -490,8 +490,11 @@ def ensure_save_dir(child_env: dict) -> str:
 
 def spawn(argv: Sequence[str], *, show_window: bool = False,
           offscreen: "Optional[bool]" = None, small_window: bool = True,
-          env: "Optional[dict]" = None, engine_default_workers: bool = False, **kw) -> "subprocess.Popen":
+          env: "Optional[dict]" = None, engine_default_workers: bool = False, ends_with_runner: bool = True, **kw) -> "subprocess.Popen":
     """subprocess.Popen whose window never occupies visible desktop area.
+
+    An engine ends with this process, however this process ends (host_os.end_with_this_process). `ends_with_runner=False` is for a tool that
+    starts a game for a person and exits; no launch ever ends such a game.
 
     `show_window` and `offscreen` are ORTHOGONAL, and conflating them is a
     defect this function used to have (`offscreen = not show_window`).
@@ -546,8 +549,16 @@ def spawn(argv: Sequence[str], *, show_window: bool = False,
             width = host_lease.frame_jobs_workers()   # the lane host's game cores, not the whole machine
             if width:
                 child_env["MC2_FRAME_JOBS_WORKERS"] = str(width)
+        tie = engine and ends_with_runner and sys.platform == "win32"
+        if tie:   # it starts suspended: a runner killed before the tie leaves a process that never played
+            kw["creationflags"] |= host_os.CREATE_SUSPENDED
         proc = subprocess.Popen(list(argv), env=child_env, **popen_kwargs(show_window=show_window, **kw))
-        _record_child(proc, argv)
+        if tie and getattr(proc, "_handle", None) is not None:   # test doubles carry no handle
+            why = host_os.end_with_this_process(proc)
+            if why:
+                print(f"[runner] WARN: the game (pid {proc.pid}) is not tied to this process ({why}); if this process is killed, the next launch "
+                      "ends the game", file=sys.stderr, flush=True)
+        _record_child(proc, argv, "engine" if ends_with_runner else "user")
         if engine:
             if sys.platform == "win32" and getattr(proc, "_handle", None) is not None:   # test doubles carry no handle
                 import ctypes

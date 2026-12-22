@@ -107,7 +107,7 @@ def test_a_row_that_never_got_the_lease_is_infra_not_a_failure():
 
 def _sweep_holds(lease, age_s):
     host_lease.acquire("nofocus sweep_campaign.py", scan=lambda: [], log=lambda m: None)
-    rec = dict(host_lease._read(lease), since=time.time() - age_s, label="nofocus sweep_campaign.py", argv=["sweep_campaign.py"])
+    rec = dict(host_lease._read(lease), since=time.time() - age_s, since_boot=host_lease._boot() - age_s, label="nofocus sweep_campaign.py", argv=["sweep_campaign.py"])
     lease.write_text(json.dumps(rec), encoding="utf-8")
 
 
