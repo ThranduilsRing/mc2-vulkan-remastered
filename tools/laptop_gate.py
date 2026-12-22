@@ -212,6 +212,7 @@ def run(cmd, log, **kw):
 
 def gate_env():
     return dict(os.environ, TEMP=G + "/tmp", TMP=G + "/tmp", TMPDIR=G + "/tmp", PYTHONUTF8="1",
+                MC2_SCRATCH_ROOT="A:/mc2gate-tmp",   # drive-path: ok A: is this laptop's own subst; the scratch folder of the PC is on D:, a card reader here
                 MC2_KEEP_TEMP="1",   # A: is subst'd here, so console_child.scratch_env would move TEMP to the PC's scratch folder under drv/A, which no clean-up here covers
                 MC2_BUILD_JOBS="3", MC2_BUILD_TOKENS="0", MC2_COMPILE_CACHE="0", MC2_GATE_EROOT=G + "/drv/E",
                 MC2_ALLOW_COLD="1",   # the gate tree sits outside the sccache-covered roots by design; the harnesses stage (--compile-cache) would otherwise exit "[sccache] REFUSED"

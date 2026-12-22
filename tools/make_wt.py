@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_wt.py -- claim/release one of the cache-covered scratch worktrees <scratch root>/wt-pool-11..18.
+"""make_wt.py -- claim/release one of the cache-covered scratch worktrees <scratch root>/wt-pool-21..28.
 
 WHY: a worktree outside configure_ninja.SCCACHE_FIXED_ROOTS compiles cold (a full rebuild, 10-20 h/week across lanes: findings item 3), and
 the cache server cannot learn new roots while a lane builds. The pool is a fixed list of roots the server already covers, so any lane that
@@ -13,10 +13,11 @@ build tree for the next claimer. Builds in any other root are refused by configu
         # kept without --branch/--base; detached commits no ref holds are never switched away from without --reset-branch).
   py -3 tools/make_wt.py release <NN|path> [--discard]   # refuses a dirty tree (--discard archives the diff first); detaches at origin/main
   py -3 tools/make_wt.py status                              # each root: state, branch, claimer
-  py -3 tools/make_wt.py retire-old [--apply]                # remove 01..08 of the old scratch root once unclaimed and clean
+  py -3 tools/make_wt.py retire-old [--apply]                # remove the old roots (01..08, 11..18) that are unclaimed, clean and unused
 
-Scratch moved 12-21 (scripts/smoke_lib/paths.py). Roots 01..08 there are never handed out again, but a lane that holds one keeps it: status,
-release, re-entry under the same --name and a branch still checked out there keep working until it is released.
+Scratch moved 12-21 and 12-22 (scripts/smoke_lib/paths.py). Old roots are never handed out again, but a lane that holds one keeps it: status,
+release, re-entry under the same --name and a branch still checked out there keep working until it is released. One exception: a branch from before
+the newest pool gets a root of the pool before (11..18), because its own configure_ninja.py refuses to build in the new ones.
 """
 import argparse
 import os
@@ -41,7 +42,7 @@ def known():
 
 
 def pool_path(arg):
-    """A pool number (13, wt-pool-13; 3 for an old root) or a pool path -> the pool root; anything else is returned normalised (and refused by
+    """A pool number (23, wt-pool-23; 13 or 3 for an old root) or a pool path -> the pool root; anything else is returned normalised (and refused by
     callers)."""
     arg = arg.replace("\\", "/").rstrip("/")
     m = re.fullmatch(r"(?:wt-pool-)?0*(\d{1,2})", arg, re.I)
@@ -58,14 +59,23 @@ def _own_claim(name, held):
     return None
 
 
-def _pick(infos, held, name, branch):
+def _pick(infos, held, name, branch, before=()):
+    """`before`: the roots to try first, for a branch from before the pool of today (_roots_of_an_older_base)."""
     own = _own_claim(name, held)
     if own:
         return own, False
     cont = lane_slot._continuation_slot(infos, branch) if branch else None
     if cont:
         return cont
-    return lane_slot.pick_slot([i for i in infos if i["path"] not in OLD_POOL])
+    return lane_slot.pick_slot([i for i in infos if i["path"] in before]) or lane_slot.pick_slot([i for i in infos if i["path"] not in OLD_POOL])
+
+
+def _roots_of_an_older_base(start):
+    """The pool roots of the numbering before this one, when commit `start` is from before the pool of today: its own configure_ninja.py builds there,
+    and refuses today's roots as "outside the cache-covered roots" (12-22: laptop and Mac branches that may not move to origin/main). Else []."""
+    first = getattr(configure_ninja, "WT_POOL_FIRST", None)
+    rc, text, _ = lane_slot.git(lane_slot.MAIN_ROOT, "show", f"{start}:scripts/configure_ninja.py")
+    return [] if first is None or rc or f"\nWT_POOL_FIRST = {first} " in text else list(OLD_POOL[:len(POOL)])
 
 
 def wait_claim(name, base, seconds=600):
@@ -94,6 +104,18 @@ def _pool_lock(who):
     return _queue_lock(directory)
 
 
+def _check_room(path):
+    """A new claim writes a checkout and builds: never on a drive under the owner's floor for every drive. Dispatch waits on this text (and gc runs),
+    it is no refusal. lane_slot's 10 GB scratch floor is for slots and merges, which write no tree there."""
+    try:
+        free = lane_slot.shutil.disk_usage(os.path.dirname(path)).free / 2**30
+    except OSError:
+        return
+    if free < lane_slot.GC_STANDING_FLOOR_GB:
+        sys.exit(f"{lane_slot.DISK_FLOOR_PREFIX} {path[:2]} (pool worktrees) has {free:.0f} GiB free, under the {lane_slot.GC_STANDING_FLOOR_GB} GiB "
+                 "floor for a new lane; free scratch first (`lane_slot.py gc`, `make_wt.py retire-old`)")
+
+
 def _unreferenced_head(path):
     """True when HEAD is detached at a commit no ref holds (a study tree's own commits): switching away leaves them only in the reflog.
     A failed probe counts as unreferenced (fail closed)."""
@@ -109,18 +131,25 @@ def claim(name, branch=None, base=None, reset_branch=False):
     unless --reset-branch (Astra #112: a detached study commit was reset to origin/main)."""
     with _pool_lock("claim"):
         held = lane_slot.claims()
-        roots = known()
-        infos = [lane_slot.slot_info(p, set(held)) for p in roots]
-        own = _own_claim(name, held)
-        picked = _pick(infos, held, name, branch)
-        if not picked:
-            sys.exit(f"claim: all {len(POOL)} pool roots are busy (dirty, claimed or unmerged); run `make_wt.py status`")
-        path, create = picked
         if branch:
             switch_args, start = lane_slot.branch_plan(branch, base, reset_branch)
         else:
             start = base or lane_slot.integration()
             switch_args = ["switch", "--detach", start]
+        before = _roots_of_an_older_base(start)
+        roots = known()
+        roots += [p for p in before if p not in roots]
+        infos = [lane_slot.slot_info(p, set(held)) for p in roots]
+        own = _own_claim(name, held)
+        picked = _pick(infos, held, name, branch, before)
+        if not picked:
+            sys.exit(f"claim: all {len(POOL)} pool roots are busy (dirty, claimed or unmerged); run `make_wt.py status`")
+        path, create = picked
+        if path != own:
+            _check_room(path)
+        if before and path in POOL:
+            print(f"[make_wt] WARNING: {start} is from before {os.path.basename(path)} was a pool root: its own configure_ninja.py refuses a build there. "
+                  "Rebase it on origin/main, or cherry-pick the commit that added WT_POOL_FIRST, before you build here", file=sys.stderr)
         reentry = path == own and not create and infos[roots.index(path)]["exists"]
         if reentry and not branch and not base:
             switch_args = None
@@ -189,7 +218,7 @@ def status():
 
 
 def retire_old(apply=False):
-    """Remove pool trees left in the old scratch root once nobody needs them: unclaimed, clean (untracked files count), HEAD held by a ref (a
+    """Remove the pool trees of an old numbering once nobody needs them: unclaimed, clean (untracked files count), HEAD held by a ref (a
     branch or origin/main keeps every commit), no live process in them, and no junction or symlink anywhere (`git worktree remove --force`
     follows a junction and empties the folder it points to; proven 12-22). Anything else is printed and kept. -> removed roots."""
     gone = []

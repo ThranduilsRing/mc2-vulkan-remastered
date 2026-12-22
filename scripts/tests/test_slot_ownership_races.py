@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -57,6 +58,7 @@ def pool(tmp_path, monkeypatch):
     monkeypatch.setattr(lane_slot, "known_slots", lambda: [slot])
     monkeypatch.setattr(lane_slot.slot_lock, "MERGE_SLOTS", ())
     monkeypatch.setattr(lane_slot, "STRAY_DIR", str(tmp_path / "stray"))
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=100 * 2**30))   # never the live drive
     monkeypatch.setattr(lane_slot, "SCRATCH", str(tmp_path / "scratch"))
     monkeypatch.setattr(lane_slot, "INSTALLS", str(tmp_path / "inst").replace("\\", "/"))
     monkeypatch.setattr(lane_slot, "LANE_INSTALLS", str(tmp_path / "inst").replace("\\", "/"))

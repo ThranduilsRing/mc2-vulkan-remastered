@@ -1,14 +1,14 @@
 """Shared PC write destinations (12-16 layout: the G: scratch SSD died).
 
-FAST installs on WRITE_DRIVE (870 EVO SSD); scratch, the worktree pool and build-side caches on A: (SSD, next to the slot worktrees); BULK
+FAST installs, scratch and the worktree pool on D: (870 EVO SSD); build-side caches on A: (SSD, next to the slot worktrees); BULK
 (proofs, crash dumps) on the archive HDD under E:/mc2-live only. scripts/smoke_lib/drive_guard.py refuses G: without its SSD marker, E: for
 FAST roots and network/huge drives for FAST roots. Env: MC2_WRITE_DRIVE moves the installs, MC2_SCRATCH_ROOT the scratch, MC2_BULK_ROOT the
 BULK roots.
 
 SCRATCH: this file is the ONE place that spells the scratch folder. Everything else (scripts/paths.py TMP, the TEMP lanes get from
 console_child.scratch_env, the worktree pool, job files, dispatch logs, the orch bundle) reads it here; `tools/new_drive_paths.py --check`
-refuses a hand-written one. 12-21: it moved to A:/mc2-tmp because Windows Defender excludes that folder by its real path, and the old
-F:/mc2-tmp exclusion stopped matching when that volume came back as D:."""
+refuses a hand-written one. 12-21: it moved to A:/mc2-tmp because Windows Defender excludes that folder by its real path. 12-22: back to
+D:/mc2-tmp (owner 13:21 "Just move the folders"): drive A: was 98 % busy at the median (every slot, build and game), D: 0.1 %."""
 import os
 
 WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "D:").rstrip("/\\")  # drive-path: ok PC FAST root (12-21: the F: SSD's volume came back as D:)
@@ -17,9 +17,10 @@ BUILD_DRIVE = "A:"  # drive-path: ok PC build-side caches next to the slot workt
 INSTALL_ROOT = WRITE_DRIVE + "/mc2-installs"
 PROOF_ROOT = BULK_ROOT + "/proofs"
 CRASH_ROOT = BULK_ROOT + "/crashes"
-SCRATCH_ROOT = (os.environ.get("MC2_SCRATCH_ROOT") or "A:/mc2-tmp").replace("\\", "/").rstrip("/")  # drive-path: ok the one home of the scratch folder
-# Where scratch was before. Lanes that started there finish there: readers look in both (find_scratch), clean-up covers both (scratch_roots).
-OLD_SCRATCH_ROOTS = ("D:/mc2-tmp",)  # drive-path: ok where scratch was until 12-21
+SCRATCH_ROOT = (os.environ.get("MC2_SCRATCH_ROOT") or "D:/mc2-tmp").replace("\\", "/").rstrip("/")  # drive-path: ok the one home of the scratch folder
+# Where scratch was before, newest first. Lanes that started there finish there: readers look in every root (find_scratch), clean-up covers every
+# root (scratch_roots). Old is not unused: running lanes, Codex and the dispatch task still write to A:/mc2-tmp.
+OLD_SCRATCH_ROOTS = ("A:/mc2-tmp", "D:/mc2-tmp")  # drive-path: ok where scratch was from 12-21 to 12-22, and before that
 DEAD_SCRATCH_ROOT = "E:/mc2-tmp"  # drive-path: ok before that; only cleaned up (tools/scratch_reap.py), never read or written
 STRAY_ROOT = PROOF_ROOT + "/stray-diffs"
 ASSET_STORE_ROOT = BUILD_DRIVE + "/mc2-asset-store"
@@ -89,9 +90,9 @@ def find_scratch(rel: str) -> str:
 
 
 def onscreen_lock() -> str:
-    """The one-on-screen-run-at-a-time lock. It must be ONE file for every lane, so it stays in the old root until that folder is gone: a lane
-    on an older base only knows that path."""
-    return f"{scratch_roots()[-1]}/onscreen.lock"
+    """The one-on-screen-run-at-a-time lock. It must be ONE file for every lane, so it is in the OLDEST root on disk, wherever scratch is now: the
+    lanes on every older base look there too."""
+    return f"{next((r for r in reversed(OLD_SCRATCH_ROOTS) if os.path.isdir(r)), SCRATCH_ROOT)}/onscreen.lock"
 
 
 INSTALL_FLOOR_GB = 30   # a new install never takes its drive under this (owner floor; F: and A: both)
