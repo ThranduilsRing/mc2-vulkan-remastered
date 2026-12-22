@@ -286,6 +286,11 @@ void __stdcall GetGameOSEnvironment(mc2::czstring CommandLine )
 			justStartMission = true;
 			strncpy(missionName, SmokeMode::state().mission.c_str(), sizeof(missionName) - 1);
 			missionName[sizeof(missionName) - 1] = '\0';
+		} else if (mc2::net::active() && !SmokeMode::state().mission.empty()) {
+			// A network game started with a smoke mission loads that mission; without one it keeps mc2_01 (ParseCommandLine).
+			// Two peers asking for different missions are refused by the MP hello ("mission mismatch").
+			strncpy(missionName, SmokeMode::state().mission.c_str(), sizeof(missionName) - 1);
+			missionName[sizeof(missionName) - 1] = '\0';
 		}
 
 		// Preserve the smoke runner's existing milestone contract while using
