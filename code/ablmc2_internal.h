@@ -413,6 +413,7 @@ void execGetGeneralAlarm (void);
 void execSetGeneralAlarm (void);
 void execFadeToColor (void);
 void execForceMovieEnd (void);
+void applyAgreedMovieSkip (void);	// the one step both match peers agreed on: the camera ends the intro here and nowhere else
 void execGetCameraPosition (void);
 void execSetCameraPosition(void);
 void execSetCameraGoalPosition (void);
