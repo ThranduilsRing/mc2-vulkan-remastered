@@ -19,8 +19,7 @@ namespace {
 
 constexpr std::string_view kNullTag = "<NULL>";
 
-struct Settings
-{
+struct Settings {
     const char* packPath = nullptr;
     const char* listPath = nullptr;
     const char* destDir = ".";
@@ -28,14 +27,12 @@ struct Settings
 };
 
 // A requested packet: the file to store, or nothing when the list asked for a NUL packet.
-struct Item
-{
+struct Item {
     std::string file;
     bool blank = false;
 };
 
-void showUsage(const char* exeName)
-{
+void showUsage(const char* exeName) {
     std::printf("%s [-d] [-c] <-f pak_file> [-r rsp_file] [-p path]\n", exeName);
     std::printf("\\t-d - unpack\n");
     std::printf("\\t-c - compress (when packing)\n");
@@ -43,8 +40,7 @@ void showUsage(const char* exeName)
 }
 
 // Fills settings from argv; flags that are unknown or lack their value are skipped.
-void readArguments(int argc, char** argv, Settings& settings)
-{
+void readArguments(int argc, char** argv, Settings& settings) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view flag = argv[i];
         const bool valueFollows = i + 1 < argc;
@@ -61,8 +57,7 @@ void readArguments(int argc, char** argv, Settings& settings)
 }
 
 // Lower-cases ASCII and swaps foreign separators for the local one.
-std::string localizePath(std::string text)
-{
+std::string localizePath(std::string text) {
     for (char& ch : text) {
         if (ch == '\\')
             ch = PATH_SEPARATOR_AS_CHAR;
@@ -72,8 +67,7 @@ std::string localizePath(std::string text)
     return text;
 }
 
-Item itemFromListLine(std::string_view text, const std::string& listDir)
-{
+Item itemFromListLine(std::string_view text, const std::string& listDir) {
     Item item;
     if (text.substr(0, kNullTag.size()) == kNullTag) {
         item.blank = true;
@@ -85,8 +79,7 @@ Item itemFromListLine(std::string_view text, const std::string& listDir)
 }
 
 // Directory part of the list path, with '.' standing in when it has none.
-std::string directoryOf(const char* listPath)
-{
+std::string directoryOf(const char* listPath) {
     std::string path = listPath;
     for (char& ch : path) {
         if (ch == '\\')
@@ -96,8 +89,7 @@ std::string directoryOf(const char* listPath)
     return last == std::string::npos ? std::string(".") : path.substr(0, last);
 }
 
-bool slurp(const std::string& path, std::vector<uint8_t>& out)
-{
+bool slurp(const std::string& path, std::vector<uint8_t>& out) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in)
         return false;
@@ -109,8 +101,7 @@ bool slurp(const std::string& path, std::vector<uint8_t>& out)
     return static_cast<size_t>(in.gcount()) == out.size();
 }
 
-int extractAll(const Settings& settings)
-{
+int extractAll(const Settings& settings) {
     PacketFile packFile;
     if (packFile.open(settings.packPath, READ, 50, true) != NO_ERR) {   // true keeps the stored name case
         PAUSE(("Cannot open packet file\n"));
@@ -142,8 +133,7 @@ int extractAll(const Settings& settings)
     return 0;
 }
 
-int buildFromList(const Settings& settings, bool deflate)
-{
+int buildFromList(const Settings& settings, bool deflate) {
     PacketFile packFile;
     if (packFile.create(settings.packPath) != NO_ERR) {
         SPEW(("pack: ", "Failed to create new pack file %s\n", settings.packPath));
@@ -191,8 +181,7 @@ int buildFromList(const Settings& settings, bool deflate)
 
 } // namespace
 
-int main(int argc, char** argv)
-{
+int main(int argc, char** argv) {
     if (argc < 2) {
         showUsage(argv[0]);
         return 1;
