@@ -1102,7 +1102,7 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	{ ZoneScopedN("init.initWeatherCamera"); MC2_LOAD_SCOPE("init.initWeatherCamera"); initWeatherCamera(f); }
 	{ ZoneScopedN("init.initInterface"); MC2_LOAD_SCOPE("init.initInterface"); initInterface(f); }
 	{ ZoneScopedN("init.topUpCoopRoster"); MC2_LOAD_SCOPE("init.topUpCoopRoster"); topUpCoopRoster(); }
-	// Network match: every object gets its watch ID now, in manager order, so the interface (mouse pick, click) never assigns one on one PC only.
+	// Network match: every object but trees (never picked nor targeted) gets its watch ID now, in manager order, so the interface (mouse pick, click) never assigns one on one PC only.
 	// Solo play assigns nothing; the tag only reports how many numbers would stay free.
 	if (mc2::net::active() || mc2_diag::tagRequested("WATCHID_FREE")) {
 		ZoneScopedN("init.assignAllWatchIDs");

@@ -4,11 +4,11 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
-#include <span>
 #include <string>
 #include <vector>
-#include <span>
 #include "objmgr_watch_policy.h"
+#include "mc2format.h"
+#include "dobjclass.h"
 
 #include <cstdint>
 #include <vector>
@@ -129,26 +129,70 @@ TEST_CASE("objmgr_contract_harness/demo_intentional_fail" * doctest::should_fail
     return;
 }
 
+}  // namespace
+
+// 242: the real GameObjectManager::setWatchID and assignAllWatchIDs (code/objmgr.cpp, cut out by CMakeLists.txt) on a stand-in manager.
+namespace watch_slice {
+namespace mc2_diag {
+inline bool tagEnabled(const char*) { return false; }
+inline void writeEvent(const char*, int, int, const char*) {}
+}
+struct GameObject {
+    unsigned long watchID = 0;
+    ObjectClass cls = BUILDING;
+    ObjectClass getObjectClass() { return cls; }
+};
+using GameObjectPtr = GameObject*;
+struct GameObjectManager {
+    std::vector<GameObject> store;   // every object: buildings, turrets, gates, terrain objects (trees among them)
+    std::vector<GameObjectPtr> buildings, turrets, gates, terrainObjects, watchListStore;
+    long numBuildings = 0, numTurrets = 0, numGates = 0, numTerrainObjects = 0, maxObjects = 0;
+    unsigned long nextWatchID = 1;
+    GameObjectPtr* watchList = nullptr;
+    long getMaxObjects() { return maxObjects; }
+    void setWatchID(GameObjectPtr obj);
+    long assignAllWatchIDs(bool assign = true);
+    // 3 units (numbered at loading), 3 buildings, 1 turret, 1 gate, and among the terrain objects 2 trees and 1 prop.
+    GameObjectManager() : store(11) {
+        for (int i = 0; i < 3; ++i) store[i].cls = BATTLEMECH;
+        store[6].cls = TURRET; store[7].cls = GATE; store[8].cls = TREE; store[9].cls = TERRAINOBJECT; store[10].cls = TREE;
+        for (int i = 3; i < 6; ++i) buildings.push_back(&store[i]);
+        turrets.push_back(&store[6]);
+        gates.push_back(&store[7]);
+        for (int i = 8; i < 11; ++i) terrainObjects.push_back(&store[i]);
+        numBuildings = 3; numTurrets = 1; numGates = 1; numTerrainObjects = 3;
+        maxObjects = 40;
+        watchListStore.assign(maxObjects + 1, nullptr);
+        watchList = watchListStore.data();
+        for (int i = 0; i < 3; ++i) setWatchID(&store[i]);
+    }
+    std::vector<unsigned long> ids() const { std::vector<unsigned long> v; for (const auto& o : store) v.push_back(o.watchID); return v; }
+};
+#include "objmgr_watch_assign.inc"
+}  // namespace watch_slice
+
+namespace {
 TEST_CASE("objmgr_contract_harness/mouse_between_does_not_change_numbers_after_assign_all") {
-    // Two PCs with the same objects: units (first 3) were numbered at loading, buildings and turrets (last 5) were not.
-    auto fresh = [] { std::vector<unsigned long> o(8, 0); o[0] = 1; o[1] = 2; o[2] = 3; return o; };
-    auto c = fresh(), d = fresh();
-    unsigned long nextC = 4, nextD = 4;
-    const long freeC = wp::assignInOrder(c, nextC, 40);
-    const long freeD = wp::assignInOrder(d, nextD, 40);
-    // The mouse of PC d asks for object 6 (one-element view = what getWatchID does): it already has its number.
-    wp::assignInOrder(std::span(&d[6], 1), nextD, 40);
-    CHECK((c == d));
-    CHECK((nextC == nextD));
+    using watch_slice::GameObjectManager;
+    GameObjectManager c, d;
+    CHECK((c.assignAllWatchIDs(false) == 41 - 4 - 6));   // counting assigns nothing: 6 objects would take a number
+    CHECK((c.nextWatchID == 4));
+    const long freeC = c.assignAllWatchIDs();
+    const long freeD = d.assignAllWatchIDs();
+    d.setWatchID(&d.store[5]);   // the mouse of PC d points at a building afterwards: it already has its number
+    CHECK((c.ids() == d.ids()));
+    CHECK((c.nextWatchID == d.nextWatchID));
     CHECK((freeC == freeD));
-    CHECK((freeC == 41 - 9));
+    CHECK((freeC == 41 - 10));
+    // Every list is numbered in manager order (buildings, turrets, gates, terrain objects), trees never are.
+    CHECK((c.ids() == std::vector<unsigned long>{1, 2, 3, 4, 5, 6, 7, 8, 0, 9, 0}));
+    CHECK((c.assignAllWatchIDs(false) == freeC));   // nothing left to number
     // Old order of events (mouse first, the rest later): the numbers differ between the two PCs.
-    auto e = fresh(), f = fresh();
-    unsigned long nextE = 4, nextF = 4;
-    wp::assignInOrder(std::span(&e[7], 1), nextE, 40);
-    wp::assignInOrder(e, nextE, 40);
-    wp::assignInOrder(f, nextF, 40);
-    CHECK((e != f));
+    GameObjectManager e, f;
+    e.setWatchID(&e.store[6]);
+    e.assignAllWatchIDs();
+    f.assignAllWatchIDs();
+    CHECK((e.ids() != f.ids()));
 }
 
 }
