@@ -187,6 +187,29 @@ TEST_CASE("cockpit glb: missing normals follow the triangle winding") {
     for (const auto& v : r->vertices) CHECK(v.nrm[2] == doctest::Approx(-1.0f));
 }
 
+TEST_CASE("cockpit glb: node transforms use the glTF column convention, as TRS and as a matrix") {
+    // Scale (2,3,4), then 90 degrees about +Z (x -> y, y -> -x), then translate (10,20,30); the child adds (1,0,0) in its parent's space.
+    // The engine's row convention (the transposed rotation, or the translation in row 3) puts the vertices elsewhere.
+    const auto positions = [](const std::string& root) {
+        const std::string j = R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{)" + root + R"(,"mesh":0,"children":[1]},
+{"mesh":0,"translation":[1,0,0]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}]})";
+        const auto r = mc2::cockpit::parseGlb(makeGlb(j, triBin()), false);
+        REQUIRE(r.has_value());
+        std::vector<float> out;
+        for (const auto& v : r->vertices) out.insert(out.end(), v.pos, v.pos + 3);
+        return out;
+    };
+    const std::vector<float> want = {10, 20, 34, 10, 22, 34, 7, 20, 34,     // the root's (0,0,1) (1,0,1) (0,1,1)
+                                     10, 22, 34, 10, 24, 34, 7, 22, 34};    // the child's, one unit along the root's x
+    for (const char* root : {R"("translation":[10,20,30],"rotation":[0,0,0.70710678118654752,0.70710678118654752],"scale":[2,3,4])",
+                             R"("matrix":[0,2,0,0,-3,0,0,0,0,0,4,0,10,20,30,1])"}) {
+        const std::vector<float> got = positions(root);
+        REQUIRE(got.size() == want.size());
+        for (size_t i = 0; i < want.size(); ++i) { CAPTURE(root); CAPTURE(i); CHECK(got[i] == doctest::Approx(want[i])); }
+    }
+}
+
 TEST_CASE("cockpit glb: tonnage picks the kit") {
     CHECK(mc2::cockpit::variantForTonnage(20.0f) == 0);
     CHECK(mc2::cockpit::variantForTonnage(35.0f) == 0);
