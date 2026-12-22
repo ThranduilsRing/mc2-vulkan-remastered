@@ -1296,6 +1296,9 @@ def _merge_row() -> bool:
     return _in_gate() or os.environ.get("MC2_BOX_MERGE") == "1"
 
 
+YIELD_WAIT_S = MERGE_BATCH_MAX_S + DEFAULT_TIMEOUT_S   # a merge gate's batch may last its full cap, then the queue
+
+
 def _yield_batch(label: str, log: Callable[[str], None] = _log_default) -> None:
     """GUARD batch-yield 12-21 (owner's order: the merge has first call on the game lease): a lane's batch hands the lease to a waiting merge row
     between two of its runs, then queues for the same batch again; the wait does not use up the batch's time. A run is never interrupted: with
@@ -1312,8 +1315,11 @@ def _yield_batch(label: str, log: Callable[[str], None] = _log_default) -> None:
     log(f"[host-lease] {label}: batch {tag} yields the lease to the waiting merge row ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
     release_batch(tag)
     if left >= 1:   # else the batch was over anyway: this launch queues for itself
-        hold(tag, ttl_s=left, timeout_s=MERGE_BATCH_MAX_S + DEFAULT_TIMEOUT_S, exclusive=bool(rec.get("exclusive")),
-             owner_pid=int(rec.get("owner_pid") or 0), log=log)
+        t0, wait_s = time.monotonic(), YIELD_WAIT_S
+        try:
+            hold(tag, ttl_s=left, timeout_s=wait_s, exclusive=bool(rec.get("exclusive")), owner_pid=int(rec.get("owner_pid") or 0), log=log)
+        except HostLeaseBusy as exc:   # nothing ran: an environment red (see ensure_held), not a failure of the lane's run
+            raise HostLeaseBusy(f"gave up after {time.monotonic() - t0:.0f} s: host game lease: {label} did not get it back from the merge: {exc}") from None
 
 
 def gate_waiting() -> Optional[dict]:
@@ -1331,6 +1337,7 @@ def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
         if waiting and not _folders_held_here():   # LOCK ORDER: a folder-lease holder never re-queues for a slot; the gate's hog break covers it
             log(f"[host-lease] {label}: yielding the lease to the waiting merge gate ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
             release()
+    t0 = time.monotonic()
     for _ in range(3):
         held = holds()
         acquire(label, log=log)   # a batch member yields in here
@@ -1343,7 +1350,9 @@ def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
         if _folders_held_here():   # LOCK ORDER: no new slot under a deploy folder
             break
         log(f"[host-lease] {label}: the lease ended during the wait for the owner's game; queueing again")
-    raise HostLeaseBusy(f"gave up: host game lease: it ended while {label} waited for a game this process did not start; not launched")
+    # "gave up after N s: ... host game lease" is what merge_gate.INFRA_RE and merge_run read as an environment red, never a tip's.
+    raise HostLeaseBusy(f"gave up after {time.monotonic() - t0:.0f} s: host game lease: it ended while {label} waited for a game this process did "
+                        "not start; not launched")
 
 
 def owner_engines() -> List[Tuple[int, str]]:
