@@ -1,5 +1,6 @@
 """install_gc TTL policy + lane_slot._gc safety, on fake dirs only (rmtree is stubbed where a real tree would be deleted)."""
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import console_child  # noqa: E402
 import install_gc  # noqa: E402
 import lane_slot  # noqa: E402
 from smoke_lib import paths  # noqa: E402
@@ -136,3 +138,28 @@ def test_live_lane_install_in_queue_running_is_never_deleted(fake_gc, monkeypatc
         fake_gc.make(n, 999)
     run_gc(fake_gc)
     assert fake_gc.removed == ["hud-old"]
+
+
+def test_gc_asks_git_once_which_branches_are_merged(fake_gc, tmp_path, monkeypatch):
+    """A merged branch's install goes at any age, an open one's stays; one git call decides all of them (one per branch: 1839 starts, 88 s, 12-22)."""
+    repo, calls = tmp_path / "repo", []
+    repo.mkdir()
+
+    def git(root, *args, **k):
+        calls.append(args)
+        r = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    names = [f"done-{i}" for i in range(4)] + ["open"]
+    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "a"], *(["branch", f"claude/{n}"] for n in names[:4]),
+                 ["checkout", "-q", "-b", "claude/open"], ["commit", "-q", "--allow-empty", "-m", "lane"]):
+        assert git(None, *args)[0] == 0
+    monkeypatch.setattr(lane_slot, "git", git)
+    monkeypatch.setattr(lane_slot, "integration", lambda: "main")
+    monkeypatch.setattr(lane_slot, "install_roots", lambda: (str(fake_gc.root),))
+    monkeypatch.setattr(lane_slot, "install_dirs", lambda branch: [f"{fake_gc.root}/{branch.split('/')[-1]}"])
+    for n in names:
+        fake_gc.make(n, 0.1)
+    calls.clear()
+    run_gc(fake_gc)
+    assert sorted(fake_gc.removed) == names[:4]
+    assert len(calls) == 2, calls

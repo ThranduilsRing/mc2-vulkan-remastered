@@ -1110,12 +1110,14 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
     if rc:
         sys.exit("gc: cannot enumerate branches: " + err)
     candidates = {}
+    # One call answers "merged?" for all of them. One merge-base per branch was 1839 process starts and 88 s per pass (12-22, same 414 branches);
+    # ClaudeWatch's service runs this copy and starts no sweep and no dispatcher pass meanwhile.
+    done = set(git(MAIN_ROOT, "for-each-ref", "--merged", integration(), "--format=%(refname:short)", "refs/heads/claude/")[1].splitlines())
     for branch in refs.splitlines():
         if branch == NIFTY or branch in names:
             continue
-        merged = git(MAIN_ROOT, "merge-base", "--is-ancestor", branch, integration())[0] == 0
         for d in install_dirs(branch):
-            candidates[d] = (branch, merged, next(r for r in install_roots() if d.startswith(r + "/")))
+            candidates[d] = (branch, branch in done, next(r for r in install_roots() if d.startswith(r + "/")))
     # Orphaned branch installs still age out after the branch ref has been removed.
     for iroot in install_roots():
         if not os.path.isdir(iroot):
