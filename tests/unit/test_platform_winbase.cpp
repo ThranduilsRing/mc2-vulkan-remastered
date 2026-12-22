@@ -7,6 +7,7 @@
 #include "../../Platform/LegacyIo.hpp"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <fcntl.h>
@@ -82,14 +83,18 @@ TEST_CASE("winbase/ids, counter units and sleep")
     CHECK(other != 0);
     CHECK(other != GetCurrentThreadId());
 
+    // Sleep(30) may end after one clock tick (15.6 ms by default) and a busy PC may stretch it without
+    // limit, so the counter is checked against steady_clock read around it, not against fixed bounds.
     LARGE_INTEGER frequency{}, begin{}, end{};
     REQUIRE(QueryPerformanceFrequency(&frequency));
+    const auto steadyBegin = std::chrono::steady_clock::now();
     REQUIRE(QueryPerformanceCounter(&begin));
     Sleep(30);
     REQUIRE(QueryPerformanceCounter(&end));
+    const std::chrono::duration<double> steady = std::chrono::steady_clock::now() - steadyBegin;
     const double seconds = double(end.QuadPart - begin.QuadPart) / double(frequency.QuadPart);
-    CHECK(seconds >= 0.025);
-    CHECK(seconds < 5.0);
+    CHECK(seconds >= 0.010);
+    CHECK(seconds <= steady.count() + 0.001);
 }
 
 TEST_CASE("winbase/system time and time zone are plausible")
@@ -283,3 +288,32 @@ TEST_CASE("legacy io/descriptor names open, move and measure a file")
     CHECK(W_OK == 2);
     CHECK(F_OK == 0);
 }
+
+#ifdef PLATFORM_WINDOWS
+// The Windows runtime also has most POSIX names, so calling them proves nothing: pin what each name expands to.
+#define MC2_EXPANDED_TEXT(name) MC2_QUOTED(name)
+#define MC2_QUOTED(text) #text
+TEST_CASE("legacy io/POSIX names expand to the runtime's underscore names")
+{
+    CHECK(std::string(MC2_EXPANDED_TEXT(access)) == "_access");
+    CHECK(std::string(MC2_EXPANDED_TEXT(chdir)) == "_chdir");
+    CHECK(std::string(MC2_EXPANDED_TEXT(dup2)) == "_dup2");
+    CHECK(std::string(MC2_EXPANDED_TEXT(execve)) == "_execve");
+    CHECK(std::string(MC2_EXPANDED_TEXT(fileno)) == "_fileno");
+    CHECK(std::string(MC2_EXPANDED_TEXT(ftruncate)) == "_chsize");
+    CHECK(std::string(MC2_EXPANDED_TEXT(getcwd)) == "_getcwd");
+    CHECK(std::string(MC2_EXPANDED_TEXT(isatty)) == "_isatty");
+    CHECK(std::string(MC2_EXPANDED_TEXT(lseek)) == "_lseek");
+    CHECK(std::string(MC2_EXPANDED_TEXT(unlink)) == "_unlink");
+    CHECK(std::string(MC2_EXPANDED_TEXT(random)) == "rand");
+    CHECK(std::string(MC2_EXPANDED_TEXT(srandom)) == "srand");
+    CHECK(std::string(MC2_EXPANDED_TEXT(mc2_stat)) == "_stat");
+    CHECK(std::string(MC2_EXPANDED_TEXT(ssize_t)) == "intptr_t");
+    // read/write/close stay unmapped (see LegacyIo.hpp)
+    CHECK(std::string(MC2_EXPANDED_TEXT(read)) == "read");
+    CHECK(std::string(MC2_EXPANDED_TEXT(write)) == "write");
+    CHECK(std::string(MC2_EXPANDED_TEXT(close)) == "close");
+}
+#undef MC2_QUOTED
+#undef MC2_EXPANDED_TEXT
+#endif
