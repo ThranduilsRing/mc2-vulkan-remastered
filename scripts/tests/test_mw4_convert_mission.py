@@ -94,6 +94,19 @@ def test_units_stand_in_the_largest_region():
         mission.pick_spots(np.zeros((60, 60), bool))
 
 
+def test_units_start_on_level_ground_when_there_is_room():
+    heights = np.zeros((60, 60), np.float32)
+    heights[29:32, 29:32] = 27.0  # a walkable bump in the middle, too narrow for a level top
+    level = mission.level_cells(heights)
+    assert not level[27 * 3:32 * 3, 27 * 3:32 * 3].any() and level[10 * 3, 10 * 3] and not level[0].any()
+    open_cells = np.ones((180, 180), bool)
+    open_cells[[0, -1]] = open_cells[:, [0, -1]] = False
+    bump = mission.pick_spots(open_cells)[0]
+    flat, foes, _ = mission.pick_spots(open_cells, level=level)
+    assert not level[bump[0]] and all(level[p] for p in flat + foes)
+    assert mission.pick_spots(open_cells, level=np.zeros_like(level))[0] == bump  # no level ground: old rule
+
+
 def _tga(rgb):
     s = io.BytesIO()
     Image.fromarray(rgb).save(s, format="TGA")
