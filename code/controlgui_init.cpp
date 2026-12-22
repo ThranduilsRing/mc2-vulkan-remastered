@@ -38,7 +38,11 @@ void ControlButton::initButtons( FitIniFile& buttonFile, long buttonCount, Contr
 	{
 		ZoneScopedN("ControlButton::initButtons button");
 		mc2::fmt::to_buf(path, "{}{:d}", mc2::fmt::safe(str), mc2::fmt::as_i32(i));
-		Data[i].textureHandle = 0;
+		Buttons[i] = {};
+		Buttons[i].ID = -1;
+		Buttons[i].state = HIDDEN;
+		Buttons[i].data = &Data[i];
+		Data[i] = {};
 
 		long result;
 		{
@@ -47,9 +51,8 @@ void ControlButton::initButtons( FitIniFile& buttonFile, long buttonCount, Contr
 		}
 		if ( result != NO_ERR )
 		{
-			char errorStr[256];
-			mc2::fmt::to_buf(errorStr, "couldn't find button {}", mc2::fmt::safe(path));
-			Assert( 0, 0, errorStr );
+			mc2::fmt::print_err("[LAYOUT_BUTTON] file={} missing block={}\n",
+				mc2::fmt::safe(buttonFile.getFilename()), path);
 			continue;
 		}
 

@@ -124,9 +124,14 @@ void MissionBriefingScreen::init( FitIniFile* file )
 	missionListBox.setHighlightFX( -1 );
 	missionListBox.setDisabledFX( -1 );
 
-	getButton( MN_MSG_PLAY )->showGUIWindow( 0 );
-	getButton( MN_MSG_STOP )->showGUIWindow( 0 );
-	getButton( MN_MSG_PAUSE )->showGUIWindow( 0 );
+	if (aButton* b = getButton( MN_MSG_PLAY )) b->showGUIWindow( 0 );
+	else mc2::fmt::print_err("[MISSION_LAYOUT] file={} missing button ID={}\n", mc2::fmt::safe(file->getFilename()), MN_MSG_PLAY);
+	if (aButton* b = getButton( MN_MSG_STOP )) b->showGUIWindow( 0 );
+	else mc2::fmt::print_err("[MISSION_LAYOUT] file={} missing button ID={}\n", mc2::fmt::safe(file->getFilename()), MN_MSG_STOP);
+	if (aButton* b = getButton( MN_MSG_PAUSE )) b->showGUIWindow( 0 );
+	else mc2::fmt::print_err("[MISSION_LAYOUT] file={} missing button ID={}\n", mc2::fmt::safe(file->getFilename()), MN_MSG_PAUSE);
+	if (!getButton(MB_MSG_PREV))
+		mc2::fmt::print_err("[MISSION_LAYOUT] file={} missing button ID={}\n", mc2::fmt::safe(file->getFilename()), MB_MSG_PREV);
 	camera.init( statics[VIDEO_SCREEN].left(), statics[VIDEO_SCREEN].top(),
 		statics[VIDEO_SCREEN].right(), statics[VIDEO_SCREEN].bottom() );
 
@@ -270,11 +275,11 @@ void MissionBriefingScreen::update()
 
 	if ( MPlayer || LogisticsData::instance->isSingleMission() )
 	{
-		getButton( MB_MSG_PREV )->disable( true );
+		if (aButton* b = getButton( MB_MSG_PREV )) b->disable( true );
 
 	}
 	else
-		getButton( MB_MSG_PREV )->disable( false );
+		if (aButton* b = getButton( MB_MSG_PREV )) b->disable( false );
 
 	int oldSel = missionListBox.GetSelectedItem();
 	missionListBox.update();

@@ -501,3 +501,60 @@ TEST_CASE("ui_chrome hires: manifest field round-trips and is validated; the 4x 
     }, out));
     CHECK(out.w == s.w);
 }
+
+
+TEST_CASE("ui_chrome malformed fields discard the whole manifest") {
+    const std::vector<std::string> badSheets = {
+        R"({"size":"x"})", R"({"size":["x",4]})",
+        R"({"size":[4,4],"mode":7})", R"({"size":[4,4],"pad":"x"})",
+        R"({"size":[4,4],"scale":"x"})", R"({"size":[4,4],"hires":"x"})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":["x",0,1,1]}}})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":["x",0,0,0]}}})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[2147483647,0,1,1]}}})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,2147483647,1,1]}}})",
+        R"({"size":[8192,8192],"hires":8})",
+        R"({"size":[8192,8192],"scale":8})",
+        R"({"size":[4,4],"widgets":[]})",
+        R"({"size":[4,4],"widgets":"x"})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":"x"}}})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[0,0]}}})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[2147483647,0,1,0]}}})",
+        R"({"size":[4.5,4]})", R"({"size":[4294967300,4]})",
+        R"({"size":[4,4],"pad":0.5})", R"({"size":[4,4],"scale":1.5})",
+        R"({"size":[4,4],"hires":1.5})", R"({"size":[4,4],"mode":"x"})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,1.5,1]}}})",
+        R"({"size":[4,4],"widgets":{"w":{"rect":[0,0,4,4],"nine":[0,0,0.5,0]}}})"
+    };
+    for (const auto& sheet : badSheets) {
+        INFO(sheet);
+        Manifest m;
+        m.sheets["previous"] = makeSheet(false);
+        std::string err;
+        const auto json = std::string(R"({"version":1,"sheets":{"a":{"size":[4,4]},"b":)") + sheet + "}}";
+        bool accepted = true;
+        CHECK_NOTHROW(accepted = parseManifest(json, m, &err));
+        CHECK_FALSE(accepted);
+        CHECK_FALSE(err.empty());
+        CHECK(m.sheets.empty());
+    }
+    Manifest m;
+    m.sheets["previous"] = makeSheet(false);
+    std::string err;
+    bool accepted = true;
+    CHECK_NOTHROW(accepted = parseManifest(R"({"version":"x","sheets":{}})", m, &err));
+    CHECK_FALSE(accepted);
+    CHECK_FALSE(err.empty());
+    CHECK(m.sheets.empty());
+}
+
+TEST_CASE("ui_chrome scaled allocation boundary and diagnostic context") {
+    Manifest m;
+    std::string err;
+    CHECK(parseManifest(R"({"version":1,"sheets":{"s":{"size":[2048,2048],"scale":8,"hires":8}}})", m, &err));
+    CHECK_FALSE(parseManifest(R"({"version":1,"sheets":{"s":{"size":[2049,2048],"hires":8}}})", m, &err));
+    CHECK(m.sheets.empty());
+    CHECK(err.find("sheet s scaled size") != std::string::npos);
+    CHECK_FALSE(parseManifest(R"({"version":1,"sheets":{"s":{"size":[4,4],"pad":"x"}}})", m, &err));
+    CHECK(err.find("manifest.json: sheet s pad") != std::string::npos);
+    CHECK_FALSE(parseManifest(R"({"version":1.5,"sheets":{}})", m, &err));
+}

@@ -117,6 +117,8 @@ void MissionSelectionScreen::init( FitIniFile* file )
 			b->setPressFX( LOG_VIDEOBUTTONS );
 			b->setHighlightFX( LOG_DIGITALHIGHLIGHT );
 		}
+		else
+			mc2::fmt::print_err("[MISSION_LAYOUT] file={} missing button ID={}\n", mc2::fmt::safe(file->getFilename()), msg);
 	}
 
 
@@ -263,7 +265,7 @@ void MissionSelectionScreen::update()
 		&& pressedButton < MAX_MISSIONS_IN_GROUP && missionNames[pressedButton] )
 	{
 		const std::string friendly = LogisticsData::instance->getMissionFriendlyName( missionNames[pressedButton] );
-		operationScreen.textObjects[0].setText( friendly );
+		if (operationScreen.textCount > 0) operationScreen.textObjects[0].setText( friendly );
 		// The defs page draws its own caption element (previewing a stock mission name); feed it the active mission.
 		operationScreen.setDefsElementText( operationPageKey() + ".text.text", friendly );
 //		if ( highlightColor )
@@ -271,7 +273,7 @@ void MissionSelectionScreen::update()
 	}
 	else
 	{
-		operationScreen.textObjects[0].setText( "" );
+		if (operationScreen.textCount > 0) operationScreen.textObjects[0].setText( "" );
 		operationScreen.setDefsElementText( operationPageKey() + ".text.text", "" );
 	}
 
@@ -310,6 +312,8 @@ void MissionSelectionScreen::begin()
 	
 	operationScreen.moveTo( 0, 0 );
 	operationScreen.init( file, "Static", "Text", "Rect", "Button" );
+	if (operationScreen.textCount == 0)
+		mc2::fmt::print_err("[MISSION_LAYOUT] file={} missing caption text\n", mc2::fmt::safe(file.getFilename()));
 	
 	operationScreen.moveTo( rects[MAP_RECT].left(), 
 							rects[MAP_RECT].top() );
@@ -457,8 +461,8 @@ int MissionSelectionScreen::handleMessage( unsigned long msg, unsigned long who 
 	case MN_MSG_PLAY:
 		if ( bMovie )
 			bMovie->restart();
-		getButton( MN_MSG_STOP )->press( 0 );
-		getButton( MN_MSG_PAUSE )->press( 0 );
+		if (aButton* b = getButton( MN_MSG_STOP )) b->press( 0 );
+		if (aButton* b = getButton( MN_MSG_PAUSE )) b->press( 0 );
 		break;
 	case MN_MSG_STOP:
 		if ( bMovie )
@@ -467,22 +471,26 @@ int MissionSelectionScreen::handleMessage( unsigned long msg, unsigned long who 
 		break;
 
 	case MN_MSG_PAUSE:
-		if ( !getButton( who )->isPressed() )
+	{
+		aButton* b = getButton(who);
+		if (!b) break;
+		if ( !b->isPressed() )
 		{
 			if ( bMovie )
 				bMovie->pause(0);
-			getButton( who )->press(false);
+			b->press(false);
 		}
 		else
 		{
 			if ( bMovie )
 				bMovie->pause(1);
-			getButton( who )->press(true);
+			b->press(true);
 		}
 
 
 		break;
 
+	}
 	case MB_MSG_MAINMENU:
 		status = MAINMENU;
 		break;
