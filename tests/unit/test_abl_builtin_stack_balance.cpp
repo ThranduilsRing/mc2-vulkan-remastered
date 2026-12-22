@@ -10,11 +10,19 @@
 #include "ablmc2_internal.h"
 #include "abl.h"
 #include "ablscan.h"
+#include "ablenv.h"
 #include "ablexec.h"
 
+#include "Gates/gate_cold.h"
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -146,4 +154,196 @@ TEST_CASE("ABL gate query: the real isgateopen consumes its id; compound express
 	CHECK(m.getStaticData()[0].integer == 5);
 	CHECK(probeDepth == kFrameDepth);
 	CHECK(fixture.fatal.empty());
+}
+
+
+namespace {
+// A fresh user folder (mixed case and a non-ASCII letter) through MC2_USER_DIR, so a run never writes into the tester's profile.
+struct LogDirectory {
+	std::filesystem::path root = std::filesystem::temp_directory_path() /
+		("MC2-Script-Logs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) / std::filesystem::u8path("MixedCase-\xc3\xa9");
+	std::string path = [this] { const auto utf8 = root.u8string(); return std::string(reinterpret_cast<const char*>(utf8.c_str())); }();
+	mc2::gate::ScopedOverride<"MC2_USER_DIR"> overrideDir{path.c_str()};
+	LogDirectory() { std::filesystem::create_directories(root); }
+	~LogDirectory() { std::error_code ec; std::filesystem::remove_all(root.parent_path(), ec); }
+	static std::vector<std::string> files(const std::filesystem::path& dir) {
+		std::vector<std::string> names;
+		std::error_code ec;
+		for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) names.push_back(entry.path().filename().string());
+		std::sort(names.begin(), names.end());
+		return names;
+	}
+};
+
+// The engine's create callback: a script file must never reach it (it writes relative to the game folder). Records every name.
+std::vector<std::string> engineCreates;
+struct EngineCreateProbe {
+	EngineCreateProbe() {
+		engineCreates.clear();
+		ABLFile::createCB = [](void** file, mc2::czstring name) -> long { engineCreates.emplace_back(name); *file = nullptr; return 0; };
+		ABLFile::writeStringCB = [](void*, mc2::czstring) -> long { return 0; };
+	}
+	~EngineCreateProbe() { ABLFile::createCB = nullptr; ABLFile::writeStringCB = nullptr; }
+};
+
+long runFileScript(Fixture& fixture, const std::string& name) {
+	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer result;\ncode\nresult = fileopen(\"" + name +
+		"\");\nfilewrite(result, \"hello\");\nfileclose(result);\nreturn(result);\nendmodule.\n";
+	const int handle = ABLi_preProcess("m.abl");
+	REQUIRE(handle >= 0);
+	ABLModule m;
+	REQUIRE(m.init(handle) == ABL_NO_ERR);
+	m.execute();
+	return m.getStaticData()[0].integer;
+}
+}
+
+TEST_CASE("ABL fileopen/filewrite/fileclose: only a plain name opens, and only in <user>/script-logs")
+{
+	const std::string names[] = {"plain.txt", R"(..\x)", "../x", R"(C:\x)", "C:x", R"(\\server\x)", "/x", "a:b", "CON", "NUL.txt", "",
+		std::string(5000, 'a')};
+	LogDirectory directory;
+	for (const auto& name : names) {
+		Fixture fixture;
+		EngineCreateProbe probe;
+		CAPTURE(name.substr(0, 16));
+		CHECK(runFileScript(fixture, name) == (&name == &names[0] ? 0 : -1));
+		CHECK(engineCreates.empty());
+		CHECK(fixture.fatal.empty());
+	}
+	CHECK(LogDirectory::files(directory.root) == std::vector<std::string>{"script-logs"});
+	CHECK(LogDirectory::files(directory.root / "script-logs") == std::vector<std::string>{"plain.txt"});
+	CHECK(std::filesystem::file_size(directory.root / "script-logs/plain.txt") == 6);  // "hello\n", binary
+}
+
+TEST_CASE("ABL script log name check: dots, devices, length")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	const char* refused[] = {".", "..", "...", "con.log", "Aux", "com1", "LPT9.txt", "prn.a.b", "a b", "a\tb", "x/", "\xc3\xa9.txt"};
+	for (const char* name : refused) {
+		CAPTURE(name);
+		auto* file = UserFile::getNewFile();
+		REQUIRE(file != nullptr);
+		CHECK(file->open(name) == -1);
+	}
+	const std::string longest(64, 'b'), tooLong(65, 'b');
+	const char* accepted[] = {".hidden", "COM10", "console.log", "a-b_c.1", longest.c_str()};
+	for (const char* name : accepted) {
+		CAPTURE(name);
+		auto* file = UserFile::getNewFile();
+		REQUIRE(file->open(name) == 0);
+		file->close();
+	}
+	CHECK(UserFile::getNewFile()->open(tooLong.c_str()) == -1);
+}
+
+TEST_CASE("ABL script logs: 8 MB a file, 16 files, and the handle never depends on either")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	auto* file = UserFile::getNewFile();
+	REQUIRE(file->open("quota.txt") == 0);
+	const std::string line(190, 'x');
+	for (unsigned i = 0; i < 120000; ++i) file->write(line.c_str());  // 22.9 MB asked for
+	file->close();
+	const auto size = std::filesystem::file_size(directory.root / "script-logs/quota.txt");
+	CHECK(size > 8 * 1024 * 1024 - 200);
+	CHECK(size <= 8 * 1024 * 1024);
+
+	// Reopening a name does not use up the budget; 16 distinct names get a file, the 17th gets its handle and no file.
+	for (unsigned i = 0; i < 20; ++i) {
+		REQUIRE(UserFile::getNewFile()->open("quota.txt") == 0);
+		UserFile::files[0]->close();
+	}
+	for (unsigned i = 1; i < 16; ++i) {
+		auto* next = UserFile::getNewFile();
+		REQUIRE(next->open(("f" + std::to_string(i) + ".txt").c_str()) == 0);
+		next->write("x");
+		next->close();
+	}
+	auto* last = UserFile::getNewFile();
+	CHECK(last->open("last.txt") == 0);
+	last->write("x");
+	last->close();
+	const auto written = LogDirectory::files(directory.root / "script-logs");
+	CHECK(written.size() == 16);
+	CHECK(std::find(written.begin(), written.end(), "last.txt") == written.end());
+
+	// A save load runs setup again: same handles, and the budget starts over (the sink, not the handle, is what is limited).
+	UserFile::cleanup();
+	UserFile::setup();
+	auto* reloaded = UserFile::getNewFile();
+	CHECK(reloaded->open("last.txt") == 0);
+	reloaded->close();
+	CHECK(std::filesystem::exists(directory.root / "script-logs/last.txt"));
+}
+
+TEST_CASE("ABL script logs: names that differ only in case are one file, so the 16-file limit holds on a case-sensitive disk")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	for (const char* name : {"MiXeD.TXT", "mixed.txt", "MIXED.txt", "mixed.TXT"}) {
+		CAPTURE(name);
+		auto* file = UserFile::getNewFile();
+		REQUIRE(file->open(name) == 0);
+		file->write("x");
+		file->close();
+	}
+	CHECK(LogDirectory::files(directory.root / "script-logs") == std::vector<std::string>{"mixed.txt"});
+}
+
+namespace {
+// A file outside script-logs that a link inside it points at: fileopen must neither empty nor write it.
+struct Sentinel {
+	std::filesystem::path file;
+	explicit Sentinel(std::filesystem::path at) : file(std::move(at)) {
+		std::filesystem::create_directories(file.parent_path());
+		std::ofstream(file, std::ios::binary) << "keep";
+	}
+	std::string text() const { std::ifstream in(file, std::ios::binary); return {std::istreambuf_iterator<char>(in), {}}; }
+};
+
+void openWriteClose(const char* name) {
+	auto* file = UserFile::getNewFile();
+	REQUIRE(file->open(name) == 0);  // the handle never depends on the disk
+	file->write("overwritten");
+	file->close();
+}
+}
+
+TEST_CASE("ABL script logs: a hard link in script-logs is replaced, never written through")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	const Sentinel outside(directory.root / "outside/campaign.sav");
+	std::filesystem::create_directories(directory.root / "script-logs");
+	std::error_code ec;
+	std::filesystem::create_hard_link(outside.file, directory.root / "script-logs/campaign.sav", ec);
+	REQUIRE_FALSE(ec);
+	openWriteClose("campaign.sav");
+	CHECK(outside.text() == "keep");
+	CHECK(std::filesystem::hard_link_count(directory.root / "script-logs/campaign.sav") == 1);
+}
+
+TEST_CASE("ABL script logs: a symlink leaf or a linked script-logs folder never reaches the file behind it")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	const Sentinel leafTarget(directory.root / "outside/leaf.sav");
+	const Sentinel folderTarget(directory.root / "elsewhere/campaign.sav");
+	std::error_code leafEc, folderEc;
+	std::filesystem::create_directories(directory.root / "script-logs");
+	std::filesystem::create_symlink(leafTarget.file, directory.root / "script-logs/leaf.sav", leafEc);
+	if (!leafEc) {
+		openWriteClose("leaf.sav");
+		CHECK(leafTarget.text() == "keep");
+	}
+	std::filesystem::remove_all(directory.root / "script-logs");
+	std::filesystem::create_directory_symlink(folderTarget.file.parent_path(), directory.root / "script-logs", folderEc);
+	if (!folderEc) {
+		openWriteClose("campaign.sav");
+		CHECK(folderTarget.text() == "keep");
+	}
+	if (leafEc || folderEc) MESSAGE("symlinks need Developer Mode on Windows; skipped: leaf=", leafEc.message(), " folder=", folderEc.message());
 }
