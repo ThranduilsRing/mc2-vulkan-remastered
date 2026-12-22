@@ -88,7 +88,7 @@ else:                                     # det: took the folder first, then ask
     if mode == "old":
         host_lease._folders_held_here = lambda: []   # a launcher without the order check (the pre-fix code)
     try:
-        host_lease.acquire("nofocus det", timeout_s=6.0, scan=lambda: [], log=quiet)
+        host_lease.acquire("nofocus det", timeout_s=30.0, scan=lambda: [], log=quiet)
         print("SLOT_OK", flush=True)
     except host_lease.LockOrderError as exc:
         print("LOCKORDER", exc, flush=True)

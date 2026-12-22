@@ -348,6 +348,7 @@ def balance_movable(movable, load_a, load_b, seconds=None):
 INFRA_RE = re.compile(r"WinError (?:32|5|112)\b|No space left on device|not enough space on the disk"
                       r"|REFUSED: a merge gate is running|host[- ]lease[^\n]*(?:timed out|timeout)|BOX_INFRA"
                       r"|gave up after \d+ s:[^\n]*(?:host game lease|game this process did not start|timing reservation|no lease record)"
+                      r"|\[runner\] VOID: "   # run_smoke exit 8: the install changed during the run, so the row has no verdict
                       r"|last_stage=lease_wait", re.I)   # GUARD lease-hog: a row that never got the lease ran nothing: a load condition
 
 
