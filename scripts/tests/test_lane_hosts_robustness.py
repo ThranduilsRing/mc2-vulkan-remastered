@@ -149,6 +149,14 @@ def test_old_pool_roots_are_kept_by_their_lane_never_handed_out_and_retired_when
     Path(old[1], "note.txt").write_text("untracked")
     assert make_wt.retire_old(apply=True) == [] and Path(old[1], "note.txt").exists()
     Path(old[1], "note.txt").unlink()
+    import _winapi   # `git worktree remove --force` follows a junction (git status hides it when ignored) and empties the folder behind it
+    shared, link = pool.tmp / "shared", Path(old[1], "deps")
+    shared.mkdir()
+    (shared / "keep.txt").write_text("x")
+    Path(lane_slot.git(old[1], "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")[1]).write_text("deps\n")
+    _winapi.CreateJunction(str(shared), str(link))
+    assert make_wt.retire_old(apply=True) == [] and (shared / "keep.txt").exists()
+    os.rmdir(link)
     assert make_wt.retire_old() == [old[1]] and Path(old[1]).exists()  # a dry run removes nothing
     assert make_wt.retire_old(apply=True) == [old[1]] and not Path(old[1]).exists() and Path(old[0]).exists()
     make_wt.release("1")
