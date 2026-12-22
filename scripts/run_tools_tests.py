@@ -318,19 +318,19 @@ def select_tests(mods, paths, index: "DepIndex | None" = None, declarations=None
     changed = set(paths)
     selected, covered = [], {}
     for mod in mods:
-        if mod in changed:
-            hits = [mod]
-        elif any(d == "" or mod.startswith(d + "/") for d in conftest_dirs):
-            hits = [p for p in paths if p.rsplit("/", 1)[-1] == "conftest.py"]
-        else:
-            files, dirs = index.closure(mod)
-            if mod in orchestration:
-                files, dirs = {f for f in files if f.endswith(".py")}, ()
-            hits = [p for p in paths if p in files or any(p.startswith(d + "/") for d in dirs)]
-            hits += [p for p in paths if p.startswith(tuple(d + "/" for d in _tool_dirs(mod)))]
-            stem = mod.rsplit("/", 1)[-1].removeprefix("test_").removesuffix("_test.py").removesuffix(".py")
-            specs = [s for s in declarations.get(stem, []) if s != "." and not s.startswith(("!", "+"))]
-            hits += [p for p in paths if any(cc._match(p, s) for s in specs)]
+        # A test that is changed itself still covers the files it reads. Until 12-22 it covered only itself, so a data file changed together with all
+        # of its tests read as UNMAPPED and forced every module (scripts/build_inputs.txt: 787 s and 572 s of contracts in two windows).
+        hits = [mod] if mod in changed else []
+        if any(d == "" or mod.startswith(d + "/") for d in conftest_dirs):
+            hits += [p for p in paths if p.rsplit("/", 1)[-1] == "conftest.py"]
+        files, dirs = index.closure(mod)
+        if mod in orchestration:
+            files, dirs = {f for f in files if f.endswith(".py")}, ()
+        hits += [p for p in paths if p in files or any(p.startswith(d + "/") for d in dirs)]
+        hits += [p for p in paths if p.startswith(tuple(d + "/" for d in _tool_dirs(mod)))]
+        stem = mod.rsplit("/", 1)[-1].removeprefix("test_").removesuffix("_test.py").removesuffix(".py")
+        specs = [s for s in declarations.get(stem, []) if s != "." and not s.startswith(("!", "+"))]
+        hits += [p for p in paths if any(cc._match(p, s) for s in specs)]
         for p in hits:
             covered.setdefault(p, mod)
         if hits:

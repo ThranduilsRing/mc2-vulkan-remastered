@@ -237,6 +237,26 @@ def test_a_file_no_python_test_reads_does_not_force_every_test(capsys):
             assert f"UNMAPPED -> FULL (no nightly; these files forced every module): {p}" in capsys.readouterr().out
 
 
+def test_a_data_file_changed_together_with_all_of_its_tests_is_mapped(tmp_path, capsys):
+    """A changed test covered only itself, so the file it reads was UNMAPPED: scripts/build_inputs.txt forced 528 + 174 modules in merge-1222-050239 and
+    -052731, although a change of that file alone runs its two tests."""
+    data, readers = "data/art/gui/a.tga", ["scripts/tests/test_uses_helper.py", "tools/tests/test_campaign_globe.py"]
+    index = _index(tmp_path)
+    alone = rtt.select_tests(MODS, [data], index, {}, orchestration=())
+    assert alone[0] == readers
+    for more in ([], ["scripts/tests/conftest.py", "tools/tests/conftest.py"]):
+        selected, covered = rtt.select_tests(MODS, [data, *readers, *more], index, {}, orchestration=())
+        assert data in covered and set(readers) <= set(selected)
+    import run_scripts_tests as rst
+    mods, index = rst.discover(), rtt.DepIndex(rtt.ROOT)
+    listed = "scripts/" + "build_inputs.txt"      # the whole path would make this module one of its tests
+    tests = rtt.select_tests(mods, [listed], index)[0]
+    assert "scripts/tests/test_fingerprint.py" in tests
+    chosen = rtt.scoped_modules(mods, [listed, *tests], index)
+    assert set(tests) <= set(chosen) and len(chosen) < len(mods) // 10
+    assert "UNMAPPED -> FULL" not in capsys.readouterr().out
+
+
 def test_orchestration_tests_run_for_python_and_declared_inputs_not_for_named_data(tmp_path):
     index, own = _index(tmp_path), ["scripts/tests/test_runs_script.py", "tools/tests/test_campaign_globe.py"]
 
