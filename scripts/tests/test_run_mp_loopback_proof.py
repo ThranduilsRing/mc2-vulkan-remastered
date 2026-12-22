@@ -100,3 +100,14 @@ def test_a_normal_clock_role_may_end_on_its_peer_leaving_after_the_ticks(tmp_pat
     trace = tmp_path / "session.trace"
     trace.write_text("\n".join([f"H {n} a b c d {n:x}" for n in range(1, steps + 1)] + tail) + "\n", encoding="utf-8")
     assert lp.normal_clock_end(trace, 900) is want
+
+
+def test_the_normal_clock_duration_leaves_room_for_the_rendezvous(tmp_path, monkeypatch):
+    """12-22: --duration counts from mission_ready; a 23.5 s laptop rendezvous left the client 299 s and 8995 of 9000 steps."""
+    from contextlib import ExitStack
+    seen = []
+    monkeypatch.setattr(lp.nofocus, "spawn", lambda argv, **k: seen.append(argv))
+    with ExitStack() as logs:
+        lp.peer_start(str(tmp_path), str(tmp_path), 1, 23460, 9000, 1200, False, logs, wall_clock=True)
+    duration = int(seen[0][seen[0].index("--duration") + 1])
+    assert duration - 9000 // 30 >= 10 + 23.5 + 20
