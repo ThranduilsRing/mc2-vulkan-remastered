@@ -25,8 +25,10 @@ class Feed {
             return {feed.packets + first, count};
         }
     };
-    std::vector<mc2::waterreactive::Stamp> stamps_;
-    TypeBoxes boxes_;   // of the finalized geometry the stamps belong to: a new mission has another
+    static_assert(mc2::waterreactive::kRockLargest == kMaxRadius);
+    std::vector<mc2::waterreactive::Rock> rocks_;   // this frame's
+    Shown shown_;
+    TypeBoxes boxes_;   // of the finalized geometry the rocks belong to: a new mission has another
     uint64_t revision_ = 0;
     float water_ = 0;
     int wait_ = 0;
@@ -59,7 +61,7 @@ class Feed {
         }
         return box.valid && low < water && high > water;
     }
-    void rebuild(const Geometry& geometry, float water, float halfMap) {
+    void rebuild(const Geometry& geometry, float water, float halfMap, bool newMission) {
         std::vector<GpuStaticPropInstance> leaves;
         std::vector<int32_t> recipes;
         GpuStaticPropRegistry::getRtPropInstances(leaves, recipes);
@@ -87,36 +89,39 @@ class Feed {
         }
         if (const auto* const fields = gos_TerrainFieldStore())
             std::erase_if(circles, [&](const Circle& c) { return !groundIsWet(*fields, halfMap, c, water); });
-        stamps_.clear();
-        for (const Circle& c : circles) stamps_.push_back(mc2::waterreactive::rockStamp(c.x, c.y, c.radius));
+        shown_.set(circles, newMission);
         if (mc2_diag::tagRequested("WATER_REACTIVE")) {
-            mc2::fmt::print_err("[WATER_REACTIVE v1] rocks={:d} leaves={:d} waterZ={:.2f}\n", mc2::fmt::as_u32(static_cast<uint32_t>(stamps_.size())),
+            mc2::fmt::print_err("[WATER_REACTIVE v1] rocks={:d} leaves={:d} waterZ={:.2f}\n", mc2::fmt::as_u32(static_cast<uint32_t>(circles.size())),
                                 mc2::fmt::as_u32(static_cast<uint32_t>(leaves.size())), water);
             for (const Circle& c : circles) mc2::fmt::print_err("[WATER_REACTIVE v1] rock x={:.1f} y={:.1f} r={:.1f}\n", c.x, c.y, c.radius);
         }
     }
 
 public:
-    // The mission's rock stamps. Cheap when nothing changed; a changed prop set is read again after at most 60 calls (a falling building
-    // changes the set several times in a row), a new mission at once.
-    std::span<const mc2::waterreactive::Stamp> stamps(float water, float halfMap) {
+    // The mission's rocks at scenario time `now`. Cheap when nothing changed; a changed prop set is read again after at most 60 calls (a falling
+    // building changes the set several times in a row) and fades over, a new mission's stands at once.
+    std::span<const mc2::waterreactive::Rock> rocks(float now, float water, float halfMap) {
         Geometry geometry;
         const void *vertices = nullptr, *indices = nullptr;
         uint64_t vertexBytes = 0, indexBytes = 0;
         if (!mc2_shadow_island_get_geometry_feed(&geometry.feed) || !mc2_static_prop_geometry_cpu(&vertices, &vertexBytes, &indices, &indexBytes)
             || geometry.feed.vertexStride < 3 * sizeof(float) || vertexBytes != geometry.feed.vboBytes || indexBytes != geometry.feed.iboBytes) {
-            stamps_.clear(); boxes_.clear();
+            shown_.clear(); boxes_.clear();
             return {};
         }
         if (wait_ > 0) --wait_;
         const uint64_t revision = GpuStaticPropRegistry::getContentRevision();
         const bool newMission = boxes_.begin(mc2_static_prop_geometry_generation(), geometry.feed.typeCount);
-        if (!newMission && ((revision == revision_ && water == water_) || wait_ > 0)) return stamps_;
-        geometry.mesh = {{static_cast<const std::byte*>(vertices), static_cast<size_t>(vertexBytes)}, geometry.feed.vertexStride,
-                         {static_cast<const uint32_t*>(indices), static_cast<size_t>(indexBytes / sizeof(uint32_t))}};
-        rebuild(geometry, water, halfMap);
-        revision_ = revision; water_ = water; wait_ = 60;
-        return stamps_;
+        if (newMission || (wait_ == 0 && (revision != revision_ || water != water_))) {
+            geometry.mesh = {{static_cast<const std::byte*>(vertices), static_cast<size_t>(vertexBytes)}, geometry.feed.vertexStride,
+                             {static_cast<const uint32_t*>(indices), static_cast<size_t>(indexBytes / sizeof(uint32_t))}};
+            rebuild(geometry, water, halfMap, newMission);
+            revision_ = revision; water_ = water; wait_ = 60;
+        }
+        shown_.advance(now);
+        rocks_.clear();
+        for (const Shown::Item& i : shown_.items()) rocks_.push_back(mc2::waterreactive::rockAt(i.circle.x, i.circle.y, i.circle.radius, i.keep));
+        return rocks_;
     }
 };
 } // namespace mc2::waterrocks

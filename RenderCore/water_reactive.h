@@ -25,22 +25,37 @@ struct alignas(16) Stamp {
     std::array<float, 4> positionRadiusAge{};
     std::array<float, 4> velocityType{};
 };
+// WATER-SHORE-REDO: a rock or wreck standing in the water (water_rocks.h finds them). Rocks have places of their own, so no wake, step or impact
+// can push one out; a tile names its rocks by one bit each, so a tile is never full.
+constexpr uint32_t kRockCapacity = 64;       // rocks in reach of the view; the mission maps have 15 at most, 8 of them in one tile (mc2_01)
+constexpr float kRockReach = 96.0f;          // a rock's tiles reach this far past its waterline: its effect must fade out inside that
+constexpr float kRockLargest = 60.0f;        // wu, its largest radius (water_rocks.h kMaxRadius)
+constexpr float kRockFar = 3500.0f;          // from the view: past it a rock has no effect,
+constexpr float kRockFadeFrom = 2900.0f / kRockFar;   // and from this share of the limit on it fades
+struct alignas(16) Rock {
+    float x = 0, y = 0, radius = 0;
+    float keep = 1;                          // 0..1: how much of its effect there is
+    float seed = 0;                          // 0..1: tells its noise from its neighbours'
+    std::array<float, 3> unused{};
+};
 struct alignas(16) GpuFrame {
     std::array<Stamp, kCapacity> stamps{};
     std::array<uint32_t, kTiles> counts{};
     std::array<uint32_t, kTiles * kPerTile> indices{};
+    std::array<Rock, kRockCapacity> rocks{};
+    std::array<uint64_t, kTiles> rockMasks{};   // bit k: rocks[k] reaches into this tile
 };
 static_assert(sizeof(Stamp) == 32 && offsetof(Stamp, velocityType) == 16);
+static_assert(sizeof(Rock) == 32 && offsetof(Rock, keep) == 12 && offsetof(Rock, seed) == 16);
 static_assert(offsetof(GpuFrame, counts) == 4096 && offsetof(GpuFrame, indices) == 8192);
-static_assert(sizeof(GpuFrame) == 8192 + kTiles * kPerTile * 4);
+static_assert(offsetof(GpuFrame, rocks) == 8192 + kTiles * kPerTile * 4 && offsetof(GpuFrame, rockMasks) == offsetof(GpuFrame, rocks) + kRockCapacity * 32);
+static_assert(sizeof(GpuFrame) == offsetof(GpuFrame, rockMasks) + kTiles * 8);
+// The tile grid wraps: every tile of every rock in reach must fit into it once.
+static_assert(2.0f * (kRockFar + kRockLargest + kRockReach) / kTileWidth + 2.0f <= static_cast<float>(kTileSide));
 
-// WATER-SHORE-REDO: a rock or wreck standing in the water (water_rocks.h finds them). Type 3 like a mover's head stamp, told apart by its age: a
-// rock's is 0, a head's 0.5. A rock's tiles reach kRockReach past its waterline, so the shader must fade its effect out inside that.
-constexpr float kRockType = 3.0f;
-constexpr float kRockReach = 96.0f;
-inline Stamp rockStamp(float x, float y, float radius) {
+inline Rock rockAt(float x, float y, float radius, float keep = 1.0f) {
     const uint32_t h = (static_cast<uint32_t>(std::lround(x)) * 73856093u) ^ (static_cast<uint32_t>(std::lround(y)) * 19349663u);
-    return {{x, y, radius, 0.0f}, {0.0f, 0.0f, kRockType, static_cast<float>(((h * 2654435761u) >> 16) & 0xffffu) * (1.0f / 65536.0f)}};
+    return {x, y, radius, keep, static_cast<float>(((h * 2654435761u) >> 16) & 0xffffu) * (1.0f / 65536.0f)};
 }
 
 inline uint32_t tile(int x, int y) {
@@ -71,33 +86,33 @@ class Buffer {
     uint32_t submits_ = 0, wetVisible_ = 0, emitted_ = 0, wet_ = 0, vis_ = 0;
     float firstX_ = 0, firstY_ = 0, firstVx_ = 0, firstVy_ = 0;
 
-    static void addRocks(GpuFrame& out, std::array<uint32_t, kTiles>& counts, uint32_t used, std::span<const Stamp> rocks, float viewX, float viewY) {
-        // The tile grid wraps every kTileSide tiles: past half of that a rock would take slots in a tile it is not in.
-        constexpr float kHalfGrid = 0.5f * kTileSide * kTileWidth - 2.0f * kTileWidth;
+    // The rocks nearest to the view. Nothing switches when the view moves: a rock has faded out when it reaches kRockFar and, when more rocks than
+    // kRockCapacity are in reach, when it is as far away as the first one left out. So two rocks change places where neither can be seen.
+    static void placeRocks(GpuFrame& out, std::span<const Rock> rocks, float viewX, float viewY) {
         struct Near { float distance; uint32_t rock; };
-        std::array<Near, kCapacity> nearest;
+        std::array<Near, kRockCapacity + 1> nearest;   // one more: the first one left out
         uint32_t n = 0;
-        const uint32_t room = kCapacity - std::min(used, kCapacity);
-        for (uint32_t r = 0; r < rocks.size() && room > 0; ++r) {
-            const auto& p = rocks[r].positionRadiusAge;
-            const float d = std::max(std::abs(p[0] - viewX), std::abs(p[1] - viewY));
-            if (!(d < kHalfGrid) || (n == room && d >= nearest[n - 1].distance)) continue;
-            uint32_t at = n < room ? n++ : n - 1;
+        for (uint32_t r = 0; r < rocks.size(); ++r) {
+            const float d = std::max(std::abs(rocks[r].x - viewX), std::abs(rocks[r].y - viewY));
+            if (!(d < kRockFar) || (n == nearest.size() && d >= nearest[n - 1].distance)) continue;
+            uint32_t at = n < nearest.size() ? n++ : n - 1;
             for (; at > 0 && nearest[at - 1].distance > d; --at) nearest[at] = nearest[at - 1];
             nearest[at] = {d, r};
         }
-        std::mdspan<uint32_t, std::extents<std::size_t, kTiles, kPerTile>> lists(out.indices.data());
-        for (uint32_t k = 0; k < n; ++k) {
-            const Stamp& st = rocks[nearest[k].rock];
-            const auto& p = st.positionRadiusAge;
-            const float reach = p[2] + kRockReach;
+        const float limit = n > kRockCapacity ? nearest[kRockCapacity].distance : kRockFar;
+        std::array<uint64_t, kTiles> masks{};   // local: the frame's memory is write-combined
+        for (uint32_t k = 0; k < std::min(n, kRockCapacity); ++k) {
+            Rock rock = rocks[nearest[k].rock];
+            const float f = std::clamp((limit - nearest[k].distance) / std::max(limit * (1.0f - kRockFadeFrom), 1.0e-3f), 0.0f, 1.0f);
+            rock.keep *= f * f * (3.0f - 2.0f * f);
+            out.rocks[k] = rock;
+            if (!(rock.keep > 0.0f)) continue;
+            const float reach = std::min(rock.radius, kRockLargest) + kRockReach;
             const auto cell = [](float v) { return static_cast<int>(std::floor(v / kTileWidth)); };
-            out.stamps[used + k] = st;
-            for (int y = cell(p[1] - reach); y <= cell(p[1] + reach); ++y) for (int x = cell(p[0] - reach); x <= cell(p[0] + reach); ++x) {
-                const auto t = tile(x, y);
-                if (counts[t] < kPerTile) lists[t, counts[t]++] = used + k;
-            }
+            for (int y = cell(rock.y - reach); y <= cell(rock.y + reach); ++y)
+                for (int x = cell(rock.x - reach); x <= cell(rock.x + reach); ++x) masks[tile(x, y)] |= uint64_t{1} << k;
         }
+        out.rockMasks = masks;
     }
 
 public:
@@ -219,9 +234,8 @@ public:
         events_[count_++] = {Stamp{{x, y, std::clamp(radius, 8.0f, 40.0f), 0}, {0, 0, 2.0f, 0}}, 0};
     }
 
-    // rocks: the mission's static stamps; the ones nearest to (viewX, viewY) fill what the movers leave free, and never push a mover's stamp out
-    // of the frame or of a tile. None given: the frame is exactly the movers' own.
-    void snapshot(float now, GpuFrame& out, std::span<const Stamp> rocks = {}, float viewX = 0, float viewY = 0) {
+    // rocks: the mission's rocks in the water, seen from (viewX, viewY). They and the movers' stamps never touch each other's places.
+    void snapshot(float now, GpuFrame& out, std::span<const Rock> rocks = {}, float viewX = 0, float viewY = 0) {
         advance(now);
         // water_geom.frag:109-110 reads only indices below counts[tile], then their live stamps.
         // Keep counts local for write-combined frame-ring memory; inactive indices/stamps are unread.
@@ -256,7 +270,7 @@ public:
                 lists[t, n++] = i;
             }
         }
-        if (!rocks.empty()) addRocks(out, counts, count_ + nHeads, rocks, viewX, viewY);
+        placeRocks(out, rocks, viewX, viewY);
         out.counts = counts;
     }
 };
