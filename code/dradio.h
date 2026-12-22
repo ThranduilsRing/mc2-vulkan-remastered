@@ -11,6 +11,8 @@
 #ifndef DRADIO_H
 #define DRADIO_H
 
+#include <cstdint>
+
 class Radio;
 using RadioPtr = Radio *;
 
