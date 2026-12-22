@@ -3548,8 +3548,8 @@ flags:
     default: 1
     rule: Prefix
     owner: gameos
-    doc: "WATER-SHORE-VARIETY look pick: 0 = A (main), 1 = B (shore run-up, patch variety, HF shading), 2 = C (cheaper)."
-    range: {lo: 0, hi: 2, style: clamp}
+    doc: "WATER-SHORE-VARIETY look pick: 0 = A, 1 = B (run-up, variety), 2 = C (cheaper), 3 = B with swell surf + one normal, 4 = 3 with a 3.55x faster swell."
+    range: {lo: 0, hi: 4, style: clamp}
     verified: true
   - name: MC2_WATER_SKYTINT
     kind: Bool
@@ -3563,7 +3563,7 @@ flags:
     default: 1
     rule: Prefix
     owner: gameos
-    doc: "WATER-WAKE look pick: 0 = A (main), 1 = B (head V, turn skew, foot rings), 2 = C (smoothed velocity)."
+    doc: "WATER-WAKE look pick: 0 = A (main), 1 = B (head V, turn skew, foot rings), 2 = C (smoothed velocity only; lane 912 turns it into B plus wake continuity)."
     range: {lo: 0, hi: 2, style: clamp}
     verified: true
   - name: MC2_WIDTH

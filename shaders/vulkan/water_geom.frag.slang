@@ -291,6 +291,15 @@ float gsElevation(float2 p, float t, float4 w) {
     return group * (0.58 * w.x * sin(a) - 0.091 * w.y * cos(2.0 * a)) + 0.24 * w.z * sin(b)
          + 0.11 * w.w * sin(1.23 * p.y + 0.39 * p.x - 1.16 * t + 1.1 * sin(b)) + 0.047 * w.w * sin(1.67 * p.x - 0.54 * p.y - 1.39 * t);
 }
+// The main swell's own phase at a pixel (the same warp and clock offset as gsElevation's `a`) and its travel direction (the phase gradient).
+float3 gsSwellPhase(float2 wp, float time, float clock) {
+    float t = time * clock + 7.38;
+    float2 p = wp / kSwellScale;
+    float q = 0.19 * p.y - 0.23 * p.x;
+    float a = 0.72 * p.y + 0.28 * p.x - 0.91 * t + 0.32 * sin(q);
+    float2 dir = normalize(float2(0.28 - 0.0736 * cos(q), 0.72 + 0.0608 * cos(q)));
+    return float3(a, dir);
+}
 float gsSmallWaves(float2 p, float t, float fineKeep) {
     float2 q = p + float2(0.13 * sin(0.91 * p.y + 0.52 * t), 0.11 * sin(1.23 * p.x));
     float primary = gs_terrain(q * float2(3.3, 6.8) - float2(0.4422, 0.66) * t);
@@ -301,13 +310,14 @@ float gsSmallWaves(float2 p, float t, float fineKeep) {
 // are damped with the study's exp(-0.023 dist) (dist in study units) and by the pixel size (no shimmer at grazing).
 // Each swell train fades out as the pixel footprint approaches its wavelength: at a grazing view one pixel row spans several
 // wavelengths, so an unfiltered train aliased into dark horizontal lines (stronger on Metal / KosmicKrisp than on Windows).
-float2 gsSwellSlope(float2 wp, float time, float footprint, float viewDist) {
-    float t = time * kSwellClock + 7.38;
+// swellFilter / clock: WATER-MOTION-S1 (MC2_WATER_SHORE_VARIETY 3/4) takes the filtered, capped slope on every platform and may run the swell clock faster.
+float2 gsSwellSlope(float2 wp, float time, float footprint, float viewDist, bool swellFilter, float clock) {
+    float t = time * clock + 7.38;
     float2 p = wp / kSwellScale;
     float px = max(footprint / kSwellScale, 0.004);
     float4 k = float4(0.77, 1.55, 0.57, 1.7);   // wavenumber of each train in study units
-    float4 w = kSwellFade != 0 ? 1.0 - smoothstep(0.35, 1.0, k * px) : float4(1.0);
-    float2 e = float2(kSwellFade != 0 ? min(px, 0.6) : px, 0.0);
+    float4 w = (kSwellFade != 0 || swellFilter) ? 1.0 - smoothstep(0.35, 1.0, k * px) : float4(1.0);
+    float2 e = float2((kSwellFade != 0 || swellFilter) ? min(px, 0.6) : px, 0.0);
     float2 slope = float2(gsElevation(p + e, t, w) - gsElevation(p - e, t, w), gsElevation(p + e.yx, t, w) - gsElevation(p - e.yx, t, w)) / (2.0 * e.x);
     float keep1 = 1.0 - smoothstep(0.12, 0.30, px * 6.8), keep2 = 1.0 - smoothstep(0.12, 0.30, px * 17.2);
     // keep1 is 0 once the pixel is wider than ~0.6 wu, which is every pixel but the closest: the capillary layer
@@ -810,12 +820,17 @@ void main([[vk::location(0)]] float4 Color,
     // WATER-SHORE-VARIETY (owner 12-18 WATER-B): F.foam.w picks the look, 0 = A (main as before), 1 = B (shore run-up + patch variety + HF
     // shading off the glint), 2 = C (cheaper: run-up lip, wider near reflection floor; wave breakup is on for B and C via F.f9.w).
     const int wv = int(F.foam.w + 0.5);
+    const bool wvB = wv == 1 || wv >= 3;   // the B look's colour variety and off-glint shading (3/4 carry it)
     float slick = 0.0;
     float hfKeep = 1.0 - smoothstep(1.5, 5.0, footprint);   // HF facet shading fades as the facets drop under a few pixels (no far sparkle)
     float coastWeight = (1.0 - (shorelineLook == 1 ? smoothstep(170.0, 260.0, shoreDistance)   // coastal look: reaches the shelf break
                                                    : smoothstep(36.0, 100.0, shoreDistance)))
                       * smoothstep(0.04, 0.08, length(shoreGrad));
-    float swashPhase = time * F.swash.x + dot(WorldPos.xy, float2(0.003, 0.002));
+    // WATER-MOTION-S1 (wv 3/4): ONE surf signal, the main swell's phase at this pixel; no shore clock, no phase from shoreDistance.
+    const float  swellClock = wv == 4 ? 1.42 : kSwellClock;
+    const float3 surf = wv >= 3 ? gsSwellPhase(WorldPos.xy, time, swellClock) : float3(0.0, 0.0, 1.0);
+    const float  surfExpo = wv >= 3 ? saturate(-dot(surf.yz, shoreGrad / max(length(shoreGrad), 1e-4))) * smoothstep(0.04, 0.08, length(shoreGrad)) : 1.0;   // lee shores stay calm
+    float swashPhase = wv >= 3 ? surf.x : time * F.swash.x + dot(WorldPos.xy, float2(0.003, 0.002));
     float swashFront = F.swash.y + (kLowWater == 0 ? F.swash.z * sin(swashPhase) : 0.0);
     // Coastal look (after gokayfem coastal-water, MIT): eight dispersive ripple trains spread on the golden angle (no
     // wind streaks), each faded as its wavelength nears the pixel footprint; the faded slope goes to the GGX roughness.
@@ -865,11 +880,19 @@ void main([[vk::location(0)]] float4 Color,
     if (kLowWater == 0 && debugMode != 3 && F.debug.y < 0.5) {
         // The swell runs right up to the swash zone (owner 11-29: no calm band along the coast); the swash takes over there.
         float openAmt = 1.0 - (1.0 - smoothstep(8.0, 40.0, shoreDistance)) * smoothstep(0.04, 0.08, length(shoreGrad));
-        if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec)) * openAmt;
+        if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec), wv >= 3, swellClock) * openAmt;
+    }
+    // WATER-MOTION-S1: ONE normal. The wake slope joins the wave slope before the normal is built (and before the coverage discard, so its
+    // derivatives are defined); sky/baked/planar reflection, Fresnel, glints, AA variance and body shading all read the sum.
+    float3 reactive = float3(0.0);
+    const float reactivePixelWidth = max(length(shoreDx), length(shoreDy));
+    if (wv >= 3 && !(kLowWater != 0 || debugMode == 3 || F.debug.y > 0.5 || waveLOD <= 0.0)) {
+        reactive = reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
+        waveSlope += reactive.xy;
     }
     // B: a shoreward-travelling crest train (L 40 wu) in the shallows, so waves visibly arrive (the swell fades out toward the shore).
     float shoreCrest = 0.0;
-    if (wv == 1 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3 && coastWeight > 0.0 && length(shoreGrad) > 0.04) {
+    if (wv == 1 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3 && coastWeight > 0.0 && length(shoreGrad) > 0.04) {   // not for 3/4: no phase from shoreDistance
         float2 nin = shoreGrad / length(shoreGrad);
         float cph = 0.157 * shoreDistance + 2.0 * time + 1.7 * vnoise(WorldPos.xy / 500.0);
         float cka = smoothstep(2.0, 6.0, 40.0 / max(footprint, 1e-3));
@@ -885,7 +908,7 @@ void main([[vk::location(0)]] float4 Color,
     float nearGloss = (1.0 - smoothstep(NEAR_GLOSS_START, NEAR_GLOSS_END, length(viewVec)))
                     * (1.0 - clamp((0.6 * uEnv.nightState.z) / 0.6, 0.0, 1.0));
     float alpha0 = lerp(WATER_ALPHA0, NEAR_ALPHA0, nearGloss);
-    if (wv == 1) alpha0 *= lerp(1.0, 0.7, slick);   // B: glassy slicks tighten the GGX
+    if (wvB) alpha0 *= lerp(1.0, 0.7, slick);   // B: glassy slicks tighten the GGX
     float specAlpha2 = clamp(alpha0 * alpha0
                              + 2.0 * (waveVar + RIPPLE_SLOPE_VAR * (1.0 - waveLOD) * (RIPPLE_GAIN / 0.22))
                              + min(2.0 * kernelVar, 0.18), 0.0, 0.36);
@@ -905,7 +928,7 @@ void main([[vk::location(0)]] float4 Color,
                  * (1.0 - exp(-float3(0.07, 0.022, 0.024) * tintThick * (1.0 + 1.0 / max(vdir.z, 0.25))))
                  * (1.0 - 0.4 * coastNight);
     if (shorelineLook == 1) waterCol = lerp(waterCol, dot(waterCol, float3(0.2126, 0.7152, 0.0722)) * float3(0.6, 0.9, 1.4), 0.6 * coastNight);
-    if (wv == 1 && shorelineLook == 1 && kLowWater == 0) {   // B: large-scale body colour / in-scatter drift (2-4 km patches), a slight navy-teal hue shift
+    if (wvB && shorelineLook == 1 && kLowWater == 0) {   // B: large-scale body colour / in-scatter drift (2-4 km patches), a slight navy-teal hue shift
         float vm = 0.75 * (2.0 * vnoise(WorldPos.xy / 3000.0 + float2(5.3, 8.9)) - 1.0) + 0.25 * (2.0 * vnoise(WorldPos.xy / 1100.0 + float2(17.1, 2.3)) - 1.0);
         waterCol *= float3(1.0 - 0.08 * vm, 1.0 + 0.14 * vm, 1.0 + 0.22 * vm);
     }
@@ -930,8 +953,7 @@ void main([[vk::location(0)]] float4 Color,
     }
     if (kReflectionCoverage != 0) { FragColor = float4(1.0); GBuffer1 = float4(0.0); return; }
     // Option A: material-local response. Shore coverage/bands and reflection tracing stay independent.
-    float reactivePixelWidth = max(length(shoreDx), length(shoreDy));
-    float3 reactive = (kLowWater != 0 || debugMode == 3 || F.debug.y > 0.5 || waveLOD <= 0.0) ? float3(0.0) : reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
+    if (wv < 3) reactive = (kLowWater != 0 || debugMode == 3 || F.debug.y > 0.5 || waveLOD <= 0.0) ? float3(0.0) : reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
 
     // Night: the scattered light, sky ambient floor, glint, sky tint and reflected sky take the mission's night
     // dim (f3.z, 0 by day), so open water reads as dark as the ground around it instead of daylight teal.
@@ -940,7 +962,7 @@ void main([[vk::location(0)]] float4 Color,
     float3  col = incidentLight(waterCol * SKY_AMBIENT * 0.5 * nightSky,
                        waterCol * max(vertexLightRGB, float3(SKY_AMBIENT * nightSky)), float3(1), 1.0);
     // No crest or glint brightening: highlights come only from the sun/lamp specular on the perturbed normal.
-    if (wv == 1 && shorelineLook == 1 && kLowWater == 0 && debugMode != 3) {
+    if (wvB && shorelineLook == 1 && kLowWater == 0 && debugMode != 3) {
         // B: the scatter takes a normal response so the fine trains read off the glint: facets toward the sky light brighter, away darker,
         // plus a continuous crest lift and the shoreward crest's shading. Same footprint fade as the trains.
         float2 skyDir2 = normalize(uEnv.sunDirLive.xy * 0.5 + float2(1e-4, 0.0));
@@ -954,7 +976,7 @@ void main([[vk::location(0)]] float4 Color,
     // A shallow wash rolls toward the coast and recedes in the SAME water draw.
     // Coverage and depth stay owned by the existing shore field: no new surface to z-fight.
     float shoreRipple = 0.0;
-    if (kLowWater == 0 && F.f3.w > 0.5 && shorelineLook == 0) {
+    if (kLowWater == 0 && F.f3.w > 0.5 && shorelineLook == 0 && wv < 3) {   // 3/4: no phase from shoreDistance
         float coastPhase = dot(WorldPos.xy, float2(0.003, 0.002));
         shoreRipple = sin(shoreDistance * 0.18 + time * 1.8 + coastPhase) * 0.045;
     }
@@ -972,14 +994,24 @@ void main([[vk::location(0)]] float4 Color,
         if (coastWeight > 0.0) {
             // A thin swash fades out from the field's waterline. Animate its reach while keeping water coverage continuous.
             float distanceToEdge = max((hasField || hasVisual) ? fieldThick : WaterThickness, 0.0) / shoreSlope;
-            float phase = 0.84 * time + dot(WorldPos.xy, float2(0.003, 0.002));
-            float reach = 6.0 + 2.0 * sin(phase);
+            float phase = wv >= 3 ? surf.x : 0.84 * time + dot(WorldPos.xy, float2(0.003, 0.002));
+            float reach = 6.0 + 2.0 * sin(phase) * (wv >= 3 ? lerp(0.4, 1.0, surfExpo) : 1.0);
             float filteredReach = reach + foamAA;
             // The smoothstep averages one half across its width. Preserve integrated opacity as that width grows.
             float foamMean = 0.24 * reach / filteredReach;
             float lip = 1.0 - smoothstep(0.0, filteredReach, distanceToEdge);
             foamMix = lerp(0.0, 2.0 * foamMean, lip) * coastWeight;
-            if (wv != 0 && shorelineLook == 1 && coastNight < 0.5) {
+            if (wv >= 3 && shorelineLook == 1 && coastNight < 0.5) {
+                // WATER-MOTION-S1: run-up, foam lip and back-wash from the swell's own phase: fast up (a quarter cycle), slow down. Distance only
+                // shapes the narrow envelope; the texture breaks the lip up and it stays thin.
+                float s01 = frac(surf.x / 6.2831853);
+                float front01 = smoothstep(0.0, 0.25, s01) * (1.0 - smoothstep(0.25, 1.0, s01));
+                float runUp = 1.0 - smoothstep(0.2, 0.3, s01);
+                float w = lerp(1.2, 3.0, runUp) + foamAA;
+                float band = 1.0 - smoothstep(0.0, w, abs(shoreDistance - (4.0 + 28.0 * front01)));
+                float lipTex = u_shoreFoam.SampleGrad(frac(q * 2.3), foamDx * 2.3, foamDy * 2.3).r;
+                foamMix = max(foamMix, band * lerp(0.25, 1.0, smoothstep(0.35, 0.7, lipTex)) * lerp(0.10, 0.30, runUp) * coastWeight * surfExpo);
+            } else if (wv != 0 && shorelineLook == 1 && coastNight < 0.5) {
                 // B/C: run-up and back-wash. A foam lip travels 18 +- 14 wu in and out of the shallows (period 4.3 s, phase varies along
                 // the coast); it is bright and wide on the run-up and thin on the retreat.
                 float sp = time * 1.45 + dot(WorldPos.xy, float2(0.003, 0.002)) + 2.5 * vnoise(WorldPos.xy / 450.0);
@@ -1041,7 +1073,7 @@ void main([[vk::location(0)]] float4 Color,
         //PORT-BEGIN:waterReflSetup
         // WATER-WAVES-GLINT: the sky and geometry reflections follow the wave normal (trains + fine ripples);
         // the actor ripple/wake slope (reactive.xy) rides on top of it.
-        float3  waveNormal = normalize(waveN + float3(reactive.xy, 0.0));
+        float3  waveNormal = wv >= 3 ? waveN : normalize(waveN + float3(reactive.xy, 0.0));   // 3/4: the wake is already in waveN, with the right sign
         float3  rdir       = reflect(-vdir, waveNormal);           // MC2 Z-up
         float3  skyDir     = float3(rdir.x, rdir.z, -rdir.y);
         if (debugMode != 2 && u_waterHdriLod >= 0.0) {
@@ -1053,7 +1085,7 @@ void main([[vk::location(0)]] float4 Color,
         float grazeW = pow(1.0 - max(vdir.z, 0.0), GRAZE_SKY_EXP);
         skyReflCol = lerp(skyReflCol, F.f9.xyz, GRAZE_SKY_PULL * grazeW) * nightSky;
         skyReflCol *= 1.0 + NEAR_SKY_LIFT * nearGloss;   // WATER-GLOSS-NEAR: nearGloss is 0 at night
-        if (wv == 1) skyReflCol *= 1.0 + 0.12 * slick;   // B: slicks mirror a brighter sky
+        if (wvB) skyReflCol *= 1.0 + 0.12 * slick;   // B: slicks mirror a brighter sky
         // Night: the pale horizon haze mirrored in grazing ripple facets read as white dashes; the moonlit sky reflects dim.
         if (shorelineLook == 1) skyReflCol *= float3(0.80, 0.95, 1.03) * (1.0 - 0.6 * coastNight);   // coastal: deep water reads blue, not grey (owner refs)
         reflectCol = skyReflCol;   // default reflection = sky (fallback/base)
@@ -1065,9 +1097,20 @@ void main([[vk::location(0)]] float4 Color,
             geometry.rgb *= float3(F.bake.zw, F.SHALLOW_COLOR.w);
             reflLeg = gReflHit;
         } else if (F.DEEP_COLOR.w > 0.5) {
-            float2 reflectionUV=fragCoord.xy/u_waterScreenSize + reactive.xy*0.015;
+            float2 reflectionUV=fragCoord.xy/u_waterScreenSize + (wv >= 3 ? float2(0.0) : reactive.xy*0.015);
             if (all(reflectionUV > float2(0)) && all(reflectionUV < float2(1))) {
                 float2 halfTexel = 0.5 / float2(texSize2D(u_waterReflection));
+                if (wv >= 3) {
+                    // The reflected scene shifts against the slope: a world shift of the hit point, projected to screen pixels (so it scales with
+                    // resolution), faded where the swell is sub-pixel, capped, and clamped to the image edge.
+                    float2 hitShift = -waveSlope * 6.0;
+                    float2 pxOff = float2(shoreDy.y * hitShift.x - shoreDy.x * hitShift.y, -shoreDx.y * hitShift.x + shoreDx.x * hitShift.y)
+                                 / (abs(shoreDet) > 1e-6 ? shoreDet : 1e-6);
+                    pxOff *= 1.0 - smoothstep(20.0, 80.0, pxW);
+                    float po = length(pxOff);
+                    pxOff *= min(1.0, 0.03 * u_waterScreenSize.y / max(po, 1e-3));
+                    reflectionUV += pxOff / u_waterScreenSize;
+                }
                 reflectionUV = clamp(reflectionUV, halfTexel, 1.0 - halfTexel);
                 geometry=u_waterReflection.Sample(reflectionUV);
                 reflLeg = length(WorldPos - F.f0.yzw);   // planar High: no hit distance in the half-res image; proxy = the water point's own eye distance (ESTIMATE)

@@ -169,9 +169,9 @@ L(Lead0Kill, "MC2_WATER_SHORE_MASK", Bool, true, "terrain", "", "WATER-SHORE-MAS
 // history: docs/gate-history.md#MC2_WATER_SHORE_MEANDER
 // history: docs/gate-history.md#MC2_WATER_SHORE_MEANDER_FREQ
 G("MC2_WATER_SHORE_MODE", Enum, "", "terrain", "", "", tokens("|0|1|2|3") | verified),
-P("MC2_WATER_SHORE_VARIETY", Int, 1, "gameos", "", "WATER-SHORE-VARIETY look pick: 0 = A (main), 1 = B (shore run-up, patch variety, HF shading), 2 = C (cheaper).", clampRange(0, 2) | verified),
+P("MC2_WATER_SHORE_VARIETY", Int, 1, "gameos", "", "WATER-SHORE-VARIETY look pick: 0 = A, 1 = B (run-up, variety), 2 = C (cheaper), 3 = B with swell surf + one normal, 4 = 3 with a 3.55x faster swell.", clampRange(0, 4) | verified),
 L(Lead0, "MC2_WATER_SKYTINT", Bool, false, "gameos", "", "", verified),
-P("MC2_WATER_WAKE", Int, 1, "gameos", "", "WATER-WAKE look pick: 0 = A (main), 1 = B (head V, turn skew, foot rings), 2 = C (smoothed velocity).", clampRange(0, 2) | verified),
+P("MC2_WATER_WAKE", Int, 1, "gameos", "", "WATER-WAKE look pick: 0 = A (main), 1 = B (head V, turn skew, foot rings), 2 = C (smoothed velocity only; lane 912 turns it into B plus wake continuity).", clampRange(0, 2) | verified),
 P("MC2_WIDTH", Int, 0, "gameos", "", "(c) #49 windowed-resolution oracle.", passthrough | verified),
 L(Lead0, "MC2_WINDOWED", Bool, false, "gameos", "", "", passthrough | verified),
 // ── NOFOCUS-HARDEN-1 ───────────────────────────────────────────────────
