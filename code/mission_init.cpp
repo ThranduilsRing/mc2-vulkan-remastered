@@ -1,5 +1,4 @@
 #include "brain_execution_policy.h"
-#include "tacmap.h"
 #include "game_rules.h"
 #include "content_error.h"
 #include "footprints.h"
@@ -16,6 +15,7 @@
 #include "unit_stance.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "mission_init_frame.h"
+#include "tacmap.h"
 #include "mission_commander_team.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include <algorithm>
