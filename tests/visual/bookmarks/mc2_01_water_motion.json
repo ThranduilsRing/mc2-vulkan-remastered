@@ -1,0 +1,103 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_01",
+ "_note": "WATER-MOTION-S1 911: the 653 shore poses (islands at 12/25 deg and pulled back, close poses toward and away from the sun) for MC2_WATER_SHORE_VARIETY 0/1/3/4: rings, surf motion, one normal.",
+ "bookmarks": [
+  {
+   "name": "islands_low_12",
+   "pos": [
+    -4725.3853,
+    -584.0112,
+    359.9842
+   ],
+   "rot": -93.5,
+   "proj": 12.0,
+   "alt": 6153.6494,
+   "covers": [
+    "water",
+    "shoreline",
+    "islands"
+   ]
+  },
+  {
+   "name": "islands_low_25",
+   "pos": [
+    -4725.3853,
+    -584.0112,
+    359.9842
+   ],
+   "rot": -93.5,
+   "proj": 25.0,
+   "alt": 6153.6494,
+   "covers": [
+    "water",
+    "shoreline",
+    "islands"
+   ]
+  },
+  {
+   "name": "islands_pullback",
+   "pos": [
+    -4725.3853,
+    -584.0112,
+    359.9842
+   ],
+   "rot": -93.5,
+   "proj": 25.0,
+   "alt": 9200.0,
+   "covers": [
+    "water",
+    "shoreline",
+    "islands"
+   ]
+  },
+  {
+   "name": "close_25",
+   "rot": -93.5,
+   "proj": 25.0,
+   "alt": 700.0,
+   "pos": [
+    -4725.3853,
+    -584.0112,
+    359.9842
+   ],
+   "covers": [
+    "water",
+    "shoreline",
+    "islands"
+   ]
+  },
+  {
+   "name": "close_25_away",
+   "rot": 86.5,
+   "proj": 25.0,
+   "alt": 700.0,
+   "pos": [
+    -4725.3853,
+    -584.0112,
+    359.9842
+   ],
+   "covers": [
+    "water",
+    "shoreline",
+    "islands"
+   ]
+  },
+  {
+   "name": "close_12",
+   "rot": -93.5,
+   "proj": 12.0,
+   "alt": 700.0,
+   "pos": [
+    -4725.3853,
+    -584.0112,
+    359.9842
+   ],
+   "covers": [
+    "water",
+    "shoreline",
+    "islands"
+   ]
+  }
+ ]
+}
