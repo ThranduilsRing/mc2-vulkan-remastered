@@ -40,7 +40,7 @@ void fields(save::Archive& a, std::uint32_t& tag, std::uint32_t& version, Identi
     std::vector<std::uint8_t> name(id.mission.begin(), id.mission.end());
     a.sequence(name, 128);
     if (a.reading()) id.mission.assign(name.begin(), name.end());
-    a(id.roster, id.seed, id.syncData);
+    a(id.roster, id.seed, id.syncData, id.difficulty, id.unlimitedAmmo);
     a.sequence(id.components, 256, [](save::Archive& archive, Identity::Component& component) {
         std::vector<std::uint8_t> name(component.name.begin(), component.name.end());
         archive.sequence(name, 128);
@@ -63,13 +63,17 @@ save::Bytes hello(const Identity& identity) {
     if (!a.good() || id.mission.empty()) throw std::runtime_error("invalid MP identity");
     return a.bytes();
 }
-std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local) {
+bool validMatchSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo) {
+    return difficulty <= maxDifficulty && unlimitedAmmo <= 1;
+}
+std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted) {
     if (packet.size() > 48 * 1024) return "handshake size";
     save::Archive a(packet);
     Identity remote;
     std::uint32_t tag = 0, version = 0;
     fields(a, tag, version, remote);
     if (!a.finish() || tag != magic || remote.mission.empty()) return "malformed handshake";
+    if (version == protocolVersion && !validMatchSettings(remote.difficulty, remote.unlimitedAmmo)) return "malformed handshake (match settings)";
     if (version != protocolVersion) return "protocol version mismatch";
     if (remote.executable != local.executable) return "simulation code version mismatch; install a compatible simulation build";
     if (remote.syncData != local.syncData) return "simulation data sync capability mismatch";
@@ -89,6 +93,7 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
     if (remote.mission != local.mission) return "mission mismatch";
     if (remote.seed != local.seed) return "seed mismatch";
     if (remote.roster != local.roster) return "MP roster mismatch"; // --mp-roster must match: it sets the initial mover population
+    if (accepted) *accepted = std::move(remote);
     return {};
 }
 std::uint32_t delayForRtt(std::uint32_t rtt, std::uint32_t jitter) {
@@ -597,6 +602,7 @@ struct Session::Impl {
     ENetHost* host = nullptr;
     ENetPeer* peer = nullptr;
     Identity identity;
+    std::optional<Identity> peerIdentity;
     std::unique_ptr<SimTransfer> transfer;
     bool transferStarted = false, transferReady = false, matchMounted = false, closing = false;
     std::string error;
@@ -744,7 +750,9 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                         if (s.transferReady) s.control(s.setup.begin(enet_time_get()));
                     }
             } else if (type == Wire::Hello && s.setup.phase == LinkSetup::Phase::Identity && !s.transferStarted) {
-                    auto mismatch = checkHello(packet, s.identity);
+                    Identity accepted;
+                    auto mismatch = checkHello(packet, s.identity, &accepted);
+                    if (mismatch.empty()) s.peerIdentity = std::move(accepted);
                     if (!mismatch.empty() && s.setup.hosting) {
                         enet_peer_disconnect_later(s.peer, protocolVersion);
                         s.peer = nullptr; // An incompatible visitor must not consume the host lobby.
@@ -830,6 +838,10 @@ bool Session::connected() const { std::lock_guard lock(impl_->mutex); return imp
 bool Session::dataReady() const {
     std::lock_guard lock(impl_->mutex);
     return impl_->transferReady && impl_->error.empty();
+}
+std::optional<Identity> Session::peerIdentity() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->peerIdentity;
 }
 // transferReady is published under the mutex after the worker relocks; transfer->ready is written while the
 // worker has the lock released, so only the published flag may gate a reader of transfer->files.

@@ -333,7 +333,8 @@ void MissionInterfaceManager::update (void)
 		
 		//Need to check for ESC key so user can end IMI IMMEDIATELY.
 		// After that check, just return.  Do NOT update any of the UI!!!!
-		if (userInput->getKeyDown(KEY_ESCAPE))
+		// A match never reads the key for the sim: the request travels to both peers and lands on one agreed step.
+		if (userInput->getKeyDown(KEY_ESCAPE) && !mc2::net::requestMovieSkip())
 			eye->forceMovieToEnd();
 
 		controlGui.update(isPaused() && !isPausedWithoutMenu(), false );

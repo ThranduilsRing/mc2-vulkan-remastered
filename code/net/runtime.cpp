@@ -23,6 +23,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <utility>
+#include "../Gates/preferences_values.h"
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
 #include "Platform/Process.hpp"
@@ -32,6 +33,48 @@ namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
 std::uint32_t rosterTargetCount = 0;
+// The player's own difficulty and ammo values while the match runs on the host's (restored by endMission).
+struct SavedSettings { long difficulty; bool unlimitedAmmo; };
+std::optional<SavedSettings> savedSettings;
+std::uint32_t matchDifficulty = 0, matchUnlimitedAmmo = 0;
+void restoreSettings() {
+    if (!savedSettings) return;
+    auto& prefs = mc2::options::runtimePreferences();
+    prefs.GameDifficulty = savedSettings->difficulty;
+    prefs.useUnlimitedAmmo = savedSettings->unlimitedAmmo;
+    savedSettings.reset();
+}
+void adoptSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo) {
+    auto& prefs = mc2::options::runtimePreferences();
+    if (!savedSettings) savedSettings = SavedSettings{prefs.GameDifficulty, prefs.useUnlimitedAmmo};
+    matchDifficulty = difficulty; matchUnlimitedAmmo = unlimitedAmmo;
+    prefs.GameDifficulty = static_cast<long>(difficulty);
+    prefs.useUnlimitedAmmo = unlimitedAmmo != 0;
+}
+// The options screen may rewrite the applied values mid-match; the sim reads only the agreed ones.
+void enforceSettings() {
+    if (!savedSettings) return;
+    auto& prefs = mc2::options::runtimePreferences();
+    prefs.GameDifficulty = static_cast<long>(matchDifficulty);
+    prefs.useUnlimitedAmmo = matchUnlimitedAmmo != 0;
+}
+bool skipAgreedNow = false;
+[[noreturn]] void fail(std::string_view reason);
+// The host's values drive the match on both peers; the joining peer reads them from the host's accepted hello.
+void applyMatchSettings(const Identity& own, const Session& transport) {
+    auto difficulty = own.difficulty, ammo = own.unlimitedAmmo;
+    if (!hosting) {
+        const auto host = transport.peerIdentity();
+#ifdef MC2_NET_RUNTIME_TESTS
+        if (!host) return;
+#else
+        if (!host) fail("MP host settings were not received");
+#endif
+        difficulty = host->difficulty; ammo = host->unlimitedAmmo;
+    }
+    if (!validMatchSettings(difficulty, ammo)) fail("MP match settings out of range");
+    adoptSettings(difficulty, ammo);
+}
 bool explicitUserDirectory = false, ownsUserDirectory = false;
 std::filesystem::path previousUserDirectory;
 void restoreUserDirectory() {
@@ -238,6 +281,10 @@ void checkError() {
 void scriptOrders() {
     while (nextScript < scripted.size() && scripted[nextScript].tick <= gate->completed()) {
         const auto& row = scripted[nextScript++];
+        if (row.verb == "skip") {   // test-only hook at the ESC call: this peer asks to skip the intro
+            if (requestMovieSkip()) trace << "SKIP_REQUEST slot=" << localSlot() << " after=" << gate->completed() << '\n' << std::flush;
+            continue;
+        }
         if (row.verb == "gmove") {   // group order: the mover column is the commander group; recipients come from the group, not the roster
             if (!groupLookup) fail("script group lookup unavailable");
             sim::OrderEnvelope g;
@@ -335,10 +382,10 @@ void configure(int argc, char** argv) {
                 if (!(input >> delayMs) || delayMs > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
                 continue;
             }
-            if ((row.verb != "move" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
+            if ((row.verb != "move" && row.verb != "skip" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
                 ((row.verb == "move" || row.verb == "gmove") && !(input >> row.x >> row.y)) ||
                 ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
-                throw std::runtime_error("invalid MP script (tick mover move x y | stop | attack target-part | hunt target-part)");
+                throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | attack target-part | hunt target-part)");
             scripted.push_back(row);
         }
     }
@@ -353,6 +400,7 @@ bool active() { return enabled; }
 MissionOrigin missionOrigin() { return origin; }
 bool& lobbyVisible() { return coopOpen; }
 void endMission() {
+    restoreSettings();
     // takeLobbyStart precedes destruction of the empty front-end Mission object.
     switch (missionOrigin()) {
     case MissionOrigin::None: return;
@@ -381,6 +429,7 @@ void endMission() {
     scripted.clear(); groupLookup = nullptr;
     nextScript = forcedDesyncTick = delayMs = 0;
     lastHashTick = 0; terminalWritten = false; lastObjectiveRow.clear();
+    skipAgreedNow = false;
     if (trace.is_open()) trace.close();
     trace.clear();
     coopOpen = missionRunning = false;
@@ -422,6 +471,8 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         lobbyIdentity = Identity{executableHash(), {}, "lobby", 0};
         lobbyIdentity.syncData = true;
         lobbyIdentity.roster = rosterTargetCount;
+        lobbyIdentity.difficulty = static_cast<std::uint32_t>(std::clamp<long>(mc2::options::runtimePreferences().GameDifficulty, 0, maxDifficulty));
+        lobbyIdentity.unlimitedAmmo = mc2::options::runtimePreferences().useUnlimitedAmmo ? 1u : 0u;
         lobbyEntries = simEntries();
         if (lobbyEntries.empty()) fail("simulation manifest is empty");
         endpoint = address;
@@ -543,6 +594,10 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     identity.mission = mission;
     identity.seed = seed;
     identity.roster = rosterTargetCount; // both peers must top up the same roster (checkHello refuses a mismatch)
+    if (!fromLobby) {   // the lobby identity already carries the values this peer had when it opened
+        identity.difficulty = static_cast<std::uint32_t>(std::clamp<long>(mc2::options::runtimePreferences().GameDifficulty, 0, maxDifficulty));
+        identity.unlimitedAmmo = mc2::options::runtimePreferences().useUnlimitedAmmo ? 1u : 0u;
+    }
     SimFiles files;
     if (!fromLobby) {
         files = readSimFiles();
@@ -558,6 +613,8 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     trace << std::dec << " mission=" << mission << " seed=" << seed << '\n' << std::flush;
     if (fromLobby) {
         identity.syncData = false; // Revalidate the installed match hash, not another transfer.
+        applyMatchSettings(identity, *session);
+        trace << "SETTINGS difficulty=" << matchDifficulty << " unlimited_ammo=" << matchUnlimitedAmmo << '\n' << std::flush;
         missionIdentity = identity;
         missionHandshakePending = true;
         session->send(hello(identity));
@@ -691,7 +748,11 @@ bool prepareTick(bool due) {
     gate->seal();
     flushOutgoing();
     if (!due || !gate->ready()) return false;
-    for (auto& order : gate->beginTick()) {
+    auto agreed = gate->beginTick();
+    enforceSettings();
+    skipAgreedNow = gate->skipAgreed();
+    if (skipAgreedNow) trace << "SKIP " << nextTick() << '\n' << std::flush;
+    for (auto& order : agreed) {
         save::Archive bytes;
         bytes(order);
         trace << "C " << order.applyTick << ' ';
@@ -710,6 +771,12 @@ bool prepareTick(bool due) {
     }
     return true;
 }
+bool requestMovieSkip() {
+    if (!enabled) return false;   // solo play keeps its own path
+    if (gate) gate->requestSkip();
+    return true;                   // an MP match never reads the key: before the barrier the request is dropped
+}
+bool movieSkipAgreed() { return enabled && skipAgreedNow; }
 bool waitingForPeer() {
     // Runtime and UI state are main-thread-only; the transport exposes copied snapshots.
     return enabled && session && (!gate || std::chrono::steady_clock::now() - lastProgress >= std::chrono::milliseconds(500));
@@ -1105,6 +1172,32 @@ void testMissionLifecycle() {
     CHECK(missionOrigin() == MissionOrigin::CommandLine);
     CHECK_FALSE(missionRunning); // The durable origin, not this flag, selects teardown.
     endMission(); clean();
+}
+TEST_CASE("NetRuntime/match settings: the host's values run the match, the player's own come back, an options write cannot change them") {
+    auto& prefs = mc2::options::runtimePreferences();
+    const auto own = prefs;
+    prefs.GameDifficulty = 2; prefs.useUnlimitedAmmo = false;
+    adoptSettings(0, 1);
+    CHECK(prefs.GameDifficulty == 0); CHECK(prefs.useUnlimitedAmmo);
+    prefs.GameDifficulty = 3; prefs.useUnlimitedAmmo = false; // the options screen applied something mid-match
+    enforceSettings();
+    CHECK(prefs.GameDifficulty == 0); CHECK(prefs.useUnlimitedAmmo);
+    adoptSettings(1, 0); // a second adoption keeps the first saved originals
+    restoreSettings();
+    CHECK(prefs.GameDifficulty == 2); CHECK_FALSE(prefs.useUnlimitedAmmo);
+    CHECK_FALSE(savedSettings);
+    restoreSettings(); // no match: nothing to restore
+    CHECK(prefs.GameDifficulty == 2);
+    prefs = own;
+}
+TEST_CASE("NetRuntime/an MP match never reads the key; solo keeps its path") {
+    CHECK_FALSE(enabled);
+    CHECK_FALSE(requestMovieSkip());   // the caller then ends the movie itself
+    CHECK_FALSE(movieSkipAgreed());
+    enabled = true;
+    CHECK(requestMovieSkip());          // no barrier yet: swallowed, never reaches the camera
+    CHECK_FALSE(movieSkipAgreed());
+    enabled = false;
 }
 #endif
 }
