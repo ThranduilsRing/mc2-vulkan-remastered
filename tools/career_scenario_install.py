@@ -16,7 +16,7 @@ from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 SEED = os.environ.get("MC2_CAREER_SEED", r"A:\mc2-seed\_lean-seed")
 CARVER = os.environ.get("MC2_CAREER_CARVER", r"A:\Games\mc2-opengl\mc2-win64-v0.4\mods\carver-v-marik-intervention-4d783818")
-ROOT = os.environ.get("MC2_CAREER_SCENARIO_ROOT", os.path.join(SCRATCH_ROOT, "career-scenario", "ci"))
+ROOT = os.path.normpath(os.environ.get("MC2_CAREER_SCENARIO_ROOT", os.path.join(SCRATCH_ROOT, "career-scenario", "ci")))   # mklink refuses forward slashes
 
 
 def junction(link, target):
