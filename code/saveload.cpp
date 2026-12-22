@@ -727,7 +727,8 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 			mc2::save::fitStringValue(campaignText, "ModDeps").value_or("<missing>"));
 		MC2_LOG(Io, Info, "save identity side=running MissionName=\"{}\" ActiveMod=\"{}\" ModDeps=\"{}\"",
 			mc2::fmt::safe(missionFileName), modNow, depsNow);
-		if (!mc2::save::savedIdentityMatches(missionText, missionFileName, campaignText, modNow, depsNow)) {
+		const std::string careerNow = LogisticsData::instance ? LogisticsData::instance->career.saveName : std::string();
+		if (!mc2::save::savedIdentityMatches(missionText, missionFileName, campaignText, modNow, depsNow, careerNow)) {
 			mc2::fmt::print_err("[SAVE v2] event=reject reason=other_mission running={} file={}\n", mc2::fmt::safe(missionFileName), mc2::fmt::safe(loadFileName));
 			f.incompatibleSave = true;
 			f.otherMissionRefused = true;

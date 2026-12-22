@@ -24,6 +24,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include "economy_rules.h"
 #include "campaign_economy.h"
 #include "career_state.h"
+#include "career_content.h"
 #include "career_launch.h"
 #include "career_repair.h"
 #include "career_salvage.h"
@@ -278,16 +279,22 @@ public:
 	// false (and a logged error) when the campaign file is missing or unusable; missing file: no state change
 	bool				startNewCampaign( mc2::czstring fileName = "campaign");
 
-	// Career (GAMEPLAY-18.5, B2; code/logisticsdata_career.cpp). The company plays the mounted Carver V campaign: startCareer starts it
-	// the stock way, then every contract launch is a campaign setCurrentMission, never the solo reset path, so pilots, mechs and C-bills
+	// Career (GAMEPLAY-18.5, B2; code/logisticsdata_career.cpp). The company plays a campaign: the mounted one in its own order, or the
+	// career's own home campaign, whose slot takes one map after the other (item 1060). startCareer starts it the stock way, then every
+	// contract launch picks a mission of that campaign, never the solo reset path, so pilots, mechs and C-bills
 	// carry over between missions. Empty string = done; otherwise the reason it was refused (nothing changed). The rules are the
 	// player's Game Rules, applied as the New Campaign menu path does (startNewCampaign, then setRules).
 	std::string			startCareer( std::string company, const mc2::rules::GameRules& rules,
 							 mc2::career::Order order = mc2::career::Order::campaign );   // random: GAMEPLAY-18.12
-	std::vector<mc2::career::Contract> careerOffers();          // in order: qualified Carver V missions the campaign offers now
-	bool				ensureCareerRoster();                       // a random company with nothing to deploy gets the starter lance; false = still none
+	std::vector<mc2::career::Contract> careerOffers();          // the contracts the company can pick now, best first
+	bool				isHomeCampaign() const;                     // the running campaign is the career's own (data/campaign/mc2career.fit)
+	std::expected<void, long> setContractMission( const std::string& missionName );   // home campaign only: this map becomes the current mission
+	static std::string	quickSavePath();                            // the in-mission quick save's file: every career has its own
+	bool				ensureCareerRoster();                       // a company that flies its own mechs and has none gets the starter lance; false = still none
 	bool				careerBoardEntry();                         // hub, every board frame: the starter grant, retried only when the roster facts changed
 	void				saveHubTransaction();                       // autosave after a successful hub transaction; sets hubSaveFailed
+	mc2::career::Ground	careerGround() const;                       // the campaign and mod the running company's contracts belong to
+	std::vector<mc2::career::Contract> homeOffers();             // careerOffers of an ALL MAPS company
 	std::string			acceptCareerContract( const mc2::career::Contract& offer );   // freeze the picked offer and save it ("" = done)
 	std::string			hubSavePath();                              // the file a hub transaction saves to
 	std::string			cancelCareerContract();                     // drops a frozen, not yet launched contract back to the board

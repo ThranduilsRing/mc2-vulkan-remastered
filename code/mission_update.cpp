@@ -271,9 +271,7 @@ void Mission::updateTickClock(bool advanceTime) {
 	if (mc2::net::active()) saveInMissionSave = loadInMissionSave = false;
 	if (saveInMissionSave)
 	{
-		char savegame_path[1024];
-		S_snprintf(savegame_path, sizeof(savegame_path)/sizeof(savegame_path[0]), "%s" PATH_SEPARATOR "testgame.ims", savePath);
-		save(savegame_path);
+		save(LogisticsData::quickSavePath().c_str());
 		saveInMissionSave = false;
 	}
 

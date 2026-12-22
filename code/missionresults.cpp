@@ -142,6 +142,13 @@ void MissionResults::end()
 {
 	//Need to save the game here so salvage and pilot promotion get saved as well!
 	// Pity we never call ::end!
+	// A career saves to its own file only: the name below is made from the mission, so it would replace a normal campaign's save of the same map.
+	if ( LogisticsData::instance->career.active() )
+	{
+		if ( !MPlayer )
+			LogisticsData::instance->saveHubTransaction();
+		return;
+	}
 	const std::string pMissionName = LogisticsData::instance->getLastMission();
 
 	if ( !pMissionName.empty() && !LogisticsData::instance->isSingleMission() && !LogisticsData::instance->campaignOver() && !MPlayer )

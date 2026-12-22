@@ -875,6 +875,24 @@ std::expected<void, long> LogisticsData::setCurrentMissionAnyStage( mc2::czstrin
 	return result;
 }
 
+bool LogisticsData::isHomeCampaign() const
+{
+	return missionInfo && missionInfo->isHomeCampaign();
+}
+
+std::expected<void, long> LogisticsData::setContractMission( const std::string& missionName )
+{
+	auto result = missionInfo->setContractMission( missionName );
+	if ( result )
+	{
+		if ( !s_smartLoad || m_phaseBComplete ) {
+			updateAvailability();
+		}
+		resourcePoints = missionInfo->getCurrentRP();
+	}
+	return result;
+}
+
 std::expected<void, long> LogisticsData::setCurrentMission( mc2::czstring missionName )
 {
 	auto result = missionInfo->setNextMission( missionName );

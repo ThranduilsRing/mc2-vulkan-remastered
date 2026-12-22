@@ -1,11 +1,13 @@
 // LogisticsData: the career adapter (GAMEPLAY-18.5): start a career company, offer the campaign's qualified missions, launch a contract.
-// A career company plays the mounted Carver V campaign the stock way: startCareer = startNewCampaign once; each contract launch =
-// setCurrentMission on the campaign. The solo path (single-mission setup,
+// A career company plays a campaign the stock way: startCareer = startNewCampaign once; each contract launch = setCurrentMission on the
+// mounted campaign, or setContractMission on the career's own (ALL MAPS, item 1060). The solo path (single-mission setup,
 // which resets the roster) is never used, so pilots, mechs and C-bills carry over between missions; career.funds is a mirror of the
 // logistics C-bills (owner pick 12-17 11:34, GAMEPLAY-18.1 B decision 1). Front end only: nothing here runs inside a mission.
 #include "logisticsdata_internal.h"
+#include "career_catalog.h"
 #include "career_content.h"
 #include "career_contracts.h"
+#include "career_home.h"
 #include "career_launch.h"
 #include "career_roster.h"
 #include "career_repair.h"
@@ -18,7 +20,41 @@
 #include "Platform/NativeFile.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
+#include <limits>
+
+namespace {
+// The name of a company's save files. Taken = a save or a quick save of that name exists, or the folder cannot be asked.
+std::string newSaveName( std::string_view company )
+{
+	return mc2::career::freeSaveName( company, []( const std::string& name ) {
+		for ( const char* ext : { ".fit", ".ims" } )
+		{
+			std::error_code ec;
+			if ( std::filesystem::exists( std::string( savePath ) + PATH_SEPARATOR + name + ext, ec ) || ec ) return true;   // path-audit: loose-only; the player's save folder
+		}
+		return false;
+	} );
+}
+const char* orderName( mc2::career::Order order )
+{
+	return order == mc2::career::Order::allMaps ? "all_maps" : order == mc2::career::Order::random ? "random" : "campaign";
+}
+}  // namespace
+
+std::string LogisticsData::quickSavePath()
+{
+	return std::string( savePath ) + PATH_SEPARATOR + ( instance ? mc2::career::quickSaveName( instance->career ) : std::string( mc2::career::stockQuickSave ) ) + ".ims";
+}
+
+// What the running company's contracts are qualified against: its campaign, and the mod mounted with it (none for the home campaign).
+mc2::career::Ground LogisticsData::careerGround() const
+{
+	namespace cr = mc2::career;
+	if ( career.order == cr::Order::allMaps ) return { {}, std::string( cr::homeCampaign ) };
+	return { PlayerFrontEnd::activeModId(), missionInfo ? cr::campaignStem( getCampaignName() ) : std::string() };
+}
 
 mc2::career::RosterFacts LogisticsData::careerRoster()
 {
@@ -41,28 +77,36 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 	namespace cr = mc2::career;
 	if ( career.active() ) return "a career is already running in this save";
 	if ( !careerRaw.empty() || careerRawLost ) return "this save holds career data this build cannot read; it is kept unchanged";
-	if ( PlayerFrontEnd::activeModId() != cr::carverMod ) return "select the Carver V - Marik Intervention campaign mod first";
 	if ( company.empty() || !cr::textOk( company ) ) return "the company name cannot be saved";
-	if ( cr::approvedSources( cr::qualifyMounted() ).empty() ) return "no Carver V mission qualifies for a career";
+	const auto ground = cr::mountedGround( order );
+	if ( !ground ) return ground.error();
+	if ( order == cr::Order::allMaps )
+	{
+		if ( PlayerFrontEnd::activeModId() != ground->mod ) return "a campaign mod is still mounted over the base game";
+		if ( cr::baseMaps().listed.empty() ) return "no map can be played alone; see the log";
+	}
+	else if ( cr::approvedSources( cr::qualifyMounted( *ground ) ).empty() ) return "no mission of the campaign " + ground->campaign + " can be offered; see the log";
+	std::string saveName = newSaveName( company );
+	if ( saveName.empty() ) return "no save name is free for this company; delete an old career save";
 	// startNewCampaign clears career + careerRaw (a new campaign is a new save) and sets the campaign's opening roster and C-bills.
-	if ( !startNewCampaign( std::string( cr::carverCampaign ).c_str() ) ) return "the Carver V campaign could not be started";
+	if ( !startNewCampaign( ground->campaign.c_str() ) ) return "the campaign " + ground->campaign + " could not be started";
 	setRules( rules );
 	if ( !career.start( std::move( company ), getCBills(), order ) ) return "the company could not be started";
-	// A random company skips the opening mission that supplies the authored units: it starts with the stock lance, or is not started.
-	if ( career.order == cr::Order::random && !ensureCareerRoster() )
+	career.saveName = std::move( saveName );
+	// A random or ALL MAPS company has no opening mission that supplies authored units: it starts with the stock lance, or is not started.
+	if ( career.order != cr::Order::campaign && !ensureCareerRoster() )
 	{
 		career = {};
 		return "the company could not be started: the campaign has no pilot and mech to build a starting lance from";
 	}
 	const auto roster = careerRoster();
 	MC2_LOG(Core, Info, "[CAREER v1] event=start company=\"{}\" campaign={} order={} seed={} pilots={} mechs={} cbills={}", career.company,
-		cr::carverCampaign, career.order == cr::Order::random ? "random" : "campaign", career.seed, roster.pilots.size(), roster.mechs.size(),
-		roster.cbills);
+		ground->campaign, orderName( career.order ), career.seed, roster.pilots.size(), roster.mechs.size(), roster.cbills);
 	saveHubTransaction();
 	return {};
 }
 
-// GAMEPLAY-18.3 r6: the starter lance for a random company: the cheapest stock BattleMechs, each seated with a pilot that is alive and free,
+// GAMEPLAY-18.3 r6: the starter lance for a random or ALL MAPS company: the cheapest stock BattleMechs, each seated with a pilot that is alive and free,
 // and put in the force group. The campaign's purchase file may list no pilot at all (Carver V's opening purchase file does not), so a pilot
 // the campaign has not made available joins as a default pilot of the company (the hired-pilot set: it stays on the roster and in the save).
 // Idempotent: the grant is planned first, and when it cannot make the roster deployable nothing is changed.
@@ -114,7 +158,7 @@ bool LogisticsData::ensureCareerRoster()
 bool LogisticsData::careerBoardEntry()
 {
 	namespace cr = mc2::career;
-	if ( !career.active() || career.order != cr::Order::random ) return true;   // campaign order: the authored opening mission supplies its units
+	if ( !career.active() || career.order == cr::Order::campaign ) return true;   // campaign order: the authored opening mission supplies its units
 	if ( cr::rosterDeployable( careerRoster() ) ) return true;
 	std::string facts = std::format( "{}|{}", inventory.size(), std::count_if( variants.begin(), variants.end(), []( const auto& v ) { return v->isAvailable(); } ) );
 	for ( const auto& pilot : pilots )
@@ -146,16 +190,18 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 {
 	namespace cr = mc2::career;
 	if ( !career.active() || !missionInfo ) return {};
-	const auto catalog = cr::approvedSources( cr::qualifyMounted() );
-	// Never offer what the roster cannot deploy; the opening mission quickstarts its own authored units (PlayLogistics = FALSE), so it
-	// needs none. Pure read (called every frame): the starter grant runs at start and on board entry only.
+	// Never offer what the roster cannot deploy; a mission that quickstarts its own authored units (PlayLogistics = FALSE) needs none.
+	// Pure read: the starter grant runs at start and on board entry only.
 	const bool deployable = cr::rosterDeployable( careerRoster() );
+	if ( career.order == cr::Order::allMaps ) return deployable ? homeOffers() : std::vector<cr::Contract>{};
+	const auto catalog = cr::approvedSources( cr::qualifyMounted( careerGround() ) );
 	if ( career.order == cr::Order::random ) return deployable ? cr::RandomContractGenerator( catalog ).offers( career ) : std::vector<cr::Contract>{};   // GAMEPLAY-18.12
 	std::vector<std::string> available;
 	const char* names[64];
 	long count = 64;
 	if ( getAvailableMissions( names, count ) == 0 )   // bounds-checked: empty once the campaign is over
-		for ( long i = 0; i < count && i < 64; ++i ) available.emplace_back( names[i] ? names[i] : "" );
+		for ( long i = 0; i < count && i < 64; ++i )
+			if ( names[i] && missionInfo->isMissionOpen( names[i] ) ) available.emplace_back( names[i] );   // not a finale the campaign still hides
 	// A campaign company past the opening (won, or no longer offered by the campaign: an older save's won list can be empty) that lost every
 	// mech or pilot is still offered its next contract: that mission plays logistics, as in the stock campaign (the mech bay's BUY follows the
 	// mission's PlayPurchasing: off for acb_carver_02-04, on from 05).
@@ -169,27 +215,52 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 	return board;
 }
 
+// ALL MAPS: three maps of the base game, each qualified as it is on the disk now (the FIT and PAK digests are made for these three only).
+std::vector<mc2::career::Contract> LogisticsData::homeOffers()
+{
+	namespace cr = mc2::career;
+	double lightest = std::numeric_limits<double>::max();
+	for ( const auto& mech : inventory )
+		if ( !isVehicleUnit( mech.get() ) ) lightest = std::min( lightest, static_cast<double>( mech->getMaxWeight() ) );
+	std::vector<cr::Contract> board;
+	for ( auto& offer : cr::allMapsBoard( career, cr::baseMaps().listed, lightest ) )
+	{
+		const auto fresh = cr::qualifyMountedMission( careerGround(), offer.source.mission );
+		if ( !fresh.source.approved )
+		{
+			MC2_LOG(Core, Warn, "[CAREER v1] event=offer_dropped mission={} reason=\"{}\"", offer.source.mission, fresh.reason);
+			continue;
+		}
+		offer.source.fingerprint = fresh.source.fingerprint;
+		offer.source.approved = true;
+		board.push_back( std::move( offer ) );
+	}
+	return board;
+}
+
 std::string LogisticsData::launchCareerContract()
 {
 	namespace cr = mc2::career;
 	if ( career.phase != cr::Phase::ready || !career.contract ) return "no contract is ready to launch";
 	const std::string mission = career.contract->source.mission;
-	const auto fresh = cr::qualifyMountedMission( mission );
-	// Random order (GAMEPLAY-18.12): any qualified mission the company has not won is on offer, in any campaign stage.
+	const auto fresh = cr::qualifyMountedMission( careerGround(), mission );
+	// Random order (GAMEPLAY-18.12): any qualified mission the company has not won is on offer, in any campaign stage. ALL MAPS: a map comes
+	// back when nearly everything is won, so the picked one is always on offer.
 	const bool random = career.order == cr::Order::random;
-	const bool offered = random ? !cr::hasWon( career, mission ) : getMissionAvailable( mission.c_str() );
+	const bool allMaps = career.order == cr::Order::allMaps;
+	const bool offered = allMaps || ( random ? !cr::hasWon( career, mission ) : missionInfo && missionInfo->isMissionOpen( mission.c_str() ) );
 	if ( auto why = cr::launchRefusal( career, fresh.source, offered ); !why.empty() )
 	{
 		MC2_LOG(Core, Warn, "[CAREER v1] event=launch_refused mission={} reason=\"{}\" qualify=\"{}\"", mission, why, fresh.reason);
 		return why;
 	}
 	const auto before = careerRoster();
-	if ( !( random ? setCurrentMissionAnyStage( mission.c_str() ) : setCurrentMission( mission.c_str() ) ) )
-		return "the campaign refused the mission";
+	if ( !( allMaps ? setContractMission( mission ) : random ? setCurrentMissionAnyStage( mission.c_str() ) : setCurrentMission( mission.c_str() ) ) )
+		return allMaps ? "the map cannot be opened" : "the campaign refused the mission";
 	if ( !career.launch( fresh.source ) ) return "the contract could not be launched";
 	const auto after = careerRoster();
 	const bool kept = cr::rosterKept( before, after );
-	MC2_LOG(Core, Info, "[CAREER v1] event=launch mod={} mission={} fingerprint={} contract={}", fresh.source.mod, mission,
+	MC2_LOG(Core, Info, "[CAREER v1] event=launch mod={} mission={} fingerprint={} contract={}", fresh.source.mod.empty() ? "-" : fresh.source.mod, mission,
 		fresh.source.fingerprint, career.contract->id);
 	MC2_LOG(Core, Info, "[CAREER v1] event=roster pilots={} mechs={} cbills_before={} cbills={} kept={}", after.pilots.size(),
 		after.mechs.size(), before.cbills, after.cbills, kept ? 1 : 0);
@@ -232,6 +303,8 @@ void LogisticsData::careerDebrief( bool won )
 		MC2_LOG(Core, Error, "[CAREER v1] event=debrief_refused contract={} played={}", id, played);
 		return;
 	}
+	// The home campaign's next contract is another mission: drop weight bought for this one is spent, also when it was lost.
+	if ( !result.won && isHomeCampaign() ) missionInfo->clearDropWeight();
 	MC2_LOG(Core, Info, "[CAREER v1] event=debrief contract={} mission={} played={} won={} mechs={} fees={} cbills={}", id,
 		career.contract->source.mission, played, result.won ? 1 : 0, damage.size(), result.fees, getCBills());
 }
@@ -250,8 +323,8 @@ std::string LogisticsData::settleCareer()
 	// The campaign already paid this mission's objectives into the C-bills (setMissionCompleted). The contract's own pay and fees (both
 	// 0 in career B) go into the same ledger once, here; career.funds then mirrors the ledger (B decision 1: one money source).
 	const long id = career.contract->id;
-	const long delta = career.settlementDelta();
 	const long before = getCBills();
+	const long delta = career.settlementDelta( before );   // ALL MAPS: repairs take what is there, never more
 	auto trial = career;
 	if ( !trial.settle( id, before + delta ) ) return "the contract cannot be settled: a save bound would be passed";
 	if ( delta > 0 ) addCBills( static_cast<int>( delta ) );
@@ -377,16 +450,12 @@ std::string LogisticsData::travelCareer( std::string_view to )
 	return {};
 }
 
-// The save's file stem. A loaded career has no last mission (loading clears it): it saves under the campaign's current mission, or the
-// company name. Same autosave naming as MissionResults::end.
+// The save's file stem: the company's own, picked at its start. A company from a save of an older build gets one at its first save; its old
+// files stay as they are. "" = no name is free.
 std::string LogisticsData::hubSavePath()
 {
-	const std::string last = mc2::career::hubSaveStem( getLastMission(), getCurrentMission(), career.company );
-	char name[256];
-	cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
-	char fullName[256];
-	sprintf( fullName, name, last.c_str() );
-	return fullName;
+	if ( career.active() && career.saveName.empty() ) career.saveName = newSaveName( career.company );
+	return career.saveName;
 }
 
 // Every hub transaction saves itself when it succeeds (the UI cannot forget one); a failed write leaves hubSaveFailed set for the window to tell.
@@ -396,11 +465,16 @@ void LogisticsData::saveHubTransaction()
 }
 
 // A hub transaction (settlement, jump, hire, sale) is saved the moment it succeeds: the hub's menu has Save disabled, so quitting after it
-// would lose it. Same file the mission-end autosave writes (MissionResults::end), staged, so a failed write keeps the previous save.
+// would lose it. MissionResults::end saves a career here too. Staged, so a failed write keeps the previous save.
 bool LogisticsData::autosaveCareerHub()
 {
 	if ( !career.active() || isSingleMission() || MPlayer ) return false;
 	const std::string saveName = hubSavePath();
+	if ( saveName.empty() )
+	{
+		MC2_LOG(Core, Error, "[CAREER v1] event=hub_autosave_failed reason=\"no free save name\"");
+		return false;
+	}
 	FullPathFileName path;
 	path.init( savePath, saveName.c_str(), ".fit" );
 	mc2::platform::CreateSaveDirectory( savePath );

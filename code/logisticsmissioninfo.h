@@ -20,6 +20,7 @@ LogisticsMissionInfo.h			: Interface for the LogisticsMissionInfo component.
 #include "game_rules.h"
 #include "economy_rules.h"
 #include "dropweight_rules.h"
+#include "career_home.h"
 
 inline constexpr int MAX_PLAYER_NAME_LENGTH = 64;
 
@@ -38,8 +39,11 @@ class LogisticsMissionInfo
 		
 		
 		std::expected<void, long> init( FitIniFile& file ); // init campaign
-		void save( FitIniFile& file );
-		std::expected<void, long> load( FitIniFile& file );// init previously saved stuff
+		// homeLabel: what the Load list shows for a save on the career's home campaign; nullopt = the current mission (every other save).
+		void save( FitIniFile& file, const std::optional<mc2::career::SaveLabel>& homeLabel = std::nullopt );
+		// init previously saved stuff. contractMission: the base-game map of the save's career contract ("" = none). It goes into the home
+		// campaign's slot before the current mission and its bought drop weight are worked out; a map that is gone leaves the placeholder.
+		std::expected<void, long> load( FitIniFile& file, const std::string& contractMission = {} );
 
 
 		long getAvailableMissions( const char** missions, int& numberOfEm );
@@ -58,6 +62,18 @@ class LogisticsMissionInfo
 		// without campaign progression. Sets currentStage + currentMission.
 		std::expected<void, long> setMissionAnyStage( mc2::czstring missionName );
 		void setMissionComplete( );
+
+		// The career's home campaign (data/campaign/mc2career.fit): its first slot is replaced in place by the contract's map. Roster, C-Bills and
+		// the second (hidden) slot stay, so the campaign is never a solo mission and never over. Refused, with nothing changed, on any other
+		// campaign and for a file the briefing cannot read.
+		bool isHomeCampaign() const;
+		std::expected<void, long> setContractMission( const std::string& missionFileName );
+		bool contractIs( std::string_view missionFileName ) const;	// the home campaign's first slot holds this map
+		// The current stage offers this mission: listed, not completed, not hidden (getMissionAvailable ignores hidden).
+		bool isMissionOpen( mc2::czstring missionName ) const;
+		// The mission's file opens and has every text readMissionInfo stops the game on when it is missing.
+		static bool missionReadable( const std::string& missionFileName );
+		void clearDropWeight() { dropWeight = {}; }	// the mission it was bought for is over (lost): nothing is left to refund
 
 		std::optional<long> getCurrentLogisticsTuneId();
 
