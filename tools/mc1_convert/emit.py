@@ -107,8 +107,8 @@ def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem
     original = blocks(template_fit)
     sel = {k: original[k] for k in KEEP_BLOCKS}
     x, y = start
-    # TODO(mc1-169): settle +45 versus -45 with one laptop capture against the owner reference.
-    for k, v in (("PositionX", x), ("PositionY", y), ("StartRotation", 45), ("NewScale", 0.6)):
+    # MC1 looks from -135 (235, owner reference MC1-PARITY-1221)
+    for k, v in (("PositionX", x), ("PositionY", y), ("StartRotation", -135), ("NewScale", 0.6)):
         sel["cameras"] = set_field(sel["cameras"], k, v)
     half = side * 64
     for k, v in (("TerrainMinX", -half), ("TerrainMinY", half)):
