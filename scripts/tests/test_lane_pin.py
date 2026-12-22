@@ -158,6 +158,41 @@ def test_the_holder_of_a_shared_lock_is_never_idle():
     assert wanted([lane], held=lambda pid: True) == {} and wanted([lane]) == {500: IDLE}
 
 
+MAIN_CHECK = f"pythonw {BUNDLE}main_red_alarm.py --root A:/Games/mc2-maintools user-run --log A:/Games/mc2-ops/state/main-verify-task.log"
+BOARD = f"pythonw {BUNDLE}main_red_alarm.py suites --jobs 2 --one-by-one scripts/run_scripts_tests.py"
+
+
+def test_a_check_of_main_that_blocks_merges_is_not_idle_and_its_hourly_board_is():
+    """12-22 02:52: main had no record, merges were blocked, and the check that would free them ran at idle priority under seven busy lanes."""
+    pool = "A:\\mc2-tmp\\wt-pool-11"
+    procs = [P(800, 1, "pythonw.exe", MAIN_CHECK, "A:\\Games\\mc2-maintools", prio=IDLE),
+             P(801, 800, "pythonw.exe", "pythonw tools/box_run.py --gpu auto -- build unit smoke-lite", pool, prio=IDLE),
+             P(802, 801, "ninja.exe", "ninja -j6 mc2", pool, prio=IDLE),
+             P(810, 800, "pythonw.exe", BOARD, pool, prio=BELOW),
+             P(811, 810, "python.exe", "python -m pytest scripts/tests/test_x.py", pool, prio=BELOW)]
+    assert wanted(procs) == {800: BELOW, 801: BELOW, 802: BELOW, 810: IDLE, 811: IDLE}
+    assert lp.merge_builds(procs)   # so the compile cache server is not idle either
+
+
+@pytest.mark.parametrize("cmd,kind", [(MAIN_CHECK, True), (BOARD, False), ("python tools/main_red_alarm.py push --tooling-only", True),
+                                      ("python tools/main_red_alarm.py --log main-verify.log check", None), ("python tools/pc_run.py -- verify", None)])
+def test_main_check(cmd, kind):
+    assert lp.main_check(cmd) is kind
+
+
+@pytest.mark.parametrize("above,cls", [([MAIN_CHECK], BELOW), ([BOARD, MAIN_CHECK], IDLE), (["claude.exe"], IDLE)])
+def test_a_build_started_by_a_check_of_main_starts_below_normal(monkeypatch, above, cls):
+    psutil = sys.modules["psutil"]
+    psutil.Error = OSError
+    parents = [type("Q", (), {"cmdline": lambda self, c=c: c.split()})() for c in above]
+    psutil.Process = lambda *a: type("Me", (), {"parents": lambda self: parents})()
+    monkeypatch.setenv("MC2_MERGE_PRIORITY", "0")
+    monkeypatch.setattr(lp.console_child, "set_own_class", lambda c: True)
+    monkeypatch.setattr(lp.console_child, "holds_priority", lambda pid: False)
+    assert lp.set_class() == cls
+    assert (os.environ["MC2_MERGE_PRIORITY"] == "1") is (cls == BELOW)
+
+
 def test_a_program_whose_dead_parents_pid_we_reuse_is_not_ours():
     ours = P(700, 1, "python.exe", "python tools/pc_run.py -- unit", LANE, prio=NORMAL)
     child, owners = P(701, 700, "link.exe", prio=NORMAL), P(702, 700, "photoshop.exe", prio=NORMAL)
