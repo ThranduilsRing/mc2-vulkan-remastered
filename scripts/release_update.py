@@ -267,8 +267,11 @@ def plan_update(prior: dict[str, Member], current: dict[str, Member], head: dict
         else:
             loose[member.name] = (member.archive, member.name)
 
+    def from_elsewhere(key: str, member: Member) -> bool:
+        return key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name)
+
     for key, member in sorted(current.items()):
-        if key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name):
+        if from_elsewhere(key, member):
             continue
         if all(key in state and (state[key].size, state[key].crc) == (member.size, member.crc) for state in states):
             continue
@@ -277,7 +280,7 @@ def plan_update(prior: dict[str, Member], current: dict[str, Member], head: dict
     tree = release_asset_guard.TREE_MAKER_PREFIX
     if any(name.casefold().startswith(tree) for name in (*loose, *packed)):
         for key, member in sorted(current.items()):
-            if key.startswith(tree) and member.name not in loose and member.name not in packed:
+            if key.startswith(tree) and not from_elsewhere(key, member) and member.name not in loose and member.name not in packed:
                 place(member)
     for name, data in sorted(head.items()):
         if any(name.casefold() not in state or (state[name.casefold()].size, state[name.casefold()].crc) != (len(data), zlib.crc32(data)) for state in states):

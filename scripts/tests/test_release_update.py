@@ -204,9 +204,10 @@ def test_verify_respects_existing_loose_file(cut):
 def test_a_tree_maker_set_ships_whole_so_the_guard_can_check_it_against_its_manifest(cut):
     tree = {"data/tree_maker/manifest.json": b"m", "data/tree_maker/models.json": b"{}", "data/tree_maker/oak.glb": b"G"}
     make_zip(cut.prior / "mc2-base-pt1.zip", tree)
-    make_zip(cut.current / "mc2-base-pt1.zip", tree | {"data/tree_maker/models.json": b"[]"})
+    make_zip(cut.current / "mc2-base-pt1.zip", tree | {"data/tree_maker/models.json": b"[]", "data/tree_maker/.gitignore": b"*"})
     plan = ru.plan_update(ru.index_prior(cut.prior), ru.index_current(cut.current), {}, cut.engine)
     assert set(plan.loose) >= set(tree) and not plan.packed   # loose: the base holds every one of them loose
+    assert "data/tree_maker/.gitignore" not in plan.loose      # the whole set, never the metadata the first pass skips
     make_zip(cut.current / "mc2-base-pt1.zip", tree)
     plan = ru.plan_update(ru.index_prior(cut.prior), ru.index_current(cut.current), {}, cut.engine)
     assert not any(n.startswith("data/tree_maker/") for n in plan.loose)
