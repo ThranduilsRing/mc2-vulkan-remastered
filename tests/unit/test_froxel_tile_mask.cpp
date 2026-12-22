@@ -6,6 +6,7 @@
 #include <fstream>
 #include <filesystem>
 #include <random>
+#include <limits>
 #include <span>
 #include <sstream>
 #include <string>
@@ -104,4 +105,68 @@ TEST_CASE("FroxelTileMask/the shader keeps the loop and rect test the mask is pr
     CHECK(s.find("int k = firstbitlow(tileBits);") !=std::string::npos);
     CHECK(s.find("tileBits &= tileBits - 1u;") != std::string::npos);
     CHECK(s.find("if (ndc.x < r.x || ndc.y < r.y || ndc.x > r.z || ndc.y > r.w) continue;") != std::string::npos);
+}
+
+namespace {
+void oldTileMasks(std::span<const ShaftCone> cones, int w, int h, std::span<uint32_t> out) {
+    const uint32_t tx = shaftTilesX(w), ty = static_cast<uint32_t>((h + kShaftTilePx - 1) / kShaftTilePx);
+    size_t word = 0;
+    for (uint32_t y = 0; y < ty; ++y) {
+        const float y0 = (static_cast<float>(y * kShaftTilePx) - 2.0f) / static_cast<float>(h) * 2.0f - 1.0f;
+        const float y1 = (static_cast<float>((y + 1) * kShaftTilePx) + 2.0f) / static_cast<float>(h) * 2.0f - 1.0f;
+        for (uint32_t x = 0; x < tx; ++x) {
+            const float x0 = (static_cast<float>(x * kShaftTilePx) - 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
+            const float x1 = (static_cast<float>((x + 1) * kShaftTilePx) + 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
+            uint32_t bits = 0;
+            for (size_t k = 0; k < cones.size(); ++k) {
+                const float* r = cones[k].rect;
+                const bool outside = r[2] < x0 || r[0] > x1 || r[3] < y0 || r[1] > y1;
+                if (!outside) bits |= 1u << k;
+            }
+            out[word++] = bits;
+        }
+    }
+}
+}
+
+TEST_CASE("FroxelTileMask/row and column masks equal the old loop word for word") {
+    std::mt19937 rng(984);
+    std::uniform_real_distribution<float> u(-2.0f, 2.0f);
+    const int sizes[][2] = {{1, 1}, {17, 33}, {75, 41}, {1920, 1080}, {4096, 2160}, {4097, 2161}, {65537, 1}};
+    for (const auto& size : sizes) {
+        const int w = size[0], h = size[1];
+        std::vector<uint32_t> expected(shaftTileCount(w, h)), actual(expected.size());
+        for (int sample = 0; sample < 1000; ++sample) {
+            std::vector<ShaftCone> cones(sample % 33);
+            for (auto& c : cones) {
+                const float a = u(rng), b = u(rng), d = u(rng), e = u(rng);
+                c = coneRect(std::min(a, d), std::min(b, e), std::max(a, d), std::max(b, e));
+            }
+            // Each NaN bound independently, including the high lamp bit.
+            if (cones.size() == 32) {
+                for (int bound = 0; bound < 4; ++bound) {
+                    cones[28 + bound] = coneRect(-2, -2, 2, 2);
+                    cones[28 + bound].rect[bound] = std::numeric_limits<float>::quiet_NaN();
+                }
+            }
+            oldTileMasks(cones, w, h, expected);
+            buildShaftTileMasks(cones, w, h, actual);
+            REQUIRE(actual == expected);
+        }
+    }
+}
+
+TEST_CASE("FroxelTileMask/no lamp scan inside the tile output loop") {
+    std::ifstream in(std::filesystem::path(MC2_FROXEL_SOURCE_ROOT) / "GameOS/gameos/vulkan_post_fog_native.cpp");
+    std::stringstream stream; stream << in.rdbuf();
+    const std::string source = stream.str();
+    const auto begin = source.rfind("void buildShaftTileMasks(");
+    REQUIRE(begin != std::string::npos);
+    const auto end = source.find("\n}\n", begin);
+    REQUIRE(end != std::string::npos);
+    const auto body = source.substr(begin, end - begin);
+    // Structural performance regression: the base implementation scans lamps here.
+    const auto loop = body.find("for (; x < cached; ++x)");
+    REQUIRE(loop != std::string::npos);
+    CHECK(body.substr(loop).find("cones.size()") == std::string::npos);
 }
