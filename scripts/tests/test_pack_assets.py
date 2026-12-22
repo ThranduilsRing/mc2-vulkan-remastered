@@ -774,6 +774,54 @@ def test_apply_clone_with_a_bad_pack_leaves_no_partial_clone(tmp_path):
     assert _install_files(seed) == {'data/a.tga': b'loose', 'data/b.ini': b'b'}
 
 
+@pytest.mark.parametrize('fault', ['unlistable', 'linked'])
+def test_apply_clone_fails_when_it_would_leave_a_folder_out(tmp_path, monkeypatch, capsys, fault):
+    """os.walk says nothing about a folder that it cannot list or does not enter: the clone lacked its files and was called applied."""
+    import os
+    ap, src, seed = _loose_install(tmp_path)
+    folder, clone = seed / 'mods', tmp_path / 'clone'
+    if fault == 'linked':
+        (tmp_path / 'elsewhere').mkdir()
+        (tmp_path / 'elsewhere/mod.json').write_bytes(b'{}')
+        if os.name == 'nt':
+            import _winapi
+            _winapi.CreateJunction(str(tmp_path / 'elsewhere'), str(folder))
+        else:
+            folder.symlink_to(tmp_path / 'elsewhere', target_is_directory=True)
+    else:
+        folder.mkdir()
+        real = os.scandir
+
+        def scandir(path='.'):
+            if Path(path) == folder:
+                raise PermissionError(13, 'denied', str(path))
+            return real(path)
+        monkeypatch.setattr(os, 'scandir', scandir)
+    assert ap.main([str(clone), str(src), '--clone-from', str(seed)]) == 1
+    out = capsys.readouterr().out
+    assert 'FAIL' in out and 'mods' in out and 'applied' not in out
+    assert not (clone / 'paks/loose.mc2pak').exists()
+
+
+def test_apply_does_not_call_a_file_absent_that_it_may_not_look_at(tmp_path, monkeypatch, capsys):
+    """Path.is_file says False for it: the loose file was counted as absent, stayed, and overrode the new pack."""
+    import os
+    ap, src, install = _loose_install(tmp_path)
+    loose, real_stat, real_is_file = install / 'data/a.tga', os.stat, Path.is_file
+
+    def stat(path, *a, **k):
+        if str(path) == str(loose):
+            raise PermissionError(13, 'denied', str(path))
+        return real_stat(path, *a, **k)
+    with monkeypatch.context() as denied:
+        denied.setattr(os, 'stat', stat)
+        denied.setattr(Path, 'is_file', lambda self, **k: self != loose and real_is_file(self, **k))
+        assert ap.main([str(install), str(src)]) == 1
+    out = capsys.readouterr().out
+    assert 'KEEP   data/a.tga' in out and '0 already absent' in out and 'FAIL   1 superseded' in out
+    assert _install_files(install) == {'data/a.tga': b'loose', 'paks/loose.mc2pak': b'new pack'}
+
+
 def test_apply_dry_run_and_clone_print_what_they_did(tmp_path, capsys):
     ap, src, seed = _loose_install(tmp_path)
     (seed / 'data/b.ini').write_bytes(b'b')

@@ -861,6 +861,37 @@ def test_when_the_old_package_cannot_be_put_back_the_error_names_where_it_is(mod
     assert len(left) == 1 and str(left[0]) in str(failed.value) and _files(left[0]) == before
 
 
+def test_a_backup_that_may_not_be_looked_at_is_put_back_all_the_same(mods, monkeypatch):
+    """Path.exists says False for it: the swap then left the only old package under a hidden name and did not say so."""
+    out = _build(mods / "pkg")
+    before = _files(mods)
+    _rename_that_fails(monkeypatch, 2)
+    real = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda self, **k: ".bak-" not in self.name and real(self, **k))
+    with pytest.raises(PermissionError):
+        _build(out, "second", overwrite=True)
+    assert _files(mods) == before
+    assert [p.name for p in mods.iterdir()] == ["pkg"]
+
+
+def test_a_target_that_may_not_be_looked_at_is_refused_before_the_cook(mods, monkeypatch):
+    out = _build(mods / "pkg")
+    before = _files(mods)
+    target, real_exists, real_stat = out.resolve(), Path.exists, Path.stat
+
+    def stat(self, **k):
+        if self == target:
+            raise PermissionError(13, "denied", str(self))
+        return real_stat(self, **k)
+    with monkeypatch.context() as denied:
+        denied.setattr(Path, "stat", stat)
+        denied.setattr(Path, "exists", lambda self, **k: self != target and real_exists(self, **k))
+        denied.setattr(package, "_build_into", lambda *a, **k: pytest.fail("cooked for a target that it may not replace"))
+        with pytest.raises(PermissionError):
+            _build(out, "second", overwrite=True)
+    assert _files(mods) == before
+
+
 def test_a_package_that_appears_during_the_cook_is_not_replaced(mods, monkeypatch):
     real = package._build_into
     def slow(assets, stage, **k):

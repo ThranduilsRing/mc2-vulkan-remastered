@@ -19,6 +19,7 @@ import types
 import json
 import re
 import shutil
+import stat
 import copy
 import sys
 import uuid
@@ -326,10 +327,13 @@ def build_package(assets: list[ir.Asset], out, *, mod_id, name=None, description
 
 
 def _check_target(target: Path, overwrite: bool):
-    """Raise unless `target` is free, or a package folder that this build may replace."""
-    if not target.exists():
+    """Raise unless `target` is free, or a package folder that this build may replace. (Path.exists also says False for what it may not
+    look at; such a target raises here.)"""
+    try:
+        mode = target.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
         return
-    if not overwrite or not target.is_dir():
+    if not overwrite or not stat.S_ISDIR(mode):
         raise FileExistsError(f"refusing to overwrite package {target}")
     safe_rmtree.check(target, accept=("mod.json", "content/report.json"))
 
@@ -337,15 +341,21 @@ def _check_target(target: Path, overwrite: bool):
 def _swap_dir(new: Path, out: Path, bak: Path):
     """Replace `out` with the finished `new`: old -> bak, new -> out, delete bak. After a failed rename the old one is back at `out`;
     if that fails too, it stays in `bak` and the error names it."""
-    had_old = out.exists()
+    try:
+        out.stat()
+        had_old = True
+    except (FileNotFoundError, NotADirectoryError):
+        had_old = False
     try:
         if had_old:
             out.rename(bak)
         new.rename(out)
     except BaseException as failed:
-        if had_old and bak.exists():
+        if had_old:
             try:
                 bak.rename(out)
+            except FileNotFoundError:
+                pass   # the first rename failed: the old package never left `out`
             except OSError as stuck:
                 raise RuntimeError(f"cannot replace {out} ({failed}); the old package is safe in {bak}, rename it back ({stuck})") from failed
         raise
