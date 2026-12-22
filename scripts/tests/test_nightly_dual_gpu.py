@@ -23,6 +23,27 @@ def test_clean_potato_and_successful_low_quality_resampling():
     assert grade(evidence() + '[VK_RESIDENCY v1] refused=texture extent=4096x4096 fallback=resample_2048x2048\n', "7900 XTX")[0] == []
 
 
+MIB = 1024 * 1024
+
+
+def test_low_preset_ledger_within_the_policy_ceiling_is_clean():
+    """Shadow quality 0 shares Medium's ceiling (8192 MiB): a healthy Low run on the 7900 XTX declares it and holds
+    the stock mission (~2.1 GB) plus the terrain cache, far above the old 512 MiB."""
+    stock = dict(budget_bytes=8192 * MIB, peak_bytes=2600 * MIB, within_budget=True,
+                 denials=0, vma_usage_bytes=2700 * MIB)
+    assert grade(evidence(**stock), "7900 XTX")[0] == []
+
+
+def test_ceiling_is_read_from_the_policy_not_repeated():
+    from tools.farm.nightly_dual_gpu import POLICY, low_ceiling
+    assert FLOOR == low_ceiling()
+    old = "    if (quality == 0) return {512 * gpuMiB, 128 * gpuMiB, 0, 2048, 2048};\n"
+    assert low_ceiling(old) == 512 * MIB
+    with pytest.raises(ValueError):
+        low_ceiling("// no quality 0 row here")
+    assert POLICY.name == "GpuResidencyPolicy.h"
+
+
 @pytest.mark.parametrize("change,reason", [
     ({"peak_bytes": FLOOR + 1}, "residency_over_budget"),
     ({"budget_bytes": FLOOR * 2}, "residency_over_budget"),

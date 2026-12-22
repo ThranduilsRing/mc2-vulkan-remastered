@@ -16,7 +16,20 @@ from scripts import console_child
 from scripts.smoke_lib import vk_profile, vk_validation
 
 GPUS = ("7900 XTX", "2070")
-FLOOR = 512 * 1024 * 1024
+POLICY = ROOT / "RenderCore" / "GpuResidencyPolicy.h"
+
+
+def low_ceiling(header=None):
+    """The Low preset's residency ceiling in bytes: the quality 0 total of the renderer's policy header, read
+    rather than repeated (shadow quality 0 shares Medium's total; it no longer caps the scene at 512 MiB)."""
+    text = POLICY.read_text(encoding="utf-8") if header is None else header
+    found = re.search(r"if \(quality == 0\) return \{(\d+) \* gpuMiB", text)
+    if not found:
+        raise ValueError(f"quality 0 total not found in {POLICY}")
+    return int(found[1]) * 1024 * 1024
+
+
+FLOOR = low_ceiling()
 
 
 def grade(text, gpu):
@@ -99,7 +112,7 @@ def main():
                     problems.append("malformed_evidence")
         failed |= bool(problems)
         line = (f"GPU={gpu} smoke-lite={'FAIL' if problems else 'PASS'} peak_mib={peak / 1048576:.1f} "
-                f"floor_mib=512 refused={refusals} validation_errors={errors} "
+                f"floor_mib={FLOOR // 1048576} refused={refusals} validation_errors={errors} "
                 f"problems={','.join(problems) or 'none'}")
         reports.append(line)
         print(line, flush=True)

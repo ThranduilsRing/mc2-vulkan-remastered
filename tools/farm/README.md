@@ -152,11 +152,14 @@ The script runs both smoke-lite missions serially per GPU through the existing
 lease/focus-safe harness. Each GPU gets a report line, logs and proofs under
 `PROOF_ROOT/nightly-dual-gpu` (`PROOF_ROOT` in `scripts/smoke_lib/paths.py`; `--out` or the farm result directory override it).
 Missing validation, wrong GPU, residency refusals, denials, peak beyond the
-declared low budget or VMA usage above 512 MiB fail the job. Successful texture
-mip/resample reductions implement low quality and are allowed; terminal
-placeholder/off/skipped-draw refusals fail. The low preset uses half-scale scene
-rendering at 1080p within a **512 MiB logical residency budget**, including staging
-and flight copies. Physical heaps still retain the OS/driver safety margin.
+declared low budget or VMA usage above the Low preset's residency ceiling fail the
+job. Successful texture mip/resample reductions implement low quality and are
+allowed; terminal placeholder/off/skipped-draw refusals fail. The low preset uses
+half-scale scene rendering at 1080p within a **logical residency budget** capped by
+that ceiling and by the physical free memory, including staging and flight copies.
+The ceiling is the shadow quality 0 total of `RenderCore/GpuResidencyPolicy.h`
+(`gpuResidencyPolicy(0).total`), which the script reads instead of repeating it.
+Physical heaps still retain the OS/driver safety margin.
 On UMA, the startup `vram_mib` is the device-local shared heap, not dedicated VRAM.
 
 Lane exe: `submit --exe <worktree/build64-ninja/mc2.exe> [--data-delta <dir>] job.json` stages the exe and deploy's matching shaders (including baked SPIR-V), DLLs, definitions and support files into a per-job tree `C:\mc2farm\work\<id>`. PDBs stay on the host. A payload manifest replaces the seed manifest; payload files take precedence over the optional data overlay. Touched trees are copied so the seed is unchanged. `{EXE}` / `{ROOT}` in the job JSON become the staged paths; use `{EXE}` for `--ref-exe` to verify the submitted binary. `fetch` deletes the tree. Still no perf numbers or owner captures from the farm.
