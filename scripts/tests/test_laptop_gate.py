@@ -1088,6 +1088,35 @@ def test_port_smoke_dry_run_is_refused_before_any_side_effect(monkeypatch):
     assert stopped.value.code == 2 and called == []
 
 
+def test_port_stage_carries_textures_campaign_and_stand_in_units(tmp_path):
+    """Each deploy restores the stock object2.pak: without the pool files the converted missions name units the install does not have."""
+    root, dest = tmp_path / "port", tmp_path / "install"
+    for rel in ("data/missions/mc1_0101.fit", "data/missions/mc1dm_01.fit", "data/missions/mc1_1_1var.abi", "data/missions/warriors/mc1_p.fit",
+                "data/textures/mc1_0101.tga", "data/campaign/mc1_base.fit", "data/objects/object2.pak", "data/tgl/awesome.tgl", "data/tgl/other.tgl"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(rel)
+    listed = ["data/objects/object2.pak", "data/tgl/awesome.tgl", "paks/loose.mc2pak", "../x"]
+    (root / laptop_gate.PORT_POOL_FILES).write_text(json.dumps({"files": listed}))
+    stems, names = laptop_gate.port_stage_files(root / "data/missions", ["mc1_0101"])
+    assert stems == ["mc1_0101"] and laptop_gate.port_stage_files(root / "data/missions", ["all"])[0] == ["mc1_0101", "mc1dm_01"]
+    assert names == sorted([laptop_gate.PORT_POOL_FILES, "data/campaign/mc1_base.fit", "data/missions/mc1_0101.fit", "data/missions/mc1_1_1var.abi",
+                            "data/missions/warriors/mc1_p.fit", "data/objects/object2.pak", "data/textures/mc1_0101.tga", "data/tgl/awesome.tgl"])
+    with laptop_gate.tarfile.open(tmp_path / "s.tar", "w") as t:
+        for rel in names:
+            t.add(root / rel, rel)
+        t.add(root / names[0], "paks/loose.mc2pak")
+    assert laptop_gate.port_stage_extract(tmp_path / "s.tar", dest) == len(names)
+    assert (dest / "data/objects/object2.pak").is_file() and not (dest / "paks").exists()
+
+
+def test_port_play_row_shows_the_engines_verdict(tmp_path):
+    log = tmp_path / "mc1_0101.log"
+    log.write_text("x\n[1.0] [MISSION_VERDICT v1] verdict=PASS passed=3 failed=0\n")
+    text = f"[MISSION_VERDICT v1] verdict=ERROR passed=3 failed=0 reason=harness_failed mission=mc1_0101\nlog: {log}\n"
+    assert laptop_gate.port_engine_verdict(text) == "[MISSION_VERDICT v1] verdict=PASS passed=3 failed=0"
+    assert laptop_gate.port_engine_verdict("[MISSION_VERDICT v1] verdict=ERROR reason=no_engine_verdict\n") == "no verdict"
+
+
 @pytest.mark.parametrize("make_src", [False, True])
 def test_missions_all_with_no_converted_mission_fails_before_provisioning(tmp_path, monkeypatch, make_src):
     src = tmp_path / "src"
