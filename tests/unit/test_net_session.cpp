@@ -7,6 +7,7 @@
 #include "../../mclib/file.h"
 #include "Gates/gate_cold.h"
 #include <chrono>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -42,6 +43,24 @@ TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation ti
 TEST_CASE("NetRuntime/terminal T row once per mission after the last H row") { net::testTerminalRow(); }
 TEST_CASE("NetRuntime/lobby MP teardown SP teardown second MP has no retained mission state") { net::testMissionLifecycle(); }
 namespace {
+// On origin/main these observers return empty, so the same tests fail CHECKs rather than compilation.
+struct ObservedRefusal { std::uint32_t version = 0; std::string reason; };
+template<class T> ObservedRefusal refusalOf(const T& session) {
+    if constexpr (requires { session.lastRefusal(); }) {
+        const auto value = session.lastRefusal();
+        return {value.version, value.reason};
+    } else return {};
+}
+template<class T = net::Session> std::unique_ptr<T> versionedSession(std::uint32_t version) {
+    if constexpr (requires { T(typename T::Timeouts{}, version); })
+        return std::make_unique<T>(typename T::Timeouts{}, version);
+    else return std::make_unique<T>();
+}
+void option(net::Identity& id, bool value) {
+    std::erase_if(id.components, [](const auto& item) { return item.name == "CpuPhongRetire"; });
+    save::Digest digest{}; digest[0] = value ? 1 : 0;
+    id.components.push_back({"CpuPhongRetire", digest});
+}
 struct RawPeer {
     ENetHost* host = enet_host_create(nullptr, 1, 1, 0, 0);
     ENetPeer* peer = nullptr;
@@ -94,6 +113,35 @@ template<class Predicate, class Step> bool until(Predicate done, Step step, unsi
 }
 }
 
+TEST_CASE("net joining guest distinguishes version refusal from ordinary disconnect") {
+    REQUIRE(enet_initialize() == 0);
+    for (const unsigned code : {0u, 1u, 7u, 11u, net::protocolVersion}) {
+        ENetAddress address{};
+        REQUIRE(enet_address_set_host_ip(&address, "127.0.0.1") == 0);
+        address.port = 0;
+        auto* raw = enet_host_create(&address, 1, 2, 0, 0);
+        REQUIRE(raw);
+        {
+            net::Session guest;
+            guest.open(false, "127.0.0.1:" + std::to_string(raw->address.port), {{}, {}, "mc2_01", 7});
+            REQUIRE(until([&] { return !guest.error().empty(); }, [&] {
+                ENetEvent event{};
+                while (enet_host_service(raw, &event, 0) > 0) {
+                    if (event.type == ENET_EVENT_TYPE_CONNECT) enet_peer_disconnect(event.peer, code);
+                    if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);
+                }
+                enet_host_flush(raw);
+            }, 5000));
+            const std::string expected = code == 11 ?
+                "The game versions differ: this PC " + std::to_string(net::protocolVersion) +
+                    ", other PC 11. Install the same game version on both PCs." : "MP peer disconnected";
+            CHECK(guest.error() == expected);
+        }
+        enet_host_destroy(raw);
+    }
+    enet_deinitialize();
+}
+
 TEST_CASE("net unilateral protocol failure disconnects with reliable traffic outstanding") {
     net::Session host;
     net::Identity identity{{}, {}, "mc2_01", 7};
@@ -134,6 +182,8 @@ TEST_CASE("net listener survives incompatible joins and closes a normal session 
             }
         }));
         CHECK(host.error().empty());
+        CHECK(refusalOf(host).version == net::protocolVersion - 1);
+        CHECK(refusalOf(host).reason == "A player with another game version tried to join. The game versions differ: this PC 12, other PC 11.");
     }
     {
         auto different = identity; ++different.seed;
@@ -141,6 +191,8 @@ TEST_CASE("net listener survives incompatible joins and closes a normal session 
         incompatible.open(false, loopbackEndpoint(23477), different);
         REQUIRE(until([&] { return !incompatible.error().empty(); }, [] {}));
         CHECK(incompatible.error() == "seed mismatch");
+        REQUIRE(until([&] { return refusalOf(host).reason == "A player tried to join. The multiplayer settings differ."; }, [] {}));
+        CHECK(refusalOf(host).reason == "A player tried to join. The multiplayer settings differ.");
         CHECK(host.error().empty());
     }
     {
@@ -148,6 +200,7 @@ TEST_CASE("net listener survives incompatible joins and closes a normal session 
         client.open(false, loopbackEndpoint(23477), identity);
         REQUIRE(until([&] { return host.connected() && client.connected(); }, [&] { host.pump(); client.pump(); }));
         CHECK(host.error().empty()); CHECK(client.error().empty());
+        CHECK(refusalOf(host).reason.empty());
     }
     REQUIRE(until([&] { return !host.error().empty(); }, [] {}));
     CHECK(host.error() == "MP peer disconnected");
@@ -1185,4 +1238,186 @@ TEST_CASE("net cached simulation files are re-verified when they are read back")
         out.seekp(100); out.put(static_cast<char>(8));   // same size, one byte changed after verification
     }
     CHECK_THROWS(client.readFiles());
+}
+
+TEST_CASE("net connected host failure is an ordinary disconnect") {
+    net::Session host, guest;
+    const net::Identity id{{}, {}, "mc2_01", 7};
+    host.open(true, loopbackEndpoint(24631), id);
+    guest.open(false, loopbackEndpoint(24631), id);
+    REQUIRE(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+    host.send({});
+    REQUIRE(until([&] { return !guest.error().empty(); }, [] {}));
+    CHECK(guest.error() == "MP peer disconnected");
+}
+
+TEST_CASE("net per-session protocol is used in both refusal directions and matching hellos") {
+    for (const auto hostVersion : {11u, 12u}) {
+        const auto guestVersion = hostVersion == 11 ? 12u : 11u;
+        auto host = versionedSession(hostVersion), guest = versionedSession(guestVersion);
+        const net::Identity id{{}, {}, "mc2_01", 7};
+        const auto endpoint = loopbackEndpoint(24632 + hostVersion);
+        host->open(true, endpoint, id);
+        guest->open(false, endpoint, id);
+        REQUIRE(until([&] { return !guest->error().empty(); }, [&] { host->pump(); guest->pump(); }, 5000));
+        CHECK(guest->error() == "The game versions differ: this PC " + std::to_string(guestVersion) +
+            ", other PC " + std::to_string(hostVersion) + ". Install the same game version on both PCs.");
+        CHECK(refusalOf(*host).version == guestVersion);
+        CHECK(host->error().empty());
+        guest.reset();
+        guest = versionedSession(hostVersion);
+        guest->open(false, endpoint, id);
+        REQUIRE(until([&] { return host->connected() && guest->connected(); }, [&] { host->pump(); guest->pump(); }));
+        CHECK(refusalOf(*host).reason.empty());
+    }
+}
+
+TEST_CASE("net CpuPhongRetire comparison precedes sync and tolerates only symmetric absence") {
+    net::Identity local{{}, {}, "mc2_01", 7}; local.syncData = true;
+    CHECK(net::checkHello(net::hello(local), local).empty());
+    auto remote = local;
+    option(local, false);
+    CHECK(net::checkHello(net::hello(remote), local) ==
+        "CpuPhongRetire differs: this PC FALSE, other PC missing. Set the same option on both PCs, then restart the game.");
+    CHECK(net::checkHello(net::hello(local), remote) ==
+        "CpuPhongRetire differs: this PC missing, other PC FALSE. Set the same option on both PCs, then restart the game.");
+    option(remote, true);
+    CHECK(net::checkHello(net::hello(remote), local) ==
+        "CpuPhongRetire differs: this PC FALSE, other PC TRUE. Set the same option on both PCs, then restart the game.");
+    option(remote, false);
+    CHECK(net::checkHello(net::hello(remote), local).empty());
+    option(local, true); option(remote, true);
+    CHECK(net::checkHello(net::hello(remote), local).empty());
+    remote.components.push_back(remote.components.front());
+    CHECK(net::checkHello(net::hello(remote), local).find("other PC invalid") != std::string::npos);
+    remote.components.pop_back(); remote.components.front().digest[2] = 8;
+    CHECK(net::checkHello(net::hello(remote), local).find("other PC invalid") != std::string::npos);
+}
+
+TEST_CASE("net sync listener reports build and option refusals then accepts matching options") {
+    for (bool value : {false, true}) {
+        net::Identity id{{}, {}, "mc2_01", 7}; id.syncData = true; option(id, value);
+        const net::SimFiles files{{"data/missions/gamesys.fit", {1, 2, 3}}};
+        id.content = net::simDataHash(files);
+        net::Session host;
+        const auto endpoint = loopbackEndpoint(value ? 24650 : 24651);
+        host.open(true, endpoint, id, files);
+        for (bool changedBuild : {true, false}) {
+            auto other = id;
+            if (changedBuild) other.executable[0] ^= 1;
+            else option(other, !value);
+            net::Session guest;
+            guest.open(false, endpoint, other, files);
+            REQUIRE(until([&] { return !guest.error().empty() && refusalOf(host).reason.find(changedBuild ? "game versions differ" : "CpuPhongRetire differs:") != std::string::npos; }, [] {}, 5000));
+            if (changedBuild) {
+                CHECK(guest.error() == "The game versions differ (simulation code version mismatch). Install the same game version on both PCs.");
+                CHECK(refusalOf(host).reason == "A player with another game version tried to join. The game versions differ (simulation code version mismatch). Install the same game version on both PCs.");
+            } else {
+                const std::string local = value ? "TRUE" : "FALSE", remote = value ? "FALSE" : "TRUE";
+                CHECK(guest.error() == "CpuPhongRetire differs: this PC " + remote + ", other PC " + local +
+                    ". Set the same option on both PCs, then restart the game.");
+                CHECK(refusalOf(host).reason == "A player tried to join. CpuPhongRetire differs: this PC " + local +
+                    ", other PC " + remote + ". Set the same option on both PCs, then restart the game.");
+            }
+            CHECK(host.error().empty()); CHECK_FALSE(host.dataReady());
+        }
+        net::Session guest;
+        guest.open(false, endpoint, id, files);
+        REQUIRE(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+        CHECK(refusalOf(host).reason.empty());
+        CHECK(host.error().empty()); CHECK(guest.error().empty());
+    }
+}
+
+TEST_CASE("net refusal notice never displays visitor supplied component names") {
+    net::Session host, guest;
+    net::Identity id{{}, {}, "mc2_01", 7};
+    auto other = id; other.content[0] = 1;
+    other.components.push_back({"visitor\n[COOP_UI] forged %s", {}});
+    host.open(true, loopbackEndpoint(24652), id);
+    guest.open(false, loopbackEndpoint(24652), other);
+    REQUIRE(until([&] { return !refusalOf(host).reason.empty(); }, [] {}));
+    CHECK(refusalOf(host).reason == "A player tried to join. The game content differs.");
+    CHECK(host.error().empty());
+}
+
+TEST_CASE("net first refusal datagram loss retries within five seconds and listener survives") {
+    // Raw UDP relay, using ENet's portable sockets. Only pre-hello control commands occur here.
+    net::Session host;
+    const net::Identity id{{}, {}, "mc2_01", 7};
+    host.open(true, loopbackEndpoint(24653), id);
+    const auto socket = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+    REQUIRE(socket != ENET_SOCKET_NULL);
+    struct CloseSocket { ENetSocket socket; ~CloseSocket() { enet_socket_destroy(socket); } } close{socket};
+    ENetAddress relay{}, upstream{}, downstream{};
+    REQUIRE(enet_address_set_host_ip(&relay, "127.0.0.1") == 0);
+    REQUIRE(enet_socket_bind(socket, &relay) == 0);
+    REQUIRE(enet_socket_get_address(socket, &relay) == 0);
+    REQUIRE(enet_socket_set_option(socket, ENET_SOCKOPT_NONBLOCK, 1) == 0);
+    upstream = relay; upstream.port = static_cast<enet_uint16>(testPort(24653));
+    bool dropped = false;
+    auto relayStep = [&] {
+        std::uint8_t bytes[65536]; ENetBuffer buffer{}; buffer.data = bytes; buffer.dataLength = sizeof(bytes); ENetAddress source{};
+        for (int count = 0; count != 128; ++count) {
+            const auto size = enet_socket_receive(socket, &source, &buffer, 1);
+            if (size <= 0) break;
+            const bool fromHost = source.port == upstream.port;
+            bool disconnect = false;
+            if (fromHost && size >= 2) {
+                std::size_t offset = (bytes[0] & 0x80) ? 4 : 2; // ENET_PROTOCOL_HEADER_FLAG_SENT_TIME
+                while (offset + sizeof(ENetProtocolCommandHeader) <= static_cast<std::size_t>(size)) {
+                    const auto command = bytes[offset] & ENET_PROTOCOL_COMMAND_MASK;
+                    std::size_t length = 0;
+                    switch (command) {
+                    case ENET_PROTOCOL_COMMAND_ACKNOWLEDGE: length = sizeof(ENetProtocolAcknowledge); break;
+                    case ENET_PROTOCOL_COMMAND_CONNECT: length = sizeof(ENetProtocolConnect); break;
+                    case ENET_PROTOCOL_COMMAND_VERIFY_CONNECT: length = sizeof(ENetProtocolVerifyConnect); break;
+                    case ENET_PROTOCOL_COMMAND_PING: length = sizeof(ENetProtocolPing); break;
+                    case ENET_PROTOCOL_COMMAND_DISCONNECT: disconnect = true; break;
+                    default: break;
+                    }
+                    if (!length || disconnect) break;
+                    offset += length;
+                }
+            }
+            if (disconnect && !dropped) { dropped = true; continue; }
+            if (!fromHost) downstream = source;
+            if (fromHost && !downstream.port) continue;
+            ENetBuffer outgoing{}; outgoing.data = bytes; outgoing.dataLength = static_cast<std::size_t>(size);
+            REQUIRE(enet_socket_send(socket, fromHost ? &downstream : &upstream, &outgoing, 1) == size);
+        }
+    };
+    {
+        auto guest = versionedSession(11);
+        guest->open(false, "127.0.0.1:" + std::to_string(relay.port), id);
+        REQUIRE(until([&] { return !guest->error().empty(); }, relayStep, 5000));
+        CHECK(dropped);
+        CHECK(guest->error() == "The game versions differ: this PC 11, other PC 12. Install the same game version on both PCs.");
+    }
+    net::Session matching;
+    matching.open(false, loopbackEndpoint(24653), id);
+    REQUIRE(until([&] { return host.connected() && matching.connected(); }, [&] { relayStep(); host.pump(); matching.pump(); }));
+    CHECK(host.error().empty()); CHECK(refusalOf(host).reason.empty());
+}
+
+TEST_CASE("net refused visitor that never acknowledges frees the listener within five seconds") {
+    net::Session host;
+    const net::Identity id{{}, {}, "mc2_01", 7};
+    host.open(true, loopbackEndpoint(24654), id);
+    RawPeer silent(testPort(24654), 11);
+    bool connected = false;
+    REQUIRE(until([&] { return connected; }, [&] {
+        ENetEvent event{};
+        if (enet_host_service(silent.host, &event, 0) > 0) {
+            if (event.type == ENET_EVENT_TYPE_CONNECT) connected = true;
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);
+        }
+        enet_host_flush(silent.host); // ACK the connection; never read/ACK the subsequent refusal.
+    }));
+    REQUIRE(until([&] { return refusalOf(host).version == 11; }, [] {}));
+    net::Session matching;
+    matching.open(false, loopbackEndpoint(24654), id);
+    REQUIRE(until([&] { return host.connected() && matching.connected(); }, [&] { host.pump(); matching.pump(); }, 5000));
+    CHECK(host.error().empty()); CHECK(matching.error().empty());
+    CHECK(refusalOf(host).reason.empty());
 }
