@@ -224,7 +224,7 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
 
     # FIT
     obj_blocks = objectives.objective_blocks(mission.objectives,
-                                             objectives.static_markers(list(inc.values()), anchors))
+                                             objectives.static_markers([mission_src, *inc.values()], anchors))
     obj_blocks = timers.add_objective_limits(obj_blocks, mission)
     srcs = [mission_src, *inc.values()]
     drive_t = drive.drive_targets(srcs, anchors, mission, side)
