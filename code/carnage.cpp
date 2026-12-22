@@ -1,3 +1,5 @@
+#include "explosion_pieces.h"
+#include "content_error.h"
 #include "../GameOS/gameos/hitch_stats.h"
 #include "tick_commit.h"
 //***************************************************************************
@@ -300,6 +302,13 @@ long ExplosionType::init (FilePtr objFile, unsigned long fileSize) {
 	if (result != NO_ERR)
 		chunkSize = 5.0;
 
+	if (mc2::explosion::validChunk(chunkSize) == false) {
+		const auto path = "Object2.pak/" + std::to_string(getObjTypeNum());
+		const auto detail = "invalid DamageChunkSize " + std::to_string(chunkSize) + "; using 5.0";
+		mc2::content::error(mc2::content::Kind::ObjectType, path.c_str(), detail.c_str());
+		chunkSize = 5.0f;
+	}
+
 	result = explFile.readIdFloat("DelayUntilCollidable",delayUntilCollidable);
 	if (result != NO_ERR)
 		delayUntilCollidable = EXPLOSION_TIME;
@@ -359,26 +368,20 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 	if (MPlayer && !MPlayer->isServer())
 		return(false);
 
-	float damageLeft = collidee->getExplDmg();
-
-	//-------------------------------------------------------
-	// Explosions CAN damage objects around them if they have
-	// a damage level associated with them.
+	const float damageLeft = collidee->getExplDmg();
+	if (!std::isfinite(damageLeft)) return false;
+	mc2::explosion::Pieces pieces(damageLeft,
+		static_cast<CarnagePtr>(collidee)->info.explosion.chunkSize);
 	if (damageLeft != 0.0) {
-		float damageAmount = 0.0;
+		const float damageAmount = pieces.amount();
 		WeaponShotInfo shot;
-		if (damageLeft > (static_cast<CarnagePtr>(collidee))->info.explosion.chunkSize)
-			damageAmount = (static_cast<CarnagePtr>(collidee))->info.explosion.chunkSize;
-		else
-			damageAmount = damageLeft;
 
 		if (collider->isMover()) {
 			shot.init(0, -1, damageAmount, 0, 0);		 
-			while (damageLeft > 0.0) {
+			while (pieces.next()) {
 				shot.hitLocation = collider->calcHitLocation(collidee,-1,ATTACKSOURCE_ARTILLERY,0);
 				(static_cast<CarnagePtr>(collidee))->traceCombat("damage", "collision", collider, &shot);
 				collider->handleWeaponHit(&shot, (MPlayer != nullptr));
-				damageLeft -= (static_cast<CarnagePtr>(collidee))->info.explosion.chunkSize;
 			}
 			}
 		else {
@@ -393,7 +396,7 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 					distance -= collidee->getPosition();
 					float range = glm::length(distance);
 
-					float littleExtent = (static_cast<TurretPtr>(collider))->getLittleExtent();
+					float littleExtent = (static_cast<GatePtr>(collider))->getLittleExtent();
 					if (littleExtent < range) 
 					{
 						float realRange = range - littleExtent;
@@ -402,12 +405,11 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 					}
 					
 					shot.init(0, -1, damageAmount, 0, 0);		 
-					while (damageLeft > 0.0) 
+					while (pieces.next())
 					{
 						shot.hitLocation = 0;
 						(static_cast<CarnagePtr>(collidee))->traceCombat("damage", "collision", collider, &shot);
 						collider->handleWeaponHit(&shot, (MPlayer != nullptr));
-						damageLeft -= chunkSize;
 					}
 				}
 				break;
@@ -429,15 +431,13 @@ bool ExplosionType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 							return(FALSE);
 					}
 					
-					float damageLeft = collidee->getExplDmg();
 					WeaponShotInfo shot;
 					shot.init(0, -1, damageAmount, 0, 0);		 
-					while (damageLeft > 0.0) 
+					while (pieces.next())
 					{
 						shot.hitLocation = 0;
 						(static_cast<CarnagePtr>(collidee))->traceCombat("damage", "collision", collider, &shot);
 						collider->handleWeaponHit(&shot, (MPlayer != nullptr));
-						damageLeft -= chunkSize;
 
 					}
 							

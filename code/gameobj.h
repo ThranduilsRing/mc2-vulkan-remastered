@@ -102,6 +102,15 @@ struct _WeaponShotInfo {
 
 	void setEntryAngle (float _entryAngle);
 
+	// Save records contain already-scaled damage; preserve all five fields.
+	void copyExact(const _WeaponShotInfo& copy) {
+		attackerWID = copy.attackerWID;
+		masterId = copy.masterId;
+		damage = copy.damage;
+		hitLocation = copy.hitLocation;
+		entryAngle = copy.entryAngle;
+	}
+
 	void operator = (_WeaponShotInfo copy) {
 		init(copy.attackerWID, copy.masterId, copy.damage, copy.hitLocation, copy.entryAngle, false);
 	}
