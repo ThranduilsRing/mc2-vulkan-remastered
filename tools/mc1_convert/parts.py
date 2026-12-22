@@ -20,6 +20,16 @@ def _profile(stand_ins: dict, profile: str) -> dict:
     return fallback.get(profile.upper()[:2], fallback["*"])
 
 
+# ARGB as the signed longs the part block stores: yours blue, everyone else red (MC1 ignores the template's green)
+PLAYER_COLORS = (-16776961, -16777088, -16777088)   # 0xFF0000FF, 0xFF000080, 0xFF000080
+ENEMY_COLORS = (-65536, -8388608, -8388608)         # 0xFFFF0000, 0xFF800000, 0xFF800000
+
+
+def team_colors(m: Mc1Mission, p) -> tuple[int, int, int]:
+    mine = {q.team_id for q in m.parts if q.player_part}
+    return PLAYER_COLORS if p.player_part or p.team_id in mine else ENEMY_COLORS
+
+
 def warrior_part_blocks(m: Mc1Mission, stand_ins: dict, converted: dict[str, str] | None = None) -> list[FitBlock]:
     """converted: MC1 profile (upper case) -> converted MC2 pilot FIT stem (pilots.py); others use stand_ins pilots."""
     pilots = stand_ins["pilots"]
@@ -34,6 +44,7 @@ def warrior_part_blocks(m: Mc1Mission, stand_ins: dict, converted: dict[str, str
     blocks.append(("Parts", [("ul", "NumParts", len(m.parts))]))
     for p in m.parts:
         si = _profile(stand_ins, p.profile)
+        base, hi1, hi2 = team_colors(m, p)
         blocks.append((f"Part{p.index}", [
             ("ul", "ObjectNumber", si["object_number"]),
             ("ul", "ControlType", p.control_type),
@@ -51,7 +62,7 @@ def warrior_part_blocks(m: Mc1Mission, stand_ins: dict, converted: dict[str, str
             ("b", "Captureable", False),
             # keys the loader reads unconditionally (mission_init_parts.cpp:91-100, 296-319)
             ("f", "Damage", 0.0),
-            ("ul", "BaseColor", -16711936), ("ul", "HighlightColor1", -16760832), ("ul", "HighlightColor2", -16760832),
+            ("ul", "BaseColor", base), ("ul", "HighlightColor1", hi1), ("ul", "HighlightColor2", hi2),
             ("ul", "SelfRepairBehavior", 1),
             ("ul", "SquadNum", p.index), ("ul", "NumAlternatives", 0), ("ul", "AlternativeStartIndex", 0),
             ("l", "IndicesOfAlternatives", [-1] * 15),
