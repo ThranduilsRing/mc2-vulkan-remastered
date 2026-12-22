@@ -52,6 +52,20 @@ def test_write_drive_goto_first_and_empty(tmp_path):
     assert drive.write_drive(tmp_path, "mc1_0101", []) is None and not p.exists()
 
 
+def test_sleeping_unit_the_script_looks_up_is_the_place_of_an_objective_without_one():
+    src = """
+    if (objecttypeID(teamlist[curobj]) == raven_type) then raven = teamlist[curobj]; endif;
+    if (checkObjectiveStatus(0) == INCOMPLETE) then if (flag9) then a = 1; endif; endif;
+    if (checkObjectiveStatus(1) == INCOMPLETE) then a = 1; endif;
+    """
+    m = _mission(parts=[SimpleNamespace(index=1, x=1.0, y=2.0, exists=1, active=1, player_part=True),
+                        SimpleNamespace(index=2, x=-4214.0, y=2678.0, exists=1, active=0, player_part=True),
+                        SimpleNamespace(index=3, x=9.0, y=9.0, exists=1, active=0, player_part=False)])
+    assert drive.find_fallback([src], {1}, m) == [{"objective": 0, "kind": "find", "x": -4214.0, "y": 2678.0, "ref": "sleeping unit 2"}]
+    assert drive.find_fallback([src], {0, 1}, m) == []                                   # every objective has a place
+    assert drive.find_fallback([src.replace("objecttypeID", "other")], {1}, m) == []     # nothing is looked up
+
+
 def test_part_id_target():
     src = """
     if (checkObjectiveStatus(0) == INCOMPLETE) then

@@ -146,6 +146,16 @@ def marker_fallback(sources: list[str], have: set[int]) -> list[dict]:
     return out
 
 
+def find_fallback(sources: list[str], have: set[int], mission: Mc1Mission) -> list[dict]:
+    """The sleeping player units of a script that looks one up by type, for the first objective that names no place (0103: link up
+    with the Raven). They go before the other targets: the script wakes the unit when the lance stands beside it."""
+    objectives = {n for s in sources for n, _, _ in _segments(s)} - have
+    if not objectives or not any(True for s in sources for _ in abl_text.find_calls(s, "objecttypeid")):
+        return []
+    return [{"objective": min(objectives), "kind": "find", "x": p.x, "y": p.y, "ref": f"sleeping unit {p.index}"}
+            for p in mission.parts if p.player_part and p.exists and not p.active]
+
+
 def hint_source(targets: list[dict]) -> str:
     """One-line log of where a stem's drive hint came from (per-stem source log)."""
     if not targets:
