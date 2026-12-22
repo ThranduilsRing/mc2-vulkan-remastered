@@ -2,7 +2,8 @@
 """Every LANE build process runs on the CPU_SPLIT compile cores (never game cores 0-3), from the moment it starts (owner 12-12 20:30), and the
 merge window gets the CPU first (owner 12-21 22:41; at 22:46-22:58 it had 2.3 of 32 threads, lanes 6.8, helpers 6.1, all in one class):
 
-  merge window: its builds, checks and games, and its v0.4 deploy     BELOW_NORMAL
+  merge window: its builds, checks and games, and its v0.4 deploy;
+  a check of main or of a push to main (merges are blocked until then) BELOW_NORMAL
   a game any lane starts, and the harness that drives it              BELOW_NORMAL (nofocus sets the game; host_lease holds the harness)
   lane builds and checks, the hourly board, review test runs, helper
   jobs under our scratch and repo folders                             IDLE
@@ -72,8 +73,37 @@ def for_merge(env=None, argv=None) -> bool:
     return any(env.get(k) == "1" for k in MERGE_ENV) or bool(argv) and str(argv[0]).replace("\\", "/").rsplit("/", 1)[-1] == "merge_run.py"
 
 
+def main_check(cmdline: str) -> Optional[bool]:
+    """True: a main_red_alarm.py run that merges wait for (main has no record yet, or a push to it). False: its hourly full board, which nothing
+    waits for. None: anything else."""
+    m = re.search(r'main_red_alarm\.py"?\s+(.*)', cmdline or "", re.S)
+    words = set(m.group(1).split()) if m else set()
+    if words & {"suites", "full-board"}:
+        return False
+    return True if words & {"verify", "user-run", "push"} else None
+
+
+def _in_main_check() -> bool:
+    """This process was started by a check of main that merges wait for (12-22: at idle priority such a check kept merges blocked)."""
+    try:
+        import psutil
+        for q in psutil.Process().parents():
+            try:
+                kind = main_check(" ".join(q.cmdline()))
+            except psutil.Error:
+                continue
+            if kind is not None:
+                return kind
+    except Exception:  # noqa: BLE001 unknown: the sweep corrects it
+        pass
+    return False
+
+
 def set_class() -> int:
-    """This process's class: BELOW_NORMAL in a merge window, else IDLE unless it holds a lock the merge may want. -> the class wanted."""
+    """This process's class: BELOW_NORMAL in a merge window or a check merges wait for, else IDLE unless it holds a lock the merge may want.
+    -> the class wanted."""
+    if not for_merge() and _in_main_check():
+        os.environ["MC2_MERGE_PRIORITY"] = "1"   # its children need not look again
     want = BELOW_NORMAL if for_merge() or console_child.holds_priority(os.getpid()) else IDLE
     if console_child.own_class() != want:
         console_child.set_own_class(want)
@@ -193,6 +223,9 @@ def classes(procs, *, me: Optional[int] = None, env_marks: Callable = _env_marks
     merge = {}
     for d in drivers:
         merge.update(below(d, review))
+    for p in by_pid.values():
+        if main_check(p.cmdline):
+            merge.update(below(p, lambda q: review(q) or main_check(q.cmdline) is False))
     drives = set()
     for p in by_pid.values():
         if is_engine(p.name):
