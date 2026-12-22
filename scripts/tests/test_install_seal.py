@@ -204,3 +204,57 @@ def test_a_test_without_its_own_ops_folder_never_writes_the_live_history(tmp_pat
     monkeypatch.setattr(launch_queue, "part_on", lambda part: True)
     monkeypatch.setattr(launch_queue, "ops_dir", lambda: pytest.fail("the live ops folder was asked for"))
     launch_queue.record({"outcome": "PASS"})
+
+
+# ---- one install check for a list of runs (tools/pc_run.py CardGroup, 12-22)
+
+@pytest.fixture
+def checks(install, tmp_path, monkeypatch):
+    """run_smoke._check_before_queue on `install`; .ran counts the real checks, .exit makes them refuse."""
+    import types
+    from scripts import run_smoke
+    c = types.SimpleNamespace(ran=0, exit=None, head="a" * 40)
+    args = types.SimpleNamespace(exe=str(install / "mc2.exe"), verify_preflight=False, strict=False, guard=False, guard_fatal=False,
+                                 skip_preflight_cache=False, menu_canary=False, play_campaign=None, menu_shot=None, via_menu=False)
+
+    def check(_):
+        c.ran += 1
+        if c.exit:
+            raise SystemExit(c.exit)
+    monkeypatch.setattr(run_smoke, "_check_install", check)
+    monkeypatch.setattr(run_smoke, "_check_staleness", lambda a: None)
+    monkeypatch.setattr(run_smoke, "_report_asset_parity", lambda a: None)
+    monkeypatch.setattr(run_smoke.console_child, "run_console", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=c.head + "\n"))
+    monkeypatch.setenv(install_seal.CHECKED_ENV, str(tmp_path / "checked.json"))
+    c.args, c.run = args, lambda: run_smoke._check_before_queue(args, None)
+    return c
+
+
+def test_the_second_run_of_a_list_does_not_check_the_same_install_again(checks, install, capsys):
+    assert checks.run() == checks.run() == install_seal.take(install) and checks.ran == 1
+    assert "not checked twice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("what", ["file", "head", "switch", "damaged", "no list"])
+def test_a_shared_check_holds_only_for_the_same_install_commit_and_switches(checks, install, tmp_path, monkeypatch, what):
+    checks.run()
+    if what == "file":
+        (install / "options.cfg").write_text("changed")
+    elif what == "head":
+        checks.head = "b" * 40
+    elif what == "switch":
+        checks.args.guard_fatal = True
+    elif what == "damaged":
+        (tmp_path / "checked.json").write_text("{")
+    else:
+        monkeypatch.delenv(install_seal.CHECKED_ENV)
+    checks.run()
+    assert checks.ran == 2
+
+
+def test_a_check_that_refused_is_never_shared(checks):
+    checks.exit = 2
+    for _ in range(2):
+        with pytest.raises(SystemExit):
+            checks.run()
+    assert checks.ran == 2

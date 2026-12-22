@@ -4,6 +4,13 @@
     py -3 tools/pc_run.py -- smoke-lite unit lint
     py -3 tools/box_run.py --local -- smoke-lite            # same thing: box_run hands the rows to this runner
     py -3 tools/pc_run.py --dry-run -- determinism:mc2_10   # print the commands, run nothing
+    py -3 tools/pc_run.py --job s05-games -- smoke-lite capture:mc2_01:<bookmark> capture:mc2_01:<bookmark>:MC2_X=0 determinism:mc2_10 perf:battle-day
+                                                            # ALL game runs of a lane in one list; as a Bash call with run_in_background it wakes the lane
+
+One list of game runs (12-22): rows nobody can run, missing bookmark files and settings no code reads end it before the build; run_smoke's install
+checks run once, before the card is asked for; games that follow each other take the card once (class CardGroup). Put the short games next to each
+other, determinism (no card) and perf (a lease of its own on a quiet PC) at the end. A row that is already green on the same game, install and
+settings is reused and names its log; a timing never is.
 
 Why: the vast.ai box is being retired. Every row a lane or gate asked of the box has a Windows equivalent already in the repo (run_smoke,
 run_visual_capture, sim_determinism, ...); this module is the table that maps `row -> command` so lanes keep one vocabulary.
@@ -25,6 +32,7 @@ Rows (same grammar as tools/box_run.py):
   capture:<mission>:<bookmark-stem-or-FILE>[:K=V+K=V][@WxH] | seq:<mission>:<bookmark>[:frames[:drot[,dx,dy]]][@WxH]
   screen:<id> | determinism:<mission>[:audit] | saveload[:<mission>] | mission-load:<m1,m2,..> | scripted-moves | gpu-passes
   toy:<preset>[:<camera>] | scene:<scene>[:<camera>[:<preset>[:<args, + for spaces>]]] | toyfx:<fx|all>[:<presets>[:<WxH,..>[:<strip>]]]
+  perf:<scene,scene>[+<label>:<K=V,..>+<label>:<K=V,..>]   (timing with scripts/profile_4k.py, arms as its --arm; never reused)
   toybeam:<fx|all>[:<presets>[:<WxH,..>[:<cameras ;-separated>]]]   (fire / no-fire toy pairs + tools/toy_scene/beam_readability.py table)
   ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH]   (builds the before ref in a scratch worktree, captures both, compares)
 Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux). unit-san[:asan-ubsan|:tsan] runs in WSL (tools/unit_san.py); syncval:imgui|resize|canary
@@ -61,7 +69,7 @@ import row_watchdog  # noqa: E402  (a silent, idle row dies as HANG; owner 12-17
 import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
-from smoke_lib import bounded_wait, host_lease  # noqa: E402
+from smoke_lib import bounded_wait, host_lease, install_seal  # noqa: E402
 from smoke_lib.paths import LANE_INSTALL_ROOT, LANE_INSTALL_ROOTS, SCRATCH_ROOT  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
@@ -458,6 +466,12 @@ def plan(row: str, ctx: Ctx) -> Step:
     if r == "scripted-moves":
         return Step(r, name, "cpu", [[PY, "scripts/ninja_build.py", "mc2_scripted_moves", j], [PY, "tools/play_mission.py", "--install", inst, "--batch", "issue-10"]], 3600,
                     note="mc2_scripted_moves is a build target; play_mission drives the lane install")
+    if r.startswith("perf:"):   # perf:<scene,scene>[+<arm>+<arm>], an arm as profile_4k takes it: perf:battle-day+off:MC2_X=0+on:MC2_X=1
+        scenes, *arms = r[5:].split("+")
+        cmd = [PY, "scripts/profile_4k.py", "run", "--exe", exe, "--scenes", scenes, "--out", str(out / name)]
+        for a in arms:
+            cmd += ["--arm", a]
+        return Step(r, name, "game", [{"argv": cmd, "env": env_smoke}], 5400, note="timing: takes the card itself, per capture, on a quiet PC; never reused")
     if r == "gpu-passes":
         return Step(r, name, "game", [{"argv": [PY, "tools/box_gpu_passes.py", "run", "--install", inst, "--out", str(out), "--name", "gpu_passes"], "env": env_smoke}], 1500,
                     note="lane XTX numbers run beside builds: ratio-only; ms come from the quiet-lease XTX perf rows")
@@ -732,12 +746,102 @@ def owner_game_reason() -> str:
     return "owner game running: " + ", ".join(f"{img} pid {pid}" for pid, img in engines) if engines else ""
 
 
+GROUP_ROWS = ("smoke-lite", "capture:", "seq:", "screen:", "mission-load:", "saveload")   # short games on the lane install, each through a harness
+CHECKING_ROWS = ("smoke-lite", "mission-load:", "saveload")   # those that go through run_smoke and its install checks
+GROUP_START_S = 120.0   # no further game starts under a hold this old: with a median game of 51 s [launch-history 12-22] the card goes back in about 3 min
+TIMING_ROWS = ("perf:", "gpu-passes")   # a measurement is never reused: it says how fast the PC was then
+
+
+def groupable(s: Step) -> bool:
+    return s.kind == "game" and not s.needs_toy and not s.prep and s.row.startswith(GROUP_ROWS)
+
+
+class CardGroup:
+    """The card for a lane's games that follow each other on one install. Until 12-22 every game joined the line at its end again: 148 of 188 lane games
+    came within 2 min of the lane's last one and waited 254 of the 340 min [launch-history 03:47 to 11:45]. A group asks once, after the install checks,
+    which need no card. A waiting merge gets the card between two games (host_lease._yield_batch, at the next launch), the owner's game as soon as it is
+    seen, other lanes after GROUP_START_S. A merge's own rows never come here: they go first anyway."""
+
+    def __init__(self, ctx: Ctx, lock_wait: int, checks: bool):
+        self.ctx, self.lock_wait, self.checks = ctx, lock_wait, checks
+        self.tag, self.coherent = "", None
+
+    def held_s(self) -> float | None:
+        """Age of our hold, or None when it is gone (idle, or past its limit). A merge that had the card in between starts it anew."""
+        rec = next((r for _, r in host_lease._records() if r and r.get("batch") == self.tag), None) if self.tag else None
+        return host_lease._age(rec, "since", unknown=0.0) if rec else None
+
+    def enforce(self, row: str) -> None:
+        """pc_run's coherence gate, once per state of the install: between two games of a group nothing is read again while the card stands still."""
+        now = install_seal.take(self.ctx.install)
+        if not install_seal.same(self.coherent, now):
+            deploy_coherence_gate.enforce(self.ctx.install, f"pc_run row {row}", None)
+            self.coherent = now
+
+    def ready(self) -> bool:
+        """run_smoke's install checks, before the card is asked for. False: no group; each run says for itself what is wrong."""
+        if not self.checks:
+            return True
+        with open(self.ctx.out / "install-check.log", "ab") as log:
+            return run_cmd({"argv": [PY, "scripts/run_smoke.py", "--check-only", "--exe", self.ctx.exe, "--gpu", LANE_GPU], "env": self.env()}, self.ctx, log, 900) == 0
+
+    def env(self) -> dict:
+        return {install_seal.CHECKED_ENV: str(self.ctx.out / "install-checked.json"), **({host_lease.BATCH_ENV: self.tag} if self.tag else {})}
+
+    def before(self, more: bool) -> str:
+        """The next game may start now; `more`: another one follows it. -> '' or why the card was not to be had."""
+        age = self.held_s()
+        if age is None:
+            self.tag = ""
+        elif age >= GROUP_START_S:
+            self.give_back("other lanes get their turn")
+        if self.tag or not more or not self.ready():
+            return ""
+        tag = f"lane-{re.sub(r'[^A-Za-z0-9_.-]', '-', self.ctx.repo.name)}-{os.getpid()}"
+        try:
+            host_lease.hold(tag, timeout_s=self.lock_wait, log=lambda m: print(m, flush=True))
+        except host_lease.HostLeaseBusy as exc:
+            return f"gave up after {self.lock_wait} s: host game lease: {exc}"
+        self.tag = tag
+        print(f"[pc_run] card taken for the games that follow ({tag})", flush=True)
+        return ""
+
+    def give_back(self, why: str) -> None:
+        if self.tag:
+            age = self.held_s()
+            host_lease.release_batch(self.tag)
+            print(f"[pc_run] card given back after {age or 0:.0f}s: {why}", flush=True)
+            self.tag = ""
+
+
+def preflight(steps: list, ctx: Ctx) -> list:
+    """What would fail later for sure, found before the build and the card: rows nobody can run, bookmark files that are not there, settings no code reads."""
+    bad = [f"row {s.row}: {s.note}" for s in steps if s.kind == "unsupported"]
+    names = {}
+    for s in steps:
+        for c in s.cmds:
+            argv = [str(a) for a in c.get("argv", [])] if isinstance(c, dict) else []
+            for flag, value in zip(argv, argv[1:]):
+                if flag == "--bookmarks" and not Path(value).is_file():
+                    bad.append(f"row {s.row}: no bookmark file {value}")
+                elif flag == "--env-declare":
+                    names.setdefault(value.partition("=")[0], s.row)
+    for name, row in names.items():
+        try:
+            git(ctx.repo, "grep", "-q", "-w", "-F", "-e", name, "--", ":!*.md", ":!docs")
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode == 1:   # 1 = no hit; anything else is git's own trouble and no verdict
+                bad.append(f"row {row}: no code in this tree reads the setting {name}")
+    return bad
+
+
 class OwnerGameWait:
     """One wait budget per run for the owner's game: merge-1220-150808 and -202332 probed once, refused the save row at once and shrank a green
     stack, while the gate beside them waited 442 s for the same game and passed. A spent budget leaves one look per later row."""
 
     def __init__(self, budget_s: float):
         self.budget_s, self.left = budget_s, float(budget_s)
+        self.on_busy = None   # called with the reason when the owner's game is seen: a group gives the card back at once
 
     def clear(self, row: str) -> str:
         """'' when the row may launch, else why it may not (after the wait)."""
@@ -745,6 +849,8 @@ class OwnerGameWait:
 
         def ready() -> str:
             seen[0] = owner_game_reason()
+            if seen[0] and self.on_busy:
+                self.on_busy(seen[0])
             return seen[0]
         ok = bounded_wait.wait_until(ready, "host game lease", self.left, poll_s=OWNER_POLL_S, log=lambda m: print(m, flush=True))
         self.left = max(0.0, self.left - (time.monotonic() - t0))
@@ -900,6 +1006,11 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         if any(s.needs_build for s in steps):
             ensure_built(ctx, any(s.needs_toy for s in steps), True)
         return 0
+    lane = merge_jobs() is None
+    bad = preflight(steps, ctx) if lane and len(steps) > 1 else []
+    if bad:
+        print("[pc_run] REFUSED before the build, nothing ran:\n" + "\n".join(f"    {b}" for b in bad), flush=True)
+        return RC_UNSUPPORTED
     out.mkdir(parents=True, exist_ok=True)
     dirty = tree_dirty(repo)
     (out / "run.json").write_text(json.dumps({"repo": str(repo), "branch": branch, "sha": sha, "dirty": bool(dirty)}), encoding="utf-8")   # provenance for main_run_proof
@@ -914,13 +1025,23 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         return rtree if s.needs_build else tree
     reused = {}   # id(step) -> receipt
 
+    def game_id() -> str:
+        """The game a row ran on: the exe, and for a lane also the rest of its install (data, mods, options.cfg), which no commit describes. The deploy's
+        own two lists are left out: a deploy that changed no file may write them again."""
+        if not lane:
+            return exe_sha(ctx.exe)
+        seal = install_seal.take(ctx.install)
+        if not seal or seal["marker"] is not None:   # not readable, or a deploy at work: equal to nothing
+            return uuid.uuid4().hex
+        return exe_sha(ctx.exe) + "|" + install_seal.check_key({"files": seal["files"], "options": seal["hashes"].get("options.cfg")})
+
     def find_reuse(pending: list) -> None:
         if fresh:
             return
-        exe = exe_sha(ctx.exe)
+        exe = game_id() if any(s.needs_build for s in pending) else ""
         stamped = None   # the install exe embeds HEAD (read once per pass, only when a game row is pending)
         for s in pending:
-            if s.kind == "unsupported" or id(s) in reused:
+            if s.kind == "unsupported" or id(s) in reused or s.row.startswith(TIMING_ROWS):
                 continue
             rp = receipt_path(ctx, step_key(s, ctx, tree_of(s), exe))
             try:
@@ -948,7 +1069,10 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     done = {}
     saved = []
 
-    def run_step(s) -> None:
+    group = CardGroup(ctx, lock_wait, any(s.row.startswith(CHECKING_ROWS) for s in steps)) if lane else None
+    owner_wait.on_busy = group.give_back if group else None
+
+    def run_step(s, more: bool = False) -> None:
         t1 = time.monotonic()
         rc = 0
         if id(s) in reused:
@@ -963,11 +1087,17 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             return
         if s.kind == "game" and not s.needs_toy:
             try:   # HARD STOP: exe vs shaders/data from different commits (MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides, logged)
-                deploy_coherence_gate.enforce(ctx.install, f"pc_run row {s.row}", None)
+                if group:
+                    group.enforce(s.row)
+                else:
+                    deploy_coherence_gate.enforce(ctx.install, f"pc_run row {s.row}", None)
             except SystemExit as e:
                 done[id(s)] = int(e.code or 2)
                 return
         blocked = owner_wait.clear(s.row) if s.kind == "game" else ""
+        if not blocked and group and groupable(s):
+            blocked = group.before(more)
+        cmds = [dict(c, env={**(c.get("env") or {}), **group.env()}) for c in s.cmds] if group and groupable(s) else s.cmds
         if blocked:
             (out / f"{s.name}.log").write_text(f"[pc_run] {blocked}\n", encoding="utf-8")
             print(f"[pc_run] row={s.row} rc={RC_LOCK_TIMEOUT} {blocked}", flush=True)
@@ -996,7 +1126,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
                             log.write(f"[runner] VOID: {s.row} lost the host game lease ({lost}); no verdict, run it again\n".encode())
                             rc = host_lease.VOID_RC
             else:
-                for c in s.cmds:
+                for c in cmds:
                     rc = run_cmd(c, ctx, log, s.timeout)
                     if rc:
                         break
@@ -1007,10 +1137,23 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         for ln in tailsel:
             print("    " + ln[:200], flush=True)
         done[id(s)] = rc
-        if rc == 0 and s.kind != "unsupported":
-            rp = receipt_path(ctx, step_key(s, ctx, tree_of(s), exe_sha(ctx.exe)))
+        if rc == 0 and s.kind != "unsupported" and not s.row.startswith(TIMING_ROWS):
+            rp = receipt_path(ctx, step_key(s, ctx, tree_of(s), game_id() if s.needs_build else ""))
             rp.parent.mkdir(parents=True, exist_ok=True)
             rp.write_text(json.dumps({"row": s.row, "rc": 0, "tree": tree_of(s), "sha": sha, "secs": time.monotonic() - t1, "log": str(logpath)}), encoding="utf-8")
+
+    def run_in_order(rows: list) -> None:
+        """The main thread's rows. The card stays with a group only from one of its games to the next."""
+        todo = [s for s in rows if id(s) not in reused]
+        try:
+            for s in rows:
+                after = todo[todo.index(s) + 1:][:1] if s in todo else []
+                if group and s in todo and not groupable(s):
+                    group.give_back("the next row is no game of the group")
+                run_step(s, more=bool(after) and groupable(after[0]))
+        finally:
+            if group:
+                group.give_back("no further game")
 
     import threading
 
@@ -1048,11 +1191,9 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             t = threading.Thread(target=lambda: guarded(side), name="pc_run-cpu-rows")
             t.start()
             workers.append(t)
-            for s in main_steps:
-                run_step(s)
+            run_in_order(main_steps)
         else:
-            for s in rest:
-                run_step(s)
+            run_in_order(rest)
     finally:   # every row worker joins BEFORE our scratch clone goes (a main-thread exception must not delete it under a running sim row)
         for t in workers:
             t.join()
@@ -1090,6 +1231,29 @@ def check_merge_binding(raw_args, repo, expect_head, merge: bool) -> str | None:
     return None
 
 
+def run_as_job(name: str, args: list) -> int:
+    """The same command as a detached job, waited for here. Meant for a Bash call with run_in_background: the lane ends its turn or goes on, and this
+    process wakes it with the result. Stopped at the Bash limit, it leaves the job running."""
+    import detached_job   # tools/
+    cmd = [PY, str(Path(__file__).resolve()), *args]
+    cur = detached_job.status(name)
+    if cur and cur["state"] in ("starting", "running") and cur["cmd"] != cmd:
+        print(f"[pc_run] REFUSED: job {name} is still running other rows ({' '.join(map(str, cur['cmd'][2:]))}); wait for it or take another name", flush=True)
+        return 2
+    print(f"[pc_run] job {name} runs on its own; if this command is stopped first: py -3 tools/detached_job.py wait {name}", flush=True)
+    rc, secs, st = detached_job.run(cmd, name=name)
+    try:
+        lines = Path(st["log"]).read_text(encoding="utf-8", errors="replace").splitlines()
+    except (OSError, TypeError, KeyError):
+        lines = []
+    start = max((i for i, ln in enumerate(lines) if ln.startswith("[pc_run] repo=")), default=0)   # a job name's log is appended to
+    print("\n".join(ln[:240] for ln in lines[start:] if re.match(r"\[pc_run\] (repo=|row=.* (rc|reused|NOT)|verdict=|reused|REFUSED|BUILD|DEPLOY|card )|    (row|no) ", ln)))
+    if rc and not any("verdict=" in ln for ln in lines[start:]):   # it ended before any row had a verdict: show how
+        print("\n".join(lines[-15:]))
+    print(f"[pc_run] job {name} rc={rc} secs={secs} log={(st or {}).get('log')}", flush=True)
+    return rc
+
+
 def main(argv=None) -> int:
     if argv is None and len(sys.argv) > 1 and sys.argv[1] == "--main-run-proof":   # --main-run-proof <run dir> <main sha>: may this run be cited as base-red/green at main?
         return main_run_proof_main(sys.argv[2:])
@@ -1107,12 +1271,18 @@ def main(argv=None) -> int:
     ap.add_argument("--no-build", action="store_true", help="the install already holds HEAD's exe")
     ap.add_argument("--lock-wait", type=int, default=600, help="seconds to wait for the XTX before a row ends as LOCK_TIMEOUT (10 min lane rule)")
     ap.add_argument("--fresh", action="store_true", help="ignore PASS receipts: rerun every row (default reuses a PASS from the same tree)")
+    ap.add_argument("--job", metavar="NAME", help="run as the detached job NAME and wait for it: for a Bash call with run_in_background, which then wakes the lane")
     ap.add_argument("rows", nargs="+")
     a = ap.parse_args([x for x in (argv if argv is not None else sys.argv[1:]) if x != "--"])
     bad = check_merge_binding(argv if argv is not None else sys.argv[1:], a.repo, a.expect_head, os.environ.get("MC2_BOX_MERGE") == "1")
     if bad:
         print(f"[pc_run] REFUSED: {bad}", file=sys.stderr, flush=True)
         return 2
+    if a.job:
+        args = list(argv if argv is not None else sys.argv[1:])
+        at = next(i for i, x in enumerate(args) if x == "--job" or x.startswith("--job="))
+        del args[at:at + (1 if "=" in args[at] else 2)]
+        return run_as_job(a.job, args)
     if not a.dry_run:   # owner 12-16: the G: scratch SSD died; refuse before building rather than write onto whatever drive holds the letter
         from smoke_lib import drive_guard
         try:
