@@ -70,6 +70,9 @@ inline MissileAim missileAimSource(bool haveTargetLock, bool targetLockInReach, 
 	return reticleLocked ? MissileAim::ReticleLock : MissileAim::None;
 }
 
+// The manual hit-section override (guaranteed hit) belongs to the reticle target only; a missile redirected to another target rolls normally.
+inline bool missileSectionApplies(bool lockRequiredWeapon, bool missileTargetIsReticleTarget) { return !lockRequiredWeapon || missileTargetIsReticleTarget; }
+
 struct TargetCand { int id = 0; float distM = 0.0f; };
 
 inline bool candBefore(const TargetCand& a, const TargetCand& b) { return a.distM != b.distM ? a.distM < b.distM : a.id < b.id; }

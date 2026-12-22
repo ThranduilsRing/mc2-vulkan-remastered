@@ -389,6 +389,17 @@ void loadGroups(BattleMech* m) {
 }
 void saveGroups(const BattleMech* m) { if (m) g.savedGroups[const_cast<BattleMech*>(m)->getPartId()] = g.groups; }
 
+// The target a lock-required weapon flies at: HUD target lock when in 3D reach, else the reticle-dwell lock. One distance (3D) for choosing and checking.
+struct MissileSel { MissileAim src = MissileAim::None; GameObjectPtr target = nullptr; float meters = 0.0f; };
+MissileSel pickMissile(BattleMech* m, long w) {
+	MissileSel r;
+	const float lockM3 = g.lockTarget ? glm::length(g.lockTarget->getPosition() - m->getPosition()) / worldUnitsPerMeter : 0.0f;
+	r.src = missileAimSource(g.lockTarget != nullptr, g.lockTarget && m->weaponInRange(w, lockM3, MapCellDiagonal), g.mlock.locked);
+	r.target = r.src == MissileAim::TargetLock ? g.lockTarget : g.mlockTarget;
+	r.meters = r.src == MissileAim::TargetLock ? lockM3 : (r.target ? glm::length(r.target->getPosition() - m->getPosition()) / worldUnitsPerMeter : 0.0f);
+	return r;
+}
+
 // Fire what the held group buttons ask for at the current aim point; heat is charged per shot, shutdown at capacity.
 void fireHeld(BattleMech* m, const Aim& aim) {
 	const int cap = m->heatState.capacity > 0 ? m->heatState.capacity : mc2::heat::capacityMilli(30, 0);
@@ -406,13 +417,14 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		const long w = m->numOther + i;
 		const bool needLock = lockRequired(m, w);
 		// A lock-required missile goes to the HUD target lock when it is in reach (arcing, so rocks on the way never catch it), else to the reticle-dwell lock.
-		const MissileAim src = needLock ? missileAimSource(g.lockTarget != nullptr, g.lockTarget && m->weaponInRange(w, g.lockMeters, MapCellDiagonal), g.mlock.locked) : MissileAim::None;
-		GameObjectPtr const missileTarget = src == MissileAim::TargetLock ? g.lockTarget : g.mlockTarget;
+		const MissileSel ms = needLock ? pickMissile(m, w) : MissileSel{};
+		const MissileAim src = ms.src;
+		GameObjectPtr const missileTarget = ms.target;
 		if (needLock && src == MissileAim::None) { if (g.tick - g.noLockTick >= 20) mc2::fmt::print_out("[PILOT v1] tick={} event=nolock grp={} w={} (lock-required weapon, no lock: refused)\n", g.tick, grp, w); g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
-		if (!m->weaponInRange(w, needLock && missileTarget ? glm::length(missileTarget->getPosition() - m->getPosition()) / worldUnitsPerMeter : aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
+		if (!m->weaponInRange(w, needLock && missileTarget ? ms.meters : aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
-		g.section = (aim.target && !aim.lockOnly) ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
+		g.section = (aim.target && !aim.lockOnly && missileSectionApplies(needLock, aim.target == missileTarget)) ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
 		const long rc = needLock ? m->fireWeapon(missileTarget, scenarioTime, w, 0, -1, nullptr, dmg)   // a locked missile homes on its target by the stock rules
 			: m->fireWeapon(aim.target, scenarioTime, w, 0, -1, aim.lockOnly ? nullptr : &pt, dmg);   // lock-only: the stock to-hit roll against the locked target
 		g.section = -1;
@@ -1739,7 +1751,9 @@ void drawHud(GameTacMap* radarSource) {
 			marks[kNumGroups] = 0;
 			MasterComponent& mc = MasterComponent::masterList[g.mech->inventory[w].masterID];
 			const bool dead = g.mech->inventory[w].disabled || !g.mech->inventory[w].health;
-			const bool reach = g.aimValid && g.mech->weaponInRange(w, g.aimMeters, MapCellDiagonal);
+			const bool lockReq = lockRequired(g.mech, w);
+			const MissileSel ms = lockReq ? pickMissile(g.mech, w) : MissileSel{};
+			const bool reach = lockReq ? ms.src != MissileAim::None && g.mech->weaponInRange(w, ms.meters, MapCellDiagonal) : g.aimValid && g.mech->weaponInRange(w, g.aimMeters, MapCellDiagonal);
 			const float rt = mc.getWeaponRecycleTime() > 0.0f ? mc.getWeaponRecycleTime() : 1.0f;
 			const float left = g.mech->inventory[w].readyTime - mc2::render_view::clock().scenarioTime;
 			const float ready = dead ? 0.0f : left <= 0.0f ? 1.0f : std::clamp(1.0f - left / rt, 0.0f, 1.0f);
@@ -1764,7 +1778,7 @@ void drawHud(GameTacMap* radarSource) {
 			const float bx0 = wx + 224.0f * u, bw0 = 70.0f * u;
 			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0, y + rowH - 6.0f * u), IM_COL32(0, 0, 0, 160));
 			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0 * ready, y + rowH - 6.0f * u), ready >= 1.0f ? IM_COL32(90, 230, 120, 220) : IM_COL32(240, 190, 60, 220));
-			if (!dead && !g.mlock.locked && lockRequired(g.mech, w)) {   // LRM / Streak: dimmed until the reticle has a lock
+			if (!dead && lockReq && ms.src == MissileAim::None) {   // LRM / Streak: dimmed until the reticle has a lock
 				dl->AddRectFilled(ImVec2(wx - 4.0f * u, y - 1.0f * u), ImVec2(wx + pw + 4.0f * u, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 120));
 				text(ImVec2(wx + 150.0f * u, y), IM_COL32(255, 190, 60, 240), "NO LOCK");
 			}
