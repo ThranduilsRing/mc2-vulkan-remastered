@@ -127,15 +127,17 @@ void mpWatchHook() {
     if (done || spec.empty() || !mc2::net::active() || !Team::home || !ObjectManager) return;
     char mode[16] = {};
     unsigned slot = 0, tick = 300;
-    if (std::sscanf(spec.c_str(), "%u:%15[a-z]:%u", &slot, mode, &tick) < 2) { done = true; return; }
+    long wantPart = 0;   // optional 4th field: take this part even when it already has a number (the fixed run repeats the red pick)
+    if (std::sscanf(spec.c_str(), "%u:%15[a-z]:%u:%ld", &slot, mode, &tick, &wantPart) < 2) { done = true; return; }
     if (static_cast<std::uint64_t>(tick) > mc2::net::nextTick()) return;
     done = true;
     long unnumbered = 0;
     GameObjectPtr pick = nullptr;
     auto scan = [&](GameObjectPtr o) {
+        if (o && wantPart && o->getPartId() == wantPart) pick = o;
         if (!o || !o->getExists() || o->isDestroyed() || o->getWatchID(false)) return;
         ++unnumbered;
-        if (!pick && o->getTeamId() != Team::home->getId() && !Team::home->isFriendly(o->getTeam())) pick = o;
+        if (!pick && !wantPart && o->getTeamId() != Team::home->getId() && !Team::home->isFriendly(o->getTeam())) pick = o;
     };
     for (long i = 0; i < ObjectManager->numTurrets; ++i) scan(static_cast<GameObjectPtr>(ObjectManager->turrets[i]));
     for (long i = 0; i < ObjectManager->numBuildings; ++i) scan(static_cast<GameObjectPtr>(ObjectManager->buildings[i]));
