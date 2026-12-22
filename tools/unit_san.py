@@ -28,6 +28,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 import console_child  # noqa: E402
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 DISTRO = os.environ.get("MC2_SAN_DISTRO", "Ubuntu-24.04")
 WORK = "~/mc2-san"   # inside the distro
@@ -57,7 +58,7 @@ def wsl_path(p: Path) -> str:
 
 
 def scratch() -> Path:
-    root = Path(os.environ.get("MC2_LANE_SCRATCH") or "D:/mc2-tmp/unit_san")  # drive-path: ok lane scratch default; MC2_LANE_SCRATCH overrides
+    root = Path(os.environ.get("MC2_LANE_SCRATCH") or SCRATCH_ROOT + "/unit_san")  # MC2_LANE_SCRATCH overrides
     root.mkdir(parents=True, exist_ok=True)
     return root
 

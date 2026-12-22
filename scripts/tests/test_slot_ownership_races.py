@@ -62,6 +62,7 @@ def pool(tmp_path, monkeypatch):
     monkeypatch.setattr(lane_slot, "LANE_INSTALLS", str(tmp_path / "inst").replace("\\", "/"))
     monkeypatch.setattr(lane_slot, "prune_slot_tree", lambda p: [])
     monkeypatch.setattr(make_wt, "POOL", roots)
+    monkeypatch.setattr(make_wt, "OLD_POOL", [])   # never the live old roots
     import scratch_reap
     import lane_bg
     monkeypatch.setattr(scratch_reap, "reap_slot", lambda *a, **k: None)

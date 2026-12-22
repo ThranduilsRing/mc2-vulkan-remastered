@@ -11,7 +11,7 @@ FAIL on any `[VK_PRESENT] present failure treated as transient` (the failure han
 down) or `[VK_PRESENT] deferred init recovered`: minimize/restore/resize must be absorbed by the swapchain rebuild. FAIL when
 the sky HDRI is imported more than once (`[VK_SKY] HDRI REAL import`): a resize must keep the 16k HDRI resident.
 
-    py -3 tools/window_cycle.py --install D:/mc2-installs/<lane> [--mission mc2_01] [--out D:/mc2-tmp/<lane>/window_cycle]
+    py -3 tools/window_cycle.py --install D:/mc2-installs/<lane> [--mission mc2_01] [--out <scratch root>/<lane>/window_cycle]
 """
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from smoke_lib import nofocus, runner  # noqa: E402
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 SW_SHOWNOACTIVATE, SW_SHOWMINNOACTIVE = 4, 7
 SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE = 0x0002, 0x0004, 0x0010
@@ -86,7 +87,7 @@ def main(argv=None) -> int:
     ap.add_argument("--cycles", type=int, default=3)
     ap.add_argument("--menu", action="store_true", help="stay at the main menu (no mission, no smoke mode); the tool ends the engine after the cycles")
     ap.add_argument("--hold", type=float, default=1.2, help="seconds in each state (minimized, restored, resized)")
-    ap.add_argument("--out", default=os.path.join(os.environ.get("TMP", "D:/mc2-tmp"), "window_cycle"))
+    ap.add_argument("--out", default=os.path.join(os.environ.get("TMP", SCRATCH_ROOT), "window_cycle"))
     args = ap.parse_args(argv)
     if sys.platform != "win32":
         print("window_cycle: Win32 only")

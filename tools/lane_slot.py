@@ -49,7 +49,7 @@ SLOT_PATHS = [f"A:/Games/mc2-slot{n:02d}" for n in range(1, MAX_SLOTS + 1)]
 RETIRING_SLOTS = [f"A:/Games/mc2-slot{n:02d}" for n in configure_ninja.RETIRING_SLOT_NUMBERS]
 assert not set(SLOT_PATHS) & set(RETIRING_SLOTS), "a slot cannot be both pooled and retiring"
 MAIN_ROOT = "A:/Games/mc2-main"
-from smoke_lib.paths import CRASH_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT, is_protected_install
+from smoke_lib.paths import CRASH_ROOT, INSTALL_ROOT, LANE_INSTALL_ROOT, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT, is_protected_install, scratch_roots
 
 INSTALLS = INSTALL_ROOT
 LANE_INSTALLS = LANE_INSTALL_ROOT   # 12-17: new lane installs live next to the lean seed (A:); INSTALLS (F:) keeps merge + legacy installs
@@ -62,6 +62,14 @@ def install_roots():
 
 SCRATCH_FLOOR_GB = 10   # F: scratch/merge installs: a lane or merge slot writes no new install there, so only a hard floor
 SCRATCH = SCRATCH_ROOT
+
+
+
+def scratches():
+    """Every scratch root gc covers: the live one and, while they exist, the old ones. A caller that points SCRATCH elsewhere (tests) gets only that."""
+    return tuple(dict.fromkeys((SCRATCH, *scratch_roots()))) if SCRATCH == SCRATCH_ROOT else (SCRATCH,)
+
+
 STRAY_DIR = STRAY_ROOT
 PROTECTED = PROTECTED_PREFIXES   # ONE shared list (scripts/smoke_lib/paths.py); also used by cleanup_lane_install.py and tools/install_gc.py
 CRASH_ARCHIVE = CRASH_ROOT
@@ -676,7 +684,7 @@ def _warm_slot(path, no_warm):
         # Only the G: root is printed: lanes never write to E: (the legacy E: root is reaped, never handed out).
         scratch = scratch_reap.ensure_slot_scratch(os.path.basename(norm(path)))[0]
         os.environ["MC2_LANE_SCRATCH"] = scratch
-        print(f"[lane_slot] scratch (ALL lane scratch goes here; no new top-level D:/mc2-tmp-* dirs; never E:): {scratch}")
+        print(f"[lane_slot] scratch (ALL lane scratch goes here; no new top-level scratch dirs on any drive; never E:): {scratch}")
         print(f"export MC2_LANE_SCRATCH={scratch}")
     # Warm the slot's own tree at the branch tip (no --base: that would detach the branch we just created). The warm build holds
     # the tree's build lock (scripts/ninja_build.py), so the lane's own build waits for it; its PID is recorded in <tree>/warm.pid.
@@ -1010,7 +1018,7 @@ def gc(hours=install_gc.LANE_TTL_H, dry_run=False):
             nd = norm(d)   # Astra #105: a protected path nested under the victim (a deploy registered after planning) keeps it too
             if any(p == nd or p.startswith(nd + "/") or nd.startswith(p + "/") for p in protected2) or (root in install_roots() and branch in names2):
                 return None
-            if root == SCRATCH and any(base.startswith(os.path.basename(h) + "-") for h in held2):
+            if root in scratches() and any(base.startswith(os.path.basename(h) + "-") for h in held2):
                 return None
             target = f"{d}.gc-deleting-{time.time_ns()}"
             try:
@@ -1124,9 +1132,10 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
         branch = info["branch"] or os.path.basename(slot)
         if branch in names:
             continue
-        for d in glob.glob(f"{SCRATCH}/{os.path.basename(slot)}-*"):
-            # A detached slot no longer identifies the scratch's branch: age/disk policy only.
-            candidates[d] = (branch, bool(info["branch"]) and info["merged"], SCRATCH)
+        for scratch in scratches():
+            for d in glob.glob(f"{scratch}/{os.path.basename(slot)}-*"):
+                # A detached slot no longer identifies the scratch's branch: age/disk policy only.
+                candidates[d] = (branch, bool(info["branch"]) and info["merged"], scratch)
     deleted = []
     freed = 0
     inv = inventory   # process list, read once per run; unreadable = every install counts as in use (fail closed)

@@ -42,6 +42,7 @@ except Exception:  # pragma: no cover - the box has no console_child
         @staticmethod
         def child_kwargs(**_):
             return {}
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tools" / "shader_offline_build"))
 import shader_common  # noqa: E402
@@ -434,7 +435,7 @@ def main():
     ap.add_argument("--duration", type=int, default=30, help="game seconds")
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--out", help="JSON output path (default: stdout only)")
-    ap.add_argument("--scratch", default=os.environ.get("MC2_LANE_SCRATCH", "D:/mc2-tmp/toy-measure"))
+    ap.add_argument("--scratch", default=os.environ.get("MC2_LANE_SCRATCH", SCRATCH_ROOT + "/toy-measure"))
     ap.add_argument("--watch", action="store_true")
     a = ap.parse_args()
     a.exe = str(Path(a.exe).resolve()); a.spv_dir = str(Path(a.spv_dir).resolve())

@@ -62,6 +62,7 @@ import seed_restamp  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
 from smoke_lib import host_lease  # noqa: E402
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
 INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "D:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
@@ -751,7 +752,7 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
     ref, _, marks = body.partition("=")
     marks = marks or AB_MARKS
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
-    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"D:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
+    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"{SCRATCH_ROOT}/pc-ab-{before_sha[:8]}")  # PC-only scratch tree; MC2_PC_AB_TREE overrides
     ainst = ctx.install.parent / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     made_wt = not (wt / ".git").exists()

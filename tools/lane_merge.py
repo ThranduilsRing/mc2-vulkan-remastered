@@ -10,7 +10,7 @@ staged files into the merge commit.
 Usage:
   py -3 tools/lane_merge.py --precheck <tip> [--with-link]
       fast early filter (minutes): virtual nifty merge conflicts, 5 ratchets, callers refresh+check, Python suites,
-      per-stage seconds table; runs in a disposable clone under D:/mc2-tmp, never inside the main worktree.
+      per-stage seconds table; runs in a disposable clone under the scratch root, never inside the main worktree.
       No native build: --batch --verify full and the gate still build everything. --with-link additionally links
       mc2, mc2fx, mc2fx_preview incrementally in a persistent warm worktree ($MC2_PRECHECK_TREE, default
       D:/mc2-installs/_precheck/tree, exclusive lock; the first run is a one-time cold build).

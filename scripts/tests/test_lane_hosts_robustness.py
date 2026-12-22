@@ -125,7 +125,34 @@ def test_status_prints_the_integration_ref(pool, capsys):
 def wt(pool, monkeypatch):
     roots = [str(pool.tmp / f"wt-pool-{n:02d}").replace("\\", "/") for n in (1, 2)]
     monkeypatch.setattr(make_wt, "POOL", roots)
+    monkeypatch.setattr(make_wt, "OLD_POOL", [])   # never the live old roots
     return roots
+
+
+def test_old_pool_roots_are_kept_by_their_lane_never_handed_out_and_retired_when_done(pool, monkeypatch, capsys):
+    """12-21: the pool moved with the scratch root. A lane in an old root finishes there; nobody else gets it; retire-old removes it after."""
+    old = [str(pool.tmp / "old" / f"wt-pool-{n:02d}").replace("\\", "/") for n in (1, 2)]
+    new = [str(pool.tmp / "new" / f"wt-pool-{n:02d}").replace("\\", "/") for n in (11, 12)]
+    monkeypatch.setattr(make_wt, "POOL", old)
+    monkeypatch.setattr(make_wt, "OLD_POOL", [])
+    assert make_wt.claim("lane-a") == old[0] and make_wt.claim("lane-b") == old[1]
+    make_wt.release("02")                                              # free, but in the old root
+    monkeypatch.setattr(make_wt, "POOL", new)
+    monkeypatch.setattr(make_wt, "OLD_POOL", old)
+    assert make_wt.claim("lane-c") == new[0]                           # not the free old 02
+    assert make_wt.claim("lane-a") == old[0]                           # its own claim still resolves
+    capsys.readouterr()
+    make_wt.status()
+    rows = {ln[:2]: ln for ln in capsys.readouterr().out.splitlines()[2:]}
+    assert "lane-a" in rows["01"] and rows["02"].split()[-1] == "no" and "lane-c" in rows["11"]   # dispatch parses yes/no in the free column
+    monkeypatch.setattr(make_wt, "_in_use", lambda p: False)
+    Path(old[1], "note.txt").write_text("untracked")
+    assert make_wt.retire_old(apply=True) == [] and Path(old[1], "note.txt").exists()
+    Path(old[1], "note.txt").unlink()
+    assert make_wt.retire_old() == [old[1]] and Path(old[1]).exists()  # a dry run removes nothing
+    assert make_wt.retire_old(apply=True) == [old[1]] and not Path(old[1]).exists() and Path(old[0]).exists()
+    make_wt.release("1")
+    assert make_wt.retire_old(apply=True) == [old[0]] and not Path(old[0]).exists()
 
 
 def test_claim_creates_detached_at_integration_and_is_idempotent_per_name(pool, wt):

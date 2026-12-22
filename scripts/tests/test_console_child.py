@@ -258,6 +258,24 @@ def test_scratch_env_replaces_windows_temp_fallback_and_missing(tmp_path):
         assert out["TEMP"] == out["TMP"] == str(tmp_path)
 
 
+@win32
+def test_scratch_env_leaves_temp_alone_when_the_module_was_copied_without_smoke_lib(tmp_path):
+    """laptop_gate copies console_child.py alone to the laptop: there is no paths.py beside it and the PC's scratch root means nothing there."""
+    import importlib.util
+    import shutil
+    alone = tmp_path / "console_child.py"
+    shutil.copy2(console_child.__file__, alone)
+    spec = importlib.util.spec_from_file_location("console_child_alone", alone)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    saved = sys.modules.pop("smoke_lib.paths", None)
+    try:
+        assert mod.scratch_env({"TEMP": "C:/mc2gate/tmp"}) == {"TEMP": "C:/mc2gate/tmp"}
+    finally:
+        if saved is not None:
+            sys.modules["smoke_lib.paths"] = saved
+
+
 def test_ninja_build_main_forces_scratch_env_first():
     src = (Path(__file__).resolve().parents[1] / "ninja_build.py").read_text(encoding="utf-8")
     body = src.split("def main():", 1)[1]

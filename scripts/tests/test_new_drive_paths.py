@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -42,18 +43,80 @@ def test_env_default_docstring_comment_marker_and_tests_are_fine(tmp_path, monke
     new = ('"""Mentions E:/mc2-archive in prose."""\nimport os\n'
            'R = os.environ.get("MC2_ROOT", "A:/Games/mc2-main")\n'
            '# D:/mc2-tmp in a comment\n'
-           'T = "D:/mc2-tmp"  # drive-path: ok PC-only tool\n')
+           'T = "D:/mc2-x"  # drive-path: ok PC-only tool\n')
     _repo(tmp_path, "X = 1\n", new)
     assert _check(tmp_path, monkeypatch) == []
     assert not ndp.checked("scripts/tests/test_a.py") and not ndp.checked("tools/lane_slot.py") and ndp.checked("scripts/merge_gate.py")
 
 
-def test_pc_write_roots_use_g():
+def test_pc_write_roots():
     from smoke_lib import paths
     assert paths.INSTALL_ROOT == "D:/mc2-installs"
     assert paths.PROOF_ROOT == "E:/mc2-live/proofs"
     assert paths.CRASH_ROOT == "E:/mc2-live/crashes"
-    assert paths.SCRATCH_ROOT == "D:/mc2-tmp"
+    assert paths.SCRATCH_ROOT == "A:/mc2-tmp"   # 12-21: a folder Windows Defender excludes by its real path
+
+
+def test_a_new_hand_written_scratch_path_is_refused_whatever_marks_it(tmp_path, monkeypatch):
+    new = ('"""D:/mc2-tmp in a docstring is fine."""\nimport os\n'
+           'A = os.environ.get("X", "D:/mc2-tmp/dispatch")\n'
+           'B = "A:/mc2-tmp/x"  # drive-path: ok PC-only tool\n'
+           'C = r"d:\\mc2-tmp\\y"\n'
+           'D = f"D:/mc2-tmp/{A}"\n'
+           'E = "D:/mc2-tmpfs"\n')
+    _repo(tmp_path, "X = 1\n", new, rel="scripts/lane_new.py")
+    bad = _check(tmp_path, monkeypatch)
+    assert [b.split(":")[1] for b in bad if "hand-written scratch path" in b] == ["3", "4", "5", "6"]
+
+
+def test_scratch_guard_covers_lane_tools_and_job_files_but_not_tests(tmp_path):
+    _tree(tmp_path, {
+        "tools/lane_x.py": 'L = "D:/mc2-tmp/a"\n',
+        "tools/farm/job.json": '{"env": {"TMP": "D:/mc2-tmp"}}\n',
+        "scripts/run.cmd": 'set TEMP=A:\\mc2-tmp\r\n',
+        "scripts/smoke_lib/paths.py": 'SCRATCH_ROOT = "A:/mc2-tmp"\n',
+        "scripts/tests/test_x.py": 'T = "D:/mc2-tmp"\n',
+        "tools/known.py": 'K = "D:/mc2-tmp"\n',
+        "tools/grew.py": 'K = "D:/mc2-tmp"\nK2 = "D:/mc2-tmp/b"\n',
+    })
+    bad = ndp.scratch_problems(tmp_path, known={"tools/known.py": 1, "tools/grew.py": 1})
+    assert [b.split(":")[0] for b in bad] == ["scripts/run.cmd", "tools/farm/job.json", "tools/grew.py", "tools/lane_x.py"]
+
+
+def test_real_tree_spells_the_scratch_folder_in_one_file():
+    assert ndp.scratch_problems(ndp.ROOT) == []
+
+
+def test_scratch_root_has_its_own_override_and_readers_find_the_old_root(tmp_path, monkeypatch):
+    import importlib.util
+    new, old = tmp_path / "new", tmp_path / "old"
+    monkeypatch.setenv("MC2_SCRATCH_ROOT", str(new))
+    monkeypatch.setenv("MC2_WRITE_DRIVE", "Q:")
+    spec = importlib.util.spec_from_file_location("paths_under_test", os.path.join(ROOT, "scripts", "smoke_lib", "paths.py"))
+    p = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(p)
+    assert p.SCRATCH_ROOT == new.as_posix() and p.INSTALL_ROOT == "Q:/mc2-installs"   # installs do not follow scratch, nor the other way round
+    monkeypatch.setattr(p, "OLD_SCRATCH_ROOTS", (old.as_posix(),))
+    assert p.scratch_roots() == (new.as_posix(),) and p.find_scratch("dispatch/a.log") == f"{new.as_posix()}/dispatch/a.log"
+    assert p.onscreen_lock() == f"{new.as_posix()}/onscreen.lock"
+    (old / "dispatch").mkdir(parents=True)
+    (old / "dispatch" / "a.log").write_text("running")
+    assert p.scratch_roots() == (new.as_posix(), old.as_posix()) and p.find_scratch("dispatch/a.log") == f"{old.as_posix()}/dispatch/a.log"
+    assert p.onscreen_lock() == f"{old.as_posix()}/onscreen.lock"   # one lock file while old-base lanes still run
+    (new / "dispatch").mkdir(parents=True)
+    (new / "dispatch" / "a.log").write_text("relaunched")
+    os.utime(old / "dispatch" / "a.log", (1, 1))
+    assert p.find_scratch("dispatch/a.log") == f"{new.as_posix()}/dispatch/a.log"
+
+
+def test_lane_temp_goes_to_the_scratch_root(tmp_path, monkeypatch):
+    from smoke_lib import paths
+    monkeypatch.setattr(paths, "SCRATCH_ROOT", tmp_path.as_posix())
+    monkeypatch.setattr(console_child.os, "name", "nt")
+    old = paths.OLD_SCRATCH_ROOTS[0]
+    env = console_child.scratch_env({"TEMP": "C:\\Users\\x\\Temp", "TMP": old, "TMPDIR": old.replace("/", "\\") + "\\slot03"})
+    assert Path(env["TEMP"]) == tmp_path and Path(env["TMP"]) == tmp_path      # C: and the old root itself are moved
+    assert env["TMPDIR"].endswith("slot03")                                    # a private folder a caller chose stays
 
 
 def _tree(root, files):
