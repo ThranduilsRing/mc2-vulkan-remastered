@@ -72,7 +72,7 @@ inline bool isValidWatchSaveIndex(int32_t saveIdx, long maxObjects)
 // time (canAssignWatchId, then nextWatchID++); this is the whole-list form assignAllWatchIDs runs at the end of loading. Returns the ids
 // still free (indices up to maxObjects).
 template <class Range>
-inline long assignInOrder(Range& ids, unsigned long& nextWatchID, long maxObjects)
+inline long assignInOrder(Range&& ids, unsigned long& nextWatchID, long maxObjects)
 {
     for (auto& id : ids)
         if (id == 0 && canAssignWatchId(nextWatchID, maxObjects))
