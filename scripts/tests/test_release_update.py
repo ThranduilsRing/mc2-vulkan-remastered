@@ -309,3 +309,14 @@ def test_pak_aliases_match_whatever_their_case():
         pak.writestr("mc2pak.aliases", "data/Art/Copy.ktx2\tdata/Art/Menu.ktx2\tsrc\n")
     members = ru.pak_members(blob.getvalue())
     assert members["data/art/copy.ktx2"].crc == members["data/art/menu.ktx2"].crc
+
+
+def test_another_update_in_out_is_refused_and_kept(cut):
+    cut.out.mkdir()
+    other = cut.out / "mc2-update-0.1.2.zip"
+    make_zip(other, {})
+    with pytest.raises(SystemExit, match="mc2-update-0.1.2.zip"):
+        ru.build(cut)
+    assert other.is_file()
+    other.unlink()
+    assert ru.build(cut) == 0 and ru.build(cut) == 0   # its own earlier zip is replaced
