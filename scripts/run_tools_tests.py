@@ -424,16 +424,12 @@ def split_workers(secs: float, available: bool) -> int:
 
 
 def recorded_runs(cache, tier: str) -> dict:
-    """{module: entry} with each module's last recorded run time. A disabled cache (--no-cache, nightly) still reads the
-    shared file for timings only: it never decides a hit."""
-    if cache.enabled:
-        return cache.entries
+    """{module: its last used result, with the run time}. A disabled cache (--no-cache, nightly) still reads the shared store
+    for timings only: it never decides a hit."""
+    import module_test_cache as mtc
     try:
-        import json
-        import module_test_cache as mtc
-        with open(mtc._cache_file(ROOT, tier), encoding="utf-8") as f:
-            return json.load(f).get("modules") or {}
-    except (OSError, ValueError, subprocess.CalledProcessError, AttributeError):
+        return mtc.newest_runs(ROOT, tier)
+    except subprocess.CalledProcessError:
         return {}
 
 
@@ -543,7 +539,8 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
         cache.tree_key()          # computed once, before anything runs: the pre-run state of the tree
     infos: dict[str, dict] = {}
 
-    prior = {m: float((recorded_runs(cache, tier).get(m) or {}).get("secs") or 0) for m in mods}
+    runs = recorded_runs(cache, tier)
+    prior = {m: float((runs.get(m) or {}).get("secs") or 0) for m in mods}
     can_split = xdist_available()
 
     def one(mod):
@@ -582,7 +579,6 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
         results = [futs[m].result() for m in mods]
     if widest > jobs:
         print(f"[run_tests] board share: up to {widest} modules at once (row floor {jobs}, board -j{board_jobs})")
-    cache.save()
     if report or os.environ.get("MC2_TEST_CACHE_REPORT") == "1":
         print(f"[test-cache:{tier}] {cache.stats['hit']} hit, {cache.stats['ran']} ran, "
               f"{cache.stats['uncacheable']} without a record")

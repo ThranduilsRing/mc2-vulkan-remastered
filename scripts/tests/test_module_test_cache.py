@@ -1,6 +1,7 @@
 """module_test_cache.py + test_audit_site/sitecustomize.py: inputs are recorded at run time and a hit needs all of them."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -160,6 +161,10 @@ def _repo(tmp_path):
     return tmp_path
 
 
+def _newest(cache, label):
+    return next(cache.results(label))[1]
+
+
 def _run(cache, repo):
     env, out = cache.new_audit()
     r = subprocess.run([sys.executable, "-B", "prog.py"], cwd=str(repo), env=env, capture_output=True, text=True,
@@ -175,7 +180,7 @@ def test_records_reads_listings_and_ignores_outputs(tmp_path, monkeypatch):
     cache = mtc.ModuleTestCache(str(repo), "t")
     assert not cache.lookup("m", "cmd")            # nothing stored yet
     _run(cache, repo)
-    e = cache.entries["m"]
+    e = _newest(cache, "m")
     assert "data/in.txt" in e["reads"] and "prog.py" in e["reads"]
     assert "out.txt" not in e["reads"]              # opened for writing first: an output, not an input
     assert "data" in e["dirs"]
@@ -223,7 +228,7 @@ def test_off_switch_disables_cache(tmp_path, monkeypatch):
     cache = mtc.ModuleTestCache(str(repo), "t")
     _run(cache, repo)
     assert not cache.enabled
-    assert not cache.entries
+    assert not os.path.exists(mtc.store_dir(str(repo), "t"))
     assert not cache.lookup("m", "cmd")
 
 
@@ -240,19 +245,17 @@ def test_a_killed_run_keeps_the_modules_it_finished(tmp_path, monkeypatch):
     so every module pass was lost and the next window started uncached. A finished module is on disk without that last save."""
     monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
     monkeypatch.setenv("MC2_TEST_CACHE_DIR", str(tmp_path / "cache-dir"))
-    monkeypatch.setattr(mtc, "SAVE_EVERY_S", 0.0, raising=False)
     (tmp_path / "repo").mkdir()
     repo = _repo(tmp_path / "repo")
     cache = mtc.ModuleTestCache(str(repo), "t")
     _, hit, _ = mtc.run_with_cache(cache, "m", "cmd", _fake_run(repo))
     assert not hit
-    # killed here: no cache.save(); the next run loads the file fresh
+    # killed here; the next run starts from the store
     assert mtc.ModuleTestCache(str(repo), "t").lookup("m", "cmd")
 
 
 def test_save_keeps_a_concurrent_runs_modules(tmp_path, monkeypatch):
-    """Two runs of one tier (a merge window and a lane) load the shared file, each stores its own module, each saves:
-    neither save drops the other's module."""
+    """Two runs of one tier (a merge window and a lane) at the same time each store their own module: neither drops the other's."""
     monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
     monkeypatch.setenv("MC2_TEST_CACHE_DIR", str(tmp_path / "cache-dir"))
     (tmp_path / "repo").mkdir()
@@ -260,8 +263,6 @@ def test_save_keeps_a_concurrent_runs_modules(tmp_path, monkeypatch):
     a, b = mtc.ModuleTestCache(str(repo), "t"), mtc.ModuleTestCache(str(repo), "t")
     mtc.run_with_cache(a, "first", "cmd", _fake_run(repo))
     mtc.run_with_cache(b, "second", "cmd", _fake_run(repo))
-    a.save()
-    b.save()
     fresh = mtc.ModuleTestCache(str(repo), "t")
     assert fresh.lookup("first", "cmd") and fresh.lookup("second", "cmd")
 
@@ -287,9 +288,8 @@ def test_module_pass_reuses_pytest_and_import_inputs_between_checkouts(tmp_path,
                             **console_child.child_kwargs(redirected=True))
     assert result.returncode == 0, result.stderr + result.stdout
     cache.finish(label, "pytest", audit, True, 0.1, None)
-    assert "pytest:tests" in cache.entries[label]["dir_views"][""]
-    assert "import:helper" in cache.entries[label]["dir_views"]["tools"]
-    cache.save()
+    assert "pytest:tests" in _newest(cache, label)["dir_views"][""]
+    assert "import:helper" in _newest(cache, label)["dir_views"]["tools"]
 
     replay = mtc.ModuleTestCache(str(fresh), "checkout")
     assert replay.lookup(label, "pytest"), replay.miss
@@ -309,7 +309,81 @@ def test_explicit_root_scan_still_checks_the_full_listing(tmp_path, monkeypatch)
         f.write("print(os.listdir('.'))\n")
     cache = mtc.ModuleTestCache(str(repo), "root_scan")
     _run(cache, repo)
-    assert "" in cache.entries["m"]["dirs"]
+    assert "" in _newest(cache, "m")["dirs"]
     assert cache.lookup("m", "cmd")
     (repo / "build-something").mkdir()
     assert not cache.lookup("m", "cmd")
+
+
+@pytest.fixture
+def trees(tmp_path, monkeypatch):
+    """trees(name): (its root, a new run's cache there). Each tree is a checkout with its own data/in.txt; all share one store."""
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+
+    def tree(name):
+        root = tmp_path / name
+        if not root.exists():
+            root.mkdir()
+            _repo(root)
+            (root / "data" / "in.txt").write_text(name)
+        return root, mtc.ModuleTestCache(str(root), "t")
+    return tree
+
+
+def _runs(tree, outcome=(0, "1 passed")):
+    """Run module m in the tree -> whether the stored result was used."""
+    root, cache = tree
+
+    def run(env):
+        subprocess.run([sys.executable, "-B", "prog.py"], cwd=str(root), env=env, capture_output=True, check=True,
+                       **console_child.child_kwargs(redirected=True))
+        return (*outcome, None)
+    return mtc.run_with_cache(cache, "m", "cmd", run)[1]
+
+
+def test_results_of_eight_trees_live_side_by_side_and_the_ninth_replaces_the_least_used(trees):
+    names = [f"tree{i}" for i in range(8)]
+    assert [_runs(trees(n)) for n in names] == [False] * 8
+    assert [_runs(trees(n)) for n in names] == [True] * 8
+    assert _runs(trees("tree0"))                 # used last, although stored first
+    assert not _runs(trees("tree8"))
+    assert _runs(trees("tree0")) and _runs(trees("tree8"))
+    assert not trees("tree1")[1].lookup("m", "cmd")
+    assert len(list(trees("tree0")[1].results("m"))) == mtc.KEEP_RESULTS
+
+
+@pytest.mark.parametrize("outcome", [(0, "1 passed"), (1, "1 failed"), (0, "1 passed, 1 skipped")])
+def test_another_trees_green_or_red_leaves_mains_result_alone(trees, outcome):
+    _runs(trees("main"))
+    assert not _runs(trees("lane"), outcome)
+    assert _runs(trees("main"))
+
+
+def test_a_red_result_is_never_served_as_green(trees):
+    lane, cache = trees("lane")
+    assert not _runs((lane, cache), (1, "1 failed"))
+    assert not trees("lane")[1].lookup("m", "cmd")
+    # A green of the same inputs, stored by another run while this one was still busy, goes too, whatever the tree looks like by then.
+    env, out = cache.new_audit()
+    subprocess.run([sys.executable, "-B", "prog.py"], cwd=str(lane), env=env, capture_output=True, check=True,
+                   **console_child.child_kwargs(redirected=True))
+    assert not _runs(trees("lane"))
+    assert trees("lane")[1].lookup("m", "cmd")
+    (lane / "data" / "in.txt").write_text("edited meanwhile")
+    cache.finish("m", "cmd", out, False, 0.1, None)
+    (lane / "data" / "in.txt").write_text("lane")
+    assert not trees("lane")[1].lookup("m", "cmd")
+
+
+def test_the_old_one_file_store_is_still_read(trees, tmp_path):
+    root, cache = trees("main")
+    _runs((root, cache))
+    result = _newest(cache, "m")
+    del result["label"]
+    old = tmp_path / "cache-dir" / "mc2_testcache_t.json"
+    shutil.rmtree(cache.store)
+    old.write_text(json.dumps({"modules": {"m": result}, "memo": {}}))
+    assert _runs(trees("main"))
+    assert not _runs(trees("lane"))
+    assert _runs(trees("main"))
+    assert json.loads(old.read_text())["modules"] == {"m": result}      # older checkouts go on using it
