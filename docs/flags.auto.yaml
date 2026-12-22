@@ -2600,10 +2600,10 @@ flags:
     verified: true
   - name: MC2_TERRAIN_CACHE_LIVE_REACH
     kind: Int
-    default: 1
+    default: 2
     rule: Prefix
     owner: terrain
-    doc: "TERRAIN-CACHE-PROTO: live detail reach: 0 finest texel only, 1 to the level 1 texel (LOD1 chunks), 2 to level 2 (LOD2 too); fades out at the edge."
+    doc: "TERRAIN-CACHE-PROTO: live detail reach: 0 finest texel only, 1 to level 1 (LOD1 chunks), 2 to level 2 (LOD2 too, default); fades at the edge."
     range: {lo: 0, hi: 2, style: clamp}
     smoke_passthrough: true
     verified: true
