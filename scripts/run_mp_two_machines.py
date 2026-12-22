@@ -31,8 +31,8 @@ import console_child  # noqa: E402
 from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 FARM = REPO / "tools" / "farm" / "host.py"
-FARM_ROOT = "C:/mc2farm"
-LAPTOP_PYTHON = "C:/Users/Kaitlyn/AppData/Local/Python/bin/python.exe"  # the farm user's interpreter (host.py remote_python)
+FARM_ROOT = "C:/mc2farm"  # drive-path: ok the laptop farm root (tools/farm/host.py ROOT), a path on the laptop
+LAPTOP_PYTHON = "C:/Users/Kaitlyn/AppData/Local/Python/bin/python.exe"  # drive-path: ok the farm user's interpreter on the laptop (host.py remote_python)
 FIREWALL_RULE = "mc2-mp-test-1222"
 WHOSE_MC2 = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops") / "whose_mc2.py"  # drive-path: ok the ops checkout
 OPTIONS = ("Difficulty", "UnlimitedAmmo")
