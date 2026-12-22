@@ -158,7 +158,7 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 	// A campaign company past the opening (won, or no longer offered by the campaign: an older save's won list can be empty) that lost every
 	// mech or pilot is still offered its next contract: that mission plays logistics, where the stock mech bay sells it a new lance.
 	const bool pastOpening = cr::hasWon( career, cr::openingMission ) ||
-		std::ranges::none_of( available, []( const std::string& m ) { return mc2::str::iequals( m, cr::openingMission ); } );
+		std::ranges::none_of( available, []( std::string_view m ) { return mc2::str::iequals( m, cr::openingMission ); } );
 	// A reloaded save clamps the campaign group, so a completed company would be offered its last mission again: a won mission is never offered.
 	auto board = cr::CampaignOrderGenerator( catalog, available ).offers( career );
 	if ( !deployable && !pastOpening )
