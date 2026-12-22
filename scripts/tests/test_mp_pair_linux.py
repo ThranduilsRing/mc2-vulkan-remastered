@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import socket
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -690,16 +691,22 @@ MC2_01_FIT = _STOCK / "mc2_01.fit" if _STOCK else Path("missing-stock-mc2_01.fit
 SYNTH_FIT = """[Parts]
 ul NumParts = 3
 [Part1]
+ul ObjectNumber = 45
+l Exists = 1
 c TeamID = 0
 c CommanderID = 0
 f PositionX = 10.0
 f PositionY = 20.0
 [Part2]
+ul ObjectNumber = 45
+l Exists = 1
 c TeamID = 1
 c CommanderID = 1
 f PositionX = 100.0
 f PositionY = 200.0
 [Part3]
+ul ObjectNumber = 45
+l Exists = 1
 c TeamID = 1
 c CommanderID = 1
 f PositionX = 300.0
@@ -940,7 +947,16 @@ def test_complete_mission_plan_is_checked_against_the_default_mission(tmp_path):
 
 
 def test_roster_follows_part_number_order_not_mate_order():
-    fit = SYNTH_FIT.replace("[Part2]\n" "c TeamID = 1\n" "c CommanderID = 1", "[Part2]\n" "c TeamID = 0\n" "c CommanderID = 0")
+    fit = SYNTH_FIT.replace("[Part2]
+" "ul ObjectNumber = 45
+" "l Exists = 1
+" "c TeamID = 1
+" "c CommanderID = 1",
+                            "[Part2]
+" "ul ObjectNumber = 45
+" "l Exists = 1
+" "c TeamID = 0
+" "c CommanderID = 0")
     fit = fit.replace("f PositionX = 100.0\n" "f PositionY = 200.0", "f PositionX = 1000.0\n" "f PositionY = 1000.0")
     fit = fit.replace("Mates = 1,0,0", "Mates = 2,1,0")
     roster = pair.mission_roster(pair.mission_model(fit))
@@ -950,15 +966,54 @@ def test_roster_follows_part_number_order_not_mate_order():
     assert "0 0 move 50.000 60.000" in host and "0 1 move 1040.000 1040.000" in client
 
 
-def test_roster_lists_mechs_before_vehicles_like_the_engine():
-    fit = SYNTH_FIT.replace("[Part2]\n" "c TeamID = 1\n" "c CommanderID = 1", "[Part2]\n" "c TeamID = 0\n" "c CommanderID = 0")
-    fit = fit.replace("Mates = 1,0,0", "Mates = 1,2,0")
-    # Part1 (0,0) is a vehicle, Part2 (1000,1000) a mech: the engine's mover 0 is the mech (objmgr_misc.cpp buildMoverLists)
-    fit = fit.replace("f PositionX = 10.0\n" "f PositionY = 20.0", 'f PositionX = 0.0\nf PositionY = 0.0\nst ObjectProfile = "pv20500"')
-    fit = fit.replace("f PositionX = 100.0\n" "f PositionY = 200.0", 'f PositionX = 1000.0\nf PositionY = 1000.0\nst ObjectProfile = "PM207300"')
-    roster = pair.mission_roster(pair.mission_model(fit))
-    assert roster == [(1000.0, 1000.0), (0.0, 0.0)]
-    assert "0 0 move 1040.000 1040.000" in pair.mission_fixture_orders(0, 700, roster)
+def refused_fit(mutate):
+    """SYNTH_FIT with Part2 made a player part (Team 0, Commander 0, in the group) and then changed by mutate."""
+    fit = SYNTH_FIT.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 1\nc CommanderID = 1",
+                            "[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 0")
+    return mutate(fit.replace("Mates = 1,0,0", "Mates = 1,2,0"))
+
+
+def exists_zero(fit):
+    return fit.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1", "[Part2]\nul ObjectNumber = 45\nl Exists = 0")
+
+
+@pytest.mark.parametrize("mutate,reason", [
+    (lambda f: f.replace("[Part2]\nul ObjectNumber = 45", '[Part2]\nst ObjectProfile = "customv"\nul ObjectNumber = 328'),
+     "ObjectNumber 328 (profile 'customv')"),
+    (exists_zero, "Exists = 0"),
+    (lambda f: f.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 0",
+                         "[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 2"), "CommanderID = 2"),
+    (lambda f: f.replace("Mates = 1,2,0", "Mates = 1,0,0"), "in no Commander0Group"),
+], ids=["vehicle-number", "exists-0", "commander-id", "no-group"])
+def test_roster_refuses_what_it_cannot_prove(mutate, reason):
+    with pytest.raises(pair.RosterNotProvable, match="mc2_77: part 2: .*" + re.escape(reason)):
+        pair.mission_roster(pair.mission_model(refused_fit(mutate)), "mc2_77")
+
+
+def test_single_mission_run_with_unprovable_roster_exits_2_before_any_game(tmp_path, monkeypatch, capsys):
+    fit = tmp_path / "m.fit"
+    fit.write_text(refused_fit(exists_zero), encoding="utf-8")
+    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
+    assert pair.main(["--install", ".", "--out", str(tmp_path / "o"), "--mission", "mc2_05", "--mission-fit", str(fit)]) == 2
+    assert "RosterNotProvable: mc2_05: part 2: Exists = 0" in capsys.readouterr().err
+
+
+def test_sweep_writes_unprovable_mission_as_not_run_with_reason(tmp_path, monkeypatch):
+    fit = tmp_path / "m.fit"
+    fit.write_text(refused_fit(exists_zero), encoding="utf-8")
+    monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))
+    rows = pair.run_sweep(options(tmp_path, sweep=True, sweep_seconds=180, mission_fit=fit))
+    assert {r["result"] for r in rows} == {"NOT RUN"} and "RosterNotProvable: mc2_01: part 2: Exists = 0" in rows[0]["first_error"]
+
+
+@pytest.mark.skipif(_STOCK is None, reason="verified stock mission tree absent")
+def test_all_24_stock_missions_have_a_provable_roster():
+    stock = stock_missions.stock_missions_dir_or_none([f"mc2_{n:02d}" for n in range(1, 25)])
+    if stock is None:
+        pytest.skip("verified stock mission tree absent")
+    for n in range(1, 25):
+        name = f"mc2_{n:02d}"
+        assert pair.mission_roster(pair.mission_model((stock / f"{name}.fit").read_text(encoding="utf-8", errors="replace")), name)
 
 
 def test_game_error_is_the_first_stop_line_and_shows_in_the_table(tmp_path):
