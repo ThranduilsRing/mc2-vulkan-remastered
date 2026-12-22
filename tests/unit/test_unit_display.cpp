@@ -442,7 +442,7 @@ TEST_CASE("unit display: spaced splits a run-in capital suffix only") {
 
 TEST_CASE("unit icons: storage, purchase and deployment take a vehicle's own cell, the cell its salvage row draws") {
     using namespace unit_icons;
-    // Stock vehicle IconIndex values (mc2srcdata objects/*.fit; no key: 0, a cell). Foot infantry is cell 24.
+    // Stock vehicle IconIndex values (mc2srcdata objects/*.fit General; no key: 0, a cell). Foot infantry is cell 24.
     struct Vehicle { const char* stem; long index; };
     constexpr Vehicle stock[] = {
         {"aerospotter", 5}, {"alacorn", 0}, {"ambulance", 5}, {"apc1", 1}, {"armoredcar", 2}, {"artillerypiece", 6},
@@ -453,25 +453,43 @@ TEST_CASE("unit icons: storage, purchase and deployment take a vehicle's own cel
         {"truck", 5}, {"vedette", 23}};
     constexpr long kInfantryCell = 24;
     for (int width : {640, 800, 1024}) {
-        // The salvage row (VehicleIcon) blits legacyKey(hudSheet(true), IconIndex); hudSheet is hudIconSource(..., true).sheet.
-        const std::string salvageSheet = hudIconSource(width, width, true).sheet;
-        CHECK(isVehicleStrip(salvageSheet));
-        CHECK_FALSE(isVehicleStrip(hudIconSource(width, width, false).sheet));
+        // The salvage row (VehicleIcon::init) blits hudSheet(true) = hudIconSource(..., true).sheet at the mover's IconIndex;
+        // blit and apply both end in sheetCellPick. A registry holding the strip, the mech sheet and the install's bay pictures:
+        const std::string strip = canonical(hudIconSource(width, width, true).sheet);
+        const std::string mechSheet = canonical(hudIconSource(width, width, false).sheet);
+        CHECK(isVehicleStrip(strip));
+        CHECK_FALSE(isVehicleStrip(mechSheet));
+        const auto has = [&](const std::string& key) {
+            return key.starts_with(strip + ":") || key.starts_with(mechSheet + ":") || key.starts_with("mech/");
+        };
         for (const auto& v : stock) {
             CAPTURE(v.stem);
             CAPTURE(width);
-            const std::string storage = unitCellKey(kVehicleStrip, v.index, width, width);
-            CHECK(storage == legacyKey(salvageSheet, v.index));
-            CHECK(storage != legacyKey(salvageSheet, kInfantryCell));
-            CHECK(storage != legacyKey(hudIconSource(width, width, false).sheet, v.index));   // never the mech sheet's cell
+            // Storage: the chassis' own sheet (kVehicleStrip) and IconIndex. The salvage row: hudSheet(true) and the same index.
+            const std::string storage = sheetCellPick(unitSheet(kVehicleStrip, width, width), v.index, v.stem, false, false, has);
+            const std::string salvage = sheetCellPick(strip, v.index, v.stem, false, false, has);
+            CHECK(storage == salvage);
+            CHECK(storage == unitCellKey(kVehicleStrip, v.index, width, width));
+            CHECK(storage != legacyKey(strip, kInfantryCell));
+            CHECK(storage != legacyKey(mechSheet, v.index));   // never the template's mech cell
+            CHECK(storage != "mech/" + std::string(v.stem));   // a stock bay picture its source does not rank for the strip
         }
+        // A cell past the strip: a bay picture ranked for the sheet, else the mc2x_mechicons cell, else none (the silhouette).
+        const auto noStrip = [&](const std::string& key) { return key == "mech/bulldog" || key == legacyKey("data/art/mc2x_mechicons.tga", 27); };
+        CHECK(sheetCellPick(strip, 27, "bulldog", false, true, noStrip) == "mech/bulldog");
+        CHECK(sheetCellPick(strip, 27, "bulldog", false, false, noStrip) == legacyKey("data/art/mc2x_mechicons.tga", 27));
+        CHECK(sheetCellPick(strip, 26, "bulldog", false, false, noStrip).empty());
+        // A pack replacing the strip without the cell: the install's stock cell.
+        const auto stockOnly = [&](const std::string& key) { return key == legacyKey("stock/" + strip, 14); };
+        CHECK(sheetCellPick(strip, 14, "lrmcarrier", true, false, stockOnly) == legacyKey("stock/" + strip, 14));
+        CHECK(sheetCellPick(strip, 14, "lrmcarrier", false, false, stockOnly).empty());
     }
-    // Cell 0 is a real cell (Storm, Monsoon, Shilone); a negative index or no sheet names none.
+    // Cell 0 is a real cell (Alacorn, Shilone); a negative index or no sheet names none.
     CHECK_FALSE(unitCellKey(kVehicleStrip, 0, 1024, 1024).empty());
     CHECK(unitCellKey(kVehicleStrip, -1, 1024, 1024).empty());
     CHECK(unitCellKey("", 14, 1024, 1024).empty());
-    // A [Vehicles] number counts cells of the sheet it names.
-    CHECK(unitCellKey("data/art/mc2x_mechicons.tga", 27, 1024, 1024) == legacyKey("data/art/mc2x_mechicons.tga", 27));
+    CHECK(sheetCellPick("", 14, "lrmcarrier", true, true, [](const std::string&) { return true; }).empty());
+    CHECK(sheetCellPick(unitSheet(kVehicleStrip, 1024, 1024), -1, "lrmcarrier", true, true, [](const std::string&) { return true; }).empty());
 }
 
 TEST_CASE("unit icons: a vehicle skips a named HUD picture no mod owns (the install's bulldog is a helicopter)") {

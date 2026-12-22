@@ -166,15 +166,32 @@ inline bool sheetServes(int sheetRank, int dataRank) { return !modOwned(dataRank
 // group draw (MechIcon hudSheet(true)). 0 is a cell (a tank).
 inline constexpr std::string_view kVehicleStrip = "hud:vehicle";
 // The registry key of the cell a unit names in its own sheet at this draw size; empty when it names no sheet.
+// The sheet a unit's icon sheet names at this draw size (canonical); empty when it names none.
+inline std::string unitSheet(std::string_view iconSheet, int drawableWidth, int screenWidth) {
+    if (iconSheet.empty()) return {};
+    return canonical(iconSheet == kVehicleStrip ? std::string(hudIconSource(drawableWidth, screenWidth, true).sheet) : std::string(iconSheet));
+}
 inline std::string unitCellKey(std::string_view iconSheet, long index, int drawableWidth, int screenWidth) {
     if (iconSheet.empty() || index < 0) return {};
-    return legacyKey(iconSheet == kVehicleStrip ? std::string(hudIconSource(drawableWidth, screenWidth, true).sheet) : std::string(iconSheet), index);
+    return legacyKey(unitSheet(iconSheet, drawableWidth, screenWidth), index);
 }
 inline bool isVehicleStrip(std::string sheet) {
     sheet = canonical(std::move(sheet));
     for (int width : {640, 800, 1024})
         if (sheet == canonical(hudIconSource(width, width, true).sheet)) return true;
     return false;
+}
+// A unit's sheet cell once no named art serves it, the one decision the salvage row and force group (blit) and storage, purchase
+// and deployment (apply) share: the cell itself, the install's stock cell under a pack's replacement of a stock sheet, a bay picture
+// its source ranks for the sheet (MC2X transports), its cell in mc2x_mechicons; empty: none (a class silhouette). has(key) asks the registry.
+template <class Has>
+std::string sheetCellPick(std::string_view sheet, long index, std::string_view stem, bool stockServes, bool bayServes, Has has) {
+    if (sheet.empty() || index < 0) return {};
+    const std::string keys[] = {legacyKey(std::string(sheet), index), stockServes ? legacyKey("stock/" + std::string(sheet), index) : std::string{},
+        bayServes ? "mech/" + std::string(stem) : std::string{}, legacyKey("data/art/mc2x_mechicons.tga", index)};
+    for (const auto& key : keys)
+        if (!key.empty() && has(key)) return key;
+    return {};
 }
 // A named HUD picture serves a vehicle only when a mod owns it: the install's own vehicle pictures (bulldog, rommel, schrek, ...) are
 // helicopters cut from the mech sheet and sit in the never rewritten loose pak.
