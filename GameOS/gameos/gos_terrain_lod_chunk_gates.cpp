@@ -65,6 +65,9 @@ TerrainShorelineKnobs gos_TerrainShorelineKnobs() {
                                                                           : g_shoreStrength;
     k.foamStrength = g_shoreFoamStrength;   // shoreFoamStrength key; default 0 = kShoreFoam off (owner 11-28)
     k.swashSpeed = g_shoreSwashSpeed; k.swashRun = g_shoreSwashRun; k.swashRunAmp = g_shoreSwashRunAmp;
+    // WATER-SHORE-REDO: a negative run-up amplitude (read by nothing else) tells the terrain shader that the sand and the cliffs follow the
+    // water's own waves (include/shore_surf.slang), so the wet line is where the last wave went.
+    if (mc2::gate::get<"MC2_WATER_SHORE_VARIETY">() >= 5) k.swashRunAmp = -1.0f;
     // Band widths are HORIZONTAL runs from the waterline (wet 16 wu, foam 5 wu by default); the legacy _HEIGHT names
     // are aliases read only while the _RUN name is unset.
     k.wetRun  = mc2::gate::isSet<"MC2_TERRAIN_SHORELINE_WET_RUN">()  ? mc2::gate::get<"MC2_TERRAIN_SHORELINE_WET_RUN">()

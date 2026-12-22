@@ -278,6 +278,7 @@ float4 bakedReflection(float3 origin, float3 ray) {
 }
 #include "include/water_shore_edge.slang"
 #include "terrain/water_reactive.slang"
+#include "include/shore_surf.slang"   // value 5: the waves the beach shares
 #include "include/water_shallow.slang"
 
 // ---- glsl-studies ports (MIT, shaders/PROVENANCE): constants and maths verbatim, lengths rescaled to world units ----
@@ -648,6 +649,26 @@ float3 waterPoolLights(float3 wp, float3 N, float3 V, float alpha2, out float3 s
     return lpa_dither(min(pool, float3(1.0)), wp);
 }
 
+// Value 5: water depth from the 128 wu height grid through a quadratic B-spline. The seabed drops off a shelf within one or two fine cells, which
+// drew a hard teal/navy step; light in real water is scattered sideways over many metres, so the colour follows this soft depth offshore.
+float waterSoftDepth(float2 wp) {
+    float2 g = clamp(float2(wp.x + uT.halfMap, uT.halfMap - wp.y) / 128.0, float2(0.0), float2(uT.mapSide - 1));
+    float2 c = floor(g + 0.5), f = g - c;
+    float3 wx = float3(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x));
+    float3 wy = float3(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y));
+    int2 i = int2(c);
+    float h = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        h += wy[y + 1] * dot(wx, float3(sampleH(i.x - 1, i.y + y), sampleH(i.x, i.y + y), sampleH(i.x + 1, i.y + y)));
+    return max(F.f7.x - h, 0.0);
+}
+// Colour depth of value 5: the true depth at the edge (the sand shows through), the soft depth past knee height.
+float waterColourDepth(float2 wp, float depth) {
+    if (depth <= 3.0) return depth;
+    return lerp(depth, max(waterSoftDepth(wp), 3.0), smoothstep(3.0, 26.0, depth));
+}
+static const float3 kClearWaterK = float3(0.060, 0.0170, 0.0135);   // value 5: red dies first, blue last: clear, turquoise, blue
+
 // 1 when dry land lies within the shelf reach of p. The offshore breaker line belongs to a coast; the same depth contour round an
 // underwater bump in open sea (the shore field is depth-derived, so it cannot tell the two apart) must carry no foam.
 float waterLandNearby(float2 p) {
@@ -763,6 +784,12 @@ void main([[vk::location(0)]] float4 Color,
         float3 eye = normalize(viewVec);
         float3 transmission = exp(-float3(0.07, 0.022, 0.024) * tintThick
                                 * (1.0 + 1.0 / max(abs(eye.z), 0.25)));
+        if (F.foam.w > 4.5) {
+            transmission = exp(-kClearWaterK * waterColourDepth(WorldPos.xy, tintThick) * (1.0 + 1.0 / max(abs(eye.z), 0.25)));
+            // Weed and darker sand on the shallow bed: broad soft patches, gone at the edge and in deep water.
+            float bed = smoothstep(0.52, 0.80, gs_noise2(WorldPos.xy / 190.0 + 5.7) * 0.65 + gs_noise2(WorldPos.xy / 61.0 + 1.9) * 0.35);
+            transmission *= 1.0 - float3(0.30, 0.20, 0.22) * bed * smoothstep(4.0, 14.0, tintThick);
+        }
         // The colour draw dissolves into the map-edge haze; the absorption must too, or it darkens the hazed seabed
         // in reef-shaped patches at the far edge (owner paradise 11-29).
         if (F.f8.x != 0.0 && F.f8.z > 0.0)
@@ -827,7 +854,14 @@ void main([[vk::location(0)]] float4 Color,
                                                    : smoothstep(36.0, 100.0, shoreDistance)))
                       * smoothstep(0.04, 0.08, length(shoreGrad));
     // WATER-MOTION-S1 (wv 3/4): ONE surf signal, the main swell's phase at this pixel; no shore clock, no phase from shoreDistance.
-    const float  swellClock = wv == 4 ? 1.42 : kSwellClock;
+    const float  swellClock = wv == 5 ? SS_CLOCK : wv == 4 ? 1.42 : kSwellClock;
+    // Value 5 (include/shore_surf.slang): the swell bends toward the coast, breaks at an irregular depth and runs up the sand.
+    const float  slopeLen = length(shoreGrad);
+    const float2 toShore = -shoreGrad / max(slopeLen, 1e-4);
+    const float  realCoast = wv == 5 ? smoothstep(0.03, 0.08, slopeLen) : 0.0;
+    const bool   inSurf = realCoast > 0.0 && shoreDistance < SS_BEND_WU;
+    SurfWave sw; sw.n = 0.0; sw.u = 0.0; sw.dir = float2(0.0, 1.0); sw.expo = 0.0;
+    if (inSurf) sw = ssWave(WorldPos.xy, toShore, shoreDistance, realCoast, time);
     const float3 surf = wv >= 3 ? gsSwellPhase(WorldPos.xy, time, swellClock) : float3(0.0, 0.0, 1.0);
     const float  surfExpo = wv >= 3 ? saturate(-dot(surf.yz, shoreGrad / max(length(shoreGrad), 1e-4))) * smoothstep(0.04, 0.08, length(shoreGrad)) : 1.0;   // lee shores stay calm
     float swashPhase = wv >= 3 ? surf.x : time * F.swash.x + dot(WorldPos.xy, float2(0.003, 0.002));
@@ -880,6 +914,20 @@ void main([[vk::location(0)]] float4 Color,
     if (kLowWater == 0 && debugMode != 3 && F.debug.y < 0.5) {
         // The swell runs right up to the swash zone (owner 11-29: no calm band along the coast); the swash takes over there.
         float openAmt = 1.0 - (1.0 - smoothstep(8.0, 40.0, shoreDistance)) * smoothstep(0.04, 0.08, length(shoreGrad));
+        if (wv == 5) {
+            // The same swell read through the bend: crests turn and close up toward the beach, stand up before they break, and are gone where
+            // the wave has broken. In the lee of land the swell is small.
+            float2 at = WorldPos.xy;
+            float grow = 1.0, squeeze = 0.0;
+            if (inSurf) {
+                float s01 = 1.0 - shoreDistance / SS_BEND_WU, lead = lerp(0.35, 1.0, sw.expo) * realCoast;
+                at += sw.dir * (ssBendPhase(shoreDistance) * lead / SS_K0);
+                squeeze = SS_BEND * s01 * lead / SS_K0;
+                grow = lerp(1.0, lerp(0.35, 1.25, sw.expo), s01 * realCoast) * smoothstep(1.0, 11.0, shoreDepth);
+            }
+            float2 sl = gsSwellSlope(at, time, footprint, length(viewVec), true, swellClock);
+            waveSlope += (sl + toShore * (dot(sl, sw.dir) * squeeze)) * grow;
+        } else
         if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec), wv >= 3, swellClock) * openAmt;
     }
     // WATER-MOTION-S1: ONE normal. The wake slope joins the wave slope before the normal is built (and before the coverage discard, so its
@@ -889,6 +937,30 @@ void main([[vk::location(0)]] float4 Color,
     if (wv >= 3 && !(kLowWater != 0 || debugMode == 3 || F.debug.y > 0.5 || waveLOD <= 0.0)) {
         reactive = reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
         waveSlope += reactive.xy;
+    }
+    // Value 5: the breaking wave. Foam is made at the crest, stays where it was made (it only rocks with the water) and thins to lace behind it.
+    float surfFoam = 0.0, surfFresh = 0.0;
+    const float2 lacePx = shoreDx / 118.0, lacePy = shoreDy / 118.0;
+    if (inSurf && kLowWater == 0 && shorelineLook == 1 && debugMode != 3 && shoreDepth < 18.0) {
+        float strength = realCoast * max(sw.expo, 0.22 * (1.0 - smoothstep(8.0, 40.0, shoreDistance)));
+        float b0 = ssBreak(WorldPos.xy, sw.n, shoreDepth, shoreDistance, strength);
+        float b1 = ssBreak(WorldPos.xy, sw.n - 1.0, shoreDepth, shoreDistance, strength);
+        float uPx = footprint * (SS_K0 + SS_BEND) / SS_TWO_PI;   // wave periods one pixel spans
+        float rise = smoothstep(0.0, max(0.025, 1.5 * uPx), sw.u);
+        surfFresh = b0 * exp(-8.0 * sw.u) * rise;
+        float cover = max(surfFresh, max(0.80 * b0 * exp(-2.1 * sw.u) * rise, 0.80 * b1 * exp(-2.1 * (1.0 + sw.u))));
+        if (cover > 0.01) {
+            float2 fp = (WorldPos.xy - toShore * (5.0 * sin(SS_TWO_PI * sw.u))) / 118.0;
+            float2 fr = float2(0.83 * fp.x - 0.56 * fp.y, 0.56 * fp.x + 0.83 * fp.y) * 2.37 + 0.31;
+            float lace = 0.62 * u_shoreFoam.SampleGrad(frac(fp), lacePx, lacePy).r
+                       + 0.60 * u_shoreFoam.SampleGrad(frac(fr), lacePx * 2.37, lacePy * 2.37).r;
+            float cut = lerp(0.66, -0.16, saturate(cover * 1.1));
+            surfFoam = smoothstep(cut, cut + 0.26, lace) * smoothstep(0.01, 0.12, cover) * lerp(0.62, 0.94, saturate(1.4 * surfFresh));
+        }
+        // The bore itself: a steep face ahead of the crest, a long back behind it.
+        float face = smoothstep(0.86, 0.985, sw.u) * (1.0 - smoothstep(0.985, 1.0, sw.u));
+        float bLift = max(b0, ssBreak(WorldPos.xy, sw.n + 1.0, shoreDepth, shoreDistance, strength) * step(0.8, sw.u));
+        waveSlope += toShore * (bLift * (1.0 - smoothstep(0.05, 0.25, uPx)) * (0.09 * exp(-5.0 * sw.u) - 0.34 * face));
     }
     // B: a shoreward-travelling crest train (L 40 wu) in the shallows, so waves visibly arrive (the swell fades out toward the shore).
     float shoreCrest = 0.0;
@@ -912,6 +984,7 @@ void main([[vk::location(0)]] float4 Color,
     float specAlpha2 = clamp(alpha0 * alpha0
                              + 2.0 * (waveVar + RIPPLE_SLOPE_VAR * (1.0 - waveLOD) * (RIPPLE_GAIN / 0.22))
                              + min(2.0 * kernelVar, 0.18), 0.0, 0.36);
+    if (wv == 5) specAlpha2 = clamp(specAlpha2 + 0.016 + 0.05 * surfFoam, 0.0, 0.36);   // wind ripples below a pixel: a wide soft glitter field, not a mirror
     // Coastal night (f3.z: the mission night dim, 0 by day): moonlight, a soft moon path, a dim desaturated column, faint foam.
     float coastNight = shorelineLook == 1 ? clamp((0.6 * uEnv.nightState.z) / 0.6, 0.0, 1.0) : 0.0;
     if (shorelineLook == 1) specAlpha2 = max(specAlpha2, lerp(0.008, 0.04, coastNight));   // coastal: no mirror-sharp blobs on the long trains
@@ -923,6 +996,12 @@ void main([[vk::location(0)]] float4 Color,
     }
     // Coastal look: the absorption draw attenuates all receivers per channel; this draw adds only the light the
     // column scatters back, jade over the shelf turning navy offshore (owner refs E:/mc2-ref/refs/water).
+    if (shorelineLook == 1 && wv == 5) {
+        float cd = waterColourDepth(WorldPos.xy, tintThick);
+        waterCol = lerp(float3(0.028, 0.27, 0.27), float3(0.008, 0.078, 0.175), smoothstep(8.0, 125.0, cd))
+                 * (1.0 - exp(-kClearWaterK * cd * (1.0 + 1.0 / max(vdir.z, 0.25))))
+                 * (1.0 - 0.4 * coastNight);
+    } else
     if (shorelineLook == 1)
         waterCol = lerp(float3(0.03, 0.26, 0.24), float3(0.008, 0.075, 0.17), smoothstep(16.0, 90.0, tintThick))
                  * (1.0 - exp(-float3(0.07, 0.022, 0.024) * tintThick * (1.0 + 1.0 / max(vdir.z, 0.25))))
@@ -1001,7 +1080,8 @@ void main([[vk::location(0)]] float4 Color,
             float foamMean = 0.24 * reach / filteredReach;
             float lip = 1.0 - smoothstep(0.0, filteredReach, distanceToEdge);
             foamMix = lerp(0.0, 2.0 * foamMean, lip) * coastWeight;
-            if (wv >= 3 && shorelineLook == 1 && coastNight < 0.5) {
+            if (wv == 5) foamMix = 0.0;   // no outline along the waterline: the only foam is what a wave made (surfFoam below)
+            else if (wv >= 3 && shorelineLook == 1 && coastNight < 0.5) {
                 // WATER-MOTION-S1: run-up, foam lip and back-wash from the swell's own phase: fast up (a quarter cycle), slow down. Distance only
                 // shapes the narrow envelope; the texture breaks the lip up and it stays thin.
                 float s01 = frac(surf.x / 6.2831853);
@@ -1029,6 +1109,7 @@ void main([[vk::location(0)]] float4 Color,
                                  * smoothstep(0.55, 0.75, vnoise(WorldPos.xy / 900.0)) * (1.0 - coastWeight));
         }
     }
+    if (wv == 5) foamMix = max(foamMix, surfFoam);
     float3 foamLight = max(vertexLightRGB, float3(SKY_AMBIENT * nightSky));
     col *= 1.0 + shoreRipple * nearShore;
     if (shorelineLook == 0) col = lerp(col, swashFoamCol * foamLight, foamMix);
@@ -1161,6 +1242,16 @@ void main([[vk::location(0)]] float4 Color,
             float sg = SUN_SPEC_GAIN * glintScale * sunVis * waterGgxSpec(waveN, vdir, Ls, specAlpha2);
             float3 f3 = float3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);
             col = lerp(col, f3 / max(max(f3.r, max(f3.g, f3.b)), 1e-3) * 0.95, 1.0 - exp(-F.debug.w * sg));
+        } else if (wv == 5) {
+            // The glitter is many small facets: fine wrinkles tilt the normal inside the soft lobe, so the sun breaks into small moving glints.
+            // The wrinkles average out with distance (mips) and leave the soft lobe.
+            float soft = waterGgxSpec(waveN, vdir, Ls, specAlpha2 + 0.03);
+            if (soft * sunVis > 0.004) {
+                float2 g1 = WorldPos.xy / 83.0 + float2(0.031, 0.052) * time, g2 = float2(0.8 * WorldPos.x + 0.6 * WorldPos.y, 0.8 * WorldPos.y - 0.6 * WorldPos.x) / 37.0 - float2(0.06, 0.02) * time;
+                float2 m = u_shoreFoam.SampleGrad(frac(g1), shoreDx / 83.0, shoreDy / 83.0).gb + u_shoreFoam.SampleGrad(frac(g2), shoreDx / 37.0, shoreDy / 37.0).gb - 1.0;
+                float3 nG = normalize(waveN + float3(m * 1.5, 0.0));
+                col += min(sunRad * (SUN_SPEC_GAIN * glintScale * sunVis * waterGgxSpec(nG, vdir, Ls, specAlpha2)), float3(lerp(1.1, 0.4, coastNight)));
+            }
         } else
         col += min(sunRad * (SUN_SPEC_GAIN * glintScale * sunVis * waterGgxSpec(waveN, vdir, Ls, specAlpha2)), float3(shorelineLook == 1 ? lerp(1.6, 0.4, coastNight) : 4.0));
         // The lamp specular and the flat pool term come from one light walk (waterPoolLights), added right after the sun glint.
@@ -1190,6 +1281,7 @@ void main([[vk::location(0)]] float4 Color,
         // Coastal look: col is premultiplied radiance (in-scatter + reflection + glints) over the absorbed scene; only
         // the reflected share hides it. Foam covers both; fog scales the added light by its own coverage.
         float foamA = clamp(foamMix, 0.0, 1.0) * shore * (1.0 - 0.65 * coastNight);
+        if (wv == 5) shore *= smoothstep(0.0, 1.6, tintThick);   // the thin edge has no skin of its own: it ends in the wet sand
         float wa = shore * reflAmount * (1.0 - foamA) + foamA;
         // Foam covers the prelit seabed: match its mission lighting at night.
         // Leave the daytime arithmetic unchanged.
