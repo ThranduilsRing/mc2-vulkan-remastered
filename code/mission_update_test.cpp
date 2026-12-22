@@ -532,19 +532,6 @@ void Mission::updateMissionTest(bool report) {
             captureObjective = objectiveTarget->getFlag(OBJECT_FLAG_CAPTURABLE);
         break;
     }
-    // A converted MC1 objective holds only a script flag: the current route leg names its building and whether to destroy or capture it.
-    if (!objectiveTarget && !extracting) {
-        const auto route = mc2::player::parseRoute(mc2::gate::str<"MC2_PLAY_MISSION_GOTO">());
-        if (missionRoute.index < route.size()) {
-            const auto order = legBuildingOrder(route[missionRoute.index]);
-            if (order.done) missionRoute.reorder = true;   // the walker moves on to the next leg
-            else if (auto* building = order.target ? ObjectManager->getByWatchID(order.target) : nullptr) {
-                objectiveTarget = building;
-                captureObjective = order.capture;
-                location = building->getPosition();
-            }
-        }
-    }
     const bool recoverCapture = captureObjective && objectiveTarget
         && objectiveTarget->getObjectClass() == BATTLEMECH && objectiveTarget->isDisabled()
         && !objectiveTarget->isDestroyed();
@@ -562,6 +549,19 @@ void Mission::updateMissionTest(bool report) {
             if (!resource || building->distanceFrom(location) < resource->distanceFrom(location)) resource = building;
         }
         if (resource) { objectiveTarget = resource; location = resource->getPosition(); }
+    }
+    // A converted MC1 objective holds only a script flag: the current route leg names its building and whether to destroy or capture it.
+    if (!objectiveTarget && !extracting) {
+        const auto route = mc2::player::parseRoute(mc2::gate::str<"MC2_PLAY_MISSION_GOTO">());
+        if (missionRoute.index < route.size()) {
+            const auto order = legBuildingOrder(route[missionRoute.index]);
+            if (order.done) missionRoute.reorder = true;   // the walker moves on to the next leg
+            else if (auto* building = order.target ? ObjectManager->getByWatchID(order.target) : nullptr) {
+                objectiveTarget = building;
+                captureObjective = order.capture;
+                location = building->getPosition();
+            }
+        }
     }
     // Stable four-unit squads survive casualties; support units follow the nearest squad.
     std::vector<MoverPtr> units;
