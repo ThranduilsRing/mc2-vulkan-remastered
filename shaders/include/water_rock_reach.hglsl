@@ -1,0 +1,7 @@
+// WATER-ROCK-TILES 1082: how far past its waterline a rock changes the water (wu): foam, ripples and veil are all gone there. One text for both
+// sides: the shader ends its fades here (include/shore_surf.slang, water_geom.frag.slang waterRocks) and the CPU enters a rock into the tiles
+// this far (RenderCore/water_reactive.h placeRocks). C++ includes it inside a namespace that has a constexpr min; so there is no include guard.
+#ifdef __cplusplus
+constexpr
+#endif
+float ssRockReach(float radius) { return min(3.0f * radius + 12.0f, 90.0f); }

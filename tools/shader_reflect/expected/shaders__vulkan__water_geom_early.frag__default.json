@@ -114,7 +114,7 @@
   "ssbos": [
     {
       "binding": 13,
-      "block_size": 212992,
+      "block_size": 253952,
       "members": [
         {
           "array": [],
@@ -159,16 +159,16 @@
           "name": "rockRanges",
           "offset": 172032,
           "row_major": false,
-          "type": "_4353"
+          "type": "_4362"
         },
         {
           "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "rockIndices",
-          "offset": 176128,
+          "offset": 188416,
           "row_major": false,
-          "type": "_4362"
+          "type": "_4365"
         }
       ],
       "name": "reactiveBuffer",
@@ -282,7 +282,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_9269"
+          "type": "_9285"
         }
       ],
       "name": "poolLights",
@@ -609,7 +609,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_7251"
+          "type": "_7267"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1642,7 +1642,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_6113"
+          "type": "_6129"
         },
         {
           "array": [],
@@ -1678,7 +1678,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_6116"
+          "type": "_6132"
         },
         {
           "array": [],

@@ -386,8 +386,8 @@ struct WaterReactive {
     uint counts[1024];
     uint indices[32768];   // 1024 tiles x kPerTile (RenderCore/water_reactive.h)
     ReactiveRock rocks[1024];
-    uint rockRanges[1024]; // the rocks that reach into this tile: first entry in rockIndices | their number << 16
-    uint rockIndices[9216];
+    uint rockRanges[4096]; // 64 x 64 tiles of 128 wu, the rocks that reach into each: first entry in rockIndices | their number << 16
+    uint rockIndices[16384];
 };
 readonly [[vk::binding(13, 0)]] GLSLShaderStorageBuffer<WaterReactive> reactiveBuffer;
 
@@ -410,20 +410,29 @@ float3 reactiveWater(float2 worldXY, float pixelWidth, float2 flowDir, float riv
 // WATER-SHORE-REDO value 5: rocks and wrecks standing in the water (RenderCore/water_reactive.h placeRocks). The swell
 // heaps up on the side it comes from, white water rings the stone and a thin tail of lace drifts off its lee. xy = slope, z = foam cover, w = veil over the drowned part of the stone.
 float4 waterRocks(float2 worldXY, float footprint, float2 toShore, float coast, float time) {
-    int2 cell = int2(floor(worldXY / 256.0));
-    uint tile = (uint(cell.y) & 31u) * 32u + (uint(cell.x) & 31u);
+    int2 cell = int2(floor(worldXY / 128.0));
+    uint tile = (uint(cell.y) & 63u) * 64u + (uint(cell.x) & 63u);
     float4 result = float4(0.0);
-    uint range = reactiveBuffer.rockRanges[tile], first = range & 0xffffu;
-    for (uint i = 0u; i < range >> 16u; ++i) {
-        ReactiveRock s = reactiveBuffer.rocks[reactiveBuffer.rockIndices[first + i]];
-        float2 delta = worldXY - s.circle.xy;
-        float radius = s.circle.z, keep = s.circle.w, dist = max(length(delta), 0.01), off = dist - radius;
-        if (off > ssRockReach(radius)) continue;
-        SurfWave w = ssWave(s.circle.xy, toShore, coast, time);
-        result.z = max(result.z, keep * ssRock(worldXY, delta, radius, s.seed.x * 31.0, w, footprint));
-        result.w = max(result.w, keep * (1.0 - smoothstep(0.0, 0.35 * radius + 3.0, off)));
-        float rockRipple = exp(-max(off, 0.0) / (0.8 * radius + 5.0)) * (1.0 - smoothstep(1.0, 4.0, footprint)) * ssRockFade(off, radius);
-        result.xy += delta / dist * (keep * 0.10 * saturate(radius / 9.0) * rockRipple * cos(0.62 * off - 5.2 * time));
+    uint range = reactiveBuffer.rockRanges[tile], first = range & 0xffffu, end = first + (range >> 16u);
+    for (uint at = first; at < end; at += 32u) {
+        // Which of the next 32 rocks reach this pixel: a tight loop of its own, because most of them do not (1082: 0.04 ms at 4096x2160).
+        uint hits = 0u;
+        for (uint n = 0u; n < min(end - at, 32u); ++n) {
+            float4 c = reactiveBuffer.rocks[reactiveBuffer.rockIndices[at + n]].circle;
+            float2 d = worldXY - c.xy;
+            float reach = c.z + ssRockReach(c.z);
+            if (dot(d, d) < reach * reach) hits |= 1u << n;
+        }
+        for (; hits != 0u; hits &= hits - 1u) {
+            ReactiveRock s = reactiveBuffer.rocks[reactiveBuffer.rockIndices[at + firstbitlow(hits)]];
+            float2 delta = worldXY - s.circle.xy;
+            float radius = s.circle.z, keep = s.circle.w, dist = max(length(delta), 0.01), off = dist - radius;
+            SurfWave w = ssWave(s.circle.xy, toShore, coast, time);
+            result.z = max(result.z, keep * ssRock(worldXY, delta, radius, s.seed.x * 31.0, w, footprint));
+            result.w = max(result.w, keep * (1.0 - smoothstep(0.0, 0.35 * radius + 3.0, off)));
+            float rockRipple = exp(-max(off, 0.0) / (0.8 * radius + 5.0)) * (1.0 - smoothstep(1.0, 4.0, footprint)) * ssRockFade(off, radius);
+            result.xy += delta / dist * (keep * 0.10 * saturate(radius / 9.0) * rockRipple * cos(0.62 * off - 5.2 * time));
+        }
     }
     return result;
 }

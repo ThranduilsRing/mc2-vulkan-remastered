@@ -1090,7 +1090,14 @@ set_source_files_properties(test_prop_lod_state.cpp PROPERTIES INCLUDE_DIRECTORI
 mc2_height_slice(prop_geometry_feed GameOS/gameos/gos_static_prop_batcher_shadow.cpp
     "extern \"C\" int mc2_shadow_island_get_geometry_feed(" "// VK-P11 STATIC-PROP COLOR")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_geometry_feed.inc" CONTENT "${prop_geometry_feed}")
-set_source_files_properties(test_water_reactive.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(water_rocks shaders/vulkan/water_geom.frag.slang "float4 waterRocks(" "#include \"terrain/edge_haze.slang\"")
+string(REPLACE "if (dot(d, d) < reach * reach) hits" "hits" water_rocks_all "${water_rocks}")   # the same without its distance test
+if(water_rocks_all STREQUAL water_rocks)
+    message(FATAL_ERROR "waterRocks: its distance test has changed")
+endif()
+string(REPLACE "float4 waterRocks(" "float4 waterRocksAll(" water_rocks_all "${water_rocks_all}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/water_rocks.inc" CONTENT "${water_rocks}${water_rocks_all}")
+set_source_files_properties(test_water_reactive.cpp test_shore_surf.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(prop_lod_retype GameOS/gameos/gos_static_prop_batcher_shadow.cpp
     "void mc2_static_prop_retype_far_tier(" "bool mc2_static_prop_has_gpu_tree_lods")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_lod_retype.inc" CONTENT "${prop_lod_retype}")
