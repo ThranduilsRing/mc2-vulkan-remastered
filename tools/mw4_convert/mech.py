@@ -203,6 +203,25 @@ def place(parts, arm, fit, pivots, level, skin):
     return out
 
 
+def seat(nodes, pivots, meshes, driven):
+    """(nodes, pivots, meshes) with every drawn node at the lowest point of its own mesh.
+    The game's importer lifts all parts by the lowest vertex it finds, measured from each part's own pivot
+    (BuildContentIR, ground 2). With no vertex below its pivot that lift is zero. A node that a clip turns must
+    keep its pivot, so its mesh goes to a new child node."""
+    nodes, pivots, out = list(nodes), dict(pivots), {}
+    for name, (v, n, uv, f) in meshes.items():
+        low = np.array([0.0, v[:, 1].min(), 0.0])
+        if name in driven:
+            child = "mw4_" + name.removeprefix("joint_")
+            nodes.append({"id": child, "parent": name})
+            pivots[child] = pivots[name] + low
+            name = child
+        else:
+            pivots[name] = pivots[name] + low
+        out[name] = (v - low, n, uv, f)
+    return nodes, pivots, out
+
+
 def glb(nodes, pivots, meshes, image_name, png):
     """(glTF document, binary block) with the host's node names and parents."""
     index = {n["id"]: i for i, n in enumerate(nodes)}
@@ -330,22 +349,24 @@ def build(arm, parts, skin_tga, stock, name, display):
     s = io.BytesIO()
     im.save(s, format="PNG")
     files, report = {}, {"stem": stem, "host": HOST, "units_per_m": round(fit.k, 4)}
+    clips = {c: gltf_to_agl.read_agl(stock[c]) for c in ("walk", "run")}
+    driven = {k for c in clips.values() for k, t in c.items() if t["quats"] or t["pos"]}
     for lod, level in ((0, 0), (1, 2)):
-        meshes = place(parts, arm, fit, pivots, level, skin)
-        doc, blob = glb(nodes, pivots, meshes, stem, s.getvalue())
+        rig, at, meshes = seat(nodes, pivots, place(parts, arm, fit, pivots, level, skin), driven)
+        doc, blob = glb(rig, at, meshes, stem, s.getvalue())
         out = io.BytesIO()
         _write_glb(out, doc, blob)
         files["data/tgl/%s%s.glb" % (stem, "_lod1" if lod else "")] = out.getvalue()
         report["triangles_lod%d" % lod] = int(sum(len(m[3]) for m in meshes.values()))
         if not lod:
-            ys = np.concatenate([m[0][:, 1] + pivots[k][1] for k, m in meshes.items()])
+            ys = np.concatenate([m[0][:, 1] + at[k][1] for k, m in meshes.items()])
             report["height_wu"], report["sole_wu"] = round(float(ys.max()), 2), round(float(ys.min()), 2)
             feet = {q: {k: m[0] for k, m in meshes.items() if k == "ca_%sfoot" % q or
-                        (k.startswith("joint_" + q) and k.endswith("toe"))} for q in "lr"}
+                        (k.startswith("mw4_" + q) and k.endswith("toe"))} for q in "lr"}
             stock_pivots = {n["id"]: np.array(n["pivot"], float) for n in nodes}
             for clip, speed in (("walk", stock["walk_mps"]), ("run", stock["run_mps"])):
-                c = gltf_to_agl.read_agl(stock[clip])
-                a = foot_slide(c, nodes, pivots, feet, speed)
+                c = clips[clip]
+                a = foot_slide(c, rig, at, feet, speed)
                 b = foot_slide(c, nodes, stock_pivots, stock["feet"], speed)
                 report["foot_slide_" + clip] = dict(zip(
                     ("body_mps", "mw4_mps", "mw4_planted", "mw4_span_wu", "stock_mps", "stock_planted", "stock_span_wu"),

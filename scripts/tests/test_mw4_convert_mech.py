@@ -60,7 +60,9 @@ def test_asymmetric_part_lands_in_place_with_its_rest_rotation_baked():
     assert pivots["joint_root"] == pytest.approx((0, 25, 5))  # the clips place the root
     assert pivots["weapon_leftarm"] == pytest.approx((-2 * 4.8, 24 + 3 * 4.8, 8 - 4 * 4.8))  # front is -z
     assert pivots["sparks_left"] - pivots["ca_hip"] == pytest.approx((-2, 1, 0))
-    meshes = mech.place({"luleg": shape()}, arm, fit, pivots, 0, "@skin")
+    toe = pivots["dust_lfoot"]
+    nodes, pivots, meshes = mech.seat(nodes, pivots, mech.place({"luleg": shape()}, arm, fit, pivots, 0, "@skin"), set())
+    assert meshes["ca_luleg"][0][:, 1].min() == 0 and (pivots["dust_lfoot"] == toe).all()  # the importer lifts nothing
     doc, blob = mech.glb(nodes, pivots, meshes, "m", b"png")
     parent = {c: i for i, n in enumerate(doc["nodes"]) for c in n.get("children", [])}
     i = next(k for k, n in enumerate(doc["nodes"]) if n["name"] == "ca_luleg")
@@ -88,6 +90,20 @@ def test_asymmetric_part_lands_in_place_with_its_rest_rotation_baked():
     (top,), = [s["nodes"] for s in doc["scenes"]]
     assert "extras" not in doc["nodes"][top] and "mesh" not in doc["nodes"][top] and "translation" not in doc["nodes"][top]
     assert [doc["nodes"][c]["name"] for c in doc["nodes"][top]["children"]] == ["joint_root"]
+
+
+def test_mesh_of_a_turned_node_moves_to_a_child_and_keeps_its_place_in_every_pose():
+    nodes = [{"id": "ca_foot", "parent": "None"}, {"id": "joint_lbtoe", "parent": "ca_foot"}]
+    pivots = {"ca_foot": np.array([0, 5.0, 0]), "joint_lbtoe": np.array([0, 2.0, -3])}
+    v = np.array([(0, -2.0, 0), (0, 1, -4)])
+    mesh = (v, v, v[:, :2], F)
+    rig, at, out = mech.seat(nodes, pivots, {"ca_foot": mesh, "joint_lbtoe": mesh}, {"joint_lbtoe"})
+    assert set(out) == {"ca_foot", "mw4_lbtoe"} and all(m[0][:, 1].min() == 0 for m in out.values())
+    assert rig[-1] == {"id": "mw4_lbtoe", "parent": "joint_lbtoe"} and (at["joint_lbtoe"] == pivots["joint_lbtoe"]).all()
+    clip = {"joint_lbtoe": {"frames": 1, "quats": [(0.6, 0, 0, 0.8)], "pos": None}}
+    before = mech.posed(clip, nodes, pivots, {"joint_lbtoe": v, "ca_foot": v}, 0)
+    after = mech.posed(clip, rig, at, {"mw4_lbtoe": out["mw4_lbtoe"][0], "ca_foot": out["ca_foot"][0]}, 0)
+    assert after == pytest.approx(before)
 
 
 def test_only_faces_with_the_skin_are_taken():
