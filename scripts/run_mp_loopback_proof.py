@@ -13,6 +13,7 @@ import hashlib
 import heapq
 import ipaddress
 import random
+import re
 import select
 import socket
 from contextlib import ExitStack
@@ -30,10 +31,58 @@ COMPLETE_TICK_CAP = 108000  # 1 h at 30 Hz: a failure limit for --complete-missi
 COMPLETE_TIMEOUT = 5400
 
 
+STOP_TIMEOUT = 40  # ENet may need 30 s, followed by bounded engine shutdown.
+
+
+def after_last_stop(text):
+    """Widget evidence before the previous menu arrival belongs to the old match."""
+    return text.rsplit("[MP_STOP v1]", 1)[-1] if "[MP_STOP v1]" in text else text
+
+
+def match_trace(root):
+    log = root / "stderr.log"
+    text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+    paths = re.findall(r"^\[MP_TRACE v1\] log=(.+)$", text, re.MULTILINE)
+    return Path(paths[-1]) if paths else root / "session.trace"
+
+
+def stop_verdict(*, lobby, rc, log, trace, reason, elapsed):
+    """Judge the player's destination before the harness kills a live menu process."""
+    if "STOP " not in trace:
+        raise ValueError("missing STOP row")
+    if lobby:
+        if rc is not None:
+            raise ValueError(f"lobby survivor exited {rc} instead of reaching the menu")
+        markers = re.findall(r"^\[MP_STOP v1\] at_menu reason=(\w+) log=(.+) ms=(\d+) "
+                             r"quickstart=(\d+) units_before=(\d+) units_after=(\d+)$", log, re.MULTILINE)
+        if not markers:
+            raise ValueError("missing menu-arrival marker after STOP")
+        kind, path, ms, quick, before, after = markers[-1]
+        limit = 2 if reason == "left" else 35
+        if kind != reason or int(ms) > limit * 1000 or elapsed > limit:
+            raise ValueError(f"wrong or late menu arrival: {kind}, {elapsed:.2f}s")
+        if int(quick) or before != after:
+            raise ValueError("menu return retained quick-start or changed campaign inventory")
+        return dict(destination="menu", reason=kind, log=path, menu_ms=int(ms))
+    if rc != 3:
+        raise ValueError(f"command-line survivor exited {rc}, expected 3")
+    if elapsed > STOP_TIMEOUT:
+        raise ValueError(f"survivor shutdown exceeded {STOP_TIMEOUT} seconds: {elapsed:.2f}")
+    expected = "STOP MP_DESYNC" if reason == "desync" else "STOP MP peer disconnected"
+    if expected not in trace:
+        raise ValueError("missing expected stop reason")
+    return dict(destination="exit", rc=rc)
+
+
 def read_trace(path: Path) -> tuple[dict[int, tuple[str, ...]], list[str]]:
     hashes, orders = {}, []
+    stopped = False
     for line in path.read_text(encoding="utf-8").splitlines():
         fields = line.split()
+        if fields and fields[0] == "STOP":
+            stopped = True
+        if stopped and fields and fields[0] in ("H", "C", "R"):
+            raise ValueError(f"simulation work after STOP in {path}: {line}")
         if fields and fields[0] == "H":
             if len(fields) != 7 or int(fields[1]) != len(hashes) + 1:
                 raise ValueError(f"missing, duplicated or malformed hash: {line}")
@@ -45,8 +94,8 @@ def read_trace(path: Path) -> tuple[dict[int, tuple[str, ...]], list[str]]:
 
 def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat: bool = False,
                    max_extra: int = 2, require_commands: bool = True, roster: int = 0) -> dict:
-    a, commands_a = read_trace(host / "session.trace")
-    b, commands_b = read_trace(client / "session.trace")
+    a, commands_a = read_trace(match_trace(host))
+    b, commands_b = read_trace(match_trace(client))
     expected = forced or ticks
     extra = 0 if forced else max_extra
     if not expected <= len(a) <= expected + extra or not expected <= len(b) <= expected + extra:
@@ -60,25 +109,25 @@ def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat
     if commands_a != commands_b or (require_commands and not commands_a):
         raise ValueError("peer command traces differ or no scripted orders were applied")
     for peer in (host, client):
-        text = (peer / "session.trace").read_text(encoding="utf-8", errors="replace")
+        text = (match_trace(peer)).read_text(encoding="utf-8", errors="replace")
         marker = f"[MP_DESYNC] tick={forced} "
         if (forced and marker not in text) or (not forced and "[MP_DESYNC]" in text):
             raise ValueError(f"unexpected/missing desync verdict in {peer}")
     if roster:
         for slot, peer in enumerate((host, client)):
             marker = f"OWNERSHIP slot={slot} mover={0 if slot else roster // 2} rejected"
-            if marker not in (peer / "session.trace").read_text(encoding="utf-8", errors="replace"):
+            if marker not in (match_trace(peer)).read_text(encoding="utf-8", errors="replace"):
                 raise ValueError(f"missing ownership reject row in {peer}: {marker}")
     if roster:
         for slot, peer in enumerate((host, client)):
-            text = (peer / "session.trace").read_text(encoding="utf-8", errors="replace")
+            text = (match_trace(peer)).read_text(encoding="utf-8", errors="replace")
             if f"GROUP slot={slot} group={slot} move" not in text:
                 raise ValueError(f"missing group order row in {peer}")
     rng_states = len({a[tick][-1] for tick in range(1, expected + 1)})
     evidence = []
     if combat:
         for peer in (host, client):
-            rows = [line.split() for line in (peer / "session.trace").read_text().splitlines() if line.startswith("B ")]
+            rows = [line.split() for line in (match_trace(peer)).read_text().splitlines() if line.startswith("B ")]
             counts = {f"{slot}:{event}": sum(int(r[1]) <= common and r[2] == str(slot) and r[3] == event
                       and (event == "fire" or float(r[6]) > 0) for r in rows)
                       for slot in (0, 1) for event in ("fire", "damage")}
@@ -121,7 +170,7 @@ def fixture_orders(slot: int, ticks: int, forced: int, combat: bool = False, ros
 
 def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
                timeout: int, rendered: bool, logs: ExitStack, address: str = "127.0.0.1", combat: bool = False,
-               wall_clock: bool = False, lobby: bool = False, roster: int = 0):
+               wall_clock: bool = False, lobby: bool = False, roster: int = 0, *, capture_before: int = 0):
     root = Path(directory)
     env = os.environ.copy()
     for key in unregistered_ambient(env):
@@ -144,7 +193,8 @@ def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
     if combat:
         env["MC2_CAMERA_PARK"] = "3000,1900,0,60,1700@30"
     if rendered:
-        env.update(MC2_VISUAL_CAPTURE_FRAME=str(min(2400, ticks // 4)), MC2_VISUAL_CAPTURE_DIR=str(root))
+        env.update(MC2_VISUAL_CAPTURE_FRAME=str(max(1, min(2400, (capture_before or ticks) // 4))),
+                   MC2_VISUAL_CAPTURE_DIR=str(root))
     argv = [str(Path(install) / "mc2.exe"), "--mission", "mc2_01", "--profile", "tier1",
             "--duration", str(ticks // 30 + 10 if wall_clock else timeout), "--ticks", str(ticks),
             "--host" if slot == 0 else "--join", f"{address}:{port}",
@@ -179,6 +229,7 @@ class LobbyDriver:
         for slot, root in enumerate(self.peers):
             path = root / "stderr.log"
             text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+            text = after_last_stop(text)
             self.listening |= slot == 0 and "[COOP_UI] Listening " in text
             names = ["Multiplayer", "Host" if slot == 0 else "Join", "Ready"] + (["Start"] if slot == 0 else [])
             step = self.steps[slot]
@@ -250,6 +301,7 @@ def parser():
     ap.add_argument("--combat", action="store_true")
     ap.add_argument("--roster", type=int, default=0, help="co-op: top Team 0 up to N movers (even, 4..16); host orders the first half, client the second")
     ap.add_argument("--lobby", action="store_true", help="drive the rendered 1080p loopback lobby widgets")
+    ap.add_argument("--replay", action="store_true", help="after a lobby stop, prove 600 ordered ticks with one used process and a fresh peer")
     ap.add_argument("--wall-clock", action="store_true", help="normal clock, at least 900 ticks, assert 30 Hz +/-5%%")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--ticks", type=int)
@@ -306,6 +358,8 @@ def arguments(argv=None, *, combat_ticks=18000, lobby_ticks=18000):
     args.client_install = (args.client_install or args.install).resolve()
     if args.lobby and (args.role != "both" or args.render != "both" or not ip.is_loopback or args.port != 23460):
         ap.error("lobby proof requires --role both --render both and loopback port 23460")
+    if args.replay and (not args.lobby or not (args.kill_peer or args.force_desync)):
+        ap.error("replay requires a lobby kill or desync row")
     if args.role != "both" and (args.loss or args.latency or args.stall_ms or args.kill_peer or args.wall_clock):
         ap.error("single-role mode requires direct transport without pair fault/pacing controls")
     if args.role == "both" and not args.compare_only and not ip.is_loopback and args.install == args.client_install:
@@ -361,6 +415,8 @@ def run_pair(args, out, kill_peer=None):
     progress = [[], []]
     lobby_driver = LobbyDriver(peers) if args.lobby else None
     killed = None
+    stop_seen, menu_seen = {}, {}
+    lobby_stopped = False
     try:
         with ExitStack() as logs:
             if args.render != "none":
@@ -374,14 +430,18 @@ def run_pair(args, out, kill_peer=None):
             for slot, directory in enumerate(peers):
                 if slot and not args.lobby:
                     # Wait until cold data reads and hashing finish and ENet is open.
-                    identity_trace = peers[0] / "session.trace"
+                    identity_trace = match_trace(peers[0])
                     while not (identity_trace.exists() and "LISTENING\n" in identity_trace.read_text(encoding="utf-8")):
                         if processes[0].poll() is not None or time.monotonic() - started > args.timeout:
                             raise ValueError("host failed or timed out preparing simulation data")
                         time.sleep(0.05)
                 rendered = args.render == "both" or args.render == ("host" if slot == 0 else "client")
+                # The smoke tick counter is process-wide, including a reused process's first match.
+                launch_ticks = args.ticks + (900 if getattr(args, "replay", False) else 0)
+                capture_before = args.kill_tick if kill_peer else args.force_desync or args.ticks
                 processes.append(peer_start(str(installs[slot]), str(directory), slot, args.port + (0 if args.lobby else slot),
-                    args.ticks, args.timeout, rendered, logs, args.address, args.combat, args.wall_clock, args.lobby, args.roster))
+                    launch_ticks, args.timeout, rendered, logs, args.address, args.combat, args.wall_clock, args.lobby, args.roster,
+                    capture_before=capture_before))
             offsets = [0, 0]
             while any(proc.poll() is None for proc in processes):
                 now = time.monotonic()
@@ -390,7 +450,7 @@ def run_pair(args, out, kill_peer=None):
                 if now - started > args.timeout:
                     raise ValueError("pair exceeded proof timeout")
                 for slot, directory in enumerate(peers):
-                    path = directory / "session.trace"
+                    path = match_trace(directory)
                     if path.exists():
                         with path.open(encoding="utf-8") as trace:
                             trace.seek(offsets[slot])
@@ -413,6 +473,34 @@ def run_pair(args, out, kill_peer=None):
                     killed = 0 if kill_peer == "host" else 1
                     processes[killed].kill()
                     events.append(dict(event="kill", peer=kill_peer, ticks=ticks.copy(), wall=now-started))
+                if killed is not None and not args.lobby and now - started - next(e["wall"] for e in events if e["event"] == "kill") > STOP_TIMEOUT:
+                    raise ValueError(f"survivor shutdown exceeded {STOP_TIMEOUT} seconds")
+                if args.lobby and (killed is not None or args.force_desync):
+                    expected_slots = [1 - killed] if killed is not None else [0, 1]
+                    for slot in expected_slots:
+                        path = match_trace(peers[slot])
+                        trace_text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+                        if "STOP " in trace_text:
+                            stop_seen.setdefault(slot, now)
+                        log = (peers[slot] / "stderr.log").read_text(encoding="utf-8", errors="replace")
+                        if "[MP_STOP v1]" in log:
+                            elapsed = now - started - next(e["wall"] for e in events if e["event"] == "kill") if killed is not None else now - stop_seen.get(slot, now)
+                            if slot not in menu_seen:
+                                verdict = stop_verdict(lobby=True, rc=processes[slot].poll(), log=log,
+                                    trace=trace_text, reason="lost" if killed is not None else "desync", elapsed=elapsed)
+                                if not Path(verdict["log"]).is_file():
+                                    raise ValueError("stop notice names a missing trace")
+                                menu_seen[slot] = now
+                            if processes[slot].poll() is not None:
+                                raise ValueError("lobby survivor died after menu arrival")
+                        elif processes[slot].poll() is not None or (slot in stop_seen and now - stop_seen[slot] > 5):
+                            raise ValueError("lobby stop did not reach the menu within 5 seconds of STOP")
+                    if killed is not None and not menu_seen and now - started - events[-1]["wall"] > 35:
+                        raise ValueError("lobby peer loss exceeded 35 seconds")
+                    # Forced desync: verify both processes remain alive for 10 s after arrival.
+                    if all(slot in menu_seen for slot in expected_slots) and (not args.force_desync or now - max(menu_seen.values()) >= 10):
+                        lobby_stopped = True
+                        break
                 for packet, destination in shim.ready(now):
                     relay.sendto(packet, destination)
                 if select.select([relay], [], [], 0.005)[0]:
@@ -430,7 +518,8 @@ def run_pair(args, out, kill_peer=None):
                         client = source
                         shim.enqueue(packet, upstream, time.monotonic())
             for directory, proc in zip(peers, processes):
-                proc.wait()
+                if not lobby_stopped:
+                    proc.wait()
                 (directory / "exit.json").write_text(json.dumps({"rc": proc.returncode, "pid": proc.pid}), encoding="utf-8")
             if lobby_driver:
                 (out / "menu-flow.json").write_text(json.dumps(lobby_driver.actions, indent=2), encoding="utf-8")
@@ -441,25 +530,23 @@ def run_pair(args, out, kill_peer=None):
                     raise ValueError("kill tick was never reached")
                 survivor = peers[1-killed]
                 text = (survivor / "session.trace").read_text(encoding="utf-8")
-                if processes[1-killed].returncode != 3 or not any(message in text for message in (
-                        "STOP MP peer disconnected", "STOP MP peer stalled")):
-                    raise ValueError("survivor did not stop cleanly with a peer-loss message")
-                a, _ = read_trace(peers[0] / "session.trace")
-                b, _ = read_trace(peers[1] / "session.trace")
+                elapsed = menu_seen.get(1-killed, time.monotonic()) - started - next(e["wall"] for e in events if e["event"] == "kill")
+                stop_verdict(lobby=args.lobby, rc=processes[1-killed].poll(),
+                    log=(survivor / "stderr.log").read_text(encoding="utf-8", errors="replace"),
+                    trace=text, reason="lost", elapsed=elapsed)
+                a, _ = read_trace(match_trace(peers[0]))
+                b, _ = read_trace(match_trace(peers[1]))
                 common = min(len(a), len(b))
                 if "[MP_DESYNC]" in text or common < args.kill_tick or any(a[t] != b[t] for t in range(1, common + 1)):
                     raise ValueError("kill proof has incomplete or divergent pre-kill hashes")
                 result = dict(equal_ticks=common, stop_message=[line for line in text.splitlines() if line.startswith("STOP ")])
-                elapsed = time.monotonic() - started - next(e["wall"] for e in events if e["event"] == "kill")
-                if elapsed > 20:
-                    raise ValueError(f"survivor shutdown exceeded 20 seconds: {elapsed:.2f}")
                 result["peer_loss_shutdown_seconds"] = round(elapsed, 3)
             else:
-                if any(proc.returncode not in ((0, 3) if args.wall_clock else (3 if args.force_desync else 0,)) for proc in processes):
+                if not lobby_stopped and any(proc.returncode not in ((0, 3) if args.wall_clock else (3 if args.force_desync else 0,)) for proc in processes):
                     raise ValueError("a peer failed; see peer launcher/stderr logs")
                 compared = args.ticks
                 if args.wall_clock:
-                    compared = min(len(read_trace(peer / "session.trace")[0]) for peer in peers)
+                    compared = min(len(read_trace(match_trace(peer))[0]) for peer in peers)
                     if not args.combat and compared < args.ticks:
                         raise ValueError("wall-clock run did not reach the required tick count")
                 result = compare_traces(*peers, compared, args.force_desync, args.combat, 12 if args.wall_clock else 2, roster=args.roster)
@@ -476,10 +563,10 @@ def run_pair(args, out, kill_peer=None):
                 if args.stall_ms and (not any(e["event"] == "resume" for e in events) or min(ticks) <= args.stall_tick + 30):
                     raise ValueError("stall was not injected and recovered")
             for slot, directory in enumerate(peers):
-                if slot != killed and "[SHUTDOWN] audio end" not in (directory / "stderr.log").read_text(encoding="utf-8", errors="replace"):
+                if not lobby_stopped and slot != killed and "[SHUTDOWN] audio end" not in (directory / "stderr.log").read_text(encoding="utf-8", errors="replace"):
                     raise ValueError(f"engine shutdown incomplete in {directory}")
                 if args.wall_clock and processes[slot].returncode == 3:
-                    text = (directory / "session.trace").read_text(encoding="utf-8")
+                    text = (match_trace(directory)).read_text(encoding="utf-8")
                     if not any(message in text for message in ("STOP MP peer disconnected", "STOP MP peer stalled")):
                         raise ValueError("unexpected stop during wall-clock proof")
             if args.loss and shim.dropped == 0:
@@ -487,7 +574,11 @@ def run_pair(args, out, kill_peer=None):
             missing = missing_captures(args.render, peers, killed)
             if missing:
                 raise ValueError("requested off-screen capture is missing: " + ", ".join(missing))
-            result.update(result="PASS", graceful_shutdown=True)
+            if args.lobby and (kill_peer or args.force_desync) and not lobby_stopped:
+                raise ValueError("lobby pair exited without reaching the menu")
+            result.update(result="PASS", graceful_shutdown=not lobby_stopped, at_menu=lobby_stopped)
+            if getattr(args, "replay", False):
+                result["replay"] = run_replay(args, out, peers, processes, installs, logs, 1-killed if killed is not None else 0)
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         result = {"result": "FAIL", "error": str(error)}
     finally:
@@ -504,13 +595,54 @@ def run_pair(args, out, kill_peer=None):
                   installs=[str(path) for path in installs], faults=shim.receipt(), events=events)
     result["traces"] = {}
     for directory in peers:
-        path = directory / "session.trace"
+        path = match_trace(directory)
         if path.exists():
             text = path.read_text(encoding="utf-8", errors="replace")
             result["traces"][directory.name] = dict(sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                 network=[line for line in text.splitlines() if line.startswith(("IDENTITY ", "NETWORK ", "STOP ", "[MP_DESYNC]"))])
     (out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
+
+
+def run_replay(args, out, peers, processes, installs, logs, used):
+    """Keep one menu process, replace its peer, then compare match 2's own traces."""
+    fresh = 1 - used
+    if processes[fresh].poll() is None:
+        processes[fresh].kill()
+    processes[fresh].wait()
+    replay_peers = list(peers)
+    replay_peers[fresh] = out / "replay" / ("host" if fresh == 0 else "client")
+    replay_peers[fresh].mkdir(parents=True)
+    previous = match_trace(peers[used])
+    for slot, root in enumerate(replay_peers):
+        (root / "orders.txt").write_text("\n".join(fixture_orders(slot, 900, 0, False, args.roster)) + "\n", encoding="utf-8")
+    proc = peer_start(str(installs[fresh]), str(replay_peers[fresh]), fresh, args.port, 900,
+                      args.timeout, True, logs, args.address, False, False, True, args.roster)
+    driver = LobbyDriver(replay_peers)
+    started = time.monotonic()
+    try:
+        while True:
+            if proc.poll() is not None or processes[used].poll() is not None:
+                raise ValueError("a replay peer exited before 600 ordered ticks")
+            if time.monotonic() - started > args.timeout:
+                raise ValueError("reused-process match exceeded proof timeout")
+            driver.pump()
+            paths = [match_trace(root) for root in replay_peers]
+            if paths[used] != previous and all(path.is_file() for path in paths):
+                counts = [len(read_trace(path)[0]) for path in paths]
+                if min(counts) >= 600:
+                    common = min(counts)
+                    result = compare_traces(*replay_peers, common, max_extra=30, roster=args.roster)
+                    result.update(used_slot=used, traces=[str(path) for path in paths], actions=driver.actions)
+                    return result
+            time.sleep(0.02)
+    finally:
+        cleanup_kill = proc.poll() is None
+        if cleanup_kill:
+            proc.kill()
+        proc.wait()
+        (replay_peers[fresh] / "exit.json").write_text(json.dumps(dict(rc=proc.returncode, pid=proc.pid,
+            cleanup_kill=cleanup_kill)), encoding="utf-8")
 
 
 def missing_captures(render: str, peers, killed=None) -> list[str]:

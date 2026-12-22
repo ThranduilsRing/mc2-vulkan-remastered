@@ -70,17 +70,17 @@ extern CPrefs prefs;
 
 namespace {
 bool& coopOpen = mc2::net::lobbyVisible();
+struct SeenCoopWidget { std::string position, printed; int stable = 0; };
+std::map<std::string, SeenCoopWidget> seenCoopWidgets;
 // Report real hit regions to the tailed mouse script; never activate controls here.
 void coopProofWidget(std::string_view name, float left, float top, float right, float bottom, float width, float height) {
     if (mc2::gate::str<"MC2_INPUT_SCRIPT">().empty()) return;
     // Report a region only once it has held still for a few frames, and again if it later moves: the first frame of a
     // window lays out differently from the settled one, and a small window (a 640x360 pair) puts that stale position
     // outside the real button.
-    struct Seen { std::string position, printed; int stable = 0; };
-    static std::map<std::string, Seen> seen;
     char position[48];
     std::snprintf(position, sizeof(position), "%.3f %.3f", (left + right) * 400 / width, (top + bottom) * 300 / height);
-    auto& item = seen[std::string(name)];
+    auto& item = seenCoopWidgets[std::string(name)];
     item.stable = item.position == position ? item.stable + 1 : 0;
     item.position = position;
     if (item.stable >= 5 && item.printed != position && mc2_diag::tagRequested("COOP_UI")) {
@@ -612,6 +612,8 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 			break;
 		case MM_MSG_MULTIPLAYER:
 			coopOpen = mc2::net::lobbyFrontEndEligible(bDrawBackground);
+            seenCoopWidgets.clear();
+            mc2::net::menuStopNotice().reset();
 			break;
 
 		case MM_MSG_RETURN_TO_GAME:
@@ -1585,6 +1587,26 @@ void MainMenu::render()
 {
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
+    auto& stop = mc2::net::menuStopNotice();
+    if (GuiRuntime::FrameActive() && !introMovie && !coopOpen && stop) {
+        ImGui::SetNextWindowSize(ImVec2(520, 0), ImGuiCond_Always);
+        if (ImGui::Begin("Match stopped", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
+            ImGui::TextWrapped("%s", mc2::net::stopSentence(*stop).c_str());
+            if (!stop->announced) {
+                extern bool justStartMission;
+                const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - stop->stopped).count();
+                std::fprintf(stderr, "[MP_STOP v1] at_menu reason=%s log=%s ms=%lld quickstart=%d units_before=%zu units_after=%zu\n",
+                    mc2::net::stopReasonId(stop->kind), stop->log.c_str(), static_cast<long long>(ms),
+                    justStartMission ? 1 : 0, stop->unitsBefore, stop->unitsAfter);
+                std::fflush(stderr);
+                stop->announced = true;
+                seenCoopWidgets.clear();
+            }
+            if (ImGui::Button("OK")) stop.reset();
+        }
+        ImGui::End();
+    }
     // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1/.menu2/.menu3.tga on the
     // 8th frame and 3 s and 6 s later the main menu renders once its splash animation is done (the global frame counter only starts at
     // mission load; shots before that are the flat fade-in), then quits (run_smoke.py --menu-shot waits for the process to exit).

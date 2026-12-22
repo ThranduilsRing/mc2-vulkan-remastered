@@ -1,9 +1,64 @@
 #pragma once
 #include "lockstep.h"
 #include <functional>
+#include <chrono>
+#include "../tick_commit.h"
 namespace mc2::net {
 struct SessionStopped {};
 int exitStatus();
+enum class StopReason { Lost, Fault, Left, Desync, Versions };
+struct StopNotice {
+    std::string reason, log;
+    StopReason kind = StopReason::Fault;
+    std::chrono::steady_clock::time_point stopped = std::chrono::steady_clock::now();
+    bool announced = false;
+    std::size_t unitsBefore = 0, unitsAfter = 0;
+};
+StopReason stopReason(std::string_view reason, CloseReason peer = CloseReason::Lost);
+const char* stopReasonId(StopReason reason);
+std::string stopSentence(const StopNotice& notice);
+std::optional<StopNotice>& menuStopNotice();
+void leaveMatch();
+void pollClosingSessions();
+// Main-thread only, after the tick Scope unwinds; queued callbacks own mission pointers.
+template<class Destroy, class Reset, class Start>
+void returnMatchToMenu(bool& quickStart, Destroy destroy, Reset reset, Start start) {
+    tick::commitTickQueues();
+    destroy();
+    quickStart = false;
+    reset();
+    start();
+}
+struct OptionsAction { bool open, runMission; };
+constexpr OptionsAction optionsAction(bool requested, bool pageOpen, bool match, bool lobby) {
+    const bool open = requested && !match && !lobby;
+    return {open, !open && (!pageOpen || match || lobby)};
+}
+struct OptionsNotice {
+    bool wasDown = false;
+    double until = 0;
+    bool update(bool down, bool blocked, double now) {
+        if (down && !wasDown && blocked) until = now + 3;
+        wasDown = down;
+        return blocked && now < until;
+    }
+};
+enum class EscapeAction { None, SkipMovie, AskLeave, Stay };
+struct LeaveInput {
+    bool wasDown = false, skipAsked = false, question = false;
+    EscapeAction update(bool down, bool movie, bool orderMenu) {
+        const bool edge = down && !wasDown;
+        wasDown = down;
+        if (!movie) skipAsked = false;
+        if (!edge || orderMenu) return EscapeAction::None;
+        if (question) { question = false; return EscapeAction::Stay; }
+        if (movie && !skipAsked) { skipAsked = true; return EscapeAction::SkipMovie; }
+        question = true;
+        return EscapeAction::AskLeave;
+    }
+};
+LeaveInput& leaveInput();
+std::optional<StopNotice> takeStopNotice();
 [[noreturn]] void stop(std::string_view reason);
 // Wire sequence counts every agreed command; queue sequence counts admissions.
 std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::TacticalOrderQueue&,
