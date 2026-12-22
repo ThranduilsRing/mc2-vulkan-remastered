@@ -1,9 +1,9 @@
-"""Black-box pins for data_tools/pak and data_tools/aseconv (INFRA-06.2 S8).
+"""Black-box pins for data_tools/pak, makefst and aseconv (INFRA-06.2 S8, S25).
 
 The checks use only the command line, the input files and the files/console the
 tools produce, so the same file runs GREEN on the original and the rewritten tool.
 
-  MC2_DATATOOLS_DIR   directory holding pak.exe / aseconv.exe (default: build64-ninja/out/data_tools)
+  MC2_DATATOOLS_DIR   directory holding pak.exe / makefst.exe / aseconv.exe (default: build64-ninja/out/data_tools)
   MC2_DATATOOLS_BASELINE_DIR   optional second directory; outputs must match it byte for byte
 """
 import hashlib
@@ -19,6 +19,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 import console_child  # noqa: E402
 EXE = ".exe" if sys.platform == "win32" else ""
 
+FAILED_EXIT = (-1, 255, 0xFFFFFFFF)   # main() returning -1: the shell and Windows report it differently
 TOOLS = Path(os.environ.get("MC2_DATATOOLS_DIR") or REPO / "build64-ninja" / "out" / "data_tools")
 BASELINE = os.environ.get("MC2_DATATOOLS_BASELINE_DIR")
 
@@ -97,6 +98,147 @@ def test_pak_usage_and_missing_args(tool_dir, tmp_path):
     assert b"[-d] [-c] <-f pak_file> [-r rsp_file] [-p path]" in no_args.stdout
     assert run(tool_dir, "pak", ["-r", "x.rsp"], tmp_path).returncode == 1
     assert run(tool_dir, "pak", ["-f", "x.pak"], tmp_path).returncode == 1
+
+
+# ---------------------------------------------------------------------------
+# pak: option parsing and packet edge cases (INFRA-06.2 S25)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+def test_pak_unknown_options_and_dangling_value(tool_dir, tmp_path):
+    make_pak_inputs(tmp_path)
+    # an unknown flag is ignored; a value flag with no value is ignored too
+    assert run(tool_dir, "pak", ["-z", "-f", "u.pak", "-r", "l.rsp", "-p"], tmp_path).returncode == 0
+    assert (tmp_path / "u.pak").stat().st_size > 0
+    # -d needs no rsp file
+    assert run(tool_dir, "pak", ["-d", "-f", "u.pak"], tmp_path).returncode == 0
+    assert (tmp_path / "packet_0").read_bytes() == b"hello world\n"
+
+
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+def test_pak_rsp_in_subdirectory_is_relative_to_rsp(tool_dir, tmp_path):
+    root = tmp_path / "res"
+    root.mkdir()
+    (root / "x.txt").write_bytes(b"xx")
+    (root / "l.rsp").write_bytes(b"X.TXT\n<NULL>trailing\nnone.bin\n")
+    assert run(tool_dir, "pak", ["-f", "o.pak", "-r", "res/l.rsp"], tmp_path).returncode == 0
+    assert run(tool_dir, "pak", ["-d", "-f", "o.pak", "-p", "un"], tmp_path).returncode == 0
+    un = tmp_path / "un"
+    assert [(p.name, p.stat().st_size) for p in sorted(un.iterdir())] == [
+        ("packet_0", 2), ("packet_1", 0), ("packet_2", 0)]
+
+
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+def test_pak_failures(tool_dir, tmp_path):
+    assert run(tool_dir, "pak", ["-f", "o.pak", "-r", "nothere.rsp"], tmp_path).returncode in FAILED_EXIT
+    assert run(tool_dir, "pak", ["-d", "-f", "nothere.pak"], tmp_path).returncode in FAILED_EXIT
+
+
+def test_pak_edge_outputs_match_baseline(tmp_path):
+    if not BASELINE:
+        pytest.skip("no baseline dir")
+    seen = []
+    for index, tool_dir in enumerate(tool_dirs()):
+        work = tmp_path / f"e{index}"
+        (work / "res").mkdir(parents=True)
+        (work / "res" / "x.txt").write_bytes(b"xx")
+        (work / "res" / "l.rsp").write_bytes(b"X.TXT\r\n<NULL>trailing\nnone.bin\n  \nx.txt   \n")
+        codes = [run(tool_dir, "pak", ["-f", "o.pak", "-r", "res/l.rsp"], work).returncode,
+                 run(tool_dir, "pak", ["-d", "-f", "o.pak", "-p", "un"], work).returncode]
+        digest = hashlib.sha256((work / "o.pak").read_bytes()).hexdigest()
+        sizes = unpacked_sizes(work / "un")
+        codes += [run(tool_dir, "pak", ["-f", "o.pak", "-r", "nothere.rsp"], work).returncode,
+                  run(tool_dir, "pak", ["-d", "-f", "nothere.pak"], work).returncode]
+        seen.append((codes, digest, sizes))
+    assert seen[0] == seen[1]
+
+
+# ---------------------------------------------------------------------------
+# makefst (INFRA-06.2 S25)
+# ---------------------------------------------------------------------------
+
+def make_fst_inputs(root):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "Top.TXT").write_bytes(b"top level\n")
+    (root / "data").mkdir(exist_ok=True)
+    (root / "data" / "b.bin").write_bytes(bytes((i * 29 + 5) & 0xFF for i in range(7000)))
+    (root / "data" / "zero.dat").write_bytes(b"")
+    (root / "data" / "deep").mkdir(exist_ok=True)
+    (root / "data" / "deep" / "Mixed.Case").write_bytes(b"deep\n")
+    (root / "list.rsp").write_bytes(b"data\\b.bin\r\nTop.TXT  \r\n\r\ndata/deep/Mixed.Case\n")
+
+
+def tree_files(directory):
+    return {p.relative_to(directory).as_posix(): p.read_bytes() for p in sorted(directory.rglob("*")) if p.is_file()}
+
+
+FST_SCENARIOS = {
+    "scan": ["-f", "o.fst"],
+    "scan_sub": ["-f", "o.fst", "-p", "data"],
+    "scan_mount": ["-f", "o.fst", "-p", "data", "-m", "mnt\\sub"],
+    "rsp": ["-f", "o.fst", "-rsp", "list.rsp"],
+    "rsp_mount": ["-f", "o.fst", "-rsp", "list.rsp", "-m", "pre"],
+    "compress_flag": ["-c", "-f", "o.fst"],
+}
+
+
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+def test_makefst_roundtrip_scan(tool_dir, tmp_path):
+    src = tmp_path / "src"
+    make_fst_inputs(src)
+    assert run(tool_dir, "makefst", ["-f", "../o.fst", "-p", "."], src).returncode == 0
+    assert run(tool_dir, "makefst", ["-d", "-f", "o.fst", "-p", "out"], tmp_path).returncode == 0
+    assert tree_files(tmp_path / "out") == {k.lower(): v for k, v in tree_files(src).items()}
+
+
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+def test_makefst_roundtrip_rsp_and_mount(tool_dir, tmp_path):
+    make_fst_inputs(tmp_path)
+    assert run(tool_dir, "makefst", ["-f", "o.fst", "-rsp", "list.rsp", "-m", "pre"], tmp_path).returncode == 0
+    assert run(tool_dir, "makefst", ["-d", "-f", "o.fst", "-p", "out"], tmp_path).returncode == 0
+    assert tree_files(tmp_path / "out") == {
+        "pre/data/b.bin": (tmp_path / "data" / "b.bin").read_bytes(),
+        "pre/top.txt": b"top level\n",
+        "pre/data/deep/mixed.case": b"deep\n",
+    }
+
+
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+def test_makefst_usage_and_failures(tool_dir, tmp_path):
+    make_fst_inputs(tmp_path)
+    no_archive = run(tool_dir, "makefst", [], tmp_path)
+    assert no_archive.returncode in FAILED_EXIT
+    assert b"Usage: " in no_archive.stdout and b"-f <archive>" in no_archive.stdout
+    assert run(tool_dir, "makefst", ["-f"], tmp_path).returncode in FAILED_EXIT
+    assert run(tool_dir, "makefst", ["-x", "1", "-f", "o.fst"], tmp_path).returncode in FAILED_EXIT
+    bad = run(tool_dir, "makefst", ["-d", "-f", "nothere.fst"], tmp_path)
+    assert bad.returncode in FAILED_EXIT and b"Could not extract the FST archive." in bad.stderr
+    (tmp_path / "up.rsp").write_bytes(b"../x\n")
+    up = run(tool_dir, "makefst", ["-f", "o2.fst", "-rsp", "up.rsp"], tmp_path)
+    assert up.returncode in FAILED_EXIT and b"Could not create the FST archive." in up.stderr
+    (tmp_path / "gone.rsp").write_bytes(b"gone.txt\n")
+    assert run(tool_dir, "makefst", ["-f", "o3.fst", "-rsp", "gone.rsp"], tmp_path).returncode in FAILED_EXIT
+    assert run(tool_dir, "makefst", ["-f", "o4.fst", "-rsp", "nothere.rsp"], tmp_path).returncode in FAILED_EXIT
+
+
+def test_makefst_outputs_match_baseline(tmp_path):
+    if not BASELINE:
+        pytest.skip("no baseline dir")
+    results = []
+    for index, tool_dir in enumerate(tool_dirs()):
+        work = tmp_path / f"f{index}"
+        make_fst_inputs(work)
+        row = {}
+        for name, args in FST_SCENARIOS.items():
+            result = run(tool_dir, "makefst", args, work)
+            out = work / "o.fst"
+            row[name] = (result.returncode, hashlib.sha256(out.read_bytes()).hexdigest() if out.exists() else None)
+            out.unlink(missing_ok=True)
+        run(tool_dir, "makefst", ["-f", "r.fst", "-rsp", "list.rsp", "-m", "pre"], work)
+        row["unpack"] = (run(tool_dir, "makefst", ["-d", "-f", "r.fst", "-p", "out"], work).returncode,
+                         tree_files(work / "out"))
+        results.append(row)
+    assert results[0] == results[1]
 
 
 # ---------------------------------------------------------------------------
