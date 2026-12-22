@@ -170,6 +170,24 @@ long MechWarrior::setBrain (long brainHandle) {
 	return(brainErr);
 }
 
+void MechWarrior::adoptScriptOrderAsMainGoal (void) {
+
+	if (!newTacOrderReceived[ORDERSTATE_GENERAL])
+		return;
+	const TacticalOrder& order = tacOrder[ORDERSTATE_GENERAL];
+	if (order.subOrder)
+		return;
+	if (order.code == TACTICAL_ORDER_MOVETO_POINT) {
+		glm::vec3 location(order.moveParams.wayPath.points[0], order.moveParams.wayPath.points[1], order.moveParams.wayPath.points[2]);
+		setMainGoal(GOAL_ACTION_MOVE, nullptr, &location, -1.0);
+	}
+	else if (order.code == TACTICAL_ORDER_MOVETO_OBJECT) {
+		GameObjectPtr target = ObjectManager->getByWatchID(order.targetWID);
+		if (target)
+			setMainGoal(GOAL_ACTION_MOVE, target, nullptr, -1.0);
+	}
+}
+
 long MechWarrior::runBrain (void) {
 
 	ZoneScopedN("GameLogic.AI.BrainRun");
@@ -255,6 +273,7 @@ long MechWarrior::runBrain (void) {
 		setUseGoalPlan(!MPlayer && (getCommander() != Commander::home));
 
 		if (useGoalPlan) {
+			adoptScriptOrderAsMainGoal();
 			TacticalOrder tacOrder;
 			long result = calcTacOrder(mainGoalAction, mainGoalObjectWID, mainGoalLocation, mainGoalControlRadius, 0, 1, 150.0, 300, tacOrder);
 			if (result == 0) {

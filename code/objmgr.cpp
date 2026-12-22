@@ -409,11 +409,17 @@ GroundVehiclePtr GameObjectManager::getVehicle (long vehicleIndex) {
 
 //---------------------------------------------------------------------------
 
+bool GameObjectManager::isMissionPartId (long partId)
+{
+	return (partId != 0) && ((partId < MIN_REINFORCEMENT_PART_ID) || (partId > MAX_REINFORCEMENT_PART_ID));
+}
+
 GroundVehiclePtr GameObjectManager::getOpenVehicle (void)
 {
 	for (long i=0;i<maxVehicles;i++)
 	{
-		if (!vehicles[i]->getExists())
+		// A slot that carries a mission part id is a unit the mission still has to create (or one it already used).
+		if (!vehicles[i]->getExists() && !isMissionPartId(vehicles[i]->getPartId()))
 		{
 			numVehicles = std::max(numVehicles, i);
 

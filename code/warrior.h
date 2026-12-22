@@ -1067,6 +1067,10 @@ class MechWarrior {
 
 		void setMainGoal (long action, GameObjectPtr obj, glm::vec3* location, float range);
 
+		// A fresh non-suborder move order that the script just issued becomes the main goal, so the goal planner that runs
+		// right after the script does not replace it with the previous goal (as coreMoveTo does for the stock core brain).
+		void adoptScriptOrderAsMainGoal (void);
+
 		long getMainGoal (GameObjectPtr& obj, glm::vec3& location, float& range);
 
 		long getNumTacOrdersQueued (void) {

@@ -583,6 +583,11 @@ class GameObjectManager {
 		GameObjectPtr findObject (glm::vec3 position);
 
 		GameObjectPtr findByPartId (long partId);
+		// Like findByPartId, but also resolves an object the mission has not created yet (exists == false). Only for
+		// objectCreate: every other lookup must keep skipping waiting objects.
+		GameObjectPtr findWaitingByPartId (long partId);
+		// True for a partId a mission author gave a unit (not 0, not a runtime reinforcement id).
+		static bool isMissionPartId (long partId);
 		void notePartId (GameObjectPtr obj, long newPartId);	// feed after every partId write (GameObjectManager::setPartId, GameObject::Load, marines)
 
 		GameObjectPtr findByCellPosition (long row, long col);
