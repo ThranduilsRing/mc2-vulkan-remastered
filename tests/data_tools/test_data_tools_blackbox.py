@@ -129,6 +129,48 @@ def test_pak_rsp_in_subdirectory_is_relative_to_rsp(tool_dir, tmp_path):
 
 
 @pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+def test_pak_long_rsp_line_spills_into_more_packets(tool_dir, tmp_path):
+    # rsp lines are read 1023 bytes at a time: the spill past that is a packet of its own
+    (tmp_path / "a.txt").write_bytes(b"aaa")
+    (tmp_path / "l.rsp").write_bytes(b"<NULL>" + b"x" * 1018 + b"\na.txt\n")
+    assert run(tool_dir, "pak", ["-f", "o.pak", "-r", "l.rsp"], tmp_path).returncode == 0
+    assert run(tool_dir, "pak", ["-d", "-f", "o.pak", "-p", "un"], tmp_path).returncode == 0
+    assert sorted(p.name for p in (tmp_path / "un").iterdir()) == ["packet_0", "packet_1", "packet_2"]
+    assert (tmp_path / "un" / "packet_2").read_bytes() == b"aaa"
+
+
+# Record-boundary cases: a spill at, before and after the 1023-byte mark, CR on either side of it,
+# a NUL byte in a line, and a last line with no newline.
+LONG_RSP_CASES = {
+    "spill_null": b"<NULL>" + b"x" * 1018 + b"\na.txt\n",
+    "exact_1023_crlf": b"q" * 1023 + b"\r\na.txt\r\n",
+    "exact_1022_crlf": b"q" * 1022 + b"\r\na.txt\r\n",
+    "spill_into_name": b"z" * 1023 + b"a.txt\n<NULL>\n",
+    "two_spills": b"y" * 2100 + b"\na.txt\n",
+    "nul_byte": b"a.txt\x00junk\n<NULL>\x00\na.txt\n",
+    "cr_at_eof": b"a.txt\n\r",
+    "spill_cr": b"w" * 1022 + b"\r\na.txt\n",
+}
+
+
+def test_pak_long_rsp_lines_match_baseline(tmp_path):
+    if not BASELINE:
+        pytest.skip("no baseline dir")
+    for case, rsp in LONG_RSP_CASES.items():
+        seen = []
+        for index, tool_dir in enumerate(tool_dirs()):
+            work = tmp_path / case / f"t{index}"
+            work.mkdir(parents=True)
+            (work / "a.txt").write_bytes(b"aaa")
+            (work / "l.rsp").write_bytes(rsp)
+            codes = [run(tool_dir, "pak", ["-f", "o.pak", "-r", "l.rsp"], work).returncode,
+                     run(tool_dir, "pak", ["-d", "-f", "o.pak", "-p", "un"], work).returncode]
+            seen.append((codes, hashlib.sha256((work / "o.pak").read_bytes()).hexdigest(),
+                         unpacked_sizes(work / "un")))
+        assert seen[0] == seen[1], case
+
+
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
 def test_pak_failures(tool_dir, tmp_path):
     assert run(tool_dir, "pak", ["-f", "o.pak", "-r", "nothere.rsp"], tmp_path).returncode in FAILED_EXIT
     assert run(tool_dir, "pak", ["-d", "-f", "nothere.pak"], tmp_path).returncode in FAILED_EXIT
