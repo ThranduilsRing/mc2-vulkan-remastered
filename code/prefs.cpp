@@ -27,17 +27,18 @@ extern void gosAudio_SetBackgroundMute(bool on);   // GameOS/gameos/gameos_sound
 namespace mc2vk { void setFsrBelowNative(bool on); }   // GameOS/gameos/vk_upscalers.cpp
 
 #include "Gates/preferences_legacy.h"
+#include "../GameOS/gameos/fullscreen_transition.h"
 extern long GameVisibleVertices;
 
 namespace {
 // FULLSCREEN-RES: the display refused a resolution (or the fullscreen entry): forget the unapplied size and keep the one really in effect.
 void onModeFailure(unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH) {
-	if (drawW == 0 || drawH == 0) return;
-	if (static_cast<unsigned>(prefs.resolutionX) != refusedW || static_cast<unsigned>(prefs.resolutionY) != refusedH) return;
-	prefs.resolutionX = static_cast<long>(drawW);
-	prefs.resolutionY = static_cast<long>(drawH);
+	const mc2::present::SavedSize keep = mc2::present::reconcileSavedSize(prefs.resolutionX, prefs.resolutionY, refusedW, refusedH, drawW, drawH);
+	if (!keep.changed) return;
+	prefs.resolutionX = keep.w;
+	prefs.resolutionY = keep.h;
 	prefs.save();
-	gos_SetSavedResolution(drawW, drawH);
+	gos_SetSavedResolution(static_cast<DWORD>(keep.w), static_cast<DWORD>(keep.h));
 }
 }
 
