@@ -56,12 +56,16 @@ float4 atFloor(float2 wp, AtollPlace a, float footprint) {
     float wide = atSoft(float2(0.42 * wp.x + 0.907 * wp.y, 0.42 * wp.y - 0.907 * wp.x) / 1150.0 + 5.1), push = 1.1 * (wide - 0.5);
     float big = 0.52 * wide + 0.48 * atSoft(float2(0.80 * wp.x - 0.60 * wp.y, 0.60 * wp.x + 0.80 * wp.y) / 390.0 + float2(1.7 + push, 1.7 - push));
     float mid = atSoft(float2(0.31 * wp.x + 0.95 * wp.y, 0.31 * wp.y - 0.95 * wp.x) / 165.0 + float2(17.0 - push, 17.0 + push));
-    float fine = lerp(atNoise(wp / 58.0 + 3.0), 0.5, smoothstep(14.0, 44.0, footprint));
-    float grain = lerp(gs_noise2(wp / 19.0 + 9.0), 0.5, smoothstep(4.0, 14.0, footprint));
+    float cut = lerp(0.70, 0.53, smoothstep(0.30, 0.62, big)) + 0.06 * a.apron;   // patches gather in the deeper parts, the banks are bare sand
+    // The two small noises cost the most, so they are read only where they can make coral: elsewhere even their highest value stays under the cut.
+    bool built = a.reef > 0.0 || a.apron > 0.0;
+    float fine = 0.5, grain = 0.5;
+    if (built || 0.44 * mid + 0.56 > cut) fine = lerp(atNoise(wp / 58.0 + 3.0), 0.5, smoothstep(14.0, 44.0, footprint));
+    float heads = 0.44 * mid + 0.33 * fine;
+    if (built || heads + 0.23 > cut) grain = lerp(gs_noise2(wp / 19.0 + 9.0), 0.5, smoothstep(4.0, 14.0, footprint));
+    heads += 0.23 * grain;
     float depth = lerp(9.0, 42.0, smoothstep(0.14, 0.84, big)) + 6.0 * (mid - 0.5);
     depth = lerp(depth, 8.0 + 5.0 * (fine - 0.5), 0.85 * a.apron);
-    float heads = 0.44 * mid + 0.33 * fine + 0.23 * grain;
-    float cut = lerp(0.70, 0.53, smoothstep(0.30, 0.62, big)) + 0.06 * a.apron;   // patches gather in the deeper parts, the banks are bare sand
     float coral = smoothstep(cut, cut + 0.16, heads);
     depth = lerp(depth - 5.0 * coral, 3.0 + 2.0 * fine, a.reef);
     coral = lerp(coral, smoothstep(0.30, 0.62, heads), a.reef);

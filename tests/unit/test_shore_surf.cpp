@@ -49,8 +49,24 @@ inline float gs_hash(float2 p) { return mc2::waterreactive::gs_hash(glm::vec2(p.
 #pragma warning(disable : 4244 4305 4505 4456)   // double literals into float: the shader has no suffixes
 #endif
 #include "../../shaders/vulkan/include/shore_surf.slang"
+// And what the atoll sea (water_atoll.slang, item 1080) uses on top.
 inline float sqrt(float x) { return std::sqrt(x); }
-#include "../../shaders/vulkan/include/water_atoll_swell.slang"
+inline float clamp(float x, float a, float b) { return min(max(x, a), b); }
+inline float2 operator-(float2 a, float2 b) { return {a.x - b.x, a.y - b.y}; }
+struct float3 {
+    float2 xy;
+    float z = 0;
+    float3() = default;
+    float3(float a, float b, float c) : xy(a, b), z(c) {}
+};
+inline float3 operator*(float3 a, float b) { return {a.xy.x * b, a.xy.y * b, a.z * b}; }
+inline float3 lerp(float3 a, float3 b, float t) { return {lerp(a.xy.x, b.xy.x, t), lerp(a.xy.y, b.xy.y, t), lerp(a.z, b.z, t)}; }
+struct float4 {
+    float3 rgb;
+    float w;
+    float4(float3 a, float b) : rgb(a), w(b) {}
+};
+#include "../../shaders/vulkan/include/water_atoll.slang"
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
@@ -123,34 +139,6 @@ TEST_CASE("ShoreSurf/breaker foam and slope go over from wave to wave without a 
             }
         }
     }
-}
-
-TEST_CASE("AtollSwell/slope, height and reef foam move without a jump, and a crest leaves nothing behind when it is dropped") {
-    using namespace shoresurf;
-    // Two minutes at fixed places, 4 ms a step: about ten crests pass each place. The bore's own front is 0.1 s long (25 steps).
-    float slope = 0, crest = 0, foam = 0, fresh = 0, high = 0, white = 0;
-    for (int place = 0; place < 12; ++place) {
-        const float2 at(-3100.0f + 517.0f * static_cast<float>(place), 2300.0f - 389.0f * static_cast<float>(place));
-        const float strength = place % 2 ? 1.0f : 2.0f, weight = place % 3 ? 1.0f : 0.0f;   // on the reef, and far out where only large ones spill
-        float s0 = 0, c0 = 0, f0 = 0, w0 = 0;
-        for (int i = 0; i < 30000; ++i) {
-            const float time = 100.0f + 0.004f * static_cast<float>(i);
-            const AtollSwell s = atSwell(at, time, strength, 0.5f, 1.0f);
-            const float2 foamNow = atBreak(at, time, s, weight, 0.6f);
-            const float s1 = dot(s.slope, AT_DIR);
-            if (i > 0) {
-                slope = std::max(slope, std::fabs(s1 - s0)); crest = std::max(crest, std::fabs(s.crest - c0));
-                foam = std::max(foam, std::fabs(foamNow.x - f0)); fresh = std::max(fresh, std::fabs(foamNow.y - w0));
-            }
-            s0 = s1; c0 = s.crest; f0 = foamNow.x; w0 = foamNow.y;
-            high = std::max(high, s.crest); white = std::max(white, foamNow.x);
-        }
-    }
-    CAPTURE(slope); CAPTURE(crest); CAPTURE(foam); CAPTURE(fresh);
-    CHECK(slope < 0.04f);   // at strength 2 the slope swings by 1.5 in the quarter second a crest takes to pass: 0.024 a step. A jump would be 0.3 or more
-    CHECK(crest < 0.02f);
-    CHECK(foam < 0.07f); CHECK(fresh < 0.07f);   // 1.5 / 25 steps at the front
-    CHECK(high > 0.5f); CHECK(white > 0.6f);
 }
 
 TEST_CASE("ShoreSurf/film, lip, lace and wet sand go over from wave to wave without a jump") {
@@ -416,4 +404,59 @@ TEST_CASE("WaterRocks/tiles: with the tile lists the shader draws every rock as 
     uint32_t entries = 0;
     for (const uint32_t range : frame->rockRanges) entries += range >> 16;
     CHECK(entries == 4);
+}
+
+// ---- the atoll sea (water_atoll.slang, water_atoll_swell.slang) ----
+namespace shoresurf {
+std::array<float, 5> atollSea(float2 at, float time, float strength, float rise, float weight, float sea, float px) {
+    const AtollSwell s = atSwell(at, time, strength, rise, px);
+    const float2 foam = atBreak(at, time, s, weight, sea);
+    return {dot(s.slope, AT_DIR), s.crest, foam.x, foam.y, 0.0f};
+}
+} // namespace shoresurf
+
+TEST_CASE("AtollSwell/sweep: slope, height and foam have no jump in time or along any way, for every strength and pixel size") {
+    using namespace shoresurf;
+    Sweep time, away;
+    int i = 0;
+    for (const float strength : {0.2f, 0.5f, 1.0f, 1.5f, 2.0f})
+        for (const float px : kPixels)
+            for (const float weight : {0.0f, 0.3f, 0.85f, 1.0f}) {   // far out .. on the reef edge
+                const Case c = place(++i);
+                const float rise = 0.25f * static_cast<float>(i % 5), sea = 0.75f * strength;
+                // About five crests pass; at strength 2 the steep face of one swings the slope by 1.5 in 0.2 s: 0.002 in 0.1 ms.
+                sweep(time, c.time, c.time + 45.0, 0.01, kTime, [&](float t) { return atollSea(c.at, t, strength, rise, weight, sea, px); });
+                sweep(away, 0.0, 1500.0, 0.25, kWide, [&](float x) { return atollSea(c.at + float2(0.3f * x, x), c.time, strength, rise, weight, sea, px); });
+            }
+    CAPTURE(time.jump); CAPTURE(time.at); CAPTURE(away.jump); CAPTURE(away.at);
+    CHECK(time.jump < kSweep); CHECK(away.jump < kSweep);
+    CHECK(time.high > 0.9f);
+}
+
+TEST_CASE("AtollPlace/sweep: the reef, the lagoon and its floor have no edge that ends at a line") {
+    using namespace shoresurf;
+    Sweep across, along, ground;
+    int i = 0;
+    for (const float slope : {0.0f, 1.0e-5f, 1.0e-4f, 3.0e-4f, 1.0e-3f})   // how fast the land closes in, per wu
+        for (int k = 0; k < 12; ++k) {
+            const Case c = place(++i);
+            const auto at = [&](float2 p, float enclosed) {
+                const AtollPlace a = atPlace(p, float3(0.6f * slope, 0.8f * slope, enclosed), 0.7f);
+                return std::array<float, 5>{a.lagoon, a.reef, a.apron, a.surf, a.open};
+            };
+            sweep(across, 0.0, 1.0, 1.0e-4, 1.0e-7, [&](float e) { return at(c.at, e); });
+            sweep(along, 0.0, 1500.0, 0.25, kWide, [&](float x) { return at(c.at + float2(x, -0.4f * x), 0.57f + 0.02f * static_cast<float>(k - 6)); });
+        }
+    for (const float px : kPixels)
+        for (int k = 0; k < 6; ++k) {
+            const Case c = place(++i);
+            const AtollPlace a = atPlace(c.at, float3(1.0e-4f, 2.0e-4f, 0.5f + 0.05f * static_cast<float>(k)), 0.7f);
+            sweep(ground, 0.0, 900.0, 0.1, kWide, [&](float x) {
+                const float4 f = atFloor(c.at + float2(x, 0.7f * x), a, px);
+                return std::array<float, 4>{f.rgb.xy.x, f.rgb.xy.y, f.rgb.z, f.w / 45.0f};
+            });
+        }
+    CAPTURE(across.jump); CAPTURE(across.at); CAPTURE(along.jump); CAPTURE(along.at); CAPTURE(ground.jump); CAPTURE(ground.at);
+    CHECK(across.jump < kSweep); CHECK(along.jump < kSweep); CHECK(ground.jump < kSweep);
+    CHECK(across.high > 0.9f);
 }
