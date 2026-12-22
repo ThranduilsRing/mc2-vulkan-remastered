@@ -132,6 +132,13 @@ def _write(path: Path, data: dict) -> None:
 
 @contextlib.contextmanager
 def _lock(path: Path):
+    with console_child.hold_priority():   # slot launches and merges take it too: the holder is never idle
+        with _sidecar_lock(path):
+            yield
+
+
+@contextlib.contextmanager
+def _sidecar_lock(path: Path):
     lp = path.with_suffix(".lock")
     lp.parent.mkdir(parents=True, exist_ok=True)
     deadline = time.time() + _LOCK_WAIT_SECS

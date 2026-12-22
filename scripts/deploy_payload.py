@@ -4409,7 +4409,8 @@ def _pak_cache_lock(path, wait=True):
                     print(f"[pak cache] waiting for pack holder: {path}", flush=True)
                     progress = time.monotonic() + 30
                 time.sleep(0.05)
-        yield
+        with console_child.hold_priority():   # a pack takes minutes and a merge deploy waits for the same entry
+            yield
 
 
 def prune_pak_cache(group, reserve=0):

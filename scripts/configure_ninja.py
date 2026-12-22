@@ -194,7 +194,9 @@ def cache_cmake_args(root):
     Single-sourced for every tree that wants the cache: the dev tree, tools/build_all_targets.py and the harness corpus."""
     env = compile_cache_env(root)
     ensure_cache_server(root.replace("\\", "/"), env)
-    launcher = ";".join([sys.executable.replace("\\", "/"), "-S", "-E", LAUNCHER_SCRIPT, root.replace("\\", "/"), SCCACHE_EXE])
+    # python.exe, also when a scheduled task runs us under pythonw.exe: a pythonw launcher has no console, so every compile started a console helper
+    # process and a conhost of its own (12-22: 9.7 of 217 process starts a second during one board).
+    launcher = ";".join([console_child.python_exe()[0].replace("\\", "/"), "-S", "-E", LAUNCHER_SCRIPT, root.replace("\\", "/"), SCCACHE_EXE])
     return ["-DMC2_COMPILE_CACHE=ON", f"-DMC2_CC_LAUNCHER_REV:STRING={launcher_rev()}", f"-DCMAKE_C_COMPILER_LAUNCHER={launcher}",
             f"-DCMAKE_CXX_COMPILER_LAUNCHER={launcher}"], env
 

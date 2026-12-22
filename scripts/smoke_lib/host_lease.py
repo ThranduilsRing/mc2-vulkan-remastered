@@ -822,11 +822,23 @@ def _try_take(path: Path, label: str) -> Tuple[bool, Optional[dict]]:
         _retry_file_change(tmp.unlink, missing_ok=True)
 
 
+_priority_held = False
+
+
+def _keep_priority(on: bool) -> None:
+    """Whoever holds a game slot is not idle: a merge row waits for that slot (console_child.hold_priority)."""
+    global _priority_held
+    if on != _priority_held:
+        host_os.keep_priority(on)
+        _priority_held = on
+
+
 def release() -> None:
     """Give the lease back if this process holds it."""
     with _queue_lock():
         _remove_records([(p, r) for p, r in _records() if r and r.get("pid") == os.getpid()])
         _refresh_game_affinity()
+    _keep_priority(False)
 
 
 _registered = False
@@ -1073,7 +1085,13 @@ def _wait_quiet_lease(label: str, timeout_s: Optional[float], log: Callable[[str
         raise HostLeaseBusy(f"{label}: an XTX timing run still holds the quiet lease (smoke_lib/quiet_lease.py status)")
 
 
-def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None, kill_orphans: bool = False,
+def acquire(label: str, **kwargs) -> None:
+    """Hold the host lease, or raise HostLeaseBusy (arguments: _acquire). The holder runs BELOW_NORMAL until release()."""
+    _acquire(label, **kwargs)
+    _keep_priority(True)
+
+
+def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None, kill_orphans: bool = False,
             log: Callable[[str], None] = _log_default,
             sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
             scan: Optional[Callable[..., List[Tuple[int, str]]]] = None, exclusive: Optional[bool] = None,

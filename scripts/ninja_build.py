@@ -106,7 +106,7 @@ def _warm_locked(root, argv, tree, base):
     ensure_tree(root, tree)
     log = f"{root}/{tree}/warm.log"
     env = dict(os.environ, _MSPDBSRV_ENDPOINT_=f"warm-{os.getpid()}")
-    flags = 0x00000008 | 0x00000200 | 0x00004000          # DETACHED_PROCESS | NEW_PROCESS_GROUP | BELOW_NORMAL_PRIORITY_CLASS
+    flags = 0x00000008 | 0x00000200 | 0x00000040          # DETACHED_PROCESS | NEW_PROCESS_GROUP | IDLE_PRIORITY_CLASS
     with open(log, "w") as out:
         # background-launch: allow detached console build (ninja), not the game; DETACHED_PROCESS is in `flags`
         child = subprocess.Popen([sys.executable, os.path.abspath(__file__), *argv, "--warm-run"], cwd=root, env=env, stdin=subprocess.DEVNULL,
@@ -118,6 +118,14 @@ def lock_disabled_for_tests():
     """MC2_TEST_NO_TREELOCK=1 turns the tree locks into no-ops for pytest children only (PYTEST_CURRENT_TEST is set by pytest and inherited);
     the gate never sets both, so it always locks."""
     return os.environ.get("MC2_TEST_NO_TREELOCK") == "1" and bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
+def lift_for_merge(holder):
+    """A merge build waits for the build that holds its tree (a warm build): that build leaves idle priority."""
+    pid = holder.split()[1] if holder.startswith("pid ") else ""
+    if os.environ.get("MC2_BOX_MERGE") == "1" and pid.isdigit():
+        from smoke_lib import lane_pin
+        lane_pin.lift(int(pid))
 
 
 class TreeLock:
@@ -163,6 +171,7 @@ class TreeLock:
                     self.fh.close()
                     self.fh = None
                     return False
+                lift_for_merge(self.holder())
                 if now - last >= 60 or last == 0.0:
                     print(f"[ninja_build] another build holds this tree ({self.holder()}); waiting (set MC2_BUILD_LOCK_WAIT=0 to fail instead)",
                           flush=True)
@@ -318,9 +327,13 @@ def build_warning(root, tree):
         return ""
 
 
-def pin_compile_cores(root):
-    """Pin this process (and every compiler it spawns) to the CPU_SPLIT compile mask; no-op off the PC or under MC2_NO_CPU_PIN."""
+def pin_compile_cores(root, owner=False):
+    """Pin this process (and every compiler it spawns) to the CPU_SPLIT compile mask; no-op off the PC or under MC2_NO_CPU_PIN. A lane build also
+    runs at idle priority, a merge build below normal (smoke_lib/lane_pin.py); an owner build keeps its class."""
     sys.path.insert(0, os.path.join(root, "tools"))
+    if not owner:
+        from smoke_lib import lane_pin
+        lane_pin.pin_self(root)
     try:
         from lint_slots import pin_cpus, pin_sccache_servers
         pin_sccache_servers("compile")   # a cache server started outside a pinned build would run cl.exe on game cores
@@ -402,7 +415,7 @@ def main():
         del argv[index:index + 2]
         owner = True
     tree = os.environ.get("MC2_NINJA_TREE") or DEFAULT_TREE
-    pin_compile_cores(root)   # cl/link children inherit the affinity: a build never steals a game core (A:/Games/mc2-ops/CPU_SPLIT)
+    pin_compile_cores(root, owner)   # cl/link children inherit the affinity: a build never steals a game core (A:/Games/mc2-ops/CPU_SPLIT)
     if "--warm" in argv:
         argv.remove("--warm")
         return warm(root, argv, tree)
@@ -469,8 +482,14 @@ def main():
         if dropped and ledger is not None:
             ledger["notes"].append(f"deps guard deleted {dropped} object(s) with foreign header deps")
     env = compile_cache_env(root) if tree_uses_cache(root, tree) else None  # sccache tree (the default; configure_ninja.py --no-compile-cache opts out)
+    merge = os.environ.get("MC2_BOX_MERGE") == "1" and not dry_run
+    if merge:   # link.exe shares one mspdbsrv.exe per endpoint: a merge never waits on the one an idle lane link started
+        os.environ.setdefault("_MSPDBSRV_ENDPOINT_", f"merge-{os.getpid()}")
     if env:
         ensure_cache_server(root, env)
+        if merge:   # the shared server runs every cl.exe. lane_pin's sweep puts it back to idle when no merge compiles (a merge runs builds side by side)
+            from smoke_lib import lane_pin
+            lane_pin.set_cache_servers(lane_pin.BELOW_NORMAL)
     if ledger is not None:
         ledger["stats0"] = build_ledger.sccache_stats(env)
     command = subprocess.list2cmdline([NINJA, "-C", f"{root}/{tree}"] + argv)
