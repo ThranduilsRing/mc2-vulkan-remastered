@@ -368,8 +368,7 @@ void UserFile::write (mc2::czstring s) {
 	//	s[MAX_USER_FILE_LINELEN - 1] = '\0';
 
 	//sprintf(buffer, "%s\n", s);
-	S_snprintf(buffer, (MAX_USER_FILE_LINELEN - 1), "%s
-", s);
+	S_snprintf(buffer, (MAX_USER_FILE_LINELEN - 1), "%s\n", s);
 	
     //sebi 
     if (strlen(s) > (MAX_USER_FILE_LINELEN - 1))
