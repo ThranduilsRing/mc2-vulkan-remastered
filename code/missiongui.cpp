@@ -489,6 +489,12 @@ void MissionInterfaceManager::extractHudSnapshot()
         helpTextHeaderID = 0;   // the name is the whole text; a header would draw it twice
     }
     controlGui.extractHudSnapshot();
+    if (moveOrderMarker && mc2::render_view::stagingClock().scenarioTime < moveOrderMarkerUntil)
+    {
+        moveOrderMarker->recalcBounds();   // not in the object lists either: refresh and record here, the draw reads the copy
+        moveOrderMarker->update();
+        moveOrderMarker->captureDrawRecord();
+    }
     auto& rows = mc2::render_view::stagingHud().vtols;
     rows.clear();
     for (int i = 0; i < MAX_TEAMS; ++i)
@@ -503,8 +509,6 @@ void MissionInterfaceManager::extractHudSnapshot()
 void MissionInterfaceManager::drawVTOL (void)
 {
 	if (moveOrderMarker && mc2::render_view::clock().scenarioTime < moveOrderMarkerUntil) {
-		moveOrderMarker->recalcBounds();
-		moveOrderMarker->update();
 		if (mc2_diag::tagRequested("MOVE_MARKER"))
 			mc2::fmt::print_out("[MOVE_MARKER] draw visible={} rotation={} time={}\n", moveOrderMarker->canBeSeen(), moveOrderMarker->rotation, mc2::render_view::clock().scenarioTime);
 		moveOrderMarker->render();
