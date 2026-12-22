@@ -1,3 +1,4 @@
+#include "layout_index.h"
 #define LOGISTICSMECHICON_CPP
 //===========================================================================//
 //LogisticsMechIcon.cpp	: Implementation of the LogisticsMechIcon component. //
@@ -132,7 +133,11 @@ void LogisticsMechIcon::assignAnimation( FitIniFile& file, long& number )
 			if ( isdigit( buffer[i] ) )
 			{
 				buffer[i+1] = 0;
-				number = atoi( &buffer[i] );
+				const long parsed = atoi( &buffer[i] );
+				number = mc2::layout::animIndexOrNone(parsed, ICON_ANIM_COUNT);
+				if (number == -1)
+					mc2::fmt::print_err("[LAYOUT_ANIMATION] file={} Animation{} outside count={}\n",
+						mc2::fmt::safe(file.getFilename()), parsed, ICON_ANIM_COUNT);
 			}
 		}
 	}
@@ -186,7 +191,9 @@ void LogisticsMechIcon::render(long xOffset, long yOffset )
 		return;
 
 
-	long color = animations[outlineID].getCurrentColor(animations[outlineID].getState());
+	long color = 0xffffffff;
+	if ( outlineID != -1 )
+		color = animations[outlineID].getCurrentColor(animations[outlineID].getState());
 
 	outline.setColor( color );
 	outline.render(xOffset, yOffset);	

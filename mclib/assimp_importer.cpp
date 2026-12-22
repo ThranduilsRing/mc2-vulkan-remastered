@@ -330,8 +330,8 @@ bool ValidateScene(const aiScene* scene, std::string_view pathView) {
 		// not bind by name.
 		if (len > 0) {
 			if (const auto [seenAt, isNew] = seen.insert(name); !isNew) {
-				STOP(("[importer] %s: duplicate node name '%s' (breaks node-ID lookup)",
-				      path, name));
+				mc2::fmt::print_err("[importer] {}: duplicate node name '{}' (breaks node-ID lookup)\n",
+					path, name);
 				return false;
 			}
 		}

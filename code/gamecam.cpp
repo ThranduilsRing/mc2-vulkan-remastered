@@ -1143,27 +1143,25 @@ long GameCamera::activate (void)
  	return NO_ERR;
 }
 
-inline GameObjectPtr getCamObject (long partId, bool existsOnly) 
+inline GameObjectPtr getCamObject (long partId, bool existsOnly)
 {
-	GameObjectPtr obj = nullptr;
-	if (partId == -1)
-		obj = nullptr;
-	else
-		obj = ObjectManager->findByPartId(partId);
-
-	if (existsOnly) 
+	GameObjectPtr obj = partId == -1 ? nullptr : ObjectManager->findByPartId(partId);
+	// Keep the script's target intact. Report a repeated bad lookup only once.
+	static long lastMissingPartId = -1;
+	if (!obj && partId != -1 && partId != lastMissingPartId)
 	{
-        STOP((""));
-        //sebi: will crash if obj==NULL
-		if (obj && 
-			obj->getExists() && 
-			(obj->getCommanderId() == Commander::home->getId()) || 
-			(Team::home->teamLineOfSight(obj->getLOSPosition(),0.0f)))
-			return(obj);
-		return(nullptr);
+		lastMissingPartId = partId;
+		mc2::fmt::print_err("[CAMERA_TARGET] missing partId={}\n", partId);
 	}
-
-	return(obj);
+	if (existsOnly)
+	{
+		if (obj && obj->getExists() &&
+			((obj->getCommanderId() == Commander::home->getId()) ||
+			 Team::home->teamLineOfSight(obj->getLOSPosition(), 0.0f)))
+			return obj;
+		return nullptr;
+	}
+	return obj;
 }
 
 long cameraLineChanged = 0;

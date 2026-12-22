@@ -119,26 +119,27 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		if ( NO_ERR == file.seekBlock( blockName ) )
 		{
 			file.readIdLong( "staticCount", staticCount );
-			fitStatics = staticCount;
+		}
+		staticCount = std::max(0L, staticCount);
+		fitStatics = staticCount;
 
-			if ( staticCount || layoutNeeds.statics )
+		if ( staticCount || layoutNeeds.statics )
+		{
+			const long alloc = std::max( staticCount, layoutNeeds.statics );
+			const long shift = layoutNeeds.staticsAtTail ? alloc - staticCount : 0;
 			{
-				const long alloc = std::max( staticCount, layoutNeeds.statics );
-				const long shift = layoutNeeds.staticsAtTail ? alloc - staticCount : 0;
-				{
-					ZoneScopedN("LogisticsScreen::init statics alloc");
-					statics = new aObject[alloc];
-				}
-
-				char blockName[128];
-				for ( int i = 0; i < staticCount; i++ )
-				{
-					ZoneScopedN("LogisticsScreen::init static");
-					sprintf( blockName, "%s%d", staticName, i );
-					statics[shift + i].init( &file, blockName );
-				}
-				staticCount = alloc;
+				ZoneScopedN("LogisticsScreen::init statics alloc");
+				statics = new aObject[alloc];
 			}
+
+			char blockName[128];
+			for ( int i = 0; i < staticCount; i++ )
+			{
+				ZoneScopedN("LogisticsScreen::init static");
+				sprintf( blockName, "%s%d", staticName, i );
+				statics[shift + i].init( &file, blockName );
+			}
+			staticCount = alloc;
 		}
 	}
 
@@ -150,23 +151,24 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		if ( NO_ERR == file.seekBlock( blockName ) )
 		{
 			file.readIdLong( "rectCount", rectCount );
-			fitRects = rectCount;
-			if ( rectCount || layoutNeeds.rects )
+		}
+		rectCount = std::max(0L, rectCount);
+		fitRects = rectCount;
+		if ( rectCount || layoutNeeds.rects )
+		{
+			const long fitN = rectCount;
+			rectCount = std::max( rectCount, layoutNeeds.rects );
 			{
-				const long fitN = rectCount;
-				rectCount = std::max( rectCount, layoutNeeds.rects );
-				{
-					ZoneScopedN("LogisticsScreen::init rects alloc");
-					rects = new aRect[rectCount];
-				}
+				ZoneScopedN("LogisticsScreen::init rects alloc");
+				rects = new aRect[rectCount];
+			}
 
-				char blockName[128];
-				for ( int i = 0; i < fitN; i++ )
-				{
-					ZoneScopedN("LogisticsScreen::init rect");
-					sprintf( blockName, "%s%d", rectName, i );
-					rects[i].init( &file, blockName );
-				}
+			char blockName[128];
+			for ( int i = 0; i < fitN; i++ )
+			{
+				ZoneScopedN("LogisticsScreen::init rect");
+				sprintf( blockName, "%s%d", rectName, i );
+				rects[i].init( &file, blockName );
 			}
 		}
 	}
@@ -180,27 +182,32 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		if ( NO_ERR == file.seekBlock( blockName ) )
 		{
 			file.readIdLong( "buttonCount", buttonCount );
-			fitButtons = buttonCount;
+		}
+		buttonCount = std::max(0L, buttonCount);
+		fitButtons = buttonCount;
 
-			if ( buttonCount || layoutNeeds.buttons )
+		if ( buttonCount || layoutNeeds.buttons )
+		{
+			char blockName[128];
+			const long fitN = buttonCount;
+			// Padding buttons are hidden, have no ID, and are never addChild'ed.
+			buttonCount = std::max( buttonCount, layoutNeeds.buttons );
 			{
-				char blockName[128];
-				const long fitN = buttonCount;
-				// Padding buttons are never addChild'ed or given IDs.
-				buttonCount = std::max( buttonCount, layoutNeeds.buttons );
-				{
-					ZoneScopedN("LogisticsScreen::init buttons alloc");
-					buttons = new aAnimButton[buttonCount];
-				}
-				for ( int i = 0; i < fitN; i++ )
-				{
-					ZoneScopedN("LogisticsScreen::init button");
-					sprintf( blockName,"%s%d", buttonName, i );
-					buttons[i].init( file, blockName );
-					addChild( &buttons[i] );
-				}
+				ZoneScopedN("LogisticsScreen::init buttons alloc");
+				buttons = new aAnimButton[buttonCount];
 			}
-		
+			for (long i = fitN; i < buttonCount; ++i)
+			{
+				buttons[i].setID(-1);
+				buttons[i].showGUIWindow(false);
+			}
+			for ( int i = 0; i < fitN; i++ )
+			{
+				ZoneScopedN("LogisticsScreen::init button");
+				sprintf( blockName,"%s%d", buttonName, i );
+				buttons[i].init( file, blockName );
+				addChild( &buttons[i] );
+			}
 		}
 	}
 
@@ -213,25 +220,25 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		{
 			if ( NO_ERR != file.readIdLong( "TextEntryCount", textCount ) )
 				file.readIdLong( "TextCount", textCount );
-
-			fitTexts = textCount;
-			if ( textCount || layoutNeeds.texts )
+		}
+		textCount = std::max(0L, textCount);
+		fitTexts = textCount;
+		if ( textCount || layoutNeeds.texts )
+		{
+			const long fitN = textCount;
+			textCount = std::max( textCount, layoutNeeds.texts );
 			{
-				const long fitN = textCount;
-				textCount = std::max( textCount, layoutNeeds.texts );
-				{
-					ZoneScopedN("LogisticsScreen::init texts alloc");
-					textObjects = new aText[textCount];
-				}
-				char blockName[64];
-				for ( int i = 0; i < fitN; i++ )
-				{
-					ZoneScopedN("LogisticsScreen::init text");
-					sprintf( blockName, "%s%d", textName, i );
-					textObjects[i].init( &file, blockName );
-				}
-				
+				ZoneScopedN("LogisticsScreen::init texts alloc");
+				textObjects = new aText[textCount];
 			}
+			char blockName[64];
+			for ( int i = 0; i < fitN; i++ )
+			{
+				ZoneScopedN("LogisticsScreen::init text");
+				sprintf( blockName, "%s%d", textName, i );
+				textObjects[i].init( &file, blockName );
+			}
+
 		}
 	}
 
@@ -243,32 +250,32 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		{
 			if ( NO_ERR != file.readIdLong( "EditCount", editCount ) )
 				file.readIdLong( "EditCount", editCount );
-
-			fitEdits = editCount;
-			if ( editCount || layoutNeeds.edits )
+		}
+		editCount = std::max(0L, editCount);
+		fitEdits = editCount;
+		if ( editCount || layoutNeeds.edits )
+		{
+			const long fitN = editCount;
+			editCount = std::max( editCount, layoutNeeds.edits );
 			{
-				const long fitN = editCount;
-				editCount = std::max( editCount, layoutNeeds.edits );
-				{
-					ZoneScopedN("LogisticsScreen::init edits alloc");
-					edits = new aEdit[editCount];
-				}
-				char blockName[64];
-				for ( int i = 0; i < fitN; i++ )
-				{
-					ZoneScopedN("LogisticsScreen::init edit");
-					sprintf( blockName, "%s%d", editName, i );
-					edits[i].init( &file, blockName );
-				}
-				
+				ZoneScopedN("LogisticsScreen::init edits alloc");
+				edits = new aEdit[editCount];
 			}
+			char blockName[64];
+			for ( int i = 0; i < fitN; i++ )
+			{
+				ZoneScopedN("LogisticsScreen::init edit");
+				sprintf( blockName, "%s%d", editName, i );
+				edits[i].init( &file, blockName );
+			}
+
 		}
 	}
 
 	if ( layoutNeeds.screen
-		&& ( ( fitStatics && fitStatics < layoutNeeds.statics ) || ( fitRects && fitRects < layoutNeeds.rects )
-			|| ( fitButtons && fitButtons < layoutNeeds.buttons ) || ( fitTexts && fitTexts < layoutNeeds.texts )
-			|| ( fitEdits && fitEdits < layoutNeeds.edits ) ) )
+		&& ( ( staticName && fitStatics < layoutNeeds.statics ) || ( rectName && fitRects < layoutNeeds.rects )
+			|| ( buttonName && fitButtons < layoutNeeds.buttons ) || ( textName && fitTexts < layoutNeeds.texts )
+			|| ( editName && fitEdits < layoutNeeds.edits ) ) )
 	{
 		// Warn-level: the screen runs on inert padding. Not counted by the smoke content budget.
 		std::fprintf( stderr, "[CONTENT] kind=layout path=%s msg=short FIT padded to stock size (have/need) statics=%ld/%ld rects=%ld/%ld buttons=%ld/%ld texts=%ld/%ld edits=%ld/%ld%s\n",
