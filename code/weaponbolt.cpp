@@ -472,17 +472,17 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 	for (long i = 0; i < launched - 1; ++i) {
 		const int index = static_cast<int>(i + 1);
 		const auto scatter = mc2::combat::scatterOffset(index);
-		const auto route = mc2::combat::routeFor(static_cast<int>(planHits), static_cast<int>(count), index, dest != nullptr, targetPosition != nullptr);
-		if (route == mc2::combat::SalvoRoute::MissPoint && missPointValid) {
+		const auto where = mc2::combat::destFor(static_cast<int>(planHits), static_cast<int>(count), index, dest != nullptr, targetPosition != nullptr, missPointValid);
+		if (where == mc2::combat::SalvoDest::MissPoint) {
 			glm::vec3 at = missPoint + glm::vec3(scatter.x, scatter.y, 0.0f);
 			at.z = TerrainRuntime::groundElevation(at);
 			extra[i]->connect(source, at, &weaponShot, sourceHS, false);
-		} else if (route == mc2::combat::SalvoRoute::FullMissScatter) {
+		} else if (where == mc2::combat::SalvoDest::Scatter) {
 			// Full miss: the stock miss point plus a fixed per-missile scatter, so a full miss shows N craters, not one.
 			glm::vec3 at = *targetPosition + glm::vec3(scatter.x, scatter.y, 0.0f);
 			at.z = TerrainRuntime::groundElevation(at);
 			extra[i]->connect(source, at, &weaponShot, sourceHS, false);
-		} else if (dest) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
+		} else if (where == mc2::combat::SalvoDest::Target) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
 		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false);
 		// connect() copies the shot through WeaponShotInfo::init, whose 0.25 quantisation truncates a 1/20 share to 0.
 		extra[i]->weaponShot.damage = weaponShot.damage;
@@ -526,8 +526,8 @@ void WeaponBolt::applySoftSplash(const glm::vec3& at, GameObjectWatchID directWI
         shot.entryAngle = target->relFacingTo(at);
         // Fixed locations: no extra simulation RNG draw. A mech takes it on the torso side facing the blast.
         shot.hitLocation = !mech ? GROUNDVEHICLE_LOCATION_FRONT
-            : (std::fabs(shot.entryAngle) <= 45.0f || std::fabs(shot.entryAngle) >= 135.0f ? MECH_BODY_LOCATION_CTORSO
-               : (shot.entryAngle > 0.0f ? MECH_BODY_LOCATION_RTORSO : MECH_BODY_LOCATION_LTORSO));
+            : soft_splash::mechArmorSlot(shot.entryAngle, MECH_ARMOR_LOCATION_CTORSO, MECH_ARMOR_LOCATION_LTORSO,
+                MECH_ARMOR_LOCATION_RTORSO, MECH_ARMOR_LOCATION_RCTORSO);
         traceCombat("damage", "soft_splash", target, &shot);
         target->handleWeaponHit(&shot, MPlayer != nullptr);
         // The stock kill alarm excludes marine ground vehicles from pilot statistics.

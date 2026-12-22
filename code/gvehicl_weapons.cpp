@@ -9,6 +9,7 @@
 #include "component_rules.h"
 #include "mc2fmt.h"
 #include "net/runtime.h"
+#include "pilot_targeting.h"
 
 
 
@@ -500,7 +501,9 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(getWatchID(), scenarioTime);
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(getWatchID(), scenarioTime);
+		});
 	}
 
 	float entryAngle = 0.0;
@@ -861,10 +864,8 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 						}
 					else
 					{
-						if (canSeeHit)		//miss location is in LOS.  Hit the ground
-							weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
-						else if (target)	//Miss location is NOT in LOS.  Hit Target with ZERO damage!!!
-							weaponFX->connect(this,target,&curShotInfo,sourceHotSpot);
+						// Miss point in LOS: full shot on the ground. All four out of sight: zero damage on the last candidate, never the target.
+						weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
 					}
 
 					printFireWeaponDebugInfo(target, &positionOffset, attackChance, aimLocation, hitRoll, &curShotInfo);
@@ -1150,8 +1151,10 @@ long GroundVehicle::handleWeaponFire (long weaponIndex,
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(getWatchID(), scenarioTime);
-		targetPilot->triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(getWatchID(), scenarioTime);
+			pilot.triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		});
 	}
 
 	if (getGroup())
