@@ -1577,6 +1577,7 @@ TEST_CASE("CommandReplay/queued height is fixed before drawing") {
     REQUIRE(actors.pilot.addQueuedTacOrder(move) == 0);
     ::TacticalOrder before, after;
     REQUIRE(actors.pilot.peekQueuedTacOrder(0, &before) == 0);
+    CHECK(before.getWayPoint(0).z == 0.0f); // Queued on ground height (no land in the seam), not the clicked 123.
     actors.pilot.updateDrawWaypointPath();
     REQUIRE(actors.pilot.peekQueuedTacOrder(0, &after) == 0);
     CHECK(before.getWayPoint(0).z == after.getWayPoint(0).z);
