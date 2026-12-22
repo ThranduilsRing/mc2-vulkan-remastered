@@ -57,6 +57,5 @@ def scan(tree_path, root=None):
     return {o: p for o, p in found.items() if os.path.isfile(os.path.join(tree_path, o))}
 
 
-# guard_before and refusal_after look scan up when they run. deps_guard.py itself stays as it is: its hash is part of
-# configure_ninja.launcher_rev(), so a change there would drop every tree's .ninja_deps and rebuild all of them.
+# guard_before and refusal_after look scan up when they run, so replacing it here is enough.
 deps_guard.scan = scan

@@ -29,6 +29,7 @@ import build_ledger  # noqa: E402
 import console_child  # noqa: E402
 import deps_guard  # noqa: E402
 import ninja_deps_log  # noqa: E402,F401  (gives deps_guard its fast scan)
+import object_sources  # noqa: E402
 from configure_ninja import (DEFAULT_TARGETS, DEFAULT_TREE, NINJA, compile_cache_env, configure, ensure_cache_server, tree_cache_current,
                              tree_uses_cache, under_vcvars)  # noqa: E402
 
@@ -482,6 +483,10 @@ def main():
         dropped = deps_guard.guard_before(f"{root}/{tree}", root)
         if dropped and ledger is not None:
             ledger["notes"].append(f"deps guard deleted {dropped} object(s) with foreign header deps")
+        if tree_uses_cache(root, tree):
+            dropped = object_sources.guard_before(f"{root}/{tree}", root)
+            if dropped and ledger is not None:
+                ledger["notes"].append(f"deleted {dropped} object(s) not compiled from the files on disk")
     env = compile_cache_env(root) if tree_uses_cache(root, tree) else None  # sccache tree (the default; configure_ninja.py --no-compile-cache opts out)
     merge = os.environ.get("MC2_BOX_MERGE") == "1" and not dry_run
     if merge:   # link.exe shares one mspdbsrv.exe per endpoint: a merge never waits on the one an idle lane link started

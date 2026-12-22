@@ -27,7 +27,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bootstrap_worktree_build import cache_args, find_cmake  # noqa: E402
 import console_child  # noqa: E402
 import proc  # noqa: E402
-import hashlib  # noqa: E402
 import cache_budget  # noqa: E402
 
 VS = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools"
@@ -203,13 +202,14 @@ def cache_cmake_args(root):
             f"-DCMAKE_CXX_COMPILER_LAUNCHER={launcher}"], env
 
 
+# Names how cc_launcher.py writes header paths into a tree's .ninja_deps. A new value makes every tree configure again and drop its records, so
+# all of its compiles run once more (12-22: 1456 steps, 127 s from the cache, per tree). Change it only when the path rewriting changes:
+# test_object_sources.py holds the hash of that code. Objects are checked one by one (object_sources.py) and need no new value.
+LAUNCHER_REV = "9e0769038638a8f6"
+
+
 def launcher_rev():
-    """Short hash of cc_launcher.py (+ deps_guard.py, which it imports); stamped into the tree so a launcher change forces a reconfigure."""
-    h = hashlib.sha256()
-    for name in ("cc_launcher.py", "deps_guard.py"):
-        with open(os.path.join(os.path.dirname(LAUNCHER_SCRIPT), name), "rb") as f:
-            h.update(f.read().replace(b"\r\n", b"\n"))
-    return h.hexdigest()[:16]
+    return LAUNCHER_REV
 
 
 def tree_cache_current(root, tree):
