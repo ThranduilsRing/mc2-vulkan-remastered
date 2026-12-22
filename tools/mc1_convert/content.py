@@ -92,6 +92,9 @@ def check_content(used: dict[str, dict], install_root: Path, stock_root: Path | 
             # a mech id that names another chassis means the id belongs to a different catalog (MCO vs stock)
             problems.append(f"{where}: object2.pak entry {n} is {obj.get('name')!r}, not {si['csv']!r}")
         app = str(obj.get("appearancename", "")).strip().lower()
+        ini = f"data/tgl/{app}.ini"   # the game loads the model this file names: the stock JaegerMech's is "Jagermech"
+        named = fit_sections(inst.read(ini)[0]).get("tgldata", {}).get("filename0") if app and inst.has(ini) else None
+        app = str(named or app).strip().lower()
         if profile.startswith("PM") and app and not inst.has(f"data/tgl/{app}.tgl"):
             problems.append(f"{where}: data/tgl/{app}.tgl missing")
     return problems

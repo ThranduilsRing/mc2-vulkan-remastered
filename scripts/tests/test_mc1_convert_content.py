@@ -64,6 +64,16 @@ class GateTest(unittest.TestCase):
             self.assertTrue(any("'Atlas', not 'commando'" in p for p in problems), problems)
 
 
+    def test_the_model_is_the_one_the_appearance_ini_names(self):
+        """Stock JaegerMech: jaegermech.ini names "Jagermech". The gate asked for jaegermech.tgl and refused nine missions."""
+        with tempfile.TemporaryDirectory() as d:
+            make_install(Path(d), [b"", mech_fit("Uller", "uller")], csvs=["uller"], tgls=["ulerr"])
+            used = content.used_profiles(mission("PM200400"), STAND)
+            self.assertTrue(any("uller.tgl missing" in p for p in content.check_content(used, Path(d))))
+            Path(d, "data/tgl/uller.ini").write_text('FITini\r\n[TGLData]\r\nst FileName0 = "Ulerr"\r\nFITend\r\n', encoding="ascii")
+            self.assertEqual(content.check_content(used, Path(d)), [])
+
+
 class PoolInstallTest(unittest.TestCase):
     def test_append_copy_map_then_gate_passes(self):
         with tempfile.TemporaryDirectory() as d:
