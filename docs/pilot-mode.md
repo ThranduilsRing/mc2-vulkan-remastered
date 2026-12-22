@@ -13,6 +13,7 @@ Only the possessed mech is driven; it uses the same mover control interface and 
 | Mouse | aim (torso twist + reticle). Pilot steering = Mouse (default): under throttle (forward or reverse) the legs turn toward the aim at the chassis turn rate and the torso twist shrinks to zero; standing, the legs turn only when the aim leaves the torso twist range, in place. Pilot steering = Keys: the legs ignore the mouse. X full stop; C centre torso |
 | F8 | possess the first lance mech / hand it back to the AI |
 | F7 | cycle chase, cockpit, tactical view |
+| (cockpit view) | the possessed mech's own body and attached geometry are not drawn from its eye (sim and RT shadow untouched). The cockpit uses a 90-degree horizontal FOV and a 10 cm near plane. Leaving the cockpit restores the FOV that was active on entry |
 | Z | swap the over-the-shoulder side (option "Pilot camera" picks Centered, Over shoulder or Cockpit on taking a mech) |
 | Shift+W | full throttle |
 | X | full stop |

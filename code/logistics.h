@@ -20,6 +20,7 @@
 #endif
 
 #include"logisticsdata.h"
+#include"movie_skip_gate.h"
 #include <memory>
 
 //----------------------------------------------------------------------------------
@@ -97,6 +98,7 @@ class Logistics
 		void playFullScreenVideo( mc2::czstring fileName );
 
 		std::unique_ptr<MC2Movie>	bMovie;
+		MovieSkipGate				movieSkip;
 
 
 	private:

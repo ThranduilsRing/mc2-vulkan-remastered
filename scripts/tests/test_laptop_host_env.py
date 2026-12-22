@@ -18,6 +18,7 @@ def test_host_default_and_env_override(monkeypatch, capsys):
     assert mod.HOST == "Kaitlyn@10.0.0.9"
     monkeypatch.setattr(mod.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 255})())
     assert mod.laptop_reachable() is False
-    assert "laptop not reachable at Kaitlyn@10.0.0.9; set MC2_LAPTOP_HOST" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "laptop not reachable at Kaitlyn@10.0.0.9" in err and "set MC2_LAPTOP_HOST" in err
     monkeypatch.delenv("MC2_LAPTOP_HOST")
     importlib.reload(mod)

@@ -8,6 +8,7 @@
 #include "controlgui_internal.h"
 #include "net/runtime.h"
 #include "mc2fmt.h"
+#include "controlgui_vehicle_cache.h"
 #include "pilot_pick.h"
 #include "gameos_resource.hpp"
 #include "Gates/gate.h"
@@ -208,8 +209,12 @@ void ControlGui::renderVehicleTab()
 			long right = float2long(vehicleButtons[i].location[2].x);
 			long bottom = float2long(vehicleButtons[i].location[2].y + 30 + textSkip());
 
-			mc2::fmt::to_buf(buffer, "{:d}", mc2::fmt::as_i32(vehicleCosts[i]));
-			vehicleFont.render( buffer, left, top, right - left, bottom - top, color, 0, 2 );
+			// PERF-03.4: format the cost label only when the number changes (draw below is per frame).
+			static mc2gui::CostTextCache<64> s_costText;
+			char* costText = s_costText.get( static_cast<size_t>(i), vehicleCosts[i], buffer, [&]( char* dst ) {
+				mc2::fmt::to_buf_n(dst, mc2gui::CostTextCache<64>::kTextCap, "{:d}", mc2::fmt::as_i32(vehicleCosts[i]));
+			} );
+			vehicleFont.render( costText, left, top, right - left, bottom - top, color, 0, 2 );
 		}
 	}
 

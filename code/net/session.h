@@ -7,7 +7,7 @@
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 9;
+inline constexpr std::uint32_t protocolVersion = 11;
 inline constexpr std::size_t maxPacketBytes = 256 * 1024;
 using SimFiles = std::map<std::string, save::Bytes>;
 bool simDataPath(std::string_view path);
@@ -75,6 +75,7 @@ struct Identity {
         bool operator==(const Component&) const = default;
     };
     std::vector<Component> components;
+    std::uint32_t roster = 0; // --mp-roster N: the co-op roster top-up changes the initial mover population
     bool operator==(const Identity&) const = default;
 };
 save::Bytes hello(const Identity& identity);

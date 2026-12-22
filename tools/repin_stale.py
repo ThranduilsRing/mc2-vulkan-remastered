@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -42,6 +43,29 @@ def _cc_kw(redirected=False):
 
 
 GATE_INSTALL = os.environ.get("MC2_GATE_INSTALL", MERGE_GATE_INSTALL)
+LEASE_RC = 3   # every failed row failed for want of the host lease: merge_run reads this as the environment, not the tip
+
+
+@contextmanager
+def merge_batch():
+    """A merge's declared re-pin (merge_run sets MC2_BOX_MERGE) holds merge_gate's own exclusive merge-gate batch for one row's game chain
+    (check before, re-record, check after), so it takes the gate's priority over lane leases. Dry run 12-20 (854): queued as a plain lane, the
+    re-pin waited out every 600 s lease bound behind a perf lane's run_smoke loop. A lane's re-pin queues as before. Raises HostLeaseBusy."""
+    if not os.environ.get("MC2_BOX_MERGE"):
+        yield
+        return
+    import merge_gate
+    with merge_gate.game_batch() as env:
+        saved = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)   # gate_check and the re-record commands inherit os.environ
+        try:
+            yield
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 def git(*args: str) -> str:
@@ -66,9 +90,11 @@ def scan(det_dir: str = DET_DIR, save_dir: str = SAVE_DIR) -> list[dict]:
             try:
                 with open(path, encoding="utf-8") as fh:
                     data = json.load(fh)
-            except (OSError, ValueError):
-                continue
-            if not isinstance(data, dict):
+                if not isinstance(data, dict):
+                    raise ValueError("baseline is not a JSON object")
+            except (OSError, ValueError) as exc:  # never drop it: an unreadable baseline must fail the audit
+                rows.append({"kind": kind, "mission": os.path.basename(path)[:-5], "path": path, "sha": None, "behind": None,
+                             "data": {}, "invalid": str(exc)})
                 continue
             sha = pick(data)
             rows.append({"kind": kind, "mission": data.get("mission") or os.path.basename(path)[:-5], "path": path,
@@ -244,26 +270,54 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--repin", action="store_true", help="re-record the stale baselines now (needs --install: an install deployed from HEAD)")
     mode.add_argument("--check-valid", action="store_true", help="check every stale row with the gate harness without rewriting baselines (needs --install)")
     ap.add_argument("--only", help="comma-separated missions to restrict the listing / re-pin to")
+    ap.add_argument("--declared", metavar="REV_RANGE", help="limit --only to the missions Repin-Sim lines in REV_RANGE commit messages declare; an undeclared --only mission, or a range declaring none, is refused")
     ap.add_argument("--install", help="install name or dir for --repin / --check-valid")
     ap.add_argument("--det-duration", type=int, default=30, help="seconds per determinism re-pin run (default 30)")
     ap.add_argument("--out-root", help="parent of the re-pin run dirs (default: a fresh dir under $MC2_LANE_SCRATCH, else a tempdir)")
     args = ap.parse_args(argv)
+    if args.declared:
+        import _git_util
+        try:
+            declared = _git_util.declared_repins(ROOT, args.declared)
+        except _git_util.RepinDeclarationError as e:
+            print(f"repin_stale: REFUSED: {e}")
+            return 2
+        if not declared:   # never "succeed" by selecting zero rows (a2490b18a9: an unparsed declaration re-pinned nothing)
+            print(f"repin_stale: REFUSED: no Repin-Sim declaration found in {args.declared}; nothing would be re-pinned. "
+                  "Declare with a line 'Repin-Sim: <mission>[,<mission>] -- <why>' in a commit message of that range")
+            return 2
+        asked = {m.strip() for m in args.only.split(",")} if args.only else declared
+        if asked - declared:
+            print(f"repin_stale: REFUSED: not declared by a Repin-Sim trailer in {args.declared}: {', '.join(sorted(asked - declared))}")
+            return 2
+        args.only = ",".join(sorted(asked))
     rows = scan()
     if args.only:
         keep = {s.strip() for s in args.only.split(",")}
         rows = [r for r in rows if r["mission"] in keep]
+    invalid = [r for r in rows if r.get("invalid")]
+    rows = [r for r in rows if not r.get("invalid")]
+    for r in invalid:
+        print(f"INVALID {r['kind']:11} {r['mission']:8} {r['path']}: {r['invalid']}")
     bad = stale(rows, args.max_behind)
     for r in rows:
         mark = "STALE" if r in bad else "ok"
         behind = "unknown sha" if r["behind"] is None else f"{r['behind']} commits behind"
         print(f"{mark:5} {r['kind']:11} {r['mission']:8} {r['sha'] or '-':14} {behind}")
     print(f"repin_stale: {len(bad)} stale of {len(rows)} (limit {args.max_behind})")
+    if invalid:
+        print(f"repin_stale: FAILED {len(invalid)} unreadable or malformed baseline(s); nothing was re-pinned or checked")
+        return 1
     if not ((args.repin or args.check_valid) and bad):
         return 1 if bad else 0
     if not args.install:
         print("repin_stale: --repin / --check-valid needs --install")
         return 2
     root = scratch_root(args.out_root)
+    if args.repin:   # the gate checks <kind dir>/<mission>.json; another file naming the mission (mc2_10-stock.json) is a reference, not a pin
+        for r in [r for r in bad if Path(r["path"]).stem != r["mission"]]:
+            print(f"skip {r['kind']} {Path(r['path']).name}: not a gate pin (the gate checks {r['mission']}.json)")
+            bad.remove(r)
     if args.check_valid:
         import sim_determinism as sd
         install = sd.resolve_install(args.install)
@@ -274,9 +328,21 @@ def main(argv: list[str] | None = None) -> int:
             if rc:
                 failed.append(row)
         return 1 if failed else 0
-    failed = [r for r in bad if not (print(f"re-pin {r['kind']} {r['mission']}") or repin(r, args.install, args.det_duration, root))]
+    from smoke_lib.host_lease import HostLeaseBusy
+    failed, busy = [], []
+    for r in bad:
+        print(f"re-pin {r['kind']} {r['mission']}")
+        try:
+            with merge_batch():
+                ok = repin(r, args.install, args.det_duration, root)
+        except HostLeaseBusy as exc:
+            print(f"  no host lease for the re-pin: {exc}")
+            ok = False
+            busy.append(r)
+        if not ok:
+            failed.append(r)
     print("repin_stale: " + ("FAILED " + ", ".join(f"{r['kind']}:{r['mission']}" for r in failed) if failed else "re-pinned all"))
-    return 1 if failed else 0
+    return (LEASE_RC if len(busy) == len(failed) else 1) if failed else 0
 
 
 if __name__ == "__main__":

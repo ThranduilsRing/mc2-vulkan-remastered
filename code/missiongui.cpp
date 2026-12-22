@@ -31,8 +31,11 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <memory>
 #include "missiongui_shared_internal.h"
+#include "sim_speed.h"
+#include "waypoint_latch.h"
 #include "mc2fmt.h"
 #include "tick_commit.h"
+#include "Gates/render_options.h"
 
 extern void releaseMissionSupportPreloads();
 extern long g_hoverTipNameID; // missiongui_update.cpp; refreshed at frame extraction
@@ -256,6 +259,8 @@ void MissionInterfaceManager::init (void)
 	
 	bPaused = 0;
 	bPausedWithoutMenu = 0;
+	mc2::sim::autoPauseReset();               // ACCESS-05/15: no request from a previous mission pauses this one
+	mc2::input::waypointLatch().reset();      // ACCESS-04: waypoint state is mission-scoped
 	resolution = Environment.screenWidth;
 	s_instance = this;
 	bEnergyWeapons = 0;
@@ -385,6 +390,7 @@ void MissionInterfaceManager::init (FitIniFilePtr loader)
 
 	result = loader->readIdFloat("RotationIncrement",rotationInc);
 	gosASSERT(result == NO_ERR);
+	rotationInc *= mc2::options::current().rotateSpeedMult;   // Options > Controls > Rotate speed (1 = shipped)
 	
 	result = loader->readIdFloat("ZoomIncrement",zoomInc);
 	gosASSERT(result == NO_ERR);
@@ -487,8 +493,11 @@ void MissionInterfaceManager::extractHudSnapshot()
     rows.clear();
     for (int i = 0; i < MAX_TEAMS; ++i)
         if (paintingVtol[i] && vTol[i])
+        {
+            vTol[i]->captureDrawRecord();   // not in the object lists, so the object extract never reached it: the draw reads this copy, not the live members
             rows.push_back({vTol[i].get(), dustCloud[i] && dustCloud[i]->IsExecuted() ? dustCloud[i].get() : nullptr,
                 recoveryBeam[i] && recoveryBeam[i]->IsExecuted() ? recoveryBeam[i].get() : nullptr, vTol[i]->position});
+        }
 }
 
 void MissionInterfaceManager::drawVTOL (void)
@@ -646,7 +655,7 @@ void MissionInterfaceManager::render (void)
 			gos_SetHudScaleExempt( prevBoxScaleExempt );
 		}
 
-		if ( userInput->getKeyDown( WAYPOINT_KEY ) || controlGui.getMines() )
+		if ( waypointDown() || controlGui.getMines() )
 		{
             for (size_t index : mc2::render_view::hud().roster) {
                 const auto& row = mc2::render_view::hud().movers[index];

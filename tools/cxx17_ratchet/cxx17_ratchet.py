@@ -24,6 +24,9 @@ never gain a site and a file the baseline does not know must have none; a drop e
 editor/, gui/ and Viewer/ are not in the default dirs; their LG19 counts are tracked in baseline.json
 ("tracked") and a rise only warns until they migrate.
 
+A refusal names the lines THIS BRANCH added (merge base with --base, default origin/main), not the files where the
+count happens to differ from an older baseline. The limits do not depend on it.
+
 Exit: 0 ok, 1 an idiom total increased, 2 usage/baseline error.
 These are HEURISTICS (grep-grade, not a parser): the goal is a stable, cheap monotonic
 metric, not exact truth. A false positive is fine as long as it is stable.
@@ -549,6 +552,58 @@ def added_lines(rel):
     return added or None
 
 
+def branch_diff(source, base="origin/main"):
+    """(merge base, [(old path, path, added line numbers)]) of the C++ files this branch changed, or None when git cannot tell.
+    A new file has no old path, a deleted one no path."""
+    what = {"head": ["{mb}", "HEAD"], "staged": ["--cached", "{mb}"], "worktree": ["{mb}"]}[source]
+    try:
+        mb = _git(["merge-base", "HEAD", base]).decode().strip()
+        text = _git(["-c", "core.quotepath=off", "diff", "-U0", "-M", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+                     *[w.format(mb=mb) for w in what], "--", *["*" + e for e in EXTS]]).decode("utf-8", "replace")
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    files, old, skip = [], None, 0
+    for line in text.split("\n"):
+        if line.startswith("\\"):                          # "\\ No newline at end of file"
+            continue
+        if skip:                                            # a hunk's own lines, which may look like headers
+            skip -= 1
+        elif line.startswith("--- "):
+            old = None if line[4:].startswith("/dev/null") else line[6:].rstrip("\t")
+        elif line.startswith("+++ "):
+            files.append((old, None if line[4:].startswith("/dev/null") else line[6:].rstrip("\t"), set()))
+        else:
+            m = re.match(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
+            if m:
+                cnt = int(m.group(3) or 1)
+                files[-1][2].update(range(int(m.group(2)), int(m.group(2)) + cnt))
+                skip = int(m.group(1) or 1) + cnt
+    return mb, files
+
+
+def branch_sites(diff, lines_of, sites):
+    """[(path, count at the merge base, count now, the added lines that hold a site)] of the files where this branch added sites. Empty when the
+    branch adds none in total (moved code, or main itself is over). `lines_of(rel)`: site lines now; `sites(rel, bytes)`: of an old text."""
+    out, net = [], 0
+    for old, rel, added in diff[1]:
+        was = len(sites(old, _git(["show", "%s:%s" % (diff[0], old)]))) if old else 0
+        now = lines_of(rel) if rel else []
+        net += len(now) - was
+        if len(now) > was:
+            out.append((rel, was, len(now), [n for n in now if n in added] or list(now)))
+    return out if net > 0 else []
+
+
+def print_branch_sites(name, rows, mb, out, limit=40):
+    print("    this branch added %d %s site(s) (merge base %s):" % (sum(n - w for _, w, n, _ in rows), name, mb[:10]), file=out)
+    for rel, was, now, lines in rows:
+        print("      %s: %d -> %d" % (rel, was, now), file=out)
+        for n in lines[:limit]:
+            print("      %s:%d" % (rel, n), file=out)
+        if len(lines) > limit:
+            print("      ... and %d more" % (len(lines) - limit), file=out)
+
+
 def load_baseline(path=BASELINE):
     with open(path, "r", encoding="utf-8") as fh:
         return json.load(fh)
@@ -590,11 +645,14 @@ def strict_file_failures(res, base):
     return bad
 
 
-def check(res, base, samples=5, out=sys.stdout, use_git_diff=False, tracked=None):
+def check(res, base, samples=5, out=sys.stdout, use_git_diff=False, tracked=None, diff=None):
     """Strict per-idiom REPO TOTALS (fail); per-dir increases with a flat/lower total only warn.
 
     STRICT_FILE_IDIOMS (LG19) fail on any per-FILE rise, and a file the baseline has no entry for must
-    have none. `tracked` (LG19 counts of editor/gui/Viewer) only warns."""
+    have none. `tracked` (LG19 counts of editor/gui/Viewer) only warns. `diff` (returns a branch_diff) picks the lines a refusal names."""
+    def added(i):
+        return branch and branch_sites(branch, lambda rel: res.get(rel, {}).get(i, []),
+                                       lambda rel, data: _scan_item((rel, data))[1].get(i, []) if _wanted(rel, base["dirs"]) else [])
     cur = aggregate(res)
     zero = dict.fromkeys(IDS, 0)
     tot_c = {i: sum(r.get(i, 0) for r in cur.values()) for i in IDS}
@@ -613,10 +671,14 @@ def check(res, base, samples=5, out=sys.stdout, use_git_diff=False, tracked=None
         if was is not None and n > was:
             print("  warn: %s LG19 (tracked, not yet owned) rose %d -> %d" % (d, was, n), file=out)
     strict = strict_file_failures(res, base)
+    branch = diff() if diff and (bad or strict) else None
     improved = sum(max(0, tot_b[i] - tot_c[i]) for i in IDS)
     if strict:
         print("cxx17_ratchet: FAIL - drive-to-zero idiom rose in %d file(s) (%s):" % (len(strict), base.get("head", "?")), file=out)
+        mine = {(i, row[0]): row[3] for i in {x[0] for x in strict} for row in added(i) or []}
+        strict.sort(key=lambda x: (x[0], x[1]) not in mine)
         for i, rel, was, now, lines in strict[:max(samples, 10)]:
+            lines = mine.get((i, rel), lines)
             print("  %s %s: %d -> %d  [%s -> %s]" % (i, rel, was, now, IDIOMS[i][0], IDIOMS[i][1]), file=out)
             for l in lines[:samples]:
                 print("      %s:%d" % (rel, l), file=out)
@@ -631,6 +693,10 @@ def check(res, base, samples=5, out=sys.stdout, use_git_diff=False, tracked=None
     bf = base.get("files", {})
     for i, b, c in bad:
         print("  %s total: %d -> %d (+%d)  [%s -> %s]" % (i, b, c, c - b, IDIOMS[i][0], IDIOMS[i][1]), file=out)
+        mine = added(i)
+        if mine:
+            print_branch_sites(i, mine, branch[0], out)
+            continue
         shown = 0
         for d in sorted(cur):
             if cur[d].get(i, 0) <= base["counts"].get(d, zero).get(i, 0):
@@ -665,19 +731,18 @@ WIN32_DIRS = ["GameOS", "mclib", "code", "RenderCore", "RenderWorld", "GameAdapt
 WIN32_API = re.compile(r"\b(?:GetClientRect|GetWindowRect|GetCursorPos|SetCursorPos|ClipCursor|GetClipCursor|ClientToScreen|ScreenToClient|GetAsyncKeyState|GetWindowThreadProcessId|IsHungAppWindow|GetWindowLongPtr|SetWindowLongPtr|SetWindowPos|HWND|QueryPerformanceCounter|QueryPerformanceFrequency|timeBeginPeriod|timeEndPeriod|SetThreadPriority|SetThreadAffinityMask|SetThreadDescription|SetThreadStackGuarantee|CreateProcess[AW]|ShellExecute[AW]|MiniDumpWriteDump|GetProcessMemoryInfo|GetProcessTimes|GetCurrentThread(?:Id)?|GetCurrentProcess(?:Id)?|CreateThread|WaitForSingleObject|CloseHandle|OpenProcess|SetProcessAffinityMask|Interlocked(?:Increment|Exchange|CompareExchange)|TerminateProcess)\b")
 WIN32_INCLUDE = re.compile(r'#\s*include\s*[<"]windows\.h[>"]', re.I)
 
-def win32_counts(blobs):
-    counts = {}
-    for rel, data in blobs.items():
-        if rel.startswith(("Platform/win32/", "GameOS/include/platform_", "GameOS/src/platform_")):
-            continue
-        nc, blanked = strip(data.decode("utf-8-sig", "replace"))
-        n = sum(len(WIN32_API.findall(line)) for line in blanked)
-        n += sum(len(WIN32_INCLUDE.findall(line)) for line in nc)
-        if n:
-            counts[rel] = n
-    return counts
+def win32_sites(rel, data):
+    """The line number of every native call and windows.h include, a line with two of them twice."""
+    if rel.startswith(("Platform/win32/", "GameOS/include/platform_", "GameOS/src/platform_")) or rel.split("/")[0] not in WIN32_DIRS:
+        return []
+    nc, blanked = strip(data.decode("utf-8-sig", "replace"))
+    return sorted(n for pat, text in ((WIN32_API, blanked), (WIN32_INCLUDE, nc)) for n, line in enumerate(text, 1) for _ in pat.findall(line))
 
-def check_win32(source):
+
+def win32_counts(blobs):
+    return {rel: n for rel, n in ((rel, len(win32_sites(rel, data))) for rel, data in blobs.items()) if n}
+
+def check_win32(source, base="origin/main"):
     before = win32_counts(git_blobs(WIN32_DIRS, WIN32_BASE))
     if source == "worktree":
         blobs = {rel: open(os.path.join(ROOT, rel), "rb").read() for rel in list_files(WIN32_DIRS)}
@@ -688,6 +753,10 @@ def check_win32(source):
     print("win32 ratchet: files %d -> %d; sites %d -> %d" % (len(before), len(after), sum(before.values()), sum(after.values())))
     for rel, was, now in failures:
         print("  FAIL %s: %d -> %d" % (rel, was, now))
+    diff = failures and branch_diff(source, base)
+    mine = diff and branch_sites(diff, lambda rel: win32_sites(rel, blobs[rel]) if rel in blobs else [], win32_sites)
+    if mine:
+        print_branch_sites("win32", [(rel, was, now, sorted(set(lines))) for rel, was, now, lines in mine], diff[0], sys.stdout)
     return int(bool(failures))
 
 
@@ -707,6 +776,7 @@ def main(argv=None):
     src.add_argument("--worktree", action="store_true", help="scan the dirty working tree (default: committed HEAD)")
     src.add_argument("--staged", action="store_true", help="scan the git index (pre-commit use)")
     ap.add_argument("--baseline", default=BASELINE)
+    ap.add_argument("--base", default="origin/main", metavar="REF", help="check: a refusal names the lines added since the merge base with REF")
     ap.add_argument("--jobs", type=int, default=0)
     a = ap.parse_args(argv)
     if a.selftest:
@@ -722,8 +792,8 @@ def main(argv=None):
             dirs = base.get("dirs", dirs)
         res = scan_repo(dirs, a.jobs, source)
         tracked = tracked_counts(scan_repo(TRACKED_DIRS, a.jobs, source))
-        rc = check(res, base, a.samples, use_git_diff=(source == "worktree"), tracked=tracked)
-        rc = max(rc, check_win32(source))
+        rc = check(res, base, a.samples, use_git_diff=(source == "worktree"), tracked=tracked, diff=lambda: branch_diff(source, a.base))
+        rc = max(rc, check_win32(source, a.base))
         if rc == 0 and a.tighten:
             nb = make_baseline(res, dirs, tracked, previous=base)
             with open(a.baseline, "w", encoding="utf-8", newline="\n") as fh:

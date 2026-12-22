@@ -4,6 +4,7 @@
 #include "render_options_cfg.h"
 #include <cstring>
 namespace mc2::options {
+// Brightness, FogPos, UseLocalShadows, SaveTranscripts and Tutorials had no reader and are no longer read or written; an old file keeps those lines as they are.
 template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("DigitalMasterVolume", p.DigitalMasterVolume, 'l');
     f("MusicVolume", p.MusicVolume, 'l');
@@ -19,23 +20,29 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("ResolutionX", p.resolutionX, 'l');
     f("ResolutionY", p.resolutionY, 'l');
     f("FullScreen", p.fullScreen, 'b');
-    f("Brightness", p.gammaLevel, 'l');
     f("useLeftRightMouseProfile", p.useLeftRightMouseProfile, 'b');
+    f("WaypointToggle", p.waypointToggle, 'b');
     f("BaseColor", p.baseColor, 'l');
     f("Highlightcolor", p.highlightColor, 'l');
     f("faction", p.faction, 'l');
     f("PilotVideos", p.pilotVideos, 'b');
+    f("Captions", p.captions, 'b');
     f("UseUpscaledVideos", p.UseUpscaledVideos, 'l');
-    f("UseLocalShadows", p.useLocalShadows, 'b');
     f("UseNonWeaponEffects", p.useNonWeaponEffects, 'b');
     f("AsyncMouse", p.asyncMouse, 'b');
-    f("FogPos", p.fogPos, 'l');
     f("BitDepth", p.bitDepth, 'c');
-    f("SaveTranscripts", p.saveTranscripts, 'b');
-    f("Tutorials", p.tutorials, 'b');
+    f("AlertPings", p.alertPings, 'b');
     f("CareerPreview", p.careerPreview, 'b');
+    f("SlowSpeeds", p.slowSpeeds, 'b');
+    f("AutoPauseUnderAttack", p.autoPauseUnderAttack, 'b');
+    f("AutoPauseObjective", p.autoPauseObjective, 'b');
     f("ScrollSpeedMult", p.scrollSpeedMult, 'f');
     f("ZoomSpeedMult", p.zoomSpeedMult, 'f');
+    f("AudioInBackground", p.audioInBackground, 'l');
+    f("AudioDevice", p.audioDevice, 's');
+    f("GpuUuid", p.gpuUuid, 's');
+    f("Monitor", p.monitor, 's');
+    f("GamepadBindings", p.gamepadBindings, 's');
     f("InsigniaFile", p.insigniaFile, 's');
     for (int i = 0; i < 10; ++i) {
         f("PlayerName" + std::to_string(i), p.playerName[i], 's');

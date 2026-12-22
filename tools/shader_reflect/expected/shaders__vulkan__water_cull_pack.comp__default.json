@@ -1,0 +1,150 @@
+{
+  "defines": [],
+  "descriptors": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_cull_pack.comp",
+  "ssbos": [
+    {
+      "binding": 0,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 64,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_91"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 0
+    },
+    {
+      "binding": 1,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 8,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_539"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 0
+    },
+    {
+      "binding": 2,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 48,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_609"
+        }
+      ],
+      "name": "RWStructuredBuffer",
+      "set": 0
+    },
+    {
+      "binding": 4,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "RWStructuredBuffer",
+      "set": 0
+    }
+  ],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 3,
+      "block_size": 96,
+      "members": [
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c0",
+          "offset": 0,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c1",
+          "offset": 16,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c2",
+          "offset": 32,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c3",
+          "offset": 48,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "misc0",
+          "offset": 64,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "misc1",
+          "offset": 80,
+          "row_major": false,
+          "type": "ivec4"
+        }
+      ],
+      "name": "WaterCullParams_std140",
+      "set": 0
+    }
+  ],
+  "variant": "default"
+}

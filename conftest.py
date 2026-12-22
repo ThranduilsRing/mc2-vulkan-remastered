@@ -9,6 +9,7 @@ import os
 import tempfile
 
 os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
+os.environ["MC2_BUILD_LEDGER"] = "0"   # tests never append to the real state/build-ledger.csv (scripts/build_ledger.py)
 # A private host lease file per test process: tests that spawn a fake engine contend with each other, never with the lanes
 # (scripts/smoke_lib/host_lease.py raises when a test reaches the real lease without this).
 os.environ.setdefault("MC2_HOST_LEASE_PATH", os.path.join(tempfile.gettempdir(), f"mc2-host-lease-test-{os.getpid()}.json"))
@@ -79,3 +80,45 @@ def pytest_runtest_protocol(item, nextitem):
 
 # A private quiet-XTX lease file (scripts/smoke_lib/quiet_lease.py): a test must never see or hold the real one.
 os.environ["MC2_QUIET_LEASE_PATH"] = os.path.join(tempfile.gettempdir(), f"mc2-quiet-lease-test-{os.getpid()}.json")
+
+
+# F-FLOOR-1217: the per-process private paths the conftests point MC2_* at (build tokens, precheck receipts, lane installs, leases...) were
+# never removed: hundreds of mc2-*-test-<pid> entries piled up in F:/mc2-tmp. At exit each test process removes the ones named for ITS pid
+# directly under the temp dir (and their .lock/.queue.lock siblings); anything else is never touched.
+_PRIVATE_VARS = ("MC2_BUILD_TOKEN_DIR", "MC2_BUILD_POOL_FILE", "MC2_BOX_INFRA_STATE", "MC2_BOX_PROOFS", "MC2_LANE_INSTALL_ROOT",
+                 "MC2_PRECHECK_RECEIPTS", "MC2_HOST_LEASE_PATH", "MC2_LINT_SLOTS_DIR", "MC2_QUIET_LEASE_PATH")
+
+
+def own_test_scratch(environ=None, pid=None, tmp=None):
+    """-> the paths this test process owns: an MC2_* private path named `*-test-<pid>[.json]` directly under the temp dir, plus lock siblings."""
+    environ = os.environ if environ is None else environ
+    pid, tmp = pid or os.getpid(), os.path.normcase(os.path.abspath(tmp or tempfile.gettempdir()))
+    out = []
+    for var in _PRIVATE_VARS:
+        p = environ.get(var)
+        if not p:
+            continue
+        p = os.path.abspath(p)
+        stem = os.path.basename(p)
+        stem = stem[:-5] if stem.endswith(".json") else stem
+        if os.path.normcase(os.path.dirname(p)) != tmp or not stem.endswith(f"-test-{pid}"):
+            continue
+        out += [p, p + ".lock", p + ".queue.lock"]
+    return out
+
+
+def remove_own_test_scratch(paths=None):
+    import shutil
+    for p in own_test_scratch() if paths is None else paths:
+        try:
+            if os.path.isdir(p) and not os.path.islink(p):
+                shutil.rmtree(p, ignore_errors=True)
+            elif os.path.lexists(p):
+                os.remove(p)
+        except OSError:
+            pass
+
+
+import atexit  # noqa: E402
+
+atexit.register(remove_own_test_scratch)

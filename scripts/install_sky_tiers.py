@@ -3,9 +3,9 @@
 
 WHY: releases ship every mission's picked sky as a cooked BC6H KTX2 tier (8K, or 4K with --tier 4) instead of the 16K masters
 (tools/cook_sky_tiers.py; RenderCore/IblHdriRegistry.h picks the highest tier present). The tiers are generated, not tracked
-(about 256 MiB at 8K), so they live under G:/mc2-release-inputs/sky-ship-1/hdr-tiers with a sha256 manifest, and the release cut
+(about 256 MiB at 8K), so they live under E:/mc2-live/release-inputs/sky-ship-1/hdr-tiers with a sha256 manifest, and the release cut
 installs them into $DEPLOY/data/hdr before packaging (scripts/build_release.sh). The 16K masters stay in
-G:/mc2-release-inputs/sky-ship-1/masters-16k and never ship (tools/assets/pack_assets.py is_release_excluded_sky).
+E:/mc2-live/release-inputs/sky-ship-1/masters-16k and never ship (tools/assets/pack_assets.py is_release_excluded_sky).
 
   py -3 scripts/install_sky_tiers.py <install-or-deploy-dir> [--tier 8|4] [--source DIR] [--dry-run] [--check]
 
@@ -21,7 +21,7 @@ import shutil
 import sys
 from pathlib import Path
 
-SOURCE = Path("G:/mc2-release-inputs/sky-ship-1")  # drive-path: ok release inputs live on the cut machine's G: drive; --source overrides
+SOURCE = Path("E:/mc2-live/release-inputs/sky-ship-1")  # drive-path: ok release inputs live on the cut machine's G: drive; --source overrides
 MANIFEST = "hdr-tiers.manifest"
 # Sky files the registry names (RenderCore/IblHdriRegistry.h), without the _16k suffix.
 STEMS = ("pizzo_pernice_puresky", "citrus_orchard_puresky", "belfast_sunset_puresky", "mud_road_puresky",

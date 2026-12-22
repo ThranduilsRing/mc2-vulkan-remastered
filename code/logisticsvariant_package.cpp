@@ -142,7 +142,31 @@ void LogisticsVariant::setLoadout( const std::vector<SavedComponent>& items, Loa
         {
             long x = it.x;
             long y = it.y;
-            addComponent( it.id, x, y );
+            if ( !report )
+            {
+                addComponent( it.id, x, y );
+                continue;
+            }
+            // A rules switch repacks a stock grid: a part whose cells are free keeps them, one that grew onto another or off the grid
+            // takes the first free cells, and one with no room left is removed (the caller refunds it and tells the player).
+            LogisticsComponent* pComp = LogisticsData::instance->getComponent( it.id ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+            if ( !pComp )
+                continue;
+            const bool grid = pComp->getType() != COMPONENT_FORM_JUMPJET && !pComp->isElectronics();
+            const bool inside = x >= 0 && y >= 0 && x + pComp->getComponentWidth() <= chassis->componentAreaWidth &&
+                y + pComp->getComponentHeight() <= chassis->componentAreaHeight;
+            if ( !grid || ( inside && addComponent( it.id, x, y ) ) )
+            {
+                if ( !grid )
+                    addComponent( it.id, x, y );
+                ++report->kept;
+                continue;
+            }
+            x = y = -1;
+            if ( addComponent( it.id, x, y ) )
+                ++report->moved;
+            else
+                report->dropped.push_back( { pComp->getName(), pComp->getID(), pComp->getCost(), "no-free-cells" } );
         }
         return;
     }

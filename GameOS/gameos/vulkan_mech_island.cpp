@@ -203,6 +203,10 @@ struct MechIsland : mc2vk::IslandState {
     mc2vk::OwnedShaderModule vert, frag, depthVert, depthFrag;
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedPipeline pipe, depthPipe;
+    // SHADERIZE-03 (MC2_MECH_VERTEX_PULL, default off): the same two pipelines with the pull vertex shaders and set 3 (skin.pullLayout()); null = off.
+    mc2vk::OwnedShaderModule pullVert, pullDepthVert;
+    mc2vk::OwnedPipelineLayout pullPlayout;
+    mc2vk::OwnedPipeline pullPipe, pullDepthPipe;
     mc2vk::OwnedBuffer vbo, ibo;
     VkDeviceSize iboBytes = 0;   // size of ibo, for retire accounting (vbo's size is vboBytes above)
     // Mech-lab panel pass: the same skinned material path, drawn into the UI preview target (RGBA8 color LOAD over the
@@ -449,6 +453,9 @@ bool init_island(MechIsland* s, int w, int h) {
         (void)mc2vk::takeLastCreateFailure();   // optional: its VkResult must not be blamed for a later init failure
     }
     s->skin.setRayInput(ctx.rt().accel && ctx.rt().rayQuery);   // RT scene part 2: the skin output feeds the mover BLASes
+    // SHADERIZE-03: one instanced draw per run (vertex pull from the pre-skinned buffer). Default off = one draw per skinned instance, as before.
+    if (static const bool s_vertexPull = mc2::gate::get<"MC2_MECH_VERTEX_PULL">(); s_vertexPull && s->skin.ready() && !s->skin.enableVertexPull(s->phys))
+        vlog("mech vertex pull unavailable; per-instance draws stay.");
     {
         VkPhysicalDeviceProperties props{};
         vkGetPhysicalDeviceProperties(s->phys, &props);
@@ -658,6 +665,43 @@ bool init_island(MechIsland* s, int w, int h) {
             setFallback("pipeline_failed"); return false;
         }
         mc2vk::nameObject(s->device, s->pipe.get(), "mech.pipe");
+        if (const VkDescriptorSetLayout pullSet = s->skin.pullLayout(); pullSet != VK_NULL_HANDLE) {
+            // SHADERIZE-03: sets 0..2 and the push range are identical, so the sets bound with playout stay valid under pullPlayout (layout compatibility).
+            // Same fixed state as the two pipelines above (cb/ds still hold the colour pass's values; the depth variant re-applies its own).
+            const VkDescriptorSetLayout pullLayouts[]{s->dsl.get(), s->groundLighting.layout(), ctx.textures().table().layout(), pullSet};
+            VkPipelineLayoutCreateInfo pplci = plci;
+            pplci.setLayoutCount = 4; pplci.pSetLayouts = pullLayouts;
+            s->pullVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "mech_tier1_pull.vert.spv"));
+            s->pullDepthVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "mech_depth_pull.vert.spv"));
+            bool ok = s->pullVert && s->pullDepthVert &&
+                      mc2vk::create(s->pullPlayout, s->device, [&](VkPipelineLayout* h) { return vkCreatePipelineLayout(s->device, &pplci, nullptr, h); });
+            gp.layout = s->pullPlayout.get();
+            if (ok) {   // colour variant: the state is the colour pass's right now
+                stages[0].module = s->pullVert.get();
+                ok = mc2vk::create(s->pullPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+            }
+            if (ok) {   // depth variant: the depth pass's state, then the colour pass's state back for anything built below
+                const VkVertexInputAttributeDescription depthVia[]{via[0], via[2], via[3], via[4]};
+                vin.vertexAttributeDescriptionCount = 4; vin.pVertexAttributeDescriptions = depthVia;
+                stages[0].module = s->pullDepthVert.get(); stages[1].module = s->depthFrag.get();
+                for (auto& attachment : cba) attachment.colorWriteMask = 0;
+                ds.depthWriteEnable = VK_TRUE; ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
+                ok = mc2vk::create(s->pullDepthPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+                vin.vertexAttributeDescriptionCount = 7; vin.pVertexAttributeDescriptions = via;
+                stages[0].module = s->vert.get(); stages[1].module = s->frag.get();
+                for (auto& attachment : cba) attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+                ds.depthWriteEnable = VK_FALSE; ds.depthCompareOp = VK_COMPARE_OP_EQUAL;
+            }
+            gp.layout = s->playout.get();
+            if (ok) {
+                mc2vk::nameObject(s->device, s->pullPipe.get(), "mech.pipe.pull");
+                mc2vk::nameObject(s->device, s->pullDepthPipe.get(), "mech.depth.pull");
+            } else {   // not fatal: the island draws per instance exactly as with the gate off
+                vlog("mech vertex-pull pipelines failed; per-instance draws stay.");
+                s->pullPipe.reset(); s->pullDepthPipe.reset();
+                (void)mc2vk::takeLastCreateFailure();
+            }
+        }
         cb.attachmentCount = 2;   // preview render pass has colour + normal only
         // Mech-lab panel variants are built on the first lab frame (create_preview_pipes): the lab is the only user.
     }
@@ -816,6 +860,8 @@ static void record_ray_movers(MechIsland* s, VkCommandBuffer cb, uint32_t par, c
             g.indices = ibo + static_cast<uint64_t>(run.firstIndex) * 4u;
             g.triangleCount = run.indexCount / 3;
             if (inst && bones) mc2vk::rt::scene::moverAnchor(inst, bones, feed.instanceCount, feed.boneCount, i, g.anchor);
+            g.pose = mc2vk::rt::scene::moverPoseRun(mc2vk::rt::scene::moverPoseId(inst, bones, feed.instanceCount, feed.boneCount, i), static_cast<uint32_t>(run.baseVertex),
+                                                     run.vertexCount, run.firstIndex, run.indexCount, s->geomGen);
             geos.push_back(g);
         }
     }
@@ -831,6 +877,7 @@ struct MechRecPlan {
     VkImage mvImage = VK_NULL_HANDLE; VkFormat depthFmt = VK_FORMAT_UNDEFINED;
     bool objectMotion = true;   // false: nobody reads the object-motion image this frame (attachment 2 load/store DONT_CARE)
     VkPipeline depthPipe = VK_NULL_HANDLE, pipe = VK_NULL_HANDLE;
+    VkPipeline pullDepthPipe = VK_NULL_HANDLE, pullPipe = VK_NULL_HANDLE; VkPipelineLayout pullPlayout = VK_NULL_HANDLE;   // SHADERIZE-03, null = off
     VkPipelineLayout playout = VK_NULL_HANDLE; VkBuffer vbo = VK_NULL_HANDLE, ibo = VK_NULL_HANDLE;
     VkDescriptorSet groundSet = VK_NULL_HANDLE, textureSet = VK_NULL_HANDLE;
     uint32_t dyn[6]{}, groundOffsets[4]{}, boneOffset = 0;
@@ -907,17 +954,22 @@ static bool record_mech_cmds(const MechRecPlan& p, VkCommandBuffer cb, MechIslan
     // Establish final visible depth with cheap skinning + the identical cutout test.
     // The color pipeline is read-only EQUAL with early fragment tests: hidden
     // triangles never execute the local-light loop, and discard cannot write depth.
-    mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p.depthPipe);
+    // SHADERIZE-03 (MC2_MECH_VERTEX_PULL): with the pull pipelines a run is ONE instanced draw; the bind-pose VBO stays bound and the VS swaps in each
+    // PRESKINNED instance's region (set 3). Off (the default), or a frame whose plan could not pull: the per-instance draws below, unchanged.
+    const bool pull = p.skin.pull && p.pullPipe != VK_NULL_HANDLE && p.pullDepthPipe != VK_NULL_HANDLE && p.pullPlayout != VK_NULL_HANDLE;
+    mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pull ? p.pullDepthPipe : p.depthPipe);
     vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p.playout,0,1,&p.frameSet,6,p.dyn);
     vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p.playout,2,1,&p.textureSet,0,nullptr);
+    if (pull) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pullPlayout, 3, 1, &p.skin.pullSet, 0, nullptr);
     const uint32_t runCount = static_cast<uint32_t>(p.runs.size());
     for(uint32_t r=0;r<runCount;++r) {
         const auto& run=p.runs[r];if(!run.indexCount || !run.instanceCount)continue;
         const MechRunPC pc=p.materials[r];
         vkCmdPushConstants(cb,p.playout,VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(pc),&pc);
-        p.skin.drawRun(cb, r, run, vertexBuffer, boundVertex, emit(run, mc2::battlebench::DrawMechDepth));
+        if (pull) p.skin.drawRunPulled(run, emit(run, mc2::battlebench::DrawMechDepth));
+        else p.skin.drawRun(cb, r, run, vertexBuffer, boundVertex, emit(run, mc2::battlebench::DrawMechDepth));
     }
-    mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p.pipe);
+    mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pull ? p.pullPipe : p.pipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 1, 1, &p.groundSet, 4, p.groundOffsets);
 
     // One indexed instanced draw per run. firstInstance = run.instanceBase so the VS's
@@ -928,7 +980,8 @@ static bool record_mech_cmds(const MechRecPlan& p, VkCommandBuffer cb, MechIslan
         if (run.indexCount == 0 || run.instanceCount == 0) continue;
         auto pc = p.materials[r]; pc.poolCount = static_cast<uint32_t>(p.poolN);
         vkCmdPushConstants(cb, p.playout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
-        p.skin.drawRun(cb, r, run, vertexBuffer, boundVertex, emit(run, mc2::battlebench::DrawMechColor));
+        if (pull) p.skin.drawRunPulled(run, emit(run, mc2::battlebench::DrawMechColor));
+        else p.skin.drawRun(cb, r, run, vertexBuffer, boundVertex, emit(run, mc2::battlebench::DrawMechColor));
     }
 
     hsRecDraws.end();
@@ -1107,6 +1160,7 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
       u.poolI[2] = feed.poolMoverMax; u.poolI[3] = feed.poolCompress;
       u.miscI[0] = feed.specDebugMask;
       u.miscI[1] = mechFill;
+      u.miscI[3] = mc2::gate::get<"MC2_LIGHT_LIFT">() > 0 ? 1 : 0;   // OWNERFB-1218-LIGHT: ground vehicles on the mech ambient + fill path
       u.miscI[2] = objectMotion ? static_cast<int>(feed.boneCount) : 0;   // start of the previous-frame palette in the bone array
       mc2_mech_prev_from_cur_clip(u.prevFromCurClip);
       // The generated environment ABI is bound independently of terrain, also in the studio.
@@ -1141,6 +1195,7 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
     plan.objectMotion = objectMotion;
     }
     plan.depthPipe = s->depthPipe.get(); plan.pipe = s->pipe.get();
+    plan.pullDepthPipe = s->pullDepthPipe.get(); plan.pullPipe = s->pullPipe.get(); plan.pullPlayout = s->pullPlayout.get();
     plan.playout = s->playout.get(); plan.vbo = s->vbo.get(); plan.ibo = s->ibo.get(); plan.groundSet = s->groundLighting.set(par);
     std::copy_n(dynOffsets, 6, plan.dyn); std::copy_n(ground->offsets.data(), 4, plan.groundOffsets); plan.boneOffset = dynOffsets[2];
     plan.runs.assign(feed.runs, feed.runs + feed.runCount); plan.frameSet = s->frameSets[par]; plan.materials = std::move(materials); plan.textureSet = rctx.textures().table().set(rctx.frameContext().slot);
@@ -1436,6 +1491,7 @@ static int mech_preview_flush_impl(void* colorView, void* normalView, void* dept
       u.shadeC[0] = feed.aoStrength;       u.shadeC[1] = feed.normalStrength;
       static const int mechFill = mc2::gate::get<"MC2_MECH_FILL">();
       u.miscI[1] = mechFill;
+      u.miscI[3] = mc2::gate::get<"MC2_LIGHT_LIFT">() > 0 ? 1 : 0;   // OWNERFB-1218-LIGHT: ground vehicles on the mech ambient + fill path
       EnvironmentUBO environment; mc2::environment::fillGpu(visualTuning_environment(), 1.0f, environment,
           eye ? eye->currentLighting() : mc2::lighting::LightingState{},
           eye ? eye->bakeReferenceLighting() : mc2::lighting::LightingState{});

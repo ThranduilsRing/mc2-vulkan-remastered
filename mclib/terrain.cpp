@@ -12,6 +12,8 @@
 // Include Files
 
 #include "terrain_internal.h"
+#include "terrain_packet_side.h"
+#include "terrain_runtime.h"
 #include "terrain_lod_rules.h"
 #include "terrain_field_store.h"
 #include <algorithm>
@@ -361,7 +363,9 @@ long Terrain::init (PacketFile* pakFile, int whichPacket, unsigned long visibleV
 		STOP(("Unable to seek Packet %d in file %s",whichPacket,pakFile->getFilename()));
 	
 	int tmp = pakFile->getPacketSize();
-	realVerticesMapSide = sqrt( static_cast<float>(tmp/ sizeof(PostcompVertex)));
+	realVerticesMapSide = mc2terrain::exactSquareSide(static_cast<size_t>(tmp), sizeof(PostcompVertex));
+	if (realVerticesMapSide == 0)
+		STOP(("Terrain packet %d in %s is %d bytes: not an exact square grid of vertices",whichPacket,pakFile->getFilename(),tmp));
 	
 	if (!justResaveAllMaps)
 	{
@@ -941,8 +945,13 @@ bool Terrain::load( FitIniFile* fitFile )
 	waterElevation = mapData->waterDepth;
 	gos_SetWaterElevation(waterElevation);
 	if (auto* fields = gos_TerrainFieldStore())   // the visual height was stored before this plane was known
-		if (const size_t lifted = fields->liftShallowPonds(waterElevation); lifted && mc2_diag::tagRequested("VISUAL_HEIGHT"))
+	{
+		const size_t lifted = fields->liftShallowPonds(waterElevation);
+		if (lifted)   // the CPU visual/ground copies (picking, placement, camera) follow the lifted field the GPU feed reads
+			TerrainRuntime::setCpuVisualHeight(fields->visualHeight().data(), fields->visualSide());
+		if (lifted && mc2_diag::tagRequested("VISUAL_HEIGHT"))
 			mc2::fmt::print_err("[VISUAL_HEIGHT v1] lifted {:d} vertices of shallow isolated ponds above the water plane\n", mc2::fmt::as_size(lifted));
+	}
 	result = fitFile->readIdFloat( "Frequency", waterFreq );
 	gosASSERT( result == NO_ERR );
 	result = fitFile->readIdFloat( "Ampliture", waterAmplitude );

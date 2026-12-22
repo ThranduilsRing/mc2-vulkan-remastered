@@ -118,7 +118,7 @@ def head_files(repo: Path) -> dict[str, bytes]:
     files = git_tree(repo, "", repo / "scripts/release_importer_files.txt")
     files.update(git_tree(repo, "modkit/", repo / "scripts/release_modkit_files.txt"))
     files["modkit/START-HERE.txt"] = (repo / "scripts/release_modkit_start_here.txt").read_bytes()
-    files["CREDITS.txt"] = (repo / "CREDITS.txt").read_bytes()
+    files["CREDITS.txt"] = (repo / "release" / "notices" / "CREDITS.txt").read_bytes()
     return files
 
 
@@ -184,7 +184,7 @@ def render_guides(repo: Path, version: str, zip_name: str, zip_bytes: int, base_
     """INSTALL.txt and RELEASE_README.md from the repository templates with the download step swapped for the update's."""
     out = {}
     for name, span, step in (("INSTALL.txt", INSTALL_SPAN, INSTALL_STEP), ("RELEASE_README.md", README_SPAN, README_STEP)):
-        text = (repo / name).read_text(encoding="utf-8").replace("\r\n", "\n")
+        text = (repo / "release" / name).read_text(encoding="utf-8").replace("\r\n", "\n")
         if not span.search(text):
             raise SystemExit(f"[update] FAIL: {name} no longer has the download step this script replaces")
         step = step.replace("@ZIP@", zip_name).replace("@MB@", f"{zip_bytes / 1e6:.1f}").replace("@VERSION@", version) \

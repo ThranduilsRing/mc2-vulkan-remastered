@@ -31,6 +31,10 @@
 #include <optional>
 #include "mech_anim_runtime.h"
 #include "mech_anim_preview.h"
+#include "skin_rig.h"
+#include "rig_plan.h"
+#include <cstring>
+#include <memory>
 
 namespace imported_runtime_test {
 // Only engine registration/presentation storage is replaced; selection, clocks,
@@ -50,8 +54,10 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
 struct ImportedAnimEntry {
     std::map<std::string, mc2ground::PlantTrack> plants;
     mc2ground::Rig grounding;
+    std::shared_ptr<const mc2::skin::Rig> rig;   // PRECOOK-03 S4c-1: the clip table is read from it when set (entryClipDurationSec)
     const aiScene* scene = nullptr;
     std::shared_ptr<const mc2skel::SkelPlan> plan;
+    std::shared_ptr<const mc2::skin::RigPlan> rigPlan;
     mc2skel::LocalRotation torsoTwist;
     std::string pinnedClip, showcaseClip, sourcePath;
     std::map<std::string, float> strideSpeed;
@@ -70,6 +76,49 @@ constexpr bool s_mechSkelTrace = false;
 #define ZoneScopedN(name) ((void)0)
 #endif
 #include "imported_sample.inc"
+}
+
+// PRECOOK-03 S4c-1: the importer's entry clip accessors (production text, imported_sample.inc) answer the same from the owned Rig as from
+// the scene: same count, names in scene order, and loop lengths equal bit for bit (first same-named clip wins, 0 ticks/s = 1000).
+TEST_CASE("clip state: entry clip table from the Rig equals the scene bit for bit (PRECOOK-03 S4c-1)") {
+    using namespace imported_runtime_test;
+    struct Spec { const char* name; double duration, tps; };
+    const Spec specs[] = {{"atlas_moveCoreIdle", 40, 30}, {"zerotps", 1234.5, 0}, {"zerodur", 0, 25}, {"dup", 10, 20}, {"dup", 99, 3},
+                          {"", 7, 7}, {"atlas_moveCoreWalkFwd", 1.0 / 3.0, 0.1}};
+    aiScene scene;
+    scene.mNumAnimations = static_cast<unsigned>(std::size(specs));
+    scene.mAnimations = new aiAnimation*[std::size(specs)];
+    for (size_t i = 0; i < std::size(specs); ++i) {
+        auto* an = new aiAnimation;
+        an->mName = specs[i].name; an->mDuration = specs[i].duration; an->mTicksPerSecond = specs[i].tps;
+        scene.mAnimations[i] = an;
+    }
+    ImportedAnimEntry fromScene, fromRig;
+    fromScene.scene = fromRig.scene = &scene;
+    fromRig.rig = std::make_shared<const mc2::skin::Rig>(mc2::skin::extractRig(scene));
+    REQUIRE(entryClipCount(fromRig) == entryClipCount(fromScene));
+    for (unsigned i = 0; i < entryClipCount(fromScene); ++i) CHECK(entryClipName(fromRig, i) == entryClipName(fromScene, i));
+    for (const char* q : {"atlas_moveCoreIdle", "zerotps", "zerodur", "dup", "", "atlas_moveCoreWalkFwd", "atlas_moveCoreWalk", "missing"}) {
+        CAPTURE(q);
+        const auto want = entryClipDurationSec(fromScene, q), got = entryClipDurationSec(fromRig, q);
+        REQUIRE(got.has_value() == want.has_value());
+        if (want) { const float a = *got, b = *want; CHECK(std::memcmp(&a, &b, sizeof a) == 0); }
+    }
+    CHECK(*entryClipDurationSec(fromRig, "dup") == 0.5f);   // first wins: 10 / 20
+
+    // The Rig wins over the scene: an entry holding the Rig and a decoy scene answers from the Rig.
+    aiScene decoy;
+    decoy.mNumAnimations = 1;
+    decoy.mAnimations = new aiAnimation*[1];
+    decoy.mAnimations[0] = new aiAnimation;
+    decoy.mAnimations[0]->mName = "decoy"; decoy.mAnimations[0]->mDuration = 5; decoy.mAnimations[0]->mTicksPerSecond = 1;
+    ImportedAnimEntry rigOverDecoy;
+    rigOverDecoy.rig = fromRig.rig;
+    rigOverDecoy.scene = &decoy;
+    CHECK(entryClipCount(rigOverDecoy) == entryClipCount(fromScene));
+    CHECK(entryClipName(rigOverDecoy, 0) == "atlas_moveCoreIdle");
+    CHECK(!entryClipDurationSec(rigOverDecoy, "decoy").has_value());
+    CHECK(*entryClipDurationSec(rigOverDecoy, "dup") == 0.5f);
 }
 
 TEST_CASE("clip state: synthetic imported runtime is deterministic and clocks follow entry scale") {
@@ -291,6 +340,33 @@ TEST_CASE("clip state: interrupted local fade and missing outgoing restore publi
     const mc2skel::LocalRotation twist{0, {0, 1, 0}, 20};
     std::vector<mc2skel::GpuBone> displayed, pose;
     REQUIRE(mc2skel::EvaluateActorClipGpuBones(*plan, state, displayed, &twist));
+    SUBCASE("owned rig captures the interrupted pose and invalid rig uses the scene") {
+        using namespace imported_runtime_test;
+        auto rig = std::make_shared<const mc2::skin::Rig>(mc2::skin::extractRig(scene));
+        ImportedAnimEntry entry, fallback;
+        entry.rigPlan = mc2::skin::BuildRigPlan(rig, {"root", "tip"});
+        REQUIRE(entry.rigPlan);
+        auto invalid = std::make_shared<mc2::skin::Rig>(*rig);
+        invalid->nodes[1].parent = 1;
+        fallback.rigPlan = mc2::skin::BuildRigPlan(invalid, {"root", "tip"});
+        CHECK_FALSE(fallback.rigPlan);
+        fallback.plan = plan;
+        auto ownedState = state;
+        beginEntryFade(entry, ownedState);
+        beginEntryFade(fallback, state);
+        CHECK(ownedState.fadeSourceLocals == state.fadeSourceLocals);
+        REQUIRE_FALSE(ownedState.fadeSourceLocals.empty());
+        ownedState.activeClip = state.activeClip = "C";
+        for (float fadeTime : {0.0f, 0.0375f, 0.075f, 0.15f}) {
+            ownedState.fadeTimeSec = state.fadeTimeSec = fadeTime;
+            REQUIRE(evaluateEntryActorClip(fallback, state, displayed, &twist));
+            REQUIRE(evaluateEntryActorClip(entry, ownedState, pose, &twist));
+            REQUIRE(pose.size() == displayed.size());
+            for (size_t b = 0; b < pose.size(); ++b)
+                for (int k = 0; k < 16; ++k)
+                    CHECK(pose[b].m[k] == doctest::Approx(displayed[b].m[k]).epsilon(1e-5));
+        }
+    }
     SUBCASE("interrupt at 50 percent, save/load, then interrupt again") {
         mc2skel::BeginActorClipFade(*plan, state); state.activeClip = "C";
         REQUIRE_FALSE(state.fadeSourceLocals.empty());

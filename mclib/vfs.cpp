@@ -54,6 +54,7 @@
 #include "tgl.h"
 #include <unordered_set>
 #include "../code/purchase_catalog.h"
+#include "Gates/render_options.h"
 
 
 // ModFileEntry lives in vfs_internal.h (shared with vfs_index.cpp).
@@ -385,24 +386,30 @@ static std::optional<int> LoadModIndexCache(
     }
     // count
     if (!fgets(line, sizeof(line), f)) { fclose(f); return std::nullopt; }
+    const std::string countRaw = line;   // a torn record (no newline) is a miss, never an empty cache
     line[strcspn(line, "\r\n")] = '\0';
     if (strncmp(line, "count ", 6) != 0) { fclose(f); return std::nullopt; }
-    int count = atoi(line + 6);
-    if (count < 0) { fclose(f); return std::nullopt; }
+    const auto parsedCount = parseModCacheCountLine(countRaw);
+    if (!parsedCount) { fclose(f); return std::nullopt; }
+    const int count = *parsedCount;
 
-    int loaded = 0;
+    // Stage every row and publish only a complete cache: a truncated file (short count, torn row, read error) is a
+    // clean miss. Publishing a prefix would silently drop mod files and invent shadow losers.
+    struct Row { std::string key, path, modid; };
+    std::vector<Row> rows;
     while (fgets(line, sizeof(line), f)) {
+        if (!strchr(line, '\n')) { fclose(f); return std::nullopt; }   // WriteModIndexCache terminates every row
         line[strcspn(line, "\r\n")] = '\0';
         if (!line[0]) continue;
         char* tab1 = strchr(line, '\t');
-        if (!tab1) continue;
+        if (!tab1) { fclose(f); return std::nullopt; }
         *tab1 = '\0';
         char* tab2 = strchr(tab1+1, '\t');
-        if (!tab2) continue;
+        if (!tab2) { fclose(f); return std::nullopt; }
         *tab2 = '\0';
         std::string key    = line;
         std::string path   = tab1 + 1;
-        if (loaded == 0) {
+        if (rows.empty()) {
             // A cache copied from another install (deploy/clone) carries that install's absolute paths and
             // still matches the signature; every _open would then fail silently. Rebuild instead.
             const size_t n = dataDir.size();
@@ -414,7 +421,14 @@ static std::optional<int> LoadModIndexCache(
             }
             if (!same) { fclose(f); return std::nullopt; }
         }
-        std::string modid  = tab2 + 1;
+        rows.push_back(Row{ std::move(key), std::move(path), tab2 + 1 });
+    }
+    const bool readFailed = ferror(f) != 0;
+    fclose(f);
+    if (readFailed || rows.size() != static_cast<size_t>(count)) return std::nullopt;
+
+    int loaded = 0;
+    for (auto& [key, path, modid] : rows) {
         auto existing = idx.find(key);
         if (existing == idx.end()) {
             idx[key] = { path, modid };
@@ -431,7 +445,6 @@ static std::optional<int> LoadModIndexCache(
         }
         loaded++;
     }
-    fclose(f);
     return loaded;
 }
 
@@ -662,7 +675,7 @@ static std::vector<std::string> JsonGetStringArray(const char* json, const char*
     const char* p = strstr(json, needle);
     if (!p) return {};
     p += strlen(needle);
-    while (*p == ' ' || *p == ':' || *p == '\t') p++;
+    while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\r' || *p == '\n') p++;
     if (*p != '[') return {};
     p++;
     const char* end = strchr(p, ']');
@@ -670,7 +683,7 @@ static std::vector<std::string> JsonGetStringArray(const char* json, const char*
 
     std::vector<std::string> result;
     while (p < end) {
-        while (p < end && (*p == ' ' || *p == '\t' || *p == ',')) p++;
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ',')) p++;
         if (*p == '"') {
             p++;
             const char* se = strchr(p, '"');
@@ -701,7 +714,13 @@ static std::optional<ModJson> ReadModJson(const char* jsonPath) {
 std::string ModDisplayName(std::string_view modId) {
     if (modId.empty()) return "MechCommander 2";
     if (modId == "compat-core") return "MCO/MC2X";   // the pack on disk may still carry its old name
-    const std::string path = (std::filesystem::path(g_modsAbsRoot) / std::string(modId) / "mod.json").generic_string();
+    // InitModSearchPaths swaps the root under the layer lock: copy it there, read the manifest after releasing.
+    std::string modsRoot;
+    {
+        const auto lock = mc2::vfs::internal::lockModLayers();
+        modsRoot = g_modsAbsRoot;
+    }
+    const std::string path = (std::filesystem::path(modsRoot) / std::string(modId) / "mod.json").generic_string();
     const auto manifest = ReadModJson(path.c_str());
     return manifest && !manifest->name.empty() ? manifest->name : std::string(modId);
 }
@@ -836,24 +855,30 @@ void EnumerateModFiles(std::string_view keyPrefix, ModFitCallback cb, void* user
     if (keyPrefix.empty() || !cb) return;
     const std::string prefix = NormalizeKey(keyPrefix);
     std::vector<std::string> keys;
-    for (const auto& [key, entry] : g_modIndex)
-        if (key.compare(0, prefix.size(), prefix) == 0) keys.push_back(key);
+    {
+        const auto lock = mc2::vfs::internal::lockModLayers();   // snapshot under the lock, call back after releasing it
+        for (const auto& [key, entry] : g_modIndex)
+            if (key.compare(0, prefix.size(), prefix) == 0) keys.push_back(key);
+    }
     std::sort(keys.begin(), keys.end());
     for (const auto& key : keys) cb(key.c_str(), userData);
 }
 
 void EnumerateModFitFiles(mc2::czstring keyPrefix, ModFitCallback cb, void* userData) {
-    if (g_modIndex.empty() || !keyPrefix || !cb) return;
+    if (!keyPrefix || !cb) return;
     std::string prefix = NormalizeKey(keyPrefix);
     static const std::string ext = ".fit";
     // Collect matching absolute paths, keyed by filename for sort stability.
     std::vector<std::pair<std::string, std::string>> hits; // (filename, absPath)
-    for (auto& [key, entry] : g_modIndex) {
-        if (key.compare(0, prefix.size(), prefix) != 0) continue;
-        if (key.size() < ext.size()) continue;
-        if (key.compare(key.size() - ext.size(), ext.size(), ext) != 0) continue;
-        std::string fname = key.substr(prefix.size());
-        hits.push_back({ fname, entry.path });
+    {
+        const auto lock = mc2::vfs::internal::lockModLayers();   // snapshot under the lock, call back after releasing it
+        for (auto& [key, entry] : g_modIndex) {
+            if (key.compare(0, prefix.size(), prefix) != 0) continue;
+            if (key.size() < ext.size()) continue;
+            if (key.compare(key.size() - ext.size(), ext.size(), ext) != 0) continue;
+            std::string fname = key.substr(prefix.size());
+            hits.push_back({ fname, entry.path });
+        }
     }
     std::sort(hits.begin(), hits.end()); // sort by filename
     for (auto& [filename, path] : hits)
@@ -946,6 +971,18 @@ static void ScanModDuplicateContent(const char* absRoot, const std::string& acti
     fflush(stdout);
 }
 
+// The one stock probe: a loose file, an FST entry, or stock that lives only in paks/stock.mc2pak (or a packed base overlay).
+// Any non-mod candidate counts, a mod entry never does.
+static bool stockHas(std::string_view k) {
+    const std::string path(k);
+    long handle = -1;
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr) return true;
+    for (const auto& candidate : mc2::vfs::candidates(mc2::vfs::key(path)))
+        if (candidate.provider != mc2::vfs::Provider::Mod) return true;
+    return false;
+}
+
 static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     // Parse MC2_LOG_FILE_RESOLVE: absent/empty -> 0; any non-numeric non-empty -> 1 (compat);
     // numeric -> atoi (so "1" -> 1, "2" -> 2).
@@ -1002,6 +1039,8 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     if (envModStr == "mc2-industrial-kit" || envModStr == "mc2-vehicle-kit") envModStr.clear(); // Bundled art is never an active user layer.
     const char* envMod = envModStr.c_str();
     const bool stockMode = !envMod[0];
+    // MODDING-14: the Graphics switch mounts the Remastered Buildings add-on (same predicate as the model-override registry).
+    const bool remasteredBuildings = mc2::options::current().remasteredBuildings && !mc2::options::lowCost();
     // Campaign-free packs are shared content. Mount their files before listing units.
     std::vector<std::string> installedAssets;
     const auto campaignAddons = mc2::mods::catalogue(modsRoot);
@@ -1019,7 +1058,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
             std::filesystem::exists(data / "objects", packError) ||
             std::filesystem::exists(data / "defs" / "equipment", packError);
         if (mc2purchase::mountInstalled(manifest->type, campaign, units) &&
-            (!stockMode || mc2purchase::mountForStock(dir.path().filename().string(), mc2::gate::str<"MC2_MOD_DEPS">())))
+            mc2purchase::mountInstalledPack(dir.path().filename().string(), stockMode, mc2::gate::str<"MC2_MOD_DEPS">(), remasteredBuildings))
             installedAssets.push_back(dir.path().filename().string());
     }
     std::sort(installedAssets.begin(), installedAssets.end());
@@ -1042,16 +1081,12 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     std::error_code pathError;
     const std::filesystem::path modsPath(std::u8string_view(reinterpret_cast<const char8_t*>(modsRoot)));
     const auto absolute = std::filesystem::absolute(modsPath, pathError).lexically_normal().u8string();
-    if (pathError || absolute.empty() || absolute.size() >= sizeof(absRoot)) {
+    const auto rootWithSep = pathError ? std::nullopt : modsRootWithSeparator(std::string(absolute.begin(), absolute.end()), sizeof(absRoot));
+    if (!rootWithSep) {
         mc2::fmt::print_out("[mod] failed to resolve mods root: {}\n", mc2::fmt::safe(modsRoot)); fflush(stdout);
         return;
     }
-    std::memcpy(absRoot, absolute.c_str(), absolute.size() + 1);
-    size_t rootLen = absolute.size();
-    if (rootLen > 0 && absRoot[rootLen-1] != '\\' && absRoot[rootLen-1] != '/') {
-        absRoot[rootLen]   = '/';
-        absRoot[rootLen+1] = '\0';
-    }
+    std::memcpy(absRoot, rootWithSep->c_str(), rootWithSep->size() + 1);
     state.modsAbsRoot = absRoot;   // the VFS index derives shadowed-mod physical paths from it
 
     // Read active mod's mod.json for dependencies.
@@ -1193,11 +1228,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
                 if (!mechAssets.contains(key) && !stockCompatTexture(key, state.compatTextures) &&
                     !mc2purchase::mountsCompatChassisCsv(key,
                         [&](std::string_view stem) { return mechAssets.contains("data/tgl/" + std::string(stem) + ".ini"); },
-                        [](const std::string& path) {
-                            long handle = -1;
-                            std::error_code ec;
-                            return std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr;
-                        })) continue;
+                        [](const std::string& path) { return stockHas(path); })) continue;
                 const auto [where, inserted] = state.index.try_emplace(key, entry);
                 if (!inserted)
                     state.shadowedBy[key].push_back(dep);
@@ -1237,12 +1268,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
         // STOCK-PROPS GUARD: packs mounted for a stock campaign add mechs/vehicles but never re-skin stock props/buildings.
         size_t propsKept = 0;
         const auto inPack = [&](std::string_view k) { return state.index.contains(std::string(k)); };
-        const auto inStock = [](std::string_view k) {
-            const std::string path(k);
-            long handle = -1;
-            std::error_code ec;
-            return std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr;
-        };
+        const auto inStock = [](std::string_view k) { return stockHas(k); };
         for (auto it = state.index.begin(); it != state.index.end(); ) {
             const auto& [k, entry] = *it;
             if (!mc2::mods::stockCompatModels(true, entry.modId) && entry.modId != "mc2-industrial-kit" &&
@@ -1343,6 +1369,13 @@ bool allowsPackedModEntry(std::string_view modId, std::string_view key)
 {
     // Shapes and their INIs stay loose. Only their referenced textures can be packed.
     return !mc2::mods::stockCompatModels(g_activeModId.empty(), modId) || stockCompatTexture(key);
+}
+// Stock mode: a packed dependency entry that would re-skin a stock prop is refused, the same predicate as the loose stock-props guard.
+bool refusesPackedStockProp(std::string_view modId, std::string_view key, const std::function<bool(std::string_view)>& inPack,
+                            const std::function<bool(std::string_view)>& inStock)
+{
+    return g_activeModId.empty() && !mc2::mods::stockCompatModels(true, modId) && modId != "mc2-industrial-kit" &&
+           modId != "mc2-vehicle-kit" && mc2::mods::replacesStockProp(key, inPack, inStock);
 }
 const std::string& modsAbsRoot() { return g_modsAbsRoot; }
 bool shouldSearchMods(std::string_view fileName) { return ShouldSearchMods(fileName); }

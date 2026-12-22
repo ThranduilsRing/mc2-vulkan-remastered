@@ -23,6 +23,7 @@ struct LogisticsComponent {
     int getID() const { return id; }
     bool isAvailable() const { return available; }
 };
+struct LogisticsPilot {};
 struct LogisticsVariant {
     struct Chassis {
         bool vehicle = false;
@@ -73,6 +74,8 @@ struct LogisticsData {
     }
     void addMechToInventory(LogisticsVariant*, void*, int) {}   // a wreck must never reach the mech bay
     void stockVehicle(LogisticsVariant* variant) { salvaged.push_back(variant->getChassis()->fitID); }
+    std::vector<long> deployable;   // fitID of every salvaged vehicle that joined the bay inventory
+    void addMechToInventory(LogisticsVariant* variant, LogisticsPilot*, int) { deployable.push_back(variant->getChassis()->fitID); }
     bool canAddWeapon(LogisticsComponent* component);
     bool hasRecoveredWeapon(LogisticsComponent* component);
     bool settleWeaponSupply(LogisticsVariant* target, bool commit);
@@ -181,6 +184,11 @@ TEST_CASE("vehicle salvage: a completed mission hands enemy wrecks to the bay on
     data.completeMission();
     // Each enemy wreck or capture once; own, flying, intact and chassis-less (a mech shares handle 99) vehicles are left.
     CHECK(data.salvaged == std::vector<long>({21, 22, 21}));
+    data.salvaged.clear();
+    data.campaignRules.purchaseVehicles = true;   // vehicle bay live: salvaged vehicles are deployable, not stockpile-only
+    data.completeMission();
+    CHECK(data.salvaged.empty());
+    CHECK(data.deployable == std::vector<long>({21, 22, 21}));
     CHECK(mission.weaponSupply.bought.empty());   // a completed mission replenishes the purchase allowance
     LogisticsData::instance = nullptr;
     ObjectManager = nullptr;

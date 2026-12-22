@@ -1,0 +1,158 @@
+#include "gos_gamepad.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace gos::gamepad {
+
+namespace {
+std::vector<SDL_Gamepad*> s_pads;
+State s_state;
+bool s_inited = false;
+const Tuning kTuning;
+
+float axis(SDL_Gamepad* g, SDL_GamepadAxis a) {
+    const float v = static_cast<float>(SDL_GetGamepadAxis(g, a)) / 32767.0f;
+    return std::clamp(v, -1.0f, 1.0f);
+}
+
+void openPad(SDL_JoystickID id) {
+    for (SDL_Gamepad* g : s_pads)
+        if (SDL_GetGamepadID(g) == id) return;
+    if (SDL_Gamepad* g = SDL_OpenGamepad(id)) s_pads.push_back(g);
+}
+
+void closePad(SDL_JoystickID id) {
+    for (auto it = s_pads.begin(); it != s_pads.end(); ++it)
+        if (SDL_GetGamepadID(*it) == id) { SDL_CloseGamepad(*it); s_pads.erase(it); return; }
+}
+}
+
+void radialDeadzone(float x, float y, const Tuning& t, float* ox, float* oy) {
+    const float mag = std::sqrt(x * x + y * y);
+    if (mag <= t.deadzone || mag <= 0.0f) { *ox = 0; *oy = 0; return; }
+    const float span = std::max(1.0f - t.deadzone, 1e-6f);
+    float m = std::min((mag - t.deadzone) / span, 1.0f);
+    m = std::pow(m, t.curve);
+    *ox = x / mag * m;
+    *oy = y / mag * m;
+}
+
+float triggerValue(float raw, const Tuning& t) {
+    if (raw <= t.triggerDeadzone) return 0.0f;
+    return std::min((raw - t.triggerDeadzone) / (1.0f - t.triggerDeadzone), 1.0f);
+}
+
+bool init() {
+    if (s_inited) return true;
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return false;
+    s_inited = true;
+    int n = 0;
+    if (SDL_JoystickID* ids = SDL_GetGamepads(&n)) {
+        for (int i = 0; i < n; ++i) openPad(ids[i]);
+        SDL_free(ids);
+    }
+    return true;
+}
+
+void shutdown() {
+    for (SDL_Gamepad* g : s_pads) SDL_CloseGamepad(g);
+    s_pads.clear();
+    s_state = State{};
+    if (s_inited) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    s_inited = false;
+}
+
+void handleEvent(const SDL_Event& e) {
+    if (!s_inited) return;
+    if (e.type == SDL_EVENT_GAMEPAD_ADDED) openPad(e.gdevice.which);
+    else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) closePad(e.gdevice.which);
+}
+
+void poll() {
+    if (!s_inited && !init()) return;
+    for (size_t i = 0; i < s_pads.size();) {   // a removal can arrive while input events are filtered (unfocused)
+        if (!SDL_GamepadConnected(s_pads[i])) { SDL_CloseGamepad(s_pads[i]); s_pads.erase(s_pads.begin() + i); }
+        else ++i;
+    }
+    SDL_UpdateGamepads();
+    s_state = State{};
+    if (s_pads.empty()) return;
+    SDL_Gamepad* g = s_pads.front();
+    s_state.connected = true;
+    // SDL stick Y is +down; the state is +up.
+    radialDeadzone(axis(g, SDL_GAMEPAD_AXIS_LEFTX), -axis(g, SDL_GAMEPAD_AXIS_LEFTY), kTuning, &s_state.lx, &s_state.ly);
+    radialDeadzone(axis(g, SDL_GAMEPAD_AXIS_RIGHTX), -axis(g, SDL_GAMEPAD_AXIS_RIGHTY), kTuning, &s_state.rx, &s_state.ry);
+    s_state.lt = triggerValue(std::max(axis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), 0.0f), kTuning);
+    s_state.rt = triggerValue(std::max(axis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), 0.0f), kTuning);
+    struct { SDL_GamepadButton sb; uint32_t b; } map[] = {
+        {SDL_GAMEPAD_BUTTON_SOUTH, BTN_A}, {SDL_GAMEPAD_BUTTON_EAST, BTN_B}, {SDL_GAMEPAD_BUTTON_WEST, BTN_X},
+        {SDL_GAMEPAD_BUTTON_NORTH, BTN_Y}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, BTN_LB},
+        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, BTN_RB}, {SDL_GAMEPAD_BUTTON_START, BTN_START},
+        {SDL_GAMEPAD_BUTTON_BACK, BTN_BACK}, {SDL_GAMEPAD_BUTTON_DPAD_UP, BTN_DUP},
+        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, BTN_DDOWN}, {SDL_GAMEPAD_BUTTON_DPAD_LEFT, BTN_DLEFT},
+        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, BTN_DRIGHT}, {SDL_GAMEPAD_BUTTON_LEFT_STICK, BTN_LSTICK},
+        {SDL_GAMEPAD_BUTTON_RIGHT_STICK, BTN_RSTICK},
+    };
+    for (const auto& m : map)
+        if (SDL_GetGamepadButton(g, m.sb)) s_state.buttons |= m.b;
+}
+
+const State& state() { return s_state; }
+int openCount() { return static_cast<int>(s_pads.size()); }
+
+bool sourceDown(const State& s, int source) {
+    if (source == kSrcLT) return s.lt > 0.5f;
+    if (source == kSrcRT) return s.rt > 0.5f;
+    return source >= 0 && source < kSrcLT && (s.buttons & (1u << source)) != 0;
+}
+int firstSourceDown(const State& s) {
+    for (int i = 0; i < kSourceCount; ++i) if (sourceDown(s, i)) return i;
+    return -1;
+}
+
+void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out, const Bindings& b) {
+    *out = Synth{};
+    if (!s.connected) return;
+    constexpr float kStickKey = 0.35f;        // processed stick magnitude that counts as a held direction key
+    constexpr float kCursorSpeed = 900.0f;    // window points per second at full deflection, UI scale 1
+    constexpr float kAimSpeed = 1400.0f;      // mouse-delta units per second at full deflection
+    constexpr float kZoomRate = 8.0f;         // wheel ticks per second at full trigger
+    auto key = [&](SDL_Scancode k, bool v) { if (v) { out->key[k] = true; out->any = true; } };
+    auto down = [&](Action a) { return sourceDown(s, b.src[a]); };
+    auto mouse = [&](int i, bool v) { if (v) { out->mouse[i] = true; out->any = true; } };
+
+    if (pilot) {
+        key(SDL_SCANCODE_W, s.ly > kStickKey);
+        key(SDL_SCANCODE_S, s.ly < -kStickKey);
+        key(SDL_SCANCODE_A, s.lx < -kStickKey);
+        key(SDL_SCANCODE_D, s.lx > kStickKey);
+        out->aimDx = s.rx * kAimSpeed * dt;
+        out->aimDy = -s.ry * kAimSpeed * dt;
+        mouse(0, down(kFire1));
+        mouse(2, down(kFire2));
+        mouse(1, down(kFire3));
+        key(SDL_SCANCODE_F7, down(kChangeView));
+        key(SDL_SCANCODE_F8, down(kTakeMech));
+    } else {
+        key(SDL_SCANCODE_UP, s.ly > kStickKey);
+        key(SDL_SCANCODE_DOWN, s.ly < -kStickKey);
+        key(SDL_SCANCODE_LEFT, s.lx < -kStickKey);
+        key(SDL_SCANCODE_RIGHT, s.lx > kStickKey);
+        out->cursorDx = s.rx * kCursorSpeed * uiScale * dt;
+        out->cursorDy = -s.ry * kCursorSpeed * uiScale * dt;
+        mouse(0, down(kSelect));
+        mouse(2, down(kCommand));
+        // Rotate: the game binds rotate to Shift + Left/Right.
+        key(SDL_SCANCODE_LEFT, down(kRotateLeft));
+        key(SDL_SCANCODE_RIGHT, down(kRotateRight));
+        key(SDL_SCANCODE_LSHIFT, down(kRotateLeft) || down(kRotateRight));
+        out->wheel = (s.rt - s.lt) * kZoomRate * dt;
+        if (out->wheel != 0.0f) out->any = true;
+    }
+    key(SDL_SCANCODE_ESCAPE, down(kMenu));
+    if (out->cursorDx != 0.0f || out->cursorDy != 0.0f || out->aimDx != 0.0f || out->aimDy != 0.0f) out->any = true;
+}
+
+} // namespace gos::gamepad

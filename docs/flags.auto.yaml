@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 429
+gate_count: 450
 registry_entry_count: 120
-verified_count: 416
+verified_count: 437
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -133,6 +133,14 @@ flags:
     rule: Std
     owner: code
     doc: "Directory the Save Camera Bookmark button writes into; empty = ./saved_bookmarks."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_BOOT_CAREER
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    doc: "Test hook (GAMEPLAY-18.5): with Carver V mounted, the main menu starts a career for this company and launches its first contract."
     smoke_passthrough: true
     verified: true
   - name: MC2_BOOT_INFO
@@ -501,6 +509,14 @@ flags:
     rule: Presence
     owner: gameos
     doc: "Headless crash fast-exit: write the bundle, then terminate WITHOUT the modal dialog so an automated soak/harness process exits immediately on crash (the..."
+    verified: true
+  - name: MC2_CURSOR_LOG
+    kind: Bool
+    default: false
+    rule: Lead1
+    owner: code
+    doc: "GH-53 debug: log cursor shape changes, capture-cursor selection and quickload cursor state."
+    smoke_passthrough: true
     verified: true
   - name: MC2_DEBUG_OVERLAY_PREDICATE_MODE
     kind: Enum
@@ -880,8 +896,8 @@ flags:
     default: ""
     rule: Std
     owner: code
-    doc: "FX-FORCE-SPAWN v1 fixture: default-OFF. =impact: impact-decal volley."
-    tokens: "|0|1|2|3|4|5|6|7|8|9|loop|impact"
+    doc: "FX-FORCE-SPAWN v1 fixture: default-OFF. =impact: impact-decal volley. =sN: fire bank slot N only."
+    tokens: "|0|1|2|3|4|5|6|7|8|9|loop|impact|s6|s7|s8|s9|s10|s11|s12|s13|s14|s15"
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_FX_FORCE_SPAWN, kind: Trace, order: -1, default_on: false}
@@ -1119,6 +1135,13 @@ flags:
     owner: gameos
     doc: ""
     verified: true
+  - name: MC2_HUD_VS_XFORM
+    kind: Bool
+    default: false
+    rule: Lead1
+    owner: vk
+    doc: "SHADERIZE-05: HUD flush records per-call transforms instead of rewriting vertices; the present tail applies them. Off = CPU vertex passes."
+    verified: true
   - name: MC2_HZB_BUILD
     kind: Bool
     default: true
@@ -1255,6 +1278,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_TUNE_LIGHT_GRID_DIM, kind: Trace, order: -1, default_on: false}
+  - name: MC2_LIGHT_LIFT
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: props
+    doc: "Day ambient lift on props and vehicle mech-path lighting. 0 original, 1 lift 0.20, 2 lift 0.35."
+    range: {lo: 0, hi: 2, style: clamp}
+    verified: true
   - name: MC2_LIGHT_POOL_COMPRESS
     kind: Bool
     default: true
@@ -1565,6 +1596,13 @@ flags:
     doc: "Gate: MC2_MECH_SURFACE_MATERIAL controls which profiles to load."
     tokens: "|0|metal061b|none|painted_subtle"
     verified: true
+  - name: MC2_MECH_VERTEX_PULL
+    kind: Bool
+    default: false
+    rule: Std
+    owner: mech
+    doc: "SHADERIZE-03: one instanced draw per mech run (VS pulls the pre-skinned region). Default off = one draw per skinned instance."
+    verified: true
   - name: MC2_MECH_VIEWUNIFORMS
     kind: Bool
     default: true
@@ -1578,6 +1616,14 @@ flags:
     rule: Lead0
     owner: code
     doc: ""
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_MISSILE_SALVO_GPU
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: code
+    doc: "Dispatch missile salvo GPU expansion for validation with CPU rendering still active."
     smoke_passthrough: true
     verified: true
   - name: MC2_MISSION_CYCLE_TEST
@@ -1711,6 +1757,16 @@ flags:
     owner: post
     doc: ""
     verified: true
+  - name: MC2_OPTIONS_LAYOUT
+    kind: Enum
+    default: ""
+    rule: Std
+    owner: code
+    retire_by: 2027-03-31
+    doc: "HUD-UI-10.2 mock: Options GRAPHICS layout (three = three columns, dense = two compact columns; unset = shipped). Retire once the owner pick is the default."
+    tokens: "|three|dense"
+    smoke_passthrough: true
+    verified: true
   - name: MC2_OPTIONS_OVERRIDE
     kind: String
     default: ""
@@ -1744,12 +1800,28 @@ flags:
     doc: "Temporary kill-switch: MC2_PAK=0 forces the FST archives (no pak mount). Default ON. Remove at M5."
     smoke_passthrough: true
     verified: true
+  - name: MC2_PERF_AS_SKIP
+    kind: Bool
+    default: false
+    rule: Std
+    owner: vk
+    doc: "PERF-AS-SKIP: skip the mover BLAS refit for actors whose bone palette and runs are unchanged since their last good build."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_PERF_TREE_TLAS
     kind: Bool
     default: false
     rule: Std
     owner: vk
     doc: "PERF-52 structural control: build a tree-only rest-pose TLAS alongside the animated scene."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_PERF_WAVES_OFFSHORE_LOD
+    kind: Bool
+    default: false
+    rule: Std
+    owner: vk
+    doc: "PERF-849: Real-waves shoreline: offshore water quads draw 6 vertices instead of 384 (same pixels). Default OFF."
     smoke_passthrough: true
     verified: true
   - name: MC2_PILOT_MODE
@@ -1814,6 +1886,14 @@ flags:
     owner: code
     doc: "Dev-only mission test cinematic skip; direct mission harness skips briefing."
     smoke_passthrough: true
+    verified: true
+  - name: MC2_PRECOOK_RIG_BLOB
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: mech
+    doc: "Mech rig blob cache: 0 = extract each load, 1 = read cache, 2 = verify (read + extract + compare)."
+    range: {lo: 0, hi: 2, style: clamp}
     verified: true
   - name: MC2_PRESENTATION_DISABLED
     kind: Bool
@@ -2157,14 +2237,6 @@ flags:
     rule: Std
     owner: code
     doc: "Proof tool: screenshot a front-end screen (<id>[@N]: campaign_missions, logistics, mechbay, ...) after N settled frames, then exit."
-    smoke_passthrough: true
-    verified: true
-  - name: MC2_SIM_EARLY_KICK
-    kind: Bool
-    default: false
-    rule: Std
-    owner: code
-    doc: "SIM-OFFPATH-2: start the banked sim tick before DrawScreen so it overlaps draw recording (needs MC2_SIM_OVERLAP); off = the tick starts after recording."
     smoke_passthrough: true
     verified: true
   - name: MC2_SIM_FAULT_INJECT
@@ -2517,6 +2589,24 @@ flags:
     range: {lo: 0, hi: 2, style: clamp}
     smoke_passthrough: true
     verified: true
+  - name: MC2_TERRAIN_CACHE_L1_MUL
+    kind: Int
+    default: 4
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-CACHE-PROTO: level 1 texel as a multiple of the finest texel (4 = prior; lower = finer ground detail beyond the near window)."
+    range: {lo: 1, hi: 8, style: clamp}
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_CACHE_LIVE_REACH
+    kind: Int
+    default: 2
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-CACHE-PROTO: live detail reach: 0 finest texel only, 1 to level 1 (LOD1 chunks), 2 to level 2 (LOD2 too, default); fades at the edge."
+    range: {lo: 0, hi: 2, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_CACHE_TEXEL
     kind: Int
     default: 50
@@ -2552,6 +2642,15 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_TERRAIN_CONTROLMAP_FILE, kind: Feature, order: -1, default_on: false}
+  - name: MC2_TERRAIN_DEPTH_PREPASS
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: terrain
+    retire_by: 2027-03-16
+    doc: "PERF-54 A1: terrain depth-only pre-pass, then the colour pass at depth EQUAL with no depth write. Default on; MC2_TERRAIN_DEPTH_PREPASS=0 opts out."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_INDIRECT
     kind: Bool
     default: true
@@ -2803,6 +2902,44 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_TREE_DIAG_TRACE, kind: Trace, order: -1, default_on: false}
+  - name: MC2_TREE_HIDE
+    kind: String
+    default: ""
+    rule: Std
+    owner: props
+    doc: "DIAGNOSTIC: =<substring of a tree LOD model name> stops routing that species (drawn nowhere) to measure its cost alone. Unset = off."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TREE_LOD0_DIST
+    kind: Float
+    default: 400
+    rule: Prefix
+    owner: props
+    doc: "Caps the tree LOD0 to LOD1 switch at this projected distance (2160p units). 400 = the authored stock switch (no change); lower pulls LOD1 in."
+    range: {lo: 0, hi: 100000, style: clamp}
+    verified: true
+  - name: MC2_TREE_LOD_PX_PER_TRI
+    kind: Float
+    default: 1
+    rule: Prefix
+    owner: props
+    doc: "PERF-TREES-4 look knob: pixels per triangle in the tree LOD budget (1 = authored; 2, 4 = next LOD nearer)."
+    range: {lo: 1, hi: 16, style: clamp}
+    verified: true
+  - name: MC2_TREE_SMALLTRI_CULL
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: props
+    doc: "PERF-TREES S5, default OFF (look change): drop tree LOD0/LOD1 triangles under half a pixel at the nearest visible instance."
+    verified: true
+  - name: MC2_TREE_SUN_RAY
+    kind: Int
+    default: 1
+    rule: Std
+    owner: props
+    doc: "Tree sun ray look kill-switch: 0=A 16-ray ring, 1=B one hard ray, 2=C movers only; +10*N keeps A within N wu of the camera. Default 1 (B, owner pick 12-19)."
+    verified: true
   - name: MC2_UI_COMMAND_FILE
     kind: String
     default: ""
@@ -2926,6 +3063,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_DIAG_VFX_DEBUG_MODE, kind: Trace, order: -1, default_on: false}
+  - name: MC2_VFX_DEFER_STATIC_SHADOW
+    kind: Bool
+    default: false
+    rule: Lead1
+    owner: gameos
+    doc: "Sample the particle static shadow mask after alpha discard using explicit gradients."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_VFX_ORACLE_SHAPE
     kind: Bool
     default: true
@@ -2941,6 +3086,13 @@ flags:
     doc: "GOSFX-TUBE-RIBBON-1: route supported gosFX Tube trails (MissileSmoke alpha, PPC additive, polygon) through the swept-quad ribbon oracle submit path instead..."
     verified: true
     registry: {feature_id: MC2_VFX_ORACLE_TUBE, kind: Feature, order: -1, default_on: true}
+  - name: MC2_VFX_TUBE_VS
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: gameos
+    doc: "SHADERIZE-01: tube ribbons expand in vfx_particle.vert from SoA records (vfx_tube_soa.h); 0 = CPU RenderVertex repack kill-switch."
+    verified: true
   - name: MC2_VIEWMODE_FRAMEWORK
     kind: Bool
     default: false
@@ -3391,12 +3543,28 @@ flags:
     doc: ""
     tokens: "|0|1|2|3"
     verified: true
+  - name: MC2_WATER_SHORE_VARIETY
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: gameos
+    doc: "WATER-SHORE-VARIETY look pick: 0 = A (main), 1 = B (shore run-up, patch variety, HF shading), 2 = C (cheaper)."
+    range: {lo: 0, hi: 2, style: clamp}
+    verified: true
   - name: MC2_WATER_SKYTINT
     kind: Bool
     default: false
     rule: Lead0
     owner: gameos
     doc: ""
+    verified: true
+  - name: MC2_WATER_WAKE
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: gameos
+    doc: "WATER-WAKE look pick: 0 = A (main), 1 = B (head V, turn skew, foot rings), 2 = C (smoothed velocity)."
+    range: {lo: 0, hi: 2, style: clamp}
     verified: true
   - name: MC2_WIDTH
     kind: Int

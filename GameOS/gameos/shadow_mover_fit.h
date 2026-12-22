@@ -2,6 +2,7 @@
 #pragma once
 #include "shadow_bake_math.h"
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -35,6 +36,9 @@ struct alignas(16) MoverShadowFrame {
 static_assert(kMoverCoverageSide * kMoverCoverageSide % 16 == 0 && kMoverCoverageSide * kMoverCoverageSide / 16 == 900); // GLSL uvec4 coverage[900]
 static_assert(sizeof(MoverShadowFrame) == 14544);
 static_assert(offsetof(MoverShadowFrame, coverage) == 144);
+
+// Buildings, gates and turrets captured this frame as ShadowOnly (off the view, swept shadow in it); the MOVER_SHADOW line reports and clears it.
+inline std::atomic<uint32_t> g_shadowOnlyCaptured{0};
 
 inline Vec3 shadowEnd(MoverSphere s, Vec3 sun, float ground) {
     const float reach = (std::max)(0.0f, s.center.z + s.radius - ground) / (std::max)(sun.z, 0.001f);
@@ -71,6 +75,33 @@ inline bool sweptShadowInView(MoverSphere s, Vec3 sun, float ground, const ViewP
 inline bool sweptShadowInView(MoverSphere s, Vec3 sun, float ground, const float rows[16]) {
     return sweptShadowInView(s, sun, ground, makeViewPlanes(rows));
 }
+
+// World sphere of a prop from its local bounds and row-major model matrix (MC2 axes -> render axes), the one formula for cached and fresh selects.
+inline MoverSphere propWorldSphere(const float* m, Vec3 lo, Vec3 hi) {
+    const Vec3 c{(lo.x+hi.x)*0.5f,(lo.y+hi.y)*0.5f,(lo.z+hi.z)*0.5f};
+    const Vec3 e{(hi.x-lo.x)*0.5f,(hi.y-lo.y)*0.5f,(hi.z-lo.z)*0.5f};
+    const Vec3 center{-(c.x*m[0]+c.y*m[1]+c.z*m[2]+m[3]),
+        c.x*m[8]+c.y*m[9]+c.z*m[10]+m[11], c.x*m[4]+c.y*m[5]+c.z*m[6]+m[7]};
+    const Vec3 extent{std::fabs(m[0])*e.x+std::fabs(m[1])*e.y+std::fabs(m[2])*e.z,
+        std::fabs(m[4])*e.x+std::fabs(m[5])*e.y+std::fabs(m[6])*e.z,
+        std::fabs(m[8])*e.x+std::fabs(m[9])*e.y+std::fabs(m[10])*e.z};
+    return {center, std::sqrt(dot(extent, extent))};
+}
+
+// Spheres of a feed prefix that does not change while its key holds (static props: same registry generation, same bounds). Key 0 never matches,
+// so an unkeyed feed recomputes every call. compute(inst, sphere&) returns false for an instance that cannot cast (no valid bounds).
+struct StaticSphereCache {
+    uint64_t key = 0;
+    std::vector<MoverSphere> sphere;
+    std::vector<uint8_t> valid;
+    template <class Inst, class Compute>
+    void refresh(uint64_t k, std::span<const Inst> feed, Compute&& compute) {
+        if (k != 0 && k == key && sphere.size() == feed.size()) return;
+        sphere.resize(feed.size()); valid.resize(feed.size());
+        for (size_t i = 0; i < feed.size(); ++i) valid[i] = compute(feed[i], sphere[i]) ? 1 : 0;
+        key = k;
+    }
+};
 
 // True when the swept shadow of a static caster (its sphere dragged along the sun ray to the ground) comes within reach of a mover sphere. A caster
 // that fails this for every mover in view cannot shadow any mover; the baked static mask already carries its shadow on the ground.

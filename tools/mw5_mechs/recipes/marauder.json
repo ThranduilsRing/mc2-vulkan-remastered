@@ -153,6 +153,13 @@
       "normal_source": "native:Marauder_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Marauder/Model/Cockpit/Marauder_Cockpit_SKM.Marauder_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Marauder/Model/Cockpit/Marauder_CockpitGlass_STM.Marauder_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-0.0239, 43.0295, -7.4816],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

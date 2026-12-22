@@ -140,7 +140,7 @@ def test_start_here_and_guides_point_at_the_kit():
     assert text.isascii()
     for path in re.findall(r"^\s+((?:docs|tools)/\S+)", text, re.M):
         assert any(n.startswith(path.rstrip("/")) for n in packaged()), path
-    install = (REPO / "INSTALL.txt").read_text(encoding="utf-8")
+    install = (REPO / "release" / "INSTALL.txt").read_text(encoding="utf-8")
     making = install[install.index("MAKING MODS"):install.index("IMPORTING YOUR OWN CAMPAIGNS")]
     assert "modkit" in making and "github.com/ThranduilsRing/mc2-vulkan-remastered" in making
     howto = (REPO / "docs/howto/README.md").read_text(encoding="utf-8")

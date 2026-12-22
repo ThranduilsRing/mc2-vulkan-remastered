@@ -145,13 +145,13 @@ def seed_files(install, harness):
     files['reference/mc2.exe'] = install / 'mc2.exe'
     tracked = console_child.run_console(subprocess.check_output, ['git', '-C', str(harness), 'ls-files',
                                        'scripts', 'tools', 'tests/smoke', 'tests/telemetry/tag-registry.json',
-                                       'Gates', 'system.cfg', 'tests/visual/bookmarks'], text=True)
+                                       'Gates', 'res/system.cfg', 'tests/visual/bookmarks'], text=True)
     for name in tracked.splitlines():
         path = Path(name)
         if ('tests' in path.parts and not name.startswith(('tests/smoke/', 'tests/telemetry/', 'tests/visual/bookmarks/'))):
             continue
         if (name.startswith('scripts/') or name.startswith(('tests/smoke/', 'tests/visual/bookmarks/'))
-                or name.startswith(('Gates/', 'tests/telemetry/')) or name == 'system.cfg'
+                or name.startswith(('Gates/', 'tests/telemetry/')) or name == 'res/system.cfg'
                 or (name.startswith('tools/') and (len(path.parts) == 2
                     or path.parts[1] in ('repo_intel', 'mc2x_import', 'mod_install', 'farm', 'perf')))):
             if path.suffix in ('.py', '.json', '.yaml', '.yml', '.csv', '.txt', '.h', '.cfg'):

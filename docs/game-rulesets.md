@@ -47,6 +47,11 @@ simulation or the Battle Value calculator already has.
 | `BvArmor` | 10..400 | Battle Value: weight of armor. |
 | `BvStructure` | 10..400 | Battle Value: weight of internal structure. |
 | `BvExcess` | 0..100 | Battle Value: percent of a weapon's value kept once its heat exceeds the mech's sinks. |
+| `DamageTaken` | 25..200 | Assist: damage of every hit a unit hostile to the player lands (on the player's or allied units), after the difficulty setting and `DamageScale`. The player's own fire is unchanged. |
+| `EnemyAggression` | 25..200 | Assist: weight hostile pilots give the aggressive tactics (Pursue, Hit and Run, Joust) when they pick one. Takes effect with Combat movement set to Maneuvering and with TechBrain. |
+
+The two assists (ACCESS-12) are Advanced knobs like the rest: single player and campaigns only (a networked game always plays stock),
+saved with the campaign only when changed, and at 100 the simulation runs exactly the unmodified code.
 
 The page rules (`DropLimitMode`, `Heat`, `AI`, ...) are listed in the same file with their stock value.
 

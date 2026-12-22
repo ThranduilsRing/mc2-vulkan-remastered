@@ -109,7 +109,7 @@ class InfoWindow
             char disabled[60][2]{}, ranges[60]{};
             long ammo[60]{};
             bool draw[4]{}, pilotVisible = false;
-            char equipment[4]{};
+            unsigned char equipment[4]{};
             unsigned char equipmentMaster[4]{};
             std::vector<InfoLoadoutRow> loadout;
             InfoPilotRows pilot{};

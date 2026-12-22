@@ -237,7 +237,7 @@ struct _ScenarioMapCellInfo {
 	unsigned char		specialType;
 	short				specialID;
 	bool				passable;
-	int                 lineOfSight;
+	int32_t lineOfSight;
 }; using MissionMapCellInfo = _ScenarioMapCellInfo;
 
 //---------------------------------------------------------------------------
@@ -311,25 +311,25 @@ inline constexpr int MAPCELL_BUILD_NOT_SET_SHIFT = 31;
 inline constexpr unsigned int MAPCELL_BUILD_NOT_SET_MASK = 0x80000000;
 
 struct _MapCell {
-	unsigned int data;
+	std::uint32_t data;
 	// The mover bit is cleared on load and rebuilt by placing restored movers;
 	// tileMineCount and its render dirty state are rebuilt from these cell bits.
 	void serialize(mc2::save::Archive& a) { a(data); }
 
-	unsigned int getTerrain (void) {
+	std::uint32_t getTerrain() {
 		return((data & MAPCELL_TERRAIN_MASK) >> MAPCELL_TERRAIN_SHIFT);
 	}
 
-	void setTerrain (unsigned int terrain) {
+	void setTerrain(std::uint32_t terrain) {
 		data &= (MAPCELL_TERRAIN_MASK ^ 0xFFFFFFFF);
 		data |= (terrain << MAPCELL_TERRAIN_SHIFT);
 	}
 
-	unsigned int getOverlay (void) {
+	std::uint32_t getOverlay() {
 		return((data & MAPCELL_OVERLAY_MASK) >> MAPCELL_OVERLAY_SHIFT);
 	}
 
-	void setOverlay (unsigned int overlay) {
+	void setOverlay(std::uint32_t overlay) {
 		data &= (MAPCELL_OVERLAY_MASK ^ 0xFFFFFFFF);
 		data |= (overlay << MAPCELL_OVERLAY_SHIFT);
 	}
@@ -344,11 +344,11 @@ struct _MapCell {
 			data |= MAPCELL_MOVER_MASK;
 	}
 
-	unsigned int getGate (void) {
+	std::uint32_t getGate() {
 		return((data & MAPCELL_GATE_MASK) >> MAPCELL_GATE_SHIFT);
 	}
 
-	void setGate (unsigned int gate) {
+	void setGate(std::uint32_t gate) {
 		data &= (MAPCELL_GATE_MASK ^ 0xFFFFFFFF);
 		data |= (gate << MAPCELL_GATE_SHIFT);
 	}
@@ -374,11 +374,11 @@ struct _MapCell {
 			data |= bit;
 	}
 
-	unsigned int getMine (void) {
+	std::uint32_t getMine() {
 		return((data & MAPCELL_MINE_MASK) >> MAPCELL_MINE_SHIFT);
 	}
 
-	void setMine (unsigned int mine) {
+	void setMine(std::uint32_t mine) {
 		data &= (MAPCELL_MINE_MASK ^ 0xFFFFFFFF);
 		data |= (mine << MAPCELL_MINE_SHIFT);
 	}
@@ -522,7 +522,7 @@ using MapCellPtr = MapCell*;
 struct _PreservedCell {
 	short				row;
 	short				col;
-	unsigned int        data;
+	std::uint32_t data;
 }; using PreservedCell = _PreservedCell;
 
 using PreservedCellPtr = PreservedCell*;
@@ -555,10 +555,10 @@ class MissionMap {
 
 		// The cell grid, height x width, row-major; empty until init(h, w). Saved and loaded as one packet of raw cells.
 		std::vector<MapCell>	map;
-        // those are read from packet file so cannot be longs on 64bit by definition
-		int32_t             height;
-		int32_t             width;
-		int32_t             planet;
+		// fixed-width fields: they are read directly from the packet file
+		int32_t height;
+		int32_t width;
+		int32_t planet;
 		bool				preserveCells;
 		long				numPreservedCells;
 		PreservedCell		preservedCells[MAX_MOVERS];
@@ -583,7 +583,7 @@ class MissionMap {
 			map.clear();
 			height = 0;
 			width = 0;
-            planet = 0;
+			planet = 0;
 			preserveCells = false;
 			numPreservedCells = 0;
 			placeMoversCallback = nullptr;
@@ -1177,8 +1177,8 @@ inline constexpr int GLOBALPATH_EXISTS_FALSE = 2;
 struct _DoorLink {
 	short					doorIndex;
 	char					doorSide;
-	int					cost;
-	int					openCost;
+	int32_t cost;
+	int32_t openCost;
 	// Both costs are continuation state. Loading a save must not call openArea
 	// on ordinary areas: that would overwrite the restored link costs.
 	void serialize(mc2::save::Archive& a) {
@@ -1200,17 +1200,17 @@ struct _GlobalMapDoor {
 	short					areaCost[2];
 	char					direction[2];
 	short					numLinks[2];
-	//DoorLinkPtr				links[2];
-	DWORD                   links_Legacy32bitPtr[2];
+	// pointer slot is a 32-bit handle in the on-disk layout
+	DWORD links_Legacy32bitPtr[2];
 	//------------------
 	// Pathfinding  data
-	int					cost;
-	int					parent;
-	int					fromAreaIndex;
-	unsigned int	    flags;
-	int					g;
-	int					hPrime;
-	int					fPrime;
+	int32_t cost;
+	int32_t parent;
+	int32_t fromAreaIndex;
+	std::uint32_t flags;
+	int32_t g;
+	int32_t hPrime;
+	int32_t fPrime;
 	void serialize(mc2::save::Archive& a) {
 		MC2_SAVE_PACKED(a, row); MC2_SAVE_PACKED(a, col);
 		a(length, open, teamID);
@@ -1259,17 +1259,16 @@ struct _GlobalMapArea {
 	// Map layout data
 	short					sectorR;
 	short					sectorC;
-	//DoorInfoPtr				doors;
-	DWORD                   doors_Legacy32bitPtr;
+	// pointer slot is a 32-bit handle in the on-disk layout
+	DWORD doors_Legacy32bitPtr;
 	AreaType				type;
 	short					numDoors;
-	int					    ownerWID;
+	int32_t ownerWID;
 	char					teamID;
 	bool					offMap;
 	bool					open;
-    // sebi: 64bit fix 
-	//short*					cellsCovered;
-	DWORD                   cellsCovered_Legacy32bitPtr;
+	// stored as a 32-bit handle so the file layout stays fixed
+	DWORD cellsCovered_Legacy32bitPtr;
 	void serialize(mc2::save::Archive& a) {
 		// Legacy pointer slots are reserved values, never addresses to restore.
 		// areas_doors is rebuilt from DoorInfo runs; cellsCovered starts empty.
@@ -1290,13 +1289,13 @@ struct _GlobalMapArea {
 using GlobalMapAreaPtr = GlobalMapArea*;
 
 struct _GlobalPathStep {
-	int					startDoor;
-	int					thruArea;
-	int					goalDoor;
+	int32_t startDoor;
+	int32_t thruArea;
+	int32_t goalDoor;
 	glm::vec3			start;			// "start" in this area
 	glm::vec3			goal;			// "goal" in this area
-	int					goalCell[2];	// which cell did we actually exit thru
-	int					costToGoal;
+	int32_t goalCell[2];  // cell where the path leaves the area
+	int32_t costToGoal;
 }; using GlobalPathStep = _GlobalPathStep;
 
 using GlobalPathStepPtr = GlobalPathStep*;
@@ -1338,36 +1337,35 @@ class GlobalMap {
 
 	public:
 
-		int						height;				// in cells
-		int						width;				// in cells
-		int						sectorDim;			// in cells
-		int						sectorHeight;		// in sectors
-		int						sectorWidth;		// in sectors
-		int						numAreas;
-		int						numDoors;
-		int						numDoorInfos;
-		int						numDoorLinks;
+		int32_t height;  // map height, cells
+		int32_t width;  // map width, cells
+		int32_t sectorDim;  // sector edge length, cells
+		int32_t sectorHeight;  // map height, sectors
+		int32_t sectorWidth;  // map width, sectors
+		int32_t numAreas;
+		int32_t numDoors;
+		int32_t numDoorInfos;
+		int32_t numDoorLinks;
 
 		short*						areaMap;
 		GlobalMapAreaPtr			areas;
-        // sebi: moved pointer out of a struct which is loaded from file
-        // because pointer size is platform dependent (64 vs. 32bit)
-	    short**					    areas_cellsCovered;
-	    DoorInfoPtr*                areas_doors;
+		// pointer members sit outside the file-loaded struct because pointer width varies by platform
+		short** areas_cellsCovered;
+		DoorInfoPtr* areas_doors;
 
 		GlobalMapDoorPtr			doors;
-        DoorInfoLinksPtr*           doors_links;
+		DoorInfoLinksPtr* doors_links;
 
 		DoorInfoPtr					doorInfos;
 		DoorLinkPtr					doorLinks;
 		GlobalMapDoorPtr			doorBuildList;
-        DoorInfoLinksPtr*           doorBuildList_links;
+		DoorInfoLinksPtr* doorBuildList_links;
 #ifdef USE_PATH_COST_TABLE
 		unsigned char*				pathCostTable;
 #endif
 		unsigned char*				pathExistsTable;
 
-		int						    numSpecialAreas;
+		int32_t numSpecialAreas;
 		GlobalSpecialAreaInfo*		specialAreas;	// used when building data
 
 		// The owners of the buffers the pointers above view, for the build and the pak load alike. Each is sized once and never
@@ -1387,11 +1385,11 @@ class GlobalMap {
 		bool						closes;
 		bool						opens;
 
-		int						    goalArea;
-		int						    goalSector[2];
+		int32_t goalArea;
+		int32_t goalSector[2];
 
-		int						    startCell[2];
-		int						    goalCell[2];
+		int32_t startCell[2];
+		int32_t goalCell[2];
 
 		bool						blank;
 		bool						hover;
@@ -1403,16 +1401,16 @@ class GlobalMap {
 		// The OPEN list of every calcPath on this map (see MoveMap::openHeap).
 		mc2::OpenHeap				openHeap;
 
-		int						    numOffMapAreas;
+		int32_t numOffMapAreas;
 		short						offMapAreas[MAX_OFFMAP_AREAS];
 
-		bool (*isGateDisabledCallback) (int objectWID);
-		bool (*isGateOpenCallback) (int objectWID);
+		bool (*isGateDisabledCallback)(int objectWID);
+		bool (*isGateOpenCallback)(int objectWID);
 
-		static int					minRow;
-		static int					maxRow;
-		static int					minCol;
-		static int					maxCol;
+		static int32_t minRow;
+		static int32_t maxRow;
+		static int32_t minCol;
+		static int32_t maxCol;
 
 		static GameLogPtr			log;
 		static bool					logEnabled;
@@ -1551,7 +1549,7 @@ class GlobalMap {
 
 		void calcDoorLinks (void);
 
-        long getPathCost (int startArea, int goalArea, bool withSpecialAreas, int& confidence, bool calcIt);
+		long getPathCost(int fromArea, int toArea, bool withSpecialAreas, int& confidence, bool calcIt);
 
 #ifdef USE_PATH_COST_TABLE
 		void initPathCostTable (void);
@@ -1677,22 +1675,21 @@ using GlobalMapPtr = GlobalMap*;
 inline constexpr int NUM_ADJ_CELLS = 8;
 
 struct _MoveMapNode {
-    // sebi moved 'cost' field up for less data cache misses (I hope)
-    // maybe will have to move adjCells in a separate array
-	int				cost;								// normal cost to travel here, based upon terrain
-	int				parent;								// where we came from (parent cell)
-	unsigned int    flags;								// CLOSED, OPEN, STEP flags
-	int				g;									// known cost from START to this node
-	int				hPrime;								// estimated cost from this node to GOAL
-	int				fPrime;								// = g + hPrime
+	// hot fields first so a node read stays in one cache line
+	int32_t cost;  // terrain cost of entering this node
+	int32_t parent;  // predecessor node index
+	std::uint32_t flags;  // OPEN / CLOSED / STEP bits
+	int32_t g;  // cost accumulated from the start
+	int32_t hPrime;  // heuristic estimate to the goal
+	int32_t fPrime;  // g + hPrime
 
-	short		    adjCells[NUM_ADJ_CELLS];
+	short adjCells[NUM_ADJ_CELLS];
 
-	void setFlag (unsigned int flag) {
+	void setFlag(std::uint32_t flag) {
 		flags |= flag;
 	}
 
-	void clearFlag (unsigned int flag) {
+	void clearFlag(std::uint32_t flag) {
 		flags &= (flag ^ 0xFFFFFFFF);
 	}
 }; using MoveMapNode = _MoveMapNode;
@@ -1705,46 +1702,46 @@ class MoveMap {
 
 	public:
 
-		int				    ULr;		// upper-left cell row
-		int				    ULc;		// upper-left cell col
-		int				    width;
-		int				    height;
-		int				    minRow;
-		int				    maxRow;
-		int				    minCol;
-		int				    maxCol;
-		int				    maxWidth;
-		int				    maxHeight;
+		int32_t ULr;  // top-left cell row
+		int32_t ULc;  // top-left cell column
+		int32_t width;
+		int32_t height;
+		int32_t minRow;
+		int32_t maxRow;
+		int32_t minCol;
+		int32_t maxCol;
+		int32_t maxWidth;
+		int32_t maxHeight;
 		// The solve grid (maxWidth x maxHeight cells) and its index tables, sized by init(h, w) and empty until then; empty = not allocated.
 		std::vector<MoveMapNode>	map;
 		std::vector<int>			mapRowStartTable;	// first cell index of each row
 		std::vector<int>			mapRowTable;		// row of each cell index
 		std::vector<int>			mapColTable;		// column of each cell index
-		int				    moveLevel;
+		int32_t moveLevel;
 		glm::vec3		start;
-		int				    startR;
-		int				    startC;
+		int32_t startR;
+		int32_t startC;
 		glm::vec3		goal;			// actual world-coord goal
-		int				    goalR;			// cell goal row relative to move map
-		int				    goalC;			// cell goal col relative to move map
-		int				    thruAreas[2];
-		int				    door;
-		int				    doorSide;
-		int				    doorDirection;	// if goal is not a door, set to -1
+		int32_t goalR;  // goal row, map-relative
+		int32_t goalC;  // goal column, map-relative
+		int32_t thruAreas[2];
+		int32_t door;
+		int32_t doorSide;
+		int32_t doorDirection;  // -1 when the goal is not a door
 		glm::vec3		target;			// actual world-coord target
-		int				    clearCost;		// cost, in tenths of secs, to move to clear cell
-		int				    jumpCost;		// cost, in tenths of secs, to jump to cell
-		int				    numOffsets;		// set by calcMovePath function (don't touch:)
+		int32_t clearCost;  // tenths of a second to cross a clear cell
+		int32_t jumpCost;  // tenths of a second to jump a cell
+		int32_t numOffsets;  // filled in by calcMovePath; read only
 		float				calcTime;
-		int*				overlayWeightTable;
-		int				    moverWID;
-		int				    moverTeamID;
+		int32_t* overlayWeightTable;
+		int32_t moverWID;
+		int32_t moverTeamID;
 		bool				moverLayingMines;
 		bool				moverWithdrawing;
 		bool				travelOffMap;
 		bool				cannotEnterOffMap;
 
-		void				(*blockedDoorCallback) (int moveLevel, int door, char* openCells);
+		void (*blockedDoorCallback)(int moveLevel, int door, char* openCells);
 		void				(*placeStationaryMoversCallback) (MoveMapPtr map);
 
 		// Working state of the solves this map runs (OPEN list, hPrime cutoff). The solvers take a
@@ -1756,8 +1753,8 @@ class MoveMap {
 		bool inputRevisionsValid (void) const;
 
 		static float		distanceFloat[DISTANCE_TABLE_DIM][DISTANCE_TABLE_DIM];
-		static int			distanceInt[DISTANCE_TABLE_DIM][DISTANCE_TABLE_DIM];
-		static int			forestCost;
+		static int32_t distanceInt[DISTANCE_TABLE_DIM][DISTANCE_TABLE_DIM];
+		static int32_t forestCost;
 
 	protected:
 
@@ -1768,7 +1765,7 @@ class MoveMap {
 		bool adjacentCellOpenJUMP (long r, long c, long dir);
 		void propogateCost (mc2_move::SolverScratch& scratch, long mapCellIndex, long cost, long g);
 		void propogateCostJUMP (mc2_move::SolverScratch& scratch, long r, long c, long cost, long g);
-		int calcHPrime (int r, int c);
+		int calcHPrime(int row, int col);
 		
 	public:
 
@@ -1861,7 +1858,7 @@ class MoveMap {
 
 		void placeMovers (bool stationaryOnly);
 
-		void setOverlayWeightTable (int* table) {
+		void setOverlayWeightTable(int* table) {
 			overlayWeightTable = table;
 		}
 
@@ -1929,7 +1926,7 @@ class MoveMap {
 		}
 
 		float getDistanceLong (long rowDelta, long colDelta) {
-			return(distanceInt[rowDelta][colDelta]);
+			return distanceInt[rowDelta][colDelta];
 		}
 
 		void writeDebug (File* debugFile);

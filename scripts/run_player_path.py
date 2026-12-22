@@ -15,6 +15,7 @@ Scenario files live in tests/player_path/<name>.pp, one line each:
   #! watch                  play-path gate: FAIL on a MAIN_STALL, a missing EXIT_REASON, a crash bundle, a frame over 250 ms after load; the run ends by WM_CLOSE (clean exit required)
   #! needs PATH             install-relative file/dir that must exist (the owner's mods, launcher_env.json); a gate install without it FAILS, never passes unprepared
   #! nonblank NAME          capture {out}/NAME.tga must be a drawn screen (not missing, flat, or a white/black wash)
+  #! save NAME              the run must write savegame/NAME (new or rewritten) and it must parse as a campaign save; a screenshot is no save
   focuscycle N [hold_s]     harness-side: N alt-tab cycles as window messages (minimise/restore without activation); the window must answer after each
   await <regex> [seconds]   harness-side: wait until a log line matches (default 120 s), then continue
   setup save <src> <name>   harness-side: copy a fixture save into the profile savegame folder before launch
@@ -50,10 +51,56 @@ ATTACHED = r"^\[INPUT_SCRIPT v1\] frame=\d+ cmd=mark harness-attached$"
 ORPHAN_RECORD = "[CRASHBUNDLE] Reason: unclean exit: session pid "
 DEFAULT_FORBID = [r"^CRASH:", r"MC2 Remastered Crash Report", r"requireOwner"]
 REAL_SAVE_DIR = Path.home() / ".mechcommander2" / "savegame"   # the player's saves: a run must never write here
+# owner 12-17 12:25: seconds-scale waits (an await under a minute, the exit after WM_CLOSE) are 5x: load-tolerant (worst seen: 5.8 s load
+# gaps, 12 s main-thread stalls). Minute-scale ones (scenario wall clock, attach, longer awaits, mark done) keep their written values: the
+# worst completed scenario ran 266 s of its 600 s (mods_switch, E:/mc2-live/proofs/merge-1217-104148/g1/gate.log).
+LOAD_FACTOR = 5
+SECONDS_SCALE_S = 60
+
+
+def load_wait(secs: float) -> float:
+    return secs * LOAD_FACTOR if secs < SECONDS_SCALE_S else secs
 
 
 def real_saves_snapshot() -> dict:
     return {f.name: (f.stat().st_mtime_ns, f.stat().st_size) for f in REAL_SAVE_DIR.glob("*")} if REAL_SAVE_DIR.is_dir() else {}
+
+
+def saves_snapshot(save_dir: Path) -> dict:
+    return {f.name: (f.stat().st_mtime_ns, f.stat().st_size) for f in save_dir.glob("*")} if save_dir.is_dir() else {}
+
+
+def campaign_save_problem(path: Path) -> str:
+    """'' when `path` reads as a whole campaign save (FITini ... FITend with [Version] VersionNumber and [General] PilotCount/CampaignFile)."""
+    try:
+        lines = [ln.strip() for ln in path.read_bytes().decode("latin-1").splitlines() if ln.strip()]
+    except OSError as e:
+        return f"unreadable ({e})"
+    if not lines or lines[0] != "FITini" or lines[-1] != "FITend":
+        return "not a whole FIT file (FITini ... FITend)"
+    for want in ("[Version]", "[General]"):
+        if want not in lines:
+            return f"no {want} block"
+    for rx in (r"l VersionNumber = \d+", r"l PilotCount = \d+", r'st CampaignFile = "[^"]+"'):
+        if not any(re.fullmatch(rx, ln) for ln in lines):
+            return f"no /{rx}/ line"
+    return ""
+
+
+def save_problems(save_dir: Path, names: list, before: dict) -> list:
+    """The `#! save` checks: each named save exists, was written during this run (not left from `before`) and parses."""
+    now = saves_snapshot(save_dir)
+    problems = []
+    for name in names:
+        if name not in now:
+            problems.append(f"save {name} was not written (no {save_dir / name})")
+        elif before.get(name) == now[name]:
+            problems.append(f"save {name} is unchanged since before the run: this run did not write it")
+        else:
+            why = campaign_save_problem(save_dir / name)
+            if why:
+                problems.append(f"save {name} does not parse as a campaign save: {why}")
+    return problems
 
 
 def require_save_redirect(env: dict, out: Path) -> Path:
@@ -82,7 +129,7 @@ def diff_fraction(a: Path, b: Path) -> float:
 
 def parse_scenario(path: Path) -> dict:
     sc = {"name": path.stem, "timeout": 600.0, "expect": [], "forbid": list(DEFAULT_FORBID), "differ": [], "steps": [], "setup": [],
-          "watch": False, "nonblank": [], "needs": []}
+          "watch": False, "nonblank": [], "needs": [], "saves": []}
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line:
@@ -101,6 +148,8 @@ def parse_scenario(path: Path) -> dict:
                 sc["needs"].append(val.strip())
             elif key == "nonblank":
                 sc["nonblank"].append(val.strip())
+            elif key == "save":
+                sc["saves"].append(val.strip())
             elif key == "differ":
                 a, b, frac = val.split()
                 sc["differ"].append((a, b, float(frac)))
@@ -155,6 +204,8 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
                "lease": None, "videos_opened": [], "captures": [], "log": "", "env": {}, "failure_class": "HARNESS"}
         (out / "result.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
         return res
+    for stale in [*out.glob("*.tga"), *out.glob("*.png")]:
+        stale.unlink()   # this run's own capture outputs: an earlier run's image must never satisfy nonblank/differ
     script = out / "input.script"
     script.write_text("mark harness-attached\n", encoding="utf-8")
     Path(str(script) + ".resume").unlink(missing_ok=True)   # a relaunched child resumes from this checkpoint; a fresh run starts at 0
@@ -163,11 +214,13 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     SAVE_DIR = out / "savegame"
     SAVE_DIR.mkdir(parents=True, exist_ok=True)
     real_before = real_saves_snapshot()
+    saves_before = None
     for s in sc["setup"]:
         if s[0] == "save" and len(s) == 3:
             src = ROOT / "tests" / "player_path" / "fixtures" / s[1]
             for f in src.parent.glob(src.name + ".*") if not src.exists() else [src]:
                 shutil.copy2(f, SAVE_DIR / (s[2] + f.suffix if src.suffix == "" else s[2] + ".fit"))
+    saves_before = saves_snapshot(SAVE_DIR)   # after the setup copies: a fixture save is not one this run wrote
     lease = via_menu.lease_check()
     env = dict(build_env(extra_env, script), MC2_SAVE_DIR=str(SAVE_DIR))
     trace = exe.resolve().parent / "debug_state" / "diagnostic_trace.jsonl"
@@ -263,7 +316,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
         if step.startswith("await "):
             rest = step[6:]
             m = re.match(r"(.*?)(?:\s+(\d+(?:\.\d+)?))?$", rest)
-            rx, secs = m.group(1), float(m.group(2) or 120)
+            rx, secs = m.group(1), load_wait(float(m.group(2) or 120))
             r = find(rx, cursor, min(deadline, time.perf_counter() + secs))
             if r < 0:
                 fail = (f"game exited (rc={proc.returncode}) while awaiting /{rx}/" if r == -1 else f"timeout awaiting /{rx}/ after {secs:.0f}s")
@@ -286,11 +339,11 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             f.write("focus gained\nwait 30\nmark closing\n")
         find(r"cmd=mark closing", cursor, time.perf_counter() + 30)
         ppc.close_window(cur_pid())
-        end = time.perf_counter() + 45
+        end = time.perf_counter() + load_wait(45)
         while game_alive() and time.perf_counter() < end:
             time.sleep(0.5)
         if game_alive():
-            quit_problem = "the game did not exit within 45 s of WM_CLOSE (hung)"
+            quit_problem = f"the game did not exit within {load_wait(45):.0f} s of WM_CLOSE (hung)"
     rc = children[-1].code() if children else proc.poll()
     rc = rc if rc is not None else proc.poll()
     if not fail and not done:
@@ -332,7 +385,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
         if bp:
             problems.append(f"screen {name}: {bp}")
     problems += fingerprint_problems(text, exe)
-    if rc is not None and rc != 0 and not done:
+    if rc is not None and rc != 0:   # rc is only set when the game left by itself; harness termination below leaves it None
         problems.append(f"exit code {rc} (0x{rc & 0xFFFFFFFF:08X})")
     for m in re.finditer(r"\[SAVELOAD\] op=\S+ file=(\S+)", text):
         fp = Path(m.group(1).replace("//", "/"))
@@ -340,6 +393,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             problems.append(f"save redirect not active: [SAVELOAD] wrote {fp} outside {SAVE_DIR}")
     if real_saves_snapshot() != real_before:
         problems.append(f"the player's savegame folder {REAL_SAVE_DIR} changed during the run (save redirect broken)")
+    problems += save_problems(SAVE_DIR, sc["saves"], saves_before)
     for rx in sc["expect"]:
         if not re.search(rx, text, re.M):
             problems.append(f"missing expected /{rx}/")
@@ -378,7 +432,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--install", required=True, help="install dir holding mc2.exe (a lane install; never the owner's)")
     ap.add_argument("--scenario", default="all", help="scenario name (tests/player_path/<name>.pp), comma list, or all")
-    ap.add_argument("--out", default="", help="evidence root (default G:/mc2-proofs/player-path/<stamp>)")  # drive-path: ok PC path in user-facing help
+    ap.add_argument("--out", default="", help="evidence root (default E:/mc2-live/proofs/player-path/<stamp>)")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--env", action="append", default=[], metavar="K=V", help="extra engine env (e.g. MC2_SIM_OVERLAP=0)")
     ap.add_argument("--fresh-options", action="store_true", help="delete <install>/options.cfg before each scenario (the gate install only): rules/mods a scenario ACCEPTs are saved there and must not steer the next one")
     ap.add_argument("--warn-hitches", action="store_true", help="merge gate only: report slow frames as WARN; nightly keeps FAIL")

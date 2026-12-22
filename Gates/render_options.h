@@ -30,11 +30,28 @@ struct RenderOptions {
     int uiScale = 1; // in-mission HUD and pause menu scale: 0 75%, 1 100% (the shipped look), 2 125%, 3 150%
     bool pilotHealthBar = true; // six health pips in a row above the pilot portrait on the roster card
     int cursorSize = 0; // mouse cursor scale: 0 1x, 1 1.5x, 2 2x, 3 3x
+    int textScale = 0; // ACCESS-03: menu, options and ImGui panel text size: 0 100% (the shipped look), 1 125%, 2 150%, 3 175%, 4 200%
+    int iffPalette = 0; // ACCESS-02: tactical-map friend/foe colours: 0 stock, 1 Deuteranopia, 2 Protanopia, 3 Tritanopia (code/iff_palette.h)
+    bool iffShapes = false; // ACCESS-02: tactical-map shape cues: enemy blips get a diamond, neutral a bar (default OFF = stock map)
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
     bool updatedTrees = false;
+    int menuStyle = 0; // main-menu frame and buttons: 0 Classic (default until the owner picks), 1 Remastered clean, 2 Remastered worn; applies at the next launch
     int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
     int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
     int pilotSteering = 0; // piloted leg steering: 0 Mouse (default: the legs turn toward the reticle under throttle), 1 Keys (A/D turn the legs)
+    float pilotMouseSens = 1.0f; // pilot-mode mouse sensitivity multiplier (0.25..4); 1 = the shipped gains (Gates/pilot_mouse.h)
+    bool pilotInvertY = false; // pilot-mode aim pitch: false = mouse up looks up (shipped), true = inverted
+    float rotateSpeedMult = 1.0f; // camera rotate speed multiplier (0.5..4); 1 = shipped; read at mission load
+    float cameraSmoothMs = 100.0f; // gameplay-camera smoothing time constant in ms (0 = legacy snap); 100 = the shipped default; MC2_CAMERA_SMOOTH overrides
+    bool rememberGameSpeed = false; // new missions start at the speed the player last chose (default off: every mission starts at 1x)
+    float lastGameSpeed = 1.0f; // the remembered speed (0.25..4); written when the player changes the speed, not a row
+    int healthBars = 1; // unit health bars: 0 Off (no target bars), 1 Targets (shipped), 2 Damaged (plus every unit below full health), 3 Always
+    bool grass = true; // terrain grass look (the turf albedo and detail normals, terrainLadder bit 2); off drops them on the normal path; read at mission load
+    int perfReadout = 0; // FPS / frame-time text in the screen corner: 0 Off (default), 1 FPS, 2 FPS + CPU ms + GPU ms (GameOS/gameos/perf_readout.h)
+    int maxZoomOut = 0; // how far the camera may pull back: 0 Stock (default), 1 Far (Gates/zoom_out.h); read at mission load
+    int autosave = 0; // rotating Autosave1..3 slots: 0 Off (default), 1 Mission start, 2 Every 5 min, 3 Every 10 min (code/autosave.h)
+    int upscaler = 0; // below-native scene resolve: 0 Spatial (default: the render scale is resolved by the spatial path), 1 FSR Quality (scale 0.67), 2 FSR Balanced (scale 0.59); temporal for the world, never for mechs
+    bool edgeScroll = true; // moving the mouse to the screen edge pans the camera (shipped behaviour)
     bool wasdLayout = true; // tactical WASD layout: W/A/S/D pan the camera; short-range attack, energy weapons, default attack and conserve ammo move to Z, X, R, K (code/wasd_layout.h)
     bool pilotMode = false; // MW-style pilot mode (F8 possesses a lance mech); default OFF until the owner ships it; env MC2_PILOT_MODE=1 still forces it on
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
@@ -109,6 +126,10 @@ struct RenderOptions {
     bool groundPebbles = false;
     // Sky + weather engine module (GameAdapters/SkyWeatherModule.h): the atmosphere (aerial perspective), volumetric cloud shadows and authored mission weather. Off = the classic frame (HDRI sky, legacy cloud shadows and rain). Ships OFF (owner 12-11: mc2_01 read too dark).
     bool skyWeather = false;
+    // Bright-day sky: the overcast-mapped daylight missions (sky 4, mc2_01) use the clear-day HDRI instead of the grey-purple one (owner 12-20, "too dark for 2 PM on an island"). Night and dusk missions unchanged. Ships OFF until the owner accepts the look.
+    bool brightDaySky = false;
+    // Daylight boost (owner 12-20, "2 PM on an island, it should be pretty bright"): daylight missions get a shadow-weighted gain in the final composite (dark canopies and shaded ground rise most; sky, sand highlights and paint barely move); scaled by the mission daylight level, so night and dusk missions are unchanged. Ships OFF until the owner accepts the look.
+    bool daylightBoost = false;
     // Fog-of-war darkening (LIGHTING-08): terrain outside the visual range of your units is mildly darkened (the tuned strength, 15%). Render only; ships OFF (owner 12-11).
     bool fogOfWarDarkening = false;
     // Advanced texture filtering, per texture class: anisotropy level 0 trilinear, 1..4 = 2x/4x/8x/16x (clamped to the device). Ships at 16x.
@@ -123,6 +144,7 @@ struct RenderOptions {
     // native so an integrated GPU keeps its frame rate. Applies after a restart.
     float renderScale = 1.0f;   // macOS default scale stays 1.0 until the owner decides
     bool beamLighting = true;    // laser beams and impacts light the ground and nearby mechs, continuous along the beam by day and night (night: brighter, longer reach); off = the earlier sparse faint beam light
+    bool animatedMenuPlanet = true; // main menu: the planet limb is one static high-resolution NASA Earth still (owner 12-18; no animation); off = the stock limb, the still never loaded
     bool proceduralBeams = true; // laser beams drawn as resolution-independent profiles in the VFX pass; off = the classic sprite ribbon
     // Terrain cost ladder (engine tuning, not a player row): which per-pixel detail the terrain fragment shader pays for. Bit 1 macro-slope
     // relief lighting, 2 detail normals + turf albedo, 4 cliff parallax, 8 concrete + cliff-rock detail, 16 full light-grid walk, 32 ground AO.
@@ -135,6 +157,12 @@ struct RenderOptions {
     // Bare-rock ground look (owner 12-09, mc2_10 night): bit 1 night exposure (bright prelit ground rolled off and cooled by night), 2 aerial_grass_rock
     // material, 4 ground parallax from its height, 8 flatter tone, 16 flatter relief, 32 a gentler night exposure (same roll-off, higher knee and softer curve; wins over bit 1's curve). 0 = the earlier look. The owner picks the shipped mix.
     int groundRockLook = 0;
+    // Accessibility (the options screen's ACCESSIBILITY page, GraphicsPanelModel Section::AccessVisual / AccessControls). Every default is the
+    // shipped game; each item appends its options here, one block.
+    bool reduceFlashes = false; // ACCESS-07: explosion lights and additive particle flashes (explosions, muzzle fire, impacts) at 35% brightness (code/access_flash.h)
+    bool cursorOutline = false;  // ACCESS-08: white + black outline around the mouse cursor (RenderCore/CursorImage.h outlineCursor)
+    bool thickSelection = false; // ACCESS-08: selection brackets drawn three pixels wide with longer arms (mclib/access_hud.h)
+    int  healthBarSize = 0;      // ACCESS-08: unit health bars 0 100%, 1 150%, 2 200%
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -197,6 +225,19 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("MissileTrail",                  &RenderOptions::missileTrail, 0, 2),
     detail::longOpt ("MissileArc",                    &RenderOptions::missileArc, 0, 1),
     detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
+    detail::floatOpt("PilotMouseSens",                &RenderOptions::pilotMouseSens, 0.25, 4.0),
+    detail::boolOpt ("PilotInvertY",                  &RenderOptions::pilotInvertY),
+    detail::longOpt ("Autosave",                      &RenderOptions::autosave, 0, 3),
+    detail::longOpt ("Upscaler",                      &RenderOptions::upscaler, 0, 2),
+    detail::boolOpt ("EdgeScroll",                    &RenderOptions::edgeScroll),
+    detail::longOpt ("MaxZoomOut",                    &RenderOptions::maxZoomOut, 0, 1),
+    detail::longOpt ("PerfReadout",                   &RenderOptions::perfReadout, 0, 2),
+    detail::boolOpt ("Grass",                         &RenderOptions::grass),
+    detail::longOpt ("HealthBars",                    &RenderOptions::healthBars, 0, 3),
+    detail::boolOpt ("RememberGameSpeed",             &RenderOptions::rememberGameSpeed),
+    detail::floatOpt("LastGameSpeed",                 &RenderOptions::lastGameSpeed, 0.25, 4.0),
+    detail::floatOpt("RotateSpeedMult",               &RenderOptions::rotateSpeedMult, 0.5, 4.0),
+    detail::floatOpt("CameraSmoothMs",                &RenderOptions::cameraSmoothMs, 0.0, 500.0),
     detail::boolOpt ("StockOverlayConcrete",          &RenderOptions::stockOverlayConcrete),
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),
     detail::boolOpt ("MechLabLocations",              &RenderOptions::mechLabLocations),
@@ -211,9 +252,14 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
     detail::boolOpt ("SkyWeather",                    &RenderOptions::skyWeather),
+    detail::boolOpt ("BrightDaySky",                  &RenderOptions::brightDaySky),
+    detail::boolOpt ("DaylightBoost",                 &RenderOptions::daylightBoost),
     detail::boolOpt ("FogOfWarDarkening",             &RenderOptions::fogOfWarDarkening),
     detail::longOpt ("UiScale",                       &RenderOptions::uiScale, 0, 3),
     detail::longOpt ("CursorSize",                    &RenderOptions::cursorSize, 0, 3),
+    detail::longOpt ("TextScale",                     &RenderOptions::textScale, 0, 4),
+    detail::longOpt ("IffPalette",                    &RenderOptions::iffPalette, 0, 3),
+    detail::boolOpt ("IffShapes",                     &RenderOptions::iffShapes),
     detail::longOpt ("TexAnisoTerrain",               &RenderOptions::texAnisoTerrain, 0, 4),
     detail::longOpt ("TexAnisoProps",                 &RenderOptions::texAnisoProps, 0, 4),
     detail::longOpt ("TexAnisoMechs",                 &RenderOptions::texAnisoMechs, 0, 4),
@@ -222,11 +268,18 @@ inline constexpr Option kOptions[] = {
     detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
     detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
     detail::boolOpt ("BeamLighting",                  &RenderOptions::beamLighting),
+    detail::boolOpt ("AnimatedMenuPlanet",            &RenderOptions::animatedMenuPlanet),
+    detail::longOpt ("MenuStyle",                     &RenderOptions::menuStyle, 0, 2),
     detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
     detail::longOpt ("TerrainLadder",                 &RenderOptions::terrainLadder, 0, 63),
     detail::longOpt ("TerrainLowKeep",                &RenderOptions::terrainLowKeep, 0, 511),
     detail::floatOpt("ScreenBrightness",              &RenderOptions::screenBrightness, -2.0, 2.0),
     detail::floatOpt("ScreenGamma",                   &RenderOptions::screenGamma, 0.6, 1.6000000238418579),   // hi = double(1.6f) so the panel slider end (1.6f) is accepted
+    // Accessibility block (ACCESS-07..11): keep these together, in RenderOptions order.
+    detail::boolOpt ("ReduceFlashes",                 &RenderOptions::reduceFlashes),
+    detail::boolOpt ("CursorOutline",                 &RenderOptions::cursorOutline),
+    detail::boolOpt ("ThickSelection",                &RenderOptions::thickSelection),
+    detail::longOpt ("HealthBarSize",                 &RenderOptions::healthBarSize, 0, 2),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
@@ -427,9 +480,14 @@ inline int resolveTextureTier(int option, unsigned long long vramBytes) {
 }
 inline int textureTier() { return resolveTextureTier(current().textureQuality, g_deviceVramBytes); }
 // Legacy launcher Low used ShadowQuality=0. Keep that preset on the lean path too.
-inline bool lowCost() { return current().baseQuality < 2 || current().shadowQuality == 0; }
+// The shadow quality the renderer was built with (-1: not yet, follows current()). The Options screen changes current() live, but a change to or
+// from Low only applies after a restart, so the lean paths key on this applied value, not the requested one.
+inline int g_appliedShadowQuality = -1;
+inline int costShadowQuality() { return g_appliedShadowQuality >= 0 ? g_appliedShadowQuality : current().shadowQuality; }
+inline bool lowCost() { return current().baseQuality < 2 || costShadowQuality() == 0; }
 // Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
-inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : current().terrainLadder) & bit) != 0; }
+// Grass off drops ladder bit 2 (detail normals + turf albedo: the terrain grass) on the normal path; the Low/Potato path is unchanged.
+inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : (current().terrainLadder & (current().grass ? ~0 : ~2))) & bit) != 0; }
 // Terrain detail / baked / turf / concrete images resident (the lean presets skip them unless TerrainLowKeep bit 64 keeps them).
 inline bool terrainImages() { return !lowCost() || (current().terrainLowKeep & 64) != 0; }
 // The narrower scene colour/normal formats (R11G11B10F / RGBA8) the lean presets use, unless TerrainLowKeep bit 128 keeps the full-width ones.

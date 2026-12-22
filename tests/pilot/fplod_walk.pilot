@@ -1,0 +1,22 @@
+# ENGINE-ARCH-02.5 slice 1: possess, go to the cockpit view (2 x F7), then walk forward ~10 s so [FPLOD v1] (MC2_DIAG_TAGS=FPLOD) counts LOD swaps near the eye.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+move 400 222
+wait 60
+keydown F7
+wait 2
+keyup F7
+wait 20
+keydown F7
+wait 2
+keyup F7
+wait 20
+keydown W
+wait 700
+keyup W
+wait 30

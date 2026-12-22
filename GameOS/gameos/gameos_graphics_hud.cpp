@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in gameos_graphics_material_internal.h.
 #include "gameos_graphics_material_internal.h"
 #include "../../RenderCore/HudCanvasRemap.h"
+#include "hud_vs_xform.h"
 #include <string>
 #include <utility>
 #include "text_fit.h"
@@ -45,15 +46,9 @@ void gosRenderer::endHudPanel(size_t firstDraw, float scale) {
     }
 }
 
+// Length of the run before the next space or newline (or the whole string).
 static int get_next_break(const char* text) {
-    const char* start = text;
-    do {
-        char c = *text;
-        if(c==' ' || c=='\n')
-            return static_cast<int32_t>((text - start));
-    } while(*text++);
-
-    return static_cast<int32_t>((text - start - 1));
+    return static_cast<int>(std::strcspn(text, " \n"));
 }
 
 int findTextBreak(const char* text, const int count, const gosFont* font, const int region_width, int* out_str_width) {
@@ -181,6 +176,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
 
     const DWORD tex_id = font->getTextureId();
     const gosTexture* tex = getTexture(tex_id);
+    if(!tex) return;   // font texture handle no longer valid (getTexture rejects it): draw nothing
     gosTextureInfo ti;
     tex->getTextureInfo(&ti);
     const float oo_tex_width = 1.0f / static_cast<float>(ti.width_);
@@ -338,35 +334,29 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
 #ifdef MC2_VULKAN
 static bool vkHudDrawRepresentable(const mc2vk::VkHudDraw& draw)
 {
-    // AlphaMode 1 (OneZero/opaque), 3 (AlphaInvAlpha) and 4 (OneInvAlpha, the
-    // effect-sprite blend) are all rasterizable by the tail. AlphaMode 4 now binds a
-    // dedicated OneInvAlpha textured pipe (ONE, 1-srcA) in engine_present_vk.cpp that
-    // matches GL's glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA) — the additive-glow
-    // effect blend — so beams/tracers/explosions composite at GL brightness.
-    // VK-FIELD-VFX-7: AlphaMode 2 (OneOne, pure additive — muzzle flashes / tracer
-    // sprites) now binds a dedicated (ONE,ONE) pipe in engine_present_vk.cpp.
-    if (draw.alphaMode != 1 && draw.alphaMode != 2 && draw.alphaMode != 3 && draw.alphaMode != 4)
-        return false;
-    const bool textured = draw.textureHandle != 0 && draw.textureHandle != INVALID_TEXTURE_ID;
-    if (textured) {
-        if (draw.textureWidth == 0 || draw.textureHeight == 0 ||
-            draw.textureSerial == 0 || !draw.textureRgba || draw.textureRgba->empty())
-            return false;
-        if (draw.kind == std::to_underlying(kHudQuadBatch))
-            return draw.vertices.size() >= 4 && (draw.vertices.size() % 4) == 0;
-        if (draw.kind == std::to_underlying(kHudTextQuadBatch))
-            return draw.vertices.size() >= 4 &&
-                   (((draw.vertices.size() % 4) == 0) || ((draw.vertices.size() % 3) == 0));
-        if (draw.kind == std::to_underlying(kHudTriBatch))
-            return !draw.vertices.empty() && (draw.vertices.size() % 3) == 0;
-        return false;
+    // Blend modes the Vulkan tail can rasterize: opaque, additive (ONE,ONE), alpha and
+    // premultiplied (ONE,1-srcA). Each has its own pipeline in engine_present_vk.cpp.
+    const bool blendOk = draw.alphaMode >= 1 && draw.alphaMode <= 4;
+    if (!blendOk) return false;
+
+    const size_t n = draw.vertices.size();
+    const auto kind = draw.kind;
+    const bool isQuads = kind == std::to_underlying(kHudQuadBatch);
+    const bool isText = kind == std::to_underlying(kHudTextQuadBatch);
+    const bool isLines = kind == std::to_underlying(kHudLineBatch);
+    const bool isTris = kind == std::to_underlying(kHudTriBatch);
+
+    const bool hasTexture = draw.textureHandle != 0 && draw.textureHandle != INVALID_TEXTURE_ID;
+    if (hasTexture) {
+        const bool pixelsOk = draw.textureWidth != 0 && draw.textureHeight != 0 &&
+                              draw.textureSerial != 0 && draw.textureRgba && !draw.textureRgba->empty();
+        if (!pixelsOk) return false;
+        if (isLines) return false;
     }
-    if (draw.kind == std::to_underlying(kHudQuadBatch))
-        return draw.vertices.size() >= 4 && (draw.vertices.size() % 4) == 0;
-    if (draw.kind == std::to_underlying(kHudLineBatch))
-        return !draw.vertices.empty() && (draw.vertices.size() % 2) == 0;
-    if (draw.kind == std::to_underlying(kHudTriBatch))
-        return !draw.vertices.empty() && (draw.vertices.size() % 3) == 0;
+    if (isQuads) return n >= 4 && n % 4 == 0;
+    if (isText) return hasTexture && n >= 4 && (n % 4 == 0 || n % 3 == 0);
+    if (isLines) return n != 0 && n % 2 == 0;
+    if (isTris) return n != 0 && n % 3 == 0;
     return false;
 }
 #endif
@@ -392,28 +382,12 @@ void gosRenderer::flushHUDBatch()
     render_contract::beginPassScope(render_contract::PassIdentity::UI,
                                     "gosRenderer_flushHUDBatch");
 
-    // HUD scale — shrink only in-game HUD (gated by gos_SetHudScaleActive, set
-    // to true by mission->start() and false by mission->destroy()). Menus and
-    // modal dialogs run through the same HUD buffer but stay at 100%; we skip
-    // any call whose centroid is above 60% of the screen height.
-    //
-    // Anchor is SINGLE — bottom-center (sw/2, sh). Every bottom-band primitive
-    // shrinks toward that one point. Previously we used 9-slice L/C/R anchoring
-    // which pulled the tacmap/command clusters apart rather than compressing
-    // the HUD strip as a coherent whole. Single-anchor keeps the strip
-    // contiguous: tacmap drifts slightly inward-right, force-group stays put,
-    // command panel drifts slightly inward-left, all without visible gaps.
-    // HUD scale — shrink only in-game HUD (gated by gos_SetHudScaleActive, set
-    // true by Mission::start and false by Mission::destroy). Menus and modal
-    // dialogs run through the same HUD buffer but stay at 100%.
-    //
-    // Single bottom-center anchor (sw/2, sh). Every qualifying primitive
-    // shrinks toward that one point. Centroid-based gate at 60% of screen
-    // height — draws whose centroid is above that threshold are left alone
-    // (catches dialogs, menus). This was the variant that looked good in
-    // iteration; later attempts at max-Y gating / shrink-in-place broke more
-    // than they fixed (touched scene/overlay draws, pulled tall panels out
-    // of their corners, etc.).
+    // In-game HUD scaling. Active only between mission start and destroy
+    // (gos_SetHudScaleActive); menus and dialogs share this buffer and stay at 100%.
+    // Every primitive in the bottom 40% of the screen shrinks toward one point, the
+    // bottom-centre (sw/2, sh); anything whose centroid sits higher is left untouched.
+    // Other schemes (max-Y gating, shrinking in place, per-third anchors) either hit
+    // scene overlays or split the strip apart, so this one stays.
     // HUD-SCALE-SPACE-1: env override for harness A/B (MC2_HUD_SCALE=0.4 etc.);
     // read once, wins over the default until the ImGui slider changes it.
     {
@@ -427,6 +401,13 @@ void gosRenderer::flushHUDBatch()
         }
     }
     const float scale = gos_GetHudScaleEffective();
+    // SHADERIZE-05 (MC2_HUD_VS_XFORM, default off): the position passes below record a per-call transform in
+    // s_xf instead of rewriting every vertex; the present tail applies it (hud_vs_xform.h has the exact sequence).
+    // Off: s_xf stays identity and every pass edits the vertices as before.
+    const bool vsXform = mc2::gate::get<"MC2_HUD_VS_XFORM">();
+    static std::vector<mc2::HudVsXform> s_xf;
+    s_xf.assign(hudBatch_.size(), mc2::HudVsXform{});
+    auto xfOf = [&](const HudDrawCall& c) -> mc2::HudVsXform& { return s_xf[static_cast<size_t>(&c - hudBatch_.data())]; };
     // HUD-SCALE-SPACE-1 diagnostic: which coordinate space are the batched HUD
     // verts in vs the band test (width_/height_ = real drawable)? One line per
     // 300 flushes under MC2_LOG_PREVIEW.
@@ -471,6 +452,11 @@ void gosRenderer::flushHUDBatch()
             cy /= static_cast<float>(call.vertices.size());
             if (cy < bottomBand) { ++skippedBand; continue; }
             ++scaled;
+            if (vsXform) {
+                mc2::HudVsXform& xf = xfOf(call);
+                xf.flags |= mc2::HudVsXform::kScale; xf.s = scale; xf.ax = ax; xf.ay = ay;
+                continue;
+            }
             for (gos_VERTEX& v : call.vertices) {
                 v.x = mc2::hudAnchorForward(v.x, ax, scale);
                 v.y = mc2::hudAnchorForward(v.y, ay, scale);
@@ -526,6 +512,11 @@ void gosRenderer::flushHUDBatch()
             for (HudDrawCall& call : hudBatch_) {
                 if (mc2::hudCallStaysFullSpace(hudCanvas, call.canvasExempt, call.fullDrawable))
                     continue;   // cursor, world-anchored overlays, modals stay full-space
+                if (vsXform) {
+                    mc2::HudVsXform& xf = xfOf(call);
+                    xf.flags |= mc2::HudVsXform::kCanvas; xf.fx = fx; xf.fy = fy; xf.lx = lx; xf.ly = ly;
+                    continue;
+                }
                 for (gos_VERTEX& v : call.vertices) {
                     v.x = v.x * fx + lx;
                     v.y = v.y * fy + ly;
@@ -540,6 +531,11 @@ void gosRenderer::flushHUDBatch()
             continue;
         const float ox = call.postOffsetFx * static_cast<float>(width_);
         const float oy = call.postOffsetFy * static_cast<float>(height_);
+        if (vsXform) {
+            mc2::HudVsXform& xf = xfOf(call);
+            xf.flags |= mc2::HudVsXform::kPost; xf.ox = ox; xf.oy = oy;
+            continue;
+        }
         for (gos_VERTEX& v : call.vertices) { v.x += ox; v.y += oy; }
     }
 
@@ -553,8 +549,13 @@ void gosRenderer::flushHUDBatch()
         const float sx = static_cast<float>(Environment.drawableWidth) / static_cast<float>(width_);
         const float sy = static_cast<float>(Environment.drawableHeight) / static_cast<float>(height_);
         if (!(sx > 0.0f) || !(sy > 0.0f)) continue;
-        float l = call.vertices[0].x, r = l, t = call.vertices[0].y, b = t;
-        for (const gos_VERTEX& v : call.vertices) { l = std::min(l, v.x); r = std::max(r, v.x); t = std::min(t, v.y); b = std::max(b, v.y); }
+        mc2::HudVsXform& segXf = xfOf(call);
+        float l = mc2::hudXformX(segXf, call.vertices[0].x), r = l, t = mc2::hudXformY(segXf, call.vertices[0].y), b = t;
+        for (const gos_VERTEX& v : call.vertices) {
+            const float vx = mc2::hudXformX(segXf, v.x), vy = mc2::hudXformY(segXf, v.y);
+            l = std::min(l, vx); r = std::max(r, vx); t = std::min(t, vy); b = std::max(b, vy);
+        }
+        segXf = mc2::HudVsXform{};   // the segment quads below are emitted in final space
         const int L = static_cast<int>(std::lround(l * sx)), R = static_cast<int>(std::lround(r * sx));
         const int B = static_cast<int>(std::lround(b * sy));
         const mc2::HudSegmentSpec spec = call.segments;
@@ -650,12 +651,17 @@ void gosRenderer::flushHUDBatch()
         if (call.textGroup <= 0 || call.textGroup >= 64 || !s_blue[call.textGroup].valid || call.vertices.empty()) continue;
         const float sy = static_cast<float>(Environment.drawableHeight) / static_cast<float>(height_);
         if (!(sy > 0.0f)) continue;
-        float inkT = call.vertices[0].y * sy, inkB = inkT;
-        for (const gos_VERTEX& v : call.vertices) { inkT = std::min(inkT, v.y * sy); inkB = std::max(inkB, v.y * sy); }
+        mc2::HudVsXform& inkXf = xfOf(call);
+        float inkT = mc2::hudXformY(inkXf, call.vertices[0].y) * sy, inkB = inkT;
+        for (const gos_VERTEX& v : call.vertices) {
+            const float vy = mc2::hudXformY(inkXf, v.y) * sy;
+            inkT = std::min(inkT, vy); inkB = std::max(inkB, vy);
+        }
         const BlueRows& br = s_blue[call.textGroup];
         const float want = (static_cast<float>(br.top + br.bottom) - (inkT + inkB)) * 0.5f;
         const float dy = std::floor(inkT + want + 0.5f) - inkT;
-        for (gos_VERTEX& v : call.vertices) v.y += dy / sy;
+        if (vsXform) { inkXf.flags |= mc2::HudVsXform::kInk; inkXf.iy = dy / sy; }
+        else for (gos_VERTEX& v : call.vertices) v.y += dy / sy;
         static int s_textLogs = 0;
         if (s_textLogs < 6 && mc2_diag::tagRequested("STRIPTEXT") && ++s_textLogs)
             mc2::fmt::print_err("[STRIPTEXT] group={:d} blue=[{:d},{:d}) ink=[{:.2f},{:.2f}) dy={:.2f}\n", mc2::fmt::as_i32(call.textGroup), mc2::fmt::as_i32(br.top), mc2::fmt::as_i32(br.bottom), inkT, inkB, dy);
@@ -804,6 +810,14 @@ void gosRenderer::flushHUDBatch()
             draw.textureAddress = call.stateSnapshot[gos_State_TextureAddress];
             draw.filter = call.stateSnapshot[gos_State_Filter];
             draw.foregroundColor = call.foregroundColor;
+            if (vsXform) {
+                static_assert(sizeof(mc2vk::VkHudVertex) == sizeof(gos_VERTEX) && offsetof(mc2vk::VkHudVertex, argb) == offsetof(gos_VERTEX, argb) &&
+                              offsetof(mc2vk::VkHudVertex, u) == offsetof(gos_VERTEX, u), "VkHudVertex must mirror gos_VERTEX");
+                draw.vertices.resize(call.vertices.size());
+                if (!call.vertices.empty())
+                    std::memcpy(draw.vertices.data(), call.vertices.data(), call.vertices.size() * sizeof(gos_VERTEX));
+                draw.xform = xfOf(call);
+            } else {
             draw.vertices.reserve(call.vertices.size());
             for (const gos_VERTEX& v : call.vertices) {
                 mc2vk::VkHudVertex out;
@@ -811,6 +825,7 @@ void gosRenderer::flushHUDBatch()
                 out.argb = v.argb; out.frgb = v.frgb;
                 out.u = v.u; out.v = v.v;
                 draw.vertices.push_back(out);
+            }
             }
             if (draw.hudAtlas && draw.kind == static_cast<uint32_t>(kHudQuadBatch) && mc2_diag::tagRequested("HUD_FRAME_RECTS")) {
                 static int s_rectDumps = 0;
@@ -935,34 +950,27 @@ void gos_TextDrawSingleLine(mc2::czstring text)
 
 void __stdcall gos_TextDrawBackground( int Left, int Top, int Right, int Bottom, DWORD Color )
 {
-    // TODO: Is it correctly Implemented?
+    // Unverified against the original engine's behaviour.
     gosASSERT(g_gos_renderer);
 
-
-    gos_VERTEX v[4];
-    v[0].x = static_cast<float>(Left);
-    v[0].y = static_cast<float>(Top);
-    v[0].z = 0;
-	v[0].argb = Color;
-	v[0].frgb = 0;
-	v[0].u = 0;	
-	v[0].v = 0;	
-    memcpy(&v[1], &v[0], sizeof(gos_VERTEX));
-    memcpy(&v[2], &v[0], sizeof(gos_VERTEX));
-    memcpy(&v[3], &v[0], sizeof(gos_VERTEX));
-    v[1].x = static_cast<float>(Right);
-    v[1].u = 1.0f;
-
-    v[2].x = static_cast<float>(Right);
-    v[2].y = static_cast<float>(Bottom);
-    v[2].u = 1.0f;
-    v[2].v = 0.0f;
-
-    v[1].y = static_cast<float>(Bottom);
-    v[1].v = 1.0f;
-
-    if(g_disable_quads == false )
-        g_gos_renderer->drawQuads(v, 4);
+    const float x0 = static_cast<float>(Left), x1 = static_cast<float>(Right);
+    const float y0 = static_cast<float>(Top), y1 = static_cast<float>(Bottom);
+    // x, y, u, v per vertex. The shape is kept exactly as the game has always drawn it:
+    // the second and third vertices coincide in position, and the fourth repeats the first.
+    const float corner[4][4] = {{x0, y0, 0.0f, 0.0f}, {x1, y1, 1.0f, 1.0f},
+                                {x1, y1, 1.0f, 0.0f}, {x0, y0, 0.0f, 0.0f}};
+    gos_VERTEX quad[4];
+    for (int i = 0; i < 4; ++i) {
+        gos_VERTEX& vert = quad[i];
+        std::memset(&vert, 0, sizeof(vert));
+        vert.x = corner[i][0];
+        vert.y = corner[i][1];
+        vert.argb = Color;
+        vert.u = corner[i][2];
+        vert.v = corner[i][3];
+    }
+    if (!g_disable_quads)
+        g_gos_renderer->drawQuads(quad, 4);
 }
 
 void __stdcall gos_TextSetAttributes( HGOSFONT3D FontHandle, DWORD Foreground, float Size, bool WordWrap, bool Proportional, bool Bold, bool Italic, DWORD WrapType/*=0*/, bool DisableEmbeddedCodes/*=0*/)
@@ -1004,19 +1012,15 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
         return;
     }
 
-    const int   MAX_TEXT_LEN = 4096;
-	char        text[MAX_TEXT_LEN] = {0};
-	va_list	    ap;
+    char text[4096] = {};
+    {
+        va_list args;
+        va_start(args, fmt);
+        std::vsnprintf(text, sizeof(text) - 1, fmt, args);
+        va_end(args);
+    }
 
-    va_start(ap, fmt);
-	vsnprintf(text, MAX_TEXT_LEN - 1, fmt, ap);
-    va_end(ap);
-
-	size_t len = strlen(text);
-    text[len] = '\0';
-
-    const gosTextAttribs& ta = g_gos_renderer->getTextAttributes();
-    const gosFont* font = ta.FontHandle;
+    const gosFont* font = g_gos_renderer->getTextAttributes().FontHandle;
     if(!font) { *Width = 0; *Height = 0; return; }   // no font could be loaded (see gos_LoadFont)
 
     int num_newlines = 0;

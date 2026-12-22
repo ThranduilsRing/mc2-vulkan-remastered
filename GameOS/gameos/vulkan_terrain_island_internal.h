@@ -220,10 +220,12 @@ struct TerrainIsland : mc2vk::IslandState {
     // IDENTICAL (double-sided, reverse-Z GEQUAL, opaque), matching GL's skirt draw
     // which reuses the same terrain program + GL state, just a different VAO/attribs.
     mc2vk::OwnedPipeline        skirtPipe;
+    mc2vk::OwnedPipeline        depthPipe, skirtDepthPipe;   // PERF-54 A1: the depth-only twins of pipe / skirtPipe (empty with the gate off)
     mc2vk::OwnedShaderModule    skirtVert;
 
     // VK-owned snapshot of the GL height SSBO (binding 23 -> here binding 1).
     mc2vk::OwnedBuffer      heightBuf;
+    mc2vk::ResidentTextureRef fogHeightTexture; // FP32 mirror of this snapshot for shaft density
     VkDeviceSize  heightCapBytes = 0;
     uint64_t      heightVersionCopied = UINT64_MAX; // last snapshotted feed version
     // Terrain-shape AO bake of the mission's field, reused across height patches (craters) while the sampled field key matches.
@@ -450,6 +452,10 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 VkCommandBuffer begin_oneshot(TerrainIsland* s);
 void end_oneshot(TerrainIsland* s, VkCommandBuffer cb);
 // Value snapshot: pointed-to create structs are built on the worker.
+constexpr bool terrainPrepassActive(bool gateOn, bool debugViewHidesTerrain) {
+    return gateOn && !debugViewHidesTerrain;
+}
+
 struct TerrainPipelineRecipe {
     VkDevice device;
     VkShaderModule vert, frag;
@@ -459,6 +465,8 @@ struct TerrainPipelineRecipe {
     bool planar = false, skirt = false;
     uint64_t frame = UINT64_MAX;
     bool cache = false;
+    // PERF-54 A1 (gate MC2_TERRAIN_DEPTH_PREPASS): depthOnly = vertex stage only, colour masked, depth written; depthEqual = the colour pipeline at depth EQUAL, no write.
+    bool depthOnly = false, depthEqual = false;
 };
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
     const mc2::terrain::TerrainSpecKey* key = nullptr);
@@ -489,7 +497,7 @@ struct TerrainPipelineBuild {
     VkPipelineRenderingCreateInfo rendering{};
     VkGraphicsPipelineCreateInfo gp{};
 };
-void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key = nullptr);
+void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key, VkDriverId driver);
 // The terrain descriptor set (23 bindings), written once for the island and the registry.
 void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[26]);
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.

@@ -166,17 +166,25 @@ bool Brain::load( FitIniFile* file, int warriorNumber )
 	else if ( stricmp( brainName, "DredAttack01" ) == 0 )
 		brainName[0] = 0;
 
+	if (!EditorBounds::BrainCellCountOk(numCells))
+		numCells = 0;		// corrupt count from the file: no cells rather than a wild malloc
+
+	cellNum = (long *)nullptr;
+	cellType = (long *)nullptr; 
+	cellData = (float *)nullptr;
 	if (0 < numCells)
 	{
 		cellNum = (long *)malloc(sizeof(long) * numCells);
 		cellType = (long *)malloc(sizeof(long) * numCells); 
 		cellData = (float *)malloc(sizeof(float) * numCells);
-	}
-	else
-	{
-		cellNum = (long *)nullptr;
-		cellType = (long *)nullptr; 
-		cellData = (float *)nullptr;
+		if (!cellNum || !cellType || !cellData)
+		{
+			free(cellNum); free(cellType); free(cellData);
+			cellNum = (long *)nullptr;
+			cellType = (long *)nullptr; 
+			cellData = (float *)nullptr;
+			numCells = 0;
+		}
 	}
 
 	char text[256];

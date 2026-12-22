@@ -4,6 +4,7 @@ Needs slangc + spirv-cross (Vulkan SDK); skipped without. Fixtures live in
 scripts/tests/fixtures/slang (NOT part of the shipped shader set)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -158,6 +159,73 @@ void second(uint3 id : SV_DispatchThreadID) { result[id.x] = VALUE + 1; }
             for name in ('first_program', 'second_program') for variant in ('one', 'two')]
     assert len({m['spirv_sha256'] for m in meta}) == 4
     assert {m['entry'] for m in meta} == {'first', 'second'}
+
+
+def test_absolute_vulkan_indices_and_specialization_abi():
+    from vk_shader_reload import abi
+
+    for path in (Path(ROOT) / "shaders/vulkan").rglob("*.slang"):
+        relative = re.findall(r"\bSV_(Vertex|Instance)ID\b", path.read_text(encoding="utf-8"), re.I)
+        if path.name == "terrain_cache_bake.vert.slang":
+            # Main's procedural cache grid deliberately starts every draw at zero.
+            # Keep its relative ID semantics; a nonzero firstVertex must revisit this exception.
+            assert relative == ["Vertex"]
+            host = (Path(ROOT) / "GameOS/gameos/vulkan_terrain_cache.cpp").read_text(encoding="utf-8")
+            assert "vkCmdDraw(cb, static_cast<uint32_t>(t.grid * t.grid) * 6u, 1, 0, 0);" in host
+        else:
+            assert not relative, path
+
+    def spec(**changes):
+        record = dict(id=3, variable_id=14, type="uint", default_value=1)
+        return abi({"specialization_constants": [dict(record, **changes)]})
+
+    assert spec() == spec(variable_id=101)
+    assert spec() != spec(id=4)
+    assert spec() != spec(type="int")
+    assert spec() != spec(default_value=0)
+
+
+def test_mech_invariant_position(tmp_path):
+    import struct
+    out = tmp_path / "position.spv"
+    header = struct.pack("<5I", 0x07230203, 0x10500, 0, 10, 0)
+    instance = struct.pack("<4I", (4 << 16) | 71, 5, 11, 43)
+    position = struct.pack("<4I", (4 << 16) | 71, 7, 11, 0)
+    invariant = struct.pack("<3I", (3 << 16) | 71, 7, 18)
+    out.write_bytes(header + instance)
+    assert not slang_compile._invariant_position(out)
+    out.write_bytes(header + instance + position)
+    for _ in range(2):
+        assert slang_compile._invariant_position(out)
+        assert out.read_bytes() == header + instance + invariant + position
+
+
+@sdk
+@pytest.mark.parametrize("name", ["terrain_tier1.vert", "terrain_tier1_skirt.vert"])
+def test_terrain_depth_equal_position_is_invariant(tmp_path, name):
+    src = Path(ROOT) / "shaders/vulkan" / (name + ".slang")
+    spv = tmp_path / (name + ".spv")
+    ok, diag = slang_compile.bake(src, spv, spirv_opt=shader_common.find_tool("spirv-opt"))
+    assert ok, diag
+    text = subprocess.check_output([shader_common.find_tool("spirv-dis"), str(spv)], text=True,
+                                   **console_child.child_kwargs(redirected=True))
+    position = re.search(r"OpDecorate (%\w+) BuiltIn Position", text)[1]
+    assert f"OpDecorate {position} Invariant" in text
+
+
+@sdk
+def test_water_occupancy_uses_runtime_ssbo_length(tmp_path):
+    src = Path(ROOT) / "shaders/vulkan/water_geom_rt.frag.slang"
+    spv = tmp_path / "water.spv"
+    ok, diag = slang_compile.bake(src, spv, spirv_opt=shader_common.find_tool("spirv-opt"))
+    assert ok, diag
+    subprocess.run([shader_common.find_tool("spirv-val"), "--target-env", "vulkan1.2", str(spv)],
+                   check=True, **console_child.child_kwargs(redirected=True))
+    text = subprocess.check_output([shader_common.find_tool("spirv-dis"), str(spv)], text=True,
+                                   **console_child.child_kwargs(redirected=True))
+    assert re.search(r"OpArrayLength %uint %sunParams 8\b", text)
+    record = re.search(r'OpMemberName (%\w+) 8 "sunWaterOcc"', text)[1]
+    assert re.search(r"OpMemberDecorate " + record + r" 8 Offset 36\b", text)
 
 
 def test_defines_entries_and_column_major_reach_slangc(tmp_path, monkeypatch):
@@ -334,3 +402,80 @@ void main() { result.value[0] = 42u; }
     rejected = run_build(work, '--check')
     assert rejected.returncode == 1 and 'binding-slot-occupancy.json (drift)' in rejected.stdout
     assert check_variants().returncode == 1
+
+
+@sdk
+@pytest.mark.parametrize("name", ["color_prop_tier1.vert", "color_prop_tier1.frag", "color_prop_tier1_rt.frag"])
+def test_prop_optimized_decorations(tmp_path, name):
+    src = Path(ROOT) / "shaders/vulkan" / (name + ".slang")
+    spv = Path(tmp_path) / (name + ".spv")
+    ok, diag = slang_compile.bake(src, spv, spirv_opt=shader_common.find_tool("spirv-opt"))
+    assert ok, diag
+    text = subprocess.check_output([shader_common.find_tool("spirv-dis"), str(spv)], text=True,
+                                   **console_child.child_kwargs(redirected=True))
+    # One packet-half load per stage; the VS reads a second half (the FS's) for the fringe-row tree clip.
+    assert len(re.findall(r"OpLoad %v4int %\w+ Aligned 16", text)) == (2 if name.endswith(".vert") else 1)
+    if name.endswith(".vert"):
+        position = re.search(r"OpDecorate (%\w+) BuiltIn Position", text)[1]
+        assert f"OpDecorate {position} Invariant" in text
+        assert "BuiltIn DrawIndex" in text and "BuiltIn InstanceIndex" in text
+        assert "BuiltIn BaseInstance" not in text
+        return
+    assert "OpCapability SampledImageArrayNonUniformIndexing" in text
+    nonuniform = set(re.findall(r"OpDecorate (%\w+) NonUniform", text))
+    chains = re.findall(r"(%\w+) = OpAccessChain %\w+ %(uAlbedoOn|uAlbedo|uPropTex) ", text)
+    assert {name for _, name in chains} == {"uAlbedoOn", "uAlbedo", "uPropTex"}
+    for ptr, _ in chains:
+        loads = re.findall(r"(%\w+) = OpLoad %\w+ " + ptr + r"\b", text)
+        assert ptr in nonuniform and loads and set(loads) <= nonuniform
+
+
+def test_shader_cache_reuses_binary_and_invalidates_include_and_define(tmp_path, monkeypatch):
+    import shader_cache
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    monkeypatch.setenv("MC2_SHADER_CACHE_DIR", str(tmp_path / "cache"))
+    src = tmp_path / "cache_probe.comp.slang"
+    include = tmp_path / "params.slang"
+    out = tmp_path / "out.spv"
+    src.write_text('#include "params.slang"\n[numthreads(COUNT, 1, 1)] void main() {}\n')
+    include.write_text("#define COUNT 1\n")
+    exe = slang_compile.find_slangc()
+    before = shader_cache.hits("slang-compile")
+    ok, diag = slang_compile.compile_raw(exe, src, "comp", out)
+    assert ok, diag
+    initial = out.read_bytes()
+    assert initial.startswith(bytes.fromhex("03022307"))
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    shutil.copy(src, copy / src.name)
+    shutil.copy(include, copy / include.name)
+    ok, diag = slang_compile.compile_raw(exe, copy / src.name, "comp", out)
+    assert ok, diag
+    assert out.read_bytes() == initial and shader_cache.hits("slang-compile") == before + 1
+
+    include.write_text("#define COUNT 2\n")
+    ok, diag = slang_compile.compile_raw(exe, src, "comp", out)
+    assert ok, diag
+    assert out.read_bytes() != initial and shader_cache.hits("slang-compile") == before + 1
+    ok, diag = slang_compile.compile_raw(exe, src, "comp", out, defines=("ADDED=1",))
+    assert ok, diag
+    assert shader_cache.hits("slang-compile") == before + 1
+
+
+def test_shader_cache_replays_compile_errors_and_recovers_after_edit(tmp_path, monkeypatch):
+    import shader_cache
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    monkeypatch.setenv("MC2_SHADER_CACHE_DIR", str(tmp_path / "cache"))
+    src = tmp_path / "retry.comp.slang"
+    src.write_text("[numthreads(1, 1, 1)] void main() { undefined_shader_symbol(); }\n")
+    out = tmp_path / "out.spv"
+    exe = slang_compile.find_slangc()
+    before = shader_cache.hits("slang-compile")
+    for _ in range(2):
+        ok, diagnostic = slang_compile.compile_raw(exe, src, "comp", out)
+        assert not ok and "undefined_shader_symbol" in diagnostic and not out.exists()
+    assert shader_cache.hits("slang-compile") == before + 1
+    src.write_text("[numthreads(1, 1, 1)] void main() {}\n")
+    ok, diagnostic = slang_compile.compile_raw(exe, src, "comp", out)
+    assert ok, diagnostic
+    assert out.is_file()

@@ -1,3 +1,4 @@
+#include "code/atomic_text_write.h"
 #include "../../mclib/campaign_mod_catalogue.h"
 // Trigger: code/game_rules.h, the [GameRules] campaign save block (LogisticsMissionInfo::save/load) and the options.cfg GameRules keys.
 // rules-core: nothing reads the rules for gameplay yet, so these pin the defaults, the descriptor table, validation, persistence and the
@@ -496,8 +497,15 @@ TEST_CASE("game rules: campaign mods persist and override launcher choices") {
 TEST_CASE("game rules: new campaigns default to the Magic packs and old saves keep theirs") {
     const Unpublished unpublished;   // the save stamps a running mission's AI; none runs here
     const GameRules fresh = newCampaignDefaults();
-    CHECK(mc2::mods::split(fresh.mods) == std::vector<std::string>({"magic-ballistic-weapons", "magic-gamesys-tweaks", "compat-core"}));
-    CHECK(fresh.ai == 1);
+    CHECK(mc2::mods::split(fresh.mods) == std::vector<std::string>({"compat-core"}));
+    CHECK(fresh.ai == 0);   // fully vanilla (owner 12-11)
+    CHECK(newCampaignDefaults(false).ai == 1);   // a mod campaign starts on the Magic AI
+    CHECK(newCampaignDefaults(false).mods == fresh.mods);   // and still no rebalance pack
+    // stock vs mod comes from the mod the rules start from; the mounted mod only when none is known
+    CHECK(stockCampaignFor(std::string(), "some_mod"));            // staged/session stock, another mod mounted
+    CHECK(!stockCampaignFor(std::string("some_mod"), ""));         // staged/session mod, stock mounted
+    CHECK(stockCampaignFor(std::nullopt, ""));
+    CHECK(!stockCampaignFor(std::nullopt, "some_mod"));
     GameRules stock = fresh;
     stock.mods.clear();
     stock.ai = 0;
@@ -631,6 +639,15 @@ TEST_CASE("game rules: a stock campaign keeps stock props, while pack mechs and 
     CHECK(!drops("data/tgl/apcx.tgl"));
     CHECK(!drops("data/tgl/newmech.tgl"));      // a pack addition has no stock file to protect
     CHECK(!drops("data/textures/hangar.tga"));  // only tgl models are covered
+    // MODDING-12.5 S3: the files a tree/effect colour mod ships are never collateral of the guard, even with stock twins.
+    std::set<std::string> stockWithColour = stock;
+    const char* const colourKeys[] = {"data/model_overrides/models.json", "data/model_overrides/autumn_oak_7001_l0.glb",
+                                      "data/model_overrides/autumn_oak_7001_l0.ktx2", "data/effects/defs/Howto_Plasma_hit.fxdef.json",
+                                      "data/objects/effects_add.csv", "data/objects/effects.csv"};
+    for (const char* k : colourKeys) stockWithColour.insert(k);
+    const auto inStock2 = [&](std::string_view k) { return stockWithColour.contains(std::string(k)); };
+    for (const char* k : colourKeys) CHECK(!mc2::mods::replacesStockProp(k, inPack, inStock2));
+    CHECK(mc2::mods::replacesStockProp("data/tgl/hangar.tgl", inPack, inStock2));   // control
 }
 
 TEST_CASE("game rules: compat base and add-on overlap resolves by mount order (real mc2x-compat vs magic overlap)") {
@@ -690,6 +707,12 @@ TEST_CASE("game rules: compat-core is the one MODS pick; the hidden extras mount
     deps = {"compat-core", "mco-compat"};
     mc2::mods::expandDependencies(deps, sub);
     CHECK(deps == std::vector<std::string>{"mco-compat", "compat-core"});
+    // Sibling priority survives: parent declares {override, base}; override stays above base.
+    deps = {"parent"};
+    mc2::mods::expandDependencies(deps, [](const std::string& id) {
+        return id == "parent" ? std::vector<std::string>{"override", "base"} : std::vector<std::string>{};
+    });
+    CHECK(deps == std::vector<std::string>{"parent", "override", "base"});
     // A dependency cycle terminates.
     deps = {"a", "b"};
     mc2::mods::expandDependencies(deps, [](const std::string& id) { return std::vector<std::string>{id == "a" ? "b" : "a"}; });
@@ -717,12 +740,11 @@ TEST_CASE("game rules: new-campaign defaults, legacy add-on migration and the ad
     const Unpublished unpublished;
     // newCampaignDefaults differs in Mods and AI (Magic, owner 12-03): old saves, an absent key and networked games stay on stock.
     auto stock = newCampaignDefaults();
-    CHECK(stock.ai == 1);
+    CHECK(stock.ai == 0);
     stock.mods.clear();
-    stock.ai = 0;
     CHECK(stock == GameRules{});
-    CHECK(mc2::mods::selected(newCampaignDefaults().mods, "magic-ballistic-weapons"));
-    CHECK(mc2::mods::selected(newCampaignDefaults().mods, "magic-gamesys-tweaks"));
+    CHECK(!mc2::mods::selected(newCampaignDefaults().mods, "magic-ballistic-weapons"));   // owner 12-11: the weapon rebalance is opt-in
+    CHECK(!mc2::mods::selected(newCampaignDefaults().mods, "magic-gamesys-tweaks"));
     CHECK(rulesToPublish(true, newCampaignDefaults()) == GameRules{});
     // A default save writes no block.
     LogisticsMissionInfo info;
@@ -1026,8 +1048,41 @@ TEST_CASE("advanced: every knob defaults to stock and a stock ruleset is recogni
     CHECK(g.bvWeapon == 100); CHECK(g.bvArmor == 100); CHECK(g.bvStructure == 100); CHECK(g.bvExcess == 50);
     for (const Rule& r : kAdvancedRules) CHECK(r.lo <= getLong(g, r)); // the stock value is inside every range
     for (const Rule& r : kAdvancedRules) CHECK(getLong(g, r) <= r.hi);
-    static_assert(kAdvancedCount == 7);
+    CHECK(g.damageTaken == 100); CHECK(g.enemyAggression == 100);
+    static_assert(kAdvancedCount == 9);
     for (std::size_t i = 0; i < kAdvancedCount; ++i) CHECK(kAdvancedInfo[i].key == kAdvancedRules[i].key);
+}
+
+// ---- ACCESS-12 assists (DamageTaken, EnemyAggression): Advanced knobs, so single player only and saved with the campaign ----
+TEST_CASE("assists: stock leaves damage and aggression untouched, other values scale on the damage grid") {
+    for (const float d : {0.0f, 0.25f, 1.0f, 7.75f, 12.5f, 255.0f}) CHECK(assistDamageTaken(d, 100) == d);   // stock: the input, bit for bit
+    CHECK(assistAggressionScale(100) == 1.0f);
+    CHECK(assistDamageTaken(10.0f, 50) == 5.0f);
+    CHECK(assistDamageTaken(7.0f, 50) == 3.5f);
+    CHECK(assistDamageTaken(1.0f, 30) == 0.25f);       // 0.3 floors to the 0.25 grid
+    CHECK(assistDamageTaken(0.25f, 25) == 0.25f);      // a hit that did damage still does some
+    CHECK(assistDamageTaken(0.0f, 25) == 0.0f);
+    CHECK(assistDamageTaken(200.0f, 200) == 255.0f);   // the WeaponShotInfo range
+    CHECK(assistAggressionScale(50) == 0.5f);
+    CHECK(assistAggressionScale(200) == 2.0f);
+    for (const Rule& r : kAdvancedRules)
+        if (r.key == "DamageTaken" || r.key == "EnemyAggression") { CHECK(r.lo == 25); CHECK(r.hi == 200); }
+}
+
+TEST_CASE("assists: networked games play stock and a ruleset file carries them") {
+    GameRules g;
+    g.damageTaken = 50; g.enemyAggression = 75;
+    CHECK_FALSE(advancedIsStock(g));
+    const GameRules net = rulesToPublish(true, g);
+    CHECK(net.damageTaken == 100); CHECK(net.enemyAggression == 100);
+    CHECK(rulesToPublish(false, g).damageTaken == 50);
+    GameRules back; std::vector<std::string> changed, problems;
+    applyModRulesText(back, rulesetText(g), changed, problems);
+    CHECK(problems.empty());
+    CHECK(back.damageTaken == 50); CHECK(back.enemyAggression == 75);
+    resetAdvanced(g);
+    CHECK(g.damageTaken == 100); CHECK(g.enemyAggression == 100);
+    CHECK(rulesetText(GameRules{}).find("DamageTaken = 100") != std::string::npos);   // the ruleset documents the stock value
 }
 
 TEST_CASE("advanced: a ruleset file round-trips every rule and every knob") {
@@ -1086,13 +1141,14 @@ TEST_CASE("advanced: networked games publish stock knobs") {
 
 TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save carries none, a ruleset file reloads") {
     Unpublished guard;
-    const char* const knobKeys[] = {"RangeLaserShort", "RangePPCLong", "DamageScale", "HeatGeneration", "HeatDissipation", "BvWeapon", "BvArmor", "BvStructure", "BvExcess"};
+    const char* const knobKeys[] = {"RangeLaserShort", "RangePPCLong", "DamageScale", "HeatGeneration", "HeatDissipation", "BvWeapon", "BvArmor", "BvStructure", "BvExcess", "DamageTaken", "EnemyAggression"};
     const auto fileText = [](const std::filesystem::path& path) { std::ifstream f(path, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); };
 
     // Non-stock knobs: written to the save, restored on load over a stale stock campaign.
     GameRules custom = battleTechPreset();
     custom.weaponRange[rangeSlot(0, 0)] = 70; custom.weaponRange[rangeSlot(1, 2)] = 300; custom.damageScale = 75; custom.heatGeneration = 0; custom.heatDissipation = 250;
     custom.bvWeapon = 120; custom.bvArmor = 80; custom.bvStructure = 90; custom.bvExcess = 20;
+    custom.damageTaken = 50; custom.enemyAggression = 150;
     LogisticsMissionInfo withKnobs;
     withKnobs.setRules(custom);
     const std::string knobSave = saveToFile(withKnobs, "game_rules_adv_knobs");
@@ -1110,6 +1166,7 @@ TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save c
     CHECK(reloaded.getRules().heatGeneration == 0); CHECK(reloaded.getRules().heatDissipation == 250);
     CHECK(reloaded.getRules().bvWeapon == 120); CHECK(reloaded.getRules().bvArmor == 80);
     CHECK(reloaded.getRules().bvStructure == 90); CHECK(reloaded.getRules().bvExcess == 20);
+    CHECK(reloaded.getRules().damageTaken == 50); CHECK(reloaded.getRules().enemyAggression == 150);
     CHECK_FALSE(advancedIsStock(reloaded.getRules()));
 
     // A stock-knob save (page rules changed, even with the block forced by a running game) names no knob key.
@@ -1127,7 +1184,7 @@ TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save c
 
     // A ruleset file on disk: save, read back, load; the knobs come back and the file is also a valid mod rules file.
     const std::string rsPath = "game_rules_adv_ruleset.cfg";
-    { std::ofstream out(rsPath, std::ios::binary); out << rulesetText(custom); }
+    REQUIRE(mc2::io::writeRulesetFile(rsPath, rulesetText(custom)) == nullptr);
     GameRules loadedRules; std::vector<std::string> changed, problems;
     applyModRulesText(loadedRules, fileText(rsPath), changed, problems);
     std::remove(rsPath.c_str());
@@ -1256,4 +1313,29 @@ TEST_CASE("weapon ranges: reset to stock clears every range and a stock key set 
     for (int s = 0; s < kRangeSlots; ++s) { const auto key = rangeSlotKey(s); CHECK(findRangeSlot(key) == s); CHECK(findRangeSlot("GameRules" + key) == std::nullopt); }
     CHECK(findRangeSlot("rangelaserShort") == 0);   // keys are case-insensitive
     CHECK(findRangeSlot("RangeScale") == std::nullopt);
+}
+
+TEST_CASE("game rules: only a changed add-on layer needs a remount (rules switch in a running campaign)") {
+    CHECK_FALSE(mc2::mods::layerSelectionDiffers("compat-core", "compat-core"));
+    CHECK_FALSE(mc2::mods::layerSelectionDiffers("compat-core,magic-gamesys-tweaks", "magic-gamesys-tweaks,compat-core"));   // order is not a change
+    CHECK_FALSE(mc2::mods::layerSelectionDiffers("compat-core", "compat-core,@faster-weapons,@infinite-money"));   // built-in rows are live
+    CHECK(mc2::mods::layerSelectionDiffers("compat-core", "compat-core,magic-ballistic-weapons"));
+    CHECK(mc2::mods::layerSelectionDiffers("magic-gamesys-tweaks,compat-core", "compat-core"));
+    CHECK_FALSE(mc2::mods::layerSelectionDiffers("", "-"));
+}
+
+TEST_CASE("game rules: New Campaign opens vanilla for the stock campaign and on the Magic AI for a mod campaign") {
+    const GameRules never;   // a player who never chose: no remembered mods
+    const GameRules stockStart = newCampaignStart(never, true), modStart = newCampaignStart(never, false);
+    CHECK(stockStart.ai == 0);
+    CHECK_FALSE(mc2::mods::selected(stockStart.mods, "magic-ballistic-weapons"));
+    CHECK_FALSE(mc2::mods::selected(stockStart.mods, "magic-gamesys-tweaks"));
+    CHECK(modStart.ai == 1);
+    CHECK_FALSE(mc2::mods::selected(modStart.mods, "magic-ballistic-weapons"));   // the campaign's own mod brings what it needs
+    // A remembered choice keeps its mods but never carries the AI from the last campaign into the other kind.
+    GameRules chosen; chosen.mods = "magic-ballistic-weapons,compat-core"; chosen.ai = 1;
+    CHECK(newCampaignStart(chosen, true).ai == 0);
+    CHECK(mc2::mods::selected(newCampaignStart(chosen, true).mods, "magic-ballistic-weapons"));
+    chosen.ai = 0;
+    CHECK(newCampaignStart(chosen, false).ai == 1);
 }

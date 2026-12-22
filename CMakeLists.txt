@@ -10,7 +10,6 @@ include(cmake/Mc2Vcpkg.cmake)
 project(mc2 VERSION 0.1.4)
 include(cmake/Mc2WinResources.cmake)  # enable_language(RC) on Windows + mc2_add_win32_resources()
 include(cmake/Mc2PdbSlim.cmake)       # mc2_slim_pdb(): fresh PDB per link + stripped PDB for installs and releases
-
 # Shared compile cache: scripts/configure_ninja.py turns it ON by default (opt out: --no-compile-cache); the option itself defaults OFF.
 # sccache cannot cache a compile that writes the shared compiler PDB (/Zi + /Fd), so the cached tree swaps /Zi for /Z7 (debug info
 # lives in each .obj; the linker still writes mc2.pdb, symbolization verified 2026-11-05). Every other flag, the sim FP contract
@@ -56,24 +55,14 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND MC2_CXX_STANDARD EQUAL 23)
     set(CMAKE_CXX23_EXTENSION_COMPILE_OPTION "-std:c++23preview")
 endif()
 
-include(CMakeToolsHelpers OPTIONAL)
-
-# Set a default build type for single-configuration
-# CMake generators if no build type is set.
-#IF(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
-#   SET(CMAKE_BUILD_TYPE RelWithDebInfo)
-#ENDIF(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
-
-message("CMAKE library architecture: ${CMAKE_LIBRARY_ARCHITECTURE}")
-
-if("${CMAKE_SIZEOF_VOID_P}" EQUAL "8")
-	message(STATUS "Target is 64 bits")
-	set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB64_PATHS TRUE)
-else("${CMAKE_SIZEOF_VOID_P}" EQUAL "8")
-	message(STATUS "Target is 32 bits")
-endif("${CMAKE_SIZEOF_VOID_P}" EQUAL "8")
-
-set(CMAKE_EXPORT_COMPILE_COMMANDS "ON")
+message(STATUS "CMake library architecture: ${CMAKE_LIBRARY_ARCHITECTURE}")
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(STATUS "64-bit target")
+    set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB64_PATHS TRUE)
+else()
+    message(STATUS "32-bit target")
+endif()
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Normalize CMake module paths before they are inherited by try_compile()
 # projects. Raw Windows backslashes in generated scratch CMakeLists files can
@@ -89,8 +78,7 @@ endforeach()
 
 # may have to help find_package bydetting path to FindSDL3.cmake
 #set(SDL3_DIR "${CMAKE_PREFIX_PATH}/cmake")
-
-if(NOT MSVC)
+if (NOT MSVC)
     # CXX17-1 2026-05-24: removed dead -std=c++0x (project standard now set via
     # CMAKE_CXX_STANDARD 17 above; this branch is never reached on Windows builds).
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -ggdb")
@@ -98,24 +86,19 @@ if(NOT MSVC)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fpermissive>")
     endif()
-endif()
-# -Wno-unused-local-typedefs - to disable "typedef was ignored on this declaration"
+endif ()
 
-if(MSVC)
-	add_definitions(-DPLATFORM_WINDOWS)
-	add_definitions(-D_CRT_SECURE_NO_WARNINGS)
-	message("Compiling on M$ Windows")
-endif()
-
-# to support windows sln file generator as well
+if (MSVC)
+    add_definitions(-DPLATFORM_WINDOWS -D_CRT_SECURE_NO_WARNINGS)
+    message(STATUS "MSVC build")
+endif ()
+# Debug-only defines; also reach the Visual Studio generator.
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -D_ARMOR -D_DEBUG -DBUGLOG -DLAB_ONLY")
-#set(CMAKE_CXX_FLAGS_RELWITHDEBINFO" ${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -DSOME_STUFF")
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} /MTd /MP")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP")
     #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP -DWINDOWS_IGNORE_PACKING_MISMATCH")
-endif()
-
+endif ()
 # MSBuild always passes /Zc:inline (drops unreferenced inline/COMDAT functions at
 # compile time); CMake's Ninja+MSVC command line does not. Without it the Ninja
 # dev tree (build64-ninja) emits ~2x larger objects and linked code that differs
@@ -158,9 +141,9 @@ endif()
 # ---------------------------------------------------------------------------
 option(MC2_ASAN "Build with Windows AddressSanitizer (parallel dev build)" OFF)
 # MC2_TSAN: Linux clang ThreadSanitizer build (ENGINE-ARCH-01.2: the exact sim-worker / render-thread read set).
-# Run with: TSAN_OPTIONS="suppressions=<src>/tsan.supp:history_size=4" MC2_SIM_OVERLAP=1 MC2_SIM_EARLY_KICK=1 ./mc2 ...
+# Run with: TSAN_OPTIONS="suppressions=<src>/tools/box/tsan.supp:history_size=4" MC2_SIM_OVERLAP=1 ./mc2 ...
 # Engine allocations go to the CRT malloc (GameOS/gameos/mc2_alloc_backend.h) so TSan sees every malloc/free edge.
-option(MC2_TSAN "Build with clang -fsanitize=thread (Linux only; third-party suppressions in tsan.supp)" OFF)
+option(MC2_TSAN "Build with clang -fsanitize=thread (Linux only; third-party suppressions in tools/box/tsan.supp)" OFF)
 if(MC2_TSAN)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "MC2_TSAN needs clang on Linux (MSVC has no ThreadSanitizer)")
@@ -240,7 +223,6 @@ if(MC2_ASAN)
                CMAKE_SHARED_LINKER_FLAGS${_cfg} "${CMAKE_SHARED_LINKER_FLAGS${_cfg}}")
     endforeach()
 endif()
-
 add_definitions(-DUSE_ASSEMBLER_CODE=0)
 add_definitions(-DLINUX_BUILD)
 
@@ -261,7 +243,6 @@ if(NOT MC2_ASAN)
         add_compile_definitions(TRACY_TIMER_FALLBACK)
     endif()
 endif()
-
 set(CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO Release "")
 include(cmake/Mc2Zlib.cmake)
 find_package(SDL3 CONFIG REQUIRED)
@@ -282,11 +263,9 @@ message("SDL3 prefix: ${SDL3_PREFIX}")
 message(STATUS "Zlib ${ZLIB_VERSION_STRING}: ${ZLIB_LIBRARIES}")
 
 
-
-get_filename_component(COM_PATH1 "./GameOS/include" ABSOLUTE)
-get_filename_component(COM_PATH2 "./GameOS/gameos" ABSOLUTE)
-
-set(COMMON_INCLUDE_DIRS  ${COM_PATH1} ${COM_PATH2})
+get_filename_component(MC2_GAMEOS_INCLUDE_DIR "GameOS/include" ABSOLUTE)
+get_filename_component(MC2_GAMEOS_SRC_DIR "GameOS/gameos" ABSOLUTE)
+set(COMMON_INCLUDE_DIRS ${MC2_GAMEOS_INCLUDE_DIR} ${MC2_GAMEOS_SRC_DIR})
 # SDL's SDK also contains zlib headers; keep them paired with our zlib target.
 set(THIRDPARTY_INCLUDE_DIRS "$<TARGET_PROPERTY:ZLIB::ZLIB,INTERFACE_INCLUDE_DIRECTORIES>")
 foreach(MC2_PREFIX_PATH_ENTRY IN LISTS CMAKE_PREFIX_PATH)
@@ -303,7 +282,6 @@ if(NOT WIN32)
 endif()
 # Tracy headers resolve as <tracy/Tracy.hpp>
 list(APPEND THIRDPARTY_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/tracy")
-
 # ---------------------------------------------------------------------------
 # Track D — Assimp-backed FBX/GLB mech importer (vendored).
 #
@@ -415,7 +393,7 @@ endif()
 include(cmake/Mc2SimFpContract.cmake)
 
 add_subdirectory("./Gates" "./out/Gates")
-add_subdirectory("./mclib/" "./out/mclib")
+add_subdirectory(./mclib/ ./out/mclib)
 add_subdirectory("./3rdparty/basisu" "./out/3rdparty/basisu")
 add_subdirectory("./3rdparty/zstd" "./out/3rdparty/zstd")   # compressor-only, symbols renamed; linked into the asset viewer and unit tests only
 add_subdirectory("./RenderCore" "./out/RenderCore")
@@ -430,12 +408,12 @@ add_library(fx_native STATIC mclib/fx/fx_format.cpp mclib/fx/fx_catalog.cpp
 target_include_directories(fx_native PUBLIC "${CMAKE_SOURCE_DIR}/mclib")
 target_compile_features(fx_native PUBLIC cxx_std_23)
 add_subdirectory("./mclib/particles" "./out/mclib/particles")
-add_subdirectory("./mclib/mlr" "./out/mclib/mlr")
-add_subdirectory("./mclib/gosfx" "./out/mclib/gosfx")
-add_subdirectory("./mclib/stuff" "./out/mclib/stuff")
-add_subdirectory("./gui" "./out/gui")
+add_subdirectory(./mclib/mlr ./out/mclib/mlr)
+add_subdirectory(./mclib/gosfx ./out/mclib/gosfx)
+add_subdirectory(./mclib/stuff ./out/mclib/stuff)
+add_subdirectory(./gui ./out/gui)
 add_subdirectory("./Platform" "./out/Platform")
-add_subdirectory("./GameOS/gameos" "./out/GameOS/gameos")
+add_subdirectory(./GameOS/gameos ./out/GameOS/gameos)
 add_subdirectory("./tools/terrain_cook" "./out/tools/terrain_cook")
 if(MC2_RNG_TRACE)
     target_compile_definitions(gameos PRIVATE MC2_RNG_TRACE=1)
@@ -446,8 +424,7 @@ if(MC2_SIM_TRACE)
         target_compile_definitions(mclib PRIVATE MC2_SIM_TRACE_ABL=1)
     endif()
 endif()
-
-add_subdirectory("./GameOS/src" "./out/windows")
+add_subdirectory(./GameOS/src ./out/windows)
 if(MSVC)
     get_directory_property(_defs COMPILE_DEFINITIONS)
     list(REMOVE_ITEM _defs "$<$<CONFIG:RelWithDebInfo>:_MSVC_STL_HARDENING=1>")
@@ -482,38 +459,37 @@ if(ENABLE_MC2WEAPON_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2weapon_
     add_subdirectory("./tools/mc2weapon_gui" "./out/tools/mc2weapon_gui")
 endif()
 
-
-set(SOURCES 
-    "code/dw.cpp"
-    "code/mechcmd2.cpp"
+set(SOURCES
+    code/dw.cpp
+    code/mechcmd2.cpp
     "code/mechcmd2_cmdline.cpp"
     "code/mechcmd2_debugwins.cpp"
     "code/sim_render_hooks_install.cpp"
     "code/mechcmd2_frame.cpp"
     "code/game_editor.cpp"
     "code/artlry.cpp"
-    "code/bldng.cpp"
-    "code/carnage.cpp"
-    "code/collsn.cpp"
-    "code/comndr.cpp"
-    "code/contact.cpp"
+    code/bldng.cpp
+    code/carnage.cpp
+    code/collsn.cpp
+    code/comndr.cpp
+    code/contact.cpp
     # code/frame_jobs.cpp moved to mclib (LINK-CONFIG-FIX): mclib/msl.cpp
     # references g_isFrameJobsWorker, so the defining TU must live in mclib to
     # resolve EditRel/data_tools. Listing it here too would double-define it.
-    "code/gameobj.cpp"
-    "code/gate.cpp"
-    "code/goal.cpp"
+    code/gameobj.cpp
+    code/gate.cpp
+    code/goal.cpp
     "code/ground_contact_blob.cpp"
-    "code/group.cpp"
+    code/group.cpp
     "code/group_goals.cpp"
     "code/group_orders.cpp"
-    "code/gvehicl.cpp"
+    code/gvehicl.cpp
     "code/gvehicl_control.cpp"
     "code/gvehicl_move.cpp"
     "code/gvehicl_update.cpp"
     "code/gvehicl_weapons.cpp"
-    "code/light.cpp"
-    "code/mech.cpp"
+    code/light.cpp
+    code/mech.cpp
     "code/mech_damage.cpp"
     "code/mech_init.cpp"
     "code/mech_loadout.cpp"
@@ -523,7 +499,7 @@ set(SOURCES
     "code/mech_type.cpp"
     "code/mech_update.cpp"
     "code/mech_weapons.cpp"
-    "code/mover.cpp"
+    code/mover.cpp
     "code/mover_attack.cpp"
     "code/mover_chunks.cpp"
     "code/mover_combat.cpp"
@@ -531,17 +507,18 @@ set(SOURCES
     "code/mover_init.cpp"
     "code/mover_misc.cpp"
     "code/mover_path.cpp"
-    "code/objmgr.cpp"
+    code/objmgr.cpp
     "code/objmgr_io.cpp"
     "code/objmgr_update.cpp"
     "code/render_view.cpp"
     "code/objmgr_pick.cpp"
     "code/objmgr_misc.cpp"
-    "code/objtype.cpp"
+    code/objtype.cpp
     "code/unitprofile.cpp"
     "code/unitprofile_fit.cpp"
     "code/equipment_registry_engine.cpp"
     "code/package_chassis_registry.cpp"
+    "code/canon_variants.cpp"
     "code/chassis_layout.cpp"
     "code/logisticsvariant_package.cpp"
     "code/ui_profile_registry.cpp"
@@ -549,12 +526,12 @@ set(SOURCES
     "code/fire_executor_registry.cpp"
     "code/weapon_presentation_proof.cpp"
     "code/impact_presentation.cpp"
-    "code/team.cpp"
+    code/team.cpp
     "code/team_los.cpp"
     "code/los_kernel.cpp"
-    "code/terrobj.cpp"
+    code/terrobj.cpp
     "code/terrobj_position.cpp"
-    "code/turret.cpp"
+    code/turret.cpp
     "code/brain_special_dispatch.cpp"
     "code/brain_special_fsm_scan.cpp"
     "code/brain_special_vars.cpp"
@@ -575,11 +552,11 @@ set(SOURCES
     "code/warrior_queue.cpp"
     "code/warrior_state.cpp"
     "code/warrior_target.cpp"
-    "code/weaponbolt.cpp"
+    code/weaponbolt.cpp
     "code/weaponbolt_render.cpp"
     "code/missile_model.cpp"
     "code/weaponbolt_update.cpp"
-    "code/ablmc2.cpp"
+    code/ablmc2.cpp
     "code/ablmc2_camera.cpp"
     "code/ablmc2_misc.cpp"
     "code/ablmc2_objects.cpp"
@@ -588,9 +565,9 @@ set(SOURCES
     "code/ablmc2_roster.cpp"
     "code/ablmc2_repro.cpp"
     "code/ablmc2_state.cpp"
-    "code/gamecam.cpp"
+    code/gamecam.cpp
     "code/gamecam_bookmark.cpp"
-    "code/mission.cpp"
+    code/mission.cpp
     "code/sim_tick_cost.cpp"
     "code/mission_update_audit.cpp"
     "code/mission_movers.cpp"
@@ -599,20 +576,20 @@ set(SOURCES
     "code/startup_preload.cpp"
     "code/mission_init_parts.cpp"
     "code/mission_parts_archive.cpp"
-    "code/mission2.cpp"
+    code/mission2.cpp
     "code/sim_world_trace.cpp"
-    "code/objective.cpp"
+    code/objective.cpp
     "code/objective_flags.cpp"
     "code/objective_script_bridge.cpp"
     "code/objective_text.cpp"
-    "code/saveload.cpp"
+    code/saveload.cpp
     "code/saveload_load.cpp"
-    "code/trigger.cpp"
+    code/trigger.cpp
     "code/weather.cpp"
-    "gui/aanimobject.cpp"
-    "gui/aedit.cpp"
-    "code/attributemeter.cpp"
-    "code/controlgui.cpp"
+    gui/aanimobject.cpp
+    gui/aedit.cpp
+    code/attributemeter.cpp
+    code/controlgui.cpp
     "code/controlgui_hudtabs.cpp"
     "code/controlgui_render.cpp"
     "code/controlgui_objectives.cpp"
@@ -620,14 +597,14 @@ set(SOURCES
     "code/controlgui_vehicle.cpp"
     "code/controlgui_init.cpp"
     "code/controlgui_chat.cpp"
-    "code/forcegroupbar.cpp"
-    "code/gametacmap.cpp"
-    "code/infowindow.cpp"
-    "code/keyboardref.cpp"
-    "code/mechicon.cpp"
+    code/forcegroupbar.cpp
+    code/gametacmap.cpp
+    code/infowindow.cpp
+    code/keyboardref.cpp
+    code/mechicon.cpp
     "code/mechicon_package_hud.cpp"
     "code/icon_registry.cpp"
-    "code/missiongui.cpp"
+    code/missiongui.cpp
     "code/missiongui_diag.cpp"
     "code/missiongui_update.cpp"
     "code/missiongui_style.cpp"
@@ -643,97 +620,104 @@ set(SOURCES
     "code/tacticaloverview_state.cpp"
     "code/tacticaloverview.cpp"
     "code/gameplay_pick.cpp"
-    "code/mpconnectiontype.cpp"
-    "code/mpgamebrowser.cpp"
-    "code/mphostgame.cpp"
-    "code/mploadmap.cpp"
-    "code/mpparameterscreen.cpp"
+    code/mpconnectiontype.cpp
+    code/mpgamebrowser.cpp
+    code/mphostgame.cpp
+    code/mploadmap.cpp
+    code/mpparameterscreen.cpp
     "code/mpparameterscreen_players.cpp"
     "code/mpparameterscreen_update.cpp"
-    "code/mpsetuparea.cpp"
-    "code/optionsarea.cpp"
-    "code/optionsscreenwrapper.cpp"
-    "code/pausewindow.cpp"
+    code/mpsetuparea.cpp
+    code/optionsarea.cpp
+    code/optionsscreenwrapper.cpp
+    code/pausewindow.cpp
     "code/hudimguipanel.cpp"
     "code/hudtabregistry.cpp"
     "code/hud_imgui_font.cpp"
-    "code/prefs.cpp"
+    code/prefs.cpp
     "code/prefs_io.cpp"
-    "code/simplecamera.cpp"
-    "code/componentlistbox.cpp"
-    "code/loadscreen.cpp"
-    "code/logistics.cpp"
+    code/simplecamera.cpp
+    code/componentlistbox.cpp
+    code/loadscreen.cpp
+    code/logistics.cpp
     "code/logistics_begin.cpp"
-    "code/logisticscomponent.cpp"
-    "code/logisticsdata.cpp"
+    code/logisticscomponent.cpp
+    code/logisticsdata.cpp
     "code/logisticsdata_init.cpp"
     "code/logisticsdata_inventory.cpp"
     "code/logisticsdata_save.cpp"
+    "code/career_content.cpp"
     "code/logisticsdata_economy.cpp"
     "code/logisticsdata_availability.cpp"
     "code/logisticsdata_modify.cpp"
-    "code/logisticsdialog.cpp"
+    "code/logisticsdata_career.cpp"
+    code/logisticsdialog.cpp
     "code/gamerulesdialog.cpp"
-    "code/logisticsmech.cpp"
-    "code/logisticsmechdisplay.cpp"
-    "code/logisticsmechicon.cpp"
-    "code/logisticsmissioninfo.cpp"
+    code/career_dialog.cpp
+    code/logisticsmech.cpp
+    code/logisticsmechdisplay.cpp
+    code/logisticsmechicon.cpp
+    code/logisticsmissioninfo.cpp
     "code/logisticsmissioninfo_progress.cpp"
     "code/logisticsmissioninfo_query.cpp"
-    "code/logisticspilot.cpp"
-    "code/logisticspilotlistbox.cpp"
-    "gui/logisticsscreen.cpp"
-    "code/logisticsvariant.cpp"
+    code/logisticspilot.cpp
+    code/logisticspilotlistbox.cpp
+    gui/logisticsscreen.cpp
+    code/logisticsvariant.cpp
     "code/logisticsvariant_stats.cpp"
     "code/logistics_battle_value.cpp"
     "code/battle_value.cpp"
-    "code/mainmenu.cpp"
-    "code/mechbayscreen.cpp"
+    "code/battle_value_tiers.cpp"
+    code/mainmenu.cpp
+    "code/mods_window.cpp"
+    code/mechbayscreen.cpp
     "code/mechbayscreen_update.cpp"
     "code/mechbayscreen_mechs.cpp"
-    "code/mechlabscreen.cpp"
-    "code/mechlistbox.cpp"
-    "code/mechlopedia.cpp"
-    "code/mechpurchasescreen.cpp"
-    "code/missionbegin.cpp"
-    "code/missionbriefingscreen.cpp"
-    "code/missionresults.cpp"
-    "code/missionselectionscreen.cpp"
-    "code/mpprefs.cpp"
-    "code/pilotreadyscreen.cpp"
-    "code/pilotreviewarea.cpp"
-    "code/salvagemecharea.cpp"
-    "code/simplecomponentlistbox.cpp"
-    "code/gamesound.cpp"
-    "code/radio.cpp"
-    "code/movemgr.cpp"
-    "code/chatwindow.cpp"
-    "code/mpstats.cpp"
-    "code/mc2movie.cpp"
+    code/mechlabscreen.cpp
+    code/mechlistbox.cpp
+    code/mechlopedia.cpp
+    code/mechpurchasescreen.cpp
+    code/missionbegin.cpp
+    code/missionbriefingscreen.cpp
+    "code/autosave.cpp"
+    code/missionresults.cpp
+    code/missionselectionscreen.cpp
+    code/mpprefs.cpp
+    code/pilotreadyscreen.cpp
+    code/pilotreviewarea.cpp
+    code/salvagemecharea.cpp
+    code/simplecomponentlistbox.cpp
+    code/gamesound.cpp
+    code/radio.cpp
+    code/movemgr.cpp
+    code/chatwindow.cpp
+    code/mpstats.cpp
+    code/mc2movie.cpp
     "Platform/mc2video.cpp"
-    )
+)
 if(MC2_MULTIPLAYER)
     list(APPEND SOURCES "code/multplyr.cpp" "code/multplyr_send.cpp" "code/multplyr_handle.cpp")
 else()
     list(APPEND SOURCES "code/multplyr_null.cpp")
 endif()
-
-
-include_directories(${COMMON_INCLUDE_DIRS} "./mclib" "./gui" "./code" "./netlib")
+include_directories(
+    ${COMMON_INCLUDE_DIRS}
+    ./mclib
+    ./gui
+    ./code
+    ./netlib
+)
 include_directories(${THIRDPARTY_INCLUDE_DIRS})
-
 if(APPLE)
 	set(ADDITIONAL_LIBS ${CMAKE_DL_LIBS})
 elseif(NOT WIN32)
 	# atomic: clang/libc++ lowers 16-byte std::atomic (vk_upscalers.cpp, camera_matrix.cpp) to __atomic_*_16 calls.
 	set(ADDITIONAL_LIBS dl atomic)
-	message("Not win32 system")
-else()
-	# winmm for timeGetTime, maybe switch to GetTickCount to remove this dependency
+	message(STATUS "non-Windows build")
+else ()
+	# winmm provides timeGetTime; GetTickCount would drop it.
 	set(ADDITIONAL_LIBS winmm ws2_32 dbghelp psapi user32 shell32 ole32 windowscodecs uuid)
-endif()
-
-
+endif ()
 # Deploy fingerprint: embed git identity (sha/dirty/branch/build-time/worktree)
 # in the exe. Regenerated on every BUILD (not just configure) by the custom
 # target below; the script writes only-if-changed so no-op rebuilds stay no-op.
@@ -846,7 +830,6 @@ if(MC2_IMGUI)
     # imgui + gui_runtime symbols resolve at mc2 link; no target_link_libraries
     # needed here for a static-lib-only target in a subdirectory.
 endif()
-
 target_link_libraries(mc2
     FFmpegLGPL::avformat
     FFmpegLGPL::avcodec
@@ -878,8 +861,8 @@ endforeach()
 install(FILES ${FFmpegLGPL_RUNTIME_DLLS} DESTINATION ".")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(PROGRAMS scripts/run-mc2-linux.sh DESTINATION "." RENAME run-mc2 COMPONENT LinuxBeta)
-    install(FILES EULA.txt license.txt LICENSES.md THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
-    install(DIRECTORY licenses DESTINATION "." COMPONENT LinuxBeta)
+    install(FILES release/notices/EULA.txt license.txt release/notices/LICENSES.md release/notices/THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
+    install(DIRECTORY release/licenses DESTINATION "." COMPONENT LinuxBeta)
 endif()
 
 # crashpad_handler(.exe) is the out-of-process minidump writer; it must sit next to mc2(.exe).
@@ -972,7 +955,7 @@ if(MC2_ASAN)
 endif()
 
 add_subdirectory("./res" "./out/res")
-# The shipped string table (res/libmain.cpp includes test_scripts/res_conv/strings.res.cpp) holds Windows-1252
+# The shipped string table (res/libmain.cpp includes res/res_conv/strings.res.cpp) holds Windows-1252
 # bytes inside string literals; reading it as UTF-8 would corrupt them, so mc2res_64 keeps the ANSI source charset.
 if(MSVC AND TARGET mc2res_64)
     get_target_property(_res_opts mc2res_64 COMPILE_OPTIONS)
@@ -1156,6 +1139,7 @@ if(MC2_BUILD_TESTS)
         tests/unit/test_combat_retirement_seam.cpp tests/unit/test_movepath_save_padding.cpp
         tests/unit/test_brain_save_policy_seam.cpp
         tests/unit/test_warrior_pilot_codec.cpp
+        tests/unit/test_mission_input_guard.cpp
         tests/unit/test_object_texture_tier.cpp
         tests/unit/test_objtype_init_failure.cpp
         tests/unit/test_abl_magic_compat.cpp tests/unit/test_mech_loadout_stock.cpp

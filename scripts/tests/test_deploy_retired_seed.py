@@ -56,14 +56,23 @@ def test_retired_seed_hashes_match_real_blobs():
     import hashlib
     import subprocess
     repo = Path(__file__).resolve().parents[2]
-    seed = Path("G:/mc2-installs/_lean-seed")
+    seed = Path("D:/mc2-installs/_lean-seed")
     checked = 0
-    for rel, digest in dp.RETIRED_SEED_PAYLOAD.items():
-        known = set()
-        ref = "mech-pbr-retexture-final" if rel.startswith("data/textures/mech_pbr/") else "c43ed3a2b^"
-        r = console_child.run_console(subprocess.run, ["git", "show", f"{ref}:{rel}"], cwd=repo, capture_output=True)
-        if r.returncode == 0:
-            known.add(hashlib.sha256(r.stdout).hexdigest())
+    # one `git cat-file --batch` for all of them, not one `git show` each
+    names = [("mech-pbr-retexture-final" if rel.startswith("data/textures/mech_pbr/") else "c43ed3a2b^") + ":" + rel for rel in dp.RETIRED_SEED_PAYLOAD]
+    out = console_child.run_console(subprocess.run, ["git", "cat-file", "--batch"], cwd=repo, capture_output=True, input="\n".join(names).encode()).stdout
+    blobs, at = [], 0
+    for name in names:   # "<oid> blob <size>\n<bytes>\n", or "<name> missing\n"
+        end = out.index(b"\n", at)
+        head, at = out[at:end].split(b" "), end + 1
+        if head[-1] == b"missing":
+            blobs.append(None)
+        else:
+            blobs.append(out[at:at + int(head[-1])])
+            at += int(head[-1]) + 1
+    assert at == len(out)
+    for (rel, digest), blob in zip(dp.RETIRED_SEED_PAYLOAD.items(), blobs, strict=True):
+        known = set() if blob is None else {hashlib.sha256(blob).hexdigest()}
         if (seed / rel).is_file():
             known.add(dp.sha256_file(seed / rel))
         if not known:

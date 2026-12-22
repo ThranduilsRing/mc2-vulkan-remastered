@@ -2,7 +2,7 @@
 
 py -3 tools/assets/replace.py spec hangar
 py -3 tools/assets/replace.py search wirefence
-py -3 tools/assets/replace.py package hangar --candidate G:/mc2-assets/candidates/foo.glb --id modern-hangar
+py -3 tools/assets/replace.py package hangar --candidate E:/mc2-assets/candidates/foo.glb --id modern-hangar
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from tools.assets.common import (INSTALL_ROOT, OUT_ROOT, Mesh, bounds, output_pa
     parse_tgl, stock_install, texture_image, transform_normals, write_json)
 from tools.assets.candidates import Candidate, load_candidate
 
-CANDIDATES = Path("G:/mc2-assets/candidates")
+CANDIDATES = Path("E:/mc2-assets/candidates")
 
 
 def select(data, selection):

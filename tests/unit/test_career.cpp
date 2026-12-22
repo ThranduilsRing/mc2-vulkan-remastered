@@ -2,10 +2,14 @@
 // Everything below goes through the REAL FitIniFile (disk parse and write), not a stand-in.
 #include "doctest.h"
 #include "career_archive.h"
+#include "career_travel.h"
 #include "inifile.h"
 #include <cstdio>
+#include <format>
 #include <fstream>
 #include <iterator>
+#include <algorithm>
+#include <string>
 
 using namespace mc2::career;
 
@@ -45,12 +49,105 @@ std::string replaceOnce(std::string text, const std::string& from, const std::st
     const auto at = text.find(from); REQUIRE(at != std::string::npos);
     return text.replace(at, from.size(), to);
 }
+// What a load keeps of an unreadable [Career] block, and the next save with the career inactive (the production load/save pair).
+struct Kept { std::string raw; bool lost = false; };
+Kept capture(FitIniFile& f) { auto raw = captureRaw(f); return raw ? Kept{std::move(*raw), false} : Kept{{}, true}; }
+Save resave(FitIniFile& f, const Kept& k) { return save(f, State{}, k.raw, k.lost); }
+// The [Career] body exactly as written to `bytes` (after its header line, up to the next block), found without the archive code.
+std::string careerBody(const std::string& bytes, const char* nextBlock) {
+    const auto head = bytes.find("[Career]\r\n"); REQUIRE(head != std::string::npos);
+    const auto from = head + 10, to = bytes.find(nextBlock, from); REQUIRE(to != std::string::npos);
+    return bytes.substr(from, to - from);
+}
+// Plain FIT lines, at least `size` bytes of them.
+std::string padLines(std::size_t size) {
+    std::string pad;
+    for (long i = 0; pad.size() < size; ++i) pad += std::format("l Pad{} = {}\r\n", i, i);
+    return pad;
+}
+// The caller's side of a settle (LogisticsData::settleCareer): pay the contract's own delta into the ledger once, then mirror it.
+// Here the ledger is the career's own mirror (no logistics in a unit test).
+bool payAndSettle(State& s, long id) { return s.settle(id, s.funds + s.settlementDelta()); }
 State rosterCompany() {
     State s; REQUIRE(s.start("Test Company", 100000));
     s.pilots.push_back({"pilot-a", 0}); s.pilots.push_back({"pilot-b", 2});
     s.mechs.push_back({"mech-a", "pilot-a", 0}); s.mechs.push_back({"mech-b", "", 1});
+    s.completed = {"acb_carver_01", "acb_carver_02"};
     return s;
 }
+// The same block as an older (v1) build wrote it: no Order / Completed lines, Version 1.
+std::string asV1(const std::string& v2) {
+    const auto at = v2.find("l Order = "); REQUIRE(at != std::string::npos);
+    const auto end = v2.find("FITend", at);
+    return replaceOnce(v2.substr(0, at) + (end == std::string::npos ? std::string{} : v2.substr(end)), "l Version = 2", "l Version = 1");
+}
+}
+
+TEST_CASE("Career v2: order and the won-mission list survive a real FIT round trip") {
+    State company = rosterCompany();
+    company.order = Order::random;
+    const auto bytes = build("v2_rt", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
+    CHECK(bytes.find("l Version = 2") != std::string::npos);
+    State back;
+    withFile("v2_rtr", bytes, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
+    CHECK(back.order == Order::random);
+    CHECK(back.completed == company.completed);
+    const auto again = build("v2_rt2", [&](FitIniFile& f) { REQUIRE(save(f, back, "") == Save::wrote); });
+    CHECK(again == bytes);   // write(read(x)) == x
+}
+
+TEST_CASE("Career travel: a jump survives a save v2 round trip; a reload keeps the location, day and funds") {
+    State company = rosterCompany();
+    const auto route = *findRoute(company.location, "glassmere");
+    REQUIRE(travelRefusal(company, "glassmere", company.funds).empty());
+    REQUIRE(travel(company, "glassmere", company.funds - route.cost));
+    const auto bytes = build("travel_rt", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
+    State back;
+    withFile("travel_rtr", bytes, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
+    CHECK(back.location == "glassmere");
+    CHECK(back.day == company.day);
+    CHECK(back.funds == company.funds);
+    CHECK(valid(back));
+    const auto again = build("travel_rt2", [&](FitIniFile& f) { REQUIRE(save(f, back, "") == Save::wrote); });
+    CHECK(again == bytes);
+}
+
+TEST_CASE("Career v2: a v1 block (career B saves) still reads, as campaign order with nothing completed") {
+    State company = rosterCompany();
+    company.completed.clear();
+    const auto v1 = asV1(build("v1_src", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); }));
+    CHECK(v1.find("Order") == std::string::npos);
+    State back; back.order = Order::random;
+    withFile("v1_r", v1, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
+    CHECK(back.order == Order::campaign);
+    CHECK(back.completed.empty());
+    CHECK(back.company == "Test Company");
+    CHECK(back.pilots.size() == 2);
+    // The next save upgrades it to v2.
+    const auto upgraded = build("v1_up", [&](FitIniFile& f) { REQUIRE(save(f, back, "") == Save::wrote); });
+    CHECK(upgraded.find("l Version = 2") != std::string::npos);
+}
+
+TEST_CASE("Career v2: settle records a won mission once; a loss records nothing") {
+    State s; REQUIRE(s.start("Rec Company", 50000));
+    CatalogGenerator generator(catalog);
+    REQUIRE(s.accept(generator.offers(s).at(0)));
+    REQUIRE(s.launch(catalog[0]));
+    REQUIRE(s.finish(s.contract->id, {false, 0}));
+    REQUIRE(payAndSettle(s, s.contract->id));
+    CHECK(s.completed.empty());
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(s.accept(generator.offers(s).at(0)));
+        REQUIRE(s.launch(catalog[0]));
+        REQUIRE(s.finish(s.contract->id, {true, 0}));
+        REQUIRE(payAndSettle(s, s.contract->id));
+    }
+    CHECK(s.completed == std::vector<std::string>{"fixture_mission"});
+    CHECK(valid(s));
+    State dup = s; dup.completed.push_back("fixture_mission");
+    CHECK_FALSE(valid(dup));
+    State badOrder = s; badOrder.order = static_cast<Order>(5);
+    CHECK_FALSE(valid(badOrder));
 }
 
 TEST_CASE("Career: finish settle save accept second contract, through a real FIT file") {
@@ -58,18 +155,18 @@ TEST_CASE("Career: finish settle save accept second contract, through a real FIT
     CatalogGenerator generator(catalog);
     REQUIRE(company.accept(generator.offers(company).at(0)));
     const auto id = company.contract->id;
-    CHECK_FALSE(company.settle(id));
+    CHECK_FALSE(payAndSettle(company, id));
     REQUIRE(company.launch(catalog[0]));
     REQUIRE(company.finish(id, {true, 3000}));
     // Interrupted at debrief: save, reload, settle, save, reload.
     const auto first = build("loop1", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
     State restored;
     withFile("loop1r", first, [&](FitIniFile& f) { REQUIRE(read(f, restored) == Read::ok); });
-    REQUIRE(restored.settle(id));
+    REQUIRE(payAndSettle(restored, id));
     CHECK(restored.funds == 122000);
     CHECK(restored.day == 1);
     CHECK(restored.reputation == 1);
-    CHECK_FALSE(restored.settle(id));
+    CHECK_FALSE(payAndSettle(restored, id));
     const auto second = build("loop2", [&](FitIniFile& f) { REQUIRE(save(f, restored, "") == Save::wrote); });
     State again;
     withFile("loop2r", second, [&](FitIniFile& f) { REQUIRE(read(f, again) == Read::ok); });
@@ -77,14 +174,36 @@ TEST_CASE("Career: finish settle save accept second contract, through a real FIT
     CHECK(again.pilots.at(1).readyDay == 2);
     CHECK(again.mechs.at(0).pilot == "pilot-a");
     CHECK(again.mechs.at(1).pilot.empty());
-    CHECK_FALSE(again.settle(id));
+    CHECK_FALSE(payAndSettle(again, id));
     REQUIRE(again.accept(generator.offers(again).at(0)));
     CHECK(again.contract->id == id + 1);
     REQUIRE(again.launch(catalog[0]));
     REQUIRE(again.finish(id + 1, {false, 5000}));
-    REQUIRE(again.settle(id + 1));
+    REQUIRE(payAndSettle(again, id + 1));
     CHECK(again.funds == 117000);
     CHECK(again.reputation == 0);
+}
+
+TEST_CASE("Career: a save taken in debrief reloads in debrief and settles exactly once, funds equal to the ledger") {
+    // Astra HIGH (312 r3): MissionResults::end() autosaves at debrief; the load must hand the player the settle step, not a lost contract.
+    State company = rosterCompany();
+    CatalogGenerator generator(catalog);
+    REQUIRE(company.accept(generator.offers(company).at(0)));
+    const auto id = company.contract->id;
+    REQUIRE(company.launch(catalog[0]));
+    REQUIRE(company.finish(id, {true, 3000}));
+    long ledger = company.funds;   // the logistics C-bills the career mirrors
+    const auto bytes = build("debrief_reload", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
+    State loaded;
+    withFile("debrief_reloadr", bytes, [&](FitIniFile& f) { REQUIRE(read(f, loaded) == Read::ok); });
+    CHECK(loaded.phase == Phase::debrief);
+    CHECK(loaded.funds == ledger);
+    const long delta = loaded.settlementDelta();
+    ledger += delta;   // the ledger is paid once ...
+    REQUIRE(loaded.settle(id, ledger));
+    CHECK(loaded.funds == ledger);   // ... and the mirror equals it
+    CHECK_FALSE(loaded.settle(id, ledger + delta));   // a second settle is refused: no double payout
+    CHECK(loaded.funds == ledger);
 }
 
 TEST_CASE("Career: an inactive career writes nothing (a no-career save is byte-identical)") {
@@ -102,7 +221,10 @@ TEST_CASE("Career: an unreadable block never fails the load, is kept raw, and is
     const State company = rosterCompany();
     const auto good = build("bad_good", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
     const std::vector<std::pair<const char*, std::string>> damaged{
-        {"future version", replaceOnce(good, "l Version = 1", "l Version = 2")},
+        {"future version", replaceOnce(good, "l Version = 2", "l Version = 3")},
+        {"old version", replaceOnce(good, "l Version = 2", "l Version = 0")},
+        {"bad order", replaceOnce(good, "l Order = 0", "l Order = 7")},
+        {"duplicate win", replaceOnce(good, "st Completed1 = \"acb_carver_02\"", "st Completed1 = \"acb_carver_01\"")},
         {"negative count", replaceOnce(good, "l PilotCount = 2", "l PilotCount = -1")},
         {"missing key", replaceOnce(good, "l Funds = 100000", "l Fundz = 100000")},
         {"dangling pilot", replaceOnce(good, "st MechPilot0 = \"pilot-a\"", "st MechPilot0 = \"nobody\"")},
@@ -114,7 +236,9 @@ TEST_CASE("Career: an unreadable block never fails the load, is kept raw, and is
         std::string raw;
         withFile("bad_r", bytes, [&](FitIniFile& f) {
             CHECK(read(f, state) == Read::bad);
-            raw = captureRaw(f);
+            const auto kept = capture(f);
+            CHECK_FALSE(kept.lost);
+            raw = kept.raw;
         });
         CHECK(state.company == "untouched");          // transactional: nothing half-applied
         REQUIRE_FALSE(raw.empty());
@@ -125,9 +249,52 @@ TEST_CASE("Career: an unreadable block never fails the load, is kept raw, and is
         State viaResave;
         withFile("bad_rr", resaved, [&](FitIniFile& f) { CHECK(read(f, viaResave) == Read::bad); });   // still unreadable, not "healed" or dropped
         std::string raw2;
-        withFile("bad_rc", resaved, [&](FitIniFile& f) { raw2 = captureRaw(f); });
+        withFile("bad_rc", resaved, [&](FitIniFile& f) { raw2 = capture(f).raw; });
         CHECK(raw2 == raw);
     }
+}
+
+TEST_CASE("Career: a small unreadable block survives a large block after it") {
+    const State company = rosterCompany();
+    const auto bytes = replaceOnce(build("big_after", [&](FitIniFile& f) {
+        REQUIRE(save(f, company, "") == Save::wrote);
+        REQUIRE(f.writeBlock("Padding") == 13);
+        const auto pad = padLines(3u << 20);
+        REQUIRE(f.write(reinterpret_cast<unsigned char*>(const_cast<char*>(pad.data())), pad.size()) == static_cast<long>(pad.size()));
+    }), "l Version = 2", "l Version = 3");
+    const std::string original = careerBody(bytes, "[Padding]");
+    Kept kept;
+    withFile("big_after_r", bytes, [&](FitIniFile& f) {
+        State state;
+        CHECK(read(f, state) == Read::bad);
+        kept = capture(f);
+    });
+    CHECK_FALSE(kept.lost);
+    CHECK(kept.raw == original);                       // every original byte, compared with the file, not with another capture
+    const auto resaved = build("big_after_w", [&](FitIniFile& f) { CHECK(resave(f, kept) == Save::kept_raw); });
+    CHECK(careerBody(resaved, "FITend") == original);
+}
+
+TEST_CASE("Career: an unreadable block too large to keep is never silently dropped by the next save") {
+    const State company = rosterCompany();
+    // An unknown-version career body past the keep bound: the load cannot keep it, so the next save must refuse rather than omit it.
+    const auto bytes = replaceOnce(build("big_body", [&](FitIniFile& f) {
+        REQUIRE(save(f, company, "") == Save::wrote);
+        const auto pad = padLines(maxRawBytes + 1);
+        REQUIRE(f.write(reinterpret_cast<unsigned char*>(const_cast<char*>(pad.data())), pad.size()) == static_cast<long>(pad.size()));
+    }), "l Version = 2", "l Version = 3");
+    Kept kept;
+    withFile("big_body_r", bytes, [&](FitIniFile& f) {
+        State state;
+        CHECK(read(f, state) == Read::bad);
+        kept = capture(f);
+    });
+    CHECK(kept.raw.empty());
+    Save outcome = Save::wrote;
+    build("big_body_w", [&](FitIniFile& f) { outcome = resave(f, kept); });
+    CHECK(outcome != Save::nothing);                   // the save that would replace the only copy is refused
+    CHECK(outcome != Save::wrote);
+    CHECK(outcome != Save::kept_raw);
 }
 
 TEST_CASE("Career: invariants are checked before the first byte is written") {
@@ -167,9 +334,9 @@ TEST_CASE("Career: mutators keep the state inside what the archive accepts") {
     REQUIRE(s.launch(catalog[0]));
     REQUIRE(s.finish(1, {true, 0}));
     s.reputation = maxReputation;
-    CHECK_FALSE(s.settle(1));                           // a settle that would pass the archive bound is refused
+    CHECK_FALSE(payAndSettle(s, 1));                           // a settle that would pass the archive bound is refused
     s.reputation = 0;
-    REQUIRE(s.settle(1));
+    REQUIRE(payAndSettle(s, 1));
     CHECK(valid(s));
 }
 
@@ -186,4 +353,26 @@ TEST_CASE("Career: catalog offers filter approval and fingerprint, and rotate de
     CHECK(CatalogGenerator(all).offers(board)[0].source.mission == "one");
     CHECK(CatalogGenerator(std::span(&reduxPreview, 1)).offers(board).empty());   // the preview source is unapproved with no fingerprint
     CHECK(CatalogGenerator(all).offers(State{}).empty());                         // phase gate
+}
+
+// SAVE-SPECIAL-AREA-STRIDE-1216 (Fable save review M2). Production pin, RED on base: LogisticsData::save logged an invalid career
+// and returned 0, so saveStaged replaced the previous save with one that has no [Career] block.
+TEST_CASE("Career: LogisticsData::save refuses the whole save when the career is invalid") {
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/code/logisticsdata_save.cpp", std::ios::binary);
+    REQUIRE(in.good());
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const size_t at = src.find("case mc2::career::Save::invalid:");
+    REQUIRE(at != std::string::npos);
+    const size_t end = src.find("case ", at + 5);
+    const size_t dflt = src.find("default:", at);
+    const std::string arm = src.substr(at, std::min(end, dflt) - at);
+    CHECK(arm.find("return BAD_WRITE_ERR") != std::string::npos);
+    CHECK(arm.find("break") == std::string::npos);
+    // The quicksave embeds the logistics FIT: its writer must fail the staged save on that error, not ignore it.
+    std::ifstream q(std::string(MC2_REPO_ROOT) + "/code/saveload.cpp", std::ios::binary);
+    REQUIRE(q.good());
+    const std::string qs((std::istreambuf_iterator<char>(q)), std::istreambuf_iterator<char>());
+    CHECK(qs.find("\tLogisticsData::instance->save(tmpSaveFile);") == std::string::npos);
+    CHECK(qs.find("logisticsResult = LogisticsData::instance->save(tmpSaveFile)") != std::string::npos);
+    CHECK(qs.find("&& logisticsResult == 0") != std::string::npos);
 }

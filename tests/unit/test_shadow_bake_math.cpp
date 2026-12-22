@@ -8,6 +8,7 @@
 #include "../../shaders/vulkan/include/shadow_bake_common.glsl"
 
 #include <algorithm>
+#include <cstring>
 
 #include <cmath>
 
@@ -274,6 +275,25 @@ TEST_CASE("Shadow preset dimensions bound potato resident memory") {
     CHECK(window.texels==2048); CHECK(window.texelWorld>0);
 }
 
+TEST_CASE("Shadow quality live apply: Medium/High switch live, Low needs a restart (PERF-09)") {
+    using namespace mc2shadow;
+    static_assert(liveShadowDecision(2,2)==LiveShadowDecision::None);
+    static_assert(liveShadowDecision(2,1)==LiveShadowDecision::Apply);
+    static_assert(liveShadowDecision(1,2)==LiveShadowDecision::Apply);
+    static_assert(liveShadowDecision(2,0)==LiveShadowDecision::NeedsRestart);
+    static_assert(liveShadowDecision(0,1)==LiveShadowDecision::NeedsRestart);
+    const int startOption=shadowQualityOption();
+    const uint32_t startGen=shadowQualityGeneration();
+    const auto& medium=adoptShadowQuality(1);
+    CHECK(shadowQualityOption()==1); CHECK(medium.level==1); CHECK(shadowQuality().maskCap==8192);
+    CHECK(shadowQualityGeneration()==startGen+1);
+    adoptShadowQuality(2);
+    CHECK(shadowQuality().level==2); CHECK(shadowQuality().maskCap==12288);
+    CHECK(shadowQualityGeneration()==startGen+2);
+    adoptShadowQuality(startOption);   // leave the process-wide state as the other cases found it
+    CHECK(shadowQualityOption()==startOption);
+}
+
 TEST_CASE("shadow bake dirty tiles: aborted batches requeue until uploads commit") {
     DirtyQueue q; q.reset(4); q.add({{0, 0}, {1, 1}});
     for (int failure = 0; failure < 3; ++failure) {
@@ -358,4 +378,124 @@ TEST_CASE("q2 ledger admits the 16384x8192 BC6H HDRI mip chain plus its staging 
     const uint64_t live = budget - chain - chain / 2;
     CHECK(gpuFits(budget, live, 0, chain));
     CHECK_FALSE(gpuFits(budget, live, chain, chain));
+}
+
+TEST_CASE("shadow bake: a lowered ridge keeps its old reach (terrain edit == fresh load)") {
+    std::vector<float> grid(9 * 9, 0.0f);
+    grid[4 + 4 * 9] = 1024.0f;   // the old ridge, still in the baked snapshot
+    CHECK(heightPatchOldTop(grid, 9, 1, 3, 3, 5, 5) == doctest::Approx(1024.0f));
+    CHECK(heightPatchOldTop(grid, 9, 1, 0, 0, 2, 2) == doctest::Approx(0.0f));
+    std::vector<float> fine(33 * 33, 0.0f);
+    fine[16 + 16 * 33] = 512.0f;   // 4x finer grid: coarse vertex 4 maps to fine 16
+    CHECK(heightPatchOldTop(fine, 33, 4, 4, 4, 4, 4) == doctest::Approx(512.0f));
+}
+
+TEST_CASE("shadow bake: both bake products see a height patch") {
+    struct P { int x0, y0, x1, y1; };
+    std::vector<P> store{{1, 2, 3, 4}}, mirror;
+    auto take = [&] { std::vector<P> o; o.swap(store); return o; };
+    const auto normal = claimHeightPatches<P>(false, mirror, &mirror, take);
+    CHECK(normal.size() == 1);
+    std::vector<P> unused;
+    const auto treeFree = claimHeightPatches<P>(true, mirror, nullptr, [&] { return unused; });
+    REQUIRE(treeFree.size() == 1);
+    CHECK(treeFree[0].x1 == 3);
+    CHECK(mirror.empty());
+}
+
+TEST_CASE("shadow bake: a failed bake is retried with unchanged inputs") {
+    BakeRetryGate gate;
+    CHECK_FALSE(gate.blocked(7, 7, 10));
+    gate.fail(7, 7, 10);
+    CHECK(gate.blocked(7, 7, 11));
+    CHECK_FALSE(gate.blocked(8, 7, 11));                      // changed inputs ask again at once
+    CHECK_FALSE(gate.blocked(7, 7, 10 + kBakeRetryEpochs));   // unchanged inputs ask again after the backoff
+    gate.clear();
+    CHECK_FALSE(gate.blocked(7, 7, 11));
+}
+
+TEST_CASE("shadow bake: late alpha changes the bake key input") {
+    CHECK(bakeAlphaMode(true, false, false) != bakeAlphaMode(true, true, false));
+    CHECK(bakeAlphaMode(false, false, false) == bakeAlphaMode(false, true, false));
+    CHECK(bakeAlphaMode(true, false, true) == 0);
+}
+
+TEST_CASE("shadow bake: a one-frame alpha dropout does not change the bake key input") {
+    uint32_t held = 0;
+    held = holdAlphaMode(held, bakeAlphaMode(true, false, false));   // opaque fallback
+    held = holdAlphaMode(held, bakeAlphaMode(true, true, false));    // alpha arrives: key changes once
+    const uint32_t withAlpha = held;
+    held = holdAlphaMode(held, bakeAlphaMode(true, false, false));   // residency drops the array for a frame
+    CHECK(held == withAlpha);
+    held = holdAlphaMode(held, bakeAlphaMode(true, true, false));
+    CHECK(held == withAlpha);
+}
+
+TEST_CASE("shadow bake: a held alpha key never bakes opaque while the array is down") {
+    CHECK(deferBakeForAlpha(2u, true, false, false, true));
+    CHECK_FALSE(deferBakeForAlpha(2u, true, true, false, true));    // array back: bake proceeds
+    CHECK_FALSE(deferBakeForAlpha(1u, true, false, false, true));   // never reached alpha: the opaque fallback is the key
+    CHECK_FALSE(deferBakeForAlpha(2u, true, false, true, true));    // map has no alpha array
+    CHECK_FALSE(deferBakeForAlpha(2u, false, false, false, true));  // no casters
+}
+
+TEST_CASE("shadow bake: a cold bake with the array down keys as opaque, not as the held alpha mode") {
+    CHECK_FALSE(deferBakeForAlpha(2u, true, false, false, false));  // nothing published: bake, do not leave the map unshadowed
+    CHECK(keyAlphaMode(2u, 1u, false) == 1u);                       // cold: the opaque fallback keeps its own key
+    CHECK(keyAlphaMode(2u, 1u, true) == 2u);                        // published: the held key stands
+    CHECK(keyAlphaMode(2u, 2u, false) == 2u);                       // array present: alpha key
+    CHECK(keyAlphaMode(0u, 0u, false) == 0u);
+}
+
+TEST_CASE("shadow bake: a dirty batch is retired after a full frame ring") {
+    CHECK(incRetireEpochs(3) >= 3);
+}
+
+TEST_CASE("shadow island: a 1x1 placeholder never serves a real map request") {
+    CHECK_FALSE(parkedShadowIslandServes(1, true, 4096));
+    CHECK(parkedShadowIslandServes(1, true, 1));
+    CHECK(parkedShadowIslandServes(2048, false, 4096));
+    CHECK_FALSE(parkedShadowIslandServes(4096, false, 2048));
+}
+
+namespace {
+// A field with cliffs (so the visual cliff filter fires) over a coarse grid; the visual fine grid is 4x denser.
+void checkRegionRecompute(bool visual, int px0, int py0, int px1, int py1, float blend) {
+    const int cs = 17, fs = (cs - 1) * 4 + 1;
+    std::vector<float> coarse(cs * cs), fine(fs * fs);
+    for (int y = 0; y < cs; ++y) for (int x = 0; x < cs; ++x) coarse[y * cs + x] = float((x * 37 + y * 11) % 29) * 6.0f;
+    for (int y = 0; y < fs; ++y) for (int x = 0; x < fs; ++x) fine[y * fs + x] = float((x * 13 + y * 7) % 23) * 9.0f + ((x / 6 + y / 5) % 2 ? 60.0f : 0.0f);
+    const int side = visual ? fs : cs;
+    const std::span<const float> fineSrc(fine);
+    auto grid = maskHeightGrid(visual ? fineSrc : std::span<const float>(coarse), side, side - 1, visual, coarse, blend);
+    for (int y = py0; y <= py1; ++y) for (int x = px0; x <= px1; ++x) coarse[y * cs + x] += 40.0f + float(x + y);
+    const auto source = visual ? fineSrc : std::span<const float>(coarse);
+    const auto full = maskHeightGrid(source, side, side - 1, visual, coarse, blend);
+    maskHeightRegion(grid, source, side, visual, coarse, blend, heightPatchTexels(px0, py0, px1, py1, side, visual));
+    CHECK(grid.size() == full.size());
+    CHECK(std::memcmp(grid.data(), full.data(), full.size() * sizeof(float)) == 0);
+}
+}  // namespace
+
+TEST_CASE("shadow bake: a region recompute is bit-identical to the full height grid") {
+    checkRegionRecompute(false, 5, 6, 9, 8, 1.0f);
+    checkRegionRecompute(false, 0, 0, 16, 16, 1.0f);
+    checkRegionRecompute(true, 5, 6, 9, 8, 1.0f);
+    checkRegionRecompute(true, 5, 6, 9, 8, 0.6f);
+    checkRegionRecompute(true, 0, 0, 3, 3, 1.0f);
+    checkRegionRecompute(true, 13, 12, 16, 16, 0.6f);
+    checkRegionRecompute(true, 8, 8, 8, 8, 1.0f);
+}
+
+TEST_CASE("shadow bake: the edit tracker is exact only when every patch was claimed") {
+    HeightEditTracker t;
+    t.reset(10);
+    CHECK(t.exactFor(10));
+    t.add(4, 5, 6, 7); t.add(2, 9, 3, 12);
+    CHECK_FALSE(t.exactFor(10));
+    CHECK(t.exactFor(12));
+    CHECK_FALSE(t.exactFor(13));   // a patch the store counted but nobody claimed: recompute in full
+    CHECK((t.x0 == 2 && t.y0 == 5 && t.x1 == 6 && t.y1 == 12));
+    t.reset(12);
+    CHECK((t.exactFor(12) && !t.any));
 }

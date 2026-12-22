@@ -35,7 +35,7 @@ Pipeline seed (Windows cut; always present: recorded by the cut itself unless yo
   MC2_RELEASE_NO_SEED=1     explicit opt-out: ship without a seed (and drop any stale seed from the install).
 
 Remastered Trees (optional):
-  MC2_RELEASE_TREE_PACK=<dir>  the cooked tree pack (manifest.json + GLB/KTX2, e.g. G:/mc2-release-inputs/tree-maker-2/pack-v2); staged under
+  MC2_RELEASE_TREE_PACK=<dir>  the cooked tree pack (manifest.json + GLB/KTX2, e.g. E:/mc2-live/release-inputs/tree-maker-2/pack-v2); staged under
                             data/tree_maker with the repo's mapping.json and verified by release_asset_guard. Unset = no pack in the zips.
 
 Mission Editor (Windows cut; always built here):
@@ -64,10 +64,10 @@ if [ "$(uname -s)" = Darwin ]; then
     cp "$DEPLOY/mc2" "$DEPLOY/crashpad_handler" "$STAGE/"
     mkdir -p "$STAGE/shaders/vulkan" "$OUTDIR"
     cp "$DEPLOY"/shaders/vulkan/*.spv "$STAGE/shaders/vulkan/"
-    cp "$REPO/RELEASE_README_MACOS.md" "$STAGE/README.md"
-    cp "$REPO/CREDITS.txt" "$REPO/license.txt" "$REPO/EULA.txt" \
-       "$REPO/LICENSES.md" "$REPO/THIRD_PARTY_NOTICES.md" "$STAGE/"
-    cp -r "$REPO/licenses" "$STAGE/"
+    cp "$REPO/release/RELEASE_README_MACOS.md" "$STAGE/README.md"
+    cp "$REPO/license.txt" "$REPO/release/notices/CREDITS.txt" "$REPO/release/notices/EULA.txt" \
+       "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$STAGE/"
+    cp -r "$REPO/release/licenses" "$STAGE/licenses"
     ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
     exit 0
 fi
@@ -127,7 +127,11 @@ if [ -n "$PRIOR_ZIPS" ]; then
     DEPLOY="$LANE_DIR/lane"
 fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
-    echo "DEPLOY contains packed overrides. Stage the unpacked release inputs before cutting zips."
+    # A deployed install carries the pinned 6.5 GB paks/loose.mc2pak (scripts/pak-pin.json). A full cut would have to re-split it into
+    # <= 1900 MiB release paks (pack_assets.pack_release_loose) to fit GitHub's 2 GiB asset cap, and the pinned pak is never rewritten
+    # (owner 12-17). The cut that reuses paks byte-for-byte is the incremental one (MC2_RELEASE_PRIOR_ZIPS, release_incremental stage_paks).
+    echo "DEPLOY contains packed overrides (the pinned loose.mc2pak). A full cut would re-split that pak; cut incrementally with"
+    echo "MC2_RELEASE_PRIOR_ZIPS (paks reused byte-for-byte) or stage the unpacked release inputs."
     exit 1
 fi
 
@@ -293,7 +297,7 @@ for pack, needed in (('magic-ballistic-weapons', 'data/objects/compbas.csv'), ('
         target = engine / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / name, target)
-shutil.copyfile(repo / 'THIRD_PARTY_NOTICES.txt', engine / 'THIRD_PARTY_NOTICES.txt')
+shutil.copyfile(repo / 'release/notices/THIRD_PARTY_NOTICES.txt', engine / 'THIRD_PARTY_NOTICES.txt')
 PY
 
 # ---------- gamedata (packed into mc2-base-ptN.zip) ----------
@@ -303,7 +307,7 @@ PY
 echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
-# MC2_RELEASE_TREE_PACK=<cooked tree pack dir> (e.g. G:/mc2-release-inputs/tree-maker-2/pack-v2) ships the Remastered Trees under
+# MC2_RELEASE_TREE_PACK=<cooked tree pack dir> (e.g. E:/mc2-live/release-inputs/tree-maker-2/pack-v2) ships the Remastered Trees under
 # data/tree_maker (an incremental cut stages it in the lane step above). Unset = the release carries no pack.
 if [ -n "${MC2_RELEASE_TREE_PACK:-}" ] && [ -z "$PRIOR_ZIPS" ]; then
     py -3.14 "$REPO/scripts/release_incremental.py" tree-pack --pack "$MC2_RELEASE_TREE_PACK" --dest "$STAGE/gamedata"
@@ -405,7 +409,7 @@ if [ -z "$PRIOR_ZIPS" ] && [ -d "$SRCDATA/art_4x_gpu" ]; then
 fi
 
 # ---------- interface remaster (loose data/art TGAs in mc2-base-ptN.zip) ----------
-# Owner-made 4x tiles from G:/mc2-release-inputs/ui-remaster-4x/<set> (loading, menu; MC2_RELEASE_UI_DIR overrides the root), sha-pinned in
+# Owner-made 4x tiles from E:/mc2-live/release-inputs/ui-remaster-4x/<set> (loading, menu; MC2_RELEASE_UI_DIR overrides the root), sha-pinned in
 # scripts/release-ui-remaster-<set>.sha256. The incremental cut stages them in release_incremental.py content.
 if [ -z "$PRIOR_ZIPS" ]; then
     py -3 -c "import sys, os, pathlib; sys.path.insert(0, sys.argv[1]); import release_packer as p; p.stage_ui_remaster_sets(pathlib.Path(sys.argv[2]))" "$REPO/scripts" "$STAGE"
@@ -447,6 +451,17 @@ fi
 (cd "$STAGE/engine/shaders/vulkan" && sha256sum -- *.spv) > "$STAGE/engine/shaders/vulkan/SPV-MANIFEST.txt"
 # Pipeline seed: ships beside the shaders, tied to this exe. A manifest from another build fails the cut (it would be ignored at runtime).
 rm -f "$STAGE/engine/shaders/vulkan/pipeline_recipes.seed"
+# An incremental lane has no loose/stock paks (release_incremental SKIP_BASE; stage_paks put the verified ones in the stage), so the seed
+# recording and the precook below, which both play the lane, would mount empty FSTs and die on the first read (lane 711). Hardlink the staged
+# paks into the lane until the precook is done (no pak copy or rewrite).
+LANE_PAKS=()
+if [ -n "$PRIOR_ZIPS" ]; then
+    mkdir -p "$DEPLOY/paks"
+    for pak in loose.mc2pak stock.mc2pak pack-manifest.json; do
+        ln "$STAGE/gamedata/paks/$pak" "$DEPLOY/paks/$pak" || { echo "[lane] FAIL: cannot hardlink the staged $pak into the lane"; exit 1; }
+        LANE_PAKS+=("$DEPLOY/paks/$pak")
+    done
+fi
 if [ "$SEED_MANIFEST" = "AUTO" ]; then
     SEED_MANIFEST="$(mktemp -d)/pipeline_recipes.bin"
     py -3 "$REPO/tools/record_pipeline_seed.py" --install "$DEPLOY" --out "$SEED_MANIFEST" || { echo "[seed] FAIL: could not record the seed (needs a GPU on this machine); set MC2_RELEASE_NO_SEED=1 to ship without one"; exit 1; }
@@ -460,7 +475,7 @@ git -C "$REPO" archive HEAD $(grep -v '^#' "$REPO/scripts/release_importer_files
 # zip-only player can follow every page. Tracked files only, from one list, so build output and local junk cannot enter.
 git -C "$REPO" archive --prefix=modkit/ HEAD $(grep -v '^#' "$REPO/scripts/release_modkit_files.txt") | tar -x --exclude='.git*' -C "$STAGE/engine"
 cp "$REPO/scripts/release_modkit_start_here.txt" "$STAGE/engine/modkit/START-HERE.txt"
-cp "$REPO/CREDITS.txt" "$STAGE/engine/"
+cp "$REPO/release/notices/CREDITS.txt" "$STAGE/engine/"
 if [ -d "$DEPLOY/assets" ]; then
     cp -r "$DEPLOY/assets" "$STAGE/engine/"
 fi
@@ -478,9 +493,9 @@ fi
 # the REPO tree (canonical, reviewed content) — NOT from the deploy's mods/
 # dir, which accumulates local/third-party mods that must never leak into a
 # public zip. mods/dist (packed .mc2mod artifacts) is build output, excluded.
-echo "[engine] staging examples (examples/mods/) outside active mods/"
+echo "[engine] staging examples (mods/examples/ in the repo, examples/mods/ in the zip) outside active mods/"
 mkdir -p "$STAGE/engine/examples/mods"
-for moddir in "$REPO"/examples/mods/*/; do
+for moddir in "$REPO"/mods/examples/*/; do
     [ -d "$moddir" ] || continue
     modname="$(basename "$moddir")"
     [ "$modname" = "dist" ] && continue
@@ -514,6 +529,7 @@ if [ "${MC2_RELEASE_NO_PRECOOK:-0}" != "1" ]; then
     # Static sources the pack does NOT list are reported ("left raw"): they ship as before and show up in the proof as an uncooked class.
     py -3.14 "$REPO/tools/precook_pack.py" prune --pack "$STAGE/engine/precooked.mc2pc" --root "$STAGE/gamedata" || { echo "[precook] FAIL: prune"; exit 1; }
 fi
+rm -f "${LANE_PAKS[@]}"
 py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/engine"
 py -3 - "$REPO" "$STAGE/engine" <<'PY'
 import sys
@@ -578,7 +594,7 @@ from release_packer import archive_symbols
 from test_release_zip_install import exe_fingerprint
 
 try:
-    archive_symbols(engine, repo / "build64-ninja", output, Path("G:/mc2-crashes"),
+    archive_symbols(engine, repo / "build64-ninja", output, Path("E:/mc2-live/crashes"),
                     exe_fingerprint.extract(engine / "mc2.exe")["sha"])
 except (OSError, ValueError) as exc:
     sys.exit(f"[symbols] FAIL: {exc}")

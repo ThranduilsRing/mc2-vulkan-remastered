@@ -19,10 +19,15 @@ from contextlib import ExitStack
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from smoke_lib import host_lease, nofocus, deploy_lease
 from smoke_lib.runner import FORCED_ENV, SOFT_ENV, POPPED_ENV, unregistered_ambient
+
+
+COMPLETE_TICK_CAP = 108000  # 1 h at 30 Hz: a failure limit for --complete-mission, never a target
+COMPLETE_TIMEOUT = 5400
 
 
 def read_trace(path: Path) -> tuple[dict[int, tuple[str, ...]], list[str]]:
@@ -39,7 +44,7 @@ def read_trace(path: Path) -> tuple[dict[int, tuple[str, ...]], list[str]]:
 
 
 def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat: bool = False,
-                   max_extra: int = 2) -> dict:
+                   max_extra: int = 2, require_commands: bool = True, roster: int = 0) -> dict:
     a, commands_a = read_trace(host / "session.trace")
     b, commands_b = read_trace(client / "session.trace")
     expected = forced or ticks
@@ -52,13 +57,23 @@ def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat
         raise ValueError(f"first divergent tick: {different[:1]}; expected {forced or 'none'}")
     commands_a = [line for line in commands_a if int(line.split()[1]) <= common]
     commands_b = [line for line in commands_b if int(line.split()[1]) <= common]
-    if commands_a != commands_b or not commands_a:
+    if commands_a != commands_b or (require_commands and not commands_a):
         raise ValueError("peer command traces differ or no scripted orders were applied")
     for peer in (host, client):
         text = (peer / "session.trace").read_text(encoding="utf-8", errors="replace")
         marker = f"[MP_DESYNC] tick={forced} "
         if (forced and marker not in text) or (not forced and "[MP_DESYNC]" in text):
             raise ValueError(f"unexpected/missing desync verdict in {peer}")
+    if roster:
+        for slot, peer in enumerate((host, client)):
+            marker = f"OWNERSHIP slot={slot} mover={0 if slot else roster // 2} rejected"
+            if marker not in (peer / "session.trace").read_text(encoding="utf-8", errors="replace"):
+                raise ValueError(f"missing ownership reject row in {peer}: {marker}")
+    if roster:
+        for slot, peer in enumerate((host, client)):
+            text = (peer / "session.trace").read_text(encoding="utf-8", errors="replace")
+            if f"GROUP slot={slot} group={slot} move" not in text:
+                raise ValueError(f"missing group order row in {peer}")
     rng_states = len({a[tick][-1] for tick in range(1, expected + 1)})
     evidence = []
     if combat:
@@ -72,11 +87,22 @@ def compare_traces(host: Path, client: Path, ticks: int, forced: int = 0, combat
             evidence.append(counts)
     return {"ticks": expected, "equal_ticks": common - bool(forced), "rng_states": rng_states,
             "combat": evidence, "uncompared_tail_ticks": [len(a) - common, len(b) - common],
-            "commands": len(commands_a), "first_divergent_tick": forced or None}
+            "commands": len(commands_a), "roster": roster, "first_divergent_tick": forced or None}
 
 
-def fixture_orders(slot: int, ticks: int, forced: int, combat: bool = False) -> list[str]:
+def fixture_orders(slot: int, ticks: int, forced: int, combat: bool = False, roster: int = 0) -> list[str]:
     script = ["0 0 delay 1"] if slot else []
+    if roster:
+        # Co-op two lances (moverOwner halves): host owns units [0, n/2), client the rest. Each side orders its own
+        # half and one unit of the other half is rejected.
+        half = roster // 2
+        script.append(f"0 {0 if slot else half} reject")
+        for tick in range(0, ticks - 4, 300):
+            # GAMEPLAY-05.3 s3: each side commands its lance through its commander group (group number = slot).
+            script.append(f"{tick} {slot} gmove {2400 + (tick // 300 % 4) * 50} {-2000 - slot * 400}")
+        if forced and slot:
+            script.append(f"{forced} 0 desync")
+        return script
     script.append(f"0 {1 - slot} reject")
     if combat:
         # Stock mc2_01 bandit mechs, identified by authored Part ID.
@@ -95,7 +121,7 @@ def fixture_orders(slot: int, ticks: int, forced: int, combat: bool = False) -> 
 
 def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
                timeout: int, rendered: bool, logs: ExitStack, address: str = "127.0.0.1", combat: bool = False,
-               wall_clock: bool = False, lobby: bool = False):
+               wall_clock: bool = False, lobby: bool = False, roster: int = 0):
     root = Path(directory)
     env = os.environ.copy()
     for key in unregistered_ambient(env):
@@ -123,6 +149,8 @@ def peer_start(install: str, directory: str, slot: int, port: int, ticks: int,
             "--duration", str(ticks // 30 + 10 if wall_clock else timeout), "--ticks", str(ticks),
             "--host" if slot == 0 else "--join", f"{address}:{port}",
             "--mp-user-dir", str(root)]
+    if roster:
+        argv += ["--mp-roster", str(roster)]
     if not rendered:
         argv.append("--headless")
     if lobby:
@@ -220,22 +248,34 @@ def parser():
     ap.add_argument("--kill-peer", choices=("host", "client", "both"))
     ap.add_argument("--kill-tick", type=int, default=600)
     ap.add_argument("--combat", action="store_true")
+    ap.add_argument("--roster", type=int, default=0, help="co-op: top Team 0 up to N movers (even, 4..16); host orders the first half, client the second")
     ap.add_argument("--lobby", action="store_true", help="drive the rendered 1080p loopback lobby widgets")
     ap.add_argument("--wall-clock", action="store_true", help="normal clock, at least 900 ticks, assert 30 Hz +/-5%%")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--ticks", type=int)
     ap.add_argument("--port", type=int)
-    ap.add_argument("--timeout", type=int, default=1200)
+    ap.add_argument("--timeout", type=int, default=None, help="wall seconds (default 1200; 5400 with --complete-mission)")
     ap.add_argument("--render", choices=("none", "host", "client", "both"), default="none")
     ap.add_argument("--force-desync", type=int, default=0)
     ap.add_argument("--win-after-sec", type=float, default=0,
                     help="Linux pair: both peers end the mission (deterministic soak win) after this much scenario time; --ticks is only the cap")
+    ap.add_argument("--complete-mission", action="store_true",
+                    help="Linux pair: run to a natural mission end with strict terminal evaluation; --ticks and --timeout are failure caps only")
+    ap.add_argument("--host-orders", type=Path, help="orders file for the host peer (--complete-mission)")
+    ap.add_argument("--client-orders", type=Path, help="orders file for the client peer (--complete-mission)")
+    ap.add_argument("--orders-plan", type=Path, help="JSON order plan resolved against the mission's objectives (scripts/mp_orders; --complete-mission)")
+    ap.add_argument("--mission-fit", type=Path, help="mission .fit the plan resolves against (default: the install's data/missions)")
+    ap.add_argument("--seed", type=int, default=12345, help="MC2_RNG_SEED for both peers")
     return ap
 
 
 def arguments(argv=None, *, combat_ticks=18000, lobby_ticks=18000):
     ap = parser()
     args = ap.parse_args(argv)
+    if args.timeout is None:
+        args.timeout = COMPLETE_TIMEOUT if args.complete_mission else 1200
+    if args.ticks is None and args.complete_mission:
+        args.ticks = COMPLETE_TICK_CAP
     if args.ticks is None:
         args.ticks = lobby_ticks if args.lobby else combat_ticks if args.combat else 18000
     if args.port is None:
@@ -277,7 +317,7 @@ def run_role(args, out):
     slot = 0 if args.role == "host" else 1
     peer = out / ("host" if slot == 0 else "client")
     peer.mkdir(parents=True, exist_ok=False)
-    (peer / "orders.txt").write_text("\n".join(fixture_orders(slot, args.ticks, args.force_desync, args.combat)) + "\n")
+    (peer / "orders.txt").write_text("\n".join(fixture_orders(slot, args.ticks, args.force_desync, args.combat, args.roster)) + "\n")
     proc = None
     try:
         with ExitStack() as logs:
@@ -287,7 +327,7 @@ def run_role(args, out):
                 host_lease.acquire("mp LAN role proof", timeout_s=120)
                 logs.callback(host_lease.release)
             proc = peer_start(str(args.install), str(peer), slot, args.port, args.ticks,
-                              args.timeout, args.render != "none", logs, args.address, args.combat)
+                              args.timeout, args.render != "none", logs, args.address, args.combat, roster=args.roster)
             rc = proc.wait(timeout=args.timeout)
             if rc != (3 if args.force_desync else 0):
                 raise ValueError(f"role exited {rc}; see peer logs")
@@ -312,7 +352,7 @@ def run_pair(args, out, kill_peer=None):
     installs = [args.install, args.client_install]
     for slot, directory in enumerate(peers):
         directory.mkdir()
-        script = fixture_orders(slot, args.ticks, args.force_desync, args.combat)
+        script = fixture_orders(slot, args.ticks, args.force_desync, args.combat, args.roster)
         (directory / "orders.txt").write_text("\n".join(script) + "\n", encoding="utf-8")
     processes = []
     started = time.monotonic()
@@ -341,7 +381,7 @@ def run_pair(args, out, kill_peer=None):
                         time.sleep(0.05)
                 rendered = args.render == "both" or args.render == ("host" if slot == 0 else "client")
                 processes.append(peer_start(str(installs[slot]), str(directory), slot, args.port + (0 if args.lobby else slot),
-                    args.ticks, args.timeout, rendered, logs, args.address, args.combat, args.wall_clock, args.lobby))
+                    args.ticks, args.timeout, rendered, logs, args.address, args.combat, args.wall_clock, args.lobby, args.roster))
             offsets = [0, 0]
             while any(proc.poll() is None for proc in processes):
                 now = time.monotonic()
@@ -422,7 +462,7 @@ def run_pair(args, out, kill_peer=None):
                     compared = min(len(read_trace(peer / "session.trace")[0]) for peer in peers)
                     if not args.combat and compared < args.ticks:
                         raise ValueError("wall-clock run did not reach the required tick count")
-                result = compare_traces(*peers, compared, args.force_desync, args.combat, 12 if args.wall_clock else 2)
+                result = compare_traces(*peers, compared, args.force_desync, args.combat, 12 if args.wall_clock else 2, roster=args.roster)
                 if args.wall_clock:
                     rates = [(last[0] - first[0]) / (last[1] - first[1]) if last[1] > first[1] else 0
                              for first, last in progress]
@@ -444,8 +484,9 @@ def run_pair(args, out, kill_peer=None):
                         raise ValueError("unexpected stop during wall-clock proof")
             if args.loss and shim.dropped == 0:
                 raise ValueError("loss injection did not drop a datagram")
-            if args.render != "none" and not any(out.rglob("*.png")):
-                raise ValueError("requested off-screen capture is missing")
+            missing = missing_captures(args.render, peers, killed)
+            if missing:
+                raise ValueError("requested off-screen capture is missing: " + ", ".join(missing))
             result.update(result="PASS", graceful_shutdown=True)
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         result = {"result": "FAIL", "error": str(error)}
@@ -472,15 +513,33 @@ def run_pair(args, out, kill_peer=None):
     return result
 
 
+def missing_captures(render: str, peers, killed=None) -> list[str]:
+    """Peer directories selected by --render that hold no PNG (the peer killed by the fault run is exempt)."""
+    wanted = {"host": (0,), "client": (1,), "both": (0, 1)}.get(render, ())
+    return [peers[slot].name for slot in wanted if slot != killed and not any(peers[slot].rglob("*.png"))]
+
+
+def linux_only_options(args) -> list[str]:
+    """Options only the Linux pair runner implements; here they would be silently ignored."""
+    used = [flag for flag, on in (("--complete-mission", args.complete_mission), ("--host-orders", args.host_orders),
+                                  ("--client-orders", args.client_orders), ("--orders-plan", args.orders_plan),
+                                  ("--mission-fit", args.mission_fit)) if on]
+    return used
+
+
 def main() -> int:
     args = arguments()
+    refused = linux_only_options(args)
+    if refused:
+        print("run_mp_loopback_proof: " + ", ".join(refused) + " only supported by run_mp_pair_linux.py (not implemented here)", file=sys.stderr)
+        return 2
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=args.compare_only or args.role != "both")
     directions = ["client", "host"] if args.kill_peer == "both" else [args.kill_peer]
     if args.compare_only:
         try:
             runs = [dict(result="PASS", **compare_traces(args.out / "session/host", args.out / "session/client",
-                         args.ticks, args.force_desync, args.combat))]
+                         args.ticks, args.force_desync, args.combat, roster=args.roster))]
         except (ValueError, OSError) as error:
             runs = [dict(result="FAIL", error=str(error))]
     elif args.role != "both":

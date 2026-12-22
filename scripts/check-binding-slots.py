@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Vulkan GLSL descriptor census and explicit native C++/GLSL lockstep.
+"""Vulkan descriptor census and explicit native C++/shader lockstep.
 
 Expand local includes per stage; compare four live mech buffer layout records with
 shader set/binding/type. Reject same-stage (set, binding) collisions across ALL
 descriptor types. Cross-stage checks belong to check-vulkan-bindings.py.
-Slang layouts are covered by separate contracts. See binding-slot-occupancy.md.
+Use the logical Vulkan stage name for both source languages.
 """
 import argparse
 import json
@@ -178,13 +178,20 @@ def rt_sun_variants(root):
     return out
 
 
+def stages(root):
+    for path, rel in walk(root, [GLSL_DIR], GLSL_EXT + tuple(ext + ".slang" for ext in GLSL_EXT)):
+        yield path, rel.removesuffix(".slang")
+
+
 def scan_glsl(root):
     """Census live Vulkan stages, including their buffer, sampler and image declarations."""
     defines, blocks, seen_blocks = {}, [], set()
     rt_variants = rt_sun_variants(root)
     variants = []
-    for p, rel in walk(root, [GLSL_DIR], GLSL_EXT):
-        if not rel.endswith((".vert", ".frag", ".comp", ".tesc", ".tese", ".geom")):
+    for p, rel in stages(root):
+        if p.endswith(".slang"):
+            variants.append((p, rel, {}, ("MC2_RT_SUN_SHADOWS", "VFX_INDEXED", "MECH_PREVIEW",
+                                            "TERRAIN_OVERLAY_RECEIVER", "MC2_TERRAIN_RT_TREE_RECEIVER")))
             continue
         # The plain compile has no ray-traced sun shadow; each RT variant adds its own -D defines.
         variants.append((p, rel, {}, ("MC2_RT_SUN_SHADOWS",)))
@@ -194,6 +201,26 @@ def scan_glsl(root):
         text = '\n'.join(line for line, _, _ in lines)
         states = macro_states(lines, defs0, absent)
         branch_paths = compute_branch_paths(text)
+        for m in RE_SLANG_BINDING.finditer(text):
+            binding, desc_set, kind, elem, name = m.groups()
+            line = text.count("\n", 0, m.start()) + 1
+            local_defs = states[line]
+            if local_defs is None:
+                continue
+            slot = macro_value(binding, local_defs)
+            descriptor_set = macro_value(desc_set, local_defs)
+            if slot is None or descriptor_set is None:
+                raise ValueError(f"unresolved Vulkan set/binding in {rel}: {m.group(0)}")
+            _, source, source_line = lines[line - 1]
+            typ = "uniform" if kind == "ConstantBuffer" else "buffer" if "Buffer" in kind else kind
+            # The overlay vertex stage reads only the TerrainFrameUBO matrix prefix.
+            role = SLANG_BUFFER_ROLES.get(elem, elem if typ == "uniform" else name)
+            if role == "uH_heights":
+                role = "heights"
+            blocks.append({"file": rel, "line": source_line,
+                           "source": os.path.relpath(source, root).replace(os.sep, "/"),
+                           "kind": kind, "block": role, "var": name, "type": typ, "binding_token": str(slot),
+                           "set": descriptor_set, "std": None, "branch": branch_paths.get(line, {})})
         for m in RE_GLSL_BLOCK.finditer(text):
             layout, kind, block, resource = m.groups()
             bm = RE_BINDING_IN_LAYOUT.search(layout)
@@ -212,7 +239,7 @@ def scan_glsl(root):
             std = RE_STD.search(layout)
             entry = {"file": rel, "line": source_line,
                      "source": os.path.relpath(source, root).replace(os.sep, '/'), "kind": kind,
-                     "block": resource or block, "type": block if resource else kind,
+                     "block": resource or block, "var": resource or block, "type": block if resource else kind,
                      "binding_token": str(slot), "set": descriptor_set,
                      "std": ("std" + std.group(1)) if std else None,
                      "branch": branch_paths.get(line, {})}
@@ -221,6 +248,14 @@ def scan_glsl(root):
                 seen_blocks.add(key)
                 blocks.append(entry)
     return defines, blocks
+
+
+RE_SLANG_BINDING = re.compile(
+    r"\[\[\s*vk::binding\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*\]\]\s*"
+    r"(?:(?:readonly|globallycoherent)\s+)?(\w+)\s*(?:<\s*([^;]+?)\s*>)?\s+(\w+)\s*(?:\[[^]]*\])?\s*;")
+# Slang element type -> the GLSL block role the C++ layout census names.
+SLANG_BUFFER_ROLES = {"OverlayFrame": "TerrainFrameUBO", "MechFrameUBO": "MechFrameUBO", "GpuMechInstance": "InstanceBuffer",
+                    "GpuMechBone": "BoneBuffer", "ObjectLights": "LightsData"}
 
 
 def native_lockstep(root, blocks):
@@ -240,7 +275,8 @@ def native_lockstep(root, blocks):
         match = re.search(rf'\bb\[{index}\]\.binding\s*=\s*(\d+)\s*;\s*'
                           rf'b\[{index}\]\.descriptorType\s*=\s*VK_DESCRIPTOR_TYPE_(\w+)', source)
         sites = [b for b in blocks if b["file"] in
-                 ("shaders/vulkan/mech_tier1.vert", "shaders/vulkan/mech_tier1.frag")
+                 ("shaders/vulkan/mech_tier1.vert", "shaders/vulkan/mech_tier1.frag",
+                  "shaders/vulkan/mech_tier1.vert.slang", "shaders/vulkan/mech_tier1.frag.slang")
                  and b["block"] == role]
         expected_type = {"UNIFORM_BUFFER_DYNAMIC": "uniform",
                          "STORAGE_BUFFER_DYNAMIC": "buffer",
@@ -288,7 +324,7 @@ def main():
             v, _ = resolve_token(b["binding_token"], glsl_defs, {})
             key = (b["set"], v)
             for prev in seen.get(key, []):
-                if (prev["block"], prev["type"]) == (b["block"], b["type"]):
+                if (prev["block"], prev["type"], prev["var"]) == (b["block"], b["type"], b["var"]):
                     continue  # same block re-declared (e.g. include) — fine
                 if mutually_exclusive(prev["branch"], b["branch"]):
                     warns.append(
@@ -323,7 +359,7 @@ def main():
         "fails": fails,
         "warns": warns,
         "occupancy": {k: occ[k] for k in sorted(occ)},
-        "stages": sorted(rel for _, rel in walk(root, [GLSL_DIR], GLSL_EXT)),
+        "stages": sorted(rel for _, rel in stages(root)),
     }
 
     if args.json:
@@ -333,7 +369,7 @@ def main():
     if not args.quiet:
         print("[check-binding-slots] GPU-BINDING-SLOTS-LOCKSTEP-1")
         print(f"  native layout pairs    : {pair_count}")
-        print(f"  GLSL bound blocks     : {len(blocks)}")
+        print(f"  Vulkan bound blocks     : {len(blocks)}")
         for w in warns:
             print(f"  WARN: {w}")
         for fl in fails:

@@ -20,7 +20,7 @@ I have also removed nearly every legacy dependency onto the latest versions. Ess
 I started this as a remaster but really would like it to be the start of an "openBattletech" engine. 
 
 
-![MechCommander 2 Remastered](screenshots/hero.png)
+![MechCommander 2 Remastered](docs/images/hero.png)
 
 **[Download the latest release](https://github.com/ThranduilsRing/mc2-opengl-remastered/releases/latest)**: a self-contained install. Run `mc2-launcher.exe`.
 
@@ -64,7 +64,7 @@ Playing:
 
 - Windows 10 or 11, 64-bit
 - A GPU and current driver supporting Vulkan 1.2 with descriptor indexing, timeline semaphores, buffer device address, dynamic rendering and synchronization2. Unsupported devices fail at startup.
-- About 6 GB of disk space. See [RELEASE_README.md](RELEASE_README.md) for the release zip list and install steps.
+- About 6 GB of disk space. See [RELEASE_README.md](release/RELEASE_README.md) for the release zip list and install steps.
 
 Building:
 
@@ -106,7 +106,7 @@ Versions are those pinned in the tree. SDL3 comes from `3rdparty/vcpkg.json`; ev
 | SMAA, CMAA2, FSR 1, AMD FidelityFX API | FidelityFX SDK v1.1.4 | Anti-aliasing and upscaling (FSR 3.1 upscaler DLL loaded at runtime) | Bundled (`3rdparty/`) |
 | RenderDoc in-app API header | pinned | Frame captures | Bundled (`3rdparty/renderdoc`) |
 
-Licenses and provenance: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES.md](LICENSES.md).
+Licenses and provenance: [THIRD_PARTY_NOTICES.md](release/notices/THIRD_PARTY_NOTICES.md) and [LICENSES.md](release/notices/LICENSES.md).
 
 ## Building
 
@@ -124,7 +124,7 @@ To run what you build you need the game data: the release zips, or an existing i
 
    Output: `build64-ninja/mc2.exe`. The first configure runs `scripts/provision_deps.py`, which fetches a pinned vcpkg checkout and builds SDL3, SDL3_mixer and SDL3_ttf into a shared directory (override with the `MC2_DEPS` environment variable). RelWithDebInfo is the supported configuration.
 
-   A Visual Studio 2022 tree (`build64/`) can be configured with plain CMake instead; see [BUILD-WIN.md](BUILD-WIN.md).
+   A Visual Studio 2022 tree (`build64/`) can be configured with plain CMake instead; see [BUILD-WIN.md](docs/BUILD-WIN.md).
 3. Deploy into a game install. The exe, shaders and payload must stay in lockstep, so do not copy them by hand. Commit first: the exe embeds the git SHA it was built from.
 
    ```bat
@@ -229,12 +229,12 @@ Bring your own copies: this project supports these mods but does not ship them. 
 
 ## License
 
-The tree combines code from several origins. [LICENSES.md](LICENSES.md) has the full provenance.
+The tree combines code from several origins. [LICENSES.md](release/notices/LICENSES.md) has the full provenance.
 
-- Original game code and assets: Microsoft Shared Source Limited Permissive License ([EULA.txt](EULA.txt)). The art may only be distributed non-commercially, so this project and its releases are free.
+- Original game code and assets: Microsoft Shared Source Limited Permissive License ([EULA.txt](release/notices/EULA.txt)). The art may only be distributed non-commercially, so this project and its releases are free.
 - Platform-layer code inherited from alariq's port: GPLv3 ([license.txt](license.txt))
 - New remaster code: MIT where marked
-- Third-party libraries: their own licenses, under `3rdparty/` and in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- Third-party libraries: their own licenses, under `3rdparty/` and in [THIRD_PARTY_NOTICES.md](release/notices/THIRD_PARTY_NOTICES.md)
 
 ## Credits
 

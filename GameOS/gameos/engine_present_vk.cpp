@@ -28,6 +28,8 @@
 #include "texture_decode.h"   // gos_GetTextureTexelsByGlName
 #include "vulkan_context.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
+#include "utils/terrain_daylight.h"
+extern float gos_GetTerrainDaylightLevel();   // gameos_graphics_tparams.cpp
 #include "mc2_diag_verbose.h"
 #include "vk_image_resource.h"
 #include "vulkan_spatial_aa.h"
@@ -373,6 +375,7 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
             reason = "per-image render semaphore create failed"; return false;
         }
     }
+    ++s.swapchainGeneration;
     plog("swapchain OK images=%u extent=%ux%u format=%d mode=%s",
          n, extent.width, extent.height, static_cast<int>(chosen.format), presentModeName(s.presentMode));
     return true;
@@ -1561,7 +1564,7 @@ uint32_t recordPendingHudColorProof(EnginePresentVk::Impl& s, VkCommandBuffer cb
             texVerts.resize(texBase + texCount);
             HudTexGpuVertex* texOut = texVerts.data() + texBase;
             auto addTex = [&](const VkHudVertex& v) {
-                *texOut++ = {v.x, v.y, d.kind == 2 ? v.rhw : 1.0f, v.z, v.argb, v.u, v.v};
+                *texOut++ = {mc2::hudXformX(d.xform, v.x), mc2::hudXformY(d.xform, v.y), d.kind == 2 ? v.rhw : 1.0f, v.z, v.argb, v.u, v.v};
             };
             // VK-HUD-GLYPH-CORRUPTION ROUND-4 (REAL ROOT CAUSE): the draw KIND, not a
             // vertex-count heuristic, determines the primitive layout. kHudTextQuadBatch
@@ -1601,19 +1604,22 @@ uint32_t recordPendingHudColorProof(EnginePresentVk::Impl& s, VkCommandBuffer cb
                 const VkHudVertex& v1 = d.vertices[i + 1];
                 const VkHudVertex& v2 = d.vertices[i + 2];
                 const VkHudVertex& v3 = d.vertices[i + 3];
-                out[0] = {v0.x, v0.y, v0.argb};
-                out[1] = {v1.x, v1.y, v1.argb};
-                out[2] = {v2.x, v2.y, v2.argb};
-                out[3] = {v0.x, v0.y, v0.argb};
-                out[4] = {v2.x, v2.y, v2.argb};
-                out[5] = {v3.x, v3.y, v3.argb};
+                // SHADERIZE-05 stage 1: the flush transform (identity when the HUD transform deferral is off) rides this copy.
+                const HudColorGpuVertex p0{mc2::hudXformX(d.xform, v0.x), mc2::hudXformY(d.xform, v0.y), v0.argb};
+                const HudColorGpuVertex p2{mc2::hudXformX(d.xform, v2.x), mc2::hudXformY(d.xform, v2.y), v2.argb};
+                out[0] = p0;
+                out[1] = {mc2::hudXformX(d.xform, v1.x), mc2::hudXformY(d.xform, v1.y), v1.argb};
+                out[2] = p2;
+                out[3] = p0;
+                out[4] = p2;
+                out[5] = {mc2::hudXformX(d.xform, v3.x), mc2::hudXformY(d.xform, v3.y), v3.argb};
                 out += 6;
             }
         } else {
             dst.resize(before + d.vertices.size());
             HudColorGpuVertex* out = dst.data() + before;
             for (const VkHudVertex& v : d.vertices)
-                *out++ = {v.x, v.y, v.argb};
+                *out++ = {mc2::hudXformX(d.xform, v.x), mc2::hudXformY(d.xform, v.y), v.argb};
             // VK-FIELD-VFX-2 tail trace: log untextured tri-batch (kind==2) bbox+argb so we
             // can see the ACTUAL geometry the tail rasterizes (bars vs weapon beams).
             static const bool s_vfxTailTrace = false;
@@ -2096,11 +2102,14 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     // half of the single {compositeCbuf, cbuf} submission.
     // The explicit temporal-AA preference replaces spatial AA and CAS; spatial modes never register a jitter consumer.
     VkImageResource* upDepth = mc2SharedSceneDepthGetResource();
-    const bool scaled = static_cast<bool>(s.scaledComposite.image);
+    const bool scaledImg = static_cast<bool>(s.scaledComposite.image);
     RenderCore::UpscalerFrame upFrame{};
     mc2_hitch2::Scope hsUp("comp.upscaler");
+    // Below native the provider (when the engine mode is on) upscales scene -> swapchain size, replacing the spatial upscale.
     RenderCore::IUpscalerProvider* const up = mc2vk::selectUpscaler(
-        s.upscaler, *scene, upDepth, !scaled && mc2::options::current().temporalAA(), s.captureFrame, upFrame);
+        s.upscaler, *scene, upDepth, scaledImg ? mc2vk::fsrBelowNative() : mc2::options::current().temporalAA(), s.captureFrame, upFrame,
+        scaledImg ? s.imgW : 0, scaledImg ? s.imgH : 0);
+    const bool scaled = scaledImg && !up;   // with a provider the composite runs at display size straight into the shared image
     hsUp.end();
     mc2vk::infra::materialBiasTick();   // provider failure / AA toggle: log the effective bias; material owners rebuild stale samplers
     const int requestedAA = mc2::options::current().spatialAA;
@@ -2205,11 +2214,12 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     vkCmdBindDescriptorSets(cc, VK_PIPELINE_BIND_POINT_GRAPHICS, s.compositeLayout.get(),
                             0, 1, &sceneSet, 0, nullptr);
     const auto& output = visualTuning_environment().output;
-    const bool upscale = mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">()) < 1.0 &&
+    const bool upscale = !up && mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">()) < 1.0 &&
                          (scene->w < s.imgW || scene->h < s.imgH);
     // Low/Potato (baseQuality < 2) upscale with the single bilinear tap: the 9-tap Catmull-Rom costs 2.1 ms of 3.4 ms on an HD 630 at 720p.
     const bool cubicUpscale = mc2::options::current().baseQuality >= 2;
     const auto& ro = mc2::options::current();
+    const float daylightBoost = terrain_daylight::boost_strength(ro.daylightBoost, gos_GetTerrainDaylightLevel());   // 0 in menus and at night/dusk
     float pc[32] = {
         exposure * exp2f(ro.screenBrightness / 2.2f),   // 0 EV: exp2f(0) == 1.0f, bit-identical
         1.0f / static_cast<float>(scaled || upscale ? scene->w : s.imgW),
@@ -2230,7 +2240,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
         output.grade[0], output.grade[1], output.grade[2], output.vignette,
         output.shadows[0], output.shadows[1], output.shadows[2], output.topWarmthStrength,
         output.highlights[0], output.highlights[1], output.highlights[2], (ro.screenGamma == 1.0f ? 1.0f : 1.0f / ro.screenGamma),   // p6.w: 1/ScreenGamma; 1 skips the pow
-        output.topWarmth[0], output.topWarmth[1], output.topWarmth[2], 0
+        output.topWarmth[0], output.topWarmth[1], output.topWarmth[2], daylightBoost   // p7.w: shadow-weighted lift strength
     };
     if (s.hdr) { pc[5] = s.peakNits / s.paperNits; pc[6] = s.paperNits; }
     vkCmdPushConstants(cc, s.compositeLayout.get(), VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -2621,13 +2631,36 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         })) return true;
 
     if (!s.offscreen && s.requestedVsync != mc2::options::current().vsync) {
+        // Live apply, transactional: rebuildSwapchain idles the device, builds the new chain from the old one and destroys the old chain last
+        // (the composite descriptors name the shared scene image, not a swapchain image, so they stay valid). If the new mode cannot be built,
+        // rebuild once more in the previous mode so the player keeps a working chain; the option stays unapplied and is logged.
+        const VkPresentModeKHR previousMode = s.presentMode;
+        const uint32_t previousGen = s.swapchainGeneration;
         std::string reason;
-        if (!chooseQueuesAndPresentMode(s, reason) || !rebuildSwapchain(s, drawableW, drawableH, health_, reason)) {
-            health_.fallback_reason = reason;
-            return false;
+        bool ok = chooseQueuesAndPresentMode(s, reason) && rebuildSwapchain(s, drawableW, drawableH, health_, reason);
+        if (!ok) {
+            plog("[PRESENT_GEN v1] gen=%u apply FAILED (%s); reverting to mode=%s", previousGen, reason.c_str(), presentModeName(previousMode));
+            s.presentMode = previousMode;
+            std::string revertReason;
+            if (!rebuildSwapchain(s, drawableW, drawableH, health_, revertReason)) {
+                health_.fallback_reason = reason + "; revert failed: " + revertReason;
+                return false;
+            }
         }
         health_.present_mode = static_cast<int>(s.presentMode);
         health_.present_mode_name = presentModeName(s.presentMode);
+        plog("[PRESENT_GEN v1] gen=%u->%u mode=%s option_vsync=%d applied=%d", previousGen, s.swapchainGeneration, presentModeName(s.presentMode),
+             mc2::options::current().vsync, ok ? 1 : 0);
+        // The rebuild dropped the HDR encode framebuffers with the old chain; without this the tail blits the raw scene into the HDR swapchain.
+        if (mc2::present::swapchainRebuildNeedsPresentStack(s.hdr, s.sharedImg.format != s.presentFmt)) {
+            drainReadbackBeforeImageDestroy();
+            s.compositePending = false;
+            std::string stackReason;
+            if (!buildSharedImage(s, drawableW, drawableH, stackReason) || !prewarmPipelines()) {
+                health_.fallback_reason = "HDR swapchain prewarm: " + stackReason; return false;
+            }
+            return true;
+        }
     }
 
     // WSI results are consumed only after main has transferred the next frame.
@@ -2681,7 +2714,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
                 health_.fallback_reason = reason;
                 return false;
             }
-            if (s.hdr || s.sharedImg.format != s.presentFmt) {
+            if (mc2::present::swapchainRebuildNeedsPresentStack(s.hdr, s.sharedImg.format != s.presentFmt)) {
                 drainReadbackBeforeImageDestroy();
                 s.compositePending = false;
                 if (!buildSharedImage(s, drawableW, drawableH, reason) || !prewarmPipelines()) {
@@ -2698,7 +2731,8 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
 
     // Resize: if the GL drawable changed, rebuild the shared image + swapchain to
     // match the game window's new size (OS-driven resize / DPI change).
-    if (drawableW != s.imgW || drawableH != s.imgH) {
+    s.failedResize.onFrame(s.imgW, s.imgH, drawableW, drawableH);
+    if (mc2::present::decideResize(s.imgW, s.imgH, drawableW, drawableH, s.failedResize.w, s.failedResize.h) == mc2::present::ResizeAction::Apply) {
         // A minimize after main sampled the drawable leaves a zero surface extent: the rebuild would fail and the failure handoff would tear the
         // whole present stack down (mc2_01 window_cycle). Skip the frame; the size is still pending next frame.
         if (!s.offscreen) {
@@ -2726,13 +2760,24 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         }
         drainReadbackBeforeImageDestroy();   // a pending image->buffer copy reads the shared image buildSharedImage is about to destroy
         s.compositePending = false;
+        // Live apply, transactional like the vsync path: a size that cannot be built is reverted to the previous extent (logged FAILED) and held,
+        // so a refused resolution keeps the working chain instead of tearing the present stack down.
+        const uint32_t resizeGen = s.swapchainGeneration;
+        const uint32_t prevW = s.imgW, prevH = s.imgH;
         std::string r;
-        if (!rebuildSwapchain(s, drawableW, drawableH, health_, r)) {
-            health_.fallback_reason = "resize: " + r; return false;
+        if (!(rebuildSwapchain(s, drawableW, drawableH, health_, r) && buildSharedImage(s, drawableW, drawableH, r) && prewarmPipelines())) {
+            plog("[PRESENT_GEN v1] gen=%u resize %ux%u FAILED (%s); reverting to %ux%u", resizeGen, drawableW, drawableH, r.c_str(), prevW, prevH);
+            s.failedResize.onFailed(drawableW, drawableH);
+            std::string revertReason;
+            if (prevW == 0 || prevH == 0 || !rebuildSwapchain(s, prevW, prevH, health_, revertReason) ||
+                !buildSharedImage(s, prevW, prevH, revertReason) || !prewarmPipelines()) {
+                health_.fallback_reason = "resize: " + r + "; revert failed: " + revertReason; return false;
+            }
+            return true;
         }
-        if (!buildSharedImage(s, drawableW, drawableH, r) || !prewarmPipelines()) {
-            health_.fallback_reason = "resize: " + r; return false;
-        }
+        s.failedResize.onApplied();
+        plog("[PRESENT_GEN v1] gen=%u->%u resize %ux%u->%ux%u extent=%ux%u applied=1", resizeGen, s.swapchainGeneration, prevW, prevH,
+             drawableW, drawableH, s.scExtent.width, s.scExtent.height);
         ++health_.resize_count;
         health_.extent_w = s.scExtent.width;
         health_.extent_h = s.scExtent.height;

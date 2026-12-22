@@ -1,6 +1,7 @@
 // Editor objects: Unit: construction, copy, save / load, colours and the brain patrol import.
 // Declared in the class headers; shared names in EditorObjects_internal.h.
 #include "EditorObjects_internal.h"
+#include "EditorBounds.h"
 #include "Gates/preferences_values.h"   // the player paint scheme
 #include "Gates/preferences_cfg.h"      // read from options.cfg like CPrefs::load
 
@@ -293,6 +294,7 @@ bool Unit::load( FitIniFile* file, int warriorNumber )
 			// (Leave importChecked false so brain fsm/behavior still get analyzed;
 			// the patrol-import is guarded by orderAuthored/non-empty waypoints.)
 			orderAuthored = true;
+			wpCount = EditorBounds::ClampWaypointCount( wpCount );
 			for ( unsigned long i = 0; i < wpCount; ++i )
 			{
 				glm::vec3 wp; wp.x = wp.y = wp.z = 0.0f;

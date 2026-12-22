@@ -6,7 +6,7 @@ Each output is a BC7 linear KTX2, RGBA = (normal.x, normal.y, roughness, ao), 10
   concrete_detail_road.ktx2  <- Poly Haven clean_asphalt (CC0): nor_gl + ARM (AO, rough)
 Normal z is rebuilt in the shader. The albedo of these sets is never read: MC2 keeps its own colour.
 
-Usage: py -3 tools/mc2texcook/cook_concrete_detail.py --src G:/mc2-assets/pbr/concrete-road --out data/terrain_layers
+Usage: py -3 tools/mc2texcook/cook_concrete_detail.py --src E:/mc2-assets/pbr/concrete-road --out data/terrain_layers
 """
 import argparse
 import os

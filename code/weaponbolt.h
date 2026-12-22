@@ -36,6 +36,7 @@
 #include<gosfx/gosfxheaders.hpp>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include "particles/gpu_trail.h"
 //---------------------------------------------------------------------------
 // Macro Definitions
@@ -188,6 +189,12 @@ struct _WeaponBoltData : public GameObjectData
 	mc2::combat::SavedDeadlineState retireDeadlineState;
 };
 using WeaponBoltData = _WeaponBoltData;
+
+// A bolt record accepts any int32 masterId on read; bound it before indexing MasterComponent::masterList.
+inline bool weaponBoltMasterIdInRange(long masterId, long numComponents)
+{
+	return masterId >= 0 && masterId < numComponents;
+}
 
 class WeaponBolt : public GameObject
 {
@@ -376,7 +383,7 @@ class WeaponBolt : public GameObject
 				glm::vec3 targetLoc;
 				targetLoc = ObjectManager->getByWatchID(targetWID)->getPosition();
 				setTargetPosition(targetLoc);
-				if (weaponShot.masterId < 0 || MasterComponent::masterList[weaponShot.masterId].getForm() != COMPONENT_FORM_WEAPON_MISSILE)
+				if (!isMissileMaster())
 					targetWID = 0;
 			}
 
@@ -413,6 +420,15 @@ class WeaponBolt : public GameObject
 
 		void splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourceHS, long targetHS);
 
+		// Per-missile hit roll (OWNER-FB-1218): how many missiles of the rack hit, drawing rack-1 extra rolls from the sim stream after
+		// the shot's own roll. nullopt = this shot keeps the stock single roll (not a missile rack, Streak, defensive, rack of one, or
+		// multiplayer, whose fire chunk cannot carry a partial salvo).
+		struct SalvoOutcome { long hits = 0; long rack = 0; };
+		static std::optional<SalvoOutcome> rollMissileSalvo (long masterId, long hitRoll, long attackChance);
+		// Transient, never saved: the hits of the salvo whose head bolt connects next (consumed by that bolt's splitSalvo).
+		static void setSalvoPlan (std::optional<long> hits) { pendingSalvoHits = hits; }
+		static inline std::optional<long> pendingSalvoHits{};
+
 		// fireWeapon calls after connect() resets the flag, only for gated successful aimed hits.
 		void setAimedTarget (GameObjectWatchID tgtWID)
 		{
@@ -430,6 +446,12 @@ class WeaponBolt : public GameObject
 		void CopyTo (WeaponBoltData *data);
 
 		void finishNow (void);
+
+		bool isMissileMaster (void) const
+		{
+			return weaponBoltMasterIdInRange(weaponShot.masterId, MasterComponent::numComponents) &&
+				MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE;
+		}
 
         // Slot generations distinguish pool reuse without changing combat or save records.
         mc2::CombatTrace combatTrace;

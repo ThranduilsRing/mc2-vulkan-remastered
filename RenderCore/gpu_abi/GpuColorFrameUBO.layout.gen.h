@@ -4,7 +4,7 @@
 #pragma once
 
 static_assert(std::is_trivially_copyable<ColorFrameUBO>::value, "ColorFrameUBO must be trivially copyable");
-static_assert(sizeof(ColorFrameUBO) == 160, "ColorFrameUBO size must match std140 GLSL struct");
+static_assert(sizeof(ColorFrameUBO) == 224, "ColorFrameUBO size must match std140 GLSL struct");
 static_assert(offsetof(ColorFrameUBO, worldToClipGL) == 0, "worldToClipGL offset");
 static_assert(offsetof(ColorFrameUBO, objectDepthBias) == 64, "objectDepthBias offset");
 static_assert(offsetof(ColorFrameUBO, instBase) == 68, "instBase offset");
@@ -18,3 +18,4 @@ static_assert(offsetof(ColorFrameUBO, hotTableReady) == 108, "hotTableReady offs
 static_assert(offsetof(ColorFrameUBO, cameraWorldPos) == 112, "cameraWorldPos offset");
 static_assert(offsetof(ColorFrameUBO, poolF) == 128, "poolF offset");
 static_assert(offsetof(ColorFrameUBO, poolI) == 144, "poolI offset");
+static_assert(offsetof(ColorFrameUBO, albedoExtent) == 160, "albedoExtent offset");

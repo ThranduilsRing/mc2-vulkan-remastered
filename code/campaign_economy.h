@@ -100,8 +100,19 @@ struct RpLedger {
     std::int64_t commit() { const std::int64_t p = pending; pending = 0; return p; }   // win: fold into the campaign balance
     void discard() { pending = 0; }                                                     // abort / loss / retry
     // The in-mission save keeps the ledger beside the RP it moved, so a load restores both halves of the exchange. F is a FitIniFile.
-    template <class F> void save(F& f) const { if (pending) f.writeIdLong("RpLedgerPending", static_cast<long>(pending)); }
-    template <class F> void load(F& f) { long v = 0; f.readIdLong("RpLedgerPending", v); pending = v; }   // absent (older save) = 0
+    // The FIT long is 32 bits on Windows: RpLedgerPending keeps the low 32 bits (all of a value that fits, as older saves wrote it) and
+    // RpLedgerPendingHigh, written only when the value does not fit, the high 32 bits, so no pending value is ever narrowed.
+    template <class F> void save(F& f) const {
+        if (!pending) return;
+        f.writeIdLong("RpLedgerPending", static_cast<long>(static_cast<std::int32_t>(pending)));
+        if (pending != static_cast<std::int32_t>(pending)) f.writeIdLong("RpLedgerPendingHigh", static_cast<long>(static_cast<std::int32_t>(pending >> 32)));
+    }
+    template <class F> void load(F& f) {   // absent (older save) = 0
+        long low = 0, high = 0;
+        f.readIdLong("RpLedgerPending", low);
+        if (f.readIdLong("RpLedgerPendingHigh", high) != 0) { pending = static_cast<std::int32_t>(low); return; }
+        pending = static_cast<std::int64_t>(static_cast<std::uint64_t>(static_cast<std::uint32_t>(high)) << 32 | static_cast<std::uint32_t>(low));
+    }
 };
 
 // What the end of a mission settles: the balance after fees, what was charged, and what could not be paid.

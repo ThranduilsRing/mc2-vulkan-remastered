@@ -11,7 +11,7 @@
 #include "EditorObjectMgr.h"
 #include "EditorObjects.h"
 #include "MCLibResource.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include "mc2fmt.h"
 #include <cassert>
 #include <algorithm>

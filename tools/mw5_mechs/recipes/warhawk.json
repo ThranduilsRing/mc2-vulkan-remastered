@@ -155,6 +155,13 @@
       "normal_source": "native:Warhawk_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/Warhawk/Model/Cockpit/Warhawk_Cockpit_SKM.Warhawk_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/Warhawk/Model/Cockpit/Warhawk_CockpitGlass_STM.Warhawk_CockpitGlass_STM",
+    "scale": 0.5,
+    "offset_cm": [0.012, 0.38, -0.02],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

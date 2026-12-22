@@ -1,22 +1,14 @@
 project(mc2res)
 
-set(RES_SOURCES libmain.cpp libmainc.cpp)
-
-if("${CMAKE_SIZEOF_VOID_P}" EQUAL "8")
-	message(STATUS "Target is 64 bits")
-	set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB64_PATHS TRUE)
-	set(res_suffix 64)
-else("${CMAKE_SIZEOF_VOID_P}" EQUAL "8")
-	message(STATUS "Target is 32 bits")
-	set(res_suffix 32)
-endif("${CMAKE_SIZEOF_VOID_P}" EQUAL "8")
-
-if(WIN32)
-	add_definitions(-DPLATFORM_WINDOWS)
-	add_definitions(-D_CRT_SECURE_NO_WARNINGS)
-	message("Compiling on M$ Windows")
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(resource_target mc2res_64)
+    set_property(GLOBAL PROPERTY FIND_LIBRARY_USE_LIB64_PATHS TRUE)
+else()
+    set(resource_target mc2res_32)
 endif()
 
-
-include_directories("." "../test_scripts/res_conv")
-add_library(mc2res_${res_suffix} SHARED ${RES_SOURCES})
+add_library(${resource_target} SHARED libmain.cpp libmainc.cpp)
+target_include_directories(${resource_target} PRIVATE "." "res_conv")
+if(WIN32)
+    target_compile_definitions(${resource_target} PRIVATE PLATFORM_WINDOWS _CRT_SECURE_NO_WARNINGS)
+endif()

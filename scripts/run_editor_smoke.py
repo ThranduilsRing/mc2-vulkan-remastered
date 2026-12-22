@@ -144,7 +144,7 @@ def grade_shadow_edits(text: str) -> str:
     for i, stage in enumerate(stages):
         end = stages[i + 1].start() if i + 1 < len(stages) else len(text)
         segment = text[stage.end():end]
-        if "[SHADOW_BAKE] dirty queue drained:" not in segment:
+        if "[SHADOW_BAKE] dirty queue drained: drained=true" not in segment:
             return f"shadow edits: stage {i} did not drain"
         if i >= 2 and f"[SHADOW_BAKE] caster event: {'added' if i % 2 == 0 else 'removed'}" not in segment:
             return f"shadow edits: stage {i} missing caster event"
@@ -420,7 +420,7 @@ def dependency_manifest(deploy: Path, destination: Path, allowlist: dict | None 
     """
     allowlist = allowlist or {}
     ref = seed_parity.DEFAULT_REF.resolve()
-    declared = read_json_object(REPO / "intentional-asset-changes.json")
+    declared = read_json_object(REPO / "scripts/intentional-asset-changes.json")
     archives, resolved = {}, {}
     system = fit_fields((deploy / "system.cfg").read_bytes())
     count = int(system["FastFiles/NumFastFiles"][0].split(" ", 1)[1])
@@ -524,7 +524,7 @@ def prepare_stock_scratch(deploy: Path, destination: Path, allowances: dict) -> 
                          "is cloned into scratch/stock-runtime by the caller and never rewritten")
     system = fit_fields((deploy / "system.cfg").read_bytes())
     count = int(system["FastFiles/NumFastFiles"][0].split(" ", 1)[1])
-    ref, declared = seed_parity.DEFAULT_REF.resolve(), read_json_object(REPO / "intentional-asset-changes.json")
+    ref, declared = seed_parity.DEFAULT_REF.resolve(), read_json_object(REPO / "scripts/intentional-asset-changes.json")
     stock, changes = {}, []
     for index in range(count):
         name = system[f"FastFiles/File{index}"][0].split(" ", 1)[1].strip('"')
@@ -840,7 +840,7 @@ def _gen_foliage_json(deploy: Path, instances: bool) -> bool:
     recipe = out / "smoke_genmap_recipe.json"
     recipe.write_text('{"version":1,"name":"genmap","size":60,'
                       '"biome":"temperate_hills","seed":7}\n', encoding="utf-8")
-    argv = ["py", "-3", str(tg), str(recipe), "--out", str(out), "--generate-foliage"]
+    argv = [sys.executable, str(tg), str(recipe), "--out", str(out), "--generate-foliage"]
     if rules.exists():
         argv += ["--foliage-rules", str(rules)]
     r = subprocess.run(argv, cwd=str(deploy), capture_output=True, text=True,
@@ -1152,11 +1152,27 @@ def grade_move_rebuild(first: Path, second: Path, fresh: Path) -> str:
     The last packet is the CoCreateGuid and is excluded; every packet before it (terrain, objects, MOVE) must match.
     """
     def read_packets(data: bytes) -> list:
+        """(index, storage type, payload) per packet, after validating the table, bounds, MOVE packets and the GUID packet."""
         magic, first_offset = struct.unpack_from("<II", data, 0)
         if magic != 0xFEEDFACE:
             raise ValueError("not a PacketFile")
-        offsets = [struct.unpack_from("<I", data, 8 + 4 * i)[0] & 0x1FFFFFFF for i in range(first_offset // 4 - 2)]
-        return [(i, 0, data[start:(offsets[i + 1] if i + 1 < len(offsets) else len(data))]) for i, start in enumerate(offsets)]
+        if first_offset < 8 or first_offset % 4 or first_offset > len(data):
+            raise ValueError(f"bad packet table size {first_offset}")
+        raw = [struct.unpack_from("<I", data, 8 + 4 * i)[0] for i in range(first_offset // 4 - 2)]
+        # Layout written by EditorData::save: 0 terrain, 1 objects, 2 reserved, 3 tacmap, 4..n-2 MOVE (at least one), n-1 GUID.
+        if len(raw) < 6:
+            raise ValueError(f"{len(raw)} packets: no MOVE packets")
+        offsets = [value & 0x1FFFFFFF for value in raw]
+        types = [value >> 29 for value in raw]
+        if offsets[0] < first_offset or offsets != sorted(offsets) or offsets[-1] > len(data):
+            raise ValueError("packet offsets out of bounds or not ascending")
+        packets = [(i, types[i], data[start:(offsets[i + 1] if i + 1 < len(offsets) else len(data))]) for i, start in enumerate(offsets)]
+        for index, kind, payload in packets[4:-1]:
+            if kind == 7 or not payload:
+                raise ValueError(f"MOVE packet {index} is empty")
+        if packets[-1][1] != 0 or len(packets[-1][2]) != 16:
+            raise ValueError("final packet is not a 16-byte GUID")
+        return packets
 
     tables = []
     for path in (first, second, fresh):
@@ -1167,8 +1183,8 @@ def grade_move_rebuild(first: Path, second: Path, fresh: Path) -> str:
     if len({len(table) for table in tables}) != 1:
         return f"packet counts differ: {[len(table) for table in tables]}"
     for index in range(len(tables[0]) - 1):
-        payloads = {table[index][2] for table in tables}
-        if len(payloads) != 1:
+        packets = {(table[index][1], table[index][2]) for table in tables}
+        if len(packets) != 1:
             return f"packet {index} differs between saves ({[len(table[index][2]) for table in tables]} bytes)"
     return ""
 

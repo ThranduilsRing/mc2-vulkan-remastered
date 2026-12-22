@@ -69,6 +69,7 @@ inline constexpr uint32_t SeenAtExtract = 1u << 5; // artillery: appearance->can
 inline constexpr uint32_t BoltGeometry = 1u << 6; // owns copied native beam/laser draw inputs
 inline constexpr uint32_t BombRun = 1u << 7;      // artillery: the bomber run had started at extract
 inline constexpr uint32_t MissileModels = 1u << 9; // bolts: draw the salvo as stock missile models (missileKind/missileCount)
+inline constexpr uint32_t ShadowOnly = 1u << 10;   // buildings, turrets, gates: off the view but the swept sun shadow meets it; capture the caster, draw nothing
 inline constexpr uint32_t NoTimerText = 1u << 8; // artillery: sensor strike, the countdown text stays empty
 
 // What a mover's render() decided from the sim (contact status vs home, team, isOnGui, status).
@@ -128,6 +129,7 @@ struct FxPacket {
     EffectId effects[5]{};     // Bolt: gos, muzzle, hit, miss, water miss; Carnage: [0]
     uint32_t flags = 0;
     uint32_t watchId = 0;
+    uint32_t shooterWatchId = 0; // Bolt: the firing object, so two launchers aiming at one point stay separate salvos
     Kind kind = Kind::Bolt;
     int8_t missileKind = -1;   // Bolt: mc2::missile_model::Kind, -1 = classic look
     uint8_t missileCount = 0;  // Bolt: visual rocket count
@@ -183,7 +185,7 @@ struct HudObjective {
     int marker = 0, status = 0;
     long points = 0, color = 0;
 };
-struct HudBlip { glm::vec3 position{}; unsigned long color = 0, ring = 0, range = 0; bool selected = false; };
+struct HudBlip { glm::vec3 position{}; unsigned long color = 0, ring = 0, range = 0; bool selected = false; unsigned char relation = 0; };   // relation: mc2::iff::Relation (ACCESS-02 shape cues)
 struct HudVtol { void* appearance = nullptr; void* dust = nullptr; void* beam = nullptr; glm::vec3 position{}; };
 struct HudSnapshot {
     std::vector<HudMover> movers;

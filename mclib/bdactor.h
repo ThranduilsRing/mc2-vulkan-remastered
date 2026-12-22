@@ -422,6 +422,7 @@ class BldgAppearance : public ObjectAppearance
 			long currentLOD = 0;
 			bool valid = false;
 			uint32_t frame = 0;          // the extract clock frame that captured it: a record from another frame is not this draw's
+			OverlayRecord overlay;       // ENGINE-ARCH-01.5 S3: selection bars/text inputs
 		};
 		DrawRecord drawRecord_;
 		bool drawRecordCurrent() const;
@@ -465,6 +466,13 @@ class BldgAppearance : public ObjectAppearance
 		// FRAME-JOBS-1: worker-path bounds. Calls recalcBounds() then stamps boundsFrame.
 		void recalcBoundsAndStamp();
 		bool isRecalcBoundsWorkerSafe() const override { return true; }
+		void renderShadowOnly (void) override;
+		bool castsLiveShadow (void) const override;
+		// 649b: the building clip animation drawn between the previous tick's frame and the latest one (same alpha as mech roots).
+		void presentInterpolatedFrame (float alpha, unsigned turn);
+		float animTickPrev_ = 0.0f, animTickCur_ = 0.0f;
+		unsigned animTickTurn_ = 0xFFFFFFFFu;
+		long animTickState_ = -1;
 		bool isTouchWorkerSafe() const override { return true; }
 
 		// FRAME-JOBS-2D: split touch prepass
@@ -509,7 +517,7 @@ class BldgAppearance : public ObjectAppearance
 		
 		virtual void setObjStatus (long oStatus);
 		
-		virtual long calcCellsCovered (glm::vec3& pos, short* cellList);
+		virtual long calcCellsCovered (glm::vec3& pos, short* cellList, float* worldXY = nullptr);
 
 		void markTerrain(const mc2::movegrid::MoveCellGrid& grid, int type, int counter) override;
 		
@@ -848,12 +856,15 @@ class TreeAppearance : public ObjectAppearance
 			long objectNameId = -1;
 			bool valid = false;
 			uint32_t frame = 0;
+			OverlayRecord overlay;   // ENGINE-ARCH-01.5 S3: selection bars/brackets/text inputs
 		};
 		DrawRecord drawRecord_;
 		bool drawRecordCurrent() const;
 		void captureDrawRecord() override;
 		virtual void touch() override;
-		void selectActiveLOD();  // TREE-OVERRIDE-LOD-MVP: per-frame distance LOD pick (update+touch)
+		void selectActiveLOD();  // TREE-OVERRIDE-LOD-MVP: per-frame distance LOD pick (update+touch); instance-local, marks rtTreeRecipePending_
+		void commitRtTreeRecipe();  // serial: publishes a pending LOD switch to the shared RT tree recipe registry
+		bool rtTreeRecipePending_ = false;
 		// Fixed terrain tilt is a pose; the owner supplies actual falling motion.
 		bool shadowIsMoving() const { return shadowMoving; }
 		void setShadowMoving(bool moving)

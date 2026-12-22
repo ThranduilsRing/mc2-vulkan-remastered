@@ -1,0 +1,133 @@
+#include "doctest.h"
+#include "../../code/mp_ui_guards.h"
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <string>
+
+using namespace mc2::mpui;
+
+namespace
+{
+std::string source(const char* path)
+{
+	std::ifstream file(std::filesystem::path(MC2_REPO_ROOT) / path);
+	REQUIRE(file.good());
+	return std::string((std::istreambuf_iterator<char>(file)), {});
+}
+bool has(const std::string& text, const char* needle) { return text.find(needle) != std::string::npos; }
+}
+
+TEST_CASE("mp ui #20 chat capacity is capped at the backing array")
+{
+	CHECK(clampChatCapacity(5, 4) == 4);
+	CHECK(clampChatCapacity(3, 4) == 3);
+	CHECK(clampChatCapacity(0, 4) == 1);
+	CHECK(clampChatCapacity(-7, 4) == 1);
+	const auto cpp = source("code/chatwindow.cpp");
+	CHECK_MESSAGE(has(cpp, "clampChatCapacity("), "chatwindow.cpp maxItems must use clampChatCapacity");
+}
+
+TEST_CASE("mp ui #19 chat snapshot starts empty")
+{
+	ChatSnapshot<16> snap;
+	CHECK(snap.count == 0);
+	CHECK(snap.texts[15] == nullptr);
+	CHECK(snap.playerIDs[15] == 0);
+	snap.count = 99;
+	CHECK(snap.usableCount() == 0); // a stub left the text pointers null
+	char text[] = "hi";
+	for (auto& t : snap.texts)
+		t = text;
+	CHECK(snap.usableCount() == 16);
+	snap.texts[3] = nullptr;
+	CHECK(snap.usableCount() == 3);
+	snap.texts[3] = text;
+	snap.count = -3;
+	CHECK(snap.usableCount() == 0);
+	const auto cpp = source("code/chatwindow.cpp");
+	CHECK_MESSAGE(has(cpp, "ChatSnapshot<"), "ChatWindow::update must use a zero-initialised ChatSnapshot");
+	CHECK_MESSAGE(!has(cpp, "long count = MAX_STORED_CHATS;"), "count must not start at MAX_STORED_CHATS");
+}
+
+TEST_CASE("mp ui #119 session count is zero without a session list")
+{
+	long one = 1;
+	CHECK(usableSessionCount(nullptr, 5) == 0);
+	CHECK(usableSessionCount(&one, 0) == 0);
+	CHECK(usableSessionCount(&one, -2) == 0);
+	CHECK(usableSessionCount(&one, 2) == 2);
+	const auto cpp = source("code/mpconnectiontype.cpp");
+	CHECK_MESSAGE(!has(cpp, "long sessionCount;"), "sessionCount must be initialised");
+	CHECK_MESSAGE(has(cpp, "usableSessionCount("), "session lists must go through usableSessionCount");
+}
+
+TEST_CASE("mp ui #120 campaign FileName read is checked")
+{
+	char good[8] = "a.fit";
+	char empty[8] = {};
+	char unterminated[4] = {'a', 'b', 'c', 'd'};
+	CHECK(fitStringUsable(0, std::string_view(good, sizeof(good))));
+	CHECK_FALSE(fitStringUsable(1, std::string_view(good, sizeof(good))));
+	CHECK_FALSE(fitStringUsable(0, std::string_view(empty, sizeof(empty))));
+	CHECK_FALSE(fitStringUsable(0, std::string_view(unterminated, sizeof(unterminated))));
+	const auto cpp = source("code/mploadmap.cpp");
+	CHECK_MESSAGE(has(cpp, "fitStringUsable("), "mploadmap.cpp must check the FileName read");
+}
+
+TEST_CASE("mp ui #121 drop weight conversion rejects out-of-range values")
+{
+	long out = 7;
+	CHECK_FALSE(dropWeightToLong(1e30f, out));
+	CHECK_FALSE(dropWeightToLong(-1.f, out));
+	CHECK_FALSE(dropWeightToLong(std::numeric_limits<float>::quiet_NaN(), out));
+	CHECK_FALSE(dropWeightToLong(std::numeric_limits<float>::infinity(), out));
+	CHECK(out == 7);
+	CHECK(dropWeightToLong(250.f, out));
+	CHECK(out == 250);
+	const auto cpp = source("code/mpparameterscreen.cpp");
+	CHECK_MESSAGE(has(cpp, "dropWeightToLong("), "DropWeightLimit must be range checked");
+}
+
+TEST_CASE("mp ui #124 insignia restore needs a whole-name match")
+{
+	CHECK(insigniaNamesEqual("wolf.tga", "wolf.tga"));
+	CHECK(insigniaNamesEqual("Wolf.TGA", "wolf.tga"));
+	CHECK_FALSE(insigniaNamesEqual("wolf.tga", "direwolf.tga"));
+	CHECK_FALSE(insigniaNamesEqual("direwolf.tga", "wolf.tga"));
+	CHECK_FALSE(insigniaNamesEqual("", "wolf.tga"));
+	const auto cpp = source("code/mpprefs.cpp");
+	CHECK_MESSAGE(!has(cpp, "strstr( leaf, prefs.insigniaFile )"), "substring insignia match");
+}
+
+TEST_CASE("mp ui #123 cancel restores the colors seen on entry")
+{
+	ColorSnapshot snap;
+	snap.capture(2, 5);
+	char base = 9, stripe = 9;
+	snap.restore(base, stripe);
+	CHECK(base == 2);
+	CHECK(stripe == 5);
+	const auto cpp = source("code/mpprefs.cpp");
+	const auto cancel = cpp.find("void MPPrefs::cancelSettings()");
+	REQUIRE(cancel != std::string::npos);
+	const auto body = cpp.substr(cancel, cpp.find("void MPPrefs::initColors()", cancel) - cancel);
+	CHECK_MESSAGE(has(body, "restore("), "cancelSettings must restore the color snapshot");
+}
+
+TEST_CASE("mp ui #122 truncated TGA header read is rejected")
+{
+	CHECK(tgaHeaderReadComplete(18, 18));
+	CHECK_FALSE(tgaHeaderReadComplete(0, 18));
+	CHECK_FALSE(tgaHeaderReadComplete(17, 18));
+	CHECK_FALSE(tgaHeaderReadComplete(-1, 18));
+	const auto cpp = source("code/mpprefs.cpp");
+	CHECK_MESSAGE(has(cpp, "tgaHeaderReadComplete("), "aBmpListItem::setBmp must check the header read");
+}
+
+TEST_CASE("mp ui #125 stats screen never casts the insignia flag to a pointer")
+{
+	const auto cpp = source("code/mpstats.cpp");
+	CHECK_MESSAGE(!has(cpp, "reinterpret_cast<TGAFileHeader*>(MPlayer->insigniaList"), "bool flag used as a pointer");
+}

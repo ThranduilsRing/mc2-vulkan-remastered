@@ -10,6 +10,7 @@ tools/mc2x_import
 tools/mco_import
 scripts/console_child.py
 scripts/proc.py
+scripts/smoke_lib/bounded_wait.py
 scripts/smoke_lib/child_registry.py
 scripts/smoke_lib/host_os.py
 tools/mech_import

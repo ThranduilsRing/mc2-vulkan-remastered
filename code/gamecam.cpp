@@ -24,11 +24,13 @@
 #include"gamecam.h"
 #include"lighting_state.h"
 #include"../RenderCore/FramePackets.h"
+#include"../RenderCore/CameraClipHistory.h"
 #include"tex_resolve_table.h"
 #endif
 
 // Pilot presentation hook, called from the camera update.
-namespace mc2::pilot { void updateCamera(GameCamera& cam); }
+#include "pilot_drive_core.h"
+namespace mc2::pilot { void updateCamera(GameCamera& cam); std::optional<CockpitLens> cockpitLens(); }
 
 #ifndef OBJMGR_H
 #include"objmgr.h"
@@ -101,6 +103,8 @@ extern "C" void mc2_note_particle_effect_pass();
 #include "render_view.h"
 #include "sim_tick_clock.h"
 #include "camera_start_pick.h"
+#include "../mclib/battle_bench_sink.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 #include "../GameOS/gameos/hitch_stats.h"
 
 namespace {
@@ -263,23 +267,11 @@ void GameCamera::renderViewUniforms() {
 		stuffToRowMajor(eye->worldToClipGL(), vu.worldToClipGL);
 		stuffToRowMajor(eye->worldToViewGL(), vu.worldToViewGL);
 		{
-			// Previous-frame clip matrix for motion vectors (docs/plans/2026-11-06-temporal-aa.md).
-			// This runs more than once per frame; "previous" is the last matrix of frame N-1.
-			// Any other gap (first frame, load, skipped frame) is a history reset:
-			// previous = current, so the reprojection is identity and motion is zero.
-			extern std::atomic<uint32_t> g_mc2FrameCounter;
-			static float s_lastClip[16]{}, s_prevClip[16]{};
-			static uint32_t s_lastFrame = 0;
-			static bool s_have = false;
-			const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
-			if (!s_have || (frame != s_lastFrame && frame != s_lastFrame + 1u))
-				std::memcpy(s_prevClip, vu.worldToClipGL, sizeof(s_prevClip));
-			else if (frame == s_lastFrame + 1u)
-				std::memcpy(s_prevClip, s_lastClip, sizeof(s_prevClip));
-			std::memcpy(s_lastClip, vu.worldToClipGL, sizeof(s_lastClip));
-			s_lastFrame = frame;
-			s_have = true;
-			std::memcpy(vu.previousWorldToClipGL, s_prevClip, sizeof(s_prevClip));
+			// Previous-frame clip matrix for motion vectors, keyed on the render clock: the sim counter skips a value on
+			// every multi-tick frame and that read as a camera cut (zero motion under zoom/orbit, FSR smear; 870 r12).
+			extern uint32_t g_mc2RenderFrame;
+			static RenderCore::CameraClipHistory s_clipHistory;
+			std::memcpy(vu.previousWorldToClipGL, s_clipHistory.update(g_mc2RenderFrame, vu.worldToClipGL), sizeof(vu.previousWorldToClipGL));
 		}
 		const glm::vec3 orig = eye->cameraOriginGL();
 		vu.cameraWorldPos[0] = orig.x;
@@ -707,8 +699,17 @@ void GameCamera::render (void)
 	// No live-sim read of its own: the eye and the lighting (nightFactor, rain light, lightening) are written only by the frame part
 	// of the update on Main (Camera::update and Weather::update assert it), the footprints, arc overlay, rain and mines come from the
 	// frame's draw snapshot, and the callees that read objects carry their own markers.
+	// PERF-54 (plans/PERF-54-first-pose-intro-camera-fix-1217.md): every bench frame records the camera it actually drew. A mission script
+	// can override the commanded bench_view; profile_4k rejects a pose whose drawn camera is not the commanded one (so the row is not tag-gated).
+	if (mc2::battlebench::output) {
+		char line[320];
+		const int len = std::snprintf(line, sizeof line, "{\"type\":\"camera\",\"frame\":%llu,\"pos\":[%.1f,%.1f,%.1f],\"pitch\":%.3f,\"yaw\":%.3f,\"alt\":%.1f,"
+			"\"movie\":%d,\"goal_pos_t\":%.3f,\"goal_rot_t\":%.3f,\"look\":%ld}\n", static_cast<unsigned long long>(mc2::battlebench::frame),
+			position.x, position.y, position.z, projectionAngle, cameraRotation, cameraAltitude, inMovieMode ? 1 : 0, goalPosTime, goalRotTime, lookTargetObject);
+		if (len > 0 && len < static_cast<int>(sizeof line)) std::fputs(line, mc2::battlebench::output);   // one fputs: the sim worker shares the stream
+	}
 	//------------------------------------------------------
-	// At present, these actually draw.  Later they will 
+	// At present, these actually draw.  Later they will
 	// add elements to the draw list and sort and draw.
 	// The later time has arrived.  We begin sorting immediately.
 	// NO LONGER NEED TO SORT!
@@ -1263,15 +1264,19 @@ long GameCamera::update (void)
 	// When set, read the file once and pin the camera to those exact coords.
 	static const std::string s_hzbViewFileText = mc2::gate::str<"MC2_HZB_VIEW_FILE">();   // "" when unset or empty
 	static const char* s_hzbViewFile = s_hzbViewFileText.c_str();
-	struct HzbSavedView { float x, y, z, rot, angle, alt; bool valid; };
+	struct HzbSavedView { float x, y, z, rot, angle, alt; bool valid; bool clamp; };
 	static HzbSavedView s_hzbSavedView = [&]() -> HzbSavedView {
-		HzbSavedView v{}; v.valid = false;
+		HzbSavedView v{}; v.valid = false; v.clamp = true;
 		if (!s_hzbViewFile || !s_hzbViewFile[0]) return v;
 		FILE* f = fopen(s_hzbViewFile, "r");
 		if (!f) { mc2::fmt::print_err("[HZB_VIEW_FILE] cannot open '{}'\n", s_hzbViewFile); fflush(stderr); return v; }
-		int n = fscanf(f, "X=%f Y=%f Z=%f ROT=%f ANGLE=%f ALT=%f",
-		               &v.x, &v.y, &v.z, &v.rot, &v.angle, &v.alt);
+		char text[512] = {};
+		const size_t got = fread(text, 1, sizeof(text) - 1, f);
+		text[got] = 0;
 		fclose(f);
+		const mc2cam::SavedView pv = mc2cam::parseSavedView(text);
+		const int n = pv.valid ? 6 : 0;
+		v.x = pv.x; v.y = pv.y; v.z = pv.z; v.rot = pv.rot; v.angle = pv.angle; v.alt = pv.alt; v.clamp = pv.clamp;
 		if (n == 6) {
 			v.valid = true;
 			mc2::fmt::print_err("[HZB_VIEW_FILE] loaded X={:.4f} Y={:.4f} Z={:.4f} ROT={:.4f} ANGLE={:.4f} ALT={:.4f}\n",
@@ -1319,6 +1324,8 @@ long GameCamera::update (void)
 		cameraAltitudeDesired = s_hzbSavedView.alt;
 		anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
 		testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
+		altitudeNoClamp = !s_hzbSavedView.clamp;   // NOCLAMP=1 in the view file: Camera::update's altitude ease keeps the replayed altitude
+		if (altitudeNoClamp) testMax = std::max(testMax, cameraAltitude);   // near/far planes stay inside their range
 		hzbPinCamera();
 	}
 	else if (s_hzbForceHorizon)
@@ -1356,6 +1363,13 @@ long GameCamera::update (void)
 	float altitudePercent = (cameraAltitude - AltitudeMinimum) / (testMax - AltitudeMinimum);
 	Camera::NearPlaneDistance = MinNearPlane + ((MaxNearPlane - MinNearPlane) * altitudePercent);
 	Camera::FarPlaneDistance = MinFarPlane + ((MaxFarPlane - MinFarPlane) * altitudePercent);
+	{	// Cockpit view: its own near plane and field of view (options); the FOV that was live on entry comes back on leaving (pilot_drive_core.h)
+		static mc2::pilot::CockpitFovRestore s_cockpitFov;
+		const std::optional<mc2::pilot::CockpitLens> lens = mc2::pilot::cockpitLens();
+		if (lens) Camera::NearPlaneDistance = lens->nearPlane;	// negative, like the stock near plane
+		float fov = getFieldOfView();
+		if (s_cockpitFov.step(lens ? &*lens : nullptr, fov)) setFieldOfView(fov);
+	}
 	
 	if (userInput->getKeyDown(KEY_LBRACKET) && userInput->ctrl() && userInput->alt() && !userInput->shift())
 	{

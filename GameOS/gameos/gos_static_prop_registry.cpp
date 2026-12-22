@@ -936,8 +936,10 @@ static size_t appendRecipeLeaves(const RecipeRange& rng, std::vector<GpuStaticPr
     const size_t end = begin + rng.count;
     if (rng.count == 0 || end > s_recipes.size()) return 0;
     out.insert(out.end(), s_recipes.begin() + static_cast<std::ptrdiff_t>(begin), s_recipes.begin() + static_cast<std::ptrdiff_t>(end));
-    mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance>(out.data() + out.size() - rng.count, rng.count));   // every caller is a shadow/RT feed
-    return rng.count;
+    // Hidden species first (their typeID is still the chain source), then retype the survivors.
+    const size_t kept = mc2_static_prop_drop_hidden(out, out.size() - rng.count);
+    mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance>(out.data() + out.size() - kept, kept));   // every caller is a shadow/RT feed
+    return kept;
 }
 
 void getBuildingShadowInstances(std::vector<GpuStaticPropInstance>& out) {

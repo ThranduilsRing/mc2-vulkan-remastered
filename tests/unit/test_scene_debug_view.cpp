@@ -27,11 +27,15 @@ TEST_SUITE("SceneDebugView") {
 
 TEST_CASE("scene debug view: one shared mode and category table") {
     using namespace RenderCore;
-    CHECK(kSceneDebugModeCount == 6);
-    CHECK(kSceneDebugModeCount == 5 + 1);                       // Lit, clay, albedo, normals, lighting + wireframe
+    CHECK(kSceneDebugModeCount == 7);
+    CHECK(kSceneDebugModeCount == 6 + 1);                       // Lit, clay, albedo, normals, lighting, mech damage + wireframe
     CHECK(std::string(kSceneDebugModes[kSceneDebugModeCount - 1].key) == "wireframe");   // last, so it can drop off unlisted
     CHECK(sceneDebugShaderCode(ViewMode::Wireframe) == 5);
     CHECK(sceneDebugShaderCode(ViewMode::LightingOnly) == 4);
+    CHECK(sceneDebugShaderCode(ViewMode::MechDamage) == 6);       // LOOK-TGT-C: mechs show their damage, the rest renders lit
+    CHECK(std::string(kSceneDebugModes[5].key) == "damage");
+    CHECK(sceneDebugModeFromKey("Damage").value_or(-1) == 5);
+    CHECK(std::string(toString(ViewMode::MechDamage)) == "MechDamage");
     CHECK(sceneDebugShaderCode(ViewMode::Visual) == 0);
     CHECK(kSceneDebugCategoryCount == 7);
     for (int i = 0; i < kSceneDebugCategoryCount; ++i) {
@@ -48,13 +52,13 @@ TEST_CASE("scene debug view: the wireframe option exists only where the device c
     using namespace RenderCore;
     WireframeScope restore;
     sceneWireframeSupported() = false;
-    CHECK(sceneDebugModeCount() == 5);
-    CHECK(sceneDebugModeSupported(4));
-    CHECK_FALSE(sceneDebugModeSupported(5));
-    CHECK(sceneDebugModeFromKey("Wireframe").value_or(-1) == 5);             // known, but unsupported
-    sceneWireframeSupported() = true;
     CHECK(sceneDebugModeCount() == 6);
-    CHECK(sceneDebugModeSupported(5));
+    CHECK(sceneDebugModeSupported(5));                          // mech damage needs no device feature
+    CHECK_FALSE(sceneDebugModeSupported(6));
+    CHECK(sceneDebugModeFromKey("Wireframe").value_or(-1) == 6);             // known, but unsupported
+    sceneWireframeSupported() = true;
+    CHECK(sceneDebugModeCount() == 7);
+    CHECK(sceneDebugModeSupported(6));
 }
 
 TEST_CASE("scene debug view: settings file round trip and hide-key lists") {

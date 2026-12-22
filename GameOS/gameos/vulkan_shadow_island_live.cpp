@@ -34,6 +34,7 @@
 #include "static_caster_set.h"
 #include "vk_shared_gbuffer_gate.h"
 #include "local_light_shadow.h"
+#include "shadow_bake_stage.h"
 #include "visual_tuning_profile.h"
 #include "prop_array_buckets.h"
 
@@ -81,13 +82,13 @@ VkShaderModule load_spv(VkDevice device, std::string_view path) {
     return vk_island_util::loadSpv(device, path, vlog);
 }
 
-// std140 per-frame UBO (LOCKSTEP with shadow_prop.vert ShadowFrameUBO).
+// std140 per-frame UBO (LOCKSTEP with shadow_prop.vert.slang ShadowFrameUBO).
 struct ShadowFrameUBO {
     float lightSpaceMatrix[16]; // getDynamicLightSpaceMatrix() — GL_FALSE   (off 0)
     int32_t instBase;           //                                            (off 64)
     int32_t _pad0, _pad1, _pad2;
 };
-static_assert(sizeof(ShadowFrameUBO) == 80, "ShadowFrameUBO std140 size (shadow_prop.vert)");
+static_assert(sizeof(ShadowFrameUBO) == 80, "ShadowFrameUBO std140 size (shadow_prop.vert.slang)");
 static_assert(offsetof(ShadowFrameUBO, instBase) == 64, "ShadowFrameUBO instBase offset");
 
 // Per-type packet (subset of GpuStaticPropPacket the draw loop needs). Copied once
@@ -125,6 +126,7 @@ struct ShadowIsland : mc2vk::IslandState {
     bool directChain = false;
 
     int size = 0;   // square shadow map side (getDynamicShadowMapSize())
+    bool placeholder = false;   // a 1x1 island made for a consumer that bound before the producer: it never serves a real map request
     VkFormat depthFormat = VK_FORMAT_D16_UNORM;
 
     // Borrowed from the shared engine context (NOT owned).
@@ -224,6 +226,10 @@ struct ShadowIsland : mc2vk::IslandState {
             float reach = 0.0f, pickReach = 0.0f;   // the lamp's far distance
             std::vector<uint32_t> casters;
         } contact[mc2localshadow::kTiles];
+        // The re-bake's staging (PERF-03.4): retained across baking frames, cleared by stageBakeBatch (shadow_bake_stage.h).
+        std::vector<GpuStaticPropInstance> bakeStaged;
+        std::vector<InstRun> bakeRuns[mc2localshadow::kTiles];
+        std::vector<uint32_t> bakeScratch;
         std::vector<GpuStaticPropInstance> leaves;   // the resolved static caster set
         uint64_t leavesVersion = ~0ull, leavesGeneration = ~0ull;
         uint32_t tilesDrawn = 0;
@@ -314,7 +320,7 @@ bool ensure_inst_capacity(ShadowIsland* s, uint32_t parity, VkDeviceSize bytes) 
 constexpr VkPushConstantRange kCasterPushRange{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};
 
 // The static-prop caster shaders. Loaded above the pipeline builder so the offline layout checker, which pairs a vertex binding with the shader names named
-// before it in the file, checks the prop caster stride and attributes against shadow_prop.vert.
+// before it in the file, checks the prop caster stride and attributes against shadow_prop.vert.slang.
 static bool load_caster_modules(ShadowIsland* s) {
     s->vert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shadow_prop.vert.spv"));
     s->alphaFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shadow_prop_alpha.frag.spv"));
@@ -1027,36 +1033,10 @@ static void record_local_shadows(ShadowIsland* s) {
     }
     if (usedCount == 0) return;
     if (bakeCount > 0) {
-        std::vector<GpuStaticPropInstance> staged;
-        std::vector<InstRun> runs[kTiles];
-        std::vector<uint32_t> scratch;
-        for (uint32_t bi = 0; bi < bakeCount; ++bi) {
-            const Tile& T = tiles[bake[bi]];
-            const std::vector<uint32_t>* picked = &scratch;
-            if ((T.packedType & kContactBit) != 0) {
-                auto& c = L.contact[bake[bi]];
-                if (!c.picked || c.pickPacked != T.packedType || std::fabs(c.pickReach - T.farDistance) > 0.5f ||
-                    dist2(c.pickPos, T.pos) > kCasterCacheMove * kCasterCacheMove) {
-                    pickTileCasters(L.leaves, T, c.casters, kCasterCacheMove);
-                    c.picked = true;
-                    std::copy(T.pos, T.pos + 3, c.pickPos);
-                    c.pickPacked = T.packedType;
-                    c.pickReach = T.farDistance;
-                }
-                picked = &c.casters;
-            } else {
-                pickTileCasters(L.leaves, T, scratch);
-            }
-            const std::vector<uint32_t>& pick = *picked;
-            for (size_t i = 0; i < pick.size();) {
-                const uint32_t tid = L.leaves[pick[i]].typeID;
-                size_t j = i;
-                while (j < pick.size() && L.leaves[pick[j]].typeID == tid) ++j;
-                runs[bi].push_back({tid, static_cast<uint32_t>(staged.size()), static_cast<uint32_t>(j - i)});
-                for (size_t k = i; k < j; ++k) staged.push_back(L.leaves[pick[k]]);
-                i = j;
-            }
-        }
+        // The staging containers are retained per recording owner (L); the helper clears them, keeping their capacity.
+        auto& staged = L.bakeStaged;
+        auto* runs = L.bakeRuns;
+        mc2localshadow::stageBakeBatch(L.leaves, tiles, std::span<const uint32_t>(bake, bakeCount), L.contact, staged, runs, L.bakeScratch);
         const VkDeviceSize bytes = std::max<VkDeviceSize>(staged.size(), 1) * sizeof(GpuStaticPropInstance);
         if (!local_ensure_instances(s, s->parity, bytes)) { L.ok = false; return; }
         if (!staged.empty()) {
@@ -1203,7 +1183,8 @@ static void record_local_shadows(ShadowIsland* s) {
 
 static bool ensure_island(int size) {
     // A reduced map remains valid for the requested tier; pressure must not cause per-frame rebuilds.
-    if (const ShadowIsland* parked=parkedIsland(); parked && parked->size<=size) return true;
+    if (const ShadowIsland* parked=parkedIsland(); parked && mc2shadow::parkedShadowIslandServes(parked->size, parked->placeholder, size)) return true;
+    const bool placeholder = size <= 1;
     size=static_cast<int>(mc2vk::infra::shadowTier(static_cast<uint32_t>(size),2));
     if(!size) { setFallback("shadow_residency_budget"); return false; }
     // Lazy init / rebuild on size change.
@@ -1211,6 +1192,7 @@ static bool ensure_island(int size) {
     if (const ShadowIsland* parked = parkedIsland(); parked && parked->size != size) slotCtx.retireIsland(mc2vk::IslandSlot::Shadow);
     if (!islandSlot()) {
         auto fresh = std::make_unique<ShadowIsland>();
+        fresh->placeholder = placeholder;
         (void)mc2vk::takeLastCreateFailure();
         if (!init_island(fresh.get(), size)) {
             slotCtx.waitIdle("shadow_init_failure");   // objects made before the failure may have been submitted
@@ -1224,6 +1206,38 @@ static bool ensure_island(int size) {
         mc2vk::bumpDescEpoch();   // new depth/dummy views and sampler may reuse retired handle values
     }
     return true;
+}
+
+// PERF-09 shadows: an Options shadow-quality change between Medium and High applies on the next shadow frame, on the vsync pattern
+// (one log line per apply, old state kept on failure). The island owns every object sized by the quality (mask, window, maps, bake
+// scratch), so it is retired as on a map-size change (waitIdle + deferred drain), the quality is re-resolved, and the island is rebuilt at
+// once at full size: a consumer's ensure_island(1) must never park a reduced map first. The bake products rebuild under a new cook key
+// (maskCap and level are key inputs). Changes to or from Low log once and wait for a restart (liveShadowDecision).
+static void apply_live_shadow_quality() {
+    const int requested = mc2::options::current().shadowQuality;
+    const int applied = mc2shadow::shadowQualityOption();
+    switch (mc2shadow::liveShadowDecision(applied, requested)) {
+    case mc2shadow::LiveShadowDecision::None:
+        return;
+    case mc2shadow::LiveShadowDecision::NeedsRestart: {
+        static int logged = -1;
+        if (logged != requested) {
+            logged = requested;
+            vlog("[SHADOW_LIVE v1] option=%d applied=%d needs a restart (Low changes scene formats and budgets)", requested, applied);
+        }
+        return;
+    }
+    case mc2shadow::LiveShadowDecision::Apply:
+        break;
+    }
+    const mc2shadow::ShadowQuality before = mc2shadow::shadowQuality();
+    const bool hadIsland = parkedIsland() != nullptr;
+    mc2vk::getOrCreateEngineVulkanContext().retireIsland(mc2vk::IslandSlot::Shadow);
+    const mc2shadow::ShadowQuality after = mc2shadow::adoptShadowQuality(requested);
+    const bool rebuilt = !hadIsland || mc2::options::leanShadows() || ensure_island(after.mapSide);
+    vlog("[SHADOW_LIVE v1] gen=%u option %d->%d level %d->%d map=%d->%d mask_cap=%d->%d island=%s",
+         mc2shadow::shadowQualityGeneration(), applied, requested, before.level, after.level, before.mapSide, after.mapSide,
+         before.maskCap, after.maskCap, !hadIsland ? "none" : rebuilt ? "rebuilt" : "FAILED");
 }
 
 extern "C" int mc2_vk_shadow_island_prewarm(int,int) {
@@ -1261,9 +1275,11 @@ bool mc2vk::bindMoverShadowDescriptors(VkDevice device, VkDescriptorSet set, Des
 
 extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], const float sun[3],
                                                 const void* instances, unsigned int instanceCount,
-                                                const void* buildingLeaves, unsigned int buildingCount) {
+                                                const void* buildingLeaves, unsigned int buildingCount,
+                                                unsigned long long stableKey, unsigned int stableProps) {
     g_dynShadowReadyThisFrame=false;
     ++g_shadowFrameEpoch;
+    { mc2_hitch2::Scope hsLq("dsp.rm.liveQuality"); apply_live_shadow_quality(); }   // PERF-09: before anything is recorded this frame
     if (!cameraRows || !sun || !mover_shadows_enabled()) return;
     { mc2_hitch2::Scope hsEi("dsp.rm.ensureIsland"); if (!ensure_island(mc2shadow::shadowQuality().mapSide)) return; }
     ShadowIsland* s=parkedIsland();
@@ -1295,7 +1311,7 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     const auto props=std::span(static_cast<const GpuStaticPropInstance*>(instances),instanceCount);
     { ZoneScopedN("DSP.MoverPrepare"); mc2_hitch2::Scope hs("dsp.rm.moverPrepare");
     const auto buildings=std::span(static_cast<const GpuStaticPropInstance*>(buildingLeaves),buildingCount);
-    if (!s->mover.prepare(g_shadowFrameEpoch,s->size,cameraRows,light,props,buildings,s->bake.ready())) return;
+    if (!s->mover.prepare(g_shadowFrameEpoch,s->size,cameraRows,light,props,buildings,s->bake.ready(),stableKey,stableProps)) return;
     }
     const auto& selected=s->mover.props();
     // The raster map draws only the casters the rays cannot see; the movers TLAS below still takes every rigid leaf it can place.
@@ -1470,8 +1486,8 @@ extern "C" void* mc2_vk_shadow_island_get_mover_debug_view() {
 
 
 // Shadow matrix diagnostics: public entries.
-// Matrix qualifiers (all verified by grep: NO row_major/column_major anywhere in the shadow-related VK
-// shaders): shadow_prop.vert ShadowFrameUBO std140 default (column-major) mat4 lightSpaceMatrix fed RAW
+// Matrix qualifiers: shadow_prop.vert.slang ShadowFrameUBO std140 mat4 lightSpaceMatrix (Slang
+// `row_major` spelling = ColMajor SPIR-V storage, the GLSL column-major upload) fed RAW
 // (same as GL's glUniformMatrix4fv GL_FALSE); terrain_tier1.frag UBO dynamicLightSpaceMatrix /
 // csmCascadeMatrices[3] std140 default column-major, fed RAW memcpy of the same GL arrays.
 
@@ -1516,6 +1532,13 @@ extern "C" void mc2_vk_shadow_island_invalidate_geometry() {
     if (parked->bake.hasProducts() || parked->bakeWithoutTrees.hasProducts()) mc2vk::getOrCreateEngineVulkanContext().waitIdle("shadow_bake_release");
     parked->bake.invalidate();
     parked->bakeWithoutTrees.invalidate();
+    // A big map must not pin the retained bake staging: drop it at the map boundary.
+    {
+        auto& L = parked->local;
+        std::vector<GpuStaticPropInstance>().swap(L.bakeStaged);
+        std::vector<uint32_t>().swap(L.bakeScratch);
+        for (auto& r : L.bakeRuns) std::vector<InstRun>().swap(r);
+    }
     vlog("caster geometry invalidated (map boundary).");
 }
 

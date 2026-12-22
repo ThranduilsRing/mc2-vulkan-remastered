@@ -1,6 +1,9 @@
 """tools/pc_run.py and scripts/pc_profile.py: the PC-only replacement for the box rows. Pure planning, no process is started."""
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -8,6 +11,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import pc_profile  # noqa: E402
 import pc_run  # noqa: E402
 import console_child  # noqa: E402
+from merge_gate import HEADLESS_SAVELOAD  # noqa: E402
 
 
 def ctx(tmp_path):
@@ -27,8 +31,12 @@ def test_unit_rows_use_direct_builders_default_tree(tmp_path):
 def test_profile_8_and_16_cores():
     p8, p16 = pc_profile.profile(8), pc_profile.profile(16)
     assert (p8["jobs"], p8["build_pool"], p8["pytest_workers"]) == (4, 12, 3)
-    assert (p16["jobs"], p16["build_pool"], p16["pytest_workers"]) == (8, 16, 6)
-    assert p8["compile_mask"] == 0xFFF0 and p16["compile_mask"] == 0xFFFFFFF0
+    assert (p16["jobs"], p16["build_pool"], p16["build_floor"], p16["pytest_workers"]) == (6, 24, 8, 6)   # 12-17 core budget
+    assert p8["compile_mask"] == 0xFFF0 and p16["compile_mask"] == 0xFFFFFF00   # 16 cores: cores 0-3 (CPUs 0-7) games + harness
+    assert (p8["merge_reserve"], p16["merge_reserve"]) == (0, 12)
+    files = pc_profile.render_files(p16, "game0=0x3\ngame1=0xC\ncompile=0xFFFFFFF0\nlane=0xFFFFFFF0\n")
+    assert files["BUILD_POOL"] == "24 8 12\n" and files["JOBS"] == "6\n" and "compile=0xFFFFFF00" in files["CPU_SPLIT"]
+    assert pc_profile.render_files(p8)["BUILD_POOL"] == "12 3\n"   # no reserve: the old two-number file
 
 
 def test_profile_env_beats_file(monkeypatch):
@@ -36,22 +44,39 @@ def test_profile_env_beats_file(monkeypatch):
     assert pc_profile.cores() == 12
 
 
-def test_game_rows_pin_the_2070(tmp_path):
+def test_game_rows_ask_for_the_xtx(tmp_path):
     c = ctx(tmp_path)
     for row in ("smoke-lite", "smoke-tier1", "syncval", "capture:mc2_01:mc2_01_saved_205644", "seq:mc2_01:mc2_01_saved_205644:10",
                 "screen:main_menu", "gpu-passes", "toy:day", "scene:s1", "toyfx:all"):
         s = pc_run.plan(row, c)
         assert s.kind == "game", row
         text = " ".join(flat(s)) + str([x.get("env") for x in s.cmds if isinstance(x, dict)])
-        assert "2070" in text and "xtx" not in text.lower(), row
+        assert "--gpu 2070" not in text and "'MC2_VK_DEVICE': '2070'" not in text, row   # 12-16: the 2070 is gone
+        if row not in ("syncval", "toy:day", "scene:s1", "toyfx:all"):   # syncval/toy launch directly under lane_gpu_slot
+            assert "xtx" in text.lower() or "'AMD'" in text, row
 
 
 def test_headless_rows_hold_no_gpu(tmp_path):
     c = ctx(tmp_path)
-    for row in ("determinism:mc2_10", "saveload:mc2_01", "unit", "lint", "contracts", "pytest"):
+    for row in ("determinism:mc2_10", "saveload:mc2_16", "unit", "lint", "contracts", "pytest"):
         assert pc_run.plan(row, c).kind == "cpu", row
     assert "--headless-both" in flat(pc_run.plan("determinism:mc2_10", c))[0]
-    assert "--headless" in flat(pc_run.plan("saveload", c))[0]
+    assert "--headless" in flat(pc_run.plan("saveload:mc2_16", c))[0]
+
+
+def test_pc_saveload_modes_match_merge_gate(tmp_path):
+    """pc_run saveload rows run in the merge gate's mode: headless has no audio engine, so mc2_03's tutorial ABL diverges headless (728)."""
+    missions = {p.stem for p in (ROOT / "tests/saveload/baselines").glob("mc2_*.json")}
+    assert "mc2_03" in missions
+    for mission in sorted(missions | set(HEADLESS_SAVELOAD)):
+        s = pc_run.plan(f"saveload:{mission}", ctx(tmp_path))
+        headless = mission in HEADLESS_SAVELOAD
+        assert ("--headless" in s.cmds[0]["argv"]) == headless, mission
+        assert s.kind == ("cpu" if headless else "game"), mission   # game: owner-game check, coherence gate, XTX
+        if not headless:
+            assert s.cmds[0]["env"]["MC2_HARNESS_GPU"] == pc_run.LANE_GPU, mission
+    default = pc_run.plan("saveload", ctx(tmp_path))
+    assert "--headless" not in default.cmds[0]["argv"] and default.kind == "game"
 
 
 def test_determinism_mc2_24_ticks_and_audit(tmp_path):
@@ -96,7 +121,7 @@ def test_box_exit_rows_are_wired(tmp_path):
 
 
 def test_toy_rows_need_toy_build(tmp_path):
-    for row in ("toy:day", "scene:s1:low:day:a+b", "toyfx:all:day:1920x1080:0"):
+    for row in ("toy:day", "scene:s1:low:day:a+b", "toyfx:all:day:1920x1080:0", "toybeam:laser"):
         assert pc_run.plan(row, ctx(tmp_path)).needs_toy, row
     s = pc_run.plan("scene:s1:low:day:--x+--y", ctx(tmp_path))
     assert "--x" in s.cmds[0]["argv"] and "--y" in s.cmds[0]["argv"]
@@ -116,20 +141,20 @@ def test_2070_serialisation_is_the_host_lease_not_a_second_lock():
     assert not hasattr(pc_run, "GPU_LOCK") and not hasattr(pc_run, "gpu_launch_lock")
 
 
-def test_the_2070_slot_wrapper_pins_the_2070_and_times_out(monkeypatch):
+def test_the_gpu_slot_wrapper_pins_the_xtx_and_times_out(monkeypatch):
     calls = []
     monkeypatch.setenv("MC2_VK_DEVICE", "xtx")
     monkeypatch.setattr(pc_run.host_lease, "acquire", lambda label, timeout_s=None, **k: calls.append((label, timeout_s, pc_run.os.environ["MC2_VK_DEVICE"])))
     monkeypatch.setattr(pc_run.host_lease, "release", lambda: calls.append("release"))
-    with pc_run.lane_2070_slot("toy:day", 5) as got:
+    with pc_run.lane_gpu_slot("toy:day", 5) as got:
         assert got
-    assert calls == [("toy:day", 5, "2070"), "release"] and pc_run.os.environ["MC2_VK_DEVICE"] == "xtx"
+    assert calls == [("toy:day", 5, "AMD"), "release"] and pc_run.os.environ["MC2_VK_DEVICE"] == "xtx"
 
     def busy(*a, **k):
         raise pc_run.host_lease.HostLeaseBusy("held by another lane")
     calls.clear()
     monkeypatch.setattr(pc_run.host_lease, "acquire", busy)
-    with pc_run.lane_2070_slot("toy:day", 1) as got:
+    with pc_run.lane_gpu_slot("toy:day", 1) as got:
         assert not got
     assert calls == []          # nothing acquired, nothing released
 
@@ -176,3 +201,442 @@ def test_ab_cleanup_removes_the_before_install_and_only_a_worktree_it_made(tmp_p
     assert not ainst.exists() and other.exists() and calls == []
     pc_run._ab_cleanup(ctx(tmp_path), io.BytesIO(), other, other, made_wt=True)             # not an -abbefore install: kept
     assert other.exists()
+
+
+def test_merge_build_width_and_cpu_row_overlap(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_IN_GATE", raising=False)
+    monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
+    assert pc_run.merge_jobs() is None
+    monkeypatch.setenv("MC2_IN_GATE", "1")
+    assert pc_run.merge_jobs() >= 4
+    c = ctx(tmp_path)
+    side, main = pc_run.overlap_split([pc_run.plan(r, c) for r in ("build", "lint", "unit", "smoke-lite", "determinism:mc2_10")])
+    assert [s.row for s in side] == ["lint", "unit"]
+    assert [s.row for s in main] == ["build", "smoke-lite", "determinism:mc2_10"]
+
+
+def test_merge_deploy_is_saved_as_the_gates_deployed_seed(tmp_path, monkeypatch):
+    import gate_reuse
+    saved = []
+    monkeypatch.setattr(gate_reuse, "save_deployed", lambda *a: saved.append(a))
+    monkeypatch.setattr(pc_run, "run_cmd", lambda *a, **k: 0)
+    c = ctx(tmp_path)
+    monkeypatch.delenv("MC2_IN_GATE", raising=False)
+    monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
+    assert pc_run.ensure_built(c, False, False) == 0 and saved == []   # a lane build never snapshots
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert pc_run.ensure_built(c, False, False) == 0
+    assert saved == [(c.install, c.repo, c.sha)]
+
+
+def test_merge_sim_rows_share_one_install_clone(tmp_path, monkeypatch):
+    """SSD-WEAR-1215: one ~8.8 GB clone for all sim rows (one per row wrote 532 GB on 12-15)."""
+    c = ctx(tmp_path)
+    steps = [pc_run.plan(r, c) for r in ("build", "lint", "smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_16")]
+    sim, rest = pc_run.sim_row_split(steps)
+    assert [s.row for s in sim] == ["determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_16"]
+    assert [s.row for s in rest] == ["build", "lint", "smoke-lite"]
+    ran = []
+    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: ran.append(cmd) or 0)
+    made = pc_run.clone_install_for(sim, c, None)
+    assert made == tmp_path / "inst-sim" and len(ran) == 1 and "--snapshot" in ran[0]   # one clone, not one per row
+    for s in sim:
+        argv = s.cmds[0]["argv"]
+        assert str(made) in argv and str(c.install) not in argv
+    one = pc_run.plan("determinism:mc2_24", c)
+    monkeypatch.setattr(pc_run, "run_cmd", lambda *a, **k: 1)
+    assert pc_run.clone_install_for(one, c, None) is None and str(c.install) in one.cmds[0]["argv"]   # failed clone: stays on the install
+    assert str(c.install) in sim[0].key_cmds[0]["argv"]                          # the receipt key still sees the source install
+    assert not pc_run._SIM_OWNERS                                                 # the failed clone dropped its owner lock
+
+
+def test_merge_sim_rows_run_serially_on_the_shared_clone_and_it_is_removed(tmp_path, monkeypatch):
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    install = tmp_path / "installs" / "merge-x"
+    clones = _sim_merge_env(monkeypatch)
+    pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_16"], repo, install=install, fresh=True)
+    assert clones == [["determinism:mc2_10", "saveload:mc2_16"]]            # ONE clone for both sim rows
+    assert any("sim_determinism.py" in c and "merge-x-sim" in c for c in calls) and any("saveload_roundtrip.py" in c for c in calls)
+    assert not (tmp_path / "installs" / "merge-x-sim").exists()             # our scratch clone is removed
+
+
+def _sim_merge_env(monkeypatch):
+    """The real clone_install_for (owner lock + argv rewrite) with make-isolated-deploy faked by _reuse_repo's run_cmd; records each clone."""
+    clones = []
+    real = pc_run.clone_install_for
+
+    def fake_clone(steps, cx, log):
+        d = real(steps, cx, log)
+        if d is not None:
+            d.mkdir(parents=True, exist_ok=True)
+            clones.append([s.row for s in steps])
+        return d
+    monkeypatch.setattr(pc_run, "clone_install_for", fake_clone)
+    monkeypatch.setattr(pc_run, "ensure_built", lambda *a, **k: 0)
+    monkeypatch.setattr(pc_run, "whose_mc2", lambda: None)
+    monkeypatch.setattr(pc_run.deploy_coherence_gate, "enforce", lambda *a: None)
+    monkeypatch.setattr(pc_run.seed_restamp, "restamp", lambda **k: None)
+    monkeypatch.setattr(pc_run, "exe_sha", lambda *a: "x")
+    return clones
+
+
+def test_sim_receipts_key_on_the_source_install_and_reused_rows_make_no_clone(tmp_path, monkeypatch, capsys):
+    """Astra SSD-WEAR-1215 #3: the clone rewrites argv to <install>-sim; the receipt key must not see that, so a same-tree rerun reuses the
+    sim rows, and with every sim row reused no clone (~8.8 GB) is made at all."""
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    install = tmp_path / "installs" / "merge-x"
+    clones = _sim_merge_env(monkeypatch)
+    rows = ["smoke-lite", "determinism:mc2_10", "saveload:mc2_16"]
+    assert pc_run.run_rows(rows, repo, install=install) == 0
+    assert len(clones) == 1
+    capsys.readouterr()
+    assert pc_run.run_rows(rows, repo, install=install) == 0
+    out = capsys.readouterr().out
+    assert "row=determinism:mc2_10 reused PASS" in out and "row=saveload:mc2_16 reused PASS" in out
+    assert len(clones) == 1                                                  # lazy: no second clone for reused rows
+
+
+def test_sim_clone_is_deleted_only_after_the_sim_worker_joins_even_on_an_exception(tmp_path, monkeypatch):
+    """Astra SSD-WEAR-1215 #2: a main-thread exception must not delete the clone under a running sim row."""
+    import threading
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    install = tmp_path / "installs" / "merge-x"
+    _sim_merge_env(monkeypatch)
+    order = []
+    started = threading.Event()
+    gate = threading.Event()
+    base = pc_run.run_cmd
+
+    def slow_run_cmd(spec, cx, log, timeout):
+        text = " ".join(map(str, spec["argv"])) if isinstance(spec, dict) and "argv" in spec else str(spec)
+        if "sim_determinism.py" in text or "saveload_roundtrip.py" in text:
+            started.set()
+            gate.wait(10)          # held open until well after the main thread has died
+            order.append("sim-row-done")
+        return base(spec, cx, log, timeout)
+    monkeypatch.setattr(pc_run, "run_cmd", slow_run_cmd)
+
+    def boom():
+        started.wait(10)
+        threading.Timer(0.3, gate.set).start()
+        raise RuntimeError("main thread died")
+    monkeypatch.setattr(pc_run, "whose_mc2", boom)
+    real_release = pc_run.release_sim_clone
+    monkeypatch.setattr(pc_run, "release_sim_clone", lambda d: (order.append("release"), real_release(d)))
+    with pytest.raises(RuntimeError):
+        pc_run.run_rows(["smoke-lite", "determinism:mc2_10", "saveload:mc2_16"], repo, install=install, fresh=True)
+    assert order == ["sim-row-done", "sim-row-done", "release"]
+    assert not (tmp_path / "installs" / "merge-x-sim").exists()
+
+
+def test_sim_clone_owner_lock_is_exclusive_and_a_held_clone_is_never_deleted(tmp_path):
+    dest = tmp_path / "inst-sim"
+    dest.mkdir()
+    fh = pc_run.sim_clone_owner(dest)
+    assert fh is not None
+    assert pc_run.sim_clone_owner(dest) is None                              # a second run cannot take (or delete) the live clone
+    pc_run.release_sim_clone(dest)                                           # not registered as ours: nothing deleted
+    assert dest.exists()
+    pc_run._SIM_OWNERS[str(dest)] = fh
+    pc_run.release_sim_clone(dest)
+    assert not dest.exists()
+    again = pc_run.sim_clone_owner(dest)
+    assert again is not None
+    again.close()
+
+
+def test_ensure_built_compile_failure_is_a_red_tree_and_deploy_failure_is_infra(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
+    c = ctx(tmp_path)
+    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: 1 if "ninja_build.py" in cmd["argv"][1] else 0)
+    assert pc_run.ensure_built(c, False, False) == 1                     # the tree does not compile: main_red_alarm records FAIL
+    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: 1 if "deploy_payload.py" in cmd["argv"][1] else 0)
+    assert pc_run.ensure_built(c, False, False) == pc_run.RC_INFRA == 3  # the deploy broke: infra, no verdict about the tree
+
+
+def test_only_allowlisted_independent_rows_overlap_the_game_rows(tmp_path):
+    c = ctx(tmp_path)
+    rows = ("cpu:echo setup", "lint", "sh:make fixture", "pytest:scripts/tests/test_x.py", "contracts", "unit:test_paths_mod", "smoke-lite", "unit-san")
+    side, main = pc_run.overlap_split([pc_run.plan(r, c) for r in rows])
+    assert [s.row for s in side] == ["lint", "unit:test_paths_mod"]
+    assert [s.row for s in main] == ["cpu:echo setup", "sh:make fixture", "pytest:scripts/tests/test_x.py", "contracts", "smoke-lite", "unit-san"]
+
+
+def _reuse_repo(tmp_path, monkeypatch):
+    import subprocess
+    repo = tmp_path / "wt-reuse"
+    repo.mkdir()
+    for cmd in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "a"]):
+        console_child.run_console(subprocess.run, ["git", "-C", str(repo), *cmd], check=True, capture_output=True)  # background-launch: allow git init of a throwaway temp repo in a unit test, never the game
+    monkeypatch.setattr(pc_run, "INSTALL_ROOT", tmp_path / "installs")
+    monkeypatch.setattr(pc_run, "PROOFS", tmp_path / "proofs")
+    calls = []
+
+    def fake_run_cmd(spec, ctx, log, timeout):
+        text = " ".join(map(str, spec["argv"])) if isinstance(spec, dict) and "argv" in spec else str(spec)
+        calls.append(text)
+        return 1 if "exit 1" in text else 0
+    monkeypatch.setattr(pc_run, "run_cmd", fake_run_cmd)
+    # these fixtures build no real exe: treat the install exe as HEAD's (test_a_game_receipt_is_not_reused_over_an_exe_stamped_with_another_commit
+    # models the stamp itself)
+    monkeypatch.setattr(pc_run, "exe_at_head", lambda exe, head: True)
+    return repo, calls
+
+
+def test_same_tree_reuses_pass_rows_and_reruns_only_the_failed_row(tmp_path, monkeypatch, capsys):
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    rows = ["sh:echo ok", "sh:exit 1"]
+    assert pc_run.run_rows(rows, repo) == 1
+    first = len(calls)
+    capsys.readouterr()
+    assert pc_run.run_rows(rows, repo) == 1
+    out = capsys.readouterr().out
+    assert "row=sh:echo ok reused PASS receipt" in out
+    assert "row=sh:exit 1 reused" not in out
+    assert len(calls) == first + 1 and "exit 1" in calls[-1]   # only the failed row ran again
+
+
+def test_fresh_reruns_every_row(tmp_path, monkeypatch, capsys):
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    assert pc_run.run_rows(["sh:echo ok"], repo) == 0
+    assert pc_run.run_rows(["sh:echo ok"], repo, fresh=True) == 0
+    assert len(calls) == 2
+    assert "reused" not in capsys.readouterr().out
+
+
+def test_merge_run_requires_explicit_repo_and_expected_head(tmp_path, monkeypatch):
+    """merge-1216-012159: pc_run defaulted to the tool checkout and burned 29 min on the wrong HEAD."""
+    assert pc_run.check_merge_binding(["lint"], str(tmp_path), None, merge=False) is None          # lane runs unchanged
+    assert "--repo" in pc_run.check_merge_binding(["lint"], str(tmp_path), "abc", merge=True)
+    assert "--expect-head" in pc_run.check_merge_binding(["--repo", str(tmp_path), "lint"], str(tmp_path), None, merge=True)
+    monkeypatch.setattr(pc_run, "git", lambda repo, *a: "0123456789abcdef")
+    assert pc_run.check_merge_binding(["--repo", "x", "lint"], "x", "0123456", merge=True) is None
+    assert "expected deadbeef" in pc_run.check_merge_binding(["--repo", "x", "lint"], "x", "deadbeef", merge=True)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert pc_run.main(["--dry-run", "lint"]) == 2                                                  # main refuses before building
+
+
+# ---- touched-area contracts scope (review merge-and-lane-speed-1216 S11)
+
+def _scope(paths, shared=lambda rel: False, merge_base="a" * 40, fail=False):
+    def gitf(*a):
+        if fail:
+            raise subprocess.CalledProcessError(1, "git")
+        if a[0] == "merge-base":
+            return merge_base
+        if a[0] == "diff":
+            return "\0".join(paths)
+        return ""
+    return pc_run.contracts_scope(Path("."), gitf=gitf, shared=shared)
+
+
+def test_contracts_scope_runs_only_the_touched_rows_for_a_leaf_change():
+    base, why = _scope(["GameOS/gameos/gos_mech_batcher.cpp", "tests/unit/test_mech_flush_buckets.cpp", "GameOS/gameos/mech_flush_buckets.h"])
+    assert base == "a" * 40 and "3 file(s)" in why
+
+
+def test_contracts_scope_safety_floor_is_the_full_board():
+    for p in ("scripts/check-contracts.sh", "scripts/contracts-cache-inputs.txt", "scripts/run_tools_tests.py", "CMakeLists.txt", "cmake/x.cmake",
+              "conftest.py", "tests/unit/CMakeLists.txt"):
+        assert _scope([p, "code/a.cpp"])[0] is None, p
+    # gate/merge tooling is scoped (12-17): rows that import it run by their own code triggers, tests by their imports
+    for p in ("tools/pc_run.py", "tools/ops/dispatch.py", "scripts/merge_gate.py", "tools/lane_slot.py", "scripts/deploy_payload.py"):
+        assert _scope([p, "code/a.cpp"])[0] == "a" * 40, p
+    assert _scope(["mclib/camera.h"], shared=lambda rel: True)[0] is None            # shared header
+    assert _scope(["mclib/camera.cpp"], shared=lambda rel: True)[0] == "a" * 40      # only HEADERS are checked for sharing
+    assert _scope([f"code/f{i}.cpp" for i in range(pc_run.MAX_SCOPED_FILES + 1)])[0] is None   # refactor-sized diff
+    assert _scope(["code/a.cpp"], fail=True)[0] is None                              # mapping unknown (no origin/main): full
+
+
+def test_contracts_row_carries_the_scoped_base_and_the_full_board_has_no_base(monkeypatch, tmp_path):
+    ctx = pc_run.Ctx(tmp_path, tmp_path / "i", tmp_path / "o", 4)
+    monkeypatch.setattr(pc_run, "contracts_scope", lambda repo: ("b" * 40, "scoped"))
+    monkeypatch.delenv("MC2_CONTRACTS_FULL", raising=False)
+    step = pc_run.plan("contracts", ctx)
+    assert step.cmds[0]["env"] == {"MC2_GATE_BASE": "b" * 40} and "scoped" in step.note
+    monkeypatch.setenv("MC2_CONTRACTS_FULL", "1")
+    assert "env" not in pc_run.plan("contracts", ctx).cmds[0]
+    monkeypatch.delenv("MC2_CONTRACTS_FULL")
+    monkeypatch.setattr(pc_run, "contracts_scope", lambda repo: (None, "full"))
+    assert "env" not in pc_run.plan("contracts", ctx).cmds[0]
+
+
+def test_main_run_proof_accepts_only_a_clean_detached_run_of_that_sha(tmp_path):
+    import json
+    def run(**meta):
+        d = tmp_path / str(len(list(tmp_path.iterdir())))
+        d.mkdir()
+        if meta:
+            (d / "run.json").write_text(json.dumps(meta))
+        return d
+    sha = "adc65b303f" + "0" * 30
+    assert pc_run.main_run_proof(run(repo="G:/wt", branch="HEAD", sha=sha, dirty=False), "adc65b30")[0]
+    ok, why = pc_run.main_run_proof(run(repo="A:/Games/mc2-slot05", branch="claude/skin-rig-lane", sha=sha, dirty=False), "adc65b30")
+    assert not ok and "lane tree" in why                                   # the 12-16 mistake: a lane slot run cited as main
+    assert not pc_run.main_run_proof(run(repo="x", branch="HEAD", sha=sha, dirty=True), "adc65b30")[0]
+    assert not pc_run.main_run_proof(run(repo="x", branch="HEAD", sha="bbbbbbbb" + "0" * 32, dirty=False), "adc65b30")[0]
+    assert not pc_run.main_run_proof(run(), "adc65b30")[0]                 # old run without provenance
+
+
+def test_the_build_rows_log_keeps_the_ninja_and_deploy_output(tmp_path, monkeypatch, capsys):
+    """merge-1217-011201: ensure_built appends ninja + deploy_payload output to <reports>/build.log, then the build row's own step log opened
+    the same path with "wb" and truncated it to 0 bytes, so a red build row's `log=` named an empty file (no compile error to attribute)."""
+    import re
+    repo, _ = _reuse_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(pc_run, "whose_mc2", lambda: None)
+    monkeypatch.setattr(pc_run.deploy_coherence_gate, "enforce", lambda *a: None)
+    monkeypatch.setattr(pc_run.seed_restamp, "restamp", lambda **k: None)
+    monkeypatch.setattr(pc_run, "exe_sha", lambda *a: "x")
+
+    def fake_built(cx, need_toy, dry):
+        cx.out.mkdir(parents=True, exist_ok=True)
+        with open(cx.out / "build.log", "ab") as f:
+            f.write(b"code/foo.cpp(3): error C2065: 'x': undeclared identifier\n")
+        return 0
+    monkeypatch.setattr(pc_run, "ensure_built", fake_built)
+    pc_run.run_rows(["build"], repo, install=tmp_path / "installs" / "merge-x", fresh=True)
+    log = re.search(r"\[pc_run\] row=build rc=\S+ secs=\S+ log=(.+)", capsys.readouterr().out)[1].strip()
+    assert "error C2065" in Path(log).read_text(encoding="utf-8")
+
+
+def test_installs_follow_the_lean_seed_onto_its_volume(tmp_path):
+    """12-17 02:02: _lean-seed moved to A:/mc2-seed (F: under its floor) behind a link at D:/mc2-installs/_lean-seed; make-isolated-deploy
+    refuses a cross-volume hardlink projection, so every new pc_run install on F: failed DEPLOY (main verify NO_VERDICT, merges blocked)."""
+    same = tmp_path / "installs"
+    (same / "_lean-seed").mkdir(parents=True)
+    assert pc_run.lane_install_root(same) == same
+    assert pc_run.lane_install_root(Path("D:/mc2-installs"), real_seed=Path("A:/mc2-seed/_lean-seed")) == Path("A:/mc2-seed")
+    assert pc_run.lane_install_root(Path("D:/mc2-installs"), real_seed=Path("D:/mc2-installs/_lean-seed")) == Path("D:/mc2-installs")
+
+
+def _commit_file(repo, rel, text):
+    import subprocess
+    p = repo / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    for cmd in (["add", rel], ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "-m", rel]):
+        console_child.run_console(subprocess.run, ["git", "-C", str(repo), *cmd], check=True, capture_output=True)  # background-launch: allow git in a throwaway temp repo
+
+
+def test_game_rows_keep_their_receipts_across_a_tooling_only_base_move(tmp_path, monkeypatch, capsys):
+    """Owner 12-17 14:38 "it should only have to redo the one check?": merge-1217-143145 reran build, sim, unit and the gate after main moved
+    by two tools/ops + scripts/tests pushes. A row on the built game is keyed on the game inputs (runtime_tree_key) and the exe sha, so a
+    tooling/docs-only move reuses it, while a whole-tree row (contracts, lint) and any engine change rerun."""
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    _commit_file(repo, "code/a.cpp", "int a;\n")
+    real_plan = pc_run.plan
+
+    def plan(row, ctx):   # a game-shaped row (needs the built exe) that runs a plain command here
+        s = real_plan(row, ctx)
+        return pc_run.Step(s.row, s.name, s.kind, s.cmds, s.timeout, needs_build=True) if row == "sh:echo game" else s
+    monkeypatch.setattr(pc_run, "plan", plan)
+    rows = ["sh:echo game", "sh:echo whole-tree"]
+    assert pc_run.run_rows(rows, repo) == 0
+    k1, t1 = pc_run.runtime_tree_key(repo), pc_run.tree_key(repo)
+    _commit_file(repo, "tools/ops/merge_run.py", "X = 1\n")
+    _commit_file(repo, "scripts/tests/test_y.py", "def test_y():\n    pass\n")
+    _commit_file(repo, "docs/n.md", "note\n")
+    assert pc_run.runtime_tree_key(repo) == k1 and pc_run.tree_key(repo) != t1     # game inputs unchanged; the tree moved
+    capsys.readouterr()
+    n = len(calls)
+    assert pc_run.run_rows(rows, repo) == 0
+    out = capsys.readouterr().out
+    assert "row=sh:echo game reused PASS receipt" in out and "row=sh:echo whole-tree reused" not in out
+    assert sum("echo game" in c for c in calls[n:]) == 0 and sum("echo whole-tree" in c for c in calls[n:]) == 1
+    _commit_file(repo, "code/a.cpp", "int a2;\n")                                  # an engine change: the game row runs again
+    assert pc_run.runtime_tree_key(repo) != k1
+    _commit_file(repo, "scripts/smoke_lib/x.py", "Y = 1\n")                       # game-proof tooling counts as a game input
+    k2 = pc_run.runtime_tree_key(repo)
+    _commit_file(repo, "scripts/smoke_lib/x.py", "Y = 2\n")
+    assert pc_run.runtime_tree_key(repo) != k2
+    n = len(calls)
+    assert pc_run.run_rows(rows, repo) == 0
+    assert sum("echo game" in c for c in calls[n:]) == 1
+
+
+def test_a_game_receipt_is_not_reused_over_an_exe_stamped_with_another_commit(tmp_path, monkeypatch, capsys):
+    """merge-1217-153443: the stack was re-made on b8eea133a7 (a tooling-only main move), so runtime_tree_key and the install exe were unchanged
+    and pc_run reused the build + game receipts of the previous window's head 4c7597cb. Nothing relinked: merge_gate's preflight failed
+    (mc2.exe embedded 4c7597cbe59c vs HEAD c7eda5ba83) and every determinism/saveload row HARD FAILed DEPLOY_FINGERPRINT. A game row (the build
+    row included) is reused only while the install exe embeds HEAD; otherwise the build relinks + deploys first and the rows run on that exe."""
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    _commit_file(repo, "code/a.cpp", "int a;\n")
+    install = tmp_path / "inst"
+    install.mkdir()
+    exe = install / "mc2.exe"
+    head = lambda: pc_run.git(repo, "rev-parse", "HEAD")  # noqa: E731
+    base = pc_run.run_cmd
+
+    def run_cmd(spec, ctx, log, timeout):   # ninja_build "relinks": the exe now embeds HEAD (and its bytes change, like a real relink)
+        rc = base(spec, ctx, log, timeout)
+        if isinstance(spec, dict) and any("ninja_build.py" in str(a) for a in spec.get("argv", [])):
+            exe.write_text(head(), encoding="utf-8")
+        return rc
+    monkeypatch.setattr(pc_run, "run_cmd", run_cmd)
+    monkeypatch.setattr(pc_run, "exe_at_head", lambda path, sha: Path(path).is_file() and Path(path).read_text(encoding="utf-8") == sha)
+    monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda inst: ([], []))
+    real_plan = pc_run.plan
+
+    def plan(row, ctx):
+        s = real_plan(row, ctx)
+        return pc_run.Step(s.row, s.name, s.kind, s.cmds, s.timeout, needs_build=True) if row == "sh:echo game" else s
+    monkeypatch.setattr(pc_run, "plan", plan)
+    rows = ["sh:echo game"]
+    assert pc_run.run_rows(rows, repo, install=install) == 0
+    assert exe.read_text(encoding="utf-8") == head()
+    k1 = pc_run.runtime_tree_key(repo)
+    assert pc_run.run_rows(rows, repo, install=install) == 0                    # same HEAD, exe embeds it: reused, no build
+    _commit_file(repo, "tools/ops/merge_run.py", "X = 1\n")                     # tooling-only move: same game inputs, exe stamped with the old HEAD
+    assert pc_run.runtime_tree_key(repo) == k1 and exe.read_text(encoding="utf-8") != head()
+    capsys.readouterr()
+    n = len(calls)
+    assert pc_run.run_rows(rows, repo, install=install) == 0
+    out = capsys.readouterr().out
+    assert "row=sh:echo game PASS receipt not reused: install exe does not embed HEAD" in out
+    assert sum("ninja_build.py" in c for c in calls[n:]) == 1 and sum("echo game" in c for c in calls[n:]) == 1   # relinked, then the row ran
+    assert exe.read_text(encoding="utf-8") == head()
+
+
+def test_toybeam_renders_fire_and_no_fire_pairs_then_measures_them(tmp_path):
+    s = pc_run.plan("toybeam:laser,pulse:day,night:1920x1080,4096x2160:game;close", ctx(tmp_path))
+    assert s.kind == "game" and s.needs_toy and len(s.cmds) == 4
+    sheet, measure = s.cmds[0]["argv"], s.cmds[1]["argv"]
+    assert sheet[sheet.index("--fx") + 1] == "laser" and sheet[sheet.index("--cameras") + 1] == "game;close"
+    assert sheet[sheet.index("--res") + 1] == "1920x1080,4096x2160" and sheet[-3:] == ["--ab", "fire=", "bg=--fx none"]
+    assert measure[1:3] == ["tools/toy_scene/beam_readability.py", "batch"] and measure[3] == sheet[sheet.index("--out") + 1]
+    c = pc_run.plan("toybeam:all", ctx(tmp_path)).cmds
+    d = c[0]["argv"]
+    assert [x["argv"][x["argv"].index("--fx") + 1] for x in c[::2]] == ["laser", "mlaser", "pulse", "mpulse"] and d[d.index("--presets") + 1] == "day"
+
+
+def test_provenance_dirty_counts_untracked_files(tmp_path):
+    """An untracked failing test in a detached main checkout must not be recorded as clean (#139)."""
+    repo = tmp_path / "r"
+    repo.mkdir()
+    for args in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]):
+        console_child.run_console(subprocess.run, ["git", "-C", str(repo), *args], check=True, capture_output=True)
+    assert not pc_run.tree_dirty(repo)
+    (repo / "test_untracked.py").write_text("def test_x():\n    assert False\n")
+    assert pc_run.tree_dirty(repo)
+
+
+def test_prep_valsum_fails_when_a_capture_exits_nonzero(tmp_path, monkeypatch):
+    """A capture that logged layer_enabled and then crashed or timed out must not pass (#140)."""
+    out = tmp_path / "out"
+    c = pc_run.Ctx(tmp_path / "repo", tmp_path / "inst", out, 4)
+    rc = {"v": 1}
+    def fake_run_cmd(spec, ctx, log, timeout, row=""):
+        d = Path(spec["argv"][spec["argv"].index("--out") + 1])
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "log.txt").write_text("VK_VALIDATION v1 id=layer_enabled\n")
+        return rc["v"]
+    monkeypatch.setattr(pc_run, "run_cmd", fake_run_cmd)
+    class Log:
+        def write(self, b):
+            pass
+    assert pc_run.prep_valsum(c, Log(), 60) == 1
+    rc["v"] = 0
+    assert pc_run.prep_valsum(c, Log(), 60) == 0

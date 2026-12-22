@@ -33,8 +33,15 @@ def test_overlapping_receipt_writers_do_not_share_temps(tmp_path, monkeypatch):
     assert len(list(tmp_path.iterdir())) == 1
 
 
+@pytest.fixture(scope="module")
+def python_scope():
+    # Conflict tests change throwaway repos. Their selector scans the same source checkout.
+    return lm.plan_python_scope()
+
+
 @pytest.fixture(autouse=True)
-def _in_process(monkeypatch, tmp_path):
+def _in_process(monkeypatch, tmp_path, python_scope):
+    monkeypatch.setattr(lm, "plan_python_scope", lambda: python_scope)
     monkeypatch.setenv("MC2_LANE_MERGE_TRUSTED", "1")
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'finish-receipts')
 

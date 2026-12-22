@@ -740,7 +740,7 @@ def run_capture_baseline(mission: str = "mc2_01", duration: int = 30) -> str:
     # (it taskkills concurrent mc2.exe -> false crash_silent; run_smoke already
     # holds a concurrency-safe lock). See scripts/check-smoke-matrices.py.
     cmd = [
-        "py", "-3", str(_RUN_SMOKE),
+        sys.executable, str(_RUN_SMOKE),
         "--mission", mission,
         "--duration", str(duration),
         "--keep-logs",

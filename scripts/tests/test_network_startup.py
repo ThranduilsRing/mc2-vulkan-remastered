@@ -40,6 +40,7 @@ def test_mp_loopback_rejects_missing_hashes_and_unequal_commands(tmp_path):
         (directory / "stderr.log").write_text("")
         (directory / "session.trace").write_text("C 1 00\nH 1 a b c d e\n")
     assert compare_traces(host, client, 1)["ticks"] == 1
+    import pytest
     with pytest.raises(ValueError, match="incomplete"):
         compare_traces(host, client, 2)
     (client / "session.trace").write_text("C 1 01\nH 1 a b c d e\n")
@@ -151,6 +152,25 @@ def test_mp_fixture_keeps_both_lances_south_of_airfield():
         assert all(2400 <= float(row[3]) <= 2550 and -2200 <= float(row[4]) <= -2000 for row in moves)
         assert all((float(row[3]) - 3136)**2 + (float(row[4]) + 789.333)**2 > 256**2 for row in moves)
         assert [row for row in rows if row[2] == "desync"] == ([["18064", "0", "desync"]] if slot else [])
+
+
+def test_mp_coop_roster_fixture_gives_each_peer_a_lance():
+    from run_mp_loopback_proof import fixture_orders, compare_traces
+    for slot, rejected in ((0, "4"), (1, "0")):
+        rows = [line.split() for line in fixture_orders(slot, 900, 0, roster=8)]
+        # GAMEPLAY-05.3 s3: each side orders its lance through its commander group (group number = slot), not raw movers.
+        assert {int(row[1]) for row in rows if row[2] == "gmove"} == {slot}
+        assert not [row for row in rows if row[2] == "move"]
+        assert [row[1] for row in rows if row[2] == "reject"] == [rejected]
+    import pytest
+    with pytest.raises(ValueError, match="missing ownership reject row"):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("host", "client"):
+                (Path(tmp) / name).mkdir()
+                (Path(tmp) / name / "session.trace").write_text("H 1 a b c d e\nC 1 00\n", encoding="utf-8")
+            compare_traces(Path(tmp) / "host", Path(tmp) / "client", 1, roster=8)
 
 
 def test_mp_shim_loss_delay_jitter_and_stall():

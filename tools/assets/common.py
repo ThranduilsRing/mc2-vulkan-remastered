@@ -19,7 +19,7 @@ from PIL import Image
 from tools.mission_codec import Install, fit_sections, key
 
 INSTALL_ROOT = Path("A:/Games/mc2-opengl")
-OUT_ROOT = Path("G:/mc2-assets/out")
+OUT_ROOT = Path("E:/mc2-assets/out")
 INSTALLS = {"stock": "mc2-win64-v0.4", "MC2X-CVE-G": "MC2X-CVE-G",
             "MC2X-REAP3": "MC2X-REAP3", "Exodus": "MC2-Exodus",
             "MagicExpansion": "MC2-MagicExpansion", "MechCommanderOmnitech": "MechCommanderOmnitech",

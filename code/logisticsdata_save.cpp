@@ -2,6 +2,7 @@
 // LogisticsData: removeMechsInForceGroup, pilot ranking, save / load, setMissionCompleted and the mech / pilot / variant lookups.
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include "pilot_pick.h"
+#include "rules_switch.h"
 #include "career_archive.h"
 #include "logistics_save_version.h"
 #include "mechlab_loc_layout.h"
@@ -23,6 +24,7 @@
 #include <optional>
 #include <algorithm>
 #include <climits>
+#include <filesystem>
 #include <format>
 
 
@@ -171,7 +173,13 @@ int LogisticsData::comparePilots( LogisticsPilot* p1, LogisticsPilot* p2, long w
 
 long	LogisticsData::save( FitIniFile& file )
 {
-		
+	// A roster the loader refuses (a count past the cap) is never written: the staged writer keeps the previous save.
+	if ( !mc2::logistics_save::savedCountsWritable( static_cast<long>(std::ssize(pilots)), static_cast<long>(std::ssize(inventory)), static_cast<long>(hiredPilots.size()) ) )
+	{
+		MC2_LOG(Io, Error, "logistics: roster of {} pilots, {} inventory entries, {} hired pilots exceeds the save cap {}; save refused, the previous save is kept",
+			std::ssize(pilots), std::ssize(inventory), hiredPilots.size(), mc2::logistics_save::kMaxSavedCount);
+		return BAD_WRITE_ERR;
+	}
 	int variantCount = 0;
 	bool revisedLayout = false;   // a saved variant on a layout-revised package chassis: older builds must refuse this save
 	// save the player created variants
@@ -247,13 +255,19 @@ long	LogisticsData::save( FitIniFile& file )
 			(*mIter)->save( file, mechCount++ );
 		}
 
-	switch (mc2::career::save(file, career, careerRaw))
+	if ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused or short write above (the sub-saves' results are not returned)
+
+	switch (mc2::career::save(file, career, careerRaw, careerRawLost))
 	{
 		case mc2::career::Save::io_error: return BAD_WRITE_ERR;
-		case mc2::career::Save::invalid: MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; its block was not written (the rest of the save is complete)"); break;
+		// The last load found a career block too large to keep: this save would be the first without it and would replace its only copy.
+		case mc2::career::Save::raw_lost: MC2_LOG(Io, Error, "career: the loaded save's [Career] block could not be kept; save refused, the previous save is kept"); return BAD_WRITE_ERR;
+		// Fable save review M2: a save without the career block would replace the previous save (which may hold the last valid
+		// career) and silently end the career on disk. Refuse the whole save; saveStaged keeps the previous file.
+		case mc2::career::Save::invalid: MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; save refused, the previous save is kept"); return BAD_WRITE_ERR;
 		default: break;
 	}
-	return 0;
+	return file.writeFailed() ? BAD_WRITE_ERR : 0;
 }
 
 // WHAT: returns the roster to what a cold start has (stock pilots, designer variants, nothing owned). WHY: a campaign start, a save load and a
@@ -269,6 +283,34 @@ void LogisticsData::resetCampaignRoster()
 	initPilots();
 	clearVariants();
 	MC2_LOG(Io, Info, "logistics: roster reset pilots={} variants={} inventory={}", std::ssize( pilots ), std::ssize( variants ), std::ssize( inventory ));
+}
+
+void LogisticsData::noteRulesSwitch()
+{
+	long removed = 0, moved = 0, refund = 0;
+	std::string names;
+	int shown = 0;
+	for ( const LayoutNote& n : layoutNotes )
+	{
+		moved += n.report.moved;
+		refund += n.refund;
+		for ( const LogisticsVariant::DroppedComponent& d : n.report.dropped )
+		{
+			++removed;
+			if ( shown < 3 && names.find( d.name ) == std::string::npos )
+			{
+				names += ( shown++ ? ", " : "" ) + d.name;
+			}
+		}
+	}
+	if ( !removed && !moved )
+		loadNotice = "Rules changed. Every mech still fits its loadout.";
+	else
+		loadNotice = std::format( "Rules changed. {} part(s) no longer fit or exist and were removed{}{}{}{}.", removed,
+			names.empty() ? "" : " (", names, names.empty() ? "" : ")",
+			moved ? std::format( "; {} part(s) were moved to free cells", moved ) : std::string() ) +
+			( refund ? std::format( " {} C-bills refunded.", refund ) : std::string() );
+	MC2_LOG( Io, Info, "rules switch: {}", loadNotice );
 }
 
 void LogisticsData::reloadForModLayers()
@@ -326,6 +368,15 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 		return std::unexpected(-1L);
 	}
 
+	// An oversized roster count is refused here, before any caller (direct load, cross-mod preflight) mutates live state.
+	file.seekBlock( "General" );
+	const char* offender = nullptr;
+	if ( !mc2::logistics_save::savedCountsValid( file, &offender ) )
+	{
+		MC2_LOG(Io, Error, "logistics: save {} is outside 0..{}; refusing the file", offender, mc2::logistics_save::kMaxSavedCount);
+		return std::unexpected(INVALID_FILE_NAME);
+	}
+
 	LogisticsMissionInfo probe;
 	return probe.load(file);
 }
@@ -336,15 +387,65 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	// career stays inactive.
 	mc2::career::State restoredCareer;
 	std::string restoredCareerRaw;
+	bool restoredCareerRawLost = false;
 	if (mc2::career::read(file, restoredCareer) == mc2::career::Read::bad)
 	{
 		restoredCareer = {};
-		restoredCareerRaw = mc2::career::captureRaw(file);
-		MC2_LOG(Io, Warn, "career: the save's [Career] block is unreadable or from a newer build; loading the campaign without it (kept {} raw bytes)", std::ssize(restoredCareerRaw));
+		if (auto kept = mc2::career::captureRaw(file))
+		{
+			restoredCareerRaw = std::move(*kept);
+			MC2_LOG(Io, Warn, "career: the save's [Career] block is unreadable or from a newer build; loading the campaign without it (kept {} raw bytes)", std::ssize(restoredCareerRaw));
+		}
+		else
+		{
+			restoredCareerRawLost = true;
+			MC2_LOG(Io, Error, "career: the save's [Career] block is unreadable and too large to keep; the campaign loads, saving over this file is refused");
+		}
 	}
 	if (auto validated = validateCampaignSave(file); !validated)
 		return validated;
 
+	// A save keeps the chassis it owns (a compat-kit mech bought under Purchase All) whatever the rules say now: the catalog must offer every
+	// chassis the file names, so one the catalog lacks makes it rebuild with those stems added (loadVariants).
+	{
+		std::vector<std::string> named;
+		long count = 0;
+		file.seekBlock("General");
+		file.readIdLong("InventoryCount", count);
+		count = mc2::logistics_save::clampSavedCount(count).value;   // same bound as the inventory load below (logged there)
+		for (long i = 0; i < count; ++i)
+			if (file.seekBlock(std::format("Inventory{}", i).c_str()) == NO_ERR)
+				if (const auto chassis = objective_text::readPlain(file, "Chassis"))
+					named.push_back(*chassis);
+		count = 0;
+		file.seekBlock("General");
+		file.readIdLong("VariantCount", count);
+		if (!mc2::logistics_save::variantCountValid(count))
+		{
+			MC2_LOG(Io, Error, "logistics: save VariantCount = {} is outside 0..{}; refusing the file", count, mc2::logistics_save::kMaxSavedVariants);
+			return std::unexpected(INVALID_FILE_NAME);   // refused before the catalog rebuild resets the running campaign
+		}
+		for (long i = 0; i < count; ++i)
+			if (file.seekBlock(std::format("Variant{}", i).c_str()) == NO_ERR)
+			{
+				auto chassis = objective_text::readPlain(file, "Chassis");
+				if (!chassis) chassis = objective_text::readPlain(file, "LayoutChassis");
+				if (chassis) named.push_back(*chassis);
+			}
+		savedChassisWanted = mc2::inventory_restore::savedChassisStems(named);
+		ensureMechBayDataLoaded("save-load");   // finishes a catalog build already under way, so the check below sees the whole catalog
+		if (m_phaseBComplete)
+		{
+			const bool missing = std::ranges::any_of(savedChassisWanted, [&](std::string_view stem) {
+				return std::ranges::none_of(variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
+			});
+			if (missing)
+			{
+				MC2_LOG(Core, Info, "logistics: the save names a chassis the catalog lacks; rebuilding the catalog with the saved chassis");
+				reloadForModLayers();
+			}
+		}
+	}
 	ensureMechBayDataLoaded("save-load");
 	VARIANT_LIST savedVariants;
 	std::vector<LayoutNote> savedNotes;
@@ -369,6 +470,13 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	long pilotCount = 0, inventoryCount = 0;
 	file.readIdLong( "PilotCount", pilotCount );
 	file.readIdLong( "InventoryCount", inventoryCount );
+	for ( auto [key, count] : { std::pair<const char*, long*>{ "PilotCount", &pilotCount }, std::pair<const char*, long*>{ "InventoryCount", &inventoryCount } } )
+	{
+		const auto clamped = mc2::logistics_save::clampSavedCount( *count );
+		if ( clamped.outOfRange )
+			MC2_LOG(Core, Error, "logistics: save {} = {} is outside 0..{}; loading {}", key, *count, mc2::logistics_save::kMaxSavedCount, clamped.value);
+		*count = clamped.value;
+	}
 	file.readIdBoolean( "FirstTimeResults", MissionResults::FirstTimeResults);
 	pendingSalaries = pendingMaintenance = 0;
 	file.readIdLong( "PendingSalaries", pendingSalaries );
@@ -492,6 +600,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	updateAvailability();
 	career = std::move(restoredCareer);
 	careerRaw = std::move(restoredCareerRaw);
+	careerRawLost = restoredCareerRawLost;
 
 
 	//Start finding the Leaks
@@ -505,12 +614,23 @@ std::expected<void, long> LogisticsData::loadVariant(FitIniFile& file)
 	return readSavedVariant(file, variants, layoutNotes);
 }
 
+// Rejects (rather than clamps) a VariantCount outside 0..kMaxSavedCount; a zero or missing key stays 0.
+static bool variantCountInRange(long count)
+{
+	if (mc2::logistics_save::variantCountValid(count))
+		return true;
+	MC2_LOG(Io, Error, "logistics: save VariantCount = {} is outside 0..{}; refusing the file", count, mc2::logistics_save::kMaxSavedVariants);
+	return false;
+}
+
 std::expected<void, long> LogisticsData::readSavedVariants(
 	FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes)
 {
 	long count = 0;
 	file.seekBlock("General");
 	file.readIdLong("VariantCount", count);
+	if (!variantCountInRange(count))
+		return std::unexpected(INVALID_FILE_NAME);
 	for (long i = 0; i < count; ++i)
 	{
 		const auto block = std::format("Variant{}", i);
@@ -529,7 +649,9 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	long count = 0;
 	file.seekBlock("General");
 	file.readIdLong("VariantCount", count);
-	if (count <= 0)
+	if (!variantCountInRange(count))
+		return std::unexpected(INVALID_FILE_NAME);
+	if (count == 0)
 		return {};
 
 	auto* previous = std::exchange(instance, nullptr);
@@ -604,17 +726,31 @@ std::expected<void, long> LogisticsData::readSavedVariant(
 	if (!record) {
 		return std::unexpected(INVALID_FILE_NAME);
 	}
-	for (const auto& item : record->items) {
-		if (!getComponent(item.id)) {
-			return std::unexpected(INVALID_FILE_NAME);
+	LogisticsVariant::LoadoutReport report;
+	// A rules switch in a running campaign (owner 12-11: "if it would push it out, just remove it"): a part the new rules no longer have is
+	// removed from the variant and a part that no longer fits is moved or removed (setLoadout), never a rejected save. Every loaded save
+	// outside the switch keeps the strict check: an unknown part is a missing mod.
+	const bool repair = mc2::rules_switch::tolerantLoad();
+	if (repair) {
+		std::erase_if(record->items, [&](const auto& item) {
+			if (getComponent(item.id)) return false;
+			report.dropped.push_back({std::format("part #{}", item.id), item.id, 0, "no-longer-exists"});
+			return true;
+		});
+	} else {
+		for (const auto& item : record->items) {
+			if (!getComponent(item.id)) {
+				return std::unexpected(INVALID_FILE_NAME);
+			}
 		}
 	}
-	LogisticsVariant::LoadoutReport report;
-	if (package && layoutAction == mc2::mechlab_loc::SavedLayoutAction::Migrate) {
+	if ((package && layoutAction == mc2::mechlab_loc::SavedLayoutAction::Migrate) || repair) {
 		std::vector<LogisticsVariant::SavedComponent> saved;
 		for (const auto& item : record->items)
 			saved.push_back({item.id, item.x, item.y});
+		auto dropped = std::move(report.dropped);   // the parts that no longer exist, found above
 		pVariant->setLoadout(saved, &report);
+		report.dropped.insert(report.dropped.begin(), dropped.begin(), dropped.end());
 		auto migrated = pVariant->locationRecord();
 		migrated.armor = record->armor;
 		migrated.armorExplicit = record->armorExplicit;
@@ -769,7 +905,7 @@ void	LogisticsData::setMissionCompleted( )
 		if (missionInfo->campaignOver()) { observation->Finish(); }
 	}
 	missionInfo->weaponSupply.bought.clear(); // a completed mission replenishes the purchase allowance
-	// Salvaged vehicles go to the vehicle stockpile, not the mech bay.
+	// Salvaged vehicles go to the vehicle bay inventory when PurchaseVehicles is on, else to the vehicle stockpile.
 	for (int i = 0; i < ObjectManager->numVehicles; ++i) {
 		auto* vehicle = ObjectManager->getVehicle(i);
 		if (!mc2::rules::salvageVehicleEligible(
@@ -777,7 +913,10 @@ void	LogisticsData::setMissionCompleted( )
 			vehicle->isEnemy(Team::home), vehicle->getMoveType() == MOVETYPE_AIR, vehicle->isDisabled(), vehicle->isDestroyed())) continue;
 		for (auto& variant : variants) {
 			if (variant->getChassis()->isVehicle() && variant->getChassis()->fitID == vehicle->getTypeHandle()) {
-				stockVehicle(variant.get());
+				if (mc2::rules::salvagedVehicleDeployable(rules().purchaseVehicles))
+					addMechToInventory(variant.get(), static_cast<LogisticsPilot*>(nullptr), 0);
+				else
+					stockVehicle(variant.get());
 				break;
 			}
 		}
@@ -981,4 +1120,12 @@ std::optional<std::reference_wrapper<LogisticsVariant>> LogisticsData::getVarian
 	}
 
 	return std::nullopt;
+}
+
+LogisticsVariant* LogisticsData::vehicleVariantByFitID( long fitID )
+{
+	for (auto& variant : variants)
+		if (variant->getChassis()->isVehicle() && variant->getChassis()->fitID == fitID)
+			return variant.get();
+	return nullptr;
 }

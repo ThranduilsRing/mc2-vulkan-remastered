@@ -103,8 +103,10 @@ def numbered(stripped: str):
 # be if the scanner only ever looked where floors already exist.
 # ---------------------------------------------------------------------------
 SHADER_GLOBS = ("shaders/**/*.vert", "shaders/**/*.frag", "shaders/**/*.hglsl",
+                "shaders/vulkan/mech_tier1.vert.slang",
                 "shaders/**/*.comp", "shaders/**/*.glsl", "shaders/**/*.tese",
-                "shaders/**/*.tesc", "shaders/**/*.geom")
+                "shaders/**/*.tesc", "shaders/**/*.geom",
+                "shaders/vulkan/valley_fog.frag.slang", "shaders/vulkan/terrain_tier1.frag.slang", "shaders/vulkan/water_geom.frag.slang")
 
 # Directories excluded from the shader sweep: contract FIXTURES exist to be
 # compiled, not to ship pixels.
@@ -144,7 +146,7 @@ RE_VEC3_FILL = re.compile(
 # different values across five classes. Deliberately narrow: anchored on the
 # NdotL / shadow term so it cannot drag in unrelated mix() calls.
 RE_INLINE_MIX = re.compile(
-    r"mix\(\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*,\s*(?:clamp\()?\s*"
+    r"(?:mix|lerp)\(\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*,\s*(?:clamp\()?\s*"
     r"(NdotL|ndl|ndotl|nDotL|NdL|shadow|moverShadow)\b")
 RE_INLINE_ADD = re.compile(
     r"\(\s*([0-9]*\.?[0-9]+)\s*\+\s*([0-9]*\.?[0-9]+)\s*\*\s*"
@@ -153,7 +155,7 @@ RE_INLINE_ADD = re.compile(
 # --- Category C: which TG_LIGHT_* types each shader actually dispatches -----
 #
 # NAMED CONSTANTS ARE NOT ENOUGH, and assuming they were produced a WRONG map.
-# shaders/vulkan/color_prop_tier1.vert:284 dispatches INFINITE and
+# shaders/vulkan/color_prop_tier1.vert.slang:284 dispatches INFINITE and
 # INFINITEWITHFALLOFF as bare integers -- `lt == 1 || lt == 2` -- while naming
 # only TG_LIGHT_AMBIENT. A named-constants-only scan reports that shader as
 # "AMBIENT only", which is false and would have been pinned as false. Fold the
@@ -171,7 +173,7 @@ RE_LIGHT_TYPE_FIELD = re.compile(r"light_dir\s*\[[^\]]*\]\s*\.w")
 
 # --- Category D: who calls the SHARED light kernel -------------------------
 RE_CALC_LIGHT_CALL = re.compile(r"(?<![\w:])(?:mv_)?calc_light\s*\(")
-RE_CALC_LIGHT_DEF = re.compile(r"\bvec3\s+(?:mv_)?calc_light\s*\(")
+RE_CALC_LIGHT_DEF = re.compile(r"\b(?:vec3|float3)\s+(?:mv_)?calc_light\s*\(")
 
 # --- Category E: who forks calc_light's no-lights semantics -----------------
 RE_SPL_DEFINE = re.compile(r"if\s*\(\s*ld\.numLights\.x\s*==\s*0\s*\)\s*return\s+base_light\s*;")
@@ -251,19 +253,19 @@ def scan(verbose_sink=None):
 # PINNED BASELINE -- the deliberate current state.
 # Each entry was read from the shader / C++ reader itself, not from docs.
 # ---------------------------------------------------------------------------
-BASELINE = {'ambient_floor_scalar': [('shaders/vulkan/water_geom.frag', 'SKY_AMBIENT', 'uEnv.cementSky.w')],
+BASELINE = {'ambient_floor_scalar': [('shaders/vulkan/water_geom.frag.slang', 'SKY_AMBIENT', 'uEnv.cementSky.w')],
  'ambient_fill_vec3': [],
- 'inline_light_floor': [('0.25+0.55', 'add:ndl', 'shaders/vulkan/valley_fog.frag')],   # INTENTIONAL: docs/lighting-divergence-map.md
- 'light_type_dispatch': (('shaders/vulkan/mech_tier1.vert',
+ 'inline_light_floor': [('0.25+0.55', 'add:ndl', 'shaders/vulkan/valley_fog.frag.slang')],   # INTENTIONAL: docs/lighting-divergence-map.md
+ 'light_type_dispatch': (('shaders/vulkan/mech_tier1.vert.slang',
                           ('AMBIENT',
                            'INFINITE',
                            'INFINITEWITHFALLOFF',
                            'POINT',
                            'SPOT',
                            'TERRAIN')),),
- 'calc_light_definition': ['shaders/vulkan/mech_tier1.vert'],
- 'calc_light_callers': ['shaders/vulkan/mech_tier1.vert'],
- 'native_zero_light_returns_base': ['shaders/vulkan/mech_tier1.vert'],
+ 'calc_light_definition': ['shaders/vulkan/mech_tier1.vert.slang'],
+ 'calc_light_callers': ['shaders/vulkan/mech_tier1.vert.slang'],
+ 'native_zero_light_returns_base': ['shaders/vulkan/mech_tier1.vert.slang'],
  'cpp_floor_gate_readers': [('mclib/camera.cpp', 'MC2_NIGHT_AMBIENT_FLOOR', 'present')]}
 
 # ---------------------------------------------------------------------------
@@ -271,7 +273,7 @@ BASELINE = {'ambient_floor_scalar': [('shaders/vulkan/water_geom.frag', 'SKY_AMB
 # true if the scanner is actually working. They fail exit 2 (broken check),
 # distinct from exit 1 (real divergence), so the two are never confused.
 # ---------------------------------------------------------------------------
-WITNESS_DECOY_FILE = "shaders/vulkan/water_geom.frag"
+WITNESS_DECOY_FILE = "shaders/vulkan/water_geom.frag.slang"
 WITNESS_DECOY_EXPECT = 1   # One actual native ambient-floor declaration.
 MIN_NONEMPTY = ("ambient_floor_scalar",
                 "calc_light_definition", "calc_light_callers",

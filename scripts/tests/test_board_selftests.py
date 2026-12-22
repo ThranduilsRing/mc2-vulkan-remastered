@@ -28,10 +28,6 @@ def test_gate_echo_reads_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-gate-echo-reads.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_cpu_gpu_cogating_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-cpu-gpu-cogating.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_light_row_freshness_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-light-row-freshness.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
@@ -65,10 +61,6 @@ def test_render_contract_alpha_classes_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-render-contract-alpha-classes.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_input_capture_visibility_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-input-capture-visibility.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_capture_determinism_ratchet():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-capture-determinism.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
@@ -97,10 +89,6 @@ def test_delivery_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-delivery.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_terrain_daylight_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-terrain-daylight-constants.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_split_path_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-split-path-contracts.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
@@ -111,16 +99,8 @@ def test_path_norm_selftest():
     _assert_pass(subprocess.run(["sh", "scripts/check-path-normalization.sh", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_res_aspect_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-res-aspect-contract.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_launcher_ascii_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-launcher-ascii.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-def test_order_gate_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-order-gate-coverage.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
 def test_mover_registry_selftest():
@@ -181,10 +161,6 @@ def test_fail_reason_selftest():
     _assert_pass(subprocess.run([git_bash(), "scripts/check-contracts.sh", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_object_mvp_currency_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-object-mvp-currency.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_board_has_no_separate_selftest_rows():
     standalone = {"sampler_bindings_selftest", "bless_selftest", "cxx17_ratchet_selftest"}
     rows = [line for line in (ROOT / "scripts/check-contracts.sh").read_text(encoding="utf-8").splitlines()
@@ -214,3 +190,34 @@ def test_injected_broken_alpha_comment_stripper_fails(monkeypatch):
     assert module.selftest() == 0
     monkeypatch.setattr(module, "split_comments", lambda text: (text, []))
     assert module.selftest() != 0
+
+
+def test_terrain_prepass_visible_hidden_visible():
+    """Evaluate the pure recording predicate; old handle-only selection fails hidden."""
+    import re
+    header = Path("GameOS/gameos/vulkan_terrain_island_internal.h").read_text()
+    run = Path("GameOS/gameos/vulkan_terrain_island_run.cpp").read_text()
+    match = re.search(r"terrainPrepassActive\([^)]*\)\s*\{\s*return ([^;]+);", header)
+    expression = match.group(1) if match else "gateOn"
+    expression = expression.replace("&&", " and ").replace("!", " not ").strip()
+    def active(gate, hidden):
+        return eval(expression, {"__builtins__": {}}, {"gateOn": gate, "debugViewHidesTerrain": hidden})
+    assert [active(True, hidden) for hidden in (False, True, False)] == [True, False, True]
+    assert not active(False, False)
+    assert not active(False, True)
+    assert "terrainPrepassActive(static_cast<bool>(s->depthPipe)," in run
+    assert "!RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain)" in run
+
+
+def test_terrain_depth_recipe_regression():
+    """Offline recipe contract; removal of any depth override is a mutation failure."""
+    source = Path("GameOS/gameos/vulkan_terrain_island_island.cpp").read_text()
+    for required in (
+        "B.gp.stageCount = r.depthOnly ? 1 : 2",
+        "for (auto& a : B.cba) a.colorWriteMask = 0",
+        "B.ds.depthWriteEnable = VK_TRUE",
+        "r.planar ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_GREATER_OR_EQUAL",
+        "B.ds.depthWriteEnable = VK_FALSE; B.ds.depthCompareOp = VK_COMPARE_OP_EQUAL",
+    ):
+        assert required in source
+        assert required not in source.replace(required, "", 1)

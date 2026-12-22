@@ -27,6 +27,8 @@ public:
 	// Sets string keys in the [MechCommander2] block (st Key = "value"; "" is stored as "-") and writes options.cfg; the keys stay
 	// in the text later saves rewrite.
 	std::expected<void, int> saveStrings(const std::vector<std::pair<std::string, std::string>>& values);
+	// Options screen CANCEL: these settings become `opened` again, and options.cfg its text, when anything saved since.
+	std::expected<void, int> restore(const CPrefs& opened);
 	int applyPrefs(bool bApplyResolution = 1);
 
 	void setNewName( mc2::czstring pNewName );

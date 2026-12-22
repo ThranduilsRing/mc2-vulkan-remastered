@@ -1130,7 +1130,7 @@ SensorSystemPtr TeamSensorSystem::findBestSpotter (MoverPtr contact, long* statu
 	if (!contactInfo) {
 		char s[256];
 		(*std::format_to_n(s, sizeof(s) - 1, "TeamSensorSystem.findBestSpotter: NULL contactInfo for objClass {:d} partID {:d} team {:d}", mc2::fmt::as_i32(contact->getObjectClass()), mc2::fmt::as_i32(contact->getPartId()), mc2::fmt::as_i32(contact->getTeamId())).out = '\0');
-		STOP((s));
+		STOP(("%s", s));
 	}
 	SensorSystemPtr bestSensor = nullptr;
 	long bestStatus = CONTACT_NONE;

@@ -63,7 +63,7 @@ def test_input_hashes_cover_kit_and_example_mod_but_ignore_game_cpp(tmp_path):
     import subprocess
     console_child.run_console(subprocess.run, ["git", "init", "-q", str(tmp_path)], check=True)
     kit = tmp_path / "data/kit/industrial-kit.json"
-    mod = tmp_path / "examples/mods/test/mod.json"
+    mod = tmp_path / "mods/examples/test/mod.json"
     game = tmp_path / "mclib/game.cpp"
     for path in (kit, mod, game):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -364,7 +364,7 @@ def test_full_verify_copies_even_unchanged_files(tmp_path, monkeypatch):
 def test_lane_worktree_must_name_its_install():
     assert dp.implicit_target_refusal("A:/Games/mc2-flash3", None)
     assert dp.implicit_target_refusal("a:\\games\\mc2-lane7", None)
-    assert dp.implicit_target_refusal("A:/Games/mc2-flash3", "G:/mc2-installs/flash3") is None
+    assert dp.implicit_target_refusal("A:/Games/mc2-flash3", "D:/mc2-installs/flash3") is None
     assert dp.implicit_target_refusal("A:/Games/mc2-main", None) is None
     assert dp.implicit_target_refusal("D:/work/checkout", None) is None
 

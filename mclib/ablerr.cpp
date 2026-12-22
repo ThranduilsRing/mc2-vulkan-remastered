@@ -11,6 +11,7 @@
 #include "content_error.h"
 #include<stdio.h>
 #include<stdlib.h>
+#include<iterator>
 #include<utility>
 #include<stdexcept>
 #include "mc2fmt.h"
@@ -118,8 +119,11 @@ const char* syntaxErrorMessages[] = {
 	"Order must have Integer Return Type",
 	"Too many orders",
 	"Missing state for transition",
-	"Missing endfsm"
+	"Missing endfsm",
+	"Too many eternal variables",
+	"Too many libraries referenced"
 };
+static_assert(std::size(syntaxErrorMessages) == std::to_underlying(SyntaxErrorType::NUM_ABL_SYNTAX_ERRORS));
 
 //---------------------------------------------------------------------------
 

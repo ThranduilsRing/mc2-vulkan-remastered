@@ -1,0 +1,8 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_10",
+  "_note": "MECHS-FX-08 s4: same-scenario-time fire/no-fire parity pose. Zeus at (-4928,-5397.334) faces +x; PPC is weapon slot 0 (MC2_FX_FORCE_SPAWN=3), Large Laser slot 5 (=8). Oblique 25 deg, centred on the muzzle-to-target line.",
+  "bookmarks": [
+    {"name": "fx_fire_pair_25", "pos": [-4780.0, -5397.334, 0.0], "rot": 0.0, "proj": 25.0, "alt": 900.0, "covers": ["mech_weapon_fire_fx"]}
+  ]
+}

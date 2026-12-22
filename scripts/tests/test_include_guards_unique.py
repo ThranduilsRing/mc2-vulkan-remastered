@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import console_child  # noqa: E402
 
-SKIP_PREFIXES = ("3rdparty/", "tools/", "tests/", "test_scripts/", "data_tools/")
+SKIP_PREFIXES = ("3rdparty/", "tools/", "tests/", "test_scripts/", "res/res_conv/", "data_tools/")
 GUARD = re.compile(r"#\s*ifndef\s+(\w+)\s*$")
 
 

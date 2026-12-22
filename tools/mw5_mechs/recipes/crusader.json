@@ -153,6 +153,13 @@
       "normal_source": "native:Crusader_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC4/Objects/Mechs/Crusader/Model/Cockpit/Crusader_Cockpit_SKM.Crusader_Cockpit_SKM",
+    "glass": "/Game/DLC4/Objects/Mechs/Crusader/Model/Cockpit/Crusader_CockpitGlass_STM.Crusader_CockpitGlass_STM",
+    "scale": 0.48,
+    "offset_cm": [0.0001, 53.7013, 41.118],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

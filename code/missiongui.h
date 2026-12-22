@@ -107,6 +107,10 @@ public:
 	   static int mouseX;
 	   static int mouseY;
 	   static gosEnum_KeyIndex WAYPOINT_KEY;
+	   // ACCESS-04: waypoint mode on (the key held, or latched by a tap under WaypointToggle) / ended this frame. With
+	   // WaypointToggle off (the default) these are exactly the stock key-down and key-released tests.
+	   static bool waypointDown();
+	   static bool waypointReleased();
 
 	   static float pauseWndVelocity;
 
@@ -228,7 +232,7 @@ public:
 	void extractHudSnapshot();
 		virtual void render (void);
 						
-		void	initMechs(){ controlGui.initMechs(); }	
+		void	initMechs(bool preserveSelection = false){ controlGui.initMechs(preserveSelection); }	
 
 		const char* getSupportVehicleNameFromID (long ID) { return controlGui.getVehicleNameFromID(ID); }
 

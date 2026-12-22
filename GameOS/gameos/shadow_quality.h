@@ -1,4 +1,4 @@
-// Startup quality selection shared by every shadow producer and receiver.
+// Shadow quality selection shared by every shadow producer and receiver.
 #pragma once
 #include <algorithm>
 #include <cstdio>
@@ -25,22 +25,59 @@ constexpr ShadowQuality qualityForLimit(int level, int limit) {
     q.windowSide=(std::min)(q.windowSide,limit);
     return q;
 }
-inline const ShadowQuality& shadowQuality() {
-    // Options are published before renderer startup; keep image dimensions
-    // fixed for the lifetime of the renderer and include them in cook keys.
-    static const ShadowQuality value=[] {
-        int level=mc2::options::current().shadowQuality;
+
+// PERF-09 shadows: Options shadow quality applies live between Medium (1) and High (2). Low (0) also flips lowCost()/leanShadows(),
+// which scene formats, vegetation, fog, prop texture slots and the residency budgets read once at init, so any change to or from Low
+// still applies after a restart.
+enum class LiveShadowDecision { None, Apply, NeedsRestart };
+constexpr LiveShadowDecision liveShadowDecision(int appliedOption, int requestedOption) {
+    if (appliedOption==requestedOption) return LiveShadowDecision::None;
+    if (appliedOption==0 || requestedOption==0) return LiveShadowDecision::NeedsRestart;
+    return LiveShadowDecision::Apply;
+}
+
+namespace detail {
+inline ShadowQuality resolveShadowQuality(int requested) {
+    int level=requested;
 #ifdef MC2_VULKAN   // the no-Vulkan unit-test tree has no device limits or budget
-        level=qualityForLimit(level,static_cast<int>(mc2vk::infra::imageLimit())).level;
-        // Reserve room for the complete shadow family, including bake scratch and old/new overlap.
-        while(level>0 && !mc2vk::infra::admit(level==2 ? 384ull*1024*1024 : 192ull*1024*1024)) --level;
-        if(level!=mc2::options::current().shadowQuality)
-            mc2::fmt::print_err("[VK_RESIDENCY v1] refused=shadow_family quality={:d} fallback=quality_{:d} reason=budget_or_device_limits\n",mc2::fmt::as_i32(mc2::options::current().shadowQuality),mc2::fmt::as_i32(level));
-        return qualityForLimit(level,static_cast<int>(mc2vk::infra::imageLimit()));
+    level=qualityForLimit(level,static_cast<int>(mc2vk::infra::imageLimit())).level;
+    // Reserve room for the complete shadow family, including bake scratch and old/new overlap.
+    while(level>0 && !mc2vk::infra::admit(level==2 ? 384ull*1024*1024 : 192ull*1024*1024)) --level;
+    if(level!=requested)
+        mc2::fmt::print_err("[VK_RESIDENCY v1] refused=shadow_family quality={:d} fallback=quality_{:d} reason=budget_or_device_limits\n",mc2::fmt::as_i32(requested),mc2::fmt::as_i32(level));
+    return qualityForLimit(level,static_cast<int>(mc2vk::infra::imageLimit()));
 #else
-        return qualityForLevel(level);
+    return qualityForLevel(level);
 #endif
+}
+struct ShadowQualityState {
+    int option;              // the Options value the current quality was resolved from
+    ShadowQuality value;
+    uint32_t generation;     // bumped by each live apply
+};
+inline ShadowQualityState& shadowQualityState() {
+    // Options are published before renderer startup. Image dimensions stay fixed until adoptShadowQuality() and are part of cook keys.
+    static ShadowQualityState state=[] {
+        const int option=mc2::options::current().shadowQuality;
+        mc2::options::g_appliedShadowQuality=option;
+        return ShadowQualityState{option,resolveShadowQuality(option),0};
     }();
-    return value;
+    return state;
+}
+}
+
+inline const ShadowQuality& shadowQuality() { return detail::shadowQualityState().value; }
+inline int shadowQualityOption() { return detail::shadowQualityState().option; }
+inline uint32_t shadowQualityGeneration() { return detail::shadowQualityState().generation; }
+
+// Re-resolves the quality for `option`. Render owner only, and only after every object sized by the old quality is retired
+// (the shadow island: apply_live_shadow_quality in vulkan_shadow_island_live.cpp); readers of shadowQuality() see the new value next.
+inline const ShadowQuality& adoptShadowQuality(int option) {
+    auto& state=detail::shadowQualityState();
+    state.option=option;
+    mc2::options::g_appliedShadowQuality=option;
+    state.value=detail::resolveShadowQuality(option);
+    ++state.generation;
+    return state.value;
 }
 }

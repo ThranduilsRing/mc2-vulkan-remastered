@@ -1,18 +1,24 @@
 #include "libmain.h"
 
-DLL_EXPORT void CDECL initStringResources()
+#if defined(_WIN32)
+#define MC2_RESOURCE_EXPORT extern "C" __declspec(dllexport)
+#define MC2_RESOURCE_CALL __cdecl
+#else
+#define MC2_RESOURCE_EXPORT extern "C" __attribute__((visibility("default")))
+#define MC2_RESOURCE_CALL
+#endif
+
+MC2_RESOURCE_EXPORT void MC2_RESOURCE_CALL initStringResources()
 {
-    initStringResources__();
+    mc2::resources::indexStrings();
 }
 
-DLL_EXPORT void CDECL freeStringResources()
+MC2_RESOURCE_EXPORT void MC2_RESOURCE_CALL freeStringResources()
 {
-    freeStringResources__();
+    mc2::resources::discardIndex();
 }
 
-DLL_EXPORT const char* CDECL getStringById(unsigned int id)
+MC2_RESOURCE_EXPORT const char* MC2_RESOURCE_CALL getStringById(unsigned int id)
 {
-    return getStringById__(id);
+    return mc2::resources::findString(id);
 }
-
-

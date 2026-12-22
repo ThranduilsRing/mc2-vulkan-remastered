@@ -95,3 +95,26 @@ def test_prune_drops_only_old_unpinned_entries(tmp_path):
         (root / "_index" / (key + ".json")).write_text(json.dumps({"key": key, "pdb": "mc2.pdb", "pinned": pinned, "archived": archived}))
     symstore.prune(str(root), 21)
     assert sorted(p.name for p in (root / "mc2.pdb").iterdir()) == ["NEW1", "PIN1"]
+
+
+def _mem_dump(ranges):
+    d = symstore.Dump.__new__(symstore.Dump)
+    d.d = b"".join(b for _s, b in ranges)
+    d.mem = []
+    rva = 0
+    for start, b in ranges:
+        d.mem.append((start, rva, len(b)))
+        rva += len(b)
+    return d
+
+
+def test_read_upto_returns_short_stack_instead_of_none():
+    d = _mem_dump([(0x1000, bytes(range(64)))])
+    got = d.read_upto(0x1010, 0x2000)
+    assert got == bytes(range(0x10, 64))
+
+
+def test_read_upto_follows_adjacent_ranges_and_stops_at_a_gap():
+    d = _mem_dump([(0x1000, b"A" * 16), (0x1010, b"B" * 16), (0x2000, b"C" * 16)])
+    assert d.read_upto(0x1008, 0x100) == b"A" * 8 + b"B" * 16
+    assert d.read_upto(0x3000, 8) == b""

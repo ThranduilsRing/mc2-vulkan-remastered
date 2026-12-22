@@ -98,6 +98,37 @@ def overlay_repo_data(lane: Path, repo: Path, changed: list[str], deleted: list[
         print(f"[incremental]   removed {name}", flush=True)
 
 
+def unpack_update_overlay(lane: Path) -> int:
+    """The previous update's paks/extras.mc2pak (0.1.4: the menu backdrop, missile models, cliff layers, sky tiers and tree pack) is
+    unpacked into the lane's data tree byte for byte, aliases included, so the cut ships what it carried; the stage copies data/ only,
+    so the container itself would be dropped (lane 711: data/art/mcl_menu_backdrop_d.ktx2 missing). The container is not repacked or
+    shipped: its tree pack and sky tiers would duplicate the loose copies the cut stages. A loose file already in the lane is kept
+    (loose wins over the pak at runtime, mclib/vfs_index.cpp), then the container leaves the lane."""
+    import release_asset_guard
+    pak = lane / "paks/extras.mc2pak"
+    if not pak.is_file():
+        return 0
+    written = kept = 0
+    with zipfile.ZipFile(pak) as archive:
+        for name, entry in release_asset_guard.pack_members(archive):
+            name = name.replace("\\", "/")
+            if entry.is_dir() or name.casefold() in ("mc2pak.json", "mc2pak.aliases"):
+                continue
+            if ".." in Path(name).parts or name.startswith("/") or ":" in name:
+                raise SystemExit(f"[incremental] FAIL: unsafe member in {pak}: {name}")
+            target = lane / name
+            if target.is_file():
+                kept += 1
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(entry) as source, open(target, "wb") as sink:
+                shutil.copyfileobj(source, sink, 1 << 20)
+            written += 1
+    pak.unlink()
+    print(f"[incremental] paks/extras.mc2pak unpacked into the lane: {written} files, {kept} already loose", flush=True)
+    return written
+
+
 def stage_tree_pack(dest: Path, pack: Path, repo: Path = REPO) -> int:
     """Put the cooked Remastered Trees pack (manifest.json, models.json and the cooked GLB/KTX2 files) plus the repo's
     mapping.json under <dest>/data/tree_maker. The release_asset_guard then verifies the pack against its manifest."""
@@ -140,6 +171,7 @@ def cmd_lane(args) -> int:
                 return key in SKIP_BASE or tree_payload(name)
             n = extract(archive, args.lane, skip)
         print(f"[incremental] {archive.name}: {n} files", flush=True)
+    unpack_update_overlay(args.lane)
     # This build's engine over the previous one. Only these three are build output; the DLLs, configs, editor and assets
     # carry over unchanged from the previous release.
     for name in ("mc2.exe", "crashpad_handler.exe"):
@@ -286,7 +318,7 @@ def require_omni(omni: Path | None) -> None:
     if not omni or not Path(omni).is_dir():
         raise SystemExit(
             "[incremental] FAIL: MC2_OMNI_OBJECTS must name the Omnitech data/objects directory "  # drive-path: ok operator example in error text
-            f"(e.g. G:/mc2-assets-src/campaign-sources/MechCommanderOmnitech/data/objects); got {str(omni) or 'nothing'}. "
+            f"(e.g. E:/mc2-assets-src/campaign-sources/MechCommanderOmnitech/data/objects); got {str(omni) or 'nothing'}. "
             "Without it the campaign zips differ from the install-tested set.")
     missing = [n for n in OMNI_REQUIRED if not (Path(omni) / f"{n}.csv").is_file()]
     if missing:

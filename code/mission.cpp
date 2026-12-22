@@ -236,6 +236,59 @@ void Mission::bindOrderRecipients() {
     if (mc2::gate::get<"MC2_DEV_SHELL">())
         mc2::fmt::print_err("[ORDER_INGRESS_FIXTURE v1] event=registered recipients={}\n", orderRecipients.size());
 }
+// Co-op proof roster (--mp-roster N): clone the first Team 0 commander-0 mech's Part N-count times so the 4+4 split
+// shows in a real pair run. Runs after initInterface (addMover feeds the force-group bar), binding each clone as an order recipient, in a fixed order and
+// position, so the spawn is identical on host and client.
+void Mission::topUpCoopRoster() {
+    const long target = static_cast<long>(mc2::net::rosterTarget());
+    if (!mc2::net::active() || target <= 0 || !parts) return;
+    long count = 0, templatePart = 0;
+    for (long partId = 1; partId <= numParts; ++partId) {
+        auto* object = ObjectManager->getByWatchID(parts[partId].objectWID);
+        if (!object || !object->isMover() || !object->getExists()) continue;
+        auto* mover = static_cast<MoverPtr>(object);
+        if (mover->getTeamId() != 0 || mover->getCommanderId() != 0) continue;
+        if (!templatePart && mover->getObjectClass() == BATTLEMECH) templatePart = partId;
+        ++count;
+    }
+    if (!templatePart) return;
+    const Part base = parts[templatePart];
+    const auto origin = static_cast<MoverPtr>(ObjectManager->getByWatchID(base.objectWID))->getPosition();
+    for (long n = count; n < target; ++n) {
+        MoverInitData data{};
+        std::strcpy(data.pilotFileName, "pmp_flash");
+        std::strcpy(data.brainFileName, "pbrain");
+        data.rosterIndex = 255; data.gestureID = 2;
+        data.active = true; data.exists = true; data.capturable = false;
+        data.variant = base.variantNum;
+        data.baseColor = base.baseColor; data.highlightColor1 = base.highlightColor1; data.highlightColor2 = base.highlightColor2;
+        data.commanderID = static_cast<char>(base.commanderID);
+        data.teamID = base.teamId;
+        data.objNumber = base.objNumber;
+        data.controlType = base.controlType;
+        data.controlDataType = base.controlDataType;
+        glm::vec3 pos = origin;
+        pos.x += static_cast<float>((n - count) % 4) * 40.0f;
+        pos.y += 60.0f + static_cast<float>((n - count) / 4) * 40.0f;
+        pos.z = land ? land->getTerrainElevation(pos) : 0.0f;
+        data.position = pos; data.rotation = base.rotation;
+        const long handle = addMover(&data);
+        if (handle <= 0) break;
+        auto* grown = static_cast<PartPtr>(std::realloc(parts, sizeof(Part) * (numParts + 2)));
+        if (!grown) break;
+        parts = grown;
+        parts[++numParts] = base;
+        parts[numParts].objectWID = ObjectManager->get(handle)->getWatchID();
+        parts[numParts].position = pos;
+        auto* spawned = static_cast<MoverPtr>(ObjectManager->get(handle));
+        orderRecipients.push_back({{static_cast<std::uint32_t>(orderRecipients.size() + 1), 1},
+            static_cast<std::int64_t>(numParts), static_cast<std::uint32_t>(parts[numParts].objectWID), spawned, spawned->getPilot()});
+        orderRecipients.back().partIncarnation = nextPartIncarnation++;
+        orderRecipients.back().pilotIncarnation = nextPilotIncarnation++;
+        if (mc2_diag::tagRequested("MP_ROSTER"))
+            mc2::fmt::print_err("[MP_ROSTER v1] spawned part={} slot={} of={}\n", numParts, n, target);
+    }
+}
 void Mission::admitAuthoredRoutes() {
     using namespace mc2::sim;
     for (auto& route : authoredRoutes) {
@@ -987,7 +1040,33 @@ void Mission::start (void)
                 watchIds.push_back(mover->getWatchID(false));
             }
         }
+        const auto rosterRefs = roster;
         mc2::net::setRoster(std::move(roster), std::move(watchIds));
+        std::vector<MoverPtr> lances[2];
+        if (mc2::net::rosterTarget() > 0 && Commander::home)
+            for (const auto& ref : rosterRefs) {
+                const auto binding = std::ranges::find_if(orderRecipients, [&](const auto& b) { return b.ref == ref; });
+                if (binding != orderRecipients.end() && binding->mover) lances[mc2::net::owns(ref, 1) ? 1 : 0].push_back(binding->mover);
+            }
+        mc2::net::setGroupLookup([this](std::uint32_t group) {
+            std::vector<mc2::sim::ObjectRef> refs;
+            auto* commanderGroup = Commander::home ? Commander::home->getGroup(static_cast<long>(group)) : nullptr;
+            for (long i = 0; commanderGroup && i < commanderGroup->getNumMovers(); ++i) {
+                const auto binding = std::ranges::find(orderRecipients, commanderGroup->getMover(i), &OrderRecipientBinding::mover);
+                if (binding != orderRecipients.end()) refs.push_back(binding->ref);
+            }
+            return refs;
+        });
+        // Co-op lances (GAMEPLAY-05.3 s3): slot N's roster movers are commander group N on BOTH peers (identical sim state); this
+        // peer's force-group bar shows only its own lance, the other lance stays on the map but is not selectable (Mover::setSelected).
+        for (std::uint32_t slot = 0; slot < 2; ++slot) {
+            if (lances[slot].empty()) continue;
+            Commander::home->setGroup(static_cast<long>(slot), static_cast<long>(lances[slot].size()), lances[slot].data(), 0);
+            if (slot != mc2::net::localSlot())
+                for (auto* mover : lances[slot]) { mover->setSelected(false); missionInterface->removeMover(mover); }
+            else if (mc2_diag::tagRequested("MP_ROSTER"))
+                mc2::fmt::print_err("[MP_ROSTER v1] lance slot={} group={} movers={}\n", slot, slot, lances[slot].size());
+        }
         mc2::net::bindQueue(orderIngress.queue(), std::make_unique<PeerAdmission>(*this),
             [this](mc2::sim::OrderEnvelope envelope) { return submitMissionOrder(orderSession(), std::move(envelope)).has_value(); },
             [](std::uint32_t part) -> std::optional<mc2::sim::ObjectRef> {

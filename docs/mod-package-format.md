@@ -129,5 +129,5 @@ set MC2_ACTIVE_MOD=
 
 - [howto/package-a-mod.md](howto/package-a-mod.md): make, pack and share a mod, step by step
 - [modding-guide.md](modding-guide.md): how mods are switched on and the load order
-- [examples/mods/README.md](../examples/mods/README.md): five small example mods
+- [examples/mods/README.md](../mods/examples/README.md): five small example mods
 - `tests/fixtures/mods/minimal-mod/`: the fixture used above

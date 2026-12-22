@@ -2,6 +2,7 @@
 // Editor: left-button/mouse-move handling, object picking and the WM_ mouse handlers.
 // Declared in the class headers; shared names in EditorInterface_internal.h.
 #include "EditorInterface_internal.h"
+#include "EditorBounds.h"
 #include "Gates/gate.h"
 #include "../GameOS/gameos/vk_scene_readback.h"
 #include "../RenderCore/axis_convert.h"
@@ -268,6 +269,8 @@ void EditorInterface::handleMouseMove( int PosX, int PosY )
 			np.y += worldDy;
 			int row = 0, col = 0;
 			land->worldToCell( np, row, col );
+			if ( !EditorBounds::CellOnMap( row, col, land->realVerticesMapSide ) )
+				return;		// off-map drag: moveBuilding would store a raw out-of-range cell
 			EditorObjectMgr::instance()->moveBuilding( pObj, row, col );
 			np.z = land->getTerrainElevation( np );
 			pApp->position = np;

@@ -24,6 +24,8 @@ CLI (used by check-contracts.sh)
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import fnmatch
 import hashlib
 import json
@@ -116,11 +118,42 @@ def _match(path, spec):
     return path == spec or path.startswith(spec + "/")
 
 
+BOARD_REL = "scripts/check-contracts.sh"
+
+
+def board_commands(repo):
+    """{label: command} of the per-merge rows (run_check / run_check_tri) in check-contracts.sh."""
+    rows = {}
+    for m in re.finditer(r'^\s*run_check(?:_tri)?\s+"([^"]+)"\s+"((?:[^"\\]|\\.)*)"', _read(repo, BOARD_REL), re.M):
+        rows.setdefault(m.group(1), m.group(2).replace('\\"', '"'))
+    return rows
+
+
+def code_triggers(repo, labels):
+    """{label: files}: a declared per-merge row also runs when its own code changes: the repo files its command names and the
+    local python they import, transitively (run_tools_tests.DepIndex: imports only; code_closure's path mentions reach ~2500 files
+    for every row, which would run the whole board for any tooling change). A row's data inputs stay in the input table."""
+    import run_tools_tests as rtt  # noqa: PLC0415  (imports this module lazily too)
+    index = rtt.DepIndex(repo)
+    out = {}
+    for label, cmd in board_commands(repo).items():
+        if label in labels:
+            named = {t.replace("\\", "/").removeprefix("./") for t in TOKEN_RE.findall(cmd)}   # absent paths stay: a deleted check must still trigger its row
+            out[label] = named | index.imports([p for p in named & index.files if p.endswith(".py")])
+    return out
+
+
 def affected_rows(repo, paths):
-    """The existing input table also declares per-merge triggers; undeclared rows are nightly."""
-    rows = {label for label, specs in load_decls(repo).items()
+    """The existing input table also declares per-merge triggers (plus each declared row's own code); undeclared rows are nightly."""
+    decls = load_decls(repo)
+    rows = {label for label, specs in decls.items()
             if any(any(_match(p, s) for s in specs if not s.startswith(("!", "+")))
                    and not any(_match(p, s[1:]) for s in specs if s.startswith("!")) for p in paths)}
+    if paths:
+        try:
+            rows |= {label for label, code in code_triggers(repo, set(decls) - rows).items() if code.intersection(paths)}
+        except (OSError, subprocess.CalledProcessError, ImportError):
+            rows |= set(decls)       # no index: every declared row (never fewer rows than the table can prove)
     if os.environ.get("CONTRACTS_NO_CACHE") == "1":
         return rows
     if tip_passed(repo, "lint"):
@@ -241,10 +274,12 @@ def versions():
     return _versions
 
 
-def compute_key(repo, uni, cmd, specs):
+def compute_key(repo, uni, cmd, specs, *, tool_identity=None):
     nul, nl = bytes([0]), bytes([10])
     h = hashlib.sha256()
     h.update(versions().encode() + nul + cmd.encode() + nul + repr(sorted(specs)).encode() + nul)
+    if tool_identity is not None:
+        h.update(tool_identity.encode() + nul)
     items = [(p, uni.ident(p)) for p in row_inputs(repo, uni, cmd, specs)]
     for p, ident in items:
         h.update(p.encode() + nul + ident.encode() + nl)
@@ -255,13 +290,25 @@ def compute_key(repo, uni, cmd, specs):
     return h.hexdigest()
 
 
+def shader_row_key(repo, uni, cmd, specs):
+    sys.path.insert(0, str(Path(repo) / "tools"))
+    from check_vk_shaders import row_identity
+    # The trigger table catches shared C++/renderer changes too. The compile receipt depends on
+    # shader sources, flags and validation inputs, with compiler identities checked separately.
+    specs = [spec for spec in specs if spec not in ("GameOS", "RenderCore")]
+    specs.extend(("GameOS/gameos/CMakeLists.txt", "RenderCore/gpu_abi", "conftest.py",
+                  "scripts/tests/conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg"))
+    return compute_key(repo, uni, cmd, specs, tool_identity=row_identity(repo))
+
+
 def _shared_dir():
     """Cache shared by every worktree and throwaway clone (a per-gitdir file always missed in `clone --shared`
     prechecks). Entries are content keyed, so sharing is safe."""
     d = os.environ.get("MC2_CONTRACTS_CACHE_DIR")
     if d:
         return d
-    for cand in ("G:/mc2-tmp/precheck-cache", "/workspace/cache/precheck-cache"):
+    from smoke_lib.paths import SCRATCH_ROOT
+    for cand in (SCRATCH_ROOT + "/precheck-cache", "/workspace/cache/precheck-cache"):
         if os.path.isdir(os.path.dirname(cand)):
             return cand
     return None
@@ -304,10 +351,11 @@ def main(argv):
         decls, cache = load_decls(repo), load_cache(repo)
         uni = Universe(repo)
         for label, cmd in rows:
-            if label not in decls or label in {"vk_shaders_compile", "audio_music_stream", "delivery_installs"}:
+            if label not in decls or label in {"audio_music_stream", "delivery_installs"}:
                 continue
             try:
-                key = compute_key(repo, uni, cmd, decls[label])
+                key_builder = shader_row_key if label == "vk_shaders_compile" else compute_key
+                key = key_builder(repo, uni, cmd, decls[label])
             except Exception:       # any doubt is a MISS (and, with no key, an uncached run)
                 continue
             print(f"{label}\t{key}\t{'HIT' if cache.get(label, {}).get('key') == key else 'MISS'}")

@@ -118,6 +118,9 @@ protected:
 		static DWORD            damageColors[4][3];
 
 		static bool				s_slotUsed[240];
+	public:
+		static int				slotsInUse() { int n = 0; for ( bool u : s_slotUsed ) n += u ? 1 : 0; return n; }
+	protected:
 
 
 		static float			unitIconX;

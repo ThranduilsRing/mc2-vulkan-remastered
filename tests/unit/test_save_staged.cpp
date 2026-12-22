@@ -1,0 +1,247 @@
+// Staged save: a failed create, write or replace leaves the previous save byte-identical and no scratch file behind (offline).
+#include "doctest.h"
+#include "../../code/save_staged.h"
+#include "../../code/save_intermediate.h"
+#include "../../Platform/FileSystem.hpp"
+#include "../../Platform/NativeFile.hpp"
+#include <cstring>
+#include <new>
+#include <stdexcept>
+#include <vector>
+#include "file.h"
+#include "inifile.h"
+#include "packet.h"
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+namespace {
+namespace fs = std::filesystem;
+
+std::string slurp(const fs::path& p) { std::ifstream f(p, std::ios::binary); std::ostringstream o; o << f.rdbuf(); return o.str(); }
+
+struct Fixture {
+    fs::path dir = fs::temp_directory_path() / "mc2_save_staged_test";
+    std::string target;
+    Fixture() {
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        target = (dir / "auto.fit").string();
+        std::ofstream(target, std::ios::binary) << "PREVIOUS";
+    }
+    ~Fixture() { std::error_code ec; fs::remove_all(dir, ec); }
+
+    bool run(bool canCreate, long writeRc, bool canReplace, bool closeOk = true) {
+        std::ofstream out;
+        return mc2::saveStaged(target,
+            [&](const std::string& s) { if (!canCreate) return false; out.open(s, std::ios::binary); return out.is_open(); },
+            [&]() { out << "NEWDATA"; return writeRc; },
+            [&]() { out.close(); return closeOk; },
+            [&](const std::string& from, const std::string& to) {
+                if (!canReplace) return false;
+                std::error_code ec; fs::rename(from, to, ec); return !ec; },
+            [&](const std::string& s) { std::error_code ec; fs::remove(s, ec); });
+    }
+    bool scratchExists() const { return fs::exists(target + ".tmp"); }
+};
+}
+
+TEST_CASE("save staged/write failure keeps the previous file and removes the scratch") {
+    Fixture fx;
+    CHECK_FALSE(fx.run(true, -1, true));
+    CHECK(slurp(fx.target) == "PREVIOUS");
+    CHECK_FALSE(fx.scratchExists());
+}
+
+TEST_CASE("save staged/success replaces the target and leaves no scratch") {
+    Fixture fx;
+    CHECK(fx.run(true, 0, true));
+    CHECK(slurp(fx.target) == "NEWDATA");
+    CHECK_FALSE(fx.scratchExists());
+}
+
+TEST_CASE("save staged/scratch that cannot be created leaves the previous file") {
+    Fixture fx;
+    CHECK_FALSE(fx.run(false, 0, true));
+    CHECK(slurp(fx.target) == "PREVIOUS");
+    CHECK_FALSE(fx.scratchExists());
+}
+
+TEST_CASE("save staged/replace failure keeps the previous file and removes the scratch") {
+    Fixture fx;
+    CHECK_FALSE(fx.run(true, 0, false));
+    CHECK(slurp(fx.target) == "PREVIOUS");
+    CHECK_FALSE(fx.scratchExists());
+}
+
+TEST_CASE("save staged/close failure keeps the previous file even when write returned 0") {
+    Fixture fx;
+    CHECK_FALSE(fx.run(true, 0, true, false));
+    CHECK(slurp(fx.target) == "PREVIOUS");
+    CHECK_FALSE(fx.scratchExists());
+}
+
+TEST_CASE("file write latch/a refused write sets writeFailed; a good create+write clears it and stays clear") {
+    const std::string name = (fs::temp_directory_path() / "mc2_latch_test.fit").string();
+    {
+        File ro;
+        unsigned char image[4] = {'a', 'b', 'c', 'd'};
+        REQUIRE(ro.open(reinterpret_cast<const char*>(image), static_cast<int>(sizeof(image))) == NO_ERR);
+        CHECK_FALSE(ro.writeFailed());
+        CHECK(ro.write(image, 1) != 1);   // a read-only image refuses writes
+        CHECK(ro.writeFailed());
+        ro.close();
+        CHECK(ro.writeFailed());   // sticky across close: a save reads it after close()
+    }
+    FitIniFile out;
+    REQUIRE(out.createWithCase(name.c_str()) == NO_ERR);
+    out.writeBlock("General");
+    out.writeIdLong("Key", 1);
+    CHECK_FALSE(out.writeFailed());
+    out.close();
+    CHECK_FALSE(out.writeFailed());
+    std::error_code ec; fs::remove(name, ec);
+}
+
+TEST_CASE("file write latch/a write on a closed file latches and re-create resets it") {
+    const std::string name = (fs::temp_directory_path() / "mc2_latch_test2.fit").string();
+    FitIniFile f;
+    f.writeIdLong("Key", 1);   // never opened
+    CHECK(f.writeFailed());
+    REQUIRE(f.createWithCase(name.c_str()) == NO_ERR);
+    CHECK_FALSE(f.writeFailed());
+    f.close();
+    std::error_code ec; fs::remove(name, ec);
+}
+
+TEST_CASE("save staged/packet file: the staged quicksave replaces the target with decodable RAW and ZLIB packets and leaves no scratch") {
+    Fixture fx;
+    unsigned char raw[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    unsigned char zlibData[64];
+    for (int i = 0; i < 64; ++i) zlibData[i] = static_cast<unsigned char>(i % 7);
+    PacketFile pf;
+    CHECK(mc2::saveStaged(fx.target,
+        [&](const std::string& s) { return pf.create(s.c_str()) == NO_ERR; },
+        [&]() -> long {
+            pf.reserve(4);
+            pf.writePacket(0, raw, sizeof(raw), STORAGE_TYPE_RAW);
+            pf.writePacket(1, zlibData, sizeof(zlibData), STORAGE_TYPE_ZLIB);
+            return 0; },
+        [&]() { pf.close(); return !pf.writeFailed(); },
+        [&](const std::string& from, const std::string& to) { return mc2::platform::ReplaceNativeFile(from, to); },
+        [&](const std::string& s) { mc2::platform::RemovePath(s.c_str()); }));
+    CHECK_FALSE(fx.scratchExists());
+    PacketFile back;
+    REQUIRE(back.open(fx.target.c_str()) == NO_ERR);
+    REQUIRE(back.getNumPackets() >= 2);
+    unsigned char got[64] = {};
+    REQUIRE(back.seekPacket(0) == NO_ERR);
+    REQUIRE(back.getPacketSize() == sizeof(raw));
+    back.readPacket(0, got);
+    CHECK(std::memcmp(got, raw, sizeof(raw)) == 0);
+    REQUIRE(back.seekPacket(1) == NO_ERR);
+    REQUIRE(back.getPacketSize() == sizeof(zlibData));
+    back.readPacket(1, got);
+    CHECK(std::memcmp(got, zlibData, sizeof(zlibData)) == 0);
+    back.close();
+}
+
+namespace {
+// Drives the production seam the way saveload.cpp does: the writer builds one intermediate, returns nonzero when it fails.
+struct Fault {
+    bool createFails = false, closeFails = false, reopenFails = false, shortRead = false, allocFails = false, allocThrows = false, fillThrows = false;
+};
+
+struct IntermediateRun {
+    bool saved = false;
+    int replaceCalls = 0;
+    std::string scratchPath;
+};
+
+IntermediateRun runIntermediate(Fixture& fx, const Fault& f) {
+    IntermediateRun r;
+    const std::string inter = (fx.dir / "inter.fti").string();
+    r.scratchPath = inter;
+    std::ofstream out;
+    mc2::IntermediateHooks hooks;
+    if (f.allocFails) hooks.allocOk = [](std::size_t) { return false; };
+    if (f.allocThrows) hooks.allocOk = [](std::size_t) -> bool { throw std::bad_alloc(); };
+    if (f.reopenFails) hooks.open = [](File&, const char*) { return -1L; };
+    if (f.shortRead) hooks.read = [](File& file, unsigned char* b, long n) { return file.read(b, n > 1 ? n - 1 : 0); };
+    std::ofstream scratch;
+    r.saved = mc2::saveStaged(fx.target,
+        [&](const std::string& s) { out.open(s, std::ios::binary); return out.is_open(); },
+        [&]() -> long {
+            const std::string path = inter;
+            auto bytes = mc2::writeIntermediate(path,
+                [&] { scratch.open(inter, std::ios::binary); return !f.createFails && scratch.is_open(); },
+                [&] { if (f.fillThrows) throw std::runtime_error("fill"); scratch << "INTERMEDIATE-PAYLOAD"; },
+                [&] { scratch.close(); return !f.closeFails; }, hooks);
+            if (!bytes) return 1;
+            out << std::string(bytes->begin(), bytes->end());
+            return 0; },
+        [&]() { out.close(); return true; },
+        [&](const std::string& from, const std::string& to) { ++r.replaceCalls; std::error_code ec; fs::rename(from, to, ec); return !ec; },
+        [&](const std::string& s) { std::error_code ec; fs::remove(s, ec); });
+    return r;
+}
+
+void expectRejected(const Fault& f) {
+    Fixture fx;
+    const auto r = runIntermediate(fx, f);
+    CHECK_FALSE(r.saved);
+    CHECK(r.replaceCalls == 0);
+    CHECK(slurp(fx.target) == "PREVIOUS");
+    CHECK_FALSE(fx.scratchExists());
+    CHECK_FALSE(fs::exists(r.scratchPath));
+}
+}
+
+TEST_CASE("save intermediate/success writes the scratch bytes verbatim and removes both scratch files") {
+    Fixture fx;
+    const auto r = runIntermediate(fx, {});
+    CHECK(r.saved);
+    CHECK(slurp(fx.target) == "INTERMEDIATE-PAYLOAD");
+    CHECK_FALSE(fx.scratchExists());
+    CHECK_FALSE(fs::exists(r.scratchPath));
+}
+TEST_CASE("save intermediate/create failure fails the save") { expectRejected({.createFails = true}); }
+TEST_CASE("save intermediate/write or close failure after close fails the save") { expectRejected({.closeFails = true}); }
+TEST_CASE("save intermediate/reopen failure fails the save") { expectRejected({.reopenFails = true}); }
+TEST_CASE("save intermediate/short read fails the save") { expectRejected({.shortRead = true}); }
+TEST_CASE("save intermediate/allocation failure fails the save") { expectRejected({.allocFails = true}); }
+TEST_CASE("save intermediate/allocation exception fails the save") { expectRejected({.allocThrows = true}); }
+TEST_CASE("save intermediate/a throwing fill fails the save and removes scratch") { expectRejected({.fillThrows = true}); }
+
+TEST_CASE("save staged/a throwing writer closes, removes the scratch and returns false") {
+    Fixture fx;
+    bool closed = false;
+    std::ofstream out;
+    bool saved = true;
+    CHECK_NOTHROW(saved = mc2::saveStaged(fx.target,
+        [&](const std::string& s) { out.open(s, std::ios::binary); return out.is_open(); },
+        [&]() -> long { throw std::runtime_error("boom"); },
+        [&]() { out.close(); closed = true; return true; },
+        [&](const std::string&, const std::string&) { return true; },
+        [&](const std::string& s) { std::error_code ec; fs::remove(s, ec); }));
+    CHECK_FALSE(saved);
+    CHECK(closed);
+    CHECK(slurp(fx.target) == "PREVIOUS");
+    CHECK_FALSE(fx.scratchExists());
+}
+
+// Pin: Mission::save's .fti fill must keep every mission-state block. 128's first cut dropped ResourcePoints..objectives when it
+// wrapped the fill in writeIntermediate, so the resaved game loaded with no parts/interface and hung (saveload:mc2_10).
+TEST_CASE("save intermediate/Mission::save fti fill keeps every mission-state block") {
+    const std::string src = slurp(fs::path(__FILE__).parent_path() / ".." / ".." / "code" / "saveload.cpp");
+    const auto fillBeg = src.find("const auto ftiBytes = mc2::writeIntermediate");
+    REQUIRE(fillBeg != std::string::npos);
+    const auto fillEnd = src.find("if ( !ftiBytes )", fillBeg);
+    REQUIRE(fillEnd != std::string::npos);
+    const std::string fill = src.substr(fillBeg, fillEnd - fillBeg);
+    for (const char* needle : {"\"MissionSettings\"", "\"ResourcePoints\"", "\"scenarioTuneNum\"", "\"OperationId\"", "\"MissionId\"",
+             "\"ABLScriptHandle\"", "\"ActualTime\"", "\"RunningTime\"", "\"ScenarioTime\"", "\"DropZoneZ\"", "\"Parts\"", "\"NumParts\"",
+             "parts[i].Save", "missionInterface->Save", "weather->save", "\"TheSky\"", "objectives.Save", "\"Script\""})
+        CHECK_MESSAGE(fill.find(needle) != std::string::npos, "fti fill lost ", needle);
+}

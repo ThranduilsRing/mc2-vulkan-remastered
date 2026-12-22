@@ -219,7 +219,7 @@ void finish(Environment& env) {
     env.output.exposureMultiplier = env.legacyTuning.at("exposure");
     env.output.exposureEV = env.output.exposureMultiplier > 0
         ? std::optional<float>(std::log2(env.output.exposureMultiplier)) : std::nullopt;
-    env.sky.asset = RenderCore::lookupHdriForSkyNumber(env.lighting.skyNumber).exrPath;
+    env.sky.asset = RenderCore::lookupHdriForSkyNumber(env.lighting.skyNumber, mc2::options::current().brightDaySky).exrPath;
     const auto& sh = RenderCore::lookupShSet(env.mission.c_str());
     env.sky.shIdentity = sh.name;
     for (size_t i=0; i<9; ++i)

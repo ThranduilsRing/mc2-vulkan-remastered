@@ -150,6 +150,18 @@ def parity_class(rel, terrain):
     return None, None
 
 
+def read_intentional(commit, root=None):
+    """Declared assets at COMMIT: scripts/ path first, legacy root path for older commits; missing or malformed fails."""
+    root = str(root or package.REPOSITORY)
+    for rel in ('scripts/intentional-asset-changes.json', 'intentional-asset-changes.json'):
+        listed = console_child.run_console(subprocess.run, ['git', '-C', root, 'ls-tree', '--name-only', commit, '--', rel],
+                                           capture_output=True, text=True, check=True).stdout.strip()
+        if listed:
+            return json.loads(console_child.run_console(subprocess.check_output,
+                                                        ['git', '-C', root, 'show', commit + ':' + rel], text=True))
+    raise FileNotFoundError('intentional-asset-changes.json absent at ' + commit)
+
+
 def generate_inventory(source, golden, extract):
     rules = tier_rules()
     with (source / '.deployed_manifest.csv').open(newline='', encoding='utf-8') as stream:
@@ -160,7 +172,7 @@ def generate_inventory(source, golden, extract):
     basis = package.parity_basis(source, package.CREDITS_SOURCE)
     executable = package.verified_exe_commit(source, payload.get('mc2.exe', {}).get('src_commit'))
     permissions = json.loads(package.PERMISSIONS.read_text())
-    intentional = json.loads(git('show', executable + ':intentional-asset-changes.json'))
+    intentional = read_intentional(executable)
     pending = []
     mods = {mod for mod, record in permissions.items() if record.get('bundle') is not False
             and record.get('kind') != 'loose'}

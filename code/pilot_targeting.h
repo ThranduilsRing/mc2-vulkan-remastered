@@ -54,6 +54,31 @@ inline int clampAimAssist(int m) { return (m >= 0 && m < kAimAssistModes) ? m : 
 inline bool aimFallsBackToLock(int mode, bool rayStruckUnit, bool haveLock) { return clampAimAssist(mode) == kAimAssistLock && !rayStruckUnit && haveLock; }
 inline const char* aimAssistTag(int mode) { return clampAimAssist(mode) == kAimAssistLock ? "FIRE: LOCK ASSIST" : "FIRE: MANUAL AIM"; }
 
+// A unit that still counts as a target or a map contact: a destroyed or disabled wreck is neither (stock tactical map rule, gametacmap.cpp extractBlips).
+// A mover freed by objectRemove (getExists() false) has no pilot and stale flags: it is no contact either.
+inline bool liveContact(bool destroyed, bool disabled, bool exists = true) { return exists && !destroyed && !disabled; }
+
+// Runs `f` on a target's pilot when it has one. A mover removed from the mission (freeMover -> release()) has a null pilot while its
+// handle can still be fired at; every pilot call on a fired-at target goes through here.
+template <class Pilot, class F>
+inline bool withTargetPilot(Pilot* pilot, F&& f) { if (!pilot) return false; f(*pilot); return true; }
+
+// Close combat: a ray that struck nothing still fires at the lock when the lock is this near (the camera sits behind the mech, so a target
+// beside or under it can fall outside the reticle ray). Owner 12-20: "it doesn't shoot at what I am actually aiming at".
+inline constexpr float kCloseLockMeters = 60.0f;
+inline bool closeLockFallback(bool rayStruckUnit, bool haveLock, float lockMeters) { return !rayStruckUnit && haveLock && lockMeters <= kCloseLockMeters; }
+
+// Where a lock-required missile (LRM family, Streak) goes. The pilot's own target lock (what the HUD shows as LOCK) wins: an indirect
+// arcing weapon flies to it whatever the reticle ray hit on the way (rocks, props). Else the reticle-dwell lock; else no shot.
+enum class MissileAim { None, TargetLock, ReticleLock };
+inline MissileAim missileAimSource(bool haveTargetLock, bool targetLockInReach, bool reticleLocked) {
+	if (haveTargetLock && targetLockInReach) return MissileAim::TargetLock;
+	return reticleLocked ? MissileAim::ReticleLock : MissileAim::None;
+}
+
+// The manual hit-section override (guaranteed hit) belongs to the reticle target only; a missile redirected to another target rolls normally.
+inline bool missileSectionApplies(bool lockRequiredWeapon, bool missileTargetIsReticleTarget) { return !lockRequiredWeapon || missileTargetIsReticleTarget; }
+
 struct TargetCand { int id = 0; float distM = 0.0f; };
 
 inline bool candBefore(const TargetCand& a, const TargetCand& b) { return a.distM != b.distM ? a.distM < b.distM : a.id < b.id; }
@@ -149,6 +174,61 @@ inline float raySphereHit(const float eye[3], const float dir[3], const float c[
 	if (d2 > r * r) return -1.0f;
 	const float th = tc - std::sqrt(r * r - d2);
 	return th > 0.0f ? th : -1.0f;
+}
+
+// Upright cylinder pick volume (a building's footprint radius r up to height h above `base`): the distance along the ray to its first
+// surface (side or top cap), or -1 for a miss, from inside, or behind the eye. z is the up axis.
+// WHAT: the structure pick volume. WHY: the extent sphere (7 m for the mc2_01 hangar) is far narrower than the visible hull, so a reticle on the hull edge struck nothing and never locked.
+inline float rayCylinderHit(const float eye[3], const float dir[3], const float base[3], float r, float h) {
+	float tEnter = 0.0f, tExit = 1.0e30f;
+	const float ox = eye[0] - base[0], oy = eye[1] - base[1];
+	const float a = dir[0] * dir[0] + dir[1] * dir[1];
+	if (a > 1.0e-12f) {
+		const float b = ox * dir[0] + oy * dir[1], c = ox * ox + oy * oy - r * r;
+		const float disc = b * b - a * c;
+		if (disc < 0.0f) return -1.0f;
+		const float sq = std::sqrt(disc);
+		tEnter = (-b - sq) / a; tExit = (-b + sq) / a;
+	} else if (ox * ox + oy * oy > r * r) return -1.0f;
+	if (std::fabs(dir[2]) > 1.0e-9f) {
+		float t0 = (base[2] - eye[2]) / dir[2], t1 = (base[2] + h - eye[2]) / dir[2];
+		if (t0 > t1) std::swap(t0, t1);
+		tEnter = std::max(tEnter, t0); tExit = std::min(tExit, t1);
+	} else if (eye[2] < base[2] || eye[2] > base[2] + h) return -1.0f;
+	if (tEnter > tExit || tEnter <= 0.0f) return -1.0f;
+	return tEnter;
+}
+
+// Angle (degrees) between the ray and the nearest edge of a sphere of radius r around `centre`: 0 when the ray passes through it.
+// WHAT: how far a structure's volume is from the reticle. WHY: the acquire and hold cones measure to the volume, not to its centre point.
+inline float angleToVolumeDeg(const float eye[3], const float dir[3], const float centre[3], float r) {
+	const float ox = centre[0] - eye[0], oy = centre[1] - eye[1], oz = centre[2] - eye[2];
+	const float len = std::sqrt(ox * ox + oy * oy + oz * oz);
+	if (len < 1.0e-3f || len <= r) return 0.0f;   // the eye is inside the volume: every ray starts in it
+	const float cs = std::clamp((ox * dir[0] + oy * dir[1] + oz * dir[2]) / len, -1.0f, 1.0f);
+	const float ang = std::acos(cs) * (180.0f / 3.14159265358979f);
+	const float half = std::asin(std::clamp(r / len, 0.0f, 1.0f)) * (180.0f / 3.14159265358979f);
+	return std::max(0.0f, ang - half);
+}
+
+// Distance from a point to the nearest surface of a structure's volume: a vertical cylinder (base centre, radius r, height h) when
+// cylinder, else a sphere of radius r around `centre`. 0 inside. WHY: reach is measured to the near surface, not to the base point.
+inline float distToVolume(const float p[3], bool cylinder, const float base[3], const float centre[3], float r, float h) {
+	if (!cylinder) {
+		const float ox = centre[0] - p[0], oy = centre[1] - p[1], oz = centre[2] - p[2];
+		return std::max(0.0f, std::sqrt(ox * ox + oy * oy + oz * oz) - r);
+	}
+	const float dxy = std::max(0.0f, std::sqrt((base[0] - p[0]) * (base[0] - p[0]) + (base[1] - p[1]) * (base[1] - p[1])) - r);
+	const float dz = std::max({0.0f, base[2] - p[2], p[2] - (base[2] + h)});
+	return std::sqrt(dxy * dxy + dz * dz);
+}
+
+// What a building/turret sphere hit at distance th does to the aim, given the nearest hit so far (terrain or mover) tBest:
+// None = missed or farther than tBest; Target = a non-friendly structure becomes the shot's target; Block = a friendly one only stops the ray.
+enum class StructureStrike { None, Target, Block };
+inline StructureStrike structureStrike(float th, float tBest, bool ours) {
+	if (th <= 0.0f || th >= tBest) return StructureStrike::None;
+	return ours ? StructureStrike::Block : StructureStrike::Target;
 }
 
 // Missile lock (LRM family, Streak SRM): a detected, in-range target inside kLockAcquireDeg of the reticle ray (or struck by

@@ -14,6 +14,14 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "Gates/render_options.h"
+#include "Gates/health_bars.h"
+#include "net/runtime.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include <vector>
+#include "Gates/sim_speed_memory.h"
+#include "Gates/preferences_values.h"
+#include "sim_speed.h"
+#include "waypoint_latch.h"
 
 namespace {
 
@@ -129,8 +137,35 @@ void updateSaveFixtures()
 
 extern void updateMissionSupportPreloads();
 
+bool MissionInterfaceManager::waypointDown()
+{
+	return userInput->getKeyDown( WAYPOINT_KEY ) || mc2::input::waypointLatch().latched();
+}
+
+bool MissionInterfaceManager::waypointReleased()
+{
+	const auto& latch = mc2::input::waypointLatch();
+	return latch.released() || ( !latch.toggleMode() && gos_GetKeyStatus( WAYPOINT_KEY ) == KEY_RELEASED );
+}
+
+// ACCESS-04: did a click or a non-modifier key (other than the waypoint key) go down this frame?
+static bool otherInputPressed( gosEnum_KeyIndex waypointKey )
+{
+	for ( int k = 1; k < 256; ++k )
+		if ( k != static_cast<int>( waypointKey ) && !mc2::input::isModifierKey( k ) &&
+			 gos_GetKeyStatus( static_cast<gosEnum_KeyIndex>( k ) ) == KEY_PRESSED )
+			return true;
+	return false;
+}
+
 void MissionInterfaceManager::update (void)
 {
+	// ACCESS-04: feed the waypoint tap-latch once per frame, before anything reads waypointDown()/waypointReleased().
+	{
+		const bool keyDown = WAYPOINT_KEY != static_cast<gosEnum_KeyIndex>( -1 ) && userInput->getKeyDown( WAYPOINT_KEY );
+		const bool toggle = mc2::options::runtimePreferences().waypointToggle;
+		mc2::input::waypointLatch().update( keyDown, toggle && keyDown && otherInputPressed( WAYPOINT_KEY ), toggle );
+	}
 	// BackgroundMode=Pause: pause the mission while the window is minimized/unfocused and release only the pause this took. Multiplayer
 	// never pauses (togglePauseWithoutMenu refuses while the net is active).
 	{
@@ -141,6 +176,14 @@ void MissionInterfaceManager::update (void)
 		case BackgroundPause::Release: pausedByBackground = false; if (bPausedWithoutMenu) togglePauseWithoutMenu(); break;
 		case BackgroundPause::None: break;
 		}
+	}
+	// ACCESS-15/ACCESS-05: take the under-attack and objective latches every frame (so a stale request never fires later);
+	// pause only when the matching option is on, never in multiplayer, never on top of a pause, never while the mission ends.
+	{
+		const auto& prefs = mc2::options::runtimePreferences();
+		if (mc2::sim::autoPauseTake({prefs.autoPauseUnderAttack, prefs.autoPauseObjective}, mc2::net::active(), bPaused,
+				Mission::terminationCounterStarted))
+			togglePauseWithoutMenu();
 	}
 	if (mission && mission->isActive())
 		updateMissionSupportPreloads();
@@ -1102,6 +1145,21 @@ void MissionInterfaceManager::update (void)
 
 	{
 		ZoneScopedN("MIF.DrawBars"); MifScope _mDB(MifPhase::MF_DRAWBARS);
+		const int healthBarMode = mc2::options::current().healthBars;
+		{	// Remember game speed: save the speed when the player changes it (code/mission_init.cpp seeds it)
+			const auto& so = mc2::options::current();
+			const float cur = simSpeedGetMultiplier();
+			if ( mc2::sim::shouldRecord(so.rememberGameSpeed, mc2::net::active(), cur, mc2::sim::g_speedSeen, so.lastGameSpeed) )
+			{
+				mc2::sim::g_speedSeen = cur;
+				if ( PlayerFrontEnd::saveRenderOptions )
+				{
+					auto saved = so; saved.lastGameSpeed = cur;
+					if ( PlayerFrontEnd::saveRenderOptions( saved ) ) mc2::options::publish( saved );
+				}
+			}
+			else if ( cur != mc2::sim::g_speedSeen ) mc2::sim::g_speedSeen = cur;
+		}
 		for (int i = 0; i < Team::home->getRosterSize(); i++ )
 		{
 			Mover* pMover = static_cast<Mover*>(Team::home->getMover( i ));
@@ -1111,11 +1169,35 @@ void MissionInterfaceManager::update (void)
 				GameObject* pTmpTarget = pilot->getCurrentTarget( );
 				if ( pTmpTarget && (i < MAX_ICONS))	//Must check this because old test maps have more then 16 movers on them!!
 				{
-					pTmpTarget->setDrawBars(true);
+					if ( mc2::healthbars::showTargetBars(healthBarMode) )	// Off: no target bars from this block
+						pTmpTarget->setDrawBars(true);
 					oldTargets[i] = pTmpTarget;
 					s_oldTargetWatchID[i] = pTmpTarget->getWatchID(); // for next-frame liveness check
 				}
 			}
+		}
+		// Damaged / Always: bars on every unit below full health / every unit. A unit that stops qualifying loses the bar unless it is
+		// selected or a current target. Undetected enemies stay undrawn: the render path's own contact test gates the bar.
+		static std::vector<char> s_autoBar;
+		if ( mc2::healthbars::needsUnitPass(healthBarMode) )
+		{
+			const long n = ObjectManager->getNumMovers();
+			if ( static_cast<long>(s_autoBar.size()) < n ) s_autoBar.resize(n, 0);
+			for ( long i = 0; i < n; i++ )
+			{
+				MoverPtr m = ObjectManager->getMover( i );
+				if ( !m || !m->getExists() || m->isDestroyed() ) { s_autoBar[i] = 0; continue; }
+				const bool want = mc2::healthbars::showUnitBar(healthBarMode, m->getDamage() > 0.f);
+				if ( want ) { m->setDrawBars(true); s_autoBar[i] = 1; }
+				else if ( s_autoBar[i] ) { if ( !m->getSelected() ) m->setDrawBars(false); s_autoBar[i] = 0; }
+			}
+		}
+		else if ( !s_autoBar.empty() )
+		{	// the mode changed away from Damaged/Always: take back the bars this pass put up
+			const long n = std::min<long>(ObjectManager->getNumMovers(), static_cast<long>(s_autoBar.size()));
+			for ( long i = 0; i < n; i++ )
+				if ( s_autoBar[i] ) { MoverPtr m = ObjectManager->getMover( i ); if ( m && m->getExists() && !m->getSelected() ) m->setDrawBars(false); }
+			std::fill( s_autoBar.begin(), s_autoBar.end(), 0 );
 		}
 	}
 

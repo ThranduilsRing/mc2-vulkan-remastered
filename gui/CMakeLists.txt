@@ -1,7 +1,7 @@
-cmake_minimum_required (VERSION 3.10)
-project(gui)
+cmake_minimum_required(VERSION 3.10)
 
-set(SOURCES ${SOURCES}
+add_library(gui
+    ${SOURCES}
     aanim.cpp
     abutton.cpp
     aedit.cpp
@@ -15,15 +15,11 @@ set(SOURCES ${SOURCES}
     UiDefs_draw.cpp
     UiDefs_element.cpp
     UiDefs_parse.cpp
-    )
-
-include_directories(${COMMON_INCLUDE_DIRS} "../mclib" "../Code")
-include_directories(${THIRDPARTY_INCLUDE_DIRS})
-
-add_library(gui ${SOURCES})
-
-# Typed gate registry (Gates/): any source in this library may call gate::get<>(); a library that does
-# not link it breaks every standalone tool that links this one (makefst, pak, aseconv, ...).
-if(TARGET gui)
-    target_link_libraries(gui PUBLIC mc2_gate)
-endif()
+)
+target_include_directories(gui PRIVATE
+    ${COMMON_INCLUDE_DIRS}
+    "../mclib"
+    "../Code"
+    ${THIRDPARTY_INCLUDE_DIRS}
+)
+target_link_libraries(gui PUBLIC mc2_gate)

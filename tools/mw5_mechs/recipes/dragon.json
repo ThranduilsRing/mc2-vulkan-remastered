@@ -153,6 +153,13 @@
       "normal_source": "native:Dragon_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Dragon/Model/Cockpit/Dragon_Cockpit_SKM.Dragon_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Dragon/Model/Cockpit/Dragon_CockpitGlass_STM.Dragon_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [0.7267, -63.2146, 0],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

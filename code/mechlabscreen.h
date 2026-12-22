@@ -82,6 +82,7 @@ class MechLabScreen: public LogisticsScreen
 		LogisticsComponent*	pSelectedComponent;
 		long				selI;
 		long				selJ;
+		int					dragBodyLocation = -1; // body location a location drag started from (-1: classic grid / no drag)
 
 		ComponentIconListBox	componentListBox;
 		aComboBox				variantList;
@@ -120,8 +121,6 @@ class MechLabScreen: public LogisticsScreen
 
 		std::string			varName;
 
-		static				GUI_RECT	sensorRects[4];
-		static				long		sensorHelpIDs[4];
 
 		float				countDownTime;
 		float				curCount;

@@ -37,10 +37,12 @@ const std::unordered_set<std::string>& knownTags() {
         "GIZMO", // Opt-in editor drag/undo proof.
         "ALPHA_HEAT", // alpha-order heat events (arm/charge/cold/ui). Opt-in.
         "LOAD_TRACE", // load-stall facts persisted in the owner-install trace by default: prop staging, static-prop registration, VK_RESIDENCY refusals, TREE_LOD errors (load-stall-1).
+        "RUNWAY_SPILL", // [RUNWAY_SPILL v1]: runway-beacon fixture/queue/accepted/capped counts (cone_glow.cpp, gos_terrain_lighting.cpp). Opt-in, no pixel change.
         "LOAD_LAPS", // one-shot [LOAD_LAPS v1] line per mission load (terrain_objects sub-laps). Opt-in.
         "SUPPORT_PRELOAD_LATE", // late mech-class types registered by the support warm and the shared-buffer rebuild that absorbs them. Opt-in.
         "SUPPORT_CRAFT", // Bounded recovery-craft appearance, geometry and native draw trace. Opt-in.
         "GPU_CULL",
+        "FPLOD", // [FPLOD v1] LOD swaps near the eye per pilot perf window (code/pilot_drive.cpp, mclib/lod_pop_census.h). Opt-in.
         "LIGHTBAKE_PROOF",
         "WATER_BAKE", // Reflection bake cost and invalidation reason. Opt-in.
         "ANIM_GATE",
@@ -49,6 +51,8 @@ const std::unordered_set<std::string>& knownTags() {
         "TERRAIN_SOLID_AB",
         "CONFIG",
         "ENV",
+        "VK_PIPEREG", // Pipeline registry enumeration, matches and terrain key comparisons.
+        "VK_BG_PIPE", // Background pipeline warm-up worker and claim statistics.
         "FIRST60",  // [FIRST60 v1]: frame-time summary of the first 60 frames after mission_ready (gos_smoke.cpp). Opt-in; scripts/smoke_lib/via_menu.py sets it.
         "MECH_PREWARM", // [MECH_PREWARM v1]: movers prewarmed at load and the one-shot guard trip line (objmgr_io.cpp, gos_mech_batcher_flush.cpp). Opt-in.
         "GRAVEYARD", // [GRAVEYARD v1]: graveyard drain/command counter every 10th non-empty drain (tick_commit.cpp). Opt-in; the video_decode graveyard row sets it.
@@ -97,14 +101,17 @@ const std::unordered_set<std::string>& knownTags() {
         "ICON_REGISTRY", // [ICON_REGISTRY] no art for chassis: a chassis on the class-fallback silhouette (code/icon_registry.cpp). Opt-in.
         "RNG",      // DETERMINISTIC-RNG-1: per gos_rand() result (compile-gated by MC2_RNG_TRACE). Opt-in.
         "VFX_COMBAT", // VFX combat-event trace the VFX oracle (Sol G3) reads to line effects up with weapon fire. Opt-in.
+        "SALVO_COUNT", // [SALVO_COUNT v1] rack vs bolts spawned per pull (WeaponBolt::splitSalvo). Opt-in.
         "FX_PACKET", // Weapon bolt and carnage draw inputs. Opt-in.
         "PERF_COUNTERS", // [PERF_COUNTERS v1] per-frame means over a bench run (battle_bench.h). Opt-in; run_smoke adds it.
+        "DUST_POOF",     // [DUST_POOF v1] mech foot-dust gate and start rows (mech3d_geometry.cpp, MECHS-FX-04.4). Opt-in.
         "CULL_PARITY",   // [CULL_PARITY v1] sampled GPU-vs-CPU cull mask parity totals (vulkan_post_hzb_native.cpp). Opt-in; run_smoke adds it.
         "LIGHT_CONTRACT", // [LIGHT_CONTRACT v1] stale/mismatched light-bake row diagnostics (bdactor_lightbake.cpp). Opt-in; run_smoke adds it.
         "LIGHTBAKE",     // light-bake gather/hit diagnostics (bdactor_lightbake.cpp). Opt-in; run_smoke adds it.
         "CURSOR",        // [CURSOR] cursor draw event per frame (mechcmd2_frame.cpp) and the logistics start line. Opt-in; run_smoke adds it.
         "CMD_VERB", // [CMD_VERB] destroy-building / kill-generator / select-object / walk-unit-offscreen scenario verbs (code/missiongui_uicmd_verbs.cpp). Opt-in; needs MC2_TEST_SPAWN=1.
         "STATIC_LIGHT_ROW", // [STATIC_LIGHT_ROW v1] zero/out-of-range static light row census (gos_static_prop_registry*.cpp). Opt-in; run_smoke adds it.
+        "TERRAIN_STATE", // [terrain_state] per-main-frame terrain pipeline key and LOD/cull inputs as bench rows (vulkan_terrain_island_run.cpp). Opt-in.
     }).release();
     return *tags;
 }

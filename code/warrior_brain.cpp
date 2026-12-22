@@ -13,6 +13,8 @@
 #include "brain_execution_policy.h"
 #include "game_rules.h"
 #include "mc2fmt.h"
+#include "brain_value_count.h"
+#include <iterator>
 #include <utility>
 #include "sim_trace.h"
 
@@ -1006,7 +1008,11 @@ long MechWarrior::loadBrainParameters (FitIniFile* brainFile, long warriorId) {
 				if (result != NO_ERR)
 					return(result);
 
-				int values[1024];
+				int values[1024] = {};
+				if (!brainValueCountOk(numValues, std::size(values))) {
+					mc2::fmt::print_out("[BRAIN] ERROR NumValues={} out of range 0..{}\n", numValues, std::size(values));
+					return(667);
+				}
 				result = brainFile->readIdIntArray("Values", values, numValues);
 				if (result != NO_ERR)
 					return(result);
@@ -1021,7 +1027,11 @@ long MechWarrior::loadBrainParameters (FitIniFile* brainFile, long warriorId) {
 				if (result != NO_ERR)
 					return(result);
 
-				float values[1024];
+				float values[1024] = {};
+				if (!brainValueCountOk(numValues, std::size(values))) {
+					mc2::fmt::print_out("[BRAIN] ERROR NumValues={} out of range 0..{}\n", numValues, std::size(values));
+					return(667);
+				}
 				result = brainFile->readIdFloatArray("Values", values, numValues);
 				if (result != NO_ERR)
 					return(result);

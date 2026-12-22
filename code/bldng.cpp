@@ -83,7 +83,7 @@
 #include"logisticsdata.h"
 #endif
 
-#include "../resource.h"
+#include "../res/resource.h"
 #include "unit_name_slot.h"
 
 constexpr auto BLIP_FRAME_RATE = 0.067;
@@ -1133,13 +1133,19 @@ void Building::extractRenderView (mc2::render_view::RenderView& view) {
 		windowsVisible = turn;
 	}
 
+	if (!(view.flags & mc2::render_view::Visible) && appearance->shadowInView && appearance->castsLiveShadow())
+		view.flags |= mc2::render_view::ShadowOnly;
+
 	setSelected(false);		//ALWAYS reset the selected flags.  GUI needs this to work!
 	setTargeted( false );	//ALWAYS do it here, too!  Otherwise things may draw FUNNY!
 }
 
 void Building::renderView (const mc2::render_view::RenderView& view) {
 	if (!view.has(mc2::render_view::Visible))
+	{
+		if (view.has(mc2::render_view::ShadowOnly)) appearance->renderShadowOnly();
 		return;
+	}
 	if (view.has(mc2::render_view::Bars))
 	{
 		appearance->setBarColor(view.barColor);

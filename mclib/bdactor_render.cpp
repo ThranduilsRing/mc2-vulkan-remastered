@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <string>
 #include <utility>
+#include "../GameOS/gameos/shadow_mover_fit.h"
 #include "../GameOS/gameos/static_caster_set.h"   // shadow-bake caster events
 extern uint32_t mc2LightSlotBakedHighWater();
 
@@ -64,6 +65,22 @@ void BldgAppearance::commitDrawHighLight()
 	if (drawFlash) argb = flashColor;
 	if (const uint32_t forced = captureForcedBuildingHighlight()) argb = forced;
 	bldgShape->SetARGBHighLight(argb);
+}
+
+// A live caster feeds the mover shadow map: a demoted static owner or a building the static bake cannot hold.
+bool BldgAppearance::castsLiveShadow() const
+{
+	if (!bldgShape || !gos_IsModernShadowPathActive()) return false;
+	if (appearType && mc2WorldMarkerAppearance(appearType->name)) return false;
+	return mc2shadow::staticCasterSet().liveShadowCaster(static_cast<const Appearance*>(this), isStaticEligible());
+}
+
+// ShadowOnly view (649b): the body is off the view but its swept shadow meets it. update() posed the shape; capture it, draw nothing.
+void BldgAppearance::renderShadowOnly()
+{
+	if (!eye || !castsLiveShadow()) return;
+	mc2shadow::g_shadowOnlyCaptured.fetch_add(1, std::memory_order_relaxed);
+	GpuStaticPropBatcher::instance().captureMoverShadowShape(static_cast<const Appearance*>(this),bldgShape);
 }
 
 long BldgAppearance::render (long depthFixup)
@@ -126,8 +143,7 @@ long BldgAppearance::render (long depthFixup)
 			if (rec && rec->node) rec->node->SetNoShadow(true);
 		}
 	}
-	if (!marker && gos_IsModernShadowPathActive() &&
-		(mc2shadow::staticCasterSet().isMoverOwner(static_cast<const Appearance*>(this)) || !isStaticEligible()))
+	if (!marker && castsLiveShadow())
 		GpuStaticPropBatcher::instance().captureMoverShadowShape(static_cast<const Appearance*>(this),bldgShape);
 	// GPU-batcher path bypasses inView here — the whole point of C2 is
 	// letting the GPU clipper decide visibility. The legacy angular-cull
@@ -376,11 +392,13 @@ long BldgAppearance::render (long depthFixup)
 					position.x, position.y, position.z, rec.currentFrame);
 		}
 
+		// ENGINE-ARCH-01.5 S3: the overlay reads the extract-time copy (no record: the live members, the audited path above).
+		const OverlayRecord overlay = haveRecord ? drawRecord_.overlay : captureOverlay();
 		if (selected & DRAW_BARS)
 		{
 			if (!appearType->spinMe)
 			{
-				drawBars();
+				drawBarsFrom(overlay);
 
 			}
 		}
@@ -392,7 +410,7 @@ long BldgAppearance::render (long depthFixup)
 				char tmpString[255];
 				cLoadString(objectNameId, tmpString, 254);
 
-				drawTextHelp(tmpString, color);
+				drawTextHelpFrom(tmpString, color, overlay);
 			}
 		}
 		
@@ -550,7 +568,7 @@ bool BldgAppearance::renderIsNoOp() const
 	if (inView || !visible || !seen) return false;
 	const bool marker = appearType && mc2WorldMarkerAppearance(appearType->name);
 	const bool capturesMoverShadow = !marker && gos_IsModernShadowPathActive() &&
-		(mc2shadow::staticCasterSet().isMoverOwner(static_cast<const Appearance*>(this)) || !isStaticEligible());
+		mc2shadow::staticCasterSet().liveShadowCaster(static_cast<const Appearance*>(this), isStaticEligible());
 	return mc2::bldgRenderIsNoOp(inView, marker, capturesMoverShadow, visible && seen);
 }
 
@@ -580,6 +598,7 @@ void TreeAppearance::captureDrawRecord()
 	drawRecord_.inView = inView;
 	drawRecord_.activeLOD = activeLOD;
 	drawRecord_.objectNameId = objectNameId;
+	drawRecord_.overlay = captureOverlay();
 	drawRecord_.valid = true;
 	drawRecord_.frame = g_mc2FrameCounter.load(std::memory_order_relaxed);   // the extract clock's frame
 	// The render-liveness turn stamp the draw used to write from the live `turn`.
@@ -815,17 +834,16 @@ long TreeAppearance::render (long depthFixup)
 			treeShape->Render(eye->getViewUniforms());
 		}
 
-		if (haveRecord && (selected & (DRAW_BARS | DRAW_BRACKETS)))
-			mc2::overlap::assertSimQuiescent("draw:TreeAppearance::render selection overlay");   // bars/brackets read live bounds, not the record
-
+		// ENGINE-ARCH-01.5 S3: bars, brackets and text read the extract-time copy (no record: the live members, audited above).
+		const OverlayRecord overlay = haveRecord ? drawRecord_.overlay : captureOverlay();
 		if (selected & DRAW_BARS)
 		{
-			drawBars();
+			drawBarsFrom(overlay);
 		}
 
 		if ( selected & DRAW_BRACKETS )
 		{
-			drawSelectBrackets(color);
+			drawSelectBracketsFrom(color, overlay);
 		}
 
 		if ( selected & DRAW_TEXT )
@@ -836,7 +854,7 @@ long TreeAppearance::render (long depthFixup)
 				char tmpString[255];
 				cLoadString(objectNameId, tmpString, 254);
 
-				drawTextHelp(tmpString, color);
+				drawTextHelpFrom(tmpString, color, overlay);
 			}
 		}
 

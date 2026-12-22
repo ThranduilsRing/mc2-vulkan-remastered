@@ -185,7 +185,7 @@ def _manifest(shaders, **blobs):
 
 
 def _shader_failures(root):
-    return [f for f in release.verify_tree(root) if "shaders/vulkan" in f or "SPV-MANIFEST" in f]
+    return [f for f in release.verify_tree(root) if ("shaders/vulkan" in f or "SPV-MANIFEST" in f) and release.PIPELINE_SEED not in f]   # the seed has its own tests
 
 
 def test_source_shaders_cannot_replace_baked_spirv(tmp_path):
@@ -234,7 +234,7 @@ def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
         with zipfile.ZipFile(tmp_path / name, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('shared.bin', bytes(60_000_000))
     guide = tmp_path / 'INSTALL.txt'
-    template = Path(__file__).resolve().parents[2] / 'INSTALL.txt'
+    template = Path(__file__).resolve().parents[2] / 'release' / 'INSTALL.txt'
     release.write_install_guide(tmp_path, template, guide)
     text = guide.read_text(encoding='utf-8')
     assert 'all 2 base zips (required), any campaign zips you want (optional)' in text
@@ -325,7 +325,7 @@ def test_player_guides_match_packager_zip_list(tmp_path):
             pass
     for name in ("INSTALL.txt", "RELEASE_README.md"):
         output = tmp_path / name
-        release.write_install_guide(tmp_path, release.REPO_ROOT / name, output)
+        release.write_install_guide(tmp_path, release.REPO_ROOT / "release" / name, output)
         guide_text = re.sub(r"(?m)^.*Expand-Archive.*$", "", output.read_text(encoding="utf-8"))   # the PowerShell example names one zip again
         listed = re.findall(r"mc2-[\w-]+\.zip", guide_text)
         assert set(listed) == packed
@@ -339,6 +339,8 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
+    (tmp_path / release.PIPELINE_SEED).write_bytes(
+        release.SEED_HEADER.pack(release.SEED_MAGIC, release.SEED_VERSION, 1, 0, 0, 1) + b"\0" * 8)   # valid header, no shader records
     for name in release.REQUIRED_DIRS:
         (tmp_path / name).mkdir(exist_ok=True)
         (tmp_path / name / "fixture").touch()
@@ -347,9 +349,10 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     (tmp_path / "shaders/test.frag").touch()
     monkeypatch.setattr(release.release_packer, "engine_uses_sand_layer", lambda: False)   # the sand layer check has its own tests
     monkeypatch.setattr(release.release_packer, "ui_remaster_pins", lambda: {})   # so does the loading-screen remaster
+    monkeypatch.setattr(release.make_pipeline_seed, "exe_def_candidates", lambda exe, shaders: {1})   # and the seed build id
     assert release.verify_tree(tmp_path) == [
         "shaders/vulkan/SPV-MANIFEST.txt missing: the build's shader list is unknown"]
-    (tmp_path / "shaders/vulkan").mkdir()
+    (tmp_path / "shaders/vulkan").mkdir(exist_ok=True)
     (tmp_path / "shaders/vulkan/test.vert.spv").write_bytes(b"\x03\x02\x23\x07")
     _manifest(tmp_path / "shaders/vulkan", **{"test.vert.spv": b"\x03\x02\x23\x07"})
     assert release.verify_tree(tmp_path) == []

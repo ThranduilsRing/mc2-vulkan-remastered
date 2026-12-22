@@ -1084,7 +1084,7 @@ void GameObjectManager::extractRenderList (mc2::render_view::RenderList& list)
 						// object outside the view with no bars or dust would render nothing, so the walk skips it.
 						// perf-building-resident: so does a building, turret or gate whose extract left Visible clear.
 						const mc2::render_view::RenderView& v = list.terrain.back();
-						if (mc2::visibleFlagWalkSkips(v.objClass, v.has(mc2::render_view::Visible)) ||
+						if (mc2::visibleFlagWalkSkips(v.objClass, v.has(mc2::render_view::Visible), v.has(mc2::render_view::ShadowOnly)) ||
 							mc2::terrainWalkSkips(v.objClass, v.has(mc2::render_view::Bars), v.effects[0] != nullptr,
 								obj->getAppearance() && obj->getAppearance()->renderIsNoOp()))
 						{

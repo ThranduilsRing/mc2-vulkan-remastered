@@ -1,257 +1,160 @@
-#include "Platform/DataPath.hpp"
-#include "mc2_czstring.h"
+// GameOS file stream handle and the gos_* file entry points, backed by stdio and std::filesystem.
 #include "gameos.hpp"
 #include "toolos.hpp"
 #include "fileio.hpp"
-
-#include<string.h>
-
-// gos_FileSize
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <fcntl.h>
-//#include <unistd.h> // close()
+#include "Platform/DataPath.hpp"
+#include "mc2_czstring.h"
 #include "platform_io.h"
-//
-
-#include <stdio.h> // fopen
-#include "platform_io.h"
-
-#include <errno.h>
-
-#include "platform_io.h" // will be removed
 #include "mc2fmt.h"
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
 namespace {
 
-// The one place a GOS stream touches the C runtime file API. The stream
-// handle goes through it for open/seek/read/write/close, so that plumbing
-// exists once instead of once per member function.
-FILE* openStream(std::string_view path_view, gosEnum_FileWriteStatus status)
-{
-    const char* mode = nullptr;
-    switch(status) {
-        case READONLY:
-            mode = "rb";
-            break;
-        case READWRITE:
-            mode = "rwb";
-            break;
-        case APPEND:
-            mode = "ab";
-            break;
-        default:
-            STOP(("Unknown file open mode"));
-            gosASSERT(0);
-    }
-
-    const std::string path(path_view); // fopen needs a terminated string
-    FILE* file = mc2::platform::OpenData(path.c_str(), mode);
-    if(!file)
-    {
-        int err = errno; // save errno from being possible overwritten by sprintf
-        mc2::fmt::print_err("gosFileStream: failed to open file: {} : {}\n", mc2::fmt::safe(path.c_str()), mc2::fmt::safe(strerror(err)));
-        STOP(("Failed to open file"));
-    }
-    return file;
+// fopen mode string for each access level; null when the level is unknown.
+const char* modeFor(gosEnum_FileWriteStatus access) {
+    if (access == READONLY)
+        return "rb";
+    if (access == READWRITE) // created or truncated on open (toolos.hpp)
+        return "w+b";
+    if (access == APPEND)    // existing contents kept, writes land at the end
+        return "a+b";
+    return nullptr;
 }
 
-DWORD seekStream(FILE* file, int where, gosEnum_FileSeekType seek_type)
-{
-    gosASSERT(file);
-    int whence = 0;
-    switch(seek_type) {
-        case FROMSTART:
-            whence = SEEK_SET;
-            break;
-        case FROMCURRENT:
-            whence = SEEK_CUR;
-            break;
-        case FROMEND:
-            whence = SEEK_END;
-            break;
-        default:
-            STOP(("Unknown seek_type"));
-            gosASSERT(0);
-    }
-
-    return fseek(file, where, whence);
+FILE* openFileStream(mc2::czstring filename, gosEnum_FileWriteStatus access) {
+    const char* mode = modeFor(access);
+    if (!filename || !mode)
+        return nullptr;
+    return mc2::platform::OpenData(filename, mode);
 }
 
-DWORD readStream(FILE* file, void* buffer, DWORD length)
-{
-    gosASSERT(file);
-    size_t size = 1;
-    size_t nmemb = length;
-    size_t num_items = fread(buffer, size, nmemb, file);
-    gosASSERT(num_items == nmemb); // .. can trigger if eof
-    return num_items * size;
+FILE* asStdio(void* handle) {
+    return static_cast<FILE*>(handle);
 }
 
-DWORD writeStream(FILE* file, const void* buffer, DWORD length)
-{
-    gosASSERT(file);
-    size_t size = 1;
-    size_t nmemb = length;
-    size_t num_items = fwrite(buffer, size, nmemb, file);
-    gosASSERT(num_items == nmemb); // .. can trigger if eof
-    return num_items * size;
-}
-
-void closeStream(FILE* file)
-{
-    gosASSERT(file);
-    fclose(file);
+// Entry points the port never implemented all fail the same way.
+void notImplemented() {
+    STOP(("gos function not implemented"));
 }
 
 } // namespace
 
-gosFileStream::gosFileStream( mc2::czstring FileName, gosEnum_FileWriteStatus fwstatus )
-{
-    gosASSERT(FileName);
-    gosASSERT(strlen(FileName) < MAX_PATH);
-    // gosASSERT is compiled out in release: an over-long name must not overrun m_Filename.
-    if (strlen(FileName) >= MAX_PATH)
+gosFileStream::gosFileStream(mc2::czstring filename, gosEnum_FileWriteStatus access)
+    : m_writeEnabled(access),
+      m_hFile(openFileStream(filename, access)),
+      m_Filename{},
+      pNext(nullptr),
+      BytesTransfered(0) {
+    if (!filename)
+        return;
+    // gosASSERT is compiled out in release, so the length is checked before the copy.
+    if (std::strlen(filename) >= MAX_PATH)
         STOP(("File name too long"));
-    m_writeEnabled = fwstatus;
-    strncpy(m_Filename, FileName, MAX_PATH - 1);
-    m_Filename[MAX_PATH - 1] = '\0';
-
-    // ???
-    pNext = nullptr;
-
-    m_hFile = openStream(m_Filename, fwstatus);
+    std::snprintf(m_Filename, sizeof m_Filename, "%s", filename);
 }
 
-DWORD gosFileStream::Seek( int where, gosEnum_FileSeekType seek_type)
-{
-    return seekStream(static_cast<FILE*>(m_hFile), where, seek_type);
+gosFileStream::~gosFileStream() {
+    if (m_hFile)
+        std::fclose(asStdio(m_hFile));
 }
 
-DWORD gosFileStream::Read( void *buffer, DWORD length )
-{
-    return readStream(static_cast<FILE*>(m_hFile), buffer, length);
+DWORD gosFileStream::Seek(int offset, gosEnum_FileSeekType origin) {
+    static const DWORD kFailed = static_cast<DWORD>(-1);
+    if (!m_hFile)
+        return kFailed;
+    int whence = 0;
+    if (origin == FROMSTART)
+        whence = SEEK_SET;
+    else if (origin == FROMCURRENT)
+        whence = SEEK_CUR;
+    else if (origin == FROMEND)
+        whence = SEEK_END;
+    else
+        return kFailed;
+    return static_cast<DWORD>(std::fseek(asStdio(m_hFile), offset, whence));
 }
 
-DWORD gosFileStream::Write( const void *buffer, DWORD length )
-{
-    return writeStream(static_cast<FILE*>(m_hFile), buffer, length);
+DWORD gosFileStream::Read(void* destination, DWORD size) {
+    const bool usable = m_hFile && destination && size != 0;
+    return usable ? static_cast<DWORD>(std::fread(destination, 1, size, asStdio(m_hFile))) : 0;
 }
 
-gosFileStream::~gosFileStream()
-{
-    closeStream(static_cast<FILE*>(m_hFile));
+DWORD gosFileStream::Write(const void* source, DWORD size) {
+    const bool usable = m_hFile && m_writeEnabled != READONLY && source && size != 0;
+    return usable ? static_cast<DWORD>(std::fwrite(source, 1, size, asStdio(m_hFile))) : 0;
 }
 
-// toolos.hpp
-void __stdcall gos_FileSetReadWrite(mc2::czstring FileName)
-{
-    STOP(("gos function not implemented"));
+void __stdcall gos_OpenFile(HGOSFILE* out, mc2::czstring path, gosEnum_FileWriteStatus status) {
+    gosFileStream* stream = new gosFileStream(path, status);
+    *out = stream;
 }
 
-DWORD __stdcall gos_FileSize(mc2::czstring FileName)
-{
-	int fd = _open(FileName, O_RDONLY);
-    if(fd == -1) {
+void __stdcall gos_CloseFile(HGOSFILE h) {
+    delete h;
+}
+
+DWORD __stdcall gos_ReadFile(HGOSFILE h, void* dest, DWORD count) {
+    return h->Read(dest, count);
+}
+
+DWORD __stdcall gos_WriteFile(HGOSFILE h, const void* src, DWORD count) {
+    return h->Write(src, count);
+}
+
+DWORD __stdcall gos_FileSize(mc2::czstring name) {
+    std::error_code failure;
+    const std::uintmax_t length = std::filesystem::file_size(name, failure);
+    if (failure) {
         STOP(("gos_FileSize failed"));
         return 0;
     }
-
-    struct stat buf;
-    fstat(fd, &buf);
-    _close(fd);
-    
-    return buf.st_size;
+    return static_cast<DWORD>(length);
 }
-__int64 __stdcall gos_FileTimeStamp(mc2::czstring FileName)
-{
+
+bool __stdcall gos_FileExists(mc2::czstring name) {
+    std::error_code ignored;
+    return std::filesystem::exists(name, ignored);
+}
+
+__int64 __stdcall gos_FileTimeStamp(mc2::czstring) {
     return 0;
 }
-// HGOSFILE = gosFileStream*
-void __stdcall gos_OpenFile(gosFileStream** out_fstream, mc2::czstring path, gosEnum_FileWriteStatus fwstatus)
-{
-    *out_fstream = new gosFileStream(path, fwstatus);
-}
 
-DWORD __stdcall gos_ReadFile(HGOSFILE hfile, void* buf, DWORD size)
-{
-    gosFileStream* fstream = hfile;
-    return fstream->Read(buf, size);
-}
-
-DWORD __stdcall gos_WriteFile(HGOSFILE hfile, void const* buf, DWORD size)
-{
-    gosFileStream* fstream = hfile;
-    return fstream->Write(buf, size);
-}
-
-void __stdcall gos_CloseFile(gosFileStream* hfile)
-{
-    gosFileStream* fstream = hfile;
-    delete fstream;
-}
-////////////////////////////////////////////////////////////////////////////////
-bool __stdcall gos_DoesFileExist(mc2::czstring FileName)
-{
-    STOP(("gos function not implemented"));
-    return false;
-}
-bool __stdcall gos_CreateDirectory(mc2::czstring FileName)
-{
-    STOP(("gos function not implemented"));
-    return false;
-}
-char* __stdcall gos_FindDirectories(mc2::czstring DirectoryName)
-{
-    STOP(("gos function not implemented"));
-    return nullptr;
-}
-void __stdcall gos_FindDirectoriesClose()
-{
-    STOP(("gos function not implemented"));
-}
-char* __stdcall gos_FindDirectoriesNext()
-{
-    STOP(("gos function not implemented"));
-    return nullptr;
-}
-char* __stdcall gos_FindFiles(mc2::czstring PathFileName)
-{
-    STOP(("gos function not implemented"));
-    return nullptr;
-}
-void __stdcall gos_FindFilesClose()
-{
-    STOP(("gos function not implemented"));
-}
-char* __stdcall gos_FindFilesNext()
-{
-    STOP(("gos function not implemented"));
-    return nullptr;
-}
-
-void __stdcall gos_GetCurrentPath(char* Buffer, int buf_len)
-{
-    gosASSERT(Buffer);
-    if(getcwd(Buffer, buf_len) == nullptr) {
-        int last_error = errno;
-        STOP(("Current path is longer than buffer provided for it, getwd: %s\n", strerror(last_error)));
+void __stdcall gos_GetCurrentPath(char* out, int capacity) {
+    gosASSERT(out);
+    std::error_code failure;
+    const std::string where = std::filesystem::current_path(failure).string();
+    const bool fits = capacity > 0 && where.size() < static_cast<size_t>(capacity);
+    if (failure || !fits) {
+        STOP(("Current path is longer than buffer provided for it"));
+        return;
     }
+    std::memcpy(out, where.data(), where.size());
+    out[where.size()] = '\0';
 }
 
-void __stdcall gos_GetFile(mc2::czstring FileName, BYTE** MemoryImage, SIZE_T* Size)
-{
-    STOP(("gos function not implemented"));
-}
+void __stdcall gos_FileSetReadWrite(mc2::czstring) { notImplemented(); }
 
-// sebi
-bool __stdcall gos_FileExists(mc2::czstring FileName)
-{
-    if(0 == access(FileName, F_OK))
-        return true;
-    return false;
-}
+bool __stdcall gos_DoesFileExist(mc2::czstring) { notImplemented(); return false; }
 
-////////////////////////////////////////////////////////////////////////////////
+bool __stdcall gos_CreateDirectory(mc2::czstring) { notImplemented(); return false; }
+
+char* __stdcall gos_FindDirectories(mc2::czstring) { notImplemented(); return nullptr; }
+
+char* __stdcall gos_FindDirectoriesNext() { notImplemented(); return nullptr; }
+
+void __stdcall gos_FindDirectoriesClose() { notImplemented(); }
+
+char* __stdcall gos_FindFiles(mc2::czstring) { notImplemented(); return nullptr; }
+
+char* __stdcall gos_FindFilesNext() { notImplemented(); return nullptr; }
+
+void __stdcall gos_FindFilesClose() { notImplemented(); }
+
+void __stdcall gos_GetFile(mc2::czstring, BYTE**, SIZE_T*) { notImplemented(); }

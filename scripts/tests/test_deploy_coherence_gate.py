@@ -147,3 +147,32 @@ def test_main_does_not_report_coherent_after_an_override(tmp_path, monkeypatch, 
     monkeypatch.delenv(gate.OVERRIDE_ENV)
     assert gate.main([str(_install(tmp_path / "ok"))]) == 0
     assert "coherent (or no manifest" in capsys.readouterr().out
+
+
+def test_runtime_written_modindex_cache_is_not_drift(tmp_path):
+    d = _install(tmp_path)
+    cache = d / "mods" / "m" / ".modindex-cache"
+    cache.parent.mkdir(parents=True)
+    cache.write_bytes(b"v1")
+    hashes = {r: (dp.sha256_file(str(d / r)), (d / r).stat().st_size, (d / r).stat().st_mtime_ns, None)
+              for r in ("mc2.exe", "shaders/vulkan/x.frag.spv", "mods/m/.modindex-cache")}
+    dp.write_manifest(str(d), hashes, NEW)
+    cache.write_bytes(b"rewritten by the game")
+    assert gate.problems(d) == []
+    cache.unlink()
+    assert gate.problems(d) == []
+    (d / "shaders" / "vulkan" / "x.frag.spv").write_bytes(b"OLDSPV!!")   # every other file still counts
+    assert any("x.frag.spv" in p for p in gate.problems(d))
+
+
+def test_example_mods_payload_never_ships_modindex_cache(tmp_path):
+    mod = tmp_path / "mods" / "magic-gamesys-tweaks"
+    (mod / "data").mkdir(parents=True)
+    (mod / "mod.json").write_text("{}")
+    (mod / "data" / "a.fit").write_text("x")
+    (mod / ".modindex-cache").write_text("c")
+    (tmp_path / "mods" / "examples").mkdir(parents=True)
+    rels = [rel for _sp, rel, _k in dp.example_mods_payload(str(tmp_path))]
+    assert "mods/magic-gamesys-tweaks/data/a.fit" in rels
+    assert not any(r.endswith(".modindex-cache") for r in rels)
+

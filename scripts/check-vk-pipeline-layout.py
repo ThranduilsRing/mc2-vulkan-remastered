@@ -7,7 +7,8 @@ stride 12 while the shared static-prop VBO stride is 40 (fixed in c26b1eb2a via
 mc2_static_prop_vertex_stride()).
 
 Pipeline:
-  1. Compile shaders/vulkan/*.{vert,frag} with glslc (SDK) into a temp dir and
+  1. Compile shaders/vulkan/*.{vert,frag} with glslc (SDK) and *.{vert,frag}.slang
+     with slangc (tools/shader_offline_build/slang_compile.py) into a temp dir and
      reflect them with spirv-cross --reflect (inputs, ubos/ssbos/images, push).
   2. Scrape GameOS/gameos/vulkan_*.cpp for, per pipeline:
         VkVertexInputBindingDescription / VkVertexInputAttributeDescription,
@@ -45,6 +46,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 import os as _os, sys as _sys  # noqa: E401
 _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each; scripts/console_child.py)
@@ -78,9 +80,6 @@ VBO_CONTRACT = {
 # Baked SPIR-V names that have no source file of their own: GameOS/gameos/CMakeLists.txt
 # (MC2_VK_SHADER_SRC_ALIAS_*) bakes them from another shader, so they reflect identically.
 SPV_ALIASES = {
-    "vfx_vegetation_shade.frag": "vfx_vegetation.frag",  # early tests only; identical descriptor ABI
-    "terrain_tier1_skirt.frag": "terrain_tier1.frag",
-    "mech_preview.frag": "mech_tier1.frag",   # -DMECH_PREVIEW=1; same set-0 layout, set 1 unused
 }
 
 # ---------------------------------------------------------------------------
@@ -134,11 +133,13 @@ DESC_COMPAT = {
     "separate_sampler": {"VK_DESCRIPTOR_TYPE_SAMPLER"},
     "storage_image": {"VK_DESCRIPTOR_TYPE_STORAGE_IMAGE"},
     "subpass_input": {"VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT"},
+    "acceleration_structure": {"VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR"},
 }
 REFLECT_KEYS = {
     "ubos": "ubo", "ssbos": "ssbo", "images": "storage_image", "textures": "sampled_image",
     "separate_images": "separate_image", "separate_samplers": "separate_sampler",
     "storage_images": "storage_image", "subpass_inputs": "subpass_input",
+    "acceleration_structures": "acceleration_structure",
 }
 STAGE_BIT = {"vert": "VK_SHADER_STAGE_VERTEX_BIT", "frag": "VK_SHADER_STAGE_FRAGMENT_BIT"}
 
@@ -346,12 +347,7 @@ def type_size(types, tname, base_scalar):
     return None
 
 
-def reflect_shader(glslc, cross, src, outdir, incdir, defines=(), alias=None):
-    base = alias or os.path.basename(src)
-    spv = os.path.join(outdir, base + ".spv")
-    r = subprocess.run([glslc, "-I", incdir, src, "-o", spv] + ["-D" + define for define in defines], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-    if r.returncode != 0:
-        return base, None, "glslc failed: " + r.stderr.strip().splitlines()[0] if r.stderr.strip() else "glslc failed"
+def info_from_spv(cross, spv, base):
     r = subprocess.run([cross, spv, "--reflect"], capture_output=True, text=True, **_cc_kw(True))
     if r.returncode != 0:
         return base, None, "spirv-cross failed"
@@ -381,15 +377,41 @@ def reflect_shader(glslc, cross, src, outdir, incdir, defines=(), alias=None):
     return base, info, None
 
 
+def reflect_shader(glslc, cross, src, outdir, incdir, defines=(), alias=None):
+    base = alias or os.path.basename(src)
+    spv = os.path.join(outdir, base + ".spv")
+    sys.path.insert(0, os.path.join(ROOT, "tools", "shader_offline_build"))
+    import glsl_compile
+    ok, diagnostic = glsl_compile.compile_glsl(glslc, src, spv, ["-D" + define for define in defines], (incdir,))
+    if not ok:
+        return base, None, "glslc failed: " + (diagnostic or "unknown").splitlines()[0]
+    return info_from_spv(cross, spv, base)
+
+
+def reflect_shader_slang(cross, src, outdir):
+    # <name>.<stage>.slang -> same <name>.<stage> base as the shipped .spv name.
+    base = os.path.basename(src)[:-len(".slang")]
+    spv = os.path.join(outdir, base + ".spv")
+    sys.path.insert(0, os.path.join(ROOT, "tools", "shader_offline_build"))
+    import slang_compile
+    ok, diag = slang_compile.bake(Path(src), Path(spv))
+    if not ok:
+        return base, None, "slangc failed: " + (diag or "unknown").strip().splitlines()[0]
+    return info_from_spv(cross, spv, base)
+
+
 def compile_all(shader_dir, sdk, tmp):
     glslc, cross = find_tool(sdk, "glslc"), find_tool(sdk, "spirv-cross")
     if not glslc or not cross:
         return None, "glslc/spirv-cross not found (set --sdk or VULKAN_SDK)"
     incdir = os.path.join(shader_dir, "include")
-    files = sorted(glob.glob(os.path.join(shader_dir, "*.vert")) + glob.glob(os.path.join(shader_dir, "*.frag")))
+    files = sorted(glob.glob(os.path.join(shader_dir, "*.vert")) + glob.glob(os.path.join(shader_dir, "*.frag"))
+                   + glob.glob(os.path.join(shader_dir, "*.vert.slang")) + glob.glob(os.path.join(shader_dir, "*.frag.slang"))
+                   + glob.glob(os.path.join(shader_dir, "water_reflection_mask.comp.slang")))
     out, errs = {}, {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-        for base, info, err in ex.map(lambda f: reflect_shader(glslc, cross, f, tmp, incdir), files):
+        for base, info, err in ex.map(lambda f: reflect_shader_slang(cross, f, tmp) if f.endswith(".slang")
+                                      else reflect_shader(glslc, cross, f, tmp, incdir), files):
             if info is not None:
                 out[base] = info
             else:
@@ -402,8 +424,14 @@ def compile_all(shader_dir, sdk, tmp):
             errs[alias] = err
         else:
             out[alias] = info
-            if "water_geom.frag" in out and info != out["water_geom.frag"]:
-                errs[alias] = "WATER_EARLY_TESTS interface/layout differs from water_geom.frag"
+    # Slang aliases are real entry files. Compare their own reflection, never
+    # overwrite it with the source shader's layout.
+    for alias, real in (("water_geom_early.frag", "water_geom.frag"),
+                        ("water_geom_early_rt.frag", "water_geom_rt.frag"),
+                        ("terrain_tier1_skirt.frag", "terrain_tier1.frag")):
+        if alias in out and real in out and out[alias] != out[real]:
+            label = "WATER_EARLY_TESTS" if alias.startswith("water_") else "skirt"
+            errs[alias] = f"{label} interface/layout differs from {real}"
     for alias, real in SPV_ALIASES.items():
         if real in out:
             out[alias] = out[real]

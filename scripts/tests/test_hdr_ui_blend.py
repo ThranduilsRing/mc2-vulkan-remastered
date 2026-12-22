@@ -15,11 +15,23 @@ import shader_common
 @pytest.mark.parametrize("shader", ["present_encode", "hud_color", "hud_tex"])
 def test_hdr_ui_real_shader(tmp_path, shader):
     spv = str(tmp_path / (shader + ".spv"))
-    for args in ([shader_common.find_tool("glslangValidator"), "-V",
-                  str(ROOT / f"shaders/vulkan/{shader}.frag"), "-o", spv],
-                 [shader_common.find_tool("spirv-val"), spv]):
-        # background-launch: allow glslangValidator and spirv-val only; hidden shader compilers
-        subprocess.run(args, check=True, **console_child.child_kwargs(redirected=True))
+    slang_src = ROOT / f"shaders/vulkan/{shader}.frag.slang"
+    if slang_src.is_file():
+        # Converted (SLANG-CONVERT): compile via the shared Slang wrapper, then validate.
+        sys.path.insert(0, str(ROOT / "tools/shader_offline_build"))
+        import slang_compile
+        ok, diag = slang_compile.bake(slang_src, Path(spv))
+        assert ok, diag
+        subprocess.run([shader_common.find_tool("spirv-val"), "--target-env", "vulkan1.2", spv],
+                       check=True, **console_child.child_kwargs(redirected=True))
+        return
+    sys.path.insert(0, str(ROOT / "tools/shader_offline_build"))
+    import glsl_compile
+    ok, diagnostic = glsl_compile.compile_glsl(shader_common.find_tool("glslangValidator"),
+                                               ROOT / f"shaders/vulkan/{shader}.frag", spv, ["-V"])
+    assert ok, diagnostic
+    subprocess.run([shader_common.find_tool("spirv-val"), spv], check=True,
+                   **console_child.child_kwargs(redirected=True))
 
 
 def test_hdr_ui_blend_inventory():
@@ -51,7 +63,8 @@ def test_hdr_ui_blend_inventory():
                        "alphaBlendOp=VK_BLEND_OP_ADD"):
         assert compact.count("cba." + assignment + ";") == 2
     for shader in ("hud_color", "hud_tex"):
-        src = (ROOT / f"shaders/vulkan/{shader}.frag").read_text()
+        slang_src = ROOT / f"shaders/vulkan/{shader}.frag.slang"
+        src = (slang_src if slang_src.is_file() else ROOT / f"shaders/vulkan/{shader}.frag").read_text()
         assert "const bool HDR_OPAQUE = false;" in src
         assert "if (HDR_OPAQUE) outColor.a = 1.0;" in src
     imgui = (ROOT / "3rdparty/imgui/backends/imgui_impl_vulkan.cpp").read_text()
@@ -60,5 +73,6 @@ def test_hdr_ui_blend_inventory():
         assert re.findall(rf"color_attachment\[0\]\.{field}BlendFactor = (\w+);", imgui) == ["VK_BLEND_FACTOR_" + factor]
     for field in ("colorBlendOp", "alphaBlendOp"):
         assert re.findall(rf"color_attachment\[0\]\.{field} = (\w+);", imgui) == ["VK_BLEND_OP_ADD"]
-    encode = (ROOT / "shaders/vulkan/present_encode.frag").read_text()
+    encode_src = ROOT / "shaders/vulkan/present_encode.frag.slang"
+    encode = (encode_src if encode_src.is_file() else ROOT / "shaders/vulkan/present_encode.frag").read_text()
     assert encode.count("hdrUiComposite(scene.") == 3

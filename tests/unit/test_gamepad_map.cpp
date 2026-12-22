@@ -1,0 +1,151 @@
+// OPT-14: gamepad response curve, default bindings and the SDL device lifecycle (virtual pad, no hardware).
+#include "doctest.h"
+
+#include "gos_gamepad.h"
+
+using namespace gos::gamepad;
+
+TEST_CASE("radial deadzone and curve table") {
+    const Tuning t;
+    float x = 1, y = 1;
+    radialDeadzone(0.1f, 0.1f, t, &x, &y);   // magnitude 0.141 < 0.18
+    CHECK(x == 0.0f);
+    CHECK(y == 0.0f);
+    radialDeadzone(1.0f, 0.0f, t, &x, &y);   // full deflection stays full
+    CHECK(x == doctest::Approx(1.0f));
+    CHECK(y == doctest::Approx(0.0f));
+    radialDeadzone(0.0f, -1.0f, t, &x, &y);
+    CHECK(y == doctest::Approx(-1.0f));
+    radialDeadzone(0.7071f, 0.7071f, t, &x, &y);   // the diagonal at full magnitude is not clipped to a square
+    CHECK(x == doctest::Approx(y));
+    CHECK(x * x + y * y == doctest::Approx(1.0f).epsilon(0.01));
+    Tuning lin; lin.curve = 1.0f;
+    radialDeadzone(0.59f, 0.0f, lin, &x, &y);   // (0.59-0.18)/0.82 = 0.5
+    CHECK(x == doctest::Approx(0.5f).epsilon(0.01));
+    radialDeadzone(0.59f, 0.0f, t, &x, &y);    // the curve pulls mid deflection below linear
+    CHECK(x < 0.5f);
+    CHECK(x > 0.0f);
+    CHECK(triggerValue(0.05f, t) == 0.0f);
+    CHECK(triggerValue(1.0f, t) == doctest::Approx(1.0f));
+}
+
+TEST_CASE("pilot bindings") {
+    State s; s.connected = true;
+    Synth o;
+    synthesize(s, true, 1.0f, 0.016f, &o);
+    CHECK_FALSE(o.any);
+    s.ly = 1.0f; s.lx = -0.8f; s.rx = 1.0f; s.rt = 1.0f; s.lt = 0.2f; s.buttons = BTN_Y | BTN_RB;
+    synthesize(s, true, 1.0f, 0.1f, &o);
+    CHECK(o.any);
+    CHECK(o.key[SDL_SCANCODE_W]);
+    CHECK(o.key[SDL_SCANCODE_A]);
+    CHECK_FALSE(o.key[SDL_SCANCODE_S]);
+    CHECK_FALSE(o.key[SDL_SCANCODE_D]);
+    CHECK(o.key[SDL_SCANCODE_F7]);
+    CHECK_FALSE(o.key[SDL_SCANCODE_F8]);
+    CHECK(o.mouse[0]);       // RT -> left mouse (fire group 1)
+    CHECK_FALSE(o.mouse[2]); // LT below the press threshold
+    CHECK(o.mouse[1]);       // RB -> middle mouse
+    CHECK(o.aimDx > 0.0f);
+    CHECK(o.cursorDx == 0.0f);
+}
+
+TEST_CASE("tactical bindings scale the cursor with the UI scale") {
+    State s; s.connected = true; s.rx = 1.0f; s.ry = 1.0f; s.lx = 1.0f; s.buttons = BTN_A | BTN_START | BTN_LB;
+    Synth a, b;
+    synthesize(s, false, 1.0f, 0.1f, &a);
+    synthesize(s, false, 2.0f, 0.1f, &b);
+    CHECK(b.cursorDx == doctest::Approx(a.cursorDx * 2.0f));
+    CHECK(a.cursorDy < 0.0f);   // stick up moves the cursor up the screen
+    CHECK(a.key[SDL_SCANCODE_RIGHT]);
+    CHECK(a.key[SDL_SCANCODE_LSHIFT]);
+    CHECK(a.key[SDL_SCANCODE_ESCAPE]);
+    CHECK(a.mouse[0]);
+    CHECK_FALSE(a.mouse[2]);
+    State off;
+    synthesize(off, false, 1.0f, 0.1f, &a);
+    CHECK_FALSE(a.any);
+}
+
+TEST_CASE("virtual pad: hotplug, poll, detach") {
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    REQUIRE(init());
+    CHECK(openCount() == 0);
+    poll();
+    CHECK_FALSE(state().connected);
+
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.name = "mc2-test-pad";
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    REQUIRE(id != 0);
+
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) handleEvent(e);
+    CHECK(openCount() == 1);
+
+    SDL_Joystick* js = SDL_OpenJoystick(id);
+    REQUIRE(js != nullptr);
+    SDL_SetJoystickVirtualAxis(js, SDL_GAMEPAD_AXIS_LEFTY, -32767);   // SDL stick up is negative
+    SDL_SetJoystickVirtualAxis(js, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+    SDL_SetJoystickVirtualButton(js, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    poll();
+    CHECK(state().connected);
+    CHECK(state().ly == doctest::Approx(1.0f).epsilon(0.01));
+    CHECK(state().rt == doctest::Approx(1.0f).epsilon(0.01));
+    CHECK((state().buttons & BTN_A) != 0);
+
+    SDL_SetJoystickVirtualAxis(js, SDL_GAMEPAD_AXIS_LEFTY, 3000);   // inside the deadzone
+    poll();
+    CHECK(state().ly == 0.0f);
+
+    SDL_CloseJoystick(js);
+    SDL_DetachVirtualJoystick(id);
+    while (SDL_PollEvent(&e)) handleEvent(e);
+    poll();
+    CHECK(openCount() == 0);
+    CHECK_FALSE(state().connected);
+    shutdown();
+}
+
+#include "Gates/gamepad_bindings.h"
+
+TEST_CASE("gamepad bindings: string round-trip, unknown tokens ignored, empty means the defaults") {
+    using namespace gos::gamepad;
+    CHECK(parseBindings("") == kDefaultBindings);
+    CHECK(formatBindings(kDefaultBindings).empty());
+    Bindings b = parseBindings("FIRE1=X;VIEW=B;BOGUS=A;SELECT=NOPE;junk;=;ROTL=LT");
+    CHECK(b.src[kFire1] == kSrcX);
+    CHECK(b.src[kChangeView] == kSrcB);
+    CHECK(b.src[kRotateLeft] == kSrcLT);
+    CHECK(b.src[kSelect] == kDefaultBindings.src[kSelect]);   // the bad button left it alone
+    CHECK(b.src[kFire2] == kDefaultBindings.src[kFire2]);
+    const std::string text = formatBindings(b);
+    CHECK(text == "FIRE1=X;VIEW=B;ROTL=LT");
+    CHECK(parseBindings(text) == b);
+    for (int s = 0; s < kSourceCount; ++s) CHECK(sourceFromToken(kSourceTokens[s]) == s);
+    for (int a = 0; a < kActionCount; ++a) CHECK(actionFromToken(kActionTokens[a]) == a);
+}
+
+TEST_CASE("gamepad bindings: a rebound fire button fires and the old one does not") {
+    using namespace gos::gamepad;
+    State s; s.connected = true;
+    Bindings b = kDefaultBindings;
+    b.src[kFire1] = kSrcX;
+    Synth o;
+    s.buttons = BTN_X;
+    synthesize(s, true, 1.0f, 0.016f, &o, b);
+    CHECK(o.mouse[0]);
+    s.buttons = 0; s.rt = 1.0f;   // the default trigger no longer fires
+    synthesize(s, true, 1.0f, 0.016f, &o, b);
+    CHECK_FALSE(o.mouse[0]);
+    synthesize(s, true, 1.0f, 0.016f, &o);   // with the defaults it does
+    CHECK(o.mouse[0]);
+    CHECK(sourceDown(s, kSrcRT));
+    CHECK(firstSourceDown(s) == kSrcRT);
+    s.rt = 0.0f; s.buttons = BTN_DLEFT;
+    CHECK(firstSourceDown(s) == kSrcDLeft);
+}

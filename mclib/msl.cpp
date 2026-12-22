@@ -18,6 +18,7 @@
 // Include Files
 
 #include "msl_internal.h"
+#include "msl_text.h"
 
 
 // FRAME-JOBS-2D: counts ResubmitCachedGpuLightData calls made from worker threads.
@@ -27,22 +28,7 @@ std::atomic<int> g_workerResubmitCalls{0};
 //-------------------------------------------------------------------------------
 void GetNextLine (char *rawData, char *result)
 {
-	long startIndex = 0;
-	long endIndex = 0;
-	while (	(rawData[startIndex] != '\n') )
-	{
-		startIndex++;
-	}
-
-	startIndex++;
-	endIndex = startIndex;
-	while (	(rawData[endIndex] != '\n') )
-	{
-		endIndex++;
-	}
-
-	strncpy(result,&rawData[startIndex],endIndex - startIndex);
-	result[endIndex-startIndex] = 0;
+	mc2::msl::nextLineAfterFirstNewline(rawData, result);
 }
 	
 //-------------------------------------------------------------------------------

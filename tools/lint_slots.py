@@ -13,6 +13,9 @@ except ModuleNotFoundError:
     import fs_links
 
 
+MERGE_SLOTS = 2   # one window runs at a time; the second covers a lint the last window left running
+
+
 class LintSlots:
     """Host-wide counting semaphore across processes: N slot files, each held by an exclusive OS byte lock (the OS drops
     it when the holder dies). Caps concurrent lint workers on the machine at JOBS however many `--lint` processes run."""
@@ -84,8 +87,25 @@ class LintSlots:
                 continue
         return True
 
+    def _merge_slot(self):
+        """A free slot only merge windows use, or None. They never queue behind lane lints, which run at idle priority."""
+        os.makedirs(self.dir, exist_ok=True)
+        for i in range(MERGE_SLOTS):
+            fh = open(os.path.join(self.dir, f"merge{i}.lock"), "a+")
+            try:
+                self._lock(fh)
+                return fh
+            except OSError:
+                fh.close()
+        return None
+
     def acquire(self, wait_s=7200):
-        """Grant slots in start order: take a ticket, wait until no earlier live ticket remains, then take a free slot."""
+        """Grant slots in start order: take a ticket, wait until no earlier live ticket remains, then take a free slot. A merge window (MC2_BOX_MERGE=1)
+        takes one of its own slots at once; only with both busy does it queue like a lane."""
+        if os.environ.get("MC2_BOX_MERGE") == "1":
+            fh = self._merge_slot()
+            if fh:
+                return fh
         deadline = time.monotonic() + wait_s
         announced = False
         ticket, tpath = self._take_ticket()
@@ -206,7 +226,7 @@ def cpu_masks():
     """Masks from A:/Games/mc2-ops/CPU_SPLIT (lines game0=, game1=, compile=; the file is the one source of truth, scripts/smoke_lib/host_lease.py reads the same).
     Derived modes: "lane" = compile (lane lint/build work never touches a game core); "gate" = every CPU (the rare PC gate fallback holds both game slots)."""
     try:
-        masks = parse_cpu_split(CPU_SPLIT_PATH.read_text())
+        masks = parse_cpu_split(Path(os.environ.get("MC2_CPU_SPLIT_FILE") or CPU_SPLIT_PATH).read_text())   # the env names a test/bench split
     except OSError:
         masks = dict(CPU_SPLIT_DEFAULT)
     masks["lane"] = masks["compile"]

@@ -63,6 +63,7 @@ import tempfile
 import time
 import threading
 import zipfile
+import contextlib
 from contextlib import contextmanager
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import proc  # noqa: E402
@@ -111,21 +112,87 @@ def _paused_seconds():
         return _PAUSE["total"] + (time.monotonic() - _PAUSE["since"] if _PAUSE["depth"] else 0.0)
 
 
+PHASE_POLL_S = 15
+_STEP = {"what": "", "count": 0}
+_WATCH_LOCK = threading.Lock()
+_WATCH_IO = {"other": 0}   # I/O calls made by the watchers' own log lines
+
+
+def phase_step(what):
+    """Name the file or command the deploy works on now. Each call is progress for the phase watcher, and the last one says where a phase stopped."""
+    _STEP["what"] = str(what)
+    _STEP["count"] += 1
+
+
+def _phase_activity():
+    """A value that changes while this deploy or a child of it works: the step count, this process's reads and directory calls, and the CPU
+    and I/O of every child. This process's writes are left out: the watcher's own log lines are writes."""
+    me = psutil.Process()
+    with _WATCH_LOCK:
+        io = me.io_counters() if os.name == "nt" else None   # elsewhere psutil itself reads /proc, so only the steps and the children count
+        work = [_STEP["count"], (io.read_count, io.other_count - _WATCH_IO["other"]) if io else None]
+    try:
+        children = me.children(recursive=True)
+    except psutil.Error:
+        children = []
+    for child in children:
+        try:
+            cpu = child.cpu_times()
+            work.append((child.pid, cpu.user, cpu.system, tuple(child.io_counters()) if hasattr(child, "io_counters") else None))
+        except psutil.Error:
+            pass
+    return work
+
+
+def _watch_log(msg):
+    """log() for a watcher: a closed stdout must not end the watch, and a line written to a console must not count as the deploy's progress."""
+    calls = (lambda: psutil.Process().io_counters().other_count) if os.name == "nt" else (lambda: 0)
+    with _WATCH_LOCK:
+        before = calls()
+        with contextlib.suppress(OSError, ValueError):
+            log(msg)
+        _WATCH_IO["other"] += calls() - before
+
+
+def _stack_of(thread_id):
+    """The innermost frames of a thread as "function:line", without reading source files (their disk may be the one that hangs)."""
+    frame, names = sys._current_frames().get(thread_id), []
+    while frame is not None and len(names) < 5:
+        names.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
+        frame = frame.f_back
+    return " < ".join(names)
+
+
 @contextmanager
 def deploy_phase(name, timeout=600):
-    """Report progress and terminate this deploy's children if a phase stalls."""
+    """Report progress and end this deploy (exit 8) when the phase makes no progress for `timeout` seconds.
+
+    The limit is on lack of progress, never on total time: a busy disk or CPU slows a phase down but does not fail it (merge-1221-220854
+    lost its window to a 300 s total limit while the listing was still reading files)."""
     if not _PSUTIL_OK:
         fail("bounded deploy phases require psutil (child cleanup on timeout)")
     started = time.monotonic()
-    paused_at_start = _paused_seconds()
     done = threading.Event()
+    owner = threading.get_ident()
+    _STEP["what"] = ""
 
     def watch():
-        while not done.wait(min(15, timeout)):
-            elapsed = time.monotonic() - started - (_paused_seconds() - paused_at_start)
-            log(f"phase {name}: running {elapsed:.1f}s / {timeout}s")
-            if elapsed >= timeout:
-                log(f"ERROR: phase {name} timed out after {elapsed:.1f}s")
+        active = lambda: time.monotonic() - _paused_seconds()   # the clock stops inside phase_paused()
+        seen, moved = _phase_activity(), active()
+        while not done.wait(min(PHASE_POLL_S, timeout / 2)):
+            now = active()
+            try:
+                activity = _phase_activity()
+            except (psutil.Error, OSError):
+                activity = seen   # an unreadable counter is not progress; the watch goes on
+            if activity != seen:
+                seen, moved = activity, now
+            step = _STEP["what"] or "none named"
+            quiet = now - moved
+            _watch_log(f"phase {name}: running {time.monotonic() - started:.1f}s, no progress for {quiet:.1f}s / {timeout}s, step: {step}")
+            if quiet >= timeout:
+                _watch_log(f"ERROR: phase {name} timed out: no progress for {quiet:.1f}s (limit {timeout}s, {time.monotonic() - started:.1f}s in total). "
+                           f"Stopped at step: {step}; code: {_stack_of(owner)}")
                 # Only descendants of this deploy, never another lane's processes.
                 children = psutil.Process().children(recursive=True)
                 for child in reversed(children):
@@ -136,7 +203,7 @@ def deploy_phase(name, timeout=600):
                 psutil.wait_procs(children, timeout=5)
                 os._exit(8)
 
-    log(f"phase {name}: start (timeout {timeout}s)")
+    log(f"phase {name}: start (stops after {timeout}s without progress)")
     worker = threading.Thread(target=watch, daemon=True)
     worker.start()
     try:
@@ -301,6 +368,40 @@ def tree_maker_pack_dir(src_root):
     if (Path(DEFAULT_TREE_MAKER_PACK) / "manifest.json").is_file() and (Path(src_root) / "data/tree_maker/mapping.json").is_file():
         return DEFAULT_TREE_MAKER_PACK
     return ""
+
+
+def tree_pack_file(pack, name, digest):
+    """The verified file to ship for one tree pack entry, or None when its name or bytes are wrong.
+
+    The default pack is 434 small files on E:, a hard disk that searches of the proof folders can keep busy: one deploy hashed them for over
+    300 s on 12-21 (2 s normally). The first deploy copies each file into the asset store (build SSD, named by its hash); later ones read that."""
+    if Path(name).name != name:
+        return None
+    store = Path(os.environ.get("MC2_ASSET_STORE") or ASSET_STORE_ROOT)
+    blob = store / digest
+    with contextlib.suppress(OSError):   # a parallel deploy may be replacing the blob: read the pack then
+        if blob.is_file() and sha256_file(blob) == digest:
+            return blob
+    source = Path(pack) / name
+    if sha256_file(source) != digest:
+        return None
+    if Path(pack) != Path(DEFAULT_TREE_MAKER_PACK) or not store.is_dir():
+        return source   # an override pack or a host without the store ships straight from the pack
+    pending = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=store, delete=False) as out:
+            pending = Path(out.name)
+            out.write(source.read_bytes())
+        if sha256_file(pending) != digest:
+            return source
+        os.replace(pending, blob)
+        return blob
+    except OSError as exc:   # the store is only a faster copy: a full disk or a parallel deploy holding the blob must not fail this one
+        log(f"tree pack: {name} not stored ({exc}); shipping it from {pack}")
+        return source
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
 
 
 IMPORTED_STRUCTURE_PAYLOAD = [
@@ -612,7 +713,7 @@ TERRAIN_LAYER_PAYLOAD = [
 
 # The two concrete/road detail KTX2s are generated, not tracked (about 1.4 MB each): cooked on demand at deploy time when absent.
 CONCRETE_DETAIL_COOK = "tools/mc2texcook/cook_concrete_detail.py"
-CONCRETE_DETAIL_SRC = "E:/mc2-assets/pbr/concrete-road"  # drive-path: ok PC-only deploy source
+CONCRETE_DETAIL_SRC = "E:/mc2-assets/pbr/concrete-road"
 
 
 ALLOW_STOCK_TREES = False   # --allow-stock-trees: a failed cook downgrades to a WARN and the install ships stock data
@@ -670,11 +771,7 @@ def baked_detail_pins(src_root):
 
 
 def _file_sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return sha256_file(path)
 
 
 def ensure_baked_detail(src_root, set_src=BAKED_DETAIL_SRC):
@@ -787,7 +884,7 @@ def ensure_tree_upscale(src_root, cooker=subprocess.run):
     if current():
         return
     # Lane worktrees can reuse published bytes only when they match the checked-in pins.
-    # This avoids a redundant multi-minute cook inside the 300 s enumeration phase.
+    # This avoids a redundant multi-minute cook inside the enumeration phase.
     import asset_parity
     references = (Path(os.environ.get('MC2_LEAN_SEED', LEAN_SEED_ROOT)),
                   asset_parity.default_ref())
@@ -1056,6 +1153,7 @@ def generate_defs_payload(src_root, build64_root):
         out_dir = os.path.join(gen_root, sub)
         cmd = [sys.executable, os.path.join(src_root, script),
                "--srcdata", srcdata, "--out", out_dir] + extra
+        phase_step(f"run {script}")
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, **console_child.child_kwargs(redirected=True))
         if r.returncode != 0:
             log(f"generated defs SKIPPED: {script} failed rc={r.returncode}\n"
@@ -1564,8 +1662,49 @@ def sweep_asides(target_dir):
         _write_aside_receipt(target_dir, keep)
 
 
+HELD_RETRY_S = 10.0   # how long one replace, delete or lock probe waits for a reader of that file to let go
+
+
+def while_held(action, *args):
+    """action(*args), tried again for up to HELD_RETRY_S while another process has the file open.
+
+    A smoke run checks the install before it holds the folder lock, so it can be reading the very file a deploy replaces. That reader used to end
+    the deploy with exit 2 and its marker left behind, and every run on the install was refused until the next deploy.
+    """
+    give_up = time.monotonic() + HELD_RETRY_S
+    while True:
+        try:
+            return action(*args)
+        except PermissionError:
+            if time.monotonic() >= give_up:
+                raise
+        time.sleep(0.1)
+
+
 def replace_file(src, dst):
-    """Replace a destination; a hardlinked one whose replace is refused is renamed aside, never written through.
+    """Replace a destination, waiting a moment for a reader of it (while_held)."""
+    while_held(_replace_file_once, src, dst)
+
+
+#: (install, note) of the deploy that runs, until its in-progress marker is written; None = nothing to write.
+_MARKER_DUE = [None]
+
+
+def begin_install_writes():
+    """Write the in-progress marker, once, right before this deploy's first write into the install.
+
+    Every check that can refuse comes before this call, so a refused deploy leaves the install as it was, with no marker of its own (and an older
+    deploy's marker still there). From here on a deploy that stops leaves the marker. Not a write in this sense: .deploy-receipts.json, a cache of
+    hashes by file size and time that stays true whether the deploy goes on or not.
+    """
+    due, _MARKER_DUE[0] = _MARKER_DUE[0], None
+    if due:
+        import deploy_coherence_gate
+        deploy_coherence_gate.write_marker(*due)
+
+
+def _replace_file_once(src, dst):
+    """A hardlinked destination whose replace is refused is renamed aside, never written through.
 
     The shared pool inode keeps its bytes: only this install's directory entry is swapped for a private copy.
     """
@@ -1668,10 +1807,12 @@ def unlink_for_replace(path):
 
 
 def sha256_file(path):
+    phase_step(f"hash {path}")
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
+            _STEP["count"] += 1   # one large file on a slow disk is progress too
     return h.hexdigest()
 
 
@@ -1795,6 +1936,16 @@ def read_build_fingerprint(build_dir):
 # ---------------------------------------------------------------------------
 
 def is_file_locked_windows(path):
+    """True when `path` cannot be opened for writing for HELD_RETRY_S. A process that reads it for a moment (a smoke run's check) is no lock."""
+    give_up = time.monotonic() + HELD_RETRY_S
+    while _open_for_write_refused(path):
+        if time.monotonic() >= give_up:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _open_for_write_refused(path):
     if not os.path.exists(path):
         return False
     GENERIC_WRITE = 0x40000000
@@ -2168,6 +2319,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
             # user's viewing lane. Cheap scan; text shader sources only.
             if fn.lower().endswith((".frag", ".vert", ".comp", ".glsl", ".hglsl",
                                     ".tesc", ".tese", ".geom")):
+                phase_step(f"scan {p}")
                 try:
                     with open(p, "rb") as fh:
                         blob = fh.read()
@@ -2232,9 +2384,10 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         assets = {name: row["sha256"] for v in manifest["variants"].values() for name, row in v["files"].items()}
         assets["models.json"] = manifest["models_sha256"]
         for name, digest in sorted(assets.items()):
-            if Path(name).name != name or sha256_file(pack / name) != digest:
+            source = tree_pack_file(pack, name, digest)
+            if source is None:
                 fail(f"tree maker payload hash or path mismatch: {name}")
-            items.append((str(pack / name), f"data/tree_maker/{name}", "support"))
+            items.append((str(source), f"data/tree_maker/{name}", "support"))
         items.append((str(pack / "manifest.json"), "data/tree_maker/manifest.json", "support"))
         items.append((os.path.join(src_root, "data/tree_maker/mapping.json"), "data/tree_maker/mapping.json", "support"))
 
@@ -2471,7 +2624,7 @@ def ensure_terrain_materials(target_dir):
                         temporary = Path(out.name)
                         out.write(content)
                     unlink_for_replace(dst)
-                    os.replace(temporary, dst)
+                    while_held(os.replace, temporary, dst)
                 finally:
                     if temporary is not None and temporary.exists():
                         temporary.unlink()
@@ -3238,7 +3391,7 @@ def under_install_roots(target):
 
 
 def misplaced_new_install(target, install_root=INSTALL_ROOT, lane_root=LANE_INSTALL_ROOT):
-    """12-17: a NEW lane install belongs on the lane root next to the seed (A:), not on F:/mc2-installs (merge-standing, merge-gate* and
+    """12-17: a NEW lane install belongs on the lane root next to the seed (A:), not on D:/mc2-installs (merge-standing, merge-gate* and
     legacy installs only; F: is mostly the owner's data). -> refusal text naming the right path, or None (protected merge/gate names pass)."""
     t, iroot, lroot = (Path(x).resolve() for x in (target, install_root, lane_root))
     if not t.is_relative_to(iroot) or iroot.drive.upper() == lroot.drive.upper() or is_protected_install(t.name):
@@ -3263,7 +3416,7 @@ def implicit_target_refusal(src_root, explicit_target):
     parent, name = os.path.split(root)
     if parent.lower() == "a:/games" and name.lower().startswith("mc2-") and name.lower() != "mc2-main":
         return (f"no deploy target named, and {name} is a lane worktree: the implicit default install is mc2-main's. "
-                f"Name your own install, e.g. F:/mc2-installs/<lane> with --allow-new-target.")
+                f"Name your own install, e.g. D:/mc2-installs/<lane> with --allow-new-target.")
     return None
 
 
@@ -3503,31 +3656,39 @@ def deploy_from_payload(payload, target, src_root, head):
     staged = payload / 'files'
     stamps = {}  # rel -> dest_mtime_ns taken with the destination's own sha256, never inherited from the payload
     refused = None  # why the incoming pak was not installed (it is judged before it can overwrite the pak that is there)
+    incoming = []
     for rel, row in sorted(rows.items(), key=lambda item: item[0] == PAK_REL):  # the pak last: its FSTs may be in this payload
         src, dst = staged / rel, target / rel
         if src.is_file():
             if sha256_file(str(src)) != row['sha256']:
                 fail(f'payload file {rel}: sha256 != manifest')
-            if rel == PAK_REL and registered_fsts(target) is not None and (refused := pak_defect(src, target)):
-                log(f"WARN [PAK_DEPLOY] incoming payload pak refused ({refused}); the installed pak is kept")
-                continue
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(prefix=dst.name + '.payload-', dir=dst.parent)
-            os.close(fd)
-            try:
-                shutil.copy2(src, tmp)
-                replace_file(tmp, dst)
-            finally:
-                unlink_for_replace(tmp)
-            copied = True
-        elif not dst.is_file() or dst.stat().st_size != int(row['bytes']):
-            fail(f'{rel}: not in the payload and the target copy does not match the manifest (size or sha256); the PC v0.4 drifted since the delta was taken')
-        else:
-            copied = False
-        digest, _size, stamps[rel] = hash_with_stamp(dst, sha256_file)  # copied or untouched: the destination's own bytes
+            incoming.append((rel, row, src, dst))
+            continue
+        digest = None
+        if dst.is_file() and dst.stat().st_size == int(row['bytes']):
+            digest, _size, stamps[rel] = hash_with_stamp(dst, sha256_file)  # untouched: the destination's own bytes
         if digest != row['sha256']:
-            fail(f'{rel}: ' + ('copied file does not match the manifest sha256' if copied else
-                 'not in the payload and the target copy does not match the manifest (size or sha256); the PC v0.4 drifted since the delta was taken'))
+            fail(f'{rel}: not in the payload and the target copy does not match the manifest (size or sha256); the PC v0.4 drifted since the delta was taken')
+    new_exe = staged / 'mc2.exe' if (staged / 'mc2.exe').is_file() else target / 'mc2.exe'
+    fp = extract(new_exe)
+    if not fp.get('present') or not build_current(fp.get('sha'), head, Path(src_root), bool(fp.get('dirty'))):
+        fail(f'{new_exe}: fingerprint != clean HEAD {head}')
+    begin_install_writes()
+    for rel, row, src, dst in incoming:
+        if rel == PAK_REL and registered_fsts(target) is not None and (refused := pak_defect(src, target)):
+            log(f"WARN [PAK_DEPLOY] incoming payload pak refused ({refused}); the installed pak is kept")
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=dst.name + '.payload-', dir=dst.parent)
+        os.close(fd)
+        try:
+            shutil.copy2(src, tmp)
+            replace_file(tmp, dst)
+        finally:
+            unlink_for_replace(tmp)
+        digest, _size, stamps[rel] = hash_with_stamp(dst, sha256_file)  # copied: the destination's own bytes
+        if digest != row['sha256']:
+            fail(f'{rel}: copied file does not match the manifest sha256')
     exe = target / 'mc2.exe'
     fp = extract(exe)
     if (sha256_file(str(exe)) != rows['mc2.exe']['sha256'] or not fp.get('present')
@@ -3688,14 +3849,17 @@ def deploy_shaders_only(src_root, build_dir, target, exe_name):
     # Only the shaders that differ are written (link-safe replace_file); unchanged seed links stay shared.
     check_hardlink_isolation([i for i in items if sha256_file(i[0]) != rows[i[1]][0]]
                              + [(None, MANIFEST_NAME, "manifest")], str(target))
-    hashes = {}
+    hashes, changed = {}, []
     for src, rel, _ in items:
-        dst = target / rel
-        if sha256_file(dst) != rows[rel][0]:
+        if sha256_file(target / rel) != rows[rel][0]:
             fail(f"shader differs from manifest: {rel}; full deploy first")
         digest = sha256_file(src)
-        if digest == rows[rel][0]:
-            continue
+        if digest != rows[rel][0]:
+            changed.append((src, rel, digest))
+    if changed:
+        begin_install_writes()
+    for src, rel, digest in changed:
+        dst = target / rel
         pending = None
         try:
             with tempfile.NamedTemporaryFile(dir=dst.parent, delete=False) as f:
@@ -3992,7 +4156,7 @@ def main():
     if deploy_coherence_gate.in_progress(target) is not None:   # an earlier deploy was killed mid-write: nothing in this install is trusted
         log(f"[DEPLOY_MARKER] {target} carries {deploy_coherence_gate.MARKER_NAME} from an interrupted deploy: forcing full verification")
         args.full_verify = True
-    deploy_coherence_gate.write_marker(target, f"deploy_payload {' '.join(sys.argv[1:])}"[:300])   # before the first write into the install
+    _MARKER_DUE[0] = (target, f"deploy_payload {' '.join(sys.argv[1:])}"[:300])   # begin_install_writes() writes it, after the last check that can refuse
     try:
         if args.from_payload:
             head = args.payload_head or console_child.run_console(subprocess.check_output, ['git', '-C', src_root, 'rev-parse', 'HEAD'],
@@ -4005,14 +4169,17 @@ def main():
             run_deploy(args, src_root, build_dir, target, exe_name, pdb_name)
         import seed_parity  # a v0.4 publish moves the parity reference: refresh the lane seed and its snapshot, or print the command
         seed_parity.after_v04_deploy(target)
+        # Complete and verified: only a deploy that reached here may lift the marker, and it does so while it still holds the folder. A run that
+        # gets the folder first would stamp the install with the marker and see it go (a false VOID).
+        while_held(lambda: deploy_coherence_gate.clear_marker(target))
     finally:
+        _MARKER_DUE[0] = None
         if lease_held:
             sweep_asides(target)
             _ASIDE_TARGET[0] = None
             release_folder_lease(target)
 
     # A finished deploy must itself be coherent (exe sha == shaders/data sha); MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged).
-    deploy_coherence_gate.clear_marker(target)   # complete and verified: only a deploy that reached here may lift the marker
     deploy_coherence_gate.enforce(target, "deploy_payload", exe_name)
 
     if not args.shaders_only:
@@ -4307,7 +4474,8 @@ def _pak_cache_lock(path, wait=True):
                     print(f"[pak cache] waiting for pack holder: {path}", flush=True)
                     progress = time.monotonic() + 30
                 time.sleep(0.05)
-        yield
+        with console_child.hold_priority():   # a pack takes minutes and a merge deploy waits for the same entry
+            yield
 
 
 def prune_pak_cache(group, reserve=0):
@@ -4941,6 +5109,20 @@ def pak_copy_current(dst, pak, digest):
         return None
 
 
+def record_unverified_publish(target, src_root):
+    """Say beside the manifest that the installed exe skipped the gate verdict, or (src_root None) that it did not. It describes the exe in the
+    install, so it is a write like any other: a publish that is refused must not change it."""
+    path = os.path.join(target, ".deployed_manifest.unverified.json")
+    try:
+        if src_root is None:
+            Path(path).unlink(missing_ok=True)
+            return
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"allow_unverified_exe": True, "head": git_head(src_root), "time": datetime.datetime.now().isoformat(timespec="seconds")}, f)
+    except OSError as e:
+        log(f"WARNING: could not update {path}: {e}")
+
+
 def run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     with deploy_phase("deploy", 1800):
         return _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name)
@@ -4948,25 +5130,15 @@ def run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
 
 def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     v04 = is_v04_game_publish(target, exe_name)
-    unverified_marker = os.path.join(target, ".deployed_manifest.unverified.json")
-    if v04 and getattr(args, "allow_unverified_exe", False):
+    unverified = v04 and getattr(args, "allow_unverified_exe", False)
+    if unverified:
         log("WARNING: --allow-unverified-exe on a v0.4 publish: the exe is not checked against the gate verdict (recorded in .deployed_manifest.unverified.json)")
-        try:
-            with open(unverified_marker, "w", encoding="utf-8") as f:
-                json.dump({"allow_unverified_exe": True, "head": git_head(src_root),
-                           "time": datetime.datetime.now().isoformat(timespec="seconds")}, f)
-        except OSError as e:
-            log(f"WARNING: could not record the unverified publish: {e}")
     elif v04:
         why = verdict_exe_refusal(src_root, os.path.join(build_dir, exe_name), git_head(src_root),
                                   getattr(args, "verdict", None))
         if why:
             fail(f"v0.4 publish refused: {why}. Deploy the exe the gate tested: the gated tree's build dir, or "
                  f"--verdict <gated tree or proof dir>/gate-verdict.json. Rebuilt after the gate: re-run the gate.")
-        try:
-            os.unlink(unverified_marker)
-        except OSError:
-            pass
     if v04:
         args.require_clean = True
     seed_build_dlls(build_dir, src_root)
@@ -5003,8 +5175,6 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         log(f"kit {'skipped automatically' if reuse else 'full deploy'}: {reason}")
         previous = read_manifest(target)
         old_reuse = json.loads((Path(target) / REUSE_NAME).read_text()) if reuse else None
-        # A failed copy/cook must not leave valid-looking evidence for a retry.
-        (Path(target) / REUSE_NAME).unlink(missing_ok=True)
     with deploy_phase("payload enumeration", 300):
         items = enumerate_payload(src_root, build_dir, exe_name, pdb_name,
                                   build64_root=args.build64_root, code_only=reuse,
@@ -5012,7 +5182,6 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         items.extend(magic_brain_payload(src_root, target))
         if not getattr(args, "no_example_mods", False):
             items.extend(compat_core_payload(src_root, target))
-            refresh_mc2x_compat(src_root, target)
     if exe_name != "mc2":
         with deploy_phase("viewer payload", 120):
             items.extend(viewer_payload(build_dir, args.build64_root, source_head, src_root,
@@ -5045,10 +5214,27 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     # ones.
     write_set = items + [(None, MANIFEST_NAME, "manifest")]
     legacy_lane = (getattr(args, "allow_new_target", False) and under_install_roots(target))
-    with deploy_phase("hardlink isolation", 300):
-        verified = prepare_seed_delta(write_set, target, args.full_verify, allow_legacy=legacy_lane)
-        check_hardlink_isolation([item for item in items if item[1] not in verified] + [(None, MANIFEST_NAME, "manifest")],
-                                 target)
+    # Only a lane install detaches its shared files first (a write); anywhere else (v0.4) the guard can refuse before the marker.
+    detaches = legacy_lane or (Path(target) / ".lane-seed.json").is_file()
+    if not detaches:
+        with deploy_phase("hardlink isolation", 300):
+            check_hardlink_isolation(write_set, target)
+    no_pdb = [src for src, _rel, kind in items if kind == "pdb" and not os.path.isfile(src)]
+    if no_pdb and not args.allow_stale_pdb:   # deploy() says the same, but after it has copied everything else
+        fail(f"source PDB missing: {no_pdb[0]}\n  Stale PDB = wrong Tracy symbols (Mistake D). Use --allow-stale-pdb to override.", 5)
+    begin_install_writes()
+    # A failed copy/cook must not leave valid-looking evidence for a retry.
+    while_held(lambda: (Path(target) / REUSE_NAME).unlink(missing_ok=True))
+    if v04:
+        record_unverified_publish(target, src_root if unverified else None)
+    if not getattr(args, "no_example_mods", False):
+        refresh_mc2x_compat(src_root, target)
+    verified = {}
+    if detaches:
+        with deploy_phase("hardlink isolation", 300):
+            verified = prepare_seed_delta(write_set, target, args.full_verify, allow_legacy=legacy_lane)
+            check_hardlink_isolation([item for item in items if item[1] not in verified] + [(None, MANIFEST_NAME, "manifest")],
+                                     target)
 
     cache = {} if args.full_verify else read_manifest(target)
     preserve = list(args.preserve)

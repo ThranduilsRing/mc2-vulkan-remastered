@@ -191,6 +191,29 @@ def require_same_options(trace_a: Path, trace_b: Path, vary, a_name: str = "A", 
         sys.exit(f"REFUSED: {e}")
 
 
+def park_frame(trace: Path):
+    """The frame the camera was parked at for this trace: "none" without a park, None when nothing next to the trace says it."""
+    rec = render_options_pin.read(options_sidecar(trace)) or {}
+    if "camera_park" not in rec:                  # a trace from before the sidecar carried it: the row of a post-load capture has the environment
+        try:
+            rec = {"camera_park": json.loads(Path(trace).with_suffix(".stats.json").read_text(encoding="utf-8"))["environment"].get("MC2_CAMERA_PARK")}
+        except (OSError, ValueError, KeyError):
+            return None
+    pose, _, frame = (rec["camera_park"] or "").partition("@")
+    return int(frame or 300) if pose else "none"  # 300: cameraParkTick's own default (gos_visual_capture.cpp)
+
+
+def require_same_park(trace_a: Path, trace_b: Path) -> None:
+    """Exit unless both cameras were parked at the same frame: the mission has moved on at a later one, so its load is another load."""
+    a, b = park_frame(trace_a), park_frame(trace_b)
+    if a != b:
+        said_a, said_b = ("unknown" if f is None else f for f in (a, b))
+        sys.exit(f"REFUSED: the camera was parked at frame {said_a} in {Path(trace_a).name} and at frame {said_b} in {Path(trace_b).name}. "
+                 "Capture both sides at one frame (--pose x,y,rot,proj,alt@FRAME).")
+    if a is None:
+        print("WARN: neither trace recorded the frame its camera was parked at", file=sys.stderr)
+
+
 def vary_list(text) -> "list[str]":
     return [k.strip() for k in (text or "").split(",") if k.strip()]
 
@@ -491,6 +514,7 @@ def capture_trace(install: Path, arm: str, mission: str, seconds: int, out: Path
 
         # Render options belong to the trace so comparisons can refuse mismatched inputs.
         options_rec = render_options_pin.record(install, env)
+        options_rec["camera_park"] = env.get("MC2_CAMERA_PARK")
         render_options_pin.write(options_sidecar(out), options_rec)
         for rj in options_rec["rejected"]:
             print(f"WARN: render option rejected by the engine's grammar: {rj}", file=sys.stderr)
@@ -905,6 +929,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             sys.exit(f"ERROR: trace not found: {t}")
     zones = [z.strip() for z in args.zones.split(",")] if args.zones else DEFAULT_ZONES
     require_same_options(before, after, vary_list(args.vary), "BEFORE", "AFTER")
+    require_same_park(before, after)
 
     cols = ["zone", "mean_ns B", "mean_ns A", "d_mean", "total_ms B", "total_ms A",
             "d_total", "count B", "count A"]

@@ -20,6 +20,7 @@
 #include "sound.h"
 
 #include"mclib.h"
+#include"rect_count_clamp.h"
 #include "../GuiRuntime/GuiRuntime.h"
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -60,12 +61,14 @@ aDropList& aDropList::operator=( const aDropList& src)
 
 	rectCount = src.rectCount;
 
-	if ( rectCount )
+	if ( src.rects )
 	{
-		rects = new aRect[rectCount];
-		for ( int i = 0; i < rectCount; i++  )
+		// src allocated max(rectCount, 3) slots and rects[2] is read below
+		rects = new aRect[dropdownRectAllocCount( rectCount )];
+		for ( int i = 0; i < dropdownRectAllocCount( rectCount ); i++  )
 		{
-			addChild( &rects[i] );
+			if ( i < rectCount )
+				addChild( &rects[i] );
 			rects[i] = src.rects[i];
 		}
 	}
@@ -101,18 +104,18 @@ long aDropList::init( FitIniFile* file, const char* blockName )
 	expandButton.init(*file, "ExpandButton");
 
 	file->seekBlock( "Rects" );
+	rectCount = 0;
 	file->readIdLong( "Rectcount", rectCount );
 	gosASSERT( rectCount > 1 );
+	rectCount = clampDropdownRectCount( rectCount );
 
 	char tmpBlockName[64];
-	if ( rectCount )
+	// rects[2] is dereferenced below even when the FIT lists fewer rects
+	rects = new aRect[dropdownRectAllocCount( rectCount )];
+	for ( int i = 0; i < rectCount; i++ )
 	{
-		rects = new aRect[rectCount];
-		for ( int i = 0; i < rectCount; i++ )
-		{
-			sprintf( tmpBlockName, "Rect%ld", i );
-			rects[i].init( file, tmpBlockName );
-		}
+		sprintf( tmpBlockName, "Rect%d", i );
+		rects[i].init( file, tmpBlockName );
 	}
 
 	listBoxMaxHeight = rects[2].height();
@@ -401,12 +404,14 @@ aComboBox& aComboBox::operator=(const aComboBox& src )
 	selectionIndex = -1;
 
 	rectCount = src.rectCount;
-	if ( rectCount )
+	if ( src.rects )
 	{
-		rects = new aRect[rectCount];
-		for ( int i = 0; i < rectCount; i++  )
+		// src allocated max(rectCount, 3) slots and rects[2] is read below
+		rects = new aRect[dropdownRectAllocCount( rectCount )];
+		for ( int i = 0; i < dropdownRectAllocCount( rectCount ); i++  )
 		{
-			addChild( &rects[i] );
+			if ( i < rectCount )
+				addChild( &rects[i] );
 			rects[i] = src.rects[i];
 		}
 	}
@@ -439,19 +444,19 @@ long aComboBox::init( FitIniFile* file, const char* blockName )
 	file->readIdLong( "Height", height );
 
 	file->seekBlock( "Rects" );
+	rectCount = 0;
 	file->readIdLong( "Rectcount", rectCount );
 	gosASSERT( rectCount > 1 );
+	rectCount = clampDropdownRectCount( rectCount );
 
 	{
 		char blockName[64];
-		if ( rectCount )
+		// rects[2] is dereferenced below even when the FIT lists fewer rects
+		rects = new aRect[dropdownRectAllocCount( rectCount )];
+		for ( int i = 0; i < rectCount; i++ )
 		{
-			rects = new aRect[rectCount];
-			for ( int i = 0; i < rectCount; i++ )
-			{
-				sprintf( blockName, "Rect%ld", i );
-				rects[i].init( file, blockName );
-			}
+			sprintf( blockName, "Rect%d", i );
+			rects[i].init( file, blockName );
 		}
 	}
 

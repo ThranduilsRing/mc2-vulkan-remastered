@@ -50,6 +50,7 @@ private:
 	int indexOfButtonWithID(int id);
 
 	std::unique_ptr<LogisticsScreen>		tabAreas[4];
+	std::unique_ptr<CPrefs>	openedPrefs;	// the settings when the screen opened: CANCEL puts them back
 	int						curTab;
 	bool			bShowWarning;
 
@@ -115,8 +116,9 @@ public:
 	void update() override;
 	void begin() override;
 	void end() override;
+	void cancel();
 	void reset( const CPrefs& newPrefs);
-	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Graphics settings are saved automatically and apply live."; }
+	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Graphics settings save as you change them. Most apply at once."; }
 
 	int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
@@ -124,10 +126,17 @@ private:
 	void drawPanel();
 	void hideLegacyElements();
 	mc2::options::gfxpanel::Toggles toggles;	// stock toggles, written to prefs on ACCEPT
+	mc2::options::gfxpanel::Toggles openToggles;	// toggles and options at screen open: apply tags compare to them, CANCEL restores them
+	mc2::options::RenderOptions openOpts;
 	bool fullScreenSel = false;
 	bool legacyHidden = false;
 	const char* hoveredHelp = nullptr;
+	bool controlsPage = false;   // CONTROLS graphics page (camera, pilot, game rows)
+	std::string openGpuUuid, openMonitor;   // Video card and Monitor at screen open: the Restart tags compare to them
+	bool padWaitReleased = false;   // every pad button was up since the rebind click
+	int padRebind = -1;   // the gamepad action waiting for a button (gos::gamepad::Action), or -1
 	bool advancedPage = false;   // ADVANCED graphics page (per-class texture filtering, shading) instead of the main rows
+	bool accessPage = false;     // ACCESSIBILITY page (ACCESS-07..11 rows, gfxpanel Section::AccessVisual / AccessControls); never both pages
 	aDropList		resolutionList;
 	aDropList		cardList;
 	bool			bExpanded;
@@ -151,8 +160,11 @@ class OptionsAudio : public LogisticsScreen
 		int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
 	private:
+		void drawExtraRows();   // In background + Output device (ImGui, right of the sliders)
 
 		ScrollX		scrollBars[5];
+		std::vector<std::string> deviceNames;   // playback devices at screen open
+		std::string openDevice;                 // AudioDevice at screen open: the restart tag compares to it
 
 };
 

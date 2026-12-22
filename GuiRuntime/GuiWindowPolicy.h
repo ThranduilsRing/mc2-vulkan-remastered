@@ -9,6 +9,11 @@ template<class IO> inline bool capturesKeyboard(const IO& io) { return io.WantTe
 inline float scaleForHeight(float height) {
     return std::clamp(height / 1080.0f, 1.0f, 4.0f);
 }
+// ACCESS-03: the TextScale option step (0..4) as a text multiplier, 100% to 200% in 25% steps; out of range reads the
+// nearest end. Step 0 is exactly 1, so the default draws every glyph where it drew before.
+inline float textScaleForOption(int step) {
+    return 1.0f + 0.25f * static_cast<float>(std::clamp(step, 0, 4));
+}
 
 // Leave partially visible windows alone; recover windows wholly off the work area.
 inline float clampPosition(float position, float size, float origin, float extent) {

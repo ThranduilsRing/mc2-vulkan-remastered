@@ -89,7 +89,7 @@ def base_rot(root, base, label, command, result, runner, env=None):
 
 
 from pathlib import Path
-from smoke_lib.paths import INSTALL_ROOT
+from smoke_lib.paths import INSTALL_ROOT, SCRATCH_ROOT
 
 PRECHECK_TREE = os.environ.get("MC2_PRECHECK_TREE", (INSTALL_ROOT + '/_precheck/tree'))
 
@@ -103,8 +103,8 @@ def _inside(path: str, root: str) -> bool:
 
 
 def precheck_scratch_base(root: str) -> str | None:
-    """Scratch parent for the fast path: G:/mc2-tmp (lane-rules), else the OS temp dir. Never inside the main worktree."""
-    base = "G:/mc2-tmp" if os.name == "nt" and os.path.isdir("G:/mc2-tmp") else None
+    """Scratch parent for the fast path: the scratch root (lane-rules), else the OS temp dir. Never inside the main worktree."""
+    base = SCRATCH_ROOT if os.name == "nt" and os.path.isdir(SCRATCH_ROOT) else None
     if _inside(base or tempfile.gettempdir(), root):
         raise Stop(5, f"precheck scratch {base or tempfile.gettempdir()} is inside {root}")
     return base

@@ -410,7 +410,7 @@ TEST_CASE("chassis_layout: every repository stock designer variant uses exact CS
 // Compile the production restore and deployment adapters verbatim. The doubles
 // supply only the chassis/component database; no simulated deployment copy.
 namespace deployment_seam {
-enum { COMPONENT_FORM_WEAPON_ENERGY, COMPONENT_FORM_WEAPON_BALLISTIC, COMPONENT_FORM_WEAPON_MISSILE, COMPONENT_FORM_WEAPON, COMPONENT_FORM_BULK, OTHER };
+enum { COMPONENT_FORM_WEAPON_ENERGY, COMPONENT_FORM_WEAPON_BALLISTIC, COMPONENT_FORM_WEAPON_MISSILE, COMPONENT_FORM_WEAPON, COMPONENT_FORM_BULK, OTHER, COMPONENT_FORM_HEATSINK };
 enum LOGISTICS_COMPONENT_LOCATION { HEAD, CHEST, LEGS };
 constexpr int NEED_BIGGER_ARRAY = -10;
 struct LogisticsComponent {
@@ -506,9 +506,14 @@ struct LogisticsVariant {
         ++componentCount;
         return 0;
     }
+    // Production refuses a heat sink while a heat-producing weapon still needs its cooling (INSUFFICIENT_HEAT).
+    bool enforceCooling = false;
     std::expected<void, int> removeComponent(long x, long y) {
         for (long i = 0; i < componentCount; ++i)
             if (components[i].xCoord == x && components[i].yCoord == y) {
+                if (enforceCooling && components[i].component->getType() == COMPONENT_FORM_HEATSINK)
+                    for (long k = 0; k < componentCount; ++k)
+                        if (components[k].component->getType() <= COMPONENT_FORM_WEAPON) return std::unexpected(-2);
                 components[i] = components[--componentCount];
                 return {};
             }
@@ -774,4 +779,41 @@ TEST_CASE("chassis_layout: machine gun uses the anti-personnel hardpoint and a f
     CHECK_FALSE(record.grandfathered);
     CHECK(record.grandfatherReason.item == -1);
     CHECK(canSaveLocationVariant(record));
+}
+
+// Astra 12-19 testgap-mech-lab #5: reverse traversal tried the sink first, was refused, and never came back to it.
+TEST_CASE("chassis_layout: bulk stripping removes cooling dependencies in either component order") {
+    using namespace deployment_seam;
+    LogisticsData database; database.components = {{25, COMPONENT_FORM_BULK, 32}}; LogisticsData::instance = &database;
+    Chassis chassis;
+    LogisticsComponent laser{41, COMPONENT_FORM_WEAPON_ENERGY}, sink{42, COMPONENT_FORM_HEATSINK}, plating{25, COMPONENT_FORM_BULK, 32};
+    for (bool weaponFirst : {true, false}) {
+        CAPTURE(weaponFirst);
+        LogisticsVariant v; v.chassis = &chassis; v.enforceCooling = true; v.componentCount = 3;
+        v.components[0] = {0, 0, CHEST, weaponFirst ? &laser : &sink};
+        v.components[1] = {1, 0, CHEST, weaponFirst ? &sink : &laser};
+        v.components[2] = {2, 0, CHEST, &plating};
+        CHECK(v.stripWeapons() == 2);
+        REQUIRE(v.componentCount == 1); CHECK(v.components[0].component == &plating);
+        CHECK(v.stripWeapons() == 0);
+    }
+    LogisticsData::instance = nullptr;
+}
+
+// Astra 12-19 testgap-mech-lab #1: operator== ignored body location/slot/hardpoint and grid cell, so a placement-only edit
+// compared equal to its original and acceptMechModificationsUseOldVariant discarded it.
+TEST_CASE("chassis_layout: a placement-only edit is not equal to the original loadout") {
+    using namespace deployment_seam;
+    LogisticsData database; LogisticsData::instance = &database;
+    Chassis chassis;
+    LogisticsComponent laser{41, COMPONENT_FORM_WEAPON_ENERGY};
+    LogisticsVariant a; a.chassis = &chassis; a.componentCount = 1;
+    a.components[0] = {0, 0, CHEST, &laser}; a.components[0].bodyLocation = 2; a.components[0].bodySlot = 0;
+    auto b = a;
+    CHECK(a == b);
+    b.components[0].bodyLocation = 3; CHECK_FALSE(a == b);
+    b = a; b.components[0].bodySlot = 1; CHECK_FALSE(a == b);
+    b = a; b.components[0].layoutHardpoint = 4; CHECK_FALSE(a == b);
+    b = a; b.components[0].xCoord = 3; CHECK_FALSE(a == b);
+    LogisticsData::instance = nullptr;
 }

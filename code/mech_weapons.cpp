@@ -10,6 +10,7 @@
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "net/runtime.h"
+#include "pilot_targeting.h"
 
 
 // ISSUE-17 (MC2_FIRE_DECISION_TRACE, default OFF = byte-identical): fireWeapon
@@ -181,6 +182,11 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 	long attackChance = static_cast<long>(calcAttackChance(target, aimLocation, targetTime, weaponIndex, 0.0, &range, targetPoint));
 	long hitRoll = RandomNumber(100);
 	if (target && mc2::pilot::isPossessed(this) && mc2::pilot::forcedSection() >= 0) { attackChance = 100; hitRoll = 0; }   // pilot-aimed: the ray struck the target, no to-hit roll (a lock-only shot takes the stock roll)
+	// OWNER-FB-1218: a missile rack rolls each missile on its own (rack-1 extra sim draws). The salvo is a hit when any missile hits;
+	// the shot's roll is rewritten so the stock hit/miss branches below follow that outcome.
+	const auto salvo = WeaponBolt::rollMissileSalvo(inventory[weaponIndex].masterID, hitRoll, attackChance);
+	if (salvo) hitRoll = salvo->hits > 0 ? 0 : (attackChance > 0 ? attackChance : 1);
+	WeaponBolt::setSalvoPlan(salvo ? std::optional<long>(salvo->hits) : std::nullopt);
 	if (target)
 	{
 		if (target->getTeamId() == TEAM2) {
@@ -212,7 +218,9 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(getWatchID(), scenarioTime);
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(getWatchID(), scenarioTime);
+		});
 	}
 
 	// Weapon must recycle...
@@ -264,7 +272,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 							 hitLocation,
 							 entryAngle);
 			Assert((static_cast<float>((static_cast<long>((curShotInfo.damage / 0.25)))) * 0.25) == curShotInfo.damage, 0, " WeaponHitChunk.build: damage round error ");
-			dmgDone = curShotInfo.damage;
+			dmgDone = salvo ? curShotInfo.damage * static_cast<float>(salvo->hits) / static_cast<float>(salvo->rack) : curShotInfo.damage;
 
 			if (MPlayer && MPlayer->isServer()) {
 				WeaponFireChunk chunk;
@@ -519,10 +527,8 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 					}
 					else
 					{
-						if (canSeeHit)		//miss location is in LOS.  Hit the ground
-							weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
-						else if (target)	//Miss location is NOT in LOS.  Hit Target with ZERO damage!!!
-							weaponFX->connect(this,target,&curShotInfo,sourceHotSpot);
+						// Miss point in LOS: full shot on the ground. All four out of sight: zero damage on the last candidate, never the target.
+						weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
 
 						printFireWeaponDebugInfo(target, &positionOffset, attackChance, aimLocation, hitRoll, &curShotInfo);
 					}
@@ -849,8 +855,10 @@ long BattleMech::handleWeaponFire (long weaponIndex,
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(getWatchID(), scenarioTime);
-		targetPilot->triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(getWatchID(), scenarioTime);
+			pilot.triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		});
 	}
 
 	if (getGroup())

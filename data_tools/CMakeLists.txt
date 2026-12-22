@@ -9,11 +9,6 @@ set(DATA_TOOLS_STUBS
     "${CMAKE_SOURCE_DIR}/code/unitprofile.cpp"                # mc2UnitProfileDataEnabled
 )
 
-set(MAKEFST_SOURCES "makefst.cpp" ${DATA_TOOLS_STUBS})
-set(PAK_SOURCES "pak.cpp" "common.hpp" ${DATA_TOOLS_STUBS})
-set(ASECONV_SOURCES "aseconv.cpp" "common.hpp" ${DATA_TOOLS_STUBS})
-set(MAKERSP_SOURCES "makersp.cpp" ${DATA_TOOLS_STUBS})
-
 add_compile_definitions(DISABLE_GAMEOS_MAIN)
 include_directories("${CMAKE_SOURCE_DIR}/code")
 
@@ -45,17 +40,12 @@ set(DATA_TOOLS_ENGINE_LIBS
     ${ADDITIONAL_LIBS}
 )
 
-add_executable(makefst ${MAKEFST_SOURCES})
-target_link_libraries(makefst ${DATA_TOOLS_ENGINE_LIBS})
+foreach(tool IN ITEMS makefst pak aseconv makersp)
+    add_executable(${tool} "${tool}.cpp" ${DATA_TOOLS_STUBS})
+    target_link_libraries(${tool} ${DATA_TOOLS_ENGINE_LIBS})
+endforeach()
 
-add_executable(pak ${PAK_SOURCES})
-target_link_libraries(pak ${DATA_TOOLS_ENGINE_LIBS})
-
-add_executable(aseconv ${ASECONV_SOURCES})
+target_sources(pak PRIVATE common.hpp)
+target_sources(aseconv PRIVATE common.hpp)
 # aseconv.cpp already defines `eye` + `MaxMinUV`; suppress the stub's copies.
 target_compile_definitions(aseconv PRIVATE DATA_TOOLS_STUBS_HAVE_EYE_AND_MAXMINUV)
-target_link_libraries(aseconv ${DATA_TOOLS_ENGINE_LIBS})
-
-add_executable(makersp ${MAKERSP_SOURCES})
-target_link_libraries(makersp ${DATA_TOOLS_ENGINE_LIBS})
-

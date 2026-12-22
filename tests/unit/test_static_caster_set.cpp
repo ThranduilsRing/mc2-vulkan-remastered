@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "gameos/static_caster_set.h"
 #include "gameos/shadow_mover_feed.h"
+#include "gameos/shadow_mover_fit.h"
 
 #include <map>
 
@@ -459,4 +460,35 @@ TEST_CASE("static caster set: a destroyed building's shadow change is one event 
     CHECK(events[0].after[0].typeID == 20);
     CHECK_FALSE(set.hasEvents());
     CHECK(set.takeEvents().empty());   // nothing further: the frame after a change is clean
+}
+
+// BldgAppearance::recalcBounds: an off-view live caster whose swept sun shadow meets the view is posed and extracted ShadowOnly. A static-eligible
+// building demoted to a mover is a live caster (castsLiveShadow), so the bounds test must admit it too, or its shadow pops off when the body leaves the view.
+TEST_CASE("static caster set: a demoted static-eligible building off the view keeps its swept shadow in view") {
+    RecipeFeed feed;
+    feed.add(1, 10); feed.add(2, 10); feed.add(3, 10);
+    recipes[2][0].modelMatrix[3] = 13.0f;
+    int demoted = 0, settled = 0;
+    mc2shadow::StaticCasterSet set;
+    set.beginRebuild();
+    set.add({&demoted, 1, 1, mc2shadow::CasterKind::Building});
+    set.add({&settled, 2, 3, mc2shadow::CasterKind::Building});
+    set.endRebuild();
+    set.settleLoadSnapshot();
+    set.ownerInvalidated(&demoted, 1); set.ownerRegistered(&demoted, 2);   // a settled move demotes at once
+    REQUIRE(set.isMoverOwner(&demoted));
+    REQUIRE_FALSE(set.isMoverOwner(&settled));
+
+    constexpr float camera[16]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    const mc2shadow::Vec3 sun = mc2shadow::normalized({1,0,1});
+    const mc2shadow::MoverSphere body{{2,0,1},0.05f};   // outside the view; its swept shadow reaches into it
+    REQUIRE(mc2shadow::sweptShadowInView(body, sun, 0, camera));
+    const auto shadowInView = [&](const void* owner, bool staticEligible) {   // recalcBounds' admission for an off-view body
+        return set.liveShadowCaster(owner, staticEligible) && mc2shadow::sweptShadowInView(body, sun, 0, camera);
+    };
+    CHECK(shadowInView(&demoted, true));         // demoted, still static-eligible: admitted
+    CHECK_FALSE(shadowInView(&settled, true));   // a static-eligible non-owner stays on the bake
+    CHECK(shadowInView(&settled, false));        // the bake cannot hold it: live, as before
+    int stranger = 0;
+    CHECK_FALSE(shadowInView(&stranger, true));
 }

@@ -16,7 +16,8 @@ Never wrap a whole battery, a build or an analysis in a batch; each launcher tak
 MC2_HOST_CORES_PER_SLOT selects physical cores per slot (default 2).
 Slot count has ONE source for every worktree: 3 while the owner cores 0-1 waiver file (WAIVER_PATH, holds an expiry epoch)
 is live, otherwise 2. MC2_HOST_GAME_SLOTS is honoured only under a private test/farm lease file. Cores 0..1 stay reserved.
-Queue order: merge-gate stages (MC2_IN_GATE=1) and exclusive holds go ahead of pass/fail runs; FIFO within a class.
+Queue order: merge-gate stages (MC2_IN_GATE=1), merge_run's own rows (MC2_BOX_MERGE=1) and exclusive holds go ahead of pass/fail runs; FIFO
+within a class. A lane that holds the lease, plain or batch, gives it to a waiting merge row between two of its runs (ensure_held).
 While a full gate runs (gate window marker, see open_gate_window) pass/fail runs also wait out the gaps between its stages.
 MC2_HOST_LEASE_EXCLUSIVE=1 reserves every slot. Batch hold/release keeps a reservation
 across a serial chain. Dead holders and tickets recover automatically. Private paths
@@ -769,6 +770,30 @@ def check_gate_quiet(log: Callable[[str], None] = _log_default) -> None:
                     f"window {rec.get('window') or '?'}); retry after the gate or pass the explicit override flag")
 
 
+_made_room_until = 0.0   # this launch gave its lease to a waiting merge row: until then the marker makes it wait, not fail
+
+
+def _made_room(wait_s: Optional[float] = None) -> None:
+    global _made_room_until
+    _made_room_until = time.monotonic() + (YIELD_WAIT_S if wait_s is None else wait_s)
+
+
+def _pass_gate_quiet(log: Callable[[str], None] = _log_default) -> None:
+    """check_gate_quiet; but a launch that made room for the merge (GUARD batch-yield) waits the capture stage out it made room for. It holds no
+    ticket meanwhile, so the gate's stages keep first call."""
+    global _made_room_until
+    while True:
+        try:
+            check_gate_quiet(log)
+            _made_room_until = 0.0
+            return
+        except GateQuiet:
+            left = _made_room_until - time.monotonic()
+            if left <= 0 or not bounded_wait.wait_until(lambda: "the merge gate's capture stage runs" if gate_window_blocks() else "",
+                                                        "host game lease", left, log=log):
+                raise
+
+
 def gate_window_blocks(now: Optional[float] = None) -> bool:
     """True while a live gate (not this process) holds the window and the marker is inside its TTL."""
     rec = _read(gate_window_path())
@@ -822,11 +847,23 @@ def _try_take(path: Path, label: str) -> Tuple[bool, Optional[dict]]:
         _retry_file_change(tmp.unlink, missing_ok=True)
 
 
+_priority_held = False
+
+
+def _keep_priority(on: bool) -> None:
+    """Whoever holds a game slot is not idle: a merge row waits for that slot (console_child.hold_priority)."""
+    global _priority_held
+    if on != _priority_held:
+        host_os.keep_priority(on)
+        _priority_held = on
+
+
 def release() -> None:
     """Give the lease back if this process holds it."""
     with _queue_lock():
         _remove_records([(p, r) for p, r in _records() if r and r.get("pid") == os.getpid()])
         _refresh_game_affinity()
+    _keep_priority(False)
 
 
 _registered = False
@@ -1073,7 +1110,13 @@ def _wait_quiet_lease(label: str, timeout_s: Optional[float], log: Callable[[str
         raise HostLeaseBusy(f"{label}: an XTX timing run still holds the quiet lease (smoke_lib/quiet_lease.py status)")
 
 
-def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None, kill_orphans: bool = False,
+def acquire(label: str, **kwargs) -> None:
+    """Hold the host lease, or raise HostLeaseBusy (arguments: _acquire). The holder runs BELOW_NORMAL until release()."""
+    _acquire(label, **kwargs)
+    _keep_priority(True)
+
+
+def _acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None, kill_orphans: bool = False,
             log: Callable[[str], None] = _log_default,
             sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
             scan: Optional[Callable[..., List[Tuple[int, str]]]] = None, exclusive: Optional[bool] = None,
@@ -1084,11 +1127,14 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
         log(f"[host-lease] OFF ({OFF_ENV}=off, owner): {label} launches without the host lease")
         return
     if any(_batch_member(rec) and _holder_alive(rec) for _, rec in _records()):
-        return
+        if wait and not _merge_row():
+            _yield_batch(label, log)      # here, not only at the launch: run_smoke comes here before it takes its deploy folder, once per mission
+        if any(_batch_member(rec) and _holder_alive(rec) for _, rec in _records()):
+            return
     deadline = clock() + timeout_s if timeout_s is not None else None
     if not holds():
         _wait_quiet_lease(label, timeout_s, log)
-    check_gate_quiet(log)
+    _pass_gate_quiet(log)
     exclusive = _exclusive(exclusive) or any(word in (label + " " + sys.argv[0]).lower()
                                             for word in ("perf", "fps", "frame-time", "frametime", "tracy"))
     if holds():
@@ -1111,14 +1157,15 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
     last_report = -REPORT_EVERY_S
     # Merge-gate stages and exclusive holds queue ahead of pass/fail runs; an exclusive at the head admits nobody behind it.
     # A gate row outranks an exclusive lane lease (12-20: merge-1220-035455 waited behind a perf baseline and was killed as a HANG).
-    priority = 0 if os.environ.get("MC2_IN_GATE") == "1" else 0.5 if exclusive else 1
+    # A merge row outside the gate (GUARD batch-yield 12-21) comes next: ahead of every lane, but like a lane it waits out the gate's own window.
+    priority = 0 if _in_gate() else 0.25 if _merge_row() else 0.5 if exclusive else 1
     res_pid = (timing_reservation() or {}).get("pid")
     if res_pid and (res_pid == os.getpid() or res_pid in _ancestor_pids()):
         priority = -1          # the timing run that posted the reservation (or its batch holder / launcher child) goes first;
         #                        12-17: the gate's batch holder child queued at 0 behind a lane ticket that waited on that reservation
     res_logged = False
     ticket = {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "exclusive": exclusive,
-              "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd(), "gate": _in_gate()}
+              "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd(), "gate": _merge_row()}
     granted = False
     try:
         while True:
@@ -1170,7 +1217,7 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
                 legacy = any("slot" not in rec for _, rec in live) or (lease_path().exists() and _read(lease_path()) is None)
                 reservation = reserved_by_other()
                 unleased = unleased_lane_engines([r for _, r in live]) if exclusive and queue[0] == ticket and not live and not reservation else []
-                eligible = queue[0] == ticket and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not (priority == 1 and gate_window_blocks()) and (not live if exclusive else
+                eligible = queue[0] == ticket and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not (priority in (0.25, 1) and gate_window_blocks()) and (not live if exclusive else
                             bool(free) and not any(r.get("exclusive") for _, r in live))
                 if eligible:
                     allocated = []
@@ -1267,6 +1314,41 @@ def _in_gate() -> bool:
     return os.environ.get("MC2_IN_GATE") == "1"
 
 
+def _merge_row() -> bool:
+    """A merge_gate stage, or a row merge_run starts beside the gate (its save row; MC2_BOX_MERGE=1 in every row child). Until 12-21 only the
+    first counted as a waiting gate, so no lane ever yielded to the save row."""
+    return _in_gate() or os.environ.get("MC2_BOX_MERGE") == "1"
+
+
+YIELD_WAIT_S = MERGE_BATCH_MAX_S + DEFAULT_TIMEOUT_S   # a merge gate's batch may last its full cap, then the queue
+
+
+def _yield_batch(label: str, log: Callable[[str], None] = _log_default) -> None:
+    """GUARD batch-yield 12-21 (owner's order: the merge has first call on the game lease): a lane's batch hands the lease to a waiting merge row
+    between two of its runs, then queues for the same batch again; the wait does not use up the batch's time. A run is never interrupted: with
+    another engine of the batch still running, the batch yields at a later launch. A pending timing reservation keeps its batch (the gate waits
+    for that by design), and so does a process holding a deploy folder (LOCK ORDER)."""
+    rec = next((r for _, r in _records() if _batch_member(r) and _holder_alive(r)), None)
+    waiting = gate_waiting() if rec else None
+    if not waiting or timing_reservation() or _folders_held_here():
+        return
+    engines = engine_inventory()
+    if ENUM_FAILED in engines or any(_managed_engine(pid, [rec]) for pid, _ in engines):
+        return
+    tag, left = rec["batch"], float(rec.get("expires") or 0) - time.time()
+    log(f"[host-lease] {label}: batch {tag} yields the lease to the waiting merge row ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
+    release_batch(tag)
+    if left >= 1:   # else the batch was over anyway: this launch queues for itself
+        t0 = time.monotonic()
+        try:
+            hold(tag, ttl_s=left, timeout_s=YIELD_WAIT_S, exclusive=bool(rec.get("exclusive")), owner_pid=int(rec.get("owner_pid") or 0), log=log,
+                 made_room=True)
+        except HostLeaseBusy as exc:   # nothing ran: an environment red (see ensure_held), not a failure of the lane's run
+            raise HostLeaseBusy(f"gave up after {time.monotonic() - t0:.0f} s: host game lease: {label} did not get it back from the merge: {exc}") from None
+    else:
+        _made_room()
+
+
 def gate_waiting() -> Optional[dict]:
     """A live merge-gate ticket queued for a slot (GUARD lease-hog), else None."""
     path = lease_path().with_suffix(".queue.json")
@@ -1276,13 +1358,70 @@ def gate_waiting() -> Optional[dict]:
 
 def ensure_held(label: str, log: Callable[[str], None] = _log_default) -> None:
     """Hold the lease before an engine launch (re-entrant). A lane that already holds a plain lease while a merge gate waits gives it back
-    first and queues again (GUARD lease-hog: merges have priority; the run it just finished was its current capture)."""
-    if not _in_gate() and any(r and r.get("pid") == os.getpid() and not r.get("batch") and not r.get("exclusive") for _, r in _records()):
+    first and queues again (GUARD lease-hog: merges have priority; the run it just finished was its current capture); so does a batch member."""
+    if not _merge_row() and any(r and r.get("pid") == os.getpid() and not r.get("batch") and not r.get("exclusive") for _, r in _records()):
         waiting = gate_waiting()
         if waiting and not _folders_held_here():   # LOCK ORDER: a folder-lease holder never re-queues for a slot; the gate's hog break covers it
             log(f"[host-lease] {label}: yielding the lease to the waiting merge gate ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
             release()
-    acquire(label, log=log)
+            _made_room()
+    t0 = time.monotonic()
+    for _ in range(3):
+        held = holds()
+        acquire(label, log=log)   # a batch member yields in here
+        if not held and holds():
+            return   # a grant made just now scanned the host; a lease taken earlier, or a batch's, did not look again
+        _wait_owner_game(label, log)
+        if holds() or disabled(lambda m: None):
+            return
+        # The lease went while the owner played (a batch ends at its TTL, and after BATCH_IDLE_S with no engine of its own): never launch without it.
+        if _folders_held_here():   # LOCK ORDER: no new slot under a deploy folder
+            break
+        log(f"[host-lease] {label}: the lease ended during the wait for the owner's game; queueing again")
+    # "gave up after N s: ... host game lease" is what merge_gate.INFRA_RE and merge_run read as an environment red, never a tip's.
+    raise HostLeaseBusy(f"gave up after {time.monotonic() - t0:.0f} s: host game lease: it ended while {label} waited for a game this process did "
+                        "not start; not launched")
+
+
+def owner_engines() -> List[Tuple[int, str]]:
+    """The engines acquire() waits for: running on the host, not a lane's image, not --headless, not launched under a live lease."""
+    holders = [r for _, r in _records() if _holder_alive(r)]
+    return [(pid, img) for pid, img in foreign_engines() if not _managed_engine(pid, holders)]
+
+
+def _wait_owner_game(label: str, log: Callable[[str], None] = _log_default) -> None:
+    """GUARD owner-game-at-launch 12-21: acquire() scans for the owner's game when it GRANTS the slot, but the engine starts later (run_smoke
+    checks assets and the deploy for 20-60 s in between; a batch member never scans at all), so a game the owner started meanwhile shared the
+    GPU with a gate row. Every engine launch looks again and waits, holding the slot (nobody else may launch either) with a heartbeat; when the
+    bound runs out it raises HostLeaseBusy and nothing is launched. The text is an environment red for merge_gate and merge_run."""
+    if disabled():
+        return
+    timeout_s = float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
+    seen, beat = [""], [time.monotonic()]
+
+    def busy() -> str:
+        engines = owner_engines()
+        seen[0] = "a game this process did not start is running: " + ", ".join(f"{img} pid {pid}" for pid, img in engines) if engines else ""
+        if engines and time.monotonic() - beat[0] >= HEARTBEAT_INTERVAL_S:
+            beat[0] = time.monotonic()
+            heartbeat()
+        return seen[0]
+    if not bounded_wait.wait_until(busy, "host game lease", timeout_s, poll_s=POLL_S, report_s=REPORT_EVERY_S, log=log):
+        raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: host game lease: {seen[0]}; {label} not launched")
+
+
+def heartbeat(clock: Callable[[], float] = time.time) -> int:
+    """Refresh `heartbeat` on this process's own plain lease records -> how many were refreshed (0 = holds none; never takes a lease).
+    GUARD lease-hog-heartbeat 12-21 (18:46: a lane's nofocus sweep_campaign.py ran one long engine and was broken as a hog at 182 s with
+    heartbeat_age=unknown): a run that legitimately holds the lease past HOG_S calls this while its engine is alive (sweep_campaign polls
+    every HEARTBEAT_INTERVAL_S), so it reads as alive, not hung. Batch holders keep their own heartbeat (holder_loop)."""
+    n = 0
+    with _queue_lock():
+        for path, rec in _records():
+            if rec and rec.get("pid") == os.getpid() and not rec.get("batch"):
+                _write_record(path, dict(rec, heartbeat=clock()))
+                n += 1
+    return n
 
 
 def _hog(rec: Optional[dict], now: float) -> bool:
@@ -1362,7 +1501,7 @@ def _write_record(path: Path, rec: dict) -> None:
 
 def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, owner_pid: Optional[int] = None,
                 owner_created: Optional[str] = None, log: Callable[[str], None] = _log_default,
-                sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time) -> int:
+                sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time, timeout_s: Optional[float] = None) -> int:
     """Body of the holder process: take the lease (waiting as usual), mark it as batch `tag`, keep it until it is released, taken
     away, its owner process dies, or the TTL passes. -> 0 on a normal end, 4 when the lease could not be taken.
     `owner_pid` 0 means unowned (the CLI `hold`, whose caller exits on purpose): then only the TTL and idle reclaim bound it."""
@@ -1372,7 +1511,7 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
     created = owner_created if owner_created not in (None, "", "None") else (
         child_registry.process_create_time(owner) if owner else None)
     try:
-        acquire(f"batch {tag}", log=log, exclusive=exclusive)
+        acquire(f"batch {tag}", log=log, exclusive=exclusive, timeout_s=timeout_s)
     except HostLeaseBusy as exc:
         log(f"[host-lease] batch {tag}: {exc}")
         return 4
@@ -1406,8 +1545,9 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
 
 
 def hold(tag: str, ttl_s: float = DEFAULT_BATCH_TTL_S, *, timeout_s: Optional[float] = None, exclusive: Optional[bool] = None,
-         owner_pid: Optional[int] = None, log: Callable[[str], None] = _log_default) -> int:
+         owner_pid: Optional[int] = None, log: Callable[[str], None] = _log_default, made_room: bool = False) -> int:
     """Start the holder process and wait until it holds the lease. -> its pid. Raises HostLeaseBusy when it cannot.
+    `made_room`: the batch gave its lease to a merge row, so a capture stage's quiet marker makes the holder wait instead of end.
     The holder is reclaimed as soon as `owner_pid` (default: this process) dies, so a killed batch cannot wedge the host;
     pass 0 for a hold whose caller is meant to exit (the `hold` CLI)."""
     import subprocess
@@ -1428,7 +1568,10 @@ def hold(tag: str, ttl_s: float = DEFAULT_BATCH_TTL_S, *, timeout_s: Optional[fl
     timeout_s = timeout_s if timeout_s is not None else float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
     flags = 0x00000200 | 0x01000000 if sys.platform == "win32" else 0     # new process group, break away from the caller's job
     argv = [sys.executable, str(Path(__file__).resolve()), "_holder", "--tag", tag, "--ttl", str(ttl_s),
-            "--owner-pid", str(owner), "--owner-created", str(child_registry.process_create_time(owner) if owner else None)]
+            "--owner-pid", str(owner), "--owner-created", str(child_registry.process_create_time(owner) if owner else None),
+            "--wait-timeout", str(timeout_s + 5)]   # until 12-21 the holder gave up after its own 600 s, whatever the caller asked; +5: the caller ends it
+    if made_room:
+        argv.append("--made-room")
     if _exclusive(exclusive):
         argv.append("--exclusive")
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
@@ -1531,6 +1674,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     hl.add_argument("--ttl", type=float, required=True)
     hl.add_argument("--owner-pid", type=int, default=None)      # the process that started the batch (hold passes its own)
     hl.add_argument("--owner-created", default=None)
+    hl.add_argument("--wait-timeout", type=float, default=None)
+    hl.add_argument("--made-room", action="store_true")
     argv = ["clear-dead" if a == "--clear-dead" else a for a in (sys.argv[1:] if argv is None else argv)]   # deploy_lease spelling
     args = ap.parse_args(argv)
     if args.cmd == "status":
@@ -1538,8 +1683,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "free":
         return 0 if slots_free() else 1
     if args.cmd == "_holder":
+        if args.made_room:
+            _made_room(args.wait_timeout)
         return holder_loop(args.tag, args.ttl, exclusive=args.exclusive, owner_pid=args.owner_pid,
-                           owner_created=args.owner_created)
+                           owner_created=args.owner_created, timeout_s=args.wait_timeout)
     if args.cmd == "hold":
         try:
             pid = hold(args.tag, args.ttl, timeout_s=args.wait_timeout, exclusive=args.exclusive, owner_pid=0)

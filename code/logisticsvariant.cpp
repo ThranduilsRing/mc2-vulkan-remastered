@@ -427,10 +427,16 @@ bool LogisticsVariant::operator==( const LogisticsVariant& src ) const
 		
 		for ( int i = 0; i < componentCount; ++i )
 		{
-			if ( components[i].component->getID() != src.components[i].component->getID() )
+			const auto& a = components[i];
+			const auto& b = src.components[i];
+			if ( a.component->getID() != b.component->getID() )
 			{
 				return 0;
 			}
+			// a placement-only edit is an edit: it must not compare equal and be discarded on accept
+			if ( a.xCoord != b.xCoord || a.yCoord != b.yCoord || a.bodyLocation != b.bodyLocation ||
+				a.bodySlot != b.bodySlot || a.layoutHardpoint != b.layoutHardpoint )
+				return 0;
 		}	
 
 //		if ( variantName != src.variantName )
@@ -908,10 +914,14 @@ bool LogisticsVariant::fillArmor() {
 }
 int LogisticsVariant::stripWeapons() {
 	int removed = 0;
-	for (long i = componentCount - 1; i >= 0; --i)
-		if (i < componentCount && components[i].component->getType() != COMPONENT_FORM_BULK &&
-			removeComponent(components[i].xCoord, components[i].yCoord))
-			++removed;
+	// A heat sink is refused while a weapon still needs its cooling, so repeat until a pass removes nothing.
+	for (bool progress = true; progress;) {
+		progress = false;
+		for (long i = componentCount - 1; i >= 0; --i)
+			if (i < componentCount && components[i].component->getType() != COMPONENT_FORM_BULK &&
+				removeComponent(components[i].xCoord, components[i].yCoord))
+				++removed, progress = true;
+	}
 	return removed;
 }
 // Armor allocation end.

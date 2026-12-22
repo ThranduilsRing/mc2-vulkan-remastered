@@ -7,8 +7,8 @@
 
 #include"stuffheaders.hpp"
 
-#include"platform_windows.h"
-#include <ctype.h> // toupper
+#include "platform_str.h"
+#include <cctype>
 //#############################################################################
 //#######################    MStringRepresentation    #########################
 //#############################################################################
@@ -428,7 +428,7 @@ void
 	{
 		for (int i = 0; i < stringLength; i++)
 		{
-			stringText[i] = static_cast<char>(toupper(stringText[i]));
+			stringText[i] = static_cast<char>(std::toupper(stringText[i]));
 		}
 	}
 }
@@ -464,12 +464,20 @@ MemoryStream&
    uint32_t string_length;
 
 	Read(stream, &string_length);
-	if (string_length > 0)
+	// The length is file data: one that is zero-wrapping (+1) or larger than the bytes left makes the stream malformed. Report it
+	// and consume the rest, as ReadBytes does for a truncated stream, so the next field cannot read this string's payload.
+	if (string_length > 0 && string_length >= stream->GetBytesRemaining())
 	{
-		auto ptrOwner = std::make_unique_for_overwrite<char[]>(string_length + 1);
+		STOP(("MString stream read: length %u exceeds the %zu bytes left in the stream", string_length, stream->GetBytesRemaining()));
+		stream->AdvancePointer(static_cast<DWORD>(stream->GetBytesRemaining()));
+	}
+	else if (string_length > 0)
+	{
+		auto ptrOwner = std::make_unique<char[]>(static_cast<size_t>(string_length) + 1);
 		char *ptr = ptrOwner.get();
 		Register_Pointer(ptr);
 		stream->ReadBytes(ptr, string_length + 1);
+		ptr[string_length] = 0;
 
 		*str = ptr;
 
@@ -561,10 +569,12 @@ MString&
 	MString::operator = (mc2::czstring cstr)
 {
 	Check_Object(representation);
+	// cstr may point into this string's own text: copy it before the old representation can be freed.
+	MStringRepresentation *replacement = new MStringRepresentation(cstr);
+	Register_Object(replacement);
+	replacement->IncrementReferenceCount();
 	representation->DecrementReferenceCount();
-	representation = new MStringRepresentation(cstr);
-	Register_Object(representation);
-	representation->IncrementReferenceCount();
+	representation = replacement;
 	return *this;
 }
 
@@ -659,8 +669,7 @@ bool
 	Check_Pointer(str1);
 	Check_Pointer(str2);
 
-	return
-		!S_stricmp(str1, str2);
+	return S_stricmp(str1, str2) == 0;
 }
 
 		IteratorPosition

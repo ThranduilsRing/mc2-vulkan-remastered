@@ -6,7 +6,9 @@
 //===========================================================================//
 
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
+#include "mech_load_bounds.h"
 #include "gvehicl_internal.h"
+#include "target_move_row.h"
 #include "mc2fmt.h"
 #include "world/visibility_input.h"
 
@@ -563,6 +565,7 @@ void GroundVehicle::handleStaticCollision (void)
 			if (isTangible)
 				ObjectManager->detectStaticCollision(this, terrainObj);
 		}
+		ObjectManager->detectNeighbourFenceCollisions(this);
 	}
 }	
 
@@ -803,6 +806,10 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 	result = vehicleFile->readIdUChar("NumAmmo", numAmmos);
 	if (result != NO_ERR)
 		return(result);
+
+	// Declared counts index the fixed inventory array below; a modded profile must not exceed it.
+	if (!mc2::mech_load::inventoryCountsFit(numOther, numWeapons, numAmmos))
+		return(-1);
 
 	//--------------------------------------------------------
 	// Read in the vehicle's non-weapon/non-ammo components...
@@ -1045,10 +1052,7 @@ long GroundVehicle::calcCV (bool calcMax) {
 
 	//-------------------
 	// Movement Factor...
-    int i = 0;
-	for (; i < 5; i++)
-		if (maxMoveSpeed <= TargetMoveModifierTable[i][0])
-			break;
+	const int i = targetMoveModifierRow(TargetMoveModifierTable, maxMoveSpeed);
 	defensiveBR += (TargetMoveModifierTable[i][1] * 10);
 
 

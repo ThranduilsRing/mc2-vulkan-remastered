@@ -57,6 +57,21 @@ def test_branch_tip_differs_from_reviewed(repo):
     assert not rc.ok and "branch lane tip" in rc.problems[0]
 
 
+def test_branch_only_on_origin_uses_remote_ref(repo):
+    """12-17 merge-1217-173141 handed back 199g: its branch existed only as origin/<branch> in the merge repo -> 'does not exist'."""
+    g(repo, "checkout", "-qb", "lane")
+    a = commit(repo, "a")
+    b = commit(repo, "b")
+    g(repo, "checkout", "-q", "main")
+    g(repo, "update-ref", "refs/remotes/origin/lane", b)
+    g(repo, "branch", "-D", "lane")
+    assert mrc.check(str(repo), b, branch="lane", phase="pre").ok
+    rc = mrc.check(str(repo), a, branch="lane", phase="pre")   # origin/<branch> must still equal the reviewed sha
+    assert not rc.ok and "tip" in rc.problems[0]
+    rc = mrc.check(str(repo), b, branch="gone", phase="pre")
+    assert not rc.ok and "does not exist" in rc.problems[0]
+
+
 def test_worktree_head_differs_from_reviewed(repo, tmp_path_factory):
     g(repo, "checkout", "-qb", "lane")
     a = commit(repo, "a")
@@ -109,3 +124,69 @@ def test_fixture_veg_062_fails_with_two_missing_commits():
 def test_fixture_orphan_reap_1_passes_as_already_landed():
     rc = mrc.check(REPO, "c7c81b9998", item="orphan-reap-1", main="4904ddad2e")
     assert rc.ok and rc.missing == []
+
+
+def test_tag_named_like_branch_does_not_stand_in_for_branch_tip(repo):
+    """#119: tag `lane` at reviewed A, branch `lane` at unreviewed B: rev-parse prefers the tag and used to PASS."""
+    g(repo, "checkout", "-qb", "lane")
+    a = commit(repo, "a")
+    g(repo, "tag", "lane", a)
+    commit(repo, "b")
+    rc = mrc.check(str(repo), a, branch="lane", phase="pre")
+    assert not rc.ok and "branch lane tip" in rc.problems[0]
+
+
+def test_tag_does_not_hide_remote_branch(repo):
+    """#119: with only a tag `lane` and origin/lane at another commit, the remote fallback must still decide."""
+    g(repo, "checkout", "-qb", "lane")
+    a = commit(repo, "a")
+    b = commit(repo, "b")
+    g(repo, "checkout", "-q", "main")
+    g(repo, "update-ref", "refs/remotes/origin/lane", b)
+    g(repo, "branch", "-D", "lane")
+    g(repo, "tag", "lane", a)
+    rc = mrc.check(str(repo), a, branch="lane", phase="pre")
+    assert not rc.ok and "tip" in rc.problems[0]
+    assert mrc.check(str(repo), b, branch="lane", phase="pre").ok
+
+
+def test_qualified_branch_names_are_accepted(repo):
+    g(repo, "checkout", "-qb", "lane")
+    b = commit(repo, "b")
+    assert mrc.check(str(repo), b, branch="refs/heads/lane", phase="pre").ok
+    assert mrc.check(str(repo), b, branch="refs/remotes/origin/lane", phase="pre").ok
+
+
+def test_merge_commit_with_conflict_resolution_missing_from_main_fails(repo):
+    """#118: main has both parents' changes (cherry shows no '+') but not the reviewed merge's own resolution."""
+    g(repo, "checkout", "-qb", "side")
+    commit(repo, "s", "side")
+    g(repo, "checkout", "-q", "main")
+    commit(repo, "m", "main")
+    g(repo, "checkout", "-qb", "lane")
+    g(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+    (repo / "resolution").write_text("only in the merge")
+    g(repo, "add", "resolution")
+    g(repo, "commit", "-qm", "merge side")
+    merged = g(repo, "rev-parse", "HEAD")
+    # main receives both parents' commits by cherry-pick (patch-equivalent) but not the merge result
+    g(repo, "checkout", "-q", "main")
+    g(repo, "cherry-pick", "side")
+    g(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    rc = mrc.check(str(repo), merged, branch="lane")
+    assert not rc.ok
+    assert any(sha == merged for sha, _ in rc.missing) or any("merge" in p for p in rc.problems)
+
+
+def test_merge_commit_landed_verbatim_passes(repo):
+    g(repo, "checkout", "-qb", "side")
+    commit(repo, "s", "side")
+    g(repo, "checkout", "-q", "main")
+    commit(repo, "m", "main")
+    g(repo, "checkout", "-qb", "lane")
+    g(repo, "merge", "-q", "--no-ff", "side", "-m", "merge side")
+    merged = g(repo, "rev-parse", "HEAD")
+    g(repo, "checkout", "-q", "main")
+    g(repo, "merge", "-q", "--ff-only", "lane")
+    g(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert mrc.check(str(repo), merged, branch="lane").ok

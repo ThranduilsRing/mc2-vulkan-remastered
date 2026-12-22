@@ -19,6 +19,13 @@ int mc2_vk_vfx_indexed_run(const void* vertices, uint32_t vertexCount,
 // end records ONE render pass and ONE submit for everything appended, in append order (gosFX packets, tube ribbons, mesh effects).
 extern "C" void mc2_vk_vfx_native_batch_begin();
 extern "C" int mc2_vk_vfx_native_batch_end();
+extern "C" int mc2_vk_vfx_native_batch_is_open();
+// SHADERIZE-01 (MC2_VFX_TUBE_VS): SoA tube ribbons, record layout in vfx_tube_soa.h. Append-only into the open frame batch (in order
+// with the other native runs); headers carry soaWord relative to `soaWords`, indices are ribbon-local, draws use kVfxSoaTubeAtlas and
+// VfxParticleDraw::soaHeader. Returns 0 (nothing taken) when no batch is open or an argument is invalid.
+struct VfxTubeSoaHeader;
+int mc2_vk_vfx_tube_soa_append(std::span<const float> soaWords, std::span<const VfxTubeSoaHeader> headers,
+    std::span<const uint32_t> indices, std::span<const VfxParticleDraw> draws, const float* mvp, int w, int h);
 namespace mc2tex { struct TextureArrayCpu; }
 void mc2_vk_vfx_vegetation_atlas(const mc2tex::TextureArrayCpu& atlas);
 namespace mc2veg { struct CullParams; }

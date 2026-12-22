@@ -218,16 +218,17 @@ def _registry_lock():
     deadline = time.monotonic() + _LOCK_WAIT_SECS
     # Keep this inode: closing the handle releases the OS lock even on a crash.
     # Unlinking a lock file lets a waiter lock a different inode concurrently.
-    handle = _lock_file(lp)
-    while handle is None:
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"deploy lease registry lock unavailable: {lp}")
-        time.sleep(0.05)
+    with console_child.hold_priority():
         handle = _lock_file(lp)
-    try:
-        yield
-    finally:
-        handle.close()
+        while handle is None:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"deploy lease registry lock unavailable: {lp}")
+            time.sleep(0.05)
+            handle = _lock_file(lp)
+        try:
+            yield
+        finally:
+            handle.close()
 
 
 # ── Owner identity ─────────────────────────────────────────────────────────────
@@ -327,24 +328,54 @@ def acquire_lease_waiting(folder: str, intended_test: Optional[str], wait_s: flo
     _acquire_waiting(folder, intended_test, f"deploy folder {_short_name(folder)}", wait_s)
 
 
+def _ours(entry) -> bool:
+    """True when THIS process wrote the lease entry (a reused pid does not count)."""
+    return (isinstance(entry, dict) and entry.get("pid") == os.getpid() and entry.get("hostname") == socket.gethostname()
+            and not _pid_reused(entry))
+
+
+def _not_ours(folder: str, entry: dict, what: str) -> None:
+    _log(f"[LEASE] {_short_name(folder)} belongs to pid {entry.get('pid')} on {entry.get('hostname')}, not to this process: not {what}")
+
+
 def release_lease(folder: str) -> None:
-    """Release the lease for `folder`.  No-op if not held."""
+    """Release the lease for `folder` if this process holds it. Another process's lease stays: until 12-21 any run could drop it, and the
+    install under a running test was free to be redeployed. A dead run's lease goes with clear_dead_leases() or the next acquire."""
     key = _folder_key(folder)
     with _registry_lock():
         reg = _read_registry()
-        if key in reg:
+        if _ours(reg.get(key)):
             del reg[key]
             _write_registry(reg)
+        elif reg.get(key):
+            _not_ours(folder, reg[key], "released")
 
 
 def touch_lease(folder: str) -> None:
-    """Refresh the last_used_utc timestamp for an active lease (heartbeat)."""
+    """Refresh the last_used_utc timestamp of this process's own lease (heartbeat)."""
     key = _folder_key(folder)
     with _registry_lock():
         reg = _read_registry()
-        if key in reg:
+        if _ours(reg.get(key)):
             reg[key]["last_used_utc"] = _now_utc()
             _write_registry(reg)
+        elif reg.get(key):
+            _not_ours(folder, reg[key], "refreshed")
+
+
+DEPLOY_LABEL = "deploy_payload"   # what scripts/deploy_payload.py take_folder_lease says it is
+
+
+def held_by_other(folder: str) -> bool:
+    """True while a live process other than this one holds the lease (no lock: the registry is replaced atomically)."""
+    entry = _read_registry().get(_folder_key(folder))
+    return isinstance(entry, dict) and not _ours(entry) and not _is_stale(entry)
+
+
+def held_by_deploy(folder: str) -> bool:
+    """True while a live deploy_payload of another process holds the lease: it replaces files, every other holder plays from them."""
+    entry = _read_registry().get(_folder_key(folder))
+    return held_by_other(folder) and isinstance(entry, dict) and entry.get("intended_test") == DEPLOY_LABEL
 
 
 class LeaseDeadlock(LeaseError):
@@ -420,7 +451,7 @@ def auto_acquire(
 
     Priority:
       1. deploy_name: use that named folder (error if busy+fresh, after waiting up to `wait_s` seconds for the holder).
-      2. explicit_folder: lease the folder that --exe points into (same wait).
+      2. explicit_folder: the EXE path; lease the folder it is in (same wait). A folder is refused, never its parent leased.
       3. Otherwise: walk DEPLOY_FOLDERS in preference order, skip missing,
          skip busy+fresh, take first free/stale.
     """
@@ -440,6 +471,8 @@ def auto_acquire(
         return folder
 
     if explicit_folder is not None:
+        if Path(explicit_folder).is_dir():
+            raise LeaseError(f"auto_acquire needs the exe path, got the folder {explicit_folder}: locking its parent would leave the install unlocked")
         folder = str(Path(explicit_folder).resolve().parent)
         _acquire_waiting(folder, intended_test, f"deploy folder {_short_name(folder)}", wait_s)
         _log(f"[LEASE] acquired {_short_name(folder)} (--exe)")

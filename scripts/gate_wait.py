@@ -18,13 +18,14 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import detached_job  # noqa: E402
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 
 def resolve_cmd(cmd):
     """A bare bash/sh from a Python child on Windows is the WSL launcher (no `py` inside): use Git's bash."""
     if cmd and os.name == "nt" and os.path.basename(cmd[0]).lower() in ("bash", "bash.exe", "sh", "sh.exe"):
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
-        from lane_merge import git_bash
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from gate_proc import git_bash  # game-owned (decouple C-0 item 5)
         return [git_bash()] + list(cmd[1:])
     return cmd
 
@@ -37,14 +38,14 @@ def wait(cmd, log, timeout=None, job=None):
     return rc, secs
 
 
-LOG_DIR = "G:/mc2-tmp"  # never $TMP: it can be C: (lane rules, meta-0220 P2#6)
+LOG_DIR = SCRATCH_ROOT  # never $TMP: it can be C: (lane rules, meta-0220 P2#6)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--log")
     ap.add_argument("--timeout", type=float)
-    ap.add_argument("--job", help="job name: a still-running job of this name is re-attached, not relaunched (state: G:/mc2-tmp/jobs)")  # drive-path: ok PC-only job state dir named in help text
+    ap.add_argument("--job", help="job name: a still-running job of this name is re-attached, not relaunched (state: <scratch root>/jobs)")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd

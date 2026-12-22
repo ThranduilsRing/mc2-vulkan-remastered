@@ -5,6 +5,9 @@
 #include "../../mclib/anim_freeze.h"   // MC2_SMOKE_FREEZE_ANIM: tree sway holds still for pixel self-floors
 #include "vk_rt_descriptors.h"
 #include "visual_tuning_profile.h"
+#ifdef MC2_RT_RAY_CENSUS
+#include "rt_ray_census.h"   // PERF-52 ray census build only
+#endif
 
 #include <algorithm>
 #include <array>
@@ -24,6 +27,7 @@
 #include <numeric>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "Gates/gate.h"
@@ -32,6 +36,8 @@
 #include "../../RenderWorld/RenderWorld.h"
 #include "../../code/render_view.h"
 #include "../../code/sim_tick_clock.h"
+#include "../../mclib/battle_bench_sink.h"
+#include "diagnostic_trace.h"
 #include "gos_static_prop_batcher.h"
 #include "gos_static_prop_registry.h"
 #include "gos_static_prop_registry_internal.h"
@@ -103,6 +109,7 @@ struct TerrainSunBake {
     std::array<float, 4> sun{};
     std::chrono::steady_clock::time_point published{}, snapshot{};
     uint32_t next = 0, firstGroup = 0, batch = 0;
+    uint32_t bindsCached = 0, bindsUncached = 0;   // PERF-54 SUN_BAKE rows: receivers bound with / without the cache since the last row
     float timestampNs = 0.0f;
     bool unavailable = false;
 };
@@ -212,6 +219,7 @@ struct Mover {
     uint32_t slot = 0;         // custom index kMechIdFirst + slot
     AccelStructure blas;
     uint32_t refits = 0;       // since the last build
+    uint64_t pose = 0;         // MC2_PERF_AS_SKIP: the combined pose id the BLAS last built or refitted from successfully (0 = none)
     uint64_t lastSeen = 0;     // the frame it was last drawn
     float anchor[3] = {};      // root bone, MC2 world, at lastSeen
     bool vehicle = false;
@@ -230,6 +238,8 @@ public:
     std::map<VkDeviceAddress, AccelStructure> treeRest;
     AccelStructure treeTlas;
     bool treesPresent = false;
+    float maxTreeTopZ = 1e9f;                       // world z of the highest static tree AABB top incl. sway padding (sun tree ray cap); 1e9 = unbounded
+    bool treeTopDirty = true;                       // the tree set, their bounds or the sway padding changed
     std::map<VkDeviceAddress, std::array<float, 6>> sunCasterBounds;
     std::vector<Mover> movers;                      // sorted by key
     uint32_t nextSlot = 0;
@@ -254,6 +264,7 @@ public:
     uint64_t moverBuilds = 0, moverRefits = 0, moverRebuilds = 0, moverRetired = 0, moverLeft = 0, moverDropped = 0, moverFailed = 0;
     uint64_t lastLedgerFrame = 0, lastLiveFrame = 0, firstMoverFrame = 0;
     uint32_t lastLedgerLive = ~0u;
+    uint64_t moverPoseSkips = 0;                    // MC2_PERF_AS_SKIP: BLAS jobs skipped for an unchanged pose
     uint32_t moverProbe = 0;                        // MC2_VK_RT_SELFTEST: 0 pending, 1 victim despawned, 2 done
     uint32_t moverTlasFailed = 0;                   // frame TLAS build failures (first three logged)
     uint64_t moverTlasFrame = ~0ull;
@@ -287,11 +298,23 @@ public:
     TerrainGrid terrainGrid;                        // MC2_VK_RT_SELFTEST only
     uint32_t propStride = 0;
     struct SunParamsSlice {
-        std::array<uint32_t, 8> params;
+        std::array<uint32_t, 9> params;
         FrameAlloc slice;
     };
     uint64_t sunParamsFrame = ~0ull;
     std::vector<SunParamsSlice> sunParams;
+#ifdef MC2_RT_RAY_CENSUS
+    // PERF-52 ray census (rt_ray_census.h): one host-visible counter buffer bound at kBinding of every sun set; the GPU only adds to it.
+    OwnedBuffer rayCensus;
+    std::array<uint32_t, census::kWords> censusBefore{};
+    uint64_t censusBeforeFrame = 0;
+    bool censusFailed = false;
+#endif
+    // PERF-55 S1: sunCasterOccupancy of the published static casters, rebuilt when the snapshot, the sun or the floor changes.
+    std::vector<uint32_t> waterOcc;
+    std::chrono::steady_clock::time_point waterOccSnapshot{};
+    std::array<float, 5> waterOccKey{};   // sun, floor z
+    uint32_t waterOccBuilds = 0;
     uint64_t livePropsFrame = ~0ull;
     std::vector<LiveProp> liveProps;
     TerrainSunBake sunBake;
@@ -301,7 +324,8 @@ public:
     bool matProbed = false;
 
     static bool exists() {
-        return mc2vk::engineVulkanContextValid() && mc2vk::getOrCreateEngineVulkanContext().islandSlot(IslandSlot::RtScene) != nullptr;
+        auto* ctx = mc2vk::engineVulkanContextIfValid();
+        return ctx && ctx->islandSlot(IslandSlot::RtScene) != nullptr;
     }
     static State& instance() {
         auto& slot = mc2vk::getOrCreateEngineVulkanContext().islandSlot(IslandSlot::RtScene);
@@ -1083,6 +1107,37 @@ void logMoverLedger(const VulkanContext& ctx, State& s, uint64_t frame, uint32_t
               s.moverTlas ? s.moverTlas.size() : 0, instBytes, s.moverScratch.capacity(), s.liveOffered, s.liveSway, s.liveNoBlas);
 }
 
+#ifdef MC2_RT_RAY_CENSUS
+// PERF-52 ray census: once per frame (the first writeSunCutouts of the frame). Creates the zeroed counter buffer on first use, then every
+// kCensusWindow frames logs the per-frame average of every slot over the window (one VK_RT_CENSUS line per pass). The GPU never resets the
+// counters, so a frame still in flight at a snapshot only moves its counts into the next window; over a short window that moves at most one frame of counts (the log is a sampled average, the per-frame figures are stable).
+// DRAFT: atomics on host-visible (non device-local) memory are slow; acceptable for a counting build, never time it.
+constexpr uint64_t kCensusWindow = 8;   // 32-bit counters: 8.8M px x <= ~40 rays x 8 frames stays under 2^32; a longer window can wrap
+void censusTick(VulkanContext& ctx, State& s, uint64_t frame) {
+    if (s.censusFailed) return;
+    if (!s.rayCensus) {
+        if (!s.rayCensus.createHostWritable(ctx.allocator(), ctx.device(), census::kWords * sizeof(uint32_t), kStorage, "rt_scene.rayCensus")) {
+            s.censusFailed = true;
+            MC2_EVENT(Vk, "VK_RT_CENSUS", 1, "PERF-52 census buffer allocation failed; census off");
+            return;
+        }
+        const std::array<uint32_t, census::kWords> zero{};
+        s.rayCensus.upload(zero.data(), sizeof(zero));
+        s.censusBefore = zero;
+        s.censusBeforeFrame = frame;
+        return;
+    }
+    if (frame < s.censusBeforeFrame + kCensusWindow) return;
+    std::array<uint32_t, census::kWords> now{};
+    if (!s.rayCensus.read(now.data(), sizeof(now))) return;
+    const uint64_t frames = frame - s.censusBeforeFrame;
+    for (uint32_t pass = 0; pass < census::kPasses; ++pass)
+        MC2_EVENT(Vk, "VK_RT_CENSUS", 1, "frame={} {}", frame, census::formatWindow(pass, now, s.censusBefore, frames));
+    s.censusBefore = now;
+    s.censusBeforeFrame = frame;
+}
+#endif
+
 }  // namespace
 
 bool sunMoversDemanded() {
@@ -1115,7 +1170,83 @@ VkAccelerationStructureKHR_T* sunShadowTlas() {
     return (s.tlas ? s.tlas : s.moverTlas).get();   // no static snapshot (a map without props): the mover TLAS stands in
 }
 
-bool writeSunCutouts(RayQuerySet& set) {
+// PERF-55 S1: world boxes of the instances the static sun ray (mask 0x0C) can hit; one without BLAS bounds disables the skip (infinite box).
+
+// World z above which no static tree geometry exists: each tree instance's rest AABB (sunCasterBounds) padded by the type's sway padding
+// (swayPadding, from the tree sway shader's 1.5/0.9 amplitudes), through the instance transform. A tree with no bounds leaves it unbounded (1e9).
+static float treeTopZ(State& s) {
+    if (!s.treeTopDirty) return s.maxTreeTopZ;
+    s.treeTopDirty = false;
+    std::map<VkDeviceAddress, float> padByBlas;
+    for (size_t ty = 0; ty < s.propBlas.size(); ++ty)
+        if (s.propBlas[ty]) padByBlas[s.propBlas[ty].address()] = ty < s.swayPadding.size() ? s.swayPadding[ty] + 0.01f : 0.0f;
+    float top = -std::numeric_limits<float>::infinity();
+    for (const auto& instance : s.staticInst) {
+        if (!(instance.mask & kMaskTree)) continue;
+        const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference);
+        const auto padIt = padByBlas.find(instance.accelerationStructureReference);
+        if (it == s.sunCasterBounds.end() || padIt == padByBlas.end()) {
+            top = 1e9f;
+            break;
+        }
+        const auto& [address, local] = *it;
+        const auto& [padAddress, pad] = *padIt;
+        if (!std::isfinite(local[2]) || !std::isfinite(local[5])) {
+            top = 1e9f;
+            break;
+        }
+        const auto& row = instance.transform.matrix[2];
+        float hi = row[3];
+        for (int j = 0; j < 3; ++j) hi += std::max(row[j] * local[j], row[j] * local[j + 3]) + std::abs(row[j]) * pad;
+        top = std::max(top, hi);
+    }
+    s.maxTreeTopZ = std::isfinite(top) ? top : 1e9f;
+    return s.maxTreeTopZ;
+}
+static void updateWaterOcc(State& s, float floorZ) {
+    float sun[4]{};
+    if (!s.tlas || !readMoverShadowSun(sun)) {
+        s.waterOcc.clear();
+        s.waterOccKey = {};
+        return;
+    }
+    const std::array<float, 5> key{sun[0], sun[1], sun[2], sun[3], floorZ};
+    if (key == s.waterOccKey && s.waterOccSnapshot == s.sunBake.published) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    s.waterOccKey = key;
+    s.waterOccSnapshot = s.sunBake.published;
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    std::vector<SunCasterBox> boxes;
+    for (const auto& instance : s.staticInst) {
+        if (!(instance.mask & (kMaskSunProp | kMaskCutout))) continue;
+        SunCasterBox box{{-inf, -inf, -inf}, {inf, inf, inf}};
+        if (const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference); it != s.sunCasterBounds.end()) {
+            const auto& [address, local] = *it;
+            for (int axis = 0; axis < 3; ++axis) {
+                const auto& row = instance.transform.matrix[axis];
+                float lo = row[3], hi = row[3];
+                for (int j = 0; j < 3; ++j) {
+                    const float a = row[j] * local[j], b = row[j] * local[j + 3];
+                    lo += std::min(a, b);
+                    hi += std::max(a, b);
+                }
+                box.min[axis] = lo;
+                box.max[axis] = hi;
+            }
+        }
+        boxes.push_back(box);
+    }
+    s.waterOcc = sunCasterOccupancy(boxes, sun, floorZ);
+    if (++s.waterOccBuilds <= 8) {
+        uint32_t cells = 0, setCells = 0;
+        if (!s.waterOcc.empty()) cells = s.waterOcc[7] * s.waterOcc[8];
+        for (size_t i = 10; i < s.waterOcc.size(); ++i) setCells += static_cast<uint32_t>(std::popcount(s.waterOcc[i]));
+        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "water sun occupancy casters={} cells={} set={} words={} sun=({:.3f},{:.3f},{:.3f},{:.4f}) floor={:.1f} ms={:.2f}",
+                  boxes.size(), cells, setCells, s.waterOcc.size(), sun[0], sun[1], sun[2], sun[3], floorZ, msSince(t0));
+    }
+}
+
+bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists()) return false;
     State& s = State::instance();
@@ -1130,6 +1261,9 @@ bool writeSunCutouts(RayQuerySet& set) {
     if (s.sunParamsFrame != frame) {
         s.sunParams.clear();
         s.sunParamsFrame = frame;
+#ifdef MC2_RT_RAY_CENSUS
+        censusTick(*ctx, s, frame);
+#endif
     }
     const bool night = visualTuning_environment().lighting.night;
     const uint32_t moversPresent = sunMoversPresentBits(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverLive - s.moverLiveProps, s.moverLiveProps);
@@ -1142,8 +1276,8 @@ bool writeSunCutouts(RayQuerySet& set) {
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
-    const std::array<uint32_t, 8> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask};
+    const std::array<uint32_t, 9> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
+        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s))};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;
@@ -1156,6 +1290,18 @@ bool writeSunCutouts(RayQuerySet& set) {
         std::memcpy(slice.ptr, params.data(), sizeof(params));
         s.sunParams.push_back({params, slice});
     }
+    FrameAlloc waterSlice;   // the params plus the occupancy tail (PERF-55); every other receiver keeps the bare params (empty tail: trace)
+    if (waterFloorZ) {
+        updateWaterOcc(s, *waterFloorZ);
+        if (!s.waterOcc.empty()) {
+            const size_t tail = s.waterOcc.size() * sizeof(uint32_t);
+            waterSlice = ctx->frameAlloc(sizeof(params) + tail);
+            if (!waterSlice) return false;
+            std::memcpy(waterSlice.ptr, params.data(), sizeof(params));
+            std::memcpy(static_cast<uint8_t*>(waterSlice.ptr) + sizeof(params), s.waterOcc.data(), tail);
+        }
+    }
+    const FrameAlloc& paramSlice = waterSlice ? waterSlice : slice;
     const VkDevice dev = ctx->device();
     set.writeTlas(dev, 12, (s.moverTlas ? s.moverTlas : s.tlas).get());   // no mover TLAS yet: the static one (movers are absent from it, so nothing is hit twice)
     if (!s.sunSampler) {
@@ -1168,11 +1314,16 @@ bool writeSunCutouts(RayQuerySet& set) {
     }
     set.writeBuffer(dev, 1, s.materials.get());
     set.writeBuffer(dev, 2, s.uvIndex.get());
-    set.writeBuffer(dev, 3, slice.buffer, slice.offset, slice.size);
+    set.writeBuffer(dev, 3, paramSlice.buffer, paramSlice.offset, paramSlice.size);
     const auto& bake = s.sunBake;
     const bool cached = bake.visibility && bake.batch && bake.snapshot == bake.published;
+    ++(cached ? s.sunBake.bindsCached : s.sunBake.bindsUncached);
     if (cached) set.writeBuffer(dev, 13, bake.visibility.get());
-    else set.writeBuffer(dev, 13, slice.buffer, slice.offset, slice.size);
+    else set.writeBuffer(dev, 13, slice.buffer, slice.offset, sizeof(params));   // header-sized: no cache
+#ifdef MC2_RT_RAY_CENSUS
+    if (!s.rayCensus) return false;   // the census layout has binding 16: a set without it is unusable this frame
+    set.writeBuffer(dev, census::kBinding, s.rayCensus.get());
+#endif
     const VkImageView off0 = reinterpret_cast<VkImageView>(off ? offViews[0] : onViews[0]);
     const VkImageView on0 = reinterpret_cast<VkImageView>(on ? onViews[0] : offViews[0]);
     for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {   // a missing bucket or array binds the nearest valid one
@@ -1329,11 +1480,53 @@ void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeigh
     (void)ensureSunVisibility(*ctx, bake, feed, {feed.heightVersion, fineHeights ? feed.visualHeightVersion : 0}, {0.0f, 0.0f, 0.0f, 0.0f});
 }
 
+// PERF-54 (bench runs with MC2_DIAG_TAGS=SUN_BAKE only): one frames.jsonl "sunbake" row per frame, the bake state this frame leaves for the
+// terrain draw, joined to the gpu rows by frame: chunks ready overall and around the camera chunk, the strip position, both sun keys.
+struct SunBakeRow {
+    TerrainSunBake& bake;
+    const Mc2TerrainTier1Feed& feed;
+    std::string_view status = "busy";
+    size_t cleared = 0;
+    ~SunBakeRow() {
+        const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
+        const float chunkWorld = kSunChunkQuads * 128.0f;
+        const int32_t cx = static_cast<int32_t>(std::floor((feed.halfMap - feed.cameraPosMC2[0]) / chunkWorld));
+        const int32_t cy = static_cast<int32_t>(std::floor((feed.halfMap - feed.cameraPosMC2[2]) / chunkWorld));
+        auto readyAt = [&](int32_t x, int32_t y) {
+            const size_t i = static_cast<size_t>(y) * side + static_cast<size_t>(x);
+            return x >= 0 && y >= 0 && x < static_cast<int32_t>(side) && y < static_cast<int32_t>(side) && i < bake.ready.size() && bake.ready[i];
+        };
+        uint32_t around = 0, aroundReady = 0;
+        for (int32_t y = cy - 1; y <= cy + 1; ++y)
+            for (int32_t x = cx - 1; x <= cx + 1; ++x)
+                if (x >= 0 && y >= 0 && x < static_cast<int32_t>(side) && y < static_cast<int32_t>(side)) { ++around; aroundReady += readyAt(x, y); }
+        float live[4]{};
+        (void)readMoverShadowSun(live);
+        char line[640];
+        const int len = std::snprintf(line, sizeof line,
+            "{\"type\":\"sunbake\",\"frame\":%llu,\"status\":\"%.*s\",\"batch\":%u,\"ready\":%zu,\"chunks\":%zu,\"cam\":[%d,%d],\"cam_pos\":[%.1f,%.1f,%.1f],"
+            "\"cam_ready\":%d,\"near_ready\":%u,\"near\":%u,\"order_cam\":[%d,%d],\"next\":%d,\"first_group\":%u,\"mission_ready\":%d,\"cleared\":%zu,\"binds_cached\":%u,\"binds_uncached\":%u,"
+            "\"sun_bake\":[%.9g,%.9g,%.9g,%.9g],\"sun_live\":[%.9g,%.9g,%.9g,%.9g]}\n",
+            static_cast<unsigned long long>(mc2::battlebench::frame), static_cast<int>(status.size()), status.data(), bake.batch,
+            static_cast<size_t>(std::count(bake.ready.begin(), bake.ready.end(), uint8_t{1})), bake.ready.size(), cx, cy,
+            feed.cameraPosMC2[0], feed.cameraPosMC2[1], feed.cameraPosMC2[2], readyAt(cx, cy) ? 1 : 0,
+            aroundReady, around, bake.orderCameraChunk[0], bake.orderCameraChunk[1], bake.order.empty() ? -1 : static_cast<int32_t>(bake.order[bake.next]),
+            bake.firstGroup, mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed) ? 1 : 0, cleared,
+            bake.bindsCached, bake.bindsUncached, bake.sun[0], bake.sun[1], bake.sun[2], bake.sun[3], live[0], live[1], live[2], live[3]);
+        if (len > 0 && len < static_cast<int>(sizeof line)) std::fputs(line, mc2::battlebench::output);   // one fputs: the sim worker shares the stream
+        bake.bindsCached = bake.bindsUncached = 0;
+    }
+};
+
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists() || feed.mapSide <= 1 || !heights) return;
     State& s = State::instance();
     auto& bake = s.sunBake;
+    static const bool rowWanted = mc2_diag::tagRequested("SUN_BAKE");
+    std::optional<SunBakeRow> row;
+    if (rowWanted && mc2::battlebench::output) row.emplace(bake, feed);
+    auto note = [&row](std::string_view status) { if (row) row->status = status; };
     const VkDevice dev = ctx->device();
     auto& slot = bake.slots[ctx->frameContext().slot % bake.slots.size()];
     if (slot.batch) {
@@ -1344,16 +1537,20 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         slot.batch = 0;
     }
     float sun[4]{};
+    note(bake.unavailable ? "unavailable" : !s.tlas ? "no_tlas" : !s.tlasProps ? "no_props" : "no_sun");
     if (bake.unavailable || !s.tlas || !s.tlasProps || !readMoverShadowSun(sun)) return;
     const std::array<uint64_t, 2> heightVersions{feed.heightVersion, fineHeights ? feed.visualHeightVersion : 0};
     const std::array<float, 4> direction{sun[0], sun[1], sun[2], sun[3]};
     const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
     const uint32_t count = side * side;
+    note("unavailable");
     if (!ensureSunVisibility(*ctx, bake, feed, heightVersions, direction)) return;
+    note("complete");
     const bool first = bake.batch == 0;
     const bool sceneChanged = bake.snapshot != bake.published;
     if (!sceneChanged && !bake.firstGroup &&
         std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; })) return;
+    note("cutouts");
     mc2_hitch2::Scope hitchSlot("sun.slotCutouts");
     if (!ensureSunBakeSlot(*ctx, bake, slot)) {
         bake.unavailable = true;
@@ -1383,6 +1580,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     const bool missionReady = mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed);
     const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? kSunMissionGroups : kSunLoadGroups);
     const auto clear = sceneChanged ? invalidateSunChunks(s, feed.halfMap, side) : std::vector<uint32_t>{};
+    if (row) row->cleared = clear.size();
     if (!bake.firstGroup) {   // between chunks: the camera may have moved on, so the nearest unbaked chunk goes first
         const float chunkWorld = kSunChunkQuads * 128.0f;
         if (bake.orderCameraChunk[0] != static_cast<int32_t>(std::floor((feed.halfMap - feed.cameraPosMC2[0]) / chunkWorld)) ||
@@ -1393,6 +1591,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     // frequently modified chunk cannot repeatedly jump ahead of the others.
     for (uint32_t i = 0; i < count && bake.ready[bake.order[bake.next]]; ++i)
         bake.next = (bake.next + 1) % count;
+    note("complete");
     if (bake.ready[bake.order[bake.next]]) {
         bake.snapshot = bake.published;
         return;
@@ -1463,6 +1662,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     };
     auto done = [&bake](bool ok) { if (!ok) { bake.next = bake.batch = 0; bake.unavailable = true; } };
     if (ctx->submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) return;
+    note("baked");
     bake.snapshot = bake.published;
     slot.chunks = chunkReady ? 1 : 0;
     ++bake.batch;
@@ -1553,6 +1753,7 @@ void noteTerrain(const TerrainSource& t) {
     if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it references the replaced BLASes; the next mover frame rebuilds it
     s.staticInst = std::move(s.pendingInst);
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
+    s.treeTopDirty = true;
     s.moverTlasDirty = true;
     publishMaterials(*ctx, s);
     if (treeControl()) publishTreeControl(*ctx, s);
@@ -1964,6 +2165,19 @@ static void updatePropsNow(uint64_t propVbo) {
         ctx->retire(std::move(s.moverTlas));
     s.staticInst = std::move(s.pendingInst);
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
+    {   // TT-0: what the tree instances are in the static TLAS (0x10 alone = swaying canopy, procedural leaf AABBs; 0x1C/0x14 = rigid trunks that the 0x0C ray also sees)
+        uint32_t byMask[256] = {};
+        for (const auto& inst : s.staticInst) ++byMask[inst.mask];
+        uint32_t treeInst = 0, treeOnly = 0, treeAndProp = 0;
+        for (uint32_t m = 0; m < 256; ++m)
+            if (m & kMaskTree) { treeInst += byMask[m]; (m == kMaskTree ? treeOnly : treeAndProp) += byMask[m]; }
+        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tree census tlas_instances={} tree_instances={} mask_0x10_only={} tree_and_prop_mask={} procedural_aabbs={} procedural_types={}",
+                  s.staticInst.size(), treeInst, treeOnly, treeAndProp, bounds.size(),
+                  static_cast<size_t>(std::count_if(boundsOffsets.begin(), boundsOffsets.end(), [](const auto& v) { return !v.empty(); })));
+        for (uint32_t m = 0; m < 256; ++m)
+            if (byMask[m]) MC2_EVENT(Vk, "VK_RT_SCENE", 1, "tree census mask=0x{:02x} instances={}", m, byMask[m]);
+    }
+    s.treeTopDirty = true;
     s.moverTlasDirty = true;
     { mc2_hitch2::Scope hs("rt.publishMat"); publishMaterials(*ctx, s); }
     if (treeControl()) {
@@ -2016,6 +2230,7 @@ static void updatePropsNow(uint64_t propVbo) {
         s.propTried[ty] = 1;
         s.swayPadding[ty] = swayPadding[ty];
     }
+    s.treeTopDirty = true;
     s.propGen = gen;
     s.propGenFailed = kNone;
     s.propNeedFailed = 0;
@@ -2086,6 +2301,7 @@ void invalidateProps() {
     s.staticInst.clear();
     s.pendingInst.clear();
     s.sunCasterBounds.clear();
+    s.treeTopDirty = true;
     if (s.treeTlas) ctx.retire(std::move(s.treeTlas));
     for (auto& [source, rest] : s.treeRest)
         if (rest) ctx.retire(std::move(rest));
@@ -2179,6 +2395,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         size_t start, count;   // into tris
         float anchor[3];
         bool vehicle;
+        uint64_t pose;   // combined moverPoseId of the actor's runs (0 = unknown)
     };
     std::vector<TriangleGeometry> tris;
     std::vector<Actor> actors;
@@ -2189,7 +2406,8 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         if (std::find(s.suppressed.begin(), s.suppressed.end(), g.key) != s.suppressed.end()) continue;
         if (mc2::movers::hiddenKeys().contains(g.key)) continue;
         if (actors.empty() || actors.back().key != g.key)
-            actors.push_back({g.key, tris.size(), 0, {g.anchor[0], g.anchor[1], g.anchor[2]}, g.vehicle});
+            actors.push_back({g.key, tris.size(), 0, {g.anchor[0], g.anchor[1], g.anchor[2]}, g.vehicle, 1469598103934665603ull});
+        actors.back().pose = (actors.back().pose == 0 || g.pose == 0) ? 0 : (actors.back().pose ^ g.pose) * 1099511628211ull;
         TriangleGeometry t;
         t.vertices = g.vertices;
         t.vertexStride = g.vertexStride;
@@ -2237,6 +2455,8 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     // Pass 2: one job per drawn actor. Refit while the topology and flags hold and fewer than kRefitsBeforeRebuild refits ran; otherwise rebuild.
     std::vector<BlasJob> jobs;
     std::vector<Mover*> jobMover;
+    std::vector<uint64_t> jobPose;
+    static const bool poseSkip = mc2::gate::get<"MC2_PERF_AS_SKIP">();
     std::vector<GeometrySignature> sigs;
     jobs.reserve(actors.size());
     for (const Actor& a : actors) {
@@ -2250,6 +2470,10 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         sigs.clear();
         for (const TriangleGeometry& t : g) sigs.push_back(signatureOf(t));
         const RefitAction act = refitAction(m.blas.signature(), m.blas ? m.blas.buildFlagBits() : 0u, sigs, kBuildAllowUpdate, m.refits);
+        if (act == RefitAction::Refit && moverPoseUnchanged(poseSkip, static_cast<bool>(m.blas), m.pose, a.pose)) {   // same skin input as the last good build: the BLAS holds this pose
+            ++s.moverPoseSkips;
+            continue;
+        }
         BlasJob j;
         j.geometries = g;
         j.blas = &m.blas;
@@ -2268,6 +2492,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         }
         jobs.push_back(j);
         jobMover.push_back(&m);
+        jobPose.push_back(a.pose);
     }
 
     // Live rigid props: placed against their type's shared BLAS (built from the registry; a type without one casts raster-only this frame).
@@ -2303,6 +2528,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         return;
     }
     if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty() || liveHash != s.liveHash)) {
+        if (poseSkip && s.moverTlas && !s.moverTlasDirty) s.moverTlasFrame = frame;   // the retained TLAS is current for this frame (sunMoversReady)
         logMoverLedger(*ctx, s, frame, s.moverLive);   // the retained TLAS: its instance count, live props included
         return;
     }
@@ -2315,11 +2541,13 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         flags.allowUpdate = true;          // refit every frame
         flags.allowCompaction = false;     // never compacted (and forbidden with ALLOW_UPDATE on AMD proprietary: compactionAllowed)
         flags.preferFastTrace = false;     // PREFER_FAST_BUILD
+        MC2_VK_GPU_SCOPE(blasScope, cmd, "VKIsl.RT.MoverBLAS");
         if (!recordBlasJobs(*ctx, cmd, jobs, flags, "rt_scene.mover", s.moverScratch)) {
             ++s.moverFailed;
             if (s.moverFailed == 1) MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FAIL mover scratch reserve jobs={}", jobs.size());
         }
         for (size_t i = 0; i < jobs.size(); ++i) {
+            jobMover[i]->pose = jobs[i].ok ? jobPose[i] : 0;
             if (jobs[i].ok && jobs[i].refit) {
                 ++jobMover[i]->refits;
                 ++s.moverRefits;
@@ -2380,6 +2608,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (ok) ok = s.moverInst[fs].upload(s.instStage.data(), static_cast<VkDeviceSize>(count) * kInstanceBytes);
     if (ok) s.moverInstFrame[fs] = frame;
     if (ok) {
+        MC2_VK_GPU_SCOPE(tlasScope, cmd, "VKIsl.RT.MoverTLAS");
         BuildFlags flags;
         flags.preferFastTrace = false;   // a handful of movers, rebuilt whenever a pose changed: build speed wins
         const uint32_t capacity = s.moverInstCap[fs];
@@ -2390,6 +2619,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
             ok = recordTlasRebuild(*ctx, cmd, instBase, count, capacity, flags, "rt_scene.mover_tlas", s.moverTlas, s.moverScratch);
         }
         if (ok) recordBarrier(*ctx, cmd, Phase::Tlas, Phase::Consumer);
+        tlasScope.end();
     }
     if (!ok && count > 0 && ++s.moverTlasFailed <= 3)
         MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FAIL mover tlas count={} cap={} inst_addr=0x{:x} tlas_bytes={} scratch_bytes={}", count, s.moverInstCap[fs],

@@ -4,6 +4,8 @@ import hashlib
 import os
 import sys
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import saveload_roundtrip as rt  # noqa: E402
@@ -41,9 +43,9 @@ def test_brn1_resave_identity_requires_both_sections_and_equal_payload(tmp_path)
 
 
 def test_restore_ignores_cosmetic_rng_and_detects_animation_rng_drift():
-    pre = [f"[SIMID v1] simframe={i} t={i / 30:.3f} n=1 graded=a visual=b strict=c rng={i}/2/3 animrng={i}"
+    pre = [f"[SIMID v1] simframe={i} t={i / 30:.3f} n=1 graded=a visual=b strict=c nobj=1 objects=d nabl=0 abl=e rng={i}/2/3 animrng={i}"
            for i in range(50)]
-    post = [f"[SIMID v1] simframe={50 + i} t={(20 + i) / 30:.3f} n=1 graded=a visual=b strict=c rng={20+i}/200/300 animrng={20+i}"
+    post = [f"[SIMID v1] simframe={50 + i} t={(20 + i) / 30:.3f} n=1 graded=a visual=b strict=c nobj=1 objects=d nabl=0 abl=e rng={20+i}/200/300 animrng={20+i}"
             for i in range(20)]
     assert rt.analyze(pre + post, frames_needed=10)[0]
     post[0] = post[0].replace("animrng=20", "animrng=21")
@@ -51,9 +53,9 @@ def test_restore_ignores_cosmetic_rng_and_detects_animation_rng_drift():
 
 
 def test_mover_detail_is_reported_for_the_first_divergent_frame():
-    pre = [f"[SIMID v1] simframe={i} t={i / 30:.3f} n=1 graded=g{i} visual=v strict=s" for i in range(50)]
+    pre = [f"[SIMID v1] simframe={i} t={i / 30:.3f} n=1 graded=a{i} visual=v strict=5 nobj=1 objects=d nabl=0 abl=e rng=1/2/3 animrng=0" for i in range(50)]
     pre.insert(21, "[SIMID v1 mover] simframe=20 id=7 gesture=1 pstep=0/3")  # detail follows its frame line and is keyed by frame index
-    post = [f"[SIMID v1] simframe={50 + i} t={(20 + i) / 30:.3f} n=1 graded={'g%d' % (20 + i) if i else 'BAD'} visual=v strict=s" for i in range(20)]
+    post = [f"[SIMID v1] simframe={50 + i} t={(20 + i) / 30:.3f} n=1 graded={'a%d' % (20 + i) if i else 'BAD'} visual=v strict=5 nobj=1 objects=d nabl=0 abl=e rng=1/2/3 animrng=0" for i in range(20)]
     post.insert(1, "[SIMID v1 mover] simframe=50 id=7 gesture=0 pstep=0/3")
     ok, rep = rt.analyze(pre + post, frames_needed=10)
     text = "\n".join(rep)
@@ -266,7 +268,7 @@ def test_run_retains_failed_smoke_evidence_and_limits_liveness_fixture(tmp_path,
         other.mkdir(exist_ok=True)
         (other / "mc2_01.log").write_text("foreign green run")
         return subprocess.CompletedProcess(args, 1, f"[runner] artifacts: {artifact}\nfailed gate")
-    monkeypatch.setattr(rt.subprocess, "run", smoke)
+    monkeypatch.setattr(rt, "run_streaming", smoke)
     for duration in (20, 120):
         dest = tmp_path / f"out-{duration}"
         ok, report = rt.run("mc2_01", 60, False, str(dest), "lane3", save_dir=str(save_dir),
@@ -277,6 +279,22 @@ def test_run_retains_failed_smoke_evidence_and_limits_liveness_fixture(tmp_path,
         # More startup allowance must not buy extra post-load simulation ticks.
         assert int(commands[-1][commands[-1].index("--ticks") + 1]) == 2000
         assert (dest / "run/mc2_01.log").read_text() == "fixture did not load"
+
+
+@pytest.mark.parametrize("line", ["[runner] VOID: the install changed while mc2_01 ran (mc2.exe); this run has no verdict, run it again",
+                                  "REFUSED: not enough space on the disk: A:/ has 1.0 GB free, a game run needs 2 GB"])
+def test_a_smoke_run_without_a_verdict_is_named_so_a_merge_blames_nobody(tmp_path, monkeypatch, capsys, line):
+    import subprocess
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(os.path.abspath(rt.__file__)), "..", "scripts"))
+    import merge_gate
+    artifact = tmp_path / "art"
+    artifact.mkdir()
+    (artifact / "mc2_01.log").write_text("log")
+    monkeypatch.setattr(rt, "run_streaming", lambda *a, **k: subprocess.CompletedProcess(a, 8, f"[runner] artifacts: {artifact}\n{line}\n"))
+    *_, rc = rt.run_fixture("mc2_01", 10, 20, False, str(tmp_path / "out"), headless=True)
+    ok, report = rt.resave_verdict("a.ims", "b.ims", rc)
+    assert rc == 8 and not ok
+    assert merge_gate.infra_status(1, capsys.readouterr().out + "\n".join(report))
 
 
 def test_run_fixture_without_save_dir_uses_a_private_dir_under_out(tmp_path, monkeypatch):
@@ -291,11 +309,38 @@ def test_run_fixture_without_save_dir_uses_a_private_dir_under_out(tmp_path, mon
         seen["dir"] = kwargs["env"]["MC2_SAVE_DIR"]
         (Path(seen["dir"]) / "testgame.ims").write_bytes(b"save")
         return subprocess.CompletedProcess(args, 0, f"[runner] artifacts: {artifact}\n")
-    monkeypatch.setattr(rt.subprocess, "run", smoke)
+    monkeypatch.setattr(rt, "run_streaming", smoke)
     out = tmp_path / "out"
     _, first, _, _, _ = rt.run_fixture("m", 10, 20, False, str(out), headless=True)
     assert seen["dir"] == str(out / "savegame") and Path(first).read_bytes() == b"save"
     assert seen["dir"] != os.path.join(os.path.expanduser("~"), ".mechcommander2", "savegame")
+
+
+def test_run_streaming_forwards_the_real_lease_wait_line_before_the_child_exits(tmp_path, capsys):
+    """The real countdown format ([wait] host game lease: ...) reaches our stdout while the child still runs, and stays in the captured output."""
+    import threading
+    import time
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "scripts"))
+    from smoke_lib import bounded_wait
+    line = bounded_wait.countdown_line("host game lease", "the host game lease is held by x", 590, 600)
+    flag = tmp_path / "go"
+    child = ("import time,pathlib\n"
+             f"print({line!r}, flush=True)\n"
+             f"p=pathlib.Path({str(flag)!r})\n"
+             "t=time.time()\n"
+             "while not p.exists() and time.time()-t<20: time.sleep(0.05)\n"
+             "print('done')\n")
+    result = {}
+    worker = threading.Thread(target=lambda: result.setdefault("r", rt.run_streaming([sys.executable, "-c", child], timeout=30)))
+    worker.start()
+    got, end = "", time.time() + 15
+    while time.time() < end and line not in got:
+        got += capsys.readouterr().out
+        time.sleep(0.05)
+    assert line in got and worker.is_alive()
+    flag.write_text("x")
+    worker.join(20)
+    assert line in result["r"].stdout and "done" in result["r"].stdout
 
 
 def test_camera_pose_runs_saved_then_moved_and_compares_the_save_bytes(tmp_path, monkeypatch, capsys):

@@ -8,6 +8,7 @@
 #include "content_error.h"
 #include "texture_assets.h"
 #include "vfs.h"
+#include "mod_clip_fields.h"
 #include <format>
 #include <vector>
 #include "arm_node_remap.h"
@@ -85,6 +86,7 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 	// Gesture clips (.agl/.ase) come from the INI's own name unless [Import] AnimHost= names a
 	// host whose gesture timing the imported model borrows until it owns clip timing (P9).
 	char animBase[256] = "";
+	mc2clip::ModClips modClips;
 	if (importAllowed &&
 	    mechFile.seekBlock("Import") == NO_ERR &&
 	    mechFile.readIdString("Source", importSourceBase, 255) == NO_ERR &&
@@ -102,6 +104,15 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 		}
 		if (!importSourceBase[0] || mechFile.readIdString("AnimHost", animBase, 255) != NO_ERR)
 			animBase[0] = '\0';
+		// MODDING-12.1: the chassis names its own walk/idle clips (data/tgl/<name>.agl or .ase).
+		if (importSourceBase[0])
+		{
+			char clip[256];
+			clip[0] = '\0';
+			if (mechFile.readIdString("WalkClip", clip, 255) == NO_ERR) modClips.walk = clip;
+			clip[0] = '\0';
+			if (mechFile.readIdString("IdleClip", clip, 255) == NO_ERR) modClips.idle = clip;
+		}
 	}
 	const char* gestureClipBase = animBase[0] ? animBase : fileName;
 	{
@@ -304,6 +315,7 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 
 	if (animationLoadingEnabled)
 	{
+		bool warnedWalk = false, warnedIdle = false;
 		for (int i=0;i<MAX_ANIMATION_FILES;i++)
 		{
 			char animName[512];
@@ -329,6 +341,32 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 			{
 				animPath.init(tglPath,animName,".ase");
 				otherPath.init(tglPath,animName,".agl");
+				// MODDING-12.1: WalkClip / IdleClip from the .ini's [Import] block. A bad or missing
+				// clip logs one named error per field and keeps the host/stock clip chosen above.
+				if (const std::string* modClip = mc2clip::clipForSuffix(modClips, MechAnimationNames[i]))
+				{
+					const bool isWalk = (modClip == &modClips.walk);
+					bool& warned = isWalk ? warnedWalk : warnedIdle;
+					const std::string why = mc2clip::invalidReason(*modClip);
+					FullPathFileName modAse, modAgl;
+					if (why.empty())
+					{
+						modAse.init(tglPath, modClip->c_str(), ".ase");
+						modAgl.init(tglPath, modClip->c_str(), ".agl");
+					}
+					if (why.empty() && (fileExists(modAse) || fileExists(modAgl)))
+					{
+						animPath.init(tglPath, modClip->c_str(), ".ase");
+						otherPath.init(tglPath, modClip->c_str(), ".agl");
+					}
+					else if (!warned)
+					{
+						warned = true;
+						mc2::content::error(mc2::content::Kind::Shape, fileName, std::format(
+							"[MODCLIP] {} '{}' {}; keeping the stock clip", isWalk ? "WalkClip" : "IdleClip", *modClip,
+							why.empty() ? "not found (need data/tgl/<name>.agl or .ase)" : why));
+					}
+				}
 			}
 
 			if (fileExists(animPath) || fileExists(otherPath))

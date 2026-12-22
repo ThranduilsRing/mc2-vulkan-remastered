@@ -33,8 +33,8 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 ### 1. Go windowed from the OPTIONS screen
 
 1. On the main menu, open **OPTIONS** and the **GRAPHICS** tab.
-2. Set **Display mode** to **Windowed** and pick a **Resolution**. **Video card** chooses the graphics card when you have more than one.
-3. Press **ACCEPT**. These three rows apply only then.
+2. Set **Display mode** to **Windowed** and pick a **Resolution**. **Video card** lists every graphics card the game can use; a new choice is saved at once and takes effect the next time the game starts (with one card it only names it). **Monitor** picks the display the window opens on, also on the next start. On the CONTROLS page the **Gamepad** rows show the pad button for each action: click a row, then press the button to rebind it; **DEFAULT** puts them back. The AUDIO tab has **In background** (Play or Mute while the window is not focused) and **Output device** (applies after a restart).
+3. Press **ACCEPT**. These two rows apply only then.
 
 ### 2. Or go windowed in `options.cfg`
 
@@ -69,7 +69,14 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 | `VSync` | `l` | 0 to 2 | sync mode |
 | `FrameRateLimit` | `l` | 0 to 6 | frame cap steps |
 | `UiScale`, `CursorSize` | `l` | 0 to 3 | interface and cursor size |
+| `TextScale` | `l` | 0 to 4 | **Text size**: menu, options and ImGui panel text, 0 100% (default) to 4 200% in 25% steps |
+| `IffPalette` | `l` | 0 to 3 | **Map colours**: tactical-map friend/foe colours, 0 Stock, 1 Deuteranopia, 2 Protanopia, 3 Tritanopia |
+| `IffShapes` | `b` | `TRUE` or `FALSE` | **Map shapes**: diamond on enemy blips, bar under neutral ones (default `FALSE`) |
 | `UpdatedTrees` | `b` | `TRUE` or `FALSE` | **Trees**: Classic (`FALSE`) or Remastered (`TRUE`) |
+| `MenuStyle` | `l` | 0 to 2 | **Menu style**: Classic, Remastered clean or Remastered worn (applies after a restart) |
+| `ReduceFlashes` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > Reduce flashes**: explosion light and bright weapon flashes at about a third (`FALSE` ships) |
+| `CursorOutline`, `ThickSelection` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > High-contrast cursor**, **Thick selection** (`FALSE` ships) |
+| `HealthBarSize` | `l` | 0 to 2 | **ACCESSIBILITY > Health bar size**: 100%, 150%, 200% (0 ships) |
 
 ## How it works
 

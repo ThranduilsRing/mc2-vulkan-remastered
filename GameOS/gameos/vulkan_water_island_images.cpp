@@ -103,6 +103,7 @@ bool ensure_shore_surface(WaterIsland* s) {
                              VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         }, "water shore surface bake")) return false;
     s->shoreSurfaceVersion = version; s->shoreSurfaceSide = side;
+    if (s->native) s->native->setShoreSurface(s->shoreSurface.get());
     write_descriptors(s);
     vlog("shore surface bake: side=%d version=%llu", side, static_cast<unsigned long long>(version));
     return true;

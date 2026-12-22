@@ -207,9 +207,12 @@ void ShadowMechCasters::stage(uint64_t epoch) {
     const VkBuffer oldInst = instBuf_[parity].get(), oldBone = boneBuf_[parity].get();
     {
         ZoneScopedN("MechStage.Ensure");
-        if (!ensureBuffer(instBuf_[parity], instCap_[parity], instBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.mechInst") ||
-            !ensureBuffer(boneBuf_[parity], boneCap_[parity], boneBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.mechBone")) return;
-        if (instBuf_[parity].get() != oldInst || boneBuf_[parity].get() != oldBone) writeDescriptors(parity);
+        const bool sized = ensureBuffer(instBuf_[parity], instCap_[parity], instBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.mechInst") &&
+                           ensureBuffer(boneBuf_[parity], boneCap_[parity], boneBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.mechBone");
+        // A buffer replaced before the other failed to grow still needs its descriptors on the next stage of this parity.
+        if (instBuf_[parity].get() != oldInst || boneBuf_[parity].get() != oldBone) descDirty_[parity] = true;
+        if (!sized) return;
+        if (descDirty_[parity]) { writeDescriptors(parity); descDirty_[parity] = false; }
     }
     { ZoneScopedN("MechStage.BoneUpload"); if (!boneBuf_[parity].upload(feed.bones64, boneBytes)) return; }
 
@@ -237,6 +240,9 @@ void ShadowMechCasters::stage(uint64_t epoch) {
     moverAnchors_.assign(static_cast<size_t>(feed.instanceCount) * 3, 0.0f);
     for (uint32_t i = 0; i < feed.instanceCount; ++i)
         mc2vk::rt::scene::moverAnchor(feed.instances64, feed.bones64, feed.instanceCount, feed.boneCount, i, moverAnchors_.data() + static_cast<size_t>(i) * 3);
+    poseIds_.assign(feed.instanceCount, 0);
+    if (mc2vk::rt::scene::sunMoversDemanded())
+        for (uint32_t i = 0; i < feed.instanceCount; ++i) poseIds_[i] = mc2vk::rt::scene::moverPoseId(feed.instances64, feed.bones64, feed.instanceCount, feed.boneCount, i);
     skinParity_ = parity;
     skinVboBytes_ = feed.vboBytes;
     { ZoneScopedN("MechStage.SkinPlan"); skin_.plan(parity, runs_, std::span<const uint8_t>(static_cast<const uint8_t*>(feed.instances64), static_cast<size_t>(feed.instanceCount) * 64), skinInstances_, vertexCount); }
@@ -298,6 +304,7 @@ void ShadowMechCasters::collectMovers(std::vector<mc2vk::rt::scene::MoverGeometr
             g.indices = indexAddress_ + static_cast<uint64_t>(run.firstIndex) * 4u;
             g.triangleCount = run.indexCount / 3;
             std::memcpy(g.anchor, moverAnchors_.data() + static_cast<size_t>(i) * 3, sizeof(g.anchor));
+            g.pose = i < poseIds_.size() ? mc2vk::rt::scene::moverPoseRun(poseIds_[i], static_cast<uint32_t>(run.baseVertex), run.vertexCount, run.firstIndex, run.indexCount, geomGen_) : 0;
             geos.push_back(g);
         }
     }

@@ -67,3 +67,19 @@ def test_tokens_condition_uses_the_fake_pool(tmp_path, monkeypatch):
     monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))
     monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(tmp_path / "none"))
     assert run("--tokens", "--timeout", "1") == 0
+
+
+def test_merge_gate_argparse_exit_is_failed(monkeypatch, capsys):
+    for text in (
+        "usage: merge_gate.py [-h]\n",
+        "merge_gate.py: error: invalid comparison base origin/main\n",
+        "[merge_gate] PASS wall=1.0s\nmerge_gate.py: error: invalid base\n",
+    ):
+        monkeypatch.setattr(wait_job, "read_tail", lambda path, text=text: text)
+        assert run("--log", "gate-attempt.log", "--done", r"\[merge_gate\] PASS wall=", "--timeout", "0") == 1
+        assert capsys.readouterr().out.startswith("FAILED after")
+
+
+def test_other_program_usage_does_not_fail_waiter(monkeypatch):
+    monkeypatch.setattr(wait_job, "read_tail", lambda path: "usage: other.py [-h]\nother.py: error: example\n")
+    assert run("--log", "other.log", "--done", "finished", "--timeout", "0") == 2

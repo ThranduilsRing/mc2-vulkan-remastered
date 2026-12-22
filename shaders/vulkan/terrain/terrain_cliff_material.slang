@@ -120,6 +120,7 @@ float crTerrainCliff(float2 xy) {
     return lerp(lerp(cliff.w, cliff.z, f.x), lerp(cliff.x, cliff.y, f.x), f.y);
 }
 #define CN_TS uT.normalSlopePeriod
+#ifndef TERRAIN_COMPATIBILITY
 // GroundRockLook bit 4: parallax of the ground rock from its layer height (alpha), the cliff march's loop on the flat plane. The shift
 // (world XY) moves the rock detail lookups and the albedo relief; fades out with distance.
 static float2 mv_groundPomShift = float2(0.0);
@@ -146,19 +147,22 @@ float2 mv_groundParallax(float2 worldXY, float lod) {
     float t = afterH / (afterH - beforeH + 1e-5);
     return lerp(cur, cur - stepWU, clamp(t, 0.0, 1.0)) - worldXY;
 }
+#endif
 // Separate ground-rock asset (mat0).
 // Low-contrast height colour preserves the authored palette rather than stamping the cliff scan.
 void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3 N, inout float3 color) {
     if (weight <= 0.01) return;
     // Triplanar (steep ground rock no longer smears down the slope), hex-tiled, at the cliff scan's texel density.
     float3 wp = v_worldPos;
+#ifndef TERRAIN_COMPATIBILITY
     wp.xy += mv_groundPomShift;
+#endif
     float3 w = abs(macroN); w *= w; w *= w; w /= (w.x + w.y + w.z + 1e-5);
     float h = 0.0, used = 0.0; float3 tilt = float3(0.0);
     for (int i = 0; i < 3; ++i) {
         if (w[i] < 0.05) continue;
         float2 uv = (i == 0 ? float2(wp.y, -wp.z) : i == 1 ? float2(wp.x, -wp.z) : wp.xy) / CN_TS;
-        float2 du = (i == 0 ? dx.yz : i == 1 ? dx.xz : dx.xy) / CN_TS, dv = (i == 0 ? dy.yz : i == 1 ? dy.xz : dy.xy) / CN_TS;
+        float2 du = (i == 0 ? float2(dx.y, -dx.z) : i == 1 ? float2(dx.x, -dx.z) : dx.xy) / CN_TS, dv = (i == 0 ? float2(dy.y, -dy.z) : i == 1 ? float2(dy.x, -dy.z) : dy.xy) / CN_TS;
         float4 a = hexTileGrad(u_matNormalArray, float(MAT_LAYER_ROCK), uv, du, dv, 1.0, true, float4(0.5, 0.5, 0.5, 0.31), 5.0);   // 0.31 = the scan's mean height; mip 5 low-pass removed so no hex cell is tonally different
         float2 t = a.rg * 2.0 - 1.0;
         tilt += (i == 0 ? float3(0.0, t.x, t.y) : i == 1 ? float3(t.x, 0.0, t.y) : float3(t.x, t.y, 0.0)) * w[i];
@@ -168,11 +172,16 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
     // TERRAIN-NORMAL-UNIFORM: colour classes that merely failed the grass/dirt thresholds (sand hue drift) land here on FLAT ground; there the
     // cliff-like contrast halves so the rock class does not stand out against sand. Slopes keep the full contrast.
     float contrast = lerp(0.5, 1.0, smoothstep(0.95, 0.75, abs(macroN.z)));
+#ifdef TERRAIN_COMPATIBILITY
+    color *= lerp(1.0, lerp(1.0, (0.78 + 0.44 * h) * (0.9 + 0.2 * wpn_value(wp.xy / 900.0)), contrast), weight);
+    N = normalize(lerp(N, normalize(macroN + tilt * 0.4 * uT.normalSlopeStrength), weight * 0.8));
+#else
     float toneK = (uT.groundRockLook & 8) != 0 ? 0.4 : 1.0;      // GroundRockLook bit 8: flatter tone (less blotchy contrast)
     float reliefK = (uT.groundRockLook & 16) != 0 ? 0.45 : 1.0;  // GroundRockLook bit 16: flatter relief (smoother surface)
     float toneMul = lerp(1.0, (0.78 + 0.44 * h) * (0.9 + 0.2 * wpn_value(wp.xy / 900.0)), toneK);
     color *= lerp(1.0, lerp(1.0, toneMul, contrast), weight);   // macro variation + cliff-like contrast
     N = normalize(lerp(N, normalize(macroN + tilt * 0.4 * uT.normalSlopeStrength * reliefK), weight * 0.8));
+#endif
 }
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
     float cb = cliffRockWeight(abs(macroN.z));
@@ -185,8 +194,8 @@ void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blo
         if (wi < 0.05) continue;
         // X plane: (y, -z); Y plane: (x, -z); Z plane: (x, -y). Image rows run top-down, so v = -up keeps the scan upright.
         float2 uv  = (i == 0 ? float2(wp.y, -wp.z) : i == 1 ? float2(wp.x, -wp.z) : float2(wp.x, -wp.y)) / CR_TS;
-        float2 du  = (i == 0 ? wpDx.yz : i == 1 ? wpDx.xz : wpDx.xy) / CR_TS;
-        float2 dv  = (i == 0 ? wpDy.yz : i == 1 ? wpDy.xz : wpDy.xy) / CR_TS;
+        float2 du  = (i == 0 ? float2(wpDx.y, -wpDx.z) : i == 1 ? float2(wpDx.x, -wpDx.z) : float2(wpDx.x, -wpDx.y)) / CR_TS;
+        float2 dv  = (i == 0 ? float2(wpDy.y, -wpDy.z) : i == 1 ? float2(wpDy.x, -wpDy.z) : float2(wpDy.x, -wpDy.y)) / CR_TS;
         float4 a = hexTileGrad(u_concreteDetail, 2.0, uv, du, dv, HEX_ROT_CLIFF, false, float4(0.5));
         float4 b = hexTileGrad(u_concreteDetail, 3.0, uv, du, dv, HEX_ROT_CLIFF, true, float4(0.5, 0.5, 0.5, 0.85));
         float2 t = float2(b.x * 2.0 - 1.0, b.y * 2.0 - 1.0);   // GL normal: +y = image up = world up (or north on the Z plane)
@@ -209,7 +218,7 @@ void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blo
         float o = 160.0 * uT.atlasOneOverWorldUnits;
         tone = 0.25 * (u_colormap.SampleLevel(c + float2(o, o), 0.0).rgb + u_colormap.SampleLevel(c + float2(-o, o), 0.0).rgb
                      + u_colormap.SampleLevel(c + float2(o, -o), 0.0).rgb + u_colormap.SampleLevel(c + float2(-o, -o), 0.0).rgb);
-        tone *= cliffDelightGain(dot(tone, float3(0.299, 0.587, 0.114)), mv_cliffRefLuma);
+        tone *= cliffDelightGain(dot(tone, float3(0.299, 0.587, 0.114)), cliffToneReferenceLuma());
     }
     float tl = dot(tone, float3(0.299, 0.587, 0.114));
     tone = lerp(lerp(float3(tl), tone, 0.6), float3(uT.tintRockR, uT.tintRockG, uT.tintRockB) * (tl / max(dot(float3(uT.tintRockR, uT.tintRockG, uT.tintRockB), float3(0.299, 0.587, 0.114)), 0.05)), 0.3) * 0.85;

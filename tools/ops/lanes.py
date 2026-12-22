@@ -42,7 +42,8 @@ PROOF_PATH = re.compile(
     r"(?<![\w/:.])(?:[A-Za-z]:[\\/]|\./)?(?:[\w.-]+[\\/])+[\w.-]+\.(?:log|txt|json|jsonl|png|csv|etl|md|mp4)\b")
 PERF = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|\u00b5s|us|fps|FPS)\b")
 PERF_CLAIM = re.compile(r"MEASURED|measured|median|\bmean\b|\bp9[59]\b")
-QUIET = re.compile(r"quiet[- ]host|timing-results|timing record|timing[- ]queue|mc2_\d+-[0-9a-f]{16,}|run id", re.I)
+QUIET = re.compile(r"quiet[- ]host|timing-results|timing record|timing[- ]queue|mc2_\d+-[0-9a-f]{16,}|run id"
+                   r"|\bcontended\b", re.I)   # owner 12-17: a number labelled CONTENDED is an honest warning, not an unverified claim
 LAUNCHED = re.compile(r'^(\d\d):(\d\d)\b.*?(?:\bLANE\s+)?\b([a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d+)\s+LAUNCHED\b')
 
 

@@ -109,3 +109,15 @@ TEST_CASE("LogisticsUI/missing panel suppresses only its own composite") {
     bay.drawPreviewToPanel(0, 0, 1, 1);
     CHECK(bay.composites == 3);   // the presented fit frame does (the backdrop)
 }
+
+#include "../../code/save_delete_target.h"
+TEST_CASE("LogisticsUI/save delete resolves the typed name to the stored save") {
+    const std::vector<std::string> saves = {"Alpha", "BetaSave"};
+    CHECK_FALSE(mc2::save_delete::resolve("Gamma", saves).has_value());
+    CHECK_FALSE(mc2::save_delete::resolve("", saves).has_value());
+    CHECK_FALSE(mc2::save_delete::resolve("Alph", saves).has_value());
+    auto r = mc2::save_delete::resolve("betasave", saves);
+    REQUIRE(r.has_value());
+    CHECK(*r == "BetaSave"); // removal path and prompt use the on-disk case
+    CHECK_FALSE(mc2::save_delete::resolve("Gamma", {}).has_value());
+}

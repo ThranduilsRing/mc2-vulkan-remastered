@@ -16,6 +16,7 @@ inline constexpr int BASE_BITS = 9;
 inline constexpr int MAX_BIT_INDEX = (1 << BASE_BITS);
 constexpr unsigned int NO_RAM_FOR_LZ_DECOMP = 0xCBCB0002;
 
+#include <climits>
 #include <zlib.h>
 
 using MemoryPtr = unsigned char*;
@@ -24,71 +25,15 @@ using MemoryPtr = unsigned char*;
 #include"gameos.hpp"
 #include<string.h>
 
-//-------------------------------------------------------------------------------
-// zlib-inflate path (used by OUR writer since the LINUX_BUILD LZCompress is zlib deflate).
-// Returns 0 on any failure so caller can fall back to classic-LZW.
-// destMax bounds the total bytes written to dest; if the stream would exceed it,
-// the function returns 0 (treated as failure so the 3-arg caller falls back to
-// classic-LZW, and the 4-arg caller surfaces the truncation to its own caller).
-static size_t LZDecompZlib_(MemoryPtr dest, MemoryPtr src, size_t srcLen, size_t destMax)
+// The current writer emits zlib streams. Legacy archives can still use LZW.
+static size_t LZDecompZlib_(MemoryPtr output, MemoryPtr input, size_t size, size_t capacity)
 {
-    const int CHUNK = 16384;
-    int ret;
-    unsigned have;
-    z_stream strm;
-    unsigned char in[CHUNK];
-    unsigned char out[CHUNK];
-
-    strm.zalloc = Z_NULL;
-    strm.zfree = Z_NULL;
-    strm.opaque = Z_NULL;
-    strm.avail_in = 0;
-    strm.next_in = Z_NULL;
-    ret = inflateInit(&strm);
-    if (ret != Z_OK)
+    if (size > ULONG_MAX || capacity > ULONG_MAX)
         return 0;
 
-    size_t len_left = srcLen;
-    MemoryPtr dataptr = src;
-    size_t out_size = 0;
-    MemoryPtr destStart = dest;
-    do {
-        strm.avail_in = static_cast<uInt>(len_left>CHUNK ? CHUNK : len_left);
-        memcpy(in, dataptr, strm.avail_in);
-        dataptr += strm.avail_in;
-        len_left -= strm.avail_in;
-
-        if (strm.avail_in == 0)
-            break;
-        strm.next_in = in;
-
-        do {
-            strm.avail_out = CHUNK;
-            strm.next_out = out;
-
-            ret = inflate(&strm, Z_NO_FLUSH);
-            if (ret == Z_STREAM_ERROR) { inflateEnd(&strm); return 0; }
-            switch (ret) {
-                case Z_NEED_DICT:
-                    ret = Z_DATA_ERROR;
-                case Z_DATA_ERROR:
-                case Z_MEM_ERROR:
-                    inflateEnd(&strm);
-                    return 0;
-            }
-
-            have = CHUNK - strm.avail_out;
-            if (out_size + have > destMax) { inflateEnd(&strm); return 0; }
-            memcpy(dest, out, have);
-            dest += have;
-            out_size += have;
-
-        } while (strm.avail_out == 0);
-    } while (ret != Z_STREAM_END);
-
-    (void)inflateEnd(&strm);
-    (void)destStart;
-    return ret == Z_STREAM_END ? out_size : 0;
+    auto decoded = static_cast<uLongf>(capacity);
+    const auto status = uncompress(output, &decoded, input, static_cast<uLong>(size));
+    return status == Z_OK ? decoded : 0;
 }
 
 //-------------------------------------------------------------------------------

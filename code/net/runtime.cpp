@@ -25,11 +25,13 @@
 #include <utility>
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
+#include "Platform/Process.hpp"
 #endif
 
 namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
+std::uint32_t rosterTargetCount = 0;
 bool explicitUserDirectory = false, ownsUserDirectory = false;
 std::filesystem::path previousUserDirectory;
 void restoreUserDirectory() {
@@ -66,8 +68,13 @@ std::chrono::steady_clock::time_point began;
 std::chrono::steady_clock::time_point lastProgress;
 struct ScriptOrder { sim::Tick tick; std::uint32_t mover; std::string verb; float x = 0, y = 0; std::uint32_t target = 0; };
 std::vector<ScriptOrder> scripted;
+GroupLookup groupLookup;
 std::size_t nextScript = 0;
 std::uint64_t forcedDesyncTick = 0;
+std::uint64_t lastHashTick = 0;
+bool terminalWritten = false;
+std::string lastObjectiveRow;
+bool endRowWritten = false;   // survives endMission(): the headless quit check runs after the mission is torn down
 std::uint32_t delayMs = 0;
 struct DelayedPacket { std::chrono::steady_clock::time_point due; save::Bytes bytes; };
 std::deque<DelayedPacket> delayed;
@@ -137,9 +144,15 @@ std::string matchCacheBase() {
     const auto text = (userDirectory / "cache").generic_u8string();
     return std::string(text.begin(), text.end());
 }
+#ifdef MC2_NET_RUNTIME_TESTS
+// Test-only fault hooks: the mount and mid-batch read catches in pumpLobby cannot be reached with a never-opened Session.
+bool testMountThrows = false, testReadThrows = false;
+const char* const testHookText = "test hook: simulated failure";
+#endif
 void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
 #ifdef MC2_NET_RUNTIME_TESTS
     (void)total;
+    if (testReadThrows && !files.empty()) throw std::runtime_error(testHookText);
     files.emplace(entry.key, save::Bytes{});
 #else
     graphics::pump_loading_events();
@@ -194,6 +207,7 @@ void useMatchData(Session& transport, Identity& identity) {
     matchDataMounted = true;
 #else
     (void)transport; (void)identity;
+    if (testMountThrows) throw std::runtime_error(testHookText);
 #endif
 }
 void flushOutgoing() {
@@ -224,6 +238,20 @@ void checkError() {
 void scriptOrders() {
     while (nextScript < scripted.size() && scripted[nextScript].tick <= gate->completed()) {
         const auto& row = scripted[nextScript++];
+        if (row.verb == "gmove") {   // group order: the mover column is the commander group; recipients come from the group, not the roster
+            if (!groupLookup) fail("script group lookup unavailable");
+            sim::OrderEnvelope g;
+            g.recipients = groupLookup(row.mover);
+            if (g.recipients.empty()) fail("script group is empty");
+            g.payload.origin = sim::OrderOrigin::Player;
+            g.payload.kind = sim::OrderKind::MoveToPoint;
+            auto& move = g.payload.move.emplace();
+            move.wayPath.points = {{row.x, row.y, 0}};
+            move.wayPath.mode = {sim::TravelMode::Slow};
+            if (!submitScriptOrder(std::move(g), playerSubmit)) fail("script group order could not enter mission order path");
+            trace << "GROUP slot=" << localSlot() << " group=" << row.mover << " move\n" << std::flush;
+            continue;
+        }
         if (row.mover >= roster.size()) fail("script mover index out of range");
         sim::OrderEnvelope e;
         e.recipients = {roster[row.mover]};
@@ -240,14 +268,24 @@ void scriptOrders() {
             move.wayPath.points = {{row.x, row.y, 0}};
             move.wayPath.mode = {sim::TravelMode::Slow};
         }
-        if (row.verb == "attack") {
+        // "hunt" is "attack" for a long scripted run: a target already dead (or a mover that cannot take the order) is skipped, not fatal.
+        // The sim is identical on both peers, so the owner skips the same row at the same tick.
+        const bool hunt = row.verb == "hunt";
+        if (row.verb == "attack" || hunt) {
             e.payload.kind = sim::OrderKind::AttackObject;
             if (!targetLookup) fail("script target lookup unavailable");
             e.payload.target = targetLookup(row.target);
-            if (!e.payload.target) fail("script attack target unavailable");
+            if (!e.payload.target) {
+                if (!hunt) fail("script attack target unavailable");
+                trace << "HUNT_SKIP " << row.tick << ' ' << row.mover << ' ' << row.target << " target gone\n" << std::flush;
+                continue;
+            }
             e.payload.attack.emplace().pursue = true;
         }
-        if (!submitScriptOrder(std::move(e), playerSubmit)) fail("script order could not enter mission order path");
+        if (!submitScriptOrder(std::move(e), playerSubmit)) {
+            if (!hunt) fail("script order could not enter mission order path");
+            trace << "HUNT_SKIP " << row.tick << ' ' << row.mover << ' ' << row.target << " order refused\n" << std::flush;
+        }
     }
 }
 }
@@ -267,6 +305,9 @@ void configure(int argc, char** argv) {
             const bool given = i + 1 < argc && argv[i + 1][0] != '-';
             endpoint = endpointArgument(hosting, given ? std::optional<std::string_view>(argv[i + 1]) : std::nullopt);
             if (given) ++i;
+        } else if (arg == "--mp-roster") {
+            if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
+            rosterTargetCount = static_cast<std::uint32_t>(std::clamp(std::atoi(argv[++i]), 0, 16));
         } else if (arg == "--mp-user-dir") {
             if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
             if (!ownsUserDirectory) explicitUserDirectory = true;
@@ -294,10 +335,10 @@ void configure(int argc, char** argv) {
                 if (!(input >> delayMs) || delayMs > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
                 continue;
             }
-            if ((row.verb != "move" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack") ||
-                (row.verb == "move" && !(input >> row.x >> row.y)) ||
-                (row.verb == "attack" && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
-                throw std::runtime_error("invalid MP script (tick mover move x y | stop | attack target-part)");
+            if ((row.verb != "move" && row.verb != "stop" && row.verb != "reject" && row.verb != "attack" && row.verb != "hunt" && row.verb != "gmove") ||
+                ((row.verb == "move" || row.verb == "gmove") && !(input >> row.x >> row.y)) ||
+                ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
+                throw std::runtime_error("invalid MP script (tick mover move x y | stop | attack target-part | hunt target-part)");
             scripted.push_back(row);
         }
     }
@@ -337,8 +378,9 @@ void endMission() {
     missionHandshakePending = fromLobby = false;
     closeLobby();
     lobbyBegan = began = lastProgress = {};
-    scripted.clear();
+    scripted.clear(); groupLookup = nullptr;
     nextScript = forcedDesyncTick = delayMs = 0;
+    lastHashTick = 0; terminalWritten = false; lastObjectiveRow.clear();
     if (trace.is_open()) trace.close();
     trace.clear();
     coopOpen = missionRunning = false;
@@ -379,6 +421,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         prepareLobbyDirectory();
         lobbyIdentity = Identity{executableHash(), {}, "lobby", 0};
         lobbyIdentity.syncData = true;
+        lobbyIdentity.roster = rosterTargetCount;
         lobbyEntries = simEntries();
         if (lobbyEntries.empty()) fail("simulation manifest is empty");
         endpoint = address;
@@ -398,6 +441,12 @@ void readLobbyBatch(std::chrono::milliseconds budget) {
     while (lobbyReadIndex < lobbyEntries.size() &&
            (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < budget))
         readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes);
+}
+bool lobbyDataReady(const Session& transport) {
+#ifdef MC2_NET_RUNTIME_TESTS
+    if (testMountThrows) return true;
+#endif
+    return transport.dataReady();
 }
 void pumpLobby() {
     if (lobbyReading) {
@@ -421,7 +470,7 @@ void pumpLobby() {
         }
     }
     if (!lobbyTransport || lobby.started) return;
-    if (!matchDataMounted && lobbyTransport->dataReady()) {
+    if (!matchDataMounted && lobbyDataReady(*lobbyTransport)) {
         // mountMatchData re-hashes the cache and throws when a file changed: a lobby error, not an uncaught exception.
         try { useMatchData(*lobbyTransport, lobbyIdentity); }
         catch (const std::exception& error) {
@@ -483,6 +532,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; return; }
     if (missionRunning) fail("MP mission already active");
     missionRunning = true;
+    lastHashTick = 0; terminalWritten = endRowWritten = false; lastObjectiveRow.clear();
     if (!fromLobby) origin = MissionOrigin::CommandLine;
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
@@ -492,6 +542,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     Identity identity = fromLobby ? lobbyIdentity : Identity{executableHash(), {}, {}, 0};
     identity.mission = mission;
     identity.seed = seed;
+    identity.roster = rosterTargetCount; // both peers must top up the same roster (checkHello refuses a mismatch)
     SimFiles files;
     if (!fromLobby) {
         files = readSimFiles();
@@ -532,6 +583,8 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     }
     std::fprintf(stderr, "Multiplayer: slot=%u mission=%s seed=%u awaiting peer\n", localSlot(), identity.mission.c_str(), seed);
 }
+std::uint32_t rosterTarget() { return rosterTargetCount; }
+void setGroupLookup(GroupLookup lookup) { groupLookup = std::move(lookup); }
 void setRoster(std::vector<sim::ObjectRef> initial, std::vector<std::uint32_t> watchIds) {
     if (initial.size() != watchIds.size()) fail("MP roster identity mismatch");
     roster = std::move(initial); rosterWatchIds = std::move(watchIds);
@@ -547,6 +600,12 @@ void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t t
 bool owns(sim::ObjectRef ref, std::uint32_t slot) {
     const auto found = std::ranges::find(roster, ref);
     return moverOwner(static_cast<std::uint32_t>(found - roster.begin()), static_cast<std::uint32_t>(roster.size()), found != roster.end()) == slot;
+}
+bool selectable(std::uint32_t watchId) {
+    // Presentation-only: the other player's lance stays visible but never takes this peer's selection (the sim never reads it).
+    const auto found = std::ranges::find(rosterWatchIds, watchId);
+    if (found == rosterWatchIds.end()) return true;
+    return owns(roster[static_cast<std::size_t>(found - rosterWatchIds.begin())], localSlot());
 }
 bool submitLocal(sim::OrderEnvelope envelope) {
     for (auto ref : envelope.recipients) if (!owns(ref, localSlot())) return false;
@@ -666,12 +725,24 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
     trace << "H " << tick;
     for (auto h : wireHash) trace << ' ' << std::hex << h;
     trace << std::dec << '\n' << std::flush;
+    lastHashTick = tick;
     gate->finishTick(wireHash);
     lastProgress = std::chrono::steady_clock::now();
     if (tick % 300 == 0) trace << "NETWORK tick=" << tick << " rtt_ms=" << session->rtt()
         << " jitter_ms=" << session->jitter() << '\n' << std::flush;
     flushOutgoing();
     checkError();
+}
+bool missionOver() { return endRowWritten; }
+void objectiveRow(std::string_view statuses) {
+    if (!enabled || !trace.is_open() || statuses == lastObjectiveRow) return;
+    lastObjectiveRow = statuses;
+    trace << "OBJ " << nextTick() << ' ' << statuses << '\n' << std::flush;
+}
+void missionEnded(bool won) {
+    if (!enabled || !trace.is_open() || terminalWritten || lastHashTick == 0) return;
+    terminalWritten = endRowWritten = true;
+    trace << "T " << lastHashTick << (won ? " Won" : " Lost") << '\n' << std::flush;
 }
 #ifdef MC2_NET_RUNTIME_TESTS
 namespace {
@@ -745,12 +816,66 @@ void testLobbyPeerLoss() {
     closeLobby();
     lobbyBegan = {};
 }
+void testLobbyMountFailure() {
+    const auto previous = userDirectory;
+    std::vector<save::Bytes> sent;
+    lobbyTransport = std::make_unique<RecordedSession>(sent);
+    lobbyBegan = std::chrono::steady_clock::now();
+    previousUserDirectory = previous;
+    userDirectory = previous / "mp-test-redirect";
+    ownsUserDirectory = true;
+    matchDataMounted = false;
+    testMountThrows = true;
+    pumpLobby();
+    testMountThrows = false;
+    CHECK(lobby.error == testHookText);
+    CHECK_FALSE(lobbyTransport);
+    CHECK_FALSE(lobbyConnected());
+    CHECK_FALSE(lobbyReading);
+    CHECK_FALSE(matchDataMounted);
+    CHECK_FALSE(ownsUserDirectory);
+    CHECK(userDirectory == previous);
+    pumpLobby();
+    CHECK(lobby.error == testHookText);
+    CHECK_FALSE(lobbyTransport);
+    CHECK(userDirectory == previous);
+    closeLobby();
+    lobbyBegan = {};
+    userDirectory = previous;
+}
+void testLobbyReadFailure() {
+    const auto previous = userDirectory;
+    previousUserDirectory = previous;
+    userDirectory = previous / "mp-test-redirect";
+    ownsUserDirectory = true;
+    for (unsigned i = 0; i != 20; ++i) { vfs::Entry e; e.key = "data/objects/file" + std::to_string(i) + ".csv"; lobbyEntries.push_back(e); }
+    lobbyFiles.clear(); lobbyReadIndex = lobbyReadBytes = 0;
+    lobbyReading = true;
+    lobbyBegan = std::chrono::steady_clock::now();
+    testReadThrows = true;
+    pumpLobby();
+    testReadThrows = false;
+    CHECK(lobby.error == testHookText);
+    CHECK_FALSE(lobbyReading);
+    CHECK(lobbyEntries.empty());
+    CHECK(lobbyFiles.empty());
+    CHECK_FALSE(lobbyTransport);
+    CHECK_FALSE(ownsUserDirectory);
+    CHECK(userDirectory == previous);
+    closeLobby();
+    lobbyBegan = {};
+    userDirectory = previous;
+}
+// Per-process scratch names: concurrent unit runs (merges, lanes) must not share a test directory.
+static std::string testScratch(std::string_view name) {
+    return std::string(name) + "-" + std::to_string(mc2::platform::ProcessId());
+}
 void testUserDirectoryLifecycle() {
     const auto previous = userDirectory;
     const auto previousExe = executable;
     const auto previousExplicit = explicitUserDirectory;
     explicitUserDirectory = false;
-    const auto root = std::filesystem::current_path() / "net-directory-test";
+    const auto root = std::filesystem::current_path() / testScratch("net-directory-test");
     std::filesystem::create_directories(root);
     struct Cleanup {
         std::filesystem::path previous, exe, root, cwd;
@@ -873,9 +998,46 @@ void testUserDirectoryLifecycle() {
         CHECK(userDirectory == explicitDir);
     }
 }
+void testTerminalRow() {
+    const auto previous = userDirectory;
+    userDirectory = std::filesystem::temp_directory_path() / testScratch("mc2-mp-terminal-row-test");
+    std::filesystem::create_directories(userDirectory);
+    struct Cleanup {
+        std::filesystem::path previous;
+        ~Cleanup() { endMission(); std::filesystem::remove_all(userDirectory); userDirectory = previous; }
+    } cleanup{previous};
+    const auto rows = [] {
+        trace.flush();
+        std::ifstream in(userFile("session.trace")); // path-audit: loose-only (MP proof user dir)
+        std::vector<std::string> out;
+        for (std::string line; std::getline(in, line);) out.push_back(line);
+        return out;
+    };
+    const auto open = [] {
+        origin = MissionOrigin::CommandLine; enabled = true; missionRunning = true;
+        lastHashTick = 0; terminalWritten = endRowWritten = false;
+        trace.open(userFile("session.trace"), std::ios::trunc);
+    };
+    open();
+    missionEnded(true); CHECK(rows().empty()); CHECK_FALSE(missionOver()); // No hash row yet: no T row.
+    lastHashTick = 2; // As stateHashes leaves it after the H row of tick 2.
+    missionEnded(false); missionEnded(true); // The second call is ignored.
+    REQUIRE(rows().size() == 1);
+    CHECK(rows()[0] == "T 2 Lost");
+    CHECK(missionOver());
+    endMission();
+    CHECK(missionOver()); // The headless quit check runs after the mission is torn down.
+    CHECK_FALSE(terminalWritten); CHECK(lastHashTick == 0); // Reset across missions.
+    open(); lastHashTick = 1; missionEnded(true);
+    REQUIRE(rows().size() == 1);
+    CHECK(rows()[0] == "T 1 Won");
+    endMission();
+    missionEnded(true); // Not enabled: nothing is written.
+    CHECK_FALSE(trace.is_open());
+}
 void testMissionLifecycle() {
     const auto previousDirectory = userDirectory;
-    userDirectory = std::filesystem::current_path() / "net-runtime-test";
+    userDirectory = std::filesystem::current_path() / testScratch("net-runtime-test");
     std::filesystem::create_directories(userDirectory);
     struct Cleanup {
         std::filesystem::path previous;

@@ -12,7 +12,7 @@
 #include"cmponent.h"
 #include"paths.h"
 #include"warrior.h"
-#include"../resource.h"
+#include"../res/resource.h"
 #include <cstdlib>
 #include"team.h"
 #include"mech.h"
@@ -39,6 +39,6 @@ extern CPrefs prefs;
 extern long SaveGameVersionNumber;
 
 // Free functions defined in the split pieces.
-void decryptFile (mc2::czstring inputFile, mc2::czstring outputFile);
+bool decryptFile (mc2::czstring inputFile, mc2::czstring outputFile);
 
 #endif // LOGISTICSDATA_INTERNAL_H

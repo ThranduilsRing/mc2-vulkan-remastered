@@ -1329,6 +1329,8 @@ long TerrainObject::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 					curDamage = type->getDamageLevel();
 					setStatus(OBJECT_STATUS_DESTROYED);
 					setTangible(false);
+					if (staticFootprint.segment)
+						mc2::fmt::print_out("[COLLIDE v1] fence_destroyed pivot={:.1f},{:.1f}\n", position.x, position.y);
 
 					appearance->markLOS(true);
 					appearance->setObjStatus(OBJECT_STATUS_DESTROYED);
@@ -1434,6 +1436,33 @@ long TerrainObject::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 
 
 //---------------------------------------------------------------------------
+
+void TerrainObject::refreshStaticFootprint (void) {
+
+	const glm::vec3 pos = getPosition();
+	staticFootprint = mc2::collision::Footprint2{};
+	staticFootprint.pivotX = pos.x;
+	staticFootprint.pivotY = pos.y;
+	staticFootprint.extent = getExtentRadius();
+	// The cover vertices are rotated by the appearance's yaw: feed it the authoritative object yaw before extraction.
+	if (auto* objectAppearance = dynamic_cast<ObjectAppearance*>(appearance))
+		objectAppearance->rotation = rotation;
+	// Only TERRAINOBJECTs backed by a building appearance (fences); TreeAppearance reports no cover cells.
+	if (objectClass != TERRAINOBJECT || !appearance)
+		return;
+	short cellList[MAX_CELL_COORDS];
+	float worldXY[MAX_CELL_COORDS];
+	cellList[0] = MAX_CELL_COORDS;
+	glm::vec3 p = pos;
+	const long numCoords = appearance->calcCellsCovered(p, cellList, worldXY);
+	if (numCoords < 4)
+		return;
+	staticFootprint = mc2::collision::footprintFromPoints(std::span<const float>(worldXY, static_cast<size_t>(numCoords)), pos.x, pos.y, staticFootprint.extent);
+	static int s_logged = 0;
+	if (staticFootprint.segment && s_logged++ < 200)
+		mc2::fmt::print_out("[COLLIDE v1] fence_footprint name={} pivot={:.1f},{:.1f} a={:.1f},{:.1f} b={:.1f},{:.1f} halfw={:.2f} extent={:.1f}\n",
+			getName(), pos.x, pos.y, staticFootprint.ax, staticFootprint.ay, staticFootprint.bx, staticFootprint.by, staticFootprint.halfWidth, staticFootprint.extent);
+}
 
 void TerrainObject::calcCellFootprint (glm::vec3& pos) {
 

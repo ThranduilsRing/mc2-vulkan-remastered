@@ -31,5 +31,5 @@ struct AblModuleRecord {
 // from numOrderCalls (words are values above); prevState/state: findState by
 // saved names; returnVal: next execute computes it; debugger managers and
 // trace/step/traceEntry/traceExit: fresh init/debugger setup, not simulation;
-// runtimeFailed, lastRuntimeError, runtimeErrorRepeats: transient retry/quarantine state; a reloaded module starts clean and re-latches if it fails again.
+// quarantine: transient retry/quarantine state; a fresh or in-place restore starts clean and re-latches if it fails again.
 }

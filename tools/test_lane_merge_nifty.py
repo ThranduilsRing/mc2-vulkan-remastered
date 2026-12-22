@@ -1,5 +1,5 @@
 """Only --promote moves nifty: direct-merge refusal, promote tag, stage preflight."""
-from test_lane_merge import _branch, _load_module, _stage_fixture, _verdict, env, git  # noqa: F401
+from test_lane_merge import _branch, _load_module, _stage_fixture, _verdict, base_repo, env, git  # noqa: F401
 
 import pytest, subprocess  # noqa: E401
 

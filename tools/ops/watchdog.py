@@ -14,7 +14,7 @@ DETECT AND ALARM ONLY. The sole automatic actions: (a) `lanes.py poll`, (b) rest
 set without a valid lease (/workspace/filler/STOP.until or state/filler-pause.until) and no merge build ticket is queued, (c) start
 `main_red_alarm.py verify` (box build + unit + smoke-lite, the box's own lane admission; never a wide ninja) when main is UNVERIFIED, the
 box is reachable and no verify runs (single-flight lock state/main-verify.lock, 20 min cooldown between launches).
-This module never kills or stops a process, registers nothing with the OS and never touches Claude settings.
+This module never kills or stops a process, registers nothing with the OS and never touches Claude settings. (One exception, owner 12-15: the dispatcher pass it runs (dispatch.expire_merge) kills a merge session older than 45 min, by that session's own recorded pid.)
 """
 from __future__ import annotations
 
@@ -44,8 +44,9 @@ except ImportError:  # pragma: no cover - the live copy always finds main's scri
 CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
-    hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
-    qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, install_gc_gap_s=1800, install_gc_min_gap_s=300, install_gc_free_gb=80, install_gc_timeout=1500, orch_silent_s=1200, orch_reboot_grace_s=300,
+    hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "D:/", "E:/"],  # drive-path: ok
+    qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, install_gc_gap_s=1800, install_gc_min_gap_s=300, install_gc_free_gb=40, install_gc_timeout=1500, orch_silent_s=1200, orch_reboot_grace_s=300,
+    build_unexplained_window_s=4 * 3600,   # a cold/long build with no reason alarms for 4 h (or until acked)
 )
 # The orchestrator's own session transcripts (read only; nothing is ever written there).
 ORCH_DIR_DEFAULT = os.environ.get("MC2_ORCH_DIR", "C:/Users/Joe/.claude/projects/A--Games-mc2-opengl-src")  # drive-path: ok read-only liveness probe of the orchestrator transcripts
@@ -140,7 +141,7 @@ def run(argv, timeout, cwd=None, env=None):
         return None, f"launch failed: {ex}"
 
 
-PY = ["py", "-3"] if os.name == "nt" and shutil.which("py") else [sys.executable]
+PY = console_child.python_exe() if console_child else [sys.executable]   # never the py.exe launcher for a child (12-17 visible py.exe console)
 
 
 def tools_dir() -> Path:
@@ -198,6 +199,9 @@ def collect_lease(timeout=30) -> dict:
             "box_now": float(kv["NOW"]), "filler_log_mtime": float(kv["FILLERLOG"]) if kv.get("FILLERLOG", "").strip().isdigit() else None}
 
 
+SLOT_FULL_ROW = re.compile(r"^(slot\d+)\s+(\S.*?)\s{2,}(True|False)\s+(True|False)\s+(True|False)\s+(yes|no)\b(.*)$")   # == dispatch.SLOT_ROW
+
+
 def collect_slots(timeout=90) -> dict:
     rc, out = run(PY + [str(tools_dir() / "lane_slot.py"), "status"], timeout, cwd=str(MAIN_ROOT))
     if rc is None or rc != 0:
@@ -207,7 +211,11 @@ def collect_slots(timeout=90) -> dict:
         if re.match(r"slot\d", ln):   # not the header row
             free = ln[75:81].strip() == "yes"
             claim = ln[81:].strip()
-            slots.append({"slot": ln[:8].strip(), "free": free, "stale": "STALE:" in claim, "retiring": "RETIRING" in ln[8:75]})   # lane_slot marks a busy slot with no lane activity
+            row = {"slot": ln[:8].strip(), "free": free, "stale": "STALE:" in claim, "retiring": "RETIRING" in ln[8:75]}   # lane_slot marks a busy slot with no lane activity
+            m = SLOT_FULL_ROW.match(ln)
+            if m:   # 12-17 18:50: the dispatcher needs branch/claim to tell a merge session's slot from a lane's (stripped rows counted 8 PC lanes for 5)
+                row.update(branch=m[2].strip(), clean=m[3] == "True", merged=m[5] == "True", claim=m[7].strip())
+            slots.append(row)
             claim = claim.split("STALE:")[0].strip()
             if claim:
                 claims.append(claim.split()[0])
@@ -274,6 +282,55 @@ def collect_drives() -> dict:
         except OSError:
             continue
     return out
+
+
+def collect_ssd(p: Paths, now=None) -> dict:
+    """SSD-WEAR-1215: rolling 24 h bytes written per drive (tools/ops/ssd_writes.py); never raises."""
+    try:
+        import ssd_writes  # noqa: PLC0415
+        return ssd_writes.collect(p.state, now)
+    except Exception as ex:  # noqa: BLE001 - a broken reading is UNKNOWN, never a crashed pass
+        return {"err": f"ssd_writes failed: {type(ex).__name__}: {ex}", "over": {}}
+
+
+def collect_builds(p: Paths, now=None) -> dict:
+    """Owner 12-17 12:05: a cold build, or one over build_ledger.LONG_S wall, needs a reason. Rows of state/build-ledger.csv (scripts/build_ledger.py)
+    from the last BUILD_UNEXPLAINED_WINDOW_S with none -> {"rows": [...], "detail": ...}; never raises."""
+    try:
+        import build_ledger  # noqa: PLC0415
+        rows = build_ledger.unexplained(build_ledger.read_rows(p.state / "build-ledger.csv"), now or now_s(), CFG["build_unexplained_window_s"])
+        return {"rows": rows, "detail": build_ledger.alarm_detail(rows) if rows else ""}
+    except Exception as ex:  # noqa: BLE001 - a broken reading is UNKNOWN, never a crashed pass
+        return {"err": f"build ledger unreadable: {type(ex).__name__}: {ex}", "rows": []}
+
+
+GATE_HANG_WINDOW_S = 6 * 3600
+
+
+def collect_gate_hang(p: Paths, now: float) -> dict:
+    """Row silence watchdog records (scripts/row_watchdog.py -> state/gate-hang.jsonl) of the last 6 h; never raises."""
+    recent = []
+    for ln in (read_lines(p.state / "gate-hang.jsonl") or [])[-50:]:
+        try:
+            rec = json.loads(ln)
+            if now - datetime.fromisoformat(rec["t"]).timestamp() <= GATE_HANG_WINDOW_S:
+                recent.append(rec)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return {"recent": recent}
+
+
+def collect_pak_rewrite(p: Paths, now: float) -> dict:
+    """scripts/pak_pin.py records (state/pak-rewrite.jsonl) of the last 24 h: a refused or owner-token repack, or a pak off its pin."""
+    recent = []
+    for ln in (read_lines(p.state / "pak-rewrite.jsonl") or [])[-50:]:
+        try:
+            rec = json.loads(ln)
+            if now - datetime.fromisoformat(rec["t"]).timestamp() <= 24 * 3600:
+                recent.append(rec)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return {"recent": recent}
 
 
 def collect_main_red(timeout=360) -> dict:
@@ -352,13 +409,131 @@ def collect_hb(p: Paths, now=None) -> list:
     return out
 
 
+GUARD_ALARMS = ("slot_override_refused", "lane_zombie", "farm_refused", "laptop_mc2_refused", "tooling_push_red", "nightly_gate_refused")   # main_red_alarm push (tooling_push_red); scripts/slot_lock.alarm (lane_slot, dispatch, merge_run, ninja_build); farm_feeder.guard_alarm (farm_refused); laptop_gate (laptop_mc2_refused)
+GUARD_ALARM_TTL_S = 3600
+
+
+def collect_guard_alarms(p: Paths, now):
+    """{name: {"at", "detail", "n"}} for each hard-guard alarm that fired within GUARD_ALARM_TTL_S (state/guard-alarms/<name>.json)."""
+    out = {}
+    for name in GUARD_ALARMS:
+        try:
+            d = json.loads((p.state / "guard-alarms" / f"{name}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        at = float(d.get("at") or 0)
+        if now - at < GUARD_ALARM_TTL_S:
+            out[name] = {"at": at, "detail": str(d.get("detail") or ""), "n": sum(1 for h in d.get("hits") or [] if now - float(h.get("at") or 0) < GUARD_ALARM_TTL_S)}
+    return out
+
+
+SLOT_ROOT = os.environ.get("MC2_SLOT_ROOT", "A:/Games")  # drive-path: ok  (the live pool: <root>/mc2-slotNN)
+
+
+def _git_slot(path, *args, runner=None):
+    rc, out = (runner or run)(["git", "-C", str(path), *args], 20)
+    return rc, (out or "").strip()
+
+
+def collect_lane_slots(p: Paths, now, runner=None, alive=None):
+    """12-17 LIVE INVARIANT (owner 12:36 "add regression checks"; catches unknown paths too): every queue/running brief with a live pid and a pool
+    slot must find that slot's worktree on its own branch, or detached at a descendant of it (the lane's own detach). -> {"violations": [...]} with
+    slot, lane, expected, actual, and the reflog line plus the last state/slot-moves.log line (the post-checkout hook names the parent command)."""
+    try:
+        import slot_lock  # noqa: PLC0415
+    except ImportError as ex:
+        return {"err": f"slot_lock unimportable: {ex}", "violations": []}
+    out = []
+    moves = (read_lines(p.state / "slot-moves.log") or [])[-200:]
+    for name, h in slot_lock.running_briefs(p.ops):
+        key = slot_lock.slot_key(h.get("slot"))
+        try:
+            started = datetime.fromisoformat(h.get("started", "")).timestamp()
+        except ValueError:
+            started = h.get("_mtime", now)
+        if key is None or not slot_lock.pid_live(h.get("pid"), started, now, alive) or not str(h.get("pid") or "").strip().isdigit():
+            continue   # farm pool roots, dead lanes (the reaper's job) and launches still starting are not judged
+        path = Path(SLOT_ROOT) / f"mc2-{key}"
+        want = h.get("branch", "")
+        bad = None
+        if not path.is_dir():
+            bad = "worktree missing"
+        else:
+            rc, cur = _git_slot(path, "symbolic-ref", "--short", "-q", "HEAD", runner=runner)
+            if rc == 0 and cur:
+                if want and cur != want:
+                    bad = f"branch {cur}"
+            elif want and _git_slot(path, "merge-base", "--is-ancestor", want, "HEAD", runner=runner)[0] != 0:
+                bad = f"detached {_git_slot(path, 'rev-parse', '--short', 'HEAD', runner=runner)[1][:12]} (not a descendant of {want})"
+        if bad:
+            refl = _git_slot(path, "reflog", "-1", "--date=format:%H:%M:%S", "--format=%gd %gs", runner=runner)[1][:160] if path.is_dir() else ""
+            mv = next((m for m in reversed(moves) if f"mc2-{key}" in m), "")
+            out.append({"slot": key, "lane": name, "expected": want, "actual": bad, "reflog": refl, "move": mv[:240]})
+    return {"violations": out}
+
+
+CONSOLE_EXES = {"python.exe", "pythonw.exe", "py.exe", "pyw.exe", "cmd.exe", "conhost.exe"}
+OURS = re.compile(r"mc2-|mc2_|tools[\\/]ops|claudewatch|farm_feeder|detached_job|lane_slot|merge_run|dispatch\.py|watchdog\.py|claude", re.I)
+
+
+def _console_windows():
+    """[(pid, title)] of VISIBLE top-level console windows (ConsoleWindowClass; GetWindowThreadProcessId names the console's client process).
+    ctypes only: probing must never spawn a child (a child could itself flash a window)."""
+    if os.name != "nt":
+        return []
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+    u32 = ctypes.windll.user32
+    out = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(hwnd, _):
+        if u32.IsWindowVisible(hwnd):
+            cls = ctypes.create_unicode_buffer(64)
+            u32.GetClassNameW(hwnd, cls, 64)
+            if cls.value == "ConsoleWindowClass":
+                pid = wintypes.DWORD()
+                u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                title = ctypes.create_unicode_buffer(256)
+                u32.GetWindowTextW(hwnd, title, 256)
+                out.append((int(pid.value), title.value))
+        return True
+    u32.EnumWindows(proto(cb), 0)
+    return out
+
+
+def collect_visible_consoles(windows=None, describe=None):
+    """12-17 12:38 (owner: "still getting some python windows popping up"): every visible console window whose process is a python/py/cmd we
+    started (its command line or an ancestor's names our tooling). -> {"hits": ["pid exe: cmdline <- parent cmdline (title)"]}."""
+    try:
+        wins = _console_windows() if windows is None else windows
+    except Exception as ex:  # noqa: BLE001
+        return {"err": f"console probe failed: {ex}", "hits": []}
+
+    def real_describe(pid):
+        import psutil  # noqa: PLC0415
+        pr = psutil.Process(pid)
+        chain = [pr] + pr.parents()[:4]
+        return pr.name(), [" ".join(x.cmdline())[:200] for x in chain]
+    hits = []
+    for pid, title in wins:
+        try:
+            name, cmds = (describe or real_describe)(pid)
+        except Exception:  # noqa: BLE001 -- gone or access denied: not ours to judge
+            continue
+        if name.lower() in CONSOLE_EXES and any(OURS.search(c or "") for c in cmds):
+            hits.append(f"{pid} {name}: {cmds[0][:160]}" + (f" <- {cmds[1][:120]}" if len(cmds) > 1 else "") + f" (window '{title[:60]}')")
+    return {"hits": hits}
+
+
 def collect_merge_latency(p: Paths, mq, now):
     """READY -> pushed latency (tools/ops/merge_latency.py): today's median/max + open READY waits. -> {"line", "slow"} or None when unreadable."""
     try:
         if str(HERE) not in sys.path:
             sys.path.insert(0, str(HERE))
         import merge_latency  # noqa: PLC0415
-        ready = [x.strip() for x in (mq or []) if x.strip().startswith("READY") and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)]
+        import merge_queue  # noqa: PLC0415
+        ready = [e.raw for e in map(merge_queue.parse_line, mq or []) if e and e.launchable]
         line, slow = merge_latency.summary_line(p.ops, ready, now)
         return {"line": line, "slow": slow}
     except Exception as ex:  # noqa: BLE001 - a latency reading must never stop the watchdog
@@ -380,13 +555,18 @@ def collect_all(p: Paths, now=None) -> dict:
         "merge_lines": mq, "merge_hb": hb, "launch_backlog": len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]),
         "jobs": collect_jobs(p, now=now), "w135": (read_lines(p.w135) or [])[-600:], "drives": collect_drives(),
         "main_red": collect_main_red(), "orch": collect_orch(p, now=now), "hb": collect_hb(p, now=now),
-        "merge_latency": collect_merge_latency(p, mq, now),
+        "merge_latency": collect_merge_latency(p, mq, now), "ssd": collect_ssd(p, now), "builds": collect_builds(p, now),
+        "guard_alarms": collect_guard_alarms(p, now), "lane_slots": collect_lane_slots(p, now),
+        "consoles": collect_visible_consoles(),
+        "gate_hang": collect_gate_hang(p, now), "pak_rewrite": collect_pak_rewrite(p, now),
     }
 
 
 # ---------------------------------------------------------------------------------------------- evaluation (pure)
 def open_merge_items(lines):
-    return [x for x in (lines or []) if x.strip() and not x.lstrip().startswith("#") and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)]
+    """Open merge-queue lines (READY or CLAIMED): the one parser is tools/ops/merge_queue.py."""
+    import merge_queue  # noqa: PLC0415
+    return [e.raw for e in map(merge_queue.parse_line, lines or []) if e and e.open]
 
 
 def merge_hb_mtime(p: Paths):
@@ -541,7 +721,11 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
     if sl.get("slots") is None:
         R.append(Result("pc_slot_free", "UNKNOWN", sl.get("err") or "no slot reading", probes=2))
     else:
-        free = [s["slot"] for s in sl["slots"] if s["free"]]
+        try:   # a free merge slot is no lane capacity (12-17 designation, scripts/slot_lock.py)
+            from slot_lock import MERGE_SLOTS as merge_slots  # noqa: PLC0415
+        except ImportError:
+            merge_slots = ("slot01", "slot02")
+        free = [s["slot"] for s in sl["slots"] if s["free"] and s["slot"] not in merge_slots]
         backlog_n = rd.get("launch_backlog", 0)
         R.append(Result("pc_slot_free", "ALARM" if free and backlog_n else None,
                         f"free {','.join(free)} while {backlog_n} launch-queue item(s) wait", min_age=CFG["slot_free_s"]))
@@ -626,9 +810,57 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
     if ml is not None:
         R.append(Result("merge_slow", "ALARM" if ml.get("slow") else None, "MERGE_SLOW: " + ml.get("line", "")))
 
+    # ---- hard guards (12-17): a refused slot override or a reaped zombie lane is an ALARM for an hour after it fires
+    ga = rd.get("guard_alarms")
+    if ga is not None:
+        for name in GUARD_ALARMS:
+            g = ga.get(name)
+            R.append(Result(name, "ALARM" if g else None, f"{name}: {g['n']}x in the last hour, last {datetime.fromtimestamp(g['at']).strftime('%H:%M')}: {g['detail'][:200]}" if g else ""))
+    vc = rd.get("consoles")
+    if vc is not None:   # 12-17 12:38: a python/py/cmd console of ours is visible on the owner's desktop
+        R.append(Result("visible_console", "ALARM" if vc.get("hits") else ("UNKNOWN" if vc.get("err") else None),
+                        ("; ".join(vc.get("hits") or []) or vc.get("err", ""))[:600]))
+    ls = rd.get("lane_slots")
+    if ls is not None:   # 12-17 live invariant: a live lane's slot HEAD is its branch (or its own detached descendant)
+        v = ls.get("violations") or []
+        R.append(Result("lane_slot_moved", "ALARM" if v else ("UNKNOWN" if ls.get("err") else None),
+                        "; ".join(f"{x['slot']} lane {x['lane']}: expected {x['expected'] or '?'}, actual {x['actual']}; reflog [{x['reflog']}]"
+                                  + (f"; moved by [{x['move']}]" if x.get("move") else "") for x in v)[:600] or ls.get("err", "")))
+
     # ---- drives
     low = {d: round(v, 1) for d, v in rd["drives"].items() if v < CFG["drive_floor_gb"]}
     R.append(Result("drive_space", "ALARM" if low else None, f"below {CFG['drive_floor_gb']} GB free: {low}", probes=2))
+
+    # ---- SSD wear (SSD-WEAR-1215): 24 h bytes written per drive over budget
+    ssd = rd.get("ssd")
+    if ssd is not None:
+        import ssd_writes  # noqa: PLC0415
+        if ssd.get("err") and not ssd.get("over"):   # a drive over budget still alarms when another drive's counter is missing
+            R.append(Result("ssd_writes", "UNKNOWN", ssd["err"], probes=2))
+        else:
+            R.append(Result("ssd_writes", "ALARM" if ssd.get("over") else None, ssd_writes.detail(ssd), probes=2))
+
+    # ---- cold or long builds with no reason (owner 12-17 12:05; scripts/build_ledger.py)
+    bu = rd.get("builds")
+    if bu is not None:
+        if bu.get("err"):
+            R.append(Result("build_unexplained", "UNKNOWN", bu["err"], probes=2))
+        else:
+            R.append(Result("build_unexplained", "ALARM" if bu.get("rows") else None, bu.get("detail", "")))
+
+    # ---- a merge/gate/pc_run row killed by the silence watchdog (owner 12-17 12:18: contracts checks fail/hang loudly)
+    gh = (rd.get("gate_hang") or {}).get("recent") or []
+    if "gate_hang" in rd:
+        R.append(Result("gate_hang", "ALARM" if gh else None,
+                        "GATE_HANG: " + "; ".join(f"row={r.get('row')} silent={r.get('silent')}s at {r.get('t')} ({r.get('where')}) log={r.get('log')}"
+                                                   for r in gh[-3:])))
+
+    # ---- pinned game paks (owner 12-17 12:08: never rewrite the game asset pak): a repack attempt or a pak off its pin
+    pr = (rd.get("pak_rewrite") or {}).get("recent") or []
+    if "pak_rewrite" in rd:
+        R.append(Result("pak_rewrite", "ALARM" if pr else None,
+                        "PAK_REWRITE: " + "; ".join(f"{r.get('kind')} {r.get('detail', '')[:160]} at {r.get('t')} target={r.get('target')}"
+                                                     for r in pr[-3:])))
 
     # ---- main red
     mr = rd["main_red"]
@@ -744,7 +976,11 @@ def apply(st: dict, results: list[Result], now: float, actions: dict, ack_events
     return lines, new_alarm
 
 
+CHECK_ALIASES = {"ember_idle": "openrouterfree_idle", "ember_starved": "openrouterfree_starved"}   # owner 12-17 19:03 rename: old keys still ack
+
+
 def ack(st: dict, check: str, now: float, note="") -> str:
+    check = CHECK_ALIASES.get(check, check)
     e = st.get("checks", {}).get(check)
     if not e or e.get("status") not in ("ALARM", "UNKNOWN"):
         return f"{check}: nothing to ack (status {e.get('status') if e else 'unknown check'})"
@@ -809,17 +1045,42 @@ def act_box_evict(p=None, now=None, probe=None):
     return bool(kv.get("A")), f"box evict {CFG['box_evict_gb']}: free {kv.get('B') or '?'} -> {kv.get('A') or '?'} GB"
 
 
-def act_install_gc(p=None, now=None, free_gb=None, runner=None):
-    """DISK-G-RCA-1211 fix 1: `lane_slot.py gc` (2 h TTL transient installs, 6 h others, never protected/in-use) every install_gc_gap_s (lease file
-    state/install-gc.until) and at once when G: is under install_gc_free_gb (still spaced install_gc_min_gap_s apart by state/install-gc.min.until,
-    so a drive that stays low is not hammered). -> (None, why) when skipped, else (ok, 'install gc freed X GB ...')."""
-    now = now or now_s()
-    if free_gb is None:
+def install_gc_triggers(floor_of=None, roots=None) -> list:
+    """[(drive, trigger GiB)] for every install root (lane_slot.install_roots(): F: merge/scratch, A: lane installs + seed). Brief 190: trigger at the
+    root's gc floor (= max(acquire floor, 30)) + 5 GiB, never below install_gc_free_gb (F: steady-state target, F-FLOOR-1217)."""
+    if floor_of is None or roots is None:
         try:
-            free_gb = shutil.disk_usage("G:/").free / 2**30  # drive-path: ok G: free-space probe for the install-gc low-disk trigger
-        except OSError:
-            free_gb = None
-    low = free_gb is not None and free_gb < CFG["install_gc_free_gb"]
+            if str(tools_dir()) not in sys.path:
+                sys.path.insert(0, str(tools_dir()))
+            import lane_slot  # noqa: PLC0415
+            floor_of, roots = floor_of or lane_slot.gc_floor, roots if roots is not None else lane_slot.install_roots()
+        except Exception:  # noqa: BLE001 lane_slot unimportable: the old F:-only probe
+            return [("D:", CFG["install_gc_free_gb"])]  # drive-path: ok F: (installs) fallback probe
+    out = {}
+    for r in roots:
+        drive = os.path.splitdrive(os.path.abspath(str(r)))[0].upper()
+        out[drive] = max(out.get(drive, 0), floor_of(r) + 5, CFG["install_gc_free_gb"])
+    return list(out.items())
+
+
+def _drive_free(drive):
+    try:
+        return shutil.disk_usage(drive + "/").free / 2**30
+    except OSError:
+        return None
+
+
+def act_install_gc(p=None, now=None, free_gb=None, runner=None, pruner=None, frees=None, triggers=None, drafts=None):
+    """DISK-G-RCA-1211 fix 1: `lane_slot.py gc` (2 h TTL transient installs, 6 h others, never protected/in-use) every install_gc_gap_s (lease file
+    state/install-gc.until) and at once when ANY install root's drive is under its trigger (install_gc_triggers: gc floor + 5 GiB; brief 190 added A:)
+    (still spaced install_gc_min_gap_s apart by state/install-gc.min.until, so a drive that stays low is not hammered).
+    `free_gb` (tests, legacy) = F:'s free space; `frees` = {drive: GiB}. -> (None, why) when skipped, else (ok, 'install gc freed X GB ...')."""
+    now = now or now_s()
+    triggers = install_gc_triggers() if triggers is None else triggers
+    if frees is None:
+        frees = {d: (free_gb if free_gb is not None and d in ("D:", "F:") else (None if free_gb is not None else _drive_free(d))) for d, _t in triggers}  # drive-path: ok F: legacy scalar
+    lows = [d for d, t in triggers if frees.get(d) is not None and frees[d] < t]
+    low = bool(lows)
     leases = [((p.state / "install-gc.min.until") if p else None, CFG["install_gc_min_gap_s"], True),
               ((p.state / "install-gc.until") if p else None, CFG["install_gc_gap_s"], False)]
     for lease, _gap, always in leases:
@@ -837,15 +1098,34 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None):
             lease.write_text(str(int(now + gap)), encoding="utf-8")
     script = tools_dir() / "lane_slot.py"
     rc, out = (runner or (lambda: run(PY + [str(script), "gc"], CFG["install_gc_timeout"])))()
+    pruned = ""
+    if pruner is None and runner is None:   # live tick: also prune leaked test scratch (2 h old) at the top of D:/mc2-tmp (12-17: ~600 dirs in 2 h)
+        try:
+            if str(tools_dir()) not in sys.path:
+                sys.path.insert(0, str(tools_dir()))
+            import scratch_reap  # noqa: PLC0415
+            pruner = lambda: scratch_reap.prune_test_scratch(hours=2.0, apply=True)[0]   # noqa: E731
+        except Exception:  # noqa: BLE001
+            pruner = None
+    if pruner is not None:
+        try:
+            pruned = f"; test scratch pruned {pruner()}"
+        except Exception as ex:  # noqa: BLE001
+            pruned = f"; test scratch prune failed: {ex}"
+    if drafts is None and runner is None:   # live tick: drop draft worktrees nobody needs (F-FLOOR-1217: 18 of them = 13 GB on F:)
+        drafts = lambda: run(PY + [str(HERE / "draft_feeder.py"), "gc"], 600)[1].count("dropped ")   # noqa: E731
+    if drafts is not None:
+        try:
+            pruned += f"; draft worktrees dropped {drafts()}"
+        except Exception as ex:  # noqa: BLE001
+            pruned += f"; draft gc failed: {ex}"
     m = re.search(r"gc freed ([\d.]+) GB in (\d+) dirs", out or "")
-    try:
-        after = shutil.disk_usage("G:/").free / 2**30  # drive-path: ok G: free-space probe for the install-gc report
-    except OSError:
-        after = None
     fmt = lambda v: "?" if v is None else f"{v:.0f}"   # noqa: E731
+    probe = (lambda d: frees.get(d)) if runner is not None else _drive_free   # tests: no live disk probe
+    drives = ", ".join(f"{d} free {fmt(frees.get(d))} -> {fmt(probe(d))} GB" for d, _t in triggers)
     if rc == 0 and m:
-        return True, f"install gc freed {m.group(1)} GB in {m.group(2)} dirs (G: free {fmt(free_gb)} -> {fmt(after)} GB{'; low-disk trigger' if low else ''})"
-    return False, f"install gc failed rc={rc}: {' '.join((out or '').split())[-160:]}"
+        return True, f"install gc freed {m.group(1)} GB in {m.group(2)} dirs ({drives}{'; low-disk trigger ' + '+'.join(lows) if low else ''}){pruned}"
+    return False, f"install gc failed rc={rc}: {' '.join((out or '').split())[-160:]}{pruned}"
 
 
 def act_proof_gc(p=None, now=None, launch=None):
@@ -874,20 +1154,23 @@ def act_dispatch(p, now=None, rd=None, step=None):
             step = dispatch.step
         rows = ((rd or {}).get("slots") or {}).get("slots") or []
         # no slot reading (missing/failed/empty): None makes the dispatcher read lane_slot itself; [] would mean "no slot is free" and idle silently
-        return step(p.ops, mode, now, slots=[{"slot": s["slot"], "free": bool(s.get("free")), "stale": bool(s.get("stale")), "retiring": bool(s.get("retiring"))} for s in rows] or None)
+        # only full rows (branch/claim/clean/merged, as dispatch.parse_slots): 12-17 18:50 stripped rows hid merge-session slots, so they counted
+        # as PC lanes (8 for 5 lanes + a merge) and a finished merge's slot was never released; a "(not created)" row is no slot at all
+        rows = [s for s in rows if "branch" in s]
+        return step(p.ops, mode, now, slots=[{**s, "free": bool(s.get("free")), "stale": bool(s.get("stale")), "retiring": bool(s.get("retiring"))} for s in rows] or None)
     except Exception as ex:  # noqa: BLE001 - a dispatcher fault must never stop the watchdog
         return False, f"dispatch failed: {type(ex).__name__}: {ex}"[:200]
 
 
 def act_usage(p, now=None, step=None):
-    """Free-capacity counter (tools/ops/usage_watch.py): writes state/USAGE.txt + usage-history.csv each tick, restarts a dead Ember runner once.
+    """Free-capacity counter (tools/ops/usage_watch.py): writes state/USAGE.txt + usage-history.csv each tick, restarts a dead openRouterFree runner once.
     -> ([(check, 'ALARM'|None, detail)], [AUTO lines]); fault-isolated like the other feeders."""
     try:
         import usage_watch  # noqa: PLC0415
         import dispatch  # noqa: PLC0415
 
         def spawn():
-            return dispatch.real_start(PY + ["ember_runner.py"], str(p.ops), usage_watch.EMBER / "runner.out")
+            return dispatch.real_start(PY + ["openrouterfree_runner.py"], str(p.ops), usage_watch.EMBER / "runner.out")
         return (step or usage_watch.step)(p.ops, now, run, pid_alive, lambda: usage_watch.spawn_ember_runner(spawn), py=" ".join(PY))
     except Exception as ex:  # noqa: BLE001 - a usage fault must never stop the watchdog
         return [], [f"usage failed: {type(ex).__name__}: {ex}"[:200]]
@@ -978,20 +1261,37 @@ def act_build_freeze_resume(p: Paths, now=None, created=None, resume=None, alive
         past, owner_gone = True, True
     if not (past or owner_gone):
         return None, ""
-    n = 0
+    n, failed = 0, []
     procs = rec.get("procs") or []
     for e in procs:
         try:
             pid, cr = int(e["pid"]), e.get("created")
-            if alive(pid, cr) and resume(pid):
+        except (KeyError, TypeError, ValueError):
+            continue                     # malformed entry: nothing to resume from it
+        try:
+            if not alive(pid, cr):
+                continue                 # gone or replaced: done
+            if resume(pid):
                 n += 1
-        except (KeyError, TypeError, ValueError, OSError):
+                continue
+        except OSError:
             pass
+        failed.append(e)                 # live and still suspended: keep it for the next pass (Astra #138)
+    why = 'past its deadline' if past else 'holder gone'
+    if failed:
+        try:
+            tmp = rec_path.with_suffix(".watchdog.tmp")
+            tmp.write_text(json.dumps(dict(rec, procs=failed)), encoding="utf-8")
+            os.replace(tmp, rec_path)
+        except OSError as ex:
+            return False, f"build-freeze '{rec.get('tag')}' {why}: resume FAILED for pids {[e.get('pid') for e in failed]} and the record could not be rewritten: {ex}"
+        return False, (f"build-freeze '{rec.get('tag')}' {why}: resumed {n}/{len(procs)} pids, resume FAILED for pids "
+                       f"{[e.get('pid') for e in failed]}; record kept, retried next pass")
     try:
         rec_path.unlink()
     except OSError:
         pass
-    return True, f"build-freeze '{rec.get('tag')}' {'past its deadline' if past else 'holder gone'}: resumed {n}/{len(procs)} pids, record cleared"
+    return True, f"build-freeze '{rec.get('tag')}' {why}: resumed {n}/{len(procs)} pids, record cleared"
 
 
 LANE_REPIN_EVERY_S = 30.0
@@ -1155,7 +1455,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     mr = st["checks"].get("main_red", {}).get("status")
     if mr in ("ALARM", "ACKED"):
         p.merge_block.write_text(st["checks"]["main_red"].get("detail", "main red"), encoding="utf-8")
-    elif p.merge_block.exists():
+    elif p.merge_block.exists() and mr == "OK":   # UNKNOWN / missing keeps the block until a positive verify (main_red_alarm check/accept/verify)
         p.merge_block.unlink()
     new = [ln for ln in lines if ln.startswith("ALARM")]
     if notify and new:

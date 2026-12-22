@@ -342,6 +342,124 @@ class CommittedTree(unittest.TestCase):
                 r.ROOT = old
 
 
+class BranchLines(unittest.TestCase):
+    """12-21 lane 909: terrain-cliff-displacement-s1 (a5b7b498d4) put 3 LG05 sites into vulkan_terrain_island_island.cpp (7 on main, 10 there), and the
+    refusal named code/mp_ui_guards.h, code/warrior_combat.cpp and mclib/csvfile.cpp, where only the older baseline differs."""
+    ISLAND, GUARDS = "GameOS/gameos/vulkan_terrain_island_island.cpp", "code/mp_ui_guards.h"
+    SITE = "void* find%d(int k) { if (!k) return nullptr; return tab[k]; }\n"
+
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.td, old = td.name, r.ROOT
+        r.ROOT = self.td
+        self.addCleanup(setattr, r, "ROOT", old)
+        _git(self.td, "init", "-q", "-b", "main")
+        self.write(self.ISLAND, 7)
+        self.write(self.GUARDS, 2)
+        self.write("mclib/csvfile.cpp", 3)
+        self.commit()
+        _git(self.td, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.main = self.head()
+        _git(self.td, "checkout", "-qb", "claude/lane")
+        res = r.scan_repo(["GameOS", "code", "mclib"], 1)
+        self.base = r.make_baseline(res, ["GameOS", "code", "mclib"])
+        self.base["files"][self.GUARDS]["LG05"] = 1                         # main moved a site here since the baseline was written
+        self.base["counts"]["code"]["LG05"] -= 1
+        self.base["counts"]["mclib"]["LG05"] += 1
+
+    def write(self, rel, sites, more=""):
+        f = os.path.join(self.td, rel)
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, "w", newline="\n") as fh:
+            fh.write("float x;\n" + "".join(self.SITE % n for n in range(sites)) + more)
+        _git(self.td, "add", rel)
+
+    def commit(self):
+        _git(self.td, "commit", "-qm", "c")
+
+    def head(self):
+        return r._git(["rev-parse", "HEAD"]).decode().strip()
+
+    def check(self, source="head", ref="origin/main"):
+        out = io.StringIO()
+        rc = r.check(r.scan_repo(self.base["dirs"], 1, source), self.base, out=out, diff=lambda: r.branch_diff(source, ref))
+        return rc, out.getvalue()
+
+    def test_the_refusal_names_the_added_lines_and_no_innocent_file(self):
+        self.write(self.ISLAND, 10, "--- not a header\n+++ nor this\n")
+        self.commit()
+        rc, out = self.check()
+        self.assertEqual(rc, 1)
+        self.assertIn("LG05 total: 12 -> 15 (+3)", out)
+        self.assertIn("this branch added 3 LG05 site(s) (merge base %s)" % self.main[:10], out)
+        self.assertIn("%s: 7 -> 10" % self.ISLAND, out)
+        self.assertEqual([n for n in range(1, 13) if "%s:%d\n" % (self.ISLAND, n) in out], [9, 10, 11])
+        self.assertNotIn(self.GUARDS, out)
+        self.assertNotIn("csvfile", out)
+
+    def test_every_source_and_a_new_or_moved_file(self):
+        _git(self.td, "mv", "mclib/csvfile.cpp", "mclib/csv.cpp")
+        self.write("code/new.cpp", 2)
+        for source in ("staged", "worktree"):
+            rc, out = self.check(source)
+            self.assertEqual(rc, 1)
+            self.assertIn("code/new.cpp: 0 -> 2", out)
+            self.assertIn("code/new.cpp:3\n", out)
+            self.assertNotIn("csv", out)
+
+    def test_a_branch_that_adds_none_keeps_the_old_text(self):
+        """lane_precheck.base_rot compares this output with main's own: a sentence more and an inherited red would be the lane's."""
+        self.base["counts"]["GameOS"]["LG05"] = 6                           # main itself is over
+        with_diff, without = self.check()[1], io.StringIO()
+        r.check(r.scan_repo(self.base["dirs"], 1), self.base, out=without)
+        self.assertEqual(with_diff, without.getvalue())
+        self.write("mclib/csvfile.cpp", 0)                                   # and moving code is not adding
+        self.write("code/moved.cpp", 3)
+        self.commit()
+        self.assertNotIn("this branch added", self.check()[1])
+
+    def test_no_main_ref_falls_back(self):
+        self.write(self.ISLAND, 10)
+        self.commit()
+        rc, out = self.check(ref="origin/nowhere")
+        self.assertEqual(rc, 1)
+        self.assertNotIn("this branch added", out)
+        self.assertIn(self.ISLAND, out)
+
+    def test_the_limits_do_not_depend_on_the_branch(self):
+        self.write(self.ISLAND, 9)
+        self.write("mclib/csvfile.cpp", 1)                                   # +2 -2: the total did not rise
+        self.commit()
+        self.assertEqual(self.check()[0], 0)
+
+    def test_a_strict_file_rise_names_the_added_read(self):
+        self.write("code/gates.cpp", 0, 'auto a = getenv("MC2_OLD");\n')
+        self.commit()
+        _git(self.td, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.base = r.make_baseline(r.scan_repo(self.base["dirs"], 1), self.base["dirs"])
+        self.write("code/gates.cpp", 0, 'auto b = getenv("MC2_NEW");\nauto a = getenv("MC2_OLD");\n')
+        self.commit()
+        rc, out = self.check()
+        self.assertEqual(rc, 1)
+        self.assertIn("LG19 code/gates.cpp: 1 -> 2", out)
+        self.assertIn("code/gates.cpp:2\n", out)
+        self.assertNotIn("code/gates.cpp:3\n", out)
+
+    def test_native_calls_name_their_lines(self):
+        self.write("code/input.cpp", 0, "void f() { SetCursorPos(1, 2); ClipCursor(0); }\n")
+        self.commit()
+        out, old = io.StringIO(), (sys.stdout, r.WIN32_BASE)
+        sys.stdout, r.WIN32_BASE = out, self.main
+        try:
+            rc = r.check_win32("head")
+        finally:
+            sys.stdout, r.WIN32_BASE = old
+        self.assertEqual(rc, 1)
+        self.assertIn("this branch added 2 win32 site(s)", out.getvalue())
+        self.assertIn("      code/input.cpp:2\n", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
 

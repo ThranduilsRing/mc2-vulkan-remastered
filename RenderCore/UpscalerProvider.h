@@ -6,9 +6,11 @@
 // VkImageUsageFlags / VkCommandBuffer on the Vulkan backend), so this header compiles in the offline unit tests.
 #pragma once
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <string_view>
+#include "TemporalInputs.h"
 
 namespace RenderCore {
 
@@ -161,6 +163,14 @@ inline IUpscalerProvider* effectiveUpscaler() { return effectiveUpscaler(upscale
 
 inline void releaseUpscalers(UpscalerRegistry& r = upscalerRegistry()) {
     for (int i = 0; i < r.count; ++i) r.providers[i]->releaseResources();
+}
+
+// Present owns the temporal-consumer registration that turns on the scene-feed jitter: moves it from `active` to `next`.
+inline void switchActiveUpscaler(IUpscalerProvider*& active, IUpscalerProvider* next, std::atomic<int>& consumers) {
+    if (next == active) return;
+    if (active) { active->deactivate(); consumers.fetch_sub(1); }
+    if (next) { consumers.fetch_add(1); next->resetHistory(); }   // a provider idle meanwhile holds history from before the gap
+    active = next;
 }
 
 }  // namespace RenderCore

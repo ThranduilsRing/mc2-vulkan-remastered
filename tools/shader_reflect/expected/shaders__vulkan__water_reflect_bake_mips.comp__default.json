@@ -1,0 +1,63 @@
+{
+  "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "separate_images",
+      "name": "source",
+      "set": 0,
+      "type": "texture2D"
+    },
+    {
+      "array": [],
+      "binding": 1,
+      "class": "images",
+      "name": "destination",
+      "set": 0,
+      "type": "image2D"
+    }
+  ],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_reflect_bake_mips.comp",
+  "ssbos": [],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 2,
+      "block_size": 16,
+      "members": [
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "size",
+          "offset": 0,
+          "row_major": false,
+          "type": "ivec2"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "fromDepth",
+          "offset": 8,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "heightRange",
+          "offset": 12,
+          "row_major": false,
+          "type": "float"
+        }
+      ],
+      "name": "Params_std140",
+      "set": 0
+    }
+  ],
+  "variant": "default"
+}

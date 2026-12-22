@@ -142,6 +142,17 @@ TEST_CASE("pilot aim ray hits the nearest sphere, so a building in front of an e
 	CHECK(raySphereHit(eye, dir, behind, 20.0f) < 0.0f);     // behind the eye
 }
 
+TEST_CASE("pilot aim: a non-friendly structure is the target, a friendly one only blocks, the nearest of structure vs terrain wins") {
+	const float eye[3] = {0, 0, 0}, dir[3] = {0, 1, 0}, hangar[3] = {0, 50, 0};
+	const float th = raySphereHit(eye, dir, hangar, 20.0f);          // 30
+	const float terrainNear = 20.0f, terrainFar = 200.0f;
+	CHECK(structureStrike(th, terrainFar, false) == StructureStrike::Target);   // enemy hangar in front of far ground: targeted
+	CHECK(structureStrike(th, terrainFar, true) == StructureStrike::Block);     // own hangar: blocks, never targeted
+	CHECK(structureStrike(th, terrainNear, false) == StructureStrike::None);    // ground (a hill) in front of the hangar wins
+	CHECK(structureStrike(-1.0f, terrainFar, false) == StructureStrike::None);  // a miss
+	CHECK(structureStrike(th, th, false) == StructureStrike::None);             // exact tie keeps the earlier hit
+}
+
 TEST_CASE("missile lock: dwell on the reticle target, hold in the wide cone, survive a grace period, drop when destroyed") {
 	MissileLock s; LockSample on; on.reticleId = 7; on.targetExists = true; on.heldValid = true;
 	for (int i = 0; i < kLockDwellTicks - 1; ++i) { s = lockStep(s, on); CHECK_FALSE(s.locked); }
@@ -175,4 +186,143 @@ TEST_CASE("missile lock: leaving the target fades the dwell, a new target restar
 	CHECK(s.locked);
 	s = MissileLock{}; a.reticleId = 4; s = lockStep(s, a);
 	CHECK(s.id == 4u); CHECK(s.dwell == 1);
+}
+
+TEST_CASE("pilot structure pick: the cylinder hits at the hull edge where the 7 m sphere missed") {
+	// A hangar-like building: base at the origin, 7 m extent sphere, 18 m hull radius, 12 m high. The eye is 100 m south at 5 m height.
+	const float eye[3] = {0.0f, -100.0f, 5.0f};
+	const float base[3] = {0.0f, 0.0f, 0.0f};
+	const float sphereC[3] = {0.0f, 0.0f, 3.5f};
+	// Aim at the hull's east edge (x = 15), level.
+	float dir[3] = {15.0f, 100.0f, 0.0f};
+	const float n = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1]);
+	dir[0] /= n; dir[1] /= n;
+	CHECK(raySphereHit(eye, dir, sphereC, 7.0f) < 0.0f);                 // the old pick volume misses the edge
+	const float t = rayCylinderHit(eye, dir, base, 18.0f, 12.0f);
+	CHECK(t > 0.0f);
+	CHECK(t < n);                                                        // it strikes the near side, before the building's centre line
+	// Past the hull radius it still misses; over the top it misses; from inside or behind it misses.
+	float out[3] = {23.0f / 100.0f, 1.0f, 0.0f};
+	const float on = std::sqrt(out[0] * out[0] + out[1] * out[1]); out[0] /= on; out[1] /= on;
+	CHECK(rayCylinderHit(eye, out, base, 18.0f, 12.0f) < 0.0f);
+	const float eyeHi[3] = {0.0f, -100.0f, 30.0f};
+	const float lvl[3] = {0.0f, 1.0f, 0.0f};
+	CHECK(rayCylinderHit(eyeHi, lvl, base, 18.0f, 12.0f) < 0.0f);
+	const float away[3] = {0.0f, -1.0f, 0.0f};
+	CHECK(rayCylinderHit(eye, away, base, 18.0f, 12.0f) < 0.0f);
+	const float inside[3] = {0.0f, 0.0f, 5.0f};
+	CHECK(rayCylinderHit(inside, lvl, base, 18.0f, 12.0f) < 0.0f);
+	// A steeply descending ray strikes the top cap.
+	const float eyeUp[3] = {0.0f, -10.0f, 40.0f};
+	float down[3] = {0.0f, 10.0f, -28.0f}; const float dn = std::sqrt(down[1] * down[1] + down[2] * down[2]); down[1] /= dn; down[2] /= dn;
+	CHECK(rayCylinderHit(eyeUp, down, base, 18.0f, 12.0f) > 0.0f);
+}
+
+TEST_CASE("pilot structure lock: the volume angle is 0 inside and under the acquire cone at the edge; a grazing rim holds the dwell") {
+	const float eye[3] = {0.0f, -100.0f, 5.0f};
+	const float centre[3] = {0.0f, 0.0f, 6.0f};
+	const float lvl[3] = {0.0f, 1.0f, 0.0f};
+	CHECK(angleToVolumeDeg(eye, lvl, centre, 18.0f) == doctest::Approx(0.0f));
+	// Reticle 20 m off the centre line (2 m past the 18 m hull edge): about 1.1 deg from the volume, inside the 6 deg cone.
+	float dir[3] = {20.0f, 100.0f, 1.0f}; const float n = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+	dir[0] /= n; dir[1] /= n; dir[2] /= n;
+	CHECK(angleToVolumeDeg(eye, dir, centre, 18.0f) < kLockAcquireDeg);
+	CHECK(angleToVolumeDeg(eye, dir, centre, 18.0f) > 0.0f);
+	// Acquisition on the edge completes in kLockDwellTicks; a flicker on and off the rim never resets, it only decays.
+	MissileLock s; LockSample a; a.reticleId = 116641; a.targetExists = true;
+	for (int i = 0; i < kLockDwellTicks - 1; ++i) s = lockStep(s, a);
+	CHECK_FALSE(s.locked);
+	s = lockStep(s, a);
+	CHECK(s.locked);
+	// Far outside the cone (60 m off) the angle exceeds it.
+	float wide[3] = {80.0f, 100.0f, 0.0f}; const float wn = std::sqrt(wide[0] * wide[0] + wide[1] * wide[1]); wide[0] /= wn; wide[1] /= wn;
+	CHECK(angleToVolumeDeg(eye, wide, centre, 18.0f) > kLockAcquireDeg);
+}
+
+TEST_CASE("pilot structure lock: an eye inside the volume is 0 degrees from it in every direction (Astra HIGH 12-19 #142)") {
+	const float eye[3] = {1.0f, 0.0f, 0.0f};
+	const float centre[3] = {0.0f, 0.0f, 0.0f};
+	const float away[3] = {1.0f, 0.0f, 0.0f}, toward[3] = {-1.0f, 0.0f, 0.0f}, up[3] = {0.0f, 0.0f, 1.0f};
+	CHECK(angleToVolumeDeg(eye, away, centre, 2.0f) == doctest::Approx(0.0f));
+	CHECK(angleToVolumeDeg(eye, toward, centre, 2.0f) == doctest::Approx(0.0f));
+	CHECK(angleToVolumeDeg(eye, up, centre, 2.0f) == doctest::Approx(0.0f));
+	const float onSurface[3] = {2.0f, 0.0f, 0.0f};
+	CHECK(angleToVolumeDeg(onSurface, away, centre, 2.0f) == doctest::Approx(0.0f));
+	const float outside[3] = {4.0f, 0.0f, 0.0f};
+	CHECK(angleToVolumeDeg(outside, away, centre, 2.0f) == doctest::Approx(150.0f));   // 180 off the centre, the 30 degree half-angle nearer
+}
+
+TEST_CASE("distToVolume measures to the cylinder surface: a tall narrow building beyond reach is not accepted") {
+	const float base[3] = {0.0f, 100.0f, 0.0f}, centre[3] = {0.0f, 100.0f, 50.0f};
+	const float own[3] = {0.0f, 0.0f, 0.0f};
+	// 100 m tall, 10 m radius, base 100 m away: the near surface is 90 m away, not 100 - 50 = 50 m.
+	CHECK(distToVolume(own, true, base, centre, 10.0f, 100.0f) == doctest::Approx(90.0f));
+	const float above[3] = {0.0f, 100.0f, 130.0f};
+	CHECK(distToVolume(above, true, base, centre, 10.0f, 100.0f) == doctest::Approx(30.0f));
+	const float inside[3] = {2.0f, 100.0f, 40.0f};
+	CHECK(distToVolume(inside, true, base, centre, 10.0f, 100.0f) == doctest::Approx(0.0f));
+	CHECK(distToVolume(own, false, base, centre, 10.0f, 0.0f) == doctest::Approx(std::sqrt(100.0f * 100.0f + 50.0f * 50.0f) - 10.0f));
+}
+
+TEST_CASE("pilot missile aim: the HUD lock wins over the reticle lock; no lock, no shot") {
+	CHECK(missileAimSource(true, true, true) == MissileAim::TargetLock);     // lock + manual aim on rocks (reticle lock may sit on a rock)
+	CHECK(missileAimSource(true, true, false) == MissileAim::TargetLock);
+	CHECK(missileAimSource(true, false, false) == MissileAim::None);         // lock just past range: no shot at the rocks
+	CHECK(missileAimSource(true, false, true) == MissileAim::ReticleLock);
+	CHECK(missileAimSource(false, false, true) == MissileAim::ReticleLock);
+	CHECK(missileAimSource(false, false, false) == MissileAim::None);        // no lock at all
+}
+
+TEST_CASE("pilot missile redirected to the HUD lock keeps no reticle hit section") {
+	CHECK(missileSectionApplies(true, true));     // reticle target is the one fired at
+	CHECK_FALSE(missileSectionApplies(true, false));   // HUD lock A, reticle on B: no forced hit on A
+	CHECK(missileSectionApplies(false, false));   // direct-fire weapons unchanged
+}
+
+TEST_CASE("pilot dead and disabled units drop off lock and map; close lock fallback") {
+	CHECK(liveContact(false, false));
+	CHECK_FALSE(liveContact(true, false));
+	CHECK_FALSE(liveContact(false, true));
+	TargetCand live[1] = {{7, 57.0f}};
+	CHECK(pickTarget(0, live, 7, 0) == 7);
+	CHECK(pickTarget(0, std::span<TargetCand>{}, 7, 0) == 0);                // the wreck left the candidate set: lock clears
+	CHECK(closeLockFallback(false, true, 45.0f));
+	CHECK_FALSE(closeLockFallback(false, true, 61.0f));
+	CHECK_FALSE(closeLockFallback(true, true, 45.0f));                       // the ray struck a unit: that unit is the aim
+	CHECK_FALSE(closeLockFallback(false, false, 45.0f));
+}
+
+// MISSILE-1221 item 2: a mover removed by script (objectRemove -> freeMover -> release()) is no lock and has no pilot to notify.
+#include <fstream>
+#include <sstream>
+TEST_CASE("pilot targeting/removed mover drops the missile lock and is no live contact") {
+	CHECK_FALSE(liveContact(false, false, /*exists*/ false));
+	CHECK(liveContact(false, false, true));
+	MissileLock s; s.locked = true; s.id = 7;
+	LockSample in; in.targetExists = liveContact(false, false, false);   // what the pilot-mode sampler now reports for a freed mover
+	in.heldValid = false;
+	CHECK_FALSE(lockStep(s, in).locked);
+}
+TEST_CASE("pilot targeting/firing at a removed target makes no pilot call") {
+	struct FakePilot { int attacked = 0, alarms = 0; void updateAttackerStatus(int, int) { ++attacked; } void triggerAlarm(int, int) { ++alarms; } };
+	FakePilot* removed = nullptr;   // getPilot() of a freed mover
+	CHECK_FALSE(withTargetPilot(removed, [&](auto& p) { p.updateAttackerStatus(1, 2); p.triggerAlarm(3, 4); }));
+	FakePilot live;
+	CHECK(withTargetPilot(&live, [&](auto& p) { p.updateAttackerStatus(1, 2); p.triggerAlarm(3, 4); }));
+	CHECK(live.attacked == 1);
+	CHECK(live.alarms == 1);
+}
+TEST_CASE("pilot targeting/every fire path and the pilot-mode lock go through the guards") {
+	const auto read = [](const char* rel) { std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + rel, std::ios::binary); std::ostringstream t; t << in.rdbuf(); return t.str(); };
+	for (const char* file : {"code/mech_weapons.cpp", "code/gvehicl_weapons.cpp", "code/turret.cpp"}) {
+		const std::string text = read(file);
+		REQUIRE_FALSE(text.empty());
+		for (size_t at = text.find("targetPilot->"); at != std::string::npos; at = text.find("targetPilot->", at + 1)) {
+			const size_t lineStart = text.rfind(static_cast<char>(10), at);
+			const size_t prevStart = text.rfind(static_cast<char>(10), lineStart - 1);
+			CHECK(text.substr(prevStart, lineStart - prevStart).find("if (targetPilot)") != std::string::npos);   // only behind its own null test
+		}
+		CHECK(text.find("withTargetPilot(targetPilot") != std::string::npos);
+	}
+	CHECK(read("code/pilot_drive.cpp").find("static_cast<MoverPtr>(o)->isDisabled(), o->getExists())") != std::string::npos);
 }

@@ -438,21 +438,38 @@ if [ "$NIGHTLY" -eq 0 ] && [ -z "$ROWS_RE" ] && [ "$SELFTEST_RENDER" -eq 0 ]; th
     _PATH_ROWS="$(py -3 "$SCRIPT_DIR/contracts_cache.py" affected "$WORKTREE_ROOT" "${MC2_GATE_BASE:-claude/nifty-mendeleev}")"
 fi
 _path_selected() {
-    [ "$NIGHTLY" -eq 1 ] || [ -n "$ROWS_RE" ] || [ "$SELFTEST_RENDER" -eq 1 ] ||
+    # Always report the shader receipt. A missing or invalid receipt runs the check.
+    [ "$1" = "vk_shaders_compile" ] || [ "$NIGHTLY" -eq 1 ] || [ -n "$ROWS_RE" ] || [ "$SELFTEST_RENDER" -eq 1 ] ||
         printf '%s\n' "$_PATH_ROWS" | grep -Fxq "$1"
 }
-_ART_BASE="${MC2_GATE_BASE:-claude/nifty-mendeleev}"
+# The pytest rows (scripts_tests, tools_tests) pick modules by static dependency (run_tools_tests.select_tests), so they scope to
+# the commits under test even when the row table runs the whole board: MC2_GATE_BASE, else the merge-base with origin/main. The
+# parked claude/nifty-mendeleev (~2900 paths behind main: every module ran, 550-2066 s per row on 12-17) is only the fallback when
+# HEAD is origin/main itself (nothing of its own to scope) or origin/main is unknown. --nightly runs every module.
+_ART_BASE="${MC2_GATE_BASE:-}"
+if [ -z "$_ART_BASE" ]; then
+    _ART_BASE="$(git -C "$WORKTREE_ROOT" merge-base origin/main HEAD 2>/dev/null || true)"
+    if [ -z "$_ART_BASE" ] || [ "$_ART_BASE" = "$(git -C "$WORKTREE_ROOT" rev-parse HEAD 2>/dev/null)" ]; then
+        _ART_BASE="claude/nifty-mendeleev"
+    fi
+fi
 [ "$NIGHTLY" -eq 0 ] || _ART_BASE=""
 
 _PAR_DIR=""
 _par_worker() {   # $1 idx
     local i="$1" t0 t1 out rc
     t0="$(_now_ms)"
+    # Start/done lines stream even under --quiet: merge-1217-115639's contracts row printed nothing for 600 s while one row
+    # (audio_music_stream, a cold MSBuild) ran, and the log could not say which row it was waiting on.
+    echo "[contracts] row start: ${Q_LABEL[$i]}"
+    # <i>.run (label) + <i>.rc (done) are the slot map run_tools_tests.board_share reads: the pytest rows take the idle slots.
+    printf '%s' "${Q_LABEL[$i]}" > "$_PAR_DIR/$i.run"
     out="$( (cd "$WORKTREE_ROOT" && eval "${Q_CMD[$i]}") 2>&1 )" && rc=0 || rc=$?
     t1="$(_now_ms)"
     printf '%s' "$out" > "$_PAR_DIR/$i.out"
     printf '%s' "$((t1 - t0))" > "$_PAR_DIR/$i.ms"
     printf '%s' "$rc" > "$_PAR_DIR/$i.rc"     # written last: presence == done
+    echo "[contracts] row done: ${Q_LABEL[$i]} rc=$rc secs=$(((t1 - t0) / 1000))"
 }
 
 # Pool size: CONTRACTS_JOBS / -jN, else min(cores, 16).
@@ -475,10 +492,16 @@ _drain_queue() {
     local n="${#Q_LABEL[@]}" i
     [ "$n" -gt 0 ] || return 0
     _PAR_DIR="$(mktemp -d "${TMPDIR:-/tmp}/contracts-par-XXXXXX")"
+    # scripts_tests / tools_tests start at MC2_TEST_JOBS=1 and grow into the slots the other rows leave idle, never past -j in
+    # total (run_tools_tests.board_share). Sentinel merge-1217-115639: scripts_tests ran 293 modules one at a time, 1130 s.
+    export MC2_BOARD_DIR="$(cygpath -m "$_PAR_DIR" 2>/dev/null || printf '%s' "$_PAR_DIR")" MC2_BOARD_JOBS="$JOBS"
     local -a order_ser=() first=() rest=()
+    local shader_idx="" slots
     for ((i = 0; i < n; i++)); do
         if _is_serial_row "${Q_CMD[$i]}"; then
             order_ser+=("$i")
+        elif [ "${Q_LABEL[$i]}" = "vk_shaders_compile" ]; then
+            shader_idx="$i"
         elif [[ "$_SLOW_FIRST" == *" ${Q_LABEL[$i]} "* ]]; then
             first+=("$i")
         else
@@ -506,8 +529,22 @@ _drain_queue() {
     for i in "${first[@]}"; do if [ "${chit[${Q_LABEL[$i]}]:-0}" = 1 ]; then _cache_fill "$i"; else first2+=("$i"); fi; done
     for i in "${rest[@]}";  do if [ "${chit[${Q_LABEL[$i]}]:-0}" = 1 ]; then _cache_fill "$i"; else rest2+=("$i");  fi; done
     for i in "${order_ser[@]}"; do if [ "${chit[${Q_LABEL[$i]}]:-0}" = 1 ]; then _cache_fill "$i"; else ser2+=("$i"); fi; done
+    if [ -n "$shader_idx" ]; then
+        if [ "${chit[vk_shaders_compile]:-0}" = 1 ]; then
+            _cache_fill "$shader_idx"
+        else
+            _par_worker "$shader_idx" &
+        fi
+    fi
     for i in "${first2[@]}" "${rest2[@]}"; do
-        while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n 2>/dev/null || true; done
+        while :; do
+            slots="$JOBS"
+            if [ -n "$shader_idx" ] && [ ! -f "$_PAR_DIR/$shader_idx.rc" ]; then
+                slots=$((JOBS - MC2_SHADER_JOBS + 1))
+            fi
+            [ "$(jobs -rp | wc -l)" -lt "$slots" ] && break
+            wait -n 2>/dev/null || true
+        done
         _par_worker "$i" &
     done
     wait
@@ -907,6 +944,8 @@ fi
 # most contended file in this repo.
 [ -n "$JOBS" ] || JOBS="$(_default_jobs)"
 if [ "$JOBS" -gt 1 ]; then PARALLEL=1; fi
+# Reserve up to half the board for shader misses while keeping other rows moving.
+export MC2_SHADER_JOBS=$(((JOBS + 1) / 2))
 # The outer board owns the host budget; each active row gets one worker.
 export MC2_TEST_JOBS="${MC2_BOX_CONTRACT_TEST_JOBS:-1}"
 unset MC2_BOX_CONTRACT_TEST_JOBS
@@ -946,8 +985,10 @@ run_nightly "container_callsites"       "py -3 tests/analyze/container_callsites
 # (the vk_umbrella_readers rule was retired with the umbrella: the Vulkan scene path is unconditional)
 # load-waste: music streams through bounded per-channel queues instead of a PCM predecode. The doctest cases AudioBackend/* pin it
 # (no decode at catalog registration, bounded prebuffer, gapless loop, independent slots). build_contract_harnesses refuses an --only that
-# selects no test, so a rename cannot leave this row green on zero cases.
-run_check "audio_music_stream"          "py -3 -B tools/build_contract_harnesses.py --run --unit-only --only 'AudioBackend/*'"
+# selects no test, so a rename cannot leave this row green on zero cases. --compile-cache: the shared warm Ninja/sccache tree
+# (build-cc-tests) the harnesses and unit rows already use; the MSBuild tree (build64-tests) was cold per slot and took 687 s
+# (contracts-par L5bysH, 12-17 09:38) and >600 s in merge-1217-115639, which timed the whole contracts row out.
+run_check "audio_music_stream"          "py -3 -B tools/build_contract_harnesses.py --compile-cache --run --unit-only --only 'AudioBackend/*'"
 run_nightly "boundaries"                      "py -3 scripts/check_boundaries.py --quiet && py -3 -B -m pytest scripts/tests/test_check_boundaries.py -q -p no:cacheprovider"   # one declarative scanner (scripts/boundary_rules.json): include_firewall, sim_no_audio_reads, no_gl_census, json_isolation, particles_no_cpu_projection, unified_projection_retirement, gate_echo_reads
 # GATE-TABLE-G1A (typed-gate-registry G1a, 2026-10-09): the compiled gate table is the truth.
 # gate_gen --check proves Gates/gate_index.gen.h is what Gates/gate_table.json generates, every
@@ -1275,7 +1316,7 @@ run_check "data_path_seam"         "py -3 scripts/check-data-path-seam.py --quie
 # only shrink (RULE B generated ratchet), and the four #45/#49/HUD-RES-CLAMP
 # fix sites survive (RULE C anchors). Runtime sibling: MC2_RES_ASSERT.
 run_nightly "res_aspect_contract"    "py -3 scripts/check-res-aspect-contract.py --quiet"
-# LAUNCHER-ENCODING-1: launcher-facing manifest strings (mods/ + examples/mods/
+# LAUNCHER-ENCODING-1: launcher-facing manifest strings (mods/ + mods/examples/
 # mod.json) are ASCII-only — the launcher UI is Win32 ANSI, so UTF-8 typography
 # (em-dash, curly quotes) renders as mojibake. Self-test proves a synthetic
 # em-dash manifest still fails.
@@ -1600,7 +1641,7 @@ run_nightly "gate_receipts"              "py -3 -B -m pytest scripts/tests/test_
 run_nightly "release_payload"            "py -3 -B -m pytest scripts/tests/test_release_payload.py scripts/tests/test_release_asset_guard.py -q -p no:cacheprovider"
 run_nightly "mission_cpu_profile"        "py -3 -B -m pytest scripts/tests/test_mission_cpu_profile.py scripts/tests/test_paired_cpu.py scripts/tests/test_host_lease.py -q -p no:cacheprovider"
 run_nightly "runtime_bridge"             "py -3 -B -m pytest scripts/tests/test_runtime_bridge.py scripts/tests/test_runtime_bridge_socket.py -q -p no:cacheprovider"
-# Trigger: tools/import_campaign.py, tools/mc2x_import, scripts/tests/test_import_campaign.py, import-campaign.bat.
+# Trigger: tools/import_campaign.py, tools/mc2x_import, scripts/tests/test_import_campaign.py, scripts/launch/import-campaign.bat.
 run_check "campaign_import"            "py -3 -B -m pytest scripts/tests/test_import_campaign.py -q -p no:cacheprovider"
 run_check "mod_smoke" "py -3 -B -m pytest scripts/tests/test_mod_smoke.py scripts/tests/test_stage_root.py tests/smoke/test_mod_smoke_staging.py -q -p no:cacheprovider"
 run_nightly "content_error_stock"        "py -3 -B -m pytest scripts/tests/test_content_error.py -q -p no:cacheprovider"
@@ -1630,10 +1671,13 @@ run_nightly "abl_static_alloc"           "_host_need clang++ && py -3 -B -m pyte
 # tools_tests retains its known-failure exit-code handling in lane_merge precheck.
 run_check "logistics_art"               "py -3 -B tools/test_cook_logistics_art.py -q -p no:cacheprovider"
 run_check "scripts_tests"              "py -3 scripts/run_scripts_tests.py --base \"$_ART_BASE\""
+# owner 12-17 12:25: per-module cap stays 900 s (> 1.25x the worst completed tools_tests row, 455.9 s, merge-gate/20261217-021523)
 run_check_tri "tools_tests"            "py -3 scripts/run_tools_tests.py --timeout-s 900 --base \"$_ART_BASE\""
 run_nightly "anim_parity"                 "py -3 -B -m pytest tools/anim_parity/test_audit.py tools/content_pipeline/tests -q -p no:cacheprovider"
 run_nightly "ktx2_valid"                  "py -3 -B tools/mc2texcook/check_ktx2_valid.py"
+run_check "terrain_slang_parity"        "py -3 -B -m pytest scripts/tests/test_terrain_slang_parity.py -q -p no:cacheprovider"   # Slang ports must match the shared GLSL includes (a shader-only diff once shipped red)
 run_check "sim_include_firewall"        "py -3 -B scripts/tests/test_sim_include_firewall.py && py -3 scripts/check_sim_include_firewall.py"
+run_check "windows_only_macros"         "py -3 -B -m pytest scripts/tests/test_check_windows_only_macros.py -q -p no:cacheprovider && py -3 scripts/check-windows-only-macros.py"   # 12-18: NO_ERROR in portable code turned the Mac build red
 fi   # end of the real board (skipped under --selftest-render, above)
 if [ "$PARALLEL" -eq 1 ]; then _drain_queue; fi
 

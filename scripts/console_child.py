@@ -47,9 +47,11 @@ created -- the flag is only ever needed when the parent has no console.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
+import threading
 
 CREATE_NO_WINDOW = 0x08000000
 
@@ -70,20 +72,37 @@ def _tolerate_unencodable_output() -> None:
 _tolerate_unencodable_output()
 
 
+def _scratch_paths():
+    """scripts/smoke_lib/paths.py, by file: this module is loaded by path from places that do not have scripts/ on sys.path."""
+    if "smoke_lib.paths" in sys.modules:
+        return sys.modules["smoke_lib.paths"]
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_mc2_scratch_paths", os.path.join(os.path.dirname(os.path.abspath(__file__)), "smoke_lib", "paths.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def scratch_env(env=None) -> dict:
     """Child env whose TEMP/TMP/TMPDIR never point at C: (owner rule: nothing of ours on C:).
 
     WHY: a lane/dispatch/service parent often carries %TEMP% = C:\\Users\\Joe\\AppData\\Local\\Temp; every cl/link/pytest/codex/node child then
     writes its scratch there (C: swung 39 -> 28 GB in 30 min, 2026-12-16). Redirect any C:-rooted (or unset) value to MC2_TMP (default
-    F:/mc2-tmp); values already on another drive are kept. MC2_KEEP_TEMP=1 opts out; an unmakeable scratch dir leaves the env untouched.
+    smoke_lib/paths.py SCRATCH_ROOT); so does a value that IS an old scratch root (a long-lived parent started before the move). Other values
+    off C: are kept. MC2_KEEP_TEMP=1 opts out; an unmakeable scratch dir leaves the env untouched.
     """
     out = dict(os.environ if env is None else env)
     if sys.platform != "win32" or out.get("MC2_KEEP_TEMP") == "1":
         return out
-    root = out.get("MC2_TMP") or "F:/mc2-tmp"  # drive-path: ok the one home of the PC scratch default (scripts/paths.py TMP)
+    try:
+        home = _scratch_paths()
+    except (ImportError, OSError):   # copied alone to a farm host (laptop_gate HELPERS): no PC scratch root there
+        return out
+    root = out.get("MC2_TMP") or home.SCRATCH_ROOT
+    old = {r.replace("/", "\\").lower() for r in home.OLD_SCRATCH_ROOTS}
     for key in ("TEMP", "TMP", "TMPDIR"):
-        cur = (out.get(key) or "").replace("/", "\\").lower()
-        if not cur or cur[:2] == "c:":
+        cur = (out.get(key) or "").replace("/", "\\").rstrip("\\").lower()
+        if not cur or cur[:2] == "c:" or cur in old:
             try:
                 os.makedirs(root, exist_ok=True)
             except OSError:
@@ -206,11 +225,207 @@ def python_exe() -> list:
     return list(_PY_EXE)
 
 
+# ---------------------------------------------------------------------------------------------------------------- priority (owner 12-21 22:41)
+# A merge window runs BELOW_NORMAL, lane and helper work IDLE (smoke_lib/lane_pin.py decides which). A lock both can want would let an idle
+# holder, starved by the merge, stall the merge: hold_priority() keeps the holder BELOW_NORMAL until it lets go.
+IDLE_CLASS, BELOW_CLASS = 0x40, 0x4000
+
+
+def _k32():
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.GetPriorityClass.argtypes, k.GetPriorityClass.restype = [wintypes.HANDLE], wintypes.DWORD
+    k.SetPriorityClass.argtypes, k.SetPriorityClass.restype = [wintypes.HANDLE, wintypes.DWORD], wintypes.BOOL
+    k.CreateMutexW.argtypes, k.CreateMutexW.restype = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR], wintypes.HANDLE
+    k.OpenMutexW.argtypes, k.OpenMutexW.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR], wintypes.HANDLE
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    return k
+
+
+def own_class() -> int:
+    """This process's Windows priority class; 0 elsewhere or when it cannot be read."""
+    if sys.platform != "win32":
+        return 0
+    try:
+        k = _k32()
+        return int(k.GetPriorityClass(k.GetCurrentProcess()))
+    except Exception:  # noqa: BLE001 a priority query never fails the caller
+        return 0
+
+
+def set_own_class(cls: int) -> bool:
+    try:
+        k = _k32()
+        return bool(k.SetPriorityClass(k.GetCurrentProcess(), cls))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def child_class() -> int:
+    """IDLE for the children of an idle process, else BELOW_NORMAL."""
+    return IDLE_CLASS if own_class() == IDLE_CLASS else BELOW_CLASS
+
+
+# On sys, not in this module: one process can load this file twice (`import console_child`, `from scripts import console_child`).
+_HOLD = sys.__dict__.setdefault("_mc2_priority_hold", {"n": 0, "mutex": None, "raised": False, "lock": threading.Lock()})
+
+
+def _hold_name(pid: int) -> str:
+    return f"Global\\mc2-hold-priority-{pid}"
+
+
+def take_hold() -> None:
+    """Never idle from here to drop_hold(). A named mutex says so to the 30 s sweep (lane_pin.repin); Windows removes it when we die."""
+    if sys.platform != "win32":
+        return
+    with _HOLD["lock"]:
+        _HOLD["n"] += 1
+        if _HOLD["n"] > 1:
+            return
+        try:
+            _HOLD["mutex"] = _k32().CreateMutexW(None, False, _hold_name(os.getpid()))   # before the raise: the sweep looks again after it lowers
+            _HOLD["raised"] = own_class() == IDLE_CLASS and set_own_class(BELOW_CLASS)
+        except Exception:  # noqa: BLE001 a failed raise never fails a lock
+            pass
+
+
+def drop_hold() -> None:
+    with _HOLD["lock"]:
+        if _HOLD["n"] == 0:
+            return
+        _HOLD["n"] -= 1
+        if _HOLD["n"]:
+            return
+        if _HOLD["raised"]:
+            set_own_class(IDLE_CLASS)
+        if _HOLD["mutex"]:
+            with contextlib.suppress(Exception):
+                _k32().CloseHandle(_HOLD["mutex"])
+        _HOLD.update(mutex=None, raised=False)
+
+
+@contextlib.contextmanager
+def hold_priority():
+    """Body = holding (or taking) a lock a merge window may wait on."""
+    take_hold()
+    try:
+        yield
+    finally:
+        drop_hold()
+
+
+def holds_priority(pid: int) -> bool:
+    """True while process `pid` is between take_hold() and drop_hold()."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    k = _k32()
+    h = k.OpenMutexW(0x00100000, False, _hold_name(pid))   # SYNCHRONIZE
+    if h:
+        k.CloseHandle(h)
+        return True
+    return ctypes.get_last_error() == 5   # access denied: it exists, another account made it
+
+
+# Commands that lock refs, packs or worktree records of the repository every lane and the merge share.
+GIT_SHARED_WRITES = frozenset({"fetch", "pull", "push", "worktree", "gc", "maintenance", "pack-refs", "update-ref", "branch", "remote", "tag",
+                               "commit", "merge", "rebase", "cherry-pick", "am"})
+
+
+def _is_git(argv) -> bool:
+    return isinstance(argv, (list, tuple)) and bool(argv) and argv[0] in ("git", "git.exe")
+
+
+def _git_args(argv) -> list:
+    """The command and its arguments, without git's own options."""
+    skip = False
+    for i, a in enumerate(argv[1:], 1):
+        if skip:
+            skip = False
+        elif a in ("-C", "-c", "--git-dir", "--work-tree"):
+            skip = True
+        elif not str(a).startswith("-"):
+            return [str(x) for x in argv[i:]]
+    return []
+
+
+def _git_command(argv) -> str:
+    return (_git_args(argv) or [""])[0]
+
+
+def drop_links(tree) -> list:
+    """Remove every junction and symlink inside `tree` (the link itself; what it points at is never opened). -> their paths.
+    `git worktree remove` and other tree deletes walk INTO a junction and empty the folder behind it (12-21: a lane's link into shared data)."""
+    if sys.platform != "win32":
+        return []   # git and shutil unlink symlinks there; only Windows junctions read as folders
+    dropped, stack = [], [os.fspath(tree)]
+    while stack:
+        with os.scandir(stack.pop()) as entries:
+            for e in entries:
+                st = e.stat(follow_symlinks=False)
+                if st.st_file_attributes & 0x400 and st.st_reparse_tag in (0xA0000003, 0xA000000C):   # mount point (junction), symlink
+                    (os.rmdir if st.st_file_attributes & 0x10 else os.unlink)(e.path)
+                    dropped.append(e.path)
+                elif st.st_file_attributes & 0x10:
+                    stack.append(e.path)
+    return dropped
+
+
+def _before_worktree_remove(argv, cwd) -> None:
+    """`git worktree remove`: first take the links out of the tree. Raises when one cannot be removed: git must not run then."""
+    args = _git_args(argv)
+    if args[:2] != ["worktree", "remove"]:
+        return
+    base = argv[argv.index("-C") + 1] if "-C" in argv[:-1] else cwd or os.getcwd()
+    for a in args[2:]:
+        tree = os.path.join(os.fspath(base), a)
+        if not a.startswith("-") and os.path.isdir(tree):
+            for link in drop_links(tree):
+                print(f"[worktree remove] took out the folder link {link}; what it points at is untouched", file=sys.stderr)
+
+
+_GIT_EXE: dict = {}
+
+
+def git_exe():
+    """The git.exe that does the work, or None to let Windows search PATH. Git for Windows puts <git>/cmd/git.exe on PATH: a wrapper that only
+    starts <git>/mingw64/bin/git.exe, so every call from a tool was two process starts (12-22: 27 of 110 git starts a second). git sets up its
+    own PATH and MSYSTEM when started directly."""
+    path = os.environ.get("PATH", "")
+    if path not in _GIT_EXE:
+        import shutil
+        found = (shutil.which("git.exe") or "").replace("\\", "/")
+        real = found[:-len("/cmd/git.exe")] + "/mingw64/bin/git.exe" if found.lower().endswith("/cmd/git.exe") else ""
+        _GIT_EXE[path] = real if real and os.path.isfile(real) else None
+    return _GIT_EXE[path]
+
+
+def quiet_test_git(env=os.environ) -> None:
+    """For a conftest.py: one process per git call in test repos. Puts the real git.exe before its wrapper on PATH, and stops the `git maintenance`
+    process git starts after every commit, merge and fetch (12-22: 3 of those a second during a board)."""
+    real = git_exe()
+    if real:
+        env["PATH"] = os.path.dirname(real) + os.pathsep + env.get("PATH", "")
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    if "maintenance.auto" in (env.get(f"GIT_CONFIG_KEY_{i}") for i in range(n)):
+        return   # a pytest worker inherits the controller's
+    env.update({f"GIT_CONFIG_KEY_{n}": "maintenance.auto", f"GIT_CONFIG_VALUE_{n}": "false", "GIT_CONFIG_COUNT": str(n + 1)})
+
+
 def run_console(launch, argv, /, **kwargs):
     """Run Git or another console tool with the caller's subprocess API."""
     redirected = launch is subprocess.check_output or bool(
         {"capture_output", "input", "stdin", "stdout", "stderr"} & kwargs.keys()
     )
+    if sys.platform == "win32" and _is_git(argv):
+        _before_worktree_remove(argv, kwargs.get("cwd"))
+        if not kwargs.get("creationflags", 0) & _PRIORITY_CLASSES and _git_command(argv) in GIT_SHARED_WRITES:
+            kwargs["creationflags"] = kwargs.get("creationflags", 0) | BELOW_CLASS   # an idle ref-lock holder would stall the merge's own fetch or push
+        exe = None if "executable" in kwargs or kwargs.get("shell") else git_exe()
+        if exe:
+            kwargs["executable"] = exe
     return launch(argv, **child_kwargs(redirected=redirected, **kwargs))
 
 
@@ -221,7 +436,7 @@ def child_kwargs(*, redirected: bool = False, **extra) -> dict:
     """Kwargs to splat into a console-child subprocess call.
 
     `subprocess.run(cmd, **console_child.child_kwargs())`. Returns `extra`
-    unchanged off Windows; on Windows adds BELOW_NORMAL priority and, if needed,
+    unchanged off Windows; on Windows adds BELOW_NORMAL priority (IDLE when this process is idle) and, if needed,
     CREATE_NO_WINDOW plus explicit stdin/stdout/stderr forwarding so the child's
     output and exit code reach the caller. Keys already in `extra` win.
 
@@ -242,7 +457,7 @@ def child_kwargs(*, redirected: bool = False, **extra) -> dict:
     if sys.platform != "win32":
         return kw
     if not kw.get("creationflags", 0) & _PRIORITY_CLASSES:   # a caller that names a priority class keeps it (status checks must not starve)
-        kw["creationflags"] = kw.get("creationflags", 0) | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+        kw["creationflags"] = kw.get("creationflags", 0) | child_class()
     if not _SHARED_CONSOLE:
         if has_console():
             return kw

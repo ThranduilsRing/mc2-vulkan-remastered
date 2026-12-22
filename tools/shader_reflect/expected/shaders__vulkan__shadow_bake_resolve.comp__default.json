@@ -1,111 +1,195 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 1,
+      "class": "textures",
+      "name": "u_windowDepth",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 2,
+      "class": "textures",
+      "name": "u_windowCompare",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 4,
+      "class": "images",
+      "name": "u_props",
+      "set": 0,
+      "type": "image2D"
+    },
+    {
+      "array": [],
+      "binding": 5,
+      "class": "images",
+      "name": "u_terrain",
+      "set": 0,
+      "type": "image2D"
+    },
+    {
+      "array": [],
+      "binding": 6,
+      "class": "images",
+      "name": "u_blur",
+      "set": 0,
+      "type": "image2D"
+    },
+    {
+      "array": [],
+      "binding": 7,
+      "class": "images",
+      "name": "u_combined",
+      "set": 0,
+      "type": "image2D"
+    }
+  ],
   "outputs": [],
   "shader": "shaders/vulkan/shadow_bake_resolve.comp",
   "ssbos": [
     {
       "binding": 3,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "h",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "float"
         }
       ],
-      "name": "BakeHeights"
+      "name": "StructuredBuffer",
+      "set": 0
     },
     {
       "binding": 8,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "texels",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "BakeMaskOut"
+      "name": "RWStructuredBuffer",
+      "set": 0
     }
   ],
   "stage": "comp",
   "ubos": [
     {
       "binding": 0,
+      "block_size": 176,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": 16,
           "name": "window",
           "offset": 0,
+          "row_major": false,
           "type": "mat4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "region",
           "offset": 64,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "regionInfo",
           "offset": 80,
+          "row_major": false,
           "type": "ivec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sun",
           "offset": 96,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "windowInfo",
           "offset": 112,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "heightInfo",
           "offset": 128,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "fade",
           "offset": 144,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "march",
           "offset": 160,
+          "row_major": false,
           "type": "vec4"
         }
       ],
-      "name": "BakeTile"
+      "name": "BakeTile_std140",
+      "set": 0
     },
     {
       "binding": 9,
+      "block_size": 16,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "mode",
           "offset": 0,
+          "row_major": false,
           "type": "ivec4"
         }
       ],
-      "name": "BakePass"
+      "name": "BakePass_std140",
+      "set": 0
     }
   ],
   "variant": "default"

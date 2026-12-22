@@ -35,6 +35,7 @@
 #include "GuiRuntime/TuneMode.h"
 #include "gos_terrain_lighting.h"
 #include "terrain_field_store.h"
+#include "terrain_deform_stamp.h"
 #include "gos_terrain_lod_chunk_internal.h"
 #include "vk_render_infra.h"
 #include "utils/terrain_daylight.h"
@@ -651,6 +652,14 @@ struct Options {
     float time = -1.f;      // fixed scene clock in seconds (mech loop, walk cycle, water, wave phase); < 0 = frame / 60
     float phase = -1.f;     // shoreline wave phase as a fraction of one swash cycle (0, 0.25, 0.5, 0.75 ...); < 0 = follow the clock
     float sweep = 0.f;      // degrees per second the field searchlight turns about its post (the beam, pool and glow follow)
+    // MODDING-11.3 prototype: --deform crater:X,Y,R[,D[,SEED]] stamps an impact crater into a 4x visual height bake of the patch (the surface
+    // the LOD0 terrain draws, hi-res mode 1); the sim heights are not touched. --deform-ramp S forms it over S seconds of the scene clock;
+    // --deform-probe floor|lift|park puts the preview sphere at the crater centre for the GPU depth check (floor: centred on the stamped floor,
+    // half buried; lift: resting on it; park: hidden, the diff baseline).
+    bool deformOn = false;
+    mc2deform::Crater deform;
+    float deformRamp = 0.f;
+    int deformProbe = 0;    // 0 none, 1 floor, 2 lift, 3 park
     std::string forestTree = "data/tgl/pine1.tgl";   // the tree type of prop 0 and the forest (a mission's trees have alpha cutouts: pick one that does)
     float forestRadius = 0.f;   // > 0: scatter the forest inside this radius (world units) of the patch centre, else over the whole patch
     int forest = 0;         // fixed-seed pine instances scattered over the land, each registered in the static-prop registry like a mission tree
@@ -667,6 +676,7 @@ struct Options {
     bool bare = false;        // FX loop: terrain, water and sky only (no mech, props or lamp rig), so an effect sits on what a mission shows
     bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
+    int toggleShadowQuality = 0;   // PERF-09 loop: every N frames publish shadowQuality High <-> Medium (the live-apply path), 0 = off
     int mechMode = 2;       // 0 stand, 1 walk in place, 2 walk the loop around the pole lamp (night-lamp scene)
     std::string watchSrc;   // --watch-src DIR: hot-reload the terrain and water shaders whenever a GLSL file under DIR changes (the iteration loop)
     std::string fx;       // --fx LIST: stock beam weapons (mlaser,laser,mpulse,pulse,blue | all) fired on a loop through the game's own beam draw
@@ -704,6 +714,13 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--phase") { std::string v; if (!value(v)) return false; char* end = nullptr; o.phase = std::strtof(v.c_str(), &end); if (*end || !(o.phase >= 0.f && o.phase <= 1.f)) return false; }
         else if (a == "--yaw-rate") { std::string v; if (!value(v)) return false; o.yawRate = std::strtof(v.c_str(), nullptr); }
         else if (a == "--sweep") { std::string v; if (!value(v)) return false; o.sweep = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--deform") { std::string v; std::optional<mc2deform::Crater> parsed; if (!value(v) || !(parsed = mc2deform::parseCrater(v))) return false; o.deform = *parsed; o.deformOn = true; }
+        else if (a == "--deform-ramp") { std::string v; if (!value(v)) return false; o.deformRamp = std::max(0.f, std::strtof(v.c_str(), nullptr)); }
+        else if (a == "--deform-probe") {
+            std::string v; if (!value(v)) return false;
+            o.deformProbe = v == "floor" ? 1 : v == "lift" ? 2 : v == "park" ? 3 : 0;
+            if (o.deformProbe == 0) return false;
+        }
         else if (a == "--forest-tree") { if (!value(o.forestTree)) return false; }
         else if (a == "--forest-radius") { std::string v; if (!value(v)) return false; o.forestRadius = std::strtof(v.c_str(), nullptr); }
         else if (a == "--forest") { if (!number(o.forest, 0, 60000)) return false; }
@@ -711,6 +728,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--seq-dt") { std::string v; if (!value(v)) return false; o.seqDt = std::strtof(v.c_str(), nullptr); }
         else if (a == "--mission") { if (!value(o.mission)) return false; }
         else if (a == "--tag") { std::string v; if (!value(v)) return false; }   // names a run (distinct output files); no effect on the picture
+        else if (a == "--toggle-shadow-quality") { if (!number(o.toggleShadowQuality, 1, 100000)) return false; }
         else if (a == "--no-glow") o.glow = false;
         else if (a == "--mech") { if (!value(o.mech)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
@@ -739,11 +757,12 @@ bool parseArgs(int argc, char** argv, Options& o) {
             const int n = std::sscanf(v.c_str(), "%f,%f,%f,%f,%f,%f,%f,%f,%f", &l[0], &l[1], &l[2], &l[3], &l[4], &l[5],
                 &launch.x, &launch.y, &launch.z);
             if (n != 6 && n != 9) return false;
+            if (!toy_scene::allFinite(l.data(), 6) || (n == 9 && !toy_scene::allFinite(&launch.x, 3))) return false;   // groundAt() indexes the grid with these
             if (n == 9) line.launch = launch;
             o.fxLines.push_back(line);
             o.hasFxLine = true;
         }
-        else if (a == "--cam-target") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%f,%f,%f", &o.camTarget[0], &o.camTarget[1], &o.camTarget[2]) != 3) return false; o.hasCamTarget = true; }
+        else if (a == "--cam-target") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%f,%f,%f", &o.camTarget[0], &o.camTarget[1], &o.camTarget[2]) != 3 || !toy_scene::allFinite(o.camTarget, 3)) return false; o.hasCamTarget = true; }
         else if (a == "--center") {   // mission vertex column,row the patch is centred on (the stock map is 100 x 100)
             std::string v; if (!value(v)) return false;
             if (std::sscanf(v.c_str(), "%d,%d", &gCenterX, &gCenterY) != 2) return false;
@@ -793,6 +812,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
             "Usage: mc2_toy_scene [--capture out.png] [--scene patch|nightlamp|shoreline|detail] [--frames N] [--capture-at N] "
             "[--preset day|dusk|night] [--camera <bookmark>|yaw,elev,dist] [--time S] [--phase 0..1 (fraction of a swash cycle)] [--yaw-rate DEG_PER_S] "
+            "[--deform crater:X,Y,R[,D[,SEED]] [--deform-ramp S] [--deform-probe floor|lift|park]] "
             "[--mech auto|<name>] [--mech-mode 0|1|2] [--no-glow] [--debug-view N] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
             "[--fx PRESET] [--fx-line mx,my,mh,tx,ty,th[,lx,ly,lz]] [--fx-tune FILE] "
             "[--headless --frames N --screenshot file.ppm]\n");
@@ -821,6 +841,8 @@ int main(int argc, char** argv) {
     }
     const auto captureFrame = std::to_string(options.captureAt);
     if (screenshot) {
+        std::error_code staleIgnored;
+        std::filesystem::remove(screenshot, staleIgnored);   // an image from an earlier run must not pass for this run's capture
         dumpPath.emplace(screenshot);
         if (options.sequence <= 0) dumpFrame.emplace(captureFrame.c_str());   // a sequence takes every frame: the dump is rewritten each present
     }
@@ -862,6 +884,28 @@ int main(int argc, char** argv) {
     std::printf("toy_scene scene=%s terrain=%s water_elevation=%.2f patch=%dx%d step=%.0f\n", options.scene.c_str(),
                 synthetic ? "synthetic" : (stockTerrain ? "mc2_01" : "flat preview"), water.elevation, gSide, gSide, gStep);
     std::printf("toy_scene mission_patch map_side=%d first_vertex=%d,%d height_datum=%.3f\n", gMapSide, gFirstX, gFirstY, heightDatum);
+    // MODDING-11.3: the deformed surface is the 4x visual bake the LOD0 patch draws in hi-res mode 1 (terrain_hires_near_vs.slang
+    // hiresSurfaceHeight); mode 1 needs quadCount * 4 + 1 <= 255 (vulkan_terrain_island_run.cpp resolveVisualMode), so at most --patch 64.
+    const int deformSide = mc2deform::fineSide(gSide);
+    const float deformSpacing = gStep * .25f;
+    static std::vector<float> deformBase, deformFine;
+    static mc2terrain::TerrainFieldStore deformFields;   // toy-owned: the game's store keeps its own bake
+    float deformAmount = -1.f;                            // the amount the bake holds (< 0: not baked yet)
+    if (options.deformOn) {
+        if (synthetic) {   // synthetic scenes use a 64 wu step; hiresNearClip lays the fine grid at the stock 32 wu (128 wu coarse step) only
+            std::fprintf(stderr, "toy_scene FAIL: --deform needs the patch scene (128 wu coarse step), got scene %s\n", options.scene.c_str());
+            return 2;
+        }
+        if ((gSide - 1) * 4 + 1 > 255) {
+            std::fprintf(stderr, "toy_scene FAIL: --deform needs --patch 64 or less (hi-res mode 1 limit), got %d\n", gSide);
+            return 2;
+        }
+        deformBase.assign(size_t(deformSide) * deformSide, 0.f);
+        mc2deform::fineFromCoarse(heights.data(), gSide, deformBase.data());
+        std::printf("toy_scene deform crater=%.0f,%.0f R=%.0f D=%.1f seed=%u reach=%.0f ramp=%.2f bake=%dx%d spacing=%.0f\n", options.deform.cx,
+                    options.deform.cy, options.deform.radius, options.deform.depth, options.deform.seed, mc2deform::reach(options.deform),
+                    options.deformRamp, deformSide, deformSide, deformSpacing);
+    }
     // The mission's map side, so the play area the shared lighting reads covers the patch (zero would make everything out of bounds).
     Terrain::worldUnitsMapSide = 2.0f * (gHalf + 2.0f * 128.0f + 64.0f);
     mc2::textures::startSources();
@@ -947,8 +991,22 @@ int main(int argc, char** argv) {
     };
     const bool nightLamp = sceneKind == toy_scene::SceneKind::NightLamp;
     const glm::vec3 mechSpot = nightLamp ? place(-90, -60) : place(-60, 20);
-    const glm::vec3 sphereSpot = nightLamp ? place(-40, -110) : sceneKind == toy_scene::SceneKind::Shoreline ? place(70, 120)
+    glm::vec3 sphereSpot = nightLamp ? place(-40, -110) : sceneKind == toy_scene::SceneKind::Shoreline ? place(70, 120)
                               : sceneKind == toy_scene::SceneKind::Detail ? place(380, 380) : place(10, -170);
+    if (options.deformOn && options.deformProbe != 0) {
+        // GPU depth check marker: the full crater's bake height at the fine vertex nearest the centre (the floor is flat there at bake spacing).
+        std::vector<float> full = deformBase;
+        mc2deform::stamp(full.data(), deformSide, -gHalf, gHalf, deformSpacing, options.deform);
+        const int fx = std::clamp(int(std::lround((options.deform.cx + gHalf) / deformSpacing)), 0, deformSide - 1);
+        const int fy = std::clamp(int(std::lround((gHalf - options.deform.cy) / deformSpacing)), 0, deformSide - 1);
+        const float floorZ = full[size_t(fy) * deformSide + fx];
+        constexpr float kProbeRadius = 10.f;   // makeMesh's sphere radius; the mesh's base sits on its spot
+        sphereSpot = glm::vec3(fx * deformSpacing - gHalf, gHalf - fy * deformSpacing,
+                               options.deformProbe == 1 ? floorZ - kProbeRadius : options.deformProbe == 2 ? floorZ : -50000.f);
+        std::printf("toy_scene deform probe=%s at %.0f,%.0f,%.2f floor=%.2f ground=%.2f\n",
+                    options.deformProbe == 1 ? "floor" : options.deformProbe == 2 ? "lift" : "park", sphereSpot.x, sphereSpot.y, sphereSpot.z,
+                    floorZ, deformBase[size_t(fy) * deformSide + fx]);
+    }
     // Props: index 0 pine, 1 turret, 2 searchlight, 3 lamp post (the patch scene's set); the synthetic scenes use only what they show.
     StockProp props[] = {{options.forestTree.c_str(), nightLamp ? place(70, -70) : place(200, 90)},
                          {"data/tgl/mediumautocannonturret.tgl", nightLamp ? place(-70, 90) : place(150, -150)},
@@ -1088,7 +1146,14 @@ int main(int argc, char** argv) {
         if (!options.beamsOnly) std::printf("toy_scene fx effects=%d\n", toy_fx::initEffects() ? 1 : 0);
     }
     if (options.hasCamTarget) camera.target = {options.camTarget[0], options.camTarget[1], groundAt(heights, options.camTarget[0], options.camTarget[1]) + options.camTarget[2]};
+    bool captureFrameReached = false;   // set when the loop renders --capture-at: the screenshot is only this run's proof if it got there
     while (running) {
+        if (options.toggleShadowQuality > 0 && g_mc2RenderFrame > 0 && g_mc2RenderFrame % unsigned(options.toggleShadowQuality) == 0) {
+            mc2::options::RenderOptions next = mc2::options::current();
+            next.shadowQuality = next.shadowQuality == 2 ? 1 : 2;
+            mc2::options::publish(next);
+            std::printf("toy_scene shadow_quality_toggle frame=%u option=%d\n", g_mc2RenderFrame, int(next.shadowQuality));
+        }
         if (!options.fxTune.empty() && g_mc2RenderFrame % 10 == 0) {   // live tuning: edit the file, the next frames use it
             static std::filesystem::file_time_type stamp{};
             std::error_code ec;
@@ -1429,14 +1494,39 @@ int main(int argc, char** argv) {
         // Movers are what a mission feeds: the swept searchlight leaves (casters[1..]) only. The preview sphere (casters[0]) is a toy object with
         // no prop BLAS (live_no_blas), the registry props are static (their shadows come from the static bake, a later slice), the mech has its own path.
         mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, casters.data() + 1,
-                                       static_cast<unsigned int>(casters.size() - 1), nullptr, 0);
+                                       static_cast<unsigned int>(casters.size() - 1), nullptr, 0, 0ull, 0u);
         mc2_vk_shadow_island_submit_frame();
-        const Mc2TerrainTier1Patch patch{0, 0, gSide - 1, gSide - 1, 1};
+        Mc2TerrainTier1Patch patch{0, 0, gSide - 1, gSide - 1, 1};
         Mc2TerrainTier1Feed terrain{};
         mc2_terrain_tier1_fill_shared_params(&terrain, nullptr);   // lighting, tints, shadows, light pool: the game's producers
         terrain.patches = &patch; terrain.patchCount = 1;
         terrain.mapSide = gSide; terrain.halfMap = gHalf;
         terrain.heightCpu = heights.data(); terrain.heightBytes = size_t(gSide) * gSide * sizeof(float); terrain.heightVersion = 1;
+        if (options.deformOn) {
+            // Form the crater on the scene clock (smoothstep over --deform-ramp), re-stamping the bake only when the amount moves; each new bake
+            // is a new store version, which the island snapshots (vulkan_terrain_island_images.cpp snapshot_visual_height).
+            const float t = options.deformRamp > 0.f ? std::clamp(elapsed / options.deformRamp, 0.f, 1.f) : 1.f;
+            const float amount = t * t * (3.f - 2.f * t);
+            if (amount != deformAmount) {
+                deformFine = deformBase;
+                mc2deform::Crater c = options.deform;
+                c.amount = amount;
+                const auto rect = mc2deform::stamp(deformFine.data(), deformSide, -gHalf, gHalf, deformSpacing, c);
+                if (!deformFields.setVisualHeight(deformFine.data(), deformSide, nullptr, 0)) {
+                    std::fprintf(stderr, "toy_scene FAIL: deform bake rejected (side %d)\n", deformSide); ok = false; break;
+                }
+                std::printf("toy_scene deform frame=%u amount=%.3f rect=%d,%d..%d,%d version=%llu\n", g_mc2RenderFrame, amount, rect.x0, rect.y0,
+                                rect.x1, rect.y1, static_cast<unsigned long long>(deformFields.visualHeightVersion()));
+                deformAmount = amount;
+            }
+            patch.visualMode = 1;   // LOD0 hi-res: the game's near-terrain mode (gos_terrain_lod_chunk_draw.cpp visualMode)
+            terrain.visualHeightCpu = deformFields.visualHeight().data();
+            terrain.visualHeightBytes = uint64_t(deformSide) * uint64_t(deformSide) * sizeof(float);
+            terrain.waterShoreCellsCpu = deformFields.waterShoreCells().data();
+            terrain.visualHeightVersion = deformFields.visualHeightVersion();
+            terrain.visualSide = deformSide;
+            terrain.visualDisplaceFar = 1.f;   // the game's default (MC2_TERRAIN_VISUAL_DISPLACE_FAR): the fine plane fully replaces the coarse one
+        }
         if (auto* fields = gos_TerrainFieldStore()) {
             const auto& atlas = fields->colormapAtlas();
             terrain.colormapBytes = atlas.bytes.data(); terrain.colormapByteCount = atlas.bytes.size();
@@ -1509,6 +1599,7 @@ int main(int argc, char** argv) {
             std::fflush(stdout);
         }
         if (g_mc2RenderFrame == static_cast<uint32_t>(options.captureAt)) {
+            captureFrameReached = true;
             std::printf("toy_scene captured_frame_ms=%.3f frame=%u scene_clock=%.3f\n", msSince(start), g_mc2RenderFrame, elapsed);
             std::fflush(stdout);
         }
@@ -1529,7 +1620,8 @@ int main(int argc, char** argv) {
     gos::host::shutdownVulkanBackend();
     graphics::destroy_window(window);
     SDL_Quit();
-    bool wrote = !screenshot || std::filesystem::exists(screenshot);
+    bool wrote = toy_scene::screenshotProvesThisRun(screenshot != nullptr, screenshot && std::filesystem::exists(screenshot), captureFrameReached);
+    if (!wrote && screenshot) std::fprintf(stderr, "toy_scene FAIL: screenshot %s not produced by this run (capture frame %d %s)\n", screenshot, options.captureAt, captureFrameReached ? "reached" : "NOT reached");
     if (wrote && !options.capture.empty()) {
         wrote = writePngFromPpm(options.screenshot, options.capture);
         std::error_code ignored;

@@ -2,6 +2,8 @@
 // Declared in the class headers; shared names in controlgui_internal.h.
 #include "controlgui_internal.h"
 #include "net/runtime.h"
+#include "mission_results_gate.h"
+#include "gos_smoke.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
 #include <string>
@@ -145,6 +147,11 @@ void ControlGui::latchResults()
 bool ControlGui::resultsDone()
 {
 	// Runs in updateTermination on the sim worker while the draw advances these timers: decide from the Main latch.
+	// Multiplayer: the natural mission end (objectives done, 5 s counted) is the end on every peer, headless or not, so both peers set
+	// scenarioResult on the same sim tick (the draw-driven latch would differ per peer). Only single player waits for the results latch.
+	// A --headless peer draws no HUD and has no force group bar to empty.
+	const bool headless = SmokeMode::state().headless;
+	if (mc2::net::active() && headless) return true;
 	const ResultsLatch latch = resultsLatch;
 	if (mc2_diag::tagRequested("RESULTS")) {
 		static int s_calls = 0;
@@ -152,7 +159,7 @@ bool ControlGui::resultsDone()
 			mc2::fmt::print_out("[RESULTS v1] resultsDone renderStatusInfo={:d} objectiveTime={:.2f} resultsTime={:.2f}\n",
 				mc2::fmt::as_i32(static_cast<int>(latch.statusInfo)), static_cast<double>(latch.objectiveTime), static_cast<double>(latch.resultsTime));
 	}
-	if (latch.ready)
+	if (resultsCountdownDone(mc2::net::active(), headless, latch.ready))
 	{
 		if (mc2_diag::tagRequested("RESULTS"))
 			mc2::fmt::print_out("[RESULTS v1] resultsDone complete objectiveTime={:.2f} forceGroupBar.removeAll next\n", static_cast<double>(latch.objectiveTime));
@@ -390,7 +397,7 @@ void ControlGui::renderChatText()
 				chatEdit.setColor( chatInfos[i].chatTextColor );
 				chatEdit.move( playerNameEdit.right() - chatEdit.left() + 4, curLine * (height+1) );
 				int oldHeight = chatEdit.font.height();
-				chatEdit.resize( chatEdit.width(), chatInfos->messageLength * oldHeight );
+				chatEdit.resize( chatEdit.width(), chatInfos[i].messageLength * oldHeight );
 				playerNameEdit.render();
 				chatEdit.render();
 				chatEdit.resize( chatEdit.width(), oldHeight );

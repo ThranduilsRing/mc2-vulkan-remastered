@@ -251,12 +251,14 @@ def copy_engine_tarball(archive: Path, stage: Path) -> int:
     count = 0
     with tarfile.open(archive, "r|*") as source:
         for member in source:
-            name = member.name.removeprefix("./")
+            name = member.name.replace("\\", "/").removeprefix("./")
             if not member.isfile() or name in FOREIGN_NAMES or name.startswith("shaders/") or is_data(name):
                 continue
             if release_asset_guard._unsafe(name):
                 raise SystemExit(f"[macos-release] unsafe archive path {name} in {archive.name}")
             target = stage / name
+            if not target.resolve().is_relative_to(stage.resolve()):
+                raise SystemExit(f"[macos-release] archive path {name} in {archive.name} resolves outside the staging directory")
             target.parent.mkdir(parents=True, exist_ok=True)
             with source.extractfile(member) as stream, target.open("wb") as sink:
                 shutil.copyfileobj(stream, sink, 1 << 20)
@@ -288,8 +290,8 @@ def package(args: argparse.Namespace) -> int:
         shutil.copytree(runtime, stage, dirs_exist_ok=True)
         shutil.copyfile(REPO / "scripts" / "run-mc2-macos.sh", stage / "run-mc2")
         for notice in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
-            shutil.copyfile(REPO / notice, stage / notice)
-        shutil.copytree(REPO / "licenses", stage / "licenses", dirs_exist_ok=True)
+            shutil.copyfile(REPO / notice if notice == "license.txt" else REPO / "release" / "notices" / notice, stage / notice)
+        shutil.copytree(REPO / "release" / "licenses", stage / "licenses", dirs_exist_ok=True)
         if args.bundle_data:
             for archive in data_zips(args.zip_dir):
                 copy_zip(archive, stage, lambda n: not is_data(n))
@@ -298,7 +300,7 @@ def package(args: argparse.Namespace) -> int:
                 if zip_order else "   unzip -o <each shared data zip> 'data/*' 'paks/*' 'mods/*' 'art/*'")
         where = ("This tarball already contains the game data; skip step 2." if args.bundle_data else
                  "Extract the shared data archives, in this order, into the same folder\n   (unzip's 'filename not matched' warnings are normal: not every archive has every folder):\n" + data)
-        template = (REPO / "INSTALL-MACOS.txt").read_text(encoding="utf-8")
+        template = (REPO / "release" / "INSTALL-MACOS.txt").read_text(encoding="utf-8")
         (stage / "INSTALL-MACOS.txt").write_text(template.replace("@DATA_STEP@", where), encoding="utf-8")
         rows = reproducible_tar(stage, args.out / name)
     tarball = args.out / name

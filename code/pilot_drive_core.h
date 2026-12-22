@@ -19,7 +19,8 @@ inline constexpr int kGestureStanding = 1, kGestureWalking = 2, kGestureRunning 
 // Throttle setting runs -kMaxReverse..1. 0 is stop; up to kWalkTop is a walk, above it a run (when the chassis can run).
 inline constexpr float kMaxReverse = 0.5f;
 inline constexpr float kWalkTop = 0.5f;
-inline constexpr float kThrottleRatePerSec = 0.5f;   // holding the key sweeps the whole range in 3 s
+inline constexpr float kThrottleRatePerSec = 0.5f;   // throttle setting rises toward its target at this rate (a walk in 1 s, a run in 2 s)
+inline constexpr float kThrottleDecelPerSec = 0.5f;  // and falls at this rate: releasing W slows a walk to 0 in 1 s, a run in 2 s
 inline constexpr float kMinWalkPct = 35.0f;          // MC2's own walking floor (mech_move.cpp minThrottle)
 
 struct Chassis {
@@ -35,7 +36,7 @@ struct Chassis {
 struct Input {
 	float throttleKey = 0.0f;   // +1 W held, -1 S held
 	bool fullStop = false;      // X
-	bool fullThrottle = false;  // Shift+W / script
+	bool fullThrottle = false;  // Shift+W / script: W runs instead of walking
 	bool centerTorso = false;   // C: the torso swings back to the legs' heading at the twist rate
 	float setThrottle = -1.0f;  // >= 0: jump the throttle setting to this (numpad steps); negative = none
 	float turn = 0.0f;          // +1 turns left (A). Keys steering: turns the legs. Mouse steering: leans the legs' heading off the aim
@@ -52,6 +53,7 @@ struct State {
 	float throttle = 0.0f;   // -kMaxReverse..1
 	float aimPitchDeg = 0.0f;
 	float torsoDeg = 0.0f;   // torso yaw relative to the legs, mirrors BattleMech::torsoRotation
+	float cruise = -1.0f;    // numpad-set cruise target (>= 0); negative = none. W or S cancels it
 };
 
 struct Output {
@@ -80,6 +82,25 @@ inline bool stockMouseReachesGui(bool pilotOwnsScreenNow) { return !pilotOwnsScr
 inline bool commandKeyPassesInPilotView(bool tacticalView, bool menuOpen, bool isEscape) { return tacticalView || menuOpen || isEscape; }
 
 inline float clampf(float v, float lo, float hi) { return std::clamp(v, lo, hi); }
+
+// WHAT: the cockpit view's lens from its two options (near plane in cm, horizontal FOV in degrees), clamped to the option ranges.
+// WHY: the engine's near plane is NEGATIVE (stock Min/MaxNearPlane = -1); a positive value inverts the projection and blanks the world.
+struct CockpitLens { float nearPlane = 0.0f; float fovDeg = 0.0f; };
+inline CockpitLens cockpitLensFor(float nearCm, float fovDeg, float worldUnitsPerMeter) {
+	return {-clampf(nearCm, 1.0f, 100.0f) * 0.01f * worldUnitsPerMeter, clampf(fovDeg, 60.0f, 120.0f)};
+}
+// WHAT: the FOV that was live on entering the cockpit lens comes back once, exactly, on leaving it. WHY: the lens overwrites the
+// camera-wide FOV; the near plane needs no restore (GameCamera::update recomputes it from the altitude every frame).
+// `lens` is null outside the cockpit view; `fov` is the camera FOV, rewritten in place. Returns true when `fov` was written.
+struct CockpitFovRestore {
+	bool active = false;
+	float savedFov = 0.0f;
+	bool step(const CockpitLens* lens, float& fov) {
+		if (lens) { if (!active) { savedFov = fov; active = true; } fov = lens->fovDeg; return true; }
+		if (!active) return false;
+		fov = savedFov; active = false; return true;
+	}
+};
 
 // Angles in degrees. The shortest signed way from `from` to `to` (wrap-safe past 180), and the point `t` of the way along it.
 // WHAT: the pose blend between two sim ticks. WHY: a mover is drawn between its tick-start and tick-end pose; legs and torso
@@ -126,19 +147,33 @@ inline float mouseSteerTurn(float aimRelDeg, float torsoLimitDeg, float turnCapD
 	return clampf(want, -turnCapDeg, turnCapDeg);
 }
 
+// The heading (degrees, + = left, the legs' rotation sign) a possessed mech translates along: the torso's world heading, i.e. the camera's ground
+// heading. Mouse steering adds the A/D lean so it equals the heading the legs are already steering to (mouseSteerTurn); keys steering has none.
+inline float moveYawDeg(float legsDeg, float torsoDeg, float lean, bool steerByMouse) {
+	return legsDeg + torsoDeg + (steerByMouse ? clampf(lean, -1.0f, 1.0f) * kLeanDeg : 0.0f);
+}
+
 // Advance one sim tick of dt seconds. The torso rides with the legs (the chase camera follows the torso, so A/D steer the view);
 // twist input moves it relative to the legs, clamped to the chassis limits.
 inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	Output o;
-	if (in.fullStop) s.throttle = 0.0f;
-	else if (in.setThrottle >= 0.0f) s.throttle = clampf(in.setThrottle, 0.0f, 1.0f);
-	else if (in.fullThrottle) s.throttle = 1.0f;
+	// W walks (target kWalkTop), Shift+W runs (target 1), S reverses; with nothing held the setting falls to the numpad cruise or to 0.
+	float targetThr;
+	if (in.fullStop) { s.throttle = 0.0f; s.cruise = -1.0f; targetThr = 0.0f; }
 	else {
+		if (in.setThrottle >= 0.0f) s.cruise = clampf(in.setThrottle, 0.0f, 1.0f);
+		if (in.throttleKey > 0.0f) { s.cruise = -1.0f; targetThr = (in.fullThrottle && c.canRun) ? 1.0f : kWalkTop; }
+		else if (in.throttleKey < 0.0f) { s.cruise = -1.0f; targetThr = -kMaxReverse; }
+		else targetThr = s.cruise >= 0.0f ? s.cruise : 0.0f;
 		const float before = s.throttle;
-		s.throttle = clampf(s.throttle + in.throttleKey * kThrottleRatePerSec * dt, -kMaxReverse, 1.0f);
-		// Crossing zero stops there, as a real throttle detent would: forward and reverse need a second press.
-		if (before != 0.0f && ((before > 0.0f) != (s.throttle > 0.0f)) && s.throttle != 0.0f && in.throttleKey != 0.0f)
-			s.throttle = 0.0f;
+		const float diff = targetThr - before;
+		// Growing in magnitude uses the rise rate, shrinking the decel rate; crossing zero stops there (a throttle detent): forward and reverse need a second press.
+		const bool grows = std::fabs(targetThr) > std::fabs(before) && (before == 0.0f || (targetThr > 0.0f) == (before > 0.0f));
+		const float rate = (grows ? kThrottleRatePerSec : kThrottleDecelPerSec) * dt;
+		if (std::fabs(diff) <= rate) s.throttle = targetThr;
+		else s.throttle = before + (diff > 0.0f ? rate : -rate);
+		if (before != 0.0f && ((before > 0.0f) != (s.throttle > 0.0f)) && s.throttle != 0.0f && in.throttleKey != 0.0f) s.throttle = 0.0f;
+		s.throttle = clampf(s.throttle, -kMaxReverse, 1.0f);
 	}
 	gaitFor(s.throttle, c.canRun, o.gesture, o.throttlePct);
 
@@ -149,7 +184,9 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	if (in.centerTorso) { const float maxStep = c.torsoYawRateDegPerSec * dt; twist = clampf(-s.torsoDeg, -maxStep, maxStep); }   // centring overrides twist input
 	if (in.steerByMouse) o.rotate = mouseSteerTurn(s.torsoDeg + twist, c.torsoYawLimitDeg, turnCap, s.throttle != 0.0f, in.turn);
 	else o.rotate = clampf(in.turn, -1.0f, 1.0f) * turnCap;
-	float target = s.torsoDeg + twist - o.rotate;          // the aim heading is the mouse's alone: the legs swing under the torso, so a leg turn is cancelled in the relative torso angle (until the twist limit drags the aim along)
+	// Mouse steering: the aim heading is the mouse's alone, the legs swing under the torso, so a leg turn is cancelled in the relative torso angle (until the twist limit drags the aim along).
+	// Keys steering: the torso rides with the legs, so A/D turn the view and the heading together and W still goes where the camera looks.
+	float target = s.torsoDeg + twist - (in.steerByMouse ? o.rotate : 0.0f);
 	target = clampf(target, -c.torsoYawLimitDeg, c.torsoYawLimitDeg);
 	o.rotateTorso = target - s.torsoDeg;
 	s.torsoDeg = target;
@@ -182,6 +219,15 @@ inline constexpr float kStallMps = 0.3f;
 inline bool stallStep(int& stalled, bool wantsMove, float actualMps) {
 	if (!wantsMove || actualMps >= kStallMps) { stalled = 0; return false; }
 	return ++stalled >= kStallTicks;
+}
+// Blocked (a collision stop, or stallStep): the throttle setting drops and the mech stands. Releasing the keys, a numpad step, a turn or X
+// clears it; holding W keeps it, with the throttle input suppressed. `hit` is this tick's collision or stall. The numpad cruise target is
+// part of the setting: kept, it would drive the mech back into the obstacle on the next tick with no key held.
+inline void blockStep(State& s, Input& in, bool& blocked, bool hit) {
+	if (hit) { blocked = true; s.throttle = 0.0f; s.cruise = -1.0f; }
+	if (!blocked) return;
+	if ((in.throttleKey <= 0.0f && !in.fullThrottle) || in.setThrottle >= 0.0f || in.turn != 0.0f || in.fullStop) { blocked = false; s.throttle = 0.0f; }
+	else { in.throttleKey = 0.0f; in.fullThrottle = false; in.setThrottle = -1.0f; }
 }
 // The gait the legs may play: what the throttle asks for unless the mech is blocked, then it stands.
 // A pilot session is stale when its mech vanished from the object list or the mission clock went backwards (new mission / load).
@@ -248,6 +294,21 @@ inline bool slideStep(float px, float py, float vx, float vy, Passable&& passabl
 			const float sd = (openAt[1] != 0 && (openAt[0] == 0 || openAt[0] - openAt[1] >= 3)) ? -1.0f : 1.0f;
 			nx = px + (-fy * sd) * len * 0.6f; ny = py + (fx * sd) * len * 0.6f;
 			return true;
+		}
+		// No opening within reach: a wall longer than the search still has free ground alongside it. Follow the wall (tangent step) instead of
+		// stopping dead head-on. The side is the one with more free run along the tangent (up to eight cells), left on a tie: a fixed left-first
+		// order reversed a rightward escape at a corner and shuffled in place. Stateless, so the same position always picks the same side.
+		int run[2] = {0, 0};   // [0] left, [1] right: consecutive passable cells along the tangent
+		for (int si = 0; si < 2; ++si) {
+			const float sd = si == 0 ? 1.0f : -1.0f;
+			const float lx = -fy * sd, ly = fx * sd;
+			while (run[si] < 8 && passable(px + lx * cell * static_cast<float>(run[si] + 1), py + ly * cell * static_cast<float>(run[si] + 1))) ++run[si];
+		}
+		for (int si = 0; si < 2; ++si) {
+			const int pick = run[1] > run[0] ? 1 - si : si;
+			const float sd = pick == 0 ? 1.0f : -1.0f;
+			const float tx = px + (-fy * sd) * len * 0.6f, ty = py + (fx * sd) * len * 0.6f;
+			if (passable(tx, ty)) { nx = tx; ny = ty; return true; }
 		}
 	}
 	return false;

@@ -1,9 +1,27 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "textures",
+      "name": "colorTex",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 1,
+      "class": "textures",
+      "name": "weightsTex",
+      "set": 0,
+      "type": "sampler2D"
+    }
+  ],
   "outputs": [
     {
       "location": 0,
-      "name": "outColor",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],

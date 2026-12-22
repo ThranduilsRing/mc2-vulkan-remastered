@@ -21,10 +21,17 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 71   # +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678), +ScreenBrightness, +ScreenGamma
+    assert len(t) == 95   # +IffPalette, +IffShapes (ACCESS-02), +TextScale, +ReduceFlashes, +CursorOutline, +ThickSelection, +HealthBarSize (ACCESS-03/07/08: c98102e3d7, 11d8182a9b, 463ced9b90), +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678), +ScreenBrightness, +ScreenGamma, +AnimatedMenuPlanet, +MenuStyle, +PilotMouseSens, +PilotInvertY, +EdgeScroll, +RotateSpeedMult, +CameraSmoothMs, +RememberGameSpeed, +LastGameSpeed, +HealthBars, +Grass, +PerfReadout, +MaxZoomOut, +Autosave, +Upscaler
+    # ACCESS-03/07/08 accessibility rows ship OFF / at the stock size.
+    assert t["TextScale"].default == 0 and (t["TextScale"].lo, t["TextScale"].hi) == (0, 4)
+    assert t["ReduceFlashes"].default is False and t["CursorOutline"].default is False and t["ThickSelection"].default is False
+    assert t["HealthBarSize"].default == 0 and (t["HealthBarSize"].lo, t["HealthBarSize"].hi) == (0, 2)
+    assert t["MenuStyle"].default == 0 and (t["MenuStyle"].lo, t["MenuStyle"].hi) == (0, 2)
     assert t["BeamLighting"].default is True and t["ProceduralBeams"].default is True
     assert t["FogOfWarDarkening"].default is False
     assert t["SkyWeather"].default is False   # owner 12-11: sky + weather ships OFF
+    assert t["BrightDaySky"].default is False   # owner 12-20: ships OFF until the look is accepted
+    assert t["DaylightBoost"].default is False   # owner 12-20: ships OFF until the look is accepted
     assert t["WasdLayout"].default is True
     assert t["MissileTrail"].default == 2 and t["MissileArc"].default == 1   # the owner-accepted salvo look ships as the default
     assert t["TerrainLadder"].default == 63 and (t["TerrainLadder"].lo, t["TerrainLadder"].hi) == (0, 63)
@@ -43,6 +50,7 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["StockOverlayConcrete"].default is False
     assert t["GroundAo"].default is True
     assert t["GroundPebbles"].default is False   # owner 2026-12-11: rocks default OFF
+    assert t["AnimatedMenuPlanet"].default is True
     assert t["TextureQuality"].default == -1 and (t["TextureQuality"].lo, t["TextureQuality"].hi) == (-1, 3)
     assert t["BaseQuality"].default == 2 and (t["BaseQuality"].lo, t["BaseQuality"].hi) == (0, 2)
     assert t["RemasteredBuildings"].default is False
@@ -73,7 +81,7 @@ def test_render_scale_default_matches_engine_platform(monkeypatch, system, machi
 def test_water_detail_does_not_alias_bake_weather_scale():
     run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text()
     bake = (ROOT / "GameOS/gameos/vulkan_water_reflect_bake.cpp").read_text()
-    shader = (ROOT / "shaders/vulkan/water_geom.frag").read_text()
+    shader = (ROOT / "shaders/vulkan/water_geom.frag.slang").read_text()
     assert "fsLocal.debug[1] = mc2::options::current().waterDetail" in run
     assert "params->SHALLOW_COLOR[3] = b.scale[2]" in bake
     assert "F.debug.y < 0.5" in shader and "F.debug.y > 0.5" in shader
@@ -237,10 +245,35 @@ def test_smoke_report_records_the_options():
     assert "Render options:** not recorded" in render_markdown([Row(stem="x", verdict=row.verdict, summary=row.summary)], tier="tier1", profile="stock", timestamp="t")
 
 
+def high_reflection_problems(run, images):
+    problems = []
+    # Every assignment to the flag, whatever its spelling, must be one of the known five.
+    rhs = [" ".join(m.split()) for m in re.findall(r"\breflectThisFrame\s*=(?!=)([^;]*);", run)]
+    known = sorted(["false", "false", "false", "reflectThisFrame && !reuse"])
+    rest = [r for r in rhs if not r.startswith("!patchLighting")]
+    if len(rhs) - len(rest) != 1 or sorted(rest) != known:
+        problems.append("unexpected reflectThisFrame assignment set: %r" % rhs)
+    if not re.search(r"if \(reflect_bake_active\(\)\) reflectThisFrame = false;", run):
+        problems.append("bake guard missing")
+    if "image.extent = live ? planar : VkExtent3D{1,1,1};" not in images:
+        problems.append("live planar extent missing")
+    return problems
+
+
 def test_high_reflection_stays_the_live_full_res_planar_pass():
     """High (ReflectionQuality 3) renders the live planar pass (half-res since water-refl-1, owner-approved 12-03); fc2ee9c34 once forced it off and shrank the image to 1x1."""
     run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text(encoding="utf-8")
     images = (ROOT / "GameOS/gameos/vulkan_water_island_images.cpp").read_text(encoding="utf-8")
-    assert not re.search(r"^ {4}reflectThisFrame\s*=\s*false;", run, re.M)
-    assert re.search(r"if \(reflect_bake_active\(\)\) reflectThisFrame = false;", run)
-    assert "image.extent = live ? planar : VkExtent3D{1,1,1};" in images  # owner 12-03 "Just keep it": live planar at half res
+    assert high_reflection_problems(run, images) == []  # owner 12-03 "Just keep it": live planar at half res
+
+
+def test_high_reflection_check_rejects_equivalent_disablers():
+    """The check must not depend on one spelling of the assignment."""
+    run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text(encoding="utf-8")
+    images = (ROOT / "GameOS/gameos/vulkan_water_island_images.cpp").read_text(encoding="utf-8")
+    marker = "    if (reflectThisFrame) {"
+    assert marker in run
+    for disabler in ("        reflectThisFrame = false;", "    reflectThisFrame=false ;", "    if (true) reflectThisFrame = false;",
+                     "    reflectThisFrame = reflectThisFrame && false;", "    reflectThisFrame = 0;"):
+        mutated = run.replace(marker, disabler + "\n" + marker, 1)
+        assert high_reflection_problems(mutated, images), disabler

@@ -36,6 +36,8 @@ ALLOW = {
     # path: reason
     "code/game_editor.cpp": "builds the column-convention view/grid/gizmo matrices ImGuizmo consumes; no engine matrix",
     "editor/EditorInterface_gizmo.cpp": "builds the column-convention gizmo matrices ImGuizmo consumes; no engine matrix",
+    "GameOS/gameos/cockpit_glb.cpp": "glTF node transforms are column-convention by the format (translate * rotate * scale, column vectors); the parser "
+                                     "applies them itself (world * v) and returns baked vertices, so no matrix leaves the file (test_cockpit_glb.cpp)",
     "tools/toy_scene/main.cpp": "standalone harness camera: glm::perspectiveRH_ZO/lookAtRH build the column-convention view-projection it transposes for gos_SetWorldToClipGL (db85e2129, fe64278bf), and glm::quat(1,0,0,0) is the identity handed to TransformMultiShape_HierarchyOnly (edfac07f8); no engine matrix is built with a glm helper",
 }
 FORBIDDEN = re.compile(

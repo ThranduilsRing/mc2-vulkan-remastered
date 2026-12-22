@@ -10,6 +10,7 @@
 #include "mc2fmt.h"
 #include "diagnostic_trace.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 
 namespace mc2vk {
@@ -25,6 +26,7 @@ void registerBuiltinUpscalers() {
 }
 
 namespace {
+std::atomic<bool> g_fsrBelowNative{false};
 RenderCore::UpscalerImage wrapImage(const VkImageResource& r) {
     return {reinterpret_cast<uint64_t>(r.image.get()), reinterpret_cast<uint64_t>(r.view.get()),
             static_cast<uint32_t>(r.format), static_cast<uint32_t>(r.usage), r.w, r.h};
@@ -55,18 +57,23 @@ void logInputsOnChange(const RenderCore::IUpscalerProvider& up, const RenderCore
 }
 }  // namespace
 
+void setFsrBelowNative(bool on) { g_fsrBelowNative.store(on, std::memory_order_relaxed); }
+bool fsrBelowNative() { return g_fsrBelowNative.load(std::memory_order_relaxed); }
+
 RenderCore::IUpscalerProvider* selectUpscaler(RenderCore::IUpscalerProvider*& active, const VkImageResource& scene,
                                               const VkImageResource* depth, bool wanted, uint32_t frame,
-                                              RenderCore::UpscalerFrame& f) {
+                                              RenderCore::UpscalerFrame& f, uint32_t displayW, uint32_t displayH) {
     namespace T = RenderCore::temporal;
     registerBuiltinUpscalers();
     RenderCore::IUpscalerProvider* up = (wanted && depth) ? RenderCore::effectiveUpscaler() : nullptr;
     if (up) {
         f.color = wrapImage(scene);
         f.depth = wrapImage(*depth);
-        f.renderWidth = f.displayWidth = scene.w;   // native AA: render == display
-        f.renderHeight = f.displayHeight = scene.h;
-        T::jitterPixels(frame, up->jitterPhaseCount(f.renderWidth, f.displayWidth), f.jitterPx);
+        f.renderWidth = scene.w;
+        f.renderHeight = scene.h;
+        f.displayWidth = displayW ? displayW : scene.w;   // native AA: render == display
+        f.displayHeight = displayH ? displayH : scene.h;
+        T::sceneJitterApplied(frame, f.jitterPx);
         RenderCore::motionVectorScaleFor(up->caps(), f.renderWidth, f.renderHeight, f.motionVectorScale);
         static std::chrono::steady_clock::time_point last{};
         const auto now = std::chrono::steady_clock::now();
@@ -79,11 +86,7 @@ RenderCore::IUpscalerProvider* selectUpscaler(RenderCore::IUpscalerProvider*& ac
         logInputsOnChange(*up, f);
         if (!up->prepare(f)) up = nullptr;   // failed or unusable this frame: native path, bias back to 0
     }
-    if (up != active) {   // present owns the temporal-consumer registration that turns on the scene-feed jitter
-        if (active) { active->deactivate(); T::consumerCount().fetch_sub(1); }
-        if (up) T::consumerCount().fetch_add(1);
-        active = up;
-    }
+    RenderCore::switchActiveUpscaler(active, up, T::consumerCount());
     T::providerPhases().store(up ? up->jitterPhaseCount(f.renderWidth, f.displayWidth) : 0);
     return up;
 }

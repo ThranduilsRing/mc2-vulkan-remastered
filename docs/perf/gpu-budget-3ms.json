@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "target_ms": 3.0,
+  "resolution": [4096, 2160],
+  "frame_statistic": "p99_ms",
+  "pass_statistic": "p50_ms",
+  "decided": "owner 2026-12-17 08:49 (PERF-03.7): budgets are a split of the 3 ms GPU target",
+  "source": "PERF-03 profile (exe 9e7a2c37ff2e = main 4904ddad2e, RX 7900 XTX 4096x2160, mean of 20 static poses 5.52 ms): Terrain 3.32, ShadowResolve 0.47, Water 0.33, Props 0.25, Fog 0.21, rest 0.94 [MEASURED, CPU contended]",
+  "method": "proportional: each group's share of the measured frame scaled to target_ms (x 3.0/5.52), rounded to 0.05 ms; the unattributed rest split over the small groups and 'other'. Refresh with run_battle_bench.py --split-from <profile json>.",
+  "passes": {
+    "terrain": 1.80,
+    "post": 0.45,
+    "water": 0.20,
+    "props": 0.15,
+    "shadows": 0.10,
+    "vegetation": 0.05,
+    "mechs": 0.05,
+    "vfx": 0.05,
+    "other": 0.15
+  }
+}

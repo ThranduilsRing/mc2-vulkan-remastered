@@ -297,7 +297,7 @@ void shotDone(mc2::czstring path, bool ok, int w, int h)
 	if (const auto* count = std::getenv("MECH_PREVIEW_FRAMES"); count && ++g_sequenceFrame < std::clamp(std::atoi(count), 1, 120)) {
 		Spec spec;
 		if (parseSpec(g_shotScreen, spec)) {
-			g_trigger.arm(spec.cell->x, spec.cell->y, 15, kMaxWaitFrames);
+			g_trigger.arm(spec.cell->x, spec.cell->y, 15, kMaxWaitFrames, spec.cell->page);
 			return;
 		}
 	}
@@ -322,10 +322,10 @@ void shotInit()
 	g_promotionShot = spec.cell->x == kPromotionCell;
 	// the panel slides in over ~100 frames: default settle for it is 150 frames unless @N was given
 	const int settle = (g_promotionShot && g_shotScreen.find('@') == std::string::npos) ? 150 : spec.settleFrames;
-	g_trigger.arm(g_promotionShot ? 0 : spec.cell->x, g_promotionShot ? 0 : spec.cell->y, settle, kMaxWaitFrames);
+	g_trigger.arm(g_promotionShot ? 0 : spec.cell->x, g_promotionShot ? 0 : spec.cell->y, settle, kMaxWaitFrames, g_promotionShot ? 0 : spec.cell->page);
 }
 
-void shotStep(int curX, int curY);
+void shotStep(int curX, int curY, int page = 0);
 }  // namespace
 
 bool promotionCaptureActive()
@@ -340,17 +340,17 @@ void promotionTick(bool panelUp)
 	if (g_promotionShot) shotStep(panelUp ? 0 : -1, panelUp ? 0 : -1);
 }
 
-void tickFrontEnd(int curX, int curY)
+void tickFrontEnd(int curX, int curY, int page)
 {
 	shotInit();
-	if (!g_promotionShot) shotStep(curX, curY);
+	if (!g_promotionShot) shotStep(curX, curY, page);
 }
 
 namespace {
-void shotStep(int curX, int curY)
+void shotStep(int curX, int curY, int page)
 {
 	if (!g_trigger.armed() || g_trigger.finished()) return;
-	Trigger::Action a = g_trigger.onFrame(curX, curY);
+	Trigger::Action a = g_trigger.onFrame(curX, curY, page);
 	if (a == Trigger::Action::Capture)
 	{
 		if (!GuiRuntime::VulkanReady())

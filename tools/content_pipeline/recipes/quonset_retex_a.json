@@ -1,0 +1,100 @@
+{
+  "mod_id": "quonsetretexa",
+  "name": "Quonset retexture option A (LIGHTING-03.2, rusty quonsets)",
+  "description": "Both rusty quonset types (plain and antenna) share one treatment: stock geometry and albedo, CorrugatedSteel009 roof relief. Option A of the owner A/B.",
+  "out": "E:/mc2-live/assets/out/quonset-retex-a",
+  "srcdata": "A:/Games/mc2-srcdata/tgl",
+  "texture_roots": [],
+  "assets": [
+    {
+      "frontend": "stock_ase",
+      "prop": "quonset",
+      "kind": "building",
+      "destroyed": true,
+      "excludeNodes": [
+        "LitWin_Quonset"
+      ],
+      "slots": [
+        {
+          "slot": 0,
+          "stockAlbedo": "A_Quonset.tga",
+          "reviewed": true,
+          "class": "rust",
+          "provider": "ambientCG",
+          "license": "CC0",
+          "sourceUrl": "https://ambientcg.com/view?id=CorrugatedSteel009",
+          "normal": "C:\\Users\\Joe\\Downloads\\GameAsset\\Materials\\Metal\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_NormalGL.png",
+          "roughnessMap": "C:\\Users\\Joe\\Downloads\\GameAsset\\Materials\\Metal\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_Roughness.png",
+          "ao": "C:\\Users\\Joe\\Downloads\\GameAsset\\Materials\\Metal\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_AmbientOcclusion.png",
+          "metallic": 0,
+          "roughness": 1,
+          "normalStrength": 0.35,
+          "aoStrength": 0.2,
+          "uvScale": [
+            1,
+            1
+          ],
+          "maskRects": [
+            [
+              0,
+              0,
+              1,
+              0.235
+            ]
+          ],
+          "roughnessRange": [
+            0.95,
+            1.0
+          ],
+          "reviewNote": "LIGHTING-03.2 option A: stock geometry, colour, windows and damage kept; CC0 corrugated relief on the upper roof strip of the shared A_Quonset.tga atlas only. Dielectric rust. Owner look pending (no default use)."
+        }
+      ],
+      "stockLods": false
+    },
+    {
+      "frontend": "stock_ase",
+      "prop": "quonset2",
+      "kind": "building",
+      "destroyed": true,
+      "excludeNodes": [
+        "LitWin_Quonset2"
+      ],
+      "slots": [
+        {
+          "slot": 0,
+          "stockAlbedo": "A_Quonset.tga",
+          "reviewed": true,
+          "class": "rust",
+          "provider": "ambientCG",
+          "license": "CC0",
+          "sourceUrl": "https://ambientcg.com/view?id=CorrugatedSteel009",
+          "normal": "C:\\Users\\Joe\\Downloads\\GameAsset\\Materials\\Metal\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_NormalGL.png",
+          "roughnessMap": "C:\\Users\\Joe\\Downloads\\GameAsset\\Materials\\Metal\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_Roughness.png",
+          "ao": "C:\\Users\\Joe\\Downloads\\GameAsset\\Materials\\Metal\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_AmbientOcclusion.png",
+          "metallic": 0,
+          "roughness": 1,
+          "normalStrength": 0.35,
+          "aoStrength": 0.2,
+          "uvScale": [
+            1,
+            1
+          ],
+          "maskRects": [
+            [
+              0,
+              0,
+              1,
+              0.235
+            ]
+          ],
+          "roughnessRange": [
+            0.95,
+            1.0
+          ],
+          "reviewNote": "LIGHTING-03.2 option A: stock geometry, colour, windows and damage kept; CC0 corrugated relief on the upper roof strip of the shared A_Quonset.tga atlas only. Dielectric rust. Owner look pending (no default use)."
+        }
+      ],
+      "stockLods": false
+    }
+  ]
+}

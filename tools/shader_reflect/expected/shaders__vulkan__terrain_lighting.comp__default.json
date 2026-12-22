@@ -1,0 +1,264 @@
+{
+  "defines": [],
+  "descriptors": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/terrain_lighting.comp",
+  "ssbos": [
+    {
+      "binding": 0,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 32,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_98"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 0
+    },
+    {
+      "binding": 1,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 8,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_309"
+        }
+      ],
+      "name": "RWStructuredBuffer",
+      "set": 0
+    }
+  ],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 2,
+      "block_size": 96,
+      "members": [
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "counts",
+          "offset": 0,
+          "row_major": false,
+          "type": "ivec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "baseRgb",
+          "offset": 16,
+          "row_major": false,
+          "type": "ivec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "weather",
+          "offset": 32,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "fogHaze",
+          "offset": 48,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "playArea",
+          "offset": 64,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "camDist",
+          "offset": 80,
+          "row_major": false,
+          "type": "vec4"
+        }
+      ],
+      "name": "LightingParams_std140",
+      "set": 0
+    },
+    {
+      "binding": 26,
+      "block_size": 416,
+      "members": [
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shDiffuse",
+          "offset": 0,
+          "row_major": false,
+          "type": "_121"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hemiSky",
+          "offset": 144,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sceneLight",
+          "offset": 160,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunDirLive",
+          "offset": 176,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunAuthFromLive",
+          "offset": 192,
+          "row_major": false,
+          "type": "_124"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "pitchUndo",
+          "offset": 240,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "ambRelight",
+          "offset": 256,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunRelight",
+          "offset": 272,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunLive",
+          "offset": 288,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunLiveDir",
+          "offset": 304,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "ambLive",
+          "offset": 320,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "fog",
+          "offset": 336,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "cementSky",
+          "offset": 352,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightingParams",
+          "offset": 368,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "nightState",
+          "offset": 384,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "debugView",
+          "offset": 400,
+          "row_major": false,
+          "type": "vec4"
+        }
+      ],
+      "name": "EnvironmentUBO_std140",
+      "set": 0
+    }
+  ],
+  "variant": "default"
+}

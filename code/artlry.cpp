@@ -112,6 +112,10 @@ void CallArtillery (long commanderID, long strikeType, glm::vec3 strikeLoc, long
 	//-------------------------------------------------------------------
 	// If this commander already has 10 strikes going and I'm the server,
 	// then no more! If I'm a client, trust the server...
+	// Unscripted/odd callers pass commanderID -1; reject before createArtillery so no pool slot is consumed.
+	if (commanderID < 0 || commanderID >= MAX_COMMANDERS || !Commander::commanders[commanderID])
+		return;
+
 	long numArtillery = 0;
 	for (long i = 0; i < ObjectManager->getNumArtillery(); i++) 
 	{
@@ -194,6 +198,8 @@ void IfaceCallStrike (long strikeID,
 	long commanderID = -1;
 	if (playerStrike) 
 	{
+		if (!Commander::home || !Team::home)
+			return;
 		commanderID = Commander::home->getId();
 		bRandom = Team::home->teamLineOfSight(strikeLocation,0.0f) ? 0 : 1;
 	}
@@ -203,6 +209,8 @@ void IfaceCallStrike (long strikeID,
 			Fatal(0, " Iface.CallStrike: Need more info than clanStrike in MPlayer ");
 		//------------------------------------------------------------
 		// In campaign game, clans can strike into unrevealed terrain.
+		if (!Team::teams[1])
+			return;
 		bRandom = Team::teams[1]->teamLineOfSight(strikeLocation,0.0f) ? 0 : 1;
 		commanderID = 1;
 	}
@@ -211,7 +219,7 @@ void IfaceCallStrike (long strikeID,
 	{
 		case ARTILLERY_LARGE:
 		case ARTILLERY_SMALL:
-			if (playerStrike && Team::home->teamLineOfSight(strikeLocation,0.0f))
+			if (playerStrike && Team::home && Team::home->teamLineOfSight(strikeLocation,0.0f))
 			{
 				soundSystem->playDigitalSample(MAPBUTTONS_GUI);
 			}
@@ -472,14 +480,23 @@ long ArtilleryType::init (FilePtr objFile, unsigned long fileSize) {
 		if (result != NO_ERR)
 			return(result);
 			
-		explosionOffsetX = static_cast<float *>(std::malloc(sizeof(float)*numExplosions));
-		gosASSERT(explosionOffsetX != nullptr);
-
-		explosionOffsetY = static_cast<float *>(std::malloc(sizeof(float)*numExplosions));
-		gosASSERT(explosionOffsetY != nullptr);
-
-		explosionDelay   = static_cast<float *>(std::malloc(sizeof(float)*numExplosions));
-		gosASSERT(explosionDelay != nullptr);
+		// Malformed FIT: negative or absurd counts would wrap the malloc size; the destructor frees whatever was allocated.
+		if (numExplosions < 0 || numExplosions > 65536)
+		{
+			numExplosions = 0;
+			return(NO_RAM_FOR_ARTY);
+		}
+		if (numExplosions > 0)
+		{
+			explosionOffsetX = static_cast<float *>(std::malloc(sizeof(float)*numExplosions));
+			explosionOffsetY = static_cast<float *>(std::malloc(sizeof(float)*numExplosions));
+			explosionDelay   = static_cast<float *>(std::malloc(sizeof(float)*numExplosions));
+			if (!explosionOffsetX || !explosionOffsetY || !explosionDelay)
+			{
+				numExplosions = 0;
+				return(NO_RAM_FOR_ARTY);
+			}
+		}
 
 		for (long i=0;i<numExplosions;i++)
 		{
@@ -799,10 +816,18 @@ void Artillery::setJustCreated (void)
 		
 		if (info.strike.sensorRange)
 		{
-			SensorSystemPtr sensor = SensorManager->newSensor();
-			info.strike.sensorSystemIndex = sensor->id;
-			setSensorData(getTeam());
-
+			TeamPtr team = getTeam();
+			SensorSystemPtr sensor = team ? SensorManager->newSensor() : nullptr;
+			if (sensor)
+			{
+				info.strike.sensorSystemIndex = sensor->id;
+				setSensorData(team);
+			}
+			else
+			{
+				// Pool exhausted or no team: no probe. update() retires the round (sensorSystemIndex stays -1).
+				info.strike.sensorRange = 0.0f;
+			}
 		}
 	}
 }
@@ -835,9 +860,9 @@ long Artillery::update(void)
 		info.strike.sensorRange = info.strike.timeToBlind / type->nominalSensorTime;
 		info.strike.sensorRange *= type->nominalSensorRange;
 		info.strike.sensorRange *= worldUnitsPerMeter;
-		SensorSystemPtr sensor = SensorManager->getSensor(info.strike.sensorSystemIndex);
-		Assert(sensor != nullptr, 0, " Artillery.update: NULL sensor ");
-		sensor->setRange(info.strike.sensorRange * metersPerWorldUnit);
+		SensorSystemPtr sensor = (info.strike.sensorSystemIndex >= 0) ? SensorManager->getSensor(info.strike.sensorSystemIndex) : nullptr;
+		if (sensor)
+			sensor->setRange(info.strike.sensorRange * metersPerWorldUnit);
 
 		//--------------------------------------
 		// Actual scan is done in team update...
@@ -846,9 +871,16 @@ long Artillery::update(void)
 	{
 		//---------------------------------------------------
 		// All done, return FALSE;
-		SensorSystemPtr sensor = SensorManager->getSensor(info.strike.sensorSystemIndex);
-		SensorManager->removeTeamSensor(getTeam()->getId(), sensor);
-		SensorManager->freeSensor(sensor);
+		SensorSystemPtr sensor = (info.strike.sensorSystemIndex >= 0) ? SensorManager->getSensor(info.strike.sensorSystemIndex) : nullptr;
+		if (sensor)
+		{
+			if (TeamPtr team = getTeam())
+				SensorManager->removeTeamSensor(team->getId(), sensor);
+			SensorManager->freeSensor(sensor);
+		}
+		// Forget the freed pool slot so a save of this dead round cannot resurrect a sensor on load.
+		info.strike.sensorSystemIndex = -1;
+		setFlag(OBJECT_FLAG_SENSORS_GOING, false);
 		return(0);
 	}
 
@@ -857,6 +889,8 @@ long Artillery::update(void)
 	// time to blind is being reset everytime without this else
 	else if (type->nominalSensorTime > 0)
 	{
+		if (info.strike.sensorSystemIndex < 0)
+			return(0);	// sensor allocation failed in setJustCreated: retire the round instead of ticking a probe that has no sensor
 		info.strike.timeToBlind = type->nominalSensorTime;
 		setFlag(OBJECT_FLAG_SENSORS_GOING, true);
 	}
@@ -1108,7 +1142,7 @@ bool Artillery::recalcBounds (CameraPtr myEye)
 TeamPtr Artillery::getTeam (void) 
 {
 
-	if (teamId == -1)
+	if (teamId < 0 || teamId >= MAX_TEAMS)
 		return(nullptr);
 	return(Team::teams[teamId]);
 }
@@ -1159,7 +1193,7 @@ bool Artillery::isNeutral (TeamPtr team) {
 //---------------------------------------------------------------------------
 void Artillery::setSensorRange (float range) 
 {
-	SensorSystemPtr sensor = SensorManager->getSensor(info.strike.sensorSystemIndex);
+	SensorSystemPtr sensor = (info.strike.sensorSystemIndex >= 0) ? SensorManager->getSensor(info.strike.sensorSystemIndex) : nullptr;
 	if (sensor)
 		sensor->setRange(range);
 }
@@ -1173,8 +1207,11 @@ void Artillery::setSensorData (TeamPtr team, float sensorTime, float range)
 	if (range != -1.0)	
 		info.strike.sensorRange = range;
 
+	if (!team || info.strike.sensorSystemIndex < 0)
+		return;
 	SensorSystemPtr sensor = SensorManager->getSensor(info.strike.sensorSystemIndex);
-	Assert(sensor != nullptr, info.strike.sensorSystemIndex, " Artillery.setSensorData: NULL sensor ");
+	if (!sensor)
+		return;
 	sensor->setOwner(this);
 	SensorManager->addTeamSensor(team->getId(), sensor);
 	sensor->setRange(range);
@@ -1706,9 +1743,19 @@ void Artillery::Load (ArtilleryData *data)
 
 	if (data->info.strike.sensorSystemIndex != -1)
 	{
-		SensorSystemPtr sensor = SensorManager->newSensor();
-		info.strike.sensorSystemIndex = sensor->id;
-		setSensorData(getTeam());
+		TeamPtr team = getTeam();
+		SensorSystemPtr sensor = team ? SensorManager->newSensor() : nullptr;
+		if (sensor)
+		{
+			info.strike.sensorSystemIndex = sensor->id;
+			setSensorData(team);
+		}
+		else
+		{
+			// Missing team or exhausted pool: no restored probe (expiry now clears the index, so dead rounds save -1).
+			info.strike.sensorSystemIndex = -1;
+			setFlag(OBJECT_FLAG_SENSORS_GOING, false);
+		}
 	}
 }
 

@@ -1,0 +1,59 @@
+// Pure decisions behind the RAlt+digit debug keys: which value a key press moves to, and the line it logs.
+#pragma once
+
+namespace gosdebugkeys {
+
+// RAlt+8 walks terrain debug modes 0..7 and wraps.
+inline int nextSurfaceMode(float current)
+{
+    return (static_cast<int>(current) + 1) % 8;
+}
+
+inline const char* surfaceModeLabel(int mode)
+{
+    static const char* const labels[8] = {
+        "OFF",
+        "DEPTH (R=actual G=undisplaced)",
+        "RAW colormap (all terrain)",
+        "BLURRED colormap",
+        "MATERIAL weights (RGB=rock/grass/dirt)",
+        "NORMAL lighting",
+        "TERRAIN shadow factor",
+        "CLOUD factor",
+    };
+    return (mode >= 0 && mode < 8) ? labels[mode] : nullptr;
+}
+
+// RAlt+1 flips between the cement-word view (mode 8) and off.
+inline float nextCementMode(float current) { return current > 7.5f ? 0.0f : 8.0f; }
+
+inline const char* propModeLabel(int mode)
+{
+    static const char* const labels[8] = {
+        "normal", "addr-gradient", "addr-hash", "WHITE", "ARGB-only", "TEX-only", "HIGHLIGHT-only", "TEX+HIGHLIGHT",
+    };
+    return (mode >= 0 && mode < 8) ? labels[mode] : "?";
+}
+
+// RAlt+5 steps the HUD scale down through three notches, then back to full size.
+inline float nextHudScale(float current)
+{
+    if (current > 0.99f) return 0.90f;
+    if (current > 0.88f) return 0.85f;
+    if (current > 0.83f) return 0.80f;
+    return 1.00f;
+}
+
+// RAlt+4: off -> on -> debug view -> off.
+struct ScreenShadowState {
+    bool enabled;
+    int debug;
+};
+inline ScreenShadowState nextScreenShadow(ScreenShadowState s)
+{
+    if (!s.enabled) return {true, 0};
+    if (s.debug == 0) return {true, 1};
+    return {false, 0};
+}
+
+}  // namespace gosdebugkeys

@@ -31,6 +31,11 @@ L(Presence, "MC2_TRACE_EXIT", Bool, false, "gameos", "", "", verified),
 // one only prints.
 // history: docs/gate-history.md#MC2_TREE_DIAG_TRACE
 L(Presence, "MC2_TREE_DIAG_TRACE", Bool, false, "props", "", "[DEFAULT-OFF, but the OFF token is UNSET, not '0'.]", passthrough | registry(Trace, "MC2_TREE_DIAG_TRACE", -1, false) | verified),
+G("MC2_TREE_HIDE", String, "", "props", "", "DIAGNOSTIC: =<substring of a tree LOD model name> stops routing that species (drawn nowhere) to measure its cost alone. Unset = off.", passthrough | verified),
+P("MC2_TREE_LOD0_DIST", Float, 400.0, "props", "", "Caps the tree LOD0 to LOD1 switch at this projected distance (2160p units). 400 = the authored stock switch (no change); lower pulls LOD1 in.", clampRange(0.0, 100000.0) | verified),
+P("MC2_TREE_LOD_PX_PER_TRI", Float, 1.0, "props", "", "PERF-TREES-4 look knob: pixels per triangle in the tree LOD budget (1 = authored; 2, 4 = next LOD nearer).", clampRange(1.0, 16.0) | verified),
+L(Lead0, "MC2_TREE_SMALLTRI_CULL", Bool, false, "props", "", "PERF-TREES S5, default OFF (look change): drop tree LOD0/LOD1 triangles under half a pixel at the nearest visible instance.", verified),
+G("MC2_TREE_SUN_RAY", Int, 1, "props", "", "Tree sun ray look kill-switch: 0=A 16-ray ring, 1=B one hard ray, 2=C movers only; +10*N keeps A within N wu of the camera. Default 1 (B, owner pick 12-19).", verified),
 // history: docs/gate-history.md#MC2_UI_COMMAND_FILE
 G("MC2_UI_COMMAND_FILE", String, "", "code", "", "UI-COMMAND-CHANNEL-1 + GAMEPLAY-DRIVER-1/2: =<path> polls that file once per frame (MissionInterfaceManager::update) and executes its lines as commands.", passthrough | registry(Trace, "MC2_TRACE_UI_COMMAND_FILE", -1, false) | verified),
 G("MC2_UI_DEFS_IGNORE_PACKAGE_VERSION", Bool, false, "editor", "", "", verified),
@@ -61,10 +66,12 @@ G("MC2_VERIFY_MODE", String, "", "gameos", "", "", passthrough | verified),
 // history: docs/gate-history.md#MC2_VFX_DEBUG_MODE
 P("MC2_VFX_DEBUG_MODE", Int, 0, "gameos", "", "VFX-DEBUG-VIEWS-1: GPU particle billboard fragment-shader debug-mode selector (particle_billboard.frag u_debugMode, uploaded by gos_particle_bridge).", passthrough | range(0.0, 5.0) | registry(Trace, "MC2_DIAG_VFX_DEBUG_MODE", -1, false) | verified),  // default not derivable from the tree
 // history: docs/gate-history.md#MC2_VFX_GPU_SIM_COMPARE
+L(Lead1, "MC2_VFX_DEFER_STATIC_SHADOW", Bool, false, "gameos", "", "Sample the particle static shadow mask after alpha discard using explicit gradients.", passthrough | verified),
 L(DefOnLead0, "MC2_VFX_ORACLE_SHAPE", Bool, true, "code", "", "", verified),
 // GOSFX-TUBE-RIBBON-1: gosFX Tube swept-quad ribbon oracle.
 // history: docs/gate-history.md#MC2_VFX_ORACLE_TUBE
 L(DefOnLead0, "MC2_VFX_ORACLE_TUBE", Bool, true, "code", "", "GOSFX-TUBE-RIBBON-1: route supported gosFX Tube trails (MissileSmoke alpha, PPC additive, polygon) through the swept-quad ribbon oracle submit path instead...", registry(Feature, "MC2_VFX_ORACLE_TUBE", -1, true) | verified),
+L(Lead0Kill, "MC2_VFX_TUBE_VS", Bool, true, "gameos", "", "SHADERIZE-01: tube ribbons expand in vfx_particle.vert from SoA records (vfx_tube_soa.h); 0 = CPU RenderVertex repack kill-switch.", verified),
 // history: docs/gate-history.md#MC2_VIEWMODE_FRAMEWORK
 L(Lead0, "MC2_VIEWMODE_FRAMEWORK", Bool, false, "post", "", "VIEWMODE-POSTPROCESS-PRESENTATION-1: enables the view-mode presentation framework that wires ViewMode::ObjectIdDebug (and future sensor modes) through the...", passthrough | registry(Feature, "MC2_FEATURE_VIEWMODE_FRAMEWORK", 16, false) | verified),
 // TRACKV-TACTICAL-PRESENTATION: ViewMode seed + LowLight tunables + tactical
@@ -162,7 +169,9 @@ L(Lead0Kill, "MC2_WATER_SHORE_MASK", Bool, true, "terrain", "", "WATER-SHORE-MAS
 // history: docs/gate-history.md#MC2_WATER_SHORE_MEANDER
 // history: docs/gate-history.md#MC2_WATER_SHORE_MEANDER_FREQ
 G("MC2_WATER_SHORE_MODE", Enum, "", "terrain", "", "", tokens("|0|1|2|3") | verified),
+P("MC2_WATER_SHORE_VARIETY", Int, 1, "gameos", "", "WATER-SHORE-VARIETY look pick: 0 = A (main), 1 = B (shore run-up, patch variety, HF shading), 2 = C (cheaper).", clampRange(0, 2) | verified),
 L(Lead0, "MC2_WATER_SKYTINT", Bool, false, "gameos", "", "", verified),
+P("MC2_WATER_WAKE", Int, 1, "gameos", "", "WATER-WAKE look pick: 0 = A (main), 1 = B (head V, turn skew, foot rings), 2 = C (smoothed velocity).", clampRange(0, 2) | verified),
 P("MC2_WIDTH", Int, 0, "gameos", "", "(c) #49 windowed-resolution oracle.", passthrough | verified),
 L(Lead0, "MC2_WINDOWED", Bool, false, "gameos", "", "", passthrough | verified),
 // ── NOFOCUS-HARDEN-1 ───────────────────────────────────────────────────

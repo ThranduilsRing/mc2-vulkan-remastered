@@ -46,7 +46,7 @@ def test_capture_saves_into_a_private_dir_under_out(tmp_path, monkeypatch):
     monkeypatch.setattr(mod.nofocus, "spawn", spawn)
     monkeypatch.setattr(mod.host_lease, "acquire", lambda *_: None)
     args = mod.argparse.Namespace(deploy=str(tmp_path / "dep"), out=str(tmp_path / "out"), load=None, campaign="c", win_after_sec=1,
-                                  save_at=1, load_at=2, check_screens=False, salvage=False, timeout=1, keep_going=False)
+                                  save_at=1, load_at=2, check_screens=False, salvage=False, timeout=1, keep_going=False, force=False)
     assert mod.capture(args) == 0
     assert seen["dir"] == str(tmp_path / "out" / "savegame") and (tmp_path / "out" / "save1.ims").read_bytes() == b"s"
 

@@ -462,7 +462,8 @@ void EditorInterface::OnForestTool()
 		const long kMaxForests = 256;
 		Forest* forestPtrs[kMaxForests];
 		long count = kMaxForests;
-		EditorObjectMgr::instance()->getForests( forestPtrs, count );
+		if ( EditorObjectMgr::instance()->getForests( forestPtrs, count ) < 0 )
+			count = 0;		// more forests than the buffer holds: skip the undo record, never read past it
 		for ( long i = 0; i < count; ++i )
 		{
 			if ( forestPtrs[i] && forestPtrs[i]->getID() == forestID )

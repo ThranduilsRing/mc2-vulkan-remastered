@@ -43,6 +43,11 @@ shot, `--seq-dt` apart) and, with `--ab`, `ab.png` (each variant side by side: e
 On the box (or on the PC 2070 with `--local`, or by itself when the box does not answer): `py -3 tools/box_run.py --gpu auto -- "toyfx:laser,pulse:day,night:1920x1080,4096x2160:8"`; the sheets land under the run's report dir (`toyfx/`).
 On the PC use the 2070 only (`--gpu 2070`, `MC2_VK_DEVICE=2070`), headless and offscreen.
 
+Beam readability numbers (LOOK-TGT-A, look-neutral): `py -3 tools/pc_run.py -- "toybeam:laser,mlaser,pulse,mpulse:day:1920x1080,4096x2160:game;low;close"`
+renders every shot with its beams and without (`--ab "fire=" "bg=--fx none"`), then `tools/toy_scene/beam_readability.py batch` writes
+`toybeam/beam_table.md` (one fx per scene, one subdir per fx): beam FWHM, endpoint flash diameter and flash/beam hierarchy per shot, as px and % of image height, beside the
+reference measurements of reviews/look-target-images-astra-1212.md section 4.1 (ref 13: beam 3 px, impact 32 px at 864 high = 10.7x).
+
 ## The loop for a look lane
 
 1. Start the toy once with `--watch-src` on your worktree's `shaders/vulkan`, at the look you are tuning (night + low is the hard one).
@@ -94,7 +99,7 @@ WHY: the bookmark sweep freezes the sim, so it never shows fire; parity needs th
 
 - Game: `scripts/run_frame_sequence.py` with `MC2_CAMERA_PARK="x,y,rot,proj,alt@F>x,y,rot,proj,alt+N"`, `--start-frame 1900` (mission starts near render frame 1472; fire starts at scenarioTime 5 s), `MC2_LOG=1`, and `MC2_FX_FORCE_SPAWN=loop` (whole bank) or `3`..`8` (only the first firing mech, only weapon slot 0..5). `[FX_FORCE_SPAWN bank|packet]` log lines give the muzzle and hit points.
 - Age since fire per frame: `tools/toy_scene/fx_ages.py DIR`.
-- Toy: `--camera yaw,elev,dist` (the toy yaw is the game rot + 180), `--cam-target x,y,h`, `--fx-line mx,my,mz,tx,ty,tz` (mech-relative, heights above ground), `--time AGE`. A no-fx toy frame at the same `--time` is the toy background (water animates with time). Jobs live in `tools/toy_scene/parity_jobs/`, run by `fx_toy_batch.py` from one box `gpu:` row.
+- Toy: `--camera yaw,elev,dist` (the toy yaw is the game rot; fx_parity_jobs.camera_from_pose derives it from the pose record), `--cam-target x,y,h`, `--fx-line mx,my,mz,tx,ty,tz` (mech-relative, heights above ground), `--time AGE`. A no-fx toy frame at the same `--time` is the toy background (water animates with time). Jobs live in `tools/toy_scene/parity_jobs/`, run by `fx_toy_batch.py` from one box `gpu:` row.
 - Metrics and pick sheet: `tools/toy_scene/fx_parity.py compare`.
 - Not comparable: terrain (the toy patch is not the mission terrain), so ground-glow footprint and beam height above ground differ by design; the game's mission HUD is masked as noise.
 
@@ -110,3 +115,19 @@ The old toy-fx-3..10 branches sat on a stale base (3672be511). toy-fx-12 is a fr
 | tooling not carried (pick sheet, VkImageLiveToken live-count fix and its doctest) | 8bb517b82 (vk_image_resource part), 7c7849b17, 9dc9534b5, a8cf10b15, 695ce97c5 (docs for the dropped items), c494ea25d, 66e6a102e, c9ce4f0db, 99ab31a42 | no: they belong to the pick-sheet / live-count items, not parity |
 
 Parity rule: the toy builds the same `FxPacket` the game's extract builds and calls the game's own `WeaponBolt::drawPacket` / `Carnage::drawPacket`; those call `gosFX::Effect::Draw`. `tests/unit/test_fx_packet_parity.cpp` pins the shared derivations (vertices, flight step, beam seed and UV phase, missile flight seconds) to the game's pre-share inline math.
+
+## Per-effect parity sweep (MECHS-FX-08)
+
+`tools/toy_scene/fx_parity_jobs.py jobs` turns one game fire capture (the toy-fx-8 recipe above, one run per effect: mlaser, pulse, PPC,
+explosion, smoke) into toy jobs (a fire frame and a no-fire background per game frame, at the frame's age) plus a manifest;
+`fx_toy_batch.py` runs the jobs on one GPU hold; `fx_parity_jobs.py report` writes `parity.md` / `parity.csv` (per frame, and one
+median row per effect) and the pick sheets. The bars in the table (px_diff <= 25%, IoU >= 0.5, length within 20%) are provisional
+reporting bars, not owner-set acceptance; the look call stays the owner's.
+
+## Same-scenario-time fire/no-fire game pair (MECHS-FX-08 s4)
+
+- The scenario clock is not the render frame: two runs of one mission start it 1-13 s apart at the same `--start-frame`. Capture the fire arm (`MC2_FX_FORCE_SPAWN=3..8`) and two no-fire arms (`MC2_LOG=1`, no fixture) with `--frames 200`, then pair by `sim_identity.scenario_time`: `fx_parity_jobs.py jobs --bg-dir NOFIRE1 NOFIRE2 --from-log --preset night` keeps the fire frames both arms cover and derives `--fx-line` from the log; `report --bg-dir NOFIRE1 NOFIRE2` pairs each frame (`fx_ages.match_bg`, within 0.04 s), rejects an arm that logged a volley, and masks pixels that change between the two no-fire runs.
+- Fixture: `tests/visual/bookmarks/mc2_10_fx_fire_pair.json` (mc2_10 Zeus: PPC = slot 0, Large Laser = slot 5; mc2_01/03/05 carry no medium laser or pulse laser).
+- Measured 12-18 (sha b060f55dfa): game pairs VALID for PPC and Large Laser; toy MISMATCH (PPC px_diff 97 %, toy mask ~100k px vs game ~2k: the toy PPC's light brightens a whole terrain block).
+- Rerun 12-18 (lane 577, sha 55617d79f8): the mc2_10 Zeus bank is slots 0-1 PPC, 2-4 LRM, 5-6 Large Laser, 7-8 LRM, 9-11 Pulse Laser, 12-15 MG Array (no Medium Laser). The isolated fixture `MC2_FX_FORCE_SPAWN=3..8` reaches slots 0..5 only, so a pulse fire pair needs a fixture value for slots 6+ (`code/warrior_combat.cpp`); mlaser, explosion and smoke have no game fixture yet (NOT RUN).
+- Rerun 12-20 (lane 577 r2, sha eeaf8058f7): `MC2_FX_FORCE_SPAWN=s6..s15` fires one bank slot 6..15 (default off); `s9` isolates the mc2_10 Zeus Pulse Laser. Pulse game pair VALID, toy MISMATCH (px_diff 99.98 %, IoU 0.0009). mlaser, explosion, smoke still NOT RUN (no Medium Laser loadout, no controlled death/damage fixture). Table: E:/mc2-live/proofs/577-mechs-fx-08-parity-rerun-r2-1220/FINDINGS.md.

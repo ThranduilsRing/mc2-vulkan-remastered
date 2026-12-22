@@ -2,6 +2,7 @@
 #include "mission_warmup.h"
 #include "mc2_dialog.h"
 #include "Platform/DataPath.hpp"
+#include "Platform/Window.hpp"
 #include "../../code/net/runtime.h"
 #include "../../code/game_editor.h"
 #include "../../code/net/user_paths.h"
@@ -21,7 +22,11 @@
 #include "mc2fmt.h"
 #include "Gates/render_options.h"
 #include "gameos.hpp"
+#include "gameos_debug_keys.h"
 #include "hitch_stats.h"
+#include "perf_readout.h"
+#include "early_cfg.h"
+#include "vk_gpu_profile.h"
 #include "../../RenderCore/TextureService.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "gos_render.h"
@@ -47,7 +52,7 @@
 #include <vector>
 #include <unordered_set>
 #include <cstring>
-#include <time.h>
+#include <ctime>
 #include "gameosmain_internal.h"
 #include "focus_regain_meter.h"
 #include "present_thread.h"
@@ -57,6 +62,7 @@
 #include "Platform/FileSystem.hpp"
 #include <SDL3/SDL.h>
 #include "gos_input.h"
+#include "gos_gamepad.h"
 
 #include "utils/color_utils.h"
 #include "utils/timing.h"
@@ -76,7 +82,7 @@
 #include "gos_smoke.h"
 #include "gpu_memory_report.h"   // [VRAM v1] load_end / run_end lines and the Tracy VRAM plot
 
-#include <signal.h>
+#include <csignal>
 #include "gos_profiler.h"
 #include "tgl.h"
 #include "gos_object_recon_tracy.h"  // [OBJECT_RECON v1] slice-2 recon zero (env-gated)
@@ -126,7 +132,7 @@ static constexpr const char* kReleaseName = "MechCommander 2 Vulkan 0.1";
 // makersp) that link mclib without gameosmain still resolve the symbol.
 // This TU owns the per-frame increment; everyone else is a read-only extern.
 
-static bool g_exit = false;
+static bool g_exit{};
 static std::string_view g_exitWhy = "game_request";   // first requester wins; written once as the EXIT_REASON trace event when the frame loop ends
 static void request_exit(std::string_view why) { if (!g_exit) g_exitWhy = why; g_exit = true; }
 static void request_window_close(std::string_view why)
@@ -134,7 +140,7 @@ static void request_window_close(std::string_view why)
     if (!game_editor::confirmWindowClose(why))
         request_exit(why);
 }
-static bool g_focus_lost = false;
+static bool g_focus_lost{};   // set while the window is unfocused
 static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> first frame, first present, worst settle frame
 
 // Owned by gos_render.cpp; needed here to query SDL_WINDOW_MINIMIZED so the
@@ -147,149 +153,91 @@ static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> fi
 // data-tool executables that link mclib but not gameos_main still resolve
 // the symbol. Toggled at runtime via RAlt+0 (see handle_key_down).
 
+// RAlt+<key> developer toggles. Each reports its new state on the diagnostic stream.
 static void handle_key_down( SDL_KeyboardEvent* keysym ) {
-    const bool alt_debug = (keysym->mod & SDL_KMOD_ALT) != 0;
-    switch (SDL_GetKeyFromScancode(keysym->scancode, SDL_KMOD_NONE, false)) {
-        case SDLK_ESCAPE:
-            // Documented quit is RAlt+Escape (docs/modding-guide.md). LAlt+Esc is the Windows window-cycle shortcut and must not end the game.
-            if (!keysym->repeat && (keysym->mod & SDL_KMOD_RALT) != 0)
-                request_window_close("ralt_escape");
-            break;
+    const bool altHeld = (keysym->mod & SDL_KMOD_ALT) != 0;
+    const SDL_Keycode key = SDL_GetKeyFromScancode(keysym->scancode, SDL_KMOD_NONE, false);
+
+    if (key == SDLK_ESCAPE) {
+        // The documented quit chord is RAlt+Escape (docs/modding-guide.md); LAlt+Esc belongs to Windows window cycling.
+        if (!keysym->repeat && (keysym->mod & SDL_KMOD_RALT) != 0)
+            request_window_close("ralt_escape");
+        return;
+    }
+    if (!altHeld)
+        return;
+
+    gosPostProcess* const post = getGosPostProcess();
+    auto flip = [](bool& flag, const char* name, const char* on, const char* off) {
+        flag = !flag;
+        mc2::fmt::print_err("{}: {}\n", name, flag ? on : off);
+    };
+
+    switch (key) {
         case 'd':
-            if(alt_debug)
-                gos_RenderEnableDebugDrawCalls();
+            gos_RenderEnableDebugDrawCalls();   // turns on per-draw debug markers
             break;
         case SDLK_F2:
-            if (alt_debug) {
-                gosPostProcess* pp = getGosPostProcess();
-                if (pp) {
-                    pp->showShadowDebug_ = !pp->showShadowDebug_;
-                    mc2::fmt::print_err("Shadow Debug: {}\n", pp->showShadowDebug_ ? "CSM view" : "OFF");
-                }
-            }
+            if (post) flip(post->showShadowDebug_, "Shadow Debug", "CSM view", "OFF");
             break;
         case SDLK_F3:
-            if (alt_debug) {
-                gosPostProcess* pp = getGosPostProcess();
-                if (pp) {
-                    pp->shadowsEnabled_ = !pp->shadowsEnabled_;
-                    mc2::fmt::print_err("Shadows: {}\n", pp->shadowsEnabled_ ? "ON" : "OFF");
-                }
-            }
+            if (post) flip(post->shadowsEnabled_, "Shadows", "ON", "OFF");
             break;
-        case SDLK_F5:
-            if (alt_debug) {
-                bool cur = gos_GetTerrainDrawEnabled();
-                gos_SetTerrainDrawEnabled(!cur);
-                mc2::fmt::print_err("Terrain Draw: {}\n", !cur ? "ON" : "OFF");
-            }
+        case SDLK_F5: {
+            const bool wasOn = gos_GetTerrainDrawEnabled();
+            gos_SetTerrainDrawEnabled(!wasOn);
+            mc2::fmt::print_err("Terrain Draw: {}\n", wasOn ? "OFF" : "ON");
             break;
-        case SDLK_1:
-            if (alt_debug) {
-                // Toggle cement-word diagnostic visualization (terrain frag
-                // mode 8).  R = CEMENT_LAYER_VALID bit, G = layer index low
-                // byte, B = useCementAtlas == 0.  See gos_terrain.frag.
-                float cur = gos_GetTerrainDebugMode();
-                float next = (cur > 7.5f) ? 0.0f : 8.0f;
-                gos_SetTerrainDebugMode(next);
-                mc2::fmt::print_err("Surface Debug: {}\n",
-                    (next > 7.5f)
-                        ? "CEMENT-WORD VIZ (R=valid, G=layer&0xFF, B=!useCementAtlas)"
-                        : "OFF");
-            }
+        }
+        case SDLK_1: {
+            const float mode = gosdebugkeys::nextCementMode(gos_GetTerrainDebugMode());
+            gos_SetTerrainDebugMode(mode);
+            mc2::fmt::print_err("Surface Debug: {}\n",
+                mode > 7.5f ? "CEMENT-WORD VIZ (R=valid, G=layer&0xFF, B=!useCementAtlas)" : "OFF");
             break;
+        }
         case SDLK_4:
-            if (alt_debug) {
-                gosPostProcess* pp = getGosPostProcess();
-                if (pp) {
-                    if (!pp->screenShadowEnabled_) {
-                        pp->screenShadowEnabled_ = true;
-                        pp->screenShadowDebug_ = 0;
-                        mc2::fmt::print_err("Screen Shadows: ON\n");
-                    } else if (pp->screenShadowDebug_ == 0) {
-                        pp->screenShadowDebug_ = 1;
-                        mc2::fmt::print_err("Screen Shadows: DEBUG (red=terrain, green=lit, blue=shadowed, black=sky)\n");
-                    } else {
-                        pp->screenShadowEnabled_ = false;
-                        pp->screenShadowDebug_ = 0;
-                        mc2::fmt::print_err("Screen Shadows: OFF\n");
-                    }
-                }
+            if (post) {
+                const auto next = gosdebugkeys::nextScreenShadow({post->screenShadowEnabled_, post->screenShadowDebug_});
+                post->screenShadowEnabled_ = next.enabled;
+                post->screenShadowDebug_ = next.debug;
+                if (!next.enabled)
+                    mc2::fmt::print_err("Screen Shadows: OFF\n");
+                else if (next.debug == 0)
+                    mc2::fmt::print_err("Screen Shadows: ON\n");
+                else
+                    mc2::fmt::print_err("Screen Shadows: DEBUG (red=terrain, green=lit, blue=shadowed, black=sky)\n");
             }
             break;
-        case SDLK_8:
-            if (alt_debug) {
-                int mode = (static_cast<int>(gos_GetTerrainDebugMode()) + 1) % 8;
-                gos_SetTerrainDebugMode(static_cast<float>(mode));
-                switch (mode) {
-                    case 0: mc2::fmt::print_err("Surface Debug: OFF\n"); break;
-                    case 1: mc2::fmt::print_err("Surface Debug: DEPTH (R=actual G=undisplaced)\n"); break;
-                    case 2: mc2::fmt::print_err("Surface Debug: RAW colormap (all terrain)\n"); break;
-                    case 3: mc2::fmt::print_err("Surface Debug: BLURRED colormap\n"); break;
-                    case 4: mc2::fmt::print_err("Surface Debug: MATERIAL weights (RGB=rock/grass/dirt)\n"); break;
-                    case 5: mc2::fmt::print_err("Surface Debug: NORMAL lighting\n"); break;
-                    case 6: mc2::fmt::print_err("Surface Debug: TERRAIN shadow factor\n"); break;
-                    case 7: mc2::fmt::print_err("Surface Debug: CLOUD factor\n"); break;
-                }
-            }
+        case SDLK_5: {
+            const float scale = gosdebugkeys::nextHudScale(gos_GetHudScale());
+            gos_SetHudScale(scale);
+            mc2::fmt::print_err("HUD Scale: {:.2f}\n", scale);
             break;
-        case SDLK_9:
-            if (alt_debug) {
-                // Repurposed from SSAO toggle to GPU static prop frag debug cycle.
-                // SSAO infrastructure removed entirely in F1 unified-projection
-                // retirement (2026-05-22 spec). Key no longer toggles SSAO.
-                gos_GpuPropsCycleDebugMode();
-                int m = gos_GpuPropsGetDebugMode();
-                const char* name = "?";
-                switch (m) {
-                    case 0: name = "normal"; break;
-                    case 1: name = "addr-gradient"; break;
-                    case 2: name = "addr-hash"; break;
-                    case 3: name = "WHITE"; break;
-                    case 4: name = "ARGB-only"; break;
-                    case 5: name = "TEX-only"; break;
-                    case 6: name = "HIGHLIGHT-only"; break;
-                    case 7: name = "TEX+HIGHLIGHT"; break;
-                }
-                mc2::fmt::print_err("GPU Props Debug: {} ({})\n", m, name);
-            }
-            break;
-        case SDLK_5:
-            if (alt_debug) {
-                // Cycle HUD scale: 1.0 -> 0.90 -> 0.85 -> 0.80 -> 1.0
-                float s = gos_GetHudScale();
-                if      (s > 0.99f) s = 0.90f;
-                else if (s > 0.88f) s = 0.85f;
-                else if (s > 0.83f) s = 0.80f;
-                else                s = 1.00f;
-                gos_SetHudScale(s);
-                mc2::fmt::print_err("HUD Scale: {:.2f}\n", s);
-            }
-            break;
+        }
         case SDLK_7:
-            if (alt_debug) {
-                gosPostProcess* pp = getGosPostProcess();
-                if (pp) {
-                    pp->shorelineEnabled_ = !pp->shorelineEnabled_;
-                    mc2::fmt::print_err("Shorelines: {}\n", pp->shorelineEnabled_ ? "ON" : "OFF");
-                }
-            }
+            if (post) flip(post->shorelineEnabled_, "Shorelines", "ON", "OFF");
             break;
+        case SDLK_8: {
+            const int mode = gosdebugkeys::nextSurfaceMode(gos_GetTerrainDebugMode());
+            gos_SetTerrainDebugMode(static_cast<float>(mode));
+            mc2::fmt::print_err("Surface Debug: {}\n", gosdebugkeys::surfaceModeLabel(mode));
+            break;
+        }
+        case SDLK_9: {
+            // The key once toggled SSAO; that path is gone, so it now cycles the GPU static-prop fragment debug view.
+            gos_GpuPropsCycleDebugMode();
+            const int mode = gos_GpuPropsGetDebugMode();
+            mc2::fmt::print_err("GPU Props Debug: {} ({})\n", mode, gosdebugkeys::propModeLabel(mode));
+            break;
+        }
         case 'p':
-            // RAlt+P: cycle the projectZ debug overlay through candidate
-            // predicates (off -> legacyRectFinite -> homogClip -> rectSignedW
-            // -> rectNearFar -> rectGuard -> off ...). See projectz_overlay.h.
-            if (alt_debug) {
-                projectz_overlay_advance();
-            }
+            projectz_overlay_advance();   // steps the projectZ overlay through its candidate predicates (projectz_overlay.h)
             break;
         case 'c':
-            // RAlt+Shift+C: deliberate crash-bundle smoke test.
-            // Must be gated with both ALT and SHIFT to avoid colliding with
-            // normal gameplay 'c' bindings.
-            if (alt_debug && (keysym->mod & SDL_KMOD_SHIFT) != 0) {
+            // Crash-bundle smoke test; requires Shift as well so plain gameplay 'c' bindings never reach it.
+            if ((keysym->mod & SDL_KMOD_SHIFT) != 0)
                 crashbundle_trigger_test_crash();
-            }
             break;
     }
 }
@@ -372,6 +320,7 @@ void process_events( void ) {
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 graphics::main_phase("focus_gained");
                 s_focusMeter.gained(SDL_GetTicks());
+                mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusGained);
                 graphics::window_checkpoint("focus_gained_before");
                 graphics::window_checkpoint("focus_gained_after", true);
                 graphics::apply_pending_fullscreen(graphics::getSDLWindow());
@@ -386,6 +335,7 @@ void process_events( void ) {
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 graphics::main_phase("focus_lost");
                 s_focusMeter.lost(SDL_GetTicks());
+                mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusLost);
                 graphics::window_checkpoint("focus_lost");
                 // Release grab so Alt-Tab and other windows behave cleanly.
                 graphics::set_mouse_grab(false);
@@ -403,6 +353,10 @@ void process_events( void ) {
         case SDL_EVENT_MOUSE_WHEEL:
             input::handleMouseWheel(&event);
             break;
+        case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            gos::gamepad::handleEvent(event);
+            break;
         }
     }
 
@@ -414,7 +368,7 @@ void process_events( void ) {
     input::updateKeyboardState();
 }
 
-extern bool g_disable_quads;
+extern bool g_disable_quads;   // owned by the quad renderer
 
 // META-FIX design D (MC2_RES_ASSERT) chokepoint (ii): per-frame frame-level
 // resolution contract. Only called when the gate is armed (default OFF =
@@ -508,7 +462,7 @@ static void mc2resFrameAudit(int viewport_w, int viewport_h)
 
 static void draw_screen( void )
 {
-    g_disable_quads = false;
+    g_disable_quads = false;   // quads are drawn again each frame
 
     gosPostProcess* pp = getGosPostProcess();
 
@@ -519,8 +473,7 @@ static void draw_screen( void )
     }
 
 
-	const int viewport_w = Environment.drawableWidth;
-	const int viewport_h = Environment.drawableHeight;
+    const int viewport_w = Environment.drawableWidth, viewport_h = Environment.drawableHeight;
 
 	// META-FIX design D (MC2_RES_ASSERT): per-frame resolution contract audit.
 	// Default OFF = one static bool test, tier1 byte-identical.
@@ -534,7 +487,7 @@ static void draw_screen( void )
     }
 
 
-    // TODO: reset all states to sane defaults!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+    // Render state is not reset here; each pass sets what it needs.
 
     // Blue-grey sky during gameplay, black for menus/loading/mech bay
     // Uses previous frame's terrain flag (set during rendering, cleared in beginScene)
@@ -584,6 +537,7 @@ static void draw_screen( void )
             }
             { ZoneScopedN("Camera.UpdateRenderers gos_RendererEndFrame"); mc2_hitch2::Scope hitchEnd("draw.rendererEndFrame"); gos_RendererEndFrame(); }
         }
+        gosAudio_FocusTick(gos_WindowUnfocused());
         { mc2_hitch2::Scope hitchBanner("draw.banner"); RenderWorld::frameBannerTick(); }  // M1 Task 14 (m2 fix: post-EndFrame)
     }
 
@@ -636,7 +590,7 @@ static void draw_screen( void )
 #endif
 }
 
-extern float frameRate;
+extern float frameRate;   // measured fps, owned by the frame timer
 
 
 // External linkage: the gameosmain_*.cpp pieces call startup_phase().
@@ -771,7 +725,7 @@ namespace {
 static void mission_phase_unload()
 {
     mc2::warmup::reset();
-    if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().releaseSpareHostBlock();
+    if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->releaseSpareHostBlock();
 }
 
 extern "C" void mission_phase_begin()
@@ -844,7 +798,7 @@ extern "C" void mission_phase_report()
         // The frames from here are rendered behind the loading screen, sim paused, until they run steady (mission_warmup.h).
         // The reservation comes first: its ~100 ms is not a warm frame's time.
         warmupProbe("before_reserve");
-        if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().reserveSpareHostBlock();
+        if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->reserveSpareHostBlock();
         warmupProbe("arm");   // a new memory block mid-play is a ~90 ms frame
         mc2::warmup::arm(g_loadingDraw, SDL_GetPerformanceCounter());
     }
@@ -881,7 +835,7 @@ extern "C" void mission_phase_report()
     g_missionReadyTrace = SDL_GetPerformanceCounter();
 }
 
-#ifndef DISABLE_GAMEOS_MAIN
+#if !defined(DISABLE_GAMEOS_MAIN)
 namespace {
 
 }  // namespace
@@ -1027,27 +981,14 @@ int gameos_main(int argc, char** argv)
     }
     initInstrBanner();
 
-    //signal(SIGTRAP, SIG_IGN);
-
     crashbundle_init();
     startup_phase("process_start");
 
-    // gather command line
-	size_t cmdline_len = 0;
-    for(int i=0;i<argc;++i) {
-        cmdline_len += strlen(argv[i]);
-        cmdline_len += 1; // ' '
+    // Join argv into one space-terminated string, the form GetGameOSEnvironment expects.
+    std::string joinedArgs;
+    for (int arg = 0; arg < argc; ++arg) {
+        joinedArgs.append(argv[arg]).push_back(' ');
     }
-    auto cmdlineOwner = std::make_unique_for_overwrite<char[]>(cmdline_len + 1);
-    char* cmdline = cmdlineOwner.get();
-    size_t offset = 0;
-    for(int i=0;i<argc;++i) {
-        size_t arglen = strlen(argv[i]);
-        memcpy(cmdline + offset, argv[i], arglen);
-        cmdline[offset + arglen] = ' ';
-        offset += arglen + 1;
-    }
-    cmdline[cmdline_len] = '\0';
 
     // Parse validation args before GameOS consumes the command line
     validateParseArgs(argc, argv);
@@ -1057,20 +998,17 @@ int gameos_main(int argc, char** argv)
     SmokeMode::parseArgs(argc, argv);
     SmokeMode::installAtexitSummary();
 
-    // fills in Environment structure
-    GetGameOSEnvironment(cmdline);
+    GetGameOSEnvironment(joinedArgs.c_str());
     initRenderOptionsFromConfig();
     initResolutionFromConfig();
 
-    cmdlineOwner.reset();
-    cmdline = nullptr;
+    joinedArgs = std::string();
 
     // WINDOWED-8006-1: explicit windowed-mode override (launcher "Windowed
     // mode" checkbox). Wins over options.cfg fullscreen.
     if (mc2::gate::get<"MC2_WINDOWED">()) Environment.fullScreen = 0;
 
-    int w = Environment.screenWidth;
-    int h = Environment.screenHeight;
+    const int w = Environment.screenWidth, h = Environment.screenHeight;
 
     // ISSUE-49: pass the windowed boot state (options.cfg FullScreen=FALSE or
     // MC2_WINDOWED already folded into Environment.fullScreen above) so the
@@ -1120,15 +1058,18 @@ int gameos_main(int argc, char** argv)
     }
     }
 #endif
-    if(!headless && !gos_CreateAudio())
-    {   // not an error
-        MC2_LOG(Audio, Debug, "Failed to create audio");
-    }
+    // RELEASE-10: every step between the window and the splash gets its own [TIME] mark, so a launch recording can attribute
+    // the time before the first image (scripts/launch_timeline.py): device, renderer, GUI fonts/atlas, audio, asset scale table.
+    startup_phase("gui_init_done");
+    if (!headless && !gos_CreateAudioOn(mc2::earlycfg::g_audioDevice))
+        MC2_LOG(Audio, Debug, "Failed to create audio");  // running without sound is allowed
+    startup_phase("audio_created");
 
     // AssetScale must load BEFORE InitializeGameEngine — that call creates
     // main-menu widgets via aObject::init which queries the manifest for
     // the chrome-flag opt-in. Late init = manifest empty at widget load.
     AssetScale::init("data/art/asset_sizes.csv");
+    startup_phase("asset_scale_loaded");
     // Engine init is a synchronous load on the window thread: open it as a load so the window keeps pumping (no "not responding"
     // ghost) until the first frame is presented (gameosmain_frame.cpp closes it there).
     if (!headless) {
@@ -1152,8 +1093,7 @@ int gameos_main(int argc, char** argv)
     }
     startup_phase("engine_init_done");
 
-	timing::init();
-
+    timing::init();
 
     mc2::platform::TimerResolution(true);
 
@@ -1181,7 +1121,7 @@ int gameos_main(int argc, char** argv)
         mc2::battlebench::beginFrame();
         const auto benchFrameStart = mc2::battlebench::output ? mc2::battlebench::Clock::now() : mc2::battlebench::Clock::time_point{};
 
-		uint64_t start_tick = timing::gettickcount();
+        const uint64_t start_tick = timing::gettickcount();
 		const uint64_t frameClockStart = SDL_GetPerformanceCounter();
         mc2_hitch::BeginFrame(s_hitchFrame);
         // The frame containing mission load is excluded: time the first five
@@ -1234,10 +1174,10 @@ int gameos_main(int argc, char** argv)
         mc2_debug_state::maybeWriteRenderState(snap);
     frameEmitDrawPackets(snap);
 
-        // SIM-OFFPATH-2: with the gate on, the tick starts here and overlaps draw recording; off, it starts after recording.
-        // Off stays the default until every live read inside draw_screen is gone (the audit's list).
-        // The pilot HUD (opt-in) reads the possessed mech and the movers live inside DrawScreen, so a frame that draws it starts its tick after the draw records.
-        const bool earlyKick = mc2::overlap::drawKickEarly(mc2::gate::get<"MC2_SIM_EARLY_KICK">());
+        // SIM-OFFPATH-2 / ENGINE-ARCH-01.8: the tick starts here and overlaps draw recording (draw_screen reads only extract-time
+        // records). The pilot HUD (opt-in) still reads the possessed mech and the movers live inside
+        // DrawScreen, so a frame that draws it starts its tick after the draw records (drawKickEarly). MC2_SIM_OVERLAP=0 keeps the serial loop.
+        const bool earlyKick = mc2::overlap::drawKickEarly();
         if (earlyKick) mc2::overlap::beginFrameDraw();
         {
             mc2::render_view::DrawFrameScope drawFrame(*snap.draws, &snap.frameArena);
@@ -1266,7 +1206,7 @@ int gameos_main(int argc, char** argv)
         // Only the recorded native commands are independent of mutable simulation state.
         if (!earlyKick) mc2::overlap::beginFrameDraw();
         // Submit while the next tick runs; recording and holder release above stay quiescent.
-        if (mc2vk::engineVulkanContextValid()) { mc2_hitch2::Scope hitchKick("draw.kick"); mc2vk::getOrCreateEngineVulkanContext().kick(); }
+        if (auto* ctx = mc2vk::engineVulkanContextIfValid()) { mc2_hitch2::Scope hitchKick("draw.kick"); ctx->kick(); }
 
         // Wait before probes and frame counters touch live state;
         // the battle CPU timer includes any uncovered tick time rather than hiding it behind the frame cap.
@@ -1399,6 +1339,14 @@ int gameos_main(int argc, char** argv)
                 f.regainMs, f.firstPresentMs, f.worstFrameMs, f.frames, f.awayMs);
             mc2_diag::writeEvent("FOCUS", 1, g_mc2FrameCounter.load(std::memory_order_relaxed), focusData);
         }
+        if (mc2::perfreadout::mode() != mc2::perfreadout::Off) {   // Performance readout: CPU = the frame minus the present/cap wait when the hitch trace splits it
+            const double frameMsD = static_cast<double>(dt);
+            const double cpuMsD = g_mc2HitchEnabled ? std::max(0.0, frameMsD - g_mc2HitchAccum.phasePresentMs - g_mc2HitchAccum.phaseCapMs) : frameMsD;
+            mc2vk::gpuprof::PassStat unusedRow[1];
+            float gpuSpan = 0.f;
+            mc2vk::gpuprof::snapshot(unusedRow, 0, &gpuSpan);
+            mc2::perfreadout::frameTick(frameMsD, cpuMsD, gpuSpan > 0.f ? static_cast<double>(gpuSpan) : -1.0);
+        }
         mc2_hitch::EndFrame(s_hitchFrame, static_cast<double>(dt));
         if (g_mc2HitchEnabled && g_missionReadyTrace) {
             std::println(stderr, "[MISSION_FRAME] ready_tail_ms={:.3f} frame={}",
@@ -1433,6 +1381,8 @@ int gameos_main(int argc, char** argv)
             g_exit = true;
             break;
         }
+        // A headless multiplayer peer has no results screen to leave: it quits on its mission-end row.
+        if (headless && mc2::net::missionOver()) { g_exit = true; break; }
     }
 
     mc2::platform::TimerResolution(false);
@@ -1471,7 +1421,7 @@ int gameos_main(int argc, char** argv)
 
     if (!headless) graphics::destroy_window(win);
 
-    gos_DestroyAudio();
+    gos_DestroyAudio();   // last use of the audio device
     mc2::fmt::print_err("[SHUTDOWN] audio end\n"); std::fflush(stderr);
 
     // Return validation exit code if in validate mode
@@ -1481,4 +1431,4 @@ int gameos_main(int argc, char** argv)
     if (mc2::net::exitStatus()) return mc2::net::exitStatus();
     return 0;
 }
-#endif // DISABLE_GAMEOS_MAIN
+#endif  // !DISABLE_GAMEOS_MAIN

@@ -31,18 +31,33 @@ from concurrent.futures import ThreadPoolExecutor
 
 import console_child
 import gate_reuse
+import seed_restamp
 
 ROOT = Path(__file__).resolve().parents[1]
 #: Drive holding installs and proofs. The laptop gate overrides this with a local folder.
-from smoke_lib.paths import ASSET_STORE_ROOT, WRITE_DRIVE
+from smoke_lib.paths import ASSET_STORE_ROOT, PROOF_ROOT, WRITE_DRIVE
 from smoke_lib import crash_delta
 from smoke_lib import timed_row
 EROOT = os.environ.get("MC2_GATE_EROOT", WRITE_DRIVE).rstrip("/\\")
+
+
+def install_parents(eroot: str | None = None) -> set:
+    """Folders a gate --install may sit directly under: EROOT/mc2-installs and the lean seed's REAL parent (F-FLOOR-1217: the standing merge
+    install moved next to the seed on A:/mc2-seed so make-isolated-deploy hardlinks it instead of copying 17 GB onto F:)."""
+    base = Path((eroot or EROOT) + "/mc2-installs")
+    out = {base.resolve()}
+    try:
+        out.add((base / "_lean-seed").resolve().parent)
+    except OSError:
+        pass
+    return out
+
+
 #: The one determinism row that keeps a window and a GPU (a guard for the windowed path); the others run headless.
 WINDOWED_DETERMINISM = "mc2_10"
 HEADLESS_SAVELOAD = ("mc2_16", "mc2_24")
 sys.path.insert(0, str(ROOT / "tools"))
-from lane_merge import git_bash, run_logged  # noqa: E402
+from gate_proc import git_bash, run_logged  # noqa: E402  (game-owned; was lane_merge, decouple C-0 item 5)
 
 
 # Only the visual captures need a quiet host; everything else shares the two game slots.
@@ -331,7 +346,10 @@ def balance_movable(movable, load_a, load_b, seconds=None):
 
 # A red row whose child output names one of these failed on the host, not in the product: no suspect range.
 INFRA_RE = re.compile(r"WinError (?:32|5|112)\b|No space left on device|not enough space on the disk"
-                      r"|REFUSED: a merge gate is running|host[- ]lease[^\n]*(?:timed out|timeout)|BOX_INFRA", re.I)
+                      r"|REFUSED: a merge gate is running|host[- ]lease[^\n]*(?:timed out|timeout)|BOX_INFRA"
+                      r"|gave up after \d+ s:[^\n]*(?:host game lease|game this process did not start|timing reservation|no lease record)"
+                      r"|\[runner\] VOID: "   # run_smoke exit 8: the install changed during the run, so the row has no verdict
+                      r"|last_stage=lease_wait", re.I)   # GUARD lease-hog: a row that never got the lease ran nothing: a load condition
 
 
 SMOKE_BAD_RE = re.compile(r"^# Smoke run .*\bresult=(?:FAIL|INVALID)\b|^> \*\*RUN INVALID", re.M)
@@ -391,7 +409,62 @@ def zero_rows_status(output, status, nightly=False):
 
 
 def stage_passed(status):
-    return status == "PASS" or status.startswith(("REUSED:", "PASS (perf_counter-only WARN", "PASS (host-INFRA rows", ADVISORY_PREFIX))
+    return status == "PASS" or status.startswith(("REUSED:", "PASS (perf_counter-only WARN", "PASS (host-INFRA rows", ADVISORY_PREFIX,
+                                                  LOAD_TIMING_PREFIX))
+
+
+# owner 12-17 ("valid except for a dumbass test, is valid"): a row whose ONLY failure is a load-timing check is a WARN, not a FAIL.
+# Load-timing: SLOW_LOAD, MAIN_STALL, a post-load hitch, and a hang-watchdog bundle (Crash.cpp hang_dump_body: a live-process dump; the game
+# kept running). A crash bundle, a missing EXIT_REASON, a harness failure, wrong output and every other row's own FAIL stay FAIL; a game
+# that never ends is still killed at its row cap and fails there.
+LOAD_TIMING_PREFIX = "PASS (load-timing WARN: "
+LOAD_TIMING_PROBLEM_RE = re.compile(r"^(?:SLOW_LOAD \d+ ms > \d+ ms|MAIN_STALL begin gap_ms=|frame \d+ ms > \d+ ms after load)")
+HANG_BUNDLE_REASON = "main-thread hang watchdog"
+PP_CASE_RE = re.compile(r"^\[PLAYER_PATH\] (\S+): (PASS|FAIL PRODUCT|FAIL HARNESS|FAIL) wall=\S+ videos=\d+ ?(.*)$", re.M)
+SMOKE_HEAD_RE = re.compile(r"^# Smoke run \S+\s+tier=\S+\s+profile=\S+\s+result=(PASS|FAIL) \((\d+)/(\d+) passed\)", re.M)
+SMOKE_ROW_RE = re.compile(r"^\| (\S+)\s*\| (PASS|FAIL)\s*\| ([^|]*?)\s*\|", re.M)
+
+
+def smoke_hang_only(status, output, new_crashes):
+    """True when a run_smoke row (scripts/smoke_lib/report.py table) failed ONLY because missions left hang-watchdog bundles: plain
+    'FAIL (rc)', the last smoke run is not RUN INVALID, every mission row parsed, and every failing row's sole bucket is crash_bundle.
+    The caller has already refused any non-hang bundle; a game that never recovers adds timeout/heartbeat buckets and stays FAIL."""
+    if not new_crashes or not re.fullmatch(r"FAIL \(\d+\)", status or ""):
+        return False
+    heads = list(SMOKE_HEAD_RE.finditer(output or ""))
+    if not heads or heads[-1].group(1) != "FAIL":
+        return False
+    tail = output[heads[-1].end():]
+    if "RUN INVALID" in tail:
+        return False
+    rows = SMOKE_ROW_RE.findall(tail)[:int(heads[-1].group(3))]
+    failing = [bucket.strip() for _, verdict, bucket in rows if verdict == "FAIL"]
+    return len(rows) == int(heads[-1].group(3)) and bool(failing) and all(b == "crash_bundle" for b in failing)
+
+
+def load_timing_status(name, status, output, new_crashes, read_reason=crash_delta.real):
+    """(status, crashes still to red the row). A row failing only on load-timing checks reads LOAD_TIMING_PREFIX + its notes; hang-watchdog
+    bundles are absorbed into that WARN only when the row is otherwise green or load-timing-only and no real crash bundle appeared."""
+    if any(not r.startswith(HANG_BUNDLE_REASON) for _, r in new_crashes):
+        return status, new_crashes
+    notes = [f"hang-watchdog bundle {d}" for d, _ in new_crashes]
+    # merge-1217-162512: tier1 mc2_10 froze 15 s on a loaded PC (pf_delta 23351, the watchdog itself 14.8 s late), then ran clean to exit.
+    if not stage_passed(status) and not smoke_hang_only(status, output, new_crashes):
+        last ={case: (verdict, text) for case, verdict, text in PP_CASE_RE.findall(output or "")} if name == "playpath" else {}
+        failing = [text for verdict, text in last.values() if verdict != "PASS"]
+        if (status != "FAIL PRODUCT" or not failing or any(verdict not in ("PASS", "FAIL PRODUCT") for verdict, _ in last.values())):
+            return status, new_crashes
+        problems = [p.strip() for text in failing for p in text.split("; ") if p.strip()]
+        for p in problems:
+            hang = p.startswith("crash bundle ") and (read_reason(Path(p[len("crash bundle "):].strip())) or "").startswith(HANG_BUNDLE_REASON)
+            if not (hang or LOAD_TIMING_PROBLEM_RE.match(p)):
+                return status, new_crashes
+        notes = problems + [n for n in notes if not any(n.split()[-1] in p for p in problems)]
+    if not notes:
+        return status, new_crashes
+    warn = LOAD_TIMING_PREFIX + "; ".join(notes).replace("|", "/")[:600] + ")"
+    print(f"[merge_gate] {name}: {warn} (owner 12-17: a load-timing-only failure warns)", flush=True)
+    return warn, []
 
 
 def farm_key(command):
@@ -441,45 +514,127 @@ def verify_seed_bytes(target, candidate, seed, head):
     raise ValueError('published seed bytes differ from its manifest; deploy explicitly before preflight')
 
 
-def stale_exe(exe, head):
-    from exe_fingerprint import extract, sha_agrees
+def deploy_reuse_target(name, command, install=None):
+    """The install the deploy row may reuse when it already matches HEAD, else None. One rule for preflight and execute()."""
+    if name != 'deploy' or '--allow-new-target' not in command:
+        return None
+    target = Path(command[command.index('--allow-new-target') - 1])
+    return target if install is None or os.path.normcase(target) == os.path.normcase(Path(install)) else None
+
+
+#: The seed whose checks preflight left out because the deploy row reuses the install; execute() runs them if that row deploys after all.
+SEED_UNCHECKED = None
+
+
+def seed_problems(seed, head):
+    """Both seed checks (parity snapshot, manifest bytes). -> list of problems; [] = the seed may be deployed from."""
+    import seed_parity
+    bad = []
+    try:
+        seed_parity.require_seed(Path(seed))
+    except (OSError, ValueError, SystemExit) as exc:
+        bad.append(f'seed parity: {exc}; fix: refresh the lane seed')
+    try:
+        verify_seed_bytes(seed, seed, seed, head)
+    except (OSError, ValueError, KeyError) as exc:
+        bad.append(f'published identity {seed}: {exc}; fix: refresh the lane seed')
+    return bad
+
+
+def unchecked_seed_problems(head):
+    """seed_problems() of the seed preflight skipped, once; [] when nothing was skipped."""
+    global SEED_UNCHECKED
+    seed, SEED_UNCHECKED = SEED_UNCHECKED, None
+    return seed_problems(seed, head) if seed else []
+
+
+PREFLIGHT_PARTS = {}          # part -> seconds of this process's preflight; gate_budget prints and alarms them
+PREFLIGHT_BUDGET_SECONDS = 90
+
+
+@contextmanager
+def preflight_part(name):
+    t0 = time.monotonic()
+    try:
+        yield
+    finally:
+        PREFLIGHT_PARTS[name] = PREFLIGHT_PARTS.get(name, 0.0) + time.monotonic() - t0
+
+
+# Viewer-only compiled inputs beyond scripts/build_inputs.txt (tools/asset_viewer/CMakeLists.txt pulls Platform/, tools/common/, ui_editor/).
+VIEWER_INPUT_PATHS = ("tools/asset_viewer", "tools/common", "Platform", "ui_editor")
+
+
+def stale_exe(exe, head, inputs_unchanged_ok=False):
+    """None when exe is current. mc2.exe must embed HEAD exactly. A side tool (asset viewer) is not relinked by a
+    tooling-only commit, so with inputs_unchanged_ok an older clean sha passes when no build input
+    (scripts/build_inputs.txt) and nothing under VIEWER_INPUT_PATHS changed since it."""
+    from exe_fingerprint import extract, sha_agrees, build_current
 
     fp = extract(exe)
-    if not fp.get("present") or fp.get("dirty") or not sha_agrees(fp.get("sha"), head):
-        return f"{exe} stale or dirty vs HEAD {head} (embedded sha={fp.get('sha', 'absent')})"
-    return None
+    bad = f"{exe} stale or dirty vs HEAD {head} (embedded sha={fp.get('sha', 'absent')})"
+    if not fp.get("present") or fp.get("dirty"):
+        return bad
+    if sha_agrees(fp.get("sha"), head):
+        return None
+    if inputs_unchanged_ok and build_current(fp.get("sha"), head, ROOT, False):
+        r = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", fp["sha"], head, "--", *VIEWER_INPUT_PATHS], **console_child.child_kwargs())  # background-launch: allow windowless via console_child.child_kwargs; git viewer-input diff, never the game
+        if r.returncode == 0:
+            return None
+    return bad
 
 
-def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_lean-seed")):
-    """Offline, fail before any lease, copy, build or deployment."""
+def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_lean-seed"), reuse_ok=True):
+    """Offline, fail before any lease, copy, build or deployment. When the deploy row will reuse the install (it already matches HEAD, and
+    reuse_ok: not --fresh), the seed is not read by this gate, so its ~9 GB are not hashed; the install's own bytes always are."""
+    global SEED_UNCHECKED
     from deploy_payload import verify_published_identity, intentional_payload
     import saveload_roundtrip as saves
     import sim_determinism as sim
 
+    SEED_UNCHECKED = None
+    PREFLIGHT_PARTS.clear()
     started = time.monotonic()
     errors = []
     rebuild = f"cd {ROOT.as_posix()} && py -3 scripts/ninja_build.py"   # the gate never builds; deploy refuses a stale exe ~10 min in
     install = Path(install)
     candidate = install
     scheduled_deploy = any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
+    # An offline-only partial gate (e.g. merge_run's `--stages contracts` beside the stack's build) never runs the exe or the install, and its
+    # PARTIAL verdict can never push: the exe/install identity checks belong to the full gate, which still runs them (merge-1216-162930).
+    active = [n for n, _, e in steps if not e.get('MC2_GATE_SKIP_REASON')]
+    offline_only = bool(active) and all(n in OFFLINE_STAGES for n in active)
     fresh = scheduled_deploy and not (install / '.deployed_manifest.csv').is_file()
     if fresh:
         # Validate the bytes that will seed the candidate; deployment owns its HEAD identity.
         install = Path(seed)
-    if not install.is_dir():
+    if not install.is_dir() and not offline_only:
         print(f'[merge_gate] preflight FAIL: gate install missing: {install}; fix: '
               f'py -3 scripts/make-isolated-deploy.py --from "{Path(seed).as_posix()}" --to "{install.as_posix()}"', flush=True)
         return 1
-    try:
-        intentional_payload(ROOT, install, os.environ.get('MC2_ASSET_STORE', ASSET_STORE_ROOT), dry_run=True)
-    except (OSError, ValueError, SystemExit) as exc:
-        errors.append(f'intentional assets unresolved: {exc}; fix: restore the declared sha256 bytes in the checkout, '
-                      'MC2_ASSET_STORE, or selected install')
+    # merge-1217-001055: the window's build creates the standing install; the offline-only contracts gate beside it never reads it.
+    if install.is_dir():
+        try:
+            with preflight_part('declared assets'):
+                intentional_payload(ROOT, install, os.environ.get('MC2_ASSET_STORE', ASSET_STORE_ROOT), dry_run=True)
+        except (OSError, ValueError, SystemExit) as exc:
+            errors.append(f'intentional assets unresolved: {exc}; fix: restore the declared sha256 bytes in the checkout, '
+                          'MC2_ASSET_STORE, or selected install')
     fingerprint = None
-    if scheduled_deploy:
+    # install_current hashes every manifested byte of the install against HEAD's build, so a hit is also the install's own identity check.
+    reused = False
+    if (scheduled_deploy and reuse_ok and not fresh and not offline_only and Path(seed) != install
+            and any(deploy_reuse_target(n, c, install) for n, c, e in steps if not e.get('MC2_GATE_SKIP_REASON'))):
+        with preflight_part('install bytes'):
+            reused = gate_reuse.install_current(install, ROOT, head)
+    if reused:
+        SEED_UNCHECKED = Path(seed)
+        print(f'[merge_gate] preflight: {install} already matches HEAD, the deploy row reuses it: seed {seed} not read, not hashed', flush=True)
+    elif scheduled_deploy:
         import seed_parity
         try:
-            seed_parity.require_seed(Path(seed))
+            with preflight_part('seed parity'):
+                seed_parity.require_seed(Path(seed))
         except (OSError, ValueError, SystemExit) as exc:
             errors.append(f'seed parity: {exc}; fix: refresh the lane seed')
     for name, command, env in steps:
@@ -510,29 +665,34 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
             if not pinned:
                 continue
             if fingerprint is None:
-                fingerprint = sim.data_fingerprint(str(install), sim.load_overlay_manifest(
-                    str(ROOT / 'tests/smoke/sim_determinism/data_overlay.json')))
+                with preflight_part('data fingerprint'):
+                    fingerprint = sim.data_fingerprint(str(install), sim.load_overlay_manifest(
+                        str(ROOT / 'tests/smoke/sim_determinism/data_overlay.json')))
             if fingerprint.get('problems') or fingerprint['digest'] != pinned['digest']:
                 errors.append(f'{name} install data fingerprint differs from {baseline}: '
                               f'{fingerprint["digest"]} != {pinned["digest"]}; fix: '
                               'deploy the declared payload to the selected install before checking pinned data')
         except (OSError, ValueError, KeyError) as exc:
             errors.append(f'{name} pinned data: {exc}; fix: git restore --source={head} -- "{baseline.relative_to(ROOT).as_posix()}"')
-    for name in ("mc2.exe", "out/tools/asset_viewer/mc2_asset_viewer.exe"):
-        if error := stale_exe(ROOT / "build64-ninja" / name, head):
+    for name in () if offline_only else ("mc2.exe", "out/tools/asset_viewer/mc2_asset_viewer.exe"):
+        if error := stale_exe(ROOT / "build64-ninja" / name, head, inputs_unchanged_ok=name != "mc2.exe"):
             errors.append(f"{error}; fix: {rebuild}")
     bookmarks = set()
     for name, command, env in steps:
         if name.startswith('capture-') and '--bookmarks' in command and not env.get('MC2_GATE_SKIP_REASON'):
             bookmarks.update(command[command.index('--bookmarks') + 1].split(','))
-    for target in dict.fromkeys((Path(install), Path(seed))):
+    for target in () if offline_only else dict.fromkeys((Path(install), Path(seed))):
         try:
-            if scheduled_deploy:
-                # Before captures use the published build; the candidate is
-                # checked against HEAD after deployment, before runtime proofs.
-                verify_seed_bytes(target, candidate, seed, head)
-            else:
-                verify_published_identity(target, ROOT, head)
+            # reused: the install was hashed above and the seed is not read; the camera fixtures below still are
+            with nullcontext() if reused else preflight_part('install bytes' if target == Path(install) else 'seed bytes'):
+                if reused:
+                    pass
+                elif scheduled_deploy:
+                    # Before captures use the published build; the candidate is
+                    # checked against HEAD after deployment, before runtime proofs.
+                    verify_seed_bytes(target, candidate, seed, head)
+                else:
+                    verify_published_identity(target, ROOT, head)
         except (OSError, ValueError, KeyError) as exc:
             errors.append(f"published identity {target}: {exc}; fix: deploy clean HEAD with {rebuild}, then refresh this seed/install")
         for bookmark in sorted(bookmarks):
@@ -566,19 +726,23 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
             errors.append(f"{mission} first-save reference: {exc}; fix: py -3 tools/saveload_roundtrip.py --baseline --mission {mission} --install {install} --mask tools/save_noise_mask.json --first-save-only")
     for error in errors:
         print('[merge_gate] preflight FAIL: ' + error, flush=True)
-    print(f"[merge_gate] preflight {'FAIL' if errors else 'PASS'} seconds={time.monotonic() - started:.2f}", flush=True)
+    total = time.monotonic() - started
+    parts = ", ".join(f"{n}={s:.0f}s" for n, s in sorted(PREFLIGHT_PARTS.items(), key=lambda p: -p[1]))
+    PREFLIGHT_PARTS['total'] = total
+    print(f"[merge_gate] preflight {'FAIL' if errors else 'PASS'} seconds={total:.2f} ({parts})", flush=True)
     return int(bool(errors))
 
 
 class GateState:
     """Crash-safe stage journal with an OS lock (released even after a crash)."""
-    def __init__(self, path, head, exe, proof, steps, resume=False, read_only=False):
+    def __init__(self, path, head, exe, proof, steps, resume=False, read_only=False, fresh=False):
         self.path, self.head, self.exe = Path(path), head, Path(exe)
         self.mutex = threading.Lock()
         self.lock = None
         self.data = dict(pid=os.getpid(), head=head, artefact_dir=str(proof),
                          order=[n for n, _, _ in steps], stages={})
         self.resume = resume
+        self.fresh = fresh   # --fresh: no stage verdict is reused, whatever the journal holds
         self.read_only = read_only
         self.reused = []
         self.started_signatures = {}
@@ -636,8 +800,11 @@ class GateState:
     def exe_sha(self):
         if not self.exe.is_file():
             return None  # missing exe evidence can never be resumed
-        with self.exe.open("rb") as source:
-            return hashlib.file_digest(source, "sha256").hexdigest()
+        try:
+            with self.exe.open("rb") as source:
+                return hashlib.file_digest(source, "sha256").hexdigest()
+        except OSError:   # the merge builds beside its contracts row: the linker holds the file. Not proven, so no exe row resumes on it.
+            return None
 
     def signature(self, command, overrides):
         # HEAD pins clean tracked sources. Also hash file inputs: commands and
@@ -658,7 +825,7 @@ class GateState:
             build = option('--build-dir', ROOT / 'build64-ninja')
             inputs.update(p for p, _ in mods.engine_payload_items(build, build))
             inputs.add(mods.WARNING_BUDGET)
-            inputs.add(ROOT / 'system.cfg')
+            inputs.add(ROOT / 'res' / 'system.cfg')
             for directory in ('scripts', 'tools'):
                 inputs.update(p for p in (ROOT / directory).rglob('*.py')
                               if change_domains([p.relative_to(ROOT).as_posix()]) != {'tooling'})
@@ -728,11 +895,15 @@ class GateState:
         def refuse(clause):
             print(f'[merge_gate] {name}: reuse refused: {clause}; rerunning', flush=True)
             return False
+        if self.fresh:
+            return refuse('--fresh requested')
         row = self.data["stages"].get(name, {})
         sha = self.exe_sha()
         offline = name in OFFLINE_STAGES
         same_runtime = bool(self.runtime_tree and row.get('runtime_tree') == self.runtime_tree)
         exe_ok = sha is not None and row.get('exe_sha') == sha
+        if not offline and row and not row.get('exe_sha'):   # it ended while the exe was missing or being linked: today's fingerprint says nothing about it
+            return refuse('no recorded executable hash')
         if not offline and not exe_ok and same_runtime and sha is not None and name != 'deploy':
             from exe_fingerprint import extract
             try:
@@ -823,13 +994,20 @@ class GateState:
             self.write()
 
 
+def should_auto_resume(previous, head, args):
+    """A failed or interrupted merge gate rerun at the SAME head resumes instead of redoing the stages that passed (the measured det and deploy stages alone
+    are 30 min per retry). Only the merge's own runs: not nightly (--install / --isolated-verdict), preflight or dry runs. Safe because every reused stage is
+    still checked by GateState.reusable (head, exe sha, recorded evidence hashes, command/environment/input signature): a changed input reruns its stage."""
+    return bool(previous and previous.get("head") == head and not (getattr(args, 'fresh', False) or args.resume or args.install or args.isolated_verdict or args.dry_run or args.preflight))
+
+
 @contextmanager
-def gate_journal(path, head, exe, proof, steps, resume, dry_run):
+def gate_journal(path, head, exe, proof, steps, resume, dry_run, fresh=False):
     global ACTIVE_STATE
     if dry_run:
         yield None
         return
-    with GateState(path, head, exe, proof, steps, resume) as state:
+    with GateState(path, head, exe, proof, steps, resume, fresh=fresh) as state:
         ACTIVE_STATE = state
         try:
             yield state
@@ -842,7 +1020,7 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
         raise ValueError("--capture-before-runs must be positive")
     py = sys.executable
     install = "A:/Games/mc2-opengl/mc2-win64-v0.4"
-    proof = Path(proof_dir or EROOT + "/mc2-proofs/merge-gate")
+    proof = Path(proof_dir or PROOF_ROOT + "/merge-gate")
     capture = [py, "tools/visual_verify/capture.py", "--install", install,
                "--bookmarks", "mc2_01_saved_205644,mc2_10_saved_204523", "--clean"]
     steps = [
@@ -1015,7 +1193,10 @@ def change_domains(paths):
         suffix = Path(p).suffix
         if p.startswith(("docs/", ".claude/")) or suffix in (".md", ".rst"):
             domains.add("docs")
-        elif p.startswith(("tests/unit/", "scripts/tests/")) or (p.startswith("tools/") and Path(p).name.startswith("test_")):
+        elif p.startswith(("tests/unit/", "scripts/tests/", "tools/ops/", "tools/claudewatch/")) \
+                or (p.startswith("tools/") and Path(p).name.startswith("test_")):
+            # tools/ops (merge_run, dispatch, watchdog) and tools/claudewatch run the queue, never the game or its proofs: a base that moved
+            # only by them keeps every runtime receipt (owner 12-17 14:38; merge-1217-143145 reran everything after two tools/ops pushes)
             domains.add("tooling")
         elif p.startswith(("scripts/merge_gate.py", "scripts/deploy_payload.py", "scripts/kit", "scripts/run_smoke.py",
                            "scripts/smoke_lib/", "scripts/run_visual_capture.py", "scripts/check-default-build-quiet.py",
@@ -1025,7 +1206,7 @@ def change_domains(paths):
                            "tests/saveload/", "tests/smoke/sim_determinism/", "tests/smoke/baselines.json",
                            "tests/contract/default_build_quiet_baseline.json", "tools/save_noise_mask.json")):
             domains.add("engine")  # Packaging and game-proof tools can affect every runtime check.
-        elif p.startswith(("tools/blender_pipeline/", "tools/content_pipeline/", "tools/mc2data/", "tools/ase_to_glb.py", "release_assets_src/", "mods/", "examples/mods/")) or suffix in (".blend", ".glb", ".ktx2", ".png", ".tga", ".dds", ".jpg"):
+        elif p.startswith(("tools/blender_pipeline/", "tools/content_pipeline/", "tools/mc2data/", "tools/ase_to_glb.py", "release_assets_src/", "mods/")) or suffix in (".blend", ".glb", ".ktx2", ".png", ".tga", ".dds", ".jpg"):
             domains.add("art")
         elif p.startswith("shaders/") or suffix in (".slang", ".frag", ".vert", ".comp", ".glsl"):
             domains.add("shaders")
@@ -1063,6 +1244,10 @@ def affected_plan(steps, paths, full=False):
         and Path(p).suffix.lower() in (".cpp", ".h", ".hpp", ".inc")) for p in paths)
     game = bool(domains & {"engine", "shaders", "art"})
     sim = "engine" in domains
+    # C++ test sources (tests/unit, tests/contract) are what the harnesses row builds and runs, though they are tooling
+    # for every runtime row (merge-1218-183746: a tests/unit-only tip SKIPped harnesses and ended PARTIAL).
+    harness = sim or any(p.replace("\\", "/").lower().startswith("tests/") and (
+        Path(p).suffix.lower() in (".cpp", ".h", ".hpp", ".inc") or Path(p).name.lower() == "cmakelists.txt") for p in paths)
     selected = []
     names = {step[0] for step in steps}
     shared_smokes = {"determinism-" + WINDOWED_DETERMINISM}
@@ -1074,10 +1259,14 @@ def affected_plan(steps, paths, full=False):
         if not full:
             if (name.startswith("determinism-") and not sim) or (name.startswith("saveload-") and not (sim or "art" in domains or classic_saves)):
                 reason = "diff has no engine/simulation inputs (" + ", ".join(sorted(domains)) + ")"
+                if not game:
+                    env["MC2_GATE_NA"] = "1"   # no runtime input at all: N/A, never PARTIAL
             elif name not in ("contracts", "pytest", "harnesses") and not game:
                 reason = "docs/tooling-only diff has no runtime inputs"
-            elif name == "harnesses" and not sim:
+                env["MC2_GATE_NA"] = "1"   # a game row cannot judge a diff with no runtime inputs: N/A, never PARTIAL
+            elif name == "harnesses" and not harness:
                 reason = "diff has no C++ harness inputs"
+                env["MC2_GATE_NA"] = "1"   # not applicable: N/A for the verdict (verdict_of), never PARTIAL
         if name == "editor":
             verdict, detail = gate_hosts.editor_stage()
             reason = detail if verdict != "RUN" else (None if editor else "diff has no editor build inputs")
@@ -1134,7 +1323,7 @@ def install_plan(steps, install):
             # Keep the existing incremental payload cache across windows, scoped
             # to this worktree; battery() still removes every disposable install.
             # mods and mods-slim never share a scheduled plan (tier_includes), so they do not use the stage root at once.
-            stage_root = Path(EROOT + '/mc2-installs') / (ROOT.name + '-mods-stage')  # persistent; gate_reuse seals/verifies _cache
+            stage_root = Path(install).parent / (ROOT.name + '-mods-stage')  # persistent; gate_reuse seals/verifies _cache; beside the base install (same volume: hardlinks, not copies)
             if name == "mods-slim":   # keeps its own --duration from plan()
                 command += ["--base-install", str(install), "--stage-root", str(stage_root)]
             else:
@@ -1181,9 +1370,13 @@ def nightly_capture_baseline(steps, head):
             for n, c, e in steps]
 
 
+#: Commands whose whole output is the verdict: mad_flags reads every ab.py --compare-only row (an 8-line tail lost the first bookmark).
+FULL_OUTPUT_COMMANDS = frozenset({"box_run.py", "check-contracts.sh", "ab.py"})
+
+
 def run_child(command, cwd, env):
     return run_logged(cwd, command, env=env,
-                      full_output=any(Path(arg).name in {"box_run.py", "check-contracts.sh"} for arg in command[:2]))
+                      full_output=any(Path(arg).name in FULL_OUTPUT_COMMANDS for arg in command[:2]))
 
 
 @contextmanager
@@ -1217,6 +1410,7 @@ def stock_copy(install, parent=None, keep=False):
                 _rmtree_retry(mod_stage)
             _rmtree_retry(target)
             print(f"[merge_gate] removed {target}", flush=True)
+            seed_restamp.restamp()  # our install delete bumped the seed's ChangeTime: re-stamp so the next deploy does not re-hash 18 GB
 
 
 def _rmtree_retry(path: Path, attempts: int = 20) -> None:
@@ -1540,7 +1734,7 @@ CANDIDATE = Path(EROOT + "/mc2-installs/merge-gate-candidate")
 CANDIDATE_MARK = "build64-ninja/kept-candidate.json"
 # One required set for fresh-install preflight and candidate staging; source is read-only.
 CANDIDATE_MODS = ("MechCommanderOmnitech", "mco-compat", "bt2018_mechs", "exodus-dca4afc8", "mw5_mechs", "mw5-vehicles")
-CANDIDATE_MODS_SOURCE = Path(os.environ.get("MC2_GATE_MODS_SOURCE", "G:/mc2-installs/merge-gate/mods"))
+CANDIDATE_MODS_SOURCE = Path(os.environ.get("MC2_GATE_MODS_SOURCE") or (Path(EROOT + "/mc2-installs/_lean-seed").resolve().parent / "gate-mods"))   # tools/ops/merge_install.gate_mods_source: beside the seed (merge-gate/ vanished 12-17)
 CANDIDATE_SEED = Path(EROOT + "/mc2-installs/_lean-seed")
 CANDIDATE_ERRORS = []
 
@@ -1620,6 +1814,12 @@ def execute_window(steps, head, dry_run=False, keep_going=False, farm_determinis
                 on_result(rc)
             return rc
         steps = [s for s in steps if s not in pre_gate]
+    if not dry_run and install is not None and all(e.get("MC2_GATE_SKIP_REASON") for _, _, e in steps):
+        # Only skipped stages remain (an offline-only partial gate, e.g. merge_run's `--stages contracts` beside the build): nothing will
+        # run on the install, so it is not staged (stage_published cooks/prunes into it while the window's full gate may be using it).
+        if on_result:
+            on_result(0)
+        return 0
     if not dry_run:
         steps = settle_capture_reference(steps, restore=True)
     if install is not None:
@@ -1714,8 +1914,9 @@ def publish_revoked(head, mark):
 def verdict_of(result, steps, failed=None):
     """(verdict, skipped): PASS only when every row ran green; a skipped required row is PARTIAL, host-only reds are INFRA."""
     failed = FAILED_STAGES if failed is None else failed
-    skipped = [n for n, _, e in steps if e.get("MC2_GATE_SKIP_REASON") and not e.get("MC2_GATE_REUSE_STAGE")]
-    skipped += [n for n, row in ROW_RESULTS.items() if row["status"].startswith("SKIP") and n not in skipped]
+    na = {n for n, _, e in steps if e.get("MC2_GATE_NA")}   # diff-not-applicable rows: N/A, not skipped
+    skipped = [n for n, _, e in steps if e.get("MC2_GATE_SKIP_REASON") and not e.get("MC2_GATE_REUSE_STAGE") and n not in na]
+    skipped += [n for n, row in ROW_RESULTS.items() if row["status"].startswith("SKIP") and n not in skipped and n not in na]
     infra_only = bool(result and failed and all(s.startswith("INFRA") for _, s in failed))
     return ("INFRA" if infra_only else "FAIL" if result else ("PARTIAL" if skipped else "PASS")), skipped
 
@@ -1750,7 +1951,10 @@ def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, ti
                 stage_table=[dict(name=n, status=r["status"], seconds=round(r.get("seconds", 0.0), 1),
                                   scheduler_wait_s=round(r.get("scheduler_wait_seconds", 0.0), 1))
                              for n, r in sorted(ROW_RESULTS.items(), key=lambda kv: -kv[1].get("seconds", 0.0))],
-                not_run=[n for n, _, _ in steps if n not in ROW_RESULTS and n not in skipped],
+                # N/A rows (MC2_GATE_NA: the diff has no inputs for them) are recorded apart, never as not_run: the push guard
+                # (main_red_alarm) refuses any not_run, so a test-only tip passed and was still refused (merge-1218-185750).
+                not_applicable=[n for n, _, e in steps if e.get("MC2_GATE_NA") and n not in ROW_RESULTS],
+                not_run=[n for n, _, e in steps if n not in ROW_RESULTS and n not in skipped and not e.get("MC2_GATE_NA")],
                 failed=[dict(name=n, status=s) for n, s in FAILED_STAGES],
                 crashes=list(CRASHES),
                 advisory=[dict(name=n, status=r["status"]) for n, r in ROW_RESULTS.items() if r["status"].startswith(ADVISORY_PREFIX)],
@@ -1786,19 +1990,26 @@ def gate_budget(tier, wall, lease_wait, head="", out=None):
     """Every gate prints its per-stage seconds; a per-merge (tier 0) gate over GATE_BUDGET_SECONDS appends its slowest rows to
     GATE_OVERRUN_FILE. Returns True when over budget."""
     rows = sorted(ROW_RESULTS, key=lambda n: ROW_RESULTS[n].get("seconds", 0) or 0, reverse=True)
-    print("[GATE_TIME] " + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows), flush=True)
+    pre = PREFLIGHT_PARTS.get('total', 0.0)   # runs before the first row and was in no line: it grew from 85 to 203 s and nothing said so (12-21)
+    print("[GATE_TIME] " + ", ".join([f"preflight={pre:.0f}s"] * bool(pre) + [f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows]),
+          flush=True)
+    stamp = f"{time.strftime('%Y-%m-%d %H:%M')} head={head[:12]}"
+
+    def over(line):
+        print("[GATE_BUDGET] OVER: " + line, flush=True)
+        try:
+            with Path(out or GATE_OVERRUN_FILE).open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError as exc:
+            print(f"[GATE_BUDGET] WARNING: could not write {out or GATE_OVERRUN_FILE}: {exc}", flush=True)
+    if tier == 0 and pre > PREFLIGHT_BUDGET_SECONDS:
+        over(f"{stamp} preflight {pre:.0f}s > budget {PREFLIGHT_BUDGET_SECONDS}s; parts: "
+             + ", ".join(f"{n}={s:.0f}s" for n, s in sorted(PREFLIGHT_PARTS.items(), key=lambda p: -p[1]) if n != 'total'))
     if tier != 0 or wall - lease_wait <= GATE_BUDGET_SECONDS:
         return False
-    line = (f"{time.strftime('%Y-%m-%d %H:%M')} head={head[:12]} gate {wall - lease_wait:.0f}s > budget {GATE_BUDGET_SECONDS}s "
-            f"(host lease wait {lease_wait:.0f}s excluded); slowest: "
-            + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows[:5]))
-    print("[GATE_BUDGET] OVER: " + line, flush=True)
-    try:
-        path = Path(out or GATE_OVERRUN_FILE)
-        with path.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except OSError as exc:
-        print(f"[GATE_BUDGET] WARNING: could not write {out or GATE_OVERRUN_FILE}: {exc}", flush=True)
+    over(f"{stamp} gate {wall - lease_wait:.0f}s > budget {GATE_BUDGET_SECONDS}s "
+         f"(host lease wait {lease_wait:.0f}s excluded); slowest: "
+         + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows[:5]))
     return True
 
 
@@ -2329,7 +2540,7 @@ def post_deploy_data_status(name, command, status):
     """Check the selected install after deployment, including reused deploys."""
     if name != 'deploy' or not stage_passed(status) or '--allow-new-target' not in command:
         return status
-    from lane_merge import data_fingerprint_check
+    from gate_proc import data_fingerprint_check
     target = command[command.index('--allow-new-target') - 1]
     try:
         verdict, detail = data_fingerprint_check(str(ROOT), install=target)
@@ -2389,11 +2600,10 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
             # Keep original elapsed time and evidence paths in the receipt.
             continue
         reuse_note = None
-        if not dry_run and not overrides.get("MC2_GATE_SKIP_REASON"):
+        if not dry_run and not overrides.get("MC2_GATE_SKIP_REASON") and not (ACTIVE_STATE and ACTIVE_STATE.fresh):
             if name == 'mods' and (entry := gate_reuse.mods_begin(command, overrides, ROOT, head)):
                 reuse_note = f"REUSED: gate-reuse mods key={entry['key'][:16]} stored={entry['created']}"
-            elif name == 'deploy' and '--allow-new-target' in command and \
-                    gate_reuse.install_current(command[command.index('--allow-new-target') - 1], ROOT, head):
+            elif (target := deploy_reuse_target(name, command)) and gate_reuse.install_current(target, ROOT, head):
                 reuse_note = "REUSED: gate-reuse deployed payload already matches HEAD"
         if reuse_note:
             print(f"[merge_gate] {name}: {reuse_note}", flush=True)
@@ -2419,6 +2629,14 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 if stage_passed(status):
                     ACTIVE_STATE.reused.append(name)
                 ACTIVE_STATE.record(name, command, overrides, status, 0.0)
+            continue
+        if name == 'deploy' and not dry_run and (bad := unchecked_seed_problems(head)):   # the install changed since preflight: this row does deploy
+            status = "FAIL: deploy not run: " + "; ".join(bad)
+            print(f"[merge_gate] {name}: {status}", flush=True)
+            results.append((name, status, 0.0))
+            completed[name] = status
+            ROW_RESULTS[name] = dict(status=status, seconds=0.0)
+            failed = True
             continue
         status, elapsed, scheduler_wait, waited = "SKIPPED", 0.0, 0.0, 0.0
         if dry_run:
@@ -2574,7 +2792,8 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
             status = post_deploy_data_status(name, command, status)
             # A real crash bundle is a red whatever the row said (owner rule: a lost device is a real red), so it is read after every advisory
             # path above and is not swallowed by them. The sentinel record of a harness-killed game is not a bundle (crash_delta.real).
-            if new_crashes := crashes.new_real():
+            status, new_crashes = load_timing_status(name, status, getattr(result, "stdout", "") or "", crashes.new_real())
+            if new_crashes:
                 status = CRASH_STATUS + ", ".join(f"{d} ({r})" for d, r in new_crashes)
                 CRASHES.extend(dict(row=name, dir=d, reason=r) for d, r in new_crashes)
                 print(f"[merge_gate] {name}: {status}", flush=True)
@@ -2655,15 +2874,16 @@ def build_parser():
     ap.add_argument("--full", action="store_true", help="all domains; orchestrator runs at least daily")
     ap.add_argument("--nightly", action="store_true", help="implies --full; adds determinism (all maps), saveload (all maps) and player-path to the per-merge set")
     ap.add_argument("--weekly", action="store_true", help="implies --nightly; adds mods and video-decode")
-    ap.add_argument("--resume", action="store_true", help="reuse successful stages with matching HEAD and executable SHA")
+    ap.add_argument("--resume", action="store_true", help="reuse successful stages with matching HEAD and executable SHA (the default; kept so old command lines work)")
+    ap.add_argument("--fresh", action="store_true", help="disable stage reuse: rerun every stage (a stage that FAILED is never reused either way)")
     ap.add_argument("--clean-output", action="store_true", help="with --preflight --resume, remove only failed determinism output; preserve receipts and passing evidence")
     ap.add_argument("--farm-determinism", action=argparse.BooleanOptionalAction, default=False, help="offer determinism to the farm (default OFF; --no-farm-determinism keeps it local); an unreachable farm or a job no live worker claims within the probe window runs on this PC, and each row logs its host")
     ap.add_argument("--publish", action="store_true", help="after viewing the montage: deploy the verified build to v0.4 (needs a complete green gate for HEAD)")
     candidate = ap.add_mutually_exclusive_group()
-    candidate.add_argument("--keep-candidate", action="store_true", help="leave the deployed candidate (with MechCommanderOmnitech + mco-compat mods) at G:/mc2-installs/merge-gate-candidate for campaign walks; --publish or --drop-candidate removes it")  # drive-path: ok PC path in user-facing help
+    candidate.add_argument("--keep-candidate", action="store_true", help="leave the deployed candidate (with MechCommanderOmnitech + mco-compat mods) at D:/mc2-installs/merge-gate-candidate for campaign walks; --publish or --drop-candidate removes it")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--drop-candidate", action="store_true", help="remove the kept candidate install and exit")
     ap.add_argument("--declared-view", action="append", default=[], help="NAME[=maxMAD]: bookmark whose pixels are expected to change; flagged only above maxMAD (default 0.5) and still needs a numeric row")
-    candidate.add_argument("--install", type=Path, help="explicit lane-owned G:/mc2-installs target for a real rehearsal (retained in place)")  # drive-path: ok PC path in user-facing help
+    candidate.add_argument("--install", type=Path, help="explicit lane-owned D:/mc2-installs target for a real rehearsal (retained in place)")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--dry-run", action="store_true", help="print commands only; no builds, deploys, or game launches")
     ap.add_argument("--capture-before-runs", type=int, default=1,
                     help="pre-deploy capture sweeps; extra runs are compared with the first to measure noise")
@@ -2724,6 +2944,13 @@ def main(argv=None):
     if "MC2_IN_GATE" in os.environ:
         ap.error("MC2_IN_GATE is set: nested merge gates are forbidden")
     args = ap.parse_args(argv)
+    if (args.nightly or args.weekly) and not args.dry_run:   # hard off (12-17 13:03 + 20:56 test-leaked farm nightlies): needs both opt-ins, else REFUSED + ALARM (a dry run starts nothing)
+        import nightly_guard
+        rc = nightly_guard.check("merge_gate --" + ("weekly" if args.weekly else "nightly"))
+        if rc:
+            return rc
+    explicit_resume = args.resume
+    args.resume = not args.fresh  # reuse of matching stages is the default; only --fresh opts out
     if (sys.platform == "linux" and not args.dry_run and args.install and args.stages
             and not (args.skip or args.publish or args.preflight or args.full or args.nightly or args.weekly)
             and set(",".join(args.stages).split(",")) <= set(BOX_SMOKE_ROWS)):
@@ -2742,6 +2969,13 @@ def main(argv=None):
         atexit.register(host_lease.close_gate_window)   # backstop; the main() finally below is the normal removal
     if args.j < 1:
         ap.error("-j must be positive")
+    if not (args.dry_run or args.preflight):   # owner 12-16: the G: scratch SSD died; never write proofs/installs onto whatever drive holds the letter
+        from smoke_lib import drive_guard
+        try:
+            drive_guard.check(args.proofs_dir or PROOF_ROOT, drive_guard.BULK)
+            drive_guard.check(args.install or EROOT + "/mc2-installs", drive_guard.FAST)
+        except drive_guard.DriveRefused as ex:
+            ap.error(str(ex))
     global DECLARED_VIEWS
     try:
         DECLARED_VIEWS = parse_declared_views(args.declared_view)
@@ -2759,7 +2993,7 @@ def main(argv=None):
             return 1
         return publish(head_now, args.dry_run)
     if args.clean_output:
-        if not (args.preflight and args.resume and args.proofs_dir):
+        if not (args.preflight and explicit_resume and args.proofs_dir):
             ap.error('--clean-output requires --preflight --resume --proofs-dir')
         state_path = ROOT / 'build64-ninja/gate-state.json'
         if not state_path.is_file():
@@ -2773,9 +3007,12 @@ def main(argv=None):
     resumed_proof = None
     if state_path.exists():
         previous = json.loads(state_path.read_text(encoding="utf-8"))
-        if args.resume or previous.get('head') == git('rev-parse', 'HEAD'):
+        if should_auto_resume(previous, git('rev-parse', 'HEAD'), args):
+            args.resume = True
+            print("[merge_gate] same HEAD as the previous run: resuming (stages whose inputs are unchanged are reused, the rest rerun)", flush=True)
+        if not args.fresh and (args.resume or previous.get('head') == git('rev-parse', 'HEAD')):
             resumed_proof = Path(previous['artefact_dir'])
-    proof = args.proofs_dir or resumed_proof or Path(EROOT + "/mc2-proofs/merge-gate") / time.strftime("%Y%m%d-%H%M%S")
+    proof = args.proofs_dir or resumed_proof or Path(PROOF_ROOT + "/merge-gate") / time.strftime("%Y%m%d-%H%M%S")
     own_marks = not args.install and not args.isolated_verdict
     if not args.dry_run and own_marks:
         (ROOT / GREEN_MARK).unlink(missing_ok=True)  # cleared at start too, so a crashed run cannot publish an older green
@@ -2864,9 +3101,8 @@ def main(argv=None):
                 c[c.index("--compare-only") + 1] = str(classic_before)
     if args.install:
         install = args.install.resolve()
-        allowed = Path(EROOT + "/mc2-installs").resolve()
-        if install.parent != allowed or install.name.lower() in ("v0.4", "mc2-win64-v0.4", "lane2", "lane3"):
-            ap.error("--install must be a dedicated lane directory directly under G:/mc2-installs")  # drive-path: ok PC path in user-facing help
+        if install.parent not in install_parents() or install.name.lower() in ("v0.4", "mc2-win64-v0.4", "lane2", "lane3"):
+            ap.error("--install must be a dedicated lane directory directly under D:/mc2-installs or the lean seed's root (A:/mc2-seed)")  # drive-path: ok PC path in user-facing help
         steps = install_plan(steps, install)
     for name, command, env in steps:
         # Rows with no output folder of their own write smoke artefacts here, so --resume has evidence to hash.
@@ -2891,7 +3127,7 @@ def main(argv=None):
         if git("status", "--porcelain", "--untracked-files=no", "--", ".", ":(top,exclude)README.md"):
             ap.error("commit tracked changes before running the merge gate")
         if preflight(head, args.install or Path(EROOT + '/mc2-installs/_lean-seed'), window_number, steps,
-                     seed=CANDIDATE_SEED):
+                     seed=CANDIDATE_SEED, reuse_ok=not args.fresh):
             print(gate_verdict_line("FAIL", [("preflight", "see checks above")], time.time() - gate_started))
             return 1
     else:
@@ -2904,7 +3140,7 @@ def main(argv=None):
         log_path.parent.mkdir(parents=True, exist_ok=True)
     # Acquire before opening the log: a refused duplicate must not truncate it.
     try:
-        journal = gate_journal(state_path, head, ROOT / "build64-ninja/mc2.exe", proof, steps, args.resume, args.dry_run)
+        journal = gate_journal(state_path, head, ROOT / "build64-ninja/mc2.exe", proof, steps, args.resume, args.dry_run, fresh=args.fresh)
         journal.__enter__()
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"[merge_gate] REFUSED: {exc}")

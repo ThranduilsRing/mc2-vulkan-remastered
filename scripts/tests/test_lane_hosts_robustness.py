@@ -49,6 +49,7 @@ def pool(tmp_path, monkeypatch):
     monkeypatch.setattr(lane_slot, "MAIN_ROOT", r)
     monkeypatch.setattr(lane_slot, "SLOT_PATHS", slots)
     monkeypatch.setattr(lane_slot, "RETIRING_SLOTS", [])
+    monkeypatch.setattr(lane_slot.slot_lock, "MERGE_SLOTS", ())   # these fixture slots are lane slots (merge-slot designation: test_hard_guards_1217)
     monkeypatch.setattr(lane_slot, "known_slots", lambda: slots)
     monkeypatch.setattr(lane_slot, "STRAY_DIR", str(tmp_path / "stray"))
     monkeypatch.setattr(lane_slot, "strip_stale_excludes", lambda: None)
@@ -124,7 +125,42 @@ def test_status_prints_the_integration_ref(pool, capsys):
 def wt(pool, monkeypatch):
     roots = [str(pool.tmp / f"wt-pool-{n:02d}").replace("\\", "/") for n in (1, 2)]
     monkeypatch.setattr(make_wt, "POOL", roots)
+    monkeypatch.setattr(make_wt, "OLD_POOL", [])   # never the live old roots
     return roots
+
+
+def test_old_pool_roots_are_kept_by_their_lane_never_handed_out_and_retired_when_done(pool, monkeypatch, capsys):
+    """12-21: the pool moved with the scratch root. A lane in an old root finishes there; nobody else gets it; retire-old removes it after."""
+    old = [str(pool.tmp / "old" / f"wt-pool-{n:02d}").replace("\\", "/") for n in (1, 2)]
+    new = [str(pool.tmp / "new" / f"wt-pool-{n:02d}").replace("\\", "/") for n in (11, 12)]
+    monkeypatch.setattr(make_wt, "POOL", old)
+    monkeypatch.setattr(make_wt, "OLD_POOL", [])
+    assert make_wt.claim("lane-a") == old[0] and make_wt.claim("lane-b") == old[1]
+    make_wt.release("02")                                              # free, but in the old root
+    monkeypatch.setattr(make_wt, "POOL", new)
+    monkeypatch.setattr(make_wt, "OLD_POOL", old)
+    assert make_wt.claim("lane-c") == new[0]                           # not the free old 02
+    assert make_wt.claim("lane-a") == old[0]                           # its own claim still resolves
+    capsys.readouterr()
+    make_wt.status()
+    rows = {ln[:2]: ln for ln in capsys.readouterr().out.splitlines()[2:]}
+    assert "lane-a" in rows["01"] and rows["02"].split()[-1] == "no" and "lane-c" in rows["11"]   # dispatch parses yes/no in the free column
+    monkeypatch.setattr(make_wt, "_in_use", lambda p: False)
+    Path(old[1], "note.txt").write_text("untracked")
+    assert make_wt.retire_old(apply=True) == [] and Path(old[1], "note.txt").exists()
+    Path(old[1], "note.txt").unlink()
+    import _winapi   # `git worktree remove --force` follows a junction (git status hides it when ignored) and empties the folder behind it
+    shared, link = pool.tmp / "shared", Path(old[1], "deps")
+    shared.mkdir()
+    (shared / "keep.txt").write_text("x")
+    Path(lane_slot.git(old[1], "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")[1]).write_text("deps\n")
+    _winapi.CreateJunction(str(shared), str(link))
+    assert make_wt.retire_old(apply=True) == [] and (shared / "keep.txt").exists()
+    os.rmdir(link)
+    assert make_wt.retire_old() == [old[1]] and Path(old[1]).exists()  # a dry run removes nothing
+    assert make_wt.retire_old(apply=True) == [old[1]] and not Path(old[1]).exists() and Path(old[0]).exists()
+    make_wt.release("1")
+    assert make_wt.retire_old(apply=True) == [old[0]] and not Path(old[0]).exists()
 
 
 def test_claim_creates_detached_at_integration_and_is_idempotent_per_name(pool, wt):

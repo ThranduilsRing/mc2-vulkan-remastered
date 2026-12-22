@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <string>
 #include <type_traits>
 #include "platform_str.h"
 #include "../../Platform/FileSystem.cpp"
@@ -176,6 +178,36 @@ TEST_CASE("platform/file handles and atomic replacement preserve bytes")
     CHECK(std::string(bytes, count) == "hello");
     REQUIRE(ReadFile(file.value, bytes, sizeof(bytes), &count, nullptr));
     CHECK(count == 0);
+}
+
+// CopyFile onto the source itself, or onto another name for the same file, must fail and leave the bytes alone: the
+// POSIX shim opened the destination with O_TRUNC first, erasing the source it was about to read.
+TEST_CASE("platform/CopyFile refuses to copy a file onto itself and keeps its bytes")
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("mc2-copyself-" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(dir);
+    struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{dir};
+    const auto source = dir / "source.bin", copy = dir / "copy.bin";
+    { std::ofstream out(source, std::ios::binary); out << "payload"; }
+    const auto slurp = [](const fs::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+
+    CHECK_FALSE(CopyFile(source.string().c_str(), source.string().c_str(), FALSE));
+    CHECK(slurp(source) == "payload");
+
+    { std::ofstream out(copy, std::ios::binary); out << "a much longer old destination"; }
+    CHECK(CopyFile(source.string().c_str(), copy.string().c_str(), FALSE));
+    CHECK(slurp(copy) == "payload");
+    CHECK(slurp(source) == "payload");
+#ifndef _WIN32
+    const auto alias = dir / "alias.bin";
+    fs::create_hard_link(source, alias);
+    CHECK_FALSE(CopyFile(source.string().c_str(), alias.string().c_str(), FALSE));
+    CHECK(slurp(source) == "payload");
+#endif
 }
 
 // The VFS and mod-index walks read type, size and time from ListDirectory instead of one QueryPath per entry: the listing has to

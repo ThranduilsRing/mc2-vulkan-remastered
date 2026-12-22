@@ -1,5 +1,6 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/hud_tex.vert",
   "ssbos": [],

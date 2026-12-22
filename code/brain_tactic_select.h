@@ -34,8 +34,10 @@ uint32_t tacticWang(int wid, uint32_t tick, uint32_t missionSeed);
 //   High gunnery (>6) lifts IndirectFire/StopAndFire.
 //   courage<3 ZEROES Pursue/HitAndRun/Joust.
 //   Normalized to sum=1; all-zero fallback → TACTIC_STOP_AND_FIRE uniform weight.
+//   aggressionScale (ACCESS-12 EnemyAggression assist, mc2::rules::assistAggressionScale) multiplies Pursue/HitAndRun/Joust before the
+//   courage rule; callers pass it only for pilots hostile to the player, and 1 (the default) skips it.
 void applyPilotModulation(const float wBase[], float wEff[], int numTactics,
-                          int gunnery, int aggressiveness, int courage);
+                          int gunnery, int aggressiveness, int courage, float aggressionScale = 1.0f);
 
 // ---------------------------------------------------------------------------
 // Weighted pick: given effective weights (normalized, length numTactics) and a

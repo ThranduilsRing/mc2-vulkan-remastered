@@ -14,6 +14,20 @@ void settlePendingUiTexture(Entry& e, Live live, Contains contains, Ready ready)
     if (e.pending && ready(e.pending.get())) e.texture=std::move(e.pending);
 }
 
+// Start a UI image upload when none is in flight and these bytes are not already shown (where-20). The source identity is
+// recorded only when an acquisition started: a refused one (descriptor table full, bad size) used to record it anyway, so a
+// page that already showed an older image kept that image forever. A refused source retries only every
+// kUiAcquireRetryCalls calls, because every attempt hashes the whole page; new bytes try at once.
+inline constexpr int kUiAcquireRetryCalls = 30;
+template<class Entry, class Bytes, class Acquire>
+void requestUiTexture(Entry& e, const Bytes& bytes, Acquire acquire) {
+    if (e.pending || (e.source.lock()==bytes && e.texture)) return;
+    if (e.refusedWait > 0 && e.refused.lock()==bytes) { --e.refusedWait; return; }
+    e.pending=acquire();
+    if (e.pending) { e.source=bytes; e.refused.reset(); e.refusedWait=0; }
+    else { e.refused=bytes; e.refusedWait=kUiAcquireRetryCalls; }
+}
+
 // A refused upload keeps its decoded pixels, but never monopolizes a pump or retries forever.
 template<class Pending, class Uploads, class Budget, class Live, class Full, class Upload, class Drop>
 void pumpPendingTextureUploads(Pending& pending, Uploads& uploads, Pending& batch, Budget& budget,

@@ -61,6 +61,20 @@ TEST_CASE("skin chunks: over the job limit falls back to the unchunked nodes") {
     CHECK(chunkSkinJobs({}).empty());
 }
 
+TEST_CASE("skin chunks: an unchunked list over the dispatch limit is rejected, not returned") {
+    std::vector<MechSkinJob> nodes;
+    for (uint32_t i = 0; i < 65536; ++i) nodes.push_back({i * 3, 3, i * 3, i});   // 65536 distinct three-vertex nodes: one job each, one past the Y limit
+    const auto jobs = chunkSkinJobs(nodes);
+    CHECK(jobs.size() <= kMaxSkinJobs);
+    CHECK(jobs.empty());
+    std::vector<MechSkinJob> out{{1, 1, 1, 1}};
+    CHECK_FALSE(chunkSkinJobsInto(nodes, out));
+    CHECK(out.empty());
+    nodes.pop_back();   // 65535 is the limit itself
+    CHECK(chunkSkinJobsInto(nodes, out));
+    CHECK(out.size() == kMaxSkinJobs);
+}
+
 TEST_CASE("skin chunks: chunkSkinJobsInto matches chunkSkinJobs and reuses the output storage") {
     std::vector<MechSkinJob> nodes = {{0, 1000, 0, 1}, {1000, 500, 1000, 2}};
     std::vector<MechSkinJob> out;
@@ -72,4 +86,17 @@ TEST_CASE("skin chunks: chunkSkinJobsInto matches chunkSkinJobs and reuses the o
     CHECK(out.size() == 6);
     chunkSkinJobsInto(nodes, out, 256, 5);   // over the limit: the unchunked nodes
     CHECK(out.size() == 2);
+}
+
+TEST_CASE("skin upload failure: clearInstanceFlag takes the flag off used good instances only") {
+    constexpr size_t kBytes = 16, kWord = 2;
+    constexpr uint32_t kFlag = 0x80u;
+    std::vector<uint32_t> raw(4 * kBytes / 4, 0x01u);
+    for (uint32_t i = 0; i < 4; ++i) raw[i * kBytes / 4 + kWord] = 0x01u | kFlag;
+    const std::vector<uint8_t> used{1, 1, 0, 1}, bad{0, 1, 0, 0};
+    clearInstanceFlag(reinterpret_cast<uint8_t*>(raw.data()), kBytes, kWord, 4, used, bad, kFlag);
+    CHECK(raw[0 * 4 + kWord] == 0x01u);
+    CHECK(raw[1 * 4 + kWord] == (0x01u | kFlag));  // bad: untouched
+    CHECK(raw[2 * 4 + kWord] == (0x01u | kFlag));  // unused: untouched
+    CHECK(raw[3 * 4 + kWord] == 0x01u);
 }

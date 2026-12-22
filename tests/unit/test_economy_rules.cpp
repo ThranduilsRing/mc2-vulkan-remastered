@@ -69,6 +69,8 @@ TEST_CASE("economy rules: ticked vehicle or infantry salvage never enters the me
     CHECK_FALSE(salvageEntersMechBay(false, false));
     CHECK_FALSE(salvageEntersMechBay(true, true));
     CHECK_FALSE(salvageEntersMechBay(true, false));
+    CHECK(salvagedVehicleDeployable(true));   // PurchaseVehicles ON: salvaged vehicles are deployable, not stockpile-only
+    CHECK_FALSE(salvagedVehicleDeployable(false));
 }
 
 TEST_CASE("economy rules: the vehicle stockpile counts by name and ignores empty or non-positive adds") {
@@ -89,10 +91,38 @@ TEST_CASE("economy rules: vehicle salvage requires both toggles enemy ground and
     CHECK_FALSE(salvageVehicleEligible(true, true, true, false, false, false));
 }
 
+TEST_CASE("economy rules: the salvage screen opens when the campaign says so or an eligible vehicle was wrecked") {
+    CHECK(showSalvageScreen(true, 0));
+    CHECK(showSalvageScreen(true, 5));
+    CHECK(showSalvageScreen(false, 23));
+    CHECK_FALSE(showSalvageScreen(false, 0));
+}
+
 TEST_CASE("economy rules: a pre-stockpile save moves its inventory vehicles to the stockpile, once") {
     CHECK(migrateVehicleToStockpile(false, true, false, false));
     CHECK_FALSE(migrateVehicleToStockpile(true, true, false, false));    // the save already has the stockpile block
     CHECK_FALSE(migrateVehicleToStockpile(false, false, false, false));  // a mech stays in the bay
     CHECK_FALSE(migrateVehicleToStockpile(false, true, true, false));    // a deployed (force group) vehicle stays
     CHECK_FALSE(migrateVehicleToStockpile(false, true, false, true));    // bought vehicles are legitimate inventory
+}
+
+TEST_CASE("economy rules: ticking a vehicle salvage row never changes the balance") {
+    CHECK(salvageRowBalanceDelta(true, true, 500) == 0);
+    CHECK(salvageRowBalanceDelta(true, false, 500) == 0);
+    CHECK(salvageRowBalanceDelta(false, true, 500) == -500);   // a mech row debits when ticked on
+    CHECK(salvageRowBalanceDelta(false, false, 500) == 500);   // and refunds when ticked off
+}
+
+TEST_CASE("economy rules: a salvage row counts only when the list accepted it") {
+    constexpr long kTooMany = static_cast<long>(0xEEEE0001u);
+    CHECK(salvageRowInserted(0));
+    CHECK(salvageRowInserted(127));          // the 128th row (index 127) is the last that fits
+    CHECK_FALSE(salvageRowInserted(kTooMany));
+    CHECK_FALSE(salvageRowInserted(-1));
+}
+
+TEST_CASE("economy rules: a salvage row is built only while the list has room") {
+    CHECK(salvageRowHasRoom(0, 128));
+    CHECK(salvageRowHasRoom(127, 128));
+    CHECK_FALSE(salvageRowHasRoom(128, 128));
 }

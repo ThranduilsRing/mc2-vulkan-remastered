@@ -156,6 +156,13 @@
       "normal_source": "native:Maddog_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/Maddog/Model/Cockpit/maddog_Cockpit_SKM.maddog_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/Maddog/Model/Cockpit/maddog_CockpitGlass_STM.maddog_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [0.01, 0.53, 0.12],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

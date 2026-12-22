@@ -183,6 +183,9 @@ public:
 	public:
 
 		bool						inView;			//Can I be Seen?
+		// Off the view, but the sun-swept shadow of this live caster meets it (recalcBounds, geometry only; 649b). The owner
+		// still poses and captures the caster so its shadow does not pop with the body leaving the view.
+		bool						shadowInView = false;
 		// alpha-Stage 1 v3 §4: producer-side decomposed gates. Set by
 		// recalcBounds() via setVisibilityGatesFromLegacy(). Stage 1 ships
 		// them with byte-identical semantics (all four = inView per the
@@ -310,6 +313,10 @@ public:
 
 		// perf-terrain-walk: true when render() would draw and capture nothing with the current presentation state, so
 		// the render extract may leave the object out of the frame's walk. Conservative default: it always draws.
+		// Capture-only draw for a ShadowOnly view: the live shadow caster, no colour, bars or name.
+		virtual void renderShadowOnly (void) {}
+		// True when this appearance feeds the live (mover) shadow map, i.e. a ShadowOnly view is worth keeping.
+		virtual bool castsLiveShadow (void) const { return false; }
 		virtual bool renderIsNoOp (void) const
 		{
 			return false;
@@ -418,6 +425,23 @@ public:
 
 		void drawTextHelp (char *text);
 		void drawTextHelp (char *text, unsigned long color);
+
+		// ENGINE-ARCH-01.5 S3: the selection overlay's inputs (bounds the tick's recalcBounds writes, the bar the tick sets), copied at the
+		// render extract into a static appearance's draw record so its draw reads no live member. barStatus is clamped at capture (the old
+		// draw clamped the member in place: a draw-side write). The *From overlays draw from a record; the no-record overlays above and
+		// drawBars/drawSelectBrackets are those same overlays fed from the live members (movers keep using them).
+		struct OverlayRecord {
+			Stuff::Vector4D upperLeft, lowerRight, screenPos;
+			float barStatus = 1.0f;
+			DWORD barColor = 0;
+		};
+		OverlayRecord captureOverlay (void) const
+		{
+			return {upperLeft, lowerRight, screenPos, std::min(barStatus, 1.0f), barColor};
+		}
+		void drawBarsFrom (const OverlayRecord& o);
+		void drawSelectBracketsFrom (DWORD color, const OverlayRecord& o);
+		void drawTextHelpFrom (char *text, unsigned long color, const OverlayRecord& o);
 
 		void drawPilotName(char *text, unsigned long color ); // next line below drawTextHelp
 
@@ -707,6 +731,11 @@ public:
 		{
 		}
 
+		// The possessed mech in its own cockpit view: the body (and attached geometry) is not submitted; the RT shadow and the sim are untouched.
+		virtual void setCockpitHidden (bool)
+		{
+		}
+
 		// Once per frame from the mover's render view: an undrawn body that has walked away from the pose the RT mover scene holds must not
 		// keep casting its shadow there.
 		virtual void settleOffscreenPose (const glm::vec3& currentPosition)
@@ -734,7 +763,7 @@ public:
 		{
 		}
 		
-		virtual long calcCellsCovered (glm::vec3& pos, short* cellList) {
+		virtual long calcCellsCovered (glm::vec3& pos, short* cellList, float* worldXY = nullptr) {
 			return(0);
 		}
 

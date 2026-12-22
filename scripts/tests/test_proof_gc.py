@@ -42,7 +42,7 @@ def world(tmp_path):
     mk(root / "marked/KEEP", 1, 20)
     # cited
     mk(root / "cited-lane/a.png", 800, 20)
-    (ops / "owner-directives.md").write_text("see G:/mc2-proofs/cited-lane/a.png for the look\n")
+    (ops / "owner-directives.md").write_text("see E:/mc2-live/proofs/cited-lane/a.png for the look\n")
     # box container: dead part and a live part
     mk(root / "box/job1/.final.part", 5000, 3)
     mk(root / "box/job1/final.log", 10, 3)
@@ -73,7 +73,7 @@ def test_apply_strips_raw_keeps_logs_sheets_marked_cited_and_live_parts(tmp_path
 def test_cited_path_forms(tmp_path):
     ops = tmp_path / "ops"
     (ops / "plans").mkdir(parents=True)
-    (ops / "STATUS-x.md").write_text("`G:\\mc2-proofs\\lane-a\\sub\\f.png`, also G:/mc2-proofs/box/job9/ and (mc2-proofs/lane-b).")
+    (ops / "STATUS-x.md").write_text("`E:\\mc2-live\\proofs\\lane-a\\sub\\f.png`, also E:/mc2-live/proofs/box/job9/ and (mc2-proofs/lane-b).")
     c = proof_gc.cited_paths(ops)
     assert {"lane-a/sub/f.png", "box/job9", "lane-b"} <= c
     assert proof_gc._is_cited("lane-a", c) and proof_gc._is_cited("box/job9", c) and not proof_gc._is_cited("lane-c", c)

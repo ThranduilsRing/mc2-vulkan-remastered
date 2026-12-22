@@ -20,7 +20,7 @@ NOT covered: native Linux builds, and the Viewer (its block in the root CMakeLis
   py -3 tools/build_all_targets.py --no-compile-cache   # the original uncached trees (VS-generator standalone projects, PCH on)
 
 COMPILE CACHE (default on, off with --no-compile-cache or when --preset is given): every stage compiles through the shared sccache
-(scripts/configure_ninja.py cache_cmake_args: G:/mc2-build/compile-cache, /Zi -> /Z7, PCH off). The standalone projects and the doctest
+(scripts/configure_ninja.py cache_cmake_args: C:/mc2-build-cache with a daily write budget, /Zi -> /Z7, PCH off). The standalone projects and the doctest
 corpus use Ninja trees (build-cc-*) in that mode, because the VS generator cannot run a compiler launcher.
 """
 from __future__ import annotations
@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_tokens  # noqa: E402
 import configure_ninja as cn  # noqa: E402
 import console_child  # noqa: E402
+import deps_guard  # noqa: E402
 from bootstrap_worktree_build import cache_args, find_cmake  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "cmake"))
 import build_driver as bd  # noqa: E402
@@ -64,7 +65,8 @@ def configure(root: str, preset=None, log_dir=None, cache=False, build_root=None
     tree_path = os.path.join(build_root or root, bd.tree_name(TREE, preset)).replace("\\", "/")
     cache_env = None
     if preset:
-        args = [find_cmake(), "--preset", preset]
+        # EXTRA applies to presets too: the preset's MC2_EDITOR_IN_ALL=OFF would otherwise skip EditRel in this all-targets proof.
+        args = [find_cmake(), "--preset", preset] + EXTRA
         if build_root:
             args += ["-B", tree_path]
         if preset != "clang-cl-nmake":
@@ -129,6 +131,7 @@ def build_standalone(src: str, tree: str, target: str, jobs: str, preset=None, k
     print(f"[build_all_targets] standalone {src} -> {tree}" + (" (compile cache)" if cache else ""), flush=True)
     env = None
     if cache:
+        deps_guard.drop_dead_drive_state(tree_abs)
         cache_flags, env = cn.cache_cmake_args(ROOT)
         cfg = [cmake, "-S", src_abs.replace("\\", "/"), "-B", tree_abs.replace("\\", "/"), "-G", "Ninja",
                f"-DCMAKE_MAKE_PROGRAM={cn.NINJA}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo"] + cache_flags

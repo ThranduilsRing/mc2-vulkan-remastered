@@ -6,10 +6,23 @@
 #include "Gates/gate_cold.h"
 #include "Gates/render_options.h"
 #include "file.h"
+#include "ffile.h"
+#include "fastfile.h"
 #include "inifile.h"
 #include "vfs.h"
 #include "../../GameAdapters/MissionEnvironmentAdapter.h"
 #include <chrono>
+#include <cstdint>
+#include <cstdio>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#define _dup dup
+#define _dup2 dup2
+#define _close close
+#define _fileno fileno
+#endif
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -353,9 +366,10 @@ struct MountedProfiles {
     std::filesystem::path previous = std::filesystem::current_path();
     std::filesystem::path root = std::filesystem::temp_directory_path() /
         ("mc2-environment-vfs-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    bool owned = false;
     MountedProfiles() {
         REQUIRE_FALSE(std::filesystem::exists(root));
-        std::filesystem::create_directory(root);
+        owned = std::filesystem::create_directory(root);
         std::filesystem::current_path(root);
         put("data/visual_tuning.json",R"({"defaults":{"exposure":1.1}})");
         put("mods/env-a/mod.json",R"({"id":"env-a","name":"A"})");
@@ -376,9 +390,9 @@ struct MountedProfiles {
         mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> clear(nullptr);
         InitModSearchPaths("");
         std::filesystem::current_path(previous);
-        // Only this fixture's newly created absolute child of the temp directory is owned.
-        if (root.is_absolute() && root.parent_path()==std::filesystem::temp_directory_path() &&
-            root.filename().string().starts_with("mc2-environment-vfs-")) {
+        // Only this fixture's newly created dir is owned. (The old parent_path()==temp_directory_path() guard never matched on Windows:
+        // the temp path keeps its trailing backslash, so every run leaked one dir: 460 under F:/mc2-tmp on 12-17.)
+        if (owned && root.is_absolute() && root.filename().string().starts_with("mc2-environment-vfs-")) {
             std::error_code error; std::filesystem::remove_all(root,error);
         }
     }
@@ -513,6 +527,259 @@ TEST_CASE("MissionEnvironment/legacy kit mounts only when declared and loses to 
     }
 }
 
+// MODDING-12.5: stock-props guard over loose/packed stock x active/dependency mount x fresh/cached index.
+// A pack mounted as a dependency of a stock campaign never re-skins a stock prop (hangar) but keeps a mover
+// (atlas, which the pack ships a leftarm for); the same pack as the ACTIVE mod keeps both overrides.
+TEST_CASE("MODDING-12.5/stock props guard: loose and packed stock, active and dependency, fresh and cached") {
+    for (const bool packed : {false, true})
+    for (const bool active : {false, true})
+    for (const bool cached : {false, true}) {
+        CAPTURE(packed); CAPTURE(active); CAPTURE(cached);
+        MountedProfiles files;
+        const char* const stockKeys[] = {"data/tgl/hangar.tgl", "data/tgl/atlas.tgl"};
+        const std::string fst = "stock_props.fst";
+        if (packed) {
+            FastFile ff;
+            REQUIRE(ff.create(fst.c_str(), true) == NO_ERR);
+            REQUIRE(ff.reserve(2) == NO_ERR);
+            char payload[] = "stock";
+            for (const char* key : stockKeys) REQUIRE(ff.writeFast(key, payload, 5) == NO_ERR);
+            ff.close();
+            maxFastFiles = 2; numFastFiles = 0;
+            fastFiles = static_cast<FastFile**>(malloc(sizeof(FastFile*) * maxFastFiles));
+            for (long i = 0; i < maxFastFiles; ++i) fastFiles[i] = nullptr;
+            REQUIRE(FastFileInit(fst.c_str()));
+        } else {
+            for (const char* key : stockKeys) files.put(key, "stock");
+        }
+        files.put("mods/prop-pack/mod.json", R"({"id":"prop-pack","type":"assets"})");
+        for (const char* key : {"data/tgl/hangar.tgl", "data/tgl/atlas.tgl", "data/tgl/atlasleftarm.tgl"})
+            files.put(std::string("mods/prop-pack/") + key, "pack");
+        mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> activeMod(active ? "prop-pack" : nullptr);
+        mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps(active ? nullptr : "prop-pack");
+        {
+            mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+            InitModSearchPaths("mods");   // fresh index; writes the cache
+        }
+        if (cached) InitModSearchPaths("mods");   // cache load, no rebuild
+        const char* hangar = LookupModOwner("data/tgl/hangar.tgl");
+        const char* atlas = LookupModOwner("data/tgl/atlas.tgl");
+        if (active) {
+            REQUIRE(hangar); CHECK(std::string(hangar) == "prop-pack");
+        } else {
+            CHECK(hangar == nullptr);                       // stock prop protected, loose or packed
+        }
+        REQUIRE(atlas); CHECK(std::string(atlas) == "prop-pack");   // mover exception preserved
+        if (packed) FastFileFini();
+    }
+}
+
+namespace {
+// Minimal stored (method 0) ZIP in the mc2pak layout: mc2pak.json first, per-entry comment = source FST name.
+std::string storedPak(const std::vector<std::pair<std::string,std::string>>& items, const std::string& sourceName) {
+    auto crc32 = [](const std::string& data) {
+        std::uint32_t crc = 0xFFFFFFFFu;
+        for (unsigned char c : data) { crc ^= c; for (int i = 0; i < 8; ++i) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u))); }
+        return ~crc;
+    };
+    auto le = [](std::string& out, std::uint64_t v, int n) { for (int i = 0; i < n; ++i) out.push_back(static_cast<char>((v >> (8 * i)) & 0xFF)); };
+    std::vector<std::pair<std::string,std::string>> all{{"mc2pak.json",
+        R"({"format":1,"sources":[{"name":")" + sourceName + R"(","size":1,"toc_hash":"0000000000000000","entries":)" + std::to_string(items.size()) + "}]}"}};
+    all.insert(all.end(), items.begin(), items.end());
+    std::string body, central;
+    for (const auto& [name, data] : all) {
+        const std::string comment = name == "mc2pak.json" ? "" : sourceName;
+        const auto offset = body.size();
+        le(body, 0x04034b50, 4); le(body, 20, 2); le(body, 0, 2); le(body, 0, 2); le(body, 0x21, 2); le(body, 0, 2);
+        le(body, crc32(data), 4); le(body, data.size(), 4); le(body, data.size(), 4); le(body, name.size(), 2); le(body, 0, 2);
+        body += name; body += data;
+        le(central, 0x02014b50, 4); le(central, 0x031E, 2); le(central, 20, 2); le(central, 0, 2); le(central, 0, 2);
+        le(central, 0x21, 2); le(central, 0, 2); le(central, crc32(data), 4); le(central, data.size(), 4); le(central, data.size(), 4);
+        le(central, name.size(), 2); le(central, 0, 2); le(central, comment.size(), 2); le(central, 0, 2); le(central, 0, 2);
+        le(central, 0100644u << 16, 4); le(central, offset, 4); central += name; central += comment;
+    }
+    std::string eocd;
+    le(eocd, 0x06054b50, 4); le(eocd, 0, 2); le(eocd, 0, 2); le(eocd, all.size(), 2); le(eocd, all.size(), 2);
+    le(eocd, central.size(), 4); le(eocd, body.size(), 4); le(eocd, 0, 2);
+    return body + central + eocd;
+}
+template <class Fn> std::string captureOut(Fn fn) {
+    std::fflush(stdout);
+    std::FILE* sink = std::tmpfile();
+    REQUIRE(sink != nullptr);
+    const int saved = _dup(_fileno(stdout));
+    REQUIRE(saved >= 0);
+    REQUIRE(_dup2(_fileno(sink), _fileno(stdout)) == 0);
+    fn();
+    std::fflush(stdout);
+    _dup2(saved, _fileno(stdout));
+    _close(saved);
+    std::rewind(sink);
+    std::string text; char buf[512]; size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, sink)) > 0) text.append(buf, n);
+    std::fclose(sink);
+    return text;
+}
+std::string readThroughFile(const char* key) {
+    File input;
+    REQUIRE(input.open(key) == NO_ERR);
+    std::string bytes(input.fileSize(), '\0');
+    input.read(0, reinterpret_cast<MemoryPtr>(bytes.data()), static_cast<long>(bytes.size()));
+    input.close();
+    return bytes;
+}
+}
+
+// MODDING-12.5 S1: stock that lives ONLY in paks/stock.mc2pak (no loose file, no FST entry) is still stock for the
+// stock-props guard, so a dependency pack cannot re-skin a packed-only prop but may still override a packed-only mover.
+TEST_CASE("MODDING-12.5/stock props guard: stock only in a .mc2pak, dependency pack, cold init, cached hit and active remount") {
+    MountedProfiles files;
+    std::filesystem::create_directories("paks");
+    {
+        const auto bytes = storedPak({{"data/tgl/hangar.tgl", "stock-hangar"}, {"data/tgl/atlas.tgl", "stock-atlas"},
+                                      {"data/tgl/atlasleftarm.tgl", "stock-arm"}}, "stock_props.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/prop-pack/mod.json", R"({"id":"prop-pack","type":"assets"})");
+    files.put("mods/prop-pack/data/tgl/hangar.tgl", "pack-hangar");
+    files.put("mods/prop-pack/data/tgl/atlas.tgl", "pack-atlas");
+    // Precondition: stock exists through no loose file and no FST.
+    long handle = -1;
+    for (const char* key : {"data/tgl/hangar.tgl", "data/tgl/atlas.tgl", "data/tgl/atlasleftarm.tgl"}) {
+        CHECK_FALSE(std::filesystem::exists(key));
+        CHECK(FastFileFind(key, handle) == nullptr);
+    }
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("prop-pack");
+    const auto stockOnly = [&] {
+        const auto chain = mc2::vfs::candidates("data/tgl/hangar.tgl");
+        REQUIRE(chain.size() == 1);
+        CHECK(chain[0].provider == mc2::vfs::Provider::Pak);
+        CHECK(LookupModOwner("data/tgl/hangar.tgl") == nullptr);
+        CHECK(readThroughFile("data/tgl/hangar.tgl") == "stock-hangar");
+        const char* atlas = LookupModOwner("data/tgl/atlas.tgl");   // packed-only mover stays overridable
+        REQUIRE(atlas);
+        CHECK(std::string(atlas) == "prop-pack");
+        CHECK(readThroughFile("data/tgl/atlas.tgl") == "pack-atlas");
+    };
+    {
+        mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+        InitModSearchPaths("mods");   // cold init, fresh index, writes the cache
+    }
+    SUBCASE("cold init") { stockOnly(); }
+    SUBCASE("cached index hit") {
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        stockOnly();
+    }
+    SUBCASE("active mod remounted as dependency") {
+        {
+            mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> asActive("prop-pack");
+            mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+            InitModSearchPaths("mods");
+            const char* hangar = LookupModOwner("data/tgl/hangar.tgl");
+            REQUIRE(hangar);
+            CHECK(std::string(hangar) == "prop-pack");              // active mod keeps its prop overrides
+            CHECK(readThroughFile("data/tgl/hangar.tgl") == "pack-hangar");
+        }
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        stockOnly();
+    }
+}
+
+// MODDING-12.5 S3: the files a tree/effect colour mod ships (model_overrides, fxdef json, effects csv) are NOT collateral
+// of the stock-props guard, even when stock holds a twin of every one of them; a data/tgl prop shipped in the same
+// dependency pack stays refused. All names are synthetic (not the howto's tm_* files). File-level proof only:
+// "mounted and owned", not "rendered" (fxdef defs load only for the active mod, fx_def_registry.cpp:439-446).
+TEST_CASE("MODDING-12.5/colour mod keys survive the stock-props guard: pak-only stock twins, dependency pack, cold, cached, remount") {
+    MountedProfiles files;
+    const char* const colourKeys[] = {"data/model_overrides/models.json", "data/model_overrides/autumn_oak_7001_l0.glb",
+                                      "data/model_overrides/autumn_oak_7001_l0.ktx2", "data/effects/defs/Howto_Plasma_hit.fxdef.json",
+                                      "data/objects/effects_add.csv", "data/objects/effects.csv"};
+    std::filesystem::create_directories("paks");
+    {
+        std::vector<std::pair<std::string,std::string>> items{{"data/tgl/hangar.tgl", "stock-hangar"}};
+        for (const char* key : colourKeys) items.emplace_back(key, std::string("stock-") + key);
+        const auto bytes = storedPak(items, "stock_colour.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/colour-pack/mod.json", R"({"id":"colour-pack","type":"assets"})");
+    files.put("mods/colour-pack/data/tgl/hangar.tgl", "pack-hangar");
+    for (const char* key : colourKeys) files.put(std::string("mods/colour-pack/") + key, (std::string("mod-") + key).c_str());
+    // Preconditions: stock exists through no loose file and no FST entry.
+    long handle = -1;
+    for (const char* key : colourKeys) { CHECK_FALSE(std::filesystem::exists(key)); CHECK(FastFileFind(key, handle) == nullptr); }
+    CHECK_FALSE(std::filesystem::exists("data/tgl/hangar.tgl"));
+    CHECK(FastFileFind("data/tgl/hangar.tgl", handle) == nullptr);
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("colour-pack");
+    mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuildOff(nullptr);
+    const auto colourOwned = [&] {
+        for (const char* key : colourKeys) {
+            CAPTURE(key);
+            const char* owner = LookupModOwner(key);
+            REQUIRE(owner);
+            CHECK(std::string(owner) == "colour-pack");
+            CHECK(readThroughFile(key) == std::string("mod-") + key);
+        }
+    };
+    const auto settled = [&] {
+        colourOwned();
+        const auto chain = mc2::vfs::candidates("data/tgl/hangar.tgl");
+        REQUIRE(chain.size() == 1);
+        CHECK(chain[0].provider == mc2::vfs::Provider::Pak);
+        CHECK(LookupModOwner("data/tgl/hangar.tgl") == nullptr);
+        CHECK(readThroughFile("data/tgl/hangar.tgl") == "stock-hangar");
+    };
+    {
+        mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+        InitModSearchPaths("mods");   // cold init, fresh index, writes the cache
+    }
+    SUBCASE("cold init") { settled(); }
+    SUBCASE("cached index hit") {
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        settled();
+    }
+    SUBCASE("active mod remounted as dependency") {
+        {
+            mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> asActive("colour-pack");
+            mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+            InitModSearchPaths("mods");
+            colourOwned();
+            const char* hangar = LookupModOwner("data/tgl/hangar.tgl");
+            REQUIRE(hangar);
+            CHECK(std::string(hangar) == "colour-pack");
+            CHECK(readThroughFile("data/tgl/hangar.tgl") == "pack-hangar");
+        }
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        settled();
+    }
+}
+
+// MODDING-12.5 S3 probe (observation, deliberately not pinned): a dependency twin of a stock data/tgl/128 texture.
+TEST_CASE("MODDING-12.5/probe: dependency twin of a stock prop texture (observation only)") {
+    MountedProfiles files;
+    std::filesystem::create_directories("paks");
+    {
+        const auto bytes = storedPak({{"data/tgl/128/palm1.tga", "stock-palm"}}, "stock_probe.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/colour-pack/mod.json", R"({"id":"colour-pack","type":"assets"})");
+    files.put("mods/colour-pack/data/tgl/128/palm1.tga", "mod-palm");
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("colour-pack");
+    mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+    InitModSearchPaths("mods");
+    const char* owner = LookupModOwner("data/tgl/128/palm1.tga");
+    std::fprintf(stderr, "[S3-PROBE] palm1.tga owner=%s bytes=%s\n", owner ? owner : "(none)", readThroughFile("data/tgl/128/palm1.tga").c_str());
+}
+
 TEST_CASE("MissionEnvironment/visual_tuning timeOfDay overlay round-trip: the mission block overrides the defaults block and parses to the same curve") {
 	const std::string block = R"({"start":0.25,"keys":[{"t":0,"sunPitch":12,"sunYaw":20},{"t":1,"sunPitch":50}]})";
 	const std::string text = std::string(R"({"defaults":{"timeOfDay":{"keys":[{"t":0,"sunPitch":70}]}},"missions":{"mc2_01":{"timeOfDay":)") + block + "}}}";
@@ -536,4 +803,131 @@ TEST_CASE("MissionEnvironment/slow long mission float clock exceeds one tick") {
     REQUIRE((curve && *curve));
     const double t=double((*curve)->start)+double((*curve)->rate)*39600;
     CHECK(std::abs(double(float(t))-t)>double((*curve)->rate)/30);
+}
+
+// MODDING-12.5 S2a: the same guard for a dependency whose files live ONLY in its own mod.mc2pak (no loose copy): a stock prop
+// stays stock, a mover (companion arm in stock, or companion packed in the dependency itself) stays overridable, and a
+// loose + packed mix is protected on both routes. Asserts through the production File / VFS APIs.
+TEST_CASE("MODDING-12.5/stock props guard: dependency files only in mod.mc2pak, cold init, cached hit and active remount") {
+    MountedProfiles files;
+    std::filesystem::create_directories("paks");
+    {
+        const auto bytes = storedPak({{"data/tgl/hangar.tgl", "stock-hangar"}, {"data/tgl/atlas.tgl", "stock-atlas"},
+                                      {"data/tgl/atlasleftarm.tgl", "stock-arm"}, {"data/tgl/tank.tgl", "stock-tank"},
+                                      {"data/tgl/barn.tgl", "stock-barn"}}, "stock_props.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/prop-pack/mod.json", R"({"id":"prop-pack","type":"assets"})");
+    {
+        // tank: the companion arm is packed in the dependency only (listed AFTER tank.tgl); onlypack: proves the pack mounted.
+        const auto bytes = storedPak({{"data/tgl/hangar.tgl", "pack-hangar"}, {"data/tgl/atlas.tgl", "pack-atlas"},
+                                      {"data/tgl/tank.tgl", "pack-tank"}, {"data/tgl/tankleftarm.tgl", "pack-tankarm"},
+                                      {"data/tgl/onlypack.tgl", "pack-only"}}, "prop_pack.fst");
+        std::ofstream out("mods/prop-pack/mod.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/prop-pack/data/tgl/barn.tgl", "loose-barn");   // loose + packed mix
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("prop-pack");
+    const auto mounted = [] {
+        // An ignored archive proves nothing: the dependency pack must be in the chain before any stock-wins result is read.
+        const auto chain = mc2::vfs::candidates("data/tgl/onlypack.tgl");
+        REQUIRE(chain.size() == 1);
+        CHECK(chain[0].provider == mc2::vfs::Provider::Mod);
+        CHECK(chain[0].mountName == "prop-pack");
+    };
+    const auto stockOnly = [&] {
+        mounted();
+        CHECK(readThroughFile("data/tgl/hangar.tgl") == "stock-hangar");   // packed prop override refused
+        CHECK(readThroughFile("data/tgl/barn.tgl") == "stock-barn");       // loose prop override refused
+        CHECK(LookupModOwner("data/tgl/barn.tgl") == nullptr);
+        CHECK(readThroughFile("data/tgl/atlas.tgl") == "pack-atlas");      // mover: stock companion arm
+        CHECK(readThroughFile("data/tgl/tank.tgl") == "pack-tank");        // mover: companion packed in the dependency
+    };
+    {
+        mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+        InitModSearchPaths("mods");
+    }
+    SUBCASE("cold init") { stockOnly(); }
+    SUBCASE("cached index hit") {
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        stockOnly();
+    }
+    SUBCASE("active mod remounted as dependency") {
+        {
+            mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> asActive("prop-pack");
+            mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+            InitModSearchPaths("mods");
+            CHECK(readThroughFile("data/tgl/hangar.tgl") == "pack-hangar");   // active mod keeps its prop overrides
+            CHECK(readThroughFile("data/tgl/barn.tgl") == "loose-barn");
+        }
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        stockOnly();
+    }
+}
+
+// MODDING-12.5 S2b: a chassis CSV that lives ONLY in paks/stock.mc2pak (no loose file, no FST entry) is still stock for the
+// compat-chassis admission probe, so a compat kit's same-stem CSV (or its alias spelling) is never mounted over it, while a
+// compat-only chassis with no stock anywhere still mounts.
+TEST_CASE("MODDING-12.5/compat chassis probe: stock chassis CSV only in a .mc2pak, cold init, cached hit and active remount") {
+    MountedProfiles files;
+    std::filesystem::create_directories("paks");
+    {
+        const auto bytes = storedPak({{"data/objects/zeus.csv", "stock-zeus"}, {"data/objects/jevelin.csv", "stock-jevelin"}}, "stock_chassis.fst");
+        std::ofstream out("paks/stock.mc2pak", std::ios::binary); out << bytes; REQUIRE(bool(out));
+    }
+    files.put("mods/compat-core/mod.json", R"({"id":"compat-core","type":"assets"})");
+    files.put("mods/compat-core/data/objects/zeus.csv", "compat-csv");
+    files.put("mods/compat-core/data/tgl/zeusleftarm.tgl", "compat-arm");
+    files.put("mods/compat-core/data/objects/javelin.csv", "compat-csv");
+    files.put("mods/compat-core/data/tgl/javelinleftarm.tgl", "compat-arm");
+    files.put("mods/compat-core/data/objects/newmech.csv", "compat-csv");
+    files.put("mods/compat-core/data/tgl/newmechleftarm.tgl", "compat-arm");
+    // Preconditions: stock exists through no loose file and no FST; the compat layer owns a model for every stem.
+    long handle = -1;
+    for (const char* key : {"data/objects/zeus.csv", "data/objects/jevelin.csv", "data/objects/javelin.csv", "data/objects/newmech.csv"}) {
+        CHECK_FALSE(std::filesystem::exists(key));
+        CHECK(FastFileFind(key, handle) == nullptr);
+    }
+    mc2::gate::ScopedOverride<"MC2_PAK"> pakOn("1");
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("compat-core");
+    const auto packedStockWins = [&] {
+        const auto chain = mc2::vfs::candidates("data/objects/zeus.csv");
+        REQUIRE(chain.size() == 1);
+        CHECK(chain[0].provider == mc2::vfs::Provider::Pak);
+        CHECK(LookupModOwner("data/objects/zeus.csv") == nullptr);
+        CHECK(readThroughFile("data/objects/zeus.csv") == "stock-zeus");
+        CHECK(LookupModOwner("data/objects/javelin.csv") == nullptr);   // alias spelling of the packed stock jevelin.csv
+        CHECK(readThroughFile("data/objects/jevelin.csv") == "stock-jevelin");
+        const char* fresh = LookupModOwner("data/objects/newmech.csv");  // compat-only chassis still mounts
+        REQUIRE(fresh);
+        CHECK(std::string(fresh) == "compat-core");
+        CHECK(readThroughFile("data/objects/newmech.csv") == "compat-csv");
+    };
+    {
+        mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+        InitModSearchPaths("mods");   // cold init, fresh index, writes the cache
+    }
+    SUBCASE("cold init") { packedStockWins(); }
+    SUBCASE("cached index hit") {
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        packedStockWins();
+    }
+    SUBCASE("active mod remounted as dependency") {
+        {
+            mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> asActive("compat-core");
+            mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+            InitModSearchPaths("mods");
+            const char* zeus = LookupModOwner("data/objects/zeus.csv");
+            REQUIRE(zeus);
+            CHECK(std::string(zeus) == "compat-core");   // an active mod keeps its own chassis CSVs
+        }
+        const auto out = captureOut([] { InitModSearchPaths("mods"); });
+        CHECK(out.find("[mod-cache] hit") != std::string::npos);
+        packedStockWins();
+    }
 }

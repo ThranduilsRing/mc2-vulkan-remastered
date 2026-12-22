@@ -19,6 +19,7 @@
 #include <cstring>
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <memory>   // VK-HUD-MIRRORCOPY-1: shared_ptr rgba mirror
 #include <vector>
@@ -26,170 +27,113 @@
 class gosRenderer;
 
 struct gosTextureInfo {
+    gos_TextureFormat format_;
     int width_;
     int height_;
-    gos_TextureFormat format_;
 };
 
+// One decoded or generated image owned by the renderer's texture table.
+// Texel changes bump texelGeneration (a process-wide stamp) and the per-texture content serial.
 class gosTexture {
     public:
         static inline uint64_t texelGeneration = 0; // render owner only
+
+        // From a file name and/or a compressed byte blob; decoded later by prepareSource().
         gosTexture(gos_TextureFormat fmt, const char* fname, DWORD hints, BYTE* pdata, DWORD size, bool from_memory)
+            : format_(fmt), filename_(copyName(fname)), hints_(hints), is_from_memory_(from_memory)
         {
-
-
-            format_ = fmt;
-            if(fname) {
-                filename_ = new char[strlen(fname)+1];
-                strcpy(filename_, fname);
-            } else {
-                filename_ = nullptr;
-            }
-            texname_ = nullptr;
-
-            hints_ = hints;
-
-            plocked_area_ = nullptr;
-
-            size_ = 0;
-            pcompdata_ = nullptr;
-            if(size) {
-                size_ = size;
+            if (size != 0) {
                 pcompdata_ = new BYTE[size];
-                memcpy(pcompdata_, pdata, size);
+                std::memcpy(pcompdata_, pdata, size);
+                size_ = size;
             }
-
-            is_locked_ = false;
-            is_from_memory_ = from_memory;
-            content_serial_ = 0;
-            mirror_w_ = 0;
-            mirror_h_ = 0;
         }
 
+        // A blank texture of a given size; its texels arrive through Lock / Unlock or a mirror.
         gosTexture(gos_TextureFormat fmt, DWORD hints, DWORD w, DWORD h, const char* texname)
+            : format_(fmt), texname_(copyName(texname)), hints_(hints), is_from_memory_(true)
         {
-
-            format_ = fmt;
-            if(texname) {
-                texname_ = new char[strlen(texname)+1];
-                strcpy(texname_, texname);
-            } else {
-                texname_ = nullptr;
-            }
-            filename_ = nullptr;
-            hints_ = hints;
-
-            plocked_area_ = nullptr;
-
-            size_ = 0;
-            pcompdata_ = nullptr;
             tex_.w = w;
             tex_.h = h;
-
-            is_locked_ = false;
-            is_from_memory_ = true;
-            content_serial_ = 0;
-            mirror_w_ = 0;
-            mirror_h_ = 0;
         }
 
         // Pre-compressed BC7 source: retain its CPU descriptor and immutable
         // level-0 blocks for the native consumer (vkFormat 145 / 146).
         gosTexture(const CpuTextureDesc& prebuilt, gos_TextureFormat fmt, const char* name, uint32_t blockVkFormat,
                    std::shared_ptr<const std::vector<uint8_t>> blocks, uint32_t mipCount = 1)
-            : blocks_(std::move(blocks)), block_vk_format_(blockVkFormat), mip_count_(mipCount ? mipCount : 1)
+            : tex_(prebuilt), format_(fmt), texname_(copyName(name)), is_from_memory_(true), content_serial_(1),
+              blocks_(std::move(blocks)), block_vk_format_(blockVkFormat), mip_count_(mipCount ? mipCount : 1)
         {
-            format_ = fmt;
-            if(name) {
-                texname_ = new char[strlen(name)+1];
-                strcpy(texname_, name);
-            } else {
-                texname_ = nullptr;
-            }
-            filename_ = nullptr;
             // A cooked chain exists to be sampled: it asks for mip filtering whatever the legacy caller's hint said.
             hints_ = mip_count_ > 1 ? gosHint_MipmapFilter0 : 0;
-            plocked_area_ = nullptr;
-            size_ = 0;
-            pcompdata_ = nullptr;
-            tex_ = prebuilt;
-            is_locked_ = false;
-            is_from_memory_ = true;
-            content_serial_ = 1;
             ++texelGeneration;
-            mirror_w_ = 0;
-            mirror_h_ = 0;
         }
+
+        gosTexture(const gosTexture&) = delete;
+        gosTexture& operator=(const gosTexture&) = delete;
 
         bool prepareSource();
 
         ~gosTexture() {
             ++texelGeneration;
-
-
-            gosASSERT(is_locked_ == false);
-
-            if(pcompdata_)
-                delete[] pcompdata_;
-            if(filename_)
-                delete[] filename_;
-            if(texname_)
-                delete[] texname_;
-
-
+            gosASSERT(!is_locked_);
+            delete[] pcompdata_;
+            delete[] filename_;
+            delete[] texname_;
+            delete[] plocked_area_;
         }
 
         uint32_t getContentSerial() const { return content_serial_; }
-        const char* sourceName() const { return filename_ ? filename_ : (texname_ ? texname_ : "<unnamed>"); }
+        const char* sourceName() const {
+            if (filename_) return filename_;
+            return texname_ ? texname_ : "<unnamed>";
+        }
         bool wantsMipmaps() const { return mc2tex::wantsMipmaps(hints_); }
         void markContentMutated() { ++content_serial_; }
         // VK-HUD-MIRRORCOPY-1: the mirror is held as a shared immutable vector so
         // VkHudDraw can reference it by refcount bump instead of deep-copying the
         // full atlas per textured HUD draw. INVARIANT: the pointee is NEVER
-        // mutated after publication — setRgbaMirror always builds a FRESH vector
-        // and swaps the pointer, so queued draws holding an older serial's bytes
-        // stay valid across mid-frame re-bakes and texture destruction.
+        // mutated after publication: a new mirror is always a fresh vector swapped
+        // in, so queued draws holding an older serial's bytes stay valid across
+        // mid-frame re-bakes and texture destruction.
         std::shared_ptr<const std::vector<uint8_t>> getRgbaMirror() const { return rgba_mirror_; }
-        bool hasRgbaMirror() const { return rgba_mirror_ && !rgba_mirror_->empty() && mirror_w_ == tex_.w && mirror_h_ == tex_.h; }
+        bool hasRgbaMirror() const {
+            return rgba_mirror_ && !rgba_mirror_->empty() && mirror_w_ == tex_.w && mirror_h_ == tex_.h;
+        }
 
+        // Publishes a copy of `pixels` (RGBA8 or RGB8, w*h of them) as the mirror; anything else clears it.
         void setRgbaMirror(int w, int h, TexFormat format, const void* pixels) {
             ++texelGeneration;
-            if(w <= 0 || h <= 0 || pixels == nullptr) {
-                rgba_mirror_.reset();
-                mirror_w_ = 0;
-                mirror_h_ = 0;
+            const bool usable = w > 0 && h > 0 && pixels != nullptr && (format == TF_RGBA8 || format == TF_RGB8);
+            if (!usable) {
+                dropMirror();
                 return;
             }
-            const size_t pixelCount = static_cast<size_t>(w) * static_cast<size_t>(h);
-            auto fresh = std::make_shared<std::vector<uint8_t>>();
-            fresh->resize(pixelCount * 4u);
-            std::vector<uint8_t>& dst = *fresh;
+            const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
+            auto fresh = std::make_shared<std::vector<uint8_t>>(count * 4u);
+            uint8_t* out = fresh->data();
+            if (format == TF_RGBA8) {
+                std::memcpy(out, pixels, count * 4u);
+            } else {
+                const uint8_t* in = static_cast<const uint8_t*>(pixels);
+                for (size_t n = 0; n < count; ++n, in += 3, out += 4) {
+                    out[0] = in[0];
+                    out[1] = in[1];
+                    out[2] = in[2];
+                    out[3] = 0xffu;
+                }
+            }
             mirror_w_ = w;
             mirror_h_ = h;
-            if(format == TF_RGBA8) {
-                std::memcpy(dst.data(), pixels, dst.size());
-            } else if(format == TF_RGB8) {
-                const uint8_t* src = static_cast<const uint8_t*>(pixels);
-                for(size_t i = 0; i < pixelCount; ++i) {
-                    dst[i * 4u + 0u] = src[i * 3u + 0u];
-                    dst[i * 4u + 1u] = src[i * 3u + 1u];
-                    dst[i * 4u + 2u] = src[i * 3u + 2u];
-                    dst[i * 4u + 3u] = 0xffu;
-                }
-            } else {
-                rgba_mirror_.reset();
-                mirror_w_ = 0;
-                mirror_h_ = 0;
-                return;
-            }
             rgba_mirror_ = std::move(fresh);
         }
 
         // Publishes already-RGBA8 texels as the mirror without a copy (the decoded upload source).
         void adoptRgbaMirror(int w, int h, std::vector<uint8_t>&& rgba) {
             ++texelGeneration;
-            if (w <= 0 || h <= 0 || rgba.size() != static_cast<size_t>(w) * static_cast<size_t>(h) * 4u) {
-                setRgbaMirror(0, 0, TF_RGBA8, nullptr);
+            const bool sized = w > 0 && h > 0 && rgba.size() == static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+            if (!sized) {
+                dropMirror();
                 return;
             }
             mirror_w_ = w;
@@ -208,7 +152,8 @@ class gosTexture {
         bool ensureRgbaMirror() {
             if (hasRgbaMirror())
                 return true;
-            if (!blocks_ || mirror_decode_serial_ == content_serial_ || tex_.w <= 0 || tex_.h <= 0)
+            const bool decodable = blocks_ && tex_.w > 0 && tex_.h > 0 && mirror_decode_serial_ != content_serial_;
+            if (!decodable)
                 return false;
             mirror_decode_serial_ = content_serial_;   // a failed decode is not retried per frame
             std::vector<uint8_t> rgba = mc2tex::decodeBc7(*blocks_, static_cast<uint32_t>(tex_.w), static_cast<uint32_t>(tex_.h));
@@ -221,37 +166,33 @@ class gosTexture {
             return true;
         }
 
+        // Hands out a BGRA copy of the texels (zeroes when there are none); the pitch is in pixels.
         BYTE* Lock(int mipl_level, bool is_read_only, int* pitch) {
-            gosASSERT(is_locked_ == false);
-            is_locked_ = true;
-            // TODO:
+            (void)mipl_level;
+            gosASSERT(!is_locked_);
             gosASSERT(pitch);
-            *pitch = tex_.w;
-
             gosASSERT(!plocked_area_);
-            // always return rgba8 formatted data
+            is_locked_ = true;
+            *pitch = tex_.w;
             lock_type_read_only_ = is_read_only;
-            const uint32_t ts = tex_.w*tex_.h * getTexFormatPixelSize(TF_RGBA8);
-            plocked_area_ = new BYTE[ts];
-            mc2tex::writeBgraLockPixels({plocked_area_, ts},
-                ensureRgbaMirror() ? std::span<const uint8_t>(*rgba_mirror_) : std::span<const uint8_t>{});
+            const uint32_t bytes = tex_.w * tex_.h * getTexFormatPixelSize(TF_RGBA8);
+            plocked_area_ = new BYTE[bytes];
+            const std::span<const uint8_t> texels = ensureRgbaMirror() ? std::span<const uint8_t>(*rgba_mirror_)
+                                                                        : std::span<const uint8_t>{};
+            mc2tex::writeBgraLockPixels({plocked_area_, bytes}, texels);
             return plocked_area_;
         }
 
+        // Ends a Lock. A writable lock turns the edited BGRA back into RGBA and makes it the texture's content.
         void Unlock() {
-            gosASSERT(is_locked_ == true);
-        
-            if(!lock_type_read_only_) {
-                for(int y=0;y<tex_.h;++y) {
-                    for(int x=0;x<tex_.w;++x) {
-                        DWORD bgra = (reinterpret_cast<DWORD*>(plocked_area_))[tex_.w*y + x];
-                        DWORD b = bgra&0xff;
-                        DWORD g = (bgra&0xff00)>>8;
-                        DWORD r = (bgra&0xff0000)>>16;
-                        DWORD a = (bgra&0xff000000)>>24;
-                        DWORD argb = (a<<24) | (b<<16) | (g<<8) | r;
-                        (reinterpret_cast<DWORD*>(plocked_area_))[tex_.w*y + x] = argb;
-                    }
+            gosASSERT(is_locked_);
+            if (!lock_type_read_only_) {
+                uint32_t* pixels = reinterpret_cast<uint32_t*>(plocked_area_);
+                const size_t count = static_cast<size_t>(tex_.w) * static_cast<size_t>(tex_.h);
+                for (size_t i = 0; i < count; ++i) {
+                    const uint32_t v = pixels[i];
+                    // exchange the byte lanes 0 and 2, keep 1 and 3
+                    pixels[i] = (v & 0xff00ff00u) | ((v & 0x000000ffu) << 16) | ((v >> 16) & 0x000000ffu);
                 }
                 blocks_.reset();
                 block_vk_format_ = 0;
@@ -259,46 +200,53 @@ class gosTexture {
                 setRgbaMirror(tex_.w, tex_.h, TF_RGBA8, plocked_area_);
                 markContentMutated();
             }
-
             delete[] plocked_area_;
             plocked_area_ = nullptr;
-
             is_locked_ = false;
         }
 
         void getTextureInfo(gosTextureInfo* texinfo) const {
             gosASSERT(texinfo);
-            texinfo->width_ = tex_.w;
-            texinfo->height_ = tex_.h;
-            texinfo->format_ = format_;
+            *texinfo = gosTextureInfo{format_, tex_.w, tex_.h};
         }
 
     private:
-        BYTE* pcompdata_;
-        BYTE* plocked_area_;
-        DWORD size_;
+        static char* copyName(const char* s) {
+            if (!s) return nullptr;
+            const size_t n = std::strlen(s) + 1;
+            return static_cast<char*>(std::memcpy(new char[n], s, n));
+        }
+        void dropMirror() {
+            rgba_mirror_.reset();
+            mirror_w_ = 0;
+            mirror_h_ = 0;
+        }
+
         CpuTextureDesc tex_;
-
         gos_TextureFormat format_;
-        char* filename_;
-        char* texname_;
-        DWORD hints_;
+        char* filename_ = nullptr;
+        char* texname_ = nullptr;
+        DWORD hints_ = 0;
+        bool is_from_memory_;   // not loaded from file
+        BYTE* pcompdata_ = nullptr;
+        DWORD size_ = 0;
 
-        bool is_locked_;
-        bool lock_type_read_only_;
-        bool is_from_memory_; // not loaded from file
-        uint32_t content_serial_;
+        BYTE* plocked_area_ = nullptr;
+        bool is_locked_ = false;
+        bool lock_type_read_only_ = false;
+
+        uint32_t content_serial_ = 0;
         std::shared_ptr<const std::vector<uint8_t>> rgba_mirror_;   // VK-HUD-MIRRORCOPY-1: immutable-after-publication
-        int mirror_w_;
-        int mirror_h_;
+        int mirror_w_ = 0;
+        int mirror_h_ = 0;
         std::shared_ptr<const std::vector<uint8_t>> blocks_;   // pre-compressed level 0, immutable
         uint32_t block_vk_format_ = 0;
         uint32_t mip_count_ = 1;   // levels held in blocks_, level 0 first
         uint32_t mirror_decode_serial_ = 0xffffffffu;   // content serial of the last blocks -> RGBA8 decode attempt
 };
 
+// A loaded bitmap font: glyph metrics plus the id of the texture page that holds the glyphs.
 class gosFont {
-        friend class gosRenderer;
     public:
         static gosFont* load(const char* fontFile);
 
@@ -312,26 +260,32 @@ class gosFont {
         const gosGlyphMetrics& getGlyphMetrics(int c) const;
         const gosGlyphInfo& getGlyphInfo() const { return gi_; }
 
-
         DWORD getTextureId() const { return tex_id_; }
         const char* getName() const { return font_name_.c_str(); }
         const char* getId() const { return font_id_.c_str(); }
 
+        // A font starts with one reference; destroy() frees it once the count reaches zero.
         uint32_t getRefCount() { return ref_count_; }
         uint32_t addRef() { return ++ref_count_; }
-        uint32_t decRef() { gosASSERT(ref_count_>0); return --ref_count_; }
+        uint32_t decRef() {
+            gosASSERT(ref_count_ > 0);
+            return --ref_count_;
+        }
 
     private:
+        friend class gosRenderer;
+
         static uint32_t destroy(gosFont* font);
-        gosFont():tex_id_(0), ref_count_(1) {};
+        gosFont() = default;
         ~gosFont();
 
         std::string font_name_;
         std::string font_id_;
         gosGlyphInfo gi_;
-        DWORD tex_id_;
-        uint32_t ref_count_;
+        DWORD tex_id_ = 0;
+        uint32_t ref_count_ = 1;
 };
+
 extern float s_hud_scale;
 extern bool  s_hud_scale_active;
 extern bool  s_hud_scale_exempt;

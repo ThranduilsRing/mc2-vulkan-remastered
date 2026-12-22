@@ -31,7 +31,7 @@ def test_continuation_reports_landed_next_and_refusals(window):
     text = (root / 'sol-merge86-continue.md').read_text()
     assert 'tip-one' in text and 'tip-two' in text
     assert 'Next stage: deploy' in text and 'stale binary' in text
-    assert '--resume' in text
+    assert 'reused by default' in text and '--resume' not in text
 
 
 @pytest.mark.parametrize('change', ['head', 'exe'])

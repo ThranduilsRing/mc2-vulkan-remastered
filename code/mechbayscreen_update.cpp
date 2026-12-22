@@ -3,8 +3,16 @@
 #include "mechbayscreen_internal.h"
 #include "mc2fmt.h"
 #include <algorithm>
+#include <filesystem>
+#include <format>
+#include <system_error>
 #include "dropweight_rules.h"
+#include "rules_switch.h"
+#include "../GameOS/gameos/utils/mc2log.h"
+#include "campaign_mods.h"
+#include "paths.h"
 #include "logistics_battle_value.h"
+#include "Gates/gate.h"
 
 
 void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
@@ -93,7 +101,8 @@ void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 // WHAT: the lance-vs-mission line in the bay. WHY: the player sees what a lance of this strength faces before launching; stock campaign missions only.
 void MechBayScreen::updateDifficulty()
 {
-	const std::string text = mc2bv::lanceDifficultyLine();
+	// Tier names are developer-only (owner 12-18): empty text hides the line and its hover help.
+	const std::string text = mc2::gate::get<"MC2_DEV_SHELL">() ? mc2bv::lanceDifficultyLine() : std::string();
 	if ( text != difficultyText.text ) difficultyText.setText( text );
 }
 
@@ -134,7 +143,41 @@ void MechBayScreen::update()
 		{
 			rulesOpen = false;
 			if ( dlg->getStatus() == LogisticsScreen::YES )
+			{
+				const mc2::rules::GameRules before = LogisticsData::instance->rules();
 				LogisticsData::instance->setRules( dlg->rules() );	// saved with the campaign; published at the next mission start
+				// A changed MODS row changes the mounted weapon and gamesys data: the campaign goes through a scratch save and the main
+				// menu reloads it under the new layers, removing what no longer fits (rules_switch.h). The AI and the built-in rows need none.
+				if ( mc2::mods::layerSelectionDiffers( before.mods, dlg->rules().mods ) )
+				{
+					FullPathFileName path;
+					// Never a name a player save could hold: the main menu deletes this path after the reload.
+					bool freeName = false;
+					for ( int n = 0; n < 1000 && !freeName; ++n )
+					{
+						path.init( savePath, std::format( "rules-switch-{}", n ).c_str(), ".fit" );
+						std::error_code existsError;
+						freeName = !std::filesystem::exists( static_cast<const char*>( path ), existsError ) && !existsError;
+					}
+					FitIniFile file;
+					bool written = freeName && NO_ERR == file.create( path ) && LogisticsData::instance->save( file ) == 0;
+					if ( written )
+					{
+						file.close();
+						written = !file.writeFailed();   // the footer is written at close (menu_save.h): a failed close is a failed save
+					}
+					if ( written )
+					{
+						mc2::rules_switch::state().pendingSave = static_cast<const char*>( path );
+						status = MAINMENU;
+					}
+					else
+					{
+						LogisticsData::instance->setRules( before );   // nothing was switched: keep the campaign as it was
+						MC2_LOG( Io, Error, "rules switch: could not write the scratch save {}; the rules are unchanged", mc2::fmt::safe( static_cast<const char*>( path ) ) );
+					}
+				}
+			}
 		}
 		return;
 	}
@@ -214,7 +257,8 @@ void MechBayScreen::update()
 	setDefsElementVisible( "game.mcl_mb_layout.button.buy_drop_weight_button", dropweight::purchaseAvailable( MPlayer != nullptr ) );
 	mc2::fmt::to_buf( str, "-{:d} T", mc2::fmt::as_i32( LogisticsData::instance->rules().dropWeightStep ) );
 	setDefsElementText( "game.mcl_mb_layout.button.refund_drop_weight_button", str );
-	setDefsElementDisabled( "game.mcl_mb_layout.button.refund_drop_weight_button", !LogisticsData::instance->canRefundDropWeight() );
+	// Stays clickable while a step is bought but in use: the click explains why nothing sells (owner 12-18).
+	setDefsElementDisabled( "game.mcl_mb_layout.button.refund_drop_weight_button", LogisticsData::instance->getDropWeightPurchases() <= 0 );
 	setDefsElementVisible( "game.mcl_mb_layout.button.refund_drop_weight_button", dropweight::purchaseAvailable( MPlayer != nullptr ) );
 
 
@@ -464,7 +508,15 @@ int	MechBayScreen::handleMessage( unsigned long message, unsigned long who )
 		if ( !MPlayer && LogisticsData::instance->refundDropWeight() > 0 )
 			soundSystem->playDigitalSample( LOG_SELECT );
 		else
+		{
 			soundSystem->playDigitalSample( LOG_WRONGBUTTON );
+			if ( !MPlayer && LogisticsData::instance->getDropWeightPurchases() > 0 )
+			{
+				LogisticsOneButtonDialog::instance()->setText( "Cannot sell tonnage while it is in use. Remove a 'Mech first." );
+				LogisticsOneButtonDialog::instance()->begin();
+				noticeOpen = true;
+			}
+		}
 		break;
 
 	case MB_MSG_PREV:
@@ -504,7 +556,7 @@ int	MechBayScreen::handleMessage( unsigned long message, unsigned long who )
 		if ( !MPlayer && !mc2::net::active() && GameRulesDialog::init() )
 		{
 			rulesOpen = true;
-			GameRulesDialog::instance()->begin( LogisticsData::instance->rules() );
+			GameRulesDialog::instance()->begin( LogisticsData::instance->rules(), false, true );
 		}
 		break;
 	}

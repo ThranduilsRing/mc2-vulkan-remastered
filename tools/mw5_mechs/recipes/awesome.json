@@ -153,6 +153,13 @@
       "normal_source": "native:Awesome_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Awesome/Model/Cockpit/Awesome_Cockpit_SKM.Awesome_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Awesome/Model/Cockpit/Awesome_CockpitGlass_STM.Awesome_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [1.2329, 30, 11],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

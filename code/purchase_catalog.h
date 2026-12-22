@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 #include "objective_text.h"
+#include "inventory_restore.h"
 
 namespace mc2purchase {
 inline bool mountInstalled(std::string_view type, bool campaign, bool units) {
@@ -30,6 +31,22 @@ inline bool mountForStock(std::string_view id, std::string_view selectedDeps) {
     return false;
 }
 
+// MODDING-14: the experimental Remastered Buildings add-on (mods/remastered-buildings, default OFF). The Graphics switch
+// RemasteredBuildings selects it exactly as a picker selection would; it never mounts merely because it is installed,
+// not even under a campaign mod (where every other installed asset pack mounts).
+inline constexpr std::string_view kRemasteredBuildingsPack = "remastered-buildings";
+inline bool mountInstalledPack(std::string_view id, bool stockMode, std::string_view selectedDeps, bool remasteredBuildings) {
+    if (id == kRemasteredBuildingsPack) return remasteredBuildings || mountForStock(id, selectedDeps);
+    return !stockMode || mountForStock(id, selectedDeps);
+}
+// The player's selection plus the packs the options select, lowest priority last (MC2_MOD_DEPS order is highest-first).
+inline std::string selectedDepsWithOptions(std::string_view selectedDeps, bool remasteredBuildings) {
+    std::string out(selectedDeps);
+    if (remasteredBuildings && !mountForStock(kRemasteredBuildingsPack, selectedDeps))
+        out += (out.empty() ? "" : ",") + std::string(kRemasteredBuildingsPack);
+    return out;
+}
+
 template<class File>
 void saveIdentity(File& file, std::string_view pack, std::string_view name) {
     file.writeIdString("PurchasePack", std::string(pack).c_str());
@@ -44,7 +61,7 @@ inline bool identityMatches(std::string_view pack, std::string_view name,
             return lower(x) == lower(y);
         });
     };
-    return same(name, savedName) && (!savedPack || same(pack, *savedPack));
+    return same(name, savedName) && (!savedPack || same(pack, *savedPack) || mc2::inventory_restore::samePack(pack, *savedPack));
 }
 
 template<class File>

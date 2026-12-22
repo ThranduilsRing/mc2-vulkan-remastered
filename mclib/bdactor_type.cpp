@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in bdactor_internal.h.
 #include "mc2_czstring.h"
 #include "bdactor_internal.h"
+#include "tree_static_cache.h"
 #include "content_error.h"
 #include "texture_assets.h"
 #include "texture_probe_memo.h"
@@ -17,6 +18,12 @@
 #include "Gates/render_options.h"
 
 extern char missionName[];
+
+// The model's name for the MC2_TREE_HIDE diagnostic: its appearance and source path (empty when the record is unknown).
+static std::string lodModelName(const ModelOverrideRecord* rec)
+{
+	return rec ? rec->appearanceName + " " + rec->sourceRelPath : std::string{};
+}
 
 static bool userBuildingAsset(std::string_view name)
 {
@@ -680,7 +687,7 @@ void BldgAppearanceType::registerRenderShapes (void)
 		if (propMaterialSource)
 			for (const auto& lod : propMaterialSource->lods)
 				if (lod.lod > 0 && lod.lod < lodSlots && lod.distance > 0.0f) lodDists[lod.lod] = lod.distance;
-		GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(lodShapes, lodSlots), std::span<const float>(lodDists, lodSlots), treeRecord);
+		GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(lodShapes, lodSlots), std::span<const float>(lodDists, lodSlots), treeRecord, treeRecord ? lodModelName(propMaterialSource) : std::string{});
 	}
 	GpuStaticPropBatcher::instance().registerMultiShape(getBldgDmgRenderShape(), bldgDmgRenderShape != nullptr,
 		bldgDmgRenderShape ? propMaterialSource : nullptr);
@@ -1006,7 +1013,7 @@ void TreeAppearanceType::registerRenderShapes()
                 shapes[lod] = chain.shapes[lod].get();
                 GpuStaticPropBatcher::instance().registerMultiShape(shapes[lod], true, chain.materials[lod], true);
             }
-            GpuStaticPropBatcher::instance().registerLodGroup(shapes, renderLodDistance, true);
+            GpuStaticPropBatcher::instance().registerLodGroup(shapes, renderLodDistance, true, lodModelName(chain.materials[0]));
         }
         GpuStaticPropBatcher::instance().registerMultiShape(treeDmgShape.get(), false, nullptr, true);
         return;
@@ -1025,7 +1032,7 @@ void TreeAppearanceType::registerRenderShapes()
             dists[lod] = renderLodDistance[lod];
         }
         GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(shapes, MAX_TREE_RENDER_LODS),
-            std::span<const float>(dists, MAX_TREE_RENDER_LODS), true);
+            std::span<const float>(dists, MAX_TREE_RENDER_LODS), true, lodModelName(propMaterialSource));
     }
     GpuStaticPropBatcher::instance().registerMultiShape(getTreeDamageRenderShape(), treeDmgRenderShape != nullptr,
         treeDmgRenderShape ? propMaterialSource : nullptr, true);
@@ -1033,6 +1040,7 @@ void TreeAppearanceType::registerRenderShapes()
 
 void TreeAppearanceType::destroy (void)
 {
+    treeStaticCaches().endMission();
     textureBindings.clear();
     treeDmgRenderShape.reset();
     propMaterialSource = nullptr;

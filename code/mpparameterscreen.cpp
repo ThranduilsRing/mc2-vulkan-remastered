@@ -1,3 +1,4 @@
+#include "mp_ui_guards.h"
 #include <memory>
 #include "mc2str.h"
 
@@ -14,7 +15,7 @@ MPParameterScreen.cpp			: Implementation of the MPParameterScreen component.
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"assert.h"
 #include"multplyr.h"
 #include"mechbayscreen.h"
@@ -603,7 +604,11 @@ void MPParameterScreen::setMission( mc2::czstring fileName, bool resetData )
 			MPlayer->redistributeRP();
 		float fTmp;
 		result = missionFile.readIdFloat( "DropWeightLimit", fTmp );
-		MPlayer->missionSettings.dropWeight = fTmp;
+		{
+			long dropWeight = 0;
+			if ( result == NO_ERR && mc2::mpui::dropWeightToLong( fTmp, dropWeight ) )
+				MPlayer->missionSettings.dropWeight = dropWeight;
+		}
 		result = missionFile.readIdFloat( "TimeLimit", MPlayer->missionSettings.timeLimit );
 		if ( result != NO_ERR )
 			MPlayer->missionSettings.timeLimit = -1.f;

@@ -1,0 +1,58 @@
+{
+  "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "acceleration_structures",
+      "name": "uTlas",
+      "set": 0,
+      "type": "accelerationStructureNV"
+    }
+  ],
+  "outputs": [],
+  "shader": "shaders/vulkan/rt_smoke.comp",
+  "ssbos": [
+    {
+      "binding": 1,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 16,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "vec4"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 0
+    },
+    {
+      "binding": 2,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 16,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "vec4"
+        }
+      ],
+      "name": "RWStructuredBuffer",
+      "set": 0
+    }
+  ],
+  "stage": "comp",
+  "ubos": [],
+  "variant": "default"
+}

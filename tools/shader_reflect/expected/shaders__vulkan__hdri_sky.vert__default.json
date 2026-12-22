@@ -1,5 +1,6 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/hdri_sky.vert",
   "ssbos": [],

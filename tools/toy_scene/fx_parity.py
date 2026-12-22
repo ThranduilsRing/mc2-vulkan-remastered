@@ -5,7 +5,7 @@ An effect picture is isolated from the scene by subtracting the same view withou
 The toy and the game share the camera, the effect and its age, not the terrain, so only the deltas are compared:
 
   mask      = pixels whose delta exceeds --thr in any channel (minus pixels that already change between two no-fire frames: HUD, idle animation)
-  px_diff   = 1 - sum(min(|dg|,|dt|)) / sum(max(|dg|,|dt|)) over the union of both masks, on the luma of the delta  (0 = identical effect pixels)
+  px_diff   = 1 - sum(min(|dg|,|dt|)) / sum(max(|dg|,|dt|)) over the union of both masks, on the signed luma of the delta, opposite signs share nothing  (0 = identical effect pixels)
   px_over_8 = percentage of the mask union with an RGB delta difference greater than 8 in any channel
   iou       = |game mask & toy mask| / |game mask | toy mask|
   length    = the longest distance between two mask pixels (the bolt's visible length, px), per image
@@ -40,6 +40,10 @@ def luma(delta: np.ndarray) -> np.ndarray:
     return np.abs(delta[..., 0] * 0.2126 + delta[..., 1] * 0.7152 + delta[..., 2] * 0.0722)
 
 
+def signed_luma(delta: np.ndarray) -> np.ndarray:
+    return delta[..., 0] * 0.2126 + delta[..., 1] * 0.7152 + delta[..., 2] * 0.0722
+
+
 def extent(mask: np.ndarray) -> float:
     ys, xs = np.nonzero(mask)
     if len(xs) < 2:
@@ -67,14 +71,18 @@ def compare(game: str, game_bg: "list[str]", toy: str, toy_bg: "list[str]", thr:
     dt, mt = effect(load(toy), [load(p) for p in toy_bg], thr)
     union = mg | mt
     residual = np.abs(dg - dt)
-    lg, lt = luma(dg), luma(dt)
-    den = float(np.maximum(lg, lt)[union].sum())
-    num = float(np.minimum(lg, lt)[union].sum())
+    # signed: a brightening against a darkening shares nothing (overlap 0, union |a| + |b|)
+    sg, st = signed_luma(dg), signed_luma(dt)
+    lg, lt = np.abs(sg), np.abs(st)
+    agree = sg * st >= 0
+    den = float(np.where(agree, np.maximum(lg, lt), lg + lt)[union].sum())
+    num = float(np.where(agree, np.minimum(lg, lt), 0.0)[union].sum())
     return {
         "game_px": int(mg.sum()), "toy_px": int(mt.sum()), "iou": round(float((mg & mt).sum() / max(union.sum(), 1)), 4),
         "px_diff_pct": round(100.0 * (1.0 - num / den), 2) if den > 0 else None,
         "px_over_8_pct": round(100.0 * (residual[union].max(axis=1) > 8).mean(), 4) if union.any() else None,
         "game_len_px": round(extent(mg), 1), "toy_len_px": round(extent(mt), 1),
+        "frame_px": int(mg.size),
         "_residual": residual, "_union": union,
     }
 

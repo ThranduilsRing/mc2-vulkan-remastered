@@ -237,3 +237,85 @@ def test_commits_behind_counts_first_parent_only(monkeypatch):
     monkeypatch.setattr(rs, "git", lambda *a: seen.append(a) or ("commit" if a[0] == "cat-file" else "7"))
     assert rs.commits_behind("abc") == 7
     assert "--first-parent" in seen[-1] and seen[-1][-1] == "abc..HEAD"
+
+
+def test_malformed_baseline_fails_audit(tmp_path, monkeypatch, capsys):
+    det, sv = tmp_path / "det", tmp_path / "sv"
+    det.mkdir()
+    sv.mkdir()
+    (sv / "mc2_01.json").write_text("{not json")
+    (det / "mc2_01.json").write_text("[1]")
+    rows = rs.scan(str(det), str(sv))
+    assert sorted((r["kind"], r["mission"]) for r in rows if r.get("invalid")) == [("determinism", "mc2_01"), ("saveload", "mc2_01")]
+    real_scan = rs.scan
+    monkeypatch.setattr(rs, "scan", lambda: real_scan(str(det), str(sv)))
+    assert rs.main(["--check-valid", "--only", "mc2_01", "--install", "x"]) == 1
+    assert "INVALID" in capsys.readouterr().out
+
+
+def _batch_world(monkeypatch, busy=False):
+    """Two stale rows and a fake merge_gate.game_batch; repin() records the batch env it ran under."""
+    import contextlib
+    import merge_gate
+    from smoke_lib import host_lease
+    rows = [{"kind": "determinism", "mission": "mc2_10", "path": "det/mc2_10.json", "sha": "x", "behind": 9, "data": {}},
+            {"kind": "saveload", "mission": "mc2_10", "path": "sv/mc2_10.json", "sha": "x", "behind": 9, "data": {}}]
+    seen = {"batches": 0, "env": []}
+
+    @contextlib.contextmanager
+    def game_batch(timeout_s=600):
+        if busy:
+            raise host_lease.HostLeaseBusy("batch merge-gate-1: not held after the wait; the lease is held by a perf lane")
+        seen["batches"] += 1
+        yield {host_lease.BATCH_ENV: f"merge-gate-{seen['batches']}"}
+    monkeypatch.setattr(merge_gate, "game_batch", game_batch)
+    monkeypatch.setattr(rs, "scan", lambda: rows)
+    monkeypatch.setattr(rs, "scratch_root", lambda out: "tmp")
+    monkeypatch.setattr(rs, "repin", lambda row, *a: seen["env"].append(os.environ.get(host_lease.BATCH_ENV)) or True)
+    monkeypatch.delenv(host_lease.BATCH_ENV, raising=False)
+    return seen
+
+
+def test_a_merge_repin_runs_each_row_under_the_merge_gate_batch(monkeypatch):
+    # dry run 12-20 (854): a perf lane's run_smoke loop held the host lease through every 600 s wait of the merge's re-pin, which queued
+    # as a plain lane; under merge_run (MC2_BOX_MERGE) each row's game chain holds the gate's own priority batch
+    from smoke_lib import host_lease
+    seen = _batch_world(monkeypatch)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert rs.main(["--repin", "--only", "mc2_10", "--max-behind", "0", "--install", "x"]) == 0
+    assert seen == {"batches": 2, "env": ["merge-gate-1", "merge-gate-2"]}
+    assert host_lease.BATCH_ENV not in os.environ
+
+
+def test_a_lane_repin_takes_no_merge_batch(monkeypatch):
+    seen = _batch_world(monkeypatch)
+    monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
+    assert rs.main(["--repin", "--only", "mc2_10", "--max-behind", "0", "--install", "x"]) == 0
+    assert seen == {"batches": 0, "env": [None, None]}
+
+
+def test_a_merge_repin_without_the_host_lease_exits_lease_rc(monkeypatch, capsys):
+    # merge_run reads rc LEASE_RC as the environment (every tip back to READY), not a re-pin the tip failed
+    _batch_world(monkeypatch, busy=True)
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert rs.main(["--repin", "--only", "mc2_10", "--max-behind", "0", "--install", "x"]) == rs.LEASE_RC == 3
+    assert "no host lease" in capsys.readouterr().out
+
+
+def test_repin_skips_a_pin_file_not_named_for_its_mission(tmp_path, monkeypatch, capsys):
+    # dry run 12-20 (854): mc2_10-stock.json (a stock-data reference, mission "mc2_10") is not the gate's pin; re-pinning it re-ran the
+    # gate row of mc2_10.json into the same run dir and failed rc 2 after mc2_10.json was already re-pinned
+    det, sv = tmp_path / "det", tmp_path / "sv"
+    det.mkdir()
+    sv.mkdir()
+    (det / "mc2_10.json").write_text(json.dumps({"mission": "mc2_10", "sha": "old", "frames": 10}))
+    (det / "mc2_10-stock.json").write_text(json.dumps({"mission": "mc2_10", "sha": "old", "frames": 10}))
+    real_scan = rs.scan
+    monkeypatch.setattr(rs, "scan", lambda: real_scan(str(det), str(sv)))
+    monkeypatch.setattr(rs, "commits_behind", lambda sha: 99)
+    monkeypatch.setattr(rs, "scratch_root", lambda out: "tmp")
+    done = []
+    monkeypatch.setattr(rs, "repin", lambda row, *a: done.append(Path(row["path"]).name) or True)
+    assert rs.main(["--repin", "--only", "mc2_10", "--max-behind", "0", "--install", "x"]) == 0
+    assert done == ["mc2_10.json"]
+    assert "not a gate pin" in capsys.readouterr().out

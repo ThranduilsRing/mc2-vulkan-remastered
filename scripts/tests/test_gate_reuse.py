@@ -1,5 +1,6 @@
 """Offline tests of the merge-gate reuse keys (scripts/gate_reuse.py): hit, a miss per input, corrupt cache = miss."""
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -15,13 +16,14 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(gr, "CACHE_ROOT", tmp_path / "cache")
     root = tmp_path / "repo"
     (root / "tools").mkdir(parents=True)
+    (root / "res").mkdir()
     (root / "build64-ninja").mkdir()
     (root / "tools/mod_smoke.py").write_text("import helper\n")
     (root / "tools/helper.py").write_text("X = 1\n")
     (root / "tools/unrelated.py").write_text("Y = 1\n")
     (root / "tools/mod_known_failures.json").write_text("[]")
     (root / "tools/mod_warning_budget.json").write_text("{}")
-    (root / "system.cfg").write_text("cfg")
+    (root / "res/system.cfg").write_text("cfg")
     (root / "build64-ninja/mc2.exe").write_bytes(b"exe")
     (root / "engine.dll").write_bytes(b"dll")
     base = tmp_path / "base"
@@ -80,7 +82,7 @@ def test_each_input_changes_the_key(world, change):
     elif change == "budget":
         (world.root / "tools/mod_warning_budget.json").write_text('{"a": 1}')
     elif change == "cfg":
-        (world.root / "system.cfg").write_text("cfg2")
+        (world.root / "res/system.cfg").write_text("cfg2")
     elif change == "window":
         command = [("121" if a == "120" else a) for a in world.command]
     elif change == "env":
@@ -158,6 +160,38 @@ def test_sha_cache_never_serves_a_changed_file(tmp_path):
     assert cache.sha("l", "f", f) != first
 
 
+def test_sha_cache_is_namespaced_by_source_path(tmp_path):
+    """Two installs with different bytes at the same rel path, equal size and mtime, must not share a cached hash (#23)."""
+    cache = gr.ShaCache(tmp_path / "c.json")
+    a, b = tmp_path / "a" / "x.bin", tmp_path / "b" / "x.bin"
+    for path, data in ((a, b"AAAA"), (b, b"BBBB")):
+        path.parent.mkdir()
+        path.write_bytes(data)
+        os.utime(path, ns=(10**18, 10**18))
+    assert cache.sha("base", "x.bin", a) != cache.sha("base", "x.bin", b)
+
+
+def test_sha_cache_rehashes_a_same_stat_in_place_replacement(tmp_path):
+    cache = gr.ShaCache(tmp_path / "c.json")
+    f = tmp_path / "f"
+    f.write_bytes(b"aaaa")
+    os.utime(f, ns=(10**18, 10**18))
+    first = cache.sha("l", "f", f)
+    g = tmp_path / "g"
+    g.write_bytes(b"bbbb")
+    os.utime(g, ns=(10**18, 10**18))
+    os.replace(g, f)  # new file, same size and mtime
+    assert cache.sha("l", "f", f) != first
+
+
+def test_sha_cache_drops_legacy_entries(tmp_path):
+    f = tmp_path / "f"
+    f.write_bytes(b"aaaa")
+    st = f.stat()
+    (tmp_path / "c.json").write_text(json.dumps({"l/f": [st.st_size, st.st_mtime_ns, "0" * 64]}))
+    assert gr.ShaCache(tmp_path / "c.json").sha("l", "f", f) != "0" * 64
+
+
 def test_dynamic_import_falls_back_to_hashing_all_code(world):
     (world.root / "tools/mod_smoke.py").write_text("import importlib\nimportlib.import_module('x')\n")
     k1, _ = key(world)
@@ -178,3 +212,54 @@ def test_stage_seal_verify_and_tamper_wipes(tmp_path):
     (stage / "_cache/layers/a.bin").write_bytes(b"onetwo")
     assert gr.stage_verify(stage, cache) is False
     assert not (stage / "_cache").exists()
+
+
+def test_seed_snapshot_is_off_unless_opted_in(tmp_path, monkeypatch):
+    """SSD-WEAR-1215: save_deployed writes ~9 GB per call and the merge flow never reads it, so it is opt-in."""
+    calls = []
+    monkeypatch.setattr(gr, "install_current", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(gr, "deployed_seed", lambda *a: calls.append(("seed",)) or "already")
+    monkeypatch.delenv(gr.SEED_SNAPSHOT_ENV, raising=False)
+    gr.save_deployed(tmp_path / "inst", tmp_path, "h1", cache_root=tmp_path / "cache")
+    assert calls == [] and not (tmp_path / "cache").exists()   # nothing checked, nothing written
+    monkeypatch.setenv(gr.SEED_SNAPSHOT_ENV, "1")
+    gr.save_deployed(tmp_path / "inst", Path(__file__).resolve().parents[2], "h1", cache_root=tmp_path / "cache")
+    assert calls and calls[-1] == ("seed",)                    # opted in: the snapshot path runs (here: seed already current)
+
+
+def _save_world(tmp_path, monkeypatch, current):
+    monkeypatch.setenv(gr.SEED_SNAPSHOT_ENV, "1")
+    monkeypatch.setattr(gr, "install_current", lambda *a, **k: current)
+    monkeypatch.setattr(gr, "payload_key", lambda *a, **k: {"k": 1})
+    monkeypatch.setattr(gr, "deployed_seed", lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: calls.append(a))
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    return root, calls
+
+
+@pytest.mark.parametrize("current", [True, False])
+@pytest.mark.parametrize("layout", ["same", "seed_inside_install", "install_inside_seed"])
+def test_save_deployed_never_removes_the_install(tmp_path, monkeypatch, current, layout):
+    root, calls = _save_world(tmp_path, monkeypatch, current)
+    cache = tmp_path / "cache"
+    seed = cache / "deployed"
+    install = {"same": seed, "seed_inside_install": tmp_path / "inst", "install_inside_seed": seed / "inst"}[layout]
+    if layout == "seed_inside_install":
+        cache = install / "cache"
+        seed = cache / "deployed"
+    install.mkdir(parents=True, exist_ok=True)
+    (install / "mc2.exe").write_bytes(b"exe")
+    seed.mkdir(parents=True, exist_ok=True)
+    (seed / "keep.bin").write_bytes(b"x")
+    gr.save_deployed(install, root, "h1", cache_root=cache)
+    assert (install / "mc2.exe").read_bytes() == b"exe" and (seed / "keep.bin").exists() and not calls
+
+
+def test_save_deployed_disjoint_install_snapshots(tmp_path, monkeypatch):
+    root, calls = _save_world(tmp_path, monkeypatch, True)
+    install = tmp_path / "inst"
+    install.mkdir()
+    gr.save_deployed(install, root, "h1", cache_root=tmp_path / "cache")
+    assert len(calls) == 1  # the faked snapshot makes no seed dir; the key write then fails and is only logged

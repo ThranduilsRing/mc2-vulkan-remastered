@@ -85,6 +85,61 @@ def test_gate_base_only_controls_outer_selection(monkeypatch):
     assert os.environ["MC2_GATE_BASE"] == "window-base"
 
 
+def test_split_workers_only_for_long_modules_with_xdist(monkeypatch):
+    import run_tools_tests as runner
+    monkeypatch.setattr(runner, "SPLIT_SECS", 40.0)
+    monkeypatch.setattr(runner, "SPLIT_WORKERS", 4)
+    assert runner.split_workers(250.0, True) == 4
+    assert runner.split_workers(39.9, True) == 0
+    assert runner.split_workers(250.0, False) == 0          # no xdist: one process, as before
+    monkeypatch.setattr(runner, "SPLIT_WORKERS", 0)
+    assert runner.split_workers(250.0, True) == 0           # MC2_TEST_SPLIT_WORKERS=0 turns it off
+
+
+def test_longest_recorded_module_is_submitted_first():
+    import run_tools_tests as runner
+    order = runner.longest_first(["a.py", "b.py", "c.py", "d.py"], {"b.py": 5.0, "c.py": 250.0, "d.py": 5.0})
+    assert order == ["c.py", "b.py", "d.py", "a.py"]
+
+
+@pytest.mark.parametrize("split_rc,serial_rc,expect_rc,expect_calls", [
+    (0, None, 0, [4]),            # green split run is the verdict
+    (124, None, 124, [4]),        # a timeout is a verdict: never re-run
+    (1, 0, 0, [4, 0]),            # red split, green one-process run: not xdist-safe, the one-process run decides
+    (1, 1, 1, [4, 0]),            # red both ways: red (fail-closed)
+])
+def test_split_run_red_is_decided_by_a_one_process_rerun(monkeypatch, split_rc, serial_rc, expect_rc, expect_calls):
+    import run_tools_tests as runner
+    calls = []
+    def once(mod, env=None, workers=0):
+        calls.append(workers)
+        rc = split_rc if workers else serial_rc
+        return mod, rc, (["m.py::t"] if rc else []), "tail"
+    monkeypatch.setattr(runner, "_run_module_once", once)
+    assert runner.run_module("m.py", {}, workers=4)[1] == expect_rc
+    assert calls == expect_calls
+
+
+def test_run_all_splits_the_recorded_long_pole_and_keeps_module_order(monkeypatch, tmp_path):
+    import run_tools_tests as runner
+    monkeypatch.setattr(runner, "xdist_available", lambda: True)
+    monkeypatch.setattr(runner, "SPLIT_SECS", 40.0)
+    monkeypatch.setattr(runner, "SPLIT_WORKERS", 4)
+    cache_file = tmp_path / "cache-dir" / "mc2_testcache_test.json"
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    cache_file.write_text(json.dumps({"modules": {"slow.py": {"secs": 250.0}, "fast.py": {"secs": 2.0}}, "memo": {}}))
+    started, seen = [], {}
+    def fake(mod, env, workers=0):
+        started.append(mod)
+        seen[mod] = workers
+        return mod, 0, [], "1 passed"
+    monkeypatch.setattr(runner, "run_module", fake)
+    res = runner.run_all(["fast.py", "new.py", "slow.py"], 1, "test", False, False)
+    assert [r[0] for r in res] == ["fast.py", "new.py", "slow.py"]
+    assert started[0] == "slow.py"
+    assert seen == {"slow.py": 4, "fast.py": 0, "new.py": 0}
+
+
 def _git(repo, *a):
     console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], check=True, capture_output=True)
 
@@ -169,4 +224,92 @@ def test_off_switch_disables_cache(tmp_path, monkeypatch):
     _run(cache, repo)
     assert not cache.enabled
     assert not cache.entries
+    assert not cache.lookup("m", "cmd")
+
+
+def _fake_run(repo):
+    def run(env):
+        r = subprocess.run([sys.executable, "-B", "prog.py"], cwd=str(repo), env=env, capture_output=True, text=True,
+                           **console_child.child_kwargs(redirected=True))
+        return r.returncode, "1 passed", r
+    return run
+
+
+def test_a_killed_run_keeps_the_modules_it_finished(tmp_path, monkeypatch):
+    """merge-1217-124429: the contracts cap killed scripts_tests after 20 min and only run_all's last line saved the cache,
+    so every module pass was lost and the next window started uncached. A finished module is on disk without that last save."""
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    monkeypatch.setenv("MC2_TEST_CACHE_DIR", str(tmp_path / "cache-dir"))
+    monkeypatch.setattr(mtc, "SAVE_EVERY_S", 0.0, raising=False)
+    (tmp_path / "repo").mkdir()
+    repo = _repo(tmp_path / "repo")
+    cache = mtc.ModuleTestCache(str(repo), "t")
+    _, hit, _ = mtc.run_with_cache(cache, "m", "cmd", _fake_run(repo))
+    assert not hit
+    # killed here: no cache.save(); the next run loads the file fresh
+    assert mtc.ModuleTestCache(str(repo), "t").lookup("m", "cmd")
+
+
+def test_save_keeps_a_concurrent_runs_modules(tmp_path, monkeypatch):
+    """Two runs of one tier (a merge window and a lane) load the shared file, each stores its own module, each saves:
+    neither save drops the other's module."""
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    monkeypatch.setenv("MC2_TEST_CACHE_DIR", str(tmp_path / "cache-dir"))
+    (tmp_path / "repo").mkdir()
+    repo = _repo(tmp_path / "repo")
+    a, b = mtc.ModuleTestCache(str(repo), "t"), mtc.ModuleTestCache(str(repo), "t")
+    mtc.run_with_cache(a, "first", "cmd", _fake_run(repo))
+    mtc.run_with_cache(b, "second", "cmd", _fake_run(repo))
+    a.save()
+    b.save()
+    fresh = mtc.ModuleTestCache(str(repo), "t")
+    assert fresh.lookup("first", "cmd") and fresh.lookup("second", "cmd")
+
+
+def test_module_pass_reuses_pytest_and_import_inputs_between_checkouts(tmp_path, monkeypatch):
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    warm = tmp_path / "warm"
+    fresh = tmp_path / "fresh"
+    for root in (warm, fresh):
+        (root / "tests").mkdir(parents=True)
+        (root / "tools").mkdir()
+        (root / "tools/helper.py").write_text("VALUE = 1\n")
+        (root / "pytest.ini").write_text("[pytest]\n")
+        (root / "tests/test_one.py").write_text(
+            "from tools.helper import VALUE\ndef test_one():\n    assert VALUE == 1\n")
+    (warm / "build64-ninja").mkdir()
+    (warm / "tools/build-output").mkdir()
+    label = "tests/test_one.py"
+    cache = mtc.ModuleTestCache(str(warm), "checkout")
+    env, audit = cache.new_audit()
+    result = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", label],
+                            cwd=warm, env=env, capture_output=True, text=True,
+                            **console_child.child_kwargs(redirected=True))
+    assert result.returncode == 0, result.stderr + result.stdout
+    cache.finish(label, "pytest", audit, True, 0.1, None)
+    assert "pytest:tests" in cache.entries[label]["dir_views"][""]
+    assert "import:helper" in cache.entries[label]["dir_views"]["tools"]
+    cache.save()
+
+    replay = mtc.ModuleTestCache(str(fresh), "checkout")
+    assert replay.lookup(label, "pytest"), replay.miss
+    (fresh / "pytest.py").write_text("raise RuntimeError('would shadow the installed pytest')\n")
+    assert not replay.lookup(label, "pytest")
+    assert replay.miss[label] == "directory inputs changed:  (import:pytest)"
+    (fresh / "pytest.py").unlink()
+    (fresh / "new_plugin-1.0.dist-info").mkdir()
+    assert not replay.lookup(label, "pytest")
+    assert replay.miss[label] == "directory inputs changed:  (metadata)"
+
+
+def test_explicit_root_scan_still_checks_the_full_listing(tmp_path, monkeypatch):
+    monkeypatch.delenv("CONTRACTS_NO_CACHE", raising=False)
+    repo = _repo(tmp_path)
+    with (repo / "prog.py").open("a") as f:
+        f.write("print(os.listdir('.'))\n")
+    cache = mtc.ModuleTestCache(str(repo), "root_scan")
+    _run(cache, repo)
+    assert "" in cache.entries["m"]["dirs"]
+    assert cache.lookup("m", "cmd")
+    (repo / "build-something").mkdir()
     assert not cache.lookup("m", "cmd")

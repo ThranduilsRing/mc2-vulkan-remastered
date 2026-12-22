@@ -195,7 +195,9 @@ void MapData::newInit (PacketFile* newFile, long numVertices)
 {
 	newInit( numVertices );
 
-	newFile->readPacket(newFile->getCurrentPacket(), reinterpret_cast<MemoryPtr>(blocks) );
+	const long expected = numVertices * static_cast<long>(sizeof(PostcompVertex));
+	if (newFile->readPacket(newFile->getCurrentPacket(), reinterpret_cast<MemoryPtr>(blocks)) != expected)
+		STOP(("Terrain packet %d in %s did not read %d bytes",newFile->getCurrentPacket(),newFile->getFilename(),expected));
 
 	calcTransitions();
 }
@@ -557,6 +559,24 @@ long lowElevation = 255;		//Stores the water level for old Maps
 
 long waterTest = 0;				//Stores the water test elevation.  Everything at or below this is underwater!
 //---------------------------------------------------------------------------
+// The marker loops below visit side-1 vertices per row and skip the last
+// column and last row. Classify those too, keeping their marker bits (and the
+// RNG draw count of the loops) as they are.
+static void classifyBoundaryWater (PostcompVertexPtr blocks, long side, float depth)
+{
+	for (long y=0;y<side;y++)
+	{
+		for (long x=0;x<side;x++)
+		{
+			if (y != side - 1 && x != side - 1)
+				continue;
+			PostcompVertexPtr vertex = blocks + y * side + x;
+			vertex->water = (vertex->water & 0xFE) | (vertex->elevation < depth ? 1 : 0);
+		}
+	}
+}
+
+//---------------------------------------------------------------------------
 void MapData::calcWater (float wDepth, float sDepth, float aDepth)
 {
     mc2::terrain::vertexDirtyFeed.invalidateAll();
@@ -594,6 +614,8 @@ void MapData::calcWater (float wDepth, float sDepth, float aDepth)
 
 		currentVertex++;		//Do not flip odd here so each row starts opposite the previous
 	}
+
+	classifyBoundaryWater(blocks, Terrain::realVerticesMapSide, wDepth);
 
 	Terrain::waterElevation = wDepth + sDepth;
 	waterDepth = wDepth;
@@ -636,6 +658,8 @@ void MapData::recalcWater (void)
 
 		currentVertex++;		//Do not flip odd here so each row starts opposite the previous
 	}
+
+	classifyBoundaryWater(blocks, Terrain::realVerticesMapSide, waterDepth);
 }	
 
 //---------------------------------------------------------------------------

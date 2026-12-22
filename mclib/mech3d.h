@@ -424,6 +424,7 @@ class Mech3DAppearance: public ObjectAppearance
 
 		long						status;
 		long						sensorLevel;
+		bool						cockpitHidden = false;	// possessed mech seen from its own cockpit eye: body not submitted (setCockpitHidden)
 
 
 
@@ -482,6 +483,10 @@ class Mech3DAppearance: public ObjectAppearance
 				
 		long						currentRightPoof;
 		long						currentLeftPoof;
+		// DUST_POOF trace (MECHS-FX-04.4, mech3d_geometry.cpp): last traced effects-gate state (-1 never) and rows printed.
+		// Presentation diagnostics only: not saved, not copied by the value codecs, never read by the sim.
+		int32_t						dustTraceGate = -1;
+		uint8_t						dustTraceRows = 0;
 		
 		long						leftFootPoofDraw[MAX_DUST_POOFS];
 		long						rightFootPoofDraw[MAX_DUST_POOFS];
@@ -949,6 +954,11 @@ class Mech3DAppearance: public ObjectAppearance
 		virtual void publishBodyHidden (bool hidden)
 		{
 			mc2::movers::hiddenKeys().set(mechRenderHandle.raw(), hidden);
+		}
+
+		void setCockpitHidden (bool hidden) override
+		{
+			cockpitHidden = hidden;
 		}
 
 		// An undrawn mech keeps its last drawn pose in the RT mover scene (its shadow may still reach the screen); one that has walked off

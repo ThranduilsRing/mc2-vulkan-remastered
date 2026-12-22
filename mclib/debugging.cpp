@@ -55,11 +55,16 @@ void GameDebugWindow::setFont (mc2::czstring fontFile) {
 
 void GameDebugWindow::print (mc2::czstring s) {
 	
-	if (numLines < MAX_DEBUG_WINDOW_LINES)
-		strcpy(textBuffer[numLines++], s);
-	else {
+	// Lines longer than the row (e.g. a long ABL/log message) are truncated, never copied past it.
+	if (!s)
+		s = "";
+	if (numLines < MAX_DEBUG_WINDOW_LINES) {
+		strncpy(textBuffer[numLines], s, MAX_DEBUG_WINDOW_LINELEN - 1);
+		textBuffer[numLines++][MAX_DEBUG_WINDOW_LINELEN - 1] = '\0';
+	} else {
 		numLines++;
-		strcpy(textBuffer[linePos++], s);
+		strncpy(textBuffer[linePos], s, MAX_DEBUG_WINDOW_LINELEN - 1);
+		textBuffer[linePos++][MAX_DEBUG_WINDOW_LINELEN - 1] = '\0';
 		if (linePos == MAX_DEBUG_WINDOW_LINES)
 			linePos = 0;
 	}

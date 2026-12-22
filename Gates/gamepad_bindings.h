@@ -1,0 +1,72 @@
+// Gamepad bindings: action -> pad button, and the options.cfg string (Preferences GamepadBindings) that stores the player's changes.
+// Pure (no SDL): the options screen, CPrefs and gos_gamepad.cpp share it. Sticks stay fixed (move / aim / cursor); every
+// digital action below can sit on any button or trigger.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace gos::gamepad {
+
+// Pad sources. 0..13 are the button bits of gos_gamepad.h (BTN_A = 1 << 0 ...); 14 and 15 are the triggers (held when past half travel).
+enum Source : int { kSrcA, kSrcB, kSrcX, kSrcY, kSrcLB, kSrcRB, kSrcStart, kSrcBack, kSrcDUp, kSrcDDown, kSrcDLeft, kSrcDRight, kSrcLStick, kSrcRStick, kSrcLT, kSrcRT, kSourceCount };
+inline constexpr const char* kSourceTokens[kSourceCount] = {"A", "B", "X", "Y", "LB", "RB", "START", "BACK", "DUP", "DDOWN", "DLEFT", "DRIGHT", "LSTICK", "RSTICK", "LT", "RT"};
+inline constexpr const char* kSourceNames[kSourceCount] = {"A", "B", "X", "Y", "LB", "RB", "Start", "Back", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Left stick click", "Right stick click", "Left trigger", "Right trigger"};
+
+enum Action : int { kFire1, kFire2, kFire3, kChangeView, kTakeMech, kSelect, kCommand, kRotateLeft, kRotateRight, kMenu, kActionCount };
+// Token in the saved string, and the label of the options row.
+inline constexpr const char* kActionTokens[kActionCount] = {"FIRE1", "FIRE2", "FIRE3", "VIEW", "TAKE", "SELECT", "COMMAND", "ROTL", "ROTR", "MENU"};
+inline constexpr const char* kActionNames[kActionCount] = {"Pilot: fire 1", "Pilot: fire 2", "Pilot: fire 3", "Pilot: change view", "Pilot: take / release mech",
+                                                           "Tactical: select", "Tactical: command", "Tactical: rotate left", "Tactical: rotate right", "Menu / pause"};
+
+struct Bindings {
+    std::array<int, kActionCount> src{kSrcRT, kSrcLT, kSrcRB, kSrcY, kSrcA, kSrcA, kSrcB, kSrcLB, kSrcRB, kSrcStart};   // the shipped defaults
+    bool operator==(const Bindings&) const = default;
+};
+inline constexpr Bindings kDefaultBindings{};
+
+inline int sourceFromToken(std::string_view t) {
+    for (int i = 0; i < kSourceCount; ++i) if (t == kSourceTokens[i]) return i;
+    return -1;
+}
+inline int actionFromToken(std::string_view t) {
+    for (int i = 0; i < kActionCount; ++i) if (t == kActionTokens[i]) return i;
+    return -1;
+}
+
+// "FIRE1=X;VIEW=B": only the actions that differ from the defaults. Empty text = the defaults; an unknown action or button is skipped.
+inline Bindings parseBindings(std::string_view text) {
+    Bindings b;
+    while (!text.empty()) {
+        const size_t end = text.find(';');
+        const std::string_view item = text.substr(0, end);
+        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+        const size_t eq = item.find('=');
+        if (eq == std::string_view::npos) continue;
+        const int a = actionFromToken(item.substr(0, eq)), s = sourceFromToken(item.substr(eq + 1));
+        if (a >= 0 && s >= 0) b.src[static_cast<size_t>(a)] = s;
+    }
+    return b;
+}
+inline std::string formatBindings(const Bindings& b) {
+    std::string out;
+    for (int a = 0; a < kActionCount; ++a) {
+        const int s = b.src[static_cast<size_t>(a)];
+        if (s == kDefaultBindings.src[static_cast<size_t>(a)] || s < 0 || s >= kSourceCount) continue;
+        if (!out.empty()) out += ';';
+        out += kActionTokens[a];
+        out += '=';
+        out += kSourceTokens[s];
+    }
+    return out;
+}
+
+// The bindings in force: CPrefs::applyPrefs publishes the saved string here, gos_gamepad.cpp reads them every frame.
+inline Bindings g_bindings;
+// Rebinding: while the options screen waits for a pad button it sets g_capturing (the pad then drives no game input) and reads g_heldSource,
+// the first source held this frame (-1 none), which gos_input.cpp refreshes every frame.
+inline bool g_capturing = false;
+inline int g_heldSource = -1;
+
+}  // namespace gos::gamepad

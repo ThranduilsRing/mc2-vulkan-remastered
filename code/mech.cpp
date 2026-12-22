@@ -395,9 +395,13 @@ long BattleMech::calcLegStatus (void)
 		{
 			if (!sentCrippledMsg && !inRecoverUpdate)
 			{
-				pilot->radioMessage(RADIO_CRIPPLED);
+				// No pilot yet (init runs before the pilot is assigned): report the status, keep the message pending.
+				if (pilot)
+				{
+					pilot->radioMessage(RADIO_CRIPPLED);
+					sentCrippledMsg = true;
+				}
 				legStatus = LEG_STATUS_IMPAIRED_RIGHT;
-				sentCrippledMsg = true;
 			}
 		}
 	}
@@ -405,9 +409,12 @@ long BattleMech::calcLegStatus (void)
 	{
 		if (!sentCrippledMsg && !inRecoverUpdate)
 		{
-			pilot->radioMessage(RADIO_CRIPPLED);
+			if (pilot)
+			{
+				pilot->radioMessage(RADIO_CRIPPLED);
+				sentCrippledMsg = true;
+			}
 			legStatus = LEG_STATUS_IMPAIRED_LEFT;
-			sentCrippledMsg = true;
 		}
 	}
 	else
@@ -1164,5 +1171,6 @@ void BattleMech::repairAll (void)
 
 	maxWeaponDamage = calcMaxTargetDamage();
 
-	sensorSystem->broken = false;
+	if (sensorSystem)
+		sensorSystem->broken = false;
 }

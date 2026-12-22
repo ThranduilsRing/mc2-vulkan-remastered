@@ -240,6 +240,8 @@ void ShadowBake::releaseTransients() {
 
 void ShadowBake::invalidate() {
     mirroredEvents_.clear();
+    mirroredPatches_.clear();
+    retryGate_.clear();
     // A map boundary may wait for its disk worker; gameplay frames never wait for it.
     if (cacheStore_.valid()) cacheStore_.get();
     coldPending_ = false; coldNextTile_ = 0;
@@ -254,6 +256,7 @@ void ShadowBake::invalidate() {
     topInitialized_ = false;
     terrainVbo_.reset(); terrainIbo_.reset(); objectInstances_.reset(); objectUbo_.reset();
     terrainIndexCount_ = 0;
+    terrainMesh_ = {};
     objectHeightVersion_ = ~0ull;
     typeBounds_.clear();
     geomHashValid_ = false;
@@ -274,6 +277,7 @@ void ShadowBake::invalidate() {
     bakedKey_ = objectKey_ = recordedKey_ = recordedObjectKey_ = 0;
     objectGeneration_ = recordedObjectGeneration_ = 0;
     waitFrames_ = 0;
+    heldAlphaMode_ = 0;
     loggedWait_ = loggedHeightDrift_ = false;
     bakedHeightVersion_ = 0;
     bakedSetVersion_ = 0;
@@ -296,6 +300,7 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
         if (++waitFrames_ < kMaxAlphaWaitFrames) return std::nullopt;
         if (!loggedWait_) { loggedWait_ = true; blog("the alpha-ON array never arrived: baking with foliage casters opaque."); }
     }
+    if (mc2shadow::deferBakeForAlpha(heldAlphaMode_, !set.entries().empty(), in.alphaReady, in.alphaAbsent, maskReady_)) return std::nullopt;
     int side = 0;
     float halfMap = 0.0f;
     gos_GetTerrainChunkGridInfo(&side, &halfMap);
@@ -310,6 +315,10 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     h = mc2shadow::fnv1a(&setVersion, sizeof(setVersion), h);
     const uint32_t casterCategories = mc2shadow::casterCategoryMask();   // scene debug view: a toggled category rebakes
     h = mc2shadow::fnv1a(&casterCategories, sizeof(casterCategories), h);
+    const uint32_t nowAlphaMode = mc2shadow::bakeAlphaMode(!set.entries().empty(), in.alphaReady, in.alphaAbsent);
+    heldAlphaMode_ = mc2shadow::holdAlphaMode(heldAlphaMode_, nowAlphaMode);
+    const uint32_t alphaMode = mc2shadow::keyAlphaMode(heldAlphaMode_, nowAlphaMode, maskReady_);   // late alpha replaces the opaque fallback
+    h = mc2shadow::fnv1a(&alphaMode, sizeof(alphaMode), h);
     h = mc2shadow::fnv1a(&side, sizeof(side), h);
     h = mc2shadow::fnv1a(&halfMap, sizeof(halfMap), h);
     h = mc2shadow::fnv1a(&sun, sizeof(sun), h);
@@ -502,18 +511,19 @@ bool ShadowBake::update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInpu
     const bool needMask = key != bakedKey_ || diagForceFull_;
     const bool needObject = needMask || objectKey != objectKey_;
     if (!needMask && !needObject) { mc2_hitch2::Scope incScope("shadow.bake.incremental"); return updateIncremental(cb, epoch, in); }
-    if (incActive_ && epoch < lastIncEpoch_ + 2) return false;   // a dirty batch still in flight shares the transients
+    if (incActive_ && epoch < lastIncEpoch_ + mc2shadow::incRetireEpochs(mc2vk::kMaxFramesInFlight)) return false;   // a dirty batch still in flight shares the transients
+    if (retryGate_.blocked(key, objectKey, epoch)) return false;
     recordedKey_ = key;
     recordedObjectKey_ = objectKey;
     recordedMask_ = needMask;
     mc2_hitch2::Scope recordScope("shadow.bake.record");
     if (!recordBake(cb, in)) {
         if (cacheLoad_.valid()) return false;   // cache I/O is pending, not a failed bake
-        // A failed input is not retried every frame: the keys are taken; a producer edit (new caster set, sun, map) asks again.
-        bakedKey_ = key;
-        objectKey_ = objectKey;
+        // A failed bake publishes no keys: unchanged inputs ask again after a backoff, changed inputs at once.
+        retryGate_.fail(key, objectKey, epoch);
         return false;
     }
+    retryGate_.clear();
     recorded_ = true;
     submitted_ = false;
     recordedEpoch_ = epoch;
@@ -523,7 +533,7 @@ bool ShadowBake::update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInpu
 
 bool ShadowBake::wantsFrame() const {
     if (!inited_) return false;
-    if (recorded_ || objectDirty_ || incActive_ || !mirroredEvents_.empty() ||
+    if (recorded_ || objectDirty_ || incActive_ || !mirroredEvents_.empty() || !mirroredPatches_.empty() ||
         (!excludeTrees_ && mc2shadow::staticCasterSet().hasEvents())) return true;
     return mc2shadow::staticCasterSet().version() != 0 && !maskReady_;
 }
@@ -609,23 +619,49 @@ bool ShadowBake::readHeightGrid() {
     const int coarseSide = store->mapSide();
     const bool visual = terrainVisualDisplaceGateOn() && !store->visualHeight().empty() && store->visualSide() == (coarseSide - 1) * 4 + 1;
     const int sourceSide = visual ? store->visualSide() : coarseSide;
-    heights_ = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), sourceSide, sourceSide - 1,
-                                      visual, store->height(), terrainVisualDisplaceFarParam());
-    if (heights_.empty()) return false;
-    heightSide_ = sourceSide;
-    heightSpacing_ = static_cast<float>(coarseSide - 1) * mc2shadow::kWorldUnitsPerVertex / static_cast<float>(heightSide_ - 1);
-    // Second plane: the draw mesh chooses diagonals from RAW bake corners,
-    // then the vertex shader applies the crest filter to their heights.
-    const size_t count = heights_.size();
-    heights_.resize(count * 2, 0.0f);
-    if (visual) {
-        const auto& raw = store->visualHeight();
-        for (int y = 0; y < sourceSide - 1; ++y)
-            for (int x = 0; x < sourceSide - 1; ++x) {
-                const size_t i = static_cast<size_t>(x) + static_cast<size_t>(y) * sourceSide;
-                heights_[count + i] = mc2terrain::quadSplitsTrBl(raw[i], raw[i + 1], raw[i + sourceSide], raw[i + sourceSide + 1]) ? 1.0f : 0.0f;
-            }
+    const float blend = terrainVisualDisplaceFarParam();
+    const std::span<const float> source = visual ? std::span<const float>(store->visualHeight()) : std::span<const float>(store->height());
+    const HeightStamp stamp{store->heightGeneration(), store->visualHeightVersion(), sourceSide, visual, blend};
+    const size_t plane = static_cast<size_t>(sourceSide) * sourceSide;
+    // PERF-03.3 slice 4: when only claimed coarse patches changed since the last read, recompute just their texels (bit-identical to the full pass).
+    const bool region = stamp == heightsStamp_ && heights_.size() == plane * 2 && rowTop_.size() == static_cast<size_t>(sourceSide) &&
+                        heightEdits_.exactFor(store->patchSerial());
+    int rowLo = 0, rowHi = sourceSide - 1;
+    if (region) {
+        if (heightEdits_.any) {
+            const auto r = mc2shadow::heightPatchTexels(heightEdits_.x0, heightEdits_.y0, heightEdits_.x1, heightEdits_.y1, sourceSide, visual);
+            mc2shadow::maskHeightRegion(heights_, source, sourceSide, visual, store->height(), blend, r);
+            rowLo = r.y0; rowHi = r.y1;
+        } else rowHi = -1;
+    } else {
+        heights_ = mc2shadow::maskHeightGrid(source, sourceSide, sourceSide - 1, visual, store->height(), blend);
+        if (heights_.empty()) return false;
+        heightSide_ = sourceSide;
+        heightSpacing_ = static_cast<float>(coarseSide - 1) * mc2shadow::kWorldUnitsPerVertex / static_cast<float>(heightSide_ - 1);
+        // Second plane: the draw mesh chooses diagonals from RAW bake corners,
+        // then the vertex shader applies the crest filter to their heights.
+        heights_.resize(plane * 2, 0.0f);
+        if (visual) {
+            const auto& raw = store->visualHeight();
+            for (int y = 0; y < sourceSide - 1; ++y)
+                for (int x = 0; x < sourceSide - 1; ++x) {
+                    const size_t i = static_cast<size_t>(x) + static_cast<size_t>(y) * sourceSide;
+                    heights_[plane + i] = mc2terrain::quadSplitsTrBl(raw[i], raw[i + 1], raw[i + sourceSide], raw[i + sourceSide + 1]) ? 1.0f : 0.0f;
+                }
+        }
+        rowTop_.assign(static_cast<size_t>(sourceSide), -1e30f);
+        rowMin_.assign(static_cast<size_t>(sourceSide), 1e30f);
     }
+    for (int y = rowLo; y <= rowHi; ++y) {
+        const float* row = heights_.data() + static_cast<size_t>(y) * sourceSide;
+        float top = -1e30f, mn = 1e30f;
+        for (int x = 0; x < sourceSide; ++x) { top = (std::max)(top, row[x]); mn = (std::min)(mn, row[x]); }
+        rowTop_[static_cast<size_t>(y)] = top; rowMin_[static_cast<size_t>(y)] = mn;
+    }
+    terrainTop_ = -1e30f;   // the march ceiling follows the grid just read, not the one the last object-map record saw
+    for (const float t : rowTop_) terrainTop_ = (std::max)(terrainTop_, t);
+    heightsStamp_ = stamp;
+    heightEdits_.reset(store->patchSerial());
     heightsMoved_ = false;
     readHeightVersion_ = store->heightVersion();
     ++heightsGen_;
@@ -679,8 +715,8 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     if ((recordedMask_ || heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion()) && !readHeightGrid()) { blog("height field malformed: no bake."); return false; }
     terrainTop_ = -1e30f;
     terrainMin_ = 1e30f;
-    for (size_t i = 0; i < static_cast<size_t>(heightSide_) * heightSide_; ++i) {
-        terrainTop_ = (std::max)(terrainTop_, heights_[i]); terrainMin_ = (std::min)(terrainMin_, heights_[i]);
+    for (int y = 0; y < heightSide_; ++y) {
+        terrainTop_ = (std::max)(terrainTop_, rowTop_[static_cast<size_t>(y)]); terrainMin_ = (std::min)(terrainMin_, rowMin_[static_cast<size_t>(y)]);
     }
     terrainMin_ = (std::max)(terrainMin_, waterZ_);
     const double heightMs = std::chrono::duration<double, std::milli>(clk::now() - tHeight).count();
@@ -1107,8 +1143,8 @@ void ShadowBake::recordRegion(VkCommandBuffer cb, const ShadowBakeInputs& in, co
     const uint32_t offs0[2] = {paramOff, passBase};
     pcss_.bind(cb, computeSet, offs0);
     vkCmdDispatch(cb, groups, groups, 1);
-    // The penumbra filter runs over the listed texels only.
-    cmdBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+    // The penumbra filter runs over the listed texels only and overwrites pass-0 texels (write-after-write).
+    cmdBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
     const uint32_t offs1[2] = {paramOff, passBase + static_cast<uint32_t>(kSlice)};
     pcss_.bind(cb, computeSet, offs1);
     vkCmdDispatchIndirect(cb, staging_.get(), static_cast<VkDeviceSize>(mc2shadow::kTileTexels) * mc2shadow::kTileTexels);
@@ -1219,13 +1255,21 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         eventsSinceDrain_ = true;
     }
     if (store) {
-        const auto patches = store->takeHeightPatches();
+        const auto patches = mc2shadow::claimHeightPatches<mc2terrain::TerrainFieldStore::HeightPatch>(
+            excludeTrees_, mirroredPatches_, casterEventMirror_ ? &casterEventMirror_->mirroredPatches_ : nullptr,
+            [store] { return store->takeHeightPatches(); });
         if (!patches.empty()) {
+            const int coarseSide = store->mapSide();
+            const int oldScale = heightSide_ > coarseSide ? (heightSide_ - 1) / (coarseSide - 1) : 1;
             const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
             for (const auto& hp : patches) {
+                heightEdits_.add(hp.x0, hp.y0, hp.x1, hp.y1);
+                meshEdits_.add(hp.x0, hp.y0, hp.x1, hp.y1);
                 float top = -1e30f;
                 for (int gy = hp.y0; gy <= hp.y1; ++gy)
                     for (int gx = hp.x0; gx <= hp.x1; ++gx) top = (std::max)(top, store->height()[static_cast<size_t>(gx) + static_cast<size_t>(gy) * store->mapSide()]);
+                // The heights the patch had at the last read are still in heights_: their shadow must clear too.
+                top = (std::max)(top, mc2shadow::heightPatchOldTop(std::span<const float>(heights_.data(), heights_.size() / 2), heightSide_, oldScale, hp.x0, hp.y0, hp.x1, hp.y1));
                 const mc2shadow::Vec3 lo{hp.x0 * mc2shadow::kWorldUnitsPerVertex - halfMap_, halfMap_ - hp.y1 * mc2shadow::kWorldUnitsPerVertex, terrainMin_};
                 const mc2shadow::Vec3 hi{hp.x1 * mc2shadow::kWorldUnitsPerVertex - halfMap_, halfMap_ - hp.y0 * mc2shadow::kWorldUnitsPerVertex, (std::max)(top, terrainMin_)};
                 dirty_.add(mc2shadow::subTilesForRect(layout_, grownForDirty(mc2shadow::shadowFootprint(lo, hi, sun_, terrainMin_, tanT)), 0));
@@ -1251,7 +1295,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     if (dirty_.empty()) {
         // Reuse the regular object-only submission/retirement path after the
         // last dirty batch has stopped reading the shared caster resources.
-        if (objectDirty_ && (!incActive_ || epoch >= lastIncEpoch_ + 2)) {
+        if (objectDirty_ && (!incActive_ || epoch >= lastIncEpoch_ + mc2shadow::incRetireEpochs(mc2vk::kMaxFramesInFlight))) {
             recordedKey_ = bakedKey_;
             recordedObjectKey_ = objectKey_;
             recordedMask_ = false;
@@ -1263,7 +1307,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
             recordedEpoch_ = incRecordedEpoch_ = epoch;
             return true;
         }
-        if (incActive_ && epoch >= lastIncEpoch_ + 2) {
+        if (incActive_ && epoch >= lastIncEpoch_ + mc2shadow::incRetireEpochs(mc2vk::kMaxFramesInFlight)) {
             incActive_ = false;
             if (!statsDue) logDirtyStats();
             incSubTiles_ = incBatches_ = incTimed_ = 0;
@@ -1295,12 +1339,21 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     mc2shadow::DirtyBatch pendingBatch(dirty_, kSubTilesPerFrame);
     const auto& batch = pendingBatch.tiles;
     const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
-    std::vector<InstRun> runs;
-    std::vector<GpuStaticPropInstance> inst;
-    std::vector<TileWork> works(batch.size());
-    std::vector<uint8_t> tp(batch.size() * kSlice, 0), ubo(batch.size() * kSlice, 0);
+    // PERF-03.3 S2: the batch's CPU arrays are the island's, cleared each batch, so a batch reuses the capacity of the ones before it instead of
+    // allocating (inst grows to thousands of casters on a crater). Contents are rebuilt from empty exactly as the per-batch locals were.
+    auto& runs = incRuns_;
+    auto& inst = incInst_;
+    auto& works = incWorks_;
+    auto& tp = incTp_;
+    auto& ubo = incUbo_;
+    runs.clear();
+    inst.clear();
+    works.assign(batch.size(), TileWork{});
+    tp.assign(batch.size() * kSlice, 0);
+    ubo.assign(batch.size() * kSlice, 0);
     {
     ZoneScopedN("ShadowBake.Dirty.Plan");
+    mc2_hitch2::Scope planRegionsScope("shadow.inc.planRegions");
     for (size_t i = 0; i < batch.size(); ++i) {
         ShadowBakeTileParams p{};
         planRegion(mc2shadow::subTileRegionWorld(layout_, batch[i]), batch[i].x * mc2shadow::kSubTileTexels, batch[i].y * mc2shadow::kSubTileTexels,
@@ -1319,10 +1372,13 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     const VkDeviceSize parBase = static_cast<VkDeviceSize>(par) * kSubTilesPerFrame * kSlice;
     const VkDeviceSize instBase = static_cast<VkDeviceSize>(par) * incInstanceCap_ * sizeof(GpuStaticPropInstance);
     for (InstRun& r : runs) r.firstInstance += static_cast<uint32_t>(par * incInstanceCap_);
+    {
+    mc2_hitch2::Scope uploadScope("shadow.inc.upload");
     if (!incParams_.upload(tp.data(), tp.size(), parBase) || !incCasterUbo_.upload(ubo.data(), ubo.size(), parBase) ||
         (!inst.empty() && !incInstances_.upload(inst.data(), inst.size() * sizeof(GpuStaticPropInstance), instBase))) return false;
     if (incHeightsGen_[par] != heightsGen_ && !uploadIncHeights(par)) return false;
-    writeIncrementalSets(par);
+    }
+    { mc2_hitch2::Scope setsScope("shadow.inc.writeSets"); writeIncrementalSets(par); }
     pendingBatch.commit();
 
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Shadow.BakeDirty");
@@ -1341,6 +1397,8 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     // Stamped once everything before the batch has finished, so the span is the batch's own GPU time.
     if (timed_) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, incQueries_.get(), par * queryStride);
     ZoneNamedN(zDirtyRec, "ShadowBake.Dirty.Record", true);
+    {
+    mc2_hitch2::Scope regionsScope("shadow.inc.recordRegions");
     for (size_t i = 0; i < batch.size(); ++i) {
         RegionJob job{mc2shadow::kSubTileTexels, mc2shadow::kSubTileTexels + 2 * mc2shadow::kTileApron, batch[i].x * mc2shadow::kSubTileTexels,
                       batch[i].y * mc2shadow::kSubTileTexels};
@@ -1348,8 +1406,9 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         recordRegion(cb, in, job, works[i], std::span<const InstRun>(runs.data() + works[i].firstRun, works[i].runCount), incComputeSet_[par],
                      incWindowSet_[par], off, off, 0, kSliceSubTile, timed_ ? static_cast<int>(par * queryStride + 2 + i * kQueriesPerTile) : -1);
     }
-    recordTopLevels(cb);
-    recordMaskToRead(cb, false);
+    }
+    { mc2_hitch2::Scope topScope("shadow.inc.recordTop"); recordTopLevels(cb); }
+    { mc2_hitch2::Scope maskScope("shadow.inc.recordMask"); recordMaskToRead(cb, false); }
     if (timed_) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, incQueries_.get(), par * queryStride + 1);
     gpuScope.end();
     incQueryUsed_[par] = true;
@@ -1409,11 +1468,23 @@ bool ShadowBake::ensureIncremental() {
 // One parity's copy of the height grid the dirty batches read.
 bool ShadowBake::uploadIncHeights(uint32_t par) {
     mc2_hitch2::Scope heightsScope("shadow.inc.heightUpload");
+    const VkDeviceSize bytes = heights_.size() * sizeof(float);
+    // PERF-03.3 S2: a height change (a crater) keeps the grid's size, so the parity's copy is rewritten in place: this parity's previous batch has
+    // retired (the island waited this parity's fence before recording; the in-place incParams_/incInstances_ slices rely on the same guarantee).
+    // A fresh allocation on every height change was a VMA allocation plus a first touch of new memory on the frame (the 80-100 ms first-touch cost
+    // ensureIncremental moved behind the loading screen came back on each crater). Same bytes, same buffer contents: the bake is unchanged.
+    if (incHeights_[par] && incHeightsBytes_[par] == bytes) {
+        mc2_hitch2::Scope inPlaceScope("shadow.inc.heightInPlace");
+        if (!incHeights_[par].upload(heights_.data(), bytes)) return false;
+        incHeightsGen_[par] = heightsGen_;
+        return true;
+    }
     // Built beside the parity's current copy and swapped in on success: a refused allocation or upload leaves the copy (and its generation) as they were.
     OwnedBuffer fresh;
-    if (!makeGpuReadBuffer(fresh, allocator_, device_, heights_.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights") ||
-        !fresh.upload(heights_.data(), heights_.size() * sizeof(float))) return false;
+    if (!makeGpuReadBuffer(fresh, allocator_, device_, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights") ||
+        !fresh.upload(heights_.data(), bytes)) return false;
     incHeights_[par] = std::move(fresh);
+    incHeightsBytes_[par] = bytes;
     incHeightsGen_[par] = heightsGen_;
     return true;
 }
@@ -1459,6 +1530,7 @@ void ShadowBake::retireIncremental(uint64_t epoch) {
 void ShadowBake::releaseIncremental() {
     incParams_.reset(); incCasterUbo_.reset(); incPass_.reset(); incInstances_.reset();
     for (auto& heights : incHeights_) heights.reset();
+    for (auto& b : incHeightsBytes_) b = 0;
     for (auto& gen : incHeightsGen_) gen = 0;
     for (auto& used : incQueryUsed_) used = false;
 }
@@ -1602,46 +1674,85 @@ bool ShadowBake::recordObjectMap(VkCommandBuffer cb, const ShadowBakeInputs& in,
     // The mesh is world-space positions and the rows are light-basis boxes: only a height edit or a sun (basis) change invalidates them. A caster-top change
     // only moves the object window (the matrix), which the pass re-uploads; rebuilding the 2.4 M-index mesh for it cost 32 ms at mission start.
     const bool sameBasis = terrainRowsBasis_.toward.x == basis_.toward.x && terrainRowsBasis_.toward.y == basis_.toward.y && terrainRowsBasis_.toward.z == basis_.toward.z;
-    if (terrainIndexCount_ == 0 || objectHeightVersion_ != store->heightVersion() || !sameBasis) {
+    const bool heightsStale = terrainIndexCount_ == 0 || objectHeightVersion_ != store->heightVersion();
+    if (heightsStale || !sameBasis) {
         const bool visual = terrainVisualDisplaceGateOn() && !store->visualHeight().empty() && store->visualSide() == (store->mapSide() - 1) * 4 + 1;
         const int side = visual ? store->visualSide() : store->mapSide();
-        const auto height = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), side, side - 1,
-                                                   visual, store->height(), terrainVisualDisplaceFarParam());
-        const float spacing = visual ? 32.0f : mc2shadow::kWorldUnitsPerVertex;
-        std::vector<float> positions(static_cast<size_t>(side) * side * 3);
-        for (int ay = 0; ay < side; ++ay)
-            for (int ax = 0; ax < side; ++ax) {
-                const size_t v = static_cast<size_t>(ax) + static_cast<size_t>(ay) * side;
-                positions[v * 3 + 0] = static_cast<float>(ax) * spacing - halfMap_;
-                positions[v * 3 + 1] = halfMap_ - static_cast<float>(ay) * spacing;
-                positions[v * 3 + 2] = height[v];
+        const std::span<const float> raw = visual ? std::span<const float>(store->visualHeight()) : std::span<const float>();
+        // PERF-03.3 S5: a height edit patches the retained mesh mirror (the changed vertices and flipped diagonals) and uploads just those byte ranges in
+        // place; the full rebuild (positions, a 2.4 M-entry index list, two fresh GPU buffers) cost 31-47 ms on a crater's frame. Same bytes either way.
+        const bool canPatch = terrainIndexCount_ != 0 && terrainMesh_.side == side && terrainMesh_.visual == visual && terrainVbo_ && terrainIbo_ &&
+                              terrainMesh_.positions.size() == static_cast<size_t>(side) * side * 3;
+        int rowLo = 0, rowHi = -1;   // the row boxes to rebuild (all of them when rowHi < 0 and !patched)
+        bool patched = false, rowsFromMirror = false;
+        if (heightsStale) {
+            mc2_hitch2::Scope objHeights("shadow.obj.heights");
+            // The dirty path's grid is this very field (same source, side and blend) when it was read at this height version: share it.
+            const float blend = terrainVisualDisplaceFarParam();
+            const HeightStamp stamp{store->heightGeneration(), store->visualHeightVersion(), side, visual, blend};
+            const size_t plane = static_cast<size_t>(side) * side;
+            std::vector<float> ownHeight;
+            std::span<const float> height;
+            if (stamp == heightsStamp_ && readHeightVersion_ == store->heightVersion() && heights_.size() == plane * 2) height = std::span<const float>(heights_.data(), plane);
+            else {
+                ownHeight = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), side, side - 1, visual, store->height(), blend);
+                height = ownHeight;
             }
-        std::vector<uint32_t> indices;
-        indices.reserve(static_cast<size_t>(side - 1) * (side - 1) * 6);
-        for (int ay = 0; ay < side - 1; ++ay)
-            for (int ax = 0; ax < side - 1; ++ax) {
-                const uint32_t v0 = static_cast<uint32_t>(ax + ay * side), v1 = v0 + 1, v3 = v0 + static_cast<uint32_t>(side), v2 = v3 + 1;
-                const auto& raw = store->visualHeight();
-                const bool trBl = visual && mc2terrain::quadSplitsTrBl(raw[v0], raw[v1], raw[v3], raw[v2]);
-                if (visual ? !trBl : (ax & 1) == (ay & 1)) indices.insert(indices.end(), {v0, v1, v2, v0, v2, v3});
-                else                      indices.insert(indices.end(), {v0, v1, v3, v1, v2, v3});
+            objHeights.end();
+            // Only the claimed patches' texels differ from the mirror when nothing else moved since it was patched.
+            const bool meshRegion = canPatch && stamp == meshStamp_ && meshEdits_.exactFor(store->patchSerial());
+            const mc2shadow::TexelRect meshRect = meshRegion && meshEdits_.any ?
+                mc2shadow::heightPatchTexels(meshEdits_.x0, meshEdits_.y0, meshEdits_.x1, meshEdits_.y1, side, visual) : mc2shadow::TexelRect{0, 0, -1, -1};
+            meshStamp_ = stamp;
+            meshEdits_.reset(store->patchSerial());
+            if (canPatch) {
+                mc2_hitch2::Scope objPatch("shadow.obj.patch");
+                const mc2shadow::ObjectMeshDelta d = mc2shadow::patchObjectMesh(terrainMesh_, height, raw, meshRegion ? &meshRect : nullptr);
+                objPatch.end();
+                mc2_hitch2::Scope objUpload("shadow.obj.upload");
+                if (d.vtxHi > 0 && !terrainVbo_.upload(terrainMesh_.positions.data() + d.vtxLo * 3, (d.vtxHi - d.vtxLo) * 3 * sizeof(float), d.vtxLo * 3 * sizeof(float))) {
+                    terrainIndexCount_ = 0;
+                    blog("object map terrain vertex patch failed.");
+                    return false;
+                }
+                if (d.quadHi > 0 && !terrainIbo_.upload(terrainMesh_.indices.data() + d.quadLo * 6, (d.quadHi - d.quadLo) * 6 * sizeof(uint32_t), d.quadLo * 6 * sizeof(uint32_t))) {
+                    terrainIndexCount_ = 0;
+                    blog("object map terrain index patch failed.");
+                    return false;
+                }
+                patched = true;
+                rowsFromMirror = true;
+                rowLo = d.rowLo; rowHi = d.rowHi;
+            } else {
+                mc2_hitch2::Scope objBuild("shadow.obj.build");
+                mc2shadow::buildObjectMesh(terrainMesh_, height, side, visual ? 32.0f : mc2shadow::kWorldUnitsPerVertex, halfMap_, visual, raw);
+                if (!terrainVbo_.createFilled(allocator_, device_, terrainMesh_.positions.data(), terrainMesh_.positions.size() * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "shadow.bake.terrainVbo") ||
+                    !terrainIbo_.createFilled(allocator_, device_, terrainMesh_.indices.data(), terrainMesh_.indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, "shadow.bake.terrainIbo")) {
+                    terrainIndexCount_ = 0;
+                    blog("object map terrain mesh failed.");
+                    return false;
+                }
+                terrainIndexCount_ = static_cast<uint32_t>(terrainMesh_.indices.size());
+                rowsFromMirror = true;
             }
-        if (!terrainVbo_.createFilled(allocator_, device_, positions.data(), positions.size() * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "shadow.bake.terrainVbo") ||
-            !terrainIbo_.createFilled(allocator_, device_, indices.data(), indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, "shadow.bake.terrainIbo")) {
-            blog("object map terrain mesh failed.");
-            return false;
-        }
-        terrainIndexCount_ = static_cast<uint32_t>(indices.size());
-        terrainRows_.clear();
-        for (int y = 0; y < side - 1; ++y) {
-            mc2shadow::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-            for (int row = y; row <= y + 1; ++row) for (int x = 0; x < side; ++x) {
-                const size_t v = static_cast<size_t>(x + row * side) * 3;
-                lo.x = (std::min)(lo.x, positions[v]); hi.x = (std::max)(hi.x, positions[v]);
-                lo.y = (std::min)(lo.y, positions[v + 1]); hi.y = (std::max)(hi.y, positions[v + 1]);
-                lo.z = (std::min)(lo.z, positions[v + 2]); hi.z = (std::max)(hi.z, positions[v + 2]);
+        } else rowsFromMirror = true;   // only the light basis moved: the mirror is current, re-box every row
+        if (rowsFromMirror) {
+            mc2_hitch2::Scope objRows("shadow.obj.rows");
+            const int rows = side - 1;
+            if (patched && sameBasis && terrainRows_.size() == static_cast<size_t>(rows)) {
+                for (int y = rowLo; y <= rowHi; ++y) {
+                    mc2shadow::Vec3 lo, hi;
+                    mc2shadow::objectRowBounds(terrainMesh_, y, lo, hi);
+                    terrainRows_[static_cast<size_t>(y)] = mc2shadow::lightBox(basis_, lo, hi);
+                }
+            } else {
+                terrainRows_.clear();
+                for (int y = 0; y < rows; ++y) {
+                    mc2shadow::Vec3 lo, hi;
+                    mc2shadow::objectRowBounds(terrainMesh_, y, lo, hi);
+                    terrainRows_.push_back(mc2shadow::lightBox(basis_, lo, hi));
+                }
             }
-            terrainRows_.push_back(mc2shadow::lightBox(basis_, lo, hi));
         }
         objectHeightVersion_ = store->heightVersion();
         terrainRowsBasis_ = basis_;

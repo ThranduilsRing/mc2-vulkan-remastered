@@ -17,10 +17,21 @@
 #include "Gates/gate_cold.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <string>
+#include "save_staged.h"
+#include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 #include <string_view>
+#include "Gates/preferences_values.h"
 
 void DEBUGWINS_print (mc2::czstring s, long window = 0);
 
+// GAMEPLAY-18.6: a career contract is settled only in the main menu's career window (CareerPreview) or by the MC2_BOOT_CAREER hook.
+// With neither, the debrief and the return to the menu are skipped: the contract stays as saved and the campaign flow is the stock one,
+// so a contract is never left at debrief with no settle in reach.
+static bool careerSettleReachable()
+{
+	return mc2::options::runtimePreferences().careerPreview || !mc2::gate::str<"MC2_BOOT_CAREER">().empty();
+}
 
 //----------------------------------------------------------------------------------
 //class Logistics
@@ -149,6 +160,10 @@ void Logistics::start (long startMode)
 				missionResults = std::make_unique_for_overwrite<MissionResults>();
 				missionResults->init();
 			}
+			// GAMEPLAY-18.6 (career B3): a deployed career contract is debriefed by every single-player mission end (a win, a loss, an
+			// abort), before the campaign's own completion below; a non-career game has no deployed contract and nothing happens.
+			if ( !MPlayer && careerSettleReachable() )
+				LogisticsData::instance->careerDebrief( scenarioResult == mis_PLAYER_WIN_BIG );
 
 			if ( scenarioResult == mis_PLAYER_WIN_BIG || MPlayer )
 			{
@@ -177,8 +192,12 @@ void Logistics::start (long startMode)
 					FullPathFileName path;
 					path.init( savePath, tmp, ".fit" );
 					FitIniFile file;
-					file.create( path );
-					LogisticsData::instance->save(file);
+					mc2::saveStaged( std::string( path ),
+						[&]( const auto& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
+						[&]() { return LogisticsData::instance->save( file ); },
+						[&]() { file.close(); return !file.writeFailed(); },
+						[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+						[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
 					active = true;
 				}
 				else if ( LogisticsData::instance->isSingleMission() && !MPlayer )
@@ -298,7 +317,7 @@ long Logistics::update (void)
 	if ( bMovie )
 	{
 		userInput->mouseOff();
-		if (userInput->getKeyDown(KEY_SPACE) || userInput->getKeyDown(KEY_ESCAPE) || userInput->getKeyDown(KEY_LMOUSE))
+		if (movieSkip.update(userInput->getKeyDown(KEY_SPACE) || userInput->getKeyDown(KEY_ESCAPE) || userInput->getKeyDown(KEY_LMOUSE)))
 		{
 			bMovie->stop();
 		}
@@ -329,6 +348,7 @@ long Logistics::update (void)
 				movieRect.bottom = Environment.screenHeight;
 
 				bMovie = std::make_unique_for_overwrite<MC2Movie>();
+				movieSkip.reset();	// the held key that skipped cinema5 must not also skip the credits
 				bMovie->init(path,movieRect,true);
 				soundSystem->playDigitalMusic(33);
 			}
@@ -356,7 +376,7 @@ long Logistics::update (void)
 		if ( missionResults )
 			missionResults->update();
 
-		if ( missionResults->isDone() )
+		if ( missionResults && missionResults->isDone() )
 		{
 			missionResults->end();
 			if ( !justStartMission && !MPlayer )
@@ -393,7 +413,11 @@ long Logistics::update (void)
 							playFullScreenVideo( videoName.c_str() );
 						}
 					}
-				
+					// GAMEPLAY-18.6 (career B3): a career contract's mission returns to the main menu, where the career window settles
+					// the contract and offers the next one; the campaign's own next-mission logistics wait for that launch.
+					if ( LogisticsData::instance->career.phase == mc2::career::Phase::debrief && careerSettleReachable() )
+						missionBegin->beginSplash();
+
 			}
 			else if ( MPlayer )
 			{

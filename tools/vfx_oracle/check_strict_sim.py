@@ -42,7 +42,9 @@ def main(argv=None) -> int:
     result = check(base, [sim.load_simid(str(path)) for path in args.logs])
     if not base.get("seed") or any(sim._seed(str(path)) != base["seed"] for path in args.logs):
         result["failures"].append("missing or mismatched mission seed")
-    if base.get("data_fingerprint") != sim.data_fingerprint(install):
+    fingerprint = sim.data_fingerprint(install)
+    pinned = base.get("data_fingerprint")
+    if not pinned or sim.fingerprint_mismatch(pinned, fingerprint) or fingerprint.get("problems") != pinned.get("problems"):
         result["failures"].append("missing or mismatched installed data fingerprint")
     result["accepted"] = not result["failures"]
     print(json.dumps(result, indent=2))

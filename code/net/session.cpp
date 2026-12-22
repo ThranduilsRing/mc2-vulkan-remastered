@@ -39,7 +39,7 @@ void fields(save::Archive& a, std::uint32_t& tag, std::uint32_t& version, Identi
     std::vector<std::uint8_t> name(id.mission.begin(), id.mission.end());
     a.sequence(name, 128);
     if (a.reading()) id.mission.assign(name.begin(), name.end());
-    a(id.seed, id.syncData);
+    a(id.roster, id.seed, id.syncData);
     a.sequence(id.components, 256, [](save::Archive& archive, Identity::Component& component) {
         std::vector<std::uint8_t> name(component.name.begin(), component.name.end());
         archive.sequence(name, 128);
@@ -87,6 +87,7 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
     }
     if (remote.mission != local.mission) return "mission mismatch";
     if (remote.seed != local.seed) return "seed mismatch";
+    if (remote.roster != local.roster) return "MP roster mismatch"; // --mp-roster must match: it sets the initial mover population
     return {};
 }
 std::uint32_t delayForRtt(std::uint32_t rtt, std::uint32_t jitter) {

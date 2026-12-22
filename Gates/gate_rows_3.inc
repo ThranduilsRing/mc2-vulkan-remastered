@@ -19,7 +19,6 @@ P("MC2_SHADOW_MOVER_SAMPLES", Int, 32, "post", "", "Spatial mover-shadow filter 
 // its enum value (58).
 L(Presence, "MC2_SHOT_RESULTS", Bool, false, "code", "", "", verified),
 G("MC2_SHOT_SCREEN", String, "", "code", "", "Proof tool: screenshot a front-end screen (<id>[@N]: campaign_missions, logistics, mechbay, ...) after N settled frames, then exit.", passthrough | verified),
-G("MC2_SIM_EARLY_KICK", Bool, false, "code", "", "SIM-OFFPATH-2: start the banked sim tick before DrawScreen so it overlaps draw recording (needs MC2_SIM_OVERLAP); off = the tick starts after recording.", passthrough | verified),
 G("MC2_SIM_FAULT_INJECT", Int, 0, "code", "", "Test-only crash-bundle fault injection: 1 worker throw, 2 worker invalid-parameter, 3 hard overlap violation; 0 = off.", clampRange(0, 3) | passthrough | registry(Trace, "MC2_SIM_FAULT_INJECT", -1, false) | verified),
 // ── SIM-IDENTITY-HASH-1 ────────────────────────────────────────────────
 // Per-sim-frame world-state hash (mover positions / orientations / gesture
@@ -127,6 +126,8 @@ L(DefOnAtoiNZ, "MC2_TACTIC_WEIGHTS", Bool, true, "code", "", "TACTIC-WEIGHTS-A: 
 // TERRAIN-CACHE-PROTO: prototype under A/B review, default off (GameOS/gameos/vulkan_terrain_cache.h).
 P("MC2_TERRAIN_CACHE", Int, 1, "terrain", "", "World-space terrain material cache (0 off, 1 on, 2 on with a level tint).", clampRange(0, 2) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_DETAIL", Int, 2, "terrain", "", "TERRAIN-CACHE-PROTO: near detail: 0 cached only, 1 live high-pass, 2 live normal and material AO.", clampRange(0, 2) | passthrough | verified),
+P("MC2_TERRAIN_CACHE_L1_MUL", Int, 4, "terrain", "", "TERRAIN-CACHE-PROTO: level 1 texel as a multiple of the finest texel (4 = prior; lower = finer ground detail beyond the near window).", clampRange(1, 8) | passthrough | verified),
+P("MC2_TERRAIN_CACHE_LIVE_REACH", Int, 2, "terrain", "", "TERRAIN-CACHE-PROTO: live detail reach: 0 finest texel only, 1 to level 1 (LOD1 chunks), 2 to level 2 (LOD2 too, default); fades at the edge.", clampRange(0, 2) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_TEXEL", Int, 50, "terrain", "", "TERRAIN-CACHE-PROTO: finest cache texel in 1/100 world unit.", clampRange(12, 400) | passthrough | verified),
 // GATE-REGISTRATION-BACKFILL-1 (terrain-V2 catch-up): register terrain-V2
 // arc gates flagged UNREGISTERED by check-new-gates / check-env-registry.
@@ -137,6 +138,7 @@ L(Lead0, "MC2_TERRAIN_CONTROLMAP", Bool, false, "terrain", "", "TERRAIN-CONTROLM
 P("MC2_TERRAIN_CONTROLMAP_ALBEDO_STRENGTH", Float, 0.0, "terrain", "", "", passthrough | verified),  // default not derivable from the tree
 // history: docs/gate-history.md#MC2_TERRAIN_CONTROLMAP_FILE
 G("MC2_TERRAIN_CONTROLMAP_FILE", String, "", "terrain", "", "TERRAIN-CONTROLMAP-SAMPLE-1: override the control-map sidecar path (default data/missions/<stem>.beauty/control_map.png).", passthrough | registry(Feature, "MC2_TERRAIN_CONTROLMAP_FILE", -1, false) | verified),
+L(Lead0Kill, "MC2_TERRAIN_DEPTH_PREPASS", Bool, true, "terrain", "2027-03-16", "PERF-54 A1: terrain depth-only pre-pass, then the colour pass at depth EQUAL with no depth write. Default on; MC2_TERRAIN_DEPTH_PREPASS=0 opts out.", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_INDIRECT", Bool, true, "terrain", "", "", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_INDIRECT_MINE", Bool, true, "terrain", "", "", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_LIGHTING_GPU", Bool, true, "terrain", "", "", passthrough | verified),

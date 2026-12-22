@@ -21,6 +21,9 @@ def _never_run_a_real_gc(monkeypatch):
     monkeypatch.setattr(wd, "run", lambda argv, timeout, cwd=None: (0, "[lane_slot] gc freed 0.00 GB in 0 dirs"))
     import proof_gc   # tick also wires the daily proofs sweep: never start the real detached one
     monkeypatch.setattr(proof_gc, "_spawn_detached", lambda argv: type("P", (), {"pid": 1})())
+    # tick also wires the real dispatcher: fixture slot rows carry no branch/claim, so act_dispatch hands None and the dispatcher would read
+    # the LIVE lane_slot pool (12-17 18:50 fix); dispatch is tested in test_dispatch.py with injected hooks
+    monkeypatch.setenv("MC2_CW_DISPATCH", "0")
 
 
 def test_tick_with_injected_fault_toasts_and_writes_alarm_line_and_page(tmp_path, monkeypatch):
@@ -195,8 +198,8 @@ def test_install_gc_runs_every_30_min_or_at_once_when_g_is_low(tmp_path):
     ok, txt = wd.act_install_gc(p, NOW, free_gb=200, runner=runner)
     assert ok and "freed 41.25 GB in 5 dirs" in txt and len(runs) == 1
     assert wd.act_install_gc(p, NOW + 600, free_gb=200, runner=runner) == (None, "install gc lease held")        # 30 min lease
-    assert wd.act_install_gc(p, NOW + 100, free_gb=79, runner=runner) == (None, "install gc lease held")         # low-disk still spaced 5 min
-    ok, txt = wd.act_install_gc(p, NOW + 301, free_gb=79, runner=runner)                                         # low G: ignores the 30 min lease
+    assert wd.act_install_gc(p, NOW + 100, free_gb=34, runner=runner) == (None, "install gc lease held")         # low-disk still spaced 5 min
+    ok, txt = wd.act_install_gc(p, NOW + 301, free_gb=34, runner=runner)                                         # low installs drive (F:, under 35) ignores the 30 min lease
     assert ok and "low-disk trigger" in txt and len(runs) == 2
     assert wd.act_install_gc(p, NOW + 2200, free_gb=200, runner=runner)[0] and len(runs) == 3
 
@@ -273,3 +276,16 @@ def test_service_action_table_covers_every_watchdog_default_action():
     service = re.search(r"actions=\{(.*?)\}, notify=", cw_src, re.S).group(1)
     keys = lambda text: set(re.findall(r'"(\w+)":\s*(?:lambda|wd\.act_|act_)', text))  # noqa: E731
     assert keys(default) and keys(default) <= keys(service), keys(default) - keys(service)
+
+
+def test_service_readings_carry_the_build_ledger(tmp_path, monkeypatch):
+    """12-17: the service builds its own readings (not watchdog.collect); without `builds` the deployed ClaudeWatch never raises build_unexplained."""
+    import build_ledger
+    t = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(NOW - 60))
+    build_ledger.record({"time": t, "tree": "A:/Games/mc2-slot07/build64-ninja", "kind": "cold", "wall_s": 700}, tmp_path / "state" / "build-ledger.csv")
+    for name in ("collect_drives", "collect_orch", "collect_hb"):
+        monkeypatch.setattr(wd, name, lambda *a, **k: {} if name == "collect_drives" else None)
+    w = cw.Watch(str(tmp_path), notifier=lambda l: None)
+    w.heavy, w.heavy_at = {}, NOW   # skip the heavy (box/slots/main_red) readings
+    rd = w.readings(NOW)
+    assert [r["tree"] for r in rd["builds"]["rows"]] == ["A:/Games/mc2-slot07/build64-ninja"]

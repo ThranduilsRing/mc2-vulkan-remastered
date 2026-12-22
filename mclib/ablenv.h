@@ -13,6 +13,7 @@
 #include "mc2_czstring.h"
 #include<stdio.h>
 #include<memory>
+#include "abl_bounds.h"
 
 #ifndef DABLENV_H
 #include"dablenv.h"
@@ -166,9 +167,7 @@ class ABLModule {
 		unsigned long*			orderCallFlags;
 		StackItem				returnVal;
 		bool					initCalled;
-		bool runtimeFailed = false;
-		std::string lastRuntimeError;
-		unsigned runtimeErrorRepeats = 0;
+		abl::RuntimeQuarantine quarantine;
 		long stopAfterRuntimeError(mc2::czstring message);
 		SymTableNodePtr			prevState;
 		SymTableNodePtr			state;

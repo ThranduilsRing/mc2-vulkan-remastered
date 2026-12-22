@@ -1,5 +1,5 @@
 // tests/unit/test_hzb_cull_reference.cpp
-// Pins the CPU reference of shaders/vulkan/hzb_cull.comp (RenderCore/hzb_prop_bounds.h: project_prop + hzb_hidden)
+// Pins the CPU reference of shaders/vulkan/hzb_cull.comp.slang (RenderCore/hzb_prop_bounds.h: project_prop + hzb_hidden)
 // on synthetic reverse-Z pyramids. Every case states the expected keep bit (keep = drawn, hidden = culled).
 // The runtime [CULL_PARITY v1] check compares the GPU mask with this same reference, so these cases are its oracle.
 #include "doctest.h"
@@ -163,7 +163,7 @@ TEST_CASE("hzb ref: offscreen rejection encloses leaf sway") {
     Mat perspective = m; perspective.m[3] = -1.0f; perspective.m[15] = 2.0f;
     CHECK(mc2hzb::project_prop(inst, perspective.m, 0, bounds, W, H, LEVELS).keep == 1);
     const mc2hzb::PropBounds inside[1] = {boxNdc(.1f, .2f, 0, .2f)};
-    perspective = m; perspective.m[3] = 1.0f; perspective.m[15] = .5f;
+    perspective = m; perspective.m[3] = 1.0f; perspective.m[15] = 5.0f; // w - pad stays positive: the sway envelope is bounded
     CHECK(mc2hzb::project_prop(inst, perspective.m, 0, inside, W, H, LEVELS).keep == 0); // unchanged HZB path
 }
 
@@ -370,4 +370,26 @@ TEST_CASE("hzb pyramid: skip decision is per extent, pass count excludes level 0
     CHECK(mc2hzb::pyramid_pass_count(1) == 0);
     CHECK(mc2hzb::pyramid_pass_count(2) == 1);
     CHECK(mc2hzb::pyramid_pass_count(12) == 11);
+}
+
+TEST_CASE("hzb ref: leaf sway envelope widens the HZB box and nearest depth") {
+    // Small x/y/z scales so the sway pad (1.5 * |col0| + 0.9 * |col1|) is a few pixels and ~0.03 of depth.
+    Mat m{}; m.m[0] = 0.05f; m.m[5] = 0.05f; m.m[15] = 1; m.m[2] = 0.02f; m.m[2 * 4 + 2] = 0.02f; m.m[3 * 4 + 2] = 0.5f;
+    mc2hzb::PropBounds b{}; b.lo[0] = -4; b.hi[0] = -2; b.lo[1] = 0; b.hi[1] = 0; b.lo[2] = 2; b.hi[2] = 4; b.valid = true;
+    const mc2hzb::PropBounds bounds[1] = {b};
+    auto rest = identityInstance();
+    auto sway = rest; sway.flags |= 4u;
+    const auto pr = mc2hzb::project_prop(rest, m.m, 0, bounds, W, H, LEVELS);
+    const auto ps = mc2hzb::project_prop(sway, m.m, 0, bounds, W, H, LEVELS);
+    REQUIRE(pr.keep == 0);
+    REQUIRE(ps.keep == 0);
+    CHECK(ps.nearest > pr.nearest);   // swayed depth reaches nearer than the rest box
+    CHECK(ps.pixels[0] < pr.pixels[0]);
+    CHECK(ps.pixels[1] < pr.pixels[1]);
+    CHECK(ps.pixels[2] > pr.pixels[2]);
+    CHECK(ps.pixels[3] > pr.pixels[3]);
+    // Wall between the rest depth (0.58) and the swayed depth (~0.61): the rest box is hidden, the swayed prop must be kept.
+    Pyramid wall(0.595f);
+    CHECK(hidden(pr, wall));
+    CHECK_FALSE(hidden(ps, wall));
 }

@@ -88,3 +88,34 @@ def test_scripted_exit_requires_complete_clean_exit_and_image(tmp_path, monkeypa
     monkeypatch.setattr(nofocus, "spawn", spawn)
     assert ss.run(exe, "mainmenu", tmp_path / "out",
                   declared={"MC2_UI_SCRIPT": "exercise.script"}, show_window=False) == expected
+
+
+def _tga32(path, pixels, itype=2, w=None, rle=None):
+    """32-bit TGA; pixels = list of (b, g, r, a); rle = raw packet bytes replacing the pixel data."""
+    n = w or len(pixels)
+    hdr = bytes([0, 0, itype]) + bytes(9) + struct.pack("<HH", n, 1) + bytes([32, 8])
+    body = rle if rle is not None else b"".join(bytes(p) for p in pixels)
+    path.write_bytes(hdr + body)
+
+
+def test_black_tga_with_opaque_alpha_is_black(tmp_path):
+    # 806 #60: the old stride-7 byte sample landed on the alpha byte (offset 7 = pixel 1 channel 3) of (0,0,0,255) pixels.
+    _tga32(tmp_path / "a.tga", [(0, 0, 0, 255)] * 64)
+    assert ss.tga_is_black(tmp_path / "a.tga")
+    _tga32(tmp_path / "b.tga", [(0, 0, 0, 255)] * 63 + [(0, 0, 9, 255)])
+    assert not ss.tga_is_black(tmp_path / "b.tga")
+
+
+def test_black_rle_tga_ignores_packet_headers(tmp_path):
+    # one RLE packet header 0x80|63 (non-zero) repeating a black opaque pixel
+    _tga32(tmp_path / "r.tga", [], itype=10, w=64, rle=bytes([0x80 | 63, 0, 0, 0, 255]))
+    assert ss.tga_is_black(tmp_path / "r.tga")
+    _tga32(tmp_path / "s.tga", [], itype=10, w=64, rle=bytes([0x80 | 62, 0, 0, 0, 255, 0x00, 0, 0, 5, 255]))
+    assert not ss.tga_is_black(tmp_path / "s.tga")
+
+
+def test_truncated_or_unsupported_tga_is_rejected(tmp_path):
+    _tga32(tmp_path / "t.tga", [(9, 9, 9, 255)] * 4, w=64)   # header says 64 pixels, 4 present
+    assert ss.tga_is_black(tmp_path / "t.tga")
+    (tmp_path / "u.tga").write_bytes(bytes([0, 0, 3]) + bytes(9) + struct.pack("<HH", 2, 1) + bytes([8, 0]) + bytes([200, 200]))
+    assert ss.tga_is_black(tmp_path / "u.tga")

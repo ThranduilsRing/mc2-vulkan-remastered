@@ -9,7 +9,11 @@
 #include "RenderCore/DisplayFit.h"
 #include "gos_render.h"
 #include <SDL3/SDL.h>
+#include <string>
 #include <vector>
+#include "gos_display_pick.h"
+#include "early_cfg.h"
+#include "vulkan_context.h"   // setPreferredDeviceUuid
 
 
 // Set the DPI policy before SDL starts the video subsystem, which applies it to the process.
@@ -142,95 +146,59 @@ void initResolutionFromConfig() {
     // legacy 2D HUD's layout correct; that was a stopgap for the pre-ImGui HUD
     // and is retired now that the defs/ImGui UI drives real-resolution layout.
     {
-        const bool envW = mc2::gate::isSet<"MC2_WIDTH">();
-        const bool envH = mc2::gate::isSet<"MC2_HEIGHT">();
-        if (envW && mc2::gate::get<"MC2_WIDTH">() > 0)
-            Environment.screenWidth = mc2::gate::get<"MC2_WIDTH">();
-        if (envH && mc2::gate::get<"MC2_HEIGHT">() > 0)
-            Environment.screenHeight = mc2::gate::get<"MC2_HEIGHT">();
+        const int envW = mc2::gate::isSet<"MC2_WIDTH">() ? mc2::gate::get<"MC2_WIDTH">() : 0;
+        const int envH = mc2::gate::isSet<"MC2_HEIGHT">() ? mc2::gate::get<"MC2_HEIGHT">() : 0;
+        const bool envSize = mc2::gate::isSet<"MC2_WIDTH">() || mc2::gate::isSet<"MC2_HEIGHT">();
 
-        // If no env override, try options.cfg.
-        if (!envW && !envH)
+        // options.cfg is always read: the size override only replaces the size, never the saved devices, monitor or fullscreen.
+        mc2::earlycfg::StartupCfg cfg;
+        bool haveCfg = false;
+        if (FILE* f = std::fopen(mc2::net::userFile("options.cfg").c_str(), "r"))
         {
-            FILE* f = std::fopen(mc2::net::userFile("options.cfg").c_str(), "r");
-            if (f)
+            std::string text;
+            char buf[4096];
+            size_t n;
+            while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, n);
+            std::fclose(f);
+            cfg = mc2::earlycfg::parseStartup(text);
+            haveCfg = true;
+            if (!cfg.gpuUuid.empty()) mc2vk::setPreferredDeviceUuid(cfg.gpuUuid);   // the Video card the player picked, read when the device is chosen
+            mc2::earlycfg::g_audioDevice = cfg.audioDevice;
+        }
+        mc2::earlycfg::applySizeOverride(Environment.screenWidth, Environment.screenHeight, cfg, envW, envH);
+        if (cfg.fullscreenSet) Environment.fullScreen = cfg.fullscreen ? 1 : 0;
+
+        // The displays are listed on every interactive start, with or without an options.cfg, so the Monitor selector always has them.
+        // A saved size the display cannot show (4096x2160 on a 3840x2160 desktop) runs at the largest size that fits (unless MC2_WIDTH/HEIGHT
+        // chose the size). options.cfg is left alone; only the options screen's Save writes it.
+        if (!gos_UnattendedRunRequested() && !SmokeMode::state().enabled && !SmokeMode::state().headless &&
+            SDL_InitSubSystem(SDL_INIT_VIDEO))
+        {
             {
-                char line[256];
-                bool inBlock = false;
-                int foundW = 0, foundH = 0;
-                bool foundFS = false;
-                bool fullscreenVal = false;
-
-                while (std::fgets(line, sizeof(line), f))
                 {
-                    // Strip CR/LF
-                    char* nl = std::strrchr(line, '\n');
-                    if (nl) *nl = '\0';
-                    nl = std::strrchr(line, '\r');
-                    if (nl) *nl = '\0';
-
-                    if (std::strstr(line, "[MechCommander2]"))
+                    const std::string& monitorWanted = cfg.monitor;   // a display label, empty = primary
+                    // The display the window opens on: the saved Monitor label, else the primary display.
+                    SDL_DisplayID chosenDisplay = SDL_GetPrimaryDisplay();
                     {
-                        inBlock = true;
-                        continue;
+                        int nDisp = 0;
+                        SDL_DisplayID* ids = SDL_GetDisplays(&nDisp);
+                        std::vector<std::string> names;
+                        for (int i = 0; ids && i < nDisp; ++i)
+                        {
+                            const char* n = SDL_GetDisplayName(ids[i]);
+                            names.emplace_back(n ? n : "");
+                        }
+                        names = mc2::displaypick::labels(names);   // identical monitors get "#2", "#3" so a saved choice names one display
+                        const auto mp = mc2::displaypick::pick(names, monitorWanted);
+                        if (mp.index >= 0) chosenDisplay = ids[mp.index];
+                        else if (mp.fellBack)
+                            mc2::fmt::print_out("[MONITOR] saved display \"{}\" is not attached; using the primary display (options.cfg unchanged)\n", monitorWanted);
+                        mc2::displaypick::g_displayNames = names;
+                        mc2::displaypick::g_chosenDisplayId = static_cast<unsigned>(chosenDisplay);
+                        SDL_free(ids);
                     }
-                    // Any new block ends the section we want
-                    if (inBlock && line[0] == '[')
-                        break;
-                    if (!inBlock)
-                        continue;
-
-                    // Lines look like: "lg ResolutionX = 1920"
-                    const char* eq = std::strchr(line, '=');
-                    if (!eq)
-                        continue;
-
-                    char key[64] = {};
-                    // Copy everything before '=' and find the last word (the key name)
-                    std::ptrdiff_t beforeEq = eq - line;
-                    if (beforeEq <= 0 || beforeEq >= 63)
-                        continue;
-                    char before[64] = {};
-                    std::strncpy(before, line, static_cast<size_t>(beforeEq));
-
-                    // The key is the last whitespace-delimited token before '='
-                    char* tok = std::strtok(before, " \t");
-                    char* lastTok = tok;
-                    while (tok) { lastTok = tok; tok = std::strtok(nullptr, " \t"); }
-                    if (!lastTok)
-                        continue;
-
-                    const int val = std::atoi(eq + 1);
-                    if      (std::strcmp(lastTok, "ResolutionX") == 0 && val > 0) foundW = val;
-                    else if (std::strcmp(lastTok, "ResolutionY") == 0 && val > 0) foundH = val;
-                    else if (std::strcmp(lastTok, "FullScreen")  == 0)
-                    {
-                        foundFS = true;
-                        // FitIniFile booleans: "1" or "true". UI-DEFS-LOCKSTEP-
-                        // HARDEN-1 latent fix: the game itself writes
-                        // "b FullScreen = TRUE" -- match case-insensitively, or
-                        // a game-written cfg boots windowed (fullscreen=0).
-                        bool sawTrue = false;
-                        for (const char* s = eq + 1; *s && !sawTrue; ++s)
-                            sawTrue = (s[0] == 't' || s[0] == 'T') &&
-                                      (s[1] == 'r' || s[1] == 'R') &&
-                                      (s[2] == 'u' || s[2] == 'U') &&
-                                      (s[3] == 'e' || s[3] == 'E');
-                        fullscreenVal = (val != 0 || sawTrue);
-                    }
-                }
-                std::fclose(f);
-
-                if (foundW > 0) Environment.screenWidth  = foundW;
-                if (foundH > 0) Environment.screenHeight = foundH;
-
-                // A saved size the display cannot show (4096x2160 on a 3840x2160 desktop) runs at the largest size that fits.
-                // options.cfg is left alone; only the options screen's Save writes it. The window opens on the primary display.
-                if (!gos_UnattendedRunRequested() && !SmokeMode::state().enabled && !SmokeMode::state().headless &&
-                    SDL_InitSubSystem(SDL_INIT_VIDEO))
-                {
-                    const SDL_DisplayMode* dm = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
-                    if (dm && dm->w > 0 && dm->h > 0)
+                    const SDL_DisplayMode* dm = SDL_GetDesktopDisplayMode(chosenDisplay);
+                    if (!envSize && dm && dm->w > 0 && dm->h > 0)
                     {
                         // The saved size, read once: the fit test, the mode choice and the log line all use it.
                         const int savedW = Environment.screenWidth;
@@ -241,7 +209,7 @@ void initResolutionFromConfig() {
                         if (!mc2::displayfit::fits(savedW, savedH, dm->w, dm->h))
                         {
                             int nModes = 0;
-                            SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &nModes);
+                            SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(chosenDisplay, &nModes);
                             for (int i = 0; modes && i < nModes; ++i) offered.push_back({ modes[i]->w, modes[i]->h, 0 });
                             SDL_free(modes);
                         }
@@ -256,18 +224,13 @@ void initResolutionFromConfig() {
                         }
                     }
                 }
-                if (foundFS)    Environment.fullScreen   = fullscreenVal ? 1 : 0;
-
-                mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} fullscreen={:d} (from options.cfg)\n", mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight), mc2::fmt::as_i32(Environment.fullScreen));
-            }
-            else
-            {
-                mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} (options.cfg not found, using defaults)\n", mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight));
             }
         }
+        if (envSize)
+            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} (from MC2_WIDTH/MC2_HEIGHT env)\n",mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight));
+        else if (haveCfg)
+            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} fullscreen={:d} (from options.cfg)\n",mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight), mc2::fmt::as_i32(Environment.fullScreen));
         else
-        {
-            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} (from MC2_WIDTH/MC2_HEIGHT env)\n", mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight));
-        }
+            mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} (options.cfg not found, using defaults)\n",mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight));
     }
 }

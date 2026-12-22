@@ -10,6 +10,8 @@ gameTacMap.h			: Interface for the gameTacMap component.
 #ifndef TACMAP_H
 #include"tacmap.h"
 #include <memory>
+#include <vector>
+namespace mc2::alerts { struct Ping; }   // ACCESS-06 (code/alert_pings.h)
 #endif
 
 class Camera;
@@ -84,16 +86,20 @@ class GameTacMap: public TacMap
 
 	void drawSensor( const glm::vec3& pos, float radius, long color);
 	void drawBlip( const glm::vec3& pos, long color, int shape  );
+	void drawCue( const glm::vec3& pos, unsigned char relation, unsigned long color );   // ACCESS-02 IffShapes
+	const std::vector<mc2::alerts::Ping>& refreshAlertPings();   // ACCESS-06 AlertPings
+	void drawPing( const mc2::alerts::Ping& ping );
 
 	// shared blip/sensor collection (sensor towers + movers, colors by
 	// team/selection/contact) — factored verbatim from the legacy render()
 	// loops so the ImGui path draws from the SAME data (arrays sized
 	// MAX_MOVERS by the callers). Returns count.
 	int extractBlips( unsigned long* colors, unsigned long* ringColors,
-                      glm::vec3* positions, unsigned long* ranges, bool* selected );
+                      glm::vec3* positions, unsigned long* ranges, bool* selected,
+                      unsigned char* relations );
 	int collectBlips( unsigned long* colors, unsigned long* ringColors,
 					  glm::vec3* positions, unsigned long* ranges,
-					  bool* selected );
+					  bool* selected, unsigned char* relations );
 
 	const static float s_blinkLength;
 	static float		s_lastBlinkTime;

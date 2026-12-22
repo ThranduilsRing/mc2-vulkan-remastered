@@ -480,7 +480,41 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     }
 }
 
-void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree) {
+// MC2_TREE_HIDE (diagnostic): a tree LOD group whose model name contains the gate's text (case-insensitive) is not routed.
+static bool treeHideMatches(std::string_view modelName) {
+    static const std::string needle = [] {
+        std::string s = mc2::gate::str<"MC2_TREE_HIDE">();
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    }();
+    if (needle.empty() || modelName.empty()) return false;
+    std::string hay(modelName);
+    for (char& c : hay) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return hay.find(needle) != std::string::npos;
+}
+
+// Publishes a LOD group for `base`. A retry that resolved more tiers (an earlier call saw one unresolved) replaces the partial
+// group, so the chain extends and the tables keep one use per target; an equal or shorter chain changes nothing.
+static void publishLodGroup(uint32_t base, const PropLodGroup& g, bool tree) {
+    if (const auto old = s_lodGroups.find(base); old != s_lodGroups.end()) {
+        const auto& [oldBase, oldGroup] = *old;
+        if (oldGroup.count >= g.count) return;
+        for (int k = 0; k < oldGroup.count; ++k) {
+            const uint32_t target = oldGroup.target[k];
+            s_lodMembers.erase(target);
+            if (const auto uses = s_lodTargetUses.find(target); uses != s_lodTargetUses.end() && --std::get<1>(*uses) == 0) s_lodTargetUses.erase(uses);
+        }
+        s_lodGroups.erase(old);
+    }
+    s_lodGroups.emplace(base, g);
+    for (int k = 0; k < g.count; ++k) ++s_lodTargetUses[g.target[k]];
+    const int shadowTier = tree ? (std::min)(2, g.count - 1) : 0;
+    for (int k = 0; k < g.count; ++k)
+        s_lodMembers[g.target[k]] = PropLodMember{g.target[g.count - 1], static_cast<uint8_t>(k), g.target[(std::max)(k, shadowTier)]};
+}
+// Publish end.
+
+void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree, std::string_view modelName) {
     const int count = static_cast<int>(std::min(shapes.size(), distances.size()));
     if (shapes.empty() || !shapes[0] || count < 2) return;
     struct Lap {
@@ -554,14 +588,18 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
                     tris[k] += static_cast<TG_TypeShape*>(node)->GetNumTypeTriangles();
         const auto& lo = shapes[0]->minBox; const auto& hi = shapes[0]->maxBox;
         const float side = (std::max)(hi.x - lo.x, hi.z - lo.z), area = side * (hi.y - lo.y);
-        propLodApplyTriangleBudget(std::span<float>(budgeted.data(), count), std::span<const uint64_t>(tris.data(), count), area);
+        propLodApplyTriangleBudget(std::span<float>(budgeted.data(), count), std::span<const uint64_t>(tris.data(), count), area,
+            mc2::gate::get<"MC2_TREE_LOD_PX_PER_TRI">());
+        // Only an explicit MC2_TREE_LOD0_DIST caps; unset keeps every chain's authored thresholds (mod trees may author a first switch above 400).
+        propLodCapFirstSwitch(std::span<float>(budgeted.data(), count), mc2::gate::isSet<"MC2_TREE_LOD0_DIST">() ? mc2::gate::get<"MC2_TREE_LOD0_DIST">() : 0.0f);
         mc2::fmt::print_err("[TREE_LOD] budget area={} tris={} {} {} {} {} dist={} {} {} {}\n", area, mc2::fmt::as_u64(tris[0]), mc2::fmt::as_u64(tris[1]),
             mc2::fmt::as_u64(tris[2]), mc2::fmt::as_u64(tris[3]), mc2::fmt::as_u64(tris[4]), budgeted[1], budgeted[2], budgeted[3], budgeted[4]);
     }
     distances = std::span<const float>(budgeted.data(), count);
     for (size_t n = 0; n < base.size(); ++n) {
-        if (base[n] == 0xFFFFFFFFu || s_lodGroups.count(base[n])) continue;
+        if (base[n] == 0xFFFFFFFFu) continue;
         PropLodGroup g{}; g.count = 1; g.tree = tree;
+        g.hidden = treeHideMatches(modelName);
         for (int k = 0; k < kMaxPropLods; ++k) g.target[k] = base[n];
         for (int k = 1; k < count; ++k) {
             // An unusable LOD k ends the chain: farther LODs would skip it.
@@ -577,11 +615,7 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
             g.target[k] = lods[k][n]; g.dist[k] = distances[k]; g.count = k + 1;
         }
         if (g.count > 1) {
-            s_lodGroups.emplace(base[n], g);
-            for (int k = 0; k < g.count; ++k) ++s_lodTargetUses[g.target[k]];
-            const int shadowTier = tree ? (std::min)(2, g.count - 1) : 0;
-            for (int k = 0; k < g.count; ++k)
-                s_lodMembers[g.target[k]] = PropLodMember{g.target[g.count - 1], static_cast<uint8_t>(k), g.target[(std::max)(k, shadowTier)]};
+            publishLodGroup(base[n], g, tree);
             mc2::fmt::print_err("[{}] group base={} lods={} d1={} d2={} d3={} d4={} box_y={}..{}\n", tag, mc2::fmt::as_u32(base[n]), mc2::fmt::as_i32(g.count),
                 (g.dist[1]), (g.dist[2]), (g.dist[3]), (g.dist[4]), shapes[0]->minBox.y, shapes[0]->maxBox.y);
         }

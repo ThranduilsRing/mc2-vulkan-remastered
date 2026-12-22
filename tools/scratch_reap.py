@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """scratch_reap.py -- delete a lane slot's own scratch, or one legacy E:/mc2-tmp-<name> dir. Dry run unless --apply.
 
-  py -3 tools/scratch_reap.py <slot|slot05|5> [--apply]     # E:/mc2-tmp/<slotNN>/ and G:/mc2-tmp/<slotNN>/
+  py -3 tools/scratch_reap.py <slot|slot05|5> [--apply]     # <slotNN>/ under every scratch root (smoke_lib/paths.py) and E:/mc2-tmp
   py -3 tools/scratch_reap.py --legacy <path> [--apply]      # one allow-listed legacy E:/mc2-tmp-<name> dir
   py -3 tools/scratch_reap.py --legacy-list [--dry-run|--apply]   # every allow-listed legacy dir: size, owner lane, verdict
+  py -3 tools/scratch_reap.py --test-scratch [--hours 2] [--apply] # leaked test/tool temp dirs at the top of each scratch root older than --hours
 
-Deletes only: <root>/<slotNN> under the two scratch roots, or a name in LEGACY. Refuses (and prints why): anything outside those,
+Deletes only: <root>/<slotNN> under the scratch roots, or a name in LEGACY. Refuses (and prints why): anything outside those,
 the archive, owner-test-*, v0.4/v0.4c, A:/Games/mc2-opengl, a worktree, a slot with a live (registry-claimed) lane, and any tree
-holding a crashes/ dir or *.dmp/*.mdmp that is not mirrored (same name and size) under G:/mc2-crashes/.
+holding a crashes/ dir or *.dmp/*.mdmp that is not mirrored (same name and size) under E:/mc2-live/crashes/.
 Prints the bytes freed (apparent size, hardlinks counted once) and the paths it kept.
 """
 import argparse
@@ -22,9 +23,9 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 import console_child  # noqa: E402  (windowless console children; scripts/console_child.py)
 from configure_ninja import SLOT_COUNT  # noqa: E402
 
-from smoke_lib.paths import CRASH_ROOT, SCRATCH_ROOT
+from smoke_lib.paths import CRASH_ROOT, DEAD_SCRATCH_ROOT, SCRATCH_ROOT, scratch_roots
 
-ROOTS = (SCRATCH_ROOT, "E:/mc2-tmp")  # drive-path: ok PC slot scratch roots (lane-rules section 5); never run on the laptop gate
+ROOTS = (*scratch_roots(), DEAD_SCRATCH_ROOT)  # PC slot scratch roots, old ones too (lane-rules section 5); never run on the laptop gate
 ARCHIVE = "E:/mc2-archive-2026-10"  # drive-path: ok PC archive, refused as a delete target
 CRASH_MIRROR = CRASH_ROOT
 MAIN_ROOT = "A:/Games/mc2-main"  # drive-path: ok PC canonical worktree (worktree list, slot paths)
@@ -259,11 +260,61 @@ def legacy_list(apply=False, size=True):
     return total, kept
 
 
+# Leaked test/tool temp entries at the top of SCRATCH_ROOT (TEMP points there on the PC). 12-17: ~600 of them in 2 h (pytest per-pid
+# dirs, tempfile.mkdtemp tmp*, sim_determinism simdet_*, unit-test mc2-environment-vfs-*). Names only from this list are ever pruned, never a
+# slot, pool, merge, job or lane dir.
+TEST_SCRATCH = re.compile(r"(tmp[a-z0-9_]{6,}|mc2-environment-vfs-.+|asset-parity-\d+-\d+|mc2-precheck-receipts-test-\d+|mc2-build-tokens-test-\d+"
+                          r"|mc2-build-pool-test-\d+|mc2-host-lease-test-\d+\.(json|queue\.lock|lock)|mc2-lint-slots-test-\d+|mc2-box-infra-test-\d+\.json"
+                          r"|mc2-box-proofs-test-\d+|mc2-lane-installs-test-\d+|simdet[_-].+|repin_.+|cp-(review|good|both)-.+|contracts-fail-.+|mc2_regguard_.+"
+                          r"|mc2-audit-[a-z0-9_]{6,}|mc2-quiet-lease-test-\d+\.json|mc2-environment-vfs-\d+)", re.I)
+
+
+def prune_test_scratch(root=None, hours=2.0, apply=False, now=None):
+    """Delete TEST_SCRATCH entries directly under `root` (default: every scratch root) last modified more than `hours` ago. -> (count, names)."""
+    import time  # noqa: PLC0415
+    if root is None:
+        got = [prune_test_scratch(r, hours, apply, now) for r in dict.fromkeys((SCRATCH_ROOT, *scratch_roots()))]
+        return sum(n for n, _ in got), [name for _, names in got for name in names]
+    cutoff = (now or time.time()) - hours * 3600
+    gone = []
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return 0, []
+    for e in entries:
+        if not TEST_SCRATCH.fullmatch(e.name) or e.is_symlink():
+            continue
+        try:
+            if e.stat(follow_symlinks=False).st_mtime > cutoff:
+                continue
+            if apply:
+                if e.is_dir(follow_symlinks=False):
+                    shutil.rmtree(e.path, onerror=_force_writable)
+                else:
+                    os.chmod(e.path, stat.S_IWRITE)
+                    os.remove(e.path)
+            gone.append(e.name)
+        except OSError:
+            continue   # held by a live process: next sweep
+    print(f"[scratch_reap] test scratch under {root} older than {hours:g} h: {'removed' if apply else 'would remove'} {len(gone)}")
+    return len(gone), gone
+
+
+def _force_writable(func, path, _exc):
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except OSError:
+        pass
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("slot", nargs="?")
     ap.add_argument("--legacy", metavar="PATH")
     ap.add_argument("--legacy-list", action="store_true")
+    ap.add_argument("--test-scratch", action="store_true", help="prune leaked test/tool temp dirs at the top of the scratch root")
+    ap.add_argument("--hours", type=float, default=2.0, help="--test-scratch age floor (default 2 h)")
     ap.add_argument("--apply", action="store_true", help="delete (default: dry run)")
     ap.add_argument("--dry-run", action="store_true", help="explicit no-op: dry run is the default")
     ap.add_argument("--no-size", action="store_true", help="skip the size walk (fast)")
@@ -271,7 +322,9 @@ def main(argv=None):
     if a.apply and a.dry_run:
         ap.error("--apply and --dry-run conflict")
     size = not a.no_size
-    if a.legacy_list:
+    if a.test_scratch:
+        prune_test_scratch(hours=a.hours, apply=a.apply)
+    elif a.legacy_list:
         legacy_list(a.apply, size)
     elif a.legacy:
         if not is_legacy(a.legacy):

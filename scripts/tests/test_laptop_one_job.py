@@ -25,6 +25,7 @@ def _fake_pc(monkeypatch, tmp_path, gate_verdict, sim_rc, diff_paths="mclib/move
     calls = []
     monkeypatch.setattr(laptop_gate, "cooked_preflight", lambda: None)
     monkeypatch.setattr(laptop_gate, "PROOFS", tmp_path)
+    monkeypatch.setattr(laptop_gate, "PC_TMP", tmp_path / "pc")   # never the shared D:/mc2-tmp/gatelaptop: concurrent rows collide on its tar
     monkeypatch.setattr(laptop_gate.subprocess, "check_output", lambda cmd, *a, **k: (diff_paths + "\0") if "diff" in cmd else HEAD + "\n")
     monkeypatch.setattr(laptop_gate.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0))
     for name in ("provision", "seed", "sync_mods", "sync_tree", "scp"):

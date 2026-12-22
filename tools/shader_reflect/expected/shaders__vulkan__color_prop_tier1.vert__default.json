@@ -1,290 +1,392 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/color_prop_tier1.vert",
   "ssbos": [
     {
       "binding": 1,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 112,
           "matrix_stride": null,
-          "name": "i",
+          "name": "__member0",
           "offset": 0,
-          "type": "_491"
+          "row_major": false,
+          "type": "_350"
         }
       ],
-      "name": "Instances"
+      "name": "uInstances",
+      "set": 0
     },
     {
       "binding": 2,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "layer",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "int"
         }
       ],
-      "name": "TypeAlbedoLayer"
+      "name": "uTypeLayer",
+      "set": 0
     },
     {
       "binding": 5,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "layer",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "int"
         }
       ],
-      "name": "TypeAlbedoLayerOn"
+      "name": "uTypeLayerOn",
+      "set": 0
     },
     {
       "binding": 7,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 16,
           "matrix_stride": null,
-          "name": "c",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "vec4"
         }
       ],
-      "name": "TypeHotColors"
+      "name": "uTypeHot",
+      "set": 0
     },
     {
       "binding": 17,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "c",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "Compact"
+      "name": "uCompact",
+      "set": 0
     }
   ],
   "stage": "vert",
   "ubos": [
     {
       "binding": 0,
+      "block_size": 224,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": 16,
           "name": "worldToClipGL",
           "offset": 0,
+          "row_major": false,
           "type": "mat4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "objectDepthBias",
           "offset": 64,
+          "row_major": false,
           "type": "float"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "instBase",
           "offset": 68,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "materialReady",
           "offset": 72,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "materialReadyOn",
           "offset": 76,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sway",
           "offset": 80,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "iblShStrength",
           "offset": 96,
+          "row_major": false,
           "type": "float"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "lightingReady",
           "offset": 100,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "lightFloor",
           "offset": 104,
+          "row_major": false,
           "type": "float"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "hotTableReady",
           "offset": 108,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "cameraWorldPos",
           "offset": 112,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "poolF",
           "offset": 128,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "poolI",
           "offset": 144,
+          "row_major": false,
           "type": "ivec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "albedoExtent",
+          "offset": 160,
+          "row_major": false,
+          "type": "_325"
         }
       ],
-      "name": "ColorFrameUBO"
+      "name": "ColorFrameUBO_std140",
+      "set": 0
     },
     {
       "binding": 26,
+      "block_size": 416,
       "members": [
         {
-          "array_stride": 16,
+          "array": [],
+          "array_stride": null,
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "vec4"
+          "row_major": false,
+          "type": "_1201"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "hemiSky",
           "offset": 144,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sceneLight",
           "offset": 160,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunDirLive",
           "offset": 176,
+          "row_major": false,
           "type": "vec4"
         },
         {
-          "array_stride": 16,
+          "array": [],
+          "array_stride": null,
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "vec4"
+          "row_major": false,
+          "type": "_1203"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "pitchUndo",
           "offset": 240,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "ambRelight",
           "offset": 256,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunRelight",
           "offset": 272,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunLive",
           "offset": 288,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunLiveDir",
           "offset": 304,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "ambLive",
           "offset": 320,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "fog",
           "offset": 336,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "cementSky",
           "offset": 352,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "lightingParams",
           "offset": 368,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "nightState",
           "offset": 384,
+          "row_major": false,
           "type": "vec4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "debugView",
           "offset": 400,
+          "row_major": false,
           "type": "vec4"
         }
       ],
-      "name": "EnvironmentUBO"
+      "name": "EnvironmentUBO_std140",
+      "set": 1
     }
   ],
   "variant": "default"

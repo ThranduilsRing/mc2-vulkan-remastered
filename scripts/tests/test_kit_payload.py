@@ -115,6 +115,35 @@ def test_existing_importer_still_runs_ninja_dependency_check(tmp_path, monkeypat
         kit.build_importer(tmp_path)
 
 
+@pytest.mark.parametrize("stale", [(".ninja_deps",), (".ninja_deps", "CMakeCache.txt")])
+def test_importer_tree_drops_dead_drive_state_before_ninja(tmp_path, monkeypatch, stale):
+    """12-21: build-cc-tgdump still named F:/mc2-deps after F: became D:; ninja died 'device is not ready' and lane installs got no tree cook."""
+    import bootstrap_worktree_build as bootstrap
+    import configure_ninja as cn
+    import provision_deps
+    dead = next(c for c in "QXYZWVUTSR" if not Path(c + ":/").exists())
+    tree = tmp_path / "build-cc-tgdump"
+    tree.mkdir()
+    for name in ("build.ninja", "CMakeCache.txt", "tg_import_dump.exe"):
+        (tree / name).write_text("live")
+    for name in stale:
+        (tree / name).write_bytes(b"\x01\x00" + f"{dead}:/mc2-deps/ba33/installed/x64-windows/include/SDL3/SDL.h".encode() + b"\x00")
+    monkeypatch.setattr(provision_deps, "provision", lambda: None)
+    monkeypatch.setattr(bootstrap, "find_cmake", lambda: "cmake")
+    monkeypatch.setattr(cn, "cache_cmake_args", lambda *a: ([], None))
+    commands = []
+
+    def run(command, env):
+        assert not any((tree / name).exists() for name in stale)   # gone before cmake or ninja starts
+        commands.append(command)
+        return 0
+
+    monkeypatch.setattr(cn, "under_vcvars", run)
+    assert kit.build_importer(tmp_path).is_file()
+    assert "--build" in commands[-1]
+    assert len(commands) == len(stale)   # a dropped CMakeCache.txt also reconfigures
+
+
 @pytest.fixture
 def cook_install(tmp_path, monkeypatch):
     import shutil
@@ -338,7 +367,7 @@ def test_cook_cache_root_follows_the_gate_e_root(monkeypatch):
     # The farm laptop has no E: drive (W138d laptop gate: deploy failed "device is not ready: E:\mc2-cook-cache").
     monkeypatch.delenv("MC2_COOK_CACHE", raising=False)
     monkeypatch.delenv("MC2_GATE_EROOT", raising=False)
-    assert kit.cook_cache_root() == Path("G:/mc2-cook-cache")
+    assert kit.cook_cache_root() == Path("A:/mc2-cook-cache")
     monkeypatch.setenv("MC2_GATE_EROOT", "C:/mc2gate/drv/E/")
     assert kit.cook_cache_root() == Path("C:/mc2gate/drv/E/mc2-cook-cache")
     monkeypatch.setenv("MC2_COOK_CACHE", "D:/cc")
@@ -440,3 +469,30 @@ def test_recipe_reader_cap_matches_native_reader(tmp_path):
         stream.truncate(kit.MODEL_RECIPE_MAX_BYTES + 1)
     with pytest.raises(ValueError, match="exceeds reader cap"):
         kit._model_row(path)
+
+
+def test_blob_collector_cannot_delete_a_blob_between_publication_and_its_first_link(cook_install, monkeypatch):
+    """Astra #24: deploy A published a blob (one link), deploy B's gc_blobs saw nlink 1 and deleted it before A linked it, and A's
+    link and fallback copy both failed. Publication plus first link and the collector's check plus unlink share one lock."""
+    import threading
+    target, manifest, tool, cook, calls = cook_install
+    cache_root = kit.cook_cache_root()
+    real = kit._link_or_copy
+    raced = []
+
+    def link_after_a_concurrent_gc(src, dst):
+        if Path(src).parent.name == "blobs" and not raced:
+            gc = threading.Thread(target=kit.prune_cook_cache, args=(cache_root / "models", "none"), kwargs=dict(cap=1 << 60))
+            gc.start()
+            gc.join(timeout=1.0)   # unlocked: the collector finishes here and deletes the fresh blob
+            raced.append(gc)
+        return real(src, dst)
+
+    monkeypatch.setattr(kit, "_link_or_copy", link_after_a_concurrent_gc)
+    kit.finish(target, manifest, tool, cook)
+    for gc in raced:
+        gc.join(timeout=30)
+        assert not gc.is_alive()
+    assert raced
+    blobs = list((cache_root / "blobs").glob("*.mci"))
+    assert blobs and all(b.stat().st_nlink >= 2 for b in blobs)

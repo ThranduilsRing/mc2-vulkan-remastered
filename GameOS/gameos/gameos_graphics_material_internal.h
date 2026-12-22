@@ -8,44 +8,39 @@
 #define GAMEOS_GRAPHICS_MATERIAL_INTERNAL_H
 #include <string_view>
 
-#include <vector>
+#include<vector>
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "utils/mc2log.h"
 #include "mc2fmt.h"
 #include <memory>   // VK-HUD-MIRRORCOPY-1: shared_ptr rgba mirror
-#include <map>
-#include <algorithm>
+#include<map>
+#include<algorithm>
 #include <cstdint>
-#include <string>
+#include<string>
 #include <cstdlib>
 #include <cstring>
 #include <climits>
 #include <cctype>
 #include <filesystem>
 
-
 #include "gameos.hpp"
-#include "font3d.hpp"
-#include "gos_font.h"
-
-#ifdef LINUX_BUILD
-#include <cstdarg>
+#include "font3d.hpp"   // HGOSFONT3D
+#include "gos_font.h"   // gosFont
+#if defined(LINUX_BUILD)
+#include<cstdarg>
 #include <chrono>                // MC2_VK_WATER_PERF thin-readback timing
-#endif
-
-#include "platform_stdlib.h"
-#include "platform_str.h"
-
+#endif  // LINUX_BUILD
+#include "platform_stdlib.h"  // portable stdlib shims
+#include "platform_str.h"     // portable string shims
 #include "utils/color_utils.h"
 
 #ifdef MC2_IMGUI
 #include "../../GuiRuntime/GuiRuntime.h"
 #endif
-#include "utils/Image.h"
-#include "utils/vec.h"
-#include "utils/string_utils.h"
-#include "utils/timing.h"
-#include "gos_render.h"
+#include "utils/Image.h"   // image loading
+#include "utils/vec.h"     // vec2/vec3/vec4/mat4
+#include "utils/timing.h"  // timers
+#include "gos_render.h"     // render entry points
 #include "../../RenderCore/PipelineRegistry.h"   // SHADOW-CASTER-APPLYPIPELINE-ROUTING-1
 #include "render_frame_plan.h"                    // RENDER-FRAME-PLAN-SCAFFOLD-1
 #include "mdi_submit.h"                            // MDI-SUBMISSION-SCAFFOLD-1
@@ -90,10 +85,8 @@ inline constexpr const char* kDiagBuildConfig = "RelWithDebInfo";
 #include "vk_shared_gbuffer_gate.h"  // VK-FIELD-ENV-CONTENT-STACK-ARM-1: umbrella HUD arming
 #include "Gates/gate_cold.h"   // typed gate registry: get<>(), str<>()
 #include "vulkan_terrain_island.h"    // VK-PARITY-OVERLAY-1: overlay/decal VK owner queue
-
-class gosRenderer;
-class gosFont;
-
+class gosRenderer;  // full definition: gameos_graphics_renderer_internal.h
+class gosFont;      // full definition: gos_font.h
 // C1 tactical material profile (defined in mclib/terrain.cpp; declared in
 // mclib/terrain.h). Disposable; removed when real material-palette
 // architecture lands. Declared here rather than via `#include "terrain.h"`
@@ -114,7 +107,6 @@ extern int g_terrainMaterialProfile;
 #include "../../RenderCore/terrain_path_telemetry.h"  // TERRAIN-PATH-TELEMETRY-1
 #include "../../RenderCore/RenderResourceRegistry.h"  // LIGHTDATA-SSBO-OWNER-1: registry + ids
 #include "../../RenderCore/axis_convert.h"             // mc2ToRender: the one spelling of (x,y,z)->(-x,z,y)
-
 // Declarations, macros, constants and classes the split pieces share.
 bool terrainNormalArrayEnabled();   // defined below; the classes in this header call it
 bool mc2ShadowStaticBandFixEnabled();   // defined below; the classes in this header call it
@@ -123,51 +115,49 @@ bool mc2ShadowStaticBandFixV2Enabled();   // defined below; the classes in this 
 extern const float*     gos_GetTerrainMVPMat4();
 
 
-static const DWORD INVALID_TEXTURE_ID = 0;
+static constexpr DWORD INVALID_TEXTURE_ID = 0;
 
 
-class gosBuffer {
+// Raw byte store for a buffer object, tagged with its element layout and intended use.
+class gosBuffer
+{
 	friend class gosRenderer;
+
 public:
 	std::vector<uint8_t> bytes_;
-	int element_size_;
-	uint32_t count_;
-	gosBUFFER_TYPE type_;
-	gosBUFFER_USAGE usage_;
+	int                  element_size_;
+	uint32_t             count_;
+	gosBUFFER_TYPE       type_;
+	gosBUFFER_USAGE      usage_;
 };
 
-
-class gosVertexDeclaration {
+// Owns a private copy of an array of vertex-format records.
+class gosVertexDeclaration
+{
 	friend class gosRenderer;
 
-	gosVERTEX_FORMAT_RECORD* vf_;
-	uint32_t count_;
+	gosVERTEX_FORMAT_RECORD* vf_    = nullptr;
+	uint32_t                 count_ = 0;
 
-	gosVertexDeclaration() :vf_(nullptr), count_(0) {}
+	gosVertexDeclaration() = default;
+
 public:
-
-	static gosVertexDeclaration* create(gosVERTEX_FORMAT_RECORD* vf, int count)
+	static gosVertexDeclaration* create(gosVERTEX_FORMAT_RECORD* records, int recordCount)
 	{
-		gosVertexDeclaration* vdecl = new gosVertexDeclaration();
-		if (!vdecl)
-			return nullptr;
-
-		vdecl->vf_ = new gosVERTEX_FORMAT_RECORD[count];
-		memcpy(vdecl->vf_, vf, count * sizeof(gosVERTEX_FORMAT_RECORD));
-		vdecl->count_ = count;
-
-		return vdecl;
+		auto* decl = new gosVertexDeclaration;
+		decl->vf_ = new gosVERTEX_FORMAT_RECORD[recordCount];
+		std::memcpy(decl->vf_, records, sizeof(gosVERTEX_FORMAT_RECORD) * recordCount);
+		decl->count_ = static_cast<uint32_t>(recordCount);
+		return decl;
 	}
 
-	static void destroy(gosVertexDeclaration* vdecl)
+	static void destroy(gosVertexDeclaration* decl)
 	{
-		delete[] vdecl->vf_;
-		vdecl->count_ = -1;
-		vdecl->vf_ = nullptr;
-		delete vdecl;
+		delete[] decl->vf_;
+		decl->vf_    = nullptr;
+		decl->count_ = static_cast<uint32_t>(-1);
+		delete decl;
 	}
-
-
 };
 
 
@@ -204,8 +194,8 @@ private:
 
 #include "gameos_graphics_internal.h"
 
-
-struct gosTextAttribs {
+struct gosTextAttribs
+{
     HGOSFONT3D FontHandle = nullptr;   // must start null: GameDebugWindow::setFont queries length before any font is set
     DWORD Foreground = 0xffffffff;
     float Size = 1.0f;
@@ -223,7 +213,6 @@ struct gosTextAttribs {
 enum class HudDrawKind : int { kHudQuadBatch, kHudLineBatch, kHudTriBatch, kHudTextQuadBatch };
 using enum HudDrawKind;
 
-
 struct HudDrawCall {
     HudDrawKind              kind;
     std::vector<gos_VERTEX>  vertices;
@@ -239,16 +228,11 @@ struct HudDrawCall {
     int                      textGroup = 0;     // text batch: centre its ink in the blue name bar of this roster strip group
     mc2::HudSegmentSpec      segments;          // count > 0: the 4 vertices are a segmented bar span, expanded at flush in device pixels
 };
-
-
 // Probe 8: forward decls for cross-TU MVP fingerprint accessors (defined in
 // gos_terrain_indirect.cpp inside its extern "C" block).
 extern "C" uint32_t gos_terrain_indirect_getDispatchMvpFp();
-
 extern "C" uint64_t gos_terrain_indirect_getDispatchMvpFrameIdx();
-
 extern "C" void     gos_terrain_indirect_getDispatchMvpFloats4(float out[4]);
-
 
 // ---------------------------------------------------------------------------
 // SHADOW-STABILITY-1: explicit shadow-pass GL-state brackets + env-gated trace.
@@ -264,8 +248,6 @@ extern "C" void     gos_terrain_indirect_getDispatchMvpFloats4(float out[4]);
 //
 // (declared in gos_static_prop_batcher.h; forward-declared here to avoid
 //  pulling that header into this TU)
-
-
 // ---------------------------------------------------------------------------
 // DEBUG-VIEW-SWEEP-1: one global debug-view selector fanned out to every lane's
 // existing per-lane debug channel. Deterministic full-scene diagnostic views
@@ -288,17 +270,11 @@ extern "C" void     gos_terrain_indirect_getDispatchMvpFloats4(float out[4]);
 // grass/vegetation cards, decals/overlays, legacy gos_vertex* draws, HUD.
 // Registered MC2_DEBUG_VIEW (boot seed); runtime via `debugview N` verb.
 void batcher_setDebugMaterialMode(int shaderMode);      // gos_static_prop_batcher.h
-
-
 extern "C" void gos_vfx_setDebugMode(int mode);             // gos_particle_bridge.h
-
-
 // UI-PASS-DRAWCOUNT-AMBIENT-MEASURE-1: observe-only telemetry entry points, defined in
 // mclib/render_contract.cpp (GL-aware TU; reuses the ambient-probe sample helpers).
 extern "C" void mc2_ui_pass_begin_measure();
-
 extern "C" void mc2_ui_pass_note_draw(unsigned kind);
-
 
 
 

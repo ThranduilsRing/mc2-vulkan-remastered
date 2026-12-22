@@ -257,3 +257,66 @@ TEST_CASE("WaterReactive/dirty ring slots agree for every shader-readable entry"
     b.clear(); b.snapshot(2, *dirty);
     for (auto n : dirty->counts) CHECK(n == 0);
 }
+
+TEST_CASE("WaterReactive/look B head stamp is updated in place, velocity is smoothed, trail carries no V, seed and turn are present") {
+    Buffer b;
+    b.setMode(1);
+    // A position that steps at the sim tick: every other frame the mover does not move. Raw differences alternate 0/spike.
+    float x = 0;
+    for (int i = 0; i <= 40; ++i) {
+        if (i % 2 == 0) x += 6.0f;
+        b.submit(0x1230, 1 + i * 0.05f, x, 0, 20, true, true, true);
+    }
+    GpuFrame gpu;
+    b.snapshot(3.0f, gpu);
+    const uint32_t events = b.size();
+    CHECK(events >= 7);                                    // trail stamps every 0.25 s
+    const Stamp& head = gpu.stamps[events];                // the one head follows the events
+    CHECK(std::round(head.velocityType[2]) == 3.0f);
+    CHECK(head.positionRadiusAge[0] == doctest::Approx(x));
+    CHECK(head.velocityType[0] == doctest::Approx(60.0f).epsilon(0.25)); // 6 wu per 0.1 s
+    CHECK(std::abs(head.velocityType[1]) < 1.0f);
+    CHECK(head.velocityType[3] > 0.0f);
+    CHECK(head.velocityType[3] < 1.0f);
+    for (uint32_t i = 0; i < events; ++i) {
+        CHECK(std::round(gpu.stamps[i].velocityType[2]) == 4.0f);
+        if (i >= 3) CHECK(gpu.stamps[i].velocityType[0] > 20.0f);   // smoothed: no 0 samples once the EMA has settled
+        CHECK(gpu.stamps[i].velocityType[0] < 120.0f);
+    }
+    // Two movers get different seeds.
+    b.submit(0x4560, 3.0f, 0, 500, 20, true, true, true);
+    b.snapshot(3.0f, gpu);
+    float seeds[2] = {0, 0}; int n = 0;
+    for (uint32_t i = b.size(); i < b.size() + 2; ++i) seeds[n++] = gpu.stamps[i].velocityType[3];
+    CHECK(seeds[0] != seeds[1]);
+}
+
+TEST_CASE("WaterReactive/look B turn rate follows the heading change and a stopped mover has no head V") {
+    Buffer b;
+    b.setMode(1);
+    float th = 0, x = 0, y = 0;
+    for (int i = 0; i <= 40; ++i) {
+        th += 0.02f;                                       // 0.4 rad/s, left
+        x += 3.0f * std::cos(th); y += 3.0f * std::sin(th);
+        b.submit(3, 1 + i * 0.05f, x, y, 20, true, true, true);
+    }
+    GpuFrame gpu;
+    b.snapshot(3.0f, gpu);
+    CHECK(gpu.stamps[b.size()].velocityType[2] > 3.05f);   // + turn (left)
+    b.setMode(0);
+    GpuFrame legacy;
+    b.snapshot(3.0f, legacy);
+    CHECK(legacy.stamps[b.size()].velocityType[2] == 0.0f);   // look A: no head stamp
+}
+
+TEST_CASE("WaterReactive/foot plants add a ring only in look B") {
+    Buffer b;
+    b.submitFootPlant(1, 0, 0, 10);
+    CHECK(b.size() == 0);
+    b.setMode(1);
+    b.submitFootPlant(1, 0, 0, 10);
+    CHECK(b.size() == 1);
+    GpuFrame gpu;
+    b.snapshot(1.0f, gpu);
+    CHECK(gpu.stamps[0].velocityType[2] == 0.0f);          // a capillary ring
+}

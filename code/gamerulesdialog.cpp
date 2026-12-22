@@ -4,6 +4,7 @@
 #define GAMERULESDIALOG_CPP
 // GameRulesDialog: see gamerulesdialog.h. Rows are generated from mc2::rules::kRules; the page (mcl_gamerules.fit) supplies kPageRows slots.
 #include "gamerulesdialog.h"
+#include "atomic_text_write.h"
 #include "mainmenu.h"
 #include "imgui.h"
 #include "net/user_paths.h"
@@ -73,7 +74,8 @@ std::string valueText( const mc2::rules::GameRules& g, const mc2::rules::Rule& r
 	return v == mc2::rules::getLong( mc2::rules::GameRules{}, r ) ? "MC2 Default (" + text + ")" : text;
 }
 
-// Rules no sim/economy code reads yet (the drop-limit and combat lanes consume them later): shown greyed, "(not yet active)".
+// Rules no sim/economy code reads yet (the drop-limit and combat lanes consume them later): not shown at all (owner 12-18); a rule
+// reappears, and the rows below make room, as soon as its key leaves this list.
 bool ruleActive( std::string_view key )
 {
 	for ( std::string_view k : { "DropLimitMode", "DropWeightPurchase", "DropWeightStep", "Heat", "AmmoExplosions" } )
@@ -108,8 +110,8 @@ std::string modName(std::size_t i) {
 	if (a.id == "sample_equipment") return "HOT MEDIUM LASER";
 	if (a.id == "sample_new_variant") return "ATLAS SAMPLER";
 	if (a.id == "sample_variant") return "ATLAS LASERBOAT";
-	if (a.id == "magic-ballistic-weapons") return "MAGIC BALLISTIC WEAPONS";
-	if (a.id == "magic-gamesys-tweaks") return "MAGIC GAMESYS TWEAKS";
+	if (a.id == "magic-ballistic-weapons") return "MAGIC BALLISTIC WEAPONS (REBALANCE)";
+	if (a.id == "magic-gamesys-tweaks") return "MAGIC GAMESYS TWEAKS (REBALANCE)";
 	return a.name.substr(0, a.name.find(" ("));
 }
 std::string modDescription(std::size_t i) {
@@ -121,8 +123,8 @@ std::string modDescription(std::size_t i) {
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
 	if (a.id == "sample_new_variant") return "Adds an Atlas with ER PPC and large laser.";
 	if (a.id == "sample_variant") return "Adds an Atlas loaded with energy weapons.";
-	if (a.id == "magic-ballistic-weapons") return "Rebalanced ballistics and new weapons.";
-	if (a.id == "magic-gamesys-tweaks") return "Retuned ranges, sensors and pilot skills.";
+	if (a.id == "magic-ballistic-weapons") return "Changes stock weapon sizes and stats and adds or restores parts (Mk II ECM, advanced sensors). OFF = stock MechCommander 2 weapons and parts.";
+	if (a.id == "magic-gamesys-tweaks") return "Retunes weapon ranges, sensors and AI pilot skills. OFF = stock MechCommander 2 values.";
 	return "Adds gameplay content for this campaign.";
 }
 std::string includedPack(std::size_t i, std::string_view selection) {
@@ -192,10 +194,12 @@ bool GameRulesDialog::init()
 	return true;
 }
 
-void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignStart, const std::optional<std::string>& stagedMod )
+void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignStart, bool runningCampaign, const std::optional<std::string>& stagedMod )
 {
 	working = start;
-	editMods = campaignStart;
+	editMods = true;	// owner 12-11: every mod row and the AI are editable at any time, a running campaign included
+	inCampaign = runningCampaign;
+	stockCampaign = mc2::rules::stockCampaignFor( stagedMod, PlayerFrontEnd::activeModId() );	// stagedMod = the mod the rules start from (not mounted yet)
 	setDefsElementText("game.mcl_gamerules.button.accept", campaignStart ? "LAUNCH" : "APPLY");
 	focusRow = -1;
 	showFocus = false;
@@ -209,7 +213,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	ammoUnlimited = prefs.useUnlimitedAmmo;
 	// The compatibility base is picked from the campaign's manifest; shown read-only (upper case: see the value buttons).
 	std::string base = stagedMod ? PlayerFrontEnd::baseOfCampaign( *stagedMod ) : PlayerFrontEnd::activeBase();
-	campaignBase = ( stagedMod ? stagedMod->empty() : PlayerFrontEnd::activeModId().empty() ) ? std::string{} : base;
+	campaignBase = stockCampaign ? std::string{} : base;
 	for (char& c : base) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
 	modsTitle = "MODS - BASE: " + (base.empty() ? std::string("NONE") : base);
 	status = RUNNING;
@@ -225,10 +229,31 @@ void GameRulesDialog::refreshRows()
 {
 	refreshMods();
 	setDefsElementText( "game.mcl_gamerules.text.title", "GAME RULES" );
+	// Hidden (inactive) rows leave no gap: every row below one moves up a row stride.
+	constexpr int kRowStride = 36;
+	int hiddenAbove = 0, aiShift = 0;
 	for ( std::size_t i = 0; i < kPageRows; ++i )
 	{
 		const std::size_t ri = ruleOfSlot( i );
-		const bool used = ri < mc2::rules::kRuleCount;
+		const bool hidden = ri < mc2::rules::kRuleCount && !ruleActive( mc2::rules::kRules[ri].key );
+		const int shift = -kRowStride * hiddenAbove;
+		if ( i == aiSlot() ) aiShift = shift;
+		for ( const char* kind : { "text", "button", "slider" } )
+			setDefsElementShiftY( rowKey( kind, i ), shift );
+		setDefsElementShiftY( valueKey( i ), shift );
+		if ( hidden )
+		{
+			for ( const char* kind : { "text", "button", "slider" } )
+				setDefsElementVisible( rowKey( kind, i ), false );
+			setDefsElementVisible( valueKey( i ), false );
+			++hiddenAbove;
+		}
+	}
+	for ( const char* k : kAiKeys ) setDefsElementShiftY( aiKey( k ), aiShift );
+	for ( std::size_t i = 0; i < kPageRows; ++i )
+	{
+		const std::size_t ri = ruleOfSlot( i );
+		const bool used = ri < mc2::rules::kRuleCount && ruleActive( mc2::rules::kRules[ri].key );
 		if ( i == kAmmoSlot )	// not a rule: the UnlimitedAmmo preference, on this screen so the base game's ammo option is findable (player 12-06)
 		{
 			std::string vt = ammoUnlimited ? "Unlimited" : "Limited";
@@ -257,19 +282,18 @@ void GameRulesDialog::refreshRows()
 			setDefsSliderValue( sliderKey( i ), static_cast<int>( lastSlider[i] ) );
 			const long v = mc2::rules::getLong( working, r );
 			setDefsElementText( valueKey( i ), std::to_string( v ) + ( r.kind == mc2::rules::Kind::Percent ? "%" : "" ) );
-			setDefsElementTextColor( valueKey( i ), ruleActive( r.key ) ? kActiveValueColor : kGreyColor );
+			setDefsElementTextColor( valueKey( i ), kActiveValueColor );
 		}
-		const bool active = ruleActive( r.key );
-		setDefsElementText( rowKey( "text", i ), labelFor( r.key ) + ( active ? "" : "  (not yet active)" ) );
+		setDefsElementText( rowKey( "text", i ), labelFor( r.key ) );
 		if ( !slider )	// setting text reveals an element, so a slider row's value button is never given any
 		{
 			// Upper case, like the labels: Agency's lower-case 'u' glyph renders a stray superscript ("est") over the letter.
 			std::string vt = valueText( working, r );
 			for ( char& c : vt ) c = static_cast<char>( std::toupper( static_cast<unsigned char>( c ) ) );
 			setDefsElementText( rowKey( "button", i ), vt );
-			setDefsElementTextColor( rowKey( "button", i ), active ? kActiveValueColor : kGreyColor );
+			setDefsElementTextColor( rowKey( "button", i ), kActiveValueColor );
 		}
-		setDefsElementTextColor( rowKey( "text", i ), active ? kActiveColor : kGreyColor );
+		setDefsElementTextColor( rowKey( "text", i ), kActiveColor );
 		setDefsElementVisible( rowKey( "button", i ), !slider );
 		setDefsElementVisible( sliderKey( i ), slider );
 		setDefsElementVisible( valueKey( i ), slider );
@@ -383,7 +407,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned lo
 		return 0;
 	}
 	if (who == kDefaults && owner->editMods) {
-		owner->working.mods = mc2::rules::newCampaignDefaults().mods;
+		owner->working.mods = mc2::rules::newCampaignDefaults( owner->stockCampaign ).mods;
 		owner->refreshMods();
 		return 0;
 	}
@@ -425,7 +449,8 @@ void GameRulesDialog::refreshMods()
         }
     }
     if (const auto pack = includedPack(highlightedMod, working.mods); !pack.empty()) description = "Included in " + pack + " (ON). These mechs and models are already available.";
-    if (!editMods) description += " Start a new campaign to change mods.";
+    if (inCampaign && highlightedMod >= static_cast<int>(kBuiltins) && modId(highlightedMod) != "@purchase-vehicles")
+        description += " In a running campaign APPLY rebuilds the weapon list: a part that no longer exists or fits is removed from its mech and refunded.";
     modsPanel.setDefsElementText("game.mcl_gamerules.text.description", modNotice.empty() ? description : modNotice);
 
 }
@@ -480,7 +505,7 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 	else if ( who == kDefaults )
 	{
 		auto mods = working.mods;
-		working = editMods ? mc2::rules::newCampaignDefaults() : mc2::rules::GameRules{};
+		working = mc2::rules::newCampaignDefaults( stockCampaign );
 		working.mods = std::move(mods);
 	}
 	else if ( who == kAdvanced )
@@ -543,7 +568,7 @@ void GameRulesDialog::moveFocus( int dir )
 	for ( int k = 1; k <= n; ++k )
 	{
 		const int i = ( ( focusRow < 0 ? ( dir > 0 ? -1 : 0 ) : focusRow ) + dir * k % n + n ) % n;
-		if ( mc2::rules::isSlider( mc2::rules::kRules[i] ) ) { focusRow = i; return; }
+		if ( mc2::rules::isSlider( mc2::rules::kRules[i] ) && ruleActive( mc2::rules::kRules[i].key ) ) { focusRow = i; return; }
 	}
 }
 
@@ -601,7 +626,7 @@ void GameRulesDialog::update()
     for (std::size_t slot = 0; slot < kPageRows && !inList; ++slot) {
         const auto ri = ruleOfSlot(slot);
         float x, y, w, h;
-        if ((ri >= mc2::rules::kRuleCount && slot != kAmmoSlot) || !getDefsElementScreenRect(rowKey("text", slot), x, y, w, h)) continue;
+        if ((ri >= mc2::rules::kRuleCount && slot != kAmmoSlot) || (ri < mc2::rules::kRuleCount && !ruleActive(mc2::rules::kRules[ri].key)) || !getDefsElementScreenRect(rowKey("text", slot), x, y, w, h)) continue;
         const Area band{x, y, 540 * w / 290, h};
         if (listUp && mc2::dropdown::covers(true, listArea, band)) continue;   // under the open list: no highlight, no help switch
         if (mc2::dropdown::contains(band, mouse.x, mouse.y)) { highlightedRow = static_cast<int>(slot); showFocus = false; }
@@ -871,9 +896,8 @@ void GameRulesDialog::drawAdvanced()
 			std::error_code ec;
 			std::filesystem::create_directories( rulesetFolder(), ec );
 			const auto path = rulesetFolder() / ( name + ".cfg" );
-			std::ofstream out( path, std::ios::binary );
-			out << rules::rulesetText( working );
-			advancedNotice = out ? "Saved " + path.string() : "Could not write " + path.string();
+			const char* failed = mc2::io::writeRulesetFile( path, rules::rulesetText( working ) );
+			advancedNotice = !failed ? "Saved " + path.string() : "Could not write " + path.string() + " (" + failed + "); the old file is untouched";
 		}
 	}
 	ImGui::Text( "Saved rulesets (click to load):" );

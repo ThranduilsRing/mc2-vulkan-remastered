@@ -7,6 +7,7 @@
 #include "mc2fmt.h"
 #include "camera_elevation.h"
 #include "sim_speed.h"
+#include "Gates/preferences_values.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"   // CursorSize scales the move marker
 #include "order_feedback.h"
@@ -71,7 +72,7 @@ void MissionInterfaceManager::dispatchMenuOrder(const mc2::order_menu::Order& ca
 // Classic left-click attack: same guard, same recipients in roster order, same behaviour as before the menu existed.
 void MissionInterfaceManager::doAttack()
 {
-	if ( userInput->getKeyDown( WAYPOINT_KEY ) || !target )
+	if ( waypointDown() || !target )
 	{
 		soundSystem->playDigitalSample( INVALID_GUI );
 		return; // don't do if in waypoint mode
@@ -870,13 +871,13 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 				order.pack(nullptr, nullptr);
 			}
 			if (MPlayer && !MPlayer->isServer()) {
-				MPlayer->sendPlayerOrder(&order, false, 1, &pMover, 0, nullptr, userInput->getKeyDown(WAYPOINT_KEY));
+				MPlayer->sendPlayerOrder(&order, false, 1, &pMover, 0, nullptr, waypointDown());
 				}
 			else
 			{
 				order.attackParams.range = static_cast<FireRangeType>(pMover->attackRange);
 				order.pack( nullptr, nullptr );
-				if ( userInput->getKeyDown( WAYPOINT_KEY ) ) // way point one
+				if ( waypointDown() ) // way point one
 				{
 					pMover->handleTacticalOrder(order, 0, true);
 				}
@@ -966,13 +967,13 @@ void MissionInterfaceManager::anchoredZoom(long mx, long my, int (MissionInterfa
 
 int MissionInterfaceManager::gameSpeedUp()
 {
-	simSpeedSetMultiplier(mc2::sim::speedKeyStep(simSpeedGetMultiplier(), false, mc2::net::active()));
+	simSpeedSetMultiplier(mc2::sim::speedKeyStep(simSpeedGetMultiplier(), false, mc2::net::active(), mc2::options::runtimePreferences().slowSpeeds));
 	return 1;
 }
 
 int MissionInterfaceManager::gameSpeedDown()
 {
-	simSpeedSetMultiplier(mc2::sim::speedKeyStep(simSpeedGetMultiplier(), true, mc2::net::active()));
+	simSpeedSetMultiplier(mc2::sim::speedKeyStep(simSpeedGetMultiplier(), true, mc2::net::active(), mc2::options::runtimePreferences().slowSpeeds));
 	return 1;
 }
 

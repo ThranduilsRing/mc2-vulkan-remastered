@@ -42,6 +42,25 @@ TEST_CASE("campaign init: GroupCount 0 and a missing CampaignName are rejected")
     CHECK_FALSE(initFrom(unnamed, "lmi_guard_unnamed", "[Campaign]\r\nl GroupCount = 1\r\n"));
 }
 
+TEST_CASE("campaign init: GroupCount is bounded (1 loads, 2000000000 and cap+1 are rejected, not allocated)") {
+    LogisticsMissionInfo one;
+    CHECK(initFrom(one, "lmi_guard_one", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\n[Group0]\r\nl MissionCount = 0\r\nl Tune = 0\r\n"));
+    LogisticsMissionInfo huge;
+    CHECK_FALSE(initFrom(huge, "lmi_guard_huge", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 2000000000\r\nl CBills = 0\r\n"));
+    CHECK(huge.groupCount == 0);
+    LogisticsMissionInfo over;
+    CHECK_FALSE(initFrom(over, "lmi_guard_over", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 4097\r\nl CBills = 0\r\n"));
+    LogisticsMissionInfo atCap;   // readIdLong misses a block's last line, hence the filler keys; the cap itself passes the count check (its missing group blocks are skipped)
+    initFrom(atCap, "lmi_guard_cap", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 4096\r\nl CBills = 0\r\n");
+    CHECK(atCap.groupCount == 4096);
+}
+
+TEST_CASE("campaign init: a MissionCount beyond the cap is rejected") {
+    LogisticsMissionInfo info;
+    CHECK_FALSE(initFrom(info, "lmi_guard_mc", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\n[Group0]\r\nl MissionCount = 2000000000\r\nl Tune = 0\r\n"));
+    CHECK(info.groupCount == 0);
+}
+
 TEST_CASE("campaign accessors with no groups answer empty") {
     LogisticsMissionInfo info;
     const char* names[4];

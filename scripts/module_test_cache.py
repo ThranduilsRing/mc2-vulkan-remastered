@@ -31,16 +31,20 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import console_child  # noqa: E402
 import contracts_cache as cc  # noqa: E402
+from test_audit_site.mc2_audit_listing import listing_ident  # noqa: E402
 
 AUDIT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_audit_site")
-SKIP_NAMES = ("__pycache__", ".pytest_cache")
+MODULE_CACHE_VERSION = 3  # Audit lookup-specific directory inputs for pytest and imports.
 # Repo-relative directories the tests use as scratch output (git-ignored): not inputs.
 OUTPUT_DIRS = ("scratch", "run")
+# A run saves its finished modules at most this often (plus once at the end): a killed run loses at most this much.
+SAVE_EVERY_S = 30.0
 # What a C++ compiler child can read in the repo: the source trees (same set as @CPP in contracts-cache-inputs.txt).
 CXX_SCOPE = ("code", "mclib", "gui", "editor", "GameAdapters", "GameOS", "Viewer", "EditorBridge", "RenderCore",
              "RenderWorld", "Visibility", "MeshRenderer", "MaterialSystem", "DebugRenderer", "RenderDeviceGL",
@@ -61,11 +65,12 @@ def _sha_file(path: str) -> str:
 def _shared_cache_dir() -> str | None:
     """Throwaway `clone --shared` prechecks have a fresh git dir every time, so a per-gitdir cache never hits. Entries are
     content-keyed (file hashes), so one directory shared by every worktree is safe: MC2_TEST_CACHE_DIR, else
-    G:/mc2-tmp/module-test-cache (PC), else /workspace/cache (box)."""
+    <scratch root>/module-test-cache (PC), else /workspace/cache (box)."""
     d = os.environ.get("MC2_TEST_CACHE_DIR")
     if not d:
-        if os.path.isdir("G:/mc2-tmp"):
-            d = "G:/mc2-tmp/module-test-cache"
+        from smoke_lib.paths import SCRATCH_ROOT
+        if os.path.isdir(SCRATCH_ROOT):
+            d = SCRATCH_ROOT + "/module-test-cache"
         elif os.path.isdir("/workspace/cache"):
             d = "/workspace/cache"
     try:
@@ -104,8 +109,11 @@ class ModuleTestCache:
         self.memo: dict = self.data.setdefault("memo", {})      # rel -> [size, mtime_ns, sha1]
         self._extras = None
         self.miss: dict[str, str] = {}
-        self.meta = f"{cc.CACHE_VERSION}|{cc.versions()}"
+        self.meta = f"{MODULE_CACHE_VERSION}|{cc.versions()}"
         self.stats = {"hit": 0, "ran": 0, "uncacheable": 0}
+        self._lock = threading.Lock()       # run_all finishes modules on pool threads; save() may run on any of them
+        self._touched: set[str] = set()     # labels this run stored or dropped: the only ones save() writes over the file
+        self._saved_at = time.monotonic()
 
     # -- identities now ------------------------------------------------------------------------------------------
     def file_ident(self, rel: str) -> str:
@@ -126,12 +134,7 @@ class ModuleTestCache:
         return sha
 
     def dir_ident(self, rel: str) -> str:
-        try:
-            names = sorted(n for n in os.listdir(os.path.join(self.root, rel) if rel else self.root)
-                           if n not in SKIP_NAMES and not n.endswith(".pyc"))
-        except OSError:
-            return "ABSENT"
-        return hashlib.sha1("\n".join(names).encode("utf-8", "replace")).hexdigest()
+        return listing_ident(os.path.join(self.root, rel))
 
     def _git_out(self, *args) -> bytes:
         r = console_child.run_console(subprocess.run, ["git", "-C", self.root, *args], capture_output=True)
@@ -250,6 +253,15 @@ class ModuleTestCache:
         for rel, ident in e["dirs"].items():
             if self.dir_ident(rel) != ident:
                 return "directory listing changed: " + rel
+        for rel, views in e.get("dir_views", {}).items():
+            directory = os.path.join(self.root, rel)
+            try:
+                names = {os.path.normcase(n) for n in os.listdir(directory)}
+            except OSError:
+                return "directory inputs unavailable: " + rel
+            for view, ident in views.items():
+                if listing_ident(directory, view, names=names) != ident:
+                    return f"directory inputs changed: {rel} ({view})"
         ex = e.get("extras") or {}
         if ex:
             now = self.extras_now()
@@ -286,7 +298,7 @@ class ModuleTestCache:
                     pass
         finally:
             shutil.rmtree(out, ignore_errors=True)
-        reads, dirs, opaque, globs = {}, {}, [], []
+        reads, dirs, dir_views, opaque, globs = {}, {}, {}, [], []
         def noise(rel):
             return any(rel == n or rel.startswith(n + "/") for n in OUTPUT_DIRS)
         for r in recs:
@@ -295,6 +307,11 @@ class ModuleTestCache:
                     reads[rel] = (ident, t)
             for rel, ident in r.get("dirs", {}).items():
                 dirs.setdefault(rel, ident)
+            for rel, views in r.get("dir_views", {}).items():
+                if not noise(rel):
+                    stored_views = dir_views.setdefault(rel, {})
+                    for view, ident in views.items():
+                        stored_views.setdefault(view, ident)
             opaque += r.get("opaque", [])
             globs += r.get("globs", [])
         reads = {k: v for k, v in reads.items() if not noise(k)}
@@ -312,7 +329,7 @@ class ModuleTestCache:
                 "secs": secs, "reads": len(reads), "dirs": len(dirs), "globs": len(globs)}
         if full_pass and self.enabled:
             entry = {"meta": self.meta, "cmd": cmd, "reads": {k: v[0] for k, v in reads.items()},
-                     "dirs": dirs, "secs": secs, "kinds": info["kinds"], "opaque": info["opaque"][:6]}
+                     "dirs": dirs, "dir_views": dir_views, "secs": secs, "kinds": info["kinds"], "opaque": info["opaque"][:6]}
             if need:
                 now = self.extras_now()
                 ex = {k: now[k] for k in ("head", "list") if k in need}
@@ -337,22 +354,53 @@ class ModuleTestCache:
                         except OSError:
                             ex["tree"] = now["tree"]
                 entry["extras"] = ex
-            self.entries[label] = entry
+            with self._lock:
+                self.entries[label] = entry
+                self._touched.add(label)
         else:
-            self.entries.pop(label, None)
+            with self._lock:
+                self.entries.pop(label, None)
+                self._touched.add(label)
         self.stats["ran"] += 1
         return info
 
     def save(self):
+        """Write this run's results into the shared file. The file is re-read and only the modules this run stored or
+        dropped (plus its file memo) are laid over it, so a save part-way through a run, or another run saving the same
+        tier meanwhile, loses nothing."""
         if not self.enabled:
             return
-        try:
-            tmp = self.path + f".{os.getpid()}.tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, separators=(",", ":"))
-            os.replace(tmp, self.path)
-        except OSError:
-            pass
+        with self._lock:
+            entries, memo, touched = self.entries.copy(), self.memo.copy(), set(self._touched)
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    disk = json.load(f)
+            except (OSError, ValueError):
+                disk = {}
+            if not isinstance(disk, dict) or not isinstance(disk.get("modules", {}), dict) or not isinstance(disk.get("memo", {}), dict):
+                disk = {}
+            mods = disk.setdefault("modules", {})
+            for label in touched:
+                if label in entries:
+                    mods[label] = entries[label]
+                else:
+                    mods.pop(label, None)
+            disk.setdefault("memo", {}).update(memo)
+            try:
+                tmp = self.path + f".{os.getpid()}.tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(disk, f, separators=(",", ":"))
+                os.replace(tmp, self.path)
+            except OSError:
+                pass
+            self._saved_at = time.monotonic()
+
+    def save_progress(self):
+        """Save at most every SAVE_EVERY_S while modules finish: a run killed part-way (merge_run's contracts cap kills the
+        process tree; merge-1217-124429 lost 20 min of module passes because only the end of run_all saved) keeps every
+        module that passed up to its last save."""
+        if self.enabled and time.monotonic() - self._saved_at >= SAVE_EVERY_S:
+            self.save()
 
 
 def full_pass(rc: int, tail: str) -> bool:
@@ -372,4 +420,5 @@ def run_with_cache(cache: ModuleTestCache, label: str, cmd: str, run):
     t0 = time.time()
     rc, tail, result = run(env)
     info = cache.finish(label, cmd, out, full_pass(rc, tail), time.time() - t0, tree)
+    cache.save_progress()
     return result, False, info

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include"stuff.hpp"
 #include"registeredclass.hpp"
@@ -163,33 +164,11 @@ namespace MemoryStreamIO {
 			Stuff::MemoryStream* stream,
 			WORD *output
 		);
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			bool *output
-		);
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			uint32_t *output
-		);
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			int32_t *output
-		);
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			uint64_t*output
-		);
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			int64_t *output
-		);
-
-////////////////////////////////////////////////////////////////////////////////
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, bool* destination);
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, std::int32_t* destination);
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, std::uint32_t* destination);
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, std::int64_t* destination);
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, std::uint64_t* destination);
 	inline Stuff::MemoryStream&
 		Write(
 			Stuff::MemoryStream* stream,
@@ -210,31 +189,11 @@ namespace MemoryStreamIO {
 			Stuff::MemoryStream* stream,
 			const WORD *input
 		);
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const bool *input
-		);
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const uint32_t *input
-		);
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const int32_t *input
-		);
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const uint64_t* input
-		);
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const int64_t *input
-		);
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const bool* source);
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const std::int32_t* source);
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const std::uint32_t* source);
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const std::int64_t* source);
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const std::uint64_t* source);
 	inline Stuff::MemoryStream&
 		Write(
 			Stuff::MemoryStream* stream,
@@ -349,6 +308,8 @@ namespace Stuff {
 			SetPointer(DWORD index)
 				{
 					Check_Pointer(this);
+					if (index > streamSize)
+						index = static_cast<DWORD>(streamSize);
 					currentPosition = streamStart + index;
 					Check_Object(this);
 				}
@@ -387,6 +348,9 @@ namespace Stuff {
 			RewindPointer(DWORD count)
 				{
 					Check_Object(this);
+					// never rewind before the start of the stream
+					if (count > static_cast<DWORD>(currentPosition - streamStart))
+						count = static_cast<DWORD>(currentPosition - streamStart);
 					currentPosition -= count;
 
 					Verify(currentPosition >= streamStart);
@@ -698,38 +662,26 @@ namespace MemoryStreamIO {
 			WORD *output
 		)
 			{return stream->ReadBytes(output, sizeof(*output));}
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			bool *output
-		)
-			{return stream->ReadBytes(output, sizeof(*output));}
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			int32_t*output
-		)
-			{return stream->ReadBytes(output, sizeof(*output));}
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			uint32_t *output
-		)
-			{return stream->ReadBytes(output, sizeof(*output));}
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			uint64_t *output
-		)
-			{return stream->ReadBytes(output, sizeof(*output));}
-	inline Stuff::MemoryStream&
-		Read(
-			Stuff::MemoryStream* stream,
-			int64_t *output
-		)
-			{return stream->ReadBytes(output, sizeof(*output));}
-
-////////////////////////////////////////////////////////////////////////////////
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, bool* destination)
+	{
+		return stream->ReadBytes(destination, sizeof(bool));
+	}
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, std::int32_t* destination)
+	{
+		return stream->ReadBytes(destination, sizeof(std::int32_t));
+	}
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, std::uint32_t* destination)
+	{
+		return stream->ReadBytes(destination, sizeof(std::uint32_t));
+	}
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, std::int64_t* destination)
+	{
+		return stream->ReadBytes(destination, sizeof(std::int64_t));
+	}
+	inline Stuff::MemoryStream& Read(Stuff::MemoryStream* stream, std::uint64_t* destination)
+	{
+		return stream->ReadBytes(destination, sizeof(std::uint64_t));
+	}
 	inline Stuff::MemoryStream&
 		Write(
 			Stuff::MemoryStream* stream,
@@ -755,36 +707,26 @@ namespace MemoryStreamIO {
 			const WORD *input
 		)
 			{return stream->WriteBytes(input, sizeof(*input));}
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const bool *input
-		)
-			{return stream->WriteBytes(input, sizeof(*input));}
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const uint32_t *input
-		)
-			{return stream->WriteBytes(input, sizeof(*input));}
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const int32_t *input
-		)
-			{return stream->WriteBytes(input, sizeof(*input));}
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const uint64_t*input
-		)
-			{return stream->WriteBytes(input, sizeof(*input));}
-	inline Stuff::MemoryStream&
-		Write(
-			Stuff::MemoryStream* stream,
-			const int64_t* input
-		)
-			{return stream->WriteBytes(input, sizeof(*input));}
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const bool* source)
+	{
+		return stream->WriteBytes(source, sizeof(bool));
+	}
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const std::int32_t* source)
+	{
+		return stream->WriteBytes(source, sizeof(std::int32_t));
+	}
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const std::uint32_t* source)
+	{
+		return stream->WriteBytes(source, sizeof(std::uint32_t));
+	}
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const std::int64_t* source)
+	{
+		return stream->WriteBytes(source, sizeof(std::int64_t));
+	}
+	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const std::uint64_t* source)
+	{
+		return stream->WriteBytes(source, sizeof(std::uint64_t));
+	}
 
 	inline Stuff::MemoryStream&
 		Write(

@@ -5,7 +5,7 @@
 
 - [docs/STARTER-GUIDE.md](STARTER-GUIDE.md) — orientation for new contributors/agents
 - [../README.md](../README.md) — project overview
-- [../BUILD-WIN.md](../BUILD-WIN.md) — build, deploy, first smoke test (Windows)
+- [BUILD-WIN.md](BUILD-WIN.md) — build, deploy, first smoke test (Windows)
 - [linux-build.md](linux-build.md) — native Linux build and test ratchet
 - [../README.md](../README.md) "Dependencies" table — the one place dependency versions are listed
 
@@ -26,7 +26,7 @@
 
 - [docs/critical_inline_rules.md](critical_inline_rules.md)
 - [docs/tier1_env_vars.md](tier1_env_vars.md)
-- [.planning/codebase/ARCHITECTURE.md](../.planning/codebase/ARCHITECTURE.md) — codebase map
+- [docs/planning/codebase/ARCHITECTURE.md](planning/codebase/ARCHITECTURE.md) — codebase map
 - [docs/render-contract.md](render-contract.md)
 - [docs/cxx17-coding-rules.md](cxx17-coding-rules.md)
 - [docs/disciplines.md](disciplines.md)
@@ -104,7 +104,7 @@ Core references:
 - [docs/tracy-harness.md](tracy-harness.md) — canonical Tracy capture/compare/baseline/regress harness (perf measurement + per-release baselines)
 - [docs/visual-verify.md](visual-verify.md) — `tools/visual_verify/` region-level visual verification: capture every saved camera pose from a build, crop the known artifact regions, diff vs a blessed golden, emit a verdict report + contact sheets (automates the manual verification-fleet loop)
 - [docs/renderdoc-automation.md](renderdoc-automation.md) — `tools/renderdoc/` draw-call attribution: capture a posed frame under RenderDoc, then walk pixel-history to report which draws wrote a screen region (shaders/blend/depth/marker) and dump full pipeline state for one draw — the automation the manual black-band tint-hunt needed (complements the Tier-5 parity hook)
-- [../CONTRIBUTING.md](../CONTRIBUTING.md) — branch/PR flow, mandatory build config, and the "Before you merge" contract
+- [CONTRIBUTING.md](CONTRIBUTING.md) — branch/PR flow, mandatory build config, and the "Before you merge" contract
 - [asan-follow-ups.md](asan-follow-ups.md) - ASan MVP - Follow-up Findings
 - [asan-triage.md](asan-triage.md) - ASan Findings Triage - 2026-04-24
 - [asset-viewer-backend-a-shader-contract.md](asset-viewer-backend-a-shader-contract.md) - Backend-A Shader Contract - static_prop.{vert,frag}

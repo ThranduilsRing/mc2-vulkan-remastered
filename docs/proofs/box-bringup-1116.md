@@ -23,7 +23,7 @@ RAM sizing: min(14 build cores, floor((31 GB - 3 GB link reserve) / 1.3 GB/TU))
 Stock source: WSL `/home/joe/mc2-installs/linux-port`, streamed by Windows SSH
 with `mods/` excluded. The PC source is unchanged.
 Parity source: read-only `A:/Games/mc2-opengl/mc2-win64-v0.4`.
-The exact set is the 423 keys of `intentional-asset-changes.json`, as specified
+The exact set is the 423 keys of `scripts/intentional-asset-changes.json`, as specified
 by ops `vast/SLOTS.md:17` and the previous box's 11-15 parity refresh note in
 `pending-launches-1115.md:47`. The earlier refresh script retained in
 `G:/mc2-tmp/slot09/refresh_assets.py` uses sorted paths, SHA256 and tarfile.

@@ -88,6 +88,12 @@ constexpr uint32_t sunMoversPresentBits(bool haveTlas, bool dirty, uint32_t move
 }
 static_assert((kMaskSunProp & kMaskCutout) == 0);
 
+// PERF-55 S1: which receiver cells a sun ray from z >= floorZ can reach a static caster from, so a water pixel elsewhere skips its prop rays
+// (same result: lit). Words: 4 sun bits, origin x, origin y, 1 / cell, nx, ny, floor z, then one bit per cell (row major); a cell outside the grid
+// is clear. Empty (no skip) when the sun cone is not fully above the horizon or a caster box is not finite. water_geom.frag reads it.
+struct SunCasterBox { float min[3], max[3]; };
+std::vector<uint32_t> sunCasterOccupancy(std::span<const SunCasterBox> casters, const float (&sun)[4], float floorZ);
+
 // The sun bits of a static prop's instance mask: none when the type is not sun-eligible, else its set.
 constexpr uint8_t sunPropMask(bool eligible, bool hasCutoutGeometry) {
     return eligible ? static_cast<uint8_t>(hasCutoutGeometry ? kMaskCutout : kMaskSunProp) : 0;
@@ -151,6 +157,13 @@ constexpr bool moverInstancesNeedFresh(uint32_t capacity, uint32_t count, uint64
 void moverTransform(float out[12]);
 void stuffToWorld(const float in[3], float out[3]);
 bool moverAnchor(const void* instances64, const void* bones64, uint32_t instanceCount, uint32_t boneCount, uint32_t i, float out[3]);
+// MC2_PERF_AS_SKIP: the identity of one instance's skin input, never 0: its type/LOD record and its actor's whole bone palette (the span from its
+// baseBoneOffset to the next actor's, as MechMotionHistory spans it). 0 = unknown (a bad index or a palette outside the bone array): the caller must
+// refit. moverPoseRun folds in one run's vertex/index ranges and the geometry generation (0 stays 0).
+uint64_t moverPoseId(const void* instances64, const void* bones64, uint32_t instanceCount, uint32_t boneCount, uint32_t i);
+uint64_t moverPoseRun(uint64_t pose, uint32_t baseVertex, uint32_t vertexCount, uint32_t firstIndex, uint32_t indexCount, uint32_t geomGen);
+// A mover whose every run kept the pose id of its last successful build, with the same BLAS and the same refit budget, needs no BLAS job.
+constexpr bool moverPoseUnchanged(bool gate, bool haveBlas, uint64_t built, uint64_t now) { return gate && haveBlas && now != 0 && built == now; }
 
 // A record's identity: kind, object ID and the occurrence of that ID (props of one type share the type's object ID; the ordinal is the instance's rank among
 // them in registry order, so the key of a given placed prop is stable while the registry is).
@@ -413,7 +426,8 @@ bool prewarmTerrainSun();
 void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeights);
 // Writes the sun ray's alpha-cutout resources (kSunShadowBindings 1..11, binding 3 also says whether any mover is in the movers TLAS) and the movers-only TLAS (12) into `set`; false (set unusable this frame) until the prop materials, VBO and
 // colour-prop alpha arrays exist. Call beside writeTlas, for the set drawn this frame.
-bool writeSunCutouts(RayQuerySet& set);
+// waterFloorZ (the water island only): appends sunCasterOccupancy for receivers at or above that height to binding 3.
+bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ = std::nullopt);
 bool sunMoversDemanded();
 bool sunMoversReady();
 // True when recordMovers will place this live rigid leaf in the movers TLAS (its shadow is ray traced); false keeps it in the raster mover map.
@@ -440,6 +454,7 @@ struct MoverGeometry {
     uint32_t triangleCount = 0;
     float anchor[3] = {};
     bool vehicle = false;
+    uint64_t pose = 0;   // moverPoseId of this run (0 = unknown: always refit)
 };
 // A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
 // kMaskLiveProp: one hard sun ray like a mech), with the type's own material rows so cutout geometry keeps its alpha test.

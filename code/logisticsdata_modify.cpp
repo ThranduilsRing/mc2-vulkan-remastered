@@ -3,6 +3,16 @@
 #include "logisticsdata_internal.h"
 #include <algorithm>
 #include "dropweight_rules.h"
+#include "logistics_var_codec.h"
+#include "../GameOS/gameos/utils/mc2log.h"
+#include "logistics_var_encode.h"
+#include "utils/mc2log.h"
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+#include "Platform/NativeFile.hpp"
+#include "Platform/Process.hpp"
 
 namespace {
 std::map<long, long> weaponCounts(LogisticsVariant* variant) {
@@ -280,90 +290,39 @@ std::expected<void, int> LogisticsData::setMechToModify( LogisticsMech* pMech )
 	return {};
 }
 
-void encryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
+namespace {
+int currentProcessId()
 {
-    PAUSE((""));
-
-	//Now we encrypt this by zlib Compressing the file passed in.
-	// Then LZ Compressing the resulting zlib data.
-	// Since our LZ compression is pretty much non-standard, that should be enough.
-	MemoryPtr rawData = nullptr;
-	MemoryPtr zlibData = nullptr;
-	MemoryPtr LZData = nullptr;
-
-	File dataFile;
-	dataFile.open(inputFile);
-	DWORD fileSize = dataFile.fileSize();
-	rawData = static_cast<MemoryPtr>(malloc(fileSize));
-	zlibData = static_cast<MemoryPtr>(malloc(fileSize*2));
-	LZData = static_cast<MemoryPtr>(malloc(fileSize*2));
-
-	dataFile.read(rawData,fileSize);
-
-	unsigned long int zlibSize = fileSize * 2;
-	compress2(zlibData,&zlibSize,rawData,fileSize,0);
-	size_t lzSize = LZCompress (LZData, zlibData, zlibSize);
-
-	dataFile.close();
-
-	File binFile;
-	binFile.create(outputFile);
-	binFile.writeInt(lzSize);
-	binFile.writeInt(zlibSize);
-	binFile.writeInt(fileSize);
-	binFile.write(LZData,lzSize);
-	binFile.close();
-
-	free(rawData);
-	free(zlibData);
-	free(LZData);
+	return mc2::platform::ProcessId();
+}
 }
 
-void decryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
+bool decryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
 {
     PAUSE((""));
 
 	//Now we decrypt this by lz deCompressing the zlib file created.
 	// Then zlib deCompressing the resulting zlib data into the raw File again.
 	// Since our LZ compression is pretty much non-standard, that should be enough.
-	MemoryPtr rawData = nullptr;
-	MemoryPtr zlibData = nullptr;
-	MemoryPtr LZData = nullptr;
-
+	// Malformed input (bad lengths, truncated payload, decode mismatch) returns false: no STOP, no output written.
 	File dataFile;
-	long result = dataFile.open(inputFile);
-	if (result == NO_ERR) 
+	if (dataFile.open(inputFile) != NO_ERR)
+		return false;
+	auto raw = mc2::logistics_save::decodeVarImage(dataFile);
+	dataFile.close();
+	if (!raw)
 	{
-		long lzSize = dataFile.readInt();
-		long zlibSize = dataFile.readInt();
-		long fileSize = dataFile.readInt();
-	
-		rawData = static_cast<MemoryPtr>(malloc(fileSize));
-		zlibData = static_cast<MemoryPtr>(malloc(zlibSize));
-		LZData = static_cast<MemoryPtr>(malloc(lzSize));
-	
-		dataFile.read(LZData,lzSize);
-	
-		unsigned long testSize = fileSize;
-		size_t test2Size = LZDecomp(zlibData, LZData, lzSize, zlibSize);
-		if (test2Size != zlibSize) 
-			STOP(("Didn't Decompress to same size as started with!!"));
-	
-		uncompress(rawData,&testSize,zlibData,zlibSize);
-		if (testSize != fileSize) 
-			STOP(("Didn't Decompress to correct format"));
-	
-		dataFile.close();
-	
-		File binFile;
-		binFile.create(outputFile);
-		binFile.write(rawData,fileSize);
-		binFile.close();
-	
-		free(rawData);
-		free(zlibData);
-		free(LZData);
+		MC2_LOG(Io, Error, "logistics: variant file {} is malformed (code 0x{:x}); skipped", inputFile, static_cast<unsigned long>(raw.error()));
+		return false;
 	}
+
+	File binFile;
+	if (binFile.create(outputFile) != NO_ERR)
+		return false;
+	const long want = static_cast<long>(raw->size());
+	const bool wrote = binFile.write(raw->data(), raw->size()) == want;
+	binFile.close();
+	return wrote;
 }
 
 const char* LogisticsData::mechLabSaveRefusal() const
@@ -456,13 +415,45 @@ std::expected<void, const char*> LogisticsData::acceptMechModifications( mc2::cz
 				FullPathFileName mechFile;
 				mechFile.init("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR ,variant->getName().c_str(),".var");
 
-				FitIniFile file;
-				file.create(mechFile);
-				variant->save( file, 0 );
-				file.close();
-
-                const char* filename = static_cast<const char*>(mechFile);
-				encryptFile(filename, filename);
+				// Plaintext FIT goes to a per-process scratch (never ending in .var: startMultiPlayer enumerates .var), is read back whole,
+				// then replaces the old .var through the staged writer. Any failure keeps the previous .var.
+				const std::filesystem::path finalPath = static_cast<const char*>(mechFile);
+				const std::filesystem::path scratchPath = finalPath.string() + ".plain." + std::to_string(currentProcessId()) + ".tmp";
+				const char* failedStep = nullptr;
+				{
+					FitIniFile file;
+					const std::string scratchName = scratchPath.string();
+					if (file.create(scratchName.c_str()) != NO_ERR)
+						failedStep = "scratch_create";
+					else
+					{
+						variant->save( file, 0 );
+						file.close();
+						if (file.writeFailed())
+							failedStep = "scratch_write";
+					}
+				}
+				if (!failedStep)
+				{
+					std::error_code ec;
+					const auto expectedBytes = std::filesystem::file_size(scratchPath, ec);
+					std::vector<unsigned char> bytes(ec ? 0 : static_cast<size_t>(expectedBytes));
+					const std::string scratchStr = scratchPath.string();
+					const int fd = bytes.empty() ? -1 : mc2::platform::OpenLooseRead(scratchStr.c_str(), true);
+					const std::int64_t got = fd < 0 ? -1 : mc2::platform::ReadLooseDescriptor(fd, bytes.data(), bytes.size());
+					if (fd >= 0)
+						mc2::platform::CloseLooseFile(fd);
+					if (ec || got != static_cast<std::int64_t>(bytes.size()))
+						failedStep = "scratch_readback";
+					else
+						failedStep = mc2::logistics_save::writeVarFileStaged(finalPath, bytes);
+				}
+				{
+					std::error_code ignored;
+					std::filesystem::remove(scratchPath, ignored);
+				}
+				if (failedStep)
+					MC2_LOG(Io, Error, "var save: variant {} not saved at step {}; previous .var kept", variant->getName(), failedStep);
 			}
 		}
 	}

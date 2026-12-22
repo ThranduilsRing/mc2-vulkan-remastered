@@ -21,7 +21,7 @@ MechLabScreen.cpp			: Implementation of the MechLabScreen component.
 #include"cmponent.h"
 #include"unitprofile.h"	// EQUIP-ADD-UI-NAME-1 (S3): equipmentAddUiTextForStringId
 #include"platform_windows.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"logisticsdialog.h"
 #include "logisticserrors.h"
 #include "Platform/StackAllocation.hpp"
@@ -40,6 +40,10 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include "mc2str.h"
 #include "component_rules.h"
 #include "mechlab_loc_layout.h"
+#include "canon_variants.h"
+#include "utils/mc2log.h"
+#include "vfs.h"
+#include <sstream>
 #include "package_chassis.h"
 #include "../Gates/render_options.h"
 #include "../GameOS/gameos/input_capture_policy.h"
@@ -56,6 +60,40 @@ static std::string weaponRangeNumbers(int rangeType, int masterId)
 	return std::format("{:.0f} - {:.0f}", lo, hi);
 }
 static bool isPackageChassis(const LogisticsVariant* v) { return v && v->getChassis() && v->getChassis()->getPackage(); }
+// GAMEPLAY-10 slice 3: Sarna reference table (read-only; never assigns a loadout).
+static const mc2canon::CanonTable* canonTableOnce()
+{
+	static uint64_t builtGen = ~0ull;
+	static std::optional<mc2canon::CanonTable> table;
+	const uint64_t gen = mc2::vfs::generation();
+	if (builtGen != gen)
+	{
+		builtGen = gen;
+		table.reset();
+		File f;
+		if (fileExists("data/defs/ui/canon_variants.txt") && f.open("data/defs/ui/canon_variants.txt") == NO_ERR)
+		{
+			std::string text(f.fileSize(), '\0');
+			if (!text.empty()) f.read(reinterpret_cast<MemoryPtr>(text.data()), static_cast<long>(text.size()));
+			std::istringstream in(text);
+			table = mc2canon::readCanonTable(in);
+			f.close();
+		}
+		if (!table) MC2_LOG(Ui, Warn, "canon_variants: table missing or invalid; no canon entries");
+	}
+	return table ? &*table : nullptr;
+}
+static std::vector<std::string> canonStockNames;   // this lab visit's stock variant names for the chassis
+static std::string canonStem;
+static std::string canonReadout;                   // empty = nothing to show
+static std::vector<std::string> canonOnlyLabels;   // labels appended to the dropdown (readout only)
+static void setCanonReadoutFor(std::string_view label)
+{
+	canonReadout.clear();
+	const mc2canon::CanonTable* t = canonTableOnce();
+	if (!t || canonStem.empty()) return;
+	if (auto hit = mc2canon::findCanon(*t, canonStem, label)) canonReadout = mc2canon::readoutText(*hit);
+}
 static std::string dropRefusal;
 static float dropRefusalTime = 0.f;
 static bool dragCancelled = false;
@@ -107,14 +145,6 @@ void drawPreviewControls(const SimpleCamera& camera, bool enabled)
 
 std::unique_ptr<LogisticsVariantDialog> MechLabScreen::saveDlg = nullptr;
 std::unique_ptr<LogisticsAcceptVariantDialog> MechLabScreen::acceptDlg = nullptr;
-
-GUI_RECT MechLabScreen::sensorRects[4] = { 35, 126, 35 + 64, 126 + 64,
-											35, 126, 35 + 79, 126 + 64,
-											35, 126, 35 + 94, 126 + 64,
-											249, 126, 249 + 79, 126 + 64 };
-
-long	MechLabScreen::sensorHelpIDs[4] = { IDS_HELP_COMP14, IDS_HELP_COMP15, IDS_HELP_COMP17, IDS_HELP_COMP38 };
-
 
 MechLabScreen::MechLabScreen(  ) 
 {
@@ -259,6 +289,7 @@ int MechLabScreen::init( FitIniFile& file )
 		char errorStr[255];
 		mc2::fmt::to_buf(errorStr, "couldn't open file {}", mc2::fmt::safe(static_cast<const char*>(path)));
 		Assert( 0, 0, errorStr );
+		return 0; // Assert is compiled out in release: do not read the unopened file
 	}
 
 
@@ -350,6 +381,10 @@ void MechLabScreen::begin()
 	pInspectedComponent = nullptr;
 	locResetViewState();
 	dropRefusalTime = 0.f;
+	canonReadout.clear();
+	canonOnlyLabels.clear();
+	canonStockNames.clear();
+	canonStem.clear();
 	dragCancelled = false;
 	previewPaused = false;
 	previewHeld = -1;
@@ -399,6 +434,7 @@ void MechLabScreen::begin()
 
 			for ( int i = 0; i < maxCount; i++ )
 			{
+				canonStockNames.push_back( pVar[i]->getName() );
 				// The mech's own variant is always offered, even when some of its parts are not for sale yet (owner 12-03:
 				// a Razorback Prime missing from its own list crashed the lab).
 				const bool own = mc2::str::iequals( pVar[i]->getName(), pVariant->getName() );
@@ -430,6 +466,14 @@ void MechLabScreen::begin()
 
 
 		
+
+		// OWNER-FB-1220: canon-only (reference) rows carry no loadout, so picking one did nothing; the dropdown lists only
+		// variants that load (stock + saved designs). The Sarna readout still shows for the selected stock row.
+		if ( !isPackageChassis( pVariant ) )
+		{
+			canonStem = mc2::str::file_stem( pVariant->getFileName() );
+			setCanonReadoutFor( pVariant->getName() );
+		}
 
 		// no changes, set cost to 0
 		textObjects[5].setText( "0" );
@@ -626,7 +670,7 @@ void MechLabScreen::update()
 		const bool isJump   = ( t == COMPONENT_FORM_JUMPJET );
 		const bool isHeat   = ( t == COMPONENT_FORM_HEATSINK );
 		const bool isArmor  = ( t == COMPONENT_FORM_BULK );
-		const bool isWeapon = ( pCurComponent && !isJump && !isHeat && !isArmor );
+		const bool isWeapon = ( pCurComponent && pCurComponent->isWeapon() );   // sensors, ECM, probes and engines are not weapons (#57)
 
 		setDefsElementVisible( "game.mcl_mc.image.icon_for_weapon_range", isWeapon );
 		setDefsElementVisible( "game.mcl_mc.image.icon_for_damage", isWeapon );
@@ -768,33 +812,16 @@ void MechLabScreen::update()
 
 	variantList.update();
 
-	bool vals[4];
-	if ( pVariant && status == RUNNING ) // sensor help texts
+	if ( pVariant && status == RUNNING && !helpTextID ) // electronics help texts: hover the slot rect
 	{
-		int sensorID = pVariant->getSensorID().value_or(-1);
-		for ( int i = 0; i < 3; i++ )
+		long x, y;
+		getMouseDiagramCoords( x, y );
+		if ( x == -3 )
 		{
-			if ( sensorID == sensorHelpIDs[i] - IDS_HELP_COMP0 )
-				vals[i] = true;
-			else
-				vals[i] = false;
-		}
-		vals[3] = pVariant->getECM().value_or(-1) > 0;
-
-		for (int i = 0; i < 4; i++ )
-		{
-			if ( vals[i] )
-			{
-				if ( sensorRects[i].left <= userInput->getMouseX() &&
-					sensorRects[i].right >= userInput->getMouseX() &&
-					sensorRects[i].top <= userInput->getMouseY() && 
-					sensorRects[i].bottom >= userInput->getMouseY()
-					&& !helpTextID )
-				{
-					helpTextID = sensorHelpIDs[i];
-					break;
-				}
-			}
+			long realX, realY;
+			LogisticsComponent* pc = pVariant->getCompAtLocation( x, y, realX, realY ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+			if ( pc )
+				helpTextID = IDS_HELP_COMP0 + pc->getID();
 		}
 	}
 
@@ -1136,6 +1163,13 @@ void MechLabScreen::updateDiagramInput()
 
 
 }
+// True when the variant carries jump jets (they live at the (-2,-2) slot sentinel).
+static bool installedJumpJets( LogisticsVariant* variant )
+{
+	long realX, realY;
+	return variant->getCompAtLocation( -2, -2, realX, realY ).has_value();
+}
+
 void MechLabScreen::render(int xOffset, int yOffset)
 {
 
@@ -1196,6 +1230,16 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	for (int i : {16, 22, 23, 24, 26, 29, 30, 31, 34, 47, 48, 49, 50, 51, 52, 53, 54, 55})
 		if (i < staticCount) statics[i].showGUIWindow(false);
 	LogisticsScreen::render(xOffset, yOffset );
+	// #58: the jump-jet slot stays visible while empty (the legacy outline static is hidden above), drawn where the hit rect and the installed jets are.
+	if ( !locationViewActive() && pVariant && pVariant->getChassis()->jumpJetsAllowed() && !installedJumpJets( pVariant ) )
+	{
+		const float l = rects[6].left(), t = rects[6].top(), w = rects[6].width(), h = rects[6].height();
+		const std::uint32_t c = 0xff5a7a96;
+		auto edge = [&](float x, float y, float ew, float eh) {
+			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy, ew * tbSx, eh * tbSy, c, true);
+		};
+		edge(l, t, w, 1); edge(l, t + h - 1, w, 1); edge(l, t, 1, h); edge(l + w - 1, t, 1, h);
+	}
 	if ( locationViewActive() )
 		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 	if (pCurComponent) {
@@ -1221,13 +1265,15 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		line(76, value, 0xffffd060);
 		if (pCurComponent->getType() == COMPONENT_FORM_HEATSINK)
 			mc2::fmt::to_buf(value, "Cooling +{:.1f}", pCurComponent->getDamage());
+		else if (!pCurComponent->isWeapon() && pCurComponent->getType() != COMPONENT_FORM_JUMPJET && pCurComponent->getType() != COMPONENT_FORM_BULK)
+			value[0] = '\0';   // sensors, ECM, probes and engines carry no weapon statistics (#57)
 		else
 			mc2::fmt::to_buf(value, "Heat {:.1f}  Damage {:.1f}", pCurComponent->getHeat(), pCurComponent->getDamage());
 		line(92, value, 0xffe8eef4);
 		// LogisticsComponent::range is never loaded (garbage); the CSV carries only short/medium/long
 		static constexpr const char* kRange[] = { "Short", "Medium", "Long", "-" };
 		mc2::fmt::to_buf(value, "Range {} ({})  Cycle {:.1f}s", kRange[std::clamp<int>(pCurComponent->getRangeType(), 0, 3)], weaponRangeNumbers(pCurComponent->getRangeType(), pCurComponent->getID()), pCurComponent->getRecycleTime());
-		line(110, pCurComponent->getType() == COMPONENT_FORM_HEATSINK ? "" : value, 0xffa0c8e0);
+		line(110, ( pCurComponent->getType() == COMPONENT_FORM_HEATSINK || !pCurComponent->isWeapon() ) ? "" : value, 0xffa0c8e0);
 		auto meter = [&](float x, float y, float fraction, std::uint32_t color) {
 			x += infoX;
 			const float width = (infoW - 5) * .5f;
@@ -1238,7 +1284,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		};
 		meter(0, 104, pCurComponent->getHeat() / LogisticsComponent::MAX_HEAT, 0xffff6040);
 		meter((infoW + 5) * .5f, 104, pCurComponent->getDamage() / LogisticsComponent::MAX_DAMAGE, 0xff80c8ff);
-		if (pCurComponent->getType() != COMPONENT_FORM_HEATSINK)
+		if (pCurComponent->isWeapon())
 			meter(0, 122, (std::min<int>(pCurComponent->getRangeType(), 2) + 1) / 3.f, 0xff80c8ff);
 	}
 
@@ -1378,13 +1424,15 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		}
 		aObject::endGuiBridge();
 	}
-	if (dropRefusalTime > 0.f)
+	const ml::Rect notice = ml::noticeRect();
+	if (dropRefusalTime > 0.f || !canonReadout.empty())
 	{
-		GuiRuntime::DrawUiRect(145.f * tbSx + tbOx, 540.f * tbSy + tbOy,
-			510.f * tbSx, 48.f * tbSy, 0xff15212c, true);
-		GuiRuntime::DrawUiText(150.f * tbSx + tbOx, 546.f * tbSy + tbOy,
-			500.f * tbSx, 40.f * tbSy, dropRefusal.c_str(), 0xffffc060,
-			static_cast<int>(16.f * tbSy), 0, "");
+		const bool refusing = dropRefusalTime > 0.f;
+		GuiRuntime::DrawUiRect(notice.x * tbSx + tbOx, notice.y * tbSy + tbOy,
+			notice.w * tbSx, notice.h * tbSy, 0xff15212c, true);
+		GuiRuntime::DrawUiText((notice.x + 5.f) * tbSx + tbOx, (notice.y + 6.f) * tbSy + tbOy,
+			(notice.w - 10.f) * tbSx, 40.f * tbSy, refusing ? dropRefusal.c_str() : canonReadout.c_str(),
+			refusing ? 0xffffc060 : 0xff8fb0c0, static_cast<int>(16.f * tbSy), 0, "");
 	}
 
 
@@ -1527,7 +1575,25 @@ void MechLabScreen::swapVariant()
 {
 	locResetViewState();
 	// variant changed
+	const std::string previousName = varName;
 	varName = variantList.EditBox().entry();
+
+	// GAMEPLAY-10: a canon-only label shows its readout and puts the edit box back; the loadout is never assigned.
+	if ( !canonOnlyLabels.empty() && pVariant )
+	{
+		const mc2canon::CanonTable* t = canonTableOnce();
+		if ( t )
+		{
+			const auto sel = mc2canon::classifySelection( *t, canonStem, varName, canonStockNames );
+			if ( !sel.assignVariant && sel.readout )
+			{
+				canonReadout = sel.readout->label + ": " + mc2canon::readoutText( *sel.readout ) + " (reference only)";
+				variantList.EditBox().setEntry( previousName );	// the last real selection, not the draft's retained name
+				varName = previousName;
+				return;
+			}
+		}
+	}
 
 	LogisticsVariant* pNewVariant = LogisticsData::instance->getVariant( varName.c_str() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 	if ( pVariant && pNewVariant)
@@ -1537,6 +1603,7 @@ void MechLabScreen::swapVariant()
 		pVariant->materializeElectronics();
 		pVariant->setName( oldName );
 	}
+	if ( pNewVariant ) setCanonReadoutFor( pNewVariant->getName() ); else canonReadout.clear();
 	updateDiagram();
 	selectFirstDiagramComponent();
 }
@@ -1555,6 +1622,8 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 	{
 		case MB_MSG_NEXT: // actuall accept
 			{
+				if ( !pVariant )
+					break; // no variant selected: nothing to accept
 				if (!LogisticsData::instance->settleWeaponSupply(pVariant, false)) {
 					LogisticsOneButtonDialog::instance()->setText("Weapon supply exhausted. Strip weapons from recovered mechs or wait until the next mission.");
 					LogisticsOneButtonDialog::instance()->begin();
@@ -1855,11 +1924,12 @@ void	MechLabScreen::setComponent( LogisticsComponent* pComponent, bool bMessageF
 			rects[20].setHelpID( 0 );
 
 		}
-		else if ( pCurComponent->getType() == COMPONENT_FORM_ENGINE )
+		else if ( !pCurComponent->isWeapon() )
 		{
-			// XL engine upgrade: not a weapon — show a minimal safe panel and do
-			// NOT fall into the weapon branch (which indexes rangeColors[] by
-			// getRangeType(), == NO_RANGE(3) for an engine => out of bounds).
+			// Engine upgrade, sensors, ECM, probes and every other non-weapon form (#57):
+			// show a minimal safe panel and do NOT fall into the weapon branch (which
+			// indexes rangeColors[] by getRangeType(), == NO_RANGE(3) for a non-weapon;
+			// the hardened STL fast-fails on it and bypasses crashpad).
 			showJumpJetItems( 1 );
 			attributeMeters[4].showGUIWindow( 0 );
 			textObjects[7].setText( "" );
@@ -1883,7 +1953,7 @@ void	MechLabScreen::setComponent( LogisticsComponent* pComponent, bool bMessageF
 
 			showJumpJetItems( 0 );
 			textObjects[7].setText( weaponRangeNumbers( pCurComponent->getRangeType(), pCurComponent->getID() ).c_str() );
-			textObjects[7].setColor( rangeColors[pCurComponent->getRangeType()] );
+			textObjects[7].setColor( rangeColors[std::clamp<int>( pCurComponent->getRangeType(), 0, 2 )] );
 
 
 			attributeMeters[0].showGUIWindow( true );
@@ -2143,6 +2213,14 @@ void MechLabScreen::endDrag( )
 	
 }
 
+// The dedicated Classic slot of the n-th installed electronics part (sensor, ECM, probe): a row above the weapon grid, inside the diagram's input rect.
+// Electronics are stored off-grid as (-3, -3-id) (logisticsvariant.cpp), so this is the only place they have a screen position.
+static void electronicsSlot( int n, long& x, long& y )
+{
+	x = ml::electronicsSlotX( n );
+	y = ml::kElectronicsSlotY;
+}
+
 void MechLabScreen::getMouseDiagramCoords( long& x, long& y )
 {
 
@@ -2169,6 +2247,29 @@ void MechLabScreen::getMouseDiagramCoords( long screenX, long screenY, long& x, 
 
 	long mouseX = screenX;
 	long mouseY = screenY;
+
+	// over an installed sensor / ECM / probe in its dedicated slot: address it by its off-grid key so it can be picked up or inspected
+	{
+		long ids[128], xs[128], ys[128];
+		long count = 128;
+		pVariant->getComponentsWithLocation( count, ids, xs, ys );
+		int shown = 0;
+		for ( int i = 0; i < count; i++ )
+		{
+			LogisticsComponent* pc = LogisticsData::instance->getComponent( ids[i] ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+			if ( !pc || !pc->isElectronics() )
+				continue;
+			long slotX, slotY;
+			electronicsSlot( shown++, slotX, slotY );
+			if ( mouseX >= slotX && mouseX < slotX + pc->getComponentWidth() * static_cast<long>( ml::kCellW )
+				&& mouseY >= slotY && mouseY < slotY + pc->getComponentHeight() * LogisticsComponent::YICON_FACTOR )
+			{
+				x = -3;
+				y = -3 - pc->getID();
+				return;
+			}
+		}
+	}
 
 	// are we in the right area?
 	if ( mouseX >= rects[6].left() 
@@ -2239,6 +2340,7 @@ void MechLabScreen::updateDiagram()
 
 
 	pVariant->getComponentsWithLocation(  componentCount, IDArray, xLocs, yLocs );
+	int electronicsShown = 0;
 	for ( int i = 0; i < componentCount; i++ )
 	{
 		LogisticsComponent* pComponent = LogisticsData::instance->getComponent( IDArray[i] ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
@@ -2250,7 +2352,13 @@ void MechLabScreen::updateDiagram()
 		{
 			xLoc =	rects[6].left();
 			yLoc = rects[6].top();
-			 
+
+		}
+		else if ( pComponent->isElectronics() )
+		{
+			// Sensors, ECM and probes are stored off-grid ((-3, -3-id), logisticsvariant.cpp) and have a dedicated slot in the
+			// row above the weapon grid. The grid maths above would put them off screen.
+			electronicsSlot( electronicsShown++, xLoc, yLoc );
 		}
 
 		int sizeX = pComponent->getComponentWidth();
@@ -2606,7 +2714,7 @@ void MechLabScreen::endDragLocation()
 	else if ( mc2::components::restoreGridDrag( bDragLeft, false,
 		panel < 0 && componentListBox.pointInside( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) ), false ) )
 	{	// a drop on empty space or a refused drop returns to its slot; a row dropped on the inventory list stays removed (legacy grid endDrag)
-		addComponent( pDragComponent, selI, selJ );
+		addComponent( pDragComponent, selI, selJ, dragBodyLocation );
 		pSelectedComponent = pDragComponent;
 	}
 	else if ( -1 == componentListBox.GetSelectedItem() && -1 == selI )
@@ -2614,6 +2722,7 @@ void MechLabScreen::endDragLocation()
 	updateDiagram();
 	pDragComponent = nullptr;
 	bDragLeft = 0;
+	dragBodyLocation = -1;
 }
 
 void MechLabScreen::updateLocationInput()
@@ -2627,11 +2736,12 @@ void MechLabScreen::updateLocationInput()
 	{
 		if ( mc2::components::restoreGridDrag( bDragLeft, false, false, true ) )
 		{
-			addComponent( pDragComponent, selI, selJ );
+			addComponent( pDragComponent, selI, selJ, dragBodyLocation );
 			pSelectedComponent = pDragComponent;
 		}
 		pDragComponent = nullptr;
 		bDragLeft = false;
+		dragBodyLocation = -1;
 		dragCancelled = true;
 		updateDiagram();
 		return;
@@ -2694,6 +2804,7 @@ void MechLabScreen::updateLocationInput()
 				dragStarted = true;
 				pSelectedComponent = it.comp;
 				bDragLeft = true;
+				dragBodyLocation = dragPanel;
 				removeComponent( it.x, it.y );
 				setComponent( it.comp );
 				updateDiagram();

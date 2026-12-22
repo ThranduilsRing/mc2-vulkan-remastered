@@ -1,0 +1,1 @@
+Empty placeholder order files for scripts/run_mp_pair_linux.py --complete-mission. The orders that win mc2_01 are the plan scripts/mp_orders/mc2_01_complete.json (--orders-plan), resolved against the mission's objectives and part list (GAMEPLAY-05.2).

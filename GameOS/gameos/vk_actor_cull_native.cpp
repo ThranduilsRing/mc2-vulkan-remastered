@@ -128,7 +128,8 @@ NativeCullSubmit nativeCullSubmit(uint32_t i, std::span<const GpuActorRecord> re
     if (!s || i>=3 || !mvp || records.empty() || records.size()>s->capacity) return NativeCullSubmit::Failed;
     auto& ctx=mc2vk::getOrCreateEngineVulkanContext(); auto& slot=s->slots[i];
     { mc2_hitch2::Scope hs("cull.poll"); ctx.poll(); }
-    if (slot.submitted && !ctx.isComplete(slot.ticket)) return NativeCullSubmit::Busy;
+    // A host sync point, not only completion: the records/params upload and the pool reset below reuse this slot from the host.
+    if (slot.submitted && !ctx.hostSynced(slot.ticket,"actorCull_submit_reuse")) return NativeCullSubmit::Busy;
     CullParams params{}; std::memcpy(params.mvp,mvp,sizeof(params.mvp));
     params.counts[0]=static_cast<uint32_t>(records.size()); params.counts[1]=frame; params.options[0]=dilation;
     { mc2_hitch2::Scope hs("cull.upload");
@@ -177,7 +178,7 @@ bool nativeCullPoll(uint32_t i, NativeCullHeader& header, uint32_t& count,
     auto* s=state(); if (!s || i>=3) return false;
     auto& ctx=mc2vk::getOrCreateEngineVulkanContext(); auto& slot=s->slots[i];
     ctx.poll();
-    if (!slot.submitted || !ctx.isComplete(slot.ticket) || visibility.size()<slot.count || ids.size()<slot.count) return false;
+    if (!slot.submitted || !ctx.hostSynced(slot.ticket,"actorCull_readback") || visibility.size()<slot.count || ids.size()<slot.count) return false;
     const auto* mapped=static_cast<const uint32_t*>(slot.staging.map()); if (!mapped) return false;
     vmaInvalidateAllocation(ctx.allocator(),slot.staging.allocation(),0,VK_WHOLE_SIZE);
     std::memcpy(&header,mapped,sizeof(header));

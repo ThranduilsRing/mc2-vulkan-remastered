@@ -48,7 +48,7 @@ def test_deploy_preserves_asset_declaration_and_shader_publication(tmp_path, mon
     hashes = dp.deploy(items, str(target), False)
     head = "a" * 40
     dp.write_manifest(target, hashes, head)
-    declared = {"data/art/asset_sizes.csv": json.loads((ROOT / "intentional-asset-changes.json").read_text())[
+    declared = {"data/art/asset_sizes.csv": json.loads((ROOT / "scripts/intentional-asset-changes.json").read_text())[
         "data/art/asset_sizes.csv"]}
     assert declared.keys() <= asset_parity.owned_paths(target, declared=declared)
     monkeypatch.setattr(exe_fingerprint, "extract", lambda p: dict(present=True, dirty=0, sha=head))
@@ -211,12 +211,13 @@ def test_editor_preset_skips_game_asset_pack():
                  and "args.no_pack" in ast.unparse(n.test))
     expression = compile(ast.Expression(guard), "deploy pack guard", "eval")
     for exe in ("Mission Editor.exe", "mission editor.exe", "mc2.exe"):
-        context = dict(reuse=False, args=SimpleNamespace(no_pack=False), exe_name=exe)
+        context = dict(reuse=False, pinned=False, args=SimpleNamespace(no_pack=False), exe_name=exe)
         assert eval(expression, vars(dp), context) == (exe == "mc2.exe")
+        assert not eval(expression, vars(dp), dict(context, pinned=True))   # pinned paks (73310fc252): never repacked
 
 
 def test_target_path_names_positional_arg():
-    r = subprocess.run([sys.executable, str(ROOT / "scripts/deploy_payload.py"), "--target", "G:/mc2-installs/lane9"],
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/deploy_payload.py"), "--target", "D:/mc2-installs/lane9"],
                        capture_output=True, text=True, timeout=60, **console_child.child_kwargs(redirected=True))
     assert r.returncode == 2 and "positional target_dir" in r.stderr and "preset name" in r.stderr
 
@@ -399,3 +400,24 @@ def test_seed_build_dlls_uses_configured_vcpkg_root(tmp_path, monkeypatch):
     monkeypatch.setattr(dp, "dll_source_dirs", lambda _: [])
     assert dp.seed_build_dlls(str(build), "unused", ["freetype.dll"]) == ["freetype.dll"]
     assert (build / "freetype.dll").read_bytes() == b"warm SDK"
+
+
+# Repo-root cleanup pin: launchers and notices live under scripts/launch and release/notices, install names stay flat.
+ROOT_LAUNCHERS = {"game": ("run-mc2.bat", "run-mc2.py", "run-with-log.bat", "run-with-log.py", "import-campaign.bat", "import-campaign.py"),
+             "editor": ("run-editor.bat", "run-editor.py", "run-mc2.py", "run-with-log.bat", "run-with-log.py", "import-campaign.bat",
+                        "import-campaign.py")}
+ROOT_NOTICES = ("CREDITS.txt", "THIRD_PARTY_NOTICES.txt")
+
+
+@pytest.mark.parametrize("exe,key", [("mc2.exe", "game"), ("Mission Editor.exe", "editor")])
+def test_root_layout_launchers_and_notices_sourced_from_new_dirs_installed_flat(exe, key):
+    items = dp.enumerate_payload(str(ROOT), str(ROOT / "no-build"), exe, exe.replace(".exe", ".pdb"), require_build=False, cook=False)
+    by_dest = {}
+    for src, dest, _kind in items:
+        by_dest.setdefault(dest, []).append(Path(src))
+    for name in ROOT_LAUNCHERS[key]:
+        assert by_dest[name], name
+        assert all(p == ROOT / "scripts" / "launch" / name and p.is_file() for p in by_dest[name]), (name, by_dest[name])
+    for name in ROOT_NOTICES:
+        assert by_dest[name] and all(p == ROOT / "release" / "notices" / name and p.is_file() for p in by_dest[name]), name
+    assert not [d for d in by_dest if d.startswith(("scripts/launch/", "release/"))]

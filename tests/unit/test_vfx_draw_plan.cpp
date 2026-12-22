@@ -149,15 +149,15 @@ TEST_CASE("fx_render/material recipes compose permissions and resolve once per f
 }
 TEST_CASE("fx_render/shader scalar loads match the indexed packet layout") {
     const auto root = std::filesystem::path(MC2_REPO_ROOT);
-    std::ifstream input(root / "shaders/vulkan/vfx_particle.vert");
+    std::ifstream input(root / "shaders/vulkan/vfx_particle.vert.slang");
     REQUIRE(input.good());
     std::ostringstream text; text << input.rdbuf();
     const auto source = text.str();
-    CHECK(source.find("uint b = uint(gl_VertexIndex) * 10u;") != std::string::npos);
-    CHECK(source.find("mc2ToRender(read3(b))") != std::string::npos);
-    CHECK(source.find("v_color = read4(b+3u)") != std::string::npos);
-    CHECK(source.find("v_uv = read2(b+7u)") != std::string::npos);
-    CHECK(source.find("v_flags = words[b+9u]") != std::string::npos);
+    CHECK(source.find("uint b = vertexID * 10u;") != std::string::npos);
+    CHECK(source.find("o.worldPos = mc2ToRender(read3(b))") != std::string::npos);
+    CHECK(source.find("o.color = read4(b+3u)") != std::string::npos);
+    CHECK(source.find("o.uv = read2(b+7u)") != std::string::npos);
+    CHECK(source.find("o.flags = words[b+9u]") != std::string::npos);
     CHECK(offsetof(fx::RenderVertex, color) / 4 == 3);
     CHECK(offsetof(fx::RenderVertex, uv) / 4 == 7);
     CHECK(offsetof(fx::RenderVertex, flags) / 4 == 9);

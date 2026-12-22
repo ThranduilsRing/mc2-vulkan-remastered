@@ -28,9 +28,13 @@ inline bool lobbyFrontEndEligible(bool drawBackground) { return drawBackground; 
 void endMission();
 std::uint32_t localSlot();
 void beginMission(std::string_view mission, std::uint32_t seed);
+std::uint32_t rosterTarget(); // --mp-roster N: co-op proof tops the Team 0 roster up to N movers (0 = mission as authored)
+using GroupLookup = std::function<std::vector<sim::ObjectRef>(std::uint32_t group)>; // commander group -> its movers' order recipients
+void setGroupLookup(GroupLookup lookup);
 void setRoster(std::vector<sim::ObjectRef> roster, std::vector<std::uint32_t> watchIds);
 void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t target, float damage);
 bool owns(sim::ObjectRef ref, std::uint32_t slot);
+bool selectable(std::uint32_t watchId); // false only for a co-op roster mover the local slot does not own (selection UI)
 bool submitLocal(sim::OrderEnvelope envelope);
 using PlayerSubmit = std::function<bool(sim::OrderEnvelope)>;
 using TargetLookup = std::function<std::optional<sim::ObjectRef>(std::uint32_t)>;
@@ -40,4 +44,7 @@ bool prepareTick(bool due = true);
 bool waitingForPeer();
 std::uint64_t nextTick();
 void stateHashes(std::uint64_t tick, const StateHash& values);
+void missionEnded(bool won); // One `T <last H tick> Won|Lost` trace row per mission, after the final H row.
+bool missionOver(); // The mission-end row has been written (headless peers quit on it: no results screen to leave).
+void objectiveRow(std::string_view statuses); // Trace-only `OBJ <tick> <one char per objective>` row when it changes (progress evidence; never hashed).
 }

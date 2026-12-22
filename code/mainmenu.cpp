@@ -17,16 +17,20 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include"logisticsdata.h"
 #include "icon_registry.h"
 #include "career_preview.h"
+#include "career_dialog.h"
+#include "mods_window.h"
 #include "prewarm.h"
 #include"logisticsdialog.h"
 #include"gamerulesdialog.h"
+#include "rules_switch.h"
 #include "../mclib/campaign_mod_catalogue.h"
 #include"abutton.h"
 #include"optionsscreenwrapper.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"mechlopedia.h"
 #include"gamesound.h"
 #include"aanimobject.h"
+#include <chrono>
 #include <cmath>
 #include <algorithm>
 #include <cstdlib>
@@ -35,6 +39,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 
 #include"prefs.h"
 #include "Gates/gate.h"
+#include "Gates/render_options.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "gos_screenshot.h"
 #include "mc2fmt.h"
@@ -45,6 +50,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "net/runtime.h"
 #include "diagnostic_trace.h"
 #include "utils/mc2log.h"
+#include "menu_save.h"
 #include <map>
 #include <set>
 #include <optional>
@@ -437,6 +443,7 @@ void MainMenu::end()
 	endAnim.end();
 	bHostLeftDlg = 0;
 	mc2::career::closePreview();   // leaving the menu always closes the preview window
+	mc2::modsmenu::closeWindow();
 
 }
 
@@ -511,8 +518,12 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 	bLoadCampaign = false;
 	bRulesDlg = true;
 	// A player who has never chosen starts a campaign from newCampaignDefaults (code/game_rules.h).
-	GameRulesDialog::instance()->begin( prefs.gameRules.mods.empty() ? mc2::rules::newCampaignDefaults() : prefs.gameRules, true,
-		stagedCampaign.layers ? std::optional<std::string>( stagedCampaign.layers->mod ) : std::nullopt );
+	// Owner 12-11: the stock campaign starts vanilla, any mod campaign on the Magic AI, so the AI is the campaign kind's default, never the
+	// last campaign's pick. The mods stay the player's remembered choice. A staged cross-mod pick is not mounted yet: its own mod decides.
+	// The mod ACCEPT will mount decides (rulesFrom: the staged pick or the session layers), not whatever is mounted now.
+	const std::optional<std::string> rulesMod = rulesFrom ? std::optional<std::string>( rulesFrom->mod ) : std::nullopt;
+	const bool stockCampaign = mc2::rules::stockCampaignFor( rulesMod, PlayerFrontEnd::activeModId() );
+	GameRulesDialog::instance()->begin( mc2::rules::newCampaignStart( prefs.gameRules, stockCampaign ), true, false, rulesMod );
 	return true;
 }
 
@@ -716,7 +727,18 @@ void MainMenu::skipIntro()
 
 void MainMenu::update()
 {
-    if (coopOpen || mc2::career::suppressMenuUpdate()) return;
+    if (mc2::career::previewOpen && CareerDialog::instance())
+    {
+        CareerDialog::instance()->update();
+        if (CareerDialog::instance()->isDone())
+        {
+            if (CareerDialog::instance()->launchRequested) status = RESTART;   // GAMEPLAY-18.7: MissionBegin takes the career contract's mission
+            CareerDialog::instance()->launchRequested = false;
+            mc2::career::closePreview();
+        }
+        return;
+    }
+    if (coopOpen || mc2::modsmenu::suppressMenuUpdate()) return;
 	{	// via-menu timing marker (scripts/run_smoke.py --via-menu reads its wallclock stamp): the first time the main menu runs
 		static bool s_menuMarked = false;
 		if ( !s_menuMarked ) { s_menuMarked = true; mc2::fmt::print_out("[VIA_MENU v1] event=main_menu\n"); }
@@ -735,6 +757,30 @@ void MainMenu::update()
             showCampaignRefusal( bHostLeftDlg, "This campaign could not be started: its campaign file is missing or damaged." );
         return;
     }
+	// The bay changed the MODS rows of the running campaign (rules_switch.h): reload its scratch save under the new layers, repairing loadouts.
+	if ( !mc2::rules_switch::state().pendingSave.empty() && LogisticsData::instance && !introMovie )
+	{
+		const std::string name = std::exchange( mc2::rules_switch::state().pendingSave, std::string() );
+		FitIniFile file;
+		bool loaded = false;
+		if ( NO_ERR == file.open( name.c_str(), READ, 50, true ) )
+		{
+			mc2::rules_switch::state().repairLoad = true;
+			loaded = loadCampaignSave( file, mechlopedia ).has_value();
+			mc2::rules_switch::state().repairLoad = false;
+			file.close();
+		}
+		std::error_code removeError;
+		std::filesystem::remove( name, removeError );   // scratch: never left in the Load list
+		if ( loaded )
+		{
+			LogisticsData::instance->noteRulesSwitch();
+			status = RESTART;
+		}
+		else
+			showCampaignRefusal( bHostLeftDlg, "The rules could not be switched for this campaign; reload your last save." );
+		return;
+	}
 	// MC2_BOOT_LOAD_SAVE=<save .fit>: test hook. One-shot, same sequence as the Load dialog (mount the save's mod layers, then
 	// LogisticsData::load), then RESTART; MissionBegin parks at MC2_BOOT_TO_SCREEN (default bay). MC2_SAVE_DIR should name a COPY.
 	{
@@ -747,8 +793,13 @@ void MainMenu::update()
 			if ( name.size() < 4 || S_stricmp( name.c_str() + name.size() - 4, ".fit" ) != 0 )
 				name += ".fit";
 			FitIniFile file;
-			if ( NO_ERR == file.open( name.c_str(), READ, 50, true ) &&
-				loadCampaignSave(file, mechlopedia))
+			// Test convention: a save named rules-switch*.fit loads in repair mode, as the bay's rules switch does (rules_switch.h).
+			mc2::rules_switch::state().repairLoad = std::filesystem::path( name ).filename().string().starts_with( "rules-switch" );
+			const bool bootLoaded = NO_ERR == file.open( name.c_str(), READ, 50, true ) && loadCampaignSave(file, mechlopedia);
+			if ( bootLoaded && mc2::rules_switch::state().repairLoad )
+				LogisticsData::instance->noteRulesSwitch();
+			mc2::rules_switch::state().repairLoad = false;
+			if ( bootLoaded )
 			{
 				file.close();
 				mc2::fmt::print_err( "boot-load-save: loaded {}\n", name );
@@ -788,6 +839,51 @@ void MainMenu::update()
 			const char* bootMission = bootMissionText.c_str();
 			if ( bootMission[0] )
 				LogisticsData::instance->setCurrentMissionAnyStage( bootMission );
+			status = RESTART;
+			return;
+		}
+	}
+	// MC2_BOOT_CAREER=<company name> (GAMEPLAY-18.5 test hook): one-shot, with the Carver V campaign mod mounted. Starts a career company
+	// (LogisticsData::startCareer), freezes the first offered contract and launches it the way the career window does, then RESTART
+	// enters MissionBegin for that mission. Proof runs pair it with MC2_SOAK_AUTOWIN; a refusal is printed and the menu stays.
+	// GAMEPLAY-18.6: when the contract's mission returns here at debrief, the hook settles it and launches the next offer; after the
+	// second contract settles it prints "boot-career: done" (and a soak run ends), so one run proves two contracts in a row.
+	{
+		static bool s_bootCareerFired = false;
+		static int s_bootCareerSettled = 0;
+		static bool s_bootCareerStopped = false;   // a refusal ends the hook (no retry every frame)
+		const std::string bootCareer = mc2::gate::str<"MC2_BOOT_CAREER">();   // "" when unset or empty
+		const bool atDebrief = s_bootCareerFired && !s_bootCareerStopped && LogisticsData::instance &&
+			LogisticsData::instance->career.phase == mc2::career::Phase::debrief;
+		if ( ( !s_bootCareerFired || atDebrief ) && !bootCareer.empty() && LogisticsData::instance && !introMovie )
+		{
+			auto& data = *LogisticsData::instance;
+			std::string why;
+			if ( !s_bootCareerFired )
+			{
+				s_bootCareerFired = true;
+				why = data.startCareer( bootCareer, prefs.gameRules );
+			}
+			else if ( why = data.settleCareer(); why.empty() && ++s_bootCareerSettled >= 2 )
+			{
+				mc2::fmt::print_err( "boot-career: done contracts={} cbills={}\n", s_bootCareerSettled, data.getCBills() );
+				if ( mc2::gate::get<"MC2_SOAK_AUTOWIN">() )
+					gos_TerminateApplication();
+				return;
+			}
+			if ( why.empty() )
+			{
+				const auto offers = data.careerOffers();
+				why = offers.empty() ? std::string( "no contract is offered" )
+					: !data.career.accept( offers.front() ) ? std::string( "the first offer could not be frozen" ) : data.launchCareerContract();
+			}
+			if ( !why.empty() )
+			{
+				s_bootCareerStopped = true;
+				mc2::fmt::print_err( "boot-career: FAILED: {}\n", why );
+				return;
+			}
+			mc2::fmt::print_err( "boot-career: launched {}\n", data.career.contract->source.mission );
 			status = RESTART;
 			return;
 		}
@@ -1016,28 +1112,25 @@ void MainMenu::update()
 				mc2::platform::CreateSaveDirectory( savePath );
 
 				// Written beside the target and moved over it only when complete: a failed write never costs the player the save it replaces.
-				const std::string scratchName = std::string( name ) + ".tmp";
+				bool saveOk = false;
 				if ( !nameFits )
 					MC2_LOG(Io, Error, "save: the file name is too long, nothing was saved");
-				else if ( NO_ERR != file.createWithCase( scratchName.c_str() ) )
-				{
-					char errorStr[1024];
-					(*std::format_to_n( errorStr, sizeof(errorStr) - 1, "couldn't open the file {}", mc2::fmt::safe(name) ).out = '\0');
-					Assert( 0, 0, errorStr );
-				}
 				else
-				{
-					const long saved = LogisticsData::instance->save( file );
-					file.close();
-					if ( saved != 0 || !mc2::platform::ReplaceNativeFile( scratchName, name ) )
-					{
-						MC2_LOG(Io, Error, "save: writing {} failed (code {}); the previous save is untouched", mc2::fmt::safe(name), saved);
-						mc2::platform::RemovePath( scratchName.c_str() );
-					}
-				}
+					saveOk = mc2::saveLogisticsFile( name, file,
+						[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
+						[]( std::string_view from, std::string_view to ) { return mc2::platform::ReplaceNativeFile( std::filesystem::path( from ), std::filesystem::path( to ) ); },
+						[]( std::string_view s ) { mc2::platform::RemovePath( std::string( s ).c_str() ); } );
 				LogisticsSaveDialog::instance()->end();
 				bSave = bLoad = 0;
-				status = NEXT;
+				if ( saveOk )
+					status = NEXT;
+				else
+				{
+					// a failed save is not a successful one: stay on the menu and tell the player
+					endAnim.end();
+					beginAnim.begin();
+					showCampaignRefusal( bHostLeftDlg, "The game could not be saved. Any earlier save is unchanged." );
+				}
 				
 
 			}
@@ -1093,8 +1186,18 @@ void MainMenu::update()
 				{
 					LogisticsSaveDialog::instance()->end();
 					bSave = bLoad = 0;
-					status = RESTART;
 					file.close();
+					// GAMEPLAY-18.6: a save taken at a career debrief (the post-mission autosave) reloads onto the menu with the career window
+					// (or the boot hook) in reach, so the contract is settled once; RESTART would enter logistics with the window hidden.
+					if ( LogisticsData::instance->career.phase == mc2::career::Phase::debrief &&
+						( mc2::career::previewEnabled() || !mc2::gate::str<"MC2_BOOT_CAREER">().empty() ) )
+					{
+						setDrawBackground( true );
+						endAnim.end();
+						beginAnim.begin();
+					}
+					else
+						status = RESTART;
 				}
 
 			}
@@ -1132,7 +1235,7 @@ void MainMenu::update()
 				{
 					std::string pack, stem;
 					const bool packMission = PlayerFrontEnd::splitPackMission( pName, pack, stem );
-					switchModLayers( soloLayers( pack ), mechlopedia );	// a stock row plays on the session's layers
+					switchModLayers( PlayerFrontEnd::rulesLayers( prefs.gameRules, soloLayers( pack ) ), mechlopedia );	// a stock row plays on the session's layers + the MODS rows' add-ons
 					LogisticsData::instance->setSingleMission( packMission ? stem.c_str() : pName );
 					LogisticsData::instance->setRules( prefs.gameRules );	// solo remembers the last chosen rules
 					status = SKIPONENEXT;
@@ -1284,6 +1387,8 @@ namespace {
 // very slow pan (default off).
 constexpr int kMenuBackdrop = 4;   // owner pick 2026-12-07: crop D (only D ships; 1-3 fall back to 0)
 constexpr long kBackdropAnimObjects = 21;   // mcl_sp.fit AnimObjects 0..20: stars (0-11), moon (12), planet tiles (13-20); 21+ is the frame
+// Owner 12-20 15:12: the hi-res planet still looks wrong; the stock planet limb tiles (13-20) are back. The still code stays for a later pick.
+constexpr bool kPlanetStillEnabled = false;
 constexpr long kBackdropFirstBody = 12;     // first AnimObject kept over the new backdrop (the moon); 0-11 are the star tiles it replaces
 
 int menuBackdropChoice()
@@ -1364,27 +1469,106 @@ bool drawMenuBackdrop(int choice)
 	gos_DrawQuads(v, 4);
 	return true;
 }
+
+// MENU-BACKDROP-4: layout A. The stock planet limb (mcl_sp.fit AnimObjects 13..20, 800x324 legacy units at y=276) is replaced by one static
+// high-resolution still: a frame of the NASA Earth set (data/art/mcl_menu_planet_anim_NN.ktx2, BC7 with alpha (sky transparent, soft atmosphere
+// rim), 1920x780). Owner 12-18: the flipbook flashed; a still, no drift, no frame loop. Only the one still is loaded; until it is in (or when the
+// file is missing, e.g. a mod install without it) the stock limb shows.
+constexpr int kPlanetStillFrame = 0;
+constexpr long kPlanetLimbX = 0, kPlanetLimbY = 276, kPlanetLimbW = 800, kPlanetLimbH = 324;   // legacy 800x600 units
+
+struct PlanetStill {
+	DWORD asset = 0;
+	uint64_t ui = 0;
+	bool tried = false;
+	bool ready() const { return ui != 0; }
+};
+
+PlanetStill& planetStill()
+{
+	static PlanetStill still;
+	return still;
+}
+
+void planetStillPump()
+{
+	PlanetStill& ps = planetStill();
+	if (!mc2::options::current().animatedMenuPlanet || ps.tried) return;
+	ps.tried = true;
+	char name[64];
+	std::snprintf(name, sizeof(name), "data/art/mcl_menu_planet_anim_%02d.ktx2", kPlanetStillFrame);
+	const DWORD asset = mc2::textures::load(name, gos_Texture_Alpha, gosHint_DontShrink | gosHint_MipmapFilter0);
+	if (asset == 0 || asset == 0xffffffffu) {
+		mc2::fmt::print_out("[MENU_PLANET] still {} missing: stock limb\n", name);
+		return;
+	}
+	mc2::textures::pin(asset);
+	ps.asset = asset;
+	ps.ui = mc2::textures::uiId(asset);
+	mc2::fmt::print_out("[MENU_PLANET] still {} loaded\n", name);
+}
+
+// Draws the still at the stock tile rectangle (canvas transform). False when it could not draw.
+bool drawPlanetStill()
+{
+	PlanetStill& ps = planetStill();
+	if (!mc2::options::current().animatedMenuPlanet || !ps.ready()) return false;
+	float sx = 1.f, sy = 1.f, ox = 0.f, oy = 0.f;
+	aObject::getCanvasTransform(sx, sy, ox, oy);
+	GuiRuntime::DrawUiImage(ps.ui, ox + static_cast<float>(kPlanetLimbX) * sx, oy + static_cast<float>(kPlanetLimbY) * sy,
+		static_cast<float>(kPlanetLimbW) * sx, static_cast<float>(kPlanetLimbH) * sy, 0.f, 0.f, 1.f, 1.f, 0xffffffffu);
+	return true;
+}
+
+// MENU-FRAME-1 (owner 2026-12-08): the top row of frame tiles (mcl_sp.fit AnimObjects 21..24, y 0..37) overlaps the "MechCommander 2" title.
+// Hidden for every menu style; the title stays and nothing else moves.
+void hideTopFramePieces(LogisticsScreen& scene)
+{
+	constexpr long kFirst = 21, kLast = 24;
+	for (long i = kFirst; i <= kLast && i < scene.animObjectsCount; ++i)
+		scene.animObjects[i].showGUIWindow(false);
+}
 } // namespace
 
 void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 {
+	hideTopFramePieces(scene);
 	// New backdrop: drawn first, full screen, in the UI layer; it replaces only the starfield tiles (AnimObjects 0-11). The moon (12) and
-	// the eight planet tiles (13-20) draw over it.
+	// the planet limb draw over it (layout A): the hi-res still once loaded, the eight stock tiles (13-20) until then.
 	const bool newBackdrop = drawMenuBackdrop(menuBackdropChoice());
 	const long animCount = scene.animObjectsCount;
 	const long stars = std::min(kBackdropFirstBody, animCount);
 	if (newBackdrop)
 		for (long i = 0; i < stars; ++i)
 			scene.animObjects[i].showGUIWindow(false);
-	// The eight Planet tiles move together; the moon, stars and menu frame stay fixed.
+	// The eight stock Planet tiles move together; the moon, stars and menu frame stay fixed. The still does not drift (owner 12-18).
 	const double driftTime = gos_GetElapsedTime();
 	const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
 	const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
-	for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
-		scene.animObjects[i].move(driftX, driftY);
+	bool loopDrawn = false;
+	if (kPlanetStillEnabled && newBackdrop && scene.animObjectsCount > 20) {
+		planetStillPump();
+		if (planetStill().ready()) {
+			// Draw order moon, limb, then the frame (AnimObjects 21+) from scene.render(); the moon and tiles are hidden there.
+			aObject::beginGuiBridgeCanvas();
+			scene.animObjects[kBackdropFirstBody].render();
+			aObject::endGuiBridge();
+			loopDrawn = drawPlanetStill();
+			if (loopDrawn)
+				for (long i = kBackdropFirstBody; i < kBackdropAnimObjects; ++i)
+					scene.animObjects[i].showGUIWindow(false);
+		}
+	}
+	if (!loopDrawn)
+		for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
+			scene.animObjects[i].move(driftX, driftY);
 	scene.render();
-	for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
-		scene.animObjects[i].move(-driftX, -driftY);
+	if (!loopDrawn)
+		for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
+			scene.animObjects[i].move(-driftX, -driftY);
+	if (loopDrawn)
+		for (long i = kBackdropFirstBody; i < kBackdropAnimObjects; ++i)
+			scene.animObjects[i].showGUIWindow(true);
 	if (newBackdrop)
 		for (long i = 0; i < stars; ++i)
 			scene.animObjects[i].showGUIWindow(true);
@@ -1402,13 +1586,19 @@ void MainMenu::render()
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
     // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1/.menu2/.menu3.tga on the
-    // 8th, 20th and 45th frame the main menu renders once its splash animation is done (the global frame counter only starts at
+    // 8th frame and 3 s and 6 s later the main menu renders once its splash animation is done (the global frame counter only starts at
     // mission load; shots before that are the flat fade-in), then quits (run_smoke.py --menu-shot waits for the process to exit).
     if (!introMovie && mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -6 && (intro.allAnimObjectsDone() || introOver)) {
         static int menuFrames = 0;
+        static int shotsTaken = 0;
+        static double firstShotTime = 0.0;
         ++menuFrames;
-        if (menuFrames == 8 || menuFrames == 20 || menuFrames == 45) {
-            const int n = menuFrames == 8 ? 1 : menuFrames == 20 ? 2 : 3;
+        // Shot 1 on the 8th frame; shots 2 and 3 are 3 s and 6 s of real time later so animated backdrop pieces (the planet loop) visibly move.
+        const double nowT = gos_GetElapsedTime();
+        const bool takeShot = shotsTaken == 0 ? menuFrames >= 8 : nowT - firstShotTime >= 3.0 * shotsTaken;
+        if (takeShot && shotsTaken < 3) {
+            if (shotsTaken == 0) firstShotTime = nowT;
+            const int n = ++shotsTaken;
             const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".menu" + std::to_string(n) + ".tga";
             // The last shot ends the run through the normal quit path; the callback fires once the present readback wrote the file.
             const bool ok = gos::screenshot::request(path.c_str(), n == 3 ? &menuShotLastDone : nullptr);
@@ -1419,7 +1609,7 @@ void MainMenu::render()
     if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
         // Owner 11-15: the community/credits panel appears only once the real menu
         // does, i.e. after the splash logo animation (render() returns early until then).
-        PlayerFrontEnd::drawMainMenu(bDrawBackground && !bLegal && !bRulesDlg &&
+        PlayerFrontEnd::drawMainMenu(bDrawBackground && !bLegal && !bRulesDlg && !mc2::career::previewOpen &&
                                      !bSave && !bLoad && !bLoadSingle && !bLoadCampaign &&
                                      (intro.allAnimObjectsDone() || introOver || bHostLeftDlg));
     if (!introMovie && bDrawBackground && !bOptions && !bDrawMechlopedia)
@@ -1450,7 +1640,7 @@ void MainMenu::render()
 	if ( bOptions )
 	{
 		optionsScreenWrapper->render();
-		mc2::screen_settle::tickFrontEnd(-6, -6);
+		mc2::screen_settle::tickFrontEnd(-6, -6, mc2::screen_settle::g_optionsPage);
 		return;
 	}
 
@@ -1546,8 +1736,15 @@ void MainMenu::render()
  
 	if (!coopOpen && !bOptions && !bDrawMechlopedia && !bLoad && !bSave && !bLoadSingle && !bLoadCampaign &&
 		!xDelta && !yDelta && !promptToQuit && !promptToDisconnect) {
-		if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && (intro.allAnimObjectsDone() || introOver))
-			mc2::career::drawPreview();
+		if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen && (intro.allAnimObjectsDone() || introOver))
+		{
+			if (mc2::career::previewEnabled() && CareerDialog::init())
+			{
+				CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle());
+				if (CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
+			}
+			mc2::modsmenu::drawWindow();
+		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
 		float x = button->globalLeft(), y = button->globalTop(), w = button->width(), h = button->height();
 		float width = Environment.screenWidth, height = Environment.screenHeight;
@@ -1564,6 +1761,7 @@ void MainMenu::render()
 	{
 		LogisticsLegalDialog::instance()->render();
 	}
+	if ( mc2::career::previewOpen && CareerDialog::instance() ) CareerDialog::instance()->render();
 	if ( bRulesDlg )
 	{
 		GameRulesDialog::instance()->render();

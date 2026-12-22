@@ -167,7 +167,10 @@ def test_rt_warm_types_are_collected_once_per_map():
 def test_dirty_bake_height_upload_keeps_the_old_copy_on_failure():
     fn = body(src("vulkan_shadow_bake.cpp"), "bool ShadowBake::uploadIncHeights(")
     assert "OwnedBuffer fresh;" in fn and "makeGpuReadBuffer(fresh," in fn
-    assert fn.index("return false;") < fn.index("incHeights_[par] = std::move(fresh);") < fn.index("incHeightsGen_[par] = heightsGen_;")
+    fresh = fn[fn.index("OwnedBuffer fresh;"):]   # the first-use / size-change path; an equal-size change rewrites the copy in place (PERF-03.3 S2)
+    assert fresh.index("return false;") < fresh.index("incHeights_[par] = std::move(fresh);") < fresh.index("incHeightsGen_[par] = heightsGen_;")
+    inplace = fn[:fn.index("OwnedBuffer fresh;")]
+    assert "incHeightsBytes_[par] == bytes" in inplace and inplace.index("if (!incHeights_[par].upload(") < inplace.index("incHeightsGen_[par] = heightsGen_;")   # the generation advances only after the write
     assert "makeGpuReadBuffer(incHeights_[par]" not in fn   # never reset the live copy before the new one exists
 
 

@@ -3,7 +3,12 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <utility>
 #include "missiongui_shared_internal.h"
+#include "Gates/render_options.h"
 #include "jump_target.h"
+#include "cursor_selection_policy.h"
+#include "Gates/gate.h"
+#include "utils/mc2log.h"
+#include <vector>
 constexpr float ATTILA_FACTOR = 1.0f;
 constexpr float ATTILA_ROTATION_FACTOR = 4.1f;
 constexpr float ATTILA_THRESHOLD = 0.01f;
@@ -26,7 +31,7 @@ bool MissionInterfaceManager::moveCameraAround( bool lineOfSight, bool passable,
 	// The OS cursor sits wherever the user left it (often a screen corner),
 	// which would drive the camera differently each run and torpedo
 	// same-config visual-diff determinism.
-	if (!cameraClicked && !isPaused() && !VisualDiff::isCaptureEnabled() && !SmokeMode::state().enabled) // sebi: only scoll if not paused
+	if (!cameraClicked && !isPaused() && !VisualDiff::isCaptureEnabled() && !SmokeMode::state().enabled && mc2::options::current().edgeScroll) // sebi: only scoll if not paused
 	{
 		// A window wider than its display leaves edge strips the cursor cannot reach: the scroll zone starts at the reachable edge.
 		float padL, padR, padU, padD;
@@ -419,7 +424,7 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 	if ( !moverCount && !nonMoverCount )
 		currentCursor = mState_NORMAL;
 
-	if ( ( userInput->getKeyDown( WAYPOINT_KEY ) ) )
+	if ( ( waypointDown() ) )
 	{
 		currentCursor = mState_DONT;
 		return currentCursor;
@@ -505,29 +510,28 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 	}
 	else if ( target->isCaptureable(Team::home->getId() ) && moverCount )
 	{
+		std::vector<mc2cursor::CaptureCandidate> candidates;
 		for ( int i = 0; i < Team::home->getRosterSize(); i++ )
 		{
 			Mover* pMvr = Team::home->getMover( i );
 			if ( pMvr->isSelected() && commanderIsHome(pMvr->getCommander()) )
 			{
-				if ((pMvr->getObjectClass() == BATTLEMECH) &&
-					(pMvr->getMoveType() == MOVETYPE_GROUND))
-				{
-					if ( target->getCaptureBlocker( pMvr) )
-					{
-						currentCursor = mState_XCAPTURE;
-						break;
-					}
-					else
-					{
-						currentCursor = mState_CAPTURE;
-					}
-				}
-				else
-				{
-					currentCursor = mState_XCAPTURE;
-				}
+				const bool groundMech = (pMvr->getObjectClass() == BATTLEMECH) &&
+					(pMvr->getMoveType() == MOVETYPE_GROUND);
+				candidates.push_back({ groundMech, groundMech && target->getCaptureBlocker( pMvr ) });
 			}
+		}
+		if (mc2::gate::get<"MC2_CURSOR_LOG">())
+		{
+			for (const auto& cand : candidates)
+				MC2_LOG(Ui, Info, "cursor-log: capture candidate groundMech={} blocked={}", cand.groundMech, cand.blocked);
+		}
+		// GH-53: the verdict must not depend on roster order (see cursor_selection_policy.h).
+		switch (mc2cursor::captureVerdict(candidates.begin(), candidates.end()))
+		{
+			case mc2cursor::CaptureVerdict::Capture: currentCursor = mState_CAPTURE; break;
+			case mc2cursor::CaptureVerdict::XCapture: currentCursor = mState_XCAPTURE; break;
+			case mc2cursor::CaptureVerdict::None: break;
 		}
 	}	
 
@@ -740,7 +744,7 @@ long MissionInterfaceManager::makeNoTargetCursor( bool passable, bool lineOfSigh
 			cursorType = mState_NORMAL;
 
 	}
-	else if ( userInput->getKeyDown( WAYPOINT_KEY ) || controlGui.getMines() )
+	else if ( waypointDown() || controlGui.getMines() )
 	{
 		if ( controlGui.getMines() )
 		{

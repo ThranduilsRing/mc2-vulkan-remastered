@@ -21,6 +21,7 @@
 #include "package_chassis.h"
 #include "logistics.h"
 #include "missionbegin.h"
+#include "mission_input_guard.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 
 extern bool justStartMission;
@@ -516,7 +517,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		Mover* unit = nullptr;
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">()) {
 			c.result = "blocked"; c.note = "needs MC2_TEST_SPAWN=1";
-		} else if (!ObjectManager || sscanf(c.line.c_str() + (wound ? 6 : 5), "%ld %f", &pid, &amount) != 2 || amount < 0.0f ||
+		} else if (!ObjectManager || sscanf(c.line.c_str() + (wound ? 6 : 5), "%ld %f", &pid, &amount) != 2 || !mc2::mission_input::fixtureAmountOk(amount, wound ? 6.0f : 100000.0f) ||
 		           !(unit = dynamic_cast<Mover*>(ObjectManager->findByPartId(pid))) || !unit->getPilot()) {
 			c.result = "blocked"; c.note = "wound <partId> <0..6> | hurt <partId> <damage>, on a unit with a pilot";
 		} else if (wound) {
@@ -647,7 +648,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 	if (line.rfind("debug_view ", 0) == 0) {
 		const std::optional<int> mode = RenderCore::sceneDebugModeFromKey(std::string_view(line).substr(11));
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || !mode || !RenderCore::sceneDebugModeSupported(*mode)) {
-			result = "blocked"; note = "debug_view <lit|clay|albedo|normals|lighting|wireframe> needs MC2_TEST_SPAWN=1 and a mode this device draws";
+			result = "blocked"; note = "debug_view <lit|clay|albedo|normals|lighting|damage|wireframe> needs MC2_TEST_SPAWN=1 and a mode this device draws";
 		} else {
 			RenderCore::sceneDebugView().mode = RenderCore::kSceneDebugModes[*mode].mode;
 			RenderCore::sceneDebugView().persist = false;
@@ -813,7 +814,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
     }
 	if (line.compare(0, 6, "spawn ") == 0 || line.compare(0, 9, "teleport ") == 0) {
 		// GAMEPLAY-DRIVER-1 test-only fixtures (gated MC2_TEST_SPAWN=1).
-		//   spawn <clone|vehicle|infantry|objNum> <x> <y> [team] [variant] [pilotProfile]
+		//   spawn <clone|vehicle|infantry|objNum[/stem]> <x> <y> [team] [variant] [pilotProfile]
 		//   teleport <partId> <x> <y>
 		const bool armed = mc2::gate::get<"MC2_TEST_SPAWN">();
 		if (!armed) {
@@ -823,8 +824,8 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 			char kind[40] = {0}, pilotProfile[50] = {0}; float x = 0, y = 0; int team = -1, variant = 0;
 			const int nf = sscanf(line.c_str() + 6, "%39s %f %f %d %d %49s",
 				kind, &x, &y, &team, &variant, pilotProfile);
-			if (nf < 3) {
-				note = "spawn <clone|vehicle|infantry|objNum> <x> <y> [team] [variant] [pilotProfile]";
+			if (nf < 3 || !mc2::mission_input::fixtureTeamOk(team, MAX_TEAMS)) {
+				note = "spawn <clone|vehicle|infantry|objNum[/stem]> <x> <y> [team] [variant] [pilotProfile]";
 			} else {
 				const long homeCmdr = Commander::home ? Commander::home->getId() : 0;
 				const long homeTeam = Team::home ? Team::home->getId() : 0;
@@ -886,9 +887,16 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 					if (!pc || pc->objTypeNum < 0) { ok = false; result = "blocked"; note = "no registered package chassis with that id"; }
 					else data.objNumber = pc->objTypeNum;
 				} else {
+					// <objNum>/<stem>: a compat/MCO MECH FitID past the end of Object2.pak (VTOL2, Leopard) is a CSV-stub type with no
+					// pak packet; its chassis is the data/objects/<stem>.csv named here (mission_movers.cpp: csvFileName ->
+					// initWithAppearance). A bare <objNum> left the appearance name empty: stock MADCAT fallback, hp NaN, inert.
 					char* end = nullptr; const long on = strtol(kind, &end, 10);
-					if (!end || *end != '\0') { ok = false; note = "kind: clone|vehicle|infantry|<objNum>|<ns:chassis>"; }
-					else data.objNumber = on;
+					const bool hasStem = end && *end == '/' && end[1] != '\0';
+					if (!end || (*end != '\0' && !hasStem)) { ok = false; note = "kind: clone|vehicle|infantry|<objNum>[/<chassis csv stem>]|<ns:chassis>"; }
+					else {
+						data.objNumber = on;
+						if (hasStem) strncpy(data.csvFileName, end + 1, sizeof(data.csvFileName) - 1);
+					}
 				}
 				if (ok) {
 					glm::vec3 pos; pos.x = x; pos.y = y; pos.z = 0.0f;

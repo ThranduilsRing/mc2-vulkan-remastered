@@ -216,6 +216,34 @@ std::shared_ptr<const SkelPlan> BuildPlan(const aiScene* scene, const std::vecto
     return p;
 }
 
+SkelPlanDesc DescribePlan(const SkelPlan& plan) {
+    SkelPlanDesc d;
+    d.nodes.resize(plan.nodes.size());
+    for (size_t i = 0; i < plan.nodes.size(); ++i) {
+        auto& n = d.nodes[i];
+        n.name = plan.nodes[i]->mName.C_Str();
+        n.parent = plan.parent[i];
+        std::memcpy(n.rest.data(), &plan.nodes[i]->mTransformation.a1, sizeof(float) * 16);
+        const LocalTRS& t = plan.nodeDefaults[i];
+        n.scl[0] = t.scl.x; n.scl[1] = t.scl.y; n.scl[2] = t.scl.z;
+        n.rot[0] = t.rot.w; n.rot[1] = t.rot.x; n.rot[2] = t.rot.y; n.rot[3] = t.rot.z;
+        n.pos[0] = t.pos.x; n.pos[1] = t.pos.y; n.pos[2] = t.pos.z;
+    }
+    d.boneNode = plan.boneNode;
+    d.chanByNode.resize(plan.chanByNode.size());
+    for (size_t a = 0; a < plan.chanByNode.size(); ++a) {
+        const aiAnimation* anim = plan.scene->mAnimations[a];
+        d.chanByNode[a].assign(plan.nodes.size(), -1);
+        for (size_t i = 0; i < plan.nodes.size(); ++i)
+            for (unsigned c = 0; c < anim->mNumChannels && plan.chanByNode[a][i]; ++c)
+                if (anim->mChannels[c] == plan.chanByNode[a][i]) { d.chanByNode[a][i] = static_cast<int>(c); break; }
+    }
+    for (const auto& [name, idx] : plan.animByName) d.animByName.emplace_back(name, idx);
+    d.anchorX = plan.anchorX;
+    d.anchorZ = plan.anchorZ;
+    return d;
+}
+
 Carrier carryingBones(const SkelPlan& plan, std::string_view node) {
     Carrier out;
     int top = -1;

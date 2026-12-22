@@ -119,12 +119,18 @@ def test_unverified_flag_on_v04_warns_and_forces_clean(tmp_path, monkeypatch, ca
     with pytest.raises(RuntimeError, match="past the gate"):
         dp.run_deploy(args, str(tmp_path), str(tmp_path), str(v04), "mc2.exe", "mc2.pdb")
     assert args.require_clean and "WARNING: --allow-unverified-exe" in capsys.readouterr().out
-    assert json.loads((v04 / ".deployed_manifest.unverified.json").read_text())["allow_unverified_exe"] is True
+    record = v04 / ".deployed_manifest.unverified.json"
+    assert not record.exists()                     # it describes the installed exe, so it is written with the first write, not before the last check
+    dp.record_unverified_publish(str(v04), str(tmp_path))
+    assert json.loads(record.read_text())["allow_unverified_exe"] is True
+    dp.record_unverified_publish(str(v04), None)
+    assert not record.exists()
 
 
 def test_failed_second_replace_puts_the_old_entry_back(linked, monkeypatch):
     pool, dst, src = linked
     _refuse_replace(monkeypatch, src, dst, 2)
+    monkeypatch.setattr(dp, "HELD_RETRY_S", 0)     # one try; a second one would get through (test_deploy_refusal_leaves_nothing.py)
     with pytest.raises(PermissionError):
         dp.replace_file(str(src), str(dst))
     assert dst.read_bytes() == b"old"
@@ -143,6 +149,7 @@ def test_unshared_permission_error_still_raises(tmp_path, monkeypatch):
     dst.write_bytes(b"old")
     src.write_bytes(b"new")
     _refuse_replace(monkeypatch, src, dst, 1)
+    monkeypatch.setattr(dp, "HELD_RETRY_S", 0)
     with pytest.raises(PermissionError):
         dp.replace_file(str(src), str(dst))
     assert dst.read_bytes() == b"old"

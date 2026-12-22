@@ -36,9 +36,10 @@ constexpr bool bldgRenderIsNoOp(bool inView, bool marker, bool capturesMoverShad
 
 // perf-building-resident: Building, Turret and Gate::renderView return at once when their extract left the Visible
 // flag clear (appearance not inView); bars and the name are only captured under that flag, so the visit draws nothing.
-constexpr bool visibleFlagWalkSkips(int objClass, bool visibleFlag)
+// A ShadowOnly view (off the view, live caster whose swept shadow meets it) keeps the visit: it captures the moving shadow.
+constexpr bool visibleFlagWalkSkips(int objClass, bool visibleFlag, bool shadowOnlyFlag = false)
 {
-	return (objClass == BUILDING || objClass == TURRET || objClass == GATE) && !visibleFlag;
+	return (objClass == BUILDING || objClass == TURRET || objClass == GATE) && !visibleFlag && !shadowOnlyFlag;
 }
 
 } // namespace mc2

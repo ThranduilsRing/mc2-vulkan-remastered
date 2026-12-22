@@ -1,9 +1,10 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [
     {
       "location": 0,
-      "name": "outColor",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],

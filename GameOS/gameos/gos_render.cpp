@@ -1,6 +1,8 @@
 #include "Platform/Memory.hpp"
 #include "gos_render.h"
+#include "gos_display_pick.h"
 #include "window_mode.h"
+#include "present_surface_policy.h"
 #include "loading_pump_meter.h"
 #include "load_scope.h"
 #include "load_status.h"
@@ -26,6 +28,7 @@
 #include "present_thread_wait.h"
 #include "engine_present_vk.h"
 #include "present_thread.h"
+#include <string_view>
 #include "gos_crashbundle.h"
 #include "hung_watch.h"
 #include <string>
@@ -35,7 +38,7 @@
 
 extern std::atomic<uint32_t> g_mc2FrameCounter;   // gameosmain.cpp; global scope (the stall watchdog below sits in namespace graphics)
 
-// FIXME: think how to make it better when different parts need window
+// The one live SDL window; other translation units reach it through graphics::getSDLWindow().
 SDL_Window* g_sdl_window = nullptr;
 static bool g_mouse_grabbed = false;
 static bool g_fullscreen_pending = false;
@@ -51,16 +54,28 @@ namespace graphics {
 
 SDL_Window* getSDLWindow() noexcept { return g_sdl_window; }
 
-static bool VERBOSE_VIDEO = true;   // unchanged (keep current behavior)
-static bool VERBOSE_RENDER = false; // mode/driver/extensions dump silenced; GPU identity prints unconditionally
-static bool VERBOSE_MODES = false;  // display-mode enumeration silenced
+// Only the video-driver banner is still printed; the render and mode dumps it once also gated are gone.
+static bool s_bannerEnabled = true;
 
+// What a RenderWindowHandle points at: the SDL window plus the logical canvas size last requested for it.
 struct RenderWindow {
-    SDL_Window* window_;
-    int width_;
-    int height_;
+    SDL_Window* sdl = nullptr;
+    int canvasW = 0;
+    int canvasH = 0;
 };
 
+static SDL_Window* sdl_of(RenderWindowHandle handle)
+{
+    assert(handle);
+    return handle->sdl;
+}
+
+// Logs the current SDL error under a caller label; returns false so a failing path can return it directly.
+static bool report_sdl_failure(std::string_view label)
+{
+    MC2_LOG(Render, Error, "{}: {}", label, mc2::fmt::safe(SDL_GetError()));
+    return false;
+}
 
 static void apply_mouse_grab(SDL_Window* window, bool grabbed)
 {
@@ -149,7 +164,7 @@ void show_window(RenderWindowHandle rw_handle)
 {
     if (!g_show_deferred) return;
     g_show_deferred = false;
-    if (auto* rw = static_cast<RenderWindow*>(rw_handle)) SDL_ShowWindow(rw->window_);
+    if (auto* rw = static_cast<RenderWindow*>(rw_handle)) SDL_ShowWindow(rw->sdl);
 }
 
 static LoadPresentStats s_loadPresents;
@@ -247,6 +262,19 @@ void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks(), std::memory
 #ifdef PLATFORM_WINDOWS
 static std::atomic<void*> s_watchHwnd{nullptr};   // set on the window thread: native handle lookup stays on the window thread
 #endif
+// WINDOW_REQ v2 (v1 + grab_skipped, focus_gained, focus_lost): per-kind window requests issued by the game, one line per 5 s, only when MC2_DIAG_TAGS asks for WINDOW_REQ.
+static void trace_window_requests(Uint64 now)
+{
+    static const bool on = mc2_diag::tagRequested("WINDOW_REQ");
+    static Uint64 next = 0;
+    if (!on || now < next) return;
+    next = now + 5000;
+    const auto c = mc2::platform::WindowRequestSnapshot();
+    MC2_LOG(Render, Info, "[WINDOW_REQ] v2 fullscreen={} size={} position={} grab={} grab_skipped={} focus_gained={} focus_lost={}",
+        mc2::fmt::as_i32(static_cast<int>(c.fullscreen)), mc2::fmt::as_i32(static_cast<int>(c.size)), mc2::fmt::as_i32(static_cast<int>(c.position)),
+        mc2::fmt::as_i32(static_cast<int>(c.grab)), mc2::fmt::as_i32(static_cast<int>(c.grabSkipped)),
+        mc2::fmt::as_i32(static_cast<int>(c.focusGained)), mc2::fmt::as_i32(static_cast<int>(c.focusLost)));
+}
 void note_real_pump() {
 #ifdef PLATFORM_WINDOWS
     if (!s_watchHwnd.load(std::memory_order_relaxed) && g_sdl_window) {
@@ -256,6 +284,7 @@ void note_real_pump() {
     const Uint64 now = SDL_GetTicks();
     s_lastRealPumpMs.store(now, std::memory_order_relaxed);
     s_lastWindowPumpMs.store(now, std::memory_order_relaxed);
+    trace_window_requests(now);
 }
 // HUNG v1: Windows' own "not responding" verdict on our window, sampled every watchdog tick; MAIN_STALL kind=watchdog_late when the
 // watchdog itself ran late (a process-wide freeze, e.g. paging). Rows only, never a dump.
@@ -345,9 +374,6 @@ void refresh_mouse_grab()
     apply_mouse_grab(g_sdl_window, g_mouse_grabbed);
 }
 
-
-
-//==============================================================================
 // NOFOCUS-HARDEN-1 -- correct-at-creation offscreen geometry.
 //
 // WHY: an agent-launched engine window must never occupy visible desktop area
@@ -393,6 +419,7 @@ static void apply_offscreen_position(SDL_Window* w)
 {
     if (!w || !window_offscreen_requested())
         return;
+    mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Position);
     SDL_SetWindowPosition(w, kOffscreenWindowX, kOffscreenWindowY);
 }
 
@@ -440,10 +467,9 @@ void enforce_window_offscreen(RenderWindowHandle rw_handle)
         return;
     RenderWindow* rw = static_cast<RenderWindow*>(rw_handle);
     if (rw)
-        apply_offscreen_position(rw->window_);
+        apply_offscreen_position(rw->sdl);
 }
 
-//==============================================================================
 void window_checkpoint(std::string_view why, bool restore)
 {
     if (!g_sdl_window) return;
@@ -466,334 +492,254 @@ void window_checkpoint(std::string_view why, bool restore)
 #endif
 }
 
-void set_verbose(bool is_verbose)
-{
-    VERBOSE_VIDEO = is_verbose;
-    VERBOSE_RENDER = is_verbose;
-    VERBOSE_MODES = is_verbose;
+void set_verbose(bool enabled) {
+    s_bannerEnabled = enabled;
 }
 
-//==============================================================================
-RenderWindow* create_window(const char* pwinname, int width, int height, bool windowed_hint)
-{
-	int i, j, m, n;
-	SDL_DisplayMode fullscreen_mode;
-    SDL_Window* window = nullptr;
+// Lists the compiled-in SDL video drivers on stderr.
+static void log_video_drivers() {
+    const int count = SDL_GetNumVideoDrivers();
+    if (count <= 0) {
+        mc2::fmt::print_err("No built-in video drivers\n");
+        return;
+    }
+    std::string line = "Built-in video drivers:";
+    for (int k = 0; k < count; ++k)
+        line += (k ? ", " : " ") + std::string(SDL_GetVideoDriver(k) ? SDL_GetVideoDriver(k) : "?");
+    mc2::fmt::print_err("{}\n", line);
+}
 
-    // DPI-AWARE-1 (field-caught 2026-07-18): per-monitor-v2 DPI awareness is
-    // declared as the FIRST statement of main() (gameosmain.cpp) — it must
-    // precede the VK swapchain probe's hidden SDL window or the per-process
-    // DPI context is already locked. Field evidence: on a 4K/225% desktop the
-    // DPI-unaware process got its options.cfg 3840x2160 window at LOGICAL size
-    // = 2x the desktop (windowRect measured -968,-571..2888,1628), so the user
-    // saw a center crop ("zoomed in" menus, top rows cut) while the backbuffer
-    // rendered correctly. MC2_DPI_UNAWARE=1 restores the legacy behavior.
+// Window creation flags for this launch (resizable, offscreen-hidden, player-boot fullscreen). Also decides whether the show is deferred.
+static SDL_WindowFlags choose_window_flags(bool windowedHint, bool offscreen, bool* deferShow)
+{
+    SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    // FREE-RESIZE-1: every size consumer re-derives from the drawable each frame, so a windowed window is user-resizable.
+    // ISSUE-49 residual: options.cfg FullScreen=FALSE (windowedHint) counts as windowed too.
+    if (mc2::gate::get<"MC2_WINDOWED">() || windowedHint)
+        flags |= SDL_WINDOW_RESIZABLE;
+    if (offscreen) {
+        // NOFOCUS-HARDEN-1: created hidden, and never fullscreen (a fullscreen window has no position to hide it at).
+        flags |= SDL_WINDOW_HIDDEN;
+        flags &= ~static_cast<SDL_WindowFlags>(SDL_WINDOW_FULLSCREEN);
+    }
+    // A player's full-screen boot is created full screen: a windowed border box that later flips to full screen (when the
+    // first frame replays options.cfg) is a visible flash. Unattended and offscreen runs keep the deferred mode change.
+    const bool player = !offscreen && !gos_UnattendedRunRequested() && !gos_NoUserPresentRequested();
+    if (player && !windowedHint)
+        flags |= SDL_WINDOW_FULLSCREEN;
+    *deferShow = player;
+    return flags;
+}
+
+#ifndef PLATFORM_WINDOWS
+// Windows takes the icon from mc2.exe's resource (res/mc2.rc.in); the Linux tarball ships icons/mc2.png beside the binary.
+static void apply_window_icon(SDL_Window* window)
+{
+    const char* base = SDL_GetBasePath();
+    Image icon;
+    if (!icon.loadPNG((std::string(base ? base : "") + "icons/mc2.png").c_str()) || icon.getFormat() != FORMAT_RGBA8)
+        return;
+    if (SDL_Surface* surface = SDL_CreateSurfaceFrom(icon.getWidth(), icon.getHeight(), SDL_PIXELFORMAT_RGBA32, icon.getPixels(), icon.getWidth() * 4)) {
+        SDL_SetWindowIcon(window, surface);   // SDL copies the pixels
+        SDL_DestroySurface(surface);
+    }
+}
+#endif
+
+RenderWindow* create_window(const char* title, int width, int height, bool windowed_hint)
+{
+    // DPI awareness is declared first thing in main() (gameosmain.cpp), before the swapchain probe's hidden window locks the
+    // per-process DPI context; MC2_DPI_UNAWARE=1 restores the legacy behaviour.
     // Alt-tab must retain the desktop-sized surface without staying above other apps.
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
     SDL_SetHint(SDL_HINT_WINDOW_ALLOW_TOPMOST, "0");
 
+    if (s_bannerEnabled)
+        log_video_drivers();
 
-    if (VERBOSE_VIDEO) {
-        n = SDL_GetNumVideoDrivers();
-        if (n == 0) {
-            mc2::fmt::print_err("No built-in video drivers\n");
-        } else {
-            mc2::fmt::print_err("Built-in video drivers:");
-            for (i = 0; i < n; ++i) {
-                if (i > 0) {
-                    mc2::fmt::print_err(",");
-                }
-                mc2::fmt::print_err(" {}", mc2::fmt::safe(SDL_GetVideoDriver(i)));
-            }
-            mc2::fmt::print_err("\n");
-        }
-    }
-
-    // initialize using 0 videodriver
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         mc2::fmt::print_err("Couldn't initialize video driver: {}\n", mc2::fmt::safe(SDL_GetError()));
         return nullptr;
     }
-    if (VERBOSE_VIDEO) {
+    if (s_bannerEnabled) {
         mc2::fmt::print_err("Video driver: {}\n", mc2::fmt::safe(SDL_GetCurrentVideoDriver()));
-    }
-
-    //not really related to video, but let it be here
-    if (VERBOSE_VIDEO) {
         mc2::fmt::print_out("SDL revision: {}\n", mc2::fmt::safe(SDL_GetRevision()));
-
-        const int linked = SDL_GetVersion();
-        mc2::fmt::print_err("SDL version {}\n", linked);
+        mc2::fmt::print_err("SDL version {}\n", SDL_GetVersion());
     }
 
-    SDL_zero(fullscreen_mode);
-    switch (/*state->depth*/0) {
-        case 8:
-            fullscreen_mode.format = SDL_PIXELFORMAT_INDEX8;
-            break;
-        case 15:
-            fullscreen_mode.format = SDL_PIXELFORMAT_XRGB1555;
-            break;
-        case 16:
-            fullscreen_mode.format = SDL_PIXELFORMAT_RGB565;
-            break;
-        case 24:
-            fullscreen_mode.format = SDL_PIXELFORMAT_RGB24;
-            break;
-        default:
-            fullscreen_mode.format = SDL_PIXELFORMAT_XRGB8888;
-            break;
+    // A player launch is activated like any application; only an unattended run is shown without taking the foreground.
+    SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN,
+        (gos_UnattendedRunRequested() || gos_NoUserPresentRequested()) ? "0" : "1", SDL_HINT_OVERRIDE);
+
+    // NOFOCUS-HARDEN-1: geometry correct AT CREATION. Hidden plus an explicit offscreen origin means the HWND is never
+    // mapped to a visible pixel, not even between CreateWindowEx and the SDL_ShowWindow below.
+    const bool offscreen = window_offscreen_requested();
+    int originX = mc2::displaypick::g_chosenDisplayId ? SDL_WINDOWPOS_CENTERED_DISPLAY(mc2::displaypick::g_chosenDisplayId) : SDL_WINDOWPOS_CENTERED;
+    int originY = originX;
+    if (offscreen) {
+        originX = kOffscreenWindowX;
+        originY = kOffscreenWindowY;
     }
-    //fullscreen_mode.refresh_rate = state->refresh_rate;
+    bool deferShow = false;
+    const SDL_WindowFlags flags = choose_window_flags(windowed_hint, offscreen, &deferShow);
+    g_show_deferred = deferShow;
 
-    {
-        // FREE-RESIZE-1 (UI-ASPECT-ANCHOR meta-fix): in windowed mode the
-        // window is user-resizable — every consumer (postprocess FBOs, UI
-        // canvas box, mouse normalize, camera aspect) re-derives from
-        // Environment.drawableWidth/Height each frame, so a live resize just
-        // works once the SIZE_CHANGED handler refreshes those values.
-        SDL_WindowFlags winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-        {
-            // ISSUE-49 residual: also honor the engine's windowed boot state
-            // (windowed_hint = Environment.fullScreen == 0, set from
-            // options.cfg FullScreen=FALSE) — a user booting windowed via
-            // options.cfg without the launcher checkbox previously got a
-            // fixed, non-draggable border. No change for fullscreen boots
-            // (SDL ignores the resizable flag under FULLSCREEN_DESKTOP).
-            const bool windowed = mc2::gate::get<"MC2_WINDOWED">() || windowed_hint;
-            if (windowed)
-                winFlags |= SDL_WINDOW_RESIZABLE;
-        }
-        // A player launch is activated like any application; only an unattended
-        // run is shown without taking the foreground from the user's work.
-        SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN,
-            (gos_UnattendedRunRequested() || gos_NoUserPresentRequested()) ? "0" : "1", SDL_HINT_OVERRIDE);
-
-        // NOFOCUS-HARDEN-1: geometry correct AT CREATION, not repaired after.
-        // HIDDEN + explicit offscreen origin means the HWND is never mapped to
-        // a visible pixel, not even for the one frame between CreateWindowEx
-        // and the SDL_ShowWindow below.
-        int winX = SDL_WINDOWPOS_CENTERED;
-        int winY = SDL_WINDOWPOS_CENTERED;
-        if (window_offscreen_requested()) {
-            winX = kOffscreenWindowX;
-            winY = kOffscreenWindowY;
-            winFlags |= SDL_WINDOW_HIDDEN;
-            // A fullscreen window has no position to move it out of the way:
-            // it covers the display by definition. Refuse it here so
-            // MC2_WINDOW_OFFSCREEN is self-sufficient and does not depend on
-            // the caller also remembering MC2_WINDOWED.
-            winFlags &= ~static_cast<SDL_WindowFlags>(SDL_WINDOW_FULLSCREEN);
-        }
-        // A player's full-screen boot is created full screen: a windowed border box that later flips to full screen (when the
-        // first frame replays options.cfg) is a visible flash. Unattended and offscreen runs keep the deferred mode change.
-        const bool playerBoot = !window_offscreen_requested() && !gos_UnattendedRunRequested() && !gos_NoUserPresentRequested();
-        if (playerBoot && !windowed_hint)
-            winFlags |= SDL_WINDOW_FULLSCREEN;
-        g_show_deferred = playerBoot;
-        window = SDL_CreateWindow(pwinname ? pwinname : "--", width, height, winFlags | SDL_WINDOW_HIDDEN)
-        ; if (window) SDL_SetWindowPosition(window, winX, winY);
+    SDL_Window* sdlWin = SDL_CreateWindow(title ? title : "--", width, height, flags | SDL_WINDOW_HIDDEN);
+    if (!sdlWin) {
+        mc2::fmt::print_err("Couldn't create window: {}\n", mc2::fmt::safe(SDL_GetError()));
+        return nullptr;
+    }
+    mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Position);
+    SDL_SetWindowPosition(sdlWin, originX, originY);
 #ifndef PLATFORM_WINDOWS
-        // Windows takes the icon from mc2.exe's resource (res/mc2.rc.in); the Linux tarball ships icons/mc2.png beside the binary.
-        if (window) {
-            Image icon;
-            const std::string iconPath = std::string(SDL_GetBasePath() ? SDL_GetBasePath() : "") + "icons/mc2.png";
-            if (icon.loadPNG(iconPath.c_str()) && icon.getFormat() == FORMAT_RGBA8) {
-                if (SDL_Surface* surface = SDL_CreateSurfaceFrom(icon.getWidth(), icon.getHeight(), SDL_PIXELFORMAT_RGBA32,
-                                                                 icon.getPixels(), icon.getWidth() * 4)) {
-                    SDL_SetWindowIcon(window, surface);   // SDL copies the pixels
-                    SDL_DestroySurface(surface);
-                }
-            }
-        }
+    apply_window_icon(sdlWin);
 #endif
 
-        // ISSUE-49 verification diag (existing MC2_RES_DIAG gate): one boot
-        // line proving whether the OS window carries the resizable flag.
-        if (window && mc2::gate::get<"MC2_RES_DIAG">()) {
-            mc2::fmt::print_out("[RES_DIAG] window flags: resizable={} windowed_env={} windowed_hint={}\n",
-                (SDL_GetWindowFlags(window) & SDL_WINDOW_RESIZABLE) ? 1 : 0,
-                mc2::gate::get<"MC2_WINDOWED">() ? 1 : 0,
-                windowed_hint ? 1 : 0);
-            fflush(stdout);
-        }
-
-        if (!window) {
-            mc2::fmt::print_err("Couldn't create window: {}\n", mc2::fmt::safe(SDL_GetError()));
-            return nullptr;
-        }
-        SDL_GetWindowSize(window, &width, &height);
-
-        // NULL to use window width and height and display refresh rate
-        // only need to set mode if wanted fullscreen
-        if (!SDL_SetWindowFullscreenMode(window, nullptr)) {
-            mc2::fmt::print_err("Can't set up display mode: {}\n", mc2::fmt::safe(SDL_GetError()));
-            SDL_DestroyWindow(window);
-            return nullptr;
-        }
-
-        // NOFOCUS-HARDEN-1: re-assert the origin immediately before the ONLY
-        // ShowWindow in the engine. SDL_SetWindowFullscreenMode above can move a
-        // window; this closes the gap so the first mapped frame is already off
-        // the visible desktop.
-        apply_offscreen_position(window);
-        // CURSOR-GRAB-FIX-1: mark the window non-activating BEFORE it is ever
-        // mapped, so there is no interval in which an unattended window could
-        // be Alt-Tabbed to and eat the user's keystrokes.
-        apply_unattended_window_styles(window);
-        if (!g_show_deferred) SDL_ShowWindow(window);
-        apply_offscreen_position(window);
-        if (window_offscreen_requested() && mc2::gate::get<"MC2_RES_DIAG">()) {
-            int px = 0, py = 0;
-            SDL_GetWindowPosition(window, &px, &py);
-            mc2::fmt::print_out("[RES_DIAG] offscreen window origin={},{} size={}x{}\n",
-                   px, py, width, height);
-            fflush(stdout);
-        }
-
+    // ISSUE-49 verification line (MC2_RES_DIAG): whether the OS window carries the resizable flag.
+    if (mc2::gate::get<"MC2_RES_DIAG">()) {
+        mc2::fmt::print_out("[RES_DIAG] window flags: resizable={} windowed_env={} windowed_hint={}\n",
+            (SDL_GetWindowFlags(sdlWin) & SDL_WINDOW_RESIZABLE) ? 1 : 0,
+            mc2::gate::get<"MC2_WINDOWED">() ? 1 : 0, windowed_hint ? 1 : 0);
+        fflush(stdout);
     }
 
-    RenderWindow* rw = new RenderWindow();
-    rw->window_ = window;
-    rw->width_ = width;
-    rw->height_ = height;
+    SDL_GetWindowSize(sdlWin, &width, &height);
 
-    g_sdl_window = window;
+    // nullptr: take the window size and the display refresh rate; only matters when the window is fullscreen.
+    if (!SDL_SetWindowFullscreenMode(sdlWin, nullptr)) {
+        mc2::fmt::print_err("Can't set up display mode: {}\n", mc2::fmt::safe(SDL_GetError()));
+        SDL_DestroyWindow(sdlWin);
+        return nullptr;
+    }
+
+    // NOFOCUS-HARDEN-1: SDL_SetWindowFullscreenMode can move the window; re-assert the origin right before the only
+    // ShowWindow so the first mapped frame is already off the visible desktop.
+    apply_offscreen_position(sdlWin);
+    // CURSOR-GRAB-FIX-1: non-activating styles go on BEFORE the window is ever mapped, so an unattended window can never
+    // be Alt-Tabbed to and take the user's keystrokes.
+    apply_unattended_window_styles(sdlWin);
+    if (!g_show_deferred) SDL_ShowWindow(sdlWin);
+    apply_offscreen_position(sdlWin);
+    if (offscreen && mc2::gate::get<"MC2_RES_DIAG">()) {
+        int px = 0, py = 0;
+        SDL_GetWindowPosition(sdlWin, &px, &py);
+        mc2::fmt::print_out("[RES_DIAG] offscreen window origin={},{} size={}x{}\n", px, py, width, height);
+        fflush(stdout);
+    }
+
+    RenderWindow* created = new RenderWindow{sdlWin, width, height};
+    g_sdl_window = sdlWin;
     g_window_thread = SDL_GetCurrentThreadID();
     note_window_pumped();
     static const bool watchdogStarted = (start_main_stall_watchdog(), true);
     (void)watchdogStarted;
-    return rw;
+    return created;
 }
 
-//==============================================================================
-
-
-//==============================================================================
-
-
-//==============================================================================
-
-
-
-
-//==============================================================================
-
-
-//==============================================================================
-
-
-//==============================================================================
-bool resize_window(RenderWindowHandle rw_handle, int width, int height)
+// PERF-09: a fullscreen window changes its display mode for an options apply (fullscreenMode); the drawable then follows and the
+// present path rebuilds the swapchain through decideResize. A logical/video canvas change never resizes the fullscreen surface.
+static void apply_fullscreen_display_mode(SDL_Window* win, mc2::present::PhysResizeAction action, const SDL_DisplayMode& mode, int width, int height)
 {
-    RenderWindow* rw = static_cast<RenderWindow*>(rw_handle);
-    assert(rw);
+    const bool ok = action == mc2::present::PhysResizeAction::DesktopMode ? SDL_SetWindowFullscreenMode(win, nullptr)
+                                                                          : SDL_SetWindowFullscreenMode(win, &mode);
+    if (ok) SDL_SyncWindow(win);
+    int pw = 0, ph = 0;
+    SDL_GetWindowSizeInPixels(win, &pw, &ph);
+    if (!mc2_diag::tagRequested("FULLSCREEN_MODE")) return;   // MC2_DIAG_TAGS=FULLSCREEN_MODE; PRESENT_GEN logs the rebuilt extent either way
+    MC2_LOG(Render, Info, "[FULLSCREEN_MODE v1] request={}x{} mode={} applied={} drawable={}x{}{}", width, height,
+        action == mc2::present::PhysResizeAction::DesktopMode ? "desktop" : "display", ok ? 1 : 0, pw, ph,
+        ok ? std::string() : std::string(" error=") + mc2::fmt::safe(SDL_GetError()));
+}
 
-    // A logical/video canvas change must not resize the desktop fullscreen surface.
-    if (!(SDL_GetWindowFlags(rw->window_) & SDL_WINDOW_FULLSCREEN))
-        SDL_SetWindowSize(rw->window_, width, height);
-    rw->width_ = width;
-    rw->height_ = height;
-    // NOFOCUS-HARDEN-1: SDL re-centres on resize. Re-assert SYNCHRONOUSLY here
-    // (not from a 250ms external poller) so the window is never observable at a
-    // visible position. This is the path prefs.applyPrefs() -> gos_SetScreenMode
-    // takes during boot, which is what used to undo a one-shot park.
-    apply_offscreen_position(rw->window_);
-    if (rw->window_ == g_sdl_window) {
-        refresh_mouse_grab();
-        apply_os_cursor_policy("window_mode", (SDL_GetWindowFlags(g_sdl_window) & SDL_WINDOW_INPUT_FOCUS) != 0);
+bool resize_window(RenderWindowHandle handle, int width, int height, bool fullscreenMode) {
+    SDL_Window* const win = sdl_of(handle);
+
+    const bool fullscreen = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0;
+    uint32_t desktopW = 0, desktopH = 0;
+    SDL_DisplayMode mode{};
+    bool offered = false;
+    if (fullscreen && fullscreenMode) {
+        const SDL_DisplayID display = SDL_GetDisplayForWindow(win);
+        if (const SDL_DisplayMode* desk = SDL_GetDesktopDisplayMode(display)) {
+            desktopW = static_cast<uint32_t>(desk->w);
+            desktopH = static_cast<uint32_t>(desk->h);
+        }
+        offered = SDL_GetClosestFullscreenDisplayMode(display, width, height, 0.0f, false, &mode) && mode.w == width && mode.h == height;
     }
-
+    const mc2::present::PhysResizeAction action = mc2::present::planPhysicalResize(fullscreen, fullscreenMode,
+        static_cast<uint32_t>(width), static_cast<uint32_t>(height), desktopW, desktopH, offered);
+    if (action == mc2::present::PhysResizeAction::SetWindowSize) {
+        mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Size);
+        SDL_SetWindowSize(win, width, height);
+    } else if (action != mc2::present::PhysResizeAction::Keep) {
+        apply_fullscreen_display_mode(win, action, mode, width, height);
+    } else if (fullscreenMode && mc2_diag::tagRequested("FULLSCREEN_MODE")) {
+        MC2_LOG(Render, Info, "[FULLSCREEN_MODE v1] request={}x{} kept: the display does not offer it", width, height);
+    }
+    handle->canvasW = width;
+    handle->canvasH = height;
+    // NOFOCUS-HARDEN-1: SDL re-centres on resize, so re-assert the offscreen origin synchronously (the boot path
+    // prefs.applyPrefs() -> gos_SetScreenMode lands here and used to undo a one-shot park).
+    apply_offscreen_position(win);
+    if (win == g_sdl_window) {
+        refresh_mouse_grab();
+        apply_os_cursor_policy("window_mode", (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) != 0);
+    }
     return true;
 }
 
-//==============================================================================
-bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
-{
-    RenderWindow* rw = static_cast<RenderWindow*>(rw_handle);
-    assert(rw);
+bool set_window_fullscreen(RenderWindowHandle handle, bool wantFullscreen) {
+    SDL_Window* const win = sdl_of(handle);
 
-    // NOFOCUS-HARDEN-1: a fullscreen window covers the display by definition --
-    // there is no position that hides it. Under MC2_WINDOW_OFFSCREEN a later
-    // fullscreen request (options.cfg FullScreen=TRUE replayed by
-    // prefs.applyPrefs()) is refused outright rather than granted-then-parked.
-    if (fullscreen && window_offscreen_requested()) {
-        fullscreen = false;
-    }
+    // NOFOCUS-HARDEN-1: a fullscreen window covers the display and no position hides it, so under MC2_WINDOW_OFFSCREEN
+    // the request (options.cfg FullScreen=TRUE replayed by prefs.applyPrefs()) is refused rather than granted and parked.
+    if (wantFullscreen && window_offscreen_requested())
+        wantFullscreen = false;
 
-    g_fullscreen_pending = should_defer_fullscreen(fullscreen, mc2::platform::WindowOwnsForeground(rw->window_),
+    g_fullscreen_pending = should_defer_fullscreen(wantFullscreen, mc2::platform::WindowOwnsForeground(win),
         gos_UnattendedRunRequested() || gos_NoUserPresentRequested());
     if (g_fullscreen_pending)
         return true;
 
-    Uint32 flags = fullscreen ? SDL_WINDOW_FULLSCREEN : 0;
-
-    const Uint32 current = SDL_GetWindowFlags(rw->window_) & SDL_WINDOW_FULLSCREEN;
-    if (current != flags && !mc2::platform::SetWindowFullscreen(rw->window_, flags != 0)) {
-        MC2_LOG(Render, Error, "SDL_SetWindowFullscreen: {}", mc2::fmt::safe(SDL_GetError()));
-        return false;
-    }
+    const bool isFullscreen = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (needs_fullscreen_change(isFullscreen, wantFullscreen) && !mc2::platform::SetWindowFullscreen(win, wantFullscreen))
+        return report_sdl_failure("SDL_SetWindowFullscreen");
 
     // Leaving fullscreen restores the pre-fullscreen (visible) origin; re-assert.
-    apply_offscreen_position(rw->window_);
-    window_checkpoint("mode_after", fullscreen);
+    apply_offscreen_position(win);
+    window_checkpoint("mode_after", wantFullscreen);
 
-    if (rw->window_ == g_sdl_window) {
+    if (win == g_sdl_window) {
         refresh_mouse_grab();
-        apply_os_cursor_policy("window_mode", (SDL_GetWindowFlags(g_sdl_window) & SDL_WINDOW_INPUT_FOCUS) != 0);
+        apply_os_cursor_policy("window_mode", (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) != 0);
     }
-
     return true;
 }
 
-//==============================================================================
 void apply_pending_fullscreen(SDL_Window* window)
 {
     if (!g_fullscreen_pending || !mc2::platform::WindowOwnsForeground(window)) return;
     g_fullscreen_pending = false;
+    if (!needs_fullscreen_change((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0, true)) return;
     if (!mc2::platform::SetWindowFullscreen(window, true))
-        MC2_LOG(Render, Error, "SDL_SetWindowFullscreen: {}", mc2::fmt::safe(SDL_GetError()));
+        report_sdl_failure("SDL_SetWindowFullscreen");
 }
 
-bool is_mode_supported(int width, int height, int bpp) {
-
-    const SDL_DisplayID displayIndex = SDL_GetPrimaryDisplay();
-    //displayIndex = SDL_GetDisplayForWindow(win_h);
-
-    SDL_DisplayMode desired;
-	desired.format = bpp==16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_XRGB8888;
-	desired.w = width;
-	desired.h = height;
-	desired.refresh_rate = 0;
-	desired.internal = nullptr;
-
-    SDL_DisplayMode returned;
-    
-    if(!SDL_GetClosestFullscreenDisplayMode(displayIndex, width, height, 0.0f, false, &returned)) {
-        MC2_LOG(Render, Error, "resize_window: {}", mc2::fmt::safe(SDL_GetError()));
-        return false;
-    }
-
-    //const char* df = SDL_GetPixelFormatName(desired.format);
-    //const char* rf = SDL_GetPixelFormatName(returned.format);
-
-    if(returned.w == desired.w && returned.h == desired.h && returned.format == desired.format)
-        return true;
-
-    return false;
-}
-
-//==============================================================================
-// get_window_display_index / get_num_display_modes / get_display_mode_by_index moved to Platform/WindowInput.cpp (R1-window).
-
-//==============================================================================
-//==============================================================================
-void get_window_size(RenderWindowHandle rw_handle, int* width, int* height)
+// True when the primary display offers exactly width x height in the pixel format the bpp selects.
+bool is_mode_supported(int width, int height, int bpp)
 {
-    RenderWindow* rw = static_cast<RenderWindow*>(rw_handle);
-    assert(rw && width && height);
-    *width = rw->width_;
-    *height = rw->height_;
+    const SDL_PixelFormat wanted = bpp == 16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_XRGB8888;
+    SDL_DisplayMode nearest;
+    if (!SDL_GetClosestFullscreenDisplayMode(SDL_GetPrimaryDisplay(), width, height, 0.0f, false, &nearest))
+        return report_sdl_failure("resize_window");
+    return nearest.w == width && nearest.h == height && nearest.format == wanted;
+}
+
+// get_window_display_index / get_num_display_modes / get_display_mode_by_index moved to Platform/WindowInput.cpp (R1-window).
+void get_window_size(RenderWindowHandle handle, int* width, int* height) {
+    assert(handle && width && height);
+    *width = handle->canvasW;
+    *height = handle->canvasH;
 }
 
 }  // namespace graphics
@@ -812,25 +758,18 @@ bool gos_WindowUnfocused()
 }
 
 namespace graphics {
-//==============================================================================
-void get_drawable_size(RenderWindowHandle rw_handle, int* width, int* height)
-{
-    RenderWindow* rw = static_cast<RenderWindow*>(rw_handle);
-    assert(rw && width && height);
-	// TOD: does it make sense to cahce this value? probably not
-	SDL_GetWindowSizeInPixels(rw->window_, width, height);
+void get_drawable_size(RenderWindowHandle handle, int* width, int* height) {
+    assert(handle && width && height);
+    SDL_GetWindowSizeInPixels(handle->sdl, width, height);
 }
 
-//==============================================================================
-void destroy_window(RenderWindowHandle rw_handle)
-{
-    RenderWindow* rw = static_cast<RenderWindow*>(rw_handle);
-    if (rw->window_ == g_sdl_window) {
+void destroy_window(RenderWindowHandle handle) {
+    SDL_Window* const win = handle->sdl;
+    if (win == g_sdl_window)
         set_mouse_grab(false);
-    }
     mc2::platform::ShowCursor(true);
-    SDL_DestroyWindow(rw->window_);
-    delete rw;
+    SDL_DestroyWindow(win);
+    delete handle;
 
     g_sdl_window = nullptr;
 #ifdef PLATFORM_WINDOWS
@@ -838,5 +777,4 @@ void destroy_window(RenderWindowHandle rw_handle)
 #endif
 }
 
-//==============================================================================
 } // namespace graphics

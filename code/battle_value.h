@@ -45,6 +45,7 @@ struct Components {
 double weaponRating(double damage, double volley, double recycle, double maxRange, const Profile&);
 
 // Inputs must be finite and nonnegative; invalid input throws invalid_argument.
+// Profile v3 is canon tabletop BV2 (see computeCanon in battle_value.cpp): same inputs, tabletop meaning.
 // Profile v2 keeps half the value of weapons whose lab heat exceeds the sink budget (the lab rule) and has no ammo term.
 // Profile v1 allocates the sustainable heat budget by BR/heat efficiency.
 // Adding a weapon cannot reduce the value of weapons already installed.

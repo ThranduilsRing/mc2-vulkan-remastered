@@ -486,6 +486,27 @@ void buildLocked()
 				mountParts(mod / "mod.mc2pak", Provider::Mod, modId);
 			}
 		}
+		// Stock mode: a packed dependency entry never re-skins a stock prop (the loose route is guarded in InitModSearchPaths). Runs once
+		// every pack is mounted so a companion packed later still marks a mover; stock = any non-Mod candidate (stock and base overlays mount first).
+		const auto chainHas = [&](std::string_view k, bool mod) {
+			const auto it = ix.entries.find(std::string(k));
+			if (it == ix.entries.end()) return false;
+			const auto& [entryKey, chain] = *it;
+			return std::ranges::any_of(chain, [&](const Entry& e) { return (e.provider == Provider::Mod) == mod; });
+		};
+		const std::function<bool(std::string_view)> inPack = [&](std::string_view k) { return chainHas(k, true) || internal::modIndex().contains(std::string(k)); };
+		const std::function<bool(std::string_view)> inStock = [&](std::string_view k) { return chainHas(k, false); };
+		for (auto& [k, chain] : ix.entries) {
+			if (!k.starts_with("data/tgl/")) continue;
+			std::vector<char> refuse(chain.size(), 0);   // decide before erasing: the predicates read these chains
+			bool any = false;
+			for (size_t i = 0; i < chain.size(); ++i)
+				any |= (refuse[i] = chain[i].provider == Provider::Mod && chain[i].pak && internal::refusesPackedStockProp(chain[i].mountName, k, inPack, inStock));
+			if (!any) continue;
+			size_t at = 0;
+			for (size_t i = 0; i < chain.size(); ++i) if (!refuse[i]) { if (at != i) chain[at] = std::move(chain[i]); ++at; }
+			chain.resize(at);
+		}
 		for (auto& [k, chain] : ix.entries) for (size_t i = 0; i < chain.size(); ++i) {
 			chain[i].source.authorityRank = static_cast<unsigned>(i);
 			chain[i].shadowed = static_cast<unsigned>(chain.size() - i - 1);
@@ -777,6 +798,9 @@ uint64_t contentDigest(std::string_view path, bool verify)
 			uint64_t digest = mc2::content::fastHash(bytes);
 			if (!digest) digest = 1;
 			++pakIo.digestMisses; pakIo.digestBytes += bytes.size(); pakIo.digestMissNs += ioNow() - missBegin;
+			// A corrupt member makes File::open serve another provider's bytes: they are not this pack's content, so the
+			// pack stamp must not memoise them (the fallback file can change while the pack stays untouched).
+			if (!e->pak->find(e->member())) return digest;
 			std::lock_guard<std::mutex> dl(g_digestMutex);
 			g_digestMemo[pakMemoKey] = {pstamp, digest};
 			g_digestDirty = true;

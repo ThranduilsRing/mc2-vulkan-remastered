@@ -14,6 +14,8 @@
 #include <span>
 #include "vk_rt_descriptors.h"
 
+namespace mc2vk { class VulkanContext; }
+
 namespace mc2vk::rt {
 // The descriptor-set-layout bindings for a binding table (one descriptor each, all in `stages`). RayQuerySet::create and the pipeline registry build the same layout from it.
 void fillSetLayoutBindings(std::span<const BindingDesc> table, VkShaderStageFlags stages, std::vector<VkDescriptorSetLayoutBinding>& out);
@@ -35,8 +37,26 @@ inline constexpr VkFormat kSceneDepthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
 // Appends this island's recipes to `out` (island name literal, one variant name each). An island lists variants in first-use order and only those eligible on this
 // environment; variants that depend on runtime state (content keys, reflection mode) are not listed and stay first-use.
 void enumerateTerrain(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+// PERF-32 slice 2: the tier-1 props main set (8 variants) and its RT-sun variants (6, ray query only).
+void enumerateProps(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
 
-// All registered islands, in a fixed order.
+// PERF-32 slice 10: the sky pass's pipeline.
+void enumerateSky(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+// PERF-32 slice 13: the impact decals' multiply and additive pipelines.
+void enumerateImpactDecals(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+
+// PERF-32 slice 16: the fog island's edge/oob/valley (and RT-sun valley) fog passes, the froxel inject compute and the froxel composite.
+void enumerateFog(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+// PERF-32 slice 17: the atmosphere LUT compute and its composite.
+void enumerateAtmosphere(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+// PERF-32 slice 18: the HZB prop cull and the pyramid build computes.
+void enumerateHzb(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+
+// Water's scene pipelines. VFX particles and indexed geometry need the real scene extent for their static scissor.
+void enumerateWater(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+void enumerateVfx(const Environment&, const VulkanContext&, int width, int height, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+
+// All device-time islands, in a fixed order.
 std::vector<warm::RegistryRecipe> enumerateAll(const Environment&, const warm::ShaderFn&);
 }
 

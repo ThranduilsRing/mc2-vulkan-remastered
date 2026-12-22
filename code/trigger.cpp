@@ -66,6 +66,8 @@ long TriggerAreaManager::add (long ULrow, long ULcol, long LRrow, long LRcol, lo
 
 void TriggerAreaManager::remove (long areaHandle) {
 
+	if (areaHandle < 1 || areaHandle >= MAX_TRIGGER_AREAS)
+		return;
 	if (triggerAreas[areaHandle].type == std::to_underlying(TRIGGER_AREA_NONE))
 		return;
 
@@ -86,6 +88,8 @@ void TriggerAreaManager::remove (long areaHandle) {
 
 void TriggerAreaManager::reset (long areaHandle) {
 
+	if (areaHandle < 1 || areaHandle >= MAX_TRIGGER_AREAS)
+		return;
 	triggerAreas[areaHandle].hit = false;
 }
 
@@ -93,6 +97,8 @@ void TriggerAreaManager::reset (long areaHandle) {
 
 bool TriggerAreaManager::isHit (long areaHandle) {
 
+	if (areaHandle < 1 || areaHandle >= MAX_TRIGGER_AREAS)
+		return(false);
 	if (triggerAreas[areaHandle].type == static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE)))
 		return(false);
 	return(triggerAreas[areaHandle].hit);
@@ -104,6 +110,8 @@ void DEBUGWINS_print (char* s, long window);
 void TriggerAreaManager::setHit (MoverPtr mover) {
 
 #if 1
+	if (!mover)
+		return;
 	for (long i = 0; i < MAX_TRIGGER_AREAS; i++) {
 		if (triggerAreas[i].type == static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE)))
 			continue;

@@ -1,5 +1,6 @@
 // BattleMech: loadout build: BattleMech::init(variant) and resetComponents.
 // Declared in the class headers; shared names in mech_internal.h.
+#include "mech_load_bounds.h"
 #include "mech_internal.h"
 #include "content_error.h"
 #include "Gates/gate.h"
@@ -331,6 +332,9 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 
 	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
 	{
+		if (!mc2::mech_load::inventorySlotAvailable(realItemNum))
+			break;	// inventory full: this pass writes inventory[realItemNum] before the row is known valid
+
 		mechFile.readUChar((26 + (97 * variantNum)) + curItem, 5, inventory[realItemNum].masterID);
 
 		// LOADOUT-EQUIPMENT-ID-ALIAS-1 (E5): ADDITIVE string-id override (weapons
@@ -418,7 +422,17 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 
 	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
 	{
+		if (!mc2::mech_load::inventorySlotAvailable(realItemNum))
+			break;	// inventory full: this pass writes inventory[realItemNum] before the row is known valid
+
 		mechFile.readUChar((26 + (97 * variantNum)) + curItem, 5, inventory[realItemNum].masterID);
+
+		// LOADOUT-EQUIPMENT-ID-ALIAS-1 (E5): same optional EquipmentId override the two earlier passes apply;
+		// without it an ammo row whose numeric id is 0 but whose EquipmentId resolves is dropped.
+		{
+			if (const auto aliasId = resolveOptionalEquipmentIdColumn(&mechFile, (26 + (97 * variantNum)) + curItem))
+				inventory[realItemNum].masterID = static_cast<unsigned char>(*aliasId);
+		}
 
 		// MECH-INV-IDX-GUARD-1: masterID is read from an untrusted .mdf and used to
 		// index MasterComponent::masterList (sized numComponents). A corrupt, modded
@@ -549,9 +563,12 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 
 					case COMPONENT_FORM_SENSOR:
 						sensor = spaceData;
-						sensorSystem = SensorManager->newSensor();
-						sensorSystem->setOwner(this);
-						sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
+						sensorSystem = SensorManager->newSensor(); // nullptr when the sensor pool is exhausted
+						if (sensorSystem)
+						{
+							sensorSystem->setOwner(this);
+							sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
+						}
 						break;
 
 					case COMPONENT_FORM_HEATSINK:
@@ -635,6 +652,8 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 			continue;
 		sensor = item;
 		sensorSystem = SensorManager->newSensor();
+		if (!sensorSystem)
+			break; // pool exhausted
 		sensorSystem->setOwner(this);
 		sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
 	}
@@ -882,6 +901,14 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 		auto picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, WEAPONAMMO_SLOT, slotUsed, location);
 		if (!picked && location >= 0)
 			picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, 0, slotUsed, location);
+		// Spillover: the placed location is full (a saved loadout the lab accepted), so mount in any free weapon/ammo slot
+		// instead of removing the mech from the mission (MECH-NO-DROP).
+		if (!picked && location >= 0)
+		{
+			picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, WEAPONAMMO_SLOT, slotUsed, -1);
+			if (picked)
+				mc2::content::error(mc2::content::Kind::WeaponAmmo, name, "location full; weapon/ammo mounted in another location");
+		}
 		if (!picked || numWeaponSlots + numAmmoSlots >= 54)
 			return false;
 		const long slot = static_cast<long>(*picked);
@@ -1287,9 +1314,11 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 						if (replaceElectronics) {
 							if (!sensorSystem) {
 								sensorSystem = SensorManager->newSensor();
-								sensorSystem->setOwner(this);
+								if (sensorSystem)
+									sensorSystem->setOwner(this);
 							}
-							sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
+							if (sensorSystem)
+								sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
 						}
 						break;
 

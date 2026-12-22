@@ -52,19 +52,59 @@ def raw_pak(*payloads):
     return struct.pack("<II", 0xFEEDFACE, first) + b"".join(struct.pack("<I", o) for o in offsets) + body
 
 
+def typed_pak(*packets):
+    """A PacketFile from (storage type, payload) packets: the type rides in the top three bits of each offset."""
+    first = 8 + 4 * len(packets)
+    offsets, body = [], b""
+    for kind, payload in packets:
+        offsets.append((first + len(body)) | (kind << 29))
+        body += payload
+    return struct.pack("<II", 0xFEEDFACE, first) + b"".join(struct.pack("<I", o) for o in offsets) + body
+
+
+def move_pak(move=b"move-data", guid=b"guid-0123456789a", move_type=0, extra_move=()):
+    """Terrain, objects, reserved, tacmap, MOVE packets, 16-byte GUID: the EditorData::save layout."""
+    return typed_pak((0, b"terrain"), (0, b"objects"), (0, b"reserved"), (0, b"tacmap"), (move_type, move),
+                     *[(0, m) for m in extra_move], (0, guid))
+
+
 class MoveRebuildGradingTests(unittest.TestCase):
-    def test_equal_packets_pass_and_only_the_last_packet_may_differ(self):
-        root = TEMP_ROOT / "move-rebuild"
+    def _files(self, name, *blobs):
+        root = TEMP_ROOT / name
         root.mkdir(parents=True, exist_ok=True)
-        files = {}
-        for name, last in (("a", b"guid-1"), ("b", b"guid-2"), ("c", b"guid-3")):
-            files[name] = root / (name + ".pak")
-            files[name].write_bytes(raw_pak(b"terrain", b"move-data", last))
-        self.assertEqual(smoke.grade_move_rebuild(files["a"], files["b"], files["c"]), "")
-        files["c"].write_bytes(raw_pak(b"terrain", b"move-DATA", b"guid-3"))
-        self.assertIn("packet 1 differs", smoke.grade_move_rebuild(files["a"], files["b"], files["c"]))
-        files["c"].write_bytes(raw_pak(b"terrain", b"move-data"))
-        self.assertIn("packet counts differ", smoke.grade_move_rebuild(files["a"], files["b"], files["c"]))
+        paths = []
+        for letter, blob in zip("abc", blobs):
+            paths.append(root / (letter + ".pak"))
+            paths[-1].write_bytes(blob)
+        return paths
+
+    def test_equal_packets_pass_and_only_the_last_packet_may_differ(self):
+        a, b, c = self._files("move-rebuild", move_pak(guid=b"guid-0000000001a"), move_pak(guid=b"guid-0000000002b"),
+                              move_pak(guid=b"guid-0000000003c"))
+        self.assertEqual(smoke.grade_move_rebuild(a, b, c), "")
+        c.write_bytes(move_pak(b"move-DATA"))
+        self.assertIn("packet 4 differs", smoke.grade_move_rebuild(a, b, c))
+        c.write_bytes(typed_pak((0, b"terrain"), (0, b"objects"), (0, b"reserved"), (0, b"tacmap"), (0, b"move-data"),
+                                (0, b"more"), (0, b"guid-0123456789a")))
+        self.assertIn("packet counts differ", smoke.grade_move_rebuild(a, b, c))
+
+    def test_header_only_files_with_no_move_packets_do_not_prove_determinism(self):
+        header = struct.pack("<II", 0xFEEDFACE, 8)
+        a, b, c = self._files("move-header-only", header, header, header)
+        self.assertIn("unreadable", smoke.grade_move_rebuild(a, b, c))
+
+    def test_storage_type_is_compared_with_the_payload(self):
+        a, b, c = self._files("move-storage-type", move_pak(), move_pak(), move_pak(move_type=1))
+        self.assertIn("packet 4 differs", smoke.grade_move_rebuild(a, b, c))
+
+    def test_empty_move_packet_missing_guid_and_bad_bounds_are_rejected(self):
+        good = move_pak()
+        for name, blob in (("empty-move", move_pak(move_type=7, move=b"")),
+                           ("short-guid", move_pak(guid=b"guid")),
+                           ("truncated", good[:20]),
+                           ("offset-past-end", good[:8] + struct.pack("<I", 0x1000) + good[12:])):
+            a, b, c = self._files("move-" + name, blob, good, good)
+            self.assertIn("unreadable", smoke.grade_move_rebuild(a, b, c), name)
 
 
 class ShadowEditGradingTests(unittest.TestCase):
@@ -75,6 +115,20 @@ class ShadowEditGradingTests(unittest.TestCase):
         self.assertTrue(smoke.grade_mover_population(proof.replace("actors_visible=100","actors_visible=99")))
         self.assertTrue(smoke.grade_mover_population(proof.replace("format=D16","format=D32")))
 
+    def test_shadow_edits_reject_false_or_missing_drained(self):
+        lines = []
+        for stage in range(6):
+            if stage >= 3 and stage % 2 == 1:
+                lines.append("[EDITOR_CLI v1] event=shadow_delete recipe=7 tracked_recipe=7 undo_index=0 found=1")
+            lines.append(f"[EDITOR_CLI v1] event=shadow_edit stage={stage} ok=1 frame={240 * (stage + 1)}")
+            if stage >= 2:
+                lines.append(f"[SHADOW_BAKE] caster event: {'added' if stage % 2 == 0 else 'removed'} leaves 1")
+            lines.append("[SHADOW_BAKE] dirty queue drained: drained=true sub_tiles=4")
+        proof = "\n".join(lines)
+        self.assertEqual(smoke.grade_shadow_edits(proof), "")
+        for bad in ("drained=false", "drained=0", ""):
+            self.assertTrue(smoke.grade_shadow_edits(proof.replace("drained=true", bad, 1).replace("  ", " ")), bad)
+
     def test_each_edit_must_reach_and_drain_the_renderer(self):
         lines = []
         for stage in range(6):
@@ -83,7 +137,7 @@ class ShadowEditGradingTests(unittest.TestCase):
             lines.append(f"[EDITOR_CLI v1] event=shadow_edit stage={stage} ok=1 frame={240 * (stage + 1)}")
             if stage >= 2:
                 lines.append(f"[SHADOW_BAKE] caster event: {'added' if stage % 2 == 0 else 'removed'} leaves 1")
-            lines.append("[SHADOW_BAKE] dirty queue drained: sub_tiles=4")
+            lines.append("[SHADOW_BAKE] dirty queue drained: drained=true sub_tiles=4")
         proof = "\n".join(lines)
         self.assertEqual(smoke.grade_shadow_edits(proof), "")
         for line in lines:
@@ -641,7 +695,8 @@ class EditorSmokeTests(unittest.TestCase):
             unknown = "data/textures/unknown.txm"
             excluded = "data/textures/txm_backup/known.txm"
             digest = smoke.hashlib.sha256(b"known").hexdigest()
-            (temp / "intentional-asset-changes.json").write_text(json.dumps({declared: digest}))
+            (temp / "scripts").mkdir(exist_ok=True)
+            (temp / "scripts" / "intentional-asset-changes.json").write_text(json.dumps({declared: digest}))
             destination = temp / "dependencies.json"
             reference = temp / "reference"
             source = reference / parity

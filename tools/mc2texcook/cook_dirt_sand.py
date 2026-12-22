@@ -13,7 +13,7 @@ sidecars (detail-normal array layer 2, MAT_LAYER_DIRT):
 
 Deterministic (fixed seed). RGB = GL tangent normal, A = height.
 
-Usage: py -3 tools/mc2texcook/cook_dirt_sand.py --src G:/mc2-assets/pbr/dl-2026-10-23/ground --out data/terrain_layers
+Usage: py -3 tools/mc2texcook/cook_dirt_sand.py --src E:/mc2-assets/pbr/dl-2026-10-23/ground --out data/terrain_layers
 """
 import argparse
 import os

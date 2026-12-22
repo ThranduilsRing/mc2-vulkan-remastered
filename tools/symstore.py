@@ -3,7 +3,7 @@
 
 WHY: installs and releases ship a public-symbols-only PDB (link /PDBSTRIPPED, see cmake/Mc2PdbSlim.cmake); the full PDB
 (types, locals, line numbers) stays here, keyed by the PDB GUID+age that the exe and every minidump record, so a dump from
-any shipped build still symbolizes with file:line. Layout (the standard symsrv one, so WinDbg/cdb `srv*G:/mc2-crashes/symbols`
+any shipped build still symbolizes with file:line. Layout (the standard symsrv one, so WinDbg/cdb `srv*E:/mc2-live/crashes/symbols`
 and `symchk` read it unchanged):
     <root>/<name>.pdb/<GUID><age>/<name>.pdb          full PDB (or <name>.pd_, a cab, after `pack`)
     <root>/<name>.exe/<TTTTTTTT><size>/<name>.exe     the exe, for unwinding (timestamp hex8 + SizeOfImage hex)
@@ -46,7 +46,7 @@ def _cc_kw(redirected=False):
         return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
 
 
-DEFAULT_ROOT = os.environ.get("MC2_SYMBOL_STORE", "G:/mc2-crashes/symbols")
+DEFAULT_ROOT = os.environ.get("MC2_SYMBOL_STORE", "E:/mc2-live/crashes/symbols")
 MIN_FREE_BYTES = 30 * 2 ** 30  # lane rule: every drive stays above 30 GB free
 
 
@@ -284,6 +284,20 @@ class Dump:
                 return self.d[rva + addr - start:rva + addr - start + n]
         return None
 
+    def read_upto(self, addr, n):
+        """Read up to n bytes at addr, following adjacent captured ranges; stops at the first gap."""
+        out = b""
+        while len(out) < n:
+            cur = addr + len(out)
+            for start, rva, size in self.mem:
+                if start <= cur < start + size:
+                    take = min(n - len(out), start + size - cur)
+                    out += self.d[rva + cur - start:rva + cur - start + take]
+                    break
+            else:
+                break
+        return out
+
     def module_at(self, addr):
         for m in self.modules:
             if m["base"] <= addr < m["base"] + m["size"]:
@@ -369,7 +383,7 @@ def symbolize(dump_path, root, max_frames=40):
         out.append("frames (rip, then stack scan: return-address candidates found on the stack, nearest first):")
         out.append("  #0  " + frame_text(dump.ctx["rip"], False))
         rsp = dump.ctx["rsp"]
-        stack = dump.read(rsp, 0x2000) or b""
+        stack = dump.read_upto(rsp, 0x2000)
         n = 1
         seen = {dump.ctx["rip"]}
         for i in range(0, len(stack) - 7, 8):

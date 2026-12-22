@@ -11,7 +11,7 @@
 // Consumers: GameOS static_prop batcher (producer), Vulkan color/shadow prop
 // islands (memcpy'd feed), RenderCore::StaticPropInstanceDesc (alias), and the
 // GL/VK shaders static_prop.vert, shadow_static_prop.vert,
-// vulkan/color_prop_tier1.vert, vulkan/shadow_prop.vert (via the generated
+// vulkan/color_prop_tier1.vert, vulkan/shadow_prop.vert.slang (via the generated
 // .hglsl). Do NOT re-declare this struct anywhere else.
 //
 // Restricted annotation subset (the generator fails loudly on anything else):

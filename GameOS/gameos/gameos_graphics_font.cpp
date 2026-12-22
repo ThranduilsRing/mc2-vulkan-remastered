@@ -6,6 +6,7 @@
 // gosRendererDeleteTexture) so the gosRenderer class stays private there.
 
 #include <memory>
+#include <utility>
 #include "gameos_graphics_internal.h"
 
 #include "platform_str.h"
@@ -73,13 +74,8 @@ gosFont* gosFont::load(const char* fontFile) {
     // Retail .d3f wins when present. .bmp + .glyph stays as the
     // permanent fallback for converted fonts and community content.
     {
-        const char* d3f_ext = ".d3f";
-        const size_t d3fNameSize = strlen(fname) + 1 + strlen(dir) + strlen(d3f_ext) + 1;
-        auto d3fNameOwner = std::make_unique_for_overwrite<char[]>(d3fNameSize);
-        char* d3fName = d3fNameOwner.get();
-        memset(d3fName, 0, d3fNameSize);
-        uint32_t d3f_len = S_snprintf(d3fName, d3fNameSize, "%s/%s%s", dir, fname, d3f_ext);
-        gosASSERT(d3f_len <= d3fNameSize - 1);
+        const std::string d3fPath = gos_font_sibling_path(dir, fname, ".d3f");
+        const char* d3fName = d3fPath.c_str();
 
         gosGlyphInfo gi;
         gosD3FAtlas atlas;
@@ -96,15 +92,10 @@ gosFont* gosFont::load(const char* fontFile) {
             // .glyph header layout (matches gos_load_glyphs):
             //   u32 num_glyphs, start_glyph, max_advance, ascent, line_skip
             {
-                const char* glyph_ext = ".glyph";
-                const size_t sidecarNameSize = strlen(fname) + 1 + strlen(dir) + strlen(glyph_ext) + 1;
-                auto sidecarNameOwner = std::make_unique_for_overwrite<char[]>(sidecarNameSize);
-                char* sidecarName = sidecarNameOwner.get();
-                memset(sidecarName, 0, sidecarNameSize);
                 // _splitpath leaves the trailing separator on dir; "dir//name" would
                 // miss FST/mod keys (the key fold does not collapse slashes).
-                // A non-empty dir from _splitpath already ends in a separator.
-                S_snprintf(sidecarName, sidecarNameSize, dir[0] ? "%s%s%s" : "%s/%s%s", dir, fname, glyph_ext);
+                const std::string sidecarPath = gos_font_sibling_path(dir, fname, ".glyph");
+                const char* sidecarName = sidecarPath.c_str();
 
                 // Game file layer (mod overlay, loose file, FastFile), not raw fopen.
                 File sidecar;
@@ -116,7 +107,6 @@ gosFont* gosFont::load(const char* fontFile) {
                     }
                     sidecar.close();
                 }
-                sidecarNameOwner.reset();
             }
 
             DWORD tex_id = gos_NewEmptyTexture(gos_Texture_Alpha, d3fName,
@@ -146,7 +136,6 @@ gosFont* gosFont::load(const char* fontFile) {
                 font->font_id_ = fontFile;
                 font->tex_id_ = tex_id;
 
-                d3fNameOwner.reset();
                 return font;
             }
             // Texture allocation failed — release everything
@@ -154,32 +143,20 @@ gosFont* gosFont::load(const char* fontFile) {
             // bounds arrays, before falling through to the .bmp+.glyph
             // path.
         }
-        d3fNameOwner.reset();
     }
 
-    const char* tex_ext = ".bmp";
-    const char* glyph_ext = ".glyph";
-
-	const size_t textureNameSize = strlen(fname) + sizeof('/') + strlen(dir) + strlen(tex_ext) + 1;
-    auto textureNameOwner = std::make_unique<char[]>(textureNameSize);
-    char* textureName = textureNameOwner.get();
-
-	const size_t glyphNameSize = strlen(fname) + sizeof('/') + strlen(dir) + strlen(glyph_ext) + 1;
-    auto glyphNameOwner = std::make_unique<char[]>(glyphNameSize);
-    char* glyphName = glyphNameOwner.get();
-
-    uint32_t formatted_len = S_snprintf(textureName, textureNameSize, "%s/%s%s", dir, fname, tex_ext);
-	gosASSERT(formatted_len <= textureNameSize - 1);
-
-    formatted_len = S_snprintf(glyphName, glyphNameSize, "%s/%s%s", dir, fname, glyph_ext);
-	gosASSERT(formatted_len <= glyphNameSize - 1);
+    const std::string texturePath = gos_font_sibling_path(dir, fname, ".bmp");
+    const std::string glyphPath = gos_font_sibling_path(dir, fname, ".glyph");
+    const char* textureName = texturePath.c_str();
+    const char* glyphName = glyphPath.c_str();
 
     DWORD tex_id = gosRendererAddFontBmpTexture(textureName);
 
     gosFont* font = new gosFont();   // ref-counted, private dtor: stays raw (destroy())
-    if(!gos_load_glyphs(glyphName, font->gi_)) {
-        delete font;
-        STOP(("Failed to load font glyphs: %s\n", glyphName));
+    const bool glyphsLoaded = gos_load_glyphs(glyphName, font->gi_);
+    if (!glyphsLoaded) {
+        delete std::exchange(font, nullptr);
+        STOP(("Failed to load font glyphs: %s\n", glyphPath.c_str()));
         return nullptr;
     }
 

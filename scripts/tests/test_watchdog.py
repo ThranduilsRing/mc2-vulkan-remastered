@@ -534,3 +534,152 @@ def test_box_retired_no_box_alarms_and_no_box_probes(tmp_path, monkeypatch):
             assert e["status"] == "OK", (c, e)
     monkeypatch.setenv("MC2_BOX_RETIRED", "0")
     assert not wd.box_retired()
+
+
+def test_ssd_writes_over_budget_alarms_with_the_top_writer_and_clears(tmp_path):
+    """SSD-WEAR-1215: a drive over its 24 h write budget is an ALARM naming the biggest recent writer; back under budget CLEARs."""
+    over = {"gb": {"G:": 2100}, "covered_h": 24.0, "over": {"G:": 2100}, "top": [(532.0, "D:/mc2-installs/merge-x-sim")], "err": None}
+    rows = {x.check: x for x in wd.evaluate(readings(ssd=over), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["ssd_writes"].bad == "ALARM" and "merge-x-sim 532.0 GB" in rows["ssd_writes"].detail
+    rows = {x.check: x for x in wd.evaluate(readings(ssd=dict(over, over={}, top=[])), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["ssd_writes"].bad is None
+    rows = {x.check: x for x in wd.evaluate(readings(ssd={"err": "no disk write counters (wmic)", "over": {}}), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["ssd_writes"].bad == "UNKNOWN"
+    assert "ssd_writes" not in {x.check for x in wd.evaluate(readings(), {"checks": {}, "aux": {}}, NOW)}   # no reading: no row
+    gone = {"gb": {"A:": 10}, "covered_h": 24.0, "over": {}, "top": [], "err": "no disk write counter for monitored drive(s) G: (wmic)"}
+    rows = {x.check: x for x in wd.evaluate(readings(ssd=gone), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["ssd_writes"].bad == "UNKNOWN" and "G:" in rows["ssd_writes"].detail   # a missing G: counter is never healthy
+    rows = {x.check: x for x in wd.evaluate(readings(ssd=dict(gone, over={"A:": 900})), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["ssd_writes"].bad == "ALARM"                                             # ...and never hides another drive's overage
+
+
+def test_build_unexplained_alarms_naming_the_tree_and_clears(tmp_path):
+    """Owner 12-17 12:05: a cold or > 300 s build whose ledger reason is blank/unknown raises build_unexplained naming the tree."""
+    import time
+    import build_ledger
+    ledger = tmp_path / "state" / "build-ledger.csv"
+    t = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(NOW - 600))
+    build_ledger.record({"time": t, "who": "lane:mc2-slot04", "tree": "A:/Games/mc2-slot04/build64-ninja", "kind": "cold", "wall_s": 840}, ledger)
+    build_ledger.record({"time": t, "tree": "A:/Games/mc2-slot05/build64-ninja", "kind": "incremental", "wall_s": 900,
+                         "reason": "header fan-out: 700 edges because mclib/gameos.h changed"}, ledger)
+    got = wd.collect_builds(wd.Paths(tmp_path), NOW)
+    rows = {x.check: x for x in wd.evaluate(readings(builds=got), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["build_unexplained"].bad == "ALARM"
+    assert "mc2-slot04/build64-ninja" in rows["build_unexplained"].detail and "mc2-slot05" not in rows["build_unexplained"].detail
+    later = wd.collect_builds(wd.Paths(tmp_path), NOW + wd.CFG["build_unexplained_window_s"] + 60)
+    rows = {x.check: x for x in wd.evaluate(readings(builds=later), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["build_unexplained"].bad is None
+    assert wd.collect_builds(wd.Paths(tmp_path / "none"), NOW) == {"rows": [], "detail": ""}   # no ledger yet: healthy
+    rows = {x.check: x for x in wd.evaluate(readings(builds={"err": "boom", "rows": []}), {"checks": {}, "aux": {}}, NOW)}
+    assert rows["build_unexplained"].bad == "UNKNOWN"
+
+
+def test_guard_alarms_slot_override_and_lane_zombie_reach_now(tmp_path):
+    """12-17 hard guards: scripts/slot_lock.alarm writes state/guard-alarms/<name>.json; a fresh one is an ALARM (state/ALARMS -> NOW), an hour later clear."""
+    st = tmp_path / "state" / "guard-alarms"
+    st.mkdir(parents=True)
+    for name in ("slot_override_refused", "lane_zombie"):
+        (st / f"{name}.json").write_text(json.dumps({"at": NOW - 60, "detail": f"{name} detail", "hits": [{"at": NOW - 60}]}), encoding="utf-8")
+    ga = wd.collect_guard_alarms(paths(tmp_path), NOW)
+    assert set(ga) == {"slot_override_refused", "lane_zombie"}
+    r = run_pass(tmp_path, readings(guard_alarms=ga))
+    assert status(r, "slot_override_refused") == "ALARM" and status(r, "lane_zombie") == "ALARM"
+    assert wd.collect_guard_alarms(paths(tmp_path), NOW + wd.GUARD_ALARM_TTL_S) == {}
+
+
+def test_lane_slot_moved_live_invariant_alarms_on_a_simulated_move_and_names_the_mover(tmp_path, monkeypatch):
+    """12-17 live invariant (owner 12:36): lane 150 runs in slot03 on its branch; something detaches slot03 at origin/main (12:17-12:28).
+    Every tick compares each live running lane's slot HEAD with its brief branch: the move is an ALARM naming slot, lane, expected vs actual,
+    the reflog line and the post-checkout hook's slot-moves.log line (the parent command). A detached descendant the lane made itself is fine."""
+    import slot_lock
+    monkeypatch.setenv("MC2_SLOT_LOCK_OPS", str(tmp_path))
+    monkeypatch.setattr(wd, "SLOT_ROOT", str(tmp_path))
+    (tmp_path / "mc2-slot03").mkdir()
+    run = tmp_path / "queue" / "running"
+    run.mkdir(parents=True)
+    (run / "150-save-flush-before-replace-1216.md").write_text(
+        "slot: mc2-slot03\npid: 58860\nstarted: 2026-12-17T12:05:29\nstatus: READY\nbranch: claude/save-flush-before-replace-1216\n\nx\n", encoding="utf-8")
+    (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "state" / "slot-moves.log").write_text(
+        "2026-12-17 12:17:46 mc2-slot03 98c5db50a7 -> fdc67c3361 (fdc67c3361) by 1:sh <- 2:git switch --detach origin/main <- 3:py -3 lane_slot.py release slot03 --discard\n",
+        encoding="utf-8")
+    head = {"ref": "claude/save-flush-before-replace-1216", "desc": True}
+
+    def git(argv, timeout, cwd=None):
+        a = argv[3:]
+        if a[0] == "symbolic-ref":
+            return (0, head["ref"]) if head["ref"] else (1, "")
+        if a[0] == "merge-base":
+            return (0 if head["desc"] else 1), ""
+        if a[0] == "rev-parse":
+            return 0, "fdc67c3361"
+        if a[0] == "reflog":
+            return 0, "HEAD@{12:17:46} checkout: moving from claude/save-flush-before-replace-1216 to origin/main"
+        raise AssertionError(a)
+    alive = lambda pid: pid == 58860   # noqa: E731
+    p = paths(tmp_path)
+    assert wd.collect_lane_slots(p, NOW, runner=git, alive=alive) == {"violations": []}   # on its branch: healthy
+    head.update(ref="")
+    assert wd.collect_lane_slots(p, NOW, runner=git, alive=alive) == {"violations": []}   # the lane's own detached descendant: healthy
+    head.update(desc=False)   # the 12:17 move: detached at origin/main, not on the lane's branch
+    got = wd.collect_lane_slots(p, NOW, runner=git, alive=alive)
+    assert len(got["violations"]) == 1
+    r = run_pass(tmp_path, readings(lane_slots=got))
+    assert status(r, "lane_slot_moved") == "ALARM"
+    detail = r["state"]["checks"]["lane_slot_moved"]["detail"]
+    for want in ("slot03", "150-save-flush-before-replace-1216", "expected claude/save-flush-before-replace-1216", "detached fdc67c3361",
+                 "moving from claude/save-flush-before-replace-1216 to origin/main", "lane_slot.py release slot03 --discard"):
+        assert want in detail, (want, detail)
+    head.update(ref="claude/merge-1217-113612")   # another branch checked out there (the 11:36 merge)
+    assert "branch claude/merge-1217-113612" in wd.collect_lane_slots(p, NOW, runner=git, alive=alive)["violations"][0]["actual"]
+    assert wd.collect_lane_slots(p, NOW, runner=git, alive=lambda pid: False) == {"violations": []}   # a dead lane is the reaper's, not this check's
+    import shutil
+    shutil.rmtree(tmp_path / "mc2-slot03")
+    assert wd.collect_lane_slots(p, NOW, runner=git, alive=alive)["violations"][0]["actual"] == "worktree missing"
+    assert slot_lock  # imported via watchdog's path
+
+
+def test_slot_move_log_hook_names_the_process_chain(tmp_path, monkeypatch):
+    """The post-checkout hook line: a branch checkout in a pool slot appends one slot-moves.log line naming the parent command chain."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts", "hooks"))
+    import slot_move_log
+    slot = tmp_path / "mc2-slot03"
+    gitdir = tmp_path / "gitdir"
+    gitdir.mkdir()
+    (gitdir / "HEAD").write_text("fdc67c3361412c89fb27e80e56cc1dc074f8a671\n", encoding="utf-8")
+    slot.mkdir()
+    (slot / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+    monkeypatch.setenv("MC2_OPS_DIR", str(tmp_path / "ops"))
+    monkeypatch.chdir(slot)
+    assert slot_move_log.main(["98c5db50a7aaaa", "fdc67c3361bbbb", "1"]) == 0
+    assert slot_move_log.main(["98c5db50a7aaaa", "fdc67c3361bbbb", "0"]) == 0   # a file checkout: not logged
+    lines = (tmp_path / "ops" / "state" / "slot-moves.log").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1 and " mc2-slot03 98c5db50a7 -> fdc67c3361 (fdc67c3361412c" in lines[0] and " by " in lines[0]
+    assert "pytest" in lines[0] or "python" in lines[0].lower()   # the chain names this test process's parents
+    monkeypatch.chdir(tmp_path)
+    assert slot_move_log.main(["a", "b", "1"]) == 0   # not a pool slot: nothing logged
+    assert len((tmp_path / "ops" / "state" / "slot-moves.log").read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_visible_console_alarm_names_our_python_window_not_the_owners(tmp_path):
+    """12-17 12:38: python.exe 61692 (`python.exe ...farm_feeder.py mac-start 13441bafd4`, parent py.exe 56252) owned a visible console titled
+    ...\\py.exe. ALARM visible_console naming the command line; the owner's own cmd window (nothing of ours in its chain) is not flagged."""
+    procs = {61692: ("python.exe", ["python.exe A:/Games/mc2-maintools/tools/ops/farm_feeder.py mac-start 13441bafd4",
+                                    "py -3 A:/Games/mc2-maintools/tools/ops/farm_feeder.py mac-start 13441bafd4"]),
+             4242: ("cmd.exe", ["C:\\Windows\\system32\\cmd.exe", "C:\\Windows\\explorer.exe"])}
+    wins = [(61692, "C:\\Users\\Joe\\AppData\\Local\\Programs\\Python\\Launcher\\py.exe"), (4242, "Command Prompt")]
+    got = wd.collect_visible_consoles(windows=wins, describe=lambda pid: procs[pid])
+    assert len(got["hits"]) == 1 and "farm_feeder.py mac-start 13441bafd4" in got["hits"][0] and "61692" in got["hits"][0]
+    r = run_pass(tmp_path, readings(consoles=got))
+    assert status(r, "visible_console") == "ALARM" and "mac-start" in r["state"]["checks"]["visible_console"]["detail"]
+    assert status(run_pass(tmp_path / "b", readings(consoles=wd.collect_visible_consoles(windows=[wins[1]], describe=lambda pid: procs[pid]))),
+                  "visible_console") != "ALARM"
+    if os.name == "nt":   # the real probe runs and spawns nothing
+        assert "hits" in wd.collect_visible_consoles()
+
+
+def test_ack_accepts_pre_rename_ember_key():
+    """owner 12-17 19:03 Ember -> openRouterFree: `--ack ember_starved` acks the renamed openrouterfree_starved alarm."""
+    st = {"checks": {"openrouterfree_starved": {"status": "ALARM"}}}
+    assert wd.ack(st, "ember_starved", NOW) == "openrouterfree_starved: ACKED"
+    assert st["checks"]["openrouterfree_starved"]["status"] == "ACKED"

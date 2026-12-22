@@ -68,6 +68,15 @@ size_t bc7LevelBytes(uint32_t width, uint32_t height);
 // The byte size of a tightly packed BC7 chain of `mipCount` levels, level 0 first; 0 for an empty size or count.
 size_t bc7ChainBytes(uint32_t width, uint32_t height, uint32_t mipCount);
 
+// How many of a caller's `have` bytes a BC7 upload of `levels` levels reads: the chain length when `have` covers it, `have` itself when it holds no more than
+// level 0 (the upload then accepts exactly level 0), nullopt when the chain is truncated (never a length past the supplied bytes).
+inline std::optional<size_t> bc7UploadCount(uint32_t width, uint32_t height, uint32_t levels, size_t have) {
+    if (have <= bc7LevelBytes(width, height)) return have;
+    const size_t chain = bc7ChainBytes(width, height, levels);
+    if (have < chain) return std::nullopt;
+    return chain;
+}
+
 // How a KTX2 vkFormat reaches the GPU: block formats upload as themselves (the sRGB flag keeps the colour space), and
 // `rgba8Fallback` is the RGBA8 format a CPU decode takes when the device lacks the block format (0: no RGBA8 form, BC6H).
 // An unknown vkFormat reports vkFormat 0.

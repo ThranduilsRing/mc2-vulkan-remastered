@@ -155,6 +155,13 @@
       "normal_source": "native:Zeus_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Zeus/Model/Cockpit/Zeus_Cockpit_SKM.Zeus_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Zeus/Model/Cockpit/Zeus_CockpitGlass_STM.Zeus_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [2.2329, 0.7814, 25.5297],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

@@ -1,127 +1,275 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "acceleration_structures",
+      "name": "sunPropTlas",
+      "set": 0,
+      "type": "accelerationStructureNV"
+    },
+    {
+      "array": [],
+      "binding": 4,
+      "class": "textures",
+      "name": "sunAlphaOff0",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 5,
+      "class": "textures",
+      "name": "sunAlphaOff1",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 6,
+      "class": "textures",
+      "name": "sunAlphaOff2",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 7,
+      "class": "textures",
+      "name": "sunAlphaOff3",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 8,
+      "class": "textures",
+      "name": "sunAlphaOn0",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 9,
+      "class": "textures",
+      "name": "sunAlphaOn1",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 10,
+      "class": "textures",
+      "name": "sunAlphaOn2",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 11,
+      "class": "textures",
+      "name": "sunAlphaOn3",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 12,
+      "class": "acceleration_structures",
+      "name": "sunMoverTlas",
+      "set": 0,
+      "type": "accelerationStructureNV"
+    }
+  ],
   "outputs": [],
   "shader": "shaders/vulkan/rt_terrain_sun_bake.comp",
   "ssbos": [
     {
       "binding": 1,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 48,
           "matrix_stride": null,
-          "name": "sunRows",
+          "name": "__member0",
           "offset": 0,
-          "type": "_311"
+          "row_major": false,
+          "type": "_965"
         }
       ],
-      "name": "SunMaterialRows"
+      "name": "sunRows",
+      "set": 0
     },
     {
       "binding": 2,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "sunUvIndex",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "SunUvIndex"
+      "name": "sunUvIndex",
+      "set": 0
     },
     {
       "binding": 3,
+      "block_size": 36,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunVbo",
           "offset": 0,
+          "row_major": false,
           "type": "uvec2"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunVboStride",
           "offset": 8,
+          "row_major": false,
           "type": "uint"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunMoversPresent",
           "offset": 12,
+          "row_major": false,
           "type": "uint"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunTreeSwayTime",
           "offset": 16,
+          "row_major": false,
           "type": "float"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunTreesPresent",
           "offset": 20,
+          "row_major": false,
           "type": "uint"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunLampShadows",
           "offset": 24,
+          "row_major": false,
           "type": "uint"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "sunLampMoverMask",
           "offset": 28,
+          "row_major": false,
+          "type": "uint"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMaxTreeTopZ",
+          "offset": 32,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "sunWaterOcc",
+          "offset": 36,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "SunVboParams"
+      "name": "sunParams",
+      "set": 0
     },
     {
       "binding": 13,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "terrainSun",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "TerrainSunCache"
+      "name": "terrainSun",
+      "set": 0
     },
     {
       "binding": 14,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "heights",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "float"
         }
       ],
-      "name": "Height"
+      "name": "heights",
+      "set": 0
     },
     {
       "binding": 15,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "heightsFine",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "float"
         }
       ],
-      "name": "FineHeight"
+      "name": "heightsFine",
+      "set": 0
     }
   ],
   "stage": "comp",
