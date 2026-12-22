@@ -385,21 +385,26 @@ def require_omni(omni: Path | None) -> None:
         raise SystemExit(f"[incremental] FAIL: {omni} lacks the Omnitech chassis tables {', '.join(m + '.csv' for m in missing)}")
 
 
+def read_sums(path: Path) -> dict[str, str]:
+    rows = (line.split(None, 1) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+    return {name.strip().lstrip("*"): sha.lower() for sha, name in rows}
+
+
 def check_expected_sums(out: Path, expected: Path) -> list[str]:
-    """Names in the pin file (sha256sum format) that this cut's SHA256SUMS.txt lists with a different hash."""
-    def read(path: Path) -> dict[str, str]:
-        rows = (line.split(None, 1) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
-        return {name.strip().lstrip("*"): sha.lower() for sha, name in rows}
-    want, have = read(expected), read(out / "SHA256SUMS.txt")
-    return [f"{n}: pinned {want[n][:12]}, cut {have[n][:12]}" for n in sorted(want) if n in have and want[n] != have[n]]
+    """Names in the pin file (sha256sum format) that this cut's SHA256SUMS.txt lists with a different hash or not at all."""
+    want, have = read_sums(expected), read_sums(out / "SHA256SUMS.txt")
+    return [f"{n}: pinned {want[n][:12]}, " + (f"cut {have[n][:12]}" if n in have else "missing from the cut's SHA256SUMS.txt")
+            for n in sorted(want) if want[n] != have.get(n)]
 
 
 def cmd_check(args) -> int:
-    if args.expect_stable_sums:
-        drift = check_expected_sums(args.out, args.expect_stable_sums)
-        if drift:
-            raise SystemExit("[incremental] FAIL: engine-independent zips drifted from the pinned sums:\n  " + "\n  ".join(drift))
-        print("[incremental] pinned sums match", flush=True)
+    pinned = len(read_sums(args.expect_stable_sums))
+    if not pinned:
+        raise SystemExit(f"[incremental] FAIL: the pin file {args.expect_stable_sums} names no zip")
+    drift = check_expected_sums(args.out, args.expect_stable_sums)
+    if drift:
+        raise SystemExit("[incremental] FAIL: engine-independent zips drifted from the pinned sums:\n  " + "\n  ".join(drift))
+    print(f"[incremental] {pinned} pinned sum(s) match", flush=True)
     return 0
 
 
@@ -449,7 +454,7 @@ def main(argv=None) -> int:
     where.add_argument("--data-parent", type=Path, help="also copy the verified set to <dir>/data/terrain_layers/baked (the release lane)")
     check = sub.add_parser("check")
     check.add_argument("--out", type=Path, required=True)
-    check.add_argument("--expect-stable-sums", type=Path)
+    check.add_argument("--expect-stable-sums", type=Path, required=True, help="sha256sum-format file; each name in it must be in the cut")
     args = parser.parse_args(argv)
     if args.cmd == "require-baked":
         stage_baked_detail(args.stage, args.data_parent)

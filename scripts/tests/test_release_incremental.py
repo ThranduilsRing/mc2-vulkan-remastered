@@ -262,6 +262,33 @@ def test_pinned_sums_report_drift_and_ignore_unpinned_names(tmp_path):
     assert inc.check_expected_sums(out, pin) == []
 
 
+def test_a_pinned_name_missing_from_the_cut_is_drift_and_an_empty_pin_file_is_refused(tmp_path, monkeypatch, capsys):
+    """954: a pinned zip that the cut does not list was skipped, then "pinned sums match" was printed."""
+    import pytest
+    out, pin = tmp_path / "out", tmp_path / "pin.txt"
+    out.mkdir()
+    (out / "SHA256SUMS.txt").write_text("aa11 *mc2-base-pt1.zip\n")
+
+    def check(*pins):
+        monkeypatch.setattr(sys, "argv", ["release_incremental.py", "check", "--out", str(out), *pins])
+        return inc.main()
+
+    pin.write_text("aa11 *mc2-base-pt1.zip\ncc33 *mc2-campaigns-pt1.zip\ndd44 *mc2-campaigns-pt2.zip\n")
+    assert inc.check_expected_sums(out, pin) == ["mc2-campaigns-pt1.zip: pinned cc33, missing from the cut's SHA256SUMS.txt",
+                                                 "mc2-campaigns-pt2.zip: pinned dd44, missing from the cut's SHA256SUMS.txt"]
+    with pytest.raises(SystemExit, match="mc2-campaigns-pt2.zip"):
+        check("--expect-stable-sums", str(pin))
+    pin.write_text("\n")
+    with pytest.raises(SystemExit, match="names no zip"):
+        check("--expect-stable-sums", str(pin))
+    with pytest.raises(SystemExit):
+        check()                                                     # no pin file: nothing would be compared
+    assert "match" not in capsys.readouterr().out
+    pin.write_text("aa11 *mc2-base-pt1.zip\n")
+    assert check("--expect-stable-sums", str(pin)) == 0
+    assert "1 pinned sum(s) match" in capsys.readouterr().out
+
+
 def test_repo_data_changed_since_the_previous_release_is_overlaid_unchanged_is_not_deleted_is_removed(tmp_path):
     import subprocess
     repo, lane = tmp_path / "repo", tmp_path / "lane"

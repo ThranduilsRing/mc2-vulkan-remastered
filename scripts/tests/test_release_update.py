@@ -161,12 +161,11 @@ def test_a_licence_notice_changed_in_the_base_zips_ships_although_the_old_campai
 def test_supported_installs(cut, base, old, new):
     name = "data/art/regression.tga"
     make_zip(cut.prior / "mc2-base-pt1.zip", {name: base} if base else {})
-    make_zip(cut.current / "mc2-base-pt1.zip", {name: new})
+    make_zip(cut.current / "mc2-base-pt1.zip", {name: new, "shaders/vulkan/a.spv": b"a2"})   # the cut carries the engine's shader
     old_zip = cut.prior.parent / "mc2-update-0.1.4.zip"
     make_zip(old_zip, {name: old})
     # Exercise the public build path so the base fails on missing content, not a new API.
     cut.installed_update, cut.no_installed_update = [old_zip], False
-    cut.engine.joinpath("shaders/vulkan/a.spv").unlink()
     assert ru.build(cut) == 0
     with zipfile.ZipFile(cut.out / "mc2-update-0.1.3.zip") as package:
         assert name in package.namelist(), "supported install requires a loose replacement"
@@ -355,3 +354,36 @@ def test_another_update_in_out_is_refused_and_kept(cut):
     assert other.is_file()
     other.unlink()
     assert ru.build(cut) == 0 and ru.build(cut) == 0   # its own earlier zip is replaced
+def test_verify_refuses_a_cut_that_gives_it_nothing_to_compare(cut, monkeypatch, capsys):
+    """954: with an empty --current no data file was compared and verify said PASS."""
+    ru.build(cut)
+    update = cut.out / "mc2-update-0.1.3.zip"
+
+    def verify(current):
+        monkeypatch.setattr(sys, "argv", ["release_update.py", "verify", "--prior", str(cut.prior), "--current", str(current), "--update", str(update),
+                                          "--repo", str(ROOT), "--no-installed-update"])
+        return ru.main()
+
+    capsys.readouterr()
+    assert verify(cut.current) == 0
+    assert ": PASS (" in capsys.readouterr().out
+    empty, campaigns_only, guides_only = cut.scratch / "empty", cut.scratch / "campaigns", cut.scratch / "guides"
+    for folder in (empty, campaigns_only, guides_only):
+        folder.mkdir()
+    make_zip(campaigns_only / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    make_zip(guides_only / "mc2-base-pt1.zip", {"INSTALL.txt": b"x", "license.txt": b"L"})
+    for folder in (empty, cut.scratch / "absent", campaigns_only):
+        with pytest.raises(SystemExit, match="no mc2-base-pt"):
+            verify(folder)
+    with pytest.raises(SystemExit, match="holds no file to compare"):
+        verify(guides_only)
+    assert "PASS" not in capsys.readouterr().out
+
+
+def test_build_refuses_a_cut_without_base_zips_and_an_engine_without_shaders(cut):
+    (cut.engine / "shaders/vulkan/a.spv").unlink()
+    with pytest.raises(SystemExit, match="holds no shader file"):
+        ru.build(cut)
+    (cut.current / "mc2-base-pt1.zip").unlink()
+    with pytest.raises(SystemExit, match="no mc2-base-pt"):
+        ru.build(cut)

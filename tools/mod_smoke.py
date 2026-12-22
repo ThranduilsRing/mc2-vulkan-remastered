@@ -974,9 +974,26 @@ def link_mod_layers(staged: Path, layers) -> None:
                 dest.symlink_to(layer, target_is_directory=True)
 
 
+def walk_problem(res: dict) -> str:
+    """Why the `result` of a sweep_campaign run is no passed walk; '' when it is one. A result that lacks a field fails."""
+    if 'harness_stopped' not in res:
+        return 'the walk reported no result'
+    missions = res.get('missions_completed', 0)
+    crash = res.get('log_crash')
+    if crash or res.get('status') == 'crash':
+        frame = (res.get('crash_site') or {}).get('frame00', '?')   # '?': a lost device leaves a bundle without a stack
+        return f"crash: {crash[0] if crash else 'no reason in the log'}" + ('' if frame == '?' else f' {frame}')
+    if not res['harness_stopped'] and res.get('exit_code') != 0:
+        return f"the game ended by itself with exit code {res.get('exit_code')} (missions={missions})"
+    if missions < 1:
+        return f"status={res.get('status')} missions={missions}"
+    return ''
+
+
 def front_end_walk(staged: Path, folder: str, secs: int = FRONT_END_SECS, layers=()) -> dict:
     """scripts/sweep_campaign.py walk (MC2_BOOT_TO_BAY): front end, briefing, mech lab/bay, pilot ready,
-    mission launch, autowin. Passes when a mission was launched and completed with no crash."""
+    mission launch, autowin. Passes when a mission was launched and completed, the log announces no crash and the game did not end by
+    itself with an error code; the walk's own stop at the time limit is no failure."""
     link_mod_layers(staged, layers)
     cmd = [sys.executable, str(ROOT / 'scripts' / 'sweep_campaign.py'), folder, str(secs), str(staged)]
     print('[mod_smoke] front-end walk:', ' '.join(cmd), flush=True)
@@ -990,10 +1007,8 @@ def front_end_walk(staged: Path, folder: str, secs: int = FRONT_END_SECS, layers
         return {'exit': 1, 'front_end': True, 'note': f'front-end walk failed to report: {exc}',
                 'health': analyze_health("")}
     res = summary.get('result', {})
-    ok = res.get('status') != 'crash' and res.get('missions_completed', 0) >= 1
-    site = res.get('crash_site') or {}
-    note = "" if ok else (site.get('frame00') or f"status={res.get('status')} missions={res.get('missions_completed', 0)}")
-    return {'exit': 0 if ok else 1, 'front_end': True, 'note': note[:110],
+    problem = walk_problem(res)
+    return {'exit': 1 if problem else 0, 'front_end': True, 'note': problem[:110],
             'missions_completed': res.get('missions_completed', 0), 'health': analyze_health("")}
 
 

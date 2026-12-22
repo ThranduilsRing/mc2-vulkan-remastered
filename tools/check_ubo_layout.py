@@ -8,6 +8,7 @@ GLSL std140 uniform block each shader declares, by:
   2. Parsing the `// off N` comments the C++ struct ALREADY carries at every
      field (LOCKSTEP convention already used throughout this codebase).
   3. Diffing computed-GLSL-offset vs stated-C++-offset per matching field name.
+     A field that only one side has fails (padding excepted), and so does a row that compared nothing.
 
 This is intentionally "parse-lite": it does not build a full GLSL AST. It
 understands the small set of std140-relevant types used in these shaders
@@ -25,7 +26,7 @@ import argparse
 import re
 import sys
 
-# (label, cpp_file, cpp_struct_name, glsl_file, glsl_block_name)
+# (label, cpp_file, cpp_struct_name, glsl_file, glsl_block_name[, names[, tail]]); see check_pair for the last two.
 REGISTRY = [
     # The terrain, color-prop, mech and legacy-shape frame blocks are not listed:
     # RenderCore/gpu_abi/Gpu*FrameUBO.h generates both the C++ offset asserts and the GLSL
@@ -34,11 +35,14 @@ REGISTRY = [
     ("waterfs", "GameOS/gameos/vulkan_water_island.h", "WaterFsParams",
      "shaders/vulkan/water_geom.frag.slang", "WaterFsParams"),
     ("waterfs_vert", "GameOS/gameos/vulkan_water_island.h", "WaterFsParams",
-     "shaders/vulkan/water_geom.vert.slang", "WaterFsParams"),
+     "shaders/vulkan/water_geom.vert.slang", "WaterFsParams", None,
+     # Only the fragment stage reads the haze inputs; the vertex stage declares the block up to `foam`.
+     ("hazeColor", "hazeRange", "hazeHorizon", "hazeAtmoParams", "hazeAtmoSun", "hazeAtmoColor")),
     # The native fog pair reuses the subgraph's
     # shaders verbatim; its UBO PODs must stay byte-identical to those blocks.
+    # The header is the one edge_fog.frag.slang includes.
     ("postfog_edge", "GameOS/gameos/gos_postprocess.h", "EdgeFogParams",
-     "shaders/include/fog_policy.hglsl", "EdgeFogParams"),
+     "shaders/vulkan/include/fog_policy.slang", "EdgeFogParams"),
     ("postfog_oob", "GameOS/gameos/vulkan_post_fog_native.cpp", "FogOobParams",
      "shaders/vulkan/fog_oob.frag.slang", "FogOobParams"),
     ("postfog_valley", "GameOS/gameos/vulkan_post_fog_native.cpp", "ValleyFogParams",
@@ -47,7 +51,7 @@ REGISTRY = [
     ("screenfx_cloud", "GameOS/gameos/vulkan_post_screenfx_native.cpp", "ScreenFxCloudParams",
      "shaders/vulkan/cloud_shadow.frag.slang", "CloudFxParams"),
     ("screenfx_shore", "GameOS/gameos/vulkan_post_screenfx_native.cpp", "ScreenFxShoreParams",
-     "shaders/vulkan/shoreline.frag.slang", "ShorelineFxParams"),
+     "shaders/vulkan/shoreline.frag.slang", "ShorelineFxParams", {"screenSize": "fxScreenSize", "timeSec": "fxTime"}),
     # UBO mirrors that previously had neither static_asserts
     # nor a registry row.
     ("watervs", "GameOS/gameos/vulkan_water_island.h", "WaterVsParams",
@@ -82,8 +86,14 @@ GLSL_DECL_RE = re.compile(r"^(mat4|vec4|vec3|vec2|float|int|uint|bool)\s+(.+)$")
 SLANG_DECL_RE = re.compile(r"^(float4x4|float4|float3|float2|float|int|uint|bool)\s+(.+)$")
 GLSL_DECLARATOR_RE = re.compile(r"^(\w+)(\[(\d+)\])?$")
 CPP_FIELD_RE = re.compile(
-    r"^\s*(float|int32_t|uint32_t|uint64_t)\s+(\w+)(\[(\d+)\])?(\[(\d+)\])?\s*;\s*(//.*)?$")
+    r"^\s*(float|int|int32_t|uint32_t|uint64_t)\s+(\w+)(\[(\d+)\])?(\[(\d+)\])?\s*;\s*(//.*)?$")
 CPP_OFFSET_IN_COMMENT_RE = re.compile(r"off\s*(\d+)")
+# `int32_t _pad0, _pad1, _pad2;`: a line that declares padding only needs no stated offset.
+CPP_PAD_LINE_RE = re.compile(r"^\w+\s+\w*pad\w*(\[\d+\])*(\s*,\s*\w*pad\w*(\[\d+\])*)*\s*;$", re.I)
+
+
+def is_pad(name):
+    return "pad" in name.lower()
 
 
 def round_up(x, align):
@@ -167,27 +177,34 @@ def parse_cpp_struct(path, struct_name):
         i += 1
     body = text[start:i - 1]
 
+    body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+
     fields = []
     for line in body.splitlines():
         line = line.strip()
-        mm = CPP_FIELD_RE.match(line)
-        if not mm:
+        code = line.partition("//")[0].strip()
+        if not code or (CPP_PAD_LINE_RE.match(code) and not CPP_OFFSET_IN_COMMENT_RE.search(line)):
             continue
-        _typ, name = mm.group(1), mm.group(2)
-        comment = mm.group(7) or ""
-        offm = CPP_OFFSET_IN_COMMENT_RE.search(comment)
-        if not offm:
-            continue  # field has no "off N" in its trailing comment -- can't cross-check
-        fields.append((name, int(offm.group(1))))
+        mm = CPP_FIELD_RE.match(line)
+        offm = CPP_OFFSET_IN_COMMENT_RE.search(mm.group(7) or "") if mm else None
+        if not offm:   # skipping it would leave the field out of the check without a word
+            raise ValueError(f"C++ member {code!r} of {struct_name} ({path}) cannot be cross-checked: one known type and one name "
+                             "per line, with its `// off N`")
+        fields.append((mm.group(2), int(offm.group(1))))
     return fields
 
 
-def check_pair(label, cpp_file, cpp_struct, glsl_file, glsl_block):
+def check_pair(label, cpp_file, cpp_struct, glsl_file, glsl_block, names=None, tail=()):
+    """-> (exit code, lines). Every field of either side is compared or named as a problem; only padding may be on one side.
+
+    names: {C++ field: shader member} where the two are spelled differently. tail: C++ fields behind the last member that this shader stage
+    declares (it reads a prefix of the block). An entry that no longer fits the struct or the shader is a problem too."""
+    names = names or {}
     try:
         glsl_fields = parse_glsl_block(glsl_file, glsl_block)
+        cpp_fields = parse_cpp_struct(cpp_file, cpp_struct)
     except ValueError as e:
         return 2, [f"[{label}] {e}"]
-    cpp_fields = parse_cpp_struct(cpp_file, cpp_struct)
     if glsl_fields is None:
         return 2, [f"[{label}] GLSL block '{glsl_block}' not found in {glsl_file}"]
     if cpp_fields is None:
@@ -195,16 +212,27 @@ def check_pair(label, cpp_file, cpp_struct, glsl_file, glsl_block):
 
     glsl_map = dict(glsl_fields)
     cpp_map = dict(cpp_fields)
-    mismatches = []
+    shader_name = {name: names.get(name, name) for name in cpp_map}
+    shader_end = max(glsl_map.values(), default=-1)
+    compared, problems = [], []
     for name, cpp_off in cpp_map.items():
-        if name not in glsl_map:
-            continue  # C++-only padding field with no GLSL counterpart; not an error
-        glsl_off = glsl_map[name]
-        if glsl_off != cpp_off:
-            mismatches.append(f"  {name}: GLSL(computed)={glsl_off} C++(stated)={cpp_off}")
-    if mismatches:
-        return 1, [f"[{label}] OFFSET MISMATCH:"] + mismatches
-    return 0, [f"[{label}] OK ({len(cpp_map)} cross-checked fields, "
+        glsl_off = glsl_map.get(shader_name[name])
+        if glsl_off is not None:
+            compared.append(name)
+            if glsl_off != cpp_off:
+                problems.append(f"  {name}: GLSL(computed)={glsl_off} C++(stated)={cpp_off}")
+            if name in tail:
+                problems.append(f"  {name}: the row calls it a field that the shader does not declare, but the shader declares it")
+        elif not is_pad(name) and not (name in tail and cpp_off > shader_end):
+            problems.append(f"  {name}: C++(stated)={cpp_off}, not in the shader block")
+    problems += [f"  {name}: GLSL(computed)={off}, not in the C++ struct" for name, off in glsl_map.items()
+                 if name not in shader_name.values() and not is_pad(name)]
+    problems += [f"  {name}: the registry row names it, the C++ struct has no such field" for name in (*names, *tail) if name not in cpp_map]
+    if all(is_pad(name) for name in compared):
+        problems.append("  the row compared nothing")
+    if problems:
+        return 1, [f"[{label}] LAYOUT MISMATCH:"] + problems
+    return 0, [f"[{label}] OK ({len(compared)} cross-checked fields, "
                f"{cpp_file}::{cpp_struct} vs {glsl_file}::{glsl_block})"]
 
 
@@ -219,8 +247,8 @@ def main():
         sys.exit(2)
 
     worst = 0
-    for label, cpp_file, cpp_struct, glsl_file, glsl_block in entries:
-        code, lines = check_pair(label, cpp_file, cpp_struct, glsl_file, glsl_block)
+    for entry in entries:
+        code, lines = check_pair(*entry)
         for l in lines:
             print(l)
         worst = max(worst, code)

@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -283,29 +284,74 @@ def visible_chain(lines, frames: int | None = None) -> str:
 
 
 _MOVER = re.compile(r"\[SIMID v1 mover\] simframe=(\d+) id=(\d+) .*?pos=(\S+) rot=(\S+) hp=\S+ gesture=(\S+) anim=(\S+) .*?pstep=(\S+)")
+_FRAME = re.compile(re.escape(PREFIX) + r"(\d+) .*?\bn=(\d+)")
 
 
-def detail_diff(path_a: str, path_b: str) -> tuple[dict, dict]:
+class MoverLog(NamedTuple):
+    """The mover lines of one DETAIL log. A frame is (segment, simframe): the segment goes up when the simframe count starts again."""
+    path: str
+    movers: dict   # (segment, simframe, mover) -> (pos, rot, gesture, anim, path step)
+    frames: list   # the frames the log holds in full, in order; a run stopped on the clock ends inside a frame
+    broken: int    # mover lines that cannot be read
+
+
+def load_movers(path: str) -> MoverLog:
+    movers, broken, due, got, segment = {}, 0, {}, {}, 0
+    frame = (0, -1)
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for ln in fh:
+            for part in re.split(r"(?=\[SIMID )", ln if ln.endswith("\n") else ""):   # a last line without its end was cut off
+                is_mover = part.startswith("[SIMID v1 mover]")
+                m = _MOVER.match(part) if is_mover else _FRAME.match(part)
+                if not m:
+                    broken += is_mover
+                    continue
+                at = int(m[1])
+                segment += at < frame[1]
+                frame = (segment, at)
+                due.setdefault(frame, 0 if is_mover else int(m[2]))
+                if is_mover:
+                    movers[(*frame, int(m[2]))] = m.groups()[2:]
+                    got[frame] = got.get(frame, 0) + 1
+    frames = list(due)
+    if frames and got.get(frames[-1], 0) < due[frames[-1]]:
+        frames.pop()
+    return MoverLog(path, movers, frames, broken)
+
+
+def detail_problem(a: MoverLog, b: MoverLog) -> str:
+    """Why a detail-diff of these two logs would compare nothing, or not everything ('' = every mover of the shared frames is in both)."""
+    for log in (a, b):
+        if log.broken:
+            return f"{log.broken} mover line(s) of {log.path} cannot be read"
+        if not log.movers:
+            return f"no mover lines in {log.path} (MC2_SIM_IDENTITY_TRACE_DETAIL=1 writes them)"
+        if not log.frames:
+            return f"{log.path} holds no whole frame"
+    if not a.movers.keys() & b.movers.keys():
+        return "no mover in common at the same simframe"
+    first, last = max(a.frames[0], b.frames[0]), min(a.frames[-1], b.frames[-1])   # one run may start later or end earlier
+    alone = {key for key in a.movers.keys() ^ b.movers.keys() if first <= key[:2] <= last}
+    one_sided = {key[2] for key in a.movers} ^ {key[2] for key in b.movers}
+    alone |= {key for key in (*a.movers, *b.movers) if key[2] in one_sided}
+    if alone:
+        return f"{len({key[2] for key in alone})} mover(s) in one log only, first at simframe {min(alone)[1]} id {min(alone)[2]}"
+    return ""
+
+
+def detail_diff(a: MoverLog, b: MoverLog) -> tuple[dict, dict]:
     """Per-mover SIMID lines (MC2_SIM_IDENTITY_TRACE_DETAIL=1): -> (motion, anim). motion = pos/rot/path-step diffs, anim = gesture/anim
-    diffs, each {"count", "first": (simframe, mover), "movers": n, "max_pos": metres}. A re-pin is anim-only when motion["count"] == 0."""
-    def load(path):
-        out = {}
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            for ln in fh:
-                m = _MOVER.search(ln)
-                if m:
-                    out[(int(m.group(1)), int(m.group(2)))] = m.groups()[2:]
-        return out
-    a, b = load(path_a), load(path_b)
+    diffs, each {"count", "first": (simframe, mover), "movers": n, "max_pos": metres}. A re-pin is anim-only when motion["count"] == 0 and
+    detail_problem names nothing."""
     res = {"motion": {"count": 0, "first": None, "movers": set(), "max_pos": 0.0}, "anim": {"count": 0, "first": None, "movers": set(), "max_pos": 0.0}}
-    for key in sorted(a.keys() & b.keys()):
-        (pa, ra, ga, na, sa), (pb, rb, gb, nb, sb) = a[key], b[key]
+    for key in sorted(a.movers.keys() & b.movers.keys()):
+        (pa, ra, ga, na, sa), (pb, rb, gb, nb, sb) = a.movers[key], b.movers[key]
         for kind, differs in (("motion", (pa, ra, sa) != (pb, rb, sb)), ("anim", (ga, na) != (gb, nb))):
             if differs:
                 r = res[kind]
                 r["count"] += 1
-                r["first"] = r["first"] or key
-                r["movers"].add(key[1])
+                r["first"] = r["first"] or key[1:]
+                r["movers"].add(key[2])
                 if kind == "motion" and pa != pb:
                     xa, xb = [float(v) for v in pa.split(",")], [float(v) for v in pb.split(",")]
                     r["max_pos"] = max(r["max_pos"], sum((p - q) ** 2 for p, q in zip(xa, xb)) ** 0.5)
@@ -987,7 +1033,15 @@ def main(argv=None) -> int:
     if args.cmd == "selftest":
         return selftest()
     if args.cmd == "detail-diff":
-        motion, anim = detail_diff(args.log_a, args.log_b)
+        a, b = load_movers(args.log_a), load_movers(args.log_b)
+        problem = detail_problem(a, b)
+        if problem:
+            print(f"sim_determinism: detail-diff FAIL: {problem}")
+            return 2
+        motion, anim = detail_diff(a, b)
+        common = sorted(a.movers.keys() & b.movers.keys())
+        print(f"compared {len(common)} mover lines, {len({key[2] for key in common})} movers, simframe {common[0][1]}-{common[-1][1]} "
+              f"(the logs end at {a.frames[-1][1]} and {b.frames[-1][1]})")
         print(f"pos/rot/path-step: {motion}")
         print(f"gesture/anim:      {anim}")
         return 0 if motion["count"] == 0 else 1

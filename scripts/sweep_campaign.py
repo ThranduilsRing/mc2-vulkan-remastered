@@ -11,7 +11,8 @@ Usage: py -3 scripts/sweep_campaign.py <campaign_folder|stock> [secs=300] <deplo
 Resolves launch config via resolve_campaign_config.py (no folder-name guessing),
 runs the cheat-mode soak with MC2_BRIDGE_MOVER_STATE=1, then emits:
   resolver_config {active_mod, deps, fit, expected_missions}
-  result {missions_completed, status (campaign_complete|crash|timeout), crash_site, hp_summary}
+  result {missions_completed, status (crash|campaign_complete|timeout|exit), crash_site, hp_summary, exit_code, harness_stopped, log_crash}
+  status: crash = the log announces one; timeout = this sweep stopped the game; exit = the game ended by itself, see exit_code.
 and appends one line to <deploy>/crash_catalog.jsonl.
 Kills ONLY the process it launched. Never touches a concurrent mc2.exe.
 """
@@ -21,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 # MC2_SMOKE_MODE + MC2_NO_CURSOR_GRAB (set below) stop the game grabbing the pointer; nofocus.spawn refuses an exe too old to honour them.
-from smoke_lib import host_lease, nofocus  # noqa: E402
+from smoke_lib import crash_delta, host_lease, nofocus  # noqa: E402
 
 
 class LeaseBeat:
@@ -278,22 +279,27 @@ def main():
         p = nofocus.spawn([exe], cwd=deploy, stdout=fo, stderr=fe, env=env)
         try:
             wait_beating(p, secs)
-            exited = True
+            stopped = False
         except subprocess.TimeoutExpired:
-            p.kill(); exited = False
+            stopped = p.poll() is None   # False: the game ended by itself at the last moment, its exit code counts
+            if stopped:
+                p.kill()
+            p.wait(timeout=60)           # the exit code and the last log lines
 
     wall = time.time() - t0
     out = Path(outp).read_text(errors="replace")
     err = Path(errp).read_text(errors="replace")
     missions = len(re.findall(r"\[SOAK\] autowin mission=", out))
     complete = "campaign-complete" in out
-    fast_exit = "FAST-EXIT" in err
-    status = "campaign_complete" if complete else ("crash" if fast_exit else ("timeout" if not exited or not complete else "exit"))
+    # A lost graphics device prints no FAST-EXIT line: ask the detector that every harness shares.
+    log_crash = crash_delta.log_crash(err + "\n" + out)
+    status = "crash" if log_crash else "campaign_complete" if complete else "timeout" if stopped else "exit"
     crash_site = None
-    if fast_exit:
+    if log_crash:
         cd = newest_crash(deploy)
-        if cd and cd != crash_before:
-            ct = Path(os.path.join(cd, "crash.txt")).read_text(errors="replace")
+        crash_txt = Path(cd, "crash.txt") if cd and cd != crash_before else None
+        if crash_txt and crash_txt.is_file():
+            ct = crash_txt.read_text(errors="replace")
             m = re.search(r"#00 .*?(\w+::\w+|\w+)\s+\(([^)]+)\)", ct)
             fault = re.search(r"(READ|WRITE|EXEC) violation at (0x[0-9A-Fa-f]+)", ct)
             crash_site = {"frame00": m.group(0).strip() if m else "?",
@@ -313,6 +319,8 @@ def main():
     }
     summary["result"]["wall_seconds"] = round(wall, 1)
     summary["result"]["exit_code"] = p.returncode
+    summary["result"]["harness_stopped"] = stopped   # True: this sweep ended the game at its time limit, exit_code says nothing
+    summary["result"]["log_crash"] = log_crash       # [reason, bundle dir] that the game's log announces, or null
     summary["result"]["missing_tga"] = len(re.findall(r"missing (?:terrain|mask|overlay) tga", err))
     summary["result"]["soak_counts"] = {k: len(re.findall(r"\[SOAK\] " + k, out)) for k in
         ("autowin mission=", "results dismiss screen=salvage", "results dismiss screen=pilot", "salvage-check",

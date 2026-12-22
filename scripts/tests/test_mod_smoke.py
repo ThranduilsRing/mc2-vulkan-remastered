@@ -828,3 +828,96 @@ def test_battery_under_existing_batch_takes_no_second_lease(monkeypatch):
     assert calls == []
 
 
+# The front-end walk (954): it passed when one mission was finished and the status was not "crash", and a lost graphics device read "timeout".
+WON = "[SOAK] autowin mission=mc2_01\n"
+DEVICE_LOST = "fatal backend exit 3: Vulkan device lost\n[CRASHBUNDLE] device_lost bundle=C:\\x\\crashes\\crash_1\n"
+OLD_RECORD = "[CRASHBUNDLE] Reason: unclean exit: session pid 3274 ended with no exit record bundle=C:\\x\\crashes\\crash_0\n"
+
+
+@pytest.fixture
+def walk(tmp_path, monkeypatch, capsys):
+    """front_end_walk over the real sweep_campaign.main with a fake game: walk(stdout, stderr, exit code or None = runs on)."""
+    import json
+    import subprocess
+    from types import SimpleNamespace
+
+    import sweep_campaign as sweep
+
+    class Game:
+        def __init__(self, code):
+            self.code, self.returncode, self.killed = code, None, False
+
+        def poll(self):
+            self.returncode = self.code
+            return self.code
+
+        def wait(self, timeout=None):
+            if self.poll() is None:
+                raise subprocess.TimeoutExpired("mc2.exe", timeout)
+            return self.code
+
+        def kill(self):
+            self.code, self.killed = 1, True
+
+    def run_walk(out, err="", code=None, secs=0):
+        games, row = [], {}
+
+        def spawn(argv, stdout, stderr, **kw):
+            stdout.write(out)
+            stderr.write(err)
+            games.append(Game(code))
+            return games[0]
+
+        def run(cmd, **kw):
+            monkeypatch.setattr(sys, "argv", [cmd[1], "stock", *cmd[3:]])
+            capsys.readouterr()
+            sweep.main()
+            text = capsys.readouterr().out
+            row["result"] = json.loads(text[text.index("{"):])["result"]
+            return SimpleNamespace(returncode=0, stdout=text, stderr="")
+
+        monkeypatch.setattr(sweep.nofocus, "spawn", spawn)
+        monkeypatch.setattr(sweep.host_lease, "heartbeat", lambda: 0)
+        monkeypatch.setattr(ms.subprocess, "run", run)
+        return ms.front_end_walk(tmp_path, "fixture", secs), row["result"], games[0]
+    return run_walk
+
+
+def test_a_walk_stopped_at_its_time_limit_after_a_won_mission_passes(walk):
+    row, result, game = walk(WON, OLD_RECORD)      # the record of an earlier killed run is not this run's crash
+    assert game.killed and (row["exit"], row["note"], row["missions_completed"]) == (0, "", 1)
+    assert (result["status"], result["harness_stopped"], result["log_crash"]) == ("timeout", True, None)
+
+
+def test_a_walk_whose_game_ended_by_itself_without_an_error_passes(walk):
+    row, result, game = walk(WON + "campaign-complete\n", code=0, secs=5)
+    assert not game.killed and row["exit"] == 0
+    assert (result["status"], result["harness_stopped"], result["exit_code"]) == ("campaign_complete", False, 0)
+    assert walk(WON, code=0, secs=5)[1]["status"] == "exit"
+
+
+@pytest.mark.parametrize("out, err, code, secs", [
+    (WON, DEVICE_LOST, 3, 5), (WON, DEVICE_LOST, None, 0), (WON + DEVICE_LOST, "", None, 0), (WON + "campaign-complete\n", DEVICE_LOST, 3, 5)])
+def test_a_walk_that_lost_the_graphics_device_fails(walk, out, err, code, secs):
+    row, result, _ = walk(out, err, code, secs)
+    assert row["exit"] == 1 and "Vulkan device lost" in row["note"] and result["status"] == "crash"
+
+
+@pytest.mark.parametrize("secs", [5, 0])   # 0: the game was already gone when the time limit came
+def test_a_walk_whose_game_ended_by_itself_with_an_error_code_fails(walk, secs):
+    row, result, game = walk(WON, code=3221225477, secs=secs)
+    assert row["exit"] == 1 and "exit code 3221225477" in row["note"]
+    assert not game.killed and result["harness_stopped"] is False and result["exit_code"] == 3221225477
+
+
+def test_a_walk_crash_note_names_the_reason_and_the_frame():
+    lost = {"missions_completed": 1, "harness_stopped": True, "log_crash": ["Vulkan device lost", "b"], "crash_site": {"frame00": "?"}}
+    assert ms.walk_problem(lost) == "crash: Vulkan device lost"
+    assert ms.walk_problem(dict(lost, crash_site={"frame00": "#00 A::b (x.cpp:1)"})).endswith("#00 A::b (x.cpp:1)")
+
+
+def test_a_walk_result_without_its_fields_fails():
+    assert ms.walk_problem({}) and ms.walk_problem({"status": "timeout", "missions_completed": 2})
+    assert ms.walk_problem({"status": "timeout", "missions_completed": 0, "harness_stopped": True, "exit_code": 1}) == "status=timeout missions=0"
+
+
