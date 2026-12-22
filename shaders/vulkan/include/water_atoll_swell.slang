@@ -12,7 +12,7 @@ static const float AT_SPEED  = 58.0;    // wu/s: a deep-water wave of that lengt
 static const float AT_FRONT  = 74.0;     // widths (wu): steep face ahead of the crest,
 static const float AT_BACK   = 170.0;    // long back behind it
 static const float AT_HEIGHT = 30.0;     // crest height (wu) at strength 1
-static const float AT_FOAM   = 7.0;      // seconds until the lace behind a crest is gone
+static const float AT_FOAM   = 5.6;      // seconds until the lace behind a crest is gone
 static const float AT_LIP    = 34.0;    // the foam tumbles down the face: it starts this far ahead of the crest line
 
 // Smooth 0..1 fields for wide shapes only: bent sines, a third of the cost of gs_noise2. p in bumps, like its cells.
@@ -95,6 +95,7 @@ float2 atBreak(float2 wp, float time, AtollSwell s, float weight, float sea) {
         float u = along / 105.0 + 0.35 * gs_noise2(wp / 160.0 + 5.5) - 0.33 * time - 0.3 * ragged, k = floor(u), f = u - k;
         small = 0.75 * smoothstep(0.80, 0.95, weight) * smoothstep(0.62, 0.78, gs_noise2(float2(across / 145.0 + 7.1 * k, 3.3 * k))) * smoothstep(0.55, 0.90, f) * (1.0 - smoothstep(0.93, 1.0, f));
     }
-    return float2(max(small, max(a.x, b.x)), max(0.8 * small, max(a.y, b.y)));
+    // The faintest lace would show a thread here and there but cost its two texture reads all over: it ends at 0.05, without a step.
+    return float2(max(max(small, max(a.x, b.x)) - 0.05, 0.0) / 0.95, max(0.8 * small, max(a.y, b.y)));
 }
 #endif
