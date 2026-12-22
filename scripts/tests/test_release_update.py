@@ -47,7 +47,7 @@ def cut(tmp_path, monkeypatch):
     monkeypatch.setattr(ru, "check_engine", lambda engine: "a" * 40)
     out = tmp_path / "out"
     args = SimpleNamespace(prior=prior, current=current, engine=engine, out=out, version="0.1.3", repo=ROOT, scratch=tmp_path,
-                           installed_update=[], base_version="0.1.4", base_url="https://example.invalid/releases/vulkan-0.1.4",
+                           installed_update=[], no_installed_update=True, base_version="0.1.4", base_url="https://example.invalid/releases/vulkan-0.1.4",
                            new_files=new)
     return args
 
@@ -165,7 +165,7 @@ def test_supported_installs(cut, base, old, new):
     old_zip = cut.prior.parent / "mc2-update-0.1.4.zip"
     make_zip(old_zip, {name: old})
     # Exercise the public build path so the base fails on missing content, not a new API.
-    cut.installed_update = [old_zip]
+    cut.installed_update, cut.no_installed_update = [old_zip], False
     cut.engine.joinpath("shaders/vulkan/a.spv").unlink()
     assert ru.build(cut) == 0
     with zipfile.ZipFile(cut.out / "mc2-update-0.1.3.zip") as package:
@@ -215,7 +215,7 @@ def test_a_tree_maker_set_ships_whole_so_the_guard_can_check_it_against_its_mani
     assert {"data/tree_maker/models.json", "data/tree_maker/manifest.json"} <= set(plan.loose)
 
 
-def test_update_over_an_older_update_with_its_own_extras_pak(cut, tmp_path):
+def test_update_over_an_older_update_with_its_own_extras_pak(cut, tmp_path, capsys):
     """The real shape of mc2-update-0.1.4.zip: built by this tool, with paks/extras.mc2pak. One new zip serves both installs."""
     new = cut.new_files
     make_zip(cut.prior / "mc2-base-pt1.zip",
@@ -234,12 +234,14 @@ def test_update_over_an_older_update_with_its_own_extras_pak(cut, tmp_path):
     # the new cut: back.tga changed back to the base copy, keep14 unchanged since 0.1.4, chg14 changed again
     make_zip(cut.current / "mc2-base-pt1.zip", new | {"data/art/back.tga": b"a", "data/art/keep14.ktx2": b"k" * 300, "data/art/chg14.ktx2": b"y" * 300})
     prior, current, head = ru.index_prior(cut.prior), ru.index_current(cut.current), ru.head_files(ROOT)
-    assert ru.build(cut) == 0   # without --installed-update back.tga is left out; only the second way of verify sees it
+    assert ru.build(cut) == 0   # with --no-installed-update back.tga is left out; only the second way of verify sees it
     update = cut.out / "mc2-update-0.1.3.zip"
     assert ru.verify_update(prior, current, update, head) == []
     assert any("data/art/back.tga" in p for p in ru.verify_update(prior, current, update, head, [old_zip]))
-    cut.installed_update = [old_zip]
+    cut.installed_update, cut.no_installed_update = [old_zip], False
+    capsys.readouterr()
     assert ru.build(cut) == 0
+    assert "verify (base, base+mc2-update-0.1.4.zip): PASS" in capsys.readouterr().out
     with zipfile.ZipFile(update) as package:
         assert package.read("data/art/back.tga") == b"a"
         pak = zipfile.ZipFile(io.BytesIO(package.read(ru.EXTRAS_PAK)))
@@ -270,3 +272,40 @@ def test_the_finished_zip_passes_the_real_asset_guard_and_its_guides_name_the_ba
         for guide in ru.GUIDES:
             text = " ".join(package.read(guide).decode("utf-8").split())
             assert "https://example.invalid/releases/vulkan-0.1.4" in text and "0.1.4 game" in text and "0.1.2" not in text, guide
+
+
+def test_the_installed_updates_must_be_named_or_explicitly_none(cut, tmp_path):
+    cut.no_installed_update = False
+    with pytest.raises(SystemExit, match="--installed-update"):
+        ru.build(cut)
+    old_zip = tmp_path / "mc2-update-0.1.4.zip"
+    make_zip(old_zip, {})
+    cut.installed_update, cut.no_installed_update = [old_zip], True
+    with pytest.raises(SystemExit, match="exactly one"):
+        ru.build(cut)
+    cut.installed_update, cut.no_installed_update = [tmp_path / "mc2-base-pt1.zip"], False
+    with pytest.raises(SystemExit, match="not a published update"):
+        ru.build(cut)
+
+
+def test_out_is_never_the_folder_of_an_input(cut):
+    cut.out.mkdir()
+    old_zip = cut.out / "mc2-update-0.1.4.zip"
+    make_zip(old_zip, {})
+    cut.installed_update, cut.no_installed_update = [old_zip], False
+    with pytest.raises(SystemExit, match="--installed-update"):
+        ru.build(cut)
+    assert old_zip.is_file()
+    cut.installed_update, cut.no_installed_update, cut.out = [], True, cut.prior
+    with pytest.raises(SystemExit, match="--prior"):
+        ru.build(cut)
+    assert not (cut.prior / "SHA256SUMS.txt").exists()
+
+
+def test_pak_aliases_match_whatever_their_case():
+    blob = io.BytesIO()
+    with zipfile.ZipFile(blob, "w") as pak:
+        pak.writestr("data/Art/Menu.ktx2", b"K")
+        pak.writestr("mc2pak.aliases", "data/Art/Copy.ktx2\tdata/Art/Menu.ktx2\tsrc\n")
+    members = ru.pak_members(blob.getvalue())
+    assert members["data/art/copy.ktx2"].crc == members["data/art/menu.ktx2"].crc

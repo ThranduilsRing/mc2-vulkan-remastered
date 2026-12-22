@@ -60,6 +60,7 @@ NOT_PACKED = ("data/missions/", "data/model_overrides/")
 # Notice files every zip carries; never a difference between releases.
 NOTICES = {"license.txt", "eula.txt", "licenses.md", "third_party_notices.md", "third_party_notices.txt"}
 PREVIOUS_NAME = re.compile(r"mc2-(?:base|campaigns)-pt\d+\.zip")
+PUBLISHED_UPDATE = re.compile(rf"{UPDATE_STEM}-\d+\.\d+\.\d+\.zip")
 
 
 @dataclass(frozen=True)
@@ -94,10 +95,18 @@ def index_prior(directory: Path) -> dict[str, Member]:
     return index_zips(directory, "*.zip")
 
 
-def warn_without_updates(updates) -> None:
-    if not updates:
-        print("[update] WARNING: no --installed-update given: a file an older update changed and this release changes back is "
-              "left out, and players of that update keep its copy", file=sys.stderr)
+def check_updates(args) -> None:
+    """Every published update must be named: without one, a file it changed and this release changes back is left out."""
+    if bool(args.installed_update) == bool(args.no_installed_update):
+        raise SystemExit("[update] FAIL: name every published update players may have with --installed-update ZIP, or give "
+                         "--no-installed-update when the base has never had one (exactly one of the two)")
+    for update in args.installed_update:
+        if not PUBLISHED_UPDATE.fullmatch(update.name) or not update.is_file():
+            raise SystemExit(f"[update] FAIL: --installed-update {update} is not a published update zip (mc2-update-X.Y.Z.zip)")
+
+
+def ways(updates) -> str:
+    return ", ".join(["base", *(f"base+{update.name}" for update in updates)])
 
 
 def installed_states(prior, updates):
@@ -342,7 +351,14 @@ def pack_extras(packed: dict[str, object], scratch: Path) -> Path | None:
 
 
 def build(args) -> int:
-    warn_without_updates(args.installed_update)
+    check_updates(args)
+    # --out loses its older update zips and SHA256SUMS.txt: never an input's folder.
+    out = args.out.resolve()
+    inputs = {"--prior": args.prior, "--current": args.current, "--engine": args.engine,
+              **{f"--installed-update {u}": u.parent for u in args.installed_update}}
+    for flag, folder in inputs.items():
+        if folder.resolve() == out:
+            raise SystemExit(f"[update] FAIL: --out {args.out} is the folder of {flag}; write the update somewhere else")
     prior = index_prior(args.prior)
     current = index_current(args.current)
     if not current:
@@ -401,6 +417,7 @@ def build(args) -> int:
         print(f"[update]   not in this release (stays on disk for an existing install): {name}")
     for problem in problems:
         print(f"[update] FAIL: {problem}", file=sys.stderr)
+    print(f"[update] verify ({ways(args.installed_update)}): {'FAIL ' + str(len(problems)) if problems else 'PASS'}")
     return 1 if problems else 0
 
 
@@ -434,8 +451,8 @@ def pak_members(blob: bytes) -> dict[str, Member]:
         if "mc2pak.aliases" in infos:
             for line in pak.read("mc2pak.aliases").decode().splitlines():
                 alias, target, _source = line.split("\t")
-                if target in out:
-                    out[alias] = Member(alias, out[target].size, out[target].crc)
+                if target.casefold() in out:
+                    out[alias.casefold()] = Member(alias, out[target.casefold()].size, out[target.casefold()].crc)
     return out
 
 
@@ -464,13 +481,13 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
 
 
 def cmd_verify(args) -> int:
-    warn_without_updates(args.installed_update)
+    check_updates(args)
     prior = index_prior(args.prior)
     current = index_current(args.current)
     problems = verify_update(prior, current, args.update, head_files(args.repo), args.installed_update)
     for problem in problems:
         print(f"[update] FAIL: {problem}", file=sys.stderr)
-    print(f"[update] verify: {'FAIL ' + str(len(problems)) if problems else 'PASS'}")
+    print(f"[update] verify ({ways(args.installed_update)}): {'FAIL ' + str(len(problems)) if problems else 'PASS'}")
     return 1 if problems else 0
 
 
@@ -481,6 +498,7 @@ def main() -> int:
     verify_p = sub.add_parser("verify")
     for p in (build_p, verify_p):
         p.add_argument("--installed-update", type=Path, action="append", default=[])
+        p.add_argument("--no-installed-update", action="store_true", help="the base has never had an update (else name each one)")
         p.add_argument("--prior", type=Path, required=True)
         p.add_argument("--current", type=Path, required=True)
         p.add_argument("--repo", type=Path, default=REPO)
