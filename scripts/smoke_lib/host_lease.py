@@ -1315,11 +1315,21 @@ def _yield_batch(label: str, log: Callable[[str], None] = _log_default) -> None:
     log(f"[host-lease] {label}: batch {tag} yields the lease to the waiting merge row ({waiting.get('label')} pid {waiting.get('pid')}); queueing again")
     release_batch(tag)
     if left >= 1:   # else the batch was over anyway: this launch queues for itself
-        t0, wait_s = time.monotonic(), YIELD_WAIT_S
-        try:
-            hold(tag, ttl_s=left, timeout_s=wait_s, exclusive=bool(rec.get("exclusive")), owner_pid=int(rec.get("owner_pid") or 0), log=log)
-        except HostLeaseBusy as exc:   # nothing ran: an environment red (see ensure_held), not a failure of the lane's run
-            raise HostLeaseBusy(f"gave up after {time.monotonic() - t0:.0f} s: host game lease: {label} did not get it back from the merge: {exc}") from None
+        t0, why = time.monotonic(), ""
+        while True:   # a capture stage of the gate refuses every lane at once (GATE QUIET), also the one that made room for it: that one waits it out
+            wait_s = t0 + YIELD_WAIT_S - time.monotonic()
+            if not bounded_wait.wait_until(lambda: "the merge gate's capture stage runs" if gate_window_blocks() else "", "host game lease", wait_s, log=log):
+                break
+            try:
+                hold(tag, ttl_s=left, timeout_s=max(1.0, t0 + YIELD_WAIT_S - time.monotonic()), exclusive=bool(rec.get("exclusive")),
+                     owner_pid=int(rec.get("owner_pid") or 0), log=log)
+                return
+            except HostLeaseBusy as exc:
+                why = f": {exc}"
+                if not gate_window_blocks():
+                    break
+        # Nothing ran: an environment red (see ensure_held), not a failure of the lane's run.
+        raise HostLeaseBusy(f"gave up after {time.monotonic() - t0:.0f} s: host game lease: {label} did not get it back from the merge{why}")
 
 
 def gate_waiting() -> Optional[dict]:
