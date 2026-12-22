@@ -10,7 +10,6 @@ Objective.h			: Interface for the Objective component.
 
 #include"objective_flags.h"
 #include"objective_text.h"
-#include"platform_tchar.h"
 
 #include <cstddef>
 #include <iterator>

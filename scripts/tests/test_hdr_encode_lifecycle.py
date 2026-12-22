@@ -85,3 +85,15 @@ def test_display_notifications_reach_worker_before_focus_filter():
     assert "if (event->message == WM_DISPLAYCHANGE)" in native
     assert "(*static_cast<void (**)()>(userdata))();" in native
     assert pump.index("mc2vk::notifyDisplayChanged()") < pump.index("if (g_focus_lost")
+
+
+def test_each_input_event_has_one_route_and_developer_keys_come_first():
+    # Spaces dropped, so the check reads the calls and their order, not how the routing code is laid out.
+    source = "".join((SOURCE.parent / "gameosmain.cpp").read_text(encoding="utf-8").split())
+    for handler in ("handleMouseMotion", "handleMouseButton", "handleMouseWheel", "handleKeyEvent"):
+        assert source.count(f"input::{handler}(&event)") == 1, handler
+    assert source.count("handle_key_down(&event.key)") == 1
+    assert source.index("handle_key_down(&event.key)") < source.index("input::handleKeyEvent(&event)")
+    pump = body(source, "voidprocess_events(")
+    routed = min(pump.find(call) for call in ("route_event(event)", "handle_key_down(&event.key)") if call in pump)
+    assert pump.index("if(g_focus_lost") < routed

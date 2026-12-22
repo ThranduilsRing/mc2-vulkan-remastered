@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#include "platform_winerror.h"
+#include "platform_winerror.h"  // the codes platform_winbase.cpp reports
 
 #ifndef RC_INVOKED
 #include <string.h>
@@ -52,7 +52,6 @@ using PVOID = void*;
 using LPVOID = void*;
 
 using HANDLE = void *;
-
 /* FIXME for __WIN64 */
 #ifndef  __ptr64
 #define __ptr64
@@ -229,7 +228,6 @@ constexpr auto MEM_TOP_DOWN = 0x100000;
 constexpr auto MEM_WRITE_WATCH = 0x200000;  /* 98/Me */
 constexpr auto MEM_PHYSICAL = 0x400000;
 constexpr auto MEM_4MB_PAGES = 0x80000000;
-
 struct _SECURITY_ATTRIBUTES {
 	DWORD nLength;
 	LPVOID lpSecurityDescriptor;

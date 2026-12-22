@@ -2,7 +2,6 @@
 #pragma once
 
 enum eStringIds {
-    IDS_undefined_string_sebi = 0,
     IDS_GRASS1 = 10000,
     IDS_GRASS2 = 10001,
     IDS_GRASS3 = 10002,
@@ -4190,10 +4189,3 @@ enum eStringIds {
     IDS_MPLAYER_NO_MORE_SUPPORT_VEHICLES = 60048,
     IDS_MPLAYER_NO_MORE_SUPPORT_VEHICLES1 = 60049,
 };
-
-struct StringResRecord {
-    eStringIds id_;
-    const char* str_;
-};
-
-extern StringResRecord StringRecords[];
