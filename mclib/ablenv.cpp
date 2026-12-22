@@ -49,10 +49,16 @@
 #include "Platform/FileSystem.hpp"
 #include <algorithm>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef PLATFORM_WINDOWS
+#include "platform_windows.h"
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include "abl_value_archive.h"
 #include "abl_module_archive.h"
 #include "abl_environment_archive.h"
@@ -331,7 +337,36 @@ namespace {
 constexpr unsigned scriptByteLimit = 8 * 1024 * 1024;
 constexpr size_t scriptFileLimit = 16;
 constexpr unsigned scriptRejectLogLimit = 16;
-std::ofstream scriptSinks[MAX_USER_FILES];
+// One log file, held by its native handle from the checked open to the close.
+struct ScriptSink {
+#ifdef PLATFORM_WINDOWS
+	HANDLE file = INVALID_HANDLE_VALUE;
+	bool isOpen() const { return file != INVALID_HANDLE_VALUE; }
+	void write(std::string_view text) {
+		DWORD written = 0;
+		if (isOpen() && !WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, nullptr)) close();
+	}
+	void close() {
+		if (isOpen()) CloseHandle(file);
+		file = INVALID_HANDLE_VALUE;
+	}
+#else
+	int file = -1;
+	bool isOpen() const { return file >= 0; }
+	void write(std::string_view text) {
+		while (isOpen() && !text.empty()) {
+			const ssize_t written = ::write(file, text.data(), text.size());
+			if (written <= 0) close();
+			else text.remove_prefix(static_cast<size_t>(written));
+		}
+	}
+	void close() {
+		if (isOpen()) ::close(file);
+		file = -1;
+	}
+#endif
+};
+ScriptSink scriptSinks[MAX_USER_FILES];
 unsigned scriptBytes[MAX_USER_FILES];
 std::vector<std::string> scriptLogNames;  // distinct names (lower case) that got a sink since setup
 unsigned scriptRejectsLogged = 0;
@@ -358,10 +393,76 @@ bool scriptLogName(mc2::czstring name) {
 	return !(stem.size() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem[3] >= '0' && stem[3] <= '9');
 }
 
+// Nothing is ever removed, or emptied by name: the folder and then the file are opened without following a link or junction, the
+// file without truncating, and only a file that is a plain single-linked file inside that folder is emptied, through its handle.
+// A folder swapped between the two opens can at most make a new empty file; it never reaches the bytes of one that exists.
+#ifdef PLATFORM_WINDOWS
+std::wstring finalPath(HANDLE handle) {
+	std::wstring path(512, L'\0');
+	DWORD size = GetFinalPathNameByHandleW(handle, path.data(), static_cast<DWORD>(path.size()), FILE_NAME_NORMALIZED);
+	if (size >= path.size()) {
+		path.resize(size);
+		size = GetFinalPathNameByHandleW(handle, path.data(), static_cast<DWORD>(path.size()), FILE_NAME_NORMALIZED);
+	}
+	path.resize(size < path.size() ? size : 0);
+	return path;
+}
+
+HANDLE openScriptLog(const std::filesystem::path& directory, const std::string& key) {
+	// No FILE_SHARE_DELETE, and a data access so the share mode counts: while this handle is open nobody can rename or remove
+	// script-logs (or a folder above it).
+	const HANDLE folder = CreateFileW(directory.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+		OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+	if (folder == INVALID_HANDLE_VALUE) return INVALID_HANDLE_VALUE;
+	HANDLE file = INVALID_HANDLE_VALUE;
+	BY_HANDLE_FILE_INFORMATION info{};
+	if (GetFileInformationByHandle(folder, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+		!(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+		const std::wstring folderPath = finalPath(folder);
+		const std::wstring name(key.begin(), key.end());  // [a-z0-9_.-] only
+		if (ABLi_scriptLogBetweenOpens) ABLi_scriptLogBetweenOpens();
+		file = CreateFileW((directory / name).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+			FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		if (file != INVALID_HANDLE_VALUE) {
+			const std::wstring filePath = finalPath(file);
+			const bool plain = GetFileInformationByHandle(file, &info) &&
+				!(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) && info.nNumberOfLinks == 1;
+			const bool inside = !folderPath.empty() && filePath.size() == folderPath.size() + 1 + name.size() &&
+				filePath.compare(0, folderPath.size(), folderPath) == 0 && filePath[folderPath.size()] == L'\\' &&
+				_wcsicmp(filePath.c_str() + folderPath.size() + 1, name.c_str()) == 0;
+			FILE_END_OF_FILE_INFO empty{};
+			if (!plain || !inside || !SetFileInformationByHandle(file, FileEndOfFileInfo, &empty, sizeof(empty))) {
+				CloseHandle(file);
+				file = INVALID_HANDLE_VALUE;
+			}
+		}
+	}
+	CloseHandle(folder);
+	return file;
+}
+#else
+int openScriptLog(const std::filesystem::path& directory, const std::string& key) {
+	const int folder = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (folder < 0) return -1;
+	if (ABLi_scriptLogBetweenOpens) ABLi_scriptLogBetweenOpens();
+	// O_NONBLOCK, O_NOCTTY: a FIFO or device put in the name must not hang the open or become a terminal; fstat refuses it.
+	int file = ::openat(folder, key.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC | O_NONBLOCK, 0644);
+	::close(folder);
+	struct stat info {};
+	if (file >= 0 && (::fstat(file, &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1 || ::ftruncate(file, 0) != 0)) {
+		::close(file);
+		file = -1;
+	}
+	return file;
+}
+#endif
+
 void openScriptSink(long handle, mc2::czstring fileName) {
 	const std::string key = scriptLogKey(fileName);
 	const bool known = std::find(scriptLogNames.begin(), scriptLogNames.end(), key) != scriptLogNames.end();
 	if (!known && scriptLogNames.size() >= scriptFileLimit) return;
+	auto& sink = scriptSinks[handle];
+	sink.close();  // never left open by close(); a second open must not keep writing the old file
 	try {
 		char userDir[1024]{};
 		if (!mc2::platform::GetUserDataDirectory(userDir)) return;
@@ -369,35 +470,21 @@ void openScriptSink(long handle, mc2::czstring fileName) {
 		std::error_code ec;
 		std::filesystem::create_directories(directory, ec);
 		if (ec) return;
-		// Only a real folder: a symlink or junction in its place could lead anywhere.
-		if (std::filesystem::symlink_status(directory, ec).type() != std::filesystem::file_type::directory || ec) return;
-		const auto path = directory / key;
-		// Whatever has the name goes first (a symlink, a hard link to a file elsewhere, an old log): remove drops only this name,
-		// never the file behind it. The new file is then created exclusively, so a name put back in between makes the open fail
-		// instead of writing through it.
-		const auto leaf = std::filesystem::symlink_status(path, ec);
-		if (leaf.type() == std::filesystem::file_type::directory) return;
-		if (leaf.type() != std::filesystem::file_type::not_found && !std::filesystem::remove(path, ec)) return;
-		auto& sink = scriptSinks[handle];
-		sink.close();  // never left open by close(); a second open must not keep writing the old file
-		sink.clear();
-#if defined(__cpp_lib_ios_noreplace)
-		sink.open(path, std::ios::binary | std::ios::trunc | std::ios::noreplace);
-#else
-		sink.open(path, std::ios::binary | std::ios::trunc);
-#endif
-		if (sink.is_open() && !known) scriptLogNames.push_back(key);
+		sink.file = openScriptLog(directory, key);
+		if (sink.isOpen() && !known) scriptLogNames.push_back(key);
 	} catch (const std::exception&) {
 		// A log sink is optional; the handle is already decided.
 	}
 }
 }
 
+void (*ABLi_scriptLogBetweenOpens)() = nullptr;
+
 void UserFile::dump (void) {
 
-	const bool sink = handle >= 0 && handle < MAX_USER_FILES && scriptSinks[handle].is_open();
+	const bool sink = handle >= 0 && handle < MAX_USER_FILES && scriptSinks[handle].isOpen();
 	for (long i = 0; i < numLines; i++)
-		if (sink) scriptSinks[handle] << lines[i];
+		if (sink) scriptSinks[handle].write(lines[i]);
 	numLines = 0;
 }
 

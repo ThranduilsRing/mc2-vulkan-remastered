@@ -16,6 +16,7 @@
 #include "Gates/gate_cold.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -310,9 +311,35 @@ void openWriteClose(const char* name) {
 	file->write("overwritten");
 	file->close();
 }
+
+// A link to a folder made without privilege: a junction on Windows, a symlink elsewhere. A setup that fails fails the test.
+void linkFolder(const std::filesystem::path& target, const std::filesystem::path& link) {
+#ifdef PLATFORM_WINDOWS
+	const std::wstring command = L"cmd /c mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\" >nul";
+	REQUIRE(_wsystem(command.c_str()) == 0);
+#else
+	std::error_code ec;
+	std::filesystem::create_directory_symlink(target, link, ec);
+	REQUIRE_FALSE(ec);
+#endif
+}
 }
 
-TEST_CASE("ABL script logs: a hard link in script-logs is replaced, never written through")
+TEST_CASE("ABL script logs: an old log is emptied and rewritten through its own handle")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	for (const char* text : {"first run, longer", "x"}) {
+		auto* file = UserFile::getNewFile();
+		REQUIRE(file->open("again.txt") == 0);
+		file->write(text);
+		file->close();
+	}
+	std::ifstream in(directory.root / "script-logs/again.txt", std::ios::binary);
+	CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == "x\n");
+}
+
+TEST_CASE("ABL script logs: a hard link in script-logs is never written through or emptied")
 {
 	LogDirectory directory;
 	Fixture fixture;
@@ -323,27 +350,64 @@ TEST_CASE("ABL script logs: a hard link in script-logs is replaced, never writte
 	REQUIRE_FALSE(ec);
 	openWriteClose("campaign.sav");
 	CHECK(outside.text() == "keep");
-	CHECK(std::filesystem::hard_link_count(directory.root / "script-logs/campaign.sav") == 1);
 }
 
-TEST_CASE("ABL script logs: a symlink leaf or a linked script-logs folder never reaches the file behind it")
+TEST_CASE("ABL script logs: a linked leaf or a linked script-logs folder never reaches what is behind it")
 {
 	LogDirectory directory;
 	Fixture fixture;
-	const Sentinel leafTarget(directory.root / "outside/leaf.sav");
-	const Sentinel folderTarget(directory.root / "elsewhere/campaign.sav");
-	std::error_code leafEc, folderEc;
 	std::filesystem::create_directories(directory.root / "script-logs");
-	std::filesystem::create_symlink(leafTarget.file, directory.root / "script-logs/leaf.sav", leafEc);
-	if (!leafEc) {
-		openWriteClose("leaf.sav");
-		CHECK(leafTarget.text() == "keep");
-	}
+#ifdef PLATFORM_WINDOWS
+	// A file symlink needs a privilege on Windows; a junction in the leaf's place is the same reparse point and needs none.
+	const Sentinel leafTarget(directory.root / "outside/leaf.sav/inside.sav");
+	linkFolder(leafTarget.file.parent_path(), directory.root / "script-logs/leaf.sav");
+#else
+	const Sentinel leafTarget(directory.root / "outside/leaf.sav");
+	std::error_code ec;
+	std::filesystem::create_symlink(leafTarget.file, directory.root / "script-logs/leaf.sav", ec);
+	REQUIRE_FALSE(ec);
+#endif
+	openWriteClose("leaf.sav");
+	CHECK(leafTarget.text() == "keep");
+	CHECK(LogDirectory::files(leafTarget.file.parent_path()) == std::vector<std::string>{leafTarget.file.filename().string()});
+
+	const Sentinel folderTarget(directory.root / "elsewhere/campaign.sav");
 	std::filesystem::remove_all(directory.root / "script-logs");
-	std::filesystem::create_directory_symlink(folderTarget.file.parent_path(), directory.root / "script-logs", folderEc);
-	if (!folderEc) {
-		openWriteClose("campaign.sav");
-		CHECK(folderTarget.text() == "keep");
-	}
-	if (leafEc || folderEc) MESSAGE("symlinks need Developer Mode on Windows; skipped: leaf=", leafEc.message(), " folder=", folderEc.message());
+	linkFolder(folderTarget.file.parent_path(), directory.root / "script-logs");
+	openWriteClose("campaign.sav");
+	openWriteClose("fresh.txt");
+	CHECK(folderTarget.text() == "keep");
+	CHECK(LogDirectory::files(folderTarget.file.parent_path()) == std::vector<std::string>{"campaign.sav"});
+}
+
+TEST_CASE("ABL script logs: script-logs swapped for a link between the folder and the file open never reaches the file behind it")
+{
+	LogDirectory directory;
+	Fixture fixture;
+	static const Sentinel* target = nullptr;
+	static const LogDirectory* logs = nullptr;
+	static int swaps = 0;
+	const Sentinel outside(directory.root / "elsewhere/campaign.sav");
+	std::filesystem::create_directories(directory.root / "script-logs");
+	target = &outside;
+	logs = &directory;
+	swaps = 0;
+	ABLi_scriptLogBetweenOpens = [] {
+		++swaps;
+		std::error_code ec;
+		std::filesystem::rename(logs->root / "script-logs", logs->root / "script-logs-old", ec);
+#ifdef PLATFORM_WINDOWS
+		// The open folder handle does not share delete, so Windows refuses the swap itself.
+		CHECK(ec);
+		if (!ec) linkFolder(target->file.parent_path(), logs->root / "script-logs");
+#else
+		REQUIRE_FALSE(ec);
+		linkFolder(target->file.parent_path(), logs->root / "script-logs");
+#endif
+	};
+	openWriteClose("campaign.sav");
+	ABLi_scriptLogBetweenOpens = nullptr;
+	CHECK(swaps == 1);
+	CHECK(outside.text() == "keep");
+	CHECK(LogDirectory::files(outside.file.parent_path()) == std::vector<std::string>{"campaign.sav"});
 }

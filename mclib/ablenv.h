@@ -109,6 +109,10 @@ class UserFile {
 		static UserFilePtr getNewFile (void);
 };
 
+// Test seam: called after script-logs is opened and before the log file in it is (a folder swapped there must not reach outside).
+// Null in the game.
+extern void (*ABLi_scriptLogBetweenOpens)();
+
 //---------------------------------------------------------------------------
 
 inline constexpr int MAX_ABLMODULE_NAME = 5;
