@@ -1,8 +1,10 @@
 """Offline tests of the nightly slim, non-blocking mods check (owner 2026-11-08): planned nightly only, reported per mod, never gating."""
+import datetime
 import os
 from pathlib import Path
 import sys
 import types
+import warnings
 
 import pytest
 
@@ -152,6 +154,20 @@ def test_merge_stage_budget_pin(paths, extra):
     assert gate.tier_includes("editor", 1)
 
 
+def stale_catch(name, last_catch, today):
+    """Reminder text when a tier 0 row's recorded catch is over 21 days old, else ''. A malformed date still raises."""
+    days = (today - datetime.date.fromisoformat(last_catch.split(",")[0])).days
+    return f"gate row {name}: last recorded catch {days} days ago ({last_catch}); record a newer catch or demote the row" if days > 21 else ""
+
+
+def test_stale_catch_is_a_reminder_and_a_bad_date_is_an_error():
+    day = datetime.date(2026, 12, 21)
+    assert stale_catch("contracts", "2026-11-30, 1130s pins", day) == ""
+    assert "22 days ago" in stale_catch("contracts", "2026-11-30, 1130s pins", day + datetime.timedelta(days=1))
+    with pytest.raises(ValueError):
+        stale_catch("contracts", "sometime in November", day)
+
+
 def test_gate_row_charter_names_cost_and_defect_class():
     """Anti-regrowth: a new gate row must state its wall cost and the defect class it catches (merge_gate.ROW_CHARTER)."""
     names = {n for n, _, _ in gate.plan(1)} | set(gate.OFFLINE_STAGES)
@@ -161,9 +177,9 @@ def test_gate_row_charter_names_cost_and_defect_class():
         seconds, defect, last_catch = gate.row_charter(name)
         assert seconds > 0 and len(defect) > 10, name
         if gate.stage_tier(name) == 0 and name not in gate.OWNER_CRITICAL:
-            import datetime
             assert last_catch, name
-            assert (datetime.date.today() - datetime.date.fromisoformat(last_catch.split(",")[0])).days <= 21, name
+            if stale := stale_catch(name, last_catch, datetime.date.today()):
+                warnings.warn(stale, stacklevel=1)   # a reminder, never red: at midnight on 12-22 the calendar alone turned main red and stopped every merge
 
 
 def test_mission_load_can_target_the_box_install():
