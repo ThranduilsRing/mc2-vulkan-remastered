@@ -98,3 +98,12 @@ def test_static_markers_literal_and_unit_forms():
            "setObjectivePos(1,a,b,c); getObjectPosition(512000,apoint); setObjectivePos(2,apoint[0],apoint[1],apoint[2]);")
     anchors = {(1, 2): Anchor(1, 2, (0, 0), 0, 0, 10.0, 20.0)}
     assert objectives.static_markers([src], anchors) == {0: (4650.0, -2400.0), 1: (10.0, 20.0)}
+
+
+def test_team_colours_yours_blue_enemies_red():
+    from types import SimpleNamespace as NS
+    from tools.mc1_convert.parts import ENEMY_COLORS, PLAYER_COLORS, team_colors
+    mine, ally, foe = NS(player_part=True, team_id=1), NS(player_part=False, team_id=1), NS(player_part=False, team_id=2)
+    m = NS(parts=[mine, ally, foe])
+    assert team_colors(m, mine) == PLAYER_COLORS and team_colors(m, ally) == PLAYER_COLORS
+    assert team_colors(m, foe) == ENEMY_COLORS
