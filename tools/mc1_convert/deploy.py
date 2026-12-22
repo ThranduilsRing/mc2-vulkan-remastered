@@ -40,7 +40,8 @@ def deploy_player(m: Mc1Mission, overrides: dict | None = None) -> Mc1Mission:
     """Copy of m with the player parts moved to DropZone0's slots and, if the overrides name a lance, the
     player warriors' pilot profiles replaced in slot order. A mission with no drop zone is returned unchanged."""
     overrides = overrides or {}
-    player = [p for p in m.parts if p.player_part]
+    # Active=0 player parts are the units the mission has you find or escort: they keep their own position
+    player = [p for p in m.parts if p.player_part and p.active]
     if not m.drop_zones or not player:
         return m
     # one zone per force group: fill DropZone0's slots, then DropZone1's, ...; parts past the last slot keep
