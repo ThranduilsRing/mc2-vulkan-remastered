@@ -2,12 +2,13 @@
 // (terrain_tier1.frag, terrain_tier1_baked.frag). Every value is a pure function of world position and the shader clock: no history, no
 // screen input, so nothing ghosts or crawls when the camera moves.
 //
-// How a real beach works, and what stands for it here:
-//   arrive : the open-water main swell (gsElevation's train `a`, the owner's "fantastic" swell) is the only wave source.
-//   bend   : toward the coast extra phase builds up along the shore normal, so the crests turn toward the beach and close up. The extra
-//            wavenumber is bounded near the swell's own, so the crests can never close into rings along the depth contours.
+// No wave here takes its phase from the distance to the shore or from the depth (owner 11-27 .. 12-22: lines parallel to every shore, rings
+// round every deep spot). The phase is the open-water swell's own, a function of world position and time; depth only decides WHERE a wave
+// may break and how strongly. scripts/tests/test_water_no_shore_phase.py fails when a phase from shore distance or depth comes back.
+//   arrive : the open-water main swell (gsElevation's train `a`) is the only wave source.
 //   break  : each wave n breaks at its own depth, drawn from noise over the coast and the wave number: an irregular line, never a contour.
 //   run up : the bore of wave n climbs the sand to its own height and drains back; the sand stays dark until it dries.
+//   rock   : no run-up and almost no foam, a thin wet line and a pale washed band above it.
 // Needs gs_noise2 (terrain/water_reactive.slang).
 #ifndef MC2_SHORE_SURF_SLANG
 #define MC2_SHORE_SURF_SLANG
@@ -15,9 +16,8 @@
 static const float SS_SCALE     = 14.0;     // world units per study unit: equal to kSwellScale in water_geom.frag
 static const float SS_CLOCK     = 0.95;     // swell clock: a wave every 7.3 s (the study swell at 0.4 took 17.3 s, too slow for surf)
 static const float SS_K0        = 0.0552;   // main swell wavenumber (1/wu), 114 wu long
-static const float SS_BEND_WU   = 170.0;    // the bend starts this far from the waterline
-static const float SS_BEND      = 0.066;    // extra shoreward wavenumber at the waterline (1/wu)
-static const float SS_BREAK_WU  = 9.5;      // mean depth (wu) where a wave starts to break
+static const float SS_REACH_WU  = 110.0;    // breakers live this close to a sandy shore
+static const float SS_BREAK_WU  = 7.5;      // mean depth (wu) where a wave starts to break
 static const float SS_RUNUP_WU  = 4.4;      // highest run-up above the still water (wu)
 static const float SS_TWO_PI    = 6.2831853;
 
@@ -34,13 +34,8 @@ float2 ssSwellDir(float2 wp) {
     float c = cos(0.19 * p.y - 0.23 * p.x);
     return normalize(float2(0.28 - 0.0736 * c, 0.72 + 0.0608 * c));
 }
-// Extra phase (radians) gathered between the bend line and the distance d from the waterline.
-float ssBendPhase(float d) {
-    float s = saturate(1.0 - d / SS_BEND_WU);
-    return 0.5 * SS_BEND * SS_BEND_WU * s * s;
-}
-// toShore: unit vector to the beach. d: horizontal distance to the waterline (0 on the sand). coast: 0 where the seabed has no real slope.
-SurfWave ssWave(float2 wp, float2 toShore, float d, float coast, float time) {
+// toShore: unit vector to the beach. coast: 0 where the seabed has no real slope.
+SurfWave ssWave(float2 wp, float2 toShore, float coast, float time) {
     SurfWave w;
     float t = time * SS_CLOCK + 7.38;
     float2 p = wp / SS_SCALE;
@@ -49,7 +44,7 @@ SurfWave ssWave(float2 wp, float2 toShore, float d, float coast, float time) {
     w.expo = smoothstep(-0.25, 0.7, dot(w.dir, toShore)) * coast;
     // The crest line is ragged: a slow meander and a small tear, both fixed to the seabed.
     float ragged = 1.9 * (gs_noise2(wp / 230.0 + 3.1) - 0.5) + 1.3 * (gs_noise2(wp / 52.0 + 17.0) - 0.5) + 0.55 * (gs_noise2(wp / 17.0 + 7.0) - 0.5);
-    float psi = -(a + ssBendPhase(d) * lerp(0.35, 1.0, w.expo) * coast + ragged) / SS_TWO_PI;
+    float psi = -(a + ragged) / SS_TWO_PI;
     w.n = floor(psi); w.u = psi - w.n;
     return w;
 }
@@ -93,14 +88,11 @@ SurfSand ssSand(float2 shoreP, SurfWave w, float z, float jitter, float soft) {
     float lip = saturate(1.0 - abs(zj - front + 0.5 * e) / (0.22 + 1.5 * soft)) * smoothstep(0.02, 0.10, w.u);
     float patchy = lerp(0.12, 1.0, smoothstep(0.30, 0.62, gs_noise2(shoreP / 41.0 + w.n * float2(13.1, 5.7))));   // no even line along the coast
     s.edge = lip * lerp(0.25, 1.0, up) * smoothstep(0.1, 0.5, front) * strength * patchy;
-    // The line of froth the wave drops where it turns, and the lace that rides back with the sheet.
-    float drop = saturate(1.0 - abs(zj - top0 * 0.97) / (0.20 + 1.5 * soft)) * smoothstep(0.24, 0.32, w.u) * exp(-2.6 * max(w.u - 0.28, 0.0));
-    float drop1 = saturate(1.0 - abs(zj - top1 * 0.97) / (0.20 + 1.5 * soft)) * exp(-2.6 * (w.u + 0.72)) * (1.0 - s.film);
     float behind = max(front - zj, 0.0);   // froth gathers at the front of the sheet; the water behind it is clear with a few threads
-    s.lace = max(s.film * exp(-1.6 * w.u) * (0.62 * exp(-3.2 * behind) + 0.16), 0.55 * max(drop, drop1)) * strength;
+    s.lace = s.film * exp(-1.6 * w.u) * (0.55 * exp(-3.2 * behind) + 0.12) * strength;
     // Wet up to the highest point of this wave so far, drying over the next two.
     float peak = w.u < 0.26 ? front : top0;
-    const float k = 0.30;
+    const float k = 0.75;   // wide edges: the marks of the older waves melt into one soft wet slope, no lines along the shore
     float w0 = 1.0 - smoothstep(peak - 0.05, peak + k, zj);
     float w1 = (1.0 - smoothstep(top1 - 0.05, top1 + k, zj)) * (1.0 - 0.42 * w.u);
     float w2 = (1.0 - smoothstep(top2 - 0.05, top2 + k + 0.2, zj)) * (0.58 - 0.30 * w.u);
@@ -109,26 +101,33 @@ SurfSand ssSand(float2 shoreP, SurfWave w, float z, float jitter, float soft) {
     return s;
 }
 // ---- ground pixel (terrain shaders) ----
-struct SurfGround { float wet, gloss, film, foam; };
+struct SurfGround { float wet, gloss, film, foam, pale; };
 // z: ground height above still water; downhill: unit vector to the water; tanS: tangent of the wide slope; px: world width of a pixel.
-// A steep shore gets a splash zone instead of a run-up: the same wave climbs higher, leaves a wet band and white water, no film.
+// Rock gets no run-up: a thin dark wet line at the water and above it a band the sea has washed pale.
 SurfGround ssGround(float2 wp, float z, float2 downhill, float tanS, float px, float time) {
-    SurfGround g; g.wet = 0.0; g.gloss = 0.0; g.film = 0.0; g.foam = 0.0;
-    float steep = smoothstep(0.30, 0.65, tanS);
-    if (z >= lerp(7.0, 17.0, steep)) return g;
+    SurfGround g; g.wet = 0.0; g.gloss = 0.0; g.film = 0.0; g.foam = 0.0; g.pale = 0.0;
+    float steep = smoothstep(0.30, 0.60, tanS);
+    if (z >= lerp(7.0, 15.0, steep)) return g;
     if (z <= 0.0) { g.wet = lerp(1.0, 0.35, smoothstep(0.0, 9.0, -z)); return g; }   // the bed under clear water keeps more of the sand's light
-    float run = z / max(tanS, 0.05);
-    float2 shoreP = wp + downhill * run;
-    SurfWave w = ssWave(shoreP, -downhill, 0.0, 1.0, time);
     float ragged = (gs_noise2(wp / 23.0) - 0.5) * 0.9 + (gs_noise2(wp / 7.7 + 4.0) - 0.5) * 0.45;
-    SurfSand s = ssSand(shoreP, w, z * lerp(1.0, 0.42, steep), ragged * lerp(1.0, 1.7, steep) * smoothstep(0.0, 0.8, z), px * min(tanS, 0.6));
-    // Froth threads: ridges of two noises, their mean where a pixel is wider than a thread.
-    float r1 = abs(gs_noise2(wp / 6.1 + 9.0) - 0.5), r2 = abs(gs_noise2(float2(0.8 * wp.x + 0.6 * wp.y, 0.8 * wp.y - 0.6 * wp.x) / 12.3) - 0.5);
-    float threads = lerp(1.0 - smoothstep(0.02, 0.15, min(r1, r2)), 0.40, smoothstep(1.5, 5.0, px));
-    g.film = s.film * (1.0 - steep);
-    g.wet = s.wet;
-    g.gloss = saturate(max(s.film, (s.wet - 0.55) * 2.2)) * (1.0 - 0.5 * steep);
-    g.foam = saturate(s.edge * lerp(0.45, 1.0, threads) + s.lace * lerp(threads, 1.0, 0.25 * s.lace));
+    if (steep > 0.0) {
+        float zr = z + 4.0 * ragged * smoothstep(0.0, 2.0, z);
+        g.pale = steep * smoothstep(0.6, 2.2, zr) * (1.0 - smoothstep(4.0, 11.0, zr));
+        g.wet = steep * (1.0 - smoothstep(0.7, 2.0, zr));
+        g.gloss = 0.5 * g.wet;
+    }
+    if (steep < 1.0) {
+        SurfWave w = ssWave(wp + downhill * (z / max(tanS, 0.05)), -downhill, 1.0, time);
+        SurfSand s = ssSand(wp + downhill * (z / max(tanS, 0.05)), w, z, ragged * smoothstep(0.0, 0.8, z), px * min(tanS, 0.6));
+        // Froth threads: ridges of two noises, their mean where a pixel is wider than a thread.
+        float r1 = abs(gs_noise2(wp / 6.1 + 9.0) - 0.5), r2 = abs(gs_noise2(float2(0.8 * wp.x + 0.6 * wp.y, 0.8 * wp.y - 0.6 * wp.x) / 12.3) - 0.5);
+        float threads = lerp(1.0 - smoothstep(0.02, 0.15, min(r1, r2)), 0.40, smoothstep(1.5, 5.0, px));
+        float sand = 1.0 - steep;
+        g.film = s.film * sand;
+        g.wet = max(g.wet, s.wet * sand);
+        g.gloss = max(g.gloss, saturate(max(s.film, (s.wet - 0.55) * 2.2)) * sand);
+        g.foam = saturate(s.edge * lerp(0.45, 1.0, threads) + s.lace * lerp(threads, 1.0, 0.25 * s.lace)) * 0.8 * sand;
+    }
     return g;
 }
 #endif
