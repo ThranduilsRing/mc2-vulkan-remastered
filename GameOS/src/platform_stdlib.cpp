@@ -1,17 +1,15 @@
 #include "platform_stdlib.h"
 
-#ifndef PLATFORM_WINDOWS
-
+#if !defined(PLATFORM_WINDOWS)  // Windows: the CRT has its own _splitpath
 #include <cstring>
 #include <string_view>
 
 namespace {
 void copyPathPart(char* output, std::string_view part)
 {
-    if (output != nullptr) {
-        std::memcpy(output, part.data(), part.size());
-        output[part.size()] = '\0';
-    }
+    if (output == nullptr) return;
+    std::memcpy(output, part.data(), part.size());
+    output[part.size()] = '\0';
 }
 }
 
@@ -32,5 +30,4 @@ void _splitpath(const char* path, char* drive, char* dir, char* name, char* ext)
     copyPathPart(name, input.substr(0, extension));
     copyPathPart(ext, input.substr(extension == std::string_view::npos ? input.size() : extension));
 }
-
 #endif

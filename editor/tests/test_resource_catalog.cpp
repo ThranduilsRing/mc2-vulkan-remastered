@@ -83,7 +83,8 @@ TEST_CASE("resource catalog matches real provider precedence and keeps full text
     CHECK(catalog.search("nested/z.fit").size() == 2);
     CHECK(catalog.resolve(70001).aliasSource->layer == "mod:active");
     CHECK(catalog.resolve(70003).source.layer == "base-loose");
-    CHECK(std::string(gos_GetResourceString(handle, 999999)).starts_with("<missing-string:"));
+    CHECK(std::string(gos_GetResourceString(handle, 999999)) == "<missing-string:legacyId:999999>");
+    CHECK(std::string(gos_GetResourceString(nullptr, 70001)) == "<missing-string:resourceId:70001>");
     auto* log = std::tmpfile(); REQUIRE(log);
     mc2::log::setStreamOverrideForTest(mc2::log::Stream::Err, log);
     char output[64] = "stale";

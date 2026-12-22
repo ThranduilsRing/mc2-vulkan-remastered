@@ -3,7 +3,7 @@
 //===========================================================================//
 
 #include"stuffheaders.hpp"
-#include"platform_eh.h"
+#include <exception>
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 //
@@ -69,7 +69,7 @@ static void __stdcall Activate_400hz() {Environment.MaxTimeDelta = Environment.M
 void
 	Stuff::InitializeClasses()
 {
-	set_terminate(Terminate_Handler);
+	std::set_terminate(Terminate_Handler);
 
 	//
 	//-------------------------------------------------

@@ -1,6 +1,5 @@
 // GameOS process-level services: allocator hooks, clocks, the sim RNG, IME and registry forwarding,
 // disk space, and the do-nothing stubs the shipped game still links against.
-#include "steady_ticks.h"
 #include "mc2_czstring.h"
 #include <memory>
 #include "../../mclib/sim_overlap.h"
@@ -16,15 +15,9 @@
 #include "utils/timing.h"
 #include "utils/timing_math.h"
 
-#ifdef PLATFORM_WINDOWS
-#include <Shlobj.h>
-#include <Objbase.h>
-#else
+#if !defined(PLATFORM_WINDOWS)
 #include <sys/statvfs.h>
-#include <unistd.h>
-#endif
-#include <sys/types.h>
-#include <sys/stat.h>
+#endif  // !PLATFORM_WINDOWS
 
 #include "det_rng.h"          // seedable LCG kernel
 #include "diagnostic_trace.h" // optional "RNG" JSONL trace
@@ -32,6 +25,7 @@
 #include "WindowInput.hpp"
 #include "mc2fmt.h"
 #include "FileSystem.hpp"
+#include "Platform/Clock.hpp"
 #include "clock_text.h"
 #include "utils/mc2log.h"
 #include <tracy/Tracy.hpp>
@@ -66,40 +60,31 @@ bool gosExitGameOS() { return mc2::platform::ExitRequested(); }
 float frameRate = 30.0f; // tiny geometry needs a nonzero default
 
 // ---- clocks ---------------------------------------------------------------------------------------------------------
+// Raw time stamps for measuring a span: callers subtract two readings, one value alone means nothing.
 __int64 __stdcall GetCycles()
 {
-#ifdef PLATFORM_WINDOWS
-    return rdtsc();
+#if !defined(PLATFORM_WINDOWS)
+    return static_cast<__int64>(mc2::platform::Counter()); // nanoseconds
 #else
-    timespec now{};
-    clock_gettime(CLOCK_MONOTONIC_RAW, &now);
-    return static_cast<__int64>(now.tv_sec) * 1000000000 + now.tv_nsec;
-#endif
+    return static_cast<__int64>(rdtsc()); // processor cycles
+#endif  // !PLATFORM_WINDOWS
 }
 
 double g_prev_elapsed_time_value = -1.0;
 
+// Seconds, not counted from zero.
 double __stdcall gos_GetElapsedTime(int /*RealTime*/)
 {
-#ifdef PLATFORM_WINDOWS
-    return static_cast<double>(timing::ticks2ms(timing::gettickcount())) / 1000.0;
-#else
-    timespec now{};
-    clock_gettime(CLOCK_MONOTONIC_RAW, &now);
+#if !defined(PLATFORM_WINDOWS)
+    // The fraction is dropped, so off Windows this value steps once per second.
+    const std::uint64_t wholeSeconds = mc2::platform::Counter() / mc2::platform::CounterFrequency();
     g_prev_elapsed_time_value = timing_math::advance_elapsed_clamp(
-        g_prev_elapsed_time_value, static_cast<double>(now.tv_sec), Environment.MaxTimeDelta);
+        g_prev_elapsed_time_value, static_cast<double>(wholeSeconds), Environment.MaxTimeDelta);
     return g_prev_elapsed_time_value;
-#endif
-}
-
-double __stdcall gos_GetHiResTime() {
-#ifdef PLATFORM_LINUX
-    timespec ts{};
-    clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
-    return ts.tv_nsec * 1e-9 + ts.tv_sec;
 #else
-    return static_cast<double>(mc2::time::ticks32()) * 0.001;
-#endif
+    // Whole milliseconds; right only after timing::init().
+    return static_cast<double>(timing::ticks2ms(timing::gettickcount())) / 1000.0;
+#endif  // !PLATFORM_WINDOWS
 }
 
 // ---- allocator ------------------------------------------------------------------------------------------------------
@@ -110,11 +95,12 @@ double __stdcall gos_GetHiResTime() {
 // mimalloc (static, 3rdparty/mimalloc) backs gos_Malloc/gos_Free and every global operator new/delete below, aligned
 // and sized forms included. CRT malloc/free stay CRT: never free() a block from new/gos_Malloc, never
 // delete/gos_Free a malloc'd block; the guards in gos_Free and the aligned deletes abort on a mismatch.
-#ifdef PLATFORM_WINDOWS
-#define MC2_DELETE_NOEXCEPT
-#else
+// The definitions below must agree with the operator delete that gameos.hpp redeclares: noexcept everywhere but on Windows.
+#if !defined(PLATFORM_WINDOWS)
 #define MC2_DELETE_NOEXCEPT noexcept
-#endif
+#else
+#define MC2_DELETE_NOEXCEPT
+#endif  // !PLATFORM_WINDOWS
 
 #ifndef MC2_TSAN // the ThreadSanitizer C++ runtime supplies operator new/delete; a second definition fails the link
 namespace {
@@ -242,8 +228,9 @@ float __stdcall gosJoystick_GetAxis(DWORD, GOSJoystickAxis) { gosASSERT(0 && "No
 
 DWORD __stdcall gosJoystick_CountJoysticks(bool) { return 0; }
 
-void __stdcall gosJoystick_SetPolling(DWORD, bool, float /*howOften = 0.03333f*/) {
-    gosASSERT(0 && "Not implemented");
+void __stdcall gosJoystick_SetPolling(DWORD, bool, float /*howOften*/)
+{
+    // No joystick device is supported, so there is nothing to poll.
 }
 
 void __stdcall gosJoystick_GetInfo(DWORD, gosJoystick_Info* info) {
@@ -285,14 +272,14 @@ char* __stdcall gos_GetFormattedTime(WORD Hour, WORD Minute, WORD Second) {
 void __stdcall gos_TerminateApplication() { mc2::platform::TerminateApplication(); }
 
 __int64 __stdcall gos_GetDriveFreeSpace(char* Path) {
-#ifndef PLATFORM_WINDOWS
-    struct statvfs fs;
-    const int failed = statvfs(Path, &fs);
-    if (failed)
-        MC2_LOG(Core, Debug, "statvfs: {}", mc2::fmt::safe(strerror(errno)));
-    if (failed)
-        return 0;
-    return static_cast<__int64>(fs.f_bsize) * static_cast<__int64>(fs.f_bfree);
+#if !defined(PLATFORM_WINDOWS)
+    struct statvfs volume;
+    if (statvfs(Path, &volume) != 0) {
+        const int error = errno; // read before the log call can change it
+        MC2_LOG(Core, Debug, "statvfs: {}", mc2::fmt::safe(strerror(error)));
+        return 0; // callers treat 0 as a full disk
+    }
+    return static_cast<__int64>(volume.f_bsize) * static_cast<__int64>(volume.f_bfree);
 #else
     // DISK-GUARD-1: query the volume the caller named. If that fails (a file path, a UNC root we cannot query) fall
     // back to the current drive and say so on stderr: SPEW compiles away in shipping builds, and the figure then
@@ -313,7 +300,7 @@ __int64 __stdcall gos_GetDriveFreeSpace(char* Path) {
                         mc2::fmt::as_u32(static_cast<unsigned long>(GetLastError())));
     fflush(stderr);
     return 0;
-#endif
+#endif  // !PLATFORM_WINDOWS
 }
 
 DWORD __stdcall gos_EnableSetting(gosSetting, DWORD) { return 0; } // settings are not implemented

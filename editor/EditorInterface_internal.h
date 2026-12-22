@@ -206,8 +206,6 @@ extern bool g_imguiInitialized;
 #include "CampaignDialog.h"
 #include "../GameOS/gameos/gos_crashbundle.h"  // shutdown breadcrumbs
 
-extern bool silentMode;
-
 #include "../3rdparty/ARM/Microsoft.Xna.Arm.h"
 using namespace Microsoft::Xna::Arm;
 
