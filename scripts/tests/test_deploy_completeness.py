@@ -190,6 +190,10 @@ def test_viewer_payload_provenance_runtime_and_shaders(tmp_path, monkeypatch, si
     (output / "transitive.dll").write_bytes(b"dep")
     items = dp.viewer_payload(str(output), None, "a" * 40)
     assert {rel for _, rel, _ in items} >= {exe.name, "sdl2.dll", "transitive.dll", "shaders_vk/mesh_lit.vert.spv"}
+    # 12-22 laptop: the viewer's folder held another build of SDL3.dll; shipped as "sdl3.dll" it replaced the game's SDL3.dll.
+    (directory / "sdl2.dll").write_bytes(b"another build of sdl")
+    items = dp.viewer_payload(str(output), None, "a" * 40)
+    assert [Path(src) for src, rel, _ in items if rel == "sdl2.dll"] == [output / "sdl2.dll"]
     obj = viewer / "CMakeFiles/mc2_tglloader.dir/stale.obj"
     obj.parent.mkdir(parents=True)
     obj.write_bytes(b"obj")
