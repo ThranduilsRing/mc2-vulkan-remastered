@@ -6,6 +6,7 @@ import argparse
 from contextlib import ExitStack
 import copy
 import itertools
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -130,8 +131,8 @@ def peer_orders(args, slot):
         path = (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot] or COMPLETE_FIXTURE[slot]
         return Path(path).read_text(encoding="utf-8")
     if getattr(args, "mission", None):
-        fit = mission_fit_text(args.mission, getattr(args, "mission_fit", None) or args.install)
-        return "".join(line + "\n" for line in mission_fixture_orders(slot, args.ticks, mission_roster(mission_model(fit), args.mission)))
+        fit = mission_fit_text(args.mission, getattr(args, "mission_fit", None) or args.install, args.install, stock_only=True)
+        return "".join(line + "\n" for line in mission_fixture_orders(slot, args.ticks, mission_roster(mission_model(fit))))
     return "\n".join(fixture_orders(slot, args.ticks, 0, args.combat)) + "\n"
 
 
@@ -159,36 +160,28 @@ class RosterNotProvable(ValueError):
     """The authored part list does not prove the engine's unit order for this mission (so no fixture orders are generated)."""
 
 
-# ObjectNumbers of every stock player mech (24 stock .fit files, measured 12-22): no vehicle is among them, so part order is the
-# engine's mover order (buildMoverLists lists mechs before vehicles, code/objmgr_misc.cpp:14-40).
-STOCK_PLAYER_MECH_NUMBERS = frozenset({1, 2, 3, 15, 16, 18, 45, 47, 48, 49, 50, 51, 52, 53, 54, 58, 631, 874, 875, 876, 878})
+def stock_fit_md5(mission):
+    """md5 of the stock <mission>.fit from the committed manifest (tools/mc2data/stock_missions.md5), or None without an entry."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mc2data"))
+    import stock_missions
+    return stock_missions.load_manifest().get(f"{mission}.fit")
 
 
-def mission_roster(model, mission="this mission"):
+def require_stock_fit(mission, data):
+    """The roster is only proven for the unaltered stock mission file: any other bytes raise RosterNotProvable."""
+    digest = hashlib.md5(data).hexdigest()
+    if digest != stock_fit_md5(mission):
+        raise RosterNotProvable(f"{mission}: not the stock mission file (md5 {digest}); the engine's unit order is not provable")
+
+
+def mission_roster(model):
     """The co-op roster: the movers of Team 0 commander 0 in part order [(x, y)]; owners follow moverowner(index, len).
 
-    Part order is the engine's order only while every player part is an existing mech of commander 0 that a commander-0 group
-    lists. The runner does not copy how the engine orders or filters other units: any player part outside that is refused with
-    RosterNotProvable (mission, part, reason). The engine logs no roster, so the authored part list is the only source."""
+    Part order is the engine's unit order only for the stock mission file (mission_fit_text refuses every other file with
+    RosterNotProvable), so this keeps plain part order and no per-unit guard. The engine logs no roster."""
     listed = {m for (commander, _), mates in model["mates"].items() if commander == 0 for m in mates if m in model["parts"]}
-    movers = []
-    for number in sorted(model["parts"]):
-        part = model["parts"][number]
-        if not ((part["team"] == 0 and part["commander"] == 0) or (number in listed and part["team"] == 0)):
-            continue
-        reason = None
-        if part["exists"] != 1:
-            reason = f"Exists = {part['exists']}, not 1"
-        elif part["commander"] != 0:
-            reason = f"CommanderID = {part['commander']}, not 0"
-        elif part["object_number"] not in STOCK_PLAYER_MECH_NUMBERS:
-            reason = f"ObjectNumber {part['object_number']} (profile {part['profile']!r}) is not a known stock player mech"
-        elif number not in listed:
-            reason = "in no Commander0Group"
-        if reason:
-            raise RosterNotProvable(f"{mission}: part {number}: {reason}; the engine's unit order is not provable")
-        movers.append((part["x"], part["y"]))
-    return movers
+    return [(part["x"], part["y"]) for number, part in sorted(model["parts"].items())
+            if (part["team"] == 0 and part["commander"] == 0) or (number in listed and part["team"] == 0)]
 
 
 def mission_fixture_orders(slot, ticks, roster, step=300):
@@ -208,8 +201,11 @@ def mission_fixture_orders(slot, ticks, roster, step=300):
     return script
 
 
-def mission_fit_text(mission, fit_source):
-    """Text of <mission>.fit from a .fit file, an install (data/missions), or the verified stock mission tree."""
+def mission_fit_text(mission, fit_source, install=None, stock_only=False):
+    """Text of <mission>.fit from a .fit file, an install (data/missions), or the verified stock mission tree.
+
+    stock_only: the bytes the games will load must be the stock file: a loose .fit in `install` and the file read here are both
+    checked against the stock manifest (RosterNotProvable otherwise)."""
     fit = Path(fit_source)
     if fit.is_dir():
         fit = next((c for c in (fit / "data" / "missions" / f"{mission}.fit", fit / "missions" / f"{mission}.fit") if c.is_file()), None)
@@ -221,7 +217,13 @@ def mission_fit_text(mission, fit_source):
             fit = stock / f"{mission}.fit" if stock else None
         if fit is None or not fit.is_file():
             raise FileNotFoundError(f"no verified {mission}.fit (install or stock tree); pass --mission-fit")
-    return fit.read_text(encoding="utf-8", errors="replace")
+    data = fit.read_bytes()
+    if stock_only:
+        for loose in ((Path(install) / "data" / "missions" / f"{mission}.fit", Path(install) / "missions" / f"{mission}.fit") if install else ()):
+            if loose.is_file():
+                require_stock_fit(mission, loose.read_bytes())
+        require_stock_fit(mission, data)
+    return data.decode("utf-8", errors="replace")
 
 
 def parse_fit(fit_text):
@@ -709,9 +711,9 @@ def evaluate_run(args, peers, codes, ticks, receipt):
     return result
 
 
-def unit_split(mission, fit_source):
+def unit_split(mission, fit_source, install=None):
     """(host, second player) mover counts for a mission as moverowner splits the Team 0 commander 0 roster."""
-    count = len(mission_roster(mission_model(mission_fit_text(mission, fit_source)), mission))
+    count = len(mission_roster(mission_model(mission_fit_text(mission, fit_source, install, stock_only=True))))
     second = sum(moverowner(i, count) for i in range(count))
     return count - second, second
 
@@ -772,7 +774,7 @@ def run_sweep(args):
         mission = f"mc2_{number:02d}"
         started = time.monotonic()
         try:
-            units = unit_split(mission, getattr(args, "mission_fit", None) or args.install)
+            units = unit_split(mission, getattr(args, "mission_fit", None) or args.install, args.install)
         except RosterNotProvable as exc:
             rows.append(sweep_row(mission, args, reason=f"RosterNotProvable: {exc}"))
             continue
@@ -831,6 +833,8 @@ def main(argv=None):
     own, rest = mission_options(argv)
     args = arguments(rest, combat_ticks=3600, lobby_ticks=900)
     args.mission, args.sweep, args.sweep_seconds = own.mission, own.sweep, own.sweep_seconds
+    if args.lobby and (args.sweep or (args.mission or "mc2_01") != "mc2_01"):
+        raise SystemExit("--lobby always starts mc2_01 (main menu code): do not combine with --sweep or another --mission")
     if args.complete_mission and plan_mission(args) != (args.mission or "mc2_01"):
         raise SystemExit(f"--complete-mission order plan is for {plan_mission(args)}, not {args.mission or 'mc2_01'}")
     if args.mission and not args.complete_mission and not args.sweep:
