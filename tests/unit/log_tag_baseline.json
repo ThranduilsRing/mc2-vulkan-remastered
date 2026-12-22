@@ -9509,6 +9509,19 @@
    "stream": "stdout",
    "keys": [
     "event",
+    "mech",
+    "tons",
+    "vehicle",
+    "tons"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "event",
     "n",
     "tick"
    ],
@@ -9524,6 +9537,38 @@
     "section",
     "arc",
     "loc"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "event",
+    "site",
+    "part",
+    "torso",
+    "limit",
+    "rateIn",
+    "rotateTorso"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "event",
+    "site",
+    "part",
+    "torso",
+    "limitRaw",
+    "limitUsed",
+    "rate",
+    "rotateTorso",
+    "tonnage"
    ],
    "count": 1
   },
