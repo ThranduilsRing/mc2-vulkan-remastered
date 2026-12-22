@@ -141,11 +141,11 @@ void mpWatchHook() {
     };
     for (long i = 0; i < ObjectManager->numTurrets; ++i) scan(static_cast<GameObjectPtr>(ObjectManager->turrets[i]));
     for (long i = 0; i < ObjectManager->numBuildings; ++i) scan(static_cast<GameObjectPtr>(ObjectManager->buildings[i]));
-    mc2::fmt::print_err("[MP_WATCH_HOOK v1] slot={} local={} mode={} tick={} unnumbered={} pick={}\n", slot, mc2::net::localSlot(), mode,
+    if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] slot={} local={} mode={} tick={} unnumbered={} pick={}\n", slot, mc2::net::localSlot(), mode,
         static_cast<unsigned long long>(mc2::net::nextTick()), unnumbered, pick ? static_cast<long>(pick->getPartId()) : -1L);
     if (slot != mc2::net::localSlot() || !pick) return;
     if (std::string_view(mode) == "point") {
-        mc2::fmt::print_err("[MP_WATCH_HOOK v1] point part={} wid={}\n", static_cast<long>(pick->getPartId()), static_cast<long>(pick->getWatchID()));
+        if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] point part={} wid={}\n", static_cast<long>(pick->getPartId()), static_cast<long>(pick->getWatchID()));
         return;
     }
     TacticalOrder order;
@@ -163,7 +163,7 @@ void mpWatchHook() {
         order.attackParams.range = static_cast<FireRangeType>(m->attackRange);
         order.pack(nullptr, nullptr);
         m->handleTacticalOrder(order);
-        mc2::fmt::print_err("[MP_WATCH_HOOK v1] attack part={} target_part={} twid={}\n", static_cast<long>(m->getPartId()),
+        if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] attack part={} target_part={} twid={}\n", static_cast<long>(m->getPartId()),
             static_cast<long>(pick->getPartId()), static_cast<long>(order.targetWID));
     }
 }
