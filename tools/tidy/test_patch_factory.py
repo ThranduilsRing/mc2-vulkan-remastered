@@ -127,22 +127,174 @@ def test_never_touch_prefix_and_file():
     assert pf.never_touched("code/net/a.cpp", rules) and pf.never_touched("code/x.cpp", rules) and not pf.never_touched("code/netx.cpp", rules)
 
 
-def test_a_second_collect_on_the_same_branch_keeps_the_first_batch(wt):
-    r = pf.evaluate(job(wt), GOOD, wt, same_digest)
-    first = pf.commit_files([(job(wt), r["new"])], "tidy/test", wt)
-    second = pf.commit_files([(job(wt), r["new"] + b"// more\n")], "tidy/test", wt)
-    assert pf.git(["rev-parse", "tidy/test"], wt).stdout.decode().strip() == second
+CASTS = SRC.replace("    return a;\n", "    return (int)a;\n")    # one LG08 site (line 4) and one LG09 site (line 8)
+CAST_FIX = """```diff
+--- a/%s
++++ b/%s
+@@ -6,4 +6,4 @@
+ }
+ int g(int a) {
+-    return (int)a;
++    return static_cast<int>(a);
+ }
+```
+"""
+
+
+@pytest.fixture
+def batch(wt, tmp_path_factory):
+    """A repo with src/a.cpp and src/b.cpp (both idioms in each) and collect() on it: batch(answer keys) -> (rows, accepted, sha).
+    Every answer is judged on its own against HEAD, as a real one is."""
+    for name in ("a.cpp", "b.cpp"):
+        open(os.path.join(wt, "src", name), "w", newline="\n").write(CASTS)
+    run(wt, "add", "-A")
+    run(wt, "commit", "-qm", "casts")
+    answers = tmp_path_factory.mktemp("answers")
+
+    def collect(*keys, digest=same_digest, max_files=20):
+        jobs = []
+        for idiom, name in keys:
+            path = "src/" + name
+            jobs.append({"name": pf.job_name(idiom, path), "path": path, "idiom": idiom, "lines": [4 if idiom == "LG08" else 8],
+                         "blob": pf.head_blob(path, wt)})
+            text = GOOD.replace(PATH, path) if idiom == "LG08" else CAST_FIX % (path, path)
+            (answers / (jobs[-1]["name"] + ".md")).write_text(text)
+        return pf.collect(jobs, "tidy/test", wt, digest, str(answers), max_files, str(answers / "log.csv"))
+    collect.csv = answers / "log.csv"
+    return collect
+
+
+def tip(wt, ref="tidy/test"):
+    return pf.git(["rev-parse", "--verify", "-q", ref], wt, check=False).stdout.decode().strip()
+
+
+def shown(wt, path, ref="tidy/test"):
+    return pf.git(["show", "%s:%s" % (ref, path)], wt).stdout.decode()
+
+
+def commits(wt):
+    return pf.git(["rev-list", "--count", "HEAD..tidy/test"], wt).stdout.decode().strip()
+
+
+def no_build(wt, path):
+    raise AssertionError("built " + path)
+
+
+def test_a_second_collect_on_the_same_branch_keeps_the_first_batch(wt, batch):
+    first = batch(("LG08", "a.cpp"))[2]
+    second = batch(("LG08", "b.cpp"))[2]
+    assert tip(wt) == second and commits(wt) == "2"
     assert pf.git(["merge-base", "--is-ancestor", first, "tidy/test"], wt, check=False).returncode == 0
-    assert pf.git(["rev-list", "--count", "HEAD..tidy/test"], wt).stdout.decode().strip() == "2"
+    assert "[k, v]" in shown(wt, "src/a.cpp") and "[k, v]" in shown(wt, "src/b.cpp")
 
 
-def test_a_branch_that_does_not_hold_head_stops_with_its_name(wt):
-    r = pf.evaluate(job(wt), GOOD, wt, same_digest)
-    pf.commit_files([(job(wt), r["new"])], "tidy/test", wt)
-    open(os.path.join(wt, PATH), "a").write("// x\n")
-    run(wt, "commit", "-qam", "edit")                        # HEAD moves on; the branch no longer holds it
-    before = pf.git(["rev-parse", "tidy/test"], wt).stdout.decode().strip()
+def test_a_second_batch_never_takes_back_an_edit_in_the_same_file(wt, batch, capsys):
+    first = batch(("LG08", "a.cpp"))[2]
+    rows, accepted, sha = batch(("LG09", "a.cpp"), digest=no_build)
+    assert (rows, accepted, sha) == ([], [], "") and tip(wt) == first
+    assert "held: cxx-LG09-src_a.cpp" in capsys.readouterr().out
+    assert shown(wt, "src/a.cpp") == CASTS.replace("auto& p : m) t += p.second", "auto& [k, v] : m) t += v")
+
+
+def test_two_idioms_of_one_file_in_one_batch_do_not_undo_each_other(wt, batch):
+    rows, accepted, _ = batch(("LG08", "a.cpp"), ("LG09", "a.cpp"), ("LG09", "b.cpp"))
+    assert [(r[0], r[1], r[4]) for r in rows] == [("src/a.cpp", "LG08", "ACCEPT"), ("src/b.cpp", "LG09", "ACCEPT")]
+    assert commits(wt) == "2" and len(accepted) == 2
+    assert "[k, v]" in shown(wt, "src/a.cpp") and "return (int)a" in shown(wt, "src/a.cpp")
+    assert "static_cast<int>(a)" in shown(wt, "src/b.cpp")
+
+
+def test_a_held_answer_can_be_queued_again_when_the_batch_is_merged(wt, batch):
+    batch(("LG08", "a.cpp"))
+    run(wt, "merge", "-q", "--ff-only", "tidy/test")
+    batch(("LG09", "a.cpp"))
+    assert "[k, v]" in shown(wt, "src/a.cpp") and "static_cast<int>(a)" in shown(wt, "src/a.cpp")
+
+
+def test_collecting_the_same_answers_again_adds_no_commit_and_no_row(wt, batch):
+    first = batch(("LG08", "a.cpp"))[2]
+    log = batch.csv.read_text()
+    batch(("LG08", "a.cpp"), digest=no_build)
+    assert tip(wt) == first and batch.csv.read_text() == log
+
+
+def test_commit_files_refuses_a_file_that_the_branch_has_changed(wt, batch):
+    first = batch(("LG08", "a.cpp"))[2]
+    stale = {"path": "src/a.cpp", "idiom": "LG09", "blob": pf.head_blob("src/a.cpp", wt)}
     with pytest.raises(SystemExit) as e:
-        pf.commit_files([(job(wt), r["new"])], "tidy/test", wt)
+        pf.commit_files([(stale, b"judged against HEAD\n")], "tidy/test", wt)
+    assert "src/a.cpp" in str(e.value) and "tidy/test" in str(e.value)
+    assert tip(wt) == first
+
+
+def test_a_branch_that_does_not_hold_head_stops_before_any_build(wt, batch):
+    before = batch(("LG08", "a.cpp"))[2]
+    log = batch.csv.read_text()
+    open(os.path.join(wt, "src/b.cpp"), "a").write("// x\n")
+    run(wt, "commit", "-qam", "edit")                        # HEAD moves on; the branch no longer holds it
+    with pytest.raises(SystemExit) as e:
+        batch(("LG09", "b.cpp"), digest=no_build)
+    assert "tidy/test" in str(e.value) and "\n" not in str(e.value)
+    assert tip(wt) == before and batch.csv.read_text() == log
+
+
+def test_a_branch_that_is_checked_out_is_not_moved(wt, batch):
+    run(wt, "checkout", "-q", "-b", "tidy/test")
+    before = tip(wt)
+    with pytest.raises(SystemExit) as e:
+        batch(("LG08", "a.cpp"), digest=no_build)
     assert "tidy/test" in str(e.value)
-    assert pf.git(["rev-parse", "tidy/test"], wt).stdout.decode().strip() == before
+    assert tip(wt) == before
+
+
+@pytest.mark.parametrize("exists", [False, True])
+def test_commits_that_another_process_adds_meanwhile_are_not_lost(wt, batch, monkeypatch, exists):
+    if exists:
+        batch(("LG08", "a.cpp"))
+    other = pf.git(["commit-tree", (tip(wt) or "HEAD") + "^{tree}", "-p", tip(wt) or "HEAD", "-m", "other"], wt).stdout.decode().strip()
+    real = pf.git
+
+    def git(args, *a, **k):
+        if args[0] == "update-ref":
+            real(["update-ref", "refs/heads/tidy/test", other], wt)
+        return real(args, *a, **k)
+    monkeypatch.setattr(pf, "git", git)
+    log = batch.csv.read_text() if exists else None
+    with pytest.raises(RuntimeError):
+        batch(("LG08", "b.cpp"))
+    assert tip(wt) == other
+    assert (batch.csv.read_text() if batch.csv.exists() else None) == log     # no row claims an ACCEPT that is on no branch
+
+
+@pytest.mark.parametrize("build", ["base", "patched"])
+def test_an_edit_made_during_a_build_is_left_alone(wt, batch, build):
+    full = os.path.join(wt, "src/a.cpp")
+    typed = CASTS.encode() + b"// typed during the build\n"   # the patch would still apply to it
+
+    def digest(wt, path):
+        if (b"[k, v]" in open(full, "rb").read()) == (build == "patched"):
+            open(full, "wb").write(typed)
+        return "D"
+    with pytest.raises(SystemExit) as e:
+        batch(("LG08", "a.cpp"), digest=digest)
+    assert "src/a.cpp" in str(e.value) and tip(wt) == ""
+    assert open(full, "rb").read() == typed
+
+
+def test_a_build_that_is_stopped_puts_the_file_back(wt, batch):
+    def digest(wt, path):
+        if "[k, v]" in open(os.path.join(wt, path)).read():
+            raise KeyboardInterrupt
+        return "D"
+    with pytest.raises(KeyboardInterrupt):
+        batch(("LG08", "a.cpp"), digest=digest)
+    assert open(os.path.join(wt, "src/a.cpp"), newline="").read() == CASTS
+
+
+def test_uncommitted_edits_stay_and_are_not_committed(wt, batch):
+    full = os.path.join(wt, "src/a.cpp")
+    wip = open(full, "rb").read() + b"// wip\n"
+    open(full, "wb").write(wip)
+    rows, accepted, _ = batch(("LG08", "a.cpp"), digest=no_build)
+    assert [(r[4], r[5]) for r in rows] == [("STALE", "a: uncommitted changes")] and not accepted
+    assert open(full, "rb").read() == wip and tip(wt) == ""

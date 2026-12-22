@@ -3,6 +3,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import run_tidy_headers as rth  # noqa: E402
@@ -148,7 +150,21 @@ def test_guard_tu_reverts_a_tidy_edit_of_a_clean_tu(tmp_path, monkeypatch):
     assert (tmp_path / "b.cpp").read_bytes() == b"clean\n"
 
 
-def test_a_rejected_dirty_named_header_keeps_its_uncommitted_edit(tmp_path, monkeypatch):
+MT = 1_700_000_000_000_000_000
+
+
+class _DirtyProof(_FakeProof):
+    """The real apply/solve; only the builds are faked."""
+
+    def baseline(self):
+        return 0
+
+    def find_noisy(self, bad):
+        return set()
+
+
+def _run_dirty(tmp_path, monkeypatch, proof, rewrite=None):
+    """run_batch on a named header a.h whose committed bytes, uncommitted bytes and rewritten bytes all differ."""
     import types
     monkeypatch.setattr(rth, "ROOT", str(tmp_path))
     monkeypatch.setattr(rts, "ROOT", str(tmp_path))
@@ -157,33 +173,83 @@ def test_a_rejected_dirty_named_header_keeps_its_uncommitted_edit(tmp_path, monk
     _git(tmp_path, "add", "a.h")
     _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
     (tmp_path / "a.h").write_bytes(b"user wip\n")
-    mt = 1_700_000_000_000_000_000
-    os.utime(tmp_path / "a.h", ns=(mt, mt))
+    os.utime(tmp_path / "a.h", ns=(MT, MT))
 
-    class _Rejecting:
-        def __init__(self, *a, **k):
-            pass
-
-        def baseline(self):
-            return 0
-
-        def solve(self):
-            return [], [("a.h", "object differs")]
-
-    def fake_rewrite(_cmd):
-        def hook(_argv):
-            (tmp_path / "a.h").write_bytes(b"tidy edit\n")
-        return hook
+    def tidy_edit(_argv):
+        (tmp_path / "a.h").write_bytes(b"user wip\ntidy edit\n")
 
     monkeypatch.setattr(rth, "includer_map", lambda tree: {"a.h": {"o1"}})
     monkeypatch.setattr(rth, "target_to_source", lambda tree: {})
-    monkeypatch.setattr(rth, "Proof", _Rejecting)
+    monkeypatch.setattr(rth, "Proof", proof)
     monkeypatch.setattr(rts, "dirty_files", lambda: {"a.h"})
     monkeypatch.setattr(rts, "clang_tidy_exe", lambda: "clang-tidy")
-    monkeypatch.setattr(rts, "rewrite_hook", fake_rewrite)
+    monkeypatch.setattr(rts, "rewrite_hook", lambda _name: rewrite or tidy_edit)
     args = types.SimpleNamespace(tree="build", headers=["a.h"], done=None, dry_run=False, lane_excluded_note=None,
                                  rewrite="hook", build_jobs=1)
-    rc, _ = rth.run_batch(args)
-    assert rc == 1
+    return rth.run_batch(args)[0]
+
+
+def test_a_rejected_dirty_named_header_keeps_its_uncommitted_edit(tmp_path, monkeypatch):
+    class Rejecting(_DirtyProof):
+        poisoned = {"a.h"}
+    assert _run_dirty(tmp_path, monkeypatch, Rejecting) == 1
     assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
-    assert os.stat(tmp_path / "a.h").st_mtime_ns == mt
+    assert os.stat(tmp_path / "a.h").st_mtime_ns == MT
+
+
+def test_a_kept_dirty_header_is_named_as_holding_the_users_edit_too(tmp_path, monkeypatch, capsys):
+    assert _run_dirty(tmp_path, monkeypatch, _DirtyProof) == 0
+    assert (tmp_path / "a.h").read_bytes() == b"user wip\ntidy edit\n"
+    assert "uncommitted before the run: a.h" in capsys.readouterr().out
+
+
+def test_a_run_stopped_in_the_proof_puts_the_uncommitted_edit_back(tmp_path, monkeypatch):
+    class Stopped(_DirtyProof):
+        def bad_objects(self):
+            assert (tmp_path / "a.h").read_bytes() == b"user wip\ntidy edit\n"
+            raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        _run_dirty(tmp_path, monkeypatch, Stopped)
+    assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
+    assert os.stat(tmp_path / "a.h").st_mtime_ns != MT   # an object may hold the unproven text: ninja has to see a newer header
+
+
+def test_a_run_stopped_in_the_rewrite_puts_the_uncommitted_edit_back(tmp_path, monkeypatch):
+    def half(_argv):
+        (tmp_path / "a.h").write_bytes(b"user")
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        _run_dirty(tmp_path, monkeypatch, _DirtyProof, rewrite=half)
+    assert (tmp_path / "a.h").read_bytes() == b"user wip\n"
+
+
+def test_an_edit_made_during_the_proof_is_left_alone(tmp_path, monkeypatch):
+    class EditedMeanwhile(_DirtyProof):
+        def bad_objects(self):
+            (tmp_path / "a.h").write_bytes(b"typed during the build\n")
+            return {"o1"}
+    with pytest.raises(SystemExit) as stop:
+        _run_dirty(tmp_path, monkeypatch, EditedMeanwhile)
+    assert "a.h" in str(stop.value)
+    assert (tmp_path / "a.h").read_bytes() == b"typed during the build\n"
+
+
+def test_propose_guards_the_driver_and_stops_at_the_first_tu_that_rewrites(tmp_path, monkeypatch):
+    import types
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    (tmp_path / "a.h").write_bytes(b"old\n")
+    for n, name in enumerate(("one.cpp", "two.cpp", "three.cpp"), 1):
+        (tmp_path / name).write_bytes(b"x" * n)
+    ran = []
+
+    def tidy(cmd, **_k):
+        tu = next(c for c in cmd if c.endswith(".cpp"))
+        ran.append(tu)
+        (tmp_path / tu).write_bytes(b"tidied driver")
+        if tu == "two.cpp":
+            (tmp_path / "a.h").write_bytes(b"new\n")
+    monkeypatch.setattr(rth.subprocess, "run", tidy)
+    t2s = {"o1": "one.cpp", "o1b": "one.cpp", "o2": "two.cpp", "o3": "three.cpp"}
+    text = rth.propose("a.h", b"old\n", types.SimpleNamespace(rewrite=None, tree="build"), "clang-tidy", {"a.h": set(t2s)}, t2s)
+    assert text == b"new\n" and ran == ["one.cpp", "two.cpp"]
+    assert [(tmp_path / n).read_bytes() for n in ("one.cpp", "two.cpp", "three.cpp")] == [b"x", b"xx", b"xxx"]

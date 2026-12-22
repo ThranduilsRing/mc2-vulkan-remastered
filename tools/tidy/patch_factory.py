@@ -4,7 +4,8 @@
 WHAT: a script, not a person, decides which model-drafted diffs are kept. Pilot idioms: LG08 (.first/.second -> structured bindings) and LG09 (C-style cast).
   patch_factory.py worklist [--idiom LG08 --idiom LG09]       files with sites (ratchet) minus patch_never_touch.txt; .cpp only (a header has no object of its own)
   patch_factory.py jobs --max N [--dry] [--prio P]            one queue file per (file, idiom): <ember root>/queue/<P>-cxx-<idiom>-<path_>.md
-  patch_factory.py collect [--branch B] [--max-files 20]      judge every finished answer; accepted patches become one commit per file on B
+  patch_factory.py collect [--branch B] [--max-files 20]      judge every finished answer; accepted patches become one commit per file on B,
+                                                              on top of what B holds; a file that B has changed already is held back
 A patch is REJECTed with the step name and never repaired. Steps: a blob current (else STALE), b git apply --check, c only listed site lines change (<= 150),
 d rebuild the file's object, e canonical object digest equal to the unpatched object, f ratchet count of the idiom drops and no other idiom rises."""
 from __future__ import annotations
@@ -217,6 +218,9 @@ def evaluate(job, answer, wt, digest_fn):
     if head_blob(path, wt) != job["blob"]:
         res["verdict"], res["step"] = "STALE", "a"
         return res
+    if git(["hash-object", "--no-filters", "--", path], wt, check=False).stdout.decode().strip() != job["blob"]:
+        res["verdict"], res["step"] = "STALE", "a: uncommitted changes"   # they would go into the batch commit under a false claim
+        return res
     ok, msg = patch_text(wt, path, diff, check_only=True)
     if not ok:
         res["step"] = "b: " + msg
@@ -226,16 +230,20 @@ def evaluate(job, answer, wt, digest_fn):
         res["step"] = "c: " + why
         return res
     old = open(full, "rb").read()
+    ours = [old]                     # what this run has put into the file; the builds take minutes, so somebody may edit it meanwhile
     try:
         base_digest = digest_fn(wt, path)
         if base_digest is None:
             res["step"] = "d: base object did not build"
             return res
+        if open(full, "rb").read() != old:
+            return res               # the check below stops the run
         ok, msg = patch_text(wt, path, diff)
         if not ok:
             res["step"] = "b: " + msg
             return res
         new = open(full, "rb").read()
+        ours.append(new)
         new_digest = digest_fn(wt, path)
         if new_digest is None:
             res["step"] = "d: patched object did not build"
@@ -255,7 +263,11 @@ def evaluate(job, answer, wt, digest_fn):
         res["verdict"], res["step"], res["new"] = "ACCEPT", "", new
         return res
     finally:
-        open(full, "wb").write(old)
+        now = open(full, "rb").read()
+        if now not in ours:
+            raise SystemExit("patch_factory: %s was edited by somebody during the build; left as it is" % path)
+        if now != old:
+            open(full, "wb").write(old)
 
 
 # ---------------------------------------------------------------- real digest (build the file's object)
@@ -281,28 +293,45 @@ def build_digest(wt, path):
 
 
 # ---------------------------------------------------------------- batch branch
+def branch_tip(branch, wt=ROOT):
+    """The commit a batch goes on top of: the branch when it exists (it must hold HEAD), else None.
+    Stops with one line when new commits on the branch would lose something."""
+    r = git(["rev-parse", "--verify", "-q", "refs/heads/" + branch], wt, check=False)
+    if r.returncode:
+        return None
+    tip = r.stdout.decode().strip()
+    if git(["merge-base", "--is-ancestor", "HEAD", tip], wt, check=False).returncode:
+        raise SystemExit("patch_factory: branch %s exists and does not hold HEAD; use another --branch" % branch)
+    if "branch refs/heads/" + branch in git(["worktree", "list", "--porcelain"], wt).stdout.decode("utf-8", "replace").splitlines():
+        # the ref would move under that worktree's files: its next commit would take the batch back
+        raise SystemExit("patch_factory: branch %s is checked out in a worktree; use another --branch" % branch)
+    return tip
+
+
+def blob_at(commit, path, wt=ROOT):
+    return git(["rev-parse", "--verify", "-q", "%s:%s" % (commit, path)], wt, check=False).stdout.decode().strip()
+
+
 def commit_files(accepted, branch, wt=ROOT):
-    """One commit per accepted file, chained on HEAD, written with plumbing so the worktree and the lane branch stay untouched. Returns the branch sha."""
-    head = git(["rev-parse", "HEAD"], wt).stdout.decode().strip()
-    parent, old = head, None
+    """One commit per accepted file, on top of the branch when it exists, else on HEAD. Written with plumbing so the worktree and the lane
+    branch stay untouched. Returns the branch sha. Each `new` is the whole file as judged against HEAD, so a file that the branch (or an
+    earlier commit of this batch) has changed already is refused: writing it would take the earlier change back."""
+    old = branch_tip(branch, wt)
+    parent = old or git(["rev-parse", "HEAD"], wt).stdout.decode().strip()
+    with tempfile.TemporaryDirectory(prefix="pfidx") as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
+        for job, new in accepted:
+            if blob_at(parent, job["path"], wt) != job["blob"]:
+                raise SystemExit("patch_factory: %s has another change on branch %s; nothing committed" % (job["path"], branch))
+            git(["read-tree", parent], wt, env=env)
+            blob = git(["hash-object", "-w", "--stdin"], wt, inp=new).stdout.decode().strip()
+            mode = git(["ls-tree", parent, job["path"]], wt).stdout.decode().split()[0]
+            git(["update-index", "--cacheinfo", "%s,%s,%s" % (mode, blob, job["path"])], wt, env=env)
+            tree = git(["write-tree"], wt, env=env).stdout.decode().strip()
+            msg = "tidy(%s): %s via patch factory (object digest unchanged)\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\n" % (job["idiom"], job["path"])
+            parent = git(["commit-tree", tree, "-p", parent, "-m", msg], wt).stdout.decode().strip()
     if accepted:
-        r = git(["rev-parse", "--verify", "-q", "refs/heads/" + branch], wt, check=False)
-        if r.returncode == 0:
-            old = r.stdout.decode().strip()
-            if git(["merge-base", "--is-ancestor", head, old], wt, check=False).returncode:
-                raise SystemExit("patch_factory: branch %s exists and does not hold HEAD; use another --branch" % branch)
-            parent = old
-    idx = os.path.join(tempfile.mkdtemp(prefix="pfidx"), "index")
-    env = dict(os.environ, GIT_INDEX_FILE=idx)
-    for job, new in accepted:
-        git(["read-tree", parent], wt, env=env)
-        blob = git(["hash-object", "-w", "--stdin"], wt, inp=new).stdout.decode().strip()
-        mode = git(["ls-tree", parent, job["path"]], wt).stdout.decode().split()[0]
-        git(["update-index", "--cacheinfo", "%s,%s,%s" % (mode, blob, job["path"])], wt, env=env)
-        tree = git(["write-tree"], wt, env=env).stdout.decode().strip()
-        msg = "tidy(%s): %s via patch factory (object digest unchanged)\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\n" % (job["idiom"], job["path"])
-        parent = git(["commit-tree", tree, "-p", parent, "-m", msg], wt).stdout.decode().strip()
-    if accepted:
+        # with the expected old value: when another process has moved or made the branch meanwhile, git refuses and its commits stay
         git(["update-ref", "refs/heads/" + branch, parent, old or "0" * 40], wt)
     return parent
 
@@ -319,10 +348,15 @@ def append_csv(rows, path=CSV_PATH):
 
 def collect(jobs, branch, wt=ROOT, digest_fn=build_digest, answers=ANSWERS, max_files=20, csv_path=CSV_PATH):
     rows, accepted, summary = [], [], {}
+    tip = branch_tip(branch, wt)          # before the first build: a branch that cannot take the batch stops the run here
     for job in jobs:
         f = os.path.join(answers, job["name"] + ".md")
         if not os.path.exists(f):
             print("pending: %s" % job["name"])
+            continue
+        if any(job["path"] == a["path"] for a, _ in accepted) or (tip and blob_at(tip, job["path"], wt) != head_blob(job["path"], wt)):
+            # An answer is a diff against HEAD: it is judged again when the branch is merged (its job is then stale and is queued anew).
+            print("held: %s (%s already has a change on %s)" % (job["name"], job["path"], branch))
             continue
         r = evaluate(job, open(f, encoding="utf-8", errors="replace").read(), wt, digest_fn)
         if r["verdict"] == "ACCEPT" and len(accepted) >= max_files:
@@ -333,9 +367,9 @@ def collect(jobs, branch, wt=ROOT, digest_fn=build_digest, answers=ANSWERS, max_
         summary[(r["verdict"], step)] = summary.get((r["verdict"], step), 0) + 1
         rows.append((job["path"], job["idiom"], job["name"], MODEL, r["verdict"], r["step"], r["sites_before"], r["sites_after"]))
         print("%-7s %-40s %s" % (r["verdict"], job["path"], r["step"]))
-    if rows:
-        append_csv(rows, csv_path)
     sha = commit_files(accepted, branch, wt) if accepted else ""
+    if rows:
+        append_csv(rows, csv_path)        # after the commits: a row says ACCEPT only for a patch that is on the branch
     print("accepted %d of %d judged; branch %s %s" % (len(accepted), len(rows), branch, sha[:10]))
     return rows, accepted, sha
 
