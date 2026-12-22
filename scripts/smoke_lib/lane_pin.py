@@ -23,6 +23,7 @@ Off the PC (non-Windows) or under MC2_NO_CPU_PIN everything here is a no-op.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -66,25 +67,45 @@ def in_lane(*paths: str) -> bool:
     return bf.in_lane_tree(blob, "") or any(m in blob for m in REPO_MARKERS)
 
 
+CHECK = "check"   # MC2_MERGE_PRIORITY in what a check of main started: merge class, but not beside a live window
+
+
 def for_merge(env=None, argv=None) -> bool:
-    """True in a merge window's own processes: merge_run itself, its rows (env marker) and its deploy."""
+    """True in a merge window's own processes: merge_run itself, its rows (env marker) and its deploy; and in a check of main while no window is live."""
     env = os.environ if env is None else env
     argv = sys.argv if argv is None else argv
-    return any(env.get(k) == "1" for k in MERGE_ENV) or bool(argv) and str(argv[0]).replace("\\", "/").rsplit("/", 1)[-1] == "merge_run.py"
+    if any(env.get(k) == "1" for k in MERGE_ENV) or bool(argv) and str(argv[0]).replace("\\", "/").rsplit("/", 1)[-1] == "merge_run.py":
+        return True
+    return env.get(MERGE_ENV[1]) == CHECK and not window_live()
+
+
+def window_live() -> bool:
+    """A merge window runs now: its lease (merge_lease.py in the orchestration repo) names a live process. A tooling push holds the same lease and is
+    no window. Not certain = False: a check of main then keeps the class it always had."""
+    from smoke_lib import child_registry
+    try:
+        lease = json.loads((Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops") / "state" / "merge.lease").read_text(encoding="utf-8"))  # drive-path: ok
+        start = child_registry.process_create_time(int(lease["pid"]))
+        return bool(start) and start == lease.get("pid_start") and lease.get("window") not in (None, "", "tooling-push")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return False
 
 
 def main_check(cmdline: str) -> Optional[bool]:
-    """True: a main_red_alarm.py run that merges wait for (main has no record yet, or a push to it). False: its hourly full board, which nothing
-    waits for. None: anything else."""
+    """True: a main_red_alarm.py run that merges wait for: a push to main, and a check of main (verify, user-run) while no window is live. Beside a window
+    a check is idle work: since 12-22 (orch dbdaa34) no merge waits for it, and it took CPU from the window's own build. False: such a check, or the
+    hourly full board. None: anything else."""
     m = re.search(r'main_red_alarm\.py"?\s+(.*)', cmdline or "", re.S)
     words = set(m.group(1).split()) if m else set()
     if words & {"suites", "full-board"}:
         return False
-    return True if words & {"verify", "user-run", "push"} else None
+    if words & {"verify", "user-run"}:
+        return not window_live()
+    return True if "push" in words else None
 
 
 def _in_main_check() -> bool:
-    """This process was started by a check of main that merges wait for (12-22: at idle priority such a check kept merges blocked)."""
+    """This process was started by a check of main that has the merge's class (12-22: at idle priority such a check kept merges blocked)."""
     try:
         import psutil
         for q in psutil.Process().parents():
@@ -103,7 +124,7 @@ def set_class() -> int:
     """This process's class: BELOW_NORMAL in a merge window or a check merges wait for, else IDLE unless it holds a lock the merge may want.
     -> the class wanted."""
     if not for_merge() and _in_main_check():
-        os.environ["MC2_MERGE_PRIORITY"] = "1"   # its children need not look again
+        os.environ["MC2_MERGE_PRIORITY"] = CHECK   # its children need not look for it again, only whether a window is live
     want = BELOW_NORMAL if for_merge() or console_child.holds_priority(os.getpid()) else IDLE
     if console_child.own_class() != want:
         console_child.set_own_class(want)
@@ -193,8 +214,7 @@ def _merge_roots(drivers) -> list[str]:
 
 def _env_marks_merge(p) -> bool:
     try:
-        env = p.handle.environ()
-        return any(env.get(k) == "1" for k in MERGE_ENV)
+        return for_merge(p.handle.environ(), [])
     except Exception:  # noqa: BLE001 gone, access denied or a test double: no marker
         return False
 

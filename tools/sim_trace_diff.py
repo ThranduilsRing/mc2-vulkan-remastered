@@ -228,6 +228,8 @@ def _run_smoke(exe: Path, mission: str, duration: int) -> Path:
     log = artifact / f"{mission}.log"
     if not log.is_file():
         raise SetupError(f"run_smoke did not keep {log} (rc={proc.returncode})")
+    if proc.returncode == 8:      # run_smoke RC_VOID: the card or the install was taken from the run, so its trace is no evidence either way
+        raise SetupError("run_smoke has no verdict (VOID), run it again:\n" + "\n".join(ln for ln in output.splitlines() if "VOID" in ln))
     if proc.returncode:
         print(f"[sim_trace_diff] note: smoke returned {proc.returncode}; the [DT] stream is still compared",
               flush=True)

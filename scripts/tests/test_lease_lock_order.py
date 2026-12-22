@@ -141,10 +141,11 @@ def test_fix_gate_folder_wait_on_a_blocked_holder_fails_fast_and_names_it(tmp_pa
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="pid reuse check reads the Windows process start time")
-def test_a_dead_holders_lease_under_a_reused_pid_is_not_ours(leases):
+@pytest.mark.parametrize("created", [12345, None], ids=["its own start time", "an older checkout's entry"])
+def test_a_dead_holders_lease_under_a_reused_pid_is_not_ours(leases, created):
     """W122a determinism-mc2_24: a dead mod_smoke left a lease naming pid 40736; a later run_smoke got that pid and
     its slot request tripped LockOrderError on the stale folder."""
-    entry = deploy_lease._owner_record(leases, "2020-01-01T00:00:00Z", "missions:a_0_1")   # written before we started
+    entry = dict(deploy_lease._owner_record(leases, "2020-01-01T00:00:00Z", "missions:a_0_1"), created=created)   # written before we started
     reg = {deploy_lease._folder_key(leases): entry}
     deploy_lease._write_registry(reg)
     assert deploy_lease.held_by_pid(os.getpid()) == []

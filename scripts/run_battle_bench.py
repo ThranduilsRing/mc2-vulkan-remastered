@@ -182,14 +182,12 @@ def stock_main(args):
     if args.baseline_exe or args.acceptance or args.runs not in (None, 1) or args.duration not in (None, 20) or args.resolution not in ("all", "1080p"):
         raise ValueError("stock corner is one 20s native-light 1080p run")
     identity = stock_identity(args.exe, args.ref_commit)
-    with host_lease.exclusive_window("stock corner replay", timeout_s=1200):
-        deploy_lease.acquire_lease_waiting(str(args.exe.parent), "stock corner replay", 120)
-        try:
-            if stock_identity(args.exe, args.ref_commit) != identity:
-                raise ValueError("binary changed during lease wait")
-            stock_run(args.exe, args.out.resolve(), args.stock_corner, args.ref_commit)
-        finally:
-            deploy_lease.release_lease(str(args.exe.parent))
+
+    def run():
+        if stock_identity(args.exe, args.ref_commit) != identity:
+            raise ValueError("binary changed during lease wait")
+        stock_run(args.exe, args.out.resolve(), args.stock_corner, args.ref_commit)
+    with_card_and_install("stock corner replay", args.exe.parent, run, limit_s=1200)
     return 0
 
 
@@ -810,21 +808,46 @@ def resolve_lengths(runs, duration, acceptance):
     return runs or (2 if acceptance else 1), duration or (30 if acceptance else 20)
 
 
+INSTALL_WAIT_S = 120.0    # the longest wait for an install folder by a run that has the graphics card (until 12-22: without end)
+FOLDER_GRACE_S = 10.0     # with_card_and_install found the folder free just before, so a longer wait gives the card back (as run_smoke does)
+LAUNCH_WAIT_S = 7200.0    # card and folder together: a bench that never gets both ends with the reason instead of waiting for ever
+
+
 @contextlib.contextmanager
-def hold_install(install):
+def hold_install(install, label="integrated battle benchmark", wait_s=INSTALL_WAIT_S):
     """The install's folder lease for one launch, taken after its host slot (smoke_lib/host_lease.py LOCK ORDER)."""
-    while True:
-        try:
-            deploy_lease.acquire_lease_waiting(str(install), "integrated battle benchmark", 30)
-            break
-        except deploy_lease.LeaseDeadlock:
-            raise
-        except deploy_lease.LeaseError:
-            print("[battle-bench] install lease still occupied; retrying", flush=True)
+    deploy_lease.acquire_lease_waiting(str(install), label, wait_s)
     try:
         yield
     finally:
         deploy_lease.release_lease(str(install))
+
+
+def with_card_and_install(label, install, run, exclusive=True, limit_s=LAUNCH_WAIT_S):
+    """run() with the graphics card and then the install folder held, for one launch. Nothing is held while it waits for the folder: until 12-22 it
+    held the card meanwhile, and nobody else could play. Raises the last reason when it does not get both within `limit_s`."""
+    asked, end = time.time(), time.monotonic() + limit_s
+    install = Path(install).resolve()
+    started = []
+
+    def start():
+        started.append(True)
+        return run()
+    while True:
+        left = max(0.0, end - time.monotonic())
+        try:
+            if not host_lease.holds():
+                deploy_lease.wait_free(str(install), left)
+                left = max(0.0, end - time.monotonic())
+            with (host_lease.exclusive_window(label, timeout_s=left, queued=asked) if exclusive else host_lease.shared_window()):
+                host_lease.acquire(label, timeout_s=left, queued=asked)   # the slot before the install folder (a no-op under the exclusive window)
+                with hold_install(install, label, FOLDER_GRACE_S if host_lease.holds_alone() else left):
+                    return start()
+        except (host_lease.HostLeaseBusy, deploy_lease.FolderBusy) as exc:
+            if started or time.monotonic() >= end:
+                raise                    # a run that began is never repeated into its own output folder
+            print(f"[battle-bench] not yet: {exc}", flush=True)
+            time.sleep(1)
 
 
 from smoke_lib.paths import PROOF_ROOT
@@ -885,21 +908,15 @@ def main():
     held_s = [0.0]
     def measured(run):
         """Exclusive host lease for one launch only; hashing, summaries and waits between launches use no slot."""
-        while True:
+        def checked():
+            if sha_file(args.exe) != identity["exe"]["sha256"]:
+                raise ValueError("install binary changed while waiting; redeploy the recorded build")
+            t0 = time.monotonic()
             try:
-                with (host_lease.exclusive_window("integrated battle benchmark") if args.acceptance else host_lease.shared_window()):
-                    host_lease.acquire("integrated battle benchmark")   # the slot before the install folder (a no-op under the exclusive window)
-                    with hold_install(args.exe.parent.resolve()):
-                        if sha_file(args.exe) != identity["exe"]["sha256"]:
-                            raise ValueError("install binary changed while waiting; redeploy the recorded build")
-                        t0 = time.monotonic()
-                        try:
-                            return run()
-                        finally:
-                            held_s[0] += time.monotonic() - t0
-            except host_lease.HostLeaseBusy:
-                print("[battle-bench] lease still occupied; retrying", flush=True)
-                time.sleep(1)
+                return run()
+            finally:
+                held_s[0] += time.monotonic() - t0
+        return with_card_and_install("integrated battle benchmark", args.exe.parent, checked, exclusive=args.acceptance)
     images = []
     for i in range(1, args.runs + 1):
         run = {"index": i, "perf": {}, "captures": []}

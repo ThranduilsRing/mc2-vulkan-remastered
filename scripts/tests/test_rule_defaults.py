@@ -69,7 +69,7 @@ def test_battle_bench_defaults_and_exclusive_only_with_acceptance():
     assert bench.resolve_lengths(None, None, False) == (1, 20)
     assert bench.resolve_lengths(None, None, True) == (2, 30)
     src = (ROOT / "scripts" / "run_battle_bench.py").read_text(encoding="utf-8")
-    assert "exclusive_window(\"integrated battle benchmark\") if args.acceptance else host_lease.shared_window()" in src
+    assert "args.exe.parent, checked, exclusive=args.acceptance)" in src       # what `exclusive` does: test_battle_bench_waits.py
 
 
 def test_tracy_capture_defaults_to_no_csv():

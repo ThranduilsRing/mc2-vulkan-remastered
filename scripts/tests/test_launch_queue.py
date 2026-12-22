@@ -529,3 +529,217 @@ def test_the_command_that_shows_the_line(lease):
     out = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "smoke_lib", "host_lease.py"), "line"], text=True, stdout=subprocess.PIPE,
                          **{k: v for k, v in console_child.child_kwargs(redirected=True).items() if k != "stdout"})
     assert out.returncode == 0 and "has the card: nobody" in out.stdout and "nobody waits" in out.stdout
+
+
+# ---------------------------------------------------------------- second reader, 12-22
+
+def _own_tickets(monkeypatch, field):
+    """What this process writes into `field` of its own ticket."""
+    seen, real = [], host_lease._write_record
+    monkeypatch.setattr(host_lease, "_write_record", lambda p, r: (seen.extend(
+        t[field] for t in r.get("tickets", []) if t["pid"] == os.getpid()), real(p, r)))
+    return seen
+
+
+def test_a_waiter_that_stopped_looking_holds_nobody_up(lease, other):
+    """Its process lives (suspended, or stuck in a write to a pipe nobody reads): its ticket stood first and no game on the PC could start."""
+    now = time.time()
+    _line(lease, _ticket(other, age=400, gate=True, priority=0, polled=now - 20))
+    assert not _granted()                                               # slow is not stuck
+    _line(lease, _ticket(other, age=400, gate=True, priority=0, polled=now - 200))
+    assert _granted()
+
+
+@pytest.mark.parametrize("junk", [b"\0" * 280, b""], ids=["zeros", "empty"])
+def test_a_card_record_that_a_crash_of_the_pc_left_unreadable_does_not_block_the_card_for_ever(lease, junk):
+    lease.write_bytes(junk)
+    assert not _granted()                                               # somebody may be half way through writing it
+    os.utime(lease, (time.time() - 300, time.time() - 300))
+    assert _granted()
+
+
+def test_a_card_record_that_only_cannot_be_opened_is_never_removed(lease, other, monkeypatch):
+    host_lease._write_record(lease, {**other, "label": "run_smoke y", "since": time.time() - 300, "slot": 0})
+    os.utime(lease, (time.time() - 300, time.time() - 300))
+    real = type(lease).read_bytes
+
+    def denied(self):
+        if self == lease:
+            raise PermissionError(13, "in use")
+        return real(self)
+    with monkeypatch.context() as m:
+        m.setattr(type(lease), "read_bytes", denied)
+        assert not _granted()
+    assert host_lease._read(lease)["pid"] == other["pid"]
+
+
+def test_a_lane_past_its_age_limit_does_not_stand_before_a_merge_whose_reservation_stops_it(lease, other, monkeypatch):
+    """Neither could start until the reservation or the lane's patience ran out."""
+    host_lease._write_record(host_lease.reserve_path(), {**other, "label": "profile-4k", "merge": True, "expires": time.time() + 300})
+    _line(lease, _ticket(other, gate=True, priority=0))
+    seen = _own_tickets(monkeypatch, "priority")
+    assert not _granted(queued=time.time() - 1900) and set(seen) == {1}
+
+
+def test_a_merge_behind_a_lane_whose_turn_it_is_still_breaks_the_lease_of_a_third_run(lease, other, monkeypatch):
+    host_lease._write_record(lease, {**other, "label": "nofocus soak.py", "since": time.time() - host_lease.HOG_S - 60, "slot": 0, "id": "h"})
+    _line(lease, _ticket(other, age=1900, priority=host_lease.TURN))
+    monkeypatch.setenv("MC2_IN_GATE", "1")
+    assert not _granted() and not lease.exists()                        # the lane plays now, not after the third run
+
+
+def test_a_lane_that_got_its_turn_keeps_the_card_for_the_run_it_waited_for(lease, other):
+    _line(lease, _ticket(other, age=100, gate=True, priority=0))
+    assert _granted(queued=time.time() - 1900)
+    mine = host_lease._read(lease)["id"]
+    host_lease.ensure_held("nofocus soak.py", log=lambda m: None)
+    assert host_lease._read(lease)["id"] == mine
+
+
+def test_a_run_that_gave_up_and_asks_again_keeps_the_time_of_its_first_request(lease, other, monkeypatch):
+    """profile_4k asks for 285 s at a time and nobody has a turn before 300 s: it got none for as long as merges kept coming."""
+    host_lease._write_record(lease, {**other, "label": "run_smoke y", "since": time.time(), "slot": 0})
+    queued, times = _own_tickets(monkeypatch, "queued"), []
+    for label in ("profile-4k", "profile-4k", "something else"):
+        with pytest.raises(host_lease.HostLeaseBusy):
+            host_lease.acquire(label, timeout_s=0.3, **QUIET)
+        times.append(set(queued))
+        queued.clear()
+    assert len(times[0]) == 1 and times[0] == times[1] and times[2] != times[0]
+
+
+def test_no_message_is_printed_with_the_queue_lock_in_hand(lease):
+    """A print into a pipe that nobody reads blocks for ever. With the lock in hand it stopped every launch on the PC, not only its own."""
+    host_lease._write_record(lease, {"pid": 2 ** 30, "created": 1, "label": "run_smoke of a dead process", "since": time.time() - 9, "slot": 0, "id": "h"})
+    said = []
+
+    def log(message):
+        with lease.with_suffix(".queue.lock").open("a+b") as fh, host_lease.host_os.file_lock(fh, bound_s=0.2):
+            said.append(message)
+    host_lease.acquire("run_smoke mine", scan=lambda: [], log=log)
+    assert host_lease.holds() and any("dead holder" in m for m in said)
+
+
+def test_a_clock_that_was_set_back_stops_no_turn(lease, other):
+    now = time.time()
+    host_lease._write_record(host_lease.turn_path(), {"at": now + 7200})
+    merge, mine = _ticket(other, gate=True, priority=0), _ticket(other, age=1900)
+    assert host_lease._has_turn(mine, [merge, mine], now)
+
+
+def test_a_merge_stands_in_the_line_while_a_timing_run_plays(lease, other, monkeypatch, tmp_path):
+    """It waited for the quiet lease outside the line: no lane saw it, and the lanes in the line went first when the timing run ended."""
+    now = time.time()
+    monkeypatch.setenv("MC2_QUIET_LEASE_PATH", str(tmp_path / "quiet.json"))
+    (tmp_path / "quiet.json").write_text(json.dumps({"id": "q", "pid": other["pid"], "tag": "4k", "acquired": now, "expires": now + 99, "deadline": now + 99}))
+    host_lease._write_record(lease, {**other, "label": "profile-4k XTX timing", "exclusive": True, "since": now, "slot": 0})
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    gate = _own_tickets(monkeypatch, "gate")
+    with pytest.raises(host_lease.HostLeaseBusy, match="held by profile-4k"):
+        host_lease.acquire("save row", timeout_s=0.3, **QUIET)
+    assert gate and all(gate)
+
+
+# ---------------------------------------------------------------- a batch that ended under a run, and the exit code
+
+def _in_batch(monkeypatch):
+    host_lease.hold("lane-chain", 60, timeout_s=30, log=lambda m: None)
+    monkeypatch.setenv(host_lease.BATCH_ENV, "lane-chain")
+    host_lease.ensure_held("nofocus run_smoke.py", log=lambda m: None)
+    assert host_lease.lost_lease() == ""
+
+
+def test_a_run_inside_a_batch_learns_that_the_batch_ended_under_it(lease, monkeypatch):
+    """At its limit a batch gives the card to the next run while a member's game plays on, and that member reported PASS."""
+    _in_batch(monkeypatch)
+    host_lease.release_batch("lane-chain")
+    assert "lane-chain" in host_lease.lost_lease()
+    host_lease.release()
+    assert host_lease.lost_lease() == ""
+
+
+def test_a_batch_that_ended_before_the_launch_is_an_environment_red_not_a_crash(lease, monkeypatch):
+    _in_batch(monkeypatch)
+    host_lease.release_batch("lane-chain")
+    monkeypatch.setattr(host_lease, "_folders_held_here", lambda: ["A:/x"])
+    with pytest.raises(host_lease.HostLeaseBusy, match="host game lease"):
+        host_lease.ensure_held("nofocus run_smoke.py", log=lambda m: None)
+
+
+def test_the_holder_of_a_batch_outlives_a_heartbeat_that_cannot_be_written(lease, monkeypatch):
+    """A disk that was full for one moment ended the batch, and the card went to somebody else beside the member's game."""
+    monkeypatch.setattr(host_lease, "HEARTBEAT_INTERVAL_S", 0.0)
+    real, beats = host_lease._write_record, []
+
+    def write(path, rec):
+        if path == lease and (host_lease._read(lease) or {}).get("batch"):
+            beats.append(1)
+            if len(beats) == 1:
+                raise OSError(28, "No space left on device")
+        real(path, rec)
+    monkeypatch.setattr(host_lease, "_write_record", write)
+
+    def sleep(_):
+        if len(beats) >= 2:
+            host_lease.release_batch("t")
+    assert host_lease.holder_loop("t", 30, sleep=sleep, log=lambda m: None, timeout_s=5) == 0
+    assert len(beats) >= 2
+
+
+TOOL = ("import sys; sys.path.insert(0, sys.argv[1]); from scripts.smoke_lib import nofocus, host_lease as h\n"
+        "h.ensure_held('nofocus soak.py', log=lambda m: None)\n"
+        "print('held', flush=True); sys.stdin.readline(); sys.exit(int(sys.argv[2]))\n")
+
+
+@pytest.mark.parametrize("taken, rc, off, want", [(True, 0, "", 8), (True, 1, "", 8), (False, 0, "", 0), (False, 1, "", 1), (True, 0, "checks", 0)])
+def test_no_tool_ends_as_a_pass_when_the_card_was_taken_from_its_game(lease, taken, rc, off, want):
+    """Some thirty tools start games; all but run_smoke printed VOID and kept their exit code."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import merge_gate
+    if off:
+        (lease.parent / "ops" / "LAUNCH-QUEUE-OFF").write_text(off, encoding="utf-8")
+    p = subprocess.Popen([sys.executable, "-c", TOOL, ROOT, str(rc)], **console_child.child_kwargs(
+        redirected=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+    gate = None
+    try:
+        assert p.stdout.readline().strip() == "held"
+        if taken:
+            _held_for(lease, 193)
+            gate = gate_takes_it()
+        _, err = p.communicate("\n", timeout=30)
+    finally:
+        if gate:
+            gate.communicate(timeout=20)
+    assert p.returncode == want, err
+    if want == 8:
+        assert merge_gate.infra_status(8, err) == "INFRA (8): [runner] VOID: "
+
+
+def test_a_tool_that_lost_the_card_after_its_game_had_ended_keeps_its_verdict():
+    """It still holds the card while it compares pictures, and the merge takes it then: its game played alone."""
+    now = time.time()
+    held, note = {"launched": now - 100}, {"at": now, "why": "x", "game": False}
+    assert not host_lease._beside(held, note)
+    assert host_lease._beside(held, dict(note, game=True)) and host_lease._beside(held, dict(note, game=None))
+    assert host_lease._beside(held, None)                               # an older checkout leaves no word
+    assert host_lease._beside({"launched": now - 1}, note)              # the game was just being started
+    assert not host_lease._beside({"launched": False}, dict(note, game=True))  # it never started one
+    assert host_lease._beside({"launched": None}, None)                 # nobody knows: a tool that takes the card itself and starts something else
+
+
+def test_two_runs_that_start_a_new_history_file_at_once_lose_nothing(lease, monkeypatch):
+    path = lease.parent / "ops" / "state" / "launch-history.jsonl"
+    path.parent.mkdir()
+    monkeypatch.setattr(launch_queue, "HISTORY_MAX", 10)
+    monkeypatch.setattr(launch_queue.time, "strftime", lambda *a: "20261222-060000")
+    for n in range(3):
+        launch_queue.record({"id": str(n), "reason": "long enough"})
+    kept = [json.loads(ln)["id"] for f in path.parent.glob("launch-history*.jsonl") for ln in f.read_text(encoding="utf-8").splitlines()]
+    assert sorted(kept) == ["0", "1", "2"]
+
+    def gone(a, b):
+        raise FileNotFoundError(2, "the other run was faster")
+    monkeypatch.setattr(launch_queue.os, "replace", gone)
+    monkeypatch.setattr(launch_queue.os, "rename", gone)
+    launch_queue.record({"id": "3"})
+    assert '"3"' in path.read_text(encoding="utf-8")
