@@ -29,8 +29,8 @@ def test_swash_is_thin_and_always_on():
 
 
 def _swash_block():
-    m = re.search(r"if \(coastWeight > 0\.0\) \{(.*?)\n            if \(wv != 0", WATER, re.S)
-    assert m, "thin swash block (if (coastWeight > 0.0) ... if (wv != 0) not found"
+    m = re.search(r"if \(coastWeight > 0\.0\) \{(.*?)\n            if \(wv >= 3 && shorelineLook == 1", WATER, re.S)
+    assert m, "thin swash block (if (coastWeight > 0.0) ... if (wv >= 3 && ...) not found"
     return m.group(1)
 
 

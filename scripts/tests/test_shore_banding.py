@@ -37,4 +37,17 @@ def test_capture_shore_profile_has_no_bands():
     x0, y0, x1, y1 = (int(v) for v in os.environ["MC2_SHORE_BANDING_LINE"].split(","))
     n = max(abs(x1 - x0), abs(y1 - y0))
     lum = [img.getpixel((round(x0 + (x1 - x0) * i / n), round(y0 + (y1 - y0) * i / n))) for i in range(n + 1)]
-    assert reversals(lum) <= 1, f"shore profile bands: {reversals(lum)} reversals"
+    prominence = float(os.environ.get("MC2_SHORE_BANDING_PROMINENCE", "12"))   # WATER-MOTION-S1 proof runs it at 5
+    limit = int(os.environ.get("MC2_SHORE_BANDING_MAX", "1"))
+    assert reversals(lum, prominence) <= limit, f"shore profile bands: {reversals(lum, prominence)} reversals at prominence {prominence}"
+
+
+def test_swell_values_3_4_take_no_phase_from_shore_distance():
+    """MC2_WATER_SHORE_VARIETY 3/4: the crest train (phase from shoreDistance) stays value-1 only; the surf front reads the swell phase."""
+    import re
+    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "shaders", "vulkan", "water_geom.frag.slang"), encoding="utf-8").read()
+    assert re.search(r"if \(wv == 1 && kLowWater == 0 && shorelineLook == 1 && debugMode != 3 && coastWeight > 0\.0", src), "crest train must stay value 1 only"
+    m = re.search(r"if \(wv >= 3 && shorelineLook == 1 && coastNight < 0\.5\) \{(.*?)\} else if \(wv != 0", src, re.S)
+    assert m, "wv >= 3 surf block not found"
+    assert "frac(surf.x / 6.2831853)" in m.group(1), "the surf front must come from the swell phase"
+    assert not re.search(r"(sin|cos)\([^;]*shoreDistance", m.group(1)), "no wave phase may depend on shoreDistance"
