@@ -203,7 +203,7 @@
           "name": "stamps",
           "offset": 0,
           "row_major": false,
-          "type": "_4413"
+          "type": "_3888"
         },
         {
           "array": [],
@@ -212,7 +212,7 @@
           "name": "counts",
           "offset": 4096,
           "row_major": false,
-          "type": "_4417"
+          "type": "_3892"
         },
         {
           "array": [],
@@ -221,7 +221,7 @@
           "name": "indices",
           "offset": 8192,
           "row_major": false,
-          "type": "_4420"
+          "type": "_3895"
         }
       ],
       "name": "reactiveBuffer",
@@ -335,7 +335,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_9014"
+          "type": "_9370"
         }
       ],
       "name": "poolLights",
@@ -392,7 +392,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_7031"
+          "type": "_7332"
         }
       ],
       "name": "sunRows",
@@ -810,7 +810,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_5833"
+          "type": "_6134"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1843,7 +1843,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_3722"
+          "type": "_5067"
         },
         {
           "array": [],
@@ -1879,7 +1879,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_3725"
+          "type": "_5070"
         },
         {
           "array": [],
