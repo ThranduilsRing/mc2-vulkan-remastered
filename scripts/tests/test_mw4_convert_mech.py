@@ -1,0 +1,125 @@
+"""mw4_convert mech emitter on a synthetic, asymmetric rig: baked rest rotations, pivots, winding, foot slide."""
+from __future__ import annotations
+
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT), str(Path(__file__).resolve().parent)]
+from test_mw4_convert_readers import build_vbd  # noqa: E402
+from tools.mw4_convert import armature, erf, mech, vbd  # noqa: E402
+
+BS = chr(92)
+HOST = [("joint_root", "None", (0, 25, 5)), ("joint_hip", "joint_root", (0, 25, 5)), ("ca_hip", "joint_hip", (0, 25, 5)),
+        ("joint_luleg", "joint_hip", (-4, 24, 8)), ("ca_luleg", "joint_luleg", (-4, 24, 8)),
+        ("joint_ruleg", "joint_hip", (4, 24, 8)), ("dust_lfoot", "ca_luleg", (-4, 1, 8)),
+        ("weapon_leftarm", "ca_hip", (-9, 30, 5)), ("sparks_left", "ca_hip", (-2, 26, 5))]
+
+
+def host_nodes():
+    at = {n: np.array(p, float) for n, _, p in HOST}
+    return [{"id": n, "parent": p, "pivot": list(at[n]), "relative_pivot": list(at[n] - at.get(p, 0))} for n, p, _ in HOST]
+
+
+def rig():
+    """Left upper leg turned 90 degrees about Y in its rest pose; the site sits left, high and in front."""
+    a = armature.Armature("m", "joint_world")
+
+    def add(name, parent, rot, t):
+        m = np.c_[np.array(rot, float), np.array(t, float)]
+        a.joints[name] = armature.Joint(name, parent, tuple(m.ravel()))
+    one = np.eye(3)
+    add("joint_world", "", one, (0, 0, 0))
+    add("joint_hip", "joint_world", one, (0, 5, -1))
+    add("joint_luleg", "joint_hip", [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], (0.5, 0, 0))
+    add("joint_ruleg", "joint_hip", one, (-0.5, 0, 0))
+    a.sites["joint_hip"] = [armature.Site("site_lmissileport", (0, 0, 0), (2, 3, 4))]
+    return a
+
+
+V = np.array([(1, 0, 0), (0, 1, 0), (0, 0, 3), (0, 0, 0)], float)
+F = np.array([(0, 1, 2), (0, 2, 3)])
+
+
+def shape(texture="@skin"):
+    n = np.cross(V[1] - V[0], V[2] - V[0])
+    n /= np.linalg.norm(n)
+    p = erf.Prim(erf.CLS_MECH, tuple(V.ravel()), tuple(np.zeros(8)), texture, bytes(F.ravel().tolist()), (), tuple(np.tile(n, 4)))
+    return erf.Shape(levels=[(0.0, 1.0, [p])])
+
+
+def test_asymmetric_part_lands_in_place_with_its_rest_rotation_baked():
+    arm, nodes = rig(), host_nodes()
+    pivots, fit = mech.new_pivots(nodes, arm)
+    assert fit.k == pytest.approx(24 / 5)
+    assert pivots["joint_luleg"] == pytest.approx((-0.5 * 4.8, 24, 8))  # left is -x in the MC2 shape frame
+    assert pivots["joint_root"] == pytest.approx((0, 25, 5))  # the clips place the root
+    assert pivots["weapon_leftarm"] == pytest.approx((-2 * 4.8, 24 + 3 * 4.8, 8 - 4 * 4.8))  # front is -z
+    assert pivots["sparks_left"] - pivots["ca_hip"] == pytest.approx((-2, 1, 0))
+    meshes = mech.place({"luleg": shape()}, arm, fit, pivots, 0, "@skin")
+    doc, blob = mech.glb(nodes, pivots, meshes, "m", b"png")
+    parent = {c: i for i, n in enumerate(doc["nodes"]) for c in n.get("children", [])}
+    i = next(k for k, n in enumerate(doc["nodes"]) if n["name"] == "ca_luleg")
+    prim = doc["meshes"][doc["nodes"][i]["mesh"]]["primitives"][0]
+
+    def read(ac, dtype, width):
+        ac = doc["accessors"][ac]
+        return np.frombuffer(blob, dtype, ac["count"], doc["bufferViews"][ac["bufferView"]]["byteOffset"]) if width == 1 else \
+            np.frombuffer(blob, dtype, ac["count"] * width, doc["bufferViews"][ac["bufferView"]]["byteOffset"]).reshape(-1, width)
+    pos = read(prim["attributes"]["POSITION"], "<f4", 3).astype(float)
+    while i is not None:
+        pos = pos + doc["nodes"][i]["translation"]
+        i = parent.get(i)
+    # by hand: rest rotation maps (x, y, z) to (z, y, -x), then the joint sits at (0.5, 5, -1) metres
+    want = [mech.turn((z + 0.5, y + 5, -x - 1)) for x, y, z in V]
+    want = [(w[0] * 4.8, (w[1] - 5) * 4.8 + 24, (w[2] - 1) * 4.8 + 8) for w in want]
+    assert pos * (-1, -1, 1) == pytest.approx(np.array(want), abs=1e-4)
+    nrm = read(prim["attributes"]["NORMAL"], "<f4", 3)
+    tri = read(prim["indices"], "<u2", 1).reshape(-1, 3)
+    face = np.cross(pos[tri[0][1]] - pos[tri[0][0]], pos[tri[0][2]] - pos[tri[0][0]])
+    assert face @ nrm[0] > 0
+    helpers = {n["name"] for n in doc["nodes"] if n.get("extras", {}).get("mc2_helper")}
+    assert helpers == {n for n, _, _ in HOST} - {"ca_luleg"}
+
+
+def test_only_faces_with_the_skin_are_taken():
+    assert mech.part_mesh(shape("@team"), 0, "@skin") is None
+    assert mech.skin_of({"a": shape("@Skin"), "b": shape("@skin")}) == "@skin"
+
+
+def test_encrypted_and_missing_parts_refused():
+    name = "mechs" + BS + "m" + BS + "m3_hip.erf"
+    with pytest.raises(mech.MechError, match="encrypted"):
+        mech.read_parts(vbd.Vbd(build_vbd([(name, b"mektek" + bytes(20), 26)])), "m")
+    with pytest.raises(mech.MechError, match="lacks parts"):
+        mech.read_parts(vbd.Vbd(build_vbd([("x", b"y", 1)])), "m")
+
+
+def test_foot_slide_is_the_speed_difference_of_the_planted_foot():
+    nodes = [{"id": n, "parent": "None", "pivot": [0, 0, 0], "relative_pivot": [0, 0, 0]} for n in ("l", "r")]
+    pivots = {"l": np.zeros(3), "r": np.zeros(3)}
+    step = 12.0 * 5.01 / 30  # 12 m/s backward
+    # the right foot swings back in the air after frame 5
+    track = {"l": [(0, 0, step * f) for f in range(11)], "r": [(0, 0 if f <= 5 else 9, step * min(f, 5) * 1.0) for f in range(11)]}
+    clip = {k: {"frames": 11, "quats": None, "pos": v} for k, v in track.items()}
+    feet = {k: {k: np.array([(0, 0, 0), (0, 1, 2)], float)} for k in "lr"}
+    slide, planted, span = mech.foot_slide(clip, nodes, pivots, {"l": feet["l"]}, 12.0)
+    assert (slide, planted, span) == pytest.approx((0, 1, 0), abs=1e-9)
+    assert mech.foot_slide(clip, nodes, pivots, {"l": feet["l"]}, 9.0)[0] == pytest.approx(3.0)
+    assert mech.foot_slide(clip, nodes, pivots, feet, 12.0)[0] > 1  # the lift-off frame counts
+    with pytest.raises(mech.MechError):
+        mech.foot_slide(clip, nodes, pivots, {"l": {}}, 12.0)
+
+
+def test_shape_vertices_reads_the_stock_layout():
+    def cstr(s):
+        return s.encode().ljust(25, b"\0")
+    v = struct.pack("<6fI", 1, 2, 3, 0, 1, 0, 0)
+    node = struct.pack("<ii", 1, 1) + v + struct.pack("<ii", 0, 0) + bytes(24) + cstr("ca_hip") + cstr("None")
+    helper = struct.pack("<i", 0) + bytes(24) + cstr("joint_root") + cstr("None")
+    out = mech.shape_vertices(struct.pack("<iii", 7, 2, 0) + helper + node)
+    assert list(out) == ["ca_hip"] and out["ca_hip"].tolist() == [[1, 2, 3]]
