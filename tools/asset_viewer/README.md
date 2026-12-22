@@ -26,7 +26,7 @@ a small offscreen layer (textures RGBA8/BC7, targets, one-draw-per-descriptor-se
 ## Build
 
 `mc2_asset_viewer` is part of the normal build; the dependencies (SDL3 through vcpkg,
-everything else vendored) are described in [BUILD-WIN.md](../../BUILD-WIN.md).
+everything else vendored) are described in [BUILD-WIN.md](../../docs/BUILD-WIN.md).
 
 ```bat
 py -3 scripts/configure_ninja.py --no-compile-cache --build    # builds mc2 and mc2_asset_viewer

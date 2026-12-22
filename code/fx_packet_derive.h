@@ -5,6 +5,8 @@
 #include "../GameOS/gameos/beam_vfx.h"
 #include "math/glm_config.h"
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace mc2::fx_packet {
@@ -58,6 +60,35 @@ inline unsigned beamPayload(std::string_view texture, float startUV, float unitL
 // Seconds a salvo's bolt flies launch -> aim: a missile bolt travels at twice the type's velocity; the packet clamps it to the ripple-fire range.
 inline float missileFlightSeconds(const glm::vec3& launch, const glm::vec3& aim, float velocity) {
     return std::clamp(glm::length(aim - launch) / std::max(2.0f * velocity, 1.0f), 0.3f, 20.0f);
+}
+
+// One missile bolt as the salvo grouping sees it.
+struct SalvoMember {
+    int kind = -1;
+    glm::vec3 aim{0.0f};
+    uint32_t shooter = 0;
+    uint32_t watchId = 0;
+    int packetRockets = 1;   // the launcher's rack size, carried by every packet; the sibling bolts ARE the rockets, so it is not a multiplier
+};
+struct SalvoSlot { int count = 1; int firstRocket = 0; };
+// Each simulation bolt is one rocket. Rocket count of the salvo `self` belongs to and the index of its first rocket (bolts ripple in watch id order).
+inline SalvoSlot salvoSlot(const SalvoMember& self, const SalvoMember* all, size_t n, int maxRockets) {
+    int siblings = 0, before = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const SalvoMember& other = all[i];
+        if (other.kind != self.kind || other.aim != self.aim || other.shooter != self.shooter) continue;
+        ++siblings;
+        if (other.watchId < self.watchId) ++before;
+    }
+    SalvoSlot slot;
+    slot.count = std::min(siblings, maxRockets);
+    slot.firstRocket = std::min(before, slot.count - 1);
+    return slot;
+}
+
+// Whether a missile bolt draws its salvo this frame (flying, or fading its trail after the hit).
+inline bool drawsSalvoModels(bool hasModels, bool /*hitTarget*/, float /*landed*/) {
+    return hasModels;   // the draw skips the bodies once landed and keeps fading the trail
 }
 
 }  // namespace mc2::fx_packet

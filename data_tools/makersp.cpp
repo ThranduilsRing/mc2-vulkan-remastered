@@ -1,127 +1,65 @@
-#include <queue>
-#include "gameos.hpp"
-#include "toolos.hpp"
+#include "platform_windows.h"
 
-#include "mclib.h"
-#include <stdio.h>
-
-
-// NS3: systemHeap defined in mclib/heap.cpp (engine boundary).
-// NS3: fastFiles/numFastFiles/maxFastFiles defined in mclib/fastfile.cpp (engine boundary).
-
-void usage(char** argv) {
-    printf("%s -rsp rsp_file -p <base_path> -w <wildcard> [ -w wildcard ... ] \n", argv[0]);
-}
-
-int gen_rsp(const char* prefix_path, std::queue<const char*>& wildcards, const char* rsp_file) {
-
-
-    if(!prefix_path || !rsp_file)
-        return -1;
-
-    size_t num_files2pack = 0;
-
-	size_t prefix_path_len = strlen(prefix_path);
-	size_t prefix_len = prefix_path_len + 1 + 1; // for '/' and '\0'
-
-	char* prefix = new char[prefix_len];
-
-	if (prefix_path[prefix_path_len - 1] != PATH_SEPARATOR_AS_CHAR) {
-		S_snprintf(prefix, prefix_len, "%s/", prefix_path);
-	}
-	else {
-		strncpy(prefix, prefix_path, prefix_len);
-	}
-
-	char* findString = nullptr;
-
-	FILE* fh = fopen(rsp_file, "w");
-	if (!fh) {
-		STOP(("Cannot open file: \'%s\'\n", rsp_file));
-		return -1;
-	}
-
-	while(!wildcards.empty()) {
-
-		const char* cur_wildcard = wildcards.front();
-		gosASSERT(cur_wildcard);
-
-		wildcards.pop();
-
-		SPEW(("Processing wildcard: ", "%s\n", cur_wildcard));
-
-		char wildcard_dir[1024] = { 0 };
-		_splitpath(cur_wildcard, nullptr, wildcard_dir, nullptr, nullptr);
-
-		char* cur_search_path = new char[strlen(prefix) + strlen(PATH_SEPARATOR) + strlen(cur_wildcard) + 1];
-		sprintf(cur_search_path, "%s%s", prefix, cur_wildcard);
-
-		WIN32_FIND_DATA	findResult;
-		HANDLE searchHandle = FindFirstFile(cur_search_path, &findResult);
-		if (searchHandle != INVALID_HANDLE_VALUE)
-		{
-			do
-			{
-				if ((findResult.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
-				{
-                    // +1 for \n
-					char* filename = new char[strlen(findResult.cFileName) + strlen(wildcard_dir) + 1 + 1];
-					sprintf(filename, "%s%s\n", wildcard_dir, findResult.cFileName);
-					SPEW(("\t", "%s\n", filename));
-					num_files2pack++;
-
-					fwrite(filename, strlen(filename), 1, fh);
-
-                    // TODO: reuse buffer for filenames
-                    delete[] filename;
-				}
-			} while (FindNextFile(searchHandle, &findResult) != 0);
-
-			FindClose(searchHandle);
-		}
-
-		delete[] cur_search_path;
-	}
-
-	fclose(fh);
-
-    delete[] prefix;
-
-    return 0;
-}
-
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string_view>
+#include <vector>
 
 int main(int argc, char** argv)
 {
+    std::filesystem::path base;
+    std::filesystem::path response;
+    std::vector<std::string_view> patterns;
 
-    if(argc < 3) {
-        usage(argv);
-        return 1;
+    for (int index = 1; index + 1 < argc; index += 2)
+    {
+        const std::string_view flag = argv[index];
+        const std::string_view value = argv[index + 1];
+        if (flag == "-p")
+            base = value;
+        else if (flag == "-rsp")
+            response = value;
+        else if (flag == "-w")
+            patterns.push_back(value);
+        else
+            return -1;
     }
 
-
-	const char* base_path = nullptr;
-    std::queue<const char*> wildcards;
-    const char* rsp_file = nullptr;
-
-    for(int i=1;i<argc;++i) {
-
-        if(0 == strcmp(argv[i], "-p") && i+1 < argc) {
-           base_path = argv[i+1];
-           ++i;
-        }
-
-        if(0 == strcmp(argv[i], "-w") && i+1 < argc) {
-           wildcards.push(argv[i+1]);
-           ++i;
-        }
-
-        if(0 == strcmp(argv[i], "-rsp") && i+1 < argc) {
-           rsp_file = argv[i+1];
-           ++i;
-        }
+    if (argc % 2 == 0 || base.empty() || response.empty() || patterns.empty())
+    {
+        std::printf("Usage: %s -rsp <file> -p <directory> -w <pattern> [-w <pattern> ...]\n", argv[0]);
+        return -1;
     }
 
-    return gen_rsp(base_path, wildcards, rsp_file);
+    std::ofstream list(response);
+    if (!list)
+    {
+        std::fprintf(stderr, "Cannot write response file: %s\n", response.string().c_str());
+        return -1;
+    }
+
+    for (const auto pattern : patterns)
+    {
+        const auto separator = pattern.find_last_of("/\\");
+        const auto relativeDirectory = separator == std::string_view::npos
+            ? std::string_view{} : pattern.substr(0, separator + 1);
+        const auto search = (base / pattern).string();
+
+        WIN32_FIND_DATAA match{};
+        const HANDLE files = FindFirstFileA(search.c_str(), &match);
+        if (files == INVALID_HANDLE_VALUE)
+            continue;
+
+        do
+        {
+            if ((match.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+                list << relativeDirectory << match.cFileName << '\n';
+        }
+        while (FindNextFileA(files, &match));
+        FindClose(files);
+    }
+
+    list.close();
+    return list ? 0 : -1;
 }
-

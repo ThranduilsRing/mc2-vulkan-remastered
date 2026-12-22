@@ -8,5 +8,7 @@ struct Mc2GroundLightingFrame {
     std::array<uint32_t, 4> offsets{}; // terrain UBO, light pool, grid headers/indices
     uint64_t revision = 0;             // changes whenever the terrain rewrites a binding of `set` (keys the consumers' copies)
     bool visualWaterEligible = false; // uploaded terrain UBO, including GPU bake readiness
+    VkImageView fogHeightView = VK_NULL_HANDLE; // full-size height snapshot paired with set binding 1
+    uint64_t fogHeightVersion = 0;
 };
 std::optional<Mc2GroundLightingFrame> mc2_vk_ground_lighting_frame();

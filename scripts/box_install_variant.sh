@@ -44,8 +44,8 @@ PY
 mods)
     m="$R/mods/Sample_Mixed"
     mkdir -p "$m/Data/Objects"
-    cp "$S/examples/mods/sample_new_variant/data/objects/atlas.csv" "$m/Data/Objects/ATLAS.CSV"
-    sed 's/"sample_new_variant"/"Sample_Mixed"/' "$S/examples/mods/sample_new_variant/mod.json" > "$m/mod.json"
+    cp "$S/mods/examples/sample_new_variant/data/objects/atlas.csv" "$m/Data/Objects/ATLAS.CSV"
+    sed 's/"sample_new_variant"/"Sample_Mixed"/' "$S/mods/examples/sample_new_variant/mod.json" > "$m/mod.json"
     export MC2_ACTIVE_MOD=Sample_Mixed
     ;;
 empty)

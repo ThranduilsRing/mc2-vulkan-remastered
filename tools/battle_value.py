@@ -441,7 +441,7 @@ def generate(stock, object_pak, output):
     for row, u in zip(unit_rows, mechs):
         row["purchasable"] = u["stem"] in referenced
     rare = set()
-    for f in sorted((ROOT / "examples/mods/core_unlocks").glob("data/defs/equipment/**/equipmentdef.fit")):
+    for f in sorted((ROOT / "mods/examples/core_unlocks").glob("data/defs/equipment/**/equipmentdef.fit")):
         raw = f.read_bytes()
         provenance[str(f.relative_to(ROOT))] = hashlib.sha256(raw).hexdigest()
         rare.add(fit_sections(raw)["equipment"]["legacymasterid"])

@@ -10,6 +10,10 @@ py -3 tools/toy_scene/measure.py --target game --install G:/mc2-installs/<lane> 
 py -3 tools/toy_scene/measure.py --ab base hex_off --repeat 3         # A B A B A B, delta with noise bounds
 py -3 tools/toy_scene/measure.py --watch                              # one toy kept open: save a shader, the next window prints its ms
 ```
+Per-pass report (PERF-17.1 done test: shadows, post, water within 15% on the bookmark set inland_low, close, inland_mid, shore_low):
+`py -3 tools/toy_scene/toy_cost.py --commands --install <install>` prints the two measure.py runs; `toy_cost.py game.json toy.json --optional water --md toy_cost.md`
+gates each pass on its cost (the ms its own toggle removes: shadows_off, post_off, water_refl_off) and prints the absolute base ms as INFO only.
+
 Toggles: shader text patches (`detail_off`, `hex_off`, `pom_off`, `albedo_only`, `shadows_off`; compiled with the build's glslang + spirv-opt flags into a
 private SPIR-V copy selected through `MC2_VULKAN_SPV_DIR`, the shipped shaders are never touched), options (`rt_sun_off`, `rt_tree_off`, `ground_ao_off`,
 `aniso0`, `water_refl_off`, `water_detail_off`, `post_off`) through `MC2_OPTIONS_OVERRIDE`, `opt:Key=Value`, `ENV:NAME=VALUE`. A game run needs
@@ -38,6 +42,41 @@ cost scale, not a look match: the game view is a letterboxed band (the mission's
 | shore_low | water_refl_off / water_detail_off | 5.902 | -0.233 / -0.127 | 4.274 | +0.013 / -0.003 | - | not measurable |
 
 Game run to run noise on the base pass: 3.905 vs 3.965 (1.5%). Raw JSON and the per-scope diff were kept under G:/mc2-proofs/toy-cost-1.
+
+## Shoreline parity (PERF-17.1 slice 5)
+
+The old toy `shore_low` used a synthetic 64-world-unit grid and yaw 200. The normal static-shadow feed in
+`tools/toy_scene/main.cpp` publishes heights and casters only on its 128-world-unit grid, so that shoreline never supplied
+a static bake. The cost commands now read the mission patch at the game bookmark and yaw, from the same install.
+The 49-vertex patch size is chosen so the patch stays inside the stock mission grid at the shore center; this was not
+confirmed by a toy run in this slice. measure.py fails loudly if the mission terrain does not load at shore_low, so a run cannot
+silently fall back to the synthetic scene.
+
+Measured rerun (RTX 2070 SUPER, 1080p game size, toy pixel scale 1.6, HEAD e4b80ce407, mc2_01 install A:/mc2-seed/slot07; one run per variant;
+[e4b80ce407, MEASURED], raw: E:/mc2-live/proofs/perf-17-1-rerun/{game,toy}.json, report toy_cost.md). A toy exe built before the engine moved
+crashes (0xC0000005) at every pose: rebuild `mc2_toy_scene` (`py -3 scripts/ninja_build.py mc2_toy_scene`) before a measure run.
+
+| pass (toggle) | inland_low | close | inland_mid | shore_low | verdict |
+| --- | --- | --- | --- | --- | --- |
+| post (post_off, post group), toy/game | 1.01 | 1.19 | 0.93 | 1.65 (-0.089 vs -0.054 ms, inside the 0.05 ms floor) | PASS |
+| shadows (shadows_off, terrain pass), toy/game | 0.85 | 1.34 | 1.04 | 1.02 | FAIL at close only |
+| shadows (shadow group) | no signal | no signal | no signal | no signal | NO SIGNAL both sides |
+| water (water_refl_off, water group), toy/game | no signal | no signal | no signal | no signal (base 0.349 toy vs 0.238 game) | exception below |
+
+Shadows root cause: `shadows_off` only patches the terrain shader's shadow term, so the shadow-map pass (the "shadow" group, 0.11-0.23 ms game, 0.09-0.17
+toy) never moves under it on either side; the gate has nothing to compare there. The terrain-side saving matches at 3 of 4 poses; `close` is 1.34x (toy -0.438
+vs game -0.328 ms) because the toy terrain base is 1.81x the game's there (toy 0.942 vs game 0.521 ms: the toy draws a full bare patch where the game's view is
+letterboxed). Not fixed: the missing piece is a toggle that disables the shadow-map pass itself (a game-side option), not a toy input.
+
+Water: the toy's water pass now costs 0.349 ms at shore_low against the game's 0.238 (1.47x; slice 4 had 0.022 vs 0.310), but neither side's
+`water_refl_off` removes measurable time (-0.009 toy, -0.017 game), so the cost gate has no signal. The toy log still prints
+`hdri DUMMY import` and `shore import: height=DUMMY mask=DUMMY versions=0/0`.
+
+Water remains a named exception. `PatchWater::load` reads the mission's terrain and FIT water settings. The toy
+`runPatch` feed still lacks the mission's high-resolution shore height and mask fields, the HDRI generation,
+and the corresponding coast-derived wave-packet input. It can render water from its local recipes and fallbacks.
+The earlier slice 4 `shore_low` water measurement was 0.022 ms toy vs 0.310 ms game. That result predates the
+mission patch change. Water remains visible in the report with its measured verdict when both sides supply timings.
 
 ## What does not match, and why
 

@@ -51,6 +51,7 @@ struct Semaphore { void operator()(VkDevice d, VkSemaphore h) const { vkDestroyS
 struct RawImage { void operator()(VkDevice d, VkImage h) const { vkDestroyImage(d, h, nullptr); } };
 struct DeviceMemory { void operator()(VkDevice d, VkDeviceMemory h) const { infra::release(reinterpret_cast<uint64_t>(h)); vkFreeMemory(d, h, nullptr); } };
 struct RawBuffer { void operator()(VkDevice d, VkBuffer h) const { vkDestroyBuffer(d, h, nullptr); } };
+struct BufferView { void operator()(VkDevice d, VkBufferView h) const { vkDestroyBufferView(d, h, nullptr); } };
 struct Swapchain { void operator()(VkDevice d, VkSwapchainKHR h) const { infra::release(reinterpret_cast<uint64_t>(h)); vkDestroySwapchainKHR(d, h, nullptr); } };
 struct AccelStruct { void operator()(VkDevice d, VkAccelerationStructureKHR h) const { vkDestroyAccelerationStructureKHR(d, h, nullptr); } };
 struct Surface { void operator()(VkInstance i, VkSurfaceKHR h) const { vkDestroySurfaceKHR(i, h, nullptr); } };
@@ -58,6 +59,7 @@ struct Surface { void operator()(VkInstance i, VkSurfaceKHR h) const { vkDestroy
 
 template <class Handle, class Release> using DeviceOwned = mc2::OwnedHandle<Handle, VkDevice, Release>;
 using OwnedImageView = DeviceOwned<VkImageView, release::ImageView>;
+using OwnedBufferView = DeviceOwned<VkBufferView, release::BufferView>;
 using OwnedSampler = DeviceOwned<VkSampler, release::Sampler>;
 // A stable owner token survives a reload; get() resolves the current pipeline under the publish lock.
 // Old Vulkan handles can then be retired immediately without risking handle reuse or double destruction.

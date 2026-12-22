@@ -22,7 +22,7 @@ def make_set(tmp, base_mb=3, camp_mb=5):
     return tmp
 
 
-def render(tmp, template=REPO / "INSTALL.txt"):
+def render(tmp, template=REPO / "release" / "INSTALL.txt"):
     out = tmp / "out.txt"
     rz.write_install_guide(tmp, template, out)
     return out.read_text(encoding="utf-8")
@@ -38,7 +38,7 @@ def test_template_renders_ascii_with_real_figures(tmp_path):
 
 
 def test_wording_fixes_are_present():
-    t = (REPO / "INSTALL.txt").read_text(encoding="utf-8")
+    t = (REPO / "release" / "INSTALL.txt").read_text(encoding="utf-8")
     assert t.index('Click "More info"') < t.index('Click "Run anyway"')
     assert "Do not start the game until every zip has finished extracting" in t
     assert "-Force" in t and "overwrite the licence files" in t

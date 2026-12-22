@@ -11,6 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from time import time as wall_clock
 from typing import List, Optional
 
 from . import nofocus, stall, vk_validation
@@ -266,6 +267,8 @@ class RunResult:
     exit_code: int
     walltime_s: float
     killed_by_timeout: bool = False
+    spawned_at: Optional[float] = None  # epoch seconds, for the launch history
+    exited_at: Optional[float] = None
 
 
 def _build_argv(base_exe: List[str], cfg: RunConfig) -> List[str]:
@@ -352,6 +355,7 @@ def run_one(cfg: RunConfig) -> RunResult:
     # The host-lease wait belongs to spawn, not the child's walltime budget.
     # Capture this before the reader starts so line stamps use the same clock.
     t0 = time.monotonic()
+    spawned_at = wall_clock()
 
     # Stream lines and record per-line wallclock so freeze detection can use
     # runner walltime rather than engine-emitted elapsed_ms (which is mission-
@@ -434,4 +438,4 @@ def run_one(cfg: RunConfig) -> RunResult:
                        walltime_s=walltime, killed_by_timeout=killed)
     return RunResult(summary=summary, verdict=verdict, stdout_text=stdout or "",
                      exit_code=proc.returncode, walltime_s=walltime,
-                     killed_by_timeout=killed)
+                     killed_by_timeout=killed, spawned_at=spawned_at, exited_at=spawned_at + walltime)

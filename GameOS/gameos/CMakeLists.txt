@@ -102,6 +102,7 @@ set(SOURCES ${SOURCES}
     debug_renderer.cpp
     gos_font.cpp
     gos_input.cpp
+    gos_gamepad.cpp
     asset_scale.cpp
     gpu_driven_common.cpp
     gpu_cull_record.cpp
@@ -132,15 +133,12 @@ set(SOURCES ${SOURCES}
     # Vulkan headers, always compiled -- inert on =gl/unset, byte-identical).
     render_backend_select.cpp
 
-    utils/stream.cpp
     utils/color_utils.cpp
     utils/Image.cpp
     "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
     utils/vec.cpp
     utils/timing.cpp
     ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr/miniz.c
-    utils/string_utils.cpp
-    utils/file_utils.cpp
     mc2_hitch_trace.cpp
     )
 
@@ -323,12 +321,20 @@ target_link_libraries(gameos PRIVATE rendercore sentry)
 
 # VULKAN-BACKEND-SKELETON-1: link the Vulkan loader + define MC2_VULKAN only
 # when the option is ON. gameos_editor gets the same treatment below.
+# PERF-52 ray census (queue 155): a COUNTING build. ON compiles the terrain-baked RT and ShadowResolve RT shaders with per-ray counters
+# (shaders/vulkan/include/rt_ray_census.{glsl,slang}) and the host readback/log (vk_rt_scene.cpp, binding 16 of the sun set). OFF (the default)
+# leaves every shader and the host byte-identical to a build without the census. Never time a census build.
+option(MC2_RT_RAY_CENSUS "PERF-52: ray census counters in the RT terrain / ShadowResolve shaders + VK_RT_CENSUS log (counting builds only)" OFF)
+
 function(mc2_gameos_vulkan target)
 if(MC2_VULKAN)
     # VULKAN-VOLK-LOADER-1: headers only -- volk loads vulkan-1.dll at runtime,
     # so we must NOT link the loader import lib (Vulkan::Vulkan).
     target_link_libraries(${target} PRIVATE Vulkan::Headers)
     target_compile_definitions(${target} PRIVATE MC2_VULKAN)
+    if(MC2_RT_RAY_CENSUS)
+        target_compile_definitions(${target} PRIVATE MC2_RT_RAY_CENSUS=1)
+    endif()
     # VMA configuration for every TU that includes vk_mem_alloc.h (only VMA_IMPLEMENTATION reads it; vma_impl.cpp needs dynamic).
     target_compile_definitions(${target} PRIVATE VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=1)
     # VULKAN-VMA-INTEGRATION-1: vendored header-only VMA (3rdparty/vma).
@@ -385,7 +391,7 @@ if(MC2_VULKAN)
     # VK-P9a WATER-INTEROP: bake water_geom.{vert,frag} (procedural water mesh VS +
     # base-layer FS for the first VK GEOMETRY region). SPIR-V loaded at runtime by
     # vulkan_water_island.cpp via load_spv(spv_dir()+"water_geom.*.spv").
-    # VK-P11 STATIC-PROP COLOR: bake color_prop_tier1.{vert,frag} for the in-place
+    # VK-P11 STATIC-PROP COLOR: bake color_prop_tier1.{vert,frag}.slang for the in-place
     # shared-GBuffer prop path. The retired Tier-0 color_prop shaders are no longer
     # baked or deployed.
     # VK-P10 TERRAIN TIER-1: bake terrain_tier1.{vert,frag} (LOD0 terrain co-write VS
@@ -403,62 +409,30 @@ if(MC2_VULKAN)
     # GpuParticle SSBO + untextured colored soft-blob FS). SPIR-V loaded at runtime by
     # vulkan_vfx_island.cpp via load_spv(spv_dir()+"vfx_particle.*.spv").
     # VALLEY-FOG (ground-fog-4): the valley fog banks' fragment stage
-    # is baked from shaders/vulkan/valley_fog.frag (the fullscreen triangle comes from fullscreen_tri.vert.spv, shared by every fullscreen pass).
-    set(MC2_VK_SHADER_BASENAMES fullscreen_tri edge_fog fog_oob valley_fog hzb_reduce hzb_cull color_prop_cull shadow_debug_overlay water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth legacy_shape_tier1 terrain_overlay_tier1 terrain_decal_tier1 hdri_sky cloud_shadow shoreline screen_shadow_csm screen_shadow_soften impact_decal postprocess postprocess_visual hud_color hud_tex vfx_particle)
+    # is baked from shaders/vulkan/valley_fog.frag.slang (the fullscreen triangle comes from fullscreen_tri.vert.spv, shared by every fullscreen pass).
+    # SLANG-CONVERT batch 01: fullscreen_tri, hud_color and hud_tex are Slang-produced
+    # (discovered by the *.slang glob below); their .spv output names are unchanged.
+    # SLANG-CONVERT batch 02: aa_fxaa, aa_smaa_edges, aa_smaa_weights, aa_smaa_blend,
+    # postprocess_visual and present_encode are Slang-produced the same way.
+    # SLANG-CONVERT batch 03: motion_vectors, motion_vectors_debug, shadow_debug_overlay,
+    # hdri_sky and mech_backdrop are Slang-produced the same way.
+    # SLANG-CONVERT batch 04: impact_decal, legacy_shape_tier1, edge_fog, fog_oob and
+    # cloud_shadow are Slang-produced the same way.
+    # SLANG-CONVERT batch 05: shadow_bake_bc4, shadow_bake_pcss, shadow_bake_resolve,
+    # shadow_bake_terrain_march, shadow_prop, shadow_prop_alpha and shadow_terrain_static
+    # are Slang-produced the same way.
+    # SLANG-CONVERT batch 06: hzb_reduce, hzb_cull, color_prop_cull, atmosphere_luts
+    # and volumetric_fog are Slang-produced the same way (hzb_cull opts into the
+    # spirv_1_3 wave-op profile in-source; no GLSL target-env override remains).
+    # SLANG-CONVERT batch 07: vegetation_region, vegetation_cull, vegetation_compact,
+    # vfx_vegetation, vfx_particle, vfx_indexed, vfx_vegetation_shade and
+    # vfx_vegetation_shade_rt are Slang-produced the same way (thin variant wrappers
+    # carry the VFX_INDEXED / VEGETATION_SHADE_EARLY_TESTS / MC2_RT_SUN_SHADOWS defines;
+    # the shade_rt wrapper keeps the rt_sun_shadow -allow-glsl bridge).
+    # Batches 08-11 also use the Slang glob, including every RT, preview,
+    # skirt, early-test and water reflection variant. The new fast mask is ported in S1b.
+    set(MC2_VK_SHADER_BASENAMES water_reflection_mask_fast)
     set(MC2_VK_SPV_OUTPUTS "")
-    list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt screen_shadow_rt)
-    list(APPEND MC2_VK_SHADER_BASENAMES volumetric_fog)
-    set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_rt_frag terrain_tier1)
-    set(MC2_VK_SHADER_DEFINES_terrain_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1)
-    set(MC2_VK_SHADER_SRC_ALIAS_screen_shadow_rt_frag screen_shadow_csm)
-    set(MC2_VK_SHADER_DEFINES_screen_shadow_rt_frag -DMC2_RT_SUN_SHADOWS=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES valley_fog_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_valley_fog_rt_frag valley_fog)
-    set(MC2_VK_SHADER_DEFINES_valley_fog_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    list(APPEND MC2_VK_SHADER_BASENAMES terrain_overlay_tier1_rt terrain_decal_tier1_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_terrain_overlay_tier1_rt_frag terrain_overlay_tier1)
-    set(MC2_VK_SHADER_DEFINES_terrain_overlay_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    set(MC2_VK_SHADER_SRC_ALIAS_terrain_decal_tier1_rt_frag terrain_decal_tier1)
-    set(MC2_VK_SHADER_DEFINES_terrain_decal_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    list(APPEND MC2_VK_SHADER_BASENAMES color_prop_tier1_rt water_geom_rt water_geom_early_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_color_prop_tier1_rt_frag color_prop_tier1)
-    set(MC2_VK_SHADER_DEFINES_color_prop_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    set(MC2_VK_SHADER_SRC_ALIAS_water_geom_rt_frag water_geom)
-    set(MC2_VK_SHADER_DEFINES_water_geom_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_rt_frag water_geom)
-    set(MC2_VK_SHADER_DEFINES_water_geom_early_rt_frag -DWATER_EARLY_TESTS=1 -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    list(APPEND MC2_VK_SHADER_BASENAMES water_reflection_mask water_reflection_mask_fast present_encode)
-    list(APPEND MC2_VK_SHADER_BASENAMES water_geom_early)
-    set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_frag water_geom)
-    set(MC2_VK_SHADER_DEFINES_water_geom_early_frag -DWATER_EARLY_TESTS=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES vfx_indexed)
-    set(MC2_VK_SHADER_SRC_ALIAS_vfx_indexed_vert vfx_particle)
-    set(MC2_VK_SHADER_SRC_ALIAS_vfx_indexed_frag vfx_particle)
-    set(MC2_VK_SHADER_DEFINES_vfx_indexed_vert -DVFX_INDEXED=1)
-    set(MC2_VK_SHADER_DEFINES_vfx_indexed_frag -DVFX_INDEXED=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES aa_smaa_edges aa_smaa_weights aa_smaa_blend aa_fxaa)
-    list(APPEND MC2_VK_SHADER_BASENAMES motion_vectors motion_vectors_debug)
-    list(APPEND MC2_VK_SHADER_BASENAMES vegetation_region vegetation_cull vegetation_compact vfx_vegetation)
-    list(APPEND MC2_VK_SHADER_BASENAMES vfx_vegetation_shade)
-    set(MC2_VK_SHADER_SRC_ALIAS_vfx_vegetation_shade_frag vfx_vegetation)
-    set(MC2_VK_SHADER_DEFINES_vfx_vegetation_shade_frag -DVEGETATION_SHADE_EARLY_TESTS=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES vfx_vegetation_shade_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_vfx_vegetation_shade_rt_frag vfx_vegetation)
-    set(MC2_VK_SHADER_DEFINES_vfx_vegetation_shade_rt_frag -DVEGETATION_SHADE_EARLY_TESTS=1 -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=4)
-    list(APPEND MC2_VK_SHADER_BASENAMES mech_skin)
-    list(APPEND MC2_VK_SHADER_BASENAMES shadow_bake_pcss shadow_bake_terrain_march shadow_bake_resolve shadow_bake_bc4 rt_terrain_sun_bake)
-    list(APPEND MC2_VK_SHADER_BASENAMES atmosphere_luts)
-    # Output stages that bake from another basename's source: the skirt pipeline needs its
-    # own .frag.spv name but runs the main-patch fragment program, so one source feeds both.
-    # check-vk-pipeline-layout.py carries the same alias.
-    set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_skirt_frag terrain_tier1)
-    # Mech-lab panel pass: mech_tier1.frag baked with -DMECH_PREVIEW=1 (no terrain set 1,
-    # in-shader exposure/tonemap for the RGBA8 preview target). Loaded by vulkan_mech_island.cpp.
-    list(APPEND MC2_VK_SHADER_BASENAMES mech_preview mech_backdrop)
-    set(MC2_VK_SHADER_SRC_ALIAS_mech_preview_frag mech_tier1)
-    set(MC2_VK_SHADER_DEFINES_mech_preview_frag -DMECH_PREVIEW=1)
-    # hzb_cull.comp uses subgroup arithmetic (SPIR-V 1.3); glslang defaults to Vulkan 1.0 / SPIR-V 1.0. Engine floor is Vulkan 1.2.
-    set(MC2_VK_SHADER_DEFINES_hzb_cull_comp --target-env vulkan1.1)
     # VK-PARITY-TERRAIN-2: shaders #include files from shaders/vulkan/include and the
     # shared GL/VK shaders/include/*.hglsl (e.g. terrain_light_pool.hglsl); list them as
     # DEPENDS so editing an include re-bakes the SPIR-V (the bake step has no depfile).
@@ -467,7 +441,19 @@ if(MC2_VULKAN)
         "${MC2_VK_SHADER_SRC_DIR}/include/*.glsl"
         "${CMAKE_SOURCE_DIR}/3rdparty/smaa/SMAA.hlsl"
         "${CMAKE_SOURCE_DIR}/shaders/include/*.hglsl")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_glsl_bake "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/glsl_compile.py")
+    set(_glsl_bake_deps "${_glsl_bake}"
+        "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/slang_compile.py"
+        "${CMAKE_SOURCE_DIR}/scripts/shader_cache.py")
     if(MC2_GLSLANG_VALIDATOR OR MC2_GLSLC)
+        if(MC2_GLSLANG_VALIDATOR)
+            set(_glsl_exe "${MC2_GLSLANG_VALIDATOR}")
+            set(_glsl_flags -V --target-env vulkan1.2)
+        else()
+            set(_glsl_exe "${MC2_GLSLC}")
+            set(_glsl_flags --target-env=vulkan1.2)
+        endif()
         foreach(_base ${MC2_VK_SHADER_BASENAMES})
         foreach(_stage vert frag comp)
             set(_src_base "${_base}")
@@ -488,23 +474,15 @@ if(MC2_VULKAN)
             if(MC2_SPIRV_OPT)
                 set(_optcmd COMMAND "${MC2_SPIRV_OPT}" ${MC2_VK_SPIRV_OPT_FLAGS} "${_spv}" -o "${_spv}")
             endif()
-            if(MC2_GLSLANG_VALIDATOR)
-                add_custom_command(
-                    OUTPUT "${_spv}"
-                    COMMAND "${MC2_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 ${_defs} "${_src}" -o "${_spv}"
-                    ${_optcmd}
-                    DEPENDS "${_src}" ${MC2_VK_SHADER_INCLUDES}
-                    COMMENT "SPIR-V (glslang): ${_base}.${_stage} -> ${_spv}"
-                    VERBATIM)
-            else()
-                add_custom_command(
-                    OUTPUT "${_spv}"
-                    COMMAND "${MC2_GLSLC}" --target-env=vulkan1.2 ${_defs} "${_src}" -o "${_spv}"
-                    ${_optcmd}
-                    DEPENDS "${_src}" ${MC2_VK_SHADER_INCLUDES}
-                    COMMENT "SPIR-V (glslc): ${_base}.${_stage} -> ${_spv}"
-                    VERBATIM)
-            endif()
+            add_custom_command(
+                OUTPUT "${_spv}"
+                COMMAND "${Python3_EXECUTABLE}" "${_glsl_bake}"
+                    "${_glsl_exe}" "${_src}" "${_spv}" ${_glsl_flags} ${_defs}
+                ${_optcmd}
+                DEPENDS "${_src}" ${MC2_VK_SHADER_INCLUDES}
+                    "${_glsl_exe}" ${_glsl_bake_deps}
+                COMMENT "SPIR-V (GLSL): ${_base}.${_stage} -> ${_spv}"
+                VERBATIM)
             list(APPEND MC2_VK_SPV_OUTPUTS "${_spv}")
         endforeach()
         endforeach()
@@ -523,12 +501,14 @@ if(MC2_VULKAN)
             set(_cmaa_optcmd COMMAND "${MC2_SPIRV_OPT}" ${MC2_VK_SPIRV_OPT_FLAGS} "${_spv}" -o "${_spv}")
         endif()
         add_custom_command(OUTPUT "${_spv}"
-            COMMAND "${MC2_DXC}" -spirv -fspv-target-env=vulkan1.1 -T cs_6_0 -E "${_entry}"
+            COMMAND "${Python3_EXECUTABLE}" "${_glsl_bake}" --dxc
+                "${MC2_DXC}" "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" "${_spv}"
+                -spirv -fspv-target-env=vulkan1.1 -T cs_6_0 -E "${_entry}"
                 -fvk-t-shift 8 0 -DCMAA2_UAV_STORE_TYPED=1 -DCMAA2_UAV_STORE_CONVERT_TO_SRGB=1
                 -DCMAA2_UAV_STORE_TYPED_UNORM_FLOAT=1 -DCMAA2_STATIC_QUALITY_PRESET=1 -DCMAA_MSAA_SAMPLE_COUNT=1
-                "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" -Fo "${_spv}"
             ${_cmaa_optcmd}
-            DEPENDS "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" VERBATIM)
+            DEPENDS "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" "${MC2_DXC}" ${_glsl_bake_deps}
+            VERBATIM)
         list(APPEND MC2_VK_SPV_OUTPUTS "${_spv}")
     endforeach()
     file(GLOB MC2_VK_SLANG_STAGES CONFIGURE_DEPENDS
@@ -536,7 +516,6 @@ if(MC2_VULKAN)
         "${MC2_VK_SHADER_SRC_DIR}/*.frag.slang"
         "${MC2_VK_SHADER_SRC_DIR}/*.comp.slang")
     if(MC2_VK_SLANG_STAGES)
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
         find_program(MC2_SLANGC NAMES slangc HINTS ENV VULKAN_SDK PATH_SUFFIXES Bin bin REQUIRED)
         find_program(MC2_SPIRV_CROSS NAMES spirv-cross HINTS ENV VULKAN_SDK PATH_SUFFIXES Bin bin REQUIRED)
         # Conservative dependencies keep imports and ABI edits from leaving stale binaries.
@@ -553,8 +532,13 @@ if(MC2_VULKAN)
                 message(FATAL_ERROR "Duplicate GLSL/Slang shader output: ${_spv}")
             endif()
             set(_optargs "")
+            set(_opt_dep "")
             if(MC2_SPIRV_OPT)
+                set(_opt_dep "${MC2_SPIRV_OPT}")
                 set(_optargs --spirv-opt "${MC2_SPIRV_OPT}")
+            endif()
+            if(MC2_RT_RAY_CENSUS AND (_name STREQUAL "terrain_tier1_baked_rt.frag" OR _name STREQUAL "screen_shadow_rt.frag" OR _name STREQUAL "color_prop_tier1_rt.frag"))
+                list(APPEND _optargs --define MC2_RT_RAY_CENSUS=1)   # PERF-52 census build only
             endif()
             add_custom_command(OUTPUT "${_spv}"
                 COMMAND "${Python3_EXECUTABLE}"
@@ -562,6 +546,10 @@ if(MC2_VULKAN)
                     "${_src}" -o "${_spv}"
                     --slangc "${MC2_SLANGC}" --spirv-cross "${MC2_SPIRV_CROSS}" ${_optargs}
                 DEPENDS ${MC2_SLANG_DEPENDS}
+                    "${MC2_SLANGC}" "${MC2_SPIRV_CROSS}" ${_opt_dep}
+                    "${CMAKE_SOURCE_DIR}/scripts/shader_cache.py"
+                    "${CMAKE_SOURCE_DIR}/scripts/shader_common.py"
+                    "${CMAKE_SOURCE_DIR}/3rdparty/smaa/SMAA.hlsl"
                     "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/slang_compile.py"
                     "${CMAKE_SOURCE_DIR}/tools/gpu_abi_gen.py"
                     "${CMAKE_SOURCE_DIR}/tools/slang/SLANG_VERSION"

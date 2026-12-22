@@ -64,12 +64,14 @@ def native_blend_issues(text: str) -> list[str]:
         "cba[0].dstColorBlendFactor=additive?VK_BLEND_FACTOR_ONE:VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;",
         "cba[0].srcAlphaBlendFactor=oneOne?VK_BLEND_FACTOR_ONE:VK_BLEND_FACTOR_SRC_ALPHA;",
         "cba[0].dstAlphaBlendFactor=additive?VK_BLEND_FACTOR_ONE:VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;",
-        # f7f3249da: the plain pipeline set is built lazily per member in plain_pipe(); pin the
-        # member selection, the additive/oneOne flags and the tube mode it passes to make_pipeline.
-        "additive==VFX_ADD_ONE_ONE?s->oneOnePipe:additive==VFX_ADD_SRC_ALPHA?s->addPipe:additive==4?s->oneAlphaPipe:additive==5?s->oneInvAlphaPipe:additive==3?s->opaquePipe:s->alphaPipe;",
-        "constbooladd=&p==&s->addPipe||&p==&s->oneOnePipe;",
-        "constunsignedmode=&p==&s->oneAlphaPipe?4u:&p==&s->oneInvAlphaPipe?5u:&p==&s->opaquePipe?3u:0u;",
-        "p=make_pipeline(s,s->w,s->h,add,&p==&s->oneOnePipe,false,mode);",
+        # PERF-32 s2: plain_pipe() reads the kParticleBlends table (index == VfxDrawGroup::additive); pin each member's pipeline, flags and tube mode.
+        '{"particle-alpha",&VfxIsland::alphaPipe,false,false,0},',
+        '{"particle-additive",&VfxIsland::addPipe,true,false,0},',
+        '{"particle-one-one",&VfxIsland::oneOnePipe,true,true,0},',
+        '{"particle-opaque",&VfxIsland::opaquePipe,false,false,3},',
+        '{"particle-one-alpha",&VfxIsland::oneAlphaPipe,false,false,4},',
+        '{"particle-one-inv-alpha",&VfxIsland::oneInvAlphaPipe,false,false,5},',
+        "p=make_pipeline(s,s->w,s->h,blend.additive,blend.oneOne,false,blend.tubeMode);",
         "tubeMode==4?VK_BLEND_FACTOR_SRC_ALPHA:VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;",
     ]
     return ["Vulkan VFX blend contract missing: " + clause for clause in required if clause not in compact]

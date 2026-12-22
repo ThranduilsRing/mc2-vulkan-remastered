@@ -13,6 +13,7 @@
 #include "../../RenderCore/StaticPropOrigin.h"
 #include "../../RenderCore/PropListRoute.h"
 #include "../../RenderCore/PropRecordCache.h"
+#include "gos_static_prop_tier_slots.h"
 
 void GpuStaticPropBatcher::captureMoverShadowShape(const void* owner, TG_MultiShape* multi) {
     if (!multi || !multi->listOfShapes || !s_geometryFinalized || g_mechPreviewRenderDepth>0) return;
@@ -117,8 +118,9 @@ void mc2_static_prop_retype_far_tier(std::span<GpuStaticPropInstance> instances,
     if (s_lodMembers.empty()) return;
     bool any = false;
     for (GpuStaticPropInstance& inst : instances) {
-        if (!s_lodMembers.contains(inst.typeID)) continue;
-        const PropLodMember& m = s_lodMembers.at(inst.typeID);
+        const auto it = s_lodMembers.find(inst.typeID);
+        if (it == s_lodMembers.end()) continue;
+        const auto& [key, m] = *it;
         if (m.farType != inst.typeID) { inst.typeID = m.farType; any = true; }
     }
     if (any && resort) std::sort(instances.begin(), instances.end(), [](const GpuStaticPropInstance& a, const GpuStaticPropInstance& b) { return a.typeID < b.typeID; });
@@ -126,14 +128,39 @@ void mc2_static_prop_retype_far_tier(std::span<GpuStaticPropInstance> instances,
 
 void mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance> instances) {
     if (s_lodMembers.empty()) return;
-    for (GpuStaticPropInstance& inst : instances)
-        if (s_lodMembers.contains(inst.typeID)) inst.typeID = s_lodMembers.at(inst.typeID).shadowType;
+    for (GpuStaticPropInstance& inst : instances) {
+        const auto it = s_lodMembers.find(inst.typeID);
+        if (it != s_lodMembers.end()) { const auto& [key, m] = *it; inst.typeID = m.shadowType; }
+    }
+}
+
+// MC2_TREE_HIDE diagnostic: erase hidden-species instances from out[from..), keeping order. The shadow and RT feeds call this so a
+// hidden species is drawn nowhere, as the colour routing already does. Returns the instances left in out[from..).
+size_t mc2_static_prop_drop_hidden(std::vector<GpuStaticPropInstance>& out, size_t from) {
+    const auto hidden = [](const GpuStaticPropInstance& inst) {
+        const auto it = s_lodGroups.find(inst.typeID);
+        if (it == s_lodGroups.end()) return false;
+        const auto& [key, g] = *it;
+        return g.hidden;
+    };
+    if (s_lodGroups.empty()) return out.size() - from;
+    out.erase(std::remove_if(out.begin() + static_cast<std::ptrdiff_t>(from), out.end(), hidden), out.end());
+    return out.size() - from;
 }
 
 int mc2_static_prop_lod_skips_late(uint32_t typeID) {
-    if (!s_lodMembers.contains(typeID)) return 0;
-    const PropLodMember& m = s_lodMembers.at(typeID);
+    const auto it = s_lodMembers.find(typeID);
+    if (it == s_lodMembers.end()) return 0;
+    const auto& [key, m] = *it;
     return PropList::tierSkipsFringe(m.tier) ? 1 : 0;
+}
+
+// PERF-TREES S5: the tier (0 = LOD0, 1 = LOD1, ...) of a registered tree LOD chain's type; empty for any other type.
+std::optional<uint32_t> mc2_static_prop_tree_lod_tier(uint32_t typeID) {
+    const auto it = s_lodMembers.find(typeID);
+    if (it == s_lodMembers.end()) return std::nullopt;
+    const auto& [key, member] = *it;
+    return member.tier;
 }
 
 bool mc2_static_prop_has_gpu_tree_lods() {
@@ -177,12 +204,8 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
         bool reusable = false;
     };
     static std::unordered_map<uint32_t, PersistentLodRoute> s_lodCache;
-    struct PersistentTier {
-        const std::vector<GpuStaticPropInstance>* exact;
-        const std::vector<GpuStaticPropInstance>* blend;
-    };
-    static std::unordered_map<uint32_t, PersistentTier> persistentTiers;
-    persistentTiers.clear();
+    static PropTierSlots<std::vector<GpuStaticPropInstance>, std::vector<GpuStaticPropInstance>> persistentTiers;
+    persistentTiers.reset();
     static const bool s_statsOn = mc2_diag::tagRequested("TREE_LOD_STATS");
     const bool lodActive = s_lodOn && !s_lodGroups.empty();
     { ZoneScopedN("VKIsl.Props.MainFeed.LODRoute"); MC2_HITCH_CAUSE("VKIsl.Props.MainFeed.LODRoute");
@@ -256,6 +279,7 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
         };
         { ZoneScopedN("MainFeed.LODRoute.Groups"); MC2_HITCH_CAUSE("MainFeed.LODRoute.Groups");
         for (const auto& [src, g] : s_lodGroups) {
+            if (g.hidden) continue;   // MC2_TREE_HIDE diagnostic: this species is drawn nowhere
             const auto bt = s_bucketsByType.find(src);
             const bool hasDynamic = bt != s_bucketsByType.end() && !std::get<1>(*bt).instances.empty();
             bool overlapping = false;
@@ -299,7 +323,7 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                     }
                     maxTreeD = (std::max)(maxTreeD, cache.maxDistance);
                     for (int tier = 0; tier < g.count; ++tier) {
-                        persistentTiers[g.target[tier]] = {&cache.exact.tiers[tier], &cache.blend[tier]};
+                        persistentTiers.set(g.target[tier], &cache.exact.tiers[tier], &cache.blend[tier]);
                     }
                 }
             }
@@ -314,17 +338,30 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
         static uint32_t s_statsTick = 0;
         if (s_statsOn && (++s_statsTick <= 3u || s_statsTick % 120u == 0)) {
             uint64_t inst[kMaxPropLods] = {}, tris[kMaxPropLods] = {};
+            struct TidCount { uint64_t inst = 0, tris = 0; };
+            std::unordered_map<uint32_t, TidCount> perTid;   // tid -> instances, triangles (the per-group line below)
             auto countTier = [&](uint32_t tid, const auto& vec) {
                 if (!s_lodMembers.contains(tid) || tid >= s_types.size() || !s_types[tid].source) return;
                 const size_t tier = s_lodMembers.at(tid).tier;
                 inst[tier] += vec.size(); tris[tier] += vec.size() * static_cast<uint64_t>(s_types[tid].source->GetNumTypeTriangles());
+                auto& pt = perTid[tid];
+                pt.inst += vec.size(); pt.tris += vec.size() * static_cast<uint64_t>(s_types[tid].source->GetNumTypeTriangles());
             };
             for (const auto& [tid, vec] : s_lodOut) countTier(tid, vec);
             uint64_t blendInst = 0;   // instances in the +-8% dither band (submitted at two LODs)
-            for (const auto& [tid, tier] : persistentTiers) {
+            persistentTiers.forEach([&](uint32_t tid, const auto& tier) {
                 countTier(tid, *tier.exact);
                 countTier(tid, *tier.blend);
                 blendInst += tier.blend->size();
+            });
+            if (mc2_diag::tagRequested("TREE_LOD_STATS")) for (const auto& [gsrc, g] : s_lodGroups) {   // per LOD group (one species chain): instances and triangles per tier
+                if (!g.tree) continue;
+                uint64_t gi[kMaxPropLods] = {}, gt[kMaxPropLods] = {};
+                for (int tier = 0; tier < g.count && tier < kMaxPropLods; ++tier)
+                    if (const auto it = perTid.find(g.target[tier]); it != perTid.end()) { const auto& [tidKey, cnt] = *it; (void)tidKey; gi[tier] = cnt.inst; gt[tier] = cnt.tris; }
+                mc2::fmt::print_err("[TREE_LOD_GROUP v1] frame={} base={} inst={} {} {} {} {} tris={} {} {} {} {}\n", mainView.frame, mc2::fmt::as_u64(g.target[0]),
+                    mc2::fmt::as_u64(gi[0]), mc2::fmt::as_u64(gi[1]), mc2::fmt::as_u64(gi[2]), mc2::fmt::as_u64(gi[3]), mc2::fmt::as_u64(gi[4]),
+                    mc2::fmt::as_u64(gt[0]), mc2::fmt::as_u64(gt[1]), mc2::fmt::as_u64(gt[2]), mc2::fmt::as_u64(gt[3]), mc2::fmt::as_u64(gt[4]));
             }
             if (mc2_diag::tagRequested("TREE_LOD_STATS")) mc2::fmt::print_err("[TREE_LOD_BAND v1] frame={} blend_inst={}\n", mainView.frame, mc2::fmt::as_u64(blendInst));
             mc2::fmt::print_err("[TREE_LOD_STATS] frame={} lodActive={} d={} rowY={} viewport={}x{} inst={} {} {} {} {} tris={} {} {} {} {}\n", mainView.frame, lodActive, maxTreeD, rowY, mainView.viewport[2], mainView.viewport[3], mc2::fmt::as_u64(inst[0]), mc2::fmt::as_u64(inst[1]), mc2::fmt::as_u64(inst[2]), mc2::fmt::as_u64(inst[3]), mc2::fmt::as_u64(inst[4]),
@@ -339,18 +376,18 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
     for (const auto& [storeType, storeInsts] : s_persistentStaticStore) typeIds.push_back(storeType);
     for (const auto& [bucketType, bucketRef] : s_bucketsByType) typeIds.push_back(bucketType);
     if (lodActive) for (const auto& [lodTid, lodVec] : s_lodOut) if (!lodVec.empty()) typeIds.push_back(lodTid);
-    if (lodActive) for (const auto& [tid, tier] : persistentTiers)
+    if (lodActive) persistentTiers.forEach([&](uint32_t tid, const auto& tier) {
         if (!tier.exact->empty() || !tier.blend->empty()) typeIds.push_back(tid);
+    });
     std::sort(typeIds.begin(), typeIds.end());
     typeIds.erase(std::unique(typeIds.begin(), typeIds.end()), typeIds.end());
     }
     { ZoneScopedN("VKIsl.Props.MainFeed.Flatten"); MC2_HITCH_CAUSE("VKIsl.Props.MainFeed.Flatten");
     for (uint32_t tid : typeIds) {
         const auto first = static_cast<uint32_t>(feedCursor);
-        if (lodActive) if (auto p = persistentTiers.find(tid); p != persistentTiers.end()) {
-            const auto& [type, tier] = *p;
-            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier.exact));
-            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier.blend));
+        if (lodActive) if (const auto* tier = persistentTiers.find(tid)) {
+            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier->exact));
+            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier->blend));
         }
         if (lodActive) if (auto lo = s_lodOut.find(tid); lo != s_lodOut.end()) {
             const auto& [loTid, loVec] = *lo;

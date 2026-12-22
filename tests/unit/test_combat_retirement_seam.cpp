@@ -1,6 +1,16 @@
 #include "doctest.h"
 #include "mission.h"
 #include "weaponbolt.h"
+
+TEST_CASE("weapon bolt master id is bounded above and below before indexing the master list")
+{
+    CHECK(weaponBoltMasterIdInRange(0, 5));
+    CHECK(weaponBoltMasterIdInRange(4, 5));
+    CHECK_FALSE(weaponBoltMasterIdInRange(5, 5));
+    CHECK_FALSE(weaponBoltMasterIdInRange(-1, 5));
+    CHECK_FALSE(weaponBoltMasterIdInRange(2147483647, 5));
+    CHECK_FALSE(weaponBoltMasterIdInRange(0, 0)); // offline decoders: empty master list
+}
 #include "carnage.h"
 #include "collsn.h"
 #include "weaponfx.h"
@@ -480,6 +490,7 @@ struct Bolt : WeaponBolt {
     void textureHandles(DWORD mc, DWORD gos) { mcTextureHandle = mc; gosTextureHandle = gos; }
     DWORD textureHandle() const { return mcTextureHandle; }
     void splashShot() { weaponShot.init(0, -1, 10, 0, 0); }
+    void aimAt(GameObjectWatchID wid, bool impacted) { targetWID = wid; hitTarget = impacted; setExists(true); }
 };
 
 void loadType(WeaponBoltType& type, std::string_view afterHit, bool beam = false) {
@@ -565,6 +576,28 @@ TEST_CASE("CombatRetirementProduction/splash hits all nearby units and buildings
     for (int i = 0; i < 5; ++i) CHECK(targets[i].damage == (i < 3 ? 10 : 0));
     blast.init(CARNAGE_EXPLOSION);
     CHECK(blast.getCollisionFreeFromWID() == 0);
+}
+TEST_CASE("CombatRetirementProduction/finishNow does not redamage an impacted missile") {
+    World world;
+    struct Target : GameObject {
+        struct Passive : ObjectType { bool handleCollision(GameObjectPtr, GameObjectPtr) override { return false; } } type;
+        ObjectTypePtr getObjectType() override { return &type; }
+        float getExtentRadius() override { return 0; }
+        float damage = 0;
+        long handleWeaponHit(WeaponShotInfoPtr shot, bool = false) override { damage += shot->damage; return NO_ERR; }
+    } target;
+    target.watchID = 1; target.objectClass = BATTLEMECH; target.setExists(true);
+    world.objects->entries[1] = &target;
+    WeaponBoltType boltType;
+    Bolt flying(boltType), landed(boltType);
+    flying.splashShot(); landed.splashShot();
+    // A slot recycled mid-flight still delivers its damage; one that already impacted (alive through its retirement delay) must not.
+    landed.aimAt(1, true);
+    landed.finishNow();
+    CHECK(target.damage == 0);
+    flying.aimAt(1, false);
+    flying.finishNow();
+    CHECK(target.damage == 10);
 }
 TEST_CASE("CombatRetirementProduction/rejected explosion types leave the carnage pool untouched") {
     World world;

@@ -48,6 +48,15 @@ inline std::string conflict(const Addon& candidate, const std::vector<Addon>& ad
     }
     return {};
 }
+// True when two selections mount different layers: only catalogue add-ons count, the "@" built-ins are live rules that need no remount.
+inline bool layerSelectionDiffers(std::string_view a, std::string_view b) {
+    auto layers = [](std::string_view ids) {
+        std::set<std::string> out;
+        for (auto& id : split(ids)) if (!id.starts_with('@')) out.insert(std::move(id));
+        return out;
+    };
+    return layers(a) != layers(b);
+}
 inline bool compatBase(std::string_view id) { return id == "mc2x-compat" || id == "mco-compat"; }
 // Add-ons an older build auto-mounted for a save or mission with no recorded Mods selection (legacyCampaignMods). The per-campaign
 // compat bases are not, and the art add-ons that arrived after selection existed (remastered-buildings: off by default, opt-in only)
@@ -70,14 +79,17 @@ inline std::string withCampaignBase(std::string_view deps, std::string_view camp
 // A mounted dependency's own dependencies mount right below it (the MC2X/MCO extras over the shared compat-core),
 // moved down if a selection listed them higher. Order is highest priority first; a cycle stops after a bounded move count.
 template <class SubDeps> inline void expandDependencies(std::vector<std::string>& deps, SubDeps&& subDeps) {
-    for (std::size_t i = 0, moves = 0; i < deps.size() && moves < 64; ++i)
+    for (std::size_t i = 0, moves = 0; i < deps.size() && moves < 64; ++i) {
+        std::size_t inserted = 0;   // the parent's own subs keep their declared order below it
         for (const auto& sub : subDeps(std::string(deps[i]))) {
             const auto self = deps.begin() + static_cast<std::ptrdiff_t>(i);
             const auto at = std::find(deps.begin(), deps.end(), sub);
             if (at == self || (at != deps.end() && at > self)) continue;
             if (at != deps.end()) { deps.erase(at); --i; ++moves; }
-            deps.insert(deps.begin() + static_cast<std::ptrdiff_t>(i) + 1, sub);
+            deps.insert(deps.begin() + static_cast<std::ptrdiff_t>(i + 1 + inserted), sub);
+            ++inserted;
         }
+    }
 }
 // A stock campaign keeps its stock props and buildings: a pack mounted for it adds mechs and vehicles, but never
 // replaces a stock data/tgl model, ini or animation of a non-mover. Mover = mech arms, an .agl or an object-table row.

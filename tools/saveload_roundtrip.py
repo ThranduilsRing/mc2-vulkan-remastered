@@ -57,11 +57,28 @@ def parse(text_lines):
     return frames, movers
 
 
+def observation_missing(text: str) -> list[str]:
+    """-> the observation fields a SIMID payload lacks (counts, sim RNG draws, state digests, animation RNG); [] when complete."""
+    fields = dict(re.findall(r"(\w+)=([^ ]+)", text))
+    missing = [k for k in sd._COUNTS if not fields.get(k, "").isdigit()]
+    if not re.fullmatch(r"\d+(/\d+/\d+)?", fields.get("rng", "")):
+        missing.append("rng")
+    missing += [k for k in ("graded", "strict", "objects", "abl") if not re.fullmatch(r"[0-9a-fA-F]+", fields.get(k, ""))]
+    if not fields.get("animrng", "").isdigit():
+        missing.append("animrng")
+    return missing
+
+
 def analyze(text_lines, frames_needed: int = 300):
     """-> (ok, [report lines])"""
     if frames_needed < 1:
         return False, ["continuation window must contain at least one frame"]
     frames, movers = parse(text_lines)
+    # WHY: an observation with no digests compares equal to another empty one; "identical" would then say nothing about the state.
+    for i, (_, _, text) in enumerate(frames):
+        missing = observation_missing(text)
+        if missing:
+            return False, [f"SIMID observation {i} (simframe {frames[i][0]}) is missing {', '.join(missing)}: nothing to compare"]
     jumps = [i for i in range(1, len(frames)) if frames[i][1] < frames[i - 1][1] - 0.01]
     if not jumps:
         return False, ["no load found: the scenario clock never went back (SAVE_AT/LOAD_AT are fixed ticks; an intro camera can defer both fixtures)"]
@@ -111,7 +128,7 @@ def analyze(text_lines, frames_needed: int = 300):
 
 def selftest() -> int:
     def mk(n, t0=0.0, tag="a"):
-        return [f"[SIMID v1] simframe={i} t={t0 + i / 30:.3f} n=2 graded={tag}{i} visual=v strict=s" for i in range(n)]
+        return [f"[SIMID v1] simframe={i} t={t0 + i / 30:.3f} n=2 graded={tag}{i} visual=v strict=5 nobj=1 objects=0b nabl=0 abl=0c rng=1/2/3 animrng=0" for i in range(n)]
 
     fails = []
     nl = chr(10)
@@ -121,11 +138,11 @@ def selftest() -> int:
         fails.append("only the order-liveness hard fail may be ignored")
     pre = mk(100)                           # frames 0..99, t up to 3.3
     good = pre + mk(60, t0=60 / 30.0)       # load back to frame 60's time; same digests names -> they differ by index, so build exact copy
-    good = pre + [f"[SIMID v1] simframe={100 + i} t={(60 + i) / 30:.3f} n=2 graded=a{60 + i} visual=v strict=s" for i in range(40)]
+    good = pre + [f"[SIMID v1] simframe={100 + i} t={(60 + i) / 30:.3f} n=2 graded=a{60 + i} visual=v strict=5 nobj=1 objects=0b nabl=0 abl=0c rng=1/2/3 animrng=0" for i in range(40)]
     ok, rep = analyze(good, frames_needed=30)
     if not ok:
         fails.append("an exact restore must pass: " + "; ".join(rep))
-    bad = pre + [f"[SIMID v1] simframe={100 + i} t={(60 + i) / 30:.3f} n=2 graded=a{60 + i if i < 10 else 'X'} visual=v strict=s" for i in range(40)]
+    bad = pre + [f"[SIMID v1] simframe={100 + i} t={(60 + i) / 30:.3f} n=2 graded=a{60 + i if i < 10 else 'ff'} visual=v strict=5 nobj=1 objects=0b nabl=0 abl=0c rng=1/2/3 animrng=0" for i in range(40)]
     ok, rep = analyze(bad, frames_needed=30)
     if ok or "10 frame(s)" not in " ".join(rep):
         fails.append("a restore that drifts after 10 frames must fail and say so: " + "; ".join(rep))
@@ -303,6 +320,34 @@ def resave_env(save_at: int, load_at: int) -> dict:
     return dict(sd.GATES, MC2_SMOKE_FREEZE_ANIM="1", MC2_BOOT_QUICKSAVE_AT=str(save_at), MC2_BOOT_QUICKLOAD_AT=str(load_at))
 
 
+LIVENESS_MARKERS = ("[host-lease]", "[wait]")   # the lease wait (bounded_wait.countdown_line) and the queue-lock wait print these every 30 s; the row watchdog counts them as output
+
+
+def run_streaming(cmd, timeout=None, **kw):
+    """subprocess.run(stdout=PIPE, stderr=STDOUT) that forwards each host-lease wait line as it appears, so a row queued behind a lane
+    lease is not killed as a HANG (12-20). The lease wait has its own bound (HOST_LEASE timeout, 600 s), so a real deadlock still dies."""
+    import threading
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **console_child.child_kwargs(redirected=True), **kw)
+    lines = []
+
+    def pump():
+        for line in proc.stdout:
+            lines.append(line)
+            if any(m in line for m in LIVENESS_MARKERS):
+                print(line.rstrip(), flush=True)
+    t = threading.Thread(target=pump, daemon=True)
+    t.start()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        proc.kill()
+        proc.wait()
+        t.join(5)
+        raise subprocess.TimeoutExpired(cmd, timeout, output="".join(lines)) from exc
+    t.join()
+    return subprocess.CompletedProcess(cmd, proc.returncode, "".join(lines), None)
+
+
 def run_fixture(mission: str, save_at: int, load_at: int, deploy: bool, out: str | None, duration: int = 28, plant: str | None = None,
                 install: str = sd.INSTALL_DIR, save_dir: str | None = None, ref_exe: str | None = None, ref_commit: str | None = None,
                 sim_speed: int = 1, headless: bool = False, continuation: bool = False, extra_env: dict | None = None):
@@ -335,15 +380,18 @@ def run_fixture(mission: str, save_at: int, load_at: int, deploy: bool, out: str
         os.remove(os.path.join(sdir, "testgame.ims"))
     if plant:
         shutil.copy2(plant, os.path.join(sdir, "testgame.ims"))
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "run_smoke.py"), "--mission", mission, "--duration", str(duration),
+    r = run_streaming([sys.executable, os.path.join(ROOT, "scripts", "run_smoke.py"), "--mission", mission, "--duration", str(duration),
                         *smoke_target(install, ref_exe, ref_commit), "--keep-logs", *speed_args(sim_speed),
                         # headless: no window or GPU; the run ends on a tick budget past the quickload and its re-save
-                        *(["--headless", "--ticks", str(headless_ticks)] if headless else [])], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-                       timeout=RUN_TIMEOUT, **console_child.child_kwargs(redirected=True))
+                        *(["--headless", "--ticks", str(headless_ticks)] if headless else [])], env=env,
+                       timeout=RUN_TIMEOUT)
     with open(os.path.join(dest, "runner.txt"), "w", encoding="utf-8") as fh:
         fh.write(r.stdout)
     for line in r.stdout.splitlines():  # forward the perf WARN so the gate row shows it (merge_gate.perf_warn_status)
         if "[PERF_COUNTER_WARN]" in line:
+            print(line.strip(), flush=True)
+        # A run without a verdict (the install changed under it, a full disk) is nobody's fault: merge_gate.INFRA_RE reads these words in the row.
+        if line.startswith("[runner] VOID: ") or "not enough space on the disk" in line:
             print(line.strip(), flush=True)
     arts = [line.removeprefix("[runner] artifacts: ").strip() for line in r.stdout.splitlines() if line.startswith("[runner] artifacts: ")]
     if not arts or not os.path.exists(os.path.join(arts[-1], mission + ".log")):
@@ -461,6 +509,9 @@ def baseline_record(mission: str, save_at: int, load_at: int, first: str, second
     identical, _ = resave_verdict(first, second, rc)
     ok, _ = fixture_verdict(first, second, mask_path, rc)
     pk = masked_packets(pk, policy)
+    # WHY pinned: a lossy re-save (resave_matches_policy false) otherwise judges nothing about the load; its own masked runs are the known
+    # loss, so any NEW difference in what the load restored still fails the check.
+    resave_pk = masked_packets(si.load(second)[1], policy) if save_evidence(second, "re-save") is None else []
     return {"mission": mission, "save_at": save_at, "load_at": load_at, "gates": resave_env(save_at, load_at), "exe": fingerprint,
             "comparison": policy,
             # WHY: the classes alone cannot tell a later re-pin which mask file produced them.
@@ -471,6 +522,7 @@ def baseline_record(mission: str, save_at: int, load_at: int, first: str, second
             "resave_present": save_evidence(second, "re-save") is None,
             "packets": len(pk), "overall": si.overall(pk), "resave_identical": identical, "resave_matches_policy": ok,
             "runs": [list(r) for r in si.runs(pk)],
+            "resave_runs": [list(r) for r in si.runs(resave_pk)], "resave_overall": si.overall(resave_pk) if resave_pk else None,
             "about": "digest of the quicksave a round-trip fixture writes; tools/saveload_roundtrip.py --baseline / --check"}
 
 
@@ -493,7 +545,7 @@ def check_baseline_record(base: dict, cur: dict):
         return False, [f"baseline recorded at --save-at {base.get('save_at')} --load-at {base.get('load_at')}; this run used "
                        f"{cur.get('save_at')} / {cur.get('load_at')}: pass the baseline's frames"]
     bd, cd = base.get("data_fingerprint"), cur.get("data_fingerprint")
-    if bd and cd and bd.get("digest") != cd.get("digest"):
+    if sd.fingerprint_mismatch(bd, cd):
         return False, [f"the install data fingerprint {cd.get('digest')} is not the baseline's {bd.get('digest')}: the baseline pins other data "
                        "(re-record it after a data change, with the reason in the commit)" + "".join("; " + pr for pr in cd.get("problems") or [])]
     be, ce = base.get("exe") or {}, cur.get("exe") or {}
@@ -510,9 +562,19 @@ def check_baseline_record(base: dict, cur: dict):
     lines.append(f"save matches the {cur.get('comparison', {'mode': 'exact'})['mode']} baseline: {cur['packets']} packets, digest {cur['overall']}")
     # WHY not gated on `judged`: the Linux pins are first-save-only yet recorded a re-save that MATCHED the policy; skipping the
     # check for them let an outside-mask re-save difference pass. Whenever the baseline's re-save matched, this run's must too.
-    if base.get("resave_matches_policy", base.get("resave_identical")) and not cur.get("resave_matches_policy", cur.get("resave_identical")):
-        lines.append("the re-save no longer matches the save's comparison policy")
-        return False, lines
+    if base.get("resave_matches_policy", base.get("resave_identical")):
+        if not cur.get("resave_matches_policy", cur.get("resave_identical")):
+            lines.append("the re-save no longer matches the save's comparison policy")
+            return False, lines
+    elif base.get("resave_runs"):
+        # The baseline's re-save was lossy: this run's re-save must lose exactly the same bytes, no more.
+        ok, msg = si.compare_runs(base["resave_runs"], cur.get("resave_runs") or [])
+        if not ok or base.get("resave_overall") != cur.get("resave_overall"):
+            lines.append("the re-save differs from the baseline's recorded lossy re-save (new load loss): " + (msg if not ok else "overall digest differs"))
+            return False, lines
+        lines.append(f"re-save matches the baseline's recorded lossy re-save: digest {cur.get('resave_overall')}")
+    else:
+        lines.append("WEAK baseline: the re-save was lossy and the baseline predates resave_runs, so load fidelity is UNJUDGED; re-pin with --baseline")
     return True, lines
 
 

@@ -42,7 +42,7 @@ void readVulkan(Snapshot& s, const mc2vk::VulkanContext& context) {
 
 bool renderAdapterLuid(uint8_t (&luid)[8]) {
 #ifdef MC2_VULKAN
-    if (mc2vk::engineVulkanContextValid()) return mc2vk::getOrCreateEngineVulkanContext().adapterLuid(luid);
+    if (auto* ctx = mc2vk::engineVulkanContextIfValid()) return ctx->adapterLuid(luid);
 #endif
     return false;
 }
@@ -78,7 +78,7 @@ Snapshot take() {
     s.backend = "vk";
 #ifdef MC2_VULKAN
     { ZoneScopedN("GpuMemory.VulkanQuery");
-      if (mc2vk::engineVulkanContextValid()) readVulkan(s, mc2vk::getOrCreateEngineVulkanContext()); }
+      if (auto* ctx = mc2vk::engineVulkanContextIfValid()) readVulkan(s, *ctx); }
 #endif
     { ZoneScopedN("GpuMemory.DxgiQuery"); readDxgi(s); }
 

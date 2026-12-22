@@ -931,6 +931,11 @@ TEST_CASE("strict_exit_child") {
 
 #endif
 
+// merge-1217-164726: the child (a sub-second shutdown race) missed a 15 s wait while the loaded PC ran the unit row at 84 s
+// (usual 38-53 s); no claimed tip touched diagnostic_trace. Owner 12-17 load-timing rule: seconds-scale limits may get 5x.
+// A real shutdown deadlock still fails here, at 75 s.
+constexpr unsigned kDiagChildTimeoutMs = 75000;
+
 TEST_CASE("diagnostic_trace/concurrent_shutdown") {
     constexpr const char* testName = "-tc=diagnostic_trace/concurrent_shutdown";
     if (!std::getenv("DIAG_TRACE_TEST_CHILD")) {
@@ -939,7 +944,7 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
 #ifdef _WIN32
         const auto exe = mc2::platform::CurrentExecutable();
         REQUIRE_FALSE(exe.empty());
-        CHECK(mc2::platform::runContractChild(exe, {testName}, 15000) == 0);
+        CHECK(mc2::platform::runContractChild(exe, {testName}, kDiagChildTimeoutMs) == 0);
 #else
         auto executable = mc2::platform::CurrentExecutable().string();
         REQUIRE_FALSE(executable.empty());
@@ -947,7 +952,7 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
         pid_t pid{};
         REQUIRE(posix_spawn(&pid, args[0], nullptr, nullptr, args, environ) == 0);
         int status{};
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kDiagChildTimeoutMs);
         pid_t waited;
         do {
             waited = waitpid(pid, &status, WNOHANG);
@@ -963,7 +968,7 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             } while (std::chrono::steady_clock::now() < cleanupDeadline);
             CHECK(waited == pid);
-            FAIL("diagnostic trace child failed to finish within 15 seconds");
+            FAIL("diagnostic trace child failed to finish within 75 seconds");
         }
         CHECK(status == 0);
 #endif
@@ -1479,7 +1484,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 71);
+    CHECK(mo::kOptionCount == 95);   // +IffPalette, IffShapes (ACCESS-02)
     CHECK(mo::RenderOptions{}.wasdLayout);   // the WASD layout ships ON
     CHECK((mo::RenderOptions{}.missileTrail == 2 && mo::RenderOptions{}.missileArc == 1));   // the accepted salvo look ships as the default
 }
@@ -2292,6 +2297,20 @@ TEST_CASE("advanced graphics options ship at best look and round-trip through op
     CHECK(mo::setFromText(loaded, *mo::find("TexMipBias"), "2") == mo::Verdict::OutOfRange);
     CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", *mo::find("PropSpecularAA"), "FALSE")) == 1);
     CHECK_FALSE(loaded.propSpecularAA);
+}
+
+TEST_CASE("AnimatedMenuPlanet ships ON, reads FALSE, and a bad value falls back to ON") {
+    namespace mo = mc2::options;
+    CHECK(mo::RenderOptions{}.animatedMenuPlanet);
+    const auto& option = *mo::find("AnimatedMenuPlanet");
+    mo::RenderOptions loaded;
+    CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", option, "FALSE")) == 1);
+    CHECK_FALSE(loaded.animatedMenuPlanet);
+    CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", option, "TRUE")) == 1);
+    CHECK(loaded.animatedMenuPlanet);
+    mo::RenderOptions bad;
+    CHECK(mo::setFromText(bad, option, "banana") != mo::Verdict::Ok);
+    CHECK(bad.animatedMenuPlanet);   // a rejected value leaves the shipped default
 }
 
 // mc2_diag::tagRequested parses a set MC2_DIAG_TAGS through function-local tag sets, and atexit summaries (perf counters, LIGHT_CONTRACT) call it

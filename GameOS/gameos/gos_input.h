@@ -1,44 +1,42 @@
-#ifndef GOS_INPUT_H
-#define GOS_INPUT_H
+#pragma once
 
-// Self-containment: signatures below use SDL_Event*/SDL_KeyboardEvent. mc2/viewer
-// only compiled by include-order luck; EditRel includes this header first.
-// (Additive include hardening, from PR #36.)
-#include <SDL3/SDL.h>
+// SDL-backed mouse and keyboard state, refreshed once per frame by the update calls below.
 #include <cstdint>
 
-namespace input {
+#include <SDL3/SDL.h>
 
-enum class KeyState : int {
-    KS_FREE = 0, // in not pressed state
-    KS_PRESSED, // just pressed
-    KS_HELD,    // in pressed state 
-    KS_RELEASED // just released
+namespace input
+{
+enum class KeyState : int
+{
+    KS_FREE = 0,
+    KS_PRESSED = 1,
+    KS_HELD = 2,
+    KS_RELEASED = 3,
 };
-using enum KeyState;
+using enum KeyState;  // the KS_* names are used unqualified by callers
 
-struct MouseInfo {
-    MouseInfo();
+struct MouseInfo
+{
+    static constexpr int NUM_BUTTONS = 5;
+    float x_ = 0;
+    float y_ = 0;
+    float rel_x_ = 0;
+    float rel_y_ = 0;
+    float wheel_vert_ = 0;
+    float wheel_hor_ = 0;
+    KeyState button_state_[NUM_BUTTONS]{};
+};  // MouseInfo
 
-    static const int NUM_BUTTONS = 5;
-    float x_;
-    float y_;
-    float rel_x_;
-    float rel_y_;
-    float wheel_vert_;
-    float wheel_hor_;
-    KeyState button_state_[NUM_BUTTONS];
-};
-
-struct KeyboardInfo {
-    KeyboardInfo();
-    bool key_pressed_;
-    bool key_released_;
-    SDL_KeyboardEvent pressed_keysym_;
-    SDL_KeyboardEvent released_keysym_;
-    uint32_t first_pressed_;
-    uint8_t last_state_[512];
-};
+struct KeyboardInfo
+{
+    bool key_pressed_ = false;
+    bool key_released_ = false;
+    SDL_KeyboardEvent pressed_keysym_{};
+    SDL_KeyboardEvent released_keysym_{};
+    std::uint32_t first_pressed_ = UINT32_MAX;
+    std::uint8_t last_state_[512]{};
+};  // KeyboardInfo
 
 const MouseInfo* getMouseInfo();
 const KeyboardInfo* getKeyboardInfo();
@@ -57,7 +55,6 @@ void updateKeyboardState();
 
 void resetKeypress();
 void setInputFocus(bool focused);
-
 // MC2_INPUT_SCRIPT (scripted player, see gos_input.cpp): true + normalised 0..1 position once the script has moved the pointer.
 bool scriptMouseNorm(float* nx, float* ny, bool* buttons = nullptr);
 // True while an MC2_INPUT_SCRIPT is driving the pointer.
@@ -85,6 +82,4 @@ bool imguiOwnsMouse(); // Shared camera guard: capture OR hover, for every panel
 // Legacy modal state remains published; it cannot override ImGui input ownership.
 void setGameModalActive(bool v);
 
-}
-
-#endif //GOS_INPUT_H
+} // namespace input

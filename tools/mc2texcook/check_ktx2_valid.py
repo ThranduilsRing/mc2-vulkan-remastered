@@ -66,17 +66,30 @@ def main() -> int:
         print("HOST_INFRA ktx2_valid: " + INSTALL_HELP)
         return 77
     files: list[Path] = []
+    n_install = 0
     if args.install:
-        files += sorted(Path(args.install).rglob("*.ktx2"))
+        root = Path(args.install)
+        if not root.is_dir():
+            print(f"ktx2_valid: --install {root} does not exist or is not a directory")
+            return 1
+        files += sorted(root.rglob("*.ktx2"))
+        n_install = len(files)
+        if not n_install:
+            print(f"ktx2_valid: --install {root} contains no *.ktx2 files")
+            return 1
     bad = 0
+    bad_install = 0
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMP") or None) as td:
         files += fixture_files(Path(td))
-        for f in files:
+        for i, f in enumerate(files):
             r = subprocess.run([ktx, "validate", "--format", "mini-json", str(f)], capture_output=True, text=True, **_cc_kw(True))
             if r.returncode != 0:
                 bad += 1
+                bad_install += i < n_install
                 print(f"INVALID {f}: {(r.stdout or r.stderr).strip()[:300]}")
-    print(f"ktx2_valid: {len(files) - bad}/{len(files)} valid")
+    n_fix = len(files) - n_install
+    print(f"ktx2_valid: install {n_install - bad_install}/{n_install}, fixtures {n_fix - (bad - bad_install)}/{n_fix}"
+          f" ({len(files) - bad}/{len(files)} valid)")
     return 1 if bad else 0
 
 

@@ -59,6 +59,9 @@ public:
     // like an animated one; the baked mask only reaches ground receivers.
     void appendBuildingLeaves(std::vector<GpuStaticPropInstance>& leaves) const;
     bool isMoverOwner(const void* owner) const;
+    // A building feeds the live (mover) shadow map when the static bake cannot hold it or it was demoted to a mover. Bounds, extract and the
+    // ShadowOnly capture all admit by this one test; it only reads byOwner_, which the main thread alone mutates.
+    bool liveShadowCaster(const void* owner, bool staticEligible) const { return !staticEligible || isMoverOwner(owner); }
     size_t moverOwnerCount() const { return movers_.size(); }
     // Per registry recipe index, 1 when an entry owns it (the cascades skip those recipes once the bake has them).
     const std::vector<uint8_t>& recipeMask() const { return recipeMask_; }

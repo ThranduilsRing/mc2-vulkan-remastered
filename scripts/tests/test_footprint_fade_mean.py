@@ -12,12 +12,15 @@ ALLOW = {
     "waveLOD": "water look held for owner; separate atmosphere lane",
     "keep": "water slope detail, mean-zero; water look held for owner",
     "keep1": "water slope detail, mean-zero (swell train fade, same family as keep)",
+    "hfKeep": "water B look (WATER-SHORE-VARIETY): fades a mean-zero slope lean and a crest lift; look held for owner",
+    "cka": "water B look (WATER-SHORE-VARIETY): fades the shoreward crest slope, mean-zero; look held for owner",
     "land": "river-flow bank gate (coverage), not a colour fade",
     "fade": "bed caustic fade with the pixel footprint; additive filament, water look reviewed by the lane",
     "resolved": "water foam look held for owner",
     "swashW": "water swash look held for owner",
     "edgeAA": "shore coverage antialiasing",
     "shore": "shore coverage antialiasing",
+    "front": "signed-distance coverage of the retreating swash edge",
     "foam": "shore coverage antialiasing",
     "wash": "shore coverage antialiasing",
     "contact": "shore coverage antialiasing",
@@ -30,6 +33,8 @@ ALLOW = {
 
 def sources():
     yield from (ROOT / "shaders/vulkan").rglob("*.frag")
+    for name in ("terrain_tier1.frag.slang", "water_geom.frag.slang", "shoreline.frag.slang"):
+        yield ROOT / "shaders/vulkan" / name
     yield from (ROOT / "shaders/vulkan").rglob("*.glsl")
     yield from (ROOT / "shaders/include").glob("*.hglsl")
 
@@ -45,7 +50,7 @@ def violations(name, text):
             if not match:
                 continue
             calls = set(re.findall(r"\b(\w+)\s*\(", match[2]))
-            if calls - {"fwidth", "textureQueryLod", "length", "max", "min", "abs", "clamp", "log2", "dFdx", "dFdy", "wpnFootprint"}:
+            if calls - {"fwidth", "textureQueryLod", "length", "max", "min", "abs", "clamp", "log2", "dFdx", "dFdy", "ddx", "ddy", "wpnFootprint"}:
                 continue
             if (re.search(r"\b(fwidth|textureQueryLod|wpnFootprint)\s*\(", match[2])
                     or set(re.findall(r"\b\w+\b", match[2])) & tainted):
@@ -69,12 +74,12 @@ def violations(name, text):
         exception_file = {
             "mv_detailFade": "terrain_detail_normal.glsl", "wpnFade": "world_patch_noise.glsl",
             "alphaLift": "vfx_vegetation.frag", "propCoverage": "color_prop_tier1.frag",
-        }.get(var, "water_geom.frag")
+        }.get(var, "water_geom.frag.slang")
         if var in ALLOW and Path(name).name == exception_file:
             continue
         consumers = [s for s in statements if re.search(rf"\b{var}\b", s) and s != stmt]
         multiplied = "*" in expr or any("*" in s for s in consumers)
-        mean_mix = any(re.search(r"mix\s*\([^;]*(?:[Mm]ean|\b0\.0335\b)", s) for s in [stmt] + consumers)
+        mean_mix = any(re.search(r"(?:mix|lerp)\s*\([^;]*(?:[Mm]ean|\b0\.0335\b)", s) for s in [stmt] + consumers)
         if multiplied and not mean_mix:
             errors.append(f"{name}: {var} fades a multiplied term without a named mean")
     # Shading code must not key its grain to the moving viewport.

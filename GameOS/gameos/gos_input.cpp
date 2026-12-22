@@ -1,17 +1,21 @@
-#include "Platform/Input.hpp"
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <optional>
 #include <utility>
-#include <SDL3/SDL.h>
-#include <string.h> // memset
-#include <cstdio>
-#include <deque>
-#include <string>
-#include <string_view>
-#include <format>
-#include <initializer_list>
-#include <assert.h>
+
+#include "Platform/Input.hpp"
 #include "gos_input.h"
 #include "input_capture_policy.h"
+#include <deque>
+#include <format>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <utility>
 #include "mc2fmt.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
@@ -22,8 +26,8 @@
 #include "imgui_impl_sdl3.h"
 #endif
 #include "tune_mode_state.h"
-
-extern SDL_Window* g_sdl_window;
+#include "gos_gamepad.h"
+#include "gos_visual_capture.h"
 
 
 // I3: the pure edge kernel in input_capture_policy.h stores its result in the
@@ -41,8 +45,8 @@ static input::capture::PointerCapture g_pointer_capture;
 // internal-linkage symbol, which Clang/lld leave undefined (the Linux box link failed on it).
 extern SDL_Window* g_sdl_window;
 
-namespace input {
-
+namespace input
+{
 static bool s_imguiWantsMouse = false;
 static bool s_imguiWantsKeyboard = false;
 static bool s_gameModalActive = false;
@@ -225,21 +229,6 @@ bool scriptActive() { return g_script.active; }
 
 bool inputFocused() { return g_pointer_capture.focused; }
 
-MouseInfo::MouseInfo()
-    : x_(0), y_(0), rel_x_(0), rel_y_(0),
-     wheel_vert_(0), wheel_hor_(0)
-{
-    memset(button_state_, 0 ,sizeof(button_state_));
-}
-
-KeyboardInfo::KeyboardInfo():
-    key_pressed_(false),
-    key_released_(false),
-    first_pressed_(-1)
-{
-    memset(last_state_, 0, sizeof(last_state_));
-}
-
 const MouseInfo* getMouseInfo() {
     return &g_mouse_info;
 }
@@ -257,8 +246,10 @@ const KeyboardInfo* getKeyboardInfo() {
 }
 
 void resetKeypress() {
-    g_keyboard_info.key_pressed_ = g_keyboard_info.key_released_ = false;
-    g_keyboard_info.first_pressed_ = -1;
+    KeyboardInfo& ki = g_keyboard_info;
+    ki.key_pressed_ = false;
+    ki.key_released_ = false;
+    ki.first_pressed_ = UINT32_MAX;
 }
 
 void setInputFocus(bool focused) {
@@ -266,26 +257,22 @@ void setInputFocus(bool focused) {
     if (!g_script.active) applyInputFocus(focused);
 }
 
-////////////////////////////////////////////////////////////////////////////////
 static std::optional<int> sdl2idx(int button) {
-    switch(button) {
-        case SDL_BUTTON_LEFT: return 0;
-        case SDL_BUTTON_MIDDLE: return 1;
-        case SDL_BUTTON_RIGHT: return 2;
-        case SDL_BUTTON_X1: return 3;
-        case SDL_BUTTON_X2: return 4;
-        default: return std::nullopt;
-    }
+    // Slot order is the GameOS button-bit order: left, middle, right, X1, X2.
+    static constexpr int kSlotButtons[] = {SDL_BUTTON_LEFT, SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT, SDL_BUTTON_X1, SDL_BUTTON_X2};
+    const auto found = std::find(std::begin(kSlotButtons), std::end(kSlotButtons), button);
+    if (found == std::end(kSlotButtons))
+        return std::nullopt;
+    return static_cast<int>(found - std::begin(kSlotButtons));
 }
 
 void handleMouseMotion(const SDL_Event* event) {
     assert(event);
-
-    MouseInfo* mi = &g_mouse_info;
-    mi->x_ = static_cast<float>(event->motion.x);
-    mi->y_ = static_cast<float>(event->motion.y);
-    mi->rel_x_ = static_cast<float>(event->motion.xrel);
-    mi->rel_y_ = static_cast<float>(event->motion.yrel);
+    const auto& motion = event->motion;
+    g_mouse_info.x_ = motion.x;
+    g_mouse_info.y_ = motion.y;
+    g_mouse_info.rel_x_ = motion.xrel;
+    g_mouse_info.rel_y_ = motion.yrel;
 }
 
 void handleMouseButton(const SDL_Event* event) {
@@ -314,21 +301,14 @@ void handleMouseWheel(const SDL_Event* event) {
     MouseInfo* mi = &g_mouse_info;
     mi->wheel_vert_ += static_cast<float>(event->wheel.integer_y);
     mi->wheel_hor_ += static_cast<float>(event->wheel.integer_x);
-
-    /* not in my SDL, apparenty >= SDL 2.0.4
-    if(event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
-        mi->wheel_vert_ *= -1;
-        mi->wheel_hor_ *= -1;
-    }
-    */
 }
 
 void beginUpdateMouseState() {
-    MouseInfo* mi = &g_mouse_info;
-    mi->rel_x_ = mi->rel_y_ = 0.0f;
-    mi->wheel_hor_ = mi->wheel_vert_ = 0.0f;
+    g_mouse_info.rel_x_ = 0;
+    g_mouse_info.rel_y_ = 0;
+    g_mouse_info.wheel_vert_ = 0;
+    g_mouse_info.wheel_hor_ = 0;
 }
-
 void setImguiWantsMouse(bool v) {
     s_imguiWantsMouse = v;
     if (v && !s_gameModalActive) {
@@ -350,9 +330,44 @@ void setImguiWantsKeyboard(bool v) {
     }
 }
 
+// OPT-14: the pad, translated once per frame into the keys / buttons / pointer motion the game already reads.
+// Pilot mode = the game owns the camera (pilot_drive sets gameOwnsCamera for the pilot views).
+static gos::gamepad::Synth s_padSynth;
+static Uint64 s_padLastTicks = 0;
+static float s_padWheelAcc = 0.0f;
+
+static void stepGamepad(MouseInfo* mi) {
+    s_padSynth = gos::gamepad::Synth{};
+    if (g_script.active || !g_pointer_capture.focused) return;
+    gos::gamepad::poll();
+    gos::gamepad::g_heldSource = gos::gamepad::firstSourceDown(gos::gamepad::state());
+    if (gos::gamepad::g_capturing) return;   // the options screen is waiting for a button: it is not game input
+    const Uint64 now = SDL_GetTicks();
+    const float dt = s_padLastTicks ? std::min(0.1f, static_cast<float>(now - s_padLastTicks) * 0.001f) : 0.0f;
+    s_padLastTicks = now;
+    int winW = 0, winH = 0;
+    if (g_sdl_window) SDL_GetWindowSize(g_sdl_window, &winW, &winH);
+    const float uiScale = winH > 0 ? static_cast<float>(winH) / 1080.0f : 1.0f;
+    gos::gamepad::synthesize(gos::gamepad::state(), gos::visual_capture::gameOwnsCamera, uiScale, dt, &s_padSynth, gos::gamepad::g_bindings);
+    if (!s_padSynth.any) return;
+    mi->rel_x_ += s_padSynth.aimDx;
+    mi->rel_y_ += s_padSynth.aimDy;
+    if ((s_padSynth.cursorDx != 0.0f || s_padSynth.cursorDy != 0.0f) && winW > 0 && winH > 0) {
+        mi->x_ = std::clamp(mi->x_ + s_padSynth.cursorDx, 0.0f, static_cast<float>(winW - 1));
+        mi->y_ = std::clamp(mi->y_ + s_padSynth.cursorDy, 0.0f, static_cast<float>(winH - 1));
+    }
+    if (s_padSynth.wheel != 0.0f && capture::wheelReachesGame({ s_imguiWantsMouse, s_imguiHoversMouse, s_gameModalActive })) {
+        s_padWheelAcc += s_padSynth.wheel;
+        const float ticks = std::trunc(s_padWheelAcc);
+        s_padWheelAcc -= ticks;
+        mi->wheel_vert_ += ticks;
+    }
+}
+
 void updateMouseState() {
     MouseInfo* mi = &g_mouse_info;
     g_script.tick();   // MC2_INPUT_SCRIPT: once per frame, before this frame's state is read
+    stepGamepad(mi);
 
     Uint32 button_state = mc2::platform::InputMouseButtons();
 
@@ -371,63 +386,48 @@ void updateMouseState() {
         else
             button_state &= ~mask;
     }
+    for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
+        if (s_padSynth.mouse[i]) button_state |= SDL_BUTTON_MASK(i + 1);
     button_state = g_pointer_capture.sample(button_state,
         capture::mouseButtonsReachGame({ s_imguiWantsMouse, s_imguiHoversMouse, s_gameModalActive }));
 
-    int buttons[] = {SDL_BUTTON_LEFT, SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT, SDL_BUTTON_X1, SDL_BUTTON_X2 };
-
-    for(unsigned int b=0; b < sizeof(buttons)/sizeof(buttons[0]); ++b) {
-
-        const auto idxOpt = sdl2idx(buttons[b]);
-        if(!idxOpt || *idxOpt >= MouseInfo::NUM_BUTTONS)
-            continue;
-        const int idx = *idxOpt;
-
-        const capture::Edge prev = static_cast<capture::Edge>(mi->button_state_[idx]);
-        const capture::Edge next = g_pointer_capture.edge(prev, SDL_BUTTON_MASK(buttons[b]), button_state);
-        mi->button_state_[idx] = static_cast<KeyState>(next);
+    for (int slot = 0; slot < MouseInfo::NUM_BUTTONS; ++slot) {
+        const auto prev = static_cast<capture::Edge>(mi->button_state_[slot]);
+        const auto next = g_pointer_capture.edge(prev, SDL_BUTTON_MASK(slot + 1), button_state);
+        mi->button_state_[slot] = static_cast<KeyState>(next);
     }
 }
-
-////////////////////////////////////////////////////////////////////////////////
-// Keyboard
-//
-
 void handleKeyEvent(const SDL_Event* event) {
     const int scancode = static_cast<int>(event->key.scancode);
     if (!g_script.active && !event->key.repeat && scancode > 0 && scancode < 512)
         s_keyEdges.events.push_back({static_cast<std::size_t>(scancode), event->key.down});
     if (!isDialogKey(scancode) && (s_imguiWantsKeyboard || (scancode >= 0 && scancode < 512 && s_blockedKeys[scancode]))) return;
-    KeyboardInfo* ki = &g_keyboard_info;
-    if(event->key.down) {
-        ki->key_pressed_ = true;
+    if (event->key.down) {
+        g_keyboard_info.key_pressed_ = true;
     } else {
-        ki->key_released_ = true;
+        g_keyboard_info.key_released_ = true;
     }
-
-    ki->pressed_keysym_ = event->key;
+    g_keyboard_info.pressed_keysym_ = event->key;
 }
-
 void updateKeyboardState() {
     KeyboardInfo* ki = &g_keyboard_info;
-
     if (!g_pointer_capture.focused) {
-        memset(ki->last_state_, 0, sizeof(ki->last_state_));
+        std::memset(ki->last_state_, 0, sizeof(ki->last_state_));
         resetKeypress();
         return;
     }
 
-    int array_len;
-    const bool* state = SDL_GetKeyboardState(&array_len);
-    assert(array_len <= sizeof(ki->last_state_)/sizeof(ki->last_state_[0]));
+    int keyCount = 0;
+    const bool* state = SDL_GetKeyboardState(&keyCount);
+    assert(keyCount <= static_cast<int>(sizeof(ki->last_state_)));
 
-    ki->first_pressed_ = -1;
+    ki->first_pressed_ = static_cast<std::uint32_t>(-1);
     const auto edges = s_keyEdges.take(true);
 
-    for(int i=0; i<array_len; ++i) {
+    for (int i = 0; i < keyCount; ++i) {
 
         const capture::Edge prev = static_cast<capture::Edge>(ki->last_state_[i]);
-        bool polled = state[i];
+        bool polled = state[i] || s_padSynth.key[i];
 #ifdef PLATFORM_WINDOWS
         // The MFC parent owns the keyboard for a foreign SDL child.
         if (i >= SDL_SCANCODE_LCTRL && i <= SDL_SCANCODE_RGUI &&
@@ -446,15 +446,11 @@ void updateKeyboardState() {
         }
         const capture::Edge next = capture::keyboardEdge(prev, down, s_imguiWantsKeyboard || consumeEscape, s_blockedKeys[i], isDialogKey(i) && !consumeEscape);
         ki->last_state_[i] = static_cast<uint8_t>(next);
-
-
-        if (next == capture::Edge::Pressed && (ki->first_pressed_ == -1 || i == edges.firstPress)) {
-            ki->first_pressed_ = i;
-        }
+        const bool firstCandidate = ki->first_pressed_ == static_cast<std::uint32_t>(-1) || i == edges.firstPress;
+        if (next == capture::Edge::Pressed && firstCandidate)
+            ki->first_pressed_ = static_cast<std::uint32_t>(i);
     }
-
 }
-
 namespace {
 // Runs only when requested by the existing off-screen input script. Exercise
 // production polling and GOS queries, then restore the player's complete state.
@@ -634,4 +630,4 @@ void runSDLAcceptance() {
 }
 } // namespace
 
-} // namespace
+} // namespace input

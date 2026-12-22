@@ -1,66 +1,84 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/color_prop_cull.comp",
   "ssbos": [
     {
       "binding": 9,
+      "block_size": 0,
       "members": [
         {
-          "array_stride": null,
-          "matrix_stride": null,
-          "name": "culled",
-          "offset": 0,
-          "type": "uint"
-        },
-        {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "visible",
-          "offset": 4,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "HzbVisibility"
+      "name": "uHzb",
+      "set": 0
     },
     {
       "binding": 16,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 80,
           "matrix_stride": null,
-          "name": "r",
+          "name": "__member0",
           "offset": 0,
-          "type": "_11"
+          "row_major": false,
+          "type": "_85"
         }
       ],
-      "name": "Runs"
+      "name": "uRuns",
+      "set": 0
     },
     {
       "binding": 17,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "c",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "Compact"
+      "name": "uCompact",
+      "set": 0
     },
     {
       "binding": 18,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "w",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "Cmds"
+      "name": "uCmds",
+      "set": 0
     }
   ],
   "stage": "comp",

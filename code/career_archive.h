@@ -1,6 +1,8 @@
 #pragma once
 #include "career_state.h"
+#include <algorithm>
 #include <format>
+#include <optional>
 #include <string>
 
 namespace mc2::career {
@@ -9,10 +11,15 @@ namespace mc2::career {
 //  * Every invariant (valid(State)) is checked before the first byte is written: a bad state never leaves a partial block.
 //  * A block that cannot be read (bad, unknown version, truncated) never fails the load: the campaign loads, the career is inactive,
 //    and the block's raw text is kept and written back verbatim by the next save, so a newer or damaged career is not destroyed.
+//  * A block that cannot even be kept (larger than maxRawBytes, or a short read) is never dropped silently: the next save with the career
+//    inactive is refused (Save::raw_lost), so the previous file, the only copy of that career, is not replaced.
 enum class Read { absent, ok, bad };
-enum class Save { nothing, wrote, kept_raw, invalid, io_error };
-inline constexpr long archiveVersion = 1;
-inline constexpr std::size_t maxRawBytes = 1 << 20;   // a kept unreadable block larger than this is dropped (and logged by the caller)
+enum class Save { nothing, wrote, kept_raw, invalid, io_error, raw_lost };
+// v2 (GAMEPLAY-18.9): adds Order and the Completed list after the mechs. A v1 block still reads (campaign order, nothing completed);
+// every save writes v2. Inactive careers still write nothing, so legacy saves stay byte-identical.
+inline constexpr long archiveVersion = 2;
+inline constexpr long oldestReadableVersion = 1;
+inline constexpr std::size_t maxRawBytes = 1 << 20;   // an unreadable block larger than this cannot be kept: saving over it is refused
 
 template<class File> bool write(File& file, const State& state) {
     if (!valid(state)) return false;
@@ -39,6 +46,8 @@ template<class File> bool write(File& file, const State& state) {
     for (long i = 0; ok && i < std::ssize(state.mechs); ++i)
         ok = text(std::format("Mech{}", i), state.mechs[i].id) && text(std::format("MechPilot{}", i), state.mechs[i].pilot) &&
             number(std::format("MechReady{}", i), state.mechs[i].readyDay);
+    ok = ok && number("Order", static_cast<long>(state.order)) && number("CompletedCount", std::ssize(state.completed));
+    for (long i = 0; ok && i < std::ssize(state.completed); ++i) ok = text(std::format("Completed{}", i), state.completed[i]);
     return ok;
 }
 
@@ -53,7 +62,7 @@ template<class File> Read read(File& file, State& state) {
         s = buffer; return true;
     };
     long version = 0, phase = 0, hasContract = 0, won = 0, pilotCount = 0, mechCount = 0;
-    if (!number("Version", version) || version != archiveVersion || !number("Phase", phase) || phase < 0 || phase > 5 ||
+    if (!number("Version", version) || version < oldestReadableVersion || version > archiveVersion || !number("Phase", phase) || phase < 0 || phase > 5 ||
         !text("Company", v.company) || !text("Location", v.location) || !number("Funds", v.funds) ||
         !number("Reputation", v.reputation) || !number("Day", v.day) || !number("Seed", v.seed) || !number("NextId", v.nextId) ||
         !number("HasContract", hasContract) || hasContract < 0 || hasContract > 1 || !number("Won", won) || won < 0 || won > 1 ||
@@ -76,33 +85,59 @@ template<class File> Read read(File& file, State& state) {
     for (long i = 0; i < mechCount; ++i)
         if (!text(std::format("Mech{}", i), v.mechs[i].id) || !text(std::format("MechPilot{}", i), v.mechs[i].pilot) ||
             !number(std::format("MechReady{}", i), v.mechs[i].readyDay)) return Read::bad;
+    if (version >= 2) {
+        long order = 0, completedCount = 0;
+        if (!number("Order", order) || order < 0 || order > 1 || !number("CompletedCount", completedCount) ||
+            completedCount < 0 || completedCount > maxCompleted) return Read::bad;
+        v.order = static_cast<Order>(order);
+        v.completed.resize(completedCount);
+        for (long i = 0; i < completedCount; ++i)
+            if (!text(std::format("Completed{}", i), v.completed[i])) return Read::bad;
+    }
     if (!valid(v)) return Read::bad;
     state = std::move(v);
     return Read::ok;
 }
 
-// The body of the [Career] block as it sits in the file (header line excluded), for write-back when it cannot be read.
-template<class File> std::string captureRaw(File& file) {
-    if (file.seekBlock("Career") != 0) return {};
-    const unsigned long start = file.getLogicalPosition(), end = file.getLength();
-    if (end <= start || end - start > maxRawBytes * 2) return {};
-    std::string body(end - start, '\0');
-    if (file.read(start, reinterpret_cast<unsigned char*>(body.data()), static_cast<long>(body.size())) != static_cast<long>(body.size())) return {};
-    for (std::size_t at = 0; at < body.size(); ) {                 // the block ends where the next block or the FITend terminator begins
-        if (body[at] == '[' || body.compare(at, 6, "FITend") == 0) { body.resize(at); break; }   // next block, or the file terminator close() appends
-        const auto eol = body.find('\n', at);
-        if (eol == std::string::npos) break;
-        at = eol + 1;
+// The body of the [Career] block as it sits in the file (header line excluded), for write-back when it cannot be read. Only the block
+// itself is bounded (whatever follows it may be any size); nullopt = the block is there but could not be kept (past maxRawBytes, or a
+// short read). Absent block = empty body.
+template<class File> std::optional<std::string> captureRaw(File& file) {
+    if (file.seekBlock("Career") != 0) return std::string{};
+    constexpr unsigned long chunk = 64 * 1024;
+    const unsigned long end = file.getLength();
+    unsigned long at = file.getLogicalPosition();
+    std::string body;
+    for (std::size_t line = 0;;) {
+        // Classify every line that is in `body`: the block ends where the next block or the FITend terminator (close() appends it) begins.
+        for (const bool eof = at >= end;;) {
+            if (line > maxRawBytes) return std::nullopt;
+            if (body.size() - line < 6 && !eof) break;                     // too little of this line to classify it yet
+            if (body.compare(line, 1, "[") == 0 || body.compare(line, 6, "FITend") == 0) { body.resize(line); return body; }
+            const auto eol = body.find('\n', line);
+            if (eol == std::string::npos) {
+                if (body.size() > maxRawBytes) return std::nullopt;         // this line alone already takes the block past the bound
+                if (eof) return body;
+                break;
+            }
+            line = eol + 1;
+        }
+        const unsigned long n = std::min(chunk, end - at);
+        const std::size_t had = body.size();
+        body.resize(had + n);
+        if (file.read(at, reinterpret_cast<unsigned char*>(body.data() + had), static_cast<long>(n)) != static_cast<long>(n)) return std::nullopt;
+        at += n;
     }
-    return body.size() > maxRawBytes ? std::string{} : body;
 }
 
-// Called once at the end of LogisticsData::save. `raw` is the unreadable block kept by the last load (empty when none).
-template<class File> Save save(File& file, const State& state, std::string_view raw) {
+// Called once at the end of LogisticsData::save. `raw` is the unreadable block kept by the last load (empty when none); `rawLost` = the
+// last load found one it could not keep (captureRaw nullopt).
+template<class File> Save save(File& file, const State& state, std::string_view raw, bool rawLost = false) {
     if (state.active()) {
         if (!valid(state)) return Save::invalid;
         return write(file, state) ? Save::wrote : Save::io_error;
     }
+    if (rawLost) return Save::raw_lost;
     if (raw.empty()) return Save::nothing;
     if (file.writeBlock("Career") != 12) return Save::io_error;
     return file.write(reinterpret_cast<unsigned char*>(const_cast<char*>(raw.data())), raw.size()) == static_cast<long>(raw.size()) ? Save::kept_raw : Save::io_error;

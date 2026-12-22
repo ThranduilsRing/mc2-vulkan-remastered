@@ -22,7 +22,7 @@ script_callers: glob:scripts/*.py glob:tools/*.py glob:tests/*.py tests/callers_
 cxx_standard_floor: .
 cxx17_ratchet: @CPP tools/cxx17_ratchet
 split_map: @CPP tools/split
-doc_links: docs CLAUDE.md AGENTS.md README.md scripts/check-doc-links.py
+doc_links: docs release CLAUDE.md AGENTS.md README.md scripts/check-doc-links.py
 packed_assets_gate: tools/assets/pack_assets.py tools/assets/apply_pack.py
 golden_coverage: .
 asset_manifests: .
@@ -35,11 +35,16 @@ sim_include_firewall: @CPP scripts/check_sim_include_firewall.py scripts/sim_inc
 gate_inputs: .
 
 # background_launch: rglob("*.py") under scripts/tools/.claude/tests (ignored files included) plus every launcher
-background_launch: glob:scripts/**.py glob:tools/**.py glob:.claude/**.py glob:tests/**.py glob:**.bat glob:**.cmd glob:**.ps1 +ignored
+background_launch: glob:scripts/**.py glob:tools/**.py glob:.claude/**.py glob:tests/**.py glob:**.bat glob:**.cmd glob:**.ps1 scripts/background-launch-allow.json +ignored
+check_background_launch: scripts/background-launch-allow.json
+# new_drive_paths: test_new_drive_paths ratchet walks every scripts/ and tools/ .py. Without this row a new tool file was UNMAPPED (nightly) and
+# never scanned at merge (merge-1217-173141 pushed tip 208's hardcoded F: path; main red 236823706b).
+new_drive_paths: glob:scripts/**.py glob:tools/**.py
 
 # C++ source scanners
 boundaries: .
 # shader_interface: sources + baked SPIR-V + reflect goldens + schema manifest + census + ABI headers + veg rule files
+terrain_slang_parity: shaders scripts/tests/test_terrain_slang_parity.py
 shader_interface: shaders tools/shader_offline_build tools/shader_reflect/expected tools/shader_schema tools/gpu_abi_gen.py docs/render-backend-seams/binding-slot-occupancy.json RenderCore/gpu_abi RenderCore/MaterialGpu.h GameOS/gameos/gos_vegetation.cpp GameOS/gameos/vk_vegetation_state.h GameOS/gameos/CMakeLists.txt scripts/shader_interface_rules.json scripts/shader_common.py scripts/console_child.py
 gate_gen_check: Gates tools/gate_gen.py tools/gate_table_gen.py tools/registry_gen.py scripts/tests/test_gate_table_gen.py docs/flags.auto.yaml
 
@@ -50,14 +55,14 @@ vk_pipeline_infra: GameOS RenderCore shaders scripts/check-vk-submit-funnel.sh
 render_no_update: code mclib GameAdapters scripts/check-render-no-update.py scripts/tests/test_check_render_no_update.py
 render_live_sim_globals: code mclib GameOS scripts/check-render-live-sim-globals.py scripts/tests/test_check_render_live_sim_globals.py
 vulkan_bindings: GameOS RenderCore shaders scripts/check-vulkan-bindings.py scripts/tests/test_native_binding_contracts.py
-vk_shaders_compile: shaders GameOS RenderCore tools/check_vk_shaders.py tools/shader_offline_build tools/shader_reflect tools/gpu_abi_gen.py scripts/tests/test_window_emission.py
+vk_shaders_compile: shaders GameOS RenderCore 3rdparty/smaa tools/slang scripts/shader_cache.py scripts/shader_common.py tools/check_vk_shaders.py tools/shader_offline_build tools/shader_reflect tools/gpu_abi_gen.py scripts/tests/test_window_emission.py
 bookmark_honesty: tests/visual tools/visual_verify scripts/check-visual-bookmark-honesty.py
 delivery_installs: scripts/deploy_payload.py scripts/make-isolated-deploy.py scripts/check-delivery.py release_assets release_assets_src tools/fs_links.py
 split_path_contracts: @CPP tools/split scripts/check-split-path-contracts.py
 data_path_seam: @CPP Platform scripts/check-data-path-seam.py scripts/data-path-seam-baseline.txt
 capture_provenance: tests/visual tools/visual_verify scripts/run_visual_capture.py scripts/check-capture-provenance.py
 gate_farm: tools/box tools/gate_hosts.py tools/laptop_gate.py scripts/merge_gate.py scripts/tests/test_gate_farm.py scripts/tests/test_box_queue.py
-mod_smoke: mods examples/mods data tools/mod_smoke.py scripts/tests/test_mod_smoke.py scripts/tests/test_stage_root.py tests/smoke/test_mod_smoke_staging.py
+mod_smoke: mods data tools/mod_smoke.py scripts/tests/test_mod_smoke.py scripts/tests/test_stage_root.py tests/smoke/test_mod_smoke_staging.py
 logistics_art: tools/cook_logistics_art.py tools/test_cook_logistics_art.py release_assets_src/logistics release_assets/logistics
 
 # Python modules whose source directory differs from the test directory.
@@ -92,3 +97,27 @@ gpu_abi: RenderCore shaders
 
 # source pin test (tests/smoke/test_render_options_pin.py) reads these water sources
 render_options_pin: GameOS/gameos/vulkan_water_island_run.cpp GameOS/gameos/vulkan_water_island_images.cpp GameOS/gameos/water_planar_view.h GameOS/gameos/vulkan_water_reflect_bake.cpp
+
+# scripts/tests modules that read sources through built paths or rglob (the static import index cannot see them; 12-18 main red:
+# 91ddfd2ec6 and fcd2ee1b83 changed these inputs and the scoped scripts_tests row never ran the test)
+buffer_lifetime_ownership: GameOS/gameos/vk_actor_cull_native.cpp docs/render-backend-seams scripts/check-buffer-lifetime-ownership.py
+game_platform_includes: code mclib gui GuiRuntime GameOS/include
+
+# GUARD gate-gap 12-21: 841dd92045 changed present_surface_policy.h, the merge gate ran 5 of 483 modules and main went red on
+# test_res_aspect_selftest. These modules scan game source (recorded reads, scripts/module_test_cache.py) that the import index cannot see.
+# Each takes about 5 s or less (source_contracts 14 s). A run_nightly row ignores this table: name a test module or a run_check row.
+# 21 more small modules read source unseen; they do not fit the < 80 module budget in test_contracts_cache (1122m).
+source_contracts: @ALLSRC Platform
+check_glm_convention: code mclib GameOS RenderCore RenderWorld GameAdapters EditorBridge editor glob:tools/**.cpp glob:tools/**.h glob:tools/**.hpp glob:tools/**.inl glob:tools/**.cc
+engine_context_single_wait: code mclib GameOS RenderCore Platform
+vfx_scene_alpha_unread: GameOS RenderCore shaders/vulkan
+pipeline_site_census: GameOS/gameos
+frame_gpu_holes: GameOS/gameos
+native_render_hosts: GameOS/gameos editor Platform
+omnitech_abl_stack_balance: glob:code/ablmc2* mclib/ablstd.cpp
+mission_start_prewarm: GameOS/gameos code/gamecam.cpp code/mission.cpp code/render_view.cpp
+first_frame_prewarm: GameOS/gameos/vulkan_terrain_island_run.cpp
+hdr_ui_blend: RenderCore/gpu_abi shaders
+spirv_fixups: RenderCore/gpu_abi
+shader_build_proofs: RenderCore/gpu_abi
+world_patch_unify: shaders/vulkan

@@ -44,6 +44,8 @@ FORBIDDEN_NAMES = [
     "Umodel.exe", "FModel.exe", "CUE4Parse.dll", "oo2core_9_win64.dll", "Oodle.dll",
     "Weapon_Mech_fake.glb", "fake_SKM.glb", "fake_MSK.tga", "fake_MTI.json",
     "Timberwolf_fake.glb", "TBR_fake.glb",
+    "cockpit_interior.glb", "cockpit_interior.json", "mods/mw5_mechs/data/cockpit_interior/javelin/cockpit_interior_0_nrm.ktx2",
+    "data/cockpit_interior/atlas/x.ktx2", "Cockpit_Interior.GLB",
     "tools/mw5_mechs/work/recipe.json", "tools/mw5_kit/_bin/tool.exe",
 ]
 
@@ -408,3 +410,13 @@ def test_published_012_strays_pinned_and_pass(tmp_path):
     "data/tgl/other_old.ini", "data/tgl/thumbs.db", "data/tgl/128/other.bak"])
 def test_unlisted_old_still_fails_after_published_allowlist(tmp_path, name):
     assert any("release backup or metadata" in v for v in guard.scan(_zip_with(tmp_path, loose=[name])))
+
+
+@pytest.mark.parametrize("name", ["cache/rig/rig-0123456789abcdef.psk", "data/anything.bin", "mods/x/rig.dat"])
+def test_rig_blob_is_rejected_by_magic(tmp_path, name):
+    # PRECOOK-03 S5a: an MC2PSKN1 rig blob holds MW5/BT2018-derived skeleton, clip and mesh bytes, whatever it is named.
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"MC2PSKN1" + struct.pack("<I", 1) + bytes(64))
+    violations = guard.scan(tmp_path)
+    assert any("rig blob" in v for v in violations), violations

@@ -6,14 +6,64 @@
 using namespace mc2::pilot;
 static constexpr float kDt = 1.0f / 30.0f;
 
-TEST_CASE("pilot throttle holds and sweeps at a fixed rate") {
-	State s; Chassis c; Input in;
-	in.throttleKey = 1.0f;
-	for (int i = 0; i < 30; ++i) step(s, in, c, kDt);   // 1 s held
-	CHECK(s.throttle == doctest::Approx(kThrottleRatePerSec).epsilon(0.001));
-	in.throttleKey = 0.0f;
-	for (int i = 0; i < 90; ++i) step(s, in, c, kDt);   // released: the setting HOLDS
-	CHECK(s.throttle == doctest::Approx(kThrottleRatePerSec).epsilon(0.001));
+static int ticksUntilThrottle(State& s, const Chassis& c, const Input& in, float goal, int maxTicks) {
+	for (int i = 1; i <= maxTicks; ++i) { step(s, in, c, kDt); if (s.throttle == goal) return i; }
+	return -1;
+}
+
+TEST_CASE("pilot W walks: the setting ramps to the walk top and stays there, never a run") {
+	State s; Chassis c; Input in; in.throttleKey = 1.0f;
+	CHECK(ticksUntilThrottle(s, c, in, kWalkTop, 60) <= 31);   // 1 s
+	for (int i = 0; i < 300; ++i) step(s, in, c, kDt);
+	CHECK(s.throttle == kWalkTop);
+	CHECK(step(s, in, c, kDt).gesture == kGestureWalking);
+}
+
+TEST_CASE("pilot Shift+W runs; releasing Shift with W held falls back to the walk; releasing W decelerates to 0") {
+	State s; Chassis c; Input in; in.throttleKey = 1.0f; in.fullThrottle = true;
+	CHECK(ticksUntilThrottle(s, c, in, 1.0f, 120) <= 61);   // 2 s
+	CHECK(step(s, in, c, kDt).gesture == kGestureRunning);
+	in.fullThrottle = false;
+	CHECK(ticksUntilThrottle(s, c, in, kWalkTop, 120) <= 31);
+	CHECK(step(s, in, c, kDt).gesture == kGestureWalking);
+	// Releasing W: monotone fall, never instant, 0 after 1 s of ticks from a walk.
+	in = Input{};
+	float prev = s.throttle; int ticks = 0;
+	while (s.throttle > 0.0f && ticks < 200) { step(s, in, c, kDt); CHECK(s.throttle < prev); CHECK(s.throttle >= 0.0f); prev = s.throttle; ++ticks; }
+	CHECK(ticks <= 31);
+	CHECK(s.throttle == 0.0f);
+	CHECK(step(s, in, c, kDt).gesture == kGestureStanding);
+}
+
+TEST_CASE("pilot release from a run decelerates over 2 s") {
+	State s; Chassis c; s.throttle = 1.0f; Input in;
+	CHECK(ticksUntilThrottle(s, c, in, 0.0f, 200) <= 61);
+}
+
+TEST_CASE("pilot Shift+W on a chassis that cannot run tops out at the walk") {
+	State s; Chassis c; c.canRun = false; Input in; in.throttleKey = 1.0f; in.fullThrottle = true;
+	for (int i = 0; i < 200; ++i) step(s, in, c, kDt);
+	CHECK(s.throttle == kWalkTop);
+}
+
+TEST_CASE("pilot numpad cruise holds after the ramp; W and S cancel it; X is an instant stop") {
+	State s; Chassis c; Input in; in.setThrottle = 0.3f; step(s, in, c, kDt);
+	in = Input{};
+	for (int i = 0; i < 120; ++i) step(s, in, c, kDt);
+	CHECK(s.throttle == doctest::Approx(0.3f));
+	in.throttleKey = 1.0f; step(s, in, c, kDt); CHECK(s.cruise < 0.0f);
+	in = Input{};
+	for (int i = 0; i < 200; ++i) step(s, in, c, kDt);
+	CHECK(s.throttle == 0.0f);   // released W after the cruise was cancelled: decelerates to 0
+	in.setThrottle = 0.4f; step(s, in, c, kDt); in = Input{}; in.fullStop = true; step(s, in, c, kDt);
+	CHECK(s.throttle == 0.0f); CHECK(s.cruise < 0.0f);
+}
+
+TEST_CASE("pilot throttle state machine is deterministic") {
+	auto run = [] { State s; Chassis c; Input in; float acc = 0.0f;
+		for (int i = 0; i < 600; ++i) { in.throttleKey = (i / 90) % 3 == 0 ? 1.0f : ((i / 90) % 3 == 1 ? 0.0f : -1.0f); in.fullThrottle = (i % 200) < 100; acc += step(s, in, c, kDt).throttlePct + s.throttle; }
+		return acc; };
+	CHECK(run() == run());
 }
 
 TEST_CASE("pilot throttle gaits: stand, walk floor, run, reverse") {
@@ -28,7 +78,7 @@ TEST_CASE("pilot throttle gaits: stand, walk floor, run, reverse") {
 
 TEST_CASE("pilot throttle: full stop, clamp, reverse limit") {
 	State s; Chassis c; Input in;
-	in.fullThrottle = true; step(s, in, c, kDt); CHECK(s.throttle == 1.0f);
+	s.throttle = 1.0f;
 	in = Input{}; in.fullStop = true; step(s, in, c, kDt); CHECK(s.throttle == 0.0f);
 	in = Input{}; in.throttleKey = -1.0f;
 	for (int i = 0; i < 300; ++i) step(s, in, c, kDt);
@@ -77,8 +127,25 @@ TEST_CASE("pilot torso twist stays inside the limits") {
 	CHECK(s.torsoDeg == doctest::Approx(-60.0f));
 }
 
-TEST_CASE("pilot aim heading stays put while the legs turn, until the twist limit drags it") {
-	State t; Chassis c; c.torsoYawLimitDeg = 30.0f; c.turnRateDegPerSec = 60.0f; Input in; in.turn = 1.0f;
+TEST_CASE("pilot Keys steering: the torso rides with the legs, so A/D turn the view and the heading together") {
+	State s; Chassis c; Input in; in.turn = 1.0f;
+	float legs = 0.0f;
+	for (int i = 0; i < 20; ++i) legs += step(s, in, c, kDt).rotate;
+	CHECK(legs > 10.0f);
+	CHECK(s.torsoDeg == 0.0f);
+	CHECK(moveYawDeg(legs, s.torsoDeg, in.turn, false) == doctest::Approx(legs));
+}
+
+TEST_CASE("pilot translation heading is the torso heading: a twisted torso still moves along the view, in both steering modes") {
+	CHECK(moveYawDeg(10.0f, 60.0f, 0.0f, false) == doctest::Approx(70.0f));   // twisted +60: forward goes along legs+60
+	CHECK(moveYawDeg(10.0f, 60.0f, 0.0f, true) == doctest::Approx(70.0f));
+	CHECK(moveYawDeg(0.0f, 0.0f, 1.0f, true) == doctest::Approx(45.0f));      // Mouse mode lean +1 = +45
+	CHECK(moveYawDeg(0.0f, 0.0f, -1.0f, true) == doctest::Approx(-45.0f));
+	CHECK(moveYawDeg(0.0f, 0.0f, 1.0f, false) == doctest::Approx(0.0f));      // Keys mode has no lean
+}
+
+TEST_CASE("pilot Mouse steering: aim heading stays put while the legs turn, until the twist limit drags it") {
+	State t; Chassis c; c.torsoYawLimitDeg = 30.0f; c.turnRateDegPerSec = 60.0f; Input in; in.turn = 1.0f; in.steerByMouse = true; in.throttleKey = 1.0f;
 	float legs = 0.0f;   // world leg heading, +left
 	for (int i = 0; i < 10; ++i) {   // 10 ticks = 20 deg of leg turn: inside the limit
 		const Output o = step(t, in, c, kDt);
@@ -146,6 +213,9 @@ TEST_CASE("pilot numpad throttle steps set the setting and ride in the journal w
 	State s; Chassis c; Input in;
 	in.setThrottle = throttleForStep(3);
 	step(s, in, c, kDt);
+	CHECK(s.cruise == doctest::Approx(1.0f / 3.0f));   // the step is a cruise target the setting ramps to
+	in.setThrottle = -1.0f;
+	for (int i = 0; i < 60; ++i) step(s, in, c, kDt);
 	CHECK(s.throttle == doctest::Approx(1.0f / 3.0f));
 	in.setThrottle = -1.0f; in.fullStop = true;          // full stop still wins when a step is not pressed
 	step(s, in, c, kDt);
@@ -237,7 +307,9 @@ TEST_CASE("slideStep slides along a wall and only stops when boxed in") {
 	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.5f, wallEast, nx, ny));        // diagonal into the wall: slides north-ish, keeps x below 10
 	CHECK(nx < 10.0f);
 	CHECK(ny > 0.0f);
-	CHECK_FALSE(slideStep(9.9f, 0.0f, 0.5f, 0.0f, wallEast, nx, ny));   // head-on into the wall: no slide makes ground, so it is a (reported) stop
+	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.0f, wallEast, nx, ny));         // head-on into a long wall: follows it along the tangent instead of stopping
+	CHECK(nx == doctest::Approx(9.9f));
+	CHECK(ny != doctest::Approx(0.0f));
 	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.2f, wallEast, nx, ny));         // a shallow angle still slides
 	auto box = [](float, float) { return false; };
 	CHECK_FALSE(slideStep(0.0f, 0.0f, 1.0f, 0.0f, box, nx, ny));        // boxed in
@@ -248,8 +320,24 @@ TEST_CASE("slideStep slides along a wall and only stops when boxed in") {
 	CHECK(slideStep(15.0f, 0.45f, 0.0f, 0.5f, corner, nx, ny, 10.0f));   // standing at the edge, moving +y into the block: no angled step leaves it, the sideways slide does
 	CHECK(ny == doctest::Approx(0.45f));                    // no ground made forward, only sideways
 	CHECK(nx != doctest::Approx(15.0f));
-	auto longWall = [](float, float y) { return y < 0.5f; };              // blocked ahead for every x: no sideways escape, a stop
-	CHECK_FALSE(slideStep(15.0f, 0.45f, 0.0f, 0.5f, longWall, nx, ny, 10.0f));
+	auto longWall = [](float, float y) { return y < 0.5f; };              // blocked ahead for every x: no opening, but the ground alongside is free
+	CHECK(slideStep(15.0f, 0.45f, 0.0f, 0.5f, longWall, nx, ny, 10.0f));   // slideStep follows the wall tangent (Astra HIGH 12-19 #6)
+	CHECK(ny == doctest::Approx(0.45f));
+	CHECK(nx != doctest::Approx(15.0f));
+}
+
+TEST_CASE("slideStep wall follow keeps its escape direction at a corner (no oscillation)") {
+	// Passable only x<10 && y<10; at (9.9,9.8) heading +x the straight and angled steps are blocked, the wall to the east has no opening.
+	auto corner = [](float x, float y) { return x < 10.0f && y < 10.0f; };
+	float x = 9.9f, y = 9.8f;
+	float prevY = y;
+	for (int i = 0; i < 40; ++i) {
+		float nx = 0.0f, ny = 0.0f;
+		REQUIRE(slideStep(x, y, 0.5f, 0.0f, corner, nx, ny));
+		if (i > 0) CHECK(ny <= prevY);   // once it escapes towards -y it never turns back
+		prevY = y; x = nx; y = ny;
+	}
+	CHECK(y < 0.0f);
 }
 
 TEST_CASE("slideStep keeps one side along a block: no shuffle when the near opening is on the reach boundary") {
@@ -324,8 +412,7 @@ TEST_CASE("mouse steer: throttle held, the aim sweeps 90 right then 180 left, th
 	for (int i = 0; i < 30; ++i) r.tick(in);   // throttle up (0.5 s of key = setting 0.25)
 	const float cap = r.c.turnRateDegPerSec * (1.0f - 0.4f * r.s.throttle) * kDt;
 	REQUIRE(r.s.throttle > 0.0f);
-	in.throttleKey = 0.0f;
-	in.mouseX = -1.0f;   // the aim sweeps right at the full twist rate, 90 deg/s, for 1 s: 90 deg
+	in.mouseX = -1.0f;   // W stays held (walk); the aim sweeps right at the full twist rate, 90 deg/s, for 1 s: 90 deg
 	float maxAimStep = 0.0f, prevLegs = r.legs;
 	for (int i = 0; i < 30; ++i) {
 		const float a0 = r.aim(); r.tick(in);
@@ -377,7 +464,7 @@ TEST_CASE("mouse steer: reverse backs away with the legs facing the aim") {
 	Input in = steerIn(-1.0f, 0.0f);
 	for (int i = 0; i < 20; ++i) r.tick(in);
 	REQUIRE(r.s.throttle < 0.0f);
-	in.throttleKey = 0.0f; in.mouseX = 1.0f;
+	in.mouseX = 1.0f;   // S stays held
 	for (int i = 0; i < 15; ++i) r.tick(in);   // aim 45 deg left
 	in.mouseX = 0.0f;
 	for (int i = 0; i < 40; ++i) r.tick(in);
@@ -404,4 +491,69 @@ TEST_CASE("journal carries the steering mode") {
 	const auto b2 = decodeTick(encodeTick(u));
 	REQUIRE(b2.has_value());
 	CHECK(b2->steer == 0); CHECK(b2->assist == 2); CHECK(b2->sw == -1);
+}
+
+TEST_CASE("journal carries the pilot mouse settings; rows without them decode as unset (Astra HIGH 12-19 #140)") {
+	TickInput t; t.mouseSet = true; t.mouseSens = 2.5f; t.invertY = true;
+	CHECK_FALSE(isIdle(t));
+	const auto back = decodeTick(encodeTick(t));
+	REQUIRE(back.has_value());
+	CHECK(back->mouseSet); CHECK(back->mouseSens == 2.5f); CHECK(back->invertY);
+	TickInput u; u.held.throttleKey = 1.0f; u.mouseSens = 3.0f; u.invertY = true;   // not journaled this tick: the settings stay out of the row
+	const auto b2 = decodeTick(encodeTick(u));
+	REQUIRE(b2.has_value());
+	CHECK_FALSE(b2->mouseSet); CHECK(b2->mouseSens == 1.0f); CHECK_FALSE(b2->invertY);
+	const auto legacy = decodeTick("0 0 3f800000 0 0 0 0");   // a row recorded before weapon ops and mouse settings
+	REQUIRE(legacy.has_value());
+	CHECK_FALSE(legacy->mouseSet);
+	CHECK_FALSE(decodeTick("1000 0 0 0 0 0 0 0").has_value());   // the mouse-settings flag without its tokens is malformed
+}
+
+TEST_CASE("blocked mech: a collision drops the numpad cruise too, so it stays stopped with no key held (Astra HIGH 12-19 #141)") {
+	State s; Chassis c; bool blocked = false;
+	Input set; set.setThrottle = 0.5f;
+	for (int i = 0; i < 60; ++i) step(s, i == 0 ? set : Input{}, c, kDt);
+	REQUIRE(s.cruise == 0.5f); REQUIRE(s.throttle > 0.0f);
+	Input none;
+	blockStep(s, none, blocked, true);   // the collision tick
+	CHECK(s.throttle == 0.0f);
+	CHECK_FALSE(blocked);                // no throttle key held: the block clears at once
+	for (int i = 0; i < 30; ++i) { Input idle; blockStep(s, idle, blocked, false); step(s, idle, c, kDt); }
+	CHECK(s.throttle == 0.0f);           // it does not drive back into the obstacle
+	CHECK(s.cruise < 0.0f);
+	Input again; again.setThrottle = 0.5f;   // a new numpad step restarts it
+	blockStep(s, again, blocked, false); step(s, again, c, kDt);
+	CHECK(s.cruise == 0.5f); CHECK(s.throttle > 0.0f);
+}
+
+TEST_CASE("cockpit lens: options clamp to their ranges and the near plane keeps the engine's negative sign") {
+	const float wupm = 5.01f;
+	const CockpitLens l = cockpitLensFor(10.0f, 90.0f, wupm);
+	CHECK(l.nearPlane == doctest::Approx(-0.501f));
+	CHECK(l.fovDeg == doctest::Approx(90.0f));
+	CHECK(cockpitLensFor(0.0f, 10.0f, wupm).nearPlane == doctest::Approx(-0.0501f));   // 1 cm floor
+	CHECK(cockpitLensFor(0.0f, 10.0f, wupm).fovDeg == doctest::Approx(60.0f));
+	CHECK(cockpitLensFor(900.0f, 400.0f, wupm).nearPlane == doctest::Approx(-5.01f));  // 1 m ceiling
+	CHECK(cockpitLensFor(900.0f, 400.0f, wupm).fovDeg == doctest::Approx(120.0f));
+}
+
+TEST_CASE("cockpit FOV restore: the FOV live on entry comes back exactly on leaving, nothing touched outside the cockpit") {
+	CockpitFovRestore r;
+	float fov = 47.5f;
+	CHECK_FALSE(r.step(nullptr, fov));             // tactical: untouched
+	CHECK(fov == 47.5f);
+	const CockpitLens lens = cockpitLensFor(10.0f, 90.0f, 5.01f);
+	CHECK(r.step(&lens, fov));
+	CHECK(fov == 90.0f);
+	fov = 91.0f;                                    // something else moved it while in the cockpit: the lens wins again
+	CHECK(r.step(&lens, fov));
+	CHECK(fov == 90.0f);
+	CHECK(r.step(nullptr, fov));                    // left the cockpit: the entry FOV is back bit-exact (restore error 0 <= 0.01 deg)
+	CHECK(fov == 47.5f);
+	CHECK_FALSE(r.step(nullptr, fov));             // and only once
+	CHECK(fov == 47.5f);
+	fov = 60.0f;                                    // a second visit saves the FOV live at that entry, not the first one
+	CHECK(r.step(&lens, fov));
+	CHECK(r.step(nullptr, fov));
+	CHECK(fov == 60.0f);
 }

@@ -11,7 +11,7 @@ import re
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = (ROOT / "shaders/vulkan/water_geom.frag").read_text(encoding="utf-8")
+SRC = (ROOT / "shaders/vulkan/water_geom.frag.slang").read_text(encoding="utf-8")
 
 
 def _const(name):
@@ -19,7 +19,7 @@ def _const(name):
 
 
 TRAINS = [tuple(float(v) for v in m.groups())
-          for m in re.finditer(r"vec4\(([-0-9.]+),\s*([-0-9.]+),\s*([0-9.]+),\s*([0-9.]+)\)",
+          for m in re.finditer(r"float4\(([-0-9.]+),\s*([-0-9.]+),\s*([0-9.]+),\s*([0-9.]+)\)",
                                SRC[SRC.index("kWaveTrain[WAVE_TRAINS]"):SRC.index("WAVE_G ")])]
 LO, HI = _const("WAVE_RESOLVE_LO"), _const("WAVE_RESOLVE_HI")
 
@@ -75,22 +75,22 @@ def test_sun_and_lamp_specular_use_the_wave_normal_and_roughness():
     # WATER-POOL-FUSE-1 (bb3967a57): the lamp specular comes out of the fused pool light walk, still on the wave normal.
     assert "waterPoolLights(WorldPos, waveN, vdir, specAlpha2, lampSpec)" in SRC
     # The reflection normal is the wave normal plus the actor ripple/wake slope (water-reactive-a), never a noise gradient.
-    assert "reflect(-vdir, waveNormal)" in SRC and "PREC vec3  waveNormal = normalize(waveN + vec3(reactive.xy, 0.0));" in SRC
+    assert "reflect(-vdir, waveNormal)" in SRC and "float3  waveNormal = normalize(waveN + float3(reactive.xy, 0.0));" in SRC
     # Spec AA comes before the coverage discard (derivatives defined) and is not temporal.
     assert SRC.index("float kernelVar") < SRC.index("shore <= 0.0) discard;")
 
 
 def test_ripples_are_wave_spectrum_without_crest_brightening():
     assert "waterRippleNoise" not in SRC and "fbm23" not in SRC and "nzGrad" not in SRC
-    assert "normalize(vec3(-waveSlope, 1.0))" in SRC
+    assert "normalize(float3(-waveSlope, 1.0))" in SRC
     assert "waveCrest" not in SRC and "glint * GLINT_GAIN" not in SRC and "col *= 1.0 + RIPPLE_GAIN" not in SRC
     assert "float(i) * 2.39996" in SRC
 
 
 def test_vertex_swell_matches_long_trains_and_is_tiny_and_shore_faded():
-    vs = (ROOT / "shaders/vulkan/water_geom.vert").read_text(encoding="utf-8")
+    vs = (ROOT / "shaders/vulkan/water_geom.vert.slang").read_text(encoding="utf-8")
     sw = [tuple(float(v) for v in m.groups())
-          for m in re.finditer(r"vec4\(([-0-9.]+),\s*([-0-9.]+),\s*([0-9.]+),\s*([0-9.]+)\)",
+          for m in re.finditer(r"float4\(([-0-9.]+),\s*([-0-9.]+),\s*([0-9.]+),\s*([0-9.]+)\)",
                                vs[vs.index("kSwell[SWELL_TRAINS]"):vs.index("SWELL_G =")])]
     assert len(sw) == 2
     for s, t in zip(sw, TRAINS[:2]):
@@ -102,13 +102,13 @@ def test_vertex_swell_matches_long_trains_and_is_tiny_and_shore_faded():
 
 
 def test_coarse_mesh_does_not_turn_random_water_bits_into_triangle_slopes():
-    vs = (ROOT / "shaders/vulkan/water_geom.vert").read_text(encoding="utf-8")
+    vs = (ROOT / "shaders/vulkan/water_geom.vert.slang").read_text(encoding="utf-8")
     assert "waveCos" not in vs and "unpackByte(rec.ctrl.w" not in vs
     assert re.search(r"float wz = \(shoreFlat \|\| WaterThickness >= 0.0\)\s*\? waterElevation", vs)
     # Stock +/-10-wu corner offsets on a 128-wu cell can change slope by 20/128
     # at a diagonal. Even the worst coherent swell corner difference is <1/10 of that.
     heights = [float(m[1]) for m in re.findall(
-        r"vec4\([-0-9.]+,\s*[-0-9.]+,\s*([0-9.]+),\s*([0-9.]+)\)",
+        r"float4\([-0-9.]+,\s*[-0-9.]+,\s*([0-9.]+),\s*([0-9.]+)\)",
         vs[vs.index("kSwell[SWELL_TRAINS]"):vs.index("SWELL_G =")])]
     assert 2.0 * sum(heights) / 128.0 < 0.015
 

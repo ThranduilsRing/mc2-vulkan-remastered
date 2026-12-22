@@ -1,5 +1,6 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/shadow_terrain_static.vert",
   "ssbos": [],
@@ -7,44 +8,56 @@
   "ubos": [
     {
       "binding": 0,
+      "block_size": 80,
       "members": [
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": 16,
           "name": "lightSpaceMatrix",
           "offset": 0,
+          "row_major": false,
           "type": "mat4"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "instBase",
           "offset": 64,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "_pad0",
           "offset": 68,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "_pad1",
           "offset": 72,
+          "row_major": false,
           "type": "int"
         },
         {
+          "array": [],
           "array_stride": null,
           "matrix_stride": null,
           "name": "_pad2",
           "offset": 76,
+          "row_major": false,
           "type": "int"
         }
       ],
-      "name": "ShadowFrameUBO"
+      "name": "ShadowFrameUBO_std140",
+      "set": 0
     }
   ],
   "variant": "default"

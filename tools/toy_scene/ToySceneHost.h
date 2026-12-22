@@ -160,4 +160,17 @@ inline const LightPreset* findPreset(std::string_view name) {
     for (const auto& preset : kPresets) if (name == preset.name) return &preset;
     return nullptr;
 }
+
+// Coordinates that reach groundAt() index the height grid after an int conversion: NaN/inf there is undefined behaviour, so every
+// command-line coordinate is checked before it is stored.
+inline bool allFinite(const float* values, int count) {
+    for (int i = 0; i < count; ++i) if (!std::isfinite(values[i])) return false;
+    return true;
+}
+
+// A screenshot proves THIS run only when the output was requested, exists, and the run reached the frame the dump is armed for
+// (a stale file from an earlier run, or a run that ended before --capture-at, must not pass).
+inline bool screenshotProvesThisRun(bool requested, bool fileExists, bool captureFrameReached) {
+    return !requested || (fileExists && captureFrameReached);
+}
 } // namespace toy_scene

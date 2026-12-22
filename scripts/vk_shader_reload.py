@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile and ABI-check a native Vulkan shader, then request a frame-boundary reload.
 
-Example: py -3 scripts/vk_shader_reload.py --install G:/mc2-installs/mc2-win64-render
+Example: py -3 scripts/vk_shader_reload.py --install D:/mc2-installs/mc2-win64-render
          --shader terrain_lod.frag [--source path/to/edited.frag]
 The game logs success or failure_keeps_old. No renderer/simulation update is run by this command.
 """
@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import uuid
 
 import console_child
 
@@ -46,6 +47,9 @@ def abi(raw):
     for key, value in raw.items():
         if key == "types":
             continue
+        if key == "specialization_constants":
+            # Result IDs vary with the compiler. The SpecId, type and default are ABI.
+            value = [{k: v for k, v in item.items() if k != "variable_id"} for item in value]
         value = canonical(value)
         if isinstance(value, list):
             value = sorted(value, key=lambda v: json.dumps(v, sort_keys=True))
@@ -55,7 +59,7 @@ def abi(raw):
 
 def publish(install, lines):
     path = install / "shader_reload.request"
-    temp = path.with_suffix(".tmp")
+    temp = path.with_suffix(f".{os.getpid()}.tmp")
     temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.replace(temp, path)
 
@@ -71,7 +75,13 @@ def main():
         ap.error("--shader must be one filename")
     live = install / "shaders/vulkan" / (args.shader + ".spv")
     source = (args.source or ROOT / "shaders/vulkan" / args.shader).resolve()
-    candidate = live.with_suffix(".reload.spv")
+    if not source.is_file():
+        # Converted-entry canonical source: <name>.<stage>.slang (SLANG-CONVERT).
+        slang_source = source.with_name(source.name + ".slang")
+        if slang_source.is_file():
+            source = slang_source
+    # One candidate per invocation: concurrent reloads of a shader must not share the validated bytes.
+    candidate = live.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex[:8]}.reload.spv")
     try:
         tools = reflect._find_tools()
         if not tools:
@@ -89,19 +99,24 @@ def main():
                                   timeout=60, **console_child.child_kwargs(redirected=True))
             if proc.returncode:
                 raise RuntimeError(proc.stdout + proc.stderr)
+        # Hash first, then reflect the same bytes (a private copy, so nothing can swap them under us).
+        live_hash, candidate_hash = fnv(live.read_bytes()), fnv(candidate.read_bytes())
         contracts = []
         for path in (live, candidate):
             ok, diagnostics, raw = reflect.reflect_spv(path, cross)
             if not ok:
                 raise RuntimeError(diagnostics)
             contracts.append(abi(raw))
+        if fnv(candidate.read_bytes()) != candidate_hash or fnv(live.read_bytes()) != live_hash:
+            raise RuntimeError("shader changed while it was being validated")
         if contracts[0] != contracts[1]:
             raise RuntimeError("ABI mismatch: descriptors, push constants, block layout, stage IO or workgroup changed")
         publish(install, ["validated-v1", live.relative_to(install).as_posix(),
-                          candidate.relative_to(install).as_posix(), fnv(live.read_bytes()), fnv(candidate.read_bytes())])
+                          candidate.relative_to(install).as_posix(), live_hash, candidate_hash])
         print(f"[VK_SHADER_RELOAD_COMMAND] compile=ok reflection=compatible requested={args.shader}", flush=True)
         return 0
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        candidate.unlink(missing_ok=True)   # a rejected candidate is never published
         reason = str(exc).replace("\r", " ").replace("\n", " ")[:400]
         publish(install, ["rejected-v1", args.shader, reason])
         print(f"[VK_SHADER_RELOAD_COMMAND] failure_keeps_old {reason}", flush=True)

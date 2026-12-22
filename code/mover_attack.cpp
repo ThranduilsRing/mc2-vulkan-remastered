@@ -424,7 +424,7 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly) {
 			}
 		}
 
-		for (long i = 0; i < numAmmoTypes; i++)
+		for (long i = 0; i < std::min<long>(numAmmoTypes, MAX_AMMO_TYPES); i++)
 			if (ammoTypeTotal[i].curAmount < ammoTypeTotal[i].maxAmount)
 				rearmCount++;
 
@@ -476,7 +476,11 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly) {
 			}
 		}
 
-		for (int i=0; i < numAmmoTypes; i++) {
+		for (int i=0; i < std::min<long>(numAmmoTypes, MAX_AMMO_TYPES); i++) {
+			// A corrupt tally (masterId outside the master list, non-positive ammoPerTon) is skipped, not indexed.
+			if (ammoTypeTotal[i].masterId < 0 || ammoTypeTotal[i].masterId >= MasterComponent::numComponents ||
+				!(MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon() > 0))
+				continue;
 			if ((rearmCount > 0) && (refitPoints > 0.0) && (ammoTypeTotal[i].curAmount < ammoTypeTotal[i].maxAmount)) {
 				bool recalc = (ammoTypeTotal[i].curAmount == 0);
 				float pointsToUse = areaMax / rearmCount;
@@ -511,7 +515,7 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly) {
 		}
 
 		if (repairCount == 0)
-			for (int i = 0; i < numAmmoTypes; i++)
+			for (int i = 0; i < std::min<long>(numAmmoTypes, MAX_AMMO_TYPES); i++)
 				if (ammoTypeTotal[i].curAmount < ammoTypeTotal[i].maxAmount) {
 					rearmCount++;
 					break;

@@ -1,9 +1,27 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 1,
+      "class": "textures",
+      "name": "sceneNormal",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 2,
+      "class": "textures",
+      "name": "sceneDepth",
+      "set": 0,
+      "type": "sampler2D"
+    }
+  ],
   "outputs": [
     {
       "location": 0,
-      "name": "outColor",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],
@@ -11,16 +29,22 @@
   "ssbos": [
     {
       "binding": 0,
+      "block_size": 0,
       "members": [
         {
+          "array": [
+            0
+          ],
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "texels",
+          "name": "__member0",
           "offset": 0,
+          "row_major": false,
           "type": "uint"
         }
       ],
-      "name": "HudTexels"
+      "name": "StructuredBuffer",
+      "set": 0
     }
   ],
   "stage": "frag",

@@ -11,6 +11,8 @@
 
 #include "weaponbolt_internal.h"
 #include "soft_splash.h"
+#include "salvo_roll.h"
+#include "mech.h"
 #include "component_rules.h"
 #include "carnage.h"
 #include "gvehicl.h"
@@ -411,14 +413,32 @@ void WeaponBolt::armRetireDeadline()
             policy.ticks ? std::format("{}", *policy.ticks) : std::string("null")));
 }
 
-// Each projectile owns its share of the rack damage and can be intercepted independently.
+std::optional<WeaponBolt::SalvoOutcome> WeaponBolt::rollMissileSalvo(long masterId, long hitRoll, long attackChance)
+{
+	if (MPlayer || !weaponBoltMasterIdInRange(masterId, MasterComponent::numComponents)) return std::nullopt;
+	auto& component = MasterComponent::masterList[masterId];
+	if (component.getForm() != COMPONENT_FORM_WEAPON_MISSILE || component.isDefensiveWeapon() || component.getWeaponStreak()) return std::nullopt;
+	const long rack = std::min<long>(component.getWeaponRackSize(), mc2::components::kMaxRack);
+	if (rack <= 1) return std::nullopt;
+	return SalvoOutcome{mc2::combat::rollSalvo(hitRoll, attackChance, static_cast<int>(rack), [] { return static_cast<long>(RandomNumber(100)); }).hits, rack};
+}
+
+// Each projectile owns its share of the rack damage and can be intercepted independently. With a salvo plan (per-missile roll)
+// each projectile also has its own outcome: hit bolts connect to the target, the rest land on scattered ground points.
 void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourceHS, long targetHS)
 {
-	if (weaponShot.masterId < 0) return;
+	const std::optional<long> plan = pendingSalvoHits;
+	pendingSalvoHits.reset();
+	const long planHits = plan.value_or(-1);   // -1: no per-missile plan (stock all-or-nothing salvo)
+	if (!weaponBoltMasterIdInRange(weaponShot.masterId, MasterComponent::numComponents)) return;
 	auto& component = MasterComponent::masterList[weaponShot.masterId];
 	if (component.getForm() != COMPONENT_FORM_WEAPON_MISSILE || component.isDefensiveWeapon()) return;
 	const long count = std::min<long>(component.getWeaponRackSize(), mc2::components::kMaxRack);
-	if (count <= 1) return;
+	if (count <= 1) {
+		if (mc2_diag::tagRequested("SALVO_COUNT"))
+			mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={} hits={}\n", component.getName(), 1, 1, planHits);
+		return;
+	}
 	// Create first, divide by what launched: a pool miss must not drop the rest of the rack's damage.
 	decltype(ObjectManager->createWeaponBolt(effectId)) extra[mc2::components::kMaxRack];
 	long launched = 1;
@@ -427,9 +447,42 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 		if (!bolt) break;
 		extra[launched++ - 1] = bolt;
 	}
+	if (mc2_diag::tagRequested("SALVO_COUNT"))
+		mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={} hits={}\n", component.getName(), count, launched, planHits);
 	weaponShot.damage = mc2::components::salvoShare(weaponShot.damage, static_cast<int>(launched));
+	// Where the missed share of a hitting salvo lands: the stock miss point beside the target, preferring one in line of sight.
+	// Computed once and draws no RNG. The all-miss case already has its point in targetPosition (the stock miss path made it).
+	glm::vec3 missPoint{0.0f};
+	bool missPointValid = false;
+	if (planHits > 0 && planHits < count && source) {
+		const glm::vec3 centre = dest ? dest->getPosition() : (targetPosition ? *targetPosition : position);
+		const float radius = dest ? 25.0f : 5.0f;
+		const auto pick = mc2::combat::pickMissPoint(centre.x, centre.y, radius, [&](float x, float y) {
+			glm::vec3 candidate(x, y, 0.0f);
+			candidate.z = TerrainRuntime::groundElevation(candidate);
+			return source->lineOfSight(candidate);
+		});
+		missPoint = glm::vec3(pick.x, pick.y, 0.0f);
+		missPoint.z = TerrainRuntime::groundElevation(missPoint);
+		// All four blocked: the last candidate stands. The rolled miss still lands on the ground there (terrain or obstruction
+		// takes the rocket); it never falls back to a direct hit on the target.
+		missPointValid = true;
+	}
+	// The head (index 0) already carries the stock connect; the extras are indices 1..launched-1.
 	for (long i = 0; i < launched - 1; ++i) {
-		if (dest) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
+		const int index = static_cast<int>(i + 1);
+		const auto scatter = mc2::combat::scatterOffset(index);
+		const auto where = mc2::combat::destFor(static_cast<int>(planHits), static_cast<int>(count), index, dest != nullptr, targetPosition != nullptr, missPointValid);
+		if (where == mc2::combat::SalvoDest::MissPoint) {
+			glm::vec3 at = missPoint + glm::vec3(scatter.x, scatter.y, 0.0f);
+			at.z = TerrainRuntime::groundElevation(at);
+			extra[i]->connect(source, at, &weaponShot, sourceHS, false);
+		} else if (where == mc2::combat::SalvoDest::Scatter) {
+			// Full miss: the stock miss point plus a fixed per-missile scatter, so a full miss shows N craters, not one.
+			glm::vec3 at = *targetPosition + glm::vec3(scatter.x, scatter.y, 0.0f);
+			at.z = TerrainRuntime::groundElevation(at);
+			extra[i]->connect(source, at, &weaponShot, sourceHS, false);
+		} else if (where == mc2::combat::SalvoDest::Target) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
 		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false);
 		// connect() copies the shot through WeaponShotInfo::init, whose 0.25 quantisation truncates a 1/20 share to 0.
 		extra[i]->weaponShot.damage = weaponShot.damage;
@@ -452,28 +505,33 @@ void WeaponBolt::submitDamage(GameObjectPtr target)
 void WeaponBolt::applySoftSplash(const glm::vec3& at, GameObjectWatchID directWID)
 {
     const auto* type = static_cast<WeaponBoltType*>(getObjectType());
-    if ((MPlayer && !MPlayer->isServer()) || weaponShot.masterId < 0 ||
+    if ((MPlayer && !MPlayer->isServer()) || !weaponBoltMasterIdInRange(weaponShot.masterId, MasterComponent::numComponents) ||
         !soft_splash::eligible(MasterComponent::masterList[weaponShot.masterId].getForm() ==
             COMPONENT_FORM_WEAPON_MISSILE, type->isBeam, type->areaEffectDmg, type->areaEffectRad)) return;
     auto* attacker = ObjectManager->getByWatchID(ownerWID);
     if (!attacker) return;
     for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
         auto* target = ObjectManager->getMover(i);
-        if (!target || !soft_splash::candidate(target->isMarine(),
-            target->isDestroyed() || target->isDisabled(), target->getWatchID(false) == directWID,
-            target->getTeamId() == attacker->getTeamId())) continue;
+        if (!target || !soft_splash::candidate(target->isDestroyed() || target->isDisabled(),
+            target->getWatchID(false) == directWID, target->getTeamId() == attacker->getTeamId())) continue;
         const auto delta = target->getPosition() - at;
-        const float damage = soft_splash::damage(weaponShot.damage, delta.x * delta.x + delta.y * delta.y);
+        const bool marine = target->isMarine();
+        const bool mech = target->isMech();
+        const float damage = soft_splash::damage(weaponShot.damage, delta.x * delta.x + delta.y * delta.y,
+            soft_splash::factor(marine, mech), MPlayer != nullptr);
         if (damage == 0.0f) continue;
         auto shot = weaponShot;
         shot.attackerWID = ownerWID;
         shot.damage = damage;
-        shot.hitLocation = GROUNDVEHICLE_LOCATION_FRONT; // Fixed: no extra simulation RNG draw.
         shot.entryAngle = target->relFacingTo(at);
+        // Fixed locations: no extra simulation RNG draw. A mech takes it on the torso side facing the blast.
+        shot.hitLocation = !mech ? GROUNDVEHICLE_LOCATION_FRONT
+            : soft_splash::mechArmorSlot(shot.entryAngle, MECH_ARMOR_LOCATION_CTORSO, MECH_ARMOR_LOCATION_LTORSO,
+                MECH_ARMOR_LOCATION_RTORSO, MECH_ARMOR_LOCATION_RCTORSO);
         traceCombat("damage", "soft_splash", target, &shot);
         target->handleWeaponHit(&shot, MPlayer != nullptr);
         // The stock kill alarm excludes marine ground vehicles from pilot statistics.
-        if ((target->isDisabled() || target->isDestroyed()) && attacker->isMover() && attacker->getPilot()) {
+        if (marine && (target->isDisabled() || target->isDestroyed()) && attacker->isMover() && attacker->getPilot()) {
             ++attacker->getPilot()->numMechKills[VEHICLE_CLASS_ELEMENTAL][COMBAT_STAT_MISSION];
             traceCombat("kill", "soft_splash", target, &shot);
         }
@@ -545,6 +603,7 @@ void WeaponBolt::init (bool create, ObjectTypePtr _type)
 
 	destroy();
 	lightId = -9; // reset only after retiring the previous light id
+	launchPoint = glm::vec3(0.0f);   // a reused pool slot must not inherit the last occupant's launch origin
 	mcTextureHandle = 0;
 	gosTextureHandle = 0xffffffff;
 
@@ -735,30 +794,32 @@ void WeaponBolt::finishNow (void)
         mc2::tick::releaseEffect(gosEffect);
         mc2::tick::releaseLight(pointLight, eye, lightId);
 		GameObjectPtr target = ObjectManager->getByWatchID(targetWID);
-		if (target && !((static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg > 0.0f &&
+		// An impacted bolt lingers through its retirement delay and has already dealt its damage and splash: only clean up.
+		const bool dealt = hitTarget;
+		if (!dealt && target && !((static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg > 0.0f &&
 			(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad > 0.0f))
 		{
 			submitDamage(target);
 		}
 
-		if ((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum &&
+		if (!dealt && (static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum &&
 			((static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg > 0.0f) &&
 			((static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad > 0.0f))
 		{
 			// The located target takes one hit; the explosion still damages neighbours.
-			float areaDmg = weaponShot.masterId >= 0 && MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE
-				? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg;
+			float areaDmg = isMissileMaster()
+				?weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg;
 
 			//Create the explosion here.  HIT or MISS, its the same one!!
 			// Damage is done by explosion NOT by hit!
 			auto* explosion = ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
-											nullptr,*targetPosition,
+											nullptr,(targetPosition ? *targetPosition : position),
 											areaDmg,
 											(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
 			deliverAimedAreaHit(explosion);
 		}
 
-		applySoftSplash(target ? target->getPosition() : (targetPosition ? *targetPosition : position), targetWID);
+		if (!dealt) applySoftSplash(target ? target->getPosition() : (targetPosition ? *targetPosition : position), targetWID);
 		traceCombatRetire("forced_finish");
 		MC2_DESTROY(this, "bolt_impact");
 	}

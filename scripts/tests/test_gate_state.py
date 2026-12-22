@@ -62,6 +62,41 @@ def test_stage_persisted_before_next_stage_and_resume_retries_failure(journal, m
     assert "REUSED: gate-state HEAD/exe/signature match" in capsys.readouterr().out
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows share modes")
+@pytest.mark.parametrize("fingerprint_ok", [False, True])
+def test_a_row_that_ends_while_the_exe_is_linked_keeps_its_verdict_and_proves_no_exe(journal, monkeypatch, fingerprint_ok, capsys):
+    """12-22 window 022123: contracts had passed, then its record crashed on mc2.exe, which the parallel build was writing: contracts rc=1.
+    `fingerprint_ok`: same runtime tree and a readable, matching exe on the resume (tip review of 035d63bb: that reused the unproven row)."""
+    import ctypes
+    import exe_fingerprint
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype, k32.CloseHandle.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+    path, exe = journal
+    if fingerprint_ok:
+        monkeypatch.setattr(gate, "git", lambda *a: "100644 blob original\tcode/game.cpp\0" if a[0] == "ls-tree" else "head" if a[0] == "rev-parse" else "")
+        monkeypatch.setattr(exe_fingerprint, "extract", lambda *a: dict(present=True, dirty=False, sha="head"))
+    steps = [("contracts", ["contracts"], {}), ("one", ["one", *evidence(journal, "one")], {})]
+    linker = []
+
+    def runner(cmd, **kw):
+        if not linker:
+            linker.append(k32.CreateFileW(str(exe), 0xC0000000, 0, None, 3, 0, None))   # read+write, shared with nobody: what link.exe does
+            with pytest.raises(PermissionError):
+                exe.open("rb")
+        return types.SimpleNamespace(returncode=0)
+    try:
+        assert run_state(journal, monkeypatch, steps, runner)[0] == 0 and not gate.FAILED_STAGES
+    finally:
+        k32.CloseHandle(linker[0])
+    rows = json.loads(path.read_text())["stages"]
+    assert {n: (r["status"], r["exe_sha"], bool(r["runtime_tree"])) for n, r in rows.items()} == {
+        "contracts": ("PASS", None, fingerprint_ok), "one": ("PASS", None, fingerprint_ok)}
+    ran = []
+    run_state(journal, monkeypatch, steps, lambda cmd, **kw: ran.append(cmd[0]) or types.SimpleNamespace(returncode=0), resume=True)
+    assert ran == ["one"]   # contracts needs no exe; a runtime row without a proven exe runs again
+    assert "one: reuse refused: no recorded executable hash" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("change", ["head", "exe", "missing-exe", "command", "env"])
 def test_resume_invalidates_changed_evidence(journal, monkeypatch, change):
     steps = [("one", ["one"], {})]
@@ -586,3 +621,47 @@ def test_publish_v04_step_requires_the_pak_status(journal, monkeypatch):
     monkeypatch.setattr(deploy_payload, 'verify_published_identity', lambda target, source, head, **kw: seen.append(kw))
     result, _state = run_state(journal, monkeypatch, steps, lambda command, **kw: types.SimpleNamespace(returncode=0), planned=planned)
     assert result == 0 and seen == [{'require_pak': True}]
+
+
+def test_queue_tooling_is_not_a_runtime_input():
+    """Owner 12-17 14:38: a base that moved only by tools/ops (merge_run, dispatch, watchdog) or tools/claudewatch keeps every runtime
+    stage receipt; the game-proof tools (pc_run, smoke_lib, merge_gate itself) stay runtime inputs."""
+    assert gate.change_domains(["tools/ops/merge_run.py", "tools/ops/dispatch.py", "tools/claudewatch/app.py", "scripts/tests/conftest.py"]) == {"tooling"}
+    for p in ("tools/pc_run.py", "scripts/smoke_lib/host_lease.py", "scripts/merge_gate.py", "code/mech.cpp"):
+        assert gate.change_domains([p]) == {"engine"}, p
+
+
+def test_na_rows_are_not_applicable_not_not_run(tmp_path):
+    """merge-1218-185750: a test-only tip gated PASS but main_red_alarm refused the push on not_run=[deploy, mission-load, tier1] (all N/A)."""
+    gate.ROW_RESULTS.clear()
+    gate.FAILED_STAGES.clear()
+    gate.ROW_RESULTS["contracts"] = dict(status="PASS", seconds=1.0)
+    steps = [("contracts", [], {}), ("deploy", [], {"MC2_GATE_NA": "1"}), ("tier1", [], {"MC2_GATE_NA": "1"}), ("mission-load", [], {})]
+    out = tmp_path / "gate-verdict.json"
+    gate.write_verdict([out], head="h", branch="b", verdict="PASS", steps=steps, skipped=[], artifacts={}, timings={}, cleanup_errors=[])
+    d = json.loads(out.read_text())
+    assert d["not_applicable"] == ["deploy", "tier1"]
+    assert d["not_run"] == ["mission-load"]   # a required row that is neither run nor N/A still blocks the push
+    gate.ROW_RESULTS.clear()
+
+
+def test_fresh_run_never_reuses_a_passed_stage(journal, monkeypatch):
+    """--fresh must execute every stage: a prior PASS at the same head/exe/inputs is not evidence of the requested fresh checks (#31)."""
+    steps = [("one", ["one", *evidence(journal, "one")], {})]
+    ran = []
+    def runner(cmd, **kw):
+        ran.append(cmd[0])
+        return types.SimpleNamespace(returncode=0)
+    run_state(journal, monkeypatch, steps, runner)
+    path, exe = journal
+    with gate.GateState(path, "head", exe, path.parent / "proof", steps, True, fresh=True) as state:
+        monkeypatch.setattr(gate, "ACTIVE_STATE", state)
+        gate.execute(steps, "head", runner=runner)
+    monkeypatch.setattr(gate, "ACTIVE_STATE", None)
+    assert ran == ["one", "one"] and state.reused == []
+
+
+def test_fresh_overrides_auto_resume():
+    import argparse
+    args = argparse.Namespace(resume=False, fresh=True, install=None, isolated_verdict=False, dry_run=False, preflight=False)
+    assert not gate.should_auto_resume({"head": "abc", "artefact_dir": "x"}, "abc", args)

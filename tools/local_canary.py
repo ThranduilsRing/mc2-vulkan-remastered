@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the sync-validation canary exe in THIS worktree, deploy it, run the canary arm, restore the tree.
 
-    py -3 tools/local_canary.py --install G:/mc2-installs/<lane> [--no-restore-deploy]
+    py -3 tools/local_canary.py --install D:/mc2-installs/<lane> [--no-restore-deploy]
 
 WHAT: tests/syncval/canary_producer_handoff_barrier.patch removes one barrier on purpose. The canary row PASSES only if the Khronos
 sync-validation layer reports the hazard, which proves a clean syncval run was really validated. Steps: temp commit of the patch

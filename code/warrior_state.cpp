@@ -957,6 +957,12 @@ void MechWarrior::load (PacketFilePtr file, long packetNum, bool values)
 	if (warriorData.numTacOrdersQueued < 0 || warriorData.numTacOrdersQueued > MAX_QUEUED_TACORDERS_PER_WARRIOR ||
 		warriorData.tacOrderQueueIndex < 0 || (warriorData.numTacOrdersQueued && warriorData.tacOrderQueueIndex >= warriorData.numTacOrdersQueued))
 		Fatal(0, "Invalid saved order queue");
+	// The legacy memcpy path never reaches canonicalizeWarrior; both paths bound the counts before init() copies them.
+	if (!mc2::save::warriorCountsInRange(warriorData)) {
+		mc2::fmt::print_out("[SAVE v1] ERROR warrior packet={} numKilled={} numAttackers={} out of range\n",
+			packetNum, warriorData.numKilled, warriorData.numAttackers);
+		Fatal(0, "Invalid warrior value counts");
+	}
 	init(warriorData, wide);
 	if (wide) {
 		moveOrders.numGlobalSteps = static_cast<short>(targets.globalPath.size());

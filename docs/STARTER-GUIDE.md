@@ -10,7 +10,7 @@ playing, and is honest about what works and what isn't fully verified yet.
 ## 1. Get the build
 
 - Download the release zips and extract them into one empty folder, as described in
-  [RELEASE_README.md](../RELEASE_README.md). The result contains `mc2.exe`, `data/`,
+  [RELEASE_README.md](../release/RELEASE_README.md). The result contains `mc2.exe`, `data/`,
   `mods/`, and `shaders/`.
 - Windows 64-bit. A GPU and current driver supporting **Vulkan 1.2** with the required
   features (see the Requirements section of RELEASE_README.md) are needed; there is no

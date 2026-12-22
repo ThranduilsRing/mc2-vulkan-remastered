@@ -42,9 +42,11 @@ def test_slow_load_budget_includes_startup_and_watchdog_lateness(monkeypatch):
         for frame in (0, 1):
             for duration in (1999, 2000, 2001, 50000):
                 row = dict(ev("SLOW_LOAD", 7, event="begin", **{field: duration}), frame=frame)
-                got = ppc.exit_problems(clean + [row], {7}, [], [], gate_load=True)
+                got = ppc.exit_problems(clean + [row], {7}, [], [])
                 assert bool(got) == (duration > 2000)
                 assert not got or "SLOW_LOAD" in got[0]
+                loaded = ppc.exit_problems(clean + [row], {7}, [], [], gate_load=True)   # merge host: 10 s (owner 12-17)
+                assert bool(loaded) == (duration > 10000)
     assert ppc.exit_problems(clean + [ev("SLOW_LOAD", 99, gap_ms=50000)], {7}, [], []) == []
 
 
@@ -137,7 +139,11 @@ def test_child_pids_finds_a_spawned_process_by_parent_and_image():
 def test_post_load_stall_and_hard_ceiling_fail_per_merge(monkeypatch):
     monkeypatch.delenv("MC2_GATE_NIGHTLY", raising=False)
     events = [ev("MAIN_STALL", 7, event="begin", gap_ms=4000), ev("EXIT_REASON", 7)]
-    got = ppc.exit_problems(events, {7}, [1470.0], [], gate_load=True)
+    assert ppc.exit_problems(events, {7}, [1470.0], [], gate_load=True) == []      # loaded merge host: <= 10 s warns (owner 12-17)
+    got = ppc.exit_problems(events, {7}, [1470.0], [])
     assert any("MAIN_STALL" in p for p in got)
     assert any("1470 ms" in p for p in got)
+    long = events + [ev("MAIN_STALL", 7, event="end", gap_ms=12000)]
+    got = ppc.exit_problems(long, {7}, [10500.0], [], gate_load=True)
+    assert any("MAIN_STALL" in p for p in got) and any("10500 ms" in p for p in got)
     assert any("300 ms" in p for p in ppc.exit_problems([ev("EXIT_REASON", 7)], {7}, [300], []))

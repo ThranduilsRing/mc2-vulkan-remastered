@@ -13,6 +13,9 @@ longer exists made the object rebuild on every build (a deps path that is missin
 This launcher runs sccache, rewrites every replayed include path outside this checkout onto its counterpart here (root-agnostic:
 the longest trailing path that exists under this checkout, so any former worktree or build root works), and passes everything
 else (diagnostics, return code) through untouched. A path with no counterpart here (system/SDK headers) is left as printed.
+
+C: write budget: when SCCACHE_DIR is the C: cache, each compile asks cache_budget.write_mode(); once today's writes reach the budget
+(or C: runs low) the compile goes to the read-only server (lookups only, nothing stored). See cache_budget.py.
 """
 import os
 import subprocess
@@ -20,6 +23,7 @@ import sys
 
 import console_child  # same directory: python puts the script dir on sys.path even under -S -E
 import deps_guard  # same directory, stdlib only
+import cache_budget  # same directory, stdlib only
 
 PREFIX = b"Note: including file:"
 INCLUDE_ENCODING = "mbcs" if os.name == "nt" else "utf-8"
@@ -109,16 +113,30 @@ def rewrite_output(out, own, own_incs, outside):
     return out, foreign
 
 
+def budget_env(environ):
+    """None (inherit) for the read-write cache; the read-only server's environment once the C: write budget is spent. Never fails
+    a compile: an error in the budget check means read-only."""
+    cache_dir = environ.get("SCCACHE_DIR", "")
+    if not cache_dir or not cache_budget.applies(cache_dir):
+        return None
+    try:
+        mode = cache_budget.write_mode(cache_dir)
+    except Exception:
+        mode = "ro"
+    return cache_budget.sccache_env(environ, mode)
+
+
 def main():
     own, sccache, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
     incs = include_dirs(cmd)
     outside = outside_dirs(own, incs)
     build = norm(os.getcwd()) + os.sep
     own_incs = [d for d in map(os.path.abspath, incs) if (norm(d) + os.sep).startswith(build)]
-    proc = subprocess.run([sccache] + cmd, stdout=subprocess.PIPE, **console_child.child_kwargs(redirected=True))
+    env = budget_env(os.environ)
+    proc = subprocess.run([sccache] + cmd, stdout=subprocess.PIPE, env=env, **console_child.child_kwargs(redirected=True))
     out, foreign = rewrite_output(proc.stdout, own, own_incs, outside)
     if foreign:   # fail closed: a stored entry names another checkout's header that does not exist here; recompile and overwrite it
-        proc = subprocess.run([sccache] + cmd, stdout=subprocess.PIPE, env=dict(os.environ, SCCACHE_RECACHE="1"),
+        proc = subprocess.run([sccache] + cmd, stdout=subprocess.PIPE, env=dict(env or os.environ, SCCACHE_RECACHE="1"),
                               **console_child.child_kwargs(redirected=True))
         out, _ = rewrite_output(proc.stdout, own, own_incs, outside)
     sys.stdout.buffer.write(out)

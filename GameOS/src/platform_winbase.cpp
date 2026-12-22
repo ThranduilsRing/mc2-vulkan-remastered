@@ -1,34 +1,38 @@
-#ifndef PLATFORM_WINDOWS
+#if !defined(PLATFORM_WINDOWS)
 
-#include <sys/types.h>
-#include <sys/stat.h>
+// POSIX implementations of the Win32 file, time and thread calls the engine uses.
+
+#include <algorithm>
+#include <cassert>
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cwchar>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <dirent.h>
 #include <fcntl.h>
-#include <time.h>
-#include <utime.h>
+#include <fnmatch.h>
+#include <libgen.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
-#include <sys/mman.h>
+#include <sys/types.h>
 #include <unistd.h>
+#include <utime.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #include <pthread.h>
 #endif
-#include <assert.h>
-#include <errno.h>
-#include <dirent.h>
-#include <fnmatch.h>
-#include <stdint.h>
-#include <libgen.h> // dirname
-#include <stdlib.h> // free
-#include <stdio.h> // free
-#include<wchar.h> // wcscpy
 
-#include"platform_windows.h"
-#include"platform_str.h"
 #include "mc2fmt.h"
-#include <algorithm>
-#include <filesystem>
-#include <cstring>
-#include <sys/syscall.h>
+#include "platform_str.h"
+#include "platform_windows.h"
 
 static thread_local int gGetLastError = 0;
 
@@ -201,215 +205,101 @@ VOID WINAPI GetSystemTime(LPSYSTEMTIME t)
     t -> wMilliseconds = 0;
 }
 
-BOOL CreateDirectory(LPCSTR dir, LPSECURITY_ATTRIBUTES attr)
+BOOL CreateDirectory(LPCSTR dir, LPSECURITY_ATTRIBUTES)
 {
-    int rv = mkdir(dir, S_IRWXU);
-    if (rv) {
-        gGetLastError = errno;
-        switch (gGetLastError)
-        {
-        case EEXIST:
-            gGetLastError = ERROR_ALREADY_EXISTS;
-            break;
-        case ENOENT:
-            gGetLastError = ERROR_PATH_NOT_FOUND;
-            break;
-        }
-    }
-    return rv==0;
+    if (mkdir(dir, S_IRWXU) == 0)
+        return TRUE;
+
+    const int err = errno;
+    gGetLastError = (err == EEXIST) ? ERROR_ALREADY_EXISTS
+                  : (err == ENOENT) ? ERROR_PATH_NOT_FOUND
+                  : err;
+    return FALSE;
 }
 
-BOOL SetFileAttributes(LPCSTR str, DWORD attr_bits)
+BOOL SetFileAttributes(LPCSTR, DWORD)
 {
-    return TRUE; // sebi: does this means anything for Linux ?
+    return TRUE; // POSIX has no equivalent attribute bits to apply
 }
 
 BOOL DeleteFile(LPCSTR file)
 {
-    return 0 == unlink(file);
+    return unlink(file) == 0;
 }
 
-BOOL CopyFile(  LPCTSTR lpExistingFileName,
-                LPCTSTR lpNewFileName,
-                BOOL    bFailIfExists)
+namespace {
+
+struct FdCloser {
+    int fd;
+    ~FdCloser() { if (fd >= 0) close(fd); }
+};
+
+bool sameInode(const struct stat& a, const struct stat& b)
 {
-    int src = open(lpExistingFileName, O_RDONLY);
-    if(src == -1) {
+    return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+
+} // namespace
+
+BOOL CopyFile(LPCTSTR from, LPCTSTR to, BOOL failIfExists)
+{
+    FdCloser in{open(from, O_RDONLY)};
+    if (in.fd < 0)
         return FALSE;
-    }
 
-    /* rw-rw-rw- */
-    int permissions = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;      
-
-    int dst_flags = O_CREAT | O_WRONLY | O_TRUNC;
-    if(bFailIfExists)
-        dst_flags |= O_EXCL;
-
-    int dst = open(lpNewFileName, dst_flags, permissions);
-    if(dst == -1) {
+    // The target is opened without O_TRUNC: it may be the source under another
+    // name, and truncating at open time would destroy the bytes about to be read.
+    int outFlags = O_CREAT | O_WRONLY;
+    if (failIfExists)
+        outFlags |= O_EXCL;
+    const mode_t outMode = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
+    FdCloser out{open(to, outFlags, outMode)};
+    if (out.fd < 0)
         return FALSE;
-    }
 
-    const int BUF_SIZE = 1024;
-    char buf[BUF_SIZE];
-    int num_read = 0;
+    struct stat inInfo = {};
+    struct stat outInfo = {};
+    if (fstat(in.fd, &inInfo) != 0 || fstat(out.fd, &outInfo) != 0)
+        return FALSE;
+    if (sameInode(inInfo, outInfo))
+        return FALSE;
+    if (ftruncate(out.fd, 0) != 0)
+        return FALSE;
 
-    bool error = false;
-    while ((num_read = read(src, buf, BUF_SIZE)) > 0) {
-        if(write(dst, buf, num_read) != num_read) {
-            error = true;
+    char chunk[1024];
+    for (;;) {
+        const ssize_t got = read(in.fd, chunk, sizeof(chunk));
+        if (got < 0)
+            return FALSE;
+        if (got == 0)
             break;
-        }
+        if (write(out.fd, chunk, got) != got)
+            return FALSE;
     }
 
-
-    if (num_read != -1 && !error)
-    {
-        struct stat file_info = {0};
-        fstat(src, &file_info);
-
-        struct utimbuf ut;
-        ut.actime = file_info.st_atime;
-        ut.modtime = file_info.st_mtime;
-        utime(lpExistingFileName, &ut);
-    }
-
-    close(src);
-    close(dst);
-
-    if (num_read == -1 || error)
-        return FALSE;
-
+    // Re-apply the source's own timestamps (as the engine has always done).
+    struct utimbuf times;
+    times.actime = inInfo.st_atime;
+    times.modtime = inInfo.st_mtime;
+    utime(from, &times);
     return TRUE;
-}
-
-int lstrlen(LPCSTR str)
-{
-    return strlen(str);
-}
-
-int lstrlenA(LPCSTR str)
-{
-    return lstrlen(str);
-}
-
-int lstrcmpiA(LPCSTR str1, LPCSTR str2)
-{
-    return strcasecmp(str1, str2);
-}
-int lstrcmpiW(LPCWSTR str1, LPCWSTR str2)
-{
-    return wcscasecmp(str1, str2);
-}
-
-WINBASEAPI PVOID WINAPI VirtualAlloc(PVOID lpAddress, DWORD dwSize, DWORD flAllocationType, DWORD flProtect)
-{
-    if(flAllocationType == MEM_RESERVE)
-    {       
-        // to RESERVE memory in Linux, use mmap with a private, anonymous, non-accessible mapping.
-        // The following line reserves 1gb of ram starting at 0x10000000.
-        void* result = mmap(nullptr, dwSize, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
-        if(result == MAP_FAILED)
-            gGetLastError = errno;
-
-        return result == MAP_FAILED ? nullptr : result;
-    }
-    else if(flAllocationType == MEM_COMMIT)
-    {
-        void* memptr;
-        if(lpAddress == nullptr) {
-            memptr = mmap(nullptr, dwSize, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
-            if(memptr == MAP_FAILED)
-                gGetLastError = errno;
-
-            if(memptr == MAP_FAILED)
-               return nullptr;
-
-            lpAddress = memptr;
-        }
-
-        assert(lpAddress!=0);
-
-        // to COMMIT memory in Linux, use mprotect on the range of memory you'd like to commit, and
-        // grant the memory READ and/or WRITE access.
-        // The following line commits 1mb of the buffer.  It will return -1 on out of memory errors.
-        //
-        int flags = 0;
-
-        if(flProtect == PAGE_READONLY)
-            flags = PROT_READ;
-        else if(flProtect == PAGE_READWRITE)
-            flags = PROT_READ | PROT_WRITE;
-
-        int result = mprotect(static_cast<void*>(lpAddress), dwSize, flags);
-        if(result == -1)
-        {
-            gGetLastError = errno;
-            return nullptr;
-        }
-        return lpAddress;
-    }
-    else
-    {
-        assert(0 && "VirtualAlloc: unsupported allocation type");
-    }
-}
-
-
-WINBASEAPI BOOL WINAPI VirtualFree(PVOID lpAddress, DWORD dwSize, DWORD dwFreeType)
-{
-    //assert(dwFreeType == MEM_RELEASE);
-    if(dwFreeType == MEM_RELEASE) {
-
-        int rv = munmap(lpAddress, dwSize);
-        if(rv == -1) {
-            gGetLastError = errno;
-            return FALSE;
-        }
-        return TRUE;
-    } 
-    /*
-    else if(deFreeType == MEM_DECOMMIT) {
-
-        // http://blog.nervus.org/managing-virtual-address-spaces-with-mmap/
-        // instead of unmapping the address, we're just gonna trick 
-        // the TLB to mark this as a new mapped area which, due to 
-        // demand paging, will not be committed until used.
-
-        mmap(lpAddress, dwSize, PROT_NONE, MAP_FIXED|MAP_PRIVATE|MAP_ANON, -1, 0);
-        msync(lpAddress, dwSize, MS_SYNC|MS_INVALIDATE);
-    }*/
-    else if(dwFreeType == MEM_DECOMMIT) {
-
-        int result = mprotect(static_cast<void*>(lpAddress), dwSize, PROT_NONE);
-        if(result == -1) {
-            gGetLastError = errno;
-            return FALSE;
-        }
-        return TRUE;
-    }
-
-    assert(0 && "VirtualFree: Unsupported dwFreeType");
-    return FALSE;
-
 }
 
 WINBASEAPI DWORD WINAPI GetLastError()
 {
-    return gGetLastError;
+    return static_cast<DWORD>(gGetLastError);
 }
 
-static thread_local const char* g_current_wildcard = nullptr;
-static int path_filter(const struct dirent* e) {
-    return 0 == fnmatch(g_current_wildcard, e->d_name, FNM_PATHNAME | FNM_CASEFOLD);
-}
-struct FindFileData {
-    struct dirent* entries;
-    int last_retrieved_entry;
-    int num_entries;
-    char* dir_name;
-    bool initialized;
+namespace {
+
+// State behind a FindFirstFile handle: the matched names, sorted, and a cursor.
+struct FileSearch {
+    std::filesystem::path folder;
+    std::vector<std::string> names;
+    std::size_t next = 0;
 };
+
+} // namespace
 
 static void FillFindData(const char* dir, const char* name, LPWIN32_FIND_DATAA out) {
     *out = {};
@@ -425,95 +315,77 @@ static void FillFindData(const char* dir, const char* name, LPWIN32_FIND_DATAA o
     mc2::fmt::to_buf(out->cFileName, "{}", mc2::fmt::safe(name));
 }
 
-HANDLE WINAPI FindFirstFileA( LPCTSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData)
+HANDLE WINAPI FindFirstFileA(LPCSTR filename, LPWIN32_FIND_DATAA result)
 {
-    struct dirent** entries;
-    int n = 0;
+    if (filename == nullptr || result == nullptr) {
+        gGetLastError = EINVAL;
+        return INVALID_HANDLE_VALUE;
+    }
 
-    // this will NOT work correctly if directory has wildcard
+    std::string spec(filename);
+    std::replace(spec.begin(), spec.end(), '\\', '/');
+    const std::filesystem::path specPath(spec);
+    const std::string pattern = specPath.filename().string();
 
-    std::string pattern(lpFileName);
-    std::replace(pattern.begin(), pattern.end(), '\\', '/');
-    char* dn = strdup(pattern.c_str());
-    char* bn = strdup(pattern.c_str());
-    char* dir_name = dirname(dn);
-    char* base_name = basename(bn);
+    auto search = std::make_unique<FileSearch>();
+    search->folder = mc2_native_path(specPath.has_parent_path() ? specPath.parent_path().string()
+                                                                : std::string("."));
 
-    g_current_wildcard = base_name;
-    const auto native_dir = mc2_native_path(dir_name);
-    n = scandir(native_dir.c_str(), &entries, path_filter, alphasort);
-    g_current_wildcard = nullptr;
+    DIR* raw = opendir(search->folder.c_str());
+    if (raw == nullptr) {
+        gGetLastError = errno;
+        return INVALID_HANDLE_VALUE;
+    }
+    const std::unique_ptr<DIR, int (*)(DIR*)> dir(raw, closedir);
 
-
-    FindFileData* ffd = nullptr;
-
-    if(n > 0) {
-
-        ffd = new FindFileData();
-        ffd->entries = new dirent[n];
-        for(int i=0;i<n;++i) {
-            //memcpy(ffd->entries+i, entries[i], sizeof(struct dirent));
-            // sebi: for some reason AddressSanitizer and valgrind complain about memcpy :-/
-            const int len = sizeof(ffd->entries[i].d_name);
-            strncpy(ffd->entries[i].d_name, entries[i]->d_name, len - 1);
-            ffd->entries[i].d_name[len - 1] = '\0';
-            free(entries[i]);
+    while (true) {
+        errno = 0;
+        const dirent* item = readdir(dir.get());
+        if (item == nullptr) {
+            if (errno != 0) {
+                gGetLastError = errno;
+                return INVALID_HANDLE_VALUE;
+            }
+            break;
         }
-        free(entries);
-        entries = nullptr;
-        ffd->last_retrieved_entry = 0;
-        ffd->num_entries = n;
-        ffd->initialized = true;
-        ffd->dir_name = strdup(native_dir.c_str());
-
-        FillFindData(ffd->dir_name, ffd->entries[0].d_name, lpFindFileData);
-
+        if (fnmatch(pattern.c_str(), item->d_name, FNM_PATHNAME | FNM_CASEFOLD) == 0)
+            search->names.emplace_back(item->d_name);
     }
 
-    free(dn);
-    free(bn);
+    if (search->names.empty()) {
+        gGetLastError = ENOENT;
+        return INVALID_HANDLE_VALUE;
+    }
+    std::sort(search->names.begin(), search->names.end(),
+        [](const std::string& a, const std::string& b) { return std::strcoll(a.c_str(), b.c_str()) < 0; });
 
-    return ffd == nullptr ? INVALID_HANDLE_VALUE : ffd;
+    // The first match is returned by the call itself.
+    FindNextFileA(search.get(), result);
+    return search.release();
 }
 
-BOOL WINAPI FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)
+BOOL WINAPI FindNextFileA(HANDLE handle, LPWIN32_FIND_DATAA result)
 {
-    assert(hFindFile!=0);
-
-    FindFileData* ffd = static_cast<FindFileData*>(hFindFile);
-    assert(ffd->initialized);
-
-    assert(ffd->last_retrieved_entry < ffd->num_entries);
-
-    if(ffd->last_retrieved_entry + 1 == ffd->num_entries) {
-        gGetLastError = ERROR_NO_MORE_FILES; 
+    const bool badHandle = handle == nullptr || handle == INVALID_HANDLE_VALUE;
+    if (badHandle || result == nullptr) {
+        gGetLastError = (result == nullptr) ? EINVAL : ERROR_NO_MORE_FILES;
         return FALSE;
-    } else {
-        const int e_idx = ++ffd->last_retrieved_entry;
-        FillFindData(ffd->dir_name, ffd->entries[e_idx].d_name, lpFindFileData);
-        return TRUE;
     }
-}
 
-BOOL WINAPI FindClose(HANDLE hFindFile)
-{
-    assert(hFindFile!=0);
-
-    if(hFindFile == INVALID_HANDLE_VALUE)
-        return TRUE;
-
-    FindFileData* ffd = static_cast<FindFileData*>(hFindFile);
-    assert(ffd->initialized);
-
-    free(ffd->dir_name);
-    delete[] ffd->entries;
-    delete ffd;
-
+    FileSearch* search = static_cast<FileSearch*>(handle);
+    if (search->next >= search->names.size()) {
+        gGetLastError = ERROR_NO_MORE_FILES;
+        return FALSE;
+    }
+    FillFindData(search->folder.c_str(), search->names[search->next++].c_str(), result);
     return TRUE;
 }
 
+BOOL WINAPI FindClose(HANDLE handle)
+{
+    if (handle != nullptr && handle != INVALID_HANDLE_VALUE)
+        delete static_cast<FileSearch*>(handle);
+    return TRUE;
+}
 
-#endif // PLATFORM_WINDOWS
-
-
-
+#endif

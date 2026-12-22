@@ -4,8 +4,11 @@
 #include "doctest.h"
 #include "logistics_save_version.h"
 
-#include <string>
+#include <cstdlib>
+#include <fstream>
 #include <map>
+#include <sstream>
+#include <string>
 
 using namespace mc2::logistics_save;
 
@@ -76,4 +79,86 @@ TEST_CASE("logistics save version U9: a rev-2 variant block has no Chassis line,
     };
     CHECK(hasChassisLine(block(1)));
     CHECK(!hasChassisLine(block(2)));
+}
+
+TEST_CASE("logistics save counts: clampSavedCount bounds a file count to [0, cap] and flags the rest") {
+    const long cap = kMaxSavedCount;
+    CHECK(cap == 4096);
+    struct Row { long in; long value; bool out; };
+    const Row rows[] = {{0, 0, false}, {102, 102, false}, {cap, cap, false}, {cap + 1, cap, true},
+                        {2000000000L, cap, true}, {-1, 0, true}, {-2000000000L, 0, true}};
+    for (const Row& r : rows) {
+        const ClampedCount c = clampSavedCount(r.in);
+        CHECK(c.value == r.value);
+        CHECK(c.outOfRange == r.out);
+    }
+    CHECK(clampSavedCount(7, 5).value == 5);
+    CHECK(clampSavedCount(5, 5).outOfRange == false);
+}
+
+TEST_CASE("logistics save counts: a CellFile-style reader feeds the clamp, absent key leaves 0") {
+    CellFile file{{{"PilotCount", 2000000000L}, {"InventoryCount", 11}}};
+    long pilots = 0, inventory = 0, missing = 0;
+    file.readIdLong("PilotCount", pilots);
+    file.readIdLong("InventoryCount", inventory);
+    file.readIdLong("NoSuchCount", missing);
+    CHECK(clampSavedCount(pilots).value == kMaxSavedCount);
+    CHECK(clampSavedCount(inventory).value == 11);
+    CHECK_FALSE(clampSavedCount(missing).outOfRange);
+}
+
+TEST_CASE("logistics save counts: every shipped fixture count is within the cap") {
+    for (const char* name : {"after_mc2_01.fit", "after_mc2_02.fit", "after_mc2_03.fit", "after_mc2_04.fit",
+                             "after_mc2_05.fit", "after_mc2_07.fit", "gulag_0_5_1_mc2_10.fit"}) {
+        std::ifstream in(std::string(MC2_REPO_ROOT) + "/tests/fixtures/saves/" + name, std::ios::binary);
+        REQUIRE(in);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        const std::string text = ss.str();
+        for (const char* key : {"PilotCount", "InventoryCount"}) {
+            const auto at = text.find(std::string(" ") + key + " =");
+            if (at == std::string::npos) continue;
+            const long v = std::strtol(text.c_str() + text.find('=', at) + 1, nullptr, 10);
+            INFO(name << " " << key << " = " << v);
+            CHECK_FALSE(clampSavedCount(v).outOfRange);
+        }
+    }
+}
+
+TEST_CASE("logistics save version: part and special-area counts are capped, never truncating a valid file") {
+    for (const long cap : {kMaxSavedParts, kMaxSavedSpecialAreas}) {
+        CHECK(clampSavedCount(cap, cap).value == cap);
+        CHECK_FALSE(clampSavedCount(cap, cap).outOfRange);
+        CHECK(clampSavedCount(cap + 1, cap).outOfRange);
+        CHECK(clampSavedCount(cap + 1, cap).value == cap);
+        // 2^32-1 read as an unsigned long into a 32-bit long is -1; on a 64-bit long it is just over the cap
+        CHECK(clampSavedCount(static_cast<long>(static_cast<unsigned long>(4294967295u)), cap).outOfRange);
+    }
+    CHECK(clampSavedCount(96, kMaxSavedParts).value == 96);  // largest shipped mission
+}
+
+TEST_CASE("logistics save counts: savedCountsValid refuses each oversized count independently, accepts exactly the cap") {
+    const long cap = kMaxSavedCount;
+    for (const char* key : {"PilotCount", "InventoryCount", "HiredPilotCount"}) {
+        CellFile over{{{"PilotCount", 100}, {"InventoryCount", 100}, {"HiredPilotCount", 1}}};
+        over.values[key] = cap + 1;
+        const char* offender = nullptr;
+        CHECK_FALSE(savedCountsValid(over, &offender));
+        CHECK(std::string(offender) == key);
+        CellFile negative{{{key, -1}}};
+        CHECK_FALSE(savedCountsValid(negative));
+        CellFile exact{{{"PilotCount", cap}, {"InventoryCount", cap}, {"HiredPilotCount", cap}}};
+        CHECK(savedCountsValid(exact));
+    }
+    CellFile legacy{{}};   // an old save without the counts reads as 0 and loads
+    CHECK(savedCountsValid(legacy));
+}
+
+TEST_CASE("logistics save counts: the writer refuses a roster the loader would refuse") {
+    const long cap = kMaxSavedCount;
+    CHECK(savedCountsWritable(102, 300, 5));
+    CHECK(savedCountsWritable(cap, cap, cap));
+    CHECK_FALSE(savedCountsWritable(cap + 1, 0, 0));
+    CHECK_FALSE(savedCountsWritable(0, cap + 1, 0));
+    CHECK_FALSE(savedCountsWritable(0, 0, cap + 1));
 }

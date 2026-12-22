@@ -528,6 +528,16 @@ def test_gate_proofs_dir_routes_log_and_commands(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="no stages selected"):
         gate.execute([], "head", dry_run=True)
     monkeypatch.delenv("MC2_IN_GATE", raising=False)
+    # Hermetic (merge-1217-200152 contracts FAIL): main() hashes ROOT/build64-ninja/mc2.exe even on --dry-run, and inside a gate
+    # ROOT is the merge slot whose live exe is being linked/run (PermissionError on A:/Games/mc2-slot02/build64-ninja/mc2.exe).
+    # Point ROOT at an empty tmp tree and refuse any read of the real tree's exe.
+    real_exe = os.path.realpath(gate.ROOT / "build64-ninja" / "mc2.exe")
+    real_sha = gate.gate_reuse._file_sha
+    def guarded_sha(path):
+        assert os.path.realpath(path) != real_exe, "test read the live slot exe"
+        return real_sha(path)
+    monkeypatch.setattr(gate.gate_reuse, "_file_sha", guarded_sha)
+    monkeypatch.setattr(gate, "ROOT", tmp_path / "root")
     monkeypatch.setattr(gate, "git", lambda *a: "head")
     seen = []
     monkeypatch.setattr(gate, "execute", lambda steps, *a: seen.extend(steps) or 0)
@@ -743,7 +753,7 @@ def test_gate_log_includes_child_stdout_and_stderr(tmp_path, monkeypatch, capsys
     windows = []
     monkeypatch.setattr(gate, "write_verdict", lambda *a, **k: windows.append(k["window"]))
     monkeypatch.setattr(gate, "preflight", lambda *a, **k: 0)
-    monkeypatch.setattr(gate, "gate_journal", lambda *a: nullcontext())
+    monkeypatch.setattr(gate, "gate_journal", lambda *a, **kw: nullcontext())
     monkeypatch.setattr(host_lease, "close_gate_window", lambda: None)
     monkeypatch.setattr(gate, "execute_window", lambda steps, head, dry, **k: gate.execute(steps, head))
     log = tmp_path / "proof" / "gate.log"   # --proofs-dir routes the log
@@ -1108,6 +1118,7 @@ def test_unit_runner_engine_cache_layout_and_required_coverage(tmp_path, generat
     (root / engine / "CMakeCache.txt").write_bytes(("CMAKE_GENERATOR:INTERNAL=" + generator.replace('-fallback', '') + "\r\n").encode())
     cfg = "" if generator.startswith("Ninja") else "RelWithDebInfo/"
     outputs = ["build64-tests/RelWithDebInfo/mc2_tests.exe", "build64-tests/RelWithDebInfo/test_render_contract_3.exe",
+               "build64-tests/RelWithDebInfo/test_gameos_debugging.exe",
                engine + "/tests/model_override/" + cfg + "model_override_tests.exe",
                engine + "/tests/static_natural_skip/" + cfg + "static_natural_skip_policy_tests.exe"]
     (root / "scripts/ninja_build.py").write_text(
@@ -1123,13 +1134,13 @@ def test_unit_runner_engine_cache_layout_and_required_coverage(tmp_path, generat
         f"    exe.write_text('#!/usr/bin/env bash\\nexit {7 if failure == 'native' else 0}\\n', newline='\\n')\n"
         "    exe.chmod(0o755)\n")
     # A wrong-tree build leaves these failing stale binaries behind.
-    for rel in outputs[2:]:
+    for rel in outputs[3:]:
         exe = root / rel
         exe.parent.mkdir(parents=True, exist_ok=True)
         exe.write_text('#!/usr/bin/env bash\nexit 8\n', newline='\n')
     fake = root / "cmake.sh"
     fake.write_text('#!/usr/bin/env bash\nset -eu\nhere="$(cd "$(dirname "$0")" && pwd)"\n'
-                    'echo "$*" >> "$here/cmake-calls"\nfor rel in ' + " ".join(outputs[:2] if generator.startswith('Ninja') else outputs) + '; do\n'
+                    'echo "$*" >> "$here/cmake-calls"\nfor rel in ' + " ".join(outputs[:3] if generator.startswith('Ninja') else outputs) + '; do\n'
                     'mkdir -p "$(dirname "$here/$rel")"\nprintf "#!/usr/bin/env bash\\nexit 0\\n" > "$here/$rel"\n'
                     'chmod +x "$here/$rel"\ndone\n', encoding="utf-8", newline="\n")
     fake.chmod(0o755)
@@ -1365,7 +1376,7 @@ def test_saveload_rows_use_private_save_dirs_and_never_wait_for_mods(tmp_path, m
     def fake_run(cmd, env=None, **kw):
         seen.update(env)
         raise RuntimeError("stop")
-    monkeypatch.setattr(rt.subprocess, "run", fake_run)
+    monkeypatch.setattr(rt, "run_streaming", fake_run)
     sdir = tmp_path / "sv"
     with pytest.raises(RuntimeError):
         rt.run_fixture("mc2_01", 10, 20, False, str(tmp_path / "o"), save_dir=str(sdir))
@@ -1406,7 +1417,7 @@ def test_in_gate_flag_only_on_game_stages():
     for name in ("contracts", "harnesses", "pytest"):
         assert gate.gate_env(name) == {}
     for name in ("tier1", "mods", "saveload-mc2_01", "determinism-mc2_03"):
-        assert {k: v for k, v in gate.gate_env(name).items() if k != "MC2_LANE_SCRATCH"} == {"MC2_IN_GATE": "1", "MC2_VK_DEVICE": "2070"}
+        assert {k: v for k, v in gate.gate_env(name).items() if k != "MC2_LANE_SCRATCH"} == {"MC2_IN_GATE": "1", "MC2_VK_DEVICE": "AMD"}
 
 
 def test_conftest_clears_inherited_gate_flag():
@@ -1432,6 +1443,45 @@ def test_preflight_names_the_exact_rebuild_for_a_stale_viewer_and_main_exe(tmp_p
     out = capsys.readouterr().out
     assert "mc2_asset_viewer.exe stale or dirty" in out and "mc2.exe stale or dirty" in out
     assert "fix: cd " in out and out.split("fix: cd ")[1].splitlines()[0].endswith("&& py -3 scripts/ninja_build.py")
+
+
+def test_stale_exe_viewer_accepts_older_sha_when_inputs_unchanged(monkeypatch):
+    import exe_fingerprint, merge_gate as gate
+    fp = dict(present=True, sha="a" * 12, dirty=0)
+    monkeypatch.setattr(exe_fingerprint, "extract", lambda p: fp)
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: True)
+
+    class R:
+        returncode = 0
+    monkeypatch.setattr(gate.subprocess, "run", lambda *a, **k: R)
+    head = "b" * 12
+    assert gate.stale_exe("v.exe", head, inputs_unchanged_ok=True) is None
+    assert "stale or dirty" in gate.stale_exe("mc2.exe", head)          # mc2.exe stays exact
+    R.returncode = 1                                                     # viewer sources changed
+    assert "stale or dirty" in gate.stale_exe("v.exe", head, inputs_unchanged_ok=True)
+    R.returncode = 0
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: False)   # a build input changed
+    assert "stale or dirty" in gate.stale_exe("v.exe", head, inputs_unchanged_ok=True)
+    fp["dirty"] = 1
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: True)
+    assert "stale or dirty" in gate.stale_exe("v.exe", head, inputs_unchanged_ok=True)
+
+
+def test_stale_exe_viewer_checks_full_dependency_closure(monkeypatch):
+    import exe_fingerprint, merge_gate as gate
+    monkeypatch.setattr(exe_fingerprint, "extract", lambda p: dict(present=True, sha="a" * 12, dirty=0))
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: True)
+    seen = []
+
+    def run(cmd, *a, **k):
+        seen.append(cmd)
+        class R:
+            returncode = 1 if "Platform" in cmd and cmd[cmd.index("--") + 1:] else 0
+        return R
+    monkeypatch.setattr(gate.subprocess, "run", run)
+    assert gate.stale_exe("v.exe", "b" * 12, inputs_unchanged_ok=True) is not None
+    paths = seen[0][seen[0].index("--") + 1:]
+    assert {"tools/asset_viewer", "tools/common", "Platform"} <= set(paths)
 
 
 def test_gate_refuses_an_empty_diff_without_full(tmp_path, monkeypatch, capsys):
@@ -1474,8 +1524,8 @@ def test_gate_children_get_a_private_lane_scratch(monkeypatch):
     import merge_gate as gate
     monkeypatch.delenv("MC2_LANE_SCRATCH", raising=False)
     assert gate.gate_env("tier1")["MC2_LANE_SCRATCH"].replace("\\", "/").endswith("build64-ninja/gate-scratch")
-    monkeypatch.setenv("MC2_LANE_SCRATCH", "G:/mc2-tmp/slot06")
-    assert gate.gate_env("tier1")["MC2_LANE_SCRATCH"] == "G:/mc2-tmp/slot06"
+    monkeypatch.setenv("MC2_LANE_SCRATCH", "D:/mc2-tmp/slot06")
+    assert gate.gate_env("tier1")["MC2_LANE_SCRATCH"] == "D:/mc2-tmp/slot06"
 
 
 def test_serial_batch_path_holds_exe_rows_after_failed_deploy(monkeypatch):
@@ -1496,3 +1546,19 @@ def test_serial_batch_path_holds_exe_rows_after_failed_deploy(monkeypatch):
     for n in names[2:]:
         status = gate.ROW_RESULTS[n]["status"]
         assert "NOT_RUN(deploy failed)" in status and not gate.stage_passed(status), (n, status)
+
+
+def test_gate_rerun_at_the_same_head_resumes_automatically_but_never_nightly_or_dry():
+    import argparse
+
+    import merge_gate as gate
+    def args(**kw):
+        base = dict(resume=False, install=None, isolated_verdict=False, dry_run=False, preflight=False)
+        return argparse.Namespace(**{**base, **kw})
+    prev = {"head": "abc", "artefact_dir": "x"}
+    assert gate.should_auto_resume(prev, "abc", args())                                   # failed gate, same head: resume (reusable() still checks every stage)
+    assert not gate.should_auto_resume(prev, "def", args())                               # new head: a fresh run
+    assert not gate.should_auto_resume(None, "abc", args())
+    assert not gate.should_auto_resume(prev, "abc", args(resume=True))                    # already resuming
+    for kw in ({"install": "I"}, {"isolated_verdict": True}, {"dry_run": True}, {"preflight": True}):
+        assert not gate.should_auto_resume(prev, "abc", args(**kw))                       # nightly / dry / preflight keep their own semantics

@@ -1,4 +1,5 @@
 #include "vk_pipeline_warm.h"
+#include "vk_device_pick.h"
 #include "../../RenderCore/TextureService.h"
 #include "../../RenderCore/EngineView.h"
 #include "load_scope.h"
@@ -62,6 +63,11 @@
 #include "Platform/FileSystem.hpp"
 
 namespace mc2vk {
+
+std::string& preferredDeviceUuid() { static std::string v; return v; }
+void setPreferredDeviceUuid(std::string_view uuid) { preferredDeviceUuid() = std::string(uuid); }
+std::vector<DeviceListEntry>& acceptedDeviceList() { static std::vector<DeviceListEntry> v; return v; }
+const std::vector<DeviceListEntry>& acceptedDevices() { return acceptedDeviceList(); }
 
 VulkanContext::VulkanContext() = default;
 VulkanContext::~VulkanContext() { destroy(); }
@@ -679,27 +685,17 @@ bool VulkanContext::init(bool wantPresent) {
             cands.push_back(std::move(c));
         }
         const Candidate* pick = nullptr;
-        const auto lower = [](std::string v) { for (char& ch : v) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); return v; };
         // MC2_VK_DEVICE: the harness routes pass/fail runs to a named device (the loader ignores VK_LOADER_DRIVERS_SELECT here).
         // "name@uuid" additionally pins the device UUID (two identical cards share a name); no hint = the default pick (owner-started runs).
-        std::string hint = mc2::gate::str<"MC2_VK_DEVICE">();
-        if (!hint.empty()) {
-            std::string uuidWant;
-            if (const size_t at = hint.find('@'); at != std::string::npos) { uuidWant = lower(hint.substr(at + 1)); hint.resize(at); }
-            const std::string want = lower(hint);
-            for (const Candidate& c : cands)
-                if (c.ev.accepted && lower(c.name).find(want) != std::string::npos
-                    && (uuidWant.empty() || uuidOf(c.caps).find(uuidWant) != std::string::npos)) { pick = &c; break; }
-            if (!pick) {
-                ctxlog("MC2_VK_DEVICE=%s matches no accepted device; using the default pick", hint.c_str());
-            }
-        }
-        // vk-present-instance 5: the most device-local VRAM among accepted discrete devices (not the first listed), then among any accepted device.
-        for (const bool discreteOnly : {true, false}) {
-            if (pick) break;
-            for (const Candidate& c : cands)
-                if (c.ev.accepted && (c.discrete || !discreteOnly) && (!pick || c.vram > pick->vram)) pick = &c;
-        }
+        // The saved device UUID (setPreferredDeviceUuid) comes next, then the most device-local VRAM among accepted discrete devices, then any accepted device.
+        std::vector<devpick::Cand> pc;
+        for (const Candidate& c : cands) pc.push_back({c.name, uuidOf(c.caps), c.ev.accepted, c.discrete, c.vram});
+        const devpick::Result pr = devpick::pick(pc, mc2::gate::str<"MC2_VK_DEVICE">(), preferredDeviceUuid());
+        if (pr.hintMissed) ctxlog("MC2_VK_DEVICE=%s matches no accepted device; using the default pick", mc2::gate::str<"MC2_VK_DEVICE">().c_str());
+        if (pr.savedMissed) ctxlog("[VK_DEVICE] saved device %s is not present; using the default pick", preferredDeviceUuid().c_str());
+        if (pr.index >= 0) pick = &cands[static_cast<size_t>(pr.index)];
+        acceptedDeviceList().clear();
+        for (const Candidate& c : cands) if (c.ev.accepted) acceptedDeviceList().push_back({c.name, uuidOf(c.caps)});
         const bool accepted = pick != nullptr;
         if (!pick) {                                      // report the device the engine would have preferred
             pick = &cands[0];
@@ -872,6 +868,11 @@ bool VulkanContext::init(bool wantPresent) {
         shaderInt64_ = q.features.shaderInt64 == VK_TRUE;
         enableFeatures.features.shaderImageGatherExtended = q.features.shaderImageGatherExtended;   // terrain_tier1_baked.frag declares ImageGatherExtended; the pipeline warm-up checks it
         enableFeatures.features.shaderInt64 = q.features.shaderInt64;   // the Slang terrain sun-VBO load builds a pointer from the device address (Int64 capability)
+#ifdef MC2_RT_RAY_CENSUS
+        // PERF-52 census builds only: the counter SSBO is written with atomics from fragment shaders. DRAFT: lane confirms the
+        // census pipelines are skipped (logged) when the device lacks it.
+        enableFeatures.features.fragmentStoresAndAtomics = q.features.fragmentStoresAndAtomics;
+#endif
         en11.storageBuffer16BitAccess = q11.storageBuffer16BitAccess;
         en11.uniformAndStorageBuffer16BitAccess = q11.uniformAndStorageBuffer16BitAccess;
         en12.shaderFloat16 = q12.shaderFloat16;
@@ -1717,6 +1718,14 @@ VulkanContext& engineVulkanContextNoWait() { return engineContext(); }
 bool engineVulkanContextValid(std::source_location site) {
     present_thread::waitSealed(site);
     return engineContext().valid();
+}
+
+VulkanContext* engineVulkanContextIfValid(std::source_location site) {
+    present_thread::waitSealed(site);
+    VulkanContext& ctx = engineContext();
+    if (!ctx.valid()) return nullptr;
+    mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "getOrCreateEngineVulkanContext");
+    return &ctx;
 }
 
 // On-demand shared-context birth, DECOUPLED from present. The shared engine

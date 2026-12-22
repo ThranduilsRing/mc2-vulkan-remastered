@@ -17,10 +17,14 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/AutoQuality.h"
+#include "../GuiRuntime/GraphicsPanelLayout.h"
+#include "../GameOS/gameos/gos_display_pick.h"   // the display names (Monitor picker)
+#include "Gates/gamepad_bindings.h"
+#include "autosave.h"
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"prefs.h"
 #include"missiongui.h"
 #include"gamecam.h"
@@ -67,6 +71,7 @@ CPrefs originalSettings;
 #include "game_rules.h"
 #include <cctype>
 #include <string>
+#include "screen_settle_capture.h"
 
 // "AI: STOCK", "AI: MAGIC ENHANCED", "AI: TECHBRAIN: VETERAN" (upper case like the other option buttons).
 static std::string aiButtonText(long ai)
@@ -233,6 +238,7 @@ void OptionsXScreen::init(FitIniFile* file)
 	originalSettings.load( "OrgPrefs" );
 
 	prefs.load();
+	openedPrefs = std::make_unique<CPrefs>(prefs);
 
 
 	for (const auto & tabArea : tabAreas)
@@ -321,6 +327,8 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				prefs.save();
 				prefs.applyPrefs(0);
 				LoadScreenWrapper::changeRes();
+				if (prefs.resolutionX != oldResX || prefs.resolutionY != oldResY)
+					gos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);
 
 				int newResX = prefs.resolutionX;
 				int newResY = prefs.resolutionY;
@@ -341,7 +349,11 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 		case NO:
 			{
 				(dynamic_cast<OptionsGamePlay *>(tabAreas[2].get()))->resetCamera();
-				prefs.load();
+				static_cast<OptionsGraphics*>(tabAreas[0].get())->cancel();
+				// Graphics rows save options.cfg as they change, and each save carries the live audio values too: put back the opening file.
+				// If that write fails, the opening values still apply for this session.
+				if (!openedPrefs || prefs.restore(*openedPrefs))
+					prefs.load();
 				prefs.applyPrefs(0);
 				bDone = true;
 				return 1;
@@ -584,6 +596,13 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 }
 
 extern void gos_SetPostFxOptions(int casEnabled, float casSharpness, int tonemapMode);   // GameOS/gameos/gos_postprocess.cpp
+namespace mc2vk { void setFsrBelowNative(bool on); }   // GameOS/gameos/vk_upscalers.cpp
+extern int gos_AcceptedDeviceCount();                 // GameOS/gameos/gameos_graphics_capi.cpp: the Video card picker
+extern const char* gos_AcceptedDeviceName(int i);
+extern const char* gos_AcceptedDeviceUuid(int i);
+extern const char* gos_ActiveDeviceName();
+extern std::vector<std::string> gosAudio_PlaybackDeviceNames();   // GameOS/gameos/gameos_sound.cpp
+extern void gosAudio_SetBackgroundMute(bool on);
 namespace {
 // Publish, then push the post-FX options (sharpening, tone mapping) that the post-process holds outside RenderOptions, so they apply live too.
 void publishGraphics( const mc2::options::RenderOptions& opts )
@@ -592,6 +611,8 @@ void publishGraphics( const mc2::options::RenderOptions& opts )
 	mc2::options::publish( opts );
 	const auto& live = mc2::options::current();
 	gos_SetPostFxOptions( live.postCas ? 1 : 0, live.postCasSharpness, live.tonemapMode );
+	mc2vk::setFsrBelowNative( live.upscaler != 0 );
+	autosave::applyOption( live.autosave );
 	if ( eye && live.cameraFov != previousFov )	// Field of view applies at once to the camera in play
 		eye->applyFovOption( live.cameraView, live.cameraFov );
 }
@@ -602,10 +623,23 @@ int		OptionsGraphics::handleMessage( unsigned long message, unsigned long fromWh
 	if ( fromWho == MSG_RESET )
 	{
 		// DEFAULT is the High preset (the shipped defaults). Resolution, display and frame pacing stay as the player set them.
-		// On the ADVANCED page DEFAULT resets that page's rows only.
+		// On the ADVANCED and ACCESSIBILITY pages DEFAULT resets that page's rows only.
 		auto opts = mc2::options::current();
 		if ( advancedPage )
 			mc2::options::gfxpanel::resetAdvanced( opts );
+		else if ( accessPage )
+			mc2::options::gfxpanel::resetAccessibility( opts );
+		else if ( controlsPage )
+		{
+			mc2::options::gfxpanel::resetControls( opts );
+			const mc2::options::gfxpanel::Toggles shipped;
+			toggles.scrollSpeed = shipped.scrollSpeed;
+			toggles.zoomSpeed = shipped.zoomSpeed;
+			prefs.gamepadBindings[0] = '\0';   // the gamepad rows go back to the shipped buttons
+			gos::gamepad::g_bindings = gos::gamepad::kDefaultBindings;
+			padRebind = -1;
+			gos::gamepad::g_capturing = false;
+		}
 		else
 			mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
 		if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
@@ -653,8 +687,15 @@ void OptionsGraphics::hideLegacyElements()
 void OptionsGraphics::drawPanel()
 {
 	namespace gp = mc2::options::gfxpanel;
+	namespace gl = mc2::options::gfxpanel::layout;
 	if (!ImGui::GetCurrentContext())
 		return;
+	mc2::screen_settle::g_optionsPage = accessPage ? mc2::screen_settle::kPageAccessibility : advancedPage ? mc2::screen_settle::kPageAdvanced : controlsPage ? mc2::screen_settle::kPageControls : 0;
+	// HUD-UI-10.2 mock layouts for the owner's pick (GuiRuntime/GraphicsPanelLayout.h); unset = the shipped layout, unchanged.
+	const gl::Variant lv = mc2::gate::is<"MC2_OPTIONS_LAYOUT", "three">()   ? gl::Variant::ThreeColumn
+	                     : mc2::gate::is<"MC2_OPTIONS_LAYOUT", "dense">()   ? gl::Variant::DenseTwoColumn
+	                                                                        : gl::Variant::Current;
+	const gl::Metrics& lm = gl::metrics(lv);
 	float rx, ry, rw, rh;
 	if (!getDefsElementScreenRect("game.mcl_optionsgraphics.text.help_text", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
 		return;
@@ -684,8 +725,8 @@ void OptionsGraphics::drawPanel()
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 4.f * kx);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 0.9f * ky));
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 1.8f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, lm.framePadY * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, lm.spacingY * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
@@ -696,7 +737,7 @@ void OptionsGraphics::drawPanel()
 	if (open)
 	{
 		// MC2's UI face (the page's "Agency" slot), sized from the panel scale; popups open at the default size, so they push it again.
-		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(9.2f * ky)));
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(lm.font * ky)));
 		ImGui::PushFont(font);
 		const auto comboOpen = [&](const char* id, const char* preview) {
 			if (!ImGui::BeginCombo(id, preview))
@@ -709,21 +750,39 @@ void OptionsGraphics::drawPanel()
 		bool changed = false;
 		const char* help = nullptr;
 
-		// Presets row (main page) with the ADVANCED button; the ADVANCED page shows only its title and BACK.
-		const float advW = 80.f * kx;
+		// Presets row (main page) with the ACCESSIBILITY and ADVANCED buttons; each of those pages shows only its title and BACK.
+		const float advW = gl::kPageBtnW * kx, accW = gl::kAccW * kx;
+		const float btnGap = gl::kPageBtnGap * kx;
 		const auto pageButton = [&]() {
-			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
-			const bool back = advancedPage;
-			if (ImGui::Button(back ? "BACK" : "ADVANCED", ImVec2(advW, 0.f)))
-				advancedPage = !advancedPage;
+			if (advancedPage || controlsPage || accessPage)
+			{
+				ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
+				if (ImGui::Button("BACK", ImVec2(advW, 0.f)))
+					advancedPage = controlsPage = accessPage = false;
+				if (ImGui::IsItemHovered())
+					help = "Back to the main graphics options.";
+				return;
+			}
+			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW * 2.f - accW - 2.f * btnGap);
+			if (ImGui::Button("ACCESSIBILITY", ImVec2(accW, 0.f)))
+				accessPage = true;
 			if (ImGui::IsItemHovered())
-				help = back ? "Back to the main graphics options."
-				            : "Per-texture filtering (anisotropic), texture sharpness, prop specular AA and tone mapping.";
+				help = "Options for players sensitive to flashing light, or with low vision, hearing or motor needs. Each is off until you change it.";
+			ImGui::SameLine(0.f, btnGap);
+			if (ImGui::Button("CONTROLS", ImVec2(advW, 0.f)))
+				controlsPage = true;
+			if (ImGui::IsItemHovered())
+				help = "Camera, pilot mode and game options.";
+			ImGui::SameLine(0.f, btnGap);
+			if (ImGui::Button("ADVANCED", ImVec2(advW, 0.f)))
+				advancedPage = true;
+			if (ImGui::IsItemHovered())
+				help = "Per-texture filtering (anisotropic), texture sharpness, prop specular AA and tone mapping.";
 		};
-		if (advancedPage)
+		if (advancedPage || controlsPage || accessPage)
 		{
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted("ADVANCED");
+			ImGui::TextUnformatted(accessPage ? "ACCESSIBILITY" : advancedPage ? "ADVANCED" : "CONTROLS");
 			pageButton();
 		}
 		else
@@ -733,10 +792,10 @@ void OptionsGraphics::drawPanel()
 			const gp::Preset active = shown.preset;
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("PRESETS");
-			const float bw = 62.f * kx;
+			const float bw = gl::kPresetW * kx;
 			for (int i = 0; i < 5; ++i)
 			{
-				ImGui::SameLine(i == 0 ? 70.f * kx : 0.f, i == 0 ? -1.f : 4.f * kx);
+				ImGui::SameLine(i == 0 ? gl::kPresetX0 * kx : 0.f, i == 0 ? -1.f : gl::kPresetGap * kx);
 				const bool on = (static_cast<int>(active) == i);
 				ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
 				ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.f, 1.f, 1.f, 1.f) : amber);
@@ -755,7 +814,7 @@ void OptionsGraphics::drawPanel()
 			// An automatic choice says so until the player saves a setting from this screen.
 			if (aq::g_chosen.active && active == aq::g_chosen.pick.preset)
 			{
-				ImGui::SameLine(0.f, 6.f * kx);
+				ImGui::SameLine(0.f, gl::kHdrNoteGap * kx);
 				ImGui::AlignTextToFramePadding();
 				ImGui::TextColored(amberDim, "chosen for your card");
 				if (ImGui::IsItemHovered())
@@ -766,24 +825,27 @@ void OptionsGraphics::drawPanel()
 		}
 
 		const float colGap = 8.f * kx;
-		const float colW = (ImGui::GetContentRegionAvail().x - colGap) * 0.5f;
-		const float labelW = colW * 0.50f;
+		// Column plan (GuiRuntime/GraphicsPanelLayout.h). Shipped: main page column 0 Display, Quality; column 1 Effects, Performance.
+		// ADVANCED (every layout): column 0 Texture filtering, column 1 Shading.
+		const gl::Plan lp = gl::plan(lv, advancedPage, controlsPage, accessPage);
+		const float colW = (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
+		const float labelW = colW * lm.labelFrac;
 		const float rowTop0 = ImGui::GetCursorPosY();
-		static const char* const kSectionNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE", "TEXTURE FILTERING", "SHADING"};
-		// Main page: column 0 Display, Quality; column 1 Effects, Performance. ADVANCED: column 0 Texture filtering, column 1 Shading.
-		const int secPerCol = advancedPage ? 1 : 2, secBase = advancedPage ? 4 : 0;
-		for (int col = 0; col < 2; ++col)
+		for (int col = 0; col < lp.columns; ++col)
 		{
 			ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x + col * (colW + colGap), rowTop0));
 			ImGui::BeginGroup();
-			for (int sec = secBase + col * secPerCol; sec < secBase + (col + 1) * secPerCol; ++sec)
+			for (int gi = 0; gi < lp.cols[col].count; ++gi)
 			{
-				ImGui::TextUnformatted(kSectionNames[sec]);
+				const gl::Group grp = lp.cols[col].groups[gi];
+				if (gl::rowsIn(grp, lv) == 0)
+					continue;   // an empty section draws as nothing
+				ImGui::TextUnformatted(gl::kGroupNames[static_cast<int>(grp)]);
 				{
 					const ImVec2 a = ImGui::GetItemRectMin();
 					const float y = ImGui::GetItemRectMax().y + 0.5f * ky;
 					ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, y), ImVec2(a.x + colW, y), ImGui::GetColorU32(amberDim), 1.f);
-					ImGui::Dummy(ImVec2(0.f, 1.2f * ky));
+					ImGui::Dummy(ImVec2(0.f, lm.headerGap * ky));
 				}
 				const auto beginRow = [&](const char* label, const char* rowHelp) {
 					ImGui::PushID(label);
@@ -798,9 +860,9 @@ void OptionsGraphics::drawPanel()
 				};
 				const auto endRow = [&]() { ImGui::PopID(); };
 
-				if (sec == 0)
+				if (grp == gl::Group::Display)
 				{
-					beginRow("Resolution", "Screen resolution. Applied when you press ACCEPT.");
+					beginRow("Resolution", "Screen resolution. Saved when you press ACCEPT; the screen changes when the next mission launches.");
 					if (numResolutionModes > 0)
 					{
 						int sel = resolutionList.GetSelectedItem();
@@ -813,7 +875,33 @@ void OptionsGraphics::drawPanel()
 						}
 					}
 					endRow();
-					beginRow("Video card", "Graphics adapter used by the game. Applied when you press ACCEPT.");
+					beginRow("Video card", "The graphics card the game runs on. A new choice is saved now and used the next time the game starts; Auto picks the card with the most video memory.");
+					const int pickCards = gos_AcceptedDeviceCount();
+					if (pickCards > 1)
+					{
+						// Automatic = the saved UUID is empty or names no card here: show the card in use.
+						int sel = 0;
+						bool found = false;
+						for (int i = 0; i < pickCards && !found; ++i)
+							if (prefs.gpuUuid[0] && std::strcmp(prefs.gpuUuid, gos_AcceptedDeviceUuid(i)) == 0) { sel = i; found = true; }
+						for (int i = 0; i < pickCards && !found; ++i)
+							if (std::strcmp(gos_ActiveDeviceName(), gos_AcceptedDeviceName(i)) == 0) { sel = i; found = true; }
+						const bool differs = openGpuUuid != prefs.gpuUuid;
+						const float tagW = differs ? ImGui::CalcTextSize("restart").x + 6.f * kx : 0.f;
+						ImGui::SetNextItemWidth(colW - labelW - tagW);
+						if (comboOpen("##v", gos_AcceptedDeviceName(sel)))
+						{
+							for (int i = 0; i < pickCards; ++i)
+								if (ImGui::Selectable(gos_AcceptedDeviceName(i), i == sel))
+								{
+									std::snprintf(prefs.gpuUuid, sizeof(prefs.gpuUuid), "%s", gos_AcceptedDeviceUuid(i));
+									if (PlayerFrontEnd::saveRenderOptions) PlayerFrontEnd::saveRenderOptions(opts);   // one save writes the key
+								}
+							comboClose();
+						}
+						if (differs) { ImGui::SameLine(0.f, 4.f * kx); ImGui::AlignTextToFramePadding(); ImGui::TextColored(amberDim, "restart"); }
+					}
+					else
 					{
 						const int cards = cardList.ListBox().GetItemCount();
 						// Vulkan exposes the active adapter only. A read-only field
@@ -841,7 +929,32 @@ void OptionsGraphics::drawPanel()
 						}
 					}
 					endRow();
-					beginRow("Display mode", "Windowed or full screen. Applied when you press ACCEPT.");
+					{
+						const auto& names = mc2::displaypick::g_displayNames;
+						if (!names.empty())
+						{
+							beginRow("Monitor", "The display the window opens on. A new choice is saved now and used the next time the game starts; Primary uses the system's main display.");
+							int sel = 0;
+							for (size_t i = 0; i < names.size(); ++i)
+								if (names[i] == prefs.monitor) sel = static_cast<int>(i) + 1;
+							const bool differs = openMonitor != prefs.monitor;
+							const float tagW = differs ? ImGui::CalcTextSize("restart").x + 6.f * kx : 0.f;
+							ImGui::SetNextItemWidth(colW - labelW - tagW);
+							if (comboOpen("##v", sel == 0 ? "Primary display" : names[static_cast<size_t>(sel - 1)].c_str()))
+							{
+								for (size_t i = 0; i <= names.size(); ++i)
+									if (ImGui::Selectable(i == 0 ? "Primary display" : names[i - 1].c_str(), static_cast<int>(i) == sel))
+									{
+										std::snprintf(prefs.monitor, sizeof(prefs.monitor), "%s", i == 0 ? "" : names[i - 1].c_str());
+										if (PlayerFrontEnd::saveRenderOptions) PlayerFrontEnd::saveRenderOptions(opts);
+									}
+								comboClose();
+							}
+							if (differs) { ImGui::SameLine(0.f, 4.f * kx); ImGui::AlignTextToFramePadding(); ImGui::TextColored(amberDim, "restart"); }
+							endRow();
+						}
+					}
+					beginRow("Display mode", "Windowed or full screen. Saved when you press ACCEPT; the screen changes when the next mission launches.");
 					{
 						int mode = fullScreenSel ? 1 : 0;
 						static const char* const kModes[] = {"Windowed", "Fullscreen"};
@@ -852,11 +965,17 @@ void OptionsGraphics::drawPanel()
 				for (int i = 0; i < gp::kRowCount; ++i)
 				{
 					const gp::Row& row = gp::kRows[i];
-					if (static_cast<int>(row.section) != sec)
+					if (gl::rowGroup(row, lv) != grp)
 						continue;
 					if (std::string_view(row.key) == "UpdatedTrees" && !ModelOverrideRegistry::instance().hasTreeModels())
 						continue;   // no tree models installed: the option would change nothing
-					beginRow(row.label, row.help);
+					beginRow(gl::shownLabel(row, lv), row.help);
+					// A changed row says when it takes effect (only while it differs from the value the screen opened with).
+					const char* const appliesText = gp::appliesTag(gp::rowApplies(row));
+					const bool showApplies = appliesText && gp::rowDiffers(row, opts, toggles, openOpts, openToggles);
+					const float appliesW = showApplies ? ImGui::CalcTextSize(appliesText).x + 6.f * kx : 0.f;
+					if (showApplies)
+						ImGui::SetNextItemWidth(colW - labelW - appliesW);
 					if (row.ctl == gp::Ctl::Check)
 					{
 						bool v = gp::rowValue(row, opts, toggles) != 0;
@@ -867,7 +986,7 @@ void OptionsGraphics::drawPanel()
 						{
 							ImGui::EndDisabled();
 							ImGui::SameLine();
-							ImGui::TextColored(amberDim, "not supported by this graphics card");
+							ImGui::TextColored(amberDim, "%s", gl::unsupportedNote(lv));
 							if (ImGui::IsItemHovered() || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) help = "Not supported by this graphics card.";
 						}
 					}
@@ -889,6 +1008,10 @@ void OptionsGraphics::drawPanel()
 							comboClose();
 						}
 					}
+					else if (row.tf)
+					{
+						changed |= ImGui::SliderFloat("##v", &(toggles.*row.tf), row.lo, row.hi, "%.2f");
+					}
 					else
 					{
 						float& v = opts.*row.rf;
@@ -902,8 +1025,63 @@ void OptionsGraphics::drawPanel()
 								changed = true;
 							}
 						}
+						else if (std::string_view(row.key) == "HdrPeakNits")
+							changed |= ImGui::SliderFloat("##v", &v, row.lo, row.hi, v < 1.f ? "Auto" : "%.0f nits");   // 0 = ask the display
 						else
 						changed |= ImGui::SliderFloat("##v", &v, row.lo, row.hi, row.hi > 10.f ? "%.0f" : "%.2f");
+					}
+					if (showApplies)
+					{
+						ImGui::SameLine(0.f, 4.f * kx);
+						ImGui::AlignTextToFramePadding();
+						ImGui::TextColored(amberDim, "%s", appliesText);
+					}
+					endRow();
+				}
+				if (grp == gl::Group::Gamepad)
+				{
+					namespace gpad = gos::gamepad;
+					// A waiting rebind takes the first button pressed after every button was released; clicking the row again cancels it.
+					if (padRebind >= 0 && gpad::g_heldSource >= 0 && padWaitReleased)
+					{
+						gpad::g_bindings.src[static_cast<size_t>(padRebind)] = gpad::g_heldSource;
+						std::snprintf(prefs.gamepadBindings, sizeof(prefs.gamepadBindings), "%s", gpad::formatBindings(gpad::g_bindings).c_str());
+						padRebind = -1;
+						changed = true;   // one save writes the key
+					}
+					padWaitReleased = gpad::g_heldSource < 0;
+					gpad::g_capturing = padRebind >= 0;
+					for (int a = 0; a < gpad::kActionCount; ++a)
+					{
+						beginRow(gpad::kActionNames[a], "Click, then press the pad button for this action. Click again to cancel. Sticks are fixed: left stick moves, right stick aims or moves the cursor.");
+						const bool waiting = padRebind == a;
+						ImGui::PushStyleColor(ImGuiCol_Button, waiting ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
+						const char* const shownButton = waiting ? "press a button..." : gpad::kSourceNames[gpad::g_bindings.src[static_cast<size_t>(a)]];
+						if (ImGui::Button(shownButton, ImVec2(colW - labelW, 0.f)))
+						{
+							padRebind = waiting ? -1 : a;
+							padWaitReleased = false;
+						}
+						ImGui::PopStyleColor();
+						endRow();
+					}
+					beginRow("Gamepad", "Puts every pad button back to its shipped action.");
+					if (ImGui::Button("DEFAULT", ImVec2(colW - labelW, 0.f)))
+					{
+						gpad::g_bindings = gpad::kDefaultBindings;
+						prefs.gamepadBindings[0] = '\0';
+						padRebind = -1;
+						changed = true;
+					}
+					endRow();
+				}
+				if (grp == gl::Group::Display)
+				{
+					beginRow("Classic look", "Sets every look option to the original game's: Classic trees and buildings, stock concrete, no tone mapping, sky, weather or fog darkening, original beams, missiles and decals. Speed options are not changed.");
+					if (ImGui::Button("APPLY", ImVec2(colW - labelW, 0.f)))
+					{
+						gp::applyClassicLook(opts);
+						changed = true;
 					}
 					endRow();
 				}
@@ -979,14 +1157,37 @@ void OptionsGraphics::begin()
 	reset(prefs);
 	legacyHidden = false;
 	advancedPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_advanced";   // front-end screenshot of the ADVANCED page
+	controlsPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_controls";   // ... and of the CONTROLS page
+	openGpuUuid = prefs.gpuUuid;
+	openMonitor = prefs.monitor;
+	padRebind = -1;
+	gos::gamepad::g_capturing = false;
+	openOpts = mc2::options::current();   // the values the screen opened with: the apply tags show against them, CANCEL puts them back
+	openToggles = toggles;
+}
+
+// CANCEL: the Toggles (applied only on ACCEPT) and the live options go back to what the screen opened with, so a preset applied and
+// cancelled leaves the opening preset, not Custom. The file itself is put back by OptionsXScreen.
+void OptionsGraphics::cancel()
+{
+	padRebind = -1;
+	gos::gamepad::g_capturing = false;
+	toggles = openToggles;
+	if (!(mc2::options::current() == openOpts))
+		publishGraphics(openOpts);
+	accessPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_accessibility";   // ... and of the ACCESSIBILITY page
 }
 void OptionsGraphics::end()
 {
+	padRebind = -1;
+	gos::gamepad::g_capturing = false;
 	prefs.pilotVideos = toggles.pilotVideos;
 	prefs.useHighObjectDetail = toggles.highObjectDetail;
 	prefs.useShadows = toggles.objectShadows;
 	prefs.useNonWeaponEffects = toggles.nonWeaponFx;
 	prefs.asyncMouse = toggles.hardwareMouse;
+	prefs.scrollSpeedMult = toggles.scrollSpeed;
+	prefs.zoomSpeedMult = toggles.zoomSpeed;
 	prefs.fullScreen = fullScreenSel;
 
 	int sel = resolutionList.GetSelectedItem();
@@ -1057,10 +1258,7 @@ void OptionsGraphics::end()
     resolutionModesStr = nullptr;
     numResolutionModes = 0;
 
-	int index = cardList.GetSelectedItem( );
-	if ( index != -1 )
-		prefs.renderer = index;
-
+	// The Video card list index is no longer written into Rasterizer (the file keeps its old line); only Vulkan's one adapter exists.
 }
 void OptionsGraphics::reset(const CPrefs& newPrefs)
 {
@@ -1070,6 +1268,8 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 	toggles.objectShadows = newPrefs.useShadows;
 	toggles.nonWeaponFx = newPrefs.useNonWeaponEffects;
 	toggles.hardwareMouse = newPrefs.asyncMouse;
+	toggles.scrollSpeed = newPrefs.scrollSpeedMult;
+	toggles.zoomSpeed = newPrefs.zoomSpeedMult;
 	fullScreenSel = newPrefs.fullScreen;
 
     // find index of mode
@@ -1153,9 +1353,83 @@ int		OptionsAudio::handleMessage( unsigned long message, unsigned long fromWho )
 	return 1;
 }
 
+// The two rows the legacy audio page has no art for, drawn the way the graphics panel draws its rows (page-local 385,52 .. 600,150).
+void OptionsAudio::drawExtraRows()
+{
+	if (!ImGui::GetCurrentContext())
+		return;
+	float rx, ry, rw, rh;
+	if (!getDefsElementScreenRect("game.mcl_optionsaudio.button.reset_button", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
+		return;
+	const float kx = rw / 150.f, ky = rh / 32.f;   // the reset button is page-local (449,254,150,32)
+	const float px = rx - 449.f * kx, py = ry - 254.f * ky;
+	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
+	ImGui::SetNextWindowPos(ImVec2(px + 385.f * kx, py + 32.f * ky));
+	ImGui::SetNextWindowSize(ImVec2(215.f * kx, 120.f * ky));
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+	ImGui::PushStyleColor(ImGuiCol_Text, amber);
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
+	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
+	ImGui::PushStyleColor(ImGuiCol_Button, field);
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
+	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.17f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.f * kx, 2.f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 0.9f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 4.f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
+	if (ImGui::Begin("##options_audio_extra", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
+	{
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(9.2f * ky)));
+		ImGui::PushFont(font);
+		const float labelW = 70.f * kx, comboW = 215.f * kx - labelW - 8.f * kx;
+		const auto comboOpen = [&](const auto id, const auto preview) {
+			if (!ImGui::BeginCombo(id, preview)) return false;
+			ImGui::PushFont(font);
+			return true;
+		};
+		const auto comboClose = [&]() { ImGui::PopFont(); ImGui::EndCombo(); };
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted("In background");
+		ImGui::SameLine(labelW);
+		ImGui::SetNextItemWidth(comboW);
+		if (comboOpen("##bg", prefs.audioInBackground == 1 ? "Mute" : "Play"))
+		{
+			if (ImGui::Selectable("Play", prefs.audioInBackground != 1)) prefs.audioInBackground = 0;
+			if (ImGui::Selectable("Mute", prefs.audioInBackground == 1)) prefs.audioInBackground = 1;
+			comboClose();
+		}
+		gosAudio_SetBackgroundMute(prefs.audioInBackground == 1);   // live: alt-tab mutes at once
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted("Output device");
+		ImGui::SameLine(labelW);
+		const bool differs = openDevice != prefs.audioDevice;
+		ImGui::SetNextItemWidth(comboW - (differs ? ImGui::CalcTextSize("restart").x + 6.f * kx : 0.f));
+		if (comboOpen("##dev", prefs.audioDevice[0] ? prefs.audioDevice : "System default"))
+		{
+			if (ImGui::Selectable("System default", prefs.audioDevice[0] == '\0')) prefs.audioDevice[0] = '\0';
+			for (const std::string& n : deviceNames)
+				if (ImGui::Selectable(n.c_str(), n == prefs.audioDevice)) std::snprintf(prefs.audioDevice, sizeof(prefs.audioDevice), "%s", n.c_str());
+			comboClose();
+		}
+		if (differs) { ImGui::SameLine(0.f, 4.f * kx); ImGui::AlignTextToFramePadding(); ImGui::TextColored(amberDim, "restart"); }
+		ImGui::PopFont();
+	}
+	ImGui::End();
+	ImGui::PopStyleVar(7);
+	ImGui::PopStyleColor(10);
+}
+
 void OptionsAudio::render()
 {
 	LogisticsScreen::render();
+	if ( hasDefsUiPage() )
+		drawExtraRows();
 
 	if ( !hasDefsUiPage() )
 	{
@@ -1202,6 +1476,8 @@ void OptionsAudio::update()
 void OptionsAudio::begin()
 {
 	helpTextArrayID = 15;
+	deviceNames = gosAudio_PlaybackDeviceNames();
+	openDevice = prefs.audioDevice;
 	reset(prefs);
 
 }

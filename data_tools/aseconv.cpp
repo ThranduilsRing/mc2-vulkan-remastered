@@ -1,578 +1,299 @@
-//===========================================================================//
-// Copyright (C) Microsoft Corporation. All rights reserved.                 //
-//===========================================================================//
+// aseconv: converts the .ase meshes and animations named by object .ini files.
+// Input is every .ini in -prefix-path, the single file given with -file, or each
+// line of a -list file (each line is a search pattern). Loading a mesh makes the
+// engine write the binary .tgl/.agl output below -dst-path.
 
 #include "platform_windows.h"
 #include "gameos.hpp"
-
-//#include "version.h"
-static const char versionStamp[1024] = "00.05.10.2712";
-
-
-#include "../ARM/Microsoft.Xna.Arm.h"
-using namespace Microsoft::Xna::Arm;
-
-
+#include "../3rdparty/ARM/Microsoft.Xna.Arm.h"
 #include "mclib.h"
-
 #include "common.hpp"
 
-// NS3: gosResourceHandle defined in mclib/utilities.cpp (engine boundary).
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
 
-// NS3: effectStream defined in mclib/txmmgr.cpp (engine boundary).
+using namespace Microsoft::Xna::Arm;
 
-extern char CDInstallPath[];
+static const char versionStamp[] = "00.05.10.2712";
 
-bool hasGuardBand = false;
-// NS3: justResaveAllMaps defined in mclib/terrain.cpp (engine boundary).
-Camera *eye = NULL;
-//enum { CPU_UNKNOWN, CPU_PENTIUM, CPU_MMX, CPU_KATMAI } Processor = CPU_PENTIUM;		//Needs to be set when GameOS supports ProcessorID -- MECHCMDR2
-
-float MaxMinUV = 8.0f;
-
-// NS3: BaseVertexColor defined in mclib/quad.cpp (engine boundary).
-
-static LPCTSTR lpszAppName = "MechCmdr2";
-
-// NS3: systemHeap defined in mclib/heap.cpp (engine boundary).
-
-// NS3: gosFontScale defined in mclib/floathelp.cpp (engine boundary).
-
+// Host-side globals the linked engine objects expect to find.
 extern bool silentMode;
-bool useLOSAngle = false;
-static bool createARM = false;
+bool hasGuardBand{};
+Camera* eye = NULL;
+float MaxMinUV = 8.0f;
+static LPCTSTR lpszAppName{"MechCmdr2"};
+bool useLOSAngle{};
+IProviderEngine* armProvider = NULL;
+HWND appWnd = NULL;
+FloatHelpPtr globalFloatHelp{};
+unsigned long currentFloatHelp{};
 
-IProviderEngine * armProvider = NULL;
+// What the command line selected.
+constexpr size_t kPathBuf = 1024;
+char fileName[kPathBuf];
+char listName[kPathBuf];
+char prefixPath[kPathBuf];
+char dstPath[kPathBuf];
 
-// NS3: fastFiles/numFastFiles/maxFastFiles defined in mclib/fastfile.cpp (engine boundary).
+namespace {
 
-HWND		appWnd = NULL;
-
-// NS3: ObjectTextureSize defined in mclib/bdactor.cpp (engine boundary).
-// NS3: reloadBounds defined in mclib/bdactor.cpp (engine boundary).
-// NS3: theClipper defined in mclib/bdactor.cpp (engine boundary).
-// NS3: gosFontHandle defined in mclib/floathelp.cpp (engine boundary).
-extern HGOSFONT3D	FontHandle;
-FloatHelpPtr globalFloatHelp = NULL;
-unsigned long currentFloatHelp = 0;
-
-char fileName[1024];
-char listName[1024];
-char prefixPath[1024];
-char dstPath[1024];
-
-//----------------------------------------------------------------------------
-int parseParam(int i, int n_args, char* argv[30], char* pstr) {
-
-	i++;
-	if (i < n_args)
-	{
-		if (argv[i][0] == '"')
-		{
-			// They typed in a quote, keep reading argvs
-			// until you find the close quote
-			strcpy(pstr, &(argv[i][1]));
-			bool scanName = true;
-			while (scanName && (i < n_args))
-			{
-				i++;
-				if (i < n_args)
-				{
-					strcat(pstr, " ");
-					strcat(pstr, argv[i]);
-
-					if (strstr(argv[i], "\"") != NULL)
-					{
-						scanName = false;
-						pstr[strlen(pstr) - 1] = 0;
-					}
-				}
-				else
-				{
-					//They put a quote on the line with no space.
-					//
-					scanName = false;
-					pstr[strlen(pstr) - 1] = 0;
-				}
-			}
-		}
-		else
-			strcpy(pstr, argv[i]);
-	}
-
-	return i;
+// Space separated words; repeated spaces collapse into one separator.
+std::vector<std::string> words(const std::string& line) {
+    std::vector<std::string> out;
+    size_t from = 0;
+    while (from < line.size()) {
+        size_t stop = line.find(' ', from);
+        if (stop == std::string::npos) {
+            out.push_back(line.substr(from));
+            break;
+        }
+        out.push_back(line.substr(from, stop - from));
+        from = line.find_first_not_of(' ', stop);
+        if (from == std::string::npos)
+            break;
+    }
+    return out;
 }
 
-//----------------------------------------------------------------------------
-// Same command line Parser as MechCommander
-void ParseCommandLine(char *command_line)
-{
-	int i;
-	int n_args = 0;
-	int index = 0;
-	char *argv[30];
-
-	char tempCommandLine[4096];
-	memset(tempCommandLine, 0, 4096);
-	strncpy(tempCommandLine, command_line, 4095);
-
-	while (tempCommandLine[index] != '\0')  // until we null out
-	{
-		argv[n_args] = tempCommandLine + index;
-		n_args++;
-		while (tempCommandLine[index] != ' ' && tempCommandLine[index] != '\0')
-		{
-			index++;
-		}
-		while (tempCommandLine[index] == ' ')
-		{
-			tempCommandLine[index] = '\0';
-			index++;
-		}
-	}
-
-	i = 0;
-	while (i<n_args)
-	{
-		if (S_stricmp(argv[i], "-file") == 0)	{
-			i = parseParam(i, n_args, argv, fileName);
-		}
-		if (S_stricmp(argv[i], "-list") == 0) {
-			i = parseParam(i, n_args, argv, listName);
-		}
-		if (S_stricmp(argv[i], "-prefix-path") == 0) {
-			i = parseParam(i, n_args, argv, prefixPath);
-		}
-		if (S_stricmp(argv[i], "-dst-path") == 0)	{
-			i = parseParam(i, n_args, argv, dstPath);
-		}
-
-		if (S_stricmp(argv[i], "-arm") == 0)
-		{
-			createARM = true;
-		}
-
-		i++;
-	}
+// Copies the value that follows the option at args[opt] into out. A value that
+// starts with a double quote continues over later words until one contains the
+// closing quote. Gives back the index of the last word used.
+size_t readValue(const std::vector<std::string>& args, size_t opt, char* out) {
+    size_t used = opt + 1;
+    if (used >= args.size())
+        return opt + 1;
+    const std::string& head = args[used];
+    if (head.empty() || head[0] != '"') {
+        std::strcpy(out, head.c_str());
+        return used;
+    }
+    std::string text = head.substr(1);
+    bool done = !text.empty() && text.back() == '"';
+    while (!done && used + 1 < args.size()) {
+        ++used;
+        text += ' ' + args[used];
+        done = args[used].find('"') != std::string::npos;
+    }
+    if (!text.empty())
+        text.pop_back(); // drop the closing quote
+    std::strcpy(out, text.c_str());
+    return used;
 }
 
-//-----------------------------
-long convertASE2TGL(char *file)
-{
-	//---------------------------------------------------
-	// Get all of the .ASE files in the tgl directory.
-	char findString[1024];
-	//char armFileName[1024];
-	if (file[0] == '\0')
-	{
-		sprintf(findString, "%s*.ini", prefixPath);
-	}
-	else
-	{
-		strcpy(findString, file);
-	}
-
-	int count = 0;
-	WIN32_FIND_DATA	findResult;
-	HANDLE searchHandle = FindFirstFile(findString, &findResult);
-	do
-	{
-		if (searchHandle != INVALID_HANDLE_VALUE && (findResult.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
-		{
-
-			//-----------------------------------
-			// Search for TGLData
-			FullPathFileName iniName;
-			//iniName.init(tglPath, findResult.cFileName, "");
-			iniName.init(prefixPath, findResult.cFileName, "");
-
-			FitIniFile iniFile;
-			long result = iniFile.open(iniName);
-			if (result != NO_ERR)
-				return result;
-
-			// ARM
-			IProviderAssetPtr iniAsset = armProvider->OpenAsset(iniName, AssetType_Physical,
-				ProviderType_Primary);
-			iniAsset->AddProperty("Type", "Object Definition");
-			iniAsset->AddProperty("Version", "1.0");
-
-
-			TG_TypeMultiShape *shape = NULL;
-
-			result = iniFile.seekBlock("TGLData");
-			if (result == NO_ERR)
-			{
-				char fileName[1024];
-				result = iniFile.readIdString("FileName", fileName, 1023);
-				if (result != NO_ERR)
-				{
-					//---------------------------------------------
-					// We have LODs -- handle differently
-					// We will get animation from LAST LOD loaded
-					long i = 0;
-					char fileCheck[1024];
-					sprintf(fileCheck, "FileName%d", i);
-					result = iniFile.readIdString(fileCheck, fileName, 1023);
-
-					while (result == NO_ERR)
-					{
-						if (shape)
-						{
-							delete shape;
-							shape = NULL;
-						}
-
-						char aseName[1024];
-
-						//sprintf(aseName, "%s%s%s", tglPath, fileName, ".ase");
-						sprintf(aseName, "%s%s%s", prefixPath, fileName, ".ase");
-                        S_strlwr(aseName);
-
-						//---------------------------------------------------------------------------------------------
-						// Load Base Shape or LOD 0 Shape.
-						shape = new TG_TypeMultiShape;
-						gosASSERT(shape != NULL);
-
-						printf("Processing Main Shape %s\n", aseName);
-
-						char lodID[4];
-						sprintf(lodID, "%02d", count);
-
-						IProviderRelationshipPtr armLink = iniAsset->AddRelationship("LOD Shape", aseName);
-						armLink->AddProperty("LOD", lodID);
-
-						shape->LoadTGMultiShapeFromASE(aseName, true, armProvider);
-
-						i++;
-						sprintf(fileCheck, "FileName%d", i);
-						result = iniFile.readIdString(fileCheck, fileName, 1023);
-					}
-				}
-
-				char aseName[1024];
-				//sprintf(aseName, "%s%s%s", tglPath, fileName, ".ase");
-				sprintf(aseName, "%s%s%s", prefixPath, fileName, ".ase");
-                S_strlwr(aseName);
-
-
-				//---------------------------------------------------------------------------------------------
-				// Load Base Shape or LOD 0 Shape.
-				shape = new TG_TypeMultiShape;
-				gosASSERT(shape != NULL);
-
-				printf("Processing Main Shape %s\n", aseName);
-
-				IProviderRelationshipPtr armLink = iniAsset->AddRelationship("Main Shape", aseName);
-
-				shape->LoadTGMultiShapeFromASE(aseName, true, armProvider);
-
-				//-------------------------------------------
-				// Gotta make the special shadow shape now!!
-				// MUST use its own shape or animation below
-				// will go straight to HELL!!
-				result = iniFile.readIdString("ShadowName", fileName, 1023);
-				if (result == NO_ERR)
-				{
-					char aseName[1024];
-					//sprintf(aseName, "%s%s%s", tglPath, fileName, ".ase");
-					sprintf(aseName, "%s%s%s", prefixPath, fileName, ".ase");
-                    S_strlwr(aseName);
-
-					//---------------------------------------------------------------------------------------------
-					// Load Base Shape or LOD 0 Shape.
-					TG_TypeMultiShapePtr shadowShape = new TG_TypeMultiShape;
-					gosASSERT(shadowShape != NULL);
-
-					printf("Processing Shadow Shape %s\n", aseName);
-
-					IProviderRelationshipPtr armLink = iniAsset->AddRelationship("Shadow Shape", aseName);
-
-					shadowShape->LoadTGMultiShapeFromASE(aseName, true, armProvider);
-
-					delete shadowShape;
-					shadowShape = NULL;
-				}
-
-				long i = 0;
-				char animCheck[1024];
-				sprintf(animCheck, "Animation:%d", i);
-				result = iniFile.seekBlock(animCheck);
-
-				while (result == NO_ERR)		//This thing has animations.  Process them!
-				{
-					char fileName[1024];
-					result = iniFile.readIdString("AnimationName", fileName, 1023);
-					if (result == NO_ERR)
-					{
-						FullPathFileName aseName;
-						//aseName.init(tglPath, fileName, ".ase");
-						aseName.init(prefixPath, fileName, ".ase");
-
-						TG_AnimateShape *anim = new TG_AnimateShape;
-						gosASSERT(anim != NULL);
-
-						//-----------------------------------------------
-						// Skip this one if its already a binary file.
-						// Happens ALOT!
-						printf("Processing Animation %s\n", (const char*)aseName);
-
-						IProviderRelationshipPtr armLink = iniAsset->AddRelationship("Animation", aseName);
-
-						anim->LoadTGMultiShapeAnimationFromASE(aseName, shape, true);
-
-						delete anim;
-						anim = NULL;
-					}
-
-					i++;
-					sprintf(animCheck, "Animation:%d", i);
-					result = iniFile.seekBlock(animCheck);
-				}
-
-				if (!i)		//No Animations, BUT they may mean we are a MECH!!!
-				{
-					if (iniFile.seekBlock("Gestures0") == NO_ERR)
-					{
-						//We ARE a mech.  Load all of the animations for this mech and write 'em out.
-						for (long i = 0; i<MaxGestures; i++)
-						{
-							char name[MAX_PATH];
-							_splitpath(findResult.cFileName, NULL, NULL, name, NULL);
-
-							char mechFileName[1024];
-							//sprintf(mechFileName, "%s%s%s.ase", tglPath, name, MechAnimationNames[i]);
-							sprintf(mechFileName, "%s%s%s.ase", prefixPath, name, MechAnimationNames[i]);
-							S_strlwr(mechFileName);
-
-							TG_AnimateShape *anim = new TG_AnimateShape;
-							gosASSERT(anim != NULL);
-
-							//-----------------------------------------------
-							// Skip this one if its already a binary file.
-							// Happens ALOT!
-							printf("Processing Animation %s\n", mechFileName);
-
-							IProviderRelationshipPtr armLink = iniAsset->AddRelationship("Animation", mechFileName);
-
-							anim->LoadTGMultiShapeAnimationFromASE(mechFileName, shape, true);
-
-							delete anim;
-							anim = NULL;
-						}
-					}
-				}
-
-				if (!i)		//No Animations, BUT they may mean we are a MECH!!!
-				{
-					if (iniFile.seekBlock("Gestures0") == NO_ERR)
-					{
-						//We ARE a mech.  Load all of the destroyed shapes for this mech and write 'em out.
-						for (long i = MaxGestures; i<MaxGestures + 2; i++)
-						{
-							char name[MAX_PATH];
-							_splitpath(findResult.cFileName, NULL, NULL, name, NULL);
-
-							char mechFileName[1024];
-							//sprintf(mechFileName, "%s%s%s.ase", tglPath, name, MechAnimationNames[i]);
-							sprintf(mechFileName, "%s%s%s.ase", prefixPath, name, MechAnimationNames[i]);
-							S_strlwr(mechFileName);
-
-							//-----------------------------------------------
-							shape = new TG_TypeMultiShape;
-							gosASSERT(shape != NULL);
-
-							printf("Processing Animation %s\n", mechFileName);
-
-							IProviderRelationshipPtr armLink = iniAsset->AddRelationship("Destroyed Shape", mechFileName);
-
-							shape->LoadTGMultiShapeFromASE(mechFileName, true, armProvider);
-
-							delete shape;
-							shape = NULL;
-						}
-					}
-				}
-
-				if (iniFile.seekBlock("TGLDamage") == NO_ERR)
-				{
-					char fileName[1024];
-					result = iniFile.readIdString("FileName", fileName, 1023);
-					if (result == NO_ERR)
-					{
-						if (shape)
-						{
-							delete shape;
-							shape = NULL;
-						}
-
-						char aseName[1024];
-						//sprintf(aseName, "%s%s%s", tglPath, fileName, ".ase");
-						sprintf(aseName, "%s%s%s", prefixPath, fileName, ".ase");
-                        S_strlwr(aseName);
-
-						//---------------------------------------------------------------------------------------------
-						// Load Base Shape or LOD 0 Shape.
-						shape = new TG_TypeMultiShape;
-						gosASSERT(shape != NULL);
-
-						printf("Processing Damage Shape %s\n", aseName);
-
-						IProviderRelationshipPtr armLink = iniAsset->AddRelationship("Damage Shape", aseName);
-
-						shape->LoadTGMultiShapeFromASE(aseName, true, armProvider);
-					}
-
-					//-------------------------------------------
-					// Gotta make the special shadow shape now!!
-					// MUST use its own shape or animation below
-					// will go straight to HELL!!
-					result = iniFile.readIdString("ShadowName", fileName, 1023);
-					if (result == NO_ERR)
-					{
-						char aseName[1024];
-						//sprintf(aseName, "%s%s%s", tglPath, fileName, ".ase");
-						sprintf(aseName, "%s%s%s", prefixPath, fileName, ".ase");
-                        S_strlwr(aseName);
-
-						//---------------------------------------------------------------------------------------------
-						// Load Base Shape or LOD 0 Shape.
-						TG_TypeMultiShapePtr shadowShape = new TG_TypeMultiShape;
-						gosASSERT(shadowShape != NULL);
-
-						printf("Processing Damage Shadow Shape %s\n", aseName);
-
-						IProviderRelationshipPtr armLink = iniAsset->AddRelationship("Damage Shadow Shape", aseName);
-
-						shadowShape->LoadTGMultiShapeFromASE(aseName, true, armProvider);
-
-						delete shadowShape;
-						shadowShape = NULL;
-					}
-				}
-			}
-
-			delete shape;
-			shape = NULL;
-
-			iniAsset->Close();
-		}
-
-	} while (FindNextFile(searchHandle, &findResult) != 0);
-
-	FindClose(searchHandle);
-
-	return 0;
+void parseArguments(const std::string& joined) {
+    const std::vector<std::string> args = words(joined.substr(0, 4095));
+    for (size_t i = 0; i < args.size(); ++i) {
+        const char* opt = args[i].c_str();
+        if (S_stricmp(opt, "-file") == 0)
+            i = readValue(args, i, fileName);
+        else if (S_stricmp(opt, "-list") == 0)
+            i = readValue(args, i, listName);
+        else if (S_stricmp(opt, "-prefix-path") == 0)
+            i = readValue(args, i, prefixPath);
+        else if (S_stricmp(opt, "-dst-path") == 0)
+            i = readValue(args, i, dstPath);
+        // "-arm" is accepted for compatibility and changes nothing.
+    }
 }
 
-void usage(const char* program_name)
-{
-	printf("%s <-file file.ase | -prefix-path /path/to/ase/files/> [-dst-path /path/to/output/converted/files/]\n", program_name);
+// Lower-cased <prefixPath><stem><suffix>.
+std::string inputPath(const char* stem, const char* suffix) {
+    char buf[kPathBuf];
+    std::snprintf(buf, sizeof(buf), "%s%s%s", prefixPath, stem, suffix);
+    S_strlwr(buf);
+    return buf;
 }
 
-//-----------------------------
-int main(int argc, char** argv)
-{
-
-
-
-	//-------------------------------------------------------
-	// Check if we are running this from the command line
-	// with ASE2TGL as the command line parameter.  If so,
-	// for each .INI file in data\tgl, find the corresponding
-	// .ASE file and convert to .TGL.  Then Exit!
-	silentMode = true;
-
-	memset(fileName, 0, sizeof(fileName));
-	memset(listName, 0, sizeof(listName));
-	memset(prefixPath, 0, sizeof(prefixPath));
-	strcpy(dstPath, "." PATH_SEPARATOR);
-
-	// gather command line
-	size_t cmdline_len = 0;
-	for (int i = 0; i<argc; ++i) {
-		cmdline_len += strlen(argv[i]);
-		cmdline_len += 1; // ' '
-	}
-	char* cmdline = new char[cmdline_len + 1];
-	uint32_t offset = 0;
-	for (int i = 0; i<argc; ++i) {
-		size_t arglen = strlen(argv[i]);
-		memcpy(cmdline + offset, argv[i], arglen);
-		cmdline[offset + arglen] = ' ';
-		offset += arglen + 1;
-	}
-	cmdline[cmdline_len] = '\0';
-
-	ParseCommandLine(cmdline);
-	delete[] cmdline;
-
-	// create prefix path from file name path
-	if (strlen(fileName) > 0) {
-		_splitpath(fileName, nullptr, prefixPath, nullptr, nullptr);
-	}
-	else if (0 == strlen(prefixPath)) {
-		usage(argv[0]);
-		return 1;
-	}
-
-	// tglPath used by Load*** functions when they compose filename for outpur binary file
-	strcpy(tglPath, dstPath);
-
-	create_path(dstPath);
-
-	// Initialize COM and create an instance of the InterfaceImplementation class:
-	//CoInitialize(NULL);
-	armProvider = CreateProviderEngine("AseConv", versionStamp);
-
-	assert(armProvider);
-
-	if (listName[0] == 0)
-	{
-		convertASE2TGL(fileName);
-	}
-	else
-	{
-		//
-		// A list file was provided
-		//
-		File file;
-		if (file.open(listName) == NO_ERR)
-		{
-			while (!file.eof())
-			{
-				char line[1024];
-				file.readLine((MemoryPtr)line, 1024);
-				if (line[0] != 0)
-					convertASE2TGL(line);
-			}
-			file.close();
-		}
-	}
-
-	return 0;
+std::string gesturePath(const char* stem, long gesture) {
+    return inputPath(stem, MechAnimationNames[gesture]) + ".ase";
 }
 
-void __stdcall UpdateRenderers() { }
-void __stdcall DoGameLogic() { }
-
-//
-// Setup the GameOS structure
-//
-void __stdcall GetGameOSEnvironment(const char* CommandLine)
-{
-	CommandLine = CommandLine;
-	Environment.applicationName = "MechCmdr2";
-	Environment.screenWidth = 640;
-	Environment.screenHeight = 480;
-	Environment.bitDepth = 16;
-
-	Environment.DoGameLogic = DoGameLogic;
-	Environment.UpdateRenderers = UpdateRenderers;
-
-	Environment.version = versionStamp;
-
-	Environment.checkCDForFiles = false;
+// Loads one mesh, registering it on the asset as `relation` (with an LOD
+// property when lodTag is given). The caller owns the result.
+TG_TypeMultiShape* loadShape(IProviderAssetPtr& asset, const char* what, const char* relation,
+                             const std::string& path, const char* lodTag) {
+    TG_TypeMultiShape* shape = new TG_TypeMultiShape;
+    gosASSERT(shape != NULL);
+    printf("Processing %s %s\n", what, path.c_str());
+    IProviderRelationshipPtr rel = asset->AddRelationship(relation, path.c_str());
+    if (lodTag)
+        rel->AddProperty("LOD", lodTag);
+    shape->LoadTGMultiShapeFromASE(path.c_str(), true, armProvider);
+    return shape;
 }
 
+// For meshes that exist only to be converted and then dropped.
+void convertShapeOnly(IProviderAssetPtr& asset, const char* what, const char* relation,
+                      const std::string& path) {
+    delete loadShape(asset, what, relation, path, nullptr);
+}
 
+void convertAnimation(IProviderAssetPtr& asset, const char* path, TG_TypeMultiShape* target) {
+    auto anim = std::make_unique<TG_AnimateShape>();
+    printf("Processing Animation %s\n", path);
+    asset->AddRelationship("Animation", path);
+    anim->LoadTGMultiShapeAnimationFromASE(path, target, true);
+}
+
+// Everything one object .ini asks for; returns the ini open error, or NO_ERR.
+long convertIni(const WIN32_FIND_DATA& entry) {
+    FullPathFileName iniPath;
+    iniPath.init(prefixPath, entry.cFileName, "");
+    FitIniFile ini;
+    long rc = ini.open(iniPath);
+    if (rc != NO_ERR)
+        return rc;
+    IProviderAssetPtr asset = armProvider->OpenAsset(iniPath, AssetType_Physical, ProviderType_Primary);
+    asset->AddProperty("Type", "Object Definition");
+    asset->AddProperty("Version", "1.0");
+    TG_TypeMultiShape* shape = nullptr;
+    if (ini.seekBlock("TGLData") == NO_ERR) {
+        char name[kPathBuf] = {};
+        rc = ini.readIdString("FileName", name, kPathBuf - 1);
+        if (rc != NO_ERR) {
+            // LOD form: FileName0, FileName1, ... The final name read is also
+            // the main shape. The LOD tag stays "00" whatever the index is.
+            char key[kPathBuf];
+            for (long lod = 0;; ++lod) {
+                std::snprintf(key, sizeof(key), "FileName%ld", lod);
+                if (ini.readIdString(key, name, kPathBuf - 1) != NO_ERR)
+                    break;
+                delete shape;
+                shape = loadShape(asset, "Main Shape", "LOD Shape", inputPath(name, ".ase"), "00");
+            }
+        }
+        delete shape;
+        shape = loadShape(asset, "Main Shape", "Main Shape", inputPath(name, ".ase"), nullptr);
+        // The shadow is a separate object so animations never see it.
+        if (ini.readIdString("ShadowName", name, kPathBuf - 1) == NO_ERR)
+            convertShapeOnly(asset, "Shadow Shape", "Shadow Shape", inputPath(name, ".ase"));
+        // Animation:0, Animation:1, ... blocks name the animations explicitly.
+        long blocks = 0;
+        for (;; ++blocks) {
+            char block[kPathBuf];
+            std::snprintf(block, sizeof(block), "Animation:%ld", blocks);
+            if (ini.seekBlock(block) != NO_ERR)
+                break;
+            char animName[kPathBuf];
+            if (ini.readIdString("AnimationName", animName, kPathBuf - 1) == NO_ERR) {
+                FullPathFileName animPath;
+                animPath.init(prefixPath, animName, ".ase");
+                convertAnimation(asset, animPath, shape);
+            }
+        }
+        // A Gestures0 block without explicit animations marks a mech: its
+        // animations and destroyed shapes come from the naming table.
+        if (blocks == 0 && ini.seekBlock("Gestures0") == NO_ERR) {
+            char stem[MAX_PATH];
+            _splitpath(entry.cFileName, NULL, NULL, stem, NULL);
+            for (long g = 0; g < MaxGestures; ++g)
+                convertAnimation(asset, gesturePath(stem, g).c_str(), shape);
+            for (long g = MaxGestures; g < MaxGestures + 2; ++g) {
+                delete shape;
+                shape = nullptr;
+                convertShapeOnly(asset, "Animation", "Destroyed Shape", gesturePath(stem, g));
+            }
+        }
+        if (ini.seekBlock("TGLDamage") == NO_ERR) {
+            char damage[kPathBuf];
+            if (ini.readIdString("FileName", damage, kPathBuf - 1) == NO_ERR) {
+                delete shape;
+                shape = loadShape(asset, "Damage Shape", "Damage Shape", inputPath(damage, ".ase"), nullptr);
+            }
+            if (ini.readIdString("ShadowName", damage, kPathBuf - 1) == NO_ERR)
+                convertShapeOnly(asset, "Damage Shadow Shape", "Damage Shadow Shape",
+                                 inputPath(damage, ".ase"));
+        }
+    }
+    delete shape;
+    asset->Close();
+    return NO_ERR;
+}
+
+// Runs convertIni over each file matching pattern (every .ini under the prefix
+// directory when the pattern is empty). Stops at the first ini that fails to open.
+long convertMatching(const char* pattern) {
+    char query[kPathBuf];
+    if (pattern[0] == '\0')
+        std::snprintf(query, sizeof(query), "%s*.ini", prefixPath);
+    else
+        std::strcpy(query, pattern);
+    WIN32_FIND_DATA entry;
+    HANDLE search = FindFirstFile(query, &entry);
+    if (search == INVALID_HANDLE_VALUE)
+        return 0;
+    long rc = 0;
+    bool more = true;
+    while (more && rc == 0) {
+        if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+            const long one = convertIni(entry);
+            if (one != NO_ERR)
+                rc = one;
+        }
+        more = rc == 0 && FindNextFile(search, &entry) != 0;
+    }
+    FindClose(search);
+    return rc;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    silentMode = true;
+    std::memset(fileName, 0, sizeof(fileName));
+    std::memset(listName, 0, sizeof(listName));
+    std::memset(prefixPath, 0, sizeof(prefixPath));
+    std::strcpy(dstPath, "." PATH_SEPARATOR);
+    std::string joined;
+    for (int i = 0; i < argc; ++i)
+        joined += std::string(argv[i]) + ' ';
+    parseArguments(joined);
+    if (fileName[0] != '\0') {
+        // A single input file: its directory is the prefix.
+        _splitpath(fileName, nullptr, prefixPath, nullptr, nullptr);
+    } else if (prefixPath[0] == '\0') {
+        printf("%s <-file file.ase | -prefix-path /path/to/ase/files/> [-dst-path /path/to/output/converted/files/]\n",
+               argv[0]);
+        return 1;
+    }
+    // Engine loaders build their output names from tglPath.
+    std::strcpy(tglPath, dstPath);
+    create_path(dstPath);
+    armProvider = CreateProviderEngine("AseConv", versionStamp);
+    assert(armProvider);
+    if (listName[0] == '\0') {
+        convertMatching(fileName);
+        return 0;
+    }
+    File list;
+    if (list.open(listName) == NO_ERR) {
+        while (!list.eof()) {
+            char pattern[kPathBuf];
+            list.readLine((MemoryPtr)pattern, kPathBuf);
+            if (pattern[0] != 0)
+                convertMatching(pattern);
+        }
+        list.close();
+    }
+    return 0;
+}
+
+void __stdcall UpdateRenderers() {}
+void __stdcall DoGameLogic() {}
+
+// The GameOS environment the engine reads while starting up.
+void __stdcall GetGameOSEnvironment(const char* CommandLine) {
+    (void)CommandLine;
+    Environment.applicationName = "MechCmdr2";
+    Environment.screenWidth = 640;
+    Environment.screenHeight = 480;
+    Environment.bitDepth = 16;
+    Environment.DoGameLogic = DoGameLogic;
+    Environment.UpdateRenderers = UpdateRenderers;
+    Environment.version = versionStamp;
+    Environment.checkCDForFiles = false;
+}

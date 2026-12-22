@@ -17,6 +17,33 @@ for _p in (os.path.dirname(_SCRIPTS), _SCRIPTS):   # repo root (scripts.deploy_p
     if _p not in sys.path:
         sys.path.insert(0, _p)
 os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
+os.environ["MC2_BUILD_LEDGER"] = "0"   # tests never append to the real state/build-ledger.csv (scripts/build_ledger.py)
+os.environ["MC2_NIGHTLY_GUARD_OPS"] = os.path.join(tempfile.gettempdir(), f"mc2-nightly-guard-test-{os.getpid()}")   # nightly_guard refusals in tests never write the live W135/guard-alarms
+
+
+def _git_bash_first():
+    """A PATH with System32/WindowsApps ahead of Git (the dispatcher-launched gate's) makes shutil.which("bash") the WSL launcher,
+    which prints UTF-16 NULs instead of running the script (merge-1217-025038). Put Git's usr/bin first for every test here."""
+    import shutil
+    found = (shutil.which("bash") or "").lower()
+    if sys.platform != "win32" or (found and "system32" not in found and "windowsapps" not in found):
+        return
+    git = shutil.which("git")
+    if not git:
+        return
+    root = os.path.dirname(os.path.normpath(git))   # <Git>/cmd, <Git>/bin or <Git>/mingw64/bin
+    for _ in range(3):
+        root = os.path.dirname(root)
+        d = os.path.join(root, "usr", "bin")
+        if os.path.isfile(os.path.join(d, "bash.exe")):
+            os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+            return
+
+
+_git_bash_first()
+import console_child  # noqa: E402
+
+console_child.quiet_test_git()   # one process per git call in test repos
 os.environ.setdefault("MC2_LINT_SLOTS_DIR", os.path.join(tempfile.gettempdir(), f"mc2-lint-slots-test-{os.getpid()}"))   # lint tests never share the real host slots
 os.environ["MC2_NO_CPU_PIN"] = "1"
 # A private build-token pool per test process: a test that reaches ninja_build or a harness build queues in a fake pool, never in the lanes' live one.
@@ -27,6 +54,9 @@ os.environ["MC2_BOX_INFRA_STATE"] = os.path.join(tempfile.gettempdir(), f"mc2-bo
 os.environ["MC2_BOX_PROOFS"] = os.path.join(tempfile.gettempdir(), f"mc2-box-proofs-test-{os.getpid()}")   # box_run tests never write the real proofs archive
 
 # Precheck receipts go to a private dir in tests, never to the real A:/Games/mc2-ops/precheck (a mocked git_out once left a forged abc.json there).
+# 12-17: lane installs root (smoke_lib.paths LANE_INSTALL_ROOT, A:) -> a private temp dir: gc/ownership tests never see real installs.
+os.environ["MC2_LANE_INSTALL_ROOT"] = os.path.join(tempfile.gettempdir(), f"mc2-lane-installs-test-{os.getpid()}")
+os.environ["MC2_LANE_END_REAP"] = "0"   # lane_slot/make_wt release never reap real lane installs from a test
 os.environ["MC2_PRECHECK_RECEIPTS"] = os.path.join(tempfile.gettempdir(), f"mc2-precheck-receipts-test-{os.getpid()}")
 # A private host lease file per test process: tests that spawn a fake engine contend with each other, never with the lanes
 # (scripts/smoke_lib/host_lease.py raises when a test reaches the real lease without this).
@@ -54,7 +84,8 @@ def deploy_tmp_path(tmp_path):
     """Deploy fixtures must exercise permitted installs, never the system-drive refusal."""
     if os.name == "nt" and tmp_path.drive.casefold() == os.environ.get("SystemDrive", "C:").casefold():
         from pathlib import Path
-        scratch = Path("G:/mc2-tmp")
+        from smoke_lib.paths import SCRATCH_ROOT
+        scratch = Path(SCRATCH_ROOT)
         scratch.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="deploy-test-", dir=scratch) as work:
             yield Path(work)
@@ -89,6 +120,13 @@ def deploy_modules_named_by(module):
 
 
 @pytest.fixture(autouse=True)
+def _private_slot_locks(monkeypatch, tmp_path):
+    """scripts/slot_lock.py reads/writes slot lock records, queue/running and guard alarms under a private ops dir: a test never sees the live
+    lanes' locks (a fixture slot named mc2-slot03 would read lane 150's live lock) and never writes the live state."""
+    monkeypatch.setenv("MC2_SLOT_LOCK_OPS", str(tmp_path / "slot-lock-ops"))
+
+
+@pytest.fixture(autouse=True)
 def _no_live_one_card_switch(monkeypatch):
     """The owner's live A:/Games/mc2-ops/GPU_ONE_CARD must not change slot counts in tests (it reddened merge-1121n attempt 1)."""
     monkeypatch.setenv("MC2_TEST_NO_ONE_CARD", "1")
@@ -102,6 +140,17 @@ def _tests_build_in_temp_roots(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _same_child_priority_in_every_board(monkeypatch):
+    """A lane board runs at idle priority and a merge board below normal; children take their parent's class (console_child.child_class). A test
+    that checks spawn flags must see the same class in both. test_console_child.py has the real own_class()."""
+    for name in ("console_child", "scripts.console_child"):
+        module = sys.modules.get(name)
+        if module is not None and hasattr(module, "own_class"):
+            monkeypatch.setattr(module, "real_own_class", module.own_class, raising=False)
+            monkeypatch.setattr(module, "own_class", lambda: 0x4000)
+
+
+@pytest.fixture(autouse=True)
 def _box_not_retired_in_tests(monkeypatch):
     """The live A:/Games/mc2-ops/BOX says retired=1 (12-08); the box_run/merge_gate row tests drive a fake box, so they never read it
     (test_box_retired.py reads its own BOX file with the variable removed)."""
@@ -109,8 +158,22 @@ def _box_not_retired_in_tests(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_pak_pin_or_hang_log(monkeypatch, tmp_path):
+    """The repo's scripts/pak-pin.json would refuse the repack paths their own tests drive (test_pak_pin.py re-enables it), and a test
+    must never write the live state/gate-hang.jsonl or pak-rewrite.jsonl (their NOW alarms)."""
+    monkeypatch.setenv("MC2_PAK_PIN_FILE", "none")
+    monkeypatch.setenv("MC2_GATE_HANG_LOG", str(tmp_path / "gate-hang.jsonl"))
+    monkeypatch.setenv("MC2_PAK_REWRITE_LOG", str(tmp_path / "pak-rewrite.jsonl"))
+
+
+@pytest.fixture(autouse=True)
 def _no_inherited_gate_flag(monkeypatch):
     monkeypatch.delenv("MC2_IN_GATE", raising=False)
+    # 12-17 merge-1217-130726/135328: merge_run runs the contracts board with MC2_BOX_MERGE=1, which put test_box_enforce /
+    # test_build_tokens in merge mode (-j16, a merge ticket, a smaller elastic burst): 4 "flakes" on every merge board, green alone.
+    # A test that wants a merge/grant/warm role sets it itself.
+    for name in ("MC2_BOX_MERGE", "MC2_MERGE_PRIORITY", "MC2_POOL_GRANT", "_MC2_WARM_BUILD", "MC2_ELASTIC_JOBS"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MC2_NO_RECEIPT_CHECK", "1")   # batch tests drive lane_merge without a precheck receipt (R2)
 
 

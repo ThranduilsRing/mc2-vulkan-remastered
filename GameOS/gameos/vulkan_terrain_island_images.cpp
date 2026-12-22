@@ -94,6 +94,12 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if (vmaMapMemory(s->allocator, s->heightBuf.allocation(), &p) != VK_SUCCESS) return false;
     std::memcpy(p, feed.heightCpu, static_cast<size_t>(feed.heightBytes));
     vmaUnmapMemory(s->allocator, s->heightBuf.allocation());
+    if (!s->planar) {
+        // Replace the reference on every snapshot, even if the new upload cannot start.
+        // Fog uses the current SSBO until the matching full-size image is resident.
+        s->fogHeightTexture = mc2vk::getOrCreateEngineVulkanContext().textures().acquirePixels(
+            side, side, VK_FORMAT_R32_SFLOAT, feed.heightCpu, static_cast<size_t>(feed.heightBytes), false);
+    }
     s->heightVersionCopied = feed.heightVersion;
     ++g_health.heightSnapshots;
     return true;

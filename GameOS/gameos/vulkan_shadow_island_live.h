@@ -201,7 +201,8 @@ int mc2_vk_shadow_island_enabled();
 // Fit and record one D16 map from current-frame mover bounds.
 void mc2_vk_shadow_island_run_movers(const float cameraRows[16], const float sun[3],
                                     const void* instances, unsigned int instanceCount,
-                                    const void* buildingLeaves, unsigned int buildingCount);
+                                    const void* buildingLeaves, unsigned int buildingCount,
+                                    unsigned long long stableKey, unsigned int stableProps);   // key 0 = no cache; the first stableProps instances hold while the key holds
 // Submit recorded bake and mover work on the engine queue before receivers.
 void mc2_vk_shadow_island_submit_frame();
 // Current-frame D16 mover image; the debug array view aliases that image.

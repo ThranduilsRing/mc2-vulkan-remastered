@@ -23,6 +23,7 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include <algorithm>
 #include <numeric>
 #include "../../mclib/battle_bench_wait.h"
+#include "../../mclib/battle_bench_sink.h"
 #include "vk_island_fail_policy.h"
 #include "vk_rt_scene.h"
 #include "../../RenderCore/EngineView.h"
@@ -173,6 +174,19 @@ static bool record_scene_clear(mc2vk::VulkanContext& cctx, VkCommandBuffer cb, i
                                const VkImageResource* normalRes, const VkImageResource* depthRes);
 // The scene clear's first use of each slot also costs ~3 ms of driver work on the shared images; submitting one real clear per slot pays it here.
 static void warm_command_buffers(TerrainIsland* s, int w, int h) {
+    // A reload reuses the parked island: its slot pools may still hold a pending submission from the previous mission's last frames
+    // (VUID-vkResetCommandPool-commandPool-00040). Retire each slot's terrain, overlay and scene-clear tickets before resetting its pool.
+    {
+        mc2vk::VulkanContext& rctx = mc2vk::getOrCreateEngineVulkanContext();
+        for (uint32_t i = 0; i < mc2vk::kMaxFramesInFlight; ++i) {
+            const auto t = mc2vk::GpuTicket::both(mc2vk::GpuTicket::both(s->submitted[i], s->ovlSubmitted[i]), s->clearSubmitted[i]);
+            if (!rctx.wait(t, 5000000000ull, "terrain prewarm pool retire")) {
+                // A pool with a pending command buffer must not be reset or re-recorded: skip the warm-up (the first frames pay it instead).
+                vlog("[VK_TERRAIN_ISLAND] LOUD: prewarm pool retire wait timed out (5 s) for slot %u; pools %u/%u; warm-up skipped", i, i, mc2vk::kMaxFramesInFlight + i);
+                return;
+            }
+        }
+    }
     for (uint32_t i = 0; i < 2 * mc2vk::kMaxFramesInFlight; ++i) {
         if (!s->cbuf[i] || !s->slotPool[i]) continue;
         vkResetCommandPool(s->device, s->slotPool[i].get(), 0);
@@ -499,6 +513,7 @@ struct TerrainRecPlan {
     mc2vk::VulkanContext* ctx = nullptr;   // const entry-point table only (cmdBeginRendering/cmdEndRendering/cmdPipelineBarrier2)
     VkImageView colorView = VK_NULL_HANDLE, normalView = VK_NULL_HANDLE, depthView = VK_NULL_HANDLE; VkFormat depthFormat = VK_FORMAT_UNDEFINED;
     VkPipeline pipe = VK_NULL_HANDLE, skirtPipe = VK_NULL_HANDLE;
+    VkPipeline depthPipe = VK_NULL_HANDLE, skirtDepthPipe = VK_NULL_HANDLE;   // PERF-54 A1: set only with MC2_TERRAIN_DEPTH_PREPASS on the main view
     VkPipelineLayout playout = VK_NULL_HANDLE; VkDescriptorSet set = VK_NULL_HANDLE, sunSet = VK_NULL_HANDLE; uint32_t dynOffs[4]{};
     int w = 0, h = 0; float jx = 0, jy = 0, clearColor[4]{};
     VkBuffer drawBuf = VK_NULL_HANDLE; VkDeviceAddress recBase = 0; VkDeviceSize cmdBase = 0;
@@ -535,7 +550,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     VkRect2D scissor = p.scissor;
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdSetScissor(cb, 0, 1, &scissor);
-    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
+    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.depthPipe ? p.depthPipe : p.pipe);
 
     // VK-DRAW-PERF-1: stamp draws-start (gap 0->1 = setup + clear/load).
     mc2vkts::GpuTimer::cmdWrite(cb, p.timerPool, p.timerCount, 1);
@@ -545,7 +560,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
 
     // One record (TerrainPatchConstants, read through buffer device address by gl_DrawID) and one VkDrawIndexedIndirectCommand per draw; a run of
     // consecutive draws that share a mesh is one vkCmdDrawIndexedIndirect. All patches draw first, then all skirt strips.
-    const auto drawRuns = [&](const std::vector<TerrainRecPlan::Run>& runs) {
+    const auto drawRuns = [&](const std::vector<TerrainRecPlan::Run>& runs, bool census = true) {
         for (const TerrainRecPlan::Run& r : runs) {
             const VkDeviceSize vboOff = 0;
             vkCmdBindVertexBuffers(cb, 0, 1, &r.vb, &vboOff);
@@ -554,12 +569,18 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
                 const uint32_t n = std::min<uint32_t>(r.count - done, 65535u);   // multiDrawIndirect guarantees at least 65535 per call
                 const uint64_t addr = p.recBase + static_cast<uint64_t>(r.firstRec + done) * sizeof(TerrainPatchConstants);
                 vkCmdPushConstants(cb, p.playout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(addr), &addr);
-                mc2::battlebench::add(mc2::battlebench::DrawTerrain);
+                if (census) mc2::battlebench::add(mc2::battlebench::DrawTerrain);
                 vkCmdDrawIndexedIndirect(cb, p.drawBuf, p.cmdBase + static_cast<VkDeviceSize>(r.firstRec + done) * sizeof(TerrainCmd), n, sizeof(TerrainCmd));
                 done += n;
             }
         }
     };
+    if (p.depthPipe) {   // PERF-54 A1: depth-only over the same runs (patches, then skirts), then the colour pass below at depth EQUAL
+        MC2_VK_GPU_SCOPE(prepassScope, cb, "VKIsl.Terrain.DepthPrepass");
+        drawRuns(p.patchRuns, false);
+        if (!p.skirtRuns.empty()) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtDepthPipe); drawRuns(p.skirtRuns, false); }
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
+    }
     {
         MC2_VK_GPU_SCOPE_TRIS(patchScope, cb, p.embedded ? "VKIsl.Terrain.Refl.Patches" : "VKIsl.Terrain.Patches");
         drawRuns(p.patchRuns);
@@ -592,6 +613,8 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     plan.ctx = &rctx; plan.colorView = s->colorRes->view.get(); plan.normalView = s->normalRes->view.get(); plan.depthView = s->depthRes->view.get();
     plan.depthFormat = s->depthRes->format;
     plan.pipe = s->specSelected; plan.skirtPipe = s->skirtPipe.get();
+    if (!reflected && terrainPrepassActive(static_cast<bool>(s->depthPipe),
+            !RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain))) { plan.depthPipe = s->depthPipe.get(); plan.skirtDepthPipe = s->skirtDepthPipe.get(); }
     plan.sunSet = s->sunSet;
     plan.playout = s->playout.get(); plan.set = s->set[par]; plan.w = w; plan.h = h;
     plan.scissor={{0,0},{static_cast<uint32_t>(w),static_cast<uint32_t>(h)}};
@@ -901,31 +924,64 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     }
     const TerrainPipelineRecipe specRecipe{s->device, s->vert.get(), useSun ? s->sunFrag.get() : s->frag.get(), s->playout.get(),
         s->colorRes->format, s->normalRes->format, s->depthRes->format, common.csmDebugMode, target != nullptr, false, rctx.tracker().frameNo(),
-        s->materialCache != nullptr};
+        s->materialCache != nullptr, false, target == nullptr && static_cast<bool>(s->depthPipe)};
     auto& variants = useSun ? s->sunVariants : s->specVariants;
     const auto* variant = variants.select(specKey, mc2::gate::get<"MC2_TERRAIN_SPEC">(),
         [specRecipe, specKey] {
             const auto begin = std::chrono::steady_clock::now();
             auto pipe = build_terrain_pipeline(specRecipe, &specKey);
-            vlog("[TERRAIN_SPEC] compile view=%s key=%llu ok=%d ms=%.3f", specRecipe.planar ? "reflection" : "main",
-                static_cast<unsigned long long>(specKey.bits), static_cast<bool>(pipe), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+            vlog("[TERRAIN_SPEC] compile view=%s key=%llu cache=%d ok=%d ms=%.3f", specRecipe.planar ? "reflection" : "main",
+                static_cast<unsigned long long>(specKey.bits), static_cast<int>(specRecipe.cache), static_cast<bool>(pipe), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
             return pipe;
         }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); });
     s->specSelected = variant ? variant->get() : (useSun ? s->sunPipe.get() : target ? s->planarPipe.get() : s->pipe.get());
-    if (s->specLoggedKey != specKey.bits || s->specLoggedPipe != s->specSelected || s->specLoggedCompiling != s->specVariants.compiling()) {
+    // Fable 12-16 (perf-3ms review section 5): the log read specVariants.compiling() even when the sun table was selected.
+    if (s->specLoggedKey != specKey.bits || s->specLoggedPipe != s->specSelected || s->specLoggedCompiling != variants.compiling()) {
         vlog("[TERRAIN_SPEC] select frame=%llu view=%s key=%llu formats=%u,%u,%u pipeline=%llu specialized=%d compiling=%d select_us=%.3f",
             static_cast<unsigned long long>(g_mc2RenderFrame), s->planar ? "reflection" : "main", static_cast<unsigned long long>(specKey.bits),
             static_cast<unsigned>(s->colorRes->format), static_cast<unsigned>(s->normalRes->format), static_cast<unsigned>(s->depthRes->format),
-            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(s->specSelected)), variant != nullptr, s->specVariants.compiling(),
+            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(s->specSelected)), variant != nullptr, variants.compiling(),
             std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - specBegin).count());
         s->specLoggedKey = specKey.bits; s->specLoggedPipe = s->specSelected;
-        s->specLoggedCompiling = s->specVariants.compiling();
+        s->specLoggedCompiling = variants.compiling();
+    }
+    // PERF-54 residual (plans/PERF-54-mission-start-terrain-state-1217.md): a terrain-only +1.8 ms state at the SAME drawn camera at mission
+    // start, ended only by a camera cut. One bench row per main-view frame with the pipeline choice and the cull/LOD inputs, so a slow and a
+    // fast launch can be diffed frame by frame. Diagnostic only (MC2_DIAG_TAGS=TERRAIN_STATE); nothing reads it back.
+    static const bool stateRow = mc2_diag::tagRequested("TERRAIN_STATE");
+    if (stateRow && !target && mc2::battlebench::output) {
+        uint32_t lod[4] = {}, skirts = 0, morphs = 0, stitched = 0, displaced = 0;
+        uint64_t quads = 0;
+        for (uint32_t i = 0; i < patchCount; ++i) {
+            const auto& p = feed.patches[i];
+            ++lod[p.lodStep <= 1 ? 0 : p.lodStep <= 2 ? 1 : p.lodStep <= 4 ? 2 : 3];
+            quads += static_cast<uint64_t>(p.quadCountX) * static_cast<uint64_t>(p.quadCountY);
+            skirts += p.skirtDepth > 0.0f && p.skirtEdgeMask != 0;
+            morphs += p.morph != 0;
+            stitched += p.edgeStitch != 0;
+            displaced += p.visualMode != 0;
+        }
+        char line[512];
+        const int len = std::snprintf(line, sizeof line,
+            "{\"type\":\"terrain_state\",\"frame\":%llu,\"key\":%llu,\"sun\":%d,\"matcache\":%d,\"specialized\":%d,\"compiling\":%d,\"patches\":%u,"
+            "\"lod\":[%u,%u,%u,%u],\"quads\":%llu,\"skirts\":%u,\"morph\":%u,\"stitch\":%u,\"displaced\":%u,\"cam\":[%.1f,%.1f,%.1f]}\n",
+            static_cast<unsigned long long>(mc2::battlebench::frame), static_cast<unsigned long long>(specKey.bits), useSun ? 1 : 0, s->materialCache != nullptr ? 1 : 0,
+            variant != nullptr ? 1 : 0, static_cast<int>(variants.compiling()), patchCount, lod[0], lod[1], lod[2], lod[3],
+            static_cast<unsigned long long>(quads), skirts, morphs, stitched, displaced,
+            feed.cameraPosMC2[0], feed.cameraPosMC2[1], feed.cameraPosMC2[2]);
+        if (len > 0 && len < static_cast<int>(sizeof line)) std::fputs(line, mc2::battlebench::output);   // one fputs: shared stream
     }
 
     specScope.end();
     { mc2_hitch2::Scope syncScope("terrain.syncRing");
     sync_ring_bindings(s, par, uboSpan, lpSpans); }
     s->groundFrame.visualWaterEligible = common.visualMode != 0 && common.visualSide > 1;
+    const auto [fogWidth, fogHeight] = s->fogHeightTexture.extent();
+    const auto mapSide = static_cast<uint32_t>(common.mapSide);
+    if (mapSide > 0 && fogWidth == mapSide && fogHeight == mapSide) {
+        s->groundFrame.fogHeightView = s->fogHeightTexture.view();
+        s->groundFrame.fogHeightVersion = s->heightVersionCopied;
+    }
     if (mc2_terrain_feed_observation_enabled()) {
         // Preserve the observation boundary's expanded legacy feed for exact A/B.
         std::vector<TerrainFrameUBO> expanded(patchCount, common);
@@ -1180,6 +1236,7 @@ static int pre_island_scene_clear(int w, int h) {
             cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
             cai.commandPool = e.pool[i].get(); cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cai.commandBufferCount = 1;
             if (vkAllocateCommandBuffers(device, &cai, &e.cb[i]) != VK_SUCCESS) { e.disabled = true; return 0; }
+            mc2vk::nameCommandPoolAndBuffer(device, e.pool[i].get(), e.cb[i], "terrain.ext" + std::to_string(i));
         }
         e.built = true;
     }

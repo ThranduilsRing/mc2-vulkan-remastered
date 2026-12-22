@@ -1,5 +1,7 @@
 // gameos_graphics: the gos_* C API: renderer lifecycle, fonts, textures, screen mode, buffers, materials and the camera preview.
 // Declared in the class headers; shared names in gameos_graphics_material_internal.h.
+#include "present_surface_policy.h"
+#include "device_enum_pick.h"
 #include "gameos_graphics_material_internal.h"
 #include "KtxLoader.h"          // kKtxMaxEdge: the edge bound every pre-compressed texture shares with the KTX2 parser
 #include "mc2fmt.h"
@@ -41,12 +43,13 @@ void gosRendererDeleteTexture(DWORD texId)
     getGosRenderer()->deleteTexture(texId);
 }
 
-//
+// Line-list submission.
 void _stdcall gos_DrawLines(gos_VERTEX* Vertices, int NumVertices)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DrawLines");
-    gosASSERT(g_gos_renderer);
-    g_gos_renderer->drawLines(Vertices, NumVertices);
+    gosRenderer* const renderer = g_gos_renderer;
+    gosASSERT(renderer);
+    renderer->drawLines(Vertices, NumVertices);
 }
 void _stdcall gos_DrawPoints(gos_VERTEX* Vertices, int NumVertices)
 {
@@ -60,8 +63,8 @@ void _stdcall gos_DrawQuads(gos_VERTEX* Vertices, int NumVertices)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DrawQuads");
     gosASSERT(g_gos_renderer);
-    if(g_disable_quads == false )
-        g_gos_renderer->drawQuads(Vertices, NumVertices);
+    if (g_disable_quads) return;
+    g_gos_renderer->drawQuads(Vertices, NumVertices);
 }
 void _stdcall gos_DrawTriangles(gos_VERTEX* Vertices, int NumVertices)
 {
@@ -86,23 +89,20 @@ static gosFont* gosLoadFontCached(std::string_view fontView)
 {
     const std::string fontStr(fontView);
     gosRenderer* r = getGosRenderer();
-    gosFont* font = r->findFont(fontStr.c_str());
-    if(font) {
-        font->addRef();
-        return font;
+    if (gosFont* known = r->findFont(fontStr.c_str())) {
+        known->addRef();
+        return known;
     }
-    font = gosFont::load(fontStr.c_str());
-    if(font)
-        r->addFont(font);   // never register a null font: findFont() dereferences every entry
-    return font;
+    gosFont* loaded = gosFont::load(fontStr.c_str());
+    // findFont() walks every registered entry without a null check, so only real fonts go in.
+    if (loaded) r->addFont(loaded);
+    return loaded;
 }
 
 HGOSFONT3D __stdcall gos_LoadFont( const char* FontFile, DWORD StartLine/* = 0*/, int CharCount/* = 256*/, DWORD TextureHandle/*=0*/)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_LoadFont");
-    if(!FontFile || !g_gos_renderer)
-        return nullptr;
-
+    if (!FontFile || !g_gos_renderer) return nullptr;
     gosFont* font = gosLoadFontCached(FontFile);
     if(!font && _stricmp(FontFile, kFontFallbackId) != 0) {
         MC2_LOG(Assets, Warn, "[FONT_FALLBACK v1] font '{}' failed to load; using '{}'",
@@ -201,18 +201,21 @@ DWORD __stdcall gos_NewEmptyTexture( gos_TextureFormat Format, const char* Name,
 
     return g_gos_renderer->addTexture(ptex);
 }
+// Prepares a freshly built texture and hands it to the renderer; a texture that cannot
+// be prepared is a fatal asset error.
+static DWORD registerPreparedTexture(gosTexture* texture)
+{
+    if (texture->prepareSource())
+        return g_gos_renderer->addTexture(texture);
+    STOP(("Failed to create texture\n"));
+    return INVALID_TEXTURE_ID;
+}
+
 DWORD __stdcall gos_NewTextureFromMemory( gos_TextureFormat Format, const char* FileName, BYTE* pBitmap, DWORD Size, DWORD Hints/*=0*/, gos_RebuildFunction pFunc/*=0*/, void *pInstance/*=0*/)
 {
     mc2::overlap::requireOwner(mc2::overlap::Owner::Render, "gos_NewTextureFromMemory");   // GPU resource entry: never from the sim worker
     gosASSERT(pFunc == 0);
-
-    gosTexture* ptex = new gosTexture(Format, FileName, Hints, pBitmap, Size, true);
-    if(!ptex->prepareSource()) {
-        STOP(("Failed to create texture\n"));
-        return INVALID_TEXTURE_ID;
-    }
-
-    return g_gos_renderer->addTexture(ptex);
+    return registerPreparedTexture(new gosTexture(Format, FileName, Hints, pBitmap, Size, true));
 }
 
 // TEXMGR-COMPRESSED-UPLOAD-1: upload a single-level BC7 (or other block-
@@ -276,63 +279,61 @@ DWORD gos_NewTerrainNormalTexture(const unsigned char* rgbaData, int width)
 DWORD __stdcall gos_NewTextureFromFile( gos_TextureFormat Format, const char* FileName, DWORD Hints/*=0*/, gos_RebuildFunction pFunc/*=0*/, void *pInstance/*=0*/)
 {
     mc2::overlap::requireOwner(mc2::overlap::Owner::Render, "gos_NewTextureFromFile");   // GPU resource entry: never from the sim worker
-    gosTexture* ptex = new gosTexture(Format, FileName, Hints, nullptr, 0, false);
-    if(!ptex->prepareSource()) {
-        STOP(("Failed to create texture\n"));
-        return INVALID_TEXTURE_ID;
-    }
-    return g_gos_renderer->addTexture(ptex);
+    return registerPreparedTexture(new gosTexture(Format, FileName, Hints, nullptr, 0, false));
 }
+
 void __stdcall gos_DestroyTexture( DWORD Handle )
 {
     mc2::overlap::requireOwner(mc2::overlap::Owner::Render, "gos_DestroyTexture");   // GPU resource entry: never from the sim worker
     if (mc2vk::present_thread::enabled()) mc2vk::present_thread::forgetTexture(Handle);
     else {
         mc2vk::getOrCreateEnginePresentVk().releaseHudTextures(Handle);
-        if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().textures().forgetLegacyUi(Handle);
+        if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->textures().forgetLegacyUi(Handle);
     }
     g_gos_renderer->deleteTexture(Handle);
+}
+
+// Null for a handle outside the list or one whose texture failed to build.
+static gosTexture* textureForLock(DWORD handle)
+{
+    if (handle >= g_gos_renderer->getTextureListSize()) return nullptr;
+    return g_gos_renderer->getTexture(handle);
 }
 
 void __stdcall gos_LockTexture( DWORD Handle, DWORD MipMapSize, bool ReadOnly, TEXTUREPTR* TextureInfo )
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_LockTexture");
-    // TODO: does not really locks texture
-    
+    // Not a real lock: the texture stays readable by the renderer meanwhile.
     gosASSERT(MipMapSize == 0);
-    int mip_level = 0; //func(MipMapSize);
 
-    gosTextureInfo info;
-    int pitch = 0;
-    gosTexture* ptex = (Handle < g_gos_renderer->getTextureListSize()) ? g_gos_renderer->getTexture(Handle) : nullptr;
-    if (!ptex)
-    {
+    gosTexture* texture = textureForLock(Handle);
+    if (!texture) {
         // A texture that failed to build must not take the process down; the
         // caller sees an empty lock (null pixels, zero size).
         mc2::fmt::print_out("[LOCK_TEXTURE_NULL] no texture for handle {}\n", mc2::fmt::as_u32(Handle));
         *TextureInfo = TEXTUREPTR{};
         return;
     }
-    ptex->getTextureInfo(&info);
-    BYTE* pdata = ptex->Lock(mip_level, ReadOnly, &pitch);
+    gosTextureInfo info;
+    texture->getTextureInfo(&info);
+    int pitch = 0;
+    BYTE* const pixels = texture->Lock(0, ReadOnly, &pitch);
 
-    TextureInfo->pTexture = reinterpret_cast<DWORD*>(pdata);
-    TextureInfo->Width = info.width_;
-    TextureInfo->Height = info.height_;
-    TextureInfo->Pitch = pitch;
-    TextureInfo->Type = info.format_;
-
+    TEXTUREPTR locked{};
+    locked.Type = info.format_;
+    locked.Pitch = pitch;
+    locked.Height = info.height_;
+    locked.Width = info.width_;
+    locked.pTexture = reinterpret_cast<DWORD*>(pixels);
+    *TextureInfo = locked;
 }
 
 void __stdcall gos_UnLockTexture( DWORD Handle )
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_UnLockTexture");
     // Pairs with gos_LockTexture: a handle that gave an empty lock has nothing to release.
-    gosTexture* ptex = (Handle < g_gos_renderer->getTextureListSize()) ? g_gos_renderer->getTexture(Handle) : nullptr;
-    if (!ptex)
-        return;
-    ptex->Unlock();
-
+    if (gosTexture* texture = textureForLock(Handle))
+        texture->Unlock();
 }
 
 void __stdcall gos_PushRenderStates()
@@ -416,6 +417,8 @@ bool __stdcall gos_ProbeDrawableSize( int* w, int* h )
     return mc2::platform::ProbeDrawableSize(w, h);
 }
 
+static bool g_optionsResolutionApply = false;
+
 void __stdcall gos_SetScreenMode( DWORD Width, DWORD Height, DWORD bitDepth/*=16*/, DWORD Device/*=0*/, bool disableZBuffer/*=0*/, bool AntiAlias/*=0*/, bool RenderToVram/*=0*/, bool GotoFullScreen/*=0*/, int DirtyRectangle/*=0*/, bool GotoWindowMode/*=0*/, bool EnableStencil/*=0*/, DWORD Renderer/*=0*/)
 {
     ZoneScopedN("gos_SetScreenMode");
@@ -460,23 +463,23 @@ void __stdcall gos_SetScreenMode( DWORD Width, DWORD Height, DWORD bitDepth/*=16
     // WINDOWED-8006-1 (issue #49): clamped path keeps the PHYSICAL window at
     // its current (boot/options.cfg) size — phys 0,0 = keep — while the game's
     // logical canvas goes to 800x600. Unclamped (editor) resizes for real.
-    DWORD physW = 0, physH = 0;
-    if (g_hudResClampEnabled)
-    {
-        Width  = 800;
-        Height = 600;
-    }
-    else
-    {
-        physW = Width;
-        physH = Height;
-    }
-
-    g_gos_renderer->setScreenMode(Width, Height, bitDepth, GotoFullScreen, AntiAlias, physW, physH);
+    const mc2::present::ScreenModePlan plan = mc2::present::planScreenMode(g_hudResClampEnabled, g_optionsResolutionApply, Width, Height, 800, 600);
+    g_gos_renderer->setScreenMode(plan.logicalW, plan.logicalH, bitDepth, GotoFullScreen, AntiAlias, plan.physW, plan.physH, plan.fullscreenMode);
 }
 
-// [FORCE-43 v1] Centered 4:3 pillarbox rect. Single source of truth shared by
-// the scene composite letterbox, the mouse box-relative remap, and HUD viewport.
+// PERF-09 s4: apply a resolution picked in the options screen. The logical canvas is clamped as usual;
+// the window and swapchain follow the request, so the change takes effect live.
+void __stdcall gos_ApplyOptionsResolution( DWORD Width, DWORD Height )
+{
+    struct FlagScope {
+        FlagScope() { g_optionsResolutionApply = true; }
+        ~FlagScope() { g_optionsResolutionApply = false; }
+    } scope;
+    gos_SetScreenMode(Width, Height, 32, 0, false, false, false, false, 0, false, false, 0);
+}
+
+// [FORCE-43 v1] The centred 4:3 pillarbox rectangle. The scene composite, the mouse remap
+// and the HUD viewport all read this one definition.
 bool __stdcall gos_Compute43Box( int w, int h, int* ox, int* oy, int* obw, int* obh )
 {
     // Default-OFF gate (matches the launcher toggle model: checked -> MC2_FORCE_43=1,
@@ -519,31 +522,37 @@ void __stdcall gos_SetRenderViewport(float x, float y, float w, float h)
 }
 
 
+// Options screen Video card picker: the accepted devices in enumeration order (name, UUID) and the name of the device in use.
+int gos_AcceptedDeviceCount() { return static_cast<int>(mc2vk::acceptedDevices().size()); }
+const char* gos_AcceptedDeviceName(int i) { return i >= 0 && static_cast<size_t>(i) < mc2vk::acceptedDevices().size() ? mc2vk::acceptedDevices()[static_cast<size_t>(i)].name.c_str() : ""; }
+const char* gos_AcceptedDeviceUuid(int i) { return i >= 0 && static_cast<size_t>(i) < mc2vk::acceptedDevices().size() ? mc2vk::acceptedDevices()[static_cast<size_t>(i)].uuid.c_str() : ""; }
+const char* gos_ActiveDeviceName() { auto* ctx = mc2vk::engineVulkanContextIfValid(); return ctx ? ctx->health().deviceName : ""; }
+
 size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1/*=0*/, int Param2/*=0*/, int Param3/*=0*/, int Param4/*=0*/)
 {
-    // TODO:
-    if(mi == gos_Info_GetDeviceLocalMemory)
-        return 1024*1024*1024;
-    if(mi == gos_Info_GetDeviceAGPMemory)
-        return 512*1024*1024; 
-    if (mi == gos_Info_CanMultitextureDetail)
-        return true;
-    if(mi == gos_Info_NumberDevices)
+    const auto& devices = mc2vk::acceptedDevices();
+    switch (mi) {
+    case gos_Info_GetDeviceLocalMemory:
+        return size_t{1} << 30;
+    case gos_Info_GetDeviceAGPMemory:
+        return size_t{512} << 20;
+    case gos_Info_CanMultitextureDetail:
         return 1;
-    if(mi == gos_Info_GetDeviceName) {
-        return mc2vk::engineVulkanContextValid()
-            ? reinterpret_cast<size_t>(mc2vk::getOrCreateEngineVulkanContext().health().deviceName) : 0;
-    }
-    if(mi == gos_Info_ValidMode) {
-        int xres = Param2;
-        int yres = Param3;
-        int bpp = Param4;
-        return graphics::is_mode_supported(xres, yres, bpp) ? 1 : 0;
-    }
-    if(mi == gos_Info_GetIMECaretStatus)
+    case gos_Info_NumberDevices:
+        return devices.empty() ? size_t{1} : devices.size();
+    case gos_Info_GetDeviceName:
+        if (mc2::deviceenum::fromAcceptedList(Param1, devices.size()))
+            return reinterpret_cast<size_t>(devices[static_cast<size_t>(Param1)].name.c_str());
+        if (!mc2vk::engineVulkanContextValid())
+            return 0;
+        return reinterpret_cast<size_t>(mc2vk::getOrCreateEngineVulkanContext().health().deviceName);
+    case gos_Info_ValidMode:
+        return graphics::is_mode_supported(Param2, Param3, Param4) ? 1 : 0;
+    case gos_Info_GetIMECaretStatus:
         return 1;
-
-    return 0;
+    default:
+        return 0;
+    }
 }
 
 int gos_GetWindowDisplayIndex()
@@ -584,26 +593,18 @@ bool gos_GetDesktopDisplaySize(int DisplayIndex, int* Width, int* Height)
 void __stdcall gos_DestroyBuffer(gosBuffer* buffer)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DestroyBuffer");
-    // gos_CreateBuffer was removed with the heap family: no gosBuffer exists to destroy.
+    // Buffers were dropped along with the heap family, so only a null handle is valid here.
     gosASSERT(!buffer);
 }
-
-
-
-
-
 
 void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION vdecl)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DestroyVertexDeclaration");
-	gosASSERT(vdecl);
+    gosASSERT(vdecl);
     gosASSERT(g_gos_renderer);
-	bool rv = g_gos_renderer->deleteVertexDeclaration(vdecl);
-    (void)rv;
-	gosVertexDeclaration::destroy(vdecl);
-
+    [[maybe_unused]] const bool unregistered = g_gos_renderer->deleteVertexDeclaration(vdecl);
+    gosVertexDeclaration::destroy(vdecl);
 }
-
 
 // RENDER_STATES v1: invalidation hook for fast paths that disturb GL state outside
 // of applyRenderStates() (terrain bridges, water fast path, post-process composite,

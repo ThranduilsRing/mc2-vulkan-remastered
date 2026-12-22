@@ -47,8 +47,7 @@ static float directFireSpeedMult (void)
 long WeaponBolt::update (void)
 {
 	ZoneScopedN("GameLogic.Projectile.Update");
-	const bool missile = weaponShot.masterId >= 0 &&
-		MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE;
+	const bool missile = isMissileMaster();
 
 	glm::vec3 laserDirection;
 	
@@ -69,7 +68,7 @@ long WeaponBolt::update (void)
 		if ((static_cast<WeaponBoltTypePtr>(getObjectType()))->fireSoundFX != 0)
 			soundSystem->playDigitalSample((static_cast<WeaponBoltTypePtr>(getObjectType()))->fireSoundFX, position, true);
 			
-		if (weaponShot.masterId >= 0 && MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE) {
+		if (isMissileMaster()) {
 			position.x += (static_cast<int>(getWatchID(false) % 5) - 2) * 1.5f;
 			position.y += (static_cast<int>((getWatchID(false) / 5) % 4) - 1) * 1.5f;
 		}
@@ -234,8 +233,7 @@ long WeaponBolt::update (void)
 			
 			if (lastDistanceMoved >= distance)
 			{
-				if (target && target->isMover() && weaponShot.masterId >= 0 &&
-					MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE &&
+				if (target && target->isMover() && isMissileMaster() &&
 					static_cast<MoverPtr>(target)->interceptMissile()) {
 					traceCombat("intercept", "ams", target, &weaponShot);
 					hitTarget = true;
@@ -321,7 +319,7 @@ long WeaponBolt::update (void)
 						// The explosion owns area damage for both hits and misses.
 						ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
 														nullptr,*targetPosition,
-														weaponShot.masterId >= 0 && MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE
+														isMissileMaster()
 														? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg,
 														(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
 					}
@@ -351,7 +349,7 @@ long WeaponBolt::update (void)
 					{
 
 						// Exclude the located target, rather than suppressing the entire blast.
-						float areaDmg = weaponShot.masterId >= 0 && MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE
+						float areaDmg = isMissileMaster()
 							? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg;
 
 						// The explosion owns area damage for both hits and misses.
@@ -441,7 +439,7 @@ long WeaponBolt::update (void)
 						// The explosion owns area damage for both hits and misses.
 						ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
 														nullptr,*targetPosition,
-														weaponShot.masterId >= 0 && MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE
+														isMissileMaster()
 														? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg,
 														(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
 					}
@@ -472,7 +470,7 @@ long WeaponBolt::update (void)
 						// The explosion owns area damage for both hits and misses.
 						ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
 														nullptr,*targetPosition,
-														weaponShot.masterId >= 0 && MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE
+														isMissileMaster()
 														? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg,
 														(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
 					}
@@ -528,8 +526,7 @@ void WeaponBolt::buildProjectileVertices(glm::vec3* edge, const glm::vec3& head,
 void WeaponBolt::updatePresentation()
 {
 	if (!targetPosition || getFlag(OBJECT_FLAG_JUSTCREATED)) return;
-	const bool missile = weaponShot.masterId >= 0 &&
-		MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE;
+	const bool missile = isMissileMaster();
 	const bool allowLight = mc2::missileFlightLightAllowed(missile, hitTarget);
 	auto* myOwner = ObjectManager->getByWatchID(ownerWID);
 	auto* target = ObjectManager->getByWatchID(targetWID);

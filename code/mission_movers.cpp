@@ -11,6 +11,7 @@
 #include <chrono>
 #include <filesystem>
 #include "bounded_text.h"
+#include "mission_input_guard.h"
 
 
 
@@ -88,6 +89,16 @@ void Mission::createPartObject (long partIndex, MoverPtr mover) {
 			break;
 		}
 
+		{
+			const long pilotId = parts[partIndex].pilot;
+			if (!mc2::mission_input::pilotHandleUsable(pilotId, MAX_WARRIORS,
+					pilotId > 0 && pilotId < MAX_WARRIORS && MechWarrior::warriorList[pilotId])) {
+				mc2::content::error(mc2::content::Kind::MissionData, std::to_string(pilotId).c_str(), "pilot id out of range or unallocated; mover skipped");
+				MC2_DESTROY(mover, "invalid_content_pilot");
+				parts[partIndex].objectWID = 0;
+				return;
+			}
+		}
 		mover->setPilotHandle(parts[partIndex].pilot);
 		mover->setTeamId(parts[partIndex].teamId, true);
 		mover->setSquadId(parts[partIndex].squadId);

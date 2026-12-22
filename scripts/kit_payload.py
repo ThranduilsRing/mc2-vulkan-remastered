@@ -51,7 +51,7 @@ def seed_install(source, target, hash_cache=None):
     """
     if hash_cache is None:
         lane = hashlib.sha256(str(Path(__file__).resolve().parents[1]).encode()).hexdigest()[:16]
-        hash_cache = Path('F:/mc2-tmp') / f'shared-data-sha256-{lane}.json'
+        hash_cache = Path(SCRATCH_ROOT) / f'shared-data-sha256-{lane}.json'
     source, raw_target = Path(source).resolve(), Path(target).absolute()
     target = raw_target.resolve()
     if target != raw_target:
@@ -454,6 +454,8 @@ def build_importer(src_root, jobs=None):
     from bootstrap_worktree_build import find_cmake
     root = Path(src_root).resolve()
     tree = root / "build-cc-tgdump"
+    import deps_guard
+    deps_guard.drop_dead_drive_state(tree)   # 12-21: F: became D:; cached F:/mc2-deps paths failed every lane's tree cook
     cmake = find_cmake()
     jobs = str(jobs_limit() if jobs is None else jobs)
     commands = []
@@ -477,7 +479,7 @@ def build_importer(src_root, jobs=None):
     return tool
 
 
-from smoke_lib.paths import COOK_CACHE_ROOT
+from smoke_lib.paths import COOK_CACHE_ROOT, SCRATCH_ROOT
 
 COOK_CACHE_DEFAULT = COOK_CACHE_ROOT
 COOK_KEEP_KEYS = 8
@@ -650,7 +652,7 @@ def blob_lock(cache_root, wait=COOK_LOCK_WAIT):
     Without it a collector sees a freshly published blob at one link and deletes it before the publisher links it (Astra #24)."""
     locks = Path(cache_root) / "locks"
     locks.mkdir(parents=True, exist_ok=True)
-    with _BLOB_THREAD_LOCK:
+    with _BLOB_THREAD_LOCK, console_child.hold_priority():   # a merge deploy waits for the same lock
         fd = os.open(locks / "blobs.lock", os.O_CREAT | os.O_RDWR)
         try:
             deadline = time.monotonic() + wait
@@ -934,7 +936,7 @@ def _finish_keyed(manifest, tool, cooker, kit, kit_rel, hashes, models, model_sh
                 shutil.copyfile(path, detached)
                 os.replace(detached, path)
         jobs = jobs_limit()
-        with ThreadPoolExecutor(max_workers=jobs) as pool:
+        with console_child.hold_priority(), ThreadPoolExecutor(max_workers=jobs) as pool:   # a merge deploy waits for the same per-model locks
             rows.update((g, r) for g, r in pool.map(cook_model, todo.items()) if r is not None)
         # The native recipe cache keeps only the newest model-*.mci by mtime and a write sweeps older entries, so a later
         # model's cook can evict a recipe an earlier model just produced. The shared cache holds every cooked recipe:

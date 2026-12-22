@@ -8,6 +8,7 @@
 #include "local_light_shadow.h"   // LOCAL-LIGHTS-2: shadow tile selection
 #include "visual_tuning_profile.h"
 #include "vulkan_shadow_island_live.h"   // mc2_vk_local_shadows_capable
+#include "diagnostic_trace.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "utils/mc2log.h"       // LOGGING-FACADE-P2: MC2_EVENT for the structured [TAG vN] lines
 #include "Gates/gate.h"          // typed gate registry: gate::get<"MC2_X">()
@@ -39,11 +40,18 @@ extern bool  useFog;           // defined in mclib/terrain.cpp
 
 namespace {
 std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconLights;
+std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconRowCandidates;
+constexpr float kBeaconRowSpacing = 128.0f;   // world units: edge-light rows are denser than any lone beacon field
 }
 
 void gos_terrain_lighting::QueueBeaconLight(const GpuTerrainLight& light) {
     if (!IsEnabled()) return;
     s_beaconLights.push_back(light);
+}
+
+void gos_terrain_lighting::QueueBeaconRowLight(const GpuTerrainLight& light) {
+    if (!IsEnabled()) return;
+    s_beaconRowCandidates.push_back(light);
 }
 
 // Step 7 (VPL retirement): MC2_HAZE_PARITY probe — env-gated default-off.
@@ -734,7 +742,7 @@ void PackAndDispatch() {
             if (eye->isNight && coned && tl->moverLamp &&
                 mc2_spotlight_diag::is_e_slot(eye, i) == mc2_spotlight_diag::Mech) {
                 gl.intensity *= visualTuning_environment().mechNightLightIntensityScale;
-                gl.farDistance *= 1.15f;
+                gl.farDistance *= 1.45f;   // OWNERFB-23b: more spill (was 1.15)
                 gl.oneOverDistance = 1.0f / (gl.farDistance - gl.closeDistance);
                 gl.lightType |= mc2localshadow::kContactBit;
             }
@@ -754,6 +762,44 @@ void PackAndDispatch() {
             ++numLights;
         }
 
+        {
+            // Row filter for standalone beacon props: keep a candidate only if another candidate shares its
+            // row (same x or same y within a unit) at 1..kBeaconRowSpacing. O(n^2) over a few hundred fixtures.
+            const size_t nCand = s_beaconRowCandidates.size();
+            size_t kept = 0;
+            for (size_t i = 0; i < nCand; ++i) {
+                const auto& a = s_beaconRowCandidates[i];
+                bool row = false;
+                for (size_t j = 0; j < nCand && !row; ++j) {
+                    if (j == i) continue;
+                    const float dx = s_beaconRowCandidates[j].position[0] - a.position[0];
+                    const float dy = s_beaconRowCandidates[j].position[1] - a.position[1];
+                    if ((dy * dy < 1.0f && dx * dx > 1.0f && dx * dx <= kBeaconRowSpacing * kBeaconRowSpacing) ||
+                        (dx * dx < 1.0f && dy * dy > 1.0f && dy * dy <= kBeaconRowSpacing * kBeaconRowSpacing)) row = true;
+                }
+                if (row) { s_beaconLights.push_back(a); ++kept; }
+            }
+            static const bool s_rwDiagRow = mc2_diag::tagRequested("RUNWAY_SPILL");
+            static unsigned s_rwRowFrames = 0;
+            if (s_rwDiagRow && nCand > 0 && (s_rwRowFrames++ % 120) == 0) {
+                std::fprintf(stderr, "[RUNWAY_SPILL v1] rowfilter candidates=%zu kept=%zu\n", nCand, kept);
+                std::fflush(stderr);
+            }
+            s_beaconRowCandidates.clear();
+        }
+        {
+            // RUNWAY-SPILL diag (MC2_DIAG_TAGS=RUNWAY_SPILL): beacon queue vs accepted vs capped. Opt-in.
+            static const bool s_rwDiag = mc2_diag::tagRequested("RUNWAY_SPILL");
+            static unsigned s_rwFrames = 0;
+            if (s_rwDiag && !s_beaconLights.empty() && (s_rwFrames++ % 120) == 0) {
+                const uint32_t room = numLights >= s_maxLights ? 0u : s_maxLights - numLights;
+                const uint32_t q = static_cast<uint32_t>(s_beaconLights.size());
+                const uint32_t accepted = std::min(q, room);
+                std::fprintf(stderr, "[RUNWAY_SPILL v1] pool beacon_queued=%u accepted=%u capped=%u preBeaconLights=%u cap=%u\n",
+                    q, accepted, q - accepted, numLights, s_maxLights);
+                std::fflush(stderr);
+            }
+        }
         for (const auto& light : s_beaconLights) {
             ++poolWanted;
             if (numLights >= s_maxLights) { ++poolDropped; continue; }

@@ -2,7 +2,7 @@
 
 Run `py -3 scripts/check_sim_include_firewall.py`. The board invokes
 `py -3 -B scripts/tests/test_sim_include_firewall.py`, which runs the same pytest
-suite as `py -3 -B -m pytest scripts/tests/test_sim_include_firewall.py -q -p no:cacheprovider -p no:tmpdir`.
+suite as `py -3 -B -m pytest scripts/tests/test_sim_include_firewall.py -q -p no:cacheprovider`.
 
 The design's **Include and link firewall** section requires a future explicit
 CMake `Sim` target manifest, but none exists yet. This tooling-only step uses the

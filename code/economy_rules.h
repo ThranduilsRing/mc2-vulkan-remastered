@@ -21,6 +21,8 @@ namespace mc2::rules {
 inline long weaponSupplyCap(long mode) { return mode == 1 ? 2 : mode == 2 ? 1 : mode == 3 ? 3 : 0; }
 // Post-mission salvage list: a ticked row enters the mech bay only when it is a mech; vehicles and infantry are salvage-only.
 inline bool salvageEntersMechBay(bool vehicleUnit, bool ticked) { return ticked && !vehicleUnit; }
+// With PurchaseVehicles ON the vehicle bay is live, so a salvaged vehicle joins the deployable inventory; with it OFF it goes to the stockpile.
+inline bool salvagedVehicleDeployable(bool purchaseVehicles) { return purchaseVehicles; }
 // The vehicle stockpile: salvaged ground vehicles and infantry held by variant name. It is not the mech bay (no pilots, no loadout, never
 // deployed as a mech); it persists in the campaign save and is shown on the salvage screen.
 struct VehicleStockpile {
@@ -37,6 +39,22 @@ inline bool migrateVehicleToStockpile(bool stockpileBlockPresent, bool vehicleUn
 inline bool salvageVehicleEligible(bool all, bool vehicles, bool enemy, bool air, bool disabled, bool destroyed) {
     return all && vehicles && enemy && !air && (disabled || destroyed);
 }
+// The salvage screen opens when the campaign mission asks for it (PlaySalvage) or when at least one eligible enemy vehicle was wrecked,
+// so vehicles settlement stocks are never silent. One answer, computed once, gates both the screen and the pilot-review sequencing.
+inline bool showSalvageScreen(bool playSalvage, long eligibleVehicles) {
+    return playSalvage || eligibleVehicles > 0;
+}
+
+// Salvage screen rows. A vehicle row is info-only (settlement already stocked it), so a click on it never moves C-Bills; a mech row
+// debits its price when ticked on and refunds it when ticked off. Returns the balance change.
+inline long salvageRowBalanceDelta(bool vehicleUnit, bool pressedNow, long cost) {
+    if (vehicleUnit) return 0;
+    return pressedNow ? -cost : cost;
+}
+// aListBox::AddItem returns the new index, or the negative TOO_MANY_ITEMS code when the 128-row list is full.
+// Checked BEFORE a row is built: each row owns a slot of the fixed 240-slot force-group icon pool.
+inline bool salvageRowHasRoom(long itemCount, long maxItems) { return itemCount < maxItems; }
+inline bool salvageRowInserted(long addItemResult) { return addItemResult >= 0; }
 
 struct WeaponSupply {
     std::map<long, long> spare, bought;

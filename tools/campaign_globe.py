@@ -17,7 +17,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter
 from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "art/source/campaign-planet"
+SOURCE = ROOT / "tools/art_source/source/campaign-planet"
 NAMES = [f"mcl_cm_op{o}_{v}" for o, count in ((1, 6), (2, 3), (3, 4))
          for v in range(1, count + 1)]
 UNIQUE = NAMES[:11]

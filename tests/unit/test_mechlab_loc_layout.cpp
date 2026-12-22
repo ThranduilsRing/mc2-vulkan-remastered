@@ -383,3 +383,47 @@ TEST_CASE("overweight warning is package-only; stock Bushwacker 56/55 is not fla
     CHECK(mc2::mechlab_loc::overweight(true, 34.5f, 34.f));
     CHECK_FALSE(mc2::mechlab_loc::overweight(true, 34.f, 34.f));
 }
+
+TEST_CASE("noticeRect equals the old drop-refusal literal") {
+    const auto r = mc2::mechlab_loc::noticeRect();
+    CHECK(r.x == 145.f);
+    CHECK(r.y == 540.f);
+    CHECK(r.w == 510.f);
+    CHECK(r.h == 48.f);
+}
+
+// OWNER-FB-1218: electronics (sensor / ECM / probe) must sit inside the diagram's input rect (rects[13]), or select/REMOVE/drag-out never reaches them.
+TEST_CASE("mechlab classic: every electronics slot lies inside the diagram input rect and clear of the mech preview") {
+    const Rect diagram{kAreaX, 130, 316, 344};   // MechLabScreen::rects[13]
+    for (int n = 0; n < kElectronicsSlotMax; ++n) {
+        const Rect slot{static_cast<float>(electronicsSlotX(n)), static_cast<float>(kElectronicsSlotY),
+                        static_cast<float>(kElectronicsSlotW), 2.f * 32.f};
+        CHECK(diagram.contains(slot.x, slot.y));
+        CHECK(diagram.contains(slot.x + slot.w - 1, slot.y + slot.h - 1));
+        CHECK_FALSE(kPreview.contains(slot.x, slot.y));
+        if (n > 0) CHECK(electronicsSlotX(n) >= electronicsSlotX(n - 1) + kElectronicsSlotW);
+    }
+}
+
+// Astra HIGH #82: first-fit region choice put the ballistic weapon in the one region that could also take the energy weapon.
+TEST_CASE("mechlab loc #82: migration keeps both weapons when first-fit region choice would strand one") {
+    mc2pkg::PackageChassis c;
+    c.payload = 20.0f;
+    c.regions = {{"A", 0, 0, 1, 1}, {"B", 1, 0, 1, 1}};
+    auto hp = [&](const char* id, const char* loc, mc2pkg::Mount m) {
+        mc2pkg::Hardpoint h; h.id = id; h.location = loc; h.mount = m; h.key = mc2pkg::hardpointKey(id);
+        c.hardpoints.push_back(h);
+    };
+    hp("A.Ballistic.0", "A", mc2pkg::Mount::Ballistic);
+    hp("A.Energy.0", "A", mc2pkg::Mount::Energy);
+    hp("B.Ballistic.0", "B", mc2pkg::Mount::Ballistic);
+    const std::vector<LoadoutItem> in = {
+        {placedItem(7, 7, 1, 1, mc2pkg::Mount::Ballistic, 100, 1.0f), false},
+        {placedItem(8, 8, 1, 1, mc2pkg::Mount::Energy, 156, 1.0f), false}};
+    const LoadoutResult r = migrateLoadout(c, in);
+    CHECK(r.droppedWeapons == 0);
+    CHECK(r.dropped == 0);
+    CHECK(r.kept[0]);
+    CHECK(r.kept[1]);
+    checkInvariants(c, in, r);
+}

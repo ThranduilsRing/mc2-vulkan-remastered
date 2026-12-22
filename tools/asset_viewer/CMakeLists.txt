@@ -297,15 +297,19 @@ endif()
 if(NOT Vulkan_GLSLANG_VALIDATOR_EXECUTABLE)
     message(FATAL_ERROR "glslangValidator not found (Vulkan SDK): needed to compile tools/asset_viewer/shaders_vk")
 endif()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_glsl_bake "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/glsl_compile.py")
 set(MC2_AV_SPV_DIR "$<TARGET_FILE_DIR:mc2_asset_viewer>/shaders_vk")
 set(MC2_AV_SPV_OUT)
 foreach(_sh IN LISTS MC2_AV_SHADERS)
     add_custom_command(
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shaders_vk/${_sh}.spv"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders_vk"
-        COMMAND "${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE}" -V "${CMAKE_CURRENT_SOURCE_DIR}/shaders_vk/${_sh}"
-                -o "${CMAKE_CURRENT_BINARY_DIR}/shaders_vk/${_sh}.spv"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders_vk/${_sh}"
+        COMMAND "${Python3_EXECUTABLE}" "${_glsl_bake}" "${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/shaders_vk/${_sh}" "${CMAKE_CURRENT_BINARY_DIR}/shaders_vk/${_sh}.spv" -V
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders_vk/${_sh}" "${Vulkan_GLSLANG_VALIDATOR_EXECUTABLE}"
+                "${_glsl_bake}" "${CMAKE_SOURCE_DIR}/scripts/shader_cache.py"
+                "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/slang_compile.py"
         COMMENT "glslangValidator ${_sh}"
         VERBATIM)
     list(APPEND MC2_AV_SPV_OUT "${CMAKE_CURRENT_BINARY_DIR}/shaders_vk/${_sh}.spv")

@@ -19,7 +19,7 @@ import cook_grass_turf as turf      # noqa: E402
 import cook_terrain_layers as ctl   # noqa: E402
 
 _REPO = _TOOLS_DIR.parent.parent
-_SRC = "G:/mc2-assets/pbr/dl-2026-10-23/ground"
+_SRC = "E:/mc2-assets/pbr/dl-2026-10-23/ground"
 
 
 def _ktx2_header(path):

@@ -24,6 +24,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include "economy_rules.h"
 #include "campaign_economy.h"
 #include "career_state.h"
+#include "career_launch.h"
 #include <set>
 namespace mc2::rules { struct GameRules; }
 
@@ -41,6 +42,7 @@ class LogisticsData
 public:
     mc2::career::State career; // Preview company; existing pilots/inventory remain logistics-owned.
     std::string careerRaw;     // A [Career] block this build could not read, kept verbatim so the next save does not destroy it.
+    bool careerRawLost = false; // The loaded save had one too large to keep: saves are refused rather than drop it (career_archive.h).
 
 	struct Building;
 
@@ -116,6 +118,8 @@ public:
 	bool				canAddMechToForceGroup( LogisticsMech* pMech );
 	// Salvaged ground vehicles and infantry are held in a stockpile, never in the mech inventory (owner 11-27).
 	void stockVehicle( LogisticsVariant* pVar );
+	LogisticsVariant* vehicleVariantByFitID( long fitID );
+	int vehiclesInInventory() const;
 	const mc2::rules::VehicleStockpile& vehicleStockpile() const { return vehicleStock; }
 	bool canAddWeapon(LogisticsComponent* component);
 	bool hasRecoveredWeapon(LogisticsComponent* component);
@@ -188,6 +192,10 @@ public:
 	std::vector<LayoutNote>	takeLayoutNotes() { return std::move( layoutNotes ); }
 	// The one-line notice of a load that restored mechs with changes (stock loadout, or a mech that could not come back), handed out once.
 	std::string				takeLoadNotice() { return std::exchange( loadNotice, std::string() ); }
+	// A mission start that could not deploy some force-group mechs: the mech bay shows this line once when the player is back.
+	void					setLoadNotice( std::string notice ) { loadNotice = std::move( notice ); }
+	// After a rules-switch load (rules_switch.h): the player-visible line for what the switch removed, moved and refunded.
+	void					noteRulesSwitch();
 
 	void				setMissionCompleted();
 	long				updateAvailability();
@@ -259,6 +267,20 @@ public:
 
 	// false (and a logged error) when the campaign file is missing or unusable; missing file: no state change
 	bool				startNewCampaign( mc2::czstring fileName = "campaign");
+
+	// Career (GAMEPLAY-18.5, B2; code/logisticsdata_career.cpp). The company plays the mounted Carver V campaign: startCareer starts it
+	// the stock way, then every contract launch is a campaign setCurrentMission, never the solo reset path, so pilots, mechs and C-bills
+	// carry over between missions. Empty string = done; otherwise the reason it was refused (nothing changed). The rules are the
+	// player's Game Rules, applied as the New Campaign menu path does (startNewCampaign, then setRules).
+	std::string			startCareer( std::string company, const mc2::rules::GameRules& rules );
+	std::vector<mc2::career::Contract> careerOffers();          // in order: qualified Carver V missions the campaign offers now
+	std::string			launchCareerContract();                     // fresh qualify + launchRefusal, then setCurrentMission + career.launch
+	mc2::career::RosterFacts careerRoster();                         // the logistics roster as ids (proof: a launch leaves it untouched)
+	// GAMEPLAY-18.6 (B3). careerDebrief: Logistics::start(log_RESULTS) calls it for every single-player mission end; a deployed contract
+	// goes to debrief (won only on its own mission). settleCareer pays the contract's own delta into the C-bills once and mirrors them.
+	void				careerDebrief( bool won );
+	std::string			settleCareer();
+	std::string			travelCareer( std::string_view to );   // GAMEPLAY-18.10: jump between contracts; fee from the C-bills once
 	// An in-session mod-layer switch: everything read from the old layers (components, pilots, variants, vehicles, buildings, the
 	// campaign tree) is dropped and the front-end data loads again from the new ones. Every screen's pointer into it is stale after.
 	void				reloadForModLayers();
@@ -400,6 +422,7 @@ private:
 	mc2::prewarm::Job m_phaseBJob;
 	bool m_phaseAComplete = false;
 	bool m_phaseBComplete = false;
+	std::vector<std::string> savedChassisWanted;	// chassis stems a loading save owns: the catalog offers them even without Purchase All
 
 	void addVehicle( long fitID, PacketFile& objectFile, float scale, long nameID = 0, std::string_view csvName = {}, std::string_view freeName = {} );
 	bool openLooseChassisFit( FitIniFile& file, std::string_view csvName ) const;

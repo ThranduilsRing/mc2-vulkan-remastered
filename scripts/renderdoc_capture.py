@@ -216,7 +216,8 @@ def run_capture(args) -> Path:
     # Path template the engine hands to SetCaptureFilePathTemplate must NOT
     # include the .rdc suffix; RenderDoc appends it (potentially with a
     # _frameN segment). Strip the suffix here.
-    tpl = rdc_path.with_suffix("")
+    invocation_dir = Path(tempfile.mkdtemp(prefix=rdc_path.stem + "_", dir=rdc_path.parent))
+    tpl = invocation_dir / rdc_path.stem
 
     env = os.environ.copy()
     env["MC2_RDC_CAPTURE_FRAME"] = str(args.frame)
@@ -251,11 +252,11 @@ def run_capture(args) -> Path:
     proc = nofocus.run(cmd, env=env, cwd=str(DEPLOY))
     # renderdoccmd capture returns the child's exit code. The engine exits 0
     # on success after MC2_RDC_EXIT_AFTER fires.
-    if proc.returncode not in (0, 4):
-        print(f"[rdoc_capture] child exited {proc.returncode}", file=sys.stderr)
+    if proc.returncode != 0:
+        raise SystemExit(f"[rdoc_capture] child exited {proc.returncode}")
 
     # RenderDoc may append _frame0001.rdc; resolve the actual file.
-    produced = sorted(rdc_path.parent.glob(rdc_path.stem + "*.rdc"))
+    produced = sorted(p for p in invocation_dir.glob(rdc_path.stem + "*.rdc") if p.is_file())
     if not produced:
         raise SystemExit(f"no .rdc produced (looked for {rdc_path.stem}*.rdc)")
     final = produced[-1]
@@ -314,6 +315,11 @@ def cmd_capture(args) -> int:
         return 0
     rdoc_cmd = find_renderdoccmd(args.renderdoccmd)
     out_xml = Path(args.xml) if args.xml else rdc.with_suffix(".xml")
+    if args.baseline:
+        baseline = Path(args.baseline)
+        if (out_xml.resolve() == baseline.resolve()
+                or (out_xml.exists() and baseline.exists() and out_xml.samefile(baseline))):
+            raise SystemExit("XML output aliases baseline; refusing to overwrite baseline")
     convert_capture(rdc, out_xml, rdoc_cmd)
     if args.baseline:
         return diff_against(Path(args.baseline), out_xml)

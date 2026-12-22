@@ -185,9 +185,7 @@ void __stdcall gos_FileSetReadWrite( mc2::czstring FileName );
 //
 void __stdcall gos_FileSetReadOnly( mc2::czstring FileName );
 
-//
-// sebi: checks if file exists
-//
+// Check for a file visible to the GameOS file API.
 bool __stdcall gos_FileExists( mc2::czstring FileName );
 
 

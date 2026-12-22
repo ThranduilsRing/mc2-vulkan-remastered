@@ -1,5 +1,6 @@
 """install_gc TTL policy + lane_slot._gc safety, on fake dirs only (rmtree is stubbed where a real tree would be deleted)."""
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import console_child  # noqa: E402
 import install_gc  # noqa: E402
 import lane_slot  # noqa: E402
 from smoke_lib import paths  # noqa: E402
@@ -37,9 +39,9 @@ def test_protected_names_are_never_transient_and_shared(name):
 
 
 def test_holders_matches_exe_cwd_and_cmdline_with_boundary():
-    inst = "G:/mc2-installs/lane-x"
-    inv = [(1, ["G:\\mc2-installs\\lane-x\\mc2.exe"]), (2, ["python", "cap.py", "--install", "G:/mc2-installs/lane-x"]),
-           (3, ["G:/mc2-installs/lane-xyz/mc2.exe"]), (4, ["C:/other.exe"]), (5, ["x", '"G:/mc2-installs/lane-x/mods"'])]
+    inst = "D:/mc2-installs/lane-x"
+    inv = [(1, ["D:\\mc2-installs\\lane-x\\mc2.exe"]), (2, ["python", "cap.py", "--install", "D:/mc2-installs/lane-x"]),
+           (3, ["D:/mc2-installs/lane-xyz/mc2.exe"]), (4, ["C:/other.exe"]), (5, ["x", '"D:/mc2-installs/lane-x/mods"'])]
     assert install_gc.holders(inst, inv) == [1, 2, 5]
 
 
@@ -48,6 +50,7 @@ def fake_gc(tmp_path, monkeypatch):
     root = tmp_path / "installs"
     root.mkdir()
     monkeypatch.setattr(lane_slot, "INSTALLS", str(root))
+    monkeypatch.setattr(lane_slot, "LANE_INSTALLS", str(root))
     monkeypatch.setattr(lane_slot, "SCRATCH", str(tmp_path / "scratch"))
     monkeypatch.setattr(lane_slot, "CRASH_ARCHIVE", str(tmp_path / "crash"))
     monkeypatch.setattr(lane_slot, "SLOT_PATHS", [])
@@ -122,3 +125,41 @@ def test_pc_lane_released_install_goes_only_under_80gb_and_when_aged(fake_gc, mo
     monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=70 * 2**30))
     run_gc(fake_gc)
     assert fake_gc.removed == ["pc-lane-04"]
+
+
+def test_live_lane_install_in_queue_running_is_never_deleted(fake_gc, monkeypatch, tmp_path):
+    """12-17: gc on 2703f64bd4 would have deleted running lane 182's install (no registry claim, pool worktree)."""
+    running = tmp_path / "running"
+    running.mkdir()
+    (running / "182-mod-mech-name-icon-capture-1217.md").write_text("branch: claude/mod-mech-name-icon-capture-1217\nclass: impl\n", encoding="utf-8")
+    (running / "200-perf-x.md").write_text("branch: claude/perf-32-props-registry-1217\n", encoding="utf-8")
+    monkeypatch.setattr(lane_slot, "RUNNING_BRIEFS", str(running))
+    for n in ("mod-mech-name-icon-capture-1217", "claude-perf-32-props-registry-1217", "hud-old"):
+        fake_gc.make(n, 999)
+    run_gc(fake_gc)
+    assert fake_gc.removed == ["hud-old"]
+
+
+def test_gc_asks_git_once_which_branches_are_merged(fake_gc, tmp_path, monkeypatch):
+    """A merged branch's install goes at any age, an open one's stays; one git call decides all of them (one per branch: 1839 starts, 88 s, 12-22)."""
+    repo, calls = tmp_path / "repo", []
+    repo.mkdir()
+
+    def git(root, *args, **k):
+        calls.append(args)
+        r = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    names = [f"done-{i}" for i in range(4)] + ["open"]
+    for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "a"], *(["branch", f"claude/{n}"] for n in names[:4]),
+                 ["checkout", "-q", "-b", "claude/open"], ["commit", "-q", "--allow-empty", "-m", "lane"]):
+        assert git(None, *args)[0] == 0
+    monkeypatch.setattr(lane_slot, "git", git)
+    monkeypatch.setattr(lane_slot, "integration", lambda: "main")
+    monkeypatch.setattr(lane_slot, "install_roots", lambda: (str(fake_gc.root),))
+    monkeypatch.setattr(lane_slot, "install_dirs", lambda branch: [f"{fake_gc.root}/{branch.split('/')[-1]}"])
+    for n in names:
+        fake_gc.make(n, 0.1)
+    calls.clear()
+    run_gc(fake_gc)
+    assert sorted(fake_gc.removed) == names[:4]
+    assert len(calls) == 2, calls

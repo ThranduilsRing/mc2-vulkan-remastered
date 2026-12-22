@@ -109,3 +109,22 @@ TEST_CASE("compat-assets cache: any layer change, reorder or damage means a resc
     miscounted.replace(miscounted.find("models 1"), 8, "models 2");
     CHECK_FALSE(parseCompatAssetsCache(miscounted, layers));
 }
+
+TEST_CASE("mod-cache-sig: count record must be complete and numeric") {
+    CHECK(parseModCacheCountLine("count 12\n") == 12);
+    CHECK(parseModCacheCountLine("count 0\r\n") == 0);
+    CHECK_FALSE(parseModCacheCountLine("count "));          // torn right after the tag: was atoi("") == 0
+    CHECK_FALSE(parseModCacheCountLine("count \n"));
+    CHECK_FALSE(parseModCacheCountLine("count 12"));        // no newline: torn mid-number
+    CHECK_FALSE(parseModCacheCountLine("count 1x\n"));
+    CHECK_FALSE(parseModCacheCountLine("count -1\n"));
+    CHECK_FALSE(parseModCacheCountLine("count 99999999999\n"));
+}
+
+TEST_CASE("mod-cache-sig: mods root separator fits the buffer") {
+    CHECK(modsRootWithSeparator("A:/mods", 260) == "A:/mods/");
+    CHECK(modsRootWithSeparator("A:/mods/", 260) == "A:/mods/");
+    // MAX_PATH-1 bytes without a separator: '/' lands on the terminator slot and the NUL one past the array.
+    CHECK_FALSE(modsRootWithSeparator(std::string(259, 'a'), 260));
+    CHECK(modsRootWithSeparator(std::string(258, 'a'), 260).has_value());
+}

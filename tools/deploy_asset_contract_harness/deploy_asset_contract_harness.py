@@ -52,7 +52,8 @@ def _check_all_exist(t, label, rels):
 
 def test_support_scripts_exist(t: Ctx) -> bool:
     # SUPPORT_SCRIPTS is {profile: [script, ...]} — flatten, dedup.
-    rels = sorted({s for group in dp.SUPPORT_SCRIPTS.values() for s in group})
+    # Sourced from LAUNCH_SRC_DIR (scripts/launch), installed at the install root under the bare name.
+    rels = sorted({dp.LAUNCH_SRC_DIR + "/" + s for group in dp.SUPPORT_SCRIPTS.values() for s in group})
     _check_all_exist(t, "SUPPORT_SCRIPTS", rels)
     return t.failures == 0
 
@@ -106,7 +107,7 @@ def test_payload_paths_repo_relative_no_escape(t: Ctx) -> bool:
     # Every source-tracked payload entry must be a normalized repo-relative path
     # that resolves inside src_root (no absolute paths, no .. escape).
     entries = []
-    entries += [s for group in dp.SUPPORT_SCRIPTS.values() for s in group]
+    entries += [dp.LAUNCH_SRC_DIR + "/" + s for group in dp.SUPPORT_SCRIPTS.values() for s in group]
     entries += list(dp.EDITOR_SUPPORT_TREES)
     entries += list(dp.GAME_COOK_TOOLS)
     entries += list(dp.IMPORTED_STRUCTURE_PAYLOAD)

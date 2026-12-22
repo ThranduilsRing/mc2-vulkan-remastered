@@ -49,13 +49,14 @@ def test_clean_source_passes(name, source, monkeypatch):
 
 @pytest.mark.parametrize('floor', ['mix(0.25, 1.0, shadow)', '(0.50 + 0.50 * NdotL)'])
 def test_new_inline_floor_fails(floor, source, monkeypatch):
-    path = source / 'shaders/vulkan/terrain_tier1.frag'
+    path = source / 'shaders/vulkan/terrain_tier1.frag.slang'
     with path.open('a', encoding='utf-8') as out:
         out.write('\nfloat regression = ' + floor + ';\n')
     assert run('lighting-divergence', source, monkeypatch) == 1
 
 
 def test_cross_stage_collision_fails_on_live_source(source, monkeypatch):
+    # Exercise the GLSL scanner with a synthetic fragment paired with the live terrain vertex.
     path = source / 'shaders/vulkan/terrain_tier1.frag'
     with path.open('a', encoding='utf-8') as out:
         out.write('\nlayout(set=0, binding=1) uniform Incompatible { vec4 bad; };\n')
@@ -76,21 +77,21 @@ def test_native_lockstep_fails(side, source, monkeypatch):
                'b[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC',
                'b[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE')
     elif side == 'type':
-        change(source, 'shaders/vulkan/mech_tier1.vert',
-               'readonly buffer LightsData', 'uniform LightsData')
+        change(source, 'shaders/vulkan/mech_tier1.vert.slang',
+               'StructuredBuffer<ObjectLights> uLights', 'ConstantBuffer<ObjectLights> uLights')
     else:
-        change(source, 'shaders/vulkan/mech_tier1.vert',
-               'set = 0, binding = 4', 'set = 0, binding = 42' if side == 'glsl'
-               else 'set = 2, binding = 4')
+        change(source, 'shaders/vulkan/mech_tier1.vert.slang',
+               '[[vk::binding(4, 0)]]', '[[vk::binding(42, 0)]]' if side == 'glsl'
+               else '[[vk::binding(4, 2)]]')
     assert run('binding-slots', source, monkeypatch) == 1
 
 
 def test_sets_are_distinct_but_descriptor_types_share_one_namespace(source, monkeypatch):
-    path = source / 'shaders/vulkan/terrain_tier1.vert'
+    path = source / 'shaders/vulkan/terrain_tier1.frag'
     with path.open('a', encoding='utf-8') as out:
         out.write('\nlayout(set=2, binding=1) uniform DifferentSet { vec4 fine; };\n')
     assert run('binding-slots', source, monkeypatch) == 0
-    change(source, 'shaders/vulkan/terrain_tier1.vert', 'set=2, binding=1', 'set=0, binding=1')
+    change(source, 'shaders/vulkan/terrain_tier1.frag', 'set=2, binding=1', 'set=0, binding=1')
     assert run('binding-slots', source, monkeypatch) == 1
 
 
@@ -101,15 +102,20 @@ def test_strict_rejects_unmodeled_stage_even_on_single_slot(source, monkeypatch)
 
 
 def test_including_stage_set_override_is_preserved(source):
-    checker = importlib.import_module('check-binding-slots')
-    _, blocks = checker.scan_glsl(source)
-    assert {b['set'] for b in blocks if b['block'] == 'TerrainFrameUBO' and
-            b['file'] == 'shaders/vulkan/vfx_vegetation.frag'} == {3}
+    # Slang form (batch 07): vfx_vegetation.frag.slang includes the explicit set-3
+    # terrain twin, whose TerrainFrameUBO sits at binding (0, 3) -- the native
+    # spelling of the GLSL TERRAIN_RESOURCE_SET 3 override this test pinned.
+    frag = (source / 'shaders/vulkan/vfx_vegetation.frag.slang').read_text(encoding='utf-8')
+    twin = (source / 'shaders/vulkan/include/terrain_frame_vk_set3.slang').read_text(encoding='utf-8')
+    gen = (source / 'shaders/vulkan/include/terrain_frame_ubo_vk_set3.slang').read_text(encoding='utf-8')
+    assert '#include "include/terrain_frame_vk_set3.slang"' in frag
+    assert '#include "terrain_frame_ubo_vk_set3.slang"' in twin
+    assert '[[vk::binding(0, 3)]] ConstantBuffer<TerrainFrameUBO> uT;' in gen
 
 
 def test_qualified_images_ordered_macros_branches_and_saved_parity(source, monkeypatch, tmp_path):
     scanner = importlib.import_module('check-binding-slots')
-    path = source / 'shaders/vulkan/terrain_tier1.vert'
+    path = source / 'shaders/vulkan/terrain_tier1.frag'
     with path.open('a', encoding='utf-8') as out:
         out.write('''
 #define TEST_SLOT 80
@@ -139,7 +145,7 @@ layout(set=0, binding=TEST_SLOT) uniform sampler2D last;
         return a, checker.main()
     assert run('vulkan-bindings', source, monkeypatch) == 0
     assert saved() == (0, 0)
-    change(source, 'shaders/vulkan/terrain_tier1.vert', '#define TEST_SLOT 80', '#define TEST_SLOT 0')
+    change(source, 'shaders/vulkan/terrain_tier1.frag', '#define TEST_SLOT 80', '#define TEST_SLOT 0')
     assert run('vulkan-bindings', source, monkeypatch) == 1
     assert saved() == (1, 1)
 
@@ -184,9 +190,9 @@ def test_macro_states_reject_dead_elif_and_commented_guards():
 def test_terrain_specialization_constant_abi():
     import re
     from pathlib import Path
-    text = (Path(__file__).resolve().parents[2] / "shaders/vulkan/terrain_tier1.frag").read_text()
+    text = (Path(__file__).resolve().parents[2] / "shaders/vulkan/terrain_tier1.frag.slang").read_text()
     constants = {int(i): int(v) for i, v in re.findall(
-        r"layout\(constant_id\s*=\s*(\d+)\)\s*const int \w+\s*=\s*(-?\d+)", text)}
+        r"vk::constant_id\((\d+)\)\]\]\s*const int \w+\s*=\s*(-?\d+)", text)}
     assert {i: constants[i] for i in (0,10,11,12,13,14)} == {0:0,10:0,11:1,12:1,13:1,14:1}
     assert all(constants[i] == -1 for i in range(20,32))
 

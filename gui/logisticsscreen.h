@@ -169,6 +169,7 @@ class LogisticsScreen : public aObject
 	// Runtime show/hide of a defs element by key (mirrors legacy statics[].
 	// showGUIWindow onto the equivalent defs element).
 	bool setDefsElementVisible(const std::string& key, bool visible);
+	bool setDefsElementShiftY(const std::string& key, int shiftY);
 
 	// Sets the texture path on a GuiImage element at runtime.
 	bool setDefsElementTexture(const std::string& key, const std::string& texturePath);

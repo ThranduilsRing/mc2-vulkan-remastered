@@ -164,6 +164,13 @@
       "normal_source": "native:Urbanmech_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Urbanmech/Model/Cockpit/Urbanmech_Cockpit_SKM.Urbanmech_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Urbanmech/Model/Cockpit/Urbanmech_CockpitGlass_STM.Urbanmech_CockpitGlass_STM",
+    "scale": 0.3,
+    "offset_cm": [-0.7671, -4.6804, 3.422],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

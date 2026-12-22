@@ -1,5 +1,6 @@
 // BattleMech: BattleMech::init (bool and FitIni variants), clear, status rating, setControl, weapon mount lookup, write.
 // Declared in the class headers; shared names in mech_internal.h.
+#include "mech_load_bounds.h"
 #include "mech_internal.h"
 #include "mc2fmt.h"
 #include "content_error.h"
@@ -199,13 +200,17 @@ void BattleMech::initWithAppearance(bool create, ObjectTypePtr _type, std::strin
 
 float BattleMech::getStatusRating (void) {
 	if (!getPilot()) return 0.0f;
-	float weaponEffect = weaponEffectiveness / maxWeaponEffectiveness;
+	// Unarmed chassis (VTOL, dropship) have maxWeaponEffectiveness 0; 0/0 made hp NaN and the unit inert.
+	// Same guard GroundVehicle::getStatusRating uses. Armed stock mechs are unchanged.
+	float weaponEffect = 1.0f;
+	if (maxWeaponEffectiveness)
+		weaponEffect = weaponEffectiveness / maxWeaponEffectiveness;
 
-	float armorHead = armor[MECH_ARMOR_LOCATION_HEAD].curArmor / armor[MECH_ARMOR_LOCATION_HEAD].maxArmor * 0.6 + 0.4;
+	float armorHead = mc2::mech_load::armorRatio(armor[MECH_ARMOR_LOCATION_HEAD].curArmor, armor[MECH_ARMOR_LOCATION_HEAD].maxArmor) * 0.6 + 0.4;
 
-	float armorCTorso = armor[MECH_ARMOR_LOCATION_CTORSO].curArmor / armor[MECH_ARMOR_LOCATION_CTORSO].maxArmor * 0.5 + 0.5;
+	float armorCTorso = mc2::mech_load::armorRatio(armor[MECH_ARMOR_LOCATION_CTORSO].curArmor, armor[MECH_ARMOR_LOCATION_CTORSO].maxArmor) * 0.5 + 0.5;
 	if (armor[MECH_ARMOR_LOCATION_CTORSO].curArmor > armor[MECH_ARMOR_LOCATION_RCTORSO].curArmor)
-		armorCTorso = armor[MECH_ARMOR_LOCATION_RCTORSO].curArmor / armor[MECH_ARMOR_LOCATION_RCTORSO].maxArmor * 0.5 + 0.5;
+		armorCTorso = mc2::mech_load::armorRatio(armor[MECH_ARMOR_LOCATION_RCTORSO].curArmor, armor[MECH_ARMOR_LOCATION_RCTORSO].maxArmor) * 0.5 + 0.5;
 				
 	float curTorso = armor[MECH_ARMOR_LOCATION_RLTORSO].curArmor +
 					 armor[MECH_ARMOR_LOCATION_LTORSO].curArmor +
@@ -215,15 +220,15 @@ float BattleMech::getStatusRating (void) {
 					 armor[MECH_ARMOR_LOCATION_LTORSO].maxArmor+
 					 armor[MECH_ARMOR_LOCATION_RRTORSO].maxArmor +
 					 armor[MECH_ARMOR_LOCATION_RTORSO].maxArmor;
-	float armorTorso = curTorso / maxTorso * 0.25 + 0.75;
+	float armorTorso = mc2::mech_load::armorRatio(curTorso, maxTorso) * 0.25 + 0.75;
 
 	float curArm = armor[MECH_ARMOR_LOCATION_LARM].curArmor + armor[MECH_ARMOR_LOCATION_RARM].curArmor;
 	float maxArm = armor[MECH_ARMOR_LOCATION_LARM].maxArmor + armor[MECH_ARMOR_LOCATION_RARM].maxArmor;
-	float armorArm = curArm / maxArm * 0.25 + 0.75;
+	float armorArm = mc2::mech_load::armorRatio(curArm, maxArm) * 0.25 + 0.75;
 
 	float curLeg = armor[MECH_ARMOR_LOCATION_LLEG].curArmor + armor[MECH_ARMOR_LOCATION_RLEG].curArmor;
 	float maxLeg = armor[MECH_ARMOR_LOCATION_LLEG].maxArmor + armor[MECH_ARMOR_LOCATION_RLEG].maxArmor;
-	float armorLeg = curLeg / maxLeg * 0.25 + 0.75;
+	float armorLeg = mc2::mech_load::armorRatio(curLeg, maxLeg) * 0.25 + 0.75;
 
 	float armorEffect = armorHead * armorCTorso * armorTorso * armorArm * armorLeg;
 				
@@ -330,8 +335,10 @@ long BattleMech::init (FitIniFile* mechFile) {
 	if (result != NO_ERR)
 		return(result);
 
-	char thisMechName[128];
+	char thisMechName[128] = "";
 	result = mechFile->readIdString ("Name", thisMechName, 127);
+	if (result != NO_ERR)
+		thisMechName[0] = 0;	// a profile without Name keeps an empty unit name, never stack garbage
 	strncpy(name, thisMechName, MAXLEN_MOVER_NAME - 1);
 	name[MAXLEN_MOVER_NAME-1] = '\0'; 
 
@@ -713,7 +720,7 @@ long BattleMech::init (FitIniFile* mechFile) {
 			if (result != NO_ERR)
 				return(result);
 
-			body[curLocation].criticalSpaces[curSpace].inventoryID = spaceData[0];
+			body[curLocation].criticalSpaces[curSpace].inventoryID = mc2::mech_load::critSpaceInventoryId(spaceData[0], numOther+numWeapons+numAmmos);
 			body[curLocation].criticalSpaces[curSpace].hit = spaceData[1] ? true : false;
 
 			if (spaceData[0] < 255)

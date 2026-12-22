@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """merge_receipt_check - prove that the SHA a lane was reviewed at is the SHA that gets (or got) merged.
 
-WHY (compaction audit 12-11, G:/mc2-proofs/compaction-audit/REPORT.md sections 2-3, priority 1): VEGETATION-06.2 was reported merged at
+WHY (compaction audit 12-11, E:/mc2-live/proofs/compaction-audit/REPORT.md sections 2-3, priority 1): VEGETATION-06.2 was reported merged at
 48b0e082e8 although only its first tip (93fbc1fe80, branch claude/box-veg-062) landed; the reviewed fixes lived in a detached worktree at
 49f414558b and two commits (9e522a3896, 49f414558b) never reached main. A prose summary had carried a stale SHA through several
 compactions. This tool replaces the prose with git facts.
 
 Checks (all by git, never by memory):
-  identity (--phase pre|post): when --branch is given the branch tip must equal --reviewed; when --worktree is given its HEAD must equal
+  identity (--phase pre|post): when --branch is given the branch tip (origin/<branch> when no local branch) must equal --reviewed; when --worktree is given its HEAD must equal
           --reviewed (a detached worktree HEAD is the usual reviewed state; a branch that points elsewhere is the VEG-06.2 failure).
   landed   (--phase post, the default): `git cherry <main> <reviewed>` must show no '+' line, i.e. every reviewed commit is on main by
           patch equivalence (a rebased push still passes). Missing commits are listed by sha and subject.
@@ -69,6 +69,34 @@ def rev(root: str, ref: str) -> str:
     return sha
 
 
+def branch_tip(root: str, branch: str) -> str:
+    """Tip of branch from refs/heads/<branch>, then refs/remotes/origin/<branch>; never a tag (a tag named like the branch must not
+    stand in for it). Qualified refs/heads/ and refs/remotes/origin/ (or origin/) names are normalized. RefError when neither exists."""
+    name = branch
+    for pre in ("refs/heads/", "refs/remotes/origin/", "origin/"):
+        if name.startswith(pre):
+            name = name[len(pre):]
+            break
+    for ref in ("refs/heads/" + name, "refs/remotes/origin/" + name):   # 12-17 199g: a tip pushed from another clone has only origin/<branch>
+        try:
+            return rev(root, ref)
+        except RefError:
+            continue
+    raise RefError(f"branch {branch} does not exist (nor origin/{name})")
+
+
+def merges_not_on_main(root: str, main: str, reviewed: str) -> list[tuple[str, str]]:
+    """Merge commits reachable from `reviewed` and not from `main`. `git cherry` skips merges, so their own resolution changes
+    would otherwise go unchecked; a merge that is not an ancestor of main is not proven landed."""
+    r = _git_util.git(root, "rev-list", "--merges", reviewed, "--not", main)
+    if r.returncode != 0:
+        raise RefError(f"git rev-list --merges {reviewed} --not {main} failed: {r.stderr.strip()}")
+    out = []
+    for sha in r.stdout.split():
+        out.append((sha, _git_util.git(root, "log", "-1", "--format=%s", sha).stdout.strip()))
+    return out
+
+
 def missing_on_main(root: str, main: str, reviewed: str) -> list[tuple[str, str]]:
     """Commits of `reviewed` that `git cherry main reviewed` marks '+' (no patch-equivalent commit on main), oldest first."""
     r = _git_util.git(root, "cherry", main, reviewed)
@@ -92,13 +120,15 @@ def check(root: str, reviewed: str, *, item: str = "", branch: str | None = None
     if phase == "post":
         rc.main = rev(root, main)
     if branch:
+        tip = ""
         try:
-            tip = rev(root, branch)
+            tip = branch_tip(root, branch)
         except RefError:
-            rc.fail(f"branch {branch} does not exist")
-        else:
-            if tip != rc.reviewed:
-                rc.fail(f"branch {branch} tip {tip[:10]} != reviewed {rc.reviewed[:10]}")
+            pass
+        if not tip:
+            rc.fail(f"branch {branch} does not exist (nor origin/{branch})")
+        elif tip != rc.reviewed:
+            rc.fail(f"branch {branch} tip {tip[:10]} != reviewed {rc.reviewed[:10]}")
     if worktree:
         try:
             head = rev(worktree, "HEAD")
@@ -111,6 +141,11 @@ def check(root: str, reviewed: str, *, item: str = "", branch: str | None = None
         rc.missing = missing_on_main(root, main, rc.reviewed)
         if rc.missing:
             rc.fail(f"{len(rc.missing)} reviewed commit(s) not on {main} (git cherry shows '+')")
+        merges = merges_not_on_main(root, main, rc.reviewed)
+        if merges:   # git cherry ignores merge commits: fail closed, their resolution changes are unverified
+            rc.missing += [m for m in merges if m not in rc.missing]
+            rc.fail(f"{len(merges)} reviewed merge commit(s) not on {main} (git cherry cannot see merges; "
+                    f"resolution changes unverified): " + ", ".join(sha[:10] for sha, _ in merges))
     return rc
 
 

@@ -1,6 +1,7 @@
 // Trigger: component_rules.h and the mech/loadout/projectile component consumers.
 #include "doctest.h"
 #include "component_rules.h"
+#include "missile_model_core.h"
 
 // Trigger: mechlabscreen.cpp and component_rules.h (same-grid drag completion).
 TEST_CASE("components/drag cancellation restores origin and inventory drop removes") {
@@ -148,6 +149,23 @@ TEST_CASE("components/missile hit damage is the damage column; rack size only se
     }
 }
 
+// Trigger: WeaponBolt::splitSalvo spawns rackSize bolts per pull; the render draws one rocket per bolt. The launcher's
+// own number is the bolt count, and the rocket-count helper (used for name display) must agree with it.
+TEST_CASE("components/bolts per salvo equal the rack size for every stock launcher") {
+    using namespace mc2::components;
+    struct Row { const char* name; int bolts; };
+    const Row rows[] = {
+        {"SRM2 Pack", 2}, {"SRM4 Pack", 4}, {"SRM6 Pack", 6}, {"Streak SRM2 Pack", 2}, {"Clan Streak SRM6 Pack", 6},
+        {"LRM5 Rack", 5}, {"LRM10 Rack", 10}, {"LRM15 Rack", 15}, {"LRM20 Rack", 20},
+        {"Swarm LRM5 Rack", 5}, {"Clan LRM5 Rack", 5}, {"Thunderbolt Missile", 1},
+    };
+    for (const auto& r : rows) {
+        CHECK(rackSize(r.name) == r.bolts);
+        CHECK(mc2::missile_model::rocketCountForName(r.name) == r.bolts);
+        CHECK(missileRow(r.name).rackSize == r.bolts);
+    }
+}
+
 TEST_CASE("components/XL moves exactly one speed class") {
     using mc2::components::nextSpeedClass;
     const float base[] = {5, 10, 15, 19, 23, 27, 31, 35};
@@ -284,4 +302,16 @@ TEST_CASE("components/call-in select-cancel refunds once; select-place spends on
     CHECK(rp == 900);
     int bad = 7;
     CHECK(mc2::callin::cancel(bad, 2, costOf) == 0);
+}
+
+// Trigger: MasterComponent::initEXCEL master-ID field (corrupt compbase rows).
+TEST_CASE("components/master id parse rejects missing, junk and out-of-range ids") {
+    CHECK_FALSE(mc2::components::parseMasterId(std::string_view()).has_value());
+    CHECK_FALSE(mc2::components::parseMasterId("").has_value());
+    CHECK_FALSE(mc2::components::parseMasterId("abc").has_value());
+    CHECK_FALSE(mc2::components::parseMasterId("-1").has_value());
+    CHECK_FALSE(mc2::components::parseMasterId("1000").has_value());
+    CHECK_FALSE(mc2::components::parseMasterId("99999999999999999999").has_value());
+    CHECK(mc2::components::parseMasterId("115") == 115);
+    CHECK(mc2::components::parseMasterId("0") == 0);
 }

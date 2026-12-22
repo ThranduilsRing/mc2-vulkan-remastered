@@ -13,7 +13,7 @@
 #   must keep doing so. Vulkan shaders can include the same helpers by relative
 #   path (water_geom.frag does). Older ports inline the helper's literal value;
 #   those remaining writes are frozen here so they cannot silently drift.
-#   It already had. See the color_prop_tier1.frag entry below.
+#   It already had. See the color_prop_tier1.frag.slang entry below.
 #
 # WHAT AN ENTRY ACTUALLY BUYS YOU -- READ THIS BEFORE ADDING ONE
 #   An entry exempts ONE EXACT WRITE EXPRESSION, not a file and not a shader.
@@ -68,8 +68,8 @@
 # Authored materials select a mapped Stuff-space normal; absent IDs retain vNormalStuff.
 # Rechecked render_contract.hglsl: solid noSelfShadow=0.25, alphaTest noSelfShadow=0.1875; class selection unchanged.
 # Trees retain rc_pixelHandlesOwnShadow (>0.5); exact-fp16 0.96875 distinguishes solids from terrain for ground HUD.
-# Rechecked screen_shadow_csm.frag:28 (>0.5), motion_vectors.frag:51 (<0.95), impact_decal.frag:40 (>0.75): all unchanged.
-shaders/vulkan/color_prop_tier1.frag::oGBuffer1 = vec4(normalize(treeMaterial ? mc2ToRender(outputNormalStuff) : outputNormalStuff) * 0.5 + 0.5, treeMaterial ? 0.96875 : alphaTestClass ? 0.1875 : 0.25);
+# Rechecked screen_shadow_csm.frag.slang:28 (>0.5), motion_vectors.frag:51 (<0.95), impact_decal.frag:40 (>0.75): all unchanged.
+shaders/vulkan/color_prop_tier1.frag.slang::oGBuffer1 = float4(normalize(treeMaterial ? mc2ToRender(outputNormalStuff) : outputNormalStuff) * 0.5 + 0.5, treeMaterial ? 0.96875 : alphaTestClass ? 0.1875 : 0.25);
 
 # MECHS. a = 0.0 == rc_gbuffer1_screenShadowEligible() (render_contract.hglsl:27-29).
 # Matches the GL producer mech.frag:428 `rc_gbuffer1_screenShadowEligible(N_gbuf)`.
@@ -77,10 +77,10 @@ shaders/vulkan/color_prop_tier1.frag::oGBuffer1 = vec4(normalize(treeMaterial ? 
 # is no per-fragment selection to get wrong here.
 # VK-PARITY-MECH-1: N is now the shading normal Nshade (== GL N_gbuf with
 # StandardLit off: the geometric normal, normal-mapped for imported mechs).
-shaders/vulkan/mech_tier1.frag::oGBuffer1 = vec4(Nshade * 0.5 + 0.5, 0.0);
+shaders/vulkan/mech_tier1.frag.slang::oGBuffer1 = float4(Nshade * 0.5 + 0.5, 0.0);
 
 # TERRAIN, main pass: the encoded terrain normal with a = (248 + 7 * the shadow term) / 255 (255/255 unshadowed; 8-bit levels, so deep shadow stays apart from trees at 247). Terrain handles its
-# own shadow in-shader, hence a > 0.5 (the rc_pixelHandlesOwnShadow threshold); screen_shadow_soften.frag reads the term back.
+# own shadow in-shader, hence a > 0.5 (the rc_pixelHandlesOwnShadow threshold); screen_shadow_soften.frag.slang reads the term back.
 # (The flatUp (0.5, 0.5, 1.0, 1.0) write was removed in W137.)
 shaders/vulkan/terrain_tier1.frag::GBuffer1 = vec4(gbufN * 0.5 + 0.5, (248.0 + 7.0 * gbufShadow) / 255.0);
 
@@ -106,17 +106,7 @@ shaders/vulkan/water_geom.frag::GBuffer1 = vec4(0.0);
 # early-outs do the same (terrain_lod_chunk.frag:920 etc.).
 shaders/vulkan/terrain_tier1.frag::GBuffer1 = vec4(0.5,0.5,1.0,1.0);
 
-# TERRAIN OVERLAY / DECAL (VK-PARITY-OVERLAY-1). (0.5, 0.5, 1.0, 1.0) ==
-# rc_gbuffer1_shadowHandled_flatUp() (render_contract.hglsl:122-124), exactly what the GL
-# producers write at every attachment-1 site: terrain_overlay.frag (the "four sites" noted at
-# render_contract.hglsl:121 + the main write) and decal.frag. Both handle their own shadow
-# in-shader, hence a = 1.0 (shadow_screen skips them). The decal pipeline REPLACES MRT1
-# (GL: SRC_ALPHA of this a=1 value == replace), the overlay pipeline is opaque.
-shaders/vulkan/terrain_overlay_tier1.frag::GBuffer1 = vec4(0.5, 0.5, 1.0, 1.0);
-# ShadowSoften: overlays and decals keep a = shadow-handled flat-up but carry their in-shader shadow term in the terrain class band ((248 + 7 * term) / 255),
-# read only by screen_shadow_soften.frag; every consumer of 'a' sees > 247.5 / 255 (handles its own shadow), as with a = 1.0.
-shaders/vulkan/terrain_overlay_tier1.frag::GBuffer1 = vec4(0.5, 0.5, 1.0, (248.0 + 7.0 * shadow) / 255.0);
-shaders/vulkan/terrain_decal_tier1.frag::GBuffer1 = vec4(0.5, 0.5, 1.0, (248.0 + 7.0 * decalTerm) / 255.0);
+# Slang overlay/decal MRT1 writes are covered by test_shadow_soften.py.
 
 # TERRAIN SKIRT. The skirt pipeline's fragment SPIR-V is baked from terrain_tier1.frag
 # itself (CMake MC2_VK_SHADER_SRC_ALIAS), so the main-pass keys above already cover it.
@@ -144,7 +134,9 @@ shaders/vulkan/vfx_particle.frag::o_normal = vec4(0.0);
 # (render_contract.hglsl:27-29, gos_tex_vertex.frag:`GBuffer1 = rc_gbuffer1_screenShadowEligible`).
 # The SOLID pipeline writes it; the ALPHA/SHADOW/ADD pipelines set cba[1].colorWriteMask = 0
 # (vulkan_legacy_shape_island.cpp) so blended passes never touch MRT1.
-shaders/vulkan/legacy_shape_tier1.frag::oGBuffer1 = vec4(0.5, 0.5, 1.0, 0.0);
+# SLANG-CONVERT batch 04: legacy_shape_tier1.frag is now
+# shaders/vulkan/legacy_shape_tier1.frag.slang, outside this census's *.frag glob
+# (batch-03 precedent for converted writers) -- entry removed as stale.
 
 # NATIVE VEGETATION. Matches rc_gbuffer1_shadowHandled_flatUp() in
 # shaders/include/render_contract.hglsl:122 and gos_vegetation_card.frag's
@@ -156,20 +148,19 @@ shaders/vulkan/legacy_shape_tier1.frag::oGBuffer1 = vec4(0.5, 0.5, 1.0, 0.0);
 # `cba[1].colorWriteMask = 0` for the backdrop pipeline, so attachment 1 is write-masked
 # off; the declaration exists only because the preview renderpass has two colour
 # attachments and the FS must declare both. vec4(0.0) is the inert placeholder; it never
-# reaches the GBuffer. RISK IF THE MASK CHANGES: re-adjudicate this entry, do not carry it.
-shaders/vulkan/mech_backdrop.frag::oGBuffer1 = vec4(0.0);
+# reaches the GBuffer. RISK IF THE MASK CHANGES: re-adjudicate, do not carry.
+# SLANG-CONVERT batch 03: mech_backdrop.frag is now .frag.slang (outside this
+# census's *.frag glob) -- entry removed as stale.
 
 # NOT GBUFFER1 AT ALL: TAA MOTION-VECTOR PASS (motion_vectors.frag, w125). Its own render
 # pass has two colour attachments, the RG16F motion target and the R8 FSR reactive mask
 # (vulkan_motion_vectors.cpp:84-86 `scene.reactiveMask`, attachment 1 at :134); the scene
 # GBuffer is never bound there. 0.0 = "opaque, no reactivity" for FSR 3.1; no
-# render_contract.hglsl class applies. RISK: if this pass ever binds the scene GBuffer as
-# attachment 1, this write becomes a live GBuffer1 writer and must be re-adjudicated.
-shaders/vulkan/motion_vectors.frag::Reactive = 0.0;
-
-# MOTION PASS (not a GBuffer1 writer). Output location 1 here is the upscaler Reactive R8 mask, not the
-# GBuffer1 shadow-class attachment; the census discovers "attachment 1" by location only. It READS the
-# water class (0.875) from GBuffer1 and marks reactive=0.5; no shadow-class value is written.
-shaders/vulkan/motion_vectors.frag::Reactive = max(Reactive, 0.5);
-# Moving units (811477619) write reactive=1.0 so their history is rejected; same R8 upscaler mask, not a GBuffer1 class.
-shaders/vulkan/motion_vectors.frag::Reactive = 1.0;
+# render_contract.hglsl class applies. Output location 1 here is the upscaler Reactive
+# R8 mask, not the GBuffer1 shadow-class attachment; the census discovers "attachment 1"
+# by location only. It READS the water class (0.875) from GBuffer1 and marks
+# reactive=0.5; moving units write reactive=1.0; no shadow-class value is written.
+# RISK: if this pass ever binds the scene GBuffer as attachment 1, this write becomes a
+# live GBuffer1 writer and must be re-adjudicated.
+# SLANG-CONVERT batch 03: motion_vectors.frag is now .frag.slang (outside this
+# census's *.frag glob) -- entries removed as stale.

@@ -74,12 +74,18 @@ void mc2_vk_color_prop_island_destroy();
 
 // Tree LOD chains: re-type instances of a chain's types to its far tier (reflection feed, shadow bake casters); resort keeps
 // the list typeID-ordered for run-grouped feeds. mc2_static_prop_lod_skips_late: tiers >= 1 take no second (fringe/late) leaf draw (hard cutout only).
+#include <cstddef>
+#include <optional>
 #include <span>
+#include <vector>
 struct GpuStaticPropInstance;
 void mc2_static_prop_retype_far_tier(std::span<GpuStaticPropInstance> instances, bool resort = true);
 // Shadow casters and the RT scene: re-type tree chain instances to the chain's shadow tier, in place (order kept).
 void mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance> instances);
+// MC2_TREE_HIDE: erase hidden-species instances from out[from..); returns the count left there.
+size_t mc2_static_prop_drop_hidden(std::vector<GpuStaticPropInstance>& out, size_t from);
 int mc2_static_prop_lod_skips_late(uint32_t typeID);
+std::optional<uint32_t> mc2_static_prop_tree_lod_tier(uint32_t typeID);   // tier of a tree LOD chain member, empty otherwise
 bool mc2_static_prop_has_gpu_tree_lods();
 #endif
 

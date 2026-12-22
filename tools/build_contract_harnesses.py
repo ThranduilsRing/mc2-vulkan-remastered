@@ -24,6 +24,7 @@ import time
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import console_child
+import deps_guard
 from proc import kill_tree as _kill_tree
 import build_tokens
 import configure_ninja as cn
@@ -152,10 +153,33 @@ UNIT_RUN_TIMEOUT_S = 900  # a hung doctest exit once held the MSVC pdb for 80 mi
 TREE_LOCK_WAIT_S = 1800   # a cold mc2_tests build in the other holder (harnesses step) finishes well inside this
 
 
+_TOOLCHAIN_KEYS = re.compile(r"^(?:CMAKE_TOOLCHAIN_FILE|Z_VCPKG_ROOT_DIR|_VCPKG_INSTALLED_DIR):[A-Z]+=(.+)$", re.M)
+
+
+def drop_stale_toolchain_cache(bdir):
+    """A cache whose toolchain/vcpkg path no longer exists (12-16: G: died, deps moved) can only fail: CMake re-includes the dead
+    toolchain from CMakeFiles/<ver>/CMakeSystem.cmake on every regeneration. Drop the cache so the next configure starts fresh."""
+    cache_file = bdir / "CMakeCache.txt"
+    try:
+        cache = cache_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    dead = [p.strip() for p in _TOOLCHAIN_KEYS.findall(cache) if p.strip() and not Path(p.strip()).exists()]
+    if not dead:
+        return False
+    print(f"[contracts] {bdir.name}: cache names a missing toolchain path ({dead[0]}); reconfiguring fresh", flush=True)
+    cache_file.unlink(missing_ok=True)
+    shutil.rmtree(bdir / "CMakeFiles", ignore_errors=True)
+    (bdir / "mc2_unit_configure.json").unlink(missing_ok=True)
+    return True
+
+
 def prepare_unit_tree(bdir, configure):
     """Reuse configure arguments; CMake's build system tracks source/include changes."""
     receipt = bdir / "mc2_unit_configure.json"
     signature = json.dumps(configure)
+    drop_stale_toolchain_cache(bdir)
+    deps_guard.drop_dead_drive_state(bdir)
     configured = ((bdir / "CMakeCache.txt").is_file() and receipt.is_file()
                   and receipt.read_text(encoding="utf-8") == signature)
     if configured:
@@ -179,6 +203,8 @@ def print_failed_cases(log_path):
     expected = set()
     for src in (REPO_ROOT / "tests" / "unit").glob("*.cpp"):
         expected.update(re.findall(r'TEST_CASE\("([^"]+)"\s*\*\s*doctest::should_fail', src.read_text(errors="replace")))
+    # A death test announces `EXPECTED-ABORT <case>` before aborting by design (test_job_system_harness.cpp); its CRASHED case is not a red.
+    expected.update(ln.split(None, 1)[1].strip() for ln in lines if ln.startswith("EXPECTED-ABORT ") and len(ln.split(None, 1)) == 2)
     print("---- failing doctest cases (file:line, name) ----")
     for i, ln in enumerate(lines):
         if not ln.startswith("TEST CASE:"):
@@ -317,7 +343,7 @@ def install_data_with_glbs(environ=None):
     roots = []
     if environ.get("MC2_GATE_EROOT"):
         roots.append(Path(environ["MC2_GATE_EROOT"]) / "mc2-installs/_lean-seed/data")
-    roots += [Path("E:/mc2-installs/_lean-seed/data"), Path("G:/mc2-installs/_lean-seed/data")]  # drive-path: ok (PC lean-seed roots, nightly only)
+    roots += [Path("E:/mc2-installs/_lean-seed/data"), Path("D:/mc2-installs/_lean-seed/data")]  # drive-path: ok (PC lean-seed roots, nightly only)
     for root in roots:
         try:
             if next((root / "tgl").glob("*.glb"), None):
@@ -391,6 +417,7 @@ def build_and_run_order_seam(run, cache=False, jobs=None, seam_tree=None, seam_p
     bdir = REPO_ROOT / (seam_tree or ("build-cc-order-seam" if cache else "build64-order-seam"))
     cache_env = None
     if cache:
+        deps_guard.drop_dead_drive_state(bdir)
         cfg, cache_env = cached_configure(REPO_ROOT, bdir, cache_args(str(REPO_ROOT)))
         build = [cmake_exe(), "--build", str(bdir), "--target", "mc2_authored_order_seam",
                  "--parallel", str(jobs or "2").lstrip("j")]

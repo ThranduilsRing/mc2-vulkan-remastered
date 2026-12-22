@@ -1,6 +1,7 @@
 """Fast merges (owner 12-14): auto-start merge session, ready-to-merge cap exemptions, READY->pushed latency log + MERGE_SLOW."""
 import json
 import os
+from datetime import datetime
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -11,9 +12,14 @@ import merge_latency as ml  # noqa: E402
 import test_dispatch as td  # noqa: E402
 import test_watchdog as tw  # noqa: E402
 
-NOW = 1_800_000_000.0
+NOW = datetime(2027, 1, 15, 12, 0).timestamp()   # local noon: the day WIP limits (night is 22:00-08:00)
 READY = "READY 12-14 lane-a claude/lane-a abc123 (summary)"
 READY2 = "READY 12-14 lane-b claude/lane-b def456 (summary)"
+
+
+def mslots(**kw):
+    """td.slots() with merge slot slot02 free: a merge only ever takes slot01/slot02 (12-17 hard guards, scripts/slot_lock.py)."""
+    return td.slots(**{"free": ("slot02", "slot03", "slot05"), "stale": (), **kw})
 
 
 def mq(tmp, *lines):
@@ -30,23 +36,50 @@ def step(tmp, now, claims=None, starts=None, slots=None, **kw):
     def start(argv, cwd, log):
         starts.append(argv)
         return 4242
-    return dp.step(tmp, "launch", now, td.slots() if slots is None else slots, False, alive=kw.pop("alive", lambda p: False), claim=claim, start=start, **kw)
+    return dp.step(tmp, "launch", now, mslots() if slots is None else slots, False, alive=kw.pop("alive", lambda p: False), claim=claim, start=start, **kw)
 
 
-def test_ready_line_younger_than_5_min_does_not_launch_then_older_does(tmp_path):
+def test_first_ready_line_starts_a_merge_at_once_when_idle_no_fixed_delay(tmp_path):
     mq(tmp_path, READY)
     claims, starts = [], []
-    assert step(tmp_path, NOW, claims, starts) == (None, "") and not claims            # first seen now
-    assert step(tmp_path, NOW + 299, claims, starts) == (None, "") and not claims
-    ok, txt = step(tmp_path, NOW + 301, claims, starts)
+    ok, txt = step(tmp_path, NOW, claims, starts)                                       # first seen now: no 5-minute wait (12-14 hardening)
     assert ok and txt.startswith("launched merge-") and len(claims) == 1
-    argv = starts[0]
-    assert "--agent" in argv and argv[argv.index("--agent") + 1] == "mc2-merge" and argv[argv.index("--model") + 1] == "sonnet"
-    assert "merge-queue.txt" in argv[-1] and "ALL open READY" in argv[-1] and "merge_latency.py record" in argv[-1]
+    argv = starts[0]   # default (owner 12-16 15:16): the deterministic merge_run, no LLM
+    assert argv[1].replace("\\", "/").endswith("tools/ops/merge_run.py") and argv[argv.index("--window") + 1].startswith("merge-")
+    assert argv[argv.index("--repo") + 1] == str(tmp_path / "slotX") and "--agent" not in argv
     w = (tmp_path / "W135-queue.txt").read_text()
-    assert "MERGE LAUNCHED merge-" in w and "pid 4242" in w
+    assert "MERGE LAUNCHED merge-" in w and "pid 4242" in w and "mode=run" in w
     meta = json.loads((tmp_path / "state" / "dispatch.json").read_text())
-    assert meta["merge_pid"] == 4242
+    assert meta["merge_pid"] == 4242 and meta["merge_mode"] == "run"
+
+
+def test_no_agent_merge_ever_a_stale_fallback_flag_or_env_still_runs_merge_run(tmp_path, monkeypatch):
+    """Owner 12-17 10:11 "No slow merges. Either fast or fail and fix.": dispatch never launches the LLM mc2-merge agent."""
+    monkeypatch.setenv("MC2_MERGE_MODE", "agent")
+    mq(tmp_path, READY)
+    (tmp_path / "state").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "state" / dp.MERGE_FALLBACK_FILE).write_text(json.dumps({"reason": "lane-a: rebase conflict in x.cpp"}), encoding="utf-8")
+    starts = []
+    step(tmp_path, NOW, [], starts)
+    argv = starts[0]
+    assert "--agent" not in argv and argv[1].replace("\\", "/").endswith("tools/ops/merge_run.py")
+    assert not (tmp_path / "state" / dp.MERGE_FALLBACK_FILE).exists() and (tmp_path / "state" / "merge-use-agent.used.json").exists()   # moved aside
+    assert "mode=run" in (tmp_path / "W135-queue.txt").read_text() and "mode=agent" not in (tmp_path / "W135-queue.txt").read_text()
+    assert dp.merge_mode(dp.Q(tmp_path))[0] == "run"
+    dp.flag_agent(dp.Q(tmp_path), "merge-x", "died", NOW)   # reap/expire paths: no flag written
+    assert not (tmp_path / "state" / dp.MERGE_FALLBACK_FILE).exists()
+
+
+def test_post_push_hold_keeps_the_merge_slot_until_the_deploy_ends(tmp_path):
+    w = "merge-1214-1118"
+    q = dp.Q(tmp_path)
+    (tmp_path / "state" / "post-push").mkdir(parents=True)
+    (tmp_path / "state" / "post-push" / f"{w}.json").write_text(json.dumps({"pid": 777}), encoding="utf-8")
+    sl = [td.merge_slot("slot07", w)]
+    assert dp.post_push_holds(q, w, lambda p: p == 777)
+    assert dp.finished_merge_slots(q, sl, NOW, lambda p: p == 777) == []          # deploy running from the slot: kept
+    assert dp.finished_merge_slots(q, sl, NOW, lambda p: False) == ["slot07"]      # deploy over (pid gone): released
+    assert not dp.post_push_holds(q, "merge-other", lambda p: True)
 
 
 def test_one_merge_at_a_time_pid_alive_or_fresh_heartbeat_or_no_slot_or_done_lines(tmp_path):
@@ -83,7 +116,7 @@ def test_one_merge_at_a_time_pid_alive_or_fresh_heartbeat_or_no_slot_or_done_lin
 
 def test_decide_merge_pure_cases():
     seen = {"k": {"item": "a", "first": NOW - 400}}
-    sl = td.slots()
+    sl = mslots()
     assert dp.decide_merge(seen, None, False, [], sl, False, NOW)["action"] == "launch"
     assert dp.decide_merge({}, None, False, [], sl, False, NOW)["action"] == "idle"
     assert dp.decide_merge(seen, 899, False, [], sl, False, NOW)["action"] == "idle"
@@ -97,7 +130,7 @@ def test_decide_merge_pure_cases():
 def test_failed_claim_writes_refused_and_does_not_launch(tmp_path):
     mq(tmp_path, READY)
     step(tmp_path, NOW)
-    ok, txt = dp.step(tmp_path, "launch", NOW + 400, td.slots(), False, alive=lambda p: False, claim=lambda b: (False, "no"),
+    ok, txt = dp.step(tmp_path, "launch", NOW + 400, mslots(), False, alive=lambda p: False, claim=lambda b: (False, "no"),
                       start=lambda *a: (_ for _ in ()).throw(AssertionError("started")))
     assert ok is False and (tmp_path / "state" / "DISPATCH-REFUSED").exists()
 
@@ -105,23 +138,25 @@ def test_failed_claim_writes_refused_and_does_not_launch(tmp_path):
 def test_auto_without_cli_login_triggers_the_task_for_the_merge(tmp_path):
     mq(tmp_path, READY)
     runs = []
-    dp.step(tmp_path, "auto", NOW, td.slots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
-    assert not runs
-    ok, txt = dp.step(tmp_path, "auto", NOW + 400, td.slots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
-    assert ok and "triggered" in txt and len(runs) == 1 and "TRIGGERED merge" in (tmp_path / "W135-queue.txt").read_text()
+    ok, txt = dp.step(tmp_path, "auto", NOW, mslots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
+    assert ok and "triggered" in txt and len(runs) == 1                                  # at once: no fixed delay and "TRIGGERED merge" in (tmp_path / "W135-queue.txt").read_text()
 
 
-def test_ready_cap_never_holds_urgent_integration_or_tooling_lanes(tmp_path):
+def test_ready_to_merge_inventory_never_holds_any_lane_class(tmp_path):
+    """Owner 12-17 14:05: the inventory cap (was 15) stopped every impl lane with 16 tips waiting; it is now only a note."""
+    assert not hasattr(dp, "MERGE_INVENTORY_MAX")
     td.brief(tmp_path, "01-impl", cls="impl")
-    assert td.decide(tmp_path, inventory=3)["action"] == "idle"
-    td.brief(tmp_path, "02-tool", cls="impl", extra="tooling: yes")
-    assert td.decide(tmp_path, inventory=3)["brief"]["name"] == "02-tool"
-    (tmp_path / "queue" / "ready" / "02-tool.md").unlink()
+    d = td.decide(tmp_path, inventory=18)
+    assert d["action"] == "launch" and d["brief"]["name"] == "01-impl" and "18 tip(s) wait to merge (informational" in d["why"]
+    (tmp_path / "queue" / "ready" / "01-impl.md").unlink()
+    td.brief(tmp_path, "02-flex", cls="flex")
+    assert td.decide(tmp_path, inventory=40)["brief"]["name"] == "02-flex"
+    (tmp_path / "queue" / "ready" / "02-flex.md").unlink()
     td.brief(tmp_path, "03-tool2", cls="impl", extra="kind: tooling")
-    assert td.decide(tmp_path, inventory=5)["brief"]["name"] == "03-tool2"
+    assert td.decide(tmp_path, inventory=17)["brief"]["name"] == "03-tool2"
     (tmp_path / "queue" / "ready" / "03-tool2.md").unlink()
     td.brief(tmp_path, "04-urgent", cls="urgent")
-    assert td.decide(tmp_path, inventory=9)["brief"]["name"] == "04-urgent"
+    assert td.decide(tmp_path, inventory=21)["brief"]["name"] == "04-urgent"
 
 
 def test_latency_record_uses_dispatcher_first_seen_and_stats(tmp_path):
@@ -151,3 +186,36 @@ def test_open_ready_waiting_over_30_min_is_slow_and_watchdog_alarms_merge_slow(t
     r = tw.run_pass(tmp_path / "ok", tw.readings(merge_latency={"line": "MERGE latency today n=0", "slow": False}))
     assert tw.status(r, "merge_slow") == "OK"
     assert (tmp_path / "state" / "MERGE-LATENCY.txt").read_text().startswith("MERGE latency")
+
+
+def test_merge_older_than_45_min_is_killed_claims_back_to_ready_and_a_fresh_merge_starts(tmp_path):
+    import merge_lease as lease_mod
+    mq(tmp_path, READY, READY2)
+    step(tmp_path, NOW)                                                    # launches merge window, pid 4242, lease handed to it
+    meta = json.loads((tmp_path / "state" / "dispatch.json").read_text())
+    window = meta["merge_window"]
+    import merge_queue as mqm
+    mqm.claim(tmp_path, window)
+    assert "CLAIMED(" + window + ")" in (tmp_path / "merge-queue.txt").read_text()
+    kills, claims, starts = [], [], []
+    lease = lease_mod.read(str(tmp_path))
+    assert lease and lease["pid"] == 4242
+    # 44 min: untouched
+    assert step(tmp_path, NOW + 44 * 60, claims, starts, alive=lambda p: p == 4242, kill=lambda p: kills.append(p) or True) == (None, "") and not kills
+    ok, txt = step(tmp_path, NOW + 46 * 60, claims, starts, alive=lambda p: p == 4242 and not kills, kill=lambda p: kills.append(p) or True)
+    assert kills == [4242] and ok and txt.startswith("launched merge-") and len(starts) == 1
+    q = (tmp_path / "merge-queue.txt").read_text()
+    assert "CLAIMED" not in q and q.count("READY") == 2 and q.count("(merge timeout 45m)") == 2
+    w = (tmp_path / "W135-queue.txt").read_text()
+    assert "MERGE TIMEOUT " + window in w and "pid 4242" in w and "killed" in w and w.count("MERGE LAUNCHED") == 2
+    assert [e.item for e in mqm.open_ready(tmp_path)] == ["lane-a", "lane-b"]   # still parseable READY lines
+
+
+def test_merge_cap_never_kills_an_unproven_pid(tmp_path):
+    mq(tmp_path, READY)
+    step(tmp_path, NOW)
+    kills = []
+    (tmp_path / "state" / "merge.lease").unlink()                          # no lease under that pid: the pid may be reused, never kill
+    step(tmp_path, NOW + 50 * 60, [], [], alive=lambda p: True, kill=lambda p: kills.append(p) or True)
+    assert kills == []
+

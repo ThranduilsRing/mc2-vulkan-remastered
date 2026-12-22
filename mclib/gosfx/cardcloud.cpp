@@ -10,6 +10,7 @@
 #include<cstdio>   // VFX-ORACLE diagnostics
 #include<vector>
 #include "mc2fmt.h"
+#include "diagnostic_trace.h"
 //------------------------------------------------------------------------------
 //
 gosFX::CardCloud__Specification::CardCloud__Specification(
@@ -779,6 +780,8 @@ void gosFX::CardCloud::DrawState(DrawInfo *info) const
 			MidLevelRenderer::MLRState state;
 			state.Combine(info->m_state, spec->m_state);
 			const auto alpha = state.GetAlphaMode();
+			const char* const specName = m_specification->m_name;
+			const bool largePoof = specName != nullptr && std::string_view(specName) == "large_poof";
 			const bool additive = alpha == MidLevelRenderer::MLRState::OneOneMode;
 			const int blend = additive ? 2 : alpha == MidLevelRenderer::MLRState::AlphaOneMode ? 1 : 0;
 			auto& batcher = mc2::particles::Batcher::Instance();
@@ -786,6 +789,17 @@ void gosFX::CardCloud::DrawState(DrawInfo *info) const
 			                   blend, 0xffffffffu);
 			for (unsigned i = 0; i < m_activeParticleCount; ++i) {
 				if (GetParticle(i)->m_age >= 1.0f) continue;
+				// MECHS-FX-04.4 S3 (MC2_DIAG_TAGS=DUST_POOF): what a stock foot poof card hands the particle batcher. First 3000 cards.
+				static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
+				static int dustCardRows = 0;
+				if (dustTrace && dustCardRows < 3000 && largePoof) {
+					++dustCardRows;
+					const auto* dp = GetParticle(i);
+					const auto dw = mc2::math::transformPoint(m_P_vertices[i * 4], local_to_world);
+					mc2::fmt::print_err("[DUST_POOF v1] event=card cloudAge={:.3f} i={:d} n={:d} pAge={:.3f} scale={:.3f} half={:.3f},{:.3f} rgba={:.2f},{:.2f},{:.2f},{:.2f} tex={:d} blend={:d} x={:.0f} y={:.0f} z={:.0f}\n",
+						m_age, mc2::fmt::as_i32(i), mc2::fmt::as_i32(m_activeParticleCount), dp->m_age, dp->m_scale, dp->m_halfX, dp->m_halfY,
+						m_P_color[i].red, m_P_color[i].green, m_P_color[i].blue, m_P_color[i].alpha, mc2::fmt::as_i32(state.GetTextureHandle()), blend, dw.x, dw.y, dw.z);
+				}
 				for (unsigned corner : {0u, 1u, 2u, 0u, 2u, 3u}) {
 					const unsigned index = i * 4 + corner;
 					const auto world = mc2::math::transformPoint(m_P_vertices[index], local_to_world);

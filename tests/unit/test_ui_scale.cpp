@@ -127,3 +127,31 @@ TEST_CASE("roster strip: mech bar and pips share rows, equal margins, gap centre
         }
     }
 }
+
+// ACCESS-03 slice 1: the TextScale option grows the game's ImGui text 100%..200%; the default is exactly the old size.
+#include "../../GuiRuntime/GuiWindowPolicy.h"
+#include "../../GuiRuntime/GraphicsPanelModel.h"
+#include <string>
+
+TEST_CASE("text scale: default 100% is the shipped size, steps run 100..200% and clamp") {
+    CHECK(mc2::options::RenderOptions{}.textScale == 0);
+    CHECK(gui_window_policy::textScaleForOption(0) == 1.0f);   // exact: the default font scale is unchanged
+    CHECK(gui_window_policy::textScaleForOption(1) == doctest::Approx(1.25f));
+    CHECK(gui_window_policy::textScaleForOption(2) == doctest::Approx(1.5f));
+    CHECK(gui_window_policy::textScaleForOption(3) == doctest::Approx(1.75f));
+    CHECK(gui_window_policy::textScaleForOption(4) == doctest::Approx(2.0f));
+    CHECK(gui_window_policy::textScaleForOption(-3) == 1.0f);
+    CHECK(gui_window_policy::textScaleForOption(9) == doctest::Approx(2.0f));
+}
+
+TEST_CASE("text scale: the Display row offers every step the option accepts") {
+    const mc2::options::gfxpanel::Row* row = nullptr;
+    for (const auto& r : mc2::options::gfxpanel::kRows)
+        if (std::string(r.key) == "TextScale") row = &r;
+    REQUIRE(row != nullptr);
+    CHECK(row->section == mc2::options::gfxpanel::Section::Display);
+    CHECK(row->first == 0);
+    CHECK(row->count == 5);
+    CHECK(std::string(row->choices[0]) == "100%");
+    CHECK(std::string(row->choices[4]) == "200%");
+}

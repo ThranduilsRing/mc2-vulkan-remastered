@@ -74,6 +74,36 @@ TEST_CASE("heat hash/each authoritative heat readiness and ammunition field chan
     CHECK(bytes() == baseline);
 }
 
+TEST_CASE("combat hash/per-location armor and internal structure change bytes (where-24)") {
+    MechData mover{};
+    mover.numArmorLocations = 3; mover.numBodyLocations = 2;
+    for (int i = 0; i < 3; ++i) mover.armor[i].curArmor = 10.0f + i;
+    for (int i = 0; i < 2; ++i) mover.body[i].curInternalStructure = 7.0f - i;
+    auto bytes = [&] { mc2::save::Archive a; combatMoverFields(a, mover); REQUIRE(a.good()); return a.bytes(); };
+    const auto baseline = bytes();
+    mover.armor[0].curArmor = 9.0f; CHECK(bytes() != baseline); mover.armor[0].curArmor = 10.0f;   // 10 -> 9
+    std::swap(mover.armor[1].curArmor, mover.armor[2].curArmor); CHECK(bytes() != baseline);     // same total, other location
+    std::swap(mover.armor[1].curArmor, mover.armor[2].curArmor); CHECK(bytes() == baseline);
+    mover.body[0].curInternalStructure = 6.0f; CHECK(bytes() != baseline); mover.body[0].curInternalStructure = 7.0f;   // IS 7 -> 6
+    mover.armor[5].curArmor = 1.0f; mover.body[5].curInternalStructure = 1.0f; CHECK(bytes() == baseline);   // inactive slots
+    mover.numArmorLocations = 127; CHECK(bytes() != baseline);   // a corrupt count stays inside the arrays
+}
+
+TEST_CASE("combat hash/weapon disabled and health change bytes (Astra HIGH 12-19 #21)") {
+    // Mover::isWeaponReady reads inventory[w].disabled: two states differing only there fire differently, so the hash must differ.
+    MechData mover{};
+    mover.numOther = 1; mover.numWeapons = 2;
+    for (int w : {1, 2}) mover.inventory[w].health = 3;
+    auto bytes = [&] { mc2::save::Archive a; combatMoverFields(a, mover); REQUIRE(a.good()); return a.bytes(); };
+    const auto baseline = bytes();
+    for (int w : {1, 2}) {
+        mover.inventory[w].disabled = true; CHECK(bytes() != baseline); mover.inventory[w].disabled = false;
+        mover.inventory[w].health = 2; CHECK(bytes() != baseline); mover.inventory[w].health = 3;
+    }
+    CHECK(bytes() == baseline);
+    mover.inventory[0].disabled = true; mover.inventory[0].health = 0; CHECK(bytes() == baseline);   // not a weapon slot
+}
+
 TEST_CASE("called shot/save restore keeps aimed missile impact; v1 defaults to splash") {
     using namespace mc2::save;
     struct Impact {
@@ -688,6 +718,11 @@ TEST_CASE("save fields: MechData inherited census and legacy values") {
         hitGestureId, currentFrame, currentLOD, nodeUsed, nodeRecycle,
         jumpDestination, jumpVelocity, baseRootNodeHeight, isSmoking, isWaking,
         isDusting, fallDust, isHelicopter);
+    // Pattern bytes in the count fields are not decodable; the decoder now bounds them.
+    sample.numOther = sample.numWeapons = sample.numAmmos = 8;
+    sample.numAmmoTypes = 3; sample.numAntiMissileSystems = 2;
+    sample.numBodyLocations = 8; sample.numArmorLocations = 11;
+    sample.pathLockLength = MAX_LOCK_RANGE;
     const auto bytes = mc2::save::encodeTaggedRecord(mc2::save::MechRecord{sample}, mc2::save::mechTag);
     mc2::save::MechRecord decoded;
     REQUIRE(mc2::save::decodeTaggedRecord(bytes, decoded, mc2::save::mechTag));
@@ -1020,6 +1055,22 @@ TEST_CASE("save fields: CarnageData inherited declaration census") {
         "floatchunkSize;}explosion;};") != std::string::npos);
 }
 
+TEST_CASE("save fields: ArtilleryData active slot rejects out-of-range indices") {
+    ArtilleryData good{};
+    good.objectTypeNum = 7; good.objectClass = ARTILLERY;
+    good.teamId = 1; good.commanderId = 1; good.info.strike.sensorSystemIndex = -1;
+    const auto accepts = [](const ArtilleryData& v) {
+        const auto bytes = mc2::save::encodeTaggedRecord(mc2::save::ArtilleryRecord{v}, mc2::save::artilleryTag);
+        mc2::save::ArtilleryRecord out;
+        return mc2::save::decodeTaggedRecord(bytes, out, mc2::save::artilleryTag);
+    };
+    CHECK(accepts(good));
+    auto bad = good; bad.teamId = MAX_TEAMS;                      CHECK_FALSE(accepts(bad));
+    bad = good; bad.commanderId = MAX_COMMANDERS;                 CHECK_FALSE(accepts(bad));
+    bad = good; bad.info.strike.sensorSystemIndex = MAX_SENSORS;  CHECK_FALSE(accepts(bad));
+    bad = good; bad.teamId = 99; bad.objectTypeNum = 0;           CHECK(accepts(bad)); // unused slot: uninitialized ids are not checked
+}
+
 #define ARTILLERY_MEMBERS &T::artilleryType, &T::teamId, &T::commanderId, \
     &T::info, &T::effectId, &T::bombRunStarted, &T::inView, &T::iFacePosition
 
@@ -1028,6 +1079,7 @@ TEST_CASE("save fields: ArtilleryData independent inherited census") {
     auto sample = save_probe::patterned<T>(BASE_MEMBERS, ARTILLERY_MEMBERS);
     sample.objectClass = ARTILLERY;
     sample.windowsVisible = 0;
+    sample.teamId = 3; sample.commanderId = 5; sample.info.strike.sensorSystemIndex = 77; // in-domain indices
     sample.inView = false;
     SAVE_FIELD_SHAPE(sample.info.strike, timeToImpact, timeToLaunch,
         sensorRange, timeToBlind, sensorSystemIndex, contactUpdate,
@@ -1128,7 +1180,50 @@ TEST_CASE("save fields: WeaponBoltData independent inherited census") {
         != std::string::npos);
 }
 
+TEST_CASE("mech save decode rejects counts that would index past the fixed arrays") {
+    using namespace mc2::save;
+    MechRecord sample;
+    sample.value.screenPos = Stuff::Vector4D(0, 0, 0, 0);
+    sample.value.objectClass = BATTLEMECH; sample.value.handle = 1;
+    MechRecord decoded;
+    REQUIRE(decodeTaggedRecord(encodeTaggedRecord(sample, mechTag), decoded, mechTag));
+    auto rejects = [&](auto mutate) {
+        MechRecord bad = sample;
+        mutate(bad.value);
+        MechRecord out; out.value.numOther = 7;
+        const auto bytes = encodeTaggedRecord(bad, mechTag);
+        return !bytes.empty() && !decodeTaggedRecord(bytes, out, mechTag) && out.value.numOther == 7;
+    };
+    CHECK(rejects([](MechData& v) { v.numOther = 40; v.numWeapons = 40; v.numAmmos = 40; }));
+    CHECK(rejects([](MechData& v) { v.numAmmoTypes = 11; }));
+    CHECK(rejects([](MechData& v) { v.numAmmoTypes = -1; }));
+    CHECK(rejects([](MechData& v) { v.numAntiMissileSystems = 17; }));
+    CHECK(rejects([](MechData& v) { v.numBodyLocations = 9; }));
+    CHECK(rejects([](MechData& v) { v.numArmorLocations = 12; }));
+    sample.value.numOther = 24; sample.value.numWeapons = 24; sample.value.numAmmos = 24;
+    sample.value.numAmmoTypes = 10; sample.value.numAntiMissileSystems = 16;
+    sample.value.numBodyLocations = 8; sample.value.numArmorLocations = 11;
+    sample.value.sensor = 255;
+    CHECK(decodeTaggedRecord(encodeTaggedRecord(sample, mechTag), decoded, mechTag));
+}
+
 #undef BOLT_MEMBERS
 #undef ARTILLERY_MEMBERS
 #undef CARNAGE_MEMBERS
 #undef BASE_MEMBERS
+
+TEST_CASE("mech decode rejects pathLockLength beyond pathLockList (Astra 12-19 #79)") {
+    using namespace mc2::save;
+    MechRecord sample;
+    sample.value.screenPos = Stuff::Vector4D(0, 0, 0, 0);
+    sample.value.objectClass = BATTLEMECH; sample.value.handle = 1;
+    MechRecord decoded;
+    for (const int n : {0, MAX_LOCK_RANGE}) {
+        sample.value.pathLockLength = n;
+        CHECK(decodeTaggedRecord(encodeTaggedRecord(sample, mechTag), decoded, mechTag));
+    }
+    for (const int n : {MAX_LOCK_RANGE + 1, -1, INT32_MAX}) {
+        sample.value.pathLockLength = n;
+        CHECK_FALSE(decodeTaggedRecord(encodeTaggedRecord(sample, mechTag), decoded, mechTag));
+    }
+}

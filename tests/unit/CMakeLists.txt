@@ -49,17 +49,29 @@ set_source_files_properties(${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp PROPERT
 add_executable(mc2_tests
     test_san_fault.cpp
     test_toy_scene.cpp
+    test_terrain_deform_stamp.cpp   # MODDING-11.3: impact-crater stamp for the visual height bake
     test_career.cpp
+    test_career_content.cpp
+    test_career_launch.cpp
+    test_career_debrief.cpp
+    test_career_hub.cpp
+    test_career_travel.cpp
     test_battle_value.cpp
     test_battle_value_tiers.cpp
+    test_canon_variants.cpp
     test_mech_feed_ready.cpp
     test_cloud_threshold_band.cpp
+    test_audio_focus_mute.cpp
+    test_audio_device_pick.cpp
     test_sdr_output.cpp
     test_hdr_output.cpp
     test_surface_format.cpp
     test_mech_motion_history.cpp
+    test_camera_clip_history.cpp
+    test_mech_flush_buckets.cpp
     ../../code/battle_value.cpp
     ../../code/battle_value_tiers.cpp
+    ../../code/canon_variants.cpp
     test_chassis_layout.cpp
     test_classic_grid.cpp
     ${MC2_WORKTREE_ROOT}/code/chassis_layout.cpp
@@ -82,9 +94,12 @@ add_executable(mc2_tests
     test_unit_display.cpp
     test_support_craft.cpp
     test_jump_target.cpp
+    test_cursor_selection_policy.cpp
     test_path_work.cpp
     test_contact_pick.cpp
+    test_contact_transitions.cpp
     test_radar_filter.cpp
+    test_iff_palette.cpp  # ACCESS-14: Default IFF palette equals the stock tactical-map colours (offline, header-only code/iff_palette.h)
     test_building_static_eligibility.cpp
     test_terrain_dirty_queue.cpp
     test_sim_tick_cut.cpp  # SIM-TICK-CUT: terrain tick list + occupied-cell collision walk match the legacy scans
@@ -100,9 +115,14 @@ add_executable(mc2_tests
     test_commander_team.cpp # COMMANDER-TEAM: commanderPartTeam fallback (first part wins, team 0, non-home team, no parts)
     test_pilot_kill_result.cpp
     test_soft_splash.cpp
+    test_salvo_roll.cpp
     test_display_fit.cpp   # DISPLAY-FIT: resolutions the display cannot show are hidden; saved-size startup fallback
+    test_vk_device_pick.cpp   # OPT-08: saved-UUID device pick precedence
+    test_display_pick.cpp     # OPT-08: saved Monitor name -> display
+    test_astra_options_devices.cpp  # Astra HIGH 12-19: env size keeps devices, display list, duplicate monitors, device index 0, Low restart
     test_cursor_map.cpp    # CURSOR-SCALE-1: logical 2D space -> ImGui display mapping of the software cursor
     test_ui_scale.cpp      # UI-SCALE-1: HUD scale transform, inverse and screen-width clamp
+    test_hud_vs_xform.cpp  # SHADERIZE-05: deferred HUD flush transform == CPU vertex passes, bitwise
     test_visual_capture_live_settle.cpp  # CAPTURE-LIVE-CLOCK: pose -> run N sim-s -> pause sequencing
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui/imgui.cpp
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui/imgui_draw.cpp
@@ -116,6 +136,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/3rdparty/detmath/openlibm.cpp
     test_main.cpp           # owns DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
     test_abl_callback_address.cpp
+    test_mp_ui_guards.cpp
     test_crash_bundle.cpp
     test_mission_environment.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/visual_tuning_profile.cpp
@@ -131,29 +152,48 @@ add_executable(mc2_tests
     test_camera_elevation.cpp
     test_spawn_tree_clear.cpp
     test_tree_sim_bounds.cpp  # tree LOS/contact radius pinned to the stock shape
+    test_tree_static_cache.cpp  # per-mission tree caches are dropped when the mission shapes are freed
     test_quality_presets.cpp
     test_graphics_panel_model.cpp
+    test_perf_readout.cpp
+    test_graphics_panel_layout.cpp  # HUD-UI-10.2 Options GRAPHICS layout plans (MC2_OPTIONS_LAYOUT mocks)
+    test_access_flash.cpp   # ACCESS-07 Reduce flashes: pure brightness helpers (code/access_flash.h)
+    test_access_hud.cpp     # ACCESS-08 cursor outline, thick selection, health bar size
     test_order_feedback.cpp
     test_auto_quality.cpp
     test_campaign_menu.cpp
+    test_mc2x_catalogue.cpp # MODDING-07.2: mc2x.net single-mission catalogue rows (mclib/mc2x_catalogue.h)
+    test_mods_model.cpp
     test_save_dir.cpp
     test_campaign_preview.cpp
     test_rendercore.cpp     # RENDERCORE-UNIT-TESTS-1: GL-free substrate invariants
     test_frame_arena.cpp    # FRAME-ARENA-1: FrameArena typed L2 allocator invariants
     test_depth_hzb.cpp      # HZB-DEPTH-CONVENTION-TESTS-1: reverse-Z / HZB reduction contract
-    test_hzb_cull_reference.cpp  # CPU reference of hzb_cull.comp (RenderCore/hzb_prop_bounds.h): keep-bit cases
+    test_hzb_cull_reference.cpp  # CPU reference of hzb_cull.comp.slang (RenderCore/hzb_prop_bounds.h): keep-bit cases
     test_prop_light_contract.cpp
     test_water_planar.cpp
     test_water_chunk_frustum.cpp
     test_clip_sample.cpp  # glTF clip sampling: STEP / LINEAR / CUBICSPLINE (header-only, no Assimp)
     test_torso_twist.cpp
     ${MC2_WORKTREE_ROOT}/mclib/mech_skel_import.cpp
+    test_skin_rig.cpp  # PRECOOK-03 S2: MC2PSKN1 rig schema, round trip, reader validation, aiScene extractor (links Assimp unconditionally in mc2_tests)
+    test_gameos_debug_keys.cpp  # INFRA-06.2 S11: RAlt debug-key cycles
+    test_gameos_sound_mix.cpp  # INFRA-06.2 S14: sound gain, pan and video PCM ring arithmetic
+    ${MC2_WORKTREE_ROOT}/mclib/skin_rig.cpp
+    test_precook_scene_contract.cpp  # PRECOOK-03 S1: production Assimp flags separate (not remove) point/line meshes
+    ${MC2_WORKTREE_ROOT}/mclib/skin_rig_extract.cpp
+    test_skin_rebake.cpp  # PRECOOK-03 S4b: exact scene rebake parity
+    test_rig_plan.cpp  # PRECOOK-03 S3a: RigPlan tables equal production BuildPlan (synthetic aiScene)
+    ${MC2_WORKTREE_ROOT}/mclib/rig_plan.cpp
+    ${MC2_WORKTREE_ROOT}/mclib/rig_blob_cache.cpp
     test_height_sig.cpp  # gameplay_height.sig hash equals the Python writer's test vector (header-only)
+    test_support_panel_format_cache.cpp  # PERF-03.4 support-panel cost-string cache equals per-frame formatting (header-only)
     test_terrain_visual_smooth.cpp  # load-time visual height smoothing (header-only)
     test_render_snap.cpp  # UNIT-VISUAL-SNAP-2 render-only effect-anchor and selection-box lift (header-only)
     test_shadow_bake_math.cpp  # the static shadow bake's mask layout, reach, footprint and caster-window math (header-only, no Vulkan)
     test_terrain_fine_height_bake.cpp  # terrain_tier1.frag fine-normal fetch: the baked filtered height field equals per-tap cliffVisualHeight (header-only)
     test_shadow_mover_fit.cpp
+    test_mover_shadow_select.cpp  # SHADERIZE-06 s1: static sphere cache select equals the per-prop select (header-only)
     test_static_caster_set.cpp
     test_light_rebake_epoch.cpp  # deferred static-light rebake bookkeeping (header-only)
     ../../GameOS/gameos/static_caster_set.cpp
@@ -169,8 +209,11 @@ add_executable(mc2_tests
     test_texture_probe_memo.cpp  # HITCH-ATTRIB-2: destroy-time probe memo primed at load
     test_prop_record_cache.cpp  # prop scene generations and per-frame-slot cache keys
     test_prop_list_route.cpp  # colour-prop draw-list routing per packet, tier fringe skip
+    test_tree_smalltri_table.cpp  # PERF-TREES S5 small-triangle table: bound sort, kept prefix, header
     test_prop_cull_plan.cpp  # colour-prop compaction skip: dispatch / re-upload / direct per parity slot
     test_prop_lod_state.cpp  # flat per-instance LOD hysteresis table equals the unordered_map it replaced
+    test_prop_tier_slots.cpp  # persistent-tier slots equal the per-feed unordered_map: flattened bytes, runs, generation, lifecycle
+    test_prop_lod_retype.cpp  # far/shadow retype and lod_skips_late: single find() equals contains()+at()
     test_prop_lod_evaluation.cpp
     test_searchlight_aim.cpp
     test_cone_beam_links.cpp
@@ -201,10 +244,14 @@ add_executable(mc2_tests
     test_terrain_vertex_dirty.cpp
     test_light_feed_sync.cpp  # LIGHTING-CPU-CUT: light-feed slot sync (revision fast exit + journal) equals the source rows
     test_local_lights.cpp   # LOCAL-LIGHTS: pool packing vs shader decode, shadow-tile selection, mission light profile (offline)
+    test_shadow_bake_stage.cpp   # PERF-03.4: retained shadow-bake staging equals the per-call-local algorithm (offline)
+    test_shadow_object_mesh.cpp   # PERF-03.3 S5: patched object-map terrain mesh equals a full rebuild (offline)
     test_texture_service.cpp  # P4a texture/material identity: key dedupe, mod precedence, paint variants, stale handles, material sets (offline)
     test_visibility_history.cpp # native actor visibility: paired IDs, lagged tiers, OR, stale fail-open
     test_texture_sources.cpp    # session source admission, strong refs, mission scopes, no renderer
     test_tick_commit.cpp
+    test_sim_overlap_fence.cpp  # Astra HIGH #26: audit fence armed for a job finished before beginFrameDraw
+    test_astra_high_1219.cpp  # Astra HIGH 12-19 #51 #57 #73: mech caster descriptors, pool retire, tree RT recipe off the worker
     test_draw_record_threads.cpp  # census counters: 2 writers + flusher (TSan)
     test_actor_pool.cpp  # session-owned typed actor pool: spawn/retire/reuse, stale IDs, render-packet deferred destruction (offline)
     ${MC2_WORKTREE_ROOT}/code/tick_commit.cpp
@@ -217,6 +264,7 @@ add_executable(mc2_tests
     test_world_registry_grid.cpp
     test_frame_packets.cpp  # P1 frame packets: publish freezes a frame's views and lighting, per-slot arenas, republish and recycle (offline)
     test_det_rng.cpp        # DETERMINISTIC-RNG-1: LCG kernel determinism (offline)
+    test_clock_text.cpp     # the date and time text gos_GetFormattedDate/Time return for explicit arguments (offline)
     test_arm_node_remap.cpp # arm-off weapon-node remap: valid node on the remaining body (named sim change)
     test_appearance_rng.cpp # the appearance-side random stream: replayable, in range, apart from the simulation's
     test_script_music.cpp   # the music state an ABL script sees: its own request on the scenario clock, never the device
@@ -225,6 +273,7 @@ add_executable(mc2_tests
     test_saved_objects_check.cpp  # SAVE-REJECT-1: object-packet run check of an in-mission save (offline)
     test_save_struct_zero.cpp  # SAVE-ZERO-1: MC2_SAVE_STRUCT zeroes struct padding on a dirty stack (offline)
     test_fit_number.cpp     # FIT-NUMBER-1: the FIT number readers shared with the editor keep the game's quirks
+    test_text_parser_ub.cpp # 775: FIT/CSV/component-row parsers: shift past type width, signed index, null array, unsigned decimal, truncated row
     test_save_pointer_pins.cpp  # SAVE-PTR-PIN-1: Gate closestObject and QueuedTacOrder marker are written as null (source pins)
     test_sim_identity.cpp   # SIM-IDENTITY-HASH-1: world-hash order/quantum kernel
     test_anim_binding_cache.cpp
@@ -239,12 +288,20 @@ add_executable(mc2_tests
     test_startup_work.cpp  # PC night startup: bounded dedup, appearance noise, TGA scratch reuse
     test_hardpoint.cpp        # HARDPOINT-ID-SCHEMA-1: HardpointId join key + weapon-tag/damage-location link (offline)
     test_armor_alloc.cpp
+    test_target_move_row.cpp
     test_mechlab_loc_layout.cpp  # MECHLAB-LOC-1: location-view rect table (draw == hit at 800x600/1080p/4K) + refusal reasons (offline)
     test_logistics_save_version.cpp  # MECHLAB-LOC-1: save version 10005 + variant chassis key boundary for revised layouts (offline)
+    test_special_area_packets.cpp  # SAVE-SPECIAL-AREA-PACKETS-1216: special-area count/footprint packet validation (offline, header-only mclib/special_area_packets.h)
+    test_logistics_var_codec.cpp  # SAVE-VARIANT-LENGTH-BOUNDS: .var decoder length validation + VariantCount cap (offline)
+    test_logistics_var_encode.cpp  # SAVE-VAR-STAGED-ENCODE-1216: checked .var encode + staged replace keeps the old file on failure (offline)
+    test_logistics_component_cap.cpp  # HUNT-027 01: vehicle FIT loader component cap 54 (offline)
+    test_logistics_ui_ub_guards.cpp  # HIGH-1219: logistics UI UB guards (fixed arrays vs counts, uninitialised buffers, signed sentinel) (offline)
     test_package_chassis.cpp  # BT2018-FIRST-CLASS P3/P7: package chassis regions/mounts/payload + type-number allocation (offline)
+    test_astra_purchase_pilot_flows.cpp  # Astra HIGH 12-19: purchase cancel colors/balance, rules-switch scratch save, vehicle pilot removal, pilot review skip/promotion, career cache (source-slice pins)
     test_purchase_catalog.cpp
     test_inventory_restore.cpp  # GULAG-SAVE-1: saved inventory mechs restore by chassis stem, fall back to stock loadout, never vanish silently
     test_dropweight_rules.cpp
+    test_mod_clip_fields.cpp  # MODDING-12.1: WalkClip/IdleClip gesture binding + name rules (offline)
     test_mech_clip_state.cpp  # BT2018-FIRST-CLASS P9: imported-mech clip state machine + stride matching (offline)
     test_mech_wreck.cpp
     test_getweaponnode_adapter.cpp  # GETWEAPONNODE-HARDPOINT-ADAPTER-1: chooseWeaponNode() authoritative-with-fallback (offline)
@@ -269,7 +326,10 @@ add_executable(mc2_tests
     test_equipment_id_alias.cpp   # LOADOUT-EQUIPMENT-ID-ALIAS-1 (E5): resolveLoadoutEquipmentRef qualified/numeric/not-found/needs-widen (offline)
     test_fire_executor_registry.cpp  # FIRE-EXECUTOR-REGISTRY-1 (E7): bind/isBound/entryFor/resolve + stock executor set + classify unset/unbound (offline)
     test_missile_model_core.cpp  # missile salvo render-only presentation core (launcher map, ASE cut, poses)
+    test_missile_salvo_gpu.cpp  # SHADERIZE-00: GPU salvo records + per-thread decomposition bit-exact vs the core (header-only)
     test_impact_decals.cpp  # weapon impact decals: event->recipe mapping, count budget, merge/fade/heat, anchors, GPU box, atlas
+    test_cockpit_glb.cpp  # ENGINE-ARCH-02.4 cockpit interior reader: draw order (glass last), baked transforms, attach bone, refusals, tonnage->kit
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/cockpit_glb.cpp
     test_weapon_presentation_resolve.cpp  # ONE-WEAPON-PRESENTATION-PROOF-1 (E8): pure OnFire/OnMuzzleFlash data-vs-legacy effect-id resolution + asset->id parse (offline)
     test_unit_source_flip.cpp  # UNIT-SOURCE-FLIP-SWITCH-1: MC2_UNIT_DEFINITION_SOURCE gate parse + variant-slug + generated-token facet apply (offline)
     test_equipment_source_flip.cpp  # EQUIPMENT-SOURCE-FLIP-SWITCH-1: MC2_EQUIPMENT_DEFINITION_SOURCE gate parse + range-bucket->ordinal + per-field overlay fallback (offline)
@@ -278,8 +338,14 @@ add_executable(mc2_tests
     test_vulkan_layout_chain.cpp  # VULKAN-LAYOUT-CHAIN-VALIDATOR-2: sampled-image layout-chain coverage/producer (offline)
     test_subgraph_contiguity.cpp  # SUBGRAPH-CONTIGUITY-GUARD-1: postprocess sub-pass contiguity rule (offline)
     test_file_inifile.cpp   # MINIMAL-VIABLE-HARNESS-1: real file/inifile/packet stack, game-free
+    test_save_staged.cpp    # staged save: failed create/write/close/replace keeps the previous file; File write latch (offline)
+    test_autosave_slots.cpp  # OPT-10: rotating autosave slots, staged-write failure keeps older slots, trigger decisions (offline)
+    ${MC2_WORKTREE_ROOT}/code/autosave.cpp
+    test_durable_replace.cpp  # save replace: flush scratch before the move, bounded retry on sharing violation (offline)
+    test_menu_save_staged.cpp  # campaign menu save seam: a close-time failure must not replace the previous save (offline)
     ${MC2_WORKTREE_ROOT}/mclib/ablfile.cpp
     test_file_family_contract.cpp   # step 4 B3.0: the File family's name/child/buffer contract before B3.1
+    test_file_io_bounds.cpp     # Astra HIGH 1219: positioned write seek/bounds/cursor, borrowed-image close, FST truncated count + readFast capacity
     test_pak_read_exact.cpp     # step 4 B4.1: mc2::pak::readExact, the size-checked packet read of the move maps (malformed pak rejected with one log line)
     test_tga_scratch.cpp        # step 4 B4.2a: the whole-file read and the TGA body-size check of the terrain texture loaders
     test_terrain_overlay_tiles.cpp  # overlay-load-used-tiles-1: used-tile derivation of the overlay loader
@@ -292,11 +358,13 @@ add_executable(mc2_tests
     test_prewarm.cpp
     test_deferred_steps.cpp # startup: deferred logistics-screen build (sliced behind the movie, finished at every entry point)
     test_memorystream.cpp   # Stuff::MemoryStream::ReadBytes bounds check (truncated mod .fx)
+    test_stuff_bounds.cpp   # mclib stuff/msl bounds batch: MString read, MemoryStream write/rewind/SetPointer, ASE line scan, frame clamp
     test_objective_text.cpp # objective text reader/writer + boolean flag table (step 4 B1.1)
     test_objective_script_bridge.cpp # MC1 port: script-held objective flag id + ABL status mapping
     test_score_sort_ties.cpp    # step 4 B2.4: the CRT qsort tie table recorded from the old SortList (golden/sortlist_ties.h) against the new rule
     test_score_sort.cpp         # step 4 B2.4: mc2::sort_scored, the ordering rule that replaces SortList (SS1-SS7)
     test_pqueue_contract.cpp    # step 4 B2.0/B2.5: the open list (mc2::OpenHeap) against the 2000 golden scripts of the removed PriorityQueue (golden/pqueue_golden.h)
+    test_dropdown_rect_count.cpp # drop list / combo box Rectcount clamp (gui/rect_count_clamp.h)
     test_gui_bridge.cpp     # widget text bridge: setText / setEntry overload resolution (compile-time, step 4 B1)
     test_ui_script.cpp
     test_game_editor_input.cpp  # in-exe editor viewport wheel guard + exit-confirm rule
@@ -323,6 +391,7 @@ add_executable(mc2_tests
     test_mod_regressions.cpp # quick synthetic regressions; no installed mods or game required
     ${MC2_WORKTREE_ROOT}/mclib/model_override_registry.cpp
     test_vfs_content_digest.cpp  # container plan M1: SourceRecord authority rank + content digest (same-size edit, mod order, FST registration order)
+    test_vfs_shared_pack.cpp  # deploy content sharing: .release-shared units mount per mod beside mod.mc2pak
     test_pak_default.cpp    # pak-default carry: digest memo, missing FST absent, LookupArchivePath/ReadArchiveBytes pak probes
     test_pilot_profile_preserve.cpp  # PILOT-PROFILE-PRESERVE-1: editor Profile save decision kernel (offline)
     test_pilot_pick.cpp  # getBestPilot out-of-pool kernel (offline)
@@ -330,11 +399,15 @@ add_executable(mc2_tests
     test_ui_defs_lockstep.cpp  # UI-DEFS-LOCKSTEP-HARDEN-1: defs/ui package version + zero-element/zero-draw fail-soft (offline)
     test_hud_tab_registry.cpp  # HUD-IMGUI slice C: tab registry order/cycle invariants (offline)
     test_objectives_panel.cpp
+    test_gos_debug_keys.cpp  # gameos_graphics_debug.cpp draw-call stepping keys (clean-room pins)
     test_input_capture_policy.cpp  # I3: pure input capture/focus/modal policy + press/release edge kernel (offline)
+    test_gamepad_map.cpp  # OPT-14: pad response curve, default bindings, virtual-pad hotplug/poll (offline)
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/gos_gamepad.cpp
     test_infowindow_model.cpp  # HUD-IMGUI slice D: info-window component aggregation kernel (offline)
     test_terrain_material.cpp  # TERRAIN-MATERIAL-SINGLE-SOURCE: terrain type -> material table (type 20 = Concrete)
     test_terrain_normal_load.cpp
     test_sim_tick_clock.cpp  # R1: the fixed 30 Hz sim tick accumulator (frame-rate independence, game-speed scaling)
+    test_waypoint_latch.cpp  # ACCESS-04: waypoint key tap-latch (WaypointToggle), stock behaviour when off (header-only code/waypoint_latch.h)
     test_mc2log.cpp         # LOGGING-FACADE-P0: mc2::log facade (level gate, vformat fail-soft, MC2_EVENT bytes, MC2_LOG spec)
     test_player_log.cpp
     test_mc2fmt.cpp         # STEP3-LOGGING-B0: mc2fmt.h to_buf/to_buf_n/safe/as_* vs snprintf (offline)
@@ -348,6 +421,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/texture_decode.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils/Image.cpp     # the TGA / PNG decoders texture_decode wraps (WIC for PNG)
     "${MC2_WORKTREE_ROOT}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
+    test_terrain_packet_side.cpp  # Terrain::init exact-square packet check
     test_terrain_field_store.cpp  # the CPU terrain fields both backends draw from (no GL)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_field_store.cpp
     test_terrain_surface_asset.cpp
@@ -360,17 +434,25 @@ add_executable(mc2_tests
     test_shadow_mask_asset.cpp  # the shadow mask cook: header/payload validation, BC4 block packing, cold/warm/changed/healed cache
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/shadow_mask_asset.cpp
     test_terrain_surface_cook.cpp
+    test_terrain_gi.cpp
+    ${MC2_WORKTREE_ROOT}/tools/terrain_cook/terrain_gi.cpp
     test_terrain_forest_mask.cpp  # tree-canopy density splat for the forest-floor layer; header-only (terrain_forest_mask.h)
     test_terrain_lod_rules.cpp  # stitch stride pairs crack-free, cull z range; header-only (mclib/terrain_lod_rules.h)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_surface_cook.cpp
     test_vk_render_pass_timer.cpp  # VK pass timer tick math (counter wrap, valid bits); header-only, no Vulkan
+    test_terrain_skirt_edges.cpp  # skirt N/S/W/E strips lie on their own patch border; slices vulkan_terrain_island_island.cpp
     test_vk_island_fail_policy.cpp  # VK island init failure -> wait/retry/degrade/fatal; header-only, no Vulkan
     test_vk_desc_write_cache.cpp  # descriptor-write cache key (skip, key change, epoch bump, invalidate); header-only, no Vulkan
+    test_vk_pipeline_warm_checks.cpp  # pipeline warm-up manifest checks: SPIR-V header scan bounds, compute stage shape; header-only, no Vulkan
+    test_shadow_draw_plan.cpp  # shadow draw ring chunk growth and indirect count split; header-only, no Vulkan
+    test_terrain_overlay_ring.cpp  # overlay ring-growth skip predicate; header-only, no Vulkan
+    test_shadow_instance_box.cpp  # shadow bake instance bounds; header-only
     test_vk_mech_skin_chunks.cpp  # mech skin job chunking covers every vertex once, unchunked fallback; header-only, no Vulkan
     test_vk_desc_pool_chain.cpp  # chained descriptor pools past the 192/480/64 caps, injected pool errors, stable chain on reset; header-only, no Vulkan
     test_vk_rt_caps.cpp  # RT tier selection + [VK_RT v1] line from faked caps; header-only, no Vulkan
     test_vk_ext_tier.cpp  # optional extension tier selection + [VK_EXT v1] line from faked caps; header-only, no Vulkan
     test_vk_rt_layout.cpp  # RT AS storage/scratch math, build barrier chain, SBT layout; header-only, no Vulkan
+    test_rt_ray_census.cpp  # PERF-52 ray census: counter layout + window log line (rt_ray_census.h); header-only, no Vulkan
     test_vk_rt_scene.cpp  # RT scene records/keys, prop transform, terrain surface chunks, packet rebase; no Vulkan
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/vk_rt_scene_math.cpp
     test_debug_line_project.cpp  # debug overlay segment projection; header-only
@@ -448,6 +530,13 @@ add_executable(mc2_tests
     # Disk-only: archive/mod resolution lives above this layer.
     test_gos_file_stream.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_fileio.cpp
+
+    # gameos safety batch: failed-open stream, indexed-tri check, glyph header validation.
+    test_gameos_safety.cpp
+    test_gos_texture_state.cpp  # INFRA-06.2 S15: gosTexture state contract
+    # Astra HIGH 12-19: BMP/TGA loader, font metric overflow, TGA encode for textures::save.
+    test_image_font_loaders.cpp
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/gos_font.cpp
 )
 mc2_link_gate(mc2_tests)
 add_dependencies(mc2_tests mc2_bv_calibration)
@@ -609,6 +698,24 @@ endif()
 # render_contract.cpp reads its gates through the typed registry.
 mc2_link_gate(test_render_contract_3)
 
+# GameOS debug entry points: standalone binary (own main) so the debugger text sink can be captured.
+add_executable(test_gameos_debugging
+    test_gameos_debugging.cpp
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_debugging.cpp
+)
+target_include_directories(test_gameos_debugging PRIVATE
+    ${MC2_WORKTREE_ROOT}
+    ${MC2_WORKTREE_ROOT}/mclib
+    ${MC2_WORKTREE_ROOT}/GameOS
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils
+    ${MC2_WORKTREE_ROOT}/GameOS/include
+    ${MC2_WORKTREE_ROOT}/3rdparty/include
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_compile_definitions(test_gameos_debugging PRIVATE _CRT_SECURE_NO_WARNINGS
+    $<$<PLATFORM_ID:Windows>:PLATFORM_WINDOWS> USE_ASSEMBLER_CODE=0)
+
 # UNIT-MODLINT-CLI-1 (Phase-3 slice 3): the offline modder validator CLI.
 # Standalone binary that reads a unit facts-JSON, runs the AUTHORITATIVE pure
 # validateUnitDefinition() (single source of truth, shared with mc2_tests + the
@@ -644,7 +751,12 @@ target_sources(mc2_tests PRIVATE
     test_render_pass_table_harness.cpp
     test_logistics_csv_harness.cpp
     test_bounded_text.cpp
+    test_mech_load_bounds.cpp
+    test_caption_queue.cpp  # ACCESS-13: caption queue order, reading time, bounded waiting list (offline, header-only code/caption_queue.h)
+    test_radio_captions.cpp  # ACCESS-01: one caption line per radio call, speaker label, HUD box placement (header-only code/radio_captions.h)
+    test_mission_init_caps.cpp
     test_camera_frustum_harness.cpp
+    test_alert_pings.cpp  # ACCESS-06: tactical-map alert pings for calls for help: which calls, life, pulse, bound (header-only code/alert_pings.h)
     test_mech_texname_harness.cpp
     test_icon_atlas_harness.cpp
     test_timing_math_harness.cpp
@@ -722,12 +834,14 @@ target_sources(mc2_tests PRIVATE
     test_object_value_codec.cpp
     ${MC2_WORKTREE_ROOT}/code/save_sections.cpp
     test_abl_outarrays.cpp
+    test_abl_bounds.cpp  # ABL capacity checks: array counts, local sum, eternal/library tables, restore quarantine, STOP formats
 )
 target_sources(mc2_tests PRIVATE test_editor_mission_reader.cpp)
 target_sources(mc2_tests PRIVATE test_editor_bounds.cpp)  # EDITOR-PLAYTEST-1213 043-C1/C2 041-C4/C5 bounded-copy kernels
 target_sources(mc2_tests PRIVATE test_playtest_bridge.cpp)  # EDITOR-PLAYTEST-1213 043-C4: playtest bridge never overwrites stock missions
 target_sources(mc2_tests PRIVATE test_combat_retirement.cpp)
 target_sources(mc2_tests PRIVATE test_brain_memory_limits.cpp)
+target_sources(mc2_tests PRIVATE test_gos_vec.cpp ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils/vec.cpp)  # INFRA-06.2 S7: vec/mat math pins + the clean-room implementation
 include("${MC2_WORKTREE_ROOT}/tools/vfx_oracle/CMakeLists.txt")
 target_sources(vfx_lifecycle_tests PRIVATE test_vfx_frozen_clouds.cpp)
 target_sources(vfx_lifecycle_tests PRIVATE
@@ -884,6 +998,10 @@ foreach(viewport IN LISTS camera_viewports)
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/camera_viewports.inc" CONTENT "${camera_viewport_checks}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/mclib/camera.h")
+# Terrain skirt edges: N/S/W/E strips must lie on the matching patch border (not transposed).
+mc2_height_slice(terrain_skirt_edges GameOS/gameos/vulkan_terrain_island_island.cpp
+    "    // Mirrors GL's buildEdge lambda (" "    if (skirtVerts.empty() || skirtIdx.empty()) return nullptr;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_skirt_edges.inc" CONTENT "${terrain_skirt_edges}")
 mc2_height_slice(control_gui_region code/controlgui.cpp
     "bool ControlGui::inRegion(" "void ControlGui::addMover")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/control_gui_region.inc" CONTENT "${control_gui_region}")
@@ -945,6 +1063,7 @@ mc2_height_slice(layout_stock_mounts code/logisticsvariant.cpp
     "omniMech = mc2pkg::stockOmniMech(authoredName);" "if (!stockMountsKnown)")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_stock_mounts.inc" CONTENT "${layout_stock_mounts}")
 set_source_files_properties(test_results_ui_canvas.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_RESULTS_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
+set_source_files_properties(test_canon_variants.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_CANON_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_chassis_layout.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
     COMPILE_DEFINITIONS "MC2_LAYOUT_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
@@ -960,10 +1079,17 @@ mc2_height_slice(prop_lod_forget GameOS/gameos/gos_static_prop_batcher_shadow.cp
     "static uint64_t propLodKey(" "void mc2_static_prop_retype_far_tier(")
 mc2_height_slice(prop_lod_unload GameOS/gameos/gos_static_prop_batcher_mapload.cpp
     "void GpuStaticPropBatcher::onMapUnload()" "//\n// Packet enumeration:")
-foreach(part range register invalidate store forget unload)
+mc2_height_slice(prop_lod_publish GameOS/gameos/gos_static_prop_batcher_mapload.cpp
+    "// Publishes a LOD group" "// Publish end.")
+foreach(part range register invalidate store forget unload publish)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_lod_${part}.inc" CONTENT "${prop_lod_${part}}")
 endforeach()
+set_source_files_properties(test_prop_lod_evaluation.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 set_source_files_properties(test_prop_lod_state.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(prop_lod_retype GameOS/gameos/gos_static_prop_batcher_shadow.cpp
+    "void mc2_static_prop_retype_far_tier(" "bool mc2_static_prop_has_gpu_tree_lods")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/prop_lod_retype.inc" CONTENT "${prop_lod_retype}")
+set_source_files_properties(test_prop_lod_retype.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(carbon_leg_armor code/mech.cpp "\t\tcurLeg =" "\n\t\tarmorEffect = armorHead")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/carbon_leg_armor.inc" CONTENT "${carbon_leg_armor}")
 mc2_height_slice(carbon_difficulty code/mover_attack.cpp "\tif (!MPlayer && (getCommanderId()" "\n\tfloat distanceToTarget")
@@ -1011,6 +1137,10 @@ set_source_files_properties(test_hud_frame.cpp PROPERTIES INCLUDE_DIRECTORIES "$
 mc2_height_slice(objectives_canvas GameOS/gameos/gameos_graphics_params.cpp
     "static bool computeUiCanvas16x9(" "bool __stdcall gos_ComputeUiCanvasBox(")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objectives_canvas.inc" CONTENT "${objectives_canvas}")
+file(READ "${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_graphics_debug.cpp" debug_keys_source)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/debug_keys.inc" CONTENT "${debug_keys_source}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_graphics_debug.cpp")
+set_source_files_properties(test_gos_debug_keys.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(camera_screen_xy mclib/camera.h
     "float rhw = 1.0f;" "screen.w = fabs(rhw);")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/camera_screen_xy.inc" CONTENT "${camera_screen_xy}")
@@ -1054,6 +1184,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/import_job.inc" CONTENT "${imp
 mc2_height_slice(variant_dialog_instance code/logisticsdialog.cpp
     "LogisticsVariantDialog::LogisticsVariantDialog(" "// The variant name lives in the v2 page edit box")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/variant_dialog_instance.inc" CONTENT "${variant_dialog_instance}")
+target_sources(mc2_tests PRIVATE test_movie_skip_gate.cpp)
 target_sources(mc2_tests PRIVATE test_logistics_ui.cpp)
 set_source_files_properties(test_logistics_ui.cpp "${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp" PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(preview_panel_guard code/simplecamera.cpp
@@ -1081,6 +1212,16 @@ mc2_height_slice(terrain_light_stage GameOS/gameos/vulkan_terrain_island_run.cpp
     "bool stage_light_pool(" "// Fill one TerrainFrameUBO")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_light_stage.inc" CONTENT "${terrain_light_stage}")
 target_sources(mc2_tests PRIVATE test_light_list_recovery.cpp)
+mc2_height_slice(froxel_shaft_cone GameOS/gameos/vulkan_post_fog_native.cpp
+    "struct ShaftCone {" "struct FroxelParams {")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/froxel_shaft_cone.inc" CONTENT "${froxel_shaft_cone}")
+mc2_height_slice(froxel_tile_mask GameOS/gameos/vulkan_post_fog_native.cpp
+    "constexpr int kShaftTilePx" "// The coned pool lights whose reach meets the view")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/froxel_tile_mask.inc" CONTENT "${froxel_tile_mask}")
+target_sources(mc2_tests PRIVATE test_froxel_tile_mask.cpp)
+set_source_files_properties(test_froxel_tile_mask.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
+    COMPILE_DEFINITIONS "MC2_FROXEL_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_light_list_recovery.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 if(TARGET glm::glm)
     mc2_height_slice(height_index mclib/mapdata.cpp
@@ -1097,12 +1238,28 @@ if(TARGET glm::glm)
         CONTENT "${height_valid}")
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_height_runtime.inc"
         CONTENT "${height_runtime}")
+    mc2_height_slice(angle_query_a mclib/mapdata.cpp
+        "float MapData::terrainAngle (" "float MapData::terrainLight (")
+    mc2_height_slice(angle_query_b mclib/mapdata.cpp
+        "glm::vec3 MapData::terrainNormal (" "//--- CPU-side terrain displacement helpers")
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_angle_queries.inc"
+        CONTENT "${angle_query_a}
+${angle_query_b}")
+    target_sources(mc2_tests PRIVATE test_terrain_angle_cache.cpp)
+    set_source_files_properties(test_terrain_angle_cache.cpp PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
+        COMPILE_OPTIONS "$<$<BOOL:${MSVC}>:/fp:precise>")
     target_sources(mc2_tests PRIVATE test_terrain_height_compat.cpp)
     set_source_files_properties(test_terrain_height_compat.cpp PROPERTIES
         INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
         COMPILE_OPTIONS "$<$<BOOL:${MSVC}>:/fp:precise>")
 endif()
 
+mc2_height_slice(water_depth_slice mclib/mapdata.cpp
+    "long lowElevation = 255;" "float MapData::getTopLeftElevation")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/water_depth_slice.inc" CONTENT "${water_depth_slice}")
+target_sources(mc2_tests PRIVATE test_water_depth.cpp)
+set_source_files_properties(test_water_depth.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_tgl_registry.cpp)
 target_sources(mc2_tests PRIVATE test_content_error.cpp ${MC2_WORKTREE_ROOT}/mclib/content_error.cpp)
 
@@ -1145,6 +1302,17 @@ mc2_height_slice(tree_recovery_gate mclib/bdactor_render.cpp
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tree_recovery_gate.inc" CONTENT "${tree_recovery_gate}")
 target_sources(mc2_tests PRIVATE test_tree_bake_recovery.cpp)
 set_source_files_properties(test_tree_bake_recovery.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+# Astra HIGH 12-19: the real source text of each fixed block, compiled against a fake context (test_astra_high_1219.cpp).
+mc2_height_slice(astra_mech_desc GameOS/gameos/vulkan_shadow_mech_casters.cpp
+    "    const VkBuffer oldInst = instBuf_[parity].get(), oldBone = boneBuf_[parity].get();" "    { ZoneScopedN(\"MechStage.BoneUpload\")")
+mc2_height_slice(astra_pool_retire GameOS/gameos/vulkan_terrain_island_run.cpp
+    "    // A reload reuses the parked island:" "    if (!s->colorRes || !s->normalRes || !s->depthRes) return;")
+mc2_height_slice(astra_tree_lod mclib/bdactor_tree.cpp
+    "	if (_wantLOD != activeLOD) {" "		if (!staticReg[activeLOD].registered)\n			needsFullBakeNextFrame = true;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/astra_mech_desc.inc" CONTENT "${astra_mech_desc}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/astra_pool_retire.inc" CONTENT "${astra_pool_retire}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/astra_tree_lod.inc" CONTENT "${astra_tree_lod}")
+set_source_files_properties(test_astra_high_1219.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(terrain_anim_access mclib/appear.h "    mc2::sim::UnitAnimState& unitAnim(" "    auto simulationAnimation()")
 mc2_height_slice(terrain_tick mclib/bdactor_update.cpp "    if (!simPresentationPass || !simulationOwned()) {" "        if (simulationOwned() || mc2::overlap::onSimWorker())")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_anim_access.inc" CONTENT "${terrain_anim_access}")
@@ -1153,7 +1321,7 @@ mc2_height_slice(terrain_gesture_status mclib/bdactor.cpp "\t// Check if object 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_gesture_status.inc" CONTENT "${terrain_gesture_status}")
 set_source_files_properties(test_terrain_dirty_queue.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Header-only economy rule helpers (code/economy_rules.h); before the selected-tier snapshot below so `--only` can select it.
-target_sources(mc2_tests PRIVATE test_pilot_camera.cpp test_pilot_drive_core.cpp test_pilot_weapon_groups.cpp test_pilot_targeting.cpp test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp test_wasd_layout.cpp)
+target_sources(mc2_tests PRIVATE test_mission_results_gate.cpp test_pilot_camera.cpp test_pilot_drive_core.cpp test_static_footprint.cpp test_lod_pop_census.cpp test_pilot_weapon_groups.cpp test_pilot_targeting.cpp test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp test_wasd_layout.cpp)
 
 # Campaign supply and vehicle salvage seams: verbatim slices of the production decisions (regenerated on source change); the
 # test's doubles supply only the logistics inventory.
@@ -1170,6 +1338,7 @@ target_sources(mc2_tests PRIVATE test_campaign_supply_seam.cpp)
 # Campaign guards: LogisticsMissionInfo init rejection and null-groups accessors (the class TUs, game-free).
 target_sources(mc2_tests PRIVATE
     test_dropweight_save.cpp
+    test_campaign_load_state.cpp  # Astra HIGH 12-19 #63 #64 #65 #147 #47 #48: campaign load restores selection, balance, completions, awards
     test_logistics_mission_info_guards.cpp
     test_game_rules.cpp
     ${MC2_WORKTREE_ROOT}/code/logisticsmissioninfo.cpp
@@ -1284,3 +1453,16 @@ if(MC2_UNIT_ONLY_SOURCES)
 endif()
 
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
+
+target_sources(mc2_tests PRIVATE test_brain_value_count.cpp)
+
+# PERF-54: exercise the production pure predicate and depth recipe overrides offline.
+mc2_height_slice(terrain_prepass_predicate GameOS/gameos/vulkan_terrain_island_internal.h
+    "constexpr bool terrainPrepassActive(" "struct TerrainPipelineRecipe {")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_prepass_predicate.inc" CONTENT "${terrain_prepass_predicate}")
+mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_island.cpp
+    "    if (r.depthOnly) {" "    unsigned n = 0;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")
+target_sources(mc2_tests PRIVATE test_terrain_depth_prepass.cpp)
+set_source_files_properties(test_terrain_depth_prepass.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+set_source_files_properties(test_terrain_skirt_edges.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")

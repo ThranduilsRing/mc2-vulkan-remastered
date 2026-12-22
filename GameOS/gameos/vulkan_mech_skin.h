@@ -66,7 +66,14 @@ public:
     // destination copy (maybe write-combined: only flag words are written); flagged ones get kMechRenderFlagPreskinned there. `vboVertices` is the vertex count of the bind-pose VBO. Afterwards active() says whether record() has work.
     void plan(uint32_t slot, std::span<const Mc2MechDrawRun> runs, std::span<const uint8_t> srcInstances, std::span<uint8_t> instances, uint64_t vboVertices);
     bool active() const noexcept { return active_; }
-    void cancel() noexcept { active_ = false; }   // a frame that stops before plan() must not draw last frame regions
+    void cancel() noexcept { active_ = false; pullFrame_ = false; }   // a frame that stops before plan() must not draw last frame regions
+
+    // SHADERIZE-03 (gate MC2_MECH_VERTEX_PULL, default off): the island's depth and colour passes read a PRESKINNED instance's region in the vertex
+    // shader (set 3 of shaders/vulkan/include/mech_vertex_pull_vk.slang: skinned words, an R16G16_SNORM texel view of them, and a per-instance-record
+    // vertex delta) while the bind-pose VBO stays bound, so a run is ONE instanced draw however many of its instances are skinned. Call once after
+    // init(), before the first plan(). False (logged) leaves pulling off: every consumer draws exactly as without the gate.
+    bool enableVertexPull(VkPhysicalDevice phys);
+    VkDescriptorSetLayout pullLayout() const noexcept { return pull_ ? pullDsl_.get() : VK_NULL_HANDLE; }
 
     // Records the dispatch and the compute -> vertex-input barrier into `cb` (outside any render pass). `bones` is the palette buffer with `boneRange` valid
     // from every dynamic offset and `boneOffset` the byte offset of this frame's palette.
@@ -88,9 +95,18 @@ public:
         bool active = false;
         uint32_t maxCount = 0, jobCount = 0;
         VkBuffer skinned = VK_NULL_HANDLE;
+        bool pull = false;                          // this frame's delta table and set 3 are written (enableVertexPull + a consistent plan)
+        VkDescriptorSet pullSet = VK_NULL_HANDLE;   // set 3 of the pull pipelines
         std::vector<uint32_t> runOff;
         std::vector<int32_t> dst;
         void recordDispatch(VkCommandBuffer cb, uint32_t boneOffset) const;
+        // The pull draw of one run: bind-pose VBO stays bound, baseVertex = the run's node range, one instanced draw. The pull VS swaps in each
+        // PRESKINNED instance's region through uSkinDelta[instance]; an unflagged neighbour blends its bones on the bind-pose stream as before.
+        template <class CountFn>
+        uint32_t drawRunPulled(const Mc2MechDrawRun& run, CountFn&& issue) const {
+            issue(run.instanceCount, run.instanceBase, run.baseVertex);
+            return 1;
+        }
         template <class CountFn>
         uint32_t drawRun(VkCommandBuffer cb, uint32_t r, const Mc2MechDrawRun& run, VkBuffer bindPoseVbo, VkBuffer& boundVertexBuffer, CountFn&& issue) const {
             const int32_t* d = active && r + 1 < runOff.size() ? dst.data() + runOff[r] : nullptr;
@@ -121,6 +137,7 @@ private:
     using Job = MechSkinJob;   // vk_mech_skin_chunks.h
 
     bool ensure(uint32_t slot, uint64_t vertices, uint64_t jobs);
+    bool planPull(uint32_t slot, std::span<const Mc2MechDrawRun> runs, uint32_t instanceCount);
 
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = nullptr;
@@ -144,6 +161,20 @@ private:
     ComputePipeline pipe_;
     ComputeSets sets_;
     DescWriteStamp stamps_[kMaxFramesInFlight][4];  // per slot, per binding 0..3: skip a write whose buffer/range the set already holds
+
+    // SHADERIZE-03 vertex pull (enableVertexPull). Per slot like the skinned buffer: written only after the slot's previous submit retired.
+    bool pull_ = false;
+    VkBufferUsageFlags pullUsage_ = 0;  // UNIFORM_TEXEL_BUFFER on the skinned buffers (kept apart from extraUsage_, which setRayInput overwrites)
+    bool pullFrame_ = false;
+    std::vector<int32_t> delta_;       // per instance record: skinned vertex - bind-pose vertex (0 for an unflagged record; the VS ignores it)
+    std::vector<uint8_t> deltaSet_;
+    uint64_t deltaCap_[kMaxFramesInFlight] = {};
+    OwnedBuffer deltaBuf_[kMaxFramesInFlight];
+    OwnedBufferView snormView_[kMaxFramesInFlight];  // R16G16_SNORM over skinned_[slot]; reset whenever ensure() replaces that buffer
+    VkBuffer pullHeld_[kMaxFramesInFlight][2] = {};  // the skinned / delta buffers set 3 of the slot holds (skip unchanged writes)
+    OwnedDescriptorSetLayout pullDsl_;
+    OwnedDescriptorPool pullPool_;
+    VkDescriptorSet pullSets_[kMaxFramesInFlight] = {};
 };
 
 }  // namespace mc2vk

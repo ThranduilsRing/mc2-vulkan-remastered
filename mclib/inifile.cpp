@@ -13,13 +13,8 @@
 
 #include "inifile_internal.h"
 #include "mc2fmt.h"
-
-//#else
-//#include<assert.h>
-//#define gosASSERT assert
-//#define gos_Malloc malloc
-//#define gos_Free free
-//#endif
+#include <cstdint>
+#include <cstring>
 
 //---------------------------------------------------------------------------
 // Static Globals
@@ -248,108 +243,27 @@ double FitIniFile::textToDouble (mc2::czstring num)
 	return(result);
 }
 
-// sebi: this is baaaad I know just dumb copy paste, maybe later do template version
-//---------------------------------------------------------------------------
-int FitIniFile::textToInt (mc2::czstring num)
-{
-	int result = 0;
-	
-	//------------------------------------
-	// Check if Hex Number
-	char *hexOffset = const_cast<char *>(strstr(num,"0x"));
-	if (hexOffset == nullptr)
-	{
-		result = atoi(num);
-	}
-	else
-	{
-		hexOffset += 2;
-		int numDigits = static_cast<int>(strlen(hexOffset)-1);
-		for (int i=0; i<=numDigits; i++)
-		{
-			if (!isalnum(hexOffset[i]) || (isalpha(hexOffset[i]) && toupper(hexOffset[i]) > 'F'))
-			{
-				hexOffset[i] = 0;	// we've reach a "wrong" character. Either start of a comment or something illegal. Either way, stop evaluation here.
-				break;
-			}
-		}
-		numDigits = static_cast<int>(strlen(hexOffset)-1);
-		int power = 0;
-		for (int count = numDigits;count >= 0;count--,power++)
-		{
-			unsigned char currentDigit = toupper(hexOffset[count]);
-			
-			if (currentDigit >= 'A' && currentDigit <= 'F')
-			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
-			}
-			else if (currentDigit >= '0' && currentDigit <= '9')
-			{
-				result += (currentDigit - '0')<<(4*power);
-			}
-			else
-			{
-				//---------------------------------------------------------
-				// There is a digit in here I don't understand.  Return 0.
-				result = 0;
-				break;
-			}
-		}
-	}
+int FitIniFile::textToInt(mc2::czstring text) { return static_cast<int>(textToLong(text)); }
 
-	
-	return(result);
-}
-//---------------------------------------------------------------------------
-long FitIniFile::textToLong (mc2::czstring num)
+long FitIniFile::textToLong(mc2::czstring num)
 {
-	long result = 0;
-	
-	//------------------------------------
-	// Check if Hex Number
-	char *hexOffset = const_cast<char *>(strstr(num,"0x"));
-	if (hexOffset == nullptr)
-	{
-		result = atol(num);
-	}
-	else
-	{
-		hexOffset += 2;
-		int numDigits = static_cast<int>(strlen(hexOffset)-1);
-		for (int i=0; i<=numDigits; i++)
-		{
-			if (!isalnum(hexOffset[i]) || (isalpha(hexOffset[i]) && toupper(hexOffset[i]) > 'F'))
-			{
-				hexOffset[i] = 0;	// we've reach a "wrong" character. Either start of a comment or something illegal. Either way, stop evaluation here.
-				break;
-			}
-		}
-		numDigits = static_cast<int>(strlen(hexOffset)-1);
-		int power = 0;
-		for (int count = numDigits;count >= 0;count--,power++)
-		{
-			unsigned char currentDigit = toupper(hexOffset[count]);
-			
-			if (currentDigit >= 'A' && currentDigit <= 'F')
-			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
-			}
-			else if (currentDigit >= '0' && currentDigit <= '9')
-			{
-				result += (currentDigit - '0')<<(4*power);
-			}
-			else
-			{
-				//---------------------------------------------------------
-				// There is a digit in here I don't understand.  Return 0.
-				result = 0;
-				break;
-			}
-		}
-	}
+	const char* hex = std::strstr(num, "0x");
+	if (hex == nullptr)
+		return std::atol(num);
 
-	
-	return(result);
+	// FIT long values occupy 32 bits even on hosts with a wider C++ long.
+	uint32_t value = 0;
+	for (const char* digit = hex + 2; *digit; ++digit)
+	{
+		const int c = std::toupper(static_cast<unsigned char>(*digit));
+		if (c >= '0' && c <= '9')
+			value = (value << 4) | (c - '0');
+		else if (c >= 'A' && c <= 'F')
+			value = (value << 4) | (c - 'A' + 10);
+		else
+			break;
+	}
+	return static_cast<int32_t>(value);
 }
 
 
@@ -381,15 +295,17 @@ short FitIniFile::textToShort (mc2::czstring num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -433,15 +349,17 @@ char FitIniFile::textToChar (mc2::czstring num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -466,7 +384,7 @@ unsigned long FitIniFile::textToULong (mc2::czstring num)
 	char *hexOffset = const_cast<char *>(strstr(num,"0x"));
 	if (hexOffset == nullptr)
 	{
-		result = atol(num);
+		result = static_cast<unsigned long>(strtoll(num, nullptr, 10));	// atol clamps at LONG_MAX where long is 32 bits; negative text keeps wrapping
 	}
 	else
 	{
@@ -484,15 +402,17 @@ unsigned long FitIniFile::textToULong (mc2::czstring num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -536,15 +456,17 @@ unsigned short FitIniFile::textToUShort (mc2::czstring num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -588,15 +510,17 @@ unsigned char FitIniFile::textToUChar (mc2::czstring num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 			
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{
@@ -614,11 +538,11 @@ unsigned char FitIniFile::textToUChar (mc2::czstring num)
 //---------------------------------------------------------------------------
 bool FitIniFile::booleanToLong (mc2::czstring num)
 {
-char testChar = 0;
-	while (num[testChar] && isspace(num[testChar]))
+size_t testChar = 0;
+	while (num[testChar] && isspace(static_cast<unsigned char>(num[testChar])))
 		testChar++;
 
-	if ((toupper(num[testChar]) == 'F') || (toupper(num[testChar]) == '0'))
+	if ((toupper(static_cast<unsigned char>(num[testChar])) == 'F') || (toupper(static_cast<unsigned char>(num[testChar])) == '0'))
 		return FALSE;
 	else
 		return(TRUE);
@@ -713,15 +637,12 @@ long FitIniFile::byteToTextHex (char *result, byte num, unsigned long bufLen)
 //---------------------------------------------------------------------------
 long FitIniFile::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotLower)
 {
-	long result = File::open(fName,_mode,numChild, doNotLower);
-	if (result != NO_ERR)
-		return(result);
-		
-	seek(0);
+	const auto status = File::open(fName, _mode, numChild, doNotLower);
+	if (status != NO_ERR)
+		return status;
 
-	result = afterOpen();
-	
-	return(result);
+	seek(0);
+	return afterOpen();
 }
 
 //---------------------------------------------------------------------------
@@ -824,15 +745,12 @@ long FitIniFile::writeIdLong (std::string_view varName, long value)
 }
 
 //---------------------------------------------------------------------------
-long FitIniFile::writeIdShort (std::string_view varName, short value)
-{
-	char thisLine[255];
-	mc2::fmt::to_buf(thisLine, "s {} = {:d}\r\n", varName, mc2::fmt::as_i32(value));
-	
-	long result = write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
-	return(result);
+long FitIniFile::writeIdShort(std::string_view name, short value) {
+	char row[255];
+	mc2::fmt::to_buf(row, "s {} = {:d}\r\n", name, static_cast<int>(value));
+	const auto bytes = strlen(row);
+	return write(reinterpret_cast<MemoryPtr>(row), bytes);
 }
-
 //---------------------------------------------------------------------------
 long FitIniFile::writeIdChar (std::string_view varName, char value)
 {
@@ -894,11 +812,12 @@ long FitIniFile::writeIdString (mc2::czstring varName, mc2::czstring result)
 long FitIniFile::writeIdUShortArray (std::string_view varName, unsigned short *array, unsigned long numElements)
 {
 	char thisLine[255];
-	mc2::fmt::to_buf(thisLine, "us[{:d}] {} = {:d},", mc2::fmt::as_i32(numElements), varName, mc2::fmt::as_i32(array[0]));
-	
+	mc2::fmt::to_buf(thisLine, "us[{:d}] {} = ", mc2::fmt::as_i32(numElements), varName);
+
 	long bytesWritten = write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
 
-	for (long i=1;i<static_cast<long>(numElements);i++)
+	// array may be null when numElements is 0: touch elements only below numElements
+	for (long i=0;i<static_cast<long>(numElements);i++)
 	{
 		mc2::fmt::to_buf(thisLine, "{:d},", mc2::fmt::as_i32(array[i]));
 		bytesWritten += write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
@@ -913,11 +832,12 @@ long FitIniFile::writeIdUShortArray (std::string_view varName, unsigned short *a
 long FitIniFile::writeIdLongArray (std::string_view varName, long *array, unsigned long numElements)
 {
 	char thisLine[255];
-	mc2::fmt::to_buf(thisLine, "l[{:d}] {} = {:d},", mc2::fmt::as_i32(numElements), varName, mc2::fmt::as_i32(array[0]));
-	
+	mc2::fmt::to_buf(thisLine, "l[{:d}] {} = ", mc2::fmt::as_i32(numElements), varName);
+
 	long bytesWritten = write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
 
-	for (long i=1;i<static_cast<long>(numElements);i++)
+	// array may be null when numElements is 0: touch elements only below numElements
+	for (long i=0;i<static_cast<long>(numElements);i++)
 	{
 		mc2::fmt::to_buf(thisLine, "{:d},", mc2::fmt::as_i32(array[i]));
 		bytesWritten += write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
@@ -932,13 +852,17 @@ long FitIniFile::writeIdLongArray (std::string_view varName, long *array, unsign
 long FitIniFile::writeIdFloatArray (std::string_view varName, float *array, unsigned long numElements)
 {
 	char thisLine[255];
-	mc2::fmt::to_buf(thisLine, "f[{:d}] {} = {:.2f},", mc2::fmt::as_i32(numElements), varName, array[0]);
-	
+	mc2::fmt::to_buf(thisLine, "f[{:d}] {} = ", mc2::fmt::as_i32(numElements), varName);
+
 	long bytesWritten = write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
 
-	for (long i=1;i<static_cast<long>(numElements);i++)
+	// array may be null when numElements is 0: touch elements only below numElements
+	for (long i=0;i<static_cast<long>(numElements);i++)
 	{
-		mc2::fmt::to_buf(thisLine, " {:.2f},", array[i]);
+		if (i == 0)
+			mc2::fmt::to_buf(thisLine, "{:.2f},", array[i]);
+		else
+			mc2::fmt::to_buf(thisLine, " {:.2f},", array[i]);
 		bytesWritten += write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
 	}
 	mc2::fmt::to_buf(thisLine, "\r\n");
@@ -951,13 +875,17 @@ long FitIniFile::writeIdFloatArray (std::string_view varName, float *array, unsi
 long FitIniFile::writeIdUCharArray (std::string_view varName, unsigned char *array, unsigned long numElements)
 {
 	char thisLine[255];
-	mc2::fmt::to_buf(thisLine, "uc[{:d}] {} = {:d},", mc2::fmt::as_i32(numElements), varName, mc2::fmt::as_i32(array[0]));
-	
+	mc2::fmt::to_buf(thisLine, "uc[{:d}] {} = ", mc2::fmt::as_i32(numElements), varName);
+
 	long bytesWritten = write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
 
-	for (long i=1;i<static_cast<long>(numElements);i++)
+	// array may be null when numElements is 0: touch elements only below numElements
+	for (long i=0;i<static_cast<long>(numElements);i++)
 	{
-		mc2::fmt::to_buf(thisLine, " {:d},", mc2::fmt::as_i32(array[i]));
+		if (i == 0)
+			mc2::fmt::to_buf(thisLine, "{:d},", mc2::fmt::as_i32(array[i]));
+		else
+			mc2::fmt::to_buf(thisLine, " {:d},", mc2::fmt::as_i32(array[i]));
 		bytesWritten += write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
 	}
 	mc2::fmt::to_buf(thisLine, "\r\n");

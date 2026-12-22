@@ -2,7 +2,8 @@
 // Shared scene debug views (RenderCore::ViewMode -> EnvironmentUBO.debugView.x, see
 // RenderCore/EngineView.h sceneDebugShaderCode). 0 = lit: both helpers return their input
 // unchanged, so the default renders exactly as without a debug view. 5 = wireframe: lit shading,
-// the line-fill pipelines do the rest (RenderCore::ViewMode::Wireframe). Requires uEnv.
+// the line-fill pipelines do the rest (RenderCore::ViewMode::Wireframe). 6 = mech damage: lit; only
+// mech_tier1.frag.slang reacts (its albedo becomes the damage ramp). Requires uEnv.
 #ifndef DEBUG_VIEW_VK_GLSL
 #define DEBUG_VIEW_VK_GLSL
 // A shader that wants the helpers compiled out of its lit pipelines defines DV_ENABLED (a spec-constant test) before this include; the host

@@ -586,8 +586,7 @@ void aObject::removeChild(aObject* c)
 				// found the child, remove it and shift the rest of the children up
 				for (long sc = cc; sc < pNumberOfChildren - 1; sc++)
 					pChildren[sc] = pChildren[sc+1];
-				pChildren[pNumberOfChildren] = nullptr;
-				pNumberOfChildren--;
+				pChildren[--pNumberOfChildren] = nullptr;
 				c->setParent(nullptr);
 				return;
 			}

@@ -15,9 +15,9 @@ ENGINE_IMAGES = frozenset({"mc2.exe", "mc2-asan.exe", "mc2", "editrel.exe", "mis
 
 #: Where agents run their own games from (slot scratch, slot worktrees, lane installs). An engine whose image lives here is a LANE's
 #: process, never the owner's: classifying a hung lane editor as the owner's game blocked every lane game for an hour (2026-12-08).
-LANE_ROOTS = ("f:/mc2-tmp/", "g:/mc2-tmp/", "e:/mc2-tmp/", "a:/games/mc2-slot", "f:/mc2-installs/", "g:/mc2-installs/", "a:/mc2-installs/", "a:/mc2-tmp/", "a:/mc2-seed/")   # 12-16: F: is the lane drive; old G: roots kept for a stray image; 12-17: A: homes off the full F: (pc_run puts new installs next to the seed, A:/mc2-seed/<leaf>)
+LANE_ROOTS = ("d:/mc2-tmp/", "g:/mc2-tmp/", "e:/mc2-tmp/", "a:/games/mc2-slot", "d:/mc2-installs/", "g:/mc2-installs/", "a:/mc2-installs/", "a:/mc2-tmp/", "a:/mc2-seed/")   # 12-16: F: is the lane drive; old G: roots kept for a stray image; 12-17: A: homes off the full F: (pc_run puts new installs next to the seed, A:/mc2-seed/<leaf>)
 #: The owner's own installs sit under a lane root; they stay the owner's.
-OWNER_INSTALL_PREFIXES = ("f:/mc2-installs/owner-test-", "g:/mc2-installs/owner-test-", "a:/mc2-installs/owner-test-", "a:/mc2-seed/owner-test-")
+OWNER_INSTALL_PREFIXES = ("d:/mc2-installs/owner-test-", "g:/mc2-installs/owner-test-", "a:/mc2-installs/owner-test-", "a:/mc2-seed/owner-test-")
 
 
 def is_lane_image(path: Optional[str]) -> bool:
@@ -234,13 +234,49 @@ def _norm(p: str) -> str:
 from contextlib import contextmanager
 
 
+def _console_child():
+    """scripts/console_child.py, or None where only smoke_lib was copied (a farm host)."""
+    scripts = str(Path(__file__).resolve().parents[1])
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    try:
+        import console_child
+        return console_child
+    except ImportError:
+        return None
+
+
+def keep_priority(on: bool) -> None:
+    """From keep_priority(True) to keep_priority(False) this process is not idle: a merge window waits for what it holds."""
+    cc = _console_child()
+    if cc:
+        (cc.take_hold if on else cc.drop_hold)()
+
+
+@contextmanager
+def _hold_priority():
+    keep_priority(True)
+    try:
+        yield
+    finally:
+        keep_priority(False)
+
+
 FILE_LOCK_REPORT_S = 30.0
 FILE_LOCK_BOUND_S = 600.0
 
 
 @contextmanager
 def file_lock(fh, what: str = "queue lock", bound_s: float = FILE_LOCK_BOUND_S):
-    """Exclusive lock on `fh`. While it waits (Windows) it prints a bounded_wait countdown line every 30 s and raises TimeoutError after `bound_s`."""
+    """Exclusive lock on `fh`. While it waits (Windows) it prints a bounded_wait countdown line every 30 s and raises TimeoutError after `bound_s`.
+    The holder is never Idle (console_child.hold_priority): a merge window takes the same locks."""
+    with _hold_priority():
+        with _file_lock(fh, what, bound_s):
+            yield
+
+
+@contextmanager
+def _file_lock(fh, what: str, bound_s: float):
     if sys.platform == "win32":
         import msvcrt
         try:

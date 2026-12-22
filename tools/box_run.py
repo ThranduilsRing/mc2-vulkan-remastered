@@ -12,7 +12,7 @@ Exit 6 = box unreachable (no silent PC fallback; --allow-local opts in), 7 = SSH
 Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to the box mirror, clang build in
 /workspace/lanes/box-lane-NN/src (worktree slot, reused across branches), install = hardlink copy of the golden install
 (big immutable data linked, the rest copied) + deploy_payload, run the rows, copy reports back to
-G:/mc2-proofs/box/<worktree>/<sha8>/<run>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
+E:/mc2-live/proofs/box/<worktree>/<sha8>/<run>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
 
 Rows: ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH] (A/B against HEAD, default day mc2_01 + night mc2_10; bookmarks may be files; diff images under ab/compare; plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem-or-file>[@WxH] (a bookmark FILE path on this PC is shipped with the row) | seq:<mission>:<bookmark-stem-or-file>[:<frames>[:<drot>[,<dx>,<dy>]]][@WxH] (live-sim frame SEQUENCE with a camera pan: seq_NNNN.png (MC2_SEQ_ARCHIVE_JPG=1 re-encodes to q92 JPG after the verdict) + seq_summary.txt per-frame diff) | toy:<day|dusk|night>[:<camera>] (standalone toy scene picture, seconds) | scene:<patch|nightlamp|shoreline|detail>[:<camera>[:<day|dusk|night>[:<args, + for spaces>]]] (toy look scene) | toyfx:<fx|all>[:<presets>[:<WxH,..>[:<strip frames>]]] (toy FX look sheets: beams through the game's own draw; contact.png + motion strip) | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
 nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per-pass GPU table.
@@ -71,7 +71,7 @@ GOLDEN_WIN = "A:/Games/mc2-opengl/mc2-win64-v0.4c"
 # The install the determinism/saveload baselines were pinned on (read only here). The box golden's simulation-input archives and loose
 # files must equal it, or every determinism:* and saveload:* row is REFUSED by the data-fingerprint precheck (v0.4c carries an older
 # tgl.fst and extra loose files).
-FINGERPRINT_REF = "G:/mc2-installs/merge-gate"
+FINGERPRINT_REF = "D:/mc2-installs/merge-gate"
 _SSH_OPTS = ["-i", KEY, "-p", PORT, "-o", "LogLevel=ERROR", "-o", "ServerAliveInterval=30", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new", HOST]
 SSH = ["ssh", "-n", *_SSH_OPTS]        # -n: ssh must not swallow our stdin (every call that does not pipe a script in)
 SSH_STDIN = ["ssh", *_SSH_OPTS]        # the two calls that pipe the remote script in
@@ -701,7 +701,7 @@ fi
     cp "$GOLD/.data-revision" "$I/.data-revision"
   fi
   # declared intentional assets are linked whatever the golden revision list says (the capture asset guard requires them)
-  python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))))' "$S/intentional-asset-changes.json" 2>/dev/null | while IFS= read -r rel; do
+  python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))))' "$S/scripts/intentional-asset-changes.json" 2>/dev/null | while IFS= read -r rel; do
     [ -f "$GOLD/$rel" ] || continue
     mkdir -p "$I/$(dirname "$rel")" || exit
     case "$rel" in
@@ -1206,7 +1206,7 @@ def box_golden_hashes():
 def intentional_asset_paths():
     """Install-relative paths listed in intentional-asset-changes.json (empty when unreadable)."""
     try:
-        return set(json.loads((Path(__file__).resolve().parents[1] / "intentional-asset-changes.json").read_text(encoding="utf-8")))
+        return set(json.loads((Path(__file__).resolve().parents[1] / "scripts" / "intentional-asset-changes.json").read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return set()
 

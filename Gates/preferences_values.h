@@ -18,10 +18,12 @@ struct Preferences {
     bool fullScreen = false;
     long gammaLevel = 0;
     bool useLeftRightMouseProfile = true;
+    bool waypointToggle = false;   // ACCESS-04: a tap of the waypoint key latches waypoint mode until the next tap (options.cfg WaypointToggle)
     long baseColor = static_cast<long>(0xffff7e00u);
     long highlightColor = static_cast<long>(0xffff7e00u);
     long faction = 0;
     bool pilotVideos = true;
+    bool captions = false;        // ACCESS-13: show captions for radio, Betty and briefing speech (options.cfg Captions)
     bool UseUpscaledVideos = true;
     bool useLocalShadows = true;
     bool useNonWeaponEffects = false;
@@ -29,10 +31,19 @@ struct Preferences {
     long fogPos = 50;
     char bitDepth = 32;
     bool saveTranscripts = false;
+    bool alertPings = false;   // ACCESS-06: a unit's call for help pings the tactical map (options.cfg AlertPings)
     bool tutorials = true;
     bool careerPreview = false;   // shows the main-menu 'Career (Preview)' window; off until the owner decides (options.cfg CareerPreview)
+    bool slowSpeeds = false;            // ACCESS-15: game-speed button/keys also step down to 0.25x (options.cfg SlowSpeeds)
+    bool autoPauseUnderAttack = false;  // ACCESS-15: pause (orders still allowed) when a pilot reports under attack; single-player
+    bool autoPauseObjective = false;    // ACCESS-05: pause (orders still allowed) when an objective is completed or failed; single-player
     float scrollSpeedMult = 2.0f;
     float zoomSpeedMult = 2.0f;
+    long audioInBackground = 0;      // 0 Play (default), 1 Mute while the window is not focused (options.cfg AudioInBackground)
+    char audioDevice[256]{};         // playback device name; empty = the system default (options.cfg AudioDevice, read at startup)
+    char gpuUuid[64]{};              // the graphics card the player picked, as its device UUID; empty = automatic (options.cfg GpuUuid, read at startup)
+    char monitor[256]{};             // the display the window opens on, by name; empty = the primary display (options.cfg Monitor, read at startup)
+    char gamepadBindings[512]{};     // gamepad action -> button changes ("FIRE1=X;VIEW=B", Gates/gamepad_bindings.h); empty = the defaults
     char insigniaFile[256]{};
     char unitName[10][256]{};
     char playerName[10][256]{};

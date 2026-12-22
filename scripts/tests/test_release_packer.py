@@ -337,3 +337,36 @@ def test_zip_members_never_carry_the_file_mtime_or_mode(tmp_path):
     for part in out:
         for info in zipfile.ZipFile(part).infolist():
             assert info.date_time == (1980, 1, 1, 0, 0, 0) and info.external_attr == 0o644 << 16
+
+
+def test_a_missing_or_empty_stage_is_refused_before_the_output_is_touched(tmp_path):
+    out = tmp_path / "release"
+    packer.write_parts(packer.base_entries(_stage(tmp_path)), out, "mc2-base", _notices(tmp_path), cap=22000, first_reserve=2048)
+    before = {p.name: p.read_bytes() for p in out.glob("*.zip")}
+    assert len(before) >= 2
+    for stage in (tmp_path / "nonexistent", tmp_path / "emptystage"):
+        (tmp_path / "emptystage" / "engine").mkdir(parents=True, exist_ok=True)
+        with pytest.raises(ValueError, match="stage"):
+            packer.pack_base(stage, out)
+        assert {p.name: p.read_bytes() for p in out.glob("*.zip")} == before
+
+
+def test_a_failed_guide_copy_keeps_the_original_part(tmp_path, monkeypatch):
+    out = _release_dir(tmp_path)
+    parts = sorted(out.glob("mc2-base-pt*.zip"), key=lambda p: int(p.stem.rsplit("pt", 1)[1]))
+    original = parts[-1].read_bytes()
+    real = packer.shutil.copyfile
+    calls = []
+
+    def disk_full(src, dst, *a, **k):
+        calls.append(dst)
+        if len(calls) == 1:
+            Path(dst).write_bytes(original[: len(original) // 2])   # truncated copy, then the disk fills
+            raise OSError(28, "No space left on device")
+        return real(src, dst, *a, **k)
+
+    monkeypatch.setattr(packer.shutil, "copyfile", disk_full)
+    with pytest.raises(OSError):
+        packer.append_guides(out)
+    assert parts[-1].read_bytes() == original
+    assert not list(out.glob("*.base"))

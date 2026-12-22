@@ -139,6 +139,7 @@ struct ShadowBake {
     OwnedBuffer incHeights_[kMaxFramesInFlight];
     OwnedQueryPool incQueries_;
     uint64_t incHeightsGen_[kMaxFramesInFlight] = {};
+    uint64_t incHeightsBytes_[kMaxFramesInFlight] = {};
     bool incQueryUsed_[kMaxFramesInFlight] = {};
     bool ensureIncremental();
     void releaseIncremental();

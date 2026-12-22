@@ -16,6 +16,7 @@
 #include "../../RenderCore/UpscalerProvider.h"
 #include "../../RenderCore/TemporalInputs.h"
 #include "present_imgui_snapshot.h"
+#include "present_surface_policy.h"
 #include "vk_surface_format.h"
 #include "imgui.h"
 
@@ -59,6 +60,7 @@ struct EnginePresentVk::Impl {
     VkSurfaceTransformFlagBitsKHR scTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // preTransform the chain was built with
     VkPresentModeKHR         presentMode = VK_PRESENT_MODE_FIFO_KHR;
     int requestedVsync = -1;
+    uint32_t swapchainGeneration = 0;   // bumped by each successful swapchain (re)build; logged by the vsync live apply
     std::vector<VkImage>     scImages;
     std::vector<mc2vk::OwnedSemaphore> renderSems;   // one per image (present-wait target)
 
@@ -133,6 +135,7 @@ struct EnginePresentVk::Impl {
     // which a target recreation destroys while the provider output view can stay the same.
     unsigned long long upscalerSetTargetsGen = ~0ull;
     uint32_t        imgW = 0, imgH = 0;
+    mc2::present::ResizeHold failedResize;   // last drawable size that failed to build and was reverted (held until the size changes or any resize applies)
 
     // Asynchronous readback; the copy buffer is reused only after completion.
     mc2vk::ReadbackToken readbackToken;

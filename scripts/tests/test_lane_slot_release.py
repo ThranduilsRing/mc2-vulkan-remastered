@@ -40,6 +40,7 @@ def slot(tmp_path, monkeypatch):
     monkeypatch.setattr(lane_slot, "SLOT_PATHS", [r])
     monkeypatch.setattr(lane_slot, "SCRATCH", str(tmp_path / "scratch"))
     monkeypatch.setattr(lane_slot, "INSTALLS", str(tmp_path / "inst"))
+    monkeypatch.setattr(lane_slot, "LANE_INSTALLS", str(tmp_path / "inst"))
     monkeypatch.setattr(lane_slot, "STRAY_DIR", str(tmp_path / "stray"))
     monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (0, 0, 0))   # the host's real free space is not under test unless a test sets it
     return r
@@ -235,12 +236,12 @@ def test_release_leaves_the_free_slot_warm_at_the_detached_tip(slot, monkeypatch
 
 def test_acquire_prints_no_e_drive_scratch(slot, monkeypatch, capsys):
     import scratch_reap
-    monkeypatch.setattr(scratch_reap, "ensure_slot_scratch", lambda s: ["G:/mc2-tmp/" + s, "E:/mc2-tmp/" + s])
-    monkeypatch.setattr(lane_slot, "slot_install", lambda p: "G:/mc2-installs/x")
+    monkeypatch.setattr(scratch_reap, "ensure_slot_scratch", lambda s: ["D:/mc2-tmp/" + s, "E:/mc2-tmp/" + s])
+    monkeypatch.setattr(lane_slot, "slot_install", lambda p: "D:/mc2-installs/x")
     slot01 = slot[: -len(Path(slot).name)] + "mc2-slot01"
     lane_slot._warm_slot(slot01, True)
     out = capsys.readouterr().out
-    assert "G:/mc2-tmp/mc2-slot01" in out and "E:/" not in out
+    assert "D:/mc2-tmp/mc2-slot01" in out and "E:/" not in out
 
 
 def test_two_branches_acquire_the_same_slot_install(slot, capsys):
@@ -617,3 +618,100 @@ def test_gc_target_guard_unit(tmp_path):
     assert lane_slot.gc_target_unsafe(str(root / "pc-lane-01"), str(root), [str(root / "pc-lane-01" / "x")])
     assert lane_slot.gc_target_unsafe("A:/Games/mc2-opengl", "A:/Games")          # owner path
     assert not lane_slot.gc_target_unsafe(str(root / "pc-lane-01"), str(root))    # plain lane install is fine
+
+
+def test_protection_keeps_registered_absolute_nested_deploy_path(tmp_path):
+    """hunt 090-01: an absolute deploy_lane path is protected as written, so its enclosing dir is kept; an unclaimed sibling still ages out."""
+    root = tmp_path / "inst"
+    live = root / "cx" / "live"
+    live.mkdir(parents=True)
+    (root / "cx" / "stale").mkdir()
+    entries = [{"name": "some-lane", "worktree": "", "deploy_lane": str(live).replace("\\", "/")}]
+    _, _, prot = lane_slot._protection(entries)
+    assert lane_slot.norm(str(live)) in prot
+    assert lane_slot.gc_target_unsafe(str(root / "cx"), str(root), prot)
+    assert lane_slot.gc_target_unsafe(str(live), str(root), prot)
+    assert not lane_slot.gc_target_unsafe(str(root / "cx" / "stale"), str(root), prot)
+
+
+def _fake_slot(slot, tmp_path, monkeypatch, name):
+    wt = str(tmp_path / name).replace("\\", "/")
+    _git(slot, "worktree", "add", "--detach", wt, lane_slot.PLAY)
+    monkeypatch.setattr(lane_slot, "known_slots", lambda: [slot, wt])
+    import lane_bg
+    import scratch_reap
+    monkeypatch.setattr(lane_bg, "reap", lambda name: [])
+    monkeypatch.setattr(scratch_reap, "reap_slot", lambda *a, **k: None)
+    return wt
+
+
+def test_release_holds_the_acquire_lock_through_reap_and_prune(slot, tmp_path, monkeypatch):
+    import threading
+    import build_tokens
+    wt = _fake_slot(slot, tmp_path, monkeypatch, "mc2-slot99")
+    in_prune, go = threading.Event(), threading.Event()
+
+    def prune(path):
+        in_prune.set()
+        assert go.wait(10)
+        return []
+    monkeypatch.setattr(lane_slot, "prune_slot_tree", prune)
+    t = threading.Thread(target=lambda: lane_slot.release(wt))
+    t.start()
+    assert in_prune.wait(10)
+    entered = threading.Event()
+
+    def other():
+        with build_tokens._queue_lock(Path(slot) / ".git" / "slot-acquire"):
+            entered.set()
+    o = threading.Thread(target=other)
+    o.start()
+    assert not entered.wait(0.5), "acquire's lock must be held while release prunes"
+    go.set()
+    t.join(10)
+    assert entered.wait(10)
+    o.join(10)
+
+
+def test_release_alone_prunes_an_aged_build_tree(slot, tmp_path, monkeypatch):
+    wt = _fake_slot(slot, tmp_path, monkeypatch, "mc2-slot98")
+    with open(Path(slot) / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
+        f.write("build-alltargets/\n")
+    tree = Path(wt, "build-alltargets")
+    tree.mkdir()
+    (tree / "x.obj").write_text("o")
+    lane_slot.release(wt)
+    assert not tree.exists()
+
+
+def test_refresh_free_detaches_free_slots_at_the_tip_and_warms_them(slot, monkeypatch):
+    """After a main push every FREE slot moves to the new tip and is warmed; a claimed slot is never touched."""
+    _git(slot, "switch", "-q", "--detach", lane_slot.NIFTY)
+    _git(slot, "commit", "-q", "--allow-empty", "-m", "newer main")
+    _git(slot, "branch", "-f", lane_slot.NIFTY, "HEAD")
+    _git(slot, "switch", "-q", "--detach", "HEAD~1")
+    calls = []
+    monkeypatch.setattr(lane_slot, "_start_warm", lambda path, base=None, unit=True: calls.append((path, base)))
+    monkeypatch.setattr(lane_slot, "_start_unit_warm", lambda path: calls.append((path, "unit")))
+    monkeypatch.setattr(lane_slot, "integration", lambda root=None: lane_slot.NIFTY)
+    monkeypatch.setattr(lane_slot, "claimed_worktrees", lambda: set())
+    tip = lane_slot.git(slot, "rev-parse", lane_slot.NIFTY)[1]
+    assert lane_slot.refresh_free() == [slot]
+    assert calls == [(slot, tip), (slot, "unit")]
+    calls.clear()
+    monkeypatch.setattr(lane_slot, "claimed_worktrees", lambda: {lane_slot.norm(slot)})
+    assert lane_slot.refresh_free() == [] and calls == []   # claimed by a lane: left alone
+
+
+def test_unit_warm_skips_a_never_built_tree_and_builds_an_existing_one_below_normal(tmp_path):
+    seen = []
+    class P:
+        pid = 4242
+    popen = lambda argv, **kw: seen.append((argv, kw)) or P()
+    assert lane_slot._start_unit_warm(str(tmp_path), popen=popen) is None and seen == []
+    tree = tmp_path / lane_slot.UNIT_TREE
+    tree.mkdir()
+    (tree / "CMakeCache.txt").write_text("x")
+    assert lane_slot._start_unit_warm(str(tmp_path), popen=popen) == 4242
+    argv, kw = seen[0]
+    assert "--compile-cache" in argv and "--run" not in argv and kw["env"]["_MC2_WARM_BUILD"] == "1"

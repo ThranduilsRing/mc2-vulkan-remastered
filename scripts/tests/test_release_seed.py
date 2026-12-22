@@ -1,8 +1,8 @@
 """Offline tests for the release cut's pipeline-seed match check (tools/make_pipeline_seed.py, hooked in scripts/build_release.sh).
 
 Hermetic: every case builds a fake install (tiny SPIR-V set plus a stub exe holding a 64-hex pipeline-source hash) and a manifest for it in
-tmp_path and computes the expected exe_def itself. One OPTIONAL integration case uses G:/mc2-proofs/update-012-a/recipes_recorded.bin and
-G:/mc2-installs/merge-gate, and skips when either is absent or the install is not the recorded build.
+tmp_path and computes the expected exe_def itself. One OPTIONAL integration case uses E:/mc2-live/proofs/update-012-a/recipes_recorded.bin and
+D:/mc2-installs/merge-gate, and skips when either is absent or the install is not the recorded build.
 """
 import pathlib
 import re
@@ -18,8 +18,8 @@ sys.path.insert(0, str(REPO / "scripts"))
 import console_child  # noqa: E402
 import make_pipeline_seed as mps  # noqa: E402
 
-FIX = pathlib.Path("G:/mc2-proofs/update-012-a")
-CAND = pathlib.Path("G:/mc2-installs/merge-gate")
+FIX = pathlib.Path("E:/mc2-live/proofs/update-012-a")
+CAND = pathlib.Path("D:/mc2-installs/merge-gate")
 SRC_HASH = "ab" * 32
 
 

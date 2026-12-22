@@ -31,6 +31,7 @@
 #include "Gates/gate_name.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -281,6 +282,15 @@ TEST_CASE("a worker's lookups stay consistent while the main thread remounts mod
 		}
 	});
 	constexpr int kMounts = 12;
+	// The worker must complete lookups while the mounts run, not only before or after them: on a starved scheduler all twelve mounts can finish
+	// before its first pass, and the test would prove nothing (a false RED on the merge gate, 12-14). Wait for its first completed lookup before the
+	// mount loop and for one more after every mount (generous deadline; the wait is for scheduling, never for a timing assertion).
+	const auto waitForLookups = [&](int atLeast) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+		while (lookups.load() < atLeast && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+		return lookups.load() >= atLeast;
+	};
+	bool workerProgressed = waitForLookups(1);
 	// The worker's own index rebuilds bump the generation too: each mount advances it by at least one, and with one invalidation
 	// per mount the worker rebuilds at most once per mount (plus once for the layer set already published).
 	bool eachMountBumps = true;
@@ -290,6 +300,7 @@ TEST_CASE("a worker's lookups stay consistent while the main thread remounts mod
 		const auto before = mc2::vfs::generation();
 		InitModSearchPaths(kModsRoot);
 		eachMountBumps = eachMountBumps && mc2::vfs::generation() >= before + 1;
+		workerProgressed = waitForLookups(lookups.load() + 1) && workerProgressed;
 	}
 	stop.store(true);
 	worker.join();
@@ -298,6 +309,7 @@ TEST_CASE("a worker's lookups stay consistent while the main thread remounts mod
 	CHECK(eachMountBumps);
 	CHECK(total >= static_cast<uint64_t>(kMounts));
 	CHECK(total <= static_cast<uint64_t>(2 * kMounts + 1));
+	CHECK(workerProgressed);
 	CHECK(lookups.load() > 0);
 	CHECK(torn.load() == 0);
 	setActiveMod(nullptr);
@@ -424,6 +436,37 @@ TEST_CASE("mod.json found: its id and declared dependency are what get mounted")
 		REQUIRE(owner != nullptr);
 		CHECK(std::string(owner) == kDepId);
 	}
+
+	setActiveMod(nullptr);
+	InitModSearchPaths(kJsonModsRoot);
+	_putenv_s(kEnvModDeps, "");
+	removeJsonTree();
+	_putenv_s(kEnvRebuildCache, "");
+}
+
+TEST_CASE("mod.json dependencies array on its own line still mounts the dep (CR/LF whitespace)")
+{
+	removeJsonTree();
+	_mkdir(kJsonModsRoot);
+	_mkdir(jsonBase().c_str());
+	_mkdir((jsonBase() + "/data").c_str());
+	_mkdir((jsonBase() + "/data/mvh_scratch_data").c_str());
+	writeFile(jsonBase() + "/mod.json",
+		"{\r\n  \"id\": \"jsontestmod\",\r\n  \"dependencies\":\r\n  [\r\n    \"jsondep\"\r\n  ]\r\n}\r\n");
+	writeFile(jsonBase() + "/" + kModRelPath, "FROM-JSON-MOD");
+	_mkdir(depBase().c_str());
+	_mkdir((depBase() + "/data").c_str());
+	_mkdir((depBase() + "/data/mvh_scratch_data").c_str());
+	writeFile(depBase() + "/" + kDepRelPath, "FROM-JSON-DEP");
+
+	_putenv_s(kEnvModDeps, "");
+	_putenv_s(kEnvRebuildCache, "1");
+	setActiveMod(kJsonFolder);
+	InitModSearchPaths(kJsonModsRoot);
+
+	const char *owner = LookupModOwner(kDepRelPath);
+	REQUIRE(owner != nullptr);
+	CHECK(std::string(owner) == kDepId);
 
 	setActiveMod(nullptr);
 	InitModSearchPaths(kJsonModsRoot);
@@ -591,6 +634,89 @@ TEST_CASE("mod-index cache: a cache whose count line is negative is a miss, not 
 	_putenv_s(kEnvModDeps, "");
 	removeJsonTree();
 	_putenv_s(kEnvRebuildCache, "");
+}
+TEST_CASE("mod-index cache: a truncated cache (short count or torn last row) is a miss and the walk recovers every file")
+{
+	for (const bool torn : {false, true}) {
+		removeJsonTree();
+		_mkdir(kJsonModsRoot);
+		_mkdir(jsonBase().c_str());
+		_mkdir((jsonBase() + "/data").c_str());
+		_mkdir((jsonBase() + "/data/mvh_scratch_data").c_str());
+		writeFile(jsonBase() + "/" + kModRelPath, "FROM-TRUNC-CACHE-MOD");
+
+		_putenv_s(kEnvModDeps, "");
+		_putenv_s(kEnvRebuildCache, "1");
+		setActiveMod(kJsonFolder);
+		InitModSearchPaths(kJsonModsRoot);             // miss: writes a valid cache
+		REQUIRE(LookupModOwner(kModRelPath) != nullptr);
+
+		const std::string cachePath = jsonBase() + "/.modindex-cache";
+		std::string all;
+		{
+			FILE *fp = fopen(cachePath.c_str(), "rb");
+			REQUIRE(fp != nullptr);
+			char buf[512];
+			size_t n;
+			while ((n = fread(buf, 1, sizeof buf, fp)) > 0) all.append(buf, n);
+			fclose(fp);
+		}
+		const size_t countAt = all.find("count ");
+		REQUIRE(countAt != std::string::npos);
+		if (torn) {
+			REQUIRE(!all.empty());
+			all.pop_back();                            // drop the final newline: a torn last row
+		} else {
+			all.replace(countAt, all.find('\n', countAt) - countAt, "count 9");   // declares more rows than exist
+		}
+		{
+			FILE *fp = fopen(cachePath.c_str(), "wb");
+			REQUIRE(fp != nullptr);
+			fwrite(all.data(), 1, all.size(), fp);
+			fclose(fp);
+		}
+		_putenv_s(kEnvRebuildCache, "");
+		const std::string out = captureStdout([] { InitModSearchPaths(kJsonModsRoot); });
+		CHECK(out.find("[mod-cache] miss") != std::string::npos);
+		REQUIRE(LookupModOwner(kModRelPath) != nullptr);
+		CHECK(std::string(LookupModOwner(kModRelPath)) == std::string(kJsonFolder));
+
+		setActiveMod(nullptr);
+		InitModSearchPaths(kJsonModsRoot);
+		_putenv_s(kEnvModDeps, "");
+		removeJsonTree();
+		_putenv_s(kEnvRebuildCache, "");
+	}
+}
+TEST_CASE("mod VFS: Enumerate/ModDisplayName snapshot under the layer lock and callbacks may look up owners")
+{
+	removeJsonTree();
+	_mkdir(kJsonModsRoot);
+	_mkdir(jsonBase().c_str());
+	_mkdir((jsonBase() + "/data").c_str());
+	_mkdir((jsonBase() + "/data/mvh_scratch_data").c_str());
+	writeFile(jsonBase() + "/" + kModRelPath, "FROM-ENUM-MOD");
+
+	_putenv_s(kEnvModDeps, "");
+	_putenv_s(kEnvRebuildCache, "1");
+	setActiveMod(kJsonFolder);
+	InitModSearchPaths(kJsonModsRoot);
+	_putenv_s(kEnvRebuildCache, "");
+
+	struct Seen { int calls = 0; bool owned = true; } seen;
+	EnumerateModFiles("data/mvh_scratch_data/", [](const char* key, void* u) {
+		auto* s = static_cast<Seen*>(u);
+		++s->calls;
+		s->owned = s->owned && LookupModOwner(key) != nullptr;   // re-enters the layer lock: must not deadlock
+	}, &seen);
+	CHECK(seen.calls >= 1);
+	CHECK(seen.owned);
+	CHECK(ModDisplayName(kJsonFolder) == std::string(kJsonFolder));   // no mod.json: falls back to the id
+
+	setActiveMod(nullptr);
+	InitModSearchPaths(kJsonModsRoot);
+	_putenv_s(kEnvModDeps, "");
+	removeJsonTree();
 }
 TEST_CASE("mod VFS layer 0: a .scratch override wins; a planted duplicate is reported on fresh walk and on cache hit")
 {

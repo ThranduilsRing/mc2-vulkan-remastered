@@ -1,16 +1,42 @@
 #include "timing.h"
-#include "timing_math.h"
+
 #include "Platform/Clock.hpp"
+#include "timing_math.h"
+
 #include <cassert>
-#include <ctime>
+#include <chrono>
+
+namespace {
+std::uint64_t ticksPerSecond = 0;
+}
+
 namespace timing {
-static uint64_t frequency = 0;
-void init() { frequency = mc2::platform::CounterFrequency(); }
-void sleep(unsigned int nanosec) { mc2::platform::SleepNanoseconds(nanosec); }
-uint64_t gettickcount() { return mc2::platform::Counter(); }
-uint64_t ticks2ms(uint64_t ticks) { assert(frequency); return timing_math::ticks_to_ms(ticks, frequency); }
-uint64_t get_wall_time_ms() {
-    timespec ts; timespec_get(&ts, TIME_UTC);
-    return static_cast<uint64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+
+void init()
+{
+    ticksPerSecond = mc2::platform::CounterFrequency();
 }
+
+void sleep(unsigned int nanoseconds)
+{
+    mc2::platform::SleepNanoseconds(nanoseconds);
 }
+
+std::uint64_t gettickcount()
+{
+    return mc2::platform::Counter();
+}
+
+std::uint64_t ticks2ms(std::uint64_t ticks)
+{
+    assert(ticksPerSecond != 0);
+    return timing_math::ticks_to_ms(ticks, ticksPerSecond);
+}
+
+std::uint64_t get_wall_time_ms()
+{
+    const auto sinceEpoch = std::chrono::system_clock::now().time_since_epoch();
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(sinceEpoch).count());
+}
+
+}  // namespace timing

@@ -6,6 +6,7 @@
 #include "platform_str.h"
 #include <cstring>
 #include "prefs.h"
+#include "atomic_text_write.h"
 #include "../mclib/vfs.h"
 #include "utils/mc2log.h"
 #include "Gates/gate.h"
@@ -202,24 +203,34 @@ std::expected<void, int> CPrefs::saveStrings(const std::vector<std::pair<std::st
     return writeText(std::move(text));
 }
 
+std::expected<void, int> CPrefs::restore(const CPrefs& opened) {
+    const bool saved = sourceText_ != opened.sourceText_;
+    // The on-disk baseline (sourceText_, loadedValues_, loadedDefault_) only moves to the opening state once the write took: a failed
+    // restore keeps it, so a retry still sees the file differ from the opening text and writes it.
+    const auto diskText = std::move(sourceText_);
+    const auto diskValues = std::move(loadedValues_);
+    const bool diskDefault = loadedDefault_;
+    const auto diskKeyboard = loadedKeyboard_;
+    *this = opened;
+    if (!saved) return {};
+    auto written = sourceText_.empty() ? save()   // there was no options.cfg: write the opening values
+                                       : writeText(sourceText_);
+    if (!written) {
+        sourceText_ = diskText; loadedValues_ = diskValues; loadedDefault_ = diskDefault; loadedKeyboard_ = diskKeyboard;
+    }
+    return written;
+}
+
 std::expected<void, int> CPrefs::writeText(std::string text) {
-    // Keep the existing recoverable backup, and never expose a partially written file to the next startup.
+    // Stage beside options.cfg, then one same-directory replace: there is never a moment with no options.cfg, and a failure leaves it untouched.
+    // options.cfg.old is a best-effort copy of the file about to be replaced. State advances only after the replace took.
     const auto current = mc2::net::userFile("options.cfg");
-    const auto temporary = mc2::net::userFile("options.cfg.tmp");
     const auto backup = mc2::net::userFile("options.cfg.old");
-    if (std::FILE* output = std::fopen(temporary.c_str(), "wb")) {
-        const bool written = std::fwrite(text.data(), 1, text.size(), output) == text.size();
-        const bool closed = std::fclose(output) == 0;
-        if (!written || !closed) { std::remove(temporary.c_str()); return std::unexpected(-1); }
-    } else return std::unexpected(-1);
     mc2::platform::MakeLooseFileWritable(current.c_str());
     mc2::platform::MakeLooseFileWritable(backup.c_str());
-    std::remove(backup.c_str());
-    std::rename(current.c_str(), backup.c_str());
-    if (std::rename(temporary.c_str(), current.c_str()) != 0) {
-        std::rename(backup.c_str(), current.c_str());
-        return std::unexpected(-1);
-    }
+    std::error_code ignored;
+    std::filesystem::copy_file(current, backup, std::filesystem::copy_options::overwrite_existing, ignored);
+    if (mc2::io::writeTextFileAtomic(current, text)) return std::unexpected(-1);
     sourceText_ = std::move(text); loadedDefault_ = true;
     return {};
 }

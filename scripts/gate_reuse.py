@@ -45,7 +45,7 @@ def _file_sha(path):
 
 
 class ShaCache:
-    """Persistent {label/rel: [size, mtime_ns, sha]}; a stat mismatch always rehashes."""
+    """Persistent {label/rel@path: [size, mtime_ns, ino, ctime_ns, sha]}; a stat mismatch always rehashes."""
 
     def __init__(self, path=None):
         self.path = Path(path) if path else CACHE_ROOT / "shacache.json"
@@ -59,13 +59,16 @@ class ShaCache:
 
     def sha(self, label, rel, path):
         st = os.stat(path)
-        key = f"{label}/{rel}"
+        # Namespaced by the canonical source path: two installs holding a same-named file never share an entry. A replacement that keeps
+        # size and mtime still moves inode / ctime, so the stat tuple carries both (entries without them rehash).
+        key = f"{label}/{rel}@{os.path.normcase(os.path.realpath(path))}"
+        stat = [st.st_size, st.st_mtime_ns, st.st_ino, st.st_ctime_ns]
         hit = self.data.get(key)
-        if hit and hit[0] == st.st_size and hit[1] == st.st_mtime_ns and len(hit[2]) == 64:
-            return hit[2]
+        if hit and len(hit) == 5 and hit[:4] == stat and len(hit[4]) == 64:
+            return hit[4]
         value = _file_sha(path)
         with self.lock:
-            self.data[key] = [st.st_size, st.st_mtime_ns, value]
+            self.data[key] = [*stat, value]
             self.dirty = True
         return value
 
@@ -163,7 +166,7 @@ def mods_key(command, overrides, root, head, cache=None, mods=None):
         code = [p for d in ("scripts", "tools") for p in (root / d).rglob("*.py")]
     parts["code"] = _digest(sorted((p.relative_to(root).as_posix(), cache.sha("code", p.relative_to(root).as_posix(), p))
                                    for p in code))
-    data = [mods.WARNING_BUDGET, root / "system.cfg", mods.KNOWN_FAILURES]
+    data = [mods.WARNING_BUDGET, root / "res/system.cfg", mods.KNOWN_FAILURES]
     parts["data"] = _digest([(p.name, cache.sha("data", p.name, p) if p.is_file() else None) for p in data])
     norm = [a.replace(str(base), "{INSTALL}").replace(base.as_posix(), "{INSTALL}") for a in command]
     skip_values = {command[command.index(f) + 1] for f in ("--stage-root", "--exe") if f in command}
@@ -304,16 +307,35 @@ def deployed_seed(root, head, cache_root=None):
     return seed
 
 
+#: SSD-WEAR-1215: the snapshot copies ~9 GB (paks, model_overrides, textures) per call, and nothing reads it in the merge flow:
+#: merge windows gate their own --install, whose deploy row is REUSED by install_current(), and a fresh --install is seeded from the
+#: lean seed. Logs 12-11..12-15: 34 SAVED, 0 consumer HITs. Only the no---install stock_copy path and laptop_gate --sim read it, so
+#: those callers opt in with MC2_GATE_SEED_SNAPSHOT=1.
+SEED_SNAPSHOT_ENV = "MC2_GATE_SEED_SNAPSHOT"
+
+
+def seed_snapshot_enabled():
+    return os.environ.get(SEED_SNAPSHOT_ENV) == "1"
+
+
 def save_deployed(install, root, head, cache_root=None):
-    """Snapshot a freshly deployed, not yet mutated install as the pristine seed. Errors are logged, never raised."""
+    """Snapshot a freshly deployed, not yet mutated install as the pristine seed. Errors are logged, never raised.
+    Off unless MC2_GATE_SEED_SNAPSHOT=1 (no merge-flow consumer; each snapshot writes ~9 GB to the SSD)."""
+    if not seed_snapshot_enabled():
+        log(f"deployed seed snapshot skipped ({SEED_SNAPSHOT_ENV}!=1: the merge flow never reads it, ~9 GB SSD write saved)")
+        return
     import subprocess
     sys.path.insert(0, str(Path(root) / "scripts"))
     import console_child  # noqa: WPS433  (windowless console child)
     seed = Path(cache_root or CACHE_ROOT) / "deployed"
+    inst, sd = Path(install).resolve(), seed.resolve()
+    if inst == sd or inst.is_relative_to(sd) or sd.is_relative_to(inst):
+        log(f"install is the seed ({install} vs {seed}): no snapshot")
+        return
     try:
         if not install_current(install, root, head):
             raise ValueError("install is not the HEAD payload")
-        if Path(install).resolve() != seed.resolve() and deployed_seed(root, head, cache_root):
+        if deployed_seed(root, head, cache_root):
             log(f"deployed seed already current {seed} (no second snapshot)")
             return
         shutil.rmtree(seed, ignore_errors=True)

@@ -38,6 +38,7 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #include "terrain/debug_view.slang"
 #ifdef MC2_RT_SUN_SHADOWS
 #define MC2_TERRAIN_RT_TREE_RECEIVER 1
+#define MC2_RT_RAY_CENSUS_PASS 0   // PERF-52 census pass id (rt_ray_census.glsl; inert unless MC2_RT_RAY_CENSUS)
 #include "include/rt_sun_shadow.glsl"
 #endif
 #define TS_authoredMaterialsOnly (uT.reserved220 != 0.0)
@@ -268,6 +269,12 @@ float3 colormapMeanColor(float2 worldXY, float footprintWU) {
 }
 
 static float mv_cliffRefLuma = 0.0;
+static bool mv_deferCliffReference = false;
+
+float cliffToneReferenceLuma() {
+    if (mv_deferCliffReference) return cliffReferenceLuma(v_worldPos.xy);
+    return mv_cliffRefLuma;
+}
 
 #include "terrain/terrain_cliff_material.slang"   // MATV_CLIFF_*, mv_cliffMaterial, crApply
 
@@ -585,7 +592,7 @@ void main() {
     float materialSnow = materials.z;
     float4 materialW = float4(max(1.0 - materials.x - materials.y - materials.w, 0.0), materials.x, materials.y, materials.w);
     float3 baseNormal = mv_smoothTerrainNormal(v_worldPos.xy);
-    TerrainCacheSample tc;
+    TerrainCacheSample tc = (TerrainCacheSample)0;
     float2 tcDx = float2(0.0), tcDy = float2(0.0);
     float tcSand = 0.0;
     if (cached) {
@@ -600,10 +607,12 @@ void main() {
     }
     float3 prelitBase = base;
     float delitShare = (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
-    if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 &&
+    const bool cliffReferenceEligible = !TS_authoredMaterialsOnly && TS_colormapReady != 0 &&
         (delitShare > 0.0 || (TS_lightingEnabled != 0 && TS_detailEnabled != 0 && pureConcrete < 1.0 &&
-                             (TS_concreteDetail & 2) != 0 && cliffRockWeight(abs(baseNormal.z)) > 0.01)))
-        mv_cliffRefLuma = cliffReferenceLuma(v_worldPos.xy);
+                             (TS_concreteDetail & 2) != 0 && cliffRockWeight(abs(baseNormal.z)) > 0.01));
+    // Cached base color skips delighting. Only a covered cliff can still need the reference.
+    mv_deferCliffReference = cached && cliffReferenceEligible;
+    if (!cached && cliffReferenceEligible) mv_cliffRefLuma = cliffReferenceLuma(v_worldPos.xy);
     if (!TS_authoredMaterialsOnly && delitShare > 0.0 && TS_colormapReady != 0 && !cached) {
         float gain = cliffDelightGain(dot(base, float3(0.299, 0.587, 0.114)), mv_cliffRefLuma);
         base *= lerp(1.0, gain, delitShare);
@@ -837,7 +846,7 @@ void main() {
                 float turf = detailW.y * (1.0 - mv_forestMix) * (1.0 - mv_sandW);
                 if (uT.detailStrength != 0.0 && turf > 0.01) cacheSrcAoW = turf;
                 if (uCache.level[0].w > 1.5 && uT.detailStrength != 0.0)   // full once a texel spans 2 pixels on the finer axis, none at 1
-                    liveShare = saturate(uCache.level[0].x / max(min(length(tcDx), length(tcDy)), 1e-4) - 1.0);
+                    liveShare = saturate((uCache.level[1].w > 1.5 ? uCache.level[2].x : uCache.level[1].w > 0.5 ? uCache.level[1].x : uCache.level[0].x) / max(min(length(tcDx), length(tcDy)), 1e-4) - 1.0);   // level[1].w: reach the live detail out to the level 1 (1) or level 2 (2) texel (MC2_TERRAIN_CACHE_LIVE_REACH)
                 float2 n2 = tc.detail.rg;
                 if (any(mv_groundPomShift != float2(0.0)))   // the parallax shift moves the normal lookup only
                     n2 = terrainCacheSample(v_worldPos.xy + seabedOffset + mv_groundPomShift, tcDx, tcDy).detail.rg;
@@ -919,6 +928,7 @@ void main() {
         float dynS=kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : terrainDynamicShadow(v_worldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
+        RT_CENSUS_IF(TS_enableShadows!=0, RT_CENSUS_PIXELS);
         if (TS_enableShadows!=0)
             staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0);   // sun weight is world-fixed (a29940ac6): no screen-footprint fade
         if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
@@ -957,6 +967,15 @@ void main() {
         // Material weights false colour: rock grey, grass green (forest-floor share yellow), dirt red, concrete blue, snow white.
         else if (kCsmDebugMode == 11) { fragColor = float4(materialW.x * (1.0 - mv_forestMix * smoothstep(0.75, 0.95, dbgBaseN.z)) * float3(0.35) + (materialW.y + materialW.z + materialW.x * smoothstep(0.75, 0.95, dbgBaseN.z)) * mv_forestMix * float3(1.0, 0.9, 0.0) + (1.0 - mv_forestMix) * (materialW.y * float3(0.1, 0.9, 0.1) + materialW.z * float3(0.9, 0.2, 0.1)) +
                                                          materialW.w * float3(0.1, 0.3, 1.0) + float3(materialSnow), 1.0); GBuffer1 = float4(0.5,0.5,1.0,1.0); return; }
+        // TERRAIN-26 S1: cliff coverage on the triangles this pass draws (every LOD, morph and patch stitch: no offline surface to drift from).
+        // Red = the gameplay blocked-cliff mask, green = CANDIDATE cliff-material coverage (blocked x steep slope weight; not the height blend or detail admission crApply applies), blue = steep navigable rock
+        // (crNavigable slopes); red without green = blocked ground the cliff material skips. Under the water plane: dimmed, cyan cast.
+        else if (kCsmDebugMode == 30) {   // 30, not 2x: gos_postprocess opens the CSM inset for any value starting with 1 or 2
+            float covBlocked = crTerrainCliff(v_worldPos.xy), covSteep = cliffRockWeight(abs(baseNormal.z));
+            float3 cov = float3(covBlocked, covBlocked * covSteep, (1.0 - covBlocked) * covSteep);
+            if (TS_shorelineOn != 0 && v_worldPos.z < uT.shorelineWaterElev) cov = cov * 0.35 + float3(0.0, 0.08, 0.1);  // encoded: exclude from threshold measurements
+            fragColor = float4(cov, 1.0); GBuffer1 = float4(0.5,0.5,1.0,1.0); return;
+        }
 
         float normalSize = float(texSize2D(u_matNormalArray).x);
         float lampLod = resolveLampNormal ? 0.5 * log2(max(max(dot(detailUvDx, detailUvDx), dot(detailUvDy, detailUvDy))
@@ -1105,7 +1124,7 @@ void main() {
         lit = lerp(lit, dot(lit, float3(0.299, 0.587, 0.114)) * float3(0.80, 0.98, 1.0) * 0.6, 0.75 * seaNight);
     }
 
-    if (kTerrainCache == 3) lit *= tc.weight.x * float3(0.6, 1.0, 0.6) + tc.weight.y * float3(1.0, 1.0, 0.5) + tc.weight.z * float3(1.0, 0.6, 0.6);
+    if (cached && kTerrainCache == 3) lit *= tc.weight.x * float3(0.6, 1.0, 0.6) + tc.weight.y * float3(1.0, 1.0, 0.5) + tc.weight.z * float3(1.0, 0.6, 0.6);
     float3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)

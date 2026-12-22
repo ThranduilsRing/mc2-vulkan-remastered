@@ -1,111 +1,130 @@
-#ifndef MEMFUNC_H
-#define MEMFUNC_H
-
-#ifdef PLATFORM_WINDOWS
-#include<memory.h>
-#else
-#include<string.h>
-#endif
+// Fixed-size array helpers: element-wise copy/fill and sized memcpy wrappers.
+// The array extent is deduced from the argument type, so a length can be
+// checked against the real storage in debug builds.
+#pragma once
 
 #include <cassert>
+#include <cstddef>
+#include <cstring>
 
-template <typename T, int N>
-void ArrayCopy(T (&dst)[N], const T (&src)[N]) {
-    for(int i=0;i<N;++i) {
-        dst[i] = src[i];
-    }
+// ---- element-wise copies (use operator=, safe for non-trivial T) ----------
+
+template <typename T, std::size_t Len>
+inline void ArrayCopy(T (&to)[Len], const T (&from)[Len])
+{
+	for (std::size_t k = 0; k < Len; ++k)
+		to[k] = from[k];
 }
 
-template <typename T, int N>
-void ArrayCopy(T (&dst)[N], const T (&src)[N], size_t n) {
-    assert(n <= N);
-    for(size_t i=0;i<n;++i) {
-        dst[i] = src[i];
-    }
+// Copy the first `count` elements; the destination must hold that many.
+template <typename T, std::size_t Len>
+inline void ArrayCopy(T (&to)[Len], const T (&from)[Len], std::size_t count)
+{
+	assert(count <= Len);
+	for (std::size_t k = 0; k < count; ++k)
+		to[k] = from[k];
 }
 
-template <typename T, int N>
-void ArrayCopy(T* dst, const T (&src)[N], size_t n) {
-    assert(n <= N);
-    for(size_t i=0;i<n;++i) {
-        dst[i] = src[i];
-    }
+// Array source, raw-pointer destination.
+template <typename T, std::size_t Len>
+inline void ArrayCopy(T* to, const T (&from)[Len], std::size_t count)
+{
+	assert(count <= Len);
+	for (std::size_t k = 0; k < count; ++k)
+		to[k] = from[k];
 }
 
-template <typename T, int N>
-void ArrayCopy(T (&dst)[N], const T* src, size_t n) {
-    assert(n <= N);
-    for(size_t i=0;i<n;++i) {
-        dst[i] = src[i];
-    }
+// Raw-pointer source, array destination.
+template <typename T, std::size_t Len>
+inline void ArrayCopy(T (&to)[Len], const T* from, std::size_t count)
+{
+	assert(count <= Len);
+	for (std::size_t k = 0; k < count; ++k)
+		to[k] = from[k];
 }
 
-template <typename T, int N, int M>
-void ArrayCopy2(T (&dst)[N][M], const T (&src)[N][M]) {
-    for(int i=0;i<N;++i) {
-        for(int j=0;j<M;++j) {
-            dst[i][j] = src[i][j];
-        }
-    }
+// Two-dimensional arrays, row by row.
+template <typename T, std::size_t Rows, std::size_t Cols>
+inline void ArrayCopy2(T (&to)[Rows][Cols], const T (&from)[Rows][Cols])
+{
+	for (std::size_t r = 0; r < Rows; ++r)
+		for (std::size_t c = 0; c < Cols; ++c)
+			to[r][c] = from[r][c];
 }
 
-template <typename T, int N>
-void* ArraySet(T (&dst)[N], unsigned char val) {
-    for(int i=0;i<N;++i) {
-        dst[i] = val;
-    }
-    return dst;
+// Assign `value` (converted to T) to every element. Returns the array address.
+template <typename T, std::size_t Len>
+inline void* ArraySet(T (&to)[Len], unsigned char value)
+{
+	for (std::size_t k = 0; k < Len; ++k)
+		to[k] = value;
+	return to;
 }
 
-template <typename T, int N>
-void* MemSet(T (& dst)[N], unsigned char val) {
-    return memset(dst, val, sizeof(T) * N);
+// ---- byte-wise wrappers -------------------------------------------------
+
+// Fill the whole array with a byte value.
+template <typename T, std::size_t Len>
+inline void* MemSet(T (&to)[Len], unsigned char value)
+{
+	return std::memset(to, value, sizeof(T) * Len);
 }
 
-template <typename T, int N>
-void* MemCpy(T (& dst)[N], const T* src, size_t n) {
-	assert(sizeof(T)*N >= n);
-    return memcpy(dst, src, n);
+// Copy `bytes` bytes from a raw pointer into an array.
+template <typename T, std::size_t Len>
+inline void* MemCpy(T (&to)[Len], const T* from, std::size_t bytes)
+{
+	assert(bytes <= sizeof(T) * Len);
+	return std::memcpy(to, from, bytes);
 }
 
-template <typename T, int N>
-void* MemCpy(T (& dst)[N], const void* src) {
-    return memcpy(dst, src, sizeof(T) * N);
+// Fill a whole array from an untyped source.
+template <typename T, std::size_t Len>
+inline void* MemCpy(T (&to)[Len], const void* from)
+{
+	return std::memcpy(to, from, sizeof(T) * Len);
 }
 
-template <typename T, int N>
-void* MemCpy(void* dst, const T (& src)[N]) {
-    return memcpy(dst, src, sizeof(T) * N);
+// Copy a whole array to an untyped destination.
+template <typename T, std::size_t Len>
+inline void* MemCpy(void* to, const T (&from)[Len])
+{
+	return std::memcpy(to, from, sizeof(T) * Len);
 }
 
-template <typename T, int N>
-void* MemCpy(T* dst, const T (& src)[N], size_t n) {
-	assert(sizeof(T)*N >= n);
-    return memcpy(dst, src, n);
+// Copy `bytes` bytes out of an array through a typed pointer.
+template <typename T, std::size_t Len>
+inline void* MemCpy(T* to, const T (&from)[Len], std::size_t bytes)
+{
+	assert(bytes <= sizeof(T) * Len);
+	return std::memcpy(to, from, bytes);
 }
 
-template <typename T, int N>
-void* MemCpy(T (& dst)[N], const T (& src)[N]) {
-    return memcpy(dst, src, sizeof(T) * N);
+// Array to array, whole.
+template <typename T, std::size_t Len>
+inline void* MemCpy(T (&to)[Len], const T (&from)[Len])
+{
+	return std::memcpy(to, from, sizeof(T) * Len);
 }
 
-template <typename T, int N>
-void* MemCpy(T (& dst)[N], const T (& src)[N], size_t n) {
-	assert(sizeof(T) * N >= n);
-    return memcpy(dst, src, n);
+// Array to array, first `bytes` bytes.
+template <typename T, std::size_t Len>
+inline void* MemCpy(T (&to)[Len], const T (&from)[Len], std::size_t bytes)
+{
+	assert(bytes <= sizeof(T) * Len);
+	return std::memcpy(to, from, bytes);
 }
 
-template <typename T, int N, int M>
-void* MemCpy2(T (& dst)[N][M], const T (& src)[N][M]) {
-    return memcpy(dst, src, sizeof(T) * N * M);
+// Two-dimensional array copies.
+template <typename T, std::size_t Rows, std::size_t Cols>
+inline void* MemCpy2(T (&to)[Rows][Cols], const T (&from)[Rows][Cols])
+{
+	return std::memcpy(to, from, sizeof(T) * Rows * Cols);
 }
 
-template <typename T, int N, int M>
-void* MemCpy2(T (& dst)[N][M], const T (& src)[N][M], size_t n) {
-	assert(sizeof(T) * N * M >= n);
-    return memcpy(dst, src, n);
+template <typename T, std::size_t Rows, std::size_t Cols>
+inline void* MemCpy2(T (&to)[Rows][Cols], const T (&from)[Rows][Cols], std::size_t bytes)
+{
+	assert(bytes <= sizeof(T) * Rows * Cols);
+	return std::memcpy(to, from, bytes);
 }
-
-
-#endif //MEMFUNC_H
-

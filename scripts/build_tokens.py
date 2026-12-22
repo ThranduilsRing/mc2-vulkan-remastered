@@ -31,6 +31,8 @@ OWNER_WORKTREE = Path("A:/Games/mc2-main")  # drive-path: ok canonical PC worktr
 OWNER_TOKENS = 6
 FULL_WAIT_S = 60.0       # the head waits this long for its full width, then starts with what is free
 BACKFILL_AGE_S = 300.0   # a head older than this blocks every backfill
+HEARTBEAT_S = 30.0       # a queued pooled build prints a line this often: the row watchdog (MC2_ROW_SILENT_S, 180 s) must read a queue wait as alive
+STARVE_S = 1200.0        # a pooled build queued longer than this fails loud as build-token starvation (MC2_BUILD_TOKEN_STARVE_S; 0 = no cap)
 GRANT_ENV = "MC2_POOL_GRANT"   # set while a parent holds one grant for several builds; children use that width instead of queueing again
 
 
@@ -53,7 +55,7 @@ def compile_cpu_count() -> int:
         if tools not in sys.path:
             sys.path.append(tools)
         from lint_slots import parse_cpu_split   # the one CPU_SPLIT grammar (also accepts the old lane= key)
-        with open(os.path.join(OPS, "CPU_SPLIT"), encoding="utf-8") as fh:
+        with open(os.environ.get("MC2_CPU_SPLIT_FILE") or os.path.join(OPS, "CPU_SPLIT"), encoding="utf-8") as fh:
             return max(1, bin(parse_cpu_split(fh.read())["compile"]).count("1"))
     except (OSError, ImportError):
         return 12
@@ -73,6 +75,21 @@ def build_floor() -> int:
         return max(1, int(Path(path).read_text(encoding="utf-8").split()[1]))
     except (OSError, ValueError, IndexError):
         return 3
+
+
+def merge_reserve(total: int) -> int:
+    """BUILD_POOL's optional third number: tokens no lane/owner/warm build may hold, so a merge build (MC2_BOX_MERGE=1, it gates main)
+    always starts at once with at least this width (owner 12-17 12:05, core budget). 0 (the old two-number file) = no reserve."""
+    path = os.environ.get("MC2_BUILD_POOL_FILE") or os.path.join(OPS, "BUILD_POOL")
+    try:
+        return max(0, min(total - 1, int(Path(path).read_text(encoding="utf-8").split()[2])))
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def _lane_held(live) -> int:
+    """Tokens held by non-merge builds (older clients' tickets have no merge key and count as lanes)."""
+    return sum(int(rec.get("tokens") or 0) for _, rec in live if rec["state"] == "holder" and not rec.get("merge"))
 
 
 def _try_lock(fh) -> bool:
@@ -95,6 +112,7 @@ class Tokens:
     def __init__(self, handles, waited_s: float, total: int, ticket=None):
         self.handles, self.waited_s, self.total = handles, waited_s, total
         self.ticket = ticket
+        self.burst = False   # True when an alone elastic lane build was granted more than it asked for
 
     def __len__(self):
         return len(self.handles)
@@ -127,14 +145,16 @@ def _lock_file(path):
 @contextmanager
 def _queue_lock(directory):
     # Only ticket registration, admission and snapshots are serialized, never a build.
-    fh = _lock_file(Path(directory) / "queue.lock")
-    while fh is None:
-        time.sleep(0.01)
+    import console_child
+    with console_child.hold_priority():   # a merge build takes the same lock: its holder is never an idle, starved process
         fh = _lock_file(Path(directory) / "queue.lock")
-    try:
-        yield
-    finally:
-        fh.close()
+        while fh is None:
+            time.sleep(0.01)
+            fh = _lock_file(Path(directory) / "queue.lock")
+        try:
+            yield
+        finally:
+            fh.close()
 
 
 def _live_tickets(directory):
@@ -160,9 +180,10 @@ def _write_ticket(ticket, record):
 
 
 def _ordered_waiters(live):
-    """Owners first, then lanes, then warm builds; FIFO (ticket number) inside each class."""
+    """Owners first, then merge windows (MC2_BOX_MERGE=1: a merge's build/deploy queued 87 s behind lanes, 12-17), then lanes, then warm
+    builds; FIFO (ticket number) inside each class."""
     return sorted(((path, rec) for path, rec in live if rec["state"] == "waiter"),
-                  key=lambda item: (not item[1].get("owner", False), bool(item[1].get("warm", False)), item[0]))
+                  key=lambda item: (not item[1].get("owner", False), not item[1].get("merge", False), bool(item[1].get("warm", False)), item[0]))
 
 
 def _norm(path) -> str:
@@ -193,7 +214,7 @@ def _new_ticket(directory, record):
 
 def _base_record(**extra):
     rec = {"pid": os.getpid(), "worktree": str(Path(__file__).resolve().parent.parent), "created": time.time(),
-           "warm": os.environ.get('_MC2_WARM_BUILD') == '1'}
+           "warm": os.environ.get('_MC2_WARM_BUILD') == '1', "merge": os.environ.get("MC2_BOX_MERGE") == "1"}
     rec.update(extra)
     return rec
 
@@ -243,6 +264,31 @@ def count_edges(tree: str, targets=(), timeout: float = 120.0) -> int | None:
     return int(steps[-1]) if steps else None
 
 
+def elastic_width(total: int, want: int, edges: int | None = None) -> int:
+    """Width an ALONE lane build may burst to: half the pool (never below its request), never more than the edges it has to run.
+    MC2_ELASTIC_JOBS=0 turns it off; =N sets the cap. Half, not all: the next lane to arrive still gets 6 of 12 tokens at once."""
+    raw = os.environ.get("MC2_ELASTIC_JOBS", "").strip()
+    if raw == "0":
+        return want
+    cap = int(raw) if raw.isdigit() else total // 2
+    cap = min(cap, total)
+    if edges:
+        cap = min(cap, max(want, edges))
+    return max(want, cap)
+
+
+class BuildTokenStarvation(RuntimeError):
+    """A pooled build waited past starve_limit() for tokens: a starved pool, never a HANG (merge-1221-153327 killed a queued row as HANG)."""
+
+
+def starve_limit() -> float | None:
+    try:
+        v = float(os.environ.get("MC2_BUILD_TOKEN_STARVE_S") or STARVE_S)
+    except ValueError:
+        v = STARVE_S
+    return v if v > 0 else None
+
+
 def _take(directory, total, limit):
     held = []
     for i in range(total):
@@ -256,23 +302,36 @@ def _take(directory, total, limit):
 
 def acquire(want: int, total: int | None = None, directory: str | None = None, poll_s: float = 2.0, timeout_s: float | None = None,
             on_wait=None, sleep=time.sleep, clock=time.monotonic, *, owner=False, minimum=None, edges=None, tree=None,
-            full_wait_s: float | None = None, backfill_age_s: float | None = None, quiet_wait: bool = True) -> Tokens:
+            full_wait_s: float | None = None, backfill_age_s: float | None = None, quiet_wait: bool = True, elastic: bool = False,
+            on_still_waiting=None, heartbeat_s: float = HEARTBEAT_S) -> Tokens:
     """Admit this ticket when tokens are free. The head of the queue takes its full width, or after full_wait_s whatever is free (at
     least the floor). A ticket behind the head may take its full width at once while the head is younger than backfill_age_s.
     A timeout returns an empty set and abandons the ticket. quiet_wait=False skips the quiet-XTX lease wait (the ssh pool: an ssh call is not an XTX build).
+    elastic=True: a lane build that is ALONE in the pool (no other holder or waiter) also takes free tokens up to elastic_width(total, want, edges),
+    so an idle host is not left at -j4 of 12 while one cold build runs; any later arrival still finds at least half the pool free.
+    Merge reserve (BUILD_POOL's third number, merge_reserve()): lane, owner and warm builds together never hold more than total - reserve,
+    and an elastic burst is half of that lane share; a merge build (MC2_BOX_MERGE=1) starts at once with what is free (at least the floor,
+    and lanes can never take the reserve), instead of waiting full_wait_s for the whole pool (12-17 bench: a merge waited 60 s for -j28).
+    on_still_waiting(total, busy, waited_s) is called every heartbeat_s while queued (busy = tokens held by admitted builds).
     """
     total = total or pool_size()
     directory = directory or token_dir()
     full_wait_s = FULL_WAIT_S if full_wait_s is None else full_wait_s
     backfill_age_s = BACKFILL_AGE_S if backfill_age_s is None else backfill_age_s
     os.makedirs(directory, exist_ok=True)
-    ceiling = min(total, OWNER_TOKENS) if owner else total
+    reserve = merge_reserve(total)
+    is_merge = os.environ.get("MC2_BOX_MERGE") == "1"
+    lane_cap = total if is_merge else total - reserve
+    ceiling = min(lane_cap, OWNER_TOKENS) if owner else lane_cap
     want = max(1, min(want, ceiling))
+    if is_merge and reserve:
+        full_wait_s = 0.0   # the reserve guarantees a useful width now; ninja's -j is fixed for the run, so waiting buys nothing
     if edges == 0:   # LOWER BOUND only: ninja -n misses edges dirtied after restat/generator steps (2 reported with 100+ dirty, W135 13:36 -j2); never cap width by it
         want = 1
     floor = min(want, build_floor() if minimum is None else minimum)
     warm = os.environ.get('_MC2_WARM_BUILD') == '1'
     start, announced, head_since = clock(), False, None
+    last_beat, busy = start, 0
     # Builds never wait on the quiet-XTX lease (owner 12-11 22:50): they run BELOW_NORMAL on the compile cores, off the game cores. `quiet_wait` is kept for callers and ignored.
     ticket, held = None, []
     try:
@@ -281,17 +340,23 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
             path, ticket = _new_ticket(directory, record)
         while True:
             with _queue_lock(directory):
-                waiters = _ordered_waiters(_live_tickets(directory))
+                live = _live_tickets(directory)
+                busy = sum(int(rec.get("tokens") or 0) for _, rec in live if rec["state"] == "holder")
+                waiters = _ordered_waiters(live)
                 position = next((i for i, (p, _) in enumerate(waiters) if p == path), None)
+                room = total if is_merge else max(0, lane_cap - _lane_held(live))
                 if position == 0:
                     head_since = clock() if head_since is None else head_since
-                    held = _take(directory, total, want)
+                    held = _take(directory, total, min(want, room)) if room else []
                     ok = len(held) >= want or (clock() - head_since >= full_wait_s and len(held) >= floor)
+                    burst = min(room, elastic_width(lane_cap, want, edges)) if elastic and not warm and not owner and not is_merge else want
+                    if ok and burst > len(held) and not any(p != path and rec["state"] in ("holder", "waiter") for p, rec in live):
+                        held += _take(directory, total, burst - len(held))
                 elif position is not None and not warm and time.time() - waiters[0][1]["created"] < backfill_age_s:
                     # Backfill only while the head cannot start with what is free right now; never jump a head that could.
                     head_since = None
                     held = _take(directory, total, total)
-                    ok = len(held) >= want and waiters[0][1].get("requested", 1) > len(held)
+                    ok = len(held) >= want and want <= room and waiters[0][1].get("requested", 1) > len(held)
                     for fh in held[want:]:
                         fh.close()
                     held = held[:want]
@@ -301,6 +366,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
                     record.update(state="holder", tokens=len(held), admitted=time.time())
                     _write_ticket(ticket, record)
                     result = Tokens(held, clock() - start, total, ticket)
+                    result.burst = len(held) > want
                     ticket, held = None, []  # ownership transferred to Tokens
                     return result
                 for fh in held:
@@ -311,6 +377,9 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
             if not announced and on_wait:
                 on_wait(total)
                 announced = True
+            if on_still_waiting and clock() - last_beat >= heartbeat_s:
+                last_beat = clock()
+                on_still_waiting(total, busy, last_beat - start)
             sleep(poll_s)
     finally:
         for fh in held:
@@ -346,6 +415,22 @@ def _build_tree_and_targets(command):
     return None, []
 
 
+def _pooled_acquire(want, label, **kw) -> Tokens:
+    """acquire() for the pooled_* helpers: announce the queue, print a heartbeat every HEARTBEAT_S (the row watchdog must never read a
+    queue wait as a HANG: merge-1221-153327), and raise BuildTokenStarvation past starve_limit() instead of waiting forever."""
+    cap = starve_limit()
+    tokens = acquire(want, timeout_s=cap,
+                     on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; queued for {label}", flush=True),
+                     on_still_waiting=lambda total, busy, waited: print(
+                         f"[build-tokens] still queued for {label} ({busy}/{total} busy, waited {waited:.0f}s)", flush=True), **kw)
+    if not len(tokens):
+        msg = (f"[build-tokens] BUILD-TOKEN STARVATION: {label} queued {tokens.waited_s:.0f}s for the host pool of {tokens.total} jobs "
+               f"(cap {cap:.0f}s, MC2_BUILD_TOKEN_STARVE_S); see `py -3 scripts/build_tokens.py status --lanes`")
+        print(msg, flush=True)
+        raise BuildTokenStarvation(msg)
+    return tokens
+
+
 @contextmanager
 def pooled_command(command, owner=False, label="build"):
     """Run one build command line (cmake --build or ninja) inside the host pool. Yields the command with its width set to the grant,
@@ -375,8 +460,7 @@ def pooled_command(command, owner=False, label="build"):
     if edges == 0:
         yield command
         return
-    with acquire(want, owner=owner, edges=edges, tree=tree,
-                 on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; queued for {label}", flush=True)) as tokens:
+    with _pooled_acquire(want, label, owner=owner, edges=edges, tree=tree) as tokens:
         width = max(1, len(tokens))
         if tokens.waited_s >= 1:
             print(f"[build-tokens] {label} waited {tokens.waited_s:.0f}s, running -j{width}", flush=True)
@@ -390,8 +474,7 @@ def pooled_grant(want: int, owner=False, label="build steps"):
     if os.environ.get("MC2_BUILD_TOKENS", "1") == "0" or os.environ.get(GRANT_ENV):
         yield
         return
-    with acquire(want, owner=owner,
-                 on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; queued for {label}", flush=True)) as tokens:
+    with _pooled_acquire(want, label, owner=owner) as tokens:
         os.environ[GRANT_ENV] = str(max(1, len(tokens)))
         try:
             yield

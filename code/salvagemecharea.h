@@ -17,6 +17,7 @@ SalvageMechArea.h			: Interface for the SalvageMechArea component.
 
 class aButton;
 class MechIcon;
+class Mover;
 class ForceGroupIcon;
 class BattleMech;
 class LogisticsVariant;
@@ -35,6 +36,8 @@ class SalvageMechArea : public LogisticsScreen
 
 	void init( FitIniFile* file );
 	void setMech( LogisticsVariant* pMech, long red, long green, long blue, ForceGroupIcon* vehicleIcon = nullptr );
+
+	void forgetIcon( ForceGroupIcon* gone ) { if ( unitIcon == gone ) unitIcon = nullptr; }
 
 	virtual void render(long xOffset, long yOffset);
 	virtual void update();
@@ -67,6 +70,7 @@ public:
 	virtual int			handleMessage( unsigned long, unsigned long );
 
 	void updateSalvage(); // put into inventory
+	void scrollListToEnd() { if ( salvageListBox.GetItemCount() > 0 ) salvageListBox.setScrollPos( static_cast<int>( salvageListBox.GetItemCount() * ( salvageListBox.GetItem( 0 )->height() + 5.f ) - salvageListBox.height() ) ); }	// RESULTS-CAPTURE-1 only: shows the rows below the fold
 
 	bool				bDone;
 
@@ -101,7 +105,7 @@ public:
 	LogisticsVariant*	getMech(){ return pVariant; }
 	bool				isVehicle() const { return isVehicleUnit; }
 
-	SalvageListItem( BattleMech* pUnit );
+	SalvageListItem( Mover* pUnit, bool isMech );
 
 private:
 	static std::unique_ptr<aAnimButton>	templateCheckButton;

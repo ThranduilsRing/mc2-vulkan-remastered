@@ -76,11 +76,12 @@ bool MoverShadowState::init(VulkanContext& ctx, bool unionPath) {
 }
 
 void MoverShadowState::clearGeometry() {
-    bounds_.clear(); mechGeneration_ = ~0u; heightVersion_ = ~0ull; extent_ = 0;
+    bounds_.clear(); ++boundsGeneration_; mechGeneration_ = ~0u; heightVersion_ = ~0ull; extent_ = 0;
 }
 
 bool MoverShadowState::cacheGeometry(const Mc2ShadowGeomFeed& feed, const void* vertices, const void* indices) {
     if (!vertices || !indices || feed.vertexStride < 12) return false;
+    ++boundsGeneration_;
     bounds_.assign(feed.typeCount, Bounds{{1e30f,1e30f,1e30f},{-1e30f,-1e30f,-1e30f},false});
     const auto* vb = static_cast<const uint8_t*>(vertices);
     const auto* ib = static_cast<const uint32_t*>(indices);
@@ -107,15 +108,7 @@ bool MoverShadowState::cacheGeometry(const Mc2ShadowGeomFeed& feed, const void* 
 }
 
 MoverSphere MoverShadowState::propSphere(const GpuStaticPropInstance& instance, const Bounds& b) const {
-    const Vec3 c{(b.lo.x+b.hi.x)*0.5f,(b.lo.y+b.hi.y)*0.5f,(b.lo.z+b.hi.z)*0.5f};
-    const Vec3 e{(b.hi.x-b.lo.x)*0.5f,(b.hi.y-b.lo.y)*0.5f,(b.hi.z-b.lo.z)*0.5f};
-    const float* m=instance.modelMatrix;
-    const Vec3 center{-(c.x*m[0]+c.y*m[1]+c.z*m[2]+m[3]),
-        c.x*m[8]+c.y*m[9]+c.z*m[10]+m[11], c.x*m[4]+c.y*m[5]+c.z*m[6]+m[7]};
-    const Vec3 extent{std::fabs(m[0])*e.x+std::fabs(m[1])*e.y+std::fabs(m[2])*e.z,
-        std::fabs(m[4])*e.x+std::fabs(m[5])*e.y+std::fabs(m[6])*e.z,
-        std::fabs(m[8])*e.x+std::fabs(m[9])*e.y+std::fabs(m[10])*e.z};
-    return {center,std::sqrt(dot(extent,extent))};
+    return propWorldSphere(instance.modelMatrix,b.lo,b.hi);
 }
 
 void MoverShadowState::updateGround() {
@@ -183,7 +176,8 @@ void MoverShadowState::refreshMechActors(uint64_t epoch, const float cameraRows[
 }
 
 bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRows[16], Vec3 sun,
-                               std::span<const GpuStaticPropInstance> props, std::span<const GpuStaticPropInstance> buildings, bool maskReady) {
+                               std::span<const GpuStaticPropInstance> props, std::span<const GpuStaticPropInstance> buildings, bool maskReady,
+                               uint64_t stableKey, size_t stableProps) {
     updateGround();
     if (mech_.epoch != epoch) refreshMechActors(epoch, cameraRows, sun);   // the table stays valid for the whole epoch (the sun pass reads it after this)
     props_.clear(); spheres_.clear();
@@ -192,14 +186,26 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
     // absent from the bake. Every leaf whose swept shadow meets the view stays
     // in the live map, independently of nearby mechs and baked-mask readiness.
     uint32_t casters=0;
-    const auto select=[&](const GpuStaticPropInstance& prop) {
-        if (prop.typeID >= bounds_.size() || !bounds_[prop.typeID].valid) return;
-        const auto sphere=propSphere(prop,bounds_[prop.typeID]);
+    const auto computeSphere=[&](const GpuStaticPropInstance& prop, MoverSphere& sphere) {
+        if (prop.typeID >= bounds_.size() || !bounds_[prop.typeID].valid) return false;
+        sphere=propSphere(prop,bounds_[prop.typeID]);
+        return true;
+    };
+    const auto take=[&](const GpuStaticPropInstance& prop, const MoverSphere& sphere) {
         if (!sweptShadowInView(sphere,sun,ground_,view)) return;
         ++casters;
         props_.push_back(prop); spheres_.push_back(sphere);
     };
-    for (const auto& prop:props) select(prop);
+    // Static props do not move: the registry prefix of the feed keeps its spheres while the key (registry generation, caster set versions, bounds) holds.
+    // Same floats in, same order out as the per-prop select; only the sphere math is skipped.
+    const uint64_t key=stableKey?(stableKey^(boundsGeneration_*0x9e3779b97f4a7c15ull))|1ull:0;
+    const size_t stable=(std::min)(stableProps,props.size());
+    const auto selectRange=[&](StaticSphereCache& cache, std::span<const GpuStaticPropInstance> feed, uint64_t k) {
+        cache.refresh(k,feed,computeSphere);
+        for (size_t i=0;i<feed.size();++i) if (cache.valid[i]) take(feed[i],cache.sphere[i]);
+    };
+    selectRange(propCache_,props.first(stable),key);
+    for (const auto& prop:props.subspan(stable)) { MoverSphere sphere; if (computeSphere(prop,sphere)) take(prop,sphere); }
     // With the ray-traced sun bound, a caster the rays can see is traced per pixel instead: rigid props in the movers TLAS, buildings in the
     // static snapshot, mechs as skinned movers. Receivers take min(map, ray), so a caster drawn in both showed the map's texels as stair-steps
     // and a filter halo around the exact ray edge (fog-shadow-fix-3). The map keeps only the casters no TLAS places, so none goes unshadowed.
@@ -207,7 +213,7 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
     // Static buildings receive their own shadow from this map on the non-RT path, so they cast into it by day. At night the baked mask has faded
     // them out and the mover floor would keep a moon shadow the night look does not want from a building.
     const size_t rigid=props_.size();
-    if (!rayTraced && nightShadowFade()<0.5f) for (const auto& prop:buildings) select(prop);
+    if (!rayTraced && nightShadowFade()<0.5f) selectRange(buildingCache_,buildings,key?key^0x5bd1e995ull:0);
     buildingsSelected_=props_.size()-rigid;
     appendMechs(cameraRows,sun,ground_);
     rasterProps_.clear(); rasterSpheres_.clear();
@@ -246,13 +252,14 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
     if (!active_) return false;
     std::memcpy(active_.ptr,&frame_,sizeof(frame_)); // the engine ring is host coherent
     activeFrame_=ctx.frameContext().frame;
+    const uint32_t shadowOnly=mc2shadow::g_shadowOnlyCaptured.exchange(0,std::memory_order_relaxed);
     if (activeFrame_%30==0 && mc2_diag::tagRequested("MOVER_SHADOW")) {   // MC2_DIAG_TAGS=MOVER_SHADOW
         Vec3 camera{};
         gos_GetTerrainCameraPos(&camera.x,&camera.y,&camera.z); // render space (west, up, north)
         const MoverSphere caster=mech_.actors.empty()?MoverSphere{}:mech_.actors.front().sphere;
         const Vec3 delta{-caster.center.x-camera.x,caster.center.z-camera.y,caster.center.y-camera.z};
-        mc2::fmt::print_err("[MOVER_SHADOW] frame={} mask_ready={} props_total={} casters_total={} movers_in_view={} texel_wu={:.3f} sharp={:.1f} extent_wu={:.3f} caster={:.3f},{:.3f},{:.3f} radius_wu={:.3f} eye_distance_wu={:.3f} view_yaw_deg={:.3f}\n",
-            activeFrame_,maskReady?1:0,props.size(),casters,
+        mc2::fmt::print_err("[MOVER_SHADOW] frame={} mask_ready={} props_total={} casters_total={} shadow_only_live={} movers_in_view={} texel_wu={:.3f} sharp={:.1f} extent_wu={:.3f} caster={:.3f},{:.3f},{:.3f} radius_wu={:.3f} eye_distance_wu={:.3f} view_yaw_deg={:.3f}\n",
+            activeFrame_,maskReady?1:0,props.size(),casters,shadowOnly,
             std::count_if(mech_.actors.begin(),mech_.actors.end(),[](const mc2shadow::MechActorTable::Actor& a){ return a.inView; }),
             frame_.params[0],sharp,extent_,caster.center.x,caster.center.y,caster.center.z,caster.radius,
             std::sqrt(dot(delta,delta)),std::atan2(cameraRows[1],cameraRows[0])*57.295779513f);

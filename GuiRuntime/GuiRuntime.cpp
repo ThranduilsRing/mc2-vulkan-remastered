@@ -10,11 +10,16 @@
 #include "../mclib/file.h"
 #include "../code/net/user_paths.h"
 #include "GuiWindowPolicy.h"
+#include "Gates/render_options.h"
 #include "TuneMode.h"
 #include <optional>
 #include "mc2fmt.h"
 #include "../GameOS/gameos/debug_renderer.h"
 #include "../GameOS/gameos/hitch_stats.h"
+#include "../GameOS/gameos/perf_readout.h"
+#include "../GameOS/gameos/gos_visual_diff.h"
+#include "../GameOS/gameos/gos_smoke.h"
+#include "Gates/render_options.h"
 
 
 // Live cliff mesh-decal tuning panel.
@@ -475,7 +480,12 @@ void GuiRuntime::NewFrame() {
             ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
         }
         const float scale = gui_window_policy::scaleForHeight(ImGui::GetIO().DisplaySize.y);
-        ImGui::GetIO().FontDefault->Scale = scale;
+        // ACCESS-03: TextScale grows the game's ImGui text only (spacing keeps the height scale); 0 = 100% = unchanged.
+        const float textMul = gui_window_policy::textScaleForOption(mc2::options::current().textScale);
+        ImGui::GetIO().FontDefault->Scale = scale * textMul;
+        // The fonts the menus and the options page actually push (FindUiFont) are separate atlas fonts: they scale too.
+        for (auto& [key, font] : s_uiFonts)
+            if (font && font != ImGui::GetIO().FontDefault) font->Scale = textMul;
         ImGui::GetStyle() = s_unscaledStyle;
         ImGui::GetStyle().ScaleAllSizes(scale);
     }
@@ -687,6 +697,20 @@ void GuiRuntime::Render() {
     GraphicsOptionsWindow::draw();
     DrawCliffDecalPanel();
     TuneMode::draw();
+
+    // Performance readout (Options > Performance): small text top right; never while a visual-diff or smoke capture runs.
+    mc2::perfreadout::setMode(mc2::options::current().perfReadout);
+    if (mc2::perfreadout::mode() != mc2::perfreadout::Off && !VisualDiff::isCaptureEnabled() && !SmokeMode::state().enabled && mc2::perfreadout::text()[0]) {
+        float dw = 0.0f, dh = 0.0f;
+        if (GetDisplaySize(dw, dh)) {
+            const char* line = mc2::perfreadout::text();
+            const ImVec2 sz = ImGui::CalcTextSize(line);
+            const ImVec2 at(dw - sz.x - 8.0f, 6.0f);
+            ImDrawList* fg = ImGui::GetForegroundDrawList();
+            fg->AddText(ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, 200), line);
+            fg->AddText(at, IM_COL32(255, 255, 255, 230), line);
+        }
+    }
 
     // When the front-end 16:9
     // canvas is active and smaller than the display, paint the flank pads

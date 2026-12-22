@@ -153,6 +153,13 @@
       "normal_source": "native:Adder_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/Adder/Model/Cockpit/Adder_Cockpit_SKM.Adder_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/Adder/Model/Cockpit/Adder_CockpitGlass_STM.Adder_CockpitGlass_STM",
+    "scale": 0.5,
+    "offset_cm": [0, 0.25, 24.0532],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

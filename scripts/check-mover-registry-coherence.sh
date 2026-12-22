@@ -20,7 +20,7 @@
 #       missionInterface->addMover(this) within 10 lines above; mission.cpp
 #       part-spawn setOnGUI(true) has missionInterface->addMover(mover)
 #       within 60 lines above (same function); missionInterface->removeMover
-#       sites exactly {mission.cpp x2}; missionInterface->addMover sites
+#       sites exactly {mission.cpp x3: removeMover, tradeMover, co-op foreign lance}; missionInterface->addMover sites
 #       exactly {mission.cpp x2, mech_update.cpp x1}; ObjectManager->freeMover's
 #       sole game-side caller (mission.cpp) preceded by removeMover within
 #       10 lines.
@@ -154,9 +154,13 @@ s2_pairing() {
         fi
     fi
 
-    # (c) removeMover sites: exactly 2, both in mission.cpp.
+    # (c) removeMover sites: exactly 3, all in mission.cpp. The third (GAMEPLAY-05.3 s3, 310385671f) is the co-op
+    #     foreign-lance hide in Mission::start: the other peer's lance leaves this peer's force bar but stays in the sim;
+    #     it is pinned to its `lances[slot]` loop so a new unpaired site still fails.
     rm_n="$(grep -c 'missionInterface->removeMover' "$mission" || true)"
-    [ "$rm_n" -eq 2 ] || echo "  S2c: mission.cpp missionInterface->removeMover count $rm_n != 2 (Mission::removeMover + Mission::tradeMover)"
+    rm_coop_n="$(grep -c 'for (auto\* mover : lances\[slot\]) { mover->setSelected(false); missionInterface->removeMover(mover); }' "$mission" || true)"
+    [ "$rm_n" -eq 3 ] || echo "  S2c: mission.cpp missionInterface->removeMover count $rm_n != 3 (Mission::removeMover + Mission::tradeMover + co-op foreign lance in Mission::start)"
+    [ "$rm_coop_n" -eq 1 ] || echo "  S2c: mission.cpp co-op foreign-lance removeMover site (lances[slot] loop in Mission::start) count $rm_coop_n != 1"
 
     # (d) addMover sites: exactly {mission.cpp x2, mech_update.cpp x1}.
     am_mission_n="$(grep -c 'missionInterface->addMover' "$mission" || true)"

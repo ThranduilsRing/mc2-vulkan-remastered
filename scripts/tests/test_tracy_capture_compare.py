@@ -822,3 +822,39 @@ def test_mission_ready_zone_literals_still_exist():
     for filename, zone in (("mission_init.cpp", capture.MISSION_LOAD_ZONE),
                            ("mission_update.cpp", capture.MISSION_ACTIVE_ZONE)):
         assert f'ZoneScopedN("{zone}")' in (root / "code" / filename).read_text(encoding="utf-8")
+
+
+def _trace(folder, name, sidecar=None, stats=None):
+    for suffix, rec in ((".options.json", {"values": {o.key: o.default for o in capture.render_options_pin.table()}, **(sidecar or {})}), (".stats.json", stats)):
+        if rec is not None:
+            (folder / (name + suffix)).write_text(capture.json.dumps(rec), encoding="utf-8")
+    (folder / (name + ".tracy")).write_bytes(b"")
+    return folder / (name + ".tracy")
+
+
+@pytest.mark.parametrize("a,b,refused", [("1,2,3,4,5@1200", "1,2,3,4,5@30000", True), ("1,2,3,4,5@30000", "1,2,3,4,5@30000", False),
+                                         ("1,2,3,4,5", "1,2,3,4,5@300", False), (None, "1,2,3,4,5@300", True)])
+def test_compare_refuses_two_park_frames(tmp_path, monkeypatch, a, b, refused):
+    monkeypatch.setattr(capture, "tracy_exe", lambda name: Path(name))
+    monkeypatch.setattr(capture, "zone_stats", lambda *_: {"mean_ns": 1.0, "total_ns": 1, "counts": 1})
+    before = _trace(tmp_path, "before", stats={"environment": {"MC2_CAMERA_PARK": a} if a else {}})    # captured before the sidecar had it
+    after = _trace(tmp_path, "after", {"camera_park": b})
+    args = SimpleNamespace(before=str(before), after=str(after), zones=None, vary="")
+    if refused:
+        with pytest.raises(SystemExit, match="REFUSED: the camera was parked at frame (1200|none) .* at frame (30000|300) "):
+            capture.cmd_compare(args)
+    else:
+        assert capture.cmd_compare(args) == 0
+
+
+def test_a_trace_that_does_not_say_its_park_frame_is_not_compared_with_one_that_does(tmp_path, capsys):
+    old, older, new = _trace(tmp_path, "old"), _trace(tmp_path, "older"), _trace(tmp_path, "new", {"camera_park": "1,2,3,4,5@1200"})
+    with pytest.raises(SystemExit, match="frame unknown in old.tracy and at frame 1200"):
+        capture.require_same_park(old, new)
+    capture.require_same_park(old, older)
+    assert "WARN: neither trace recorded" in capsys.readouterr().err
+
+
+def test_a_capture_records_its_park(harness):
+    capture.capture_trace(harness.install, "vk", "mc2_01", 15, harness.out, pose="1,2,3,4,5@1200")
+    assert capture.render_options_pin.write.call_args.args[1]["camera_park"] == "1,2,3,4,5@1200"

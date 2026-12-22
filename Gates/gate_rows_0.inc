@@ -25,6 +25,7 @@ L(Lead0Kill, "MC2_BG_PIPELINE_COMPILE", Bool, true, "gameos", "2027-03-31", "Kil
 G("MC2_BG_PIPELINE_TEST_NO_RT", Bool, false, "gameos", "", "Test hook: the pipeline warm-up judges recipes as on a device without ray query (RT recipes are dropped, nothing else changes).", passthrough | verified),
 L(Lead0Kill, "MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE", Bool, true, "props", "", "", passthrough | verified),
 G("MC2_BOOKMARK_SAVE_DIR", String, "", "code", "", "Directory the Save Camera Bookmark button writes into; empty = ./saved_bookmarks.", passthrough | verified),
+G("MC2_BOOT_CAREER", String, "", "code", "", "Test hook (GAMEPLAY-18.5): with Carver V mounted, the main menu starts a career for this company and launches its first contract.", passthrough | verified),
 // history: docs/gate-history.md#MC2_BOOT_INFO
 P("MC2_BOOT_INFO", Int, 0, "code", "", "INFO-CAPTURE fixture: =N force-selects the first home mover into the in-mission Info window and switches the command bar to the INFO tab ONCE at frame >= N...", registry(Trace, "MC2_TRACE_BOOT_INFO", -1, false) | verified),
 // history: docs/gate-history.md#MC2_BOOT_INFO_SCROLL
@@ -104,6 +105,7 @@ G("MC2_CONTRACT_REPO_ROOT", String, "", "unclassified", "", ""),
 // rationale as MC2_ASSET_FAILLOUD above, which is also a default-ON
 // killswitch registered here.
 L(Presence, "MC2_CRASH_FAST_EXIT", Bool, false, "gameos", "", "Headless crash fast-exit: write the bundle, then terminate WITHOUT the modal dialog so an automated soak/harness process exits immediately on crash (the...", verified),
+L(Lead1, "MC2_CURSOR_LOG", Bool, false, "code", "", "GH-53 debug: log cursor shape changes, capture-cursor selection and quickload cursor state.", passthrough | verified),
 G("MC2_DEBUG_OVERLAY_PREDICATE_MODE", Enum, "", "code", "", "", tokens("|Legacy|Modern") | verified),
 // history: docs/gate-history.md#MC2_DEBUG_STATE_DUMP
 L(Lead0, "MC2_DEBUG_STATE_DUMP", Bool, false, "gameos", "", "DEBUG-STATE-DUMP-1: write a JSON render-state snapshot to debug_state/latest_render_state.json every 300 frames (and at frame 1).", passthrough | registry(Trace, "MC2_DIAG_DEBUG_STATE_DUMP", -1, false) | verified),

@@ -43,8 +43,12 @@
 #include <functional>
 #include <memory>
 #include <source_location>
+#include <string>
+#include <string_view>
+#include <vector>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <string_view>
 
 // VMA allocator handle (forward-declared to keep vk_mem_alloc.h out of this
@@ -55,6 +59,12 @@ using VmaAllocator = struct VmaAllocator_T*;
 namespace RenderCore { class TextureService; }
 
 namespace mc2vk {
+
+// The device list of the last context creation: accepted devices only, in enumeration order. Empty until the context was created.
+struct DeviceListEntry { std::string name; std::string uuid; };
+const std::vector<DeviceListEntry>& acceptedDevices();
+// The saved device UUID (options.cfg is read by the caller). Set before the context is created; empty = today's VRAM pick. MC2_VK_DEVICE still wins.
+void setPreferredDeviceUuid(std::string_view uuid);
 class TextureResidency;
 
 // Health snapshot for the [VK_ENGINE_CONTEXT] diagnostic line + fail-soft trace.
@@ -366,6 +376,12 @@ constexpr VkObjectType objectTypeOf(VkImage)    { return VK_OBJECT_TYPE_IMAGE; }
 constexpr VkObjectType objectTypeOf(VkBuffer)   { return VK_OBJECT_TYPE_BUFFER; }
 constexpr VkObjectType objectTypeOf(VkPipeline) { return VK_OBJECT_TYPE_PIPELINE; }
 
+// Names a command pool and its one buffer ("<base>.pool" / "<base>.cb") so a VUID-vkResetCommandPool message names the pool.
+inline void nameCommandPoolAndBuffer(VkDevice device, VkCommandPool pool, VkCommandBuffer cb, std::string_view base) {
+    setObjectName(device, VK_OBJECT_TYPE_COMMAND_POOL, reinterpret_cast<uint64_t>(pool), std::string(base) + ".pool");
+    setObjectName(device, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<uint64_t>(cb), std::string(base) + ".cb");
+}
+
 // `nameObject(device, image, "terrain.normal")`.
 template <class Handle>
 inline void nameObject(VkDevice device, Handle handle, std::string_view name) {
@@ -393,6 +409,11 @@ VulkanContext& engineVulkanContextNoWait();
 
 // Convenience: true if the engine context has been born and holds a live device.
 bool engineVulkanContextValid(std::source_location site = std::source_location::current());
+
+// ONE present-seal wait, then the context if it holds a live device (render ownership asserted as getOrCreateEngineVulkanContext does), else
+// null. Replaces the Valid-check-then-getOrCreate pair, which waited on the seal and took the present
+// mutex twice per call site (audit-cpu-astra-1212 item 5; plans/PERF-03.4-present-context-single-wait-1217.md).
+VulkanContext* engineVulkanContextIfValid(std::source_location site = std::source_location::current());
 
 // Submits on the shared engine context's graphics queue through the completion tracker (VulkanContext::submit). The only way an engine TU submits.
 inline VkResult submitGraphics(const VkSubmitInfo& si, VkFence fence) { return getOrCreateEngineVulkanContext().submit(si, fence); }

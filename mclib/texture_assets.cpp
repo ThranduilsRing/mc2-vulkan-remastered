@@ -36,6 +36,7 @@
 #include <string_view>
 #include <unordered_set>
 #include "../GameOS/gameos/load_scope.h"
+#include "tga_encode.h"
 
 namespace mc2::textures {
 // A root FST that is not the shipped stock archive (standalone mods replace root FSTs without a mod.json owner).
@@ -199,6 +200,29 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
     if (firstTime("ok:" + key))
         if (mc2_diag::tagRequested("UI_CHROME")) mc2::fmt::print_out("[UI_CHROME v1] sheet {} re-packed from {} widgets\n", key.c_str(), static_cast<unsigned>(sheet->widgets.size()));
     return std::make_shared<const Bytes>(std::move(png));
+}
+// MENU-FRAME-1: the "Menu style" graphics option. Remastered styles replace the six main-menu sheets (frame tiles, plates, rails, hazard
+// blocks, button rows) with baked sheets of the same size and layout, so FIT rects, hit areas and tint carriers do not move. They are
+// final (straight alpha, matte already open), so they skip clearMenuMatte. A missing file falls back to the Classic art.
+std::shared_ptr<const Bytes> menuStyleSheetBytes(mc2::czstring path) {
+    const int style = mc2::options::current().menuStyle;
+    if (style < 1 || style > 2) return {};
+    std::string key(path);
+    key = key.substr(key.find_last_of("/\\") == std::string::npos ? 0 : key.find_last_of("/\\") + 1);
+    for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (const auto dot = key.find_last_of('.'); dot != std::string::npos) key.resize(dot);
+    static constexpr std::string_view kSheets[] = {"mcl_mm_1", "mcl_mm_2", "mcl_mm_3", "mcl_mm_12",
+                                                   "mcl_splashscreen_frame_1", "mcl_splashscreen_frame_2"};
+    if (std::find(std::begin(kSheets), std::end(kSheets), key) == std::end(kSheets)) return {};
+    const std::string wp = std::format("data/art/ui/menu_remastered/{}/{}.png", style == 1 ? "clean" : "worn", key);
+    File wf;
+    if (wf.open(wp.c_str()) != NO_ERR) {
+        mc2::fmt::print_out("[MENU_STYLE] {} missing: Classic art for {}\n", wp.c_str(), key.c_str());
+        return {};
+    }
+    auto bytes = readBytes(wf);
+    if (bytes) mc2::fmt::print_out("[MENU_STYLE] style={} sheet {} from {}\n", style, key.c_str(), wp.c_str());
+    return bytes;
 }
 static bool tryReadTgaLogicalSize(File& textureFile, mc2::czstring name, DWORD& uvScale, DWORD& logicalWidth, DWORD& logicalHeight)
 {
@@ -497,7 +521,9 @@ DWORD load(mc2::czstring path, gos_TextureFormat format, DWORD hints, DWORD vari
         if (!source->bytes) return kInvalidAsset;
         const auto* mod=LookupModOwner(path);
         if (auto packed=uiChromeSheetBytes(path,mod ? mod : "")) source->bytes=std::move(packed);
-        if (!mod && (strstr(path, "mcl_mm_") || strstr(path, "MCL_MM_") ||
+        bool menuStyled=false;
+        if (!mod) if (auto styled=menuStyleSheetBytes(path)) { source->bytes=std::move(styled); menuStyled=true; }
+        if (!mod && !menuStyled && (strstr(path, "mcl_mm_") || strstr(path, "MCL_MM_") ||
                      strstr(path, "mcl_splashscreen_frame_") || strstr(path, "MCL_SplashScreen_Frame_") ||
                      strstr(path, "mcl_dialog_") || strstr(path, "MCL_Dialog_") ||
                      strstr(path, "mcl_sm_") || strstr(path, "MCL_SM_"))) {
@@ -605,10 +631,19 @@ DWORD fromRawPixels(DWORD* data, gos_TextureFormat format, DWORD hints, DWORD wi
 long save(DWORD asset, mc2::czstring path) {
     auto source=liveSource(asset);
     if (!source || !source->bytes || source->bytes->empty()) return ~NO_ERR;
+    // A file-backed source holds the original TGA bytes. Anything else (cooked sidecar, solid colour, raw pixel upload)
+    // holds tightly packed BGRA pixels, so it needs a TGA header before it is a file.
+    Bytes encoded;
+    const Bytes* out=source->bytes.get();
+    if (!source->file) {
+        encoded=mc2::tga::encodeBgra(*source->bytes,source->width,source->height);
+        if (encoded.empty()) return ~NO_ERR;
+        out=&encoded;
+    }
     File file; const auto error=file.create(path);
     if (error!=NO_ERR) return error;
-    const auto size=static_cast<long>(source->bytes->size());
-    return file.write(const_cast<uint8_t*>(source->bytes->data()),size)==size ? NO_ERR : ~NO_ERR;
+    const auto size=static_cast<long>(out->size());
+    return file.write(const_cast<uint8_t*>(out->data()),size)==size ? NO_ERR : ~NO_ERR;
 }
 long refresh(mc2::czstring match, long& missing) {
     missing=0; if (!match || !*match || !sourcesIfReady()) return 0;

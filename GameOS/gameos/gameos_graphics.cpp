@@ -1,9 +1,7 @@
 // Renderer lifecycle and glue: the shader-flag gate readers, gosRenderer init/destroy/frame hooks, the renderer C-API entry points and the
-// GL texture-id accessors. Mesh draws, water, terrain bridges, shadows, terrain parameters, HUD text, the gos_* C API and overlays live in
+// texture-id accessors. Mesh draws, water, terrain bridges, shadows, terrain parameters, HUD text, the gos_* C API and overlays are in
 // gameos_graphics_{draw,water,bridge,shadow,tparams,hud,capi,overlay}.cpp; the classes they share are in
 // gameos_graphics_material_internal.h and gameos_graphics_renderer_internal.h.
-
-
 #include "gameos_graphics_material_internal.h"
 #include "mc2fmt.h"
 #include "vk_scene_readback.h"
@@ -16,12 +14,9 @@
 #include "load_status.h"
 #include <cstdio>
 #include "utils/mc2log.h"
-
-
-
+#include <algorithm>
 gosRenderer* g_gos_renderer = nullptr;
-
-// Mission finalization owns both the renderer and the immutable source snapshots.
+// The mission finalizer holds the renderer together with the frozen source snapshots.
 void gosRendererPrepareHudTextures() {
     if (!g_gos_renderer) return;
     mc2vk::present_thread::waitIdle(); // Sealing alone still permits the worker's present tail.
@@ -45,10 +40,12 @@ void gosRendererPrepareHudTextures() {
         draw.textureHeight = info.height_;
         draw.textureRgba = texture->getRgbaMirror();
         const bool ready = present.prepareHudTexture(draw);
-        if (mc2_diag::tagRequested("HUD_LOAD_PREPARE"))
-        std::fprintf(stderr, "[HUD_LOAD_PREPARE] handle=%u serial=%u kind=%u wh=%ux%u asset=%s ready=%d\n",
-            draw.textureHandle, draw.textureSerial, draw.kind, draw.textureWidth, draw.textureHeight,
-            texture->sourceName(), static_cast<int>(ready));
+        if (mc2_diag::tagRequested("HUD_LOAD_PREPARE")) {
+            const unsigned size[2] = {draw.textureWidth, draw.textureHeight};
+            std::fprintf(stderr, "[HUD_LOAD_PREPARE] handle=%u serial=%u kind=%u wh=%ux%u asset=%s ready=%d\n",
+                draw.textureHandle, draw.textureSerial, draw.kind, size[0], size[1],
+                texture->sourceName(), ready ? 1 : 0);
+        }
     }
 }
 
@@ -57,15 +54,10 @@ void gosRendererReleaseHudTextures(uint32_t handle) {
 }
 
 static bool isAllConcreteTerrainBatch(const gos_VERTEX* vertices, int count) {
-    if (!vertices || count <= 0)
-        return false;
-
-    for (int i = 0; i < count; ++i) {
-        if ((vertices[i].frgb & 0x000000ffu) != 3u)
-            return false;
-    }
-
-    return true;
+    constexpr unsigned kConcreteTag = 3u;
+    if (!vertices || count <= 0) return false;
+    return std::all_of(vertices, vertices + count,
+                       [](const gos_VERTEX& v) { return (v.frgb & 0xffu) == kConcreteTag; });
 }
 
 // TERRAIN-NORMAL-ARRAY: save/restore all GL pixel transfer, PBO, and texture
@@ -99,21 +91,12 @@ bool terrainNormalArrayEnabled() {
 // varying receivers (rolling grass), NOT a shadow-map resolution or depth
 // issue. Killswitch "=0" => byte-identical legacy (shadowTaps stays 16/8/4).
 
-
-// STATIC-SHADOW-BANDING-2: default ON (2026-07-18, was OFF). Round 1 (BANDFIX v1) was refuted by
-// field check as insufficient -- taps=16 still banded on TERRAIN (grass/dirt
-// slopes; v1 verified mostly on concrete, the wrong receiver). Measurement:
-// static map world-per-texel (~4.6 world units on mc2_01, 4096^2 ortho over
-// the whole map) divided by tan(slope) predicts ~25-90 world-unit-spaced
-// diagonal contour bands on gentle 3-10 deg slopes -- matches the user's
-// "smooth discrete diagonal contour bands", not Poisson-tap noise. Root
-// cause: calcShadow()'s NdotL/bias in shadow.hglsl was computed against a
-// FAKE flat-up shadowN (gos_terrain.frag), so slope-scaled bias never
-// adapted to real terrain tilt. v2 swaps in the height-derived slope normal
-// for shadow bias ONLY (lighting normal N is untouched). Independent gate,
-// typically paired with v1 (taps) but not required to be. Killswitch "=0" =>
-// byte-identical legacy (shadowN stays flat vec3(0,0,1)).
-
+// STATIC-SHADOW-BANDING-2 (on by default since 2026-07-18). The first fix only raised the tap
+// count, which did not cure banding on terrain. Cause: the shadow bias was evaluated against a
+// constant up-facing normal in the terrain fragment shader, so it never followed real slope.
+// This second gate feeds the height-derived slope normal to the shadow bias alone (lighting
+// keeps its own normal). Independent of the tap-count gate. Setting "=0" restores the flat
+// normal, identical to the old output.
 
 // TERRAIN-SHADOW-GUARD-1 (MC2_TERRAIN_SHADOW_GUARD_CLAMPED_SUN, DEFAULT ON,
 // "=0" kills). The shadow MATRICES are built from an altitude-clamped sun
@@ -127,7 +110,6 @@ bool terrainNormalArrayEnabled() {
 // used restores them. No-op wherever sin(authored altitude) >= sin(15deg)
 // (mc2_01=50deg, mc2_03=46deg, mc2_24=75deg -> byte-identical).
 
-
 // mc2ShadowMinSunAltDeg() is defined in gos_postprocess.cpp (declared in
 // gameos.hpp) so the GLSL clamp and the C++ matrix clamp can never drift apart.
 //
@@ -136,11 +118,9 @@ bool terrainNormalArrayEnabled() {
 // off or the clamp is disabled -> shadow.hglsl's 0.0 default -> identity -> the
 // compiled shader is byte-identical to legacy.
 
-
 // VK-PARITY-SHADOW-1: single producer of the terrain shadow knob set (see gameos.hpp).
 // Values are round-tripped through the SAME printf formats the #define injection uses
 // (%.1f wu, %.2f max, %.8f sin) so GL (compile-time literal) and VK (UBO float) agree.
-
 
 // WATER-BIAS-LINEARIZE-1: bias-mode selector for the FAST water regime.
 // Default 0 = distance-proportional bias (clip.z += F_REL*clip.z; world error
@@ -150,43 +130,37 @@ bool terrainNormalArrayEnabled() {
 // gpu_driven_water.comp pzOk admission gate (all three MUST agree; see
 // mclib/terrain_depth_bias.h). Exported via gameos.hpp for the water-stream TU.
 int mc2WaterBiasLegacy() {
-    static const int mode = false;
-    return mode;
+    return 0;
 }
 
-gosRenderer* getGosRenderer() {
-    return g_gos_renderer;
+gosRenderer* getGosRenderer() { return g_gos_renderer; }
+
+const std::string gosRenderer::s_Foreground("Foreground");
+
+// The HUD-scale and UI-canvas state globals live in gameos_graphics_params.cpp and are
+// declared extern in gameos_graphics_internal.h.
+
+static void reservePlaceholderTexture() {
+    // Handle 0 means "no texture" throughout the game, so slot 0 is taken by a 1x1 stand-in.
+    ZoneScopedN("gosRenderer::init dummyTexture");
+    const DWORD handle = gos_NewEmptyTexture(gos_Texture_Solid, "DEBUG_this_is_not_a_real_texture_debug_it!", 1);
+    (void)handle;
+    gosASSERT(handle == INVALID_TEXTURE_ID);
 }
-
-;
-
-const std::string gosRenderer::s_Foreground = std::string("Foreground");
-
-// ──────────────────────────────────────────────────────────────────────────
-
-
-// GAMEOS-GRAPHICS-SPLIT-1 slice 5: the HUD-scale / UI-canvas state globals
-// moved to gameos_graphics_params.cpp (extern-declared in
-// gameos_graphics_internal.h; flushHUDBatch et al. still reference them
-// directly).
-
 
 void gosRenderer::init() {
     ZoneScopedN("gosRenderer::init");
     initRenderStates();
 
-    // x = 1/w; x =2*x - 1;
-    // y = 1/h; y= 1- y; y =2*y - 1;
-    // z = z;
-    projection_ = mat4(
-            2.0f / static_cast<float>(width_), 0, 0.0f, -1.0f,
-            0, -2.0f / static_cast<float>(height_), 0.0f, 1.0f,
-            0, 0, 1.0f, 0.0f,
-            0, 0, 0.0f, 1.0f);
+    // Pixel space to clip space: x' = 2x/w - 1, y' = 1 - 2y/h, z unchanged.
+    const float invHalfW = 2.0f / static_cast<float>(width_);
+    const float invHalfH = -2.0f / static_cast<float>(height_);
+    projection_ = mat4(vec4(invHalfW, 0.0f, 0.0f, -1.0f),
+                       vec4(0.0f, invHalfH, 0.0f, 1.0f),
+                       vec4(0.0f, 0.0f, 1.0f, 0.0f),
+                       vec4(0.0f, 0.0f, 0.0f, 1.0f));
 
-	graphics::get_drawable_size(win_h_, &Environment.drawableWidth, &Environment.drawableHeight);
-
-    // setup viewport
+    graphics::get_drawable_size(win_h_, &Environment.drawableWidth, &Environment.drawableHeight);
     setupViewport(true, 1.0f, true, 0, 0.0f, 0.0f, 1.0f, 1.0f);
 
     {
@@ -195,37 +169,18 @@ void gosRenderer::init() {
         gosASSERT(text_);
     }
 
-
-
-
-    pendingRequest = false;
-
-    num_draw_calls_ = 0;
-    num_draw_calls_to_draw_ = 0;
-    break_on_draw_call_ = false;
-    break_draw_call_num_ = 0;
-
-    // add fake texture so that no one will get 0 index, as it is invalid in this game
-    DWORD tex_id;
-    { ZoneScopedN("gosRenderer::init dummyTexture"); tex_id = gos_NewEmptyTexture( gos_Texture_Solid, "DEBUG_this_is_not_a_real_texture_debug_it!", 1); }
-    (void)tex_id;
-    gosASSERT(tex_id == INVALID_TEXTURE_ID);
-
-	fog_color_ = vec4(1.0f, 1.0f, 1.0f, 1.0f);
-
+    break_on_draw_call_ = pendingRequest = false;
+    num_draw_calls_ = num_draw_calls_to_draw_ = break_draw_call_num_ = 0;
+    reservePlaceholderTexture();
+    fog_color_ = vec4(1.0f);
     gos_TerrainLodChunk_Init();
 }
 
 void gosRenderer::initHeadless() {
-    pendingRequest = false;
-    num_draw_calls_ = 0;
-    num_draw_calls_to_draw_ = 0;
-    break_on_draw_call_ = false;
-    break_draw_call_num_ = 0;
-    DWORD tex_id = gos_NewEmptyTexture( gos_Texture_Solid, "DEBUG_this_is_not_a_real_texture_debug_it!", 1);
-    (void)tex_id;
-    gosASSERT(tex_id == INVALID_TEXTURE_ID);
-    fog_color_ = vec4(1.0f, 1.0f, 1.0f, 1.0f);
+    break_on_draw_call_ = pendingRequest = false;
+    num_draw_calls_ = num_draw_calls_to_draw_ = break_draw_call_num_ = 0;
+    reservePlaceholderTexture();
+    fog_color_ = vec4(1.0f);
 }
 
 void gosRenderer::destroy() {
@@ -243,7 +198,6 @@ void gosRenderer::destroy() {
         delete textureElem;
     }
     textureList_.clear();
-
 
 }
 
@@ -328,31 +282,32 @@ void gos_CreateRendererHeadless(int w, int h) {
 }
 
 void gos_DestroyRenderer() {
-
-    // Write shutdown state dump and flush diagnostics BEFORE any resource teardown.
-    // Both functions read render/postprocess state — must run while it is still valid.
+    // Flush diagnostics first: both calls read render and postprocess state that the
+    // teardown below invalidates.
     mc2_debug_state::writeShutdownState();
     mc2_diag::shutdown();
 
-    gosPostProcess* pp = getGosPostProcess();
-    if (pp) { pp->destroy(); delete pp; }
-
-    g_gos_renderer->destroy();
-    delete g_gos_renderer;
+    if (gosPostProcess* post = getGosPostProcess()) {
+        post->destroy();
+        delete post;
+    }
+    gosRenderer* const renderer = g_gos_renderer;
+    renderer->destroy();
+    delete renderer;
     g_gos_renderer = nullptr;
 }
 
 void gos_RendererBeginFrame() {
     gosASSERT(g_gos_renderer);
-    // Both hosts must admit legacy quads before world and selection overlays.
+    // Both hosts must let legacy quads through ahead of world and selection overlays.
     g_disable_quads = false;
     mc2::load::g_rendererFrameDepth.fetch_add(1, std::memory_order_relaxed);
-    { g_gos_renderer->beginFrame(); }
+    g_gos_renderer->beginFrame();
 }
 
 void gos_RendererEndFrame() {
     gosASSERT(g_gos_renderer);
-    { g_gos_renderer->endFrame(); }
+    g_gos_renderer->endFrame();
     if (mc2::load::g_rendererFrameDepth.load(std::memory_order_relaxed) > 0) mc2::load::g_rendererFrameDepth.fetch_sub(1, std::memory_order_relaxed);
     // [B1 C16] gosFX heap + child counter tick; env-gated; no-op when OFF.
     ::gosFX::DiagFrameTick();
@@ -363,10 +318,8 @@ void gos_RendererFlushHUDBatch() {
     g_gos_renderer->flushHUDBatch();
 }
 
-// pp->endScene() leaves VAO 0 bound. Any caller that needs to issue
-// gos_Draw* calls after endScene (e.g. projectz_overlay_render) must
-// rebind gVAO first, same as flushHUDBatch() does internally.
-
+// Note: endScene() on the postprocess chain leaves no vertex array bound, so draw
+// callers running after it (the projectz overlay, for one) have to rebind first.
 
 // GAMEOS-GRAPHICS-SPLIT-1 slice 5: logical-canvas size shims for extraction
 // TUs (gameos_graphics_params.cpp) that must not see the gosRenderer class.
@@ -433,7 +386,6 @@ uint64_t gos_GetMaterialTextureId(DWORD handle) {
     return mc2vk::getOrCreateEngineVulkanContext().textures().legacyUiId(handle,texels.width,texels.height,
         mc2vk::texelFormat(texels.vkFormat),texels.bytes,false,g_gos_renderer->getTexture(handle)->wantsMipmaps(),texels.mipCount);
 }
-
 
 const float* gos_GetProj2ScreenMat4() {
     if (!g_gos_renderer) return nullptr;

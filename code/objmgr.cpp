@@ -831,6 +831,7 @@ void GameObjectManager::addObject (ObjDataLoader *objData, long& curTerrainObjec
 			if (obj->isTerrainObject()) {
 				glm::vec3 pos = objData->vector;
 				(static_cast<TerrainObjectPtr>(obj))->calcCellFootprint(pos);
+				(static_cast<TerrainObjectPtr>(obj))->refreshStaticFootprint();
 				if (obj->getObjectClass() == BUILDING) {
 					if (objType->getSubType() == BUILDING_SUBTYPE_WALL) {
 						for (long i = 0; i < tempNumSpecialAreas; i++)

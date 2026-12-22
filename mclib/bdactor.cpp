@@ -6,6 +6,7 @@
 
 #include "mc2_czstring.h"
 #include <atomic>
+#include <cstring>
 #include "sim_overlap.h"
 #include <optional>
 #include <bit>
@@ -30,6 +31,9 @@
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
 #include "angular_cull.h"
+#include "../GameOS/gameos/shadow_mover_fit.h"
+#include "../GameOS/gameos/static_caster_set.h"
+#include "../GameOS/gameos/terrain_field_store.h"
 
 // File-scope gate: one gate read per TU, process-start-constant, shared across
 // BldgAppearance::recalcBounds and TreeAppearance::recalcBounds. Matches the
@@ -854,6 +858,19 @@ bool BldgAppearance::isMouseOver (float px, float py)
 	return(inView);
 }	
 
+// The lowest terrain height: the same reach the mover map uses for its swept test (vulkan_mover_shadow.cpp updateGround).
+static float mc2BuildingShadowGround()
+{
+	static std::atomic<uint64_t> version{~0ull};
+	static std::atomic<float> ground{0.0f};
+	if (const auto* store = gos_TerrainFieldStore(); store && store->heightVersion() != version.load(std::memory_order_relaxed)) {
+		const auto& h = store->height();
+		ground.store(h.empty() ? 0.0f : *std::min_element(h.begin(), h.end()), std::memory_order_relaxed);
+		version.store(store->heightVersion(), std::memory_order_relaxed);
+	}
+	return ground.load(std::memory_order_relaxed);
+}
+
 bool BldgAppearance::recalcBounds (void)
 {
 	// [TOBJSPLIT v1] accumulators declared in code/static_update_counters.h
@@ -896,6 +913,25 @@ bool BldgAppearance::recalcBounds (void)
 		// fixed), LOD selection + the per-LOD texture loader MUST be re-homed
 		// BEFORE the revert lands -- BldgAppearance::init loads LOD-0 textures
 		// ONLY; LOD-1+ would be unloaded after any LOD swap.
+	}
+
+	// 649b: a live caster off the view whose sun-swept shadow still meets it keeps being posed and captured (geometry only; the
+	// owners decide whether it is a live caster). The mover map admits by the same swept test (vulkan_mover_shadow.cpp take()).
+	// A demoted static-eligible owner is a live caster too: without it here its off-view shadow is never extracted ShadowOnly.
+	shadowInView = false;
+	if (!inView && eye && bldgShape &&
+		mc2shadow::staticCasterSet().liveShadowCaster(static_cast<const Appearance*>(this), isStaticEligible()))
+	{
+		float sun[3] = {0.0f, 0.0f, 1.0f};
+		gos_GetTerrainLightDir(&sun[0], &sun[1], &sun[2]);
+		const glm::mat4 camera = eye->worldToClipGL();
+		float rows[16];
+		std::memcpy(rows, &camera, sizeof(rows));
+		const float ground = mc2BuildingShadowGround();
+		const mc2shadow::MoverSphere sphere{{position.x, position.y,
+			position.z + TerrainRuntime::sampleVisualHeight(position) - TerrainRuntime::sampleGameplayHeight(position)},
+			bldgShape->GetExtentRadius()};
+		shadowInView = mc2shadow::sweptShadowInView(sphere, {sun[0], sun[1], sun[2]}, ground, rows);
 	}
 
 	return(inView);

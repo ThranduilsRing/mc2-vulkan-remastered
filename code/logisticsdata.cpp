@@ -143,6 +143,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 	resetCampaignRoster();
 	career = {};   // a new campaign is a new save: no company or kept career block carries over
 	careerRaw.clear();
+	careerRawLost = false;
 	resourcePoints = 0;
 
 	if ( !missionInfo->init( file ) )
@@ -184,7 +185,11 @@ void LogisticsData::startMultiPlayer()
 	{
 		FullPathFileName path;
 		path.init("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR, varEntry.name.c_str(),"");
-		decryptFile(path,"tmp.fit");
+		if (!decryptFile(path,"tmp.fit"))
+		{
+			mc2::platform::RemovePath("tmp.fit");	// never consume failed or stale output
+			continue;
+		}
 
 		FitIniFile file;
 		file.open("tmp.fit");
@@ -538,6 +543,9 @@ void	LogisticsData::setSingleMission( mc2::czstring pName )
 	missionInfo->setSingleMission( pName );
 	missionInfo->setRules( prefs.gameRules );	// after clear(): solo remembers the last-used rules (options.cfg)
 	resetCampaignRoster();
+	career = {};   // a solo mission is not the loaded career's: its saves must not carry that company or kept career block
+	careerRaw.clear();
+	careerRawLost = false;
 	updateAvailability();
 }
 

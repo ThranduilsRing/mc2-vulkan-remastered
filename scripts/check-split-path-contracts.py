@@ -80,9 +80,9 @@ STAMPS_PATH = "scripts/split-path-stamps.json"
 #   fs-raw:     active reads are raw (the paired VS pre-swizzles)
 #   fs-dead:    declares Color but has no active read
 FS_CONVENTIONS = {
-    "shaders/vulkan/water_geom.frag": "fs-swizzle",
-    "shaders/vulkan/terrain_decal_tier1.frag": "fs-raw",
-    "shaders/vulkan/terrain_overlay_tier1.frag": "fs-dead",
+    "shaders/vulkan/water_geom.frag.slang": "fs-swizzle",
+    "shaders/vulkan/terrain_decal_tier1.frag.slang": "fs-raw",
+    "shaders/vulkan/terrain_overlay_tier1.frag.slang": "fs-dead",
 }
 
 # Sibling families that must share ONE convention (the parity check: the
@@ -109,17 +109,17 @@ CPP_HEADER = "mclib/terrain_depth_bias.h"
 
 # Identical-normalized-line symmetry set (RULE 2d).
 TESS_SYMMETRY_LINE = "clip.z += 2.0 * TERRAIN_DEPTH_FUDGE * clip.w;"
-TESS_SYMMETRY_FILES = ["shaders/vulkan/terrain_tier1.vert",
-                       "shaders/vulkan/terrain_tier1_skirt.vert"]
+TESS_SYMMETRY_FILES = ["shaders/vulkan/terrain_tier1.vert.slang",
+                       "shaders/vulkan/terrain_tier1_skirt.vert.slang"]
 
 # Enumerated pre-divide application sites (symbol pins, never line numbers).
 BIAS_APPLICATION_PINS = [
-    ("shaders/vulkan/terrain_tier1.vert", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
-    ("shaders/vulkan/terrain_tier1_skirt.vert", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
+    ("shaders/vulkan/terrain_tier1.vert.slang", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
+    ("shaders/vulkan/terrain_tier1_skirt.vert.slang", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
     # Layer biases are relative (distance-proportional): still applied to the clip z before the divide.
-    ("shaders/vulkan/mech_tier1.vert", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
-    ("shaders/vulkan/color_prop_tier1.vert", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
-    ("shaders/vulkan/include/terrain_overlay_vs.glsl", r"clip4\.z \+= OVERLAY_DEPTH_BIAS_REL \* clip4\.z"),
+    ("shaders/vulkan/mech_tier1.vert.slang", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
+    ("shaders/vulkan/color_prop_tier1.vert.slang", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
+    ("shaders/vulkan/include/terrain_overlay_vs.slang", r"clip4\.z \+= OVERLAY_DEPTH_BIAS_REL \* clip4\.z"),
 ]
 
 # ---------------------------------------------------------------------------
@@ -153,134 +153,140 @@ PAIRS = {}
 ISLANDS = {
     "shaders/vulkan/aa_experiment_rcas.frag": "Dev-only spatial AA comparison; Vulkan-only prototype, no shipping GL sibling. Evidence: docs/temporal-ab-decision.md.",
     "shaders/vulkan/aa_experiment_taa.frag": "Dev-only temporal AA comparison; Vulkan-only prototype, no shipping GL sibling. Evidence: docs/temporal-ab-decision.md.",
-    "shaders/vulkan/motion_vectors.frag": "Native Vulkan velocity prerequisite; no GL consumer or sibling. Default-path parity is checked by the merge gate day/night captures.",
-    "shaders/vulkan/edge_fog.frag": "Native Vulkan fog; the GL twin was retired in s63.",
-    "shaders/vulkan/fog_oob.frag": "Native Vulkan fog; the GL twin was retired in s63.",
-    "shaders/vulkan/atmosphere_luts.comp": "Vulkan compute generation of daylight atmosphere LUTs and the cloud layer.",
-    "shaders/vulkan/atmosphere_luts.frag": "Vulkan atmosphere LUT composite over scene color and depth.",
-    "shaders/vulkan/valley_fog.frag": "Native Vulkan valley fog banks (ground-fog-4), drawn before edge_fog.frag in the fog pass; no GL twin, GL is being deleted.",
-    "shaders/vulkan/volumetric_fog.comp": "Native Vulkan integration of the night fog's extinction into the frustum volume.",
-    "shaders/vulkan/volumetric_fog.frag": "Native Vulkan per-pixel lamp in-scatter through the night fog, composited at scene depth.",
-    "shaders/vulkan/fullscreen_tri.vert": "Shared VK fullscreen-triangle VS for every fullscreen pass (composite, AA, fog, shadow resolve, cloud shadow, shoreline); GL passes have no dedicated .vert sibling",
-    "shaders/vulkan/hzb_reduce.comp": "Native Vulkan single-pass depth-pyramid (HZB) build; structural rewrite of the GL per-level pass, no text-lockstep sibling. Proof is identical cull counts and visible set on fixed poses plus viewed A/B captures.",
-    "shaders/vulkan/impact_decal.vert": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
-    "shaders/vulkan/impact_decal.frag": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
+    "shaders/vulkan/motion_vectors.frag.slang": "Native Vulkan velocity prerequisite; no GL consumer or sibling. Default-path parity is checked by the merge gate day/night captures.",
+    "shaders/vulkan/edge_fog.frag.slang": "Native Vulkan fog; the GL twin was retired in s63.",
+    "shaders/vulkan/fog_oob.frag.slang": "Native Vulkan fog; the GL twin was retired in s63.",
+    "shaders/vulkan/atmosphere_luts.comp.slang": "Vulkan compute generation of daylight atmosphere LUTs and the cloud layer.",
+    "shaders/vulkan/atmosphere_luts.frag.slang": "Vulkan atmosphere LUT composite over scene color and depth.",
+    "shaders/vulkan/valley_fog.frag.slang": "Native Vulkan valley fog banks (ground-fog-4), drawn before edge_fog.frag in the fog pass; no GL twin, GL is being deleted.",
+    "shaders/vulkan/volumetric_fog.comp.slang": "Native Vulkan integration of the night fog's extinction into the frustum volume.",
+    "shaders/vulkan/volumetric_fog.frag.slang": "Native Vulkan per-pixel lamp in-scatter through the night fog, composited at scene depth.",
+    "shaders/vulkan/fullscreen_tri.vert.slang": "Shared VK fullscreen-triangle VS for every fullscreen pass (composite, AA, fog, shadow resolve, cloud shadow, shoreline); GL passes have no dedicated .vert sibling",
+    "shaders/vulkan/hzb_reduce.comp.slang": "Native Vulkan single-pass depth-pyramid (HZB) build; structural rewrite of the GL per-level pass, no text-lockstep sibling. Proof is identical cull counts and visible set on fixed poses plus viewed A/B captures.",
+    "shaders/vulkan/impact_decal.vert.slang": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
+    "shaders/vulkan/impact_decal.frag.slang": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
     # --- Native VK tier-1 islands. One shared reason.
-    "shaders/vulkan/cloud_shadow.frag":
+    "shaders/vulkan/cloud_shadow.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/color_prop_tier1.vert":
+    "shaders/vulkan/color_prop_tier1.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/color_prop_tier1.frag":
+    "shaders/vulkan/color_prop_tier1.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/hud_color.vert":
+    "shaders/vulkan/hud_color.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/hud_color.frag":
+    "shaders/vulkan/hud_color.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/hud_tex.vert":
+    "shaders/vulkan/hud_tex.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/hud_tex.frag":
+    "shaders/vulkan/hud_tex.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/vegetation_cull.comp":
+    "shaders/vulkan/vegetation_cull.comp.slang":
         "Native Vulkan vegetation GPU cull (packet V2/V3 of the 2026-10-20 VK optimization design); no GL shader pair. Replaces the CPU per-instance walk; proof is the CPU/GPU survivor comparison, viewed A/B captures and the Tracy vegetationFlush before/after.",
-    "shaders/vulkan/vegetation_region.comp":
+    "shaders/vulkan/vegetation_region.comp.slang":
         "Native Vulkan vegetation GPU cull (packet V2/V3 of the 2026-10-20 VK optimization design); no GL shader pair. Replaces the CPU per-instance walk; proof is the CPU/GPU survivor comparison, viewed A/B captures and the Tracy vegetationFlush before/after.",
-    "shaders/vulkan/vegetation_compact.comp":
+    "shaders/vulkan/vegetation_compact.comp.slang":
         "Native Vulkan vegetation GPU cull (packet V2/V3 of the 2026-10-20 VK optimization design); no GL shader pair. Replaces the CPU per-instance walk; proof is the CPU/GPU survivor comparison, viewed A/B captures and the Tracy vegetationFlush before/after.",
-    "shaders/vulkan/vfx_vegetation.frag":
+    "shaders/vulkan/vfx_vegetation.frag.slang":
         "native Vulkan vegetation cutout, coverage mips and depth-writing geometry; runtime day/night montage parity verifies the split from generic particles.",
-    "shaders/vulkan/vfx_vegetation.vert":
+    "shaders/vulkan/vfx_vegetation.vert.slang":
         "Native Vulkan vegetation GPU cull (packet V2/V3 of the 2026-10-20 VK optimization design); no GL shader pair. Replaces the CPU per-instance walk; proof is the CPU/GPU survivor comparison, viewed A/B captures and the Tracy vegetationFlush before/after.",
-    "shaders/vulkan/color_prop_cull.comp":
+    "shaders/vulkan/color_prop_cull.comp.slang":
         "Native Vulkan static-prop instance compaction (vk-gpu-props): an ordered prefix-scan pass over the HZB visibility words that feeds vkCmdDrawIndexedIndirectCount; no GL shader pair. Proof is the viewed day and night A/B captures (night glows) against the per-packet draw loop it replaces.",
-    "shaders/vulkan/mech_skin.comp":
+    "shaders/vulkan/tree_smalltri_cull.comp.slang":
+        "Native Vulkan tree small-triangle filter (PERF-TREES S5, gate MC2_TREE_SMALLTRI_CULL, default off): shortens each tree LOD0/LOD1 packet's indirect index count to the triangles that can reach half a pixel; no GL shader pair. Proof is the tri count before/after, the Props ms on/off and the on/off captures.",
+    "shaders/vulkan/mech_skin.comp.slang":
         "Native Vulkan mech pre-skin compute (perf-hotspot d81e20c81): skins each skinnable mech instance once per frame for the depth, colour, shadow and preview stages; no GL shader pair. Proof is the viewed tier1 captures with mechs on screen and the Tracy mech-skin before/after (RGP owed per the lane report).",
-    "shaders/vulkan/hzb_cull.comp":
+    "shaders/vulkan/hzb_cull.comp.slang":
         "Native Vulkan render-only static-prop culling from same-frame depth; no GL shader pair. Required proof: on/off captures including a horizon pose, plus a frame-time pair.",
-    "shaders/vulkan/legacy_shape_tier1.vert":
+    "shaders/vulkan/legacy_shape_tier1.vert.slang":
         "native VK tier-1 island (VK-PARITY-F1): the legacy MLR gos_VERTEX object loops (ground vehicles, blob shadows, alpha nodes, additive spotlight cones) had no VK owner. Structural port of shaders/gos_tex_vertex.{vert,frag} (pre-transformed screen vertices) into the shared-GBuffer co-write pipeline, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parF1-units-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/legacy_shape_tier1.frag":
+    "shaders/vulkan/legacy_shape_tier1.frag.slang":
         "native VK tier-1 island (VK-PARITY-F1): the legacy MLR gos_VERTEX object loops (ground vehicles, blob shadows, alpha nodes, additive spotlight cones) had no VK owner. Structural port of shaders/gos_tex_vertex.{vert,frag} (pre-transformed screen vertices) into the shared-GBuffer co-write pipeline, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parF1-units-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/hdri_sky.vert":
+    "shaders/vulkan/hdri_sky.vert.slang":
         "native VK tier-1 island (VK-PARITY-F3): the HDRI equirect sky had no VK owner (VK cleared color0 to a flat 0.55/0.62/0.72). Structural port of shaders/hdri_skybox.{vert,frag} (frameFix==0 matrix path) as a fullscreen reverse-Z-far triangle in the shared-GBuffer LOAD pass, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pairs tests/visual/captures/parF3-*: sky band MAD 0.0 on mc2_01), not by RULE4 hash lockstep.",
-    "shaders/vulkan/hdri_sky.frag":
+    "shaders/vulkan/hdri_sky.frag.slang":
         "native VK tier-1 island (VK-PARITY-F3): the HDRI equirect sky had no VK owner (VK cleared color0 to a flat 0.55/0.62/0.72). Structural port of shaders/hdri_skybox.{vert,frag} (frameFix==0 matrix path) as a fullscreen reverse-Z-far triangle in the shared-GBuffer LOAD pass, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pairs tests/visual/captures/parF3-*: sky band MAD 0.0 on mc2_01), not by RULE4 hash lockstep.",
-    "shaders/vulkan/mech_backdrop.vert":
+    "shaders/vulkan/mech_backdrop.vert.slang":
         "Native Vulkan mech-lab panel backdrop (fullscreen triangle in the MECH_PREVIEW pass only); no GL equivalent and no world-path use.",
-    "shaders/vulkan/mech_backdrop.frag":
+    "shaders/vulkan/mech_backdrop.frag.slang":
         "Native Vulkan mech-lab panel backdrop (gradient, vignette, contact shadow) in the MECH_PREVIEW pass only; no GL equivalent and no world-path use.",
-    "shaders/vulkan/mech_depth.vert":
+    "shaders/vulkan/mech_depth.vert.slang":
         "Native Vulkan mech visibility prepass, using the color pass skinning and invariant position; no separate GL depth shader. Viewed day/night pixel parity: E:/mc2-archive-2026-10/proofs/perf-gpu/ab-depth (mc2_01_saved_205644 and mc2_10_saved_204523, MAD 0.00); validation errors 0.",
-    "shaders/vulkan/mech_depth.frag":
+    "shaders/vulkan/mech_depth.frag.slang":
         "Native Vulkan mech visibility prepass with the same albedo alpha cutoff as the color pass; no separate GL depth shader. Viewed day/night pixel parity: E:/mc2-archive-2026-10/proofs/perf-gpu/ab-depth (mc2_01_saved_205644 and mc2_10_saved_204523, MAD 0.00); validation errors 0.",
-    "shaders/vulkan/mech_tier1.vert":
+    "shaders/vulkan/mech_tier1.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/mech_tier1.frag":
+    "shaders/vulkan/mech_tier1.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/postprocess_visual.frag":
+    "shaders/vulkan/postprocess_visual.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/present_encode.frag":
+    "shaders/vulkan/present_encode.frag.slang":
         "Vulkan-only HDR10/scRGB present encoding; SDR keeps its original blit. H3 transfer doctests and forced-HDR F16 proof cover the display seam.",
-    "shaders/vulkan/motion_vectors.frag":
+    "shaders/vulkan/motion_vectors.frag.slang":
         "Vulkan-only camera motion vectors by depth reprojection (temporal track, docs/plans/2026-11-06-temporal-aa.md); no GL counterpart. Graded by the Graphics Options motion-vector debug view and pan captures.",
-    "shaders/vulkan/motion_vectors_debug.frag":
+    "shaders/vulkan/motion_vectors_debug.frag.slang":
         "Vulkan-only debug inset of the motion-vector target (Graphics Options checkbox); no GL counterpart.",
-    "shaders/vulkan/aa_fxaa.frag":
+    "shaders/vulkan/aa_fxaa.frag.slang":
         "Vulkan-only spatial AA after output and before HUD. Matched off/SMAA/FXAA/CMAA2 day/night captures and GPU timestamps grade this pass.",
-    "shaders/vulkan/aa_smaa_edges.frag":
+    "shaders/vulkan/aa_smaa_edges.frag.slang":
         "Vulkan-only reference SMAA 1x, display-encoded edge detection. Matched day/night readability captures grade the three-pass chain.",
-    "shaders/vulkan/aa_smaa_weights.frag":
+    "shaders/vulkan/aa_smaa_weights.frag.slang":
         "Vulkan-only reference SMAA 1x weights with upstream area/search lookups; no GL AA counterpart. Matched day/night readability captures grade the chain.",
-    "shaders/vulkan/aa_smaa_blend.frag":
+    "shaders/vulkan/aa_smaa_blend.frag.slang":
         "Vulkan-only reference SMAA 1x neighborhood blending before HUD; no history or GL AA counterpart. Matched day/night readability captures grade the chain.",
-    "shaders/vulkan/screen_shadow_soften.frag":
+    "shaders/vulkan/screen_shadow_soften.frag.slang":
         "Vulkan-only screen-space shadow softening (owner 12-08); no GL counterpart. Graded on night/day low-angle captures of a shadow edge near and far.",
-    "shaders/vulkan/screen_shadow_csm.frag":
+    "shaders/vulkan/screen_shadow_csm.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/shadow_debug_overlay.frag":
+    "shaders/vulkan/shadow_debug_overlay.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/rt_terrain_sun_bake.comp":
+    "shaders/vulkan/rt_terrain_sun_bake.comp.slang":
         "Native Vulkan ray-query bake for static prop shadows over terrain chunks. Low-angle captures compare it with the live RT receiver path.",
-    "shaders/vulkan/shadow_bake_pcss.comp":
+    "shaders/vulkan/shadow_bake_pcss.comp.slang":
         "greenfield static shadow bake (P1, shadow-greenfield-design-2026-10-21): native VK compute with no GL sibling; GL is being retired. Parity is judged on viewed captures against the pre-T15 look (owner views mc2_01 palms / mc2_10 shore) and the [SHADOW_BAKE] logs, not by RULE4 hash lockstep.",
-    "shaders/vulkan/shadow_bake_terrain_march.comp":
+    "shaders/vulkan/shadow_bake_terrain_march.comp.slang":
         "greenfield static shadow bake (P1, shadow-greenfield-design-2026-10-21): native VK compute with no GL sibling; GL is being retired. Parity is judged on viewed captures against the pre-T15 look (owner views mc2_01 palms / mc2_10 shore) and the [SHADOW_BAKE] logs, not by RULE4 hash lockstep.",
-    "shaders/vulkan/shadow_bake_resolve.comp":
+    "shaders/vulkan/shadow_bake_resolve.comp.slang":
         "greenfield static shadow bake (P1, shadow-greenfield-design-2026-10-21): native VK compute with no GL sibling; GL is being retired. Parity is judged on viewed captures against the pre-T15 look (owner views mc2_01 palms / mc2_10 shore) and the [SHADOW_BAKE] logs, not by RULE4 hash lockstep.",
-    "shaders/vulkan/shadow_bake_bc4.comp":
+    "shaders/vulkan/shadow_bake_bc4.comp.slang":
         "greenfield static shadow bake (P1, shadow-greenfield-design-2026-10-21): native VK compute with no GL sibling; GL is being retired. Parity is judged on viewed captures against the pre-T15 look (owner views mc2_01 palms / mc2_10 shore) and the [SHADOW_BAKE] logs, not by RULE4 hash lockstep.",
-    "shaders/vulkan/shadow_prop.vert":
+    "shaders/vulkan/shadow_prop.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/shadow_prop_alpha.frag":
+    "shaders/vulkan/shadow_prop_alpha.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/shadow_mech.vert":
+    "shaders/vulkan/shadow_mech.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/shadow_terrain_static.vert":
+    "shaders/vulkan/shadow_terrain_static.vert.slang":
         "native VK island (static sun shadow map, VK-PARITY-GAPS row 17): untessellated port of the GL static pre-pass (shadow_terrain.vert/tesc/tese), NOT a text-lockstep sibling. Parity is enforced by the GL-vs-VK static depth dump (MC2_VK_SHADOW_MATRIX_DIAG) and runtime capture pairs.",
-    "shaders/vulkan/shoreline.frag":
+    "shaders/vulkan/shoreline.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/terrain_overlay_tier1.vert":
+    "shaders/vulkan/terrain_overlay_tier1.vert.slang":
         "native VK tier-1 island (VK-PARITY-OVERLAY-1): the GL world-space overlay draw groups (mission-static cement/pad/runway/road overlay bake + decals) flushed into the VK-discarded GL scene FBO and were invisible under VK. Structural port of shaders/terrain_overlay.{vert,frag} / decal.frag into the shared-GBuffer co-write pipeline sharing the terrain island descriptor set, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parOV-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/terrain_overlay_tier1.frag":
+    "shaders/vulkan/terrain_overlay_tier1.frag.slang":
         "native VK tier-1 island (VK-PARITY-OVERLAY-1): the GL world-space overlay draw groups (mission-static cement/pad/runway/road overlay bake + decals) flushed into the VK-discarded GL scene FBO and were invisible under VK. Structural port of shaders/terrain_overlay.{vert,frag} / decal.frag into the shared-GBuffer co-write pipeline sharing the terrain island descriptor set, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parOV-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/terrain_decal_tier1.vert":
+    "shaders/vulkan/terrain_decal_tier1.vert.slang":
         "native VK tier-1 island (VK-PARITY-OVERLAY-1): the GL world-space overlay draw groups (mission-static cement/pad/runway/road overlay bake + decals) flushed into the VK-discarded GL scene FBO and were invisible under VK. Structural port of shaders/terrain_overlay.{vert,frag} / decal.frag into the shared-GBuffer co-write pipeline sharing the terrain island descriptor set, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parOV-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/terrain_decal_tier1.frag":
+    "shaders/vulkan/terrain_decal_tier1.frag.slang":
         "native VK tier-1 island (VK-PARITY-OVERLAY-1): the GL world-space overlay draw groups (mission-static cement/pad/runway/road overlay bake + decals) flushed into the VK-discarded GL scene FBO and were invisible under VK. Structural port of shaders/terrain_overlay.{vert,frag} / decal.frag into the shared-GBuffer co-write pipeline sharing the terrain island descriptor set, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parOV-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/terrain_tier1.vert":
+    "shaders/vulkan/terrain_overlay_tier1_rt.frag.slang":
+        "RT sun variant of the terrain overlay receiver, with the TLAS at set 2.",
+    "shaders/vulkan/terrain_decal_tier1_rt.frag.slang":
+        "RT sun variant of the terrain decal receiver, with the TLAS at set 2.",
+    "shaders/vulkan/terrain_tier1.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/terrain_tier1.frag":
+    "shaders/vulkan/terrain_tier1.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/terrain_tier1_skirt.vert":
+    "shaders/vulkan/terrain_tier1_skirt.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/vfx_particle.vert":
+    "shaders/vulkan/vfx_particle.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/vfx_particle.frag":
+    "shaders/vulkan/vfx_particle.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/water_geom.vert":
+    "shaders/vulkan/water_geom.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/water_geom.frag":
+    "shaders/vulkan/water_geom.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/water_reflection_mask.comp":
+    "shaders/vulkan/water_reflection_mask.comp.slang":
         "Vulkan-only still-reflection mask for the spatial water SSR producer (water_reflection.comp, 896339063 hold still reflections); no GL equivalent, GL is removed, no temporal history.",
     "shaders/vulkan/water_reflection_mask_fast.comp":
         "Vulkan-only exact fast path of water_reflection_mask.comp (PERF-51); no GL equivalent, GL is removed, no temporal history.",
@@ -335,7 +341,7 @@ class Ctx:
         return sorted(seen)
 
 
-_COLOR_DECL_RE = re.compile(r"\bin\s+(?:\w+\s+)?vec4\s+Color\s*;")
+_COLOR_DECL_RE = re.compile(r"(?:\bin\s+(?:\w+\s+)?vec4\s+Color\s*;|vk::location\([03]\)\]\]\s+float4\s+Color\b)")
 _COLOR_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])Color(?![A-Za-z0-9_])")
 _VS_WRITE_RE = re.compile(r"(?<![A-Za-z0-9_])Color\s*=\s*([^;]+);", re.S)
 
@@ -385,7 +391,7 @@ def _classify_fs(text: str) -> tuple[str, list[str]]:
         tail = stripped[m.end():m.end() + 16]
         before = stripped[max(0, m.start() - 24):m.start()]
         # Skip the interface declaration itself.
-        if re.search(r"\bin\s+(?:\w+\s+)?vec4\s*$", before):
+        if re.search(r"(?:\bin\s+(?:\w+\s+)?vec4|\]\]\s+float4)\s*$", before):
             continue
         reads.append("swizzled" if tail.startswith(".bgra") else "raw")
     if not reads:
@@ -401,7 +407,7 @@ def rule1_color(ctx: Ctx) -> list[str]:
     problems = []
     observed: dict[str, str] = {}
 
-    for rel in ctx.list_shader_files((".frag",)):
+    for rel in ctx.list_shader_files((".frag", ".frag.slang")):
         text = ctx.read(rel)
         # Exact raw pre-filter before the comment lexer (strip_comments is a
         # per-character scan). Stripping only ever DELETES, so
@@ -436,7 +442,7 @@ def rule1_color(ctx: Ctx) -> list[str]:
             problems.append("RULE1: family %r diverged: %s" % (fam, convs))
 
     # (b) VS computed writes must be pre-swizzled / known / waivered.
-    for rel in ctx.list_shader_files((".vert", ".tese")):
+    for rel in ctx.list_shader_files((".vert", ".tese", "terrain_overlay_vs.slang")):
         raw = ctx.read(rel)
         stripped = _stripped(raw)
         raw_lines = raw.splitlines()
@@ -511,7 +517,7 @@ def rule2_depth(ctx: Ctx) -> list[str]:
                 "RULE2b: LOCKSTEP MISMATCH %s: hglsl=%r cpp=%r"
                 % (name, hglsl_map[name], cpp_map[name]))
 
-    for rel in ctx.list_shader_files():
+    for rel in ctx.list_shader_files() + TESS_SYMMETRY_FILES:
         if rel == HGLSL_HEADER:
             continue
         raw = ctx.read(rel)
@@ -735,24 +741,24 @@ def self_test() -> int:
         return EXIT_VIOLATION
 
     # RULE1: strip the .bgra off the untextured quad FS — the exact regression.
-    t = checklib.read_text("shaders/vulkan/water_geom.frag").replace(
+    t = checklib.read_text("shaders/vulkan/water_geom.frag.slang").replace(
         "Color.bgra", "Color")
     failures.append(("RULE1 #24 swizzle-drop",
-                     run_all(Ctx({"shaders/vulkan/water_geom.frag": t}), True)))
+                     run_all(Ctx({"shaders/vulkan/water_geom.frag.slang": t}), True)))
 
     # RULE2: local mirror drifts from the canonical header value.
-    t = checklib.read_text("shaders/vulkan/terrain_tier1.vert").replace(
+    t = checklib.read_text("shaders/vulkan/terrain_tier1.vert.slang").replace(
         "const float TERRAIN_DEPTH_FUDGE = 0.0;",
         "const float TERRAIN_DEPTH_FUDGE = 0.5;")
     failures.append(("RULE2 mirror-value drift",
-                     run_all(Ctx({"shaders/vulkan/terrain_tier1.vert": t}), True)))
+                     run_all(Ctx({"shaders/vulkan/terrain_tier1.vert.slang": t}), True)))
 
     # RULE2c: banned post-divide form reappears in a shader.
-    t = checklib.read_text("shaders/vulkan/terrain_tier1.vert") + \
+    t = checklib.read_text("shaders/vulkan/terrain_tier1.vert.slang") + \
         "\n// injected\nvoid bad(){ float rhw=1.0; float z; " \
         "z = 0.0; screen.z = clip.z*rhw + TERRAIN_DEPTH_FUDGE; }\n"
     failures.append(("RULE2c post-divide form",
-                     run_all(Ctx({"shaders/vulkan/terrain_tier1.vert": t}), True)))
+                     run_all(Ctx({"shaders/vulkan/terrain_tier1.vert.slang": t}), True)))
 
     # RULE3: a game TU consumes the raw tess token.
     failures.append(("RULE3 raw token", run_all(Ctx({

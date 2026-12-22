@@ -20,6 +20,24 @@ mpprefs.cpp			: Implementation of the mpprefs component.ef
 #include"gamesound.h"
 #include"chatwindow.h"
 #include "mc2fmt.h"
+#include "mp_ui_guards.h"
+namespace { mc2::mpui::ColorSnapshot s_entryColors; }
+#include "../GameOS/gameos/utils/mc2log.h"
+#include <string_view>
+
+// Bounded insignia copy: truncates (logged once) instead of overrunning insigniaFile[MAXLEN_INSIGNIA_FILE].
+static void copyInsigniaFile( MC2Player* pInfo, std::string_view name )
+{
+	if ( !pInfo )
+		return;
+	const size_t cap = sizeof( pInfo->insigniaFile ) - 1;
+	if ( name.size() > cap )
+		MC2_LOG_ONCE(Core, Warn, "insignia file name truncated to {} chars", cap);
+	const size_t n = std::min( name.size(), cap );
+	name.copy( pInfo->insigniaFile, n );
+	pInfo->insigniaFile[n] = 0;
+}
+
 
 constexpr int MP_PREFS_BASE = 200;
 constexpr int MP_PREFS_STRIPE = 201;
@@ -182,7 +200,7 @@ void MPPrefs::begin()
 			else
 			{
 				long index = comboBox[2].AddItem( pItem.release() );
-				if ( strstr( leaf, prefs.insigniaFile ) )
+				if ( mc2::mpui::insigniaNamesEqual( leaf, prefs.insigniaFile ) )
 				{
 					comboBox[2].SelectItem( index );
 					insigniaBmp.setTexture( path );
@@ -297,7 +315,7 @@ void MPPrefs::update()
 
 		MC2Player* pInfo = MPlayer->getPlayerInfo( MPlayer->commanderID );
 
-		strcpy( pInfo->insigniaFile, pName );
+		copyInsigniaFile( pInfo, pName ? std::string_view( pName ) : std::string_view() );
 
 		MPlayer->sendPlayerUpdate( nullptr, 5, -1 );
 
@@ -439,6 +457,7 @@ void MPPrefs::updateBaseColors( std::span<const MC2Player> players, bool bDrawRe
 	}
 
 	MC2Player* pInfo = MPlayer->getPlayerInfo( MPlayer->commanderID );
+	s_entryColors.capture( pInfo->baseColor[BASECOLOR_PREFERENCE], pInfo->stripeColor );
 
 	rects[BASE_RECT].setColor(  MPlayer->colors[pInfo->baseColor[BASECOLOR_PREFERENCE]] );
 
@@ -614,7 +633,7 @@ void MPPrefs::saveSettings()
 		{
 			const char* pName = pItem->getBmp();
 			strcpy( prefs.insigniaFile, pName );
-			strcpy( pInfo->insigniaFile, pName );
+			copyInsigniaFile( pInfo, pName ? std::string_view( pName ) : std::string_view() );
 		}
 	}
 
@@ -639,7 +658,9 @@ void MPPrefs::cancelSettings()
 
 	strcpy( pInfo->unitName, prefs.unitName[0] );
 	strcpy( pInfo->insigniaFile, prefs.insigniaFile );
+	s_entryColors.restore( pInfo->baseColor[BASECOLOR_PREFERENCE], pInfo->stripeColor );
 
+	MPlayer->sendPlayerUpdate( nullptr, 6, -1 );
 	MPlayer->sendPlayerUpdate( nullptr, 5, -1 );
 	prefs.save();
 
@@ -664,11 +685,13 @@ int aBmpListItem::setBmp( mc2::czstring pFileName )
 	FullPathFileName path;
 	path.init(path2insignia, pFileName, ".tga" );
 
-	TGAFileHeader header;
+	TGAFileHeader header = {};
 	File file;
 	if ( NO_ERR == file.open( path ) )
 	{
-		file.read( reinterpret_cast<BYTE*>(&header), sizeof( header ) );
+		const long bytesRead = file.read( reinterpret_cast<BYTE*>(&header), sizeof( header ) );
+		if ( !mc2::mpui::tgaHeaderReadComplete( bytesRead, sizeof( header ) ) )
+			return 0;
 		if ( header.width != 32 || header.height != 32 || header.pixel_depth < 24 )
 			return 0;
 	}

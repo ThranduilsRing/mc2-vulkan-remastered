@@ -17,6 +17,7 @@
 #endif
 #include "warrior.h"
 #include "component_rules.h"
+#include "pilot_targeting.h"
 
 #ifndef TURRET_H
 #include"turret.h"
@@ -79,7 +80,7 @@ static inline bool validWeaponMasterId (long id) {
 #include"gamelog.h"
 #endif
 
-#include "../resource.h"
+#include "../res/resource.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
 #include "called_shot_floor.h"
@@ -1377,13 +1378,20 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 		return;
 		
 	long hitRoll = RandomNumber(100);
+	// OWNER-FB-1218: a missile rack rolls each missile on its own (rack-1 extra sim draws). The salvo is a hit when any missile hits;
+	// the shot's roll is rewritten so the stock hit/miss branches below follow that outcome.
+	const auto salvo = WeaponBolt::rollMissileSalvo(weaponMasterId, hitRoll, attackChance);
+	if (salvo) hitRoll = salvo->hits > 0 ? 0 : (attackChance > 0 ? attackChance : 1);
+	WeaponBolt::setSalvoPlan(salvo ? std::optional<long>(salvo->hits) : std::nullopt);
 	
 	long hitLocation = -2;
 
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(partId, scenarioTime);
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(partId, scenarioTime);
+		});
 	}
 
 	//-----------------------
@@ -1677,10 +1685,8 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 						LogWeaponFireChunk(&chunk, this, target);
 					}
 
-					if (canSeeHit)		//miss location is in LOS.  Hit the ground
-						weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
-					else				//Miss location is NOT in LOS.  Hit Target with ZERO damage!!!
-						weaponFX->connect(this,target,&curShotInfo,sourceHotSpot);
+					// Miss point in LOS: full shot on the ground. All four out of sight: zero damage on the last candidate, never the target.
+					weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
 
 					printFireWeaponDebugInfo(target, &positionOffset, attackChance, hitRoll, &curShotInfo);
 				}
@@ -1981,8 +1987,10 @@ long Turret::handleWeaponFire (long weaponIndex,
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(partId, scenarioTime);
-		targetPilot->triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(partId, scenarioTime);
+			pilot.triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		});
 	}
 
 	return(NO_ERR);
@@ -2050,6 +2058,9 @@ void Turret::extractRenderView (mc2::render_view::RenderView& view)
 		windowsVisible = turn;
 	}
 
+	if (!(view.flags & mc2::render_view::Visible) && appearance->shadowInView && appearance->castsLiveShadow())
+		view.flags |= mc2::render_view::ShadowOnly;
+
 	setSelected(false);		//ALWAYS reset the selected flags.  GUI needs this to work!
 	setTargeted( false );	//ALWAYS do it here, too!  Otherwise things may draw FUNNY!
 
@@ -2058,7 +2069,10 @@ void Turret::extractRenderView (mc2::render_view::RenderView& view)
 void Turret::renderView (const mc2::render_view::RenderView& view)
 {
 	if (!view.has(mc2::render_view::Visible))
+	{
+		if (view.has(mc2::render_view::ShadowOnly)) appearance->renderShadowOnly();
 		return;
+	}
 	if (view.has(mc2::render_view::Bars))
 	{
 		appearance->setBarColor(view.barColor);

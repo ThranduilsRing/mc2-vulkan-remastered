@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linux headless or rendered lobby lockstep pair runner; run under slot.sh N --game."""
+"""Lockstep pair runner: Linux headless or rendered lobby peers (slot.sh N --game), or Windows headless peers on the PC."""
 from __future__ import annotations
 
 from contextlib import ExitStack
@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from run_mp_loopback_proof import ClientShim, LobbyDriver, arguments, compare_traces, fixture_orders, read_trace
+from run_mp_loopback_proof import COMPLETE_TICK_CAP, COMPLETE_TIMEOUT, ClientShim, LobbyDriver, arguments, compare_traces, fixture_orders, read_trace
 from smoke_lib.runner import FORCED_ENV, SOFT_ENV, POPPED_ENV, unregistered_ambient
 
 def _cc_kw(redirected=False):
@@ -43,16 +43,20 @@ def peer_command(args, root, slot):
     # Developer mode: a player-run exe ignores every non-player MC2_* gate (Gates/gate_env_policy).
     env["MC2_DEV"] = "1"
     env.update(MC2_SMOKE_FIXED_TIMESTEP="1", MC2_SIM_IDENTITY_TRACE="1",
-               MC2_FORCE_ALL_VISIBLE="0", MC2_DETERMINISTIC_RNG="1", MC2_RNG_SEED="12345",
+               MC2_FORCE_ALL_VISIBLE="0", MC2_DETERMINISTIC_RNG="1", MC2_RNG_SEED=str(getattr(args, "seed", 12345)),
                MC2_DIAGNOSTIC_TRACE_FILE=str(root / "diagnostic.jsonl"),
                MC2_SAVE_DIR=str(root / "saves"),
                MC2_CAMERA_PARK=("2450,-2100,0,60,1200@30" if slot == 0
                                 else "2450,-2100,90,50,1200@30"))
     if getattr(args, "win_after_sec", 0):
         env.update(MC2_SOAK_AUTOWIN="1", MC2_SOAK_WIN_AFTER_SEC=str(getattr(args, "win_after_sec", 0)))
+    if getattr(args, "complete_mission", False):
+        # The mission must end by its own objectives: the soak autowin gates use presence semantics, so "0" would still arm them.
+        for key in [k for k in env if k.startswith("MC2_SOAK_AUTOWIN") or k == "MC2_SOAK_WIN_AFTER_SEC"]:
+            del env[key]
     if args.combat:
         env["MC2_CAMERA_PARK"] = "3000,1900,0,60,1700@30"
-    argv = [str(args.install / "mc2"), "--mission", "mc2_01", "--profile", "tier1",
+    argv = [str(peer_exe(args.install)), "--mission", "mc2_01", "--profile", "tier1",
             "--duration", str(args.timeout), "--ticks", str(args.ticks),
             "--host" if slot == 0 else "--join", f"127.0.0.1:{args.port + slot}",
             "--mp-user-dir", str(root)]
@@ -70,12 +74,221 @@ def peer_command(args, root, slot):
     return argv, env
 
 
+def peer_exe(install):
+    """The engine binary in an install: mc2.exe on the Windows PC, mc2 on Linux."""
+    return install / ("mc2.exe" if sys.platform == "win32" else "mc2")
+
+
+def require_same_seed(envs):
+    seeds = {env.get("MC2_RNG_SEED") for env in envs}
+    if len(seeds) != 1 or None in seeds:
+        raise RuntimeError(f"peers must share one MC2_RNG_SEED, got {sorted(map(str, seeds))}")
+
+
+def stale_mc2_processes(proc_root=None):
+    """Pids of running processes named mc2 (a leftover peer would hold the ports or the user dir).
+
+    Windows reads the process table through psutil (mc2.exe; this also refuses while the owner's game runs);
+    Linux, or an explicit proc_root, scans /proc/<pid>/comm."""
+    if proc_root is None and sys.platform == "win32":
+        import psutil
+        return [proc.pid for proc in psutil.process_iter(["name"])
+                if (proc.info.get("name") or "").lower() == "mc2.exe"]
+    proc_root = Path("/proc") if proc_root is None else proc_root
+    found = []
+    for entry in proc_root.glob("[0-9]*"):
+        try:
+            if (entry / "comm").read_text(encoding="utf-8", errors="replace").strip() == "mc2":
+                found.append(int(entry.name))
+        except OSError:
+            pass
+    return found
+
+
+def preflight_complete(args):
+    """Refuse a complete-mission run when ports port and port+1 are taken or an mc2 process is already running."""
+    for port in (args.port, args.port + 1):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError as exc:
+                raise RuntimeError(f"port {port} is not free: {exc}") from exc
+    stale = stale_mc2_processes()
+    if stale:
+        raise RuntimeError(f"stale mc2 processes running: {stale}")
+
+
+def peer_orders(args, slot):
+    """Orders text for one peer: the --complete-mission order files or --orders-plan, else the movement/combat fixture."""
+    if getattr(args, "complete_mission", False):
+        if getattr(args, "orders_plan", None) and not (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot]:
+            return resolve_plan(args.orders_plan, getattr(args, "mission_fit", None) or args.install)[slot]
+        path = (getattr(args, "host_orders", None), getattr(args, "client_orders", None))[slot] or COMPLETE_FIXTURE[slot]
+        return Path(path).read_text(encoding="utf-8")
+    return "\n".join(fixture_orders(slot, args.ticks, 0, args.combat)) + "\n"
+
+
+# Part-id arithmetic mirrors GameObjectManager::calcPartId (code/objmgr_misc.cpp) with the constants in code/unitdesg.h and mclib/terrain.h.
+MIN_MOVER_PART_ID, MAX_MOVERGROUPS, MOVERGROUP_COUNT = 512, 16, 12
+MIN_TERRAIN_PART_ID, TERRAIN_STRIDE_STOCK = 4096, 720
+
+
+def mover_part_id(commander, group, mate):
+    """Part id of the mate-th unit of a commander's group (Mission::initCommanders)."""
+    return MIN_MOVER_PART_ID + commander * MAX_MOVERGROUPS * MOVERGROUP_COUNT + group * MOVERGROUP_COUNT + mate
+
+
+def terrain_part_id(row, col, stride=TERRAIN_STRIDE_STOCK):
+    """Part id of the terrain object in a cell (ABL GetTerrainObjectPartID; stride = max(map width, 720))."""
+    return MIN_TERRAIN_PART_ID + row * stride + col
+
+
+def moverowner(index, count):
+    """Mirror of mc2::net::moverOwner for the initial roster (code/net/lockstep.h)."""
+    return 1 if count > 1 and index >= count // 2 else 0
+
+
+def parse_fit(fit_text):
+    """FITini text -> {section: {key: value}} (values stay strings; array and duplicate keys keep the last)."""
+    sections, current = {}, None
+    for line in fit_text.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            current = sections.setdefault(line[1:-1], {})
+        elif current is not None and "=" in line:
+            head, value = line.split("=", 1)
+            current[head.split()[-1]] = value.strip()
+    return sections
+
+
+def mission_model(fit_text):
+    """Mission facts the order plans need: part positions/teams, group mates, objective conditions."""
+    sec = parse_fit(fit_text)
+    parts = {}
+    for name, body in sec.items():
+        if name.startswith("Part") and name[4:].isdigit() and "PositionX" in body:
+            parts[int(name[4:])] = dict(team=int(body.get("TeamID", "0")), commander=int(body.get("CommanderID", "0")),
+                                        x=float(body["PositionX"]), y=float(body["PositionY"]))
+    mates = {}
+    for name, body in sec.items():
+        if name.startswith("Commander") and "Group:" in name and "Mates" in body:
+            commander, group = name[len("Commander"):].split("Group:")
+            mates[(int(commander), int(group))] = [int(v) for v in body["Mates"].split(",") if v.strip()]
+    objectives = []
+    for index in range(int(sec["Team0Objectives"]["NumObjectives"])):
+        conditions = []
+        for c in range(int(sec[f"Team0Objective{index}"]["NumConditions"])):
+            body = sec[f"Team0Objective{index}Condition{c}"]
+            conditions.append(dict(species=body["ConditionSpeciesString"].strip('"'),
+                                   x=float(body.get("PositionX", body.get("TargetCenterX", "nan"))),
+                                   y=float(body.get("PositionY", body.get("TargetCenterY", "nan"))),
+                                   radius=float(body.get("TargetRadius", "0")),
+                                   row=int(body["CellX"]) if "CellX" in body else None,  # the editor stores terrain row as CellX
+                                   col=int(body["CellY"]) if "CellY" in body else None))
+        objectives.append(conditions)
+    return dict(parts=parts, mates=mates, objectives=objectives)
+
+
+def part_id_at(model, x, y):
+    """Part id of the non-player unit authored at (x, y); the part list is the only source of unit identity."""
+    found = [n for n, p in model["parts"].items() if p["team"] != 0 and abs(p["x"] - x) < 1 and abs(p["y"] - y) < 1]
+    if len(found) != 1:
+        raise ValueError(f"{len(found)} enemy parts at ({x}, {y}), need exactly 1")
+    for (commander, group), mates in model["mates"].items():
+        if found[0] in mates:
+            return mover_part_id(commander, group, mates.index(found[0]))
+    raise ValueError(f"part {found[0]} belongs to no commander group")
+
+
+def plan_targets(model, step, stride):
+    """Targets named by one plan step: area -> (x, y) list, structure -> terrain part ids, enemies -> mover part ids."""
+    if "area" in step:
+        cond = model["objectives"][step["area"]][step.get("condition", 0)]
+        return [(cond["x"], cond["y"])]
+    if "structure" in step:
+        cond = model["objectives"][step["structure"]][step.get("condition", 0)]
+        if cond["species"] != "DestroySpecificStructure" or cond["row"] is None:
+            raise ValueError(f"objective {step['structure']} condition has no structure cell")
+        return [terrain_part_id(cond["row"], cond["col"], stride)]
+    conditions = [c for c in model["objectives"][step["enemies"]] if c["species"] == "DestroySpecificEnemyUnit"]
+    if not conditions:
+        raise ValueError(f"objective {step['enemies']} has no DestroySpecificEnemyUnit conditions")
+    return [part_id_at(model, c["x"], c["y"]) for c in conditions]
+
+
+def resolve_plan(plan_path, fit_source):
+    """Order-file text for (host, client) from a JSON plan (scripts/mp_orders): objectives become orders, nothing is hard-coded.
+
+    fit_source: a mission .fit file, or an install directory holding data/missions/mc2_01.fit.
+    A step is {tick, verb: move|attack|hunt, movers: [roster index], area|structure|enemies: objective index}. Enemy steps give mover
+    movers[j % n] the j-th target at tick + (j // n) * spacing.
+    """
+    plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
+    fit = Path(fit_source)
+    if fit.is_dir():
+        fit = next((c for c in (fit / "data" / "missions" / f"{plan['mission']}.fit", fit / "missions" / f"{plan['mission']}.fit") if c.is_file()), None)
+        if fit is None:
+            # Stock missions live in mission.fst: the verified stock tree (md5 against the shipped archive) is the only other source.
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mc2data"))
+            import stock_missions
+            stock = stock_missions.stock_missions_dir_or_none([plan["mission"]])
+            fit = stock / f"{plan['mission']}.fit" if stock else None
+        if fit is None or not fit.is_file():
+            raise FileNotFoundError(f"no verified {plan['mission']}.fit (install or stock tree); pass --mission-fit")
+    model = mission_model(fit.read_text(encoding="utf-8", errors="replace"))
+    roster, stride = plan["roster"], plan.get("terrain_stride", TERRAIN_STRIDE_STOCK)
+    rows = [[], []]
+    for step in plan["steps"]:
+        targets, movers = plan_targets(model, step, stride), step["movers"]
+        for j, target in enumerate(targets if "enemies" in step else targets * len(movers)):
+            mover = movers[j % len(movers)] if "enemies" in step else movers[j]
+            tick = step["tick"] + (j // len(movers) * step.get("spacing", 0) if "enemies" in step else 0)
+            if step["verb"] == "move":
+                body = f"move {target[0]:.3f} {target[1]:.3f}"
+            else:
+                body = f"{step['verb']} {target}"
+            rows[moverowner(mover, roster)].append((tick, f"{tick} {mover} {body}"))
+    return ["".join(line + "\n" for _, line in sorted(side, key=lambda row: row[0])) for side in rows]
+
+
 def text(path):
     return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
 
+# The engine logs no terminal outcome row yet (code/net/runtime.cpp writes IDENTITY/NETWORK/C/H/B only);
+# strict mode reads "T <tick> <outcome...>" and this is the one place that prefix is defined.
+TERMINAL_ROW = "T"
+COMPLETE_FIXTURE = tuple(Path(__file__).resolve().parents[1] / "tests" / "unit" / "fixtures" / "mp_complete_mc2_01" / name
+                         for name in ("host_orders.txt", "client_orders.txt"))
+
+
+def strict_terminal_errors(peers):
+    """Complete-mission check: equal H and C rows 1..T, one identical terminal row at the last H tick."""
+    lines = [text(peer / "session.trace").splitlines() for peer in peers]
+    hashes = [[l for l in rows if l.startswith("H ")] for rows in lines]
+    terminals = [[(i, l.split()) for i, l in enumerate(rows) if l.split()[:1] == [TERMINAL_ROW]] for rows in lines]
+    errors = []
+    if hashes[0] != hashes[1]:
+        errors.append(f"strict: H rows differ or unequal lengths ({len(hashes[0])} vs {len(hashes[1])})")
+    if [[l for l in rows if l.startswith("C ")] for rows in lines][0] != [l for l in lines[1] if l.startswith("C ")]:
+        errors.append("strict: C rows differ")
+    for peer, found, rows, hs in zip(peers, terminals, lines, hashes):
+        if len(found) != 1:
+            errors.append(f"strict: {peer.name}: {len(found)} terminal rows, need exactly 1")
+            continue
+        index, fields = found[0]
+        last = int(hs[-1].split()[1]) if hs else 0
+        if len(fields) < 3 or not fields[1].isdigit() or int(fields[1]) != last:
+            errors.append(f"strict: {peer.name}: terminal row {' '.join(fields)!r} not at last H tick {last}")
+        if any(l.startswith("H ") for l in rows[index + 1:]):
+            errors.append(f"strict: {peer.name}: H rows after the terminal row")
+    if all(len(found) == 1 for found in terminals) and terminals[0][0][1][2:] != terminals[1][0][1][2:]:
+        errors.append("strict: terminal outcomes differ between peers")
+    return errors
+
+
 def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2,
-             loss=0, latency=0, cleanup=None, killed=None):
+             loss=0, latency=0, cleanup=None, killed=None, strict=False):
     result = dict(result="FAIL", ticks_reached=[], peer_exit_codes=codes,
                   first_divergent_tick=None, first_divergent_field=None,
                   equal_ticks=0, handshake=[], desync_lines=[], first_failing_line=None)
@@ -131,7 +344,7 @@ def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2
         errors.append(result["desync_lines"][0])
         result["classification"] = "desync"
     try:
-        result["comparison"] = compare_traces(*peers, ticks, combat=False, max_extra=max_extra)
+        result["comparison"] = compare_traces(*peers, ticks, combat=False, max_extra=max_extra, require_commands=not strict)
     except (OSError, ValueError, IndexError) as exc:
         errors.append(f"{type(exc).__name__}: {exc}")
     try:
@@ -153,6 +366,8 @@ def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2
                 raise ValueError("combat requires firing and damage from both owned groups")
     except (OSError, ValueError, IndexError) as exc:
         errors.append(f"{type(exc).__name__}: {exc}")
+    if strict:
+        errors.extend(strict_terminal_errors(peers))
     if result["first_divergent_tick"] is not None:
         errors.insert(0, f"first divergent tick={result['first_divergent_tick']} field={result['first_divergent_field']}")
         result["classification"] = "desync"
@@ -168,7 +383,13 @@ def evaluate(peers, ticks, codes, combat=False, expected_codes=None, max_extra=2
 
 
 def peak_rss(pid):
-    # VmHWM is the kernel high-water mark, sampled while each owned PID exists.
+    # VmHWM is the kernel high-water mark (Windows: the peak working set), sampled while each owned PID exists.
+    if sys.platform == "win32":
+        import psutil
+        try:
+            return psutil.Process(pid).memory_info().peak_wset // 1024
+        except psutil.Error:  # The peer may exit between poll() and the read.
+            return 0
     try:
         status = text(Path(f"/proc/{pid}/status"))
     except OSError:  # The peer may exit between poll() and the /proc read.
@@ -199,16 +420,20 @@ def stop(processes):
 
 
 def run_pair(args):
-    if sys.platform != "linux":
-        raise RuntimeError("Linux only")
+    # The PC has no slot.sh: Windows runs headless peers only (no window, no GPU lease); the rendered lobby pair stays Linux only.
+    if sys.platform != "linux" and not (sys.platform == "win32" and not args.lobby):
+        raise RuntimeError("Linux only (Windows: headless peers only, no --lobby)")
+    complete = getattr(args, "complete_mission", False)
     args.install = args.install.resolve()
     args.out = args.out.resolve()
+    if complete:
+        preflight_complete(args)
     args.out.mkdir(parents=True, exist_ok=False)
     peers = [args.out / "session" / name for name in ("host", "client")]
     for slot, peer in enumerate(peers):
         peer.mkdir(parents=True)
         (peer / "saves").mkdir()
-        (peer / "orders.txt").write_text("\n".join(fixture_orders(slot, args.ticks, 0, args.combat)) + "\n", encoding="utf-8")
+        (peer / "orders.txt").write_text(peer_orders(args, slot), encoding="utf-8")
     processes, peak, network, offsets = [], [0, 0], [None, None], [0, 0]
     started = time.monotonic()
     failure = None
@@ -223,11 +448,13 @@ def run_pair(args):
             relay = logs.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
             relay.bind(("127.0.0.1", args.port + 1))
             upstream, client = ("127.0.0.1", args.port), None
-            for slot, peer in enumerate(peers):
-                argv, env = peer_command(args, peer, slot)
+            commands = [peer_command(args, peer, slot) for slot, peer in enumerate(peers)]
+            if complete:
+                require_same_seed([env for _, env in commands])
+            for (argv, env), peer in zip(commands, peers):
                 log = logs.enter_context((peer / "launcher.log").open("w", encoding="utf-8"))
                 err = logs.enter_context((peer / "launcher.err.log").open("w", encoding="utf-8"))
-                # background-launch: allow Linux headless peers under slot.sh --game; only owned PIDs are stopped
+                # background-launch: allow Linux headless peers under slot.sh --game, or Windows --headless peers (console_child, no window); only owned PIDs are stopped
                 processes.append(subprocess.Popen(argv, cwd=args.install, env=env, stdout=log, stderr=err, **_cc_kw(True)))
             while True:
                 if lobby:
@@ -260,7 +487,7 @@ def run_pair(args):
                             transport_exit = elapsed if transport_exit is None else transport_exit
                         elif proc.returncode != 0 and not (args.kill_peer or args.stall_ms):
                             raise RuntimeError(f"{peer.name} exited {proc.returncode}")
-                        if proc.returncode != 3 and ticks[slot] < args.ticks and not (args.kill_peer or args.stall_ms or getattr(args, "win_after_sec", 0)):
+                        if proc.returncode != 3 and ticks[slot] < args.ticks and not (args.kill_peer or args.stall_ms or getattr(args, "win_after_sec", 0) or complete):
                             raise RuntimeError(f"{peer.name} exited before tick target")
                 if all(value is not None for value in exits):
                     break
@@ -325,16 +552,30 @@ def run_pair(args):
     return result
 
 
+def autowin_errors(peers):
+    """A forced soak win is not a completed mission: its telemetry in a peer log fails complete-mission mode."""
+    return [f"{peer.name}: forced soak win telemetry ({marker}) in a complete-mission run"
+            for peer in peers for marker in ("[SOAK] autowin", "[SOAK] campaign-complete")
+            if any(marker in text(peer / name) for name in ("stdout.log", "launcher.log"))]
+
+
 def evaluate_run(args, peers, codes, ticks, receipt):
     events, cleanup, exits = (receipt[key] for key in ("events", "cleanup_kill", "exit_wall_seconds"))
     killed = next((0 if e["peer"] == "host" else 1 for e in events
                    if e["event"] == "kill" and e["peer"] == args.kill_peer), None)
     stopped_stall = args.stall_ms and codes == [3, 3]
     expected = codes if killed is not None or stopped_stall else None
-    compared = min(ticks) if expected or getattr(args, "win_after_sec", 0) else args.ticks
+    complete = getattr(args, "complete_mission", False)
+    compared = min(ticks) if expected or complete or getattr(args, "win_after_sec", 0) else args.ticks
     result = evaluate(peers, compared, codes, args.combat, expected, args.ticks if expected else 2,
-                      args.loss, args.latency, cleanup, killed)
+                      args.loss, args.latency, cleanup, killed, strict=complete)
     errors = result["errors"]
+    if complete:
+        errors.extend(autowin_errors(peers))
+        # The tick and wall caps are failure limits: the mission must end by itself below them.
+        if min(ticks) >= args.ticks:
+            errors.append("mission end was not reached before the tick cap")
+        result["mission_end_tick"] = min(ticks)
     if getattr(args, "win_after_sec", 0):
         # The mission must end on its own, before the tick cap, on both peers.
         for peer in peers:
@@ -377,6 +618,8 @@ def main(argv=None):
             or args.render != ("both" if args.lobby else "none") or args.wall_clock or args.force_desync
             or args.client_install != args.install or args.kill_peer == "both"):
         raise SystemExit("Linux pair supports headless or --lobby --render both loopback peers")
+    if args.complete_mission and (args.lobby or args.kill_peer or args.stall_ms or args.win_after_sec or args.combat):
+        raise SystemExit("--complete-mission runs headless without lobby, fault injection, combat policy or --win-after-sec")
     if args.lobby and (args.loss or args.latency or args.jitter or args.stall_ms or args.kill_peer):
         raise SystemExit("Lobby peers connect directly on 23460; fault injection requires headless peers")
     if args.compare_only:

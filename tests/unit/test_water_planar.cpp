@@ -482,7 +482,7 @@ TEST_CASE("water planar: the uploaded debug.z carries each level's march steps a
     CHECK(wp::uploadedDebugZ(wp::bakePlan(1)) == 4.0f);
     CHECK(wp::uploadedDebugZ(wp::bakePlan(2)) == 6.0f);
     CHECK(wp::uploadedDebugZ(wp::bakePlan(3)) == static_cast<float>(wp::kHighSteps));
-    std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "shaders/vulkan/water_geom.frag");
+    std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "shaders/vulkan/water_geom.frag.slang");
     REQUIRE(input.good());
     std::ostringstream text; text << input.rdbuf();
     const auto src = text.str();

@@ -10,6 +10,7 @@
 #include "vk_one_shot.h"
 #include "vk_dynamic_rendering.h"
 #include "vk_barrier_batch_vk.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <type_traits>
@@ -40,6 +41,12 @@ bool gos_WaterProfileRequested();
 void gos_RequestWaterProfile(bool);
 extern std::atomic<uint32_t> g_mc2FrameCounter;
 static uint32_t g_gateSkips = 0;   // frames the CPU chunk gate skipped since the last recorded cull (health log)
+
+// The water draw: one indirect command, or two (coastal then offshore) after an offshore-split cull. Two separate calls: no multiDrawIndirect needed.
+static void draw_water_indirect(WaterIsland* s, VkCommandBuffer cb, uint32_t par) {
+    const uint32_t n = s->native->drawCount(par);
+    for (uint32_t i = 0; i < n; ++i) vkCmdDrawIndirect(cb, s->native->drawArgs(par), i * 16u, 1, 16);
+}
 
 static VkRect2D planarScissor(const VkRect2D& rect) {
     constexpr int divisor = mc2::waterplanar::WP_LIVE_DIVISOR;
@@ -103,7 +110,7 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     vkCmdSetScissor(cb,0,1,&coverage.area);
     mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->maskCoverage.get());
     vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->playout.get(),0,1,&s->set[par],2,offsets);
-    vkCmdDrawIndirect(cb,s->native->drawArgs(par),0,1,16);
+    draw_water_indirect(s,cb,par);
     dr::end(ctx,cb);
     }
     {
@@ -608,7 +615,10 @@ static int run_water(
         std::memset(&fsLocal, 0, sizeof(fsLocal));
         std::memcpy(&fsLocal, fsParams, offsetof(WaterFsParams, hazeColor));   // the caller packs the legacy 272 B (gameos_graphics_water.cpp VkWaterFsP); the haze tail is filled below
         fsLocal.debug[0] = static_cast<float>(gos_GetWaterFsDebugMode());
-        fsLocal.f9[3] = ::g_waterWaveBreakup;    // F.f9.w: waterWaveBreakup key (projAspect slot, unread by water_geom.frag)
+        // WATER-SHORE-VARIETY: 0 = A (main), 1 = B, 2 = C. B and C turn the wave breakup on (the owner's "too uniform") unless the tuning key sets it.
+        const int shoreVariety = (std::clamp)(mc2::gate::get<"MC2_WATER_SHORE_VARIETY">(), 0, 2);
+        fsLocal.f9[3] = (::g_waterWaveBreakup == 0.0f && shoreVariety != 0) ? 0.4f : ::g_waterWaveBreakup;   // F.f9.w: waterWaveBreakup key (projAspect slot, unread by water_geom.frag)
+        fsLocal.foam[3] = static_cast<float>(shoreVariety);   // F.foam.w: the look pick (slot unused elsewhere)
         fsLocal.debug[3] = ::g_waterGlintWarm;  // F.debug.w: waterGlintWarm key (slot unused elsewhere)
         {   // LOOK-FOG-REFL-1: the post pass's haze inputs, so the reflected leg (water->hit) hazes by the same curve and colour.
             EdgeFogParams hz{};
@@ -687,6 +697,7 @@ static int run_water(
         // The snapshot is written straight into the frame-ring slot (no 139 KB stack frame, no copy). GpuFrame is trivially copyable.
         static_assert(std::is_trivially_copyable_v<mc2::waterreactive::GpuFrame>);
         auto& reactive = *reinterpret_cast<mc2::waterreactive::GpuFrame*>(base + reactiveOff);
+        mc2::waterreactive::buffer().setMode(mc2::gate::get<"MC2_WATER_WAKE">());   // 0 = A (main), 1 = B, 2 = C
         mc2::waterreactive::buffer().snapshot(scenarioTime, reactive);
         {
             static auto lastLog = clk::now() - std::chrono::seconds(2);
@@ -812,6 +823,18 @@ static int run_water(
             wf.mapSide = nat->mapSide; wf.biasLegacy = nat->biasLegacy;
             wf.frameIdx = g_mc2FrameCounter.load(std::memory_order_relaxed); wf.gateSkips = g_gateSkips; g_gateSkips = 0;
             wf.waterVertices = mc2::options::current().shorelineLook == 2 ? 384 : 6;
+            if (wf.waterVertices == 384 && mc2::gate::get<"MC2_PERF_WAVES_OFFSHORE_LOD">()) {
+                // Offshore split: the cull partitions flat offshore quads (6 verts) from coastal ones (384). Needs the baked shore grid.
+                const auto* fields = gos_TerrainFieldStore();
+                int gridSide = 0; float halfMap = 0.0f;
+                gos_GetTerrainChunkGridInfo(&gridSide, &halfMap);
+                if (fields && fields->visualSide() > 1 && s->shoreSurface) {
+                    if (s->native->shoreSurface() != s->shoreSurface.get()) {   // first split frame after init: the other slot may still read the placeholder binding
+                        mc2vk::getOrCreateEngineVulkanContext().waitIdle("water offshore split bind");
+                        s->native->setShoreSurface(s->shoreSurface.get());
+                    }
+                    wf.shoreSide = fields->visualSide(); wf.shoreHalfMap = halfMap; }
+            }
             // D0 must include field-dry recipes: scene depth alone defines submersion.
             if (gos_GetWaterFsDebugMode() == 10) { wf.shoreExt = 1.0e9f; wf.frameCos = 0.0f; }
             if (reflectThisFrame) {
@@ -864,7 +887,8 @@ static int run_water(
         VkDescriptorSet sunSet = VK_NULL_HANDLE;
         if (s->sunReady) {
             const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
-            if (sunTlas && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par])) {
+            if (sunTlas && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par],
+                    nat ? std::optional<float>(nat->waterElevation - 32.0f) : std::nullopt)) {
                 s->sunSets[par].writeTlas(s->device, 0, sunTlas);
                 sunSet = s->sunSets[par].set();
                 shadePipe = earlyWater ? s->pipeEarlySun.get() : s->pipeSun.get();
@@ -882,15 +906,17 @@ static int run_water(
         if (gos_GetWaterFsDebugMode() == 10 || gos_GetWaterFsDebugMode() == 11) {
             for (const auto& pipeline : s->debugWater) {
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.get());
-                vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
+                draw_water_indirect(s, cb, par);
             }
         } else {
             if (mc2::options::current().shorelineLook == 1) {
+                MC2_VK_GPU_SCOPE(absorbScope, cb, "VKIsl.Water.Absorb");   // PERF-55: absorb vs colour split
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->absorption.get());
-                vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
+                draw_water_indirect(s, cb, par);
+                absorbScope.end();
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, shadePipe);
             }
-            mc2::battlebench::add(mc2::battlebench::DrawWater), vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
+            mc2::battlebench::add(mc2::battlebench::DrawWater), draw_water_indirect(s, cb, par);
         }
         if (profileMode >= 0) {
             vkCmdEndQuery(cb, s->profileSamples.get(), par);

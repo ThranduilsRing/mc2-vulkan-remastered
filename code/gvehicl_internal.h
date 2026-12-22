@@ -108,7 +108,7 @@
 #endif
 
 #include"terrain_runtime.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include "../GameOS/gameos/gpu_cull_readback.h"  // C3: GPU visibility queries
 #include "../GameOS/gameos/gos_profiler.h"  // Tracy sub-zones for vehicles update
 #include "../GameOS/gameos/diagnostic_trace.h"  // COMBAT-TRACE-1: weapon-hit JSONL events

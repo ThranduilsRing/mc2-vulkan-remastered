@@ -414,7 +414,7 @@ def test_compile_cache_never_restarts_during_another_build(monkeypatch, active):
         return {"sccache.exe", active}
     monkeypatch.setattr(cn.subprocess, "run", child)
     monkeypatch.setattr(cn.proc, "names", names)
-    cn.ensure_cache_server("A:/Games/test", {"SCCACHE_DIR": "G:/mc2-build/compile-cache"})
+    cn.ensure_cache_server("A:/Games/test", {"SCCACHE_DIR": "A:/mc2-build/compile-cache"})
     assert len(calls) == 1
     assert not any("--stop-server" in c for c in calls)
 
@@ -428,7 +428,7 @@ def test_compile_cache_restarts_when_idle_and_location_changed(monkeypatch):
         calls.append(cmd)
         return SimpleNamespace(stdout="no build processes", returncode=0)
     monkeypatch.setattr(cn.subprocess, "run", child)
-    cn.ensure_cache_server("A:/Games/test", {"SCCACHE_DIR": "G:/mc2-build/compile-cache"})
+    cn.ensure_cache_server("A:/Games/test", {"SCCACHE_DIR": "A:/mc2-build/compile-cache"})
     assert calls[-2:] == [[cn.SCCACHE_EXE, "--stop-server"], [cn.SCCACHE_EXE, "--start-server"]]
 
 
@@ -455,19 +455,21 @@ def test_compile_cache_real_pc_stats(monkeypatch, mismatch):
     # Captured on this PC with sccache 0.18.0, 2026-11-08.
     cn = bat.cn
     shown = (ROOT / "scripts/tests/fixtures/sccache-stats-tasklist-timeout.txt").read_text()
+    shown = shown.replace("A:/mc2-build/compile-cache", cn.SCCACHE_DIR)   # the capture predates the 12-17 move to the C: cache
     # Keep the captured stats, remapping the precheck root for the drive migration.
     shown = shown.replace("e:/mc2-installs/_precheck/tree", cn._norm_root(cn.INSTALL_ROOT) + "/_precheck/tree")
     # The captured server predates the nightly root (the fixed list grew); keep the rest of the capture as taken.
     shown = shown.replace("a:/games/mc2-main/,", "a:/games/mc2-main/, a:/games/mc2-nightly/, a:/games/mc2-maintools/,", 1)
-    # ... and the wt-pool roots (the fixed list grew again 12-08).
-    shown = shown.replace("a:/games/mc2-main/,", "a:/games/mc2-main/, " + ", ".join(r.lower() + "/" for r in cn.WT_POOL_ROOTS) + ",", 1)
+    # ... and the wt-pool roots (the fixed list grew again 12-08, and 12-21: the old roots stay covered while lanes sit in them).
+    shown = shown.replace("a:/games/mc2-main/,", "a:/games/mc2-main/, " + ", ".join(
+        r.lower() + "/" for r in (*cn.WT_POOL_ROOTS, *cn.WT_POOL_OLD_ROOTS)) + ",", 1)
     shown = re.sub(r"a:/games/mc2-slot(\d{2})/, ",
                    lambda m: m[0] if int(m[1]) <= cn.SLOT_COUNT else "", shown)
     assert cn.server_base_dirs(shown.lower()) == {cn._norm_root(r) for r in cn.SCCACHE_FIXED_ROOTS}
     if mismatch == "roots":
         shown = shown.replace(f"a:/games/mc2-slot{cn.SLOT_COUNT:02d}/", "a:/games/old-slot/")
     elif mismatch == "cache":
-        shown = shown.replace("G:/mc2-build/compile-cache", "G:/old-cache")
+        shown = shown.replace(cn.SCCACHE_DIR, "G:/old-cache")
     calls = []
     def child(cmd, **kw):
         calls.append(cmd)
@@ -504,11 +506,26 @@ def test_python_contract_selection_never_rebuilds_native_units(monkeypatch):
             bch.main(args)
 
 
-@pytest.mark.parametrize("legacy", ["E:/mc2-compile-cache", "e:\\mc2-compile-cache\\"])
-def test_old_shell_cache_setting_migrates_to_ssd(monkeypatch, legacy):
+@pytest.mark.parametrize("legacy", ["E:/mc2-compile-cache", "e:\\mc2-compile-cache\\", "A:/mc2-build/compile-cache", "G:/mc2-build/compile-cache"])
+def test_old_shell_cache_setting_migrates_to_c_cache_with_hard_cap(monkeypatch, legacy):
+    """12-17: the cache is C:/mc2-build-cache, capped at 25 GB; an old shell/user env (A:, G:, E:, SCCACHE_CACHE_SIZE=60G) never
+    points elsewhere or raises the cap."""
     cn = bat.cn
     monkeypatch.setattr(cn, "SCCACHE_DIR", legacy)
-    monkeypatch.setenv("SCCACHE_CACHE_SIZE", "30G")
+    monkeypatch.setenv("SCCACHE_CACHE_SIZE", "60G")
     env = cn.compile_cache_env(str(ROOT))
-    assert env["SCCACHE_DIR"] == "G:/mc2-build/compile-cache"
-    assert env["SCCACHE_CACHE_SIZE"] == "50G"
+    assert env["SCCACHE_DIR"] == "C:/mc2-build-cache"
+    assert env["SCCACHE_CACHE_SIZE"] == "25G"
+    monkeypatch.setattr(cn, "SCCACHE_DIR", "C:\\mc2-build-cache\\")
+    assert cn.compile_cache_env(str(ROOT))["SCCACHE_CACHE_SIZE"] == "25G"
+
+
+def test_cache_server_restart_also_stops_the_read_only_server(monkeypatch):
+    cn = bat.cn
+    monkeypatch.setattr(cn, "pin_cache_server", lambda: None)
+    monkeypatch.setattr(cn.proc, "names", lambda: set())
+    calls = []
+    monkeypatch.setattr(cn.subprocess, "run", lambda cmd, **kw: calls.append((cmd, kw.get("env") or {})) or SimpleNamespace(stdout="", returncode=0))
+    cn.ensure_cache_server("A:/Games/mc2-slot01", cn.compile_cache_env("A:/Games/mc2-slot01"))
+    stops = [env.get("SCCACHE_SERVER_PORT") for cmd, env in calls if cmd[-1] == "--stop-server"]
+    assert stops == [cn.cache_budget.RO_PORT, None]

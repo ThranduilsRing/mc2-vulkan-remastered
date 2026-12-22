@@ -1,6 +1,6 @@
 {
   "schema": "mw5-vehicle-assembly/1",
-  "material_decoder": "G:/mc2-assets/tools/mw5_extract/render.py",
+  "material_decoder": "E:/mc2-assets/tools/mw5_extract/render.py",
   "exports": {
     "tanks": "E:\\mc2-archive-2026-10\\proofs\\mw5-props-inventory-1\\exports\\tanks",
     "vtol": "E:\\mc2-archive-2026-10\\proofs\\mw5-props-inventory-1\\exports\\vtol",

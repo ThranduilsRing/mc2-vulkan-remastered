@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <mdspan>
 
 #include "mc2fmt.h"
@@ -82,11 +83,12 @@ bool TerrainFieldStore::setHeight(const float* elevations, int mapSide) {
 bool TerrainFieldStore::patchHeight(const float* rows, int originX, int originY, int quadCountX, int quadCountY,
                                     int mapSide) {
     const bool fits = rows && mapSide == mapSide_ && mapSide_ > 0 && originX >= 0 && originY >= 0 && quadCountX >= 0 &&
-                      quadCountY >= 0 && originX + quadCountX < mapSide_ && originY + quadCountY < mapSide_;
+                      quadCountY >= 0 && originX < mapSide_ && originY < mapSide_ &&
+                      quadCountX <= mapSide_ - 1 - originX && quadCountY <= mapSide_ - 1 - originY;
     if (!fits) {
         MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected a height patch at ({:d},{:d}) size {:d}x{:d} on a side-{:d} map (stored {:d})",
-                mc2::fmt::as_i32(originX), mc2::fmt::as_i32(originY), mc2::fmt::as_i32(quadCountX + 1),
-                mc2::fmt::as_i32(quadCountY + 1), mc2::fmt::as_i32(mapSide), mc2::fmt::as_i32(mapSide_));
+                mc2::fmt::as_i32(originX), mc2::fmt::as_i32(originY), static_cast<int64_t>(quadCountX) + 1,
+                static_cast<int64_t>(quadCountY) + 1, mc2::fmt::as_i32(mapSide), mc2::fmt::as_i32(mapSide_));
         return false;
     }
     const size_t w = static_cast<size_t>(quadCountX) + 1;
@@ -96,6 +98,12 @@ bool TerrainFieldStore::patchHeight(const float* rows, int originX, int originY,
         std::copy(src, src + w, dst);
     }
     if (patches_.size() < 4096) patches_.push_back({originX, originY, originX + quadCountX, originY + quadCountY});
+    else {
+        // Preserve every dirty region when the bounded queue saturates.
+        patches_.clear();
+        patches_.push_back({0, 0, mapSide_ - 1, mapSide_ - 1});
+    }
+    ++patchSerial_;
     heightVersion_ = nextVersion();
     return true;
 }
@@ -121,6 +129,13 @@ bool TerrainFieldStore::setVisualHeight(const float* fine, int side, const float
         return false;
     }
     const size_t fineCount = static_cast<size_t>(side) * static_cast<size_t>(side);
+    const auto finite = [](float value) { return std::isfinite(value); };
+    if (!std::all_of(fine, fine + fineCount, finite) ||
+        (mipFloats > 0 && !std::all_of(mipMaxes, mipMaxes + mipFloats, finite))) {
+        if (mc2_diag::tagRequested("TERRAIN_FIELDS"))
+            MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected non-finite visual height samples (side {:d})", mc2::fmt::as_i32(side));
+        return false;
+    }
     const auto shoreStart = std::chrono::steady_clock::now();
     waterShoreCells_ = bakeWaterShoreCells(fine, side);
     if (mc2_diag::tagRequested("TERRAIN_FIELDS"))

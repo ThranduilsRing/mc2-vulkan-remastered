@@ -1,0 +1,112 @@
+{
+  "defines": [],
+  "descriptors": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/vk_actor_cull.comp",
+  "ssbos": [
+    {
+      "binding": 0,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 64,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_87"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 0
+    },
+    {
+      "binding": 2,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "RWStructuredBuffer",
+      "set": 0
+    }
+  ],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 1,
+      "block_size": 96,
+      "members": [
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c0",
+          "offset": 0,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c1",
+          "offset": 16,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c2",
+          "offset": 32,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c3",
+          "offset": 48,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "counts",
+          "offset": 64,
+          "row_major": false,
+          "type": "uvec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "options",
+          "offset": 80,
+          "row_major": false,
+          "type": "vec4"
+        }
+      ],
+      "name": "Params_std140",
+      "set": 0
+    }
+  ],
+  "variant": "default"
+}

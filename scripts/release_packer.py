@@ -45,15 +45,20 @@ SAND_LAYER = "data/terrain_layers/beach_sand_normal.ktx2"
 SAND_SHA256 = "20e6d023f3b477b79c8599bb71c548f06b645e8636bc7f3a44c0785f4ea6be51"
 LATE_DATA = {SAND_LAYER: SAND_SHA256}
 TREE_MAKER_GLOB = "data/tree_maker/*"
-LATE_DATA_DIR = "G:/mc2-release-inputs/shoreline-sand"  # drive-path: ok release host default, overridden by MC2_RELEASE_LATE_DIR
+LATE_DATA_DIR = "E:/mc2-live/release-inputs/shoreline-sand"  # drive-path: ok release host default, overridden by MC2_RELEASE_LATE_DIR
 REPO = Path(__file__).resolve().parents[1]
 # Interface remaster (the project owner's 4x art): loose TGAs shipped in data/art, one input folder + one pin file per set. UI art stays RGBA8
 # (the BC cook skips data/art, tools/assets/bc_cook.py) and the loader reads a loose exact-4x TGA as a 4x-sharp tile. Sets: "loading" (the
 # loading-screen tiles) and "menu" (the main-menu splash frame; the mcl_mm_* sheets are not loadable loose in the base, see the menu SOURCE.txt).
 UI_REMASTER_SETS = ("loading", "menu")
-UI_REMASTER_ROOT = "G:/mc2-release-inputs/ui-remaster-4x"  # drive-path: ok release host default, overridden by MC2_RELEASE_UI_DIR
+UI_REMASTER_ROOT = "E:/mc2-live/release-inputs/ui-remaster-4x"  # drive-path: ok release host default, overridden by MC2_RELEASE_UI_DIR
 UI_REMASTER_PIN_DIR = Path(__file__).resolve().parent        # release-ui-remaster-<set>.sha256: the accepted files, pinned in the repo
 NOTICE_FILES = ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")
+
+
+def notice_source(repo: Path, name: str) -> Path:
+    """Where a notice lives in the repo. The zip name stays flat: license.txt sits at the root, the rest under release/notices/."""
+    return repo / name if name == "license.txt" else repo / "release" / "notices" / name
 
 
 @dataclass(frozen=True)
@@ -209,9 +214,10 @@ def tree_entries(root: Path, skip: set[str] = frozenset()) -> list[Entry]:
 
 
 def notice_entries(repo: Path = REPO) -> list[Entry]:
-    files = [repo / name for name in NOTICE_FILES]
-    files += sorted(p for p in (repo / "licenses").rglob("*") if p.is_file())
-    return [Entry(p.relative_to(repo).as_posix(), p) for p in files]
+    entries = [Entry(name, notice_source(repo, name)) for name in NOTICE_FILES]
+    licenses = repo / "release" / "licenses"
+    entries += [Entry("licenses/" + p.relative_to(licenses).as_posix(), p) for p in sorted(p for p in licenses.rglob("*") if p.is_file())]
+    return entries
 
 
 def add_file(archive: zipfile.ZipFile, entry: Entry) -> None:
@@ -299,7 +305,10 @@ def pack_base(stage: Path, out_dir: Path, flagged: tuple[str, ...] | None = None
     """The base game: frozen data and paks first, the still-changing engine files together in the last part."""
     # data/tree_maker is one pack the asset guard verifies per zip against its manifest, so it lives whole in the last part.
     flagged = (flagged_from_env() if flagged is None else flagged) + tuple(LATE_DATA) + (TREE_MAKER_GLOB,)
-    paths, _ = write_parts(base_entries(stage), out_dir, BASE_STEM, notice_entries(),
+    entries = base_entries(stage)   # validated before write_parts touches the output: a bad stage must not replace a release
+    if not (stage / "engine").is_dir() or not any(e.name == "mc2.exe" for e in entries):
+        raise ValueError(f"stage {stage} has no engine/mc2.exe; refusing to overwrite {out_dir}")
+    paths, _ = write_parts(entries, out_dir, BASE_STEM, notice_entries(),
                            volatile=lambda name: is_volatile(name, flagged))
     return paths
 
@@ -321,10 +330,11 @@ def append_guides(out_dir: Path, repo: Path = REPO) -> None:
         texts = {}
         with tempfile.TemporaryDirectory(prefix="mc2-guides-") as scratch:
             for name in GUIDES:
-                write_install_guide(out_dir, repo / name, Path(scratch) / name)
+                write_install_guide(out_dir, repo / "release" / name, Path(scratch) / name)
                 texts[name] = (Path(scratch) / name).read_bytes()
         return texts
 
+    done = False
     try:
         shutil.copyfile(pristine, part1)
         texts = render()
@@ -335,11 +345,15 @@ def append_guides(out_dir: Path, repo: Path = REPO) -> None:
                     archive.writestr(fixed_info(name), data)
             final = render()
             if final == texts:
+                done = True
                 return
             texts = final
         raise RuntimeError("the player guides did not settle on part sizes")
     finally:
-        pristine.unlink()
+        if done:
+            pristine.unlink()
+        else:   # the pristine copy is the only intact original: put it back, never delete it
+            os.replace(pristine, part1)
 
 
 def file_sha256(path: Path) -> str:

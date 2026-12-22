@@ -115,6 +115,9 @@ TEST_CASE("purchase_catalog/installed assets mount without selecting a campaign"
     CHECK_FALSE(mc2purchase::identityMatches("pack-b", "Atlas", std::string("pack-a"), "Atlas"));
     CHECK_FALSE(mc2purchase::identityMatches("pack-a", "Atlas", std::string("missing"), "Atlas"));
     CHECK_FALSE(mc2purchase::identityMatches("pack-a", "Atlas", std::string(""), "Atlas"));
+    // A save naming mc2x-compat finds the chassis the release moved into compat-core (a custom variant of a compat chassis must still load).
+    CHECK(mc2purchase::identityMatches("compat-core", "data/objects/madcatmkiii.csv", std::string("mc2x-compat"), "data/objects/madcatmkiii.csv"));
+    CHECK_FALSE(mc2purchase::identityMatches("compat-core", "data/objects/madcatmkiii.csv", std::string("mw5_mechs"), "data/objects/madcatmkiii.csv"));
 }
 
 TEST_CASE("purchase_catalog/availability preserves stock progression") {
@@ -323,4 +326,25 @@ TEST_CASE("purchase_catalog/compat mechs join the stock table once, alias spelli
     const auto got = mc2purchase::compatOnlyStems({"anubis", "atlas", "javelin", "anubis", "bloodasp"}, {"atlas", "jevelin"});
     CHECK(got == std::vector<std::string>{"anubis", "bloodasp"});
     CHECK(mc2purchase::compatOnlyStems({}, {"atlas"}).empty());
+}
+
+TEST_CASE("purchase_catalog/remastered buildings mount only from the Graphics switch or a picker selection (MODDING-14)") {
+    using mc2purchase::mountInstalledPack;
+    // OFF and not selected: never mounted, stock or under a campaign mod (installed alone is not enough).
+    CHECK_FALSE(mountInstalledPack("remastered-buildings", true, "", false));
+    CHECK_FALSE(mountInstalledPack("remastered-buildings", false, "", false));
+    // The switch mounts it; so does an explicit picker selection.
+    CHECK(mountInstalledPack("remastered-buildings", true, "", true));
+    CHECK(mountInstalledPack("remastered-buildings", false, "", true));
+    CHECK(mountInstalledPack("remastered-buildings", true, "bt2018_mechs, remastered-buildings", false));
+    // Every other pack keeps the old rule.
+    CHECK(mountInstalledPack("sample_variant", false, "", false));
+    CHECK_FALSE(mountInstalledPack("sample_variant", true, "", true));
+    CHECK(mountInstalledPack("sample_variant", true, "sample_variant", false));
+    // The model-override mount order sees the same selection, lowest priority last, never twice.
+    CHECK(mc2purchase::selectedDepsWithOptions("", false).empty());
+    CHECK(mc2purchase::selectedDepsWithOptions("", true) == "remastered-buildings");
+    CHECK(mc2purchase::selectedDepsWithOptions("addon_a;addon_b", true) == "addon_a;addon_b,remastered-buildings");
+    CHECK(mc2purchase::selectedDepsWithOptions("remastered-buildings", true) == "remastered-buildings");
+    CHECK(mc2purchase::selectedDepsWithOptions("addon_a", false) == "addon_a");
 }

@@ -13,7 +13,7 @@ def test_definition_and_call_in_same_native_shader_are_both_counted(tmp_path, mo
     shader = tmp_path / 'mech.vert'
     shader.write_text('vec3 calc_light(int i) { return vec3(1); }\n'
                       'void main() { vec3 c = calc_light(0); }\n')
-    key = 'shaders/vulkan/mech_tier1.vert'
+    key = 'shaders/vulkan/mech_tier1.vert.slang'
     monkeypatch.setattr(checker, 'shader_files', lambda: {key: shader})
     monkeypatch.setattr(checker, 'CPP_FLOOR_GATES', ())
     live = checker.scan()
@@ -42,7 +42,7 @@ def test_commented_floor_does_not_create_a_second_pin():
 
 
 def test_terrain_contact_distance_uses_one_coordinate_frame():
-    source = (ROOT / 'shaders/vulkan/terrain_tier1.frag').read_text()
+    source = (ROOT / 'shaders/vulkan/terrain_tier1.frag.slang').read_text()
     # The 1536 contact range went with the RT prop-shadow camera range (d3b669502); the frame rule stays.
     assert 'mc2ToRender(uT.cameraPosMC2.xyz)' in source
     assert 'distance(v_worldPos,uT.cameraPosMC2.xyz)' not in source

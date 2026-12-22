@@ -35,48 +35,43 @@ inline constexpr unsigned int FASTFILE_VERSION = 0xCADDECAF;
 inline constexpr unsigned int FASTFILE_VERSION_LZ = 0xFADDECAF;
 
 inline constexpr int FASTFILE_ENTRY_TABLE_START = 8; //sebi
-
-
-#pragma pack(1)
-struct FILEENTRY {
-    DWORD	offset;
-    DWORD	size;						//LZ Compressed Size
-	DWORD	realSize;					//Uncompressed Size
-	DWORD	hash;						//Hash Compare to weed out stinky files faster then StrCmp
-    char	name[MAX_FILENAME_SIZE];
+#pragma pack(push, 1)
+struct FILEENTRY
+{
+	uint32_t offset;
+	uint32_t size;
+	uint32_t realSize;
+	DWORD hash;
+	char name[MAX_FILENAME_SIZE];
 };
-#pragma pack()
+#pragma pack(pop)
+static_assert(sizeof(FILEENTRY) == 266);
 
-struct FILE_HANDLE {
-    DWORD       inuse;
-    DWORD       pos;
-    FILEENTRY	*pfe;
+struct FILE_HANDLE
+{
+	bool inuse;
+	uint32_t pos;
+	FILEENTRY* pfe;
 };
 
 //---------------------------------------------------------------------------
 // Class FastFile
 class FastFile
 {
-	protected:
-		DWORD		numFiles;
-		FILE_HANDLE	*files;
+protected:
+	DWORD numFiles = 0;
+	FILE_HANDLE* files = nullptr;
+	std::unique_ptr<char[]> fileName;
+	FILE* handle = nullptr;
+	unsigned long length = 0;
+	unsigned long logicalPosition = 0;
+	bool useLZCompress = false;
 
-		std::unique_ptr<char[]> fileName;
-		FILE		*handle;
+	bool compressWrites = false;
+	unsigned int writtenEntries = 0;
+	long writeFileEntries(std::span<const FILE_HANDLE> entries, unsigned int first);
 
-		DWORD 		length;
-		DWORD 		logicalPosition;
-
-		bool		useLZCompress;
-
-		// used when creating fast file
-		int						numWrittenFiles;
-
-		long writeVersion(FILE* handle);
-		long writeNumFiles(FILE* handle, int num_files);
-		long writeFileEntries(FILE* handle, std::span<FILE_HANDLE> files, int offset);
-
-	public:
+public:
 		FastFile (void);
 		~FastFile (void);
 
@@ -104,28 +99,25 @@ class FastFile
 			return numFiles;
 		}
 		const FILE_HANDLE* getFilesInfo() const { return files; }
-
 		const char* getFileName() { return fileName.get(); }
 
 		long openFast (DWORD hash, mc2::czstring fName);
 
-		void closeFast (DWORD localHandle);
-
-		long seekFast (DWORD fastFileHandle, DWORD off, DWORD from = SEEK_SET);
-		long readFast (DWORD fastFileHandle, void *bfr, DWORD size);
-		long readFastRAW (DWORD fastFileHandle, void *bfr, DWORD size);
-		long tellFast (DWORD fastFileHandle);
-		long sizeFast (DWORD fastFileHandle);
-		long lzSizeFast (DWORD fastFileHandle);
+		void closeFast(DWORD index);
+		long seekFast(DWORD index, DWORD offset, DWORD origin = SEEK_SET);
+		long readFast(DWORD index, void* output, DWORD capacity);
+		long readFastRAW(DWORD index, void* output, DWORD capacity);
+		long tellFast(DWORD index);
+		long sizeFast(DWORD index);
+		long lzSizeFast(DWORD index);
 
 		bool isLZCompressed (void)
 		{
 			return useLZCompress;
 		}
 
-
 		long create(mc2::czstring fName, bool compressed);
-		long reserve(int num_files);
+		long reserve(int count);
 		long writeFast (mc2::czstring fastFileName, void* buffer, int nbytes);
 };
 

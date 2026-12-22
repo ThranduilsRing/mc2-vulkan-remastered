@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import hashlib
 import json
 import math
@@ -36,7 +37,7 @@ def _cc_kw(redirected=False):
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = ROOT / "tests/visual/bookmarks/battle_bench_v1.json"
-DEFAULT_EXE = Path("G:/mc2-installs/mc2-win64-mapgen/mc2.exe")
+DEFAULT_EXE = Path("D:/mc2-installs/mc2-win64-mapgen/mc2.exe")
 PASSES = {
     "terrain": ("VKIsl.Terrain",),
     "shadows": ("VKIsl.Shadow.",), "vegetation": ("VKIsl.Vegetation",),
@@ -97,6 +98,7 @@ def summarize_stock(directory, log):
     worlds = [r for r in rows if r.get("type") == "world" and r["frame"] >= start]
     return {"cpu_work": {**distribution(values), "over_6_06_ms": sum(v > 6.06 for v in values),
                          "over_8_33_ms": sum(v > 8.33 for v in values)},
+            "main_ms": main_thread_distribution(cpu),
             "gpu_frame": distribution([r["ms"] for r in gpu]), "acknowledged_pose": view,
             "sampling": {"first_frame": cpu[0]["frame"], "last_frame": cpu[-1]["frame"],
                          "pose_frame_excluded": start, "pose_sim_s": view["sim_s"],
@@ -129,7 +131,7 @@ def _stock_run(exe, directory, mission, expected_sha):
     declared = environment(channel, 1920, 1080)
     # Synthetic-battle A/B overrides never change stock replay settings.
     declared = {k: v for k, v in declared.items() if k not in {
-        "MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS"}}
+        "MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS", "MC2_MECH_VERTEX_PULL"}}
     env, record = capture.build_capture_env(SCENARIO, directory, 0, 30, False, declared)
     for key in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_DIR", "MC2_VISUAL_CAPTURE_FRAME", "MC2_VISUAL_SETTLE"):
         env.pop(key, None)
@@ -198,6 +200,151 @@ def distribution(values):
     return {"n": len(values), "mean_ms": statistics.mean(values), "min_ms": values[0], "median_ms": statistics.median(values), "max_ms": values[-1],
             **{f"p{p}_ms": values[math.ceil(p / 100 * len(values)) - 1] for p in (50, 95, 99)}}
 
+def main_thread_distribution(cpu):
+    """Compute percentiles over per-frame CPU time minus the main thread's sim wait."""
+    values = []
+    for row in cpu:
+        if "main_ms" in row:
+            values.append(row["main_ms"])
+        elif "wait_sim_ms" in row:
+            values.append(row["ms"] - row["wait_sim_ms"])  # traces before the explicit field
+        else:
+            return None
+    return distribution(values)
+
+
+# Frame-time budget (ms) for the non-blocking FRAME BUDGET row (CPU frame). The owner's 12-17 decision is GPU-side (the GPU BUDGET
+# rows below: a split of the 3 ms GPU target); the CPU p99 stays unset. Old proposal kept: no frame over 15 ms in a 5 min 4K battle.
+FRAME_BUDGET_MS = {"p99_ms": None, "max_ms": 15.0}
+
+
+def frame_budget_verdict(dist, budget=None):
+    """(p99, max, verdict) from a CPU frame distribution: FAIL if a set budget is exceeded, UNSET if any budget is None, else PASS."""
+    budget = FRAME_BUDGET_MS if budget is None else budget
+    got = {k: dist[k] for k in ("p99_ms", "max_ms")}
+    if any(budget[k] is not None and got[k] > budget[k] for k in got):
+        return got["p99_ms"], got["max_ms"], "FAIL"
+    return got["p99_ms"], got["max_ms"], "UNSET" if any(v is None for v in budget.values()) else "PASS"
+
+
+def frame_budget_rows(report, budget=None):
+    budget = FRAME_BUDGET_MS if budget is None else budget
+    shown = " ".join(f"{k[:-3]}<={'unset' if v is None else format(v, '.1f')}" for k, v in budget.items())
+    rows = []
+    for run in report["runs"]:
+        for scene, row in run["perf"].items():
+            p99, mx, verdict = frame_budget_verdict(row["cpu_frame"], budget)
+            rows.append(f"FRAME BUDGET p99={p99:.3f} max={mx:.3f} vs {shown} : {verdict} (non-blocking; CPU frame ms, run {run['index']} {scene})")
+    return rows
+
+
+# GPU budget (PERF-03.7, owner 12-17 08:49 "budgets are a split of the 3 ms GPU target"): the target split over the PASSES groups plus
+# "other" (every top-level scope no group claims). docs/perf/gpu-budget-3ms.json holds the split; the rows are informational and
+# never change the exit status. The split is shaped for 4096x2160 (--resolution 4096); 3840x2160 rows read slightly optimistic.
+GPU_BUDGET_FILE = ROOT / "docs/perf/gpu-budget-3ms.json"
+OTHER_PASS = "other"
+GPU_BUDGET_SCENES = ("4k", "4096")   # scene key suffixes the 4K-shaped budget is reported for; 1080p rows would be meaningless
+_STATISTICS = ("p50_ms", "p95_ms", "p99_ms", "mean_ms", "max_ms")
+
+
+def load_gpu_budget(path=None):
+    """The checked-in split. ValueError unless every PASSES group plus 'other' has a budget and the budgets sum to target_ms."""
+    path = GPU_BUDGET_FILE if path is None else Path(path)
+    budget = json.loads(path.read_text(encoding="utf-8"))
+    names = set(PASSES) | {OTHER_PASS}
+    if not isinstance(budget, dict) or not isinstance(budget.get("passes"), dict):
+        raise ValueError(f"{path}: not a budget object with a 'passes' block")
+    if set(budget["passes"]) != names:
+        raise ValueError(f"{path}: pass groups {sorted(budget['passes'])} != {sorted(names)}")
+    for name, value in [("target_ms", budget.get("target_ms")), *budget["passes"].items()]:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{path}: {name} must be a finite non-negative number, got {value!r}")
+    if not budget["target_ms"] > 0:
+        raise ValueError(f"{path}: target_ms must be positive")
+    if abs(sum(budget["passes"].values()) - budget["target_ms"]) > 1e-6:
+        raise ValueError(f"{path}: passes sum to {sum(budget['passes'].values()):.3f} ms, not target_ms {budget['target_ms']}")
+    for key in ("frame_statistic", "pass_statistic"):
+        if budget[key] not in _STATISTICS:
+            raise ValueError(f"{path}: {key} {budget[key]!r} is not a distribution() field")
+    return budget
+
+
+def proportional_split(measured, target_ms, step=0.05):
+    """Split target_ms over the measured groups in proportion to their cost, rounded to `step` ms; the rounding remainder goes to the
+    most expensive group so the split sums to target_ms exactly. measured: {group: ms}."""
+    total = sum(measured.values())
+    if not total > 0:
+        raise ValueError("nothing measured to split")
+    split = {k: round(v / total * target_ms / step) * step for k, v in measured.items()}
+    biggest = max(measured, key=measured.get)
+    split[biggest] += target_ms - sum(split.values())
+    return {k: round(v, 6) for k, v in split.items()}
+
+
+def scene_pass_costs(row, statistic):
+    """{group: ms} of one summarized scene (PASSES groups plus 'other'); unmeasured groups are absent, never zero."""
+    costs = {name: entry["timing"][statistic] for name, entry in row.get("gpu_passes", {}).items() if entry.get("timing")}
+    if row.get("gpu_other"):
+        costs[OTHER_PASS] = row["gpu_other"][statistic]
+    return costs
+
+
+def gpu_budget_rows(report, budget=None):
+    """One GPU frame row and one row per budgeted group for every 4K-class scene: PASS/FAIL/UNMEASURED, never an exit status."""
+    if budget is None:
+        try:
+            budget = load_gpu_budget()
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            return [f"GPU BUDGET unavailable: {exc}"]
+    fs, ps, target = budget["frame_statistic"], budget["pass_statistic"], budget["target_ms"]
+    rows = []
+    for run in report["runs"]:
+        for scene, row in run["perf"].items():
+            if not scene.endswith(GPU_BUDGET_SCENES):
+                continue
+            where = f"non-blocking; run {run['index']} {scene}"
+            frame = row.get("gpu_frame")
+            if frame:
+                value = frame[fs]
+                rows.append(f"GPU BUDGET frame {fs[:-3]}={value:.3f} vs {target:.2f} : {'PASS' if value <= target else 'FAIL'} ({where})")
+            else:
+                rows.append(f"GPU BUDGET frame unmeasured vs {target:.2f} : UNMEASURED ({where})")
+            costs = scene_pass_costs(row, ps)
+            for name, limit in budget["passes"].items():
+                if name not in costs:
+                    rows.append(f"GPU BUDGET {name} unmeasured vs {limit:.2f} : UNMEASURED ({where})")
+                    continue
+                value = costs[name]
+                over = f", +{value - limit:.3f}" if value > limit else ""
+                rows.append(f"GPU BUDGET {name} {ps[:-3]}={value:.3f} vs {limit:.2f} : {'PASS' if value <= limit else 'FAIL'}{over} ({where})")
+    return rows
+
+
+def split_from(path, scene=None, statistic="p50_ms", target_ms=None):
+    """Proportional split of a measured profile: a battle-bench.json (first run; `scene` or its first 4K-class scene) or a flat
+    {group: ms} JSON. Returns the 'passes' block for docs/perf/gpu-budget-3ms.json."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    target_ms = load_gpu_budget()["target_ms"] if target_ms is None else target_ms
+    if "runs" in data:
+        perf = data["runs"][0]["perf"]
+        scene = scene or next((k for k in perf if k.endswith(GPU_BUDGET_SCENES)), None)
+        if scene not in perf:
+            raise ValueError(f"no scene {scene!r} in {path} (have {sorted(perf)})")
+        measured = scene_pass_costs(perf[scene], statistic)
+    else:
+        measured = {k: float(v) for k, v in data.items()}
+    names = set(PASSES) | {OTHER_PASS}
+    extra = set(measured) - names
+    if extra:
+        raise ValueError(f"{path}: unexpected groups {sorted(extra)}")
+    for name, value in measured.items():
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"{path}: {name} must be finite and non-negative, got {value!r}")
+    missing = names - set(measured)
+    if missing:
+        raise ValueError(f"{path}: unmeasured groups {sorted(missing)}: a split needs every group measured")
+    return proportional_split(measured, target_ms)
+
 
 def sha_file(path):
     h = hashlib.sha256()
@@ -256,6 +403,10 @@ def environment(channel, width, height):
         declared["MC2_SIM_OVERLAP"] = os.environ["MC2_SIM_OVERLAP"]
     if os.environ.get("MC2_SIM_OVERLAP_AUDIT") in ("0", "1"):
         declared["MC2_SIM_OVERLAP_AUDIT"] = os.environ["MC2_SIM_OVERLAP_AUDIT"]
+    if os.environ.get("MC2_VFX_TUBE_VS") in ("0", "1"):   # SHADERIZE-01 A/B: tube ribbons expanded in the VS
+        declared["MC2_VFX_TUBE_VS"] = os.environ["MC2_VFX_TUBE_VS"]
+    if os.environ.get("MC2_MECH_VERTEX_PULL") in ("0", "1"):   # SHADERIZE-03 A/B: one instanced draw per mech run
+        declared["MC2_MECH_VERTEX_PULL"] = os.environ["MC2_MECH_VERTEX_PULL"]
     if "MC2_VULKAN_VALIDATION" in os.environ:
         declared["MC2_VULKAN_VALIDATION"] = os.environ["MC2_VULKAN_VALIDATION"]
     if os.environ.get("MC2_FORCE_DYNAMIC_BUILDINGS") in ("0", "1"):
@@ -291,20 +442,134 @@ def read_frames(directory):
 # These scopes are timed inside an already measured inclusive scope. Other
 # dotted names (e.g. Terrain.CullCompute) are separate passes, not children.
 GPU_INCOMPLETE_MAX_FRACTION = 0.01
-# Children opened inside an enclosing scope on the same command buffer (read from GameOS/gameos MC2_VK_GPU_SCOPE sites):
-# Props = Opaque/Core(+Depth, Q0-3)/Fringe; Props.Refl = Refl.Core; Terrain(.Refl) = Patches/Skirts; Vegetation = Depth/Shade;
-# Water.Reflection = Coverage/Mask/DepthCopy. Props.Cull, Props.Late, Mech.Skin and Shadow.Skin are separate scopes.
-NESTED_GPU_SCOPES = {
+GAMEOS_DIR = ROOT / "GameOS/gameos"
+# Nested inside an enclosing scope in ANOTHER function, so scan_gpu_scopes() cannot see it: the water reflection pass replays the
+# planar terrain/props records inside its own scope (vulkan_water_island_run.cpp record_reflection -> planarTerrainRecord/planarPropsRecord).
+CROSS_FUNCTION_NESTED_GPU_SCOPES = frozenset({"VKIsl.Terrain.Refl", "VKIsl.Props.Refl", "VKIsl.Props.Refl.Cull"})
+# Children opened inside an enclosing scope on the same command buffer. Pinned (not derived at run time) so the accounting is
+# deterministic; test_battle_bench checks it equals scan_gpu_scopes(GameOS) nested set + CROSS_FUNCTION_NESTED_GPU_SCOPES, so a new
+# nested scope fails the test instead of being counted twice. Props.Cull, Props.Late, Mech.Skin and Shadow.Skin are separate scopes.
+NESTED_GPU_SCOPES = frozenset({
     "VKIsl.Props.Opaque", "VKIsl.Props.Core", "VKIsl.Props.Core.Depth", "VKIsl.Props.Fringe", "VKIsl.Props.Refl.Core",
     "VKIsl.Props.Core.Q0", "VKIsl.Props.Core.Q1", "VKIsl.Props.Core.Q2", "VKIsl.Props.Core.Q3",
-    "VKIsl.Terrain.Patches", "VKIsl.Terrain.Refl.Patches", "VKIsl.Terrain.Skirts",
+    "VKIsl.Terrain.DepthPrepass", "VKIsl.Terrain.Patches", "VKIsl.Terrain.Refl.Patches", "VKIsl.Terrain.Skirts",
     "VKIsl.Vegetation.Depth", "VKIsl.Vegetation.Shade",
+    "VKIsl.Water.Absorb", "VKIsl.Water.Idle", *(f"VKIsl.Water.Mode{i}" for i in range(8)),
     "VKIsl.Water.Reflection.Coverage", "VKIsl.Water.Reflection.Mask", "VKIsl.Water.Reflection.DepthCopy",
-}
+    "VKIsl.Post.AtmosphereComposite", "VKIsl.Post.FroxelComposite", "VKIsl.Post.ValleyFog",
+    "VKIsl.Present.Compass",
+}) | CROSS_FUNCTION_NESTED_GPU_SCOPES
+# vk_gpu_profile.cpp emits "gap:<pass>" rows: idle GPU time before <pass>, not pass work.
+GPU_GAP_PREFIX = "gap:"
+
+_SCOPE_OPEN = re.compile(r"\bMC2_VK_GPU_SCOPE(?:_TRIS|_CENSUS)?\s*\(|\bgpuprof::Scope\s+(\w+)\s*\(")
+
+
+_LEXEMES = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.S)
+
+
+def _blank(text, keep_strings):
+    """Same-length copy with comments (and, unless keep_strings, string/char literal bodies) blanked, so offsets line up."""
+    def sub(m):
+        t = m.group(0)
+        if t[0] in "\"'":
+            return t if keep_strings else t[0] + " " * (len(t) - 2) + t[-1]
+        return re.sub(r"[^\n]", " ", t)
+    return _LEXEMES.sub(sub, text)
+
+
+def _call_args(code, start):
+    """Top-level comma-split arguments of the call whose '(' is at code[start]; returns (args, index after ')')."""
+    depth, args, cur, i = 0, [], start + 1, start
+    while i < len(code):
+        c = code[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                args.append(code[cur:i])
+                return args, i + 1
+        elif c == "," and depth == 1:
+            args.append(code[cur:i])
+            cur = i + 1
+        elif c == '"':
+            i = code.index('"', i + 1) if '"' in code[i + 1:i + 400] else i
+        i += 1
+    return args, len(code)
+
+
+def _scope_names(expr, code, pos):
+    """String literals of a scope-name argument; an indexed array (names[q]) resolves to its nearest preceding definition."""
+    names = re.findall(r'"([^"]+)"', expr)
+    for ident in re.findall(r"\b(\w+)\s*\[", expr):
+        defs = list(re.finditer(rf"\b{ident}\s*\[\s*\w*\s*\]\s*=\s*\{{([^}}]*)\}}", code[:pos]))
+        if defs:
+            names += re.findall(r'"([^"]+)"', defs[-1].group(1))
+    return names
+
+
+@functools.lru_cache(maxsize=4)
+def scan_gpu_scopes(gameos_dir=GAMEOS_DIR):
+    """Every GPU scope name registered in GameOS (MC2_VK_GPU_SCOPE[_TRIS] and direct gpuprof::Scope) and the names opened while
+    another scope of the same function is still open (brace depth, var.end()). Cross-function nesting is not visible here."""
+    names, nested = set(), set()
+    for path in sorted(Path(gameos_dir).glob("*.cpp")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if "MC2_VK_GPU_SCOPE" not in text and "gpuprof::Scope" not in text:
+            continue
+        code, bare = _blank(text, True), _blank(text, False)
+        events = []
+        for m in _SCOPE_OPEN.finditer(code):
+            args, _ = _call_args(code, m.end() - 1)
+            var, expr = (m.group(1), args[1] if len(args) > 1 else "") if m.group(1) else (args[0].strip() if args else "", args[2] if len(args) > 2 else "")
+            found = _scope_names(expr, code, m.start())
+            if found:
+                events.append((m.start(), "open", var.strip(), found))
+        for m in re.finditer(r"\b(\w+)\s*\.\s*end\s*\(\s*\)", bare):
+            events.append((m.start(), "end", m.group(1), None))
+        events += [(m.start(), m.group(0), None, None) for m in re.finditer(r"[{}]", bare)]
+        stack, depth = [], 0
+        for _, kind, var, found in sorted(events, key=lambda ev: ev[0]):
+            if kind == "{":
+                depth += 1
+            elif kind == "}":
+                depth -= 1
+                stack = [s for s in stack if s[1] <= depth]
+            elif kind == "open":
+                names.update(found)
+                if stack:
+                    nested.update(found)
+                stack.append((var, depth))
+            else:
+                for k in range(len(stack) - 1, -1, -1):
+                    if stack[k][0] == var:
+                        del stack[k]
+                        break
+    return names, nested
 
 
 def gpu_pass_sum(passes):
-    return sum(value for name, value in passes.items() if name not in NESTED_GPU_SCOPES)
+    """Top-level pass work only: nested children are inside their parent's time, gap rows are idle time."""
+    return sum(value for name, value in passes.items() if name not in NESTED_GPU_SCOPES and not name.startswith(GPU_GAP_PREFIX))
+
+
+def gpu_gap_sum(passes):
+    return sum(value for name, value in passes.items() if name.startswith(GPU_GAP_PREFIX))
+
+
+def pass_bucket_scopes(prefixes, scopes):
+    """Scopes a PASSES bucket sums: exact names, or a trailing-dot prefix; a nested child of a matched parent never counts twice."""
+    return [k for k in scopes if k not in NESTED_GPU_SCOPES and any(k == p or (p.endswith(".") and k.startswith(p)) for p in prefixes)]
+
+
+def gpu_scope_check(scopes, gameos_dir=GAMEOS_DIR):
+    """Missing-scope detection for the pass sum. unknown: measured names the GameOS scan does not register, so their nesting is
+    unverified (None when no source tree). nested_with_gap: NESTED_GPU_SCOPES names that also carry a gap: row, i.e. began after
+    idle GPU time, so they were not inside a parent and the sum dropped real work."""
+    known = scan_gpu_scopes(gameos_dir)[0] if Path(gameos_dir).is_dir() else None
+    return {"unknown": None if known is None else sorted(k for k in scopes if not k.startswith(GPU_GAP_PREFIX) and k not in known),
+            "nested_with_gap": sorted(k for k in NESTED_GPU_SCOPES if GPU_GAP_PREFIX + k in scopes)}
 
 
 def machine_load():
@@ -342,11 +607,18 @@ def summarize(directory, log, scenario):
     ticks = [r for r in samples if r["type"] == "tick"]
     memory = [r for r in rows if r["type"] == "memory"]
     scopes = sorted({k for r in gpu for k in r["passes"]})
+    scope_check = gpu_scope_check(scopes)
+    if scope_check["unknown"] or scope_check["nested_with_gap"]:
+        print(f"[battle-bench] WARNING GPU pass sum classification is unverified: {scope_check} (see NESTED_GPU_SCOPES)", flush=True)
     by_pass = {}
     for name, prefixes in PASSES.items():
-        matched = [k for k in scopes if any(k == p or (p.endswith(".") and k.startswith(p)) for p in prefixes)]
+        matched = pass_bucket_scopes(prefixes, scopes)
         # No matching producer means unmeasured, never a fabricated zero.
         by_pass[name] = {"scopes": matched, "timing": distribution([sum(r["passes"].get(k, 0) for k in matched) for r in gpu]) if matched else None}
+    # "other": top-level scopes no group claims (sky, light lists, HZB, present/HUD, RT upkeep...); nested children are already inside
+    # their parent's time. Per frame, so its distribution is real, not a sum of per-scope percentiles.
+    claimed = {k for entry in by_pass.values() for k in entry["scopes"]}
+    other = [k for k in scopes if k not in claimed and k not in NESTED_GPU_SCOPES]
     times = dict((name, float(value)) for name, value in re.findall(r"\[TIMING v1\] event=(\w+) elapsed_ms=([\d.]+)", log))
     ack = (directory / "commands.txt.ack").read_text(encoding="utf-8", errors="replace")
     spawn_acks = re.findall(r"spawn clone .*? -> (\w+) \(([^\n]+)\)", ack)
@@ -357,8 +629,12 @@ def summarize(directory, log, scenario):
         raise ValueError("battle did not produce destruction and attack orders")
     return {"gpu_incomplete_frames": len(incomplete), "gpu_frame": distribution([r["ms"] for r in gpu]), "gpu_passes": by_pass,
             "gpu_pass_sum": distribution([gpu_pass_sum(r["passes"]) for r in gpu]),
+            "gpu_gap_sum": distribution([gpu_gap_sum(r["passes"]) for r in gpu]), "gpu_scope_check": scope_check,
+            "gpu_other": distribution([sum(r["passes"].get(k, 0) for k in other) for r in gpu]) if other else None,
+            "gpu_other_scopes": other,
             "gpu_scopes": {k: distribution([r["passes"].get(k, 0) for r in gpu]) for k in scopes},
             "cpu_frame": distribution([r["ms"] for r in cpu]), "sim_tick": distribution([r["ms"] for r in ticks]),
+            "main_ms": main_thread_distribution(cpu),
             "tick_spikes_over_1ms": [r for r in ticks if r["ms"] > 1],
             "catch_up_bursts": [r for r in cpu if r["ticks"] > 1],
             "max_ticks_per_frame": max((r["ticks"] for r in cpu), default=0),
@@ -372,7 +648,7 @@ def summarize(directory, log, scenario):
                 "new_destructions": destruction, "samples": worlds},
             "views": [r for r in rows if r["type"] == "view"], "warmup_sim_seconds": 0,
             "driver_receipts": [line for line in log.splitlines() if re.search(r"\[.*(?:DEVICE|VK_DEVICE|VULKAN).*\]|driver|deviceName", line, re.I)],
-            "scope_note": "Pass sum excludes nested Vfx.Vegetation and Props.Trees. GPU frame is the timestamp span, not a sum of passes; gaps and overlap can differ.",
+            "scope_note": "Pass sum excludes NESTED_GPU_SCOPES and gap: idle rows (gpu_gap_sum). GPU frame is the timestamp span, not a sum of passes; gaps and overlap can differ.",
             "raw": str(directory / "frames.jsonl")}
 
 
@@ -461,7 +737,7 @@ def montage(paths, target):
 
 
 def table(report):
-    lines = ["| Run / scene | GPU p50/p95/p99 ms | Pass sum p50/p95/p99 ms | Host CPU before/after % | Other mc2 PIDs before/after | CPU p95/p99 ms | Tick p95/p99 ms | VRAM MiB | Load ms |", "|---|---:|---:|---:|---|---:|---:|---:|---:|"]
+    lines = ["| Run / scene | GPU p50/p95/p99 ms | Pass sum p50/p95/p99 ms | Host CPU before/after % | Other mc2 PIDs before/after | CPU p95/p99 ms | Main p50/p95/p99 ms | Tick p95/p99 ms | VRAM MiB | Load ms |", "|---|---:|---:|---:|---|---:|---:|---:|---:|---:|"]
     for run in report["runs"]:
         for key, row in run["perf"].items():
             def timing(name, ps):
@@ -472,12 +748,15 @@ def table(report):
                                   if load.get(phase, {}).get("other_mc2_processes") is not None else "unknown"
                                   for phase in ("before", "after"))
             pass_sum = timing("gpu_pass_sum", (50,95,99)) if row.get("gpu_pass_sum") else "unmeasured"
-            lines.append(f"| {run['index']} / {key} | {timing('gpu_frame', (50,95,99))} | {pass_sum} | {host_cpu} | {other_pids} | {timing('cpu_frame', (95,99))} | {timing('sim_tick', (95,99))} | {row['memory']['vram_peak_mib']} | {row['load_ms']} |")
+            main = timing("main_ms", (50,95,99)) if row.get("main_ms") else "unmeasured"
+            lines.append(f"| {run['index']} / {key} | {timing('gpu_frame', (50,95,99))} | {pass_sum} | {host_cpu} | {other_pids} | {timing('cpu_frame', (95,99))} | {main} | {timing('sim_tick', (95,99))} | {row['memory']['vram_peak_mib']} | {row['load_ms']} |")
     return lines
 
 
 def write_report(report, out):
-    lines = [f"# Integrated battle baseline {report['sha'][:12]}", "", *table(report), "", "GPU pass p50/p95/p99 (ms; absent scope = unmeasured):", "",
+    lines = [f"# Integrated battle baseline {report['sha'][:12]}", "", *table(report), "",
+             "Main time subtracts each frame's simulation wait from its CPU frame time before calculating percentiles.", "",
+             "GPU pass p50/p95/p99 (ms; absent scope = unmeasured):", "",
              "| Run / scene | Pass | p50 | p95 | p99 |", "|---|---|---:|---:|---:|"]
     notes = []
     for run in report["runs"]:
@@ -487,7 +766,7 @@ def write_report(report, out):
                 cells = " | ".join(f"{t[f'p{p}_ms']:.3f}" if t else "unmeasured" for p in (50,95,99))
                 lines.append(f"| {run['index']} / {scene} | {name} | {cells} |")
             notes.append(f"{run['index']}/{scene}: {len(row['tick_spikes_over_1ms'])} ticks >1ms; {len(row['catch_up_bursts'])} catch-up bursts; max {row['max_ticks_per_frame']} ticks/frame; {row['world']['new_destructions']} destructions; {row['world']['movers_peak']} movers.")
-    lines += ["", *notes, "", "Load policy: first launch vs repeated launch; OS/driver disk caches uncontrolled. CPU frame is elapsed work before the FPS cap, including driver waits. GPU frame is the first-to-last timestamped scope span, excluding present/vsync; pass sum excludes nested Vfx.Vegetation and Props.Trees. Host load is sampled before and after each process, not continuously; every mc2 PID in these snapshots belongs to another run. Remaining scopes are in JSON. VRAM is sampled, working set is OS lifetime peak.", "", "Variance (p95 max-min / mean):", "", "```json", json.dumps(report.get("variance", {}), indent=2), "```", "", "Budget overruns (ms above p95 ceiling):", "", "```json", json.dumps(report.get("budget_violations", []), indent=2), "```", "", f"Montage: {out / 'montage.png'}"]
+    lines += ["", *notes, "", "Load policy: first launch vs repeated launch; OS/driver disk caches uncontrolled. CPU frame is elapsed work before the FPS cap, including driver waits. GPU frame is the first-to-last timestamped scope span, excluding present/vsync; pass sum excludes nested scopes and gap: idle rows. Host load is sampled before and after each process, not continuously; every mc2 PID in these snapshots belongs to another run. Remaining scopes are in JSON. VRAM is sampled, working set is OS lifetime peak.", "", "Variance (p95 max-min / mean):", "", "```json", json.dumps(report.get("variance", {}), indent=2), "```", "", "Frame budget (p99/max CPU frame ms; informational, never changes the exit status):", "", *frame_budget_rows(report), "", "GPU budget (PERF-03.7: the 3 ms GPU target split per pass group, docs/perf/gpu-budget-3ms.json, shaped for 4096x2160; informational, never changes the exit status):", "", *gpu_budget_rows(report), "", "Budget overruns (ms above p95 ceiling):", "", "```json", json.dumps(report.get("budget_violations", []), indent=2), "```", "", f"Montage: {out / 'montage.png'}"]
     (out / "battle-bench.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     (out / "battle-bench.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -561,13 +840,19 @@ def main():
     parser.add_argument("--acceptance", action="store_true",
                         help="orchestrator acceptance bench in a quiet window: hold the exclusive host lease around each launch "
                              "(without it launches use a normal slot and the numbers are provisional)")
-    parser.add_argument("--resolution", choices=("all", "1080p", "4k"), default="all")
+    parser.add_argument("--resolution", choices=("all", "1080p", "4k", "4096"), default="all",
+                        help="all = 4k (3840x2160) + 1080p; 4096 = 4096x2160, the native size of the 3 ms GPU target (asked for by name only)")
+    parser.add_argument("--split-from", type=Path, metavar="JSON",
+                        help="print the proportional 3 ms split of a measured battle-bench.json (or flat {group: ms} JSON) and exit")
+    parser.add_argument("--split-scene", help="with --split-from: the scene key (default: the first 4K-class scene)")
     parser.add_argument("--diff", nargs=2, type=Path, metavar=("BEFORE", "AFTER"))
     parser.add_argument("--baseline-exe", type=Path,
                         help="also bench this non-HEAD exe (a clean build of an earlier commit) with the same options and print "
                              "baseline vs --exe side by side; the baseline report lands in <out>-baseline")
     parser.add_argument("--allow-non-head", action="store_true", help=argparse.SUPPRESS)  # set for the baseline child run
     args = parser.parse_args()
+    if args.split_from:
+        print(json.dumps({"passes": split_from(args.split_from, args.split_scene)}, indent=2)); return 0
     if args.diff:
         diff(*(json.loads(p.read_text(encoding="utf-8")) for p in args.diff)); return 0
     if args.stock_corner:
@@ -590,7 +875,7 @@ def main():
         raise ValueError("output already contains a run; choose --out to preserve the baseline")
     # Retain the declared overlap A/B gate as well as the host lease controls.
     for key in list(os.environ):
-        if key.startswith("MC2_") and not key.startswith("MC2_HOST_LEASE") and key not in ("MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION"):
+        if key.startswith("MC2_") and not key.startswith("MC2_HOST_LEASE") and key not in ("MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_VFX_TUBE_VS", "MC2_MECH_VERTEX_PULL"):
             del os.environ[key]
     report = {"schema": "battle-bench/1", "sha": sha, "identity": identity, "scenario": scenario, "build_config": "RelWithDebInfo",
               "scenario_sha256": sha_file(SCENARIO), "content": None, "profile": "stock/default-on native Vulkan",
@@ -619,9 +904,10 @@ def main():
     for i in range(1, args.runs + 1):
         run = {"index": i, "perf": {}, "captures": []}
         for phase in ("day", "night"):
-            sizes = (("4k", (3840, 2160)), ("1080p", (1920, 1080)))
+            # "4096" is the native acceptance size of the 3 ms GPU target (owner 12-12); it runs only when asked for by name.
+            sizes = (("4k", (3840, 2160)), ("1080p", (1920, 1080)), ("4096", (4096, 2160)))
             for name, size in sizes:
-                if args.resolution != "all" and name != args.resolution:
+                if (args.resolution != "all" and name != args.resolution) or (args.resolution == "all" and name == "4096"):
                     continue
                 key = f"{phase}-{name}"
                 print(f"[battle-bench] run {i}/{args.runs} {key}", flush=True)
@@ -637,7 +923,7 @@ def main():
         for scene in report["runs"][0]["perf"]}
     violations = []
     for scene in report["runs"][0]["perf"]:
-        four_k = scene.endswith("4k")
+        four_k = scene.endswith(GPU_BUDGET_SCENES)
         budgets = [("gpu_frame", 5.0)] if four_k else [("cpu_frame", 1.0)]
         budgets.append(("terrain", 0.5 if four_k else 0.15))
         for metric, budget in budgets:

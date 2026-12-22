@@ -1,3 +1,4 @@
+#include "mech_load_bounds.h"
 #include "Platform/Memory.hpp"
 #include "steady_ticks.h"
 #include "vk_scene_renderer.h"
@@ -549,6 +550,7 @@ void __stdcall InitializeGameEngine()
 				long result = systemFile.readIdLong("NumFastFiles",maxFastFiles);
 				if (result != NO_ERR)
 					maxFastFiles = 0;
+				maxFastFiles = mc2::mech_load::sanitizeFastFileCount(maxFastFiles);	// negative or huge counts would fail the allocation below
 	
 				if (maxFastFiles)
 				{
@@ -640,7 +642,7 @@ void __stdcall InitializeGameEngine()
 
 				result = systemFile.readIdFloat("AltitudeMaximumLo",Camera::AltitudeMaximumLo);
 				if (result != NO_ERR)
-					Camera::AltitudeMaximumHi = 1500.0f;
+					Camera::AltitudeMaximumLo = 1500.0f;   // was written to Hi (typo)
 			}
 		}
 	
@@ -770,10 +772,6 @@ void __stdcall InitializeGameEngine()
 				result = optsFile.readIdBoolean("FullScreen",fullScreen);
 				if (result != NO_ERR)
 					fullScreen = true;
-	
-				result = optsFile.readIdLong("Brightness",gammaLevel);
-				if (result != NO_ERR)
-					gammaLevel = 0;
 	
 				result = optsFile.readIdBoolean( "useLeftRightMouseProfile", useLeftRightMouseProfile );
 				if ( result != NO_ERR )

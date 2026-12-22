@@ -130,3 +130,11 @@ node `<name>_socket`; a socket on a bone the mesh lacks (2 here) is a
 `socket_skipped` fallback in the glTF extras, counted by parity. Scale tracks are
 kept only where the compressed data has scale keys (authored zero scale stays);
 non-UE animation codecs stay on the bridge.
+
+## Static meshes and slot tables (cockpit interior)
+
+`--static /Game/.../X_STM.X_STM[,...]` (alone or with `--request`) extracts StaticMesh LOD0 to `statics/<id>.bin` (same MW5M layout, one
+influence on bone 0) plus `statics.json` (asset, file, space, material slots, sections). `from_native.read_statics()` reads it.
+`Mesh()` also writes `mesh_materials.json`, the skeletal mesh's own slot-ordered material paths; slot materials that are plain `UMaterial`s
+(not instances) are decoded into `materials.json` with `baseMaterial: true` and their texture list. Used by
+`tools/mw5_mechs/make_mech.py --cockpit-interior`; the output is LOCAL ONLY (`cockpit_interior*` is rejected by the release asset guard).

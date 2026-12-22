@@ -8,7 +8,7 @@
 > shadows are CSM 3x8192 (default-ON since 2026-06-18), and the default terrain
 > renderer is the LOD-chunk path (`MC2_TERRAIN_LOD_CHUNK` default-ON since 2026-06-09,
 > shaders `shaders/terrain_lod_chunk.*` — see `docs/known_issues.md`). For a current
-> map read `.planning/codebase/ARCHITECTURE.md`.
+> map read `docs/planning/codebase/ARCHITECTURE.md`.
 
 Read this file when working on coordinate spaces; verify pipeline claims against code.
 

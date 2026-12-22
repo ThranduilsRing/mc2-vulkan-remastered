@@ -1,5 +1,17 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [
+        4
+      ],
+      "binding": 0,
+      "class": "textures",
+      "name": "uAlbedo",
+      "set": 1,
+      "type": "sampler2DArray"
+    }
+  ],
   "outputs": [],
   "shader": "shaders/vulkan/shadow_prop_alpha.frag",
   "ssbos": [],

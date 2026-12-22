@@ -54,7 +54,7 @@ def test_art_input_runs_its_selected_module(monkeypatch):
 def test_unmapped_change_is_reported_and_art_is_local(capsys):
     import run_tools_tests as rtt
     modules = ["tools/blender_pipeline/test_kit.py", "tools/content_pipeline/test_export.py"]
-    assert rtt.scoped_modules(modules, ["new_subsystem/input.xyz"]) == []
+    assert rtt.scoped_modules(modules, ["new_subsystem/input.xyz"]) == modules   # no nightly (12-17 21:03): unmapped forces the full set
     assert "new_subsystem/input.xyz" in capsys.readouterr().out
     assert rtt.scoped_modules(modules, ["tools/blender_pipeline/cook.py"]) == modules[:1]
     assert rtt.scoped_modules(modules, ["tools/content_pipeline/export.py"]) == modules[1:]
@@ -62,15 +62,18 @@ def test_unmapped_change_is_reported_and_art_is_local(capsys):
     assert rtt.scoped_modules(art_modules, ["data/new.glb"]) == art_modules
 
 
-def test_1122m_selection_is_small_and_includes_campaign_marker():
+def test_1122m_selection_is_scoped_and_includes_campaign_marker():
     import run_tools_tests as rtt
     import run_scripts_tests as rst
     paths = console_child.run_console(subprocess.run, ["git", "diff", "--name-only", "8fc8afe78", "7fb0d52f7"], cwd=rtt.ROOT, text=True,
                            check=True, stdout=subprocess.PIPE).stdout.splitlines()
     modules = rtt.discover() + rst.discover()
+    # 1122m touched scripts/deploy_payload.py, which most tooling imports: its importers run (selection 12-17 is by static
+    # dependency), the rest does not; without it the C++/shader/data part alone stays small.
     selected = rtt.scoped_modules(modules, paths)
-    assert len(selected) == 10
     assert "scripts/tests/test_campaign_marker_selection.py" in selected
+    assert len(selected) < len(modules)
+    assert len(rtt.scoped_modules(modules, [p for p in paths if p != "scripts/deploy_payload.py"])) < 80
 
 
 def test_exact_tip_passes_reject_dirty_moved_failed_and_corrupt(tmp_path, monkeypatch):
@@ -208,3 +211,18 @@ def test_touch_without_content_change_keeps_key(tmp_path):
     f.write_text("int a;\n")                  # same bytes, fresh mtime: git sees it as stat-dirty until refreshed
     os.utime(f, (1, 1))
     assert _key(r) == k0
+
+
+def test_release_markdown_triggers_doc_links():
+    from pathlib import Path
+    root = str(Path(__file__).resolve().parents[2])
+    assert "doc_links" in cc.affected_rows(root, ["release/notices/x.md"])
+
+
+def test_deleted_check_script_still_triggers_its_row(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / "scripts" / "check-contracts.sh").write_text('run_check "rowa" "py -3 scripts/chk.py"\n')
+    _git(repo, "add", "-A"); _git(repo, "commit", "-qm", "board")
+    (repo / "scripts" / "chk.py").unlink()
+    _git(repo, "add", "-A"); _git(repo, "commit", "-qm", "delete check")
+    assert "rowa" in cc.affected_rows(str(repo), ["scripts/chk.py"])

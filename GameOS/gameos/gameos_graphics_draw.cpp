@@ -4,6 +4,7 @@
 #include "mc2fmt.h"
 #include "vulkan_legacy_shape_island.h"
 #include "utils/mc2log.h"
+#include "utils/indexed_tris_check.h"
 
 
 void gosRenderer::initRenderStates() {
@@ -252,7 +253,7 @@ void gosRenderer::handleEvents()
         if (reqPhysWidth > 0 && reqPhysHeight > 0)
         {
             ZoneScopedN("gosRenderer::handleEvents resizeWindow");
-            windowOk = graphics::resize_window(win_h_, static_cast<int>(reqPhysWidth), static_cast<int>(reqPhysHeight));
+            windowOk = graphics::resize_window(win_h_, static_cast<int>(reqPhysWidth), static_cast<int>(reqPhysHeight), reqPhysFullscreenMode);
         }
         {
         if(windowOk)
@@ -489,6 +490,9 @@ void gosRenderer::drawIndexedTris(gos_VERTEX* vertices, int num_vertices, WORD* 
     // (scene.gosfx_clipper lost-draw samples). Expand to a plain triangle list and
     // route through drawTris' IsHUD batching, same as the non-indexed effect draws.
     if (renderStates_[gos_State_IsHUD] && num_indices > 0) {
+        // gosASSERT above is compiled out in release: skip a malformed list instead of reading past vertices
+        if (!indices || !indexedTrisValid(vertices, num_vertices, std::span<const uint16_t>(indices, static_cast<size_t>(num_indices))))
+            return;
         std::vector<gos_VERTEX> expanded;
         expanded.reserve(static_cast<size_t>(num_indices));
         for (int i = 0; i < num_indices; ++i)

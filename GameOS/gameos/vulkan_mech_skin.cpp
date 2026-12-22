@@ -49,11 +49,12 @@ bool MechSkinPass::ensure(uint32_t slot, uint64_t vertices, uint64_t jobs) {
     if (!skinned_[slot] || vertices > vertexCap_[slot] || usageStale_[slot]) {
         const uint64_t cap = std::min<uint64_t>(kMaxSkinVertices, std::max<uint64_t>(vertices + vertices / 4, 1ull << 14));
         OwnedBuffer fresh;
-        if (!fresh.createDeviceLocal(allocator_, device_, cap * kVertexBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | extraUsage_,
+        if (!fresh.createDeviceLocal(allocator_, device_, cap * kVertexBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | extraUsage_ | pullUsage_,
                                      "mech.skinned", static_cast<int>(slot))) {
             if (mc2_diag::tagRequested("VK_MECH_SKIN")) mc2::fmt::print_err("[VK_MECH_SKIN] skinned buffer ({} vertices) could not be created; mechs blend inline.\n", mc2::fmt::as_u64(cap));
             return false;
         }
+        snormView_[slot].reset();   // SHADERIZE-03: the view names the old buffer; planPull() makes a new one
         skinned_[slot] = std::move(fresh);
         vertexCap_[slot] = cap;
         usageStale_[slot] = false;
@@ -77,6 +78,7 @@ void MechSkinPass::plan(uint32_t slot, std::span<const Mc2MechDrawRun> runSpan, 
     uint8_t* instances = dstSpan.data();
     const uint32_t instanceCount = static_cast<uint32_t>(std::min(srcSpan.size(), dstSpan.size()) / kInstanceBytes);
     active_ = false;
+    pullFrame_ = false;
     plannedInstances_ = 0;
     jobs_.clear();
     runOff_.assign(static_cast<size_t>(runCount) + 1, 0);
@@ -133,7 +135,7 @@ void MechSkinPass::plan(uint32_t slot, std::span<const Mc2MechDrawRun> runSpan, 
     const uint32_t nodeJobs = static_cast<uint32_t>(jobs_.size());
     const uint32_t nodeMax = maxCount;
     if (!jobs_.empty()) {
-        chunkSkinJobsInto(jobs_, chunkedJobs_);   // both vectors keep their capacity across frames
+        if (!chunkSkinJobsInto(jobs_, chunkedJobs_)) { jobs_.clear(); return; }   // over the dispatch limit even unchunked: the instances skin inline (none flagged yet); both vectors keep their capacity across frames
         jobs_.swap(chunkedJobs_);
         maxCount = maxSkinJobCount(jobs_);
         if (mc2_diag::tagRequested("VK_MECH_SKIN")) {
@@ -184,10 +186,99 @@ void MechSkinPass::plan(uint32_t slot, std::span<const Mc2MechDrawRun> runSpan, 
         ++plannedInstances_;
     }
     if (plannedInstances_ == 0) { jobs_.clear(); return; }
-    if (!jobBuf_[slot].upload(jobs_.data(), jobs_.size() * sizeof(Job))) { jobs_.clear(); plannedInstances_ = 0; return; }
+    if (!jobBuf_[slot].upload(jobs_.data(), jobs_.size() * sizeof(Job))) {
+        // The skin pass will not run: take the PRESKINNED flag back off so the draw skins these instances itself.
+        clearInstanceFlag(instances, kInstanceBytes, kRenderFlagsWord, instanceCount, used_, bad_, kMechRenderFlagPreskinned);
+        jobs_.clear(); plannedInstances_ = 0; return;
+    }
     maxCount_ = maxCount;
     jobCount_ = static_cast<uint32_t>(jobs_.size());
     active_ = true;
+    pullFrame_ = pull_ && planPull(slot, runSpan, instanceCount);
+}
+
+// ---- SHADERIZE-03: vertex pull ----------------------------------------------------------------------------------------------------------------------
+bool MechSkinPass::enableVertexPull(VkPhysicalDevice phys) {
+    if (!ready() || phys == VK_NULL_HANDLE) return false;
+    VkFormatProperties fp{};
+    vkGetPhysicalDeviceFormatProperties(phys, VK_FORMAT_R16G16_SNORM, &fp);
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(phys, &props);
+    // The view spans the whole skinned buffer: one 4 B texel per vertex word.
+    if (!(fp.bufferFeatures & VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT) || props.limits.maxTexelBufferElements < kMaxSkinVertices * (kVertexBytes / 4)) {
+        if (mc2_diag::tagRequested("VK_MECH_SKIN")) mc2::fmt::print_err("[VK_MECH_SKIN] vertex pull unavailable (R16G16_SNORM texel buffer {} / maxTexelBufferElements {}); per-instance draws stay.\n",
+                            (fp.bufferFeatures & VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT) ? "ok" : "unsupported", mc2::fmt::as_u64(props.limits.maxTexelBufferElements));
+        return false;
+    }
+    VkDescriptorSetLayoutBinding b[3]{};
+    const VkDescriptorType types[3] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+    for (uint32_t i = 0; i < 3; ++i) { b[i].binding = i; b[i].descriptorType = types[i]; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT; }
+    VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    lci.bindingCount = 3; lci.pBindings = b;
+    if (!create(pullDsl_, device_, [&](VkDescriptorSetLayout* h) { return vkCreateDescriptorSetLayout(device_, &lci, nullptr, h); })) return false;
+    VkDescriptorPoolSize sizes[2]{{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * kMaxFramesInFlight}, {VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, kMaxFramesInFlight}};
+    VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    pci.maxSets = kMaxFramesInFlight; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
+    if (!create(pullPool_, device_, [&](VkDescriptorPool* h) { return vkCreateDescriptorPool(device_, &pci, nullptr, h); })) { pullDsl_.reset(); return false; }
+    VkDescriptorSetLayout layouts[kMaxFramesInFlight];
+    for (auto& l : layouts) l = pullDsl_.get();
+    VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    ai.descriptorPool = pullPool_.get(); ai.descriptorSetCount = kMaxFramesInFlight; ai.pSetLayouts = layouts;
+    if (vkAllocateDescriptorSets(device_, &ai, pullSets_) != VK_SUCCESS) { pullPool_.reset(); pullDsl_.reset(); return false; }
+    pullUsage_ = VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT;
+    for (bool& s : usageStale_) s = true;   // each slot's skinned buffer is recreated with the texel usage on its next plan
+    pull_ = true;
+    return true;
+}
+
+bool MechSkinPass::planPull(uint32_t slot, std::span<const Mc2MechDrawRun> runs, uint32_t instanceCount) {
+    const uint32_t runCount = static_cast<uint32_t>(runs.size());
+    // skinned vertex = bind-pose vertex + delta: the pull draw's baseVertex is run.baseVertex, the per-instance draw's was the region start dst.
+    delta_.assign(instanceCount, 0);
+    deltaSet_.assign(instanceCount, 0);
+    for (uint32_t r = 0; r < runCount; ++r) {
+        const Mc2MechDrawRun& run = runs[r];
+        for (uint32_t k = 0; k < run.instanceCount && run.indexCount; ++k) {
+            const int32_t first = dst_[runOff_[r] + k];
+            const uint32_t i = run.instanceBase + k;
+            if (first < 0 || i >= instanceCount) continue;
+            const int32_t d = first - run.baseVertex;
+            // One record posed from two regions (the batcher gives every run its own records, so never seen): the whole frame draws per instance.
+            if (deltaSet_[i] && delta_[i] != d) return false;
+            delta_[i] = d;
+            deltaSet_[i] = 1;
+        }
+    }
+    const uint64_t bytes = std::max<uint64_t>(delta_.size(), 1) * sizeof(int32_t);
+    if (!deltaBuf_[slot] || bytes > deltaCap_[slot]) {
+        const uint64_t cap = std::max<uint64_t>(bytes + bytes / 2, 4096);
+        OwnedBuffer fresh;
+        if (!fresh.createHostWritable(allocator_, device_, cap, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "mech.skin.delta", static_cast<int>(slot))) return false;
+        deltaBuf_[slot] = std::move(fresh);
+        pullHeld_[slot][1] = VK_NULL_HANDLE;   // a recycled handle value must not look unchanged
+        deltaCap_[slot] = cap;
+    }
+    if (!delta_.empty() && !deltaBuf_[slot].upload(delta_.data(), delta_.size() * sizeof(int32_t))) return false;
+    const VkBuffer skinned = skinned_[slot].get();
+    if (!snormView_[slot]) {
+        VkBufferViewCreateInfo vci{VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO};
+        vci.buffer = skinned; vci.format = VK_FORMAT_R16G16_SNORM; vci.offset = 0; vci.range = vertexCap_[slot] * kVertexBytes;
+        if (!create(snormView_[slot], device_, [&](VkBufferView* h) { return vkCreateBufferView(device_, &vci, nullptr, h); })) return false;
+        pullHeld_[slot][0] = VK_NULL_HANDLE;   // the view changed with the buffer: rewrite set 3
+    }
+    if (pullHeld_[slot][0] != skinned || pullHeld_[slot][1] != deltaBuf_[slot].get()) {
+        const VkDescriptorBufferInfo words{skinned, 0, VK_WHOLE_SIZE}, delta{deltaBuf_[slot].get(), 0, VK_WHOLE_SIZE};
+        const VkBufferView view = snormView_[slot].get();
+        VkWriteDescriptorSet w[3]{};
+        for (uint32_t b = 0; b < 3; ++b) { w[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[b].dstSet = pullSets_[slot]; w[b].dstBinding = b; w[b].descriptorCount = 1; }
+        w[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[0].pBufferInfo = &words;
+        w[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER; w[1].pTexelBufferView = &view;
+        w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[2].pBufferInfo = &delta;
+        vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
+        pullHeld_[slot][0] = skinned;
+        pullHeld_[slot][1] = deltaBuf_[slot].get();
+    }
+    return true;
 }
 
 void MechSkinPass::setRayInput(bool on) noexcept {
@@ -213,29 +304,36 @@ void MechSkinPass::writeDescriptors(VkBuffer srcVbo, VkDeviceSize srcBytes, VkBu
     noteDescWrites(issued, 4 - issued);
 }
 
-static void dispatchSkin(const ComputePipeline& pipe, VkDescriptorSet set, uint32_t maxCount, uint32_t jobCount, VkCommandBuffer cb, uint32_t boneOffset) {
+static void dispatchSkin(const ComputePipeline& pipe, VkDescriptorSet set, uint32_t maxCount, uint32_t jobCount, VkCommandBuffer cb, uint32_t boneOffset, bool pull) {
     pipe.bind(cb, set, std::span<const uint32_t>(&boneOffset, 1));
     vkCmdDispatch(cb, (maxCount + 63u) / 64u, jobCount, 1);
     // The skinned region feeds the vertex-input stage of the depth, colour and shadow passes recorded after this.
-    cmdBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
+    if (!pull) {
+        cmdBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
+        return;
+    }
+    // SHADERIZE-03: the pull vertex shader reads the region as a storage buffer and a uniform texel buffer (SHADER_READ covers both).
+    cmdBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+               VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_SHADER_READ_BIT);
 }
 
 void MechSkinPass::Frozen::recordDispatch(VkCommandBuffer cb, uint32_t boneOffset) const {
     if (!active || !pipe) return;
-    dispatchSkin(*pipe, set, maxCount, jobCount, cb, boneOffset);
+    dispatchSkin(*pipe, set, maxCount, jobCount, cb, boneOffset, pull);
 }
 
 MechSkinPass::Frozen MechSkinPass::freeze() const {
     Frozen f;
     f.pipe = &pipe_; f.set = sets_.set(slot_); f.active = active_; f.maxCount = maxCount_; f.jobCount = jobCount_;
     f.skinned = skinned_[slot_].get(); f.runOff = runOff_; f.dst = dst_;
+    f.pull = active_ && pullFrame_; f.pullSet = f.pull ? pullSets_[slot_] : VK_NULL_HANDLE;
     return f;
 }
 
 void MechSkinPass::record(VkCommandBuffer cb, VkBuffer srcVbo, VkDeviceSize srcBytes, VkBuffer bones, VkDeviceSize boneRange, uint32_t boneOffset) {
     if (!active_ || srcVbo == VK_NULL_HANDLE || bones == VK_NULL_HANDLE) return;
     writeDescriptors(srcVbo, srcBytes, bones, boneRange);
-    dispatchSkin(pipe_, sets_.set(slot_), maxCount_, jobCount_, cb, boneOffset);
+    dispatchSkin(pipe_, sets_.set(slot_), maxCount_, jobCount_, cb, boneOffset, pullFrame_);
 }
 
 }  // namespace mc2vk

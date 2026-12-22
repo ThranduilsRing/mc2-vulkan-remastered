@@ -10,7 +10,8 @@
 //   b1  StructuredBuffer<GpuTerrainLightingOutput> per-vertex lighting, indexed by absolute vertex number
 //   b2  RWStructuredBuffer<WaterThinRecord>        packed output (48 B)
 //   b3  ConstantBuffer<WaterCullParams>
-//   b4  RWStructuredBuffer<uint>                   header; [0] = visibleCount
+//   b4  RWStructuredBuffer<uint>                   header; [0] = visibleCount (coastal count when the offshore split is on), [1] = offshore count
+//   b5  StructuredBuffer<float>                    shoreSurface (the vertex shader's shoreBed grid); read only when P.shore.y > 0
 // Struct layouts are LOCKSTEP with gos_terrain_water_stream.h (WaterRecipe 64 B, WaterThinRecord 48 B) and
 // gos_terrain_lighting.h (GpuTerrainLightingOutput 8 B).
 
@@ -49,12 +50,14 @@ struct WaterCullParams {
     float4 c3;
     float4 misc0;   // x waterElevation, y frameCos, z shoreExt, w unused
     int4   misc1;   // x recipeCount, y maxThinRecords, z mapSide, w unused (ABI padding)
+    float4 shore;   // x halfMap (shoreBed origin), y shoreSurface side (> 1 turns the offshore split on), zw unused
 };
 
 [[vk::binding(0, 0)]] StructuredBuffer<WaterRecipe> recipes;
 [[vk::binding(1, 0)]] StructuredBuffer<GpuTerrainLightingOutput> lighting;
 [[vk::binding(2, 0)]] RWStructuredBuffer<WaterThinRecord> thin;
 [[vk::binding(4, 0)]] RWStructuredBuffer<uint> header;
+[[vk::binding(5, 0)]] StructuredBuffer<float> shoreSurface;
 [[vk::binding(3, 0)]] ConstantBuffer<WaterCullParams> P;
 
 static const uint  kFlagBitUvModeBottomLeft   = 0x1u;
@@ -85,6 +88,30 @@ bool triangleVisible(float4 a, float4 b, float4 c)
     if (a.y < -a.w && b.y < -b.w && c.y < -c.w) return false;
     if (a.y >  a.w && b.y >  b.w && c.y >  c.w) return false;
     return true;
+}
+
+// LOCKSTEP with shoreBed() in water_geom.vert.slang (same grid, same bilinear lerp).
+float shoreBed(float2 p)
+{
+    int side = int(P.shore.y);
+    float2 q = clamp(float2(p.x + P.shore.x, P.shore.x - p.y) / 32.0, float2(0, 0), float2(side - 1, side - 1));
+    int2 a = min(int2(floor(q)), int2(side - 2, side - 2));
+    float2 f = q - float2(a);
+    int i = a.x + a.y * side;
+    return lerp(lerp(shoreSurface[i], shoreSurface[i + 1], f.x),
+                lerp(shoreSurface[i + side], shoreSurface[i + side + 1], f.x), f.y);
+}
+
+// LOCKSTEP with the subdivision decision in water_geom.vert.slang: true = the quad keeps its original two triangles.
+bool offshoreQuad(WaterRecipe r)
+{
+    float2 c0 = float2(r.v0x, r.v0y);
+    float2 diagonal = float2(r.v2x, r.v2y) - c0;
+    float2 center = c0 + diagonal * 0.5;
+    float2 gradient = float2(shoreBed(center + float2(32, 0)) - shoreBed(center - float2(32, 0)),
+                             shoreBed(center + float2(0, 32)) - shoreBed(center - float2(0, 32))) / 64.0;
+    float distance = max(P.misc0.x - shoreBed(center), 0.0) / max(length(gradient), 0.08);
+    return distance > 100.0 + length(diagonal);
 }
 
 [shader("compute")]
@@ -135,12 +162,30 @@ void main(uint3 tid : SV_DispatchThreadID)
     // One atomic per wave over the lanes that reach the append; a lane's slot is the wave base plus its rank among them.
     // Count and rank BEFORE the elect branch: a wave op inside `if (WaveIsFirstLane())` sees one active lane, so the atomic
     // added 1 per wave while every lane took base + rank (overlapping slots, header[0] far too small: no water drawn).
-    uint waveCount = WaveActiveCountBits(true);
-    uint waveRank = WavePrefixCountBits(true);
+    // Offshore split: coastal records fill the buffer from the front (header[0]), offshore ones from the back (header[1]),
+    // so each class is one contiguous run the two indirect draws can address.
+    const bool split = P.shore.y > 1.0;
+    const bool offshore = split && offshoreQuad(r);
+    const bool coastal = !offshore;
+    uint waveCount = WaveActiveCountBits(coastal);
+    uint waveRank = WavePrefixCountBits(coastal);
     uint waveBase = 0u;
-    if (WaveIsFirstLane()) InterlockedAdd(header[0], waveCount, waveBase);
+    if (waveCount > 0u && WaveIsFirstLane()) InterlockedAdd(header[0], waveCount, waveBase);
     uint outSlot = WaveReadLaneFirst(waveBase) + waveRank;
-    if (outSlot >= uint(P.misc1.y)) return;
+    if (split)
+    {
+        uint offCount = WaveActiveCountBits(offshore);
+        uint offRank = WavePrefixCountBits(offshore);
+        uint offBase = 0u;
+        if (offCount > 0u && WaveIsFirstLane()) InterlockedAdd(header[1], offCount, offBase);
+        uint offIdx = WaveReadLaneFirst(offBase) + offRank;
+        if (offshore)
+        {
+            if (offIdx >= uint(P.misc1.y)) return;
+            outSlot = uint(P.misc1.y) - 1u - offIdx;
+        }
+    }
+    if (coastal && outSlot >= uint(P.misc1.y)) return;
 
     WaterThinRecord tr;
     tr.recipeIdx = id;

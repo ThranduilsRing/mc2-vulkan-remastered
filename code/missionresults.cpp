@@ -14,10 +14,14 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include"mechicon.h"
 #include"logisticsdata.h"
 #include"salvagemecharea.h"
+#include"gvehicl.h"
+#include"economy_rules.h"
+#include"../mclib/campaign_mod_catalogue.h"
+#include"team.h"
 #include"pilotreviewarea.h"
 #include"screen_settle_capture.h"
 #include"gamesound.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"../GuiRuntime/GuiRuntime.h"   // GetDisplaySize (MECH-ICON-BLANK-1 gui bridge)
 #include"../GameOS/gameos/gos_dev_shell.h"   // RESULTS-CAPTURE-1
 #include <cstdlib>
@@ -25,6 +29,9 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "mission_shot.h"
+#include "save_staged.h"
+#include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 
 void mc2MissionStartShot(std::string_view missionName)
 {
@@ -63,7 +70,18 @@ void MissionResults::begin()
 		char path[256];
 		FitIniFile file;
 
-		if ( !LogisticsData::instance->skipSalvageScreen() )
+		// One decision for the screen and the pilot-review sequencing: the campaign flag, or any eligible wrecked enemy vehicle.
+		long eligibleVehicles = 0;
+		for ( int i = 0; i < ObjectManager->numVehicles; i++ )
+		{
+			GroundVehicle* pVehicle = ObjectManager->getVehicle( i );
+			if ( mc2::rules::salvageVehicleEligible( mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-all" ), mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-vehicles" ),
+					pVehicle->isEnemy( Team::home ), pVehicle->getMoveType() == MOVETYPE_AIR, pVehicle->isDisabled(), pVehicle->isDestroyed() ) )
+				++eligibleVehicles;
+		}
+		const bool salvageScreen = mc2::rules::showSalvageScreen( !LogisticsData::instance->skipSalvageScreen(), eligibleVehicles );
+
+		if ( salvageScreen )
 		{
 			pSalvageScreen = std::make_unique<SalvageMechScreen>();
 			strcpy( path, artPath );
@@ -74,6 +92,8 @@ void MissionResults::begin()
 				char error[256];
 				mc2::fmt::to_buf(error, "couldn't open file {}", mc2::fmt::safe(path));
 				Assert( 0, 0, error );
+				pSalvageScreen.reset();	// absent screen is the update()/render() contract; an un-init'd one is not
+				bDone = true;
 				return;
 			}
 			pSalvageScreen->init( &file );
@@ -93,11 +113,13 @@ void MissionResults::begin()
 				char error[256];
 				mc2::fmt::to_buf(error, "couldn't open file {}", mc2::fmt::safe(path));
 				Assert( 0, 0, error );
+				pPilotScreen.reset();
+				bDone = true;
 				return;
 			}
 			pPilotScreen->init( &file );
 			bDone = 0;
-			if ( !LogisticsData::instance->skipSalvageScreen() )
+			if ( salvageScreen )
 				bPilotStarted = 0;
 			else
 				bPilotStarted = 1;
@@ -138,8 +160,13 @@ void MissionResults::end()
 		sprintf( fullName, name, pMissionName.c_str() );
 		FullPathFileName path;
 		path.init( savePath, fullName, ".fit" );
-		if ( NO_ERR == file.create( path ) )
-			LogisticsData::instance->save( file );
+		mc2::platform::CreateSaveDirectory( savePath );
+		mc2::saveStaged( std::string( path ),
+			[&]( const auto& scratch ) { return NO_ERR == file.createWithCase( scratch.c_str() ); },
+			[&]() { return LogisticsData::instance->save( file ); },
+			[&]() { file.close(); return !file.writeFailed(); },
+			[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+			[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
 	}
 }
 
@@ -266,6 +293,7 @@ void MissionResults::render()
 			static const void* s_salvageSeen = nullptr;   // per screen instance, so a campaign walk shoots every mission
 			static int s_salvageShots = 0;
 			if ( s_salvageSeen != pSalvageScreen.get() ) { s_salvageSeen = pSalvageScreen.get(); s_salvageFrames = 0; }
+			if ( s_shotResults && s_salvageFrames == 20 && ( s_salvageShots % 2 ) == 1 ) pSalvageScreen->scrollListToEnd();   // every second capture shows the bottom of the list
 			if ( s_shotResults && s_salvageFrames >= 0 && ++s_salvageFrames == 30 )
 			{
 				gos_dev_shell::scheduleScreenshot( ("results_salvage_" + std::to_string( ++s_salvageShots )).c_str() );

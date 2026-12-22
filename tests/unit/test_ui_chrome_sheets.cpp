@@ -71,8 +71,8 @@ Pixels solid(int w, int h, int ch, uint8_t v) {
 }  // namespace
 
 TEST_CASE("ui_chrome shipped credits contain no machine paths") {
-    // Trigger path: CREDITS.txt (displayed verbatim by PlayerFrontEnd).
-    std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "CREDITS.txt");
+    // Trigger path: release/notices/CREDITS.txt (displayed verbatim by PlayerFrontEnd).
+    std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "release" / "notices" / "CREDITS.txt");
     REQUIRE(input.good());
     std::string line;
     while (std::getline(input, line)) {
@@ -393,7 +393,7 @@ TEST_CASE("ui_chrome credits parse into collapsible groups") {
 }
 
 TEST_CASE("ui_chrome shipped credits are grouped without source ids") {
-    std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "CREDITS.txt", std::ios::binary);
+    std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "release" / "notices" / "CREDITS.txt", std::ios::binary);
     REQUIRE(input.good());
     const auto doc = mc2::ui_chrome::parseCredits(std::string(std::istreambuf_iterator<char>(input), {}));
     std::vector<std::string> titles;

@@ -37,7 +37,7 @@ struct WaterFsParams {
     float bake[4];           // off 208 world span, halfMap, baked reflection weather scale RG
     float debug[4];          // off 224 x attribution mode (0 = original shader), y waterDetail off, z baked-reflection march steps (0 = 8), w waterGlintWarm strength (0 = legacy additive glint)
     float swash[4];          // off 240 tune-mode shoreline: phase speed, front base, front amplitude, pulse width (wu)
-    float foam[4];           // off 256 shore foam strength (0 = off), waterline gain, wash gain, unused
+    float foam[4];           // off 256 shore foam strength (0 = off), waterline gain, wash gain, look pick (WATER-SHORE-VARIETY)
     // LOOK-FOG-REFL-1: the post pass's haze inputs (gosPostProcess::fillWorldFogParams), for the reflected leg. LOCKSTEP with water_geom.frag.
     float hazeColor[4];      // off 272 fog colour rgb, fogMax
     float hazeRange[4];      // off 288 hazeStart, hazeFull (source wu), fog profile (4 = Off), horizon clamp on

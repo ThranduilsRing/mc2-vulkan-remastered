@@ -130,7 +130,7 @@
 #include"logisticsdata.h"
 #endif
 
-#include "../resource.h"
+#include "../res/resource.h"
 #include "../GameOS/gameos/gpu_cull_readback.h"  // C3: GPU visibility queries
 #include "../GameAdapters/MechRenderAdapter.h"  // M2: mech spawn/destroy adapter
 #include "move_recon.h"  // MC2_MOVE_RECON per-frame pathfinding cost instrumentation

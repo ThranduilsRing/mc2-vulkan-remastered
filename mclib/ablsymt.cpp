@@ -34,6 +34,7 @@
 
 #ifndef ABLENV_H
 #include"ablenv.h"
+#include"abl_bounds.h"
 #endif
 
 //***************************************************************************
@@ -218,8 +219,9 @@ void recordLibraryUsed (SymTableNodePtr memberNodePtr) {
 
 	//---------------------------------------------------
 	// New library, so record it if we still have room...
-	if (NumLibrariesUsed >= MAX_LIBRARIES_USED)
-		ABL_Fatal(0, " ABL: Too many libraries referenced from module ");
+	// ABL_Fatal can return; abort the compile before the write instead.
+	if (!abl::tableHasRoom(NumLibrariesUsed, MAX_LIBRARIES_USED))
+		syntaxError(ABL_ERR_SYNTAX_TOO_MANY_LIBRARIES);
 
 	LibrariesUsed[NumLibrariesUsed++] = library;
 }

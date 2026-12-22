@@ -20,10 +20,11 @@ class GroundLighting {
 public:
     VkDescriptorSetLayout layout() const { return layout_.get(); }
     VkDescriptorSet set(uint32_t parity) const { return sets_[parity]; }
-    bool init(VkDevice device, bool visualSurface = false, bool fogCompute = false) {
-        bindingCount_ = visualSurface ? kN : kN - 2;
+    // The set layout in one place: init() builds the runtime layout from it and the pipeline registry (vk_pipeline_registry.h) builds the same layout for its throwaway descriptions.
+    static VkResult makeLayout(VkDevice device, bool visualSurface, bool fogCompute, VkDescriptorSetLayout* out) {
+        const size_t count = visualSurface ? kN : kN - 2;
         VkDescriptorSetLayoutBinding bindings[kN]{};
-        for (size_t k = 0; k < bindingCount_; ++k) {
+        for (size_t k = 0; k < count; ++k) {
             const uint32_t b = bindings_[k];
             const auto type = b == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC :
                 b == 1 || b == 4 || b == 10 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER :
@@ -35,8 +36,12 @@ public:
                 bindings[k].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
         }
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = static_cast<uint32_t>(bindingCount_); lci.pBindings = bindings;
-        if (!mc2vk::create(layout_, device, [&](VkDescriptorSetLayout* out) { return vkCreateDescriptorSetLayout(device, &lci, nullptr, out); })) return false;
+        lci.bindingCount = static_cast<uint32_t>(count); lci.pBindings = bindings;
+        return vkCreateDescriptorSetLayout(device, &lci, nullptr, out);
+    }
+    bool init(VkDevice device, bool visualSurface = false, bool fogCompute = false) {
+        bindingCount_ = visualSurface ? kN : kN - 2;
+        if (!mc2vk::create(layout_, device, [&](VkDescriptorSetLayout* out) { return makeLayout(device, visualSurface, fogCompute, out); })) return false;
         const VkDescriptorPoolSize sizes[]{
             {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, mc2vk::kMaxFramesInFlight},
             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, (visualSurface ? 3u : 1u) * mc2vk::kMaxFramesInFlight},

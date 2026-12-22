@@ -338,7 +338,7 @@ void presentOrSwap(graphics::RenderWindowHandle win, unsigned long frameCounter)
         }
     }
     // No present ran (init deferred, present torn down, a retry frame): the Vulkan frame still ends, or the tracker and the ring would stop advancing.
-    if (!vkPresentAttempted && mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().frameBoundary();
+    if (auto* ctx = vkPresentAttempted ? nullptr : mc2vk::engineVulkanContextIfValid()) ctx->frameBoundary();
 #else
     mc2::fatalBackendFailure("Vulkan support is required for presentation");
 #endif

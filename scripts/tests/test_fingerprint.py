@@ -50,6 +50,25 @@ def test_parse_dirty_flag():
     assert fp["dirty"] == 1
 
 
+def test_parse_falls_back_to_version_literal_when_banner_interleaved():
+    # FP-BANNER-INTERLEAVE-1219: real merge-1219-101952 mc2_01.log shape -- a
+    # validation-callback write split the banner; the [VERSION] literal is intact.
+    log = ("[VERSION] MechCommander 2 Vulkan 0.1 build=MC2FP1|c6c47d99a6c9|0|"
+           "claude/merge-1219-101952|2026-12-19T10:20:15|A:/Games/mc2-slot02|FP1END\n"
+           "[VK_VALIDATION v1] severity=warning id=WARNING-Shader-Output[BUINotCLD_FINGERPRINT"
+           "onsumed text= v1\"obj=15:0x18800000] 0018sha=c6c47d99a68:- | vkCreateGc9r dirty\n")
+    fp = parse_fingerprint(log)
+    assert fp == {"sha": "c6c47d99a6c9", "dirty": 0, "branch": "claude/merge-1219-101952",
+                  "built": "2026-12-19T10:20:15", "src": "A:/Games/mc2-slot02"}
+    lines, hard_fail = check_fingerprint(fp, "c6c47d99a6c9f27492d31a08fa3a5ca895eb08da")
+    assert not hard_fail, lines
+
+
+def test_parse_version_literal_dirty_flag():
+    fp = parse_fingerprint("build=MC2FP1|0123456789ab|1|b|2026-01-01T00:00:00|C:/x y|FP1END\n")
+    assert fp["dirty"] == 1 and fp["src"] == "C:/x y"
+
+
 def test_parse_absent():
     assert parse_fingerprint("no banner here\n") is None
     assert parse_fingerprint("") is None

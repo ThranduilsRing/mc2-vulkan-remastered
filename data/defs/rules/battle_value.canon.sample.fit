@@ -1,0 +1,12 @@
+FITini
+[BattleValue]
+// SAMPLE mod rules file: canon tabletop BV2. Copy over data/defs/rules/battle_value.fit in a mod to switch BV to canon.
+// defense = (armor*Armor + structure*Structure + equipment*DefensiveEquipment) * (1 + TMM/10); offense = weapon BV * speed factor.
+// A weapon past the heat efficiency keeps ExcessValue of its BV. Rounding: speed factor to 2 decimals, total half up.
+l BvProfile = 3
+f Armor = 2.5
+f Structure = 1.5
+f DefensiveEquipment = 1
+f ExcessValue = 0.5
+f VehiclePerRating = 1.13
+FITend

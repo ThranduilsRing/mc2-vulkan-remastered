@@ -35,7 +35,7 @@ def test_stale_box_exe_refuses_before_a_row(monkeypatch, tmp_path, capsys):
 def test_box_smoke_and_explicit_host_gpu():
     step = next(s for s in merge_gate.plan(1) if s[0] == "mission-load")
     assert merge_gate.box_smoke_row(*step[1:]).endswith(' --exe "$I/mc2"')
-    assert merge_gate.gate_env("mission-load")["MC2_VK_DEVICE"] == "2070"
+    assert merge_gate.gate_env("mission-load")["MC2_VK_DEVICE"] == "AMD"
 
 
 def test_gate_final_line_includes_first_error():
@@ -43,3 +43,38 @@ def test_gate_final_line_includes_first_error():
     assert error == "error: missing GPU"
     assert merge_gate.gate_verdict_line("FAIL", [("mission-load", error)], 1) == (
         "[merge_gate] FAIL wall=1.0s | mission-load: error: missing GPU")
+
+
+def test_not_applicable_harness_row_is_na_not_partial(monkeypatch):
+    monkeypatch.setattr(merge_gate, "ROW_RESULTS", {})
+    na = ("harnesses", ["x"], {"MC2_GATE_SKIP_REASON": "diff has no C++ harness inputs", "MC2_GATE_NA": "1"})
+    ok = ("contracts", ["x"], {})
+    assert merge_gate.verdict_of(0, [ok, na], failed=[]) == ("PASS", [])
+    # a row skipped for any other reason stays PARTIAL
+    other = ("determinism-x", ["x"], {"MC2_GATE_SKIP_REASON": "host down"})
+    assert merge_gate.verdict_of(0, [ok, na, other], failed=[]) == ("PARTIAL", ["determinism-x"])
+
+
+def test_affected_plan_marks_harness_na_for_docs_diff():
+    steps = [(n, ["x"], {}) for n in ("contracts", "pytest", "harnesses")]
+    out = merge_gate.affected_plan(steps, ["docs/a.md"])
+    env = dict((n, e) for n, _, e in out)["harnesses"]
+    assert env.get("MC2_GATE_NA") == "1" and env.get("MC2_GATE_SKIP_REASON")
+
+
+def test_test_only_cpp_tip_runs_harnesses_and_passes(monkeypatch):
+    # merge-1218-183746: a tests/unit-only tip (issue #60 regression test) SKIPped harnesses and its game rows ended PARTIAL.
+    monkeypatch.setattr(merge_gate, "ROW_RESULTS", {})
+    out = merge_gate.affected_plan(merge_gate.plan(6), ["tests/unit/test_mech_loadout_stock.cpp"])
+    env = {n: e for n, _, e in out}
+    assert not env["harnesses"].get("MC2_GATE_SKIP_REASON") and not env["contracts"].get("MC2_GATE_SKIP_REASON")
+    skipped = [n for n, e in env.items() if e.get("MC2_GATE_SKIP_REASON")]
+    assert skipped and all(env[n].get("MC2_GATE_NA") == "1" for n in skipped)
+    assert merge_gate.verdict_of(0, out, failed=[]) == ("PASS", [])
+
+
+def test_runtime_diff_skipped_rows_stay_partial(monkeypatch):
+    monkeypatch.setattr(merge_gate, "ROW_RESULTS", {})
+    out = merge_gate.affected_plan(merge_gate.plan(6), ["shaders/terrain.frag"])
+    assert not any(e.get("MC2_GATE_NA") for n, _, e in out if n != "harnesses")
+    assert merge_gate.verdict_of(0, out, failed=[])[0] == "PARTIAL"

@@ -68,6 +68,8 @@ public:
     // icons that swap with the selected component type). Returns false if the
     // key is not found.
     bool setElementVisible(const std::string& key, bool visible);
+    // Absolute vertical shift from the authored position (page pixels); idempotent.
+    bool setElementShiftY(const std::string& key, int shiftY);
 
     // Sets the texture path on a GuiImage element at runtime.
     // Clears the cached texture handle so it reloads on the next render frame.

@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "art/source/campaign-planet/mcl_cm_5.tga"
+SOURCE = ROOT / "tools/art_source/source/campaign-planet/mcl_cm_5.tga"
 OUTPUT = ROOT / "data/art/gui"
 
 

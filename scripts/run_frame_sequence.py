@@ -2,7 +2,7 @@
 """Frame SEQUENCE capture: N+1 PNGs of the LIVE sim (units keep moving) while the camera pans, plus a per-frame diff summary.
 
 WHAT: launches the engine through run_visual_capture's env pin and spawn (no second capture path), with MC2_CAMERA_PARK
-"x,y,rot,proj,alt@F>x1,y1,rot1,proj1,alt1+N" (gos_visual_capture.cpp writes seq_0000.png.. into the out dir), then writes
+"x,y,rot,proj,alt@F>x1,y1,rot1,proj1,alt1+N[~S]" (gos_visual_capture.cpp writes seq_0000.png.. into the out dir), then writes
 seq_summary.json/.txt: per consecutive pair the mean |RGB| delta, the share of pixels changed by more than 8/255, and the max delta.
 WHY: popping, lag and shimmer show only across frames; the bookmark sweep freezes the sim, so stills cannot show them.
 The start pose is the first bookmark of --bookmarks; the end pose is that pose moved by --drot degrees and --dpos x,y.
@@ -23,12 +23,14 @@ import run_visual_capture as rvc  # noqa: E402
 from smoke_lib import nofocus, render_resolution  # noqa: E402
 
 
-def pan_spec(pose: dict, frames: int, drot: float, dpos: "tuple[float, float]", start_frame: int) -> str:
-    """The MC2_CAMERA_PARK string for a start pose (a bookmark) panning by drot degrees and dpos world units over `frames` captures."""
+def pan_spec(pose: dict, frames: int, drot: float, dpos: "tuple[float, float]", start_frame: int, span: int = 0,
+             dproj: float = 0.0, dalt: float = 0.0) -> str:
+    """The MC2_CAMERA_PARK string for a start pose (a bookmark) panning by drot degrees and dpos world units over `frames` captures
+    (span > 0: continuously over `span` render frames, the camera moving every frame as in play); dproj tilts, dalt zooms."""
     x, y = float(pose["pos"][0]), float(pose["pos"][1])
     rot, proj, alt = float(pose["rot"]), float(pose["proj"]), float(pose["alt"])
     return (f"{x:.4f},{y:.4f},{rot:.4f},{proj:.4f},{alt:.4f}@{start_frame}>"
-            f"{x + dpos[0]:.4f},{y + dpos[1]:.4f},{rot + drot:.4f},{proj:.4f},{alt:.4f}+{frames}")
+            f"{x + dpos[0]:.4f},{y + dpos[1]:.4f},{rot + drot:.4f},{proj + dproj:.4f},{alt + dalt:.4f}+{frames}" + (f"~{span}" if span > 0 else ""))
 
 
 def frame_diffs(pngs: "list[Path]") -> "list[dict]":
@@ -75,7 +77,10 @@ def main() -> int:
     ap.add_argument("--frames", type=int, default=30, help="captures after the first (N+1 PNGs)")
     ap.add_argument("--drot", type=float, default=40.0, help="azimuth degrees panned over the sequence")
     ap.add_argument("--dpos", default="0,0", help="world-unit x,y translation over the sequence")
+    ap.add_argument("--dproj", type=float, default=0.0, help="camera tilt (projection angle) degrees over the sequence")
+    ap.add_argument("--dalt", type=float, default=0.0, help="camera altitude (zoom) change over the sequence")
     ap.add_argument("--start-frame", type=int, default=300, help="render frame the sequence starts at (the mission is live by then)")
+    ap.add_argument("--span", type=int, default=0, help="S > 0: continuous pan, the camera moves every render frame over S frames (as in play); 0 = one step per capture")
     ap.add_argument("--size", default="", help="WxH (default: the pinned 1920x1080)")
     ap.add_argument("--classic-assets", action="store_true")
     ap.add_argument("--budget", type=int, default=240, help="seconds allowed after the mission starts")
@@ -91,7 +96,7 @@ def main() -> int:
         if not marks:
             raise SystemExit(f"[seq] no poses in {a.bookmarks}")
         dx, dy = (float(v) for v in a.dpos.split(","))
-        spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame)
+        spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame, a.span, a.dproj, a.dalt)
         declared = {"MC2_CAMERA_PARK": spec}
     if a.commands:
         a.out_dir.mkdir(parents=True, exist_ok=True)

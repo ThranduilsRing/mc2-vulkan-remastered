@@ -28,3 +28,17 @@ def test_census_and_markdown():
     assert census == {"kind=owner Foo::bar": 40}
     md = tp.render_md("T", [], {}, census, ["x"])
     assert "None: no data-race report" in md and "`kind=owner Foo::bar` | 40" in md and "18c24e5886" in md
+
+
+TRUNCATED = ("==================\nWARNING: ThreadSanitizer: data race (pid=1)\n"
+             "  Write of size 4 at 0x1 by main thread:\n    #0 f /x/src/code/a.cpp:5 (mc2+0x1)\n")
+
+
+def test_truncated_race_is_reported_not_dropped(tmp_path):
+    races, others = tp.parse_reports(TRUNCATED, "mc2_01")
+    assert not races and sum(others.values()) == 1 and next(iter(others)).startswith("incomplete data race")
+    rep = tmp_path / "tsan-mc2_01-1.1"
+    rep.write_text(TRUNCATED)
+    assert tp.main([str(rep), "--md", str(tmp_path / "o.md")]) == 1
+    md = (tmp_path / "o.md").read_text()
+    assert "INCOMPLETE" in md and "None: no data-race report" not in md

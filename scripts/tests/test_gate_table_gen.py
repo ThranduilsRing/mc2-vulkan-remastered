@@ -285,3 +285,23 @@ def test_sync_verified_updates_fragments_without_changing_wrapper(tmp_path, monk
     assert second.read_bytes() == b'L(Presence, "MC2_B", Bool, false, "code", "", "doc", passthrough),\n'
     assert tg.sync_verified(str(tmp_path)) == 0
     assert tg._sync_verified_file(str(first), {"MC2_A"}) == 0
+
+
+def test_rebuild_check_judges_drift_only_by_a_clean_build(tmp_path, monkeypatch):
+    """12-17 wt-pool-02: the kept scratch/gate-dump-check exe (02:13) was never relinked after a row was added (MSBuild: up to date), so a
+    consistent table read as drift and refused a push. A mismatch wipes the kept build dir and rebuilds once; only a clean build's
+    disagreement fails."""
+    root = _tree(tmp_path)
+    monkeypatch.setattr(grg, "check_all", lambda r, d: [])     # the fixture tree has no registry files; this test is the rebuild stage
+    want = (Path(root) / tg.TABLE_JSON_REL).read_text(encoding="utf-8")
+    kept = tmp_path / "kept-build"
+    kept.mkdir()
+    (kept / "stale.obj").write_text("old", encoding="utf-8")
+    monkeypatch.setattr(tg, "persistent_build_dir", lambda r: str(kept))
+    monkeypatch.setattr(tg, "build_gate_dump", lambda r, td: "stale" if (Path(td) / "stale.obj").exists() else "fresh")
+    drift = {"fresh": want}
+    monkeypatch.setattr(tg.subprocess, "run", lambda argv, **kw: type("R", (), {"returncode": 0, "stdout": drift.get(argv[0], "{}\n")})())
+    assert tg.check(root, rebuild=True) == []
+    assert not (kept / "stale.obj").exists()
+    drift["fresh"] = "{}\n"                      # a clean build that still disagrees is real drift
+    assert any("differs from what the compiled table emits" in f for f in tg.check(root, rebuild=True))

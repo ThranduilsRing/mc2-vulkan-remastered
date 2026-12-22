@@ -107,6 +107,57 @@ std::string manifestToJson(const Manifest& m) {
     return j.dump();
 }
 
+namespace {
+// MENU-FRAME-1: the authored menu pieces carry a ~1 stock texel light-blue outline: the original sprites were anti-aliased against a
+// blue-grey backdrop and keyed, so the edge texels are opaque blue instead of paint. Over the dark starfield it reads as a haze
+// around every frame piece and hazard block. Texels within `band` of the silhouette (alpha < 128) that are bluer than the
+// nearest interior texel take that interior texel's colour. Colour only; alpha and the silhouette are untouched.
+void repaintBlueRim(std::vector<uint8_t>& rgba, int w, int h, int k, const std::vector<bool>& keep) {
+    const size_t n = static_cast<size_t>(w) * h;
+    const int band = std::max(2, k * 5 / 2);
+    constexpr uint8_t kUnset = 0xff;
+    std::vector<uint8_t> dist(n, kUnset);
+    std::vector<size_t> queue;
+    for (size_t i = 0; i < n; ++i)
+        if (rgba[i * 4 + 3] < 128) { dist[i] = 0; queue.push_back(i); }
+    const auto forNeighbours = [&](size_t i, auto&& fn) {
+        const size_t x = i % static_cast<size_t>(w), y = i / static_cast<size_t>(w);
+        if (x > 0) fn(i - 1);
+        if (x + 1 < static_cast<size_t>(w)) fn(i + 1);
+        if (y > 0) fn(i - w);
+        if (y + 1 < static_cast<size_t>(h)) fn(i + w);
+    };
+    for (size_t at = 0; at < queue.size(); ++at) {
+        const size_t i = queue[at];
+        if (dist[i] >= band + 1) continue;
+        forNeighbours(i, [&](size_t j) { if (dist[j] == kUnset) { dist[j] = static_cast<uint8_t>(dist[i] + 1); queue.push_back(j); } });
+    }
+    // Nearest interior texel (distance > band) for each band texel, flooded outwards.
+    std::vector<size_t> from(n, SIZE_MAX);
+    queue.clear();
+    for (size_t i = 0; i < n; ++i) {
+        if (rgba[i * 4 + 3] < 128 || dist[i] <= band) continue;
+        bool touchesBand = false;
+        forNeighbours(i, [&](size_t j) { touchesBand = touchesBand || (dist[j] != kUnset && dist[j] <= band && dist[j] > 0); });
+        if (!touchesBand) continue;
+        from[i] = i;
+        queue.push_back(i);
+    }
+    for (size_t at = 0; at < queue.size(); ++at) {
+        const size_t i = queue[at];
+        forNeighbours(i, [&](size_t j) {
+            if (from[j] == SIZE_MAX && dist[j] != kUnset && dist[j] > 0 && dist[j] <= band) { from[j] = from[i]; queue.push_back(j); }
+        });
+    }
+    const auto bluish = [&](size_t i) { return static_cast<int>(rgba[i * 4 + 2]) - static_cast<int>(rgba[i * 4]); };
+    for (size_t i = 0; i < n; ++i) {
+        if (keep[i] || from[i] == SIZE_MAX || from[i] == i || dist[i] == 0 || dist[i] > band) continue;
+        if (bluish(i) <= bluish(from[i]) + 24) continue;
+        std::copy_n(rgba.data() + from[i] * 4, 3, rgba.data() + i * 4);
+    }
+}
+}  // namespace
+
 // Stock menu mattes are baked black; text wells are separate filled widgets.
 bool clearMenuMatte(std::string_view path, Pixels& px) {
     std::string key(path.substr(path.find_last_of("/\\") + 1));
@@ -245,6 +296,16 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
             if (a == 0 || a >= kSolidAlpha || rgba[i * 4 + 3] == 0) continue;
             for (int c = 0; c < 3; ++c) rgba[i * 4 + c] = static_cast<uint8_t>(std::min(255, rgba[i * 4 + c] * 255 / a));
         }
+    }
+    if (menu || frame) {
+        // The logo and the button rows keep their authored edges.
+        std::vector<bool> keep(static_cast<size_t>(px.w) * px.h, false);
+        for (int y = 0; y < px.h; ++y) for (int x = 0; x < px.w; ++x) {
+            const int X = x / k, Y = y / k;
+            keep[static_cast<size_t>(y) * px.w + x] = (key == "mcl_mm_1" && X >= 125 && Y < 100) ||
+                (key == "mcl_mm_2" && (Y < 94 || (Y >= 116 && Y < 210))) || (key == "mcl_mm_12" && Y < 96);
+        }
+        repaintBlueRim(rgba, px.w, px.h, k, keep);
     }
     px.channels = 4;
     px.data = std::move(rgba);

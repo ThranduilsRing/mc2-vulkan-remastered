@@ -118,6 +118,22 @@ TEST_CASE("Preferences/updated trees defaults off and persists both values") {
     CHECK_FALSE(loaded.updatedTrees);
 }
 
+TEST_CASE("Preferences/Captions defaults off, round-trips, and an untouched file gains no key (ACCESS-13)") {
+    const std::string text = "FITini \r\n\r\n[MechCommander2]\r\nl MusicVolume = 64\r\nFITend \r\n";
+    Preferences settings; RenderOptions render;
+    load(text, settings, render);
+    CHECK_FALSE(settings.captions);
+    const auto original = mc2::options::preferenceSnapshot(settings, render);
+    CHECK(mc2::options::rewritePreferences(text, original, original) == text);
+    settings.captions = true;
+    const auto updated = mc2::options::rewritePreferences(text, original, mc2::options::preferenceSnapshot(settings, render));
+    CHECK(updated.find("b Captions = TRUE") != std::string::npos);
+    Preferences reloaded; RenderOptions nextRender;
+    load(updated, reloaded, nextRender);
+    CHECK(reloaded.captions);
+    CHECK(reloaded.MusicVolume == 64);
+}
+
 TEST_CASE("Preferences/unchanged options.cfg retains every byte") {
     const char* source = std::getenv("MC2_PREFS_TEST_CFG");
     const std::string text = source ? mc2::options::cfg::readTextFile(source) :
@@ -275,9 +291,10 @@ TEST_CASE("Preferences/fresh options.cfg writes no GameRules key until one diffe
     } restore{originalDirectory, directory, originalRuntime, originalPrefs};
     fs::current_path(directory);
     CPrefs fresh; REQUIRE(fresh.load() == 0);   // no options.cfg: the create path
-    CHECK(mc2::mods::selected(fresh.gameRules.mods, "magic-ballistic-weapons"));   // new campaigns default to the Magic packs
-    CHECK(mc2::mods::selected(fresh.gameRules.mods, "magic-gamesys-tweaks"));
-    CHECK(fresh.gameRules.ai == 1);   // and the Magic Enhanced AI (owner 12-03)
+    CHECK(!mc2::mods::selected(fresh.gameRules.mods, "magic-ballistic-weapons"));   // vanilla component table by default (owner 12-11)
+    CHECK(!mc2::mods::selected(fresh.gameRules.mods, "magic-gamesys-tweaks"));
+    CHECK(mc2::mods::selected(fresh.gameRules.mods, "compat-core"));   // models only, no compbas
+    CHECK(fresh.gameRules.ai == 0);   // the stock AI: fully vanilla (owner 12-11; mod campaigns pick Magic at New Campaign)
     REQUIRE(fresh.save().has_value());
     CHECK(mc2::options::cfg::readTextFile("options.cfg").find("GameRules") == std::string::npos);
     fresh.gameRules.heat = mc2::rules::kHeatHarsh;
@@ -311,12 +328,12 @@ TEST_CASE("Preferences/fresh options.cfg writes no GameRules key until one diffe
     CHECK(mc2::mods::selected(preselected.gameRules.mods, "@infinite-money"));
     CHECK_FALSE(mc2::mods::selected(preselected.gameRules.mods, "@purchase-all"));
     fresh.gameRules.mods = "-";
-    fresh.gameRules.ai = 0; // Explicit Stock survives the new-campaign baseline.
+    fresh.gameRules.ai = 1; // An explicit Magic AI survives the new-campaign baseline.
     REQUIRE(fresh.save().has_value());
     CPrefs stockChoice; REQUIRE(stockChoice.load() == 0);
-    CHECK(stockChoice.gameRules.ai == 0);
+    CHECK(stockChoice.gameRules.ai == 1);
 
-    CHECK(mc2::mods::selected(preselected.gameRules.mods, "magic-gamesys-tweaks"));   // the preselection adds to the defaults
+    CHECK(mc2::mods::selected(preselected.gameRules.mods, "compat-core"));   // the preselection adds to the defaults
 }
 
 TEST_CASE("Preferences/explicit empty indexed names override the legacy fallback") {
@@ -352,4 +369,151 @@ TEST_CASE("Preferences/UI saves preserve unknown keys and active overrides") {
     mc2::options::g_current = oldCurrent;
     mc2::options::g_published = oldPublished;
     mc2::options::g_publishChanged = oldChanged;
+}
+
+// ---- Atomic writes: the Save ruleset seam and the options.cfg commit (production code, real disk, interrupted at the replace) ----
+#include "code/atomic_text_write.h"
+#include "code/game_rules.h"
+
+namespace {
+namespace fs = std::filesystem;
+struct ScratchDirectory {
+    fs::path original = fs::current_path(), directory;
+    ScratchDirectory() {
+        directory = fs::temp_directory_path() / ("mc2-atomic-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::create_directory(directory);
+        fs::current_path(directory);
+    }
+    ~ScratchDirectory() { mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile; fs::current_path(original); fs::remove_all(directory); }
+};
+std::string slurp(const fs::path& p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
+int countFiles(const fs::path& dir) { int n = 0; for (const auto& e : fs::directory_iterator(dir)) { (void)e; ++n; } return n; }
+// An interrupted commit: the replace never happened (the writer fails before touching the target), or it failed after staging.
+const char* failBefore(const fs::path&, std::span<const unsigned char>) { return "file_create"; }
+const char* failAfterStaging(const fs::path& path, std::span<const unsigned char>) {
+    std::ofstream(path.string() + ".pending.x", std::ios::binary) << "half";
+    std::error_code ignored; fs::remove(path.string() + ".pending.x", ignored);   // the production writer removes its scratch on failure
+    return "file_replace";
+}
+}
+
+TEST_CASE("Atomic write/ruleset seam writes today's bytes and never touches the old file on failure") {
+    ScratchDirectory scratch;
+    mc2::rules::GameRules rules = mc2::rules::newCampaignDefaults();
+    const std::string text = mc2::rules::rulesetText(rules);
+    REQUIRE_FALSE(text.empty());
+    CHECK(mc2::io::writeRulesetFile("ruleset.cfg", text) == nullptr);
+    CHECK(slurp("ruleset.cfg") == text);   // byte-identical to the old ofstream output
+    CHECK(countFiles(".") == 1);
+    // Create failure: the folder is missing; nothing appears.
+    CHECK(mc2::io::writeRulesetFile("missing/ruleset.cfg", text) != nullptr);
+    CHECK_FALSE(fs::exists("missing"));
+    // Replace failure: the destination is a directory; the scratch file is removed.
+    fs::create_directory("blocked.cfg");
+    CHECK(mc2::io::writeRulesetFile("blocked.cfg", text) != nullptr);
+    CHECK(fs::is_directory("blocked.cfg"));
+    CHECK(countFiles(".") == 2);
+    // An injected failure before and after staging keeps the existing file's bytes.
+    CHECK(mc2::io::writeRulesetFile("ruleset.cfg", "new", &failBefore) != nullptr);
+    CHECK(slurp("ruleset.cfg") == text);
+    CHECK(mc2::io::writeRulesetFile("ruleset.cfg", "new", &failAfterStaging) != nullptr);
+    CHECK(slurp("ruleset.cfg") == text);
+    CHECK(countFiles(".") == 2);
+}
+
+TEST_CASE("Atomic write/CPrefs commit keeps options.cfg through an interrupted replace and retries cleanly") {
+    ScratchDirectory scratch;
+    const auto originalRuntime = mc2::options::runtimePreferences();
+    const CPrefs originalPrefs = prefs;
+    struct Restore { mc2::options::Preferences runtime; CPrefs previous; ~Restore() { prefs = previous; mc2::options::runtimePreferences() = runtime; } } restore{originalRuntime, originalPrefs};
+    const std::string text = "FITini\r\n[MechCommander2]\r\nl MusicVolume = 73\r\nst ModSetting = \"kept\"\r\nFITend\r\n";
+    { std::ofstream file("options.cfg", std::ios::binary); file << text; }
+    REQUIRE(prefs.load() == 0);
+    const int before = prefs.MusicVolume;
+    prefs.MusicVolume = before == 101 ? 102 : 101;
+
+    for (auto* writer : {&failBefore, &failAfterStaging}) {
+        mc2::io::stagedWriter() = writer;
+        CHECK_FALSE(prefs.save().has_value());
+        CHECK(slurp("options.cfg") == text);        // never a moment with a damaged or missing options.cfg
+        for (const auto& e : fs::directory_iterator(".")) CHECK(e.path().filename().string().find(".pending") == std::string::npos);
+    }
+    // saveStrings fails the same way and stays retryable (its unchanged-text shortcut must not report success).
+    mc2::io::stagedWriter() = &failBefore;
+    CHECK_FALSE(prefs.saveStrings({{"ModSetting", "next"}}).has_value());
+    CHECK(slurp("options.cfg") == text);
+    mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile;
+    CHECK(prefs.saveStrings({{"ModSetting", "next"}}).has_value());
+    CHECK(slurp("options.cfg").find("next") != std::string::npos);
+    CHECK(slurp("options.cfg.old") == text);
+    // After a failed save() the retry still writes (loadedValues_ and sourceText_ did not advance).
+    prefs.MusicVolume = prefs.MusicVolume == 55 ? 56 : 55;
+    mc2::io::stagedWriter() = &failAfterStaging;
+    CHECK_FALSE(prefs.save().has_value());
+    mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile;
+    CHECK(prefs.save().has_value());
+    CPrefs reloaded; REQUIRE(reloaded.load() == 0);
+    CHECK(reloaded.MusicVolume == prefs.MusicVolume);
+}
+
+// Astra #146: a failed restore must not adopt the opening baseline, or the retry sees "nothing to restore" and the changed file stays on disk.
+TEST_CASE("Atomic write/CPrefs restore keeps its baseline when the write fails so a retry still restores") {
+    ScratchDirectory scratch;
+    const auto originalRuntime = mc2::options::runtimePreferences();
+    const CPrefs originalPrefs = prefs;
+    struct Restore { mc2::options::Preferences runtime; CPrefs previous; ~Restore() { prefs = previous; mc2::options::runtimePreferences() = runtime; } } restore{originalRuntime, originalPrefs};
+    mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile;
+    const std::string text = "FITini\r\n[MechCommander2]\r\nl MusicVolume = 73\r\nFITend\r\n";
+    { std::ofstream file("options.cfg", std::ios::binary); file << text; }
+    REQUIRE(prefs.load() == 0);
+    const CPrefs opened = prefs;
+    prefs.MusicVolume = opened.MusicVolume == 101 ? 102 : 101;
+    REQUIRE(prefs.save().has_value());
+    const std::string changed = slurp("options.cfg");
+    REQUIRE(changed != text);
+
+    mc2::io::stagedWriter() = &failBefore;
+    CHECK_FALSE(prefs.restore(opened).has_value());
+    CHECK(slurp("options.cfg") == changed);
+    mc2::io::stagedWriter() = &mc2::platform::WriteStagedFile;
+    CHECK(prefs.restore(opened).has_value());   // the retry must write the opening text
+    CHECK(slurp("options.cfg") == text);
+}
+
+TEST_CASE("Preferences/engine-row keys round-trip and a default file is left byte-identical") {
+    using namespace mc2::options;
+    const std::string text = "FITini\n[MechCommander2]\nst FutureModKey = untouched\nl AudioInBackground = 1\nst AudioDevice = \"Speakers (USB DAC)\"\nst GpuUuid = \"0a1b2c\"\nst Monitor = \"DELL U2723QE\"\nst GamepadBindings = \"FIRE1=X;VIEW=B\"\nl Autosave = 2\nl Upscaler = 1\nFITend\n";
+    Preferences p; RenderOptions render;
+    load(text, p, render);
+    CHECK(p.audioInBackground == 1);
+    CHECK(std::string(p.audioDevice) == "Speakers (USB DAC)");
+    CHECK(std::string(p.gpuUuid) == "0a1b2c");
+    CHECK(std::string(p.monitor) == "DELL U2723QE");
+    CHECK(std::string(p.gamepadBindings) == "FIRE1=X;VIEW=B");
+    CHECK(render.autosave == 2);
+    CHECK(render.upscaler == 1);
+    // Nothing changed: the file is not rewritten.
+    const auto snap = preferenceSnapshot(p, render);
+    CHECK(rewritePreferences(text, snap, snap) == text);
+    // One change rewrites only that key.
+    Preferences q = p; q.audioInBackground = 0;
+    const auto saved = rewritePreferences(text, snap, preferenceSnapshot(q, render));
+    CHECK(saved.find("st FutureModKey = untouched") != std::string::npos);
+    Preferences r2; RenderOptions render2;
+    load(saved, r2, render2);
+    CHECK(r2.audioInBackground == 0);
+    CHECK(std::string(r2.audioDevice) == "Speakers (USB DAC)");
+    // An old file without the keys loads the defaults and loading plus saving it again changes no byte.
+    const std::string old = "FITini\n[MechCommander2]\nl MusicVolume = 40\nFITend\n";
+    Preferences o; RenderOptions oldRender;
+    load(old, o, oldRender);
+    CHECK(o.audioInBackground == 0);
+    CHECK(o.audioDevice[0] == '\0');
+    CHECK(o.gpuUuid[0] == '\0');
+    CHECK(o.monitor[0] == '\0');
+    CHECK(o.gamepadBindings[0] == '\0');
+    CHECK(oldRender.autosave == 0);
+    CHECK(oldRender.upscaler == 0);
+    const auto oldSnap = preferenceSnapshot(o, oldRender);
+    CHECK(rewritePreferences(old, oldSnap, oldSnap) == old);
 }

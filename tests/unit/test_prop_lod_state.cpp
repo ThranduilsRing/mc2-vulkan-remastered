@@ -374,6 +374,44 @@ TEST_CASE("prop_lod_state: triangle budget moves dense tree tiers in, never out,
     CHECK(sparse[2] == doctest::Approx(50.5f));
 }
 
+TEST_CASE("prop_lod_state: pxPerTri scales the budget by 1/sqrt(pxPerTri); 1 is identical") {
+    const uint64_t tris[5] = {4180000, 1640000, 78000, 35000, 8800};
+    float base[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f}, one[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f}, four[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f};
+    propLodApplyTriangleBudget(base, tris, 1800.f);
+    propLodApplyTriangleBudget(one, tris, 1800.f, 1.0f);
+    propLodApplyTriangleBudget(four, tris, 1800.f, 4.0f);
+    for (int k = 0; k < 5; ++k) CHECK(one[k] == base[k]);
+    CHECK(four[1] == doctest::Approx(1080.f * std::sqrt(1800.f / (4.f * 4180000.f))));
+    for (int k = 1; k < 5; ++k) { CHECK(four[k] <= base[k]); CHECK(four[k] > four[k - 1]); }
+}
+
+TEST_CASE("prop_lod_state: LOD0 switch cap moves only the first switch in, keeps the chain increasing; 0 is off") {
+    const float orig[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f};
+    float off[5], cut[5], far[5], tight[5];
+    std::copy(orig, orig + 5, off); std::copy(orig, orig + 5, cut); std::copy(orig, orig + 5, far); std::copy(orig, orig + 5, tight);
+    propLodCapFirstSwitch(off, 0.f);
+    for (int k = 0; k < 5; ++k) CHECK(off[k] == orig[k]);
+    propLodCapFirstSwitch(far, 5000.f);   // a cap past the switch never moves it out
+    for (int k = 0; k < 5; ++k) CHECK(far[k] == orig[k]);
+    propLodCapFirstSwitch(cut, 100.f);
+    CHECK(cut[1] == 100.f);
+    for (int k = 2; k < 5; ++k) CHECK(cut[k] == orig[k]);
+    propLodCapFirstSwitch(tight, 200.f);
+    CHECK(tight[1] == 200.f);
+    float stock[5] = {0.f, 400.f, 800.f, 1200.f, 0.f};   // the shipped default cap (400) leaves the authored stock chain as is
+    propLodCapFirstSwitch(stock, 400.f);
+    CHECK(stock[1] == 400.f); CHECK(stock[2] == 800.f); CHECK(stock[3] == 1200.f); CHECK(stock[4] == 0.f);
+    float squeeze[3] = {0.f, 200.f, 200.5f};       // a cap that moves the first switch pushes a successor at or under it 1% past it
+    propLodCapFirstSwitch(squeeze, 100.f);
+    CHECK(squeeze[1] == 100.f); CHECK(squeeze[2] == 200.5f);
+    float untouched[3] = {0.f, 100.f, 100.5f};     // a cap that does nothing leaves later thresholds exactly as authored
+    propLodCapFirstSwitch(untouched, 100.f);
+    CHECK(untouched[1] == 100.f); CHECK(untouched[2] == 100.5f);
+    float mod[4] = {0.f, 600.f, 1200.f, 1800.f};   // unset gate = cap 0: an authored 600 first switch (modern tree pack) stays 600
+    propLodCapFirstSwitch(mod, 0.f);
+    CHECK(mod[1] == 600.f); CHECK(mod[2] == 1200.f); CHECK(mod[3] == 1800.f);
+}
+
 TEST_CASE("prop_lod_state: zero key and stale erases preserve all value bits") {
     PropLodStateMap map;
     map.erase(0); CHECK(map.find(0) == nullptr);

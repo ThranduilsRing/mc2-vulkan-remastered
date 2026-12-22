@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mc2_env_pin as env_pin  # noqa: E402
 
-KNOWN_SCREENS = ("campaign_missions", "logistics", "briefing", "purchase", "mechbay", "bay", "loadout", "pilots", "promotion", "launch", "load", "encyclopedia", "mainmenu", "loadgame", "loadsave", "game_rules", "game_rules_advanced", "game_rules_advanced_custom", "options", "options_advanced")
+KNOWN_SCREENS = ("campaign_missions", "logistics", "briefing", "purchase", "mechbay", "bay", "loadout", "pilots", "promotion", "launch", "load", "encyclopedia", "mainmenu", "loadgame", "loadsave", "game_rules", "game_rules_advanced", "game_rules_advanced_custom", "options", "options_advanced", "options_controls", "options_accessibility")
 _LINE = re.compile(r"\[SCREEN_SHOT v1\] (OK|FAIL)\b(.*)")
 
 
@@ -56,7 +56,7 @@ def build_env(screen: str, out_tga: Path, *, campaign: str = "campaign", mission
     if name == "loadout":
         sets.update(MC2_BOOT_TO_SCREEN="bay", MC2_BOOT_TO_MECHLAB="1", MC2_SOAK_AUTO_PURCHASE="1",
                     MC2_SOAK_AUTOWIN="1", MC2_SOAK_STOP_AT_BAY="1")
-    elif name in ("encyclopedia", "mainmenu", "loadgame", "loadsave", "game_rules", "game_rules_advanced", "game_rules_advanced_custom", "options", "options_advanced"):
+    elif name in ("encyclopedia", "mainmenu", "loadgame", "loadsave", "game_rules", "game_rules_advanced", "game_rules_advanced_custom", "options", "options_advanced", "options_controls", "options_accessibility"):
         for key in ("MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION", "MC2_SOAK_AUTOWIN", "MC2_SOAK_STOP_AT_BAY"):
             sets.pop(key, None)
         sets["MC2_BOOT_TO_SCREEN"] = name
@@ -74,15 +74,44 @@ def parse_verdict(text: str) -> tuple[str | None, str]:
 
 
 def tga_is_black(path: Path) -> bool:
-    """True when an uncompressed or RLE-less 24/32-bit TGA has no non-black pixel (sampled). Unreadable counts as black."""
+    """True when a decoded 24/32-bit true-colour TGA (raw type 2 or RLE type 10) has no non-black RGB value. Alpha and RLE packet headers
+    are never inspected. Unreadable, unsupported (colour-mapped, other depths or types) or truncated images count as black (no proof)."""
     try:
         b = path.read_bytes()
         idlen, cmap, itype = b[0], b[1], b[2]
+        width, height = int.from_bytes(b[12:14], "little"), int.from_bytes(b[14:16], "little")
         bpp = b[16]
-        if cmap or itype not in (2, 10) or bpp not in (24, 32):
-            return b[18 + idlen:].count(0) != len(b) - 18 - idlen  # unknown layout: raw byte test
-        data = b[18 + idlen:]
-        return not any(data[i] for i in range(0, len(data), 7))
+        if cmap or itype not in (2, 10) or bpp not in (24, 32) or width == 0 or height == 0:
+            return True
+        px = bpp // 8
+        total = width * height
+        pos = 18 + idlen
+        if itype == 2:
+            data = b[pos:pos + total * px]
+            if len(data) < total * px:
+                return True
+            return not any(data[c::px].count(0) != total for c in range(3))
+        seen = 0
+        while seen < total:
+            head = b[pos]
+            pos += 1
+            n = (head & 0x7F) + 1
+            if head & 0x80:
+                pix = b[pos:pos + px]
+                pos += px
+                if len(pix) < px:
+                    return True
+                if any(pix[:3]):
+                    return False
+            else:
+                chunk = b[pos:pos + n * px]
+                pos += n * px
+                if len(chunk) < n * px:
+                    return True
+                if any(chunk[c::px].count(0) != n for c in range(3)):
+                    return False
+            seen += n
+        return True
     except (OSError, IndexError):
         return True
 

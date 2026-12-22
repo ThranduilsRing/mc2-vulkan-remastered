@@ -22,6 +22,7 @@
 #include "gos_frame_pass_stats.h"
 #include "gos_render_pass_timer.h"
 #include "RenderCore/RenderPassContract.h"
+#include "Gates/render_options.h"  // set_option: publish one options row
 #include "Gates/gate_cold.h"  // invalidate(): a typed gate re-parses after _putenv_s
 #include "../../mclib/render_submissions.h"  // texture_refresh: mc2::textures::refresh
 #include "../../mclib/texture_assets.h"
@@ -254,6 +255,28 @@ std::string cmdSetGate(std::string_view req)
           R"j( init-read gates (static const reads) require restart"})j");
 }
 
+// Sets one Options row exactly as the options screen would (typed parse, range check, publish): lets a script drive a live-apply run.
+std::string cmdSetOption(std::string_view req)
+{
+    const std::string key = jsonGetString(req, "key");
+    const std::string value = jsonGetString(req, "value");
+    if (key == "resolution") {
+        // "<w>x<h>": the same apply the Options screen uses (live swapchain resize through the present path).
+        unsigned w = 0, h = 0;
+        if (std::sscanf(value.c_str(), "%ux%u", &w, &h) != 2 || w < 640 || h < 480 || w > 16384 || h > 16384)
+            return makeReply(false, "set_option: resolution needs <w>x<h>", "");
+        gos_ApplyOptionsResolution(w, h);
+        return makeReply(true, "", R"j({"key":"resolution","value":")j" + jsonEscape(value) + R"j("})j");
+    }
+    const mc2::options::Option* opt = mc2::options::find(key);
+    if (!opt) return makeReply(false, "set_option: unknown key", "");
+    mc2::options::RenderOptions next = mc2::options::g_current;
+    if (mc2::options::setFromText(next, *opt, value) != mc2::options::Verdict::Ok)
+        return makeReply(false, "set_option: value rejected", "");
+    mc2::options::publish(next);
+    return makeReply(true, "", R"j({"key":")j" + jsonEscape(key) + R"j(","value":")j" + jsonEscape(value) + R"j("})j");
+}
+
 // Live .tga reload: txmmgr caches textures by filename, so an edited loose
 // .tga is invisible until restart. params {"name":substring} re-reads the
 // source file from disk for every texture node whose name contains the
@@ -392,6 +415,7 @@ std::string dispatch(const std::string& req, uint32_t frame, bool* quitOut)
     if (type == "texture_refresh") return cmdTextureRefresh(req);
     if (type == "get_gate")        return cmdGetGate(req);
     if (type == "set_gate")        return cmdSetGate(req);
+    if (type == "set_option")      return cmdSetOption(req);
     if (type == "quit") { *quitOut = true; return makeReply(true, "", "{\"quitting\":true}"); }
     if (type.empty())              return makeReply(false, "malformed request: no type", "");
     // Extension commands registered by upper layers (registerCommand).

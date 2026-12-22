@@ -17,6 +17,7 @@
 #include "utils/mc2log.h"
 #include "mover_hidden_keys.h"
 #include "hitch_stats.h"
+#include "mech_flush_buckets.h"
 
 // ---------------------------------------------------------------------------
 // submitActor (Task 6) — bone staging + texture capture
@@ -43,7 +44,7 @@ bool GpuMechBatcher::submitActor(const GpuMechSubmitDesc& desc) {
     PendingSubmit ps;
     ps.desc       = desc;
     ps.typeLodIdx = typeLodIdx;
-    ps.bones.reserve(rec.numBones);
+    ps.boneOffset = static_cast<uint32_t>(s_pendingBones.size());
 
     // Stage bone matrices from live shapeToWorld (set by TransformMultiShape).
     // listOfShapes[i].shapeToWorld is a Stuff::LinearMatrix4D with entries[12]
@@ -67,19 +68,9 @@ bool GpuMechBatcher::submitActor(const GpuMechSubmitDesc& desc) {
             for (int k = 0; k < 12; ++k) Msw[k] = e[k];
         }
         for (int b = 0; b < mdCount && b < static_cast<int>(rec.numBones) && md; ++b) {
-            const float* D = md + static_cast<size_t>(b) * 16;
-            float F[16];                                   // F = Msw * D (row-major)
-            for (int r = 0; r < 4; ++r)
-                for (int c = 0; c < 4; ++c)
-                    F[r*4+c] = Msw[r*4+0]*D[0*4+c] + Msw[r*4+1]*D[1*4+c]
-                             + Msw[r*4+2]*D[2*4+c] + Msw[r*4+3]*D[3*4+c];
-            F[liftIdx] += lift;                            // foot-ground lift (world-up axis tunable)
-            GpuMechBone bone;                              // pack columns of F
-            bone.row0[0]=F[0]; bone.row0[1]=F[4]; bone.row0[2]=F[ 8]; bone.row0[3]=0.0f;
-            bone.row1[0]=F[1]; bone.row1[1]=F[5]; bone.row1[2]=F[ 9]; bone.row1[3]=0.0f;
-            bone.row2[0]=F[2]; bone.row2[1]=F[6]; bone.row2[2]=F[10]; bone.row2[3]=0.0f;
-            bone.row3[0]=F[3]; bone.row3[1]=F[7]; bone.row3[2]=F[11]; bone.row3[3]=1.0f;
-            ps.bones.push_back(bone);
+            GpuMechBone bone;
+            packImportedMechBone(bone, Msw, md + static_cast<size_t>(b) * 16, lift, liftIdx);
+            s_pendingBones.push_back(bone);
         }
     } else {
         const int numShapes = desc.mechShape->GetNumShapes();
@@ -87,18 +78,11 @@ bool GpuMechBatcher::submitActor(const GpuMechSubmitDesc& desc) {
             const TG_ShapeRec& sr = desc.mechShape->listOfShapes[i];
             const float* e = static_cast<const float*>(glm::value_ptr(sr.shapeToWorld));
             GpuMechBone bone;
-            bone.row0[0]=e[0]; bone.row0[1]=e[4]; bone.row0[2]=e[ 8]; bone.row0[3]=0.0f;
-            bone.row1[0]=e[1]; bone.row1[1]=e[5]; bone.row1[2]=e[ 9]; bone.row1[3]=0.0f;
-            bone.row2[0]=e[2]; bone.row2[1]=e[6]; bone.row2[2]=e[10]; bone.row2[3]=0.0f;
-            bone.row3[0]=e[3]; bone.row3[1]=e[7]; bone.row3[2]=e[11]; bone.row3[3]=1.0f;
-            ps.bones.push_back(bone);
+            packStockMechBone(bone, e);
+            s_pendingBones.push_back(bone);
         }
     }
-    while (static_cast<int>(ps.bones.size()) < static_cast<int>(rec.numBones)) {
-        GpuMechBone id{};
-        id.row0[0]=1.f; id.row1[1]=1.f; id.row2[2]=1.f; id.row3[3]=1.f;
-        ps.bones.push_back(id);
-    }
+    padMechBonesIdentity(s_pendingBones, ps.boneOffset, rec.numBones);
 
     // Capture live per-actor texture handle for each packet.
     //
@@ -108,27 +92,14 @@ bool GpuMechBatcher::submitActor(const GpuMechSubmitDesc& desc) {
     // (the raw gos handle passed by the caller) directly for slot 0.
     //
     // SLOTS 1+ are type-stable; reading from owningTypeShape is correct.
-    ps.packetTexHandles.resize(rec.packetCount, 0);
-    const auto numTextures = static_cast<uint32_t>(desc.mechShape->GetNumTextures());
-    uint32_t lastTextureSlot = 0;
-    uint32_t lastTextureHandle = 0;
-    for (uint32_t p = 0; p < rec.packetCount; ++p) {
-        const GpuMechPacket& pkt = s_packets[rec.firstPacket + p];
-        if (pkt.textureSlot == 0) {
-            ps.packetTexHandles[p] = desc.slot0TexHandle;
-        } else if (pkt.textureSlot < numTextures) {
-            // Adjacent packets often share a material. Keep this lookup local
-            // to one actor so paint, LOD and reload need no cache invalidation.
-            // A failed realization must still be retried by the next packet.
-            if (pkt.textureSlot != lastTextureSlot || !lastTextureHandle) {
-                lastTextureSlot = pkt.textureSlot;
-                lastTextureHandle = mc2::textures::sourceId(desc.mechShape->GetTextureHandle(pkt.textureSlot));
-            }
-            ps.packetTexHandles[p] = lastTextureHandle;
-        }
-    }
+    // Adjacent packets often share a material. The lookup cache is local to one actor so paint, LOD
+    // and reload need no invalidation; a failed realization is retried by the next packet.
+    ps.texOffset = appendMechPacketTex(
+        s_pendingPacketTex, rec.packetCount, static_cast<uint32_t>(desc.mechShape->GetNumTextures()), desc.slot0TexHandle,
+        [&](uint32_t p) { return s_packets[rec.firstPacket + p].textureSlot; },
+        [&](uint32_t slot) { return static_cast<uint32_t>(mc2::textures::sourceId(desc.mechShape->GetTextureHandle(slot))); });
 
-    if (mc2::battlebench::output) mc2::battlebench::mechBones += ps.bones.size();
+    if (mc2::battlebench::output) mc2::battlebench::mechBones += rec.numBones;
     s_pendingSubmits.push_back(std::move(ps));
 
     // [SPOTLIGHT_REAL_TRACE v1] T0.2 (b) — per-instance counter. Fires once
@@ -156,18 +127,11 @@ bool GpuMechBatcher::submitActor(const GpuMechSubmitDesc& desc) {
 // ---------------------------------------------------------------------------
 namespace {
 
-struct BucketKey {
-    uint32_t typeLodIdx;
-    uint32_t globalPacketIdx;
-    uint32_t texHandle;
-    uint32_t materialFlags;
-    bool operator<(const BucketKey& o) const {
-        if (typeLodIdx      != o.typeLodIdx)      return typeLodIdx      < o.typeLodIdx;
-        if (globalPacketIdx != o.globalPacketIdx) return globalPacketIdx < o.globalPacketIdx;
-        if (texHandle       != o.texHandle)       return texHandle       < o.texHandle;
-        return materialFlags < o.materialFlags;
-    }
-};
+using BucketKey = MechBucketKey;
+
+// Retained across flushes (cleared, capacity kept): sorted (key, submitIdx) entries and the equal-key runs over them.
+std::vector<MechBucketEntry> s_bucketEntries;
+std::vector<MechBucketRun>   s_bucketRuns;
 
 struct DrawCall {
     uint32_t globalPacketIdx;
@@ -180,14 +144,16 @@ struct DrawCall {
     bool operator==(const DrawCall&) const = default;
 };
 
-// Locals the flush phases hand to each other: the bucketed submits, the bone bases and the draw-call list.
+// Retained draw-call list (cleared per flush, capacity kept). flush has two callers (mclib/vk_scene_renderer_passes.cpp:26,
+// code/simplecamera.cpp:78), both serialized on the main thread, like the other retained s_* flush vectors.
+std::vector<DrawCall> s_drawCalls;
+
+// Locals the flush phases hand to each other: the bucketed submits and the draw-call list.
 struct MechFlushFrame {
     size_t totalBones = 0;
-    std::map<BucketKey, std::vector<uint32_t>> buckets;  // key -> [submitIdx list]
     size_t totalInstances = 0;
     uint32_t totalLeaves = 0;
-    std::vector<uint32_t> actorBoneBase;
-    std::vector<DrawCall> drawCalls;
+    std::vector<DrawCall>& drawCalls = s_drawCalls;
     uint32_t drawnCalls = 0;
 
     void buildBuckets();
@@ -271,8 +237,7 @@ static void resolveSurfaceMaterial() {
 void MechFlushFrame::buildBuckets() {
     ZoneScopedN("DSP.MechPack.Buckets");
     // Step 1: Count total bones (one block per actor).
-    totalBones = 0;
-    for (const auto& ps : s_pendingSubmits) totalBones += ps.bones.size();
+    totalBones = s_pendingBones.size();
 
     // Step 2: Build draw buckets.
     // Key: (typeLodIdx, globalPacketIdx, texHandle, materialFlags).
@@ -280,6 +245,7 @@ void MechFlushFrame::buildBuckets() {
     // Different per-actor paint schemes for the same packet -> different buckets.
 
 
+    s_bucketEntries.clear();
     for (uint32_t si = 0; si < static_cast<uint32_t>(s_pendingSubmits.size()); ++si) {
         const PendingSubmit& ps = s_pendingSubmits[si];
         const GpuMechTypeLodRecord& rec = s_typeLodRecords[ps.typeLodIdx];
@@ -294,28 +260,23 @@ void MechFlushFrame::buildBuckets() {
             BucketKey key;
             key.typeLodIdx       = ps.typeLodIdx;
             key.globalPacketIdx  = rec.firstPacket + p;
-            key.texHandle        = ps.packetTexHandles[p];
+            key.texHandle        = s_pendingPacketTex[ps.texOffset + p];
             key.materialFlags    = pkt.materialFlags;
-            buckets[key].push_back(si);
+            s_bucketEntries.push_back({key, si});
         }
     }
 
-    totalInstances = 0;
-    for (const auto& [key, submits] : buckets) totalInstances += submits.size();
+    groupMechBuckets(s_bucketEntries, s_bucketRuns);
+    totalInstances = s_bucketEntries.size();
 }
 
 // Append each actor bone palette to the bone snapshot and record its base offset.
 void MechFlushFrame::writeBones() {
     ZoneScopedN("DSP.MechPack.Bones");
     // Step 4: Write the bone feed once per actor; record each actor's boneBase offset.
-    actorBoneBase.assign(s_pendingSubmits.size(), 0u);
-    s_vkMechBoneSnapshot.clear();
-    s_vkMechBoneSnapshot.reserve(totalBones);
-    for (uint32_t si = 0; si < static_cast<uint32_t>(s_pendingSubmits.size()); ++si) {
-        actorBoneBase[si] = static_cast<uint32_t>(s_vkMechBoneSnapshot.size());
-        for (const auto& b : s_pendingSubmits[si].bones)
-            s_vkMechBoneSnapshot.push_back(b);
-    }
+    // Publish by swap: the snapshot takes this frame's stream, the pending side gets the old storage back.
+    std::swap(s_vkMechBoneSnapshot, s_pendingBones);
+    s_pendingBones.clear();
 }
 
 // Assign each bucket a material-table row; the table grows within a mission.
@@ -329,8 +290,8 @@ void MechFlushFrame::buildMaterialTable() {
     if (s_mechMaterialGpuEnabled) {
         if (s_mechMaterialTable.empty())
             s_mechMaterialTable.push_back(RenderCore::MaterialGpu{}); // index 0 = sentinel/not-assigned
-        for (const auto& [key, subs] : buckets) {
-            const uint32_t texHandle = key.texHandle;
+        for (const auto& run : s_bucketRuns) {
+            const uint32_t texHandle = s_bucketEntries[run.begin].key.texHandle;
             uint32_t mIdx;
             auto it = s_mechHandleToMaterialIdx.find(texHandle);
             if (it != s_mechHandleToMaterialIdx.end()) {
@@ -340,8 +301,8 @@ void MechFlushFrame::buildMaterialTable() {
                 mIdx = static_cast<uint32_t>(s_mechMaterialTable.size());
                 RenderCore::MaterialGpu entry{};
                 entry.albedoTex = texHandle;
-                if (!subs.empty()) {
-                    const auto& desc = s_pendingSubmits[subs[0]].desc;
+                if (run.count != 0u) {
+                    const auto& desc = s_pendingSubmits[s_bucketEntries[run.begin].si].desc;
                     entry.normalTex = desc.slot7TexHandle;
                     if (entry.normalTex) entry.flags |= RenderCore::MaterialFlags::kNormalMap;
                     if ((desc.renderFlags & kMechRenderFlagOrm) != 0u) {
@@ -368,7 +329,7 @@ void MechFlushFrame::buildMaterialTable() {
 void MechFlushFrame::writeInstances() {
     ZoneScopedN("DSP.MechPack.Instances");
     // Step 5: Write the instance feed in bucket order; collect draw calls.
-    drawCalls.reserve(buckets.size());
+    beginMechRetained(drawCalls, s_bucketRuns.size());
     s_vkMechInstSnapshot.clear();
     s_vkMechInstSnapshot.reserve(totalInstances);
     s_vkMechMotionKeys.clear();
@@ -382,25 +343,28 @@ void MechFlushFrame::writeInstances() {
     };
 
     uint32_t dcIdx    = 0;
-    for (const auto& [key, subs] : buckets) {
+    for (const auto& run : s_bucketRuns) {
+        const BucketKey& key = s_bucketEntries[run.begin].key;
+        const MechBucketEntry* subs = &s_bucketEntries[run.begin];
 
         DrawCall dc;
         dc.globalPacketIdx = key.globalPacketIdx;
         dc.texHandle       = key.texHandle;
         dc.materialFlags   = key.materialFlags;
         dc.instanceBase    = static_cast<uint32_t>(s_vkMechInstSnapshot.size());
-        dc.instanceCount   = static_cast<uint32_t>(subs.size());
+        dc.instanceCount   = run.count;
         // AO-1: AO is per-type, so all submits in this bucket share it; read from the first.
-        dc.aoTexHandle     = subs.empty() ? 0u : s_pendingSubmits[subs[0]].desc.slot6TexHandle;
+        dc.aoTexHandle     = run.count == 0u ? 0u : s_pendingSubmits[subs[0].si].desc.slot6TexHandle;
         // NORMALS-1: normal map is per-type too; same bucket-share rule.
-        dc.normalTexHandle = subs.empty() ? 0u : s_pendingSubmits[subs[0]].desc.slot7TexHandle;
+        dc.normalTexHandle = run.count == 0u ? 0u : s_pendingSubmits[subs[0].si].desc.slot7TexHandle;
 
-        for (uint32_t si : subs) {
+        for (uint32_t k = 0; k < run.count; ++k) {
+            const uint32_t si = subs[k].si;
             const PendingSubmit& ps   = s_pendingSubmits[si];
             const GpuMechSubmitDesc& d = ps.desc;
             GpuMechInstance inst{};
             inst.typeLodRecordIndex = ps.typeLodIdx;
-            inst.baseBoneOffset     = actorBoneBase[si];
+            inst.baseBoneOffset     = ps.boneOffset;
             inst.lightDataIndex     = d.lightDataIndex;
             inst.renderFlags        = d.renderFlags;
             // BT2018-MECH-MATERIAL-GAMMA-1: tag imported BT mechs (renderFlags bit 3)
@@ -568,7 +532,6 @@ void MechFlushFrame::snapshotFrame() {
 
 // Print the per-frame batcher and fallback summary (a free function: its block-scope extern must name the global).
 static void emitBatcherStats(MechFlushFrame& f) {
-    auto& buckets = f.buckets;
     auto& totalInstances = f.totalInstances;
     auto& drawnCalls = f.drawnCalls;
     // Per-reason stats output (MC2_MECH_BATCHER_STATS=1).
@@ -589,7 +552,7 @@ static void emitBatcherStats(MechFlushFrame& f) {
             "[MECHBATCHER v1] event=summary frame=%u eligible=%u submitted=%zu "
             "buckets=%zu draw_calls=%u instances=%zu fallback_total=%u\n",
             g_mc2FrameCounter.load(std::memory_order_relaxed), s_eligibleActorsThisFrame, s_pendingSubmits.size(),
-            buckets.size(), drawnCalls, totalInstances, fallbackTotal);
+            s_bucketRuns.size(), drawnCalls, totalInstances, fallbackTotal);
         for (int i = 0; i < kGpuMechFallbackReasonCount; ++i) {
             if (s_fallbacksThisFrame[i] > 0) {
                 MC2_DIAGFE(stderr,
@@ -650,6 +613,8 @@ void GpuMechBatcher::flush() {
     // an empty flush clears the retained feed (endEmpty): the snapshot must not be served or redrawn
     if (s_vkMechReady.endIfEmpty(s_geometryFinalized, !s_pendingSubmits.empty())) {
         s_pendingSubmits.clear();
+        s_pendingPacketTex.clear();
+        s_pendingBones.clear();
         s_eligibleActorsThisFrame = 0;
         std::memset(s_fallbacksThisFrame, 0, sizeof(s_fallbacksThisFrame));
         // MECH-EXTRACTION-0: persist buffer is retained for frames with no pending submits;
@@ -672,6 +637,8 @@ void GpuMechBatcher::flush() {
 
     persistExtraction();
     s_pendingSubmits.clear();
+    s_pendingPacketTex.clear();
+    s_pendingBones.clear();
     s_eligibleActorsThisFrame = 0;
     std::memset(s_fallbacksThisFrame, 0, sizeof(s_fallbacksThisFrame));
 }

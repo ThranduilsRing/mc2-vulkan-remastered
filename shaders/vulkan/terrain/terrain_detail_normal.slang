@@ -37,6 +37,8 @@ float3 mv_authoredDetailNormal(float2 worldXY, float2 uvDx, float2 uvDy) {
 // flat areas turf relief/AO without changing the authored colour or steep rock.
 float4 mv_groundDetailWeights(float4 w, float macroNz) {
     float soil = w.x * smoothstep(0.75, 0.95, macroNz);
+    // The triplanar slope material takes over from the planar sand as the ground steepens.
+    w.z *= 1.0 - cliffRockWeight(abs(macroNz));
     return w + float4(-soil, soil, 0.0, 0.0);
 }
 float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz, float2 uvDx, float2 uvDy) {
@@ -74,7 +76,12 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     float atsDirt  = lerp(0.0, 3.0, clamp((MATV_TILING.z - 1.0) / 3.0, 0.0, 1.0));
     float atsConc  = lerp(0.0, 3.0, clamp((MATV_TILING.w - 1.0) / 3.0, 0.0, 1.0));
 
-    bool needAo = kTerrainCache == 2 || TS_aoMatOn;
+    #ifdef TERRAIN_COMPATIBILITY
+    bool needAo = TS_aoMatOn;   // unchanged compatibility GLSL path has no terrain cache
+    #else
+    // Material AO proxy reads these taps only while aoFade (terrain_tier1) is above zero (turf under 4 texels per pixel); past it the result is constant (exact).
+    bool needAo = kTerrainCache == 2 || (TS_aoMatOn && log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0);
+    #endif
     float3 dN = float3(0.0);
     // rock: boost/3 (GL parity — rock detail was too dense/strong). GL :392-397.
     if (w.x > 0.01 && (fwRock != 0.0 || needAo) && (dfRock > 0.0 || needAo)) {
@@ -121,7 +128,11 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     {
         const float kFine = 4.3;
         const float2x2 kFineUnit = glsl_mat2(0.6, 0.8, -0.8, 0.6);
+#ifdef TERRAIN_COMPATIBILITY
+        const float2x2 kFineRot = glsl_mat2(2.58, 3.44, -3.44, 2.58); // glslang-folded rotation
+#else
         const float2x2 kFineRot = kFineUnit * kFine;
+#endif
         const float2x2 kFineBack = transpose(kFineUnit);
         float dfGrassFine = mv_detailFade(mv_detailTexelGM * MATV_TILING.y * kFine);
         float dfDirtFine  = mv_detailFade(mv_detailTexelGM * MATV_TILING.z * kFine);
@@ -145,7 +156,11 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     float dfDirtMac = mv_detailFade(mv_detailTexelGM * MATV_TILING.z * 0.31);
     if (w.z > 0.01 && (dfDirtMac > 0.0 || needAo)) {
         const float2x2 kDirtMacroUnit = glsl_mat2(0.6, 0.8, -0.8, 0.6);
+#ifdef TERRAIN_COMPATIBILITY
+        const float2x2 kDirtMacroRot = glsl_mat2(0.186, 0.248, -0.248, 0.186); // glslang-folded rotation
+#else
         const float2x2 kDirtMacroRot = kDirtMacroUnit * 0.31;
+#endif
         float fwDirtMacro = clamp(1.0 - (length(uvWidth * MATV_TILING.z * 0.31) - 0.5) * 2.0, 0.0, 1.0);
         float2 dm = mv_detailDecode(hexTileGrad(u_matNormalArray, float(MAT_LAYER_DIRT), mul(kDirtMacroRot, uvDirt),
                                   mul(kDirtMacroRot, uvDx * MATV_TILING.z), mul(kDirtMacroRot, uvDy * MATV_TILING.z), 1.0, true, float4(0.5)).rgb).xy;
@@ -169,7 +184,11 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
         mv_sandGrain = (s.a - 0.5) * fwDirt * dfDirt;
         if (dfDirtMac > 0.0) {
             const float2x2 kSandMacroUnit = glsl_mat2(0.8, -0.6, 0.6, 0.8);
+#ifdef TERRAIN_COMPATIBILITY
+            const float2x2 kSandMacroRot = glsl_mat2(0.296, -0.222, 0.222, 0.296); // glslang-folded rotation
+#else
             const float2x2 kSandMacroRot = kSandMacroUnit * 0.37;
+#endif
             float2 sm = mv_detailDecode(hexTileGrad(u_matNormalArray, float(MAT_LAYER_SAND), mul(kSandMacroRot, uvDirt),
                                       mul(kSandMacroRot, uvDx * MATV_TILING.z), mul(kSandMacroRot, uvDy * MATV_TILING.z), 1.0, true, float4(0.5)).rgb).xy;
             dN.xy += wSand * MATV_NORMAL_BOOST.z * 0.5 * dfDirtMac * mul(transpose(kSandMacroUnit), sm);

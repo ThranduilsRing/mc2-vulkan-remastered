@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <cstdio>
 #include "logisticsdata_internal.h"
+#include "logistics_ui_guards.h"
 #include "mc2fmt.h"
 #include "content_error.h"
 #include "logistics_csv.h"
@@ -229,7 +230,8 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 
 		if ( !tmp.init( pLine ) ) // failure
 		{
-			Ammo[counter] = static_cast<long>(tmp.getRecycleTime());
+			if ( mc2::logistics_ui::ammoIndexValid( counter, 512 ) )
+				Ammo[counter] = static_cast<long>(tmp.getRecycleTime());
 			components.pop_back();
 		}
 
@@ -242,7 +244,7 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 	{
 		if (component.getAmmo() )
 		{
-			component.setAmmo( Ammo[component.getAmmo()] );
+			component.setAmmo( mc2::logistics_ui::ammoIndexValid( component.getAmmo(), 512 ) ? Ammo[component.getAmmo()] : 0 );
 		}
 	}
 
@@ -524,7 +526,11 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		if ( NO_ERR != scaleReadResult || scale <= 0.0f )
 			scale = 1.0;
 
-		variantFile.readString( i, 1, variantFileName, 256 );
+		if ( !readCsvFileName( variantFile, i, variantFileName, 256 ) )
+		{
+			i++;
+			continue;
+		}
 
 		// ENCYCLO-3D-2 diagnostic: what does the buildings.csv scale column
 		// actually yield per mech row? (fresh-boot chassis scale observed 0.0)
@@ -570,7 +576,9 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// Purchase All with an MC2X/MCO compat kit on a stock campaign: the kit's mech chassis the stock table does not own
 	// (vfs mounts their CSVs beside the kit's art) join as extra chassis. They need no table row: a fitID past the pak is
 	// a CSV-stub object type, and the mission spawns the chosen CSV (mission_movers.cpp). Without Purchase All nothing is added.
-	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() && mc2::rules::campaignToggle( "@purchase-all", mc2::gate::get<"MC2_PURCHASE_ALL">() ) )
+	const bool purchaseAllCompat = mc2::rules::campaignToggle( "@purchase-all", mc2::gate::get<"MC2_PURCHASE_ALL">() );
+	// A loading save that owns a compat-kit chassis needs it in the catalog without Purchase All: only those stems join (savedChassisWanted).
+	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() && (purchaseAllCompat || !savedChassisWanted.empty()) )
 	{
 		std::vector<std::string> candidates, taken;
 		for ( const auto& job : mechJobs )
@@ -585,6 +593,8 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 			nextType = std::max( nextType, pc.objTypeNum + 1 );
 		for ( const std::string& stem : mc2purchase::compatOnlyStems( candidates, taken ) )
 		{
+			if ( !purchaseAllCompat && std::none_of( savedChassisWanted.begin(), savedChassisWanted.end(), [&]( std::string_view want ) { return mc2purchase::sameStem( stem, want ); } ) )
+				continue;
 			if ( stem.empty() || nextType >= mc2pkg::kPackageTypeLimit )
 				continue;
 			mechJobs.push_back({ std::string(objectPath) + stem + ".csv", nextType++, 1.0f, chassisID++ });

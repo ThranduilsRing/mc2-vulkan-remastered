@@ -7,7 +7,7 @@ recorded under the slot's scratch root, and `lane_slot release` ends those pids 
 
 Safety (check-background-launch RULE 13b): a kill is per recorded pid, never per image name. A record is honoured only while
   - the pid is alive AND its creation time still matches the record (a reused pid is someone else's process), AND
-  - its command line names the scratch root (mc2-tmp), the lane's own wait/poll script location.
+  - its command line names a scratch root (.../mc2-tmp), the lane's own wait/poll script location.
 Anything else is reported "not touched" and its record dropped.
 
   py -3 tools/lane_bg.py spawn <slot> [--label L] -- <cmd...>   # start a helper and record it

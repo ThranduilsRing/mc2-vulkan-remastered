@@ -8,6 +8,10 @@ A slow row that keeps printing or computing is never touched: the row caps cover
 and a state/gate-hang.jsonl record that the ClaudeWatch watchdog raises as the NOW alarm `gate_hang`.
 
 MC2_ROW_SILENT_S overrides the 180 s default (0 turns the watchdog off); a per-row override needs a measured reason next to it.
+
+GUARD row-clock 12-21 (merge-1221-223438: 17 of 17 contracts passed in 1021 s, then the 1200 s row cap killed the harness build that shares the
+row, and two innocent tips were handed back; merge-1221-183906: a save row queued for the game lease died as a HANG): time a row spends queued
+for the host game lease counts against neither its silence limit nor its row limit, and a merge_gate stage can have a limit of its own (RowClock).
 """
 from __future__ import annotations
 
@@ -30,6 +34,11 @@ _DEFAULT_HANG_LOG = Path("A:/Games/mc2-ops/state/gate-hang.jsonl")   # drive-pat
 HANG_LOG = _DEFAULT_HANG_LOG   # MC2_GATE_HANG_LOG (read per record) redirects it
 # Heartbeats our own watchers print around a child: they prove the watcher is alive, not that the row is.
 HEARTBEAT_RE = re.compile(r"^\s*(lane_merge: pid=\d+ running secs=|\[row_watchdog\] )")
+LEASE_PAUSE_MAX_S = 30 * 60.0   # backstop: each lease wait already gives up after its own bound (600 s) and fails naming the holder
+STAGE_LINE = re.compile(r"^\[merge_gate\] ([\w.-]+)$")   # merge_gate prints it when a stage starts running (a reused stage prints more)
+_LEASE_FILE = "A:/Games/mc2-opengl/.host_game_lease.json"   # drive-path: ok smoke_lib/host_lease.py LEASE_PATH (the orch copy of this file has no smoke_lib/host_lease)
+WAIT_MARK_STALE_S = 120.0   # = smoke_lib/bounded_wait.MARK_STALE_S: a waiting process rewrites its file every few seconds
+_TOKEN_DIR = "A:/Games/mc2-ops/build_tokens"  # drive-path: ok build_tokens.token_dir()
 
 
 def silent_limit(override: float | None = None) -> float:
@@ -63,11 +72,79 @@ def tree_sample(pid: int) -> tuple[frozenset, float]:
     return frozenset(pids), cpu
 
 
-class Silence:
-    """output() on every line the row prints; poll() -> seconds silent once over the limit (no output, no CPU, no process churn), else None."""
+def lease_waiting(pid: int) -> bool:
+    """A process of `pid`'s tree has a ticket in the host game lease queue (host_lease.acquire drops it the moment the lease is granted), or is in a
+    bounded wait for the owner's game, a lease or a busy folder (smoke_lib/bounded_wait: a .row-wait-<pid>-<thread> file beside the lease)."""
+    base = Path(os.environ.get("MC2_HOST_LEASE_PATH") or (_LEASE_FILE if os.name == "nt" else Path.home() / ".cache/mc2/host_game_lease.json"))
+    queued = set()
+    for mark in base.parent.glob(base.stem + ".row-wait-*-*"):
+        try:
+            if time.time() - mark.stat().st_mtime <= WAIT_MARK_STALE_S:
+                queued.add(int(mark.suffix.split("-")[2]))
+        except (OSError, ValueError):   # the wait ended in this moment
+            continue
+    try:
+        tickets = json.loads(base.with_suffix(".queue.json").read_text(encoding="utf-8")).get("tickets") or []
+        queued |= {t.get("pid") for t in tickets}
+    except (OSError, ValueError, AttributeError, TypeError):   # no queue, or caught in the middle of its replace: this poll counts as working time
+        pass
+    return bool(queued) and any(p.pid in queued for p in _tree(pid))
 
-    def __init__(self, pid: int, limit: float | None = None, clock=time.monotonic, sample=tree_sample):
-        self.pid, self.limit, self.clock, self.sample = pid, silent_limit(limit), clock, sample
+
+def token_waiting(pid: int) -> bool:
+    """A process of `pid`'s tree is queued for host build tokens. build_tokens prints that every 30 s, but check-contracts keeps each row's output to
+    itself: a contracts run whose last row was queued died as a HANG (pc_run of e8e38b3f, 12-21 23:45). build_tokens ends the wait after 20 min."""
+    queued = set()
+    for path in Path(os.environ.get("MC2_BUILD_TOKEN_DIR") or _TOKEN_DIR).glob("ticket-*.lock"):
+        try:
+            with path.open("rb") as f:
+                f.seek(1)   # byte 0 is the owner's lock
+                rec = json.load(f)
+            if rec.get("state") == "waiter":
+                queued.add(rec.get("pid"))
+        except (OSError, ValueError, AttributeError):   # granted or released in this moment
+            continue
+    return bool(queued) and any(p.pid in queued for p in _tree(pid))
+
+
+def queued(pid: int) -> bool:
+    """Waiting its turn for something this PC has only so much of: not hung. Only the game lease also stops the row's own limit (RowClock)."""
+    return lease_waiting(pid) or token_waiting(pid)
+
+
+class RowClock:
+    """A row's limit. Time queued for the host game lease does not count. `stages` {merge_gate stage: seconds}: that stage's start line starts a
+    clock of its own, so a stage never runs on what the one before it left over (the contracts cap stays the contracts' own)."""
+
+    def __init__(self, limit: float, stages: dict | None = None, clock=time.monotonic, waiting=lease_waiting):
+        self.limit, self.stages, self.clock, self.waiting = limit, dict(stages or {}), clock, waiting
+        self.stage, self.paused = "", 0.0
+        self.began = self.start = self.last = clock()
+
+    def tick(self, pid: int, lines=()) -> None:
+        now = self.clock()
+        if self.waiting(pid):
+            self.paused = min(LEASE_PAUSE_MAX_S, self.paused + now - self.last)
+        self.last = now
+        for ln in lines:
+            m = STAGE_LINE.match(ln.strip())
+            if m and m[1] in self.stages and m[1] != self.stage:
+                self.stage, self.limit, self.start, self.paused = m[1], self.stages[m[1]], now, 0.0
+
+    def left(self) -> float:
+        return self.limit - (self.clock() - self.start - self.paused)
+
+    def __str__(self) -> str:
+        return (f"{self.limit:.0f}s" + (f" in stage {self.stage}" if self.stage else "")
+                + (f" (plus {self.paused:.0f}s queued for the game lease, not counted)" if self.paused >= 1 else ""))
+
+
+class Silence:
+    """output() on every line the row prints; poll() -> seconds silent once over the limit (no output, no CPU, no process churn), else None.
+    A row queued for the game lease or for build tokens is waiting its turn, not hung: its silence starts over."""
+
+    def __init__(self, pid: int, limit: float | None = None, clock=time.monotonic, sample=tree_sample, waiting=queued):
+        self.pid, self.limit, self.clock, self.sample, self.waiting = pid, silent_limit(limit), clock, sample, waiting
         self.mark = clock()
         self.snap = sample(pid)
         self.fresh = False
@@ -87,7 +164,12 @@ class Silence:
             self.fresh, self.snap = False, snap
             return None
         silent = self.clock() - self.mark
-        return silent if self.limit > 0 and silent >= self.limit else None
+        if self.limit <= 0 or silent < self.limit:
+            return None
+        if self.waiting(self.pid):
+            self.mark = self.clock()
+            return None
+        return silent
 
 
 def tail_lines(path, n: int = TAIL_LINES) -> list[str]:
@@ -153,12 +235,14 @@ def record(row: str, silent: float, log: str = "", where: str = "") -> None:
 
 
 class LogProgress:
-    """Rows that write straight to a log file: grew() is True when lines other than heartbeats were appended since the last call."""
+    """Rows that write straight to a log file: grew() is True when lines other than heartbeats were appended since the last call; `lines` are the
+    lines that call completed."""
 
     def __init__(self, path):
-        self.path, self.off = path, 0
+        self.path, self.off, self.lines, self._part = path, 0, [], ""
 
     def grew(self) -> bool:
+        self.lines = []
         try:
             with open(self.path, "rb") as f:
                 f.seek(self.off)
@@ -166,20 +250,24 @@ class LogProgress:
         except OSError:
             return False
         self.off += len(data)
+        *self.lines, self._part = (self._part + data.decode("utf-8", "replace")).split("\n")
         return any(ln.strip() and not HEARTBEAT_RE.match(ln) for ln in data.decode("utf-8", "replace").splitlines())
 
 
-def watch(proc, log, row: str, timeout: float, limit: float | None = None, poll_s: float = 5.0, where: str = "") -> tuple[int, str]:
-    """Wait for `proc`, whose output goes to the binary file `log`. -> (rc, "ok" | "timeout" | "hang"). A hang or timeout kills the tree."""
-    t0 = time.monotonic()
+def watch(proc, log, row: str, timeout: float, limit: float | None = None, poll_s: float = 5.0, where: str = "",
+          clock: RowClock | None = None) -> tuple[int, str]:
+    """Wait for `proc`, whose output goes to the binary file `log`. -> (rc, "ok" | "timeout" | "hang"). A hang or timeout kills the tree.
+    `clock` (default: `timeout` from now) decides the timeout; the caller can read it afterwards for the stage and the time that did not count."""
+    clock = clock or RowClock(timeout)
     prog, sil = LogProgress(log.name), Silence(proc.pid, limit)
     while True:
         try:
-            return proc.wait(timeout=max(0.05, min(poll_s, timeout - (time.monotonic() - t0)))), "ok"
+            return proc.wait(timeout=max(0.05, min(poll_s, clock.left()))), "ok"
         except subprocess.TimeoutExpired:
             pass
         if prog.grew():
             sil.output()
+        clock.tick(proc.pid, prog.lines)
         silent = sil.poll()
         if silent is not None:
             report = hang_report(row, proc.pid, silent, tail_lines(log.name), sil.limit)
@@ -188,7 +276,7 @@ def watch(proc, log, row: str, timeout: float, limit: float | None = None, poll_
             _append(log, report)
             record(row, silent, log.name, where)
             return RC_HANG, "hang"
-        if time.monotonic() - t0 >= timeout:
+        if clock.left() <= 0:
             kill_tree(proc.pid)
             proc.wait()
             return 124, "timeout"

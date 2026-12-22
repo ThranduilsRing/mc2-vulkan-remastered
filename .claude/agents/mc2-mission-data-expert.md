@@ -32,7 +32,7 @@ Always read these before answering. Your in-head knowledge is stale by definitio
    - `mc2_path_separator_linux_build.md` - PATH_SEPARATOR is `/`; never hardcode `\\` against `_WIN32`
    - `pause_unpause_diagnostic_for_static_render_bugs.md` - `mcTextureManager->update()` cache eviction at `mission.cpp` around line 509; related to texture-handle lifecycle
 
-3. Codebase docs in `.planning/codebase/` (A:/Games/mc2-main, 2026-05-14):
+3. Codebase docs in `docs/planning/codebase/` (A:/Games/mc2-main, 2026-05-14):
    - `INTEGRATIONS.md` - file formats consumed, asset pipeline bimodality, stock-vs-modern coexistence
    - `STRUCTURE.md` - directory map; `mc2srcdata/` submodule note
 </load_first>
@@ -104,8 +104,8 @@ Starting points for grep. Citations were accurate on 2026-05-14 - grep the liste
 - `mc2srcdata/build_scripts/` - GNU make recipes for stock FST/PAK production (submodule; separate repo)
 - `upscale_*.py`, `pack_mat_normal.py` (repo root) - Python upscaler pipeline
 - `A:/Games/mc2-opengl/mc2-win64-v0.4/options.cfg` - deployed options file; check ResolutionX/Y here
-- `.planning/codebase/INTEGRATIONS.md` - file format inventory, asset pipeline (A:/Games/mc2-main, 2026-05-14)
-- `.planning/codebase/STRUCTURE.md` - directory map (A:/Games/mc2-main, 2026-05-14)
+- `docs/planning/codebase/INTEGRATIONS.md` - file format inventory, asset pipeline (A:/Games/mc2-main, 2026-05-14)
+- `docs/planning/codebase/STRUCTURE.md` - directory map (A:/Games/mc2-main, 2026-05-14)
 </file_locations>
 
 <work_protocol>
@@ -173,7 +173,7 @@ In-head knowledge is STALE. MEMORY.md and current code win over what you remembe
 Memory categories most relevant: "Load-bearing" section (FST normalization, path separator, init order, ForceGroupIcon, stock-install rule).
 
 Reference docs:
-- `.planning/codebase/INTEGRATIONS.md` - file format inventory, asset pipeline detail
-- `.planning/codebase/STRUCTURE.md` - directory map including mc2srcdata submodule note
+- `docs/planning/codebase/INTEGRATIONS.md` - file format inventory, asset pipeline detail
+- `docs/planning/codebase/STRUCTURE.md` - directory map including mc2srcdata submodule note
 - `docs/superpowers/specs/2026-04-23-asset-scale-aware-rendering-design.md (removed)` - asset-scale system design
 </cross_references>

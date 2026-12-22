@@ -12,7 +12,7 @@ P("MC2_FRAME_PASS_STATS_EVERY", Int, 0, "gameos", "", "", passthrough | verified
 // history: docs/gate-history.md#MC2_FX_DEFS
 // FX-FORCE-SPAWN fixture (mech-fire tube)
 // history: docs/gate-history.md#MC2_FX_FORCE_SPAWN
-G("MC2_FX_FORCE_SPAWN", Enum, "", "code", "", "FX-FORCE-SPAWN v1 fixture: default-OFF. =impact: impact-decal volley.", passthrough | registry(Trace, "MC2_FX_FORCE_SPAWN", -1, false) | tokens("|0|1|2|3|4|5|6|7|8|9|loop|impact") | verified),
+G("MC2_FX_FORCE_SPAWN", Enum, "", "code", "", "FX-FORCE-SPAWN v1 fixture: default-OFF. =impact: impact-decal volley. =sN: fire bank slot N only.", passthrough | registry(Trace, "MC2_FX_FORCE_SPAWN", -1, false) | tokens("|0|1|2|3|4|5|6|7|8|9|loop|impact|s6|s7|s8|s9|s10|s11|s12|s13|s14|s15") | verified),
 L(Lead1, "MC2_FX_TRACE", Bool, false, "code", "", "", passthrough | verified),
 
 G("MC2_GATE_GPU", String, "", "harness", "", "Harness-owned box wrapper metadata; ignored by the engine.", passthrough),
@@ -58,6 +58,7 @@ L(Lead0, "MC2_HUD_IMGUI_TABS", Bool, false, "code", "", "IN-MISSION-HUD-IMGUI-SC
 // history: docs/gate-history.md#MC2_HUD_READABILITY_V1
 L(Lead0, "MC2_HUD_READABILITY_V1", Bool, false, "unclassified", "", "IN-MISSION-HUD-IMGUI-SCOPE-1 slice A: data-first HUD readability.", registry(Feature, "MC2_FEATURE_HUD_READABILITY_V1", -1, false) | verified),
 P("MC2_HUD_SCALE", Float, 0.0, "gameos", "", "", verified),  // default not derivable from the tree
+L(Lead1, "MC2_HUD_VS_XFORM", Bool, false, "vk", "", "SHADERIZE-05: HUD flush records per-call transforms instead of rewriting vertices; the present tail applies them. Off = CPU vertex passes.", verified),
 // history: docs/gate-history.md#MC2_HUD_TABS_TEST
 // history: docs/gate-history.md#MC2_HZB_BUILD
 G("MC2_HZB_BUILD", Bool, true, "post", "", "Render-only static-prop culling from same-frame Vulkan depth; exact ceil-ladder MIN footprints and per-object LOD. MC2_HZB_BUILD=0 keeps every instance.", passthrough | registry(Feature, "MC2_FEATURE_HZB_BUILD", 17, true) | verified),
@@ -98,6 +99,7 @@ P("MC2_LIGHT_CONE_SPILL", Float, 1.0, "code", "", "", passthrough | clampRange(0
 L(Lead0Kill, "MC2_LIGHT_GRID", Bool, true, "terrain", "", "LIGHT-CLUSTER-PERF-1: world-space XY light GRID over the per-frame terrain light pool.", passthrough | verified | registry(Feature, "MC2_FEATURE_LIGHT_GRID", -1, true)),
 // history: docs/gate-history.md#MC2_LIGHT_GRID_DIM
 P("MC2_LIGHT_GRID_DIM", Int, 64, "terrain", "", "LIGHT-CLUSTER-PERF-1 knob: cells per axis for the light grid (grid is DIM x DIM over the XY bbox of this frame's packed lights).", passthrough | range(2, 256) | verified | registry(Trace, "MC2_TUNE_LIGHT_GRID_DIM", -1, false)),
+P("MC2_LIGHT_LIFT", Int, 1, "props", "", "Day ambient lift on props and vehicle mech-path lighting. 0 original, 1 lift 0.20, 2 lift 0.35.", clampRange(0, 2) | verified),
 // NIGHT-LIGHT-POOLS-3: overlapping pool sums are tone-compressed instead of
 // hard-clamped (5-mech group pools no longer flat-top a saturated blob).
 // history: docs/gate-history.md#MC2_LIGHT_POOL_COMPRESS

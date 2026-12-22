@@ -114,14 +114,14 @@ TEST_CASE("shader_contract_harness/vegetation_fragment_reload_rejects_both_varia
 }
 
 TEST_CASE("shader_contract_harness/water_raw_saddle_diagonal") {
-    const auto shader = readFile(repoRoot() / "shaders/vulkan/water_geom.frag");
+    const auto shader = readFile(repoRoot() / "shaders/vulkan/water_geom.frag.slang");
     REQUIRE_FALSE(shader.empty());
     // Pin the shipping shader's rule, rather than duplicate its interpolation in a CPU mirror.
     CHECK(shader.find("abs(rawTR - rawBL) < abs(rawTL - rawBR)") != std::string::npos);
     CHECK(shader.find("rawTL = cliffRawHeight(p)") != std::string::npos);
-    CHECK(shader.find("rawTR = cliffRawHeight(p + ivec2(1, 0))") != std::string::npos);
-    CHECK(shader.find("rawBL = cliffRawHeight(p + ivec2(0, 1))") != std::string::npos);
-    CHECK(shader.find("rawBR = cliffRawHeight(p + ivec2(1, 1))") != std::string::npos);
+    CHECK(shader.find("rawTR = cliffRawHeight(p + int2(1, 0))") != std::string::npos);
+    CHECK(shader.find("rawBL = cliffRawHeight(p + int2(0, 1))") != std::string::npos);
+    CHECK(shader.find("rawBR = cliffRawHeight(p + int2(1, 1))") != std::string::npos);
     CHECK(shader.find("t.x + t.y <= 1.0") != std::string::npos);
     CHECK(mc2terrain::quadSplitsTrBl(0.0f, 1.0f, 1.0f, 0.2f));
     CHECK_FALSE(mc2terrain::quadSplitsTrBl(0.0f, 1.0f, 1.0f, 0.0f));

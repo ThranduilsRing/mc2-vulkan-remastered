@@ -200,7 +200,7 @@ class GenericAppearance : public ObjectAppearance
 		void setSimInput(const SimInput&) override { update(); }
 		virtual long render (long depthFixup = 0);
 		// WHAT: every tick-written member GenericAppearance::render reads, copied at the render extract (main, no tick in flight).
-		// WHY: the draw reads only this record; the selection overlays (bars, brackets) still read live bounds and are flagged by the audit.
+		// WHY: the draw reads only this record, the selection overlays (bars, brackets, text) included (ENGINE-ARCH-01.5 S3).
 		struct DrawRecord {
 			bool inView = false;
 			bool visible = false;
@@ -211,6 +211,7 @@ class GenericAppearance : public ObjectAppearance
 			Stuff::Vector4D screenPos;
 			bool valid = false;
 			uint32_t frame = 0;
+			OverlayRecord overlay;   // ENGINE-ARCH-01.5 S3: selection bars/brackets/text inputs
 		};
 		DrawRecord drawRecord_;
 		bool drawRecordCurrent() const;

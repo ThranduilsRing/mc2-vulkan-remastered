@@ -138,7 +138,7 @@ void
 	Check_Object(this);
 	Check_Object(stream);
 
-	MLR_I_TMesh::Save(stream);
+	MLR_I_DeT_TMesh::Save(stream);
 
 	std::vector<DWORD> smallColors;
 	int i, len = static_cast<int>(colors.size());

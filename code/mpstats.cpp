@@ -9,7 +9,7 @@ MPStats.cpp			: Implementation of the MPStats component.
 
 #include"mpstats.h"
 #include "../mclib/texture_assets.h"
-#include"../resource.h"
+#include"../res/resource.h"
 #include"missionbriefingscreen.h"
 #include"chatwindow.h"
 #include"mechbayscreen.h"
@@ -525,17 +525,8 @@ void MPStatsResultsEntry::setData(const MC2Player* data, unsigned long laurelCol
 		statics[0].setTexture( path );
 		statics[0].setUVs( 0, 0, 32, 32 );
 	}
-	else
-	{
-		TGAFileHeader*  pData = reinterpret_cast<TGAFileHeader*>(MPlayer->insigniaList[data->commanderID]);
-		if ( pData )
-		{
-			int size = pData->pixel_depth/8;
-			int ID = mc2::textures::fromPixels( reinterpret_cast<DWORD*>((pData+1)), gos_Texture_Solid, 0, pData->width, size  );
-			statics[0].setTexture( ID );
-			statics[0].setUVs( 0, 32, 32, 0 );
-		}
-	}
+	// MPlayer->insigniaList is a per-player bool flag, not a pointer to header data;
+	// when the file is missing there is nothing to draw.
 
 
 }

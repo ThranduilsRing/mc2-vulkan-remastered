@@ -145,7 +145,7 @@ def test_world_hud_markers_composite_over_water_and_grass():
     (1.0, 0.5, 60.0, 0.0),
 ], ids=["zero-strength", "fractional-strength", "band-edge", "above-band", "waterline", "horizontal-edge"])
 def test_terrain_stranded_froth(strength, height, distance, gain):
-    shader = source("shaders/vulkan/terrain_tier1.frag")
+    shader = source("shaders/vulkan/terrain_tier1.frag.slang")
     before, block = shader.split("// Stranded froth on the draining film", 1)
     # fbc842dd8 (beach sand layer, owner-accepted look) hoisted the band conditions into an enclosing swash-froth branch;
     # the froth body keeps only the strength test. The band and distance limits are pinned on that enclosing branch.
@@ -158,7 +158,7 @@ def test_terrain_stranded_froth(strength, height, distance, gain):
     condition, residual = match.groups()
     assert condition == "uT.shorelineFoamStrength > 0.0"
     final_blend = re.search(
-        r"lit = mix\(lit, vec3\(0.82, 0.84, 0.74\) \* lumR, "
+        r"lit = lerp\(lit, float3\(0.82, 0.84, 0.74\) \* lumR, "
         r"clamp\(uT.shorelineFoamStrength \* ([\d.]+) \* residual \* above, 0.0, 1.0\)\);",
         residual,
     )

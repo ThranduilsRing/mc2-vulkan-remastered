@@ -1,3 +1,4 @@
+#include "Gates/gate.h"
 #include "veg_dumps.h"
 #include "../GameOS/gameos/gos_static_prop_registry.h"
 #include "steady_ticks.h"
@@ -13,6 +14,7 @@
 #include "utils/mc2log.h"
 #include "logisticserrors.h"
 #include "footprints.h"
+#include "logistics_save_version.h"
 // Mission: the second half of the Mission::load sequence -- the managers, terrain, movement data and mission script,
 // the warriors, parts, teams and objects, the commanders, the HUD and the geometry finalize. The first half and the
 // orchestrator are in saveload.cpp.
@@ -274,6 +276,16 @@ void Mission::loadWarriorsAndPartsHeader(MissionLoadFrame& f) {
 		
 	result = missionFile.readIdULong("NumParts",numParts);
 	gosASSERT(result == NO_ERR);
+
+	// The count sizes the parts malloc and the load loop: a negative or huge value in a damaged save loads no parts.
+	{
+		const auto clamped = mc2::logistics_save::clampSavedCount(static_cast<long>(numParts), mc2::logistics_save::kMaxSavedParts);
+		if (clamped.outOfRange)
+		{
+			MC2_LOG(Core, Error, "saveload: [Parts] NumParts = {} is outside 0..{}; loading no parts", static_cast<long>(numParts), mc2::logistics_save::kMaxSavedParts);
+			numParts = 0;
+		}
+	}
 
 	//--------------------------------------------------------------------------------
 	// IMPORTANT NOTE: mission parts should always start with Part 1.
@@ -608,7 +620,9 @@ void Mission::loadInterface(MissionLoadFrame& f) {
 		STOP(("Unable to open mission screen layout %s", static_cast<const char*>(missionScreenName)));
 	
 	missionInterface->init(&missionLoader);
-	missionInterface->initMechs();
+	missionInterface->initMechs(true);	// GH-53: objects already restored their saved selection
+	if (mc2::gate::get<"MC2_CURSOR_LOG">())
+		MC2_LOG(Ui, Info, "cursor-log: quickload: selection preserved, cursor state={}", static_cast<long>(userInput->getMouseCursor()));
 	missionInterface->Load(&missionFile);
 	missionLoader.close();
 	

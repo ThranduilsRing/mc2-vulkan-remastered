@@ -49,6 +49,10 @@ inline bool sourceTextOk(const MissionSource& s) {
 }
 struct Contract { long id = 0; MissionSource source; long days = 1; };
 struct Result { bool won = false; long fees = 0; };
+// GAMEPLAY-18.9 (career C, [Career] v2): how contracts are offered. campaign = the Carver V campaign in order (career B);
+// random = any qualified mission the company has not won yet (GAMEPLAY-18.12; the owner's toggle is GAMEPLAY-18.3).
+enum class Order : long { campaign, random };
+inline constexpr long maxCompleted = 256;
 struct State {
     Phase phase = Phase::inactive;
     std::string company, location = sector[0].id;
@@ -57,13 +61,15 @@ struct State {
     std::vector<Mech> mechs;
     std::optional<Contract> contract;
     Result result;
+    Order order = Order::campaign;            // v2
+    std::vector<std::string> completed;       // v2: missions this company has won, in the order it won them
 
     bool active() const { return phase != Phase::inactive; }
     // Starts a fresh company: nothing from an earlier state leaks into it.
-    bool start(std::string name, long balance) {
+    bool start(std::string name, long balance, Order mode = Order::campaign) {
         if (phase != Phase::inactive || name.empty() || !textOk(name) || balance < 0 || balance > maxMoney) return false;
         *this = State{};
-        company = std::move(name); funds = balance; phase = Phase::board;
+        company = std::move(name); funds = balance; order = mode; phase = Phase::board;
         return true;
     }
     // Only a qualified (approved, fingerprinted) mission can be frozen into a contract.
@@ -90,12 +96,22 @@ struct State {
         result = outcome; phase = Phase::debrief;
         return true;
     }
-    bool settle(long id) {
+    // What the contract itself pays at settlement: its payout when won, less its fees. The campaign's own mission pay is NOT in it
+    // (setMissionCompleted already paid that into the logistics C-bills).
+    long settlementDelta() const {
+        if (!contract) return 0;
+        return (result.won ? contract->source.payout : 0) - result.fees;
+    }
+    // One money source (owner pick 12-17 11:34, GAMEPLAY-18.1 B decision 1): the logistics C-bills. The caller pays settlementDelta()
+    // into that ledger ONCE and passes the ledger balance after it; settle only mirrors that balance, so nothing is ever paid twice.
+    bool settle(long id, long ledgerFunds) {
         if (phase != Phase::debrief || !contract || contract->id != id) return false;
-        const std::int64_t balance = std::int64_t(funds) + (result.won ? contract->source.payout : 0) - result.fees;
         const long rep = reputation + (result.won ? 1 : -1);
-        if (balance < -maxMoney || balance > maxMoney || day > maxDay - contract->days || rep < -maxReputation || rep > maxReputation) return false;
-        funds = static_cast<long>(balance); day += contract->days;
+        if (ledgerFunds < -maxMoney || ledgerFunds > maxMoney || day > maxDay - contract->days || rep < -maxReputation || rep > maxReputation) return false;
+        const bool record = result.won && std::find(completed.begin(), completed.end(), contract->source.mission) == completed.end();
+        if (record && std::ssize(completed) >= maxCompleted) return false;
+        if (record) completed.push_back(contract->source.mission);
+        funds = ledgerFunds; day += contract->days;
         reputation = rep; phase = Phase::settled;
         return true;
     }
@@ -113,6 +129,11 @@ inline bool valid(const State& s) {
             c.source.mission.empty() || c.source.fingerprint.empty() || !sourceTextOk(c.source)) return false;
     }
     if (std::ssize(s.pilots) > maxRoster || std::ssize(s.mechs) > maxRoster) return false;
+    const long order = static_cast<long>(s.order);
+    if (order < 0 || order > 1 || std::ssize(s.completed) > maxCompleted) return false;
+    std::set<std::string_view> won;
+    for (const auto& m : s.completed)
+        if (m.empty() || !textOk(m) || !addUnique(won, std::string_view(m))) return false;
     std::set<std::string_view> pilotIds, mechIds, assigned;
     for (const auto& p : s.pilots)
         if (p.id.empty() || !textOk(p.id) || p.readyDay < 0 || p.readyDay > maxDay || !addUnique(pilotIds, std::string_view(p.id))) return false;

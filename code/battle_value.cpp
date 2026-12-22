@@ -15,13 +15,13 @@ void nonnegative(double value) {
         throw std::invalid_argument("BV requires finite nonnegative values");
 }
 void validate(const Profile& p) {
-    if (p.version != 1 && p.version != 2) throw std::invalid_argument("unsupported BV profile");
+    if (p.version < 1 || p.version > 3) throw std::invalid_argument("unsupported BV profile");
     for (double v : {p.armor, p.structure, p.defensiveEquipment, p.defenseSpeed,
                      p.jump, p.offenseSpeed, p.unsustained, p.ammoPerShot, p.ammoCap,
                      p.vehiclePerRating, p.weaponScale, p.rangeRef, p.rangeShort, p.rangeMedium, p.rangeLong, p.excess, p.ecm, p.sensorCap, p.sensorDivisor})
         nonnegative(v);
     if (p.unsustained >= 1) throw std::invalid_argument("BV heat discount must be below one");
-    if (p.version == 2 && (p.rangeRef <= 0 || p.sensorDivisor <= 0 || p.excess > 1))
+    if (p.version >= 2 && (p.rangeRef <= 0 || p.sensorDivisor <= 0 || p.excess > 1))
         throw std::invalid_argument("BV v2 range reference, sensor divisor and excess share must be sane");
 }
 } // namespace
@@ -49,6 +49,8 @@ std::optional<Profile> readProfile(std::istream& input) {
     if (version == 1)
         keys = {"BvProfile", "Armor", "Structure", "DefensiveEquipment", "DefenseSpeed", "Jump", "OffenseSpeed",
                 "Unsustained", "AmmoPerShot", "AmmoCap", "VehiclePerRating"};
+    else if (version == 3) // canon (tabletop BV2): armor/structure/equipment multipliers and the heat-overflow share
+        keys = {"BvProfile", "Armor", "Structure", "DefensiveEquipment", "ExcessValue", "VehiclePerRating"};
     else if (version == 2)
         keys = {"BvProfile", "Armor", "Structure", "DefenseSpeed", "Jump", "OffenseSpeed", "Ecm", "SensorCap",
                 "SensorDivisor", "WeaponScale", "RangeRef", "ExcessValue", "RangeShort", "RangeMedium", "RangeLong",
@@ -62,12 +64,16 @@ std::optional<Profile> readProfile(std::istream& input) {
     Profile p;
     p.version = static_cast<int>(version);
     p.armor = values.at("Armor"); p.structure = values.at("Structure");
-    p.defenseSpeed = values.at("DefenseSpeed"); p.jump = values.at("Jump");
-    p.offenseSpeed = values.at("OffenseSpeed"); p.vehiclePerRating = values.at("VehiclePerRating");
+    p.vehiclePerRating = values.at("VehiclePerRating");
+    if (version == 3) {
+        p.defensiveEquipment = values.at("DefensiveEquipment"); p.excess = values.at("ExcessValue");
+    } else {
+        p.defenseSpeed = values.at("DefenseSpeed"); p.jump = values.at("Jump"); p.offenseSpeed = values.at("OffenseSpeed");
+    }
     if (version == 1) {
         p.defensiveEquipment = values.at("DefensiveEquipment"); p.unsustained = values.at("Unsustained");
         p.ammoPerShot = values.at("AmmoPerShot"); p.ammoCap = values.at("AmmoCap");
-    } else {
+    } else if (version == 2) {
         p.ecm = values.at("Ecm"); p.sensorCap = values.at("SensorCap"); p.sensorDivisor = values.at("SensorDivisor");
         p.weaponScale = values.at("WeaponScale"); p.rangeRef = values.at("RangeRef"); p.excess = values.at("ExcessValue");
         p.rangeShort = values.at("RangeShort"); p.rangeMedium = values.at("RangeMedium"); p.rangeLong = values.at("RangeLong");
@@ -102,6 +108,36 @@ int computeV2(const Layout& layout, const Variant& variant, const Components& co
         (1 + variant.speed * p.defenseSpeed + variant.jump * p.jump) * (1 + components.ecm * p.ecm);
     return rounded(defense + offense);
 }
+
+double round2(double v) { return std::floor(v * 100 + 0.5) / 100; }
+int targetMovementModifier(double mp) { // tabletop TMM bands by movement points
+    return mp < 3 ? 0 : mp < 5 ? 1 : mp < 7 ? 2 : mp < 10 ? 3 : mp < 18 ? 4 : mp < 25 ? 5 : 6;
+}
+// Canon (Sarna BV2) arithmetic on tabletop inputs. Layout = armor / internal structure points, Variant.speed = run MP,
+// Variant.jump = jump MP, Variant.heatBudget = heat efficiency (6 + dissipation - movement heat), Weapon.rating = table BV.
+//   defense = (armor*Armor + structure*Structure + equipment*DefensiveEquipment) * (1 + TMM/10), TMM = max(run, jump+1 band)
+//   offense = sum(weapon BV) * speedFactor; weapons sorted by BV desc (heat asc on ties), cumulative heat past the
+//             efficiency keeps ExcessValue (0.5) of its BV; speedFactor = round2((1 + (run + ceil(jump/2) - 5)/10)^1.2)
+//   total   = round half up. Pure: the sort key is the whole weapon, so input order cannot change the result.
+int computeCanon(const Layout& layout, const Variant& variant, const Components& components, const Profile& p) {
+    std::vector<Weapon> weapons = components.weapons;
+    for (const auto& w : weapons) { nonnegative(w.rating); nonnegative(w.heat); }
+    std::sort(weapons.begin(), weapons.end(), [](const Weapon& a, const Weapon& b) {
+        return a.rating != b.rating ? a.rating > b.rating : a.heat < b.heat;
+    });
+    double heat = 0, offense = 0;
+    for (const auto& w : weapons) {
+        heat += w.heat;
+        offense += heat <= variant.heatBudget ? w.rating : w.rating * p.excess;
+    }
+    const double mp = variant.speed + std::ceil(variant.jump / 2);
+    const double speedFactor = round2(std::pow(std::max(0.0, 1 + (mp - 5) / 10), 1.2));
+    const int tmm = std::max(targetMovementModifier(variant.speed),
+                             variant.jump > 0 ? targetMovementModifier(variant.jump) + 1 : 0);
+    const double defense = (layout.armor * p.armor + layout.structure * p.structure +
+                            components.defensiveEquipment * p.defensiveEquipment) * (1 + tmm / 10.0);
+    return rounded(defense + offense * speedFactor);
+}
 } // namespace
 
 double weaponRating(double damage, double volley, double recycle, double maxRange, const Profile& p) {
@@ -116,6 +152,7 @@ int compute(const Layout& layout, const Variant& variant, const Components& comp
     validate(p);
     for (double v : {layout.armor, layout.structure, variant.speed, variant.jump,
                      variant.heatBudget, components.defensiveEquipment, components.ecm, components.sensor}) nonnegative(v);
+    if (p.version == 3) return computeCanon(layout, variant, components, p);
     if (p.version == 2) return computeV2(layout, variant, components, p);
     std::vector<Weapon> weapons;
     double offense = 0;

@@ -63,7 +63,7 @@ enum MissionType {
 #include <objbase.h>
 
 // ARM
-#include "../ARM/Microsoft.Xna.Arm.h"
+#include "../3rdparty/ARM/Microsoft.Xna.Arm.h"
 using namespace Microsoft::Xna::Arm;
 #include <set>
 #include "EditorResourceFallback.h"

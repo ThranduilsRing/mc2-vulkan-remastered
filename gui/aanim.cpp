@@ -33,6 +33,7 @@ aAnimation& aAnimation::operator=( const aAnimation& src )
 
 aAnimation::aAnimation( const aAnimation& src )
 {
+	infos = nullptr;
 	copyData( src );
 }
 
@@ -42,7 +43,6 @@ void aAnimation::copyData( const aAnimation& src )
 	{
 		currentTime = src.currentTime;
 		infoCount = src.infoCount;
-		infos = nullptr;
 		bLoops = src.bLoops;
 		refX = src.refX;
 		refY = src.refY;

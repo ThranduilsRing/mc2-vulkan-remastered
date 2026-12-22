@@ -70,6 +70,22 @@ def test_mac_identity_and_process_list(monkeypatch):
     assert host_os.engine_processes(exclude={42}) == []
 
 
+def test_windows_file_lock_prints_a_countdown_and_gives_up(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sys, "platform", "win32")
+    now = [0.0]
+    monkeypatch.setattr(host_os.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(host_os.time, "sleep", lambda s: now.__setitem__(0, now[0] + 5.0))
+
+    def locking(fd, mode, n):
+        raise OSError("held")
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(LK_NBLCK=1, LK_UNLCK=0, locking=locking))
+    with (tmp_path / "queue").open("a+b") as fh:
+        with pytest.raises(TimeoutError), host_os.file_lock(fh, bound_s=100.0):
+            pass
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 3 and lines[0].startswith("[wait] queue lock: held by another process; giving up in 70 s")
+
+
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
 def test_posix_queue_unlocks_on_exception(monkeypatch, tmp_path, platform):
     monkeypatch.setattr(sys, "platform", platform)

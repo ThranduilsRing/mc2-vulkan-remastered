@@ -1,5 +1,5 @@
 """Default staging roots for the disposable-install tools (mod_smoke, battery, reload_leak, sim_trace_diff, sound_smoke, tools_smoke,
-run_battle_bench). They default to G:/mc2-installs/<tool>-stage. Free-space checks run before staging.
+run_battle_bench). They default to D:/mc2-installs/<tool>-stage. Free-space checks run before staging.
 """
 import os
 import shutil

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """usage_watch - ClaudeWatch free-capacity counter and alarms (owner 12-13 22:16: "Free is free").
 
-Each watchdog tick `collect()` reads Ember (rate.log, queue dirs, runner pid), GLM (glm_usage.sh, USAGE_RAW=1) and Codex (codex_usage.sh);
+Each watchdog tick `collect()` reads openRouterFree (the free OpenRouter runner, formerly 'Ember'; rate.log, queue dirs, runner pid), GLM (glm_usage.sh, USAGE_RAW=1) and Codex (codex_usage.sh);
 the GLM/Codex calls are cached 10 min in state/usage.json. `step()` appends one row per provider window to state/usage-history.csv, writes the
 one-line state/USAGE.txt (now.py prints it) and returns the alarm Results the watchdog folds in:
-  EMBER_IDLE     runner down, or no request for 30 min under SOFT_CAP with a non-empty queue (we restart the runner once, alarm if still down)
-  EMBER_STARVED  runner up, queue empty, under 50% of SOFT_CAP, more than 6 h left in the UTC day: feed Ember
+  OPENROUTERFREE_IDLE     runner down, or no request for 30 min under SOFT_CAP with a non-empty queue (we restart the runner once, alarm if still down)
+  OPENROUTERFREE_STARVED  runner up, queue empty, under 50% of SOFT_CAP, more than 6 h left in the UTC day: feed openRouterFree
+  (owner 12-17 19:03 renamed Ember -> openRouterFree; watchdog --ack still accepts the old ember_idle/ember_starved keys)
   GLM_UNUSED / CODEX_UNUSED  weekly used% behind elapsed% of the window by more than 15 points: feed it (never alarms on a high number)
                  GLM: owner 12-13 22:20, China off-peak (50% cheaper) = our 08:00-18:00 CST: the alarm fires only in that window and the pace
                  math counts off-peak hours of the week, not wall hours
@@ -18,15 +19,20 @@ import csv
 import json
 import os
 import re
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-SOFT_CAP, HARD_CAP, AGENT_REQS = 850, 1000, 4   # mirror ember_runner.py
+SOFT_CAP, HARD_CAP, AGENT_REQS = 850, 1000, 4   # mirror openrouterfree_runner.py
+ORF_MODEL_SHORT = "glm-5.3:free"   # runner MODEL z-ai/glm-5.3:free (owner 12-16: free, never a paid model)
+ORF_PROVIDERS = ("openrouterfree", "ember")   # usage-calls.csv provider labels (old 'ember' rows stay valid)
+RUNNER_TOKENS = ("openrouterfree_runner.py", "ember_runner.py")   # cmdline scan: new name + the compat shim / pre-rename process
+EMBER_REJECTED = {"429", "529", "exc"}   # mirror openrouterfree_runner.REJECTED: rejected calls are not counted in 'sent' (owner 12-16)
 IDLE_S, STARVE_FRAC, STARVE_HOURS, BEHIND_PTS, CACHE_S, REGRACE_S = 1800, 0.5, 6.0, 15.0, 600, 180
 OFFPEAK_TZ, OFFPEAK_HOURS = timezone(timedelta(hours=-6), "CST"), (8, 18)   # owner 12-13 22:20: GLM off-peak = our daytime, 08:00-18:00 CST
 EFFORT = {"minimal": 1, "low": 2, "medium": 3, "high": 4, "max": 5}
 EFFORT_MAX_AVG = EFFORT["medium"]
-EMBER = Path(os.environ.get("MC2_EMBER_DIR", "G:/mc2-tmp/ember"))
+EMBER = Path(os.environ.get("MC2_EMBER_DIR", "D:/mc2-tmp/ember"))
 BASH = "C:/Program Files/Git/bin/bash.exe"
 GIT_USR_BIN = "C:/Program Files/Git/usr/bin"   # the ClaudeWatch service (SYSTEM) has no coreutils on PATH: `find` resolved to find.exe and codex_usage.sh timed out
 
@@ -86,12 +92,12 @@ def ember_rules(e, now):
     """e: {alive, sent, req30, queued, running}. -> ('IDLE'|'STARVED'|None, detail)."""
     q = e["queued"] + e["running"]
     if not e["alive"]:
-        return "IDLE", f"Ember runner is not running ({e['queued']} queued, {e['sent']}/{SOFT_CAP} sent today)"
+        return "IDLE", f"openRouterFree runner is not running ({e['queued']} queued, {e['sent']}/{SOFT_CAP} sent today)"
     if e["req30"] == 0 and e["sent"] < SOFT_CAP and q > 0:
-        return "IDLE", f"Ember sent 0 requests in {IDLE_S // 60} min with {q} jobs queued ({e['sent']}/{SOFT_CAP} today)"
+        return "IDLE", f"openRouterFree sent 0 requests in {IDLE_S // 60} min with {q} jobs queued ({e['sent']}/{SOFT_CAP} today)"
     hours_left = (utc_day_start(now) + 86400 - now) / 3600
     if q == 0 and e["sent"] < STARVE_FRAC * SOFT_CAP and hours_left > STARVE_HOURS:
-        return "STARVED", f"feed Ember: queue empty, {e['sent']}/{SOFT_CAP} used with {hours_left:.1f} h left in the UTC day"
+        return "STARVED", f"feed openRouterFree: queue empty, {e['sent']}/{SOFT_CAP} used with {hours_left:.1f} h left in the UTC day"
     return None, ""
 
 
@@ -135,8 +141,8 @@ def read_calls(path):
 
 
 def effort_stats(calls, now):
-    """GLM (every provider but ember) runs: today's count/mix/average effort/average minutes (CST day) and the 24 h average effort."""
-    glm = [c for c in calls if c["provider"] != "ember"]
+    """GLM (every provider but openRouterFree/codex) runs: today's count/mix/average effort/average minutes (CST day) and the 24 h average effort."""
+    glm = [c for c in calls if c["provider"] not in ORF_PROVIDERS + ("codex",)]
     day0 = datetime.fromtimestamp(now, OFFPEAK_TZ).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     today = [c for c in glm if c["t0"] >= day0]
     avg = lambda rows: (sum(EFFORT[c["variant"]] for c in rows) / len(rows)) if rows else None  # noqa: E731
@@ -164,9 +170,10 @@ def usage_line(ember, glm, codex, now, effort=None):
     parts = []
     if ember:
         alive = "runner up" if ember["alive"] else "runner DOWN"
-        parts.append(f"ember {ember['sent']}/{SOFT_CAP} today ({alive}, {ember['queued']} queued, {ember['running']} running)")
+        parts.append(f"openRouterFree {ember['sent']}/{SOFT_CAP} ({ORF_MODEL_SHORT}) today ({alive}, {ember['queued']} queued, {ember['running']} running, "
+                     f"{ember['sent']} accepted/{ember.get('attempted', ember['sent'])} attempted)")
     else:
-        parts.append("ember n/a")
+        parts.append("openRouterFree n/a")
     if glm and glm.get("week"):
         w, h = glm["week"], glm.get("five")
         _, proj, _h = pace_offpeak(w["used_pct"], w["resets_at"], w["window_s"], now)
@@ -194,10 +201,10 @@ def usage_line(ember, glm, codex, now, effort=None):
 def ember_reading(now, ember=None, pid_alive=None):
     ember = Path(ember or EMBER)
     log = Path(os.environ.get("MC2_EMBER_RATE_LOG", "A:/Games/mc2-ops/reviews/ember/rate.log"))
-    day0, sent, req30, last = utc_day_start(now), 0, 0, None
+    day0, sent, attempted, req30, last = utc_day_start(now), 0, 0, 0, None
     try:
         for ln in log.read_text(encoding="utf-8", errors="replace").splitlines()[1:]:
-            p = ln.split(",", 2)
+            p = ln.split(",", 4)
             if len(p) < 2 or p[1] != "job":
                 continue
             try:
@@ -205,8 +212,11 @@ def ember_reading(now, ember=None, pid_alive=None):
             except ValueError:
                 continue
             last = t
-            if t >= day0:
-                sent += AGENT_REQS if "mode=agent" in ln else 1
+            if t >= day0:   # 'sent' = ACCEPTED (the runner's daily count); 429/529/exc only count as attempted
+                w = AGENT_REQS if "mode=agent" in ln else 1
+                attempted += w
+                if len(p) < 4 or p[3].strip() not in EMBER_REJECTED:
+                    sent += w
             if t >= now - IDLE_S:
                 req30 += 1
     except OSError:
@@ -222,7 +232,7 @@ def ember_reading(now, ember=None, pid_alive=None):
         except OSError:
             alive = False
     count = lambda d: len(list((ember / d).glob("*.md"))) if (ember / d).is_dir() else 0  # noqa: E731
-    return {"alive": alive, "sent": sent, "req30": req30, "queued": count("queue"), "running": count("running"), "last": last}
+    return {"alive": alive, "sent": sent, "attempted": attempted, "req30": req30, "queued": count("queue"), "running": count("running"), "last": last}
 
 
 def glm_reading(run, py=None):
@@ -267,12 +277,12 @@ def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None, calls=None
         if since >= IDLE_S and spawn_runner:   # our own process: restart once, then alarm if it is still idle
             ok, txt = spawn_runner()
             cache["restart_at"] = now
-            auto.append(f"usage ember restart: {txt}")
+            auto.append(f"usage openRouterFree restart: {txt}")
             kind = None
         elif since < REGRACE_S:
             kind = None
-    results.append(("ember_idle", "ALARM" if kind == "IDLE" else None, detail))
-    results.append(("ember_starved", "ALARM" if kind == "STARVED" else None, detail))
+    results.append(("openrouterfree_idle", "ALARM" if kind == "IDLE" else None, detail))
+    results.append(("openrouterfree_starved", "ALARM" if kind == "STARVED" else None, detail))
     for name, w, chk, off in (("GLM", glm.get("week"), "glm_unused", True), ("Codex", codex if "used_pct" in codex else None, "codex_unused", False)):
         d = unused_alarm(name, w, now, offpeak=off) if w else None
         results.append((chk, "ALARM" if d else None, d or ""))
@@ -285,7 +295,7 @@ def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None, calls=None
     new = not hist.exists()
     ts = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
-    rows = [(ts, "ember", "utc-day", e["sent"], SOFT_CAP, iso(utc_day_start(now) + 86400))]
+    rows = [(ts, "openrouterfree", "utc-day", e["sent"], SOFT_CAP, iso(utc_day_start(now) + 86400))]
     for k, nm in (("five", "5h"), ("week", "weekly")):
         w = glm.get(k)
         if w:
@@ -300,10 +310,58 @@ def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None, calls=None
     return results, auto
 
 
-def spawn_ember_runner(spawn):
-    """Start ember_runner.py detached from the ops dir (the documented start: `py -3 ember_runner.py` with output to runner.out)."""
+def ember_runner_pids(self_pid=None):
+    """PIDs of live python processes whose command line contains a RUNNER_TOKENS name (cmdline scan, not the pidfile)."""
+    out = []
+    try:
+        import psutil  # noqa: PLC0415
+        # name first (cheap, no handle): only python images pay for a cmdline read, so a hung GUI process is never opened
+        import time as _t  # noqa: PLC0415
+        deadline = _t.monotonic() + 5.0   # a wedged foreign python can never hold the scan: partial result after 5 s
+        for pr in psutil.process_iter(["pid", "name"]):
+            if _t.monotonic() > deadline:
+                break
+            nm = (pr.info.get("name") or "").lower()
+            if not (nm.startswith("python") or nm.startswith("py")):
+                continue
+            try:
+                cl = " ".join(pr.cmdline() or [])
+            except (psutil.Error, OSError):
+                continue
+            if any(tok in cl for tok in RUNNER_TOKENS):
+                out.append(pr.info["pid"])
+    except ImportError:
+        import subprocess  # noqa: PLC0415
+        ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '(openrouterfree|ember)_runner\\.py' -and $_.Name -match '^py' } "
+              "| ForEach-Object { $_.ProcessId }")
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+        import console_child  # noqa: PLC0415  (windowless console children)
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], text=True, timeout=30,
+                           **console_child.child_kwargs(redirected=True, capture_output=True))
+        out = [int(x) for x in r.stdout.split() if x.isdigit()]
+    return [p for p in out if p != (self_pid or os.getpid())]
+
+
+def ember_hold(ember=None):
+    """Name of the file that forbids (re)starting the runner (STOP or DAILY_STOP present), else ''."""
+    ember = Path(ember or EMBER)
+    for n in ("STOP", "DAILY_STOP"):
+        if (ember / n).exists():
+            return n
+    return ""
+
+
+def spawn_ember_runner(spawn, procs=None, ember=None):
+    """Start openrouterfree_runner.py detached from the ops dir (the documented start: `py -3 openrouterfree_runner.py` with output to runner.out).
+    Never starts a second one: refuses when any python process has a RUNNER_TOKENS name on its command line, or STOP/DAILY_STOP exists."""
+    hold = ember_hold(ember)
+    if hold:
+        return False, f"not started: {hold} file present"
+    live = (procs or ember_runner_pids)()
+    if live:
+        return False, f"not started: openRouterFree runner already running pid {live}"
     try:
         pid = spawn()
-        return True, f"started ember_runner.py pid {pid}"
+        return True, f"started openrouterfree_runner.py pid {pid}"
     except OSError as ex:
         return False, f"launch failed: {ex}"

@@ -119,7 +119,7 @@ void Team::buildRoster (void) {
 	rosterSize = 0;
 	for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
 		MoverPtr mover = ObjectManager->getMover(i);
-		if (mover->getTeamId() == id)
+		if (mover && mover->getTeamId() == id && rosterSize < MAX_MOVERS_PER_TEAM)
 			roster[rosterSize++] = mover->getWatchID();
 	}
 	
@@ -132,7 +132,7 @@ void Team::buildRoster (void) {
 
 MoverPtr Team::getMover (long index) {
 
-	if (roster[index] > 0)
+	if (index >= 0 && index < rosterSize && roster[index] > 0)
 		return(static_cast<MoverPtr>(ObjectManager->getByWatchID(roster[index])));
 	return(nullptr);
 }
@@ -141,14 +141,22 @@ MoverPtr Team::getMover (long index) {
 
 void Team::addToRoster (MoverPtr mover) {
 
-	if (mover)
-		roster[rosterSize++] = mover->getWatchID();
+	// Callers (ABL natives, spawns) can add past capacity or twice; refuse instead of writing past roster[].
+	if (!mover || rosterSize >= MAX_MOVERS_PER_TEAM)
+		return;
+	const auto wid = mover->getWatchID();
+	for (long i = 0; i < rosterSize; i++)
+		if (roster[i] == wid)
+			return;
+	roster[rosterSize++] = wid;
 }
 
 //---------------------------------------------------------------------------
 
 void Team::removeFromRoster (MoverPtr mover) {
 
+	if (!mover)
+		return;
 	for (long i = 0; i < rosterSize; i++)
 		if (roster[i] == mover->getWatchID()) {
 			roster[i] = roster[--rosterSize];

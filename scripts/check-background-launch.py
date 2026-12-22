@@ -230,6 +230,11 @@ COMPOSITE_CAPTURE_FILES = {
         "pixels under the window rect, so the window must be on the desktop. "
         "Already launches show_window=True; NOFOCUS-FINISH-1 decoupled "
         "show_window from offscreen, so it now has to say offscreen=False too.",
+    "scripts/launch_timeline.py":
+        "RELEASE-10 launch recording: PIL.ImageGrab.grab() of the whole desktop "
+        "from spawn on (console flash, blank screen, first image, logo movie); "
+        "the owner's complaint is about what the monitor shows, so it launches "
+        "fullscreen on the real desktop (offscreen=False) under onscreen.lock.",
 }
 
 #: Calls that read the desktop composite. Matched on the AST call name, so a
@@ -350,7 +355,7 @@ def iter_py(root: Path = ROOT, use_git: bool = True):
 
 def iter_shell(root: Path = ROOT, use_git: bool = True):
     """Tracked .bat/.cmd/.ps1 launchers (RULE 9). Whole repo, not SCAN_DIRS:
-    the user-facing launchers (run-mc2.bat, run-editor.bat) live at the root."""
+    the user-facing launchers (run-mc2.bat, run-editor.bat) live in scripts/launch."""
     tracked = _tracked_files(root) if use_git else None
     if tracked is not None:
         cands = [root / t for t in sorted(tracked) if t.lower().endswith(SHELL_SUFFIXES)]
@@ -411,7 +416,10 @@ class FileScan:
                 attrs.add(node.attr)
                 if node.attr == CURSOR_WRITE_API:
                     cursor_hits.append((node.lineno, node.attr))
-            elif kind is ast.Assign:
+            if (kind is ast.Call and call_names[id(node)].rsplit(".", 1)[-1] in ("getattr", "GetProcAddress")
+                    and any(isinstance(a, ast.Constant) and a.value == CURSOR_WRITE_API for a in node.args)):
+                cursor_hits.append((node.lineno, CURSOR_WRITE_API))   # looked up by name, not spelled
+            if kind is ast.Assign:
                 for tgt in node.targets:
                     if type(tgt) is ast.Name:
                         assigns.setdefault(tgt.id, []).append(
@@ -737,6 +745,28 @@ def literal_program(node: ast.Call):
     return None
 
 
+def _local_engine_argv(tree: ast.AST, call: ast.Call, src: str) -> bool:
+    """True when the call's argv is a bare variable that the call's own function
+    assigns an engine argv (and no python/process-query argv in the same
+    function): another function's `cmd = [sys.executable, ...]` is a different
+    variable and must not cancel it."""
+    expr = _launch_argv(call)
+    if not isinstance(expr, ast.Name):
+        return False
+    fn = None
+    for cand in ast.walk(tree):
+        if isinstance(cand, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+                n is call for n in ast.walk(cand)):
+            fn = cand            # ast.walk is breadth-first: the last hit is the innermost
+    if fn is None:
+        return False
+    vals = [source_segment(src, n.value) or "" for n in ast.walk(fn)
+            if isinstance(n, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == expr.id for t in n.targets)]
+    return (bool(vals) and not any(NOT_ENGINE_ARGV.search(v) for v in vals)
+            and any(ENGINE_ARGV.search(v) for v in vals))
+
+
 def collect_sites(tree: ast.AST, scan: FileScan | None = None) -> dict:
     """What a file does that RULE 14 / RULE 15 care about (AST, not grep)."""
     out = {"nofocus": False, "direct": False, "inject": [], "image_kill": [], "os_kill": []}
@@ -905,7 +935,11 @@ def check(root: Path = ROOT, use_git: bool = True, allow=None):
                             names_engine_file and ENGINE_ARGV_LOOSE.search(v)):
                         is_engine = True
                         break
-                if is_engine and NOT_ENGINE_ARGV.search(variants[0]):
+                # A polluted combined expansion vetoes, unless one assigned argv
+                # names the engine outright: a python variant of the same
+                # variable (another function's `cmd`) must not cancel it.
+                if (is_engine and NOT_ENGINE_ARGV.search(variants[0])
+                        and not _local_engine_argv(tree, node, src)):
                     is_engine = False
 
             if is_engine:

@@ -21,7 +21,7 @@ Average cache write                0.019 s
 Average compiler                  20.465 s
 Average cache read hit             0.020 s
 Failed distributed compilations        0
-Cache location                  Local disk: "G:/mc2-build/compile-cache"
+Cache location                  Local disk: "A:/mc2-build/compile-cache"
 Base directories                a:/games/mc2-main/, a:/games/mc2-slot01/, a:/games/mc2-slot02/, a:/games/mc2-slot03/, a:/games/mc2-slot04/, a:/games/mc2-slot05/, a:/games/mc2-slot06/, a:/games/mc2-slot07/, a:/games/mc2-slot08/, a:/games/mc2-slot09/, a:/games/mc2-slot10/, a:/games/mc2-slot11/, a:/games/mc2-slot12/, e:/mc2-installs/_precheck/tree/
 Use direct/preprocessor mode?   yes
 Version (client)                0.18.0

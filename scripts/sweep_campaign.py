@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SWEEP-RUNNER-1: resolver-driven cheat-mode campaign sweep with structured emit.
 
-Usage: py -3 scripts/sweep_campaign.py <campaign_folder|stock> [secs=300] <deploy_dir> [--shots] [--salvage] [--liveness] [--out DIR]
+Usage: py -3 scripts/sweep_campaign.py <campaign_folder|stock> [secs=300] <deploy_dir> [--shots] [--salvage] [--liveness] [--out DIR] [--options-cfg FILE]
   stock    = the stock campaign (fit "campaign", no mod); the resolver is skipped.
   deploy_dir is REQUIRED; the owner v0.4 / owner-test installs are refused unless --allow-owner-install.
   --shots  = MC2_SHOT_RESULTS + MC2_DEV_SHELL: mission-start, salvage and pilot-promotion screenshots per mission, copied to --out.
@@ -21,7 +21,42 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 # MC2_SMOKE_MODE + MC2_NO_CURSOR_GRAB (set below) stop the game grabbing the pointer; nofocus.spawn refuses an exe too old to honour them.
-from smoke_lib import nofocus  # noqa: E402
+from smoke_lib import host_lease, nofocus  # noqa: E402
+
+
+class LeaseBeat:
+    """GUARD lease-hog-heartbeat 12-21 (18:46: this sweep's one long engine run held the host game lease 182 s with heartbeat_age=unknown
+    and the merge gate broke it as a hung hog): refresh our own lease record's heartbeat every HEARTBEAT_INTERVAL_S while the engine
+    runs, the way a batch holder does, so a live sweep reads as alive. Never fatal: a failed beat only means the hog rule may apply."""
+
+    def __init__(self, beat=None, clock=time.monotonic, interval=None):
+        self.beat, self.clock = beat or host_lease.heartbeat, clock
+        self.interval = host_lease.HEARTBEAT_INTERVAL_S if interval is None else interval
+        self.last = None
+
+    def __call__(self):
+        now = self.clock()
+        if self.last is None or now - self.last >= self.interval:
+            self.last = now
+            try:
+                self.beat()
+            except Exception as exc:   # noqa: BLE001 - never fail the sweep on the lease file
+                print(f"[sweep] lease heartbeat failed: {exc}", file=sys.stderr)
+
+
+def wait_beating(proc, secs, beat=None, clock=time.monotonic, poll=2.0):
+    """proc.wait(timeout=secs), heartbeating the host lease meanwhile; raises subprocess.TimeoutExpired like proc.wait."""
+    beat = beat or LeaseBeat(clock=clock)
+    deadline = clock() + secs
+    while True:
+        beat()
+        left = deadline - clock()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(getattr(proc, "args", "mc2"), secs)
+        try:
+            return proc.wait(timeout=min(poll, left))
+        except subprocess.TimeoutExpired:
+            continue
 
 def resolve(deploy, name):
     if name == "stock":
@@ -165,7 +200,9 @@ def play_campaign(exe, campaign, out_root):
             with log.open(encoding="utf-8", errors="replace") as reader:
                 deadline = time.monotonic() + 7000
                 capture_stages = {}
+                beat = LeaseBeat()
                 while proc.poll() is None and time.monotonic() < deadline:
+                    beat()
                     line = reader.readline()
                     if not line:
                         time.sleep(0.2)
@@ -282,11 +319,16 @@ def main():
         i = args.index("--out")
         out_dir = args[i + 1]
         del args[i:i + 2]
+    options_cfg = None
+    if "--options-cfg" in args:   # seed the private save dir's options.cfg (the engine reads it there), e.g. the owner's MODS selection
+        i = args.index("--options-cfg")
+        options_cfg = args[i + 1]
+        del args[i:i + 2]
     args = [a for a in args if a not in flags]
     name = args[0]
     secs = int(args[1]) if len(args) > 1 else 300
     if len(args) < 3:
-        sys.exit("sweep_campaign: deploy_dir is required (use your own G:/mc2-installs/<lane>); there is no default install")  # drive-path: ok PC path in user-facing help
+        sys.exit("sweep_campaign: deploy_dir is required (use your own D:/mc2-installs/<lane>); there is no default install")  # drive-path: ok PC path in user-facing help
     deploy = args[2]
     if re.search(r"mc2-win64-v0\.4|owner-test", deploy.replace("\\", "/")) and "--allow-owner-install" not in flags:
         sys.exit("sweep_campaign: refusing the owner install %s (pass --allow-owner-install to override)" % deploy)
@@ -331,6 +373,8 @@ def main():
     save_dir = os.path.join(deploy, f"sweep_{tag}_savegame")
     shutil.rmtree(save_dir, ignore_errors=True)
     os.makedirs(save_dir, exist_ok=True)
+    if options_cfg:
+        shutil.copyfile(options_cfg, os.path.join(save_dir, "options.cfg"))
     env["MC2_SAVE_DIR"] = save_dir
     crash_before = newest_crash(deploy)
     shot_dir = os.path.join(deploy, "dev_shell_out")
@@ -338,7 +382,7 @@ def main():
     with open(outp, "w") as fo, open(errp, "w") as fe:
         p = nofocus.spawn([exe], cwd=deploy, stdout=fo, stderr=fe, env=env)
         try:
-            p.wait(timeout=secs)
+            wait_beating(p, secs)
             exited = True
         except subprocess.TimeoutExpired:
             p.kill(); exited = False

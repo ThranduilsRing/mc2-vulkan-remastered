@@ -76,13 +76,13 @@ def test_decal_build_is_measured_outside_unchanged_parent_and_wait_is_separate()
 
 
 def test_audio_distinguishes_open_from_wav_without_logging_asset_paths():
-    src = between(source("gameos_sound.cpp"), 'ZoneScopedN("Audio.Stream.LoadFile")', 'gosASSERT(res_type == gosAudio_UserMemory)')
+    src = between(source("gameos_sound.cpp"), 'ZoneScopedN("Audio.Stream.LoadFile")', 'gosASSERT(kind == gosAudio_UserMemory)')
     assert 'Audio.Stream.LoadFile.MusicOpen' in src
     # WAV read, decode and format conversion run on the worker (wav_worker.h); Main keeps only the buffer copy.
     assert 'Audio.Stream.LoadFile.Copy' in source("gameos_sound.cpp")
     worker = source("wav_worker.h")
     assert 'Audio.Stream.LoadFile.Read' in worker and 'Audio.Stream.LoadFile.Decode' in worker
-    assert 'ZoneText(file_name, std::min<size_t>(std::strlen(file_name), 192))' in src
+    assert 'ZoneText(file, std::min<size_t>(std::strlen(file), 192))' in src
 
 
 def test_periodic_work_has_attribution_outside_element_loops():

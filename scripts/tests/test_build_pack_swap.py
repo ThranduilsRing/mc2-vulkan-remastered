@@ -77,3 +77,47 @@ def test_swap_rename_failure_restores(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         bp.swap_dir(new, out)
     assert (out / "sentinel.txt").read_text() == "old"
+
+
+def _check(tmp_path, monkeypatch, capsys, mutate):
+    """Run --check where the rebuild equals the recorded report; mutate edits the installed tree."""
+    out = tmp_path / "mod"
+
+    def populate(d):
+        (d / "content").mkdir(parents=True)
+        (d / "data" / "tgl").mkdir(parents=True)
+        (d / "data" / "tgl" / "a.glb").write_bytes(b"glb")
+        (d / "mod.json").write_text("{}")
+        (d / "content" / "report.json").write_text('{"generated": {}, "assets": {}}')
+    populate(out)
+
+    def fake(args, dest):
+        populate(dest)
+        return {"generated": {}, "assets": {}}
+    monkeypatch.setattr(bp, "build", fake)
+    monkeypatch.setattr(sys, "argv", ["build_pack", "--install", str(tmp_path), "--out", str(out),
+                                      "--bundles", str(tmp_path), "--check"])
+    mutate(out)
+    rc = bp.main()
+    return rc, capsys.readouterr().out
+
+
+def test_check_clean_is_reproducible(tmp_path, monkeypatch, capsys):
+    rc, out = _check(tmp_path, monkeypatch, capsys, lambda o: None)
+    assert rc == 0 and "reproducible" in out
+
+
+@pytest.mark.parametrize("what", ["corrupt", "delete", "extra", "mod_json"])
+def test_check_hashes_installed_bytes(tmp_path, monkeypatch, capsys, what):
+    def mutate(o):
+        g = o / "data" / "tgl" / "a.glb"
+        if what == "corrupt":
+            g.write_bytes(b"bad")
+        elif what == "delete":
+            g.unlink()
+        elif what == "extra":
+            (o / "data" / "tgl" / "extra.glb").write_bytes(b"x")
+        else:
+            (o / "mod.json").write_text('{"v":2}')
+    rc, out = _check(tmp_path, monkeypatch, capsys, mutate)
+    assert rc != 0 and "DIFFERS" in out

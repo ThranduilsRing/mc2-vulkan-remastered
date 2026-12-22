@@ -4,6 +4,8 @@
 #include "mc2fmt.h"
 #include "net/runtime.h"
 #include "sim_speed.h"
+#include "radio_captions.h"
+#include "Gates/preferences_values.h"
 #include "static_prop_prewarm.h"
 #include "../GameOS/gameos/gos_visual_capture.h"
 #include "../GameOS/gameos/ui_texture.h"
@@ -100,6 +102,30 @@ void ControlGui::setActiveHudTab( int index, const char* via )
 	mc2::fmt::print_err("[HUD-TABS v1] dispatch tab '{}' (index {:d}, via {})\n", mc2::fmt::safe(t->id), mc2::fmt::as_i32(index), mc2::fmt::safe(via));
 }
 
+// ACCESS-01: the radio caption on screen, "Pilot: line" in white on a dark box above the bottom HUD block. Speech plays in
+// real time whatever the game speed, so the line times out on the wall clock (mc2::captions::tick, run from GameSoundSystem::update). Captions OFF (the default): the queue is
+// cleared and nothing is drawn.
+void ControlGui::renderCaptions()
+{
+	auto& queue = mc2::captions::hudQueue();
+	if (!mc2::options::runtimePreferences().captions)
+	{
+		if (queue.current()) queue.clear();
+		return;
+	}
+	const auto* line = queue.current();
+	if (!line || !drawGUIOn || gos::visual_capture::cleanFrame()) return;
+	const std::string text = mc2::captions::label(*line);
+	ImFont* font = ImGui::GetFont();
+	const float px = ImGui::GetFontSize() * 1.25f;
+	const ImVec2 ext = font->CalcTextSizeA(px, FLT_MAX, 0.f, text.c_str());
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	const auto box = mc2::captions::captionBox(screen.x, screen.y, ext.x, ext.y);
+	auto* draw = ImGui::GetForegroundDrawList();
+	draw->AddRectFilled(ImVec2(box.x0, box.y0), ImVec2(box.x1, box.y1), IM_COL32(0, 0, 0, 190), 4.f);
+	draw->AddText(font, px, ImVec2(box.x0 + mc2::captions::kPad, box.y0 + mc2::captions::kPad), IM_COL32(255, 255, 255, 255), text.c_str());
+}
+
 void ControlGui::renderSimSpeedButton()
 {
 	// Clean screenshots suppress the legacy HUD batch, not ImGui windows.
@@ -129,7 +155,7 @@ void ControlGui::renderSimSpeedButton()
 	{
 		const float speed = simSpeedGetMultiplier();
 		const bool down = ImGui::GetIO().KeyShift || ImGui::IsItemClicked(ImGuiMouseButton_Right);
-		const float next = mc2::sim::speedCycle(speed, down, disabled);
+		const float next = mc2::sim::speedCycle(speed, down, disabled, mc2::options::runtimePreferences().slowSpeeds);
 		simSpeedSetMultiplier(next);
 	}
 	auto* draw = ImGui::GetWindowDrawList();

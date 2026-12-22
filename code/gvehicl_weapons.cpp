@@ -9,6 +9,7 @@
 #include "component_rules.h"
 #include "mc2fmt.h"
 #include "net/runtime.h"
+#include "pilot_targeting.h"
 
 
 
@@ -500,7 +501,9 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(getWatchID(), scenarioTime);
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(getWatchID(), scenarioTime);
+		});
 	}
 
 	float entryAngle = 0.0;
@@ -512,6 +515,11 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 	long range;
 	long attackChance = static_cast<long>(calcAttackChance(target, aimLocation, targetTime, weaponIndex, 0.0, &range, targetPoint));
 	long hitRoll = RandomNumber(100);
+	// OWNER-FB-1218: a missile rack rolls each missile on its own (rack-1 extra sim draws). The salvo is a hit when any missile hits;
+	// the shot's roll is rewritten so the stock hit/miss branches below follow that outcome.
+	const auto salvo = WeaponBolt::rollMissileSalvo(inventory[weaponIndex].masterID, hitRoll, attackChance);
+	if (salvo) hitRoll = salvo->hits > 0 ? 0 : (attackChance > 0 ? attackChance : 1);
+	WeaponBolt::setSalvoPlan(salvo ? std::optional<long>(salvo->hits) : std::nullopt);
 	if (target && (target->getTeamId() == TEAM2))
 		pilot->incNumSkillUses(COMBAT_STAT_MISSION, MWS_GUNNERY);
 
@@ -602,7 +610,7 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 							 hitLocation,
 							 entryAngle);
 	
-			dmgDone = curShotInfo.damage;
+			dmgDone = salvo ? curShotInfo.damage * static_cast<float>(salvo->hits) / static_cast<float>(salvo->rack) : curShotInfo.damage;
 
 			if (MPlayer && MPlayer->isServer()) {
 				WeaponFireChunk chunk;
@@ -856,10 +864,8 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 						}
 					else
 					{
-						if (canSeeHit)		//miss location is in LOS.  Hit the ground
-							weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
-						else if (target)	//Miss location is NOT in LOS.  Hit Target with ZERO damage!!!
-							weaponFX->connect(this,target,&curShotInfo,sourceHotSpot);
+						// Miss point in LOS: full shot on the ground. All four out of sight: zero damage on the last candidate, never the target.
+						weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
 					}
 
 					printFireWeaponDebugInfo(target, &positionOffset, attackChance, aimLocation, hitRoll, &curShotInfo);
@@ -1145,8 +1151,10 @@ long GroundVehicle::handleWeaponFire (long weaponIndex,
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(getWatchID(), scenarioTime);
-		targetPilot->triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(getWatchID(), scenarioTime);
+			pilot.triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		});
 	}
 
 	if (getGroup())

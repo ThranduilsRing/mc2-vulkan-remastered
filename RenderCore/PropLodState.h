@@ -118,13 +118,26 @@ inline float propLodProjectedDistance(const float* m, StaticPropOrigin renderOri
 // Triangle budget for a tree chain: at projected distance d one world unit covers 1080/d pixels (the 2160p reference above), so a chain
 // whose silhouette spans `area` square world units covers area*(1080/d)^2 pixels. LOD k-1 is drawn only while it has at most one
 // triangle per covered pixel: the switch to LOD k moves in to that distance, never out past the authored one, and stays increasing.
-inline void propLodApplyTriangleBudget(std::span<float> dist, std::span<const uint64_t> tris, float area) {
+// pxPerTri > 1 allows that many pixels per triangle, so the switch to the next level comes nearer (1 = unchanged).
+inline void propLodApplyTriangleBudget(std::span<float> dist, std::span<const uint64_t> tris, float area, float pxPerTri = 1.0f) {
     if (!(area > 0.0f)) return;
+    if (!(pxPerTri >= 1.0f)) pxPerTri = 1.0f;
     for (size_t k = 1; k < dist.size() && k < tris.size(); ++k) {
         if (dist[k] <= 0.0f || tris[k - 1] == 0) continue;
-        const float budget = 1080.0f * std::sqrt(area / static_cast<float>(tris[k - 1]));
+        const float budget = 1080.0f * std::sqrt(area / (static_cast<float>(tris[k - 1]) * pxPerTri));
         dist[k] = (std::min)(dist[k], (std::max)(budget, dist[k - 1] * 1.01f));
     }
+}
+
+// Tunable: cap the LOD0 -> LOD1 switch at `cap` (projected 2160p-reference distance; 0 or less = unchanged). Farther levels are touched only when the cap
+// actually moved the first switch; then they stay increasing (each at least 1% past the one before), so the chain is never cut by the cap.
+inline void propLodCapFirstSwitch(std::span<float> dist, float cap) {
+    if (!(cap > 0.0f) || dist.size() < 2 || !(dist[1] > 0.0f)) return;
+    const float capped = (std::min)(dist[1], (std::max)(cap, dist[0] * 1.01f));
+    if (capped == dist[1]) return;
+    dist[1] = capped;
+    for (size_t k = 2; k < dist.size(); ++k)
+        if (dist[k] > 0.0f) dist[k] = (std::max)(dist[k], dist[k - 1] * 1.01f);
 }
 
 // One hysteresis step: advance `lod` for camera distance d with a +-band so an instance never flickers at a boundary.

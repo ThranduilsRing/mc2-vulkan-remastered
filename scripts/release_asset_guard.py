@@ -32,7 +32,7 @@ KNOWN_STRAY_PAK_ENTRIES = frozenset({
     ("paks/shared-16.mc2pak", "data/art/mc2x_mm_wrc_old.tga"),
 })
 # Frozen published-zip contents: mc2-campaigns-pt2.zip and mc2-base-pt2.zip of 0.1.2 rc4 (sha256 in
-# G:/mc2-releases/vulkan-0.1.2-rc4/SHA256SUMS.txt) carry these strays and are reused byte for byte. Exact paths, no globs.
+# E:/mc2-live/releases/vulkan-0.1.2-rc4/SHA256SUMS.txt) carry these strays and are reused byte for byte. Exact paths, no globs.
 PUBLISHED_012_STRAYS_CAMPAIGNS_PT2 = frozenset({
     "mods/carver-v-marik-intervention-4d783818/data/missions/acb_carver_12.fit.old",
     "mods/carver-v-marik-intervention-4d783818/data/missions/acb_carver_12.pak.old",
@@ -85,6 +85,8 @@ MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 MACHO_ALLOWED = {"mc2", "crashpad_handler"}
 TOKENS = tuple(b"chr" + name for name in (b"TxrMech_", b"PrfMech_", b"MatMech_"))
 NODES = (b"j_" + b"COCKPIT", b"atlas_" + b"moveCore")
+# PRECOOK-03 MC2PSKN1 rig blob (mclib/skin_rig.h kMagic): cooked from MW5/BT2018 GLBs, so it never ships.
+RIG_BLOB_MAGIC = b"MC2PSKN1"
 MW5_GENERATOR = b"tools/" + b"mw5_mechs"
 MW5_NODES = (b"Torso_" + b"Twist", b"Foot0" + b"_", b"Weld" + b"Target_", b"_DM" + b"0")
 PAK_MAGIC = struct.pack("<I", 0x5A6F12E1)
@@ -107,6 +109,7 @@ NAME_PATTERNS = (
     "*.psk", "*.pskx", "*.psa", "*.uemodel", "*.ueanim",
     "umodel*", "fmodel*", "cue4parse*", "oo2core*", "oodle*", "weapon_mech_*",
     "*_skm.*", "*_msk.*", "*_mti.*", "timberwolf_*", "tbr_*",
+    "cockpit_interior*",
 )
 
 
@@ -324,6 +327,8 @@ def _inspect(name: str, stream, *, reject_archives: bool = False, pak: str | Non
             mc2_packet = chunk.startswith(MC2_PACKET_MAGIC)
             if reject_archives and chunk.startswith(ARCHIVE_MAGICS):
                 return [f"{name}: nested archive not allowed in release payload"]
+            if chunk.startswith(RIG_BLOB_MAGIC):
+                reasons.add("MW5/BT2018-derived rig blob (MC2PSKN1)")
             if chunk.startswith(MAGICS):
                 reasons.add("Unity/FBX binary magic")
             if chunk.startswith(UNREAL_MAGICS):

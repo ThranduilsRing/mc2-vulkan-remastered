@@ -25,9 +25,13 @@ def test_run_fake_pass(tmp_path):
     assert result.summary.smoke_summary_result == "pass"
     assert not result.killed_by_timeout
 
-def test_run_fake_timeout(tmp_path):
+def test_run_fake_timeout(tmp_path, monkeypatch):
     # Use a second fixture script that hangs regardless of --duration, so the
     # runner's walltime cap is what trips. duration=1 grace=0 ⇒ cap=1s total.
+    # The stop rule's load-tolerant limits (owner 12-17: 300 s idle / 150 s play grace) are shrunk so the fake hang is killed fast.
+    import functools
+    from scripts.smoke_lib import stall
+    monkeypatch.setattr(stall, "walltime_exceeded", functools.partial(stall.walltime_exceeded, load_idle_s=5, play_grace=5, hard_cap=60))
     cfg = RunConfig(
         exe=[sys.executable, str(FIX / "fake_mc2_hang.py")],
         profile="stock", stem="mc2_05", duration=1,

@@ -11,6 +11,7 @@
 #include "visual_tuning_profile.h"
 #include "vk_dynamic_rendering.h"
 #include "vk_gpu_profile.h"
+#include "vk_pipeline_warm.h"
 #include "terrain_field_store.h"
 
 #include <algorithm>
@@ -114,13 +115,12 @@ bool clearToGeneral(TerrainIsland* s, TerrainCache& c) {
     return true;
 }
 
-bool buildBakePipeline(TerrainIsland* s, TerrainCache& c) {
-    c.bakeVert = load_spv(s->device, spv_dir() + "terrain_cache_bake.vert.spv");
-    if (!c.bakeVert || !s->frag) return false;
+// The bake and its startup recipe use the same specialization and two cache attachment formats.
+auto withBakePipeline(VkShaderModule vert, VkShaderModule frag, VkPipelineLayout layout, const auto& use) {
     VkPipelineShaderStageCreateInfo stages[2]{};
     for (auto& st : stages) { st.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; st.pName = "main"; }
-    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = c.bakeVert.get();
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = s->frag.get();
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = vert;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = frag;
     const int32_t bake = 2;
     const VkSpecializationMapEntry entry{35, 0, sizeof(bake)};
     const VkSpecializationInfo spec{1, &entry, sizeof(bake), &bake};
@@ -149,15 +149,30 @@ bool buildBakePipeline(TerrainIsland* s, TerrainCache& c) {
     gp.stageCount = 2; gp.pStages = stages;
     gp.pVertexInputState = &vin; gp.pInputAssemblyState = &ia; gp.pViewportState = &vps; gp.pRasterizationState = &rs;
     gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds; gp.pColorBlendState = &cbs; gp.pDynamicState = &dsci;
-    gp.layout = s->playout.get();
-    return mc2vk::create(c.bakePipe, s->device, [&](auto* h) {
-        return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h, mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo());
+    gp.layout = layout;
+    return use(gp);
+}
+
+bool buildBakePipeline(TerrainIsland* s, TerrainCache& c) {
+    c.bakeVert = load_spv(s->device, spv_dir() + "terrain_cache_bake.vert.spv");
+    if (!c.bakeVert || !s->frag) return false;
+    return withBakePipeline(c.bakeVert.get(), s->frag.get(), s->playout.get(), [&](const VkGraphicsPipelineCreateInfo& gp) {
+        return mc2vk::create(c.bakePipe, s->device, [&](auto* h) {
+            return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h, mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo());
+        });
     });
 }
 
 }  // namespace
 
-bool terrainCacheSupported(VkPhysicalDevice phys) {
+mc2vk::warm::EntryPtr describeTerrainCacheBake(VkShaderModule vert, VkShaderModule frag,
+        VkPipelineLayout layout, const mc2vk::warm::ShaderFn& shaders) {
+    return withBakePipeline(vert, frag, layout, [&](const VkGraphicsPipelineCreateInfo& gp) {
+        return mc2vk::warm::captureGraphics(gp, shaders);
+    });
+}
+
+bool terrainCacheDeviceEligible(VkPhysicalDevice phys) {
     if (!phys || !terrainCacheMode()) return false;
     VkFormatProperties fmt{};
     vkGetPhysicalDeviceFormatProperties(phys, kFormat, &fmt);
@@ -171,6 +186,11 @@ bool terrainCacheSupported(VkPhysicalDevice phys) {
         image.maxExtent.width < kSide || image.maxExtent.height < kSide ||
         image.maxMipLevels < kMips || image.maxArrayLayers < kLevels) return false;
 
+    return true;
+}
+
+bool terrainCacheSupported(VkPhysicalDevice phys) {
+    if (!terrainCacheDeviceEligible(phys)) return false;
     uint64_t budget, usage, allocated;
     constexpr uint64_t reserve = 512ull << 20;   // two 4096-square RGBA8 arrays with five mips
     return mc2vk::getOrCreateEngineVulkanContext().deviceLocalMemory(budget, usage, allocated) &&
@@ -260,7 +280,7 @@ TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed&
         for (auto& level : c->slots) for (auto& row : level) for (auto& slot : row) slot = Slot{};
         c->hardKey = hard.v;
         c->texel[0] = std::clamp(static_cast<int>(mc2::gate::get<"MC2_TERRAIN_CACHE_TEXEL">()), 12, 400) / 100.0f;
-        c->texel[1] = c->texel[0] * 4.0f;
+        c->texel[1] = c->texel[0] * static_cast<float>(std::clamp(static_cast<int>(mc2::gate::get<"MC2_TERRAIN_CACHE_L1_MUL">()), 1, 8));
         c->texel[2] = std::max(c->texel[1], 2.0f * u.halfMap / static_cast<float>(kSide - 16));
     }
     if (flush || soft.v != c->inputKey) {
@@ -346,6 +366,7 @@ TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed&
         info.level[l][1] = 1.0f / (c->texel[l] * kSide);
         info.level[l][2] = l == 0 ? c->texel[l] * 192.0f : c->texel[l] * 128.0f;
         info.level[l][3] = static_cast<float>(mc2::gate::get<"MC2_TERRAIN_CACHE_DETAIL">());
+        if (l == 1) info.level[l][3] = static_cast<float>(mc2::gate::get<"MC2_TERRAIN_CACHE_LIVE_REACH">());   // shader: live detail reach (see terrain_tier1_baked.frag.slang)
         if (any) {   // world space: x as is, y negated (min/max swap), shrunk by a filter border
             const float border = c->texel[l] * 16.0f;
             info.rect[l][0] = x0 * tileWu + border; info.rect[l][2] = x1 * tileWu - border;

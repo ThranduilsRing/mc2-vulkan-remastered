@@ -1,4 +1,5 @@
 #include "vk_pipeline_warm.h"
+#include "vk_pipeline_warm_checks.h"
 #include "Gates/gate.h"
 #include "Platform/Thread.hpp"
 #include "diagnostic_trace.h"
@@ -8,6 +9,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -176,6 +178,45 @@ void EntryDeleter::operator()(Entry* e) const { delete e; }
 uint64_t keyOf(const Entry& e) { return e.key; }
 
 namespace {
+// The archive keeps the Vulkan struct layout for manifest compatibility. Strip padding from
+// captured state so equivalent descriptors from different call sites always have the same key.
+void clearPaddingBetween(auto& object, const auto& left, const auto& right) {
+    auto* bytes = reinterpret_cast<unsigned char*>(&object);
+    const auto begin = static_cast<size_t>(reinterpret_cast<const unsigned char*>(&left) - bytes) + sizeof(left);
+    const auto end = static_cast<size_t>(reinterpret_cast<const unsigned char*>(&right) - bytes);
+    std::memset(bytes + begin, 0, end - begin);
+}
+
+void clearTrailingPadding(auto& object, const auto& last) {
+    auto* bytes = reinterpret_cast<unsigned char*>(&object);
+    const auto begin = static_cast<size_t>(reinterpret_cast<const unsigned char*>(&last) - bytes) + sizeof(last);
+    std::memset(bytes + begin, 0, sizeof(object) - begin);
+}
+
+void normalizeGraphicsState(Entry& e) {
+    clearPaddingBetween(e.vi, e.vi.sType, e.vi.pNext);
+    clearPaddingBetween(e.vi, e.vi.vertexAttributeDescriptionCount, e.vi.pVertexAttributeDescriptions);
+    clearPaddingBetween(e.ia, e.ia.sType, e.ia.pNext);
+    clearTrailingPadding(e.ia, e.ia.primitiveRestartEnable);
+    clearPaddingBetween(e.tess, e.tess.sType, e.tess.pNext);
+    clearTrailingPadding(e.tess, e.tess.patchControlPoints);
+    clearPaddingBetween(e.vp, e.vp.sType, e.vp.pNext);
+    clearPaddingBetween(e.vp, e.vp.scissorCount, e.vp.pScissors);
+    clearPaddingBetween(e.rs, e.rs.sType, e.rs.pNext);
+    clearTrailingPadding(e.rs, e.rs.lineWidth);
+    clearPaddingBetween(e.ms, e.ms.sType, e.ms.pNext);
+    clearPaddingBetween(e.ms, e.ms.minSampleShading, e.ms.pSampleMask);
+    clearTrailingPadding(e.ms, e.ms.alphaToOneEnable);
+    clearPaddingBetween(e.ds, e.ds.sType, e.ds.pNext);
+    clearTrailingPadding(e.ds, e.ds.maxDepthBounds);
+    clearPaddingBetween(e.blend, e.blend.sType, e.blend.pNext);
+    clearPaddingBetween(e.blend, e.blend.attachmentCount, e.blend.pAttachments);
+    clearPaddingBetween(e.dyn, e.dyn.sType, e.dyn.pNext);
+    clearPaddingBetween(e.dyn, e.dyn.dynamicStateCount, e.dyn.pDynamicStates);
+    clearPaddingBetween(e.rendering, e.rendering.sType, e.rendering.pNext);
+    clearPaddingBetween(e.rendering, e.rendering.colorAttachmentCount, e.rendering.pColorAttachmentFormats);
+}
+
 struct Capture {
     const ShaderFn& shaders; Entry& e; bool ok = true;
     void stage(const VkPipelineShaderStageCreateInfo& s) {
@@ -222,7 +263,12 @@ EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& in, const ShaderFn&
     if (in.pNext) {
         const auto* base = static_cast<const VkBaseInStructure*>(in.pNext);
         if (base->sType == VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO && !base->pNext) {
-            e.rendering = *static_cast<const VkPipelineRenderingCreateInfo*>(in.pNext); e.has |= H_RENDER;
+            const auto& src = *static_cast<const VkPipelineRenderingCreateInfo*>(in.pNext);
+            std::memset(&e.rendering, 0, sizeof e.rendering);   // field by field: a struct copy carries the source's padding bytes, which the key hashes
+            e.rendering.sType = src.sType; e.rendering.viewMask = src.viewMask; e.rendering.colorAttachmentCount = src.colorAttachmentCount;
+            e.rendering.pColorAttachmentFormats = src.pColorAttachmentFormats;
+            e.rendering.depthAttachmentFormat = src.depthAttachmentFormat; e.rendering.stencilAttachmentFormat = src.stencilAttachmentFormat;
+            e.has |= H_RENDER;
             if (e.rendering.colorAttachmentCount) e.formats.assign(e.rendering.pColorAttachmentFormats, e.rendering.pColorAttachmentFormats + e.rendering.colorAttachmentCount);
             e.rendering.pColorAttachmentFormats = nullptr;
         } else return nullptr;
@@ -249,6 +295,7 @@ EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& in, const ShaderFn&
         if (e.dyn.dynamicStateCount) e.dynamics.assign(e.dyn.pDynamicStates, e.dyn.pDynamicStates + e.dyn.dynamicStateCount);
         e.dyn.pDynamicStates = nullptr; }
     if (!c.ok) return nullptr;
+    normalizeGraphicsState(e);
     e.finish(); return p;
 }
 EntryPtr captureCompute(const VkComputePipelineCreateInfo& in, const ShaderFn& shaders) {
@@ -262,12 +309,14 @@ EntryPtr captureCompute(const VkComputePipelineCreateInfo& in, const ShaderFn& s
 
 namespace {
 // ---- session + manifest + workers ----
-struct Job { std::unique_ptr<Entry> e; int state = 0; bool stale = false; int island = -1; };   // island >= 0: described by the pipeline registry (not from a manifest)   // 0 pending, 1 in flight, 2 done or claimed by the main thread
+struct Job { std::unique_ptr<Entry> e; int state = 0; bool stale = false; int island = -1; std::string variant{}; bool recorded = false; };   // island >= 0: described by the pipeline registry (not from a manifest)   // 0 pending, 1 in flight, 2 done or claimed by the main thread
 struct Pool {
     std::mutex m; std::condition_variable cv;
     VkDevice dev = VK_NULL_HANDLE; VkPipelineCache cache = VK_NULL_HANDLE;
     std::filesystem::path path; uint64_t buildId = 0; bool running = false, stopping = false;
-    std::vector<Job> jobs; std::unordered_map<uint64_t, size_t> byKey; size_t next = 0;
+    bool awaitingScene = false;
+    std::deque<Job> jobs;   // publishing scene recipes cannot invalidate a worker or claim's Job reference
+    std::unordered_map<uint64_t, size_t> byKey; size_t next = 0;
     std::vector<std::thread> threads; Stats st;
     std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
     // This run: key -> entry, with the order pipelines were first bound.
@@ -285,23 +334,18 @@ struct Device {
     VkSubgroupFeatureFlags subgroupOps = 0; VkShaderStageFlags subgroupStages = 0;
 };
 Device& device() { static auto* d = new Device; return *d; }
-struct SpvReq { std::vector<uint32_t> caps; std::vector<std::string> exts; };
-SpvReq scanSpv(const std::vector<uint32_t>& w) {
-    SpvReq r; size_t i = 5;
-    while (i < w.size()) {
-        const uint32_t op = w[i] & 0xffff, n = w[i] >> 16; if (!n || i + n > w.size()) break;
-        if (op == 17) r.caps.push_back(w[i + 1]);
-        else if (op == 10) r.exts.emplace_back(reinterpret_cast<const char*>(&w[i + 1]), strnlen(reinterpret_cast<const char*>(&w[i + 1]), (n - 1) * 4));
-        else if (op == 14) break;   // OpMemoryModel ends the capability header
-        i += n;
-    }
-    return r;
+// The stage list shape a replay indexes (checked for every recipe, also one this device recorded: the file is still just bytes).
+const char* structuralProblem(const Entry& e) {
+    std::vector<uint32_t> st; st.reserve(e.stages.size());
+    for (auto& s : e.stages) st.push_back(static_cast<uint32_t>(s.stage));
+    return stageShapeProblem(e.compute, st);
 }
 // nullptr when the device can run the recipe, else the reason (fail closed: anything not recognised is a reason).
 const char* validate(const Entry& e) {
     const Device& d = device(); const DeviceCaps& c = d.caps;
     if (e.flags != 0) return "pipeline_flags";
     if (e.has & H_TESS) return "tessellation";
+    if (const auto bad = structuralProblem(e)) return bad;
     VkShaderStageFlags stagesSeen = 0;
     for (auto& st : e.stages) {
         if (st.stage != VK_SHADER_STAGE_VERTEX_BIT && st.stage != VK_SHADER_STAGE_FRAGMENT_BIT && st.stage != VK_SHADER_STAGE_COMPUTE_BIT) return "stage";
@@ -309,6 +353,7 @@ const char* validate(const Entry& e) {
         std::shared_ptr<const std::vector<uint32_t>> code;
         { auto& s = store(); std::lock_guard l(s.m); const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) return "missing_spirv"; code = std::get<1>(*it); }
         const SpvReq rq = scanSpv(*code);
+        if (!rq.ok) return "spv_malformed";
         for (const uint32_t cap : rq.caps) switch (cap) {
             case 1: case 49: case 50: break;   // Shader, ImageQuery, DerivativeControl
             case 61: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BASIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
@@ -432,6 +477,7 @@ bool replay(Pool& p, const Entry& e) {
         ci.pushConstantRangeCount = static_cast<uint32_t>(e.layout.push.size()); ci.pPushConstantRanges = e.layout.push.data();
         ok = origCreateLayout(p.dev, &ci, nullptr, &pl) == VK_SUCCESS;
     }
+    if (e.compute && stages.size() != 1) ok = false;   // a compute recipe is one stage (never index an empty list)
     if (ok && e.compute) {
         VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO}; ci.flags = e.flags; ci.stage = stages[0]; ci.layout = pl;
         ok = vkCreateComputePipelines(p.dev, p.cache, 1, &ci, nullptr, &pipe) == VK_SUCCESS;
@@ -485,13 +531,19 @@ void workerMain() {
     mc2::platform::BelowNormalThreadPriority();   // on a few-core CPU the main thread's loading work wins
     for (;;) {
         Job* job = nullptr;
+        size_t jobCount = 0;
         {   std::unique_lock l(p.m);
-            while (!p.stopping && p.next < p.jobs.size() && p.jobs[p.next].state != 0) ++p.next;
+            p.cv.wait(l, [&] {
+                while (p.next < p.jobs.size() && p.jobs[p.next].state != 0) ++p.next;
+                return p.stopping || p.next < p.jobs.size() || !p.awaitingScene;
+            });
             if (p.stopping || p.next >= p.jobs.size()) return;
-            job = &p.jobs[p.next++]; job->state = 1; }
+            job = &p.jobs[p.next++]; job->state = 1;
+            jobCount = p.jobs.size();
+        }
         const auto t0 = std::chrono::steady_clock::now();
         if (!p.firstJobLogged.exchange(true) && (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE")))
-            std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", std::chrono::duration<double, std::milli>(t0 - p.startedAt).count(), p.jobs.size());
+            std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", std::chrono::duration<double, std::milli>(t0 - p.startedAt).count(), jobCount);
         const bool ok = replay(p, *job->e);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         {   std::lock_guard l(p.m); job->state = 2; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
@@ -519,6 +571,7 @@ std::optional<uint64_t> loadManifest(Pool& p, const std::filesystem::path& file,
         auto e = std::make_unique<Entry>(); e->ser(a); a.pod(e->prio);
         if (a.bad) break;
         if (stale) { bool all = true; for (auto& st : e->stages) all = all && current.count(st.hash) && s.byHash.count(st.hash); if (!all) continue; }
+        if (!e->compute) normalizeGraphicsState(*e);
         e->finish(); out.push_back(std::move(e));
     }
     if (a.bad) return std::nullopt;
@@ -541,7 +594,7 @@ void setWaitPump(void (*pump)()) { g_waitPump.store(pump, std::memory_order_rele
 void claim(uint64_t key) {
     Pool& p = pool(); std::unique_lock l(p.m);
     const auto it = p.byKey.find(key); if (it == p.byKey.end()) return;
-    Job& j = p.jobs[std::get<1>(*it)];   // the job list is fixed once start() returns, so the reference outlives the unlocked pumps below
+    Job& j = p.jobs[std::get<1>(*it)];   // deque references survive publication of scene recipes during an unlocked pump
     if (j.state == 0) { j.state = 2; ++p.st.claimedByMain; if (j.island >= 0) ++p.islands[j.island].claimedByMain; return; }
     if (j.state == 1) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -556,9 +609,8 @@ void claim(uint64_t key) {
     }
 }
 // The parts of an entry's key, for finding which part differs between a registry recipe and the runtime pipeline that should equal it.
-#ifdef MC2_PIPEREG_KEYDEBUG   // opt-in diagnostic: build with -DMC2_PIPEREG_KEYDEBUG to dump registry-vs-runtime key parts
 static std::string keyParts(const Entry& src) {
-    Entry e = src; char buf[512]; std::string out;
+    Entry e = src; normalizeGraphicsState(e); char buf[512]; std::string out;
     const auto h = [&](auto&& f) { std::vector<uint8_t> b; Ar a{true, &b}; f(a); return fnv(b.data(), b.size()); };
     std::snprintf(buf, sizeof buf, "key=%016llx layout=%016llx fmts=%016llx has=%u state=%016llx", static_cast<unsigned long long>(e.key), static_cast<unsigned long long>(h([&](Ar& a) { e.layout.ser(a); })),
         static_cast<unsigned long long>(h([&](Ar& a) { a.vec(e.formats); a.pod(e.rendering); })), e.has,
@@ -571,18 +623,23 @@ static std::string keyParts(const Entry& src) {
     for (auto& st : e.stages) { std::snprintf(buf, sizeof buf, " stage%u=%016llx/spec=%016llx(n=%zu)", st.stage, static_cast<unsigned long long>(st.hash), static_cast<unsigned long long>(fnv(st.data.data(), st.data.size())), st.map.size()); out += buf; }
     return out;
 }
-#endif
 void created(EntryPtr entry) {
     if (!entry) return;
     Pool& p = pool(); std::lock_guard l(p.m);
     const uint64_t key = entry->key; if (p.session.count(key)) return;
-#ifdef MC2_PIPEREG_KEYDEBUG
-    if (mc2_diag::tagRequested("VK_PIPEREG") && !p.islands.empty() && !p.byKey.count(key) && !entry->compute && !entry->stages.empty()) {   // a runtime pipeline that shares its vertex shader with a registry recipe but not its key: print both so the differing part is visible
-        for (const Job& j : p.jobs) if (j.island >= 0 && !j.e->stages.empty() && j.e->stages[0].hash == entry->stages[0].hash)
-            std::fprintf(stderr, "[VK_PIPEREG v1] key_mismatch island=%s\n  registry %s\n  runtime  %s\n", p.islands[j.island].name.c_str(), keyParts(*j.e).c_str(), keyParts(*entry).c_str());
+    const auto match = p.byKey.find(key);
+    const int island = match == p.byKey.end() ? -1 : p.jobs[std::get<1>(*match)].island;
+    if (island >= 0) ++p.islands[island].runtimeMatched;
+    if (mc2_diag::tagRequested("VK_PIPEREG") && !entry->compute && !entry->stages.empty()) {
+        for (const Job& job : p.jobs) {
+            if (job.island < 0 || p.islands[job.island].name != "terrain" || job.e->stages.empty() ||
+                job.e->stages.front().hash != entry->stages.front().hash) continue;
+            const bool matched = job.e->key == key;
+            if (!matched && island >= 0) continue;
+            std::fprintf(stderr, "[VK_PIPEREG v1] island=terrain variant=%s matched=%d registry={%s} runtime={%s}\n",
+                job.variant.c_str(), matched ? 1 : 0, keyParts(*job.e).c_str(), keyParts(*entry).c_str());
+        }
     }
-#endif
-    if (const auto it = p.byKey.find(key); it != p.byKey.end() && p.jobs[it->second].island >= 0) ++p.islands[p.jobs[it->second].island].runtimeMatched;   // the runtime created exactly what the registry described
     entry->prio = UINT64_MAX; p.session[key] = std::unique_ptr<Entry>(entry.release());
     if (!p.byKey.count(key) || p.jobs[p.byKey.at(key)].stale) p.changed = true;   // a pipeline the manifest lacks, or one it only has from an older build
 }
@@ -614,7 +671,40 @@ void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps) {
     uint64_t h = fnv(&p2.properties.vendorID, sizeof(uint32_t)); h = fnv(&p2.properties.deviceID, sizeof(uint32_t), h); h = fnv(&p2.properties.driverVersion, sizeof(uint32_t), h);
     h = fnv(&p2.properties.apiVersion, sizeof(uint32_t), h); h = fnv(&caps, sizeof caps, h); d.capsHash = h;
 }
-void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled, const std::unordered_set<uint64_t>& currentShaders, std::vector<RegistryRecipe> registry) {
+// The caller holds the pool lock, including when scene recipes arrive while workers are live.
+static void addRegistryRecipes(Pool& p, std::vector<RegistryRecipe>& registry) {
+    for (auto& r : registry) {
+        int idx = -1;
+        for (size_t i = 0; i < p.islands.size(); ++i) if (p.islands[i].name == r.island) idx = static_cast<int>(i);
+        if (idx < 0) { idx = static_cast<int>(p.islands.size()); IslandStats fresh; fresh.name = r.island; p.islands.push_back(fresh); }
+        IslandStats& is = p.islands[idx]; ++is.enumerated;
+        if (!r.entry) { ++is.uncapturable; continue; }
+        if (const auto why = validate(*r.entry)) { ++is.dropped; if (mc2_diag::tagRequested("VK_PIPEREG")) std::fprintf(stderr, "[VK_PIPEREG v1] island=%s variant=%s dropped=%s\n", r.island.c_str(), r.variant.c_str(), why); continue; }
+        if (const auto found = p.byKey.find(r.entry->key); found != p.byKey.end()) {
+            ++is.duplicate;
+            auto& existing = p.jobs[std::get<1>(*found)];
+            if (existing.island < 0) {
+                existing.island = idx;
+                existing.variant = std::move(r.variant);
+            }
+            continue;
+        }
+        p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::unique_ptr<Entry>(r.entry.release()), 0, false, idx, std::move(r.variant)});
+    }
+}
+
+void publishSceneRecipes(std::vector<RegistryRecipe> registry) {
+    Pool& p = pool();
+    {
+        std::lock_guard l(p.m);
+        if (!p.awaitingScene || p.stopping) return;
+        addRegistryRecipes(p, registry);
+        p.awaitingScene = false;
+    }
+    p.cv.notify_all();
+}
+
+void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled, const std::unordered_set<uint64_t>& currentShaders, std::vector<RegistryRecipe> registry, bool awaitScene) {
     Pool& p = pool();
     p.startedAt = std::chrono::steady_clock::now();
     { std::lock_guard l(p.m); p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
@@ -627,7 +717,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         if (!capsHash) continue;
         const bool trusted = *capsHash == device().capsHash;
         for (auto& e : raw) {
-            if (!trusted) if (const auto why = validate(*e)) { ++dropped; ++reasons[why]; continue; }
+            if (const auto why = trusted ? structuralProblem(*e) : validate(*e)) { ++dropped; ++reasons[why]; continue; }
             (pass ? fromSeed : fromUser) += 1; if (stale) { ++fromOlderBuild; staleKeys.insert(e->key); } loaded.push_back(std::move(e));
         }
     }
@@ -636,26 +726,17 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         std::fprintf(stderr, "[VK_BG_PIPE v1] dropped=%u (recipe not runnable on this device: %s) user=%u seed=%u\n", dropped, r.c_str(), fromUser, fromSeed); }
     std::stable_sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b) { return a->prio < b->prio; });
     {   std::lock_guard l(p.m); p.st.dropped = dropped;
-        // Registry recipes first (the islands list them in first-use order): a recipe the device cannot run is dropped like a manifest one, and one a manifest
-        // entry already names (same content key) is a duplicate. The list is fixed here, before any worker exists.
-        for (auto& r : registry) {
-            int idx = -1;
-            for (size_t i = 0; i < p.islands.size(); ++i) if (p.islands[i].name == r.island) idx = static_cast<int>(i);
-            if (idx < 0) { idx = static_cast<int>(p.islands.size()); IslandStats fresh; fresh.name = r.island; p.islands.push_back(fresh); }
-            IslandStats& is = p.islands[idx]; ++is.enumerated;
-            if (!r.entry) { ++is.uncapturable; continue; }
-            if (const auto why = validate(*r.entry)) { ++is.dropped; if (mc2_diag::tagRequested("VK_PIPEREG")) std::fprintf(stderr, "[VK_PIPEREG v1] island=%s variant=%s dropped=%s\n", r.island.c_str(), r.variant.c_str(), why); continue; }
-            if (p.byKey.count(r.entry->key)) { ++is.duplicate; continue; }
-            p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::unique_ptr<Entry>(r.entry.release()), 0, false, idx});
-        }
-        for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); const bool st = staleKeys.count(e->key) != 0; p.jobs.push_back(Job{std::move(e), 0, st}); } }
+        p.awaitingScene = enabled && awaitScene;
+        // Device-time recipes have priority over recorded manifest entries.
+        addRegistryRecipes(p, registry);
+        for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); const bool st = staleKeys.count(e->key) != 0; p.jobs.push_back(Job{std::move(e), 0, st, -1, {}, true}); } }
     // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
     const unsigned cores = usableCores(), n = cores > 2 ? std::min(4u, cores - 2) : 0u;
+    const unsigned workers = enabled && (!p.jobs.empty() || p.awaitingScene) ? n : 0u;
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
-        std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, (enabled && !p.jobs.empty()) ? n : 0u);
-    if (!enabled || p.jobs.empty() || !n) return;
-    p.st.workers = n;
-    for (unsigned i = 0; i < n; ++i) p.threads.emplace_back(workerMain);
+        std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, workers);
+    p.st.workers = workers;
+    for (unsigned i = 0; i < workers; ++i) p.threads.emplace_back(workerMain);
 }
 void stop() {
     Pool& p = pool();
@@ -671,7 +752,7 @@ void save() {
     std::vector<const Entry*> order;
     for (auto& [k, e] : p.session) order.push_back(e.get());
     std::stable_sort(order.begin(), order.end(), [](const Entry* a, const Entry* b) { return a->prio < b->prio; });
-    for (auto& j : p.jobs) if (!j.stale && j.island < 0 && !p.session.count(j.e->key)) order.push_back(j.e.get());   // an older build's recipe this run never built is not carried forward
+    for (auto& j : p.jobs) if (!j.stale && j.recorded && !p.session.count(j.e->key)) order.push_back(j.e.get());   // an older build's recipe this run never built is not carried forward
     std::vector<uint8_t> out; Ar a{true, &out};
     uint32_t magic = kMagic, ver = kVersion, nShaders = 0, nEntries = static_cast<uint32_t>(order.size()); uint64_t build = p.buildId;
     std::map<uint64_t, std::shared_ptr<const std::vector<uint32_t>>> used;

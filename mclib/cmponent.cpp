@@ -88,17 +88,23 @@ long MasterComponent::initEXCEL (char* dataLine, float baseSensorRange) {
 	//----------------------------------------------------------
 	// Component data was read in, so parse it. First, parse the
 	// fields common to all components...
+	const int rowFields = mc2::components::countRowFields(dataLine ? std::string_view(dataLine) : std::string_view());
 	char* field = strtok(dataLine, ",");
 
 	mc2::components::MissileRow missile{1, 1};
 
 	health = 1;
 
-	masterID = atoi(field);
+	const std::optional<long> parsedId = mc2::components::parseMasterId(field ? std::string_view(field) : std::string_view());
+	if (!parsedId)
+		return(-1);
+	masterID = *parsedId;
 
 	cLoadString(COMPONENT_NAME_START+masterID,name,MAXLEN_COMPONENT_NAME);
 	cLoadString(COMPONENT_ABBR_START+masterID,abbreviation,MAXLEN_COMPONENT_ABBREV);
 	
+	if (rowFields < mc2::components::kRowFieldsThroughForm)
+		return(-1);
 	field = strtok(nullptr, ",");
 	long formIndex;
 	for (formIndex = 0; ComponentFormString[formIndex] != nullptr; formIndex++)
@@ -114,6 +120,10 @@ long MasterComponent::initEXCEL (char* dataLine, float baseSensorRange) {
 
 	form = static_cast<ComponentFormType>(formIndex);
 	
+	// A row that stops before the range column would hand strtok's null to atof/atoi/strcmp below.
+	if (rowFields < mc2::components::kRowFieldsThroughRange)
+		return(-1);
+
 	field = strtok(nullptr, ","); // authored component name, independent of localized strings
 	missile = mc2::components::missileRow(field);
 	// A mod row keeps its master ID's stock slot, which the stock table never filled: the name is the author's.

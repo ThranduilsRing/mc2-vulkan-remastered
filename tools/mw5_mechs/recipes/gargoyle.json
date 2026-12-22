@@ -155,6 +155,13 @@
       "normal_source": "native:Gargoyle_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/Gargoyle/Model/Cockpit/Gargoyle_Cockpit_SKM.Gargoyle_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/Gargoyle/Model/Cockpit/Gargoyle_CockpitGlass_STM.Gargoyle_CockpitGlass_STM",
+    "scale": 0.25,
+    "offset_cm": [0, -0.44, -0.05],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

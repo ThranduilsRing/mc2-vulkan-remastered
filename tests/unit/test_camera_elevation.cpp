@@ -143,3 +143,23 @@ TEST_CASE("CameraElevation/scripted cut opens on the altitude the shot holds; a 
     CHECK(next < altitude);
     CHECK(next > 600.0f);
 }
+
+TEST_CASE("CameraElevation/view file NOCLAMP token lifts the altitude ceiling only when present") {
+    const auto writer = mc2cam::parseSavedView("X=0.0000 Y=12.5000 Z=3.0000 ROT=135.0000 ANGLE=30.0000 ALT=1200.0000 ");
+    CHECK(writer.valid);
+    CHECK(writer.clamp);
+    CHECK(writer.alt == doctest::Approx(1200.0f));
+    const auto bare = mc2cam::parseSavedView("X=0 Y=5 Z=0 ROT=0 ANGLE=30 ALT=27000 NOCLAMP=0");
+    CHECK(bare.valid);
+    CHECK(bare.clamp);
+    const auto open = mc2cam::parseSavedView("X=0 Y=5 Z=0 ROT=0 ANGLE=30 ALT=27000 NOCLAMP=1");
+    CHECK(open.valid);
+    CHECK_FALSE(open.clamp);
+    CHECK_FALSE(mc2cam::parseSavedView("X=0 Y=5").valid);
+    CHECK_FALSE(mc2cam::parseSavedView("").valid);
+    CHECK(mc2cam::altitudeCeiling(true, 6200.0f, 10.0f, 27000.0f) == 6200.0f);
+    CHECK(mc2cam::altitudeCeiling(false, 6200.0f, 10.0f, 27000.0f) == 27000.0f);
+    float velocity = 0;
+    CHECK(mc2cam::easeElevation(27000, 27000, velocity, 1.0f / 60, 10, mc2cam::altitudeCeiling(false, 6200.0f, 10.0f, 27000.0f)) == 27000.0f);
+    CHECK(mc2cam::easeElevation(27000, 27000, velocity, 1.0f / 60, 10, mc2cam::altitudeCeiling(true, 6200.0f, 10.0f, 27000.0f)) == 6200.0f);
+}

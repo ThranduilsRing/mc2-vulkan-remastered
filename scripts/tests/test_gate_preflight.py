@@ -233,3 +233,43 @@ def test_staging_covers_preflight_mod_set(tmp_path, monkeypatch):
     staged = gate.stage_candidate_mods(tmp_path / 'fresh')
     assert {Path(p).name for p in staged} == set(gate.CANDIDATE_MODS)
     assert {'bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'} <= set(gate.CANDIDATE_MODS)
+
+
+@pytest.mark.parametrize('stages,fails', [(['contracts'], False), (['contracts', 'harnesses'], False), (['contracts', 'tier1'], True)])
+def test_offline_only_partial_gate_skips_exe_and_install_identity(tmp_path, monkeypatch, capsys, stages, fails):
+    """merge_run runs `--stages contracts` beside the stack build: its preflight must not demand a built exe (merge-1216-152207 cheap.log);
+    any runtime stage keeps every exe/install check."""
+    import deploy_payload
+    monkeypatch.setattr(gate, 'ROOT', tmp_path)
+    monkeypatch.setattr(deploy_payload, 'intentional_payload', lambda *a, **k: None)
+    monkeypatch.setattr(exe_fingerprint, 'extract', lambda path: dict(present=True, sha='b' * 40, dirty=0))   # stale vs HEAD
+    monkeypatch.setattr(deploy_payload, 'verify_published_identity', lambda *a: (_ for _ in ()).throw(ValueError('stale published exe')))
+    (tmp_path / 'install').mkdir()
+    steps = [(n, [n], {}) for n in stages]
+    assert gate.preflight('a' * 40, tmp_path / 'install', 92, steps, seed=tmp_path / 'install') == int(fails)
+    out = capsys.readouterr().out
+    assert ('stale or dirty' in out and 'published identity' in out) if fails else 'preflight PASS' in out
+
+
+@pytest.mark.parametrize('stages,fails', [(['contracts'], False), (['contracts', 'tier1'], True)])
+def test_offline_only_partial_gate_passes_with_no_install_yet(tmp_path, monkeypatch, capsys, stages, fails):
+    """merge-1217-001055: the window's first build creates merge-standing, so `--stages contracts` beside it saw no install and failed
+    preflight in 0.3 s ('gate install missing'). An offline-only gate never reads the install; a runtime stage still requires it."""
+    import deploy_payload
+    monkeypatch.setattr(gate, 'ROOT', tmp_path)
+    monkeypatch.setattr(deploy_payload, 'intentional_payload', lambda *a, **k: pytest.fail('read the missing install'))
+    steps = [(n, [n], {}) for n in stages]
+    assert gate.preflight('a' * 40, tmp_path / 'not-yet', 92, steps, seed=tmp_path / 'seed') == int(fails)
+    out = capsys.readouterr().out
+    assert ('gate install missing' in out) if fails else 'preflight PASS' in out
+
+
+def test_offline_only_partial_gate_never_stages_the_install(tmp_path, monkeypatch):
+    """`--stages contracts --install X` beside the window's build must not cook/prune into X (the full gate may be using it)."""
+    monkeypatch.setattr(gate, 'stage_published', lambda *a, **k: pytest.fail('staged the install'))
+    monkeypatch.setattr(gate, 'settle_capture_reference', lambda *a, **k: pytest.fail('touched capture reference'))
+    monkeypatch.setattr(gate, 'execute', lambda steps, *a, **k: 0)
+    got = []
+    steps = [('contracts', ['c'], {}), ('deploy', ['d'], {'MC2_GATE_SKIP_REASON': 'operator stage filter; partial gate'}),
+             ('tier1', ['t'], {'MC2_GATE_SKIP_REASON': 'operator stage filter; partial gate'})]
+    assert gate.execute_window(steps, 'h' * 40, install=tmp_path, on_result=got.append) == 0 and got == [0]

@@ -296,7 +296,7 @@ bool make_buffer(gosPostProcess::VkPostScreenFx* s, mc2vk::OwnedBuffer& out, VkD
 void destroy_state(gosPostProcess::VkPostScreenFx* s) {
     if (!s) return;
     // A non-creating check: the deleter must run before the engine context is destroyed (gosPostProcess::destroy), and must never re-create it.
-    if (s->device != VK_NULL_HANDLE && mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().waitIdle("post_screenfx_destroy");
+    if (auto* ctx = s->device != VK_NULL_HANDLE ? mc2vk::engineVulkanContextIfValid() : nullptr) ctx->waitIdle("post_screenfx_destroy");
     { auto dying = std::move(*s); (void)dying; }
     const bool disabled = s->disabled;
     *s = gosPostProcess::VkPostScreenFx{};

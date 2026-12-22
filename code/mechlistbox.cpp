@@ -517,10 +517,10 @@ long MechListBox::AddItem(std::unique_ptr<aListItem> itemString)
 		return TOO_MANY_ITEMS;
 	itemString->setID( ID );
 	MechListBoxItem* pItem = dynamic_cast<MechListBoxItem*>(itemString.get());
-	const std::string addedName = pItem->getMech()->getChassisDisplayName();
-	
-	if ( pItem )
+	if ( !pItem || !pItem->getMech() )
+		return ITEM_OUT_OF_RANGE;	// not a mech item, or no mech to sort by
 	{
+		const std::string addedName = pItem->getMech()->getChassisDisplayName();
 		pItem->bOrange = bOrange;
 		pItem->bIncludeForceGroup = bIncludeForceGroup;
 

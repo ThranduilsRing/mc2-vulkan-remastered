@@ -11,7 +11,7 @@ ComponentListBox.cpp			: Implementation of the ComponentListBox component.
 #include"logisticsvariant.h"
 #include"logisticscomponent.h"
 #include"cmponent.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include <cstdlib>
 #include"mclib.h"
 #include"logisticsdata.h"
@@ -22,6 +22,7 @@ ComponentListBox.cpp			: Implementation of the ComponentListBox component.
 #include "mc2fmt.h"
 #include "../GameOS/gameos/input_capture_policy.h"
 #include "vfs.h"
+#include "logistics_ui_guards.h"
 
 std::unique_ptr<ComponentListItem> ComponentListItem::s_templateItem = nullptr;
 
@@ -195,7 +196,7 @@ void ComponentListItem::assignAnimation( FitIniFile& file, int whichChild, char 
 										aObject* object )
 {
 		s_templateItem->pChildAnims[whichChild] = nullptr;
-		char tmpAnimName[32];
+		char tmpAnimName[32] = {};
   		file.readIdString("Animation", tmpAnimName, 31);
 		for ( int i = 0; i < COMP_ANIMATION_COUNT; i++ )
 		{
@@ -418,6 +419,7 @@ void ComponentIconListBox::setType( int newType, int otherNewType, int orThis, i
 		int count = 256;
 		LogisticsComponent* pComp[256];
 		LogisticsData::instance->getAllComponents( pComp, count );
+		count = mc2::logistics_ui::clampListCount( count, 256 );	// count is the full total when the array was too small
 		//for ( int j = 0; j < 2048; j++ )
 		//{
 			for ( int i = 0; i < count; i++ )

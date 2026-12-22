@@ -44,6 +44,51 @@ std::optional<std::vector<Item>> readComponentCells(Reader& file) {
     return items;
 }
 
+// A count read from a save or campaign file drives a loop or an allocation: bound it before use.
+// Same cap as the HiredPilotCount clamp; the shipped saves carry about 102 pilots.
+inline constexpr long kMaxSavedCount = 4096;
+
+// Mission part count in a save (shipped missions carry at most 96) and special-area footprint count (264..520 bytes each).
+inline constexpr long kMaxSavedParts = 4096;
+inline constexpr long kMaxSavedSpecialAreas = 65536;
+
+// Campaign-save VariantCount: 0 (or a missing key) up to the cap; negative or larger is refused, not clamped.
+inline constexpr long kMaxSavedVariants = kMaxSavedCount;
+
+struct ClampedCount {
+    long value = 0;           // in [0, maxValue]
+    bool outOfRange = false;  // the file held something outside it
+};
+
+inline ClampedCount clampSavedCount(long value, long maxValue = kMaxSavedCount) {
+    if (value < 0) return {0, true};
+    if (value > maxValue) return {maxValue, true};
+    return {value, false};
+}
+
+inline bool variantCountValid(long count) { return !clampSavedCount(count, kMaxSavedVariants).outOfRange; }
+
+// SAVE-INVENTORY-COUNT-REJECT: PilotCount, InventoryCount and HiredPilotCount in [General] are refused (not clamped to the cap, which
+// silently dropped the rest of the roster) when outside 0..kMaxSavedCount. A missing key reads as 0, as the loader does. The caller
+// has seeked [General]; `key` names the first offender for the log.
+template<class Reader>
+bool savedCountsValid(Reader& file, const char** offender = nullptr) {
+    for (const char* key : {"PilotCount", "InventoryCount", "HiredPilotCount"}) {
+        long count = 0;
+        file.readIdLong(key, count);
+        if (clampSavedCount(count).outOfRange) {
+            if (offender) *offender = key;
+            return false;
+        }
+    }
+    return true;
+}
+
+// The writer's side: a roster the loader would refuse is not written (the previous save stays).
+inline bool savedCountsWritable(long pilots, long inventory, long hiredPilots) {
+    return !clampSavedCount(pilots).outOfRange && !clampSavedCount(inventory).outOfRange && !clampSavedCount(hiredPilots).outOfRange;
+}
+
 } // namespace mc2::logistics_save
 
 #endif // LOGISTICS_SAVE_VERSION_H

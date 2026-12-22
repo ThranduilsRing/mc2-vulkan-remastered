@@ -34,6 +34,48 @@ def ages(directory: Path, max_age: float = 3.0) -> "list[tuple[str, float, float
     return [(n, a, t) for n, a, t in out if a <= max_age]
 
 
+def first_fire(directory: Path) -> "float | None":
+    log = next(iter(sorted(directory.glob("*sequence.log"))), None)
+    if log is None:
+        return None
+    fires = [float(m.group(1)) for line in log.read_text(errors="replace").splitlines() if (m := FIRE.search(line))]
+    return min(fires) if fires else None
+
+
+def scenario_time(directory: Path, name: str) -> "float | None":
+    js = directory / (Path(name).stem + ".json")
+    if not js.exists():
+        return None
+    return json.loads(js.read_text()).get("sim_identity", {}).get("scenario_time")
+
+
+def match_bg(directory: Path, bg_dir: Path, name: str, tol: float = 0.04) -> "Path | None":
+    """The frame of a no-fire arm (bg_dir) captured at the same scenario time as `name` in `directory` (within tol s), else None.
+
+    Two runs of one mission share the scenario clock, not the render frame number: pair by sim_identity.scenario_time."""
+    t = scenario_time(directory, name)
+    if t is None:
+        return None
+    best = None
+    for js in sorted(bg_dir.glob("seq_*.json")):
+        bt = json.loads(js.read_text()).get("sim_identity", {}).get("scenario_time")
+        if bt is not None and abs(bt - t) <= tol and (best is None or abs(bt - t) < best[0]):
+            best = (abs(bt - t), js.with_suffix(".png"))
+    return best[1] if best and best[1].exists() else None
+
+
+class MissingSequenceLog(ValueError):
+    """The run dir has no *sequence.log: nothing proves what it fired."""
+
+
+def volleys(directory: Path) -> "list[float]":
+    """Every logged volley's scenario time; [] only for a log that exists and holds none. A missing log raises MissingSequenceLog."""
+    log = next(iter(sorted(directory.glob("*sequence.log"))), None)
+    if log is None:
+        raise MissingSequenceLog(f"no *sequence.log in {directory}")
+    return [float(m.group(1)) for line in log.read_text(errors="replace").splitlines() if (m := FIRE.search(line))]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", type=Path)

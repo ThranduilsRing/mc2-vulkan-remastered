@@ -155,6 +155,13 @@
       "normal_source": "native:Longbow_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC5/Objects/Mechs/Longbow/Model/Cockpit/Longbow_Cockpit_SKM.Longbow_Cockpit_SKM",
+    "glass": "/Game/DLC5/Objects/Mechs/Longbow/Model/Cockpit/Longbow_CockpitGlass_STM.Longbow_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [1.2329, 81, 40],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

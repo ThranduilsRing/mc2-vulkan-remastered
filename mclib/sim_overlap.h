@@ -12,7 +12,7 @@
 namespace mc2::overlap {
 
 // The mission code installs these; the main loop kicks after recording and joins after present.
-// drawReadsLiveSim: true while draw_screen still reads live sim objects (the opt-in pilot HUD), so MC2_SIM_EARLY_KICK defers the
+// drawReadsLiveSim: true while draw_screen still reads live sim objects (the opt-in pilot HUD), so the early kick defers the
 // tick past DrawScreen for that frame (drawKickEarly).
 struct Hooks { void (*kick)(); void (*join)(); void (*extract)() = nullptr; bool (*drawReadsLiveSim)() = nullptr; };
 void installHooks(const Hooks& hooks);
@@ -20,7 +20,7 @@ void installHooks(const Hooks& hooks);
 void installFatalHandlers(void (*fatalSink)(std::string_view));
 void extractRender(); // main thread, at ExtractRenderSnapshot: builds the frame's render list/clock (G7b K3)
 void joinTail();   // main thread: wait for the sim worker to finish (no-op if none is in flight)
-bool drawKickEarly(bool earlyKickGate);   // main thread, before DrawScreen: may the tick start before the draw records? (the gate, unless a live-reading draw is up)
+bool drawKickEarly();   // main thread, before DrawScreen: may the tick start before the draw records? (yes, unless a live-reading draw is up)
 
 // Sim worker.
 void runOnWorker(std::function<void()> job);   // main thread only; one job at a time
@@ -53,10 +53,10 @@ void assertSimQuiescent(std::string_view site);     // render side: reads live s
 inline void assertMainThread(std::string_view site) { assertOwner(Owner::Main, site); }  // sound/ABL/RNG entry points
 void beginFrameDraw(); // main thread: bank and kick after native recording (no-op if not eligible)
 
-// MC2_SIM_OVERLAP_AUDIT>=2: "render owns" fence. From beginFrameDraw until waitWorker the frame thread draws the
+// MC2_SIM_OVERLAP_AUDIT>=2: "render owns" fence. From the job post (runOnWorker) until waitWorker the frame thread draws the
 // snapshot only; a live GameObject read on Main inside that window is a violation even if the tick already finished.
 // Audit levels 3..52 sleep 0..(value-2) ms (private RNG) at tick start and before DrawScreen.
-extern std::atomic<bool> g_renderFence;   // armed at audit level >=2 while a tick was kicked this frame
+extern std::atomic<bool> g_renderFence;   // armed at audit level >=2 from the job post until the join
 void fenceRead(std::string_view site);
 // The sim tick of the last render extract (Main, sim quiescent). Diagnostics that run on any thread while a tick is in
 // flight (GPU breadcrumbs) stamp this, never the live `turn`.

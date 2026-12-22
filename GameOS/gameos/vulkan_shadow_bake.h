@@ -18,7 +18,9 @@
 #include "shadow_bake_math.h"
 #include "shadow_dirty_tiles.h"
 #include "shadow_mask_asset.h"
+#include "shadow_object_mesh.h"
 #include "static_caster_set.h"
+#include "terrain_field_store.h"
 #include "vk_compute_pipeline.h"
 #include "vk_owned.h"
 #include "vk_frame_ring.h"
@@ -60,7 +62,7 @@ struct ShadowBakeInputs {
     bool alphaAbsent = false;   // the map has no alpha-ON group, so there is nothing to wait for
 };
 
-// LOCKSTEP with shaders/vulkan/include/shadow_bake_common.glsl BakeTile (std140).
+// LOCKSTEP with shaders/vulkan/include/shadow_bake_common.slang BakeTile (std140).
 struct ShadowBakeTileParams {
     float window[16];
     float region[4];
@@ -117,6 +119,8 @@ private:
     const bool excludeTrees_;
     ShadowBake* casterEventMirror_ = nullptr;
     std::vector<mc2shadow::StaticCasterSet::CasterEvent> mirroredEvents_;
+    std::vector<mc2terrain::TerrainFieldStore::HeightPatch> mirroredPatches_;   // the store hands patches out once: the tree-free bake gets a copy
+    mc2shadow::BakeRetryGate retryGate_;
     struct TileWork {
         mc2shadow::Window window;
         float casterTop = 0.0f;
@@ -192,6 +196,7 @@ private:
     uint64_t objectGeneration_ = 0, recordedObjectGeneration_ = 0;
     std::array<float,16> objectMatrix_{}, recordedObjectMatrix_{};
     uint32_t waitFrames_ = 0;
+    uint32_t heldAlphaMode_ = 0;   // highest bakeAlphaMode this map reached (the key must not follow a one-frame alpha dropout)
     bool loggedWait_ = false, loggedHeightDrift_ = false;
     uint64_t bakedHeightVersion_ = 0, bakedSetVersion_ = 0;
 
@@ -203,6 +208,17 @@ private:
     int mapSide_ = 0, heightSide_ = 0;
     float heightSpacing_ = 0.0f;
     std::vector<float> heights_;
+    // What heights_ / the object-map mesh were derived from, and the coarse patches claimed since: a patch recomputes only its own texels.
+    struct HeightStamp {
+        uint64_t generation = ~0ull, visualVersion = ~0ull;
+        int side = 0;
+        bool visual = false;
+        float blend = 0.0f;
+        bool operator==(const HeightStamp&) const = default;
+    };
+    HeightStamp heightsStamp_, meshStamp_;
+    mc2shadow::HeightEditTracker heightEdits_, meshEdits_;
+    std::vector<float> rowTop_, rowMin_;   // per-row extremes of heights_' first plane, so a region edit rescans only its rows
     uint64_t readHeightVersion_ = ~0ull;
     std::vector<GpuStaticPropInstance> leaves_;
     struct TypeBounds { float mn[3], mx[3]; bool valid; };
@@ -261,6 +277,12 @@ private:
     uint32_t incInstanceCap_ = 0;
     bool incQueryUsed_[mc2vk::kMaxFramesInFlight] = {false, false};
     OwnedBuffer incParams_, incCasterUbo_, incPass_, incInstances_, incHeights_[mc2vk::kMaxFramesInFlight];
+    VkDeviceSize incHeightsBytes_[mc2vk::kMaxFramesInFlight] = {};   // the size incHeights_[par] was made for: an equal-size height change uploads in place
+    // A dirty batch's CPU arrays, reused batch to batch (cleared at the start of each batch; capacity kept).
+    std::vector<InstRun> incRuns_;
+    std::vector<GpuStaticPropInstance> incInst_;
+    std::vector<TileWork> incWorks_;
+    std::vector<uint8_t> incTp_, incUbo_;
     OwnedQueryPool incQueries_;
     VkDescriptorSet incComputeSet_[mc2vk::kMaxFramesInFlight] = {VK_NULL_HANDLE, VK_NULL_HANDLE}, incWindowSet_[mc2vk::kMaxFramesInFlight] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     // MC2_SHADOW_DIAG: the dirty-updated mask read back and compared with a fresh bake of the same state.
@@ -293,6 +315,7 @@ private:
     VkRect2D objectScissor_{};
     std::vector<mc2shadow::LightBox> terrainRows_;
     OwnedBuffer terrainVbo_, terrainIbo_;
+    mc2shadow::ObjectMesh terrainMesh_;   // CPU mirror of terrainVbo_/terrainIbo_: a height edit patches it and uploads only the touched ranges
     uint32_t terrainIndexCount_ = 0;
     uint64_t objectHeightVersion_ = ~0ull;
     mc2shadow::LightBasis terrainRowsBasis_{};   // the light basis terrainRows_ were boxed in; the mesh itself is world-space and survives a window change

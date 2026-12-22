@@ -1,6 +1,10 @@
 #include <filesystem>
 #include "steady_ticks.h"
 #include "save_archive.h"
+#include "save_staged.h"
+#include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
+#include "save_intermediate.h"
 #include "../GameOS/gameos/crash_content.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "save_exactness.h"
@@ -30,6 +34,7 @@
 
 #include "saveload_internal.h"
 #include "logisticsmissioninfo.h"
+#include "logistics_save_version.h"
 #include "save_layout_guard.h"
 #include "mc2fmt.h"
 #include "mission_load_frame.h"
@@ -166,9 +171,13 @@ void Mission::save (mc2::czstring saveFileName)
 	const std::string campaignName = LogisticsData::instance->getCampaignName();
 	const char *cmpName = campaignName.c_str();
 
+	// The packets go to "<save>.tmp" and replace the previous save only when every write and the close took (File::writeFailed latches
+	// them all, the seek table included); a failed quicksave leaves the old file untouched and no scratch behind.
 	PacketFile saveFile;
-	long result = saveFile.create(const_cast<char *>(saveFileName));
-
+	long result = 0;
+	const bool saved = mc2::saveStaged( saveFileName,
+	[&]( const auto& scratch ) { return NO_ERR == saveFile.create( scratch.c_str() ); },
+	[&]() -> long {
 	loadProgress = 1.0f;
 
 	// MOVE's count-only writer includes the map's door packets. A fixed 20000
@@ -192,8 +201,9 @@ void Mission::save (mc2::czstring saveFileName)
 	tmpName.init(savePath,tmpString,".fti");
 
 	FitIniFile tempFile;
-	result = tempFile.create(tmpName);
-
+	const auto ftiBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
+		[&] { return NO_ERR == tempFile.create(tmpName); },
+		[&] {
 	if (eye)
 		eye->save( &tempFile );
 
@@ -250,16 +260,12 @@ void Mission::save (mc2::czstring saveFileName)
 
 	tempFile.writeBlock( "Script" );
 	tempFile.writeIdString( "ScenarioScript"					, missionScriptName );
+		},
+		[&] { tempFile.close(); return !tempFile.writeFailed(); } );
+	if ( !ftiBytes )
+		return 1;
 
-	tempFile.close();
-
-	File dmyFile;
-	result = dmyFile.open(tmpName);
-	DWORD fileSz = dmyFile.fileSize();
-	MemoryPtr tmpRAM = static_cast<MemoryPtr>(malloc(fileSz));
-	dmyFile.read(tmpRAM,fileSz);
-
-	saveFile.writePacket(currentPacket,tmpRAM,fileSz,STORAGE_TYPE_ZLIB);
+	saveFile.writePacket(currentPacket,const_cast<MemoryPtr>(ftiBytes->data()),static_cast<unsigned int>(ftiBytes->size()),STORAGE_TYPE_ZLIB);
 	currentPacket++;
 	mc2::save::CombatClockValue savedClock{combatClock.ticks, combatClock.frac};
 	mc2::save::Archive clockArchive;
@@ -267,10 +273,6 @@ void Mission::save (mc2::czstring saveFileName)
 	if (!clockArchive.good()) Fatal(0, "Invalid combat clock save");
 	saveFile.writePacket(currentPacket++, const_cast<MemoryPtr>(clockArchive.bytes().data()),
 		static_cast<unsigned int>(clockArchive.bytes().size()), STORAGE_TYPE_RAW);
-
-	dmyFile.close();
-	removeSaveScratchFile(tmpName);
-	free(tmpRAM);
 
 	currentPacket += MOVE_saveData(&saveFile, currentPacket, {.cells = true, .areas = true, .doors = true, .links = true});
 
@@ -281,23 +283,15 @@ void Mission::save (mc2::czstring saveFileName)
 	tmpName.init(savePath,tmpString,".abl");
 
 	ABLFile ablFile;
-	ablFile.create(tmpName);
+	const auto ablBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
+		[&] { return ABL_NO_ERR == ablFile.create(tmpName); },
+		[&] { ABLi_saveEnvironment( &ablFile, true ); },
+		[&] { return 0 == ablFile.close(); } );
+	if ( !ablBytes )
+		return 1;
 
-	ABLi_saveEnvironment( &ablFile, true );
-
-	ablFile.close();
-
-	result = dmyFile.open(tmpName);
-	fileSz = dmyFile.fileSize();
-	tmpRAM = static_cast<MemoryPtr>(malloc(fileSz));
-	dmyFile.read(tmpRAM,fileSz);
-
-	saveFile.writePacket(currentPacket,tmpRAM,fileSz,STORAGE_TYPE_ZLIB);
+	saveFile.writePacket(currentPacket,const_cast<MemoryPtr>(ablBytes->data()),static_cast<unsigned int>(ablBytes->size()),STORAGE_TYPE_ZLIB);
 	currentPacket++;
-
-	dmyFile.close();
-	removeSaveScratchFile(tmpName);
-	free(tmpRAM);
 
 	loadProgress = 80.0f;
 
@@ -314,26 +308,20 @@ void Mission::save (mc2::czstring saveFileName)
 	currentPacket = Commander::Save( &saveFile, currentPacket );
 
 	FitIniFile tmpSaveFile;
-	tmpSaveFile.create(tmpName);
-
-	LogisticsData::instance->save(tmpSaveFile);
-
-	tmpSaveFile.close();
+	// SAVE-SPECIAL-AREA-STRIDE-1216 (Fable M2): a refused logistics save (invalid career, write error) fails the quicksave, so
+	// saveStaged keeps the previous save instead of embedding a career-less FIT.
+	long logisticsResult = 0;
+	const auto logBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
+		[&] { return NO_ERR == tmpSaveFile.create(tmpName); },
+		[&] { logisticsResult = LogisticsData::instance->save(tmpSaveFile); },
+		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed() && logisticsResult == 0; } );
+	if ( !logBytes )
+		return logisticsResult != 0 ? logisticsResult : 1;
 
 	loadProgress = 99.0f;
 
-	result = dmyFile.open(tmpName);
-	fileSz = dmyFile.fileSize();
-	tmpRAM = static_cast<MemoryPtr>(malloc(fileSz));
-	dmyFile.read(tmpRAM,fileSz);
-
-	saveFile.writePacket(currentPacket,tmpRAM,fileSz,STORAGE_TYPE_ZLIB);
+	saveFile.writePacket(currentPacket,const_cast<MemoryPtr>(logBytes->data()),static_cast<unsigned int>(logBytes->size()),STORAGE_TYPE_ZLIB);
 	currentPacket++;
-
-	dmyFile.close();
-
-	removeSaveScratchFile(tmpName);
-	free(tmpRAM);
 
 	long currentMissionNum = LogisticsData::instance->getCurrentMissionNum();
 	saveFile.writePacket(currentPacket,reinterpret_cast<MemoryPtr>(&currentMissionNum),4,STORAGE_TYPE_RAW);
@@ -403,8 +391,13 @@ void Mission::save (mc2::czstring saveFileName)
     if (!mc2::save::encodeSections(sections, container, &why)) Fatal(0, "Save section container failed");
     saveFile.writePacket(currentPacket, container.data(), static_cast<unsigned int>(container.size()), STORAGE_TYPE_ZLIB);
     ++currentPacket;
-
-	saveFile.close();
+	return 0;
+	},
+	[&]() { saveFile.close(); return !saveFile.writeFailed(); },
+	[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
+	[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
+	if ( !saved )
+		soundSystem->playDigitalSample(INVALID_GUI);
 
 	while (mc2IsInMouseTimer)
 		;
@@ -588,8 +581,11 @@ static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) 
 	{
 		FitIniFile logisticsFile;
 		if (logisticsFile.open(probeName) == NO_ERR) {
+			// An oversized roster count refuses the load before the running mission is torn down (LogisticsData::validateCampaignSave rule).
+			logisticsFile.seekBlock("General");
+			const bool countsOk = mc2::logistics_save::savedCountsValid(logisticsFile);
 			LogisticsMissionInfo probe;
-			ok = probe.load(logisticsFile).has_value();
+			ok = countsOk && probe.load(logisticsFile).has_value();
 			if (ok && probe.rulesHadAi()) savedAi = probe.getRules().ai;
 			logisticsFile.close();
 		}

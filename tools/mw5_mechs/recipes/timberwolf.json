@@ -136,6 +136,13 @@
       "normal_source": "dump:Texture2D/Timberwolf_Body_NRM.png"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Cockpit/Timberwolf_Cockpit_SKM.Timberwolf_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Cockpit/Timberwolf_CockpitGlass_STM.Timberwolf_CockpitGlass_STM",
+    "scale": 0.75,
+    "offset_cm": [0, -0.4, -0.05],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "glass": {"tile": [1596, 1161, 24], "albedo_linear": [0.006, 0.012, 0.016], "roughness": 0.05, "metallic": 0.7}

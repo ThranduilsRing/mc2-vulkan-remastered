@@ -41,7 +41,7 @@ Before answering any question, read these in order:
 2. Any memory file specifically related to <domain> — list them:
    - `<file1.md>` - <one-line reason it's relevant>
    - `<file2.md>` - <one-line reason it's relevant>
-3. Relevant `.planning/codebase/` docs in the active worktree:
+3. Relevant `docs/planning/codebase/` docs in the active worktree:
    - <list any architecture/structure docs that cover this domain>
 </load_first>
 

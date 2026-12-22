@@ -122,3 +122,25 @@ TEST_CASE("screen settle: a failed screenshot write is a failure") {
     CHECK(t.state() == State::Failed);
     CHECK(std::string(t.reason()).find("write failed") != std::string::npos);
 }
+
+// Astra #153: the Options pages share one grid cell; the capture must also match the page, or it reports OK on the wrong page.
+TEST_CASE("screen settle: options page targets only capture on their own page") {
+    Spec s;
+    REQUIRE(parseSpec("options_accessibility@2", s));
+    Trigger t;
+    t.arm(s.cell->x, s.cell->y, s.settleFrames, 20, s.cell->page);
+    CHECK(t.onFrame(-6, -6, 2) == Action::None);   // Controls page shown
+    CHECK(t.onFrame(-6, -6, 2) == Action::None);
+    CHECK(t.state() == State::Waiting);
+    CHECK(t.onFrame(-6, -6, 0) == Action::None);   // Graphics page shown
+    CHECK(t.onFrame(-6, -6, s.cell->page) == Action::None);
+    CHECK(t.onFrame(-6, -6, s.cell->page) == Action::Capture);
+
+    REQUIRE(parseSpec("options", s));
+    Trigger g;
+    g.arm(s.cell->x, s.cell->y, 1, 20, s.cell->page);
+    CHECK(g.onFrame(-6, -6, findScreen("options_controls")->page) == Action::None);
+    CHECK(g.onFrame(-6, -6, 0) == Action::Capture);
+    CHECK(findScreen("options_advanced")->page != findScreen("options_controls")->page);
+    CHECK(findScreen("options_controls")->page != findScreen("options_accessibility")->page);
+}

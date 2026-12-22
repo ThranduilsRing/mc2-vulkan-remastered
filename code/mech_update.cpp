@@ -229,7 +229,7 @@ long BattleMech::update (void)
 		}
 
 		glm::vec3 newPosition;
-		glm::vec3 vel = getRotationVector();
+		glm::vec3 vel = mc2::pilot::isPossessed(this) ? mc2::pilot::moveVector(this) : getRotationVector();
 
 		if (!appearance->isJumpAirborne())
 		{
@@ -248,7 +248,8 @@ long BattleMech::update (void)
 						static_cast<int>(getPartId()), getName() ? getName() : "(null)", position.x, position.y, position.z,
 						velMag, vel.x, vel.y);
 				}
-				float velAngle = land->getTerrainAngle(position);
+				refreshPositionNormal();
+				float velAngle = getTerrainAngle();
 				velAngle *= DEGREES_TO_RADS;
 				velFactor = mc2::sim::math::cos(velAngle);
 	
@@ -762,10 +763,11 @@ void BattleMech::extractRenderView (mc2::render_view::RenderView& view)
 				view.groundFeet.push_back(position + lateral * (side * footRadius * 2.0f));
 		}
 	}
-	contactView = mc2::contactVisibility(getContactStatus(Team::home->getId(), true), getTeamId() == Team::home->getId()
-		|| isDestroyed() || isDisabled() || ShowMovers
+	const mc2::ContactVisibility rawContact = mc2::contactVisibility(getContactStatus(Team::home->getId(), true),
+		getTeamId() == Team::home->getId() || isDestroyed() || isDisabled() || ShowMovers
 		|| (MPlayer && MPlayer->allUnitsDestroyed[MPlayer->commanderID]));
-	contactView = displayContactHold.update(contactView, scenarioTime);
+	contactView = displayContactHold.update(rawContact, scenarioTime);
+	traceDisplayContact(rawContact);
 	view.contact = contactView;
 	if (!Terrain::IsGameSelectTerrainPosition(position))
 		return;
@@ -834,6 +836,7 @@ void BattleMech::renderView (const mc2::render_view::RenderView& view)
 	appearance->contactView = mc2::radar::worldContact(view.contact, getObjectClass(), hasNullSignature());
 	appearance->setSensorLevel(view.contact.sensorLevel());
 	appearance->publishBodyHidden(!view.contact.model);
+	appearance->setCockpitHidden(mc2::pilot::hidesOwnBody(this));
 	appearance->settleOffscreenPose(view.position);
 	// Native opaque bodies cannot implement the old alpha fade. Admit model
 	// and HUD atomically on visual acquisition, including the first frame.
@@ -893,11 +896,13 @@ void BattleMech::renderView (const mc2::render_view::RenderView& view)
 
 	// Debug-only path overlay: still reads the pilot's live move path (MC2 debug key; not on in normal play).
 
-	if (drawTerrainGrid)
+	if (drawTerrainGrid && pilot)
 	{
-		MovePathPtr path = pilot->getMovePath();
-		gosASSERT(path != nullptr);
-		if (path->numSteps)
+		// Pure accessors: the zero-arg getMovePath() swaps and clears the live path pair, which a debug overlay must not do.
+		MovePathPtr path = pilot->getMovePath(0);
+		if (!path || !path->numSteps)
+			path = pilot->getMovePath(1);
+		if (path && path->numSteps)
 		{
 			Stuff::Vector4D lineStart, lineEnd;
 			for (long i=0;i<path->numSteps;i++)
@@ -1052,6 +1057,8 @@ long BattleMech::calcHitLocation (GameObjectPtr attacker, long weaponIndex, long
 	}
 	if (attackSource == ATTACKSOURCE_WEAPONFIRE && mc2::pilot::forcedSection() >= 0)
 		mc2::fmt::print_out("[PILOT v1] event=hit part={} section={} arc={} loc={}\n", getPartId(), section, arc, armorLocation);
+	if (armorLocation >= NUM_MECH_ARMOR_LOCATIONS)
+		return(-1); // table row totals under 100: no hit location (callers already treat -1 as no hit)
 	return(armorLocation);
 }
 

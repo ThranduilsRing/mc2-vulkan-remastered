@@ -124,6 +124,15 @@ def test_handback_checker_good_and_bad(tmp_path):
     assert any('no tip' in p for p in lanes.check_handback('x', '', 'W', 'b'))
 
 
+def test_contended_perf_number_is_a_warning_not_unverified():
+    """Owner 12-17 11:49: a timing taken on a contended GPU is a warning, not a fail; labelled CONTENDED it is an honest claim."""
+    text = 'Hand back at abc1234.\n- Terrain 3.3 ms MEASURED CONTENDED (merge-gate-1 pid 42 on the XTX)\n'
+    assert lanes.check_handback(text, 'abc1234', 'W', 'b', on_branch=lambda t: True, exists=lambda p: False) == []
+    unlabelled = 'Hand back at abc1234.\n- Terrain 3.3 ms MEASURED\n'
+    assert any('quiet-host' in p for p in lanes.check_handback(unlabelled, 'abc1234', 'W', 'b', on_branch=lambda t: True,
+                                                                exists=lambda p: False))
+
+
 def test_collect_end_to_end(tmp_path, monkeypatch, capsys):
     lanes_ = make(tmp_path)
     created = datetime.now(timezone.utc) - timedelta(minutes=5)

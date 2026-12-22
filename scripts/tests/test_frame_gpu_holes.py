@@ -23,7 +23,7 @@ def test_kick_flushes_pending_under_the_submit_lock():
 def test_kick_follows_draw_screen_and_the_shadow_submit():
     main = read(G / "gameosmain.cpp")
     i = main.index("draw_screen();")
-    assert ".kick();" in main[i:i + 1500], "no kick right after draw_screen"
+    assert re.search(r"(\.|->)kick\(\);", main[i:i + 1500]), "no kick right after draw_screen"   # 174 calls it through ctx->kick()
     shadow = read(G / "vulkan_shadow_island_live.cpp")
     j = shadow.index("s->bake.markSubmitted(s->recordEpoch);")
     assert "sctx.kick();" in shadow[j:j + 300], "no kick right after the shadow island submit"

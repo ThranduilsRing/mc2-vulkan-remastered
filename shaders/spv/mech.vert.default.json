@@ -6,156 +6,171 @@
   "specializationParams": [],
   "artifact": "mech.vert.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "cd72042dccf425fe0ccd17e609b6a7c565fae700dd01b87b66b439e5210cf925",
-  "spirv_sha256": "8155650e91c256c269bf0e8306bd4c0f2a239a702a70a9b66d78f8941ea4b091",
+  "source_sha256": "5dfcaf734c2175409112b8dd4e0bbfcf4e11cddcf83a089e6f2de35437a9b6eb",
+  "spirv_sha256": "c3c286155c670ccba6d78a16882aa5e9efa887ab4a7d22cb5ea7856288cc592f",
   "bindings": {
     "ubos": [
       {
-        "type": "_109",
-        "name": "EnvironmentUBO",
-        "block_size": 416,
-        "set": 0,
-        "binding": 26
-      },
-      {
-        "type": "_150",
-        "name": "MechFrameUBO",
+        "type": "_399",
+        "name": "MechFrameUBO_std140",
         "block_size": 272,
         "set": 0,
         "binding": 0
+      },
+      {
+        "type": "_699",
+        "name": "EnvironmentUBO_std140",
+        "block_size": 416,
+        "set": 0,
+        "binding": 26
       }
     ],
     "ssbos": [
       {
-        "type": "_171",
-        "name": "LightsData",
-        "readonly": true,
-        "block_size": 0,
-        "set": 0,
-        "binding": 4
-      },
-      {
-        "type": "_534",
-        "name": "InstanceBuffer",
+        "type": "_189",
+        "name": "StructuredBuffer",
         "readonly": true,
         "block_size": 0,
         "set": 0,
         "binding": 1
       },
       {
-        "type": "_587",
-        "name": "BoneBuffer",
+        "type": "_254",
+        "name": "StructuredBuffer",
         "readonly": true,
         "block_size": 0,
         "set": 0,
         "binding": 2
+      },
+      {
+        "type": "_924",
+        "name": "StructuredBuffer",
+        "readonly": true,
+        "block_size": 0,
+        "set": 0,
+        "binding": 4
       }
     ],
     "samplers": [],
     "images": []
   },
   "types": {
-    "_109": {
-      "name": "EnvironmentUBO",
+    "_186": {
+      "name": "GpuMechInstance_std430",
       "members": [
         {
-          "name": "shDiffuse",
+          "name": "typeLodRecordIndex",
+          "type": "uint",
+          "offset": 0
+        },
+        {
+          "name": "baseBoneOffset",
+          "type": "uint",
+          "offset": 4
+        },
+        {
+          "name": "lightDataIndex",
+          "type": "uint",
+          "offset": 8
+        },
+        {
+          "name": "renderFlags",
+          "type": "uint",
+          "offset": 12
+        },
+        {
+          "name": "aRGBHighlight",
           "type": "vec4",
+          "offset": 16
+        },
+        {
+          "name": "fogRGB",
+          "type": "vec4",
+          "offset": 32
+        },
+        {
+          "name": "objectIdRaw",
+          "type": "uint",
+          "offset": 48
+        },
+        {
+          "name": "materialIdx",
+          "type": "uint",
+          "offset": 52
+        },
+        {
+          "name": "visualDamage01",
+          "type": "float",
+          "offset": 56
+        },
+        {
+          "name": "visualFlags",
+          "type": "uint",
+          "offset": 60
+        }
+      ]
+    },
+    "_189": {
+      "name": "StructuredBuffer",
+      "members": [
+        {
+          "name": "__member0",
+          "type": "_186",
           "array": [
-            9
+            0
           ],
           "array_size_is_literal": [
             true
           ],
           "offset": 0,
-          "array_stride": 16
+          "array_stride": 64
+        }
+      ]
+    },
+    "_251": {
+      "name": "GpuMechBone_std430",
+      "members": [
+        {
+          "name": "row0",
+          "type": "vec4",
+          "offset": 0
         },
         {
-          "name": "hemiSky",
+          "name": "row1",
           "type": "vec4",
-          "offset": 144
+          "offset": 16
         },
         {
-          "name": "sceneLight",
+          "name": "row2",
           "type": "vec4",
-          "offset": 160
+          "offset": 32
         },
         {
-          "name": "sunDirLive",
+          "name": "row3",
           "type": "vec4",
-          "offset": 176
-        },
+          "offset": 48
+        }
+      ]
+    },
+    "_254": {
+      "name": "StructuredBuffer",
+      "members": [
         {
-          "name": "sunAuthFromLive",
-          "type": "vec4",
+          "name": "__member0",
+          "type": "_251",
           "array": [
-            3
+            0
           ],
           "array_size_is_literal": [
             true
           ],
-          "offset": 192,
-          "array_stride": 16
-        },
-        {
-          "name": "pitchUndo",
-          "type": "vec4",
-          "offset": 240
-        },
-        {
-          "name": "ambRelight",
-          "type": "vec4",
-          "offset": 256
-        },
-        {
-          "name": "sunRelight",
-          "type": "vec4",
-          "offset": 272
-        },
-        {
-          "name": "sunLive",
-          "type": "vec4",
-          "offset": 288
-        },
-        {
-          "name": "sunLiveDir",
-          "type": "vec4",
-          "offset": 304
-        },
-        {
-          "name": "ambLive",
-          "type": "vec4",
-          "offset": 320
-        },
-        {
-          "name": "fog",
-          "type": "vec4",
-          "offset": 336
-        },
-        {
-          "name": "cementSky",
-          "type": "vec4",
-          "offset": 352
-        },
-        {
-          "name": "lightingParams",
-          "type": "vec4",
-          "offset": 368
-        },
-        {
-          "name": "nightState",
-          "type": "vec4",
-          "offset": 384
-        },
-        {
-          "name": "debugView",
-          "type": "vec4",
-          "offset": 400
+          "offset": 0,
+          "array_stride": 64
         }
       ]
     },
-    "_150": {
-      "name": "MechFrameUBO",
+    "_399": {
+      "name": "MechFrameUBO_std140",
       "members": [
         {
           "name": "worldToClipGL",
@@ -231,61 +246,142 @@
         }
       ]
     },
-    "_162": {
-      "name": "ObjectLights",
+    "_700": {
+      "name": "_Array_std140_vector<float,4>9",
       "members": [
         {
-          "name": "light_to_world",
-          "type": "mat4",
-          "array": [
-            32
-          ],
-          "array_size_is_literal": [
-            true
-          ]
-        },
-        {
-          "name": "light_dir",
+          "name": "data",
           "type": "vec4",
           "array": [
-            32
+            9
           ],
           "array_size_is_literal": [
             true
-          ]
-        },
-        {
-          "name": "light_color",
-          "type": "vec4",
-          "array": [
-            32
           ],
-          "array_size_is_literal": [
-            true
-          ]
-        },
-        {
-          "name": "light_falloff",
-          "type": "vec4",
-          "array": [
-            32
-          ],
-          "array_size_is_literal": [
-            true
-          ]
-        },
-        {
-          "name": "numLights",
-          "type": "ivec4"
+          "offset": 0,
+          "array_stride": 16
         }
       ]
     },
-    "_169": {
-      "name": "ObjectLights",
+    "_703": {
+      "name": "_Array_std140_vector<float,4>3",
       "members": [
         {
-          "name": "light_to_world",
+          "name": "data",
+          "type": "vec4",
+          "array": [
+            3
+          ],
+          "array_size_is_literal": [
+            true
+          ],
+          "offset": 0,
+          "array_stride": 16
+        }
+      ]
+    },
+    "_699": {
+      "name": "EnvironmentUBO_std140",
+      "members": [
+        {
+          "name": "shDiffuse",
+          "type": "_700",
+          "offset": 0
+        },
+        {
+          "name": "hemiSky",
+          "type": "vec4",
+          "offset": 144
+        },
+        {
+          "name": "sceneLight",
+          "type": "vec4",
+          "offset": 160
+        },
+        {
+          "name": "sunDirLive",
+          "type": "vec4",
+          "offset": 176
+        },
+        {
+          "name": "sunAuthFromLive",
+          "type": "_703",
+          "offset": 192
+        },
+        {
+          "name": "pitchUndo",
+          "type": "vec4",
+          "offset": 240
+        },
+        {
+          "name": "ambRelight",
+          "type": "vec4",
+          "offset": 256
+        },
+        {
+          "name": "sunRelight",
+          "type": "vec4",
+          "offset": 272
+        },
+        {
+          "name": "sunLive",
+          "type": "vec4",
+          "offset": 288
+        },
+        {
+          "name": "sunLiveDir",
+          "type": "vec4",
+          "offset": 304
+        },
+        {
+          "name": "ambLive",
+          "type": "vec4",
+          "offset": 320
+        },
+        {
+          "name": "fog",
+          "type": "vec4",
+          "offset": 336
+        },
+        {
+          "name": "cementSky",
+          "type": "vec4",
+          "offset": 352
+        },
+        {
+          "name": "lightingParams",
+          "type": "vec4",
+          "offset": 368
+        },
+        {
+          "name": "nightState",
+          "type": "vec4",
+          "offset": 384
+        },
+        {
+          "name": "debugView",
+          "type": "vec4",
+          "offset": 400
+        }
+      ]
+    },
+    "_919": {
+      "name": "LightTransform_std430",
+      "members": [
+        {
+          "name": "value",
           "type": "mat4",
+          "offset": 0,
+          "matrix_stride": 16
+        }
+      ]
+    },
+    "_917": {
+      "name": "_Array_std430_LightTransform32",
+      "members": [
+        {
+          "name": "data",
+          "type": "_919",
           "array": [
             32
           ],
@@ -293,44 +389,49 @@
             true
           ],
           "offset": 0,
-          "array_stride": 64,
-          "matrix_stride": 16
+          "array_stride": 64
+        }
+      ]
+    },
+    "_920": {
+      "name": "_Array_std430_vector<float,4>32",
+      "members": [
+        {
+          "name": "data",
+          "type": "vec4",
+          "array": [
+            32
+          ],
+          "array_size_is_literal": [
+            true
+          ],
+          "offset": 0,
+          "array_stride": 16
+        }
+      ]
+    },
+    "_916": {
+      "name": "ObjectLights_std430",
+      "members": [
+        {
+          "name": "light_to_world",
+          "type": "_917",
+          "offset": 0
         },
         {
           "name": "light_dir",
-          "type": "vec4",
-          "array": [
-            32
-          ],
-          "array_size_is_literal": [
-            true
-          ],
-          "offset": 2048,
-          "array_stride": 16
+          "type": "_920",
+          "offset": 2048
         },
         {
           "name": "light_color",
-          "type": "vec4",
-          "array": [
-            32
-          ],
-          "array_size_is_literal": [
-            true
-          ],
-          "offset": 2560,
-          "array_stride": 16
+          "type": "_920",
+          "offset": 2560
         },
         {
           "name": "light_falloff",
-          "type": "vec4",
-          "array": [
-            32
-          ],
-          "array_size_is_literal": [
-            true
-          ],
-          "offset": 3072,
-          "array_stride": 16
+          "type": "_920",
+          "offset": 3072
         },
         {
           "name": "numLights",
@@ -339,12 +440,12 @@
         }
       ]
     },
-    "_171": {
-      "name": "LightsData",
+    "_924": {
+      "name": "StructuredBuffer",
       "members": [
         {
-          "name": "light",
-          "type": "_169",
+          "name": "__member0",
+          "type": "_916",
           "array": [
             0
           ],
@@ -353,219 +454,6 @@
           ],
           "offset": 0,
           "array_stride": 3600
-        }
-      ]
-    },
-    "_529": {
-      "name": "GpuMechInstance",
-      "members": [
-        {
-          "name": "typeLodRecordIndex",
-          "type": "uint"
-        },
-        {
-          "name": "baseBoneOffset",
-          "type": "uint"
-        },
-        {
-          "name": "lightDataIndex",
-          "type": "uint"
-        },
-        {
-          "name": "renderFlags",
-          "type": "uint"
-        },
-        {
-          "name": "aRGBHighlight",
-          "type": "vec4"
-        },
-        {
-          "name": "fogRGB",
-          "type": "vec4"
-        },
-        {
-          "name": "objectIdRaw",
-          "type": "uint"
-        },
-        {
-          "name": "materialIdx",
-          "type": "uint"
-        },
-        {
-          "name": "visualDamage01",
-          "type": "float"
-        },
-        {
-          "name": "visualFlags",
-          "type": "uint"
-        }
-      ]
-    },
-    "_532": {
-      "name": "GpuMechInstance",
-      "members": [
-        {
-          "name": "typeLodRecordIndex",
-          "type": "uint",
-          "offset": 0
-        },
-        {
-          "name": "baseBoneOffset",
-          "type": "uint",
-          "offset": 4
-        },
-        {
-          "name": "lightDataIndex",
-          "type": "uint",
-          "offset": 8
-        },
-        {
-          "name": "renderFlags",
-          "type": "uint",
-          "offset": 12
-        },
-        {
-          "name": "aRGBHighlight",
-          "type": "vec4",
-          "offset": 16
-        },
-        {
-          "name": "fogRGB",
-          "type": "vec4",
-          "offset": 32
-        },
-        {
-          "name": "objectIdRaw",
-          "type": "uint",
-          "offset": 48
-        },
-        {
-          "name": "materialIdx",
-          "type": "uint",
-          "offset": 52
-        },
-        {
-          "name": "visualDamage01",
-          "type": "float",
-          "offset": 56
-        },
-        {
-          "name": "visualFlags",
-          "type": "uint",
-          "offset": 60
-        }
-      ]
-    },
-    "_534": {
-      "name": "InstanceBuffer",
-      "members": [
-        {
-          "name": "instances",
-          "type": "_532",
-          "array": [
-            0
-          ],
-          "array_size_is_literal": [
-            true
-          ],
-          "offset": 0,
-          "array_stride": 64
-        }
-      ]
-    },
-    "_582": {
-      "name": "GpuMechBone",
-      "members": [
-        {
-          "name": "row0",
-          "type": "vec4"
-        },
-        {
-          "name": "row1",
-          "type": "vec4"
-        },
-        {
-          "name": "row2",
-          "type": "vec4"
-        },
-        {
-          "name": "row3",
-          "type": "vec4"
-        }
-      ]
-    },
-    "_585": {
-      "name": "GpuMechBone",
-      "members": [
-        {
-          "name": "row0",
-          "type": "vec4",
-          "offset": 0
-        },
-        {
-          "name": "row1",
-          "type": "vec4",
-          "offset": 16
-        },
-        {
-          "name": "row2",
-          "type": "vec4",
-          "offset": 32
-        },
-        {
-          "name": "row3",
-          "type": "vec4",
-          "offset": 48
-        }
-      ]
-    },
-    "_587": {
-      "name": "BoneBuffer",
-      "members": [
-        {
-          "name": "bones",
-          "type": "_585",
-          "array": [
-            0
-          ],
-          "array_size_is_literal": [
-            true
-          ],
-          "offset": 0,
-          "array_stride": 64
-        }
-      ]
-    },
-    "_985": {
-      "name": "gl_PerVertex",
-      "members": [
-        {
-          "name": "gl_Position",
-          "type": "vec4"
-        },
-        {
-          "name": "gl_PointSize",
-          "type": "float"
-        },
-        {
-          "name": "gl_ClipDistance",
-          "type": "float",
-          "array": [
-            1
-          ],
-          "array_size_is_literal": [
-            true
-          ]
-        },
-        {
-          "name": "gl_CullDistance",
-          "type": "float",
-          "array": [
-            1
-          ],
-          "array_size_is_literal": [
-            true
-          ]
         }
       ]
     }
@@ -603,60 +491,65 @@
     ],
     "outputs": [
       {
-        "name": "vCurClip",
-        "location": 12
-      },
-      {
-        "name": "vPrevClip",
-        "location": 13
-      },
-      {
-        "name": "vMechSunDirGL",
-        "location": 6
-      },
-      {
-        "name": "vMechSunFound",
-        "location": 7
-      },
-      {
-        "name": "vUv",
+        "name": "entryPointParam_main.vUv",
         "location": 0
       },
       {
-        "name": "vNormalGL",
+        "name": "entryPointParam_main.vNormalGL",
         "location": 1
       },
       {
-        "name": "vLitColor",
+        "name": "entryPointParam_main.vLitColor",
         "location": 2
       },
       {
-        "name": "vHighlight",
+        "name": "entryPointParam_main.vHighlight",
         "location": 3
       },
       {
-        "name": "vImportedMech",
-        "location": 9
+        "name": "entryPointParam_main.vWorldPos",
+        "location": 5
       },
       {
-        "name": "vLegacyVehicle",
-        "location": 10
+        "name": "entryPointParam_main.vMechSunDirGL",
+        "location": 6
       },
       {
-        "name": "vTangentW",
-        "location": 11
+        "name": "entryPointParam_main.vMechSunFound",
+        "location": 7
       },
       {
-        "name": "vTangentGL",
+        "name": "entryPointParam_main.vTangentGL",
         "location": 8
       },
       {
-        "name": "vWorldPos",
-        "location": 5
+        "name": "entryPointParam_main.vImportedMech",
+        "location": 9
+      },
+      {
+        "name": "entryPointParam_main.vLegacyVehicle",
+        "location": 10
+      },
+      {
+        "name": "entryPointParam_main.vTangentW",
+        "location": 11
+      },
+      {
+        "name": "entryPointParam_main.vCurClip",
+        "location": 12
+      },
+      {
+        "name": "entryPointParam_main.vPrevClip",
+        "location": 13
+      },
+      {
+        "name": "entryPointParam_main.vDamage01",
+        "location": 14
       }
     ]
   },
   "shaderVariantId": "dbbae7d3535c",
-  "language": "glsl",
-  "targetEnv": "vulkan1.3"
+  "language": "slang",
+  "entry": "main",
+  "spirvProfile": "spirv_1_5"
 }

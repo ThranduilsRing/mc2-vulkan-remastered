@@ -13,9 +13,11 @@
 // Mech3DAppearance: bounds recalculation, render and renderShadows, with the MLR draw / light-row / FX-count counters they feed.
 // Declared in the class headers; shared names in mech3d_internal.h.
 #include "mech3d_internal.h"
+#include "lod_pop_census.h"
 #include "../code/render_view.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
+#include "diagnostic_trace.h"
 #include "../RenderCore/water_reactive.h"
 
 // M2.5 (Q6 amendment 2): always-on MLR mech draw counter. Incremented
@@ -352,6 +354,7 @@ bool Mech3DAppearance::recalcBounds (void)
 
 						if (selectLOD != currentLOD)
 						{
+							mc2::lodpop::census().note(mc2::lodpop::Kind::Mech, eye && eye->usePerspective ? eyeDistance / worldUnitsPerMeter : -1.0f);   // ENGINE-ARCH-02.5: log only
 							if (s_mechLodTrace) {
 								mc2::fmt::print_err("[MECHLOD v1] event=lod_swap actor={:016X} old_lod={:d} new_lod={:d}\n", mc2::fmt::as_ptr(static_cast<void*>(this)), mc2::fmt::as_u32(static_cast<unsigned long>(currentLOD)), mc2::fmt::as_u32(static_cast<unsigned long>(selectLOD)));
 							}
@@ -478,7 +481,7 @@ long Mech3DAppearance::render (long depthFixup)
 	{
 		// The native batch has no per-instance fade alpha. Stock hides sensor
 		// bodies via mesh alpha; do not submit a known blip as an opaque mech.
-		if (visible && contactView.model)
+		if (visible && contactView.model && !cockpitHidden)
 		{
 			uint32_t color = SD_BLUE;
 			uint32_t highLight = 0x007f7f7f;
@@ -863,6 +866,23 @@ long Mech3DAppearance::render (long depthFixup)
 				drawInfo.m_state = mlrState;
 				drawInfo.m_clippingFlags = 0x0;
 				
+				// MECHS-FX-04.4 S3 (MC2_DIAG_TAGS=DUST_POOF): does a live poof reach its Draw, and which gate stops it. First 6000 rows.
+				static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
+				static int dustDrawRows = 0;
+				if (dustTrace && dustDrawRows < 6000)
+					for (long i=0;i<MAX_DUST_POOFS;i++)
+						for (int foot = 0; foot < 2; ++foot)
+						{
+							const bool live = foot ? leftFootPoofDraw[i] : rightFootPoofDraw[i];
+							const gosFX::EffectPtr& fx = foot ? leftDustPoofEffect[i] : rightDustPoofEffect[i];
+							if (!live || !fx)
+								continue;
+							++dustDrawRows;
+							if (mc2_diag::tagRequested("DUST_POOF"))
+								mc2::fmt::print_err("[DUST_POOF v1] event=draw id={:x} t={:.2f} foot={} slot={:d} waking={:d} effects={:d} executed={:d} vertexLimit={:d}\n",
+									reinterpret_cast<uintptr_t>(this), mc2::render_view::clock().scenarioTime, foot ? "L" : "R", mc2::fmt::as_i32(i), isWaking ? 1 : 0,
+									useNonWeaponEffects ? 1 : 0, fx->IsExecuted() ? 1 : 0, MLRVertexLimitReached ? 1 : 0);
+							}
 				if (!isWaking && useNonWeaponEffects)
 				{
 					for (long i=0;i<MAX_DUST_POOFS;i++)

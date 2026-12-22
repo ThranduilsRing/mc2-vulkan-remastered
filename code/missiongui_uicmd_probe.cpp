@@ -27,6 +27,36 @@ bool MissionInterfaceManager::uiCmdProbe(UiCmdCtx& c)
 	// oversight: a second env gate in front of a read-only verb behind an
 	// already-gated channel buys no safety and adds one more
 	// documented-vs-actual default that can drift out of truth.
+	if (line.compare(0, 10, "list_appr ") == 0) {
+		// list_appr <tree|generic|building> -- every terrain object, building and turret whose appearance is that class
+		// (`list buildings` hides Tree and Generic ones). Read-only; finds draw-record census coverage and select-object targets.
+		const std::string arg = line.substr(10);
+		const long want = arg == "tree" ? TREE_APPR_TYPE : arg == "generic" ? GENERIC_APPR_TYPE : arg == "building" ? BUILDING_APPR_TYPE : -1;
+		if (want < 0 || !ObjectManager) {
+			note = "list_appr <tree|generic|building>";
+		} else {
+			long n = 0;
+			for (int pass = 0; pass < 3; ++pass) {
+				const long cnt = pass == 0 ? ObjectManager->getNumTerrainObjects() : pass == 1 ? ObjectManager->getNumBuildings() : ObjectManager->getNumTurrets();
+				for (long i = 0; i < cnt; ++i) {
+					GameObjectPtr o = pass == 0 ? static_cast<GameObjectPtr>(ObjectManager->getTerrainObject(i))
+						: pass == 1 ? static_cast<GameObjectPtr>(ObjectManager->getBuilding(i)) : static_cast<GameObjectPtr>(ObjectManager->getTurret(i));
+					AppearancePtr ap = o ? o->getAppearance() : nullptr;
+					if (!ap || static_cast<long>(ap->getAppearanceClass()) != want) continue;
+					const glm::vec3 p = o->getPosition();
+					char b[192];
+					mc2::fmt::to_buf(b, "  [id={:d} name={} pos=({:.1f},{:.1f},{:.1f})]\n", mc2::fmt::as_i32(o->getPartId()), mc2::fmt::safe(o->getName() ? o->getName() : "?"), p.x, p.y, p.z);
+					extra += b;
+					++n;
+				}
+			}
+			char h[64];
+			mc2::fmt::to_buf(h, "{:d} {} object(s)", mc2::fmt::as_i32(n), mc2::fmt::safe(arg.c_str()));
+			note = h;
+			result = "ok";
+		}
+		return true;
+	}
 	if (line.compare(0, 10, "light_row ") == 0) {
 		// light_row <partId> -- the per-object light row, produced by the
 		// SAME GatherLightsParameters() the draw path calls, fed from the

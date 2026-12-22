@@ -61,3 +61,14 @@ def test_package_cuts_a_guarded_tarball_without_foreign_binaries(tmp_path):
     assert {"mc2", "run-mc2", "INSTALL-MACOS.txt", "system.cfg", "lib/libvulkan.1.dylib", "shaders/vulkan/a.spv"} <= names
     assert not {"mc2.exe", "SDL3.dll", "shaders/vulkan/win.spv"} & names
     assert modes["mc2"] == modes["run-mc2"] == 0o755 and modes["system.cfg"] == 0o644
+
+
+def test_engine_tarball_backslash_traversal_is_refused(tmp_path):
+    import pytest
+    tar = write_tar(tmp_path / "evil.tar.gz", {"run-mc2": b"#!/bin/sh\n", "..\outside.txt": b"x"})
+    stage = tmp_path / "stage" / "inner"
+    stage.mkdir(parents=True)
+    with pytest.raises(SystemExit, match="unsafe archive path"):
+        macos.copy_engine_tarball(tar, stage)
+    assert not (tmp_path / "stage" / "outside.txt").exists()
+    assert not list(stage.glob("*outside*"))

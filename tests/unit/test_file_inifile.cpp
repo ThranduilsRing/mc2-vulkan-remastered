@@ -289,6 +289,17 @@ TEST_CASE("ModelCredit/appearance manifest requires real author and source")
     CHECK(readModelCredit(fit).empty());
 }
 
+TEST_CASE("ModelCredit/strip sits at the preview top and grows with wrapped lines")
+{
+    const ModelCreditStrip one = modelCreditStrip(40.f, 1, 20);
+    CHECK(one.y == 40.f);
+    CHECK(one.height == doctest::Approx(1.5f * 20 * 1.3f));
+    const ModelCreditStrip three = modelCreditStrip(40.f, 3, 20);
+    CHECK(three.y == 40.f);
+    CHECK(three.height == doctest::Approx(3.5f * 20 * 1.3f));
+    CHECK(three.y + three.height < 40.f + 600.f);
+}
+
 TEST_CASE("FitIniFile parses a .fit fixture from disk")
 {
 	FitIniFile fit;

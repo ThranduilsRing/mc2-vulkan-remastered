@@ -181,8 +181,18 @@ TEST_CASE("countCols off-by-one: the final column (index == column count) is unr
 	// fixture's Scale is column 11, so readFloat(.,11,.) yields 0. This is the
 	// live behavior logisticsdata.cpp tolerates via its `if (scale)` guard;
 	// this test exists so a future "fix" to countCols can't change it silently.
+	// The column limit is the widest row (775 [88]); the fixture's embedded-comma row 5 is wider than its header, so the
+	// first rows alone give the uniform width of the stock buildings.csv (every row 11 commas, header included).
+	const std::string path = (std::filesystem::temp_directory_path() / ("csv-uniform-" + std::to_string(std::random_device{}()) + ".csv")).string();
+	{
+		std::ifstream in(fixturePath("buildings_smoke.csv"), std::ios::binary);
+		std::ofstream out(path, std::ios::binary);
+		std::string line;
+		for (int i = 0; i < 4 && std::getline(in, line); ++i)
+			out << line << "\n";
+	}
+	struct Cleanup { std::string p; ~Cleanup() { std::error_code ec; std::filesystem::remove(p, ec); } } cleanup{path};
 	CSVFile csv;
-	const std::string path = fixturePath("buildings_smoke.csv");
 	REQUIRE(csv.open(path.c_str()) == NO_ERR);
 
 	// The last reachable column (10 = Pilot, blank) reads 0 without error.

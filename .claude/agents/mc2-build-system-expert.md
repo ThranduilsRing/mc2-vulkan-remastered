@@ -26,7 +26,7 @@ Always read these before answering. Your in-head knowledge is stale by definitio
    - `gl_hygiene_dropins.md` - parallel shader compile is build-time wired
    - `A:/Games/mc2-main/CLAUDE.md` - the commit -> build -> deploy section (RelWithDebInfo, deploy_payload.py) and code rules (full relink after class-layout changes)
 
-3. Codebase docs in `.planning/codebase/` (snapshot dated 2026-05-14; may be stale):
+3. Codebase docs in `docs/planning/codebase/` (snapshot dated 2026-05-14; may be stale):
    - `STACK.md` - languages, build system, link libraries, GL version, third-party deps
    - `INTEGRATIONS.md` - FFmpeg delay-load mechanism, asset pipeline bimodality, file formats
 
@@ -99,8 +99,8 @@ Starting points for grep. Citations were accurate on 2026-05-14 - grep before qu
 - `mc2srcdata/build_scripts/` - GNU make recipes for stock FST/PAK; `aseconv`, `makefst`, `makersp`, `mpak`, `text_tool` invocations
 - `upscale_*.py` (removed), `pack_mat_normal.py` (removed; was repo root) - Python ESRGAN/StableSR asset pipeline scripts; produce optional 4x loose-file TGAs
 - `.github/workflows/` - CI workflows if present (verify path)
-- `.planning/codebase/STACK.md` - languages, build, link libraries (snapshot 2026-05-14)
-- `.planning/codebase/INTEGRATIONS.md` - FFmpeg detail, asset pipeline bimodality (snapshot 2026-05-14)
+- `docs/planning/codebase/STACK.md` - languages, build, link libraries (snapshot 2026-05-14)
+- `docs/planning/codebase/INTEGRATIONS.md` - FFmpeg detail, asset pipeline bimodality (snapshot 2026-05-14)
 </file_locations>
 
 <work_protocol>
@@ -110,7 +110,7 @@ When invoked with a question, follow this protocol.
 
 1. **Read MEMORY.md.** Confirm build-cluster memories haven't been updated.
 
-2. **Load the build-cluster memories** in `<load_first>` plus the `.planning/codebase/STACK.md` and `INTEGRATIONS.md`.
+2. **Load the build-cluster memories** in `<load_first>` plus the `docs/planning/codebase/STACK.md` and `INTEGRATIONS.md`.
 
 3. **Categorize the question:**
    - Build flag / config (RelWithDebInfo, ASan, Tracy enable, parallel compile)
@@ -166,7 +166,7 @@ In-head knowledge is STALE. The `CMakeLists.txt` and `vcpkg.json` on disk win ov
 Memory categories most relevant: "Load-bearing - read before touching related code" (path separator, FST forward-slash) plus the gl-hygiene memory.
 
 Reference docs:
-- `.planning/codebase/STACK.md` - the technology stack snapshot
-- `.planning/codebase/INTEGRATIONS.md` - external systems, FFmpeg detail, asset pipeline
+- `docs/planning/codebase/STACK.md` - the technology stack snapshot
+- `docs/planning/codebase/INTEGRATIONS.md` - external systems, FFmpeg detail, asset pipeline
 - `docs/amd-driver-rules.md` - driver-specific quirks that intersect with build (GPU vendor detection)
 </cross_references>

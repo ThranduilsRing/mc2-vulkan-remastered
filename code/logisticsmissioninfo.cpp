@@ -7,6 +7,7 @@ LogisticsMissionInfo.cpp			: Implementation of the LogisticsMissionInfo componen
 \*************************************************************************************************/
 
 #include "logisticsmissioninfo_internal.h"
+#include "logistics_save_version.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "objective_text.h"
@@ -118,7 +119,7 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 
 
 	result = file.readIdLong( "GroupCount", groupCount );
-	if ( result != NO_ERR || groupCount < 1 )
+	if ( result != NO_ERR || groupCount < 1 || groupCount > mc2::logistics_save::kMaxSavedCount )
 	{
 		MC2_LOG(Io, Error, "campaign: {} has no usable GroupCount ({}), no mission group to play", campaignName, groupCount);
 		groupCount = 0;
@@ -176,6 +177,12 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 		long missionCount = 0;
 		// read the number of missions in the group
 		file.readIdLong( "MissionCount", missionCount );
+		if ( mc2::logistics_save::clampSavedCount( missionCount ).outOfRange )
+		{
+			MC2_LOG(Io, Error, "campaign: {} {} MissionCount {} is outside 0..{}", campaignName, blockName, missionCount, mc2::logistics_save::kMaxSavedCount);
+			groupCount = 0;
+			return std::unexpected(-1L);
+		}
 
 		for ( int j = 0; j < missionCount; j++ )
 		{
@@ -401,11 +408,22 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 
 	long numberCompleted = 0;
 
+	// A stage's save lists each completed mission once, so it never holds more entries than the stage has missions.
+	if ( count < 0 || count > std::ssize( pGroup->infos ) )
+	{
+		MC2_LOG(Io, Warn, "campaign save: CompletedMissions {} is outside 0..{} for stage {}, only the stage's entries are read", count, std::ssize( pGroup->infos ), currentStage);
+		count = std::clamp( count, 0L, static_cast<long>( std::ssize( pGroup->infos ) ) );
+	}
+
 	for ( int i = 0; i < count; i++ )
 	{
 		long cnt = 0;
 		mc2::fmt::to_buf(header, "Mission{:d}", mc2::fmt::as_i32(i));
-		file.readIdLong( header, cnt );
+		if ( NO_ERR != file.readIdLong( header, cnt ) )
+		{
+			MC2_LOG(Io, Warn, "campaign save: {} is missing, skipped", header);
+			continue;
+		}
 
 		MissionInfo* pInfo = pGroup->at( cnt );
 		if ( !pInfo )
@@ -414,6 +432,8 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 			MC2_LOG(Io, Warn, "campaign save: completed mission index {} is not one of the {} missions of stage {}, skipped", cnt, std::ssize( pGroup->infos ), currentStage);
 			continue;
 		}
+		if ( pInfo->completed )
+			continue;	// listed twice: one completion
 
 		pInfo->completed = 1;
 		numberCompleted ++;
@@ -440,14 +460,32 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 
 
 
-	// The mission the drop weight was bought for is the one the player had picked: select it again while it is still open in this stage.
-	const MissionInfo* pNext = pGroup->at( count );
+	// The mission the player had picked is saved by name: select it again while it is still open in this stage. An older or edited save
+	// falls back to the mission at the completed count, else to the first open mission.
+	const std::string savedMission = objective_text::readPlain( file, "MissionFileName", 1023 ).value_or( std::string() );
+	const auto isOpen = []( const MissionInfo* p ) { return p && !p->completed && !p->hidden; };
+	const MissionInfo* pNext = nullptr;
 	for ( const auto& info : pGroup->infos )
-		if ( !savedDropWeight.mission.empty() && !info->completed && !info->hidden &&
+		if ( !pNext && !savedMission.empty() && isOpen( info.get() ) && mc2::str::iequals( info->fileName, savedMission ) )
+			pNext = info.get();
+	if ( !pNext && pGroup->at( count ) && !pGroup->at( count )->completed )
+		pNext = pGroup->at( count );
+	for ( const auto& info : pGroup->infos )
+		if ( !pNext && isOpen( info.get() ) )
+			pNext = info.get();
+	// The mission the drop weight was bought for is the one the player had picked: select it again while it is still open in this stage.
+	for ( const auto& info : pGroup->infos )
+		if ( !savedDropWeight.mission.empty() && isOpen( info.get() ) &&
 			 mc2::str::iequals( mc2::str::erase_first( info->fileName, ".fit" ), savedDropWeight.mission ) )
 			pNext = info.get();
 	if ( pNext )
-		setNextMission( pNext->fileName.c_str() );
+	{
+		// The saved balance already holds the picked mission's AdditionalCBills: re-selecting restores the selection, not a second payment.
+		const long savedCBills = CBills;
+		if ( auto selected = setNextMission( pNext->fileName.c_str() ); !selected )
+			MC2_LOG(Io, Warn, "campaign save: mission {} of stage {} could not be selected (error {})", pNext->fileName, currentStage, selected.error());
+		CBills = savedCBills;
+	}
 
 	if ( !savedDropWeight.mission.empty() && savedDropWeight.mission == currentMissionName )
 		dropWeight = std::move( savedDropWeight );

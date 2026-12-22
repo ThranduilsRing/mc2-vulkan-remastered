@@ -1,9 +1,35 @@
 {
   "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "textures",
+      "name": "edgesTex",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 1,
+      "class": "textures",
+      "name": "areaTex",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 2,
+      "class": "textures",
+      "name": "searchTex",
+      "set": 0,
+      "type": "sampler2D"
+    }
+  ],
   "outputs": [
     {
       "location": 0,
-      "name": "outColor",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],

@@ -54,7 +54,7 @@ def grade(text, gpu):
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from smoke_lib.paths import PROOF_ROOT
+from smoke_lib.paths import PROOF_ROOT, SCRATCH_ROOT
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -76,7 +76,7 @@ def main():
                    MC2_VK_POST_SCREENFX_SHADOW="0", MC2_CLOUD_SHADOW="0",
                    MC2_WIDTH="1920", MC2_HEIGHT="1080",
                    MC2_HOST_LEASE_TIMEOUT="1200",
-                   TMP="G:/mc2-tmp", TEMP="G:/mc2-tmp", TMPDIR="G:/mc2-tmp",
+                   TMP=SCRATCH_ROOT, TEMP=SCRATCH_ROOT, TMPDIR=SCRATCH_ROOT,
                    MC2_SMOKE_ARTIFACT_ROOT=str(artifacts))
         with (output / f"{gpu.replace(' ', '-')}.log").open("w", encoding="utf-8") as log:
             result = subprocess.run([sys.executable, str(ROOT / "scripts/run_smoke.py"),

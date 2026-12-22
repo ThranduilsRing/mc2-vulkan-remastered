@@ -43,11 +43,14 @@ int main(int argc, char** argv)
             if (config.readIdLong("NumFastFiles", maxFastFiles) != NO_ERR || maxFastFiles < 0 || maxFastFiles > 256)
                 throw std::runtime_error("invalid FastFiles count");
             fastFiles = static_cast<FastFile**>(std::calloc(maxFastFiles, sizeof(FastFile*)));
+            // A release install ships no FSTs: paks/stock.mc2pak serves the stock content, and the game starts on it the same way
+            // (Platform/DataPath.cpp MissingStockFiles). Without the pak every listed FST must open.
+            const bool stockPak = std::filesystem::is_regular_file("paks/stock.mc2pak");
             for (long i = 0; i < maxFastFiles; ++i) {
                 char name[256];
                 const auto key = "File" + std::to_string(i);
                 if (config.readIdString(key.c_str(), name, 255) != NO_ERR || !FastFileInit(name) ||
-                    !fastFiles[numFastFiles - 1]->isOpen())
+                    (!fastFiles[numFastFiles - 1]->isOpen() && !stockPak))
                     throw std::runtime_error("FastFile open failed: " + key);
             }
         }
@@ -62,6 +65,12 @@ int main(int argc, char** argv)
                 continue;
             }
             if (table->getPacketSize() == 0) continue; // unused ordinal
+            // Also unused: a RAW entry that starts where the next non-null one starts holds 0 bytes, but seekPacket bounds it by the next greater
+            // start and so hands back the next packet's bytes (87 such ordinals in the stock object2.pak).
+            // A null successor does not count: packet.cpp skips null entries when it bounds a payload, so that RAW entry is nonempty.
+            int nextType = STORAGE_TYPE_NUL;
+            if (table->getStorageType() == STORAGE_TYPE_RAW && table->readPacketOffset(id) == table->readPacketOffset(id + 1, &nextType) &&
+                nextType != STORAGE_TYPE_NUL) continue;
             FitIniFile definition;
             long kind = -1;
             const bool valid = definition.open(table, table->getPacketSize()) == NO_ERR &&

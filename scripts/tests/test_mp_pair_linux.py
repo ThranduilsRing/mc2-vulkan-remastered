@@ -52,7 +52,7 @@ def test_argv_environment_and_fixture_per_role(tmp_path, monkeypatch, slot, comb
     args = options(tmp_path, combat=combat)
     peer = tmp_path / str(slot)
     argv, env = pair.peer_command(args, peer, slot)
-    assert argv == [str(tmp_path / "mc2"), "--mission", "mc2_01", "--profile", "tier1",
+    assert argv == [str(pair.peer_exe(tmp_path)), "--mission", "mc2_01", "--profile", "tier1",
                     "--duration", "5", "--ticks", "64", "--host" if slot == 0 else "--join",
                     f"127.0.0.1:{args.port + slot}", "--mp-user-dir", str(peer), "--headless"]
     assert all(env[key] == value for key, value in dict(MC2_SMOKE_FIXED_TIMESTEP="1",
@@ -115,6 +115,33 @@ def test_verdict_synthetic_traces(tmp_path, case):
         assert verdict["first_divergent_tick"] == 17
         assert verdict["first_divergent_field"] == "H[2]"
         assert verdict["equal_ticks"] == 16
+
+
+@pytest.mark.parametrize("case", ["clean", "missing-terminal", "terminal-not-last", "outcome-mismatch",
+                                  "extra-h-after-terminal", "unequal-lengths", "two-terminals"])
+def test_strict_terminal_rows(tmp_path, case):
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for peer in peers:
+        trace(peer)
+        with (peer / "session.trace").open("a", encoding="utf-8") as f:
+            f.write("T 64 win\n")
+    path = peers[1] / "session.trace"
+    content = path.read_text()
+    if case == "missing-terminal":
+        content = content.replace("T 64 win\n", "")
+    elif case == "terminal-not-last":
+        content = content.replace("T 64 win", "T 63 win")
+    elif case == "outcome-mismatch":
+        content = content.replace("T 64 win", "T 64 loss")
+    elif case == "extra-h-after-terminal":
+        content += "H 65 a b c d 41\n"
+    elif case == "unequal-lengths":
+        content = content.replace("H 64 a b c d 40\n", "").replace("T 64 win", "T 63 win")
+    elif case == "two-terminals":
+        content += "T 64 win\n"
+    path.write_text(content)
+    assert pair.evaluate(peers, 64, [0, 0], strict=True)["result"] == ("PASS" if case == "clean" else "FAIL")
+    assert pair.evaluate(peers, 64, [0, 0])["result"] == ("FAIL" if case in ("unequal-lengths",) else "PASS")
 
 
 @pytest.mark.parametrize("case", ["gapped-tick", "unequal-row"])
@@ -289,15 +316,53 @@ def test_fake_lobby_flow_receipt(tmp_path, monkeypatch, fake_peer, incomplete):
     assert len(fake_peer) == 2 and all(p.poll() is not None for p in fake_peer)
 
 
-def test_platform_guard_before_output_creation(tmp_path, monkeypatch):
-    monkeypatch.setattr(pair.sys, "platform", "win32")
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_platform_guard_before_output_creation(tmp_path, monkeypatch, platform):
+    # Windows runs headless peers only; the rendered lobby pair and other hosts are refused before any output exists.
+    monkeypatch.setattr(pair.sys, "platform", platform)
+    args = options(tmp_path)
+    args.lobby = True
     with pytest.raises(RuntimeError, match="Linux only"):
-        pair.run_pair(options(tmp_path))
+        pair.run_pair(args)
     assert not (tmp_path / "proof").exists()
 
 
+def test_peer_exe_per_platform(tmp_path, monkeypatch):
+    monkeypatch.setattr(pair.sys, "platform", "win32")
+    assert pair.peer_exe(tmp_path) == tmp_path / "mc2.exe"
+    monkeypatch.setattr(pair.sys, "platform", "linux")
+    assert pair.peer_exe(tmp_path) == tmp_path / "mc2"
+
+
+def test_windows_stale_scan_and_peak_use_psutil(monkeypatch):
+    psutil = pytest.importorskip("psutil")
+    monkeypatch.setattr(pair.sys, "platform", "win32")
+
+    class Proc:
+        def __init__(self, pid, name):
+            self.pid, self.info = pid, {"name": name}
+
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs: [Proc(7, "MC2.exe"), Proc(8, "python.exe"), Proc(9, None)])
+    assert pair.stale_mc2_processes() == [7]
+
+    class Info:
+        peak_wset = 4096 * 1024
+
+    class Live:
+        def __init__(self, pid):
+            if pid == 1:
+                raise psutil.NoSuchProcess(pid)
+
+        def memory_info(self):
+            return Info()
+
+    monkeypatch.setattr(psutil, "Process", Live)
+    assert pair.peak_rss(2) == 4096
+    assert pair.peak_rss(1) == 0
+
+
 def test_module_description():
-    assert pair.__doc__ == "Linux headless or rendered lobby lockstep pair runner; run under slot.sh N --game."
+    assert pair.__doc__ == "Lockstep pair runner: Linux headless or rendered lobby peers (slot.sh N --game), or Windows headless peers on the PC."
 
 
 def test_stop_reaps_all_owned_processes_after_second_interrupt():
@@ -521,3 +586,251 @@ def test_crash_precedence_with_disconnect(tmp_path, codes, cleanup, kill, record
     verdict = pair.evaluate_run(options(tmp_path, kill_peer=kill), peers, codes, [64, 64], receipt)
     assert verdict["classification"] == classification
     assert verdict["result"] == ("PASS" if classification == "transport stop" else "FAIL")
+
+
+def test_complete_mission_flags_and_caps():
+    base = ["--install", ".", "--out", "o"]
+    off = pair.arguments(base)
+    assert (off.complete_mission, off.ticks, off.timeout, off.seed) == (False, 18000, 1200, 12345)
+    on = pair.arguments([*base, "--complete-mission"])
+    assert (on.ticks, on.timeout) == (pair.COMPLETE_TICK_CAP, pair.COMPLETE_TIMEOUT)
+    capped = pair.arguments([*base, "--complete-mission", "--ticks", "900", "--timeout", "60"])
+    assert (capped.ticks, capped.timeout) == (900, 60)
+
+
+def test_complete_mission_refuses_fault_modes():
+    for extra in (["--kill-peer", "host"], ["--stall-ms", "50"], ["--combat"], ["--win-after-sec", "5"]):
+        with pytest.raises(SystemExit):
+            pair.main(["--install", ".", "--out", "o", "--complete-mission", *extra])
+
+
+def test_peer_orders_fixture_and_override(tmp_path):
+    assert pair.peer_orders(options(tmp_path), 0).splitlines() == pair.fixture_orders(0, 64, 0, False)
+    assert pair.peer_orders(options(tmp_path, complete_mission=True), 1) == ""
+    custom = tmp_path / "mine.txt"
+    custom.write_text("5 1 move\n")
+    args = options(tmp_path, complete_mission=True, host_orders=custom)
+    assert pair.peer_orders(args, 0) == "5 1 move\n" and pair.peer_orders(args, 1) == ""
+
+
+def test_complete_mission_run_uses_strict_and_order_files(tmp_path, monkeypatch, fake_peer):
+    seen = {}
+    real = pair.evaluate
+    monkeypatch.setattr(pair, "evaluate", lambda *a, **k: seen.update(k) or real(*a, **k))
+    monkeypatch.setattr(pair, "stale_mc2_processes", lambda: [])
+    custom = tmp_path / "host.txt"
+    custom.write_text("7 1 move\n")
+    args = options(tmp_path, complete_mission=True, host_orders=custom, seed=12345)
+    verdict = pair.run_pair(args)
+    assert seen["strict"] is True
+    assert (args.out / "session" / "host" / "orders.txt").read_text() == "7 1 move\n"
+    assert (args.out / "session" / "client" / "orders.txt").read_text() == ""
+    # The fake peers never write a terminal row and reach the tick cap: a strict failure, not a pass.
+    assert verdict["result"] == "FAIL" and "mission end was not reached before the tick cap" in verdict["errors"]
+
+
+def test_flag_off_does_not_use_strict(tmp_path, monkeypatch, fake_peer):
+    seen = {}
+    real = pair.evaluate
+    monkeypatch.setattr(pair, "evaluate", lambda *a, **k: seen.update(k) or real(*a, **k))
+    assert pair.run_pair(options(tmp_path))["result"] == "PASS"
+    assert seen["strict"] is False
+
+
+def test_caps_are_failure_limits_only(tmp_path):
+    peers = [tmp_path / "host", tmp_path / "client"]
+    for peer in peers:
+        trace(peer)
+        with (peer / "session.trace").open("a", encoding="utf-8") as f:
+            f.write("T 64 win\n")
+    receipt = dict(events=[], cleanup_kill=[False, False], exit_wall_seconds=[1, 1], faults=dict(dropped=0))
+    below = pair.evaluate_run(options(tmp_path, complete_mission=True, ticks=1000), peers, [0, 0], [64, 64], receipt)
+    assert below["result"] == "PASS" and below["mission_end_tick"] == 64
+    at_cap = pair.evaluate_run(options(tmp_path, complete_mission=True, ticks=64), peers, [0, 0], [64, 64], receipt)
+    assert at_cap["result"] == "FAIL"
+
+
+def test_seed_mismatch_refused(tmp_path, monkeypatch, fake_peer):
+    pair.require_same_seed([{"MC2_RNG_SEED": "1"}, {"MC2_RNG_SEED": "1"}])
+    with pytest.raises(RuntimeError):
+        pair.require_same_seed([{"MC2_RNG_SEED": "1"}, {"MC2_RNG_SEED": "2"}])
+    real = pair.peer_command
+    monkeypatch.setattr(pair, "stale_mc2_processes", lambda: [])
+    monkeypatch.setattr(pair, "peer_command", lambda a, r, s: (lambda c: (c[0], {**c[1], "MC2_RNG_SEED": str(s)}))(real(a, r, s)))
+    verdict = pair.run_pair(options(tmp_path, complete_mission=True))
+    assert verdict["runner_error"].startswith("RuntimeError: peers must share one MC2_RNG_SEED")
+    assert fake_peer == []
+
+
+def test_preflight_refuses_busy_port_and_stale_process(tmp_path, monkeypatch):
+    args = options(tmp_path, complete_mission=True)
+    monkeypatch.setattr(pair, "stale_mc2_processes", lambda: [])
+    pair.preflight_complete(args)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as busy:
+        busy.bind(("127.0.0.1", args.port + 1))
+        with pytest.raises(RuntimeError, match="not free"):
+            pair.preflight_complete(args)
+    monkeypatch.setattr(pair, "stale_mc2_processes", lambda: [4242])
+    with pytest.raises(RuntimeError, match="stale mc2"):
+        pair.preflight_complete(args)
+
+
+def test_stale_mc2_scan(tmp_path):
+    for pid, name in ((11, "mc2"), (12, "python3")):
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "comm").write_text(name + "\n")
+    (tmp_path / "self").mkdir()
+    assert pair.stale_mc2_processes(tmp_path) == [11]
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "mc2data"))
+import stock_missions
+_STOCK = stock_missions.stock_missions_dir_or_none(["mc2_01"])
+MC2_01_FIT = _STOCK / "mc2_01.fit" if _STOCK else Path("missing-stock-mc2_01.fit")
+SYNTH_FIT = """[Parts]
+ul NumParts = 3
+[Part1]
+c TeamID = 0
+c CommanderID = 0
+f PositionX = 10.0
+f PositionY = 20.0
+[Part2]
+c TeamID = 1
+c CommanderID = 1
+f PositionX = 100.0
+f PositionY = 200.0
+[Part3]
+c TeamID = 1
+c CommanderID = 1
+f PositionX = 300.0
+f PositionY = 400.0
+[Commander0Group:0]
+l[12] Mates = 1,0,0,0,0,0,0,0,0,0,0,0,
+[Commander1Group:0]
+l[12] Mates = 2,0,0,0,0,0,0,0,0,0,0,0,
+[Commander1Group:1]
+l[12] Mates = 0,3,0,0,0,0,0,0,0,0,0,0,
+[Team0Objectives]
+ul NumObjectives = 3
+[Team0Objective0]
+ul NumConditions = 1
+[Team0Objective0Condition0]
+st ConditionSpeciesString = "MoveAnyUnitToArea"
+f TargetCenterX = 5.5
+f TargetCenterY = -6.5
+f TargetRadius = 256.0
+[Team0Objective1]
+ul NumConditions = 1
+[Team0Objective1Condition0]
+st ConditionSpeciesString = "DestroySpecificStructure"
+f PositionX = 3221.333008
+f PositionY = -277.333496
+ul CellX = 156
+ul CellY = 225
+[Team0Objective2]
+ul NumConditions = 2
+[Team0Objective2Condition0]
+st ConditionSpeciesString = "DestroySpecificEnemyUnit"
+f PositionX = 300.0
+f PositionY = 400.0
+[Team0Objective2Condition1]
+st ConditionSpeciesString = "DestroySpecificEnemyUnit"
+f PositionX = 100.0
+f PositionY = 200.0
+"""
+HANGAR = 4096 + 156 * 720 + 225
+
+
+def write_plan(tmp_path, steps, roster=3):
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(dict(mission="mc2_01", roster=roster, steps=steps)), encoding="utf-8")
+    fit = tmp_path / "m.fit"
+    fit.write_text(SYNTH_FIT, encoding="utf-8")
+    return plan, fit
+
+
+def test_part_id_formulas():
+    # 704 is the first stock bandit (Commander 1, group 0, mate 0): the id the combat fixture attacks.
+    assert pair.mover_part_id(1, 0, 0) == 704 and pair.mover_part_id(1, 2, 1) == 512 + 192 + 24 + 1
+    assert pair.terrain_part_id(156, 225) == HANGAR
+    assert pair.terrain_part_id(2, 3, stride=1024) == 4096 + 2 * 1024 + 3
+
+
+def test_moverowner_matches_lockstep_split():
+    assert [pair.moverowner(i, 3) for i in range(3)] == [0, 1, 1]
+    assert [pair.moverowner(i, 8) for i in range(8)] == [0] * 4 + [1] * 4
+
+
+def test_resolve_plan_resolves_objectives_not_coordinates(tmp_path):
+    plan, fit = write_plan(tmp_path, [
+        {"tick": 30, "verb": "move", "movers": [0, 1], "area": 0},
+        {"tick": 90, "verb": "attack", "movers": [0, 2], "structure": 1},
+        {"tick": 200, "spacing": 100, "verb": "attack", "movers": [1, 2], "enemies": 2}])
+    host, client = pair.resolve_plan(plan, fit)
+    # Enemy part 3 is Commander 1 group 1 mate 1; part 2 is group 0 mate 0.
+    assert host.splitlines() == ["30 0 move 5.500 -6.500", f"90 0 attack {HANGAR}"]
+    assert client.splitlines() == ["30 1 move 5.500 -6.500", f"90 2 attack {HANGAR}",
+                                   f"200 1 attack {pair.mover_part_id(1, 1, 1)}", f"200 2 attack {pair.mover_part_id(1, 0, 0)}"]
+
+
+def test_resolve_plan_waves_and_errors(tmp_path):
+    plan, fit = write_plan(tmp_path, [{"tick": 10, "spacing": 50, "verb": "attack", "movers": [1], "enemies": 2}])
+    assert pair.resolve_plan(plan, fit)[1].splitlines() == [f"10 1 attack {pair.mover_part_id(1, 1, 1)}",
+                                                            f"60 1 attack {pair.mover_part_id(1, 0, 0)}"]
+    for step in ({"tick": 1, "verb": "attack", "movers": [0], "structure": 0},   # no structure cell
+                 {"tick": 1, "verb": "attack", "movers": [0], "enemies": 1}):    # no enemy conditions
+        plan, fit = write_plan(tmp_path, [step])
+        with pytest.raises((ValueError, KeyError)):
+            pair.resolve_plan(plan, fit)
+
+
+def test_resolve_plan_reads_install_missions_dir(tmp_path):
+    plan, fit = write_plan(tmp_path, [{"tick": 30, "verb": "move", "movers": [0], "area": 0}])
+    install = tmp_path / "install"
+    (install / "data" / "missions").mkdir(parents=True)
+    (install / "data" / "missions" / "mc2_01.fit").write_text(SYNTH_FIT, encoding="utf-8")
+    assert pair.resolve_plan(plan, install)[0] == "30 0 move 5.500 -6.500\n"
+    with pytest.raises(FileNotFoundError):
+        pair.resolve_plan(plan, tmp_path / "nowhere")
+
+
+def test_peer_orders_uses_plan_unless_file_given(tmp_path):
+    plan, fit = write_plan(tmp_path, [{"tick": 30, "verb": "move", "movers": [0], "area": 0}])
+    args = options(tmp_path, complete_mission=True, orders_plan=plan, mission_fit=fit)
+    assert pair.peer_orders(args, 0) == "30 0 move 5.500 -6.500\n" and pair.peer_orders(args, 1) == ""
+    custom = tmp_path / "mine.txt"
+    custom.write_text("5 1 move\n")
+    args = options(tmp_path, complete_mission=True, orders_plan=plan, mission_fit=fit, host_orders=custom)
+    assert pair.peer_orders(args, 0) == "5 1 move\n"
+
+
+@pytest.mark.skipif(not MC2_01_FIT.is_file(), reason="no verified stock mc2_01.fit on this machine")
+def test_shipped_plan_resolves_against_stock_mc2_01():
+    model = pair.mission_model(MC2_01_FIT.read_text(encoding="utf-8", errors="replace"))
+    # Hangar (objective 1): the editor's CellX is the terrain row; the cell matches the world position (halfMap 6400, 3/128 cells per wu).
+    hangar = model["objectives"][1][0]
+    assert (hangar["row"], hangar["col"]) == (int((6400 - hangar["y"]) * 3 / 128), int((hangar["x"] + 6400) * 3 / 128))
+    # Every bandit-patrol condition names exactly one enemy part, and the first stock bandit is part id 704.
+    ids = [pair.part_id_at(model, c["x"], c["y"]) for c in model["objectives"][2]]
+    assert len(set(ids)) == 8 and 704 in [pair.part_id_at(model, 2880.000244, 2112.0)]
+    host, client = pair.resolve_plan(Path(pair.__file__).parent / "mp_orders" / "mc2_01_complete.json", MC2_01_FIT)
+    assert host.startswith("30 0 move 3136.000 -789.333")
+
+
+@pytest.mark.parametrize("value", ["0", "1", "30"])
+def test_complete_mission_strips_ambient_autowin(tmp_path, monkeypatch, value):
+    for key in ("MC2_SOAK_AUTOWIN", "MC2_SOAK_WIN_AFTER_SEC", "MC2_SOAK_AUTOWIN_COUNTDOWN"):
+        monkeypatch.setenv(key, value)
+    _, env = pair.peer_command(options(tmp_path, complete_mission=True), tmp_path, 0)
+    assert not [k for k in env if k.startswith("MC2_SOAK_AUTOWIN") or k == "MC2_SOAK_WIN_AFTER_SEC"]
+
+
+def test_autowin_telemetry_fails_complete_mission(tmp_path):
+    peers = []
+    for name, line in (("host", "[SOAK] autowin: objectives forced"), ("client", "ok")):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "stdout.log").write_text(line + "\n", encoding="utf-8")
+        peers.append(d)
+    errors = pair.autowin_errors(peers)
+    assert len(errors) == 1 and errors[0].startswith("host:")

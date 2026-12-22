@@ -1,0 +1,5 @@
+freeze_movers on
+at +5 select-object 32289
+at +6 select-object add 32283
+at +7 select-object add 35163
+at +8 select-object add 35169

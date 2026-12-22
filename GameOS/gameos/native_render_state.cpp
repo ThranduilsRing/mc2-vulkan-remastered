@@ -27,7 +27,8 @@ bool nativeRenderTargetAvailable(RenderCore::RenderResourceId target) {
 }
 bool nativeRenderHealthy() {
 #ifdef MC2_VULKAN
-    return engineVulkanContextValid() && getOrCreateEngineVulkanContext().health().validationErrors.load()==0;
+    const auto* ctx = engineVulkanContextIfValid();
+    return ctx && ctx->health().validationErrors.load()==0;
 #else
     return false;
 #endif

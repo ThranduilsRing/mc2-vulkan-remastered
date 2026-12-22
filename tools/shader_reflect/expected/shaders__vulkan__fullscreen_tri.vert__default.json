@@ -1,5 +1,6 @@
 {
   "defines": [],
+  "descriptors": [],
   "outputs": [],
   "shader": "shaders/vulkan/fullscreen_tri.vert",
   "ssbos": [],

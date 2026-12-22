@@ -11,7 +11,8 @@ parent's job object when allowed), which writes <jobs>/<name>.json (pid, cmd, lo
   py -3 tools/detached_job.py run [--name N] ... -- <command...>   start-or-attach, then wait (what gate_wait.py and laptop_gate.py use)
 
 `start`/`run` with a NAME whose job is still running re-attach instead of relaunching, so a resumed agent never starts a second copy.
-State dir: F:/mc2-tmp/jobs (env MC2_JOBS_DIR overrides; used by the tests).
+State dir: <scratch root>/jobs (env MC2_JOBS_DIR overrides; used by the tests). A job started before scratch moved is still found in the old
+root: of two states with one name, the later start is the job.
 """
 import argparse
 import json
@@ -40,14 +41,25 @@ def state_path(name):
     return os.path.join(jobs_dir(), name + ".json")
 
 
-def read_state(name):
+def _read(path):
+    if not os.path.isfile(path):
+        return None
     try:
         # Readers must not hold a Windows handle while the supervisor replaces
         # the snapshot; ordinary Python file opens do not share delete access.
-        with ledger_lock(Path(state_path(name))), open(state_path(name), encoding="utf-8") as fh:
+        with ledger_lock(Path(path)), open(path, encoding="utf-8") as fh:
             return json.load(fh)
     except (OSError, ValueError):
         return None
+
+
+def read_state(name):
+    paths_ = [state_path(name)]
+    if not (os.environ.get("MC2_JOBS_DIR") or os.environ.get("MC2_TMP")):
+        from smoke_lib.paths import scratch_roots   # jobs_dir() put scripts/ on the path
+        paths_ += [f"{r}/jobs/{name}.json" for r in scratch_roots()[1:]]
+    found = [st for st in map(_read, paths_) if st]
+    return max(found, key=lambda st: st.get("started") or 0) if found else None
 
 
 def write_state(st, only_run=None):
@@ -175,6 +187,11 @@ def supervise(path, run_id=None):
     rc = 127
     try:
         flags = (CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
+        if os.name == "nt":   # a job is lane or helper work: idle, below normal inside a merge window (smoke_lib/lane_pin.py)
+            _scripts_on_path()
+            from smoke_lib import lane_pin
+            if lane_pin.enabled():
+                lane_pin.set_class()
         with open(st["log"], "ab") as out:
             _scripts_on_path()
             import console_child

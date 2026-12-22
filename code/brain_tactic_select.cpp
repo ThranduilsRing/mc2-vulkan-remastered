@@ -48,7 +48,7 @@ static float lerpClamped(float a, float b, float t)
 }
 
 void applyPilotModulation(const float wBase[], float wEff[], int numTactics,
-                          int gunnery, int aggressiveness, int courage)
+                          int gunnery, int aggressiveness, int courage, float aggressionScale)
 {
     // Copy base weights
     for (int i = 0; i < numTactics; i++)
@@ -73,6 +73,13 @@ void applyPilotModulation(const float wBase[], float wEff[], int numTactics,
     float gunBoost = lerpClamped(0.8f, 1.4f, gunNorm);
     wEff[TACTIC_INDIRECT_FIRE]  *= gunBoost;
     wEff[TACTIC_STOP_AND_FIRE]  *= gunBoost;
+
+    // ACCESS-12 EnemyAggression assist (hostile pilots only, chosen by the caller); 1 = stock, skipped so stock floats are untouched.
+    if (aggressionScale != 1.0f) {
+        wEff[TACTIC_JOUST]       *= aggressionScale;
+        wEff[TACTIC_PURSUE]      *= aggressionScale;
+        wEff[TACTIC_HIT_AND_RUN] *= aggressionScale;
+    }
 
     // Courage<3 zeroes aggressive tactics (pilot won't commit)
     if (courage < 3) {

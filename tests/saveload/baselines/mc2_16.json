@@ -10,7 +10,7 @@
   "MC2_BOOT_QUICKLOAD_AT": "1100"
  },
  "exe": {
-  "sha": "bdd76e3639b1",
+  "sha": "f8e396ee1da7",
   "dirty": 0
  },
  "comparison": {
@@ -51,7 +51,7 @@
  "judged": "first-save-only",
  "resave_present": true,
  "packets": 20000,
- "overall": "429ac6057b014778",
+ "overall": "e3f9cf55fb308cbf",
  "resave_identical": true,
  "resave_matches_policy": true,
  "runs": [
@@ -74,7 +74,7 @@
    3,
    256,
    792547,
-   "14002025a61868a2"
+   "03f11c1eb3c72af9"
   ],
   [
    "data",
@@ -200,7 +200,7 @@
    4611,
    256,
    32310,
-   "8cfe123bb2a79a1d"
+   "986a87dfe4b92ddb"
   ],
   [
    "data",
@@ -221,28 +221,28 @@
    5379,
    256,
    16932,
-   "42533334f6b5b2bb"
+   "6061ab9a7cbd5d98"
   ],
   [
    "data",
    5635,
    68,
-   70245,
-   "16c3ff37eef92b42"
+   70321,
+   "22fee400d627e8b7"
   ],
   [
    "StaticMechWarriorData",
    5703,
    1,
    48,
-   "6b9f9689ee18ef66"
+   "7fde670555827bab"
   ],
   [
    "MechWarriorData",
    5704,
    256,
-   4843558,
-   "a6a390eb585baf30"
+   4843552,
+   "4353b9a3ec4fa5b3"
   ],
   [
    "TeamStaticData",
@@ -277,7 +277,7 @@
    5965,
    147,
    536442,
-   "db0eac55bf1f56ec"
+   "347e15515bbbb9ce"
   ],
   [
    "GroundVehicleData",
@@ -823,7 +823,7 @@
    10698,
    1,
    68188,
-   "472d6f02b3738d8c"
+   "2e7d5a719f48c6e2"
   ],
   [
    "data",
@@ -837,7 +837,7 @@
    10701,
    1,
    992347,
-   "27cd324d51f1abca"
+   "865c313e5e7d1832"
   ],
   [
    "empty",

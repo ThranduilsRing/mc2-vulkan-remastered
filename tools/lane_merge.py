@@ -10,10 +10,10 @@ staged files into the merge commit.
 Usage:
   py -3 tools/lane_merge.py --precheck <tip> [--with-link]
       fast early filter (minutes): virtual nifty merge conflicts, 5 ratchets, callers refresh+check, Python suites,
-      per-stage seconds table; runs in a disposable clone under G:/mc2-tmp, never inside the main worktree.
+      per-stage seconds table; runs in a disposable clone under the scratch root, never inside the main worktree.
       No native build: --batch --verify full and the gate still build everything. --with-link additionally links
       mc2, mc2fx, mc2fx_preview incrementally in a persistent warm worktree ($MC2_PRECHECK_TREE, default
-      G:/mc2-installs/_precheck/tree, exclusive lock; the first run is a one-time cold build).
+      D:/mc2-installs/_precheck/tree, exclusive lock; the first run is a one-time cold build).
   py -3 tools/lane_merge.py <sha-or-branch> [--message "..."] [--dry-run]
   py -3 tools/lane_merge.py --batch A B C [--dry-run]   check each tip, tighten/regenerate once after the batch,
                                                         the build + doctest verify (step e) once at the end
@@ -53,8 +53,6 @@ from __future__ import annotations
 
 import argparse, json
 from pathlib import Path
-from collections import deque
-from contextlib import nullcontext
 import os
 import re
 import shutil, subprocess, sys, time, tempfile  # noqa: E401
@@ -69,6 +67,8 @@ from lint_slots import LintSlots, cpu_masks, pin_cpus, scratch_dir, sweep_stale_
 from lane_precheck import PRECHECK_TREE, SCRATCH_CLONE_ARGS, Stop, TreeLock, _inside, base_rot, ensure_precheck_tree, failure_line, failure_summary, precheck_scratch_base  # noqa: E402,F401
 from lane_sim_rows import SIM_ROWS, default_sim_install, run_sim_rows, sim_rows_satisfied, sim_sensitive_paths, tip_changed_paths  # noqa: E402,F401
 from lane_merge_stage import STAGE_HELP, bisect, bisect_step, drop_tip, promote, refuse_direct_nifty, stage, tip_reverted  # noqa: E402,F401
+import gate_proc as _gate_proc  # noqa: E402  (scripts/, game-owned: the gate's process/data helpers, decouple C-0 item 5)
+from gate_proc import FINGERPRINT_MISSIONS, candidate_data_fingerprint, differing_stock_parts, git_bash, recorded_data_fingerprint, run_logged  # noqa: E402,F401
 
 #: Commit trailer line(s): --trailer or $MC2_COMMIT_TRAILER (or $MC2_MERGE_TRAILER); none by default (the merging model names itself).
 TRAILER = os.environ.get("MC2_COMMIT_TRAILER") or os.environ.get("MC2_MERGE_TRAILER", "")
@@ -179,38 +179,6 @@ def run(root: str, cmd: list[str], env: dict | None = None) -> subprocess.Comple
     return run_logged(root, cmd, env=env, full_output=True)
 
 
-def run_logged(root, cmd, env=None, log_path=None, full_output=False):
-    """Stream merged child output to the console and optional persistent log; retain a short failure tail."""
-    import threading
-    if log_path:
-        os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
-    with open(log_path, "a", encoding="utf-8") if log_path else nullcontext() as log:
-        with console_child.run_console(subprocess.Popen, cmd, cwd=root, env=env,
-                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                       text=True, encoding="utf-8", errors="replace") as child:
-            stopped = threading.Event()
-            started = time.monotonic()
-            def heartbeat():
-                while not stopped.wait(30):
-                    print(f"lane_merge: pid={child.pid} running secs={time.monotonic() - started:.1f}", flush=True)
-            threading.Thread(target=heartbeat, daemon=True).start()
-            tail = deque(maxlen=None if full_output else 8)
-            failures = []
-            try:
-                for line in child.stdout:
-                    print(line, end="", flush=True)
-                    if log:
-                        log.write(line)
-                        log.flush()
-                    tail.append(line)
-                    if failure_line(line):
-                        failures.append(line)
-            finally:
-                stopped.set()
-            output = "".join(tail) if full_output else "".join(dict.fromkeys(failures + list(tail)))
-            return subprocess.CompletedProcess(cmd, child.wait(), output)
-
-
 def git(root: str, *args: str) -> subprocess.CompletedProcess:
     return _git_util.git(root, *args, merge_stderr=True)
 
@@ -240,6 +208,9 @@ def merge_in_progress(root: str) -> bool:
     return _git_util.merge_in_progress(root)
 
 
+pin_missions, declared_repins = _git_util.pin_missions, _git_util.declared_repins
+
+
 REVIEWED_PINS: dict[str, str] = {}   # tip ref -> the SHA it was reviewed at (set by require_merge_receipts; 090-04)
 
 
@@ -264,11 +235,20 @@ def plan(root: str, ref: str, head_ref: str = "HEAD") -> dict:
     reverted = contained and tip_reverted(root, sha, head)
     base = git_out(root, "merge-base", head, sha) if not contained else sha
     lane_files = lines(git_out(root, "diff", "--name-only", base, sha))
+    touched = pin_missions(lane_files)
+    try:   # always, not only when a pin file changed: a declaring lane leaves the pins to the merge (702 changed none and its misplaced
+        # Repin-Sim line was invisible); a Repin-Sim line outside the final trailer paragraph is refused here (lint) and in merge_run
+        declared = declared_repins(root, f"{base}..{sha}")
+    except _git_util.RepinDeclarationError as e:
+        raise Stop(5, f"MALFORMED SIM RE-PIN DECLARATION: {e}")
+    if touched - declared:
+        raise Stop(5, f"UNDECLARED SIM RE-PIN: {sha[:10]} changes pins for {', '.join(sorted(touched - declared))} without a Repin-Sim: line naming them; "
+                     "lanes declare, the merge re-pins (lane-rules 7). Fix: git commit --allow-empty -m declare --trailer 'Repin-Sim: <mission> -- <why>'")
     nifty_files = lines(git_out(root, "diff", "--name-only", base, head))
     dirty = {p for _, p in entries}
     overlap = sorted(set(lane_files) & dirty)
     return {"sha": sha, "head": head, "base": base, "contained": contained and not reverted, "reverted": reverted, "lane_files": lane_files,
-            "nifty_files": nifty_files, "overlap": overlap}
+            "nifty_files": nifty_files, "overlap": overlap, "declared": sorted(declared)}
 
 
 def predicted_conflicts(root: str, sha: str, head_ref: str = "HEAD") -> list[str] | None:
@@ -647,25 +627,6 @@ def record_ratchet_baselines(root, tools_dir, ratchets):
             raise Stop(6, f"baseline generator {label} failed:\n{result.stdout}")
 
 
-def git_bash(which=shutil.which, exists=os.path.exists, environ=None) -> str:
-    """The bash that runs the verify .sh scripts. WHY: CreateProcess searches System32 before PATH, so a bare
-    "bash" from a Python child is the WSL launcher (fails with an HCS error on a host without a distro); the
-    Git for Windows bash next to the git on PATH is the one the scripts are written for. MC2_BASH overrides."""
-    env = os.environ if environ is None else environ
-    if env.get("MC2_BASH"):
-        return env["MC2_BASH"]
-    git = which("git")
-    if git:
-        gitroot = os.path.dirname(os.path.dirname(os.path.normpath(git)))   # <Git>/cmd/git.exe or <Git>/bin/git.exe
-        for cand in (os.path.join(gitroot, "usr", "bin", "bash.exe"), os.path.join(gitroot, "bin", "bash.exe")):
-            if exists(cand):
-                return cand
-    found = which("bash")
-    if found and "system32" not in found.lower() and "windowsapps" not in found.lower():
-        return found
-    return "bash"
-
-
 VERIFY_STEPS = {
     "stage-build": [("build", ["scripts/ninja_build.py"])],
     "build": [("build", ["scripts/ninja_build.py"]), ("scripts_tests", ["scripts/run_scripts_tests.py"]), ("tools_tests", ["scripts/run_tools_tests.py"])],
@@ -675,7 +636,8 @@ VERIFY_STEPS = {
 
 #: Seconds-cheap contract rows a lane must see before the window (W109 found them late): (label, script relative to the root, args).
 EARLY_ROWS = [("sim_include_firewall", "scripts/check_sim_include_firewall.py", []),
-              ("log_tag_census", "tools/log_tag_census.py", ["--check"]), ("doc_links", "scripts/check-doc-links.py", ["--quiet"])]   # W127: a broken link
+              ("log_tag_census", "tools/log_tag_census.py", ["--check"]), ("doc_links", "scripts/check-doc-links.py", ["--quiet"]),
+              ("windows_only_macros", "scripts/check-windows-only-macros.py", [])]   # 12-18: NO_ERROR turned the Mac build red. W127: a broken link
 
 
 #: Seconds-cheap ownership/callers checks, run before the ~18 min build + doctest so a duplicate-ownership red shows at once.
@@ -907,10 +869,10 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         results = [r for r in pool.map(check, [s for s in steps if s[0] != "board"]) if r]
     if not results:
         return "SKIPPED", []
-    if mode == "full" and all(r[1] in (0, 3) if r[0] == "tools_tests" else r[1] == 0 for r in results):
+    if mode == "full" and all(r[1] == 0 for r in results):
         if result := check(steps[-1]):
             results.append(result)
-    return ("FAIL" if any(rc != 0 and not (label == "tools_tests" and rc == 3) for label, rc, _ in results) else "OK"), results
+    return ("FAIL" if any(rc != 0 for _, rc, _ in results) else "OK"), results
 
 
 def exe_matches_head(root: str, tree: str = "build64-ninja") -> bool | None:
@@ -1129,7 +1091,8 @@ PYTHON_SUITES = [
 
 def lint_rows(py: list[str], base_ref: str, ref: str) -> list[tuple[str, list[str], str]]:
     """The seconds-cheap checks a precheck would fail on: (label, command, fix hint). Same tables as precheck."""
-    rows = [(label, py + [os.path.join("tools", script), *[a for a in args if a != "--tighten"]],
+    # cxx17 names the lines added since --base: in lint's clone `origin/main` is this repo's local main, weeks old.
+    rows = [(label, py + [os.path.join("tools", script), *[a for a in args if a != "--tighten"], *(["--base", base_ref] if label == "cxx17" else [])],
              "fix the code, or lower the baseline via the ratchet's own --tighten (never raise it)") for label, script, args in RATCHETS]
     rows += [("callers", py + ["tools/callers.py", "--check"], "wire the script into a caller or add it to tests/callers_allowlist.json with a reason")]
     rows += [(label, py + [script, *args], "see the row's own output") for label, script, args in EARLY_ROWS]
@@ -1407,16 +1370,6 @@ def require_merge_receipts(root, refs, reviewed_specs):
         REVIEWED_PINS[tip] = rc.reviewed   # plan() merges exactly this sha and refuses if the branch moved since this check
 
 
-def require_finish_receipts(root, refs, owner_skip=""):
-    if owner_skip.strip():
-        print(f"lane_merge: finish receipts SKIPPED by owner: {owner_skip.strip()}", flush=True)
-        return
-    missing = missing_receipts(root, refs)
-    if missing:
-        raise Stop(5, 'BATCH REFUSED: missing, failed or stale lane_finish_check receipt for '
-                   + ', '.join(missing) + '; run py -3 scripts/lane_finish_check.py at each final tip')
-
-
 def precheck(root: str, tip: str, with_link: bool | None = None, sim_rows: bool = True, sim_install: str | None = None,
              sim_runner=None, sim_quiet=None, base: str | None = None) -> int:
     """Grade the virtual nifty merge, including Python suites, without merging it.
@@ -1540,70 +1493,10 @@ def precheck(root: str, tip: str, with_link: bool | None = None, sim_rows: bool 
     return int(bool(failed))
 
 
-#: The missions whose committed baselines pin the install data fingerprint (the determinism/saveload gate rows).
-FINGERPRINT_MISSIONS = ("mc2_01", "mc2_03", "mc2_10", "mc2_16", "mc2_24")
-
-
-def recorded_data_fingerprint(root: str) -> dict | None:
-    """The data_fingerprint the determinism/saveload baselines pin (the recorded baseline), or None when none records one
-    or they disagree (a baseline-regeneration problem, not a pre-gate verdict)."""
-    import sim_determinism as sd
-    seen = {}
-    for mission in FINGERPRINT_MISSIONS:
-        try:
-            with open(sd.baseline_path(mission), encoding="utf-8") as fh:
-                fp = json.load(fh).get("data_fingerprint")
-        except (OSError, ValueError):
-            continue
-        if fp and fp.get("digest"):
-            seen.setdefault(fp["digest"], fp)
-    return next(iter(seen.values())) if len(seen) == 1 else None
-
-
-def candidate_data_fingerprint(root: str, install: str | None = None) -> tuple[dict | None, str]:
-    """The data fingerprint for the selected install (default G:/mc2-installs/merge-gate)
-    read with the candidate tree's declared overlay manifest (its tests/smoke/sim_determinism/
-    data_overlay.json). -> (fingerprint, skip_reason): fingerprint is None, with a one-line reason, when there is no stock
-    install to read. Read-only: it walks and hashes the install but never writes to it. The stock parts are gitignored and
-    absent from a source tree, so the source tree itself can never be fingerprinted -- only the install the gate deploys to."""
-    import sim_determinism as sd
-    default_install = not install
-    install = install or MERGE_GATE_INSTALL
-    if not os.path.isdir(install):
-        if default_install:
-            print(f"WARN: default pre-gate install missing: {install}; data fingerprint unchecked. "
-                  "Pass --install <lane-owned install> to --pre-gate.", flush=True)
-        return None, f"no stock reference install at {install} to fingerprint"
-    manifest = sd.load_overlay_manifest(os.path.join(root, "tests", "smoke", "sim_determinism", "data_overlay.json"))
-    return sd.data_fingerprint(install, manifest), ""
-
-
-def differing_stock_parts(fp: dict, base: dict) -> str:
-    """The stock parts that differ between the candidate fingerprint and the baseline (the FAIL detail)."""
-    got, want = set(fp.get("inputs") or []), set(base.get("inputs") or [])
-    parts = []
-    if (fp.get("stock_digest") or "") != (base.get("stock_digest") or ""):
-        parts.append(f"stock_digest {fp.get('stock_digest')} is not the baseline's {base.get('stock_digest')}")
-    parts += [f"stock part {p} is absent from the install" for p in sorted(want - got)]
-    parts += [f"stock part {p} is not in the baseline" for p in sorted(got - want)]
-    parts += fp.get("problems") or []
-    return "; ".join(parts) or "the data fingerprint digest differs"
-
-
 def data_fingerprint_check(root: str, fingerprint=None, baseline=None, install=None) -> tuple[str, str]:
-    """The gate's sim data fingerprint (stock reference install + the candidate tree's declared overlay) vs the recorded
-    baseline the determinism/saveload rows pin. -> (verdict, detail): 'OK' when it matches, 'FAIL' when it does not (the
-    gate would go red), 'SKIPPED' when there is no recorded baseline or no stock install to read. W138h: this red only
-    showed on the laptop gate, costing two extra runs (52 min)."""
-    fp, skip = fingerprint(root) if fingerprint else candidate_data_fingerprint(root, install)
-    if fp is None:
-        return "SKIPPED", skip
-    base = (baseline or recorded_data_fingerprint)(root)
-    if not base:
-        return "SKIPPED", "no recorded baseline data fingerprint"
-    if fp["digest"] != base["digest"]:
-        return "FAIL", differing_stock_parts(fp, base)
-    return "OK", ""
+    """scripts/gate_proc.data_fingerprint_check, with this module's candidate/recorded fingerprint names (patchable as lm.*)."""
+    return _gate_proc.data_fingerprint_check(root, fingerprint=fingerprint or (lambda r: candidate_data_fingerprint(r, install)),
+                                             baseline=baseline or recorded_data_fingerprint, install=install)
 
 
 def cooked_outputs_check(root: str) -> tuple[str, str]:
@@ -1620,7 +1513,8 @@ def cooked_outputs_check(root: str) -> tuple[str, str]:
 
 #: pre-gate step label -> the contracts-board row (scripts/check-contracts.sh run_check/run_nightly label) it mirrors.
 PRE_GATE_CONTRACT_ROWS = {"gate_gen": "gate_gen_check", "cxx17": "cxx17_ratchet", "sim_include_firewall": "sim_include_firewall",
-                          "log_tag_census": "log_tag_census", "doc_links": "doc_links", "stock_mission_data": "stock_mission_data"}
+                          "log_tag_census": "log_tag_census", "doc_links": "doc_links", "stock_mission_data": "stock_mission_data",
+                          "windows_only_macros": "windows_only_macros"}
 #: gate rows (scripts/merge_gate.py plan) whose INPUTS a pre-gate row checks, though the row itself needs the laptop.
 PRE_GATE_INPUT_ROWS = {"deploy": "exe-fingerprint", "capture-before": "cooked_outputs", "capture-after": "cooked_outputs",
                        "compare-captures": "cooked_outputs", "determinism-": "data_fingerprint", "saveload-": "data_fingerprint"}
@@ -1797,16 +1691,16 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--base", help="--lint/--precheck merge target (default: active/documented play branch, then nifty)")
     ap.add_argument("--with-link", action="store_true",
                     help="with --precheck: also link mc2, mc2fx, mc2fx_preview incrementally in the warm tree "
-                         "($MC2_PRECHECK_TREE, default G:/mc2-installs/_precheck/tree; first use is a one-time cold build)")
+                         "($MC2_PRECHECK_TREE, default D:/mc2-installs/_precheck/tree; first use is a one-time cold build)")
     ap.add_argument("--no-receipt-check", action="store_true", help="compatibility no-op; precheck receipts are informational")
     ap.add_argument("--owner-skip-finish-receipts", metavar="OWNER_QUOTE", default="",
-                    help="skip the per-tip lane_finish_check receipt requirement for this batch; needs the owner's dated words (the merge gate on the merged candidate stays the proof)")
+                    help="compatibility no-op; lane_finish_check receipts are not required (owner 12-03)")
     ap.add_argument("--reviewed", action="append", default=[], metavar="TIP=SHA",
                     help="the SHA each tip was CHECKED at (bare SHA for a single tip); refuses a tip that no longer resolves to it. See tools/merge_receipt_check.py")
     ap.add_argument("--no-link", action="store_true", help="with --precheck: skip the link even when the tip changes compiled inputs")
     ap.add_argument("--no-sim-rows", action="store_true", help="compatibility no-op; precheck never runs games")
     ap.add_argument("--sim-install", help="compatibility no-op; precheck never runs games")
-    ap.add_argument("--install", help="with --pre-gate: read-only install to fingerprint (default G:/mc2-installs/merge-gate)")
+    ap.add_argument("--install", help="with --pre-gate: read-only install to fingerprint (default D:/mc2-installs/merge-gate)")
     ap.add_argument("--pre-gate", action="store_true",
                     help="at the merged HEAD run the real regenerate-all (lists the changed files; commit them once), "
                          "check-background-launch, gate_gen --check and cxx17; all run, one PRE-GATE PASS/FAIL line; --root picks the tree")
@@ -1830,27 +1724,41 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def print_plan(root: str, p: dict, args, message: str, resolutions: dict, head_ref: str) -> tuple[bool, str | None]:
+def plan_python_scope():
+    """Reuse the dependency snapshot for every tip in a read-only merge plan."""
+    import run_tools_tests as rtt
+    import run_scripts_tests as rst
+
+    index = rtt.DepIndex(rtt.ROOT)
+    tools = rtt.discover()
+    scripts = rst.select_modules(rst.discover(), rst.load_ownership())
+
+    def select(paths):
+        return rtt.scoped_modules(tools, paths, index), rtt.scoped_modules(scripts, paths, index)
+
+    return select
+
+
+def print_plan(root: str, p: dict, args, message: str, resolutions: dict, head_ref: str, python_scope) -> tuple[bool, str | None]:
     """Print the dry-run plan of one tip. -> (would_abort, virtual head after this tip or None when it cannot continue)."""
     print(f"PLAN lane={p['sha'][:9]} head={p['head'][:9]} base={p['base'][:9]} "
           f"lane_files={len(p['lane_files'])} nifty_files={len(p['nifty_files'])} "
           f"overlap={len(p['overlap'])}")
     if p.get("reverted"):
         print("PLAN lane tip was reverted in HEAD")
-        return
+        return False, head_ref
     if p["contained"]:
         print("PLAN lane tip is already contained in HEAD: nothing to merge")
         return False, head_ref
     import contracts_cache as cc
-    import run_tools_tests as rtt
-    import run_scripts_tests as rst
     import merge_gate
     paths = p["lane_files"]
     board = Path(root, "scripts/check-contracts.sh")
     per_merge = set(re.findall(r'^run_check(?:_tri)?\s+"([^"]+)"', board.read_text(encoding="utf-8") if board.is_file() else "", re.M))
     print("PLAN contracts: " + (", ".join(sorted(cc.affected_rows(root, paths) & per_merge)) or "nightly"))
-    print("PLAN tools_tests: " + (", ".join(rtt.scoped_modules(rtt.discover(), paths)) or "nightly"))
-    print("PLAN scripts_tests: " + (", ".join(rtt.scoped_modules(rst.select_modules(rst.discover(), rst.load_ownership()), paths)) or "nightly"))
+    tools, scripts = python_scope(paths)
+    print("PLAN tools_tests: " + (", ".join(tools) or "nightly"))
+    print("PLAN scripts_tests: " + (", ".join(scripts) or "nightly"))
     print("PLAN laptop sim: " + (", ".join(merge_gate.laptop_sim_rows(paths)) or "nightly"))
     if p["overlap"]:
         raise Stop(4, "lane files are also dirty in the worktree:\n  " + "\n  ".join(p["overlap"]))
@@ -1877,6 +1785,14 @@ def plan_batch(root: str, args, refs: list[str], resolutions_for) -> bool:
     """Print the plan of every tip, each against the virtual result of the earlier ones (a conflicted tip's tree is used as is, so
     later tips are planned approximately). -> True when some tip would abort."""
     would_abort, head_ref, blocked = False, "HEAD", False
+    select = None
+
+    def python_scope(paths):
+        nonlocal select
+        if select is None:
+            select = plan_python_scope()
+        return select(paths)
+
     preview = (lane_merge_conflicts.ConflictPreview(root, args.conflict_dir, "HEAD", lambda f: is_generated(f) or is_regenerable(f))
                if getattr(args, "conflict_dir", None) else None)
     for i, ref in enumerate(refs, 1):
@@ -1889,7 +1805,7 @@ def plan_batch(root: str, args, refs: list[str], resolutions_for) -> bool:
         message = render_message(args.message, subject, i) if args.message else f"merge lane: {subject}"
         if blocked:
             print("PLAN (approximate: planned against the conflicted tree of an earlier tip)")
-        abort, head_ref = print_plan(root, p, args, message, resolutions, head_ref)
+        abort, head_ref = print_plan(root, p, args, message, resolutions, head_ref, python_scope)
         would_abort = would_abort or abort
         blocked = blocked or abort
         if head_ref is None:
@@ -1968,7 +1884,6 @@ def main(argv: list[str] | None = None) -> int:
             if not args.batch:
                 ap.error("--stage needs --batch TIP ...")
             if not args.dry_run:
-                require_finish_receipts(args.root, args.batch, args.owner_skip_finish_receipts)
                 stage(args.root, args.stage, args.batch)
     except Stop as e:
         print(f"lane_merge: {e}", file=sys.stderr)
@@ -2011,8 +1926,6 @@ def main(argv: list[str] | None = None) -> int:
             return resolutions
 
         require_merge_receipts(root, refs, args.reviewed)
-        if batch:
-            require_finish_receipts(root, refs, args.owner_skip_finish_receipts)
         if args.dry_run:
             if args.conflict_dir and not batch:
                 ap.error("--conflict-dir needs --batch")

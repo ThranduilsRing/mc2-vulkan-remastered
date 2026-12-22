@@ -100,7 +100,13 @@ def failures(kind, rc, output):
             elif name == 'scripts_tests':
                 # The detail is the failing modules' whole pytest output (durations, counts, tmp paths): it never matches the base run,
                 # so every red classified NEW. The runner's own `FAIL: <module> (rc=N) <node id>` lines name the failures.
-                fails = re.findall(r'^FAIL: (\S+) \(rc=-?\d+\)(?: (\S+))?\s*$', detail[1], re.M)
+                node_re = r'\S+?\[[^\]]*\]|\S+'
+                fails = []
+                for line in re.findall(r'^FAIL: .*$', detail[1], re.M):
+                    match = re.fullmatch(rf'FAIL: (\S+) \(rc=-?\d+\)((?: +(?:{node_re}))*)\s*', line)
+                    if not match:
+                        return ['<runner>']   # a FAIL: line we cannot parse is a failure we cannot name: never drop it
+                    fails.extend((match[1], node) for node in re.findall(node_re, match[2]) or [''])
                 if not fails:
                     return ['<runner>']
                 failures.extend(name + '\n' + (node or module) for module, node in fails)

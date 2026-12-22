@@ -167,3 +167,10 @@ Pinned values (stock chassis CSVs, variant 0): Atlas Prime 3073, Mad Cat Prime 3
 assert the same totals, so the two implementations cannot drift.
 
 The Advanced rules `BvWeapon`, `BvArmor`, `BvStructure` and `BvExcess` scale the profile at run time (`docs/game-rulesets.md`).
+
+## Canon BV mod rule (profile v3)
+
+A mod that ships `data/defs/rules/battle_value.fit` with `l BvProfile = 3` (sample: `data/defs/rules/battle_value.canon.sample.fit`) switches BV to the tabletop (Sarna BV2) arithmetic;
+no file leaves profile v2 untouched. Same `.fit` reader, no new parser. Inputs keep their tabletop meaning: armor and structure points, run/jump MP, heat efficiency (`heatBudget`), weapon table BV.
+Defense `(armor*2.5 + structure*1.5 + equipment) * (1 + TMM/10)`; offense: weapons sorted by BV (heat ascending on ties), cumulative heat past the efficiency keeps `ExcessValue` (0.5), times `round2((1 + (run + ceil(jump/2) - 5)/10)^1.2)`; total rounds half up.
+In the game, `variantValue` feeds MC2 stats through this arithmetic; an MC2-to-tabletop weapon conversion table is separate work. Tests: `battle_value/v3 canon...` in tests/unit/test_battle_value.cpp.

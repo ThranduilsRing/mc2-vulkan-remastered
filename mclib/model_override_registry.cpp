@@ -18,6 +18,7 @@
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "Gates/render_options.h"
+#include "../code/purchase_catalog.h"
 #include "mc2fmt.h"
 
 using nlohmann::json;
@@ -519,7 +520,9 @@ ModelOverrideRegistry& ModelOverrideRegistry::instance() {
         const bool bundledArt = mc2::options::current().remasteredBuildings && !mc2::options::lowCost();
         std::string active = mc2::gate::str<"MC2_ACTIVE_MOD">();
         if (!bundledArt && (active == "mc2-industrial-kit" || active == "mc2-vehicle-kit")) active.clear();
-        const auto mounts = modelOverrideMountOrder(active, mc2::gate::str<"MC2_MOD_DEPS">(), activeModJsonDeps(active));
+        // MODDING-14: the switch also selects the Remastered Buildings add-on (mclib/vfs.cpp mounts it on the same predicate).
+        const auto mounts = modelOverrideMountOrder(active, mc2purchase::selectedDepsWithOptions(mc2::gate::str<"MC2_MOD_DEPS">(), bundledArt),
+                                                    activeModJsonDeps(active));
         for (const auto& dir : modelOverrideProviderDirs(mounts)) {
             const std::filesystem::path base(dir);
             const int n = g.mergeFromFile((base / "models.json").generic_string(), dir);

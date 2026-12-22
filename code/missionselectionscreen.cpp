@@ -10,19 +10,52 @@ MissionSelectionScreen.cpp			: Implementation of the MissionSelectionScreen comp
 #include"mechbayscreen.h"
 #include"logisticsdata.h"
 #include "mc2str.h"
-#include "../resource.h"
+#include "../res/resource.h"
 #include"missionbriefingscreen.h"
 #include"sounds.h"
 #include"mc2movie.h"
 #include"gamesound.h"
 #include "mc2fmt.h"
 #include "utils/mc2log.h"
+#include "battle_value_tiers.h"
+#include "Gates/gate.h"
+#include "file.h"
+#include <format>
+#include <optional>
+#include <string_view>
+#include <sstream>
 
 constexpr int VIDEO_RECT = 7;
 constexpr int MAP_RECT = 3;
 constexpr int MSG_FIRST_MISSION = 100;
 constexpr int LB_RECT = 4;
 constexpr int RP_TEXT = 4;
+
+// Stock BV tier table (data/defs/ui/battle_value_tiers.fit); nullptr when the file is missing or malformed.
+static const mc2bv::tiers::Table* stockTierTable()
+{
+	static const std::optional<mc2bv::tiers::Table> table = [] () -> std::optional<mc2bv::tiers::Table> {
+		File file;
+		if ( file.open( "data/defs/ui/battle_value_tiers.fit" ) != NO_ERR ) return std::nullopt;
+		std::string text( file.fileSize(), '\0' );
+		if ( !text.empty() && file.read( reinterpret_cast<MemoryPtr>( text.data() ), static_cast<long>( text.size() ) ) != static_cast<long>( text.size() ) )
+			return std::nullopt;
+		std::istringstream in( text );
+		return mc2bv::tiers::readTable( in );
+	}();
+	return table ? &*table : nullptr;
+}
+
+// "Tier <name>  (est. <n> C-bills)" for a stock mission; empty when the table has no row (never a crash).
+static std::string missionTierLabel( std::string_view missionId )
+{
+	const mc2bv::tiers::Table* table = stockTierTable();
+	if ( !table ) return {};
+	const auto at = mc2bv::tiers::findMission( *table, missionId );
+	if ( !at ) return {};
+	const mc2bv::tiers::Mission& mission = table->missions[*at];
+	return std::format( "Tier {}  (est. {} C-bills)", mission.tier, mc2bv::tiers::estimatedCbills( *table, mission ) );
+}
 
 MissionSelectionScreen::MissionSelectionScreen(  )
 {
@@ -76,12 +109,15 @@ void MissionSelectionScreen::init( FitIniFile* file )
 
 	missionDescriptionListBox.setOrange(true);
 
-	getButton( MN_MSG_PLAY )->setPressFX( LOG_VIDEOBUTTONS );
-	getButton( MN_MSG_STOP )->setPressFX( LOG_VIDEOBUTTONS );
-	getButton( MN_MSG_PAUSE )->setPressFX( LOG_VIDEOBUTTONS );
-	getButton( MN_MSG_PLAY )->setHighlightFX( LOG_DIGITALHIGHLIGHT );
-	getButton( MN_MSG_STOP )->setHighlightFX( LOG_DIGITALHIGHLIGHT );
-	getButton( MN_MSG_PAUSE )->setHighlightFX( LOG_DIGITALHIGHLIGHT );
+	// getButton() returns nullptr when a mod layout lacks the id.
+	for ( int msg : { MN_MSG_PLAY, MN_MSG_STOP, MN_MSG_PAUSE } )
+	{
+		if ( aButton* b = getButton( msg ) )
+		{
+			b->setPressFX( LOG_VIDEOBUTTONS );
+			b->setHighlightFX( LOG_DIGITALHIGHLIGHT );
+		}
+	}
 
 
 }
@@ -481,7 +517,11 @@ void MissionSelectionScreen::updateListBox()
 	// Pure-ImGui path: route name + description into the converter's pre-generated
 	// runtime_text defs elements (runtimeTextBinding = mission.selection.descriptionList).
 	const std::string mn = LogisticsData::instance->getCurrentMissionFriendlyName();
-	const std::string md = LogisticsData::instance->getCurrentMissionDescription();
+	std::string md = LogisticsData::instance->getCurrentMissionDescription();
+	// Tier/estimate text is developer-only (owner 12-18): shown just under MC2_DEV_SHELL.
+	if ( mc2::gate::get<"MC2_DEV_SHELL">() )
+	if ( const std::string tier = missionTierLabel( LogisticsData::instance->getCurrentMission() ); !tier.empty() )
+		md = tier + "\n" + md;
 	setDefsElementText( "game.mission_selection.runtime_text.current_mission_name", mn.c_str() );
 	setDefsElementText( "game.mission_selection.runtime_text.current_mission_blurb", md.c_str() );
 

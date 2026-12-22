@@ -7,6 +7,7 @@
 extern uint32_t mc2LightSlotBakedHighWater();
 #include "bdactor_internal.h"
 #include "sim_overlap.h"
+#include "tree_static_cache.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
@@ -53,6 +54,7 @@ void TreeAppearance::touch()
 	}
 
 	selectActiveLOD();  // re-evaluate LOD every frame on the skip path
+	commitRtTreeRecipe();
 	// Stage 3.C: called by the outer-skip gate instead of update() when this
 	// tree is registered and stable. Re-submits the cached lightData_ (set
 	// during the last update() call) to get a fresh UBO slot index for this
@@ -105,7 +107,7 @@ void TreeAppearance::touch()
 }
 
 // FRAME-JOBS-2D: lock-free per-instance prep; runs on worker threads.
-// selectActiveLOD() reads per-instance state only (no shared mutation).
+// selectActiveLOD() writes per-instance state only; touchSerialCommit() publishes its RT recipe switch.
 // treeShape->Touch() is lock-free (verified: sets lastTurnTransformed only, tgl.cpp).
 void TreeAppearance::touchWorkerPrepass()
 {
@@ -124,6 +126,7 @@ void TreeAppearance::touchSerialCommit()
 		touchEntryDiagRollFrame(g_mc2FrameCounter.load(std::memory_order_relaxed));
 		++s_touchEntryDiag.serial_commit_hits;
 	}
+	commitRtTreeRecipe();   // the LOD switch the worker prepass picked
 
 	if (!treeShape) {
 		return;
@@ -180,11 +183,12 @@ void TreeAppearance::invalidateStaticRegistration()
 
 // Root footprint radius of a tree model: horizontal reach (about the pivot) of the vertices in the lowest 4% of its height.
 // The pivot sits at the trunk base, so on a slope the downhill root flare floats unless the tree sinks to the lowest ground under it.
+TreeStaticCaches& treeStaticCaches() { static TreeStaticCaches caches; return caches; }
+
 static float treeRootRadius(TG_TypeMultiShape* ms)
 {
 	if (!ms) return 0.0f;
-	static std::unordered_map<TG_TypeMultiShape*, float> cache;
-	if (const auto cached = cache.find(ms); cached != cache.end()) { const auto& [key, radius] = *cached; return radius; }
+	return treeStaticCaches().rootRadius(ms, [ms] {
 	float lo = 1e30f, hi = -1e30f, r = 0.0f;
 	const long n = ms->GetNumShapes();
 	for (int pass = 0; pass < 2; ++pass)
@@ -202,7 +206,8 @@ static float treeRootRadius(TG_TypeMultiShape* ms)
 				else if (p.y - lo <= (hi - lo) * 0.04f) r = std::max(r, std::hypot(p.x, p.z));
 			}
 		}
-	return cache[ms] = r;
+	return r;
+	});
 }
 
 // Task 5 (Track B): mission-load bulk static-prop registration (mirror of
@@ -368,12 +373,9 @@ void TreeAppearance::registerStatic() {
 		int32_t regIdx = -1;
 		if (!lodMiss && !batch.empty()) {
 			// Mission overlay: extra render instances beside stock trees, never GameObjects or LOS/pathing cells.
-			static std::string decorationMission;
-			static float decorationOffset = 0.0f;
 			const std::string missionName = Terrain::terrainName ? Terrain::terrainName : "";
-			if (decorationMission != missionName) {
-				decorationMission = missionName;
-				decorationOffset = 0.0f;
+			const float decorationOffset = treeStaticCaches().decorationOffset(missionName, [&missionName] {
+				float offset = 0.0f;
 				File input;
 				const std::string path="data/missions/" + missionName + ".beauty/tree_decorations.json";
 				if (input.open(path.c_str())==NO_ERR) {
@@ -381,9 +383,10 @@ void TreeAppearance::registerStatic() {
 					if (input.read(bytes.data(),static_cast<long>(bytes.size()))!=static_cast<long>(bytes.size())) bytes.clear();
 					const auto doc = nlohmann::json::parse(bytes.begin(),bytes.end(),nullptr,false);
 					if (doc.is_object() && doc.contains("offsetWu") && doc["offsetWu"].is_number())
-						decorationOffset = std::clamp(doc["offsetWu"].get<float>(), 0.0f, 128.0f);
+						offset = std::clamp(doc["offsetWu"].get<float>(), 0.0f, 128.0f);
 				}
-			}
+				return offset;
+			});
 			if (appearType->updatedTrees && decorationOffset > 0.0f && land && !damaged) {
 				const glm::vec3 extra = position + glm::vec3(decorationOffset, decorationOffset * 0.67f, 0.0f);
 				const float z = TerrainRuntime::sampleVisibleGroundHeight(extra);

@@ -15,8 +15,8 @@ def test_material_normal_profile_reaches_shader(material, period):
     upload = (ROOT / "GameOS/gameos/vulkan_terrain_island_run.cpp").read_text()
     abi = (ROOT / "RenderCore/gpu_abi/GpuTerrainFrameUBO.h").read_text()
     ubo = (ROOT / "shaders/vulkan/include/terrain_frame_ubo_vk.glsl").read_text()
-    sources = [ROOT / "shaders/vulkan/terrain_tier1.frag"]
-    sources += list((ROOT / "shaders/vulkan/include").glob("*.glsl"))
+    sources = [ROOT / "shaders/vulkan/terrain_tier1.frag.slang"]
+    sources += list((ROOT / "shaders/vulkan/terrain").glob("*.slang"))
     consumers = "\n".join(p.read_text() for p in sources if p.name != "terrain_frame_ubo_vk.glsl")
     for suffix, value in [("Period", period), ("Strength", 1)]:
         field = f"normal{material}{suffix}"
@@ -37,8 +37,8 @@ def test_normal_controls_keep_derivative_filtering():
     detail = (ROOT / "shaders/vulkan/include/terrain_detail_normal.glsl").read_text()
     assert "uvDx * MATV_TILING.y" in detail
     assert "mv_detailTexelGM * MATV_TILING.y" in detail
-    cliff = (ROOT / "shaders/vulkan/terrain_tier1.frag").read_text()
-    assert "dFdx(v_worldPos) / MATV_CLIFF_TS" in cliff
+    cliff = (ROOT / "shaders/vulkan/terrain_tier1.frag.slang").read_text()
+    assert "ddx(v_worldPos) / MATV_CLIFF_TS" in cliff
 
 
 @pytest.mark.parametrize("angle", [0.0, 0.6435011088, 0.9272952180, 2.1])
@@ -75,5 +75,5 @@ def test_normalgl_bump_lights_world_facing_side(angle, axis):
     # Every detail tap decodes through the one helper (the count grows with new materials); no second decode.
     assert detail.count("mv_detailDecode(") >= 12
     assert detail.count("vec3(2.0, -2.0, 2.0)") == 1
-    lamp = (ROOT / "shaders/vulkan/terrain_tier1.frag").read_text()
-    assert "amount * mv_detailDecode(textureLod" in lamp
+    lamp = (ROOT / "shaders/vulkan/terrain_tier1.frag.slang").read_text()
+    assert "amount * mv_detailDecode(u_matNormalArray.SampleLevel" in lamp

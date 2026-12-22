@@ -154,6 +154,13 @@
       "normal_source": "native:Locust_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Locust/Model/Cockpit/Locust_Cockpit_SKM.Locust_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Locust/Model/Cockpit/Locust_CockpitGlass_STM.Locust_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [0, 70, 30],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

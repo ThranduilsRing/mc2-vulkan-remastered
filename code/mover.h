@@ -241,6 +241,8 @@ union DynamicsLimits {
 	} mech;
 };
 
+namespace mc2::net { bool selectable(std::uint32_t watchId); } // net/runtime.h: co-op selection filter
+
 class MoverDynamics {
 
 	public:
@@ -978,6 +980,9 @@ public:
 		int32_t             conStat;						//Contact status stored for this frame, for this machine
 		mc2::ContactVisibility contactView{}; // shared by this frame's draw, hover and minimap
 		mc2::DisplayContactHold displayContactHold; // not serialized or read by simulation
+		// MC2_DIAG_TAGS=CONTACT_VIS: one [CONTACT_VIS v1] row per change of an enemy's detected or shown level (GAMEPLAY-04.1
+		// proof; tools/contact_vis_count.py). Presentation only; call after displayContactHold.update in extractRenderView.
+		void traceDisplayContact (const mc2::ContactVisibility& raw);
 		float				fadeTime;						//Time between fade from LOS to non-LOS
 		BYTE				alphaValue;						//Current Fade value;
 		int32_t             causeOfDeath;
@@ -1165,6 +1170,7 @@ public:
 		virtual bool hasNullSignature (void);
 
 		virtual void setSelected (bool set, long newSelectionIndex = 0) {
+			if (set && !mc2::net::selectable(static_cast<std::uint32_t>(getWatchID(false)))) return; // co-op: the other lance is not selectable
 			GameObject::setSelected(set);
 			selectionIndex = newSelectionIndex;
 		}

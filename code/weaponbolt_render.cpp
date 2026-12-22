@@ -22,6 +22,7 @@
 #include "../Gates/render_options.h"
 #include "beam_clip.h"
 #include "missile_model.h"
+#include "missile_salvo_gpu.h"
 #include "fx_packet_derive.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../mclib/terrain.h"
@@ -73,6 +74,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.kind = mc2::render_view::FxPacket::Kind::Bolt;
 	view.position = position;
 	view.watchId = getWatchID(false);
+	view.shooterWatchId = static_cast<uint32_t>(ownerWID);
 	const auto* type = static_cast<WeaponBoltTypePtr>(getObjectType());
 	gosFX::Effect* const fx[5] = {gosEffect.get(), muzzleEffect.get(), hitEffect.get(), missEffect.get(), waterMissEffect.get()};
 	for (int i = 0; i < 5; i++)
@@ -93,8 +95,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		view.aux[1] = boltTargetHotSpot(*targetPosition, targetWID, targetHotSpot);
 	}
 	// Draw with the same flight heading as Execute, not GameObject's base facing.
-	const bool missile = weaponShot.masterId >= 0 &&
-		MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE;
+	const bool missile = isMissileMaster();
 	view.value[0] = targetPosition ? -world_angle_between(visualPosition, missile ? view.aux[1] : *targetPosition) : rotation;
 	GameObjectPtr myOwner = ObjectManager->getByWatchID(ownerWID);
 	view.value[1] = myOwner ? myOwner->getRotation() : 0.0f;
@@ -241,7 +242,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 		};
 
 		bool modelsDrawn = false;
-		if (view.has(mc2::render_view::MissileModels) && !hitTarget)
+		// A hit bolt keeps drawing: the bodies stop (landed) and the trail fades.
+		if (mc2::fx_packet::drawsSalvoModels(view.has(mc2::render_view::MissileModels), hitTarget, view.missileLanded))
 		{
 			const auto loaded = mc2::missile_model::load(static_cast<mc2::missile_model::Kind>(view.missileKind));
 			if (loaded)
@@ -258,17 +260,15 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					in.boost = flightStyle.boost;
 					in.fan = flightStyle.fan * look.fan;
 				// One salvo is several bolts fired together: they ripple as one, in watch id order.
-				int siblings = 0, before = 0;
+				// Each simulation bolt of the rack is one rocket; sibling bolts are the same launcher's, aimed at the same point.
+				std::vector<mc2::fx_packet::SalvoMember> members;
 				for (const auto& other : list.fx)
-					if (other.kind == mc2::render_view::FxPacket::Kind::Bolt && other.has(mc2::render_view::MissileModels) &&
-						other.missileKind == view.missileKind && other.aux[2] == view.aux[2])
-					{
-						++siblings;
-						if (other.watchId < view.watchId) before += other.missileCount;
-					}
-				in.count = std::min(siblings, mm::kMaxRockets) * std::max<int>(view.missileCount, 1);
-				in.count = std::min(in.count, mm::kMaxRockets);
-				in.firstRocket = std::min(before, in.count - 1);
+					if (other.kind == mc2::render_view::FxPacket::Kind::Bolt && other.has(mc2::render_view::MissileModels))
+						members.push_back({other.missileKind, other.aux[2], other.shooterWatchId, other.watchId, other.missileCount});
+				const mc2::fx_packet::SalvoMember self{view.missileKind, view.aux[2], view.shooterWatchId, view.watchId, view.missileCount};
+				const auto slot = mc2::fx_packet::salvoSlot(self, members.data(), members.size(), mm::kMaxRockets);
+				in.count = slot.count;
+				in.firstRocket = slot.firstRocket;
 				in.flight = view.missileFlight;
 				mm::Rocket rockets[mm::kMaxRockets];
 				const int n = mm::salvoRockets(in, rockets, mm::kMaxRockets);
@@ -317,7 +317,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				bool mine = false;
 				const auto sameSalvo = [&](const mc2::render_view::FxPacket& a, const mc2::render_view::FxPacket& b) {
 					return b.kind == mc2::render_view::FxPacket::Kind::Bolt && b.has(mc2::render_view::MissileModels) &&
-					       b.missileKind == a.missileKind && b.missileCount == a.missileCount && b.position == a.position && b.aux[2] == a.aux[2];
+					       b.missileKind == a.missileKind && b.missileCount == a.missileCount && b.shooterWatchId == a.shooterWatchId && b.position == a.position && b.aux[2] == a.aux[2];
 				};
 				for (size_t i = 0; i < list.fx.size(); ++i)
 				{
@@ -342,6 +342,13 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const int perRocket = std::clamp(6000 / std::max(rocketsDrawn, 1), 6, 6000);
 				if (mine)
 				{
+					static const bool gpuPreview = mc2::gate::get<"MC2_MISSILE_SALVO_GPU">();
+					if (gpuPreview) {
+						const mm::gpu::SalvoGpuStyle gpuStyle{
+							d, trailD, style.smokeSeconds * kSmokeLifeScale * look.smokeScale, look.growth,
+							landed, static_cast<uint32_t>(perRocket), 0, 0};
+						mc2_vk_vfx_queue_salvo(mm::gpu::pack(in), gpuStyle, &cam.x, &key.x);
+					}
 
 					// 1) the rocket bodies: stock texture albedo and their own form shading baked into vertex colours (the island adds
 					//    the scene light, shadows and fog). Opaque with depth write; back faces and sub-pixel bodies are skipped.

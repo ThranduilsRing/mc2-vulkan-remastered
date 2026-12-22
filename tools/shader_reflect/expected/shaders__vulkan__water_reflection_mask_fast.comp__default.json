@@ -1,0 +1,115 @@
+{
+  "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "images",
+      "name": "coverage",
+      "set": 0,
+      "type": "image2D"
+    }
+  ],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_reflection_mask_fast.comp",
+  "ssbos": [
+    {
+      "binding": 1,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "horizontal",
+          "offset": 0,
+          "row_major": false,
+          "type": "float"
+        }
+      ],
+      "name": "Horizontal",
+      "set": 0
+    },
+    {
+      "binding": 2,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "depth",
+          "offset": 0,
+          "row_major": false,
+          "type": "float"
+        }
+      ],
+      "name": "Depth",
+      "set": 0
+    },
+    {
+      "binding": 3,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "horizontalRef",
+          "offset": 0,
+          "row_major": false,
+          "type": "float"
+        }
+      ],
+      "name": "HorizontalRef",
+      "set": 0
+    },
+    {
+      "binding": 4,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "depthRef",
+          "offset": 0,
+          "row_major": false,
+          "type": "float"
+        }
+      ],
+      "name": "DepthRef",
+      "set": 0
+    },
+    {
+      "binding": 5,
+      "block_size": 32,
+      "members": [
+        {
+          "array": [
+            8
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "counters",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "Counters",
+      "set": 0
+    }
+  ],
+  "stage": "comp",
+  "ubos": [],
+  "variant": "default"
+}

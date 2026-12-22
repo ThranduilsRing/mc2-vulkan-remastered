@@ -11,12 +11,12 @@
 #include<stdio.h>
 #include<stdlib.h>
 #include<string.h>
-#include<cassert>
+#include <cassert>
 #include<new>
 #include<set>
 #include<string_view>
 #include<vector>
-#include"platform_str.h"
+#include "platform_str.h"
 #include "Gates/gate.h"
 
 #ifndef ABLGEN_H
@@ -152,9 +152,9 @@ ABLModulePtr ABLi_loadLibrary (mc2::czstring sourceFileName,
 
 //-------------------
 // EXTERNAL variables
-extern int32_t          level;
-extern int32_t          lineNumber;
-extern int32_t          FileNumber;
+extern int32_t level;
+extern int32_t lineNumber;
+extern int32_t FileNumber;
 extern long				errorCount;
 
 extern TokenCodeType	curToken;
@@ -191,7 +191,7 @@ extern long				digitCount;
 extern bool				countError;
 
 extern bool				eofFlag;
-extern int 				pageNumber;
+extern int pageNumber;
 
 extern SymTableNodePtr	SymTableDisplay[MAX_NESTING_LEVEL];
 extern TypePtr			IntegerTypePtr;
@@ -204,37 +204,37 @@ extern long*			EternalVariablesSizes;
 
 //-----------------------
 // CLASS static variables
-int32_t             NumModules = 0;
+int32_t NumModules = 0;
 
 //-----------------
 // GLOBAL variables
 ModuleEntryPtr		ModuleRegistry = nullptr;
 ABLModulePtr*		ModuleInstanceRegistry = nullptr;
-int32_t				MaxModules = 0;
-int32_t				NumModulesRegistered = 0;
-int32_t				NumModuleInstances = 0;
-int32_t				MaxWatchesPerModule = 20;
-int32_t				MaxBreakPointsPerModule = 20;
+int32_t MaxModules = 0;
+int32_t NumModulesRegistered = 0;
+int32_t NumModuleInstances = 0;
+int32_t MaxWatchesPerModule = 20;
+int32_t MaxBreakPointsPerModule = 20;
 ABLModulePtr		CurLibrary = nullptr;
 ABLModulePtr*		LibraryInstanceRegistry = nullptr;
-int32_t				NumStateTransitions = 0;
-int32_t				MaxLibraries = 0;
-extern int32_t	    numLibrariesLoaded;
+int32_t NumStateTransitions = 0;
+int32_t MaxLibraries = 0;
+extern int32_t numLibrariesLoaded;
 
-extern int32_t	    NumExecutions;
+extern int32_t NumExecutions;
 
 constexpr int MAX_PROFILE_LINELEN = 128;
 constexpr int MAX_PROFILE_LINES = 256;
 
 long NumProfileLogLines = 0;
-int TotalProfileLogLines = 0;
+int TotalProfileLogLines{0};
 char ProfileLogBuffer[MAX_PROFILE_LINES][MAX_PROFILE_LINELEN];
 ABLFile* ProfileLog = nullptr;
 long ProfileLogFunctionTimeLimit = 5;
 
 UserFilePtr			UserFile::files[MAX_USER_FILES];
 
-static int32_t ABL_ENV_MARK = 999;
+static int32_t ABL_ENV_MARK{999};
 // Order-completion flags trail the module records (BUGS row 71). The section is written only when some instance has a
 // completed order recorded, so a save without one keeps the legacy bytes and a legacy save loads as before (flags clear).
 // The ABL save is a file of its own: the section is present only when the bytes left after the module records are exactly
@@ -247,7 +247,6 @@ static long orderFlagWords (ABLModule* module) {
 	long numOrderCalls = ModuleRegistry[module->getHandle()].numOrderCalls;
 	return numOrderCalls ? 1 + numOrderCalls / 32 : 0;
 }
-
 //***************************************************************************
 // PROFILING LOG routines
 //***************************************************************************
@@ -302,7 +301,7 @@ void ABL_AddToProfileLog (char* profileString) {
 		DumpProfileLog();
 
 	strncpy(ProfileLogBuffer[NumProfileLogLines], profileString, MAX_PROFILE_LINELEN - 1);
-	ProfileLogBuffer[NumProfileLogLines][MAX_PROFILE_LINELEN - 1] = '\0';
+	ProfileLogBuffer[NumProfileLogLines][MAX_PROFILE_LINELEN - 1] = 0;
 	NumProfileLogLines++;
 	TotalProfileLogLines++;
 }
@@ -369,7 +368,7 @@ void UserFile::write (mc2::czstring s) {
 	//	s[MAX_USER_FILE_LINELEN - 1] = '\0';
 
 	//sprintf(buffer, "%s\n", s);
-	S_snprintf(buffer, MAX_USER_FILE_LINELEN - 1, "%s\n", s);
+	S_snprintf(buffer, (MAX_USER_FILE_LINELEN - 1), "%s\n", s);
 	
     //sebi 
     if (strlen(s) > (MAX_USER_FILE_LINELEN - 1))
@@ -377,8 +376,7 @@ void UserFile::write (mc2::czstring s) {
     //
 
 	strncpy(lines[numLines], buffer, MAX_USER_FILE_LINELEN - 1);
-	lines[numLines][MAX_USER_FILE_LINELEN - 1] = '\0';
-
+	lines[numLines][MAX_USER_FILE_LINELEN - 1] = 0;
 	numLines++;
 	totalLines++;
 }
@@ -605,7 +603,8 @@ void ABLModule::initDebuggerManagers (void) {
 
 //---------------------------------------------------------------------------
 
-long ABLModule::init (int moduleHandle) {
+long ABLModule::init(int moduleHandle)
+{
 
 	if (moduleHandle == -1) {
 		//----------
@@ -705,7 +704,8 @@ void ABLModule::write (ABLFile* moduleFile, bool values) {
 	}
 	moduleFile->writeString(name);
 	moduleFile->writeByte('\0');
-	moduleFile->writeInt(handle);
+	const auto handleOut = handle;
+	moduleFile->writeInt(handleOut);
 	if (prevState == nullptr)
 		moduleFile->writeString("NULLPrevState");
 	else
@@ -716,7 +716,8 @@ void ABLModule::write (ABLFile* moduleFile, bool values) {
 	else
 		moduleFile->writeString(state->name);
 	moduleFile->writeByte('\0');
-	moduleFile->writeInt(initCalled ? 1 : 0);
+	const int calledFlag = initCalled ? 1 : 0;
+	moduleFile->writeInt(calledFlag);
 	for (long i = 0; i < numStatics; i++) {
 		if (sizeList[i] > 0)
 			moduleFile->write(reinterpret_cast<unsigned char*>(staticData[i].address), sizeList[i]);
@@ -768,15 +769,14 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 		id = NumModules++;
 		if (moduleFile->readString(reinterpret_cast<unsigned char*>(name), sizeof(name)) < 0)
 			return;
-		handle = moduleFile->readInt();
+		handle = static_cast<decltype(handle)>(moduleFile->readInt());
 		staticData = nullptr;
 		}
 	else {
 		char tempName[1024];
 		if (moduleFile->readString(reinterpret_cast<unsigned char*>(tempName), sizeof(tempName)) < 0)
 			return;
-		long ignore = moduleFile->readInt();
-        (void)ignore;
+		(void)moduleFile->readInt();
 	}
 
 	if (!values) {
@@ -876,6 +876,8 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 		}
 		for (size_t w = 0; w < record.orderFlags.size(); ++w)
 			orderCallFlags[w] = record.orderFlags[w];
+		// Restoring in place clears quarantine, like a fresh load of the same save.
+		quarantine.reset();
 	}
 	if (fresh) {
 		ModuleRegistry[handle].numInstances++;
@@ -913,7 +915,7 @@ char* ABLModule::getFileName (void) {
 void ABLModule::setName (mc2::czstring _name) {
 
 	strncpy(name, _name, MAX_ABLMODULE_NAME);
-	name[MAX_ABLMODULE_NAME-1] = '\0';
+	name[MAX_ABLMODULE_NAME - 1] = 0;
 }
 
 //---------------------------------------------------------------------------
@@ -951,7 +953,8 @@ void ABLModule::clearOrderCallFlag(unsigned char dword, unsigned char bit) {
 
 //---------------------------------------------------------------------------
 
-int ABLModule::getPrevStateHandle (void) {
+int ABLModule::getPrevStateHandle(void)
+{
 
 	if (!prevState)
 		return(0);
@@ -965,7 +968,8 @@ int ABLModule::getPrevStateHandle (void) {
 
 //---------------------------------------------------------------------------
 
-int ABLModule::getStateHandle (void) {
+int ABLModule::getStateHandle(void)
+{
 
 	if (!state)
 		return(0);
@@ -1055,9 +1059,7 @@ struct AblFrameScope {
 
 // Quarantine only this failed instance; existing tactical orders keep running. The frame's AblFrameScope has already unwound it.
 long ABLModule::stopAfterRuntimeError(mc2::czstring message) {
-	if (lastRuntimeError == message) ++runtimeErrorRepeats;
-	else { lastRuntimeError = message; runtimeErrorRepeats = 1; }
-	runtimeFailed = runtimeErrorRepeats >= 3;
+	const bool runtimeFailed = quarantine.noteError(message);
 	mc2::fmt::print_err("[ABL_FALLBACK] module={} file={} line={} action={} retain-orders message={}\n",
 		getName(), getFileName(), g_ablExec->execLineNumber, runtimeFailed ? "disable-instance" : "retry-instance", message);
 	fflush(stderr);
@@ -1066,7 +1068,7 @@ long ABLModule::stopAfterRuntimeError(mc2::czstring message) {
 }
 
 long ABLModule::execute (ABLParamPtr paramList) try {
-	if (runtimeFailed) return 0;
+	if (quarantine.failed) return 0;
 	AblFrameScope frame(ModuleRegistry[handle].fileName);
 
 	// Errored modules may contain malformed bytecode that underflows the VM stack.
@@ -1108,7 +1110,7 @@ long ABLModule::execute (ABLParamPtr paramList) try {
 				if (!pushEntryValueParameter(formalTypePtr, paramList[curParam]))
 					return 0;
 
-				if (formalTypePtr->form == FRM_ARRAY/* || (formalTypePtr->form == FRM_RECORD)*/) {
+				if (formalTypePtr->form == FRM_ARRAY) {
 					long size = formalTypePtr->size;
 					char* dest = static_cast<char*>(ABL_alloc(ABLPool::Stack, static_cast<size_t>(size)));
 					if (!dest) {
@@ -1147,7 +1149,7 @@ long ABLModule::execute (ABLParamPtr paramList) try {
 
 	memcpy(&returnVal, &g_ablExec->returnValue, sizeof(StackItem));
 
-	runtimeErrorRepeats = 0;
+	quarantine.noteSuccess();
 	return(g_ablExec->execStatementCount);	
 } catch (const ABLRuntimeFailure& error) {
 	// A stock script keeps the shipped path: only the base stack-overflow throw ever reaches here, and it propagates as before.
@@ -1158,7 +1160,7 @@ long ABLModule::execute (ABLParamPtr paramList) try {
 //---------------------------------------------------------------------------
 
 long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionIdPtr) try {
-	if (runtimeFailed) return 0;
+	if (quarantine.failed) return 0;
 	AblFrameScope frame(ModuleRegistry[handle].fileName);
 
 	// OMNITECH-ABL-EXECEXPRESSION-RECON-1: skip errored-compile modules (see overload above).
@@ -1256,7 +1258,7 @@ long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionId
 
 				//----------------------------------------------------------
 				// Formal parameter is an array or record, so make a copy...
-				if (formalTypePtr->form == FRM_ARRAY/* || (formalTypePtr->form == FRM_RECORD)*/) {
+				if (formalTypePtr->form == FRM_ARRAY) {
 					//------------------------------------------------------------------------------
 					// The following is a little inefficient, but is kept this way to keep it clear.
 					// Once it's verified to work, optimize...
@@ -1300,7 +1302,7 @@ long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionId
 
 	//-----------
 	// Summary...
-	runtimeErrorRepeats = 0;
+	quarantine.noteSuccess();
 	return(g_ablExec->execStatementCount);	
 } catch (const ABLRuntimeFailure& error) {
 	// A stock script keeps the shipped path: only the base stack-overflow throw ever reaches here, and it propagates as before.
@@ -1313,15 +1315,15 @@ long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionId
 SymTableNodePtr ABLModule::findSymbol (mc2::czstring symbolName, SymTableNodePtr curFunction, bool searchLibraries) {
 
 	if (curFunction) {
-        char* sn = strdup(symbolName);
-		SymTableNodePtr symbol = searchSymTable(S_strlwr(sn), curFunction->defn.info.routine.localSymTable);
-        free(sn);
+		char* localKey = S_strlwr(strdup(symbolName));
+		SymTableNodePtr localHit = searchSymTable(localKey, curFunction->defn.info.routine.localSymTable);
+		free(localKey);
+		SymTableNodePtr symbol = localHit;
 		if (symbol)
 			return(symbol);
 	}
 
-    char* sn = strdup(symbolName);
-    sn = S_strlwr(sn);
+	char* sn = S_strlwr(strdup(symbolName));
 
 	SymTableNodePtr symbol = searchSymTable(sn, ModuleRegistry[handle].moduleIdPtr->defn.info.routine.localSymTable);
 
@@ -1352,7 +1354,9 @@ SymTableNodePtr ABLModule::findFunction (mc2::czstring functionName, bool search
             memset(temp, 0, 1024 );
             strncpy( temp, functionName, (strlen(functionName) > 1020) ? 1020 : strlen(functionName) );
 
-			symbol = searchSymTable(S_strlwr(temp), ModuleRegistry[ModuleRegistry[handle].librariesUsed[i]->handle].moduleIdPtr->defn.info.routine.localSymTable);
+			char* key = S_strlwr(temp);
+			auto& libEntry = ModuleRegistry[ModuleRegistry[handle].librariesUsed[i]->handle];
+			symbol = searchSymTable(key, libEntry.moduleIdPtr->defn.info.routine.localSymTable);
 
 			if (symbol)
 				break;
@@ -1382,7 +1386,8 @@ int ABLModule::findStateHandle (mc2::czstring stateName) {
 
 //---------------------------------------------------------------------------
 
-int ABLModule::setStaticInteger (char* name, int value) {
+int ABLModule::setStaticInteger(char* name, int value)
+{
 
 	SymTableNodePtr symbol = findSymbol(name);
 	if (!symbol)
@@ -1401,7 +1406,8 @@ int ABLModule::setStaticInteger (char* name, int value) {
 
 //---------------------------------------------------------------------------
 
-int ABLModule::getStaticInteger (char* name) {
+int ABLModule::getStaticInteger(char* name)
+{
 
 	SymTableNodePtr symbol = findSymbol(name);
 	if (!symbol)
@@ -1419,7 +1425,8 @@ int ABLModule::getStaticInteger (char* name) {
 
 //---------------------------------------------------------------------------
 
-int ABLModule::setStaticReal (char* name, float value) {
+int ABLModule::setStaticReal(char* name, float value)
+{
 
 	SymTableNodePtr symbol = findSymbol(name);
 	if (!symbol)
@@ -1444,17 +1451,15 @@ float ABLModule::getStaticReal (char* name) {
 	if (!symbol)
 		return(-999999.0);
 	
-	if (symbol->typePtr != RealTypePtr)
-    {
-        assert(0 && "ABLModule::getStaticReal");
+	if (symbol->typePtr != RealTypePtr) {
+		assert(!"ABLModule::getStaticReal");
 		return(-999999.0);
-    }
+	}
 
-	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC)
-    {
-        assert(0 && "ABLModule::getStaticReal");
+	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC) {
+		assert(!"ABLModule::getStaticReal");
 		return(-999999.0);
-    }
+	}
 
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
 	return(dataPtr->real);
@@ -1462,7 +1467,8 @@ float ABLModule::getStaticReal (char* name) {
 
 //---------------------------------------------------------------------------
 
-int ABLModule::setStaticIntegerArray (char* name, int numValues, int* values) {
+int ABLModule::setStaticIntegerArray(char* name, int numValues, int* values)
+{
 
 	SymTableNodePtr symbol = findSymbol(name);
 	if (!symbol)
@@ -1481,18 +1487,19 @@ int ABLModule::setStaticIntegerArray (char* name, int numValues, int* values) {
 	// Reject a count that does not fit the declared array (4 = not an array).
 	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
 		return(4);
-	if (numValues < 0 || static_cast<long>(sizeof(values[0])) * numValues > symbol->typePtr->size)
+	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
 		return(4);
 
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
-	memcpy(dataPtr->address, values, sizeof(values[0]) * numValues);
+	memcpy(dataPtr->address, values, static_cast<size_t>(numValues) * sizeof(*values));
 	
 	return(0);
 }
 
 //---------------------------------------------------------------------------
 
-int ABLModule::getStaticIntegerArray (char* name, int numValues, int* values) {
+int ABLModule::getStaticIntegerArray(char* name, int numValues, int* values)
+{
 
 	SymTableNodePtr symbol = findSymbol(name);
 	if (!symbol)
@@ -1507,14 +1514,22 @@ int ABLModule::getStaticIntegerArray (char* name, int numValues, int* values) {
 	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC)
 		return(0);
 
+	//-----------------------------------------------------------------
+	// Copy only from a real array, and never past its declared extent.
+	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
+		return(0);
+	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
+		return(0);
+
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
-	memcpy(values, dataPtr->address, sizeof(values[0]) * numValues);
+	memcpy(values, dataPtr->address, static_cast<size_t>(numValues) * sizeof(*values));
 	return(1);
 }
 
 //---------------------------------------------------------------------------
 
-int ABLModule::setStaticRealArray (char* name, int numValues, float* values) {
+int ABLModule::setStaticRealArray(char* name, int numValues, float* values)
+{
 
 	SymTableNodePtr symbol = findSymbol(name);
 	if (!symbol)
@@ -1533,18 +1548,19 @@ int ABLModule::setStaticRealArray (char* name, int numValues, float* values) {
 	// Reject a count that does not fit the declared array (4 = not an array).
 	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
 		return(4);
-	if (numValues < 0 || static_cast<long>(sizeof(values[0])) * numValues > symbol->typePtr->size)
+	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
 		return(4);
 
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
-	memcpy(dataPtr->address, values, sizeof(values[0]) * numValues);
+	memcpy(dataPtr->address, values, static_cast<size_t>(numValues) * sizeof(*values));
 
 	return(0);
 }
 
 //---------------------------------------------------------------------------
 
-int ABLModule::getStaticRealArray (char* name, int numValues, float* values) {
+int ABLModule::getStaticRealArray(char* name, int numValues, float* values)
+{
 
 	SymTableNodePtr symbol = findSymbol(name);
 	if (!symbol)
@@ -1559,22 +1575,31 @@ int ABLModule::getStaticRealArray (char* name, int numValues, float* values) {
 	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC)
 		return(0);
 
+	//-----------------------------------------------------------------
+	// Copy only from a real array, and never past its declared extent.
+	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
+		return(0);
+	if (!abl::arrayCountFits(symbol->typePtr->size, numValues, sizeof(values[0])) || (numValues > 0 && !values))
+		return(0);
+
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
-	memcpy(values, dataPtr->address, sizeof(values[0]) * numValues);
+	memcpy(values, dataPtr->address, static_cast<size_t>(numValues) * sizeof(*values));
 
 	return(1);
 }
 
 //---------------------------------------------------------------------------
 
-char* ABLModule::getSourceFile (int fileNumber) {
+char* ABLModule::getSourceFile(int fileNumber)
+{
 
 	return(ModuleRegistry[handle].sourceFiles[fileNumber]);
 }
 
 //---------------------------------------------------------------------------
 
-char* ABLModule::getSourceDirectory (int fileNumber, char* directory) {
+char* ABLModule::getSourceDirectory(int fileNumber, char* directory)
+{
 
 	char* fileName = ModuleRegistry[handle].sourceFiles[fileNumber];
 	const size_t lastSeparator = std::string_view(fileName).find_last_of("/\\");
@@ -1682,14 +1707,16 @@ void ABLi_saveEnvironment (ABLFile* ablFile, bool values) {
 		writeAblRecord(ablFile, std::move(record), mc2::save::tagAblEnvironment);
 	}
 	else {
-	ablFile->writeInt(numLibrariesLoaded);
-	ablFile->writeInt(NumModulesRegistered);
-	ablFile->writeInt(NumModules);
-	for (long i = 0; i < NumModulesRegistered; i++) {
-		ablFile->writeString(ModuleRegistry[i].fileName);
-		ablFile->writeByte('\0');
-	}
-	ablFile->writeInt(ABL_ENV_MARK);
+		const int32_t header[] = {numLibrariesLoaded, NumModulesRegistered, NumModules};
+		for (int32_t field : header)
+			ablFile->writeInt(field);
+		for (long slot = 0; slot < NumModulesRegistered; ++slot) {
+			const ModuleEntry& entry = ModuleRegistry[slot];
+			ablFile->writeString(entry.fileName);
+			ablFile->writeByte('\0');
+		}
+		const int32_t trailer = ABL_ENV_MARK;
+		ablFile->writeInt(trailer);
 	}
 	for (int i = 0; i < eternalOffset; i++) {
 		StackItemPtr dataPtr = reinterpret_cast<StackItemPtr>(stack) + i;
@@ -1738,7 +1765,7 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 	long numModsRegistered = values ? static_cast<long>(record.files.size()) : ablFile->readInt();
 	long numMods = values ? static_cast<long>(record.modules) : ablFile->readInt();
 
-	for (int i = 0; i < numLibs; i++) {
+	for (int i = 0; i < numLibs; ++i) {
 		unsigned char fileName[1024];
 		long result = values ? static_cast<long>(record.files[i].size()) : ablFile->readString(fileName, sizeof(fileName));
 		if (values) std::memcpy(fileName, record.files[i].c_str(), record.files[i].size() + 1);
@@ -1786,17 +1813,17 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 			}
 		}
 	}
-
 	if (values && record.eternals != eternalOffset) {
 		failAblValueRead("ABL: eternal count differs from compiled declarations");
 		return;
 	}
-	int mark = values ? ABL_ENV_MARK : ablFile->readInt();
-    if(mark != ABL_ENV_MARK) {
-        char err[255];
-        mc2::fmt::to_buf(err, "ABLi_loadEnvironment: mark vlue is not as expected ({:d}), actual: {:d}\n", mc2::fmt::as_i32(ABL_ENV_MARK), mc2::fmt::as_i32(mark));
-        ABL_Fatal(0, err);
-    }
+	const int32_t foundMark = values ? static_cast<int32_t>(ABL_ENV_MARK) : ablFile->readInt();
+	if (foundMark != static_cast<int32_t>(ABL_ENV_MARK)) {
+		char msg[255];
+		mc2::fmt::to_buf(msg, "ABLi_loadEnvironment: environment marker mismatch, wanted {:d} but read {:d}\n",
+			mc2::fmt::as_i32(ABL_ENV_MARK), mc2::fmt::as_i32(foundMark));
+		ABL_Fatal(0, msg);
+	}
 
 	for (int i = 0; i < eternalOffset; i++) {
 		StackItemPtr dataPtr = reinterpret_cast<StackItemPtr>(stack) + i;

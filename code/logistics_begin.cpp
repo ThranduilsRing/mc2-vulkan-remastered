@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in logistics_internal.h.
 #include "logistics_internal.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include <format>
 #include <string_view>
 #include "../GameOS/gameos/gos_render.h"
 
@@ -317,6 +318,15 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		vector.y = 1.f;
 		vector.z = 0.f;
 		glm::vec3 scaled;
+		// A mech that does not deploy is never dropped silently: counted, logged and reported to the player (MECH-NO-DROP).
+		std::vector<std::string> notDeployed;
+		auto noteNotDeployed = [&](LogisticsMech* mech, std::string_view reason) {
+			const std::string who = mech->getVariant() ? mech->getVariant()->getName() : mech->getFileName();
+			MC2_LOG(Core, Error, "[DROP_FAIL] mech={} reason={}", who, reason);
+			notDeployed.push_back( std::format( "{} ({})", who, reason ) );
+			// No mover carries it into the mission, so the victory clear-out of the force group would delete it: it stays in the inventory, pilot freed.
+			LogisticsData::instance->removeMechFromForceGroup( mech, true );
+		};
 		for (auto & iter : list) {
 			scaled = vector;
 			scaled *= 128.;
@@ -325,7 +335,10 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			data.objNumber = iter->getFitID();
 			strcpy( data.csvFileName, iter->getFileName().c_str() );
 			if ( !iter->getPilot() )
+			{
+				noteNotDeployed( iter, "no pilot assigned" );
 				continue;
+			}
 			strcpy( data.pilotFileName, iter->getPilot()->getFileName().c_str() );
 			data.overrideLoadedPilot = true;
 			data.gunnerySkill = iter->getPilot()->getGunnery();
@@ -335,14 +348,23 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			if ( !iter->getVariant()->isDesignerMech())
 			{		
 				data.variant = 0;
-				mission->addMover( &data, iter);
+				if ( mission->addMover( &data, iter) <= 0 )
+					noteNotDeployed( iter, "the loadout does not fit the mech" );
 			}
 			else
 			{
 				data.variant = iter->getVariant()->getFileID();
-				mission->addMover( &data );
+				if ( mission->addMover( &data ) <= 0 )
+					noteNotDeployed( iter, "the mech could not be created" );
 			}
 			Rotate( vector, rotation );
+		}
+		if ( !notDeployed.empty() )
+		{
+			std::string line = std::to_string( notDeployed.size() ) + " of " + std::to_string( std::ssize(list) ) + " mechs could not deploy:";
+			for ( const auto& n : notDeployed ) line += " " + n + ";";
+			MC2_LOG(Core, Error, "[DROP_FAIL] {}", line);
+			LogisticsData::instance->setLoadNotice( line );
 		}
 	}
 
@@ -438,8 +460,7 @@ void Logistics::initializeLogData()
 			LogisticsPilot* pPilot = LogisticsData::instance->getPilot(pMover->getPilot()->getName()).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 
 			DWORD base, highlight1, highlight2;
-			(static_cast<Mech3DAppearance*>(pMover->getAppearance()))->getPaintScheme( highlight1,
-				highlight2, base );
+			(static_cast<Mech3DAppearance*>(pMover->getAppearance()))->getPaintScheme( base, highlight1, highlight2 );
 			
 			
 			if ( pMover->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE )
@@ -463,7 +484,7 @@ void Logistics::playFullScreenVideo( mc2::czstring fileName )
 	// automated boot reaches the bay/purchase screens deterministically instead
 	// of sitting on the intro for the capture window. Only with MC2_MENU_CANARY_SKIP_INTRO:
 	// run_smoke --via-menu boots the campaign too and plays the videos like a player.
-	if ( ( mc2::gate::isNonEmpty<"MC2_BOOT_TO_BAY">() || mc2::gate::isNonEmpty<"MC2_BOOT_LOAD_SAVE">() ) && mc2::gate::get<"MC2_MENU_CANARY_SKIP_INTRO">() )
+	if ( harnessSkipsVideos( mc2::gate::isNonEmpty<"MC2_BOOT_TO_BAY">(), mc2::gate::isNonEmpty<"MC2_BOOT_LOAD_SAVE">(), mc2::gate::get<"MC2_MENU_CANARY_SKIP_INTRO">() ) )
 	{
 		MC2_EVENT(Core, "VIDEO", 1, "event=skip name={} reason=boot_to_bay", std::string_view( fileName ));
 		return;
@@ -485,6 +506,7 @@ void Logistics::playFullScreenVideo( mc2::czstring fileName )
 	movieRect.bottom = Environment.screenHeight;
 
 	bMovie = std::make_unique_for_overwrite<MC2Movie>();
+	movieSkip.reset();
 	bMovie->init(path,movieRect,true);
 	MC2_EVENT(Core, "VIDEO", 1, "event=play name={}", std::string_view( fileName ));
 

@@ -1,10 +1,13 @@
 #include "Platform/Clock.hpp"
 #include "Platform/NativeFile.hpp"
 #include "Platform/Process.hpp"
+#include "Platform/DataPath.hpp"
 #include "../mclib/campaign_mod_catalogue.h"
+#include "../mclib/mc2x_catalogue.h"
 #include "PlayerFrontEnd.h"
 #include "GuiRuntime_internal.h"
 #include "PlayerSettings.h"
+#include "ModsModel.h"
 #include "QualityPresets.h"
 #include "../mclib/ui_chrome_sheets.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
@@ -294,6 +297,16 @@ std::future<std::vector<CampaignMenuEntry>> scanPackMissions() {
         };
         for (auto& entry : modMissionEntries(scanModCampaigns("mods", true), hidden))
             result.push_back({std::move(entry.key), std::move(entry.text), std::move(entry.group)});
+        // MODDING-07.2: catalogue missions not installed; a missing or malformed catalogue adds nothing.
+        auto file = mc2::platform::OpenDataStream("data/defs/ui/mc2x_catalogue.json", std::ios::binary);
+        if (file) {
+            const auto catalogue = mc2::mc2x_catalogue::parse(std::string(std::istreambuf_iterator<char>(file), {}),
+                                                              mc2::mc2x_catalogue::installedMods("mods"));
+            for (const auto& mission : catalogue.missions)
+                if (!mission.installed)
+                    result.push_back({mc2::mc2x_catalogue::rowKey(mission), mc2::mc2x_catalogue::rowText(mission),
+                                      std::string(mc2::mc2x_catalogue::kRowGroup), "", mission.status});
+        }
         return result;
     });
 }
@@ -496,30 +509,25 @@ void drawOptions() {
     ImGui::TextWrapped("SMAA 1x is the default, without history or jitter. FSR 3.1 native AA is an optional temporal mode.");
     // Content choices the game reads at start: the texture pack layer and the generated unit/equipment definitions.
     ImGui::SeparatorText("Next start");
-    if (packs.empty()) scan();
     const auto savedDeps = mc2::options::cfg::get(savedCfg, kModDepsKey) ? cfgValue(savedCfg, kModDepsKey) : activeModDeps();
-    std::string pack;
-    for (const auto& p : packs) if (p.group == "texture-quality" && contains(savedDeps, p.id)) pack = p.id;
+    static std::vector<modsmodel::PackRow> rows;   // rescanned only when the saved layers change, not per frame
+    static std::optional<std::string> rowsDeps;
+    if (rowsDeps != savedDeps) { rows = modsmodel::listPacks("mods", savedDeps); rowsDeps = savedDeps; }
+    const auto pack = modsmodel::texturePackIn(rows, savedDeps);
     if (ImGui::BeginCombo("Texture pack", pack.empty() ? "None" : pack.c_str())) {
         std::optional<std::string> picked;
         if (ImGui::Selectable("None", pack.empty())) picked = std::string();
-        for (const auto& p : packs) if (p.group == "texture-quality" && ImGui::Selectable(p.id.c_str(), p.id == pack)) picked = p.id;
+        for (const auto& p : rows) if (p.texture() && ImGui::Selectable(p.id.c_str(), p.id == pack)) picked = p.id;
         ImGui::EndCombo();
         if (picked && *picked != pack) {
-            std::string deps;
-            for (const auto& id : mc2::mods::split(savedDeps)) {
-                const bool texturePack = std::any_of(packs.begin(), packs.end(), [&](const Pack& p) { return p.id == id && p.group == "texture-quality"; });
-                if (!texturePack) { if (!deps.empty()) deps += ','; deps += id; }
-            }
-            if (!picked->empty()) { if (!deps.empty()) deps += ','; deps += *picked; }
             const auto mod = mc2::options::cfg::get(savedCfg, kActiveModKey) ? cfgValue(savedCfg, kActiveModKey) : activeModId();
-            if (saveContentSettings && saveContentSettings({{kActiveModKey, mod}, {kModDepsKey, deps}})) seen.reset();
+            if (modsmodel::saveTexturePack(saveContentSettings, rows, mod, savedDeps, *picked)) seen.reset();
             else error = "Could not save options.cfg.";
         }
     }
     bool generated = cfgValue(savedCfg, kGeneratedKey) == "1";
     if (ImGui::Checkbox("Generated unit/equipment definitions", &generated)) {
-        if (saveContentSettings && saveContentSettings({{kGeneratedKey, generated ? "1" : "0"}})) seen.reset();
+        if (modsmodel::saveGeneratedDefinitions(saveContentSettings, generated)) seen.reset();
         else error = "Could not save options.cfg.";
     }
     if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());

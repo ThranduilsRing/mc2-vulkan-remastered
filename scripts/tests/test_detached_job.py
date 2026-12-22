@@ -10,6 +10,25 @@ import detached_job  # noqa: E402
 PY = sys.executable
 
 
+def test_a_job_started_in_the_old_scratch_root_is_still_found(tmp_path, monkeypatch):
+    """12-21: scratch moved while jobs ran. The later start wins when both roots hold the name; writes go to the new root only."""
+    import json
+    from smoke_lib import paths as roots
+    new, old = tmp_path / "new", tmp_path / "old"
+    monkeypatch.delenv("MC2_JOBS_DIR", raising=False)
+    monkeypatch.delenv("MC2_TMP", raising=False)
+    monkeypatch.setattr(roots, "scratch_roots", lambda: (str(new), str(old)))
+    monkeypatch.setattr(detached_job, "jobs_dir", lambda: str(new / "jobs"))
+    (old / "jobs").mkdir(parents=True)
+    (old / "jobs" / "b.json").write_text(json.dumps({"name": "b", "started": 10, "state": "running"}))
+    assert detached_job.read_state("b")["started"] == 10 and detached_job.read_state("none") is None
+    detached_job.write_state({"name": "b", "started": 20, "state": "starting"})
+    assert detached_job.read_state("b")["started"] == 20 and (new / "jobs" / "b.json").is_file()
+    monkeypatch.setenv("MC2_TMP", str(new))   # a caller with its own root never looks elsewhere
+    (new / "jobs" / "b.json").unlink()
+    assert detached_job.read_state("b") is None
+
+
 def test_start_wait_captures_exit_code_and_log(tmp_path, monkeypatch):
     monkeypatch.setenv("MC2_JOBS_DIR", str(tmp_path))
     st = detached_job.start([PY, "-c", "print('hi'); raise SystemExit(3)"], name="a")
@@ -61,3 +80,84 @@ def test_cli_status_and_wait(tmp_path, monkeypatch, capsys):
     assert detached_job.main(["status", "c"]) == 0
     assert detached_job.main(["wait", "c"]) == 0
     assert detached_job.main(["status", "nope"]) == 2
+
+
+def test_concurrent_starts_of_one_name_launch_one_supervisor(tmp_path, monkeypatch):
+    """Astra #96: two `start(name="gate")` calls both saw no job before either wrote its state and both launched a supervisor."""
+    import threading
+    monkeypatch.setenv("MC2_JOBS_DIR", str(tmp_path))
+    launched, seen = [], []
+    real_status = detached_job.status
+    gate = threading.Barrier(2)
+
+    def racing_status(name):
+        st = real_status(name)
+        if len(seen) < 2:   # the two check-phase reads meet here (unless one is serialized behind the other)
+            seen.append(st)
+            try:
+                gate.wait(timeout=2)
+            except threading.BrokenBarrierError:
+                pass
+        return st
+
+    class FakeSupervisor:
+        def __init__(self, argv, **kw):
+            launched.append(argv)
+            self.pid = 1
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(detached_job, "status", racing_status)
+    monkeypatch.setattr(detached_job.subprocess, "Popen", FakeSupervisor)
+    ts = [threading.Thread(target=detached_job.start, args=([PY, "-c", "pass"],), kwargs={"name": "gate"}) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(60)
+    assert len(launched) == 1
+
+
+def test_a_stale_supervisor_never_runs_or_overwrites_a_newer_execution(tmp_path, monkeypatch):
+    """Astra #96: each execution has its own identity; a supervisor for an older run of the name exits without touching the state."""
+    monkeypatch.setenv("MC2_JOBS_DIR", str(tmp_path))
+    marker = tmp_path / "ran.txt"
+    st = {"name": "g", "cmd": [PY, "-c", f"open({str(marker)!r}, 'w').write('x')"], "cwd": str(tmp_path), "log": str(tmp_path / "g.log"),
+          "timeout": None, "started": time.time(), "state": "starting", "supervisor_pid": None, "pid": None, "rc": None, "ended": None,
+          "run_id": "newer"}
+    detached_job.write_state(st)
+    detached_job.supervise(detached_job.state_path("g"), "older")
+    assert not marker.exists() and detached_job.read_state("g") == st
+
+
+def test_a_failed_running_snapshot_kills_and_reaps_the_child(tmp_path, monkeypatch):
+    """Astra #97: an OSError writing the running snapshot (ledger-lock timeout) left the launched command running untracked."""
+    monkeypatch.setenv("MC2_JOBS_DIR", str(tmp_path))
+    st = {"name": "k", "cmd": [PY, "-c", "import time; time.sleep(60)"], "cwd": str(tmp_path), "log": str(tmp_path / "k.log"),
+          "timeout": None, "started": time.time(), "state": "starting", "supervisor_pid": None, "pid": None, "rc": None, "ended": None,
+          "run_id": "r1"}
+    detached_job.write_state(st)
+    children = []
+    real_popen, real_write = detached_job.subprocess.Popen, detached_job.write_state
+
+    def popen(*a, **k):
+        p = real_popen(*a, **k)   # background-launch: allow test spawns a sleeping python under sys.executable; never the game
+        children.append(p)
+        return p
+
+    def write(s, **k):
+        if s.get("state") == "running":
+            raise OSError("timed out acquiring ledger lock")
+        return real_write(s, **k)
+    monkeypatch.setattr(detached_job.subprocess, "Popen", popen)
+    monkeypatch.setattr(detached_job, "write_state", write)
+    try:
+        detached_job.supervise(detached_job.state_path("k"))
+        assert children and children[0].poll() is not None   # killed and reaped before the supervisor returned
+        final = detached_job.read_state("k")
+        assert final["state"] == "done" and final["rc"] != 0
+    finally:
+        for p in children:
+            if p.poll() is None:
+                p.kill()
+                p.wait()

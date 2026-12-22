@@ -1,0 +1,64 @@
+{
+  "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "images",
+      "name": "packets",
+      "set": 0,
+      "type": "image2DArray"
+    }
+  ],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_wave_packets.comp",
+  "ssbos": [],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 1,
+      "block_size": 16,
+      "members": [
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "span",
+          "offset": 0,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "halfMap",
+          "offset": 4,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "size",
+          "offset": 8,
+          "row_major": false,
+          "type": "uint"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "pad",
+          "offset": 12,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "Params_std140",
+      "set": 0
+    }
+  ],
+  "variant": "default"
+}

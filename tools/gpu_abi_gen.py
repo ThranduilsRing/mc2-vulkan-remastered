@@ -366,6 +366,13 @@ def generate_all(root):
         out = build(info, src, glsl_rel)
         results.append((lay_rel, out["layout"]))
         results.append((glsl_rel, out["glsl"]))
+        if info["cpp"] == "ColorFrameUBO":
+            slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
+            slang = re.sub(r"layout\([^\n]+\) uniform ColorFrameUBO", "struct ColorFrameUBO", slang)
+            slang = re.sub(r"\bvec4\b", "float4", slang).replace("ivec4", "int4")
+            slang = slang.replace("mat4 ", "row_major float4x4 ")
+            slang = slang.replace("} uFrame;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<ColorFrameUBO> uFrame;")
+            results.append((glsl_rel.replace(".glsl", ".slang"), slang))
         if info["cpp"] == "EnvironmentUBO":
             # All members are float4 lanes; Slang and GLSL share these std140 offsets.
             slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
@@ -373,6 +380,16 @@ def generate_all(root):
             slang = re.sub(r"\bvec4\b", "float4", slang)
             slang = slang.replace("} uEnv;", "};\n[[vk::binding(26, 0)]] ConstantBuffer<EnvironmentUBO> uEnv;")
             results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+            # Set-1 twin (SLANG-CONVERT batch 06, volumetric_fog.*.slang via TERRAIN_RESOURCE_SET 1):
+            # same struct/offsets, explicit set-1 binding (the checker requires numeric literals).
+            slang_set1 = slang.replace("_GEN_SLANG", "_GEN_SLANG_SET1")
+            slang_set1 = slang_set1.replace("[[vk::binding(26, 0)]]", "[[vk::binding(26, 1)]]")
+            results.append((glsl_rel.replace(".glsl", "_set1.slang"), slang_set1))
+            # Set-3 twin (SLANG-CONVERT batch 07, vfx_vegetation.frag.slang / vfx_particle.frag.slang
+            # via TERRAIN_RESOURCE_SET 3): same struct/offsets, explicit set-3 binding.
+            slang_set3 = slang.replace("_GEN_SLANG", "_GEN_SLANG_SET3")
+            slang_set3 = slang_set3.replace("[[vk::binding(26, 0)]]", "[[vk::binding(26, 3)]]")
+            results.append((glsl_rel.replace(".glsl", "_set3.slang"), slang_set3))
         if info["cpp"] == "TerrainFrameUBO":
             # Terrain-baked Slang fragment (terrain_tier1_baked.frag.slang): same std140 offsets, matrices stay column-major.
             slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
@@ -381,6 +398,80 @@ def generate_all(root):
             slang = re.sub(r"\bmat4\b", "float4x4", slang)
             slang = slang.replace("} uT;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<TerrainFrameUBO> uT;")
             results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+            # Patch and overlay stages need GLSL ColMajor storage at set 0.
+            # Keep the baked fragment's original Slang matrix convention separate.
+            slang_set0 = slang.replace("_GEN_SLANG", "_GEN_SLANG_SET0")
+            slang_set0 = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang_set0)
+            results.append((glsl_rel.replace(".glsl", "_set0.slang"), slang_set0))
+            # Set-1 twin (SLANG-CONVERT batch 06, volumetric_fog.*.slang via TERRAIN_RESOURCE_SET 1):
+            # same struct/offsets at binding (0, 1); matrices carry `row_major` so SPIR-V
+            # storage is ColMajor like the GLSL block (the set-0 slang twin stays plain for
+            # the baked-terrain upload; volumetric uses only scalar uT fields).
+            slang_set1 = slang.replace("_GEN_SLANG", "_GEN_SLANG_SET1")
+            slang_set1 = slang_set1.replace("[[vk::binding(0, 0)]]", "[[vk::binding(0, 1)]]")
+            slang_set1 = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang_set1)
+            results.append((glsl_rel.replace(".glsl", "_set1.slang"), slang_set1))
+            # Set-3 twin (SLANG-CONVERT batch 07): same struct/offsets at binding (0, 3);
+            # matrices carry `row_major` so SPIR-V storage is ColMajor like the GLSL block.
+            slang_set3 = slang.replace("_GEN_SLANG", "_GEN_SLANG_SET3")
+            slang_set3 = slang_set3.replace("[[vk::binding(0, 0)]]", "[[vk::binding(0, 3)]]")
+            slang_set3 = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang_set3)
+            results.append((glsl_rel.replace(".glsl", "_set3.slang"), slang_set3))
+        if info["cpp"] == "MechFrameUBO":
+            # Mech-backdrop Slang fragment (mech_backdrop.frag.slang): same std140 offsets, matrices stay column-major.
+            slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
+            slang = re.sub(r"layout\([^\n]+\) uniform MechFrameUBO", "struct MechFrameUBO", slang)
+            slang = re.sub(r"\bvec([234])\b", r"float\1", slang)
+            slang = re.sub(r"\bivec([234])\b", r"int\1", slang)
+            slang = re.sub(r"\bmat4\b", "float4x4", slang)
+            # Slang's HLSL `row_major` modifier emits SPIR-V ColMajor storage for
+            # buffer matrices -- the GLSL mat4 layout the CPU upload uses. Slang
+            # reads the HLSL matrix value as the transpose of the GLSL matrix, so
+            # a Slang consumer transposes it back at the use site (the two mech
+            # matrices are unused by mech_backdrop.frag; see
+            # docs/shaders-slang.md).
+            slang = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang)
+            slang = slang.replace("} uFrame;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<MechFrameUBO> uFrame;")
+            results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+        if info["cpp"] == "LegacyFrameUBO":
+            # Legacy-shape Slang vertex/fragment (legacy_shape_tier1.*.slang):
+            # same std140 offsets, matrices stay column-major. The vertex stage
+            # computes the GLSL transpose(proj) * v, which under the row_major
+            # storage below is plain mul(proj, v) (see docs/shaders-slang.md).
+            slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
+            slang = re.sub(r"layout\([^\n]+\) uniform LegacyFrameUBO", "struct LegacyFrameUBO", slang)
+            slang = re.sub(r"\bvec([234])\b", r"float\1", slang)
+            slang = re.sub(r"\bivec([234])\b", r"int\1", slang)
+            slang = re.sub(r"\bmat4\b", "float4x4", slang)
+            slang = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang)
+            slang = slang.replace("} uFrame;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<LegacyFrameUBO> uFrame;")
+            results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+        if info["cpp"] == "GpuStaticPropInstance":
+            # Static-prop shadow Slang vertex (shadow_prop.vert.slang): bare std430
+            # struct twin for StructuredBuffer<>. modelMatrix carries `row_major`
+            # so its SPIR-V storage is ColMajor, byte-identical to the GLSL mat4
+            # CPU upload; the GLSL `v * M` use becomes mul(v, transpose(M)).
+            slang = out["glsl"].replace("_GEN_HGLSL", "_GEN_SLANG")
+            slang = slang.replace(
+                "// `layout(...) buffer` wrapper (GL and VK binding syntax differ).",
+                "// `StructuredBuffer<GpuStaticPropInstance>` wrapper; binding in the shader.")
+            slang = re.sub(r"\bvec4\b", "float4", slang)
+            slang = re.sub(r"\bmat4\b", "row_major float4x4", slang)
+            results.append((glsl_rel.replace(".gen.hglsl", ".gen.slang"), slang))
+        if info["cpp"] in ("GpuMechInstance", "GpuObjectLights"):
+            # Native mech buffers keep the std430 records and declare their bindings at use.
+            slang = out["glsl"].replace("_GEN_HGLSL", "_GEN_SLANG")
+            slang = slang.replace(
+                "// `layout(...) buffer` wrapper (GL and VK binding syntax differ).",
+                f"// `StructuredBuffer<{info['glsl']}>` wrapper; binding in the shader.")
+            slang = re.sub(r"\bvec4\b", "float4", slang)
+            slang = re.sub(r"\bivec4\b", "int4", slang)
+            # slangc loses row_major on an array element. Wrap each mat4 so
+            # reflection keeps ColMajor / MatrixStride 16 / ArrayStride 64.
+            slang = slang.replace("struct ObjectLights {",
+                                  "struct LightTransform { row_major float4x4 value; };\nstruct ObjectLights {")
+            slang = re.sub(r"\bmat4\b", "LightTransform", slang)
+            results.append((glsl_rel.replace(".gen.hglsl", ".gen.slang"), slang))
     return results
 
 
@@ -424,12 +515,6 @@ def verify_mirrors(root):
 _SHADER_EXTS = (".vert", ".frag", ".comp", ".geom", ".glsl", ".hglsl")
 
 
-# Deliberate prefix declarations: the overlay/decal vertex stages read only the leading
-# worldToClipGL mat4 of the terrain block, whose offset 0 is pinned by the generated
-# offsetof assert, so a one-member prefix block cannot stride-drift.
-_REDECL_ALLOW = {("shaders/vulkan/include/terrain_overlay_vs.glsl", "TerrainFrameUBO")}
-
-
 def find_redeclarations(root, results):
     """Shader files (other than the generated ones) that re-declare a generated GLSL
     struct or block. A private copy is an independent stride contract that nothing
@@ -453,7 +538,7 @@ def find_redeclarations(root, results):
                 continue
             text = re.sub(r"//[^\n]*", "", _read(path) or "")
             for name, pat in pats:
-                if pat.search(text) and (rel, name) not in _REDECL_ALLOW:
+                if pat.search(text):
                     bad.append((rel, name))
     return sorted(bad)
 

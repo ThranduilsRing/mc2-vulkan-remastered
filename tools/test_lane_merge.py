@@ -5,6 +5,7 @@ Run:
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -159,6 +160,10 @@ def write(repo, rel, content):
 def commit_all(repo, msg):
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", msg)
+    record_head_receipt(repo)
+
+
+def record_head_receipt(repo):
     import lane_finish_check as finish
     sha = git(repo, "rev-parse", "HEAD")
     finish.write_json(finish.receipt_path(sha), dict(schema=finish.SCHEMA, tip=sha, verdict='PASS',
@@ -172,12 +177,13 @@ def _no_receipts_by_default(monkeypatch, tmp_path):
     monkeypatch.setenv('MC2_PRECHECK_RECEIPTS', str(finish.RECEIPTS))
     # these tests grade THIS tree's lane_merge.py: without it, a copy outside mc2-main (a precheck clone) hands off to the trusted mc2-main copy
     monkeypatch.setenv("MC2_LANE_MERGE_TRUSTED", "1")
+    # the quick check runs this suite with MC2_GATE_BASE set to a real main sha; fixture repos do not hold it
+    monkeypatch.delenv("MC2_GATE_BASE", raising=False)
 
 
-@pytest.fixture
-def env(tmp_path):
-    repo = tmp_path / "repo"
-    repo.mkdir()
+@pytest.fixture(scope="module")
+def base_repo(tmp_path_factory):
+    repo = tmp_path_factory.mktemp("lane-merge-base")
     git(repo, "init", "-q", "-b", "main")
     git(repo, "config", "user.email", "t@example.com")
     git(repo, "config", "user.name", "t")
@@ -186,7 +192,17 @@ def env(tmp_path):
     write(repo, "a.txt", "a\n")
     write(repo, "b.txt", "b\n")
     write(repo, "scripts/contracts-cache-inputs.txt", "cxx17_ratchet: .\nsplit_map: .\nown_inventory: .\npointer_order_scan: .\n")
-    commit_all(repo, "base")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "base")
+    return repo
+
+
+@pytest.fixture
+def env(tmp_path, base_repo):
+    # Copy the index and object store as files so no test can mutate the seed or another test.
+    repo = tmp_path / "repo"
+    shutil.copytree(base_repo, repo)
+    record_head_receipt(repo)
     tools = tmp_path / "faketools"
     for rel, baseline in FAKES.items():
         write(tools, rel, FAKE % baseline)
@@ -499,6 +515,29 @@ def test_git_bash_never_picks_the_wsl_launcher():
                        exists=lambda p: False, environ={}) == "bash"
     assert lm.git_bash(which=lambda n: {"bash": "/usr/bin/bash"}.get(n), exists=lambda p: False, environ={}) == "/usr/bin/bash"
     assert lm.git_bash(which=which, exists=lambda p: True, environ={"MC2_BASH": "X:/b.exe"}) == "X:/b.exe"
+
+
+def test_verify_fails_on_tools_tests_exit_3_and_skips_the_board(tmp_path, monkeypatch):
+    """pytest exit 3 is an internal error: it must never read as verify=OK (#102)."""
+    lm = _load_module()
+    monkeypatch.setattr(lm, "git_out", lambda *a: "")
+    (tmp_path / "scripts").mkdir()
+    for n in ("ninja_build.py", "run_scripts_tests.py", "run_tools_tests.py", "check-contracts.sh"):
+        (tmp_path / "scripts" / n).write_text("")
+    ran = []
+    def runner(root, cmd, env=None):
+        ran.append(os.path.basename(cmd[1]))
+        return _R(3 if cmd[1].endswith("run_tools_tests.py") else 0, "internal error")
+    verdict, results = lm.verify_merged(str(tmp_path), "full", runner)
+    assert verdict == "FAIL" and "check-contracts.sh" not in ran
+    assert ("tools_tests", 3) in [(r[0], r[1]) for r in results]
+
+
+def test_print_plan_returns_a_pair_for_a_reverted_tip(capsys):
+    """A reverted tip is skipped and planning continues; a bare None crashed plan_batch's unpack (#103)."""
+    lm = _load_module()
+    p = {"sha": "a" * 40, "head": "b" * 40, "base": "c" * 40, "lane_files": [], "nifty_files": [], "overlap": [], "reverted": True}
+    assert lm.print_plan(".", p, None, "m", {}, "head-ref", None) == (False, "head-ref")
 
 
 def test_verify_is_skipped_without_the_scripts_or_when_switched_off(tmp_path):
@@ -1093,7 +1132,8 @@ def test_early_rows_are_the_contract_commands():
     assert dict((l, (s, a)) for l, s, a in lm.EARLY_ROWS) == {
         "sim_include_firewall": ("scripts/check_sim_include_firewall.py", []),
         "log_tag_census": ("tools/log_tag_census.py", ["--check"]),
-        "doc_links": ("scripts/check-doc-links.py", ["--quiet"])}
+        "doc_links": ("scripts/check-doc-links.py", ["--quiet"]),
+        "windows_only_macros": ("scripts/check-windows-only-macros.py", [])}
 
 
 def test_precheck_runs_the_early_rows(env, monkeypatch):
@@ -1175,28 +1215,16 @@ def test_rebuild_if_head_moved_fails_loudly(env):
     assert not ok and "still differs" in msg
 
 
-def test_batch_refuses_without_finish_receipt(env, tmp_path, monkeypatch, capsys):
+def test_batch_does_not_require_finish_receipt(env, tmp_path, monkeypatch, capsys):
     repo, tools = env
     import lane_finish_check as finish
     _branch(repo, "lane_a", "a.txt", "from a\n", "lane a")
-    head = git(repo, "rev-parse", "HEAD")
     lm = _load_module()
     monkeypatch.setattr(lm, "PRECHECK_RECEIPTS", str(tmp_path / "receipts"))
-    sha = git(repo, "rev-parse", "lane_a")
-    path = finish.receipt_path(sha)
-    doc = json.loads(path.read_text())
-    path.unlink()
-    assert lm.main(["--batch", "lane_a", "--root", str(repo), "--tools-dir", str(tools)]) == 5
-    out = capsys.readouterr()
-    assert "lane_finish_check" in out.err and git(repo, "rev-parse", "HEAD") == head
-    finish.write_json(path, doc)
-    assert lm.missing_receipts(str(repo), ["lane_a"]) == []
-    finish.write_json(path, {**doc, 'verdict': 'FAIL'})
-    assert lm.missing_receipts(str(repo), ["lane_a"]) == [sha]       # only a PASS receipt counts
-    path.write_text("{")
-    assert lm.missing_receipts(str(repo), ["lane_a"]) == [sha]       # corrupt receipt counts as missing
-
-
+    finish.receipt_path(git(repo, "rev-parse", "lane_a")).unlink()
+    rc = lm.main(["--batch", "lane_a", "--dry-run", "--root", str(repo), "--tools-dir", str(tools)])
+    assert rc != 5
+    assert "lane_finish_check" not in capsys.readouterr().err
 
 
 def test_ensure_precheck_tree_recreates_tree_that_lost_its_git(env, monkeypatch, tmp_path):
@@ -1658,3 +1686,87 @@ def test_reviewed_sha_mismatch_refuses_merge(env, capsys):
     assert lm.main(["--batch", "lane_r", "--reviewed", "other=" + tip, "--dry-run", "--root", str(repo), "--tools-dir", str(tools)]) == 5
     assert "MERGE RECEIPT MISSING" in capsys.readouterr().err
     assert lm.main(["lane_r", "--reviewed", tip, "--dry-run", "--root", str(repo), "--tools-dir", str(tools)]) == 0
+
+
+PIN = "tests/smoke/sim_determinism/mc2_10.json"
+
+
+def _pin_lane(env_, edits, trailer=None, extra_trailer_commit=None):
+    repo, _ = env_
+    git(repo, "checkout", "-q", "-b", "lane")
+    for rel, content in edits.items():
+        write(repo, rel, content)
+    git(repo, "add", "-A")
+    if extra_trailer_commit:   # the declaring commit is separate from the edit
+        git(repo, "commit", "-q", "-m", "edit")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "declare", "--trailer", extra_trailer_commit)
+    else:
+        git(repo, "commit", "-q", "-m", "edit", *(["--trailer", trailer] if trailer else []))
+    git(repo, "checkout", "-q", "main")
+
+
+def test_repin_undeclared_is_refused(env):
+    _pin_lane(env, {PIN: "{}\n"})
+    with pytest.raises(lm.Stop) as e:
+        lm.plan(str(env[0]), "lane")
+    assert e.value.code == 5 and "UNDECLARED SIM RE-PIN" in str(e.value) and "mc2_10" in str(e.value)
+
+
+def test_repin_declared_passes(env):
+    _pin_lane(env, {PIN: "{}\n", "tests/saveload/baselines/mc2_10.text.txt": "x\n"}, trailer="Repin-Sim: mc2_10 -- AI change")
+    assert lm.plan(str(env[0]), "lane")["declared"] == ["mc2_10"]
+
+
+def test_repin_trailer_naming_another_mission_is_refused(env):
+    _pin_lane(env, {PIN: "{}\n"}, trailer="Repin-Sim: mc2_24 -- AI change")
+    with pytest.raises(lm.Stop) as e:
+        lm.plan(str(env[0]), "lane")
+    assert e.value.code == 5 and "mc2_10" in str(e.value)
+
+
+def test_repin_trailer_on_another_commit_in_range_passes(env):
+    _pin_lane(env, {PIN: "{}\n"}, extra_trailer_commit="Repin-Sim: mc2_01,mc2_10 -- AI change")
+    assert lm.plan(str(env[0]), "lane")["declared"] == ["mc2_01", "mc2_10"]
+
+
+def test_non_pin_test_edit_needs_no_trailer(env):
+    _pin_lane(env, {"tests/smoke/sim_determinism/README.md": "x\n", "tools/test_x.py": "x\n"})
+    assert lm.plan(str(env[0]), "lane")["declared"] == []
+
+
+def test_repin_declared_in_body_before_coauthor_paragraph_is_refused(env):
+    # a2490b18a9 layout: blank line between Repin-Sim and Co-Authored-By, so git's trailer parser sees nothing: refused loudly
+    repo, _ = env
+    git(repo, "checkout", "-q", "-b", "lane")
+    write(repo, PIN, "{}\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "LRM salvo\n\n- details\n\nRepin-Sim: mc2_10 -- per-missile roll\n\nCo-Authored-By: a <b@c>")
+    git(repo, "checkout", "-q", "main")
+    with pytest.raises(lm.Stop) as e:
+        lm.plan(str(repo), "lane")
+    assert e.value.code == 5 and "MALFORMED SIM RE-PIN" in str(e.value) and "final trailer paragraph" in str(e.value)
+
+
+def test_misplaced_declaration_is_refused_even_when_no_pin_file_changed(env):
+    # 702 (fd70cf56e7/44736fbce5): code-only lane, declaration for the merge to re-pin, blank line before Co-Authored-By
+    repo, _ = env
+    git(repo, "checkout", "-q", "-b", "lane")
+    write(repo, "code/fence.cpp", "x\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "declare sim repin\n\nRepin-Sim: mc2_10 -- fence footprint\n\nCo-Authored-By: a <b@c>")
+    git(repo, "checkout", "-q", "main")
+    with pytest.raises(lm.Stop) as e:
+        lm.plan(str(repo), "lane")
+    assert e.value.code == 5 and "MALFORMED SIM RE-PIN" in str(e.value)
+
+
+def test_declaration_without_pin_change_is_reported_for_the_merge(env):
+    _pin_lane(env, {"code/fence.cpp": "x\n"}, trailer="Repin-Sim: mc2_10 -- fence footprint")
+    assert lm.plan(str(env[0]), "lane")["declared"] == ["mc2_10"]
+
+
+def test_repin_line_naming_no_mission_is_refused(env):
+    _pin_lane(env, {PIN: "{}\n"}, trailer="Repin-Sim: -- forgot the mission")
+    with pytest.raises(lm.Stop) as e:
+        lm.plan(str(env[0]), "lane")
+    assert e.value.code == 5 and "MALFORMED SIM RE-PIN" in str(e.value)

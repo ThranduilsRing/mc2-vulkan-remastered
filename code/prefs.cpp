@@ -11,7 +11,7 @@
 #include"gos_profiler.h"
 
 #include"soundsys.h"
-#include"../resource.h"
+#include"../res/resource.h"
 #include "mc2fmt.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
@@ -19,8 +19,12 @@
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/AutoQuality.h"
 #include "logisticsdata.h"
+#include "autosave.h"
+#include "Gates/gamepad_bindings.h"
 
 extern void gos_SetPostFxOptions(int casEnabled, float casSharpness, int tonemapMode);   // GameOS/gameos/gos_postprocess.cpp
+extern void gosAudio_SetBackgroundMute(bool on);   // GameOS/gameos/gameos_sound.cpp
+namespace mc2vk { void setFsrBelowNative(bool on); }   // GameOS/gameos/vk_upscalers.cpp
 
 #include "Gates/preferences_legacy.h"
 extern long GameVisibleVertices;
@@ -90,19 +94,25 @@ int CPrefs::applyPrefs(bool applyRes) {
 		if (report && (mc2::options::earlyReads() > 0 || mc2::options::publishChangedValues()))
 			mc2::fmt::print_err("[OPTIONS v1] event=stale_reader early_reads={} first={}:{} changed_since_start={}\n", mc2::options::earlyReads(), mc2::fmt::safe(mc2::options::firstEarlyFile()), mc2::options::firstEarlyLine(), mc2::options::publishChangedValues() ? 1 : 0);
 		gos_SetPostFxOptions(effective.postCas ? 1 : 0, effective.postCasSharpness, effective.tonemapMode);
+		// Settings the engine holds outside RenderOptions: window-focus mute, FSR below native, the autosave trigger, the pad bindings.
+		gosAudio_SetBackgroundMute(audioInBackground == 1);
+		mc2vk::setFsrBelowNative(effective.upscaler != 0);
+		autosave::applyOption(effective.autosave);
+		gos::gamepad::g_bindings = gos::gamepad::parseBindings(gamepadBindings);
 	}
 
 	int bitDepth = this->bitDepth;
 
-	//Play with the fog distance.
-	float fogPercent = static_cast<float>(fogPos) / 100.0f;
 	// Override: full visibility, no distance culling
 	Camera::MaxClipDistance = 50000.0f;
 	Camera::MinHazeDistance = 50000.0f;
 
 	::GameVisibleVertices = 500;
 
-	if (land)
+	// Options OK/Cancel calls this mid-mission. The size is fixed at 500 and Terrain::init already allocated it, so the old
+	// unconditional free + malloc + memset of both lists and the extra land->update() redid the same thing on every close.
+	// Rebuild only when the size changes; the lists are rebuilt every frame by the normal update anyway.
+	if (land && !land->visibleListsSized(::GameVisibleVertices))
 	{
 		ZoneScopedN("CPrefs::applyPrefs terrainVisibility");
 		land->resetVisibleVertices(::GameVisibleVertices);

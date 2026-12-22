@@ -52,7 +52,7 @@ def apply_config() -> None:
     if cfg.get("python"):
         wd.PY = [cfg["python"]]
     elif getattr(sys, "frozen", False):
-        wd.PY = ["py", "-3"]   # a frozen exe's sys.executable is the exe itself, never a python
+        wd.PY = wd.console_child.python_exe() if wd.console_child else ["python"]   # a frozen exe's sys.executable is the exe itself; never the launcher when it can be avoided
 
 
 # ---------------------------------------------------------------------------------------------- box companion
@@ -200,7 +200,11 @@ class Watch:
             pass
         h.update(now=now, merge_lines=mq, merge_hb=hb, pc_pause_until=pause, drives=wd.collect_drives(),
                  launch_backlog=len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]), w135=(wd.read_lines(p.w135) or [])[-600:],
-                 qc_expected=bool(wd.load_state(p)["aux"].get("qc_seen")), orch=wd.collect_orch(p, now=now), hb=wd.collect_hb(p, now=now))
+                 qc_expected=bool(wd.load_state(p)["aux"].get("qc_seen")), orch=wd.collect_orch(p, now=now), hb=wd.collect_hb(p, now=now),
+                 builds=wd.collect_builds(p, now),   # build_unexplained: a CSV tail read, cheap every pass
+                 guard_alarms=wd.collect_guard_alarms(p, now),   # 12-17 hard guards: slot_override_refused, lane_zombie (two small JSON reads)
+                 lane_slots=wd.collect_lane_slots(p, now),   # 12-17 live invariant lane_slot_moved: 1-3 git reads per running lane
+                 consoles=wd.collect_visible_consoles())   # 12-17 visible_console: EnumWindows via ctypes, no child process
         return h
 
     def tick(self, inject=None, now=None) -> dict:

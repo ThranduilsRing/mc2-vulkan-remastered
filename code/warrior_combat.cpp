@@ -34,6 +34,21 @@ extern long MovePathManager_getFrameCounter (void);
 // weapon's minimum, so LRMs were refused every volley and never showed a launch. The summary is logged once per capture.
 struct FxFixtureVolley { int fired = 0, recycle = 0, other = 0; };
 
+// MC2_FX_FORCE_SPAWN=s6..s15: the same isolated-weapon fixture for bank slots 6..15 (3..8 reach slots 0..5 only); -1 when unset.
+static long fxSlotFixtureIndex () {
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s6">()) return 6;
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s7">()) return 7;
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s8">()) return 8;
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s9">()) return 9;
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s10">()) return 10;
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s11">()) return 11;
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s12">()) return 12;
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s13">()) return 13;
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s14">()) return 14;
+	if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "s15">()) return 15;
+	return -1;
+}
+
 // onlySlot >= 0 (MC2_FX_FORCE_SPAWN=3..8 -> weapon slot 0..5): fire that one weapon of the bank, so a capture isolates one weapon's effect.
 static FxFixtureVolley fxFireBankAlongFacing (MoverPtr mech, float time, long onlySlot = -1) {
 	FxFixtureVolley v;
@@ -447,7 +462,7 @@ void MechWarrior::updateActions (void) {
 		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "3">()    || mc2::gate::is<"MC2_FX_FORCE_SPAWN", "4">() ||
 		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "5">()    || mc2::gate::is<"MC2_FX_FORCE_SPAWN", "6">() ||
 		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "7">()    || mc2::gate::is<"MC2_FX_FORCE_SPAWN", "8">() ||
-		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "9">();
+		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "9">() || fxSlotFixtureIndex() >= 0;
     // Stock Point emission is zero; populate it only for the existing oracle.
     if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "9">())
         gosFX::PointCloud::PrepareOracle();
@@ -455,7 +470,7 @@ void MechWarrior::updateActions (void) {
 	// =3..8: only the first mech that fires, and only its weapon slot 0..5 (an isolated-weapon capture); loop / 2 / 9 fire every mech's whole bank.
 	static const long s_fxOnlySlot = mc2::gate::is<"MC2_FX_FORCE_SPAWN", "3">() ? 0 : mc2::gate::is<"MC2_FX_FORCE_SPAWN", "4">() ? 1 :
 		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "5">() ? 2 : mc2::gate::is<"MC2_FX_FORCE_SPAWN", "6">() ? 3 :
-		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "7">() ? 4 : mc2::gate::is<"MC2_FX_FORCE_SPAWN", "8">() ? 5 : -1;
+		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "7">() ? 4 : mc2::gate::is<"MC2_FX_FORCE_SPAWN", "8">() ? 5 : fxSlotFixtureIndex();
 	if (s_fxLoop) {
 		static float s_nextFire = 0.0f;
 		static long s_firstWid = -1;

@@ -21,161 +21,164 @@
 #endif
 
 #include "mc2_czstring.h"
-#include<algorithm>
-#include<zlib.h>
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <utility>
+#include <zlib.h>
 
-//#ifndef _MBCS
-#include<gameos.hpp>
-//#else
-//#include<assert.h>
-//#define gosASSERT assert
-//#define gos_Malloc malloc
-//#define gos_Free free
-//#endif
+#include <gameos.hpp>
 
-#include<string.h>
-#include"../GameOS/gameos/utils/mc2log.h"
-#include"packet_exact.h"
+#include "../GameOS/gameos/utils/mc2log.h"
+#include "packet_exact.h"
 //---------------------------------------------------------------------------
 extern thread_local MemoryPtr 	LZPacketBuffer;
 extern thread_local unsigned int LZPacketBufferSize;
+
+namespace
+{
+	constexpr unsigned int kMaxUnpackedBytes = 64u * 1024u * 1024u;
+	constexpr int kTableStart = 8;			// version word + first-offset word
+	constexpr int kDefaultMaxPacket = 65535;
+	constexpr int kNoOffset = ~0;			// what readPacketOffset reports for an index outside the table
+
+	// The shared inflate scratch buffer: allocated on first use and grown to hold
+	// the largest packed packet seen so far.
+	bool ensureInflateScratch(int neededBytes)
+	{
+		if (!LZPacketBuffer)
+		{
+			LZPacketBuffer = static_cast<MemoryPtr>(std::malloc(LZPacketBufferSize));
+			gosASSERT(LZPacketBuffer);
+		}
+		if (static_cast<int>(LZPacketBufferSize) < neededBytes)
+		{
+			LZPacketBufferSize = neededBytes;
+			std::free(LZPacketBuffer);
+			LZPacketBuffer = static_cast<MemoryPtr>(std::malloc(LZPacketBufferSize));
+			gosASSERT(LZPacketBuffer);
+		}
+		return LZPacketBuffer != nullptr;
+	}
+
+	bool isCompressedType(int type)
+	{
+		return type == STORAGE_TYPE_LZD || type == STORAGE_TYPE_ZLIB;
+	}
+}
 //---------------------------------------------------------------------------
 // class PacketFile
-void PacketFile::clear (void)
+void PacketFile::clear()
 {
-	currentPacket	= -1;
-
-	packetSize		=
-	packetBase		=
-	numPackets		= 0;
-
+	currentPacket = -1;
+	packetSize = 0;
+	packetBase = 0;
+	numPackets = 0;
 	m_seekTable.clear();
 }
 
 //---------------------------------------------------------------------------
-void PacketFile::atClose (void)
+void PacketFile::atClose()
 {
-	if (isOpen() && fileMode != READ)								// update filesize
+	if (isOpen() && fileMode != READ)
 	{
-		unsigned int endPtr = static_cast<unsigned int>(getLength());
-		
-		//seek(sizeof(long));								//Move Past Version Marker
-		//writeLong(endPtr);								//Write File length
-	
-		unsigned int tableEntry;
+		// Walk the table from the back: a null entry takes the start of the
+		// entry after it as its own offset, so every entry has an end bound.
+		unsigned int nextStart = static_cast<unsigned int>(getLength());
+		const bool inMemory = !m_seekTable.empty();
 		currentPacket = numPackets;
 
-		if (m_seekTable.empty())
+		while (--currentPacket >= 0)
 		{
-			while (--currentPacket >= 0)
+			unsigned int entry;
+			if (inMemory)
+			{
+				entry = m_seekTable[currentPacket];
+			}
+			else
 			{
 				seek(TABLE_ENTRY(currentPacket));
-				tableEntry = static_cast<unsigned int>(readInt());
-					
-				if (GetPacketType(tableEntry) == STORAGE_TYPE_NUL)
-				{
-					seek(TABLE_ENTRY(currentPacket));
-					writeInt(SetPacketType(endPtr,STORAGE_TYPE_NUL));
-				}
-				else
-				{
-					endPtr = GetPacketOffset(tableEntry);
-				}
+				entry = static_cast<unsigned int>(readInt());
 			}
-		}
-		else
-		{
-			while (--currentPacket >= 0)
+
+			if (GetPacketType(entry) != STORAGE_TYPE_NUL)
 			{
-				tableEntry = m_seekTable[currentPacket];
-					
-				if (GetPacketType(tableEntry) == STORAGE_TYPE_NUL)
-				{
-					m_seekTable[currentPacket] = SetPacketType(endPtr,STORAGE_TYPE_NUL);
-				}
-				else
-				{
-					endPtr = GetPacketOffset(tableEntry);
-				}
+				nextStart = GetPacketOffset(entry);
+				continue;
+			}
+
+			const int patched = SetPacketType(nextStart, STORAGE_TYPE_NUL);
+			if (inMemory)
+			{
+				m_seekTable[currentPacket] = patched;
+			}
+			else
+			{
+				seek(TABLE_ENTRY(currentPacket));
+				writeInt(patched);
 			}
 		}
 
-		//-----------------------------------------------------
-		// If seekTable was being used, write it back to file
-		if (!m_seekTable.empty())
+		if (inMemory)
 		{
-			seek(sizeof(int)*2);							//File Version & File Length
-			write(MemoryPtr(m_seekTable.data()),(numPackets*sizeof(int)));
+			seek(2 * sizeof(int));
+			write(MemoryPtr(m_seekTable.data()), numPackets * sizeof(int));
 		}
 
-		//------------------------------------------------------
-		// Is we were using a checkSum, calc it and write it to
-		// the beginning of the file.
 		if (usesCheckSum)
 		{
-			unsigned int checkSum = checkSumFile();
+			const unsigned int sum = checkSumFile();
 			seek(0);
-			writeInt(checkSum);
+			writeInt(sum);
 		}
 	}
-	
+
 	clear();
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::checkSumFile (void)
+int PacketFile::checkSumFile()
 {
-	//-----------------------------------------
-	uint32_t currentPosition  = logicalPosition;
+	// Sum of every byte after the leading checksum word, as an unsigned wrap.
+	const uint32_t savedPosition = logicalPosition;
+	const unsigned int total = fileSize();
 	seek(4);
 
-	MemoryPtr fileMap = static_cast<MemoryPtr>(malloc(fileSize()));
-	read(fileMap,fileSize());
+	MemoryPtr bytes = static_cast<MemoryPtr>(std::malloc(total));
+	read(bytes, total);
 
 	unsigned int sum = 0;
-	MemoryPtr curFileByte = fileMap;
-	for (unsigned int i=4;i<fileSize();i++,curFileByte++)
-	{
-		sum += *curFileByte;
-	}
+	for (unsigned int i = 4; i < total; ++i)
+		sum += bytes[i - 4];
 
-	free(fileMap);
-
-	seek (currentPosition);
-
+	std::free(bytes);
+	seek(savedPosition);
 	return static_cast<int>(sum);
 }
 
 //---------------------------------------------------------------------------
 long PacketFile::afterOpen (void)
 {
-    if (fileMode == READ && getLength() < 8) return PACKET_OUT_OF_RANGE;
+	if (fileMode == READ && getLength() < 8)
+		return PACKET_OUT_OF_RANGE;
+
 	if (!numPackets && getLength() >= 8)
 	{
-		int firstPacketOffset;
-		unsigned int firstCheck = static_cast<unsigned int>(readInt());
+		const unsigned int firstWord = static_cast<unsigned int>(readInt());
 
-		if (firstCheck == PACKET_FILE_VERSION && !usesCheckSum)
-		{
-			
-		}
-		else
-		{
-			//---------------------------------------
-			// This is probably a checksum.  Check it
-			unsigned int checkSum = checkSumFile();
-			if (checkSum != firstCheck)
-				return PACKET_OUT_OF_RANGE;
-		}
+		// A leading version word means no checksum; anything else must be one.
+		const bool plainVersion = (firstWord == PACKET_FILE_VERSION) && !usesCheckSum;
+		if (!plainVersion && static_cast<unsigned int>(checkSumFile()) != firstWord)
+			return PACKET_OUT_OF_RANGE;
 
-		firstPacketOffset = readInt();
-		
-		numPackets = (firstPacketOffset/sizeof(unsigned int))-2;
+		const int tableEnd = readInt();
+		numPackets = static_cast<int>(tableEnd / sizeof(unsigned int)) - 2;
 
 		// The count comes from the file and sizes the seek table: it must describe a table that fits in the file (a mod packet file with a bad
 		// header used to overrun the table or fail an assert).
-		if (firstPacketOffset < 8 || firstPacketOffset % 4 || numPackets < 0 ||
-            8LL + 4LL * numPackets > static_cast<long long>(getLength()))
+		const bool tableFits = tableEnd >= kTableStart && (tableEnd % 4) == 0 && numPackets >= 0 &&
+			kTableStart + 4LL * numPackets <= static_cast<long long>(getLength());
+		if (!tableFits)
 		{
 			// One line per process: a mod with many bad packet files must not flood the log, and a malformed file never stops the game.
 			MC2_LOG_ONCE(Io, Error, "[PACKET_HEADER_BAD] file={} packets={} bytes={} (the header claims more packets than the file holds; rejected)",
@@ -187,27 +190,30 @@ long PacketFile::afterOpen (void)
 
 	currentPacket = -1;
 
-	if (fileMode == READ || fileMode == RDWRITE)
+	if ((fileMode == READ || fileMode == RDWRITE) && numPackets > 0 && m_seekTable.empty())
 	{
-		if (numPackets > 0 && m_seekTable.empty())
-		{
-			m_seekTable.resize(numPackets);
-			seek(sizeof(int)*2); //File Version & File Length
-			if (read(MemoryPtr(m_seekTable.data()),(numPackets*sizeof(int))) != numPackets * sizeof(int))
-                return PACKET_OUT_OF_RANGE;
+		const size_t tableBytes = numPackets * sizeof(int);
+		m_seekTable.resize(numPackets);
+		seek(2 * sizeof(int));
+		if (static_cast<size_t>(read(MemoryPtr(m_seekTable.data()), static_cast<long>(tableBytes))) != tableBytes)
+			return PACKET_OUT_OF_RANGE;
 
-            for (const auto entry : m_seekTable) {
-                const int offset = GetPacketOffset(entry);
-                // Editors leave unused entries at zero and may write packets
-                // out of order. Validate the selected interval in seekPacket.
-                if (offset && (offset < 8 + 4 * numPackets || static_cast<unsigned long>(offset) > getLength())) {
-                    numPackets = 0; m_seekTable.clear(); return PACKET_OUT_OF_RANGE;
-                }
-            }
+		for (const auto entry : m_seekTable)
+		{
+			// Editors leave unused entries at zero and may write packets
+			// out of order. Validate the selected interval in seekPacket.
+			const int where = GetPacketOffset(entry);
+			const bool bad = where && (where < kTableStart + 4 * numPackets || static_cast<unsigned long>(where) > getLength());
+			if (bad)
+			{
+				numPackets = 0;
+				m_seekTable.clear();
+				return PACKET_OUT_OF_RANGE;
+			}
 		}
 	}
-	
-	return(NO_ERR);
+
+	return NO_ERR;
 }
 
 //---------------------------------------------------------------------------
@@ -226,408 +232,290 @@ PacketFile::~PacketFile (void)
 //---------------------------------------------------------------------------
 long PacketFile::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotLower)
 {
-	long openResult = File::open(fName, _mode, numChild, doNotLower);
-	
-	if (openResult != NO_ERR)
-	{
-		return(openResult);
-	}
-
-	openResult = afterOpen();
-	return(openResult);
+	const long rc = File::open(fName, _mode, numChild, doNotLower);
+	return (rc != NO_ERR) ? rc : afterOpen();
 }
 
 //---------------------------------------------------------------------------
 long PacketFile::open (FilePtr _parent, unsigned long fileSize, long numChild)
 {
-	long result = File::open(_parent,fileSize,numChild);
-	
-	if (result != NO_ERR)
-		return(result);
-		
-	result = afterOpen();	
-	return(result);
+	const long rc = File::open(_parent, fileSize, numChild);
+	return (rc != NO_ERR) ? rc : afterOpen();
 }
-		
+
 //---------------------------------------------------------------------------
 long PacketFile::create (mc2::czstring fName)
 {
-	long openResult = File::create(fName);
-	
-	if (openResult != NO_ERR)
-	{
-		return(openResult);
-	}
-	
-	openResult = afterOpen();
-	return(openResult);
+	const long rc = File::create(fName);
+	return (rc != NO_ERR) ? rc : afterOpen();
 }
 
 long PacketFile::createWithCase(mc2::czstring fName )
 {
-	long openResult = File::createWithCase(fName);
-	
-	if (openResult != NO_ERR)
-	{
-		return(openResult);
-	}
-	
-	openResult = afterOpen();
-	return(openResult);
+	const long rc = File::createWithCase(fName);
+	return (rc != NO_ERR) ? rc : afterOpen();
 }
 
 //---------------------------------------------------------------------------
-void PacketFile::close (void)
+void PacketFile::close()
 {
 	atClose();
 	File::close();
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::readPacketOffset (int packet, int* lastType)
+int PacketFile::readPacketOffset(int packet, int* lastType)
 {
-	unsigned int offset = -1;
+	// A negative index must not reach the seek table.
+	if (packet < 0 || packet >= numPackets)
+		return kNoOffset;
 
-	// packet is a signed int: a negative index must not reach seekTable[]
-	if (packet >= 0 && packet < numPackets)
-	{
-		if (static_cast<size_t>(packet) < m_seekTable.size())
-			offset = m_seekTable[packet];
+	unsigned int entry = static_cast<unsigned int>(kNoOffset);
+	if (static_cast<size_t>(packet) < m_seekTable.size())
+		entry = m_seekTable[packet];
 
-		if (lastType)
-			*lastType = GetPacketType(offset);
-
-		offset = GetPacketOffset(offset);
-	}
-
-	return offset;
+	if (lastType)
+		*lastType = GetPacketType(entry);
+	return GetPacketOffset(entry);
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::readPacket (int packet, unsigned char *buffer)
+int PacketFile::readPacket(int packet, unsigned char *buffer)
 {
-	unsigned int result = 0;
+	if (packet == -1)
+		packet = currentPacket;
+	if (seekPacket(packet) != NO_ERR)
+		return 0;
 
-    if (packet == -1) packet = currentPacket;
-	if (seekPacket(packet) == NO_ERR)
+	const int type = getStorageType();
+	if (type == STORAGE_TYPE_RAW || type == STORAGE_TYPE_FWF)
 	{
-		if ((getStorageType() == STORAGE_TYPE_RAW) || (getStorageType() == STORAGE_TYPE_FWF))
-		{
-			seek(packetBase);
-			result = read(buffer, packetSize);
-		}
-		else
-		{
-			switch (getStorageType())
-			{
-				case STORAGE_TYPE_LZD:
-				{
-					seek(packetBase+sizeof(unsigned int));
-
-					if (!LZPacketBuffer)
-					{
-						LZPacketBuffer = static_cast<MemoryPtr>(malloc(LZPacketBufferSize));
-						gosASSERT(LZPacketBuffer);
-					}
-						
-					if (static_cast<int>(LZPacketBufferSize) < packetSize)
-					{
-						LZPacketBufferSize = packetSize;
-						
-						free(LZPacketBuffer);
-						LZPacketBuffer = static_cast<MemoryPtr>(malloc(LZPacketBufferSize));
-						gosASSERT(LZPacketBuffer);
-					}
-					
-					if (LZPacketBuffer)
-					{
-						read(LZPacketBuffer,(packetSize-sizeof(unsigned int)));
-						long decompLength = static_cast<long>(LZDecomp(buffer,LZPacketBuffer,packetSize-sizeof(unsigned int),packetUnpackedSize));
-						if (decompLength != packetUnpackedSize) {
-							SPEW(("PACKET", "LZDecomp length!= uncompressed length"));	
-							result = 0;
-						} else {
-							result = decompLength;
-						}
-					}
-				}
-				break;
-
-				case STORAGE_TYPE_ZLIB:
-				{
-					seek(packetBase+sizeof(unsigned int));
-
-					if (!LZPacketBuffer)
-					{
-						LZPacketBuffer = static_cast<MemoryPtr>(malloc(LZPacketBufferSize));
-						gosASSERT(LZPacketBuffer);
-					}
-						
-					if (static_cast<int>(LZPacketBufferSize) < packetSize)
-					{
-						LZPacketBufferSize = packetSize;
-						
-						free(LZPacketBuffer);
-						LZPacketBuffer = static_cast<MemoryPtr>(malloc(LZPacketBufferSize));
-						gosASSERT(LZPacketBuffer);
-					}
-					
-					if (LZPacketBuffer)
-					{
-						read(LZPacketBuffer,(packetSize-sizeof(unsigned int)));
-                        //sebi: ORIG BUG FIX!!! see zlib "uncompress()" documentation for explanation
-						//unsigned long decompLength = LZPacketBufferSize;
-						unsigned long decompLength = packetUnpackedSize;
-						unsigned int decompResult = uncompress(buffer,&decompLength,LZPacketBuffer, packetSize-sizeof(unsigned int));
-						if ((decompResult != Z_OK) || (decompLength != packetUnpackedSize))
-							result = 0;
-						else
-							result = decompLength;
-					}
-				}
-				break;
-
-				case STORAGE_TYPE_HF:
-					STOP(("Tried to read a Huffman Compressed Packet.  No Longer Supported!!"));
-					break;
-			}
-		}
+		seek(packetBase);
+		return read(buffer, packetSize);
 	}
 
-	return result;
+	if (type == STORAGE_TYPE_HF)
+		STOP(("Tried to read a Huffman Compressed Packet.  No Longer Supported!!"));
+
+	if (!isCompressedType(type))
+		return 0;
+
+	// Both compressed kinds store a length word, then the packed bytes.
+	const int packedBytes = packetSize - static_cast<int>(sizeof(unsigned int));
+	seek(packetBase + sizeof(unsigned int));
+	if (!ensureInflateScratch(packetSize))
+		return 0;
+	read(LZPacketBuffer, packedBytes);
+
+	if (type == STORAGE_TYPE_LZD)
+	{
+		const long got = static_cast<long>(LZDecomp(buffer, LZPacketBuffer, packedBytes, packetUnpackedSize));
+		if (got != packetUnpackedSize)
+		{
+			SPEW(("PACKET", "LZDecomp length!= uncompressed length"));
+			return 0;
+		}
+		return got;
+	}
+
+	// zlib: the output length passed in is the expected size, so a short or long stream both fail.
+	unsigned long outLength = packetUnpackedSize;
+	const int zrc = uncompress(buffer, &outLength, LZPacketBuffer, packedBytes);
+	if (zrc != Z_OK || outLength != packetUnpackedSize)
+		return 0;
+	return static_cast<int>(outLength);
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::readPackedPacket (int packet, unsigned char *buffer)
+int PacketFile::readPackedPacket(int packet, unsigned char *buffer)
 {
-	int result = 0;
+	if (packet == -1)
+		packet = currentPacket;
+	if (seekPacket(packet) != NO_ERR)
+		return 0;
 
-    if (packet == -1) packet = currentPacket;
-	if (seekPacket(packet) == NO_ERR)
+	const int type = getStorageType();
+	if (type == STORAGE_TYPE_RAW || type == STORAGE_TYPE_FWF)
 	{
-		if ((getStorageType() == STORAGE_TYPE_RAW) || (getStorageType() == STORAGE_TYPE_FWF))
-		{
-			seek(packetBase);
-			result = read(buffer, packetSize);
-		}
-		else
-		{
-			switch (getStorageType())
-			{
-				case STORAGE_TYPE_LZD:
-				{
-					seek(packetBase+sizeof(unsigned int ));
-					read(buffer,packetSize);
-				}
-				break;
-
-				case STORAGE_TYPE_ZLIB:
-				{
-					seek(packetBase+sizeof(unsigned int ));
-					read(buffer,packetSize);
-				}
-				break;
-
-			}
-		}
+		seek(packetBase);
+		return read(buffer, packetSize);
 	}
 
-	return result;
+	// Compressed kinds are copied out still packed; the result stays 0 as before.
+	if (isCompressedType(type))
+	{
+		seek(packetBase + sizeof(unsigned int));
+		read(buffer, packetSize);
+	}
+	return 0;
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::seekPacket (int packet)
+int PacketFile::seekPacket(int packet)
 {
-	int offset, next;
-
-	// packet is a signed int. A negative index is a plain range error (no STOP): it used to fall through to
+	// A negative index is a plain range error (no STOP): it used to fall through to
 	// seekTable[packet], an out-of-bounds read.
 	if (packet < 0)
-		return(PACKET_OUT_OF_RANGE);
-	if(packet >= numPackets)
+		return PACKET_OUT_OF_RANGE;
+	if (packet >= numPackets)
 	{
 		static int s_oobCount = 0;
 		++s_oobCount;
 		if (s_oobCount == 1 || s_oobCount % 100 == 0)
 			STOP(("[PACKET_OOB] packet=%d maxPackets=%d count=%d file=%s\n", packet, numPackets, s_oobCount, getFilename() ? getFilename() : "?"));
-		return(PACKET_OUT_OF_RANGE);
+		return PACKET_OUT_OF_RANGE;
 	}
-	
-	offset = readPacketOffset(packet, &packetType);
 
-    const int selectedPacket = packet++;
-    currentPacket = -1;
-    packetUnpackedSize = 0;
+	const int start = readPacketOffset(packet, &packetType);
 
-    next = getLength();
-    // A null entry has no payload. Editors may leave it at zero.
-    if (getStorageType() == STORAGE_TYPE_NUL) {
-        packetSize = packetUnpackedSize = 0;
-        packetBase = 0; currentPacket = selectedPacket;
-        return NO_ERR;
-    }
-    // Physical order need not equal packet number order. The next greater
-    // non-null start bounds this payload, including out-of-order editor writes.
-    for (const auto entry : m_seekTable) {
-        const int candidate = GetPacketOffset(entry);
-        if (GetPacketType(entry) != STORAGE_TYPE_NUL && candidate > offset && candidate < next) next = candidate;
-    }
+	currentPacket = -1;
+	packetUnpackedSize = 0;
 
-    if (offset < 8 + 4 * numPackets || next < offset || static_cast<unsigned long>(next) > getLength()) return PACKET_OUT_OF_RANGE;
-	packetSize = next-offset;
+	// A null entry has no payload. Editors may leave it at zero.
+	if (getStorageType() == STORAGE_TYPE_NUL)
+	{
+		packetSize = 0;
+		packetBase = 0;
+		currentPacket = packet;
+		return NO_ERR;
+	}
 
-	packetBase = offset;  // seek to beginning of packet
+	// Physical order need not equal packet number order. The nearest greater
+	// non-null start bounds this payload, including out-of-order editor writes.
+	int end = getLength();
+	for (const auto entry : m_seekTable)
+	{
+		const int other = GetPacketOffset(entry);
+		if (GetPacketType(entry) != STORAGE_TYPE_NUL && other > start && other < end)
+			end = other;
+	}
+
+	if (start < kTableStart + 4 * numPackets || end < start || static_cast<unsigned long>(end) > getLength())
+		return PACKET_OUT_OF_RANGE;
+
+	packetSize = end - start;
+	packetBase = start;
 	seek(packetBase);
-	
+
 	switch (getStorageType())
 	{
 		case STORAGE_TYPE_LZD:
-			// the first DWORD of a compressed packet is the unpacked length
-			if (packetSize < 4) return PACKET_OUT_OF_RANGE;
-			packetUnpackedSize = static_cast<unsigned int>(readInt());
-            if (static_cast<unsigned int>(packetUnpackedSize) > 64u * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
-			break;
-
 		case STORAGE_TYPE_ZLIB:
-			// the first DWORD of a compressed packet is the unpacked length
-			if (packetSize < 4) return PACKET_OUT_OF_RANGE;
+		{
+			// The first word of a compressed packet is its unpacked length.
+			if (packetSize < 4)
+				return PACKET_OUT_OF_RANGE;
 			packetUnpackedSize = static_cast<unsigned int>(readInt());
-            if (static_cast<unsigned int>(packetUnpackedSize) > 64u * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
+			if (static_cast<unsigned int>(packetUnpackedSize) > kMaxUnpackedBytes)
+			{
+				packetUnpackedSize = 0;
+				return PACKET_OUT_OF_RANGE;
+			}
 			break;
+		}
 
 		case STORAGE_TYPE_RAW:
 			packetUnpackedSize = packetSize;
-		break;
+			break;
 
 		case STORAGE_TYPE_NUL:
 			packetUnpackedSize = 0;
-		break;	
-			
+			break;
+
 		default:
-			return(BAD_PACKET_VERSION);
+			return BAD_PACKET_VERSION;
 	}
 
-	if (offset > 0) {
-        currentPacket = selectedPacket;
-		return(NO_ERR);
-    }
-		
-	return (PACKET_OUT_OF_RANGE);
+	if (start <= 0)
+		return PACKET_OUT_OF_RANGE;
+	currentPacket = packet;
+	return NO_ERR;
 }
 
 //---------------------------------------------------------------------------
 void PacketFile::operator ++ (void)
 {
-	if (++currentPacket >= numPackets)
-	{
-		currentPacket = numPackets-1;
-	}
-
+	currentPacket = std::min(currentPacket + 1, numPackets - 1);
 	seekPacket(currentPacket);
 }
 
 //---------------------------------------------------------------------------
 void PacketFile::operator -- (void)
 {
-	if (currentPacket-- <= 0)
-	{
-		currentPacket = 0;
-	}
-
+	currentPacket = std::max(currentPacket - 1, 0);
 	seekPacket(currentPacket);
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::getNumPackets (void) 
-{ 
+int PacketFile::getNumPackets()
+{
 	return numPackets;
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::getCurrentPacket (void) 
-{ 
-	return currentPacket; 
+int PacketFile::getCurrentPacket()
+{
+	return currentPacket;
 }
 
 //---------------------------------------------------------------------------
-inline int PacketFile::getPacketOffset(void) 
-{ 
+inline int PacketFile::getPacketOffset()
+{
 	return packetBase;
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::getPackedPacketSize (void)
+int PacketFile::getPackedPacketSize()
 {
 	return packetSize;
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::getStorageType (void)
+int PacketFile::getStorageType()
 {
 	return packetType;
 }
 
 //---------------------------------------------------------------------------
-void PacketFile::reserve (unsigned int count, bool useCheckSum)
+void PacketFile::reserve(unsigned int count, bool useCheckSum)
 {
-	//---------------------------------------------------
-	// If we already have packets, reserve does nothing.
-	// Otherwise, reserve sets up the file.  Must be
-	// called before any writing to a newly created file.
+	// Only a fresh file is set up; a file that already has packets is left alone.
+	// Call before the first write to a newly created file.
 	if (numPackets)
-	{
 		return;
-	}
 
 	usesCheckSum = useCheckSum;
-
 	numPackets = count;
-	int firstPacketOffset = TABLE_ENTRY(numPackets);
-	writeInt(PACKET_FILE_VERSION);
-	writeInt(firstPacketOffset);
 
-	//----------------------------
-	// initialize the seek table
-	while (count-- > 0)
-		writeInt(SetPacketType(firstPacketOffset,STORAGE_TYPE_NUL));
+	const int tableEnd = TABLE_ENTRY(numPackets);
+	writeInt(static_cast<int>(PACKET_FILE_VERSION));
+	writeInt(tableEnd);
 
-	//-------------------------------------------------------------
-	// If we called this, chances are we are writing a packet file
-	// from start to finish.  It is MUCH faster if this table is
-	// updated in memory and flushed when the file is closed.
+	for (unsigned int i = 0; i < count; ++i)
+		writeInt(SetPacketType(tableEnd, STORAGE_TYPE_NUL));
+
+	// A writer fills the file front to back, so keep the table in memory and
+	// flush it once at close; that is much faster than patching the file.
 	if (m_seekTable.empty() && numPackets > 0)
 	{
 		m_seekTable.resize(numPackets);
-		seek(sizeof(int)*2);							//File Version & File Length
-		read(MemoryPtr(m_seekTable.data()),(numPackets*sizeof(int)));
+		seek(2 * sizeof(int));
+		read(MemoryPtr(m_seekTable.data()), numPackets * sizeof(int));
 	}
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::writePacket (int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
+int PacketFile::writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
 {
-	//--------------------------------------------------------
-	// This function writes the packet to the current end
-	// of file and stores the packet address in the seek
-	// table.  NOTE that this cannot be used to replace
-	// a packet.  That function is writePacket which takes
-	// a packet number and a buffer.  The size cannot change
-	// and, as such, is irrelevant.  You must write the
-	// same sized packet each time, if the packet already
-	// exists.  In theory, it could be smaller but the check
-	// right now doesn't allow anything but same size.
-	int result = 0;
-
-	MemoryPtr workBuffer = nullptr;
-
-	if (pType == ANY_PACKET_TYPE || pType == STORAGE_TYPE_LZD || pType == STORAGE_TYPE_ZLIB)
+	// Appends the packet at the end of the file and records its start in the
+	// table. It cannot replace an existing packet; the two-argument overload
+	// does that, for a payload of identical size.
+	const bool wantsPacking = (pType == ANY_PACKET_TYPE) || isCompressedType(pType);
+	MemoryPtr scratch = nullptr;
+	if (wantsPacking)
 	{
-		if ((nbytes<<1) < 4096)
-			workBuffer = static_cast<MemoryPtr>(malloc(4096));
-		else
-			workBuffer = static_cast<MemoryPtr>(malloc(nbytes<<1));
-		
-		gosASSERT(workBuffer != nullptr);
+		scratch = static_cast<MemoryPtr>(std::malloc(std::max<size_t>(size_t{nbytes} * 2, 4096)));
+		gosASSERT(scratch != nullptr);
 	}
 
 	gosASSERT((packet >= 0) && (packet < numPackets));
@@ -636,220 +524,149 @@ int PacketFile::writePacket (int packet, MemoryPtr buffer, unsigned int nbytes, 
 	currentPacket = packet;
 	packetSize = packetUnpackedSize = nbytes;
 
-	//-----------------------------------------------
-	// Code goes in here to pick the best compressed
-	// version of the packet.  Otherwise, default
-	// to RAW.
-	if ((pType == ANY_PACKET_TYPE) || (pType == STORAGE_TYPE_LZD) || (pType == STORAGE_TYPE_ZLIB))
+	if (wantsPacking)
 	{
 		if (pType == ANY_PACKET_TYPE)
 			pType = STORAGE_TYPE_RAW;
-		
-		//-----------------------------
-		// Find best compression here.
-		// This USED to use LZ.  Use ZLib from now on.
-		// Game will ALWAYS be able to READ LZ Packets!!
-		unsigned int actualSize = nbytes << 1;
-		actualSize = std::max(actualSize, 4096u);
 
-		unsigned long workBufferSize = actualSize;
-		unsigned long oldBufferSize = nbytes;
-		unsigned int compressedResult = compress2(workBuffer,&workBufferSize,buffer,nbytes,Z_DEFAULT_COMPRESSION);
-		if (compressedResult != Z_OK)
-			STOP(("Unable to write packet %d to file %s.  Error %d",packet,m_fileName.c_str(),compressedResult));
-		//sebi:	
-		compressedResult = uncompress(buffer,&oldBufferSize,workBuffer,workBufferSize);
-		//compressedResult = uncompress(buffer,&oldBufferSize,workBuffer,nbytes);
-		if (oldBufferSize != nbytes)
-			STOP(("Packet size changed after compression.  Was %d is now %d",nbytes,oldBufferSize));
+		// zlib only; older LZ packets stay readable but are never written.
+		unsigned long packedLength = std::max<unsigned int>(nbytes << 1, 4096u);
+		unsigned long checkLength = nbytes;
+		const unsigned int zrc = compress2(scratch, &packedLength, buffer, nbytes, Z_DEFAULT_COMPRESSION);
+		if (zrc != Z_OK)
+			STOP(("Unable to write packet %d to file %s.  Error %d", packet, m_fileName.c_str(), zrc));
 
-		if ((pType == STORAGE_TYPE_LZD) || (pType == STORAGE_TYPE_ZLIB) || (workBufferSize < nbytes))
+		// Round-trip back into the caller's buffer; the length must survive.
+		uncompress(buffer, &checkLength, scratch, packedLength);
+		if (checkLength != nbytes)
+			STOP(("Packet size changed after compression.  Was %d is now %d", nbytes, checkLength));
+
+		if (isCompressedType(pType) || packedLength < nbytes)
 		{
 			pType = STORAGE_TYPE_ZLIB;
-			packetSize = workBufferSize;
+			packetSize = packedLength;
 		}
 	}
-	
+
 	packetType = pType;
 	seek(packetBase);
 
+	int result;
 	if (packetType == STORAGE_TYPE_ZLIB)
 	{
-		writeInt(packetUnpackedSize);
-		result = write(workBuffer, packetSize);
+		writeInt(static_cast<int>(packetUnpackedSize));
+		result = write(scratch, packetSize);
 	}
 	else
 	{
 		result = write(buffer, packetSize);
 	}
 
-	if (m_seekTable.empty())
+	const bool inMemory = !m_seekTable.empty();
+	const int mine = SetPacketType(packetBase, packetType);
+	if (inMemory)
 	{
-		seek(TABLE_ENTRY(packet));
-		writeInt(SetPacketType(packetBase,packetType));
+		m_seekTable[packet] = mine;
 	}
 	else
 	{
-		m_seekTable[packet] = SetPacketType(packetBase,packetType);
+		seek(TABLE_ENTRY(packet));
+		writeInt(mine);
 	}
 
-	int *currentEntry = nullptr;
-	if (!m_seekTable.empty())
+	// The entries after this one are marked null at the new end of file, so a
+	// reader can bound this packet until the next one is written. The in-memory
+	// table stops one entry short of the last (long-standing; atClose repairs
+	// the null entries when the file is closed).
+	const int endMarker = SetPacketType(getLength(), STORAGE_TYPE_NUL);
+	const int stop = inMemory ? numPackets - 1 : numPackets;
+	for (int next = packet + 1; next < stop; ++next)
 	{
-		packet++;
-		currentEntry = m_seekTable.data() + packet;
-	}
-
-	int tableData = SetPacketType(getLength(),STORAGE_TYPE_NUL);
-	while (packet < (numPackets - 1))
-	{
-		if (m_seekTable.empty())
-		{
-			writeInt(tableData);
-		}
+		if (inMemory)
+			m_seekTable[next] = endMarker;
 		else
-		{
-			*currentEntry = tableData;
-			currentEntry++;
-		}
-		packet++;
+			writeInt(endMarker);
 	}
-	
-	if (workBuffer)
-		free(workBuffer);
-	
+
+	if (scratch)
+		std::free(scratch);
+
 	return result;
 }
 
-constexpr int DEFAULT_MAX_PACKET = 65535;
 //---------------------------------------------------------------------------
-int PacketFile::insertPacket (int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
+int PacketFile::insertPacket(int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
 {
-	//--------------------------------------------------------
-	// This function writes the packet to the current end
-	// of file and stores the packet address in the seek
-	// table.  Originally, replace was a NONO.  No, we check
-	// for the size and, if it is different, insert the new
-	// packet into a new file and basically spend many timeparts doing it.
-	// Necessary for the teditor.
-	// I Love it.	
-	int result = 0;
-
+	// Used by the editor: rebuild the whole file into a temporary one with the
+	// new payload at the given index, then swap it in place of the original.
 	if (packet < 0)
-	{
-		return result;
-	}
+		return 0;
 
-	//---------------------------------------------------------------
-	// Only used here, so OK if regular WINDOWS(tm) malloc!
-	MemoryPtr workBuffer = static_cast<MemoryPtr>(malloc(DEFAULT_MAX_PACKET));
-	
-	//-------------------------------------------------------------
-	// All new code here.  Basically, open a new packet file,
-	// write each of the old packets and this new one.  Close all
-	// and copy the new one over the old one.  Open the new one and 
-	// set pointers accordingly.
-	PacketFile tmpFile;
-	result = tmpFile.create("AF3456AF.788");
+	MemoryPtr copyBuffer = static_cast<MemoryPtr>(std::malloc(kDefaultMaxPacket));
+
+	PacketFile rebuilt;
+	const int result = rebuilt.create("AF3456AF.788");
 	if (packet >= numPackets)
+		++numPackets;
+	rebuilt.reserve(numPackets);
+
+	auto growCopyBuffer = [&](size_t bytes)
 	{
-		numPackets++;
-	}
-	
-	tmpFile.reserve(numPackets);
-		
-	for (int i=0;i<numPackets;i++)
+		std::free(copyBuffer);
+		copyBuffer = static_cast<MemoryPtr>(std::malloc(bytes));
+	};
+
+	for (int i = 0; i < numPackets; ++i)
 	{
 		if (i == packet)
 		{
-			if (nbytes >= DEFAULT_MAX_PACKET)
-			{
-				//----------------------------------------------------
-				// Not sure what to do here.  We'll try reallocating
-				::free(workBuffer);
-				workBuffer = static_cast<MemoryPtr>(malloc(packetSize));
-			}
-			
-			tmpFile.writePacket(i,buffer,nbytes,pType);
+			if (nbytes >= static_cast<unsigned>(kDefaultMaxPacket))
+				growCopyBuffer(packetSize);
+			rebuilt.writePacket(i, buffer, nbytes, pType);
+			continue;
 		}
-		else
-		{
-			seekPacket(i);
-			int storageType = getStorageType();
-			int packetSize = getPacketSize();
-			if (packetSize >= DEFAULT_MAX_PACKET)
-			{
-				//----------------------------------------------------
-				// Not sure what to do here.  We'll try reallocating
-				::free(workBuffer);
-				workBuffer = static_cast<MemoryPtr>(malloc(packetSize));
-			}
-			
-			readPacket(i,workBuffer);
-			tmpFile.writePacket(i,workBuffer,packetSize,storageType);
-		}
+
+		seekPacket(i);
+		const int oldType = getStorageType();
+		const int oldSize = getPacketSize();
+		if (oldSize >= kDefaultMaxPacket)
+			growCopyBuffer(oldSize);
+		readPacket(i, copyBuffer);
+		rebuilt.writePacket(i, copyBuffer, oldSize, oldType);
 	}
 
-	//------------------------------------
-	// Now close and reassign everything.
-	char ourFileName[250];
-	unsigned int ourFileMode = 0;
-	
-	strcpy(ourFileName,m_fileName.c_str());
-	ourFileMode = std::to_underlying(fileMode);
-	
-	tmpFile.close();
+	char ownName[250];
+	std::strcpy(ownName, m_fileName.c_str());
+	const unsigned int ownMode = std::to_underlying(fileMode);
+
+	rebuilt.close();
 	close();
-	
-	remove(ourFileName);
-    // sebi: really? assume this file never exists, great!, returned by random generator? :-)
-	rename("AF3456AF.788",ourFileName);
+
+	remove(ownName);
+	rename("AF3456AF.788", ownName);
 	remove("AF3456AF.788");
-	
-	open(ourFileName,static_cast<FileMode>(ourFileMode));
-	
+
+	open(ownName, static_cast<FileMode>(ownMode));
 	seekPacket(packet);
-		
+
 	return result;
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::writePacket (int packet, MemoryPtr buffer)
+int PacketFile::writePacket(int packet, MemoryPtr buffer)
 {
-	//--------------------------------------------------------
-	// This function replaces the packet with the contents
-	// of buffer.  There are two restrictions.  The first is
-	// that the packet must be the same length as the existing
-	// packet.  If not, buffer over/under run will occur.
-	// The second is that the packet cannot be compressed since
-	// there is no gaurantee that the new data will compress
-	// to exactly the same length.  Returns NO_ERR if packet
-	// written successfully.  Otherwise returns error.
-	
-	int result = 0;
-
-	if ((packet < 0) || (packet >= numPackets))
-	{
+	// Overwrites the packet in place. The new payload must be exactly the old
+	// size and the packet must be stored uncompressed.
+	if (packet < 0 || packet >= numPackets)
 		return 0;
-	}
 
 	seekPacket(packet);
 
 	if (packetType == STORAGE_TYPE_LZD || packetType == STORAGE_TYPE_HF || packetType == STORAGE_TYPE_ZLIB)
-	{
-		return (PACKET_WRONG_SIZE);
-	}
-	else
-	{
-		result = write(buffer, packetSize);
-	}
+		return PACKET_WRONG_SIZE;
 
-	if (result == packetUnpackedSize)
-	{
-		return(NO_ERR);
-	}
-	
-	return BAD_WRITE_ERR;
+	const int written = write(buffer, packetSize);
+	return (written == packetUnpackedSize) ? NO_ERR : BAD_WRITE_ERR;
 }
 
 //---------------------------------------------------------------------------

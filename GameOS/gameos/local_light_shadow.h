@@ -31,7 +31,7 @@ inline constexpr uint32_t kMoverLampBit = 1u << 3;
 // past the hull (kContactNear) instead of at the housing: the mech no longer shadows its own beam while everything
 // beyond the hull (its arms, other mechs, buildings, trees) casts over the lamp's full reach.
 inline constexpr uint32_t kContactBit = 1u << 2;
-inline constexpr float kContactNear = 30.0f;
+inline constexpr float kContactNear = 26.0f;   // OWNERFB-23b: a little of the hull now self-shadows the beam (was 30)
 // The near plane of a tile's projection. Lockstep with lpa_localShadow.
 inline constexpr float nearPlane(uint32_t packed) { return (packed & kContactBit) ? kContactNear : kNear; }
 

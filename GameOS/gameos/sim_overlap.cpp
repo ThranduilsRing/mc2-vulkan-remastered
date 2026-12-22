@@ -103,9 +103,9 @@ void startWorker() {
 
 void violation(std::string_view kind, std::string_view site, bool hard = false) {
     const unsigned n = g_violations.fetch_add(1, std::memory_order_relaxed) + 1;
-    // Audit >= 2 with MC2_SIM_EARLY_KICK is the read-set listing mode: every distinct site prints once, nothing aborts.
+    // Audit >= 2 is the read-set listing mode (the tick always kicks early now): every distinct site prints once, nothing aborts.
     const int audit = mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">();
-    const bool listMode = audit >= 2 && mc2::gate::get<"MC2_SIM_EARLY_KICK">();
+    const bool listMode = audit >= 2;
     const bool abortNow = hard || (audit && !listMode);
     std::snprintf(g_lastSite, sizeof g_lastSite, "%.*s %.*s", static_cast<int>(kind.size()), kind.data(),
         static_cast<int>(site.size()), site.data());
@@ -240,13 +240,11 @@ void installHooks(const Hooks& hooks) { g_hooks = hooks; }
 void extractRender() { if (g_hooks.extract) g_hooks.extract(); }
 void beginFrameDraw() {
     if (mc2::warmup::warming()) return;   // a warm-up frame banks no tick and starts no worker job: the sim has not started
-    if (g_hooks.kick) g_hooks.kick();
-    if (g_inFlight.load(std::memory_order_acquire) && mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">() >= 2)
-        g_renderFence.store(true, std::memory_order_release);
+    if (g_hooks.kick) g_hooks.kick();   // runOnWorker armed the fence: a tick that already finished still holds it
     jitterSleep();
 }
 void joinTail() { if (g_hooks.join) g_hooks.join(); }
-bool drawKickEarly(bool earlyKickGate) { return earlyKickGate && !(g_hooks.drawReadsLiveSim && g_hooks.drawReadsLiveSim()); }
+bool drawKickEarly() { return !(g_hooks.drawReadsLiveSim && g_hooks.drawReadsLiveSim()); }
 
 void runOnWorker(std::function<void()> job) {
     {
@@ -255,6 +253,8 @@ void runOnWorker(std::function<void()> job) {
         g_worker.job = std::move(job);
         g_worker.posted = true;
         g_inFlight.store(true, std::memory_order_release);
+        // Armed before the worker can run and held until waitWorker, so the audit does not depend on the tick's speed.
+        if (mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">() >= 2) g_renderFence.store(true, std::memory_order_release);
     }
     g_worker.cv.notify_all();
 }

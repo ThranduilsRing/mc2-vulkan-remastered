@@ -58,6 +58,14 @@ int	LogisticsData::getAllComponents( LogisticsComponent** pComps, int& maxCount 
 
 
 
+int LogisticsData::vehiclesInInventory() const
+{
+	int n = 0;
+	for ( const auto& mech : inventory )
+		if ( mech->getVariant() && mech->getVariant()->getChassis()->isVehicle() ) ++n;
+	return n;
+}
+
 int LogisticsData::getPurchasableMechs( LogisticsVariant** array, int& count )
 {
 	ensureMechBayDataLoaded("getPurchasableMechs");
@@ -65,6 +73,7 @@ int LogisticsData::getPurchasableMechs( LogisticsVariant** array, int& count )
 	long arraySize = count;
 
 	count = 0;
+	int vehiclesListed = 0;
 	for (auto & variant : instance->variants)
 	{
 		if ( mc2purchase::listed( variant->isAvailable(), mc2purchase::neverSold( mc2purchase::unitTable(), std::filesystem::path(variant->getFileName()).stem().string() ),
@@ -80,9 +89,16 @@ int LogisticsData::getPurchasableMechs( LogisticsVariant** array, int& count )
 			}
 
 			(count)++;	
+			if ( variant->getChassis()->isVehicle() ) ++vehiclesListed;
 		}
 	}
 
+	static int s_lastListed = -1, s_lastVehicles = -1;
+	if ( count != s_lastListed || vehiclesListed != s_lastVehicles )
+	{
+		mc2::fmt::print_out( "[PURCHASE_LIST] listed={:d} vehicles={:d} purchaseVehicles={:d}\n", mc2::fmt::as_i32( count ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::as_i32( rules().purchaseVehicles ? 1 : 0 ) );
+		s_lastListed = count; s_lastVehicles = vehiclesListed;
+	}
 	return retVal;
 
 }

@@ -18,8 +18,10 @@ P("MC2_MECH_SKEL_HEIGHT", Float, 50.0, "code", "", "", verified),
 P("MC2_MECH_SPECULAR_STRENGTH", Float, 0.05, "mech", "", "", clampRange(0.0, 4.0) | verified),
 L(Lead0Kill, "MC2_MECH_SPECULAR_V1", Bool, true, "mech", "", "", verified),
 G("MC2_MECH_SURFACE_MATERIAL", Enum, "", "mech", "", "Gate: MC2_MECH_SURFACE_MATERIAL controls which profiles to load.", tokens("|0|metal061b|none|painted_subtle") | verified),
+G("MC2_MECH_VERTEX_PULL", Bool, false, "mech", "", "SHADERIZE-03: one instanced draw per mech run (VS pulls the pre-skinned region). Default off = one draw per skinned instance.", verified),
 L(Lead0Kill, "MC2_MECH_VIEWUNIFORMS", Bool, true, "mech", "", "", verified),
 L(Lead0, "MC2_MENU_CANARY_SKIP_INTRO", Bool, false, "code", "", "", passthrough | verified),
+L(Lead0, "MC2_MISSILE_SALVO_GPU", Bool, false, "code", "", "Dispatch missile salvo GPU expansion for validation with CPU rendering still active.", passthrough | verified),
 L(Presence, "MC2_MISSION_CYCLE_TEST", Bool, false, "code", "", "", passthrough | verified),
 // MissionIntroLegacyRender (TRACKV-CI-GATE-RESTORE-1)
 L(Presence, "MC2_MISSION_SPLIT", Bool, false, "code", "", "", passthrough | verified),
@@ -44,6 +46,7 @@ G("MC2_OBJECT_ADMISSION_PREDICATE", Enum, "", "code", "", "", passthrough | toke
 L(DefOnLead0, "MC2_OBJECT_ID_BUFFER", Bool, true, "code", "", "R32_UINT MRT attachment-2 with per-pixel object handles (RenderWorld M1.5).", passthrough | registry(Feature, "MC2_FEATURE_OBJECT_ID_BUFFER", 2, true) | verified),
 L(Lead0, "MC2_OBJECT_WALK_FACTS", Bool, false, "code", "", "", verified),
 G("MC2_OOB_FOG_COLOR", String, "", "post", "", "", verified),
+G("MC2_OPTIONS_LAYOUT", Enum, "", "code", "2027-03-31", "HUD-UI-10.2 mock: Options GRAPHICS layout (three = three columns, dense = two compact columns; unset = shipped). Retire once the owner pick is the default.", passthrough | tokens("|three|dense") | verified),
 G("MC2_OPTIONS_OVERRIDE", String, "", "code", "", "Test channel: Key=Value,... options.cfg keys applied over the file at startup (smoke matrices, capture drivers); never saved.", passthrough | verified),
 L(Presence, "MC2_OS_CURSOR", Bool, false, "unclassified", "", "Hide the OS cursor.", verified),
 // RUNWAY-CLOSE-1: overlay-art flat-light exemption A/B arm (enum 63, LAST).
@@ -55,7 +58,9 @@ L(Presence, "MC2_OS_CURSOR", Bool, false, "unclassified", "", "Hide the OS curso
 // history: docs/gate-history.md#MC2_OVERLAY_TILE_HIRES
 G("MC2_OVERLAY_TILE_HIRES", String, "256", "terrain", "", "OVERLAY-TILE-HIRES-1: honor the overlay tile TGA's actual dimensions instead of the legacy hard-assumed 64px (initOverlay header resync mirrors...", passthrough | registry(Feature, "MC2_OVERLAY_TILE_HIRES", -1, true) | verified),
 L(Lead0Kill, "MC2_PAK", Bool, true, "code", "2026-12-31", "Temporary kill-switch: MC2_PAK=0 forces the FST archives (no pak mount). Default ON. Remove at M5.", passthrough | verified),
+G("MC2_PERF_AS_SKIP", Bool, false, "vk", "", "PERF-AS-SKIP: skip the mover BLAS refit for actors whose bone palette and runs are unchanged since their last good build.", passthrough | verified),
 G("MC2_PERF_TREE_TLAS", Bool, false, "vk", "", "PERF-52 structural control: build a tree-only rest-pose TLAS alongside the animated scene.", passthrough | verified),
+G("MC2_PERF_WAVES_OFFSHORE_LOD", Bool, false, "vk", "", "PERF-849: Real-waves shoreline: offshore water quads draw 6 vertices instead of 384 (same pixels). Default OFF.", passthrough | verified),
 G("MC2_PILOT_MODE", Bool, false, "code", "", "MECH-PILOT-1 dev toggle: ON enables the MW-style pilot mode hotkeys (possess a lance mech, chase/cockpit view); OFF is byte-identical to stock.", passthrough | verified),
 G("MC2_PIPELINE_CACHE_DISCARD", Bool, false, "gameos", "", "Recovery: ignore the on-disk Vulkan pipeline cache at startup and rebuild it. Set if draws go missing after a driver or shader change.", passthrough | verified),
 G("MC2_PLAYTEST_EXE", String, "", "editor", "", "", verified),
@@ -65,6 +70,7 @@ G("MC2_PLAY_MISSION_INVULNERABLE", Bool, false, "code", "", "Dev-only home-team 
 G("MC2_PLAY_MISSION_SECONDS", Int, 300, "code", "", "Dev-only mission test simulation timeout in seconds.", passthrough | verified),
 G("MC2_PLAY_MISSION_SKIP_CINEMATICS", Bool, false, "code", "", "Dev-only mission test cinematic skip; direct mission harness skips briefing.", passthrough | verified),
 // POST-FX-CAS-1: AMD FidelityFX Contrast Adaptive Sharpening (GL composite).
+P("MC2_PRECOOK_RIG_BLOB", Int, 1, "mech", "", "Mech rig blob cache: 0 = extract each load, 1 = read cache, 2 = verify (read + extract + compare).", clampRange(0, 2) | verified),
 G("MC2_PRESENTATION_DISABLED", Bool, false, "code", "", "Replay proof: suppress presentation extraction updates while simulation continues.", passthrough | registry(Trace, "MC2_PRESENTATION_DISABLED", -1, false) | verified),
 P("MC2_PREVIEW_FBO_SCALE", Int, 0, "gameos", "", "", verified),  // default not derivable from the tree
 // PPC / direct-fire projectile knobs (gameplay; launcher-toggleable)

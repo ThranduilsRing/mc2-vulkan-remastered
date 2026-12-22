@@ -42,6 +42,52 @@ def test_lane_keeps_previous_content_swaps_the_build_and_drops_trees_and_generat
     assert (tmp_path / "camp/mods/c/mod.json").is_file()
 
 
+def make_pak(files: dict[str, bytes], aliases: str = "") -> bytes:
+    import io
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as pak:
+        pak.writestr("mc2pak.json", b'{"format":1}')   # stored, first: what pack_members demands
+        for name, data in files.items():
+            pak.writestr(name, data, zipfile.ZIP_DEFLATED)
+        if aliases:
+            pak.writestr("mc2pak.aliases", aliases)
+    return buffer.getvalue()
+
+
+def test_the_update_overlay_pak_is_unpacked_into_the_lane_so_the_cut_ships_its_content(tmp_path):
+    """Lane 711: the stage copies data/ only, so 0.1.4's paks/extras.mc2pak (menu backdrop, missile models) was dropped from the cut."""
+    prior, engine = tmp_path / "prior", tmp_path / "engine"
+    prior.mkdir()
+    (engine / "shaders/vulkan").mkdir(parents=True)
+    for name in ("mc2.exe", "crashpad_handler.exe", "shaders/vulkan/a.spv"):
+        (engine / name).write_bytes(b"new")
+    make_zip(prior / "mc2-base-pt1.zip", {"data/missions/mc2_01.fit": b"fit", "data/hdr/sky_8k.ktx2": b"loose sky"})
+    pak = make_pak({"data/art/mcl_menu_backdrop_d.ktx2": b"backdrop", "data/missile_models/lrm.ase": b"ase",
+                    "data/hdr/sky_8k.ktx2": b"pak sky", "data/tree_maker/tm_a_1_l0_2.ktx2": b"tex"},
+                   "data/tree_maker/tm_b_1_l0_2.ktx2\tdata/tree_maker/tm_a_1_l0_2.ktx2\textras\n")
+    make_zip(prior / "mc2-update-0.1.4.zip", {"paks/extras.mc2pak": pak, "data/tree_maker/manifest.json": b"{}"})
+    make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD"}))
+    lane = tmp_path / "lane"
+    assert (lane / "data/art/mcl_menu_backdrop_d.ktx2").read_bytes() == b"backdrop"
+    assert (lane / "data/missile_models/lrm.ase").read_bytes() == b"ase"
+    assert (lane / "data/tree_maker/tm_b_1_l0_2.ktx2").read_bytes() == b"tex"      # an alias is a file of its own
+    assert (lane / "data/tree_maker/manifest.json").read_bytes() == b"{}"
+    assert (lane / "data/hdr/sky_8k.ktx2").read_bytes() == b"loose sky"            # loose wins over the pak, as at runtime
+    assert not (lane / "paks/extras.mc2pak").exists() and not (lane / "mc2pak.json").exists()
+
+
+def test_an_unsafe_overlay_member_fails_the_lane(tmp_path):
+    (tmp_path / "paks").mkdir()
+    (tmp_path / "paks/extras.mc2pak").write_bytes(make_pak({"../escape.txt": b"x"}))
+    try:
+        inc.unpack_update_overlay(tmp_path)
+    except SystemExit as exc:
+        assert "unsafe member" in str(exc)
+    else:
+        raise AssertionError("an unsafe pak member was unpacked")
+    assert not (tmp_path.parent / "escape.txt").exists()
+
 def test_pack_campaigns_rewrites_the_catalogue_for_the_new_part_count(tmp_path):
     camp = tmp_path / "camp"
     (camp / "mods/c").mkdir(parents=True)
@@ -74,7 +120,7 @@ def test_linux_install_notes_name_real_zips_pass_the_docs_check_and_mark_campaig
     assert "@DATA_STEP@" not in text and "Optional" in text and "sha256sum -c" in text
     assert docs.check_doc("INSTALL-LINUX.txt", text, docs.uploads(out), must_list=False) == []
     # the repo template itself carries a token: it must never be the document the cut checks
-    template = (ROOT / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
+    template = (ROOT / "release" / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
     assert docs.check_doc("t", template, docs.uploads(out), must_list=False) == ["t: unrendered template token"]
 
 
@@ -288,3 +334,14 @@ def test_the_tree_maker_pack_is_always_flagged_into_the_last_base_part():
     assert packer.is_volatile("data/tree_maker/oak/mesh.glb", (packer.TREE_MAKER_GLOB,))
     assert packer.is_volatile("data/tree_maker/mapping.json", (packer.TREE_MAKER_GLOB,))
     assert not packer.is_volatile("data/art/x.tga", (packer.TREE_MAKER_GLOB,))
+
+
+
+def test_the_oracle_expects_the_stock_campaign_to_start_with_stock_ai():
+    """Owner 12-11: the stock campaign's New Campaign default is vanilla; the oracle demanded Magic Enhanced (lane 711 r2)."""
+    import test_release_zip_install as release
+    stock = "  186.301 [BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-stock\n"
+    magic = "  186.301 [BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-smarter-magic-1.45\n"
+    assert release.stock_brain_problem("[MENU_READY v1]\n" + stock) is None
+    assert "Stock AI" in release.stock_brain_problem("[MENU_READY v1]\n" + magic)
+    assert release.stock_brain_problem("") is not None

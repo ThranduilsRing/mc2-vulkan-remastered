@@ -14,15 +14,19 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include"inifile.h"
 #include"objmgr.h"
 #include"mech.h"
+#include"gvehicl.h"
 #include"logisticsvariant.h"
 #include"mechicon.h"
 #include"logisticsdata.h"
 #include "economy_rules.h"
-#include "../resource.h"
+#include "../mclib/campaign_mod_catalogue.h"
+#include "team.h"
+#include "../res/resource.h"
 #include"gamesound.h"
 #include"mc2str.h"
 #include "Platform/StackAllocation.hpp"
 #include "mc2fmt.h"
+#include "prefs.h"
 
 // Interactive cheat gates — read once at startup, default OFF
 // The launcher writes these into launcher_env.json, which main() applies after static initialization, so they
@@ -83,6 +87,7 @@ SalvageMechScreen::SalvageMechScreen()
 
 SalvageMechScreen::~SalvageMechScreen()
 {
+	salvageListBox.destroy();	// aListBox has no destructor of its own: without this every row (and its icon slot) leaks per debrief
 	SalvageListItem::s_pressedAnim.reset();
 	SalvageListItem::s_pressedAnim = nullptr;
 	SalvageListItem::s_highlightAnim.reset();
@@ -194,13 +199,39 @@ void SalvageMechScreen::init(FitIniFile* file)
 		BattleMech* pMech = pSortedMechs[i];
 		if (pMech->moveLevel != 2 && mc2wreck::salvageable(pMech->isDisabled(), pMech->isDestroyed(), pMech->causeOfDeath, cheatSalvageAll())) // don't put copters in the list
 		{
-			SalvageListItem* pItem = new SalvageListItem( pMech );
+			SalvageListItem* pItem = new SalvageListItem( pMech, true );
 			salvageListBox.AddItem( pItem );
 			pItem->setParent( this );
 		}
 
 	}
 
+
+	// Wrecked enemy vehicles: listed when SALVAGE EVERYTHING > VEHICLES is on. Settlement already moved them into the bay or stockpile.
+	int vehiclesEligible = 0, vehiclesListed = 0;
+	for ( int i = 0; i < ObjectManager->numVehicles; i++ )
+	{
+		GroundVehicle* pVehicle = ObjectManager->getVehicle( i );
+		if ( !mc2::rules::salvageVehicleEligible( mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-all" ), mc2::mods::selected( LogisticsData::instance->rules().mods, "@salvage-vehicles" ),
+				pVehicle->isEnemy( Team::home ), pVehicle->getMoveType() == MOVETYPE_AIR, pVehicle->isDisabled(), pVehicle->isDestroyed() ) )
+			continue;
+		++vehiclesEligible;
+		if ( !LogisticsData::instance->vehicleVariantByFitID( pVehicle->getTypeHandle() ) )
+			continue;
+		if ( !mc2::rules::salvageRowHasRoom( salvageListBox.GetItemCount(), MAX_LIST_ITEMS ) )
+			continue;	// list full: never build a row (each owns a force-group icon slot) that cannot join the list
+		SalvageListItem* pItem = new SalvageListItem( pVehicle, false );
+		if ( !mc2::rules::salvageRowInserted( salvageListBox.AddItem( pItem ) ) )
+		{
+			delete pItem;	// list full (128 rows): the row never joined the list, so free it and do not count it
+			continue;
+		}
+		pItem->setParent( this );
+		++vehiclesListed;
+		if ( vehiclesListed <= 3 )
+			mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicle row {:d} variant={} icon={:d}\n", mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( pItem->getMech() ? pItem->getMech()->getName().c_str() : "(null)" ), mc2::fmt::as_i32( pItem->isVehicle() ? 1 : 0 ) );
+	}
+	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} mods={} prefsMods={} purchaseVehicles={:d} iconSlots={:d}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ), mc2::fmt::safe( prefs.gameRules.mods.c_str() ), mc2::fmt::as_i32( LogisticsData::instance->rules().purchaseVehicles ? 1 : 0 ), mc2::fmt::as_i32( ForceGroupIcon::slotsInUse() ) );
 
 	selMechArea.init( file );
 	salvageListBox.SelectItem( 0 );
@@ -342,12 +373,11 @@ void SalvageMechScreen::updateSalvage()
 	{
 		SalvageListItem* item = static_cast<SalvageListItem*>(salvageListBox.GetItem( i ));
 		if ( !item || !item->isChecked() ) continue;
-		// Vehicles and infantry go to the vehicle stockpile, never the mech bay or mech inventory.
-		if ( mc2::rules::salvageEntersMechBay( item->isVehicle(), true ) )
-			LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
-		else
-			LogisticsData::instance->stockVehicle( item->getMech() );
+		// Vehicle rows are informational: mission settlement already stocked them (bay or stockpile), so a tick must not add a second copy.
+		if ( item->isVehicle() ) continue;
+		LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
 	}
+	mc2::fmt::print_out( "[SALVAGE_SCREEN] done vehicleInventory={:d} stockpile={:d}\n", mc2::fmt::as_i32( LogisticsData::instance->vehiclesInInventory() ), mc2::fmt::as_i32( LogisticsData::instance->vehicleStockpile().total() ) );
 }
 
 
@@ -355,6 +385,10 @@ void SalvageMechScreen::updateSalvage()
 
 SalvageListItem::~SalvageListItem()
 {
+	if ( SalvageMechArea::instance )
+		SalvageMechArea::instance->forgetIcon( icon );	// the viewer panel only borrows the row's icon
+	delete icon;	// returns its slot to the fixed 240-slot icon pool
+	icon = nullptr;
 	removeAllChildren( true );  // frees checkButton (it is a child)
 	checkButton = nullptr;         // don't leave a dangling member behind
 }
@@ -412,7 +446,7 @@ void	SalvageListItem::init( FitIniFile* file )
 		
 }
 
-SalvageListItem::SalvageListItem( BattleMech* pMech )
+SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 {
 	gosASSERT( pMech );
 
@@ -421,7 +455,9 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	long width = rect.right - rect.left;
 	aObject::init( 0, 2, width, rect.bottom - rect.top );
 
-	pVariant = LogisticsData::instance->getVariant( pMech->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+	pVariant = isMechUnit
+		? LogisticsData::instance->getVariant( static_cast<BattleMech*>(pMech)->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr)
+		: LogisticsData::instance->vehicleVariantByFitID( pMech->getTypeHandle() );
 	isVehicleUnit = pVariant && pVariant->getChassis() && pVariant->getChassis()->isVehicle();
 	// Vehicles and infantry draw their own force-group icon, never a mech silhouette.
 	icon = ( isVehicleUnit ? std::unique_ptr<ForceGroupIcon>( std::make_unique<VehicleIcon>() ) : std::unique_ptr<ForceGroupIcon>( std::make_unique<MechIcon>() ) ).release();
@@ -433,7 +469,7 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	// Guard before deref so the salvage list survives it instead of crashing
 	// (SalvageMechScreen::init, salvagemecharea.cpp).
 	psRed = psGreen = psBlue = 0;
-	Mech3DAppearance* salvAppr = static_cast<Mech3DAppearance*>(pMech->getAppearance());
+	Mech3DAppearance* salvAppr = isMechUnit ? static_cast<Mech3DAppearance*>(pMech->getAppearance()) : nullptr;
 	if ( salvAppr )
 		salvAppr->getPaintScheme( psRed, psGreen, psBlue );
 
@@ -470,7 +506,7 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	addChild( pText );
 
 	// add tonnage
-	long tonnage = pMech->tonnage;
+	long tonnage = isMechUnit ? static_cast<BattleMech*>(pMech)->tonnage : static_cast<long>(pVariant->getMaxWeight());
 	mc2::fmt::to_buf( text, "{:d}", mc2::fmt::as_i32(tonnage) );
 	pText = new aText(  );
 	*pText = *weightText;
@@ -483,6 +519,8 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	pButton->setID( CHECK_BUTTON );
 	addChild( pButton );
 	checkButton = pButton;
+	if ( isVehicleUnit )
+		pButton->disable( 1 );	// info-only row: a tick would only move C-Bills
 
 	// add the icons
 	aObject* pObject = new aObject;
@@ -632,10 +670,11 @@ int SalvageListItem::handleMessage( unsigned long message, unsigned long who )
 	{
 		if ( who == CHECK_BUTTON )
 		{
-			if ( checkButton->isPressed() )
-				LogisticsData::instance->decrementCBills( costToSalvage );
-			else
-				LogisticsData::instance->addCBills( costToSalvage );
+			const long delta = mc2::rules::salvageRowBalanceDelta( isVehicleUnit, checkButton->isPressed(), static_cast<long>(costToSalvage) );
+			if ( delta < 0 )
+				LogisticsData::instance->decrementCBills( -delta );
+			else if ( delta > 0 )
+				LogisticsData::instance->addCBills( delta );
 		}
 
 		return 1;

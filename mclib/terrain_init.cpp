@@ -1048,6 +1048,13 @@ void Terrain::lodVisualHeight(TerrainLodInitFrame& lf) {
 								}
 							}
 						}
+						const auto finite = [](float value) { return std::isfinite(value); };
+						if (!std::all_of(vh.begin(), vh.end(), finite) ||
+						    !std::all_of(vmips.begin(), vmips.end(), finite))
+						{
+							mc2::fmt::print_out("[VISUAL_HEIGHT v1] REJECTED non-finite samples path={}\n", mc2::fmt::safe(vhPath));
+							return;
+						}
 						// TERRAIN-HIRES-NEAR-1 mod guard: the bake is drawn by default now, so a
 						// bake that does not belong to this mission's gameplay heights (a mod that
 						// reshapes the terrain under a stock-named .beauty sidecar) must not draw.

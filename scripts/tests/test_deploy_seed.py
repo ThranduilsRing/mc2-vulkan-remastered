@@ -156,6 +156,9 @@ def test_deploy_payload_replace_failure_preserves_original(tmp_path, monkeypatch
     if readonly:
         dst.chmod(stat.S_IREAD)
     original_mode = dst.stat().st_mode
+    import exe_fingerprint      # the build of the payload is checked before the first copy
+    monkeypatch.setattr(exe_fingerprint, "extract", lambda p: {"present": True, "sha": "abc"})
+    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: True)
 
     def broken_replace(src, destination):
         assert Path(src).parent == Path(destination).parent

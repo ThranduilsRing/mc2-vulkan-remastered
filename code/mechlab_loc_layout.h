@@ -16,6 +16,7 @@
 #include <cmath>
 #include <optional>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,6 +56,10 @@ inline constexpr float kDx = 72;   // record sheet shifted right by kDx; the fre
 inline constexpr float kAreaX = 217 + kDx, kAreaY = 150, kColW = 102, kGap = 5;
 inline constexpr int kCellW = 52;
 inline constexpr Rect kPreview{25,130,184 + kDx,356};   // below the LOCATIONS | CLASSIC strip, ends above the armor/heat counters (y 488)
+// Classic-view electronics slots (sensor, ECM, probe): a row along the top of the component grid (rects[13] is kAreaX..+316, from y 130),
+// in the empty area above the weapon grid. Inside rects[13] so click/drag/REMOVE reach them; the old slot sat over the preview, outside it.
+inline constexpr int kElectronicsSlotW = 2 * kCellW, kElectronicsSlotGap = 2, kElectronicsSlotY = 134, kElectronicsSlotMax = 3;
+inline constexpr int electronicsSlotX(int n) { return static_cast<int>(kAreaX) + n * (kElectronicsSlotW + kElectronicsSlotGap); }
 inline constexpr float kHeaderH = 58, kRowItemH = 11, kRefusalH = 0;
 inline constexpr int kRowsPerColumn = 8, kMaxItemRows = 8;
 inline Rect panelRect(int p) {
@@ -112,6 +117,8 @@ inline Rect itemRowRect(int p, int k, int) {
 }// LOCATIONS | CLASSIC switch, above the panels.
 inline Rect toggleRect() { return {252, 16, 174, 15}; }   // right end of the title bar, clear of the C-bills icon
 inline Rect actionRect(int i) { return {195.f + (i % 2) * 69, 59.f + (i / 2) * 18, 66, 17}; }
+// Notice box under the lab: the drop-refusal message and the Sarna BV readout share it (legacy 800x600 canvas).
+inline constexpr Rect noticeRect() { return {145.f, 540.f, 510.f, 48.f}; }
 inline int actionId(int i) { static constexpr int ids[]{52,53,60,61,62}; return ids[i]; }
 
 // Panel under a legacy-canvas point. Doll is not a drop target but is hit-testable.
@@ -301,7 +308,44 @@ inline LoadoutResult solveLoadout(const mc2pkg::PackageChassis& c, const std::ve
         if (sticky) for (size_t i : cls) keep(i);
         for (size_t i : cls) if (!r.kept[i]) move(i);
     };
-    runClass(order([](const LoadoutItem& it) { return !it.slot && it.p.category != mc2pkg::Mount::None; }));   // weapons
+    // Weapons: first-fit region choice can strand a later weapon behind an earlier one that had another region to go to, so the
+    // placement is a bounded depth-first search over region choices (region order first, so a first-fit success is unchanged).
+    {
+        const std::vector<size_t> cls = order([](const LoadoutItem& it) { return !it.slot && it.p.category != mc2pkg::Mount::None; });
+        if (sticky) for (size_t i : cls) keep(i);
+        std::vector<size_t> todo;
+        for (size_t i : cls) if (!r.kept[i]) todo.push_back(i);
+        struct Choice { size_t item; int x, y; };
+        std::vector<Choice> cur, best;
+        bool haveBest = false;
+        int budget = 20000;
+        std::function<void(size_t)> dfs = [&](size_t k) {
+            if (budget <= 0 || (haveBest && best.size() == todo.size())) return;
+            --budget;
+            if (k == todo.size()) {
+                if (!haveBest || cur.size() > best.size()) { best = cur; haveBest = true; }
+                return;
+            }
+            if (haveBest && cur.size() + (todo.size() - k) <= best.size()) return;
+            const mc2pkg::Placed& p = items[todo[k]].p;
+            Candidate cd;
+            cd.w = p.w; cd.h = p.h; cd.category = p.category; cd.ordinal = p.ordinal; cd.weight = p.weight;
+            for (size_t ri = 0; ri < c.regions.size(); ++ri) {
+                const Explained e = explain(c, existing, cd, static_cast<int>(ri));
+                if (e.reason != Reason::Legal) continue;
+                mc2pkg::Placed placed = p;
+                placed.x = e.x; placed.y = e.y;
+                existing.push_back(placed);
+                cur.push_back({todo[k], e.x, e.y});
+                dfs(k + 1);
+                cur.pop_back();
+                existing.pop_back();
+            }
+            dfs(k + 1);   // this weapon stays unplaced
+        };
+        dfs(0);
+        for (const Choice& ch : best) place(ch.item, ch.x, ch.y);
+    }
     for (size_t i : order([](const LoadoutItem& it) { return it.slot; })) {                                       // slot items: mass only
         mc2pkg::Placed probe = items[i].p;
         probe.x = probe.y = -1; probe.category = mc2pkg::Mount::None;

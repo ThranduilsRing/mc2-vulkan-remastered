@@ -4,8 +4,12 @@
 Every per-mech fact lives in recipes/<family>.json (object paths, clip names, hardpoint table, cockpit bone).
 Game bytes stay in --work (outside git); the pack is written to <install>/mods/<mod id>/.
 
-  py -3 tools/mw5_mechs/make_mech.py --recipe recipes/hunchback.json --work G:/mc2-tmp/x/hunchback \
-      --install G:/mc2-installs/mw5-poc [--steps extract,glb,bake,pack] [--mod-id mw5_mechs]
+  py -3 tools/mw5_mechs/make_mech.py --recipe recipes/hunchback.json --work D:/mc2-tmp/x/hunchback \
+      --install D:/mc2-installs/mw5-poc [--steps extract,glb,bake,pack] [--mod-id mw5_mechs]
+
+  --cockpit-interior builds the first-person interior (cockpit_interior.glb, rigid-skinned to j_COCKPIT, own materials and
+  BC5/BC7 KTX2 textures) into <install>/mods/<mod id>/data/cockpit_interior/<stem>/ from the body GLB left in --work by
+  the glb step. LOCAL ONLY: the release asset guard rejects every cockpit_interior name.
 
 Environment: MW5_INSTALL (game root), MW5_EXTRACT_DLL (Mw5Extract.dll), UMODEL (umodel_64.exe), KTX (ktx.exe),
 MW5_MATERIAL_DEFAULTS (json of the shared painted-metal material's default parameters).
@@ -33,6 +37,7 @@ import build_glb  # noqa: E402
 import build_pack  # noqa: E402
 import cook_textures  # noqa: E402
 import from_native  # noqa: E402
+import cockpit_interior  # noqa: E402
 import prone_pose  # noqa: E402
 from sockets import load_glb  # noqa: E402
 
@@ -255,12 +260,33 @@ def pack(recipe, work, install, mod_id):
     (tgl / f"{stem}.glb").write_bytes((work / "final.glb").read_bytes())
 
 
+def interior(recipe, work, install, mod_id):
+    """Extract the chassis' cockpit interior + canopy glass, build cockpit_interior.glb and cook its textures (local mod only)."""
+    cfg = cockpit_interior.config(recipe)
+    if cfg is None:
+        raise SystemExit(f"{recipe['family']}: the recipe has no cockpit_interior keys")
+    native = work / "interior-native"
+    if not (native / "bridge.json").is_file():
+        request = work / "interior-request.json"
+        request.write_text(json.dumps({"mesh": cfg["mesh"], "clips": [], "materials": [], "loadouts": [], "textures": [], "statics": [cfg["glass"]]}))
+        game = Path(env("MW5_INSTALL"))
+        run("dotnet", env("MW5_EXTRACT_DLL"), "--install", game, "--paks", game / "MW5Mercs/Content/Paks",
+            "--ue", "4.26", "--request", request, "--out", native, ok=(0, 2))   # 2 = base materials left on the bridge
+    out = Path(install) / "mods" / (mod_id or recipe["mod"]["id"]) / "data" / "cockpit_interior" / recipe["mc2"]["stem"]
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = cockpit_interior.build_interior_glb(native, cfg, work / "final.glb", out / "cockpit_interior.glb")
+    written = cockpit_interior.cook_interior(env("KTX"), native, manifest, out, work / "interior-scratch")
+    (out / "cockpit_interior.json").write_text(json.dumps(manifest, indent=1))
+    print(f"cockpit interior: {len(manifest['slots'])} slots, {len(written)} textures -> {out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--recipe", type=Path, required=True)
     ap.add_argument("--work", type=Path, required=True)
     ap.add_argument("--install", type=Path, required=True)
-    ap.add_argument("--steps", default="extract,glb,bake,pack")
+    ap.add_argument("--steps")
+    ap.add_argument("--cockpit-interior", action="store_true", help="build the first-person interior (alone, or added to --steps)")
     ap.add_argument("--mod-id")
     ap.add_argument("--paint", choices=("camo", "mw5"), default="camo")
     a = ap.parse_args()
@@ -268,18 +294,21 @@ def main():
     PAINT = a.paint
     recipe = build_glb.load_recipe(a.recipe)
     a.work.mkdir(parents=True, exist_ok=True)
-    steps = a.steps.split(",")
+    steps = (a.steps or ("" if a.cockpit_interior else "extract,glb,bake,pack")).split(",")
+    steps = [s for s in steps if s] + (["interior"] if a.cockpit_interior else [])
     if "extract" in steps:
         extract(recipe, a.work)
     if "glb" in steps:
         hull_glb(recipe, a.work)
         (a.work / "tile.json").write_text(json.dumps(recipe["cockpit"]["glass"]["tile"]))
-    else:
+    elif "bake" in steps or "pack" in steps:
         recipe["cockpit"]["glass"]["tile"] = json.loads((a.work / "tile.json").read_text())
     if "bake" in steps:
         bake(recipe, a.work)
     if "pack" in steps:
         pack(recipe, a.work, a.install, a.mod_id)
+    if "interior" in steps:
+        interior(recipe, a.work, a.install, a.mod_id)
 
 
 if __name__ == "__main__":

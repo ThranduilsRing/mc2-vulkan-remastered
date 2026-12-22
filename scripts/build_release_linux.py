@@ -129,8 +129,8 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
         shutil.copyfile(item, stage / "shaders" / "vulkan" / item.name)
     (stage / "run-mc2").write_bytes(lf_bytes((REPO / "scripts" / "run-mc2-linux.sh").read_bytes()))
     for name in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
-        shutil.copyfile(REPO / name, stage / name)
-    shutil.copytree(REPO / "licenses", stage / "licenses", dirs_exist_ok=True)
+        shutil.copyfile(REPO / name if name == "license.txt" else REPO / "release" / "notices" / name, stage / name)
+    shutil.copytree(REPO / "release" / "licenses", stage / "licenses", dirs_exist_ok=True)
     # libc++, libc++abi and libunwind are linked into the Linux mc2 statically: ship their licence with it
     shutil.copyfile(REPO / "scripts" / "linux" / "LLVM-libcxx.txt", stage / "licenses" / "LLVM-libcxx.txt")
     (stage / "icons").mkdir(exist_ok=True)   # the engine sets the window icon from icons/mc2.png (gos_render.cpp)
@@ -157,7 +157,7 @@ def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
         data += ("\n\n   Last, over everything above, the update (it replaces files from the zips above):\n"
                  + "\n".join(map(unzip, updates)))
     data += "\n\n   Check each download first:  sha256sum -c SHA256SUMS.txt --ignore-missing"
-    template = (REPO / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
+    template = (REPO / "release" / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
     where = ("This tarball already contains the game data; skip step 2." if bundled else
              "Extract the shared data archives, in this order, into the same folder (change the zip names to where you\n"
              "   saved them, e.g. ~/Downloads/mc2-base-pt1.zip; the campaign zips are optional):\n" + data +
@@ -218,17 +218,27 @@ def main() -> int:
             for archive in data_zips(args.zip_dir):
                 copy_zip(archive, stage, lambda n: not is_data(n))
         write_install_notes(stage, args.zip_dir, args.bundle_data)
-        rows = tar_stage(stage, args.out / name)
+        # Build beside the published files and replace them only after the guard passes: a rejected
+        # rerun must not destroy the previous valid release.
+        partial = args.out / (".partial-" + name)
+        rows = tar_stage(stage, partial)
     tarball = args.out / name
     manifest = args.out / (name + ".manifest.txt")
-    manifest.write_text("".join(f"{digest}  {size:>12}  {path}\n" for path, size, digest in rows), encoding="utf-8")
-    violations = release_asset_guard.scan(tarball, extra_executables=())
-    if args.bundle_data and STOCK_PAK not in {path for path, _, _ in rows}:
-        violations.append(f"{STOCK_PAK}: a data-included bundle must carry the stock pak")
-    for violation in violations:
-        print(f"[linux-release] guard: {violation}")
-    if violations:
-        return 1
+    partial_manifest = args.out / (".partial-" + name + ".manifest.txt")
+    try:
+        partial_manifest.write_text("".join(f"{digest}  {size:>12}  {path}\n" for path, size, digest in rows), encoding="utf-8")
+        violations = release_asset_guard.scan(partial, extra_executables=())
+        if args.bundle_data and STOCK_PAK not in {path for path, _, _ in rows}:
+            violations.append(f"{STOCK_PAK}: a data-included bundle must carry the stock pak")
+        for violation in violations:
+            print(f"[linux-release] guard: {violation}")
+        if violations:
+            return 1
+        os.replace(partial, tarball)
+        os.replace(partial_manifest, manifest)
+    finally:
+        partial.unlink(missing_ok=True)
+        partial_manifest.unlink(missing_ok=True)
     print(f"[linux-release] guard PASS {name} ({tarball.stat().st_size} bytes, {len(rows)} files)")
     print(f"[linux-release] manifest {manifest}")
     return 0

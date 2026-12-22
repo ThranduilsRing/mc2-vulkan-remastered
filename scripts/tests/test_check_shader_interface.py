@@ -24,7 +24,7 @@ COPIED = ["shaders", "tools/shader_offline_build/pilots.json", "tools/shader_ref
 SPV = "shaders/spv"
 VEG = "GameOS/gameos/gos_vegetation.cpp"
 VEG_H = "GameOS/gameos/vk_vegetation_state.h"
-VEG_GLSL = "shaders/vulkan/include/vegetation_structs.glsl"
+VEG_GLSL = "shaders/vulkan/include/vegetation_structs.slang"
 
 
 def build_tree(dst: Path) -> None:
@@ -66,7 +66,7 @@ def _bump_offset(root):
     """Move the last member of reflected GpuMechInstance (validate_abi compares it with the generated header)."""
     def fn(m):
         for t in m["types"].values():
-            if t["name"] == "GpuMechInstance" and "offset" in t["members"][-1]:
+            if t["name"] == "GpuMechInstance_std430" and "offset" in t["members"][-1]:
                 t["members"][-1]["offset"] += 4
     _rw_json(root, f"{SPV}/mech.vert.default.json", fn)
 
@@ -110,19 +110,26 @@ CASES = [
     # artifacts (check-spirv-artifacts.py)
     ("a sidecar missing", "artifacts", lambda r: (r / SPV / "mech.frag.default.json").unlink(), True, True),
     ("a spv missing", "artifacts", lambda r: (r / SPV / "mech.vert.default.dbbae7d3.spv").unlink(), True, True),
-    ("a source drift", "artifacts", lambda r: _append(r, "shaders/vulkan/mech_tier1.frag", "\n// drift\n"), True, True),
-    ("a include drift", "artifacts", lambda r: _sub(r, "shaders/include/gpu_abi_mech_instance.gen.hglsl", "struct", "struct /*d*/"), True, True),
+    ("a source drift", "artifacts", lambda r: _append(r, "shaders/vulkan/mech_tier1.frag.slang", "\n// drift\n"), True, True),
+    ("a include drift", "artifacts", lambda r: _sub(r, "shaders/include/gpu_abi_mech_instance.gen.slang", "struct", "struct /*d*/"), True, True),
     ("a types missing", "artifacts", lambda r: _rw_json(r, _first_sidecar(r, _has_buffers)[0], lambda m: m.update(types={})), True, True),
     ("a abi offset moved", "artifacts", _bump_offset, True, True),
-    ("a occupancy empty", "artifacts", lambda r: (r / "docs/render-backend-seams/binding-slot-occupancy.json").write_text('{"occupancy": {}}'), True, True),
-    ("a occupancy missing", "artifacts", lambda r: (r / "docs/render-backend-seams/binding-slot-occupancy.json").unlink(), True, True),
+    # Native Slang pilots check the source declarations in place of the GLSL occupancy census.
+    ("a binding missing", "artifacts", lambda r: _sub(r, "shaders/vulkan/mech_tier1.vert.slang",
+        "[[vk::binding(4, 0)]]", ""), True, True),
+    ("a binding shifted", "artifacts", lambda r: _sub(r, "shaders/vulkan/mech_tier1.vert.slang",
+        "[[vk::binding(4, 0)]]", "[[vk::binding(42, 0)]]"), True, True),
     ("a index missing", "artifacts", lambda r: (r / SPV / "spirv_index.json").unlink(), True, True),
     ("a index key stale", "artifacts", lambda r: _rw_json(r, f"{SPV}/spirv_index.json", lambda d: d["records"][0].update(artifact="x.spv")), True, True),
     ("a clean", "artifacts", lambda r: None, False, False),
     # reflection (check-spirv-reflection-contract.py)
     ("r types missing", "reflection", lambda r: _rw_json(r, _first_sidecar(r, _has_buffers)[0], lambda m: m.update(types={})), True, True),
     ("r abi offset moved", "reflection", _bump_offset, True, True),
-    ("r occupancy empty", "reflection", lambda r: (r / "docs/render-backend-seams/binding-slot-occupancy.json").write_text('{"occupancy": {}}'), True, True),
+    ("r descriptor set moved", "reflection", lambda r: _sub(r, "shaders/vulkan/mech_tier1.vert.slang",
+        "[[vk::binding(4, 0)]]", "[[vk::binding(4, 2)]]"), True, True),
+    ("r light matrix layout", "reflection", lambda r: _rw_json(r, f"{SPV}/mech.vert.default.json",
+        lambda m: next(t for t in m["types"].values() if t["name"] == "LightTransform_std430")
+        ["members"][0].update(row_major=True)), True, True),
     ("r clean second variant", "reflection", lambda r: _second_variant(r, lambda st, m: None, True), False, False),
     ("r vert input moved", "reflection", lambda r: _second_variant(r, _probe_first("inputs", "location", 13)), True, True),
     ("r binding moved", "reflection", lambda r: _second_variant(r, _probe_first("ubos", "binding", 13)), True, True),
@@ -173,14 +180,14 @@ CASES = [
     ("v cullparams members", "rules", _veg_members, True, True),
     ("v cullparams size", "rules", lambda r: _sub(r, VEG_H, "sizeof(CullParams) == 176", "sizeof(CullParams) == 192"), True, True),
     ("v glsl members", "rules", lambda r: _sub(r, VEG_GLSL, "planeLen", "planeLenX"), True, True),
-    ("v include dropped", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.vert", "vegetation_structs.glsl", "vegetation_other.glsl", 99), True, True),
+    ("v include dropped", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.vert.slang", "vegetation_structs.slang", "vegetation_other.slang", 99), True, True),
     ("v not baked", "rules", lambda r: _sub(r, "GameOS/gameos/CMakeLists.txt", "vegetation_compact", "vegetation_kompact", 99), True, True),
     ("v source missing", "rules", lambda r: [p.unlink() for p in (r / "shaders/vulkan").glob("vegetation_region.*")], True, True),
     ("v clean", "rules", lambda r: None, False, False),
     ("v shade selection", "rules", lambda r: _sub(r, "GameOS/gameos/vulkan_vfx_island.cpp", "depthOnly ? s->vegFrag.get() : sunShadow ? s->vegShadeSunFrag.get() : s->vegShadeFrag.get()", "s->vegShadeFrag.get()"), True, False),
-    ("v shade alpha", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag", "if (kFringe ? (coverage <= 0.02 || coverage >= 1.0) : coverage < 1.0) discard;", ""), True, False),
-    ("v shade spatial", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag", "if (v_atlasLayer >= 4u && v_vegAux.x <= coverageRank) discard;", ""), True, False),
-    ("v early depth writes", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag", "#ifdef VEGETATION_SHADE_EARLY_TESTS", "#if 1"), True, False),
+    ("v shade alpha", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag.slang", "if (kFringe ? (coverage <= 0.02 || coverage >= 1.0) : coverage < 1.0) discard;", ""), True, False),
+    ("v shade spatial", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag.slang", "if (v_atlasLayer >= 4u && v_vegAux.x <= coverageRank) discard;", ""), True, False),
+    ("v early depth writes", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag.slang", "#ifdef VEGETATION_SHADE_EARLY_TESTS", "#if 1"), True, False),
 ]
 
 
