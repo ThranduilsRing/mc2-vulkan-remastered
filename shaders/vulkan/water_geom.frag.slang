@@ -1006,7 +1006,8 @@ void main([[vk::location(0)]] float4 Color,
                 // shapes the narrow envelope; the texture breaks the lip up and it stays thin.
                 float s01 = frac(surf.x / 6.2831853);
                 float front01 = smoothstep(0.0, 0.25, s01) * (1.0 - smoothstep(0.25, 1.0, s01));
-                float runUp = 1.0 - smoothstep(0.2, 0.3, s01);
+                // Zero at both ends of the cycle, so width and opacity are continuous across the phase wrap (the front sits at 4 wu there).
+                float runUp = smoothstep(0.0, 0.08, s01) * (1.0 - smoothstep(0.2, 0.3, s01));
                 float w = lerp(1.2, 3.0, runUp) + foamAA;
                 float band = 1.0 - smoothstep(0.0, w, abs(shoreDistance - (4.0 + 28.0 * front01)));
                 float lipTex = u_shoreFoam.SampleGrad(frac(q * 2.3), foamDx * 2.3, foamDy * 2.3).r;
