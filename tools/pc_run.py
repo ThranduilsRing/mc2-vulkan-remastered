@@ -826,6 +826,14 @@ def preflight(steps: list, ctx: Ctx) -> list:
                     bad.append(f"row {s.row}: no bookmark file {value}")
                 elif flag == "--env-declare":
                     names.setdefault(value.partition("=")[0], s.row)
+            arms = [value for flag, value in zip(argv, argv[1:]) if flag == "--arm"]
+            if arms:
+                import profile_4k   # scripts/: the timing tool's own rules (two arms, own labels, MC2_ settings)
+                try:
+                    for _, env, _ in profile_4k.parse_arms(arms):
+                        names.update({k: s.row for k in env if k not in names})
+                except ValueError as exc:
+                    bad.append(f"row {s.row}: {exc}")
     for name, row in names.items():
         try:
             git(ctx.repo, "grep", "-q", "-w", "-F", "-e", name, "--", ":!*.md", ":!docs")
