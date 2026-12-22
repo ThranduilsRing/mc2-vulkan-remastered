@@ -266,7 +266,7 @@ bool GroundVehicleType::handleCollision (GameObjectPtr collidee, GameObjectPtr c
 					crushShot.init(collider->getWatchID(), -1, 10000, hitLocation, collidee->relFacingTo(collider->getPosition()));
 					collidee->handleWeaponHit(&crushShot, (MPlayer != nullptr));
 					(static_cast<GroundVehiclePtr>(collidee))->deadByCrushed = true;
-					mc2::fmt::print_out("[PILOT v1] event=vehicle_crush mech={} tons={} vehicle={} tons={}\n", collider->getPartId(), collider->getTonnage(), collidee->getPartId(), collidee->getTonnage());
+					mc2::fmt::print_out("[PILOT v1] event=vehicle_crush mech={} tons={} vehicle={} tons={} destroyed={}\n", collider->getPartId(), collider->getTonnage(), collidee->getPartId(), collidee->getTonnage(), collidee->isDestroyed() ? 1 : 0);
 					soundSystem->playDigitalSample(MECH_COLLIDE, collider->getPosition());
 					return(false);
 				}
