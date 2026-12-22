@@ -503,6 +503,16 @@ static void showCampaignRefusal( bool& dialogFlag, mc2::czstring text )
 	dialogFlag = true;
 }
 
+// A loaded career between missions returns to the hub window: the dialog is made here (a fresh process has never built it, and its entry
+// button is only drawn on the menu) and opened, so the window is never "open" without an instance. false = no dialog (defs page missing):
+// previewOpen stays unset and the caller takes the stock path.
+static bool openCareerHub()
+{
+	if ( !CareerDialog::init() ) return false;
+	CareerDialog::instance()->begin();
+	return true;
+}
+
 // New Campaign: after the picker, the Game Rules dialog (hidden in multiplayer: rules are forced to the defaults there).
 bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 {
@@ -803,10 +813,9 @@ void MainMenu::update()
 			{
 				file.close();
 				mc2::fmt::print_err( "boot-load-save: loaded {}\n", name );
-				if ( mc2::career::loadReachesHub() )
+				if ( mc2::career::loadReachesHub() && openCareerHub() )
 				{
 					setDrawBackground( true );   // a career between missions returns to the hub window (see loadReachesHub)
-					mc2::career::previewOpen = true;
 				}
 				else
 					status = RESTART;
@@ -881,6 +890,7 @@ void MainMenu::update()
 			}
 			if ( why.empty() )
 			{
+				data.careerBoardEntry();   // the window's board entry: a depleted random roster is refilled before the offers are read
 				const auto offers = data.careerOffers();
 				why = offers.empty() ? std::string( "no contract is offered" ) : data.acceptCareerContract( offers.front() );
 				if ( why.empty() ) why = data.launchCareerContract();
@@ -1190,7 +1200,7 @@ void MainMenu::update()
 					file.close();
 					showCampaignRefusal( bHostLeftDlg, "This saved game could not be loaded: its campaign file is missing or damaged." );
 				}
-				else if ( mc2::career::loadReachesHub() )
+				else if ( mc2::career::loadReachesHub() && openCareerHub() )
 				{
 					// A career between missions (a debrief waiting to settle included) returns to the hub window, not into the stock logistics.
 					LogisticsSaveDialog::instance()->end();
@@ -1199,7 +1209,6 @@ void MainMenu::update()
 					endAnim.end();
 					beginAnim.begin();
 					setDrawBackground( true );
-					mc2::career::previewOpen = true;
 				}
 				else
 				{

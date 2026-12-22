@@ -619,3 +619,86 @@ TEST_CASE("S23 a career at debrief is settled with the preview preference off: o
     missionEnd(data, false);
     CHECK(data.career.phase == cr::Phase::debrief);
 }
+
+// S24..S27 drive the window's own logic (code/career_preview.h: what the dialog shows, hides and does on each button) through the same
+// calls code/career_dialog.cpp makes, so a hidden or missing button fails here, which the adapter rows above cannot show.
+namespace {
+// What CareerDialog::refresh() computes.
+struct Window { std::string primary, cancel, order; };
+Window refreshWindow() {
+    cr::previewEnter();
+    Window w;
+    w.primary = cr::previewPrimaryLabel();
+    w.cancel = cr::previewCancelLabel();
+    w.order = cr::previewOrderLabel();
+    return w;
+}
+}
+
+TEST_CASE("S24 dialog: a random company with no deployable mech but available pilots and variants is recovered when the window opens") {
+    SCENARIO_WORLD();
+    cr::previewNotice().clear();
+    REQUIRE(data.career.start("Depleted Company", data.getCBills(), cr::Order::random));
+    H::hideAllVariants(true);    // the company reaches the board with nothing to build a lance from ...
+    CHECK_FALSE(boardEntry(data));
+    H::hideAllVariants(false);   // ... then a chassis is available again: the grant is owed, nobody has asked for it yet
+    REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
+    CHECK(data.careerOffers().empty());   // the very state that hid PICK
+    const Window w = refreshWindow();
+    CHECK(cr::rosterDeployable(data.careerRoster()));   // board entry ran before the offers were worked out
+    CHECK(w.primary == "PICK");                          // so the button the player needs is shown
+    CHECK_FALSE(data.careerOffers().empty());
+}
+
+TEST_CASE("S25 dialog: the settings selector starts a random company, and a campaign one by default") {
+    SCENARIO_WORLD();
+    cr::previewOrder() = cr::Order::campaign;
+    REQUIRE(data.career.phase == cr::Phase::inactive);
+    CHECK(refreshWindow().order == "ORDER: CAMPAIGN");
+    CHECK(cr::previewPrimary(rules) == cr::Action::none);
+    CHECK(data.career.order == cr::Order::campaign);
+    REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
+    cr::previewOrderPress();
+    CHECK(refreshWindow().order == "ORDER: RANDOM");
+    CHECK(cr::previewPrimary(rules) == cr::Action::none);
+    CHECK(data.career.phase == cr::Phase::board);
+    CHECK(data.career.order == cr::Order::random);   // the player-facing action carried the selection
+    CHECK(refreshWindow().order.empty());            // no selector once a company exists
+    cr::previewOrderPress();
+    CHECK(cr::previewOrder() == cr::Order::random);  // a press with a company changes nothing
+    cr::previewOrder() = cr::Order::campaign;
+}
+
+TEST_CASE("S26 dialog: a frozen contract whose launch is refused is dropped by CANCEL and the board is offered again") {
+    SCENARIO_WORLD();
+    REQUIRE(startCompany(data, cr::Order::random).empty());
+    CHECK(refreshWindow().cancel.empty());            // nothing frozen yet: no CANCEL
+    REQUIRE(acceptContract(data, firstOffer(data)).empty());
+    CHECK(refreshWindow().cancel == "CANCEL");
+    // the frozen contract names the opening mission, which a random company never launches: LAUNCH is refused for good
+    data.career.contract->source.mission = std::string(cr::openingMission);
+    CHECK(cr::previewPrimary(rules) == cr::Action::none);
+    CHECK(data.career.phase == cr::Phase::ready);
+    CHECK_FALSE(cr::previewNotice().empty());
+    cr::previewCancelPress();
+    CHECK(data.career.phase == cr::Phase::board);
+    CHECK_FALSE(data.career.contract.has_value());
+    const Window w = refreshWindow();
+    CHECK(w.cancel.empty());
+    CHECK(w.primary == "PICK");
+    quitAndLoad(data);                                // the cancel was saved
+    CHECK(data.career.phase == cr::Phase::board);
+}
+
+TEST_CASE("S27 fresh process, preview off: a loaded active career reaches the hub window with its buttons") {
+    SCENARIO_WORLD();
+    mc2::options::runtimePreferences().careerPreview = false;
+    REQUIRE(startCompany(data, cr::Order::random).empty());
+    REQUIRE(acceptContract(data, firstOffer(data)).empty());
+    quitAndLoad(data);                                // the wipe a fresh process has, then the load
+    CHECK(cr::loadReachesHub());                      // mainmenu opens the dialog on this (openCareerHub), not only previewOpen
+    CHECK(cr::previewEnabled());                      // the window is drawn with the preference off
+    const Window w = refreshWindow();
+    CHECK(w.primary == "LAUNCH");
+    CHECK(w.cancel == "CANCEL");
+}
