@@ -12,7 +12,7 @@ namespace mc2::career {
 // A career already in the save keeps its hub with the preference off: the mission-end debrief runs for it regardless, so its settlement must stay reachable.
 inline bool previewEnabled() { return mc2::options::runtimePreferences().careerPreview || (LogisticsData::instance && LogisticsData::instance->career.active()); }
 // The mission-end settlement window (a career debrief, its save and the return to the menu) is reachable: one predicate for logistics.cpp and the menu.
-inline bool settleReachable() { return mc2::options::runtimePreferences().careerPreview || !mc2::gate::str<"MC2_BOOT_CAREER">().empty(); }
+inline bool settleReachable() { return previewEnabled() || !mc2::gate::str<"MC2_BOOT_CAREER">().empty(); }
 // previewOpen: the player opened the window. previewDrawn: unused by the dialog (kept for suppressMenuUpdate). The menu's update() is suppressed only
 // while the window is really being drawn, so a window that stops being drawn (dialog, context loss, menu exit) can never soft-lock the menu.
 inline bool previewOpen = false;
