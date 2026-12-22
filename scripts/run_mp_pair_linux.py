@@ -16,7 +16,8 @@ import subprocess
 import sys
 import time
 
-from run_mp_loopback_proof import COMPLETE_TICK_CAP, COMPLETE_TIMEOUT, ClientShim, LobbyDriver, arguments, compare_traces, fixture_orders, read_trace
+from run_mp_loopback_proof import (COMPLETE_TICK_CAP, COMPLETE_TIMEOUT, HOOK_GATE, ClientShim, LobbyDriver, arguments, compare_traces,
+                                   fixture_orders, hook_receipt_errors, hook_tags, read_trace)
 from smoke_lib.runner import FORCED_ENV, SOFT_ENV, POPPED_ENV, unregistered_ambient
 
 def _cc_kw(redirected=False):
@@ -81,6 +82,7 @@ def peer_command(args, root, slot):
         (root / "lobby.script").write_text("wait 180\n", encoding="utf-8")
     else:
         argv.append("--headless")
+    hook_tags(env)
     return argv, env
 
 
@@ -723,6 +725,9 @@ def evaluate_run(args, peers, codes, ticks, receipt):
             errors.append("fault shutdown was not independent within 20 seconds")
     if args.loss and not receipt["faults"]["dropped"]:
         errors.append("loss injection did not drop a datagram")
+    if os.environ.get(HOOK_GATE):
+        hook_errors, result["watch_hook"] = hook_receipt_errors(peers, os.environ[HOOK_GATE])
+        errors.extend(hook_errors)
     result.update(result="FAIL" if errors else "PASS", first_failing_line=errors[0] if errors else None)
     return result
 
