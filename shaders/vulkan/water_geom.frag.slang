@@ -986,7 +986,7 @@ void main([[vk::location(0)]] float4 Color,
             swell = atSwell(WorldPos.xy, time, F.hazeHorizon.w, place.reef, footprint);
             float reach = place.open * lerp(1.0, 0.16, place.lagoon) * smoothstep(0.0, 14.0, shoreDepth);   // calm behind the reef and on the beach
             swell.slope *= reach; swell.crest *= reach; swell.power *= place.open;
-            waveSlope = waveSlope * lerp(1.0, 0.62, place.lagoon) + swell.slope;
+            waveSlope = waveSlope * (lerp(1.0, 0.62, place.lagoon) + 0.9 * swell.crest) + swell.slope;   // the wind ripples stand steeper on a crest
         }
         if (wv != 5)
         if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec), wv >= 3, swellClock) * openAmt;
@@ -1016,7 +1016,9 @@ void main([[vk::location(0)]] float4 Color,
         if (atoll) {
             // The swell breaks on the reef and on the shelf edge of an open coast.
             float shelf = smoothstep(5.0, 12.0, shoreDepth) * (1.0 - smoothstep(22.0, 40.0, shoreDepth)) * smoothstep(0.25, 0.6, place.open);
-            float2 reefFoam = atBreak(WorldPos.xy, time, swell, max(place.surf, 0.8 * shelf) * smoothstep(0.05, 0.4, place.open));
+            // Far out only the largest ones spill a little at the top.
+            float top = 0.60 * smoothstep(0.55, 0.95, swell.power) * min(F.hazeHorizon.w, 2.0) * (1.0 - place.lagoon) * smoothstep(0.5, 0.7, gs_noise2(WorldPos.xy / 520.0 + 9.0 * swell.n));
+            float2 reefFoam = atBreak(WorldPos.xy, time, swell, max(max(place.surf, 0.8 * shelf) * smoothstep(0.05, 0.4, place.open), top));
             cover = max(cover * lerp(1.0, 0.55, place.lagoon), reefFoam.x); surfFresh = max(surfFresh * lerp(1.0, 0.55, place.lagoon), reefFoam.y);
         }
         float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, realCoast, time);
@@ -1083,7 +1085,7 @@ void main([[vk::location(0)]] float4 Color,
             // An open coast keeps a narrow pale shelf of the same sand; its edge is uneven because the noise of the floor shifts it.
             float shelf = 1.0 - smoothstep(16.0, 46.0, cd * lerp(0.75, 1.35, gs_noise2(WorldPos.xy / 240.0 + 6.0)));
             bed.w = lerp(110.0, bed.w, max(place.lagoon, shelf));       // up the outer slope the sea turns from deep blue to turquoise by its depth
-            bedCover = smoothstep(1.5, 9.0, cd) * smoothstep(0.0, 0.25, max(place.lagoon, 0.8 * shelf));
+            bedCover = smoothstep(0.5, 5.0, cd) * smoothstep(0.0, 0.25, max(place.lagoon, 0.8 * shelf));
             float ad = lerp(cd, min(cd, bed.w), bedCover);
             waterCol = lerp(AT_SHELF, AT_DEEP, smoothstep(6.0, 85.0, ad)) * (1.0 - exp(-AT_K * ad * path));
             waterCol += bed.rgb * exp(-AT_K * ad * path) * bedCover;
@@ -1143,9 +1145,6 @@ void main([[vk::location(0)]] float4 Color,
     if (wv == 5) {   // the ripples show as small soft light and dark flanks, no crest lines
         float2 skySide = normalize(uEnv.sunDirLive.xy + float2(1e-4, 0.0));
         col *= 1.0 + clamp(-2.6 * dot(waveSlope - swell.slope, skySide), -0.22, 0.22);
-        // A swell shows as one broad light and one broad dark flank: the side toward the sun is lighter, the side toward the eye lets one look down
-        // into the dark sea, the side away from it mirrors the bright sky low over the horizon.
-        if (atoll) col *= 1.0 + clamp(dot(swell.slope, 3.4 * normalize(vdir.xy + float2(1e-4, 0.0)) - 2.0 * skySide), -0.42, 0.6);
     }
     //PORT-END:waterBaseColor
     // A shallow wash rolls toward the coast and recedes in the SAME water draw.
@@ -1337,6 +1336,9 @@ void main([[vk::location(0)]] float4 Color,
         reflAmount=totalMix;
         //PORT-END:waterReflMix
     }
+    // A swell shows as one broad light and one broad dark flank: the side toward the sun is lighter, the side toward the eye lets one look down
+    // into the dark sea, the side away from it mirrors the bright sky low over the horizon.
+    if (atoll) col *= 1.0 + clamp(dot(swell.slope, 3.4 * normalize(vdir.xy + float2(1e-4, 0.0)) - 1.6 * normalize(uEnv.sunDirLive.xy + float2(1e-4, 0.0))), -0.42, 0.55);
 
     // WATER-WAVES-GLINT: sun (moon at night, half strength) specular on the wave normal, after the reflection mix so
     // the glints sit on top of the reflected sky. The sun altitude takes the shadow clamp (mc2_10 authors a horizon sun),
