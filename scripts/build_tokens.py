@@ -145,14 +145,16 @@ def _lock_file(path):
 @contextmanager
 def _queue_lock(directory):
     # Only ticket registration, admission and snapshots are serialized, never a build.
-    fh = _lock_file(Path(directory) / "queue.lock")
-    while fh is None:
-        time.sleep(0.01)
+    import console_child
+    with console_child.hold_priority():   # a merge build takes the same lock: its holder is never an idle, starved process
         fh = _lock_file(Path(directory) / "queue.lock")
-    try:
-        yield
-    finally:
-        fh.close()
+        while fh is None:
+            time.sleep(0.01)
+            fh = _lock_file(Path(directory) / "queue.lock")
+        try:
+            yield
+        finally:
+            fh.close()
 
 
 def _live_tickets(directory):

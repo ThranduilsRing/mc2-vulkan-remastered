@@ -41,6 +41,9 @@ def _git_bash_first():
 
 
 _git_bash_first()
+import console_child  # noqa: E402
+
+console_child.quiet_test_git()   # one process per git call in test repos
 os.environ.setdefault("MC2_LINT_SLOTS_DIR", os.path.join(tempfile.gettempdir(), f"mc2-lint-slots-test-{os.getpid()}"))   # lint tests never share the real host slots
 os.environ["MC2_NO_CPU_PIN"] = "1"
 # A private build-token pool per test process: a test that reaches ninja_build or a harness build queues in a fake pool, never in the lanes' live one.
@@ -137,6 +140,17 @@ def _tests_build_in_temp_roots(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _same_child_priority_in_every_board(monkeypatch):
+    """A lane board runs at idle priority and a merge board below normal; children take their parent's class (console_child.child_class). A test
+    that checks spawn flags must see the same class in both. test_console_child.py has the real own_class()."""
+    for name in ("console_child", "scripts.console_child"):
+        module = sys.modules.get(name)
+        if module is not None and hasattr(module, "own_class"):
+            monkeypatch.setattr(module, "real_own_class", module.own_class, raising=False)
+            monkeypatch.setattr(module, "own_class", lambda: 0x4000)
+
+
+@pytest.fixture(autouse=True)
 def _box_not_retired_in_tests(monkeypatch):
     """The live A:/Games/mc2-ops/BOX says retired=1 (12-08); the box_run/merge_gate row tests drive a fake box, so they never read it
     (test_box_retired.py reads its own BOX file with the variable removed)."""
@@ -158,7 +172,7 @@ def _no_inherited_gate_flag(monkeypatch):
     # 12-17 merge-1217-130726/135328: merge_run runs the contracts board with MC2_BOX_MERGE=1, which put test_box_enforce /
     # test_build_tokens in merge mode (-j16, a merge ticket, a smaller elastic burst): 4 "flakes" on every merge board, green alone.
     # A test that wants a merge/grant/warm role sets it itself.
-    for name in ("MC2_BOX_MERGE", "MC2_POOL_GRANT", "_MC2_WARM_BUILD", "MC2_ELASTIC_JOBS"):
+    for name in ("MC2_BOX_MERGE", "MC2_MERGE_PRIORITY", "MC2_POOL_GRANT", "_MC2_WARM_BUILD", "MC2_ELASTIC_JOBS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MC2_NO_RECEIPT_CHECK", "1")   # batch tests drive lane_merge without a precheck receipt (R2)
 

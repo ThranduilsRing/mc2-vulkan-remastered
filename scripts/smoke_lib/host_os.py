@@ -234,13 +234,49 @@ def _norm(p: str) -> str:
 from contextlib import contextmanager
 
 
+def _console_child():
+    """scripts/console_child.py, or None where only smoke_lib was copied (a farm host)."""
+    scripts = str(Path(__file__).resolve().parents[1])
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    try:
+        import console_child
+        return console_child
+    except ImportError:
+        return None
+
+
+def keep_priority(on: bool) -> None:
+    """From keep_priority(True) to keep_priority(False) this process is not idle: a merge window waits for what it holds."""
+    cc = _console_child()
+    if cc:
+        (cc.take_hold if on else cc.drop_hold)()
+
+
+@contextmanager
+def _hold_priority():
+    keep_priority(True)
+    try:
+        yield
+    finally:
+        keep_priority(False)
+
+
 FILE_LOCK_REPORT_S = 30.0
 FILE_LOCK_BOUND_S = 600.0
 
 
 @contextmanager
 def file_lock(fh, what: str = "queue lock", bound_s: float = FILE_LOCK_BOUND_S):
-    """Exclusive lock on `fh`. While it waits (Windows) it prints a bounded_wait countdown line every 30 s and raises TimeoutError after `bound_s`."""
+    """Exclusive lock on `fh`. While it waits (Windows) it prints a bounded_wait countdown line every 30 s and raises TimeoutError after `bound_s`.
+    The holder is never Idle (console_child.hold_priority): a merge window takes the same locks."""
+    with _hold_priority():
+        with _file_lock(fh, what, bound_s):
+            yield
+
+
+@contextmanager
+def _file_lock(fh, what: str, bound_s: float):
     if sys.platform == "win32":
         import msvcrt
         try:

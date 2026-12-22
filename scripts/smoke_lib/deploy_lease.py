@@ -218,16 +218,17 @@ def _registry_lock():
     deadline = time.monotonic() + _LOCK_WAIT_SECS
     # Keep this inode: closing the handle releases the OS lock even on a crash.
     # Unlinking a lock file lets a waiter lock a different inode concurrently.
-    handle = _lock_file(lp)
-    while handle is None:
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"deploy lease registry lock unavailable: {lp}")
-        time.sleep(0.05)
+    with console_child.hold_priority():
         handle = _lock_file(lp)
-    try:
-        yield
-    finally:
-        handle.close()
+        while handle is None:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"deploy lease registry lock unavailable: {lp}")
+            time.sleep(0.05)
+            handle = _lock_file(lp)
+        try:
+            yield
+        finally:
+            handle.close()
 
 
 # ── Owner identity ─────────────────────────────────────────────────────────────

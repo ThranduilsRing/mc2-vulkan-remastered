@@ -768,6 +768,7 @@ def _ab_cleanup(ctx: Ctx, log, wt: Path, ainst: Path, made_wt: bool) -> None:
         shutil.rmtree(ainst, ignore_errors=True)
         log.write(f"[pc_run] ab cleanup: removed {ainst}\n".encode())
     if made_wt and (wt / ".git").exists():
+        console_child.drop_links(wt)   # git and rmtree must never empty a folder a link in the tree points at
         run_cmd(["git", "-C", str(ctx.repo), "worktree", "remove", "--force", str(wt)], ctx, log, 600)
         shutil.rmtree(wt, ignore_errors=True)
         log.write(f"[pc_run] ab cleanup: removed worktree {wt}\n".encode())

@@ -187,6 +187,11 @@ def supervise(path, run_id=None):
     rc = 127
     try:
         flags = (CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
+        if os.name == "nt":   # a job is lane or helper work: idle, below normal inside a merge window (smoke_lib/lane_pin.py)
+            _scripts_on_path()
+            from smoke_lib import lane_pin
+            if lane_pin.enabled():
+                lane_pin.set_class()
         with open(st["log"], "ab") as out:
             _scripts_on_path()
             import console_child

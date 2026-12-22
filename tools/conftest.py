@@ -6,8 +6,13 @@ is using that takes the mouse from them (owner incident 2026-10-10). MC2_CURSOR_
 smoke_lib.win_input issue no win32 call of any kind.
 """
 import os
+import sys
 import tempfile
 
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import console_child  # noqa: E402
+
+console_child.quiet_test_git()   # one process per git call in test repos
 os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
 os.environ["MC2_BUILD_LEDGER"] = "0"   # tests never append to the real state/build-ledger.csv (scripts/build_ledger.py)
 os.environ["MC2_NO_CPU_PIN"] = "1"   # lane_merge children never re-pin the test runner's CPUs (same as scripts/tests/conftest.py)

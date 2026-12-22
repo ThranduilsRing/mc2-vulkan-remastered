@@ -652,7 +652,7 @@ def blob_lock(cache_root, wait=COOK_LOCK_WAIT):
     Without it a collector sees a freshly published blob at one link and deletes it before the publisher links it (Astra #24)."""
     locks = Path(cache_root) / "locks"
     locks.mkdir(parents=True, exist_ok=True)
-    with _BLOB_THREAD_LOCK:
+    with _BLOB_THREAD_LOCK, console_child.hold_priority():   # a merge deploy waits for the same lock
         fd = os.open(locks / "blobs.lock", os.O_CREAT | os.O_RDWR)
         try:
             deadline = time.monotonic() + wait
@@ -936,7 +936,7 @@ def _finish_keyed(manifest, tool, cooker, kit, kit_rel, hashes, models, model_sh
                 shutil.copyfile(path, detached)
                 os.replace(detached, path)
         jobs = jobs_limit()
-        with ThreadPoolExecutor(max_workers=jobs) as pool:
+        with console_child.hold_priority(), ThreadPoolExecutor(max_workers=jobs) as pool:   # a merge deploy waits for the same per-model locks
             rows.update((g, r) for g, r in pool.map(cook_model, todo.items()) if r is not None)
         # The native recipe cache keeps only the newest model-*.mci by mtime and a write sweeps older entries, so a later
         # model's cook can evict a recipe an earlier model just produced. The shared cache holds every cooked recipe:

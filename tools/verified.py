@@ -86,6 +86,13 @@ def read_ledger(path: Path) -> dict[str, Any]:
 @contextmanager
 def ledger_lock(path: Path, timeout: float = 30):
     """A persistent lock inode protects the entire read/merge/replace transaction."""
+    with console_child.hold_priority():   # merges take it too: the holder is never idle
+        with _ledger_lock(path, timeout):
+            yield
+
+
+@contextmanager
+def _ledger_lock(path: Path, timeout: float):
     path.parent.mkdir(parents=True, exist_ok=True)
     # Windows permits locking beyond EOF. Never initialize the byte before
     # locking: another writer may already own it when a buffered write flushes.
