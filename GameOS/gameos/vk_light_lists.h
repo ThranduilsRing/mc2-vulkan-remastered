@@ -2,6 +2,7 @@
 #include "vk_compute_pipeline.h"
 #include "vulkan_context.h"
 #include "gos_terrain_lighting.h"
+#include "light_pool_culling.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -61,7 +62,7 @@ public:
             float hi[2]{-lo[0], -lo[1]};
             for (uint32_t i = 0; i < count; ++i) {
                 const auto& l = lights[i];
-                if (!l.lightType || !(l.farDistance > 0)) continue;
+                if (!l.lightType || !(l.farDistance > 0) || gos_terrain_lighting::GridLightParked(l)) continue;
                 const float radius = l.farDistance * (l._pad1 > 0.5f && moverScale < 0.999f ? (std::max)(moverScale, 0.05f) : 1.0f);
                 for (unsigned a = 0; a < 2; ++a) {
                     lo[a] = (std::min)(lo[a], l.position[a] - radius);
@@ -81,7 +82,7 @@ public:
             uint32_t entries = 0;
             for (uint32_t i = 0; i < count; ++i) {
                 const auto& l = lights[i];
-                if (!l.lightType || !(l.farDistance > 0)) continue;
+                if (!l.lightType || !(l.farDistance > 0) || gos_terrain_lighting::GridLightParked(l)) continue;
                 const float r = l.farDistance * 1.001f + 0.01f;
                 uint32_t span[2];
                 for (unsigned a = 0; a < 2; ++a) {

@@ -285,6 +285,13 @@ bool stage_light_pool(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     return lp[0] && lp[1] && lp[2];
 }
 
+// Battle-bench light_grid row: due for a finite, positive cell width that moved more than 1.5 times since the
+// last row, or for the first one. A grid stage() never built has minInv[2] == 0: a width of inf, which JSON cannot carry.
+static bool light_grid_row_due(float cell, float lastCell) {
+    if (!(cell > 0.0f && cell < 1.0e30f)) return false;   // NaN-safe
+    return lastCell == 0.0f || cell > lastCell * 1.5f || lastCell > cell * 1.5f;
+}
+
 // Fill one TerrainFrameUBO slot from the frame feed + one patch record (shared MVP /
 // lighting / shadow knobs; per-patch blockOrigin/lod fields). Factored out of
 // mc2_vk_terrain_island_run for VK-PARITY-OVERLAY-1 reuse (the overlay pass fills slot 0).
@@ -868,6 +875,22 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     int32_t vkGridDim    = feed.lightGridDim;
     mc2vk::FrameAlloc lpSpans[3];
     if (!uboSpan || !stage_light_pool(s, feed, vkPoolLights, vkGridDim, lpSpans)) { setFallback("frame_ring_alloc_failed"); return 0; }
+    // With the gate on, vkGridDim == kDim means stage() built the GPU grid this frame; with it off, it is the CPU grid's dim and minInv is stale or 0.
+    if (!target && mc2::battlebench::output && vkGridDim == mc2vk::LightLists::kDim && mc2::gate::get<"MC2_LIGHT_GRID">()) {
+        static float lastCell = 0.0f;
+        const float cell = 1.0f / s->lightLists.minInv[2];
+        if (light_grid_row_due(cell, lastCell)) {
+            char line[160];
+            const int len = std::snprintf(line, sizeof line,
+                "{\"type\":\"light_grid\",\"frame\":%llu,\"cell\":%.9g,\"lights\":%d}\n",
+                static_cast<unsigned long long>(mc2::battlebench::frame), cell, vkPoolLights);
+            if (len > 0 && len < static_cast<int>(sizeof line)) {
+                std::fputs(line, mc2::battlebench::output);
+                lastCell = cell;
+            }
+        }
+    }
+
 
     // VK-TERRAIN-FENCE-DEFER-1 (water-pilot template): begin the shared-slot frame
     // BEFORE the per-frame UBO staging. The slot-fence wait inside beginFrame IS the

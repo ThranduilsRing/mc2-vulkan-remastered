@@ -10,6 +10,7 @@
 #include <mutex>   // vk_frame_ring.h (included inside the anonymous namespace below) needs it already declared
 #include <vector>
 #include "../../GameOS/gameos/gos_terrain_lighting.h"
+#include "../../GameOS/gameos/light_pool_culling.h"
 #include "../../mclib/mc2fmt.h"   // the sliced stage() logs through mc2::fmt (LG12a)
 
 namespace {
@@ -182,4 +183,88 @@ TEST_CASE("LightLists/failures cache same-frame attempts and back off with bound
         CHECK(island.lightLists.stage(mc2vk::ctx, lights.data(), 4096, 1, spans, failure));
         CHECK(mc2vk::ctx.allocations == allocations);
     }
+}
+
+TEST_CASE("LightLists/parked lamps do not stretch the grid or index pool") {
+    mc2vk::ctx = {};
+    failPipeline = failDescriptors = false;
+    std::array<gos_terrain_lighting::GpuTerrainLight, 3> lights{};
+    for (auto& l : lights) { l.lightType = 1; l.farDistance = 100; }
+    lights[0].position[0] = 500;
+    lights[1].position[0] = 99000; // A real light near the supported map edge.
+    lights[1].position[1] = 1000;
+    for (auto& v : lights[2].position) v = -999999;
+    mc2vk::LightLists grid;
+    mc2vk::FrameAlloc spans[3];
+    const char* failure = nullptr;
+    REQUIRE(grid.stage(mc2vk::ctx, lights.data(), 2, 1, spans, failure));
+    const std::array<float, 4> baseline{grid.minInv[0], grid.minInv[1], grid.minInv[2], grid.minInv[3]};
+    const auto words = grid.poolWords_;
+    ++mc2vk::ctx.frame;
+    REQUIRE(grid.stage(mc2vk::ctx, lights.data(), 3, 1, spans, failure));
+    CHECK(1.0f / grid.minInv[2] == 1.0f / baseline[2]);
+    for (unsigned a = 0; a < 4; ++a) CHECK(grid.minInv[a] == baseline[a]);
+    CHECK(grid.poolWords_ == words);
+    CHECK(std::memcmp(spans[0].ptr, lights.data(), sizeof lights) == 0);
+    for (unsigned a = 0; a < 2; ++a) {
+        CHECK(grid.minInv[a] <= lights[1].position[a] - lights[1].farDistance);
+        CHECK(grid.minInv[a] + 64 / grid.minInv[a + 2] >= lights[1].position[a] + lights[1].farDistance);
+    }
+    // Mirror light_lists.comp.slang's prism test: the copied parked lamp
+    // contributes no indices, so excluding it from capacity is safe.
+    for (unsigned cell = 0; cell < 64 * 64; ++cell) {
+        float distance2 = 0;
+        for (unsigned a = 0; a < 2; ++a) {
+            const float lo = grid.minInv[a] + (a ? cell / 64 : cell % 64) / grid.minInv[a + 2];
+            const float hi = lo + 1 / grid.minInv[a + 2];
+            const float delta = lights[2].position[a] - std::clamp(lights[2].position[a], lo, hi);
+            distance2 += delta * delta;
+        }
+        const float r = lights[2].farDistance * 1.00001f;
+        CHECK(distance2 > r * r);
+    }
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        lights[2].position[0] = lights[2].position[1] = lights[2].position[2] = 0;
+        lights[2].position[axis] = std::numeric_limits<float>::quiet_NaN();
+        ++mc2vk::ctx.frame;
+        REQUIRE(grid.stage(mc2vk::ctx, lights.data(), 3, 1, spans, failure));
+        CHECK(grid.poolWords_ == words);
+        for (unsigned a = 0; a < 4; ++a) CHECK(grid.minInv[a] == baseline[a]);
+    }
+}
+
+TEST_CASE("LightLists/empty and all parked pools retain a finite grid and cursor") {
+    mc2vk::ctx = {};
+    failPipeline = failDescriptors = false;
+    gos_terrain_lighting::GpuTerrainLight parked{};
+    parked.lightType = 1; parked.farDistance = 100;
+    for (auto& v : parked.position) v = -999999;
+    for (uint32_t count : {0u, 1u}) {
+        mc2vk::LightLists grid;
+        mc2vk::FrameAlloc spans[3];
+        const char* failure = nullptr;
+        REQUIRE(grid.stage(mc2vk::ctx, &parked, count, 1, spans, failure));
+        for (unsigned a = 0; a < 2; ++a) {
+            CHECK(grid.minInv[a] == -1.0f);
+            CHECK(1.0f / grid.minInv[a + 2] == 2.0f / 64);
+        }
+        CHECK(grid.poolWords_ == 1);
+        REQUIRE(spans[2].bytes->size() == sizeof(uint32_t));
+        CHECK(*static_cast<const uint32_t*>(spans[2].ptr) == 1);
+    }
+}
+
+TEST_CASE("LightLists/bench light_grid row needs a staged, finite cell width") {
+    // MC2_LIGHT_GRID=0 never calls stage(): minInv[2] stays 0 and the width is inf; a NaN width is no row either.
+    mc2vk::LightLists unstaged;
+    const float inf = 1.0f / unstaged.minInv[2];
+    for (float last : {0.0f, 240.0f}) {
+        CHECK_FALSE(light_grid_row_due(inf, last));
+        CHECK_FALSE(light_grid_row_due(std::numeric_limits<float>::quiet_NaN(), last));
+        CHECK_FALSE(light_grid_row_due(0.0f, last));
+    }
+    CHECK(light_grid_row_due(240.0f, 0.0f));
+    CHECK_FALSE(light_grid_row_due(350.0f, 240.0f));
+    CHECK(light_grid_row_due(15000.0f, 240.0f));
+    CHECK(light_grid_row_due(240.0f, 15000.0f));
 }
