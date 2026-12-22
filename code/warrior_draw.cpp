@@ -22,6 +22,7 @@ void MechWarrior::extractHudPaths(mc2::render_view::HudMover& row)
     }
     for (int i = 0; i < numTacOrdersQueued; ++i) {
         row.waypoints.push_back(tacOrderQueue[i].point);
+        if (queueMarkers[i]) queueMarkers[i]->captureDrawRecord();
         row.waypointMarkers.push_back(queueMarkers[i]);
         if (row.overviewPath.size() < 64) row.overviewPath.push_back(tacOrderQueue[i].point);
     }
