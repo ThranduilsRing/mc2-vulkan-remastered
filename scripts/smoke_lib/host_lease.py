@@ -100,6 +100,8 @@ MERGE_IDLE_TTL_S = 1200.0                # merge holders get at most 20 idle min
 # Nothing is killed: the record goes, the lane's engine finishes (a loaded GPU is a WARN for gate timing, owner 12-17 11:49). The owner's
 # game takes no lease record, so it is never broken here (it stays a foreign engine).
 HOG_S = float(os.environ.get("MC2_HOST_LEASE_HOG_S") or 180)
+LANE_GROUP = "lane-"      # tag of a lane's games in one hold (tools/pc_run.py CardGroup)
+GROUP_START_S = 120.0     # such a hold starts no further game once it is this old
 
 
 def cores_per_slot() -> int:
@@ -1989,9 +1991,12 @@ def _beat(path: Path, rec: dict, log: Callable[[str], None]) -> bool:
 def _hog(rec: Optional[dict], now: float) -> bool:
     """A plain lane lease held past HOG_S with no heartbeat in that time (GUARD lease-hog). Batches, exclusive (timing) holds, merge/gate
     holders and the legacy guard are never hogs here: they have their own bounds. A merge row says so in its record (`merge`): on 12-21 23:51 the
-    gate broke the lease of its own window's save row."""
-    if not rec or rec.get("batch") or rec.get("exclusive") or rec.get("legacy_guard") or rec.get("merge"):
+    gate broke the lease of its own window's save row. A lane's group of games (LANE_GROUP) is a batch, but a lane's: the merge waits until its last
+    game may have run HOG_S. Its holder process heartbeats whatever the game does, so its age counts."""
+    if not rec or rec.get("exclusive") or rec.get("legacy_guard") or rec.get("merge"):
         return False
+    if rec.get("batch"):
+        return str(rec["batch"]).startswith(LANE_GROUP) and _age(rec, "since", 0.0, now) > GROUP_START_S + HOG_S
     tag = _holder_tag(rec).lower()
     if tag.startswith(("merge", "gate")) or "merge_gate" in " ".join(map(str, rec.get("argv") or [])):
         return False
@@ -2028,10 +2033,11 @@ def _break_hogs(live, log):
     for p, rec in live:
         cur = _read(p)
         if cur and _hog(cur, now):
-            detail = f"merge gate pid {os.getpid()} broke the host game lease of {_describe(cur)} (held > {HOG_S:.0f} s, no heartbeat)"
+            limit = f"{GROUP_START_S + HOG_S:.0f} s" if cur.get("batch") else f"{HOG_S:.0f} s without a heartbeat"
+            detail = f"merge gate pid {os.getpid()} broke the host game lease of {_describe(cur)} (held > {limit})"
             log(f"[host-lease] LEASE_HOG: {detail}")
-            _note_taken(cur, f"the merge took it (pid {os.getpid()}) after {_age(cur, 'since', 0.0, now):.0f} s without a heartbeat; a lane has it "
-                             f"for {HOG_S:.0f} s at most while a merge waits", game=_plays(cur), hog=True)
+            _note_taken(cur, f"the merge took it (pid {os.getpid()}) after {_age(cur, 'since', 0.0, now):.0f} s; a lane has it for {limit} at most "
+                             "while a merge waits", game=_plays(cur), hog=True)
             _remove_records([(p, cur)])
             lease_hog_alarm(detail)
             continue

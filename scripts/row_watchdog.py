@@ -94,7 +94,7 @@ def lease_waiting(pid: int) -> bool:
 def token_waiting(pid: int) -> bool:
     """A process of `pid`'s tree is queued for host build tokens, or ("demand") for a build tree another build holds. build_tokens prints that every
     30 s, but check-contracts keeps each row's output to itself: a contracts run whose last row was queued died as a HANG (pc_run of e8e38b3f, 12-21
-    23:45). build_tokens ends the wait after 20 min, the tree lock after 30."""
+    23:45). build_tokens ends the wait after 20 min, the tree lock after 50."""
     queued = set()
     for path in Path(os.environ.get("MC2_BUILD_TOKEN_DIR") or _TOKEN_DIR).glob("ticket-*.lock"):
         try:
