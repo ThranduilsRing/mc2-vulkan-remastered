@@ -8,6 +8,9 @@
 #include "mapdata.h"
 #include "team.h"
 #include "gvehicl.h"
+#include "gate.h"
+#include "weaponfx.h"
+#include <algorithm>
 #include "quad.h"
 #include "move_internal.h"
 #include "mover_internal.h"
@@ -315,6 +318,8 @@ TEST_CASE("ObjectiveObservation/replay preserves causes; decoded frames emit onc
 
 
 namespace {
+// Bare pose for the gate fixtures: Mover::setPosition needs the trigger-area manager, which this world does not build.
+template <class T> void place972(T& obj, glm::vec3 p) { static_cast<GameObject&>(obj).GameObject::setPosition(p, false); }
 struct SavedGlobals {
     std::vector<std::function<void()>> restorers;
     template<class T> void keep(T& value) {
@@ -361,6 +366,19 @@ struct MovingMech : BattleMech {
 };
 struct MovingPilot : MechWarrior {
     void deferTactics() { movementUpdate = scenarioTime + 1000.0f; }
+    void attackGround(const glm::vec3& point) {
+        clearMoveOrders();
+        curTacOrder.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_ATTACK_POINT);
+        curTacOrder.attackParams.method = ATTACKMETHOD_RANGED;
+        curTacOrder.attackParams.pursue = true;
+        curTacOrder.attackParams.tactic = TACTIC_STOP_AND_FIRE;
+        curTacOrder.moveParams.keepMoving = false;
+        setAttackTargetPoint(point);
+        weaponsStatusResult = 0;
+        weaponsStatus[0] = WEAPON_STATUS_NOT_READY;
+        movementUpdate = scenarioTime;
+    }
+
     void activate() {
         teamId = 0;
         brainUpdate = combatUpdate = movementUpdate = scenarioTime + 1000.0f;
@@ -1499,4 +1517,165 @@ TEST_CASE("PathWorkProduction/empty and zero expansion requests reset each updat
     queue.update();
     CHECK(MovePathManager::numPaths == 0);
     CHECK(MovePathManager_getFrameCounter() == frame + 4);
+}
+
+
+TEST_CASE("State972/ground attack with no move goal requests a path only for a hidden point") {
+    struct PointVehicle : GroundVehicle {
+        bool visible = false;
+        int pointQueries = 0, objectQueries = 0;
+        glm::vec3 queried{0};
+        bool lineOfSight(glm::vec3 point) override {
+            ++pointQueries; queried = point; return visible;
+        }
+        bool lineOfSight(GameObjectPtr target, float = 0) override {
+            ++objectQueries; return target && visible;
+        }
+        float getOrderedFireRange(long* = nullptr) override { return 0.0f; }
+        void attach(MechWarrior& warrior) {
+            pilot = &warrior; watchID = 1; teamId = 0; pathLocks = false;
+            numWeapons = 1; attackRange = FIRERANGE_OPTIMAL;
+        }
+        ~PointVehicle() { pilot = nullptr; }
+    };
+    for (bool visible : {true, false}) {
+        MovementWorld world;
+        world.provisionPaths();
+        PointVehicle vehicle;
+        vehicle.attach(*world.pilot);
+        glm::vec3 start = world.point(40);
+        vehicle.setPosition(start);
+        vehicle.visible = visible;
+        world.objects->entries[1] = &vehicle;
+        world.pilot->setVehicle(&vehicle);
+        const auto point = world.point(42);
+        world.pilot->attackGround(point);
+        REQUIRE(world.pilot->getCurrentTarget() == nullptr);
+        REQUIRE(world.pilot->getMoveGoal() == MOVEGOAL_NONE);
+        REQUIRE(world.pilot->getMovePathRequest() == nullptr);
+        CHECK(world.pilot->movementDecisionTree());
+        CHECK(vehicle.pointQueries == 1);
+        CHECK(vehicle.objectQueries == 0);
+        CHECK(vehicle.queried == point);
+        CHECK((world.pilot->getMovePathRequest() != nullptr) == !visible);
+        CHECK(world.pilot->getMoveGoal() == (visible ? MOVEGOAL_NONE : MOVEGOAL_LOCATION));
+        world.queue->remove(world.pilot.get());
+        world.objects->entries[1] = world.mech.get();
+        world.pilot->setVehicle(world.mech.get());
+    }
+}
+
+namespace {
+struct GateMover972 : GroundVehicle {
+    GroundVehicleType type;
+    bool jumping = false;
+    int hits = 0;
+    GateMover972() {
+        teamId = 1; pilot = nullptr; pathLocks = false;
+        type.setExtentRadius(1);
+    }
+    ObjectTypePtr getObjectType() override { return &type; }
+    bool isJumping(glm::vec3* = nullptr) override { return jumping; }
+    long calcHitLocation(GameObjectPtr, long, long, long) override { return 0; }
+    long handleWeaponHit(WeaponShotInfoPtr shot, bool = false) override {
+        CHECK(shot->damage == 250.0f); ++hits; return NO_ERR;
+    }
+};
+struct ClosingAppearance972 : Appearance {
+    long gesture = 3;
+    void setObjectParameters(const glm::vec3&, float, long, long, long) override {}
+    long getCurrentGestureId() override { return gesture; }
+    void setGesture(unsigned long value) override { gesture = value; }
+    bool getInTransition() override { return false; }
+};
+struct Gate972 : Gate {
+    GateType type;
+    float closingDamage = 0;
+    Gate972() {
+        teamId = 0; typeHandle = 1;
+        numSubAreas0 = numSubAreas1 = 0;
+        type.openRadius = 10; type.littleExtent = 10;
+        setFlag(OBJECT_FLAG_JUSTCREATED, false);
+        adoptAppearance(std::make_unique<ClosingAppearance972>());
+    }
+    ~Gate972() { releaseAppearance(); }
+    ObjectTypePtr getObjectType() override { return &type; }
+    long handleWeaponHit(WeaponShotInfoPtr shot, bool = false) override {
+        closingDamage += shot->damage;
+        return Gate::handleWeaponHit(shot, false);
+    }
+};
+}
+
+TEST_CASE("State972/gate keeps the nearest living grounded collider in every order") {
+    MovementWorld world;
+    Gate972 gate;
+    place972(gate, world.point(40));
+    std::array<GateMover972, 3> movers;
+    for (size_t i = 0; i != movers.size(); ++i)
+        place972(movers[i], gate.getPosition() + glm::vec3(2.0f + 2.0f * i, 0, 0));
+    std::array<int, 3> order{0, 1, 2};
+    do {
+        gate.closestObject = nullptr;
+        for (int index : order) gate.type.handleCollision(&gate, &movers[index]);
+        CHECK(gate.closestObject == &movers[0]);
+    } while (std::next_permutation(order.begin(), order.end()));
+    // Equal XY distance retains collision order, independent of altitude.
+    place972(movers[1], gate.getPosition() + glm::vec3(-2, 0, 500));
+    gate.closestObject = &movers[0];
+    gate.type.handleCollision(&gate, &movers[1]);
+    CHECK(gate.closestObject == &movers[0]);
+    place972(movers[1], gate.getPosition() + glm::vec3(4, 0, 0));
+    for (long status : {OBJECT_STATUS_DISABLED, OBJECT_STATUS_DESTROYED}) {
+        movers[0].setStatus(status, true);
+        gate.closestObject = &movers[0];
+        gate.type.handleCollision(&gate, &movers[1]);
+        CHECK(gate.closestObject == &movers[1]);
+        gate.type.handleCollision(&gate, &movers[0]);
+        CHECK(gate.closestObject == &movers[1]);
+        movers[0].setStatus(OBJECT_STATUS_NORMAL, true);
+    }
+    movers[0].jumping = true;
+    gate.closestObject = &movers[0];
+    gate.type.handleCollision(&gate, &movers[1]);
+    CHECK(gate.closestObject == &movers[1]);
+    gate.type.handleCollision(&gate, &movers[0]);
+    CHECK(gate.closestObject == &movers[1]);
+}
+
+TEST_CASE("State972/gate consumes the previous collision winner before clearing it") {
+    MovementWorld world;
+    world.saved.keep(turn); world.saved.keep(Team::home); world.saved.keep(MPlayer);
+    world.saved.keep(weaponEffects);
+    WeaponEffects effects; // no visual explosion resource in this CPU fixture
+    weaponEffects = &effects;
+    MPlayer = nullptr;
+    turn = 1; // no terrain footprint writes needed for this closing transition
+    RouteTeam team;
+    Team::home = &team;
+    Gate972 gate;
+    place972(gate, world.point(40));
+    // placed before the type table swap: Mover::setPosition looks its own type up
+    GateMover972 nearer, farther;
+    place972(nearer, gate.getPosition() + glm::vec3(2, 0, 0));
+    place972(farther, gate.getPosition() + glm::vec3(20, 0, 0));
+    ObjectTypeManager types;
+    types.numObjectTypes = 2;
+    types.tableStore = {nullptr, &gate.type};
+    types.table = types.tableStore.data();
+    world.objects->objTypeManager = &types;
+    gate.type.handleCollision(&gate, &nearer);
+    gate.type.handleCollision(&gate, &farther);
+    gate.lockedClose = true;
+    REQUIRE(gate.update());
+    CHECK(nearer.hits == 10);
+    CHECK(farther.hits == 0);
+    CHECK(gate.closingDamage == gate.type.getDamageLvl() + 5);
+    CHECK(gate.isDestroyed());
+    CHECK(gate.closestObject == nullptr);
+    ++turn;
+    gate.update();
+    CHECK(nearer.hits == 10);
+    CHECK(gate.closestObject == nullptr);
+    world.objects->objTypeManager = nullptr;
 }
