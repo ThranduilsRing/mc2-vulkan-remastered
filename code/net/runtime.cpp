@@ -636,6 +636,8 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         try { useMatchData(*session, identity); }
         catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         trace << "SIM_DATA verified=" << digestText(identity.content) << '\n' << std::flush;
+        applyMatchSettings(identity, *session);
+        trace << "SETTINGS difficulty=" << matchDifficulty << " unlimited_ammo=" << matchUnlimitedAmmo << '\n' << std::flush;
 #endif
     }
     std::fprintf(stderr, "Multiplayer: slot=%u mission=%s seed=%u awaiting peer\n", localSlot(), identity.mission.c_str(), seed);

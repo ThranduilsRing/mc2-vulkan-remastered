@@ -74,7 +74,7 @@ def run_cell(name: str, install: Path, out: Path, ticks: int, port: int, timeout
     result["settings_rows"] = {peer: [l for l in t.splitlines() if l.startswith("SETTINGS")] for peer, t in traces.items()}
     result["skip_rows"] = {peer: [l for l in t.splitlines() if l.startswith("SKIP")] for peer, t in traces.items()}
     if name == "skip":
-        steps = {tuple(rows) for rows in result["skip_rows"].values() if rows}
+        steps = {tuple(l for l in rows if l.startswith("SKIP ")) for rows in result["skip_rows"].values()}
         result["skip_agreed_same_step"] = (len(steps) == 1 and all(
             len([l for l in rows if l.startswith("SKIP ")]) == 1 for rows in result["skip_rows"].values()))
     if name == "settings":
