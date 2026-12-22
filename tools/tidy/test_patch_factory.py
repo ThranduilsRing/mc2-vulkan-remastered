@@ -125,3 +125,24 @@ def test_batch_branch_gets_one_commit_per_file(wt):
 def test_never_touch_prefix_and_file():
     rules = ["code/net/", "code/x.cpp"]
     assert pf.never_touched("code/net/a.cpp", rules) and pf.never_touched("code/x.cpp", rules) and not pf.never_touched("code/netx.cpp", rules)
+
+
+def test_a_second_collect_on_the_same_branch_keeps_the_first_batch(wt):
+    r = pf.evaluate(job(wt), GOOD, wt, same_digest)
+    first = pf.commit_files([(job(wt), r["new"])], "tidy/test", wt)
+    second = pf.commit_files([(job(wt), r["new"] + b"// more\n")], "tidy/test", wt)
+    assert pf.git(["rev-parse", "tidy/test"], wt).stdout.decode().strip() == second
+    assert pf.git(["merge-base", "--is-ancestor", first, "tidy/test"], wt, check=False).returncode == 0
+    assert pf.git(["rev-list", "--count", "HEAD..tidy/test"], wt).stdout.decode().strip() == "2"
+
+
+def test_a_branch_that_does_not_hold_head_stops_with_its_name(wt):
+    r = pf.evaluate(job(wt), GOOD, wt, same_digest)
+    pf.commit_files([(job(wt), r["new"])], "tidy/test", wt)
+    open(os.path.join(wt, PATH), "a").write("// x\n")
+    run(wt, "commit", "-qam", "edit")                        # HEAD moves on; the branch no longer holds it
+    before = pf.git(["rev-parse", "tidy/test"], wt).stdout.decode().strip()
+    with pytest.raises(SystemExit) as e:
+        pf.commit_files([(job(wt), r["new"])], "tidy/test", wt)
+    assert "tidy/test" in str(e.value)
+    assert pf.git(["rev-parse", "tidy/test"], wt).stdout.decode().strip() == before

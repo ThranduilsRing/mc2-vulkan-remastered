@@ -261,6 +261,14 @@ def guard_tu(tu, before, mtime_ns):
         os.utime(path, ns=(mtime_ns, mtime_ns))
 
 
+def put_back(rel, data, mtime_ns):
+    """Write a header's pre-run bytes and mtime back."""
+    path = os.path.join(ROOT, rel)
+    with open(path, "wb") as fh:
+        fh.write(data)
+    os.utime(path, ns=(mtime_ns, mtime_ns))
+
+
 def run_batch(args):
     """One batch. -> (exit code, True when no candidate header is left)."""
     tree_abs = os.path.join(ROOT, args.tree)
@@ -354,7 +362,7 @@ def run_batch(args):
         return 2, False
     kept, rejected = proof.solve()
     for h, why in rejected:
-        rts.restore_file(h, mtimes[h])
+        put_back(h, orig[h], mtimes[h])        # the bytes read before the run, never `git checkout` (it drops uncommitted edits)
         print(f"REVERT {h}  {why}")
     print(f"run_tidy_headers: {len(kept)} header(s) proven identical over {len({o for h in kept for o in includers[h]})} "
           f"object(s), {len(rejected)} reverted")

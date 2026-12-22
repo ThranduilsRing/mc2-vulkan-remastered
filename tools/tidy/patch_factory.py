@@ -283,7 +283,15 @@ def build_digest(wt, path):
 # ---------------------------------------------------------------- batch branch
 def commit_files(accepted, branch, wt=ROOT):
     """One commit per accepted file, chained on HEAD, written with plumbing so the worktree and the lane branch stay untouched. Returns the branch sha."""
-    parent = git(["rev-parse", "HEAD"], wt).stdout.decode().strip()
+    head = git(["rev-parse", "HEAD"], wt).stdout.decode().strip()
+    parent, old = head, None
+    if accepted:
+        r = git(["rev-parse", "--verify", "-q", "refs/heads/" + branch], wt, check=False)
+        if r.returncode == 0:
+            old = r.stdout.decode().strip()
+            if git(["merge-base", "--is-ancestor", head, old], wt, check=False).returncode:
+                raise SystemExit("patch_factory: branch %s exists and does not hold HEAD; use another --branch" % branch)
+            parent = old
     idx = os.path.join(tempfile.mkdtemp(prefix="pfidx"), "index")
     env = dict(os.environ, GIT_INDEX_FILE=idx)
     for job, new in accepted:
@@ -295,7 +303,7 @@ def commit_files(accepted, branch, wt=ROOT):
         msg = "tidy(%s): %s via patch factory (object digest unchanged)\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\n" % (job["idiom"], job["path"])
         parent = git(["commit-tree", tree, "-p", parent, "-m", msg], wt).stdout.decode().strip()
     if accepted:
-        git(["update-ref", "refs/heads/" + branch, parent], wt)
+        git(["update-ref", "refs/heads/" + branch, parent, old or "0" * 40], wt)
     return parent
 
 
