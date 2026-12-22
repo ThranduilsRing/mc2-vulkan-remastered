@@ -733,19 +733,6 @@ void MechIcon::doDraw( char* newDamage, char* oldDamage, unsigned long handle, u
 
 }
 
-bool IsDbcsString(mc2::czstring pszString)
-{
-	if (pszString) {
-		while (*pszString) {
-			if (IsDBCSLeadByte(static_cast<BYTE>(*pszString)))
-				return true;
-			pszString++;
-		}
-	}
-	return false;
-}
-
-
 void ForceGroupIcon::render()
 {
 	const auto& row = mc2::render_view::hud().mover(unit);

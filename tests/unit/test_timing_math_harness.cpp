@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 #include "timing_math.h"
+#include "utils/timing.h"
+#include "Platform/Clock.hpp"
 
 namespace {
 namespace tmath = timing_math;
@@ -110,4 +112,34 @@ TEST_CASE("steady_ticks/milliseconds_monotonic_and_legacy_wrap") {
     CHECK(std::uint32_t(mc2::time::ticks32(afterWrap) - mc2::time::ticks32(beforeWrap)) == 2u);
     const auto start = mc2::time::ticks64();
     CHECK(mc2::time::ticks64() >= start);
+}
+
+// GameOS/gameos/utils/timing.cpp on the real platform counter.
+TEST_CASE("timing/ticks2ms gives whole milliseconds and a second init changes nothing") {
+    timing::init();
+    const std::uint64_t second = mc2::platform::CounterFrequency();
+    REQUIRE(second >= 1000);
+    CHECK(timing::ticks2ms(0) == 0);
+    CHECK(timing::ticks2ms(second / 1000 - 1) == 0);
+    CHECK(timing::ticks2ms(second) == 1000);
+    CHECK(timing::ticks2ms(3 * second) == 3000);
+
+    timing::init();
+    CHECK(timing::ticks2ms(second) == 1000);
+}
+
+TEST_CASE("timing/tick count never goes backwards") {
+    const std::uint64_t first = timing::gettickcount();
+    CHECK(timing::gettickcount() >= first);
+}
+
+TEST_CASE("timing/wall time is the system clock in milliseconds since 1970") {
+    using namespace std::chrono;
+    const auto systemMs = [] {
+        return static_cast<std::uint64_t>(duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count());
+    };
+    const std::uint64_t before = systemMs();
+    const std::uint64_t wall = timing::get_wall_time_ms();
+    CHECK(wall >= before);
+    CHECK(wall <= systemMs());
 }

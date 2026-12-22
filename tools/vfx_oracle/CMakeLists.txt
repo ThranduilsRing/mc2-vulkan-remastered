@@ -31,8 +31,7 @@ if(WIN32)
 else()
     target_sources(vfx_lifecycle_tests PRIVATE
         "${MC2_WORKTREE_ROOT}/GameOS/src/platform_winuser.cpp"
-        "${MC2_WORKTREE_ROOT}/GameOS/src/platform_stdlib.cpp"
-        "${MC2_WORKTREE_ROOT}/GameOS/src/platform_eh.cpp")
+        "${MC2_WORKTREE_ROOT}/GameOS/src/platform_stdlib.cpp")
 endif()
 add_dependencies(mc2_tests vfx_lifecycle_tests)
 target_sources(mc2_tests PRIVATE "${MC2_WORKTREE_ROOT}/tools/vfx_oracle/lifecycle_driver.cpp")

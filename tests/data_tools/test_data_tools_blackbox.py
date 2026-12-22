@@ -1,13 +1,16 @@
-"""Black-box pins for data_tools/pak, makefst and aseconv (INFRA-06.2 S8, S25).
+"""Black-box pins for data_tools/pak, makefst, aseconv and makersp, and the string library in res/ (INFRA-06.2 S8, S25).
 
 The checks use only the command line, the input files and the files/console the
 tools produce, so the same file runs GREEN on the original and the rewritten tool.
 
-  MC2_DATATOOLS_DIR   directory holding pak.exe / makefst.exe / aseconv.exe (default: build64-ninja/out/data_tools)
+  MC2_DATATOOLS_DIR   directory holding pak.exe / makefst.exe / aseconv.exe / makersp.exe (default: build64-ninja/out/data_tools);
+                      the string library is taken from its sibling res/
   MC2_DATATOOLS_BASELINE_DIR   optional second directory; outputs must match it byte for byte
 """
+import ctypes
 import hashlib
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,21 +26,22 @@ FAILED_EXIT = (-1, 255, 0xFFFFFFFF)   # main() returning -1: the shell and Windo
 TOOLS = Path(os.environ.get("MC2_DATATOOLS_DIR") or REPO / "build64-ninja" / "out" / "data_tools")
 BASELINE = os.environ.get("MC2_DATATOOLS_BASELINE_DIR")
 
-TOOL_NAMES = ("pak", "makefst", "aseconv")
+TOOL_NAMES = ("pak", "makefst", "aseconv", "makersp")
 
 
-def skip_reason(name, tools=TOOLS, explicit="MC2_DATATOOLS_DIR" in os.environ, repo=REPO):
+def skip_reason(name, tools=TOOLS, explicit="MC2_DATATOOLS_DIR" in os.environ, repo=REPO, built=None, source=None):
     """Why the tests of one tool cannot run here, or None.
 
     A normal build does not make the data tools, so a tree may hold none, some, or programs built from older
     source: those skip. A folder named by MC2_DATATOOLS_DIR must hold every tool, current: it never skips.
+    `built` and `source` name another program and its source (the string library) instead of a data tool.
     """
     if explicit:
         return None
-    exe = Path(tools) / (name + EXE)
+    exe = Path(built) if built else Path(tools) / (name + EXE)
     if not exe.exists():
         return f"{name} not built"
-    if exe.stat().st_mtime < (Path(repo) / "data_tools" / (name + ".cpp")).stat().st_mtime:
+    if exe.stat().st_mtime < (Path(repo) / (source or f"data_tools/{name}.cpp")).stat().st_mtime:
         return f"{name} older than its source"
     return None
 
@@ -66,6 +70,21 @@ def test_skip_reason_missing_old_and_named_folder(tmp_path):
     assert skip_reason("pak", tools, True, repo) is None
     os.utime(exe, (2_100_000_000, 2_100_000_000))
     assert skip_reason("pak", tools, False, repo) is None
+
+
+def test_skip_reason_string_library_and_makersp(tmp_path):
+    (tmp_path / "res" / "res_conv").mkdir(parents=True)
+    source, library = tmp_path / "res" / "res_conv" / "strings.res.cpp", tmp_path / "mc2res"
+    source.write_text("// table\n")
+    args = dict(explicit=False, repo=tmp_path, built=library, source=STRINGS_SOURCE)
+    assert skip_reason("string library", **args) == "string library not built"
+    library.write_bytes(b"dll")
+    os.utime(source, (2_000_000_000, 2_000_000_000))
+    os.utime(library, (1_900_000_000, 1_900_000_000))
+    assert skip_reason("string library", **args) == "string library older than its source"
+    os.utime(library, (2_100_000_000, 2_100_000_000))
+    assert skip_reason("string library", **args) is None
+    assert "makersp" in TOOL_NAMES
 
 
 def run(tool_dir, name, args, cwd):
@@ -432,6 +451,14 @@ def test_aseconv_anim_transcript(tool_dir, tmp_path):
     ]
 
 
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+def test_aseconv_missing_meshes_leave_no_output(tool_dir, tmp_path):
+    make_ase_inputs(tmp_path)
+    code, _, outputs = run_scenario(tool_dir, tmp_path, SCENARIOS["file_plain"])
+    assert (code, outputs) == (0, [])
+    assert list((tmp_path / "out").iterdir()) == []
+
+
 def test_aseconv_scenarios_match_baseline(tmp_path):
     if not BASELINE:
         pytest.skip("no baseline dir")
@@ -442,3 +469,113 @@ def test_aseconv_scenarios_match_baseline(tmp_path):
         results.append({name: run_scenario(tool_dir, work, args) for name, args in SCENARIOS.items()})
     for name in SCENARIOS:
         assert results[0][name] == results[1][name], name
+
+
+# ---------------------------------------------------------------------------
+# makersp: the list of files that match the patterns
+# ---------------------------------------------------------------------------
+
+FAILED = 4294967295 if sys.platform == "win32" else 255  # exit status -1
+MAKERSP = ["-rsp", "o", "-p", "src"]
+
+
+def make_rsp_inputs(root):
+    for name in ("a.txt", "b.txt", "note.dat", "sub/c.txt"):
+        (root / "src" / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / "src" / name).write_bytes(b"x")
+    (root / "src" / "dir.txt").mkdir()
+
+
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+@pytest.mark.parametrize("patterns, listed", [
+    (["*.txt"], ["a.txt", "b.txt"]),
+    (["sub/*.txt", "*.dat"], ["sub/c.txt", "note.dat"]),
+    pytest.param(["sub\\*.txt"], ["sub\\c.txt"], marks=pytest.mark.skipif(sys.platform != "win32", reason="Windows separator")),
+    (["nomatch*"], []),
+    (["*.txt", "*.txt"], ["a.txt", "b.txt", "a.txt", "b.txt"]),
+], ids=["wildcard", "in_order", "backslash", "no_match", "twice"])
+def test_makersp_lists_matching_files(tool_dir, tmp_path, patterns, listed):
+    make_rsp_inputs(tmp_path)
+    result = run(tool_dir, "makersp", MAKERSP + [arg for pattern in patterns for arg in ("-w", pattern)], tmp_path)
+    assert result.returncode == 0
+    lines = (tmp_path / "o").read_bytes().decode().splitlines(keepends=True)
+    if sys.platform != "win32":  # the directory order is not fixed there
+        lines, listed = sorted(lines), sorted(listed)
+    assert lines == [name + os.linesep for name in listed]
+
+
+@pytest.mark.parametrize("tool_dir", tool_dirs(), ids=lambda p: Path(p).name)
+def test_makersp_errors(tool_dir, tmp_path):
+    make_rsp_inputs(tmp_path)
+    for args in ([], MAKERSP, MAKERSP + ["-w"]):
+        usage = run(tool_dir, "makersp", args, tmp_path)
+        assert usage.returncode == FAILED and b"-rsp <file> -p <directory> -w <pattern>" in usage.stdout
+    unknown = run(tool_dir, "makersp", ["-x", "1"], tmp_path)
+    assert (unknown.returncode, unknown.stdout, unknown.stderr) == (FAILED, b"", b"")
+    unwritable = run(tool_dir, "makersp", ["-rsp", "nodir/o", "-p", "src", "-w", "*.txt"], tmp_path)
+    assert unwritable.returncode == FAILED
+    assert unwritable.stderr.strip() == b"Cannot write response file: nodir/o"
+    assert [p.name for p in tmp_path.iterdir()] == ["src"]
+
+
+# ---------------------------------------------------------------------------
+# string library: the stock texts by id
+# ---------------------------------------------------------------------------
+
+STRINGS = TOOLS.parent / "res" / {"win32": "mc2res_64.dll", "darwin": "libmc2res_64.dylib"}.get(sys.platform, "libmc2res_64.so")
+STRINGS_SOURCE = "res/res_conv/strings.res.cpp"
+
+
+def string_library():
+    reason = skip_reason("string library", built=STRINGS, source=STRINGS_SOURCE)
+    if reason:
+        pytest.skip(reason)
+    library = ctypes.CDLL(str(STRINGS))
+    library.getStringById.argtypes, library.getStringById.restype = [ctypes.c_uint], ctypes.c_char_p
+    return library, library.getStringById
+
+
+def test_string_library_lookup():
+    library, text = string_library()
+
+    def texts():  # id 0 means "no string", so the table starts at 1
+        return {id_: text(id_) for id_ in range(1, 70001) if text(id_) is not None}
+
+    assert texts() == {}
+    library.initStringResources()
+    table = texts()
+    assert len(table) == 3990
+    assert table[10000] == b"Grasslands Accent 2 (Forest Floor)"
+    assert table[60049] == b"Only Airstrikes, Sensor Probes and Salvage Craft are available."
+    assert max(table[45204]) > 0x7F
+    assert not table.keys() & {1, 9999, 28112, 60050}  # 28112 has a name but no text
+    assert text(4294967295) is None
+    library.initStringResources()
+    assert texts() == table
+    library.freeStringResources()
+    assert texts() == {}
+    library.initStringResources()
+    assert texts() == table
+    library.freeStringResources()
+
+
+def test_string_library_has_no_text_for_id_zero():
+    library, text = string_library()
+    library.initStringResources()
+    try:
+        assert text(0) is None
+    finally:
+        library.freeStringResources()
+
+
+def test_string_table_has_no_text_for_id_zero():
+    """The compiled DLL table must reserve zero for missing strings."""
+    header = (REPO / "res/strings.res.h").read_text()
+    table = (REPO / "res/res_conv/strings.res.cpp").read_text()
+    ids = {name: int(value) for name, value in
+           re.findall(r"^\s*(\w+)\s*=\s*(\d+)\s*,", header, re.M)}
+    rows = re.findall(r'\{\s*(\w+)\s*,\s*"', table)
+    assert rows, "resource table parser found no records"
+    values = [ids[name] if name in ids else int(name) for name in rows]
+    assert 0 not in values, "id zero must have no text in the DLL resource table"
+    assert len(values) == 3990

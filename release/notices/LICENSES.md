@@ -23,7 +23,8 @@ buckets, in which case they inherit that file's license.
 The first phase inventories surviving lines from the alariq fork and specifies
 the behavior needed for independent replacement. From the repository root,
 run `py -3 tools/provenance/gpl_lines.py` for a CSV of Git blame attribution.
-Use `--check` to fail while attributed lines remain. Attribution is evidence
+Use `--check` to fail while attributed lines remain. Lines without a letter or
+digit (blank lines, lone brackets) are not counted. Attribution is evidence
 for the removal review. The existing licenses remain in effect pending
 completion of the rewrite and licensing review.
 

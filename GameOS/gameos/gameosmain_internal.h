@@ -25,7 +25,6 @@ bool __stdcall gos_ProbeDrawableSize(int* w, int* h);
 #include <vector>
 #include <unordered_set>
 #include <cstring>
-#include <time.h>
 #include <string>
 #include <string_view>
 
@@ -48,7 +47,6 @@ bool __stdcall gos_ProbeDrawableSize(int* w, int* h);
 #include "gos_crashbundle.h"
 #include "gos_smoke.h"
 
-#include <signal.h>
 #include "gos_profiler.h"
 #include "tgl.h"
 #include "gos_object_recon_tracy.h"  // [OBJECT_RECON v1] slice-2 recon zero (env-gated)
@@ -142,12 +140,12 @@ extern uint32_t g_mc2RenderFrame;
 extern void gos_GetTerrainCameraPos(float* x, float* y, float* z);
 extern void gos_CreateRenderer(graphics::RenderWindowHandle win_h, int w, int h);
 extern void gos_CreateRendererHeadless(int w, int h);   // --headless: no window or device
-extern void gos_DestroyRenderer();
-extern void gos_RendererBeginFrame();
-extern void gos_RendererEndFrame();
+void gos_DestroyRenderer();           // flushes diagnostics, then frees post-processing and the renderer
+void gos_RendererBeginFrame();        // every begin needs its end: the pair counts nested frames
+void gos_RendererEndFrame();
+void gos_RendererHandleEvents();      // applies resize and fullscreen changes; does nothing in a headless run
 extern void gos_RendererFlushHUDBatch();
-extern void gos_RendererHandleEvents();
-extern void gos_RenderUpdateDebugInput();
+void gos_RenderUpdateDebugInput();    // one step of the draw-call stepping keys, while Alt+D has them on
 extern void gos_RenderEnableDebugDrawCalls();
 extern bool gos_RenderGetEnableDebugDrawCalls();
 extern bool gosExitGameOS();
