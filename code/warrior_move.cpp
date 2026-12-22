@@ -1306,7 +1306,7 @@ bool MechWarrior::movementDecisionTree (void) {
 						case GROUNDVEHICLE:
 							if (weaponsStatusResult == 0) {
 								if ((target && !myVehicle->lineOfSight(target)) ||
-									(!target && !myVehicle->lineOfSight(target))) {
+									(!target && !myVehicle->lineOfSight(targetPosition))) {
 										recalcPath = true;
 										moveParams = MOVEPARAM_SOMEWHERE_ELSE;
 									}

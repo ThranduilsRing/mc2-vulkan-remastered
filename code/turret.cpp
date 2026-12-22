@@ -1199,8 +1199,10 @@ glm::vec3 Turret::getPositionFromHS (long nodeId)
 {
 	//-----------------------------------------------------
 	// Need to get this working with SITE code when done!
+	if (nodeId >= 0)
+		return appearance->getWeaponNodePosition(nodeId);
 	glm::vec3 nodePos = appearance->getHitNode();
-	if ((mc2::math::closeEnough(nodePos, position)) || (nodeId != -1))
+	if (mc2::math::closeEnough(nodePos, position))
 		nodePos = appearance->getWeaponNodePosition(0);
 
 	return(nodePos);
@@ -1338,7 +1340,6 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 	if (currentWeaponNode != -1) 
 	{
 		glm::vec3 pos = appearance->getWeaponNodePosition(currentWeaponNode);
-		appearance->setWeaponNodeUsed(currentWeaponNode);
 		
 		//Check if this is an indirect Fire weapon.
 		bool indirectFireWeapon = false;
@@ -1376,6 +1377,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 	long attackChance = calcAttackChance(target,&range,weaponId);
 	if (attackChance == -1.0)
 		return;
+	appearance->setWeaponNodeUsed(currentWeaponNode);
 		
 	long hitRoll = RandomNumber(100);
 	// OWNER-FB-1218: a missile rack rolls each missile on its own (rack-1 extra sim draws). The salvo is a hit when any missile hits;
