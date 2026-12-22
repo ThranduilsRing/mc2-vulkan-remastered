@@ -62,6 +62,7 @@
     {"module": "scripts/tests/test_quiet_lease.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_battle_bench_baseline.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_board_selftests.py", "owners": ["scripts_tests"]},
+    {"module": "scripts/tests/test_source_contracts.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_merge_speedups.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_player_path.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_playpath_checks.py", "owners": ["scripts_tests"]},
