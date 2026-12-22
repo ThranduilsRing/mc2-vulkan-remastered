@@ -46,6 +46,13 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "mc2fmt.h"
 #include <exception>
+#include "Platform/FileSystem.hpp"
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <vector>
 #include "abl_value_archive.h"
 #include "abl_module_archive.h"
 #include "abl_environment_archive.h"
@@ -318,10 +325,79 @@ void ABL_AddToProfileLog (char* profileString) {
 
 //---------------------------------------------------------------------------
 
+namespace {
+// Script files are logs only: they go to <user dir>/script-logs, never next to the game. The handle a script sees depends only on
+// the name and the free slots, never on the disk, so two PCs in a match (or a run and its save load) get the same handle.
+constexpr unsigned scriptByteLimit = 8 * 1024 * 1024;
+constexpr size_t scriptFileLimit = 16;
+constexpr unsigned scriptRejectLogLimit = 16;
+std::ofstream scriptSinks[MAX_USER_FILES];
+unsigned scriptBytes[MAX_USER_FILES];
+std::vector<std::string> scriptLogNames;  // distinct names (lower case) that got a sink since setup
+unsigned scriptRejectsLogged = 0;
+
+// The name folded to lower case: the key of the file limit and the name on disk, so spellings that differ only in case are one
+// file on every filesystem (a case-sensitive one would otherwise get a file per spelling past the limit).
+std::string scriptLogKey(std::string_view name) {
+	std::string key(name);
+	for (char& c : key)
+		if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+	return key;
+}
+
+// Letters, digits, '_', '-', '.'; 1 to 64 of them, not only dots, and no DOS device name as the part before the first dot.
+bool scriptLogName(mc2::czstring name) {
+	if (!name) return false;
+	const std::string_view text(name, strnlen(name, 65));
+	if (text.empty() || text.size() > 64 || text.find_first_not_of('.') == std::string_view::npos) return false;
+	for (const char c : text)
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
+			return false;
+	const std::string stem = scriptLogKey(text.substr(0, text.find('.')));
+	if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") return false;
+	return !(stem.size() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem[3] >= '0' && stem[3] <= '9');
+}
+
+void openScriptSink(long handle, mc2::czstring fileName) {
+	const std::string key = scriptLogKey(fileName);
+	const bool known = std::find(scriptLogNames.begin(), scriptLogNames.end(), key) != scriptLogNames.end();
+	if (!known && scriptLogNames.size() >= scriptFileLimit) return;
+	try {
+		char userDir[1024]{};
+		if (!mc2::platform::GetUserDataDirectory(userDir)) return;
+		const auto directory = std::filesystem::u8path(userDir) / "script-logs";
+		std::error_code ec;
+		std::filesystem::create_directories(directory, ec);
+		if (ec) return;
+		// Only a real folder: a symlink or junction in its place could lead anywhere.
+		if (std::filesystem::symlink_status(directory, ec).type() != std::filesystem::file_type::directory || ec) return;
+		const auto path = directory / key;
+		// Whatever has the name goes first (a symlink, a hard link to a file elsewhere, an old log): remove drops only this name,
+		// never the file behind it. The new file is then created exclusively, so a name put back in between makes the open fail
+		// instead of writing through it.
+		const auto leaf = std::filesystem::symlink_status(path, ec);
+		if (leaf.type() == std::filesystem::file_type::directory) return;
+		if (leaf.type() != std::filesystem::file_type::not_found && !std::filesystem::remove(path, ec)) return;
+		auto& sink = scriptSinks[handle];
+		sink.close();  // never left open by close(); a second open must not keep writing the old file
+		sink.clear();
+#if defined(__cpp_lib_ios_noreplace)
+		sink.open(path, std::ios::binary | std::ios::trunc | std::ios::noreplace);
+#else
+		sink.open(path, std::ios::binary | std::ios::trunc);
+#endif
+		if (sink.is_open() && !known) scriptLogNames.push_back(key);
+	} catch (const std::exception&) {
+		// A log sink is optional; the handle is already decided.
+	}
+}
+}
+
 void UserFile::dump (void) {
 
+	const bool sink = handle >= 0 && handle < MAX_USER_FILES && scriptSinks[handle].is_open();
 	for (long i = 0; i < numLines; i++)
-		filePtr.writeString(lines[i]);
+		if (sink) scriptSinks[handle] << lines[i];
 	numLines = 0;
 }
 
@@ -331,10 +407,8 @@ void UserFile::close (void) {
 
 	if (inUse) {
 		dump();
-		char s[512];
-		mc2::fmt::to_buf(s, "\nNum Total Lines = {:d}\n", mc2::fmt::as_i32(totalLines));
-		filePtr.writeString(s);
-		filePtr.close();
+		if (handle >= 0 && handle < MAX_USER_FILES)
+			scriptSinks[handle].close();
 		inUse = false;
 		numLines = 0;
 		totalLines = 0;
@@ -345,10 +419,22 @@ void UserFile::close (void) {
 
 long UserFile::open (mc2::czstring fileName) {
 
+	if (!scriptLogName(fileName)) {
+		if (scriptRejectsLogged < scriptRejectLogLimit) {
+			++scriptRejectsLogged;
+			std::string shown(fileName ? fileName : "", fileName ? strnlen(fileName, 16) : 0);
+			for (char& c : shown)
+				if (c < ' ' || c > '~') c = '?';
+			MC2_LOG(Sim, Warn, "ABL script log name rejected: \"{}\" (only a plain name of at most 64 letters, digits, _ - .)", shown);
+		}
+		return(-1);
+	}
 	numLines = 0;
 	totalLines = 0;
-	if (filePtr.create(fileName) != ABL_NO_ERR)
-		return(-1);
+	if (handle >= 0 && handle < MAX_USER_FILES) {
+		scriptBytes[handle] = 0;
+		openScriptSink(handle, fileName);
+	}
 
 	inUse = true;
 	return(0);
@@ -358,6 +444,7 @@ long UserFile::open (mc2::czstring fileName) {
 
 void UserFile::write (mc2::czstring s) {
 
+	if (!inUse || handle < 0 || handle >= MAX_USER_FILES || scriptBytes[handle] >= scriptByteLimit) return;
 	static char buffer[MAX_USER_FILE_LINELEN];
 	
 	if (numLines == MAX_USER_FILE_LINES)
@@ -377,6 +464,13 @@ void UserFile::write (mc2::czstring s) {
 
 	strncpy(lines[numLines], buffer, MAX_USER_FILE_LINELEN - 1);
 	lines[numLines][MAX_USER_FILE_LINELEN - 1] = 0;
+	// The sink is binary, so the bytes on disk are the stored bytes; past the limit filewrite does nothing.
+	const auto bytes = static_cast<unsigned>(strlen(lines[numLines]));
+	if (bytes > scriptByteLimit - scriptBytes[handle]) {
+		scriptBytes[handle] = scriptByteLimit;
+		return;
+	}
+	scriptBytes[handle] += bytes;
 	numLines++;
 	totalLines++;
 }
@@ -398,6 +492,8 @@ UserFile* UserFile::getNewFile (void) {
 //---------------------------------------------------------------------------
 
 void UserFile::setup (void) {
+	scriptLogNames.clear();
+	scriptRejectsLogged = 0;
 
 	for (long i = 0; i < MAX_USER_FILES; i++) {
 		files[i] = new UserFile;
