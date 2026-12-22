@@ -89,6 +89,12 @@ def sim_set(root):
     return found
 
 
+def sim_set_code(root: str) -> str:
+    """Self-contained Python that prints sim_set(root) as JSON on the laptop (host.py remote_python)."""
+    return "\n".join(["import json", inspect.getsource(pak_parts), inspect.getsource(sim_set),
+                      f"print(json.dumps(sim_set({root!r})))"])
+
+
 def sync_plan(pc: dict, laptop: dict) -> dict:
     """What the laptop's copy needs to equal this PC's set: PC bytes for every differing or missing key, removal of the rest.
     `expected` is the PC set: the job checks its copy against it before the host starts."""
@@ -510,8 +516,7 @@ def main(argv=None) -> int:
     report, failures = [], []
     try:
         pc_set = sim_set(args.install)
-        laptop_set = json.loads(laptop.farm.remote_python(laptop.args, "import json\n" + inspect.getsource(sim_set) +
-                                                          f"\nprint(json.dumps(sim_set({FARM_ROOT + '/install'!r})))").splitlines()[-1])
+        laptop_set = json.loads(laptop.farm.remote_python(laptop.args, sim_set_code(FARM_ROOT + "/install")).splitlines()[-1])
         plan = sync_plan(pc_set, laptop_set)
         report.append(f"join-checked set: PC {len(pc_set)} files, laptop {len(laptop_set)}; plan: send {len(plan['replace'])} "
                       f"({', '.join(plan['replace']) or 'none'}), remove from the laptop job copy {len(plan['remove'])} "
