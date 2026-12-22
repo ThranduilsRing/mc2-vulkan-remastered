@@ -800,8 +800,11 @@ class GateState:
     def exe_sha(self):
         if not self.exe.is_file():
             return None  # missing exe evidence can never be resumed
-        with self.exe.open("rb") as source:
-            return hashlib.file_digest(source, "sha256").hexdigest()
+        try:
+            with self.exe.open("rb") as source:
+                return hashlib.file_digest(source, "sha256").hexdigest()
+        except OSError:   # the merge builds beside its contracts row: the linker holds the file. Not proven, so no exe row resumes on it.
+            return None
 
     def signature(self, command, overrides):
         # HEAD pins clean tracked sources. Also hash file inputs: commands and

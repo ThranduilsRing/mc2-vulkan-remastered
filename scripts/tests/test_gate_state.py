@@ -62,6 +62,33 @@ def test_stage_persisted_before_next_stage_and_resume_retries_failure(journal, m
     assert "REUSED: gate-state HEAD/exe/signature match" in capsys.readouterr().out
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows share modes")
+def test_a_row_that_ends_while_the_exe_is_linked_keeps_its_verdict_and_proves_no_exe(journal, monkeypatch):
+    """12-22 window 022123: contracts had passed, then its record crashed on mc2.exe, which the parallel build was writing: contracts rc=1."""
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype, k32.CloseHandle.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+    path, exe = journal
+    steps = [("contracts", ["contracts"], {}), ("one", ["one", *evidence(journal, "one")], {})]
+    linker = []
+
+    def runner(cmd, **kw):
+        if not linker:
+            linker.append(k32.CreateFileW(str(exe), 0xC0000000, 0, None, 3, 0, None))   # read+write, shared with nobody: what link.exe does
+            with pytest.raises(PermissionError):
+                exe.open("rb")
+        return types.SimpleNamespace(returncode=0)
+    try:
+        assert run_state(journal, monkeypatch, steps, runner)[0] == 0 and not gate.FAILED_STAGES
+    finally:
+        k32.CloseHandle(linker[0])
+    rows = json.loads(path.read_text())["stages"]
+    assert {n: (r["status"], r["exe_sha"]) for n, r in rows.items()} == {"contracts": ("PASS", None), "one": ("PASS", None)}
+    ran = []
+    run_state(journal, monkeypatch, steps, lambda cmd, **kw: ran.append(cmd[0]) or types.SimpleNamespace(returncode=0), resume=True)
+    assert ran == ["one"]   # contracts needs no exe; a runtime row without a proven exe runs again
+
+
 @pytest.mark.parametrize("change", ["head", "exe", "missing-exe", "command", "env"])
 def test_resume_invalidates_changed_evidence(journal, monkeypatch, change):
     steps = [("one", ["one"], {})]
