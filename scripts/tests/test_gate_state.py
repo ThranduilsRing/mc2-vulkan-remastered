@@ -63,12 +63,18 @@ def test_stage_persisted_before_next_stage_and_resume_retries_failure(journal, m
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows share modes")
-def test_a_row_that_ends_while_the_exe_is_linked_keeps_its_verdict_and_proves_no_exe(journal, monkeypatch):
-    """12-22 window 022123: contracts had passed, then its record crashed on mc2.exe, which the parallel build was writing: contracts rc=1."""
+@pytest.mark.parametrize("fingerprint_ok", [False, True])
+def test_a_row_that_ends_while_the_exe_is_linked_keeps_its_verdict_and_proves_no_exe(journal, monkeypatch, fingerprint_ok, capsys):
+    """12-22 window 022123: contracts had passed, then its record crashed on mc2.exe, which the parallel build was writing: contracts rc=1.
+    `fingerprint_ok`: same runtime tree and a readable, matching exe on the resume (tip review of 035d63bb: that reused the unproven row)."""
     import ctypes
+    import exe_fingerprint
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateFileW.restype, k32.CloseHandle.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
     path, exe = journal
+    if fingerprint_ok:
+        monkeypatch.setattr(gate, "git", lambda *a: "100644 blob original\tcode/game.cpp\0" if a[0] == "ls-tree" else "head" if a[0] == "rev-parse" else "")
+        monkeypatch.setattr(exe_fingerprint, "extract", lambda *a: dict(present=True, dirty=False, sha="head"))
     steps = [("contracts", ["contracts"], {}), ("one", ["one", *evidence(journal, "one")], {})]
     linker = []
 
@@ -83,10 +89,12 @@ def test_a_row_that_ends_while_the_exe_is_linked_keeps_its_verdict_and_proves_no
     finally:
         k32.CloseHandle(linker[0])
     rows = json.loads(path.read_text())["stages"]
-    assert {n: (r["status"], r["exe_sha"]) for n, r in rows.items()} == {"contracts": ("PASS", None), "one": ("PASS", None)}
+    assert {n: (r["status"], r["exe_sha"], bool(r["runtime_tree"])) for n, r in rows.items()} == {
+        "contracts": ("PASS", None, fingerprint_ok), "one": ("PASS", None, fingerprint_ok)}
     ran = []
     run_state(journal, monkeypatch, steps, lambda cmd, **kw: ran.append(cmd[0]) or types.SimpleNamespace(returncode=0), resume=True)
     assert ran == ["one"]   # contracts needs no exe; a runtime row without a proven exe runs again
+    assert "one: reuse refused: no recorded executable hash" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("change", ["head", "exe", "missing-exe", "command", "env"])
