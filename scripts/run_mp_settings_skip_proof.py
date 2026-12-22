@@ -46,7 +46,9 @@ def run_cell(name: str, install: Path, out: Path, ticks: int, port: int, timeout
     def fixture(slot, *args, **kw):
         rows = real_fixture(slot, *args, **kw)
         if name == "skip" and slot == 0:
-            rows.append(f"{SKIP_TICK} 0 skip")
+            # the rows must stay in tick order: the skip goes after every row at or before its tick
+            at = next((i for i, row in enumerate(rows) if int(row.split()[0]) > SKIP_TICK and row.split()[2] != "delay"), len(rows))
+            rows.insert(at, f"{SKIP_TICK} 0 skip")
         return rows
 
     def start(install_arg, directory, slot, *args, **kw):
