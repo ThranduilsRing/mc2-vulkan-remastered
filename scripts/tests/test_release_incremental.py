@@ -447,9 +447,9 @@ def test_the_cut_checks_the_tree_choice_and_the_baked_set_before_any_work(tmp_pa
     assert script.index('DEPLOY="$LANE_DIR/lane"') < script.index('[ ! -e "$DEPLOY/.deployed_manifest.csv" ]') < lane_call
     assert lane_call < script.index('cp -r "$DEPLOY/data"') < script.index("tools/record_pipeline_seed.py\" --install")
     program = "set -euo pipefail\n" + precheck.replace("py -3 ", '"$PY" ') + "\necho PASSED\n"
-    run = lambda **env: subprocess.run([git_bash(), "-c", program], capture_output=True, text=True,
-                                       env={**__import__("os").environ, "DEPLOY": str(tmp_path), "REPO": ROOT.as_posix(),
-                                            "PY": sys.executable, **env}, **console_child.child_kwargs(redirected=True))
+    def run(**env):
+        env = {**__import__("os").environ, "DEPLOY": str(tmp_path), "REPO": ROOT.as_posix(), "PY": sys.executable, **env}
+        return subprocess.run(["bash", "-c", program], executable=git_bash(), capture_output=True, text=True, env=env, **console_child.child_kwargs(redirected=True))  # background-launch: allow Git Bash running the cut's precheck lines; no engine, captured stdio
     result = run(MC2_RELEASE_TREE_PACK="", MC2_BAKED_DETAIL_SRC=str(tmp_path))
     assert result.returncode != 0 and "MC2_RELEASE_TREE_PACK" in result.stderr and "PASSED" not in result.stdout
     result = run(MC2_RELEASE_TREE_PACK="none", MC2_BAKED_DETAIL_SRC=str(tmp_path))
