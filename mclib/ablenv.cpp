@@ -46,6 +46,9 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "mc2fmt.h"
 #include <exception>
+#include "Platform/FileSystem.hpp"
+#include <filesystem>
+#include <string>
 #include "abl_value_archive.h"
 #include "abl_module_archive.h"
 #include "abl_environment_archive.h"
@@ -318,10 +321,37 @@ void ABL_AddToProfileLog (char* profileString) {
 
 //---------------------------------------------------------------------------
 
+namespace {
+unsigned scriptFilesOpened = 0;
+constexpr unsigned scriptByteLimit = 8 * 1024 * 1024;
+
+bool scriptLogName(mc2::czstring name) {
+	if (!name) return false;
+	std::string stem;
+	bool nonDot = false;
+	for (unsigned i = 0; ; ++i) {
+		const unsigned char c = name[i];
+		if (!c) {
+			if (!i || !nonDot) return false;
+			break;
+		}
+		if (i == 64) return false;
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+		      (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) return false;
+		nonDot |= c != '.';
+	}
+	for (const char* p = name; *p && *p != '.'; ++p)
+		stem += (*p >= 'a' && *p <= 'z') ? char(*p - 'a' + 'A') : *p;
+	if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL") return false;
+	return !(stem.size() == 4 && (stem.substr(0, 3) == "COM" || stem.substr(0, 3) == "LPT") &&
+	         stem[3] >= '0' && stem[3] <= '9');
+}
+}
+
 void UserFile::dump (void) {
 
 	for (long i = 0; i < numLines; i++)
-		filePtr.writeString(lines[i]);
+		if (sinkAvailable) scriptSink << lines[i];
 	numLines = 0;
 }
 
@@ -331,10 +361,7 @@ void UserFile::close (void) {
 
 	if (inUse) {
 		dump();
-		char s[512];
-		mc2::fmt::to_buf(s, "\nNum Total Lines = {:d}\n", mc2::fmt::as_i32(totalLines));
-		filePtr.writeString(s);
-		filePtr.close();
+		scriptSink.close();
 		inUse = false;
 		numLines = 0;
 		totalLines = 0;
@@ -345,10 +372,36 @@ void UserFile::close (void) {
 
 long UserFile::open (mc2::czstring fileName) {
 
+	if (!scriptLogName(fileName) || scriptFilesOpened >= 16) {
+		MC2_LOG(Sim, Warn, "ABL script log rejected: invalid name or mission file limit");
+		return(-1);
+	}
+	++scriptFilesOpened;
 	numLines = 0;
 	totalLines = 0;
-	if (filePtr.create(fileName) != ABL_NO_ERR)
-		return(-1);
+	bytesWritten = 0;
+	sinkAvailable = false;
+	// Filesystem failures must never change a script-visible handle.
+	try {
+		char userDir[1024]{};
+		if (mc2::platform::GetUserDataDirectory(userDir)) {
+			auto directory = std::filesystem::u8path(userDir) / "script-logs";
+			std::error_code ec;
+			std::filesystem::create_directories(directory, ec);
+			if (!ec) {
+				auto path = directory / fileName;
+				// Refuse existing links, including dangling links.
+				auto status = std::filesystem::symlink_status(path, ec);
+				if (!std::filesystem::is_symlink(status)) {
+					scriptSink.clear();
+					scriptSink.open(path, std::ios::binary | std::ios::trunc);
+					sinkAvailable = scriptSink.is_open();
+				}
+			}
+		}
+	} catch (const std::exception&) {
+		// A log sink is optional; the logical allocation above is deterministic.
+	}
 
 	inUse = true;
 	return(0);
@@ -358,6 +411,7 @@ long UserFile::open (mc2::czstring fileName) {
 
 void UserFile::write (mc2::czstring s) {
 
+	if (!inUse || bytesWritten >= scriptByteLimit) return;
 	static char buffer[MAX_USER_FILE_LINELEN];
 	
 	if (numLines == MAX_USER_FILE_LINES)
@@ -377,6 +431,12 @@ void UserFile::write (mc2::czstring s) {
 
 	strncpy(lines[numLines], buffer, MAX_USER_FILE_LINELEN - 1);
 	lines[numLines][MAX_USER_FILE_LINELEN - 1] = 0;
+	unsigned bytes = static_cast<unsigned>(strlen(lines[numLines]));
+	for (const char* p = lines[numLines]; *p; ++p)
+		if (*p == '\n') ++bytes;
+	// Reserve CRLF expansion as well as the stored bytes.
+	if (bytes > scriptByteLimit - bytesWritten) return;
+	bytesWritten += bytes;
 	numLines++;
 	totalLines++;
 }
@@ -398,6 +458,7 @@ UserFile* UserFile::getNewFile (void) {
 //---------------------------------------------------------------------------
 
 void UserFile::setup (void) {
+	scriptFilesOpened = 0;
 
 	for (long i = 0; i < MAX_USER_FILES; i++) {
 		files[i] = new UserFile;

@@ -13,6 +13,7 @@
 #include "mc2_czstring.h"
 #include<stdio.h>
 #include<memory>
+#include <fstream>
 #include "abl_bounds.h"
 
 #ifndef DABLENV_H
@@ -55,6 +56,9 @@ inline constexpr int MAX_USER_FILE_LINES = 50;
 inline constexpr int MAX_USER_FILE_LINELEN = 200;
 
 class UserFile {
+	std::ofstream scriptSink;
+	bool sinkAvailable = false;
+	unsigned bytesWritten = 0;
 
 	public:
 
