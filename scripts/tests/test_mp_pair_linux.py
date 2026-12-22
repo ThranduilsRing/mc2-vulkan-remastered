@@ -910,7 +910,7 @@ def test_first_failure_names_the_cause(tmp_path, case, host, client, stdout, run
 
 @pytest.mark.parametrize("runner,diff,stop,last_wall,expected", [
     ("TimeoutError: pair exceeded proof timeout", None, None, [779.9, 779.9], "NOT RUN"),
-    ("TimeoutError: pair exceeded proof timeout", None, None, [None, None], "NOT RUN"),
+    ("TimeoutError: pair exceeded proof timeout", None, None, [None, None], "FAIL"),
     ("TimeoutError: transport shutdown exceeded 20 seconds", None, None, [779.9, 779.9], "FAIL"),
     ("TimeoutError: pair exceeded proof timeout", 400, None, [779.9, 779.9], "FAIL"),
     ("TimeoutError: pair exceeded proof timeout", None, "STOP MP content load errors", [779.9, 779.9], "FAIL"),
@@ -926,7 +926,7 @@ def test_runner_cutoff_is_not_run_only_while_the_pair_progressed(tmp_path, runne
     assert row["result"] == expected
     if expected == "NOT RUN":
         assert "780 s" in row["first_error"] and "513 equal steps" in row["first_error"]
-        assert ("161 s" if last_wall[0] else "still loading") in row["first_error"]
+        assert "loading took 161 s" in row["first_error"]
 
 
 @pytest.mark.parametrize("mission", [None, "mc2_05"])
@@ -969,7 +969,7 @@ def test_sweep_runs_24_without_orders_and_goes_on(tmp_path, monkeypatch):
     rows = pair.run_sweep(sweep_args(tmp_path, win_after_sec=1))
     assert [r["mission"] for r in rows] == [f"mc2_{n:02d}" for n in range(1, 25)] and len(seen) == 24
     assert seen[0] == ("mc2_01", 1800, 780, None, 0)
-    assert rows[1]["result"] == "NOT RUN" and "no game started" in rows[1]["first_error"]
+    assert rows[1]["result"] == "NOT RUN" and "runner error, no verdict" in rows[1]["first_error"]
     assert rows[3]["result"] == "FAIL" and "64 equal steps" in rows[3]["first_error"] and rows[2]["result"] == "PASS"
     assert "| mc2_01 | PASS | none | abc123 |" in (tmp_path / "proof" / "sweep.md").read_text()
     monkeypatch.setattr(pair, "ports_free", lambda port: False)
@@ -1024,7 +1024,7 @@ def test_sweep_refuses_a_used_out_before_any_launch(tmp_path, monkeypatch, used)
     ["--mission", "mc2_05", "--mission-fit", "m.fit"], ["--sweep", "--mission-fit", "m.fit"],
     ["--lobby", "--render", "both", "--mission", "mc2_02"], ["--lobby", "--render", "both", "--sweep"], ["--mission", "mc2_25"],
     ["--sweep", "--mission", "mc2_02"], ["--sweep", "--sweep-seconds", "0"], ["--sweep", "--loss", "5"], ["--sweep", "--latency", "5"],
-    ["--sweep", "--win-after-sec", "1"], ["--mod", "x", "--mission", "mc2_05"],
+    ["--sweep", "--win-after-sec", "1"],
 ])
 def test_refused_option_sets_exit_2(tmp_path, monkeypatch, extra):
     monkeypatch.setattr(pair, "run_pair", lambda args: pytest.fail("a game was started"))

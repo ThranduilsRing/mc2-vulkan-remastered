@@ -753,17 +753,17 @@ RUNNER_LIMIT = "TimeoutError: pair exceeded proof timeout"
 
 
 def runner_cutoff(result, limit):
-    """Why a pair the runner itself stopped at its wall limit is NOT RUN, or None. Only while the pair was still loading or still
-    stepping within 10 s of the limit; a differing step, a game STOP line or a hang stay FAIL."""
+    """Why a pair the runner itself stopped at its wall limit is NOT RUN, or None. Only while the pair was still stepping within 10 s
+    of the limit; a differing step, a game STOP line, a hang and a pair that never stepped stay FAIL."""
     # first_failure ranks a differing step, a game STOP line and an early T row above the runner's error.
     if result.get("runner_error") != RUNNER_LIMIT or result.get("first_failure") != f"runner: {RUNNER_LIMIT}":
         return None
     walls = [w for w in result.get("last_tick_wall") or [] if w is not None]
-    if walls and max(walls) < limit - 10:
+    if not walls or max(walls) < limit - 10:
         return None
     load = result.get("rendezvous_seconds")
-    return (f"runner limit {limit} s reached at {result.get('equal_ticks', 0)} equal steps, "
-            + (f"loading took {load:.0f} s" if load is not None else "still loading"))
+    return (f"runner limit {limit} s reached at {result.get('equal_ticks', 0)} equal steps"
+            + (f", loading took {load:.0f} s" if load is not None else ""))
 
 
 def sweep_row(mission, result=None, reason=None, seconds=0.0, limit=0):
@@ -828,8 +828,9 @@ def run_sweep(args):
             one.win_after_sec = 0
             try:
                 result = run_pair(one)
-            except Exception as exc:   # raised before a game started (out folder, orders): no run, and one broken row does not end the sweep
-                rows.append(sweep_row(mission, reason=f"no game started: {type(exc).__name__}: {exc}", seconds=time.monotonic() - started))
+            except Exception as exc:   # the runner broke (out folder, launch, evaluation): no verdict, and one broken row does not end the sweep
+                rows.append(sweep_row(mission, reason=f"runner error, no verdict: {type(exc).__name__}: {exc}",
+                                      seconds=time.monotonic() - started))
             else:
                 if (result.get("runner_error") or "").startswith("KeyboardInterrupt"):
                     rows.append(sweep_row(mission, reason="interrupted (Ctrl-C)", seconds=time.monotonic() - started))
