@@ -546,6 +546,8 @@ static void apply_window_icon(SDL_Window* window)
 }
 #endif
 
+static bool apply_saved_fullscreen_mode(SDL_Window* win);   // below: the saved size as the exclusive mode
+
 RenderWindow* create_window(const char* title, int width, int height, bool windowed_hint)
 {
     // DPI awareness is declared first thing in main() (gameosmain.cpp), before the swapchain probe's hidden window locks the
