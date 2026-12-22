@@ -1109,6 +1109,20 @@ def test_port_stage_carries_textures_campaign_and_stand_in_units(tmp_path):
     assert (dest / "data/objects/object2.pak").is_file() and not (dest / "paks").exists()
 
 
+def test_port_stage_carries_the_extra_views_of_the_staged_missions(tmp_path):
+    root = tmp_path / "port"
+    for rel in ("data/missions/mc1_0304.fit", "saved_bookmarks/mc1_0304_hq.json", "saved_bookmarks/mc1_0304_clock_hud.json", "saved_bookmarks/mc1_0101_x.json"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(rel)
+    _, names = laptop_gate.port_stage_files(root / "data/missions", ["mc1_0304"])
+    assert "saved_bookmarks/mc1_0304_hq.json" in names and "saved_bookmarks/mc1_0101_x.json" not in names
+    with laptop_gate.tarfile.open(tmp_path / "s.tar", "w") as t:
+        for rel in names:
+            t.add(root / rel, rel)
+    assert laptop_gate.port_views(tmp_path / "s.tar", ["mc1_0304"]) == ["mc1_0304_clock_hud", "mc1_0304_hq"]
+    assert laptop_gate.port_views(tmp_path / "s.tar", ["mc1_0101"]) == []
+
+
 def test_port_play_row_shows_the_engines_verdict(tmp_path):
     log = tmp_path / "mc1_0101.log"
     log.write_text("x\n[1.0] [MISSION_VERDICT v1] verdict=PASS passed=3 failed=0\n")
