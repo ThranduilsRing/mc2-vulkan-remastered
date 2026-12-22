@@ -83,6 +83,21 @@ def test_scratch_guard_covers_lane_tools_and_job_files_but_not_tests(tmp_path):
     assert [b.split(":")[0] for b in bad] == ["scripts/run.cmd", "tools/farm/job.json", "tools/grew.py", "tools/lane_x.py"]
 
 
+def test_guards_read_only_files_git_knows(tmp_path):
+    """12-22: run logs in the git-ignored tests/smoke/artifacts of a slot named the scratch folder, and a tip with no fault was handed back."""
+    _tree(tmp_path, {
+        ".gitignore": "tests/smoke/artifacts/\n",
+        "tests/smoke/artifacts/run/job.json": '{"TMP": "D:/mc2-tmp"}\n',
+        "tests/smoke/artifacts/run/copy.py": 'P = "E:/mc2-live/x"\n',
+        "tools/tracked.py": 'K = "D:/mc2-tmp"\n',
+        "tools/new.py": 'K = "D:/mc2-tmp"\n',
+    })
+    for args in (["init", "-q"], ["add", ".gitignore", "tools/tracked.py"]):
+        ndp.console_child.run_console(ndp.subprocess.run, ["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+    assert [b.split(":")[0] for b in ndp.scratch_problems(tmp_path, known={})] == ["tools/new.py", "tools/tracked.py"]
+    assert not any(k.startswith("tests/smoke/artifacts") for k in ndp.ratchet_sites(tmp_path))
+
+
 def test_real_tree_spells_the_scratch_folder_in_one_file():
     assert ndp.scratch_problems(ndp.ROOT) == []
 
