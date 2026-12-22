@@ -29,6 +29,7 @@
 #include "vulkan_context.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "utils/terrain_daylight.h"
+#include "utils/colour_grade.h"
 extern float gos_GetTerrainDaylightLevel();   // gameos_graphics_tparams.cpp
 #include "mc2_diag_verbose.h"
 #include "vk_image_resource.h"
@@ -2220,6 +2221,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     const bool cubicUpscale = mc2::options::current().baseQuality >= 2;
     const auto& ro = mc2::options::current();
     const float daylightBoost = terrain_daylight::boost_strength(ro.daylightBoost, gos_GetTerrainDaylightLevel());   // 0 in menus and at night/dusk
+    const auto& cg = colour_grade::latched();   // neutral (x1.0f, exact) unless ColourGrade latched a day mission
     float pc[32] = {
         exposure * exp2f(ro.screenBrightness / 2.2f),   // 0 EV: exp2f(0) == 1.0f, bit-identical
         1.0f / static_cast<float>(scaled || upscale ? scene->w : s.imgW),
@@ -2237,9 +2239,9 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
         static_cast<float>(engineIdxBase),
         casSharpness,
         static_cast<float>(tonemapMode),
-        output.grade[0], output.grade[1], output.grade[2], output.vignette,
-        output.shadows[0], output.shadows[1], output.shadows[2], output.topWarmthStrength,
-        output.highlights[0], output.highlights[1], output.highlights[2], (ro.screenGamma == 1.0f ? 1.0f : 1.0f / ro.screenGamma),   // p6.w: 1/ScreenGamma; 1 skips the pow
+        output.grade[0] * cg.gain[0], output.grade[1] * cg.gain[1], output.grade[2] * cg.gain[2], output.vignette,
+        output.shadows[0] * cg.shadows[0], output.shadows[1] * cg.shadows[1], output.shadows[2] * cg.shadows[2], output.topWarmthStrength,
+        output.highlights[0] * cg.highlights[0], output.highlights[1] * cg.highlights[1], output.highlights[2] * cg.highlights[2], (ro.screenGamma == 1.0f ? 1.0f : 1.0f / ro.screenGamma),   // p6.w: 1/ScreenGamma; 1 skips the pow
         output.topWarmth[0], output.topWarmth[1], output.topWarmth[2], daylightBoost   // p7.w: shadow-weighted lift strength
     };
     if (s.hdr) { pc[5] = s.peakNits / s.paperNits; pc[6] = s.paperNits; }

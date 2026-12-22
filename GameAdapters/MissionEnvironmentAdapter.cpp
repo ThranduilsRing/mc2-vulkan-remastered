@@ -6,6 +6,8 @@
 #include <filesystem>
 #include "mc2_diag_verbose.h"
 #include "../GameOS/gameos/mission_environment_gpu.h"
+#include "../GameOS/gameos/utils/colour_grade.h"
+#include "../Gates/render_options.h"
 
 // GameOS terrain/prop light setters without a public header (gameos_graphics_tparams.cpp, gos_static_prop_batcher_shadow.cpp).
 void gos_SetNightState(bool isNight, float nightFactor);
@@ -102,6 +104,7 @@ void publishFrameLightState(Camera& cam) {
     gos_SetTerrainMissionFlatLight(resolved.flatLight[0], resolved.flatLight[1], resolved.flatLight[2]);
     gos_SetNightState(resolved.night, resolved.nightFactor);
     gos_SetTerrainDaylightLevel(resolved.daylightLevel);
+    colour_grade::capture(mc2::options::current().colourGrade, resolved.daylightLevel);   // first publish after Terrain::init; later calls are no-ops
     int S[3], A[3], F; float D[3];
     cam.getPropLightContract(S, A, F, D);
     float Sf[3], Af[3];

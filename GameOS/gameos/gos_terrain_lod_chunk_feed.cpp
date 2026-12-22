@@ -5,6 +5,9 @@
 #include "terrain_field_store.h"
 
 #include "water_planar_terrain.h"
+#include "utils/colour_grade.h"
+
+extern bool g_terrainBiomeActive;   // mclib/terrain_init.cpp: a mission biome owns its tints
 
 bool mc2::waterplanar::prepareTerrainView(TerrainView& view, const float* mainWorldToClip, float waterElevation, const NdcRect* rect)
 {
@@ -296,7 +299,7 @@ extern "C" void mc2_terrain_tier1_fill_shared_params(Mc2TerrainTier1Feed* out, c
             out->tintRock[k] = tr[k]; out->tintGrass[k] = tg[k]; out->tintDirt[k] = td[k];
             out->tintConcrete[k] = tc[k]; out->tintSnow[k] = tsn[k];
         }
-        out->tintStrengthScale = gos_GetTerrainTintStrengthScale();
+        out->tintStrengthScale = gos_GetTerrainTintStrengthScale() * colour_grade::effectiveTintScale(g_terrainBiomeActive);
         out->snowBrightnessDampen = gos_TerrainSnowBrightnessDampen();
     }
     out->edgeFeatherStrength = kTglcEdgeFeather ? kTglcEdgeFeatherStr : 0.0f;   // the GL u_edgeFeather / u_edgeFeatherStrength pair

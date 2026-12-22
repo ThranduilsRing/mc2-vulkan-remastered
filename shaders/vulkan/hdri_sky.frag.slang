@@ -22,6 +22,7 @@ struct SkyPC
     float4  rotC1;
     float4  rotC2;
     float skyYaw;
+    float encode;   // ColourGrade day weight: 0 = linear light as before, 1 = sRGB encoded
 };
 
 [[vk::push_constant]]
@@ -68,5 +69,12 @@ float4 main([[vk::location(0)]] float2 vNdc) : SV_Target0
     float uShift = frac(uv.x + 0.5);
     if (abs(ddx(uShift)) < abs(gx.x)) gx.x = ddx(uShift);
     if (abs(ddy(uShift)) < abs(gy.x)) gy.x = ddy(uShift);
-    return float4(u_hdri.SampleGrad(uv, gx, gy).rgb * radiance, 1.0);
+    float3 sky = u_hdri.SampleGrad(uv, gx, gy).rgb * radiance;
+    if (pc.encode > 0.0) {
+        // sRGB encode of the linear sky; no clamp and no shoulder (1.0 maps to 1.0, HDR output keeps its range).
+        float3 a = max(sky, 0.0);
+        float3 enc = (a <= 0.0031308) ? a * 12.92 : 1.055 * pow(a, 1.0 / 2.4) - 0.055;
+        sky = lerp(sky, enc, pc.encode);
+    }
+    return float4(sky, 1.0);
 }
