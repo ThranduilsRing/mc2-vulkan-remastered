@@ -1,6 +1,8 @@
 // ABL native bindings: object damage/distance/status, timers, objectives, music/speech/video and mission-status bindings.
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
+#include "net/runtime.h"
+#include "../mclib/script_music.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
 #include "Gates/gate.h"
@@ -555,7 +557,12 @@ void execPlayDigitalMusic (void) {
 
 	long soundNum = ABLi_popInteger();
 
-	if (soundSystem)
+	if (mc2::net::active())
+	{
+		requestMatchScriptMusic(soundNum, scenarioTime);
+		if (soundSystem) soundSystem->playDigitalMusic(soundNum);
+	}
+	else if (soundSystem)
 		soundSystem->playABLDigitalMusic(soundNum);
 		
 	ABLi_pushInteger(0);	
@@ -569,6 +576,7 @@ void execStopMusic(void) {
 
 	if (soundSystem)
 		soundSystem->stopABLMusic();
+	if (mc2::net::active()) matchScriptMusic.stop();
 }
 
 void execPlaySoundEffect(void) {
@@ -592,6 +600,7 @@ void execPlayVideo(void) {
 
 	char* fileName = ABLi_popCharPtr();
 
+	if (mc2::net::active()) matchScriptVoice.playFilm(fileName, scenarioTime);
 	mission->missionInterface->playMovie(fileName);
 
 	ABLi_pushInteger(0);
@@ -698,8 +707,9 @@ void execGetSensorsActive (void)
 
 void execGetCurrentMusicId (void) 
 {
-	if (mc2::gate::get<"MC2_SIM_IDENTITY_TRACE_DETAIL">()) mc2::fmt::print_err("[LOADMUSIC] t={:.4f} turn={} id={} combat={} sensor={}\n", scenarioTime, turn, soundSystem->getCurrentMusicId(), MechWarrior::anyPlayerInCombat(), SensorSystemManager::enemyInLOS);
-	ABLi_pushInteger(soundSystem->getCurrentMusicId());
+	const long id = mc2::net::active() ? matchScriptMusic.currentId(scenarioTime) : soundSystem->getCurrentMusicId();
+	if (mc2::gate::get<"MC2_SIM_IDENTITY_TRACE_DETAIL">()) mc2::fmt::print_err("[LOADMUSIC] t={:.4f} turn={} id={} combat={} sensor={}\n", scenarioTime, turn, id, MechWarrior::anyPlayerInCombat(), SensorSystemManager::enemyInLOS);
+	ABLi_pushInteger(id);
 }
 
 void execGetMissionTuneId (void)
