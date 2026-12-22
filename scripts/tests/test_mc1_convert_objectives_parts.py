@@ -90,3 +90,11 @@ def test_groups_past_the_engine_limit_are_folded_not_dropped():
     blocks = parts.group_blocks(m)
     assert [b[0] for b in blocks][-1] == "Commander1Group:15" and len(blocks) == 16
     assert sorted(x for _, kv in blocks for _t, _k, v in kv for x in v if x) == list(range(1, 23))   # every member kept
+
+
+def test_static_markers_literal_and_unit_forms():
+    # mission 2_1: literal coordinates win over the earlier anchor; getObjectPosition(unit id) moves with the unit
+    src = ("x = getterrainobjectpartid(1,2); setObjectivePos(0,4650.0,-2400.0,0.0);"
+           "setObjectivePos(1,a,b,c); getObjectPosition(512000,apoint); setObjectivePos(2,apoint[0],apoint[1],apoint[2]);")
+    anchors = {(1, 2): Anchor(1, 2, (0, 0), 0, 0, 10.0, 20.0)}
+    assert objectives.static_markers([src], anchors) == {0: (4650.0, -2400.0), 1: (10.0, 20.0)}
