@@ -840,14 +840,15 @@ void main([[vk::location(0)]] float3 worldPos,
             g_groundAoMul = lerp(1.0, aoAll, 1.0 - cliffSun * shadow);
         }
         baseColor *= 1.0 + mv_sandGrain * SAND_GRAIN * mv_sandW;   // SHORELINE-SAND-1: the sand layer's own grain
-        SurfGround surfG; surfG.wet = 0.0; surfG.gloss = 0.0; surfG.film = 0.0; surfG.foam = 0.0;
+        SurfGround surfG; surfG.wet = 0.0; surfG.gloss = 0.0; surfG.film = 0.0; surfG.foam = 0.0; surfG.pale = 0.0;
         if (surfGround && TS_shorelineOn > 1 && kPlanarReflection == 0 && v_worldPos.z < uT.shorelineWaterElev + 17.0 && v_worldPos.z > uT.shorelineWaterElev - 40.0) {
             float2 down = baseNormal.xy / max(length(baseNormal.xy), 1e-4);
             surfG = ssGround(v_worldPos.xy, v_worldPos.z - uT.shorelineWaterElev, down, max(length(mv_coarseGradient), 0.03), gmFootprint, uT.shorelineTime);
             float bare = cementHit ? 0.0 : (1.0 - F3pc) * (1.0 - materialSnow);
-            surfG.wet *= bare; surfG.gloss *= bare; surfG.film *= bare; surfG.foam *= bare;
+            surfG.wet *= bare; surfG.gloss *= bare; surfG.film *= bare; surfG.foam *= bare; surfG.pale *= bare;
             // Wet sand is darker and a little warmer, never blue: water between the grains sends less light back out.
             baseColor *= lerp(float3(1.0), float3(0.56, 0.53, 0.49), surfG.wet);
+            baseColor = lerp(baseColor, baseColor * float3(1.30, 1.24, 1.12) + float3(0.060, 0.052, 0.038), 0.75 * surfG.pale);   // rock the sea keeps washing
             // The bed seen through moving water is soft: its fine relief goes with the first metre. A film of water smooths the sand too.
             float under = bare * smoothstep(0.0, 5.0, uT.shorelineWaterElev - v_worldPos.z);
             N = normalize(lerp(N, macroN, max(0.88 * under, 0.6 * surfG.film)));
