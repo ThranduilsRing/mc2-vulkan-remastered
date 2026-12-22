@@ -20,8 +20,9 @@ the zips alone and emits a machine-readable verdict.
      release_install_report.json    (S12 mc2-manifest/1 identity + verdict)
 3. Confirm report verdict == PASS (exit 0). A FAIL exit (1 tree / 2 smoke) blocks
    the release.
-4. Archive release_install_manifest.csv + release_install_report.json ALONGSIDE
-   the published zips (provenance: which build, which commit, which exe sha).
+4. Archive release_install_manifest.csv + release_install_report.json in private release evidence only.
+   Upload only the release zips and SHA256SUMS.txt, after the owner approves.
+   Reports can contain machine identities and private network addresses.
 ```
 
 ## Why each step

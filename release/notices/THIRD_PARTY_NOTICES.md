@@ -180,3 +180,58 @@ SOFTWARE.
 The main-menu planet animation (`data/art/mcl_menu_planet_anim_*.ktx2`) is made from NASA video of Earth recorded from the International Space Station: "Earth Day 2017 - 4K Earth Views From Space" (NASA Johnson Space Center; Wikimedia Commons, marked PD-NASA). Earth imagery courtesy NASA. Edits: cropped, colour-matched, looped and downscaled. NASA does not endorse this project. No NASA logos or identifiable crew appear in the artwork.
 
 The main-menu star field (`data/art/mcl_menu_backdrop_d.ktx2`) is a crop of "Carina Nebula Complex" (NASA Nancy Grace Roman Space Telescope; Image: NASA, STScI, Caltech/IPAC; Image Processing: Joseph DePasquale (STScI), Alyssa Pagan (STScI), Robert Hurt (Caltech/IPAC), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC)). Details: `data/art/CREDITS-menu-backdrop.txt`.
+
+## Morten S. Mikkelsen hex tiling
+
+Used in `shaders/vulkan/include/terrain_hex_tiling.glsl` and `shaders/vulkan/terrain/terrain_hex_tiling.slang` (terrain detail, cliff and tier-1 terrain shaders). Original licence: https://raw.githubusercontent.com/mmikk/hextile-demo/master/LICENSE
+
+```text
+MIT License
+
+Copyright (c) 2022 mmikk
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Ashima Arts simplex noise
+
+Used in `shaders/include/noise.hglsl`, `shaders/vulkan/include/noise2d_vk.glsl`, `shaders/vulkan/include/noise2d_vk.slang`, `shaders/vulkan/terrain/noise.slang` and `shaders/vulkan/shoreline.frag.slang` (clouds, fog, sky, shoreline and terrain noise). Original licence: https://raw.githubusercontent.com/ashima/webgl-noise/master/LICENSE
+
+```text
+Copyright (C) 2011 by Ashima Arts (Simplex noise)
+Copyright (C) 2011-2016 by Stefan Gustavson (Classic noise and others)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```

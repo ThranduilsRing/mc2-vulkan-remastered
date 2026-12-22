@@ -4,7 +4,7 @@
 A fully rebuilt game engine for MechCommander 2 playable on Windows 10, Windows 11, Linux, etc. The missions, campaigns and game rules are the same. I built off of Alariq's openGL port originally, but now have deleted most if not all openGL code, implemented a full Vulkan renderer, a GPU-driven frame, a modern C++23 code base, and a mod pipeline that runs the big community campaigns.
 This is a hobby/passion project, free of charge, and I am using it to learn about render engines. I am continually optimizing and building - I have implemented some of the latest Vulkan features.
 right now I am averaging about 1.5 ms CPU frame times, and am targeting under 1ms. GPU is right now around 3-6 ms at 4k on most missions. 
-multiplayer will be supported soon! (updated on Dec 2, 2026)
+multiplayer co-op is in the main menu as an experimental feature; matches between two PCs are still being tested (updated on Dec 22, 2026)
 
 Some features I have added:
 fast weapons esp. PPCs (no bending PPCs), splash damage on soft targets from missiles (mostly infantry)
@@ -22,7 +22,7 @@ I started this as a remaster but really would like it to be the start of an "ope
 
 ![MechCommander 2 Remastered](docs/images/hero.png)
 
-**[Download the latest release](https://github.com/ThranduilsRing/mc2-opengl-remastered/releases/latest)**: a self-contained install. Run `mc2-launcher.exe`.
+**[Download the latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest)**: a self-contained install. Run `mc2.exe`.
 
 
 As of now (11/14/26) I am updating in real time. I will cut a release when I feel like the majority of the issues with the vulkan transition are worked out. If you build from source, you are getting latest cuts that may not be wholly stable. I am not a professional dev and have a day job. However, I care deeply about the game and will address any and all issues as they arise, though I request patience. 
@@ -39,7 +39,7 @@ As of now (11/14/26) I am updating in real time. I will cut a release when I fee
 | Windowing, input, audio | SDL3, SDL3_mixer, SDL3_ttf (replacing SDL2) |
 | Platforms | Windows 10/11 x64 (full game); native Linux build (engine and tests) |
 | Content | Stock campaign plus 33 bundled community campaigns (34 campaigns, about 740 missions), plus 22 solo-only missions (in Solo Missions, not part of any campaign) |
-| Art | Remastered building kit by default; an Options setting or `--classic-assets` switches to Classic art |
+| Art | Classic building art by default; an Options setting or `--remastered-assets` switches to the Remastered building kit |
 | Tests | About 3,000 doctest cases, static contract checks, pytest suites, smoke runs and simulation-determinism checks |
 
 ## Features
@@ -56,7 +56,7 @@ What is in the code today:
 - **Mod filesystem**: a layered resolver (active mod, its dependencies, base data, FST archives) shared by the engine, editor and installer.
 - **Tooling**: Dear ImGui overlays (graphics options, render-pass inspector), an in-game campaign/mod picker and an import tool (`tools/mc2_import`), a Mission Editor and UI Editor, Bink cinematics through FFmpeg, and a crash reporter that writes a report bundle.
 
-Multiplayer is compiled out for now (`MC2_MULTIPLAYER` is OFF).
+Multiplayer: experimental co-op over ENet (`code/net`), started from the main menu. The legacy session layer (`code/multplyr*.cpp`) stays compiled out (`MC2_MULTIPLAYER` is OFF).
 
 ## Requirements
 
@@ -64,7 +64,7 @@ Playing:
 
 - Windows 10 or 11, 64-bit
 - A GPU and current driver supporting Vulkan 1.2 with descriptor indexing, timeline semaphores, buffer device address, dynamic rendering and synchronization2. Unsupported devices fail at startup.
-- About 6 GB of disk space. See [RELEASE_README.md](release/RELEASE_README.md) for the release zip list and install steps.
+- About 7 GB of downloads with the campaigns and about 9.5 GB once extracted, so about 17 GB free while unpacking. See [RELEASE_README.md](release/RELEASE_README.md) for the release zip list and install steps.
 
 Building:
 
@@ -96,7 +96,7 @@ Versions are those pinned in the tree. SDL3 comes from `3rdparty/vcpkg.json`; ev
 | Basis Universal transcoder | v1_60 | KTX2 / Basis texture decoding | Bundled (`3rdparty/basisu`) |
 | zstd (compressor only) | 1.5.7 | Texture and asset compression in tools and tests | Bundled (`3rdparty/zstd`) |
 | meshoptimizer | 1.3 | Index and vertex ordering | Bundled (`3rdparty/meshoptimizer`) |
-| ENet | 1.3.18 | Networking layer (multiplayer currently compiled out) | Bundled (`3rdparty/enet`) |
+| ENet | 1.3.18 | Networking layer (experimental co-op multiplayer) | Bundled (`3rdparty/enet`) |
 | nlohmann/json | 3.11.3 | JSON | Bundled (`3rdparty/include/nlohmann`) |
 | unordered_dense | 5.3.3 | Hash containers | Bundled (`3rdparty/unordered_dense`) |
 | FastNoiseLite | 1.1.1 | Noise | Bundled (`3rdparty/fastnoiselite`) |

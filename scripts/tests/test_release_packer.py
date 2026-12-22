@@ -152,7 +152,7 @@ def test_guides_are_rendered_from_the_real_parts_and_pass_the_document_check(tmp
     for name in names:
         assert name in guide
     base = [n for n in names if n.startswith("mc2-base")]
-    assert f"all {len(base)} base zips (required), any campaign zips you want (optional)" in guide and "NEW, EMPTY folder" in guide and "SHA256SUMS.txt" in guide
+    assert f"all {len(base)} base zips (required), both campaign zips or none (optional;" in guide and "NEW, EMPTY folder" in guide and "SHA256SUMS.txt" in guide
     assert not list(out.glob("*.base"))
 
 

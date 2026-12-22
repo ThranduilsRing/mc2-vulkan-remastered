@@ -239,7 +239,7 @@ def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
     template = Path(__file__).resolve().parents[2] / 'release' / 'INSTALL.txt'
     release.write_install_guide(tmp_path, template, guide)
     text = guide.read_text(encoding='utf-8')
-    assert 'all 2 base zips (required), any campaign zips you want (optional)' in text
+    assert 'all 2 base zips (required), both campaign zips or none (optional;' in text
     assert 'mc2-base-pt2.zip' in text
     assert '0.1 GB extracted' in text
     assert '@ZIP_LIST@' not in text
