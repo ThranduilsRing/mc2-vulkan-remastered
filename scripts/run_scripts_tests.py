@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -93,6 +94,12 @@ def select_modules(modules: list[str], data: dict, requested: list[str] | None =
             or (active_owners is not None and not set(owners.get(module, [])).intersection(active_owners))]
 
 
+def board_window_rows() -> set[str]:
+    """The rows check-contracts.sh runs without --nightly."""
+    with open(os.path.join(rtt.ROOT, "scripts/check-contracts.sh"), encoding="utf-8") as board:
+        return set(re.findall(r'^run_check(?:_tri)?\s+"([^"]+)"', board.read(), re.M))
+
+
 def main() -> int:
     rtt.isolate_test_env()   # the runner's env every test child inherits (never at import: contracts_cache imports run_tools_tests in-process)
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
@@ -107,13 +114,13 @@ def main() -> int:
     try:
         ownership = load_ownership()
         issues = ownership_problems(mods, ownership)
-        selection = select_modules(mods, ownership, args.modules)
+        window_rows = board_window_rows()
+        # A module whose only owners are run_nightly rows runs here: the nightly gate is retired, so no row would (test_check_glm_convention
+        # was red on main for 36 h while this board reported every module green).
+        selection = select_modules(mods, ownership, args.modules, active_owners=window_rows)
         if args.base and not args.modules:
             paths = console_child.run_console(subprocess.check_output, ["git", "diff", "--name-only", "-z", args.base, "HEAD"], cwd=rtt.ROOT, text=True).split("\0")
             import contracts_cache as cc
-            import re
-            with open(os.path.join(rtt.ROOT, "scripts/check-contracts.sh"), encoding="utf-8") as board:
-                window_rows = set(re.findall(r'^run_check(?:_tri)?\s+"([^"]+)"', board.read(), re.M))
             scoped = rtt.scoped_modules(mods, paths)
             if set(scoped) < set(mods):   # an UNMAPPED changed file returns every module: keep the full selection (no nightly, 12-17 21:03)
                 selection = select_modules(mods, ownership, active_owners=cc.affected_rows(rtt.ROOT, paths) & window_rows)
