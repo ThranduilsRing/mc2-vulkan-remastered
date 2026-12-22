@@ -25,6 +25,14 @@ inline bool suppressMenuUpdate() {
     return false;
 }
 inline void closePreview() { previewOpen = previewDrawn = false; }
+// A loaded career that is between missions (a board, a frozen contract, a debrief waiting to settle) returns to the hub, never into the
+// campaign's ordinary logistics: that menu has no career window, so a pending settlement could be skipped by starting the next mission.
+// Only a deployed contract (its mission is about to start) takes the stock RESTART.
+inline bool loadReachesHub() {
+    if (!LogisticsData::instance) return false;
+    const auto phase = LogisticsData::instance->career.phase;
+    return phase == Phase::board || phase == Phase::ready || phase == Phase::debrief || phase == Phase::settled;
+}
 // What the dialog asks the main menu to do this frame.
 enum class Action { none, launch };   // launch: the contract's mission is the campaign's current one; the menu RESTARTs into MissionBegin
 // GAMEPLAY-18.7 (career B4): the career hub behind CareerPreview, shown by the MC2 dialog (code/career_dialog.h), not an ImGui window.
