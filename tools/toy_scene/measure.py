@@ -11,6 +11,10 @@
 WHAT: runs the toy (or the game, off-screen, through scripts/run_smoke.py) at fixed poses and reads the engine's own `[VK_GPU_PASSES v1]`
 timestamp-query lines (one window mean per 120 frames). A sample is one window; the reported number is the MEDIAN over the windows after the
 warm-up windows, with the spread (min / max / MAD) next to it. Poses pilot_chase / pilot_cockpit (game only) drive the pilot camera. Groups: terrain, water, props, shadow, post, mech, total (the GPU span).
+HOW LONG A GAME RUN PLAYS: only as long as the number needs. The first run at a pose plays --duration (30 s) and shows when each window arrives; later
+runs there play until the 14th (2 x --windows) should have arrived, plus 15 %, at least 10 s. The 30 s run counts the same first 14 windows, so both arms
+of an A/B cover the same stretch. A short run with fewer than --windows (7) windows is thrown away and played again at --duration. What a pose needs is
+kept in <scratch>/measure/run-length.json for 12 h, so drivers that call this script once per run save too. --fixed-length: --duration for every run.
 WHY: the toy scene stands in for GPU COST only (docs/toy-scene-perf.md); this is the one command that turns a toy run into numbers and compares
 shader variants without rebuilding the engine.
 
@@ -24,6 +28,7 @@ Background only: nothing here shows a window (toy: --headless; game: run_smoke o
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -49,6 +54,7 @@ import shader_common  # noqa: E402
 import slang_compile  # noqa: E402
 
 TAG = "[VK_GPU_PASSES v1] frame="
+WINDOW_FRAMES = 120   # vk_gpu_profile.cpp kLogEvery
 SDK = Path(os.environ.get("VULKAN_SDK", "C:/VulkanSDK/1.4.350.0")) / "Bin"
 
 # --- poses: one definition for the toy and the game -------------------------------------------------------------------------------------
@@ -155,6 +161,69 @@ def parse_log(text, skip_windows, min_frame=0):
     return scopes
 
 
+# --- how long a game run plays -----------------------------------------------------------------------------------------------------------
+AIM = 2             # a run is planned for AIM x --windows windows and reports the first that many
+MARGIN = 1.15
+SHORTEST_S = 10     # the engine holds the exit until 10 s of sim anyway (gos_smoke.cpp kMinSimSeconds)
+REMEMBER_S = 12 * 3600
+LENGTHS = "run-length.json"
+SUN_BAKED = "[RT_TERRAIN_SUN v1] bake_complete"
+
+
+def settled_windows(text, skip_windows, min_frame):
+    """[(seconds after mission_ready it was there, log line)] of the windows that count: parse_log's rules, full windows only (the last one is cut off by
+    the exit), and none from before the first terrain sun bake ended. Until then (about 430 frames) the terrain pass traces every pixel: 18 ms, not 1."""
+    out, seen, clock, baked, cut = [], 0, 0.0, False, False
+    for line in text.splitlines():
+        if "[TIMING v1] event=mission_ready" in line:
+            clock = 0.0
+        elif line.startswith("[HEARTBEAT]"):
+            clock += int((re.search(r"elapsed_ms=(\d+)", line) or [0, 0])[1]) / 1000
+        elif SUN_BAKED in line and not baked:
+            out, baked, cut = [], True, True      # the window that is being filled now is part bake: cut
+        elif TAG in line:
+            seen += 1
+            n = re.search(r" n=(\d+)", line)
+            if seen > skip_windows and not cut and n and int(n[1]) >= WINDOW_FRAMES and parse_log(line, 0, min_frame):
+                out.append((clock + 1, line))     # a heartbeat a second: the window arrived before the next one
+            cut = False
+    return out
+
+
+def seconds_needed(arrivals, played, full, aim):
+    """Seconds the next run at this pose should play, from when this run's windows arrived."""
+    if not arrivals:
+        return full
+    need = arrivals[aim - 1] * MARGIN if len(arrivals) >= aim else played * MARGIN * aim / len(arrivals)
+    return min(full, max(SHORTEST_S, math.ceil(need)))
+
+
+def _lengths(path):
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        return {k: [(float(t), int(s)) for t, s in v if 0 <= time.time() - t < REMEMBER_S] for k, v in doc.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}                                 # none yet, or damaged: the next run plays the full length
+
+
+def planned_length(path, key, full):
+    """What the last four runs with this key needed at most (they may be the two arms of an A/B); None = not known, play the full length."""
+    needs = [s for _, s in _lengths(path).get(key, [])]
+    return min(full, max(needs)) if needs else None
+
+
+def remember_length(path, key, need):
+    doc = _lengths(path)
+    doc[key] = (doc.get(key, []) + [(int(time.time()), need)])[-4:]
+    tmp = Path(path).with_suffix(f".{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(doc), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as ex:                         # another measure.py has it open: that run's length is not remembered, nothing else
+        tmp.unlink(missing_ok=True)
+        print(f"[measure] run length not remembered: {ex}", file=sys.stderr, flush=True)
+
+
 def parse_tree_groups(text, min_frame=0):
     """[TREE_LOD_GROUP v1] lines after min_frame -> {base: (instances per LOD, triangles per LOD)} of the LAST frame logged (the parked camera is still)."""
     last = {}
@@ -187,13 +256,11 @@ def census_row(base_runs, hide_runs):
 
 def px_height(height_wu, dist_wu, vfov_deg, res_h):
     """On-screen height (px) of an object height_wu tall at dist_wu from the camera (pinhole, vertical fov): the P of the 886 census table."""
-    import math
     return height_wu / dist_wu * res_h / (2 * math.tan(math.radians(vfov_deg) / 2))
 
 
 def dist_for_px(height_wu, px, vfov_deg, res_h):
     """World distance at which an object height_wu tall is px tall on screen (inverse of px_height)."""
-    import math
     return height_wu * res_h / (2 * px * math.tan(math.radians(vfov_deg) / 2))
 
 
@@ -355,6 +422,24 @@ def run_toy(a, pose, toggles, scratch, tag):
 
 
 def run_game(a, pose, toggles, scratch, tag):
+    """One accepted game run: as short as the pose allows (module docstring), at a.duration when nothing is known or the short one fell short."""
+    fixed, least = getattr(a, "fixed_length", False), getattr(a, "windows", 7)
+    book, key = Path(scratch) / LENGTHS, f"{a.mission} {a.res[0]}x{a.res[1]} {a.gpu} {pose}"
+    short = None if fixed else planned_length(book, key, a.duration)
+    res, arrivals = play_game(a, pose, toggles, scratch, tag, short or a.duration)
+    if short and short < a.duration and len(arrivals) < least:
+        print(f"[{tag}] {len(arrivals)} windows in {short} s, {least} needed: again at {a.duration} s", flush=True)
+        res, arrivals = play_game(a, pose, toggles, scratch, tag, a.duration)
+        res["length"]["too_short_s"] = short
+    if len(arrivals) < least:
+        print(f"[{tag}] WARN: only {len(arrivals)} windows in {res['length']['played_s']} s, {least} wanted", flush=True)
+    if not fixed:
+        remember_length(book, key, seconds_needed(arrivals, res["length"]["played_s"], a.duration, AIM * least))
+    return res
+
+
+def play_game(a, pose, toggles, scratch, tag, seconds):
+    """Play `seconds` and read the log. Returns (result, arrival seconds of the windows that counted)."""
     p = POSES[pose]
     spv, tenv, topts = variant_dir(Path(a.install) / "shaders" / "vulkan", toggles, a.patch or [], scratch)
     w, h = a.res
@@ -367,6 +452,7 @@ def run_game(a, pose, toggles, scratch, tag):
     env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d), MC2_CAMERA_PARK=park,
                MC2_WIDTH=str(w), MC2_HEIGHT=str(h))
     env.setdefault("MC2_DIAG_TAGS", "TREE_LOD_STATS")
+    env.setdefault("MC2_GAME_CLASS", "timing")   # what the launch queue and its history call this run
     if spv:
         env["MC2_VULKAN_SPV_DIR"] = str(spv)
     if topts:
@@ -377,8 +463,10 @@ def run_game(a, pose, toggles, scratch, tag):
         script.write_text(PILOT_SCRIPTS[p["pilot"]], encoding="utf-8")
         env.update(MC2_PILOT_MODE="1", MC2_INPUT_SCRIPT=str(script))
     exe = Path(a.install) / "mc2.exe"
-    cmd = [sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", a.mission, "--duration", str(a.duration), "--keep-logs", "--exe", str(exe),
+    cmd = [sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", a.mission, "--duration", str(seconds), "--keep-logs", "--exe", str(exe),
            "--gpu", a.gpu]   # size: ambient MC2_WIDTH/HEIGHT (run_smoke keeps an explicit pair)
+    if getattr(a, "ref_commit", None):
+        cmd += ["--ref-commit", a.ref_commit]
     t0 = time.time() - 1
     r = subprocess.run(cmd, env=env, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=a.timeout, **console_child.child_kwargs(redirected=True))
     wall = time.time() - t0
@@ -389,11 +477,12 @@ def run_game(a, pose, toggles, scratch, tag):
     park = re.search(r"\[CAMERA_PARK v1\] frame=(\d+)", log)
     if not park:
         raise SystemExit("no [CAMERA_PARK v1] line: the park pose did not apply; tail:\n" + (r.stdout + r.stderr)[-2000:])
-    scopes = parse_log(log, a.skip_windows, int(park[1]) + a.settle)
-    res = summarize(scopes)
-    res.update(wall_s=round(wall, 2), rc=r.returncode, cmd=" ".join(cmd),
+    windows = settled_windows(log, a.skip_windows, int(park[1]) + a.settle)
+    used = windows if getattr(a, "fixed_length", False) else windows[:AIM * getattr(a, "windows", 7)]
+    res = summarize(parse_log("\n".join(line for _, line in used), 0))
+    res.update(wall_s=round(wall, 2), rc=r.returncode, cmd=" ".join(cmd), length={"played_s": seconds, "windows": len(windows), "used": len(used)},
                tree_groups={k: {"frame": v[0], "inst": v[1], "tris": v[2]} for k, v in parse_tree_groups(log, int(park[1]) + a.settle).items() if any(v[1])})
-    return res
+    return res, [t for t, _ in windows]
 
 
 def run_one(a, pose, toggles, scratch, tag):
@@ -417,7 +506,7 @@ def main():
     ap.add_argument("--res", default="1920x1080", help="the GAME size the numbers stand for (the toy draws --toy-pixel-scale x the pixels)")
     ap.add_argument("--toy-pixel-scale", type=float, default=1.6, help="toy pixel count / game pixel count (calibration against the game's terrain cost)")
     ap.add_argument("--poses", default=DEFAULT_POSES)
-    ap.add_argument("--windows", type=int, default=7, help="measured windows of 120 frames per run (the median is taken over these)")
+    ap.add_argument("--windows", type=int, default=7, help="toy: measured windows of 120 frames per run; game: the fewest a run may have")
     ap.add_argument("--skip-windows", type=int, default=3, help="warm-up windows dropped (the terrain colormap cook imports asynchronously)")
     ap.add_argument("--toggle", action="append", default=[], help="repeat; each --toggle is ONE variant (join several with +: hex_off+aniso0)")
     ap.add_argument("--tree-census", action="store_true", help="per pose: --repeat paired runs of base and MC2_TREE_HIDE=jacaranda; the per-scope difference is the tree cost per pass")
@@ -432,7 +521,9 @@ def main():
     ap.add_argument("--toy-args", nargs=argparse.REMAINDER, help="rest of the command line goes to the toy")
     ap.add_argument("--park-frame", type=int, default=60)
     ap.add_argument("--settle", type=int, default=200)
-    ap.add_argument("--duration", type=int, default=30, help="game seconds")
+    ap.add_argument("--duration", type=int, default=30, help="game seconds of the first run at a pose, and the most any run plays")
+    ap.add_argument("--fixed-length", action="store_true", help="every game run plays --duration and reports all its windows")
+    ap.add_argument("--ref-commit", help="commit the exe was built from, when that is not this tree's HEAD (run_smoke --ref-commit)")
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--out", help="JSON output path (default: stdout only)")
     ap.add_argument("--scratch", default=os.environ.get("MC2_LANE_SCRATCH", SCRATCH_ROOT + "/toy-measure"))
@@ -464,17 +555,18 @@ def main():
     elif a.ab:
         sets = [s.split("+") for s in a.ab]
         for pose in poses:
-            samples = {0: [], 1: []}
+            samples, lengths = {0: [], 1: []}, []
             for rnd in range(a.repeat):
                 for i, ts in enumerate(sets):
                     res = run_one(a, pose, ts, scratch, f"{pose}_ab{i}_{rnd}")
+                    lengths.append(res.get("length"))
                     samples[i].append(res["groups"]["terrain"]["median"] if "terrain" in res["groups"] else res["groups"]["total"]["median"])
                     samples.setdefault("full", []).append((i, headline(res)))
             ma, mb = statistics.median(samples[0]), statistics.median(samples[1])
             noise = max(max(samples[0]) - min(samples[0]), max(samples[1]) - min(samples[1])) / 2
             result["poses"][pose] = {"A": a.ab[0], "B": a.ab[1], "terrain_A_ms": round(ma, 4), "terrain_B_ms": round(mb, 4), "delta_ms": round(mb - ma, 4),
                                      "delta_pct": round(100 * (mb - ma) / ma, 2) if ma else None, "noise_ms": round(noise, 4),
-                                     "significant": abs(mb - ma) > 2 * noise, "runs_A": samples[0], "runs_B": samples[1]}
+                                     "significant": abs(mb - ma) > 2 * noise, "runs_A": samples[0], "runs_B": samples[1], "lengths": lengths}
             print(f"[ab] {pose}: terrain A={ma:.3f} B={mb:.3f} delta={mb - ma:+.3f} ms ({result['poses'][pose]['delta_pct']}%) +-{noise:.3f} "
                   f"{'SIGNIFICANT' if result['poses'][pose]['significant'] else 'within noise'}", flush=True)
     else:
@@ -485,7 +577,8 @@ def main():
                 name = "+".join(ts)
                 res = run_one(a, pose, ts, scratch, f"{pose}_{name}")
                 result["poses"][pose][name] = res
-                print(f"[{pose} {name}] " + " ".join(f"{k}={v}" for k, v in headline(res).items()) + f"  wall={res['wall_s']}s", flush=True)
+                print(f"[{pose} {name}] " + " ".join(f"{k}={v}" for k, v in headline(res).items()) + f"  wall={res['wall_s']}s"
+                      + (" played={played_s}s windows={used}/{windows}".format(**res["length"]) if "length" in res else ""), flush=True)
     text = json.dumps(result, indent=1)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
