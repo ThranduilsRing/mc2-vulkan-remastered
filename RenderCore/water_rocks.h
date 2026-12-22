@@ -5,10 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <compare>
 #include <cstdint>
 #include <numeric>
 #include <span>
-#include <utility>
 #include <vector>
 
 namespace mc2::waterrocks {
@@ -25,20 +25,21 @@ inline void waterlineCircles(std::span<const std::array<float, 3>> positions, st
     if (count == 0 || triangles.size() < 3 || !std::isfinite(waterZ)) return;
     // Weld: sort by the quantized position; equal neighbours share the first one's index.
     using Key = std::array<int32_t, 3>;
-    std::vector<std::pair<Key, uint32_t>> keyed(count);
+    struct Keyed { Key at{}; uint32_t vertex = 0; auto operator<=>(const Keyed&) const = default; };
+    std::vector<Keyed> keyed(count);
     for (size_t i = 0; i < count; ++i) {
         for (size_t a = 0; a < 3; ++a) {
             const float v = positions[i][a];
             if (!std::isfinite(v) || std::abs(v) > 1.0e6f) return;
-            keyed[i].first[a] = static_cast<int32_t>(std::lround(v * 16.0f));
+            keyed[i].at[a] = static_cast<int32_t>(std::lround(v * 16.0f));
         }
-        keyed[i].second = static_cast<uint32_t>(i);
+        keyed[i].vertex = static_cast<uint32_t>(i);
     }
     std::ranges::sort(keyed);
     std::vector<uint32_t> parent(count);
     std::iota(parent.begin(), parent.end(), 0u);
     for (size_t i = 1; i < count; ++i)
-        if (keyed[i].first == keyed[i - 1].first) parent[keyed[i].second] = parent[keyed[i - 1].second];
+        if (keyed[i].at == keyed[i - 1].at) parent[keyed[i].vertex] = parent[keyed[i - 1].vertex];
     const auto root = [&parent](uint32_t v) {
         while (parent[v] != v) { parent[v] = parent[parent[v]]; v = parent[v]; }
         return v;
