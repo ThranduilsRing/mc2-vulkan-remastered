@@ -4,7 +4,9 @@
 #include "../../code/save_intermediate.h"
 #include "../../Platform/FileSystem.hpp"
 #include "../../Platform/NativeFile.hpp"
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <new>
 #include <stdexcept>
 #include <vector>
@@ -244,4 +246,131 @@ TEST_CASE("save intermediate/Mission::save fti fill keeps every mission-state bl
              "\"ABLScriptHandle\"", "\"ActualTime\"", "\"RunningTime\"", "\"ScenarioTime\"", "\"DropZoneZ\"", "\"Parts\"", "\"NumParts\"",
              "parts[i].Save", "missionInterface->Save", "weather->save", "\"TheSky\"", "objectives.Save", "\"Script\""})
         CHECK_MESSAGE(fill.find(needle) != std::string::npos, "fti fill lost ", needle);
+}
+
+namespace {
+// A save as PacketFile shows it to the load: packet bytes by index; a listed packet reads one byte short.
+struct FakeSave {
+    std::vector<std::vector<unsigned char>> packets;
+    std::vector<int> shortReads;
+    int current = -1;
+    int getNumPackets() const { return static_cast<int>(packets.size()); }
+    long seekPacket(int p) { if (p < 0 || p >= getNumPackets()) return -1; current = p; return NO_ERR; }
+    long getPacketSize() const { return current < 0 ? 0 : static_cast<long>(packets[current].size()); }
+    long readPacket(int p, unsigned char* out) {
+        const auto& bytes = packets[p];
+        std::copy(bytes.begin(), bytes.end(), out);
+        const bool isShort = std::find(shortReads.begin(), shortReads.end(), p) != shortReads.end();
+        return static_cast<long>(bytes.size()) - (isShort ? 1 : 0);
+    }
+};
+
+std::vector<unsigned char> bytesOf(const std::string& s) { return {s.begin(), s.end()}; }
+
+constexpr long kScriptPacket = 5;
+const std::string kScript = "ABL-ENVIRONMENT";
+
+// v1: stamp, campaign, mission .fti, clock, a move packet, ABL, logistics, mission number, END and a legacy R2 packet.
+// v2: the same through END, then the section container.
+FakeSave savedGame(bool v2) {
+    FakeSave save;
+    save.packets = {bytesOf(v2 ? "v2" : "v1"), bytesOf("campaign"), bytesOf("[MissionSettings]"), bytesOf("clock"), bytesOf("move"),
+        bytesOf(kScript), bytesOf("[General]"), {1, 0, 0, 0}, {'E', 'N', 'D', 0}, bytesOf(v2 ? "sections" : "R2")};
+    return save;
+}
+
+long logisticsOf(FakeSave& save, bool v2) { return v2 ? save.getNumPackets() - 1 - 3 : mc2::savedLogisticsPacket(save); }
+
+struct LoadRun { bool running = true; bool refused = false; };
+
+// Mission::load's order on a fake running mission: stage the packets, then tear the mission down.
+LoadRun runLoad(FakeSave& save, bool v2, const std::string& scratch, const mc2::IntermediateHooks& hooks = {}) {
+    LoadRun r;
+    mc2::stageBeforeTeardown(
+        [&] { return mc2::stageLoadPackets(save, {2, kScriptPacket, logisticsOf(save, v2)}, scratch, 1u << 20, hooks).has_value(); },
+        [&] { r.running = false; },
+        [&] { std::error_code ec; fs::remove(scratch, ec); r.refused = true; });
+    return r;
+}
+
+void expectLoadRefused(bool v2, FakeSave save, const mc2::IntermediateHooks& hooks = {}, std::string scratch = {}) {
+    Fixture fx;
+    if (scratch.empty()) scratch = (fx.dir / "load.abl").string();
+    const auto r = runLoad(save, v2, scratch, hooks);
+    CHECK(r.refused);
+    CHECK(r.running);   // the running mission is still there
+    CHECK_FALSE(fs::exists(scratch));
+    CHECK(std::distance(fs::directory_iterator(fx.dir), fs::directory_iterator{}) == 1);   // only the fixture's own file
+}
+
+mc2::IntermediateHooks shortWrite() {
+    mc2::IntermediateHooks h;
+    h.write = [](File& file, const unsigned char* b, long n) {
+        return file.write(const_cast<unsigned char*>(b), static_cast<size_t>(n > 1 ? n - 1 : 0)); };
+    return h;
+}
+mc2::IntermediateHooks fullDisk() {
+    mc2::IntermediateHooks h;
+    h.write = [](File&, const unsigned char*, long) { return -1L; };
+    return h;
+}
+}
+
+TEST_CASE("mission load staged/the logistics packet: v1 two before END past a legacy R2 packet, v2 three before the sections") {
+    auto v1 = savedGame(false);
+    CHECK(mc2::savedLogisticsPacket(v1) == 6);
+    v1.packets.pop_back();
+    CHECK(mc2::savedLogisticsPacket(v1) == 6);
+    auto v2 = savedGame(true);
+    CHECK(logisticsOf(v2, true) == 6);
+    FakeSave none;
+    none.packets = {bytesOf("v1"), bytesOf("campaign"), bytesOf("mission")};
+    CHECK(mc2::savedLogisticsPacket(none) == -1);
+}
+
+TEST_CASE("mission load staged/a good save stages every packet before teardown and writes the script whole") {
+    for (const bool v2 : {false, true}) {
+        Fixture fx;
+        const std::string scratch = (fx.dir / "load.abl").string();
+        auto save = savedGame(v2);
+        const auto staged = mc2::stageLoadPackets(save, {2, kScriptPacket, logisticsOf(save, v2)}, scratch, 1u << 20);
+        REQUIRE(staged.has_value());
+        CHECK(std::string(staged->mission.begin(), staged->mission.end()) == "[MissionSettings]");
+        CHECK(std::string(staged->logistics.begin(), staged->logistics.end()) == "[General]");
+        CHECK(slurp(scratch) == kScript);
+        const auto r = runLoad(save, v2, scratch);
+        CHECK_FALSE(r.refused);
+        CHECK_FALSE(r.running);
+    }
+}
+
+TEST_CASE("mission load staged/a short script write refuses the load before teardown, v1 and v2") {
+    expectLoadRefused(false, savedGame(false), shortWrite());
+    expectLoadRefused(true, savedGame(true), shortWrite());
+}
+
+TEST_CASE("mission load staged/a full disk refuses the load before teardown, v1 and v2") {
+    expectLoadRefused(false, savedGame(false), fullDisk());
+    expectLoadRefused(true, savedGame(true), fullDisk());
+}
+
+TEST_CASE("mission load staged/a save folder that cannot be written refuses the load before teardown, v1 and v2") {
+    for (const bool v2 : {false, true}) {
+        Fixture fx;
+        const std::string scratch = (fx.dir / "missing" / "load.abl").string();
+        expectLoadRefused(v2, savedGame(v2), {}, scratch);
+    }
+}
+
+TEST_CASE("mission load staged/a short or empty packet refuses the load before teardown, v1 and v2") {
+    for (const bool v2 : {false, true}) {
+        for (const int packet : {2, static_cast<int>(kScriptPacket), 6}) {
+            auto save = savedGame(v2);
+            save.shortReads = {packet};
+            expectLoadRefused(v2, save);
+            save = savedGame(v2);
+            save.packets[packet].clear();
+            expectLoadRefused(v2, save);
+        }
+    }
 }
