@@ -47,6 +47,7 @@ TEST_CASE("gv hit node: two drawn models with another hitnode number give the sa
         g->simPose->shapeNodes.assign(8, glm::vec3(0.0f));
         g->simPose->shapeNodes[5] = glm::vec3(7.0f, 8.0f, 9.0f);
         g->simPose->shapeNodes[6] = glm::vec3(-1.0f);
+        g->updateSimPose();  // the pose is ready: a lookup of the drawn model's number in shapeNodes gives 7,8,9 against -1
     }
     const glm::vec3 a = near5.getHitNode();
     const glm::vec3 b = far6.getHitNode();
