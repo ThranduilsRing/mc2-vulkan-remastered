@@ -54,7 +54,8 @@ struct Contract { long id = 0; MissionSource source; long days = 1; long level =
 struct Result { bool won = false; long fees = 0; };
 // GAMEPLAY-18.9 (career C, [Career] v2): how contracts are offered. campaign = the mounted campaign in its own order (career B);
 // random = any qualified Carver V mission the company has not won yet (GAMEPLAY-18.12; only companies that already have it);
-// allMaps (v3, the default of a new company) = every map of the base game that can be won alone, with the own company.
+// allMaps (v3, the default of a new company) = every map that can be won alone: the base game's with the own company, an installed pack's with
+// a lance of the employer (career_trip.h).
 enum class Order : long { campaign, random, allMaps };
 // Carver V's opening mission has PlayLogistics = FALSE: it quickstarts its authored units instead of the owned force group, so a random
 // board never offers it, a random contract naming it is never accepted, and a restored one never launches (launchRefusal).

@@ -3,6 +3,7 @@
 #include "doctest.h"
 #include "career_catalog.h"
 #include "career_home.h"
+#include "career_trip.h"
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -178,6 +179,98 @@ TEST_CASE("Career home: a contract left before its end is ready again, and repai
     CHECK_FALSE(homeSaveLabel(campaign));                          // every other save keeps the text it has today
     CHECK_FALSE(homeSaveLabel(State{}));
     CHECK(homeContractMap(campaign).empty());
+}
+
+TEST_CASE("Career home: every board holds a map of the base game; the packs fill the rest and pay by their own rule") {
+    State s = company();
+    const auto base = maps(8);
+    auto all = base;
+    for (int i = 0; i < 40; ++i) all.push_back({"map_" + std::to_string(i), "", 40, i % 2 ? 0 : 3000000, "pack"});   // packs share mission names
+    long fromPacks = 0;
+    for (long id = 1; id <= 20; ++id) {
+        s.nextId = id;
+        const auto board = allMapsBoard(s, all, 60);   // 60 t: the lightest own mech is no matter on a pack's 40 t map
+        REQUIRE(board.size() == 3);
+        CHECK(board.front().source.mod.empty());
+        CHECK(board.front().source.mission == allMapsBoard(s, base, 60).front().source.mission);   // the same first offer before the packs are read
+        for (const auto& c : board) {
+            if (c.source.mod.empty()) continue;
+            ++fromPacks;
+            CHECK(c.source.objective == packObjective);
+            CHECK(c.source.payout >= minBonus + minMissionPay);
+            CHECK(c.source.payout <= maxPackPay + minBonus + bonusStep * (bonusSteps - 1));
+        }
+    }
+    CHECK(fromPacks > 0);
+    CHECK(allMapsBoard(s, all, 201).size() == 3);      // no base map takes the own mechs: the packs still give work
+    for (const auto& c : allMapsBoard(s, all, 201)) CHECK(c.source.mod == "pack");
+    for (int i = 0; i < 39; ++i) s.completed.push_back("pack/map_" + std::to_string(i));
+    const auto late = allMapsBoard(s, all, 60);
+    CHECK(late.size() == 3);                           // a pack's wins do not take the base maps of the same names away
+}
+
+TEST_CASE("Career home: a pack's copy of a map is listed once, the base game's first") {
+    const std::vector<PackFile> files{{{"mc2_01", "One", 100, 0, "a"}, 11, ""}, {{"x", "X", 100, 0, "a"}, 12, ""}, {{"x_copy", "X", 100, 0, "b"}, 12, ""},
+        {{"y", "Y", 100, 0, "b"}, 13, "no pak file"}};
+    std::vector<std::string> reasons;
+    const auto listed = listPackMaps(files, {{11, "mc2_01"}}, [&](const CareerMap& map, const std::string& why) { reasons.push_back(map.pack + "/" + map.mission + ": " + why); });
+    CHECK(listed.ready);
+    REQUIRE(listed.listed.size() == 1);
+    CHECK(listed.listed.front().pack == "a");
+    CHECK(listed.leftOut == 3);
+    CHECK(reasons == std::vector<std::string>{"a/mc2_01: same map as mc2_01", "b/x_copy: same map as a/x", "b/y: no pak file"});
+}
+
+TEST_CASE("Career trip: the first end of the contract's own map counts, and it is booked once into the company that left") {
+    State s = company();
+    const MissionSource source{"pack", "x", "cv1-1", "e", "o", 60000, true, "X", "mc2career"};
+    CHECK_FALSE(needsTrip(s));
+    REQUIRE(s.accept({s.nextId, source, 1}));
+    CHECK(needsTrip(s));
+    CHECK(homeSlot(s).mission.empty());                // the pack's map never goes into the home campaign's slot
+    std::optional<Trip> trip;
+    CHECK_FALSE(noteEnd(trip, "pack", "x", true));     // a normal solo mission
+    trip = Trip{"home.fit", s.contract->id, "pack", "x"};
+    CHECK_FALSE(returnsNow(trip, true));               // nothing has ended: the title menu waits for BACK TO COMPANY
+    CHECK_FALSE(bookOutcome(s, *trip));
+    CHECK_FALSE(noteEnd(trip, "other", "x", true));
+    CHECK_FALSE(noteEnd(trip, "pack", "y", true));
+    CHECK(noteEnd(trip, "pack", "X", false));
+    CHECK_FALSE(noteEnd(trip, "pack", "x", true));     // flown again and won: the first end stands
+    CHECK(trip->won == false);
+    CHECK(returnsNow(trip, true));
+    CHECK_FALSE(returnsNow(trip, false));              // the menu over the mech bay
+    trip->failed = true;
+    CHECK_FALSE(returnsNow(trip, true));               // no second try by itself
+    State other = s;
+    REQUIRE(other.cancel());
+    CHECK_FALSE(isHomeOf(*trip, other));
+    CHECK_FALSE(bookOutcome(other, *trip));
+    CHECK(other.phase == Phase::board);
+    trip->won = true;
+    REQUIRE(bookOutcome(s, *trip));
+    CHECK(s.phase == Phase::debrief);
+    CHECK_FALSE(homeSlot(s).won);
+    CHECK(s.settlementDelta(80000) == 60000);
+    CHECK_FALSE(bookOutcome(s, *trip));                // once
+    REQUIRE(s.settle(s.contract->id, 140000));
+    CHECK(s.completed == std::vector<std::string>{"pack/x"});
+}
+
+TEST_CASE("Career trip: the engine side, by source") {
+    const std::string trip = readSource("/code/career_trip.cpp");
+    const auto leave = trip.find("std::string leaveHome(");
+    REQUIRE(leave != std::string::npos);
+    CHECK(trip.find("data.autosaveCareerHub()", leave) < trip.find("homeFileHolds(trip)", leave));
+    CHECK(trip.find("homeFileHolds(trip)", leave) < trip.find("data.career = {};", leave));
+    CHECK(trip.find("data.career = {};", leave) < trip.find("host.mount(", leave));                       // no active company while the pack's catalogue is built
+    CHECK(trip.find("data.setSingleMission(", leave) < trip.find("data.setRules(rules);", leave));       // the company's rules win over options.cfg
+    // Whatever else the player starts or loads drops the trip, so a company never replaces it later.
+    for (const char* rel : {"/code/logisticsdata.cpp", "/code/logisticsdata_save.cpp"}) CHECK(readSource(rel).find("careerTrip.reset();") != std::string::npos);
+    const std::string end = readSource("/code/logistics.cpp");
+    CHECK(end.find("careerTrip->won )") != std::string::npos);                                            // a lost map does not go back to its briefing
+    CHECK(end.find("mc2::career::noteEnd(") < end.find("setMissionCompleted( );"));
+    CHECK(readSource("/code/mechbayscreen_update.cpp").find("!LogisticsData::instance->careerTrip && GameRulesDialog::init()") != std::string::npos);
 }
 
 TEST_CASE("Career home: the engine side, by source") {

@@ -596,6 +596,14 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	return LogisticsData::instance->load(file);
 }
 
+// What code/career_trip.cpp needs of the menu.
+static mc2::career::TripHost tripHost( Mechlopedia*& mechlopedia )
+{
+	return { [&mechlopedia]( const PlayerFrontEnd::ModLayers& layers ) { switchModLayers( layers, mechlopedia ); },
+		[&mechlopedia]( FitIniFile& file ) { return loadCampaignSave( file, mechlopedia ).has_value(); } };
+}
+static bool tripEntryDrawn = false;	// render() drew BACK TO COMPANY in the last frame; update() takes its click before the menu under it does
+
 // A campaign that cannot start or load: tell the player with the existing one-button dialog (the host-left dialog slot) instead of silently doing nothing.
 static void showCampaignRefusal( bool& dialogFlag, mc2::czstring text )
 {
@@ -618,6 +626,21 @@ bool MainMenu::openCareerHub()
 	userInput->mouseOn();
 	CareerDialog::instance()->begin();
 	return true;
+}
+
+void MainMenu::returnFromTrip()
+{
+	const std::string notice = mc2::career::returnHome( *LogisticsData::instance, tripHost( mechlopedia ) );
+	setDrawBackground( true );	// also from the menu over the mech bay: that bay was the employer's
+	endAnim.end();
+	beginAnim.begin();
+	if ( LogisticsData::instance->careerTrip )
+		showCampaignRefusal( bHostLeftDlg, notice.c_str() );	// the company could not be loaded: BACK TO COMPANY stays on the menu
+	else
+	{
+		mc2::career::previewNotice() = notice;
+		if ( mc2::gate::str<"MC2_BOOT_CAREER">().empty() ) openCareerHub();	// the boot hook settles by itself
+	}
 }
 
 // New Campaign: after the picker, the Game Rules dialog (hidden in multiplayer: rules are forced to the defaults there).
@@ -860,6 +883,21 @@ void MainMenu::update()
             mc2::career::previewStarted(startCareerCompany(std::string(mc2::career::newCompany), mc2::career::previewOrder(), prefs.gameRules, mechlopedia));
             CareerDialog::instance()->refresh();
         }
+        if (std::exchange(CareerDialog::instance()->tripRequested, false) && LogisticsData::instance)
+        {
+            const ModSwitchLoad load("career_trip.mount");
+            const std::string why = mc2::career::leaveHome(*LogisticsData::instance, tripHost(mechlopedia));
+            const bool stuck = !why.empty() && LogisticsData::instance->careerTrip;   // refused under the pack, and the company did not load again
+            if (why.empty() || stuck)
+            {
+                mc2::career::closePreview();
+                if (stuck) showCampaignRefusal(bHostLeftDlg, why.c_str());
+                else status = SKIPONENEXT;   // as Solo Missions enters its briefing
+                return;
+            }
+            mc2::career::previewNotice() = why;
+            CareerDialog::instance()->refresh();
+        }
         if (CareerDialog::instance()->isDone())
         {
             if (CareerDialog::instance()->launchRequested) status = missionEntryStatus();   // GAMEPLAY-18.7: MissionBegin takes the career contract's mission
@@ -869,6 +907,13 @@ void MainMenu::update()
         return;
     }
     if (coopOpen || mc2::modsmenu::suppressMenuUpdate()) return;
+    if (LogisticsData::instance && LogisticsData::instance->careerTrip && !introMovie && !bHostLeftDlg &&
+        (mc2::career::returnsNow(LogisticsData::instance->careerTrip, bDrawBackground) || (tripEntryDrawn && CareerDialog::entryClicked(*this))))
+    {
+        tripEntryDrawn = false;
+        returnFromTrip();
+        return;
+    }
 	{	// via-menu timing marker (scripts/run_smoke.py --via-menu reads its wallclock stamp): the first time the main menu runs
 		static bool s_menuMarked = false;
 		if ( !s_menuMarked ) { s_menuMarked = true; mc2::fmt::print_out("[VIA_MENU v1] event=main_menu\n"); }
@@ -994,13 +1039,14 @@ void MainMenu::update()
 		{
 			auto& data = *LogisticsData::instance;
 			std::string why;
+			const std::string named = mc2::gate::str<"MC2_BOOT_CAREER_ORDER">();
+			const bool packs = named == "packs";	// ALL MAPS, taking the contracts on the maps of installed packs first
 			if ( !s_bootCareerFired )
 			{
 				s_bootCareerFired = true;
-				// MC2_BOOT_CAREER_ORDER=random (GAMEPLAY-18.12): the company takes random contracts of the campaign. =allmaps: maps of the base
-				// game. Anything else: the campaign in its own order. The layers are mounted as the career window does.
-				const std::string named = mc2::gate::str<"MC2_BOOT_CAREER_ORDER">();
-				const auto order = named == "random" ? mc2::career::Order::random : named == "allmaps" ? mc2::career::Order::allMaps : mc2::career::Order::campaign;
+				// MC2_BOOT_CAREER_ORDER=random (GAMEPLAY-18.12): the company takes random contracts of the campaign. =allmaps, =packs: the maps
+				// of ALL MAPS. Anything else: the campaign in its own order. The layers are mounted as the career window does.
+				const auto order = packs ? mc2::career::Order::allMaps : named == "random" ? mc2::career::Order::random : named == "allmaps" ? mc2::career::Order::allMaps : mc2::career::Order::campaign;
 				why = startCareerCompany( bootCareer, order, prefs.gameRules, mechlopedia );
 			}
 			else if ( why = data.settleCareer(); why.empty() && ++s_bootCareerSettled >= 2 )
@@ -1013,9 +1059,21 @@ void MainMenu::update()
 			if ( why.empty() )
 			{
 				data.careerBoardEntry();   // the window's board entry: a depleted random roster is refilled before the offers are read
+				if ( packs ) (void)mc2::career::packMaps( true );
 				const auto offers = data.careerOffers();
-				why = offers.empty() ? std::string( "no contract is offered" ) : data.acceptCareerContract( offers.front() );
-				if ( why.empty() ) why = data.launchCareerContract();
+				const auto fromPack = std::find_if( offers.begin(), offers.end(), [&]( const auto& offer ) { return packs && !offer.source.mod.empty(); } );
+				why = offers.empty() ? std::string( "no contract is offered" ) : data.acceptCareerContract( fromPack != offers.end() ? *fromPack : offers.front() );
+				if ( why.empty() && mc2::career::needsTrip( data.career ) )
+				{
+					const std::string mission = data.career.contract->source.mod + "/" + data.career.contract->source.mission;
+					if ( why = mc2::career::leaveHome( data, tripHost( mechlopedia ) ); why.empty() )
+					{
+						mc2::fmt::print_err( "boot-career: launched {}\n", mission );
+						status = SKIPONENEXT;
+						return;
+					}
+				}
+				else if ( why.empty() ) why = data.launchCareerContract();
 			}
 			if ( !why.empty() )
 			{
@@ -1733,6 +1791,7 @@ static void menuShotLastDone(mc2::czstring, bool ok, int w, int h)
 
 void MainMenu::render()
 {
+	tripEntryDrawn = false;
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
     // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1/.menu2/.menu3.tga on the
@@ -1900,7 +1959,13 @@ void MainMenu::render()
  
 	if (!coopOpen && !bOptions && !bDrawMechlopedia && !bLoad && !bSave && !bLoadSingle && !bLoadCampaign &&
 		!xDelta && !yDelta && !promptToQuit && !promptToDisconnect) {
-		if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen && (intro.allAnimObjectsDone() || introOver))
+		// The company waits at home while a pack's map is played: the way back, on the title menu and over the mech bay.
+		if (LogisticsData::instance && LogisticsData::instance->careerTrip && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen && CareerDialog::init())
+		{
+			CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle(), "BACK TO COMPANY");
+			tripEntryDrawn = true;
+		}
+		else if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen && (intro.allAnimObjectsDone() || introOver))
 		{
 			if (mc2::career::previewEnabled() && CareerDialog::init())
 			{

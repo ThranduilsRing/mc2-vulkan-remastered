@@ -554,7 +554,8 @@ int	MechBayScreen::handleMessage( unsigned long message, unsigned long who )
 		break;
 
 	case MB_MSG_RULES:
-		if ( !MPlayer && !mc2::net::active() && GameRulesDialog::init() )
+		// Closed while a career's contract is played on a pack's map: the company's rules apply, and a rules switch reloads a scratch save.
+		if ( !MPlayer && !mc2::net::active() && !LogisticsData::instance->careerTrip && GameRulesDialog::init() )
 		{
 			rulesOpen = true;
 			GameRulesDialog::instance()->begin( LogisticsData::instance->rules(), false, true );

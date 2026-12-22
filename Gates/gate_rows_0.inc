@@ -25,8 +25,8 @@ L(Lead0Kill, "MC2_BG_PIPELINE_COMPILE", Bool, true, "gameos", "2027-03-31", "Kil
 G("MC2_BG_PIPELINE_TEST_NO_RT", Bool, false, "gameos", "", "Test hook: the pipeline warm-up judges recipes as on a device without ray query (RT recipes are dropped, nothing else changes).", passthrough | verified),
 L(Lead0Kill, "MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE", Bool, true, "props", "", "", passthrough | verified),
 G("MC2_BOOKMARK_SAVE_DIR", String, "", "code", "", "Directory the Save Camera Bookmark button writes into; empty = ./saved_bookmarks.", passthrough | verified),
-G("MC2_BOOT_CAREER", String, "", "code", "", "Test hook (GAMEPLAY-18.5): with Carver V mounted, the main menu starts a career for this company and launches its first contract.", passthrough | verified),
-G("MC2_BOOT_CAREER_ORDER", String, "", "code", "", "Test hook (GAMEPLAY-18.12): random = the MC2_BOOT_CAREER company takes random contracts from the Carver V catalog.", passthrough | verified),
+G("MC2_BOOT_CAREER", String, "", "code", "", "Test hook (GAMEPLAY-18.5): the main menu starts a career for this company, with or without a mod, and launches its first contract.", passthrough | verified),
+G("MC2_BOOT_CAREER_ORDER", String, "", "code", "", "Test hook (GAMEPLAY-18.12): random = the MC2_BOOT_CAREER company takes random contracts; allmaps = any map; packs = maps of installed packs first.", passthrough | verified),
 // history: docs/gate-history.md#MC2_BOOT_INFO
 P("MC2_BOOT_INFO", Int, 0, "code", "", "INFO-CAPTURE fixture: =N force-selects the first home mover into the in-mission Info window and switches the command bar to the INFO tab ONCE at frame >= N...", registry(Trace, "MC2_TRACE_BOOT_INFO", -1, false) | verified),
 // history: docs/gate-history.md#MC2_BOOT_INFO_SCROLL

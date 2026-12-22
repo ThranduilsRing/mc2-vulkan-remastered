@@ -653,6 +653,7 @@ set(SOURCES
     "code/logisticsdata_save.cpp"
     "code/career_content.cpp"
     "code/career_catalog.cpp"
+    "code/career_trip.cpp"
     "code/logisticsdata_economy.cpp"
     "code/logisticsdata_availability.cpp"
     "code/logisticsdata_modify.cpp"

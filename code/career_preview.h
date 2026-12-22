@@ -37,8 +37,8 @@ inline bool loadReachesHub() {
 }
 // What the dialog asks the main menu to do this frame.
 // launch: the contract's mission is the campaign's current one; the menu enters MissionBegin. start: a new company; only the menu may switch
-// the mod layers it starts on.
-enum class Action { none, launch, start };
+// the mod layers it starts on. trip: the contract is on the map of a pack; only the menu may mount that (career_trip.h).
+enum class Action { none, launch, start, trip };
 // GAMEPLAY-18.7 (career B4): the career hub behind CareerPreview, shown by the MC2 dialog (code/career_dialog.h), not an ImGui window.
 // Start / Pick / Launch / Settle go through the LogisticsData career adapter (code/logisticsdata_career.cpp): the company plays the maps of the
 // base game, or a campaign in order, and keeps its roster and C-bills. A refusal is shown as the reason the adapter gave; nothing changes on a refusal.
@@ -63,9 +63,21 @@ inline void previewEnter() {
 }
 // The header's description fits the order in play: a running company shows its own saved order, a new one the START screen's selector.
 inline const char* previewDescription(Order order) {
-    return order == Order::allMaps  ? "Preview: the company plays every map of the base game that can be won alone; pilots, mechs and C-bills carry over."
+    return order == Order::allMaps  ? "Preview: every map that can be won alone. Your own mechs on the maps of the base game, a lance of the employer on those of packs."
            : order == Order::random ? "Preview: the company takes random contracts, any mission it has not won; pilots, mechs and C-bills carry over."
                                     : "Preview: the company plays the campaign in order; pilots, mechs and C-bills carry over.";
+}
+// The contract is on the map of a pack. (The contracts of the other orders name the mod the campaign plays on.)
+inline bool packContract(const State& state, const MissionSource& source) { return state.order == Order::allMaps && !source.mod.empty(); }
+inline std::string shownTitle(const State& state, const MissionSource& source) {
+    return packContract(state, source) ? contractTitle(source) + " (" + source.mod + ")" : contractTitle(source);
+}
+// true once, when the background read of the packs' maps is done while the window is open: the board and the count change.
+inline bool packMapsArrived() {
+    static bool seen = false;
+    const bool wanted = LogisticsData::instance && (LogisticsData::instance->career.active() ? LogisticsData::instance->career.order : previewOrder()) == Order::allMaps;
+    if (seen || !wanted || !packMaps().ready) return false;
+    return seen = true;
 }
 inline std::vector<std::string> previewLines() {
     std::vector<std::string> out{"START COMPANY > PICK CONTRACT > LAUNCH > DEBRIEF > SETTLE", previewDescription(previewOrder())};
@@ -93,14 +105,20 @@ inline std::vector<std::string> previewLines() {
                                                                             : "No contract is offered: the campaign is over, or no mission qualifies.");
             else {
                 const auto& offer = shownOffer(offers);
-                out.push_back(std::format("{} | {}", contractTitle(offer.source), offer.source.employer));
-                out.push_back(std::format("{} | Bonus: {} | Days: {}{}", offer.source.objective, offer.source.payout, offer.days,
+                out.push_back(std::format("{} | {}", shownTitle(state, offer.source), offer.source.employer));
+                out.push_back(std::format("{} | {}: {} | Days: {}{}", offer.source.objective, packContract(state, offer.source) ? "Pay" : "Bonus", offer.source.payout, offer.days,
                     offers.size() > 1 ? std::format(" | Offer {} of {}", previewOffer() % offers.size() + 1, offers.size()) : std::string()));
             }
-            if (state.order == Order::allMaps) out.push_back(std::format("{} maps, {} left out (reasons in the log)", baseMaps().listed.size(), baseMaps().leftOut));
-        } else if (state.phase == Phase::ready) out.push_back(std::format("Contract frozen: {} ({})", state.contract->id, contractTitle(state.contract->source)));
+            if (state.order == Order::allMaps) {
+                const auto& base = baseMaps();
+                const auto& packs = packMaps();
+                out.push_back(packs.ready ? std::format("{} maps of the base game, {} of installed packs, {} left out (reasons in the log)", base.listed.size(),
+                                                packs.listed.size(), base.leftOut + packs.leftOut)
+                                          : std::format("{} maps of the base game; reading the maps of the installed packs...", base.listed.size()));
+            }
+        } else if (state.phase == Phase::ready) out.push_back(std::format("Contract frozen: {} ({})", state.contract->id, shownTitle(state, state.contract->source)));
         else if (state.phase == Phase::debrief)
-            out.push_back(std::format("Contract {}: {} | {}", state.contract->id, contractTitle(state.contract->source), state.result.won ? "Won" : "Not won"));
+            out.push_back(std::format("Contract {}: {} | {}", state.contract->id, shownTitle(state, state.contract->source), state.result.won ? "Won" : "Not won"));
         else out.push_back("Awaiting mission debrief.");
     }
     if (!previewNotice().empty()) out.push_back(previewNotice());
@@ -145,6 +163,7 @@ inline Action previewPrimary() {
         break;
     }
     case Phase::ready:
+        if (needsTrip(state)) return Action::trip;
         notice = data.launchCareerContract();
         if (notice.empty()) return Action::launch;
         break;
