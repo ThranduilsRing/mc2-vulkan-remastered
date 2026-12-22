@@ -38,6 +38,7 @@ long MechWarrior::addQueuedTacOrder (TacticalOrder tacOrder) {
 
 	tacOrderQueue[numTacOrdersQueued].point = tacOrder.code == TACTICAL_ORDER_ATTACK_POINT
 		? tacOrder.attackParams.targetPoint : tacOrder.getWayPoint(0);
+	tacOrderQueue[numTacOrdersQueued].point.z = TerrainRuntime::groundElevation(tacOrderQueue[numTacOrdersQueued].point);
 	tacOrderQueue[numTacOrdersQueued].id = tacOrder.id;
 	tacOrderQueue[numTacOrdersQueued].tactic = tacOrder.attackParams.tactic;
 	tacOrderQueue[numTacOrdersQueued].packedData[0] = tacOrder.data[0];

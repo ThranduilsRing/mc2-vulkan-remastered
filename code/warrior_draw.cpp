@@ -207,9 +207,6 @@ void MechWarrior::updateDrawWaypointPath()
 				waypoint->recalcBounds();
 				waypoint->update();
 			}
-
-			float zPos = TerrainRuntime::groundElevation(tacOrderQueue[i].point);
-			tacOrderQueue[i].point.z = zPos;
 		}
 	}
 }
