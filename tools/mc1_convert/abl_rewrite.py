@@ -138,7 +138,7 @@ function mc1SetSalvage(integer Obj, integer Component, integer Count);
     code
         Reward = Count * 1000;
         if ((Obj > 0) AND (Count > 0)) then
-            if ((isDead(Obj)) OR (objectSide(Obj) == 0)) then
+            if ((isDead(Obj)) OR (objectSide(Obj) == PLAYER_FORCE)) then
                 addResourcePoints(Reward);
             endif;
         endif;
@@ -293,7 +293,7 @@ def _mis0101_extras(src: str) -> str:
     for obj, flag, component in (("LRMStack", "mc1LRMPaid", 120), ("Rbunker", "mc1BunkerPaid", 143)):
         polls += f"""
     if ((NOT {flag}) AND ({obj} > 0)) then
-        if ((isDead({obj})) OR (objectSide({obj}) == 0)) then
+        if ((isDead({obj})) OR (objectSide({obj}) == PLAYER_FORCE)) then
             mc1SetSalvage({obj},{component},2);
             {flag} = TRUE;
         endif;
@@ -335,9 +335,11 @@ _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorf
             "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage",
             "settrainspeed": "mc1SetTrainSpeed", "numvehicletype": "mc1NumVehicleType",
             "numalive": "mc1NumAlive", "numdead": "mc1NumDead",
-            "isdead": "mc1IsDead", "getvehicleid": "mc1VehicleID", "inhotspot": "mc1InHotSpot", "iswithinarea": "mc1IsWithinArea"}
+            "isdead": "mc1IsDead", "getvehicleid": "mc1VehicleID", "inhotspot": "mc1InHotSpot", "iswithinarea": "mc1IsWithinArea",
+            "iscaptured": "mc1IsCaptured", "numcapturedeadorfled": "mc1NumCapturedDeadOrFled", "vehicleid": "mc1UnitVehicleID"}
 _MISSION_ONLY = frozenset({"isdead", "numalive", "numdead", "numvehicletype", "iswithinarea"})
-_ID_CALLS = frozenset({"getvehicleid", "inhotspot"})
+_ID_CALLS = frozenset({"getvehicleid", "inhotspot", "iscaptured", "numcapturedeadorfled", "vehicleid"})
+_PLAN_CALLS = frozenset({"iscaptured", "numcapturedeadorfled", "vehicleid"})   # their helpers come from the plan: no plan, no rename
 _INT = re.compile(r"^\s*(\d+)\s*$")
 
 
@@ -379,7 +381,8 @@ def _edits(src: str, anchors: dict, report: RewriteReport, skip: frozenset = fro
                 continue
             edits.append((call.open_paren + 1, call.close_paren, f"{anchor.cell[0]},{anchor.cell[1]}"))
             report.anchors_rewritten += 1
-        elif low in _RENAMES and low not in skip and (low != "isdead" or (plan is not None and plan.deferred)):
+        elif (low in _RENAMES and low not in skip and (low != "isdead" or (plan is not None and plan.deferred))
+              and (low not in _PLAN_CALLS or plan is not None)):
             edits.append((call.name_start, call.name_start + len(call.name), _RENAMES[low]))
             report.renamed_calls[low] = report.renamed_calls.get(low, 0) + 1
     for tok in abl_text.tokenize(src):

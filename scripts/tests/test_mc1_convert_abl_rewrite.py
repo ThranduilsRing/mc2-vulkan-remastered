@@ -147,8 +147,9 @@ def test_mis0101_cache_and_audio():
         assert f"NOT {flag}" in out
         assert f"mc1SetSalvage({obj},{component},2);" in out
         assert f"{flag} = TRUE;" in out
-        assert f"objectSide({obj}) == 0" in out
+        assert f"objectSide({obj}) == PLAYER_FORCE" in out and f"objectSide({obj}) == 0" not in out
     assert "Reward = Count * 1000;" in out
+    assert "objectSide(Obj) == PLAYER_FORCE" in abl_rewrite.MC1_HELPERS and "objectSide(Obj) == 0" not in abl_rewrite.MC1_HELPERS
     assert "addResourcePoints(Reward);" in out
 
 
@@ -157,3 +158,39 @@ def test_lookout_preserves_sensor_reveal_arguments():
     out, report = abl_rewrite.rewrite_include(source, {}, {})
     assert out == source
     assert not report.unresolved
+
+
+def _plan():
+    from tools.mc1_convert import actor_ids
+    from tools.mc1_convert.mission_src import Mc1Group, Mc1Mission, Mc1Part
+    ps = [Mc1Part(1, 46, 0, False, 0, 0, 1, "PV", 0, 0.0, 0.0, 0.0, 1, 1, {})]
+    return actor_ids.build_plan(Mc1Mission("s", "m", "b", "t", 0, False, [], [], ps, [Mc1Group(1, 0, (1,) + (0,) * 11)], []))
+
+
+def test_capture_and_vehicleid_calls_use_unit_aware_helpers():
+    src = "code\n n = isCaptured(CLAN_FORCE);\n k = NumCaptureDeadorFled(CLAN_STAR1);\n id = VehicleID(CLAN_STAR2, 1, 0);\n"
+    out, rep = abl_rewrite.rewrite_mission(src, {}, {}, plan=_plan())
+    assert "n = mc1IsCaptured(CLAN_FORCE);" in out
+    assert "mc1NumCapturedDeadOrFled(CLAN_STAR1)" in out and "id = mc1UnitVehicleID(CLAN_STAR2, 1, 0);" in out
+    body = out[out.index("code\n n ="):]
+    for raw in ("isCaptured(CLAN_FORCE)", "NumCaptureDeadorFled(", "VehicleID(CLAN_STAR2"):
+        assert raw not in body.replace("mc1IsCaptured(", "").replace("mc1UnitVehicleID(", "")
+    for fn in ("mc1IsCaptured", "mc1NumCapturedDeadOrFled", "mc1UnitVehicleID"):
+        assert f"function {fn}(" in out
+    assert out.index("function mc1UnitRange(") < out.index("function mc1IsCaptured(") < out.index("code\n n =")
+
+
+def test_warrior_with_only_iscaptured_gets_its_helper_chain_without_position():
+    out, rep = abl_rewrite.rewrite_brain("module B : integer;\ncode\n if (isCaptured(CLAN_STAR0) > 0) then x = 1; endif;\n", {}, {}, _plan())
+    assert "mc1IsCaptured(CLAN_STAR0)" in out
+    for fn in ("mc1UnitRange", "mc1CapturedOne", "mc1IsCaptured"):
+        assert f"function {fn}(" in out
+    assert out.index("function mc1UnitRange(") < out.index("function mc1CapturedOne(") < out.index("function mc1IsCaptured(")
+    assert "position" not in out and "mc1IsWithinArea" not in out
+    out2, _ = abl_rewrite.rewrite_brain("module B : integer;\ncode\n x = NumCaptureDeadorFled(CLAN_FORCE);\n", {}, {}, _plan())
+    assert "function mc1NumCapturedDeadOrFled(" in out2 and "position" not in out2
+
+
+def test_capture_calls_are_left_alone_without_a_plan():
+    out, rep = abl_rewrite.rewrite_brain("module B : integer;\ncode\n x = isCaptured(CLAN_FORCE);\n", {}, {})
+    assert "isCaptured(CLAN_FORCE)" in out and "mc1IsCaptured" not in out
