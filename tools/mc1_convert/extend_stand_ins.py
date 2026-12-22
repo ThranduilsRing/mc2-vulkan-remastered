@@ -2,9 +2,14 @@
 
 py -3 -m tools.mc1_convert.extend_stand_ins --mc1 A:/Games/MechCommander --campaign dm
 
-Rule (same as the 12-14 base extension): an unseen id reuses the mapped type of the same base name (trailing
-_<n> variant stripped), else a same-class type from the pool already used for that class (round-robin by id).
-Mines (class 13) and ids without a class stay unmapped and are dropped by placement.
+Buildings and turrets (MC1 classes 1, 18, 21, 22) are matched by what they are (standin_pick.classify_building):
+the same MC1 type always becomes the same MC2 type. ``--rematch`` redoes every building row from the MC1 names and
+DmgLevel and writes ``object_kinds``. Trees, rocks and props (classes 0, 11) keep their rows; an unseen one reuses
+the mapped type of the same base name (trailing _<n> variant stripped), else a same-class type from the pool
+already used for that class (round-robin by id). Mines (class 13) and ids without a class stay unmapped and are
+dropped by placement.
+
+py -3 -m tools.mc1_convert.extend_stand_ins --mc1 A:/Games/MechCommander --rematch
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ from .fst import Mc1Fst
 from .mission_src import read_mission
 from .obj import read_obj
 from .pak import read_packets
+from .standin_pick import classify_building
 
 STAND_INS_PATH = Path(__file__).with_name("stand_ins.json")
 _VARIANT = re.compile(r"_\d+$")
@@ -40,6 +46,25 @@ def campaign_object_ids(mc1: Path, key: str) -> set[int]:
     return ids
 
 
+def _dmg_level(packet: bytes) -> int | None:
+    m = re.search(rb"DmgLevel\s*=\s*(\d+)", packet)
+    return int(m.group(1)) if m else None
+
+
+def rematch(table: dict, packets) -> dict[str, int]:
+    """Point every building, turret and gate row at the MC2 type of its kind; returns kind -> MC1 type count."""
+    kinds, counts = table.setdefault("object_kinds", {}), {}
+    for k, (name, cls) in table["object_names"].items():
+        i = int(k)
+        hit = classify_building(name, cls, _dmg_level(packets[i].data) if i < len(packets) else None)
+        if hit:
+            kinds[k] = hit[0]
+            table["objects"][k] = hit[1]
+            counts[hit[0]] = counts.get(hit[0], 0) + 1
+    table["object_kinds"] = dict(sorted(kinds.items(), key=lambda kv: int(kv[0])))
+    return counts
+
+
 def extend(table: dict, packets, ids: set[int]) -> list[int]:
     """Add every id in ``ids`` missing from ``table``; returns the ids added."""
     objects, names = table["objects"], table["object_names"]
@@ -53,7 +78,10 @@ def extend(table: dict, packets, ids: set[int]) -> list[int]:
         name, cls = _name_class(packets[i].data) if i < len(packets) else (None, None)
         if name is None or cls is None or cls not in pool:
             continue
-        mapped = by_name.get(name) or by_name.get(_VARIANT.sub("", name)) or pool[cls][i % len(pool[cls])]
+        hit = classify_building(name, cls, _dmg_level(packets[i].data))
+        if hit:
+            table.setdefault("object_kinds", {})[str(i)] = hit[0]
+        mapped = hit[1] if hit else by_name.get(name) or by_name.get(_VARIANT.sub("", name)) or pool[cls][i % len(pool[cls])]
         objects[str(i)] = mapped
         names[str(i)] = [name, cls]
         added.append(i)
@@ -63,10 +91,19 @@ def extend(table: dict, packets, ids: set[int]) -> list[int]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--mc1", type=Path, required=True)
-    ap.add_argument("--campaign", choices=sorted(CAMPAIGNS), required=True)
+    ap.add_argument("--campaign", choices=sorted(CAMPAIGNS))
+    ap.add_argument("--rematch", action="store_true", help="redo every building, turret and gate row by kind")
     args = ap.parse_args()
+    if not args.campaign and not args.rematch:
+        ap.error("--campaign or --rematch is required")
     table = json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
     packets = read_packets((args.mc1 / "DATA/OBJECTS/OBJECT2.PAK").read_bytes())
+    if args.rematch:
+        print(json.dumps(rematch(table, packets), indent=1, sort_keys=True))
+    if not args.campaign:
+        table["objects"] = dict(sorted(table["objects"].items(), key=lambda kv: int(kv[0])))
+        STAND_INS_PATH.write_text(json.dumps(table, indent=1) + "\n", encoding="utf-8")
+        return
     added = extend(table, packets, campaign_object_ids(args.mc1, args.campaign))
     table["objects"] = dict(sorted(table["objects"].items(), key=lambda kv: int(kv[0])))
     table["object_names"] = dict(sorted(table["object_names"].items(), key=lambda kv: int(kv[0])))
