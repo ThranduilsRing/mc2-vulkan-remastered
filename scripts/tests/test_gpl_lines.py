@@ -60,3 +60,58 @@ def test_attribution_across_rename_and_copy(tmp_path, monkeypatch, capsys):
     commit('Rename restored file')
     assert gpl_lines.main(['--check']) == 1
     assert capsys.readouterr().out == 'file,alariq_lines\nrestored-renamed.txt,1\nTOTAL,1\n'
+
+
+def _repo(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    def commit(message):
+        gpl_lines.git('add', '--all')
+        gpl_lines.git('commit', '-qm', message)
+        return gpl_lines.git('rev-parse', 'HEAD').decode().strip()
+    gpl_lines.git('init', '-q')
+    gpl_lines.git('config', 'user.name', 'n')
+    gpl_lines.git('config', 'user.email', 'fixture@example.test')
+    gpl_lines.git('config', 'core.autocrlf', 'false')
+    gpl_lines.restored_blame.cache_clear()
+    Path('a.c').write_bytes(b'int original_line_of_the_import;\n')
+    monkeypatch.setattr(gpl_lines, 'MICROSOFT', commit('import'))
+    return commit
+
+
+FILLER = b'\n   \t\n{\n}\n};\n);\n/*\n*/\n//--------------------------------\n\r\n'
+CONTENT_LINES = b'#else\n#endif\n#include "x.h"\nx\n7\n// \xc3\xa4\n'
+
+
+def test_only_lines_with_a_letter_or_digit_count(tmp_path, monkeypatch, capsys):
+    commit = _repo(tmp_path, monkeypatch)
+    Path('filler.c').write_bytes(FILLER)
+    Path('content.c').write_bytes(FILLER + CONTENT_LINES + FILLER)
+    monkeypatch.setattr(gpl_lines, 'FORK', commit('fork'))
+    # Own lines above and between move every fork line: the text is read at its place in the tip, not at its old place.
+    Path('content.c').write_bytes(b'int own_line_one;\nint own_line_two;\n' + FILLER + CONTENT_LINES + b'int own_line_three;\n' + FILLER)
+    commit('own work')
+    assert gpl_lines.main(['--check']) == 1
+    assert capsys.readouterr().out == 'file,alariq_lines\ncontent.c,6\nTOTAL,6\n'
+    Path('content.c').write_bytes(b'int own_line_one;\n' + FILLER)
+    commit('rewritten: only filler is left')
+    assert gpl_lines.main(['--check']) == 0
+    assert capsys.readouterr().out == 'file,alariq_lines\nTOTAL,0\n'
+
+
+def test_a_restored_file_counts_only_its_fork_lines_with_content(tmp_path, monkeypatch, capsys):
+    commit = _repo(tmp_path, monkeypatch)
+    own, port = b'int a_line_of_our_own_in_the_restored_file;\n', b'int a_long_line_from_the_fork_in_the_restored_file;\n'
+    Path('r.c').write_bytes(b'{\n' + port + b'}\n\n' + port.replace(b'long', b'second'))
+    monkeypatch.setattr(gpl_lines, 'FORK', commit('fork'))
+    Path('r.c').write_bytes(own + Path('r.c').read_bytes())
+    monkeypatch.setattr(gpl_lines, 'BEFORE_DELETE', commit('own line on top'))
+    kept = Path('r.c').read_bytes()
+    gpl_lines.git('rm', '-q', 'r.c')
+    commit('delete')
+    Path('r.c').write_bytes(kept)
+    monkeypatch.setattr(gpl_lines, 'RESTORE', commit('restore').encode())
+    Path('r.c').write_bytes(b'int own_line_added_after_the_restore;\n' + kept)
+    commit('own line above the restored text')
+    assert gpl_lines.main(['--check']) == 1
+    assert capsys.readouterr().out == 'file,alariq_lines\nr.c,2\nTOTAL,2\n'

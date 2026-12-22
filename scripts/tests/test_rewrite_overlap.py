@@ -66,9 +66,9 @@ def test_clean_rewrite_and_path_filter_pass(tmp_path, monkeypatch, capsys):
     Path('port.cpp').write_text('static const bool kPortFlag = flags::lookup("fixture");\n}\n')
     commit('Clean rewrite')
     assert _rows(capsys, [base, 'HEAD', '--check']) == (0, [])
-    # --counts: what the range removes, by gpl_lines' own rule (port.cpp's untouched fork '}' still counts).
+    # --counts: what the range removes, by gpl_lines' own rule (port.cpp's untouched fork '}' has no content: not counted).
     assert _rows(capsys, [base, 'HEAD', '--counts']) == (0, [
-        ['port.cpp', 'port.cpp', '2', '1'], ['stock.cpp', 'stock.cpp', '1', '0'], ['TOTAL', '', '3', '1']])
+        ['port.cpp', 'port.cpp', '1', '0'], ['stock.cpp', 'stock.cpp', '1', '0'], ['TOTAL', '', '2', '0']])
     # A copy outside the filtered paths is not reported; the filter is how a lane checks one commit's files.
     Path('other.cpp').write_text(FORK_A)
     commit('Copy elsewhere')
