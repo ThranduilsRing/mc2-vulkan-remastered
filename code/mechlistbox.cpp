@@ -1,3 +1,4 @@
+#include "layout_index.h"
 #include "game_rules.h"
 #include "utils/mc2log.h"
 #define MECHLISTBOX_CPP
@@ -307,7 +308,11 @@ void MechListBoxItem::assignAnimation( FitIniFile& file, long& curAnim )
 			if ( isdigit( tmpStr[j] ) )
 			{
 				tmpStr[j+1] = 0;
-				s_templateItem->animationIDs[curAnim] = atoi( &tmpStr[j] );
+				const long parsed = atoi( &tmpStr[j] );
+				s_templateItem->animationIDs[curAnim] = mc2::layout::animIndexOrNone(parsed, ANIMATION_COUNT);
+				if (s_templateItem->animationIDs[curAnim] == -1)
+					mc2::fmt::print_err("[LAYOUT_ANIMATION] file={} Animation{} outside count={}\n",
+						mc2::fmt::safe(file.getFilename()), parsed, ANIMATION_COUNT);
 			}
 		}
 	}

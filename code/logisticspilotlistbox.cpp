@@ -1,3 +1,5 @@
+#include "layout_index.h"
+#include "mc2fmt.h"
 #include "userinput.h"
 #define LogisticsPilotListBox_CPP
 /*************************************************************************************************\
@@ -168,7 +170,12 @@ void LogisticsPilotListBoxItem::setAnimation( FitIniFile& file, int whichOne )
 			if ( isdigit( animationText[i] ) )
 			{
 				animationText[i+1] = '\0';
-				s_templateItem->pChildAnimations[whichOne] = atoi( &animationText[i] );
+				const long parsed = atoi( &animationText[i] );
+				const long count = sizeof(s_templateItem->animations) / sizeof(s_templateItem->animations[0]);
+				s_templateItem->pChildAnimations[whichOne] = mc2::layout::animIndexOrNone(parsed, count);
+				if (s_templateItem->pChildAnimations[whichOne] == -1)
+					mc2::fmt::print_err("[LAYOUT_ANIMATION] file={} Animation{} outside count={}\n",
+						mc2::fmt::safe(file.getFilename()), parsed, count);
 				return;
 			}
 				

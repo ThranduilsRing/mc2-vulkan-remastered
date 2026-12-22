@@ -916,7 +916,7 @@ void gosRenderer::flush()
 }
 
 
-void __stdcall gos_TextDraw( const char *Message, ... )
+void __stdcall gos_TextDraw( const char *Message )
 {
 
 	if (!Message || !strlen(Message)) {
@@ -924,18 +924,7 @@ void __stdcall gos_TextDraw( const char *Message, ... )
         return;
     }
 
-	va_list	ap;
-    va_start(ap, Message);
-
-    static const int MAX_TEXT_LEN = 4096;
-	char text[MAX_TEXT_LEN] = {0};
-
-	vsnprintf(text, MAX_TEXT_LEN - 1, Message, ap);
-
-	size_t len = strlen(text);
-	text[len] = '\0';
-
-    va_end(ap);
+	const char* text = Message;
 
     gosASSERT(g_gos_renderer);
     g_gos_renderer->drawText(text);
@@ -1001,7 +990,7 @@ void __stdcall gos_TextSetRegion( int Left, int Top, int Right, int Bottom )
     g_gos_renderer->setTextRegion(Left, Top, Right, Bottom);
 }
 
-void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fmt, ... )
+void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fmt )
 {
     gosASSERT(Width && Height);
 
@@ -1012,13 +1001,7 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
         return;
     }
 
-    char text[4096] = {};
-    {
-        va_list args;
-        va_start(args, fmt);
-        std::vsnprintf(text, sizeof(text) - 1, fmt, args);
-        va_end(args);
-    }
+    const char* text = fmt;
 
     const gosFont* font = g_gos_renderer->getTextAttributes().FontHandle;
     if(!font) { *Width = 0; *Height = 0; return; }   // no font could be loaded (see gos_LoadFont)
@@ -1065,18 +1048,11 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
 // Legacy .glyph fonts (no per-glyph ink data) fall back to
 // Top=0, Bottom=line-skip-equivalent — centering math degrades to the
 // existing line-skip-based behavior, no improvement but no regression.
-void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, const char *fmt, ... )
+void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, const char *fmt )
 {
     gosASSERT(Width && Top && Bottom);
 
-    const int   MAX_TEXT_LEN = 4096;
-    char        text[MAX_TEXT_LEN] = {0};
-    va_list     ap;
-
-    va_start(ap, fmt);
-    vsnprintf(text, MAX_TEXT_LEN - 1, fmt, ap);
-    va_end(ap);
-    text[MAX_TEXT_LEN - 1] = '\0';
+    const char* text = fmt ? fmt : "";
 
     const gosTextAttribs& ta = g_gos_renderer->getTextAttributes();
     const gosFont* font = ta.FontHandle;
