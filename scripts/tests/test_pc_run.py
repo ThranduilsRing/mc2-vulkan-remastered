@@ -22,6 +22,23 @@ def flat(step):
     return [" ".join(map(str, (c["argv"] if isinstance(c, dict) and "argv" in c else c.get("shell") if isinstance(c, dict) else c))) for c in step.cmds]
 
 
+def test_a_unit_row_has_a_temp_of_its_own(tmp_path):
+    """12-22: main went red twice in an hour: unit tests with fixed names in the one TEMP of all lanes deleted each other's files."""
+    seen = []
+    for repo in ("wt-a", "wt-b"):
+        ctx = pc_run.Ctx(tmp_path / repo, tmp_path / "inst", tmp_path / "out", 4)
+        step = pc_run.Step("unit", "unit", "cpu", [["py", "x"]])
+        with pc_run.own_temp(step, ctx) as (cmd,):
+            env = pc_run.child_env(cmd["env"], ctx)
+            assert cmd["argv"] == ["py", "x"] and env["TEMP"] == env["TMP"] and pc_run.Path(env["TEMP"]).is_dir()
+            seen.append(env["TEMP"])
+        assert step.cmds == [["py", "x"]]   # the receipt key does not see it
+    assert len(set(seen)) == 2 and not any(pc_run.Path(d).exists() for d in seen)
+    other = pc_run.Step("lint", "lint", "cpu", [["py", "y"]])
+    with pc_run.own_temp(other, ctx) as cmds:
+        assert cmds is other.cmds
+
+
 def test_unit_rows_use_direct_builders_default_tree(tmp_path):
     for row in ("unit", "unit:test_vk_rt_scene"):
         cmd = pc_run.plan(row, ctx(tmp_path)).cmds[0]
