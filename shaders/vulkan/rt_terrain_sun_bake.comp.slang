@@ -14,7 +14,8 @@ struct BakeChunk {
     uint side;
     uint chunk;
     uint firstRow;
-    uint pass;   // 0: trace the strip's samples into the scratch chunk; 1: reduce the finished scratch chunk to cell words
+    uint pass;   // 0: trace the strip's samples into the scratch chunk; 1: reduce the finished scratch chunk to cell words; 2: zero `cells`
+    uint4 cells; // pass 2: x0, y0, x1, y1 (half-open) of the chunk's cells a changed caster can reach
 };
 [[vk::push_constant]] BakeChunk pc;
 
@@ -84,6 +85,11 @@ void main(uint3 dispatchID : SV_DispatchThreadID) {
         RayDesc ray = { 0.0, 0.5, pc.sun.xyz, 1.0 };
         RayQuery<RAY_FLAG_NONE> unused;
         unused.TraceRayInline(sunMoverTlas, RAY_FLAG_NONE, 0u, ray);
+    }
+    if (pc.pass == 2u) {   // word 0 traces: the receiver answers these cells live until the chunk is rebuilt
+        uint2 ij = dispatchID.xy + pc.cells.xy;
+        if (all(ij < pc.cells.zw)) terrainSun[terrainSunCellBase(pc.side * pc.side, pc.chunk) + ij.x + ij.y * kTerrainSunIntervals] = 0u;
+        return;
     }
     uint2 xy = dispatchID.xy + uint2(0, pc.firstRow);
     if (pc.pass == 1u) {

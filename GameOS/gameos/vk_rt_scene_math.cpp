@@ -86,32 +86,52 @@ uint64_t moverPoseId(const void* instances64, const void* bones64, uint32_t inst
     return h != 0 ? h : 1;
 }
 
-std::vector<uint32_t> sunCasterOccupancy(std::span<const SunCasterBox> casters, const float (&sun)[4], float floorZ) {
-    constexpr float kReach = 512.0f, kCell = 64.0f, kMargin = 1.0f;   // kReach: rtSunRayBlocked's tMax
-    constexpr uint64_t kMaxCells = 1u << 18;
+namespace {
+constexpr float kSunReach = 512.0f;   // rtSunRayBlocked's tMax
+
+// The sun cone of a caster sweep: its unit axis, the half-angle tangent and the slowest climb; false when the cone is not fully above the horizon.
+bool sunSweepCone(const float (&sun)[4], float (&l)[3], float& tanT, float& rise) {
     const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
-    if (!(len > 0.0f)) return {};
-    // A ring ray is normalize(L + e), |e| <= tanT: its points are p + s * (L + e) with s <= kReach.
-    const float l[3] = {sun[0] / len, sun[1] / len, sun[2] / len}, tanT = std::abs(sun[3]);
-    const float rise = l[2] - tanT;
-    if (!(rise > 0.01f)) return {};
+    if (!(len > 0.0f)) return false;
+    // A ring ray is normalize(L + e), |e| <= tanT: its points are p + s * (L + e) with s <= kSunReach.
+    for (int i = 0; i < 3; ++i) l[i] = sun[i] / len;
+    tanT = std::abs(sun[3]);
+    rise = l[2] - tanT;
+    return rise > 0.01f;
+}
+
+// The receivers (min x, min y, max x, max y) whose cone rays reach the box between ray lengths s0 and s1.
+std::array<float, 4> sunSweepStep(const SunCasterBox& c, const float (&l)[3], float tanT, float s0, float s1) {
+    constexpr float kMargin = 1.0f;
+    std::array<float, 4> b{};
+    for (int a = 0; a < 2; ++a) {
+        const float down = std::min(s0 * (l[a] - tanT), s1 * (l[a] - tanT));
+        const float up = std::max(s0 * (l[a] + tanT), s1 * (l[a] + tanT));
+        b[a] = c.min[a] - up - kMargin;
+        b[a + 2] = c.max[a] - down + kMargin;
+    }
+    return b;
+}
+}  // namespace
+
+std::vector<uint32_t> sunCasterOccupancy(std::span<const SunCasterBox> casters, const float (&sun)[4], float floorZ) {
+    constexpr float kCell = 64.0f;
+    constexpr uint64_t kMaxCells = 1u << 18;
+    float l[3]{}, tanT = 0.0f, rise = 0.0f;
+    if (!sunSweepCone(sun, l, tanT, rise)) return {};
     std::vector<std::array<float, 4>> boxes;   // receiver min x, min y, max x, max y
     float lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
     for (const SunCasterBox& c : casters) {
         for (int i = 0; i < 3; ++i)
             if (!std::isfinite(c.min[i]) || !std::isfinite(c.max[i])) return {};
         if (c.max[2] < floorZ) continue;   // rays only climb
-        const float reach = std::min(kReach, (c.max[2] - floorZ) / rise);
+        const float reach = std::min(kSunReach, (c.max[2] - floorZ) / rise);
         const int steps = std::max(1, static_cast<int>(std::ceil(reach / kCell)));
         for (int k = 0; k < steps; ++k) {
             const float s0 = reach * static_cast<float>(k) / static_cast<float>(steps);
             const float s1 = reach * static_cast<float>(k + 1) / static_cast<float>(steps);
-            std::array<float, 4> b{};
+            const std::array<float, 4> b = sunSweepStep(c, l, tanT, s0, s1);
             for (int a = 0; a < 2; ++a) {
-                const float down = std::min(s0 * (l[a] - tanT), s1 * (l[a] - tanT));
-                const float up = std::max(s0 * (l[a] + tanT), s1 * (l[a] + tanT));
-                b[a] = c.min[a] - up - kMargin;
-                b[a + 2] = c.max[a] - down + kMargin;
                 lo[a] = std::min(lo[a], b[a]);
                 hi[a] = std::max(hi[a], b[a + 2]);
             }
@@ -149,6 +169,55 @@ std::vector<uint32_t> sunCasterOccupancy(std::span<const SunCasterBox> casters, 
             }
     }
     return out;
+}
+
+std::optional<std::vector<SunCellRange>> sunChangedCells(std::span<const SunCasterBox> changed, const float (&sun)[4], float halfMap,
+                                                         uint32_t side) {
+    constexpr float kChunk = 2560.0f, kCell = 2.5f;   // kTerrainSunChunkWorld, kTerrainSunTexelWorld
+    // A sample feeds the cells up to two away (bakeCell's 4x4 window), and its sixteen sub-texel probes sit up to 0.94 wu from it: three cells.
+    constexpr float kPad = 3.0f * kCell;
+    constexpr size_t kMaxRects = 4;   // per chunk; more collapse to their union, so a mass change costs a few dispatches, not one per caster
+    float l[3]{}, tanT = 0.0f, rise = 0.0f;
+    if (!sunSweepCone(sun, l, tanT, rise)) return std::nullopt;
+    std::vector<SunCellRange> out;
+    for (const SunCasterBox& box : changed) {
+        for (int i = 0; i < 2; ++i)
+            if (!std::isfinite(box.min[i]) || !std::isfinite(box.max[i])) return std::nullopt;
+        // sunCasterOccupancy's sweep in one step (its bound is linear in the ray length). The receiver floor under a caster is not known:
+        // the sweep keeps the ray's whole reach.
+        const std::array<float, 4> b = sunSweepStep(box, l, tanT, 0.0f, kSunReach);
+        const float loX = b[0] - kPad, loY = b[1] - kPad, hiX = b[2] + kPad, hiY = b[3] + kPad;
+        // Chunk columns run with x, rows against y (rt_terrain_sun_cache.slang terrainSunVisibility).
+        const float c0 = std::floor((loX + halfMap) / kChunk), c1 = std::floor((hiX + halfMap) / kChunk);
+        const float r0 = std::floor((halfMap - hiY) / kChunk), r1 = std::floor((halfMap - loY) / kChunk);
+        const float last = static_cast<float>(side) - 1.0f;
+        for (float r = std::max(r0, 0.0f); r <= std::min(r1, last); ++r)
+            for (float c = std::max(c0, 0.0f); c <= std::min(c1, last); ++c) {
+                const float left = c * kChunk - halfMap, top = halfMap - r * kChunk;
+                auto cell = [](float v, bool up) { return static_cast<uint32_t>(std::clamp(up ? std::ceil(v / kCell) : std::floor(v / kCell), 0.0f, 1024.0f)); };
+                const SunCellRange range{static_cast<uint32_t>(r) * side + static_cast<uint32_t>(c), cell(loX - left, false), cell(top - hiY, false),
+                                         cell(hiX - left, true), cell(top - loY, true)};
+                if (range.x0 < range.x1 && range.y0 < range.y1) out.push_back(range);
+            }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const SunCellRange& a, const SunCellRange& b) { return a.chunk < b.chunk; });
+    std::vector<SunCellRange> merged;
+    for (size_t i = 0; i < out.size();) {
+        size_t j = i;
+        while (j < out.size() && out[j].chunk == out[i].chunk) ++j;
+        if (j - i <= kMaxRects) {
+            merged.insert(merged.end(), out.begin() + static_cast<ptrdiff_t>(i), out.begin() + static_cast<ptrdiff_t>(j));
+        } else {
+            SunCellRange u = out[i];
+            for (size_t k = i + 1; k < j; ++k) {
+                u.x0 = std::min(u.x0, out[k].x0); u.y0 = std::min(u.y0, out[k].y0);
+                u.x1 = std::max(u.x1, out[k].x1); u.y1 = std::max(u.y1, out[k].y1);
+            }
+            merged.push_back(u);
+        }
+        i = j;
+    }
+    return merged;
 }
 
 std::vector<Record> buildRecords(std::span<const PropPlacement> props, uint32_t terrainChunks, uint32_t* dropped) {

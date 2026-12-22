@@ -99,6 +99,12 @@ static_assert((kMaskSunProp & kMaskCutout) == 0);
 // is clear. Empty (no skip) when the sun cone is not fully above the horizon or a caster box is not finite. water_geom.frag reads it.
 struct SunCasterBox { float min[3], max[3]; };
 std::vector<uint32_t> sunCasterOccupancy(std::span<const SunCasterBox> casters, const float (&sun)[4], float floorZ);
+// 986: the terrain sun cache cells a changed static caster's sweep can alter, as half-open cell rectangles of the chunks they lie in (chunk =
+// column + row * side, 1024 cells a side), padded by what the bake reads around a cell. nullopt: every cell of every chunk (a caster without a
+// finite box, a sun too low for the sweep), never "none". The boxes' z is not read: the sweep keeps the ray's whole reach.
+struct SunCellRange { uint32_t chunk, x0, y0, x1, y1; };
+std::optional<std::vector<SunCellRange>> sunChangedCells(std::span<const SunCasterBox> changed, const float (&sun)[4], float halfMap,
+                                                         uint32_t side);
 
 // The sun bits of a static prop's instance mask: none when the type is not sun-eligible, else its set.
 constexpr uint8_t sunPropMask(bool eligible, bool hasCutoutGeometry) {

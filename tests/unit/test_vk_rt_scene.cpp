@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -817,4 +818,87 @@ TEST_CASE("sun mask: a lower ground reaches further across the sun, and a blende
     RunBoneCache cache;
     CHECK_FALSE(cache.get(vbo, 2, 1, 0, 1).ok);   // two bones on one vertex
     CHECK(cache.get(vbo, 2, 1, 1, 1).ok);         // one bone
+}
+
+TEST_CASE("986: one changed caster zeroes only the sun cache cells its sweep reaches, padded, across chunk borders") {
+    std::mt19937 rng(986);
+    auto uni = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+    const float sun[4] = {0.9f, 0.3f, 0.42f, 0.02f};   // about 25 degrees up: the shadow falls towards -x, -y
+    auto covered = [](const std::vector<SunCellRange>& ranges, uint32_t chunk, int64_t x, int64_t y) {
+        return std::any_of(ranges.begin(), ranges.end(), [&](const SunCellRange& r) {
+            return r.chunk == chunk && x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1;
+        });
+    };
+    // One ready chunk (side 1, the map spans -1280..1280) and one prop in its middle.
+    const SunCasterBox tree{{0.0f, 0.0f, 0.0f}, {10.0f, 10.0f, 0.0f}};
+    const auto cells = sunChangedCells(std::span(&tree, 1), sun, 1280.0f, 1);
+    REQUIRE(cells.has_value());
+    REQUIRE_FALSE(cells->empty());
+    uint64_t zeroed = 0;
+    for (const SunCellRange& r : *cells) {
+        CHECK(r.chunk == 0u);
+        CHECK(r.x1 <= 1024u);
+        CHECK(r.y1 <= 1024u);
+        zeroed += uint64_t{r.x1 - r.x0} * (r.y1 - r.y0);
+    }
+    CHECK(zeroed < 1024u * 1024u / 4u);   // most of the chunk keeps its answers (before 986: all of it was lost)
+    // Towards the sun no ray can reach the prop: cells there stay valid. Cell x = (world x + 1280) / 2.5, cell y = (1280 - world y) / 2.5.
+    CHECK_FALSE(covered(*cells, 0, (40 + 1280) * 2 / 5, 512));
+    CHECK_FALSE(covered(*cells, 0, 512, (1280 - 40) * 2 / 5));
+    // Every receiver whose cone ray reaches the prop within the 512 wu reach is zeroed, with the two cells around it the 4x4 window reads.
+    const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+    int hits = 0, missed = 0;
+    for (int i = 0; i < 20000; ++i) {
+        const float q[2] = {uni(tree.min[0], tree.max[0]), uni(tree.min[1], tree.max[1])};
+        const float a = uni(0.0f, 6.2831853f), r = uni(0.0f, sun[3]);
+        const float d[2] = {sun[0] / len + r * std::cos(a), sun[1] / len + r * std::sin(a)};   // the horizontal step can only shrink when normalized
+        const float s = uni(0.0f, 512.0f);
+        const float px = q[0] - s * d[0], py = q[1] - s * d[1];
+        const int64_t cx = static_cast<int64_t>(std::floor((px + 1280.0f) / 2.5f)), cy = static_cast<int64_t>(std::floor((1280.0f - py) / 2.5f));
+        ++hits;
+        for (int64_t y = cy - 2; y <= cy + 2; ++y)
+            for (int64_t x = cx - 2; x <= cx + 2; ++x) missed += covered(*cells, 0, x, y) ? 0 : 1;
+    }
+    CHECK(hits == 20000);
+    CHECK(missed == 0);
+
+    // The same prop on the border of two chunks (side 2, the border at x = 0): the range runs into the neighbour, both sides of the border.
+    const SunCasterBox edge{{1.0f, 1000.0f, 0.0f}, {6.0f, 1005.0f, 0.0f}};
+    const auto both = sunChangedCells(std::span(&edge, 1), sun, 2560.0f, 2);
+    REQUIRE(both.has_value());
+    const auto west = std::find_if(both->begin(), both->end(), [](const SunCellRange& r) { return r.chunk == 0u; });
+    const auto east = std::find_if(both->begin(), both->end(), [](const SunCellRange& r) { return r.chunk == 1u; });
+    REQUIRE(west != both->end());
+    REQUIRE(east != both->end());
+    CHECK(west->x1 == 1024u);
+    CHECK(east->x0 == 0u);
+    CHECK(east->x1 >= 5u);   // 6 wu + the margin and the pad: past cell 5
+    CHECK(east->x1 < 20u);
+    CHECK(std::none_of(both->begin(), both->end(), [](const SunCellRange& r) { return r.chunk >= 2u; }));   // y 1000 lies in row 0
+
+    // Many changed props in one chunk collapse to their union; two stay apart.
+    std::vector<SunCasterBox> many;
+    for (int i = 0; i < 6; ++i) many.push_back({{-1000.0f + 400.0f * i, 0.0f, 0.0f}, {-990.0f + 400.0f * i, 10.0f, 0.0f}});
+    const auto two = sunChangedCells(std::span(many.data(), 2), sun, 1280.0f, 1);
+    REQUIRE(two.has_value());
+    CHECK(two->size() == 2u);
+    const auto six = sunChangedCells(many, sun, 1280.0f, 1);
+    REQUIRE(six.has_value());
+    REQUIRE(six->size() == 1u);
+    for (const SunCellRange& r : *two) {
+        CHECK((*six)[0].x0 <= r.x0);
+        CHECK((*six)[0].x1 >= r.x1);
+    }
+
+    // Empty means all, never none: a prop without a known box, or a sun too low for the sweep.
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    const SunCasterBox unknown{{-inf, -inf, 0.0f}, {inf, inf, 0.0f}};
+    CHECK_FALSE(sunChangedCells(std::span(&unknown, 1), sun, 1280.0f, 1).has_value());
+    const float low[4] = {1.0f, 0.0f, 0.01f, 0.05f};
+    CHECK_FALSE(sunChangedCells(std::span(&tree, 1), low, 1280.0f, 1).has_value());
+    // Off the map: nothing to clear.
+    const SunCasterBox away{{9000.0f, 9000.0f, 0.0f}, {9010.0f, 9010.0f, 0.0f}};
+    const auto none = sunChangedCells(std::span(&away, 1), sun, 1280.0f, 1);
+    REQUIRE(none.has_value());
+    CHECK(none->empty());
 }
