@@ -179,6 +179,7 @@ bool                resize_window           (RenderWindowHandle rw_handle, int w
 void                get_window_size         (RenderWindowHandle rw_handle, int* width, int* height);
 // may be different than window size (e.g. when switching to fullscreen)
 void                get_drawable_size       (RenderWindowHandle rw_handle, int* width, int* height);
+bool                is_window_fullscreen    (RenderWindowHandle rw_handle);   // the real SDL state, not the request
 void                set_mouse_grab          (bool grabbed);
 void                refresh_mouse_grab      ();
 void                apply_pending_fullscreen(SDL_Window* window);
@@ -197,6 +198,11 @@ void                begin_variant_load      ();
 void                end_variant_load        ();
 void                destroy_window          (RenderWindowHandle rw_handle);
 bool                set_window_fullscreen   (RenderWindowHandle rw_handle, bool fullscreen);
+// FULLSCREEN-RES: the saved resolution every fullscreen entry applies as its exclusive mode (creation, toggle, deferred entry).
+void                set_saved_fullscreen_size(unsigned w, unsigned h);
+// Called on the window thread when a mode change was refused: (saved w, saved h, drawable w, drawable h actually in effect).
+void                set_mode_failure_hook   (void (*hook)(unsigned, unsigned, unsigned, unsigned));
+void                report_mode_failure     (unsigned refusedW, unsigned refusedH, unsigned drawW, unsigned drawH);
 // NOFOCUS-HARDEN-1: true when MC2_WINDOW_OFFSCREEN is set -- the window is
 void                window_checkpoint(std::string_view why, bool restore = false);
 // created off the visible desktop and must be kept there. See gos_render.cpp.

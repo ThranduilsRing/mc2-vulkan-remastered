@@ -10,6 +10,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 
 #include"optionsarea.h"
 #include "RenderCore/DisplayFit.h"
+#include "../GameOS/gameos/present_surface_policy.h"   // modeListCount
 #include <vector>
 #include "Gates/gate.h"
 #include "model_override_registry.h"
@@ -457,12 +458,12 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 	resolutionList.move( xOffset, yOffset );
 	resolutionList.ListBox().setOrange( true );
 
-    const int num_modes = gos_GetNumDisplayModes(0);
+    // Count and read the same (active) display: a second monitor can offer a different number of modes than display 0.
+    const int displayIndex = gos_GetWindowDisplayIndex();
+    const int num_modes = mc2::present::modeListCount(gos_GetNumDisplayModes(displayIndex));
     gosASSERT(!resolutionModes && !resolutionModesStr);
     resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes);
     resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes);
-
-    const int displayIndex = gos_GetWindowDisplayIndex();
 
     // RES-LIST-DEDUPE-1: SDL enumerates one mode per refresh-rate/pixel-format,
     // so every WxH showed up ~4x in the combo. Keep the first occurrence of
@@ -474,7 +475,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     int unique = 0;
     for ( int i = 0; i < num_modes; i++ ) {
         ResModes m;
-        gos_GetDisplayModeByIndex(displayIndex, i, &m.xRes, &m.yRes, &m.bitDepth);
+        if ( !gos_GetDisplayModeByIndex(displayIndex, i, &m.xRes, &m.yRes, &m.bitDepth) ) continue;   // a failed read must not list an uninitialised size
         if ( !mc2::displayfit::fits(m.xRes, m.yRes, deskW, deskH) ) continue;
         bool dup = false;
         for ( int j = 0; j < unique; j++ ) {
@@ -862,7 +863,7 @@ void OptionsGraphics::drawPanel()
 
 				if (grp == gl::Group::Display)
 				{
-					beginRow("Resolution", "Screen resolution. Saved when you press ACCEPT; the screen changes when the next mission launches.");
+					beginRow("Resolution", "Screen resolution. Applies when you press ACCEPT, windowed or fullscreen; a size the display refuses is not kept.");
 					if (numResolutionModes > 0)
 					{
 						int sel = resolutionList.GetSelectedItem();

@@ -67,4 +67,23 @@ constexpr PhysResizeAction planPhysicalResize(bool fullscreen, bool fullscreenMo
     return displayOffersReq ? PhysResizeAction::DisplayMode : PhysResizeAction::Keep;
 }
 
+// FULLSCREEN-RES: whenever the window ENTERS fullscreen (creation, toggle, deferred entry) the saved resolution becomes the exclusive display
+// mode, so the size the player picked is the size that is shown no matter what mode SDL still holds from an earlier session or toggle.
+// Desktop: no saved size, or it is the desktop size (borderless desktop). Exclusive: the display offers the saved size.
+// Unsupported: the display does not offer it; the window enters at the desktop size and the request is reported as failed.
+enum class FullscreenEntry { Desktop, Exclusive, Unsupported };
+
+constexpr FullscreenEntry planFullscreenEntry(uint32_t savedW, uint32_t savedH, uint32_t desktopW, uint32_t desktopH, bool displayOffersSaved) {
+    if (savedW == 0 || savedH == 0 || (savedW == desktopW && savedH == desktopH)) return FullscreenEntry::Desktop;
+    return displayOffersSaved ? FullscreenEntry::Exclusive : FullscreenEntry::Unsupported;
+}
+
+// A mode change is reported as success only when SDL took it. The unapplied size must not stay saved: Rollback restores the size that is
+// really in effect (the drawable), Keep leaves the saved size alone.
+enum class ModeOutcome { Keep, Rollback };
+constexpr ModeOutcome modeOutcome(bool applied) { return applied ? ModeOutcome::Keep : ModeOutcome::Rollback; }
+
+// Mode-list enumeration reads the same display it counts. A failed read drops the entry instead of listing an uninitialised size.
+constexpr int modeListCount(int countOnActiveDisplay) { return countOnActiveDisplay > 0 ? countOnActiveDisplay : 0; }
+
 } // namespace mc2::present
