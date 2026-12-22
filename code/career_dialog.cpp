@@ -51,6 +51,10 @@ void CareerDialog::begin()
 	status = RUNNING;
 	bDone = false;
 	mc2::career::previewOpen = true;
+	// This window opens on the title menu, where no mission runs: a contract still marked as deployed was left before its end (the player quit
+	// the bay, or its map did not load). Only here: refresh() also runs right after a LAUNCH.
+	if ( LogisticsData::instance && LogisticsData::instance->career.recall() )
+		mc2::career::previewNotice() = "The mission was not played to its end: the contract is ready again.";
 	refresh();
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 	gos_KeyboardFlush();
@@ -78,7 +82,9 @@ int CareerDialog::handleMessage( unsigned long, unsigned long who )
 {
 	if ( bDone ) return 0;
 	if ( who == kPrimary || who == YES ) {
-		if ( mc2::career::previewPrimary( prefs.gameRules ) == mc2::career::Action::launch ) { launchRequested = true; status = YES; bDone = true; }
+		const auto action = mc2::career::previewPrimary();
+		if ( action == mc2::career::Action::launch ) { launchRequested = true; status = YES; bDone = true; }
+		if ( action == mc2::career::Action::start ) startRequested = true;
 		refresh();
 	}
 	else if ( who == kCancel ) { mc2::career::previewCancelPress(); refresh(); }
