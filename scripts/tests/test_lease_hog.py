@@ -95,3 +95,84 @@ def test_a_row_that_never_got_the_lease_is_infra_not_a_failure():
            "[SMOKE_STALL] map=mc2_01,mc2_10 last_stage=lease_wait secs=600 lease_holders=99644/nofocus_run_visual_capture.py\n")
     assert merge_gate.infra_status(4, out).startswith("INFRA (4):")
     assert merge_gate.infra_status(4, "[runner] ERROR: mission mc2_01 FAILED: crash bundle") is None
+
+
+# ---- GUARD lease-hog-heartbeat 12-21 18:46: "merge gate pid 43612 broke the host game lease of nofocus sweep_campaign.py pid=33408 age=182s
+# heartbeat_age=unknown": the sweep's one long engine run never refreshed its plain lease record, so a live sweep read as a hung hog.
+
+def _sweep_holds(lease, age_s):
+    host_lease.acquire("nofocus sweep_campaign.py", scan=lambda: [], log=lambda m: None)
+    rec = dict(host_lease._read(lease), since=time.time() - age_s, label="nofocus sweep_campaign.py", argv=["sweep_campaign.py"])
+    lease.write_text(json.dumps(rec), encoding="utf-8")
+
+
+def _gate_from_another_process(monkeypatch, lease):
+    """The gate is another pid: re-stamp the sweep's record as a foreign holder so _break_hogs judges it."""
+    rec = host_lease._read(lease)
+    lease.write_text(json.dumps(dict(rec, pid=os.getppid(), created=None)), encoding="utf-8")
+    monkeypatch.setenv("MC2_IN_GATE", "1")
+    monkeypatch.setattr(host_lease, "_holder_alive", lambda r: bool(r))
+
+
+def test_a_heartbeating_sweep_is_not_broken_as_a_hog(lease, tmp_path, monkeypatch):
+    _sweep_holds(lease, host_lease.HOG_S + 2)                     # the incident: age 182 s
+    assert host_lease.heartbeat() == 1
+    assert time.time() - host_lease._read(lease)["heartbeat"] < 5
+    _gate_from_another_process(monkeypatch, lease)
+    with pytest.raises(host_lease.HostLeaseBusy):
+        host_lease.acquire("tier1", wait=False, scan=_engine_running(monkeypatch), log=lambda m: None)
+    assert host_lease._read(lease)["pid"] == os.getppid()          # still the sweep's
+    assert not (tmp_path / "ops" / "state" / "guard-alarms" / "lease_hog.json").exists()
+
+
+def test_the_incident_shape_without_heartbeat_is_still_broken(lease, tmp_path, monkeypatch):
+    _sweep_holds(lease, host_lease.HOG_S + 2)
+    _gate_from_another_process(monkeypatch, lease)
+    monkeypatch.setattr(host_lease, "_holder_alive", lambda r: bool(r) and r.get("pid") == os.getppid())
+    host_lease.acquire("tier1", wait=False, scan=_engine_running(monkeypatch), log=lambda m: None)
+    assert host_lease._read(lease)["pid"] == os.getpid()
+    assert "sweep_campaign.py" in (tmp_path / "ops" / "state" / "guard-alarms" / "lease_hog.json").read_text(encoding="utf-8")
+
+
+def test_heartbeat_touches_only_its_own_plain_record(lease):
+    assert host_lease.heartbeat() == 0                             # holds nothing: takes nothing
+    assert not lease.exists()
+    _lane_holder(lease, 10)                                         # another process's record
+    assert host_lease.heartbeat() == 0 and "heartbeat" not in host_lease._read(lease)
+
+
+def test_sweep_wait_beats_while_the_engine_runs_and_times_out_like_wait():
+    import subprocess
+    import sweep_campaign as sc
+    t = [0.0]
+    beats = []
+
+    class Proc:
+        args = ["mc2.exe"]
+
+        def __init__(self, exits_at):
+            self.exits_at = exits_at
+
+        def wait(self, timeout=None):
+            t[0] += timeout
+            if self.exits_at is not None and t[0] >= self.exits_at:
+                return 0
+            raise subprocess.TimeoutExpired("mc2.exe", timeout)
+
+    beat = sc.LeaseBeat(beat=lambda: beats.append(t[0]), clock=lambda: t[0], interval=30)
+    assert sc.wait_beating(Proc(exits_at=100), 300, beat=beat, clock=lambda: t[0]) == 0
+    assert beats[0] == 0 and len(beats) >= 4 and all(b - a >= 30 for a, b in zip(beats, beats[1:]))
+    t[0], beats[:] = 0.0, []
+    with pytest.raises(subprocess.TimeoutExpired):
+        sc.wait_beating(Proc(exits_at=None), 90, beat=sc.LeaseBeat(beat=lambda: beats.append(t[0]), clock=lambda: t[0], interval=30),
+                        clock=lambda: t[0])
+    assert beats == [0, 30, 60, 90]                                 # every 30 s up to the deadline, then TimeoutExpired
+
+
+def test_a_failing_beat_never_fails_the_sweep(capsys):
+    import sweep_campaign as sc
+
+    def boom():
+        raise OSError("lease file locked")
+    sc.LeaseBeat(beat=boom, clock=lambda: 0.0)()
+    assert "lease heartbeat failed" in capsys.readouterr().err
