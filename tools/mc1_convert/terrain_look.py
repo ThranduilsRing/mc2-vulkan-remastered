@@ -43,6 +43,10 @@ def _families_doc() -> dict:
     return json.loads(FAMILIES_PATH.read_text(encoding="utf-8"))
 
 
+PAVING_CLASS = 58
+PAVED = ("concrete",)
+
+
 def vertex_families(elv, dat, body, doc: dict | None = None) -> list[str]:
     """Family per vertex: void where .dat class 0; the tile's own family; the class default for a tile the
     classification lacks. Vertices of the dominant water body are the sand/water-bed family."""
@@ -57,6 +61,11 @@ def vertex_families(elv, dat, body, doc: dict | None = None) -> list[str]:
         else:
             t = tiles_doc.get(str(v.tile))
             fam = t["family"] if t else classes.get(str(dv.cls), {}).get("family", "dirt")
+            if fam in PAVED and dv.cls != PAVING_CLASS:
+                # a tile averaging grey is not paving: MC1's own ground class says 58 is paving (235)
+                fam = classes.get(str(dv.cls), {}).get("family", "dirt")
+                if fam in PAVED:
+                    fam = "dirt"
         out.append("sand" if fam == "water" else fam)    # a shallow tile outside the body is bed, not plane
     return out
 

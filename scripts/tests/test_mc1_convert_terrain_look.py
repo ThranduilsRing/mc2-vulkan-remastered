@@ -83,3 +83,11 @@ def test_template_terrain_packet_unchanged_and_move_identical(tmp_path):
 def tl_vertex():
     from tools.mapgen.extract import VERTEX
     return VERTEX
+
+
+def test_concrete_tile_off_the_paving_class_is_not_paving():
+    doc = {"tiles": {"1": {"family": "concrete"}, "2": {"family": "concrete"}},
+           "classes": {"1": {"family": "grass"}, "58": {"family": "concrete"}}}
+    elv = NS(vertices=[NS(tile=1), NS(tile=2), NS(tile=1)])
+    dat = NS(vertices=[NS(cls=1), NS(cls=58), NS(cls=9)])
+    assert tl.vertex_families(elv, dat, [False] * 3, doc) == ["grass", "concrete", "dirt"]
