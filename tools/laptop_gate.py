@@ -584,7 +584,7 @@ def _r_port_smoke(window, tokens):
     # 5. fresh nonblank gameplay screenshot from the stock control view
     shots = out / "shots"
     rc, _ = run([sys.executable, "tools/visual_verify/capture.py", "--install", PORT_INSTALL, "--bookmarks", PORT_BOOKMARK,
-                 "--clean", "--out", str(shots)], blog, env=e)
+                 "--clean", "--out", str(shots)] + (["--allow-asset-drift"] if "--staged" in tokens else []), blog, env=e)   # the staged stand-in units differ from v0.4 on purpose
     pngs = sorted(shots.rglob("*.png"), key=lambda f: f.stat().st_mtime) if shots.is_dir() else []
     ok, why = png_nonblank(pngs[-1]) if pngs else (False, "no png")
     row("screenshot", rc == 0 and ok, f"capture rc={rc}; {why}")
