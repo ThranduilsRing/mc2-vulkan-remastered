@@ -136,22 +136,22 @@ def test_time_queued_for_the_lease_counts_against_neither_limit(tmp_path, monkey
     log.close()
 
 
-WAITS = {   # every bounded wait a merge row can meet; each is blocked until `end`, or gives up after 6 s
+WAITS = {   # every bounded wait a merge row can meet; each is blocked until `end`, or gives up after 10 s
     "launch": "h.acquire('row', log=lambda m: None); h.owner_engines = lambda: [(1, 'mc2.exe')] if busy() else []; held()\n"
               "try: h.ensure_held('row', log=lambda m: None); why = ''\n"
               "except h.HostLeaseBusy as e: why = str(e)\n",
     "pc_run": "import pc_run; pc_run.OWNER_POLL_S = 1; pc_run.owner_game_reason = lambda: 'owner game running' if busy() else ''; held()\n"
-              "why = pc_run.OwnerGameWait(6).clear('saveload')\n",
+              "why = pc_run.OwnerGameWait(10).clear('saveload')\n",
     "folder": "from scripts.smoke_lib import bounded_wait; held()\n"
-              "why = '' if bounded_wait.wait_until(lambda: 'leased' if busy() else '', 'deploy folder', 6) else 'gave up'\n"}
+              "why = '' if bounded_wait.wait_until(lambda: 'leased' if busy() else '', 'deploy folder', 10) else 'gave up'\n"}
 
 
-@pytest.mark.parametrize("plays_s, want", [(5, 0), (99, 4)])
+@pytest.mark.parametrize("plays_s, want", [(8, 0), (99, 4)])
 @pytest.mark.parametrize("where", WAITS)
 def test_a_row_that_waits_for_somebody_else_is_not_killed_by_its_limit(tmp_path, monkeypatch, where, plays_s, want):
-    """The owner starts a game while a row is under way, or another run has the row's folder: the wait outlasts the row's 2 s limit and 1 s silence
-    limit. The row goes on afterwards, or refuses as an environment red; a kill in between would have read as the tip's timeout."""
-    for k, v in (("MC2_HOST_GAME_SLOTS", "1"), ("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json")), (host_lease.TIMEOUT_ENV, "6")):
+    """The owner starts a game while a row is under way, or another run has the row's folder: the wait outlasts the row's 5 s limit and 4 s silence
+    limit (not less: a loaded PC needs over 1 s to release the lease and exit). The row goes on afterwards, or refuses as an environment red; a kill in between would have read as the tip's timeout."""
+    for k, v in (("MC2_HOST_GAME_SLOTS", "1"), ("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json")), (host_lease.TIMEOUT_ENV, "10")):
         monkeypatch.setenv(k, v)
     monkeypatch.delenv(host_lease.BATCH_ENV, raising=False)
     monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
@@ -162,7 +162,7 @@ def test_a_row_that_waits_for_somebody_else_is_not_killed_by_its_limit(tmp_path,
     end = time.monotonic() + 30
     while time.monotonic() < end and b"held" not in open(log.name, "rb").read():   # the interpreter's own start is not under test
         time.sleep(0.05)
-    assert row_watchdog.watch(p, log, "smoke-lite", timeout=2, limit=1, poll_s=0.2) == (want, "ok")
+    assert row_watchdog.watch(p, log, "smoke-lite", timeout=5, limit=4, poll_s=0.2) == (want, "ok")
     log.close()
     text = open(log.name, encoding="utf-8", errors="replace").read()
     assert ("gave up" if want else "launched") in text and not list(tmp_path.glob("lease.row-wait-*"))
