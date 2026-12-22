@@ -160,6 +160,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 	resetCampaignRoster();
 	campaignChosen = false;
 	career = {};   // a new campaign is a new save: no company or kept career block carries over
+	careerTrip.reset();   // its company stays in its save, the contract still ready
 	careerRaw.clear();
 	careerRawLost = false;
 	resourcePoints = 0;
@@ -194,6 +195,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 void LogisticsData::startMultiPlayer()
 {
 	campaignChosen = false;
+	careerTrip.reset();
 	resetCampaignRoster();
 	resourcePoints = 0;
 
@@ -567,6 +569,7 @@ bool				LogisticsData::showChooseMission()
 void	LogisticsData::setSingleMission( mc2::czstring pName )
 {
 	campaignChosen = false;
+	careerTrip.reset();   // leaveHome sets it after this call
 	missionInfo->setSingleMission( pName );
 	missionInfo->setRules( prefs.gameRules );	// after clear(): solo remembers the last-used rules (options.cfg)
 	resetCampaignRoster();

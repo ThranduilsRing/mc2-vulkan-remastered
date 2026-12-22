@@ -26,6 +26,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include "career_state.h"
 #include "career_content.h"
 #include "career_launch.h"
+#include "career_trip.h"
 #include "career_repair.h"
 #include "career_salvage.h"
 #include <set>
@@ -44,6 +45,7 @@ class LogisticsData
 
 public:
     mc2::career::State career; // Preview company; existing pilots/inventory remain logistics-owned.
+    std::optional<mc2::career::Trip> careerTrip;   // set = the company is at home in its save while a pack's map is played (career_trip.h)
     bool hubSaveFailed = false;   // the last hub transaction stands in memory but its autosave did not write
     std::optional<std::size_t> starterFailedSig; // roster facts of the last starter grant that found nothing to seat (never saved)
     std::string careerRaw;     // A [Career] block this build could not read, kept verbatim so the next save does not destroy it.
@@ -302,6 +304,7 @@ public:
 	std::vector<mc2::career::Contract> homeOffers();             // careerOffers of an ALL MAPS company
 	std::string			acceptCareerContract( const mc2::career::Contract& offer );   // freeze the picked offer and save it ("" = done)
 	std::string			hubSavePath();                              // the file a hub transaction saves to
+	std::string			careerSaveFile();                           // hubSavePath as the file on the disk
 	std::string			cancelCareerContract();                     // drops a frozen, not yet launched contract back to the board
 	std::string			launchCareerContract();                     // fresh qualify + launchRefusal, then setCurrentMission + career.launch
 	mc2::career::RosterFacts careerRoster();                         // the logistics roster as ids (proof: a launch leaves it untouched)

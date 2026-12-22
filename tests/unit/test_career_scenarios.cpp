@@ -256,6 +256,7 @@ struct ScenarioScope {
     ScenarioScope scope(w.root, ""); \
     LogisticsData& data = H::data(); \
     REQUIRE(PlayerFrontEnd::activeModId().empty()); \
+    (void)cr::packMaps(true);   /* the packs are read on a thread, relative to the cwd: done before a row leaves the install */ \
     REQUIRE(data.startNewCampaign(std::string(cr::stockCampaign).c_str()))
 
 const mc2::rules::GameRules rules;
@@ -1029,7 +1030,7 @@ TEST_CASE("S36 random order: the starter lance never grants an available variant
     CHECK(cr::rosterDeployable(data.careerRoster()));
 }
 
-// Item 1060. S37..S40 play with no campaign mod mounted; S41 is what START reads before it switches layers.
+// Item 1060. S37..S40 play with no campaign mod mounted; S43 is what START reads before it switches layers.
 namespace {
 // Save, quit, load: the phase, the money, the contract and the roster are what they were.
 void reloadSame(LogisticsData& data, cr::Phase phase) {
@@ -1136,7 +1137,96 @@ TEST_CASE("S40 no mod: a contract picked after a win is saved and loads without 
     CHECK_FALSE(H::holdsPurchaseFile(data, "purbonus08"));
 }
 
-TEST_CASE("S41 the chosen campaign: the one the player started or loaded, until a solo mission takes its place") {
+// S41, S42: a contract on the map of a pack that is not mounted; the install's pack is Carver V. The host does what code/mainmenu.cpp does.
+namespace {
+cr::TripHost tripHost(LogisticsData& data, bool loads = true) {
+    return {[&data](const PlayerFrontEnd::ModLayers& layers) { mountMod(layers.mod); data.reloadForModLayers(); },
+            [&data, loads](FitIniFile& file) {
+                if (!loads) return false;
+                mountMod("");
+                data.reloadForModLayers();
+                return data.load(file).has_value();
+            }};
+}
+cr::Contract packOffer(LogisticsData& data) {
+    cr::Contract offer = firstOffer(data);
+    for (const auto& map : cr::packMaps(true).listed) {
+        offer.source = cr::qualifyPackMap(map.pack, map.mission).source;
+        offer.source.payout = 50000;
+        if (offer.source.approved) return offer;
+    }
+    FAIL("no map of the scenario install's pack can be played alone");
+    return offer;
+}
+std::string fileBytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    REQUIRE(in.good());
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+}
+
+TEST_CASE("S41 no mod, the map of a pack: the company stays in its save, comes back as it left and is paid once") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::allMaps, "Trip Company").empty());
+    const auto offer = packOffer(data);
+    REQUIRE(acceptContract(data, offer).empty());
+    const auto roster = data.careerRoster();
+    const std::string home = saveFile(data);
+    REQUIRE(cr::leaveHome(data, tripHost(data)).empty());
+    const std::string left = fileBytes(home);
+    CHECK(PlayerFrontEnd::activeModId() == offer.source.mod);
+    CHECK(data.isSingleMission());
+    CHECK(data.getCurrentMission() == offer.source.mission);
+    CHECK_FALSE(data.career.active());
+    CHECK_FALSE(data.autosaveCareerHub());             // nothing can write the company's save now
+    data.careerDebrief(true);
+    REQUIRE(cr::noteEnd(data.careerTrip, PlayerFrontEnd::activeModId(), data.getCurrentMission(), true));
+    CHECK(fileBytes(home) == left);
+    CHECK_FALSE(cr::returnHome(data, tripHost(data)).empty());
+    CHECK_FALSE(data.careerTrip.has_value());
+    CHECK(PlayerFrontEnd::activeModId().empty());
+    REQUIRE(data.career.phase == cr::Phase::debrief);
+    CHECK(data.careerRoster().mechs == roster.mechs);
+    CHECK(data.careerRoster().pilots == roster.pilots);
+    CHECK(data.getCBills() == roster.cbills);
+    reloadSame(data, cr::Phase::debrief);
+    REQUIRE(settleContract(data).empty());
+    CHECK(data.getCBills() == roster.cbills + offer.source.payout);
+    CHECK(data.career.completed == std::vector<std::string>{offer.source.mod + "/" + offer.source.mission});
+}
+
+TEST_CASE("S42 no mod, the map of a pack: a refused launch, a save that does not load and a mission left early never cost the company") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::allMaps, "Stay Company").empty());
+    auto offer = packOffer(data);
+    const std::string print = offer.source.fingerprint;
+    offer.source.fingerprint = "cv1-changed";          // the pack was updated after PICK
+    REQUIRE(acceptContract(data, offer).empty());
+    CHECK_FALSE(cr::leaveHome(data, tripHost(data)).empty());
+    CHECK(data.career.phase == cr::Phase::ready);
+    CHECK(PlayerFrontEnd::activeModId().empty());
+    REQUIRE(cancelContract(data).empty());
+    offer.source.fingerprint = print;
+    REQUIRE(acceptContract(data, offer).empty());
+    const auto roster = data.careerRoster();
+    REQUIRE(cr::leaveHome(data, tripHost(data)).empty());
+    CHECK_FALSE(cr::returnHome(data, tripHost(data, false)).empty());
+    REQUIRE(data.careerTrip.has_value());              // the trip is kept, and no empty company took its place
+    CHECK(data.careerTrip->failed);
+    CHECK_FALSE(data.career.active());
+    CHECK_FALSE(cr::returnHome(data, tripHost(data)).empty());
+    CHECK_FALSE(data.careerTrip.has_value());
+    CHECK(data.career.phase == cr::Phase::ready);      // left before its end: nothing booked
+    CHECK(data.careerRoster().mechs == roster.mechs);
+    CHECK(data.getCBills() == roster.cbills);
+    REQUIRE(cr::leaveHome(data, tripHost(data)).empty());
+    mountMod("");
+    data.reloadForModLayers();
+    REQUIRE(data.startNewCampaign(std::string(cr::stockCampaign).c_str()));
+    CHECK_FALSE(data.careerTrip.has_value());          // the player started something else
+}
+
+TEST_CASE("S43 the chosen campaign: the one the player started or loaded, until a solo mission takes its place") {
     SCENARIO_WORLD();
     CHECK(data.chosenCampaign() == cr::carverCampaign);
     REQUIRE(startCompany(data, cr::Order::campaign, "Chosen Company").empty());

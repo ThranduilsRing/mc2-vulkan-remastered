@@ -33,14 +33,14 @@ inline bool hasWon(const State& s, std::string_view mission) {
 }
 
 // Up to offersPerBoard different missions of `open`, each with an employer, a bonus and a length: a pure function of the company's seed,
-// contract number and place, and of the list.
-inline std::vector<Contract> drawBoard(const State& state, std::vector<const MissionSource*> open) {
+// contract number and place, and of the list. firstAmong: the first offer is one of that many at the head of the list (0 = any).
+inline std::vector<Contract> drawBoard(const State& state, std::vector<const MissionSource*> open, std::size_t firstAmong = 0) {
     std::uint64_t rng = splitmix(static_cast<std::uint64_t>(state.seed) * 0x100000001b3ull + static_cast<std::uint64_t>(state.nextId));
     for (unsigned char c : state.location) rng = splitmix(rng ^ c);
     std::vector<Contract> board;
     for (long i = 0; i < offersPerBoard && !open.empty(); ++i) {
         rng = splitmix(rng);
-        const auto pick = static_cast<std::size_t>(rng % open.size());
+        const auto pick = static_cast<std::size_t>(rng % (i == 0 && firstAmong > 0 ? std::min(firstAmong, open.size()) : open.size()));
         Contract c{state.nextId, *open[pick], 1};
         open.erase(open.begin() + static_cast<std::ptrdiff_t>(pick));
         const std::uint64_t r = splitmix(rng ^ 0x5bd1e995ull);

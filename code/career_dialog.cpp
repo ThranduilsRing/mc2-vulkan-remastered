@@ -85,6 +85,7 @@ int CareerDialog::handleMessage( unsigned long, unsigned long who )
 		const auto action = mc2::career::previewPrimary();
 		if ( action == mc2::career::Action::launch ) { launchRequested = true; status = YES; bDone = true; }
 		if ( action == mc2::career::Action::start ) startRequested = true;
+		if ( action == mc2::career::Action::trip ) tripRequested = true;
 		refresh();
 	}
 	else if ( who == kCancel ) { mc2::career::previewCancelPress(); refresh(); }
@@ -96,6 +97,7 @@ int CareerDialog::handleMessage( unsigned long, unsigned long who )
 void CareerDialog::update()
 {
 	if ( bDone ) return;
+	if ( mc2::career::packMapsArrived() ) refresh();
 	menuBackground.update();
 	userInput->mouseOn();
 	userInput->setMouseCursor( mState_NORMAL );
@@ -123,13 +125,13 @@ bool CareerDialog::entryRect( LogisticsScreen& menu, float& x, float& y, float& 
 	return true;
 }
 
-void CareerDialog::drawEntry( LogisticsScreen& menu, HGOSFONT3D )
+void CareerDialog::drawEntry( LogisticsScreen& menu, HGOSFONT3D, mc2::czstring text )
 {
 	float x, y, w, h;
 	if ( !entryRect( menu, x, y, w, h ) ) return;
 	const auto mouse = ImGui::GetIO().MousePos;
 	const bool over = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
-	menu.drawDefsButtonArt( "game.mcl_mm.button.exit", x, y, w, h, "CAREER (PREVIEW)", static_cast<int>( h * 0.36f ), over && userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN );
+	menu.drawDefsButtonArt( "game.mcl_mm.button.exit", x, y, w, h, text, static_cast<int>( h * 0.36f ), over && userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN );
 }
 
 bool CareerDialog::entryClicked( LogisticsScreen& menu )

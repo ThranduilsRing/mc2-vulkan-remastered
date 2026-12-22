@@ -490,6 +490,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		return std::unexpected(restored.error());
 	}
 	campaignChosen = true;
+	careerTrip.reset();   // another game was loaded, or the company itself: returnHome holds a copy
 	// The contract's map is gone: the company loads all the same, and a contract that was about to be played waits at the hub, where LAUNCH says why.
 	if (!homeSlot.mission.empty() && !missionInfo->contractIs(homeSlot.mission))
 		restoredCareer.recall();

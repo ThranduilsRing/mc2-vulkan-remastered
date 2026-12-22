@@ -40,7 +40,11 @@ inline std::string homeContractMap(const State& s) {
 // The home campaign's first slot as a save restores it: the map, and whether the company has won it. A save lists slot 0 as completed from the
 // win until the next LAUNCH, so a contract picked in between would load as won, with its bonus purchase file, if the list alone decided.
 struct HomeSlot { std::string mission; bool won = false; };
-inline HomeSlot homeSlot(const State& s) { return {homeContractMap(s), s.phase == Phase::debrief && s.result.won}; }
+inline HomeSlot homeSlot(const State& s) {
+    HomeSlot slot{homeContractMap(s)};
+    slot.won = !slot.mission.empty() && s.phase == Phase::debrief && s.result.won;   // a pack's map is not in the slot
+    return slot;
+}
 inline std::string contractTitle(const MissionSource& s) { return s.title.empty() ? s.mission : s.title; }
 // What the Load list shows for a company on the home campaign, whose mission list says nothing: the contract, or that there is none.
 // mission "" = no map picture (the map of a pack is not in the mounted files). nullopt = not on the home campaign: the stock text stays.

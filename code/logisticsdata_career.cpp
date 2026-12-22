@@ -223,20 +223,26 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 	return board;
 }
 
-// ALL MAPS: three maps of the base game, each qualified as it is on the disk now (the FIT and PAK digests are made for these three only).
+// ALL MAPS: three maps, one of them at least of the base game, each qualified as it is on the disk now (the FIT and PAK digests are made for
+// these three only).
 std::vector<mc2::career::Contract> LogisticsData::homeOffers()
 {
 	namespace cr = mc2::career;
 	double lightest = std::numeric_limits<double>::max();
 	for ( const auto& mech : inventory )
 		if ( !isVehicleUnit( mech.get() ) ) lightest = std::min( lightest, static_cast<double>( mech->getMaxWeight() ) );
+	auto maps = cr::baseMaps().listed;
+	const auto& packs = cr::packMaps().listed;   // empty until the background read is done
+	maps.insert( maps.end(), packs.begin(), packs.end() );
 	std::vector<cr::Contract> board;
-	for ( auto& offer : cr::allMapsBoard( career, cr::baseMaps().listed, lightest ) )
+	for ( auto& offer : cr::allMapsBoard( career, maps, lightest ) )
 	{
-		const auto fresh = cr::qualifyMountedMission( careerGround(), offer.source.mission );
+		const auto fresh = offer.source.mod.empty() ? cr::qualifyMountedMission( careerGround(), offer.source.mission )
+			: cr::qualifyPackMap( offer.source.mod, offer.source.mission );
 		if ( !fresh.source.approved )
 		{
-			MC2_LOG(Core, Warn, "[CAREER v1] event=offer_dropped mission={} reason=\"{}\"", offer.source.mission, fresh.reason);
+			MC2_LOG(Core, Warn, "[CAREER v1] event=offer_dropped mod={} mission={} reason=\"{}\"", offer.source.mod.empty() ? "-" : offer.source.mod,
+				offer.source.mission, fresh.reason);
 			continue;
 		}
 		offer.source.fingerprint = fresh.source.fingerprint;
@@ -464,6 +470,12 @@ std::string LogisticsData::hubSavePath()
 {
 	if ( career.active() && career.saveName.empty() ) career.saveName = newSaveName( career.company );
 	return career.saveName;
+}
+
+std::string LogisticsData::careerSaveFile()
+{
+	const std::string name = hubSavePath();
+	return name.empty() ? name : companySavePath( name );
 }
 
 // Every hub transaction saves itself when it succeeds (the UI cannot forget one); a failed write leaves hubSaveFailed set for the window to tell.

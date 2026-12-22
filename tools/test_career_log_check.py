@@ -31,6 +31,15 @@ def test_two_contract_loop_passes():
     assert summary["settled"] == 2 and summary["contracts"] == 2
 
 
+def test_the_same_mission_name_in_two_packs_is_two_maps():
+    second = contract(2, 95000, 120000)
+    problems, _ = run([START, *contract(1, 70000, 95000), *second])
+    assert any("already won" in p for p in problems)
+    second[0] = second[0].replace("mod=carver-v-marik-intervention-4d783818", "mod=another-pack")
+    problems, _ = run([START, *contract(1, 70000, 95000), "[CAREER v1] event=trip_leave contract=2 mod=another-pack", *second], contracts=2)
+    assert problems == []
+
+
 def test_settle_that_pays_twice_fails():
     problems, _ = run([START, *contract(1, 70000, 95000, funds=120000)])
     assert any("do not mirror" in p for p in problems)
