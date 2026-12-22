@@ -10,13 +10,6 @@
 
 
 //
-// Returns the highest res timer possible (in seconds from start of game)
-//
-double __stdcall gos_GetHiResTime();
-
-
-
-//
 // Creates a 'worker thread' - this API returns a handle to the thread.
 //
 // You must pass the address of the worker thread routine to this function.
@@ -155,10 +148,6 @@ void __stdcall gos_FindDirectoriesClose();
 //
 void __stdcall gos_GetFullPathName( char* FullPath, mc2::czstring FileName );
 
-//
-// Get file size information (-1 if error)
-//
-DWORD __stdcall gos_FileSize( mc2::czstring FileName );
 //
 // Get file date/time information (-1 if error) - this can be compared directly, and decoded using gos_FileTimeString
 //
