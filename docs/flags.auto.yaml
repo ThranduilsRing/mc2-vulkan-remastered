@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 450
+gate_count: 451
 registry_entry_count: 120
-verified_count: 437
+verified_count: 438
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -141,6 +141,14 @@ flags:
     rule: Std
     owner: code
     doc: "Test hook (GAMEPLAY-18.5): with Carver V mounted, the main menu starts a career for this company and launches its first contract."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_BOOT_CAREER_ORDER
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    doc: "Test hook (GAMEPLAY-18.12): random = the MC2_BOOT_CAREER company takes random contracts from the Carver V catalog."
     smoke_passthrough: true
     verified: true
   - name: MC2_BOOT_INFO
