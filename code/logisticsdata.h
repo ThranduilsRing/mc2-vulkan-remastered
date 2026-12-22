@@ -125,9 +125,9 @@ public:
 	LogisticsVariant* vehicleVariantByFitID( long fitID );
 	int vehiclesInInventory() const;
 	// Foot infantry the running campaign does not sell itself (mc2::rules::footHidden): never listed, stocked or deployed. It stays in the save.
-	bool footHidden( const LogisticsVariant* pVar );
+	bool footHidden( const LogisticsVariant* pVar ) const;
 	// True when one of the campaign's own purchase files ([Mechs]) names the variant's chassis.
-	bool campaignSells( const LogisticsVariant* pVar );
+	bool campaignSells( const LogisticsVariant* pVar ) const;
 	const mc2::rules::VehicleStockpile& vehicleStockpile() const { return vehicleStock; }
 	bool canAddWeapon(LogisticsComponent* component);
 	bool hasRecoveredWeapon(LogisticsComponent* component);
@@ -387,8 +387,8 @@ private:
 	VARIANT_LIST									variants;
 	MECH_LIST										inventory;
 	mc2::rules::VehicleStockpile					vehicleStock;
-	std::string										campaignSoldKey;	// the purchase files campaignSoldStems was read from
-	std::set<std::string>							campaignSoldStems;
+	mutable std::string								campaignSoldKey;	// the purchase files campaignSoldStems was read from
+	mutable std::set<std::string>					campaignSoldStems;
 	COMPONENT_LIST									components;
 	PILOT_LIST										pilots;
 	VEHICLE_LIST									vehicles;

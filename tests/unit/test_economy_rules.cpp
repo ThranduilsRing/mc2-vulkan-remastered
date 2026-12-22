@@ -83,13 +83,14 @@ TEST_CASE("economy rules: a vehicle bound for the stockpile costs nothing; a dep
 
 TEST_CASE("economy rules: foot infantry by its data, never by name") {
     struct Unit { const char* name; float tons; bool vehicle, sensorContact, pathLocks, foot; };
-    // Values read from the unit data (E:/mc2-live/proofs/957-salvage-rows/unit_table.txt; MC2X and compat-core from their object2.pak).
+    // Values read from the unit data (E:/mc2-live/proofs/957-salvage-rows/unit_table.txt: mc2x-compat object2.pak #241 infantry,
+    // #242 PoweredArmor; compat-core #1372 icerunner). No shipped mech chassis is 5 t or lighter: the Elemental row is the rule's mech arm.
     constexpr Unit units[] = {
         {"stock Infantry", 1, true, false, false, true},
         {"stock PoweredArmor", 5, true, false, false, true},
         {"MC2X Infantry", 1, true, true, false, true},
         {"MC2X PoweredArmor", 2, true, true, false, true},
-        {"MC2X Elemental (mech chassis)", 5, false, true, true, true},
+        {"an Elemental on a mech chassis", 5, false, true, true, true},
         {"Carver Gnome", 5, true, false, false, true},
         {"mw5_infantry_gunner", 1, true, false, false, true},
         {"mw5_clan_elemental", 5, true, false, false, true},
