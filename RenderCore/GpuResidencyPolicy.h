@@ -17,8 +17,8 @@ struct GpuResidencyPolicy {
 };
 constexpr GpuResidencyPolicy gpuResidencyPolicy(int quality) {
     // The frame ring needs 96 MiB including flight copies. Its upload admission must
-    // fit that allocation while all resources still share the 512 MiB low ceiling.
-    if (quality == 0) return {512 * gpuMiB, 128 * gpuMiB, 0, 2048, 2048};
+    // fit that allocation; shadow quality must not cap the whole scene at 512 MiB.
+    if (quality == 0) return {8192 * gpuMiB, 128 * gpuMiB, 0, 2048, 2048};
     // Medium's static-prop upload overlaps its staging copy and the resident scene.
     // Use the physical budget, as High does; a fixed 1 GiB cap makes that upload retry every frame.
     if (quality == 1) return {8192 * gpuMiB, 128 * gpuMiB, 32 * gpuMiB, 4096, 4096};
@@ -60,6 +60,13 @@ constexpr uint32_t vegetationStride(uint64_t instances, uint64_t regions, uint64
         if (b <= cap && b + vegetationStagingBytes(n, r) <= headroom) return s;
     }
     return 0;
+}
+// The optional terrain arrays (two 4096-square RGBA8 images with five mips, 514 MiB by the ledger). Shadow quality 0 leaves them out when
+// either the device-local heap or the ledger keeps less than 2 GiB free, so a small card keeps the scene itself (a 1792 MiB run lost its
+// shadow rows first). Medium and High are unchanged: the 512 MiB device reserve, and the ledger admits each image on its own.
+constexpr bool terrainCacheMemoryEligible(int shadowQuality, uint64_t deviceFree, uint64_t rendererFree) {
+    if (shadowQuality == 0) return deviceFree >= 2048 * gpuMiB && rendererFree >= 2048 * gpuMiB;
+    return deviceFree >= 512 * gpuMiB;
 }
 constexpr bool gpuFits(uint64_t limit, uint64_t live, uint64_t pending, uint64_t bytes) {
     return live <= limit && pending <= limit - live && bytes <= limit - live - pending;
