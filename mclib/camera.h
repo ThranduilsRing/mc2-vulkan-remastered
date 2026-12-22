@@ -1663,6 +1663,12 @@ class Camera
 
 		//--------------------------------------------
 		// Camera Scripting API
+		static void resetMovieModeForMissionLoad (void)
+		{
+			inMovieMode = false;
+			forceMovieEnd = false;
+		}
+
 		void setMovieMode (void)
 		{
 			if (!inMovieMode)

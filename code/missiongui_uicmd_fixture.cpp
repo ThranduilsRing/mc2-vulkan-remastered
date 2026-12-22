@@ -64,6 +64,13 @@ void mc2AbortReloadFixtureUpdate()
                      f.cycle + 1, f.current.c_str(), mc2vk::deferredDestroyDepth());
         logistics->start(log_SPLASH);
         logistics->getMissionBegin()->beginSplash();
+        if (f.targets[f.cycle] == "menu") {
+            if (mc2_diag::tagRequested("ABORT_RELOAD")) std::fprintf(stderr, "[ABORT_RELOAD] cycle=%zu phase=menu next=%s\n", f.cycle + 1, "menu");
+            f.targets.clear();
+            f.cycle = 0;
+            f.phase = 0;
+            return;
+        }
         f.since = now;
         f.phase = 4;
     } else if (f.phase == 4 && elapsed >= 2) {
@@ -495,8 +502,8 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 	if (c.line.starts_with("abort_reload ")) {
 		const std::string next = c.line.substr(13);
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">() ||
-			(next != "mc2_01" && next != "mc2_10" && next != "mc2_17" && next != "mc2_03" && next != "campaign")) {
-			c.result = "blocked"; c.note = "abort_reload <mc2_01|mc2_10|mc2_17|mc2_03|campaign> needs MC2_TEST_SPAWN=1";
+			(next != "mc2_01" && next != "mc2_10" && next != "mc2_17" && next != "mc2_03" && next != "campaign" && next != "menu")) {
+			c.result = "blocked"; c.note = "abort_reload <mc2_01|mc2_10|mc2_17|mc2_03|campaign|menu> needs MC2_TEST_SPAWN=1";
 		} else {
 			abortReload.targets.push_back(next);
 			if (!abortReload.phase) {
