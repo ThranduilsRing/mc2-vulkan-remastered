@@ -1241,10 +1241,12 @@ void main([[vk::location(0)]] float4 Color,
                     // stacked copies of the edge), all moved by the ripple under this pixel.
                     static const float kBell[4] = { 0.17, 0.15, 0.11, 0.07 };
                     float2 rip = float2(waveSlope.x, 2.2 * waveSlope.y) * 0.16;
+                    // Low water has no ripples that hide the taps: there they lie two texels apart, so they blend instead of showing as stacked copies.
+                    float smear = kLowWater != 0 ? min(0.0125, 4.0 * halfTexel.y) : 0.0125;
                     geometry = float4(0.0);
                     [unroll] for (int tap = 0; tap < 8; ++tap) {
                         float at = float(tap) - 3.5, w = kBell[int(abs(at))];
-                        geometry += w * u_waterReflection.SampleLevel(clamp(reflectionUV + rip + float2(0.0, 0.0125 * at), halfTexel, 1.0 - halfTexel), 0.0);
+                        geometry += w * u_waterReflection.SampleLevel(clamp(reflectionUV + rip + float2(0.0, smear * at), halfTexel, 1.0 - halfTexel), 0.0);
                     }
                 } else
                 geometry=u_waterReflection.Sample(reflectionUV);
