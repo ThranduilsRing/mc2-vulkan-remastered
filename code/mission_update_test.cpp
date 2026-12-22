@@ -110,16 +110,16 @@ struct MissionRoute { size_t index = 0; float arrived = -1.0f; bool reorder = fa
 MissionRoute missionRoute;
 // The building a route leg names (tag b or c) as the game sees it now.
 mc2::player::BuildingOrder legBuildingOrder(const mc2::player::RouteLeg& leg) {
-    std::vector<mc2::player::LegBuilding> near;
+    std::vector<mc2::player::LegBuilding> nearby;
     for (long i = 0; leg.order != mc2::player::LegOrder::None && i < ObjectManager->getNumBuildings(); ++i) {
         auto* building = ObjectManager->getBuilding(i);
         if (!building) continue;
         const glm::vec3 position = building->getPosition();
         if (std::hypot(position.x - leg.x, position.y - leg.y) > 64.0f) continue;
-        near.push_back({static_cast<long>(building->getWatchID()), {position.x, position.y},
+        nearby.push_back({static_cast<long>(building->getWatchID()), {position.x, position.y},
             !building->getExists() || building->isDestroyed(), building->getTeamId() == Team::home->getId()});
     }
-    return mc2::player::routeBuildingOrder(leg, near);
+    return mc2::player::routeBuildingOrder(leg, nearby);
 }
 }
 
