@@ -108,6 +108,10 @@ public:
     };
     static std::vector<TreeMakerVariant> resolveTreeMaker(mc2::czstring appearance, mc2::czstring shape,
                                                          std::string_view mission);
+    // Whether the tree maker may supply a stock tree's render chain. An override record that resolved for the tree
+    // (the Poly Haven pack in data/model_overrides, or a mod's own) always wins; tree maker only fills stock trees
+    // that have none.
+    static bool treeMakerFillsIn(const ModelOverrideRecord* resolved) { return resolved == nullptr; }
     // A building object's record: its staticProp record, else the tree record of the same shape name (mod pines and
     // broadleafs are buildings that reuse the stock tree shapes).
     const ModelOverrideRecord* resolveBuilding(mc2::czstring shapeName) const;
