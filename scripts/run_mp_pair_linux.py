@@ -156,14 +156,15 @@ def moverowner(index, count):
 
 
 def mission_roster(model):
-    """The co-op roster as Mission::start builds it: the movers of Team 0 commander 0, from the Commander0Group mate lists.
+    """The co-op roster as Mission::start builds it: the movers of Team 0 commander 0, in ObjectManager mover order.
 
-    Returns [(x, y)] in group/mate order; owners follow moverowner(index, len). The engine logs no roster, so the authored
-    part list is the only source of unit identity before a run."""
-    movers = []
-    for (commander, _), mates in sorted(model["mates"].items()):
-        movers.extend(model["parts"][m] for m in mates if m in model["parts"] and commander == 0 and model["parts"][m]["team"] == 0)
-    return [(p["x"], p["y"]) for p in movers]
+    Mission::initSpawnActors creates movers by ascending part number, so the roster is ordered by part number, not by the
+    Commander0Group mate lists (a group may list its mates in any order). Only parts some commander-0 group lists are movers.
+    Returns [(x, y)]; owners follow moverowner(index, len). The engine logs no roster, so the authored part list is the only
+    source of unit identity before a run."""
+    movers = {m for (commander, _), mates in model["mates"].items() if commander == 0 for m in mates
+              if m in model["parts"] and model["parts"][m]["team"] == 0}
+    return [(model["parts"][m]["x"], model["parts"][m]["y"]) for m in sorted(movers)]
 
 
 def mission_fixture_orders(slot, ticks, roster, step=300):
@@ -742,6 +743,7 @@ def run_sweep(args):
         else:
             one = copy.copy(args)
             one.mission, one.ticks, one.timeout, one.out = mission, SWEEP_TICKS, args.sweep_seconds, out / mission
+            one.win_after_sec = 0
             try:
                 result = run_pair(one)
             except Exception as exc:   # one broken row must not end the sweep
@@ -749,7 +751,10 @@ def run_sweep(args):
                                  result="FAIL", steps_equal=0, first_diff=None, exit_codes=None,
                                  first_error=f"{type(exc).__name__}: {exc}"))
                 continue
-            rows.append(sweep_row(mission, args, result, units, seconds=time.monotonic() - started))
+            row = sweep_row(mission, args, result, units, seconds=time.monotonic() - started)
+            if row["result"] == "PASS" and (row["steps_equal"] or 0) < SWEEP_TICKS:
+                row.update(result="FAIL", first_error=f"only {row['steps_equal']} equal steps, {SWEEP_TICKS} required")
+            rows.append(row)
         print(f"{mission}: {rows[-1]['result']}", flush=True)
     (out / "sweep.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
     (out / "sweep.md").write_text(sweep_table(rows), encoding="utf-8")
@@ -785,8 +790,10 @@ def main(argv=None):
     own, rest = mission_options(argv)
     args = arguments(rest, combat_ticks=3600, lobby_ticks=900)
     args.mission, args.sweep, args.sweep_seconds = own.mission, own.sweep, own.sweep_seconds
-    if args.mission and args.complete_mission and plan_mission(args) != args.mission:
-        raise SystemExit(f"--complete-mission order plan is for {plan_mission(args)}, not {args.mission}")
+    if args.complete_mission and plan_mission(args) != (args.mission or "mc2_01"):
+        raise SystemExit(f"--complete-mission order plan is for {plan_mission(args)}, not {args.mission or 'mc2_01'}")
+    if args.sweep and args.win_after_sec:
+        raise SystemExit("--sweep needs 1800 real steps per mission; do not combine with --win-after-sec")
     if args.sweep and (args.complete_mission or args.lobby or args.kill_peer or args.stall_ms or args.combat or args.compare_only):
         raise SystemExit("--sweep runs plain headless pairs")
     if (args.role != "both" or args.address != "127.0.0.1"
