@@ -164,3 +164,16 @@ def test_the_sync_refuses_a_tree_outside_the_farm_work_dir_and_unsafe_keys(tmp_p
     for key in ("data/tgl/../../options.cfg", "data/missions/m.fit", "data/tgl//a.ini", "data/tgl/c:x"):
         assert not tm.safe_sync_key(key), key
     assert tm.safe_sync_key("data/tgl/1024/cook.json")
+
+
+def test_the_normal_clock_end_is_no_failure_but_an_early_disconnect_is(tmp_path):
+    """12-22 normal-clock run: host ended at 9239 (rc 0), client at 9240 with STOP MP peer disconnected (rc 3)."""
+    host, client = HEAD + STEPS[:3], HEAD + STEPS + ["STOP MP peer disconnected"]
+    rcs = {"host": 0, "client": 3}
+    assert tm.first_failure(*peers(tmp_path, host, client), 3, rcs, wall_clock=True) is None
+    fixed = tmp_path / "fixed"
+    fixed.mkdir()
+    assert tm.first_failure(*peers(fixed, host, client), 3, rcs) == "step 5, client, STOP MP peer disconnected"
+    early = tmp_path / "early"
+    early.mkdir()
+    assert tm.first_failure(*peers(early, host, client), 9000, rcs, wall_clock=True) == "step 5, client, STOP MP peer disconnected"

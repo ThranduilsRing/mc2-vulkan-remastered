@@ -166,8 +166,13 @@ def last_line(path: Path, needle=lambda line: True) -> str:
     return lines[-1] if lines else "(empty)"
 
 
-def first_failure(host: Path, client: Path, ticks: int, rcs: dict) -> str | None:
-    """The first thing that went wrong across both peers, as 'step, side, exact line'; None for `ticks` equal steps."""
+GRACEFUL_END = ("STOP MP peer disconnected", "STOP MP peer stalled")
+
+
+def first_failure(host: Path, client: Path, ticks: int, rcs: dict, wall_clock: bool = False) -> str | None:
+    """The first thing that went wrong across both peers, as 'step, side, exact line'; None for `ticks` equal steps.
+    At the normal clock both games run for a duration, so the peer that ends second stops with GRACEFUL_END and rc 3
+    after `ticks` steps; as in run_mp_loopback_proof.py run_pair that is the end of the match, not a failure."""
     sides = {"host": host, "client": client}
     for side, peer in sides.items():
         if not (peer / "session.trace").exists():
@@ -176,14 +181,17 @@ def first_failure(host: Path, client: Path, ticks: int, rcs: dict) -> str | None
     if "LISTENING" not in traces["host"]:
         return f"listen, host, never LISTENING; last trace line: {last_line(host / 'session.trace')}"
     hashes = {side: read_hashes(peer / "session.trace") for side, peer in sides.items()}
-    stops = []
+    stops, ended = [], set()
     for side, lines in traces.items():
         step = 0
         for line in lines:
             if line.startswith("H "):
                 step = int(line.split()[1])
             elif line.startswith(("STOP ", "[MP_DESYNC]")):
-                stops.append((step + 1, side, line.strip()))
+                if wall_clock and step >= ticks and line.strip() in GRACEFUL_END:
+                    ended.add(side)
+                else:
+                    stops.append((step + 1, side, line.strip()))
                 break
     common = min(len(hashes["host"]), len(hashes["client"]))
     for step in range(1, common + 1):
@@ -200,7 +208,7 @@ def first_failure(host: Path, client: Path, ticks: int, rcs: dict) -> str | None
             step = len(hashes[side]) + 1
             return f"step {step}, {side}, trace ends at step {step - 1}; last stderr line: {last_line(sides[side] / 'stderr.log')}"
     for side, rc in rcs.items():
-        if rc != 0:
+        if rc != 0 and not (rc == 3 and side in ended):
             return f"exit, {side}, rc={rc}; last stderr line: {last_line(sides[side] / 'stderr.log')}"
     return None
 
@@ -254,7 +262,8 @@ class Laptop:
 
 
 def firewall_state(laptop: Laptop) -> tuple[str, str]:
-    rule = laptop.ps(f"netsh advfirewall firewall show rule name={FIREWALL_RULE} verbose | Out-String")
+    # netsh exits 1 when no rule matches; that is the answer "absent", not a remote failure.
+    rule = laptop.ps(f"netsh advfirewall firewall show rule name={FIREWALL_RULE} verbose | Out-String; exit 0")
     network = laptop.ps("(Get-NetConnectionProfile | ForEach-Object { \"$($_.InterfaceAlias)=$($_.NetworkCategory)\" }) -join ','")
     if "No rules match" in rule or FIREWALL_RULE not in rule:
         return "absent", network
@@ -422,7 +431,9 @@ def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir
         failure += "; laptop job.log: " + last_line(run_dir / "laptop" / job_id / "job.log")
     if failure is None:
         failure = first_failure(run_dir / "session" / "host", run_dir / "session" / "client", args.ticks,
-                                {"host": facts["rc_host"], "client": facts["rc_client"]})
+                                {"host": facts["rc_host"], "client": facts["rc_client"]}, args.wall_clock)
+    if failure is None and args.wall_clock and not 28.5 <= facts.get("rate", 0) <= 31.5:
+        failure = f"pace, client, {facts.get('rate', 'no')} steps/s at the normal clock (30 Hz +/-5% required)"
     if (run_dir / "session" / "host").exists() and (run_dir / "session" / "client").exists():
         # background-launch: allow run_mp_loopback_proof.py --compare-only reads traces; it launches nothing
         compared = subprocess.run([sys.executable, str(SCRIPTS / "run_mp_loopback_proof.py"), "--install", str(args.install), "--compare-only",
@@ -494,7 +505,7 @@ def main(argv=None) -> int:
                 break
     finally:
         if args.remove_firewall_rule:
-            deleted = laptop.ps(f"netsh advfirewall firewall delete rule name={FIREWALL_RULE} | Out-String")
+            deleted = laptop.ps(f"netsh advfirewall firewall delete rule name={FIREWALL_RULE} | Out-String; exit 0")
             state, _ = firewall_state(laptop)
             report.append(f"firewall rule {FIREWALL_RULE} delete: {' '.join(deleted.split())}; now: {state}\n")
             (args.out / "LOG.txt").write_text("\n".join(report), encoding="utf-8")
