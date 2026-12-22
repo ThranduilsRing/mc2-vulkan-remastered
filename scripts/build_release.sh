@@ -46,9 +46,10 @@ Baked ground detail (required):
 
 Mission Editor (Windows cut; always built here):
   The supported editor is inside mc2.exe (mc2.exe --editor). The cut builds the small launcher for it (target mc2_editor_launcher via
-  scripts/ninja_build.py in this repo's build64-ninja tree) from the release commit and stages it as "Mission Editor.exe" (the game icon and
+  scripts/ninja_build.py in this repo's build64-release tree, which has no compile cache) from the release commit and stages it as "Mission Editor.exe" (the game icon and
   the project version resource); run-editor.bat starts the same thing. The legacy standalone editor (EditRel) is no longer shipped. The cut
-  fails unless the staged "Mission Editor.exe" is that launcher with a clean fingerprint equal to mc2.exe's (scripts/check_release_editor.py).
+  fails unless the staged "Mission Editor.exe" is that launcher with a clean fingerprint equal to mc2.exe's, and unless mc2.exe
+  itself is the one built in build64-release (scripts/check_release_editor.py).
                                  (the cut prints a warning; never use it for a normal release).
 HELP
     exit 0
@@ -160,11 +161,12 @@ PY
 # The Mission Editor ships with every cut freshly built (owner 2026-12-06: "it should always be current"); it used to be a stale copy
 # carried in $DEPLOY. Built from $REPO's HEAD, the same commit verify_binary_head just required of mc2.exe.
 echo "[editor] building the editor launcher at $(git -C "$REPO" rev-parse --short=12 HEAD)"
-(cd "$REPO" && py -3 scripts/ninja_build.py mc2_editor_launcher)
+(cd "$REPO" && MC2_COMPILE_CACHE=0 MC2_NINJA_TREE=build64-release py -3 scripts/ninja_build.py mc2_editor_launcher)
 # $DEPLOY is written below: a dev install (it holds .deployed_manifest.csv) must never be it. The 12-08 cut most likely wrote this
 # launcher over v0.4's Mission Editor.exe, which left the install manifest and its seed disagreeing with the exe on disk.
 [ ! -e "$DEPLOY/.deployed_manifest.csv" ] || { echo "[editor] FAIL: DEPLOY is a deployed dev install ($DEPLOY has .deployed_manifest.csv); stage a release lane and point DEPLOY at it"; exit 1; }
-cp "$REPO/build64-ninja/out/tools/editor_launcher/Mission Editor Launcher.exe" "$DEPLOY/Mission Editor.exe"
+cp "$REPO/build64-release/out/tools/editor_launcher/Mission Editor Launcher.exe" "$DEPLOY/Mission Editor.exe"
+# This also refuses a staged mc2.exe that build64-release did not make: a release never holds objects of the shared compile cache.
 py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY"
 # $DEPLOY (never a dev install, checked above) plays for the pipeline seed below: it must hold the baked ground the release
 # ships, a key of the terrain pipelines.
@@ -539,7 +541,7 @@ cp "$REPO/res/hiprefs.cfg" "$STAGE/engine/"
 # THIS cut's cooker (mc2_mod_load must carry the same sha as $DEPLOY/mc2.exe, precook_pack.py checks) and written beside the exe as
 # precooked.mc2pc. Sources the release does not ship (model_overrides, stripped above) are left out. MC2_RELEASE_NO_PRECOOK=1 = explicit opt-out.
 if [ "${MC2_RELEASE_NO_PRECOOK:-0}" != "1" ]; then
-    MOD_LOAD="${MC2_MOD_LOAD:-$REPO/build64-ninja/mc2_mod_load.exe}"
+    MOD_LOAD="${MC2_MOD_LOAD:-$REPO/build64-release/mc2_mod_load.exe}"
     [ -f "$MOD_LOAD" ] || { echo "[precook] FAIL: $MOD_LOAD missing; build target mc2_mod_load at the release sha (or MC2_RELEASE_NO_PRECOOK=1)"; exit 1; }
     py -3.14 "$REPO/tools/precook_pack.py" run --install "$DEPLOY" --mod-load "$MOD_LOAD" --only base --out-root "$STAGE/engine"         --exclude-prefix data/model_overrides/ || { echo "[precook] FAIL: base pack"; exit 1; }
     [ -s "$STAGE/engine/precooked.mc2pc" ] || { echo "[precook] FAIL: no precooked.mc2pc staged"; exit 1; }
@@ -612,7 +614,7 @@ from release_packer import archive_symbols
 from test_release_zip_install import exe_fingerprint
 
 try:
-    archive_symbols(engine, repo / "build64-ninja", output, Path("E:/mc2-live/crashes"),
+    archive_symbols(engine, repo / "build64-release", output, Path("E:/mc2-live/crashes"),
                     exe_fingerprint.extract(engine / "mc2.exe")["sha"])
 except (OSError, ValueError) as exc:
     sys.exit(f"[symbols] FAIL: {exc}")
@@ -660,7 +662,7 @@ ls -lh "$OUTDIR"/*.zip
 
 echo
 echo "RELEASE GATE (do NOT publish until this passes):"
-echo "  py -3 scripts/test_release_zip_install.py --engine-build \"$REPO/build64-ninja\" --zip-dir \"$OUTDIR\""
+echo "  py -3 scripts/test_release_zip_install.py --engine-build \"$REPO/build64-release\" --zip-dir \"$OUTDIR\""
 echo "  -> installs the zips ONLY (no dev deploy) into a temp tree, verifies,"
 echo "     runs lite and menu smokes, writes release_install_{manifest.csv,report.json}."
 echo "  Archive release_install_report.json (verdict must be PASS) WITH the zips."
