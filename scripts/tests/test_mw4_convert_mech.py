@@ -98,6 +98,15 @@ def test_part_with_a_number_that_is_not_finite_refused():
         mech.part_mesh(s, 0, "@skin")
 
 
+def test_skin_paint_comes_through_alpha_and_stays_out_of_the_team_mask():
+    px = np.array([[(0, 0, 0, 255), (0, 0, 0, 0), (200, 200, 200, 255), (90, 10, 3, 0), (40, 20, 10, 128)]], np.uint8)
+    out = mech.painted(px, (100, 80, 60))
+    assert out[0].tolist() == [[100, 80, 60], [0, 0, 0], [255, 255, 255], [90, 31, 31], [90, 60, 40]]
+    rng = np.random.default_rng(1).integers(0, 256, (64, 64, 4), np.uint8)
+    top = np.sort(mech.painted(rng).astype(int), -1)
+    assert not ((top[..., 2] >= 16) & (top[..., 2] >= 3 * top[..., 1])).any()
+
+
 def test_encrypted_and_missing_parts_refused():
     name = "mechs" + BS + "m" + BS + "m3_hip.erf"
     with pytest.raises(mech.MechError, match="encrypted"):

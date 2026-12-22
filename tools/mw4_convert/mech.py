@@ -36,6 +36,7 @@ for _s in "lr":
         _s + "foot": ("joint_%sbelowankle" % _s, "ca_%sfoot" % _s)})
     PARTS.update({_s + t: ("joint_%s%s" % (_s, t), "joint_%s%s" % (_s, t)) for t in ("btoe", "itoe", "otoe")})
 HOST = "catapult"
+PAINT = (150, 148, 134)  # our own neutral grey; the team colours are a later step
 # host node -> MW4 joint whose pivot it takes; a host node that is not listed keeps its offset to its parent
 PIVOTS = {"joint_torso": "joint_torso", "ca_torso": "joint_torso", "ca_hip": "joint_hip"}
 for _s in "lr":
@@ -291,6 +292,17 @@ def foot_slide(clip, nodes, pivots, feet, speed_mps, units_per_m=5.01):
     return float(np.sqrt(np.mean(np.square(err)))), float(planted.mean()), max(spans)
 
 
+def painted(rgba, paint=PAINT):
+    """[h, w, 3] skin. An MW4 skin is markings and wear in RGB over a paint whose shaded coverage is alpha.
+    MC2 repaints every pixel where one channel is 3x both others (mech3d setPaintScheme), so the lower
+    channels are lifted out of that rule: rust must not turn into the team colour."""
+    a = rgba.astype(float)
+    out = np.clip(np.rint(a[..., :3] + a[..., 3:] / 255.0 * np.array(paint, float)), 0, 255)
+    floor = np.floor(out.max(-1, keepdims=True) / 3) + 1
+    mask = (np.sort(out, -1)[..., 1:2] < floor) & (out.max(-1, keepdims=True) >= 16)
+    return np.where(mask, np.maximum(out, floor), out).astype(np.uint8)
+
+
 def _tga(im):
     s = io.BytesIO()
     im.save(s, format="TGA")
@@ -308,9 +320,10 @@ def build(arm, parts, skin_tga, stock, name, display):
     pivots, fit = new_pivots(nodes, arm)
     skin = skin_of(parts)
     stem = "mw4_" + name
-    im = Image.open(io.BytesIO(skin_tga), formats=["TGA"]).convert("RGB")
+    im = Image.open(io.BytesIO(skin_tga), formats=["TGA"])
     if max(im.size) > 2048:
         raise MechError("skin too large")
+    im = Image.fromarray(painted(np.asarray(im.convert("RGBA"))))
     s = io.BytesIO()
     im.save(s, format="PNG")
     files, report = {}, {"stem": stem, "host": HOST, "units_per_m": round(fit.k, 4)}
