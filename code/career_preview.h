@@ -52,12 +52,17 @@ inline void previewEnter() {
     if (data.career.phase != Phase::board && data.career.phase != Phase::settled) return;
     if (!data.careerBoardEntry() && previewNotice().empty()) previewNotice() = "No contract can be offered: the company has no pilot who can take a mech.";
 }
+// The header's description fits the order in play: a running company shows its own saved order, a new one the START screen's selector.
+inline const char* previewDescription(Order order) {
+    return order == Order::random ? "Preview: the company takes random contracts, any mission it has not won; pilots, mechs and C-bills carry over."
+                                  : "Preview: the company plays the Carver V campaign in order; pilots, mechs and C-bills carry over.";
+}
 inline std::vector<std::string> previewLines() {
-    std::vector<std::string> out{"START COMPANY > PICK CONTRACT > LAUNCH > DEBRIEF > SETTLE",
-        "Preview: the company plays the Carver V campaign in order; pilots, mechs and C-bills carry over."};
+    std::vector<std::string> out{"START COMPANY > PICK CONTRACT > LAUNCH > DEBRIEF > SETTLE", previewDescription(previewOrder())};
     if (!LogisticsData::instance) return out;
     auto& data = *LogisticsData::instance;
     auto& state = data.career;
+    if (state.phase != Phase::inactive) out[1] = previewDescription(state.order);
     if (state.phase == Phase::inactive) {
         if (data.careerRaw.empty()) {
             out.push_back("No company yet.");
