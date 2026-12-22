@@ -1012,7 +1012,8 @@ def _check_staleness(args) -> None:
 
 
 RC_REFUSED = 9   # stopped before joining the line by a full disk (an install check keeps its own exit code)
-RC_VOID = 8   # the install changed during the run: no verdict, run it again (0 and 1 are the verdicts)
+RC_VOID = 8   # the install changed during the run, or the card was taken from it: no verdict, run it again (0 and 1 are the verdicts)
+FOLDER_GRACE_S = 10.0   # a run that has the card waits this long for its install folder (the run before it writes its report), then gives the card back
 
 
 def _check_before_queue(args, deploy_lease) -> dict | None:
@@ -1455,6 +1456,7 @@ def main():
             _launch.note(checked=time.time(), seal=_install_seal.seal_id(_checked))
 
     # Host slots precede install leases so queued runs do not reserve an install.
+    from scripts.smoke_lib import host_lease as _host_lease
     _host_wait: dict = {"lease_wait_s": 0.0, "host_load": None}
 
     def _take_card(label: str, kill_orphans: bool = False) -> None:
@@ -1462,13 +1464,15 @@ def main():
         _t_lease = time.monotonic()
         try:
             _host_lease.acquire(label, wait=not args.no_wait, timeout_s=args.wait_timeout, kill_orphans=kill_orphans,
-                                exclusive=True if args.show_window or args.tier == "resolution" else None)
+                                exclusive=True if args.show_window or args.tier == "resolution" else None,
+                                own_row=_launch is not None, queued=_launch.row["queued"] if _launch else None)
         except _host_lease.HostLeaseBusy as _busy:
             _waited = time.monotonic() - _t_lease
             print(f"[runner] ERROR: {_busy}", file=sys.stderr)
             print(_smoke_stall.line(",".join(args.mission or []) or "-", "lease_wait", _waited,
                                     _smoke_stall.lease_holders()), file=sys.stderr)
             if _launch:
+                _launch.waited(*_host_lease.last_wait())
                 _launch.end("ENV:wait-limit", str(_busy))
             if os.environ.get("MC2_SMOKE_ARTIFACT_ROOT"):
                 # No run folder or report.json exists yet. A parent that set the artifact root (the merge gate) still has to
@@ -1483,24 +1487,60 @@ def main():
             sys.exit(getattr(_busy, "rc", 4))
         _host_wait["lease_wait_s"] = round(_host_wait["lease_wait_s"] + time.monotonic() - _t_lease, 1)
         if _launch:
-            _launch.note(granted=time.time())
+            _launch.waited(*_host_lease.last_wait())
+            _launch.granted()
 
     def _free_card() -> None:
         _host_lease.release()
-        if _launch and not _launch.row["batch"]:   # inside a batch the card stays with the batch's holder
-            _launch.note(released=time.time())
+        if _launch:
+            _launch.released()
+
+    # A folder another run holds is waited for (visible countdown, same bound as the host game lease); --no-wait fails at once.
+    _lease_wait_s = 0.0 if args.no_wait else (
+        args.wait_timeout if args.wait_timeout is not None
+        else float(os.environ.get("MC2_HOST_LEASE_TIMEOUT") or 3600.0))
+
+    def _take_card_and_folder(label: str, lock_folder, kill_orphans: bool = False) -> str:
+        """The card, then the install folder (host_lease LOCK ORDER) -> the folder; `lock_folder(wait_s)` locks it or raises LeaseError.
+
+        A run holds nothing while it waits for the folder (launch queue slice 1, 12-22: it held the card, which stood still for that time, and after
+        300 s it lost the card as idle and died of a LockOrderError at its launch). It waits for the folder first, then joins the line at the place of
+        its first request. When somebody else locked the folder in between, it gives the card back after FOLDER_GRACE_S and starts over. Inside a batch
+        the card is not this run's to give back, and the word `order` in LAUNCH-QUEUE-OFF restores the old wait under the card."""
+        _started = time.monotonic()
+        _apart = bool(args.exe) and _lease_wait_s > 0 and _launch_queue.part_on("order")
+        while True:
+            _left = max(0.0, _lease_wait_s - (time.monotonic() - _started))
+            if _apart and not _host_lease.holds():
+                _t = time.monotonic()
+                try:
+                    _deploy_lease.wait_free(str(Path(args.exe).resolve().parent), _left)
+                finally:
+                    _t = time.monotonic() - _t
+                    if _launch and _t >= 1:
+                        _launch.waited(_t, {"the install folder": _t})
+            _take_card(label, kill_orphans)
+            _mine, _had = _host_lease.holds_alone(), _host_lease.holds()
+            try:
+                _folder = lock_folder(min(_left, FOLDER_GRACE_S) if _apart and _mine else _left)
+            except _deploy_lease.FolderBusy as _exc:   # any other LeaseError (no such install) ends the run at once
+                if not (_apart and _mine) or time.monotonic() - _started >= _lease_wait_s:
+                    raise
+                print(f"[launch-queue] the card goes back while this run waits for its install: {_exc}", file=sys.stderr, flush=True)
+                _free_card()
+                continue
+            if _had and not _host_lease.holds():   # taken away while this run waited for the folder (a batch past its limit): no launch without it
+                print("[launch-queue] the card was taken away while this run waited for its install; joining the line again", file=sys.stderr, flush=True)
+                _deploy_lease.release_lease(_folder)
+                _free_card()
+                continue
+            return _folder
 
     # --headless never opens a window or a GPU device, so it needs no host game slot (the install lease below still serialises one install).
-    if not (args.verify_only or args.resolve_only or args.headless):
-        from scripts.smoke_lib import host_lease as _host_lease
-        if args.override_gate_quiet:
-            os.environ[_host_lease.QUIET_OVERRIDE_ENV] = "1"
-        _take_card(f"run_smoke {args.deploy or args.exe or 'auto'}", kill_orphans=args.kill_existing)
-        if _host_lease.redirected():
-            _host_wait["host_load"] = {"checked": False, "note": "private host lease (test): the real host is not sampled"}
-        elif os.environ.get("MC2_HOST_LEASE_EXCLUSIVE") == "1" or args.show_window or args.tier == "resolution":
-            from scripts.smoke_lib import host_load as _host_load
-            _host_wait["host_load"] = _host_load.wait_until_quiet(timeout_s=0.0 if args.no_wait else None)
+    _needs_card = not (args.verify_only or args.resolve_only or args.headless)
+    _card_label = f"run_smoke {args.deploy or args.exe or 'auto'}"
+    if _needs_card and args.override_gate_quiet:
+        os.environ[_host_lease.QUIET_OVERRIDE_ENV] = "1"
 
     if not _lease_available or args.no_lease:
         # No-lease path: --exe is REQUIRED here (no default fallback anymore).
@@ -1513,6 +1553,8 @@ def main():
         if args.no_lease and _lease_available:
             print("[runner] [LEASE] --no-lease: skipping lease system",
                   file=sys.stderr)
+        if _needs_card:
+            _take_card(_card_label, args.kill_existing)
     else:
         # Lease path
         _explicit_exe = args.exe  # None means "auto-select"
@@ -1525,41 +1567,17 @@ def main():
             _intended_test = "missions:" + ",".join(_missions)
         else:
             _intended_test = "adhoc"
-        # A folder another run holds is waited for (visible countdown, same bound as the host game lease); --no-wait fails at once.
-        _lease_wait_s = 0.0 if args.no_wait else (
-            args.wait_timeout if args.wait_timeout is not None
-            else float(os.environ.get("MC2_HOST_LEASE_TIMEOUT") or 3600.0))
+
+        def _lock_folder(wait_s: float) -> str:
+            """--deploy <name>: that folder; --exe: the folder it is in; neither: the first free one of the walk (no wait)."""
+            folder = _deploy_lease.auto_acquire(explicit_folder=None if args.deploy else _explicit_exe, deploy_name=args.deploy or None,
+                                                intended_test=_intended_test, wait_s=wait_s)
+            if args.deploy or _explicit_exe is None:   # an explicit --exe stays exactly as the caller wrote it
+                args.exe = str((Path(folder) / "mc2.exe").resolve())
+            return folder
         try:
-            if args.deploy:
-                # --deploy <name>: named folder, must exist; waits while another run holds it
-                _lease_folder = _deploy_lease.auto_acquire(
-                    explicit_folder=None,
-                    deploy_name=args.deploy,
-                    intended_test=_intended_test,
-                    wait_s=_lease_wait_s,
-                )
-                args.exe = str(
-                    (Path(_lease_folder) / "mc2.exe").resolve()
-                )
-            elif _explicit_exe is not None:
-                # --exe given: lease its folder, honor the explicit path
-                _lease_folder = _deploy_lease.auto_acquire(
-                    explicit_folder=_explicit_exe,
-                    deploy_name=None,
-                    intended_test=_intended_test,
-                    wait_s=_lease_wait_s,
-                )
-                # args.exe unchanged — caller specified exact exe
-            else:
-                # Auto-select: find first available preferred folder
-                _lease_folder = _deploy_lease.auto_acquire(
-                    explicit_folder=None,
-                    deploy_name=None,
-                    intended_test=_intended_test,
-                )
-                args.exe = str(
-                    (Path(_lease_folder) / "mc2.exe").resolve()
-                )
+            _lease_folder = (_take_card_and_folder(_card_label, _lock_folder, args.kill_existing) if _needs_card
+                             else _lock_folder(_lease_wait_s))
         except (_deploy_lease.LeaseError,
                 _deploy_lease.NoFolderAvailable) as _lex:
             print(f"[runner] {_lex}", file=sys.stderr)
@@ -1576,6 +1594,13 @@ def main():
                 _deploy_lease.release_lease(_lease_folder)
                 _deploy_lease._log(f"[LEASE] released {_deploy_lease._short_name(_lease_folder)}")
         _atexit.register(_release_folder)
+
+    if _needs_card:
+        if _host_lease.redirected():
+            _host_wait["host_load"] = {"checked": False, "note": "private host lease (test): the real host is not sampled"}
+        elif os.environ.get("MC2_HOST_LEASE_EXCLUSIVE") == "1" or args.show_window or args.tier == "resolution":
+            from scripts.smoke_lib import host_load as _host_load
+            _host_wait["host_load"] = _host_load.wait_until_quiet(timeout_s=0.0 if args.no_wait else None)
 
     # Defensive: args.exe must be set by here (lease auto-acquire or explicit
     # --exe/--deploy). If somehow still None, fail loudly rather than silently
@@ -1595,10 +1620,15 @@ def main():
     elif _checked is not None:
         print("[launch-queue] the install is the one that was checked; starting", file=sys.stderr, flush=True)
 
-    def _end_void(why: str) -> None:
+    def _lost_card() -> str:
+        """'' or who took the card from this run while it held it. Its game then ran beside another one, so there is no verdict (12-22 03:55: the
+        merge took it from a run after 193 s, and that run reported a normal result). Part of `checks`, like every VOID. Ask before _free_card()."""
+        return _host_lease.lost_lease() if _queue_on and _needs_card else ""
+
+    def _end_void(why: str, outcome: str = "VOID") -> None:
         """End a run that has no mission loop, or no game yet, without a verdict."""
         if _launch:
-            _launch.end("VOID", why)
+            _launch.end(outcome, why)
         print(f"[runner] VOID: {why}; this run has no verdict, run it again", file=sys.stderr, flush=True)
         sys.exit(RC_VOID)
 
@@ -1733,6 +1763,9 @@ def main():
 
     def _leave(rc: int) -> None:
         """End a run that has no mission loop."""
+        _lost = _lost_card()
+        if _lost:
+            _end_void(f"the graphics card was taken from this run: {_lost}", "ENV:lease-lost")
         _changed = _changed_since_start()
         if _changed:
             _end_void(f"the install changed during the run ({_changed})")
@@ -1929,7 +1962,8 @@ def main():
     )
 
     _cold_grace = cold_cache_extra_grace(args.exe)
-    _void = ""            # why this run has no verdict: the install changed under it
+    _void = ""            # why this run has no verdict: the install changed under it, or the card was taken away
+    _void_as = "VOID"     # its outcome in the launch history
 
     for mission_index, e in enumerate(selected):
         if mission_index and not args.headless:
@@ -1941,12 +1975,13 @@ def main():
             if _launch:
                 _launch = _new_launch()
                 _launch.note(seal=_install_seal.seal_id(_seal))   # no check of its own: the stamp below says whether the first one still holds
-            _take_card(f"run_smoke {args.exe} {e.stem}")
-            if _lease_available and not args.no_lease:
+            if not _lease_available or args.no_lease:
+                _take_card(f"run_smoke {args.exe} {e.stem}")
+            else:
                 try:
-                    _lease_folder = _deploy_lease.auto_acquire(
+                    _lease_folder = _take_card_and_folder(f"run_smoke {args.exe} {e.stem}", lambda wait_s: _deploy_lease.auto_acquire(
                         explicit_folder=args.exe, deploy_name=None,   # the exe, not its folder: auto_acquire takes the parent itself
-                        intended_test=_intended_test, wait_s=_lease_wait_s)
+                        intended_test=_intended_test, wait_s=wait_s))
                 except _deploy_lease.LeaseError as _lex:
                     print(f"[runner] {_lex}", file=sys.stderr)
                     if _launch:
@@ -2160,17 +2195,24 @@ def main():
               file=sys.stderr)
         crash_watch = _crash_delta.Watch(Path(cfg.exe[0]).resolve().parent)
         _child_started_at = time.time()
-        if args.runtime_bridge or args.runtime_bridge_script or os.environ.get("MC2_BRIDGE") == "1":
-            from scripts.smoke_lib.runtime_bridge import RuntimeBridge
-            bridge_output = Path(cfg.exe[0]).resolve().parent / "debug_state/latest_runtime_bridge.json"
-            with RuntimeBridge(bridge_output, args.runtime_bridge_script) as bridge:
-                cfg.env_extra.update(bridge.environment)
+        try:
+            if args.runtime_bridge or args.runtime_bridge_script or os.environ.get("MC2_BRIDGE") == "1":
+                from scripts.smoke_lib.runtime_bridge import RuntimeBridge
+                bridge_output = Path(cfg.exe[0]).resolve().parent / "debug_state/latest_runtime_bridge.json"
+                with RuntimeBridge(bridge_output, args.runtime_bridge_script) as bridge:
+                    cfg.env_extra.update(bridge.environment)
+                    result = run_one(cfg)
+                print(f"[runner] runtime bridge: {bridge_output}", file=sys.stderr)
+            else:
+                # Normal harness launches cannot inherit a dev socket selector.
+                cfg.env_extra.update(MC2_BRIDGE="0", MC2_BRIDGE_PORT="0", MC2_BRIDGE_SESSION="")
                 result = run_one(cfg)
-            print(f"[runner] runtime bridge: {bridge_output}", file=sys.stderr)
-        else:
-            # Normal harness launches cannot inherit a dev socket selector.
-            cfg.env_extra.update(MC2_BRIDGE="0", MC2_BRIDGE_PORT="0", MC2_BRIDGE_SESSION="")
-            result = run_one(cfg)
+        except _host_lease.HostLeaseBusy as _busy:   # the last look before the launch: the card is gone, or the owner plays. No game ran.
+            print(f"[runner] ERROR: {_busy}", file=sys.stderr)
+            if _launch:
+                _launch.end("ENV:lease-lost" if _host_lease.lost_lease() else "ENV:wait-limit", str(_busy))
+            sys.exit(getattr(_busy, "rc", 4))
+        _lost = _lost_card()
         # The game is gone, so the card goes to the next in line; only the report is left. --capture-bookmark starts a second game below.
         _holders = _smoke_stall.lease_holders() if _smoke_stall.is_stall(result.summary, result.killed_by_timeout) else ""
         if _launch:
@@ -2179,7 +2221,9 @@ def main():
         if _queue_on and not (args.headless or args.capture_bookmark):
             _free_card()
         _changed = _changed_since_start()
-        if _changed:
+        if _lost:
+            _void, _void_as = f"the graphics card was taken from this run while {e.stem} ran: {_lost}", "ENV:lease-lost"
+        elif _changed:
             _void = f"the install changed while {e.stem} ran ({_changed})"
         if args.require_gate:
             # Verify this child's own dump before the next mission overwrites it.
@@ -2198,6 +2242,8 @@ def main():
             }), encoding="utf-8")
         if args.capture_bookmark:
             smoke_capture(args.capture_bookmark, e.stem, args.capture_out, verify=True, exe=cfg.exe[0])
+            if not _void and _lost_card():
+                _void, _void_as = f"the graphics card was taken from this run while it captured {e.stem}: {_lost_card()}", "ENV:lease-lost"
 
         # Deploy-fingerprint scan of the captured log. A mismatch/absence sets
         # _fp_hard_fail, which clears `passed` at the end of main() unless
@@ -2612,7 +2658,7 @@ def main():
         )
 
     for _row, _result in _launch_results:
-        _row.end("VOID" if _void else "PASS" if _result.verdict.passed and not _run_failures else "FAIL",
+        _row.end(_void_as if _void else "PASS" if _result.verdict.passed and not _run_failures else "FAIL",
                  _void or ",".join(_result.verdict.buckets) or "; ".join(_run_failures))
     if _void:
         print(f"[runner] VOID: {_void}; this run has no verdict, run it again", file=sys.stderr, flush=True)

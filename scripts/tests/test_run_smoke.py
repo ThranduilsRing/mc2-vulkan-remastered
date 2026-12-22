@@ -369,3 +369,149 @@ def test_auto_acquire_refuses_a_folder_instead_of_locking_its_parent(tmp_path, m
     with pytest.raises(deploy_lease.LeaseError, match="needs the exe path"):
         deploy_lease.auto_acquire(explicit_folder=str(tmp_path / "seed" / "install"))
     assert deploy_lease._read_registry() == {}
+
+
+# ---------------------------------------------------------------- launch queue slice 1: the card taken away, and the wait for the install folder
+
+ROOT = str(Path(__file__).resolve().parents[2])
+_GATE = ("import sys; sys.path.insert(0, sys.argv[1]); from scripts.smoke_lib import host_lease as h\n"
+         "h.acquire('tier1', timeout_s=30, log=lambda m: None); print('held', flush=True); sys.stdin.read(); h.release()\n")
+_FOLDER = ("import sys; sys.path.insert(0, sys.argv[1]); from scripts.smoke_lib import deploy_lease as d\n"
+           "d.acquire_lease(sys.argv[2], 'missions:mc2_24'); print('held', flush=True); sys.stdin.read()\n")
+
+
+class _Other:
+    """Another process that holds something until stop()."""
+
+    def __init__(self, script, *args, **env):
+        import os
+        import subprocess
+        from scripts import console_child
+        self.p = subprocess.Popen([sys.executable, "-c", script, ROOT, *args], env=dict(os.environ, **env),
+                                  **console_child.child_kwargs(redirected=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+        assert self.p.stdout.readline().strip() == "held"
+
+    def stop(self):
+        self.p.communicate(timeout=30)
+
+
+def _other_run(smoke):
+    return _Other(_FOLDER, str(smoke.install), MC2_DEPLOY_LEASE_PATH=str(smoke.leases.LEASE_REGISTRY_PATH))
+
+
+def test_a_run_whose_card_the_merge_gate_took_has_no_verdict(smoke, capsys):
+    """12-22 03:55: a run without a heartbeat had the card for 193 s, the merge gate took it, and the run reported a normal result."""
+    import merge_gate
+    smoke.patch.setenv("MC2_LEASE_HOG_OPS", str(smoke.ops))
+    gates, card = [], smoke.card
+
+    def game(cfg):
+        path = card.lease_path()
+        card._write_record(path, dict(card._read(path), since=run_smoke.time.time() - 193))
+        gates.append(_Other(_GATE, MC2_IN_GATE="1"))
+    smoke.on_game = game
+    try:
+        assert smoke.run("mc2_01", "mc2_10") == run_smoke.RC_VOID
+        assert smoke.log == ["check", "queue", "game mc2_01"]
+        assert card._read(card.lease_path())["pid"] == gates[0].p.pid           # the gate still has it
+    finally:
+        for g in gates:
+            g.stop()
+    row = smoke.history()[0]
+    assert row["tool"] == "run_smoke" and row["outcome"] == "ENV:lease-lost" and "the merge took it" in row["reason"] and smoke.nothing_left()
+    assert smoke.report()["outcome"] == "VOID" and smoke.report()["overall_result"] != "PASS"
+    assert merge_gate.infra_status(run_smoke.RC_VOID, capsys.readouterr().err).startswith("INFRA (8)")
+
+
+def test_a_run_that_waits_for_its_install_folder_does_not_hold_the_card(smoke):
+    import threading
+    other, seen = _other_run(smoke), []
+
+    def watch():
+        end = run_smoke.time.monotonic() + 2.5
+        while run_smoke.time.monotonic() < end:
+            seen.append(smoke.card.lease_path().exists() or smoke.card.lease_path().with_suffix(".queue.json").exists())
+            run_smoke.time.sleep(0.05)
+        other.stop()
+    t = threading.Thread(target=watch)
+    t.start()
+    try:
+        assert smoke.run() == 0
+    finally:
+        t.join()
+    assert len(seen) > 20 and not any(seen)
+    row, = smoke.history()
+    assert list(row["waited_behind"]) == ["the install folder"] and row["wait_s"] >= 1 and row["card_s"] < row["wait_s"] and smoke.nothing_left()
+
+
+def test_a_folder_taken_while_the_run_was_in_the_line_sends_the_card_back(smoke):
+    """No deadlock and no idle card: the run keeps its place in the line by the time it first asked."""
+    others, cards, asked = [], [], []
+    smoke.patch.setattr(run_smoke, "FOLDER_GRACE_S", 0.3)
+    smoke.on_queue = lambda: others or others.append(_other_run(smoke))
+    real, take = smoke.leases.wait_free, smoke.card._acquire
+    smoke.patch.setattr(smoke.card, "_acquire", lambda label, **kw: (asked.append(kw["queued"]), take(label, **kw))[1])
+
+    def wait_free(folder, wait_s):
+        cards.append(smoke.card.holds())
+        if others:
+            others[0].stop()
+        real(folder, wait_s)
+    smoke.patch.setattr(smoke.leases, "wait_free", wait_free)
+    assert smoke.run() == 0
+    assert smoke.log == ["check", "queue", "queue", "game mc2_01"] and cards == [False, False] and len(set(asked)) == 1 and smoke.nothing_left()
+
+
+def test_the_wait_for_the_folder_ends_at_the_wait_limit_and_never_took_the_card(smoke):
+    other = _other_run(smoke)
+    try:
+        assert smoke.run(instead=["--mission", "mc2_01", "--wait-timeout", "1"]) == 6
+    finally:
+        other.stop()
+    assert smoke.log == ["check"] and [r["outcome"] for r in smoke.history()] == ["ENV:wait-limit"]
+
+
+def test_an_install_that_cannot_be_locked_at_all_ends_the_run_at_once(smoke):
+    def wrong(**kw):
+        raise smoke.leases.LeaseError("folder not found")
+    smoke.patch.setattr(smoke.leases, "auto_acquire", wrong)
+    assert smoke.run() == 6
+    assert smoke.log == ["check", "queue"] and smoke.nothing_left()
+
+
+def test_the_word_order_in_the_off_file_restores_the_wait_under_the_card(smoke):
+    import threading
+    other, seen = _other_run(smoke), []
+
+    def watch():
+        end = run_smoke.time.monotonic() + 60
+        while not smoke.card.lease_path().exists() and run_smoke.time.monotonic() < end:
+            run_smoke.time.sleep(0.05)
+        run_smoke.time.sleep(0.5)
+        seen.append(smoke.card.lease_path().exists())
+        other.stop()
+    t = threading.Thread(target=watch)
+    t.start()
+    try:
+        assert smoke.run(off="order") == 0
+    finally:
+        t.join()
+    assert seen == [True] and smoke.nothing_left()
+
+
+def test_a_launch_that_has_no_card_any_more_is_an_environment_red_not_a_traceback(smoke, capsys):
+    import merge_gate
+
+    def gone(cfg):
+        smoke.card.lease_path().unlink()                    # an older checkout broke it: no note
+        smoke.patch.setattr(smoke.card, "_folders_held_here", smoke.folders)
+        smoke.card.ensure_held("nofocus run_smoke.py", log=lambda m: None)
+    smoke.on_game = gone
+    assert smoke.run("mc2_01", "mc2_10") == 4
+    assert [r["outcome"] for r in smoke.history()] == ["ENV:lease-lost"] and smoke.nothing_left()
+    assert merge_gate.infra_status(4, capsys.readouterr().err)
+
+
+def test_the_word_checks_in_the_off_file_restores_the_verdict_of_a_run_that_lost_its_card(smoke):
+    smoke.on_game = lambda cfg: smoke.card.lease_path().unlink()
+    assert smoke.run(off="checks") == 0

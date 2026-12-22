@@ -143,3 +143,49 @@ def test_the_lock_of_a_killed_run_is_no_longer_held(registry, tmp_path):
     deploy_lease.acquire_lease(str(install), "the next run")        # at once, no wait for the age limit
     assert not deploy_lease.held_by_other(str(install))
     deploy_lease.release_lease(str(install))
+
+
+def _two_hours_old(registry, **change):
+    """The one entry of the registry was last used two hours ago."""
+    from datetime import datetime, timedelta, timezone
+    reg = json.loads(registry.read_text(encoding="utf-8"))
+    entry, = reg.values()
+    old = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    entry.update({"last_used_utc": old, **{k: old if v == "old" else v for k, v in change.items()}})
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the owner's start time is only read on Windows; elsewhere the age decides as before")
+def test_the_lock_of_a_living_owner_never_expires_by_age(registry, tmp_path):
+    """Until 12-22 a run or a deploy of more than 3600 s could lose its install to the next one."""
+    install = tmp_path / "install"
+    install.mkdir()
+    child = _other(registry, install, "hold")
+    try:
+        assert child.stdout.readline().strip() == "held"
+        _two_hours_old(registry)
+        assert deploy_lease.held_by_other(str(install))
+        with pytest.raises(deploy_lease.LeaseError, match="is busy"):
+            deploy_lease.acquire_lease(str(install), "the next run")
+    finally:
+        child.kill()
+        child.communicate(timeout=30)
+    deploy_lease.acquire_lease(str(install), "the next run")        # and a dead one's lock is free at once
+    deploy_lease.release_lease(str(install))
+
+
+@pytest.mark.parametrize("change", [{"acquired_utc": "old"}, {"hostname": "another-pc"}, {"pid": "damaged"}, {"acquired_utc": "damaged"}])
+def test_an_old_lock_whose_owner_is_not_known_to_live_expires_as_before(registry, tmp_path, change):
+    """A pid that a later process uses again, another PC, a damaged entry: no lock may stay for ever."""
+    install = tmp_path / "install"
+    install.mkdir()
+    child = _other(registry, install, "hold")
+    try:
+        assert child.stdout.readline().strip() == "held"
+        _two_hours_old(registry, **change)
+        assert not deploy_lease.held_by_other(str(install))
+        deploy_lease.acquire_lease(str(install), "the next run")
+        deploy_lease.release_lease(str(install))
+    finally:
+        child.kill()
+        child.communicate(timeout=30)

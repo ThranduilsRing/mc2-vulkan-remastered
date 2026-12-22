@@ -17,8 +17,9 @@ LEASE REGISTRY FORMAT (A:/Games/mc2-opengl/.smoke_leases.json):
 
 The "folder_key" is the casefold'd, forward-slash normalized absolute folder path.
 
-STALE RULE: a lease whose last_used_utc is older than LEASE_TTL_SECS (default 3600)
-is considered free and may be taken over.
+STALE RULE: a lease whose owner process on this host is gone is free at once. While the owner lives the
+lease never expires. When neither can be told (another host), a lease whose last_used_utc is older than
+LEASE_TTL_SECS (default 3600) is considered free.
 
 ATOMIC WRITES: write to a .tmp sibling, then os.replace().
 CONTENTION: retry up to _WRITE_RETRIES times with short sleep on OSError.
@@ -120,11 +121,26 @@ def _age_secs(last_used_utc: str) -> Optional[float]:
 
 
 def _is_stale(entry: dict) -> bool:
-    """True if the lease's last_used_utc is older than TTL (expired/stale)."""
+    """True when the lease may be taken over: its owner on this host is gone, or nobody can tell and it was not used for TTL seconds.
+    Age alone never ends the lock of an owner that lives (until 12-22 a run or a deploy of more than 3600 s could lose its install)."""
+    if _owner_dead(entry):
+        return True
+    if _owner_lives(entry):
+        return False
     age = _age_secs(entry.get("last_used_utc", ""))
-    if age is None:
-        return True  # unparseable = treat as stale
-    return age > _ttl() or _owner_dead(entry)
+    return age is None or age > _ttl()   # unparseable = treat as stale
+
+
+def _owner_lives(entry: dict) -> bool:
+    """True only when it is certain: the pid runs on THIS host and started before the lease was written. Not certain (another host, an unreadable
+    start time, a damaged entry) = False, and the age decides as before."""
+    try:
+        from . import child_registry
+        pid = int(entry.get("pid") or 0)
+        known = _sys.platform == "win32" and _parse_utc(entry.get("acquired_utc", "")) is not None and child_registry.process_create_time(pid)
+    except (TypeError, ValueError, ImportError):
+        return False
+    return bool(known) and entry.get("hostname") == socket.gethostname() and _pid_alive(pid) and not _pid_reused(entry)
 
 
 def _pid_reused(entry: dict) -> bool:
@@ -284,8 +300,19 @@ class LeaseError(RuntimeError):
     """Raised when a requested folder is busy and not stale."""
 
 
+class FolderBusy(LeaseError):
+    """Another live process holds the folder: waiting helps. Any other LeaseError (no such folder, a wrong name) stays wrong however long one waits."""
+
+
 class NoFolderAvailable(RuntimeError):
     """Raised when all preferred+fallback folders are busy and fresh."""
+
+
+def _busy_text(folder: str, entry: dict) -> str:
+    age = _age_secs(entry.get("last_used_utc", ""))
+    age_min = f"{int(age // 60)}m" if age is not None else "?m"
+    return (f"folder '{folder}' is busy (owner pid {entry.get('pid')}, host {entry.get('hostname')}, {age_min} old, "
+            f"for {entry.get('intended_test') or '?'} from {entry.get('worktree') or '?'})")
 
 
 def _acquire_locked(folder: str, intended_test: Optional[str]) -> str:
@@ -297,13 +324,7 @@ def _acquire_locked(folder: str, intended_test: Optional[str]) -> str:
     reg = _read_registry()
     entry = reg.get(key)
     if entry and not _is_stale(entry):
-        age = _age_secs(entry.get("last_used_utc", ""))
-        age_min = f"{int(age // 60)}m" if age is not None else "?m"
-        raise LeaseError(
-            f"folder '{folder}' is busy (owner pid {entry.get('pid')}, "
-            f"host {entry.get('hostname')}, {age_min} old, "
-            f"for {entry.get('intended_test') or '?'} from {entry.get('worktree') or '?'})"
-        )
+        raise FolderBusy(_busy_text(folder, entry))
     if entry:
         age = _age_secs(entry.get("last_used_utc", ""))
         age_min = f"{int(age // 60)}m" if age is not None else "?m"
@@ -376,6 +397,20 @@ def held_by_deploy(folder: str) -> bool:
     """True while a live deploy_payload of another process holds the lease: it replaces files, every other holder plays from them."""
     entry = _read_registry().get(_folder_key(folder))
     return held_by_other(folder) and isinstance(entry, dict) and entry.get("intended_test") == DEPLOY_LABEL
+
+
+def wait_free(folder: str, wait_s: float) -> None:
+    """Wait until no other live process holds the lease, and take nothing: for a run that must not hold the graphics card meanwhile. Raises
+    FolderBusy when it stays busy for `wait_s` seconds."""
+    from . import bounded_wait
+    last = [""]
+
+    def busy() -> str:
+        entry = _read_registry().get(_folder_key(folder))
+        last[0] = _busy_text(folder, entry) if isinstance(entry, dict) and not _ours(entry) and not _is_stale(entry) else ""
+        return last[0]
+    if not bounded_wait.wait_until(busy, f"deploy folder {_short_name(folder)}", wait_s):
+        raise FolderBusy(last[0])
 
 
 class LeaseDeadlock(LeaseError):
