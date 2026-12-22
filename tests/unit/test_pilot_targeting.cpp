@@ -291,3 +291,38 @@ TEST_CASE("pilot dead and disabled units drop off lock and map; close lock fallb
 	CHECK_FALSE(closeLockFallback(true, true, 45.0f));                       // the ray struck a unit: that unit is the aim
 	CHECK_FALSE(closeLockFallback(false, false, 45.0f));
 }
+
+// MISSILE-1221 item 2: a mover removed by script (objectRemove -> freeMover -> release()) is no lock and has no pilot to notify.
+#include <fstream>
+#include <sstream>
+TEST_CASE("pilot targeting/removed mover drops the missile lock and is no live contact") {
+	CHECK_FALSE(liveContact(false, false, /*exists*/ false));
+	CHECK(liveContact(false, false, true));
+	MissileLock s; s.locked = true; s.id = 7;
+	LockSample in; in.targetExists = liveContact(false, false, false);   // what the pilot-mode sampler now reports for a freed mover
+	in.heldValid = false;
+	CHECK_FALSE(lockStep(s, in).locked);
+}
+TEST_CASE("pilot targeting/firing at a removed target makes no pilot call") {
+	struct FakePilot { int attacked = 0, alarms = 0; void updateAttackerStatus(int, int) { ++attacked; } void triggerAlarm(int, int) { ++alarms; } };
+	FakePilot* removed = nullptr;   // getPilot() of a freed mover
+	CHECK_FALSE(withTargetPilot(removed, [&](auto& p) { p.updateAttackerStatus(1, 2); p.triggerAlarm(3, 4); }));
+	FakePilot live;
+	CHECK(withTargetPilot(&live, [&](auto& p) { p.updateAttackerStatus(1, 2); p.triggerAlarm(3, 4); }));
+	CHECK(live.attacked == 1);
+	CHECK(live.alarms == 1);
+}
+TEST_CASE("pilot targeting/every fire path and the pilot-mode lock go through the guards") {
+	const auto read = [](const char* rel) { std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + rel, std::ios::binary); std::ostringstream t; t << in.rdbuf(); return t.str(); };
+	for (const char* file : {"code/mech_weapons.cpp", "code/gvehicl_weapons.cpp", "code/turret.cpp"}) {
+		const std::string text = read(file);
+		REQUIRE_FALSE(text.empty());
+		for (size_t at = text.find("targetPilot->"); at != std::string::npos; at = text.find("targetPilot->", at + 1)) {
+			const size_t lineStart = text.rfind(static_cast<char>(10), at);
+			const size_t prevStart = text.rfind(static_cast<char>(10), lineStart - 1);
+			CHECK(text.substr(prevStart, lineStart - prevStart).find("if (targetPilot)") != std::string::npos);   // only behind its own null test
+		}
+		CHECK(text.find("withTargetPilot(targetPilot") != std::string::npos);
+	}
+	CHECK(read("code/pilot_drive.cpp").find("static_cast<MoverPtr>(o)->isDisabled(), o->getExists())") != std::string::npos);
+}

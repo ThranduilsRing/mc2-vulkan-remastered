@@ -55,7 +55,13 @@ inline bool aimFallsBackToLock(int mode, bool rayStruckUnit, bool haveLock) { re
 inline const char* aimAssistTag(int mode) { return clampAimAssist(mode) == kAimAssistLock ? "FIRE: LOCK ASSIST" : "FIRE: MANUAL AIM"; }
 
 // A unit that still counts as a target or a map contact: a destroyed or disabled wreck is neither (stock tactical map rule, gametacmap.cpp extractBlips).
-inline bool liveContact(bool destroyed, bool disabled) { return !destroyed && !disabled; }
+// A mover freed by objectRemove (getExists() false) has no pilot and stale flags: it is no contact either.
+inline bool liveContact(bool destroyed, bool disabled, bool exists = true) { return exists && !destroyed && !disabled; }
+
+// Runs `f` on a target's pilot when it has one. A mover removed from the mission (freeMover -> release()) has a null pilot while its
+// handle can still be fired at; every pilot call on a fired-at target goes through here.
+template <class Pilot, class F>
+inline bool withTargetPilot(Pilot* pilot, F&& f) { if (!pilot) return false; f(*pilot); return true; }
 
 // Close combat: a ray that struck nothing still fires at the lock when the lock is this near (the camera sits behind the mech, so a target
 // beside or under it can fall outside the reticle ray). Owner 12-20: "it doesn't shoot at what I am actually aiming at".

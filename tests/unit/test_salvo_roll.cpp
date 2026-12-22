@@ -98,3 +98,43 @@ TEST_CASE("salvo roll/miss point: first visible candidate, and with all four blo
     CHECK(p.y == 175.0f);   // the last candidate, 25 units from the centre: a ground point, not the target
     CHECK((p.x != 100.0f || p.y != 200.0f));
 }
+
+// MISSILE-1221 item 1: an all-miss salvo whose four miss points are out of sight lands on the ground, head and all 19 others.
+#include <fstream>
+#include <sstream>
+#include <string>
+static std::string readRepoFile(const char* relPath)
+{
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + relPath, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+TEST_CASE("salvo roll/all-miss salvo: every one of 20 missiles goes to a ground point, none to the target")
+{
+    // The head connects to the last candidate on the ground (position connect: no dest, a target position), so the others follow it.
+    for (int index = 1; index < 20; ++index) {
+        const SalvoDest where = destFor(0, 20, index, /*hasDest*/ false, /*hasTargetPoint*/ true, /*missPointValid*/ false);
+        CHECK(where == SalvoDest::Scatter);
+        CHECK(where != SalvoDest::Target);
+    }
+    // Partial salvo: the missed share goes to the miss point, the hits to the target.
+    int toTarget = 0, toGround = 0;
+    for (int index = 1; index < 20; ++index) {
+        const SalvoDest where = destFor(5, 20, index, true, false, true);
+        (where == SalvoDest::Target ? toTarget : toGround)++;
+    }
+    CHECK(toTarget == 4);    // spread mask: 5 hits, the head is one of them
+    CHECK(toGround == 15);
+}
+
+TEST_CASE("salvo roll/mech, vehicle and turret miss paths never connect a missile shot to the target")
+{
+    for (const char* file : {"code/mech_weapons.cpp", "code/gvehicl_weapons.cpp", "code/turret.cpp"}) {
+        const std::string text = readRepoFile(file);
+        REQUIRE_FALSE(text.empty());
+        CHECK(text.find("connect(this,target,&curShotInfo") == std::string::npos);   // the all-LOS-blocked missile path
+        CHECK(text.find("connect(this,positionOffset,&curShotInfo") != std::string::npos);
+    }
+}

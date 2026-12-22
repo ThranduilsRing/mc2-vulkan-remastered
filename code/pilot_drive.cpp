@@ -1053,7 +1053,7 @@ void simTickBegin() {
 				};
 				if (g.mlock.locked) {
 					const GameObjectPtr o = g.mlockTarget;
-					if (o && liveContact(o->isDestroyed(), o->isMover() && static_cast<MoverPtr>(o)->isDisabled())) {
+					if (o && liveContact(o->isDestroyed(), o->isMover() && static_cast<MoverPtr>(o)->isDisabled(), o->getExists())) {
 						ls.targetExists = true;
 						const bool seen = !o->isMover() || detectedEnemy(static_cast<MoverPtr>(o), g.mech);
 						const StructVolume hv = o->isMover() ? StructVolume{} : structureVolume(o);

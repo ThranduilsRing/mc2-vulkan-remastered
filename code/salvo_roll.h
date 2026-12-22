@@ -47,6 +47,17 @@ inline SalvoRoute routeFor(int planHits, int rack, int index, bool hasDest, bool
     return SalvoRoute::Stock;
 }
 
+// Where a missile's connect() goes, from its route: the single decision splitSalvo executes. A MissPoint route without a valid
+// point falls through to the stock destination (target if the head connected to one, else the head's target position).
+enum class SalvoDest { MissPoint, Scatter, Target, TargetPosition };
+inline SalvoDest destFor(int planHits, int rack, int index, bool hasDest, bool hasTargetPoint, bool missPointValid)
+{
+    const SalvoRoute route = routeFor(planHits, rack, index, hasDest, hasTargetPoint);
+    if (route == SalvoRoute::MissPoint && missPointValid) return SalvoDest::MissPoint;
+    if (route == SalvoRoute::FullMissScatter) return SalvoDest::Scatter;
+    return hasDest ? SalvoDest::Target : SalvoDest::TargetPosition;
+}
+
 // The stock miss point beside the centre: the first of four compass candidates (radius out) the shooter can see, else the last one.
 // All four blocked: the last candidate stands (terrain or obstruction takes the rocket there); never a fallback to the target.
 // los(x, y) -> bool is called in order and may stop early; no RNG.

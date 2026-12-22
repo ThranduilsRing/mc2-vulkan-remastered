@@ -17,6 +17,7 @@
 #endif
 #include "warrior.h"
 #include "component_rules.h"
+#include "pilot_targeting.h"
 
 #ifndef TURRET_H
 #include"turret.h"
@@ -1388,7 +1389,9 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(partId, scenarioTime);
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(partId, scenarioTime);
+		});
 	}
 
 	//-----------------------
@@ -1682,10 +1685,8 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 						LogWeaponFireChunk(&chunk, this, target);
 					}
 
-					if (canSeeHit)		//miss location is in LOS.  Hit the ground
-						weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
-					else				//Miss location is NOT in LOS.  Hit Target with ZERO damage!!!
-						weaponFX->connect(this,target,&curShotInfo,sourceHotSpot);
+					// Miss point in LOS: full shot on the ground. All four out of sight: zero damage on the last candidate, never the target.
+					weaponFX->connect(this,positionOffset,&curShotInfo,sourceHotSpot);
 
 					printFireWeaponDebugInfo(target, &positionOffset, attackChance, hitRoll, &curShotInfo);
 				}
@@ -1986,8 +1987,10 @@ long Turret::handleWeaponFire (long weaponIndex,
 	MechWarriorPtr targetPilot = nullptr;
 	if (target && target->isMover()) {
 		targetPilot = (static_cast<MoverPtr>(target))->getPilot();
-		targetPilot->updateAttackerStatus(partId, scenarioTime);
-		targetPilot->triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		mc2::pilot::withTargetPilot(targetPilot, [&](auto& pilot) {
+			pilot.updateAttackerStatus(partId, scenarioTime);
+			pilot.triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
+		});
 	}
 
 	return(NO_ERR);
