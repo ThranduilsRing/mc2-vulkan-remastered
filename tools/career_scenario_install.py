@@ -12,10 +12,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 import console_child  # noqa: E402
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 
 SEED = os.environ.get("MC2_CAREER_SEED", r"A:\mc2-seed\_lean-seed")
 CARVER = os.environ.get("MC2_CAREER_CARVER", r"A:\Games\mc2-opengl\mc2-win64-v0.4\mods\carver-v-marik-intervention-4d783818")
-ROOT = os.environ.get("MC2_CAREER_SCENARIO_ROOT", r"F:\mc2-tmp\career-scenario\ci")
+ROOT = os.environ.get("MC2_CAREER_SCENARIO_ROOT", os.path.join(SCRATCH_ROOT, "career-scenario", "ci"))
 
 
 def junction(link, target):
