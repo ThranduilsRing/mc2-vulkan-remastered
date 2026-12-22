@@ -17,7 +17,7 @@ import tools.mc1_convert.elv as elv
 from tools.mc1_convert.elv import ElvMap, ElvVertex, read_elv
 
 _VERTEX = struct.Struct("<4BHh")
-SAMPLES_ROOT = Path(os.environ.get("MC1_SAMPLES", "G:/mc2-tmp/mc1-convert/samples"))
+SAMPLES_ROOT = Path(os.environ.get("MC1_SAMPLES", "A:/mc2-tmp/mc1-convert/samples"))
 _SAMPLE_RELATIVE = Path("SAMPLES") / "terrain" / "m0101.elv"
 
 
@@ -78,7 +78,10 @@ def test_wrong_packet_length_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(scope="module")
 def sample_map() -> ElvMap:
-    return read_elv(_find_sample().read_bytes())
+    sample = _find_sample()
+    if not sample.is_file():
+        pytest.skip(f"MC1 sample {sample} not extracted (set MC1_SAMPLES)")
+    return read_elv(sample.read_bytes())
 
 
 def test_sample_m0101(sample_map: ElvMap) -> None:
