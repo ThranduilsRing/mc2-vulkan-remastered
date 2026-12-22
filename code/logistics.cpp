@@ -22,6 +22,7 @@
 #include "Platform/NativeFile.hpp"
 #include <string_view>
 #include "Gates/preferences_values.h"
+#include "career_preview.h"
 
 void DEBUGWINS_print (mc2::czstring s, long window = 0);
 
@@ -30,7 +31,7 @@ void DEBUGWINS_print (mc2::czstring s, long window = 0);
 // so a contract is never left at debrief with no settle in reach.
 static bool careerSettleReachable()
 {
-	return mc2::options::runtimePreferences().careerPreview || !mc2::gate::str<"MC2_BOOT_CAREER">().empty();
+	return mc2::career::settleReachable();   // the hub's own predicate: an active career is debriefed even with CareerPreview off
 }
 
 //----------------------------------------------------------------------------------
@@ -221,6 +222,9 @@ void Logistics::start (long startMode)
 			else
 				quitGame = true;
 
+			// The career debrief is saved only now: the completion, the objectives' pay and the recovered survivors above are in the save.
+			if ( !MPlayer )
+				LogisticsData::instance->careerDebriefSave();
 			break;
 		case log_SPLASH:
 		{

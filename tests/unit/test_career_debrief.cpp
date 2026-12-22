@@ -74,6 +74,10 @@ TEST_CASE("Career debrief: the hooks sit where the campaign ends a mission, and 
     REQUIRE(debrief != std::string::npos);
     REQUIRE(completed != std::string::npos);
     CHECK(debrief < completed);                                         // debriefed before the campaign's completion (and its soak exit)
+    const auto saved = logistics.find("careerDebriefSave()");
+    REQUIRE(saved != std::string::npos);
+    CHECK(saved > completed);                                           // the debrief save follows the completion, the pay and the recovery
+    CHECK(logistics.find("mc2::career::settleReachable()") != std::string::npos);   // the hub's predicate, not a second copy
     CHECK(logistics.find("career.phase == mc2::career::Phase::debrief") != std::string::npos);
     const std::string adapter = readSource("/code/logisticsdata_career.cpp");
     const auto trial = adapter.find("trial.settle( id, before + delta )");

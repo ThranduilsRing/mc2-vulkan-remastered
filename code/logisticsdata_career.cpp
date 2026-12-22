@@ -231,11 +231,14 @@ void LogisticsData::careerDebrief( bool won )
 	}
 	MC2_LOG(Core, Info, "[CAREER v1] event=debrief contract={} mission={} played={} won={} mechs={} fees={} cbills={}", id,
 		career.contract->source.mission, played, result.won ? 1 : 0, damage.size(), result.fees, getCBills());
-	// The debrief is saved here, not left to MissionResults::end (it saves only with a last mission: none before the first win or after a load).
-	saveHubTransaction();
 }
 
-void LogisticsData::careerDebriefSave() {}
+// The debrief is saved by Logistics::start(log_RESULTS) once the mission end is whole (campaign completion, objective pay, recovered survivors),
+// not left to MissionResults::end (it saves only with a last mission: none before the first win or after a load).
+void LogisticsData::careerDebriefSave()
+{
+	if ( career.phase == mc2::career::Phase::debrief && career.contract ) saveHubTransaction();
+}
 
 std::string LogisticsData::settleCareer()
 {
