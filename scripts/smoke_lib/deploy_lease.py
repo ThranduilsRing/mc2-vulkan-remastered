@@ -421,7 +421,7 @@ def auto_acquire(
 
     Priority:
       1. deploy_name: use that named folder (error if busy+fresh, after waiting up to `wait_s` seconds for the holder).
-      2. explicit_folder: lease the folder that --exe points into (same wait).
+      2. explicit_folder: the EXE path; lease the folder it is in (same wait). A folder is refused, never its parent leased.
       3. Otherwise: walk DEPLOY_FOLDERS in preference order, skip missing,
          skip busy+fresh, take first free/stale.
     """
@@ -441,6 +441,8 @@ def auto_acquire(
         return folder
 
     if explicit_folder is not None:
+        if Path(explicit_folder).is_dir():
+            raise LeaseError(f"auto_acquire needs the exe path, got the folder {explicit_folder}: locking its parent would leave the install unlocked")
         folder = str(Path(explicit_folder).resolve().parent)
         _acquire_waiting(folder, intended_test, f"deploy folder {_short_name(folder)}", wait_s)
         _log(f"[LEASE] acquired {_short_name(folder)} (--exe)")

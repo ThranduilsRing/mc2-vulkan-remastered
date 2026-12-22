@@ -1791,7 +1791,7 @@ def main():
                                 exclusive=True if args.show_window or args.tier == "resolution" else None)
             if _lease_available and not args.no_lease:
                 _lease_folder = _deploy_lease.auto_acquire(
-                    explicit_folder=str(Path(args.exe).resolve().parent), deploy_name=None,
+                    explicit_folder=args.exe, deploy_name=None,   # the exe, not its folder: auto_acquire takes the parent itself
                     intended_test=_intended_test, wait_s=_lease_wait_s)
         # Lease heartbeat: refresh last_used timestamp at the start of each mission
         # so a multi-mission run does not go stale mid-run.
