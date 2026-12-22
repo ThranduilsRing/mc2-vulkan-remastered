@@ -406,3 +406,40 @@ TEST_CASE("techbrain: a powered-down unit is left to its mission script") {
     CHECK(thinksWhile(true));
     CHECK_FALSE(thinksWhile(false));
 }
+
+TEST_CASE("mc1 route: a building leg gives the driver a target, a capture leg a capture order, and ends when it is done") {
+    using namespace mc2::player;
+    const auto route = parseRoute("10,20@0b;30,40@1c;50,60@2u;70,80@3k;90,100");
+    REQUIRE(route.size() == 5);
+    CHECK(route[0].order == LegOrder::Destroy);
+    CHECK(route[0].dwell == 30.0f);
+    CHECK(route[1].order == LegOrder::Capture);
+    CHECK(route[1].dwell == 90.0f);
+    CHECK(route[2].order == LegOrder::None); // the older tags keep their dwell and name no building
+    CHECK(route[2].dwell == 30.0f);
+    CHECK(route[3].order == LegOrder::None);
+    CHECK(route[3].dwell == 90.0f);
+    CHECK(route[4].objective == -1);
+    CHECK(route[4].dwell == 0.0f);
+    CHECK(parseRoute("").empty()); // a stock mission has no route
+
+    std::vector<LegBuilding> buildings{{7, {12.0f, 21.0f}}, {8, {30.0f, 40.0f}}, {9, {200.0f, 200.0f}}};
+    auto order = routeBuildingOrder(route[0], buildings);
+    CHECK(order.target == 7);
+    CHECK_FALSE(order.capture);
+    CHECK_FALSE(order.done);
+    order = routeBuildingOrder(route[1], buildings);
+    CHECK(order.target == 8);
+    CHECK(order.capture);
+    CHECK_FALSE(order.done);
+    CHECK(routeBuildingOrder(route[2], buildings).target == 0); // a unit leg never aims at a building
+    CHECK(routeBuildingOrder(RouteLeg{500.0f, 500.0f, 0, 30.0f, LegOrder::Destroy}, buildings).target == 0); // nothing near: dwell only
+
+    buildings[0].destroyed = true;
+    CHECK(routeBuildingOrder(route[0], buildings).done);
+    buildings[1].ours = true;
+    CHECK(routeBuildingOrder(route[1], buildings).done);
+    buildings[1].ours = false;
+    buildings[1].destroyed = true;
+    CHECK(routeBuildingOrder(route[1], buildings).done); // a capture target that died cannot be captured any more
+}

@@ -105,6 +105,22 @@ long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, 
 const char* missionTestStatus(int state) {
     return state == OS_SUCCESSFUL ? "PASS" : state == OS_FAILED ? "FAIL" : "PENDING";
 }
+// The MC2_PLAY_MISSION_GOTO route position, shared by the walker (report=false) and the player brain (report=true).
+struct MissionRoute { size_t index = 0; float arrived = -1.0f; bool reorder = false; };
+MissionRoute missionRoute;
+// The building a route leg names (tag b or c) as the game sees it now.
+mc2::player::BuildingOrder legBuildingOrder(const mc2::player::RouteLeg& leg) {
+    std::vector<mc2::player::LegBuilding> near;
+    for (long i = 0; leg.order != mc2::player::LegOrder::None && i < ObjectManager->getNumBuildings(); ++i) {
+        auto* building = ObjectManager->getBuilding(i);
+        if (!building) continue;
+        const glm::vec3 position = building->getPosition();
+        if (std::hypot(position.x - leg.x, position.y - leg.y) > 64.0f) continue;
+        near.push_back({static_cast<long>(building->getWatchID()), {position.x, position.y},
+            !building->getExists() || building->isDestroyed(), building->getTeamId() == Team::home->getId()});
+    }
+    return mc2::player::routeBuildingOrder(leg, near);
+}
 }
 
 #ifdef MC2_SCRIPTED_MOVES_FIXTURE
@@ -281,22 +297,14 @@ void Mission::updateMissionTest(bool report) {
             }
             return;
         }
-        // "x,y" or a route "x,y[@N[u|k]];x,y;...": the lance walks the points in order. @N names the script objective the point serves; the tag is
-        // the dwell on arrival (u 30 s: a unit or building that must die, k 90 s: an area or capture the lance must hold). A leg is held until its
-        // objective N resolves or the dwell ends; a leg whose objective already resolved is skipped; an untagged leg advances on arrival (within 60).
-        struct Leg { float x, y; int objective; float dwell; };
-        std::vector<Leg> route;
-        for (size_t at = 0; at < gotoSpec.size();) {
-            const size_t end = std::min(gotoSpec.find(';', at), gotoSpec.size());
-            float px = 0.0f, py = 0.0f;
-            int objective = -1;
-            char kill = 0;
-            if (std::sscanf(gotoSpec.substr(at, end - at).c_str(), "%f,%f@%d%c", &px, &py, &objective, &kill) >= 2) route.push_back({px, py, objective, kill == 'k' ? 90.0f : kill == 'u' ? 30.0f : 0.0f});
-            at = end + 1;
-        }
-        static size_t routeIndex = 0;
-        static float legArrived = -1.0f;
-        if (!route.empty() && eye && !eye->inMovieMode && (gotoTick++ % 900) == 0) {
+        // "x,y" or a route "x,y[@N[u|k|b|c]];x,y;...": the lance walks the points in order. @N names the script objective the point serves; the tag
+        // is the dwell on arrival (u 30 s: a unit that must die, k 90 s: an area the lance must hold, b 30 s / c 90 s: the building at the point to
+        // destroy / capture, which the player brain then aims at). A leg is held until its objective N resolves, its building is destroyed (or
+        // captured) or the dwell ends; a leg whose objective already resolved is skipped; an untagged leg advances on arrival (within 60).
+        const auto route = mc2::player::parseRoute(gotoSpec);
+        size_t& routeIndex = missionRoute.index;
+        float& legArrived = missionRoute.arrived;
+        if (!route.empty() && eye && !eye->inMovieMode && ((gotoTick++ % 900) == 0 || std::exchange(missionRoute.reorder, false))) {
             const size_t last = route.size() - 1;
             routeIndex = std::min(routeIndex, last);
             const auto objectiveOpen = [](int n) {
@@ -306,6 +314,12 @@ void Mission::updateMissionTest(bool report) {
                 return true;
             };
             while (routeIndex < last && route[routeIndex].objective >= 0 && !objectiveOpen(route[routeIndex].objective)) {
+                ++routeIndex;
+                legArrived = -1.0f;
+            }
+            for (auto order = legBuildingOrder(route[routeIndex]); routeIndex < last && order.done; order = legBuildingOrder(route[routeIndex])) {
+                mc2::fmt::print_err("[MISSION_ROUTE v1] time={:.2f} leg={}/{} objective={} building={} event={}\n", scenarioTime, routeIndex + 1,
+                    route.size(), route[routeIndex].objective, order.target, order.capture ? "captured_or_destroyed" : "destroyed");
                 ++routeIndex;
                 legArrived = -1.0f;
             }
@@ -517,6 +531,19 @@ void Mission::updateMissionTest(bool report) {
         if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)
             captureObjective = objectiveTarget->getFlag(OBJECT_FLAG_CAPTURABLE);
         break;
+    }
+    // A converted MC1 objective holds only a script flag: the current route leg names its building and whether to destroy or capture it.
+    if (!objectiveTarget && !extracting) {
+        const auto route = mc2::player::parseRoute(mc2::gate::str<"MC2_PLAY_MISSION_GOTO">());
+        if (missionRoute.index < route.size()) {
+            const auto order = legBuildingOrder(route[missionRoute.index]);
+            if (order.done) missionRoute.reorder = true;   // the walker moves on to the next leg
+            else if (auto* building = order.target ? ObjectManager->getByWatchID(order.target) : nullptr) {
+                objectiveTarget = building;
+                captureObjective = order.capture;
+                location = building->getPosition();
+            }
+        }
     }
     const bool recoverCapture = captureObjective && objectiveTarget
         && objectiveTarget->getObjectClass() == BATTLEMECH && objectiveTarget->isDisabled()
