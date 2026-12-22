@@ -91,8 +91,8 @@ constexpr ModText builtins[] = {
 	{"@purchase-all", "PURCHASE ALL", "Buy any available mech or component."},
 	{"@purchase-vehicles", "  > VEHICLES", "Also buy ground vehicles in the vehicle bay."},
 	{"@infinite-money", "INFINITE MONEY", "Spend freely without running out of C-Bills."},
-	{"@salvage-all", "SALVAGE EVERYTHING", "Recover every salvageable enemy mech."},
-	{"@salvage-vehicles", "  > VEHICLES", "Also recover wrecked enemy ground vehicles into the vehicle bay."},
+	{"@salvage-all", "SALVAGE EVERYTHING", "Make every enemy mech wreck available to select for salvage."},
+	{"@salvage-vehicles", "  > VEHICLES", "Also offer wrecked enemy ground vehicles for salvage selection."},
 	{"@jumpjets-all", "JUMP JETS FOR ALL", "Fit jump jets to any mech."}
 };
 constexpr std::string_view kCompatCore = "compat-core";

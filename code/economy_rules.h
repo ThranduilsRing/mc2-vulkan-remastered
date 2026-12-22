@@ -45,10 +45,8 @@ inline bool showSalvageScreen(bool playSalvage, long eligibleVehicles) {
     return playSalvage || eligibleVehicles > 0;
 }
 
-// Salvage screen rows. A vehicle row is info-only (settlement already stocked it), so a click on it never moves C-Bills; a mech row
-// debits its price when ticked on and refunds it when ticked off. Returns the balance change.
-inline long salvageRowBalanceDelta(bool vehicleUnit, bool pressedNow, long cost) {
-    if (vehicleUnit) return 0;
+// Ticking either kind of row debits its displayed price; unticking refunds it.
+inline long salvageRowBalanceDelta(bool /*vehicleUnit*/, bool pressedNow, long cost) {
     return pressedNow ? -cost : cost;
 }
 // aListBox::AddItem returns the new index, or the negative TOO_MANY_ITEMS code when the 128-row list is full.
