@@ -1,0 +1,155 @@
+"""GUARD batch-yield 12-21: the merge has first call on the game lease, and a lane's batch yields between two of its runs.
+GUARD row-clock 12-21: time a row spends queued for that lease counts against neither its row limit nor its silence limit; a merge_gate stage can
+have a limit of its own (merge-1221-223438: 17 of 17 contracts passed, then the contracts cap killed the harness build that shares the row).
+Private lease file, no engine."""
+import json
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import row_watchdog  # noqa: E402
+from scripts import console_child  # noqa: E402
+from scripts.smoke_lib import host_lease  # noqa: E402
+
+GATE_ROW = ("import os, sys, time; sys.path.insert(0, r'%s'); from scripts.smoke_lib import host_lease as h\n"
+            "h.acquire('merge row', timeout_s=40, log=lambda m: None)\n"
+            "open(sys.argv[1], 'w').write('held'); time.sleep(1.5); h.release(); open(sys.argv[1], 'w').write('done')\n") % ROOT
+
+
+@pytest.fixture()
+def lease(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_HOST_GAME_SLOTS", "1")
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
+    monkeypatch.delenv(host_lease.BATCH_ENV, raising=False)
+    monkeypatch.setattr(host_lease, "_registered", False)
+    yield tmp_path
+    for _, rec in host_lease._records():
+        if rec and rec.get("batch"):
+            host_lease.release_batch(rec["batch"])
+    host_lease.release()
+
+
+def _merge_row(tmp_path, **env):
+    """A merge row's process, returned once it is queued behind whoever holds the lease now."""
+    out = tmp_path / "row.txt"
+    e = {k: v for k, v in os.environ.items() if k != host_lease.BATCH_ENV}
+    p = subprocess.Popen([sys.executable, "-c", GATE_ROW, str(out)], env=dict(e, **env), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         **console_child.child_kwargs(redirected=True))
+    end = time.monotonic() + 30
+    while time.monotonic() < end and not host_lease.waiting_ticket(p.pid):
+        time.sleep(0.05)
+    assert host_lease.waiting_ticket(p.pid)
+    return p, out
+
+
+@pytest.fixture()
+def lane():
+    """The lane that owns the batch: a process of its own (a merge row started under the batch's owner is refused as a self-deadlock)."""
+    p = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, **console_child.child_kwargs(redirected=True))
+    yield p.pid
+    p.stdin.close()
+    p.wait(timeout=20)
+
+
+def _batch(monkeypatch, owner, tag="orig-gl-play"):
+    host_lease.hold(tag, 300, timeout_s=60, owner_pid=owner)
+    monkeypatch.setenv(host_lease.BATCH_ENV, tag)
+    return next(r for _, r in host_lease._records() if r)
+
+
+@pytest.mark.parametrize("env", [{"MC2_IN_GATE": "1"}, {"MC2_BOX_MERGE": "1"}])
+def test_a_lane_batch_hands_the_lease_to_a_waiting_merge_row_between_two_runs(lease, lane, monkeypatch, env):
+    before = _batch(monkeypatch, lane)
+    host_lease.ensure_held("nofocus run 1", log=lambda m: None)
+    assert host_lease._records()[0][1]["pid"] == before["pid"]     # nobody waits: the batch keeps its lease
+    row, out = _merge_row(lease, **env)
+    logs = []
+    host_lease.ensure_held("nofocus run 2", log=logs.append)       # the next launch of the batch
+    assert out.read_text() == "done"                               # the merge row had the lease first ...
+    after = host_lease._records()[0][1]
+    assert after["batch"] == "orig-gl-play" and after["pid"] != before["pid"]   # ... then the same batch holds it again
+    assert after["owner_pid"] == before["owner_pid"] == lane
+    assert after["expires"] <= time.time() + (before["expires"] - before["since"]) and any("yields the lease" in m for m in logs)
+    assert row.wait(timeout=20) == 0
+
+
+def test_a_run_still_going_in_the_batch_is_never_robbed_of_the_lease(lease, lane, monkeypatch):
+    before = _batch(monkeypatch, lane)
+    row, out = _merge_row(lease, MC2_IN_GATE="1")
+    try:
+        monkeypatch.setattr(host_lease, "engine_inventory", lambda: [(4321, "mc2.exe")])
+        monkeypatch.setattr(host_lease, "_managed_engine", lambda pid, holders: holders[0]["pid"] == before["pid"])
+        host_lease.ensure_held("nofocus run 2", log=lambda m: None)
+        assert host_lease._records()[0][1]["pid"] == before["pid"] and not out.exists()
+        monkeypatch.setattr(host_lease, "engine_inventory", lambda: [host_lease.ENUM_FAILED])   # a failed scan is not "nothing runs"
+        host_lease.ensure_held("nofocus run 2", log=lambda m: None)
+        assert host_lease._records()[0][1]["pid"] == before["pid"]
+    finally:
+        row.kill()
+        row.wait(timeout=20)
+
+
+def test_a_merge_rows_own_batch_never_yields(lease, lane, monkeypatch):
+    before = _batch(monkeypatch, lane, tag="merge-gate-x")
+    row, _ = _merge_row(lease, MC2_IN_GATE="1")
+    try:
+        monkeypatch.setenv("MC2_IN_GATE", "1")
+        host_lease.ensure_held("nofocus tier1", log=lambda m: None)
+        assert host_lease._records()[0][1]["pid"] == before["pid"]
+    finally:
+        row.kill()
+        row.wait(timeout=20)
+
+
+def _ticket(tmp_path, *pids):
+    (tmp_path / "lease.queue.json").write_text(json.dumps({"tickets": [{"pid": p} for p in pids]}), encoding="utf-8")
+
+
+def _spawn(tmp_path, code):
+    log = (tmp_path / "row.log").open("wb")
+    return log, subprocess.Popen([sys.executable, "-u", "-c", code], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                 **console_child.child_kwargs(redirected=True))
+
+
+def test_time_queued_for_the_lease_counts_against_neither_limit(tmp_path, monkeypatch):
+    """The row sleeps 5 s against a 2 s row limit and a 1 s silence limit. Queued for the lease it lives; the same row not queued dies."""
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
+    monkeypatch.setattr(row_watchdog, "HANG_LOG", tmp_path / "gate-hang.jsonl")
+    log, p = _spawn(tmp_path, "import time; time.sleep(5)")
+    _ticket(tmp_path, p.pid)
+    assert row_watchdog.watch(p, log, "saveload:mc2_10", timeout=2, limit=1, poll_s=0.2) == (0, "ok")
+    log.close()
+    log, p = _spawn(tmp_path, "import time; time.sleep(60)")
+    _ticket(tmp_path, os.getpid())   # somebody else waits, not this row
+    assert row_watchdog.watch(p, log, "saveload:mc2_10", timeout=2, limit=0, poll_s=0.2) == (124, "timeout")
+    log.close()
+
+
+def test_a_stage_with_its_own_limit_starts_its_own_clock(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
+    code = "import time; print('[merge_gate] contracts'); time.sleep(3); print('[merge_gate] harnesses'); time.sleep(3)"
+    log, p = _spawn(tmp_path, code)
+    clock = row_watchdog.RowClock(5, {"harnesses": 30})     # 6 s of work: over the row's 5 s, but each part is inside its own limit
+    assert row_watchdog.watch(p, log, "contracts", timeout=5, limit=0, poll_s=0.2, clock=clock) == (0, "ok") and clock.stage == "harnesses"
+    log.close()
+    log, p = _spawn(tmp_path, code.replace("sleep(3); print", "sleep(60); print"))
+    clock = row_watchdog.RowClock(2, {"harnesses": 30})     # the first part keeps the row's own limit: a slow contracts run still dies at its cap
+    assert row_watchdog.watch(p, log, "contracts", timeout=2, limit=0, poll_s=0.2, clock=clock) == (124, "timeout")
+    assert (clock.stage, str(clock)) == ("", "2s")
+    log.close()
+
+
+def test_the_lease_pause_has_a_backstop():
+    now = [0.0]
+    clock = row_watchdog.RowClock(100, clock=lambda: now[0], waiting=lambda pid: True)
+    for _ in range(100):
+        now[0] += 60
+        clock.tick(1)
+    assert clock.paused == row_watchdog.LEASE_PAUSE_MAX_S and clock.left() < 0
