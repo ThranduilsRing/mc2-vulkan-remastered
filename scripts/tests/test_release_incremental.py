@@ -454,3 +454,23 @@ def test_the_cut_checks_the_tree_choice_and_the_baked_set_before_any_work(tmp_pa
     assert result.returncode != 0 and "MC2_RELEASE_TREE_PACK" in result.stderr and "PASSED" not in result.stdout
     result = run(MC2_RELEASE_TREE_PACK="none", MC2_BAKED_DETAIL_SRC=str(tmp_path))
     assert result.returncode != 0 and "dirt_D.ktx2" in result.stderr + result.stdout and "PASSED" not in result.stdout
+
+
+def test_baked_staging_into_its_own_source_or_a_hardlinked_install_writes_nothing_through(tmp_path, monkeypatch):
+    source, _ = _baked_world(tmp_path, monkeypatch)
+    lane = tmp_path / "lane"
+    baked = lane / "data/terrain_layers/baked"
+    baked.mkdir(parents=True)
+    for name in ("dirt_D.ktx2", "rock_L.ktx2"):
+        (baked / name).write_bytes(name.encode())
+    monkeypatch.setenv("MC2_BAKED_DETAIL_SRC", str(baked))
+    assert inc.main(["require-baked", "--data-parent", str(lane)]) == 0      # the set is its own source: nothing to copy
+    other = tmp_path / "other-install.ktx2"
+    other.write_bytes(b"old ground")
+    (baked / "rock_L.ktx2").unlink()
+    import os
+    os.link(other, baked / "rock_L.ktx2")                                     # a hardlinked install holding old bytes
+    monkeypatch.setenv("MC2_BAKED_DETAIL_SRC", str(source))
+    assert inc.main(["require-baked", "--data-parent", str(lane)]) == 0
+    assert (baked / "rock_L.ktx2").read_bytes() == b"rock_L.ktx2"
+    assert other.read_bytes() == b"old ground"

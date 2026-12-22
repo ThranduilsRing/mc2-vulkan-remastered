@@ -281,7 +281,10 @@ def stage_baked_detail(stage: Path | None, data_parent: Path | None = None) -> N
         return
     for rel, source in sources.items():
         target = data_parent / rel
+        if target.is_file() and sha256(target) == pins[rel]:
+            continue   # already the pinned bytes (also when the source is this very file or a hardlink of it)
         target.parent.mkdir(parents=True, exist_ok=True)
+        target.unlink(missing_ok=True)   # never write through a hardlink into another install
         shutil.copyfile(source, target)
     print(f"[incremental] baked detail staged and verified: {len(pins)} files under {data_parent}", flush=True)
 
