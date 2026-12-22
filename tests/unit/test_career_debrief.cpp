@@ -102,8 +102,7 @@ TEST_CASE("Career debrief: with CareerPreview off and no boot hook, no contract 
     const std::string hub = readSource("/code/career_preview.h");
     const auto pred = hub.find("inline bool settleReachable()");
     REQUIRE(pred != std::string::npos);
-    const auto predBody = hub.substr(pred, hub.find('
-', pred) - pred);
+    const auto predBody = hub.substr(pred, hub.find('\n', pred) - pred);
     CHECK(predBody.find("previewEnabled()") != std::string::npos);                  // the career window is shown, or a career is active
     CHECK(predBody.find("BOOT_CAREER\">") != std::string::npos);                    // or the boot-career test hook settles
     CHECK(logistics.find("if ( !MPlayer && careerSettleReachable() )") != std::string::npos);
