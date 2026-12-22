@@ -975,13 +975,13 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 		for (size_t i = 0; i < chain.size() && !done; ++i) {
 			const Entry& e = chain[i];
 			if (e.provider == Provider::Pak || e.pak) {
-				if (probeOnly && e.pak->find(e.member())) { r.layer = r.owner = "pak"; done = true; continue; }
+				if (probeOnly && e.pak->find(e.member())) { r.layer = r.owner = "pak"; r.packedLoose = e.provider != Provider::Pak; r.pakMember = e.member(); done = true; continue; }
 				if (const auto* pe = e.pak->find(e.member())) r.pakBytes = e.pak->read(*pe);
 				if (r.pakBytes && legacyLogicalKey(e.member()) != e.member()) {
 					auto fn = g_legacyKtx2.load();
 					r.pakBytes = fn ? fn(*r.pakBytes) : std::nullopt;
 				}
-				if (r.pakBytes) { r.layer = r.owner = "pak"; r.packedLoose = e.provider != Provider::Pak; done = true; }
+				if (r.pakBytes) { r.pakMember = e.member(); r.layer = r.owner = "pak"; r.packedLoose = e.provider != Provider::Pak; done = true; }
 				continue;
 			}
 			if (e.provider == Provider::Fst) {

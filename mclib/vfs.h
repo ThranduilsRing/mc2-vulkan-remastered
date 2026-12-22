@@ -127,10 +127,12 @@ struct OpenedFile {
 	std::string owner;              // mod id, "loose" or "fst" (crash-bundle attribution)
 	std::string physicalPath;
 	std::optional<std::vector<uint8_t>> pakBytes;
+	std::string pakMember;         // winning archive member, also supplied by probeOnly
 	bool packedLoose = false;       // pakBytes came from a loose or mod pack, not the FST-mirroring stock pak
 	bool found() const { return fd != -1 || fst != nullptr || pakBytes.has_value(); }
 };
-// probeOnly reports an indexed pak hit through layer without decoding its bytes.
+// probeOnly reports an indexed pak hit through layer, pakMember and packedLoose without decoding.
+// Loose probes still return an owned fd; callers must close it.
 OpenedFile openRead(const char* path, const char* req = nullptr, bool probeOnly = false);
 // A file created under data/ after the index was built joins the loose mount (writes stay physical).
 void noteWrite(std::string_view path);
