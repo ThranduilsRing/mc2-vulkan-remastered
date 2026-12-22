@@ -168,3 +168,21 @@ def test_real_tree_render_options_header_selects_its_pin_test():
     selected = rtt.select_tests(mods, ["Gates/render_options.h"])[0]
     assert "tests/smoke/test_render_options_pin.py" in selected
     assert len(selected) < len(mods) // 4, len(selected)
+
+
+def test_real_tree_cpp_diff_selects_the_res_aspect_selftest_through_its_declaration():
+    """GUARD gate-gap 12-21: 579 (841dd92045) changed these files, its gate ran 5 of 483 modules and test_res_aspect_selftest, whose checker
+    opens present_surface_policy.h from a script it runs by path, went red on main. The declaration is what selects it."""
+    import contracts_cache as cc
+    import run_scripts_tests as rst
+    diff = ["GameOS/gameos/gameos_graphics_capi.cpp", "GameOS/gameos/gameos_graphics_draw.cpp", "GameOS/gameos/gameos_graphics_renderer_internal.h",
+            "GameOS/gameos/gos_render.cpp", "GameOS/gameos/gos_render.h", "GameOS/gameos/present_surface_policy.h",
+            "tests/unit/test_present_surface_policy.cpp"]
+    module = "scripts/tests/test_source_contracts.py"
+    with open(os.path.join(rtt.ROOT, module), encoding="utf-8") as f:
+        assert "def test_res_aspect_selftest(" in f.read()
+    mods, index, decls = rst.discover(), rtt.DepIndex(rtt.ROOT), cc.load_decls(rtt.ROOT)
+    assert module in rtt.select_tests(mods, diff, index, decls)[0]
+    undeclared = {label: specs for label, specs in decls.items() if label != "source_contracts"}
+    assert module not in rtt.select_tests(mods, diff, index, undeclared)[0]
+    assert module in rst.select_modules(mods, rst.load_ownership(), active_owners=set())     # and the scoped row runs what is selected

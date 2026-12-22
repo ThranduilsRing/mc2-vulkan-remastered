@@ -28,10 +28,6 @@ def test_gate_echo_reads_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-gate-echo-reads.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_cpu_gpu_cogating_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-cpu-gpu-cogating.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_light_row_freshness_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-light-row-freshness.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
@@ -65,10 +61,6 @@ def test_render_contract_alpha_classes_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-render-contract-alpha-classes.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_input_capture_visibility_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-input-capture-visibility.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_capture_determinism_ratchet():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-capture-determinism.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
@@ -97,10 +89,6 @@ def test_delivery_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-delivery.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_terrain_daylight_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-terrain-daylight-constants.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_split_path_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-split-path-contracts.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
@@ -111,16 +99,8 @@ def test_path_norm_selftest():
     _assert_pass(subprocess.run(["sh", "scripts/check-path-normalization.sh", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
-def test_res_aspect_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-res-aspect-contract.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
 def test_launcher_ascii_selftest():
     _assert_pass(subprocess.run([sys.executable, "scripts/check-launcher-ascii.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-def test_order_gate_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-order-gate-coverage.py", "--self-test"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
 def test_mover_registry_selftest():
@@ -179,10 +159,6 @@ def test_review_pack_registry_guard():
 @pytest.mark.timeout(300)  # fork-heavy sh selftest: 119 s alone on the loaded host, over 120 s inside the full suite
 def test_fail_reason_selftest():
     _assert_pass(subprocess.run([git_bash(), "scripts/check-contracts.sh", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
-
-
-def test_object_mvp_currency_selftest():
-    _assert_pass(subprocess.run([sys.executable, "scripts/check-object-mvp-currency.py", "--selftest"], **OPTS, **console_child.child_kwargs(redirected=True)))
 
 
 def test_board_has_no_separate_selftest_rows():

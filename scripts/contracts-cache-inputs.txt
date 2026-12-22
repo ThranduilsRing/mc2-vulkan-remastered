@@ -102,3 +102,22 @@ render_options_pin: GameOS/gameos/vulkan_water_island_run.cpp GameOS/gameos/vulk
 # 91ddfd2ec6 and fcd2ee1b83 changed these inputs and the scoped scripts_tests row never ran the test)
 buffer_lifetime_ownership: GameOS/gameos/vk_actor_cull_native.cpp docs/render-backend-seams scripts/check-buffer-lifetime-ownership.py
 game_platform_includes: code mclib gui GuiRuntime GameOS/include
+
+# GUARD gate-gap 12-21: 841dd92045 changed present_surface_policy.h, the merge gate ran 5 of 483 modules and main went red on
+# test_res_aspect_selftest. These modules scan game source (recorded reads, scripts/module_test_cache.py) that the import index cannot see.
+# Each takes about 5 s or less (source_contracts 14 s). A run_nightly row ignores this table: name a test module or a run_check row.
+# 21 more small modules read source unseen; they do not fit the < 80 module budget in test_contracts_cache (1122m), and
+# test_check_glm_convention is red on main (GameOS/gameos/cockpit_glb.cpp:143-147).
+source_contracts: @ALLSRC Platform
+engine_context_single_wait: code mclib GameOS RenderCore Platform
+vfx_scene_alpha_unread: GameOS RenderCore shaders/vulkan
+pipeline_site_census: GameOS/gameos
+frame_gpu_holes: GameOS/gameos
+native_render_hosts: GameOS/gameos editor Platform
+omnitech_abl_stack_balance: glob:code/ablmc2* mclib/ablstd.cpp
+mission_start_prewarm: GameOS/gameos code/gamecam.cpp code/mission.cpp code/render_view.cpp
+first_frame_prewarm: GameOS/gameos/vulkan_terrain_island_run.cpp
+hdr_ui_blend: RenderCore/gpu_abi shaders
+spirv_fixups: RenderCore/gpu_abi
+shader_build_proofs: RenderCore/gpu_abi
+world_patch_unify: shaders/vulkan
