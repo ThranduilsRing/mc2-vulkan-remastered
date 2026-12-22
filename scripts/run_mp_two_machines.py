@@ -163,6 +163,9 @@ def build_delta(scratch: Path) -> Path:
     model = delta / "mp-proof" / "tools" / "repo_intel"
     model.mkdir(parents=True)
     shutil.copy2(REPO / "tools" / "repo_intel" / "lane_model.py", model / "lane_model.py")
+    # Without the gate table the env scrub keeps the farm's own MC2_* names and the strict engine exits 78.
+    (delta / "mp-proof" / "Gates").mkdir()
+    shutil.copy2(REPO / "Gates" / "gate_table.json", delta / "mp-proof" / "Gates" / "gate_table.json")
     return delta
 
 

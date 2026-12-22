@@ -90,3 +90,11 @@ def test_the_job_runs_the_lane_driver_as_host_with_the_private_lease_env():
     job = tm.job_spec("192.168.68.81:23460", 9000, 2400, True)
     assert job["argv"][1:6] == ["{ROOT}/mp-proof/scripts/run_mp_loopback_proof.py", "--install", "{ROOT}", "--role", "host"]
     assert "--wall-clock" in job["argv"] and job["env"]["MC2_HOST_LEASE_PATH"].startswith("C:/mc2farm")
+
+
+def test_the_delta_carries_the_gate_table_and_lazy_imports(tmp_path):
+    """Without Gates/gate_table.json the env scrub kept the farm's MC2_* names and the strict engine exited 78 (12-22)."""
+    delta = tm.build_delta(tmp_path)
+    for rel in ("mp-proof/Gates/gate_table.json", "mp-proof/scripts/build_tokens.py", "mp-proof/scripts/smoke_lib/runner.py",
+                "mp-proof/tools/repo_intel/lane_model.py"):
+        assert (delta / rel).is_file(), rel
