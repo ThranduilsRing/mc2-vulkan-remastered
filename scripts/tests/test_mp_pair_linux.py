@@ -947,16 +947,8 @@ def test_complete_mission_plan_is_checked_against_the_default_mission(tmp_path):
 
 
 def test_roster_follows_part_number_order_not_mate_order():
-    fit = SYNTH_FIT.replace("[Part2]
-" "ul ObjectNumber = 45
-" "l Exists = 1
-" "c TeamID = 1
-" "c CommanderID = 1",
-                            "[Part2]
-" "ul ObjectNumber = 45
-" "l Exists = 1
-" "c TeamID = 0
-" "c CommanderID = 0")
+    fit = SYNTH_FIT.replace("[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 1\nc CommanderID = 1",
+                            "[Part2]\nul ObjectNumber = 45\nl Exists = 1\nc TeamID = 0\nc CommanderID = 0")
     fit = fit.replace("f PositionX = 100.0\n" "f PositionY = 200.0", "f PositionX = 1000.0\n" "f PositionY = 1000.0")
     fit = fit.replace("Mates = 1,0,0", "Mates = 2,1,0")
     roster = pair.mission_roster(pair.mission_model(fit))
