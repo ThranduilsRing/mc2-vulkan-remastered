@@ -7,7 +7,7 @@ Re-run it after every rewrite merge; the note is a generated file, never hand-ed
     py -3 -B tools/provenance/licensing_inventory.py [--checker-csv FILE] [--branch NAME=REF ...] [--out FILE]
 
 Inputs, all read from git at HEAD (working-copy edits have no effect):
-  checker   tools/provenance/gpl_lines.py (blame -M -C vs the pinned fork range): lines per file
+  checker   tools/provenance/gpl_lines.py (blame -M -C vs the pinned fork range): lines with a letter or digit per file
   fork      paths touched in MICROSOFT..FORK (present at HEAD or gone)
   boundary  paths whose MICROSOFT-commit text already carries port markers (the root import is not clean)
   mentions  `git grep -i` for alariq and GPL/LGPL licence wording

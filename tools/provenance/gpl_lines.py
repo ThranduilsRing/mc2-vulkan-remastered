@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Count tracked text lines attributed to the pinned alariq fork by Git blame."""
+"""Count tracked text lines attributed to the pinned alariq fork by Git blame.
+
+A line without a single letter or digit (blank, a lone bracket, a bare comment mark) has no content and is not counted (owner 2026-12-22). Every
+other line counts, #else, #endif and #include among them."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +22,8 @@ MICROSOFT = '305ad8746bf8edeecda7d2a47c24fb0cba19a2d2'
 # An exact re-add after deletion breaks ordinary Git blame ancestry.
 RESTORE = b'cd228e62e5c88b92cda2b88d13d0b2c9a0787eb6'
 BEFORE_DELETE = '63bb083242a42fc39c1efeee23f93d779a77fd24'
-BLAME_RANGE = re.compile(rb'^([0-9a-f]{40}) (\d+) \d+ (\d+)\n'
+CONTENT = re.compile(rb'[0-9A-Za-z\x80-\xff]')
+BLAME_RANGE = re.compile(rb'^([0-9a-f]{40}) (\d+) (\d+) (\d+)\n'
                          rb'.*?^filename ([^\n]+)$', re.MULTILINE | re.DOTALL)
 
 
@@ -42,21 +46,27 @@ def restored_blame(path):
 def blame_ranges(tip, path):
     blame = git('-c', 'blame.ignoreRevsFile=', 'blame', '--incremental',
                 '-M', '-C', tip, '--', path)
-    return [(commit, int(start), int(length), name)
-            for commit, start, length, name in BLAME_RANGE.findall(blame)]
+    return [(commit, int(start), int(length), name, int(final))
+            for commit, start, final, length, name in BLAME_RANGE.findall(blame)]
 
 
 def count_file(tip, upstream, path):
-    total = 0
-    for commit, start, length, name in blame_ranges(tip, path):
+    attributed = []   # (first line, line after the last) in `tip`
+    for commit, start, length, name, final in blame_ranges(tip, path):
         if commit in upstream:
-            total += length
+            attributed.append((final, final + length))
         elif commit == RESTORE:
-            for old_commit, old_start, old_length, _ in restored_blame(name.decode('ascii')):
+            for old_commit, old_start, old_length, _, old_final in restored_blame(name.decode('ascii')):
                 if old_commit in upstream:
-                    total += max(0, min(start + length, old_start + old_length)
-                                 - max(start, old_start))
-    return total
+                    first, end = max(start, old_final), min(start + length, old_final + old_length)
+                    if first < end:
+                        attributed.append((final + first - start, final + end - start))
+    if not attributed:
+        return 0
+    lines = git('show', f'{tip}:{path}').split(b'\n')
+    if max(end for _, end in attributed) - 1 > len(lines):
+        raise ValueError(f'blame names a line past the end of {path}')
+    return sum(1 for first, end in attributed for line in lines[first - 1:end - 1] if CONTENT.search(line))
 
 
 def main(argv=None):
