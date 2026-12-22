@@ -81,6 +81,29 @@ def index_zips(directory: Path, pattern: str) -> dict[str, Member]:
     return out
 
 
+def index_prior(directory: Path) -> dict[str, Member]:
+    for path in sorted(directory.glob("*.zip")):
+        if not PREVIOUS_NAME.fullmatch(path.name):
+            raise SystemExit(f"[update] unexpected prior zip: {path.name}; use --installed-update for updates")
+    return index_zips(directory, "*.zip")
+
+
+def installed_states(prior, updates):
+    return [prior, *(overlay(prior, update) for update in updates)]
+
+
+def overlay(prior, update):
+    members = update_members(update)
+    # Physical files always beat packed members, even from an older install.
+    packed = {k: m for k, m in members.items() if m.archive is None}
+    loose = {k: m for k, m in members.items() if m.archive is not None}
+    # Replacing extras removes the previous extras members.
+    previous = {k: m for k, m in prior.items() if m.archive is not None}
+    if EXTRAS_PAK not in loose:
+        packed = {**{k: m for k, m in prior.items() if m.archive is None}, **packed}
+    return {**packed, **previous, **loose}
+
+
 def index_current(directory: Path) -> dict[str, Member]:
     """The full cut, member by member. Every zip carries the licence notices, and the campaign zips are the previous release's bytes
     (the update ships no campaign content), so their copies of the notices are the old ones: the base zips decide."""
@@ -135,19 +158,19 @@ def regenerated(name: str) -> bool:
 
 # ---------------------------------------------------------------------------------------------------------------- guides
 
-INSTALL_STEP = """1) This update (@ZIP@, @MB@ MB) brings MechCommander 2 Remastered to @VERSION@. It needs the 0.1.2 game under it.
+INSTALL_STEP = """1) This update (@ZIP@, @MB@ MB) brings MechCommander 2 Remastered to @VERSION@. It needs the @BASE_VERSION@ game under it.
 
-   Already playing 0.1.2? Close the game, then extract @ZIP@ into your install folder (the one with
+   Already playing @BASE_VERSION@? Close the game, then extract @ZIP@ into your install folder (the one with
    mc2.exe) and allow replacement ("Replace the files in the destination") when asked. Your saves, options.cfg and
    mods are not touched. Do not start the game until the extraction has finished.
 
-   New to the game? Download the 0.1.2 base zips (mc2-base-pt1.zip and mc2-base-pt2.zip, required) and, if you want
-   the community campaigns, mc2-campaigns-pt1.zip and mc2-campaigns-pt2.zip, plus SHA256SUMS.txt, from the 0.1.2 release page:
+   New to the game? Download the @BASE_VERSION@ base zips (mc2-base-pt1.zip and mc2-base-pt2.zip, required) and, if you want
+   the community campaigns, mc2-campaigns-pt1.zip and mc2-campaigns-pt2.zip, plus SHA256SUMS.txt, from the @BASE_VERSION@ release page:
 
        @BASE_URL@
 
    Create a NEW, EMPTY folder (see step 2 for where) and extract the base zips into it, then the campaign zips,
-   then @ZIP@ LAST, allowing replacement. Never extract over an older install (0.1, a test build or a mod
+   then @ZIP@ LAST, allowing replacement. Never extract over an older install (a test build or a mod
    folder); keep it and use a new folder.
 
    Check every download against its SHA256SUMS.txt before extracting. In PowerShell:
@@ -164,23 +187,23 @@ INSTALL_STEP = """1) This update (@ZIP@, @MB@ MB) brings MechCommander 2 Remaste
 
 """
 
-README_STEP = """This release is an update package: @ZIP@ (@MB@ MB). It is extracted over the 0.1.2 game and brings it to @VERSION@.
+README_STEP = """This release is an update package: @ZIP@ (@MB@ MB). It is extracted over the @BASE_VERSION@ game and brings it to @VERSION@.
 
-- **Already playing 0.1.2:** close the game and extract @ZIP@ into your install folder, allowing replacement.
+- **Already playing @BASE_VERSION@:** close the game and extract @ZIP@ into your install folder, allowing replacement.
   Saves, `options.cfg` and mods are not touched.
-- **New to the game:** download the 0.1.2 base archives (`mc2-base-pt1.zip`, `mc2-base-pt2.zip`, required) and, for the
-  community campaigns, `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the 0.1.2 release page
+- **New to the game:** download the @BASE_VERSION@ base archives (`mc2-base-pt1.zip`, `mc2-base-pt2.zip`, required) and, for the
+  community campaigns, `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the @BASE_VERSION@ release page
   (@BASE_URL@), extract them into one NEW, EMPTY folder, base game first, then extract @ZIP@ over the same folder last.
 
 Verify every download against its release's `SHA256SUMS.txt` (`Get-FileHash .\\mc2-*.zip -Algorithm SHA256` in PowerShell).
-Never extract over an older install (0.1, a test build or a mod folder).
+Never extract over an older install (a test build or a mod folder).
 """
 
 INSTALL_SPAN = re.compile(r"1\) Download all @BASE_COUNT@.*?(?=2\) Do NOT install)", re.S)
 README_SPAN = re.compile(r"Download all @BASE_COUNT@ base archives.*?or a mod folder\)\.\n", re.S)
 
 
-def render_guides(repo: Path, version: str, zip_name: str, zip_bytes: int, base_url: str) -> dict[str, bytes]:
+def render_guides(repo: Path, version: str, zip_name: str, zip_bytes: int, base_url: str, base_version: str) -> dict[str, bytes]:
     """INSTALL.txt and RELEASE_README.md from the repository templates with the download step swapped for the update's."""
     out = {}
     for name, span, step in (("INSTALL.txt", INSTALL_SPAN, INSTALL_STEP), ("RELEASE_README.md", README_SPAN, README_STEP)):
@@ -188,7 +211,7 @@ def render_guides(repo: Path, version: str, zip_name: str, zip_bytes: int, base_
         if not span.search(text):
             raise SystemExit(f"[update] FAIL: {name} no longer has the download step this script replaces")
         step = step.replace("@ZIP@", zip_name).replace("@MB@", f"{zip_bytes / 1e6:.1f}").replace("@VERSION@", version) \
-                   .replace("@BASE_URL@", base_url)
+                   .replace("@BASE_URL@", base_url).replace("@BASE_VERSION@", base_version)
         text = span.sub(lambda _: step, text, count=1)
         if re.search(r"@[A-Z_]+@", text):
             raise SystemExit(f"[update] FAIL: {name} still has an unrendered token after the update step: {re.findall(r'@[A-Z_]+@', text)}")
@@ -208,25 +231,24 @@ class Plan:
     changed_paks: list[str]
 
 
-def plan_update(prior: dict[str, Member], current: dict[str, Member], head: dict[str, bytes], engine: Path) -> Plan:
+def plan_update(prior: dict[str, Member], current: dict[str, Member], head: dict[str, bytes], engine: Path, installed_updates=()) -> Plan:
     loose: dict[str, Path | bytes] = {}
     packed: dict[str, Path | bytes] = {}
     changed_paks = []
+    states = installed_states(prior, installed_updates)
     for key, member in sorted(current.items()):
         if key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name):
             continue
-        before = prior.get(key)
-        if before is not None and (before.size, before.crc) == (member.size, member.crc):
+        if all(key in state and (state[key].size, state[key].crc) == (member.size, member.crc) for state in states):
             continue
         if key.startswith("paks/"):
             changed_paks.append(member.name)   # a changed pak cannot ride in an extras overlay: refuse, do not guess
-        elif before is None and packable(member.name):
+        elif all(key not in state or state[key].archive is None for state in states) and packable(member.name):
             packed[member.name] = (member.archive, member.name)
         else:
             loose[member.name] = (member.archive, member.name)
     for name, data in sorted(head.items()):
-        before = prior.get(name.casefold())
-        if before is None or (before.size, before.crc) != (len(data), zlib.crc32(data)):
+        if any(name.casefold() not in state or (state[name.casefold()].size, state[name.casefold()].crc) != (len(data), zlib.crc32(data)) for state in states):
             loose[name] = data
     for name in ENGINE_FILES:
         loose[name] = engine / name
@@ -296,7 +318,7 @@ def pack_extras(packed: dict[str, object], scratch: Path) -> Path | None:
 
 
 def build(args) -> int:
-    prior = index_zips(args.prior, "*.zip")
+    prior = index_prior(args.prior)
     current = index_current(args.current)
     if not current:
         raise SystemExit(f"[update] no zips in {args.current}")
@@ -309,7 +331,7 @@ def build(args) -> int:
     if mismatched:
         raise SystemExit(f"[update] FAIL: {len(mismatched)} shader file(s) of the engine build differ from the cut: {mismatched[:5]}")
     head = head_files(args.repo)
-    plan = plan_update(prior, current, head, args.engine)
+    plan = plan_update(prior, current, head, args.engine, args.installed_update)
     if plan.changed_paks:
         raise SystemExit(f"[update] FAIL: these paks changed since the previous release and cannot ride in an update: {plan.changed_paks}")
     zip_name = f"{UPDATE_STEM}-{args.version}.zip"
@@ -325,7 +347,7 @@ def build(args) -> int:
         # The guides quote the zip's size, which they change: render until the size stops moving.
         size = 0
         for _ in range(6):
-            guides = render_guides(args.repo, args.version, zip_name, size, args.base_url)
+            guides = render_guides(args.repo, args.version, zip_name, size, args.base_url, args.base_version)
             write_zip(scratch / zip_name, {**entries, **guides})
             now = (scratch / zip_name).stat().st_size
             if now == size:
@@ -333,12 +355,15 @@ def build(args) -> int:
             size = now
         else:
             raise SystemExit("[update] FAIL: the guides did not settle on the zip size")
+        findings = release_asset_guard.scan(scratch / zip_name)
+        if findings:
+            raise SystemExit("[update] FAIL: asset guard: " + "; ".join(findings))
         args.out.mkdir(parents=True, exist_ok=True)
         for old in args.out.glob(f"{UPDATE_STEM}-*.zip"):
             old.unlink()
         shutil.copyfile(scratch / zip_name, args.out / zip_name)
     release_packer.write_sums(args.out)
-    problems = verify_update(prior, current, args.out / zip_name, head)
+    problems = verify_update(prior, current, args.out / zip_name, head, args.installed_update)
     print(f"[update] {zip_name}: {(args.out / zip_name).stat().st_size} bytes, engine sha {sha[:12]}")
     print(f"[update] loose {len(plan.loose)} files, extras.mc2pak {len(plan.packed)} members "
           f"({extras_bytes} bytes), previous-release files not in this release: {len(plan.removed)}")
@@ -361,7 +386,12 @@ def update_members(update: Path) -> dict[str, Member]:
             out[info.filename.casefold()] = Member(info.filename, info.file_size, info.CRC, update)
             if info.filename == EXTRAS_PAK:
                 out.update(pak_members(package.read(info.filename)))
-    return out
+    return {**{k: m for k, m in out.items() if m.archive is None}, **index_single_zip(update)}
+
+
+def index_single_zip(path):
+    with zipfile.ZipFile(path) as archive:
+        return {i.filename.casefold(): Member(i.filename, i.file_size, i.CRC, path) for i in archive.infolist() if not i.is_dir()}
 
 
 def pak_members(blob: bytes) -> dict[str, Member]:
@@ -379,30 +409,34 @@ def pak_members(blob: bytes) -> dict[str, Member]:
     return out
 
 
-def verify_update(prior: dict[str, Member], current: dict[str, Member], update: Path, head: dict[str, bytes]) -> list[str]:
+def verify_update(prior: dict[str, Member], current: dict[str, Member], update: Path, head: dict[str, bytes], installed_updates=()) -> list[str]:
     """previous release + update == this release: every member of the cut is unchanged from the previous release or supplied by the update."""
-    after = update_members(update)
+    if installed_updates:
+        return [f"{label}: {problem}"
+                for label, state in zip(["base", *map(str, installed_updates)], installed_states(prior, installed_updates))
+                for problem in verify_update(state, current, update, head)]
+    after = overlay(prior, update)
     problems = []
     for key, member in sorted(current.items()):
         if key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name):
             continue
-        have = after.get(key) or prior.get(key)
+        have = after.get(key)
         if have is None or (have.size, have.crc) != (member.size, member.crc):
             problems.append(f"{member.name}: neither unchanged from the previous release nor in the update")
     for name, data in head.items():
-        have = after.get(name.casefold()) or prior.get(name.casefold())
+        have = after.get(name.casefold())
         if have is None or (have.size, have.crc) != (len(data), zlib.crc32(data)):
             problems.append(f"{name}: neither the update nor the previous release carries the repository's copy")
     for name in (*ENGINE_FILES, *GUIDES):
-        if name.casefold() not in after:
+        if name.casefold() not in update_members(update):
             problems.append(f"{name}: missing from the update")
     return problems
 
 
 def cmd_verify(args) -> int:
-    prior = index_zips(args.prior, "*.zip")
+    prior = index_prior(args.prior)
     current = index_current(args.current)
-    problems = verify_update(prior, current, args.update, head_files(args.repo))
+    problems = verify_update(prior, current, args.update, head_files(args.repo), args.installed_update)
     for problem in problems:
         print(f"[update] FAIL: {problem}", file=sys.stderr)
     print(f"[update] verify: {'FAIL ' + str(len(problems)) if problems else 'PASS'}")
@@ -415,6 +449,7 @@ def main() -> int:
     build_p = sub.add_parser("build")
     verify_p = sub.add_parser("verify")
     for p in (build_p, verify_p):
+        p.add_argument("--installed-update", type=Path, action="append", default=[])
         p.add_argument("--prior", type=Path, required=True)
         p.add_argument("--current", type=Path, required=True)
         p.add_argument("--repo", type=Path, default=REPO)
@@ -422,7 +457,8 @@ def main() -> int:
     build_p.add_argument("--out", type=Path, required=True)
     build_p.add_argument("--version", required=True)
     build_p.add_argument("--scratch", type=Path, default=None, help="where the zip is assembled (keep it off the system drive)")
-    build_p.add_argument("--base-url", default="https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.2")
+    build_p.add_argument("--base-url", required=True)
+    build_p.add_argument("--base-version", required=True)
     verify_p.add_argument("--update", type=Path, required=True)
     args = parser.parse_args()
     return build(args) if args.cmd == "build" else cmd_verify(args)
