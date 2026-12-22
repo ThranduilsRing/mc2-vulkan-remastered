@@ -25,16 +25,38 @@ def reversals(lum, prominence=12.0, smooth=3):
 
 
 def profile(img, x0, y0, x1, y1, width=0):
+    """Mean luminance along the line, `width` pixels wide. The whole strip must lie in the picture: border pixels are never repeated, or a
+    profile that misses the shore would read as smooth and pass."""
     n = max(abs(x1 - x0), abs(y1 - y0))
-    length = max(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5, 1.0)
+    if n < 8:
+        raise ValueError(f"profile ({x0},{y0})-({x1},{y1}) is too short to show a band")
+    length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
     ax, ay = -(y1 - y0) / length, (x1 - x0) / length   # along the shore
     offsets = range(-(width // 2), width // 2 + 1, 3)
+    for cx, cy in ((x0, y0), (x1, y1)):
+        for k in (offsets[0], offsets[-1]):
+            px, py = round(cx + ax * k), round(cy + ay * k)
+            if not (0 <= px < img.width and 0 <= py < img.height):
+                raise ValueError(f"profile ({x0},{y0})-({x1},{y1}) width {width} leaves the {img.width}x{img.height} picture at ({px},{py})")
     lum = []
     for i in range(n + 1):
         cx, cy = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n
-        v = [img.getpixel((min(max(round(cx + ax * k), 0), img.width - 1), min(max(round(cy + ay * k), 0), img.height - 1))) for k in offsets]
+        v = [img.getpixel((round(cx + ax * k), round(cy + ay * k))) for k in offsets]
         lum.append(sum(v) / len(v))
     return lum
+
+
+def test_a_profile_outside_the_picture_is_refused():
+    from PIL import Image
+    img = Image.new("L", (90, 90))
+    img.putdata([80 + 40 * (x // 12 % 2) for _ in range(90) for x in range(90)])
+    assert reversals(profile(img, 5, 45, 85, 45), 5.0) >= 3
+    bad = [(100, 45, 180, 45, 0), (5, 45, 95, 45, 0), (-1, 45, 85, 45, 0), (45, 5, 45, 90, 0),   # outside, or one end outside
+           (5, 10, 85, 10, 48),                                                                  # the line is inside, its strip is not
+           (45, 45, 45, 45, 0), (45, 45, 48, 45, 0)]                                             # a point, too short
+    for x0, y0, x1, y1, width in bad:
+        with pytest.raises(ValueError):
+            profile(img, x0, y0, x1, y1, width)
 
 
 def test_a_wide_profile_keeps_shore_lines_and_drops_ripples():

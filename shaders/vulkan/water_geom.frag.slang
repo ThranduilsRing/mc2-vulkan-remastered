@@ -416,20 +416,10 @@ float4 waterRocks(float2 worldXY, float footprint, float2 toShore, float coast, 
         float radius = s.positionRadiusAge.z, dist = max(length(delta), 0.01), off = dist - radius;
         if (off > min(3.0 * radius + 12.0, 90.0)) continue;
         SurfWave w = ssWave(s.positionRadiusAge.xy, toShore, coast, time);
-        float2 n = delta / dist;
-        float windward = 0.5 - 0.5 * dot(n, w.dir);
-        float size = saturate(radius / 9.0);
-        float rag = 0.55 + 0.9 * gs_noise2(worldXY / 5.3 + s.velocityType.w * 31.0 + w.n * 3.7);
-        float hit = exp(-4.5 * w.u) * smoothstep(0.0, 0.04, w.u) + smoothstep(0.93, 1.0, w.u) * 0.5;
-        float width = (1.2 + size * (2.2 + 6.5 * hit * windward)) * rag + footprint;
-        float ring = 1.0 - smoothstep(0.35 * width, 1.5 * width, max(off, 0.0));
-        float side = dot(delta, float2(-w.dir.y, w.dir.x)), along = dot(delta, w.dir);
-        float lane = 0.75 * radius + 0.12 * max(along, 0.0) + 2.0 * (gs_noise2(worldXY / 11.0 + 3.0) - 0.5);
-        float tail = smoothstep(0.0, radius, along) * (1.0 - smoothstep(0.55 * lane, 1.1 * lane, abs(side))) * exp(-max(off, 0.0) / (1.2 * radius + 4.0));
-        result.z = max(result.z, max(ring * (0.16 + 0.45 * hit * windward), 0.16 * tail * (0.6 + 0.4 * exp(-2.0 * w.u))));
+        result.z = max(result.z, ssRock(worldXY, delta, radius, s.velocityType.w * 31.0, w, footprint));
         result.w = max(result.w, 1.0 - smoothstep(0.0, 0.35 * radius + 3.0, off));
         float rockRipple = exp(-max(off, 0.0) / (0.8 * radius + 5.0)) * (1.0 - smoothstep(1.0, 4.0, footprint));
-        result.xy += n * (0.10 * size * rockRipple * cos(0.62 * off - 5.2 * time));
+        result.xy += delta / dist * (0.10 * saturate(radius / 9.0) * rockRipple * cos(0.62 * off - 5.2 * time));
     }
     return result;
 }
@@ -973,16 +963,12 @@ void main([[vk::location(0)]] float4 Color,
         float cover = 0.0;
         if (inSurf) {
             float strength = 0.75 * realCoast * sandy * sw.expo * (1.0 - smoothstep(11.0, 16.0, shoreDepth)) * (1.0 - smoothstep(0.7 * SS_REACH_WU, SS_REACH_WU, shoreDistance));
-            float b0 = ssBreak(WorldPos.xy, sw.n, shoreDepth, shoreDistance, strength);
-            float b1 = ssBreak(WorldPos.xy, sw.n - 1.0, shoreDepth, shoreDistance, strength);
             float uPx = footprint * SS_K0 / SS_TWO_PI;   // wave periods one pixel spans
-            float rise = smoothstep(0.0, max(0.025, 1.5 * uPx), sw.u);
-            surfFresh = b0 * exp(-6.0 * sw.u) * rise;
-            cover = max(surfFresh, max(0.88 * b0 * exp(-1.25 * sw.u) * rise, 0.88 * b1 * exp(-1.25 * (1.0 + sw.u))));
-            // The bore itself: a steep face ahead of the crest, a long back behind it.
-            float face = smoothstep(0.86, 0.985, sw.u) * (1.0 - smoothstep(0.985, 1.0, sw.u));
-            float bLift = max(b0, ssBreak(WorldPos.xy, sw.n + 1.0, shoreDepth, shoreDistance, strength) * step(0.8, sw.u));
-            waveSlope += toShore * (bLift * (1.0 - smoothstep(0.05, 0.25, uPx)) * (0.05 * exp(-5.0 * sw.u) - 0.22 * face));
+            SurfCrest crest = ssCrest(ssBreak(WorldPos.xy, sw.n - 1.0, shoreDepth, shoreDistance, strength), ssBreak(WorldPos.xy, sw.n, shoreDepth, shoreDistance, strength),
+                                      ssBreak(WorldPos.xy, sw.n + 1.0, shoreDepth, shoreDistance, strength), sw.u, max(0.025, 1.5 * uPx));
+            surfFresh = crest.fresh;
+            cover = crest.cover;
+            waveSlope += toShore * (crest.slope * (1.0 - smoothstep(0.05, 0.25, uPx)));
         }
         float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, realCoast, time);
         waveSlope += rocks.xy;

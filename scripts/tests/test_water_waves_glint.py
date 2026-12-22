@@ -236,6 +236,20 @@ def test_surf_foam_envelope_is_continuous_across_the_phase_wrap():
     assert run_up(0.15) > 0.99 and run_up(0.5) == 0.0   # still fast up, off for the back-wash
 
 
+def test_value_5_takes_every_per_wave_envelope_from_the_tested_file():
+    # tests/unit/test_shore_surf.cpp proves the envelopes of include/shore_surf.slang continuous where one wave ends and the next begins (review
+    # 12-22: rock foam jumped 0.390 -> 0.160 every 7.3 s). An envelope written into this shader again would escape that test.
+    code = re.sub(r"//[^\n]*", "", SRC)
+    crest = re.search(r"SurfCrest crest = ssCrest\(.*?\);", code, re.S)
+    assert crest and len(re.findall(r"\bssRock\(", code)) == 1
+    rest = code.replace(crest[0], "")
+    allowed = {"sw.n = 0.0", "sw.u = 0.0", "sin(SS_TWO_PI * sw.u)"}   # the defaults, and a rocking that is periodic by itself
+    for text in allowed:
+        assert rest.count(text) == 1, text
+        rest = rest.replace(text, "")
+    assert not re.findall(r"\b(?:sw|w)\.[un]\b", rest)
+
+
 def test_wake_slope_enters_the_one_normal_before_every_lighting_consumer():
     i_add = SRC.index("waveSlope += reactive.xy;")
     i_n = SRC.index("float3  waveN     = normalize(float3(-waveSlope, 1.0));")

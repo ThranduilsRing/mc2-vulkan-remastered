@@ -19,6 +19,8 @@
 #include "cook_cache.h"
 #include <bit>
 
+static uint64_t s_geometryGeneration = 0;   // counts finalized geometries; never goes back
+
 // Does a packet alpha-test: its own flag, or its texture slot carrying alpha on the type source (null/released texture list reads as no alpha).
 bool GpuStaticPropBatcher::packetHasAlpha(const GpuStaticPropPacket& pkt, const TG_TypeShape* src) {
     return (pkt.materialFlags & STATIC_PROP_FLAG_ALPHA_TEST) != 0 ||
@@ -149,6 +151,7 @@ void GpuStaticPropBatcher::publishGeometry() {
     }
 
     s_geometryFinalized = true;
+    ++s_geometryGeneration;
 }
 
 // Decide whether coalesce is wanted and lay out the permutation, the group ranges and the instance pool.
@@ -770,6 +773,8 @@ extern "C" int mc2_static_prop_geometry_cpu(const void** vbo, uint64_t* vboBytes
     *iboBytes = static_cast<uint64_t>(s_stagingIbo.size()) * sizeof(uint32_t);
     return 1;
 }
+
+extern "C" uint64_t mc2_static_prop_geometry_generation() { return s_geometryGeneration; }
 
 // [VEG_REG v1]: sorted, pointer-free dump of the vegetation registration (LOD groups and members, tree hot blob fields, recipes with their RT recipe and
 // forest-bake bits). Emitted at finalize and after the forest bake so a fresh load and a quickload can be diffed. MC2_DIAG_TAGS=VEG_REG; log only.

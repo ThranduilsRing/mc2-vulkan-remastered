@@ -51,6 +51,9 @@ void mc2_color_prop_island_end_frame(void);
 // geometry finalize until the next map load. Returns 0 before finalize. Lets a backend build its own buffers without a GL
 // readback; implemented by the static-prop batcher (gos_static_prop_batcher_finalize.cpp).
 int mc2_static_prop_geometry_cpu(const void** vbo, uint64_t* vboBytes, const void** ibo, uint64_t* iboBytes);
+// The number of that geometry: another one after every finalize. What is measured from the bytes is kept by this number, not by their address:
+// the next map's block can get the freed address and be just as large.
+uint64_t mc2_static_prop_geometry_generation(void);
 
 // Baked packet coverage: 0 opaque, 1 normal core/fringe, 2 explicit late fringe.
 // Both nonzero modes keep LOD-aware coverage and depth-writing opaque cores.
