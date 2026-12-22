@@ -59,6 +59,17 @@ const char* equipmentAddUiTextForStringId(long stringId) {
     return equipmentAddUiTextForStringIdPure(g_addFillRows, stringId);
 }
 
+EquipmentAddFillSnapshot equipmentSnapshotAddFill() {
+    return {g_addFillRows, g_addFillQualifiedIds, g_equipmentRegistry, gEquipmentUiTextHook};
+}
+
+void equipmentRestoreAddFill(EquipmentAddFillSnapshot snapshot) {
+    g_addFillRows = std::move(snapshot.rows);
+    g_addFillQualifiedIds = std::move(snapshot.qualifiedIds);
+    g_equipmentRegistry = std::move(snapshot.registry);
+    gEquipmentUiTextHook = snapshot.uiTextHook;
+}
+
 const EquipmentRegistry& getEquipmentRegistry() {
     return g_equipmentRegistry;
 }

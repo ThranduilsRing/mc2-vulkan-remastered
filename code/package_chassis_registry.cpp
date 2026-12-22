@@ -150,6 +150,15 @@ void packageChassisEnsureRegistry(long firstFreeTypeNum, long limitExclusive) {
     g_chassis = std::move(found);
 }
 
+PackageChassisRegistrySnapshot packageChassisSnapshotRegistry() {
+    return {g_chassis, g_generation};
+}
+
+void packageChassisRestoreRegistry(PackageChassisRegistrySnapshot snapshot) {
+    g_chassis = std::move(snapshot.chassis);
+    g_generation = snapshot.generation;
+}
+
 const std::vector<mc2pkg::PackageChassis>& packageChassisAll() { return g_chassis; }
 
 const mc2pkg::PackageChassis* packageChassisByTypeNum(long objTypeNum) {

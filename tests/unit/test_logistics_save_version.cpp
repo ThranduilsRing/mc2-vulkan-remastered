@@ -13,6 +13,16 @@
 using namespace mc2::logistics_save;
 
 namespace {
+// Keep the regression runnable against the old three-argument writer too: its
+// missing variant bound must fail an assertion, not fail compilation on RED.
+template<auto writer = &savedCountsWritable>
+bool writableCounts(long pilots, long inventory, long hired, long variants) {
+    if constexpr (requires { writer(pilots, inventory, hired, variants); })
+        return writer(pilots, inventory, hired, variants);
+    else
+        return writer(pilots, inventory, hired);
+}
+
 struct SavedCell { int id; long x, y; };
 struct CellFile {
     std::map<std::string, long> values;
@@ -156,9 +166,15 @@ TEST_CASE("logistics save counts: savedCountsValid refuses each oversized count 
 
 TEST_CASE("logistics save counts: the writer refuses a roster the loader would refuse") {
     const long cap = kMaxSavedCount;
-    CHECK(savedCountsWritable(102, 300, 5));
-    CHECK(savedCountsWritable(cap, cap, cap));
-    CHECK_FALSE(savedCountsWritable(cap + 1, 0, 0));
-    CHECK_FALSE(savedCountsWritable(0, cap + 1, 0));
-    CHECK_FALSE(savedCountsWritable(0, 0, cap + 1));
+    CHECK(writableCounts(102, 300, 5, 0));
+    CHECK(writableCounts(cap, cap, cap, 0));
+    CHECK_FALSE(writableCounts(cap + 1, 0, 0, 0));
+    CHECK_FALSE(writableCounts(0, cap + 1, 0, 0));
+    CHECK_FALSE(writableCounts(0, 0, cap + 1, 0));
+}
+
+TEST_CASE("custom variants obey the reader cap on save") {
+    using namespace mc2::logistics_save;
+    CHECK(writableCounts(0, 0, 0, kMaxSavedVariants));
+    CHECK_FALSE(writableCounts(0, 0, 0, kMaxSavedVariants + 1));
 }

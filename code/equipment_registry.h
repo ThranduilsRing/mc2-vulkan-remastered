@@ -736,4 +736,16 @@ equipmentAddUiTextForStringIdPure(const std::vector<EquipmentAddFillRow>& rows,
     return row->displayName.c_str();   // NAME/ABBREV both show the DisplayName
 }
 
+// A speculative save catalog (LogisticsData::preflightModCampaignSave) that loads the weapon table also refills the ADD
+// rows, their ids, the registry and the UI-name hook. A refused probe puts back what the running campaign had, so the
+// next updateAvailability does not append the refused save's equipment. Defined in equipment_registry_engine.cpp.
+struct EquipmentAddFillSnapshot {
+    std::vector<EquipmentAddFillRow> rows;
+    std::map<long, std::string> qualifiedIds;
+    EquipmentRegistry registry;
+    const char* (*uiTextHook)(long);
+};
+EquipmentAddFillSnapshot equipmentSnapshotAddFill();
+void equipmentRestoreAddFill(EquipmentAddFillSnapshot snapshot);
+
 #endif // EQUIPMENT_REGISTRY_H
