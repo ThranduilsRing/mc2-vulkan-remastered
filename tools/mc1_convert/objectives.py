@@ -20,7 +20,7 @@ _NUM = re.compile(r"^\s*(-?\d+(?:\.\d*)?)\s*$")
 
 
 def static_markers(include_srcs: list[str], anchors: dict) -> dict[int, tuple[float, float]]:
-    """Objective index -> (x, y): the last static setObjectivePos wins.
+    """Objective index -> (x, y): the last static setObjectivePos wins (callers pass the mission module before its includes).
 
     Two static forms: literal coordinates (setObjectivePos(0,4650.0,-2400.0,0.0), mission 2_1) and the
     position of the last literal getTerrainObjectPartID. getObjectPosition of a literal unit id moves
