@@ -323,3 +323,33 @@ def test_a_batch_that_made_room_for_a_capture_stage_waits_for_its_end(lease, lan
         end.cancel()
         stage.stdin.close()
         stage.wait(timeout=20)
+
+
+def test_only_the_launch_that_made_room_waits_out_the_quiet_marker_and_no_gap_refuses_it(lease, monkeypatch):
+    """The marker is gone again at every look after the refusal (tip review of c39d7db4: read as "refused, and no stage runs" = give up)."""
+    quiet = [False]
+
+    def check(log):
+        if quiet.pop(0):
+            raise host_lease.GateQuiet("GATE QUIET")
+    monkeypatch.setattr(host_lease, "check_gate_quiet", check)
+    host_lease.acquire("nofocus lane", scan=lambda: [], log=lambda m: None)
+    waiting = [{"label": "tier1", "pid": 1}]
+    monkeypatch.setattr(host_lease, "gate_waiting", lambda: waiting.pop() if waiting else None)
+    quiet[:] = [True, True, False]
+    host_lease.ensure_held("nofocus lane", log=lambda m: None)      # gives its plain lease to tier1, meets two capture stages, runs
+    assert host_lease.holds() and quiet == []
+    host_lease.release()
+    quiet[:] = [True]
+    with pytest.raises(host_lease.GateQuiet):                       # a new launch made no room: refused at once, as before
+        host_lease.acquire("nofocus lane", scan=lambda: [], log=lambda m: None)
+
+
+def test_the_batchs_new_holder_is_told_that_it_made_room(lease, lane, monkeypatch):
+    """The holder is a process of its own, so it does the waiting: its parent has no refusal to interpret."""
+    _batch(monkeypatch, lane)
+    monkeypatch.setattr(host_lease, "gate_waiting", lambda: {"label": "tier1", "pid": 1})
+    seen = {}
+    monkeypatch.setattr(host_lease, "hold", lambda tag, **kw: seen.update(kw, tag=tag) or 1)
+    host_lease._yield_batch("nofocus lane", log=lambda m: None)
+    assert seen["made_room"] and seen["tag"] == "orig-gl-play" and seen["timeout_s"] == host_lease.YIELD_WAIT_S
