@@ -37,6 +37,7 @@ struct StageOutput {
     [[vk::location(19)]] float3 vBackArgb;
     [[vk::location(20)]] nointerpolation float vLodBlend;
     [[vk::location(21)]] nointerpolation float3 vLodOrigin;
+    [[vk::location(22)]] nointerpolation float3 vCoreGlow;   // WINDOWS-1221: the lit-window core's night light, for this leaf's glass
 };
 
 
@@ -268,6 +269,12 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
                                   hotOk ? uTypeHot[hotBase + 0u].rgb : float3(0.0),
                                   hotOk ? uTypeHot[hotBase + 1u].rgb : float3(0.0),
                                   hotOk ? uTypeHot[hotBase + 2u].rgb : float3(0.0));
+    // A body leaf of a building with a lit-window core (instance bit 8, prop_lit_core.h kInstanceFlag): the core's hot-pink light as hotColorBaseLight
+    // resolves it at night, zero by day and with the lights out. Every leaf of a building carries the building's window colour.
+    const uint kFlagLitCore = 1u << 8;
+    const float3 corePink = hotOk ? uTypeHot[hotBase + 0u].rgb : float3(0.0);
+    output.vCoreGlow = (inst.flags & (kFlagLitCore | kFlagIsLightsOut)) == kFlagLitCore
+        ? clamp(uEnv.nightState.x != 0.0 ? corePink : corePink * uEnv.nightState.y, float3(0.0), float3(1.0)) : float3(0.0);
     // A window node carries only its hot-colour light: no ambient, sun or IBL (they would wash out the night glow and the by-day grey).
     output.vHighlight = inst.aRGBHighlight;
     output.vLodBlend = inst.fogRGB.w;

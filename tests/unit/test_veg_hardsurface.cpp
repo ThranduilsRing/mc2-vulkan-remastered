@@ -4,13 +4,16 @@
 #include "GameAdapters/vegetation_hardsurface.h"
 #include "GameAdapters/vegetation_noise.h"
 #include "GameOS/gameos/vegetation_cutout.h"
+#include "GameOS/gameos/prop_lit_core.h"
 #include "GameAdapters/vegetation_budget.h"
 #include "GameAdapters/vegetation_clumps.h"
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <string>
 
 using namespace mc2::vegetation;
 
@@ -554,6 +557,44 @@ TEST_CASE("building glass: an opening in a thin frame (grating, gate) stays cut"
         for (uint32_t x = 20; x < 108; ++x)
             if (x < 26 || x >= 102 || y < 26 || y >= 102) frame[(y * N + x) * 4 + 3] = 255;   // 6 px frame, 76 px opening
     CHECK(fillEnclosedGlassHoles(frame, N, N, N, N) == 0u);
+}
+
+TEST_CASE("building glass: the glass hiding a lit-window core is the key the prop shader lights at night (WINDOWS-1221)") {
+    using namespace mc2::vegetation;
+    const uint32_t N = 128;
+    std::vector<uint8_t> wall(N * N * 4, 255);
+    for (uint32_t y = 60; y < 71; ++y)
+        for (uint32_t x = 49; x < 63; ++x) wall[(y * N + x) * 4 + 3] = 0;   // one 14x11 pane of a_s_window_strips (the mc2_10 prison)
+    CHECK(fillEnclosedGlassHoles(wall, N, N, N, N, true) == 14u * 11u);
+    const uint8_t* pane = &wall[(65 * N + 55) * 4];
+    CHECK(pane[0] == kGlassFillRgb[0]);
+    CHECK(pane[1] == kGlassFillRgb[1]);
+    CHECK(pane[2] == kGlassFillRgb[2]);
+    CHECK(pane[3] == 255);
+
+    // Body leaves of a building with a lit core carry the bit; the core (a window leaf) and buildings without a core do not.
+    CHECK(mc2::prop_lit_core::leafFlag(true, false) == mc2::prop_lit_core::kInstanceFlag);
+    CHECK(mc2::prop_lit_core::leafFlag(true, true) == 0u);
+    CHECK(mc2::prop_lit_core::leafFlag(false, false) == 0u);
+    CHECK(mc2::prop_lit_core::kInstanceFlag == (1u << 8));
+
+    // The shader keys the night glow on the same glass colour and the same instance bit, and the core drops its texture at night.
+    const auto root = std::filesystem::path(MC2_REPO_ROOT);
+    const auto read = [&](const char* rel) {
+        std::ifstream in(root / rel);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+    const std::string frag = read("shaders/vulkan/color_prop_tier1.frag.slang");
+    const std::string vert = read("shaders/vulkan/color_prop_tier1.vert.slang");
+    REQUIRE_FALSE(frag.empty());
+    REQUIRE_FALSE(vert.empty());
+    const std::string key = "float3(" + std::to_string(kGlassFillRgb[0]) + ".0, " + std::to_string(kGlassFillRgb[1]) + ".0, " +
+                            std::to_string(kGlassFillRgb[2]) + ".0) / 255.0";
+    CHECK(frag.find("const float3 kLitCoreGlass = " + key) != std::string::npos);
+    CHECK(frag.find("rgb = lerp(rgb, max(rgb, vCoreGlow)") != std::string::npos);
+    CHECK(frag.find("if ((vMaterialFlags & 3u) == 2u && (uEnv.nightState.x != 0.0 || uEnv.nightState.y > 1e-4)) rgb = vArgb;") != std::string::npos);
+    CHECK(vert.find("const uint kFlagLitCore = 1u << 8;") != std::string::npos);
+    CHECK(vert.find("output.vCoreGlow = (inst.flags & (kFlagLitCore | kFlagIsLightsOut)) == kFlagLitCore") != std::string::npos);
 }
 
 TEST_CASE("toneFoliageRgb darkens and desaturates RGB, leaves alpha, tone 0 is identity") {

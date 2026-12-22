@@ -304,6 +304,8 @@ inline bool isWindowSlotTexture(std::string_view path) {
 // edge (a pane inside solid mass), is roughly rectangular and not tiny is glass: opaque near-black. Holes that touch
 // the silhouette (notches, antenna gaps) and lattice-sized or ragged ones (chain-link diamonds) stay cut.
 // contentW/H: the image's own extent in the top-left of a larger array layer. Returns the texels filled.
+// The glass colour is also the key color_prop_tier1.frag lights at night behind a lit-window core (kLitCoreGlass there).
+inline constexpr uint8_t kGlassFillRgb[3] = {8, 9, 11};
 inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, uint32_t height, uint32_t contentW, uint32_t contentH, bool windowSlots = false) {
     contentW = std::min(contentW ? contentW : width, width);
     contentH = std::min(contentH ? contentH : height, height);
@@ -379,7 +381,7 @@ inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, ui
                 for (uint32_t xx = box[0]; xx <= box[2]; ++xx)
                     if (at(xx, yy) == mine) {
                         uint8_t* t = &rgba[(static_cast<size_t>(yy) * width + xx) * 4];
-                        t[0] = 8; t[1] = 9; t[2] = 11; t[3] = 255;
+                        t[0] = kGlassFillRgb[0]; t[1] = kGlassFillRgb[1]; t[2] = kGlassFillRgb[2]; t[3] = 255;
                         ++filled;
                     }
         }
