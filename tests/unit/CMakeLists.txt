@@ -1298,6 +1298,11 @@ set_source_files_properties(test_radio_playback.cpp PROPERTIES INCLUDE_DIRECTORI
 # Mission-load exclusive accounting (standalone header).
 target_sources(mc2_tests PRIVATE test_load_scope.cpp)
 target_sources(mc2_tests PRIVATE test_tree_texture_bindings.cpp)
+mc2_height_slice(gv_get_hit_node mclib/gvactor_geometry.cpp
+    "glm::vec3 GVAppearance::getHitNode (void)" "// The tick's entry to the sim half")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gv_get_hit_node.inc" CONTENT "${gv_get_hit_node}")
+target_sources(mc2_tests PRIVATE test_gv_hit_node.cpp)
+set_source_files_properties(test_gv_hit_node.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(tree_dynamic_default mclib/bdactor_internal.h
     "template <mc2::gate::Name n>" "inline constexpr float SPINRATE")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tree_dynamic_default.inc" CONTENT "${tree_dynamic_default}")
