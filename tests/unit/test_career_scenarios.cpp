@@ -644,9 +644,9 @@ TEST_CASE("S24 dialog: a random company with no deployable mech but available pi
     H::hideAllVariants(false);   // ... then a chassis is available again: the grant is owed, nobody has asked for it yet
     REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
     CHECK(data.careerOffers().empty());   // the very state that hid PICK
-    const Window w = refreshWindow();
+    const Window win = refreshWindow();
     CHECK(cr::rosterDeployable(data.careerRoster()));   // board entry ran before the offers were worked out
-    CHECK(w.primary == "PICK");                          // so the button the player needs is shown
+    CHECK(win.primary == "PICK");                          // so the button the player needs is shown
     CHECK_FALSE(data.careerOffers().empty());
 }
 
@@ -683,9 +683,9 @@ TEST_CASE("S26 dialog: a frozen contract whose launch is refused is dropped by C
     cr::previewCancelPress();
     CHECK(data.career.phase == cr::Phase::board);
     CHECK_FALSE(data.career.contract.has_value());
-    const Window w = refreshWindow();
-    CHECK(w.cancel.empty());
-    CHECK(w.primary == "PICK");
+    const Window win = refreshWindow();
+    CHECK(win.cancel.empty());
+    CHECK(win.primary == "PICK");
     quitAndLoad(data);                                // the cancel was saved
     CHECK(data.career.phase == cr::Phase::board);
 }
@@ -698,7 +698,7 @@ TEST_CASE("S27 fresh process, preview off: a loaded active career reaches the hu
     quitAndLoad(data);                                // the wipe a fresh process has, then the load
     CHECK(cr::loadReachesHub());                      // mainmenu opens the dialog on this (openCareerHub), not only previewOpen
     CHECK(cr::previewEnabled());                      // the window is drawn with the preference off
-    const Window w = refreshWindow();
-    CHECK(w.primary == "LAUNCH");
-    CHECK(w.cancel == "CANCEL");
+    const Window win = refreshWindow();
+    CHECK(win.primary == "LAUNCH");
+    CHECK(win.cancel == "CANCEL");
 }
