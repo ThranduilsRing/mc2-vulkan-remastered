@@ -2,6 +2,7 @@
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "target_priority_rules.h"
 #include <algorithm>
 #include <iterator>
 #include <span>
@@ -141,7 +142,7 @@ void execGetFixed (void) {
 					else if (obj->getObjectClass() == BATTLEMECH) {
 						BattleMechPtr mech = static_cast<BattleMechPtr>(obj);
 						result = 2;
-						if (bay->getFlag(OBJECT_FLAG_MECHBAY)) {
+						if (mc2::target_priority::bayServes(true, bay->getFlag(OBJECT_FLAG_MECHBAY))) {
 							result = 5;
 							refitBuddy = ObjectManager->getByWatchID(mech->refitBuddyWID);
 							if (!refitBuddy) {
@@ -158,12 +159,19 @@ void execGetFixed (void) {
 					else {
 						GroundVehiclePtr vehicle = static_cast<GroundVehiclePtr>(obj);
 						result = 2;
-						if (bay->getFlag(OBJECT_FLAG_MECHBAY)) {
+						if (mc2::target_priority::bayServes(false, bay->getFlag(OBJECT_FLAG_MECHBAY))) {
 							result = 5;
 							refitBuddy = ObjectManager->getByWatchID(vehicle->refitBuddyWID);
 							if (!refitBuddy) {
 								result = 6;
-								if (vehicle->needsRefit()) {
+								bool needsRepair = false;
+								for (int loc = 0; loc < vehicle->numBodyLocations; ++loc)
+									needsRepair |= vehicle->body[loc].curInternalStructure < vehicle->body[loc].maxInternalStructure;
+								for (int loc = 0; loc < vehicle->numArmorLocations; ++loc)
+									needsRepair |= vehicle->armor[loc].curArmor < vehicle->armor[loc].maxArmor;
+								for (int ammo = 0; ammo < vehicle->numAmmoTypes; ++ammo)
+									needsRepair |= vehicle->ammoTypeTotal[ammo].curAmount < vehicle->ammoTypeTotal[ammo].maxAmount;
+								if (needsRepair) {
 									if (vehicle->getPilot()->orderGetFixed(ORDER_ORIGIN_COMMANDER, bay, params) == NO_ERR)
 										result = 0;
 									else
@@ -235,15 +243,21 @@ void execIsTeamTargeting (void) {
 	long exceptId = ABLi_popInteger();
 
 	bool targeting = false;
-	if ((teamId >= OBJ_ID_FIRST_TEAM) && (teamId <= OBJ_ID_LAST_TEAM)) {
-		TeamPtr team = Team::teams[teamId - OBJ_ID_FIRST_TEAM];
-		if (team)
-			targeting = team->isTargeting(targetId, exceptId);
+	GameObjectPtr target = getObject(targetId);
+	GameObjectPtr except = exceptId ? getObject(exceptId) : nullptr;
+	const auto targetWID = target ? target->getWatchID(false) : 0;
+	const auto exceptWID = except ? except->getWatchID(false) : 0;
+	if (targetWID) {
+		// OBJ_ID_LAST_TEAM is 508, one past the eight Team::teams slots.
+		for (int id = OBJ_ID_FIRST_TEAM; id < OBJ_ID_FIRST_TEAM + MAX_TEAMS; ++id) {
+			if (teamId != 0 && teamId != id)
+				continue;
+			TeamPtr team = Team::teams[id - OBJ_ID_FIRST_TEAM];
+			if (team && team->isTargeting(targetWID, exceptWID)) {
+				targeting = true;
+				break;
+			}
 		}
-	else if (teamId == 0) {
-		GameObjectPtr target = ObjectManager->get(targetId);
-		if (target)
-			targeting = (target->getNumAttackers() > 0);
 	}
 
 	ABLi_pushBoolean(targeting);
