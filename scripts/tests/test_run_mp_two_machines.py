@@ -1,0 +1,92 @@
+"""run_mp_two_machines.py: the one-page log names the first failure (step, side, exact line) or the equal steps."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import run_mp_two_machines as tm  # noqa: E402
+
+# Recorded rows (E:/mc2-live/proofs/242-mp-watch-numbers/green_point2/session/host/session.trace, 12-22).
+HEAD = ["IDENTITY executable=1db2c74eacc93b6b53d3d38195a0fd9efb031c41049483802947ff1d94b11b8d "
+        "content=c490203f62333d7bef91fc962a06cdd6b841d1c518cffe4a39d5c3652622e101 mission=mc2_01 seed=12345",
+        "LISTENING", "SIM_DATA verified=c490203f62333d7bef91fc962a06cdd6b841d1c518cffe4a39d5c3652622e101",
+        "LOADED both peers; rendezvous_ms=15433", "NETWORK rtt_ms=12 jitter_ms=7 input_delay=3 measured_rtt_ms=5 measured_jitter_ms=1"]
+STEPS = ["H 1 f4835acd731239e4 56bf8368e2fa4ed0 5bca8ef45770bbf0 48a2850abc53e78d d013cd5ada4992b3",
+         "H 2 f4835acd731239e4 56bf8368e2fa4ed0 5bca8ef45770bbf0 c95853e2cd1015f1 d013cd5ada4992b3",
+         "H 3 f4835acd731239e4 56bf8368e2fa4ed0 5bca8ef45770bbf0 f1ab3ee183c9550f d013cd5ada4992b3",
+         "H 4 2ed8090a36bdedba 56bf8368e2fa4ed0 5bca8ef45770bbf0 7ed69b43363d8e36 d013f25a767162f1"]
+
+
+def peers(tmp_path, host_lines, client_lines, host_err="", client_err=""):
+    dirs = []
+    for name, lines, err in (("host", host_lines, host_err), ("client", client_lines, client_err)):
+        peer = tmp_path / name
+        peer.mkdir()
+        if lines is not None:
+            (peer / "session.trace").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        (peer / "stderr.log").write_text(err, encoding="utf-8")
+        dirs.append(peer)
+    return dirs
+
+
+def test_equal_steps_and_clean_exits_are_no_failure(tmp_path):
+    assert tm.first_failure(*peers(tmp_path, HEAD + STEPS, HEAD[:1] + HEAD[2:] + STEPS), 4, {"host": 0, "client": 0}) is None
+
+
+def test_a_differing_checksum_names_its_step(tmp_path):
+    bad = STEPS[:2] + [STEPS[2].replace("f1ab3ee183c9550f", "0000000000000000"), STEPS[3]]
+    failure = tm.first_failure(*peers(tmp_path, HEAD + STEPS, HEAD + bad), 4, {"host": 0, "client": 0})
+    assert failure.startswith("step 3, both, checksums differ") and "0000000000000000" in failure
+
+
+def test_the_11_15_handshake_timeout_is_step_1_on_the_side_that_stopped(tmp_path):
+    host = HEAD[:2] + ["STOP MP handshake timeout"]
+    client = HEAD[:1] + ["STOP MP peer disconnected"]
+    failure = tm.first_failure(*peers(tmp_path, host, client), 9000, {"host": 3, "client": 3})
+    assert failure == "step 1, client, STOP MP peer disconnected"
+
+
+def test_a_stop_after_equal_steps_names_the_next_step(tmp_path):
+    failure = tm.first_failure(*peers(tmp_path, HEAD + STEPS, HEAD + STEPS[:2] + ["STOP MP peer stalled"]), 9000, {"host": 0, "client": 3})
+    assert failure == "step 3, client, STOP MP peer stalled"
+
+
+def test_no_listening_host_and_missing_trace(tmp_path):
+    assert tm.first_failure(*peers(tmp_path, HEAD[:1], HEAD), 4, {}).startswith("listen, host, never LISTENING")
+    other = tmp_path / "second"
+    other.mkdir()
+    failure = tm.first_failure(*peers(other, HEAD + STEPS, None, client_err="boot\n[MP] matching local model and animation assets required\n"), 4, {})
+    assert failure == "start, client, no session.trace; last stderr line: [MP] matching local model and animation assets required"
+
+
+def test_a_short_trace_or_bad_exit_code_is_a_failure(tmp_path):
+    assert tm.first_failure(*peers(tmp_path, HEAD + STEPS, HEAD + STEPS[:3]), 4, {}).startswith("step 4, client, trace ends at step 3")
+    other = tmp_path / "second"
+    other.mkdir()
+    assert tm.first_failure(*peers(other, HEAD + STEPS, HEAD + STEPS, host_err="x\nlast\n"), 4, {"host": 1, "client": 0}) == "exit, host, rc=1; last stderr line: last"
+
+
+def test_options_values_read_the_cfg_rows():
+    text = "FITini\n[Options]\nl Difficulty = 1\nb UnlimitedAmmo = TRUE\n"
+    assert tm.options_values(text) == {"Difficulty": "1", "UnlimitedAmmo": "TRUE"}
+    assert tm.options_values("") == {"Difficulty": "missing", "UnlimitedAmmo": "missing"}
+
+
+@pytest.mark.parametrize("failure, last", [(None, "9000 equal steps"), ("step 3, client, STOP MP peer stalled", "FIRST FAILURE: step 3, client, STOP MP peer stalled")])
+def test_the_log_carries_the_machine_facts_and_one_verdict(failure, last):
+    facts = dict(run=2, exe_pc="ab" * 32, exe_laptop="ab" * 32, cpu_pc="AMD Ryzen 9 5900XT", cpu_laptop="Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz",
+                 options_pc={"Difficulty": "1", "UnlimitedAmmo": "TRUE"}, options_laptop={"Difficulty": "2", "UnlimitedAmmo": "FALSE"},
+                 rc_host=0, rc_client=0, compare="PASS")
+    text = tm.render_log(facts, failure, 9000)
+    assert "exe SHA laptop " + "ab" * 32 in text and "i7-7700HQ" in text
+    assert "options.cfg laptop Difficulty=2 UnlimitedAmmo=FALSE" in text and "exit codes host=0 client=0" in text
+    assert [line for line in text.splitlines() if "equal steps" in line or line.startswith("FIRST FAILURE")] == [last]
+
+
+def test_the_job_runs_the_lane_driver_as_host_with_the_private_lease_env():
+    job = tm.job_spec("192.168.68.81:23460", 9000, 2400, True)
+    assert job["argv"][1:6] == ["{ROOT}/mp-proof/scripts/run_mp_loopback_proof.py", "--install", "{ROOT}", "--role", "host"]
+    assert "--wall-clock" in job["argv"] and job["env"]["MC2_HOST_LEASE_PATH"].startswith("C:/mc2farm")

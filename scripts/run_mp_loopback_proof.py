@@ -306,7 +306,7 @@ def arguments(argv=None, *, combat_ticks=18000, lobby_ticks=18000):
     args.client_install = (args.client_install or args.install).resolve()
     if args.lobby and (args.role != "both" or args.render != "both" or not ip.is_loopback or args.port != 23460):
         ap.error("lobby proof requires --role both --render both and loopback port 23460")
-    if args.role != "both" and (args.loss or args.latency or args.stall_ms or args.kill_peer or args.wall_clock):
+    if args.role != "both" and (args.loss or args.latency or args.stall_ms or args.kill_peer):
         ap.error("single-role mode requires direct transport without pair fault/pacing controls")
     if args.role == "both" and not args.compare_only and not ip.is_loopback and args.install == args.client_install:
         ap.error("LAN proof requires two isolated installs")
@@ -327,7 +327,7 @@ def run_role(args, out):
             deploy_lease.acquire_lease(str(args.install), intended_test="mp LAN role proof")
             logs.callback(deploy_lease.release_lease, str(args.install))
             proc = peer_start(str(args.install), str(peer), slot, args.port, args.ticks,
-                              args.timeout, args.render != "none", logs, args.address, args.combat, roster=args.roster)
+                              args.timeout, args.render != "none", logs, args.address, args.combat, args.wall_clock, roster=args.roster)
             rc = proc.wait(timeout=args.timeout)
             if rc != (3 if args.force_desync else 0):
                 raise ValueError(f"role exited {rc}; see peer logs")
@@ -539,7 +539,7 @@ def main() -> int:
     if args.compare_only:
         try:
             runs = [dict(result="PASS", **compare_traces(args.out / "session/host", args.out / "session/client",
-                         args.ticks, args.force_desync, args.combat, roster=args.roster))]
+                         args.ticks, args.force_desync, args.combat, 12 if args.wall_clock else 2, roster=args.roster))]
         except (ValueError, OSError) as error:
             runs = [dict(result="FAIL", error=str(error))]
     elif args.role != "both":

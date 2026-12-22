@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Two-machine co-op proof: the laptop hosts through the farm runner, this PC joins; one log names the first failure.
+
+  py -3 scripts/run_mp_two_machines.py --install <PC lane install> --exe build64-ninja/mc2.exe --out <proofs>/two-pc
+      [--ticks 9000] [--wall-clock] [--runs 2] [--remove-firewall-rule]
+
+The laptop hosts because a host needs an inbound firewall rule and this PC gets none. The rule on the laptop
+(FIREWALL_RULE, UDP to the port from this PC only) is checked, never added here; --remove-firewall-rule deletes it
+after the last run and the log shows that it is gone. Both games are headless and below normal priority.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+
+SCRIPTS = Path(__file__).resolve().parent
+REPO = SCRIPTS.parent
+sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(REPO / "tools" / "farm"))
+import console_child  # noqa: E402
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
+
+FARM = REPO / "tools" / "farm" / "host.py"
+FARM_ROOT = "C:/mc2farm"
+LAPTOP_PYTHON = "C:/Users/Kaitlyn/AppData/Local/Python/bin/python.exe"  # the farm user's interpreter (host.py remote_python)
+FIREWALL_RULE = "mc2-mp-test-1222"
+WHOSE_MC2 = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops") / "whose_mc2.py"  # drive-path: ok the ops checkout
+OPTIONS = ("Difficulty", "UnlimitedAmmo")
+# The proof driver and what it imports; the laptop's own harness copy is older than this branch.
+DELTA_FILES = ("run_mp_loopback_proof.py", "console_child.py", "proc.py")
+
+
+def read_hashes(path: Path) -> dict[int, tuple[str, ...]]:
+    rows = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            fields = line.split()
+            if fields[:1] == ["H"] and len(fields) == 7:
+                rows[int(fields[1])] = tuple(fields[2:])
+    return rows
+
+
+def last_line(path: Path, needle=lambda line: True) -> str:
+    if not path.exists():
+        return "(no file)"
+    lines = [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip() and needle(line)]
+    return lines[-1] if lines else "(empty)"
+
+
+def first_failure(host: Path, client: Path, ticks: int, rcs: dict) -> str | None:
+    """The first thing that went wrong across both peers, as 'step, side, exact line'; None for `ticks` equal steps."""
+    sides = {"host": host, "client": client}
+    for side, peer in sides.items():
+        if not (peer / "session.trace").exists():
+            return f"start, {side}, no session.trace; last stderr line: {last_line(peer / 'stderr.log')}"
+    traces = {side: (peer / "session.trace").read_text(encoding="utf-8", errors="replace").splitlines() for side, peer in sides.items()}
+    if "LISTENING" not in traces["host"]:
+        return f"listen, host, never LISTENING; last trace line: {last_line(host / 'session.trace')}"
+    hashes = {side: read_hashes(peer / "session.trace") for side, peer in sides.items()}
+    stops = []
+    for side, lines in traces.items():
+        step = 0
+        for line in lines:
+            if line.startswith("H "):
+                step = int(line.split()[1])
+            elif line.startswith(("STOP ", "[MP_DESYNC]")):
+                stops.append((step + 1, side, line.strip()))
+                break
+    common = min(len(hashes["host"]), len(hashes["client"]))
+    for step in range(1, common + 1):
+        if hashes["host"].get(step) != hashes["client"].get(step):
+            if stops and stops[0][0] <= step:
+                break
+            return (f"step {step}, both, checksums differ: host={' '.join(hashes['host'].get(step, ('missing',)))} "
+                    f"client={' '.join(hashes['client'].get(step, ('missing',)))}")
+    if stops:
+        step, side, line = min(stops)
+        return f"step {step}, {side}, {line}"
+    for side in sides:
+        if len(hashes[side]) < ticks:
+            step = len(hashes[side]) + 1
+            return f"step {step}, {side}, trace ends at step {step - 1}; last stderr line: {last_line(sides[side] / 'stderr.log')}"
+    for side, rc in rcs.items():
+        if rc != 0:
+            return f"exit, {side}, rc={rc}; last stderr line: {last_line(sides[side] / 'stderr.log')}"
+    return None
+
+
+def options_values(text: str) -> dict:
+    found = dict.fromkeys(OPTIONS, "missing")
+    for line in text.splitlines():
+        match = re.match(r"\s*\w+\s+(\w+)\s*=\s*(\S+)", line)
+        if match and match.group(1) in found:
+            found[match.group(1)] = match.group(2)
+    return found
+
+
+def render_log(facts: dict, failure: str | None, ticks: int) -> str:
+    """The one-page log of one run."""
+    lines = [f"MC2 two-machine co-op proof, run {facts.get('run', 1)} ({facts.get('clock', 'fixed step')}), {facts.get('started', '')}",
+             f"endpoint {facts.get('endpoint')} host=laptop job {facts.get('job_id')}, client=PC",
+             f"exe SHA PC     {facts.get('exe_pc')}", f"exe SHA laptop {facts.get('exe_laptop')}",
+             f"CPU PC     {facts.get('cpu_pc')}", f"CPU laptop {facts.get('cpu_laptop')}"]
+    for side in ("pc", "laptop"):
+        values = facts.get(f"options_{side}") or {}
+        lines.append(f"options.cfg {side:<6} " + " ".join(f"{key}={values.get(key, 'unread')}" for key in OPTIONS))
+    lines += [f"firewall rule {FIREWALL_RULE}: {facts.get('firewall', 'unchecked')}; laptop network {facts.get('network', 'unchecked')}",
+              f"exit codes host={facts.get('rc_host')} client={facts.get('rc_client')}; farm job rc={facts.get('rc_job')}",
+              f"steps host={facts.get('steps_host')} client={facts.get('steps_client')}; client {facts.get('rate', 'n/a')} steps/s over "
+              f"{facts.get('trace_seconds', 'n/a')} s; run wall {facts.get('wall_seconds')} s",
+              f"compare-only: {facts.get('compare', 'NOT RUN')}"]
+    lines.append(f"FIRST FAILURE: {failure}" if failure else f"{ticks} equal steps")
+    lines += [f"note: {note}" for note in facts.get("notes", [])]
+    return "\n".join(lines) + "\n"
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class Laptop:
+    def __init__(self, host: str | None):
+        import host as farm  # tools/farm/host.py: the one SSH wrapper
+        self.farm = farm
+        self.args = SimpleNamespace(host=host or os.environ.get("MC2_LAPTOP_HOST") or "Kaitlyn@192.168.68.81",
+                                    key=Path(os.environ.get("HOME", str(Path.home()))) / ".ssh/mc2farm_ed25519")
+
+    def ps(self, script: str) -> str:
+        return self.farm.remote(self.args, script).strip()
+
+    def cli(self, *argv, timeout=None) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(FARM), "--host", self.args.host, *map(str, argv)], text=True,
+                              capture_output=True, timeout=timeout, **console_child.child_kwargs(redirected=True))
+
+
+def firewall_state(laptop: Laptop) -> tuple[str, str]:
+    rule = laptop.ps(f"netsh advfirewall firewall show rule name={FIREWALL_RULE} verbose | Out-String")
+    network = laptop.ps("(Get-NetConnectionProfile | ForEach-Object { \"$($_.InterfaceAlias)=$($_.NetworkCategory)\" }) -join ','")
+    if "No rules match" in rule or FIREWALL_RULE not in rule:
+        return "absent", network
+    fields = dict(re.findall(r"^(Enabled|Direction|Profiles|RemoteIP|Protocol|LocalPort|Action):\s*(\S+)", rule, re.M))
+    return " ".join(f"{key}={value}" for key, value in fields.items()), network
+
+
+def build_delta(scratch: Path) -> Path:
+    delta = scratch / "delta"
+    target = delta / "mp-proof" / "scripts"
+    target.mkdir(parents=True)
+    for name in DELTA_FILES:
+        shutil.copy2(SCRIPTS / name, target / name)
+    shutil.copytree(SCRIPTS / "smoke_lib", target / "smoke_lib", ignore=shutil.ignore_patterns("__pycache__", "tests"))
+    model = delta / "mp-proof" / "tools" / "repo_intel"
+    model.mkdir(parents=True)
+    shutil.copy2(REPO / "tools" / "repo_intel" / "lane_model.py", model / "lane_model.py")
+    return delta
+
+
+def job_spec(endpoint: str, ticks: int, timeout: int, wall_clock: bool) -> dict:
+    env = json.loads((REPO / "tools" / "farm" / "mod-smoke.json").read_text(encoding="utf-8"))["env"]  # private lease paths
+    argv = [LAPTOP_PYTHON, "{ROOT}/mp-proof/scripts/run_mp_loopback_proof.py", "--install", "{ROOT}", "--role", "host",
+            "--endpoint", endpoint, "--ticks", str(ticks), "--timeout", str(timeout), "--out", "{RESULT}/mp"]
+    return dict(argv=argv + (["--wall-clock"] if wall_clock else []), cwd="{ROOT}", timeout=min(7200, timeout + 600), env=env)
+
+
+def wait_listening(laptop: Laptop, job_id: str, queue_s: float, listen_s: float) -> str:
+    """LISTENING, DONE (the job ended first), QUEUE_TIMEOUT (cancelled unclaimed) or LISTEN_TIMEOUT."""
+    trace = f"{FARM_ROOT}/results/{job_id}/mp/session/host/session.trace"
+    probe = (f"if (Test-Path {FARM_ROOT}/results/{job_id}/result.json) {{ 'DONE' }} "
+             f"elseif ((Test-Path {trace}) -and (Select-String -Quiet -SimpleMatch -Pattern LISTENING -LiteralPath {trace})) {{ 'LISTENING' }} "
+             f"elseif (Test-Path {FARM_ROOT}/jobs/{job_id}.running) {{ 'RUNNING' }} else {{ 'QUEUED' }}")
+    started, claimed = time.monotonic(), None
+    while True:
+        state = laptop.ps(probe).splitlines()[-1]
+        now = time.monotonic()
+        if state in ("LISTENING", "DONE"):
+            return state
+        if state == "RUNNING" and claimed is None:
+            claimed = now
+        if claimed is None and now - started > queue_s:
+            # host.py wait cancels only a still-unclaimed job.
+            if "queue_timeout" in laptop.cli("wait", job_id, "--timeout", "5", "--queue-timeout", "0").stdout:
+                return "QUEUE_TIMEOUT"
+            claimed = now
+        if claimed is not None and now - claimed > listen_s:
+            return "LISTEN_TIMEOUT"
+        time.sleep(3)
+
+
+def laptop_facts(laptop: Laptop, job_id: str) -> dict:
+    work = f"{FARM_ROOT}/work/{job_id}"
+    text = laptop.ps(f"(Get-FileHash -Algorithm SHA256 {work}/mc2.exe).Hash; '---'; "
+                     f"(Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name); '---'; "
+                     f"Get-Content -Raw {work}/options.cfg")
+    sha, cpu, options = (text.split("---", 2) + ["", ""])[:3]
+    return dict(exe_laptop=sha.strip().lower(), cpu_laptop=cpu.strip(), options_laptop=options_values(options))
+
+
+def pc_cpu() -> str:
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Processor | Select-Object -First 1).Name"],
+                         text=True, capture_output=True, **console_child.child_kwargs(redirected=True)).stdout
+    return out.strip() or "unknown"
+
+
+def exit_rc(peer: Path):
+    try:
+        return json.loads((peer / "exit.json").read_text(encoding="utf-8"))["rc"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def one_run(args, laptop: Laptop, delta: Path, job_file: Path, run: int, run_dir: Path) -> tuple[str | None, dict]:
+    facts = dict(run=run, clock="normal clock" if args.wall_clock else "fixed step", endpoint=args.endpoint,
+                 started=time.strftime("%Y-%m-%d %H:%M:%S"), exe_pc=sha256(args.install / "mc2.exe"), cpu_pc=pc_cpu(),
+                 options_pc=options_values((args.install / "options.cfg").read_text(encoding="utf-8", errors="replace")), notes=[])
+    facts["firewall"], facts["network"] = firewall_state(laptop)
+    if facts["firewall"] == "absent" or "Public" not in facts["network"]:
+        return "preflight, host, firewall rule absent or laptop network not Public", facts
+    whose = subprocess.run([sys.executable, str(WHOSE_MC2)], text=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+    if whose.returncode == 3:
+        return "preflight, client, owner game running on this PC (whose_mc2 exit 3)", facts
+    started = time.monotonic()
+    submitted = laptop.cli("submit", "--exe", args.exe, "--data-delta", delta, job_file)
+    if submitted.returncode:
+        return f"submit, host, {(submitted.stderr.strip().splitlines() or ['no output'])[-1]}", facts
+    job_id = facts["job_id"] = submitted.stdout.strip().splitlines()[-1]
+    state = wait_listening(laptop, job_id, args.queue_wait, args.listen_wait)
+    failure = None
+    client = run_dir / "pc" / "session" / "client"
+    if state == "LISTENING":
+        facts.update(laptop_facts(laptop, job_id))
+        log = (run_dir / "pc-launcher.log").open("w", encoding="utf-8")
+        proc = subprocess.Popen([sys.executable, str(SCRIPTS / "run_mp_loopback_proof.py"), "--install", str(args.install), "--role", "join",
+                                 "--endpoint", args.endpoint, "--ticks", str(args.ticks), "--timeout", str(args.timeout),
+                                 "--out", str(run_dir / "pc")] + (["--wall-clock"] if args.wall_clock else []),
+                                stdout=log, stderr=subprocess.STDOUT, **console_child.child_kwargs(redirected=True))
+        progress = []
+        while proc.poll() is None:
+            steps = read_hashes(client / "session.trace")
+            if steps:
+                progress.append((max(steps), time.monotonic()))
+            time.sleep(1)
+        log.close()
+        if len(progress) > 1 and progress[-1][1] > progress[0][1]:
+            (s0, t0), (s1, t1) = progress[0], progress[-1]
+            facts.update(rate=round((s1 - s0) / (t1 - t0), 2), trace_seconds=round(t1 - t0, 1))
+    else:
+        failure = {"DONE": "listen, host, the farm job ended before LISTENING",
+                   "QUEUE_TIMEOUT": f"queue, host, no farm turn within {args.queue_wait:.0f} s (job cancelled)",
+                   "LISTEN_TIMEOUT": f"listen, host, no LISTENING within {args.listen_wait:.0f} s of the job start"}[state]
+    if state == "QUEUE_TIMEOUT":
+        return failure, facts
+    waited = laptop.cli("wait", job_id, "--timeout", str(args.timeout + 900))
+    try:
+        facts["rc_job"] = json.loads(waited.stdout[waited.stdout.index("{"):]).get("returncode")
+    except ValueError:
+        facts["rc_job"] = None
+        facts["notes"].append("farm wait: " + ((waited.stdout + waited.stderr).strip().splitlines() or ["no output"])[-1])
+    fetched = laptop.cli("fetch", job_id, run_dir / "laptop")
+    if fetched.returncode:
+        facts["notes"].append("farm fetch failed: " + fetched.stderr.strip()[-300:])
+    facts["wall_seconds"] = round(time.monotonic() - started, 1)
+    host = run_dir / "laptop" / job_id / "mp" / "session" / "host"
+    for side, source in (("host", host), ("client", client)):
+        if source.exists():
+            shutil.copytree(source, run_dir / "session" / side, dirs_exist_ok=True)
+    facts.update(rc_host=exit_rc(host), rc_client=exit_rc(client), steps_host=len(read_hashes(host / "session.trace")),
+                 steps_client=len(read_hashes(client / "session.trace")))
+    if failure is None:
+        failure = first_failure(run_dir / "session" / "host", run_dir / "session" / "client", args.ticks,
+                                {"host": facts["rc_host"], "client": facts["rc_client"]})
+    if (run_dir / "session" / "host").exists() and (run_dir / "session" / "client").exists():
+        compared = subprocess.run([sys.executable, str(SCRIPTS / "run_mp_loopback_proof.py"), "--install", str(args.install), "--compare-only",
+                                   "--ticks", str(args.ticks), "--out", str(run_dir)] + (["--wall-clock"] if args.wall_clock else []),
+                                  text=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+        try:
+            verdict = json.loads(compared.stdout.strip().splitlines()[-1])
+            facts["compare"] = verdict["result"] + ("" if verdict["result"] == "PASS" else ": " + verdict["runs"][0].get("error", ""))
+        except (ValueError, IndexError, KeyError):
+            facts["compare"] = f"rc={compared.returncode} {compared.stderr.strip()[-300:]}"
+        if failure is None and not facts["compare"].startswith("PASS"):
+            failure = f"compare, both, {facts['compare']}"
+    if failure is None and facts["exe_pc"] != facts.get("exe_laptop"):
+        failure = "preflight, both, the exe SHA differs between the machines"
+    return failure, facts
+
+
+def parser():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--install", required=True, type=Path, help="this PC's lane install (the joining peer)")
+    ap.add_argument("--exe", required=True, type=Path, help="build-tree mc2.exe the farm sends; must equal the install's exe")
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--endpoint", default="192.168.68.81:23460", help="the laptop's numeric IPv4:port")
+    ap.add_argument("--laptop", help="ssh user@host (default MC2_LAPTOP_HOST)")
+    ap.add_argument("--ticks", type=int, default=9000)
+    ap.add_argument("--timeout", type=int, default=2400, help="wall seconds per peer")
+    ap.add_argument("--wall-clock", action="store_true", help="normal clock: --ticks / 30 real seconds")
+    ap.add_argument("--runs", type=int, default=1)
+    ap.add_argument("--queue-wait", type=float, default=1200, help="seconds to wait for a farm turn")
+    ap.add_argument("--listen-wait", type=float, default=600, help="seconds from the job start to LISTENING")
+    ap.add_argument("--remove-firewall-rule", action="store_true", help=f"delete {FIREWALL_RULE} on the laptop after the last run")
+    return ap
+
+
+def main(argv=None) -> int:
+    args = parser().parse_args(argv)
+    args.install, args.out, args.exe = args.install.resolve(), args.out.resolve(), args.exe.resolve()
+    if sha256(args.exe) != sha256(args.install / "mc2.exe"):
+        print("run_mp_two_machines: --exe differs from the install's mc2.exe; deploy first", file=sys.stderr)
+        return 2
+    args.out.mkdir(parents=True, exist_ok=False)
+    laptop = Laptop(args.laptop)
+    scratch = Path(tempfile.mkdtemp(prefix="mp-two-machines-", dir=SCRATCH_ROOT))
+    report, failures = [], []
+    try:
+        delta = build_delta(scratch)
+        job_file = scratch / "job.json"
+        job_file.write_text(json.dumps(job_spec(args.endpoint, args.ticks, args.timeout, args.wall_clock), indent=2), encoding="utf-8")
+        for run in range(1, args.runs + 1):
+            run_dir = args.out / f"run{run}"
+            run_dir.mkdir()
+            failure, facts = one_run(args, laptop, delta, job_file, run, run_dir)
+            (run_dir / "facts.json").write_text(json.dumps(facts, indent=2), encoding="utf-8")
+            report.append(render_log(facts, failure, args.ticks))
+            failures.append(failure)
+            (args.out / "LOG.txt").write_text("\n".join(report), encoding="utf-8")
+            if failure:
+                break
+    finally:
+        if args.remove_firewall_rule:
+            deleted = laptop.ps(f"netsh advfirewall firewall delete rule name={FIREWALL_RULE} | Out-String")
+            state, _ = firewall_state(laptop)
+            report.append(f"firewall rule {FIREWALL_RULE} delete: {' '.join(deleted.split())}; now: {state}\n")
+            (args.out / "LOG.txt").write_text("\n".join(report), encoding="utf-8")
+        shutil.rmtree(scratch, ignore_errors=True)
+    print("".join(report))
+    return 0 if failures and not any(failures) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

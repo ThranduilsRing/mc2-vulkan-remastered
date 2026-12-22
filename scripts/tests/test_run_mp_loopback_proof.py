@@ -56,5 +56,19 @@ def test_a_rendered_role_takes_the_card_before_its_folder(tmp_path, monkeypatch,
     monkeypatch.setattr(lp.host_lease, "release", lambda: did.append("card back"))
     monkeypatch.setattr(lp.deploy_lease, "acquire_lease", lambda *a, **k: did.append("folder"))
     monkeypatch.setattr(lp.deploy_lease, "release_lease", lambda *a: did.append("folder back"))
-    args = SimpleNamespace(role="host", render=render, install=tmp_path, ticks=64, force_desync=0, combat=False, roster=0, port=23460, timeout=5, address="127.0.0.1")
+    args = SimpleNamespace(role="host", render=render, install=tmp_path, ticks=64, force_desync=0, combat=False, wall_clock=False, roster=0, port=23460, timeout=5, address="127.0.0.1")
     assert lp.run_role(args, tmp_path / "out")["result"] == "PASS" and did == want
+
+
+@pytest.mark.parametrize("role", ["host", "join"])
+def test_a_single_role_may_run_at_the_normal_clock(tmp_path, role):
+    """The two-machine proof's second run: each machine runs one role at the normal clock."""
+    args = lp.arguments(["--install", str(tmp_path), "--out", str(tmp_path / "o"), "--role", role, "--wall-clock",
+                         "--ticks", "9000", "--endpoint", "192.168.68.81:23460"])
+    assert args.wall_clock and args.role == role
+
+
+def test_a_single_role_still_refuses_pair_faults(tmp_path):
+    with pytest.raises(SystemExit):
+        lp.arguments(["--install", str(tmp_path), "--out", str(tmp_path / "o"), "--role", "join", "--loss", "5",
+                      "--endpoint", "192.168.68.81:23460"])
