@@ -46,6 +46,22 @@ def test_tokens_are_shared_and_released(tmp_path, monkeypatch):
             assert len(partial) == 3
 
 
+def test_a_queued_request_is_announced_even_when_its_deadline_passes_before_the_first_look(tmp_path):
+    """merge-1222-050239: on a busy PC 0.05 s were over before the first deadline check, so on_wait never ran and the merge went red."""
+    d = str(tmp_path)
+    now = [0.0]
+
+    def clock():   # every look at the clock is 10 s later: the deadline is past at the first check
+        now[0] += 10.0
+        return now[0]
+
+    waits = []
+    with build_tokens.acquire(3, total=4, directory=d):
+        late = build_tokens.acquire(3, total=4, directory=d, timeout_s=0.05, on_wait=waits.append, clock=clock,
+                                    sleep=lambda _: pytest.fail("a request past its deadline must not sleep"))
+    assert len(late) == 0 and waits == [4]
+
+
 def test_ninja_pool_keeps_one_ticket_and_requested_width(monkeypatch):
     import ninja_build
 
@@ -105,7 +121,7 @@ def test_full_width_wait_then_partial_start(tmp_path):
     with build_tokens.acquire(3, total=6, directory=d):
         patient = build_tokens.acquire(6, total=6, directory=d, timeout_s=0.2, poll_s=0.02, full_wait_s=60)
         assert len(patient) == 0   # still inside its full-width allowance
-        waited = build_tokens.acquire(6, total=6, directory=d, timeout_s=5, poll_s=0.02, full_wait_s=0.1)
+        waited = build_tokens.acquire(6, total=6, directory=d, timeout_s=60, poll_s=0.02, full_wait_s=0.1)
         try:
             assert len(waited) == 3   # allowance over: start with what is free
         finally:
@@ -126,9 +142,9 @@ def test_backfill_passes_a_blocked_head_until_the_head_is_old(tmp_path):
     d = str(tmp_path)
     blocker = build_tokens.acquire(4, total=6, directory=d)
     head = []
-    thread = _background(d, 6, head, full_wait_s=60)   # the head needs everything and will not settle for less yet
+    thread = _background(d, 6, head, full_wait_s=600)   # the head needs everything and will not settle for less yet
     try:
-        with build_tokens.acquire(2, total=6, directory=d, timeout_s=10, poll_s=0.02) as small:
+        with build_tokens.acquire(2, total=6, directory=d, timeout_s=50, poll_s=0.02) as small:
             assert len(small) == 2   # backfilled behind the blocked head
         # An aged head blocks every backfill: it cannot starve.
         late = build_tokens.acquire(2, total=6, directory=d, timeout_s=0.2, poll_s=0.02, backfill_age_s=0)
@@ -382,9 +398,9 @@ def test_three_waiters_admitted_in_ticket_order(queued_builds):
     blocker.close()
     for index, (process, admitted, release) in enumerate(children):
         assert admitted.wait(60)
-        assert results[index].get(timeout=5) == index
+        assert results[index].get(timeout=60) == index
         release.set()
-        process.join(5)
+        process.join(60)
         assert process.exitcode == 0
 
 
@@ -398,7 +414,7 @@ def test_owners_jump_lane_waiters_in_fifo_order(queued_builds, tmp_path):
     for index in (1, 2, 0):
         _, admitted, release = children[index]
         assert admitted.wait(60)
-        assert results[index].get(timeout=5) == index
+        assert results[index].get(timeout=60) == index
         release.set()
 
 
@@ -413,15 +429,15 @@ def test_killed_waiter_is_skipped(queued_builds):
     blocker, children, results = queued_builds
     dead = children[0][0]
     dead.terminate()
-    dead.join(5)
+    dead.join(60)
     assert not dead.is_alive()
     blocker.close()
     for index in (1, 2):
         process, admitted, release = children[index]
         assert admitted.wait(60)
-        assert results[index].get(timeout=5) == index
+        assert results[index].get(timeout=60) == index
         release.set()
-        process.join(5)
+        process.join(60)
         assert process.exitcode == 0
 
 
@@ -430,16 +446,16 @@ def test_killed_holder_releases_tokens_and_ticket(queued_builds):
     blocker.close()
     process, admitted, _ = children[0]
     assert admitted.wait(60)
-    assert results[0].get(timeout=5) == 0
+    assert results[0].get(timeout=60) == 0
     process.terminate()
-    process.join(5)
+    process.join(60)
     assert not process.is_alive()
     for index in (1, 2):
         process, admitted, release = children[index]
         assert admitted.wait(60)
-        assert results[index].get(timeout=5) == index
+        assert results[index].get(timeout=60) == index
         release.set()
-        process.join(5)
+        process.join(60)
         assert process.exitcode == 0
 
 
@@ -529,8 +545,9 @@ def test_merge_reserve_caps_lane_builds_and_a_merge_starts_at_once(tmp_path, mon
             with build_tokens.acquire(2, total=12, directory=d, timeout_s=0.05, poll_s=0.01) as third:
                 assert len(third) == 0                            # six tokens are free, but they are the merge reserve
             monkeypatch.setenv("MC2_BOX_MERGE", "1")
-            with build_tokens.acquire(12, total=12, directory=d, poll_s=0.01, timeout_s=1) as merge:
-                assert len(merge) == 6 and merge.waited_s < 0.5  # at once, no full-width wait
+            with build_tokens.acquire(12, total=12, directory=d, timeout_s=60,
+                                      sleep=lambda _: pytest.fail("a merge build must start at the first look")) as merge:
+                assert len(merge) == 6                            # at once, no full-width wait
     monkeypatch.delenv("MC2_BOX_MERGE")
     with build_tokens.acquire(12, total=12, directory=d, full_wait_s=0) as wide_lane:
         assert len(wide_lane) == 6                                # a lane's -j is clamped to the lane share
