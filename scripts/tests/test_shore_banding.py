@@ -2,6 +2,7 @@
 
 Concentric light/dark rings around an island show as repeated reversals of the profile. MC2_SHORE_BANDING_PNG names a
 capture and MC2_SHORE_BANDING_LINE its profile "x0,y0,x1,y1" (water end first); without them only the detector is tested.
+MC2_SHORE_BANDING_WIDTH averages each point over that many pixels along the shore: ripples cancel, lines parallel to the shore stay.
 """
 import os
 
@@ -23,6 +24,28 @@ def reversals(lum, prominence=12.0, smooth=3):
     return turns
 
 
+def profile(img, x0, y0, x1, y1, width=0):
+    n = max(abs(x1 - x0), abs(y1 - y0))
+    length = max(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5, 1.0)
+    ax, ay = -(y1 - y0) / length, (x1 - x0) / length   # along the shore
+    offsets = range(-(width // 2), width // 2 + 1, 3)
+    lum = []
+    for i in range(n + 1):
+        cx, cy = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n
+        v = [img.getpixel((min(max(round(cx + ax * k), 0), img.width - 1), min(max(round(cy + ay * k), 0), img.height - 1))) for k in offsets]
+        lum.append(sum(v) / len(v))
+    return lum
+
+
+def test_a_wide_profile_keeps_shore_lines_and_drops_ripples():
+    from PIL import Image
+    ripples, rings = Image.new("L", (90, 90)), Image.new("L", (90, 90))
+    ripples.putdata([80 + 40 * ((x * 7 + y * 5) % 11 < 5) for y in range(90) for x in range(90)])
+    rings.putdata([80 + 40 * (y // 12 % 2) for y in range(90) for x in range(90)])   # shore at the bottom, lines parallel to it
+    assert reversals(profile(ripples, 45, 5, 45, 85, 48), 5.0) <= 1
+    assert reversals(profile(rings, 45, 5, 45, 85, 48), 5.0) >= 3
+
+
 def test_detector_separates_rings_from_a_smooth_shore():
     smooth_shore = [40 + i for i in range(120)] + [160 - i // 2 for i in range(80)]  # water -> sand -> land
     rings = smooth_shore[:100] + [90] * 20 + [150] * 20 + [80] * 30
@@ -35,8 +58,7 @@ def test_capture_shore_profile_has_no_bands():
     from PIL import Image
     img = Image.open(os.environ["MC2_SHORE_BANDING_PNG"]).convert("L")
     x0, y0, x1, y1 = (int(v) for v in os.environ["MC2_SHORE_BANDING_LINE"].split(","))
-    n = max(abs(x1 - x0), abs(y1 - y0))
-    lum = [img.getpixel((round(x0 + (x1 - x0) * i / n), round(y0 + (y1 - y0) * i / n))) for i in range(n + 1)]
+    lum = profile(img, x0, y0, x1, y1, int(os.environ.get("MC2_SHORE_BANDING_WIDTH", "0")))
     prominence = float(os.environ.get("MC2_SHORE_BANDING_PROMINENCE", "12"))   # WATER-MOTION-S1 proof runs it at 5
     limit = int(os.environ.get("MC2_SHORE_BANDING_MAX", "1"))
     assert reversals(lum, prominence) <= limit, f"shore profile bands: {reversals(lum, prominence)} reversals at prominence {prominence}"
