@@ -8,6 +8,11 @@
 #include "gos_static_prop_registry.h"
 #include "mc2fmt.h"
 #include "Gates/render_options.h"
+#include "utils/colour_grade.h"
+#include <bit>
+
+extern bool g_terrainBiomeActive;   // mclib/terrain_init.cpp
+extern float gos_GetTerrainTintStrengthScale();
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -24,7 +29,7 @@ struct ReflectBake : mc2vk::IslandState {
     mc2::waterplanar::BakePlan plan{};
     float span = 0, halfMap = 0, water = 0;
     bool ready = false;
-    std::array<uint64_t, 6> key{};
+    std::array<uint64_t, 7> key{};
     std::array<float, 18> light{};
     std::array<float, 3> bakedRgb{}, scale{1, 1, 1};
     uint64_t content = 0;
@@ -173,8 +178,9 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
     Mc2TerrainTier1Feed feed{};
     gos_terrain_lighting::VkProducerSnapshot lighting{};
     if (!mc2_terrain_tier1_get_load_feed(&feed) || !gos_terrain_lighting::GetVkProducerSnapshot(lighting)) return true;
-    const std::array<uint64_t, 6> key{GpuStaticPropRegistry::getRegistryGeneration(), feed.heightVersion,
-        feed.visualHeightVersion, feed.colormapVersion, feed.cementAtlasVersion, feed.cementVersion};
+    const std::array<uint64_t, 7> key{GpuStaticPropRegistry::getRegistryGeneration(), feed.heightVersion,
+        feed.visualHeightVersion, feed.colormapVersion, feed.cementAtlasVersion, feed.cementVersion,
+        static_cast<uint64_t>(std::bit_cast<uint32_t>(gos_GetTerrainTintStrengthScale() * colour_grade::effectiveTintScale(g_terrainBiomeActive)))};   // ColourGrade changes the ground colour the bake reflects
     std::array<float, 18> light{};
     for (int i = 0; i < 3; ++i) {
         light[i] = lighting.sunDir[i]; light[3+i] = static_cast<float>(lighting.lightRgb[i]);

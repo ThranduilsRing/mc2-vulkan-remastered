@@ -7,6 +7,7 @@
 #include <string>
 #include "terrain_internal.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/utils/colour_grade.h"
 #include "diagnostic_trace.h"
 #include "terrain_runtime.h"
 #include <cmath>
@@ -1294,6 +1295,7 @@ extern void gos_GetTerrainTintRock(float* r, float* g, float* b);
 extern void gos_GetTerrainTintGrass(float* r, float* g, float* b);
 extern void gos_GetTerrainTintDirt(float* r, float* g, float* b);
 extern float gos_GetTerrainTintStrengthScale();
+bool g_terrainBiomeActive = false;   // a biome was resolved for this mission: the ColourGrade tint scale does not apply
 static void applyTerrainBiome(FitIniFile* mission) {
 	static bool tintsApplied = false;
 	static float savedTints[10] = {};   // rock, grass, dirt RGB and strength scale live before the first biome
@@ -1302,6 +1304,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 	g_terrainBiomeArid = false;
 	g_terrainBiomeNoTalusBlocks = false;
 	g_terrainBiomeDetail2k = false;
+	g_terrainBiomeActive = false;
 	char set[64] = {};
 	FitIniFile biome;
 	std::string path;
@@ -1335,6 +1338,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 	gos_SetTerrainTintDirt(num("TintDirtR", 0.48f), num("TintDirtG", 0.42f), num("TintDirtB", 0.33f));
 	gos_SetTerrainTintStrengthScale(num("TintStrengthScale", 1.0f));
 	tintsApplied = true;
+	g_terrainBiomeActive = true;
 	g_terrainBiomeArid = num("Arid", 0.0f) > 0.5f;
 	g_terrainBiomeNoTalusBlocks = num("TalusBlocks", 1.0f) < 0.5f;
 	g_terrainBiomeDetail2k = num("DetailSize", 1024.0f) >= 2048.0f;
@@ -1396,6 +1400,7 @@ long Terrain::init( unsigned long verticesPerMapSide, PacketFile* pakFile, unsig
 	ZoneScopedN("Terrain::init"); MC2_LOAD_SCOPE("Terrain::init");
 	// Derived color never survives a mission switch. Source loaders below retain their provider order.
 	mc2terrain::setSurfaceMissionCook({});
+	colour_grade::reset();   // the grade is latched again by the first lighting publish of this mission
 	if (auto* fields = gos_TerrainFieldStore()) fields->clearSurfaceAsset();
 	initMapExtents(verticesPerMapSide, visibleVertices);
 	initTerrainHeap(percent, percentRange);

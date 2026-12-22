@@ -772,6 +772,7 @@ target_sources(mc2_tests PRIVATE
     test_job_system_harness.cpp
     test_los_kernel.cpp
     test_terrain_daylight_harness.cpp
+    test_colour_grade.cpp
     test_object_light_row_harness.cpp
     ${MC2_WORKTREE_ROOT}/mclib/render_contract.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/native_render_state.cpp
