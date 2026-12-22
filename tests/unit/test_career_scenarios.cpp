@@ -20,6 +20,7 @@
 #include "Gates/gate_name.h"
 #include "career_content.h"
 #include "career_roster.h"
+#include "career_contracts.h"
 #include "career_preview.h"
 #include "../../res/resource.h"
 #include "../../GameOS/gameos/utils/mc2log.h"
@@ -70,6 +71,7 @@ struct CareerScenarioHarness {
         for (auto& v : data().variants)
             if (v->isAvailable() && v->getChassis() && !v->getChassis()->isVehicle()) { data().addMechToInventory(v.get(), nullptr, 0); return; }
     }
+    static void emptyInventory() { data().inventory.clear(); }   // every deployed mech destroyed, no spare, no salvage
 };
 
 namespace {
@@ -719,4 +721,59 @@ TEST_CASE("S28 a running company's header shows its saved order, after a save an
     REQUIRE(startCompany(data, cr::Order::campaign, "Campaign Company").empty());
     quitAndLoad(data);
     CHECK(cr::previewLines()[1] == cr::previewDescription(cr::Order::campaign));
+}
+
+// S29..S31: a campaign company keeps its board after the opening is won, whatever it lost; the next mission plays logistics (the stock mech bay).
+namespace {
+void winOpening(LogisticsData& data) {
+    REQUIRE(startCompany(data, cr::Order::campaign).empty());
+    deployFirstOffer(data);
+    REQUIRE(data.getCurrentMission() == std::string(cr::openingMission));
+    missionEnd(data, true);
+    REQUIRE(settleContract(data).empty());
+    REQUIRE(cr::hasWon(data.career, cr::openingMission));
+}
+void checkNextContractLaunches(LogisticsData& data) {
+    cr::previewNotice().clear();
+    const auto offers = data.careerOffers();
+    REQUIRE_FALSE(offers.empty());
+    CHECK(std::none_of(offers.begin(), offers.end(), [](const cr::Contract& c) { return c.source.mission == cr::openingMission; }));
+    CHECK(refreshWindow().primary == "PICK");
+    CHECK(cr::previewPrimary(rules) == cr::Action::none);   // PICK freezes the contract
+    REQUIRE(data.career.phase == cr::Phase::ready);
+    CHECK(cr::previewPrimary(rules) == cr::Action::launch);  // LAUNCH is not refused for want of mechs
+    CHECK_FALSE(data.skipLogistics());                        // the mission opens the logistics screens, where a lance is bought
+}
+}
+
+TEST_CASE("S29 campaign order: a company that won the opening and lost every mech is still offered its next contract") {
+    SCENARIO_WORLD();
+    winOpening(data);
+    H::emptyInventory();
+    REQUIRE(H::inventorySize() == 0);
+    REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
+    CHECK(boardEntry(data));   // campaign order grants nothing and does not block
+    checkNextContractLaunches(data);
+}
+
+TEST_CASE("S30 campaign order: a company that won the opening with mechs but no pilot who can fly is still offered its next contract") {
+    SCENARIO_WORLD();
+    winOpening(data);
+    H::emptyInventory();
+    H::addSparePilotMech();
+    H::killAllPilots();
+    REQUIRE(H::inventorySize() == 1);
+    REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
+    checkNextContractLaunches(data);
+}
+
+TEST_CASE("S31 campaign order: before the opening is won an empty roster is offered the opening only") {
+    SCENARIO_WORLD();
+    REQUIRE(startCompany(data, cr::Order::campaign).empty());
+    H::addSparePilotMech();
+    H::killAllPilots();
+    REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
+    const auto offers = data.careerOffers();
+    REQUIRE_FALSE(offers.empty());
+    CHECK(std::all_of(offers.begin(), offers.end(), [](const cr::Contract& c) { return c.source.mission == cr::openingMission; }));
 }
