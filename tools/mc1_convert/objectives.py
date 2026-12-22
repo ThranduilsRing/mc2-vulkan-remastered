@@ -16,10 +16,16 @@ from .mission_src import Mc1Objective
 HOLD_FLAG = "mc1_script_hold"
 BOOLEAN_FLAG_IS_SET = 22
 _INT = re.compile(r"^\s*(\d+)\s*$")
+_NUM = re.compile(r"^\s*(-?\d+(?:\.\d*)?)\s*$")
 
 
 def static_markers(include_srcs: list[str], anchors: dict) -> dict[int, tuple[float, float]]:
-    """Objective index -> (x, y): the last setObjectivePos after a literal getTerrainObjectPartID wins."""
+    """Objective index -> (x, y): the last static setObjectivePos wins.
+
+    Two static forms: literal coordinates (setObjectivePos(0,4650.0,-2400.0,0.0), mission 2_1) and the
+    position of the last literal getTerrainObjectPartID. getObjectPosition of a literal unit id moves
+    with the unit, so it clears the anchor. Without a marker the objective shows nowhere on the map.
+    """
     markers: dict[int, tuple[float, float]] = {}
     for src in include_srcs:
         last = None
@@ -29,9 +35,16 @@ def static_markers(include_srcs: list[str], anchors: dict) -> dict[int, tuple[fl
                 m = [_INT.match(a) for a in call.args]
                 if all(m):
                     last = anchors.get((int(m[0].group(1)), int(m[1].group(1))))
-            elif low == "setobjectivepos" and call.args and last is not None:
+            elif low == "getobjectposition" and call.args and _INT.match(call.args[0]):
+                last = None
+            elif low == "setobjectivepos" and call.args:
                 idx = _INT.match(call.args[0])
-                if idx:
+                if not idx:
+                    continue
+                xy = [_NUM.match(a) for a in call.args[1:3]]
+                if len(xy) == 2 and all(xy):
+                    markers[int(idx.group(1))] = (float(xy[0].group(1)), float(xy[1].group(1)))
+                elif last is not None:
                     markers[int(idx.group(1))] = (last.x, last.y)
     return markers
 
