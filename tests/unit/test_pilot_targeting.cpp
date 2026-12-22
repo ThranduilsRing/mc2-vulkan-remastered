@@ -273,6 +273,12 @@ TEST_CASE("pilot missile aim: the HUD lock wins over the reticle lock; no lock, 
 	CHECK(missileAimSource(false, false, false) == MissileAim::None);        // no lock at all
 }
 
+TEST_CASE("pilot missile redirected to the HUD lock keeps no reticle hit section") {
+	CHECK(missileSectionApplies(true, true));     // reticle target is the one fired at
+	CHECK_FALSE(missileSectionApplies(true, false));   // HUD lock A, reticle on B: no forced hit on A
+	CHECK(missileSectionApplies(false, false));   // direct-fire weapons unchanged
+}
+
 TEST_CASE("pilot dead and disabled units drop off lock and map; close lock fallback") {
 	CHECK(liveContact(false, false));
 	CHECK_FALSE(liveContact(true, false));
