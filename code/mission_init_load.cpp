@@ -12,6 +12,8 @@
 // Mission: the second half of the Mission::init load sequence -- warriors and brains, movers and parts,
 // terrain objects, commanders, the HUD and the geometry finalize. The first half and the orchestrator are in mission_init.cpp.
 #include "mission_internal.h"
+#include "net/runtime.h"
+#include "../mclib/script_music.h"
 #include "missiongui.h"
 #include "mission_init_frame.h"
 #include "static_prop_prewarm.h"
@@ -908,6 +910,7 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 
 	LastTimeGetTime = 0xffffffff;
 	scenarioTime = 0.0;
+	if (mc2::net::active()) resetMatchScriptSounds();
 	MissionStartTime = 0;
 	runningTime = 0.0;
 	actualTime = 0.0;
