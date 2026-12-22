@@ -2216,7 +2216,9 @@ def main():
         # The game is gone, so the card goes to the next in line; only the report is left. --capture-bookmark starts a second game below.
         _holders = _smoke_stall.lease_holders() if _smoke_stall.is_stall(result.summary, result.killed_by_timeout) else ""
         if _launch:
-            _launch.note(game_start=result.spawned_at, game_exit=result.exited_at, log=str(artifact_dir))
+            _ready_ms = result.summary.mission_ready_ms     # on the game's own clock, which starts with the game; None = the mission never became ready
+            _launch.note(game_start=result.spawned_at, game_exit=result.exited_at, log=str(artifact_dir),
+                         ready=result.spawned_at + _ready_ms / 1000 if _ready_ms is not None and result.spawned_at else None)
             _launch_results.append((_launch, result))
         if _queue_on and not (args.headless or args.capture_bookmark):
             _free_card()
