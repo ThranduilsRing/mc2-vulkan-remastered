@@ -4,7 +4,7 @@
 A fully rebuilt game engine for MechCommander 2 playable on Windows 10, Windows 11, Linux, etc. The missions, campaigns and game rules are the same. I built off of Alariq's openGL port originally, but now have deleted most if not all openGL code, implemented a full Vulkan renderer, a GPU-driven frame, a modern C++23 code base, and a mod pipeline that runs the big community campaigns.
 This is a hobby/passion project, free of charge, and I am using it to learn about render engines. I am continually optimizing and building - I have implemented some of the latest Vulkan features.
 right now I am averaging about 1.5 ms CPU frame times, and am targeting under 1ms. GPU is right now around 3-6 ms at 4k on most missions. 
-multiplayer will be supported soon! (updated on Dec 2, 2026)
+Multiplayer is compiled out in the default build; release availability awaits validation.
 
 Some features I have added:
 fast weapons esp. PPCs (no bending PPCs), splash damage on soft targets from missiles (mostly infantry)
@@ -22,7 +22,7 @@ I started this as a remaster but really would like it to be the start of an "ope
 
 ![MechCommander 2 Remastered](docs/images/hero.png)
 
-**[Download the latest release](https://github.com/ThranduilsRing/mc2-opengl-remastered/releases/latest)**: a self-contained install. Run `mc2-launcher.exe`.
+**[Download the latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest)**: a self-contained install. Run `mc2.exe`.
 
 
 As of now (11/14/26) I am updating in real time. I will cut a release when I feel like the majority of the issues with the vulkan transition are worked out. If you build from source, you are getting latest cuts that may not be wholly stable. I am not a professional dev and have a day job. However, I care deeply about the game and will address any and all issues as they arise, though I request patience. 
@@ -64,7 +64,7 @@ Playing:
 
 - Windows 10 or 11, 64-bit
 - A GPU and current driver supporting Vulkan 1.2 with descriptor indexing, timeline semaphores, buffer device address, dynamic rendering and synchronization2. Unsupported devices fail at startup.
-- About 6 GB of disk space. See [RELEASE_README.md](release/RELEASE_README.md) for the release zip list and install steps.
+- Allow space for both the downloads and extracted game; the generated release install guide gives the sizes for each zip set. See [RELEASE_README.md](release/RELEASE_README.md) for the release zip list and install steps.
 
 Building:
 

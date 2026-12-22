@@ -27,7 +27,7 @@ identifies the exact source commit. Do not infer a version from an old install.
 |---|---|---|
 | `cmake/gen_build_fingerprint.py` → `build64/generated/build_fingerprint.h` | git SHA + dirty flag, embedded in the exe and printed as the `[BUILD_FINGERPRINT v1]` startup banner | automatic — but **commit before building**; a `-dirty` fingerprint is unattributable and `scripts/deploy_payload.py` warns on it |
 | Release lane / deploy folder name (e.g. `<releases-dir>/mc2-win64-v0.1.1`) and the `DEPLOY` env consumed by `scripts/build_release.sh` | the human-facing version string | create a new lane per release; point `DEPLOY` at it |
-| `CMakeLists.txt` project VERSION + GitHub Release tag/name | what users see | bump the project VERSION; tag `v<version>` |
+| `CMakeLists.txt` project VERSION + GitHub Release tag/name | what users see | bump the project VERSION; tag `vulkan-<version>` |
 
 Bump policy: patch (`v0.1.0` → `v0.1.1`) for fix rounds on the same feature
 set; minor for a new feature wave; `-rc1` suffixes for candidate lanes that
@@ -35,12 +35,12 @@ may still be respun.
 
 ## 2. Per-release changelog template
 
-Draft release notes as `.claude/RELEASE-NOTES-DRAFT-v<version>.md` while the
+Draft release notes as `.claude/RELEASE-NOTES-DRAFT-vulkan-<version>.md` while the
 merge wave is in flight, then finalize into the GitHub Release body. Use this
 shape:
 
 ```markdown
-# MC2 Remastered v<version> — release notes
+# MC2 Remastered vulkan-<version> — release notes
 
 ## Fixed GitHub issues
 - **#NN** — one line: symptom -> fix (note any opt-in gate + default).
@@ -74,7 +74,7 @@ release" — never listed as shipped until re-verified against the merged tree.
 2a. Capture a Tracy perf baseline for the release (see §3a below).
 3. Update release/RELEASE_README.md (version header, known-issues table) and finalize
    the changelog from the draft.
-4. Tag: git tag v<version> && push the tag (user-gated).
+4. Tag: git tag vulkan-<version> && push the tag (user-gated).
 5. Package: DEPLOY=<release lane> bash scripts/build_release.sh
    -> release_assets/mc2-base-ptN.zip (engine, gamedata, art, movies and paks,
    filled into the fewest parts under 1.95 GiB), mc2-campaigns-ptN.zip and SHA256SUMS.txt;
@@ -92,9 +92,9 @@ release" — never listed as shipped until re-verified against the merged tree.
    release-checklist.md for exit codes and why.
    Take release verification captures from the zip install via mc2.exe.
 7. Archive release_install_manifest.csv + release_install_report.json
-   alongside the published zips (provenance: exe sha + commit + zip set).
+   in private evidence only (exe sha + commit + zip set).
 8. GitHub Release: create release on the tag, paste the changelog, upload the
-   zips + the two manifest files. Include RELEASE_README.md content as the
+   zips + SHA256SUMS.txt only, after the owner approves. Include RELEASE_README.md content as the
    install instructions.
 ```
 
@@ -104,33 +104,10 @@ maintainer pulls the trigger.
 Generate the download table and total from the cut with
 `py -3 scripts/release_notes_table.py --zip-dir <OUTDIR>`.
 
-### Incremental cut (a patch release from the previous zips; about 9 minutes)
+### Incremental cut
 
-Step 5 without re-encoding anything: the previous release's zips supply data, art, movies and campaigns; the
-deploy supplies this build's `mc2.exe`, `crashpad_handler.exe` and `shaders/vulkan`.
-Set `MC2_RELEASE_PRIOR_COMMIT` to the source commit of the previous zips so
-the cut overlays repo data changed since that commit and drops data deleted since then.
-
-```
-DEPLOY=<install holding the release build> \
-MC2_RELEASE_PRIOR_ZIPS=G:/mc2-releases/vulkan-0.1 \
-MC2_RELEASE_PRIOR_COMMIT=<previous-release-commit> \
-RELEASE_PAKS=G:/mc2-release-inputs/vulkan-0.1.1/paks \
-MC2_OMNI_OBJECTS=G:/mc2-assets-src/campaign-sources/MechCommanderOmnitech/data/objects \
-OUTDIR=G:/mc2-releases/vulkan-0.1.1 TMPDIR=<scratch drive with 30 GB free> \
-bash scripts/build_release.sh
-```
-
-`MC2_OMNI_OBJECTS` is required in practice: without it the campaign repair cannot pull the Omnitech chassis tables
-(atlas, bushwacker, ...) and `mc2-campaigns-pt2.zip` differs from the install-tested bytes (35 object files missing,
-14 clan-wars missions clamped differently). The sand layer is staged from `G:/mc2-release-inputs/shoreline-sand`
-(`MC2_RELEASE_LATE_DIR` overrides). Only `mc2-base-pt2.zip` (and the Linux tarball) change with the engine; the other
-three zips can remain byte-identical across engine-only changes, so compare their SHA256 to the previous cut.
-
-For one small, accepted change to a verified candidate, merge the change, run one
-box build/unit/smoke-lite pass and one PC build, then repack incrementally. Verify
-the required zips with `py -3 scripts/test_release_zip_install.py --zip-dir <OUTDIR> --base-only`.
-This path skips the full re-gate.
+Use the Current Windows update release recipe below for the prior zip inputs,
+full cut, update archive and both player-install checks.
 
 ## 3a. Per-release Tracy perf baseline
 
@@ -141,12 +118,12 @@ result under `release_assets/<version>/tracy/`:
 ```
 py -3 tools/tracy_capture_compare.py baseline \
     --install <deployed release folder, e.g. <releases-dir>/mc2-win64-v0.1.1> \
-    --name v<version> --out-dir release_assets/v<version>/tracy
+    --name vulkan-<version> --out-dir release_assets/vulkan-<version>/tracy
 ```
 
 This writes `.tracy` traces plus `baseline.json` + `summary.md`
 (frames, fps, per-zone means) into that dir. `release_assets/` is gitignored, so
-archive the `summary.md` + `baseline.json` alongside the published zips (step 7)
+archive the `summary.md` + `baseline.json` in private release evidence (step 7)
 as the perf provenance for the release — the multi-MB `.tracy` files stay local.
 
 Hygiene is baked in: uncapped (`MC2_FPS_CAP=0`), free-timestep, no
@@ -309,3 +286,73 @@ The Windows farm smoke is the release verification step.
 ## 4. Signed installer parts (not part of the zip release)
 
 `scripts/make_release_manifest.py` builds signed, split release parts from a deployed install and never publishes anything; `scripts/installer/mc2_setup.py` is the matching installer. The `scripts/build_release.sh` zip flow above does not call either. If you use it: Python 3.14 plus `cryptography`, `MC2_RELEASE_SIGNING_KEY` naming an external Ed25519 PEM key (keep it outside the checkout and reuse it across updates so existing installers can authenticate), a new output directory per release, and rehearse over loopback before publishing. The old runbook is archived at [archive/RELEASING.md](archive/RELEASING.md).
+
+## Current Windows update release
+
+Use Git Bash on the release commit. D:/mc2-release is the working folder;
+reserve about 80 GB. The owner chooses V. The commands below require the
+1002 update-tool and 1003 packaging changes to be integrated first. Check
+script help against the final tree before cutting. Do not publish evidence
+reports or manifests: they contain private machine identity.
+
+```
+# 0. names
+set -o pipefail                          # or tee hides a failed cut
+REPO=A:/Games/mc2-slotNN                 # the slot tree at the release commit
+V=X.Y.Z                                  # the number the owner chose
+W=D:/mc2-release
+GH=ThranduilsRing/mc2-vulkan-remastered
+PRIOR=3fc12519116e8824a58f453a3aa09fbce072ec62
+mkdir -p $W/prior-014 $W/prior-base $W/paks $W/engine $W/tmp $W/baked E:/mc2-live/proofs/release-$V
+cd $REPO && git status --short && git rev-parse HEAD      # must be clean and the release commit
+
+# 1. the old zips: download and check (reading only)
+gh release download vulkan-0.1.4 -R $GH -D $W/prior-014 -p 'mc2-*.zip' -p SHA256SUMS.txt
+(cd $W/prior-014 && sha256sum -c --ignore-missing SHA256SUMS.txt)
+cp $W/prior-014/mc2-base-pt*.zip $W/prior-014/mc2-campaigns-pt*.zip $W/prior-base/     # WITHOUT the update zip
+
+# 2. paks and inputs
+"/c/Program Files/7-Zip/7z.exe" e $W/prior-014/mc2-base-pt1.zip -o$W/paks paks/loose.mc2pak
+"/c/Program Files/7-Zip/7z.exe" e $W/prior-014/mc2-base-pt2.zip -o$W/paks paks/stock.mc2pak paks/pack-manifest.json
+py -3.14 scripts/restore_release_inputs.py --zips $W/prior-014
+"/c/Program Files/7-Zip/7z.exe" e A:/Games/mc2-opengl/mc2-win64-v0.4/paks/loose.mc2pak -tzip -o$W/baked 'data/terrain_layers/baked/*'
+(cd $W/baked && sha256sum -c $REPO/tools/mc2texcook/baked_detail_set.sha256)            # ten times OK
+
+# 3. build at the release commit
+py -3 scripts/configure_ninja.py --build
+py -3 scripts/ninja_build.py mc2 mc2_mod_load mc2_editor_launcher     # crashpad_handler.exe comes with mc2
+py -3 scripts/ninja_build.py EditRel     # only until 1003 is on main
+
+# 4. the engine folder
+cp build64-ninja/mc2.exe build64-ninja/crashpad_handler.exe build64-ninja/mc2res_64.dll $W/engine/
+cp "build64-ninja/out/tools/editor_launcher/Mission Editor Launcher.exe" "$W/engine/Mission Editor.exe"
+cp -r build64-ninja/shaders $W/engine/
+cp shaders/shore_foam.rgba shaders/PROVENANCE $W/engine/shaders/      # the cut loses them otherwise
+
+# 5. the full cut (base, campaigns); 1003 adds MC2_BAKED_DETAIL_SRC
+DEPLOY="$W/engine" MC2_RELEASE_PRIOR_ZIPS="$W/prior-014" MC2_RELEASE_PRIOR_COMMIT=$PRIOR \
+RELEASE_PAKS="$W/paks" MC2_OMNI_OBJECTS=A:/Games/MechCommanderOmnitech/data/objects \
+MC2_RELEASE_TREE_PACK=E:/mc2-live/release-inputs/tree-maker-2/pack-v2 \
+MC2_BAKED_DETAIL_SRC="$W/baked" OUTDIR="$W/cut" TMPDIR="$W/tmp" \
+bash scripts/build_release.sh 2>&1 | tee E:/mc2-live/proofs/release-$V/cut.log
+
+# 6. install test from the zips alone
+TMPDIR="$W/tmp" TEMP="$W/tmp" TMP="$W/tmp" py -3 scripts/test_release_zip_install.py --zip-dir $W/cut --first-run --out-dir E:/mc2-live/proofs/release-$V
+
+# 7. the update zip (the options after 1002 are on the last line)
+py -3.14 scripts/release_update.py build --prior $W/prior-base --current $W/cut --engine $W/engine \
+  --out $W/update --version $V --scratch $W/tmp --repo $REPO \
+  --base-url https://github.com/$GH/releases/tag/vulkan-0.1.4
+#  after 1002 also: --base-version 0.1.4 --installed-update $W/prior-014/mc2-update-0.1.4.zip
+py -3.14 scripts/release_update.py verify --prior $W/prior-base --current $W/cut --update $W/update/mc2-update-$V.zip --repo $REPO
+py -3 scripts/release_asset_guard.py $W/update/mc2-update-$V.zip
+
+# 8. what a player does: twice, each in an empty folder on D:
+#    a) four base and campaign zips, then the new update     b) the same, then 0.1.4's update, then the new update
+#    compare both with the full cut (names, sizes, hashes), start each once, play mc2_01 and mc2_10
+```
+
+Both player installs must match the full cut by path, size and SHA256, and
+play mc2_01 and mc2_10. Keep the vulkan-0.1.4 page available for base downloads.
+Only after the owner approves, tag vulkan-$V and upload mc2-update-$V.zip
+and its SHA256SUMS.txt. Keep all logs, manifests and reports private.
