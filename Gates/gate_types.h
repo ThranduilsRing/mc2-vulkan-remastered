@@ -60,8 +60,8 @@ enum class Rule : std::uint8_t {
     Prefix,
 };
 
-// One line of the generated index (gate_index.gen.h): everything the hot header needs to
-// resolve a name at compile time. The full row (default, owner, doc, ...) lives in
+// One line of the generated index (gate_index.gen.h, or a setting's own header Gates/own/<NAME>.h):
+// everything the hot header needs to resolve a name at compile time. The full row (default, owner, doc, ...) lives in
 // gate_table.cpp.
 struct IndexEntry {
     std::string_view name;

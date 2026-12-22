@@ -6,7 +6,9 @@
 //   gate::Token k = gate::get<"MC2_CONFIG_DUMP">();       // Enum row -> Token (never a bool or int)
 //   bool legacy = gate::get<"MC2_X", gate::Rule::Presence>();  // per-site rule override
 //
-// A misspelt name is a compile error. The first read of a name parses the environment
+// A misspelt name is a compile error. A setting newer than gate_index.gen.h has a header of its own,
+// Gates/own/<NAME>.h, which its readers include: adding a setting then recompiles its readers, not every
+// file that includes this header (Gates/README.md). The first read of a name parses the environment
 // (out of line, gate.cpp) and caches the answer in one atomic word, so every later read is
 // a relaxed load, a test and a branch. There is no function-local static, hence no
 // init-order dependence and no thread-safe-init guard.
@@ -35,6 +37,8 @@ struct Name {
     constexpr std::string_view sv() const noexcept { return {v, N - 1}; }
 };
 
+struct Row;  // gate_row.h
+
 namespace detail {
 
 inline constexpr std::size_t kNpos = ~static_cast<std::size_t>(0);
@@ -51,6 +55,31 @@ consteval std::size_t indexOf(std::string_view name) noexcept {
         else hi = mid;
     }
     return kNpos;
+}
+
+// A setting's own header (Gates/own/<NAME>.h) specialises this with its index line. Empty name = no such header included.
+template <Name n>
+inline constexpr IndexEntry kOwn{};
+
+template <Name n>
+consteval IndexEntry entryOf() noexcept {
+    constexpr std::size_t idx = indexOf(n.sv());
+    constexpr IndexEntry e = idx != kNpos ? kIndex[idx] : kOwn<n>;
+    static_assert(!e.name.empty(), "gate: this name is not a setting this file knows. Either it is not in the gate table (Gates/gate_table.cpp), "
+                                   "or it has its own header: #include \"Gates/own/<NAME>.h\" (py -3 tools/gate_gen.py --sync-verified writes it)");
+    return e;
+}
+
+// The index line of gate `n`; naming it for an unknown gate is a compile error.
+template <Name n>
+inline constexpr IndexEntry kEntry = entryOf<n>();
+
+// `s` (of size N) as a template argument.
+template <std::size_t N>
+consteval Name<N + 1> nameFrom(std::string_view s) noexcept {
+    char c[N + 1]{};
+    for (std::size_t i = 0; i < N; ++i) c[i] = s[i];
+    return Name<N + 1>(c);
 }
 
 // Position of `tok` in an "a|b|c" token list, or -1.
@@ -125,14 +154,51 @@ constexpr bool applyRule(Rule r, std::uint32_t f, bool dflt) noexcept {
 // The hot path relies on a plain load/store: a lock-based atomic would turn every read into a call.
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free, "gate slots need lock-free 64-bit atomics");
 
-extern std::atomic<std::uint64_t> g_slot[kGateCount];
+// One gate's cached value and its table row. A slot is found by symbol, not by its position in the table, so a new row moves
+// nothing in code that is already compiled.
+struct Slot {
+    std::atomic<std::uint64_t> value;
+    const Row* row;
+};
 
-// Parse the environment for gate `idx`, publish and return the slot. gate.cpp.
-std::uint64_t resolve(std::size_t idx) noexcept;
+// FNV-1a over everything an index line says besides the name.
+consteval std::uint64_t signatureOf(Kind kind, Rule rule, std::string_view tokens, std::string_view parent) noexcept {
+    std::uint64_t h = 14695981039346656037ull;
+    const auto mix = [&h](unsigned char c) { h = (h ^ c) * 1099511628211ull; };
+    mix(static_cast<unsigned char>(kind));
+    mix(static_cast<unsigned char>(rule));
+    for (const char c : tokens) mix(static_cast<unsigned char>(c));
+    mix(0);
+    for (const char c : parent) mix(static_cast<unsigned char>(c));
+    return h;
+}
 
-[[nodiscard]] inline std::uint64_t load(std::size_t idx) noexcept {
-    std::uint64_t s = g_slot[idx].load(std::memory_order_relaxed);
-    if (!(s & kResolvedBit)) [[unlikely]] s = resolve(idx);
+// Defined only in gate_table.cpp, once per table row, under the signature of that row: an index line that disagrees with the
+// table, or whose row is gone, does not link.
+template <Name n, std::uint64_t signature>
+struct SlotOf {
+    static Slot slot;
+};
+
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wundefined-var-template"  // the definition is in gate_table.cpp on purpose
+#endif
+template <Name n>
+[[nodiscard]] inline Slot& slotOf() noexcept {
+    constexpr IndexEntry e = kEntry<n>;
+    return SlotOf<n, signatureOf(e.kind, e.rule, e.tokens, e.parent)>::slot;
+}
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+
+// Parse the environment for a slot's gate, publish and return the value. gate.cpp.
+std::uint64_t resolve(Slot& slot) noexcept;
+
+[[nodiscard]] inline std::uint64_t load(Slot& slot) noexcept {
+    std::uint64_t s = slot.value.load(std::memory_order_relaxed);
+    if (!(s & kResolvedBit)) [[unlikely]] s = resolve(slot);
     return s;
 }
 
@@ -141,11 +207,9 @@ std::uint64_t resolve(std::size_t idx) noexcept;
 // The row's value, typed by its kind.
 template <Name n>
 [[nodiscard]] inline auto get() noexcept {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::get<>: name is not in the gate table (Gates/gate_table.cpp)");
-    constexpr Kind k = detail::kIndex[idx].kind;
+    constexpr Kind k = detail::kEntry<n>.kind;
     static_assert(k != Kind::String, "gate::get<>: String rows are read with gate::str<>() (gate_cold.h)");
-    const std::uint64_t s = detail::load(idx);
+    const std::uint64_t s = detail::load(detail::slotOf<n>());
     if constexpr (k == Kind::Bool) {
         return (s & detail::kRowBit) != 0;
     } else if constexpr (k == Kind::Tri) {
@@ -163,11 +227,9 @@ template <Name n>
 // whose old idiom differs from the row and was not unified; counted by gate_gen --check.
 template <Name n, Rule r>
 [[nodiscard]] inline bool get() noexcept {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::get<>: name is not in the gate table (Gates/gate_table.cpp)");
-    static_assert(detail::kIndex[idx].kind == Kind::Bool, "gate::get<name, Rule>: only Bool rows take a rule override");
+    static_assert(detail::kEntry<n>.kind == Kind::Bool, "gate::get<name, Rule>: only Bool rows take a rule override");
     static_assert(r != Rule::Prefix, "gate::get<name, Rule>: Prefix is a numeric rule");
-    const std::uint64_t s = detail::load(idx);
+    const std::uint64_t s = detail::load(detail::slotOf<n>());
     return detail::applyRule(r, detail::flagsOf(s), (s & detail::kDefaultBit) != 0);
 }
 
@@ -175,11 +237,9 @@ template <Name n, Rule r>
 // "unset" from "off" (the VK umbrella helpers).
 template <Name n>
 [[nodiscard]] inline Tri state() noexcept {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::state<>: name is not in the gate table (Gates/gate_table.cpp)");
-    static_assert(detail::kIndex[idx].kind == Kind::Bool || detail::kIndex[idx].kind == Kind::Tri,
+    static_assert(detail::kEntry<n>.kind == Kind::Bool || detail::kEntry<n>.kind == Kind::Tri,
                   "gate::state<>: only Bool and Tri rows");
-    const std::uint32_t f = detail::flagsOf(detail::load(idx));
+    const std::uint32_t f = detail::flagsOf(detail::load(detail::slotOf<n>()));
     if (f & detail::fExact1) return Tri::On;
     if (f & detail::fExact0) return Tri::Off;
     return Tri::Unset;
@@ -191,50 +251,39 @@ template <Name n>
 // deliberately no default.
 template <Name n>
 [[nodiscard]] consteval bool hasParent() noexcept {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::hasParent<>: name is not in the gate table (Gates/gate_table.cpp)");
-    return !detail::kIndex[idx].parent.empty();
+    return !detail::kEntry<n>.parent.empty();
 }
 
 template <Name n>
 [[nodiscard]] inline bool effective(bool parentSuppressed) noexcept {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::effective<>: name is not in the gate table (Gates/gate_table.cpp)");
-    static_assert(detail::kIndex[idx].kind == Kind::Tri && !detail::kIndex[idx].parent.empty(),
+    constexpr std::string_view parent = detail::kEntry<n>.parent;
+    static_assert(detail::kEntry<n>.kind == Kind::Tri && !parent.empty(),
                   "gate::effective<>: only Tri rows that inherit a parent (inherits() in gate_table.cpp)");
-    constexpr std::size_t parent = detail::indexOf(detail::kIndex[idx].parent);
-    static_assert(parent != detail::kNpos, "gate::effective<>: the row's parent is not in the gate table");
-    const std::uint32_t f = detail::flagsOf(detail::load(idx));
+    const std::uint32_t f = detail::flagsOf(detail::load(detail::slotOf<n>()));
     if (f & detail::fExact1) return true;
     if (f & detail::fExact0) return false;
-    return !parentSuppressed && (detail::load(parent) & detail::kRowBit) != 0;
+    return !parentSuppressed && (detail::load(detail::slotOf<detail::nameFrom<parent.size()>(parent)>()) & detail::kRowBit) != 0;
 }
 
 // Presence of the variable, whatever the row's kind (MC2_LOG, MC2_NO_LAUNCHER).
 template <Name n>
 [[nodiscard]] inline bool isSet() noexcept {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::isSet<>: name is not in the gate table (Gates/gate_table.cpp)");
-    return (detail::flagsOf(detail::load(idx)) & detail::fSet) != 0;
+    return (detail::flagsOf(detail::load(detail::slotOf<n>())) & detail::fSet) != 0;
 }
 
 // Present and not empty (the old `v && v[0]` test), whatever the row's kind.
 template <Name n>
 [[nodiscard]] inline bool isNonEmpty() noexcept {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::isNonEmpty<>: name is not in the gate table (Gates/gate_table.cpp)");
-    return (detail::flagsOf(detail::load(idx)) & detail::fNonEmpty) != 0;
+    return (detail::flagsOf(detail::load(detail::slotOf<n>())) & detail::fNonEmpty) != 0;
 }
 
 // Enum row: does the current value equal token `tok`? The token is checked at compile time.
 template <Name n, Name tok>
 [[nodiscard]] inline bool is() noexcept {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::is<>: name is not in the gate table (Gates/gate_table.cpp)");
-    static_assert(detail::kIndex[idx].kind == Kind::Enum, "gate::is<>: only Enum rows");
-    constexpr int want = detail::tokenIndex(detail::kIndex[idx].tokens, tok.sv());
+    static_assert(detail::kEntry<n>.kind == Kind::Enum, "gate::is<>: only Enum rows");
+    constexpr int want = detail::tokenIndex(detail::kEntry<n>.tokens, tok.sv());
     static_assert(want >= 0, "gate::is<>: token is not in the row's token list");
-    return static_cast<std::int32_t>(static_cast<std::uint32_t>(detail::load(idx))) == want;
+    return static_cast<std::int32_t>(static_cast<std::uint32_t>(detail::load(detail::slotOf<n>()))) == want;
 }
 
 }  // namespace mc2::gate

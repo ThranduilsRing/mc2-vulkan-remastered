@@ -31,19 +31,17 @@ struct NameInfo {
 
 namespace detail {
 // The variable's environment text as the C runtime reports it (nullptr when unset), for any row. Never cached.
-[[nodiscard]] const char* rawEnv(std::size_t idx) noexcept;
-// Current text of gate `idx`: the environment value, or the row's default string when the
+[[nodiscard]] const char* rawEnv(const Slot& slot) noexcept;
+// Current text of a slot's gate: the environment value, or the row's default string when the
 // variable is unset or empty. Never cached (String rows are cold).
-[[nodiscard]] std::string strRead(std::size_t idx);
+[[nodiscard]] std::string strRead(const Slot& slot);
 }  // namespace detail
 
 // A String row's current text (re-read on every call).
 template <Name n>
 [[nodiscard]] inline std::string str() {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::str<>: name is not in the gate table (Gates/gate_table.cpp)");
-    static_assert(detail::kIndex[idx].kind == Kind::String, "gate::str<>: only String rows");
-    return detail::strRead(idx);
+    static_assert(detail::kEntry<n>.kind == Kind::String, "gate::str<>: only String rows");
+    return detail::strRead(detail::slotOf<n>());
 }
 
 // What an inspector table shows for a gate it names at run time (a table of names, not a compile-time read):
@@ -60,9 +58,7 @@ struct BoolState {
 // what the user typed next to the parsed value. Cold and uncached; decisions read get<>() instead.
 template <Name n>
 [[nodiscard]] inline const char* raw() noexcept {
-    constexpr std::size_t idx = detail::indexOf(n.sv());
-    static_assert(idx != detail::kNpos, "gate::raw<>: name is not in the gate table (Gates/gate_table.cpp)");
-    return detail::rawEnv(idx);
+    return detail::rawEnv(detail::slotOf<n>());
 }
 
 // The current text of an environment variable by RUNTIME name, nullptr when unset: for the one caller that
@@ -100,14 +96,7 @@ private:
 template <Name n>
 class ScopedOverride : public ScopedEnv {
 public:
-    explicit ScopedOverride(const char* value) : ScopedEnv(checkedName(), value) {}
-
-private:
-    static constexpr std::string_view checkedName() noexcept {
-        constexpr std::size_t idx = detail::indexOf(n.sv());
-        static_assert(idx != detail::kNpos, "gate::ScopedOverride<>: name is not in the gate table (Gates/gate_table.cpp)");
-        return n.sv();
-    }
+    explicit ScopedOverride(const char* value) : ScopedEnv(detail::kEntry<n>.name, value) {}
 };
 
 // First line of main()/InitInstance: reads resolved after this are not "pre-main".

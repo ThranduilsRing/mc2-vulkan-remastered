@@ -128,8 +128,9 @@ GATE_GENERATED = {"Gates/gate_index.gen.h", "Gates/gate_table.json", "Gates/feat
 
 # (files, script relative to the root, args) run after a generated-file conflict was taken as ours.
 GENERATED_REGENERATORS = (
-    # --sync-verified rebuilds the compiler dump (a lane may add rows); --write only re-derives.
-    (GATE_GENERATED, "tools/gate_gen.py", ["--sync-verified"]),
+    # --sync-verified rebuilds the compiler dump (a lane may add rows); --write only re-derives. A lane's own header
+    # (Gates/own/<NAME>.h) arrives with its commit; a gate without one goes in the shared index.
+    (GATE_GENERATED, "tools/gate_gen.py", ["--sync-verified", "--new-in-index"]),
     ({"docs/split-map.md"}, "tools/split/split_map.py", ["--write"]),
     ({"docs/background-launch-inventory.md", "docs/background-launch-child-baseline.json"},
      "scripts/check-background-launch.py", ["--write", "--quiet"]),

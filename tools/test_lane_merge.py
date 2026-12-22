@@ -892,7 +892,7 @@ def test_dup_check_has_no_baseline_and_is_not_a_lane_merge_ratchet():
 
 
 @pytest.mark.parametrize("path,script,args", [
-    ("Gates/gate_table.json", "tools/gate_gen.py", ["--sync-verified"]),
+    ("Gates/gate_table.json", "tools/gate_gen.py", ["--sync-verified", "--new-in-index"]),
     ("docs/background-launch-inventory.md", "scripts/check-background-launch.py", ["--write", "--quiet"]),
     ("tests/unit/log_tag_baseline.json", "tools/log_tag_census.py", ["--write"]),
 ])

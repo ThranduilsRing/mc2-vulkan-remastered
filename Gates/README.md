@@ -5,6 +5,16 @@ The typed gate table: every `MC2_*` environment variable the engine reads is a r
 - Read: `gate::get<"MC2_X">()` (`gate.h`); a name that is not in the table does not compile.
 - Regenerate the derived files and check the table: `py -3 tools/gate_gen.py --sync-verified`, then `py -3 tools/gate_gen.py --check`.
 
+## Adding a gate
+
+1. Add the row to `gate_rows_*.inc` and the `gate::get<"MC2_X">()` reads.
+2. Run `py -3 tools/gate_gen.py --sync-verified`. It writes `Gates/own/MC2_X.h` and adds its include to the files that read the gate.
+3. Commit `Gates/own/MC2_X.h` with the row, the JSON and the readers.
+
+Only `gate_table.cpp` and the readers recompile. A read without the include does not compile, and the message names the header.
+
+`gate_index.gen.h`, the shared index, is part of nearly half of all objects, so new gates stay out of it and nothing is folded back into it. It changes only when a gate it lists is removed or changes kind, rule or tokens. A branch made before `Gates/own/` existed still merges: its gate goes in the shared index.
+
 ## Setting a gate from a test driver or tool
 
 Do not set a gate with a string literal (`_putenv("MC2_X=1")`, `setenv("MC2_X", ...)`): no registry check sees the name, so a rename or a retired row leaves the driver silently setting nothing.

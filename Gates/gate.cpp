@@ -25,9 +25,6 @@ namespace mc2::gate {
 
 namespace detail {
 
-// Constant-initialised, so readers running during other TUs' static initialisation are safe.
-std::atomic<std::uint64_t> g_slot[kGateCount]{};
-
 namespace {
 
 std::atomic<bool> g_mainEntered{false};
@@ -358,9 +355,8 @@ char** environBlock() noexcept {
 
 }  // namespace
 
-std::uint64_t resolve(std::size_t idx) noexcept {
-    if (idx >= tableSize()) return kResolvedBit;
-    const Row& r = tableData()[idx];
+std::uint64_t resolve(Slot& slot) noexcept {
+    const Row& r = *slot.row;
     std::uint64_t s = parseRow(r, envOf(r)) | kResolvedBit;
     if (!g_mainEntered.load(std::memory_order_relaxed)) s |= kPreMainBit;
     // A row read fresh after in-process _putenv (reread) is never cached: every read parses again.
@@ -369,18 +365,14 @@ std::uint64_t resolve(std::size_t idx) noexcept {
     // are for the single-threaded phases that call _putenv (startup, mod picker, harness setup): a read on
     // another thread that straddles an invalidate may cache the pre-_putenv text until the next invalidate.
     std::uint64_t expected = 0;
-    if (!g_slot[idx].compare_exchange_strong(expected, s, std::memory_order_relaxed)) return expected;
+    if (!slot.value.compare_exchange_strong(expected, s, std::memory_order_relaxed)) return expected;
     return s;
 }
 
-const char* rawEnv(std::size_t idx) noexcept {
-    if (idx >= tableSize()) return nullptr;
-    return envOf(tableData()[idx]);
-}
+const char* rawEnv(const Slot& slot) noexcept { return envOf(*slot.row); }
 
-std::string strRead(std::size_t idx) {
-    if (idx >= tableSize()) return {};
-    const Row& r = tableData()[idx];
+std::string strRead(const Slot& slot) {
+    const Row& r = *slot.row;
     const char* v = envOf(r);
     if (v != nullptr && v[0] != '\0') return v;
     return std::string(r.defStr);
@@ -444,10 +436,11 @@ void reportEnvPolicy(std::FILE* out) noexcept {
 std::optional<BoolState> boolState(std::string_view name) noexcept {
     const auto info = lookupName(name);
     if (!info) return std::nullopt;
-    const char* v = detail::rawEnv(info->index);
+    detail::Slot& slot = *detail::slotData()[info->index];
+    const char* v = detail::rawEnv(slot);
     const bool set = v != nullptr && v[0] != '\0';
     if (info->kind == Kind::Bool) {
-        const std::uint64_t s = detail::load(info->index);
+        const std::uint64_t s = detail::load(slot);
         return BoolState{set, (s & detail::kRowBit) != 0};
     }
     return BoolState{set, set && v[0] != '0'};
@@ -480,20 +473,21 @@ std::optional<NameInfo> lookupName(std::string_view name) noexcept {
 
 void invalidate(std::string_view name) noexcept {
     if (const auto info = lookupName(name)) {
-        detail::g_slot[info->index].store(0, std::memory_order_relaxed);
+        detail::slotData()[info->index]->value.store(0, std::memory_order_relaxed);
     }
 }
 
 void invalidateAll() noexcept {
     auto& snaps = detail::snapshots();
-    for (std::size_t i = 0; i < detail::kGateCount; ++i) {
-        const std::uint64_t s = detail::g_slot[i].load(std::memory_order_relaxed);
+    for (std::size_t i = 0; i < tableSize(); ++i) {
+        std::atomic<std::uint64_t>& value = detail::slotData()[i]->value;
+        const std::uint64_t s = value.load(std::memory_order_relaxed);
         if ((s & detail::kResolvedBit) && (s & detail::kPreMainBit)) {
             bool known = false;
             for (const auto& k : snaps) known = known || (k.idx == i);
             if (!known) snaps.push_back({i, s});
         }
-        detail::g_slot[i].store(0, std::memory_order_relaxed);
+        value.store(0, std::memory_order_relaxed);
     }
 }
 
