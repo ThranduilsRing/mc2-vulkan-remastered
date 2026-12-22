@@ -17,8 +17,8 @@ static const float SS_CLOCK     = 0.95;     // swell clock: a wave every 7.3 s (
 static const float SS_K0        = 0.0552;   // main swell wavenumber (1/wu), 114 wu long
 static const float SS_BEND_WU   = 170.0;    // the bend starts this far from the waterline
 static const float SS_BEND      = 0.066;    // extra shoreward wavenumber at the waterline (1/wu)
-static const float SS_BREAK_WU  = 7.0;      // mean depth (wu) where a wave starts to break
-static const float SS_RUNUP_WU  = 3.4;      // highest run-up above the still water (wu)
+static const float SS_BREAK_WU  = 9.5;      // mean depth (wu) where a wave starts to break
+static const float SS_RUNUP_WU  = 4.4;      // highest run-up above the still water (wu)
 static const float SS_TWO_PI    = 6.2831853;
 
 struct SurfWave {
@@ -48,7 +48,7 @@ SurfWave ssWave(float2 wp, float2 toShore, float d, float coast, float time) {
     w.dir = ssSwellDir(wp);
     w.expo = smoothstep(-0.25, 0.7, dot(w.dir, toShore)) * coast;
     // The crest line is ragged: a slow meander and a small tear, both fixed to the seabed.
-    float ragged = 1.7 * (gs_noise2(wp / 230.0 + 3.1) - 0.5) + 0.8 * (gs_noise2(wp / 47.0 + 17.0) - 0.5);
+    float ragged = 1.9 * (gs_noise2(wp / 230.0 + 3.1) - 0.5) + 1.3 * (gs_noise2(wp / 52.0 + 17.0) - 0.5) + 0.55 * (gs_noise2(wp / 17.0 + 7.0) - 0.5);
     float psi = -(a + ssBendPhase(d) * lerp(0.35, 1.0, w.expo) * coast + ragged) / SS_TWO_PI;
     w.n = floor(psi); w.u = psi - w.n;
     return w;
@@ -83,7 +83,7 @@ struct SurfSand {
 // z: height of the sand above still water. jitter: small ragged height offset. soft: height one pixel spans.
 SurfSand ssSand(float2 shoreP, SurfWave w, float z, float jitter, float soft) {
     SurfSand s;
-    float strength = lerp(0.30, 1.0, w.expo);
+    float strength = lerp(0.38, 1.0, w.expo);
     float zj = z + jitter;
     float top0 = ssRunTop(shoreP, w.n, strength), top1 = ssRunTop(shoreP, w.n - 1.0, strength), top2 = ssRunTop(shoreP, w.n - 2.0, strength);
     float front = top0 * ssRunShape(w.u);
@@ -95,7 +95,8 @@ SurfSand ssSand(float2 shoreP, SurfWave w, float z, float jitter, float soft) {
     // The line of froth the wave drops where it turns, and the lace that rides back with the sheet.
     float drop = saturate(1.0 - abs(zj - top0 * 0.97) / (0.20 + 1.5 * soft)) * smoothstep(0.24, 0.32, w.u) * exp(-2.6 * max(w.u - 0.28, 0.0));
     float drop1 = saturate(1.0 - abs(zj - top1 * 0.97) / (0.20 + 1.5 * soft)) * exp(-2.6 * (w.u + 0.72)) * (1.0 - s.film);
-    s.lace = max(s.film * exp(-2.2 * w.u) * 0.8, 0.75 * max(drop, drop1)) * strength;
+    float behind = max(front - zj, 0.0);   // froth gathers at the front of the sheet; the water behind it is clear with a few threads
+    s.lace = max(s.film * exp(-1.6 * w.u) * (0.62 * exp(-3.2 * behind) + 0.16), 0.55 * max(drop, drop1)) * strength;
     // Wet up to the highest point of this wave so far, drying over the next two.
     float peak = w.u < 0.26 ? front : top0;
     const float k = 0.30;
@@ -122,11 +123,11 @@ SurfGround ssGround(float2 wp, float z, float2 downhill, float tanS, float px, f
     SurfSand s = ssSand(shoreP, w, z * lerp(1.0, 0.42, steep), ragged * lerp(1.0, 1.7, steep) * smoothstep(0.0, 0.8, z), px * min(tanS, 0.6));
     // Froth threads: ridges of two noises, their mean where a pixel is wider than a thread.
     float r1 = abs(gs_noise2(wp / 6.1 + 9.0) - 0.5), r2 = abs(gs_noise2(float2(0.8 * wp.x + 0.6 * wp.y, 0.8 * wp.y - 0.6 * wp.x) / 12.3) - 0.5);
-    float threads = lerp(1.0 - smoothstep(0.03, 0.17, min(r1, r2)), 0.42, smoothstep(1.5, 5.0, px));
+    float threads = lerp(1.0 - smoothstep(0.02, 0.15, min(r1, r2)), 0.40, smoothstep(1.5, 5.0, px));
     g.film = s.film * (1.0 - steep);
     g.wet = s.wet;
     g.gloss = saturate(max(s.film, (s.wet - 0.55) * 2.2)) * (1.0 - 0.5 * steep);
-    g.foam = saturate(s.edge * lerp(0.75, 1.0, threads) + s.lace * threads);
+    g.foam = saturate(s.edge * lerp(0.45, 1.0, threads) + s.lace * lerp(threads, 1.0, 0.25 * s.lace));
     return g;
 }
 #endif

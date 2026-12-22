@@ -26,6 +26,7 @@ void gos_GetTerrainChunkGridInfo(int* mapSide, float* halfMap);
 #include "../../mclib/battle_bench_wait.h"
 #include "vk_island_fail_policy.h"
 #include "../../RenderCore/water_reactive.h"
+#include "water_rock_feed.h"
 #include "../../mclib/timing.h"
 #include "vk_water_planar.h"
 #include "Gates/render_options.h"
@@ -702,7 +703,9 @@ static int run_water(
         static_assert(std::is_trivially_copyable_v<mc2::waterreactive::GpuFrame>);
         auto& reactive = *reinterpret_cast<mc2::waterreactive::GpuFrame*>(base + reactiveOff);
         mc2::waterreactive::buffer().setMode(mc2::gate::get<"MC2_WATER_WAKE">());   // 0 = A (main), 1 = B, 2 = C
-        mc2::waterreactive::buffer().snapshot(scenarioTime, reactive);
+        static mc2::waterrocks::Feed rockFeed;   // WATER-SHORE-REDO: rocks and wrecks standing in the water; only the shore redo draws them
+        mc2::waterreactive::buffer().snapshot(scenarioTime, reactive,
+            shoreVariety >= 5 ? rockFeed.stamps(nat->waterElevation, fsLocal.f7[3]) : std::span<const mc2::waterreactive::Stamp>{}, fsLocal.f0[1], fsLocal.f0[2]);
         {
             static auto lastLog = clk::now() - std::chrono::seconds(2);
             static const bool logStats = mc2_diag::tagRequested("WATER_REACTIVE");   // MC2_DIAG_TAGS=WATER_REACTIVE

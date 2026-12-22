@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mdspan>
+#include <span>
 
 namespace mc2::waterreactive {
 constexpr uint32_t kCapacity = 128;
@@ -32,6 +33,15 @@ struct alignas(16) GpuFrame {
 static_assert(sizeof(Stamp) == 32 && offsetof(Stamp, velocityType) == 16);
 static_assert(offsetof(GpuFrame, counts) == 4096 && offsetof(GpuFrame, indices) == 8192);
 static_assert(sizeof(GpuFrame) == 8192 + kTiles * kPerTile * 4);
+
+// WATER-SHORE-REDO: a rock or wreck standing in the water (water_rocks.h finds them). Type 3 like a mover's head stamp, told apart by its age: a
+// rock's is 0, a head's 0.5. A rock's tiles reach kRockReach past its waterline, so the shader must fade its effect out inside that.
+constexpr float kRockType = 3.0f;
+constexpr float kRockReach = 96.0f;
+inline Stamp rockStamp(float x, float y, float radius) {
+    const uint32_t h = (static_cast<uint32_t>(std::lround(x)) * 73856093u) ^ (static_cast<uint32_t>(std::lround(y)) * 19349663u);
+    return {{x, y, radius, 0.0f}, {0.0f, 0.0f, kRockType, static_cast<float>(((h * 2654435761u) >> 16) & 0xffffu) * (1.0f / 65536.0f)}};
+}
 
 inline uint32_t tile(int x, int y) {
     return (static_cast<uint32_t>(y) & (kTileSide - 1)) * kTileSide
@@ -60,6 +70,35 @@ class Buffer {
     int mode_ = 0; // MC2_WATER_WAKE: 0 = A (legacy stamps), 1 = B (head V + trail + foot plants), 2 = C (smoothed velocity only)
     uint32_t submits_ = 0, wetVisible_ = 0, emitted_ = 0, wet_ = 0, vis_ = 0;
     float firstX_ = 0, firstY_ = 0, firstVx_ = 0, firstVy_ = 0;
+
+    static void addRocks(GpuFrame& out, std::array<uint32_t, kTiles>& counts, uint32_t used, std::span<const Stamp> rocks, float viewX, float viewY) {
+        // The tile grid wraps every kTileSide tiles: past half of that a rock would take slots in a tile it is not in.
+        constexpr float kHalfGrid = 0.5f * kTileSide * kTileWidth - 2.0f * kTileWidth;
+        struct Near { float distance; uint32_t rock; };
+        std::array<Near, kCapacity> nearest;
+        uint32_t n = 0;
+        const uint32_t room = kCapacity - std::min(used, kCapacity);
+        for (uint32_t r = 0; r < rocks.size() && room > 0; ++r) {
+            const auto& p = rocks[r].positionRadiusAge;
+            const float d = std::max(std::abs(p[0] - viewX), std::abs(p[1] - viewY));
+            if (!(d < kHalfGrid) || (n == room && d >= nearest[n - 1].distance)) continue;
+            uint32_t at = n < room ? n++ : n - 1;
+            for (; at > 0 && nearest[at - 1].distance > d; --at) nearest[at] = nearest[at - 1];
+            nearest[at] = {d, r};
+        }
+        std::mdspan<uint32_t, std::extents<std::size_t, kTiles, kPerTile>> lists(out.indices.data());
+        for (uint32_t k = 0; k < n; ++k) {
+            const Stamp& st = rocks[nearest[k].rock];
+            const auto& p = st.positionRadiusAge;
+            const float reach = p[2] + kRockReach;
+            const auto cell = [](float v) { return static_cast<int>(std::floor(v / kTileWidth)); };
+            out.stamps[used + k] = st;
+            for (int y = cell(p[1] - reach); y <= cell(p[1] + reach); ++y) for (int x = cell(p[0] - reach); x <= cell(p[0] + reach); ++x) {
+                const auto t = tile(x, y);
+                if (counts[t] < kPerTile) lists[t, counts[t]++] = used + k;
+            }
+        }
+    }
 
 public:
     void setMode(int mode) { mode_ = std::clamp(mode, 0, 2); }
@@ -180,7 +219,9 @@ public:
         events_[count_++] = {Stamp{{x, y, std::clamp(radius, 8.0f, 40.0f), 0}, {0, 0, 2.0f, 0}}, 0};
     }
 
-    void snapshot(float now, GpuFrame& out) {
+    // rocks: the mission's static stamps; the ones nearest to (viewX, viewY) fill what the movers leave free, and never push a mover's stamp out
+    // of the frame or of a tile. None given: the frame is exactly the movers' own.
+    void snapshot(float now, GpuFrame& out, std::span<const Stamp> rocks = {}, float viewX = 0, float viewY = 0) {
         advance(now);
         // water_geom.frag:109-110 reads only indices below counts[tile], then their live stamps.
         // Keep counts local for write-combined frame-ring memory; inactive indices/stamps are unread.
@@ -215,6 +256,7 @@ public:
                 lists[t, n++] = i;
             }
         }
+        if (!rocks.empty()) addRocks(out, counts, count_ + nHeads, rocks, viewX, viewY);
         out.counts = counts;
     }
 };

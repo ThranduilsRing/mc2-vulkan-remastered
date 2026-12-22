@@ -1,10 +1,12 @@
 #include "doctest.h"
 #include "../../RenderCore/water_reactive.h"
+#include "../../RenderCore/water_rocks.h"
 #include "../../mclib/water_wake.h"
 #include "../../shaders/include/water_reactive.hglsl"
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <vector>
 
 using namespace mc2::waterreactive;
 
@@ -319,4 +321,87 @@ TEST_CASE("WaterReactive/foot plants add a ring only in look B") {
     GpuFrame gpu;
     b.snapshot(1.0f, gpu);
     CHECK(gpu.stamps[0].velocityType[2] == 0.0f);          // a capillary ring
+}
+
+namespace {
+// A box standing at (cx, cy) from z0 to z1. Every face has its own four vertices, as a mesh with hard edges stores them.
+void addBox(std::vector<std::array<float, 3>>& v, std::vector<uint32_t>& t, float cx, float cy, float half, float z0, float z1) {
+    const float c[8][3] = {{cx - half, cy - half, z0}, {cx + half, cy - half, z0}, {cx + half, cy + half, z0}, {cx - half, cy + half, z0},
+                           {cx - half, cy - half, z1}, {cx + half, cy - half, z1}, {cx + half, cy + half, z1}, {cx - half, cy + half, z1}};
+    const int faces[6][4] = {{0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}, {4, 5, 6, 7}, {3, 2, 1, 0}};
+    for (const auto& f : faces) {
+        const auto base = static_cast<uint32_t>(v.size());
+        for (int i : f) v.push_back({c[i][0], c[i][1], c[i][2]});
+        for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) t.push_back(base + i);
+    }
+}
+}
+
+TEST_CASE("WaterRocks/one mesh with several boulders gives one circle for each piece that crosses the water") {
+    using namespace mc2::waterrocks;
+    std::vector<std::array<float, 3>> v;
+    std::vector<uint32_t> t;
+    addBox(v, t, 100, 200, 10, -5, 5);    // stands in the water
+    addBox(v, t, 160, 200, 4, -5, 5);     // its neighbour
+    addBox(v, t, 200, 200, 10, 1, 5);     // dry
+    addBox(v, t, 240, 200, 10, -9, -1);   // sunk
+    addBox(v, t, 300, 200, 1, -5, 5);     // too small
+    addBox(v, t, 500, 200, 90, -5, 5);    // a quay
+    std::vector<Circle> out;
+    waterlineCircles(v, t, 0.0f, out);
+    REQUIRE(out.size() == 2);
+    std::ranges::sort(out, {}, &Circle::x);
+    CHECK(out[0].x == doctest::Approx(100).epsilon(0.001)); CHECK(out[0].y == doctest::Approx(200).epsilon(0.001));
+    CHECK(out[0].radius > 10); CHECK(out[0].radius < 14.2f);   // between the half side and the half diagonal
+    CHECK(out[1].x == doctest::Approx(160).epsilon(0.001));
+    CHECK(out[1].radius == doctest::Approx(0.4f * out[0].radius).epsilon(0.001));
+    // Broken input adds nothing.
+    t.push_back(9999); t.push_back(0); t.push_back(1);
+    std::vector<Circle> none;
+    waterlineCircles(v, t, 0.0f, none);
+    waterlineCircles({}, {}, 0.0f, none);
+    CHECK(none.empty());
+}
+
+TEST_CASE("WaterRocks/a piece inside a larger one of the same prop is dropped, other props are left alone") {
+    using namespace mc2::waterrocks;
+    std::vector<Circle> c = {{0, 0, 20}, {2, 0, 5}, {0, 0, 20}, {40, 0, 5}};
+    dropContained(c, 1);   // the first circle belongs to another prop
+    REQUIRE(c.size() == 3);
+    CHECK(c[0].radius == 20); CHECK(c[1].radius == 20); CHECK(c[2].x == 40);
+}
+
+TEST_CASE("WaterRocks/movers keep their slots and no rocks leaves the frame untouched") {
+    Buffer b;
+    for (uintptr_t i = 1; i <= 100; ++i) b.submit(i, 1, static_cast<float>(i), 10, 20, true, true, false);
+    auto plain = std::make_unique<GpuFrame>();
+    auto same = std::make_unique<GpuFrame>();
+    auto mixed = std::make_unique<GpuFrame>();
+    b.snapshot(1.25f, *plain);
+    b.snapshot(1.25f, *same, {}, 5000, 5000);
+    CHECK(std::memcmp(plain.get(), same.get(), sizeof(GpuFrame)) == 0);
+
+    std::vector<Stamp> rocks;
+    for (int i = 0; i < 60; ++i) rocks.push_back(rockStamp(1200.0f + static_cast<float>(i) * 10.0f, 10, 8));   // away from the movers
+    rocks.push_back(rockStamp(50, 10, 8));                       // in the movers' full tile
+    rocks.push_back(rockStamp(50 + 32 * 256.0f, 1500, 8));       // far: would wrap into a near tile
+    b.snapshot(1.25f, *mixed, rocks, 0, 0);
+    CHECK(std::memcmp(plain->stamps.data(), mixed->stamps.data(), b.size() * sizeof(Stamp)) == 0);
+    for (uint32_t t = 0; t < kTiles; ++t) {
+        REQUIRE(mixed->counts[t] >= plain->counts[t]);
+        REQUIRE(mixed->counts[t] <= kPerTile);
+        for (uint32_t i = 0; i < plain->counts[t]; ++i) CHECK(mixed->indices[t * kPerTile + i] == plain->indices[t * kPerTile + i]);
+        for (uint32_t i = plain->counts[t]; i < mixed->counts[t]; ++i) {
+            const uint32_t s = mixed->indices[t * kPerTile + i];
+            REQUIRE(s >= b.size()); REQUIRE(s < kCapacity);
+            CHECK(mixed->stamps[s].velocityType[2] == kRockType);
+            CHECK(mixed->stamps[s].positionRadiusAge[3] == 0);   // what tells a rock from a mover's head stamp
+        }
+    }
+    CHECK(mixed->counts[tile(0, 0)] == kPerTile);
+    CHECK(mixed->counts[tile(0, 5)] == 0);
+    CHECK(mixed->counts[tile(4, 0)] > 0);
+    // 28 free slots go to the nearest rocks.
+    CHECK(mixed->stamps[b.size()].positionRadiusAge[0] == 50);
+    CHECK(mixed->stamps[kCapacity - 1].positionRadiusAge[0] == 1200.0f + 26 * 10.0f);
 }
