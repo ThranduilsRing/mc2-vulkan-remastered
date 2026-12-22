@@ -144,22 +144,32 @@ def scratch_strings(path: str, source: str) -> list[tuple[int, str]]:
                    if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs and SCRATCH.search(n.value)})
 
 
+def tree_files(root: Path, pattern: str = "*") -> list[Path]:
+    """Files under scripts/, tools/ and tests/ that git tracks or would add. A git-ignored folder (tests/smoke/artifacts) is not source: its run
+    logs name scratch folders and turned a clean slot red (12-22). A plain folder without .git is walked as it is."""
+    dirs = ("scripts", "tools", "tests")
+    if (root / ".git").exists():
+        out = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *dirs],
+                                        capture_output=True, check=True).stdout.decode("utf-8", "replace")
+        return sorted({p for r in out.split("\0") if r and (p := root / r).match(pattern) and p.is_file()})
+    return [p for d in dirs for p in sorted((root / d).rglob(pattern))]
+
+
 def scratch_problems(root: Path, known: dict | None = None) -> list[str]:
     """Files spelling the scratch folder by hand more often than SCRATCH_KNOWN allows."""
     known = SCRATCH_KNOWN if known is None else known
     problems = []
-    for d in ("scripts", "tools", "tests"):
-        for p in sorted((root / d).rglob("*")):
-            rel = p.relative_to(root).as_posix()
-            if p.suffix not in SCRATCH_SUFFIXES or any(part in RATCHET_SKIP for part in p.parts) or not scratch_checked(rel):
-                continue
-            try:
-                sites = scratch_strings(rel, p.read_text(encoding="utf-8", errors="replace"))
-            except OSError:
-                continue
-            if len(sites) > known.get(rel, 0):
-                problems.append(f"{rel}: {len(sites)} hand-written scratch path(s), {known.get(rel, 0)} allowed (lines "
-                                f"{', '.join(str(n) for n, _ in sites[:8])}): read SCRATCH_ROOT from {SCRATCH_HOME}")
+    for p in tree_files(root):
+        rel = p.relative_to(root).as_posix()
+        if p.suffix not in SCRATCH_SUFFIXES or any(part in RATCHET_SKIP for part in p.parts) or not scratch_checked(rel):
+            continue
+        try:
+            sites = scratch_strings(rel, p.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        if len(sites) > known.get(rel, 0):
+            problems.append(f"{rel}: {len(sites)} hand-written scratch path(s), {known.get(rel, 0)} allowed (lines "
+                            f"{', '.join(str(n) for n, _ in sites[:8])}): read SCRATCH_ROOT from {SCRATCH_HOME}")
     return problems
 
 
@@ -181,18 +191,17 @@ def check(base: str, head: str) -> list[str]:
 def ratchet_sites(root: Path) -> dict[str, list[int]]:
     """{path: line numbers} of the drive-path string constants a ratchet may not grow, with the same escapes as the diff."""
     out: dict[str, list[int]] = {}
-    for d in ("scripts", "tools", "tests"):
-        for p in sorted((root / d).rglob("*.py")):
-            rel = p.relative_to(root).as_posix()
-            if any(part in RATCHET_SKIP for part in p.parts) or not ratchet_checked(rel):
-                continue
-            try:
-                src = p.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            sites = [ln for ln, _ in drive_strings(src, set(range(1, len(src.splitlines()) + 1)), RATCHET_DRIVE)]
-            if sites:
-                out[rel] = sites
+    for p in tree_files(root, "*.py"):
+        rel = p.relative_to(root).as_posix()
+        if any(part in RATCHET_SKIP for part in p.parts) or not ratchet_checked(rel):
+            continue
+        try:
+            src = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        sites = [ln for ln, _ in drive_strings(src, set(range(1, len(src.splitlines()) + 1)), RATCHET_DRIVE)]
+        if sites:
+            out[rel] = sites
     return out
 
 
