@@ -4,6 +4,8 @@ import hashlib
 import os
 import sys
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import saveload_roundtrip as rt  # noqa: E402
@@ -277,6 +279,22 @@ def test_run_retains_failed_smoke_evidence_and_limits_liveness_fixture(tmp_path,
         # More startup allowance must not buy extra post-load simulation ticks.
         assert int(commands[-1][commands[-1].index("--ticks") + 1]) == 2000
         assert (dest / "run/mc2_01.log").read_text() == "fixture did not load"
+
+
+@pytest.mark.parametrize("line", ["[runner] VOID: the install changed while mc2_01 ran (mc2.exe); this run has no verdict, run it again",
+                                  "REFUSED: not enough space on the disk: A:/ has 1.0 GB free, a game run needs 2 GB"])
+def test_a_smoke_run_without_a_verdict_is_named_so_a_merge_blames_nobody(tmp_path, monkeypatch, capsys, line):
+    import subprocess
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(os.path.abspath(rt.__file__)), "..", "scripts"))
+    import merge_gate
+    artifact = tmp_path / "art"
+    artifact.mkdir()
+    (artifact / "mc2_01.log").write_text("log")
+    monkeypatch.setattr(rt, "run_streaming", lambda *a, **k: subprocess.CompletedProcess(a, 8, f"[runner] artifacts: {artifact}\n{line}\n"))
+    *_, rc = rt.run_fixture("mc2_01", 10, 20, False, str(tmp_path / "out"), headless=True)
+    ok, report = rt.resave_verdict("a.ims", "b.ims", rc)
+    assert rc == 8 and not ok
+    assert merge_gate.infra_status(1, capsys.readouterr().out + "\n".join(report))
 
 
 def test_run_fixture_without_save_dir_uses_a_private_dir_under_out(tmp_path, monkeypatch):
