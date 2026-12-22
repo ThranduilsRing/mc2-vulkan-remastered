@@ -77,7 +77,7 @@ __int64 __stdcall GetCycles()
 #endif
 }
 
-double g_prev_elapsed_time_value = -1;
+double g_prev_elapsed_time_value = -1.0;
 
 double __stdcall gos_GetElapsedTime(int /*RealTime*/)
 {
@@ -92,8 +92,7 @@ double __stdcall gos_GetElapsedTime(int /*RealTime*/)
 #endif
 }
 
-double __stdcall gos_GetHiResTime()
-{
+double __stdcall gos_GetHiResTime() {
 #ifdef PLATFORM_LINUX
     timespec ts{};
     clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
@@ -205,8 +204,7 @@ static bool deterministic_rng_on()
     return on;
 }
 
-void __stdcall gos_srand(unsigned int seed)
-{
+void __stdcall gos_srand(unsigned int seed) {
     if (!deterministic_rng_on()) {
         srand(seed);
         return;
@@ -214,8 +212,7 @@ void __stdcall gos_srand(unsigned int seed)
     s_lcg_state = seed;
 }
 
-int __stdcall gos_rand()
-{
+int __stdcall gos_rand() {
     mc2::overlap::assertSimQuiescent("rng::sim");
     if (!deterministic_rng_on())
         return rand() & 0x7FFF; // RAND_MAX is 32767 here, so this equals the old modulo
@@ -241,29 +238,22 @@ void _stdcall gos_SetIMELevel(DWORD level) { mc2::platform::SetIMELevel(level); 
 void _stdcall gos_FinalizeStringIME() { mc2::platform::FinalizeStringIME(); }
 
 // ---- joysticks: no device support ----------------------------------------------------------------------------------
-float __stdcall gosJoystick_GetAxis(DWORD, GOSJoystickAxis)
-{
-    gosASSERT(0 && "Not implemented");
-    return 0.0f;
-}
+float __stdcall gosJoystick_GetAxis(DWORD, GOSJoystickAxis) { gosASSERT(0 && "Not implemented"); return 0.0f; }
 
 DWORD __stdcall gosJoystick_CountJoysticks(bool) { return 0; }
 
-void __stdcall gosJoystick_SetPolling(DWORD, bool, float /*howOften = 0.03333f*/)
-{
+void __stdcall gosJoystick_SetPolling(DWORD, bool, float /*howOften = 0.03333f*/) {
     gosASSERT(0 && "Not implemented");
 }
 
-void __stdcall gosJoystick_GetInfo(DWORD, gosJoystick_Info* info)
-{
+void __stdcall gosJoystick_GetInfo(DWORD, gosJoystick_Info* info) {
     gosASSERT(info);
     std::memset(info, 0, sizeof *info);
 }
 
 // ---- formatted date and time ----------------------------------------------------------------------------------------
 // The returned string is allocated with new[]; the caller frees it with delete[].
-char* __stdcall gos_GetFormattedDate(bool Verbose, WORD Year, WORD Month, WORD Day)
-{
+char* __stdcall gos_GetFormattedDate(bool Verbose, WORD Year, WORD Month, WORD Day) {
     if (!Verbose) {
         char* text = new char[16];
         mc2::clock_text::short_date(text, 16, Day, Month, Year);
@@ -285,8 +275,7 @@ char* __stdcall gos_GetFormattedDate(bool Verbose, WORD Year, WORD Month, WORD D
     return text;
 }
 
-char* __stdcall gos_GetFormattedTime(WORD Hour, WORD Minute, WORD Second)
-{
+char* __stdcall gos_GetFormattedTime(WORD Hour, WORD Minute, WORD Second) {
     char* text = new char[16];
     mc2::clock_text::clock_time(text, 16, Hour, Minute, Second);
     return text;
@@ -295,14 +284,14 @@ char* __stdcall gos_GetFormattedTime(WORD Hour, WORD Minute, WORD Second)
 // ---- application, disk, settings, registry --------------------------------------------------------------------------
 void __stdcall gos_TerminateApplication() { mc2::platform::TerminateApplication(); }
 
-__int64 __stdcall gos_GetDriveFreeSpace(char* Path)
-{
+__int64 __stdcall gos_GetDriveFreeSpace(char* Path) {
 #ifndef PLATFORM_WINDOWS
     struct statvfs fs;
-    if (statvfs(Path, &fs) != 0) {
+    const int failed = statvfs(Path, &fs);
+    if (failed)
         MC2_LOG(Core, Debug, "statvfs: {}", mc2::fmt::safe(strerror(errno)));
+    if (failed)
         return 0;
-    }
     return static_cast<__int64>(fs.f_bsize) * static_cast<__int64>(fs.f_bfree);
 #else
     // DISK-GUARD-1: query the volume the caller named. If that fails (a file path, a UNC root we cannot query) fall
@@ -329,23 +318,21 @@ __int64 __stdcall gos_GetDriveFreeSpace(char* Path)
 
 DWORD __stdcall gos_EnableSetting(gosSetting, DWORD) { return 0; } // settings are not implemented
 
-void __stdcall gos_LoadDataFromRegistry(mc2::czstring keyName, void* data, DWORD* size, bool HKLM)
-{
+void __stdcall gos_LoadDataFromRegistry(mc2::czstring keyName, void* data, DWORD* size, bool HKLM) {
     std::uint32_t got = 0;
     mc2::platform::LoadDataFromRegistry(keyName, data, &got, HKLM);
     *size = got;
 }
 
-void __stdcall gos_SaveDataToRegistry(mc2::czstring keyName, void* data, DWORD size)
-{
+void __stdcall gos_SaveDataToRegistry(mc2::czstring keyName, void* data, DWORD size) {
     mc2::platform::SaveDataToRegistry(keyName, data, size);
 }
 
 bool __stdcall gos_GetUserDataDirectory(std::span<char> dest) { return mc2::platform::GetUserDataDirectory(dest); }
 
 // ---- globals --------------------------------------------------------------------------------------------------------
-bool volatile mc2IsInDisplayBackBuffer = false;
-bool volatile mc2IsInMouseTimer = false;
+volatile bool mc2IsInDisplayBackBuffer = false;
+volatile bool mc2IsInMouseTimer = false;
 
 float ProcessorSpeed = 10595.42f;
 float OneOverProcessorSpeed = 1.0f / ProcessorSpeed;
