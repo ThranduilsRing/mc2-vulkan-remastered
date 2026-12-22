@@ -2,6 +2,7 @@
 // On Windows the names are the runtime's own; elsewhere they are mapped onto POSIX.
 #pragma once
 
+#include <stdint.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -35,11 +36,7 @@
 #define W_OK 2
 #define R_OK 4
 
-#ifdef _WIN64
-#define ssize_t __int64
-#else
-#define ssize_t long
-#endif
+#define ssize_t intptr_t   // pointer-sized signed, as on POSIX
 
 #define STDERR_FILENO 2
 #define STDIN_FILENO  0
