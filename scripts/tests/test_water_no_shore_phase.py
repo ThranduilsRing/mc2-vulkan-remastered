@@ -10,10 +10,10 @@ import re
 from pathlib import Path
 
 SHADERS = Path(__file__).resolve().parents[2] / "shaders" / "vulkan"
-WATER, SURF = SHADERS / "water_geom.frag.slang", SHADERS / "include" / "shore_surf.slang"
+WATER, SURF, ATOLL = SHADERS / "water_geom.frag.slang", SHADERS / "include" / "shore_surf.slang", SHADERS / "include" / "water_atoll.slang"
 SEEDS = {"shoreDistance", "shoreDepth", "fieldThick", "tintThick", "softnessThick", "WaterThickness", "waterSoftDepth", "waterColourDepth"}
 PERIODIC = re.compile(r"\b(sin|cos|tan|frac|fmod|vnoise|gs_noise2|gs_hash|Sample|SampleLevel|SampleGrad|ssWave|ssRunTop|gsSwellSlope|gsSwellPhase|"
-                      r"gsElevation|waterWaveSlope|waterRippleSlope)\s*\(")
+                      r"gsElevation|waterWaveSlope|waterRippleSlope|atSwell|atFloor|atPlace)\s*\(")
 WEIGHT = re.compile(r"\b(smoothstep|step|exp|ddx|ddy|fwidth|ssBreak|sampleH|waterCachedHeight|waterFineHeight|waterRawCenter)\s*\(")
 # The sums the waves are added to. A shore phase is reported at the wave that has it, not again at every later use of the sum.
 SUMS = {"waveSlope", "waveVar", "waveN", "waveNormal", "col", "foamMix", "shoreCrest"}
@@ -65,7 +65,7 @@ def scan(text):
 
 
 def test_no_new_wave_takes_its_phase_from_shore_distance_or_depth():
-    found = scan(WATER.read_text(encoding="utf-8")) | scan(SURF.read_text(encoding="utf-8"))
+    found = set().union(*(scan(f.read_text(encoding="utf-8")) for f in (WATER, SURF, ATOLL)))
     new, gone = found - OLD_LOOKS, OLD_LOOKS - found
     assert not new, "a wave phase from shore distance or depth draws lines parallel to the shore:\n  " + "\n  ".join(sorted(new))
     assert not gone, "these old lines are gone: delete them from OLD_LOOKS too:\n  " + "\n  ".join(sorted(gone))

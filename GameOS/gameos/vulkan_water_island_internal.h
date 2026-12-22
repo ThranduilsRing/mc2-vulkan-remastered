@@ -166,6 +166,7 @@ struct WaterIsland : mc2vk::IslandState {
     VkBuffer ringBound[mc2vk::kMaxFramesInFlight] = {};
     mc2vk::OwnedBuffer recipeBuf;
     mc2vk::OwnedBuffer shoreRaw, shoreSurface, shoreParams;
+    float shoreSea = 0.0f;   // water elevation the atoll fields behind the shore surface were baked for; 0 = none (waterAtoll key)
     mc2vk::ComputePipeline shoreCompute;
     mc2vk::ComputeSets shoreSets;
     mc2vk::OwnedBuffer fftRows[mc2vk::kMaxFramesInFlight], fftSurface[mc2vk::kMaxFramesInFlight], fftPass[2];
@@ -273,7 +274,7 @@ VkShaderModule load_spv(VkDevice device, std::string_view path);
 bool make_buffer(WaterIsland* s, mc2vk::OwnedBuffer& out, VkDeviceSize size, VkBufferUsageFlags usage,
                  std::string_view name, int i0 = -1, int i1 = -1);
 void write_descriptors(WaterIsland* s, int only = -1);
-bool ensure_shore_surface(WaterIsland* s);
+bool ensure_shore_surface(WaterIsland* s, float waterElevation);
 bool ensure_shore_fft(WaterIsland* s);   // mission load: the FFT pipeline, buffers and descriptors, so the first drawn frame builds none
 bool prepare_shore_fft(WaterIsland* s, uint32_t par, VkBuffer ring);
 void record_shore_fft(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_t frameOffset);

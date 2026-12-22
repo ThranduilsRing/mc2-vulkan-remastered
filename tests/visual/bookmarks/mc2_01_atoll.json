@@ -1,0 +1,13 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_01",
+ "_note": "WATER-ATOLL 1080: the reef line across the south-west gap of the island ring at 25 and 12 deg, the open sea with the ring behind it pulled back, the whole ring from above, the open south coast, and the owner's bay.",
+ "bookmarks": [
+  {"name": "reef_25", "pos": [-2600.0, -2700.0, 351.0], "rot": 147.0, "proj": 25.0, "alt": 1800.0, "covers": ["water", "shoreline"]},
+  {"name": "reef_12", "pos": [-2600.0, -2700.0, 351.0], "rot": 147.0, "proj": 12.0, "alt": 1200.0, "covers": ["water", "shoreline"]},
+  {"name": "sea_pullback", "pos": [-2900.0, -3300.0, 351.0], "rot": 147.0, "proj": 35.0, "alt": 5000.0, "covers": ["water", "shoreline"]},
+  {"name": "ring_above", "pos": [-300.0, -700.0, 351.0], "rot": 180.0, "proj": 62.0, "alt": 9000.0, "covers": ["water", "shoreline"]},
+  {"name": "south_coast_25", "pos": [1200.0, -4100.0, 351.0], "rot": 120.0, "proj": 25.0, "alt": 2200.0, "covers": ["water", "shoreline"]},
+  {"name": "owner_bay_a", "pos": [2469.0, 1546.0, 351.0], "rot": 147.0, "proj": 39.0, "alt": 1400.0, "covers": ["water", "shoreline"]}
+ ]
+}

@@ -279,6 +279,7 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
 
 extern float g_waterGlintWarm;   // visual_tuning_profile.cpp
 extern float g_waterWaveBreakup; // visual_tuning_profile.cpp
+extern float g_waterAtoll;       // visual_tuning_profile.cpp
 
 namespace {
 bool prepareNative(WaterIsland* s, mc2vk::VulkanContext& ctx,
@@ -345,7 +346,7 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     }
     auto* s=parkedIsland();
     if (![&] { MC2_LOAD_SCOPE("water.hdriShore"); return ensure_hdri(s, mc2vk::hdriCpuGeneration()) && ensure_shore(s); }()) return 0;
-    if (!ensure_shore_surface(s)) return 0;
+    if (!ensure_shore_surface(s, 0.0f)) return 0;   // the water elevation is not known yet: an atoll map bakes its two fields with the first water frame
     if(!s->native) s->native=std::make_unique<mc2vk::NativeProducers>();
     if (![&] { MC2_LOAD_SCOPE("water.pipelines"); return s->native->prewarmPipelines(ctx); }()) return 0;
     if (![&] { MC2_LOAD_SCOPE("water.native"); return prepareNative(s, ctx); }()) return 0;
@@ -583,7 +584,7 @@ static int run_water(
                       ? reinterpret_cast<VkImageView>(mc2_vk_shadow_island_get_bake_mask_view()) : VK_NULL_HANDLE;
     // The shore rebake rewrites every descriptor, so it runs after the mask refresh.
     bool shoreSurfOk;
-    { ZoneScopedN("VKIsl.Water.ShoreSurface"); mc2_hitch2::Scope hs("water.shoreSurface"); shoreSurfOk = ensure_shore_surface(s); }
+    { ZoneScopedN("VKIsl.Water.ShoreSurface"); mc2_hitch2::Scope hs("water.shoreSurface"); shoreSurfOk = ensure_shore_surface(s, nat->waterElevation); }
     if (!shoreSurfOk) { setFallback("shore_surface_bake_failed"); s->disabled = true; return 0; }
     mc2_hitch2::Scope fftScope("water.shoreFft");
     const bool fftOk = prepare_shore_fft(s,par,uboSpan.buffer);
@@ -636,11 +637,12 @@ static int run_water(
             fsLocal.hazeRange[3] = hz.u_horizonClampEnabled ? 1.0f : 0.0f;
             fsLocal.hazeHorizon[0] = hz.u_horizonFadeStartSin; fsLocal.hazeHorizon[1] = hz.u_horizonFadeEndSin;
             // OFF (owner 12-11 14:02: the reflected-leg haze drew pale stair-stepped island outlines on the water); inputs kept for a later fix.
-            fsLocal.hazeHorizon[2] = 0.0f; fsLocal.hazeHorizon[3] = 0.0f; (void)on;
+            fsLocal.hazeHorizon[2] = 0.0f; (void)on;
             std::memcpy(fsLocal.hazeAtmoParams, hz.u_atmoParams, sizeof(hz.u_atmoParams));
             std::memcpy(fsLocal.hazeAtmoSun, hz.u_atmoSun, sizeof(hz.u_atmoSun));
             std::memcpy(fsLocal.hazeAtmoColor, hz.u_atmoColor, sizeof(hz.u_atmoColor));
         }
+        fsLocal.hazeHorizon[3] = s->shoreSea > 0.0f ? ::g_waterAtoll : 0.0f;   // waterAtoll key: the atoll sea needs the fields ensure_shore_surface baked
         // Shore mode 3: flat water plane in the VS only when the hi-res height sidecar
         // is really imported (mirrors GL u_shoreFlat = mode==3 && shTex != 0).
         const bool shoreSdf = static_cast<int>(fsLocal.f4[0] + 0.5f) == 3 &&

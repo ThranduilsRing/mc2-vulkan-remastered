@@ -54,7 +54,7 @@ std::vector<Panel>& leftPanels() {
             {"Foam wash gain", "shoreFoamWash", 0, 1},
             {"Deep colour", "waterDeepColor", 0, 1, RowKind::Color}, {"Shallow colour", "waterShallowColor", 0, 1, RowKind::Color},
             {"Absorption density", "waterAbsorption", 0, 0.2f}, {"Max alpha", "waterMaxAlpha", 0, 1},
-            {"Ripple gain", "waterRippleGain", 0, 2}, {"Wave breakup", "waterWaveBreakup", 0, 1},
+            {"Ripple gain", "waterRippleGain", 0, 2}, {"Wave breakup", "waterWaveBreakup", 0, 1}, {"Atoll sea (0 = off)", "waterAtoll", 0, 2},
             {"Glint gain", "waterGlintGain", 0, 2}, {"Glint warm", "waterGlintWarm", 0, 2},
             {"Sky tint strength", "waterSkyTintStrength", 0, 1}, {"Sky tint colour", "waterSkyTintColor", 0, 1, RowKind::Color},
             {"Reflections (0-2)", "waterReflections", 0, 2}, {"Cloud shadow on water", "cloudWaterScale", 0, 1}},
