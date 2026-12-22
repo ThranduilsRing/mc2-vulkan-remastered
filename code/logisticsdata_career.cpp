@@ -147,25 +147,22 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 	if ( !career.active() || !missionInfo ) return {};
 	const auto catalog = cr::approvedSources( cr::qualifyMounted() );
 	// Never offer what the roster cannot deploy; the opening mission quickstarts its own authored units (PlayLogistics = FALSE), so it
-	// needs none. Pure read (called every frame): the starter grant runs at start and on board entry only. A campaign company past the
-	// opening (won, or no longer offered by the campaign: an older save's won list can be empty) that lost every mech or pilot is still
-	// offered its next contract: that mission plays logistics, where the stock mech bay sells it a new lance (random order has the starter grant).
-	const bool pastOpening = career.order == cr::Order::campaign &&
-		( cr::hasWon( career, cr::openingMission ) || !getMissionAvailable( std::string( cr::openingMission ).c_str() ) );
-	const bool deployable = pastOpening || cr::rosterDeployable( careerRoster() );
-	auto deployableOffers = [&]( std::vector<cr::Contract> offers ) {
-		if ( deployable ) return offers;
-		std::erase_if( offers, []( const cr::Contract& c ) { return c.source.mission != cr::openingMission; } );
-		return offers;
-	};
+	// needs none. Pure read (called every frame): the starter grant runs at start and on board entry only.
+	const bool deployable = cr::rosterDeployable( careerRoster() );
 	if ( career.order == cr::Order::random ) return deployable ? cr::RandomContractGenerator( catalog ).offers( career ) : std::vector<cr::Contract>{};   // GAMEPLAY-18.12
 	std::vector<std::string> available;
 	const char* names[64];
 	long count = 64;
-	if ( getAvailableMissions( names, count ) == 0 )
+	if ( getAvailableMissions( names, count ) == 0 )   // bounds-checked: empty once the campaign is over
 		for ( long i = 0; i < count && i < 64; ++i ) available.emplace_back( names[i] ? names[i] : "" );
+	// A campaign company past the opening (won, or no longer offered by the campaign: an older save's won list can be empty) that lost every
+	// mech or pilot is still offered its next contract: that mission plays logistics, where the stock mech bay sells it a new lance.
+	const bool pastOpening = cr::hasWon( career, cr::openingMission ) ||
+		std::ranges::none_of( available, []( const std::string& m ) { return mc2::str::iequals( m, cr::openingMission ); } );
 	// A reloaded save clamps the campaign group, so a completed company would be offered its last mission again: a won mission is never offered.
-	auto board = deployableOffers( cr::CampaignOrderGenerator( catalog, available ).offers( career ) );
+	auto board = cr::CampaignOrderGenerator( catalog, available ).offers( career );
+	if ( !deployable && !pastOpening )
+		std::erase_if( board, []( const cr::Contract& c ) { return c.source.mission != cr::openingMission; } );
 	std::erase_if( board, [&]( const cr::Contract& c ) { return cr::hasWon( career, c.source.mission ); } );
 	return board;
 }
