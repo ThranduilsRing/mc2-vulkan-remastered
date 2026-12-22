@@ -535,7 +535,7 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
         uint32_t flags = 0;
         if (child->lightsOut)   flags |= (1u << 0);
         if (child->isWindow)    flags |= (1u << 1);
-        flags |= mc2::prop_lit_core::leafFlag(hasLitCore, child->isWindow);
+        flags |= mc2::prop_lit_core::leafFlag(hasLitCore, child->isWindow, child->isAlphaTest);
         // Bit-2: foliage/alpha-test. Enables abs(NdotL) two-sided lighting in
         // static_prop.vert so cross-quad tree faces light consistently from
         // all camera angles (face normals rotate with view → dark face shadow

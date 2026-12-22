@@ -306,7 +306,7 @@ void BldgAppearance::registerStatic() {
 		if (child->GetLightsOut())   flags |= (1u << 0);
 		if (child->GetIsWindow())    flags |= (1u << 1);
 		if (child->GetIsAlphaTest())   flags |= (1u << 2);   // FOLIAGE-ALPHAFLAG-1: kFlagIsAlphaTest, as submitMultiShape sets it
-		flags |= mc2::prop_lit_core::leafFlag(hasLitCore, child->GetIsWindow());
+		flags |= mc2::prop_lit_core::leafFlag(hasLitCore, child->GetIsWindow(), child->GetIsAlphaTest());
 		// rec->shapeToWorld is LinearMatrix4D; convert to Matrix4D for buildRecipeFromShape().
 		glm::mat4 xform = glm::mat4(rec->shapeToWorld);
 		// TERRAIN-DECAL-SLICE-0A: replace the yaw-only leaf transform with the
