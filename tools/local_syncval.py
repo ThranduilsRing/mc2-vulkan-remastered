@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools"))
 from smoke_lib import nofocus, runner  # noqa: E402
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
 import window_cycle  # noqa: E402
 
 SIZES = ((1100, 700), (1500, 900))   # client sizes, the box row's two steps
@@ -136,7 +137,7 @@ def main(argv=None) -> int:
         print("local_syncval: Win32 only")
         return 2
     install = Path(a.install)
-    out = Path(a.out or os.path.join(os.environ.get("MC2_LANE_SCRATCH", "D:/mc2-tmp"), f"syncval_{a.arm}"))
+    out = Path(a.out or os.path.join(os.environ.get("MC2_LANE_SCRATCH", SCRATCH_ROOT), f"syncval_{a.arm}"))
     out.mkdir(parents=True, exist_ok=True)
     if not (install / "mc2.exe").is_file():
         print(f"local_syncval: no mc2.exe in {install}")

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """scratch_reap.py -- delete a lane slot's own scratch, or one legacy E:/mc2-tmp-<name> dir. Dry run unless --apply.
 
-  py -3 tools/scratch_reap.py <slot|slot05|5> [--apply]     # E:/mc2-tmp/<slotNN>/ and D:/mc2-tmp/<slotNN>/
+  py -3 tools/scratch_reap.py <slot|slot05|5> [--apply]     # <slotNN>/ under every scratch root (smoke_lib/paths.py) and E:/mc2-tmp
   py -3 tools/scratch_reap.py --legacy <path> [--apply]      # one allow-listed legacy E:/mc2-tmp-<name> dir
   py -3 tools/scratch_reap.py --legacy-list [--dry-run|--apply]   # every allow-listed legacy dir: size, owner lane, verdict
-  py -3 tools/scratch_reap.py --test-scratch [--hours 2] [--apply] # leaked test/tool temp dirs at the top of D:/mc2-tmp older than --hours
+  py -3 tools/scratch_reap.py --test-scratch [--hours 2] [--apply] # leaked test/tool temp dirs at the top of each scratch root older than --hours
 
-Deletes only: <root>/<slotNN> under the two scratch roots, or a name in LEGACY. Refuses (and prints why): anything outside those,
+Deletes only: <root>/<slotNN> under the scratch roots, or a name in LEGACY. Refuses (and prints why): anything outside those,
 the archive, owner-test-*, v0.4/v0.4c, A:/Games/mc2-opengl, a worktree, a slot with a live (registry-claimed) lane, and any tree
 holding a crashes/ dir or *.dmp/*.mdmp that is not mirrored (same name and size) under E:/mc2-live/crashes/.
 Prints the bytes freed (apparent size, hardlinks counted once) and the paths it kept.
@@ -23,9 +23,9 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 import console_child  # noqa: E402  (windowless console children; scripts/console_child.py)
 from configure_ninja import SLOT_COUNT  # noqa: E402
 
-from smoke_lib.paths import CRASH_ROOT, SCRATCH_ROOT
+from smoke_lib.paths import CRASH_ROOT, DEAD_SCRATCH_ROOT, SCRATCH_ROOT, scratch_roots
 
-ROOTS = (SCRATCH_ROOT, "E:/mc2-tmp")  # drive-path: ok PC slot scratch roots (lane-rules section 5); never run on the laptop gate
+ROOTS = (*scratch_roots(), DEAD_SCRATCH_ROOT)  # PC slot scratch roots, old ones too (lane-rules section 5); never run on the laptop gate
 ARCHIVE = "E:/mc2-archive-2026-10"  # drive-path: ok PC archive, refused as a delete target
 CRASH_MIRROR = CRASH_ROOT
 MAIN_ROOT = "A:/Games/mc2-main"  # drive-path: ok PC canonical worktree (worktree list, slot paths)
@@ -270,9 +270,11 @@ TEST_SCRATCH = re.compile(r"(tmp[a-z0-9_]{6,}|mc2-environment-vfs-.+|asset-parit
 
 
 def prune_test_scratch(root=None, hours=2.0, apply=False, now=None):
-    """Delete TEST_SCRATCH entries directly under `root` (default SCRATCH_ROOT) last modified more than `hours` ago. -> (count, names)."""
+    """Delete TEST_SCRATCH entries directly under `root` (default: every scratch root) last modified more than `hours` ago. -> (count, names)."""
     import time  # noqa: PLC0415
-    root = root or SCRATCH_ROOT
+    if root is None:
+        got = [prune_test_scratch(r, hours, apply, now) for r in dict.fromkeys((SCRATCH_ROOT, *scratch_roots()))]
+        return sum(n for n, _ in got), [name for _, names in got for name in names]
     cutoff = (now or time.time()) - hours * 3600
     gone = []
     try:

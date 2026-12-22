@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """fx_sheet.py -- one command renders the toy FX look sheets: a fixed shot set, a motion strip and an A/B sheet.
 
-    py -3 tools/toy_scene/fx_sheet.py --exe build64-ninja/tools/toy_scene/mc2_toy_scene.exe --cwd D:/mc2-tmp/toyfx-run --out E:/mc2-live/proofs/toy-fx-1/sheet
+    py -3 tools/toy_scene/fx_sheet.py --exe build64-ninja/tools/toy_scene/mc2_toy_scene.exe --cwd <scratch>/toyfx-run --out E:/mc2-live/proofs/toy-fx-1/sheet
     ... --fx laser,pulse --presets day,night --res 1920x1080,4096x2160 --strip 8
     ... --ab "base=" "wide=--env MC2_FOO=1" --ab-spv "base=" "new=G:/path/to/spv_dir"      (A/B: one column per variant)
 

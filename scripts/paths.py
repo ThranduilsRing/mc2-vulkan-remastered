@@ -1,10 +1,10 @@
 """Project roots: the environment first, today's PC values as the defaults.
 
-Tools and tests used to spell these out per machine (D:/mc2-tmp, E:/mc2-archive-2026-10, the owner's install), so a path
+Tools and tests used to spell these out per machine (a scratch folder, E:/mc2-archive-2026-10, the owner's install), so a path
 was right on one PC and wrong everywhere else. Read a root here instead of writing a drive letter:
 `py -3 tools/new_drive_paths.py --check` refuses a new one.
 
-  TMP           MC2_TMP           D:/mc2-tmp          lane scratch: build trees, downloads, per-slot notes
+  TMP           MC2_TMP           smoke_lib/paths.py SCRATCH_ROOT   lane scratch: build trees, downloads, per-slot notes
   PROOFS        MC2_PROOFS        E:/mc2-live/proofs       proof receipts, one directory per lane
   ARCHIVE       MC2_ARCHIVE       E:/mc2-archive-2026-10   crash dumps, symbols, retired proofs; never deleted
   INSTALLS      MC2_INSTALLS      D:/mc2-installs     lane and precheck installs, one directory per install
@@ -17,13 +17,16 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))   # smoke_lib, also when loaded by file path
+from smoke_lib.paths import SCRATCH_ROOT  # noqa: E402
+
 
 def root(env: str, default: str) -> Path:
     """A root from the environment variable `env` (an absolute path), else its PC default."""
     return Path(os.environ.get(env) or default)
 
 
-TMP = root("MC2_TMP", "D:/mc2-tmp")  # drive-path: ok the one home of the PC defaults; every root reads its env var first
+TMP = root("MC2_TMP", SCRATCH_ROOT)
 PROOFS = root("MC2_PROOFS", "E:/mc2-live/proofs")  # drive-path: ok the one home of the PC defaults
 ARCHIVE = root("MC2_ARCHIVE", "E:/mc2-archive-2026-10")  # drive-path: ok the one home of the PC defaults
 INSTALLS = root("MC2_INSTALLS", "D:/mc2-installs")  # drive-path: ok the one home of the PC defaults

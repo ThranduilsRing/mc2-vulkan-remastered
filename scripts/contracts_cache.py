@@ -307,7 +307,8 @@ def _shared_dir():
     d = os.environ.get("MC2_CONTRACTS_CACHE_DIR")
     if d:
         return d
-    for cand in ("D:/mc2-tmp/precheck-cache", "/workspace/cache/precheck-cache"):
+    from smoke_lib.paths import SCRATCH_ROOT
+    for cand in (SCRATCH_ROOT + "/precheck-cache", "/workspace/cache/precheck-cache"):
         if os.path.isdir(os.path.dirname(cand)):
             return cand
     return None

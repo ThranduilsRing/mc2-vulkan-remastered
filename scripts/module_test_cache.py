@@ -65,11 +65,12 @@ def _sha_file(path: str) -> str:
 def _shared_cache_dir() -> str | None:
     """Throwaway `clone --shared` prechecks have a fresh git dir every time, so a per-gitdir cache never hits. Entries are
     content-keyed (file hashes), so one directory shared by every worktree is safe: MC2_TEST_CACHE_DIR, else
-    D:/mc2-tmp/module-test-cache (PC), else /workspace/cache (box)."""
+    <scratch root>/module-test-cache (PC), else /workspace/cache (box)."""
     d = os.environ.get("MC2_TEST_CACHE_DIR")
     if not d:
-        if os.path.isdir("D:/mc2-tmp"):
-            d = "D:/mc2-tmp/module-test-cache"
+        from smoke_lib.paths import SCRATCH_ROOT
+        if os.path.isdir(SCRATCH_ROOT):
+            d = SCRATCH_ROOT + "/module-test-cache"
         elif os.path.isdir("/workspace/cache"):
             d = "/workspace/cache"
     try:

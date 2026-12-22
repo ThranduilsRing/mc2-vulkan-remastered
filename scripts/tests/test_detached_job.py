@@ -10,6 +10,25 @@ import detached_job  # noqa: E402
 PY = sys.executable
 
 
+def test_a_job_started_in_the_old_scratch_root_is_still_found(tmp_path, monkeypatch):
+    """12-21: scratch moved while jobs ran. The later start wins when both roots hold the name; writes go to the new root only."""
+    import json
+    from smoke_lib import paths as roots
+    new, old = tmp_path / "new", tmp_path / "old"
+    monkeypatch.delenv("MC2_JOBS_DIR", raising=False)
+    monkeypatch.delenv("MC2_TMP", raising=False)
+    monkeypatch.setattr(roots, "scratch_roots", lambda: (str(new), str(old)))
+    monkeypatch.setattr(detached_job, "jobs_dir", lambda: str(new / "jobs"))
+    (old / "jobs").mkdir(parents=True)
+    (old / "jobs" / "b.json").write_text(json.dumps({"name": "b", "started": 10, "state": "running"}))
+    assert detached_job.read_state("b")["started"] == 10 and detached_job.read_state("none") is None
+    detached_job.write_state({"name": "b", "started": 20, "state": "starting"})
+    assert detached_job.read_state("b")["started"] == 20 and (new / "jobs" / "b.json").is_file()
+    monkeypatch.setenv("MC2_TMP", str(new))   # a caller with its own root never looks elsewhere
+    (new / "jobs" / "b.json").unlink()
+    assert detached_job.read_state("b") is None
+
+
 def test_start_wait_captures_exit_code_and_log(tmp_path, monkeypatch):
     monkeypatch.setenv("MC2_JOBS_DIR", str(tmp_path))
     st = detached_job.start([PY, "-c", "print('hi'); raise SystemExit(3)"], name="a")

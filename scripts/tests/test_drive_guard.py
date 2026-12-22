@@ -18,7 +18,7 @@ def probes(drive_type=3, total=1 * TB, media="SSD", marker=True):
 def test_g_unmounted_refused_with_new_homes():
     with pytest.raises(g.DriveRefused) as ex:
         g.check("G:/mc2-tmp/dispatch", g.FAST, **probes(drive_type=1))
-    assert "not mounted" in str(ex.value) and "D:/mc2-tmp" in str(ex.value) and "E:/mc2-live" in str(ex.value)
+    assert "not mounted" in str(ex.value) and "A:/mc2-tmp" in str(ex.value) and "E:/mc2-live" in str(ex.value)
     assert isinstance(ex.value, OSError)   # dispatch's launch-failed path catches OSError
 
 

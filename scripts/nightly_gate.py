@@ -21,13 +21,13 @@ sys.path.insert(0, HERE)
 import console_child  # noqa: E402  (BELOW_NORMAL + CREATE_NO_WINDOW for every child)
 import integration_ref  # noqa: E402  (the one place that names the integration ref: origin/main)
 
-from smoke_lib.paths import INSTALL_ROOT, PROOF_ROOT
+from smoke_lib.paths import INSTALL_ROOT, PROOF_ROOT, SCRATCH_ROOT
 
 PROOF_ROOT = (PROOF_ROOT + '/merge-gate')
 # The ref the nightly tests. It WAS the pin "claude/play-1113" (= 12eec0e499, Dec 3): the 12-13 07:05 PC fallback checked that out
 # while the tool tree ran from origin/main, so merge_gate.py rejected the stage list. Now the integration ref (origin/main).
 NIFTY = integration_ref.name()
-TMP_DIR = "D:/mc2-tmp"
+TMP_DIR = SCRATCH_ROOT
 LEASE_WAIT_S = 10 * 60
 CPU_ROWS = ("deploy", "contracts", "harnesses")   # no game launch: these still run when the host lease stays held
 

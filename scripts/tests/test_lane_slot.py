@@ -143,9 +143,19 @@ def test_registered_worktrees_never_change_the_cache_roots(monkeypatch, tmp_path
 
 def test_pool_roots_are_fixed_and_cache_covered():
     pool = configure_ninja.WT_POOL_ROOTS
-    assert pool == [f"D:/mc2-tmp/wt-pool-{n:02d}" for n in range(1, 9)]   # 12-19: 8 roots (make_wt docs say 01..08)
-    assert all(configure_ninja.root_in_fixed_list(p) for p in pool)
-    assert not configure_ninja.root_in_fixed_list("D:/mc2-tmp/wt-some-lane")
+    old = configure_ninja.WT_POOL_OLD_ROOTS
+    assert pool == [f"A:/mc2-tmp/wt-pool-{n:02d}" for n in range(11, 19)]   # 12-21: 8 roots in the new scratch root (make_wt docs say 11..18)
+    assert old == [f"D:/mc2-tmp/wt-pool-{n:02d}" for n in range(1, 9)]      # still cache-covered until their lanes release them
+    assert not {os.path.basename(p) for p in pool} & {os.path.basename(p) for p in old}   # dispatch releases a root by its bare number
+    assert all(configure_ninja.root_in_fixed_list(p) for p in pool + old)
+    assert not configure_ninja.root_in_fixed_list("A:/mc2-tmp/wt-some-lane")
+
+
+def test_gc_covers_old_scratch_roots_but_a_patched_scratch_stays_alone(monkeypatch, tmp_path):
+    monkeypatch.setattr(lane_slot, "scratch_roots", lambda: (lane_slot.SCRATCH_ROOT, "D:/old-scratch"))
+    assert lane_slot.scratches() == (lane_slot.SCRATCH_ROOT, "D:/old-scratch")
+    monkeypatch.setattr(lane_slot, "SCRATCH", str(tmp_path))
+    assert lane_slot.scratches() == (str(tmp_path),)
 
 
 def test_slot_list_and_retiring_slots_agree():
@@ -172,7 +182,7 @@ def test_foreign_root_is_refused_unless_cold_allowed(monkeypatch, capsys):
     configure_ninja.ensure_cache_server("A:/Games/mc2-lane9", {"SCCACHE_DIR": "G:/x"})
     assert "MC2_ALLOW_COLD=1" in capsys.readouterr().out
     monkeypatch.delenv("MC2_ALLOW_COLD")
-    for root in ("A:/Games/mc2-slot03", "D:/mc2-tmp/wt-pool-03", "D:/mc2-tmp/wt-pool-03/build64-ninja"):
+    for root in ("A:/Games/mc2-slot03", "D:/mc2-tmp/wt-pool-03", "A:/mc2-tmp/wt-pool-13/build64-ninja"):
         configure_ninja.ensure_cache_server(root, {"SCCACHE_DIR": "G:/x"})
         assert "WARNING" not in capsys.readouterr().out
 

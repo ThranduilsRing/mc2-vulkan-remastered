@@ -70,20 +70,37 @@ def _tolerate_unencodable_output() -> None:
 _tolerate_unencodable_output()
 
 
+def _scratch_paths():
+    """scripts/smoke_lib/paths.py, by file: this module is loaded by path from places that do not have scripts/ on sys.path."""
+    if "smoke_lib.paths" in sys.modules:
+        return sys.modules["smoke_lib.paths"]
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_mc2_scratch_paths", os.path.join(os.path.dirname(os.path.abspath(__file__)), "smoke_lib", "paths.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def scratch_env(env=None) -> dict:
     """Child env whose TEMP/TMP/TMPDIR never point at C: (owner rule: nothing of ours on C:).
 
     WHY: a lane/dispatch/service parent often carries %TEMP% = C:\\Users\\Joe\\AppData\\Local\\Temp; every cl/link/pytest/codex/node child then
     writes its scratch there (C: swung 39 -> 28 GB in 30 min, 2026-12-16). Redirect any C:-rooted (or unset) value to MC2_TMP (default
-    D:/mc2-tmp); values already on another drive are kept. MC2_KEEP_TEMP=1 opts out; an unmakeable scratch dir leaves the env untouched.
+    smoke_lib/paths.py SCRATCH_ROOT); so does a value that IS an old scratch root (a long-lived parent started before the move). Other values
+    off C: are kept. MC2_KEEP_TEMP=1 opts out; an unmakeable scratch dir leaves the env untouched.
     """
     out = dict(os.environ if env is None else env)
     if sys.platform != "win32" or out.get("MC2_KEEP_TEMP") == "1":
         return out
-    root = out.get("MC2_TMP") or "D:/mc2-tmp"  # drive-path: ok the one home of the PC scratch default (scripts/paths.py TMP)
+    try:
+        home = _scratch_paths()
+    except (ImportError, OSError):   # copied alone to a farm host (laptop_gate HELPERS): no PC scratch root there
+        return out
+    root = out.get("MC2_TMP") or home.SCRATCH_ROOT
+    old = {r.replace("/", "\\").lower() for r in home.OLD_SCRATCH_ROOTS}
     for key in ("TEMP", "TMP", "TMPDIR"):
-        cur = (out.get(key) or "").replace("/", "\\").lower()
-        if not cur or cur[:2] == "c:":
+        cur = (out.get(key) or "").replace("/", "\\").rstrip("\\").lower()
+        if not cur or cur[:2] == "c:" or cur in old:
             try:
                 os.makedirs(root, exist_ok=True)
             except OSError:

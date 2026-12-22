@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console_child  # noqa: E402
 import run_battle_bench as rbb  # noqa: E402
 from smoke_lib import build_freeze, gpu_contention, quiet_lease, render_options_pin  # noqa: E402
+from smoke_lib.paths import onscreen_lock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOKMARKS = ROOT / "tests/visual/bookmarks"
@@ -484,7 +485,7 @@ def write_reports(out, sha, scenes, note):
     return ranked
 
 
-ONSCREEN_LOCK = Path("D:/mc2-tmp/onscreen.lock")  # drive-path: ok on-screen runs happen only on the owner PC, where the cross-lane lock lives on G:
+ONSCREEN_LOCK = Path(onscreen_lock())   # on-screen runs happen only on the owner PC: one lock for all lanes
 WHOSE_MC2 = Path("A:/Games/mc2-ops/whose_mc2.py")  # drive-path: ok owner-state probe lives in the ops folder on A: of the owner PC
 
 
@@ -517,7 +518,7 @@ def owner_probe(remaining, *args):
 
 
 class OnscreenLock:
-    """D:/mc2-tmp/onscreen.lock: created only if absent, deleted on exit; one on-screen run at a time across lanes."""
+    """onscreen.lock: created only if absent, deleted on exit; one on-screen run at a time across lanes."""
 
     def __init__(self, remaining):
         self.remaining = remaining

@@ -1,8 +1,14 @@
 """Shared PC write destinations (12-16 layout: the G: scratch SSD died).
 
-FAST (scratch, worktree pool, installs) on F: (870 EVO SSD); build-side caches on A: (SSD, next to the slot worktrees); BULK (proofs,
-crash dumps) on the archive HDD under E:/mc2-live only. scripts/smoke_lib/drive_guard.py refuses G: without its SSD marker, E: for FAST
-roots and network/huge drives for FAST roots. Env: MC2_WRITE_DRIVE moves the FAST roots, MC2_BULK_ROOT the BULK ones."""
+FAST installs on WRITE_DRIVE (870 EVO SSD); scratch, the worktree pool and build-side caches on A: (SSD, next to the slot worktrees); BULK
+(proofs, crash dumps) on the archive HDD under E:/mc2-live only. scripts/smoke_lib/drive_guard.py refuses G: without its SSD marker, E: for
+FAST roots and network/huge drives for FAST roots. Env: MC2_WRITE_DRIVE moves the installs, MC2_SCRATCH_ROOT the scratch, MC2_BULK_ROOT the
+BULK roots.
+
+SCRATCH: this file is the ONE place that spells the scratch folder. Everything else (scripts/paths.py TMP, the TEMP lanes get from
+console_child.scratch_env, the worktree pool, job files, dispatch logs, the orch bundle) reads it here; `tools/new_drive_paths.py --check`
+refuses a hand-written one. 12-21: it moved to A:/mc2-tmp because Windows Defender excludes that folder by its real path, and the old
+F:/mc2-tmp exclusion stopped matching when that volume came back as D:."""
 import os
 
 WRITE_DRIVE = (os.environ.get("MC2_WRITE_DRIVE") or "D:").rstrip("/\\")  # drive-path: ok PC FAST root (12-21: the F: SSD's volume came back as D:)
@@ -11,7 +17,10 @@ BUILD_DRIVE = "A:"  # drive-path: ok PC build-side caches next to the slot workt
 INSTALL_ROOT = WRITE_DRIVE + "/mc2-installs"
 PROOF_ROOT = BULK_ROOT + "/proofs"
 CRASH_ROOT = BULK_ROOT + "/crashes"
-SCRATCH_ROOT = WRITE_DRIVE + "/mc2-tmp"
+SCRATCH_ROOT = (os.environ.get("MC2_SCRATCH_ROOT") or "A:/mc2-tmp").replace("\\", "/").rstrip("/")  # drive-path: ok the one home of the scratch folder
+# Where scratch was before. Lanes that started there finish there: readers look in both (find_scratch), clean-up covers both (scratch_roots).
+OLD_SCRATCH_ROOTS = ("D:/mc2-tmp",)  # drive-path: ok where scratch was until 12-21
+DEAD_SCRATCH_ROOT = "E:/mc2-tmp"  # drive-path: ok before that; only cleaned up (tools/scratch_reap.py), never read or written
 STRAY_ROOT = PROOF_ROOT + "/stray-diffs"
 ASSET_STORE_ROOT = BUILD_DRIVE + "/mc2-asset-store"
 COOK_CACHE_ROOT = BUILD_DRIVE + "/mc2-cook-cache"
@@ -21,6 +30,33 @@ LEAN_SEED_ROOT = (os.environ.get("MC2_LEAN_SEED") or BUILD_DRIVE + "/mc2-seed/_l
 # 12-17: NEW lane installs live next to the seed (make-isolated-deploy hardlinks from it and refuses a cross-volume projection; tools/pc_run.py
 # lane_install_root()). D:/mc2-installs keeps only the merge installs (merge-standing, merge-gate*) and legacy lane installs. MC2_LANE_INSTALL_ROOT overrides.
 LANE_INSTALL_ROOT = (os.environ.get("MC2_LANE_INSTALL_ROOT") or os.path.dirname(LEAN_SEED_ROOT)).replace("\\", "/").rstrip("/")
+# The openRouterFree runner (mc2-ops/openrouterfree_runner.py, its own default) owns this folder: queue, done, daily stop. It moves only together with
+# that service, never with SCRATCH_ROOT, or queued jobs would land where nobody reads.
+EMBER_ROOT = (os.environ.get("MC2_EMBER_ROOT") or "D:/mc2-tmp/ember").replace("\\", "/").rstrip("/")  # drive-path: ok that service's folder
+
+
+def scratch_roots() -> tuple:
+    """The scratch root, then every old one still on disk."""
+    return (SCRATCH_ROOT, *(r for r in OLD_SCRATCH_ROOTS if r.lower() != SCRATCH_ROOT.lower() and os.path.isdir(r)))
+
+
+def find_scratch(rel: str) -> str:
+    """Where scratch file `rel` is: the newest copy over scratch_roots(), else its path under SCRATCH_ROOT (where it is written)."""
+    found = []
+    for root in scratch_roots():
+        try:
+            found.append((os.stat(f"{root}/{rel}").st_mtime, f"{root}/{rel}"))
+        except OSError:
+            pass
+    return max(found)[1] if found else f"{SCRATCH_ROOT}/{rel}"
+
+
+def onscreen_lock() -> str:
+    """The one-on-screen-run-at-a-time lock. It must be ONE file for every lane, so it stays in the old root until that folder is gone: a lane
+    on an older base only knows that path."""
+    return f"{scratch_roots()[-1]}/onscreen.lock"
+
+
 INSTALL_FLOOR_GB = 30   # a new install never takes its drive under this (owner floor; F: and A: both)
 MERGE_GATE_INSTALL = INSTALL_ROOT + "/merge-gate"
 

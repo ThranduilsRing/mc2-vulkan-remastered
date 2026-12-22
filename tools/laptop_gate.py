@@ -21,7 +21,7 @@ Remote half: this same file, uploaded to C:/mc2gate/bin, run as `--remote <step>
 ONE laptop job: sim-sensitive diffs add the six sim rows; mission diffs add only promoted rows, on the SAME
   deployed candidate the gate just verified, so the payload and sim manifests are identical by construction; the sim result is merged
   into summary.json as "sim" and a red sim fails the run. --no-sim skips it. The run itself is a detached job (tools/detached_job.py,
-  state in D:/mc2-tmp/jobs/laptop-gate-W.json): if the launching session dies it keeps going; a relaunch re-attaches, and
+  state in <scratch root>/jobs/laptop-gate-W.json): if the launching session dies it keeps going; a relaunch re-attaches, and
   `py -3 tools/detached_job.py wait laptop-gate-W` resumes the wait.
 Determinism + saveload rerun alone (rerun-only; the full run already did this), after a run (or --keep-candidate) left the deployed candidate:
   py -3 tools/laptop_gate.py W --sim [--sim-rows determinism-mc2_01,saveload-mc2_10] [--sim-pair] [--dry-run]
@@ -53,10 +53,10 @@ REPO = G + "/drv/A/Games/mc2-main"
 INSTALL = G + "/install"
 PC_V04 = Path("A:/Games/mc2-opengl/mc2-win64-v0.4")
 if "--remote" not in sys.argv:  # remote helpers run without the repository package tree
-    from smoke_lib.paths import INSTALL_ROOT, PROOF_ROOT
+    from smoke_lib.paths import INSTALL_ROOT, PROOF_ROOT, SCRATCH_ROOT
     PC_SEED = Path(INSTALL_ROOT) / "_lean-seed"
     PROOFS = Path(PROOF_ROOT) / "laptop-gate"
-PC_TMP = Path(os.environ.get("MC2_LANE_SCRATCH", "D:/mc2-tmp/gatelaptop"))
+    PC_TMP = Path(os.environ.get("MC2_LANE_SCRATCH", SCRATCH_ROOT + "/gatelaptop"))
 STOCK_MISSIONS = G + "/stock-missions"
 MODS_SRC = Path("E:/mc2-ref/campaign-mods")   # merge_gate.CANDIDATE_MODS_SOURCE on the PC (EROOT + /mc2-ref/campaign-mods)
 MODS_DST = G + "/drv/E/mc2-ref/campaign-mods"   # the same path under the laptop's MC2_GATE_EROOT
@@ -212,6 +212,7 @@ def run(cmd, log, **kw):
 
 def gate_env():
     return dict(os.environ, TEMP=G + "/tmp", TMP=G + "/tmp", TMPDIR=G + "/tmp", PYTHONUTF8="1",
+                MC2_KEEP_TEMP="1",   # A: is subst'd here, so console_child.scratch_env would move TEMP to the PC's scratch folder under drv/A, which no clean-up here covers
                 MC2_BUILD_JOBS="3", MC2_BUILD_TOKENS="0", MC2_COMPILE_CACHE="0", MC2_GATE_EROOT=G + "/drv/E",
                 MC2_ALLOW_COLD="1",   # the gate tree sits outside the sccache-covered roots by design; the harnesses stage (--compile-cache) would otherwise exit "[sccache] REFUSED"
                 MC2_NO_CPU_PIN="1",   # CPU_SPLIT is the PC's 16-CPU split; on the 8-thread laptop it would pin 7 jobs to 4 CPUs
