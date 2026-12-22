@@ -158,6 +158,15 @@ if (queuePlayerOrder)
 			}
 	}
 
+	if (!MPlayer && tacOrder.origin == ORDER_ORIGIN_PLAYER &&
+		tacOrder.code == TACTICAL_ORDER_WAYPOINTS_DONE) {
+		if (pilot && !pilot->getExecutingTacOrderQueue() && pilot->getNumTacOrdersQueued()) {
+			pilot->setExecutingQueue(true);
+			pilot->executeTacOrderQueue();
+		}
+		return NO_ERR;
+	}
+
 	if (pilot)
 		pilot->radioMessage(message, true);
 
