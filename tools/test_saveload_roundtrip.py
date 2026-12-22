@@ -3,6 +3,7 @@ import json
 import hashlib
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -121,10 +122,10 @@ def test_first_save_only_records_a_masked_baseline_although_the_resave_leaves_th
 
     assert main() == 1                                                # the re-save gate: refused
     assert main("--first-save-only") == 0                             # recorded
-    assert json.load(open(rt.baseline_path("m")))["judged"] == "first-save-only"   # a weak baseline says so
+    assert json.load(open(rt.baseline_path("m")))["judged"] == "first-save-only"   # permits recording the known loss
     monkeypatch.setattr(rt, "run_fixture", lambda *a, **k: (str(tmp_path), noisy_first, resave, {"sha": "x", "dirty": 0}, 0))
     assert rt.main(["check", "--mission", "m", "--mask", mask, "--first-save-only"]) == 0     # run-to-run noise in a masked byte does not fail the check
-    assert "WEAK baseline: judged first-save-only" in capsys.readouterr().out                  # and the check reports the weakness
+    assert "re-save judged:" in capsys.readouterr().out                  # the recorded reload loss is checked too
     monkeypatch.setattr(rt, "run_fixture", lambda *a, **k: (str(tmp_path), save("d.ims", 5), resave, {"sha": "x", "dirty": 0}, 0))
     assert rt.main(["check", "--mission", "m", "--mask", mask, "--first-save-only"]) == 1     # a changed pilot string byte does
     capsys.readouterr()
@@ -364,3 +365,125 @@ def test_camera_pose_reports_different_saves_and_failed_runs(tmp_path, monkeypat
     assert not rt.camera_pose_verdict(first, None)[0]           # a missing save is never "identical"
     monkeypatch.setattr(rt, "run_fixture", lambda *a, **k: (str(tmp_path), first, None, None, 3))
     assert rt.main(["camera-pose", "--mission", "m", "--out", str(tmp_path / "o2")]) == 2
+
+
+def test_unjudged_lossy_reload_fails_with_record_command():
+    base = json.loads((Path(rt.BASELINE_DIR) / 'mc2_03.json').read_text())
+    base.update(resave_matches_policy=False, resave_identical=False)
+    base.pop('resave_runs', None)
+    base.pop('resave_overall', None)
+    ok, lines = rt.check_baseline_record(base, dict(base))
+    assert not ok
+    report = '\n'.join(lines)
+    assert '--baseline --mission mc2_03' in report
+    assert '--install <install>' in report and '--mask tools/save_noise_mask.json' in report
+
+
+@pytest.mark.parametrize('exact', [False, True])
+def test_recorded_reload_is_judged_and_repaired_loss_passes(exact):
+    base = json.loads((Path(rt.BASELINE_DIR) / 'mc2_03.json').read_text())
+    base.update(resave_matches_policy=False, resave_identical=False,
+                resave_runs=base['runs'], resave_overall='known-loss')
+    cur = dict(base)
+    if exact:
+        cur.update(resave_matches_policy=True, resave_identical=True, resave_overall=base['overall'])
+    ok, lines = rt.check_baseline_record(base, cur)
+    assert ok, lines
+    report = '\n'.join(lines)
+    assert report.count('re-save judged:') == 1
+    assert 'not part of the verdict' not in report
+    assert 'new load loss' not in report
+    if exact:
+        assert '--baseline --mission mc2_03' in report
+
+
+def test_policy_matching_reload_reports_a_judged_verdict(tmp_path):
+    first = _save(tmp_path / 'first.ims')
+    base = rt.baseline_record('m', 10, 20, first, first, {'sha': 'fixture'})
+    ok, lines = rt.check_baseline_record(base, dict(base))
+    assert ok
+    assert lines.count("re-save judged: matches the save's comparison policy") == 1
+    assert 'not part of the verdict' not in '\n'.join(lines)
+
+
+@pytest.mark.parametrize('platform,launcher,headless', [
+    ('win32', 'py -3', False), ('linux', 'python3', True),
+])
+def test_unjudged_reload_record_command_matches_platform(tmp_path, monkeypatch, platform, launcher, headless):
+    first = _save(tmp_path / 'first.ims')
+    base = rt.baseline_record('mc2_03', 10, 20, first, first, {'sha': 'fixture'})
+    base.update(resave_matches_policy=False, resave_identical=False)
+    base.pop('resave_runs')
+    base.pop('resave_overall')
+    monkeypatch.setattr(rt.sys, 'platform', platform)
+    ok, lines = rt.check_baseline_record(base, dict(base))
+    assert not ok
+    report = '\n'.join(lines)
+    assert f'{launcher} tools/saveload_roundtrip.py --baseline --mission mc2_03 --install <install>' in report
+    assert '--mask tools/save_noise_mask.json --first-save-only' in report
+    assert ('--headless' in report) == headless
+
+
+@pytest.mark.parametrize('baseline_reload', ['unjudged', 'lossy', 'exact'])
+@pytest.mark.parametrize('drift', ['text', 'binary'])
+def test_reload_failure_diffs_quicksave_against_resave(tmp_path, monkeypatch, capsys, baseline_reload, drift):
+    def save(name, angle, binary=b'\x00\x01' * 32):
+        path = str(tmp_path / name)
+        rt.si.scs.write(path, [(0, b'ver\0'), (4, f'[Camera]\nProjectionAngle = {angle}\n'.encode()),
+                               (4, binary)], False)
+        return path
+
+    mask = tmp_path / 'mask.json'
+    mask.write_text('{"classes":{}}')
+    first = save('first.ims', 35)
+    pinned_resave = first if baseline_reload == 'exact' else save('pinned-resave.ims', 30)
+    second = save('second.ims', 20) if drift == 'text' else save('second.ims', 35, b'\x00\x02' * 32)
+    base = rt.baseline_record('m', 10, 20, first, pinned_resave, {'sha': 'fixture'}, str(mask), True)
+    if baseline_reload == 'unjudged':
+        base.pop('resave_runs')
+        base.pop('resave_overall')
+    monkeypatch.setattr(rt, 'ROOT', str(tmp_path))
+    monkeypatch.setattr(rt, 'baseline_dir', lambda: str(tmp_path))
+    Path(rt.baseline_path('m')).write_text(json.dumps(base))
+    # Reload diagnostics use this run's saves, even when the text reference is absent.
+    if baseline_reload == 'lossy':
+        Path(rt.text_ref_path('m')).write_text(rt.decoded_text(first))
+    monkeypatch.setattr(rt.sd, 'data_fingerprint', lambda *a, **k: {'digest': 'fixture', 'problems': []})
+    monkeypatch.setattr(rt, 'run_fixture', lambda *a, **k: (str(tmp_path), first, second, {'sha': 'fixture'}, 0))
+    monkeypatch.delenv('MC2_GATE_NIGHTLY', raising=False)
+    assert rt.main(['check', '--mission', 'm', '--mask', str(mask), '--first-save-only']) == 1
+    report = capsys.readouterr().out
+    assert 'FIT text diff from quicksave to re-save:' in report
+    assert 'stored reference' not in report and 'no stored text reference' not in report
+    if drift == 'text':
+        assert '--- quicksave\n+++ re-save' in report
+        assert '-ProjectionAngle = 35' in report and '+ProjectionAngle = 20' in report
+        assert 'drift is in binary packets' not in report
+    else:
+        assert 'decoded FIT text identical between quicksave and re-save (drift is in binary packets)' in report
+
+
+@pytest.mark.parametrize('overall_only', [False, True])
+def test_first_save_failure_still_diffs_stored_reference(tmp_path, monkeypatch, capsys, overall_only):
+    def save(name, angle):
+        path = str(tmp_path / name)
+        rt.si.scs.write(path, [(0, b'ver\0'), (4, f'[Camera]\nProjectionAngle = {angle}\n'.encode())], False)
+        return path
+
+    pinned, first, second = save('pinned.ims', 35), save('first.ims', 40), save('second.ims', 20)
+    base = rt.baseline_record('m', 10, 20, first if overall_only else pinned, pinned, {'sha': 'fixture'})
+    if overall_only:
+        base['overall'] = 'stale'
+    monkeypatch.setattr(rt, 'ROOT', str(tmp_path))
+    monkeypatch.setattr(rt, 'baseline_dir', lambda: str(tmp_path))
+    Path(rt.baseline_path('m')).write_text(json.dumps(base))
+    Path(rt.text_ref_path('m')).write_text(rt.decoded_text(pinned))
+    monkeypatch.setattr(rt.sd, 'data_fingerprint', lambda *a, **k: {'digest': 'fixture', 'problems': []})
+    monkeypatch.setattr(rt, 'run_fixture', lambda *a, **k: (str(tmp_path), first, second, {'sha': 'fixture'}, 0))
+    monkeypatch.delenv('MC2_GATE_NIGHTLY', raising=False)
+    assert rt.main(['check', '--mission', 'm']) == 1
+    report = capsys.readouterr().out
+    assert 'FIT text diff against the stored reference:' in report
+    assert '--- pinned\n+++ this run' in report
+    assert '-ProjectionAngle = 35' in report and '+ProjectionAngle = 40' in report
+    assert 'FIT text diff from quicksave to re-save:' not in report

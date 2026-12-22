@@ -14,7 +14,7 @@ With MC2_SIM_IDENTITY_TRACE_DETAIL=1 the first divergent frame is explained move
   py -3 tools/saveload_roundtrip.py resave [--mission mc2_01] [--save-at 1500] [--load-at 1700]   # save, quickload, save again: byte identity
   py -3 tools/saveload_roundtrip.py --baseline [--mission mc2_01]   # record the digest of the round-trip save (tests/saveload/baselines/)
   py -3 tools/saveload_roundtrip.py --check [--mission mc2_01]      # run again and compare with the recorded digest
-  py -3 tools/saveload_roundtrip.py --baseline --mission mc2_01 --mask tools/save_noise_mask.json --first-save-only   # the masked digest of the first save; the lossy re-save is no gate
+  py -3 tools/saveload_roundtrip.py --baseline --mission mc2_01 --mask tools/save_noise_mask.json --first-save-only   # the masked digest of the first save; the recorded lossy re-save is checked on subsequent runs
   py -3 tools/saveload_roundtrip.py camera-pose --mission mc2_01 [--moved-pose 0,0,0,60,800@300]   # quicksave under the saved and a moved/zoomed camera: save bytes identical?
   py -3 tools/saveload_roundtrip.py analyze path/to/mission.log [--frames 60]
   py -3 tools/saveload_roundtrip.py selftest
@@ -549,8 +549,11 @@ def check_baseline_record(base: dict, cur: dict):
         return False, [f"the install data fingerprint {cd.get('digest')} is not the baseline's {bd.get('digest')}: the baseline pins other data "
                        "(re-record it after a data change, with the reason in the commit)" + "".join("; " + pr for pr in cd.get("problems") or [])]
     be, ce = base.get("exe") or {}, cur.get("exe") or {}
-    if base.get("judged", "unrecorded") != "first-save-and-resave":
-        lines.append(f"WEAK baseline: judged {base.get('judged', 'unrecorded (recorded before the field existed)')}; the re-save was not part of the verdict")
+    launcher = "python3" if sys.platform == "linux" else "py -3"
+    record_command = (f"{launcher} tools/saveload_roundtrip.py --baseline --mission {base.get('mission')} "
+                      "--install <install> --mask tools/save_noise_mask.json --first-save-only "
+                      + ("--headless " if sys.platform == "linux" else "") +
+                      "--out <dir> --save-dir <dir>/savegame")
     lines.append(f"baseline exe {be.get('sha', '?')} dirty={be.get('dirty', '?')}; this run's exe {ce.get('sha', '?')} dirty={ce.get('dirty', '?')}")
     ok, msg = si.compare_runs(base["runs"], cur["runs"])
     if not ok:
@@ -566,15 +569,20 @@ def check_baseline_record(base: dict, cur: dict):
         if not cur.get("resave_matches_policy", cur.get("resave_identical")):
             lines.append("the re-save no longer matches the save's comparison policy")
             return False, lines
+        lines.append("re-save judged: matches the save's comparison policy")
+    elif cur.get("resave_matches_policy", cur.get("resave_identical")):
+        lines.append("re-save judged: the re-save is exact now; record again with " + record_command)
     elif base.get("resave_runs"):
         # The baseline's re-save was lossy: this run's re-save must lose exactly the same bytes, no more.
         ok, msg = si.compare_runs(base["resave_runs"], cur.get("resave_runs") or [])
         if not ok or base.get("resave_overall") != cur.get("resave_overall"):
-            lines.append("the re-save differs from the baseline's recorded lossy re-save (new load loss): " + (msg if not ok else "overall digest differs"))
+            lines.append("the re-save differs from the baseline's recorded lossy re-save (new load loss)")
+            lines.append(msg if not ok else "overall digest differs")
             return False, lines
-        lines.append(f"re-save matches the baseline's recorded lossy re-save: digest {cur.get('resave_overall')}")
+        lines.append(f"re-save judged: re-save matches the baseline's recorded lossy re-save: digest {cur.get('resave_overall')}")
     else:
-        lines.append("WEAK baseline: the re-save was lossy and the baseline predates resave_runs, so load fidelity is UNJUDGED; re-pin with --baseline")
+        lines.append("WEAK baseline: load fidelity is UNJUDGED; record again with " + record_command)
+        return False, lines
     return True, lines
 
 
@@ -596,11 +604,15 @@ def decoded_text(first: str) -> str:
     return "\n".join(out)
 
 
-def text_diff(mission: str, first: str) -> list[str]:
+def text_diff(mission: str, first: str, second: str | None = None) -> list[str]:
+    import difflib
+    if second is not None:
+        d = list(difflib.unified_diff(decoded_text(first).splitlines(), decoded_text(second).splitlines(),
+                                      "quicksave", "re-save", lineterm="", n=2))
+        return d[:200] or ["decoded FIT text identical between quicksave and re-save (drift is in binary packets)"]
     ref = text_ref_path(mission)
     if not os.path.exists(ref):
         return [f"no stored text reference ({os.path.relpath(ref, ROOT)}); re-pin with --baseline to store one"]
-    import difflib
     with open(ref, encoding="utf-8", newline="") as fh:
         old = fh.read().splitlines()
     d = list(difflib.unified_diff(old, decoded_text(first).splitlines(), "pinned", "this run", lineterm="", n=2))
@@ -768,7 +780,7 @@ def cmd_fixture(args) -> int:
         print(f"saveload_roundtrip {args.cmd}: FAIL\n" + "\n".join(lines))
         return 1
     if args.mask and not ok:
-        print("the re-save leaves the mask (information only, --first-save-only):\n" + "\n".join(lines[:3]))
+        print("the re-save leaves the mask (--first-save-only):\n" + "\n".join(lines[:3]))
     rec = baseline_record(args.mission, args.save_at, args.load_at, first, second, fp, args.mask, args.first_save_only, rc)
     rec["sim_speed"] = speed
     # WHY: a baseline pins the declared stock-plus-overlay data (tools/sim_determinism.py), not whatever a lane's install carries.
@@ -797,7 +809,10 @@ def cmd_fixture(args) -> int:
             fh.write(decoded_text(first))
         print(f"saveload_roundtrip: REPIN_PROPOSED {proposed}")
     if not ok:
-        lines += ["FIT text diff against the stored reference:"] + text_diff(args.mission, first)
+        if base.get("runs") == rec["runs"] and base.get("overall") == rec["overall"]:
+            lines += ["FIT text diff from quicksave to re-save:"] + text_diff(args.mission, first, second)
+        else:
+            lines += ["FIT text diff against the stored reference:"] + text_diff(args.mission, first)
     print(("saveload_roundtrip check: PASS" if ok else "saveload_roundtrip check: FAIL") + "\n" + "\n".join(lines))
     return 0 if ok else 1
 
@@ -871,9 +886,8 @@ def main(argv=None) -> int:
         p.add_argument("--judge-resave", action="store_true",
                        help="baseline over a first-save-only baseline: judge the re-save too (the re-save is exact now), instead of inheriting first-save-only")
         p.add_argument("--first-save-only", action="store_true",
-                       help="baseline/check with --mask: judge only the first save against the baseline and do not fail because the re-save leaves the mask "
-                            "(the quickload is lossy: any save and its re-save differ in about 1159 of 20000 packets, so the re-save gate cannot pass); "
-                            "the re-save verdict is still printed and recorded as information")
+                       help="with --mask: allow recording a lossy re-save; check judges the first save and "
+                            "requires a policy-matching re-save or the baseline's recorded loss")
     c = sub.add_parser("camera-pose", help="quicksave under the saved camera and under a moved/zoomed camera (MC2_CAMERA_PARK); compare the save bytes")
     c.add_argument("--mission", default="mc2_01")
     c.add_argument("--moved-pose", default=DEFAULT_MOVED_POSE, metavar="X,Y,ROT,PITCH,ALT@FRAME", help="the moved camera, MC2_CAMERA_PARK syntax")
