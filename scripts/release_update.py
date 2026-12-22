@@ -471,10 +471,11 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
         problems = []
         for label, state in zip(["base", *map(str, installed_updates)], installed_states(prior, installed_updates)):
             problems += [f"{label}: {problem}" for problem in verify_update(state, current, update, head)]
-            # A zip cannot delete: a file an older update put on disk and this release dropped stays, and the engine reads it.
-            problems += [f"{label}: {m.name}: left on disk by that update, dropped from this release, still read by the game"
-                         for k, m in sorted(state.items()) if m.archive is not None and k not in current and k not in prior
-                         and k.startswith(("data/", "shaders/"))]
+            # A zip cannot delete: a file an older update put on disk (or in an extras pak this update does not replace) and this
+            # release dropped stays, and the engine reads it.
+            problems += [f"{label}: {m.name}: left by that update, dropped from this release, still read by the game"
+                         for k, m in sorted(overlay(state, update).items()) if k not in current and k not in prior
+                         and (m.archive is None or k.startswith(("data/", "shaders/")))]
         return problems
     after = overlay(prior, update)
     problems = []
