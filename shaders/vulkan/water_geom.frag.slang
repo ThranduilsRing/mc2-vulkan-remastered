@@ -996,7 +996,7 @@ void main([[vk::location(0)]] float4 Color,
             float lace = 0.62 * u_shoreFoam.SampleGrad(frac(fp), lacePx, lacePy).r
                        + 0.60 * u_shoreFoam.SampleGrad(frac(fr), lacePx * 2.37, lacePy * 2.37).r;
             float cut = lerp(0.56, -0.18, saturate(cover * 1.1));
-            surfFoam = smoothstep(cut, cut + 0.26, lace) * smoothstep(0.01, 0.12, cover) * lerp(0.70, 0.95, saturate(1.4 * surfFresh));
+            surfFoam = smoothstep(cut, cut + 0.36, lace) * lerp(0.72, 1.0, saturate(2.2 * lace)) * smoothstep(0.01, 0.12, cover) * lerp(0.70, 0.95, saturate(1.4 * surfFresh));
             float laceMean = 0.92 * saturate(cover * 1.1) * lerp(0.70, 0.95, saturate(1.4 * surfFresh));   // the share of the pixel the lace covers
             surfFoam = lerp(surfFoam, laceMean, smoothstep(3.0, 9.0, footprint));
         }
@@ -1287,10 +1287,10 @@ void main([[vk::location(0)]] float4 Color,
             if (softMean * sunVis > 0.004) {
                 float2 g1 = WorldPos.xy / 290.0 + float2(0.011, 0.017) * time, g2 = float2(0.8 * WorldPos.x + 0.6 * WorldPos.y, 0.8 * WorldPos.y - 0.6 * WorldPos.x) / 123.0 - float2(0.031, 0.012) * time;
                 float2 m = u_shoreFoam.SampleGrad(frac(g1), shoreDx / 290.0, shoreDy / 290.0).gb + u_shoreFoam.SampleGrad(frac(g2), shoreDx / 123.0, shoreDy / 123.0).gb - 1.0;
-                float3 nG = normalize(waveN + float3(m * 4.5, 0.0));
+                float3 nG = normalize(waveN + float3(m * (4.5 + 3.2 * min(footprint, 4.0)), 0.0));   // the mips flatten the wrinkles: keep their slope
                 float fine = 1.0 - smoothstep(1.2, 6.0, footprint);
                 float spark = waterGgxSpec(nG, vdir, Ls, max(specAlpha2 - 0.016, 0.004)) * smoothstep(0.02, 0.35, softMean);
-                col += min(sunRad * (SUN_SPEC_GAIN * glintScale * sunVis * lerp(softMean, 0.35 * softMean + 1.1 * spark, fine)), float3(lerp(1.1, 0.4, coastNight)));
+                col += min(sunRad * (SUN_SPEC_GAIN * glintScale * sunVis * lerp(softMean, 0.40 * softMean + 1.6 * spark, fine)), float3(lerp(1.1, 0.4, coastNight)));
             }
         } else
         col += min(sunRad * (SUN_SPEC_GAIN * glintScale * sunVis * waterGgxSpec(waveN, vdir, Ls, specAlpha2)), float3(shorelineLook == 1 ? lerp(1.6, 0.4, coastNight) : 4.0));
