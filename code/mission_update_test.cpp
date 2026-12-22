@@ -125,13 +125,12 @@ namespace {
 // not). A hook that cannot act stops the match: never a quiet pass.
 void mpWatchHook() {
     const std::string spec = mc2::gate::str<"MC2_MP_WATCH_HOOK">();
-    const bool tagged = mc2_diag::tagRequested("MP_WATCH_HOOK");
     static bool done = false;
     static std::uint64_t echoTick = 0;
     if (spec.empty() || !mc2::net::active() || !Team::home || !ObjectManager) return;
     if (done) {
         if (echoTick && mc2::net::nextTick() >= echoTick) {
-            if (tagged) mc2::fmt::print_err("[MP_WATCH_HOOK v1] local={} tick={} next_wid={}\n", mc2::net::localSlot(), static_cast<unsigned long long>(mc2::net::nextTick()),
+            if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] local={} tick={} next_wid={}\n", mc2::net::localSlot(), static_cast<unsigned long long>(mc2::net::nextTick()),
                 static_cast<unsigned long>(ObjectManager->nextWatchID));
             echoTick = 0;
         }
@@ -157,14 +156,14 @@ void mpWatchHook() {
     for (long i = 0; i < ObjectManager->numTurrets; ++i) scan(static_cast<GameObjectPtr>(ObjectManager->turrets[i]));
     for (long i = 0; i < ObjectManager->numBuildings; ++i) scan(static_cast<GameObjectPtr>(ObjectManager->buildings[i]));
     const bool acts = slot == mc2::net::localSlot();
-    if (tagged) mc2::fmt::print_err("[MP_WATCH_HOOK v1] slot={} local={} mode={} tick={} unnumbered={} pick={} next_wid={}\n", slot, mc2::net::localSlot(), mode,
+    if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] slot={} local={} mode={} tick={} unnumbered={} pick={} next_wid={}\n", slot, mc2::net::localSlot(), mode,
         static_cast<unsigned long long>(mc2::net::nextTick()), unnumbered, pick ? static_cast<long>(pick->getPartId()) : -1L,
         static_cast<unsigned long>(ObjectManager->nextWatchID));
     if (!acts) return;
     if (!pick) mc2::net::stop("MC2_MP_WATCH_HOOK: no target");
     const long wid = static_cast<long>(pick->getWatchID());   // the mouse's own call: assigns a number when the object has none
     if (m == "point") {
-        if (tagged) mc2::fmt::print_err("[MP_WATCH_HOOK v1] point part={} wid={} next_wid={}\n", static_cast<long>(pick->getPartId()), wid,
+        if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] point part={} wid={} next_wid={}\n", static_cast<long>(pick->getPartId()), wid,
             static_cast<unsigned long>(ObjectManager->nextWatchID));
         return;
     }
@@ -185,7 +184,7 @@ void mpWatchHook() {
         order.pack(nullptr, nullptr);
         mech->handleTacticalOrder(order);
         ++ordered;
-        if (tagged) mc2::fmt::print_err("[MP_WATCH_HOOK v1] attack part={} target_part={} twid={}\n", static_cast<long>(mech->getPartId()),
+        if (mc2_diag::tagRequested("MP_WATCH_HOOK")) mc2::fmt::print_err("[MP_WATCH_HOOK v1] attack part={} target_part={} twid={}\n", static_cast<long>(mech->getPartId()),
             static_cast<long>(pick->getPartId()), static_cast<long>(order.targetWID));
     }
     if (!ordered) mc2::net::stop("MC2_MP_WATCH_HOOK: no unit to order");
