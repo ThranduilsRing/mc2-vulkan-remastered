@@ -21,6 +21,7 @@ import re
 import shutil
 import copy
 import sys
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -307,38 +308,46 @@ def build_package(assets: list[ir.Asset], out, *, mod_id, name=None, description
                   max_triangles=None, overwrite=False, aliases=None):
     out = Path(out)
     _safe(mod_id)
-    if out.exists():
-        if not overwrite:
-            raise FileExistsError(f"refusing to overwrite package {out}")
-        safe_rmtree.check(out, accept=("mod.json", "content/report.json"))
-    # Cook and check beside the target; the old package stays until the new one is whole.
-    stage = out.parent / f".{out.name}.new"
-    if stage.exists():
-        shutil.rmtree(stage)
+    target = out.resolve()   # through a linked mod folder: the link stays, its content is replaced
+    _check_target(target, overwrite)
+    # Cook and check beside the target; the old package stays until the new one is whole. Both sibling names are new for this build:
+    # any folder that is already there belongs to somebody else and is never deleted.
+    unique = uuid.uuid4().hex[:8]
+    stage = target.parent / f".{target.name}.new-{unique}"
+    stage.mkdir(parents=True)
     try:
         _build_into(assets, stage, mod_id=mod_id, name=name, description=description, compress=compress,
                     max_triangles=max_triangles, aliases=aliases)
-    except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    _swap_dir(stage, out)
+        _check_target(target, overwrite)   # the cook takes minutes: another build may have put a package there
+        _swap_dir(stage, target, target.parent / f".{target.name}.bak-{unique}")
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)   # nothing left of it after a swap
     return out
 
 
-def _swap_dir(new: Path, out: Path):
-    """Replace `out` with the finished `new`: old -> .bak, new -> out, delete .bak. A failed rename puts the old one back."""
-    bak = out.parent / f".{out.name}.bak"
-    if bak.exists():
-        shutil.rmtree(bak)
+def _check_target(target: Path, overwrite: bool):
+    """Raise unless `target` is free, or a package folder that this build may replace."""
+    if not target.exists():
+        return
+    if not overwrite or not target.is_dir():
+        raise FileExistsError(f"refusing to overwrite package {target}")
+    safe_rmtree.check(target, accept=("mod.json", "content/report.json"))
+
+
+def _swap_dir(new: Path, out: Path, bak: Path):
+    """Replace `out` with the finished `new`: old -> bak, new -> out, delete bak. After a failed rename the old one is back at `out`;
+    if that fails too, it stays in `bak` and the error names it."""
     had_old = out.exists()
-    if had_old:
-        out.rename(bak)
     try:
-        new.rename(out)
-    except BaseException:
         if had_old:
-            bak.rename(out)
-        shutil.rmtree(new, ignore_errors=True)
+            out.rename(bak)
+        new.rename(out)
+    except BaseException as failed:
+        if had_old and bak.exists():
+            try:
+                bak.rename(out)
+            except OSError as stuck:
+                raise RuntimeError(f"cannot replace {out} ({failed}); the old package is safe in {bak}, rename it back ({stuck})") from failed
         raise
     if had_old:
         shutil.rmtree(bak, ignore_errors=True)
