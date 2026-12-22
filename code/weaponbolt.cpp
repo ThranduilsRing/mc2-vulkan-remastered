@@ -449,6 +449,10 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 	}
 	if (mc2_diag::tagRequested("SALVO_COUNT"))
 		mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={} hits={}\n", component.getName(), count, launched, planHits);
+	// Presentation counter only: never consumes simulation RNG or enters saves/hashes.
+	static uint32_t nextSalvo = 0;
+	if (++nextSalvo == 0) ++nextSalvo;
+	salvoId = nextSalvo; salvoPlace = 0; salvoSize = static_cast<int>(launched);
 	weaponShot.damage = mc2::components::salvoShare(weaponShot.damage, static_cast<int>(launched));
 	// Where the missed share of a hitting salvo lands: the stock miss point beside the target, preferring one in line of sight.
 	// Computed once and draws no RNG. The all-miss case already has its point in targetPosition (the stock miss path made it).
@@ -486,6 +490,9 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false);
 		// connect() copies the shot through WeaponShotInfo::init, whose 0.25 quantisation truncates a 1/20 share to 0.
 		extra[i]->weaponShot.damage = weaponShot.damage;
+		extra[i]->salvoId = salvoId;
+		extra[i]->salvoPlace = index;
+		extra[i]->salvoSize = salvoSize;
 	}
 }
 
@@ -590,6 +597,7 @@ static bool gpuTrailKindProven(mc2::particles::GpuTrailKind k)
 void WeaponBolt::init (bool create, ObjectTypePtr _type)
 {
 	traceCombatRetire("reinit");
+	salvoId = 0; salvoPlace = salvoSize = 0;
 	retireDeadline = {};
 	presentationStarted = false;
 	presentationImpactStarted = false;
@@ -705,6 +713,7 @@ void WeaponBolt::Load (WeaponBoltData *data, GameObjectWatchID savedAimedTarget)
 {
 	// All supported save versions use the same reserved handle slots. Ignore
 	// legacy nonzero values; init resolved this bolt type's textures for this run.
+	salvoId = 0; salvoPlace = salvoSize = 0;
 	GameObject::Load(data); 
 	aimedTargetWID = savedAimedTarget;
 

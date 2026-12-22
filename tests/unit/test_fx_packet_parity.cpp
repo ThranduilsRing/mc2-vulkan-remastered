@@ -127,3 +127,39 @@ TEST_CASE("fx packet parity: a hit missile bolt keeps drawing its fading trail")
     CHECK(fp::drawsSalvoModels(true, true, 0.4f));
     CHECK_FALSE(fp::drawsSalvoModels(false, true, 0.4f));
 }
+
+namespace {
+// Also compiles against the base header: absence of the stamp exercises the old grouping.
+template<class T> void stampRack(T& bolt, uint32_t id, int place, int size) {
+    if constexpr (requires { bolt.salvoId; bolt.salvoPlace; bolt.salvoSize; }) {
+        bolt.salvoId = id; bolt.salvoPlace = place; bolt.salvoSize = size;
+    }
+}
+}
+TEST_CASE("fx packet parity: partial LRM20 with zero watch ids stays one rack") {
+    auto bolts = rack(7, 0, 20, {1, 2, 3});
+    for (int i = 0; i < 20; ++i) {
+        bolts[i].watchId = 0;
+        if (i >= 12) bolts[i].aim.x += float(i);
+        stampRack(bolts[i], 42, i, 20);
+    }
+    for (int i = 0; i < 20; ++i) {
+        const auto slot = fp::salvoSlot(bolts[i], bolts.data(), bolts.size(), 24);
+        CHECK(slot.count == 20);
+        CHECK(slot.firstRocket == i);
+    }
+    // Retiring the head must not renumber survivors or change the pattern size.
+    bolts.erase(bolts.begin());
+    CHECK(fp::salvoSlot(bolts[0], bolts.data(), bolts.size(), 24).firstRocket == 1);
+    CHECK(fp::salvoSlot(bolts[0], bolts.data(), bolts.size(), 24).count == 20);
+}
+TEST_CASE("fx packet parity: exhausted pool stamps only the thirteen launched rockets") {
+    auto bolts = rack(7, 0, 13, {1, 2, 3});
+    for (int i = 0; i < 13; ++i) {
+        bolts[i].watchId = 0;
+        stampRack(bolts[i], 43, i, 13);
+        const auto slot = fp::salvoSlot(bolts[i], bolts.data(), bolts.size(), 24);
+        CHECK(slot.count == 13);
+        CHECK(slot.firstRocket == i);
+    }
+}
