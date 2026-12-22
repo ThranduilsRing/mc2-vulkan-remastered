@@ -147,10 +147,12 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 	if ( !career.active() || !missionInfo ) return {};
 	const auto catalog = cr::approvedSources( cr::qualifyMounted() );
 	// Never offer what the roster cannot deploy; the opening mission quickstarts its own authored units (PlayLogistics = FALSE), so it
-	// needs none. Pure read (called every frame): the starter grant runs at start and on board entry only. A campaign company that won the
-	// opening and then lost every mech or pilot is still offered its next contract: that mission plays logistics, where the stock mech bay
-	// sells it a new lance (random order has the starter grant instead).
-	const bool deployable = cr::rosterDeployable( careerRoster() ) || ( career.order == cr::Order::campaign && cr::hasWon( career, cr::openingMission ) );
+	// needs none. Pure read (called every frame): the starter grant runs at start and on board entry only. A campaign company past the
+	// opening (won, or no longer offered by the campaign: an older save's won list can be empty) that lost every mech or pilot is still
+	// offered its next contract: that mission plays logistics, where the stock mech bay sells it a new lance (random order has the starter grant).
+	const bool pastOpening = career.order == cr::Order::campaign &&
+		( cr::hasWon( career, cr::openingMission ) || !getMissionAvailable( std::string( cr::openingMission ).c_str() ) );
+	const bool deployable = pastOpening || cr::rosterDeployable( careerRoster() );
 	auto deployableOffers = [&]( std::vector<cr::Contract> offers ) {
 		if ( deployable ) return offers;
 		std::erase_if( offers, []( const cr::Contract& c ) { return c.source.mission != cr::openingMission; } );

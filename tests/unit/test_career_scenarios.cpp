@@ -770,10 +770,28 @@ TEST_CASE("S30 campaign order: a company that won the opening with mechs but no 
 TEST_CASE("S31 campaign order: before the opening is won an empty roster is offered the opening only") {
     SCENARIO_WORLD();
     REQUIRE(startCompany(data, cr::Order::campaign).empty());
-    H::addSparePilotMech();
+    const auto openingOnly = [&] {
+        REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
+        const auto offers = data.careerOffers();
+        REQUIRE_FALSE(offers.empty());
+        CHECK(std::all_of(offers.begin(), offers.end(), [](const cr::Contract& c) { return c.source.mission == cr::openingMission; }));
+    };
+    REQUIRE(H::inventorySize() == 0);   // no mech at all
+    openingOnly();
+    H::addSparePilotMech();             // a mech, but no pilot who can fly
     H::killAllPilots();
+    openingOnly();
+}
+
+TEST_CASE("S32 campaign order: a save past the opening whose won list is empty (an older save) still offers the next contract to an empty roster") {
+    SCENARIO_WORLD();
+    winOpening(data);
+    H::emptyInventory();
+    data.career.completed.clear();   // the campaign moved on, the company's won list does not say so
+    REQUIRE(data.autosaveCareerHub());
+    quitAndLoad(data);
+    REQUIRE(data.career.completed.empty());
+    REQUIRE_FALSE(data.getMissionAvailable(std::string(cr::openingMission).c_str()));
     REQUIRE_FALSE(cr::rosterDeployable(data.careerRoster()));
-    const auto offers = data.careerOffers();
-    REQUIRE_FALSE(offers.empty());
-    CHECK(std::all_of(offers.begin(), offers.end(), [](const cr::Contract& c) { return c.source.mission == cr::openingMission; }));
+    checkNextContractLaunches(data);
 }
