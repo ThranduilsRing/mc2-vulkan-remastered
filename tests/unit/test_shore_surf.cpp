@@ -49,6 +49,8 @@ inline float gs_hash(float2 p) { return mc2::waterreactive::gs_hash(glm::vec2(p.
 #pragma warning(disable : 4244 4305 4505 4456)   // double literals into float: the shader has no suffixes
 #endif
 #include "../../shaders/vulkan/include/shore_surf.slang"
+inline float sqrt(float x) { return std::sqrt(x); }
+#include "../../shaders/vulkan/include/water_atoll_swell.slang"
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
@@ -121,6 +123,34 @@ TEST_CASE("ShoreSurf/breaker foam and slope go over from wave to wave without a 
             }
         }
     }
+}
+
+TEST_CASE("AtollSwell/slope, height and reef foam move without a jump, and a crest leaves nothing behind when it is dropped") {
+    using namespace shoresurf;
+    // Two minutes at fixed places, 4 ms a step: about ten crests pass each place. The bore's own front is 0.1 s long (25 steps).
+    float slope = 0, crest = 0, foam = 0, fresh = 0, high = 0, white = 0;
+    for (int place = 0; place < 12; ++place) {
+        const float2 at(-3100.0f + 517.0f * static_cast<float>(place), 2300.0f - 389.0f * static_cast<float>(place));
+        const float strength = place % 2 ? 1.0f : 2.0f, weight = place % 3 ? 1.0f : 0.0f;   // on the reef, and far out where only large ones spill
+        float s0 = 0, c0 = 0, f0 = 0, w0 = 0;
+        for (int i = 0; i < 30000; ++i) {
+            const float time = 100.0f + 0.004f * static_cast<float>(i);
+            const AtollSwell s = atSwell(at, time, strength, 0.5f, 1.0f);
+            const float2 foamNow = atBreak(at, time, s, weight, 0.6f);
+            const float s1 = dot(s.slope, AT_DIR);
+            if (i > 0) {
+                slope = std::max(slope, std::fabs(s1 - s0)); crest = std::max(crest, std::fabs(s.crest - c0));
+                foam = std::max(foam, std::fabs(foamNow.x - f0)); fresh = std::max(fresh, std::fabs(foamNow.y - w0));
+            }
+            s0 = s1; c0 = s.crest; f0 = foamNow.x; w0 = foamNow.y;
+            high = std::max(high, s.crest); white = std::max(white, foamNow.x);
+        }
+    }
+    CAPTURE(slope); CAPTURE(crest); CAPTURE(foam); CAPTURE(fresh);
+    CHECK(slope < 0.04f);   // at strength 2 the slope swings by 1.5 in the quarter second a crest takes to pass: 0.024 a step. A jump would be 0.3 or more
+    CHECK(crest < 0.02f);
+    CHECK(foam < 0.07f); CHECK(fresh < 0.07f);   // 1.5 / 25 steps at the front
+    CHECK(high > 0.5f); CHECK(white > 0.6f);
 }
 
 TEST_CASE("ShoreSurf/film, lip, lace and wet sand go over from wave to wave without a jump") {

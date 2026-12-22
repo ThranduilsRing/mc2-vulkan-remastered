@@ -972,7 +972,7 @@ void main([[vk::location(0)]] float4 Color,
     // The atoll sea: where this pixel lies (lagoon, reef, open sea) and the swell that passes it.
     const bool atoll = wv == 5 && F.hazeHorizon.w > 0.0 && hasVisual && shorelineLook == 1;
     AtollPlace place; place.lagoon = 0.0; place.reef = 0.0; place.apron = 0.0; place.surf = 0.0; place.open = 0.0;
-    AtollSwell swell; swell.slope = float2(0.0); swell.crest = 0.0; swell.since = 1e3; swell.power = 0.0; swell.n = 0.0;
+    AtollSwell swell; swell.slope = float2(0.0); swell.crest = 0.0; swell.a.since = 1e3; swell.a.power = 0.0; swell.a.n = 0.0; swell.b = swell.a;
     if (atoll) { float4 field = waterAtollField(WorldPos.xy); place = atPlace(WorldPos.xy, field.xyz, field.w); }
     // glsl-studies 12 swell. The river-flow term is gone (owner 12-18: MC2 has no flow data, it drew zig-zag line fields in channels).
     float2  riverFlow = float2(0.0, -1.0);
@@ -983,9 +983,11 @@ void main([[vk::location(0)]] float4 Color,
         // Value 5 shades no swell at all: its long crests were the wide dark and light bands (owner reference 12-22 11:25). Ripples only.
         if (wv == 5) waveSlope = waterRippleSlope(WorldPos.xy, time, shoreDx, shoreDy);
         if (atoll) {
-            swell = atSwell(WorldPos.xy, time, F.hazeHorizon.w, place.reef, footprint);
-            float reach = place.open * lerp(1.0, 0.16, place.lagoon) * smoothstep(0.0, 14.0, shoreDepth);   // calm behind the reef and on the beach
-            swell.slope *= reach; swell.crest *= reach; swell.power *= place.open;
+            float reach = place.open * lerp(1.0, 0.07, place.lagoon) * smoothstep(0.0, 14.0, shoreDepth);   // calm behind the reef and on the beach
+            if (reach > 0.0) {
+                swell = atSwell(WorldPos.xy, time, F.hazeHorizon.w, place.reef, footprint);
+                swell.slope *= reach; swell.crest *= reach; swell.a.power *= place.open; swell.b.power *= place.open;
+            }
             waveSlope = waveSlope * (lerp(1.0, 0.62, place.lagoon) + 0.9 * swell.crest) + swell.slope;   // the wind ripples stand steeper on a crest
         }
         if (wv != 5)
@@ -1015,10 +1017,9 @@ void main([[vk::location(0)]] float4 Color,
         }
         if (atoll) {
             // The swell breaks on the reef and on the shelf edge of an open coast.
-            float shelf = smoothstep(5.0, 12.0, shoreDepth) * (1.0 - smoothstep(22.0, 40.0, shoreDepth)) * smoothstep(0.25, 0.6, place.open);
+            float ledge = smoothstep(5.0, 12.0, shoreDepth) * (1.0 - smoothstep(22.0, 40.0, shoreDepth)) * smoothstep(0.25, 0.6, place.open);
             // Far out only the largest ones spill a little at the top.
-            float top = 0.60 * smoothstep(0.55, 0.95, swell.power) * min(F.hazeHorizon.w, 2.0) * (1.0 - place.lagoon) * smoothstep(0.5, 0.7, gs_noise2(WorldPos.xy / 520.0 + 9.0 * swell.n));
-            float2 reefFoam = atBreak(WorldPos.xy, time, swell, max(max(place.surf, 0.8 * shelf) * smoothstep(0.05, 0.4, place.open), top));
+            float2 reefFoam = atBreak(WorldPos.xy, time, swell, max(place.surf, 0.8 * ledge) *smoothstep(0.05, 0.4, place.open), 0.60 * min(F.hazeHorizon.w, 2.0) * (1.0 - place.lagoon));
             cover = max(cover * lerp(1.0, 0.55, place.lagoon), reefFoam.x); surfFresh = max(surfFresh * lerp(1.0, 0.55, place.lagoon), reefFoam.y);
         }
         float4 rocks = waterRocks(WorldPos.xy, footprint, toShore, realCoast, time);
@@ -1081,15 +1082,16 @@ void main([[vk::location(0)]] float4 Color,
         if (atoll) {
             // The lagoon floor (made up, include/water_atoll.slang) is seen where the map's own bed lies deeper; the ripples bend the view of it.
             float path = 1.0 + 1.0 / max(vdir.z, 0.25);
-            float4 bed = atFloor(atRefract(WorldPos.xy, vdir, waveSlope, footprint), place, footprint);
             // An open coast keeps a narrow pale shelf of the same sand; its edge is uneven because the noise of the floor shifts it.
-            float shelf = 1.0 - smoothstep(16.0, 46.0, cd * lerp(0.75, 1.35, gs_noise2(WorldPos.xy / 240.0 + 6.0)));
-            bed.w = lerp(110.0, bed.w, max(place.lagoon, shelf));       // up the outer slope the sea turns from deep blue to turquoise by its depth
+            float shelf = cd < 61.0 ? 1.0 - smoothstep(16.0, 46.0, cd * lerp(0.75, 1.35, gs_noise2(WorldPos.xy / 240.0 + 6.0))) : 0.0;
+            float4 bed = float4(0.0);
+            if (max(place.lagoon, shelf) > 0.0) bed = atFloor(atRefract(WorldPos.xy, vdir, waveSlope, footprint), place, footprint);
+            bed.w =lerp(110.0, bed.w, max(place.lagoon, shelf));       // up the outer slope the sea turns from deep blue to turquoise by its depth
             bedCover = smoothstep(0.5, 5.0, cd) * smoothstep(0.0, 0.25, max(place.lagoon, 0.8 * shelf));
             float ad = lerp(cd, min(cd, bed.w), bedCover);
             waterCol = lerp(AT_SHELF, AT_DEEP, smoothstep(6.0, 85.0, ad)) * (1.0 - exp(-AT_K * ad * path));
             waterCol += bed.rgb * exp(-AT_K * ad * path) * bedCover;
-            waterCol += float3(0.006, 0.040, 0.040) * swell.crest;   // light through the thin top of a wave
+            waterCol += float3(0.010, 0.075, 0.080) * swell.crest * swell.crest;   // light through the thin top of a wave
             waterCol *= 1.0 - 0.4 * coastNight;
         }
     } else
