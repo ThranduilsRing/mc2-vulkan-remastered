@@ -514,6 +514,53 @@ def verify_seed_bytes(target, candidate, seed, head):
     raise ValueError('published seed bytes differ from its manifest; deploy explicitly before preflight')
 
 
+def deploy_reuse_target(name, command, install=None):
+    """The install the deploy row may reuse when it already matches HEAD, else None. One rule for preflight and execute()."""
+    if name != 'deploy' or '--allow-new-target' not in command:
+        return None
+    target = Path(command[command.index('--allow-new-target') - 1])
+    return target if install is None or os.path.normcase(target) == os.path.normcase(Path(install)) else None
+
+
+#: The seed whose checks preflight left out because the deploy row reuses the install; execute() runs them if that row deploys after all.
+SEED_UNCHECKED = None
+
+
+def seed_problems(seed, head):
+    """Both seed checks (parity snapshot, manifest bytes). -> list of problems; [] = the seed may be deployed from."""
+    import seed_parity
+    bad = []
+    try:
+        seed_parity.require_seed(Path(seed))
+    except (OSError, ValueError, SystemExit) as exc:
+        bad.append(f'seed parity: {exc}; fix: refresh the lane seed')
+    try:
+        verify_seed_bytes(seed, seed, seed, head)
+    except (OSError, ValueError, KeyError) as exc:
+        bad.append(f'published identity {seed}: {exc}; fix: refresh the lane seed')
+    return bad
+
+
+def unchecked_seed_problems(head):
+    """seed_problems() of the seed preflight skipped, once; [] when nothing was skipped."""
+    global SEED_UNCHECKED
+    seed, SEED_UNCHECKED = SEED_UNCHECKED, None
+    return seed_problems(seed, head) if seed else []
+
+
+PREFLIGHT_PARTS = {}          # part -> seconds of this process's preflight; gate_budget prints and alarms them
+PREFLIGHT_BUDGET_SECONDS = 90
+
+
+@contextmanager
+def preflight_part(name):
+    t0 = time.monotonic()
+    try:
+        yield
+    finally:
+        PREFLIGHT_PARTS[name] = PREFLIGHT_PARTS.get(name, 0.0) + time.monotonic() - t0
+
+
 # Viewer-only compiled inputs beyond scripts/build_inputs.txt (tools/asset_viewer/CMakeLists.txt pulls Platform/, tools/common/, ui_editor/).
 VIEWER_INPUT_PATHS = ("tools/asset_viewer", "tools/common", "Platform", "ui_editor")
 
@@ -537,12 +584,16 @@ def stale_exe(exe, head, inputs_unchanged_ok=False):
     return bad
 
 
-def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_lean-seed")):
-    """Offline, fail before any lease, copy, build or deployment."""
+def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_lean-seed"), reuse_ok=True):
+    """Offline, fail before any lease, copy, build or deployment. When the deploy row will reuse the install (it already matches HEAD, and
+    reuse_ok: not --fresh), the seed is not read by this gate, so its ~9 GB are not hashed; the install's own bytes always are."""
+    global SEED_UNCHECKED
     from deploy_payload import verify_published_identity, intentional_payload
     import saveload_roundtrip as saves
     import sim_determinism as sim
 
+    SEED_UNCHECKED = None
+    PREFLIGHT_PARTS.clear()
     started = time.monotonic()
     errors = []
     rebuild = f"cd {ROOT.as_posix()} && py -3 scripts/ninja_build.py"   # the gate never builds; deploy refuses a stale exe ~10 min in
@@ -564,15 +615,26 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
     # merge-1217-001055: the window's build creates the standing install; the offline-only contracts gate beside it never reads it.
     if install.is_dir():
         try:
-            intentional_payload(ROOT, install, os.environ.get('MC2_ASSET_STORE', ASSET_STORE_ROOT), dry_run=True)
+            with preflight_part('declared assets'):
+                intentional_payload(ROOT, install, os.environ.get('MC2_ASSET_STORE', ASSET_STORE_ROOT), dry_run=True)
         except (OSError, ValueError, SystemExit) as exc:
             errors.append(f'intentional assets unresolved: {exc}; fix: restore the declared sha256 bytes in the checkout, '
                           'MC2_ASSET_STORE, or selected install')
     fingerprint = None
-    if scheduled_deploy:
+    # install_current hashes every manifested byte of the install against HEAD's build, so a hit is also the install's own identity check.
+    reused = False
+    if (scheduled_deploy and reuse_ok and not fresh and not offline_only and Path(seed) != install
+            and any(deploy_reuse_target(n, c, install) for n, c, e in steps if not e.get('MC2_GATE_SKIP_REASON'))):
+        with preflight_part('install bytes'):
+            reused = gate_reuse.install_current(install, ROOT, head)
+    if reused:
+        SEED_UNCHECKED = Path(seed)
+        print(f'[merge_gate] preflight: {install} already matches HEAD, the deploy row reuses it: seed {seed} not read, not hashed', flush=True)
+    elif scheduled_deploy:
         import seed_parity
         try:
-            seed_parity.require_seed(Path(seed))
+            with preflight_part('seed parity'):
+                seed_parity.require_seed(Path(seed))
         except (OSError, ValueError, SystemExit) as exc:
             errors.append(f'seed parity: {exc}; fix: refresh the lane seed')
     for name, command, env in steps:
@@ -603,8 +665,9 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
             if not pinned:
                 continue
             if fingerprint is None:
-                fingerprint = sim.data_fingerprint(str(install), sim.load_overlay_manifest(
-                    str(ROOT / 'tests/smoke/sim_determinism/data_overlay.json')))
+                with preflight_part('data fingerprint'):
+                    fingerprint = sim.data_fingerprint(str(install), sim.load_overlay_manifest(
+                        str(ROOT / 'tests/smoke/sim_determinism/data_overlay.json')))
             if fingerprint.get('problems') or fingerprint['digest'] != pinned['digest']:
                 errors.append(f'{name} install data fingerprint differs from {baseline}: '
                               f'{fingerprint["digest"]} != {pinned["digest"]}; fix: '
@@ -620,12 +683,16 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
             bookmarks.update(command[command.index('--bookmarks') + 1].split(','))
     for target in () if offline_only else dict.fromkeys((Path(install), Path(seed))):
         try:
-            if scheduled_deploy:
-                # Before captures use the published build; the candidate is
-                # checked against HEAD after deployment, before runtime proofs.
-                verify_seed_bytes(target, candidate, seed, head)
-            else:
-                verify_published_identity(target, ROOT, head)
+            # reused: the install was hashed above and the seed is not read; the camera fixtures below still are
+            with nullcontext() if reused else preflight_part('install bytes' if target == Path(install) else 'seed bytes'):
+                if reused:
+                    pass
+                elif scheduled_deploy:
+                    # Before captures use the published build; the candidate is
+                    # checked against HEAD after deployment, before runtime proofs.
+                    verify_seed_bytes(target, candidate, seed, head)
+                else:
+                    verify_published_identity(target, ROOT, head)
         except (OSError, ValueError, KeyError) as exc:
             errors.append(f"published identity {target}: {exc}; fix: deploy clean HEAD with {rebuild}, then refresh this seed/install")
         for bookmark in sorted(bookmarks):
@@ -659,7 +726,10 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
             errors.append(f"{mission} first-save reference: {exc}; fix: py -3 tools/saveload_roundtrip.py --baseline --mission {mission} --install {install} --mask tools/save_noise_mask.json --first-save-only")
     for error in errors:
         print('[merge_gate] preflight FAIL: ' + error, flush=True)
-    print(f"[merge_gate] preflight {'FAIL' if errors else 'PASS'} seconds={time.monotonic() - started:.2f}", flush=True)
+    total = time.monotonic() - started
+    parts = ", ".join(f"{n}={s:.0f}s" for n, s in sorted(PREFLIGHT_PARTS.items(), key=lambda p: -p[1]))
+    PREFLIGHT_PARTS['total'] = total
+    print(f"[merge_gate] preflight {'FAIL' if errors else 'PASS'} seconds={total:.2f} ({parts})", flush=True)
     return int(bool(errors))
 
 
@@ -1915,19 +1985,26 @@ def gate_budget(tier, wall, lease_wait, head="", out=None):
     """Every gate prints its per-stage seconds; a per-merge (tier 0) gate over GATE_BUDGET_SECONDS appends its slowest rows to
     GATE_OVERRUN_FILE. Returns True when over budget."""
     rows = sorted(ROW_RESULTS, key=lambda n: ROW_RESULTS[n].get("seconds", 0) or 0, reverse=True)
-    print("[GATE_TIME] " + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows), flush=True)
+    pre = PREFLIGHT_PARTS.get('total', 0.0)   # runs before the first row and was in no line: it grew from 85 to 203 s and nothing said so (12-21)
+    print("[GATE_TIME] " + ", ".join([f"preflight={pre:.0f}s"] * bool(pre) + [f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows]),
+          flush=True)
+    stamp = f"{time.strftime('%Y-%m-%d %H:%M')} head={head[:12]}"
+
+    def over(line):
+        print("[GATE_BUDGET] OVER: " + line, flush=True)
+        try:
+            with Path(out or GATE_OVERRUN_FILE).open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError as exc:
+            print(f"[GATE_BUDGET] WARNING: could not write {out or GATE_OVERRUN_FILE}: {exc}", flush=True)
+    if tier == 0 and pre > PREFLIGHT_BUDGET_SECONDS:
+        over(f"{stamp} preflight {pre:.0f}s > budget {PREFLIGHT_BUDGET_SECONDS}s; parts: "
+             + ", ".join(f"{n}={s:.0f}s" for n, s in sorted(PREFLIGHT_PARTS.items(), key=lambda p: -p[1]) if n != 'total'))
     if tier != 0 or wall - lease_wait <= GATE_BUDGET_SECONDS:
         return False
-    line = (f"{time.strftime('%Y-%m-%d %H:%M')} head={head[:12]} gate {wall - lease_wait:.0f}s > budget {GATE_BUDGET_SECONDS}s "
-            f"(host lease wait {lease_wait:.0f}s excluded); slowest: "
-            + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows[:5]))
-    print("[GATE_BUDGET] OVER: " + line, flush=True)
-    try:
-        path = Path(out or GATE_OVERRUN_FILE)
-        with path.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except OSError as exc:
-        print(f"[GATE_BUDGET] WARNING: could not write {out or GATE_OVERRUN_FILE}: {exc}", flush=True)
+    over(f"{stamp} gate {wall - lease_wait:.0f}s > budget {GATE_BUDGET_SECONDS}s "
+         f"(host lease wait {lease_wait:.0f}s excluded); slowest: "
+         + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows[:5]))
     return True
 
 
@@ -2521,8 +2598,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
         if not dry_run and not overrides.get("MC2_GATE_SKIP_REASON") and not (ACTIVE_STATE and ACTIVE_STATE.fresh):
             if name == 'mods' and (entry := gate_reuse.mods_begin(command, overrides, ROOT, head)):
                 reuse_note = f"REUSED: gate-reuse mods key={entry['key'][:16]} stored={entry['created']}"
-            elif name == 'deploy' and '--allow-new-target' in command and \
-                    gate_reuse.install_current(command[command.index('--allow-new-target') - 1], ROOT, head):
+            elif (target := deploy_reuse_target(name, command)) and gate_reuse.install_current(target, ROOT, head):
                 reuse_note = "REUSED: gate-reuse deployed payload already matches HEAD"
         if reuse_note:
             print(f"[merge_gate] {name}: {reuse_note}", flush=True)
@@ -2548,6 +2624,14 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 if stage_passed(status):
                     ACTIVE_STATE.reused.append(name)
                 ACTIVE_STATE.record(name, command, overrides, status, 0.0)
+            continue
+        if name == 'deploy' and not dry_run and (bad := unchecked_seed_problems(head)):   # the install changed since preflight: this row does deploy
+            status = "FAIL: deploy not run: " + "; ".join(bad)
+            print(f"[merge_gate] {name}: {status}", flush=True)
+            results.append((name, status, 0.0))
+            completed[name] = status
+            ROW_RESULTS[name] = dict(status=status, seconds=0.0)
+            failed = True
             continue
         status, elapsed, scheduler_wait, waited = "SKIPPED", 0.0, 0.0, 0.0
         if dry_run:
@@ -3038,7 +3122,7 @@ def main(argv=None):
         if git("status", "--porcelain", "--untracked-files=no", "--", ".", ":(top,exclude)README.md"):
             ap.error("commit tracked changes before running the merge gate")
         if preflight(head, args.install or Path(EROOT + '/mc2-installs/_lean-seed'), window_number, steps,
-                     seed=CANDIDATE_SEED):
+                     seed=CANDIDATE_SEED, reuse_ok=not args.fresh):
             print(gate_verdict_line("FAIL", [("preflight", "see checks above")], time.time() - gate_started))
             return 1
     else:
