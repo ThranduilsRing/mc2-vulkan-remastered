@@ -394,7 +394,8 @@ TEST_CASE("prop_lod_state: an override tree uses a level only where its triangle
     CHECK(propLodTreePxPerTri(false, 1.0f) == 1.0f);
     CHECK(propLodTreePxPerTri(false, 2.0f) == 2.0f);
     CHECK(propLodTreePxPerTri(true, 1.0f) == kOverrideTreeMinPxPerTri);
-    CHECK(propLodTreePxPerTri(true, 16.0f) == 16.0f);   // an explicit gate above the floor still wins
+    CHECK(propLodTreePxPerTri(true, 16.0f) == 16.0f);   // a gate above the floor wins either way
+    CHECK(propLodTreePxPerTri(true, 1.0f, true) == 1.0f);   // an explicitly set gate is the kill-switch back to the old thresholds
     CHECK(over[1] == doctest::Approx(1080.f * std::sqrt(area / (kOverrideTreeMinPxPerTri * 3863832.f))));
     CHECK(over[1] < stock[1]);   // LOD0 is left to a camera nearer than the one-pixel budget
     for (int k = 1; k < 4; ++k) { CHECK(over[k] <= stock[k]); CHECK(over[k] > over[k - 1]); }
