@@ -702,3 +702,19 @@ TEST_CASE("S27 fresh process, preview off: a loaded active career reaches the hu
     CHECK(win.primary == "LAUNCH");
     CHECK(win.cancel == "CANCEL");
 }
+
+TEST_CASE("S28 a running company's header shows its saved order, after a save and a load") {
+    SCENARIO_WORLD();
+    cr::previewOrder() = cr::Order::campaign;          // the selector's own state is not the company's
+    REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
+    REQUIRE(startCompany(data, cr::Order::random, "Order Company").empty());
+    CHECK(cr::previewLines()[1] == cr::previewDescription(cr::Order::random));
+    quitAndLoad(data);
+    REQUIRE(data.career.order == cr::Order::random);
+    CHECK(cr::previewLines()[1] == cr::previewDescription(cr::Order::random));
+    CHECK(cr::previewLines()[1] != cr::previewDescription(cr::Order::campaign));
+    REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
+    REQUIRE(startCompany(data, cr::Order::campaign, "Campaign Company").empty());
+    quitAndLoad(data);
+    CHECK(cr::previewLines()[1] == cr::previewDescription(cr::Order::campaign));
+}

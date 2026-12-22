@@ -506,9 +506,13 @@ static void showCampaignRefusal( bool& dialogFlag, mc2::czstring text )
 // A loaded career between missions returns to the hub window: the dialog is made here (a fresh process has never built it, and its entry
 // button is only drawn on the menu) and opened, so the window is never "open" without an instance. false = no dialog (defs page missing):
 // previewOpen stays unset and the caller takes the stock path.
-static bool openCareerHub()
+// The ONE place the hub opens (boot-load hook, Load dialog): it ends the splash first, the state a click through it leaves. While the dialog is
+// open update() returns early and render() returns before the dialog, so a running splash would keep the hub invisible for good.
+bool MainMenu::openCareerHub()
 {
 	if ( !CareerDialog::init() ) return false;
+	introOver = true;
+	userInput->mouseOn();
 	CareerDialog::instance()->begin();
 	return true;
 }
